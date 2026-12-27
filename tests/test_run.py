@@ -1185,7 +1185,7 @@ def test_a_second_samurai_for_the_same_game_gets_no_lock():
 def test_she_starts_the_game_and_empties_the_command_file_through_the_one_tool():
     # no second way to start the game: the starter uses shc.py (Daniel 23.12.2026, no own builds beside the commands)
     text = PATH.read_text(encoding="utf-8")
-    assert "shc.start_process()" in text and "shc.empty_command_file()" in text
+    assert "shc.start_process()" in text and "shc.empty_command_file)" in text
     assert "os.startfile" not in text and "befehl.json" not in text
 
 
@@ -1374,7 +1374,8 @@ def starter_run(
     monkeypatch.setattr(run, "say", happened["said"].append)
     monkeypatch.setattr(run, "only_one", lambda name: "lock handle")
     monkeypatch.setattr(run, "building_table", lambda: TABLE)
-    monkeypatch.setattr(run, "read_eye", lambda path: next(reads) or (None, None))
+    monkeypatch.setattr(run.Eye, "look", lambda self: next(reads) or (None, None))
+    monkeypatch.setattr(run, "COMMAND_LOG", str(tmp_path / "commands.txt"))
     monkeypatch.setattr(run, "Player", Watcher)
     monkeypatch.setattr(run, "MATCHES", str(tmp_path / "matches"))  # no record goes into the repo
     monkeypatch.setattr(run, "game_description", lambda base: dict(GAME, folder=base))
@@ -1580,6 +1581,48 @@ def test_the_eyes_file_is_read_together_with_the_moment_it_was_written(tmp_path)
     assert run.read_eye(str(file)) == (view(7), os.stat(file).st_mtime_ns)
     file.write_text('{"tick": 7, "vi', encoding="utf-8")  # a file that is not whole
     assert run.read_eye(str(file)) == (None, None)
+
+
+def test_a_view_of_the_eye_is_read_once_for_her_brain_and_her_quick_hand(tmp_path, monkeypatch):
+    file, side = tmp_path / "eye.json", tmp_path / "eye.json.tmp"
+    opened, really_open = [], run.open_shared
+    monkeypatch.setattr(run, "open_shared", lambda path: opened.append(path) or really_open(path))
+    eye = run.Eye(str(file))
+    assert eye.look() == (None, None) and not opened  # no file yet
+
+    def swap_in(text):
+        side.write_text(text, encoding="utf-8")
+        os.replace(side, file)
+
+    swap_in(json.dumps(view(7)))
+    assert eye.look() == eye.look() == (view(7), os.stat(file).st_mtime_ns)
+    assert len(opened) == 1
+    # the next view, written at the very same moment as far as the clock can tell
+    before = os.stat(file)
+    swap_in(json.dumps(view(8)))
+    os.utime(file, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert eye.look()[0] == view(8)
+    swap_in('{"tick": 8, "vi')  # not whole
+    assert eye.look() == (None, None)
+    swap_in(json.dumps(view(9)))
+    assert eye.look()[0] == view(9)
+
+
+def test_a_view_swapped_in_while_she_reads_is_read_the_next_time(tmp_path, monkeypatch):
+    file, side = tmp_path / "eye.json", tmp_path / "eye.json.tmp"
+    file.write_text(json.dumps(view(7)), encoding="utf-8")
+    eye, really_read, meanwhile = run.Eye(str(file)), run.read_eye, [view(8)]
+
+    def read_eye(path):
+        shown = really_read(path)
+        if meanwhile:  # the eye is quicker than she is
+            side.write_text(json.dumps(meanwhile.pop()), encoding="utf-8")
+            os.replace(side, file)
+        return shown
+
+    monkeypatch.setattr(run, "read_eye", read_eye)
+    assert eye.look()[0] == view(7)
+    assert eye.look()[0] == view(8)
 
 
 def test_reading_the_eyes_file_does_not_make_the_eyes_swap_fail(tmp_path, monkeypatch):
@@ -7648,6 +7691,23 @@ def test_with_no_part_of_her_stockpile_free_she_buys_no_ale_and_builds_another_b
     # the search began a block's side beyond the part of her stockpile nearest to where her next woodcutter goes
     search = [s for s in bridge.searches() if s["mapper"] == STOCKPILE][-1]
     assert (search["x"], search["y"]) in [(133, 265), (133, 268), (133, 270), (136, 265)]
+
+
+def test_another_block_is_looked_for_only_where_it_can_touch_one_of_hers(monkeypatch):
+    # asked about the whole map, the game stood still for more than a second (team probe 40)
+    p, _said, _notes, bridge, world = stocked(monkeypatch, FULL, known=POOR)
+    guard, side = archers(run.army.GUARD_SIZE), TABLE["BT_STOCKPILE"]["b"]
+    p.step(scene(3, world, guard, gold=run.army.GOLD_RESERVE + 500, **CONTENT))
+    searches = [s for s in bridge.searches() if s["mapper"] == STOCKPILE]
+    farthest = max(run.hands.distance(at, (searches[-1]["x"], searches[-1]["y"])) for at in p.piles)
+    assert searches and {s["r"] for s in searches} == {farthest + side}
+    assert p.pile_reach(p.home) == side + max(run.hands.distance(at, p.home) for at in p.piles)
+    # a block she has ordered counts like one that stands, and without any she looks as far as for everything else
+    order = {"code": "BT_STOCKPILE", "place": (p.piles[0][0] + 40, p.piles[0][1])}
+    p.orders.append(order)
+    assert p.pile_reach(p.piles[0]) == 40 + side
+    p.piles, p.orders = [], []
+    assert p.pile_reach(p.home) == p.reach
 
 
 def test_with_a_part_free_or_one_that_holds_ale_with_room_she_buys_and_builds_no_block(monkeypatch):

@@ -297,6 +297,41 @@ def test_the_log_stays_open_between_two_questions_and_a_new_log_of_the_game_is_n
     assert "PEEK 1: 7" in shc.senden([{"peek": 1}])[0]
 
 
+def test_a_list_the_game_writes_again_and_again_is_opened_once_and_always_read_as_it_is_now(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "gebaeude.txt"
+    opened, really_open = [], shared_file.open_shared
+    monkeypatch.setattr(shared_file, "open_shared", lambda p: opened.append(p) or really_open(p))
+    lists = shared_file.Rewritten()
+    for text in ("nr typ\n1 41\n" * 900, "nr typ\n", "", "nr typ\n2 19\n" * 40):
+        path.write_text(text, encoding="utf-8", newline="")
+        assert lists.read(str(path)).decode("utf-8") == text
+    assert len(opened) == 1
+    # another file under the same name: the game may write it so while she holds the old one
+    os.rename(path, tmp_path / "the one before.txt")
+    path.write_text("anew", encoding="utf-8")
+    assert lists.read(str(path)) == b"anew" and len(opened) == 2
+    # each name has a file of its own
+    (tmp_path / "lagebild.txt").write_text("units", encoding="utf-8")
+    assert lists.read(str(tmp_path / "lagebild.txt")) == b"units"
+    assert lists.read(str(path)) == b"anew" and len(opened) == 3
+
+
+def test_what_the_channel_notes_goes_where_it_was_told_to_and_leaves_the_screen_alone(
+    tmp_path, monkeypatch, capsys
+):
+    game = Game(tmp_path, monkeypatch)
+    game.answers = {"angriff": "ANGRIFF eingereiht Tick 900: 1 Einheiten, Schlange 1"}
+    order = {"angriff": {"einheiten": [30], "ziel": 12}}
+    shc.senden([dict(order)])
+    assert "30" in capsys.readouterr().out  # to the screen as long as nobody says otherwise
+    notes = io.StringIO()
+    monkeypatch.setattr(befehl, "OUT", notes)
+    shc.senden([dict(order)])
+    assert "30" in notes.getvalue() and not capsys.readouterr().out
+
+
 def test_without_an_answer_the_channel_gives_up_after_its_time_and_lets_the_next_one_send(
     tmp_path, monkeypatch
 ):

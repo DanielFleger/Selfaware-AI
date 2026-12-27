@@ -74,6 +74,9 @@ FORMAT = 1  # source: own count SAI 24.12.2026 - the first shape of a record; a 
 ID_LETTERS = 8  # source: own choice SAI 24.12.2026 - letters of the match id in the file name; the whole id is in the header
 EXE = "Stronghold Crusader.exe"  # the program that runs in every instance (tools/windows/start_check.py, EXE)
 ENDING = ".jsonl.gz"  # of a record's file name
+# source: measured 27.12.2026 on 120 full lists of team probe 40 (belege/2026-12-26_raubzug/packen_dauer.txt): level 9 takes 3.1 ms
+# a list and 285 KB, level 6 takes 0.8 ms and 317 KB
+LEVEL = 6
 SNAPSHOTS = ".snapshots-%d.jsonl.gz"  # of a file with snapshots: the record's name with this ending and the part's number
 
 KINDS = ("header", "event", "decision", "outcome", "order", "month", "snapshot")
@@ -394,9 +397,15 @@ class Record:
         line = dict(kind=kind, **fields)
         check(line)
         text = json.dumps(line, ensure_ascii=True, separators=(",", ":"))
-        os.makedirs(os.path.dirname(self.path), exist_ok=True)
-        with io.open(self.path, "ab") as file:
-            file.write(gzip.compress((text + "\n").encode("ascii")))
+        packed = gzip.compress((text + "\n").encode("ascii"))
+        try:
+            file = io.open(self.path, "ab")
+        except FileNotFoundError:
+            # its folder is made when it is missing, not looked for at every line
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            file = io.open(self.path, "ab")
+        with file:
+            file.write(packed)
 
 
 def snapshot_path(path, part=1):
@@ -442,7 +451,7 @@ class Stream:
         if self.file is None:
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
             # "x": a file that is there was begun by someone else. After her own end mark she may go on behind it.
-            self.file = gzip.open(self.path, "ab" if self.begun else "xb")
+            self.file = gzip.open(self.path, "ab" if self.begun else "xb", LEVEL)
             self.begun = True
         text = json.dumps(line, ensure_ascii=True, separators=(",", ":"))
         self.file.write((text + "\n").encode("ascii"))

@@ -50,6 +50,9 @@ PARTNER = os.environ.get("SHC_PARTNER", "").strip().lower() in ("ja", "1", "true
 # B-182 Kettenpruefung je Befehl (micro/chain_audit.py): Funktionen, die jeden Befehl sehen, der wirklich hinausgeht (nach der
 # Lord-Sperre). Ein Fehler eines Beobachters haelt nie einen Befehl auf
 BEOBACHTER = []
+# Where the notes of this channel go - what a guard says about a command, the numbers of the units it reached: the screen (None), or
+# an open file. A redirected screen would be redirected for every thread of the program (27.12.2026, #387)
+OUT = None
 ABZUG  = os.path.join(SPIEL, "ucp", "villagestudio", "abzug" if SPIELER == 1 else "abzug_sp%d" % SPIELER)
 if SPIELER != 1:
     os.makedirs(ABZUG, exist_ok=True)      # das Modul legt keine Ordner an
@@ -243,6 +246,10 @@ LOOK_AGAIN = 0.001
 _LOG = Growing()   # the game's log, held open from one question to the next
 
 
+def _note(text):
+    print(text, file=OUT or sys.stdout, flush=True)
+
+
 def sende(befehl, warte=3.0, bis=None, nummer=None):
     """Schickt den Befehl (dict) und gibt die neuen Modul-Logzeilen zurueck, davor was eine Sperre dazu gemeldet hat (26.12.2026: nahm
     die Lord-Sperre einen Angriff aus einer Liste, erfuhr der Aufrufer es nicht, solange noch etwas von ihr uebrig war).
@@ -255,21 +262,21 @@ def sende(befehl, warte=3.0, bis=None, nummer=None):
     import selfaware.execution.lordschutz as lordschutz
     befehl, meld = lordschutz.filtern(befehl)
     for m in meld:
-        print(m, flush=True)
+        _note(m)
     if befehl is None:
         return meld
     # B-182 (Daniel 13.11.: "Ja, abstellen", S118): kein zweiter gleicher Angriff an eine Einheit, die schon gegen das Ziel kaempft
     import selfaware.execution.kampfschutz as kampfschutz
     befehl, meld_k = kampfschutz.filtern(befehl)
     for m in meld_k:
-        print(m, flush=True)
+        _note(m)
     if befehl is None:
         return meld + meld_k
     # S169 (Daniel 15.11.2026 11:44 "mach daraus keine Disziplin"): ein Gefecht per Befehl nur mit Daniels abgelegter Aufstellung
     import selfaware.execution.startsperre as startsperre
     befehl, meld_s = startsperre.filtern(befehl)
     for m in meld_s:
-        print(m, flush=True)
+        _note(m)
     if befehl is None:
         return meld + meld_k + meld_s
     for beobachter in BEOBACHTER:
@@ -306,7 +313,7 @@ def sende(befehl, warte=3.0, bis=None, nummer=None):
               if any(m in z for m in MODUL_NAMEN) and "ZUSTAND" not in z]
     eintraege = einheiten_eintraege(befehl, zeilen)
     for z in _als_zeilen(eintraege):
-        print(z, flush=True)
+        _note(z)
     # Daniel 17.11.2026 17:52 (Befehlsbuch, docs/plans/Plan_Befehlsbuch.md): jeder Befehl an Einheiten auch maschinenlesbar, mit Quelle
     from selfaware.telemetry import befehlsbuch
     befehlsbuch.channel(eintraege)

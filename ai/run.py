@@ -83,6 +83,7 @@ sys.path.insert(0, os.path.join(REPO, "src"))
 
 from selfaware.game.ucp.shared_file import (  # noqa: E402 - after the path to it is known
     GENERIC_READ,
+    Rewritten,
     kernel,
     open_shared,
 )
@@ -120,6 +121,7 @@ def load(name, *parts):
 
 
 hands = load("samurai_hands", "ai", "hands", "hands.py")
+wire = load("samurai_wire", "ai", "hands", "wire.py")
 economy = load("samurai_economy", "ai", "brain", "economy.py")
 growth = economy.growth
 situation = load("samurai_situation", "ai", "brain", "situation.py")
@@ -4899,17 +4901,29 @@ class Player:
 
         return towards(part[0], far[0]), towards(part[1], far[1])
 
+    def pile_reach(self, around):
+        """How far from there another block of her stockpile can lie: it shares an edge with one of hers. Of 2681 places the game named
+        in the team probes 34 to 41 none lay more than a block's side from a block (belege/2026-12-26_raubzug/
+        lagerblock_abstand.txt). Until 27.12.2026 the game was asked about the whole map when few were left: 80,000 tiles, and it
+        stood still for more than a second each time (team probe 40, 16 times; the same folder, fragen_kosten_probe40.txt)."""
+        blocks = self.piles + self.ordered_at(STOCKPILE)
+        if not blocks:
+            return self.reach
+        side = self.table[STOCKPILE]["b"]
+        return min(self.reach, side + max(hands.distance(block, around) for block in blocks))
+
     def next_pile(self):
         """Where another block of her stockpile would go now: the place place_for will name for it, None when the game
         has none. It is asked for, not reckoned: a block has to share an edge with one of hers, and pile_site is only
         where the search for it starts."""
         if STOCKPILE not in self.table:
             return None
+        around = self.pile_site()
         return self.hands.place(
             self.table[STOCKPILE],
-            self.pile_site(),
+            around,
             self.bad,
-            self.reach,
+            self.pile_reach(around),
             self.allowed(STOCKPILE),
             self.known_places,
         )
@@ -5534,6 +5548,8 @@ class Player:
                 # a well farther from its building than its reach covers nothing there: the next one was
                 # ordered at once, 20 wells in one game month for one hut (the sixth checker's T8)
                 reach = min(reach, layout.WELL_REACH)
+            if code == STOCKPILE:
+                reach = self.pile_reach(around)
             place = self.hands.place(
                 self.table[code], around, self.bad, reach, self.allowed(code), self.known_places
             )
@@ -5870,14 +5886,37 @@ def read_eye(path):
     return view, written
 
 
-def watch_eye(k32, handle, path):
+class Eye:
+    """The eye's file, read once for her brain and her quick hand together: opening a file the game has just written takes about
+    8 ms (belege/2026-12-26_raubzug/datei_dauer.txt), and between two questions her brain looks at it for every place of hers."""
+
+    def __init__(self, path):
+        self.path, self.reading, self.known, self.shown = path, threading.Lock(), None, (None, None)
+
+    def look(self):
+        """(view, written) as read_eye gives it. Every view the eye writes is a new file, so its number, its time and its size tell
+        whether it has been read already."""
+        with self.reading:
+            try:
+                now = os.stat(self.path)
+            except OSError:  # just being swapped in
+                return None, None
+            file = now.st_ino, now.st_mtime_ns, now.st_size
+            if self.known != file:
+                self.shown = read_eye(self.path)
+                # another one may have been swapped in since: then this one is read again
+                self.known = file if self.shown[1] == now.st_mtime_ns else None
+            return self.shown
+
+
+def watch_eye(k32, handle, look):
     """A call for her quick hand: it sleeps until something has been written in the folder `handle` watches - a second at most, so that it
-    sees when it is over -, and gives what the eye shows then, or None."""
+    sees when it is over -, and gives what the eye shows then, or None. `look` is Eye.look."""
 
     def shown():
         k32.WaitForSingleObject(handle, A_SECOND)
         k32.FindNextChangeNotification(handle)
-        return read_eye(path)[0]
+        return look()[0]
 
     return shown
 
@@ -5912,19 +5951,19 @@ def refresh_eye(bridge):
 
 # one at a time: a question to the game, whichever of her two threads asks it, and a line for Daniel - while a question is on its way what
 # the command channel prints goes into its log (main, send)
-CHANNEL = threading.RLock()
+SAYING = threading.Lock()
 
 
 def say(text):
     line = "%s  %s" % (datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S"), text)
-    with CHANNEL:
+    with SAYING:
         print(line, flush=True)
-    try:
-        os.makedirs(os.path.dirname(LOG), exist_ok=True)
-        with io.open(LOG, "a", encoding="utf-8") as f:
-            f.write(line + "\n")
-    except OSError:
-        pass
+        try:
+            os.makedirs(os.path.dirname(LOG), exist_ok=True)
+            with io.open(LOG, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except OSError:
+            pass
 
 
 def game_trouble(bridge):
@@ -6176,8 +6215,12 @@ def main(argv):
         shc.start_process()  # the one start of the game: empties the bridge's command file, starts the exe
     names = building_names(say)
 
+    lists = Rewritten()
+
     def read_file(name):
-        return io.open(os.path.join(bridge, "abzug", name), encoding="utf-8").read()
+        """What the bridge has written into its folder abzug under this name."""
+        text = lists.read(os.path.join(bridge, "abzug", name)).decode("utf-8")
+        return text.replace("\r\n", "\n")
 
     os.makedirs(os.path.join(bridge, "abzug"), exist_ok=True)
     table, game, head = building_table(), game_description(base), commit()
@@ -6189,12 +6232,13 @@ def main(argv):
         """Through the command channel - but nothing into a game that has ended (ended() says why)."""
         if ended(k32, running["process"]):
             raise hands.NoAnswer("the game has ended")
-        with (
-            CHANNEL,
-            io.open(COMMAND_LOG, "a", encoding="utf-8") as lines,
-            contextlib.redirect_stdout(lines),
-        ):
-            return shc.senden(commands)
+        return shc.senden(commands)
+
+    # as a partner: a look with shc beside her (pruefe, zustand) must not lock her out of the command channel
+    channel = shc.share_channel()
+    atexit.register(channel.freigeben)
+    channel.OUT = io.open(COMMAND_LOG, "a", encoding="utf-8")  # what it notes about her commands
+    asks = wire.Line(send)  # one line to the game for her brain and her quick hand
 
     def lord_lock(tick, units, place):
         """Daniel's rule of 11.10.2026 sits in the command channel (selfaware.execution.lordschutz): her own lord is taken out of
@@ -6208,7 +6252,7 @@ def main(argv):
     def make(place, how, speak):
         """A Player for one place of the match, with the record of that place."""
         return Player(
-            send,
+            asks.ask,
             table,
             read_file,
             speak,
@@ -6234,11 +6278,9 @@ def main(argv):
             ring_plans=mason.aside,
         )
 
-    press = hands.Press(send)
-    player = Seats(make, say, slot, also, fresh=lambda: read_eye(eye_file)[0], press=press)
-    # as a partner: a look with shc beside her (pruefe, zustand) must not lock her out of the command channel
-    atexit.register(shc.share_channel().freigeben)
-    stale, written = read_eye(eye_file)
+    press, eye = hands.Press(asks.ride), Eye(eye_file)
+    player = Seats(make, say, slot, also, fresh=lambda: eye.look()[0], press=press)
+    stale, written = eye.look()
     # what lies in the file when she starts is not new: it can be the last view of an earlier game run. Everything the
     # eye writes from now on is new (mark) - also a view with the same tick, map and screen as this one. That holds for
     # a place Daniel named too: on 24.12.2026 she took such a view for the running match when started with --slot, and
@@ -6251,7 +6293,7 @@ def main(argv):
     # her quick hand works beside this loop and sleeps on the eye's folder by itself (hands.Press)
     beside = k32.FindFirstChangeNotificationW(bridge, False, check.FILE_NOTIFY)
     if beside not in (None, check.BAD_HANDLE):
-        shown = watch_eye(k32, beside, eye_file)
+        shown = watch_eye(k32, beside, eye.look)
         threading.Thread(target=press.work, args=(shown,), name="quick hand", daemon=True).start()
     if slot is None:
         say(
@@ -6272,8 +6314,7 @@ def main(argv):
         woke = u32.MsgWaitForMultipleObjects(len(handles), arr, False, check.INFINITE, NO_MESSAGES)
         if woke == len(handles) - 1 and proc:
             press.close()
-            with CHANNEL:
-                shc.empty_command_file()  # her last command must not run in the next game
+            asks.quiet(shc.empty_command_file)  # her last command must not run in the next game
             player.closing()
             release_seats(held, bridge)
             say("Das Spiel ist beendet. SamurAI hört auf.")
@@ -6284,7 +6325,7 @@ def main(argv):
                 % ctypes.get_last_error()
             )
             return 1
-        view, written = read_eye(eye_file)
+        view, written = eye.look()
         if view is None or mark(view, written) == seen:
             continue
         seen = mark(view, written)

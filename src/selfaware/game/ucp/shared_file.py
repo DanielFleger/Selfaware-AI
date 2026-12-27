@@ -56,6 +56,28 @@ def open_shared(path):
         raise
 
 
+class Rewritten:
+    """Files that the game writes anew under the same name again and again, each read through a handle that stays open.
+
+    Opening a file somebody has just written costs about 8 ms on the laptop, reading it through a handle that is open already 0.1 ms
+    (27.12.2026, belege/2026-12-26_raubzug/datei_dauer.txt). When the game has put another file under this name, that one is opened."""
+
+    def __init__(self):
+        self.files = {}
+
+    def read(self, path):
+        """The bytes of the file as they are now."""
+        file, now = self.files.get(path), os.stat(path)
+        if file is not None and not os.path.samestat(now, os.fstat(file.fileno())):
+            file.close()
+            file = None
+        if file is None:
+            file = self.files[path] = open_shared(path)
+        # past the buffer: it would give again what it has read before
+        file.raw.seek(0)
+        return file.raw.readall()
+
+
 class Growing:
     """A file the game keeps adding to - its log -, held open for reading.
 
