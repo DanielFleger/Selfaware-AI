@@ -17,7 +17,7 @@ Steams Ordner). Ohne Angabe gilt "vorgabe" aus der Liste (team-liga, B-197). And
 nie einen eigenen Pfad - sonst liest ein Lauf still die Lagebilder einer anderen Instanz.
 """
 
-import io, json, os, re, sys, time
+import contextlib, io, json, os, re, sys, time
 
 from selfaware.game.ucp import instanzen as _instanzen
 from selfaware.game.ucp.shared_file import Growing
@@ -321,6 +321,20 @@ def sende(befehl, warte=3.0, bis=None, nummer=None):
 
 
 NO_GAME_ACTION = {"peek", "worte", "beenden", "id"}
+
+
+@contextlib.contextmanager
+def alone():
+    """The channel for this caller only until it is done (among PARTNERs: the lock that every command is sent under). For an order
+    that gets no receipt: in team probe 53 (27.12.2026) SamurAI wrote her next building over a "beenden" before the game had read
+    it, and shc beenden waited two minutes for a game that knew nothing of it."""
+    if PARTNER:
+        _sperren()
+    try:
+        yield
+    finally:
+        if PARTNER:
+            _entsperren()
 
 
 def put_down(commands):

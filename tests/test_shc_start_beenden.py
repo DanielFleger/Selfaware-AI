@@ -4,6 +4,7 @@
 Measured before in vanilla on 23.12.2026 (DD-Berichte/SAI/belege/2026-12-23_shc-befehle): the game's field for a screen
 change reads -1 at rest and 0 while a change is under way."""
 
+import contextlib
 import inspect
 import sys
 
@@ -118,10 +119,17 @@ class Channel:
     SPIEL = "C:/game"
 
     def __init__(self):
-        self.put = []
+        self.put, self.steps = [], []
+
+    @contextlib.contextmanager
+    def alone(self):
+        self.steps.append("nobody else")
+        yield
+        self.steps.append("everybody again")
 
     def put_down(self, commands):
         self.put.append(commands)
+        self.steps.append("the order")
         return 99
 
 
@@ -256,6 +264,28 @@ def test_beenden_sends_no_question_waits_for_the_process_and_empties_the_file_la
     assert kernel.calls == ["WaitForSingleObject", "GetExitCodeProcess", "CloseHandle"]
     assert file.read_text(encoding="ascii") == "{}"
     assert "Prozess 4711" in text and "geleert" in text
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the wait for the process is a Windows call")
+def test_beenden_keeps_the_channel_until_the_game_is_gone(monkeypatch, tmp_path):
+    kernel, channel, _ = closing(monkeypatch, tmp_path, 4711)
+    kernel.WaitForSingleObject = lambda *_: channel.steps.append("the game is gone") or 0
+    shc.close_game()
+    assert channel.steps == ["nobody else", "the order", "the game is gone", "everybody again"]
+
+
+def test_whoever_has_the_channel_alone_holds_the_lock_that_every_sender_waits_for(
+    monkeypatch, tmp_path
+):
+    lock = tmp_path / "sende.lock"
+    monkeypatch.setattr(befehl, "SENDE", str(lock))
+    monkeypatch.setattr(befehl, "PARTNER", True)
+    with befehl.alone():
+        assert lock.exists()
+    assert not lock.exists()
+    monkeypatch.setattr(befehl, "PARTNER", False)
+    with befehl.alone():  # nobody else sends: there is nothing to wait for
+        assert not lock.exists()
 
 
 def test_beenden_without_a_game_only_empties_the_file(monkeypatch, tmp_path):

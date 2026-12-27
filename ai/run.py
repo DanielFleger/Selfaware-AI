@@ -160,6 +160,11 @@ SLOW_LOOK = 0.5  # source: own choice SAI 26.12.2026 - seconds: a look that took
 # she is at work on a castle. Without such work the lists of a place lay 32 to 38 ticks apart (middle of each match,
 # belege/2026-12-26_raubzug/blinde_zeit.txt), so that a look without much work is not interrupted
 GLANCE = 40
+# So much of the time her looks at her fighters took does her castle get before the next one, while men of hers go at an enemy's lord:
+# a quarter. source: own choice SAI 27.12.2026 - Daniel's to decide. In the storms of the team probes 54 and 55 (27.12.2026) there lay 90
+# and 139 ticks between two of her looks in the middle, 511 and 647 at most; with this it was 38 to 70 in the probes 57 to 60, and 306 in
+# probe 61, where she looked only seven times (belege/2026-12-26_raubzug/blicke_im_sturm.txt)
+IN_A_STORM = 0.25
 SLOW_PART = 0.05  # source: own choice SAI 26.12.2026 - with the parts of it that took so long
 SEATS = "seats.txt"  # next to the bridge; the same file ai/eye/eye.lua reads (SEATS there)
 RECRUIT_SHOWN_WITHIN = (
@@ -5800,7 +5805,8 @@ class Seats:
     def glance(self):
         """Between two questions one of her places puts to the game about its castle: the fighters of every place that were
         led long enough ago are looked at again (Player.glance). Her castle gets at least as much time as these looks took:
-        in a fast game with many men out, the work of a game month would never end otherwise. When one of her places
+        in a fast game with many men out, the work of a game month would never end otherwise. While men of hers go at an
+        enemy's lord it gets less (IN_A_STORM): there every look counts, and that is soon over. When one of her places
         has stopped, the one at work sends nothing more (step)."""
         began = self.clock()
         if self.glancing or not self.fresh or (self.next_glance or began) > began:
@@ -5821,7 +5827,8 @@ class Seats:
                     raise hands.NotStamped("place %s" % place)
         finally:
             self.glancing, now = False, self.clock()
-            self.next_glance = now + (now - began)
+            storms = any(front.storms for front in self.fronts.values())
+            self.next_glance = now + (now - began) * (IN_A_STORM if storms else 1)
 
     def troubled(self, place, view, error):
         """One place's trouble must not stop the others: said once, not at every view."""

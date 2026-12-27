@@ -926,8 +926,9 @@ def close_game():
             check.wintypes.HANDLE,
             check.wintypes.DWORD,
         ]
-        _kanal().put_down([{"beenden": True}])
-        check.k32.WaitForSingleObject(handle, check.INFINITE)
+        with _kanal().alone():  # nobody writes over the order before the game has read it
+            _kanal().put_down([{"beenden": True}])
+            check.k32.WaitForSingleObject(handle, check.INFINITE)
         code = check.wintypes.DWORD()
         check.k32.GetExitCodeProcess(handle, check.ctypes.byref(code))
     finally:

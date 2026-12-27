@@ -211,18 +211,32 @@ def test_what_is_not_her_match_any_more_is_left_to_her_next_look(match, change):
     assert len(game.asked("lagebild")) == 1  # the look itself
 
 
-def test_her_castle_gets_at_least_as_much_time_as_the_looks_at_her_fighters(match):
-    # a list of everything takes 50 ticks here: two places take longer than GLANCE, and she would never build again
+def between_looks(match):
+    """How long her castle was worked on between two turns at her fighters, one after the other. A list of everything takes 50 ticks
+    here, and a turn is a list for either place: that is longer than GLANCE, and she would never build again."""
     game, table, said, notes, ended = match(questions=60, slow={"lagebild": 50})
     table.players[2].step(game.eye())
     looks = [tick for tick, commands in game.log if "lagebild" in commands[0]]
     work = [tick for tick, commands in game.log if "gebaeude" in commands[0]]
     assert len(work) == 60
-    # work between two turns at her fighters, each turn being a list for either place
     turns = [tick for tick in looks[1:] if any(before < tick for before in work)]
-    for before, after in zip(turns[1::2], turns[2::2], strict=False):
-        done = [tick for tick in work if before < tick < after]
-        assert len(done) * QUESTION >= 2 * 50
+    return [
+        QUESTION * sum(before < tick < after for tick in work)
+        for before, after in zip(turns[1::2], turns[2::2], strict=False)
+    ]
+
+
+def test_her_castle_gets_at_least_as_much_time_as_the_looks_at_her_fighters(match):
+    assert all(worked >= 2 * 50 for worked in between_looks(match))
+
+
+def test_while_men_of_hers_go_at_a_lord_her_castle_gets_a_quarter_of_that(match, monkeypatch):
+    at_him = run.army.strike.Storming(10.0, 0.8, True, [(1, 1)])
+    monkeypatch.setattr(run.army.strike.Strikes, "storms_at", lambda *_: {4: at_him})
+    worked = between_looks(match)
+    assert len(worked) > 1
+    # and not less: whatever she builds goes on, a question longer at most than it should
+    assert all(25 <= time <= 25 + 2 * QUESTION for time in worked)
 
 
 def test_trouble_with_her_fighters_in_between_does_not_stop_the_work_and_is_said(
