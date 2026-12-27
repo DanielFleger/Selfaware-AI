@@ -1,0 +1,99 @@
+"""Her own lord: how many assassins bring him down, and how many swordsmen beside him make that too many.
+
+With him she loses everything she has. So a storm at him is reckoned like one at an enemy's lord (storm.py), turned around.
+Counted that way at her castles of the 16 matches of 26.12.2026 (belege/2026-12-26_raubzug, sturm_auf_ihren_lord.txt, tick
+5,000): with her eight archers on the keep he falls to 8.2 assassins on average - 500 gold. With somebody more there it takes
+
+    eight swordsmen beside him, 640 gold       18.1
+    eight archers more, 600 gold                9.2
+    eight slaves on watch, 30 tiles around him  8.6 - her archers get more time, but they are too few to use it
+    16 slaves beside him, 80 gold               8.5
+
+So who stands beside him and fights hand to hand is what counts: each swordsman makes it take 1.2 men more. In storms played man by
+man at 64 castles it was 1.1 to 1.4 (sturm_mit_wache.txt). Swordsmen, for her assassins do not stay at home; and of two who meet
+the swordsman lives.
+
+How many assassins an enemy has nobody sees until they are 20 tiles away, and that is 320 ticks. So she goes by herself: who
+plays like her - SamurAI on another place, or a human - can have raised as many as she has, less those she saw fall. A computer
+player takes along what the game's own file lets him, and most of them none (ai/catalog/fight.json, "assassins"). Enemies of one
+team can come together.
+
+This is no number of ours that says "so many guards": it follows from what can come, and against who sends no assassins it is
+none at all. army.py recruits them and tells them where to stand."""
+
+import functools
+import importlib.util
+import math
+import os
+
+
+def _beside(name):
+    """A module that lies beside this file, loaded by its path as her starter loads this one."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
+    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+aims = _beside("aims")
+cover = _beside("cover")
+storm, ASSASSIN, LORD, FIGHT = aims.storm, aims.ASSASSIN, aims.LORD, aims.FIGHT
+SWORDSMAN = 75  # source: ai/brain/situation.py, the unit table - the fighter her post has who beats an assassin
+COSTS = 80  # source: shc-lexicon recruit_tables.json, gold at the mercenary post in the base game
+SEEN = 20  # source: ai/brain/situation.py ASSASSIN_SEEN - so many tiles before her soldiers they come out of hiding
+
+
+@functools.lru_cache(maxsize=512)
+def takes(swordsmen, fire, health):
+    """The fewest assassins who bring her lord down with so many swordsmen beside him, when things go well for them. `fire`: the
+    health her shooters take off one of them in a tick; `health`: what her lord has left."""
+    way = [(step, 0) for step in range(SEEN, 0, -1)]
+    beside = {man: ((0, 0), SWORDSMAN) for man in range(swordsmen)}
+    comes = storm.comes_at(way, (0, 0), beside)
+    at_him = storm.Storm(
+        [1] * len(way), lambda _who: fire, comes, FIGHT, ASSASSIN, LORD, goal=health
+    )
+    return at_him.needed(min(aims.LUCK))
+
+
+def can_come(s):
+    """(the enemy who can have most assassins, how many can come at once) - those of one team together -, or (None, 0).
+    `s["his_assassins"]`: enemy -> how many he can have (aims.Unseen); `s["teams"]`: place -> team."""
+    number, most = {}, (None, 0)
+    unseen = s.get("his_assassins") or {}
+    his = {enemy: he.all for enemy, he in unseen.items() if enemy in s["keeps"] and he.all > 0}
+    for enemy, men in his.items():
+        team = s["teams"][enemy]
+        number[team] = number.get(team, 0) + men
+    for enemy in sorted(his, key=lambda e: (-his[e], e)):
+        together = number[s["teams"][enemy]]
+        if together > most[1]:
+            most = enemy, together
+    return most
+
+
+def wanted(s):
+    """(the enemy they are for, how many assassins can come, how many swordsmen beside her lord make that too few) - or None when
+    he needs none. `s["own_lord"]`: the tile her lord stands on and his health; `s["home_kinds"]`: her shooters. `s["stake"]`: the
+    gold all she has is worth. Somewhere between none and `number` will come, and each guard makes one of these cases a harmless
+    one: he is worth what she has divided by that number, and costs COSTS."""
+    lord, (enemy, number) = s.get("own_lord"), can_come(s)
+    if lord is None or not number or s.get("stake", math.inf) < number * COSTS:
+        return None
+    fire = sum(cover.TAKES.get(kind, 0.0) * men for kind, men in s["home_kinds"].items())
+    health = max(1, lord[1])
+
+    def enough(men):
+        needed = takes(men, round(fire, 1), health)
+        return needed is None or needed > number
+
+    if enough(0):
+        return None
+    low, high = 0, 1
+    while not enough(high):
+        low, high = high, 2 * high
+    while high - low > 1:
+        middle = math.floor((low + high) / 2)
+        low, high = (low, middle) if enough(middle) else (middle, high)
+    return enemy, number, high

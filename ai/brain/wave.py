@@ -10,7 +10,11 @@ next to nothing more; whoever is there alone costs as much as all of them.
 
 Fire    step by step the shooters who have somebody in their line, and what one man more would add to that
 plan()  which houses a wave goes at and with how many men, all of them arriving at the same time; nothing when it costs more
-        than it brings
+        than it brings. Of all waves the one that brings most for the time it takes
+
+Why the time counts. In probe 16 (26.12.2026) the first waves went at the houses behind the castle, which cost least: the first
+blow fell 2,100 ticks after they had gathered before it. No house had fallen at tick 5,000, in the matches before 8 to 18, and
+the Snakes had 84 soldiers at tick 20,000 instead of 8 to 48 (belege/2026-12-26_raubzug/was_wirkt.txt).
 
 Nothing here talks to the game and nothing here knows the map: strike.py brings the ways and says who goes."""
 
@@ -18,9 +22,15 @@ import math
 
 STEP = 64  # source: own choice SAI 26.12.2026 - ticks of one step played forward: four tiles on the march
 # So many times the measured fire (cover.TAKES) does she reckon with, for who lives strikes again. source:
-# belege/2026-12-26_raubzug/nachspiel_vorsicht.txt - with 2, 4 and 8 the houses were worth 18,500, 20,000 and 18,000 gold more
-# than the men who fell for them
-FEAR = 4.0
+# belege/2026-12-26_raubzug/nachspiel_zeit.txt - all 73 strikes of 26.12. played again: with 2 they brought 24,000 gold after their
+# losses, with 1 it was 21,000
+FEAR = 2.0
+# Ticks from the last house of a wave until they think of the next one: out of sight, and together again. source: own choice SAI
+# 26.12.2026 - with 800 the same file has nothing else to tell
+AFTER = 300
+# She compares a wave at what lies so many ticks' march from them, one at what lies within twice that, and so on. source: own choice
+# SAI 26.12.2026 - twenty tiles
+STRETCH = 320
 
 
 class Fire:
@@ -56,10 +66,12 @@ class Fire:
 
 class Offer:
     """A house a wave can go at. `sides`: [(the shooters in whose line he is on the last tiles of the way in, step by step;
-    the shooters who see him at work)] for one man each, the best side first."""
+    the shooters who see him at work)] for one man each, the best side first. `far`: for each of these sides the ticks it takes
+    them to the last tile out of sight on the way there."""
 
-    def __init__(self, worth, blows, sides):
+    def __init__(self, worth, blows, sides, far=None):
         self.worth, self.blows, self.sides = worth, blows, sides
+        self.far = far or [0] * len(sides)
 
     def rounds(self, men):
         """How many blows the busiest of so many men strikes."""
@@ -75,8 +87,8 @@ class Offer:
 
 
 def played(offers, count, lead, steps, hits, health, gold):
-    """What a wave brings, in gold: the houses that fall - each as surely as its men are still alive then - less what the
-    health is worth that it costs. `count`: {house: men at it}; `gold`: what a unit of health is worth."""
+    """(what a wave brings, in gold; the health it costs): the houses that fall - each as surely as its men are still alive
+    then - less what that health is worth. `count`: {house: men at it}; `gold`: what a unit of health is worth."""
     fire = Fire(
         hits, [line for nr, men in count.items() for line in offers[nr].lines(men, lead, steps)]
     )
@@ -88,19 +100,43 @@ def played(offers, count, lead, steps, hits, health, gold):
     for nr, men in count.items():
         down = min(lead + steps(offers[nr].rounds(men)), len(alive)) - 1
         brought += offers[nr].worth * alive[down]
-    return brought - gold * lost
+    return brought - gold * lost, lost
+
+
+def lasts(offers, count, steps):
+    """The ticks a wave takes all of them: until the last one stands at his last tile out of sight, on the way in, at work, and
+    out again."""
+    sides = [(nr, at) for nr, men in count.items() for at in range(men)]
+    far = max(offers[nr].far[at] for nr, at in sides)
+    way = max(len(offers[nr].sides[at][0]) for nr, at in sides)
+    work = max(steps(offers[nr].rounds(men)) for nr, men in count.items())
+    return far + (way + work) * STEP + AFTER
 
 
 def plan(offers, men, health, hits, steps, gold, least=2):
-    """({house: how many men go at it}, what the wave brings) - ({}, 0) when none is worth it. `men`: how many there are,
-    `health`: what they have together; `steps(blows)`: how many steps so many blows take.
+    """({house: how many men go at it}, what the wave brings, the health it costs, the ticks it takes) - ({}, 0, 0, 0) when none is
+    worth it. `men`: how many there are, `health`: what they have together; `steps(blows)`: how many steps so many blows take.
 
-    House after house is added, each time the one that brings most more, or a man more at the house that stands longest. The
-    first ones may cost more than they bring: with every man more the same fire is shared by more. Of all these waves the
-    best is taken."""
-    lead = max((len(way) for offer in offers.values() for way, _ in offer.sides), default=0)
-    count, best, gain, fire = {}, {}, 0.0, Fire(hits)
-    alone = {nr: offer.lines(1, lead, steps)[0] for nr, offer in offers.items() if offer.sides}
+    Of all waves the one that brings most for its time (lasts): the men are there for the next one, too, and a house that falls
+    early is missed longest."""
+    offers = {nr: offer for nr, offer in offers.items() if offer.sides}
+    best, most = ({}, 0.0, 0.0, 0.0), 0.0
+    for far in sorted({math.ceil(offer.far[0] / STRETCH) for offer in offers.values()}):
+        near = {nr: offer for nr, offer in offers.items() if offer.far[0] <= far * STRETCH}
+        for count, (brings, lost) in _waves(near, men, health, hits, steps, gold, least):
+            if brings > 0 and brings / lasts(near, count, steps) > most:
+                ticks = lasts(near, count, steps)
+                best, most = (count, brings, lost, ticks), brings / ticks
+    return best
+
+
+def _waves(offers, men, health, hits, steps, gold, least):
+    """[(a wave, played())], each with a man more than the one before. House after house is added, each time the one that
+    brings most more, or a man more at the house that stands longest. The first ones may cost more than they bring: with every
+    man more the same fire is shared by more."""
+    lead = max(len(way) for offer in offers.values() for way, _ in offer.sides)
+    count, fire = {}, Fire(hits)
+    alone = {nr: offer.lines(1, lead, steps)[0] for nr, offer in offers.items()}
     while sum(count.values()) < men:
         new = max(
             (
@@ -127,10 +163,7 @@ def plan(offers, men, health, hits, steps, gold, least=2):
                 break
             count[new[1]] = 1
             fire.add(alone[new[1]])
-        worth = played(offers, count, lead, steps, hits, health, gold)
-        if worth > gain:
-            best, gain = dict(count), worth
-    return best, gain
+        yield dict(count), played(offers, count, lead, steps, hits, health, gold)
 
 
 def _longest(offers, count, least):

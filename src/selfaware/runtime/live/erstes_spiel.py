@@ -1332,7 +1332,6 @@ def kernweg_senden(liste, assassinen, ereignis, folge=None, routen=None):
     return rest
 GEGNER_ERWARTET = ""     # KI-Ordnername (z.B. Nomade): Gegner beim Start gegen dessen character.json pruefen
 ANGRIFF_AB = 0           # ab so vielen Streitkolbenkaempfern alle auf den feindlichen Lord (0 = nie; Nomade 11.10.)
-LORD_SCHUTZ_BIS = 9600   # Daniel 11.10. 16:41: der gegnerische Lord nimmt im ersten Spieljahr keinen Schaden
 NOTWERBUNG = False       # 12.10.: Soeldnerposten + Nachwerben bei Gegnern im eigenen Gebiet (Schalter notwerbung=ja)
 KORNRING = True          # 18.10. (Daniel: "bau den Kornspeicher ein bis auf die Ecken" wie der Nomade): kornring.py, Schalter kornring=nein
 GRUBEN = True            # 18.10. (Daniel 23:07 "4 Holz ist sehr wenig, wenn es einem Assassinen das Leben nimmt"): Schalter gruben=nein
@@ -1397,7 +1396,7 @@ WIRTSCHAFT_TAKTE = 170
 # S162 (Daniel 15.11.2026 01:50 "ich will den gegnerischen lord so schnell und erbarmungslos wie moeglich killen", auf die Frage, wann der
 # Schlussangriff beginnt): die Assassinen greifen den Lord an, sobald ihre Rechnung reicht (LORD_SPAETESTENS 0) - auch mit Feldzug oder
 # ohne_angriff, wo ihr Lord-Angriff bisher aus war (lord_aus); fehlen dafuer Assassinen, wird trotz wartender nachgeworben; die Raid-
-# Nahkaempfer gehen mit. Die Lord-Sperre bis lordschutz.BIS bleibt. Schalter lord_sofort=nein = wie bisher
+# Nahkaempfer gehen mit. Schalter lord_sofort=nein = wie bisher
 LORD_SOFORT = True
 # S165 (Daniel 15.11.2026 02:04 "bau ein, dass der lenker das gold selbst ins heer steckt"; Partie 29: 5.437 Gold lagen brach bei 14-16
 # Kaempfern, 70 Jaegerhuetten): Gold ueber Ruecklage + HEER_GOLD_RAND wird je Wirtschaftsrunde zu Assassinen - so viele, wie Bauern am
@@ -2797,7 +2796,7 @@ def phase2(plan, minuten, tempo, mit_waechter=False, bis_tick=None, assassinen=0
         w.weg = wegf
     if weg == "feldzug" and streitkolben:
         from selfaware.micro.tasks.feldzug import Feldzug
-        feldzug = STECK.klasse("feldzug")(SP, BERGFRIED, LORD_SCHUTZ_BIS, n=streitkolben)
+        feldzug = STECK.klasse("feldzug")(SP, BERGFRIED, n=streitkolben)
 
         def feldzug_weg(L_, G_, start, ziel):
             """19.10.: Weg mit dem geringsten Beschuss (schussfeld wie bei den Assassinen), letzter Punkt = ziel."""
@@ -3956,12 +3955,7 @@ def phase2(plan, minuten, tempo, mit_waechter=False, bis_tick=None, assassinen=0
                     ereignis += prod.schritt(st, L, G, wirt, ausbau) if prod else ruestung_kaufen(st, G, wirt, ausbau, streitkolben, kaempfer_marken)
                 # Daniel 11.10. "Nomade installieren, gegen sie gewinnen": ab ANGRIFF_AB Streitkolbenkaempfern alle auf den
                 # feindlichen Lord (Befehl wie der Lord-Angriff der Assassinen); Ende erst bei SIEG/NIEDERLAGE
-                # Daniel 11.10. 16:41/16:44: der gegnerische Lord darf im ersten Spieljahr (bis Tick 9.600) keinen Schaden nehmen
-                if ANGRIFF_AB and st.get("T26", 0) >= ANGRIFF_AB and runde % 10 == 0 and st["t"] < LORD_SCHUTZ_BIS                     and "lordschutz_gemeldet" not in fruehpruefung:
-                    fruehpruefung["lordschutz_gemeldet"] = st["t"]
-                    ereignis.append("ANGRIFF wartet: %d Streitkolbenkaempfer bereit bei Tick %d, Lord-Schutz bis Tick %d" % (
-                        st.get("T26", 0), st["t"], LORD_SCHUTZ_BIS))
-                if ANGRIFF_AB and st.get("T26", 0) >= ANGRIFF_AB and runde % 10 == 0 and st["t"] >= LORD_SCHUTZ_BIS:
+                if ANGRIFF_AB and st.get("T26", 0) >= ANGRIFF_AB and runde % 10 == 0:
                     feind = next((n for n, e in L.items() if e["typ"] == 55 and e["besitzer"] not in (0, SP)), None)
                     kolben = [n for n, e in L.items() if e["besitzer"] == SP and e["typ"] == 26]
                     if feind and kolben:

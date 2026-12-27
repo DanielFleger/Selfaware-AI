@@ -1,7 +1,7 @@
 """What a fight comes to, reckoned from the game's own numbers.
 
-Daniel 24.12.2026, 23:42: "kostenrechnen ... wie kann ich möglichst effektiv meine einheiten einsetzten"; 25.12.2026:
-nothing on a guess. Until now her council counted heads: an archer of the enemy stood in her way like a swordsman,
+Daniel wants her to reckon what a fight costs and to use her units as well as she can (24.12.2026), and nothing on a guess
+(25.12.2026). Until then her council counted heads: an archer of the enemy stood in her way like a swordsman,
 his lord like nobody, and a host of 24 that had lost one man turned back from 11 defenders because 23 is fewer than
 the 24 she sets off with (team probe 20, 25.12.2026).
 
@@ -28,10 +28,13 @@ STEP = 10  # source: own choice SAI 25.12.2026 - so many game ticks are reckoned
 MOST = 500  # source: own choice SAI 25.12.2026 - the most units of one kind the reckoning asks about; no castle of
 # the probe matches held a tenth of that
 LONGEST = 20000  # source: own choice SAI 25.12.2026 - game ticks after which a fight that nobody wins is left as it is
+LORD = 55  # source: src/selfaware/execution/lordschutz.py, type 55
+AT_HOME = 40  # source: ai/brain/situation.py THREAT_RADIUS - what stands that near a keep stands at that keep
 
 
 def numbers(path=None):
-    """The game's table: {"health": {kind: points}, "melee": {kind: {kind: points a tick}}}."""
+    """The game's table: {"health": {kind: points}, "melee": {kind: {kind: points a tick}}, "lords": {computer player: how many
+    hundredths of the health of a human's lord his has}, "assassins": {computer player: how many he takes along at most}}."""
     path = path or os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "..", "catalog", "fight.json"
     )
@@ -42,7 +45,11 @@ def numbers(path=None):
         int(kind): {int(other): points for other, points in row.items()}
         for kind, row in read["melee"].items()
     }
-    return {"health": health, "melee": melee}
+    by_player = {
+        name: {int(player): number for player, number in read[name].items()}
+        for name in ("lords", "assassins")
+    }
+    return {"health": health, "melee": melee, **by_player}
 
 
 def fight(mine, his, table):
@@ -112,3 +119,30 @@ def needed(his, kind, table, beside=None, most=MOST):
         middle = (low + high) // 2
         low, high = (low, middle) if enough(middle) else (middle, high)
     return high
+
+
+def outmatched_at_home(s, leaving, table):
+    """Whether an army that comes at her takes her keep once `leaving` have gone, by the picture of situation.read: it wins
+    against her lord, her shooters there and her melee units at home who are not among `leaving`. False while the picture does
+    not tell whose men come at her, and for men who take no part in a fight.
+    Team probe 34 (25.12.2026, the long one): at tick 55461 her 44 swordsmen set off against place 3, whose castle
+    stood nearly empty - because his 51 swordsmen stood before hers. They met outside her walls, away from her archers; she
+    lost all 44 and, within 5000 ticks, most of her town."""
+    coming = s.get("approaching_kinds")
+    kinds, positions, home = s.get("kinds"), s.get("positions"), s.get("home")
+    if not coming or not kinds or not positions or home is None:
+        return False
+    staying = dict(s.get("home_kinds") or {})
+    staying[LORD] = staying.get(LORD, 0) + 1
+    gone = set(leaving)
+    for nr in s["army"]["melee"]:
+        if nr in gone or nr not in positions:
+            continue
+        (x, y), (mine_x, mine_y) = positions[nr], home
+        if max(abs(x - mine_x), abs(y - mine_y)) <= AT_HOME:
+            staying[kinds[nr]] = staying.get(kinds[nr], 0) + 1
+    return any(
+        bool(fight({}, his, table)[1]) and not wins(staying, his, table)
+        for his in coming.values()
+        if his
+    )

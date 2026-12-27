@@ -251,7 +251,7 @@ def sende(befehl, warte=3.0, bis=None, nummer=None):
     schon geholt hat (new_ids).
     How long a question takes without the game's own work: belege/2026-12-26_raubzug/kanal_dauer.txt."""
     _kanal_frei()
-    # Lord-Sperre fuer jeden Befehlsweg (lordschutz.py; Daniels Regeln 11.10. 16:11 und 16:41)
+    # Lord-Sperre fuer jeden Befehlsweg (lordschutz.py; Daniels Regel 11.10. 16:11)
     import selfaware.execution.lordschutz as lordschutz
     befehl, meld = lordschutz.filtern(befehl)
     for m in meld:

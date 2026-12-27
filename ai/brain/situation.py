@@ -43,7 +43,7 @@ GOLD = 14  # source: the same list; gold is ware 15 (offset +0x50C, altbestand 4
 HUNDREDTHS = 100  # source: altbestand 4, the game counts popularity in hundredths
 
 PEASANT = 1  # source: shc-lexicon units.json, type 1 UT_PEASANT "peasants wait at the campground"
-LORD = 55  # source: src/selfaware/execution/lordschutz.py line 21, type 55
+LORD = 55  # source: src/selfaware/execution/lordschutz.py, type 55
 RANGED = (22, 23, 70, 72, 74, 76)  # source: altbestand 2, the unit table
 MELEE = (24, 25, 26, 27, 28, 37, 71, 73, 75)  # source: altbestand 2, the unit table
 
@@ -300,9 +300,14 @@ def read(view, units, keeps, me, moves=None):
         "tick": view["tick"],
         "blind": not units,
         "team": her["team"],
+        "teams": {place: players[place]["team"] for place in others},
         "allies": allies,
         "enemies": enemies,
         "home": keeps.get(me),
+        # her own lord: the tile he stands on and the health he has left
+        "own_lord": next(
+            ((spot(u), u["health"]) for u in own if u["type"] == LORD and "health" in u), None
+        ),
         "keeps": dict(keeps),
         "gold": goods[GOLD],
         "wood": goods[WOOD],

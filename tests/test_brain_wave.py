@@ -30,12 +30,13 @@ def harm(shooters, number):
     return TAKES * shooters * number * wave.STEP * wave.FEAR
 
 
-def offer(worth, blows, *sides):
-    return wave.Offer(worth, blows, list(sides) or [([], 0)])
+def offer(worth, blows, *sides, far=None):
+    return wave.Offer(worth, blows, list(sides) or [([], 0)], far)
 
 
 def planned(offers, men, health=None):
-    return wave.plan(offers, men, health or men * LIFE, hits, steps, GOLD)
+    """(the wave: {house: men}, what it brings)."""
+    return wave.plan(offers, men, health or men * LIFE, hits, steps, GOLD)[:2]
 
 
 # --- the shooters, step by step ---
@@ -120,8 +121,8 @@ def test_nothing_is_worth_it():
 def test_what_one_house_does_not_pay_for_many_of_them_do_together():
     """The rule of the whole thing: the same shooters shoot at one man, whether one or eight of them are at work."""
     many = 2**20 - 1
-    house = offer(70, 2, ([many], many))
-    cost = GOLD * harm(20, 1 + 2 + 1)
+    house = offer(70, 6, ([many], many))
+    cost = GOLD * harm(20, 1 + 6 + 1)
     assert cost > 70  # for a single one it does not pay
 
     assert planned({1: house}, 8)[0] == {}
@@ -153,10 +154,46 @@ def test_men_who_are_left_help_where_it_takes_longest():
     assert count[2] >= 2
 
 
-def test_nobody_helps_where_nobody_shoots():
+def test_where_nobody_shoots_they_help_as_far_as_that_saves_time():
     offers = {1: offer(100, 2, ([0], 0), ([0], 0)), 2: offer(300, 8, ([0], 0), ([0], 0))}
 
-    assert planned(offers, 10)[0] == {1: 1, 2: 1}
+    # the second man at the big house halves the time all of it takes; two blows are nothing to help with
+    assert planned(offers, 10)[0] == {1: 1, 2: 2}
+
+
+# --- what it brings for the time it takes ---
+
+
+def test_how_long_a_wave_takes():
+    one, two = (
+        offer(100, 2, ([1, 1], 1), far=[640]),
+        offer(100, 5, ([1], 1), ([1], 1), far=[0, 320]),
+    )
+    alone = wave.lasts({1: one}, {1: 1}, steps)
+
+    assert alone == 640 + (2 + 2) * wave.STEP + wave.AFTER
+    # the longest way there, the longest way in and the longest work
+    assert wave.lasts({1: one, 2: two}, {1: 1, 2: 1}, steps) == alone + 3 * wave.STEP
+    assert wave.lasts({2: two}, {2: 1}, steps) == (1 + 5) * wave.STEP + wave.AFTER
+    assert wave.lasts({2: two}, {2: 2}, steps) == 320 + (1 + 3) * wave.STEP + wave.AFTER
+
+
+def test_what_lies_far_off_is_left_for_the_next_wave():
+    near = {nr: offer(100, 2, far=[100]) for nr in (1, 2, 3)}
+    far = {nr: offer(100, 2, far=[4000]) for nr in (4, 5)}
+
+    assert planned(near | far, 5)[0] == {1: 1, 2: 1, 3: 1}
+    # and when nothing else is left they go there
+    assert planned(far, 5)[0] == {4: 1, 5: 1}
+
+
+def test_a_wave_says_what_it_costs_and_how_long_it_takes():
+    house = {1: offer(1000, 2, ([1], 1), far=[200])}
+    count, gain, lost, ticks = wave.plan(house, 1, LIFE, hits, steps, GOLD)
+
+    assert count == {1: 1} and ticks == wave.lasts(house, count, steps)
+    assert (gain, lost) == wave.played(house, count, 1, steps, hits, LIFE, GOLD)
+    assert lost == pytest.approx(harm(1, 4))
 
 
 def test_a_second_man_comes_only_for_two_blows_and_to_a_side_of_his_own():
@@ -170,8 +207,8 @@ def test_a_second_man_comes_only_for_two_blows_and_to_a_side_of_his_own():
 def test_a_house_counts_as_surely_as_her_men_live_until_it_falls():
     many = 2**10 - 1
     house = {1: offer(1000, 2, ([many], many))}
-    strong = wave.played(house, {1: 1}, 1, steps, hits, 100 * LIFE, GOLD)
-    weak = wave.played(house, {1: 1}, 1, steps, hits, harm(10, 3) * 2, GOLD)
+    strong, _ = wave.played(house, {1: 1}, 1, steps, hits, 100 * LIFE, GOLD)
+    weak, _ = wave.played(house, {1: 1}, 1, steps, hits, harm(10, 3) * 2, GOLD)
 
     lost = GOLD * harm(10, 4)
     assert strong == pytest.approx(1000 - lost, rel=0.02)
@@ -183,7 +220,7 @@ def test_dead_men_lose_no_more():
     many = 2**20 - 1
     house = {1: offer(1000, 50, ([many], many))}
 
-    assert wave.played(house, {1: 1}, 1, steps, hits, LIFE, GOLD) == pytest.approx(-60)
+    assert wave.played(house, {1: 1}, 1, steps, hits, LIFE, GOLD) == (pytest.approx(-60), LIFE)
 
 
 def test_no_more_men_go_than_there_are():

@@ -1,17 +1,13 @@
 # -*- coding: utf-8 -*-
-"""Lord-Sperre fuer ALLE Befehlswege (SAI 12.10., Daniels Regeln 11.10.: "unser Lord darf den gegnerischen Lord nicht
-toeten" (16:11) und "der gegnerische Lord darf im ersten Spieljahr keinen Schaden nehmen" (16:41/16:44)).
+"""The lord lock, for every way an order takes to the game: our own lord never goes at another lord (Daniel 11.10.2026, 16:11).
+It sits in befehl.sende, through which every order passes: our lord is taken out of an attack on an enemy lord, and an attack
+of his alone is dropped. Whoever leads the units tells it the lords of every round (aktualisieren).
 
-Anlass (Frage-Agent 12.10. 00:08, Rot): die 9.600-Sperre sass nur im Streitkolben-Angriff des Lenkers; der Assassinen-
-Lordtrupp (assassinen.py), der Waechter (waechter.py) und lord_sturm.py konnten den Lord ohne Pruefung angreifen.
-Darum sitzt die Sperre jetzt in befehl.sende - durch diese Stelle geht jeder Befehl an das Spiel:
-  - Angriff (angriff.ziel) auf einen gegnerischen Lord vor Tick BIS: Befehl verworfen.
-  - Unser Lord in einem Angriff auf einen gegnerischen Lord: aus dem Befehl genommen (immer, auch nach BIS).
-Den Stand (Tick, Lord-Nummern) setzt erstes_spiel.runde_lesen jede Runde. Ohne Stand wird ein Angriff auf eine
-bekannte Lord-Nummer verworfen (sicherer Rueckfall).
-GRENZE: Einheiten, die von selbst in den Nahkampf geraten, faengt keine Befehlssperre - dagegen hilft nur Abstand."""
+Until 26.12.2026 a second rule sat here, that of 11.10.2026, 16:41: no attack on an enemy lord before tick 9600, the first year of
+the game. Daniel had it taken out with everything that hung on it: SamurAI chooses her aims herself (ai/brain/aims.py).
 
-BIS = 9600
+What no lock on orders catches: units who get into a fight by themselves - only distance helps there."""
+
 STAND = {"t": None, "feind": set(), "eigen": set()}
 MELDUNGEN = []
 
@@ -27,11 +23,7 @@ def pruefe(cmd):
     a = cmd.get("angriff") if isinstance(cmd, dict) else None
     if not isinstance(a, dict) or a.get("ziel") not in STAND["feind"]:
         return cmd, None
-    t = STAND["t"]
-    if t is None or t < BIS:
-        return None, "LORDSPERRE: Angriff auf den gegnerischen Lord %s vor Tick %d verworfen (Tick %s, %d Einheiten)" % (
-            a["ziel"], BIS, t, len(a.get("einheiten", [])))
-    einheiten = list(a.get("einheiten", []))
+    t, einheiten = STAND["t"], list(a.get("einheiten", []))
     ohne = [n for n in einheiten if n not in STAND["eigen"]]
     if len(ohne) == len(einheiten):
         return cmd, None

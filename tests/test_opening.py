@@ -444,7 +444,7 @@ def playing(castle, **more):
     more.setdefault("order_ticks", 30)
     more.setdefault("journal", stand_in.Notes())
     more.setdefault("snapshot_ticks", 1)
-    p = run.Player(castle, TABLE, castle.files, said.append, stance="defend", **more)
+    p = run.Player(castle, TABLE, castle.files, said.append, **more)
     return p, said
 
 
@@ -597,14 +597,14 @@ def test_with_two_farms_ordered_she_says_that_the_map_has_no_further_place():
 
 
 def test_gold_her_defence_needs_buys_no_wood(monkeypatch):
-    # what her defence would cost lies aside (army.chest) from the first fighter of hers on: wood is bought only with
+    # what her defence would cost lies aside (army.watch_chest) from the first fighter of hers on: wood is bought only with
     # what lies above it and her reserve
-    monkeypatch.setattr(run.army, "chest", lambda s: 1500)
+    monkeypatch.setattr(run.army, "watch_chest", lambda s: 1500)
     castle, low = Castle(guards=8), []
     p, said = playing(castle)
     play(castle, p, 1000, watch=lambda c, _p: low.append(c.gold) if c.bought else None)
     assert castle.bought > 0 and min(low) >= 1500 + run.army.GOLD_RESERVE
-    monkeypatch.setattr(run.army, "chest", lambda s: 0)
+    monkeypatch.setattr(run.army, "watch_chest", lambda s: 0)
     rich = Castle(guards=8)
     play(rich, playing(rich)[0], 1000)
     assert rich.bought > castle.bought

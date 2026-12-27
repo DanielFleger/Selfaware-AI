@@ -92,8 +92,6 @@ EVENTS = (
     "prices_read",  # what a piece of each ware sells for at the market, as the game says it
     "deposits_read",  # how many tiles of stone and of iron ore lie in her reach
     "experience_read",  # what a worker of each chain brought in her earlier matches: "worth", from "months" month ends
-    "host_held",  # the enemy "place" has more fighters at his castle ("castle") than she raised her host to ("before"): she raises no further
-    "host_released",  # his castle is no stronger than her host again ("castle", "before": when she stopped)
     "ground_divided",  # where her stockpile, her granary and her living quarter go; "worth" and "before": the gold a month
     # her stockpile brings there and where the game put it
     "ground_unknown",  # the game did not answer for the free ground: her stockpile stays where it is
@@ -110,7 +108,16 @@ EVENTS = (
     "raids",  # what her raids have come to since the match began: "sent" slaves set off, "lost" fell; "lit": the houses
     # they lit, "spread": those their fire took, [building type, number] each, together "worth" so much gold; she had
     # reckoned with "gold" and with "fall" slaves lost, and believes the next plan as much as "believed" (0 to 1)
-    "strike_sent",  # the assassins "units" set off together "against" a place, to the tile "gather" before his castle
+    "strike_sent",  # the assassins "units" set off together "against" a place, to the tile "gather" before his castle. "aim": what
+    # for (AIMS), which brings "gold" after "ticks" as she reckons it; his lord falls with the "chance" (0 to 1), and "fall" of
+    # them with him. "choices": what else there was to go at, that first - [place, 1 for his lord and 0 for his houses, men,
+    # gold, ticks with the time she waits for more of them] each
+    "storm_begins",  # the assassins "units" go at the lord of the place "against", all at once: "gold", "chance", "fall" and
+    # "ticks" as above; "health": what the lord has left as far as she can tell
+    "storm_breaks_off",  # they leave him: to go on costs more than it brings
+    "storm_wins",  # he has fallen: "units" are left. "luck": so many times the losses she had reckoned did it cost, None when
+    # they had not come to him
+    "storm_fails",  # all of them have fallen
     "strike_wave",  # the assassins "units" go in "against" a place all at once: "goals" are the houses, [number, type, how
     # many men], which are "worth" so much gold; "gold" is what she expects of it, less what her losses cost
     "strikes",  # what her strikes have come to since the match began: "sent" assassins set off, "lost" fell; "razed": the
@@ -164,18 +171,16 @@ MODES = (
     "guard",
     "defend",
     "help",
-    "march",
-    "clash",
-    "assault",
     "raid",
     "strike",
 )  # how her council plays: ai/brain/army.py MODES
+AIMS = ("lord", "houses")  # what her assassins go at: ai/brain/aims.py
 PURPOSES = (  # what a recruit, a building or an order for her castle is for (Daniel 24.12.2026: nothing without one)
     "keep_guard",  # recruits: archers who guard her keep and her lord (ai/brain/army.py PURPOSES)
     "defence",  # recruits: melee units, as many fighters as her strongest enemy "against" has
-    "host",  # recruits: melee units for the host against the place "against"
+    "lord_guard",  # recruits: swordsmen beside her lord, so that the assassins the place "against" can have are too few
     "raid",  # recruits: slaves who go in squads and light the houses of the place "against" (ai/brain/raid.py)
-    "strike",  # recruits: assassins who go together against the castle of the place "against" (ai/brain/strike.py)
+    "strike",  # recruits: assassins who go together at the lord or the houses of the place "against" (ai/brain/strike.py)
     "wood",  # a building: wood is what she builds with (ai/brain/economy.py PURPOSE)
     "food_store",
     "food",
@@ -194,9 +199,8 @@ PURPOSES = (  # what a recruit, a building or an order for her castle is for (Da
 )
 REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS, where each is explained
     "guard_home",
+    "guards_lord",
     "gather_for_strike",
-    "outnumbered",
-    "lord_out_of_reach",
     "sets_out",
     "raid_gathers",
     "raid_covers",
@@ -206,16 +210,12 @@ REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS,
     "raid_at_home",
     "ally_threatened",
     "threat_at_ally",
-    "strong_enough",
-    "with_the_ally",
-    "enemy_on_the_way",
-    "lord_not_seen",
-    "lord_in_reach",
     "strike_gathers",
     "strike_guards",
     "strike_waits",
     "strike_covers",
     "strike_house",
+    "strike_lord",
     "strike_leaves",
     "strike_holds",
 )
@@ -247,20 +247,21 @@ WORDS = frozenset(
     buildings columns rows verb mode to target unit_type number level reason melee ranged threats gold
     idle_peasants coming popularity change shown food food_change growing ware stock kept purpose missing
     size against building allies defence index made people worth prices months stone iron chain why hops
-    wheat bread fruit ale flour bows spears crossbows months_left short castle before
+    wheat bread fruit ale flour bows spears crossbows months_left short before
     stockpile granary quarter fields lost goals ticks sent lit spread fall believed gather razed blocks armoury
-    huts seconds questions waited fighters parts lists books ground recruits workshops defences market""".split()
+    huts seconds questions waited fighters parts lists books ground recruits workshops defences market
+    aim choices chance luck health""".split()
 )
 TEXTS = frozenset(
     """kind language match time_utc written_by commit instance folder name version map wanted answer result
-    how columns verb mode reason purpose chain why""".split()
+    how columns verb mode reason purpose chain why aim""".split()
 )  # the only fields that may hold text; every other field holds numbers, lists or further fields
 FIELDS = {  # what a line of each kind may carry beside its kind
     "header": "format language match time_utc written_by commit game map seed seat tick places".split(),
-    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth castle before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall believed gather razed blocks armoury huts places seconds questions waited fighters parts".split(),
+    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall believed gather razed blocks armoury huts places seconds questions waited fighters parts aim chance choices luck health".split(),
     "decision": "tick wanted purpose because around place answer".split(),
     "outcome": "tick order_tick wanted place unit_type number ware result".split(),
-    "order": "tick verb mode purpose units around to target building unit_type number level ware because answer".split(),
+    "order": "tick verb mode purpose units around to target building unit_type number level ware because answer aim".split(),
     "month": "tick index made people worth".split(),
     "snapshot": "tick all_knowing units buildings".split(),
 }
@@ -323,6 +324,8 @@ def check(line):
     reasoned = "reason" in (line.get("because") or {})
     if (kind == "decision" or (kind == "order" and not reasoned)) and "purpose" not in line:
         raise ValueError("a record's %s without a purpose is not written down" % kind)
+    if "aim" in line and line["aim"] not in AIMS:
+        raise ValueError("%r is nothing her assassins go at (AIMS)" % (line["aim"],))
     if "purpose" in line and line["purpose"] not in PURPOSES:
         raise ValueError("%r is no purpose of hers (PURPOSES)" % (line["purpose"],))
     for name, value in _fields(line):

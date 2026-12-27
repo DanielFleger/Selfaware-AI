@@ -704,6 +704,19 @@ class Ways:
                         barred[place] = barred.get(place, 0) | 1 << d
         return barred
 
+    def gates(self, team):
+        """The cells of the gates and drawbridges of everybody but these places. Whoever comes at them does well to take them
+        for closed, whatever the map says now: a gate and its bridge shut as soon as an enemy of its owner is within 25
+        tiles, for 1,200 ticks. source: the game's code, 0x004224F0 and 0x0041C570"""
+        return {
+            place
+            for number, owner in self.owner.items()
+            if owner not in team
+            for kind, cells in (self.stands.get(number, (0, ())),)
+            if kind in GATES or kind == BRIDGE
+            for place in cells
+        }
+
     def _locked(self, a, found, shut, barred, link):
         """The goals of {goal: cells of the way} to which the game does not let a unit set out: the way leads through
         a foreign gate, and with that gate closed there is none - else it may well walk through the open gate. `link`: a

@@ -36,6 +36,31 @@
   "75": 20000,
   "76": 7000
  },
+ "lords_source": "the health the lord of a computer player has, in hundredths of that of a human's lord, by the number the eye gives the player (current_ai: 1 Rat, 2 Snake ... 16 Abbot, whose seat SamurAI has): MaxLordHealthMapping of Stronghold Crusader.exe (0x00B3EB48, 8 bytes each, the second number), used in 0x0040FC40 when a lord appears; read on 27.12.2026, base game. In the records the Snake's lord has 105000 of 150000 (142 lords, belege/2026-12-26_raubzug/lord_leben.txt)",
+ "lords": {
+  "1": 50,
+  "2": 70,
+  "3": 100,
+  "4": 200,
+  "5": 180,
+  "6": 100,
+  "7": 90,
+  "8": 180,
+  "9": 140,
+  "10": 80,
+  "11": 120,
+  "12": 100,
+  "13": 160,
+  "14": 120,
+  "15": 120,
+  "16": 140
+ },
+ "assassins_source": "how many assassins a computer player takes along to an attack, by his number: AttMaxAssassins (offset 592) of the game's own file on its lords, shc-lexicon data/research/shc_wiki/ai_lords.json, base game. Who is not named takes none",
+ "assassins": {
+  "5": 5,
+  "13": 40,
+  "14": 10
+ },
  "arrow": {
   "22": 2000,
   "23": 1500,

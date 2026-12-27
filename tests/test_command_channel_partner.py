@@ -322,15 +322,11 @@ def test_what_the_lord_lock_takes_out_of_a_list_is_told_with_the_games_answer(
     game = Game(tmp_path, monkeypatch)
     game.answers = {"angriff": "ANGRIFF eingereiht Tick 900: 1 Einheiten, Schlange 1"}
     monkeypatch.setattr(lordschutz, "STAND", {"t": 900, "feind": {11}, "eigen": {7}})
-    attack = [{"angriff": {"einheiten": [30], "ziel": nr}} for nr in (12, 11)]
-    lines = shc.senden(attack)
-    assert "gegnerischen Lord 11 vor Tick 9600 verworfen" in lines[0]
-    assert "ANGRIFF eingereiht" in lines[1] and len(game.read[0]["befehle"]) == 1
-    # her own lord alone against him: named as well, whatever the tick
-    monkeypatch.setattr(lordschutz, "STAND", {"t": 9700, "feind": {11}, "eigen": {7}})
-    alone = {"angriff": {"einheiten": [7], "ziel": 11}}
-    lines = shc.senden([alone, {"angriff": {"einheiten": [30], "ziel": 11}}])
+    alone, hers = ({"angriff": {"einheiten": [nr], "ziel": 11}} for nr in (7, 30))
+    lines = shc.senden([alone, hers])
     assert "gegnerischen Lord 11 allein mit unserem Lord verworfen" in lines[0]
+    # her soldiers may go at an enemy lord at any tick: until 26.12.2026 not before tick 9600
+    assert "ANGRIFF eingereiht" in lines[1] and game.read[0]["befehle"] == [hers]
 
 
 def test_the_note_of_who_uses_the_channel_is_read_again_only_when_it_was_written_anew(

@@ -644,7 +644,7 @@ def test_an_attack_goes_out_as_one_order_on_a_unit_and_needs_the_queues_answer()
 def test_an_attack_the_lord_lock_took_out_is_not_given_and_one_it_only_trimmed_is():
     # selfaware.execution.lordschutz answers in the channel, before anything reaches the game
     barred = [
-        "LORDSPERRE: Angriff auf den gegnerischen Lord 11 vor Tick 9600 verworfen (Tick 900, 1 Einheiten)"
+        "LORDSPERRE: Angriff auf den gegnerischen Lord 11 allein mit unserem Lord verworfen (Tick 900)"
     ]
     refused = hands.Told("refused")
     assert hands.Hands(lambda commands: barred, 2).order([([32], "unit", 11)]) == [refused]
@@ -657,8 +657,6 @@ def test_an_attack_the_lord_lock_took_out_is_not_given_and_one_it_only_trimmed_i
         [([30], "unit", 12), ([32], "unit", 11), ([33, 34], "building", 45)]
     )
     assert told == [hands.Told("queued", None, 5), refused, hands.Told("queued", None, 6)]
-    alone = ["LORDSPERRE: Angriff auf den gegnerischen Lord 11 allein mit unserem Lord verworfen"]
-    assert hands.Hands(lambda commands: alone, 2).order([([7], "unit", 11)]) == [refused]
     trimmed = [
         "LORDSPERRE: unser Lord aus dem Angriff auf den gegnerischen Lord genommen (Tick 9700)"
     ]

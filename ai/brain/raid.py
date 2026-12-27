@@ -161,13 +161,20 @@ QUICK_SHARE = 0.4  # source: own choice SAI 26.12.2026, not measured - Daniel's 
 # What a burnt house costs its owner, in gold. No measurement: the price of a new one at the market of the base game (wood 4 gold,
 # stone 14) and what it held or would have brought until the new one works, in the order Daniel gave on 25.12.2026: granary,
 # armoury, market and what trains soldiers first, for without them there is neither an economy nor a new man; then his
-# workshops and mines, and the hovels. A hovel holds eight of his people. source: own choice SAI 26.12.2026 - Daniel's to decide
+# workshops and mines, and the hovels. A hovel holds eight of his people. source: own choice SAI 26.12.2026 - Daniel's to decide.
+# What keeps him from raising soldiers is measured, though (belege/2026-12-26_raubzug, was_haelt_rekrutieren_auf.txt, 32 castles of
+# Snakes): the soldiers who did not come until it stood again, at most for the time in which a house pays for itself
+# (aims.PAYS_BACK), at what they would have cost him:
+#     barracks        none of 16 came back; in 2,000 ticks no archer or spearman instead of 1.7                290 gold
+#     armoury         5 of 13 after 3,790 ticks; 0.3 of them instead of 1.9                                    200
+#     market          12 of 21 after 1,125 ticks; 0.05 instead of 1.4, for he buys their weapons there         115, and his trade
+#     mercenary post  4 of 16 after 6,803 ticks; no slave or slinger instead of 2.2, but these cost him 8       90
 WORTH = {
     19: 250,  # granary: 5 wood and all his food
     11: 200,  # armoury: 5 wood and his weapons; without it no European soldiers
-    9: 200,  # barracks: 15 stone; the same
+    9: 290,  # barracks: 15 stone; no archers and spearmen any more
     26: 150,  # market: 5 wood; until it stands again he neither buys nor sells
-    8: 150,  # mercenary post: 10 wood; no Arabian soldiers
+    8: 90,  # mercenary post: 10 wood; no Arabian soldiers
     1: 110,  # hovel: 6 wood, room for eight people
     22: 120,  # inn: 20 wood, 100 gold
     24: 120,  # engineers' guild: 10 wood, 100 gold
@@ -308,7 +315,7 @@ class Fear:
     his campgrounds."""
 
     def __init__(self, scene, foes=(), fires=(), now=0, then=0, camps=()):
-        self.map = scene.map
+        self.scene, self.map = scene, scene.map
         self.fires = [(house.corner, house.side) for house in fires]
         more = garrison(True, then) / garrison(True, now)  # so many times as many shooters
         new = garrison(False, then) - garrison(False, now)  # so many more swordsmen at each camp
@@ -433,7 +440,7 @@ class Fear:
     def _way(self, one, other):
         """The game's own way from one tile to another: asked once for each two, for the ways of a squad begin alike."""
         if (one, other) not in self.known:
-            self.known[one, other] = self.map.way(SLAVE, one, other)
+            self.known[one, other] = self.scene.way(SLAVE, one, other)
         return self.known[one, other]
 
 

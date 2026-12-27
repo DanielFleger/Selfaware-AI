@@ -165,8 +165,8 @@ UNSTAMPED = "nicht gestempelt"  # source: logik.lua befehlAbsetzen, "ABSENDER: E
 
 
 class Told(typing.NamedTuple):
-    """What became of an order for units: "queued", "refused" (the command channel took it out: an attack on a lord her rules
-    do not allow) or "no_way" (the game takes no tile near there as a destination). `spot` is the tile a walk goes to,
+    """What became of an order for units: "queued", "refused" (the command channel took it out: her own lord alone against
+    another one) or "no_way" (the game takes no tile near there as a destination). `spot` is the tile a walk goes to,
     `place` the order's place in the bridge's queue: 1, it goes out next."""
 
     answer: str
@@ -729,8 +729,8 @@ class Hands:
         straight = [{"laufDirekt": True}] if any("lauf" in c["angriff"] for c in go) else []
         text = self.stamped(self.send(straight + go))
         places = [int(place) for place in QUEUED.findall(text)]
-        # Daniel's lord rules of 11.10.2026 sit in the command channel (selfaware.execution.lordschutz): an order against
-        # a lord they do not allow is taken out of the list, and the channel names that lord
+        # Daniel's rule of 11.10.2026 sits in the command channel (selfaware.execution.lordschutz): her own lord goes at no other
+        # one. An order for him alone is taken out of the list, and the channel names the lord it was against
         barred = {int(lord) for lord in BARRED.findall(text)}
         given = [c for c in go if c["angriff"].get("ziel") not in barred]
         if len(places) != len(given):

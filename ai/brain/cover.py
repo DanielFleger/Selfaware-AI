@@ -392,9 +392,11 @@ class Scene:
     """What her men have to fear at one picture. `hostile` {unit: tile} and `kinds` {unit: kind}: the soldiers of her
     enemies; `lords`: the tiles of their lords; `around`: the tiles it is about - her men, the keep they go to."""
 
-    def __init__(self, lines, hostile, kinds, lords, around, place=None):
-        """`place`: which of her places asks, so that what does not change is kept for it."""
+    def __init__(self, lines, hostile, kinds, lords, around, place=None, team=None):
+        """`place`: which of her places asks, so that what does not change is kept for it. `team`: the places on her side; the
+        gates of all others are closed to her men (ways.gates), for they shut before anybody is through."""
         self.lines, self.map = lines, lines.map
+        self.gates = frozenset() if team is None else frozenset(self.map.gates(team))
         # how surely somebody there is seen: 0 not at all, else a place in SURELY
         self.level = bytearray(CELLS)
         self.fights = {}  # cell -> what those who fight hand to hand take off a man there in a tick
@@ -516,19 +518,18 @@ class Scene:
             if level and ways.apart(tile := ways.tile_of(cell), keep) > HIS_EYES
         ]
         start = self.map.footing(tuple(start), start, ASSASSIN)
-        for closed in (others, ()) if others else ((),):
+        gates = [ways.tile_of(cell) for cell in self.gates]
+        for closed in (others + gates, gates) if others else (gates,):
             way = self.map.nearest(ASSASSIN, start, goals, closed=closed)
             if way:
                 return list(way.tiles)
         return None
 
-    def tree(
-        self, start, price, goals=(), most=math.inf, wary=0.0, within=None, drawn=0, share=0.0
-    ):
+    def tree(self, start, price, goals=(), most=math.inf, within=None, drawn=0, share=0.0):
         """The ways from a tile on which her men lose least: a Tree. `price`: the health a tick is worth to them, for the way
         costs them time, too. `goals`: groups of tiles, the sides of one house each. It ends a little after one tile of each
         group is met, or after so many tiles; without either it covers all the ground they get to.
-        `wary`: what a tick costs besides where somebody sees them. `within`: (a tile, how far around it they may go).
+        `within`: (a tile, how far around it they may go).
         `drawn`: the shooters, as bits, who have somebody else to shoot at: of what these take only the `share` counts."""
         level, who, fights, hits, others = self.level, self.who, self.fights, self.hits, ~drawn
 
@@ -537,11 +538,11 @@ class Scene:
             if seen:
                 shoot = who[cell]
                 take = hits(shoot & others) + share * hits(shoot & drawn)
-                harm += SURELY[seen] * take + wary
+                harm += SURELY[seen] * take
             return PACE * (price + harm)
 
         start = self.map.footing(tuple(start), start, ASSASSIN)
-        shut = self.lines.ground(*within) if within else None
+        shut = barred(self.lines.ground(*within) if within else bytes(CELLS), self.gates)
         return grow(
             self.map.link, {ways.cell(start): 0.0}, step, goals, most, shut, ROUND_IT * PACE * price
         )
@@ -549,7 +550,7 @@ class Scene:
     def out(self, start, price):
         """The way out of their sight on which her men lose least, as tiles; only the start when they are out of it."""
         start = self.map.footing(tuple(start), start, ASSASSIN)
-        first, link, harm = ways.cell(start), self.map.link, self._harm
+        first, link, harm, gates = ways.cell(start), self.map.link, self._harm, self.gates
         costs, before, line = {first: 0.0}, {first: None}, [(0.0, first)]
         while line:
             cost, cell = heappop(line)
@@ -557,26 +558,31 @@ class Scene:
                 return way_to(cell, before)
             for off in STEPS[link[cell]]:
                 there = cell + off
+                if there in gates:
+                    continue
                 new = cost + PACE * (price + harm(there))
                 if new < costs.get(there, math.inf):
                     costs[there], before[there] = new, cell
                     heappush(line, (new, there))
         return [start]
 
-    def costs(self, tiles, price, wary=0.0):
+    def costs(self, tiles, price):
         """What a way costs from its first tile on, by tree()'s reckoning."""
-        cells = [ways.cell(tile) for tile in tiles[1:]]
-        return sum(
-            PACE * (price + self._harm(cell) + wary * (self.level[cell] > 0)) for cell in cells
-        )
+        return sum(PACE * (price + self._harm(ways.cell(tile))) for tile in tiles[1:])
 
-    def stations(self, tiles, price, wary=0.0):
+    def stations(self, tiles, price, stage=STAGE):
         """The tiles of a way at which her men hear where to go on to (stations())."""
 
         def costs(way):
-            return self.costs(way, price, wary)
+            return self.costs(way, price)
 
-        return stations(lambda one, other: self.map.way(ASSASSIN, one, other), tiles, costs)
+        return stations(lambda one, other: self.way(ASSASSIN, one, other), tiles, costs, stage)
+
+    def way(self, kind, one, other):
+        """The game's own way from one tile to another; None when there is none, or when it leads through a gate that will be
+        shut by then."""
+        way = self.map.way(kind, one, other)
+        return None if way and any(ways.cell(tile) in self.gates for tile in way.tiles) else way
 
 
 def sides(house, ground):
@@ -598,7 +604,7 @@ class Plain:
         """`rates` {kind of a shooter: ((tiles, how many he hits in 1,000 ticks when the nearest one in his line is no farther
         off), ...)}; `more`: so many times as many shooters as she sees. `near` [(tile, rings)]: what stands around a
         tile besides, by the tiles from it: ((tiles, how many fall there in 1,000 ticks), ...)."""
-        self.map, self.lines = scene.map, scene.lines
+        self.map, self.lines, self.gates = scene.map, scene.lines, scene.gates
         self.who = list(scene.who)  # as it is now: at the next picture the scene's own changes
         self.eyes = {}  # a shooter's bit -> (his tile, how he hits, by the square of the tiles to him)
         falls = self.falls = [0.0] * CELLS  # cell -> how many of a squad fall there in 1,000 ticks
@@ -635,6 +641,7 @@ class Plain:
         tile; `goals`: groups of tiles, as in Scene.tree(); `within`: only on the ground so many tiles around the start."""
         step = self._step(price, pace)
         shut = self.lines.ground(tuple(start), within) if within is not None else bytes(CELLS)
+        shut = barred(shut, self.gates)
         free = bytearray(not (hits or out) for hits, out in zip(self.falls, shut, strict=True))
         begun = flood(self.map.link, ways.cell(start), free, pace * price, step)
         spare = ROUND_IT * pace * price
@@ -644,7 +651,10 @@ class Plain:
         """The same from a row of tiles, for some of a squad that goes there together: with the others until it costs least to
         part from them. `within`: only on the ground so many tiles around the last one."""
         starts = {ways.cell(tile): pace * price * number for number, tile in enumerate(tiles)}
-        shut, spare = self.lines.ground(tiles[-1], within), ROUND_IT * pace * price
+        shut, spare = (
+            barred(self.lines.ground(tiles[-1], within), self.gates),
+            ROUND_IT * pace * price,
+        )
         return grow(self.map.link, starts, self._step(price, pace), goals, shut=shut, spare=spare)
 
     def _step(self, price, pace):
@@ -672,6 +682,15 @@ def disc(steps, kept={}):  # noqa: B006 - the few there are are kept on purpose
                     found.append((y * WIDE + x, rate))
         kept[steps] = found
     return kept[steps]
+
+
+def barred(shut, gates):
+    """This ground (0 where somebody may go) with these cells closed, too."""
+    if gates:
+        shut = bytearray(shut)
+        for cell in gates:
+            shut[cell] = 2
+    return shut
 
 
 def flood(link, start, free, cost, step):

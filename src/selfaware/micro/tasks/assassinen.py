@@ -23,7 +23,6 @@ from selfaware.services.bedrohung import fingerabdruck, bedarf as lage_bedarf, l
 import selfaware.services.schussfeld as schussfeld
 import selfaware.services.sicht as sicht
 import selfaware.services.spielwerte as spielwerte
-import selfaware.execution.lordschutz as lordschutz
 import selfaware.services.gefecht as _gefecht
 import selfaware.baukasten.regler as _regler
 from selfaware.baukasten import zielvergabe as ZV
@@ -478,7 +477,7 @@ class Einzeln:
     BEREIT_PAUSE = 1000              # nach Abbruch/Ende eines Lord-Versuchs so viele Ticks nur raiden (STARTWERT)
     # Raiden geht vor (Daniel 17.10. "prio ist am Anfang raiden und auch waehrend des laufs spaeter"): eine Lord-Gruppe
     # bekommt nur, wer UEBER die lohnenden Raid-Plaetze hinaus da ist (Plaetze = freie Gebaeude ohne Beschuss am Ziel x
-    # Assassinen je Gebaeude). Spaetestens LORD_SPAETESTENS Ticks nach dem Lord-Schutz darf der Lord trotzdem dran (STARTWERT).
+    # Assassinen je Gebaeude). Spaetestens ab Tick LORD_SPAETESTENS darf der Lord trotzdem dran (STARTWERT).
     # 17.10. (Daniel: "wenn die gegnerische Wirtschaft brachliegt, kann man sich Zeit nehmen und erst die Wirtschaft
     # entmannen"): kein Zwang mehr - None = der Lord kommt nur mit dem Ueberschuss ueber die Raid-Plaetze dran
     LORD_SPAETESTENS = None
@@ -2756,20 +2755,20 @@ class Einzeln:
                 for k in list(lt["mitglieder"]):
                     self._vergessen(k)
                 lt.update(mitglieder=set(), phase=None, pause_bis=self.jetzt + self.BEREIT_PAUSE)
-            if not self.angriff_aus and lt["phase"] is None and len(self.mitglieder) >= n_bedarf and self.jetzt >= lordschutz.BIS \
+            if not self.angriff_aus and lt["phase"] is None and len(self.mitglieder) >= n_bedarf \
                     and not machbar and self.runde % 20 == 0:
                 ereignis.append("LORD-ANGRIFF NICHT MACHBAR mit %d: Lord %d Leben, Beschuss am Lord %.1f je Tick und Assassine -> raiden" % (
                     len(self.mitglieder), le["leben"], satz_lord))
             # Raiden geht vor (Daniel 17.10.): nur der Ueberschuss ueber die lohnenden Raid-Plaetze geht auf den Lord
             plaetze_r = self._raid_plaetze if self._raid_plaetze is not None else len(self.mitglieder)
             ueber = len(self.mitglieder) - plaetze_r
-            spaet = self.LORD_SPAETESTENS is not None and self.jetzt >= lordschutz.BIS + self.LORD_SPAETESTENS
-            if not self.angriff_aus and lt["phase"] is None and len(self.mitglieder) >= n_bedarf and self.jetzt >= lordschutz.BIS \
+            spaet = self.LORD_SPAETESTENS is not None and self.jetzt >= self.LORD_SPAETESTENS
+            if not self.angriff_aus and lt["phase"] is None and len(self.mitglieder) >= n_bedarf \
                     and machbar and ueber < n_bedarf and not spaet and not eindeutig and self.runde % 20 == 0:
                 ereignis.append("LORD WARTET: Raiden geht vor - %d Assassinen, %d lohnende Raid-Plaetze (Lord-Gruppe %d erst ab Ueberschuss)" % (
                     len(self.mitglieder), plaetze_r, n_bedarf))
             if not self.angriff_aus and (not self.lord_aus or eindeutig) and lt["phase"] is None and len(self.mitglieder) >= n_bedarf \
-                    and self.jetzt >= lordschutz.BIS and machbar and (ueber >= n_bedarf or spaet or eindeutig) and self.jetzt >= lt.get("pause_bis", 0):
+                    and machbar and (ueber >= n_bedarf or spaet or eindeutig) and self.jetzt >= lt.get("pause_bis", 0):
                 if eindeutig:
                     ereignis.append("LORD EINDEUTIG: Lord %d mit %d Leben ohne Wachen bis %d Felder, Rechnung reicht - alle %d Assassinen auf ihn" % (
                         ln, le["leben"], self.LORD_WACHE_R, len(self.mitglieder)))

@@ -24,15 +24,21 @@ def load(name):
 cover = load("cover")
 ways = cover.ways
 ARCHER, SLINGER, SPEARMAN = 22, 72, 24
-HOVEL, STORE, BARRACKS, TOWER, WALL = 1, 11, 9, 75, 73
+HOVEL, STORE, BARRACKS, TOWER, WALL, GATE = 1, 11, 9, 75, 73, 46
 LEFT, TOP, SIDE = 150, 150, 100  # the land lies in the middle of the map
 MIDDLE = 200, 200
 MEADOW, GRASS, STONE = 0x8000, 8, "0:0:1:80:8:0"
 
 
-def meadow(high=None, rocks=(), what=None, left=LEFT, top=TOP):
+def meadow(high=None, rocks=(), what=None, left=LEFT, top=TOP, gates=None):
     """The map of ways of a meadow as the bridge writes it. `high`: {tile: height}; `rocks`: tiles nobody can stand on; `what`:
-    {tile: (what the game says it is, number and type of the building there)}."""
+    {tile: (what the game says it is, number and type of the building there)}; `gates`: {number: corner} of open gates."""
+    through = {
+        (x + across, y + down): number
+        for number, (x, y) in (gates or {}).items()
+        for across in range(5)
+        for down in range(5)
+    }
     high, what, edge = high or {}, what or {}, (left + SIDE - 1, top + SIDE - 1)
 
     def word(x, y):
@@ -47,6 +53,8 @@ def meadow(high=None, rocks=(), what=None, left=LEFT, top=TOP):
             inside = left <= there[0] <= edge[0] and top <= there[1] <= edge[1]
             if inside and there not in rocks and abs(high.get(there, GRASS) - here) <= 16:
                 steps |= 1 << d
+        if (x, y) in through:
+            return f"{steps:x}:{through[x, y]}:1:100:{here}:{GATE}"
         return f"{steps:x}:0:1:{MEADOW:x}:{here}:0"
 
     lines = ["tick 1 x0=%d y0=%d x1=%d y1=%d" % (left, top, *edge)]
@@ -78,10 +86,10 @@ def changed(lines, houses):
     lines.laid(cells + [cell for number in new for cell in lines.map.stands[number][1]])
 
 
-def scene(lines, shooters=(), blades=(), lords=(), around=(MIDDLE,), kind=ARCHER):
+def scene(lines, shooters=(), blades=(), lords=(), around=(MIDDLE,), kind=ARCHER, team=None):
     hostile = dict(enumerate([*shooters, *blades], 1))
     kinds = {nr: kind if nr <= len(shooters) else SPEARMAN for nr in hostile}
-    return cover.Scene(lines, hostile, kinds, list(lords), list(around))
+    return cover.Scene(lines, hostile, kinds, list(lords), list(around), team=team)
 
 
 def house(number, kind, corner):
@@ -588,18 +596,13 @@ def test_stations_lie_as_far_apart_as_the_way_of_the_game_allows():
     assert cover.stations(lambda one, other: None, tiles[:5], count) == tiles[1:5]
 
 
-def test_where_somebody_may_see_them_a_tick_costs_more_though_nobody_shoots():
+def test_who_is_seen_but_neither_shot_at_nor_struck_goes_no_longer_way_for_it():
     # a spearman in the middle of the straight way: he strikes nobody who keeps three tiles off
     here = scene(land(), blades=[(200, 200)])
     start, goal = (170, 203), (230, 203)
-    bold, shy = (here.tree(start, 1, [[goal]], wary=wary).way(goal) for wary in (0, 100))
-    assert here.tree(start, 1, [[goal]], wary=100).cost(goal) == pytest.approx(
-        here.costs(shy, 1, wary=100)
-    )
-    seen = [sum(not here.hidden(tile) for tile in way) for way in (bold, shy)]
-    assert here.costs(bold, 1, wary=100) == cover.PACE * (len(bold) - 1 + 100 * seen[0])
-    assert sum(here.harm(tile) for tile in bold) == 0
-    assert seen[1] < seen[0] and len(shy) > len(bold)
+    way = here.tree(start, 1, [[goal]]).way(goal)
+    assert len(way) == 61 and not all(here.hidden(tile) for tile in way)
+    assert here.costs(way, 1) == cover.PACE * 60
 
 
 def test_a_tree_keeps_within_so_many_tiles_of_a_place():
@@ -642,7 +645,7 @@ def test_with_nobody_in_the_way_they_look_for_it_once(monkeypatch):
     pit = {(x, y) for x in range(218, 223) for y in range(198, 203)} - {(220, 200)}
     here, asked = scene(land(rocks=pit)), []
     monkeypatch.setattr(here.map, "nearest", lambda *a, **more: asked.append(more["closed"]))
-    assert here.march(MIDDLE, [(220, 200)], MIDDLE) is None and asked == [()]
+    assert here.march(MIDDLE, [(220, 200)], MIDDLE) is None and asked == [[]]
 
 
 def test_across_the_map_they_keep_out_of_the_eyes_of_every_other_castle():
@@ -657,6 +660,57 @@ def test_across_the_map_they_keep_out_of_the_eyes_of_every_other_castle():
     # when there is no way around him they go all the same
     blind = scene(land(), blades=[(160, 200)], around=[start])
     assert blind.march((160, 190), [(160, 210)], keep)[-1] == (160, 210)
+
+
+# a wall of rock across the whole land with an open gate of place 4 in it, and a gap far to the south
+BEFORE, BEHIND, GAP = (195, 200), (210, 200), 240
+WALLED = {(x, y) for x in range(200, 205) for y in range(TOP, TOP + SIDE)}
+WALLED -= {(x, y) for x in range(200, 205) for y in range(198, 203)}
+WITH_A_GAP = {tile for tile in WALLED if tile[1] != GAP}
+
+
+def gated(rocks=WALLED):
+    return land({9: (GATE, (200, 198))}, rocks=rocks, gates={9: (200, 198)})
+
+
+def goes_through(tiles):
+    return any(200 <= x < 205 and 198 <= y < 203 for x, y in tiles)
+
+
+@pytest.mark.parametrize(("team", "gets_there"), [({2, 3}, False), ({2, 4}, True), (None, True)])
+def test_an_open_gate_of_an_enemy_is_shut_before_they_are_through(team, gets_there):
+    here = scene(gated(), team=team)
+    way = here.march(BEFORE, [BEHIND], MIDDLE)
+    assert bool(way) is gets_there and (not way or goes_through(way))
+    assert (here.tree(BEFORE, 1, [[BEHIND]]).cost(BEHIND) is not None) is gets_there
+    assert bool(here.way(cover.ASSASSIN, BEFORE, BEHIND)) is gets_there
+    slaves = cover.Plain(here, RATES)
+    assert (slaves.tree(BEFORE, 1, 10, [[BEHIND]]).cost(BEHIND) is not None) is gets_there
+    some = slaves.branches([BEFORE], 1, 10, [[BEHIND]], 30)
+    assert (some.cost(BEHIND) is not None) is gets_there
+
+
+def test_they_take_the_gap_in_the_wall_and_not_the_open_gate():
+    here = scene(gated(WITH_A_GAP), team={2, 3})
+    assert goes_through(scene(gated(WITH_A_GAP)).march(BEFORE, [BEHIND], MIDDLE))
+    for way in (
+        here.march(BEFORE, [BEHIND], MIDDLE),
+        here.tree(BEFORE, 1, [[BEHIND]]).way(BEHIND),
+    ):
+        assert any(y == GAP for x, y in way) and not goes_through(way)
+        stations = [BEFORE, *here.stations(way, 1)]
+        walked = [
+            here.map.way(cover.ASSASSIN, *pair).tiles
+            for pair in zip(stations, stations[1:], strict=False)
+        ]
+        assert stations[-1] == BEHIND and not any(map(goes_through, walked))
+
+
+def test_nobody_gets_out_of_sight_through_the_gate_of_an_enemy():
+    # his archers and his soldier stand on their side of the wall
+    seen = {"shooters": [(186, 200)], "blades": [(186, 201)]}
+    assert goes_through(scene(gated(), **seen).out((199, 200), 1))
+    assert not goes_through(scene(gated(), **seen, team={2, 3}).out((199, 200), 1))
 
 
 def test_no_way_leads_to_a_tile_in_the_rock():

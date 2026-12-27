@@ -22,6 +22,17 @@ def test_the_table_is_the_games_own():
     )
 
 
+def test_of_the_games_own_lords_three_take_assassins_along():
+    assert T["assassins"] == {5: 5, 13: 40, 14: 10}  # Saladin, Nizar, the Sheriff
+
+
+def test_the_game_gives_the_lords_of_its_computer_players_more_or_less_than_a_humans():
+    # in percent of a human's lord, by the number of the computer player (ai/catalog/fight.json, lords_source)
+    lords = T["lords"]
+    assert sorted(lords) == list(range(1, 17))
+    assert (lords[1], lords[2], lords[4], lords[16]) == (50, 70, 200, 140)
+
+
 def test_equal_groups_wear_each_other_out_and_the_bigger_one_wins_with_more_than_the_difference():
     mine, his = battle.fight({SWORD: 10}, {SWORD: 10}, T)
     assert mine == his

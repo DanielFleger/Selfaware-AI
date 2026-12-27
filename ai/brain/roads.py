@@ -81,12 +81,12 @@ class Roads:
                 self.lines.laid(changed)
             self.laid = self.tick
 
-    def scene(self, hostile, kinds, lords, around, place=None):
+    def scene(self, hostile, kinds, lords, around, place=None, team=None):
         """What her men have to fear from these soldiers and lords (cover.Scene), None before the map is there. `around`:
-        the tiles it is about."""
+        the tiles it is about; `team`: the places on her side, whose gates let her men through."""
         if self.map is None:
             return None
         self._lay()
         if self.lines is None:
             self.lines = cover.Lines(self.map)
-        return cover.Scene(self.lines, hostile, kinds, lords, around, place)
+        return cover.Scene(self.lines, hostile, kinds, lords, around, place, team)

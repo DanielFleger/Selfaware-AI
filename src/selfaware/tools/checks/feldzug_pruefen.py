@@ -3,9 +3,9 @@
 Vorher festgelegt, was gelten muss:
   1. 10 Streitkolben am Bergfried, Lord weit weg, Schuetzen um den Lord -> Phase sammeln, Laufbefehl an den Sammelpunkt;
      der Sammelpunkt liegt mehr als 50 Felder von jedem Schuetzen und mehr als 30 von jedem feindlichen Gebaeude
-  2. 30 Streitkolben am Sammelpunkt, Tick nach dem Lord-Schutz -> ANGRIFF: ein LAUF-Befehl mit allen 30 (19.10.: laufen
+  2. 30 Streitkolben am Sammelpunkt -> ANGRIFF: ein LAUF-Befehl mit allen 30 (19.10.: laufen
      an Feinden vorbei, klettern), noch kein Angriffsbefehl - der Lord ist weit weg
-  3. dieselben 30 vor dem Lord-Schutz -> KEIN Angriff
+  3. dieselben 30 im ersten Spieljahr -> ANGRIFF, ebenso (die Lord-Sperre bis Tick 9.600 gibt es seit 26.12.2026 nicht mehr)
   4. der Ziel-Lord ist tot -> naechstes Ziel ist der andere Lord, Phase sammeln (Ueberlebende sammeln neu)
   5. feindlicher Speer 12 Felder vor dem Sammelpunkt -> die dort stehenden Streitkolben greifen ihn an
   6. (19.10., Gefechtsrechnung statt fester 30) 8 Streitkolben am Sammelpunkt, am Lord 20 arab. Schwertkaempfer -> kein
@@ -66,7 +66,7 @@ class Befehle:
 def main():
     heim = (80, 260)
     # 1
-    f = F.Feldzug(1, heim, lord_schutz_bis=9600, n=30)
+    f = F.Feldzug(1, heim, n=30)
     L, G = lage(10, heim)
     b = Befehle()
     aus = f.schritt({"t": 12000}, L, G, b)
@@ -81,23 +81,23 @@ def main():
     f.schritt({"t": 12100}, L, G, b)
     angr = [x for x in b.liste if x.get("angriff", {}).get("ziel") == 500]
     lauf2 = [x for x in b.liste if "lauf" in x.get("angriff", {})]
-    pruefe(2, "30 am Punkt nach dem Lord-Schutz: Phase %s, Laufbefehl mit %s Einheiten, Angriffsbefehle %d" % (
+    pruefe(2, "30 am Punkt: Phase %s, Laufbefehl mit %s Einheiten, Angriffsbefehle %d" % (
         f.phase, len(lauf2[-1]["angriff"]["einheiten"]) if lauf2 else 0, len(angr)),
         f.phase == "angriff" and lauf2 and len(lauf2[-1]["angriff"]["einheiten"]) == 30 and not angr)
     # 3
-    f3 = F.Feldzug(1, heim, lord_schutz_bis=9600, n=30)
+    f3 = F.Feldzug(1, heim, n=30)
     f3.schritt({"t": 5000}, *lage(10, heim), Befehle())
     L, G = lage(30, f3.punkt)
     b = Befehle()
     f3.schritt({"t": 5100}, L, G, b)
-    pruefe(3, "30 am Punkt vor dem Lord-Schutz: Phase %s" % f3.phase, f3.phase == "sammeln" and not [x for x in b.liste if x.get("angriff", {}).get("ziel") == 500])
+    pruefe(3, "30 am Punkt im ersten Spieljahr: Phase %s" % f3.phase, f3.phase == "angriff" and any("lauf" in x.get("angriff", {}) for x in b.liste))
     # 4
     L, G = lage(18, p)
     del L[500]
     aus = f.schritt({"t": 13000}, L, G, Befehle())
     pruefe(4, "Lord 500 tot: Ziel jetzt %s, Phase %s, Meldungen %s" % (f.ziel, f.phase, [a[:40] for a in aus][:2]), f.ziel == 700 and f.phase == "sammeln")
     # 5
-    f5 = F.Feldzug(1, heim, lord_schutz_bis=9600, n=30)
+    f5 = F.Feldzug(1, heim, n=30)
     f5.schritt({"t": 12000}, *lage(10, heim), Befehle())
     q = f5.punkt
     L, G = lage(10, q)
@@ -107,7 +107,7 @@ def main():
     pruefe(5, "Speer 12 Felder vor dem Sammelpunkt: Angriff auf ihn %s" % [x for x in b.liste if x.get("angriff", {}).get("ziel") == 800][:1],
            any(x.get("angriff", {}).get("ziel") == 800 for x in b.liste))
     # 6
-    f6 = F.Feldzug(1, heim, lord_schutz_bis=9600, n=30)
+    f6 = F.Feldzug(1, heim, n=30)
     f6.schritt({"t": 12000}, *lage(10, heim), Befehle())
     L, G = lage(8, f6.punkt)
     for i in range(20):
@@ -116,7 +116,7 @@ def main():
     f6.schritt({"t": 12050}, L, G, b)
     pruefe(6, "8 am Punkt, 20 arab. Schwertkaempfer am Lord: Phase %s" % f6.phase, f6.phase == "sammeln")
     # 7
-    f7 = F.Feldzug(1, heim, lord_schutz_bis=9600, n=30)
+    f7 = F.Feldzug(1, heim, n=30)
     f7.schritt({"t": 12000}, *lage(10, heim), Befehle())
     f7.schritt({"t": 12050}, *lage(30, f7.punkt), Befehle())
     L, G = lage(10, (298, 98))
@@ -126,7 +126,7 @@ def main():
     pruefe(7, "10 Streitkolben 3 Felder neben dem Lord: Angriffsbefehl %s" % (angr7[:1],),
            angr7 and sorted(angr7[0]["angriff"]["einheiten"]) == list(range(10, 20)))
     # 8
-    f8 = F.Feldzug(1, heim, lord_schutz_bis=9600, n=30)
+    f8 = F.Feldzug(1, heim, n=30)
     f8.wegplaner = lambda L_, G_, s, z: [(240, 60), (290, 80), z]
     f8.schritt({"t": 12000}, *lage(10, heim), Befehle())
     L, G = lage(30, f8.punkt)
@@ -136,7 +136,7 @@ def main():
     pruefe(8, "Umweg (240,60) -> (290,80) -> Lord: Laufbefehle %s" % lauf8, lauf8 and lauf8[-1] == [240, 60])
     # 9 / 10
     def heer(heimwache):
-        f9 = F.Feldzug(1, heim, lord_schutz_bis=9600, n=30)
+        f9 = F.Feldzug(1, heim, n=30)
         f9.heimwache = set(heimwache)
         f9.schritt({"t": 12000}, *lage(10, heim), Befehle())
         L, G = lage(0, f9.punkt)
@@ -151,7 +151,7 @@ def main():
     ph10, bef10, _ = heer((10, 11, 12, 13))
     pruefe(10, "4 davon Heimwache: Befehle an %s" % sorted(bef10), not bef10 & {10, 11, 12, 13} and bef10)
     # 11
-    f11 = F.Feldzug(1, heim, lord_schutz_bis=9600, n=30)
+    f11 = F.Feldzug(1, heim, n=30)
     f11.wegplaner = lambda L_, G_, s, z: [(240, 60), (290, 80), z]
     f11.schritt({"t": 12000}, *lage(10, heim), Befehle())
     f11.schritt({"t": 12050}, *lage(30, f11.punkt), Befehle())
@@ -164,7 +164,7 @@ def main():
     n11 = len(angr11[0]["angriff"]["einheiten"]) if angr11 else 0
     pruefe(11, "Spitze 20 Felder vor dem Lord: Angriffsbefehl auf den Lord fuer %d von 20" % n11, n11 == 20)
     # 12
-    f12 = F.Feldzug(1, heim, lord_schutz_bis=9600, n=30)
+    f12 = F.Feldzug(1, heim, n=30)
     f12.schritt({"t": 12000}, *lage(10, heim), Befehle())
     f12.schritt({"t": 12050}, *lage(30, f12.punkt), Befehle())
     L, G = lage(0, heim)
@@ -177,7 +177,7 @@ def main():
     pruefe(12, "6 arab. Bogen, feindlicher Bogen 30 Felder: Angriff auf ihn %s" % (schuss[:1],),
            schuss and set(schuss[0]["angriff"]["einheiten"]) == set(range(40, 46)))
     # 13
-    f13 = F.Feldzug(1, heim, lord_schutz_bis=9600, n=30)
+    f13 = F.Feldzug(1, heim, n=30)
     L, G = lage(10, heim)
     for n in L:
         if L[n]["besitzer"] == 1:
@@ -191,7 +191,7 @@ def main():
     pruefe(13, "Laufbefehle Runde 1: %d, Runde 2: %d" % (len(lauf1), len(lauf2)), lauf1 and not lauf2)
     # 14 (19.10., 1018l: Endspurt-Angriff 10.000 Ticks bei "Wegpunkt 2/20", Spitze immer 157 Felder vor dem Lord): im Angriff
     # bewegt sich niemand -> nach 1.500 Ticks Wegpunkt uebersprungen, nach weiteren 1.500 alle mit Angriffsbefehl auf den Lord
-    f14 = F.Feldzug(1, heim, lord_schutz_bis=9600, n=30)
+    f14 = F.Feldzug(1, heim, n=30)
     f14.wegplaner = lambda L_, G_, s, z: [(150, 200), (200, 150), (250, 120), z]
     f14.schritt({"t": 12000}, *lage(10, heim), Befehle())
     f14.schritt({"t": 12050}, *lage(30, f14.punkt), Befehle())

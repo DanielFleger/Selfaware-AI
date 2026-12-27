@@ -9,7 +9,7 @@ Ablauf je Runde (schritt):
            mehr als SICHER Felder von jedem feindlichen Fernkaempfer und Gebaeude (dort schiesst niemand). Wer dort steht und
            einen Feind in VERTEIDIGEN Feldern sieht, greift ihn an (statt zu stehen). Neu befohlen wird nur, wer nicht dort
            ist und nicht dorthin laeuft.
-  ANGRIFF  sobald N am Sammelpunkt stehen (Ueberlebende zaehlen) und der Lord Schaden nimmt (ab LORD_SCHUTZ_BIS):
+  ANGRIFF  sobald N am Sammelpunkt stehen (Ueberlebende zaehlen):
            19.10. (1018y, Daniel: "die Streitkolben lassen sich unnoetig von den Fernkaempfern ablenken und werden die
            ganze Zeit erschossen, weil sie nicht einfach auf den Lord gehen; von der Seite angreifen macht keinen Sinn -
            obenrum haetten die Bogenschuetzen sie erst am Ende erkannt"): als Haufen per LAUF-Befehl (laeuft an Feinden
@@ -65,8 +65,8 @@ class Feldzug:
     # 1.500 Ticks: ein arab. Schwertkaempfer laeuft darin ~77 Felder (L80: 19,5 Takte je Feld)
     STAU_TICKS = 1500
 
-    def __init__(self, sp, heim, lord_schutz_bis=0, n=None):
-        self.sp, self.heim, self.schutz_bis = sp, tuple(heim), lord_schutz_bis
+    def __init__(self, sp, heim, n=None):
+        self.sp, self.heim = sp, tuple(heim)
         if n:
             self.N = n
         self.ziel = None            # Nr des Ziel-Lords
@@ -154,13 +154,12 @@ class Feldzug:
                 for n in hin:
                     befohlen[n] = ("lauf", p)
             if self.runde % 10 == 0:
-                aus.append("FELDZUG sammeln: %d von %d am Sammelpunkt %s, %d Streitkolben leben, Lord %d Leben %d%s" % (
-                    len(da), self.N, p, len(kolben), self.ziel, lord["leben"],
-                    "" if t >= self.schutz_bis else " (Lord-Schutz bis Tick %d)" % self.schutz_bis))
+                aus.append("FELDZUG sammeln: %d von %d am Sammelpunkt %s, %d Streitkolben leben, Lord %d Leben %d" % (
+                    len(da), self.N, p, len(kolben), self.ziel, lord["leben"]))
             # 19.10.: angreifen, sobald N da sind - oder schon frueher, wenn die Gefechtsrechnung gegen den Lord und alles um ihn
             # (Truppen bis LORD_UMKREIS, Schuetzen in Reichweite) einen Sieg mit genug Rest ergibt (gefecht.py, Editor-Duelle)
             lohnt, text = False, ""
-            if t >= self.schutz_bis and self.MIN_ANGRIFF <= len(da) < self.N:
+            if self.MIN_ANGRIFF <= len(da) < self.N:
                 if self.runde - self._rechnung[0] >= self.RECHNEN_ALLE:
                     self._rechnung = (self.runde,) + self._lohnt(L, da, lord)
                 lohnt, text = self._rechnung[1], self._rechnung[2]
@@ -168,7 +167,7 @@ class Feldzug:
             # sobald die Haelfte des Heeres (mindestens MIN_ANGRIFF) am Sammelpunkt steht, ohne auf die Gefechtsrechnung zu warten
             if self.endspurt and len(da) >= self.MIN_ANGRIFF and 2 * len(da) >= len(kolben):
                 lohnt, text = True, "ENDSPURT: %d von %d am Sammelpunkt" % (len(da), len(kolben))
-            if (len(da) >= self.N or lohnt) and t >= self.schutz_bis:
+            if len(da) >= self.N or lohnt:
                 self.phase = "angriff"
                 self.letzter_befehl = -99
                 self._stau, self.staus, self.direkt = (None, 0), 0, False

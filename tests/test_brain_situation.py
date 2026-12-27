@@ -60,6 +60,13 @@ def test_allies_and_enemies_are_told_by_the_team_numbers():
     assert (other["team"], other["allies"], other["enemies"]) == (2, [4], [1, 2])
 
 
+def test_of_the_others_she_knows_the_team_and_of_her_own_lord_where_he_stands_and_his_health():
+    s = read(units=(dict(HER_LORD, health=9000), unit(2, 3, LORD, *KEEPS[3])))
+    assert s["own_lord"] == (KEEPS[HERS], 9000)
+    assert s["teams"] == {1: 1, 3: 2, 4: 2}
+    assert read(units=()).get("own_lord") is None
+
+
 def test_a_place_without_a_keep_is_nobody():
     s = read(keeps={2: KEEPS[2], 4: KEEPS[4]})
     assert (s["allies"], s["enemies"]) == ([], [4])
