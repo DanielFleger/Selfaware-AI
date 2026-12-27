@@ -7,6 +7,7 @@ import random
 from functools import cache
 from itertools import chain, combinations, product
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -14,7 +15,7 @@ PATH = Path(__file__).resolve().parent.parent / "ai" / "brain" / "ring.py"
 spec = importlib.util.spec_from_file_location("samurai_ring", PATH)
 ring = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ring)
-ways, cell, tile_of = ring.ways, ring.cell, ring.tile_of
+ways, cell, tile_of, WIDE = ring.ways, ring.cell, ring.tile_of, ring.WIDE
 
 # source: ai/brain/ways.py - the numbers of the game's unit types and building types
 SPEARMAN, WOODCUTTER = 24, 3
@@ -171,10 +172,80 @@ def reached(m, start):
     return ring.flood(ring.walk(m), [cell(start)]).keys()
 
 
+def moated(m, found):
+    """The map with all of her moat dug."""
+    return ring.laid(m, moat=[c for c in found.strip if ring.digs(m, c)])
+
+
 def dug(found):
     """The map on which all of a ring stands and all of its moat is dug."""
-    due = [c for c in found.strip if ring.digs(found.built, c)]
-    return ring.laid(found.built, dict.fromkeys(found.second, ring.HIGH_WALL), due)
+    return moated(
+        ring.laid(found.built, {c: which for c, (which, _) in found.second.items()}), found
+    )
+
+
+def merlons(found):
+    """The cells of its walls on which the plan wants one."""
+    return {c for c, (which, _) in {**found.second, **found.line}.items() if which == ring.CRENEL}
+
+
+def without_merlons(found):
+    """The same map with plain walls instead of crenels."""
+    m, rows = dug(found), {}
+    for c in merlons(found):
+        bits, tall = (0x100, 90) if c in found.second else (0x10100, 60)
+        rows[tile_of(c)] = bits, m.height[c] - (68 if m.logic[c] & 0x10000 else 98) + tall
+    lay(m, rows)
+    return m
+
+
+def ordered(m, found, due=None):
+    """The map after one look of hers, a tick later: all that her plan asks for, or `due`, laid as the game does it. A crenel it
+    refuses where neither a wall nor a gatehouse stands straight beside - the stockpile bears the same bit and is none -,
+    and no plan may ask for that. The merlon comes at once where x + y is odd, else in the next tick, when nobody reckons
+    the steps around it anew, and to one that is the middle of three in a row by then it never comes. source:
+    validateWallBuildPath 0x005029D0 with 0x004F8640, placeWalls 0x00502F30 with 0x004F8900, updateGfxLayer 0x00509180
+    with 0x004F86D0"""
+
+    def beside(c, bit, along=(1, WIDE)):
+        there = [m.logic[c + off] for a in along for off in (-a, a)]
+        return [lies for lies in there if lies & bit and not lies & 0x2]
+
+    m = ring.laid(m)
+    for part in due or found.parts(m):
+        if part.kind == "gate":  # laid with its bridge, which is the next part
+            m = ring.laid(m, gate=found.gate)
+        elif part.kind == "moat":
+            m = ring.laid(m, moat=found.gate.beside())
+        elif part.mapper != 26:
+            m = (
+                ring.laid(m, dict.fromkeys(tiles(part), part.mapper))
+                if part.kind != "bridge"
+                else m
+            )
+        else:
+            walls = beside(cell(part.start), 0x100)
+            assert walls, "the game refuses this crenel"
+            (x, y), low = part.start, all(lies & 0x10000 for lies in walls)
+            bits = 0x8300 | 0x10000 * low | 0x400000 * ((x + y) % 2)
+            lay(m, {part.start: (bits, m.height[cell(part.start)] + (68 if low else 98))})
+    crenels = [c for c in ring.square((LEFT, TOP), 61) if m.logic[c] & 0x200]
+    shut_in = {
+        c for c in crenels if sorted(len(beside(c, 0x200, (a,))) for a in (1, WIDE)) == [0, 2]
+    }
+    for c in {*crenels} - shut_in:
+        m.logic[c] |= 0x400000
+    return m
+
+
+def finished(m, found, kinds=("wall", "gate", "bridge", "moat", "second")):
+    """The map when all of these parts stand, laid look by look."""
+    for _ in range(20):
+        due = [part for part in found.parts(m) if part.kind in kinds]
+        if not due:
+            return m
+        m = ordered(m, found, due)
+    raise AssertionError("it never ends")
 
 
 def open_gate(m, gate):
@@ -608,8 +679,9 @@ def test_the_line_leaves_a_tile_beside_ground_that_takes_nothing(letter):
 def test_no_wall_on_ground_where_the_game_takes_none(letter):
     m, found = plan(tongue(5), 26, foe=(30, 0), gate=None, same=True)
     here = {f"{letter}{n}": place for n, place in enumerate(new(found, m))}
-    m, other = plan(tongue(5, **here), 26, foe=(30, 0), gate=None, same=True)
-    assert len(new(other, m)) == 5 and not new(other, m) & new(found, m)
+    _, other = plan(tongue(5, **here), 26, foe=(30, 0), gate=None, same=True)
+    assert {x for x, _ in places(other.line)} == {28, 29, 30, 31, 32}
+    assert places(other.line).isdisjoint(here.values())
     assert not other.leaks(other.built)
 
 
@@ -667,8 +739,8 @@ def test_behind_a_tree_of_the_line_the_moat_goes_on():
     neck = {"f": (26, 0, 29, 13), "f2": (26, 15, 30, 17), ".2": (26, 14, 29, 14), "t": (30, 14)}
     clearing = {".3": (31, 14, 34, 14), "W": (31, 15, 34, 15)}
     drawing = land(61, "#", **{".1": (18, 18, 42, 42), **neck, **clearing, "D": (30, 30)})
-    m, found = plan(drawing, foe=(27, 0), gate=None, same=True)
-    assert new(found, m) == {(x, 14) for x in range(26, 30)}
+    _, found = plan(drawing, foe=(27, 0), gate=None, same=True)
+    assert {(x, 14) for x in range(26, 31)} <= places(found.line)
     assert {(x, 14) for x in range(31, 34)} <= places(found.strip)
 
 
@@ -1089,11 +1161,13 @@ def test_a_gate_that_shuts_a_lane_by_itself_is_worth_what_a_wall_would_be():
 
 
 def test_the_wall_may_end_at_the_corner_of_a_gatehouse():
-    """In the marsh beside it none can stand."""
+    """In the marsh beside it none can stand. So near to its roof each end bears a merlon; it comes late there, and until
+    then one steps onto it from the tile before: that bears one, too."""
     marsh = {"s1": (27, 10, 27, 14), "s2": (33, 10, 33, 14)}
     gate = ring.Gate(spot(30, 10), 0, False)
     _, found = plan(tongue(7, "#", **marsh), 26, gate=gate)
-    assert places(found.line) == {(27, 9), (33, 9)} and not found.leaks(found.built)
+    assert places(merlons(found)) == {(x, y) for x in (27, 33) for y in (8, 9)}
+    assert not found.leaks(found.built) and not found.climbs(dug(found))
 
 
 def test_beside_a_gate_the_way_to_the_other_part_of_her_land_stays_inside():
@@ -1236,8 +1310,25 @@ def test_how_high_a_wall_stands():
     byte for it"""
     m = board(meadow())[0]
     lay(m, {spot(9, 11): (0x8000, 200)})
-    m = ring.laid(m, {cell(spot(9, 9)): 46, cell(spot(9, 10)): 25, cell(spot(9, 11)): 25})
-    assert [m.height[cell(spot(9, y))] for y in (9, 10, 11)] == [68, 98, 255]
+    walls = {cell(spot(9, y)): which for y, which in enumerate((46, 25, 25), 9)}
+    m = ring.laid(m, walls)
+    assert [m.height[c] for c in walls] == [68, 98, 255]
+
+
+@pytest.mark.parametrize(
+    ("row", "height"),
+    [("wC", 76), ("wCCw", 76), ("hC", 106), ("wCh", 106), ("wCCh", 106), ("HC", 106), ("wCS", 106)],
+)
+def test_a_crenel_is_eight_higher_than_what_stands_beside_it(row, height):
+    """Than a high wall (h), a gatehouse (H) or the stockpile (S) if one is there, or a crenel that is as high, else than
+    a low wall (w). source: placeWalls 0x00502F30 with 0x004F8900"""
+    m = board(meadow())[0]
+    lay(m, {spot(10 + x, 10): (0x102, 8) for x, what in enumerate(row) if what == "S"})
+    gate = ring.Gate(spot(8, 10), 0, False) if row[0] == "H" else None
+    kinds = {"w": 46, "h": 25, "C": 26}
+    walls = {cell(spot(10 + x, 10)): kinds[what] for x, what in enumerate(row) if what in kinds}
+    m = ring.laid(m, walls, gate=gate)
+    assert {m.height[c] for c, which in walls.items() if which == 26} == {height}
 
 
 def test_what_grows_or_is_marked_on_a_tile_is_gone_once_something_is_built_there():
@@ -1490,11 +1581,12 @@ def test_from_a_low_wall_an_assassin_does_not_get_onto_the_high_one_behind_it():
 
 
 def test_from_the_foot_of_a_cliff_an_assassin_gets_onto_the_second_wall(monkeypatch):
-    """The land beside the tongue lies too high for a step, but not for his hook."""
+    """The land beside the tongue lies too high for a step, but not for his hook. Merlons keep him off."""
     monkeypatch.setitem(GROUND, "k", (0x8000, 40))
     _, found = plan(tongue(5, "k", **STONY), 26, foe=(30, 0), gate=None)
     ends = {c for c in found.second if tile_of(c)[0] in (LEFT + 28, LEFT + 32)}
-    assert len(ends) == 2 and set(map(cell, found.climbs(dug(found)))) == ends
+    assert len(ends) == 2 and set(map(cell, found.climbs(without_merlons(found)))) == ends
+    assert merlons(found) == ends and not found.climbs(dug(found))
 
 
 @pytest.mark.parametrize(
@@ -1516,27 +1608,421 @@ def test_along_the_top_of_an_old_wall_an_assassin_comes_from_where_she_may_not_b
     assert found.climbs(m) == [spot(*inside)]
 
 
-def test_no_second_wall_stands_where_one_steps_onto_it_off_the_roof_of_a_mates_keep():
-    """From there one gets onto any wall beside it, and his enemies walk in through his door."""
+def test_nobody_steps_onto_a_wall_of_hers_off_the_roof_of_a_mates_keep():
+    """From there one gets onto any wall beside it, however high. Merlons keep them off."""
     keep, more = (1, MATE, KEEP, (27, 8)), {"foe": (30, 0), "gate": None, "team": {HER, MATE}}
     m, found = plan(tongue(9, q=(26, 0, 34, 17)), 26, before=[keep], **more)
-    behind = {(x, y) for x, y in places(found.second) if x in (27, 33) or y == 15}
-    assert behind and not found.leaks(dug(found))
-    again = once_more(found, led(m, [cell(spot(30, y)) for y in (7, 8)]), 26, **more)
-    assert again.line == found.line and not behind & places(again.second)
-    assert not again.leaks(dug(again))
+    assert {(26, 14), (34, 14)} <= places(merlons(found))
+    assert found.climbs(without_merlons(found))
+    assert not found.leaks(dug(found)) and not found.climbs(dug(found))
 
 
-def test_over_the_roof_of_a_gate_without_a_bridge_an_assassin_gets_onto_the_second_wall():
+def test_onto_the_roof_of_a_gate_without_a_bridge_no_assassin_gets():
+    """It stands right in the low wall. Only the merlon on either side of it keeps him off."""
     _, found = plan(land(letter="h", D=(30, 30)))
-    gate, told = found.gate, set(map(cell, found.climbs(dug(found))))
-    assert not gate.bridge and told == {gate.at(1, -3), gate.at(1, 3)} <= found.second.keys()
+    gate, told = found.gate, set(map(cell, found.climbs(without_merlons(found))))
+    assert not gate.bridge and told == gate.block((0, 1), (-2, 2))
+    assert merlons(found) == {gate.at(0, -3), gate.at(0, 3)} and not found.climbs(dug(found))
+
+
+def test_off_a_gatehouse_no_assassin_climbs_down_to_the_ground():
+    """Up there he goes where everybody does, onto the walls beside it. source: 0x00498400, it asks for the number"""
+    m, gate = gatehouse(**ALONG)
+    on_foot, he = ring.walk(m), ring.climb(m)
+    assert all(he(c) == on_foot(c) for c in gate.house())
+    assert any(m.logic[n] & ways.WALL and not m.number[n] for c in gate.house() for n in he(c))
 
 
 def test_along_the_top_of_an_old_wall_an_assassin_walks_past_the_moat():
     m, found = plan(tongue(5, W=(30, 0, 30, 17)), 26, foe=(30, 0), gate=None)
     (row,), told = {y for _, y in new(found, m)}, places(map(cell, found.climbs(dug(found))))
     assert told == {(x, y) for x in (29, 31) for y in range(row + 4, 18)} | {(30, 18)}
+
+
+def test_the_roof_of_a_gate_outside_the_ring_is_no_way_in():
+    """It is a mate's and stands right before her wall."""
+    _, found = plan(meadow(), team={HER, MATE})
+    north = min(y for _, y in places(found.line))
+    m = ring.laid(dug(found), gate=ring.Gate(spot(22, north - 5), 0, False))
+    m.owner[max(m.stands)] = MATE
+    roof = cell(spot(22, north - 3))
+    assert m.owner[m.number[roof]] == MATE and roof in ring.flood(ring.climb(m), found.beyond)
+    assert not found.climbs(m)
+
+
+# ---- merlons
+
+
+HIGH = {"lumps": "##~~hhhhhhhh####cc~~ss", "most": 9}  # land on which few moats can be dug
+
+
+@pytest.mark.parametrize(
+    ("seed", "lumps"),
+    [
+        *((seed, HIGH) for seed in (0, 4, 5, 6, 13, 17, 31, 37, 54)),
+        *((seed, {}) for seed in (1, 32)),
+    ],
+    ids=lambda value: value if isinstance(value, int) else "high" if value else "low",
+)
+def test_wherever_merlons_are_planned_the_game_lays_them(seed, lumps):
+    """Look by look, until the plan asks for nothing more; the first wall does not wait for the second one. Each crenel
+    bears one then and is as high as planned, nobody gets in, not even an assassin over the steps that stayed when a
+    merlon came later, and her people get out by the gate."""
+    m, found = plan(coast(seed, **lumps), 11, foe=(29, 29), house=((14, 12, 3),), room=3)
+    m = finished(m, found, ("wall", "gate", "bridge", "moat"))
+    assert all(m.logic[c] & ways.MERLON for c in merlons(found) & found.line.keys())
+    m = moated(finished(m, found), found)
+    assert merlons(found) and all(m.logic[c] & ways.MERLON for c in merlons(found))
+    assert all(m.height[c] == found.done.height[c] for c in merlons(found))
+    step, known = ring.walk(m), ring.loose(m)
+    assert all(set(step(c)) <= set(known(c)) for c in ring.square((LEFT, TOP), 31))
+    assert not found.climbs(m) and not found.leaks(m)
+    if found.gate:
+        out = reached(open_gate(m, found.gate), spot(15, 15))
+        assert not out.isdisjoint(found.beyond)
+
+
+def test_between_a_gate_and_a_rock_the_gatehouse_holds_the_crenel():
+    """One tile is left on either side of the gate, and beside it no wall."""
+    gate = ring.Gate(spot(30, 10), 0, False)
+    m, found = plan(tongue(7, "#"), 26, foe=(30, 0), gate=gate)
+    kinds = [(part.kind, part.mapper) for part in found.parts(m)]
+    assert kinds == [("gate", 144), ("wall", 26), ("wall", 26)]
+    assert places(merlons(found)) == {(27, 10), (33, 10)} == places(found.line)
+    assert not found.climbs(dug(found)) and found.climbs(without_merlons(found))
+
+
+def test_no_wall_that_holds_a_crenel_shuts_her_people_in():
+    """Right behind the gate a rock leaves a lane one tile wide to the rest of her land."""
+    gate = ring.Gate(spot(30, 10), 0, False)
+    lane = {"#1": (27, 16, 32, 16), "#2": (27, 11, 27, 15)}
+    _, found = plan(tongue(7, "#", **lane), 26, foe=(30, 0), gate=gate)
+    assert not reached(open_gate(dug(found), gate), spot(30, 30)).isdisjoint(found.beyond)
+
+
+def test_no_wall_that_holds_a_crenel_shuts_the_way_to_an_older_gate_of_hers():
+    """It is her only way out, and the ground right behind the crenel the only way to it."""
+    lane = {"#1": (27, 16, 32, 17), "#2": (27, 11, 27, 15), "W": (32, 16)}
+    drawing, older = tongue(7, "#", **lane), (1, HER, GATE, (28, 10))
+    _, found = plan(drawing, 26, foe=(30, 0), gate=None, before=[older])
+    assert not reached(ring.opened(dug(found)), spot(30, 30)).isdisjoint(found.beyond)
+
+
+PASSES = {  # land shut in by rocks, two passes one tile wide, and between these a chamber: one gets into it past either
+    ".m": (18, 11, 42, 42),
+    ".n": (24, 0, 24, 10),
+    ".o": (36, 0, 36, 10),
+    "#1": (24, 12, 24, 20),
+    "#2": (36, 12, 36, 20),
+    "#3": (25, 20, 35, 20),
+    "D": (30, 30),
+}
+
+
+def test_a_wall_that_holds_a_crenel_shuts_nothing_off_from_her_people():
+    """In each pass there is to be a crenel, with nothing beside it to hold it. Behind the first comes a wall that does;
+    behind the second one, too, it would shut off the chamber and the house in it. So that stays plain."""
+    m, found = plan(
+        land(61, "#", **PASSES), foe=(30, 0), gate=None, house=((28, 25, 4), (28, 13, 4))
+    )
+    walls = {(*places(tiles(part)), part.mapper) for part in found.parts(m) if part.kind == "wall"}
+    assert walls == {((24, 10), 26), ((24, 11), 25), ((36, 10), 46)}
+    assert cell(spot(30, 12)) in reached(dug(found), spot(30, 30))
+    assert places(map(cell, found.climbs(dug(found)))) == {(36, 11)}
+
+
+SLANTED = {
+    ".3": (34, 10, 34, 17)
+}  # the wall of a tongue of 7 begins with such a step east of a gate at (30, 10)
+STANDS = (1, HER, GATE, (28, 10))  # one that stands there already
+
+
+def test_no_wall_that_holds_a_crenel_stands_before_the_door_of_a_house():
+    """It may lie on any side of it. So where a house stands right behind the pass, that stays plain."""
+    houses = ((28, 25, 4), (25, 12, 4))
+    _, found = plan(land(61, "#", **PASSES), foe=(30, 0), gate=None, house=houses)
+    assert (24, 11) not in places(found.line)
+    assert found.line[cell(spot(24, 10))][0] == ring.WALL
+    assert places(map(cell, found.climbs(dug(found)))) == {(24, 11)}
+
+
+@pytest.mark.parametrize("out", [0, 2, 4, 6])
+def test_no_wall_that_holds_a_crenel_stands_in_the_water_beside_a_bridge(out):
+    """A marsh begins there right behind the wall, and between rocks nothing holds the crenels that keep him out of it."""
+    fronts = {0: (30, 10), 2: (50, 30), 4: (30, 50), 6: (10, 30)}
+    foes = {0: (30, 0), 2: (60, 30), 4: (30, 60), 6: (0, 30)}
+    gate = ring.Gate(spot(*fronts[out]), out, True)
+    drawing = tongue(7, "#", out, **{".3": (34, 9), "s": (34, 10, 34, 17)})
+    m, found = plan(drawing, 26, foe=foes[out], gate=gate)
+    assert merlons(found) and gate.beside().isdisjoint(found.line)
+    assert not found.climbs(moated(finished(m, found), found))
+
+
+@pytest.mark.parametrize(
+    ("ground", "holds"),
+    [(SLANTED, (33, 10)), ({"#3": (33, 0, 33, 8), "s": (33, 10, 33, 17)}, (32, 9))],
+    ids=["beside it", "before it"],
+)
+def test_right_at_a_gate_without_a_bridge_a_wall_may_hold_the_crenel(ground, holds):
+    """The wall begins with a slanted step there. Before the gate that takes one of five tiles; the way leads over the
+    middle one."""
+    gate = ring.Gate(spot(30, 10), 0, False)
+    m, found = plan(tongue(7, "#", **ground), 26, foe=(30, 0), gate=gate)
+    assert {(27, 10), (33, 9), holds} == places(found.line)
+    assert {(27, 10), (33, 9)} <= places(merlons(found))
+    m = finished(m, found)
+    assert not found.climbs(moated(m, found))
+    assert not reached(open_gate(m, gate), spot(30, 30)).isdisjoint(found.beyond)
+
+
+def test_no_wall_that_holds_a_crenel_stands_right_at_an_older_gate_of_hers():
+    """Its way may lead out on any side of it. So a tile that nothing else holds stays plain there."""
+    drawing = tongue(7, "#", **{"#3": (33, 0, 33, 8), **SLANTED})
+    _, found = plan(drawing, 26, foe=(30, 0), gate=None, before=[STANDS])
+    assert places(found.line) == {(27, 14), (33, 9)}
+    assert found.line[cell(spot(33, 9))][0] == ring.WALL
+
+
+def test_planned_anew_when_its_gate_stands_the_wall_beside_it_is_the_same():
+    gate, drawing = ring.Gate(spot(30, 10), 0, False), tongue(7, "#", **SLANTED)
+    _, first = plan(drawing, 26, foe=(30, 0), gate=gate)
+    _, again = plan(drawing, 26, foe=(30, 0), gate=gate, before=[STANDS])
+    assert again.line == first.line
+
+
+def test_the_wall_that_holds_a_crenel_comes_as_early_as_that():
+    """The enemy comes from the north; to the pass in the south he walks all around."""
+    south = {".s": (30, 43, 30, 60), **frame(".", 0, 60)}
+    drawing = land(61, "#", **PASSES, **south)
+    m, found = plan(drawing, foe=(30, 0), gate=None, house=((28, 25, 4), (28, 13, 4)))
+    rows = [y for part in found.parts(m) if part.kind == "wall" for _, y in places(tiles(part))]
+    assert sorted(rows[:3]) == [10, 10, 11] and rows[3:] and min(rows[3:]) > 40
+
+
+@pytest.mark.parametrize("never", ["a tree has grown there", "the game refuses it for good"])
+def test_a_crenel_waits_for_no_wall_that_never_comes(never):
+    """In the pass one tile wide nothing else could hold it: so a plain wall comes in its place."""
+    m, found = plan(
+        land(61, "#", **PASSES), foe=(30, 0), gate=None, house=((28, 25, 4), (28, 13, 4))
+    )
+    behind, there = spot(24, 11), cell(spot(24, 10))
+    assert found.line[there][0] == ring.CRENEL and found.line[cell(behind)][0] == ring.HIGH_WALL
+    if never.startswith("a tree"):
+        lay(m, {behind: GROUND["t"]})
+    else:
+        found.line.pop(cell(behind))
+    m = finished(m, found)
+    assert not found.parts(m) and m.logic[there] & ways.WALL and not m.logic[there] & ways.MERLON
+
+
+def test_of_two_that_wait_for_ever_the_crenel_that_has_a_hold_comes_first():
+    """Both were to be as high as a wall beside them, and that never comes. The other one, laid first, would have to be a
+    plain wall."""
+    m, found = plan(meadow(), gate=None)
+    low, one, other, never = (cell(spot(x, 50)) for x in range(20, 24))
+    walls = {low: ring.WALL, one: ring.CRENEL, other: ring.CRENEL}
+    found.done = ring.laid(m, {**walls, never: ring.HIGH_WALL})
+    found.line = {c: (which, m.height[c] + ring.TALL[which]) for c, which in walls.items()}
+    found.second, found.worth = {}, dict.fromkeys(walls, 1)
+    m = ring.laid(m, {low: ring.WALL})
+    assert [(part.mapper, part.start) for part in found.parts(m)] == [(26, tile_of(one))]
+    m = finished(m, found)
+    assert m.logic[one] & m.logic[other] & ways.MERLON
+
+
+def test_where_a_tree_of_the_line_is_felled_a_crenel_comes():
+    """It is as good as a wall while it stands. Whoever gets over the gap it leaves gets over no merlon."""
+    m, found = plan(tongue(5, t=(30, 14)), 26, foe=(30, 0), gate=None)
+    tree = cell(spot(30, 14))
+    m = finished(m, found)
+    assert {(x, 14) for x in range(28, 33)} == places(found.line) and not m.logic[tree] & ways.WALL
+    lay(m, {spot(30, 14): GROUND["."]})
+    assert [(part.mapper, part.start) for part in found.parts(m)] == [(26, spot(30, 14))]
+    m = finished(m, found)
+    assert m.logic[tree] & ways.MERLON and not found.climbs(moated(m, found))
+
+
+@pytest.mark.parametrize("seed", [11, 122])
+def test_where_a_tree_is_felled_that_no_wall_stands_straight_beside_a_plain_wall_comes_at_once(
+    seed,
+):
+    """A crenel would wait there until all the rest stands. Another tree of the line beside it holds none either."""
+    drawing = coast(seed, lumps="##~~tttt####tttt##")
+    m, found = plan(drawing, 12, foe=(29, 29), house=(), gate=None)
+    wood = {c for c in found.line if m.logic[c] & ways.TREE}
+    walls = found.line.keys() - wood
+    alone = [c for c in wood if walls.isdisjoint(c + off for off in ring.STRAIGHT)]
+    assert alone
+    for tree in alone:
+        felled = ring.laid(m)
+        lay(felled, {tile_of(tree): GROUND["."]})
+        plain = [tiles(part) for part in found.parts(felled) if part.mapper == 46]
+        assert tree in chain.from_iterable(plain)
+
+
+@pytest.mark.parametrize(
+    ("house", "gate"),
+    [(((28, 25, 4), (28, 12, 4)), None), (None, "far")],
+    ids=["with crenels", "with a gate"],
+)
+def test_the_price_names_all_that_is_still_to_be_paid(house, gate):
+    """What `parts` asks for is less as long as crenels wait for others."""
+    m, found = plan(meadow(), gate=gate, **({"house": house} if house else {}))
+    told, paid = found.price(m), [0, 0]
+    assert (gate is None) == (told != tuple(sum(p[k] for p in found.parts(m)) for k in (6, 7)))
+    while due := found.parts(m):
+        paid = [
+            so_far + sum(part[k] for part in due) for so_far, k in zip(paid, (6, 7), strict=True)
+        ]
+        m = ordered(m, found)
+    assert tuple(paid) == told and found.price(m) == (0, 0)
+
+
+@pytest.mark.parametrize(("stands", "price"), [("gate", (0, 10)), ("bridge", (10, 0))])
+def test_of_a_gate_and_its_bridge_only_the_one_that_is_missing_is_paid(stands, price):
+    m, found = plan(meadow())
+    there = [one for one in found.gate.buildings() if one[1] == stands]
+    m = finished(m, found, ("wall", "second"))
+    m = ring.laid(m, gate=SimpleNamespace(buildings=lambda: there, water=set))
+    assert found.price(m) == price
+
+
+NEAR = (
+    (28, 25, 4),
+    (28, 12, 4),
+)  # her house, and one so near to the edge of her reach that no moat fits before it
+
+
+def test_two_crenels_never_wait_for_each_other(monkeypatch):
+    """The line is two tiles between rocks and water. Behind the one he gets down at once, so it is to be a crenel, held
+    by the other; and off that one he steps onto a second wall on which no crenel can be. Then both are to be crenels,
+    and a third tile of wall has to hold them."""
+    slope = {
+        letter: (0x20000000, high) for letter, high in zip("lnop", (40, 32, 24, 16), strict=True)
+    }
+    for letter, ground in {"k": (0x20000, 40), **slope}.items():
+        monkeypatch.setitem(GROUND, letter, ground)
+    west = {"k": (29, 0, 30, 10), "l": (29, 11), "n": (29, 12), "o": (29, 13), "p": (29, 14)}
+    east = {"s1": (29, 15, 29, 17), "q": (31, 11), "s2": (31, 12, 31, 17)}
+    m, found = plan(
+        land(61, "~", **{".": (18, 18, 42, 42)}, **west, **east, D=(30, 30)),
+        26,
+        foe=(30, 0),
+        gate=None,
+        same=True,
+    )
+    assert {(29, 10), (30, 10)} <= places(merlons(found)) and places(found.second) == {(31, 11)}
+    m = finished(m, found)
+    assert {c for c in found.line if m.logic[c] & ring.ways.MERLON} == merlons(found)
+    assert not found.climbs(m)
+
+
+def test_a_long_row_of_merlons_comes_up_look_by_look():
+    """The middle one of three gets none, so some wait until those beside them bear theirs. Until then no part says that
+    nobody gets in."""
+    m, found = plan(meadow(), house=NEAR, gate=None)
+    told = []
+    while due := found.parts(m):
+        told.append(due[-1].later)
+        m = ordered(m, found)
+    assert len(told) > 1 and told[-1] is None and None not in told[:-1]
+    assert all(m.logic[c] & ways.MERLON for c in merlons(found))
+
+
+def test_after_a_siege_the_merlons_come_up_again():
+    """Two that stood side by side in the row fell: the one that would shut in the other waits until that bears its own."""
+    m, found = plan(meadow(), house=NEAR, gate=None)
+    row = sorted(places(merlons(found)))
+    pairs = [
+        (a, b) for a, b in zip(row, row[1:], strict=False) if a[1] == b[1] and b[0] - a[0] == 1
+    ]
+    assert len(pairs) > 3
+    for pair in pairs:
+        there = ring.laid(standing(found))
+        lay(there, {spot(*fallen): GROUND["."] for fallen in pair})
+        there = ordered(ordered(there, found), found)
+        assert not found.parts(there) and not found.climbs(moated(there, found)), pair
+
+
+def test_beside_a_gate_that_stands_the_crenel_comes_after_the_wall_that_holds_it():
+    """The enemy is sooner at the crenel than at that wall."""
+    gate = ring.Gate(spot(30, 10), 0, False)
+    _, found = plan(land(61, "h", D=(30, 30)), foe=(58, 0), gate=gate)
+    m = ring.laid(standing(found))
+    beside = [spot(x, 10) for x in (*range(20, 28), *range(33, 41))]
+    lay(m, dict.fromkeys(beside, GROUND["h"]))
+    assert {(27, 10), (33, 10)} <= places(merlons(found))
+    assert not found.parts(ordered(m, found))
+
+
+def test_a_crenel_of_the_second_wall_comes_in_the_same_look_as_the_wall_that_holds_it():
+    m, found = plan(coast(26, **HIGH), 11, foe=(29, 29), house=((14, 12, 3),), room=3)
+    row = {
+        (part.mapper, *places(tiles(part)))
+        for part in found.parts(m)
+        if part.kind == "second" and part.mapper == 26
+    }
+    assert row == {(26, *places([c])) for c in merlons(found) - found.line.keys()} != set()
+
+
+def test_the_second_wall_promises_nothing_while_a_crenel_of_the_first_one_waits():
+    """`later` of a part: how far the nearest enemy walks then; None that nobody gets in any more."""
+    m, found = plan(meadow(h=(0, 40, 60, 60)), house=NEAR, gate=None)
+    told = {part.later for part in found.parts(m) if part.kind == "second"}
+    assert len(told) == 1 and None not in told and max(told) < ring.MANY
+    m, found = plan(tongue(5, q=(28, 0, 32, 17)), 26, foe=(30, 0), gate=None)
+    assert {part.later for part in found.parts(m) if part.kind == "second"} == {None}
+
+
+def test_a_crenel_is_an_order_of_its_own():
+    """source: validateWallBuildPath 0x005029D0 - a drag of them is refused unless each stands beside a wall before; the
+    price 0x0041C190"""
+    m, found = plan(meadow(), house=NEAR, gate=None)
+    orders = [part for part in found.parts(m) if part.mapper == 26]
+    assert orders and {(part.kind, part.turn, part.tiles, part.stone) for part in orders} == {
+        ("wall", 0, 1, 0.5)
+    }
+    assert all(part.start == part.end for part in orders)
+
+
+def test_where_the_game_lays_no_crenel_an_assassin_gets_in_over_that_one_tile():
+    """It stands between two trees, and behind it is her house."""
+    _, found = plan(meadow(t1=(29, 10), t2=(31, 10)), house=NEAR, gate=None)
+    assert found.climbs(dug(found)) == [spot(30, 11)] and not found.leaks(dug(found))
+
+
+def test_of_a_row_for_which_there_is_no_hold_one_tile_stays_plain():
+    """Marsh lies before the wall and behind it."""
+    drawing = tongue(5, s1=(28, 0, 32, 9), s2=(18, 11, 42, 20))
+    m, found = plan(drawing, 26, foe=(30, 0), gate=None, house=((28, 29, 4),), room=5)
+    assert len(merlons(found)) == 4 and len(found.climbs(dug(found))) == 1
+
+
+@pytest.mark.parametrize("height", [76, 106], ids=["beside a low wall", "beside a high one"])
+def test_an_old_crenel_is_as_good_as_a_new_one_and_built_again_as_one(height, monkeypatch):
+    """source: 0x004F8900 with placeWalls 0x00502F30 - it is eight higher than what stands beside it"""
+    monkeypatch.setitem(GROUND, "C", (0x410300 if height == 76 else 0x400300, height))
+    m, found = plan(tongue(5, C=(28, 14, 32, 14)), 26, foe=(30, 0), gate=None)
+    row = {cell(spot(x, 14)) for x in range(28, 33)}
+    assert row <= merlons(found) and not found.parts(m) and not found.climbs(found.built)
+    assert max(found.worth[c] for c in row) < ring.MANY
+    lay(
+        m,
+        {
+            spot(28, 14): GROUND["."],
+            spot(32, 14): (0x410300 if height == 76 else 0x400300, height - 1),
+        },
+    )
+    assert {(*places(tiles(part)), part.mapper) for part in found.parts(m)} == {
+        ((28, 14), 26),
+        ((32, 14), 26),
+    }
+
+
+def test_where_a_plain_wall_stands_no_crenel_is_asked_for():
+    """The game lays none over it, however often it is told to."""
+    _, found = plan(land(letter="h", D=(30, 30)))
+    assert merlons(found) and not found.parts(without_merlons(found))
 
 
 # ---- the moat
@@ -1616,19 +2102,41 @@ def test_the_way_past_the_end_of_an_old_wall_leads_slanted_through_the_second_on
 
 
 def test_the_second_wall_stands_beside_an_old_one_that_leads_out_of_her_land():
-    """On foot nobody gets onto the old one, though an assassin does, farther out than she may build."""
+    """On foot nobody gets onto the old one, though an assassin does, farther out than she may build. Merlons keep him
+    off the second one, but for those that come later than their crenel: from a top as high as that he may still step
+    onto it."""
     _, found = plan(meadow(q=(0, 36, 60, 44), W=(0, 40, 26, 40)), gate=None)
     assert {(x, 39) for x in range(19, 27)} <= places(found.second)
-    assert not found.leaks(dug(found)) and found.climbs(dug(found))
+    told = places(map(cell, found.climbs(dug(found))))
+    assert not found.leaks(dug(found)) and all(y == 39 and x % 2 for x, y in told)
+    assert told < places(map(cell, found.climbs(without_merlons(found))))
 
 
-def test_no_second_wall_stands_where_one_steps_onto_it_from_a_cliff_outside(monkeypatch):
+def test_nobody_steps_onto_the_second_wall_from_a_cliff_outside(monkeypatch):
     """The land beside the tongue lies as high as its top."""
     monkeypatch.setitem(GROUND, "k", (0x8000, 98))
     _, found = plan(tongue(5, k=(27, 0, 27, 17), **STONY), 26, foe=(30, 0), gate=None)
     (row,) = {y for _, y in places(found.second)}
-    assert {x for x, _ in places(found.second)} == {29, 30, 31, 32}
-    assert found.holes == [spot(28, row)] and not found.leaks(dug(found))
+    assert {x for x, _ in places(found.second)} == {28, 29, 30, 31, 32} and not found.holes
+    assert places(merlons(found)) == {(28, row)} and not found.leaks(dug(found))
+    assert found.leaks(without_merlons(found))
+
+
+def test_a_tile_of_the_second_wall_onto_which_one_steps_is_left_out_where_no_merlon_can_be(
+    monkeypatch,
+):
+    """Rock and marsh lie around it, and marsh on the cliff beside it: no wall can stand there that would hold one."""
+    monkeypatch.setitem(GROUND, "k", (0x20000000, 98))
+    edge = {
+        "k": (30, 0, 30, 17),
+        "#1": (31, 0, 32, 17),
+        "#2": (29, 10),
+        "s1": (28, 11),
+        "s2": (29, 12),
+    }
+    _, found = plan(tongue(5, **STONY, **edge), 26, foe=(28, 0), gate=None, same=True)
+    assert not found.second and (29, 11) in places(map(cell, found.holes))
+    assert not found.leaks(dug(found)) and not found.climbs(dug(found))
 
 
 def test_where_her_people_get_past_the_moat_over_stone_none_of_it_is_left_out():

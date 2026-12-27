@@ -10,7 +10,7 @@ Daniel 25.12.2026: "[his words, kept local]"
   the moat           Ring.dig(map, men): the strokes of the brush that mark what is to be dug next;
                      Ring.orders(map, idle, busy): where to send those to dig who have nothing to do
   is it closed       Ring.leaks(map): where one still gets in on foot, Ring.climbs(map): where an assassin does over the
-                     walls, [] for nowhere - asked of the plan (Ring.built) or of what really stands;
+                     walls, [] for nowhere - asked of the plan (Ring.done) or of what really stands;
                      Ring.gate.deck(): where nobody may stand, or the bridge does not go up
   what fits inside   Ring.clear(corner, side): whether a house there would be inside and in nobody's way;
                      Ring.strays(...): her workplaces whose people have to go out by the gate
@@ -27,12 +27,17 @@ A line that runs along an old wall of hers stays open where stairs lead up to th
 the place, and the stairs have to be torn down, for the game builds no wall over them. Whose a wall is no map tells:
 one far from every house of an opponent counts as hers.
 
-Moat and second wall stop an assassin, too, but not everywhere, and then Ring.climbs names the place: where there is no
-room for either; where the land falls so steeply inwards that the tops of both walls lie level - the line keeps away
-from there if that takes only a few tiles more -; at a gate without a bridge - where the ground is too high or too
-narrow for one -, for it stands right in the line, and from the low wall beside it he gets onto its roof and may take
-it; at the edge of a cliff, where he climbs onto the second wall from its foot; over an old wall that leads from outside
-to within; and beside the keep of a mate, off the roof of which anybody who gets into it steps onto every wall there.
+An assassin climbs every wall. Moat and second wall stop him behind it, but not everywhere: not where there is no room
+for either; not where the land falls so steeply inwards that the tops of both walls lie level - the line keeps away from
+there if that takes only a few tiles more -; not at a gate without a bridge - where the ground is too high or too narrow
+for one -, for it stands right in the line, and from the wall beside it he gets onto its roof and may take it; and at
+the edge of a cliff he climbs onto the second wall from its foot. There, and only there, the wall is a crenel with a
+merlon on it (_merlons): nobody climbs such a tile, and onto every other one he may still step from a top beside it - its
+merlon comes a tick after it, and the game reckons the steps no more then (loose) -, so that is to bear one, too. What
+is left Ring.climbs names: over an old wall that leads from outside to within; over a single tile where the game takes
+no crenel; and, after a siege, over a crenel that was shot down in the middle of a row - laid anew between two that
+stand it gets no merlon. Through the open gate he does not come: it shuts for one who is hidden as it does for anybody.
+source: 0x004224F0 with 0x00532BA0 (read)
 
 NOT in here: that the game takes a drag of walls only while no enemy is within 15 tiles of it and nobody stands on it;
 what an enemy who has taken her gate can do; and what it means to a mate - with its one gate a ring across a pass shuts
@@ -74,6 +79,7 @@ UNEVEN = 12  # source: 0x004F9A60 - so far may the tiles below a house differ in
 # What lies on a tile, besides what ways.py names. source: the game's LogicLayer (OpenSHC Logic1.hpp)
 FARM, STONE, IRON, FIELD, REAL_TREE = 0x4, 0x20000, 0x80000, 0xF000000, 0x2000  # FARM: land cleared for one
 LOW_WALL, PLANNED = 0x10000, 0x4000  # PLANNED: marked for a moat and not dug yet
+CRENELLED = 0x200  # a crenel; whether a merlon stands on it ways.MERLON tells
 NO_HOUSE = 0x70000401 | FARM | FIELD | ways.BORDER | ways.RIVER | ways.FORD | ways.ROCK | ways.STOCK | ways.WALL
 # source: validateWallBuildPath 0x005029D0, setTerrain 0x00512940, 0x004F9A60 - where the game takes no wall, no moat
 # and no house. 0x70000401: sea, a building, a keep, marsh, a moat. Over stairs it takes a wall and lays none
@@ -84,11 +90,12 @@ NO_WAY = ways.WALL | ways.KEEP  # where nobody comes to a gate, though people ma
 SHRUBS = frozenset([*range(5, 15), *range(16, 20)])  # source: 0x005029D0 - the kinds of trees a wall is built over
 
 # What she orders. source: the game's build commands (mapper), read; walls and prices measured in team probe 20
-WALL, HIGH_WALL, BRIDGE, MOAT = 46, 25, 105, 21  # MOAT is the number of a command of its own
+WALL, HIGH_WALL, CRENEL, BRIDGE, MOAT = 46, 25, 26, 105, 21  # MOAT is the number of a command of its own
 GATE = {0: (144, 0x51), 2: (145, 0x50)}  # one goes through it north and south, or east and west: mapper, direction
 GATEHOUSE, SIDE = 46, 5  # its type in the list of buildings; it and the bridge have five tiles a side
-TALL = {WALL: 60, HIGH_WALL: 90}  # source: placeWalls 0x00502F30; 68 and 98 on ground of 8 in team probe 20
-PRICE = {WALL: 0.25, HIGH_WALL: 0.5}  # stone a tile
+TALL = {WALL: 60, HIGH_WALL: 90, CRENEL: 68}  # source: placeWalls 0x00502F30; 68 and 98 on ground of 8 in team probe 20
+PRICE = {WALL: 0.25, HIGH_WALL: 0.5, CRENEL: 0.5}  # stone a tile. source: 0x0041C190
+SHOWS = {WALL: LOW_WALL, HIGH_WALL: 0, CRENEL: LOW_WALL | CRENELLED | ways.MERLON}  # besides ways.WALL
 GATE_STONE, BRIDGE_WOOD = 10, 10  # source: the price list of the game (shc-lexicon, castle_parts.json)
 
 WIDTH = 3  # source: Daniel 25.12.2026 - "[his words, kept local]"
@@ -112,12 +119,13 @@ CLOSED, CORNER, FREE, WOODS, OPEN = range(5)
 ACROSS = range(-2, 3)  # the tiles of a gate, counted from the middle one
 
 Part = namedtuple("Part", "kind mapper turn start end tiles stone wood later")
-Part.__doc__ = """One order to the game. `kind`: "wall" - a drag from `start` to `end`; "gate" and "bridge" - a house
-with its north-west corner at `start`, `turn` is its direction; "moat" - the tiles beside the bridge, which Ring.dig
-marks first of all; "second" - a high wall right behind the low one where no moat can be dug. `later`: so far the
-nearest enemy has to walk to her once this part stands, too - a few steps less where he cuts a corner through another
-gap; None when he does not get in any more. He comes from the door of his keep, or where no way leads from there to her
-from as far as the game lets her build."""
+Part.__doc__ = """One order to the game. `kind`: "wall" - a drag from `start` to `end`; a crenel (`mapper` CRENEL) is
+always one tile, for the game takes none that has no wall straight beside it yet; "gate" and "bridge" - a house with its
+north-west corner at `start`, `turn` is its direction; "moat" - the tiles beside the bridge, which Ring.dig marks first
+of all; "second" - the same as "wall" for the high wall right behind the low one, where no moat can be dug. `later`: so
+far the nearest enemy has to walk to her once this part stands, too - a few steps less where he cuts a corner through
+another gap; None when he does not get in any more. He comes from the door of his keep, or where no way leads from there
+to her from as far as the game lets her build."""
 
 
 def real_trees(rows):
@@ -216,6 +224,39 @@ def walk(m):
     return lambda c: [c + off for off in look[link[c]]]
 
 
+def odd(c):
+    """Whether x + y is: there the game sets the merlon of a crenel together with it, elsewhere a moment later."""
+    return (c % WIDE + c // WIDE) % 2
+
+
+def loose(m):
+    """steps(cell) of people on foot, those among them that may be left from before: nobody reckons the steps anew when
+    the merlon comes later than its crenel, so one still gets onto that from a top about as high, and off it. source:
+    placeWalls 0x00502F30, updateGfxLayer 0x00509180; so it is with 82 of the 421 of these in 22 saved games and with
+    none of the 1,649 others (r21)"""
+    late = [c for c, lies in enumerate(m.logic) if lies & ways.MERLON and not odd(c)]
+    if late:
+        m = laid(m)
+        for c in late:
+            m.logic[c] &= ~ways.MERLON
+        for c in {c + off for c in late for off in AROUND}:
+            m._relink(c)
+    return walk(m)
+
+
+def climb(m):
+    """steps(cell) of an assassin: as people walk, and up and down any wall straight beside him, however high it stands,
+    but up none with a merlon on it. source: 0x00498400 with 0x00497280"""
+    step = loose(m)
+
+    def steps(c):
+        lies, near = m.logic[c] & ways.WALL, () if m.number[c] else [c + off for off in STRAIGHT]
+        near = [n for n in near if not (m.number[n] or m.logic[n] & ways.CLOSED)]
+        return step(c) + [n for n in near if m.logic[n] & ways.WALL != lies]
+
+    return steps
+
+
 def distances(m, starts):
     """{cell: how far it is}, as the game counts when it looks for a way: a slanted step is two."""
     link, look = m.link, ways.LOOK
@@ -278,6 +319,7 @@ class Net:
         self.field = cells = square(centre, 1, self.far + 1)
         self.foreign = self._foreign(team)
         self.high = set()  # where one would step from the ground onto a low wall
+        self.behind = set()  # tiles of high wall behind the line, each to hold a crenel in it
         self.what = bytearray(CELLS)
         for c in cells:
             self.what[c] = self._what(c)
@@ -575,16 +617,23 @@ def stands(m, kind, corner):
     return m.kind[c] == kind and m.stands[m.number[c]][1][0] == c
 
 
+def high(m, c):
+    """Whether a high wall stands there, a high crenel or a gatehouse, or the stockpile lies there: a crenel laid straight
+    beside it is a high one. source: 0x004F8900"""
+    return m.logic[c] & (ways.WALL | LOW_WALL) == ways.WALL
+
+
 def laid(m, walls=None, moat=(), gate=None, shut=()):
-    """A copy of the map with these things on it. `walls`: {cell: which}. The bridge is down, the gate shut, and so are
-    those the cells in `shut` belong to."""
+    """A copy of the map with these things on it. `walls`: {cell: which}. A crenel is a high one if anything high stands
+    straight beside it, and so are those beside that. The bridge is down, the gate shut, and so are those the cells in
+    `shut` belong to."""
     new = ways.Ways()
     for name in ("link", "logic", "height", "number", "kind"):
         setattr(new, name, getattr(m, name)[:])
     new.tick, new.stands, new.owner, new.passage = m.tick, dict(m.stands), dict(m.owner), dict(m.passage)
     new._shut(shut)
     for c, which in (walls or {}).items():
-        new.logic[c] = new.logic[c] & ~(ways.TREE | REAL_TREE | PLANNED) | ways.WALL | LOW_WALL * (which == WALL)
+        new.logic[c] = new.logic[c] & ~(ways.TREE | REAL_TREE | PLANNED) | ways.WALL | SHOWS[which]
         new.height[c] = min(255, new.height[c] + TALL[which])
     for c in moat:
         new.logic[c] = new.logic[c] & ~PLANNED | ways.MOAT
@@ -597,6 +646,11 @@ def laid(m, walls=None, moat=(), gate=None, shut=()):
                 changed.update(new._lay(number, kind, corner, 0))
         for c in gate.water():
             new.height[c] = 0
+    crenels = {c for c, which in (walls or {}).items() if which == CRENEL}
+    tall = [c for c in crenels if any(high(new, c + off) for off in STRAIGHT)]
+    for c in flood(lambda c: [c + off for off in STRAIGHT if c + off in crenels], tall):
+        new.logic[c] &= ~LOW_WALL
+        new.height[c] = min(255, new.height[c] + TALL[HIGH_WALL] - TALL[WALL])
     for c in {c + off for c in changed for off in AROUND}:
         new._relink(c)
     return new
@@ -720,38 +774,103 @@ class Ring:
     `gate`: the Gate, or None - her own gates lead out already, or there is no room for one (then `places` is 0, and
     the last part had better stay away: it is the gap by which her people get out). None is put onto a wall that stands;
     `line`: {cell: (which wall, how high its top is)}, also of what stands already; `strip`: the cells of the moat,
-    `first`: those of them right behind the wall; `second`: {cell: how high its top is} of the second wall; `holes`: the
+    `first`: those of them right behind the wall; `second`: the same as `line` of the second wall; `holes`: the
     tiles right behind the wall where neither can be, or where her people need the way: there one gets in over a broken
-    wall, and an assassin over a whole one;
+    wall;
     `within`: the cells her people get to while the gate is shut; `left_out`: of `rects` those it does not have to go
     around, for want of reach or of a free tile all around them - one of them may lie inside all the same;
     `wishes`: for each wish (whether it lies inside, how many more tiles of wall that takes); `built`: the map when
-    all of it stands but the moat is only dug beside the bridge, this gate shut and every other one open."""
+    all of it stands but the moat is only dug beside the bridge, this gate shut and every other one open; `done`: that
+    with all of the moat dug and the second wall, too."""
 
     def parts(self, m):
-        """What does not stand yet, or no longer whole: [Part], the one that is worth most first. That is the gap by
-        which the nearest enemy gets to her the soonest. The same drag again costs only what is missing in it."""
+        """What does not stand yet, or no longer whole: [Part], to be laid in this order. First comes what is worth
+        most: the gap by which the nearest enemy gets to her the soonest. The same drag again costs only what is missing
+        in it. Of several crenels in a row some come up only when the others stand: ask again, a tick later at least,
+        until it is []."""
         found = []
-        for which in TALL:
-            due = drags(c for c, (wall, top) in self.line.items() if wall == which and not self._stands(m, c, top))
+        for which in (WALL, HIGH_WALL):
+            due = drags(self._due(m, self.line, which))
             found += [(min(self.worth[cell(t)] for t in tiles), which, tiles) for tiles in due]
+        turn = {cell(t): worth for worth, _, tiles in found for t in tiles}
         if self.gate:
             worth = self.worth[cell(self.gate.front)]
             for kind, what, corner in self.gate.buildings():
                 if not stands(m, kind, corner):
                     found.append((worth, what, [corner]))
+                    turn.update(dict.fromkeys(self.gate.house() if what == "gate" else (), worth))
             beside = sorted(tile_of(c) for c in self.gate.beside() if digs(m, c))
             if beside:
                 found.append((worth, "moat", beside))
-        found.sort(key=lambda part: part[0])  # of equal worth the walls stay first, then gate, bridge and moat
-        parts = []
-        for (_, what, tiles), (later, *_) in zip(found, [*found[1:], (MANY,)], strict=False):
-            parts.append(self._part(what, tiles, None if later >= MANY else later))
-        behind = drags(c for c, top in self.second.items() if not self._stands(m, c, top))
+        come, wait = self._crenels(m, self.line, turn)
+        found += [(self.worth[c], CRENEL, [tile_of(c)]) for c in come]
+        # of equal worth the walls stay first, then gate, bridge and moat; a crenel comes after the wall beside it
+        found.sort(key=lambda part: turn[cell(part[2][0])] if part[1] == CRENEL else part[0])
+        parts, rest = [], min((self.worth[c] for c in wait), default=MANY)
+        behind = drags(self._due(m, self.second, HIGH_WALL))
         behind.sort(key=lambda tiles: min(self.worth[c] for c in around(map(cell, tiles), 1) & self.line.keys()))
-        return parts + [self._part("second", tiles, None) for tiles in behind]
+        turn.update((cell(t), 0) for tiles in behind for t in tiles)
+        last = [(HIGH_WALL, tiles) for tiles in behind]
+        come, more = self._crenels(m, self.second, turn, come)
+        last += [(CRENEL, [tile_of(c)]) for c in come]
+        last = [self._part(what, tiles, None if rest >= MANY else rest, "second") for what, tiles in last]
+        for worth, what, tiles in reversed(found):
+            parts.append(self._part(what, tiles, None if rest >= MANY else rest))
+            rest = min(rest, worth)
+        parts = parts[::-1] + last
+        if not parts and (wait := wait or more):
+            # nothing will ever stand where these could lean on it, a tree has come up there: one of them comes up all the
+            # same, plain if it has to, and the others lean on that
+            hold = {c for c in wait if any(m.logic[c + off] & (ways.WALL | ways.STOCK) == ways.WALL for off in STRAIGHT)}
+            c = min(wait, key=lambda c: (c not in hold, odd(c), c))
+            parts = [self._part(CRENEL if c in hold else WALL, [tile_of(c)], None)]
+        return parts
 
-    def _part(self, what, tiles, later):
+    def price(self, m):
+        """(stone, wood) for all that does not stand yet, or no longer whole: more than `parts` asks for at once as long
+        as crenels wait for others."""
+        due = [which for walls in (self.line, self.second) for which in TALL for _ in self._due(m, walls, which)]
+        stone, wood = sum(PRICE[which] for which in due), 0
+        for kind, _, corner in self.gate.buildings() if self.gate else ():
+            if not stands(m, kind, corner):
+                stone, wood = stone + GATE_STONE * (kind in ways.GATES), wood + BRIDGE_WOOD * (kind == ways.BRIDGE)
+        return stone, wood
+
+    def _crenels(self, m, walls, turn, before=()):
+        """([those of these crenels that come next, in this order], {those that have to wait for another look}).
+        `turn`: {cell: what stands for its place among the parts} of the walls that come before them; they are added.
+        `before`: the crenels among those. The game takes one only straight beside a wall or a gatehouse, and it is as
+        high as that. Its merlon it gets at once where x + y is odd; elsewhere a moment later, and only as long as it is
+        not the middle one of three in a row. So an odd one waits while it would shut in an even one that is not on the
+        map yet; and one that is to be high waits while it would come up low, beside a low wall and nothing high as yet.
+        source: placeWalls 0x00502F30 with 0x004F8900, validateWallBuildPath 0x005029D0 with 0x004F8640, updateGfxLayer
+        0x00509180; the merlons are so with 4,052 of the 4,058 crenels of 135 maps and saved games, the other six are
+        half shot down (r21)"""
+        both = {**self.second, **self.line}
+        late, wait, come = self._due(m, both, CRENEL), self._due(m, walls, CRENEL), []
+        tall = late | self._due(m, both, HIGH_WALL) | (self.gate.house() if self.gate else set())
+        tall = {c for c in tall if high(self.done, c)}
+
+        def firm(c):
+            return c in turn or m.logic[c] & (ways.WALL | ways.STOCK) == ways.WALL
+
+        def held(c):
+            near = [c + off for off in STRAIGHT]
+            low = any(firm(n) and n not in tall for n in near) and not any(high(m, n) for n in near)
+            past = [c + 2 * off for off in STRAIGHT if c + off in late]
+            shuts = odd(c) and any(n in come or n in before or m.logic[n] & CRENELLED for n in past)
+            return shuts or low and c in tall and not tall.isdisjoint(near)
+
+        while True:
+            ready = [c for c in wait if not held(c) and any(firm(c + off) for off in STRAIGHT)]
+            if not ready:
+                return come, wait
+            c = min(ready, key=lambda c: (self.worth.get(c, MANY), c))
+            turn[c] = max(self.worth.get(c, 0), min(turn.get(c + off, 0) for off in STRAIGHT if firm(c + off)))
+            come.append(c)
+            wait.discard(c)
+
+    def _part(self, what, tiles, later, kind="wall"):
         start, end, n = tiles[0], tiles[-1], len(tiles)
         if what == "gate":
             return Part(what, *GATE[self.gate.out % 4], start, end, 1, GATE_STONE, 0, later)
@@ -759,26 +878,38 @@ class Ring:
             return Part(what, BRIDGE, (self.gate.out + 4) % 8, start, end, 1, 0, BRIDGE_WOOD, later)
         if what == "moat":
             return Part(what, MOAT, 0, start, end, n, 0, 0, later)
-        mapper = HIGH_WALL if what == "second" else what
-        return Part("second" if what == "second" else "wall", mapper, 0, start, end, n, n * PRICE[mapper], 0, later)
+        return Part(kind, what, 0, start, end, n, n * PRICE[what], 0, later)
 
-    def _stands(self, m, c, top):
+    def _due(self, m, walls, kind):
+        """The cells on which one of these walls is to be of this kind and does not stand."""
+        return {c for c, (which, top) in walls.items() if which == kind and not self._stands(m, c, which, top)}
+
+    def _stands(self, m, c, which, top):
         lies = m.logic[c]
         if m.number[c]:
             return m.kind[c] in ways.CORNERS
         if lies & ways.TREE and (lies & REAL_TREE or c in self.trees):
             return True  # as long as the tree does
+        if which == CRENEL:  # over a plain wall that is whole the game lays none
+            top += _tall(lies) - TALL[CRENEL]
         return lies & ways.WALL and m.height[c] >= min(255, top)
 
     def shut(self, m):
         """The cells of her gates that stand on this map: to an enemy they are shut."""
+        return set().union(*self._gates(m))
+
+    def _gates(self, m):
         gates = [(n, cells) for n, (kind, cells) in m.stands.items() if kind in ways.GATES]
-        return {c for n, cells in gates if m.owner.get(n) in (None, *self.team) for c in cells}
+        return [cells for n, cells in gates if m.owner.get(n) in (None, *self.team)]
+
+    def _roofs(self, m):
+        """The cells of those that lead inside: from up there an enemy may take them."""
+        return set().union(*(cells for cells in self._gates(m) if not self.within.isdisjoint(around(cells, 1))))
 
     def leaks(self, m):
         """Where one gets in on this map while her gates are shut: [the tile in the gap]; []: the ring is closed. A gap
         behind which the moat is dug is none."""
-        shut, step = self.shut(m), walk(m)
+        shut, step = self.shut(m), loose(m)
         banks = flood(lambda c: [n for n in step(c) if n in self.strip and n in self.within], self.edge)
         found, seen = set(), set()
         todo = [(n, n) for c in banks for n in step(c) if n not in self.within and n not in shut]
@@ -794,27 +925,23 @@ class Ring:
         return sorted(map(tile_of, found))
 
     def climbs(self, m):
-        """Where an assassin gets in on this map while her gates are shut: [the first tile inside]; []: nowhere. From
-        the ground he gets onto any wall straight beside him, however high it stands - at the edge of a cliff even from
-        the foot of that -, along on top of walls about as high, onto every gate or tower beside one, and down again. A
-        moat that is dug stops him, and so does a high wall right behind the low one, unless their tops lie level or he
-        gets at the high one from elsewhere. source: 0x00498400 with 0x00497280 (read)"""
-        there = laid(m, shut=self.shut(m))
-        step = walk(there)
+        """Where an assassin gets in on this map while her gates are shut: [the first tile inside, or the one on which
+        he gets onto the roof of a gate that leads inside]; []: nowhere. From the ground he gets onto any wall straight
+        beside him, however high it stands - at the edge of a cliff even from the foot of that -, along on top of walls
+        about as high, onto every gate or tower beside one, and down again. A moat that is dug stops him, a merlon does,
+        and so does a high wall right behind the low one, unless their tops lie level or he gets at the high one from
+        elsewhere. Of a merlon that may have come late it is taken for granted that he still steps onto it from beside
+        (loose): on a map read from the game that names a place too many now and then, never one too few.
+        source: 0x00498400 with 0x00497280 (read)"""
+        there, inside = laid(m, shut=self.shut(m)), self.within | self._roofs(m)
+        return sorted({tile_of(n) for _, n in self._entered(there, climb(there), inside, self.rim)})
 
-        def go(c):
-            lies, near = there.logic[c] & ways.WALL, () if there.number[c] else [c + off for off in STRAIGHT]
-            near = [n for n in near if not (there.number[n] or there.logic[n] & ways.CLOSED)]
-            return step(c) + [n for n in near if there.logic[n] & ways.WALL != lies]
-
-        return sorted(map(tile_of, self._entered(there, go, self.rim)))  # farther out he climbs a wall, too
-
-    def _entered(self, m, step, more=()):
-        """The cells inside to which such steps lead from the land outside, and from `more` cells, over whatever stands
-        between."""
+    def _entered(self, m, step, inside, more=()):
+        """[(cell, cell inside)]: the steps that lead inside from the land outside, and from `more` cells, over whatever
+        stands between."""
         new, starts = self.field - self.beyond, [c for c in (*self.shore, *more) if m.link[c]]
-        out = flood(lambda c: [n for n in step(c) if n in new], starts, self.within)
-        return {n for c in out for n in step(c) if n in self.within}
+        out = flood(lambda c: [n for n in step(c) if n in new], starts, inside)
+        return [(c, n) for c in out for n in step(c) if n in inside]
 
     def dig(self, m, men=0):
         """The strokes of the moat brush that are due on this map: [(tile, 0 to mark or 1 to take back)]. `men`: how
@@ -957,8 +1084,17 @@ def plan(m, door, rects, me, team, foes, trees, gate="far", wishes=(), more=0, r
         ring.gate, wall = _gate(ring, net, wall, inside, keep, cores, starts, gate)
     if ring.gate:
         net.put(ring.gate.takes())
-    _finish(ring, net, wall, cores, starts, width)
-    return ring if ring.within else None
+    merlons, plain = set(), set()
+    while True:
+        _finish(ring, net, wall, cores, width, merlons, plain)
+        if not ring.within:
+            return None
+        new, props, stay = _merlons(ring, net, cores, plain)
+        if new <= merlons and not props and not stay:
+            break  # else one of the three has grown, and none of them can without end
+        merlons, wall, plain = (merlons | new) - stay, wall | props, plain | stay
+    _weigh(ring, m, starts, [c for c in cores if ring.built.link[c]])
+    return ring
 
 
 def _hold(net, cores, home, tight, far, room, width):
@@ -1042,17 +1178,21 @@ def _gate(ring, net, wall, inside, keep, cores, starts, where):
     return None, wall
 
 
-def _finish(ring, net, wall, cores, starts, width):
-    """Work out the rest of the ring from its line and its gate."""
+def _finish(ring, net, wall, cores, width, merlons, plain):
+    """Work out the rest of the ring from its line and its gate. `merlons`: which of its walls get one, `plain`: on
+    which of them the game lays none."""
     m, gate = net.m, ring.gate
     beside = gate.beside() if gate else set()
-    kinds = {c: HIGH_WALL if c in net.high else WALL for c in wall}
+    wood = {c for c in wall if net.what[c] == WOODS}  # once it is felled a crenel comes there if a wall holds it
+    held = {c for c in wood if any(c + off in wall and c + off not in wood for off in STRAIGHT)}
+    kinds = {c: HIGH_WALL if c in net.high else CRENEL if c in held else WALL for c in wall}
+    kinds.update(dict.fromkeys(merlons & wall, CRENEL))
     fresh = {c: which for c, which in kinds.items() if net.what[c] != WOODS}
-    net.put({c: CORNER if c in fresh else CLOSED for c in wall})  # nobody squeezes through between two of them
+    was = net.put({c: CORNER if c in fresh else CLOSED for c in wall})  # nobody squeezes through between two of them
     inner, outer = flood(net.walk, cores).keys(), flood(net.walk, net.outside)
     rim = {c + off for c in outer for off in STRAIGHT if net.what[c + off] == CORNER and net.wall(c + off)}
     ring.line = {c: (which, m.height[c] + TALL[which]) for c, which in kinds.items()}
-    ring.line.update({c: (WALL if m.logic[c] & LOW_WALL else HIGH_WALL, m.height[c]) for c in rim})
+    ring.line.update({c: _made(m, c) for c in rim})
     ring.built = built = laid(m, fresh, beside, gate)
     step, shut = walk(built), ring.shut(built)
     lives = [c for c in cores if built.link[c]]
@@ -1061,16 +1201,19 @@ def _finish(ring, net, wall, cores, starts, width):
     ring.beyond = set(flood(lambda c: [n for n in step(c) if n in net.steps], beyond, ring.within | shut))
     ring.shore = [c for c in ring.beyond if any(c + off not in ring.beyond for off in OFF)]
     ring.field, ring.rim = net.field, net.field - square(net.centre, 1, net.far)
-    _weigh(ring, m, starts, lives)
     # the moat, and the second wall where there can be none
     lane = gate.block(range(-1, gate.depth + 1), ACROSS) if gate else set()
-    ring.strip = (around(ring.line, width) & inner) - cores - lane | beside
-    band = around(ring.line, 1) & inner
+    front = ring.line.keys() - net.behind
+    ring.strip = (around(front, width) & inner) - cores - lane | beside
+    band = around(front, 1) & inner
     dry = [c for c in band & ring.strip if net.what[c] == FREE and not digs(m, c)]
-    ring.second = {c: m.height[c] + TALL[HIGH_WALL] for c in dry}
-    both = laid(built, dict.fromkeys(dry, HIGH_WALL), shut=shut)
-    for c in ring._entered(both, walk(both)) & ring.second.keys():
-        del ring.second[c]  # one would step onto it from a cliff outside, or off the roof of a mate's keep
+    seconds = {c: CRENEL if c in merlons else HIGH_WALL for c in dry}
+    if not plain.isdisjoint(seconds):
+        both = laid(built, seconds, shut=shut)
+        for _, c in ring._entered(both, walk(both), ring.within):
+            if c in plain:  # one steps onto it from a cliff outside, or off the roof of a mate's keep: better none
+                seconds.pop(c, None)
+    ring.second = {c: (which, m.height[c] + TALL[which]) for c, which in seconds.items()}
     ring.strip -= ring.second.keys()
     _reachable(ring, cores, band)
     moat = {c for c in ring.strip if digs(m, c)}
@@ -1082,6 +1225,90 @@ def _finish(ring, net, wall, cores, starts, width):
     ring.edge = [c for c in inland if any(c + off not in inland for off in OFF)]
     if gate:
         ring.taken |= gate.block(range(-1, gate.depth + 3), range(-3, 4))
+    seconds = {c: which for c, (which, _) in ring.second.items()}
+    ring.done = laid(built, seconds, [c for c in ring.strip if digs(built, c)], shut=shut)
+    net.put(was)
+
+
+def _tall(lies):
+    """How high above the ground the top of a wall with these bits lies, while it is whole. source: placeWalls
+    0x00502F30 with 0x004F8900 - a crenel is eight higher than a low wall, or than a high one if one stands beside it"""
+    return TALL[WALL if lies & LOW_WALL else HIGH_WALL] + (TALL[CRENEL] - TALL[WALL] if lies & CRENELLED else 0)
+
+
+def _made(m, c):
+    """(Which wall stands on a tile, how high its top is); that of a crenel as if it stood beside low ones."""
+    lies = m.logic[c]
+    which = CRENEL if lies & CRENELLED else WALL if lies & LOW_WALL else HIGH_WALL
+    return which, m.height[c] - _tall(lies) + TALL[which]
+
+
+def _merlons(ring, net, cores, plain):
+    """(Which tiles of the two walls are to bear a merlon, new tiles of wall that takes, which stay plain for it): where
+    an assassin gets in when all of it stands and is dug - from up there he gets down behind the wall, onto the roof of
+    a gate or onto the second wall. Onto a crenel whose merlon comes later one still steps from the tops beside it
+    (loose), so these are to bear one, too. The game lays a crenel only straight beside a wall or a gatehouse. Where
+    neither is, as past a slanted step, there comes one more tile of wall: a high one behind it, onto which nobody walks
+    from the low ones, or a low one before it - but none that shuts anything off from her people, none before the door
+    of a house or an older gate of hers, and none in the water beside her bridge. Where there is no room for that
+    either, one tile of the row stays as it is, and he gets in over that one alone. `plain`: those of which that is
+    known."""
+    there, (own, water) = ring.done, (ring.gate.takes(), ring.gate.beside()) if ring.gate else ({}, set())
+    doors = cores | around(net.gates - own.keys(), 1) | water
+    walls = {c: which for c, (which, _) in (*ring.second.items(), *ring.line.items()) if net.what[c] != WOODS}
+    new = {c for c in walls if c not in plain and not net.wall(c)}
+    inside = ring.within | ring.second.keys() | ring._roofs(there)
+    step = climb(there)
+    entered = ring._entered(there, step, inside, ring.rim)
+    late = {c for pair in entered for c in pair if walls.get(c) == CRENEL}  # one steps onto it for all its merlon
+    left = {n if n in new else c for c, n in entered if late.isdisjoint((c, n))} & new
+    left |= {c for c in new if walls[c] == CRENEL}
+    firm, found, props, stay = walls.keys() - left, set(), set(), set()
+    was = net.put(dict.fromkeys(ring.line, CORNER))
+    both = [*ring.home, *net.outside]  # inside and outside
+    needed = set(flood(net.walk, both))
+
+    def beside(c):
+        return {c + off for off in STRAIGHT}
+
+    def held(c):
+        """Whether a wall comes up straight beside it before it does, or a gatehouse: the second wall comes last."""
+        early = (n in firm and (c in ring.second or n in ring.line or n in props) for n in beside(c))
+        return any(early) or any(there.kind[n] in ways.GATES for n in beside(c))
+
+    def free(c):
+        """Whether a wall may stand there, too, and shuts her people off from nothing."""
+        if net.what[c] != FREE or c in net.outside or c in doors:
+            return False
+        gone = net.put({c: CORNER})
+        there = flood(net.walk, both)
+        net.put(gone)
+        return needed - there.keys() <= {c, *props}
+
+    def onto(c, crenels):
+        """The tiles from which one steps onto it: other crenels, or anything else outside."""
+        near = [c + off for off in OFF if c in step(c + off)]
+        return {n for n in near if (walls.get(n) == CRENEL if crenels else walls.get(n) != CRENEL and n not in inside)}
+
+    left |= set().union(*(onto(c, False) for c in flood(lambda c: onto(c, True), late))) & new
+    firm -= left
+    while left:
+        joins = {c for c in left if held(c)}
+        found |= joins
+        if not joins:
+            room = sorted((n not in ring.within, n) for n in set().union(*map(beside, left)))
+            prop = next((n for _, n in room if free(n)), None)
+            if prop is None:
+                stay |= (joins := {min(left)})
+            else:
+                props |= (joins := {prop})
+                was.update(net.put({prop: CORNER}))
+        firm |= joins
+        left -= joins
+    net.put(was)
+    net.behind |= props & ring.within
+    net.high |= net.behind
+    return found, props, stay
 
 
 def _weigh(ring, m, starts, lives):
@@ -1096,7 +1323,7 @@ def _weigh(ring, m, starts, lives):
             changed.update(bare._take_off(number))
     for c, (which, top) in ring.line.items():
         if m.logic[c] & ways.WALL:
-            bare.logic[c] &= ~ways.WALL
+            bare.logic[c] &= ~(ways.WALL | CRENELLED | ways.MERLON)
             bare.height[c] = max(0, top - TALL[which])
             changed.add(c)
     for c in (*walls, *site):
@@ -1124,7 +1351,7 @@ def _reachable(ring, cores, band):
 
     while True:
         moat = {c for c in ring.strip if digs(m, c)}
-        done = laid(m, dict.fromkeys(ring.second, HIGH_WALL), moat)
+        done = laid(m, {c: which for c, (which, _) in ring.second.items()}, moat)
         after = flood(steps(done), [c for c in ring.home if done.link[c]]).keys()
         rest = (must - after) | (ring.beyond if ring.beyond.isdisjoint(after) else set())
         way = rest and (path(steps(m), after, rest, (moat | ring.second.keys()) & band) or path(steps(m), after, rest))
