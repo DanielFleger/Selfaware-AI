@@ -267,6 +267,29 @@ def test_a_second_man_at_a_house_counts_only_what_he_saves():
         assert planned(offers, 2)[0] == count
 
 
+def test_what_two_houses_have_in_common_counts_once_when_the_next_one_is_chosen():
+    """The market keeps the same soldiers from coming as the barracks do: with these on the list it brings little more, and what has
+    nothing in common with them comes first."""
+    offers = {
+        1: wave.Offer(200, 1, [([], 0)], same=150),
+        2: wave.Offer(190, 1, [([], 0)], same=150),
+        3: wave.Offer(100, 1, [([], 0)]),
+        4: wave.Offer(60, 1, [([], 0)]),
+    }
+    waves = [set(count) for count, _ in wave._waves(offers, 4, 4.0, hits, steps, 1.0, 2)]
+    assert waves == [{1}, {1, 3}, {1, 3, 4}, {1, 2, 3, 4}]
+    brought = [brings for _, (brings, _lost) in wave._waves(offers, 4, 4.0, hits, steps, 1.0, 2)]
+    assert brought == [200, 300, 360, 400]
+
+
+def test_what_is_gone_already_is_taken_off_what_a_house_has_in_common_with_others():
+    market = wave.Offer(150, 3, [([], 0)], far=[64], same=100)
+    for gone, worth, same in ((0, 150, 100), (30, 120, 70), (100, 50, 0), (400, 50, 0)):
+        left = market.after(gone)
+        assert (left.worth, left.same) == (worth, same), gone
+        assert (left.blows, left.sides, left.far) == (3, market.sides, [64])
+
+
 def test_who_goes_where_a_shooter_has_somebody_already_goes_there_for_nothing():
     under = harm(1, 1) * GOLD
     offers = {

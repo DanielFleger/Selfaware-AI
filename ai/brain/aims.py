@@ -63,9 +63,13 @@ FIGHT = assassin.FIGHT
 LUCK = (0.93, 1.08, 1.2, 1.33, 1.55)
 # The same for what a storm that runs has still before it. That is less, so it goes by luck more: from very good to very bad.
 # source: belege/2026-12-26_raubzug/sturm_laufend_neue_rechnung.txt - 1,874 looks at the running storms of 42 whole matches, played
-# by a SamurAI who never left one. LUCK and RUNS belong to the reckoning they were measured with (storm.py, volley.py): whoever
-# changes that measures both anew
+# by a SamurAI who never left one
 RUNS = (0.67, 0.91, 1.12, 1.38, 1.87)
+# LUCK, RUNS and what she has learnt from her own storms (learn) belong to the reckoning they were measured with: storm.py and
+# volley.py. Whoever changes what these come to measures LUCK and RUNS anew and counts this up: lessons with another number say
+# nothing to her any more (run.py lessons), and tests/test_brain_aims.py holds the two files against it
+RECKONING = 1
+STORM = 750  # source: belege/2026-12-26_raubzug/sturm3_tafel.txt - a storm takes 674 to 836 ticks from the last tile out of sight
 # What part of the assassins he can have waits at his keep, in the same five cases: nobody knows, so each is as likely
 HIDDEN = (0.0, 0.25, 0.5, 0.75, 1.0)
 SEES = (
@@ -155,25 +159,28 @@ def apart(one, other):
     return max(abs(one[0] - other[0]), abs(one[1] - other[1]))
 
 
-def fortune(s, enemy):
-    """The gold an enemy loses with his lord: what his houses are worth to him, and what his soldiers have cost him."""
-    his = sum(
-        house.worth
+def fortune(s, enemy, gone=0):
+    """The gold an enemy loses with his lord: what his houses are worth to him, and what his soldiers have cost him. `gone`: the worth
+    of the soldiers who do not come to him any more already (Aims.stopped)."""
+    houses = [
+        house
         for house in (s.get("houses") or {}).values()
         if house.owner == enemy and house.kind != raid.CAMP
-    )
+    ]
+    his = sum(house.worth - house.same for house in houses)
+    his += max(0, max((house.same for house in houses), default=0) - gone)
     for where in ("defence_kinds", "field_kinds"):
         for kind, number in (s.get(where) or {}).get(enemy, {}).items():
             his += SOLDIER.get(kind, 0) * number
     return his
 
 
-def prize(s, enemy):
+def prize(s, enemy, gone=0):
     """The gold his lord is worth to her: what falls with him, and his share of all she has herself (`s["stake"]`: her gold, her houses and
     her men) - one of so many lords who stand between her and the end of the match. Without that nobody would go at a lord
     whose houses are all down: nothing falls with him any more, and he builds anew."""
     left = sum(place in s["keeps"] for place in s["enemies"])
-    return fortune(s, enemy) + s.get("stake", 0) / max(1, left)
+    return fortune(s, enemy, gone) + s.get("stake", 0) / max(1, left)
 
 
 def wait(s, more):
@@ -221,16 +228,30 @@ class Aims:
         # enemy -> the health her own men have taken off his lord. It does not come back: of 72,191 looks at a wounded lord
         # with nobody near none showed him better (lord_heilt.txt). So a storm that fails helps the next one
         self.wounds = {}
+        self.trains = {}  # enemy -> which kinds of raid.RECRUITS she has seen at his castle (stopped)
         self.looked_at = []  # the best of each kind at each enemy when she chose last, the best one first (choose)
+        self.under_way = []  # and what those who were out already did to a lord then: how likely he falls to them (Aim)
 
     @property
     def luck(self):
         """Five cases from good luck to bad: of those measured (LUCK) and the storms of her own that are over, each of them one."""
-        return self._cases(LUCK)
-
-    def _cases(self, measured):
-        cases = sorted([*measured, *self.learnt])
+        cases = sorted([*LUCK, *self.learnt])
         return [cases[int((2 * n + 1) * len(cases) / 10)] for n in range(5)]
+
+    @property
+    def runs(self):
+        """The same for the rest of a storm that is under way (RUNS). What she has learnt is how whole storms went: that moves the
+        middle of them, and by how much the rest of one goes by luck stays as it was measured."""
+        moved = self.luck[2] / LUCK[2]
+        return [case * moved for case in RUNS]
+
+    def stopped(self, s, enemy):
+        """The worth of the soldiers who do not come to him any more already: she has seen a house of raid.RECRUITS at his castle, and
+        it does not stand now. The others of them stop nobody else."""
+        stands = {h.kind for h in (s.get("houses") or {}).values() if h.owner == enemy}
+        seen = self.trains.setdefault(enemy, set())
+        seen |= stands & raid.RECRUITS.keys()
+        return max((raid.RECRUITS[kind] for kind in seen - stands), default=0)
 
     # --- his lord ---
 
@@ -312,21 +333,21 @@ class Aims:
         """(the gold it brings, how likely his lord falls, how many men it costs, the ticks it takes) when these men go in, or go on
         with a storm that `runs`: the mean of good luck and bad. `men`: as for Storm.played."""
         found = []
-        for fear, share in zip(self._cases(RUNS) if runs else self.luck, HIDDEN, strict=True):
+        for fear, share in zip(self.runs if runs else self.luck, HIDDEN, strict=True):
             left, ticks, lost = castle.played(men, fear, share)
             falls = left <= 0
             found.append((falls * worth - GOLD * lost, falls, lost / FULL, ticks))
         return tuple(sum(part) / len(found) for part in zip(*found, strict=True))
 
-    def storms(self, s, enemy, start, have, helpers=0, far=0.0):
+    def storms(self, s, enemy, start, have, helpers=0):
         """[Aim] at his lord, each with another number of men from `start`: those she has, and as many as he takes with good luck and
-        with bad. `helpers`: so many more will be there, of hers or of her allies; what these are worth is what they add.
-        `far`: the ticks it takes the ones who are missing longer than those who are there."""
+        with bad. `helpers`: so many more will be there, of hers or of her allies; what these are worth is what they add."""
         lord = (s.get("enemy_lords") or {}).get(enemy)
         way = None if lord in s.get("unreachable", ()) else self.way(s, enemy, start)
         if way is None:
             return []
-        walk, worth = (len(way.walk) - 1) * assassin.PACE, prize(s, enemy)
+        walk = (len(way.walk) - 1) * assassin.PACE
+        worth = prize(s, enemy, self.stopped(s, enemy))
         there = self.castle(s, enemy, way.entry, s["tick"] + walk)
         # as many as it takes with good luck and with bad, and what lies between the men she has and none at all
         needs = [
@@ -336,7 +357,7 @@ class Aims:
         wanted = {n - helpers for n in [*filter(None, needs), *(most + n for n in MORE)]}
         found = []
         for men in sorted({n for n in wanted if n > 0} | parts(have)):
-            waits = wait(s, men - have) + (far if men > have else 0.0)
+            waits = wait(s, men - have)
             if waits == math.inf:
                 break
             then, more = s["tick"] + walk + waits, max(0, men - have)
@@ -349,23 +370,24 @@ class Aims:
         return found
 
     def falls_to(self, s, enemy, start, men):
-        """How likely his lord falls to so many of them who are on their way to him already."""
+        """(how likely his lord falls to so many of them who are on their way to him already, in how many ticks from `start`)."""
         way = self.way(s, enemy, start)
         if way is None:
-            return 0.0
-        then = s["tick"] + (len(way.walk) - 1) * assassin.PACE
-        castle = self.castle(s, enemy, way.entry, then)
-        return self.expect(castle, castle.fresh(men), 0.0)[1]
+            return 0.0, 0.0
+        walk = (len(way.walk) - 1) * assassin.PACE
+        castle = self.castle(s, enemy, way.entry, s["tick"] + walk)
+        _, falls, _, ticks = self.expect(castle, castle.fresh(men), 0.0)
+        return falls, walk + ticks
 
     # --- his houses ---
 
-    def raids(self, s, enemy, start, counts, have, helpers=0, far=0.0):
+    def raids(self, s, enemy, start, counts, have, helpers=0):
         """[Aim] at his houses with these numbers of men, as far as one can tell from afar: each house from its best side, and on the
         way in and out the fire he has there. `helpers`: so many are there already, and what falls to them falls without
         these."""
         if self.bare.get(enemy, 0) > s["tick"]:
             return []
-        scene, houses = s["scene"](), s.get("houses") or {}
+        scene, houses, gone = s["scene"](), s.get("houses") or {}, self.stopped(s, enemy)
         offers = {}
         for nr, house in houses.items():
             if house.owner != enemy or house.kind == raid.CAMP or house.burns:
@@ -373,11 +395,12 @@ class Aims:
             marks = [scene.marks(tile) for _, tile in sorted(scene.sides(house))[:MEN]]
             if marks:
                 sides = [([at] * SEEN_FOR, at) for at in marks]
-                offers[nr] = wave.Offer(house.worth, assassin.blows_for(house), sides)
+                blows = assassin.blows_for(house)
+                offers[nr] = wave.Offer(house.worth, blows, sides, same=house.same).after(gone)
         walk, found = apart(start, s["keeps"][enemy]) * assassin.WALK, []
         without = waves(offers, helpers, scene.fire, 0.0) if helpers else (0.0, 0.0, 0.0)
         for men in counts:
-            waits = wait(s, men - have) + (far if men > have else 0.0)
+            waits = wait(s, men - have)
             if waits < math.inf and men > 0:
                 gold, ticks, lost = waves(offers, men + helpers, scene.fire, walk + waits)
                 gold, lost = gold - without[0], max(0.0, lost - without[2])
@@ -387,16 +410,20 @@ class Aims:
 
     # --- which of all that ---
 
-    def offers(self, s, enemy, start, have, others=NOBODY, far=0.0):
+    def offers(self, s, enemy, start, have, others=NOBODY):
         """Everything there is to have at one enemy (Aim), for so many men who stand at `start`. `others`: who is out against him
         already. With his lord his houses are gone, too: they count as far as the others do not bring him down first."""
         helpers, still = others.men, 1 - others.gone
-        storms = self.storms(s, enemy, start, have, helpers, far)
+        storms = self.storms(s, enemy, start, have, helpers)
         # where nobody gets at his lord: from as many as find work at his houses down to a few
         houses = sum(house.owner == enemy for house in (s.get("houses") or {}).values())
         counts = {aim.men for aim in storms} or parts(MEN * houses)
-        raids = self.raids(s, enemy, start, sorted(counts | parts(have)), have, helpers, far)
-        stands = 1 - self.falls_to(s, enemy, start, helpers) if helpers and raids else 1.0
+        raids = self.raids(s, enemy, start, sorted(counts | parts(have)), have, helpers)
+        falls, ticks = self.falls_to(s, enemy, start, helpers) if helpers else (0.0, 0.0)
+        stands = 1 - falls
+        if falls or others.gone:
+            chance, work = 1 - still * stands, max(ticks, STORM)
+            self.under_way.append(Aim(enemy, "lord", helpers, 0.0, work, chance))
         found = []
         for aim in storms + raids:
             to_have = still * (stands if aim.what == "houses" else 1.0)
@@ -408,6 +435,7 @@ class Aims:
         """The Plan for her men at home: which aim, or which two at once, bring most for a tick. `out`: {enemy: Others}, who is
         out against him already. Those who are there now may set off for one of them, while the others wait for more."""
         out = out or {}
+        self.under_way = []
         found = {
             enemy: self.offers(s, enemy, s["home"], have, out.get(enemy, NOBODY))
             for enemy in s["enemies"]
@@ -431,17 +459,17 @@ class Aims:
                         second, rate = later, later.rate
                 if one.rate + rate > best[0]:
                     best = one.rate + rate, one, second
-                if not one.waits:
-                    now_best = max(
-                        now_best, one.rate + (rate if second and not second.waits else 0.0)
-                    )
+                if one.men <= have:
+                    both = second and one.men + second.men <= have
+                    now_best = max(now_best, one.rate + (rate if both else 0.0))
         total, first, second = best
         if first is None:
             return Plan()
-        now = first if not first.waits else None
+        # the gold and the peasants for them are no men yet: whoever is missing is raised first
+        now = first if first.men <= have else None
         more = second if now else first
-        men = more.men + (now.men if now else 0) if more and more.waits else 0
-        return Plan(now, more, men, max(0.0, total - now_best))
+        men = more.men + (now.men if now else 0) if more else 0
+        return Plan(now, more, men if men > have else 0, max(0.0, total - now_best))
 
     # --- what she learns ---
 
@@ -469,6 +497,14 @@ class Aims:
             return None
         self.learnt.append(round(sum(found) / len(found), 2))
         return self.learnt[-1]
+
+    def ended(self, castle, troop, lost):
+        """How a storm would have ended that she breaks off: (the health his lord would have left, the health it would have cost them),
+        played on from how it stands with the luck in the middle. She breaks off the ones that go badly. As long as she
+        learnt nothing from these, what she had learnt was luckier than it is: her losses were 1.26 times those reckoned in
+        the middle of what she kept, and 1.40 times when she left none (the thirteenth checker, 27.12.2026)."""
+        left, _, costs = castle.played(troop, self.runs[2], HIDDEN[2])
+        return max(0.0, left), lost + costs
 
 
 SPEARMAN = 24  # source: ai/brain/situation.py, the unit table - who most of a computer player's fighters are
@@ -502,5 +538,6 @@ def waves(offers, men, hits, before):
         if best[0] <= 0 or gold * (before + best[1]) >= best[0] * (before + ticks):
             best = gold, ticks, lost
         alive -= costs / FULL
-        left = {nr: offer for nr, offer in left.items() if nr not in count}
+        gone = max(left[nr].same for nr in count)
+        left = {nr: offer.after(gone) for nr, offer in left.items() if nr not in count}
     return best

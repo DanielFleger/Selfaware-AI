@@ -472,6 +472,7 @@ class Council:
 
     def decide(self, s):
         """The new orders for this picture. Without the list of units she changes nothing and forgets nothing."""
+        self.strikes.told()
         if s["blind"] or s["home"] is None:
             return []
         melee, ranged, raiders = (s["army"][part] for part in ("melee", "ranged", "raiders"))

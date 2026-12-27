@@ -69,11 +69,17 @@ class Fire:
 class Offer:
     """A house a wave can go at. `sides`: [(the shooters in whose line he is on the last tiles of the way in, step by step;
     the shooters who see him at work)] for one man each, the best side first. `far`: for each of these sides the ticks it takes
-    them to the last tile out of sight on the way there."""
+    them to the last tile out of sight on the way there. `same`: so much of its worth is what others that have such a part
+    bring, too: of all that fall only the most of it counts."""
 
-    def __init__(self, worth, blows, sides, far=None):
-        self.worth, self.blows, self.sides = worth, blows, sides
+    def __init__(self, worth, blows, sides, far=None, same=0):
+        self.worth, self.blows, self.sides, self.same = worth, blows, sides, same
         self.far = far or [0] * len(sides)
+
+    def after(self, gone):
+        """The same house when so much of what it has in common with others is gone already."""
+        less = min(self.same, gone)
+        return Offer(self.worth - less, self.blows, self.sides, self.far, self.same - less)
 
     def rounds(self, men):
         """How many blows the busiest of so many men strikes."""
@@ -98,11 +104,12 @@ def played(offers, count, lead, steps, hits, health, gold):
     for takes in fire.steps():
         lost = min(health, lost + takes)
         alive.append(1.0 - lost / health)
-    brought = 0.0
+    brought, same = 0.0, 0.0
     for nr, men in count.items():
         down = min(lead + steps(offers[nr].rounds(men)), len(alive)) - 1
-        brought += offers[nr].worth * alive[down]
-    return brought - gold * lost, lost
+        brought += (offers[nr].worth - offers[nr].same) * alive[down]
+        same = max(same, offers[nr].same * alive[down])
+    return brought + same - gold * lost, lost
 
 
 def lasts(offers, count, steps):
@@ -140,9 +147,10 @@ def _waves(offers, men, health, hits, steps, gold, least):
     count, fire = {}, Fire(hits)
     alone = {nr: offer.lines(1, lead, steps)[0] for nr, offer in offers.items()}
     while sum(count.values()) < men:
+        gone = max((offers[nr].same for nr in count), default=0)
         new = max(
             (
-                (offers[nr].worth - gold * fire.more(line), nr)
+                (offers[nr].worth - min(offers[nr].same, gone) - gold * fire.more(line), nr)
                 for nr, line in alone.items()
                 if nr not in count
             ),

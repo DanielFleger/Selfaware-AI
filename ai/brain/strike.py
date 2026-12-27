@@ -416,14 +416,13 @@ class Strikes:
 
     def on_the_way_to(self, enemy, positions, health, but=None):
         """[(in how many ticks, how many)] of those who are on the way to his castle, without the squad `but`."""
-        return [
-            (
-                apart(positions[raid.middle_of(squad.units, positions)], squad.gather) * WALK,
-                strength(squad.units, health),
-            )
-            for squad in self.squads
-            if squad is not but and squad.enemy == enemy and not squad.inside
-        ]
+        found = []
+        for squad in self.squads:
+            there = [nr for nr in squad.units if nr in positions]
+            if there and squad is not but and squad.enemy == enemy and not squad.inside:
+                far = apart(positions[raid.middle_of(there, positions)], squad.gather)
+                found.append((far * WALK, strength(there, health)))
+        return found
 
     def _others(self, s, units=()):
         """{enemy: aims.Others} of all her places without these units."""
@@ -443,12 +442,17 @@ class Strikes:
         return {enemy: aims.Others(round(men), gone) for enemy, (men, gone) in found.items()}
 
     def front(self, s):
-        """All that of them as her other places have to know it (Front)."""
+        """All that of them as her other places have to know it (Front). Whoever the picture does not show any more has fallen: he
+        stays in his squad until she looks after it the next time (_look), and that may be later than this."""
         positions, health = s["positions"], s.get("health", {})
+
+        def worth(units):
+            return strength([nr for nr in units if nr in positions], health)
+
         out = {}
         for squad in self.squads:
-            out[squad.enemy] = out.get(squad.enemy, 0) + strength(squad.units, health)
-        beside = {enemy: strength(units, health) for enemy, units in self.at_hand().items()}
+            out[squad.enemy] = out.get(squad.enemy, 0) + worth(squad.units)
+        beside = {enemy: worth(units) for enemy, units in self.at_hand().items()}
         comes = {
             squad.enemy: self.on_the_way_to(squad.enemy, positions, health) for squad in self.squads
         }
@@ -507,9 +511,14 @@ class Strikes:
 
     # --- what they do ---
 
+    def told(self):
+        """What happened at the picture before has been said. Also when she decides nothing at this one: at every view without the
+        list of units the end of a storm was said and learnt once more (the thirteenth checker, 27.12.2026)."""
+        self.sent, self.waves, self.hunts, self.storms = [], [], [], []
+
     def decide(self, s):
         """[(units, verb, what or where, reason, enemy)] for everybody who is on a strike."""
-        self.sent, self.waves, self.hunts, self.storms = [], [], [], []
+        self.told()
         if s.get("houses") is None or s.get("scene") is None:
             return []  # without the lists or the map everybody goes on with what he was told last
         gap = s["tick"] - self.looked if self.looked is not None else 0
@@ -634,8 +643,6 @@ class Strikes:
             elif what == "foe" and tick - since >= STUCK:
                 self.avoided[self.goal[nr]] = tick + AVOIDED
                 self._free([nr])
-            elif what == "lord" and tick - since >= STUCK:
-                self._free([nr])  # another way (_press)
 
     def _in_vain(self, nr, number, tick):
         """He stands before a house and gets no blow in: another side of it, or another house. After three of them nobody goes
@@ -917,7 +924,9 @@ class Strikes:
             wanted += [scene.strikes_at(tile) for tile in his.values()]
         tree = scene.tree(root, PRICE, wanted, within=around) if not squad.wave else None
         wave_ = (
-            self._wave(s, scene, tree, sides, houses, free) if tree else Wave({}, 0.0, 0.0, 0.0, {})
+            self._wave(s, scene, tree, sides, houses, free, enemy)
+            if tree
+            else Wave({}, 0.0, 0.0, 0.0, {})
         )
         press = self._storm(s, scene, root, around, unit, lord, men, enemy) if lord else None
         if lord and press is None:  # one who is shut in may not keep the others from it
@@ -964,9 +973,9 @@ class Strikes:
 
     def _later(self, s, squad, wave_, press, men, but=()):
         """The most gold for a tick there is when all of those go at his lord who will be there by then: the ones on the way to
-        this castle, hers and those of her other places, and those she raises for it. What a wave brings in the meantime
-        counts, and whom it costs is gone. `but`: with these soldiers of his gone - then it may be worth it without
-        anybody more, too."""
+        this castle, hers and those of her other places, and those she raises for it; whoever of her other places is there now
+        goes in with them. What a wave brings in the meantime counts, and whom it costs is gone. `but`: with these soldiers of
+        his gone - then it may be worth it without anybody more, too."""
         enemy, tick = squad.enemy, s["tick"]
         coming = self.on_the_way_to(enemy, s["positions"], s.get("health", {}), but=squad)
         coming += (s.get("comes") or {}).get(enemy, ())
@@ -978,12 +987,15 @@ class Strikes:
             coming.append((0.0, 0))
         best, more = 0.0, 0.0
         left = press.men[: max(0, len(men) - math.ceil(wave_.lost / FULL))]
+        left += press.men[press.hers :]
+        # what falls in the wave does not fall with him any more: all it takes from him, whatever it costs her
+        taken = wave_.gain + GOLD * wave_.lost
         for ticks, number in sorted(coming):
             more += number
             begins = max(ticks, wave_.ticks)
             castle = self.aims.castle(s, enemy, press.entry, tick + begins, but=but)
             troop = left + castle.fresh(round(more))
-            brings = self.aims.expect(castle, troop, press.worth - wave_.gain)
+            brings = self.aims.expect(castle, troop, press.worth - taken)
             best = max(best, (wave_.gain + brings[0]) / (begins + brings[3]))
         return best
 
@@ -1066,7 +1078,7 @@ class Strikes:
         castle = self.aims.castle(s, enemy, entry, s["tick"] + far)
         troop = [(0, health.get(nr, FULL)) for nr in men]
         troop += castle.fresh(round((s.get("beside") or {}).get(enemy, 0)))
-        worth = aims.prize(s, enemy)
+        worth = aims.prize(s, enemy, self.aims.stopped(s, enemy))
         reckoned = self.aims.expect(castle, troop, worth)
         full = self.aims.full(s, enemy)
         press = Press(unit, entry, castle, troop, reckoned, worth, full)
@@ -1167,7 +1179,7 @@ class Strikes:
         brings = self.aims.expect(castle, troop, press.worth, press.runs)
         press.chance = brings[1]
         if brings[0] <= -castle.leaving(troop) * GOLD:
-            return self._break_off(s, squad)
+            return self._break_off(s, squad, stands=(castle, troop))
         if not press.runs:
             press.runs = press.ready = True
             press.castle, press.men = castle, troop
@@ -1206,31 +1218,35 @@ class Strikes:
             return near - apart(press.entry[near], here)
         return near + int(from_there - left)
 
-    def _break_off(self, s, squad, rests=RESTS):
-        """They leave: it costs more to go on than it brings."""
-        self._ends(s, squad, "breaks_off")
+    def _break_off(self, s, squad, rests=RESTS, stands=None):
+        """They leave: it costs more to go on than it brings. `stands`: the storm.Storm and the men of this look, when that is why."""
+        self._ends(s, squad, "breaks_off", stands)
         self._free(squad.units)
         squad.wave, squad.next = None, s["tick"] + rests
 
-    def _ends(self, s, squad, how):
-        """A storm is over. One that was played to its end tells her how things went against what she had reckoned."""
+    def _ends(self, s, squad, how, stands=None):
+        """A storm is over. One that was played to its end tells her how things went against what she had reckoned, and so does one
+        she breaks off because it goes badly (`stands`: how it stood): as it would have ended (aims.ended)."""
         press, squad.storm = squad.storm, None
-        if press.runs and (how == "fails" or (how == "wins" and press.beside)):
+        if press.runs and (how == "fails" or (how == "wins" and press.beside) or stands):
             others = (s.get("stormed") or {}).get(squad.enemy)
             left = FULL * (
                 strength(squad.units, s.get("health", {})) + (others.men if others else 0)
             )
-            lost = sum(his for _, his in press.men) - left
+            lost = max(0.0, sum(his for _, his in press.men) - left)
             lord = press.left if how == "fails" else 0.0
-            press.luck = self.aims.learn(press.castle, press.men, lord, max(0.0, lost))
+            if stands:
+                lord, lost = self.aims.ended(*stands, lost)
+            press.luck = self.aims.learn(press.castle, press.men, lord, lost)
         self.storms.append((squad.enemy, how, sorted(squad.units), press))
 
     # --- wave after wave at his houses ---
 
-    def _wave(self, s, scene, tree, sides, houses, men):
+    def _wave(self, s, scene, tree, sides, houses, men, enemy):
         """The best wave at his houses (Wave): who goes at which one, from which side of it, and from which tile out of sight.
         `count` is empty when it costs more than it brings."""
         offers, roads = {}, {}
+        gone = self.aims.stopped(s, enemy)
         for number, tiles in sides.items():
             blows = blows_for(houses[number])
             best = self._best(scene, tree, tiles, PRICE, blows * ROUND, MEN)
@@ -1243,7 +1259,8 @@ class Strikes:
                 for way, last in (roads[number, at] for at in range(len(best)))
             ]
             far = [roads[number, at][1] * PACE for at in range(len(best))]
-            offers[number] = wave.Offer(houses[number].worth, blows, lines, far)
+            house = houses[number]
+            offers[number] = wave.Offer(house.worth, blows, lines, far, house.same).after(gone)
         health = sum(s.get("health", {}).get(nr, FULL) for nr in men)
         found = wave.plan(offers, len(men), health, scene.fire, assassin.steps, GOLD, LEAST)
         return Wave(*found, roads)

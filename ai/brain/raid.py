@@ -205,6 +205,9 @@ WORTH = {
     4: 25,  # ox tether: 5 wood
     CAMP: 300,  # while it burns nobody new comes to him, and whoever waits for work there dies
 }
+# Barracks, armoury and market keep the same soldiers from coming, his archers and spearmen: so much of their worth is that, and
+# when more than one of them falls it counts once, at the most of them. source: the measurement above
+RECRUITS = {9: 290, 11: 200, 26: 115}
 # What a burning house takes with it besides, in gold: whoever stands near. In 17 matches 216 houses of Snakes burnt, and within 8
 # tiles of them 236 peasants and 85 soldiers fell at whom nobody struck; farther off hardly any does. source:
 # belege/2026-12-26_raubzug/feuer_an_soldaten.txt and verbrannte_haeuser.txt. The soldiers at what they had cost him are 12 gold a
@@ -235,6 +238,11 @@ class House:
     @property
     def worth(self):
         return WORTH.get(self.kind, 0)
+
+    @property
+    def same(self):
+        """How much of that the other houses of RECRUITS bring as well."""
+        return RECRUITS.get(self.kind, 0)
 
 
 def houses(table, enemies):

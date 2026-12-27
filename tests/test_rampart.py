@@ -485,7 +485,11 @@ def test_what_her_castle_has_to_fear_is_the_price_of_the_men_she_lacks(monkeypat
     p.open_needs = [{"purpose": "lord_guard", "unit_type": army.ARAB_SWORDSMAN, "missing": 2}]
     storm = army.strike.aims.Aim(1, "lord", 8, 900.0, 1500.0, chance=0.5, waits=500.0)
     p.council.strikes.aims.looked_at = [storm]
-    found = p.threat(picture(means={"income": 1.5, "idle": 0}, enemies=[1, 3]))
+    # against another one enough are on their way: nobody more could add anything (the thirteenth checker, 27.12.2026)
+    on_the_way = army.strike.aims.Aim(4, "lord", 14, 0.0, 1800.0, chance=0.9)
+    p.council.strikes.aims.under_way = [on_the_way]
+    seen = picture(means={"income": 1.5, "idle": 0}, enemies=[1, 3])
+    found = p.threat(seen)
     price = army.PRICE
     assert found == (
         3 * price[army.ARAB_SWORDSMAN],
@@ -493,3 +497,5 @@ def test_what_her_castle_has_to_fear_is_the_price_of_the_men_she_lacks(monkeypat
         4000.0,  # the enemy without a keep is not reckoned with any more
         1.5,
     )
+    both = dict(seen, enemies=[1, 4], keeps={**seen["keeps"], 4: (1, 1)})
+    assert p.threat(both).lasts == pytest.approx(4000 + 2000)

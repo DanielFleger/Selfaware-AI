@@ -101,6 +101,55 @@ def test_with_his_lord_falls_all_he_has():
     assert aims.fortune(s, HIS) == pytest.approx(his + soldiers)
 
 
+BARRACKS, ARMOURY = 9, 11
+TRAINS = [
+    house(31, BARRACKS, (240, 196)),
+    house(32, ARMOURY, (244, 190)),
+    house(33, MARKET, (260, 188)),
+]
+
+
+def test_the_soldiers_who_do_not_come_any_more_are_lost_once():
+    """Barracks, armoury and market stop the same archers and spearmen."""
+    worth, same = (sum(getattr(h, name) for h in TRAINS) for name in ("worth", "same"))
+    s, reckoning = picture(houses=TRAINS), aims.Aims()
+    assert aims.fortune(s, HIS) == worth - same + raid.RECRUITS[BARRACKS] < worth
+    assert reckoning.stopped(s, HIS) == 0
+    # his barracks are gone: nobody comes any more, and the other two are worth that much less
+    left = picture(houses=TRAINS[1:])
+    assert reckoning.stopped(left, HIS) == raid.RECRUITS[BARRACKS]
+    assert aims.prize(left, HIS, reckoning.stopped(left, HIS)) == sum(
+        h.worth - h.same for h in TRAINS[1:]
+    )
+    # without his market, too, it is no more than that
+    assert reckoning.stopped(picture(houses=TRAINS[1:2]), HIS) == raid.RECRUITS[BARRACKS]
+    # a castle without barracks from the start has lost nothing, nor does he have what stands at another one
+    theirs = [house(41, BARRACKS, (170, 250), owner=OTHER)]
+    assert aims.Aims().stopped(left, HIS) == 0 and reckoning.stopped(left, OTHER) == 0
+    assert reckoning.stopped(picture(houses=TRAINS[1:] + theirs), HIS) == raid.RECRUITS[BARRACKS]
+    # and when only the market is gone he still loses the rest with the barracks
+    assert reckoning.stopped(picture(houses=TRAINS), HIS) == 0, "he has built them anew"
+    fewer = reckoning.stopped(picture(houses=TRAINS[:2]), HIS)
+    assert fewer == raid.RECRUITS[MARKET]
+    rest = sum(h.worth - h.same for h in TRAINS[:2]) + raid.RECRUITS[BARRACKS] - fewer
+    assert aims.fortune(picture(houses=TRAINS[:2]), HIS, fewer) == rest
+
+
+def test_at_his_houses_the_same_soldiers_count_once_too():
+    s, reckoning = picture(houses=TRAINS), aims.Aims()
+    (all_of_them,) = reckoning.raids(s, HIS, HOME, [12], 12)
+    assert all_of_them.gold == pytest.approx(aims.fortune(s, HIS)), "in one wave"
+    one_by_one = {
+        n: aims.wave.Offer(h.worth, 2, [([0], 0)], same=h.same) for n, h in enumerate(TRAINS)
+    }
+    for men in (1, 2):
+        gold, _ticks, _lost = aims.waves(one_by_one, men, lambda who, men: 0.0, before=9000)
+        assert gold == pytest.approx(aims.fortune(s, HIS)), "and one after the other"
+    left = picture(houses=TRAINS[1:])
+    (others,) = reckoning.raids(left, HIS, HOME, [12], 12)
+    assert others.gold == pytest.approx(sum(h.worth - h.same for h in TRAINS[1:]))
+
+
 def test_the_fewer_lords_are_left_and_the_richer_she_is_the_more_one_of_them_is_worth():
     s = both(stake=4000)
     assert aims.prize(s, HIS) == pytest.approx(aims.fortune(s, HIS) + 2000)
@@ -412,12 +461,12 @@ def test_the_houses_of_a_lord_who_is_about_to_fall_are_left_to_fall_with_him():
             if aim.what == "houses"
         ]
 
-    few, many = reckoning.falls_to(s, HIS, HOME, 2), reckoning.falls_to(s, HIS, HOME, 40)
+    few, many = (reckoning.falls_to(s, HIS, HOME, men)[0] for men in (2, 40))
     assert (few, many) == (0, 1)
     assert max(houses(2)) > 0 and max(houses(40), default=0) <= 0
     # and where no way leads to him he does not fall
     s["scene"]().march = lambda *_a: None
-    assert aims.Aims().falls_to(s, HIS, HOME, 40) == 0
+    assert aims.Aims().falls_to(s, HIS, HOME, 40) == (0, 0)
 
 
 def test_one_man_more_is_worth_nothing_to_those_who_are_at_his_lord_already():
@@ -524,6 +573,19 @@ def test_a_storm_that_failed_teaches_her_by_what_his_lord_had_left():
         assert learnt == pytest.approx((same[0] + same[-1]) / 2, abs=0.02), "the middle of these"
 
 
+def test_a_storm_she_breaks_off_counts_as_it_would_have_ended():
+    reckoning, castle, full = aims.Aims(), under_fire(), assassin.FULL
+    # half of the way in they have lost half of what they had
+    began, stand, so_far = castle.fresh(9), [(6, full / 2)] * 9, 4.5 * full
+    left, _ticks, costs = castle.played(stand, aims.RUNS[2], 0.5)
+    assert reckoning.ended(castle, stand, so_far) == (left, so_far + costs) and left > 0
+    assert reckoning.learn(castle, began, left, so_far + costs) > aims.LUCK[-1]
+    # one that would have been won all the same: nothing is left of him, and it is the losses that tell
+    fresh = [(6, full)] * 20
+    costs = castle.played(fresh, aims.RUNS[2], 0.5)[2]
+    assert aims.Aims().ended(castle, fresh, 5.0) == (0, 5.0 + costs)
+
+
 def test_a_storm_no_luck_explains_teaches_nothing():
     reckoning, castle = aims.Aims(), under_fire()
     many, few = castle.fresh(30), castle.fresh(5)
@@ -544,6 +606,41 @@ def test_her_own_storms_become_part_of_her_luck():
         max(a.men for a in aims.Aims(learnt).storms(s, HIS, HOME, 1)) for learnt in ((), [3.0] * 9)
     ]
     assert needs[0] < needs[1]
+
+
+def test_what_she_has_learnt_moves_the_luck_of_a_storm_that_runs_but_does_not_narrow_it():
+    assert aims.Aims().runs == list(aims.RUNS)
+    # forty storms that cost twice what she had reckoned
+    learnt = aims.Aims([2 * aims.LUCK[2]] * 40)
+    assert learnt.luck[1:4] == [2 * aims.LUCK[2]] * 3
+    assert learnt.runs == [pytest.approx(2 * case) for case in aims.RUNS]
+
+
+def test_lessons_belong_to_the_reckoning_they_were_measured_with():
+    """A guard, no reckoning of its own. When this fails somebody has changed what storm.py makes of a storm: LUCK and RUNS are
+    measured anew then (belege/2026-12-26_raubzug: glueck_ganzer_partien.py, sturm_laufend_eichen.py), aims.RECKONING goes up by
+    one so that the lessons in her file no longer count, and the new numbers go in here."""
+    archers = {nr: (ARCHER, 6 + 4 * nr) for nr in range(9)}
+    comes = [(4, SPEARMAN), (6, SPEARMAN), (8, SWORDSMAN)]
+    castle = storm.Storm(
+        [archers] * 14,
+        [True] * 14,
+        comes,
+        aims.FIGHT,
+        ASSASSIN,
+        LORD,
+        goal=105000,
+        hiding=2,
+        where=9,
+    )
+    told = [
+        tuple(round(number) for number in castle.played(castle.fresh(men), fear, share))
+        for men, fear, share in ((8, 1.0, 0.0), (12, 1.2, 0.5), (16, 1.55, 1.0), (20, 0.9, 0.5))
+    ]
+    assert (aims.RECKONING, told) == (1, TOLD)
+
+
+TOLD = [(0, 544, 103417), (0, 384, 103108), (0, 336, 122667), (0, 288, 53739)]
 
 
 # --- piece by piece ---
@@ -623,9 +720,10 @@ def test_a_storm_with_men_who_are_missing_comes_later_and_to_a_castle_that_has_g
     monkeypatch.setattr(
         reckoning, "castle", lambda *told: asked.append(told[3] - LATE) or real(*told)
     )
-    storms = {aim.men: aim for aim in reckoning.storms(s, HIS, HOME, 6, far=500.0)}
+    storms = {aim.men: aim for aim in reckoning.storms(s, HIS, HOME, 6)}
     assert storms[6].waits == 0 and storms[6].work > walk
-    assert all(aim.waits == aims.wait(s, men - 6) + 500 for men, aim in storms.items() if men > 6)
+    assert all(aim.waits == aims.wait(s, men - 6) for men, aim in storms.items())
+    assert max(storms) > 6
     assert asked == [walk, *(walk + storms[men].waits for men in sorted(storms))]
     # who cannot raise anybody reckons with whom she has
     poor = picture(foes=guard(8), means=None)
@@ -639,8 +737,8 @@ def test_the_way_of_those_who_are_on_theirs_counts_when_they_are_to_bring_him_do
     monkeypatch.setattr(
         reckoning, "castle", lambda *told: asked.append(told[3] - LATE) or real(*told)
     )
-    reckoning.falls_to(s, HIS, HOME, 9)
-    assert asked == [walk] and walk > 0
+    _falls, ticks = reckoning.falls_to(s, HIS, HOME, 9)
+    assert asked == [walk] and 0 < walk < ticks
 
 
 def test_what_helpers_lose_is_not_lost_twice():
@@ -657,9 +755,9 @@ def test_men_for_his_houses_who_are_missing_come_later_too():
     # five houses far from each other: two of them do not take all of it before the others are there
     many = [house(30 + n, POST, (225 + 12 * n, 220 - 11 * (n % 2))) for n in range(5)]
     s, reckoning = picture(houses=many), aims.Aims()
-    few, more = reckoning.raids(s, HIS, HOME, [2, 4], 2, far=500.0)
+    few, more = reckoning.raids(s, HIS, HOME, [2, 4], 2)
     assert (few.men, few.waits) == (2, 0)
-    assert (more.men, more.waits) == (4, aims.wait(s, 2) + 500)
+    assert (more.men, more.waits) == (4, aims.wait(s, 2)) and more.waits > 0
     assert [aim.men for aim in reckoning.raids(s, HIS, HOME, [0, 2], 2)] == [2]
     poor = picture(houses=many, means=None)
     assert [aim.men for aim in reckoning.raids(poor, HIS, HOME, [2, 4], 2)] == [2]
@@ -734,7 +832,8 @@ def test_a_wave_leaves_fewer_men_for_the_next_one(monkeypatch):
         return {min(left): 1}, 500, 0.6 * full, 100
 
     monkeypatch.setattr(aims.wave, "plan", plan)
-    gold, ticks, lost = aims.waves(dict.fromkeys(range(9)), 2, lambda who: 0.0, before=1000)
+    nine = {number: aims.wave.Offer(500, 1, [([0], 0)]) for number in range(9)}
+    gold, ticks, lost = aims.waves(nine, 2, lambda who: 0.0, before=1000)
     # two of them, then one and a bit - and what is left after that is no man any more
     assert asked == [(2, 2 * full), (1, pytest.approx(1.4 * full))]
     assert (gold, ticks, lost) == (1000, 200, pytest.approx(1.2))
@@ -758,8 +857,8 @@ def test_how_many_go_at_his_houses_together_and_how_long_it_is_until_the_first_b
 
     monkeypatch.setattr(aims, "waves", waves)
     walk = aims.apart(HOME, s["keeps"][HIS]) * assassin.WALK
-    (now, later) = reckoning.raids(s, HIS, HOME, [4, 9], 4, helpers=3, far=70.0)
-    waits = aims.wait(s, 5) + 70
+    (now, later) = reckoning.raids(s, HIS, HOME, [4, 9], 4, helpers=3)
+    waits = aims.wait(s, 5)
     # those who are there already go on without them; what the others add is theirs
     assert asked == [(3, 0.0), (4 + 3, walk), (9 + 3, walk + waits)]
     assert (now.gold, later.gold) == (400, 900) and (now.lost, later.lost) == (1.0, 2.25)
@@ -779,15 +878,55 @@ def test_what_is_left_to_have_at_an_enemy_others_are_out_against(monkeypatch):
     )
     monkeypatch.setattr(reckoning, "storms", lambda *_told: [lord])
     monkeypatch.setattr(reckoning, "raids", lambda *_told: [houses])
-    monkeypatch.setattr(reckoning, "falls_to", lambda *_told: 0.25)
+    monkeypatch.setattr(reckoning, "falls_to", lambda *_told: (0.25, 900.0))
     pays = aims.rent(5, 100.0)
     # who is at his lord now brings him down in one of two cases, who is on the way in one of four
     storm, raids = reckoning.offers(s, HIS, HOME, 5, Others(3, 0.5))
     assert (storm.gold, storm.lost) == (500 - pays, 1.0)
     assert (raids.gold, raids.lost) == (1000 * 0.5 * 0.75 - pays, 0.75)
+    # and what they do to him she keeps in mind: he falls to one of these or the other
+    ((*_who, chance, _lost, waits),) = reckoning.under_way
+    assert reckoning.under_way == [aims.Aim(HIS, "lord", 3, 0.0, 900.0, chance)]
+    assert (chance, waits) == (1 - 0.5 * 0.75, 0)
     # nobody else is out against him
+    reckoning.under_way = []
     alone = reckoning.offers(s, HIS, HOME, 5)
     assert [(aim.gold, aim.lost) for aim in alone] == [(1000 - pays, 2.0)] * 2
+    assert reckoning.under_way == []
+    # those who are at him already take no longer than a storm does
+    reckoning.offers(s, HIS, HOME, 5, Others(0, 0.5))
+    assert [(aim.work, aim.chance) for aim in reckoning.under_way] == [(aims.STORM, 0.5)]
+
+
+def test_what_those_do_who_are_out_is_told_anew_with_every_choice():
+    s, reckoning = picture(foes=guard(8)), aims.Aims()
+    reckoning.choose(s, 0, {HIS: Others(20)})
+    (one,) = reckoning.under_way
+    assert (one.enemy, one.what, one.men) == (HIS, "lord", 20) and one.chance == 1
+    # nobody more could add anything to that: it is not that she knows no way to him
+    assert not [aim for aim in reckoning.looked_at if aim.what == "lord"]
+    reckoning.choose(s, 0)
+    assert reckoning.under_way == []
+
+
+def test_whom_she_could_raise_at_once_is_not_there_yet(monkeypatch):
+    """With gold and peasants for all of them nobody has to be waited for - but they have to be raised. She took them for men who
+    were there, raised none and sent the few who stood at home (the thirteenth checker, 27.12.2026)."""
+    s = picture(means={"gold": 5000, "income": 1.0, "idle": 30, "arrivals": 50.0})
+    reckoning = offered(monkeypatch, (HIS, 14, 5000, 100, 0.0), (HIS, 4, 200, 100, 0.0))
+    for have in (0, 1, 13):
+        plan = reckoning.choose(s, have)
+        assert plan.now is None and plan.more.men == plan.men == 14, have
+        assert plan.gain == pytest.approx(5000 / 100 - (200 / 100 if have >= 4 else 0))
+    plan = reckoning.choose(s, 14)
+    assert plan.now.men == 14 and (plan.more, plan.men, plan.gain) == (None, 0, 0)
+    # and those of the second aim are raised while the first ones go
+    s = dict(both(), means=s["means"])
+    two = offered(monkeypatch, (HIS, 6, 900, 100, 0.0), (OTHER, 5, 300, 100, 0.0))
+    plan = two.choose(s, 6)
+    assert (plan.now.enemy, plan.more.enemy, plan.men) == (HIS, OTHER, 11)
+    assert plan.gain == pytest.approx(3)
+    assert two.choose(s, 11).men == 0
 
 
 def test_of_what_there_is_at_the_other_enemy_the_best_comes_second(monkeypatch):

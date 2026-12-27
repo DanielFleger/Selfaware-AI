@@ -362,6 +362,9 @@ FOES = {  # what one enemy fighter is called in her lines
     76: "Feuerwerfer",
 }
 LORD_HEALTH = army.FIGHT["health"][army.LORD]
+# So much at most does a house that does not burn lose from one look to the next without a blow: a fire stands beside it. source:
+# DD-Berichte/SAI/belege/2026-12-26_raubzug/schaden_an_haeusern.txt - 1,090 such looks in the matches of 26. and 27.12.2026
+HEAT = 8
 LEVELS = {"tax": "die Steuer", "rations": "die Rationen"}
 # what a strike goes at (ai/brain/aims.py) in her lines, as who is there and as whom they go at
 AIMS = {"lord": ("der Lord", "den Lord"), "houses": ("die Gebäude", "die Gebäude")}
@@ -682,6 +685,7 @@ class Player:
         # how many assassins each enemy can have raised: enemy -> as many as she has while he had a mercenary post; her own count
         # and who had a post at her view before
         self.his_raised, self.raised_was, self.posts = {}, 0, set()
+        self.at_once = 0  # the most assassins of hers who lived at one view (his_assassins)
         # the houses of hers that lost health with nobody to be seen there: [(tick, tile, how much)] of the last round of blows,
         # and what each had at her view before
         self.struck_houses, self.house_health = [], {}
@@ -1519,28 +1523,28 @@ class Player:
         self.his_shown = {nr: living[nr] for nr in picture["hostile"] if nr in living}
 
     def struck_unseen(self, tick, picture, listed):
-        """(the tile, how many men) where somebody tears her houses down whom nobody sees, or None. A house that loses health, does
-        not burn and has no enemy near it has an assassin at it: anybody can see the damage. Each of them strikes once in a
-        round (assassin.py), so what all of it lost in the last one tells how many they are. In probe 17 (27.12.2026) single
-        ones of them took one of her farms after the other, and she did nothing."""
+        """(the tile, how many men) where somebody tears her houses down whom nobody sees, or None. A house that loses health by blows,
+        does not burn and has no enemy near it has an assassin at it: anybody can see the damage. Each of them strikes once in
+        a round (assassin.py), so the blows of the last one tell how many they are. In probe 17 (27.12.2026) single ones of
+        them took one of her farms after the other, and she did nothing. What a fire near by takes is no blow (HEAT): she had
+        sent men against assassins who were none (the thirteenth checker)."""
         blows = army.strike.assassin
         hers = raid.houses(listed, [self.slot])
         for number, house in hers.items():
-            lost = self.house_health.get(number, 0) - house.health
+            struck, rest = divmod(self.house_health.get(number, 0) - house.health, blows.BLOW)
             seen = any(
                 army.distance(at, house.corner) <= army.CLASH for at in picture["hostile"].values()
             )
-            if lost > 0 and not house.burns and not seen:
-                self.struck_houses.append((tick, house.corner, lost))
+            if struck > 0 and rest <= HEAT and not house.burns and not seen:
+                self.struck_houses.append((tick, house.corner, struck))
         self.house_health = {number: house.health for number, house in hers.items()}
         self.struck_houses = [one for one in self.struck_houses if tick - one[0] < blows.ROUND]
         if not self.struck_houses:
             return None
-        lost = sum(health for _tick, _tile, health in self.struck_houses)
         near = min(
             self.struck_houses, key=lambda one: (army.distance(one[1], picture["home"]), one)
         )
-        return near[1], math.ceil(lost / blows.BLOW)
+        return near[1], sum(struck for _tick, _tile, struck in self.struck_houses)
 
     def his_assassins(self, view, picture):
         """enemy -> how many assassins he can have (aims.Unseen). Nobody sees them, so she goes by herself: whoever is no computer
@@ -1548,10 +1552,13 @@ class Player:
         mercenary post, and that anybody sees; a computer player takes along no more than the game lets him
         (ai/catalog/fight.json, "assassins"). Less those she has seen fall. And as soon as a soldier of hers stands before his
         lord she sees who is there: those, and as many as she has raised since. In probe 17 (27.12.2026) nobody sat on place 1,
-        and she raised a guard against 24 assassins from there."""
+        no post ever stood there, and at place 3 she paid for 61 swordsmen against assassins from there.
+        A human may keep all of his for one blow. Another SamurAI sends hers out as she does, and loses them: she never has more
+        at once than she has had herself. Without that the fear grows with every man she raises: in probe 17 she had raised 58 and
+        40 by tick 20,000, but never had more than 30 and 19 at once (leibwache_probe17.txt)."""
         aims, kind, table = army.strike.aims, army.ASSASSIN, army.FIGHT["assassins"]
         living = sum(his == kind for his in picture["kinds"].values())
-        hers = max(self.had.get(kind, 0), living)
+        hers, self.at_once = max(self.had.get(kind, 0), living), max(self.at_once, living)
         more, self.raised_was = max(0, hers - self.raised_was), max(hers, self.raised_was)
         posts = {
             enemy
@@ -1566,10 +1573,11 @@ class Player:
             enemy = p["slot"]
             if enemy not in picture["enemies"]:
                 continue
-            computer = hands.seat(p) == "computer"
-            most = table.get(p["current_ai"], 0) if computer else math.inf
+            sits = hands.seat(p)
+            most = table.get(p["current_ai"], 0) if sits == "computer" else math.inf
+            keeps = self.at_once if sits == "held" else math.inf
             raised = self.his_raised.get(enemy, 0)
-            number = min(max(0, raised - self.his_fell.get(enemy, 0)), most)
+            number = min(max(0, raised - self.his_fell.get(enemy, 0)), most, keeps)
             lord = picture["lord_tiles"].get(enemy)
             if lord and any(
                 aims.apart(at, lord) <= aims.SEES for at in picture["positions"].values()
@@ -1583,8 +1591,9 @@ class Player:
     def means(self, view, picture):
         """What she has for the men a strike waits for (aims.wait): the "gold" beyond her reserve and beyond what the guard and the
         defence of her keep take before them; what comes in for a tick ("income"), by all her gold rose by from view to view
-        in the last game month - it went out at the same views, so that is the least; the peasants at her fire no work waits
-        for ("idle"); and the ticks between two who come to her ("arrivals")."""
+        in the last game month; the peasants at her fire no work waits for ("idle"); and the ticks between two who come to her
+        ("arrivals"). Most of that income is there for men who come first: 140 of 184 gold a month in the middle of 30 records, when
+        only the wood for new buildings waits for them (einkommen_fuer_maenner.txt, 27.12.2026)."""
         tick, gold = view["tick"], picture["gold"]
         if self.gold_was is not None and gold > self.gold_was:
             self.takings.append((tick, gold - self.gold_was))
@@ -2431,10 +2440,11 @@ class Player:
         short, _enemy, _his = army.watch_need(dict(picture, coming=self.coming))
         _who, assassins = army.guard.can_come(picture)
         enemies = [enemy for enemy in picture["enemies"] if enemy in picture["keeps"]]
+        aims = self.council.strikes.aims
         return mason.Threat(
             walkers=short * army.PRICE[army.ARAB_SWORDSMAN],
             climbers=assassins * army.PRICE[army.ASSASSIN] + self.price_of_men("lord_guard"),
-            lasts=mason.lasts(self.council.strikes.aims.looked_at, enemies),
+            lasts=mason.lasts([*aims.looked_at, *aims.under_way], enemies),
             income=picture["means"]["income"],
         )
 
@@ -3098,7 +3108,9 @@ class Player:
         ]
         self.defending = (sum(len(order["units"]) for order in at_home), len(at_home))
         self.board[self.slot] = {**self.council.raids.claims(), **self.council.strikes.claims()}
-        self.fronts[self.slot] = self.council.strikes.front(picture)
+        # without the list of units nobody knows where they are: what she told her other places last stays
+        if not picture["blind"]:
+            self.fronts[self.slot] = self.council.strikes.front(picture)
         self.strikes_out(tick, picture)
         self.raids_out(tick)
         # what her fighters no longer do she has no word about any more: the next raid or threat is said again
@@ -3307,10 +3319,14 @@ class Player:
             }[how]
             if press.luck is not None:
                 line += (
-                    " Die Verluste waren %s mal so hoch wie gerechnet - damit rechnet sie ab jetzt mit."
-                    % (("%.1f" % press.luck).replace(".", ","))
+                    " Die Verluste %s %s mal so hoch wie gerechnet - damit rechnet sie ab jetzt mit."
+                    % (
+                        "wären am Ende" if how == "breaks_off" else "waren",
+                        ("%.1f" % press.luck).replace(".", ","),
+                    )
                 )
                 lesson = {"game": self.game_key, "tick": tick, "storm": press.luck}
+                lesson["reckoning"] = army.strike.aims.RECKONING
                 remember(self.experience, lesson)
             self.say("Takt %d: %s" % (tick, line))
             self.note(
@@ -5542,7 +5558,7 @@ def experience(path, game):
 
 def lessons(path, game):
     """What the storms on lords of her earlier matches of this game cost: so many times the losses she had reckoned, each of
-    them (Player.storms_out, aims.Aims.learn). Nothing without the file."""
+    them (Player.storms_out, aims.Aims.learn). Only as she reckons today (aims.RECKONING). Nothing without the file."""
     try:
         lines = io.open(path, encoding="utf-8").read().splitlines()
     except (OSError, TypeError):
@@ -5553,7 +5569,8 @@ def lessons(path, game):
             row = json.loads(line)
         except ValueError:
             continue  # a line a closed program left half written
-        if row.get("game") == game and row.get("storm") is not None:
+        as_today = row.get("reckoning") == army.strike.aims.RECKONING
+        if row.get("game") == game and row.get("storm") is not None and as_today:
             found.append(row["storm"])
     return found
 

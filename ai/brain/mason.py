@@ -85,7 +85,8 @@ it is worth to buy for them, both {"stone": pieces, "wood": pieces}; `men`: how 
 def lasts(looked_at, enemies):
     """The ticks until the last of these enemies has fallen, as her own strikes reckon it: one lord after the other, and as many
     storms at each as his chance to live through one asks for. Endless when she knows no way to one of them. `looked_at`: the best
-    she can do against each of them (aims.Aims.looked_at)."""
+    she can do against each of them, and what those who are out already do (aims.Aims, looked_at and under_way): where these
+    bring him down for sure nobody else adds anything, and that is not the same as no way."""
     total = 0.0
     for enemy in enemies:
         storms = [a for a in looked_at if a.enemy == enemy and a.what == "lord" and a.chance > 0]

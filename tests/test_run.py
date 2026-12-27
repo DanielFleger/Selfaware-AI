@@ -4766,6 +4766,14 @@ def a_storm(left=105000.0, luck=None, hers=16):
             90000,
         ),
         (
+            "breaks_off",
+            [1, 2],
+            a_storm(90000.0, luck=1.9),
+            "Ihre 2 Meuchelmörder lassen vom Lord von Platz 1 ab: Weiterzugehen kostet mehr, als es bringt. Die Verluste "
+            "wären am Ende 1,9 mal so hoch wie gerechnet - damit rechnet sie ab jetzt mit.",
+            90000,
+        ),
+        (
             "wins",
             [1, 2, 3],
             a_storm(400.0, luck=1.25),
@@ -4797,7 +4805,13 @@ def test_what_a_storm_has_taught_her_she_knows_in_this_match_and_in_the_next_one
     path, more = str(tmp_path / "matches" / "worths.jsonl"), {"game_key": "vanilla:1"}
     p, said, notes, *_ = seated(experience=path, **more)
     p.storms_out(900, [(1, "begins", [1], a_storm()), (1, "wins", [1], a_storm(luck=1.25))])
-    run.remember(path, {"game": "liga:2", "tick": 5, "storm": 3.0})  # another balance
+    today = run.army.strike.aims.RECKONING
+    run.remember(
+        path, {"game": "liga:2", "tick": 5, "storm": 3.0, "reckoning": today}
+    )  # another balance
+    # what a storm taught her when she reckoned otherwise says nothing to her now
+    run.remember(path, {"game": "vanilla:1", "tick": 5, "storm": 3.5, "reckoning": today - 1})
+    run.remember(path, {"game": "vanilla:1", "tick": 5, "storm": 3.6})
     with open(path, "a", encoding="utf-8") as lines:
         lines.write(
             '{"game": "vanilla:1", "sto'
@@ -4811,6 +4825,34 @@ def test_what_a_storm_has_taught_her_she_knows_in_this_match_and_in_the_next_one
     here, there = (seated(learnt=learnt)[0].council.strikes.aims for _ in range(2))
     there.learnt.append(4.0)
     assert here.learnt is learnt and here.luck[-1] == 4.0
+
+
+def test_a_view_without_the_list_of_units_tells_nothing_twice(tmp_path):
+    """She said the end of a storm again at every view until she had the lists once more, and wrote what it had taught her into
+    her experience each time (the thirteenth checker, 27.12.2026)."""
+    path = str(tmp_path / "worths.jsonl")
+    p, said, notes, bridge, world, locked = seated(experience=path, game_key="vanilla:1")
+    p.step(scene(3, world, monks(1) + assassins()))
+    seen, strikes = p.pictured, p.council.strikes
+    told = p.fronts[2] = Front({1: 6}, {}, {})
+    decide = strikes.decide
+
+    def ends(s):
+        orders = decide(s)
+        strikes.storms = [(1, "wins", [1], a_storm(luck=1.25))]
+        return orders
+
+    strikes.decide = ends
+    p.lead({"tick": 40}, dict(seen, tick=40))
+    p.fronts[2] = told
+    for tick in (50, 60):
+        p.lead({"tick": tick}, dict(seen, tick=tick, blind=True, positions={}))
+    assert len([line for line in said if "ist gefallen" in line]) == 1
+    assert run.lessons(path, "vanilla:1") == [1.25]
+    # and her other places go on with what they have heard of these last
+    assert p.fronts[2] is told
+    p.lead({"tick": 70}, dict(seen, tick=70))
+    assert p.fronts[2] is not told
 
 
 def test_her_program_brings_along_what_the_storms_of_earlier_matches_have_taught_her(
@@ -4932,7 +4974,7 @@ def test_her_lines_about_guards_about_cover_and_about_nothing_left_to_do():
         (GONE, (6, 5), 5),  # Saladin at most five
         (GONE, (14, 13), 12),  # Nizar as many as she has raised herself: he may take 40
         (1, (0, 0), 12),  # a human
-        (1, HERS, 12),  # another SamurAI
+        (1, HERS, 2),  # another SamurAI: no more than she has had at once
     ],
 )
 def test_how_many_assassins_an_enemy_can_have_goes_by_who_plays_him(entry, sits, number):
@@ -4948,6 +4990,28 @@ def test_how_many_assassins_an_enemy_can_have_goes_by_who_plays_him(entry, sits,
     assert told.all == told.home == min(number, 2)
 
 
+def test_another_samurai_never_has_more_assassins_at_once_than_she_has_had():
+    """The guard of her lord grew with every assassin she raised, however many of them had fallen (the thirteenth checker,
+    27.12.2026)."""
+    here, there = seated()[0], seated()[0]
+    seen = {"enemies": [2], "lord_tiles": {}}
+
+    def told(raised, living):
+        found = []
+        for p, sits in ((here, HERS), (there, (0, 0))):
+            p.had = {run.army.ASSASSIN: raised}
+            kinds = dict.fromkeys(range(100, 100 + living), run.army.ASSASSIN)
+            now = view(3, entry=1, sits=sits, buildings=POST)
+            found.append(p.his_assassins(now, dict(seen, kinds=kinds))[2])
+        return [him.all for him in found], [him.most for him in found]
+
+    # a human may have kept all of his
+    assert told(6, 6) == ([6, 6], [run.math.inf] * 2)
+    assert told(15, 9)[0] == [9, 15] and told(30, 2)[0] == [9, 30] and told(44, 14)[0] == [14, 44]
+    here.his_fell = {2: 40}
+    assert told(44, 3)[0] == [4, 44], "nor more than are left of those she raised"
+
+
 def test_an_enemy_can_have_as_many_assassins_as_she_raised_while_he_had_a_mercenary_post():
     # probe 17 of 27.12.2026: nobody sat on place 1, and she raised a guard against 24 assassins from there
     p, *_ = seated()
@@ -4955,7 +5019,8 @@ def test_an_enemy_can_have_as_many_assassins_as_she_raised_while_he_had_a_mercen
 
     def told(raised, post):
         p.had = {run.army.ASSASSIN: raised}
-        return p.his_assassins(view(3, entry=1, buildings=POST if post else None), seen)[2].all
+        now = view(3, entry=1, sits=(0, 0), buildings=POST if post else None)  # a human
+        return p.his_assassins(now, seen)[2].all
 
     assert told(5, post=False) == told(9, post=False) == 0
     assert told(12, post=True) == 3 and told(12, post=True) == 3
@@ -4984,7 +5049,8 @@ def test_who_is_at_his_castle_she_knows_as_soon_as_a_soldier_of_hers_stands_befo
 
     def told(raised, **more):
         p.had = {run.army.ASSASSIN: raised}
-        return p.his_assassins(view(3, entry=1, buildings=POST), dict(seen, **more))[2]
+        now = view(3, entry=1, sits=(0, 0), buildings=POST)
+        return p.his_assassins(now, dict(seen, **more))[2]
 
     away = {"positions": {71: (0, 0)}}
     assert told(12, **away)[:2] == (12, 12)
@@ -5068,9 +5134,18 @@ def test_a_house_of_hers_that_loses_health_with_nobody_there_has_assassins_at_it
         return p.struck_unseen(tick, seen, {"columns": columns, "rows": rows})
 
     assert told(900, 900) is None and told(900, 900) is None
+    # a fire beside a house that does not burn takes a little off it: that is nobody's blow (the thirteenth checker)
+    assert told(900, 900 + run.HEAT) is None and told(900, 900) is None
+    assert told(900 + blow - 1, 900) is None and told(900 + blow - 1 - 2, 900) is None
+    assert told(900, 900) is None, "less than a blow"
+    # nor what an engine takes: no number of blows comes to that
+    assert told(900 + 3 * blow + run.HEAT + 1, 900) is None and told(900, 900) is None
     assert told(900, 900 - blow) == (other, 1)
     # a second one at the farm nearer to her keep: both of them, and there her men go
     assert told(900 - blow, 900 - blow) == (farm, 2)
+    # a blow and the heat of a fire together are a blow
+    assert told(900 - blow, 900 - 2 * blow - run.HEAT, after=93) == (other, 1)
+    assert told(900 - blow, 900 - blow) == (other, 1)
     # each strikes once in a round: the blows of the last one tell how many they are
     assert told(900 - 2 * blow, 900 - 2 * blow, after=93) == (farm, 2)
     # what burns, or has an enemy anybody sees before it, is somebody else's business
