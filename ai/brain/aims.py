@@ -278,14 +278,14 @@ def stuck(entry, lord):
     return wall is not None and apart(wall, lord) <= HANGS
 
 
-def gatherings(scene, start, lord):
-    """(The tiles where they are well off to gather before a storm, the best first; the Tree of the ways there.) No shooter hits
-    anybody on them and nobody strikes there, and what they lose from `start` to there and from there to his lord is as little as
-    can be: the first on the way of her choice, the other on the shortest one, over his walls too, for so the game leads whoever
+def gatherings(scene, there, lord):
+    """The tiles where they are well off to gather before a storm, the best first. No shooter hits anybody on them and nobody strikes
+    there, and what they lose from their start to there and from there to his lord is as little as can be: the first on the way of
+    her choice (`there`: the Tree of these ways), the other on the shortest one, over his walls too, for so the game leads whoever
     is told to attack him. From where that way ends in a wall right before him nobody gathers (HANGS). Of tiles that are as good
     as one another (SAME) the nearest to him comes first: there they wait for each other."""
-    there, go = scene.tree(start, HURRY), scene.to_go(lord, climbs=True)
-    near = [(far, cell) for cell, far in enumerate(go.costs) if go.done[cell] == 1 and far <= FAR]
+    go = scene.to_go(lord, climbs=True, far=FAR)
+    near = [(go.costs[cell], cell) for cell, done in enumerate(go.done) if done == 1]
     ahead, found = {}, []
     for far, cell in sorted(near):
         to, tile = go.before[cell], ways.tile_of(cell)
@@ -299,7 +299,7 @@ def gatherings(scene, start, lord):
             found.append((there.costs[cell] + ahead[cell], far, tile))
     least = min(found, default=(0.0,))[0] + SAME * assassin.PACE * HURRY
     found.sort(key=lambda one: (max(one[0], least), one[1], one[2]))
-    return [tile for _, _, tile in found], there
+    return [tile for _, _, tile in found]
 
 
 def reaches(way, pace=assassin.PACE):
@@ -329,7 +329,8 @@ class Aims:
         self.trains = {}  # enemy -> which kinds of raid.RECRUITS she has seen at his castle (stopped)
         # enemy -> [how many times slaves of hers have set about opening his castle, how many times it was open then] (opens)
         self.lanes = {}
-        self.scenes = None, {}  # a scene, and what she has looked up in it (seen)
+        self.scenes = None, {}  # a scene, and what she has looked up in it (once)
+        self.took = {}  # (enemy, which case of luck) -> how many men his lord took when she reckoned it last (needs)
         self.looked_at = []  # the best of each kind at each enemy when she chose last, the best one first (choose)
         self.under_way = []  # and what those who were out already did to a lord then: how likely he falls to them (Aim)
 
@@ -384,9 +385,17 @@ class Aims:
         kept = self.ways.get(enemy) if home else None
         if kept and 0 <= tick - kept[0] < PLANS and apart(lord, kept[1]) <= MOVED:
             return kept[2]
-        found = self.marched(s, enemy, start, opening, home and s.get("fills"))
-        if found and not found.opening and climbs(found.entry):
-            found = self.gathered(s["scene"](), start, lord) or found
+
+        fills = home and s.get("fills")
+
+        def look():
+            found = self.marched(s, enemy, start, opening, fills)
+            if found and not found.opening and climbs(found.entry):
+                return self.gathered(s["scene"](), start, lord) or found
+            return found
+
+        # several of her questions in one look begin where a squad stands (strike.py)
+        found = look() if opening else self.once(s["scene"](), ("way", enemy, start, fills), look)
         if home:
             self.ways[enemy] = tick, lord, found
         return found
@@ -415,13 +424,13 @@ class Aims:
         last = unseen(scene, ahead)
         return Way(tiles[: last + 1], scene.as_led(tiles, lord, last)[last:], opening)
 
-    @staticmethod
-    def gathered(scene, start, lord):
+    def gathered(self, scene, start, lord):
         """The Way over the best tile to gather on (gatherings), None where there is none. The tiles near one from which the game leads
         them into a trap (stuck) after all are not tried again. It takes half a second, so she looks for it only where the shortest
         way leads over a wall: his lord behind walls had 295,000 left after two storms from its last tile out of sight, all he
         had, and 22,760 after one from a tile this one finds (belege/2026-12-27_klicken/lock3, ergebnis.txt)."""
-        tiles, there = gatherings(scene, start, lord)
+        there = self.once(scene, ("tree", start), lambda: scene.tree(start, HURRY))
+        tiles = gatherings(scene, there, lord)
         beside, bad = set(scene.strikes_at(lord)), []
         for tile in tiles:
             if any(apart(tile, other) <= MOVED for other in bad):
@@ -473,17 +482,23 @@ class Aims:
         found = sees, shows, comes, FIGHT, ASSASSIN, LORD, fire, goal, hiding, where, burns, pace
         return storm.Storm(*found, trap, volleys)
 
-    def seen(self, scene, entry):
-        """(who sees each tile of this way in, whether an assassin is seen there, what a flame takes off him there, and a table for
-        what his shooters take off which groups on it): the same for every number of men and every tick she reckons with, as long
-        as the scene is the same."""
+    def once(self, scene, key, look):
+        """What look() finds in this scene: looked up once, as long as the scene is the same. `key`: what is asked."""
         if self.scenes[0] is not scene:
             self.scenes = scene, {}
-        key = tuple(entry)
         if key not in self.scenes[1]:
-            each = [(scene.sees(tile), scene.shows(tile), scene.burns(tile)) for tile in entry]
-            self.scenes[1][key] = (*(list(part) for part in zip(*each, strict=True)), {})
+            self.scenes[1][key] = look()
         return self.scenes[1][key]
+
+    def seen(self, scene, entry):
+        """(who sees each tile of this way in, whether an assassin is seen there, what a flame takes off him there, and a table for
+        what his shooters take off which groups on it): the same for every number of men and every tick she reckons with."""
+
+        def look():
+            each = [(scene.sees(tile), scene.shows(tile), scene.burns(tile)) for tile in entry]
+            return *(list(part) for part in zip(*each, strict=True)), {}
+
+        return self.once(scene, ("entry", *entry), look)
 
     def growth(self, s, enemy, then):
         """(how many more who fight hand to hand stand at his castle at the tick `then`, so many times the shooters who stand there
@@ -532,6 +547,19 @@ class Aims:
             found.append((falls * worth - GOLD * lost, falls, lost / FULL, ticks))
         return tuple(sum(part) / len(found) for part in zip(*found, strict=True))
 
+    def needs(self, castle, enemy):
+        """How many men his lord takes at this castle, from good luck to bad, as far as any number she asks about is enough. From one
+        look to the next it is much the same: she begins with what it was (Storm.needed)."""
+        found = []
+        for case, (fear, share) in enumerate(zip(self.luck, HIDDEN, strict=True)):
+            least, guess = found[-1] if found else 1, self.took.get((enemy, case), 0)
+            men = castle.needed(fear, share=share, least=least, guess=guess)
+            self.took[enemy, case] = men or storm.MOST
+            if men is None:
+                break
+            found.append(men)
+        return found
+
     def storms(self, s, enemy, start, have, helpers=0):
         """[Aim] at his lord, each with another number of men from `start`: those she has, and as many as he takes with good luck and
         with bad. `helpers`: so many more will be there, of hers or of her allies; what these are worth is what they add. Where slaves
@@ -548,12 +576,7 @@ class Aims:
         worth = prize(s, enemy, self.stopped(s, enemy))
         there = self.castle(s, enemy, way.entry, s["tick"] + walk, pace=pace)
         # as many as it takes with good luck and with bad, and what lies between the men she has and none at all
-        needs = []
-        for fear, share in zip(self.luck, HIDDEN, strict=True):
-            needs.append(there.needed(fear, share=share, least=needs[-1] if needs else 1))
-            if needs[-1] is None:
-                break
-        needs = [n for n in needs if n]
+        needs = self.needs(there, enemy)
         wanted = {n - helpers for n in [*needs, *(needs[-1] + n for n in MORE)]} if needs else set()
         # a part of those she has who are fewer than it takes with good luck would fall for nothing
         fewest = min(wanted, default=math.inf)

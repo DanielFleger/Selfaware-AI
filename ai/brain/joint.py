@@ -85,13 +85,7 @@ def storms(aims, reckons, s, enemy, have, helpers):
     for home in others:
         walk = max(walk, aims.apart(home.at, keep) * pace * aims.assassin.WINDING)
     worth = aims.prize(s, enemy, reckons.stopped(s, enemy))
-    there = reckons.castle(s, enemy, way.entry, s["tick"] + walk, pace=pace)
-    needs = []
-    for fear, share in zip(reckons.luck, aims.HIDDEN, strict=True):
-        needs.append(there.needed(fear, share=share, least=needs[-1] if needs else 1))
-        if needs[-1] is None:
-            needs.pop()
-            break
+    needs = reckons.needs(reckons.castle(s, enemy, way.entry, s["tick"] + walk, pace=pace), enemy)
     found, looked_at = [], set()
     for number in sorted({*needs, *(needs[-1] + more for more in aims.MORE)} if needs else ()):
         waits = ready(number - helpers, homes, costs, aims.PAYS_BACK)

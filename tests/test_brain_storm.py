@@ -284,6 +284,19 @@ def test_a_fight_costs_him_the_blows_until_the_other_one_has_fallen():
     assert met.played(met.fresh(1)) == (0.0, (10 + 8) * storm.STEP, 8 * 20 * storm.STEP)
 
 
+def test_who_has_beaten_one_has_the_next_one_at_him_where_he_stands():
+    """Two of them come at him on the fourth tile of the way: there he stands until he has beaten both of them, and he runs over the
+    next one, the only one his shooters see."""
+    seen = at_him([9 * (at == 5) for at in range(11)], comes=[(4, SPEARMAN)] * 2, goal=1.0)
+    arrows = seen._fire((5 * storm.TILE + 1,))[0]
+    blows = 2 * 8 * 20 * storm.STEP
+    assert seen.played(seen.fresh(1)) == (
+        0.0,
+        (10 + 2 * 8) * storm.STEP,
+        pytest.approx(arrows + blows),
+    )
+
+
 def test_who_has_won_goes_after_the_others_with_what_is_left_of_him():
     # a man needs 16 steps to beat a swordsman, and he falls after 10: the next one has six of them left to do
     blow = TABLE["melee"][SWORDSMAN][ASSASSIN] * storm.STEP
@@ -382,15 +395,43 @@ def test_nobody_shoots_where_nobody_sees_an_assassin():
     assert hidden.leaving([(10, FULL)] * 3) == 0
 
 
+def shot(castle, at, there=(), step=5):
+    """([(at which tile his shooters see a group, how many they are to them)], who is hit) with these men on these tiles of the way
+    {man: tile}, and others `there` with the lord."""
+    walk = sorted(man - (tile - step) * storm.TILE for man, tile in at.items())
+    hit = castle._shot([*there], walk, step, 1.0)
+    return [divmod(one, storm.TILE) for groups in castle.fires for one in groups], [*hit]
+
+
 def test_who_walks_close_to_each_other_is_one_group():
-    seen = at_him([9] * 11)
-    at = [8, 8 - storm.GROUP, 7 - storm.GROUP, 1]
-    groups, members = seen._groups([0, 1, 2, 3], at)
-    assert groups == ((8, 2), (at[2], 1), (1, 1)) and members == [[0, 1], [2], [3]]
+    last = 8 - storm.GROUP
+    at = {0: 8, 1: last, 2: last - 1, 3: 1}
+    # of three men on their way in one group the arrows hit the first
+    assert shot(at_him([9] * 11), at) == ([(8, 2), (last - 1, 1), (1, 1)], [0, 2, 3])
     # with more men than shooters it is all the same how many they are: that keeps few cases to reckon
-    assert at_him([2] * 11)._groups([0, 1, 2, 3], [5] * 4)[0] == ((5, 2),)
-    # who has not come to the way yet, and who has fallen, is in none
-    assert seen._groups([1, 2], [3, -1, 4])[1] == [[2]] and seen._groups([], at) == ((), [])
+    assert shot(at_him([2] * 11), dict.fromkeys(range(4), 5)) == ([(5, 2)], [0, 1])
+    assert shot(at_him([2] * 11), {}, there=range(4)) == ([(10, 2)], [0, 1])
+    # who has not come to the way yet is in none
+    assert shot(at_him([9] * 11), {1: -1, 2: 4}) == ([(4, 1)], [2])
+    assert shot(at_him([9] * 11), {}) == ([], [])
+
+
+def test_who_comes_up_to_the_lord_is_one_group_with_those_who_are_there():
+    at = {2: 10 - storm.GROUP, 3: 9 - storm.GROUP}
+    assert shot(at_him([9] * 11), at, there=[0, 1]) == ([(10, 3), (9 - storm.GROUP, 1)], [0, 3])
+    # where nobody sees them beside the lord whoever is behind them stands for himself
+    dark = at_him([9] * 11, shows=[*[True] * 10, False])
+    assert shot(dark, at, there=[0, 1]) == ([(10 - storm.GROUP, 2)], [2])
+
+
+def test_who_is_out_of_their_sight_is_in_no_group():
+    def gap(hides=7):
+        return at_him([9] * 11, shows=[at != hides for at in range(11)])
+
+    assert shot(gap(), {0: 7, 1: 8, 2: 6, 3: 7}) == ([(8, 2)], [1])
+    assert shot(gap(), {0: 7, 1: 6}) == ([(6, 1)], [1])
+    last = 8 - storm.GROUP
+    assert shot(gap(last), {0: 8, 1: last}) == ([(8, 1)], [0])
 
 
 def test_two_groups_share_his_shooters():
@@ -427,6 +468,23 @@ def test_the_fewer_turn_back_the_less_the_arrows_take():
     castle = at_him([5] * 11)
     two, five, ten = (castle.leaving([(10, FULL)] * men) for men in (2, 5, 10))
     assert two < five == ten
+
+
+def test_where_she_begins_to_look_changes_only_how_many_storms_are_played():
+    def look(guess, **more):
+        castle = at_him([60] * 11)
+        return castle.needed(guess=guess, **more), len(castle.known)
+
+    number, played = look(0)
+    assert number > 9 and played > 4
+    assert look(number) == (number, 2), "one with so many, and one with a man less"
+    for guess in (1, number - 4, number - 1, number + 1, 2 * number, 10 * storm.MOST):
+        assert look(guess)[0] == number, guess
+    # with fewer than `least` he does not fall, that is known: nobody asks. Nor with more than there can be
+    assert look(1, least=number) == look(number, least=number) == (number, 1)
+    assert look(number + 2, least=number) == (number, 3)
+    assert look(number, most=number - 1) == (None, 1)
+    assert look(number - 2, most=number) == (number, 3)
 
 
 def test_no_more_men_are_asked_about_than_the_most_there_can_be():

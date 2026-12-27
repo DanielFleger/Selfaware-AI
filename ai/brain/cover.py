@@ -631,11 +631,21 @@ class Scene:
         for more in ([ways.tile_of(cell) for cell in self.heat], others):
             if more:
                 tries.insert(0, more + tries[0])
-        for climbs in (False, True):
-            for closed in tries:
-                way = self.map.nearest(ASSASSIN, start, goals, closed=closed, climbs=climbs)
-                if way:
-                    return self.paced(self._walked(way.tiles, closed) if climbs else way.tiles)
+
+        def led(closed, climbs=False):
+            return self.map.nearest(ASSASSIN, start, goals, closed=closed, climbs=climbs)
+
+        way = led(tries[0])
+        if not way and len(tries) > 1:
+            # where nobody gets there around the gates alone, nobody does around more: a look over the whole map each
+            least = led(gates)
+            way = least and (next(filter(None, map(led, tries[1:-1])), None) or least)
+        if way:
+            return self.paced(way.tiles)
+        for closed in tries:
+            way = led(closed, climbs=True)
+            if way:
+                return self.paced(self._walked(way.tiles, closed))
         return None
 
     def _walked(self, tiles, closed):
@@ -786,9 +796,10 @@ class Scene:
                     heappush(line, (new, there))
         return [start]
 
-    def to_go(self, goal, climbs=False):
+    def to_go(self, goal, climbs=False, far=math.inf):
         """A Tree whose cost() is the number of tiles somebody has still to go from a tile to this one, by the ways her men have.
-        `climbs`: over walls, too; there one of them counts for as many as paced() makes of it."""
+        `climbs`: over walls, too; there one of them counts for as many as paced() makes of it, and nobody asks about tiles from
+        where it is more than `far`."""
 
         def climb(cell, there):  # he comes from there
             hung = self.map.hangs(there, cell)
@@ -798,7 +809,8 @@ class Scene:
             pairs = zip(self.map.steep(back=True), self.map.link, strict=True)
             over = [every & ~foot for every, foot in pairs], climb, None
             shut = barred(bytes(CELLS), self.gates)
-            return grow(self.map.link, {ways.cell(goal): 0}, lambda _cell: 1, shut=shut, over=over)
+            begins = {ways.cell(goal): 0}
+            return grow(self.map.link, begins, lambda _cell: 1, shut=shut, over=over, far=far)
         free, done = bytearray(b"\x01") * CELLS, bytearray(CELLS)
         for cell in self.gates:
             free[cell] = 0
@@ -980,13 +992,15 @@ def flood(link, start, free, cost, step):
     return costs, before, sorted((costs[cell], cell) for cell in beyond), reached
 
 
-def grow(link, starts, step, goals=(), most=math.inf, shut=None, spare=0.0, begun=None, over=None):
+def grow(
+    link, starts, step, goals=(), most=math.inf, shut=None, spare=0.0, begun=None, over=None, far=math.inf
+):
     """The cheapest ways from `starts` {cell: what it costs to be there}: a Tree. `link`: the steps allowed on each cell;
     `step`: a function, cell -> what a step onto it costs. `goals`: groups of tiles; the search ends when one tile of each
     group is met and `spare` more has been spent, or after `most` tiles; without either it covers all the ground they
     get to. `shut`: for each cell something else than 0 where nobody goes. `begun`: what flood() has found already,
     instead of `starts`. `over`: the steps besides that lead over walls, as `link`; what one of them costs, a function of its
-    two cells; and Scene.paced."""
+    two cells; and Scene.paced. `far`: without goals it ends where the ways cost more than this."""
     never = math.inf
     # 0: not come to yet, 1: its way is found, 2: nobody goes there
     done = bytearray(shut) if shut else bytearray(CELLS)
@@ -994,7 +1008,7 @@ def grow(link, starts, step, goals=(), most=math.inf, shut=None, spare=0.0, begu
     for number, tiles in enumerate(goals):
         for tile in tiles:
             of.setdefault(ways.cell(tile), []).append(number)
-    left, end = {number for numbers in of.values() for number in numbers}, never
+    left, end = {number for numbers in of.values() for number in numbers}, far
     if begun:
         costs, before, line, reached = begun
         for cell in of.keys() & set(reached):

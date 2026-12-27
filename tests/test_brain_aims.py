@@ -237,6 +237,35 @@ def test_the_way_from_her_keep_is_kept_until_he_moves_or_a_month_is_over(monkeyp
     assert asked == [LATE, LATE + 10, LATE + 30, LATE + 30 + aims.PLANS]
 
 
+def test_who_asks_for_the_same_way_again_in_one_look_gets_the_one_that_was_found(monkeypatch):
+    s, asked, reckoning = picture(), [], aims.Aims()
+    march = s["scene"]().march
+    monkeypatch.setattr(s["scene"](), "march", lambda *a: asked.append(a[0]) or march(*a))
+    there, here = (200, 200), (201, 201)
+    first = reckoning.way(s, HIS, there)
+    assert reckoning.way(s, HIS, here) != first == reckoning.way(s, HIS, there)
+    assert asked == [there, here]
+    # the next picture may show another land
+    assert reckoning.way(picture(tick=LATE + 8), HIS, there) == first and asked == [there, here]
+    reckoning.way(s, HIS, there)
+    assert asked == [there, here, there]
+
+
+def test_the_way_to_another_lord_and_the_one_that_slaves_open_are_looked_for_by_themselves(
+    monkeypatch,
+):
+    s, reckoning, asked = picture(), aims.Aims(), []
+    s = dict(s, lord_tiles={HIS: s["lord_tiles"][HIS], OTHER: (100, 100)})
+    monkeypatch.setattr(
+        reckoning,
+        "marched",
+        lambda _s, enemy, _from, opening, _fills: asked.append((enemy, opening)),
+    )
+    for enemy, opening in (HIS, None), (OTHER, None), (HIS, "lane"), (HIS, None), (OTHER, None):
+        assert reckoning.way(s, enemy, (200, 200), opening) is None
+    assert asked == [(HIS, None), (OTHER, None), (HIS, "lane")]
+
+
 def test_where_no_way_leads_to_his_lord_his_houses_are_left():
     s = picture()
     monkey = s["scene"]()
@@ -261,6 +290,34 @@ def test_a_castle_that_grows_until_they_are_there_takes_more_of_them():
     now, later = (reckoning.castle(s, HIS, entry, then) for then in (2000, 10000))
     assert later.times > now.times == 1.0 and len(later.comes) > len(now.comes)
     assert later.needed(1.5) > now.needed(1.5)
+
+
+def test_she_looks_for_how_many_men_his_lord_takes_where_it_was_the_last_time():
+    s, reckoning = picture(foes=guard(6) | guard(12, ARCHER, first=700), tick=2000), aims.Aims()
+    entry = reckoning.way(s, HIS, HOME).entry
+
+    def look(then=2000, reckoning=reckoning):
+        castle = reckoning.castle(s, HIS, entry, then)
+        return reckoning.needs(castle, HIS), len(castle.known)
+
+    (needs, played), again = look(), look()
+    assert needs == sorted(needs) and len(needs) == len(reckoning.luck) and needs[0] > 1
+    assert again[0] == needs and again[1] <= 2 * len(needs) < played
+    # what she remembers does not hold her back when his castle is another one
+    later = look(10000)[0]
+    assert later == look(10000, aims.Aims())[0] > needs
+    assert look()[0] == needs
+
+
+def test_of_a_lord_no_number_of_men_brings_down_she_asks_once_from_then_on():
+    s, reckoning = picture(foes=guard(6)), aims.Aims()
+    entry = reckoning.way(s, HIS, HOME).entry
+    found = []
+    for _ in range(2):
+        castle = reckoning.castle(s, HIS, entry, LATE)
+        castle.goal = 1e12
+        found.append((reckoning.needs(castle, HIS), len(castle.known)))
+    assert found[0][0] == found[1][0] == [] and found[0][1] > found[1][1] == 1
 
 
 def test_who_has_assassins_himself_may_have_them_beside_his_lord():
@@ -780,6 +837,14 @@ def test_they_gather_where_no_wall_ends_right_before_his_lord():
     assert aims.apart(way.entry[-1], LORD_AT) <= 2
     # they still climb: there is no way in on foot, and they wait as near to him as is as good as any
     assert aims.apart(way.entry[0], aims.climbs(way.entry)) <= 2
+
+
+def test_the_way_to_where_they_gather_begins_where_they_stand():
+    s, reckoning, there = picture(), aims.Aims(), (HOME[0] + 6, HOME[1])
+    s["scene"] = box(3).looks(s)
+    ways_ = {start: reckoning.way(s, HIS, start) for start in (HOME, there)}
+    assert all(way.walk[0] == start for start, way in ways_.items())
+    assert len(ways_[there].walk) == len(ways_[HOME].walk) - 6
 
 
 def test_where_every_way_ends_in_a_wall_right_before_him_no_number_of_men_brings_him_down():

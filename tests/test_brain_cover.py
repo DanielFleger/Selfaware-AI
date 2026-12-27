@@ -3,6 +3,7 @@
 
 import importlib.util
 import random
+import types
 from pathlib import Path
 
 import pytest
@@ -518,6 +519,10 @@ def test_over_his_walls_somebody_has_as_far_to_go_as_the_climb_takes(merlon):
     assert on_foot.cost(BEFORE) is None and on_foot.cost(MIDDLE) is None
     # 36 ticks on top and 15 until he is down: two steps and the one of the tile itself
     assert over.cost(MIDDLE) == 9 + 2 + 1
+    # nobody has to look farther than who asks wants to know
+    for far, there in (11, None), (12, 12):
+        near = here.to_go(BEHIND, climbs=True, far=far)
+        assert near.cost((LINE + 2, 205)) == 8 and near.cost(MIDDLE) == there
     way = here.march(BEFORE, [BEHIND], MIDDLE)
     # onto a merlon nobody climbs, he only gets down from there
     assert over.cost(BEFORE) == (None if merlon else len(way) - 1) and (way is None) == bool(merlon)
@@ -797,6 +802,34 @@ def test_with_nobody_in_the_way_they_look_for_it_once_on_foot_and_once_over_wall
     look = lambda *a, **more: asked.append((more["closed"], more["climbs"]))  # noqa: E731
     monkeypatch.setattr(here.map, "nearest", look)
     assert here.march(MIDDLE, [(220, 200)], MIDDLE) is None and asked == [([], False), ([], True)]
+
+
+ON_FOOT, CLIMBS = [(3, False), (1, False), (2, False)], [(3, True), (2, True), (1, True)]
+
+
+@pytest.mark.parametrize(
+    ("leads", "taken", "asks"),
+    [
+        ({3, 2, 1}, 3, ON_FOOT[:1]),
+        ({2, 1}, 2, ON_FOOT),
+        ({1}, 1, ON_FOOT),
+        # where nobody gets in on foot around the gates alone nobody does around more
+        (set(), None, [*ON_FOOT[:2], *CLIMBS]),
+    ],
+)
+def test_they_go_around_eyes_and_fire_as_far_as_a_way_leads_there(monkeypatch, leads, taken, asks):
+    """1: around the gates, 2: around what burns, too, 3: around who stands far from his keep as well."""
+    here, asked = scene(land(), blades=[(160, 200)], around=[MIDDLE], team=(2,)), []
+    here.gates, here.heat = {ways.cell((210, 170))}, {ways.cell((210, 190)): 50.0}
+
+    def look(*_a, closed, climbs):
+        many = min(len(closed), 3)
+        asked.append((many, climbs))
+        return types.SimpleNamespace(tiles=[(many, 0)]) if many in leads else None
+
+    monkeypatch.setattr(here.map, "nearest", look)
+    way = here.march(MIDDLE, [(230, 200)], (270, 200))
+    assert (way and way[0][0]) == taken and asked == asks
 
 
 def test_across_the_map_they_keep_out_of_the_eyes_of_every_other_castle():
