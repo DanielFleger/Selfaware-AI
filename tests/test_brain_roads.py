@@ -104,6 +104,62 @@ def test_the_whole_map_is_read_once_and_then_the_ground_around_each_enemy_keep_o
     assert game.asked[3:] == [around(other)]
 
 
+def a_castle_goes(game, found, ticks, wall=(214, 215), other=(150, 200)):
+    """She has read the map with this wall of his; he falls, and at the first of these ticks his castle is gone, wall and all."""
+    game.text = land([wall])
+    found.look(100, EMPTY, [HIS_KEEP, other], game)
+    found.look(140, EMPTY, [other], game)  # his lord has fallen, what he built still stands
+    assert len(game.asked) == 1 and stones(found) == {wall}
+    game.text = land()
+    for tick in ticks:
+        found.look(tick, EMPTY, [other], game, gone=[HIS_KEEP])
+
+
+def stones(found):
+    """The tiles that are in the way on her map."""
+    m = looks(found)
+    tiles = [(x, y) for x in range(LEFT, LEFT + SIDE) for y in range(TOP, TOP + SIDE)]
+    return {tile for tile in tiles if m.logic[roads.ways.cell(tile)] & roads.ways.ROCK}
+
+
+def test_when_a_castle_is_gone_its_ground_is_read_once_more_for_no_list_tells_of_its_walls():
+    game, found = Game(), roads.Roads()
+    a_castle_goes(game, found, [180, 181, 180 + 5 * roads.MONTH])
+    low, high = (tuple(at + off for at in HIS_KEEP) for off in (-roads.AROUND, roads.AROUND))
+    assert game.asked[1] == (low, high) and stones(found) == set()
+    assert game.asked.count((low, high)) == 1, "once is enough"
+
+
+def test_when_the_game_gives_no_answer_then_she_asks_for_that_ground_again_a_month_later():
+    game, found = Game(), roads.Roads()
+    a_castle_goes(game, found, [])
+    game.silent = True
+    with pytest.raises(ValueError):
+        found.look(180, EMPTY, [], game, gone=[HIS_KEEP])
+    game.silent = False
+    found.look(179 + roads.MONTH, EMPTY, [], game, gone=[HIS_KEEP])
+    assert len(game.asked) == 2 and stones(found) == {(214, 215)}
+    found.look(180 + roads.MONTH, EMPTY, [], game, gone=[HIS_KEEP])
+    assert len(game.asked) == 3 and stones(found) == set()
+
+
+def test_of_two_castles_that_go_at_once_one_is_read_at_a_look():
+    game, found, both = Game(), roads.Roads(), [HIS_KEEP, (150, 200)]
+    found.look(100, EMPTY, both, game)
+    for tick, times in ((140, 2), (141, 3), (142, 3)):
+        found.look(tick, EMPTY, [], game, gone=both)
+        assert len(game.asked) == times
+    corners = [tuple(at - roads.AROUND for at in keep) for keep in both]
+    assert sorted(low for low, _ in game.asked[1:]) == sorted(corners)
+
+
+def test_a_castle_that_was_gone_before_she_read_the_map_needs_no_second_look():
+    game, found = Game(), roads.Roads()
+    for tick in (100, 140, 100 + roads.MONTH):
+        found.look(tick, EMPTY, [], game, gone=[HIS_KEEP])
+    assert game.asked == [((0, 0), (399, 399))]
+
+
 def test_the_ground_that_is_read_again_ends_at_the_edge_of_the_map():
     game, found = Game(), roads.Roads()
     found.look(100, EMPTY, [(20, 380)], game)

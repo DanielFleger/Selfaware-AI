@@ -1840,8 +1840,11 @@ class Player:
         def ask(low, high):
             return self.hands.ground(self.read_file, low, high)
 
+        stands = {*self.standing(view), *self.aside}
+        gone = [tile for place, tile in self.castles.items() if place not in stands]
+        picture["gone"] = len(gone)
         try:
-            self.roads.look(tick, seen["buildings"], self.foes, ask, seen.get("flames"))
+            self.roads.look(tick, seen["buildings"], self.foes, ask, seen.get("flames"), gone)
             if self.roads.map is not None:
                 for (
                     sides

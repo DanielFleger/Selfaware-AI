@@ -2709,6 +2709,27 @@ def test_where_there_is_no_such_tile_each_goes_its_own_way_and_she_looks_again_a
         assert strikes.squads[0].meeting is None and strikes.aims.meetings == {}
 
 
+def test_that_there_is_no_such_tile_for_one_lord_says_nothing_about_another():
+    men = ring(6, (180, 200))
+    strikes, asked = goes_at_him(men, tile=None)
+    s = at_him(men, lord_tiles={HIS: LORD_AT, OTHER: FAR})
+    for enemy, times in ((HIS, 1), (HIS, 1), (OTHER, 2), (OTHER, 2)):
+        assert strikes._meeting(s, enemy, list(men)) is None and len(asked) == times
+
+
+def test_with_a_castle_that_is_gone_she_looks_for_such_a_tile_again_at_once():
+    men = ring(6, (180, 200))
+    strikes, asked = goes_at_him(men, tile=None)
+    for tick, gone, times in (
+        (LATE, 0, 1),
+        (LATE + 32, 0, 1),
+        (LATE + 64, 1, 2),
+        (LATE + 96, 1, 2),
+    ):
+        strikes.decide(at_him(men, tick=tick, gone=gone))
+        assert len(asked) == times
+
+
 def test_who_waits_for_the_same_storm_somewhere_else_counts_when_they_choose_the_tile():
     men = ring(6, (180, 200))
     waits, reaches = strike.joint.Home(12, FAR, reaches=(HIS,)), dict(reaches=(HIS,))
