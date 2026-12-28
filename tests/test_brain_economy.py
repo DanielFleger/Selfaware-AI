@@ -194,7 +194,7 @@ def test_without_a_market_she_has_nothing_to_sell():
 
 
 def test_food_beyond_thirty_pieces_is_for_sale():
-    # Daniel 25.12.2026: "[his words, kept local]" - a granary the enemy tears down loses no costly food, and the gold
+    # Daniel 25.12.2026: sell what lies beyond some thirty - a granary the enemy tears down loses no costly food, and the gold
     # is a cushion. Until then she kept what her people eat in a month at double rations
     fruit, kept = economy.FRUIT_WARE, economy.FOOD_KEPT
     assert kept == 30
@@ -331,7 +331,7 @@ def test_without_ale_double_rations_and_tax_level_seven_leave_most(stands):
 
 @pytest.mark.parametrize("stands", range(5))
 def test_with_ale_for_all_normal_rations_and_tax_level_seven_leave_most(stands):
-    # the table: +0.56 gold a head and month (Daniel 25.12.2026: "[his words, kept local]")
+    # the table: +0.56 gold a head and month (Daniel 25.12.2026: tax at minus 8, normal rations, ale at plus 8)
     level, tax, gold, _by = economy.household(
         household_of(stands, ale=2.0), True, APPLE, made=PLENTY
     )

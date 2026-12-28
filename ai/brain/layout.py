@@ -15,7 +15,7 @@ keeps. In every other match the places are the ones named here.
   an apple farm     around her granary: the shorter the farmer's way, the more apples
   a woodcutter      at a tree he can fell, the nearest to the stockpile he carries his wood to that still has room:
                     his next hut goes to another tree near it before a second one goes to the same (Daniel 25.12.2026:
-                    "[his words, kept local]"), and no more than three huts for every tree (Daniel
+                    well spread, but at the near wood around the stockpile), and no more than three huts for every tree (Daniel
                     06.10.2026: "Drei Holzfaeller je Baum") - within her reach, and not at her granary: the palms of the
                     fertile ground are trees too, and a hut there takes ground a farm could use (measured 24.12.2026,
                     team probe 5: six of nine huts stood between her farms); where the fields of her first farms are
@@ -350,7 +350,7 @@ def grove(trees, home, granaries=(), huts=(), reach=None, ordered=None, full=(),
     """The tree to build a woodcutter's hut at: the one nearest to `depot`, where the wood is carried to - her keep
     without it -, that still has room for a hut - fewer than HUTS_PER_TREE huts of hers for every tree that stands at
     it. Every hut she has ordered for a tree makes it count as CROWD tiles farther: her huts spread over the trees near
-    her stockpile (Daniel 25.12.2026: "[his words, kept local]"). `trees` are the trees a woodcutter fells (hands.trees),
+    her stockpile (Daniel 25.12.2026: a good ten of them, well spread, at the near wood). `trees` are the trees a woodcutter fells (hands.trees),
     `huts` where her huts stand. Trees within FARMLAND tiles of one of her granaries are left to the farms, and of the
     rest she takes hers_to_fell. `ordered` maps a hut of hers to the tree she ordered it
     for: the hut counts at that tree, wherever the game found the place for it - else a hut that came to stand
@@ -387,7 +387,7 @@ def quarter(home, pile):
     stockpile. What brings and carries nothing - hovels, inns, the market - stands there together, and the ground
     at her stockpile stays for what works from it (Daniel 04.10.2026: buildings without weight for the economy
     farther away, that saves room at the stockpile; 06.10.2026: workshops at the stockpile, "nothing else there";
-    25.12.2026: "[his words, kept local]"). Her keep itself when she does not know where her stockpile lies."""
+    25.12.2026: hovels and inns must not stand at random around the keep, for room is scarce). Her keep itself when she does not know where her stockpile lies."""
     if pile is None:
         return home
     away = (home[0] - pile[0], home[1] - pile[1])

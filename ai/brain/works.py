@@ -292,7 +292,7 @@ def _best(offers, worths, trying=(), wood=None, trial=True, dearest=None):
     yet. Else a new chain is tried: a chain of food while she has a number for none (her people eat), then what lies
     in the map's ground (FROM_THE_MAP), then the chain whose ware sells dearest (`dearest`: ware -> price), of two
     such the cheaper to build. Until 25.12.2026 the cheapest to build came first: stone and iron in her fifth and
-    sixth month, and Daniel saw "[his words, kept local]". A new chain is
+    sixth month, and Daniel saw no quarry and no growth even after minutes. A new chain is
     begun when her starter allows one (`trial`: one a game month) and
     she has the wood for it and for a workplace of the best chain she knows beside it: the first one of that order
     she has the wood for - with only the very first one asked, a quarry she could not pay held back every other

@@ -131,7 +131,7 @@ def test_a_tree_has_room_for_three_huts_and_the_next_hut_goes_to_the_next_tree()
 
 
 def test_her_huts_spread_over_the_near_trees_and_then_come_back_to_the_first():
-    # Daniel 25.12.2026: "[his words, kept local]" -
+    # Daniel 25.12.2026: a good ten woodcutters, well spread, at the near wood around the stockpile -
     # and 06.10.2026: three huts at a tree
     depot = (HOME[0] - 24, HOME[1])
     first = (depot[0] - 5, depot[1])

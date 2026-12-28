@@ -1,6 +1,11 @@
 """SamurAI's ring: a low wall around all that is hers, a moat right behind it and one gate with a drawbridge.
 
-Daniel 25.12.2026: "[his words, kept local]"
+Daniel 25.12.2026, how he builds: a low wall staked out generously around his ground; behind it, towards the keep, a moat
+three to four tiles wide; and a gatehouse that leads in over a drawbridge, so that nobody gets in while it is up unless he
+fills the moat. Against assassins a small wall before a high one. It should follow the ground rather than be a block, and
+take the deposits in where that can be done. 26.12.2026: she has to reckon it by herself on any map, also where the ground
+slopes and no moat can be dug: the gates are to be as safe as can be all the same, with one tile at most by which
+assassins come in.
 
   where it runs      plan(map, door, rects, me, team, foes, trees): a Ring, or None where there can be none - an
                      opponent stands at her very door. real_trees(rows): the trees it has to know of;
@@ -100,8 +105,8 @@ PRICE = {WALL: 0.25, HIGH_WALL: 0.5, CRENEL: 0.5}  # stone a tile. source: 0x004
 SHOWS = {WALL: LOW_WALL, HIGH_WALL: 0, CRENEL: LOW_WALL | CRENELLED | ways.MERLON}  # besides ways.WALL
 GATE_STONE, BRIDGE_WOOD = 10, 10  # source: the price list of the game (shc-lexicon, castle_parts.json)
 
-WIDTH = 3  # source: Daniel 25.12.2026 - "[his words, kept local]"
-ROOM = 10  # source: chosen here, for his "großzügig": so many tiles lie between her houses and the wall. It costs
+WIDTH = 3  # source: Daniel 25.12.2026 - a moat three to four tiles wide
+ROOM = 10  # source: chosen here, for his "generously": so many tiles lie between her houses and the wall. It costs
 # next to nothing: 6, 8, 10 or 12 tiles make 225, 232, 234 or 236 of wall at her place 2 on Green Haven
 DRAG = 8  # source: chosen here - whoever stands on one tile of a drag spoils the whole of it
 DRY = round(PRICE[HIGH_WALL] / PRICE[WALL])  # where no moat can be dug a tile costs that much more: the second wall

@@ -1,6 +1,7 @@
 """Where her stockpile, her granary, her farms and her houses go (ai/brain/ground.py), on small maps drawn for the test.
 
-Daniel 25.12.2026: the stockpile at once "[his words, kept local]"."""
+Daniel 25.12.2026: the stockpile at once, as near as can be to iron, stone and wood, with enough room for proper workshops
+beside it."""
 
 import importlib.util
 import math

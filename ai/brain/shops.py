@@ -1,6 +1,6 @@
 """Where SamurAI's workshops stand: in blocks of four around her stockpile.
 
-Daniel 25.12.2026, watching her castle: "[his words, kept local]". How he builds his own,
+Daniel 25.12.2026, watching her castle: her workshops stood wherever there was room. How he builds his own,
 told the same evening: three or four armouries, then four workshops in a square and the next square a tile apart, as
 near to the stockpile as can be, until two dozen stand - and no entrance may be built over, else the man who works there
 is gone. She does it with one armoury, and begins when her castle has grown (run.py, growth_gold), not while the first

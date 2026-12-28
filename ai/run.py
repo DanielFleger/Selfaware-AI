@@ -28,7 +28,8 @@ and its AI type (ai/hands/hands.py says what each does). A load takes the entry 
 in the same tick, for the seats named in the bridge's seats.txt - an order this program writes and holds open while it
 runs. A place she held that no starter keeps gets its built-in computer player back from the eye.
 
-Her opening (Daniel 25.12.2026: "[his words, kept local]"): before she builds anything she divides the ground around her keep (ai/brain/ground.py)
+Her opening (Daniel 25.12.2026: move the stockpile in the first tick, then market, houses and woodcutters, a good ten
+of them): before she builds anything she divides the ground around her keep (ai/brain/ground.py)
 and moves her stockpile to where wood, stone and iron bring most (divide, moving). Then come the buildings of growth.py's
 OPENING, as many in one go as her wood pays for, and what they lack she buys with the gold she starts with (build,
 stock_up). In a castle that is under way she moves nothing.
@@ -4343,7 +4344,8 @@ class Player:
         """Whether the price of a workplace that costs gold comes back: what its crew brings in DURABLE_MONTHS by
         her books is at least its gold and its wood at what the market takes for wood. True for a chain she has no
         number for - its first workplace is a trial, and what it brings she counts.
-        Daniel 25.12.2026, watching her castle: "[his words, kept local]" - 31 poleturners on one place, 140 gold each, for 1 to 3 gold
+        Daniel 25.12.2026, watching her castle, asked what all the poleturners were for: 31 on one place, 140 gold
+        each, for 1 to 3 gold
         a worker and month by her own month ends."""
         value = self.value(ware)
         if value is None:
@@ -4461,7 +4463,7 @@ class Player:
         them do - the trees around her stockpile fall, and then a nearer place comes free; a block with something on it
         stays. Two questions about the ground around her stockpile: which tiles the game would build on, and which can
         be walked on. The ground under her huts counts as free: they go when a workshop needs their place
-        (clear_ground). Until then her workshops stood wherever a place was free: "[his words, kept local]" (Daniel 25.12.2026)."""
+        (clear_ground). Until then her workshops stood wherever a place was free (seen by Daniel, 25.12.2026)."""
         tick, month = view["tick"], view["tick"] // economy.MONTH_TICKS
         since = self.shop_since
         self.shop_since = {at: since.get(at, tick) for at in self.shop_sites}
@@ -4829,10 +4831,10 @@ class Player:
         her household reckoned that level with what the missing pieces cost at the market) - the cheapest kind the
         market sells. Only her reserve is kept back from it. By the base game's prices a bought piece costs 8 gold,
         a head eats for 1.28 gold a month and pays 1.20 gold of tax at level 7: buying is for the gap, not for a
-        living (Daniel 25.12.2026: "im notfall ... Essen kaufen").
+        living (Daniel 25.12.2026: in an emergency).
         Ale: while inns of hers stand or pay (comforts) and none lies in her store - also while she tries her own
         ale chain without a number for it (ale_source), until a barrel of her own has come. Daniel 25.12.2026: in the base game players buy ale
-        instead of a hop farm and a brewery, "[his words, kept local]". A barrel needs room in her stockpile:
+        instead of a hop farm and a brewery, for it is so much cheaper. A barrel needs room in her stockpile:
         an empty part, or one that holds ale and has room. Without it she buys none and her next building is
         another stockpile block (wish). The sixth checker's T2 (25.12.2026): with her four parts full she
         "bought" a lot at every view, nothing arrived, and no inn was ever built - seen in Daniel's match of that
@@ -5812,7 +5814,7 @@ class Seats:
         # named, else the one that looks for her place - until a match shows where SamurAI sits
         self.players = {}
         # place -> the enemy buildings its slaves go at: one list for all of her places, so that no two of them go at
-        # the same one (Daniel 25.12.2026: "[his words, kept local]")
+        # the same one (Daniel 25.12.2026 saw several of them go at one house: nobody knew what was taken already)
         self.board = {}
         self.fronts = {}  # place -> what the others have to know of its assassins (strike.Front)
         self.roads = roads.Roads()  # and one map of ways for all of them (ai/brain/roads.py)

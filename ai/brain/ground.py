@@ -1,6 +1,7 @@
 """How SamurAI divides the ground around her keep: where her stockpile, her granary and her living quarter go.
 
-Daniel 25.12.2026, on how he opens a match: "[his words, kept local]" -
+Daniel 25.12.2026, on how he opens a match: he moves it at once, in the first tick, as near as can be to iron, stone and
+wood (the wood runs out some day), and leaves enough room for proper workshops beside it -
 read as the stockpile, which the game puts beside her keep. Until then hers stayed there: in his three matches of that
 day her woodcutters, miners and oxen walked 43 to 50 tiles to it (belege/2026-12-25_eroeffnung/laufzeit_je_art.txt).
 
@@ -62,7 +63,7 @@ APPLES_NEAR, APPLES_TILE, APPLES_FAR = (
 )  # source: aepfel_je_entfernung.txt - apples a farmer brings in a month: 3.2 from 5 to 9 tiles, 2.2 from 20 to 24, 1.5 from 40 on
 
 # --- her own choices ---
-HUTS = 10  # source: Daniel 25.12.2026 ("[his words, kept local]") - so many trees nearest to a place count for it
+HUTS = 10  # source: Daniel 25.12.2026 (not sparing with woodcutters, a good ten) - so many trees nearest to a place count for it
 FARMS = 15  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: so many farms count for a granary's place.
 # Her granary fed 5 to 34 farms in his matches of that day, and the first ones bring apples for the longest time
 SEARCH = 40  # source: ai/brain/situation.py THREAT_RADIUS - no store of hers farther from her keep: whoever comes

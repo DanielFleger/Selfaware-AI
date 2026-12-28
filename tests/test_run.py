@@ -3598,7 +3598,7 @@ def test_she_builds_one_market_right_after_her_granary():
 
 
 def test_food_beyond_thirty_pieces_is_sold_a_lot_at_a_time_and_said_once():
-    # Daniel 25.12.2026: "[his words, kept local]" (economy.FOOD_KEPT)
+    # Daniel 25.12.2026: sell what lies beyond some thirty pieces (economy.FOOD_KEPT)
     p, said, notes, bridge, world, locked = seated(first={"food": 35, "population": 10})
     p.step(scene(3, world, food=35, population=10, buildings=MARKET))
     assert bridge.sales() == [FRUIT]
@@ -7720,7 +7720,7 @@ def test_no_ale_is_bought_without_the_gold_beside_her_reserve_or_without_inns_th
 def test_with_dear_ale_at_the_market_she_builds_a_hop_farm_for_her_inns_instead_of_buying(
     monkeypatch,
 ):
-    # the same books in two balances (Daniel 25.12.2026: "dynamisch erkannt und berechnet"): a worker of her ale chain
+    # the same books in two balances (Daniel 25.12.2026: she has to reckon it herself): a worker of her ale chain
     # brings 2 gold a month at the price the market pays, 10 a barrel. A barrel to buy at 20 makes that 4 - less than
     # the 5 of her best chain: she buys. At 150 a barrel it is 30: she brews
     books = {**MODEST, W.ALE: 2.0}
@@ -8155,7 +8155,7 @@ SHOP_HANDS = {"2:3": 1}
 
 
 def test_a_workshop_her_books_know_to_bring_too_little_is_not_built_and_one_without_a_number_is_tried():
-    # Daniel 25.12.2026: "[his words, kept local]" - 31 of them on one place, 140 gold
+    # Daniel 25.12.2026 asked what the poleturners were for - 31 of them on one place, 140 gold
     # each, for 1 to 3 gold a worker and month. A poleturner costs 100 gold and 10 wood (at 4): by 2 gold a month
     # that comes back in 70 months, not in run.DURABLE_MONTHS
     rich = {"wood": 50, "peasants": 1, "food": 500, "gold": SHOP_GOLD}
@@ -8302,7 +8302,7 @@ def test_whether_she_retools_is_read_from_her_selection_file(tmp_path):
 
 
 def test_a_hovel_is_looked_for_in_her_living_quarter_and_at_her_keep_while_she_does_not_know_her_stockpile():
-    # Daniel 25.12.2026: "[his words, kept local]"
+    # Daniel 25.12.2026: hovels and inns must not stand at random around the keep, for room is scarce
     guard = archers(run.army.GUARD_SIZE)
     full = {"population": 8, "housing": 8, "wood": 20, "buildings": {"2:3": 1, "2:19": 1}}
     hovel = TABLE["BT_HOVEL"]["mapper"]
@@ -8370,7 +8370,7 @@ def test_when_an_army_comes_and_her_gold_is_short_she_sells_what_lies_in_her_sto
 
 
 def test_which_chain_she_has_no_number_for_is_tried_first():
-    # Daniel 25.12.2026: "[his words, kept local]" - by the cheapest
+    # Daniel 25.12.2026 saw no quarry and no growth even after minutes - by the cheapest
     # building first, stone and iron came in her fifth and sixth game month
     offers = {
         W.IRON: {"code": "BT_IRONMINE", "wood": 20, "new": True},
@@ -8458,7 +8458,7 @@ def test_a_new_match_begins_with_a_watch_that_knows_nothing():
 
 
 def test_fighters_at_a_farm_of_hers_far_from_her_keep_are_attacked_and_her_shooters_go_with_her_men():
-    # Daniel 25.12.2026: "[his words, kept local]"
+    # Daniel 25.12.2026: neither her archers nor her lord defended, and she had raised the archers for just that
     p, said, notes, bridge, world, locked = seated()
     farm = (HOME[0] + 70, HOME[1])
     world.buildings = [(45, 2, TABLE["BT_APPLEFARM"]["laufzeit"], farm[0], farm[1], 0, 0)]

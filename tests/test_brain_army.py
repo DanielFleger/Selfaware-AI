@@ -197,7 +197,7 @@ PAYS = (NEAREST, 90.0, 9)
 
 
 def test_she_recruits_slaves_for_a_squad_while_a_raid_is_reckoned_to_pay():
-    # Daniel 25.12.2026: "[his words, kept local]"
+    # Daniel 25.12.2026: raids at once, with assassins and slaves, and one has to be able to sacrifice men
     guard, size = army.GUARD_SIZE, PAYS[2]
     kind, number, need = army.recruit(castle(archers=guard, tick=EARLY, raid=PAYS))
     assert (kind, number) == (SLAVE, army.WAVE)

@@ -69,7 +69,7 @@ OPENING = (
     (HOVEL, 4),
     (HUT, 10),
     (APPLE_FARM, 7),
-)  # source: Daniel 25.12.2026 - granary, market, houses, then woodcutters ("[his words, kept local]"), then apple
+)  # source: Daniel 25.12.2026 - granary, market, houses, then woodcutters (not sparing, a good ten), then apple
 # farms. Four hovels and seven farms are what the 100 wood of the start pay for beside that: 5 + 5 + 24 + 30 + 35 = 99
 OPENING_PEOPLE = (
     KEEP_HOLDS + HOVEL_HOLDS * dict(OPENING)[HOVEL]

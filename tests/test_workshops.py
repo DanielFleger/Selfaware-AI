@@ -1,7 +1,7 @@
 """Her workshops, played through (ai/run.py, Player.lay_out): a town in which the ticks pass, whose list of buildings names
 every door, whose map of ways knows what stands, and whose huts can be torn down.
 
-Daniel 25.12.2026, watching her castle: "[his words, kept local]"."""
+Daniel 25.12.2026, watching her castle: her workshops stood wherever there was room."""
 
 import itertools
 

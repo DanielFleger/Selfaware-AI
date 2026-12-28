@@ -134,7 +134,9 @@ RATION_CHANGE = (
 HELD_FOOD_PERCENT = 100  # source: the game's code, read 25.12.2026 from the PC's reference export (functions 00458ad0
 # processFoodConsumption lines 34-38, 004010b0 isAIPlayer): the 180 % hold only for a player whose human entry is
 # -1, and a place she holds has that entry at 1 (hands.take_over_commands). Read, not measured in the game
-FOOD_KEPT = 30  # source: Daniel 25.12.2026 - "[his words, kept local]": the pieces of food she keeps; what lies beyond them she sells
+FOOD_KEPT = 30  # source: Daniel 25.12.2026 sells whatever lies beyond some thirty pieces: a granary the enemy tears
+# down then loses no costly food, and there is always gold in hand. So many pieces of food she keeps; what lies
+# beyond them she sells
 FLAGONS, ALE_RATE = (
     160,
     36,
@@ -296,7 +298,7 @@ def household(
     that gains most a week.
     The sixth checker's T3 (25.12.2026): without a harvest and with less than a month in store "none" was the only
     open level; her popularity fell to 0 beside 20000 gold, and normal rations would have cost 128 gold a month
-    (Daniel 25.12.2026: "im notfall ... Essen kaufen").
+    (Daniel 25.12.2026: in an emergency).
     By the game's rules for a castle with one kind of food and nothing else that moves her popularity: without ale
     double rations and tax level 7 (-0.08 gold a head and month), with ale for all normal rations and tax level 7
     (+0.56) - Daniel 25.12.2026 names that one as the best for gold. The table:
@@ -379,7 +381,7 @@ def inns_that_pay(
 def brews(value, sale, buy, worker, monthly, chain):
     """Whether she brews the ale for her inns herself instead of buying it at the market - reckoned from the prices
     the game names, so that another balance gets another answer (Daniel 25.12.2026: in the base game players buy
-    ale instead of a hop farm and a brewery, "[his words, kept local]"; in the Team-Liga ale is dear).
+    ale instead of a hop farm and a brewery, for it is so much cheaper; in the Team-Liga ale is dear).
     `value`: the gold a month a worker of her ale chain brings by her books, his barrels at what the market PAYS
     (`sale`); `buy`: what the market TAKES for a barrel. A barrel of her own saves her that, so her chain is worth
     value x buy / sale a worker - she brews when that beats a worker of her best chain (`worker`).

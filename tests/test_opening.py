@@ -2,7 +2,7 @@
 starts with. The castle is a stand-in in which the ticks pass: her start goods trickle in, a peasant comes every 50 ticks
 while there is room, a building takes its wood and stands on the tile it was ordered for.
 
-Daniel 25.12.2026: granary, market, houses, woodcutters ("[his words, kept local]"), apple farms. In his three matches
+Daniel 25.12.2026: granary, market, houses, woodcutters (not sparing, a good ten), apple farms. In his three matches
 of that noon she had 1 to 3 huts and 8 to 16 orders by tick 1000, and up to 2000 gold unused."""
 
 import itertools
@@ -696,7 +696,7 @@ def noted(p, name):
 
 @pytest.mark.parametrize("pace", [0, 1])
 def test_her_very_first_order_moves_her_stockpile_towards_wood_stone_and_iron(pace):
-    # Daniel 25.12.2026: "Sofort ... umplatzieren also frame 1". `pace` 1: the old one is gone while she still looks
+    # Daniel 25.12.2026: he moves it in the very first tick. `pace` 1: the old one is gone while she still looks
     castle = with_ore(pace=pace)
     p, said = playing(castle)
     play(castle, p, 1000)

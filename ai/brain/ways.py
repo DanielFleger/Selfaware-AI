@@ -1,6 +1,9 @@
 """SamurAI's map of ways: how a unit walks from one place to another.
 
-Daniel 25.[his words, kept local]"
+Daniel 25.12.2026: this map may well be what matters most. The old SamurAI had one, too: she could tell the very way of
+every peasant beforehand and reckon back where he had come from. It counts for the attack most of all, but also for
+defence, raids and the growth of the economy. And whoever thinks of the goal alone forgets that the ways to it can be
+shut, lead elsewhere or lie under fire.
 
 Five questions, answered from the game's own map of ways and the list of buildings:
   which tiles        Ways.way(kind, start, goal): the way tile by tile, or None - it cannot get there;
@@ -172,7 +175,7 @@ WORK = {  # type of a worker -> (type of the building he fetches from, type of t
     **{WOODCUTTER: (None, STOCKPILE), 7: (None, None), 31: (None, None)},
 }  # source: Update<worker> and StorageBuildingTypeArray
 
-BESIDE = 2  # source: the task of 25.12.2026 ("höchstens 2 Felder neben dem gerechneten Weg")
+BESIDE = 2  # source: the task of 25.12.2026: two tiles beside the reckoned way at most
 NEAR = 8  # source: chosen here, and it only saves time - so far before and behind a narrow place _around looks first
 
 

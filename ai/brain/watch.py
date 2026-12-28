@@ -1,6 +1,8 @@
 """SamurAI's watch: what she remembers of the units on the map from one view to the next.
 
-Daniel 25.12.2026: "[his words, kept local]"
+Daniel 25.12.2026: she has to know of everybody on the field and where he is, at every moment. The old mistake was to think
+of the goal alone and not of the ways to it: they can be shut or lead elsewhere, somebody can stand in them, or they lie
+under fire. So wherever units move: who could shoot at them on the way?
 
 Until that day her picture of a match (situation.py) was built anew at every view and knew only where everybody
 stood. Whether an army "comes at her" was a question of place - of all keeps hers is the nearest to it -, and where her
