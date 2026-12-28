@@ -1,3 +1,61 @@
+# Handover of 28.12.2026 (session SAI, laptop) - read this first
+
+Newest state on top. What stood here before is kept below, unchanged.
+
+## Where everything is
+
+| What | Where |
+|---|---|
+| finished state, all tests green (5,701 passed, 6 skipped, 28.12.2026 10:51) | `main` on GitHub, a47477c5 |
+| fixes for the 14th checker's findings, UNFINISHED: tests neither adapted nor run | branch `wip/2026-12-28-abschluss` |
+| the lexicon | github.com/DanielFleger/shc-lexicon, main 451fbe62 |
+| full history with every old branch, the evidence, sheets, game, saves, transcripts, memory | Daniel's disk, folder `SamurAI-Sicherung_2026-12-28` (start with `LIES_MICH.md` there) |
+
+The 86 commits since faf9b409 were written anew before the upload: the code of each is the same, but sentences of Daniel's
+in comments and commit messages were taken out, because this repo is public. So the hashes named in evidence, notes and
+issues of 25. to 28.12.2026 are the OLD ones. The table old -> new is `commits_alt_neu.tsv` on the disk
+(`4_Blaetter/SAI/belege/2026-12-28_sicherung`); the old commits are in the bundle there.
+
+## What SamurAI can do now, and what is only reckoned
+
+- Seen in the game (probe matches 19 to 67, up to 27.12.2026): opening, economy, workshops with crossbows, raids with slaves,
+  hunts, storms at a lord by two places together. Two Snakes: won in every full match. Wolf and Saladin: 11 of 22 full
+  matches won, the last four in a row (60, 62, 63, 67).
+- NOT seen in the game yet, only replayed: (1) both places gather on one common tile, re-stack before they come apart and
+  storm from there at once, without needless climbing; (2) the storm reckoning that sees who comes late, with one table
+  instead of four. In twelve replayed matches the first lord falls 397 ticks sooner (+- 121), the second 755 (+- 253).
+- The ring (low wall, moat, gate with drawbridge) is built by its own code; see `ai/brain/ring.py`, `mason.py`.
+
+## Next steps, in this order
+
+1. Branch `wip/2026-12-28-abschluss`: adapt the tests and run the suite, then merge into main. Fixed there, all from the
+   checker's report (`belege/2026-12-27_klicken/pruefer14/bericht.md` on the disk):
+   finding 1 (the worst: men who are called back hear the old attack order again; `Press.let_be`), 3 (pace of men in the
+   field), 4 (a stop no longer holds back the other orders), 5 (counting with three places), 6 (no stop before a wall),
+   8 and 9. Tests still to write for the breaks nobody noticed: R01, H08, H09, A02, J02, J04, S11, S12, S17.
+2. Findings 2 and 7 and the tests S06 and M03 belong to the common tile, where session WEG was at work (rule for the
+   meeting tile: `aims.gatherings`, `aims.meeting`, `strike._meeting`). Its open work is on the disk as a patch
+   (`2_Code/buendel/WEG_ring_nicht_eingecheckt.patch`) and, if it was committed in time, on `wip/2026-12-26-burgring`.
+3. Probe match 68, to see the two new things in the game: two SamurAIs against Wolf and Saladin, Close Encounters, speed 90.
+   Ask Daniel before EVERY start of the game; the question was put to him and is not answered yet.
+4. An open lead: both places have 29 to 33 assassins by tick 2,000 but set off only at about 2,700. Why is not known.
+
+## How to run things
+
+- Tests: `py -3.11 -m pytest -q -p no:cacheprovider tests/test_<name>.py`; the whole suite with
+  `DD_ALLE_TESTS="vor dem Sichern"` in front. After a cold start `tests/test_architecture.py` can hit its 10-second limit
+  once, because it reads 640 MB; run it again.
+- Everything that is done with the game goes through the commands listed in `Claude - SHC Befehle/BEFEHLE.md` (on the disk).
+- What she may do in a match: `docs/FAIRNESS.md`.
+
+## Waiting for Daniel
+
+Acceptance of the points in work (#373 to #378, #380, #381, #383, #385 to #389), and the questions in
+`4_Blaetter/SAI/SAI_2026-12-27_abschluss-nachmittag.html` on the disk (gold reserve, gathering of recruits, an order for filling
+moats, the ring when it does not pay, what she may know of killing pits).
+
+---
+
 # GamerGrill / next-agent handoff
 
 ## Start here
