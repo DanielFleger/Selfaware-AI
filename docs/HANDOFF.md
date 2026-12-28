@@ -41,6 +41,8 @@ the old commits themselves are in the bundle on the disk (`2_Code/buendel`).
 2. An open lead: both places have 29 to 33 assassins by tick 2,000 but set off only at about 2,700. Why is not known.
 3. Why the second lord falls a little later in the replays since e4c8fccf (file `gegenproben_2812/nachspiel_ergebnis.txt` beside
    that report). Supposed, not measured: men in the field are reckoned slower now, so she waits for more of them.
+   Not the cause (24 replays more, `gegenproben_2812/nachspiel_ohne.txt`): the slower pace of men in the field (8,571 without it, 8,575
+   with it) and the choice of the common tile (8,583). Left to look at: `army.stays`, `Strikes._ends` and `Player.hand_on`.
 4. Finding 7 of that report (small): the men can be sent once to another tile and back. The rule "who are enough do not wait for a
    few from far away" was tried on the bench and left out: with the one table of luck it does harm (HANDOFF_ways_2026-12-28.md).
 
