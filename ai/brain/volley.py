@@ -17,9 +17,12 @@ RATES = {
     ARCHER: ((8, 8.98), (14, 8.21), (20, 6.50), (28, 4.79), (36, 4.47), (44, 3.44), (54, 2.55)),
     SLINGER: ((8, 6.78), (14, 6.19), (22, 5.6)),
 }
-# The others hit so many times as hard as an archer. source: ai/brain/cover.py TAKES - reckoned from what they take against an
-# archer (sight_terrain_rules.json); none of them was among those who were measured
-HARDER = {70: 1.0, 23: 2.86, 74: 1.67, 76: 17.6}
+# The others hit so many times as hard as an archer. source: for the Arab archer (70) and the crossbowman (23) read in the game and counted
+# hit by hit in 42 matches of 27.12.2026, session WEG (belege/2026-12-27_klettern/skripte, k178, k179, k182): 70 shoots every 90 ticks
+# instead of every 129, a bolt takes 8,000 instead of 1,500 health but comes every 228 ticks and hits less than half as often.
+# With them her reckoning tells the storms he fell in from the others in 94 of 100 pairs instead of 77 (k177). The horse
+# archer (74) and the fire thrower (76): ai/brain/cover.py TAKES, reckoned and not measured
+HARDER = {70: 1.43, 23: 1.33, 74: 1.67, 76: 17.6}
 FEWER = 0.4  # source: feuer_je_ziel_fit.txt - n who aim at one man take n to the minus this each
 EACH, MATE = (
     8,
@@ -32,7 +35,9 @@ HAND, MORE = (
 FREE = 1.5  # source: the same - whom nobody aims at wins up to so many times the lowest score
 
 
-@functools.lru_cache(maxsize=None)  # a few kinds and tiles, asked for a hundred thousand times when a storm is reckoned
+@functools.lru_cache(
+    maxsize=None
+)  # a few kinds and tiles, asked for a hundred thousand times when a storm is reckoned
 def rate(kind, far):
     """The health this shooter takes off a man in a tick when he aims at him from so many tiles."""
     steps = RATES[SLINGER if kind == SLINGER else ARCHER]

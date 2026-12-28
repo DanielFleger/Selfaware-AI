@@ -508,10 +508,11 @@ def test_it_sleeps_while_nobody_is_out_and_ends_when_the_game_does():
     assert not thread.is_alive() and game.questions == []
 
 
-def test_when_a_question_goes_wrong_nobody_hears_anything_until_her_brain_has_looked_again():
+@pytest.mark.parametrize("goal", [AT_LORD, AT_LORD._replace(to=(50, 50))])  # he goes, or runs
+def test_when_a_question_goes_wrong_nobody_hears_anything_until_her_brain_has_looked_again(goal):
     game = Game(u10=(2, FIGHTS, OTHER))
     game.silent = True
-    hand = press(game, p2={10: AT_LORD})
+    hand = press(game, p2={10: goal})
     # the loop would sleep now: the test ends it as soon as it has gone wrong
     hand.somebody.clear = hand.close
     hand.work(views(shows(100), hand=hand))

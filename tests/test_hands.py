@@ -638,7 +638,7 @@ def test_whom_she_stopped_is_said_for_the_order_it_was_and_not_for_the_next_one(
     h = hands.Hands(way_test(nowhere, [], None, men), 2)
     h.order([([30], "storm", 116)])
     units, ticks = h.stopped
-    assert units == [30] and ticks > 0
+    assert units == [30] and ticks == 1, "at the second look he stands"
     # there is no way to this tile: nobody hears anything
     assert h.order([([30], "walk", (50, 50))]) == [hands.Told("no_way")] and h.stopped is None
     h.order([([30], "storm", 116)])
@@ -691,6 +691,27 @@ def test_she_does_not_wait_for_ever_while_the_match_is_held():
     assert len(asked) == 1 + hands.QUESTIONS
 
 
+def test_she_waits_until_the_last_of_them_has_heard_it():
+    # the bridge hands its orders out one after the other: until then one of the two still has his target
+    asked, men = [], {30: {hands.SENT_AT: hands.AT_A_UNIT}, 31: {}}
+    answers = way_test(set(), [], None, men)
+
+    def slow(commands):
+        asked.append(commands)
+        said = answers(commands)
+        men[30][hands.SENT_AT] = hands.AT_A_UNIT if len(asked) < 4 else 3
+        return said
+
+    hands.Hands(slow, 2).halt([30, 31])
+    assert len(asked) == 5
+
+
+def test_a_look_at_two_of_which_the_bridge_tells_one_is_no_answer():
+    tick = "PEEK 0x%08X: 0000000A" % hands.GAME_TICK
+    with pytest.raises(hands.NoAnswer):
+        hands.Hands(lambda commands: lines(tick), 2).look([30], (hands.STATE,))
+
+
 def test_a_stop_or_a_look_the_bridge_does_not_answer_is_no_answer():
     with pytest.raises(hands.NoAnswer):
         hands.Hands(lambda commands: [RECEIPT], 2).halt([30])
@@ -736,10 +757,10 @@ def test_whom_she_lets_go_the_bridge_keeps_nowhere():
 
 
 def test_where_the_game_takes_no_tile_near_there_nothing_is_sent():
-    sent = []
+    sent, asked = [], []
     everything = set(hands.rings((50, 50), hands.WIDE))
-    told = hands.Hands(way_test(everything, sent), 2).order([([30], "walk", (50, 50))])
-    assert told == [hands.Told("no_way")]
+    told = hands.Hands(way_test(everything, sent, asked), 2).order([([30], "walk", (50, 50))])
+    assert told == [hands.Told("no_way")] and asked == [["wegtest"]] * 2, "and nothing else asked"
     assert [c for c in sent if "angriff" in c or "laufDirekt" in c] == []
     asked = [len(c["wegtest"]["punkte"]) for c in sent]
     assert asked == [

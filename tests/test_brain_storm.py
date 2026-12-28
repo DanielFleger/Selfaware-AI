@@ -75,8 +75,11 @@ def test_the_more_there_are_the_sooner_he_falls():
     castle = at_him()
     ticks = [castle.played(castle.fresh(men))[1] for men in (8, 16, 32)]
     assert ticks == sorted(ticks, reverse=True)
-    # one more of them is at him with every step: after so many steps they have struck enough
-    steps = next(n for n in range(32) if n * (n + 1) / 2 * storm.STEP * STRUCK >= HIS)
+    # with every step the next ones of them are at him: after so many steps they have struck enough
+    behind, struck, steps = [-at for at in castle.in_file([0] * 32)], 0, 0
+    while struck < HIS:
+        struck += sum(far <= steps for far in behind) * storm.STEP * STRUCK
+        steps += 1
     assert ticks[-1] == pytest.approx((10 + steps) * storm.STEP, abs=storm.STEP)
 
 
@@ -92,6 +95,33 @@ def test_they_go_one_behind_the_other_until_they_are_with_him():
     assert slow[1] - fast[1] == 9 * storm.STEP and slow[2] == fast[2]
 
 
+@pytest.mark.parametrize("men", [storm.LONG, 14, 35, 60])
+def test_a_troop_from_one_tile_is_never_longer_than_so_many_tiles(men):
+    """However many they are; and there are about as many of them on each of its tiles."""
+    at = at_him().in_file([0] * men)
+    assert sorted(at, reverse=True) == at and set(at) == set(range(0, -storm.LONG, -1))
+    many = [at.count(tile) for tile in set(at)]
+    assert max(many) - min(many) <= 1
+
+
+def test_who_is_far_behind_makes_a_troop_of_his_own():
+    """Twenty from one tile and twenty others from a tile far behind it: each half is as long as it would be alone. Those who are only
+    a few tiles behind are one troop with the first ones."""
+    castle, far = at_him(), 3 * storm.LONG
+    alone = castle.in_file([0] * 20)
+    assert castle.in_file([0] * 20 + [-far] * 20) == alone + [at - far for at in alone]
+    near = castle.in_file([0] * 20 + [-2] * 20)
+    assert min(near) > min(alone) - 2 - storm.LONG // 2 and len(set(near[:20])) < len(set(alone))
+
+
+def test_a_troop_that_comes_in_two_halves_loses_more():
+    """In the replay of the storms of 27.12.2026 every 100 ticks which half of them came later cost two men more."""
+    castle = at_him([0, *[10] * 10], [(9, SWORDSMAN)] * 10)
+    halves = ([(0, FULL)] * 20 + [(-late, FULL)] * 20 for late in (0, 6, 12, 25))
+    lost = [castle.played(men)[2] / FULL for men in halves]
+    assert lost == sorted(lost) and lost[-1] > 1.5 * lost[0]
+
+
 def test_the_fire_costs_the_troop_the_same_from_as_many_men_as_shooters_on_and_fewer_of_them_less():
     seen = at_him([0, *[2] * 9, 0], goal=9 * HIS)  # two shooters, nine tiles, nobody at the end
     alone = at_him(goal=9 * HIS)
@@ -99,7 +129,7 @@ def test_the_fire_costs_the_troop_the_same_from_as_many_men_as_shooters_on_and_f
         strong = [(0, 100 * FULL)] * men  # nobody falls
         costs = seen.played(strong)[2] - alone.played(strong)[2]
         # from when the first of them comes into their sight until the last one leaves it; one alone draws less
-        assert 7 + men <= costs / (storm.STEP * 2 * ONE) <= 8 + men
+        assert 7 + storm.LONG <= costs / (storm.STEP * 2 * ONE) <= 8 + storm.LONG
     # both of them at one man: each takes 2 ** -0.4 of that. He has health for the way in
     rich = [(0, 100 * FULL)]
     costs = seen.played(rich)[2] - alone.played(rich)[2]

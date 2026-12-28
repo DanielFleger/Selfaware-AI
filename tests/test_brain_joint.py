@@ -20,10 +20,11 @@ def home(men=10, **more):
     return joint.Home(**({"men": men, "at": THERE, "reaches": (HIS, OTHER)} | more))
 
 
-def look(his=12, **more):
-    """A lord with so many spearmen beside him, whose fall is worth more to her than all of his houses."""
+def look(his=12, archers=0, **more):
+    """A lord with so many spearmen and archers beside him, whose fall is worth more to her than all of his houses."""
     more = {"stake": 2000, "means": NOBODY_COMES, "homes": {SECOND: home()}} | more
-    return field.picture(foes=field.guard(his), **more)
+    foes = field.guard(his) | field.guard(archers, field.ARCHER, first=900)
+    return field.picture(foes=foes, **more)
 
 
 def storms(s, have=10, helpers=0, enemy=HIS):
@@ -89,7 +90,7 @@ def test_when_some_fall_in_the_meantime_they_are_ready_later_or_never():
 
 
 def test_a_lord_whom_neither_of_them_brings_down_falls_to_both():
-    s = look(his=60, homes={SECOND: home(13)})
+    s = look(his=60, archers=8, homes={SECOND: home(13)})
     for have in (12, 13):
         alone = aims.Aims().choose(s, have)
         assert not [aim for aim in (alone.now, alone.more) if aim and aim.what == "lord"]
@@ -175,10 +176,11 @@ def test_men_cost_every_place_what_they_would_bring_otherwise():
 
 
 def test_who_is_on_the_way_to_him_already_counts_but_brings_her_nothing():
-    alone, helped = storms(look(his=60))[-1][1], storms(look(his=60), helpers=30)[-1][1]
+    alone, helped = (storms(look(60, 8), helpers=number)[-1][1] for number in (0, 30))
     assert (alone.every, helped.every) == (20, 50) and helped.chance > alone.chance
-    enough = storms(look(his=4), helpers=60)
-    assert all(rate <= 0 for rate, _ in enough), "he falls without them"
+    # he falls without them, a step later at most
+    enough, first = storms(look(his=4), helpers=60), storms(look(his=4))[-1][0]
+    assert all(rate < 0.05 * first for rate, _ in enough)
 
 
 def test_whoever_is_on_the_way_already_need_not_be_raised():
@@ -189,6 +191,87 @@ def test_whoever_is_on_the_way_already_need_not_be_raised():
     )
     as_many = alone.keys() & helped.keys()
     assert as_many and {alone[men] - helped[men] for men in as_many} == {100}, "two in 50 ticks"
+
+
+def test_the_books_of_a_storm_hold_everybody_once(monkeypatch):
+    """Who is on the way to him already, who waits at a keep, who is raised until then and who comes after the others. What those on the
+    way would lose without the rest is not what this storm costs."""
+    rich, helpers, have = MEANS | {"gold": 9000}, 5, 12
+    s, reckons = look(60, 8, means=rich, homes={SECOND: home(13, at=WAY_OFF)}), aims.Aims()
+    troops, men, takes, raised = [], [], [], []
+    needs, expect, castle, missed, over = (
+        reckons.needs,
+        reckons.expect,
+        reckons.castle,
+        aims.missed,
+        aims.over,
+    )
+
+    def from_here(*args, **more):
+        found = needs(*args, **more)
+        for book in (troops, men, takes, raised):
+            book.clear()
+        return found
+
+    def expects(there, troop, *rest, **more):
+        troops.append((len(troop), *expect(there, troop, *rest, **more)[2:]))
+        return expect(there, troop, *rest, **more)
+
+    def castles(s, enemy, entry, then, more=0.0, **rest):
+        raised.append(more)
+        return castle(s, enemy, entry, then, more, **rest)
+
+    reckons.needs, reckons.expect, reckons.castle = from_here, expects, castles
+    monkeypatch.setattr(aims, "missed", lambda *args: men.append(args[2]) or missed(*args))
+    monkeypatch.setattr(aims, "over", lambda *args: takes.append(args[1:3]) or over(*args))
+    found = [aim for _, aim in joint.storms(aims, reckons, s, HIS, have, helpers)]
+    assert len(found) > 3 and any(aim.waits for aim in found)
+    for n, aim in enumerate(found):
+        (all_, lost, ticks), (few, falls, alone) = troops[2 * n : 2 * n + 2]
+        assert (all_, few) == (aim.every, helpers) == tuple(men[2 * n : 2 * n + 2])
+        assert takes[2 * n] == (aim.waits, aim.work)
+        assert takes[2 * n + 1] == (0, pytest.approx(aim.work - ticks + alone))
+        part = aim.men / (aim.every - helpers)
+        assert aim.lost == pytest.approx(max(0.0, lost - falls) * part)
+        assert raised[n] == aim.men - have
+
+
+def test_with_so_many_as_it_takes_and_a_few_more_whoever_of_them_is_on_the_way():
+    rich = MEANS | {"gold": 9000}
+    s, reckons = look(his=60, means=rich, homes={SECOND: home(5, means=rich)}), aims.Aims()
+    needs, asked = reckons.needs, []
+    reckons.needs = lambda *args: asked.append(needs(*args)) or asked[-1]
+    alone, helped = (
+        {aim.every for _, aim in joint.storms(aims, reckons, s, HIS, 5, number)}
+        for number in (0, 4)
+    )
+    for number in asked[0]:
+        for those, there in ((alone, 10), (helped, 14)):  # two in 50 ticks: it may be one more
+            assert number <= there or {number, number + 1} & those, number
+    assert max(alone) > asked[0][-1] and max(helped) == max(alone)
+    # nobody knows how many it takes: then there is none
+    reckons.needs = lambda *args: ()
+    assert joint.storms(aims, reckons, s, HIS, 5, 0) == []
+
+
+def test_who_is_there_already_holds_up_no_work():
+    def gold(**means):
+        poor = MEANS | {"gold": 0, "income": 0.0, "jobs": 0.5} | means
+        found = storms(look(homes={SECOND: home(10, means=poor)}))
+        return next(aim.gold for _, aim in found if not aim.waits)
+
+    assert gold(idle=-10) == gold(idle=10)
+
+
+def test_what_her_places_earn_says_how_soon_the_fallen_are_replaced():
+    """There is another lord to go at after this one."""
+
+    def rate(income):
+        means = NOBODY_COMES | {"income": income, "arrivals": 50.0}
+        s = field.both(foes=field.guard(12), stake=2000, means=means, homes={SECOND: home()})
+        return storms(s)[0][0]
+
+    assert rate(0.05) < rate(0.5)
 
 
 @pytest.mark.parametrize(

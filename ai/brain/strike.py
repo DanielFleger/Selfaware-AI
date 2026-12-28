@@ -384,7 +384,6 @@ class Press:
         # the gold for a tick, until he has fallen and she is as strong again as before (Strikes._over)
         self.brings = 0.0
         self.went = set()  # every one of hers who has gone at him in it, whoever came later, too
-        self.many = 0.0  # so many men in full health were at him, or went at him, at most
         self.runs = False  # whether they have left it
         self.until = math.inf  # when nobody has come to him by then they do not get at him
         # the way from where they gathered as she has planned it - on that they walk, up to the first wall -, the number of its last
@@ -1891,8 +1890,7 @@ class Strikes:
         if not (press.runs or at_once or self._now(s, squad, troop, pace)):
             return None
         castle = self.aims.castle(s, squad.enemy, press.entry, tick, pace=pace)
-        began = max(press.many, sum(left for _, left in troop) / FULL)
-        brings = self.aims.expect(castle, troop, press.worth, press.runs, began=began)
+        brings = self.aims.expect(castle, troop, press.worth)
         press.chance = brings[1]
         leaves = castle.leaving(troop) / FULL
         stay = sum(left for _, left in troop) / FULL - leaves
@@ -1901,7 +1899,6 @@ class Strikes:
         anew = aims.again(self._means(s), gone) + self._anew(s, squad.enemy, stay)
         if self._over(s, squad.enemy, brings, troop) >= anew:
             return self._break_off(s, squad, stands=(castle, troop))
-        press.many = began
         if not press.runs:
             press.runs = True
             press.castle, press.men = castle, troop

@@ -14,7 +14,7 @@ everything her men could do next becomes one number: the gold it brings for the 
                gold
   over         the time until it is done: until she has the men (wait), until they are there, and the storm or the waves
 
-Nobody knows before how a storm goes. So it is played five times, from good luck to bad (LUCK for who stands before him, PLANNED for
+Nobody knows before how a storm goes. So it is played five times, from good luck to bad (LUCK for who stands before him, ON_THE_WAY for
 who has yet to get there). He falls about as likely as the last case says in which he does and the first one in which he does not
 (likely), and what it costs is the mean of the five. That answers what rules of ours used to say:
 
@@ -62,43 +62,24 @@ ways = _beside("ways")
 ASSASSIN, LORD, FULL, GOLD = assassin.ASSASSIN, assassin.LORD, assassin.FULL, assassin.GOLD
 FIGHT = assassin.FIGHT
 
-# So many times the losses she reckons did the storms cost, from good luck to bad: who stands 1.2 times of them and still fells his
-# lord does it in 10 of 100 cases, with the next ones in 30, 50, 70 and 90. source: storms played in the game itself. In 77 trials
-# at one saved castle (belege/2026-12-27_klicken/eichung_v2.txt) they cost 0.94, 1.05, 1.31, 1.46 and 1.74 times as much. These
-# numbers are those of twelve storms since her men strike every 8 ticks (hands.Press): 1.00, 1.06, 1.38 and 2.07 in the probes 24 and
-# 25 by her own record, 1.08 to 1.88 in eight trials at a Wolf and a Saladin (belege/2026-12-27_klettern/ergebnisse,
-# k75_vorhersage_gegen_echte_stuerme.txt). Twelve are few, but the next three, in probe 36, change little: with 0.82, 1.15 and 2.62
-# it is 1.02, 1.15, 1.19, 1.41 and 1.99. Seven storms before them, probes 21 to 23, had cost 1.83 times as much in the middle
-# (belege/2026-12-27_klicken/eichung_partie.txt); with the trials' numbers times 1.35 she never went at a strong lord early, and in 32
-# matches against two Snakes played anew the first lord fell 290 ticks later than with these (give or take 85; k76_schlangen.txt)
-LUCK = (1.05, 1.15, 1.2, 1.4, 1.9)
-# The same for what a storm that runs has still before it: then she sees who stands there. source: eichung_laufend.txt in the same
-# folder - 1,149 looks at the 92 trials. With the numbers used until then, 0.67 to 1.87, she said 19, 39, 59 and 80 of 100, and
-# he fell in 17, 37, 57 and 84
-RUNS = (0.76, 1.02, 1.21, 1.44, 1.81)
-# And the same for a plan: for a storm at a lord whose castle they are not at yet. On the way there some are shot at or turn aside,
-# the others come later, his castle has grown more than she had thought, and she leaves storms or never begins them. source: 44
-# plans of the team probes 20 to 56 (27.12.2026) - he fell to 1 of 9 who could bear up to 1.2 times the losses she reckoned with, to
-# 3 of 14 up to 1.6, to 7 of 11 up to 2.3 and to 8 of 10 beyond that (plan_ehrlich.py, plan_glueck.txt in the same folder). Until then
-# plans had the luck of storms that begin: ten times she sent 43 to 49 men at a Wolf or a Saladin, and he fell to three of them. She
-# kept 71 at home until they were together, four probes long, and he fell every time
-PLANNED = (1.05, 1.45, 1.82, 2.28, 3.16)
-# These three hold for so many men and fewer (FEW). The more of them go at him together, the better it goes for what she reckons: from
-# MANY men on it cost OF_MANY times as much. source: belege/2026-12-27_klicken/sturm_nach_groesse.txt (27.12.2026), 53 storms at a Wolf
-# or a Saladin in full health, team probes 32 to 63. Of those she carried through he fell in 5 of 7 with 30 to 44 men, and in 23 of 23
-# with 45 and more, however dark her reckoning was: at some looks it gave them no more than 0.85 to 1.2 times the losses they could
-# bear. All she had lost with so many she had left herself, or the match was over. Until then one luck held for all of them, and
-# the storms she had left counted as lost ones (the two storms of probe 64: 60 men at the Wolf, and he fell only 11,800 ticks later)
-FEW, MANY = 30, 50
-OF_MANY = (0.35, 0.55, 0.78, 0.98, 1.28)
-# So many times as much for a plan of many: some are shot at on the way or turn aside, and his castle has grown more than she thought.
-# source: own choice SAI 27.12.2026, not measured - what was measured for plans (PLANNED) has the storms in it that she left herself
+# So many times the losses she reckons did the storms cost, from good luck to bad: who can bear 0.94 times of them and still fells his
+# lord does it in half of the cases, with the others in 10, 30, 70 and 90 of 100. For a storm that begins and for the rest of one
+# that runs, for few men and for many: she reckons with each of them where he stands (storm.Storm.in_file). source: the 37 storms
+# of 27.12.2026 at a Wolf or a Saladin, belege/2026-12-27_klicken/kolonne/einzeln_neu_storm.txt: 0.56, 0.80, 0.93, 1.20 and
+# 1.46, in the middle 0.81 at the Wolf and 0.97 at Saladin, and 0.81 to 0.99 however many of them stood together. At 447
+# looks at 49 storms under way (laufend_neu.txt) the rest cost 0.47, 0.75, 0.94, 1.20 and 1.72 times as much, and with the
+# numbers here he fell in 50 of 100 where she says 50 to 70, in 77 where she says 70 to 90 and in 98 where she says more.
+# Until 28.12.2026 every man had a tile of his own on the way, and his crossbowmen counted twice: the more men went together the
+# darker was what she reckoned, and three tables more made up for it (a storm that runs, a plan, many men)
+LUCK = (0.56, 0.8, 0.94, 1.2, 1.5)
+# So many times as much for a plan, for a lord whose castle they are not at yet: some are shot at on the way or turn aside, and his castle
+# has grown more than she thought. source: own choice SAI 27.12.2026, not measured. The 45 plans of 27.12.2026 say 1.2 to 3.5 where
+# this says 0.7 to 2.0 (plan_neu.txt in the same folder), but their men stormed one by one, and she left many of those herself
 ON_THE_WAY = 1.3
-# LUCK, RUNS and what she has learnt from her own storms (learn) belong to the reckoning they were measured with: storm.py and
-# volley.py. Whoever changes what these come to measures LUCK and RUNS anew and counts this up: lessons with another number say
-# nothing to her any more (run.py lessons), and tests/test_brain_aims.py holds the two files against it. 4 since 28.12.2026: until then
-# one of two places learnt after every storm both had won that the men of the other one had fallen (strike.Strikes._ends)
-RECKONING = 4
+# LUCK and what she has learnt from her own storms (learn) belong to the reckoning they were measured with: storm.py and
+# volley.py. Whoever changes what these come to measures LUCK anew and counts this up: lessons with another number say
+# nothing to her any more (run.py lessons), and tests/test_brain_aims.py holds the two files against it. 5 since 28.12.2026
+RECKONING = 5
 STORM = 750  # source: belege/2026-12-26_raubzug/sturm3_tafel.txt - a storm takes 674 to 836 ticks from the last tile out of sight
 # What part of the assassins he can have waits at his keep, in the same five cases: nobody knows, so each is as likely
 HIDDEN = (0.0, 0.25, 0.5, 0.75, 1.0)
@@ -296,7 +277,7 @@ def missed(s, enemy, men, chance, lost):
 def over(means, waits, work, chance, lost):
     """In how many ticks his lord has fallen and she is as strong again as before, when she goes at him until he falls: in `waits` ticks
     her men are there, one go takes `work`, brings him down with `chance` and costs `lost` men, who are raised anew.
-    Until 27.12.2026 a storm was the gold he brings less the gold the men cost who fall, for its time. With an honest chance (PLANNED)
+    Until 27.12.2026 a storm was the gold he brings less the gold the men cost who fall, for its time. With an honest chance
     that was next to nothing for a Wolf or a Saladin, and she saved up until tick 10,246 (team probe 58); with him three times as
     dear she went with 44 men at tick 3,555, and at the next lord 8,656 ticks after he had fallen (59). Both places together with all
     the gold they start with, 71 or 72 men at ticks 3,256 to 3,660: he fell by 7,839 in four of four matches (53, 54, 55, 57)."""
@@ -478,27 +459,9 @@ class Aims:
         return [cases[int((2 * n + 1) * len(cases) / 10)] for n in range(5)]
 
     @property
-    def runs(self):
-        """The same for the rest of a storm that is under way (RUNS). What she has learnt is how whole storms went: that moves the
-        middle of them, and by how much the rest of one goes by luck stays as it was measured."""
-        return self.moved(RUNS)
-
-    @property
     def planned(self):
-        """The same for a storm whose men are not at his castle yet (PLANNED)."""
-        return self.moved(PLANNED)
-
-    def moved(self, cases):
-        moved = self.luck[2] / LUCK[2]
-        return [case * moved for case in cases]
-
-    def cases(self, men, runs=False, planned=False):
-        """The five cases for a storm of so many men (in full health): of one that begins, one that `runs`, or one that is only
-        `planned`. Between FEW and MANY men they lie between those of few and those of many."""
-        few = self.runs if runs else self.planned if planned else self.luck
-        many = self.moved([ON_THE_WAY * case for case in OF_MANY] if planned else OF_MANY)
-        part = of_many(men)
-        return [one + part * (other - one) for one, other in zip(few, many, strict=True)]
+        """The same for a storm whose men are not at his castle yet (ON_THE_WAY)."""
+        return [ON_THE_WAY * case for case in self.luck]
 
     def stopped(self, s, enemy):
         """The worth of the soldiers who do not come to him any more already: she has seen a house of raid.RECRUITS at his castle, and
@@ -748,13 +711,12 @@ class Aims:
         there = 0 if near else max(0, his.home - shown)
         return max(0, min(there + more, his.most - shown))
 
-    def expect(self, castle, men, worth, runs=False, planned=False, began=0):
+    def expect(self, castle, men, worth, planned=False):
         """(the gold it brings, how likely his lord falls, how many men it costs, the ticks it takes) when these men go in, or go on
-        with a storm that `runs`, or when they are not even at his castle yet (`planned`): the mean of good luck and bad. `men`: as
-        for Storm.played. `began`: with so many it began, when it runs."""
+        with a storm, or when they are not even at his castle yet (`planned`): the mean of good luck and bad. `men`: as for
+        Storm.played."""
         found, ends, health = [], [], max(1.0, sum(his for _, his in men))
-        cases = self.cases(max(began, health / FULL), runs, planned)
-        for fear, share in zip(cases, HIDDEN, strict=True):
+        for fear, share in zip(self.planned if planned else self.luck, HIDDEN, strict=True):
             left, ticks, lost = castle.played(men, fear, share)
             ends.append((health - lost) / health if left <= 0 else -left / castle.goal)
             found.append((lost, ticks))
@@ -765,13 +727,9 @@ class Aims:
     def needs(self, castle, enemy):
         """How many men she plans with for his lord at this castle, from good luck to bad (`planned`), as far as any number she asks
         about is enough. From one look to the next it is much the same: she begins with what it was (Storm.needed)."""
-        found, few, many = [], self.cases(0, planned=True), self.cases(MANY, planned=True)
-        for case, (one, other, share) in enumerate(zip(few, many, HIDDEN, strict=True)):
+        found = []
+        for case, (fear, share) in enumerate(zip(self.planned, HIDDEN, strict=True)):
             least, guess = found[-1] if found else 1, self.took.get((enemy, case), 0)
-
-            def fear(men, one=one, other=other):
-                return one + of_many(men) * (other - one)
-
             men = castle.needed(fear, share=share, least=least, guess=guess)
             self.took[enemy, case] = men or storm.MOST
             if men is None:
@@ -1011,7 +969,7 @@ class Aims:
         if not found:
             return None
         luck = round(sum(found) / len(found), 2)
-        self.learnt.append(as_of_few(luck, men))
+        self.learnt.append(luck)
         return luck
 
     def ended(self, castle, troop, lost):
@@ -1019,21 +977,8 @@ class Aims:
         played on from how it stands with the luck in the middle. She breaks off the ones that go badly. As long as she
         learnt nothing from these, what she had learnt was luckier than it is: her losses were 1.26 times those reckoned in
         the middle of what she kept, and 1.40 times when she left none (the thirteenth checker, 27.12.2026)."""
-        fear = self.cases(sum(left for _, left in troop) / FULL, runs=True)[2]
-        left, _, costs = castle.played(troop, fear, HIDDEN[2])
+        left, _, costs = castle.played(troop, self.luck[2], HIDDEN[2])
         return max(0.0, left), lost + costs
-
-
-def of_many(men):
-    """How far so many men are on the way from FEW to MANY, from 0 to 1."""
-    return min(1.0, max(0.0, (men - FEW) / (MANY - FEW)))
-
-
-def as_of_few(luck, men):
-    """What a storm of these men (Storm.played) that cost so many times the losses she had reckoned tells about one of few men: that one
-    of many costs less is known already (OF_MANY)."""
-    part = of_many(sum(left for _, left in men) / FULL)
-    return round(luck * LUCK[2] / (LUCK[2] + part * (OF_MANY[2] - LUCK[2])), 2)
 
 
 SPEARMAN = 24  # source: ai/brain/situation.py, the unit table - who most of a computer player's fighters are

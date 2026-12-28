@@ -193,6 +193,23 @@ def test_the_shooters_shoot_while_they_fight_too_but_not_where_nobody_sees_them(
     assert hunts({1: (SWORDSMAN, 60)}, line=Line(60, farther))[0].lost == quiet.lost
 
 
+def test_who_falls_shoots_on_the_way_in_only_and_nobody_hits_whom_he_does_not_see():
+    """Two archers stand on one tile, one of them is hunted. The first tile of the way in is the one they gather on."""
+    line, there = Line(hides=10, shooters={1: (40, 0), 2: (40, 0)}), (40, 0)
+    entry = [(8, 0), (10, 0), (12, 0), (14, 0)]
+    _, _, others, seen, back, _ = hunt._ground(
+        line, {1: there}, {1: ARCHER}, entry, there, [1], {1}
+    )
+    assert set(others) == {2}
+    assert [set(one) for one in seen] == [{1, 2}] * 2 and [set(one) for one in back] == [{2}] * 2
+
+
+def test_who_has_nothing_left_when_he_comes_to_the_fight_has_lost_it():
+    sees = {nr: (ARCHER, 8) for nr in range(3)}
+    fire = PACE * volley.alone(sees, 1)
+    assert hunt._reckoned({SPEARMAN: 1}, 50, {}, [sees], [], 0.0, fire, (1.0,)) is None
+
+
 def test_who_falls_on_the_way_there_fights_nobody():
     # the fire on the way takes one man three times over
     line = Line(shooters={80 + n: (62, 0) for n in range(6)})

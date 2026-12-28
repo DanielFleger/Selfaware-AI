@@ -4902,13 +4902,13 @@ def test_a_hunt_for_soldiers_who_stand_away_is_said_and_noted_once():
     for tick in (2000, 2010):
         p.step(scene(tick, world, monks(1) + there + [*strays, (90, 1, 72, *strays[0][3:])]))
     assert [text for text in said if "Soldaten von Platz 1 los" in text] == [
-        "Takt 2000: 3 Meuchelmörder gehen zusammen auf 3 Soldaten von Platz 1 los, die abseits stehen: Lanzenträger (2 mal), "
-        "Schleuderer. Die haben ihn 68 Gold gekostet, und ohne sie hat es ihr Sturm auf seinen Lord leichter. Die anderen 3 "
+        "Takt 2000: 2 Meuchelmörder gehen zusammen auf 3 Soldaten von Platz 1 los, die abseits stehen: Lanzenträger (2 mal), "
+        "Schleuderer. Die haben ihn 68 Gold gekostet, und ohne sie hat es ihr Sturm auf seinen Lord leichter. Die anderen 4 "
         "warten solange zusammen."
     ]
     (noted,) = [event for event in notes.of("event") if event["name"] == "strike_hunt"]
     assert (noted["against"], noted["worth"]) == (1, 2 * 28 + 12) and 0 < noted["gold"] < 68
-    assert noted["goals"] == [[80, 24], [81, 24], [90, 72]] and len(noted["units"]) == 3
+    assert noted["goals"] == [[80, 24], [81, 24], [90, 72]] and len(noted["units"]) == 2
     assert noted["fall"] >= 0 and noted["ticks"] > 0
     # she says it once, not again with each of their orders
     assert not [text for text in said if "strike_hunts" in text]

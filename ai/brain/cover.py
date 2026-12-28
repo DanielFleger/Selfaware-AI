@@ -50,10 +50,11 @@ STEPS = [tuple(off for off, _ in look) for look in ways.LOOK]
 
 # How far a shooter shoots and what he takes off a man in his line in a tick. source: shc-lexicon unit_ranges.json, base game
 REACH = {22: 54, 23: 54, 70: 54, 74: 54, 72: 22, 76: 11}
-TAKES = {22: 2.1, 70: 2.1, 72: 8.4, 23: 6.0, 74: 3.5, 76: 37.0}
-# source: belege/2026-12-26_raubzug/sicht_auswerten.txt for archers (22, 70) and slingers (72): the best fit over all troops
-# of seven matches. No crossbowman, horse archer or fire thrower was among them: these are the archers' number times what
-# they take against an archer when they shoot all the time (sight_terrain_rules.json) - a guess, not measured
+TAKES = {22: 2.1, 70: 3.0, 72: 8.4, 23: 2.8, 74: 3.5, 76: 37.0}
+# source: belege/2026-12-26_raubzug/sicht_auswerten.txt for archers (22) and slingers (72): the best fit over all troops
+# of seven matches. The Arab archer (70) and the crossbowman (23) are so many times that, volley.HARDER. No horse archer and no
+# fire thrower was among them: these are the archers' number times what they take against an archer when they shoot all the
+# time (sight_terrain_rules.json) - a guess, not measured
 FAR = tuple(most for most, _ in volley.RATES[volley.ARCHER])  # the stretches of Scene.marks
 
 # The game's line of sight. source: arrowShootingRelated 0x00404A10, computeLineOfSightDistance 0x00402E20, returnSomeHeight

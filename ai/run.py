@@ -3742,8 +3742,7 @@ class Player:
                         ("%.1f" % press.luck).replace(".", ","),
                     )
                 )
-                luck = army.strike.aims.as_of_few(press.luck, press.men)
-                lesson = {"game": self.game_key, "tick": tick, "storm": luck}
+                lesson = {"game": self.game_key, "tick": tick, "storm": press.luck}
                 lesson["reckoning"] = army.strike.aims.RECKONING
                 remember(self.experience, lesson)
             self.say("Takt %d: %s" % (tick, line))

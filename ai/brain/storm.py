@@ -29,7 +29,7 @@ What is NOT here: whom he recruits while they come (aims.py reckons with a castl
 import importlib.util
 import math
 import os
-from bisect import bisect_left, insort
+from bisect import bisect_left, bisect_right, insort
 
 
 def _beside(name):
@@ -60,6 +60,11 @@ GROUP = 2
 # So many of them stand on one tile, and an arrow hits the first on its tile: of three men two are not hit. source: own choice SAI
 # 27.12.2026, from treffer_im_stapel.txt and the photo of the 13 assassins of probe 17 in one block
 STACK = 3
+# So many tiles long is a troop that sets out from one tile, however many they are. source: 27.12.2026 - fourteen men were spread over 7
+# to 11 tiles (belege/2026-12-27_klicken/lauf_streuung.py), and in probe 57 thirty-five over 8 to 11, session WEG. Until 28.12.2026
+# nobody could stand on another one's tile here: 47 men were 47 tiles long before they had set off, so she did not see
+# whether they stood together or not (verspaetet_67.txt in the same folder)
+LONG = 10
 # More than there are ever men in one storm: a tile on the way counts for so many of their numbers (_played, _shot). source: own
 # choice WEG 27.12.2026, it changes nothing in what she finds
 TILE = 1 << 12
@@ -286,15 +291,18 @@ class Storm:
         return taken
 
     def in_file(self, steps):
-        """The step each of these men is at when they go one behind the other: of those who are not with him yet no two are on one tile.
-        READ in the game's code (setMoveDelayForUnitsOnSameTiles 0x0052F260): of men on one tile the n-th loses n / 2 + 1 ticks with
-        every eighth of a tile, until each has one of his own; and the game leads all of them along the same row of tiles.
-        Measured on 27.12.2026: fourteen men who set out from one tile were spread over 7 to 11 tiles (lauf_streuung.py)."""
-        end, found, before = len(self.sees) - 1, [0] * len(steps), math.inf
+        """The step each of these men is at when they go one behind the other. READ in the game's code (setMoveDelayForUnitsOnSameTiles
+        0x0052F260): of men on one tile the n-th loses n / 2 + 1 ticks with every eighth of a tile, and the game leads all of them
+        along the same row of tiles. So those who are less than LONG tiles from each other make one troop of that length; a
+        few of them have a tile each. Whoever is farther behind than that comes later, and by himself."""
+        end, found, last = len(self.sees) - 1, [0] * len(steps), math.inf
+        walk = sorted(step for step in steps if step < end)
         for man in sorted(range(len(steps)), key=lambda man: -steps[man]):
-            found[man] = min(steps[man], end)
-            if steps[man] < end:
-                before = found[man] = min(steps[man], before - 1)
+            step = found[man] = min(steps[man], end)
+            if step < end:
+                near = bisect_left(walk, step + LONG) - bisect_right(walk, step - LONG)
+                last = min(step, last - min(1.0, LONG / near))
+                found[man] = math.ceil(round(last, 6))  # a sixth taken off six times is one
         return found
 
     def _to_them(self, here, others):
@@ -323,16 +331,14 @@ class Storm:
         return self.played(self.fresh(men), fear, share)[0] <= 0
 
     def needed(self, fear=1.0, most=MOST, share=0.0, least=1, guess=0):
-        """The fewest men in full health with whom he falls, None when not even `most` do. `fear`: a number, or what tells it for so many
-        men - no more of it for more of them. `least`: with fewer he does not, as one knows from better luck. `guess`: where she
-        begins to look, say with what it took before: it changes how many storms are played, and not what comes out, for he
-        falls to more men whenever he falls to fewer."""
+        """The fewest men in full health with whom he falls, None when not even `most` do. `least`: with fewer he does not, as one knows
+        from better luck. `guess`: where she begins to look, say with what it took before: it changes how many storms are
+        played, and not what comes out, for he falls to more men whenever he falls to fewer."""
         if self.stuck:
             return None
-        feared = fear if callable(fear) else lambda _men: fear
         low, high, men, more, tried = least - 1, most + 1, min(max(least, guess), most), 1, set()
         while high - low > 1:
-            falls = self.falls(men, feared(men), share)
+            falls = self.falls(men, fear, share)
             low, high = (low, men) if falls else (men, high)
             tried.add(falls)
             if len(tried) == 2:  # between one with whom he stands and one with whom he falls

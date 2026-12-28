@@ -2167,13 +2167,6 @@ def test_a_storm_those_of_another_place_stayed_out_of_teaches_her_nothing():
     assert strikes.storms[-1][:2] == (HIS, "fails") and strikes.storms[-1][3].luck is None
 
 
-def test_whether_a_storm_goes_on_is_reckoned_with_the_luck_of_storms_that_run(monkeypatch):
-    # with so much bad luck nobody would go on - and those who have not begun do not reckon with it
-    monkeypatch.setattr(strike.aims, "RUNS", (60.0,) * 5)
-    strikes, ended, _orders = helped(ring(16, OUT), 0)
-    assert [how for _enemy, how, *_rest in ended] == ["breaks_off"]
-
-
 def test_once_they_go_in_all_of_them_have_the_order_to_attack_him_whoever_comes_at_them():
     # who has it fights whoever catches him and goes on by himself; who is told to walk would stand there afterwards
     # (nach_dem_kampf_lord.txt)
@@ -2839,7 +2832,9 @@ def test_she_reckons_anew_as_soon_as_the_first_of_her_places_names_another_lord(
 
 def test_two_places_go_at_one_lord_together_whom_neither_would_go_at_alone():
     x, y = LORD_AT
-    foes = {500 + n: (SPEARMAN, (x - 3 + n % 6, y + 2 + n // 6)) for n in range(90)}
+    beside = [(x - 3 + n % 6, y + 2 + n // 6) for n in range(90)]
+    foes = {500 + n: (SPEARMAN, at) for n, at in enumerate(beside)}
+    foes |= {900 + n: (ARCHER, at) for n, at in enumerate(beside[:10])}
     more = dict(means=NOBODY_COMES, stake=9000, enemy_lords={HIS: HIS_LORD})
     more["enemies"] = [HIS, OTHER]  # at the last lord either of them would go by itself
 
@@ -3668,13 +3663,15 @@ def test_whom_she_raises_at_home_for_his_lord_counts_for_the_later_storm():
         reckon = strikes.aims.castle
 
         def castle(s, his, entry, tick, more=0, but=(), pace=0, _reckon=reckon, _begins=begins):
-            _begins.append(tick - s["tick"])
+            _begins.append((entry, tick - s["tick"]))
             return _reckon(s, his, entry, tick, more, but, pace)
 
         strikes.aims.castle = castle
-        _press, asked, _rate = later(strikes, men, calm)
+        press, asked, _rate = later(strikes, men, calm)
         assert asked == numbers
-        assert begins[-len(numbers) :] == [200.0, 700.0 + walk][: len(numbers)]
+        # on this way in: what she reckons for her keep in between leads over another one
+        begun = [ticks for entry, ticks in begins if entry is press.entry]
+        assert begun[-len(numbers) :] == [200.0, 700.0 + walk][: len(numbers)]
 
 
 def test_with_some_of_his_soldiers_gone_a_storm_may_do_without_anybody_more():
