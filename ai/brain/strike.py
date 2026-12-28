@@ -1292,19 +1292,22 @@ class Strikes:
 
     def _comers(self, s, enemy, units, every):
         """(How many go at this lord, the tiles from where they come): these, her other squads out against him, those of her other places
-        at his castle, and who waits for this storm somewhere else (joint.with_her). Those near to each other come from one tile."""
+        at his castle, and who waits for this storm somewhere else (joint.with_her). Those near to each other come from one tile, and
+        the tile from which most of them come is the first."""
         positions, mates = s["positions"], self._mates(s, enemy)
-        groups = [units, *(squad.units for squad in self.squads if squad.enemy == enemy)]
-        found = [tuple(positions[raid.middle_of(those, positions)]) for those in groups if those]
-        found += [tuple(tile) for tile, _ in mates]
+        squads = [squad.units for squad in self.squads if squad.enemy == enemy]
+        groups = [those for those in (units, *squads) if those]
+        found = [(tuple(positions[raid.middle_of(its, positions)]), len(its)) for its in groups]
+        found += [(tuple(tile), 1) for tile, _ in mates]
         others = [home for home in joint.with_her(s, enemy) if every and home.men >= 1]
-        found += [tuple(home.at) for home in others]
-        starts = []
-        for tile in found:
-            if all(apart(tile, other) > THERE for other in starts):
-                starts.append(tile)
+        found += [(tuple(home.at), home.men) for home in others]
+        starts = {}
+        for tile, men in found:
+            near = next((other for other in starts if apart(tile, other) <= THERE), tile)
+            starts[near] = starts.get(near, 0) + men
         there = {nr for those in groups for nr in those}
-        return round(len(there) + len(mates) + sum(home.men for home in others)), starts[:COMERS]
+        number = round(len(there) + len(mates) + sum(home.men for home in others))
+        return number, sorted(starts, key=lambda tile: -starts[tile])[:COMERS]
 
     def _route(self, s, units, enemy, aim=None):
         """The stations on the way to the tile where they gather, and its tiles: the one on which all of hers gather who go at his lord
@@ -1983,9 +1986,8 @@ class Strikes:
         if press.runs and (how == "fails" or (how == "wins" and press.beside) or stands):
             left = FULL * strength(squad.units, s.get("health", {}))
             mates = self._crews(s, squad.enemy)
-            if (
-                how == "wins"
-            ):  # the men of a place that has seen it before this one count as at the last look
+            if how == "wins":
+                # a place that has seen it before this one has nobody at call there any more: its men count as at the last look
                 mates = {**press.mates, **{place: its for place, its in mates.items() if its}}
             left += sum(mates.values())
             lost = max(0.0, sum(his for _, his in press.men) - left)

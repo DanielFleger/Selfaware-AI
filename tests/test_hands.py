@@ -631,6 +631,27 @@ def test_who_walks_stops_before_he_storms_and_all_of_them_hear_it_together():
     assert asked[2:] == [["angriff"] * 4]
 
 
+def test_an_order_nobody_has_to_stop_for_does_not_wait_for_the_others():
+    """Two men at her keep were to strike somebody there and heard it 20 ticks later, because six others were stopped first
+    (repro9_everybody_waits.py in belege/2026-12-27_klicken/pruefer14)."""
+    sent, many, to = [], list(range(30, 37)), (140, 284)
+    men = {36: {hands.WALKS: 2, hands.STATE: 101}}
+    h = hands.Hands(way_test(set(), sent, None, men), 2)
+    orders = [(many, "storm", 116), ([51, 52], "unit", 9), ([53], "run", to), ([54], "walk", to)]
+    assert [told[0] for told in h.order(orders)] == ["queued"] * 4 and h.stopped[0] == [36]
+    went = [c.get("halten") or c.get("angriff") for c in sent]
+    went = [(c.get("nr") or c["einheiten"], c.get("halt", False)) for c in went if c]
+    assert went == [
+        ([53], False),
+        ([51, 52], False),
+        ([54], False),
+        ([36], True),
+        # he belongs to the second part of his order: the first one waits with him, for they set off together
+        (many[:5], False),
+        (many[5:], False),
+    ]
+
+
 def test_whom_she_stopped_is_said_for_the_order_it_was_and_not_for_the_next_one():
     # her starter notes it down after every order (run.py)
     men = {30: {hands.WALKS: 2, hands.STATE: 101}}

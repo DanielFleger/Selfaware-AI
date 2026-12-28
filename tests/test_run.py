@@ -3279,6 +3279,41 @@ def test_who_goes_at_a_lord_hears_it_standing_and_everybody_else_as_he_is():
     assert [o["target"] for o in orders(notes, "attack")] == [900, 701]
 
 
+def test_on_a_way_over_his_walls_nobody_stops_in_sight_of_who_guards_them():
+    p, *_ = seated()
+    asked, because = [], {"reason": "strike_lord", "place": 1}
+    p.hands.order = lambda told: (
+        asked.extend(told) or [run.hands.Told("queued", None, 1)] * len(told)
+    )
+    squad = run.army.strike.Squad([30, 31], 1, [HOME], 0)
+    p.council.strikes.squads, order = [squad], dict(verb="attack", mode="strike", target=900)
+    for storm, units, hears in (
+        (None, [30, 31], "storm"),
+        (types.SimpleNamespace(over=False), [30, 31], "storm"),
+        (types.SimpleNamespace(over=True), [30, 31], "unit"),
+        (types.SimpleNamespace(over=True), [30, 32], "storm"),  # one of them goes on foot
+    ):
+        squad.storm = storm
+        p.hand_on(40, [dict(order, units=units, because=because)], dict.fromkeys(units, HOME))
+        assert asked.pop()[:2] == (units, hears)
+
+
+def test_before_an_order_goes_out_her_quick_hand_lets_go_of_whom_it_is_for():
+    p, *_ = seated()
+    p.press, seen = run.hands.Press(None), []
+    goal, theirs = run.hands.Goal("unit", 900, True), p.slot + 1
+    p.press.out = {p.slot: {30: goal, 31: goal}, theirs: {40: goal}}
+    p.press.stays = {p.slot: {32: HOME}, theirs: {41: HOME}}
+    p.hands.order = lambda told: (
+        seen.append((dict(p.press.out), dict(p.press.stays)))
+        or [run.hands.Told("queued", HOME)] * len(told)
+    )
+    walk = dict(verb="move", mode="strike", units=[30], to=HOME)
+    walk["because"] = {"reason": "strike_waits", "place": 1}
+    p.hand_on(40, [walk], {30: HOME})
+    assert seen == [({p.slot: {31: goal}, theirs: {40: goal}}, {p.slot: {}, theirs: {41: HOME}})]
+
+
 def test_whom_she_stopped_before_an_order_stands_in_the_record():
     p, _said, notes, *_ = seated()
     at = (HOME[0] + 9, HOME[1])

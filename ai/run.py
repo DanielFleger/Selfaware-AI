@@ -4052,21 +4052,18 @@ class Player:
         order the game takes no tile for is taken back from the council, so that it comes again - but the game is asked
         again only when the first of its units is another one or stands elsewhere: the same question would get the same
         answer. When the bridge does not answer for all of them, all of them come again."""
-        go, over = [], {squad.enemy for squad in self.council.strikes.squads if squad.over}
+        go, storms = [], [squad for squad in self.council.strikes.squads if squad.storm]
+        climb = {nr for squad in storms if squad.storm.over for nr in squad.units}
         for order in orders:
             verb, units = order["verb"], order["units"]
             what, aim = (
                 WHAT.get(verb, "run" if order.get("runs") else "walk"),
                 order[army.AIM[verb]],
             )
-            # among his walls whoever walks stops first (hands.order), but not for a way over a wall: they climb it anyway, and he
-            # would stand in sight of who guards it
-            because = order["because"]
-            if (
-                because["reason"] == "strike_lord"
-                and because["place"] not in over
-                and verb == "attack"
-            ):
+            # among his walls whoever walks stops first (hands.order). Not on a way over them: he climbs either way, and would
+            # stand in sight of who guards them
+            at_him = verb == "attack" and order["because"]["reason"] == "strike_lord"
+            if at_him and not climb.issuperset(units):
                 what = "storm"
             first = (units[0], positions.get(units[0]))
             if what in hands.TO_A_TILE and self.no_way.get((verb, tuple(aim))) == first:

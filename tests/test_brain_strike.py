@@ -172,6 +172,11 @@ def at_call(men, at=OUT):
     return {HIS: [(at, strike.FULL)] * men}
 
 
+def crews(**men):
+    """The health these had together, place by place: p3=so many of place 3."""
+    return {int(name[1:]): number * strike.FULL for name, number in men.items()}
+
+
 # --- when they set off, and for what ---
 
 
@@ -2119,12 +2124,12 @@ def test_which_end_of_a_storm_teaches_her_something():
         strikes, asked = squad_at_work(men), []
         press = types.SimpleNamespace(
             **dict(runs=runs, beside=beside, men=[(0, full)] * 10, castle="castle", left=7000),
-            **dict(luck=None, mates=0.0),
+            **dict(luck=None, mates={}),
         )
         strikes.squads[0].storm = press
         strikes.aims.ended = lambda castle, troop, lost: ((castle, troop), lost)
         strikes.aims.learn = lambda *a, _asked=asked: _asked.append(a) or 1.5
-        s = picture(men, beside=at_call(others))
+        s = picture(men, crews={HIS: crews(p3=others)})
         strikes._ends(s, strikes.squads[0], how, stood)
         expected = told if stood is None else (told[:2], told[2])
         assert asked == ([("castle", press.men, *expected)] if told else []), (how, beside, others)
@@ -2135,14 +2140,21 @@ def test_the_men_of_the_other_place_have_not_fallen_because_it_saw_first_that_he
     """It takes its squad for a camp then, and nobody of it is at call at his castle any more. In 22 of 22 pairs of storms won by both
     places the one that looked later learnt from that how badly it had gone."""
     men, full = ring(6, OUT), strike.FULL
-    for others, how, lost in ((0, "wins", 1), (2, "wins", 2), (0, "fails", 4)):
+    for others, how, lost in (
+        (dict(p3=0), "wins", 1),
+        (dict(p3=2), "wins", 2),
+        (dict(p3=0), "fails", 4),
+        # of two other places one has seen it already, and one has not
+        (dict(p3=3, p4=0), "wins", 0),
+        ({}, "wins", 0),
+    ):
         strikes, asked = squad_at_work(men), []
         strikes.squads[0].storm = types.SimpleNamespace(
             **dict(runs=True, beside=2, men=[(0, full)] * 10, castle="castle", left=7000),
-            **dict(luck=None, mates=3 * full),
+            **dict(luck=None, mates=crews(p3=3) if len(others) == 1 else crews(p3=3, p4=1)),
         )
         strikes.aims.learn = lambda *a, _asked=asked: _asked.append(a) or 1.5
-        strikes._ends(picture(men, beside=at_call(others)), strikes.squads[0], how)
+        strikes._ends(picture(men, crews={HIS: crews(**others)}), strikes.squads[0], how)
         assert asked[0][3] == lost * full, (others, how)
 
 
@@ -2150,10 +2162,11 @@ def test_each_look_at_a_storm_counts_the_men_of_the_other_place():
     men = ring(8, OUT)
     strikes = squad_at_work(men)
     more = dict(foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD}, stake=3000)
-    strikes.decide(picture(men, beside=at_call(12), **more))
+    strikes.decide(picture(men, beside=at_call(12), crews={HIS: crews(p3=12)}, **more))
     assert strikes.squads[0].storm
-    strikes.decide(picture(men, beside=at_call(9), tick=LATE + 32, **more))
-    assert strikes.squads[0].storm.mates == 9 * strike.FULL
+    now = dict(beside=at_call(9), crews={HIS: crews(p3=5, p4=4)}, tick=LATE + 32)
+    strikes.decide(picture(men, **now, **more))
+    assert strikes.squads[0].storm.mates == crews(p3=5, p4=4)
 
 
 def test_a_storm_those_of_another_place_stayed_out_of_teaches_her_nothing():
@@ -2592,6 +2605,7 @@ def test_what_her_other_places_tell_her():
     s = strike.heard(fronts, 2)
     assert s["struck"] == {HIS: 10, OTHER: 1} and s["wounds"] == {HIS: 570}
     assert s["beside"] == {HIS: at_call(2)[HIS] + at_call(1, FAR)[HIS]} and s["opens"] == {HIS}
+    assert s["crews"] == {HIS: crews(p3=2, p6=1)}
     assert s["comes"] == {HIS: [(300, 2)]}
     assert s["homes"] == {3: strike.joint.Home(4, OUT)}
     assert s["camps"] == {3: (strike.joint.Home(6, FAR),)} and s["meetings"] == {3: {HIS: OUT}}
@@ -2707,6 +2721,51 @@ def test_where_there_is_no_such_tile_each_goes_its_own_way_and_she_looks_again_a
         strikes.decide(at_him(men, tick=tick))
         assert len(asked) == times and strikes.squads[0].gather == OUT
         assert strikes.squads[0].meeting is None and strikes.aims.meetings == {}
+
+
+def test_the_tile_from_which_most_of_them_come_is_named_first():
+    """Whoever cannot get there does not count (aims.Aims.meeting)."""
+    men, one, home = ring(3, (180, 200)), (243, 206), strike.joint.Home
+    strikes, _ = goes_at_him(men)
+    beside = {HIS: [(one, strike.FULL), ((200, 230), strike.FULL), ((201, 231), strike.FULL)]}
+    s = at_him(men, beside=beside, camps={3: (home(9, (240, 160), reaches=(HIS,)),)})
+    own, two = (180, 200), (200, 230)
+    assert strikes._comers(s, HIS, sorted(men), 0) == (6, [own, two, one])
+    assert strikes._comers(s, HIS, sorted(men), 15) == (15, [(240, 160), own, two, one])
+
+
+def test_where_slaves_open_his_castle_there_is_no_such_tile():
+    men = ring(6, (180, 200))
+    strikes, asked = goes_at_him(men)
+    strikes.sappers[HIS] = object()
+    assert strikes._meeting(at_him(men), HIS, list(men)) is None and asked == []
+
+
+def test_who_is_at_his_houses_goes_to_the_tile_another_place_has_named():
+    men, theirs = ring(6, (216, 196)), (228, 180)
+    for what, told in (("lord", {3: {OTHER: OUT}}), ("houses", {}), ("houses", {3: {HIS: theirs}})):
+        strikes, asked = goes_at_him(men)
+        squad = strikes.squads[0]
+        squad.inside, squad.aim = True, goes_for(what, 6)
+        strikes._gathers(at_him(men, meetings=told), squad)
+        known = told.get(3, {}).get(HIS)
+        assert squad.meeting == (known or (MEET if what == "lord" else None)), (what, told)
+        assert len(asked) == (what == "lord")
+
+
+def test_who_still_walks_hears_at_once_when_it_is_another_tile_and_who_has_it_is_not_told_again():
+    men, theirs = ring(6, (216, 196)), (228, 180)
+    strikes, _ = goes_at_him(men)
+    squad = strikes.squads[0]
+    squad.inside = True
+    for tile in (MEET, MEET, theirs):  # nobody is idle: all of them are still on their way
+        squad.meeting, sent = tile, []
+        strikes._send = lambda nr, goal, *_way, _sent=sent: (
+            _sent.append((nr, goal)) or strikes.goal.update({nr: goal})
+        )
+        heard = {goal for goal in strikes.goal.values()} != {("out", tile)}
+        strikes._rest(at_him(men), squad)
+        assert sent == ([(nr, ("out", tile)) for nr in men] if heard else [])
 
 
 def test_that_there_is_no_such_tile_for_one_lord_says_nothing_about_another():
@@ -3662,6 +3721,22 @@ def test_whom_a_wave_costs_her_does_not_make_his_lord_worth_more():
     press, asked, less = later(squad_at_work(men), men, dear)
     assert asked == [8]
     assert rate - less == pytest.approx(3 * assassin.COSTS / 300)
+
+
+def test_who_falls_while_they_wait_does_not_go_in_with_the_later_storm():
+    men, calm, comes = ring(9, OUT), strike.Wave({1: 2}, 300.0, 0.0, 200.0, {}), []
+    for worn in (0.0, strike.FULL / 400):  # a tick; the wave takes 200
+        strikes = squad_at_work(men)
+        strikes._worn, seen = lambda _enemy, _worn=worn: _worn, []
+        press, _asked, _rate = later(strikes, men, calm)
+        s = dict(picture(men, foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD}, stake=3000))
+        s["comes"] = {HIS: [(0, 2)]}
+        strikes.aims.expect = lambda _c, troop, _worth, _runs=False, _seen=seen: (
+            _seen.append([has for _, has in troop]) or (0.0, 1.0, 0.0, 100.0)
+        )
+        strikes._later(s, strikes.squads[0], calm, press, sorted(men))
+        comes.append(sum(seen[0][:9]))
+    assert comes == [9 * strike.FULL, 9 * strike.FULL / 2]
 
 
 def test_those_of_her_other_places_who_are_there_go_in_with_the_later_storm_too():

@@ -955,13 +955,14 @@ class Hands:
         if not go and not kept:
             return told
         first = self.in_the_middle(goes)
-        late = [not set(first).isdisjoint(c["angriff"]["einheiten"]) for c in go]
-        # the orders of whom nobody has to stop for go out at once, the others when those stand
-        for waits in (False, True):
-            if waits and first:
+        # an order one of its men has to stop for goes out as a whole when he stands: they set off together. All others at once
+        given = list(zip(whose, go, strict=True))
+        waits = {at for at, c in given if not set(first).isdisjoint(c["angriff"]["einheiten"])}
+        for late in (False, True):
+            if late and first:
                 self.halt(first)
-            part = [(at, c) for at, c, its in zip(whose, go, late, strict=True) if its == waits]
-            self._give(told, [] if waits else kept, part)
+            part = [(at, c) for at, c in given if (at in waits) == late]
+            self._give(told, [] if late else kept, part)
         return told
 
     def _give(self, told, kept, part):
@@ -1236,7 +1237,7 @@ class Press:
         everybody who is not the first on his tile is sent to a free one near it (UpdateAssassin 0x005744D0, moveToFreeTileNearby
         0x0054C610). By the bridge's order a man walks as somebody who has nothing to do: his row runs on under way, and he is sent
         aside at any time. In ten matches of 27.12.2026 that happened to 66 of 1,267 men she had just sent somewhere, and of two
-        who stood on one tile she had sent them to one was gone after 55 to 275 ticks (hinausgeworfen_weit.txt and entstacken.txt in
+        who stood on one tile she had sent them to one was gone after 55 to 275 ticks (hinausgeworfen_teile.txt and entstacken.txt in
         belege/2026-12-26_raubzug).
         So she tells him again as soon as he stands, as a human clicks again (docs/FAIRNESS.md, R1 and R5); a look and a step later he is
         back. Nothing is written into the game (R2). Who walks is let go to the end of his step or his way first: in the middle of a

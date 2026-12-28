@@ -543,22 +543,23 @@ class Aims:
     def meeting(self, s, enemy, starts, men):
         """The tile on which so many men gather who come from these tiles and go at this lord together, None when there is none: the one
         from which it costs them least until they are at him, the time until the last of them is there counted in. From there on
-        the game leads them, with one order for all: its own way in counts, and not only its length. Two tiles three steps apart
-        cost a troop 153,000 and 60,000 health on it (belege/2026-12-27_klicken/treffpunkt_probe.txt). Of tiles that are as good as
-        one another (SAME) it is the nearest to him.
+        the game leads them, with one order for all: its own way in counts, and not only its length. At one castle the fire on it
+        cost a troop 41,000 health from one of these tiles and 75,000 from another (belege/2026-12-27_klicken/treffpunkt_wahl.txt).
+        Of tiles that are as good as one another (SAME) it is the nearest to him.
 
         Until 27.12.2026 each place gathered on a tile of its own, and there within ten tiles of it. In 37 storms of that day the typical man
         stood on a tile with nobody to three others when he heard the order, and the men of two places came to the lord 125 ticks apart.
         Where at least three of four who ever came to him stood around him at once the storm cost 0.72 times what she had reckoned, and
-        where fewer than half did 1.16 times. Played anew with the same men from one tile 25 tiles before him he fell in 82 of 88
-        cases instead of 51, and 7 men were lost instead of 22 (belege/2026-12-27_klettern/daten/marsch, gesammelt_ende.txt)."""
+        where fewer than half did 1.16 times. Played anew from one tile 25 tiles before him, with 44 men on average instead of the 73
+        of the matches, he fell in 82 of 88 cases instead of 51, and 7 men were lost instead of 22 (belege/2026-12-27_klettern/daten/marsch,
+        gesammelt_ende.txt).
+
+        Whoever cannot come to where most of them are (`starts[0]`) does not count: he is shut in behind his walls since a storm that
+        was broken off. Until 28.12.2026 one such man left all the others without a tile, and she looked for another one 800 ticks
+        later at the earliest (repro6_one_man_shut_in.py in belege/2026-12-27_klicken/pruefer14)."""
         scene, lord = s["scene"](), s["lord_tiles"][enemy]
-        trees, tried, least, best = (
-            [self._from(scene, start) for start in starts],
-            [],
-            math.inf,
-            None,
-        )
+        most, tried, least, best = self._from(scene, starts[0]), [], math.inf, None
+        trees = [most, *(self._from(scene, at) for at in starts[1:] if most.cost(at) is not None)]
         beside = [tile for tile in scene.strikes_at(lord) if trees[0].cost(tile) is not None]
         end = min(beside, key=lambda tile: (trees[0].cost(tile), tile), default=None)
         for tile in gatherings(scene, trees, lord, end, men):

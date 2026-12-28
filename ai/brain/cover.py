@@ -524,9 +524,10 @@ class Scene:
         return not self.level[ways.cell(tile)]
 
     def quiet(self, tile):
-        """Whether an assassin who waits there fares hardly worse than out of sight: nobody is within 23 tiles of it. With his
-        soldiers 24 to 28 tiles off a waiting man lost 0.65 health a tick, farther off 0.48 and nearer than that 3.93 (27.12.2026,
-        warten_nach_naehe.txt in belege/2026-12-26_raubzug). A tile where they wait already is not left for less."""
+        """Whether an assassin who waits there fares hardly worse than out of sight: nobody is within 23 tiles of it. Who stood 28 to 30
+        tiles from the nearest of his soldiers lost 0.48 health a tick when none had been nearer in the 800 ticks before, 0.65 when
+        one had come up to 24 to 28 tiles, and 3.93 when one had come nearer than that (27.12.2026, warten_nach_naehe.txt in
+        belege/2026-12-26_raubzug). A tile where they wait already is not left for less."""
         return self.level[ways.cell(tile)] < CLOSE
 
     def sides(self, house):

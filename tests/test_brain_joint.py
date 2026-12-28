@@ -129,6 +129,42 @@ def test_who_comes_later_is_so_many_steps_behind_when_it_begins():
     assert joint.late(walks, men, 2000.0, 16) == {}
 
 
+def test_who_comes_later_strikes_later_and_that_costs_her_men():
+    s = look(his=30, archers=8, homes={SECOND: home(20)})
+    (_, soon), (_, together) = storms(s, have=20)
+    assert (soon.every, together.every) == (40, 40) and soon.work < together.work
+    assert soon.lost > together.lost + 1, "though his castle grows until all of them are there"
+
+
+def test_whoever_falls_with_the_last_lord_costs_nothing():
+    one = look(his=30, archers=8, homes={SECOND: home(20)})
+    two = dict(one, enemies=[HIS, OTHER], keeps={**one["keeps"], OTHER: field.FAR})
+    (alone, _), (another, _) = (storms(s, have=20)[0] for s in (one, two))
+    assert alone > another
+
+
+def test_who_waits_in_the_field_walks_and_who_is_raised_runs(monkeypatch):
+    """Right after a storm nobody of hers at home has been sent anywhere yet: all of them would run (strike.py, plan)."""
+    run, walk = 12.4, aims.assassin.PACE
+    at = (KEEP[0] - 60, KEEP[1])
+    s = dict(look(homes={}, camps={ME: [home(30, at=at)]}), march=run)
+    reckons, asked = aims.Aims(), []
+    castle = reckons.castle
+
+    def told(s, enemy, entry, then, more=0, but=(), pace=0):
+        asked.append((then - s["tick"], pace))
+        return castle(s, enemy, entry, then, more, but, pace)
+
+    monkeypatch.setattr(reckons, "castle", told)
+    joint.storms(aims, reckons, s, HIS, 4, 0)
+    comes = aims.apart(at, KEEP) * walk * aims.assassin.WINDING
+    assert (pytest.approx(comes), walk) in asked, "thirty of 34 come from there"
+    assert {pace for _, pace in asked} == {walk}
+    # with nearly all of them at home it is the pace of these
+    assert joint.together([run, walk], [30, 4]) == run
+    assert joint.together([run, walk], [4, 30]) == walk == joint.together([run, walk], [5, 5])
+
+
 def near_walk():
     """The ticks from her own keep to his lord's castle."""
     s, reckons = look(), aims.Aims()

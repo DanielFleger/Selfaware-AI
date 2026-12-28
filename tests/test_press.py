@@ -31,7 +31,7 @@ class Game:
             int(name[1:]): list(unit) + [0] * (4 - len(unit)) for name, unit in units.items()
         }
         self.questions, self.silent, self.says, self.at, self.mark = [], False, [], {}, 9
-        self.goes, self.moving = {}, set()
+        self.goes, self.moving, self.kinds = {}, set(), {}
 
     def __call__(self, commands):
         self.questions.append(commands)
@@ -49,7 +49,7 @@ class Game:
             2 if place else 0
         )  # two bytes: whether he is there; ten bytes further on: whose he is
         words = {
-            hands.WHO: [there | 73 << 16, 0x11112222, 0x3333 | place << 16],
+            hands.WHO: [there | self.kinds.get(number, 73) << 16, 0x11112222, 0x3333 | place << 16],
             hands.DYING: [falls],
             hands.STATE: [state | 7 << 16],
             hands.STRIKES_AT: [foe | self.mark << 16],
@@ -435,6 +435,75 @@ def test_whom_her_brain_gives_another_order_meanwhile_hears_nothing_of_her_quick
     game.answer = answer
     hand.keep_together(500)
     assert sent_back(game) == [(3, [11], TOGETHER)]
+
+
+def test_whom_her_brain_calls_back_does_not_hear_behind_that_call_that_he_is_to_strike():
+    """The last look had found him held up. In 40 of 40 calls back played with a stand-in for the game somebody went at the lord again
+    (repro1_attack_after_walk.py in belege/2026-12-27_klicken/pruefer14)."""
+    game = Game(u10=(2, FIGHTS, OTHER), u11=(2, FIGHTS, OTHER), u12=(3, FIGHTS, OTHER))
+    hand = press(game, p2=dict.fromkeys((10, 11), AT_LORD), p3={12: AT_LORD})
+    hand.stay(2, {13: TOGETHER})
+    hand.turn(100)
+    hand.let_be(2, {10})
+    assert hand.out == {2: {11: AT_LORD}, 3: {12: AT_LORD}} and hand.stays == {2: {}}
+    hand.turn(100 + SOON)
+    assert game.told == [(2, [11], LORD), (3, [12], LORD)]
+    hand.let_be(3, {12})
+    assert hand.somebody.is_set()
+    hand.let_be(2, {11})
+    assert not hand.somebody.is_set(), "nobody is out any more: its loop sleeps"
+    hand.let_be(6, {99})  # a place that has told it nothing yet
+    assert hand.out[6] == {}
+
+
+def test_no_order_of_her_quick_hand_is_under_way_while_her_brain_gives_another_one():
+    game = Game(u10=(2, FIGHTS, OTHER), u11=(2, AT_EASE))
+    stand_about(game, 11)
+    hand, orders = press(game, p2={10: AT_LORD}), []
+    look = game.answer
+
+    def answer(command):
+        if "angriff" in command:
+            orders.append(("lauf" in command["angriff"], hand.sending.locked()))
+        return look(command)
+
+    game.answer = answer
+    hand.stay(2, {11: TOGETHER})
+    hand.turn(100)
+    hand.turn(100 + SOON)
+    hand.keep_together(200)
+    assert orders == [(False, True), (True, True)]
+    # and what her brain tells it waits until such an order is out
+    for tells in (lambda: hand.let_be(2, {10}), lambda: hand.stay(2, {})):
+        hand.sending.acquire()
+        brain = threading.Thread(target=tells, daemon=True)
+        brain.start()
+        brain.join(0.05)
+        waits = brain.is_alive()
+        hand.sending.release()
+        brain.join(5)
+        assert waits and not brain.is_alive()
+
+
+def test_a_number_that_has_gone_to_another_kind_of_unit_is_not_sent_to_that_tile():
+    """An assassin fell, and a peasant of hers got his number."""
+    game = Game(u10=(2, AT_EASE))
+    stand_about(game, 10)
+    hand = hands.Press(game)
+    hand.stay(2, {10: TOGETHER})
+    hand.keep_together(500)
+    assert sent_back(game) == [(2, [10], TOGETHER)]
+    game.questions.clear()
+    game.kinds[10] = 1
+    stand_about(game, 10, at=(98, 120))
+    hand.keep_together(516)
+    assert sent_back(game) == []
+    # when nobody of that number is to wait there any more she forgets what he was
+    hand.stay(2, {})
+    hand.keep_together(532)
+    hand.stay(2, {10: TOGETHER})
+    hand.keep_together(548)
+    assert sent_back(game) == [(2, [10], TOGETHER)]
 
 
 def test_it_looks_for_them_as_often_as_a_man_takes_a_step():

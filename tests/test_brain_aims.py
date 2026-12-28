@@ -1034,6 +1034,38 @@ def test_all_of_hers_gather_on_one_tile_out_of_sight_that_is_on_the_way_of_who_h
     assert entry[0] == tile and not any(map(scene.hidden, entry[2:]))
 
 
+def test_the_tile_moves_for_the_group_with_the_longest_way_whoever_is_named_first():
+    s, reckoning = picture(foes=guard(4)), aims.Aims()
+    by_her_keep, for_both = (reckoning.meeting(s, HIS, at, 20) for at in ([HOME], [HOME, ALLY]))
+    assert by_her_keep != for_both == reckoning.meeting(s, HIS, [ALLY, HOME], 20)
+
+
+def test_of_all_who_come_the_one_with_the_longest_way_says_which_tiles_come_first():
+    s, reckoning = picture(foes=guard(4)), aims.Aims()
+    scene = s["scene"]()
+    trees = [reckoning._from(scene, start) for start in (HOME, ALLY)]
+    both, turned, one = (
+        aims.gatherings(scene, those, LORD_AT, None, 20)
+        for those in (trees, trees[::-1], trees[:1])
+    )
+    assert both == turned and both[0] != one[0]
+
+
+def test_of_two_tiles_it_is_the_one_the_last_of_them_reaches_sooner(monkeypatch):
+    s, north, south = picture(foes=guard(4)), (230, 182), (227, 223)
+    monkeypatch.setattr(aims, "gatherings", lambda *_told: [north, south])
+    for starts, tile in (([HOME], north), ([ALLY], south), ([HOME, ALLY], south)):
+        assert aims.Aims().meeting(s, HIS, starts, 20) == tile
+
+
+def test_who_is_shut_in_behind_his_walls_does_not_take_the_tile_from_the_others():
+    """He climbed in in a storm that was broken off. The eleven others had no tile together for 800 ticks."""
+    s, reckoning, inside = picture(), aims.Aims(), (LORD_AT[0] - 6, LORD_AT[1] + 3)
+    s["scene"] = box(9).looks(s)
+    together = reckoning.meeting(s, HIS, [HOME, ALLY], 20)
+    assert together and reckoning.meeting(s, HIS, [HOME, inside, ALLY], 21) == together
+
+
 def gap(at):
     """A long wall in front of his castle, with one gap of three tiles in it."""
     x = LORD_AT[0] - 18

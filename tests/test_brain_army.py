@@ -1272,8 +1272,10 @@ def test_her_quick_hand_learns_whom_a_running_man_is_to_strike_and_where_that_on
 def test_her_quick_hand_learns_who_goes_to_a_tile_and_is_to_stay_with_the_others():
     council, at = army.Council(), (300, 120)
     council.given = {71: ("move", at), 72: ("guard", at), 73: ("attack", 900), 74: ("raze", 5)}
-    council.given[101] = ("guard", HOME)  # an archer: they stand better apart
-    council.melee = (71, 72, 73, 74, 75, 76)
+    council.given[101] = ("move", at)  # an archer: they stand better apart
+    council.given[77] = ("move", at)  # he runs at a lord, and hears near him that he is to strike
+    council.strikes.charges = {77: at}
+    council.melee = (71, 72, 73, 74, 75, 76, 77)
     council.given[76] = ("move", at)
     # the game does not always take the tile they were sent to; and who guards at home may stand about
     council.told = {76: [0, (301, 120), 0], 71: [0, None, 0]}
