@@ -6,15 +6,16 @@ Newest state on top. What stood here before is kept below, unchanged.
 
 | What | Where |
 |---|---|
-| finished state, all tests green (5,701 passed, 6 skipped, 28.12.2026 10:51) | `main` on GitHub, a47477c5 |
+| finished state, all tests green (5,709 passed, 6 skipped, 28.12.2026, session WEG) | `main` on GitHub: f7810fc1 and the documents after it |
+| session WEG: ways, castle ring, joint storm, and how to run the bench of replayed matches | [HANDOFF_ways_2026-12-28.md](HANDOFF_ways_2026-12-28.md) |
 | fixes for the 14th checker's findings, UNFINISHED: tests neither adapted nor run | branch `wip/2026-12-28-abschluss` |
 | the lexicon | github.com/DanielFleger/shc-lexicon, main 451fbe62 |
 | full history with every old branch, the evidence, sheets, game, saves, transcripts, memory | Daniel's disk, folder `SamurAI-Sicherung_2026-12-28` (start with `LIES_MICH.md` there) |
 
 The 86 commits since faf9b409 were written anew before the upload: the code of each is the same, but sentences of Daniel's
 in comments and commit messages were taken out, because this repo is public. So the hashes named in evidence, notes and
-issues of 25. to 28.12.2026 are the OLD ones. The table old -> new is `commits_alt_neu.tsv` on the disk
-(`4_Blaetter/SAI/belege/2026-12-28_sicherung`); the old commits are in the bundle there.
+issues of 25. to 28.12.2026 are the OLD ones. The table old -> new is [commits_old_new_2026-12-28.tsv](commits_old_new_2026-12-28.tsv);
+the old commits themselves are in the bundle on the disk (`2_Code/buendel`).
 
 ## What SamurAI can do now, and what is only reckoned
 
@@ -23,7 +24,9 @@ issues of 25. to 28.12.2026 are the OLD ones. The table old -> new is `commits_a
   matches won, the last four in a row (60, 62, 63, 67).
 - NOT seen in the game yet, only replayed: (1) both places gather on one common tile, re-stack before they come apart and
   storm from there at once, without needless climbing; (2) the storm reckoning that sees who comes late, with one table
-  instead of four. In twelve replayed matches the first lord falls 397 ticks sooner (+- 121), the second 755 (+- 253).
+  instead of four. In twelve replayed matches the first lord falls 397 ticks sooner (+- 121), the second 755 (+- 253);
+  (3) the walls of a beaten lord leave her map when his castle goes (f7810fc1): 12 of 12 replayed matches with both lords down
+  instead of 11. In the next match look 300 to 900 ticks after the first fall whether her men leave his castle.
 - The ring (low wall, moat, gate with drawbridge) is built by its own code; see `ai/brain/ring.py`, `mason.py`.
 
 ## Next steps, in this order
@@ -33,9 +36,9 @@ issues of 25. to 28.12.2026 are the OLD ones. The table old -> new is `commits_a
    finding 1 (the worst: men who are called back hear the old attack order again; `Press.let_be`), 3 (pace of men in the
    field), 4 (a stop no longer holds back the other orders), 5 (counting with three places), 6 (no stop before a wall),
    8 and 9. Tests still to write for the breaks nobody noticed: R01, H08, H09, A02, J02, J04, S11, S12, S17.
-2. Findings 2 and 7 and the tests S06 and M03 belong to the common tile, where session WEG was at work (rule for the
-   meeting tile: `aims.gatherings`, `aims.meeting`, `strike._meeting`). Its open work is on the disk as a patch
-   (`2_Code/buendel/WEG_ring_nicht_eingecheckt.patch`) and, if it was committed in time, on `wip/2026-12-26-burgring`.
+2. Findings 2 and 7 of that report and the tests S06 and M03 are open; they belong to the common tile (`aims.gatherings`,
+   `aims.meeting`, `strike._comers`, `strike._meeting`). The rule "who are enough do not wait for a few from far away" was tried
+   on the bench and left out: with the one table of luck it does harm. The numbers stand in HANDOFF_ways_2026-12-28.md.
 3. Probe match 68, to see the two new things in the game: two SamurAIs against Wolf and Saladin, Close Encounters, speed 90.
    Ask Daniel before EVERY start of the game; the question was put to him and is not answered yet.
 4. An open lead: both places have 29 to 33 assassins by tick 2,000 but set off only at about 2,700. Why is not known.

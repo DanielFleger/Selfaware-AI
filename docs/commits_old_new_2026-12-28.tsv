@@ -1,0 +1,88 @@
+old commit (bundle on the disk)	new commit (GitHub)	subject
+e5c6f35c	e5c6f35c	Samurai #374: Abwehr verteilt ihre Männer auf die Angreifer; Brunnen gegen Feuer
+18f0e317	18f0e317	Samurai #374: Abwehr - Lücken aus den Gegenproben geschlossen
+2c3e0102	13bc8d78	Samurai #375: eine Rechnung für Rationen, Bier und Steuer; Bier kaufen oder brauen
+144f1d3f	a2b76ceb	Samurai #374 #375 #376: Funde des sechsten Prüfers behoben, Lager wächst, Haltung "nur verteidigen und raiden"
+9f84ee4b	19e96366	Samurai #377: Wirtschaft und Platz nach Daniels Zuschauer-Liste
+e17fa600	523d14ec	Samurai #378: Lagebild mit Gedächtnis, Wege unter Beschuss, Verteidigung an ihren Gebäuden, Raubzüge verteilt
+ad52ef66	7e7ef6b1	Samurai #378 #375: Hilfe für Verbündete nach der Gefechtsrechnung; Zielliste frei, wenn ein Platz ausscheidet; "keine Rationen" bleibt immer offen
+47eab23e	7df6dbac	Samurai #374 #376 #377 #378: Funde des siebten Prüfers behoben, zehn Lücken meiner Gegenproben geschlossen
+8145ecd8	3c9e1b85	Samurai #378 #377: sechs Tests für Regeln, die keine Gegenprobe rot machte
+8c6169b4	a972f2cf	Samurai #380: 20 Taktiken aus Daniels Erklärung der Einheiten im Katalog
+0db85bbf	d948ad1f	Samurai #380: 16 neue und 18 berichtigte Taktiken aus Daniels Antworten im Katalog
+b7725414	5205b0d2	Samurai #381: Eröffnung nach Daniels Reihenfolge
+217f9e67	df6cf2a8	Samurai #381: Drei Korrekturen aus der ersten Probe der Eröffnung
+ce860241	81022fd3	Samurai #382: Jede Befehlsnummer nur einmal, auch wenn zwei Programme zugleich schicken
+da69617c	ae29554c	Samurai #379: Karte der Wege - rechnet Weg, Zeit, Engstelle, Vorhersage und Herkunft jeder Einheit wie das Spiel
+ac923612	6cc650fe	Samurai #379: Karte der Wege von WEG übernommen (da69617c)
+9387f055	bfeb8413	Samurai #383: Raubzüge rechnen, was ein Haus den Gegner kostet, statt nur auf sichere Ziele zu warten
+b4545091	6ba0bf04	Samurai #383: Raubzüge in Wellen, die Startsklaven ziehen sofort los, und wer am Haus ist, behält es
+19039aba	67cff545	Samurai #383: Meuchelmörder ziehen gemeinsam gegen die nächste Burg, schlagen die Wachen, die sie sehen, und reißen ab
+702a99d9	c8d93bad	Samurai #383: Jeder Meuchelmörder bleibt bei seiner Aufgabe und nimmt die, die für seine Zeit am meisten bringt
+6233b826	59e2730f	Samurai #383: Meuchelmörder gehen außen herum, zusammen hinein und rechtzeitig wieder hinaus
+921aefb2	0918d4a2	Samurai #385: Werkstätten in Viererblöcken um das Vorratslager, jeder Platz mit eigener Rechnung
+2e0f9399	d725d3b2	Samurai #385: Werkstätten erst mit Goldpolster, der zweite Lagerblock behält seinen Platz
+d8265f61	d0cec490	Samurai #383: Raubzüge zählen nur so viel, wie eingetroffen ist; der Schlag lässt ein Haus los, an dem der Lord steht
+8c305ccc	bbfe11a8	Samurai #385: Werkstätten bauen keinen Weg zum Lager zu
+7a86199d	3b57c25e	Samurai #383: Funde des elften Prüfers behoben – Raubzüge halten ihr Ziel, ein besiegter Gegner legt ihr Heer nicht mehr lahm
+5cca3ef9	1bbce8e5	Samurai #385: Bogenmacher stellen Armbrüste her
+d418bd88	87d2968c	Samurai #383: Überfälle mit wenig Beschuss – Assassinen in Wellen aus der Deckung, Sklaven auf dem sichersten Weg
+1bd16cf6	1ca04ebd	Samurai #386: SamurAI wählt ihr Ziel selbst – der Lord, seine Häuser, dieser Gegner oder der andere
+c3ba8a63	08bab837	Samurai #386: Der Sturm endet oben beim Lord, Verletzte zählen nach ihrer Kraft, und ein laufender Sturm wird nicht vorschnell aufgegeben
+ff8fb444	9fb8a1a5	Samurai #384: Burgring - legt niedrige Mauer, Graben und Tor mit Zugbrücke um ihr ganzes Gebiet und prüft, ob alles zu ist
+f29d49bc	1fc071db	Samurai #384: Burgring - Graben und hohe Mauer bleiben auch dort drinnen, wo die Linie am Tor neu gelegt wird
+d326d550	5bafd2d2	Samurai #384: Burgring - Zinnen, wo ein Assassine sonst über die Mauer am Tor oder an einem Abhang hineinkäme
+715b023f	b75ad01e	Samurai #384: Burgring - Kopftext: am Tor ohne Zugbrücke klettert, wer schon unterwegs ist, an genau einem Feld über das zugehende Tor
+563552e7	d3056568	Samurai #387: Karte der Wege - der Weg der Assassinen über Mauern, mit Dauer jedes Aufstiegs
+856079fb	de1c03f0	Samurai #384 #387: Burgring und Klettern von WEG übernommen (563552e7)
+a935b4d0	c9cc7542	Samurai #387: Führt zu Fuß kein Weg zum Lord, stürmen die Assassinen über seine Mauern
+495f4efa	fb11195f	Samurai #384: Wer von einer Klippe auf die zweite Mauer tritt, ist noch nicht drinnen
+e5122ae7	d61d1f71	Samurai #384: SamurAI rechnet, wann sich Mauer, Graben und Tor lohnen, und baut den Ring dann selbst
+cc5a3d71	d64794b1	Samurai #384 #387: Sturm über Mauern von WEG übernommen (a935b4d0), zusammen mit der Ring-Rechnung
+eb408978	e03f9243	Samurai #384: Berichtigte Dichtprüfung des Burgrings auf SAIs Stand mit Ring-Rechnung und Sturm (cc5a3d71)
+25b1e155	b37ad36e	Samurai #386: Sturm auf den Lord rechnet mit der Zielwahl seiner Schützen, und wer zum Sturm gehört, geht auch hinein
+11424978	25db5c7f	Samurai #386: Seine Soldaten sind ein Ziel wie jedes andere, und ihr Glück ist an ganzen Partien gemessen
+4e67207f	e2d49c5d	Samurai #384: Der Ring hält so lange, wie WEG gemessen hat, und die Wache steht erst wieder ab, wenn er dicht ist
+26362485	6d22d04e	Samurai #383: Wellen rechnen mit dem gemessenen Beschuss je Entfernung, und ein brennendes Haus nimmt mit, wer daneben steht
+9f1c5080	13879f31	Samurai #386: Tests für die Lücken, die das reihenweise Kaputtmachen in Beschuss, Überfall, Wellen und Wache gefunden hat
+c31375c7	dbfec714	Samurai #388: Sklaven öffnen Wasserburgen - welchen Streifen Graben sie zuschütten, mit wie vielen Männern und in wie vielen Takten
+3a876c10	3daa57dd	Samurai #388: WEGs Rechnung zum Zuschütten eines Grabens übernommen (breach.py, Ways.filled) - noch ohne Aufruf im Spiel
+d8ac44bf	64f415c0	Samurai #386 #384: Tests für die Lücken, die das reihenweise Kaputtmachen in Zielwahl und Ring-Planung gefunden hat
+da83b4e8	1607a333	Samurai #386: Funde des 13. Prüfers behoben, Lernen auch aus abgebrochenen Stürmen
+5ede9a92	93f9e0b7	Samurai #386: Beleg für „verlorenes Leben kommt nicht wieder“ berichtigt (nur ein Kommentar)
+c99b883a	3c3a827b	Samurai #386: Wer auf Verstärkung für den Lord wartet, geht derweil an seine Häuser
+7deb86b5	6c960b9d	Samurai #387: Funde des Prüfers am Sturm über Mauern behoben
+e3343e87	50c27ca9	Samurai #387: Reparatur am Sturm über Mauern (Sitzung WEG, 7deb86b5) übernommen
+daf8077b	c87cbe68	Samurai #373: Zuschauer-Partie: ein Platz, den niemand angreift und niemand verteidigt
+6112144b	3ad78d2d	Samurai #383: Sklaven laufen zum Überfall, statt zu schlendern, und verlassen seine Burg nur, wenn der Heimweg weniger kostet
+df14d193	d2f9741b	Samurai #386: Ihre Hand klickt nach, greift in Fünfergruppen an, und ihre Männer laufen um das Feuer herum
+3b9c5045	308557a8	Samurai #386: Der Krieg beginnt früher, und ihre Rekruten laufen bis zum Lord durch
+fa3a6ec2	309bf8d3	Samurai #388: Sklaven schütten den Burggraben zu, der Sturm geht gleich dahinter hinein; ein gefallener Lord zählt als Sieg
+10bc6807	a6f4396a	Samurai #388: WEGs Stand dazugeholt - Sklaven öffnen den Burggraben, ein gefallener Lord zählt als Sieg
+683dbb8d	d6ec7391	Samurai #386: Sturm-Vorhersage an echten Stürmen geeicht, in Probe 24 fallen beide Lords im ersten Anlauf
+b6205921	b2e7035f	Samurai #386: Ohne Halt vor der Burg - in Probe 25 fallen beide Lords rund 1.000 Takte früher
+b8ec46bb	287e0278	Samurai #386: Auch starke Burgen - in Partie 32 fällt Saladin, und der Kornspeicher hat seinen Graben
+7db161ee	a90aade9	Samurai #387: Ihr Gold arbeitet - im Duell hat Platz 3 bei Takt 12.500 jetzt 98 Leute statt 59 und 56
+8ac393c7	0a462b60	Samurai #387: Ihre schnelle Hand wirbt jeden neuen Bauern sofort an - zwei Schlangen fallen in 4.913 Takten
+9e9a6f37	f6da15a3	Samurai #387: Ihre Stürme brechen nicht mehr ab, wenn der Weg zum Sammelplatz am Fuß einer Mauer vorbeiführt
+9b69ab99	c3dfcc99	Samurai #389: Sie rechnet mit den Verlusten aus echten Stürmen, und fremde Burgen wachsen in ihrer Rechnung nicht mehr endlos
+f7ba791e	407e441a	Samurai #389: Alle ihre Plätze greifen gemeinsam einen Lord an, wenn das mehr bringt als jeder für sich
+3b5c2bc7	f29a395d	Samurai #389: Tests für neun Stellen im gemeinsamen Angriff, die ein eingebauter Fehler unbemerkt gelassen hatte
+65d99c6d	e92dbd50	Samurai #389: Gemeinsamer Angriff auf einen Lord von WEG eingeführt (wip/2026-12-26-burgring, 3b5c2bc7)
+d14ac02d	dec98f82	Samurai #387: Blicke ohne Warten - die schnelle Hand faehrt mit, Dateien bleiben offen
+76998f62	28f03b4b	Samurai #389: Die Rechnung eines Sturms braucht ein Drittel weniger Zeit, bei genau denselben Ergebnissen
+f5bf8a5f	9baa8888	Samurai #389: Beim Anmarsch hält niemand mehr an jeder Etappe an
+1c2d70e0	92a0788d	Samurai #386/#387: Sie kennt die Besatzungen, zählt die Schläge genau und sieht ihr wahres Einkommen
+8a20eb18	38761ddc	Samurai #386/#381: Beide Plätze zählen ihre Männer im Sturm nach einer Regel, Plantagen auf dem ganzen eigenen Land
+d21807cd	14f2beed	Samurai #389: SAIs Stand 8a20eb18 mit der schnelleren Rechnung und dem Anmarsch ohne Halt zusammengeführt
+e5c2a862	2f849956	Samurai #386: Sie wartet zwei Felder weiter weg von seinen Soldaten, und der Sammelpunkt weicht zurück, wenn jemand sie dort sieht
+6f3ef6ee	5dfd0f8b	Samurai #387: Schnelle Hand versteht hohe laufende Nummern
+e2a3ad78	ae3b887c	Samurai #387: Im Sturm sieht sie öfter hin, und „shc beenden“ geht nicht mehr verloren
+fa486eed	d466c01b	Samurai #386: Neues Maß für den Lord: Wann ist er gefallen? Statt: Wie viel Gold bringt er je Takt?
+8597b09f	b2dd77f7	Samurai #389: Ein Lord zählt für alle Plätze nur einmal, und wer gesiegt hat, wartet vor Ort auf den nächsten gemeinsamen Sturm
+3ae3eea1	08e387fb	Samurai #389: Zusammengeführt: das neue Maß (wann ist er gefallen) und das Warten vor Ort auf den nächsten gemeinsamen Sturm
+137a29df	2f8b93f9	Samurai #386: Ein Sturm, der läuft, wird zu Ende gebracht, wenn das mehr bringt als neu anzufangen
+60d81c3c	ec7749fe	Samurai #386/#387: Beide SamurAIs sammeln sich auf einem gemeinsamen Feld und stürmen von dort zugleich
+a701640a	9d5f178b	Samurai #386/#387: Ihre Sturm-Rechnung sieht, wer zu spät kommt, und kommt mit einer Tabelle aus
+2d449da5	a47477c5	Samurai #389: Kommentare in eigenen Worten statt mit Daniels Sätzen
+838785bc	f7810fc1	Samurai #389: Mit dem Lord verschwinden seine Mauern auch von ihrer Karte
