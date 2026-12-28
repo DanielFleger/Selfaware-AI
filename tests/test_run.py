@@ -4727,6 +4727,30 @@ def test_the_map_of_ways_is_read_once_there_is_somebody_to_go_and_somewhere_to_g
     assert ways_asked(bridge)[1:] == [{"x0": x - 50, "y0": y - 50, "x1": 394, "y1": y + 50}]
 
 
+@pytest.mark.parametrize("aside", [(), (1,)])
+def test_the_ground_of_a_beaten_lord_is_read_once_more_when_his_castle_goes_and_her_men_hear_of_it(
+    aside,
+):
+    """It stands for some 300 ticks after his fall. The castle of a place left aside is none that is gone."""
+    world, bridge = World(), Bridge(keeps=FOUR_KEEPS)
+    p = run.Player(bridge, TABLE, world, [].append, slot=2, journal=Notes(), aside=aside)
+    for tick in (1, 2):
+        p.step(team_view(tick, entries=(1, 1)))
+    men = assassins(4, at=FOUR_KEEPS[2])
+    lords = [(900 + place, place, LORD, *tile) for place, tile in FOUR_KEEPS.items()]
+    p.step(team_scene(3, world, men + lords))
+    p.step(team_scene(4, world, men + lords[:3]))
+    assert 4 not in p.pictured["keeps"] and p.pictured["gone"] == 0 and len(ways_asked(bridge)) == 1
+    castle_gone = team_scene(5, world, men + lords[:3])
+    del castle_gone["buildings"]["4:41"]
+    p.step(castle_gone)
+    (x0, y0), (x1, y1) = (
+        tuple(min(max(at + off, 0), 399) for at in FOUR_KEEPS[4]) for off in (-50, 50)
+    )
+    assert ways_asked(bridge)[1:] == [{"x0": x0, "y0": y0, "x1": x1, "y1": y1}]
+    assert p.pictured["gone"] == 1
+
+
 def test_without_the_map_of_ways_her_slaves_stay_at_home_and_she_notes_it_once():
     p, said, notes, bridge, world, locked = seated(bridge=Bridge(silent={"wegkarte": 9}))
     world.buildings = his_houses((45, "BT_GRANARY", GRANARY_1))

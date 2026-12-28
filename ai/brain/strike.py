@@ -444,7 +444,9 @@ class Strikes:
         self.still = {}  # assassin -> since when he stands with nothing to do
         self.rests = {}  # assassin -> the tick at which he found nothing worth it
         self.avoided = {}  # goal -> until when nobody goes there
-        self.nowhere = {}  # enemy -> until when she looks for no tile on which all of hers gather: there was none
+        # (enemy, how many castles are gone) -> until when she looks for no tile on which all of hers gather: there was none. With
+        # a castle its walls go, and ways lead where none led
+        self.nowhere = {}
         self.sappers = {}  # enemy -> her slaves who open his castle for them (sappers.Sappers)
         self.spades = []  # the slaves at her keep who wait until there are enough of them for that
         self.freed = []  # those who are done with it at this picture, whatever came of it: they are for her raids again
@@ -1270,14 +1272,14 @@ class Strikes:
         lord, tick = s["lord_tiles"].get(enemy), s["tick"]
         if lord is None or enemy in self.sappers:
             return None
-        scene, known = s["scene"](), self.aims.meetings
+        scene, known, now = s["scene"](), self.aims.meetings, (enemy, s.get("gone", 0))
         told = {place: tiles.get(enemy) for place, tiles in (s.get("meetings") or {}).items()}
         told[s["me"]] = known.get(enemy)
         for _, tile in sorted(told.items()):
             if tile and scene.quiet(tile) and self.aims.way_in(scene, tile, lord):
                 break
         else:
-            if tick < self.nowhere.get(enemy, 0):
+            if tick < self.nowhere.get(now, 0):
                 return None
             men, starts = self._comers(s, enemy, units, every)
             tile = self.aims.meeting(s, enemy, starts, men)
@@ -1285,7 +1287,7 @@ class Strikes:
         if tile:
             known[enemy] = tile
         else:
-            self.nowhere[enemy] = tick + PLANS
+            self.nowhere[now] = tick + PLANS
         return tile
 
     def _comers(self, s, enemy, units, every):

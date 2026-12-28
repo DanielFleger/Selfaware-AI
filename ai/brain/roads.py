@@ -4,10 +4,12 @@ tile of it (scene).
 ways.py knows how the game walks; this module keeps one such map for all of her places in a match. The game stands still
 while it writes the map: 0.4 seconds for the whole of it, 0.03 for a square of 100 tiles a side (belege/
 2026-12-25_karte-der-wege, measured in play). So the whole map is read once, and the ground around each enemy keep once a
-game month - what walls and moats stand there no other list tells -, and her own whenever she builds at her ring (again).
+game month - what walls and moats stand there no other list tells -, once more when that keep is gone, and her own whenever
+she builds at her ring (again).
 Houses come and go with the list of buildings, which she has at every view."""
 
 import importlib.util
+import math
 import os
 
 
@@ -35,15 +37,20 @@ class Roads:
     def __init__(self):
         self.map = None
         self.read_at = {}  # an enemy keep - None: the whole map - -> the tick it was last read
+        self.flat = {}  # a keep that is gone -> the tick its ground was asked for since, for ever when it was read
         self.table, self.tick = None, None  # the list of buildings and the tick it is of
         self.flames = None  # the bridge's list of the tiles that burn, of the same tick
         self.laid = None  # the tick of the list of buildings that is on the map
         self.lines = None  # cover.Lines: which tiles a shooter has a free line to on this map
 
-    def look(self, tick, buildings, keeps, ask, flames=None):
+    def look(self, tick, buildings, keeps, ask, flames=None, gone=()):
         """At a view: the list of buildings, and what of the map is due. `keeps`: the tiles of her enemies' keeps;
         `ask(low, high)` asks the game for the map between two corners and returns what it wrote. What it raises goes on
-        to the caller - and is not asked again before a month is over. `flames`: the bridge's list of the tiles that burn."""
+        to the caller - and is not asked again before a month is over. `flames`: the bridge's list of the tiles that burn.
+        `gone`: the tiles of the keeps that stand no more. READ in the game's code (destroyPlayerCompletely 0x00457B40): some time
+        after a lord has fallen his walls go in one tick with his houses - only his moat stays -, but the list of buildings tells of
+        the houses alone. Until 28.12.2026 nobody read that ground again: his walls stood on her map for the rest of the match, and
+        whoever had felled him thought himself shut in there (belege/2026-12-27_klettern/daten/marsch/ruinen.jsonl)"""
         if self.tick is not None and tick < self.tick:
             self.__init__()  # a load, or another match
         self.table, self.tick, self.flames = buildings, tick, flames
@@ -54,6 +61,14 @@ class Roads:
                 found = ways.Ways()
                 found.read(text)
                 self.map = found
+                self.flat = dict.fromkeys(gone, math.inf)
+            return
+        ruins = [keep for keep in gone if tick - self.flat.get(keep, -math.inf) >= MONTH]
+        if ruins:
+            keep = ruins[0]
+            self.flat[keep] = tick
+            self.again([(at - AROUND, at + AROUND) for at in keep], ask)
+            self.flat[keep] = math.inf
             return
         old = [keep for keep in keeps if tick - self.read_at.get(keep, self.read_at[None]) >= MONTH]
         if old:
