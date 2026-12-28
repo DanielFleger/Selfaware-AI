@@ -6,9 +6,8 @@ Newest state on top. What stood here before is kept below, unchanged.
 
 | What | Where |
 |---|---|
-| finished state, all tests green (5,709 passed, 6 skipped, 28.12.2026, session WEG) | `main` on GitHub: f7810fc1 and the documents after it |
+| finished state, all tests green (5,725 passed, 6 skipped, 28.12.2026 11:24) | `main` on GitHub: e4c8fccf and the documents after it |
 | session WEG: ways, castle ring, joint storm, and how to run the bench of replayed matches | [HANDOFF_ways_2026-12-28.md](HANDOFF_ways_2026-12-28.md) |
-| fixes for the 14th checker's findings, UNFINISHED: tests neither adapted nor run | branch `wip/2026-12-28-abschluss` |
 | the lexicon | github.com/DanielFleger/shc-lexicon, main 451fbe62 |
 | full history with every old branch, the evidence, sheets, game, saves, transcripts, memory | Daniel's disk, folder `SamurAI-Sicherung_2026-12-28` (start with `LIES_MICH.md` there) |
 
@@ -26,22 +25,24 @@ the old commits themselves are in the bundle on the disk (`2_Code/buendel`).
   storm from there at once, without needless climbing; (2) the storm reckoning that sees who comes late, with one table
   instead of four. In twelve replayed matches the first lord falls 397 ticks sooner (+- 121), the second 755 (+- 253);
   (3) the walls of a beaten lord leave her map when his castle goes (f7810fc1): 12 of 12 replayed matches with both lords down
-  instead of 11. In the next match look 300 to 900 ticks after the first fall whether her men leave his castle.
+  instead of 11. In the next match look 300 to 900 ticks after the first fall whether her men leave his castle;
+  (4) the fixes for the 14th checker's findings (e4c8fccf; report: `belege/2026-12-27_klicken/pruefer14/bericht.md` on the disk).
+  The one that cost men: whom she called back from a lord heard the old attack order again. Also: one man shut in behind his walls
+  no longer takes the common tile from all others, men in the field are reckoned at a walk, a stop holds up nobody else.
+  In the same twelve replayed matches both lords fall in 12 of 12, 0.2 storms a match are broken off instead of 0.6 and none
+  fails; the first lord falls as before, the second one 244 ticks later (+- 173: not proven to be worse, but look at it). The
+  replay does not hold the calls back themselves.
 - The ring (low wall, moat, gate with drawbridge) is built by its own code; see `ai/brain/ring.py`, `mason.py`.
 
 ## Next steps, in this order
 
-1. Branch `wip/2026-12-28-abschluss`: adapt the tests and run the suite, then merge into main. Fixed there, all from the
-   checker's report (`belege/2026-12-27_klicken/pruefer14/bericht.md` on the disk):
-   finding 1 (the worst: men who are called back hear the old attack order again; `Press.let_be`), 3 (pace of men in the
-   field), 4 (a stop no longer holds back the other orders), 5 (counting with three places), 6 (no stop before a wall),
-   8 and 9. Tests still to write for the breaks nobody noticed: R01, H08, H09, A02, J02, J04, S11, S12, S17.
-2. Findings 2 and 7 of that report and the tests S06 and M03 are open; they belong to the common tile (`aims.gatherings`,
-   `aims.meeting`, `strike._comers`, `strike._meeting`). The rule "who are enough do not wait for a few from far away" was tried
-   on the bench and left out: with the one table of luck it does harm. The numbers stand in HANDOFF_ways_2026-12-28.md.
-3. Probe match 68, to see the two new things in the game: two SamurAIs against Wolf and Saladin, Close Encounters, speed 90.
+1. Probe match 68, to see the four new things in the game: two SamurAIs against Wolf and Saladin, Close Encounters, speed 90.
    Ask Daniel before EVERY start of the game; the question was put to him and is not answered yet.
-4. An open lead: both places have 29 to 33 assassins by tick 2,000 but set off only at about 2,700. Why is not known.
+2. An open lead: both places have 29 to 33 assassins by tick 2,000 but set off only at about 2,700. Why is not known.
+3. Why the second lord falls a little later in the replays since e4c8fccf (file `gegenproben_2812/nachspiel_ergebnis.txt` beside
+   that report). Supposed, not measured: men in the field are reckoned slower now, so she waits for more of them.
+4. Finding 7 of that report (small): the men can be sent once to another tile and back. The rule "who are enough do not wait for a
+   few from far away" was tried on the bench and left out: with the one table of luck it does harm (HANDOFF_ways_2026-12-28.md).
 
 ## How to run things
 
