@@ -4049,15 +4049,22 @@ class Player:
         order the game takes no tile for is taken back from the council, so that it comes again - but the game is asked
         again only when the first of its units is another one or stands elsewhere: the same question would get the same
         answer. When the bridge does not answer for all of them, all of them come again."""
-        go = []
+        go, over = [], {squad.enemy for squad in self.council.strikes.squads if squad.over}
         for order in orders:
             verb, units = order["verb"], order["units"]
             what, aim = (
                 WHAT.get(verb, "run" if order.get("runs") else "walk"),
                 order[army.AIM[verb]],
             )
-            if verb == "attack" and order["because"]["reason"] == "strike_lord":
-                what = "storm"  # among his walls whoever walks stops first (hands.order)
+            # among his walls whoever walks stops first (hands.order), but not for a way over a wall: they climb it anyway, and he
+            # would stand in sight of who guards it
+            because = order["because"]
+            if (
+                because["reason"] == "strike_lord"
+                and because["place"] not in over
+                and verb == "attack"
+            ):
+                what = "storm"
             first = (units[0], positions.get(units[0]))
             if what in hands.TO_A_TILE and self.no_way.get((verb, tuple(aim))) == first:
                 self.council.forget(units)
@@ -4066,7 +4073,7 @@ class Player:
         if not go:
             return
         if self.press is not None:  # what her quick hand would still tell them is out of date now
-            self.press.stay(self.slot, {})
+            self.press.let_be(self.slot, {nr for order, *_ in go for nr in order["units"]})
         try:
             answers = self.hands.order([(order["units"], what, aim) for order, what, aim, _ in go])
         except hands.NoAnswer:

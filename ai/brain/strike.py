@@ -317,7 +317,7 @@ class Front(typing.NamedTuple):
 def heard(fronts, me):
     """What the Fronts of her places ({place: Front}) tell the one that is `me`, as Strikes takes it of a picture."""
     s = {"struck": {}, "beside": {}, "stormed": {}, "wounds": {}, "comes": {}, "homes": {}}
-    s.update(camps={}, opens=set(), declined=set(), meetings={}, tried={})
+    s.update(camps={}, opens=set(), declined=set(), meetings={}, tried={}, crews={})
     for place, front in sorted(fronts.items()):
         if place == me:
             continue
@@ -340,6 +340,8 @@ def heard(fronts, me):
         for name, his in (("beside", front.beside), ("comes", front.comes)):
             for enemy, those in his.items():
                 s[name].setdefault(enemy, []).extend(those)
+        for enemy, those in front.beside.items():
+            s["crews"].setdefault(enemy, {})[place] = sum(left for _, left in those)
         for enemy, at_him in front.storms.items():
             known = s["stormed"].get(enemy)
             s["stormed"][enemy] = known.and_(at_him) if known else at_him
@@ -380,7 +382,7 @@ class Press:
         self.beside = None  # (the tick of the last look, how many stood beside him)
         self.looked = None  # the tick of the last look at this storm
         self.hers = 0  # how many of them are her own: her allies' men may be among them
-        self.mates = 0.0  # the health her allies' men had at the last look at this storm
+        self.mates = {}  # place -> the health its men had at the last look at this storm
         # the gold for a tick, until he has fallen and she is as strong again as before (Strikes._over)
         self.brings = 0.0
         self.went = set()  # every one of hers who has gone at him in it, whoever came later, too
@@ -1768,6 +1770,11 @@ class Strikes:
         return (s.get("beside") or {}).get(enemy, ())
 
     @staticmethod
+    def _crews(s, enemy):
+        """{place: the health of these together}, for each of her other places."""
+        return dict((s.get("crews") or {}).get(enemy, {}))
+
+    @staticmethod
     def _left(s, squad, tree, nr, way):
         """(The stations one of them still has before this way begins, the tiles he walks from there to its end, how many tiles all
         of that is). Whom the tree does not reach is still on the way on which they set off: he goes to where they gather."""
@@ -1853,7 +1860,7 @@ class Strikes:
         scene, health = s["scene"](), s.get("health", {})
         others = (s.get("stormed") or {}).get(squad.enemy)
         mates, reach = self._mates(s, squad.enemy), set(scene.strikes_at(lord))
-        press.mates = sum(left for _, left in mates)
+        press.mates = self._crews(s, squad.enemy)
         beside = sum(tuple(positions[nr]) in reach for nr in squad.units)
         # Who stands beside him may be at blows with a soldier of his. In probe 23 she thought she had taken 84,480 health off a lord
         # who had lost 63,280
@@ -1973,8 +1980,12 @@ class Strikes:
         press, squad.storm = squad.storm, None
         if press.runs and (how == "fails" or (how == "wins" and press.beside) or stands):
             left = FULL * strength(squad.units, s.get("health", {}))
-            mates = sum(his for _, his in self._mates(s, squad.enemy))
-            left += mates or (press.mates if how == "wins" else 0.0)
+            mates = self._crews(s, squad.enemy)
+            if (
+                how == "wins"
+            ):  # the men of a place that has seen it before this one count as at the last look
+                mates = {**press.mates, **{place: its for place, its in mates.items() if its}}
+            left += sum(mates.values())
             lost = max(0.0, sum(his for _, his in press.men) - left)
             lord = press.left if how == "fails" else 0.0
             if stands:

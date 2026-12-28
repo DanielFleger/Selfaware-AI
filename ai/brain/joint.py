@@ -115,14 +115,19 @@ def storms(aims, reckons, s, enemy, have, helpers):
     way = None if lord in s.get("unreachable", ()) else reckons.way(s, enemy, s["home"])
     if not others or not s.get("means") or way is None or way.opening:
         return []  # nobody to go with, no way in, or one that slaves have to open: that is reckoned for one place
-    costs, pace, keep = aims.assassin.COSTS, reckons.pace(s, s["home"]), s["keeps"][enemy]
+    costs, runs, keep = aims.assassin.COSTS, reckons.pace(s, s["home"]), s["keeps"][enemy]
     homes = [Home(have, tuple(s["home"]), s["means"]), *others]
     camps = (s.get("camps") or {}).get(s["me"], ())
     field = sum(camp.men for camp in camps if enemy in camp.reaches)
-    walks = [aims.reaches(way, pace)]
-    walks += [aims.apart(home.at, keep) * pace * aims.assassin.WINDING for home in others]
+    paces = [runs if home.means else aims.assassin.PACE for home in homes]
+    walks = [aims.reaches(way, runs)]
+    walks += [
+        aims.apart(home.at, keep) * pace * aims.assassin.WINDING
+        for home, pace in zip(others, paces[1:], strict=True)
+    ]
     walk = max(walks)
     worth = aims.prize(s, enemy, reckons.stopped(s, enemy))
+    pace = together(paces, [home.men for home in homes])
     needs = reckons.needs(reckons.castle(s, enemy, way.entry, s["tick"] + walk, pace=pace), enemy)
     numbers = {*needs, *(needs[-1] + more for more in aims.MORE)} if needs else ()
     times = {ready(number - helpers, homes, costs, aims.PAYS_BACK) for number in numbers}
@@ -137,7 +142,7 @@ def storms(aims, reckons, s, enemy, have, helpers):
         if men[0] + field < 1 or every in looked_at:
             continue  # she has nobody to send: the others do it without her. Or all of them are there at once for another number
         looked_at.add(every)
-        means = [home.means for home in homes if home.means]
+        means, pace = [home.means for home in homes if home.means], together(paces, men)
         for goes in begins(walks, men) if not waits else [walk]:
             castle = reckons.castle(
                 s, enemy, way.entry, s["tick"] + goes + waits, men[0] - have, pace=pace
@@ -162,6 +167,17 @@ def storms(aims, reckons, s, enemy, have, helpers):
             aim = aims.Aim(enemy, "lord", men[0], gold * part, work, chance, lost * part, waits)
             found.append((gold / max(1.0, waits + work), aim._replace(every=every + helpers)))
     return found
+
+
+def together(paces, men):
+    """The ticks all of them need for a tile on the way in to him: that of most of them. Whoever waits in the field has been sent at an
+    enemy already, and walks. Until 28.12.2026 he was reckoned at the pace of recruits, who run, when nobody of hers at home
+    had been sent anywhere yet - so mostly right after a storm: 60 tiles in 893 ticks instead of 1,152 (repro4_pace_of_a_camp.py
+    in belege/2026-12-27_klicken/pruefer14)."""
+    share = {}
+    for pace, its in zip(paces, men, strict=True):
+        share[pace] = share.get(pace, 0) + its
+    return max(share, key=lambda pace: (share[pace], pace))
 
 
 def begins(walks, men):

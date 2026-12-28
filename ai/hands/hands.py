@@ -158,6 +158,7 @@ UNITS, UNIT_SIZE = 0x0138854C, 1168
 # In the record of a unit, two bytes each: whether it is there, whose it is, whether it falls, what it does, and the number of the
 # unit it really strikes at (measured 06.10.2026). source: the same command of logik.lua
 WHO, OWNER, DYING, STATE, STRIKES_AT = 0x8C, 0x96, 672, 704, 830
+KIND = 0x8E  # what kind of unit it is. source: ai/eye/eye.lua, unitType
 # And whether it walks - not 0 until it has ended its step and stands on a tile (processUnitMove 0x00578C40) -, the tile it is on and
 # the one it goes to, x and y each, and at what it has been sent: AT_A_UNIT, a unit. source: the game's code,
 # Unit.tunnelerFinishedDigging, x to destinationYPosition (checked on a saved match, belege/2026-12-27_klicken/feld_und_ziel_67.txt)
@@ -954,8 +955,20 @@ class Hands:
         if not go and not kept:
             return told
         first = self.in_the_middle(goes)
-        if first:
-            self.halt(first)
+        late = [not set(first).isdisjoint(c["angriff"]["einheiten"]) for c in go]
+        # the orders of whom nobody has to stop for go out at once, the others when those stand
+        for waits in (False, True):
+            if waits and first:
+                self.halt(first)
+            part = [(at, c) for at, c, its in zip(whose, go, late, strict=True) if its == waits]
+            self._give(told, [] if waits else kept, part)
+        return told
+
+    def _give(self, told, kept, part):
+        """These orders go out together, [(the number of the order in `told`, the command)]: what became of each is told there."""
+        whose, go = [at for at, _ in part], [command for _, command in part]
+        if not go and not kept:
+            return
         straight = [{"laufDirekt": True}] if any("lauf" in c["angriff"] for c in go) else []
         text = self.stamped(self.send(kept + straight + go))
         if len(KEPT.findall(text)) < len(kept):
@@ -971,7 +984,6 @@ class Hands:
         for at, command in zip(whose, go, strict=True):
             refused = command["angriff"].get("ziel") in barred
             told[at] = Told("refused") if refused else told[at]._replace(place=next(left))
-        return told
 
     def let_go(self, units):
         """The bridge keeps none of these at a tile any more."""
@@ -1069,6 +1081,7 @@ class Press:
         self.stays, self.sending = {}, threading.Lock()
         self.kept = None  # the tick at which it last looked whether they are there
         self.astray = {}  # number -> (the tile he stands on instead, for how many looks)
+        self.kinds = {}  # number -> what kind of unit he was when it first looked whether he is there
         self.somebody, self.over = threading.Event(), False
         self.works = False  # whether its loop runs: without it her brain has to raise her men itself, at its looks
         self.levies = {}  # place -> Levy or None: whom to raise there; her brain puts a new one there at every look
@@ -1094,10 +1107,22 @@ class Press:
         self._wake()
 
     def stay(self, place, tiles):
-        """Her brain tells who of this place is to walk to a tile or to wait on it, {number: tile}, at every look anew: they stay together.
-        Before it gives them other orders it tells that nobody is: then no order of this hand comes after those."""
+        """Her brain tells who of this place is to walk to a tile or to wait on it, {number: tile}, at every look anew: they stay
+        together."""
         with self.sending:
             self.stays[place] = dict(tiles)
+        self._wake()
+
+    def let_be(self, place, units):
+        """Before her brain gives these of a place other orders: once this has returned, no order of this hand reaches them after those.
+        Nobody of the place waits on a tile, and these are out for nothing any more, until her brain tells it anew at the end of
+        its look. Until 28.12.2026 it took back the tiles alone: whom she called back from a lord and who had been held up at the
+        last look, he heard behind that call that he was to go at the lord. In 40 of 40 calls back played with a stand-in for the
+        game somebody did (repro1_attack_after_walk.py in belege/2026-12-27_klicken/pruefer14)."""
+        with self.sending:
+            self.stays[place] = {}
+            goals = self.out.get(place, {})
+            self.out[place] = {nr: goal for nr, goal in goals.items() if nr not in units}
         self._wake()
 
     def _wake(self):
@@ -1136,6 +1161,13 @@ class Press:
 
     def turn(self, tick):
         """One question to the game: the order again for whom the last look found held up, and a look at everybody who is out."""
+        with self.sending:  # nobody whom her brain is just giving another order (let_be)
+            told = self._again(tick)
+        if told:
+            self._held_up(tick, *told)
+
+    def _again(self, tick):
+        """(who is out, the ticks since the last look, what the game shows of them) after that one question; None when nobody is out."""
         since = 0 if self.looked is None else tick - self.looked
         self.looked = tick
         men = {
@@ -1160,7 +1192,7 @@ class Press:
             if goal.to is not None:
                 go.append({"peek": at + PLACE, "worte": 1})
         if not go:
-            return
+            return None
         lines = self.send(go)
         if any(UNSTAMPED in line for line in lines):
             raise NotStamped(" ".join(lines))
@@ -1168,7 +1200,10 @@ class Press:
             count = self.again.setdefault(place, {})
             for nr in units:
                 self.heard[nr], count[nr] = tick, count.get(nr, 0) + 1
-        read = read_back(lines)
+        return men, since, read_back(lines)
+
+    def _held_up(self, tick, men, since, read):
+        """Who of these is held up now, and who strikes the one he was sent at."""
         before, self.at_work = self.at_work, {}
         for nr, (place, goal) in men.items():
             at = UNITS + nr * UNIT_SIZE
@@ -1213,6 +1248,7 @@ class Press:
             for place, tiles in list(self.stays.items())
             for nr, tile in tiles.items()
         }
+        self.kinds = {nr: kind for nr, kind in self.kinds.items() if nr in men}
         if not men:
             return
         go = []
@@ -1228,6 +1264,9 @@ class Press:
             hers = short(read, at + WHO) and short(read, at + WHO, OWNER - WHO) == place
             if not hers or short(read, at + DYING) or short(read, at + WALKS):
                 continue
+            kind = short(read, at + WHO, KIND - WHO)
+            if self.kinds.setdefault(nr, kind) != kind:
+                continue  # that one has fallen, and his number has gone to another one of hers
             x, y, *goes = (short(read, at + TILE, byte) for byte in (0, 2, 4, 6))
             here = x, y
             if here == tile or short(read, at + STATE) not in FREE:

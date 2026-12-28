@@ -694,7 +694,9 @@ class Council:
         found = {}
         for nr in self.melee:
             verb, goal = self.given.get(nr, ("", None))
-            if verb == "move":
+            if (
+                verb == "move" and nr not in self.strikes.charges
+            ):  # who runs at a lord hears that he is to strike (goals)
                 found[nr] = tuple(self.told.get(nr, (0, None))[1] or goal)
         return found
 
