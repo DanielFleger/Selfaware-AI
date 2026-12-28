@@ -725,9 +725,9 @@ def every_kind_of_order():
         ),
     ):
         yield from council.decide(with_houses(seen, *theirs))
-    # and slaves who were never sent at an enemy before they are told to walk
+    # and slaves who have come to a stop short of their tile, before they are told to walk on
     council = army.Council()
-    seen = dict(with_houses(picture((), others=slaves()), HIS_GRANARY), unsent=SLAVES)
+    seen = dict(with_houses(picture((), others=slaves()), HIS_GRANARY), idle=SLAVES)
     walk = council._order(seen, "raid", "move", STAGE, "raid_gathers", NEAREST)
     for units, order in council._sent_out(seen, [(SLAVES, walk)]):
         yield dict(order, units=units)
@@ -1244,38 +1244,37 @@ def test_who_is_sent_at_a_house_at_once_needs_no_other_order_first():
     seen = with_houses(picture(others=assassins(at=near)), HIS_GRANARY, HIS_MARKET)
     orders = council.decide(dict(seen, unsent=ASSASSINS))
     assert of_a_strike(orders) == [("raze", ASSASSINS, "strike_house")]
+    assert not [
+        o for o in orders if "first" in o
+    ]  # an order at a house ends the recruit state by itself
 
 
-def test_an_assassin_who_was_never_sent_at_an_enemy_is_told_to_run():
-    # he runs, 12 ticks for a tile, until he has been sent at an enemy or a house once; after that he takes 16
+def test_a_recruit_on_a_strike_hears_his_walk_as_the_games_own_command_and_no_order_at_a_house():
+    """He is not kept as he was raised, and he is not sent at a house as a detour: his walk to where they gather goes as the game's
+    own move command (hands.order, "first"), and that ends the recruit state. Tried in the game on 29.12.2026
+    (DD-Berichte/SAI/belege/2026-12-29_probe-rekrut/BEFUND.txt). In the match of 28.12.2026 the men of a storm were kept as recruits
+    and held by the bridge: 12 of 34 stood where they were to gather when it began."""
     seen = with_houses(picture(others=assassins()), HIS_GRANARY, HIS_MARKET)
-    orders = army.Council().decide(dict(seen, unsent=ASSASSINS))
-    assert of_a_strike(orders) == [("move", ASSASSINS, "strike_gathers")]
-    assert {o["mode"] for o in orders if o.get("runs")} == {"strike"}
-    # those who have heard it already walk, on an order of their own
-    orders = army.Council().decide(dict(seen, unsent=ASSASSINS[:3]))
-    assert [(o["units"], o.get("runs", False)) for o in orders if o["mode"] == "strike"] == [
-        (ASSASSINS[:3], True),
-        (ASSASSINS[3:], False),
+
+    told = [o for o in army.Council().decide(dict(seen, unsent=ASSASSINS)) if o["mode"] == "strike"]
+    assert [(o["verb"], o["units"], o["because"]["reason"], o.get("first")) for o in told] == [
+        ("move", ASSASSINS, "strike_gathers", True)
     ]
-
-
-def test_her_quick_hand_learns_whom_a_running_man_is_to_strike_and_where_that_one_stands():
-    council, at = army.Council(), (300, 120)
-    council.given = {71: ("move", at), 72: ("move", (1, 1)), 73: ("attack", 900)}
-    council.strikes.charges = {71: at, 72: at}
-    council.strikes.goal = {71: ("lord", 900), 72: ("lord", 900)}
-    # 72 has not got that order yet
-    assert council.goals() == {71: ("attack", 900, True, at), 73: ("attack", 900, False, None)}
+    # those who have heard a real order already walk there as they always did
+    told = [
+        o for o in army.Council().decide(dict(seen, unsent=ASSASSINS[:3])) if o["mode"] == "strike"
+    ]
+    assert [(o["verb"], o["units"], o.get("first")) for o in told] == [
+        ("move", ASSASSINS[:3], True),
+        ("move", ASSASSINS[3:], None),
+    ]
 
 
 def test_her_quick_hand_learns_who_goes_to_a_tile_and_is_to_stay_with_the_others():
     council, at = army.Council(), (300, 120)
     council.given = {71: ("move", at), 72: ("guard", at), 73: ("attack", 900), 74: ("raze", 5)}
     council.given[101] = ("move", at)  # an archer: they stand better apart
-    council.given[77] = ("move", at)  # he runs at a lord, and hears near him that he is to strike
-    council.strikes.charges = {77: at}
-    council.melee = (71, 72, 73, 74, 75, 76, 77)
+    council.melee = (71, 72, 73, 74, 75, 76)
     council.given[76] = ("move", at)
     # the game does not always take the tile they were sent to; and who guards at home may stand about
     council.told = {76: [0, (301, 120), 0], 71: [0, None, 0]}
@@ -1304,49 +1303,91 @@ def test_an_assassin_who_stands_beside_the_tile_of_all_of_them_is_sent_onto_it()
     assert not council._stalled(s, 72, aim)
 
 
-def test_who_was_never_sent_at_an_enemy_and_is_on_no_strike_is_sent_at_a_house_first():
+def test_a_recruit_is_not_sent_at_a_house_first_though_houses_of_that_enemy_stand_there():
     # in probe 14 (26.12.2026) the game led 43 assassins home from the tile where they were to wait for the others
     council, far_off = army.Council(), (47, NEAREST, 1, (300, 120))
     s = with_houses(picture(others=assassins()), HIS_GRANARY, HIS_MARKET, far_off)
-    s["unsent"] = ASSASSINS[:3]  # the others have heard it already
+    s["unsent"] = ASSASSINS[:3]  # the others have heard a real order already
     walk = council._order(s, "strike", "move", STAGE, "strike_gathers", NEAREST)
-    first, rest = council._sent_out(s, [(ASSASSINS, walk)])
-    assert first[0] == ASSASSINS[:3] and rest == (ASSASSINS[3:], walk)
-    corners = {row[0]: row[3] for row in (HIS_GRANARY, HIS_MARKET, far_off)}
-    nearest = min(corners, key=lambda nr: army.distance(corners[nr], STAGE))
-    assert (first[1]["verb"], first[1]["building"], first[1]["mode"]) == ("raze", nearest, "strike")
-    assert first[1]["because"] == {**walk["because"], "reason": "sets_out"}
+    assert council._sent_out(s, [(ASSASSINS, walk)]) == [
+        (ASSASSINS[:3], dict(walk, first=True)),
+        (ASSASSINS[3:], walk),
+    ]
 
 
-def test_as_long_as_the_game_has_not_heard_that_order_he_is_not_told_to_walk():
+def test_a_recruit_hears_his_first_walk_at_every_look_until_he_is_none_any_more():
     council = army.Council()
     s = with_houses(picture(others=slaves()), HIS_GRANARY, HIS_MARKET)
     s["unsent"] = SLAVES
     walk = council._order(s, "raid", "move", STAGE, "raid_gathers", NEAREST)
     council._raid = lambda s: [(SLAVES, walk)]
     said = [council.decide(dict(s, tick=EARLY + 40 * n)) for n in range(2)]
-    assert on_raid(said[0]) == [("burn", SLAVES, 45)] and on_raid(said[1]) == []
-    # the two who are still in that state hear the same order again, the others go where their way leads
+    assert [on_raid(orders) for orders in said] == [[("move", SLAVES, STAGE)]] * 2
+    assert all(o["first"] for orders in said for o in orders if o["mode"] == "raid")
+    # and it does not count as an order he has failed to carry out: he has not heard it yet
+    assert {council.told[nr][2] for nr in SLAVES} == {0}
+    # two are still recruits at her next look: they hear it again, the others have heard it
     orders = council.decide(dict(s, unsent=SLAVES[:2], tick=EARLY + 80))
-    assert on_raid(orders) == [("burn", SLAVES[:2], 45), ("move", SLAVES[2:], STAGE)]
+    assert [(o["verb"], o["units"], o["first"]) for o in orders if o["mode"] == "raid"] == [
+        ("move", SLAVES[:2], True)
+    ]
+
+
+def test_a_recruit_hears_his_first_walk_whatever_her_notes_say_about_his_number():
+    # the number of a man who fell is given out again: her notes about it are the notes about another man
+    council, seen = army.Council(), with_houses(picture(MEN), HIS_GRANARY)
+    council.decide(seen)
+    assert council.given[MEN[0]][0] == "guard"
+    orders = council.decide(dict(seen, unsent=MEN[:1], tick=EARLY + 40))
+    assert [(o["verb"], o["units"], o["first"]) for o in orders if MEN[0] in o["units"]] == [
+        ("guard", MEN[:1], True)
+    ]
+    assert not [o for o in orders if MEN[1] in o["units"]]
+
+
+def test_a_man_the_game_has_not_placed_yet_hears_nothing_until_it_has_made_him_a_recruit():
+    """Whatever he hears before that leaves him a recruit afterwards: of 98 assassins who heard a walk at once in the match of the
+    evening of 28.12.2026, 87 were led home after they had arrived (the checker's count by life)."""
+    council, seen = army.Council(), with_houses(picture(MEN), HIS_GRANARY)
+    new = MEN[0]
+    orders = council.decide(dict(seen, decides=[new]))
+    assert not [o for o in orders if new in o["units"]] and new not in council.given
+    assert ("guard", MEN[1:], FRONT) in short(orders)
+    # at her next look he is a recruit: now he hears it, as the game's own command
+    orders = council.decide(dict(seen, unsent=[new], tick=EARLY + 40))
+    assert [(o["verb"], o["units"], o["first"]) for o in orders if new in o["units"]] == [
+        ("guard", [new], True)
+    ]
 
 
 @pytest.mark.parametrize("theirs", [None, {}])
-def test_without_a_house_to_send_him_at_he_is_told_to_walk(theirs):
+def test_a_recruits_walk_is_his_first_order_with_no_house_or_only_those_of_others(theirs):
     council = army.Council()
     walk = army.Council()._order(picture(), "strike", "move", STAGE, "strike_gathers", NEAREST)
     s = dict(picture(MEN), unsent=MEN, houses=theirs)
-    assert council._sent_out(s, [(MEN, walk)]) == [(MEN, walk)]
+    first = dict(walk, first=True)
+    assert council._sent_out(s, [(MEN, walk)]) == [(MEN, first)]
     # the houses of another enemy are none, nor is his camp fire
     other = {nr: army.raid.House(nr, 4, 1, (200, 200)) for nr in (1, 2)}
     camp = {3: army.raid.House(3, NEAREST, army.raid.CAMP, (200, 200))}
-    assert council._sent_out(dict(s, houses=other | camp), [(MEN, walk)]) == [(MEN, walk)]
+    assert council._sent_out(dict(s, houses=other | camp), [(MEN, walk)]) == [(MEN, first)]
+    # and who has heard an order already just walks
+    assert council._sent_out(dict(s, unsent=MEN[:1]), [(MEN, walk)]) == [
+        (MEN[:1], first),
+        (MEN[1:], walk),
+    ]
 
 
-def test_her_guard_at_home_is_not_sent_at_a_house_first():
+def test_her_guard_at_home_hears_its_first_walk_as_the_games_own_command_too():
+    # of 25 first orders to her assassins in the match of the afternoon of 28.12.2026 23 were to guard, and all of them left recruits
     council, seen = army.Council(), with_houses(picture(MEN), HIS_GRANARY)
-    orders = council.decide(dict(seen, unsent=MEN))
-    assert ("guard", MEN, FRONT) in short(orders) and not [o for o in orders if o["verb"] == "raze"]
+    orders = council.decide(dict(seen, unsent=MEN[:2]))
+    assert not [o for o in orders if o["verb"] in ("raze", "burn")]
+    at_the_front = [o for o in orders if o["verb"] == "guard" and o["at"] == FRONT]
+    assert [(o["units"], o.get("first")) for o in at_the_front] == [
+        (MEN[:2], True),
+        (MEN[2:], None),
+    ]
 
 
 def test_a_slave_who_has_come_to_a_stop_is_sent_at_a_house_before_he_walks_on():
@@ -2615,7 +2656,7 @@ def test_her_assassins_wait_in_pairs_out_at_her_farms_and_set_off_from_there():
     assert {(o["mode"], o["verb"], o["to"], len(o["units"])) for o in posted} == {
         ("guard", "move", off(at, 1), 2) for at in FARMS
     }
-    assert council.mode == "guard" and all("runs" not in o for o in posted)
+    assert council.mode == "guard" and all("first" not in o for o in posted)
     # who guards her keep, and her archers, stay there
     assert council.decide(seen) == []
     # out there they still wait for the strike like those at her keep
@@ -2672,11 +2713,11 @@ def test_slaves_without_a_raid_wait_one_by_one_at_the_farms_no_pair_sees():
     assert council.raids.at_home(dict(out, posted=())) == []
 
 
-def test_who_was_never_sent_at_an_enemy_runs_out_to_the_farms_and_is_kept_there():
-    # the game leads him home again otherwise (situation.py, RALLYING)
+def test_who_has_not_heard_an_order_yet_goes_out_to_the_farms_on_his_first_order():
+    # only his destination written, the game would lead him home again (situation.py, RALLYING)
     seen = with_farms(picture(others=assassins(units=ASSASSINS[:2])), unsent=ASSASSINS[:2])
     posted = [o for o in army.Council().decide(seen) if o["because"]["reason"] == "watches_farms"]
-    assert [(o["units"], o["runs"]) for o in posted] == [(ASSASSINS[:2], True)]
+    assert [(o["units"], o["first"]) for o in posted] == [(ASSASSINS[:2], True)]
 
 
 def test_an_army_on_its_way_to_her_keep_calls_them_home():

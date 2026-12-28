@@ -97,6 +97,14 @@
    "rule": "Limits that only the mouse checks (apart from the watchtower limit in F4) are put to Daniel one by one when they come up; until then the AI keeps to them.",
    "daniel": "20.12.2026, interview question in the session (SAI), answer 'Je Fall fragen'",
    "replaces": "Q4"
+  },
+  {
+   "id": "F12",
+   "kind": "project_rule",
+   "status": "decided",
+   "rule": "The rally point of a recruiting building (the flag a player sets at a mercenary post or a barracks) is never used. Reasons given: it makes assassins faster than they are, it gives less control, and only a limited number of men can be sent that way while the rest stays at the camp fire.",
+   "daniel": "28.12.2026, in the session (SAI), while watching a match; his wording is kept with the evidence of that day, not here",
+   "source": "Her hands have no command for that flag (ai/hands/hands.py, COMMANDS). SAI's own reading, not decided by Daniel: to keep men in the recruit state behind that flag because they run in it would be the same thing. Since 29.12.2026 she does not: a recruit hears a real order as soon as the game has made him one, and walks like any other from then on (ai/brain/army.py, _sent_out)."
   }
  ]
 }

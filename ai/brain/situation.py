@@ -97,10 +97,20 @@ STANDING = 1  # source: the same lists - who stands, and for a moment who has ju
 # climbing off, 0x0053D3D0): where none leads there on foot he stands from then on, and his goal is still the old one. Of
 # 341 climbs in SAI's matches of 26.12.2026 one was begun after a fight without a new order (DD-Berichte/SAI/belege/
 # 2026-12-27_klettern/pruefer/arbeit/e15_spuren.txt)
-RALLYING = 105  # source: the game's code, UpdateAssassin (0x005744D0) and UpdateSlave (0x00571C00), case 0x69: a man is in this
-# state from when he is raised until he is sent at an enemy. Wherever he comes to on another order, the game leads him back
-# to the place at her keep where new men gather, within 40 ticks: 17 of 18 assassins who had stood for 200 ticks where she
-# had sent them, and nobody of 147 in another state (DD-Berichte/SAI/belege/2026-12-26_raubzug/heimweg_zustand.txt)
+RALLYING = 105  # source: the game's code, UpdateAssassin (0x005744D0), case 0x69; the same case stands in the update of each of the
+# eighteen kinds of soldiers. The game puts a man into this state by itself after he was raised, and leads him to the place at her
+# keep where new men gather; wherever a walk brings him whose destination was only written, it leads him back there. An order
+# at an enemy or at a house ends it, and so does the game's own move command (hands.order, "first"): tried on 29.12.2026 with
+# her place as the game's own player and on a computer's seat, an assassin each - he walked to his tile and stood there to the
+# end of the trial, while the man beside him whose destination was written went back (DD-Berichte/SAI/belege/
+# 2026-12-29_probe-rekrut/BEFUND.txt)
+DECIDES = 0  # source: the game's code, US_DETERMINE_NEXT_STATE. A man who was raised is in it first, with a mark that he is
+# still to gather (changeUnitType 0x0053E6C0); the game takes the mark off when it puts him into RALLYING. An order he hears
+# before that leaves the mark on him: he does what he was told and is a recruit afterwards. Measured on the two matches of
+# 28.12.2026 (zustand_null.txt in the same folder): on a computer's seat 49 of 61 new men showed RALLYING as their next state,
+# 29 to 36 ticks after she first saw them, and the other 12 were walking by then; where every new man heard a walk at once, 87
+# of 98 assassins were recruits after they had arrived (the checker's count by life, pruefer_bericht_2026-12-28_schritt1.md in
+# belege/2026-12-28_kampf-wolf-saladin/schritt1). Later in a life the state shows for one snapshot, 315 times in 348,584 rows
 STROLLING = (
     STANDING,
     2,
@@ -187,7 +197,8 @@ def units_seen(table, me=None):
     it stands where it wanted to go and does not fight -, "halts" - it stands short of that (STANDING) -, "strolls" - it walks
     on to that, but slowly (STROLLING) -, "fights" - the number of the unit it strikes at, 0 when that one has fallen and it
     stands on until its blow has run out, None when it fights no unit -, "at_ease" - it has no work in hand (AT_EASE) -,
-    "unsent" - the game leads it home from wherever it walks to (RALLYING) -, "waits" - a peasant at the camp fire, free for a
+    "unsent" - the game leads it home from wherever it walks to (RALLYING) -, "decides" - the game has not said yet what it
+    does next (DECIDES): a new man before he is a recruit -, "waits" - a peasant at the camp fire, free for a
     workplace or to be recruited - and "busy" - a peasant who is neither there nor standing at the keep where the new ones
     stand: he is on his way to a workplace or to become a soldier (both read state 109 for a while, and so does a peasant who
     has just appeared - the state alone does not tell a recruit)."""
@@ -208,6 +219,7 @@ def units_seen(table, me=None):
             unit["strolls"] = state in STROLLING and not there
             unit["at_ease"] = state in AT_EASE
             unit["unsent"] = state == RALLYING
+            unit["decides"] = state == DECIDES
             peasant = unit["type"] == PEASANT
             unit["waits"] = peasant and state in AT_THE_FIRE
             unit["busy"] = peasant and state not in AT_THE_FIRE + AT_THE_KEEP
@@ -496,7 +508,8 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
         "fights": {
             u["nr"]: u["fights"] for u in own if u.get("fights") is not None and u["type"] in MELEE
         },
-        "unsent": sorted(u["nr"] for u in own if u.get("unsent") and u["type"] in MELEE),
+        "unsent": sorted(u["nr"] for u in own if u.get("unsent") and u["type"] in MELEE + RANGED),
+        "decides": sorted(u["nr"] for u in own if u.get("decides") and u["type"] in MELEE + RANGED),
         "health": {u["nr"]: u["health"] for u in own if "health" in u and u["type"] in MELEE},
         "busy_peasants": sum(1 for u in own if u.get("busy")),
         # her peasants at the camp fire; None while she has no list - the eye's own count of her peasants is too high

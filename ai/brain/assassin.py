@@ -34,9 +34,6 @@ BLOW = 70  # source: shc-lexicon siege_values.json - what a blow of an assassin 
 # 230, 160, 90 and 20
 ROUND = 93
 PACE = 16  # source: the same test - ticks for a tile on the march: 43 tiles in 700
-# The same for one who has never been sent at an enemy or a house since he was raised: he runs, wherever he is told to walk
-# (situation.py, RALLYING). source: belege/2026-12-26_raubzug/tempo_je_feld.txt - 12.3 and 12.4 over 16,305 tiles, 16.1 on the march
-RUN = 12.4
 WINDING = 1.2  # source: the same test - 140 tiles off as the crow flies, they were on their way for 2,700 ticks
 # Ticks for a tile as the crow flies, in his castle, too (laufzeit_in_der_burg.txt: 17 to 21)
 WALK = PACE * WINDING

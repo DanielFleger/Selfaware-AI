@@ -103,7 +103,7 @@ def test_a_lord_whom_neither_of_them_brings_down_falls_to_both():
 
 def test_it_takes_as_long_as_the_one_who_comes_from_farthest():
     near, far = (storms(look(homes={SECOND: home(at=at)}))[-1][1].work for at in (THERE, WAY_OFF))
-    pace = aims.Aims().pace(look(), field.HOME) * aims.assassin.WINDING
+    pace = aims.assassin.PACE * aims.assassin.WINDING
     assert far - near == pytest.approx(
         aims.apart(WAY_OFF, KEEP) * pace - max(aims.apart(THERE, KEEP) * pace, near_walk())
     )
@@ -143,11 +143,11 @@ def test_whoever_falls_with_the_last_lord_costs_nothing():
     assert alone > another
 
 
-def test_who_waits_in_the_field_walks_and_who_is_raised_runs(monkeypatch):
-    """Right after a storm nobody of hers at home has been sent anywhere yet: all of them would run (strike.py, plan)."""
-    run, walk = 12.4, aims.assassin.PACE
+def test_a_storm_is_reckoned_at_a_walk_for_those_at_home_as_for_those_in_the_field(monkeypatch):
+    """Nobody of hers runs as a recruit any more (army._sent_out): who comes from her keep walks like everybody else."""
+    walk = aims.assassin.PACE
     at = (KEEP[0] - 60, KEEP[1])
-    s = dict(look(homes={}, camps={ME: [home(30, at=at)]}), march=run)
+    s = look(homes={}, camps={ME: [home(30, at=at)]})
     reckons, asked = aims.Aims(), []
     castle = reckons.castle
 
@@ -160,15 +160,16 @@ def test_who_waits_in_the_field_walks_and_who_is_raised_runs(monkeypatch):
     comes = aims.apart(at, KEEP) * walk * aims.assassin.WINDING
     assert (pytest.approx(comes), walk) in asked, "thirty of 34 come from there"
     assert {pace for _, pace in asked} == {walk}
-    # with nearly all of them at home it is the pace of these
-    assert joint.together([run, walk], [30, 4]) == run
-    assert joint.together([run, walk], [4, 30]) == walk == joint.together([run, walk], [5, 5])
+    # troops of two paces together: the pace of most of them, the slower one when they are as many
+    quick = walk - 4
+    assert joint.together([quick, walk], [30, 4]) == quick
+    assert joint.together([quick, walk], [4, 30]) == walk == joint.together([quick, walk], [5, 5])
 
 
 def near_walk():
     """The ticks from her own keep to his lord's castle."""
     s, reckons = look(), aims.Aims()
-    return aims.reaches(reckons.way(s, HIS, field.HOME), reckons.pace(s, field.HOME))
+    return aims.reaches(reckons.way(s, HIS, field.HOME))
 
 
 def test_who_can_still_be_raised_until_then_goes_with_them():

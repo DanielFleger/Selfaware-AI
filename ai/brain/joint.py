@@ -115,12 +115,12 @@ def storms(aims, reckons, s, enemy, have, helpers):
     way = None if lord in s.get("unreachable", ()) else reckons.way(s, enemy, s["home"])
     if not others or not s.get("means") or way is None or way.opening:
         return []  # nobody to go with, no way in, or one that slaves have to open: that is reckoned for one place
-    costs, runs, keep = aims.assassin.COSTS, reckons.pace(s, s["home"]), s["keeps"][enemy]
+    costs, keep = aims.assassin.COSTS, s["keeps"][enemy]
     homes = [Home(have, tuple(s["home"]), s["means"]), *others]
     camps = (s.get("camps") or {}).get(s["me"], ())
     field = sum(camp.men for camp in camps if enemy in camp.reaches)
-    paces = [runs if home.means else aims.assassin.PACE for home in homes]
-    walks = [aims.reaches(way, runs)]
+    paces = [aims.assassin.PACE] * len(homes)
+    walks = [aims.reaches(way)]
     walks += [
         aims.apart(home.at, keep) * pace * aims.assassin.WINDING
         for home, pace in zip(others, paces[1:], strict=True)

@@ -44,7 +44,7 @@ def _beside(name):
 volley = _beside("volley")
 ASSASSIN = volley.ASSASSIN
 
-STEP = 16  # source: ai/brain/assassin.py PACE - ticks an assassin needs for a tile: one step played forward, unless he runs
+STEP = 16  # source: ai/brain/assassin.py PACE - ticks an assassin needs for a tile: one step played forward
 # Ticks one of his fighters needs for a tile. source: belege/2026-12-26_raubzug/nachspiel_karte.py, measured in
 # besatzung_im_schlag.py
 HIS_PACE = 25

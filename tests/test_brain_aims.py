@@ -396,20 +396,16 @@ def test_a_storm_for_which_men_are_missing_brings_less_by_what_her_workplaces_lo
         assert free[men].gold - aim.gold == pytest.approx(max(0, men - 6) * 50.0 * 0.5)
 
 
-def test_men_who_run_from_her_keep_are_there_sooner():
-    s, runs = picture(stake=2000), aims.assassin.RUN
-    walked, ran = (
+def test_men_from_her_keep_are_reckoned_at_a_walk_whatever_the_picture_says_of_a_march():
+    # until 28.12.2026 men who had not heard an order yet were reckoned to run from her keep (`march` in the picture): she kept
+    # them in the game's recruit state. That is over (army._sent_out): a march is reckoned at a walk, from her keep, too
+    s = picture(stake=2000)
+    walked, told_to_run = (
         {aim.men: aim.work for aim in aims.Aims().storms(one, HIS, HOME, 20)}
-        for one in (s, dict(s, march=runs))
+        for one in (s, dict(s, march=12.4))
     )
-    way = len(aims.Aims().way(s, HIS, HOME).walk) - 1
-    both = walked.keys() & ran.keys()
-    assert 20 in both
-    assert all(walked[men] - ran[men] >= way * (aims.assassin.PACE - runs) for men in both)
-    # from anywhere else they walk: who has been sent at somebody runs no more
-    there = (HOME[0] + 10, HOME[1])
-    assert aims.Aims.pace(dict(s, march=runs), there) == aims.assassin.PACE
-    assert aims.Aims.pace(dict(s, march=runs), HOME) == runs
+    assert 20 in walked and walked == told_to_run
+    assert not hasattr(aims.Aims, "pace") and not hasattr(aims.assassin, "RUN")
 
 
 def test_while_she_waits_for_more_men_he_gets_more_too():
@@ -1272,23 +1268,15 @@ def test_the_way_of_those_who_are_on_theirs_counts_when_they_are_to_bring_him_do
     assert asked == [walk] and 0 < walk < ticks
 
 
-def test_who_runs_from_her_keep_runs_in_to_his_lord_too():
-    way = aims.Aims().way(picture(foes=guard(8)), HIS, HOME)
-    found = {}
-    for march, pace in ((None, assassin.PACE), (assassin.RUN, assassin.RUN)):
-        s, reckoning, steps = picture(foes=guard(8)), aims.Aims(), []
-        s = dict(s, march=march) if march else s
-        real = reckoning.castle
-        reckoning.castle = lambda *told, _real=real, _steps=steps, **how: (
-            _steps.append(how["pace"]) or _real(*told, **how)
-        )
-        storms = {aim.men: aim for aim in reckoning.storms(s, HIS, HOME, 12)}
-        _falls, ticks = reckoning.falls_to(s, HIS, HOME, 12)
-        assert set(steps) == {pace}
-        found[pace] = storms[12].work, ticks
-    sooner = (len(way.walk) - 1) * (assassin.PACE - assassin.RUN)
-    for walks, runs in zip(*found.values(), strict=True):
-        assert walks - runs > sooner
+def test_who_comes_from_her_keep_goes_in_to_his_lord_at_a_walk():
+    s, reckoning, steps = picture(foes=guard(8)), aims.Aims(), []
+    real = reckoning.castle
+    reckoning.castle = lambda *told, _real=real, _steps=steps, **how: (
+        _steps.append(how["pace"]) or _real(*told, **how)
+    )
+    assert 12 in {aim.men for aim in reckoning.storms(s, HIS, HOME, 12)}
+    reckoning.falls_to(s, HIS, HOME, 12)
+    assert set(steps) == {assassin.PACE}
 
 
 def test_what_helpers_lose_is_not_lost_twice():
