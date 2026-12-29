@@ -6449,7 +6449,12 @@ def main(argv):
         say("Das Spiel läuft noch nicht. Ich starte es.")
         if refresh_eye(bridge):
             say("Das Auge im Spielordner war älter als dieser Stand. Ich habe es erneuert.")
-        shc.start_process()  # the one start of the game: empties the bridge's command file, starts the exe
+        try:
+            # The one start of the game: past the intro, straight to its main menu. Until 29.12.2026 only the exe was started here,
+            # and whoever opened the game with her saw the whole intro
+            say(shc.start() + ".")
+        except shc.Fehler as error:
+            say("Das Spiel ist nicht bis ins Hauptmenü gekommen: %s" % error)
     names = building_names(say)
 
     lists = Rewritten()
