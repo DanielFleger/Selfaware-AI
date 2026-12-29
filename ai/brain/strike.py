@@ -888,7 +888,10 @@ class Strikes:
         # only while the others take time to come: whom she can raise at once goes with them, and for men who never come
         # nobody stands before his castle
         ahead = plan.more.what == "lord" and not (plan.slaves or plan.more.slaves)
-        ahead = ahead and 0 < plan.more.waits < math.inf
+        # how long: reckoned here from what she has (aims.wait) - a plan carries that time only for some of its aims, and on
+        # 29.12.2026 her men waited at her keep in a whole match because this looked at the plan's own field
+        times = [ticks for ticks in (plan.more.waits, aims.wait(s, plan.men - have)) if ticks > 0]
+        ahead = ahead and bool(times) and min(times) < math.inf
         # a group for each span of one reckoning (SURVEY): so they go in groups, and she does not think anew for every man
         due = self.forward is None or s["tick"] - self.forward >= SURVEY
         return plan.more if there or (ahead and due) else None

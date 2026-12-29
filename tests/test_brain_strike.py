@@ -331,6 +331,17 @@ def test_when_they_wait_at_her_keep_all_the_same(plan):
     assert strikes.decide(picture(range(101, 109))) == [] and strikes.out == set()
 
 
+def test_with_her_own_reckoning_the_few_at_her_keep_go_ahead_when_the_others_take_time_to_come():
+    # 29.12.2026, a whole match: the plan her reckoning makes carried no waiting time, and they stood at her keep as before
+    slow = {"gold": 5000, "income": 1.0, "fire": 0, "arrivals": 50.0}
+    s = dict(foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD}, houses=(), means=slow, stake=9000)
+    strikes = strike.Strikes()
+    orders = strikes.decide(picture(range(101, 103), **s))
+    plan = strikes.sent[0].aim
+    assert (plan.what, plan.men > 2) == ("lord", True) and strikes.out == {101, 102}
+    assert [why for _units, _verb, _tile, why, _enemy in orders] == ["strike_gathers"]
+
+
 def test_who_waits_at_her_keep_for_others_goes_as_soon_as_they_are_there():
     strikes, asked = planned(aims.Plan(None, goes_for("lord", 10), 10, 0.5))
     s = picture(range(101, 109))
