@@ -4367,7 +4367,7 @@ def farming(world, stages, wood=5):
     """A view in which her brain asks for an apple farm: all of her opening stands but its farms, a peasant is free,
     and she has the wood for one - with one farm standing for every stage of `stages`, the oldest first. A monk of
     hers makes her ask for the lists."""
-    spots = [FARM_AT, SECOND_FARM][: len(stages)]
+    spots = [(FARM_AT[0] + 20 * i, FARM_AT[1]) for i in range(len(stages))]
     farm = TABLE["BT_APPLEFARM"]["laufzeit"]
     world.buildings = [(40 + i, 2, farm, x, y, 0, 0) for i, (x, y) in enumerate(spots)]
     rows = ["1 2 2 300 200 3 9 9 3"]
@@ -4458,6 +4458,58 @@ def test_the_group_she_began_is_judged_by_its_first_farm_not_by_its_newest():
     p.group_first = FARM_AT
     p.step(scene(3, world, monks(1), **farming(world, [0, 1])))
     assert kinds_built(bridge) == ["BT_APPLEFARM"]
+
+
+def test_her_first_group_takes_half_of_the_farms_of_her_opening_and_she_says_when_the_others_come():
+    """Daniel's match of 29.12.2026: the seven farms of her opening were planted in one go at tick 105, so all of them bore
+    together and stood bare together. The ten-farm plans of the apple runs on the green map: the half nearest to the granary at
+    once, the others when the trees of those are ripe."""
+    p, said, notes, bridge, world, locked = seated()
+    half = run.growth.FIRST_GROUP
+    p.step(scene(3, world, monks(1), **farming(world, [], wood=40)))
+    assert (
+        kinds_built(bridge)[:half] == ["BT_APPLEFARM"] * half
+        and kinds_built(bridge).count("BT_APPLEFARM") == half
+    )
+    assert (
+        p.farms_owed
+        and len([line for line in said if "übrigen Apfelplantagen ihrer Eröffnung" in line]) == 1
+    )
+
+
+@pytest.mark.parametrize(("young", "planted"), [(2, 2), (3, 1), (4, 0)])
+def test_while_her_only_group_is_young_it_takes_no_farm_beyond_that_half(young, planted):
+    # read from the trees of her farms, not from her notes: it holds after a saved match is loaded, too
+    assert run.growth.FIRST_GROUP == 4
+    p, said, notes, bridge, world, locked = seated()
+    p.step(scene(3, world, monks(1), **farming(world, [0] * young, wood=40)))
+    assert kinds_built(bridge).count("BT_APPLEFARM") == planted
+
+
+@pytest.mark.parametrize(
+    ("people", "owed", "planted"), [(30, False, 3), (60, True, 3), (60, False, 0)]
+)
+def test_when_the_trees_of_her_first_group_turn_ripe_the_other_half_comes_at_any_size_of_her_castle(
+    people, owed, planted
+):
+    # held back for those trees, the farms are still due when her castle has outgrown its opening meanwhile (growth.opening);
+    # a castle that never held any back is not measured by its opening
+    p, said, notes, bridge, world, locked = seated()
+    p.farms_owed = owed
+    more = farming(world, [3] * 4, wood=40)
+    more.update(population=people, housing=people + 20, peasants=0)
+    p.step(scene(3, world, monks(1), **more))
+    assert kinds_built(bridge).count("BT_APPLEFARM") == planted
+    # with her second group planted nothing is owed any more: farms she loses later are her reckoning's business again
+    assert not p.farms_owed
+
+
+def test_trees_she_cannot_read_hold_no_farm_back():
+    p, said, notes, bridge, world, locked = seated()
+    more = farming(world, [0] * 4, wood=40)
+    world.trees = TREE_HEAD + "\n1 2 2 300 200 3 9 9 3\n"  # the list names none of her apple trees
+    p.step(scene(3, world, monks(1), **more))
+    assert kinds_built(bridge).count("BT_APPLEFARM") == 3
 
 
 def test_the_trees_are_looked_at_once_a_game_week_and_when_a_farm_has_come():

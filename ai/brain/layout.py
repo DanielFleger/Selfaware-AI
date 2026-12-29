@@ -32,7 +32,9 @@ And when an apple farm may be planted at all (the catalog's eco.seasoning, Danie
 Plantagen genau dann setzen, wenn eine von Frühling in Sommer wechselt"): her farms are planted in groups. A group is
 open while the trees of its first farm are young (stage 0); the next group begins when they are ripe (stage 3) - its
 trees then ripen as the trees before them stop bearing, and the groups take turns. While the trees of the group's
-first farm are ripening (stages 1 and 2) or have borne (4 and 5) no farm is planted.
+first farm are ripening (stages 1 and 2) or have borne (4 and 5) no farm is planted. Her first group takes only half of
+the farms of her opening, the half nearest to her granary; the other half is her second group (ai/run.py, orchard and
+room_in_first; the plan of the apple runs on the green map of 29. and 30.11.2026, data/research/stufe1_messung_20261129).
 
 This file names the spot a place search starts from and says whether a place the game offers is allowed. The search
 itself and the building are the hands' (ai/hands/hands.py). What to build is the business of growth.py and economy.py.

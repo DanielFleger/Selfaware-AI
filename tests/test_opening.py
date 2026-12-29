@@ -482,8 +482,12 @@ def test_her_whole_opening_stands_by_tick_1000_and_her_houses_are_never_full(eve
     }
     assert stand == {"BT_GRANARY": 1, "BT_MARKETPLACE": 1, "BT_MERCENARYPOST": 1}
     assert castle.stand("BT_HOVEL") >= 4 and castle.stand("BT_WOODCUTTERSHUT") >= 10
-    assert castle.stand("BT_APPLEFARM") >= 7 and len(castle.standing) >= 24
+    # the first group of her farms: the second comes when the trees of these turn ripe (run.orchard)
+    assert (
+        castle.stand("BT_APPLEFARM") >= run.growth.FIRST_GROUP and len(castle.standing) >= 24 - HELD
+    )
     play(castle, p, 2500, every)
+    assert castle.stand("BT_APPLEFARM") >= 7
     assert castle.crowded == 0 and not castle.trouble
     assert len(castle.people) + len(castle.soldiers) == 2500 // PEASANT_EVERY
     assert apart(castle.squares())
@@ -503,13 +507,19 @@ def spent(castle, p):
     return sum(stand_in.COSTS[b[1]] for b in castle.standing) + p.committed()
 
 
+# so many farms of her opening wait for the trees of the first group (run.orchard)
+HELD = THE_OPENING["BT_APPLEFARM"] - run.growth.FIRST_GROUP
+
+
 def orders_for(castle, corner):
     return [order for order in castle.ordered if order[2] == corner]
 
 
 def opened(castle):
-    """Whether everything of the opening stands."""
-    return all(castle.stand(code) >= number for code, number in THE_OPENING.items())
+    """Whether her opening stands as far as it can before the trees of her first farms are ripe: all of it, with the first group of
+    her farms (growth.FIRST_GROUP). The second group comes when those trees turn ripe (run.orchard)."""
+    first = dict(THE_OPENING, BT_APPLEFARM=run.growth.FIRST_GROUP)
+    return all(castle.stand(code) >= number for code, number in first.items())
 
 
 def test_until_the_opening_stands_she_orders_nothing_else():
@@ -519,8 +529,19 @@ def test_until_the_opening_stands_she_orders_nothing_else():
     p, said = playing(castle)
     play(castle, p, 2500)
     wanted = [CODE[kind] for _tick, kind, _corner in castle.ordered]
-    first = [code for code in wanted if code != "BT_STOCKPILE"][: sum(THE_OPENING.values()) + 1]
-    assert {code: first.count(code) for code in first} == dict(THE_OPENING, BT_MERCENARYPOST=1)
+    first = [code for code in wanted if code != "BT_STOCKPILE"][
+        : sum(THE_OPENING.values()) + 1 - HELD
+    ]
+    stands = dict(THE_OPENING, **{"BT_APPLEFARM": run.growth.FIRST_GROUP, "BT_MERCENARYPOST": 1})
+    assert {code: first.count(code) for code in first} == stands
+    # and the other farms of her opening when the trees of the first group are ripe: on this castle after 1000 ticks
+    early = [
+        tick
+        for tick, kind, _corner in castle.ordered
+        if CODE[kind] == "BT_APPLEFARM" and tick < 1000
+    ]
+    assert len(early) == run.growth.FIRST_GROUP
+    assert wanted.count("BT_APPLEFARM") >= THE_OPENING["BT_APPLEFARM"]
     assert first[:2] == ["BT_GRANARY", "BT_MARKETPLACE"]
 
 
@@ -583,9 +604,15 @@ def test_without_a_market_or_gold_her_start_wood_builds_the_opening(without):
     play(castle, p, 1000)
     stand = {code: castle.stand(code) for code in THE_OPENING}
     farms = stand.pop("BT_APPLEFARM")
-    lacks = {"BT_MARKETPLACE": 0} if "ground" in without else {}
-    assert dict(stand, BT_APPLEFARM=7) == dict(THE_OPENING, **lacks)
-    assert farms in ((4, 5) if "market_shut" in without else (6, 7))
+    wanted = dict(THE_OPENING, **({"BT_MARKETPLACE": 0} if "ground" in without else {}))
+    huts = stand.pop("BT_WOODCUTTERSHUT")
+    assert stand == {code: wanted[code] for code in stand}
+    # the wood of the farms that wait may go into a hut for a peasant who sits at her fire meanwhile
+    assert huts in (wanted["BT_WOODCUTTERSHUT"], wanted["BT_WOODCUTTERSHUT"] + 1)
+    # the first group of her farms: the others come when its trees turn ripe (with a market:
+    # test_her_whole_opening_stands_by_tick_1000_and_her_houses_are_never_full). On this castle no hut brings wood and none
+    # is bought, so what is left of her start wood by then decides whether they come
+    assert farms == run.growth.FIRST_GROUP
     assert castle.bought == 0 and not castle.trouble
 
 
@@ -665,7 +692,10 @@ def test_with_no_enemy_on_the_way_her_workplaces_get_their_people_first():
     p, said = playing(castle)
     jobs = lambda c, _p: waiting.append((len(c.soldiers), sum(1 for _ in c.open_jobs())))  # noqa: E731
     play(castle, p, 1000, watch=jobs)
-    assert castle.soldiers == [] and max(open_ for _, open_ in waiting) >= 10
+    # the second group of her farms waits for the trees of the first (run.orchard): who comes to her fire meanwhile and finds
+    # no workplace open may be raised - but nobody while a workplace waits for its worker
+    assert max(open_ for _, open_ in waiting) >= 10
+    assert not [(soldiers, open_) for soldiers, open_ in waiting[:-1] if soldiers and open_]
 
 
 # --- her stockpile moves before anything else ---
@@ -773,7 +803,9 @@ def test_a_granary_that_stands_stays_and_her_farms_gather_around_it():
     castle.standing.append([95, TABLE["BT_GRANARY"]["laufzeit"], stands[0], stands[1], 0])
     castle.taken |= square(stands, SIDE[TABLE["BT_GRANARY"]["laufzeit"]])
     p, said = playing(castle)
-    play(castle, p, 1000)
+    play(
+        castle, p, 1500
+    )  # the second group of her farms comes when the trees of the first are ripe
     assert p.granary_at == stands and castle.stand("BT_GRANARY") == 1
     farms = [corner for _t, kind, corner in castle.ordered if kind == FARM]
     assert len(farms) >= 7 and sum(far(farm, stands) for farm in farms[:7]) / 7 < 17
@@ -952,7 +984,7 @@ def test_with_slow_answers_she_builds_more_than_once_in_a_view_and_her_stockpile
         castle.tick()
     p, said = playing(castle)
     play(castle, p, 600)
-    assert castle.torn[0][0] < 300 and castle.torn[0][0] < castle.ordered[24][0]
+    assert castle.torn[0][0] < 300 and castle.torn[0][0] < castle.ordered[24 - HELD][0]
 
 
 def test_the_granary_that_has_just_come_to_stand_is_no_empty_one():
@@ -974,7 +1006,7 @@ def test_no_wood_is_bought_into_the_stockpile_she_is_about_to_tear_down():
         castle.tick()
     p, said = playing(castle)
     bought_before = []
-    play(castle, p, 1000, 90, lambda c, _p: None if c.torn else bought_before.append(c.bought))
+    play(castle, p, 1500, 90, lambda c, _p: None if c.torn else bought_before.append(c.bought))
     assert castle.torn and not any(bought_before) and castle.bought > 0
 
 
@@ -1243,7 +1275,9 @@ def test_her_granary_stands_among_her_farms():
     # Daniel 25.12.2026; in his matches of that day the farmers of place 3 walked 21 to 31 tiles
     castle = with_ore(fields=[ORCHARD])
     p, said = playing(castle)
-    play(castle, p, 1000)
+    play(
+        castle, p, 1500
+    )  # the second group of her farms comes when the trees of the first are ripe
     granary = next(corner for _t, kind, corner in castle.ordered if CODE[kind] == "BT_GRANARY")
     farms = [corner for _t, kind, corner in castle.ordered if kind == FARM]
     assert len(farms) >= 7

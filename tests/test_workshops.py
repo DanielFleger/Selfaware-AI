@@ -23,15 +23,16 @@ CROSSBOWS = {"known": dict.fromkeys(stand_in.KNOWN, 0.1), "retool": True}
 class Town(opening.Castle):
     """Trees, stone and iron lie 25 to 50 tiles from her keep, so that her stockpile goes there; her farms' fields lie on
     the other side, and nobody goes hungry. `rich`: the gold that comes in at tick 1000. `mute`: the months in which
-    the map of free places stays out. `swallows`: so many orders for a workshop the game takes and never carries out."""
+    the map of free places stays out. `swallows`: so many orders for a workshop the game takes and never carries out, the
+    first ones from the tick `after` on."""
 
-    def __init__(self, rich=RICH, mute=(), swallows=0, **more):
+    def __init__(self, rich=RICH, mute=(), swallows=0, after=0, **more):
         more = {"stone": opening.STONE, "iron": opening.IRON, "bare": True, **more}
         more.setdefault("fields", [((HOME[0] + 10, HOME[1] - 30), (HOME[0] + 60, HOME[1] + 30))])
         super().__init__(**more)
         self.rich, self.mute, self.wood_land = rich, set(mute), set()
         self.gone = []  # (tick, type, corner) of the buildings torn down
-        self.swallows, self.swallowed = swallows, []  # (tick, corner)
+        self.swallows, self.after, self.swallowed = swallows, after, []  # (tick, corner)
         # when she asked for the ground of her workshops, and whether her opening stood then
         self.asked_for_shops = []
 
@@ -42,7 +43,7 @@ class Town(opening.Castle):
             self.gold += self.rich
 
     def set_building(self, number, mapper, corner):
-        if self.swallows and opening.KIND[mapper] in SHOPS:
+        if self.swallows and self.now >= self.after and opening.KIND[mapper] in SHOPS:
             self.swallows -= 1
             self.swallowed.append((self.now, corner))
             return
@@ -432,7 +433,11 @@ def test_a_place_the_game_refuses_is_left_out_until_the_next_month():
 
 
 def test_the_place_of_a_workshop_that_never_came_is_tried_again_the_next_month():
-    castle = Town(swallows=1)
+    # an order of the first ticks of a month: one she finds missing only at her first view of the next month is tried again at
+    # once, for that IS the next month
+    castle = Town(
+        swallows=1, after=2 * MONTH
+    )  # her first workshops come shortly before the second month ends
     p, _said = opening.playing(castle, **CROSSBOWS)
     play_until(castle, p, lambda: castle.swallowed and castle.swallowed[0][1] in p.shop_refused)
     (tick, lost), month = castle.swallowed[0], castle.now // MONTH

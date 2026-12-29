@@ -104,6 +104,16 @@ def test_a_castle_that_has_outgrown_the_opening_is_not_measured_by_it():
     assert orders(s(granaries=0, markets=0, posts=0, **grown)) == [GRANARY, MARKET, POST]
 
 
+def test_the_farms_she_held_back_for_the_trees_of_her_first_group_stay_due_when_her_castle_has_grown():
+    # ai/run.py, orchard: half of the farms of her opening wait until the trees of the other half are ripe
+    grown = dict(population=60, housing=80, huts=10, farms=growth.FIRST_GROUP, hovels=8)
+    assert growth.FIRST_GROUP == 4
+    assert orders(s(**grown)) == []
+    assert orders(dict(s(**grown), farms_owed=True)) == [FARM] * 3
+    # and a farm the map has no place for is passed over like any other building
+    assert orders(dict(s(**grown), farms_owed=True), blocked=(FARM,)) == []
+
+
 def played(until, stands_after, ticks_a_peasant=50):
     """Free room in her houses at every tick of a castle that has all the wood it asks for: a peasant comes every so
     many ticks while there is room, and what she orders stands so many ticks later. The room she has ordered and not

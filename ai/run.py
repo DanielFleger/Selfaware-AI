@@ -717,6 +717,9 @@ class Player:
         # her apple farms (eco.seasoning): the first farm of the group she is planting; what she last found - (week
         # and number of farms, may she plant, does that begin a group) -; and what she last said about it
         self.group_first, self.season, self.season_said = None, None, None
+        # whether she holds back the other half of her opening's farms for the trees of the first (room_in_first): her brain
+        # then asks for them at any size of her castle (growth.opening)
+        self.farms_owed = False
         # what she sold: ware -> her stock when the game took her last lot (no second lot before the eye shows the
         # first one gone), the pieces of food and of every ware sold in the month that runs, and the wares she has
         # said she sells
@@ -4120,7 +4123,15 @@ class Player:
         """(may an apple farm be planted now, does it begin a new group) - the catalog's eco.seasoning, layout.py says
         how. The first farm of her newest group is the one she began it with; when she does not know it (she came
         into a match that was under way), her newest farm. Looked at once a game week and whenever the number of her
-        farms has changed; without the list of buildings at this view nothing is held back."""
+        farms has changed; without the list of buildings at this view nothing is held back.
+        While all her farms are young or not in the ground yet, they are one group, and that group takes only half of the
+        farms of her opening (room_in_first; read from the trees, so it holds after a saved match is loaded, too). The other
+        half is her second group, and every group after it begins like that one: when the trees of the one before are ripe.
+        Not taken over from the plans of the apple runs on the green map (data/research/stufe1_messung_20261129, farmzahl):
+        there every farm after the second group came as soon as wood and gold were there. Tried on the stand-in castle of
+        tests/test_opening.py on 29.12.2026 that gave 36 farms by tick 3000 instead of 14 (DD-Berichte/SAI/belege/
+        2026-12-29_partie-woelfe/seasoning_probe_frei-nach-zweiter-gruppe.txt) - how many farms pay is her reckoning's
+        business, and it has not been tried without this gate in a match."""
         if self.farms is None:
             return True, False
         ordered = self.ordered_at(growth.APPLE_FARM)
@@ -4132,33 +4143,57 @@ class Player:
             # for the group now - else this read as "ordered and not built yet" for good, and no farm was held back
             # any more (the second checker's P12)
             first = self.group_first = None
-        if first in ordered or not self.farms:
+        if not self.farms:
+            return self.room_in_first(
+                tick, ordered
+            ), False  # her first group: its trees are not in the ground yet
+        if first in ordered:
             return (
                 True,
                 False,
             )  # the group she is planting right now: its trees are not in the ground yet
         key = (tick // economy.WEEK_TICKS, len(self.farms))
-        if self.season and self.season[0] == key:
-            return self.season[1:]
-        first = first or self.farms[-1]
-        size = self.table[growth.APPLE_FARM]["b"]
-        grown = layout.stage(first, size, self.hands.orchards(self.read_file))
-        planting, begins = layout.orchard_open(grown)
-        self.season = (key, planting, begins)
-        said = "waits" if not planting else "begins" if begins else None
-        if said and said != self.season_said:
-            if not planting:
-                self.say(
-                    "Takt %d: wartet mit neuen Apfelplantagen, bis die Bäume ihrer letzten Gruppe reif sind "
-                    "(Stufe %d, reif ist Stufe %d)." % (tick, grown, layout.RIPE)
-                )
-            else:
-                self.say(
-                    "Takt %d: Die Bäume ihrer letzten Gruppe sind reif. Sie pflanzt die nächste Gruppe "
-                    "Apfelplantagen." % tick
-                )
-        self.season_said = said
-        return planting, begins
+        if not self.season or self.season[0] != key:
+            first = first or self.farms[-1]
+            size = self.table[growth.APPLE_FARM]["b"]
+            trees = self.hands.orchards(self.read_file)
+            grown = layout.stage(first, size, trees)
+            stages = {layout.stage(farm, size, trees) for farm in self.farms}
+            planting, begins = layout.orchard_open(grown)
+            self.season = (key, planting, begins, stages == {layout.YOUNG})
+            said = "waits" if not planting else "begins" if begins else None
+            if said and said != self.season_said:
+                if not planting:
+                    self.say(
+                        "Takt %d: wartet mit neuen Apfelplantagen, bis die Bäume ihrer letzten Gruppe reif sind "
+                        "(Stufe %d, reif ist Stufe %d)." % (tick, grown, layout.RIPE)
+                    )
+                else:
+                    self.say(
+                        "Takt %d: Die Bäume ihrer letzten Gruppe sind reif. Sie pflanzt die nächste Gruppe "
+                        "Apfelplantagen." % tick
+                    )
+            self.season_said = said
+        planting, begins, all_young = self.season[1:]
+        return planting and (not all_young or self.room_in_first(tick, ordered)), begins
+
+    def room_in_first(self, tick, ordered):
+        """Whether her first group takes another farm: it takes only half of the farms of her opening (growth.FIRST_GROUP). The
+        others are her second group, planted when the trees of the first turn ripe. So the two ten-farm plans of the apple runs
+        on the green map of 29. and 30.11.2026 did it (data/research/stufe1_messung_20261129: the five nearest to the granary
+        at once, the other five at tick 920 or 1036; the plans with 20 and 40 farms also began with five). Planted all at once
+        they bear together and stand bare together, as her seven farms of tick 105 did in Daniel's match of 29.12.2026. What
+        held her apples down there even more: one to five farmers worked those farms, for nearly everybody who came to her
+        fire was raised (DD-Berichte/SAI/belege/2026-12-29_partie-woelfe, the checker's farmer.py) - this does not mend that."""
+        if len(self.farms) + len(ordered) < growth.FIRST_GROUP:
+            return True
+        if not self.farms_owed:
+            self.farms_owed = True
+            self.say(
+                "Takt %d: pflanzt die übrigen Apfelplantagen ihrer Eröffnung, sobald die Bäume der ersten %d reif werden - "
+                "dann trägt immer eine der beiden Gruppen." % (tick, growth.FIRST_GROUP)
+            )
+        return False
 
     def site(self, code):
         """The tile the search for a building's place starts from (ai/brain/layout.py and ground.py say why): a
@@ -5106,11 +5141,19 @@ class Player:
     def next_of_opening(self, s, tick):
         """The next building of her opening (growth.opening), or None when it stands as far as this map allows and as
         her orchards allow: while the trees of her newest group ripen, no farm is missing (orchard)."""
-        held = self.passed_over()
+        held, s = self.passed_over(), self.owing(s)
         code = growth.opening(s, held)
         if code == growth.APPLE_FARM and not self.orchard(tick)[0]:
             code = growth.opening(s, held | {growth.APPLE_FARM})
         return code
+
+    def owing(self, s):
+        """Her brain's numbers with what growth.opening cannot see in them: whether the second group of her opening's farms is
+        still due (room_in_first). A copy - what she writes into her record are the numbers themselves."""
+        if self.farms_owed and s["have"].get(growth.APPLE_FARM, 0) >= growth.FARMS:
+            # her second group is planted: a castle that loses farms later is not measured by its opening again
+            self.farms_owed = False
+        return dict(s, farms_owed=self.farms_owed)
 
     def wish(self, picture, s, tick, own=None):
         """(code name, the choice of her reckoning it comes from or None, whether it begins a group of apple farms):
@@ -5149,7 +5192,7 @@ class Player:
         """The part of wish() that makes her castle grow: the next building of her opening, a hovel, or the workplace
         her reckoning names for a free peasant (`work`, choice)."""
         held, opening = self.passed_over(), self.next_of_opening(s, tick)
-        code = economy.next_build(picture, s, self.cost, held, work and work[0])
+        code = economy.next_build(picture, self.owing(s), self.cost, held, work and work[0])
         begins = False
         if code == growth.APPLE_FARM:
             planting, begins = self.orchard(tick)
@@ -5157,7 +5200,7 @@ class Player:
                 # the trees of her newest group are not ripe yet: what her reckoning names without her apples
                 work = self.choice(picture, s, without=(works.FRUIT,), own=own)
                 held = held | {growth.APPLE_FARM}
-                code = economy.next_build(picture, s, self.cost, held, work and work[0])
+                code = economy.next_build(picture, self.owing(s), self.cost, held, work and work[0])
         named = work and code is not None and work[0] == code and code != opening
         return code, work if named else None, begins
 

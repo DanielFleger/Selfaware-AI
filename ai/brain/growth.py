@@ -16,7 +16,9 @@ The order (Daniel 25.12.2026, his own opening; the plan he approved that evening
                                      -> four hovels, ten woodcutters' huts, seven apple farms, in this order. The
                                         workplaces stand before their people come: a peasant arrives every 50 ticks at
                                         best, and an apple tree ripens without a farmer (shc-lexicon
-                                        tactics_rules.json, seasoning)
+                                        tactics_rules.json, seasoning). The farms come as two groups: the first
+                                        half at once (FIRST_GROUP), the other half when the trees of the first turn
+                                        ripe - whether her castle is still small then or not (ai/run.py, orchard)
   5. no mercenary post               -> a mercenary post (economy.py puts it before step 3 as soon as she has gold for
                                         fighters)
   6. a peasant at the fire is free   -> the workplace her reckoning names for him (`work`, ai/brain/works.py: the
@@ -71,6 +73,11 @@ OPENING = (
     (APPLE_FARM, 7),
 )  # source: Daniel 25.12.2026 - granary, market, houses, then woodcutters (not sparing, a good ten), then apple
 # farms. Four hovels and seven farms are what the 100 wood of the start pay for beside that: 5 + 5 + 24 + 30 + 35 = 99
+# So many of her opening's farms are her first group; the others are her second, planted when the trees of the first turn
+# ripe. From then on one of the two groups always bears, and every farmer picks where the trees are ripe (he takes any ripe
+# apple tree within 30 tiles, whoever planted it)
+FARMS = dict(OPENING)[APPLE_FARM]
+FIRST_GROUP = (FARMS + 1) // 2  # source: Daniel 04.10.2026, seasoning
 OPENING_PEOPLE = (
     KEEP_HOLDS + HOVEL_HOLDS * dict(OPENING)[HOVEL]
 )  # source: what those houses hold. A castle
@@ -144,6 +151,8 @@ def opening(s, blocked=()):
         for code, number in OPENING:
             if lacks(code, number):
                 return code
+    if s.get("farms_owed") and lacks(APPLE_FARM, FARMS):
+        return APPLE_FARM  # held back for the trees of her first group (FIRST_GROUP): due at any size of her castle
     return POST if lacks(POST) else None
 
 
