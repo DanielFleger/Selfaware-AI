@@ -1243,7 +1243,9 @@ def test_a_second_samurai_for_the_same_game_gets_no_lock():
 def test_she_starts_the_game_and_empties_the_command_file_through_the_one_tool():
     # no second way to start the game: the starter uses shc.py (Daniel 23.12.2026, no own builds beside the commands)
     text = PATH.read_text(encoding="utf-8")
-    assert "shc.start()" in text and "start_process" not in text and "shc.empty_command_file)" in text
+    assert (
+        "shc.start()" in text and "start_process" not in text and "shc.empty_command_file)" in text
+    )
     assert "os.startfile" not in text and "befehl.json" not in text
 
 

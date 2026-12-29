@@ -1997,7 +1997,14 @@ class Strikes:
         root = tuple(positions[raid.middle_of(men, positions)])
         around = keep, max(FIELD_ROUND, apart(root, keep) + THERE)
         again = self._storm(s, squad, scene, root, around, press.lord, lord, men, anew=True)
+        if again is not None:
+            self._after_the_way_out(s, squad, scene, men, again)
         if again is None or again.brings <= more_than or again.entry == press.entry:
+            return False
+        # Nobody waits for the others in a fire. The way begins where they stand, and where no tile further on will do they gather
+        # there: on 30.12.2026 32 men in the burning pitch behind his wall, 100 health a tick for each of them
+        # (belege/2026-12-30_partie-raubzug, schuss_oder_feuer.txt)
+        if scene.burns(again.way[again.last]):
             return False
         if not self._pays(s, enemy, again.reckoned, again.men, again.meets):
             return False
@@ -2008,6 +2015,30 @@ class Strikes:
         if why == "seen":  # whoever is seen again and again does not go from tile to tile for ever
             squad.limit = min(limit, squad.limit)
         return True
+
+    def _after_the_way_out(self, s, squad, scene, men, again):
+        """The storm they would go to instead (`again`), reckoned with those who are left when they have come out of the one they are
+        in, and at the price of the others. Until 30.12.2026 it was weighed as if all of them stood before his castle already, as
+        they are now: 43 men who were in his fire turned round five tiles before a lord, and 13 of them came out of it
+        (belege/2026-12-30_partie-raubzug, verlust_nach_befehl.txt)."""
+        press, health = squad.storm, s.get("health", {})
+        if press.far is None:
+            press.far = scene.to_go(press.entry[-1], climbs=press.over)
+        reach = set(scene.strikes_at(press.entry[-1]))
+        troop = [(self._gone(press.entry, press.far, s["positions"][nr], reach), health.get(nr, FULL)) for nr in men]
+        lost = self.aims.castle(s, squad.enemy, press.entry, s["tick"], pace=self._pace(s, men)).leaving(troop)
+        if not lost:
+            return
+        # who has least left falls first
+        left, still = [], lost
+        for at, his in sorted(again.men, key=lambda man: man[1]):
+            taken = min(his, still)
+            still -= taken
+            if his > taken:
+                left.append((at, his - taken))
+        gold, chance, falls, ticks = self.aims.expect(again.castle, left, again.worth) if left else (0.0, 0.0, 0.0, 0.0)
+        again.reckoned = gold - aims.GOLD * lost, chance, falls + lost / FULL, ticks
+        again.brings = again.worth / max(1.0, self._over(s, squad.enemy, again.reckoned, again.men, again.meets))
 
     def _go_at_him(self, s, squad, scene, press, men, how="begins"):
         """To the last tile out of sight on the way to him, all of them, and from there on together (_press). Before they set off the

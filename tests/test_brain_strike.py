@@ -4775,6 +4775,47 @@ def test_when_the_first_of_them_is_seen_the_others_do_not_go_in_from_far_away():
     assert (sorted(units), why_) == (sorted(men), "seen") and now > 0 and not press.runs
 
 
+def test_another_way_is_weighed_with_those_who_come_out_of_the_storm_they_are_in():
+    # until 30.12.2026 as if all of them stood before his castle already: 43 turned round five tiles before a lord, 13 came out
+    strikes, men, _press = on_their_way(gaps(210))
+    squad, castle, asked = strikes.squads[0], strikes.aims.castle, []
+
+    def dear(*told, **how):
+        found = castle(*told, **how)
+        found.leaving = lambda troop: price * sum(left for _, left in troop)
+        return found
+
+    strikes.aims.castle = dear
+    pays = strikes._pays
+    strikes._pays = lambda s, enemy, reckoned, *more, **how: (
+        asked.append(reckoned) or pays(s, enemy, reckoned, *more, **how)
+    )
+    s = picture(men, foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD}, tick=storm.tick)
+    s["scene"] = gaps(250).looks(s)
+    scene = s["scene"]()
+    found = {}
+    for price in (0.0, 0.5, 1.0):
+        squad.storm = _press
+        goes = strikes._regather(s, squad, scene, list(men), "costs")
+        found[price] = goes, asked[-1] if asked else None
+    (_, free), (_, half), (goes, none_left) = found[0.0], found[0.5], found[1.0]
+    assert half[2] >= free[2] + len(men) / 2 - 1 and half[1] <= free[1]
+    assert not goes and none_left[1] == 0.0
+
+
+def test_nobody_gathers_for_another_way_in_the_fire_he_stands_in():
+    strikes, men, press = on_their_way(gaps(210))
+    squad = strikes.squads[0]
+    s = picture(men, foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD}, tick=storm.tick)
+    s["scene"] = gaps(250).looks(s)
+    scene, goes = s["scene"](), []
+    for flames in (0.0, cover.FLAME):
+        squad.storm = press
+        scene.burns = lambda _tile, flames=flames: flames
+        goes.append(strikes._regather(s, squad, scene, list(men), "costs"))
+    assert goes == [True, False]
+
+
 # --- who goes in without the others ---
 
 
