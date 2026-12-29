@@ -5,6 +5,7 @@ The pictures come from the real ai/brain/situation.py, so the two files are test
 
 import functools
 import importlib.util
+import itertools
 import math
 import types
 from pathlib import Path
@@ -3318,3 +3319,84 @@ def test_her_assassins_wait_out_of_sight_while_her_shooters_shoot_theirs_down():
     assert does({4: (10.0, 1000.0)}, three) == "wave"  # that is at another castle
     council, _ = covering()
     assert council.strikes.shot_at == council.escort.shoots_at == set(three)
+
+
+# --- the way home ---
+
+AWAY = (HOME[0] + 100, HOME[1])  # out on the meadow
+KINDS = [army.ASSASSIN, SLAVE, ARCHER, MONK]
+
+
+def out_there(kind, foes=()):
+    """A man of this kind out there who has nothing to do, and what lights tiles before him: (her council after its first look at
+    him, the picture, burns(tiles))."""
+    land = Ground((120, 200), (300, 330))
+    seen = dict(
+        picture(melee=(), ranged=(), others=[unit(777, HERS, kind, AWAY), *foes]), houses={}
+    )
+    seen["scene"] = land.looks(seen)
+    seen["scene"]()
+    council = army.Council()
+    council._strike = lambda _s: []  # his strike is over, as when the lord he went at has fallen
+
+    def burns(tiles):
+        land.lines.map.fires("x y\n" + "".join("%d %d\n" % tile for tile in tiles))
+        seen["scene"] = land.looks(seen)
+
+    burns([])
+    council.decide(seen)
+    assert council.trouble == [] and council.given[777][0] in ("guard", "move")
+    return council, seen, burns
+
+
+def walked_home(council, seen, kind):
+    """Every tile he comes over whom her quick hand leads from turn to turn."""
+    way = [AWAY]
+    for turn in council.weaves()[777]:
+        way += seen["scene"]().way(kind, way[-1], turn).tiles[1:]
+    return way
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_whoever_goes_home_is_led_around_ground_that_catches_fire_before_him(kind):
+    council, seen, burns = out_there(kind)
+    assert council.weaves() == {}, "nothing hits him: the game's own way will do"
+    before = seen["scene"]().way(kind, AWAY, tuple(council.given[777][1])).tiles
+    burns(before[3:9])
+    council.decide(dict(seen, tick=EARLY + 40))
+    way = walked_home(council, seen, kind)
+    planned = council.led[777][1]
+    assert not any(map(seen["scene"]().burns, [*way, *planned]))
+    assert army.distance(way[-1], council.given[777][1]) <= 1
+    # and the fire goes on to where he is led now
+    burns([*before[3:9], *planned[5:8]])
+    council.decide(dict(seen, tick=EARLY + 80))
+    way = [*walked_home(council, seen, kind), *council.led[777][1]]
+    assert not any(map(seen["scene"]().burns, way))
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_whoever_goes_home_under_arrows_turns_every_other_tile(kind):
+    council, seen, _burns = out_there(kind, [unit(700, 4, ARCHER, (AWAY[0] + 18, AWAY[1]))])
+    scene, way = seen["scene"](), walked_home(council, seen, kind)
+    harm = scene.harm if kind == army.ASSASSIN else scene.seen_by_all().harm
+    way = way[: max(n for n, tile in enumerate(way) if harm(tile)) + 1]
+    steps = [(b[0] - a[0], b[1] - a[1]) for a, b in itertools.pairwise(way)]
+    runs = [steps[n : n + army.weave.LEG + 1] for n in range(len(steps) - army.weave.LEG)]
+    # the last of them lead him out of it
+    assert len(runs) > army.weave.LEG and all(len({*run}) > 1 for run in runs[: -army.weave.LEG])
+
+
+def test_who_is_led_home_hears_no_other_order_until_he_is_there():
+    council, seen, burns = out_there(SLAVE)
+    burns([(AWAY[0] - 5, AWAY[1])])
+    council.decide(dict(seen, tick=EARLY + 40))
+    for n in range(2, 2 * army.UNHEARD + 3):
+        # he walks to one of his turns, and not to where her council has sent him
+        aside = dict(seen, tick=EARLY + 40 * n, goes={777: (AWAY[0], AWAY[1] - 9)}, idle=[777])
+        aside["positions"] = {**seen["positions"], 777: (AWAY[0], AWAY[1] - 1)}
+        assert not [one for one in council.decide(aside) if 777 in one["units"]]
+        assert 777 in council.weaves()
+    there = dict(aside, positions={**seen["positions"], 777: council.given[777][1]})
+    council.decide(dict(there, tick=aside["tick"] + 40))
+    assert council.weaves() == {}

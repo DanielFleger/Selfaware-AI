@@ -100,6 +100,7 @@ lookout = _beside("lookout")
 raid = _beside("raid")
 strike = _beside("strike")
 watch = _beside("watch")
+weave = _beside("weave")
 FIGHT = battle.numbers()  # the game's own table of health and melee damage (ai/catalog/fight.json)
 
 POST_TYPE = 8  # source: VillageStudio/lib/gebaeude.json, "laufzeit" of BT_MERCENARYPOST
@@ -625,6 +626,8 @@ class Council:
             set()
         )  # the swordsmen who stay beside her lord whatever else there is (_beside_lord)
         self.post = None  # the tile her lord stood on when they were told where to stand
+        # man of hers who is led home around what would hit him -> (the tile he was sent to, the tiles of his way, those on which he turns) (_lead_home)
+        self.led = {}
         self.trouble = []  # what went wrong in a part of her army at this picture: [(which part, what)] (_part)
 
     def _part(self, name, decide, s):
@@ -711,7 +714,54 @@ class Council:
             if order["verb"] == "attack":
                 self.struck[order["target"]] = (s["tick"], 1)
             orders.append(dict(order, units=new))
+        news = {nr for order in orders for nr in order["units"]}
+        self._part("way home", lambda seen: self._lead_home(seen, news), s)
         return orders
+
+    def _lead_home(self, s, news):
+        """Whoever is sent home, or to where he waits at her farms, does not walk into a fire or straight along under arrows: her
+        quick hand leads him on the way that costs him least, with a turn every other tile while they shoot at him
+        (cover.Scene.home, weave.py), and takes him out of a fight that holds him there. This holds for every kind of hers alike.
+        Who goes at somebody has his way from strike.py, raid.py or escort.py. Until 30.12.2026 only assassins on a strike had
+        it: her slaves went straight back from every raid. And the game finds a way around the fires once, when it hears the
+        order: of the men sent home from a fallen lord some walked into ground that had caught fire since, and two stood at blows
+        in it for 250 ticks (belege/2026-12-30_partie-umkehren, im_feuer_wer.txt). `news`: who has got a new order at this look."""
+        known, self.led, scene = self.led, {}, s.get("scene")
+        busy = self.strikes.out | set(self.raids.goals) | set(self.escort.out)
+        for nr, (verb, goal) in self.given.items():
+            here = s["positions"].get(nr)
+            if verb not in ("guard", "move") or nr in busy or here is None:
+                continue
+            if distance(here, goal) <= ARRIVED:
+                continue
+            way = known[nr] if nr in known and known[nr][0] == goal else None
+            if scene is not None:
+                way = self._way_home(scene(), s["kinds"].get(nr), tuple(here), goal, nr, way, nr in news)
+            if way:
+                self.led[nr] = way
+        return []
+
+    @staticmethod
+    def _way_home(scene, kind, here, goal, nr, way, new):
+        """(`goal`, the tiles of his way there, those on which he turns) for this man, None when he needs nobody to lead him. `way`: the
+        one he is led on already. He keeps it until it burns somewhere ahead of him."""
+        if way:
+            near = min(range(len(way[1])), key=lambda n: distance(way[1][n], here))
+            if not any(map(scene.burns, way[1][near:])):
+                return way
+        danger = scene if kind == ASSASSIN else scene.seen_by_all()
+        fire = scene.fire_near(here, strike.THERE)
+        if not (way or fire or new or danger.harm(here)):
+            return None
+        tiles = scene.home(here, goal, strike.PRICE, None if kind == ASSASSIN else danger.at)
+        if len(tiles) < 2:
+            return None
+        if not (way or fire or danger.harm(here)):
+            game = scene.way(kind, here, tuple(goal))
+            if not any(map(danger.harm, game.tiles if game else tiles)):
+                return None
+        turns = weave.corners(danger, tiles, 1 if nr % 2 else -1)
+        return goal, tiles, tuple(turns or scene.stations(tiles, strike.PRICE, strike.cover.STAGE))
 
     def afield(self):
         """Her men who are out at her own houses: who waits there (lookout.py), and who is at somebody there (_sortie, _hunt). They
@@ -844,8 +894,10 @@ class Council:
         return found
 
     def weaves(self):
-        """{unit: the tiles on which he turns} of her men who leave under fire (strike.Strikes._weave)."""
-        return {nr: turns for nr, (_, turns) in self.strikes.weaves.items() if turns}
+        """{unit: the tiles on which he turns} of her men who leave under fire (strike.Strikes._weave), and of those who go home from
+        anywhere else (_lead_home)."""
+        both = [*self.led.items(), *self.strikes.weaves.items()]
+        return {nr: way[-1] for nr, way in both if way[-1]}
 
     def taken(self, units, tile):
         """Her starter tells at which tile the game lets these come to a stand: it is not always the one they were sent to."""
@@ -881,6 +933,8 @@ class Council:
         """True for a unit that is to hear its order once more: it did not hear it (_lost), or it stands with nothing to do,
         short of what it was sent for, at another tile than the one at which it last got its order. A unit that guards at
         home is in its place anywhere around her keep."""
+        if nr in self.led and self.led[nr][0] == aim[1]:
+            return False  # her quick hand leads him, and tells him again wherever he stands (hands.Press.lead_out)
         if self._lost(s, nr, *aim):
             return True
         here = s["positions"][nr]

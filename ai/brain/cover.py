@@ -558,6 +558,10 @@ class Scene:
         """The health fire takes off everybody on this tile in a tick (heat())."""
         return self.heat.get(ways.cell(tile), 0.0)
 
+    def fire_near(self, tile, far):
+        """Whether something burns no farther than so many tiles from this one."""
+        return any(ways.apart(ways.tile_of(cell), tile) <= far for cell in self.heat)
+
     @staticmethod
     def _reaches(shooter, cell, kind):
         x, y = shooter % WIDE - cell % WIDE, shooter // WIDE - cell // WIDE
@@ -807,6 +811,37 @@ class Scene:
                     heappush(line, (new, there))
         return [start]
 
+    def seen_by_all(self):
+        """The same danger for somebody who is no assassin: him everybody sees who has a free line to him."""
+        return SeenByAll(self)
+
+    def home(self, start, goal, price, harm=None):
+        """The way on foot from one tile to another on which somebody loses least, as tiles; [] when none leads there. `harm`: what he
+        loses in a tick on a cell, an assassin's when left out; `price`: the health a tick is worth to him. It looks towards the
+        goal first, so that a way across the whole map takes hundredths of a second."""
+        harm, start = harm or self._harm, tuple(start)
+        goal = self.map.footing(tuple(goal), start)
+        start = self.map.footing(start, goal)
+        first, last, link, gates = ways.cell(start), ways.cell(goal), self.map.link, self.gates
+        costs, before, done, step = {first: 0.0}, {first: None}, set(), PACE * price
+        line = [(step * ways.apart(start, goal), first)]
+        while line:
+            _, cell = heappop(line)
+            if cell == last:
+                return way_to(cell, before)
+            if cell in done:
+                continue
+            done.add(cell)
+            for off in STEPS[link[cell]]:
+                there = cell + off
+                if there in gates or there in done:
+                    continue
+                new = costs[cell] + step + PACE * harm(there)
+                if new < costs.get(there, math.inf):
+                    costs[there], before[there] = new, cell
+                    heappush(line, (new + step * ways.apart(ways.tile_of(there), goal), there))
+        return []
+
     def to_go(self, goal, climbs=False, far=math.inf):
         """A Tree whose cost() is the number of tiles somebody has still to go from a tile to this one, by the ways her men have.
         `climbs`: over walls, too; there one of them counts for as many as paced() makes of it, and nobody asks about tiles from
@@ -852,6 +887,21 @@ class Scene:
         shut by then."""
         way = self.map.way(kind, one, other)
         return None if way and any(ways.cell(tile) in self.gates for tile in way.tiles) else way
+
+
+class SeenByAll:
+    """A Scene as it is for somebody whom everybody sees (Scene.seen_by_all): weave.py asks it as it asks a Scene."""
+
+    def __init__(self, scene):
+        self.scene, self.map = scene, scene.map
+
+    def harm(self, tile):
+        return self.at(ways.cell(tile)) if ways.on_map(tile) else 0.0
+
+    def at(self, cell):
+        """The health he loses in a tick on this cell: every shooter counts who has a free line to it."""
+        scene = self.scene
+        return scene.hits(scene.who[cell]) + scene.fights.get(cell, 0.0) + scene.heat.get(cell, 0.0)
 
 
 def heat(ground):
