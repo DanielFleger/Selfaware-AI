@@ -137,6 +137,8 @@ TRIES = 4  # source: own choice SAI 27.12.2026 - so many of the tiles to gather 
 # off by 1.3, 0.8 and 1.3 who fight hand to hand and by 4.4, 5.6 and 5.4 shooters. The pace since her first look, kept up, was off by 3.9, 6.1
 # and 10.6, and by 8.9, 12.5 and 17.2, all of them too many: these lords buy most of theirs with the gold they start with
 WATCHED = 1600
+GAP = 6  # source: own choice SAI 29.12.2026, not measured - a way so near to the narrows of another one takes the same entrance
+NARROW = 3  # source: own choice SAI 29.12.2026, not measured - walls within so many tiles make a way narrow
 MOVED = 3  # source: own choice SAI 27.12.2026 - and when his lord stands so many tiles from where he stood then
 MEN = 4  # source: ai/brain/strike.py MEN - so many men at most at one house
 LEAST = 2  # source: the same (LEAST)
@@ -539,6 +541,73 @@ class Aims:
             return None if end is None or stuck(entry[: end + 1], lord) else entry[: end + 1]
 
         return self.once(scene, ("in", tile, lord), look)
+
+    def entrances(self, s, enemy, start, known):
+        """[(a tile to gather on, the game's own way in from there)] through the entrances to his castle that none of the `known` ways
+        takes, the nearest first: another gap in his walls, an open gate on another side. Which of them costs least only the whole
+        reckoning says (strike.py, _by): who stands there, who shoots at it from his towers, what burns.
+        On 29.12.2026 only the nearest gap was ever looked at, with 40 spearmen in it as with nobody
+        (belege/2026-12-29_mauer/engpass.py)."""
+        scene, lord = s["scene"](), s["lord_tiles"][enemy]
+        tree = self._from(scene, start)
+        ends = [tile for tile in scene.strikes_at(lord) if tree.cost(tile) is not None]
+        if not ends:
+            return []
+        go = scene.to_go(min(ends, key=lambda tile: (tree.cost(tile), tile)))
+        near = sorted((go.costs[cell], cell) for cell, done in enumerate(go.done) if done == 1)
+        there = sorted((tree.costs[cell], cell) for _, cell in near if tree.done[cell] == 1)
+        his = [tile for nr, tile in s["hostile"].items() if s["hostile_kinds"].get(nr) != LORD]
+        shut, found = [self._narrows(scene, way, lord, his) for way in known], []
+        while len(found) < TRIES and all(shut):
+            closed = {
+                cell for _, cell in near if any(apart(ways.tile_of(cell), at) <= GAP for at in shut)
+            }
+            # whose way to there or on to his lord leads through one of these
+            barred_in, barred_to = set(closed), set(closed)
+            for cells, before, barred in (
+                (near, go.before, barred_in),
+                (there, tree.before, barred_to),
+            ):
+                for _, cell in cells:  # from the start of these ways on, so the tile before each one is known
+                    if before[cell] in barred:
+                        barred.add(cell)
+            ways_in = [
+                (tree.costs[cell] + far * assassin.PACE * HURRY, far, ways.tile_of(cell))
+                for far, cell in near
+                if tree.done[cell] == 1 and cell not in barred_in and cell not in barred_to
+            ]
+            tile = next(
+                (
+                    tile
+                    for _, _, tile in sorted(ways_in)
+                    if apart(tile, lord) > 2 * GAP and scene.hidden(tile) and not scene.harm(tile)
+                ),
+                None,
+            )
+            if tile is None:
+                break
+            entry = self.way_in(scene, tile, lord)
+            shut.append(self._narrows(scene, tree.way(tile) + (entry or []), lord, his) or tile)
+            if entry:
+                found.append((tile, entry))
+        return found
+
+    @staticmethod
+    def _narrows(scene, way, lord, his):
+        """The tile where a way leads through his walls: the one with most of them around it. In a castle without walls the one with most
+        of his men around it; None when there is neither."""
+        logic, best = scene.map.logic, (0, 0, None)
+        for tile in dict.fromkeys(way):
+            if apart(tile, lord) <= 2 * GAP:
+                continue
+            x, y = tile
+            steps = range(-NARROW, NARROW + 1)
+            around = [(x + a, y + b) for a in steps for b in steps]
+            walls = sum(bool(logic[ways.cell(at)] & ways.WALL) for at in around if ways.on_map(at))
+            men = sum(apart(tile, at) <= GAP for at in his)
+            if (walls, men) > best[:2]:
+                best = walls, men, tile
+        return best[2]
 
     def meeting(self, s, enemy, starts, men):
         """The tile on which so many men gather who come from these tiles and go at this lord together, None when there is none: the one

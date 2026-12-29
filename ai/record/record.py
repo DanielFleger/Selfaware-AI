@@ -124,6 +124,8 @@ EVENTS = (
     "sappers_shut",  # it is not to be had: too few of the slaves are left, or nobody is there any more to go in behind them
     "storm_begins",  # the assassins "units" go at the lord of the place "against", all at once: "gold", "chance", "fall" and
     # "ticks" as above; "health": what the lord has left as far as she can tell
+    "storm_turns",  # "units" of them take another way to him from where they are, and gather for it first: he has built a wall across
+    # theirs, or has seen the first of them; the numbers are reckoned anew
     "storm_breaks_off",  # they leave him: to go on costs more than it brings
     "storm_wins",  # he has fallen: "units" are left. "luck": so many times the losses she had reckoned did it cost, None when
     # they had not come to him

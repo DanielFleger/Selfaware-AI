@@ -153,6 +153,12 @@ BREAKS_OFF = {
     None: "Weiterzugehen kostet mehr, als es bringt.",
     "moved": "Er steht jetzt woanders. Sie suchen den Weg zu ihm neu.",
     "stuck": "Sie kommen nicht an ihn heran.",
+    "walled": "Er hat ihren Weg zugemauert, und kein anderer lohnt sich gerade.",
+}
+TURNS = {  # why they choose another way to a lord while they are on it (ai/brain/strike.py, _regather)
+    "walled": "Platz %d hat ihren Weg zugemauert.",
+    "seen": "Platz %d hat die ersten von ihnen entdeckt, bevor die anderen da sind.",
+    "costs": "So geradeaus wird es bei Platz %d zu teuer.",
 }
 # What raids have cost her within so many ticks, three game months, says what they cost her from now on (Player.threat).
 RAIDS_COUNT = 2400  # source: own choice SAI 27.12.2026, not measured - Daniel's to decide
@@ -3753,6 +3759,13 @@ class Player:
             gold, chance, lost, ticks = press.reckoned
             men, left = len(press.went), len(units)
             line = {
+                "turns": "%s %d Meuchelmörder nehmen einen anderen Weg zum Lord%s und sammeln sich vorher neu bei (%d,%d)."
+                % (
+                    TURNS.get(press.turn, TURNS["costs"]) % enemy,
+                    left,
+                    ", über die Mauer" if press.over else ", zu Fuß",
+                    *press.entry[0],
+                ),
                 "begins": "%d Meuchelmörder gehen zugleich an den Lord von Platz %d. Nach ihrer Rechnung fällt er in %d von "
                 "100 Fällen, und %d von ihnen fallen dabei."
                 % (men, enemy, round(100 * chance), round(lost)),

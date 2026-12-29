@@ -278,9 +278,14 @@ def test_only_the_lines_through_ground_that_has_changed_are_looked_at_anew(monke
     game = Game(land(rocks))
     found.look(100 + roads.MONTH, EMPTY, [HIS_KEEP], game)
     assert told == [sorted(roads.ways.cell(rock) for rock in rocks)]
-    # the same ground once more: nothing to look at
+    # the same ground once more: nothing to look at, and nothing on the map is laid anew
+    laid = found.laid
     found.look(100 + 2 * roads.MONTH, EMPTY, [HIS_KEEP], game)
-    assert told[1:] == [[]]
+    assert told[1:] == [] and found.laid == laid and len(game.asked) == 2
+    # another ground in between: then it is read into the map again
+    found.again([(180, 190), (180, 190)], game)
+    found.again([(at - roads.AROUND, at + roads.AROUND) for at in HIS_KEEP], game)
+    assert told[1:] == [[], []]
 
 
 def test_the_ground_between_two_corners_is_asked_for_and_never_beyond_the_edge_of_the_map():

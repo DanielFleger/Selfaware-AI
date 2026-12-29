@@ -40,6 +40,7 @@ class Roads:
         self.flat = {}  # a keep that is gone -> the tick its ground was asked for since, for ever when it was read
         self.table, self.tick = None, None  # the list of buildings and the tick it is of
         self.flames = None  # the bridge's list of the tiles that burn, of the same tick
+        self.same = None  # (between which corners the ground was read anew last, what the game wrote)
         self.laid = None  # the tick of the list of buildings that is on the map
         self.lines = None  # cover.Lines: which tiles a shooter has a free line to on this map
 
@@ -90,8 +91,14 @@ class Roads:
             layers = self.map.height, self.map.logic, self.map.kind
             return [[layer[row.start : row.stop] for layer in layers] for row in rows]
 
+        text = ask(low, high)
+        # as it was at the last look: nothing to reckon anew. The first line has the tick in it
+        same = (low, high), text.partition("\n")[2]
+        if self.same == same:
+            return
         before = ground()
-        self.map.read(ask(low, high))
+        self.map.read(text)
+        self.same = same
         self.laid = None
         if self.lines is not None:
             self.lines.laid(
