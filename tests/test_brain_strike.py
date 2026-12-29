@@ -4935,3 +4935,22 @@ def test_who_leaves_under_fire_is_told_where_he_turns_and_who_is_out_of_sight_is
     known = strikes.weaves[101]
     strikes._weave(s)
     assert strikes.weaves[101] is known
+
+
+def test_who_goes_to_where_he_waits_for_the_others_turns_under_fire_and_no_farther_than_there():
+    here = (LORD_AT[0] - 16, LORD_AT[1])
+    way = [(x, here[1]) for x in range(here[0], OUT[0] - 1, -1)]
+    strikes = squad_at_work({101: here})
+    beyond = [(way[-1][0], y) for y in range(here[1] + 1, here[1] + 5)]
+    strikes._send(101, ("lord", HIS_LORD), [way[6], way[-1]], way + beyond)
+    strikes.entry[101] = [[LORD_AT], 1, None]
+    archers = {600 + n: (ARCHER, (LORD_AT[0] - 2, LORD_AT[1] + n)) for n in range(8)}
+    strikes._weave(picture({101: here}, foes=archers, enemy_lords={HIS: HIS_LORD}))
+    tiles, turns = strikes.weaves[101]
+    assert tiles[-1] == turns[-1] == way[-1] and any(tile not in way for tile in turns)
+    # he does not come over the first station, but he goes by it
+    beside = (way[7][0], way[7][1] + 2)
+    assert strikes._past(101, beside, way[6]) and not strikes._past(101, here, way[6])
+    strikes.entry.clear()
+    strikes._weave(picture({101: here}, foes=archers, enemy_lords={HIS: HIS_LORD}))
+    assert not strikes.weaves, "whoever goes at his lord goes straight"

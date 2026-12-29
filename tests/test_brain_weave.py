@@ -89,3 +89,27 @@ def test_beside_a_wall_he_walks_straight():
     way = straight(17)
     walls = {(x, y + side) for x, y in way for side in (-3, 3)}
     assert weave.corners(Fire(walls=walls), way) == []
+
+
+def test_on_a_way_that_runs_now_straight_now_aslant_he_turns_as_well():
+    """The way of one of her men in a match: he was shot on it without having turned."""
+    steps = (
+        [(-1, -1)] * 5 + [(1, -1)] * 2 + [(1, 0), (1, -2), (1, -1), (1, 0), (0, -1)] + [(1, -1)] * 2
+    )
+    way = [(200, 200)]
+    for dx, dy in steps:
+        way += [(way[-1][0], way[-1][1] - 1)] * (dy == -2)
+        way.append((way[-1][0] + dx, way[-1][1] + (dy if dy != -2 else -1)))
+    tiles = walked(way[0], weave.corners(Fire(), way))
+    assert tiles[-1] == way[-1] and longest(tiles) == weave.LEG
+    assert all(min(weave.apart(tile, one) for one in way) <= weave.WIDE for tile in tiles)
+
+
+def test_only_a_right_angle_counts_as_a_turn():
+    """That is what was measured. Half of it was not, so a way of such half turns is worth no more than a straight one."""
+    for one, (a, b) in enumerate(weave.ways.STEPS):
+        across = [other for other, (c, d) in enumerate(weave.ways.STEPS) if a * c + b * d <= 0]
+        assert [other for other in range(8) if weave._across(one, other)] == across
+    tiles = walked((170, 190), weave.corners(Fire(), straight(13, (1, 1))))
+    legs = [(b[0] - a[0], b[1] - a[1]) for a, b in zip(tiles[::2], tiles[2::2], strict=False)]
+    assert all(a[0] * b[0] + a[1] * b[1] <= 0 for a, b in itertools.pairwise(legs[:-1]))

@@ -1313,3 +1313,20 @@ def test_the_first_walk_of_a_new_shooter_goes_as_the_games_own_move_command():
         {"einheiten": [30], "lauf": [140, 284], "wieKlick": True},
         {"einheiten": [31], "lauf": [140, 284]},
     ]
+
+
+def test_who_is_at_blows_gets_away_by_the_games_own_move_command_and_goes_on_the_direct_way():
+    """Men who were called back from a lord stood at him until they had fallen: the direct way takes nobody out of a fight."""
+    sent, to = [], [140, 284]
+    men = {30: {hands.STATE: hands.FIGHTS}, 31: {hands.STATE: 101}}
+    h = hands.Hands(way_test(set(), sent, None, men), 2)
+    assert h.order([([30, 31], "walk", tuple(to))])[0].answer == "queued"
+    assert [c["angriff"] for c in sent if "lauf" in c.get("angriff", {})] == [
+        {"einheiten": [30], "lauf": to, "wieKlick": True},
+        {"einheiten": [30], "lauf": to},
+        {"einheiten": [31], "lauf": to},
+    ]
+    # who goes at somebody else is not told to get away first
+    sent.clear()
+    h.order([([30], "unit", 116)])
+    assert [c["angriff"] for c in sent if "angriff" in c] == [{"einheiten": [30], "ziel": 116}]

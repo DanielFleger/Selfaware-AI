@@ -875,17 +875,39 @@ class Hands:
     def in_the_middle(self, orders):
         """Whom of these an order finds in the middle of something, so that he has to stop first (order): who is to walk and has a unit of
         an enemy as his target, and who is to storm and walks. Not whoever hangs on a wall, for he hears nothing, nor a recruit who
-        runs: told to stop he goes home."""
+        runs: told to stop he goes home. Who of them is at blows is kept for broken_off()."""
         asked = {nr: what for units, what, _ in orders if what in ("walk", "storm") for nr in units}
+        self.at_blows = set()
         if not asked:
             return []
         _, found = self.look(sorted(asked), (SENT_AT, WALKS, STATE))
+        self.at_blows = {nr for nr, his in found.items() if his[STATE] == FIGHTS}
         return [
             nr
             for nr, his in found.items()
             if his[STATE] not in (RALLIES, *HANGS)
             and (his[SENT_AT] == AT_A_UNIT if asked[nr] == "walk" else his[WALKS])
         ]
+
+    def broken_off(self, whose, go):
+        """The same commands (order), with two for those who are to walk and are at blows with somebody: first the game's own move command
+        (AS_A_CLICK), then the direct way. READ in the game's code: only its own command takes a man out of a fight
+        (giveTribeMoveInstruction: four times his speed in ticks he strikes nobody), the direct one gives him a goal and nothing
+        else (setDestinationForUnit), and with an enemy within two tiles he strikes on at every tick (processMeleeInitiation 0x00549C70).
+        The direct way behind it leads him over no wall. Who is held up on his way out later is Press.lead_out()'s."""
+        numbers, commands = [], []
+        for number, command in zip(whose, go, strict=True):
+            order = command["angriff"]
+            fights = [nr for nr in order["einheiten"] if nr in self.at_blows]
+            if "lauf" not in order or AS_A_CLICK in order or not fights:
+                parts = [order]
+            else:
+                others = [nr for nr in order["einheiten"] if nr not in self.at_blows]
+                parts = [{**order, "einheiten": fights, AS_A_CLICK: True}]
+                parts += [{**order, "einheiten": units} for units in (fights, others) if units]
+            commands += [{**command, "angriff": part} for part in parts]
+            numbers += [number] * len(parts)
+        return numbers, commands
 
     def halt(self, units):
         """These stop, and she waits until each of them stands: the game ends the step he is in first. That takes about as many ticks as
@@ -964,6 +986,7 @@ class Hands:
         if not go and not kept:
             return told
         first = self.in_the_middle(goes)
+        whose, go = self.broken_off(whose, go)
         # an order one of its men has to stop for goes out as a whole when he stands: they set off together. All others at once
         given = list(zip(whose, go, strict=True))
         waits = {at for at, c in given if not set(first).isdisjoint(c["angriff"]["einheiten"])}
@@ -1093,6 +1116,7 @@ class Press:
         # place -> {number: the tiles on which he turns on his way out of fire}; her brain puts a new table there at every look
         self.weaves = {}
         self.turned = {}  # number -> (these tiles, how many of them he has been sent to)
+        self.anew = set()  # whom her brain has sent somewhere since then: he goes on at the turn nearest to him
         self.wove = None  # the tick at which it last looked how far they are
         self.astray = {}  # number -> (the tile he stands on instead, for how many looks)
         self.kinds = {}  # number -> what kind of unit he was when it first looked whether he is there
@@ -1143,6 +1167,7 @@ class Press:
             self.stays[place] = {}
             turns = self.weaves.get(place, {})
             self.weaves[place] = {nr: tiles for nr, tiles in turns.items() if nr not in units}
+            self.anew.update(nr for nr in units if nr in turns)
             goals = self.out.get(place, {})
             self.out[place] = {nr: goal for nr, goal in goals.items() if nr not in units}
         self._wake()
@@ -1375,8 +1400,13 @@ class Press:
     def lead_out(self, tick):
         """Whoever leaves under fire is sent to the tile of his next turn as soon as he is one tile before this one: the game reads a new
         goal in the middle of a tile, and who hears it later stands until then (Ergebnis_Ausweichen.md, 08.11.2026). Once each, unless
-        he stands: so no more orders go out than there are turns."""
-        self.wove, go = tick, []
+        he stands: so no more orders go out than there are turns.
+        Whoever is at blows on his way out is taken out of it, as often as somebody holds him up (Hands.broken_off): called back from
+        right before a lord on 29.12.2026, 14 men came to blows only then, heard nothing more, and stood there until most of them had
+        fallen (belege/2026-12-29_partie-zickzack, am_lord_zurueckgerufen.txt)."""
+        self.wove, go, fights = tick, [], set()
+        with self.sending:
+            anew, self.anew = self.anew, set()
         men = {
             nr: (place, tiles)
             for place, those in list(self.weaves.items())
@@ -1384,7 +1414,9 @@ class Press:
             if tiles
         }
         self.turned = {
-            nr: one for nr, one in self.turned.items() if nr in men and men[nr][1] == one[0]
+            nr: one
+            for nr, one in self.turned.items()
+            if nr in men and men[nr][1] == one[0] and nr not in anew
         }
         for nr in men:
             at = UNITS + nr * UNIT_SIZE
@@ -1398,11 +1430,20 @@ class Press:
         for nr, (place, tiles) in men.items():
             at = UNITS + nr * UNIT_SIZE
             hers = short(read, at + WHO) and short(read, at + WHO, OWNER - WHO) == place
-            if not hers or short(read, at + DYING) or short(read, at + STATE) not in FREE:
+            held = short(read, at + STATE) == FIGHTS
+            if not hers or short(read, at + DYING) or not (held or short(read, at + STATE) in FREE):
                 continue
             x, y, *goes = (short(read, at + TILE, byte) for byte in (0, 2, 4, 6))
-            told = self.turned.get(nr, (tiles, 0))[1]
-            if told and distance((x, y), tiles[told - 1]) > 1:
+            told = self.turned.get(nr, (tiles, None))[1]
+            if held:
+                fights.add(nr)
+                told = None
+            if told is None:
+                # He may be on his way for long: her brain has sent him straight on, and that order leads him past his turns. Until
+                # 29.12.2026 he was waited for at the turn told last, and turned no more (ucp3_2324.log, tick 2353)
+                told = min(range(len(tiles)), key=lambda n: (distance((x, y), tiles[n]), -n))
+                told += distance((x, y), tiles[told]) <= 1
+            elif told and distance((x, y), tiles[told - 1]) > 1:
                 if short(read, at + WALKS) or tuple(goes) == tiles[told - 1]:
                     continue  # he is on his way to it
                 told -= 1
@@ -1415,6 +1456,10 @@ class Press:
                 still = [nr for nr in units if nr in self.weaves.get(place, {})]
                 if still:
                     order = {"einheiten": still, "lauf": list(tile)}
+                    held = [nr for nr in still if nr in fights]
+                    if held:
+                        away = {**order, "einheiten": held, AS_A_CLICK: True}
+                        go.append({"player": place, "angriff": away})
                     go.append({"player": place, "angriff": order})
             lines = self.send([{"laufDirekt": True}, *go]) if go else []
         if any(UNSTAMPED in line for line in lines):

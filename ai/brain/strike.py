@@ -805,17 +805,27 @@ class Strikes:
         return orders
 
     def _weave(self, s):
-        """Who walks out of sight under fire turns every other tile (weave.py). Between two of her looks he would stand on each of
-        these tiles: her quick hand leads him from one to the next (hands.Press.weave)."""
+        """Who walks out of sight, or to where he waits for the others, turns every other tile while he is under fire (weave.py).
+        Between two of her looks he would stand on each of these tiles: her quick hand leads him from one to the next
+        (hands.Press.weave)."""
         known, self.weaves = self.weaves, {}
         for nr, (what, _) in self.goal.items():
             tiles, here = tuple(map(tuple, self.tiles.get(nr, ()))), s["positions"].get(nr)
-            if what != "out" or len(tiles) < 2 or here is None or s["scene"]().hidden(tuple(here)):
+            if nr in self.entry:  # on his way to the tile where he waits for the others, and no farther
+                last = tuple(self.path[nr][-1])
+                tiles = tiles[: tiles.index(last) + 1] if last in tiles else ()
+            elif what != "out":
+                tiles = ()
+            if len(tiles) < 2 or here is None or apart(here, tiles[-1]) <= 1:
+                continue
+            if apart(here, tiles[-1]) <= THERE and s["scene"]().hidden(tuple(here)):
                 continue
             if nr in known and known[nr][0] == tiles:
                 self.weaves[nr] = known[nr]
             else:
-                self.weaves[nr] = tiles, weave.corners(s["scene"](), tiles, 1 if nr % 2 else -1)
+                # with no turn to make he is led all the same: somebody may hold him up on his way
+                turns = weave.corners(s["scene"](), tiles, 1 if nr % 2 else -1)
+                self.weaves[nr] = tiles, turns or [tiles[-1]]
 
     def _wounded(self, s):
         """What her men have taken off his lord since the last look, as her quick hand has counted it (`s["blows"]`)."""
@@ -1292,7 +1302,7 @@ class Strikes:
         self.charges.pop(nr, None)
         if what == "foe" and not way:
             return "attack", aim, "strike_guards"
-        while len(way) > 1 and apart(here, way[0]) <= self.ahead:
+        while len(way) > 1 and (apart(here, way[0]) <= self.ahead or self._past(nr, here, way[0])):
             del way[0]
         if nr in self.entry:
             stations, _, start = self.entry[nr]
@@ -1330,6 +1340,14 @@ class Strikes:
                 return "move", way[0], "strike_covers"
             self.razes.add(nr)
         return "raze", aim, "strike_house"
+
+    def _past(self, nr, here, station):
+        """Whether one who turns on his way (_weave) has gone by this station of it: he does not come over its tile."""
+        tiles = self.weaves.get(nr, ((), ()))
+        if not tiles[1] or tuple(station) not in tiles[0]:
+            return False
+        near = min(range(len(tiles[0])), key=lambda n: (apart(tiles[0][n], here), -n))
+        return near >= tiles[0].index(tuple(station))
 
     # --- the way there ---
 

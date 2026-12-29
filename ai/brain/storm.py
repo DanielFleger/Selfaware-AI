@@ -314,14 +314,23 @@ class Storm:
         return math.ceil(min(there))
 
     def leaving(self, men):
-        """The health it costs these to turn back now, the way they came: the fire on it, for he who goes last draws it, and the
-        flames for each of them."""
+        """The health it costs these to turn back now, the way they came: the fire on it, for he who goes last draws it, the
+        flames for each of them, and his fighters. Who is at blows does not get away before one of the two has fallen, and those who
+        have come so near stand still under fire meanwhile. Until 29.12.2026 the fighters counted for nothing: she called back 18 men
+        from right before a lord, and most of them were beaten one after the other on the tiles where they stood
+        (belege/2026-12-29_partie-zickzack, am_lord_zurueckgerufen.txt)."""
         far = max((min(step, len(self.sees) - 1) for step, _ in men), default=0)
         fire = sum(
             self._fire((at * TILE + min(len(men), self.eyes[at]),))[0]
             for at in range(far + 1)
             if self.under[at]
         )
+        held = [(beats, beats * takes) for at, beats, takes in self.comes if at <= far] if men else []
+        if held:
+            fire += sum(health for _, health in held)
+            if self.under[far]:
+                group = far * TILE + min(len(held), len(men), self.eyes[far])
+                fire += self._fire((group,))[0] * max(beats for beats, _ in held)
         if self.burns:
             fire += sum(sum(self.burns[: max(0, step) + 1]) for step, _ in men)
         return min(sum(health for _, health in men), fire)

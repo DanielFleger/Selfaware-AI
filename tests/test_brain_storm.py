@@ -494,6 +494,22 @@ def test_who_has_won_goes_at_whom_he_reaches_first():
     assert castle._to_them(5, [8, 4]) == math.ceil(1 * towards)
 
 
+def test_who_is_at_blows_does_not_get_away():
+    """His fighters who have come at them already make it dear to leave; those farther in than they have come do not count yet."""
+    calm = [0] * 11
+    alone, met = at_him(calm), at_him(calm, comes=[(4, SWORDSMAN), (5, SWORDSMAN), (9, SWORDSMAN)])
+    men = [(6, FULL)] * 8
+    one = met.comes[0][1] * met.comes[0][2]
+    assert alone.leaving(men) == 0
+    assert 0 < met.leaving(men) == pytest.approx(min(8 * FULL, 2 * one))
+    assert met.leaving([(3, FULL)] * 8) == 0, "nobody has come at them so far out"
+    assert met.leaving([(6, 10.0)]) == 10.0, "nobody loses more than he has"
+    under_fire = at_him([1] * 11, comes=[(4, SWORDSMAN)])
+    assert under_fire.leaving(men) > at_him([1] * 11).leaving(men) + one, (
+        "and they shoot at who stands there"
+    )
+
+
 def test_the_fewer_turn_back_the_less_the_arrows_take():
     castle = at_him([5] * 11)
     two, five, ten = (castle.leaving([(10, FULL)] * men) for men in (2, 5, 10))

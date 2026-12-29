@@ -964,3 +964,35 @@ def test_whom_her_brain_sends_elsewhere_turns_no_more():
     hand.lead_out(100)
     assert [list(men) for _, men, _ in sent_back(game)] == [[11]]
     assert hand.bends(shows(100 + hands.EVERY)) and not hands.Press(game).bends(shows(100))
+
+
+def test_whom_her_brain_sends_on_goes_on_at_the_turn_nearest_to_him():
+    """Her brain sent a man straight on in the middle of his turns: he had passed the one he was waited for at and turned no more."""
+    game, turns = leaves(10)
+    hand = hands.Press(game)
+    hand.weave(2, {10: turns})
+    hand.lead_out(100)
+    hand.let_be(2, {10})
+    hand.weave(2, {10: turns})
+    game.at[10], game.goes[10] = (54, 51), (70, 52)
+    hand.lead_out(104)
+    assert tuple(sent_back(game)[-1][2]) == turns[2]
+
+
+def test_who_is_held_up_on_his_way_out_is_taken_out_of_the_fight_each_time():
+    game, turns = leaves(10, 11)
+    hand = hands.Press(game)
+    hand.weave(2, {10: turns, 11: turns})
+    hand.lead_out(100)
+    game.at[10] = game.at[11] = (51, 51)
+    hand.lead_out(104)
+    game.goes[10] = game.goes[11] = turns[1]
+    game.at[10], game.units[10][1] = (53, 51), hands.FIGHTS
+    for tick in (108, 112):
+        game.questions.clear()
+        hand.lead_out(tick)
+        orders = [c["angriff"] for one in game.questions for c in one if "angriff" in c]
+        assert orders == [
+            {"einheiten": [10], "lauf": list(turns[2]), hands.AS_A_CLICK: True},
+            {"einheiten": [10], "lauf": list(turns[2])},
+        ]
