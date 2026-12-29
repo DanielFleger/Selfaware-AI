@@ -30,6 +30,8 @@ WHOM SHE RECRUITS (needs), the most urgent first:
   strike      assassins: as many as the reckoning of what to go at next wants to have at home (strike.py, offer). When each of
               them brings more for a tick than a workplace does they take the peasants her workplaces wait for (first). And
               where only a moat keeps them from him, when these are there, the slaves who open his castle for them (sappers.py)
+  escort      archers who go along when her assassins tear houses down, beyond the guard: as many as would have brought their
+              price already (escort.py, Missed). Before the assassins when a piece of gold brings more in them
   keep_guard  archers at her keep: last, for no reckoning says what they bring. Until 27.12.2026 they came first - the
               first two peasants she could spare in probe 21, before every assassin
 A need that is open takes the peasants at her fire before a new workplace does (her starter, run.py): in team probe 14
@@ -214,6 +216,7 @@ PURPOSES = (
     "keep_guard",  # archers who guard her keep and her lord
     "lord_guard",  # swordsmen beside her lord, against assassins nobody sees coming
     "strike",  # assassins who go at an enemy's lord or tear his castle down, and slaves who open it for them
+    "escort",  # archers who go along with her assassins, beyond the guard (escort.py)
     "raid",  # slaves who light the buildings of an enemy's economy that nobody guards
     "moat",  # slaves who dig the moat of her ring (mason.py)
     "defence",  # melee units: as many fighters as her strongest enemy has
@@ -404,6 +407,16 @@ def needs(s):
     spare = s.get("gold", 0) - GOLD_RESERVE < PRICE[ASSASSIN] or s["idle_peasants"] >= SPARE
     if crew < dig and (not short or spare):
         need("moat", SLAVE, dig, dig - crew)
+    shooters = s.get("escort")  # Council.wants_shooters
+    archers = s["units"].get(ARAB_ARCHER, 0)
+
+    def along():
+        enemy, size, _ = shooters
+        need("escort", ARAB_ARCHER, size, size - archers, enemy)
+
+    more = shooters and archers < shooters[1]
+    if more and shooters[2]:
+        along()
     if short:
         enemy, men, what = strikes
         need("strike", ASSASSIN, men, men - ready, enemy, what=what)
@@ -412,7 +425,8 @@ def needs(s):
         ready += coming.get(SLAVE, 0)
         if ready < men:
             need("strike", SLAVE, men, men - ready, enemy, what="moat")
-    archers = s["units"].get(ARAB_ARCHER, 0)
+    if more and not shooters[2]:
+        along()
     if archers < GUARD_SIZE:
         need("keep_guard", ARAB_ARCHER, GUARD_SIZE, GUARD_SIZE - archers)
     return found
@@ -1407,6 +1421,18 @@ class Council:
             (units, self._order(s, "strike", verb, aim, reason, enemy))
             for units, verb, aim, reason, enemy in told
         ]
+
+    def wants_shooters(self, s):
+        """(enemy, how many archers she wants to have so that enough can go along with her assassins, whether they come before the
+        assassins who are missing), None while those she has are enough (escort.py)."""
+        if not self.escort.size:
+            return None
+        enemy, size, rate = self.escort.size
+        if enemy not in s["enemies"]:
+            return None
+        plan = self.strikes.plan(s)
+        missing = plan.men - len(self.strikes.waits(s)) if plan and plan.men else 0
+        return enemy, size, missing <= 0 or rate > plan.gain / (missing * PRICE[ASSASSIN])
 
     def _cover(self, s, men):
         """Her shooters who go along with her assassins: [(they, their order)] (escort.py). Nobody goes while somebody is on his way to

@@ -103,8 +103,8 @@ def test_fire_on_their_way_is_a_price_and_no_ban():
         one, s = escort.Escort(), seen({**FOE, **high})
         went.append(bool(one.decide(s, [squad()], lambda _: prey, MINE, lambda units: True)))
     assert went[0] and not went[-1] and went == sorted(went, reverse=True)
-    one, s = escort.Escort(), seen({**FOE, 600: (ARCHER, (262, 214))})
-    assert one._under_fire(s, MINE, {500}) > 0 == one._under_fire(s, MINE, {500, 600})
+    one = escort.Escort()
+    assert one._under_fire({OWN_ARCHER: 1}, {ARCHER}) > 0 == one._under_fire({OWN_ARCHER: 1}, ())
 
 
 def test_nobody_goes_when_they_would_lose_or_her_keep_would_not_hold():
@@ -141,3 +141,61 @@ def test_her_assassins_wait_for_them_only_while_that_brings_more():
     strikes.covered = {HIS: (200.0, 200.0)}
     assert not strikes._covered(HIS, wave._replace(lost=0.0))  # nothing to save
     assert not strikes._covered(5, wave)  # nobody of hers is there
+
+
+def test_she_raises_more_when_what_she_missed_has_come_to_their_price():
+    price = escort.aims.SOLDIER[OWN_ARCHER]
+    missed = escort.Missed()
+    missed.note(100, {500}, {4: 3 * price})
+    assert missed.worth() is None  # four of them cost more than that
+    missed.note(500, {500}, {4: 3 * price})
+    assert missed.worth() is None  # the same soldier of his, seen again, is the same time
+    missed.note(900, {501}, {4: 2 * price})
+    assert missed.worth() == (4, 5 * price) and missed.since == 100
+    # who has five has missed what four would have brought, too: but one more costs more than it brings
+    missed.note(1300, {502}, {5: 1.5 * price})
+    assert missed.worth() == (5, 6.5 * price)
+
+
+def test_two_looks_at_soldiers_who_stand_together_are_one_time():
+    missed = escort.Missed()
+    missed.note(1, {500}, {1: 10.0})
+    missed.note(2, {501}, {1: 20.0})
+    missed.note(3, {500, 501}, {1: 5.0, 2: 30.0})
+    assert missed.times == [({500, 501}, {1: 20.0, 2: 30.0})]
+
+
+MANY = {500 + n: (ARCHER, (262 + n % 4, 224 + n // 4)) for n in range(8)}
+
+
+def test_whoever_is_missing_is_counted_and_nobody_is_sent_who_is_not_there():
+    one, few = escort.Escort(), range(201, 205)
+    assert decide(one, seen(MANY, men=few)) == [] and one.plan is None
+    ((his, brings),) = one.missed.times
+    assert his <= set(MANY) and brings and min(brings.values()) > 0
+    assert one.size is None  # that is not yet what they cost
+    # as many as she would have needed go when they are there
+    enough = max(brings, key=brings.get) + len(few)
+    ((units, *_),) = decide(escort.Escort(), seen(MANY, men=range(201, 201 + enough)))
+    assert len(units) > len(few)
+
+
+def test_she_wants_them_until_they_are_there():
+    one, few = escort.Escort(), list(range(201, 205))
+    price = escort.aims.SOLDIER[OWN_ARCHER]
+    one.missed.note(LATE - 1000, {900}, {n: 2 * n * price for n in range(1, 13)})
+    decide(one, seen(MANY, men=few))
+    enemy, size, rate = one.size
+    assert enemy == HIS and size > len(few) and rate > 0
+    # some of them have come: she does not want still more because of that
+    some = few + list(range(301, 303))
+    decide(one, seen(MANY, men=some, tick=LATE + escort.strike.WAVES))
+    assert one.size == (enemy, size, rate)
+    everybody = list(range(201, 201 + size))
+    decide(one, seen(FOE, men=everybody, tick=LATE + 2 * escort.strike.WAVES))
+    assert one.size is None and not one.missed.times
+
+
+def test_without_a_shooter_of_her_own_she_counts_too():
+    one = escort.Escort()
+    assert decide(one, seen(MANY, men=())) == [] and one.missed.times

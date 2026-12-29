@@ -212,6 +212,7 @@ PURPOSES = (  # what a recruit, a building or an order for her castle is for (Da
     "keep_guard",  # recruits: archers who guard her keep and her lord (ai/brain/army.py PURPOSES)
     "defence",  # recruits: melee units, as many fighters as her strongest enemy "against" has
     "lord_guard",  # recruits: swordsmen beside her lord, so that the assassins the place "against" can have are too few
+    "escort",  # recruits: archers who go along with her assassins and shoot his down (ai/brain/escort.py)
     "raid",  # recruits: slaves who go in squads and light the houses of the place "against" (ai/brain/raid.py)
     "strike",  # recruits: assassins who go together at the lord or the houses of the place "against" (ai/brain/strike.py), and
     # slaves who open his castle for them (ai/brain/sappers.py)

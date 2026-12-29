@@ -276,6 +276,44 @@ def test_the_archers_of_the_guard_come_when_nobody_else_is_needed():
     assert army.recruit(after_guard(archers=0, strikers_waiting=15))[0] == ARCHER
 
 
+def test_archers_who_go_along_come_before_the_assassins_only_when_the_gold_brings_more_in_them():
+    size = army.GUARD_SIZE + 5
+    first, later = (dict(after_guard(), escort=(NEAREST, size, before)) for before in (True, False))
+    need = {
+        "purpose": "escort",
+        "unit_type": ARCHER,
+        "size": size,
+        "missing": 5,
+        "against": NEAREST,
+    }
+    assert [n["purpose"] for n in army.needs(first)] == ["escort", "strike"]
+    assert army.needs(later)[1] == need and army.needs(first)[0] == need
+    assert army.recruit(first)[0] == ARCHER and army.recruit(later)[0] == army.ASSASSIN
+    # they come before the guard, and those who are there or on their way are not raised again
+    few = army.needs(dict(after_guard(archers=0), escort=(NEAREST, size, False)))
+    assert [n["purpose"] for n in few] == ["strike", "escort", "keep_guard"]
+    assert few[1]["missing"] == size
+    there = army.needs(dict(after_guard(archers=size), escort=(NEAREST, size, True)))
+    assert [n["purpose"] for n in there] == ["strike"]
+
+
+def test_her_council_tells_how_many_shooters_she_wants_and_whether_they_come_first():
+    council, s = striking(), picture()
+    assert council.wants_shooters(s) is None
+    missing = army.strike.aims.Plan(men=10, gain=1.0)
+    council.strikes.plan, council.strikes.waits = lambda _: missing, lambda _: []
+    even = missing.gain / (
+        10 * army.PRICE[army.ASSASSIN]
+    )  # what a piece of gold brings in an assassin
+    for rate, before in ((even * 2, True), (even / 2, False)):
+        council.escort.size = NEAREST, 13, rate
+        assert council.wants_shooters(s) == (NEAREST, 13, before)
+    council.strikes.plan = lambda _: army.strike.aims.Plan()
+    assert council.wants_shooters(s) == (NEAREST, 13, True)  # no assassin is missing
+    council.escort.size = HERS, 13, even  # nobody she fights
+    assert council.wants_shooters(s) is None
+
+
 def test_for_a_strike_that_comes_before_her_workplaces_she_takes_the_peasants_these_wait_for():
     few = after_guard(archers=0, idle=-3)
     assert army.recruit(few) is None

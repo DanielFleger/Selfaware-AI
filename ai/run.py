@@ -411,6 +411,7 @@ PURPOSE_TEXT = {  # what a purpose is called in her lines (ai/record/record.py P
     "keep_guard": "Wache am Bergfried",
     "defence": "Abwehr gegen Platz %d (sein Heer auf dem Weg zu ihr oder seine Brandstifter an ihren Gebäuden)",
     "lord_guard": "Wache neben ihrem Lord, denn Platz %d kann Meuchelmörder schicken",
+    "escort": "Schützen, die beim Angriff auf Gebäude von Platz %d mitgehen",
     "raid": "Raubzug gegen Platz %d",
     "moat": "einen Graben an ihrer Burg ausheben",
     "strike": "Schlag gegen Platz %d",
@@ -2967,7 +2968,7 @@ class Player:
             return
         lacks = work.lack[mason.STONE]
         spare = picture["gold"] - army.GOLD_RESERVE
-        spare -= self.price_of_men("keep_guard", "defence", "lord_guard", "raid")
+        spare -= self.price_of_men("keep_guard", "defence", "lord_guard", "raid", "escort")
         plan = self.council.strikes.planned
         strike = plan[2].more if plan and plan[2] and plan[2].men else None
         if strike and strike.gold / (strike.men * army.PRICE[army.ASSASSIN]) > work.gain / max(
@@ -3297,6 +3298,7 @@ class Player:
         reckoned["strikers_waiting"] = round(waiting)
         reckoned["strike_peasants"] = fire if strikes.first(latest) else free
         reckoned["opening"] = strikes.wants_slaves(latest)
+        reckoned["escort"] = self.council.wants_shooters(latest)
         rested = self.council.without_diggers(latest)
         reckoned["raiders_waiting"] = self.council.raids.waits(rested)
         reckoned["diggers"] = len(self.council.diggers)
@@ -5149,7 +5151,7 @@ class Player:
         counts, not both (the seventh checker's U6: 2720 gold set aside for 17 men who cost 1360).
         `men`: whether the price of the men a strike waits for stays out of it, too. Until enough peasants are there for them
         that gold may work (pays_back). `chest`: the same for what lies ready for her defence: until an army can be here."""
-        wanted = self.price_of_men("keep_guard", "raid", *(["strike"] if men else []))
+        wanted = self.price_of_men("keep_guard", "raid", "escort", *(["strike"] if men else []))
         if not picture["blind"]:
             # at a view without the lists the chest of her last view with them holds (the third checker's P17: at
             # such a view the gold for her fighters was free, and she bought wood with it)
