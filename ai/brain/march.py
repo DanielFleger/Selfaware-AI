@@ -71,5 +71,16 @@ class March:
             self.there = tick
         if len(there) >= TOGETHER * len(self.units):
             return True
-        late = tick - self.sent >= 2 * self.far * pace + waits
-        return late or (self.there is not None and tick - self.there >= waits)
+        return self.late(tick, waits, pace) or (self.there is not None and tick - self.there >= waits)
+
+    def late(self, tick, waits, pace):
+        """Whether they should have come long ago: twice the time of the way, and then `waits` ticks more."""
+        return tick - self.sent >= 2 * self.far * pace + waits
+
+    def on_one_tile(self, positions, men, idle):
+        """Whether all who live stand on the tile where they gather or right beside it. Who stands still elsewhere while others are
+        there does not get there and is not waited for; whoever walks is, however long he takes: nobody hits them there. On
+        29.12.2026 five of six slaves went in from up to seven tiles off, the sixth 60 tiles behind them, and all six fell
+        one after the other (DD-Berichte/SAI/belege/2026-12-29_partie-rueckweg/sklaven_weg.txt)."""
+        there = {nr for nr in men if apart(positions[nr], self.gather) <= 1}
+        return bool(there) and all(nr in idle for nr in men if nr not in there)

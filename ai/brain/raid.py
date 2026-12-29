@@ -910,7 +910,9 @@ class Raids:
 
     @staticmethod
     def _gathered(s, squad):
-        return squad.gathered(s["positions"], s["tick"], squad.units, THERE, WAITS, SLAVE_PACE)
+        together = squad.on_one_tile(s["positions"], squad.units, set(s.get("idle") or ()))
+        nobody = all(apart(s["positions"][nr], squad.gather) > 1 for nr in squad.units)
+        return together or nobody and squad.late(s["tick"], WAITS, SLAVE_PACE)
 
     def _lead(self, s):
         """Where each of them goes now: from station to station, and then at his house."""

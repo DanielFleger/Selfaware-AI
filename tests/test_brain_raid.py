@@ -706,25 +706,44 @@ def test_where_his_shooters_wait_they_march_to_a_tile_nobody_hits_and_wait_for_e
     seen = raid.Fear(s["scene"](), s["foes"])
     assert seen.at(gather)[0] == 0 and apart(gather, GATHERS) >= raid.APPROACH
     assert gather in found.roads[1][0]
-    # nearly all of them have come: they go in
-    at = {**everybody(gather, SLAVES[:5]), 66: (150, 190)}
-    s = picture(house(1), guards=around(1), at=at, tick=1200)
+    # all of them have come: they go in
+    s = picture(house(1), guards=around(1), at=everybody(gather), tick=1200)
     assert {why for _verb, _to, why, _enemy in raids.orders(s).values()} == {"raid_covers"}
 
 
-def test_they_wait_for_the_last_ones_but_not_for_ever():
-    # two of six are missing: that is more than she goes without
+def test_they_wait_on_one_tile_for_everybody_who_is_on_his_way():
+    # seen on 29.12.2026: five of six went in from up to seven tiles off, the sixth 60 tiles behind them, and all six fell
     raids = raid.Raids()
     told(raids, picture(house(1), guards=around(1)))
     gather = raids.sent[0][3]
-    at = {**everybody(gather, SLAVES[:4]), **everybody((180, 200), SLAVES[4:])}
+    near = (gather[0] - 7, gather[1])
 
-    def why(tick):
-        s = picture(house(1), guards=around(1), at=at, tick=tick)
+    def why(at, tick, idle=()):
+        s = {**picture(house(1), guards=around(1), at=at, tick=tick), "idle": set(idle)}
         return {reason for _verb, _to, reason, _enemy in raids.orders(s).values()}
 
-    assert why(820) == why(820 + raid.WAITS - 1) == {"raid_gathers"}
-    assert "raid_gathers" not in why(820 + raid.WAITS)
+    last_far = {**everybody(gather, SLAVES[:5]), SLAVES[5]: (150, 190)}
+    last_near = {**everybody(gather, SLAVES[:5]), SLAVES[5]: near}
+    # he walks: they wait, however long he takes
+    assert why(last_far, 820) == why(last_near, 20000) == {"raid_gathers"}
+    # he stands still elsewhere: he does not get there, and they go in without him
+    assert "raid_gathers" not in why(last_far, 20040, idle=SLAVES)
+
+
+def test_when_nobody_gets_to_where_they_gather_they_do_not_wait_for_ever():
+    raids = raid.Raids()
+    told(raids, picture(house(1), guards=around(1)))
+    (squad,) = raids.marches
+    late = squad.sent + 2 * squad.far * raid.SLAVE_PACE + raid.WAITS
+
+    def gathers(tick):
+        s = picture(house(1), guards=around(1), at=everybody((180, 200)), tick=tick)
+        return (
+            "raid_gathers" in {why for _verb, _to, why, _enemy in raids.orders(s).values()}
+            and squad in raids.marches
+        )
+
+    assert gathers(late - 1) and not gathers(late)
 
 
 def test_the_squad_that_has_gathered_goes_by_what_she_sees_there():
