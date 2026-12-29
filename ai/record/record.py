@@ -181,8 +181,7 @@ VERBS = (
     "sell",  # "number" pieces of the ware "ware" at her market
     "buy",  # "number" pieces of the ware "ware" at her market
     "guard",  # "units" walk to the tile "to" and stay there
-    "move",  # "units" walk to the tile "to", on their way to something; "first": the first order these men hear since they were
-    # raised, given as the game's own move command; "runs" (records up to 28.12.2026): they were kept there as men who run
+    "move",  # "units" walk to the tile "to", on their way to something; "runs": they are kept there and stay men who run
     "attack",  # "units" attack the unit "target"
     "burn",  # "units" attack the building "building": her slaves light it
     "raze",  # "units" attack the building "building": her assassins tear it down
@@ -299,7 +298,7 @@ WORDS = frozenset(
     wheat bread fruit ale flour bows spears crossbows months_left short before
     stockpile granary quarter fields lost goals ticks sent lit spread fall believed gather razed blocks armoury
     huts seconds questions waited fighters parts lists books ground recruits workshops defences market
-    aim choices chance luck health gate line moat climbs lane runs first now later wave hunt elsewhere comes men does""".split()
+    aim choices chance luck health gate line moat climbs lane runs now later wave hunt elsewhere comes men does""".split()
 )
 TEXTS = frozenset(
     """kind language match time_utc written_by commit instance folder name version map wanted answer result
@@ -310,7 +309,7 @@ FIELDS = {  # what a line of each kind may carry beside its kind
     "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall believed gather razed blocks armoury huts places seconds questions waited fighters parts aim chance choices luck health gate line moat climbs times lane now later wave hunt elsewhere comes men does".split(),
     "decision": "tick wanted purpose because around place answer".split(),
     "outcome": "tick order_tick wanted place unit_type number ware result".split(),
-    "order": "tick verb mode purpose units around to target building unit_type number level ware because answer aim runs first".split(),
+    "order": "tick verb mode purpose units around to target building unit_type number level ware because answer aim runs".split(),
     "month": "tick index made people worth".split(),
     "snapshot": "tick all_knowing units buildings".split(),
 }

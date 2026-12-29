@@ -57,6 +57,12 @@ class Game:
             hands.TILE: [
                 x | y << 16 for x, y in (self.at.get(number, (0, 0)), self.goes.get(number, (0, 0)))
             ],
+            hands.PLACE: [
+                sum(
+                    (tile * hands.EIGHTHS + 5) << 16 * n
+                    for n, tile in enumerate(self.at.get(number, (0, 0)))
+                )
+            ],
         }[field]
         assert command["worte"] == len(words)
         # the bridge writes a word whose highest bit is set with eight F before it
@@ -123,6 +129,52 @@ def test_many_who_are_held_up_hear_it_in_parts_so_that_all_of_them_have_him_as_t
     hand.turn(200)
     hand.turn(200 + SOON)
     assert game.told[2:] == [(2, many, 77)]
+
+
+STANDS = (140, 120)  # the tile that lord stands on
+RUNS_AT_LORD = hands.Goal("unit", LORD, True, STANDS)
+
+
+def test_who_runs_to_the_lord_hears_the_order_to_strike_only_near_him():
+    # he runs until he hears it, and walks from then on
+    game = Game(u10=(2, hands.RALLIES, 0), u11=(2, hands.RALLIES, 0))
+    game.at = {10: (140 - hands.AT_HIM - 1, 120), 11: (140, 120 + hands.AT_HIM)}
+    hand = press(game, p2=dict.fromkeys((10, 11), RUNS_AT_LORD))
+    hand.turn(100)
+    hand.turn(100 + SOON)
+    assert game.told == [(2, [11], LORD)]
+    game.at[10] = (140 - hands.AT_HIM, 120)
+    hand.turn(100 + 2 * SOON)
+    hand.turn(100 + 3 * SOON)
+    assert game.told == [(2, [11], LORD), (2, [10], LORD)]
+
+
+@pytest.mark.parametrize("state", [FIGHTS, WALKS, 1])
+def test_who_was_held_up_on_his_run_hears_it_at_once(state):
+    # he does not run any more: without that order he would stand about in the middle of the castle
+    game = Game(u10=(2, state, OTHER))
+    game.at = {10: (100, 120)}
+    hand = press(game, p2={10: RUNS_AT_LORD})
+    hand.turn(100)
+    hand.turn(100 + SOON)
+    assert game.told == [(2, [10], LORD)]
+    # and after that he is one like all the others: again only when somebody holds him up
+    game.units[10] = [2, WALKS, 0, 0]
+    for turn in range(2, 6):
+        hand.turn(100 + turn * SOON)
+    assert len(game.told) == 1
+    game.units[10] = [2, FIGHTS, OTHER, 0]
+    for turn in range(6, 10):
+        hand.turn(100 + turn * SOON)
+    assert len(game.told) == 2
+
+
+def test_where_a_man_is_is_asked_only_for_those_who_run():
+    game = Game(u10=(2, WALKS, 0), u11=(2, hands.RALLIES, 0))
+    hand = press(game, p2={10: AT_LORD, 11: RUNS_AT_LORD})
+    hand.turn(100)
+    asked = [divmod(c["peek"] - hands.UNITS, hands.UNIT_SIZE) for c in game.questions[0]]
+    assert [number for number, field in asked if field == hands.PLACE] == [11]
 
 
 def test_who_defends_goes_on_only_when_the_one_he_fights_has_fallen():
@@ -198,17 +250,21 @@ def test_when_nobody_is_out_any_more_she_sleeps_again():
 
 
 def test_a_number_somebody_else_has_by_now_has_heard_nothing_yet():
-    # he is held up, hears his order again and falls; the next one with his number does not wait for the first one's sake
-    game = Game(u10=(2, FIGHTS, OTHER))
-    hand = press(game, p2={10: AT_LORD})
+    # he runs up, hears his order and falls; the next one with his number hears it only when he is there himself
+    game = Game(u10=(2, hands.RALLIES, 0))
+    game.at = {10: STANDS}
+    hand = press(game, p2={10: RUNS_AT_LORD})
     hand.turn(100)
     hand.turn(100 + SOON)
     assert game.told == [(2, [10], LORD)]
     hand.send_out(2, {})
-    hand.turn(100 + SOON + 1)
-    hand.send_out(2, {10: AT_LORD})
-    hand.turn(100 + SOON + 2)
-    hand.turn(100 + SOON + 3)
+    hand.turn(200)
+    game.at[10] = (STANDS[0] - 40, STANDS[1])
+    hand.send_out(2, {10: RUNS_AT_LORD})
+    hand.turn(300)
+    game.at[10] = STANDS
+    hand.turn(300 + SOON)
+    hand.turn(300 + 2 * SOON)
     assert game.told == [(2, [10], LORD)] * 2
 
 
@@ -308,10 +364,7 @@ def test_whoever_has_left_the_tile_of_the_others_is_told_to_go_there_again():
         u14=(4, AT_EASE),  # his number belongs to somebody else by now
         u15=(2, AT_EASE, 0, 1),  # he falls
         u16=(2, hands.HANGS[0]),
-        u17=(
-            2,
-            hands.RALLIES,
-        ),  # a recruit: he hears his first walk from her brain (army._sent_out)
+        u17=(2, hands.RALLIES),  # a recruit who runs: the bridge leads him
         u18=(3, AT_EASE),  # of her other place, with a tile of his own
         u19=(2, WALKS),
     )
@@ -524,10 +577,11 @@ def test_it_sleeps_while_nobody_is_out_and_ends_when_the_game_does():
     assert not thread.is_alive() and game.questions == []
 
 
-def test_when_a_question_goes_wrong_nobody_hears_anything_until_her_brain_has_looked_again():
+@pytest.mark.parametrize("goal", [AT_LORD, AT_LORD._replace(to=(50, 50))])  # he goes, or runs
+def test_when_a_question_goes_wrong_nobody_hears_anything_until_her_brain_has_looked_again(goal):
     game = Game(u10=(2, FIGHTS, OTHER))
     game.silent = True
-    hand = press(game, p2={10: AT_LORD})
+    hand = press(game, p2={10: goal})
     # the loop would sleep now: the test ends it as soon as it has gone wrong
     hand.somebody.clear = hand.close
     hand.work(views(shows(100), hand=hand))
@@ -631,12 +685,12 @@ def test_an_assassin_on_a_strike_and_a_slave_go_past_who_stands_in_their_way_a_d
         5: ("guard", (1, 1)),
         6: ("move", (2, 2)),
     }
-    council.strikes = type("Strikes", (), {"out": {1, 4}})()
+    council.strikes = type("Strikes", (), {"out": {1, 4}, "charges": {}})()
     assert council.goals() == {
-        1: ("attack", LORD, True),
-        2: ("attack", LORD, False),
-        3: ("burn", 77, True),
-        4: ("raze", 78, True),
+        1: ("attack", LORD, True, None),
+        2: ("attack", LORD, False, None),
+        3: ("burn", 77, True, None),
+        4: ("raze", 78, True, None),
     }
 
 

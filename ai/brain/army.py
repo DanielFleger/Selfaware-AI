@@ -196,7 +196,6 @@ AIM = {
     "dig": "to",
     "fill": "to",
 }  # which field of an order says where it leads
-WALKS = ("guard", "move")  # the verbs her hands carry out as a walk to a tile. source: ai/run.py WHAT, which names every other one
 RANK = (
     "defend",
     "help",
@@ -580,18 +579,11 @@ class Council:
         orders = []
         for units, order in self._sent_out(s, plan):
             aim = (order["verb"], order[AIM[order["verb"]]])
-            # a recruit has not heard it, whatever her notes say: the number of a man who fell is given out again
-            first = order.get("first")
-            new = [
-                nr
-                for nr in units
-                if first or self.given.get(nr) != aim or self._stalled(s, nr, aim)
-            ]
+            new = [nr for nr in units if self.given.get(nr) != aim or self._stalled(s, nr, aim)]
             if not new:
                 continue
             for nr in new:
-                again = not first and self.given.get(nr) == aim and nr in self.told
-                times = self.told[nr][2] + 1 if again else 0
+                times = self.told[nr][2] + 1 if self.given.get(nr) == aim and nr in self.told else 0
                 self.told[nr] = [self.pictures, None, times]
             self.given.update(dict.fromkeys(new, aim))
             self.stood.update({nr: s["positions"][nr] for nr in new})
@@ -620,29 +612,21 @@ class Council:
         ]
 
     def _sent_out(self, s, plan):
-        """The plan as her men can hear it at this look. Three things are done to it.
-        A man the game has not placed yet (situation.py, DECIDES) is left out of it. Whatever a new man hears before the game has
-        made him a recruit leaves him one afterwards: he does it, and then the game leads him home. He hears his order at her next
-        look; her notes do not say that he was told.
-        A recruit (RALLYING) gets an order to walk marked as `first`: her hands give it as the game's own move command, like a
-        click, and from it on he is a man like any other, walks where he is sent and stays there (hands.order). That holds for
-        every order her hands carry out as a walk (WALKS), for who guards at home as for who gathers for a strike. An order at
-        an enemy or at a house ends that state by itself (READ, giveTribeAnInstruction 0x00527C80; of 36 such orders to recruits
-        in the match of the evening of 28.12.2026 35 did) and goes out as it is.
-        A slave who has come to a stop or strolls already gets an order at a house of that enemy in the place of an order to
-        walk: told to walk on he takes 16 ticks for a tile, sent at a house 12, and so he goes on when he is told to walk at the
-        next picture (DD-Berichte/SAI/belege/2026-12-26_raubzug/heimweg_zustand.txt, schlendern.txt). In probe 18 of 27.12.2026
-        five of the six slaves of a raid had two or three tiles to go when they were told to: they strolled all the way, and the
-        sixth ran on alone and fell alone. A slave who stands where he stood after he was sent at a house walks as he is told:
-        he gets to none of the tiles the game tries around that house, and then it leaves him where he is (READ, 0x00527C80
-        and 0x004A75B0).
-        Tried in the game on 29.12.2026, an assassin each with her place as the game's own player and on a computer's seat
-        (DD-Berichte/SAI/belege/2026-12-29_probe-rekrut/BEFUND.txt): the recruit who got the game's move command walked to his
-        tile and stood there to the end of the trial; the one whose destination was only written went back to where new men
-        gather; a man raised in the trial was a recruit one or two looks later with no order. Other kinds of units have not
-        been tried; the game's code has the same state for all of them."""
-        slaves, unsent = s["army"]["raiders"], set(s.get("unsent", ()))
-        decides = set(s.get("decides", ()))
+        """The plan with an order at a house of that enemy in the place of an order to walk, for whoever has to hear one first: a
+        man who has not been sent at an enemy since he was raised - the game would lead him home again from the tile before
+        the castle where he waits for the others (situation.py, RALLYING) -, and a slave who has come to a stop or strolls
+        already: told to walk on he takes 16 ticks for a tile, sent at a house 12, and so he goes on when he is told to walk
+        at the next picture (DD-Berichte/SAI/belege/2026-12-26_raubzug/heimweg_zustand.txt, schlendern.txt). In probe 18
+        of 27.12.2026 five of the six slaves of a raid had two or three tiles to go when they were told to: they strolled
+        all the way, and the sixth ran on alone and fell alone. A slave who stands where he stood after he was sent at a house
+        walks as he is told: he gets to none of the tiles the game tries around that house, and then it leaves him where he is
+        (READ, 0x00527C80 and 0x004A75B0).
+        Not so her assassins on a strike. As long as they have not heard such an order they run, 12 ticks for a tile instead of 16,
+        and after it never again: their orders to walk are marked as `runs`, and the bridge keeps them where they are to wait
+        (hands.order). In probe 22 of 27.12.2026 they heard it at the place where they waited, walked from there, and struck
+        the lord 880 and 1,026 ticks after the order to storm his castle."""
+        slaves, unsent, out = s["army"]["raiders"], s.get("unsent", ()), self.strikes.out
+        afield = out | {*self.lookouts.at, *self.scouts.at}
         found, first = [], {}
 
         def strolls(nr, to):
@@ -653,7 +637,6 @@ class Council:
             return nr in s["idle"] or nr in s.get("strolls", ()) or left <= SOON
 
         for units, order in plan:
-            units = [nr for nr in units if nr not in decides]
             enemy, his = order["because"]["place"], {}
             if order["verb"] == "move":
                 his = {
@@ -661,21 +644,24 @@ class Council:
                     for nr, house in (s.get("houses") or {}).items()
                     if house.owner == enemy and house.kind != raid.CAMP
                 }
-            goes = [nr for nr in units if his and strolls(nr, order["to"])]
+            goes = [
+                nr
+                for nr in units
+                if his and nr not in out and (nr in unsent or strolls(nr, order["to"]))
+            ]
             if goes:
                 house = min(his, key=lambda nr, to=order["to"]: (distance(his[nr].corner, to), nr))
+                verb = "burn" if goes[0] in slaves else "raze"
                 # one order for all of them, whatever tile each of them goes to
-                key = order["mode"], enemy
+                key = order["mode"], verb, enemy
                 if key not in first:
-                    first[key] = [], self._order(s, order["mode"], "burn", house, "sets_out", enemy)
+                    first[key] = [], self._order(s, order["mode"], verb, house, "sets_out", enemy)
                     found.append(first[key])
                 first[key][0].extend(goes)
-            fresh = [
-                nr for nr in units if order["verb"] in WALKS and nr in unsent and nr not in goes
-            ]
-            if fresh:
-                found.append((fresh, dict(order, first=True)))
-            rest = [nr for nr in units if nr not in goes and nr not in fresh]
+            runs = [nr for nr in units if order["verb"] == "move" and nr in afield and nr in unsent]
+            if runs:
+                found.append((runs, dict(order, runs=True)))
+            rest = [nr for nr in units if nr not in goes and nr not in runs]
             if rest:
                 found.append((rest, order))
         return found
@@ -687,14 +673,19 @@ class Council:
         return aim[0] == "burn" and stays and self._lost(s, nr, *aim)
 
     def goals(self):
-        """{man: (verb, whom or which house, whether he goes past whoever stands in his way)} for
+        """{man: (verb, whom or which house, whether he goes past whoever stands in his way, the tile he runs to or None)} for
         everybody whose last order sends him at an enemy or at a house. Her assassins on a strike and her slaves have their goal
-        behind the enemy's men; who defends her keep fights whom he meets, and goes on when that one has fallen."""
-        return {
-            nr: (verb, aim, verb != "attack" or nr in self.strikes.out)
+        behind the enemy's men; who defends her keep fights whom he meets, and goes on when that one has fallen. Who runs to a
+        lord has only been told where that one stands: her quick hand tells him in time that he is to strike."""
+        found = {
+            nr: (verb, aim, verb != "attack" or nr in self.strikes.out, None)
             for nr, (verb, aim) in self.given.items()
             if AIM[verb] in ("target", "building")
         }
+        for nr, tile in self.strikes.charges.items():
+            if self.given.get(nr) == ("move", tile):
+                found[nr] = "attack", self.strikes.goal[nr][1], True, tile
+        return found
 
     def stays(self):
         """{unit: tile} of her men who fight hand to hand and have been told last to go to a tile, the one the game took for it: they walk
@@ -703,7 +694,8 @@ class Council:
         found = {}
         for nr in self.melee:
             verb, goal = self.given.get(nr, ("", None))
-            if verb == "move":
+            # who runs at a lord hears from it that he is to strike (goals)
+            if verb == "move" and nr not in self.strikes.charges:
                 found[nr] = tuple(self.told.get(nr, (0, None))[1] or goal)
         return found
 

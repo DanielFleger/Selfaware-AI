@@ -248,6 +248,17 @@ def test_when_nobody_is_missing_no_man_comes_before_a_workplace():
     assert not strike.Strikes().first(dict(picture(range(101, 109)), houses=None))
 
 
+def test_as_long_as_nobody_has_been_sent_at_an_enemy_they_are_reckoned_to_run():
+    men, runs = range(101, 109), strike.assassin.RUN
+    for who, unsent, pace in ((men, set(men), runs), (men, {101}, None), ((), set(), runs)):
+        strikes, seen = strike.Strikes(), []
+        strikes.aims.choose = lambda s, _have, _out, seen=seen: (
+            seen.append(s.get("march")) or aims.Plan()
+        )
+        strikes.plan(picture(who, unsent=unsent))
+        assert seen == [pace]
+
+
 def test_when_there_is_a_second_aim_only_those_go_whom_the_first_one_takes():
     first, second = goes_for("lord", 5), goes_for("houses", 3, enemy=OTHER)
     strikes, asked = planned(aims.Plan(first, second), aims.Plan(second))
@@ -630,10 +641,10 @@ def test_who_has_no_way_to_his_station_goes_where_there_is_one():
 
 
 def test_when_the_looks_lie_farther_apart_they_hear_earlier_where_to_go_on_to():
-    """Daniel plays at more than twice the speed of the trials: until the next look a man gets so much farther. He walks, 16 ticks
-    for a tile; until 28.12.2026 it was reckoned for one who runs as a recruit."""
+    """Daniel plays at more than twice the speed of the trials: until the next look a man gets so much farther, and most of all one
+    who runs."""
     his, men = house(1, GRANARY, (242, 214)), {101: (230, 216)}
-    for gap, on in ((30, 4), (60, 5), (110, 8), (900, strike.AHEAD_AT_MOST)):
+    for gap, on in ((30, 4), (60, 6), (110, 10), (900, strike.AHEAD_AT_MOST)):
         strikes = squad_at_work(men)
         strikes.decide(picture(men, houses=(), tick=LATE - gap))
         strikes.decide(picture(men, houses=(), tick=LATE))
@@ -1053,17 +1064,44 @@ def at_his_lord(near, over=False):
     return strikes, one_of(storm=types.SimpleNamespace(over=over, door=None)), {101: here}
 
 
-@pytest.mark.parametrize(("near", "over"), [(20, False), (2, False), (20, True)])
-def test_a_recruit_on_the_last_stretch_hears_that_he_is_to_strike_like_everybody_else(near, over):
-    # an order at an enemy ends the recruit state by itself. Until 28.12.2026 he ran at the lord as a recruit and heard it near him
-    strikes, squad, men = at_his_lord(near, over=over)
-    told = strikes._step(picture(men, unsent=[101]), 101, squad)
-    assert told == strikes._step(picture(men), 101, squad) == ("attack", HIS_LORD, "strike_lord")
+def test_who_was_never_sent_at_an_enemy_runs_to_his_lord_and_hears_only_there_that_he_is_to_strike():
+    # the order to strike makes him walk: 16 ticks for a tile instead of 12
+    strikes, squad, men = at_his_lord(strike.STRUCK_FROM + 1)
+    assert strikes._step(picture(men, unsent=[101]), 101, squad) == ("move", LORD_AT, "strike_lord")
+    assert strikes.charges == {101: LORD_AT}  # her quick hand has to know it
+    # who has heard such an order before gets it at once, and he is none of those any more
+    assert strikes._step(picture(men), 101, squad) == ("attack", HIS_LORD, "strike_lord")
+    assert strikes.charges == {}
+    strikes, squad, men = at_his_lord(strike.STRUCK_FROM)
+    assert strikes._step(picture(men, unsent=[101]), 101, squad)[0] == "attack"
 
 
-@pytest.mark.parametrize("unsent", [(), range(101, 113)])
-def test_a_storm_is_reckoned_at_a_walk_whether_its_men_have_heard_an_order_or_not(unsent):
-    pace = strike.PACE
+def test_over_a_wall_no_order_to_walk_leads_him():
+    strikes, squad, men = at_his_lord(20, over=True)
+    assert strikes._step(picture(men, unsent=[101]), 101, squad) == (
+        "attack",
+        HIS_LORD,
+        "strike_lord",
+    )
+    assert strikes.charges == {}
+
+
+def test_who_gets_another_goal_runs_to_no_lord_any_more():
+    strikes, squad, men = at_his_lord(20)
+    strikes._step(picture(men, unsent=[101]), 101, squad)
+    strikes._send(101, ("out", OUT), [OUT])
+    assert strikes.charges == {}
+
+
+def test_most_of_them_have_to_run_for_a_storm_to_be_reckoned_with_men_who_run():
+    men = [101, 102, 103, 104]
+    paces = [strike.Strikes._pace({"unsent": men[:n]}, men) for n in range(5)]
+    assert paces == [strike.PACE] * 3 + [assassin.RUN] * 2
+    assert strike.Strikes._pace({}, men) == strike.PACE
+
+
+@pytest.mark.parametrize(("unsent", "pace"), [((), strike.PACE), (range(101, 113), assassin.RUN)])
+def test_a_storm_is_reckoned_at_the_pace_of_those_who_go_in(unsent, pace):
     men, paces = ring(12, OUT), []
     strikes = knows(squad_at_work(men), (12, 1500, 0.5, 9.0))
     castle = strikes.aims.castle
@@ -1781,7 +1819,7 @@ def test_where_the_foot_of_the_wall_is_under_fire_they_walk_there_and_are_told_t
     assert sent == {foot} and all(apart(tile, foot) <= strike.AHEAD for tile in told_there.values())
 
 
-@pytest.mark.parametrize(("step", "early"), [(32, strike.AHEAD), (96, 7)])
+@pytest.mark.parametrize(("step", "early"), [(32, strike.AHEAD), (96, 9)])
 def test_over_his_wall_they_walk_on_her_way_and_it_is_reckoned_on_the_one_the_game_leads_them(
     step, early
 ):

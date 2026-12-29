@@ -161,7 +161,9 @@ AVOIDED = 2000  # source: own choice SAI 26.12.2026 - ticks for which nobody goe
 # Who fights hand to hand is their business when he is so near to one of them. source: own choice SAI 26.12.2026, not measured -
 # Daniel's to decide
 CLOSE = 5
-# A man of hers who hunts one of them and is so near to him turns on him. source: own choice SAI 26.12.2026 - with 10 and 16 tiles they spent a third of
+# Who runs to a lord hears the order to strike him so many tiles before. source: ai/hands/hands.py AT_HIM
+STRUCK_FROM = 3
+# And who of them is so near to him turns on him. source: own choice SAI 26.12.2026 - with 10 and 16 tiles they spent a third of
 # their time on the way to spearmen (womit_verbracht.txt)
 HELP = 8
 STRIKES = 2  # source: own choice SAI 26.12.2026 - so near he strikes at one of them already
@@ -434,6 +436,7 @@ class Strikes:
         self.path = {}  # assassin -> the stations left of the way there; the last one is where he will stand
         self.tiles = {}  # assassin -> the tiles of his way there
         self.back = {}  # assassin with a house -> the tiles of the way out of sight from there
+        self.charges = {}  # assassin who runs to a lord and has not heard the order to strike him yet -> the tile that one stands on
         self.entry = {}  # assassin who waits for a wave -> [the stations from his last hidden tile on, tiles, when he goes]
         self.razes = set()  # assassins who have come to their house
         self.house = {}  # house number -> raid.House as it was when she sent somebody: numbers are given out again
@@ -661,6 +664,10 @@ class Strikes:
         have = round(strength(near, s.get("health", {})))
         if s.get("houses") is None or s.get("scene") is None:
             return None
+        if set(near) <= set(s.get("unsent", ())):
+            s = dict(
+                s, march=assassin.RUN
+            )  # none of them has been sent at an enemy yet, nor has who is still raised
         there = self._others(s)
         stands = (
             {enemy for enemy in s["enemies"] if enemy in s["keeps"]},
@@ -759,7 +766,7 @@ class Strikes:
         if s.get("houses") is None or s.get("scene") is None:
             return []  # without the lists or the map everybody goes on with what he was told last
         self.gap = s["tick"] - self.looked if self.looked is not None else 0
-        self.soon = math.ceil(self.gap / PACE) + 1
+        self.soon = math.ceil(self.gap / assassin.RUN) + 1
         self.ahead = min(AHEAD_AT_MOST, max(AHEAD, self.soon))
         self.looked = s["tick"]
         self._wounded(s)
@@ -1134,6 +1141,7 @@ class Strikes:
                 self.back,
                 self.entry,
                 self.still,
+                self.charges,
             ):
                 his.pop(nr, None)
             self.razes.discard(nr)
@@ -1211,6 +1219,7 @@ class Strikes:
         """(verb, what or where, reason) for a man of this squad with a goal: from station to station, and then to work."""
         (what, aim), here = self.goal[nr], s["positions"][nr]
         way, storm_ = self.path[nr], squad.storm
+        self.charges.pop(nr, None)
         if what == "foe" and not way:
             return "attack", aim, "strike_guards"
         while len(way) > 1 and apart(here, way[0]) <= self.ahead:
@@ -1233,8 +1242,14 @@ class Strikes:
             door = storm_ and storm_.door
             if door and door[0] in s["houses"] and door[1].cost(here) is None:
                 return "raze", door[0], "strike_lord"  # he is still outside
-            # The last stretch he goes the game's way: to wherever his lord stands by then. Over a wall no order to walk leads him.
-            # A recruit among them hears the same: an order at an enemy ends that state (army._sent_out)
+            # The last stretch he goes the game's way: to wherever his lord stands by then. Who has not been sent at an enemy since he
+            # was raised runs, and he does so until he hears the order to strike: her quick hand gives it to him before the lord
+            # (hands.Press). Over a wall no order to walk leads him
+            stands = s["lord_tiles"].get(squad.enemy)
+            runs = nr in s.get("unsent", ()) and storm_ and not storm_.over
+            if runs and stands and apart(here, stands) > STRUCK_FROM:
+                self.charges[nr] = tuple(stands)
+                return "move", self.charges[nr], "strike_lord"
             return "attack", aim, "strike_lord"
         if what == "out":
             if len(way) > 1 or apart(here, way[0]) > THERE:
@@ -1608,7 +1623,7 @@ class Strikes:
             more += number
             begins = max(ticks, wave_.ticks)
             castle = self.aims.castle(
-                s, enemy, press.entry, tick + begins, but=but, pace=PACE
+                s, enemy, press.entry, tick + begins, but=but, pace=self._pace(s, men)
             )
             worn = self._worn(enemy) * begins
             troop = [(at, has - worn) for at, has in left if has > worn] + castle.fresh(round(more))
@@ -1735,7 +1750,7 @@ class Strikes:
         """The storm of these on this way to him (Press), the tile with the number `last` the last one of it out of sight. They go in
         when the last of them is there - and of those of her other places who are at call at his castle: as far as each of them
         has still to go more than from that tile."""
-        enemy, health, pace = squad.enemy, s.get("health", {}), PACE
+        enemy, health, pace = squad.enemy, s.get("health", {}), self._pace(s, men)
         entry = scene.as_led(way, lord, last, self.ahead)[last:]
         over = len(scene.ahead(entry)) < len(entry)
         mates, to_him = self._mates(s, enemy), None
@@ -1775,6 +1790,13 @@ class Strikes:
         stations = squad.route[squad.at.get(nr, 0) :]
         far = sum(apart(*two) for two in zip([here, *stations], stations, strict=False))
         return stations, way, far + len(way)
+
+    @staticmethod
+    def _pace(s, men):
+        """The ticks these need for a tile on the way to a lord: they run when most of them have not been sent at an enemy since they
+        were raised."""
+        fresh = sum(nr in s.get("unsent", ()) for nr in men)
+        return assassin.RUN if 2 * fresh > len(men) else PACE
 
     def _go_at_him(self, s, squad, scene, press, men):
         """To the last tile out of sight on the way to him, all of them, and from there on together (_press)."""
@@ -1876,7 +1898,7 @@ class Strikes:
             for nr in squad.units
         ]
         troop += [(self._gone(press.entry, press.far, tile, reach), left) for tile, left in mates]
-        pace = PACE
+        pace = self._pace(s, squad.units)
         if not (press.runs or at_once or self._now(s, squad, troop, pace)):
             return None
         castle = self.aims.castle(s, squad.enemy, press.entry, tick, pace=pace)

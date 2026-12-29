@@ -1229,6 +1229,7 @@ class Player:
         if hands.seat(hers) not in hands.SILENT:
             self.leaving = False
             return
+        self.hands.let_go(self.council.given)
         self.hands.give_back(hers["current_ai"])
         if self.once("Platz %d gebe ich dem eingebauten Computerspieler zurück." % self.slot):
             self.note("event", view["tick"], name="place_given_back", place=self.slot)
@@ -3447,8 +3448,8 @@ class Player:
         self.press.send_out(
             self.slot,
             {
-                nr: hands.Goal(WHAT[verb], aim, past)
-                for nr, (verb, aim, past) in self.council.goals().items()
+                nr: hands.Goal(WHAT[verb], aim, past, to)
+                for nr, (verb, aim, past, to) in self.council.goals().items()
             },
         )
         self.press.stay(self.slot, self.council.stays())
@@ -4056,7 +4057,7 @@ class Player:
         for order in orders:
             verb, units = order["verb"], order["units"]
             what, aim = (
-                WHAT.get(verb, "first" if order.get("first") else "walk"),
+                WHAT.get(verb, "run" if order.get("runs") else "walk"),
                 order[army.AIM[verb]],
             )
             # among his walls whoever walks stops first (hands.order). Not on a way over them: he climbs either way, and would
@@ -4090,8 +4091,8 @@ class Player:
             if what in hands.TO_A_TILE:
                 line["around"] = list(aim)
                 line["to"] = None if told.spot is None else list(told.spot)
-                if what == "first":
-                    line["first"] = True
+                if what == "run":
+                    line["runs"] = True
             else:
                 line[army.AIM[verb]] = list(aim) if what in ("dig", "fill") else aim
             self.note("order", tick, **line, answer=told.answer)
@@ -6126,12 +6127,6 @@ def game_trouble(bridge):
     if not hands.loads_eye(text):
         lines.append(
             "Die Brücke dieses Spiels lädt das Auge nicht (ai/eye/install.py baut es ein). Ich spiele hier nicht."
-        )
-    if not hands.clicks(text):
-        lines.append(
-            "Die Brücke dieses Spiels kennt den Laufbefehl wie ein Klick nicht. Ohne ihn führt das Spiel jeden frisch "
-            "angeworbenen Mann wieder heim. Einbauen bei geschlossenem Spiel: py -3 ai/hands/install.py (für die Instanz aus "
-            "SHC_INSTANZ, sonst vanilla). Ich spiele hier nicht."
         )
     return lines
 

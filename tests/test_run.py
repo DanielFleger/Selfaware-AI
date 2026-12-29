@@ -301,6 +301,13 @@ class Bridge:
             ]
         if word == "laufDirekt":
             return ["[villagestudio]: LAUFDIREKT: true"]
+        if word == "halten":
+            if "los" in c[word]:
+                return ["[villagestudio]: HALTEN: %d losgelassen (Tick 9)." % len(c[word]["los"])]
+            return [
+                "[villagestudio]: HALTEN Tick 9: %d Einheiten festgehalten bei (%d,%d), Befehl angenommen 1."
+                % (len(c[word]["nr"]), c[word]["x"], c[word]["y"])
+            ]
         if word == "wegtest":
             bits = "".join("0" if tuple(p) in self.no_way else "1" for p in c[word]["punkte"])
             return [
@@ -1289,7 +1296,6 @@ def test_the_eye_next_to_the_bridge_is_replaced_only_when_it_differs(tmp_path):
 BRIDGE = (
     "\n".join("  if cmd.%s ~= nil then" % word for word in hands.COMMANDS)
     + "\nlocal function eyeTick()"
-    + "\n    if laufDirekt and not a.wieKlick then"
 )
 
 
@@ -3245,30 +3251,16 @@ def laid_out(p, way=(1, 1), places=2):
     p.shop_month = 0
 
 
-def test_the_first_walk_of_a_man_stands_in_the_record_and_the_look_goes_on():
+def test_an_order_to_run_stands_in_the_record_and_the_look_goes_on():
     p, _said, notes, *_ = seated()
     asked, at = [], (HOME[0] + 9, HOME[1])
     p.hands.order = lambda told: asked.extend(told) or [run.hands.Told("queued", at)] * len(told)
     because = {"reason": "strike_lord", "place": 1}
     walks = dict(verb="move", mode="strike", units=[30], to=at, because=because)
-    p.hand_on(40, [dict(walks, first=True), dict(walks, units=[31])], {30: HOME, 31: HOME})
-    assert [(units, what) for units, what, _ in asked] == [([30], "first"), ([31], "walk")]
-    fresh, goes = orders(notes, "move")
-    assert fresh["first"] is True and "first" not in goes and fresh["to"] == goes["to"] == list(at)
-
-
-def test_in_a_game_whose_bridge_cannot_hand_on_a_walk_like_a_click_she_does_not_play(
-    monkeypatch, tmp_path
-):
-    # there the game would lead every man she has raised home again from wherever she sends him
-    old = BRIDGE.replace("a.wieKlick", "a.other")
-    happened = starter_run(monkeypatch, tmp_path, A_MENU, game=NO_GAME_YET, bridge=old)
-    assert happened["said"][-1] == (
-        "Die Brücke dieses Spiels kennt den Laufbefehl wie ein Klick nicht. Ohne ihn führt das Spiel jeden frisch "
-        "angeworbenen Mann wieder heim. Einbauen bei geschlossenem Spiel: py -3 ai/hands/install.py (für die Instanz aus "
-        "SHC_INSTANZ, sonst vanilla). Ich spiele hier nicht."
-    )
-    assert (happened["code"], happened["started"], happened["seats"]) == (1, 0, [])
+    p.hand_on(40, [dict(walks, runs=True), dict(walks, units=[31])], {30: HOME, 31: HOME})
+    assert [(units, what) for units, what, _ in asked] == [([30], "run"), ([31], "walk")]
+    runs, goes = orders(notes, "move")
+    assert runs["runs"] is True and "runs" not in goes and runs["to"] == goes["to"] == list(at)
 
 
 def test_who_goes_at_a_lord_hears_it_standing_and_everybody_else_as_he_is():

@@ -447,6 +447,11 @@ class Aims:
         self.looked_at = []  # the best of each kind at each enemy when she chose last, the best one first (choose)
         self.under_way = []  # and what those who were out already did to a lord then: how likely he falls to them (Aim)
 
+    @staticmethod
+    def pace(s, start):
+        """The ticks her men need for a tile from there on, up to his lord. `s["march"]`: from her keep (strike.py, plan)."""
+        return s.get("march", assassin.PACE) if tuple(start) == tuple(s["home"]) else assassin.PACE
+
     @property
     def luck(self):
         """Five cases from good luck to bad: of those measured (LUCK) and the storms of her own that are over, each of them one."""
@@ -745,7 +750,7 @@ class Aims:
             return []
         opening = None if enemy in s.get("opens", ()) else way.opening
         slaves = opening.slaves if opening else 0
-        pace = assassin.PACE
+        pace = self.pace(s, start)
         means = s.get("anew") or [one for one in (s.get("means"),) if one]
         walk = reaches(way, pace)
         worth = prize(s, enemy, self.stopped(s, enemy))
@@ -796,7 +801,7 @@ class Aims:
         way = self.way(s, enemy, start)
         if way is None or (way.opening and enemy not in s.get("opens", ())):
             return 0.0, 0.0
-        pace = assassin.PACE
+        pace = self.pace(s, start)
         walk = reaches(way, pace)
         castle = self.castle(s, enemy, way.entry, s["tick"] + walk, pace=pace)
         _, falls, _, ticks = self.expect(castle, castle.fresh(men), 0.0, planned=True)
@@ -820,7 +825,7 @@ class Aims:
             blows = assassin.blows_for(house)
             one = wave.Offer(part * house.worth, blows, sides, same=part * house.same)
             offers[nr] = one.after(part * gone)
-        walk, found = apart(start, s["keeps"][enemy]) * assassin.PACE * assassin.WINDING, []
+        walk, found = apart(start, s["keeps"][enemy]) * self.pace(s, start) * assassin.WINDING, []
         alone = course(offers, helpers, scene.fire)
         for men in counts:
             waits = wait(s, men - have)

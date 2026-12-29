@@ -340,8 +340,8 @@ def test_whoever_stands_there_for_good_has_nothing_to_do_either():
 SLAVE, ASSASSIN = situation.RAIDERS[0], situation.ASSASSIN
 
 
-def test_she_knows_where_her_men_go_whom_the_game_leads_home_and_whom_it_has_not_placed_yet():
-    # the game puts a man it has raised into state 105 by itself; until then he is in state 0, and after a real order in neither
+def test_she_knows_where_her_men_go_and_whom_the_game_leads_home_again():
+    # from when he is raised until his first order at an enemy a man is in state 105
     rows = [
         [71, 2, SLAVE, 140, 276, 105, 160, 284, 100],
         [72, 2, ASSASSIN, 141, 276, 105, 141, 276, 100],
@@ -349,8 +349,6 @@ def test_she_knows_where_her_men_go_whom_the_game_leads_home_and_whom_it_has_not
         [74, 2, ARCHER, 143, 276, 105, 143, 280, 100],
         [75, 2, PEASANT, 144, 276, 105, 144, 281, 100],
         [76, 4, SLAVE, 300, 200, 105, 301, 201, 100],  # not hers
-        [77, 2, ASSASSIN, 145, 276, 0, 145, 276, 100],  # just raised
-        [78, 2, PEASANT, 146, 276, 0, 146, 276, 100],
     ]
     seen = {u["nr"]: u for u in situation.units_seen(table_of(rows), HERS)}
     assert {nr: u["goes"] for nr, u in seen.items() if nr < 75} == {
@@ -359,14 +357,13 @@ def test_she_knows_where_her_men_go_whom_the_game_leads_home_and_whom_it_has_not
         73: (150, 270),
         74: (143, 280),
     }
-    assert [seen[nr]["unsent"] for nr in (71, 72, 73, 74, 77)] == [True, True, False, True, False]
-    assert [seen[nr]["decides"] for nr in (72, 73, 77)] == [False, False, True]
-    assert not {"goes", "unsent", "decides"} & set(seen[76])
+    assert [seen[nr]["unsent"] for nr in (71, 72, 73)] == [True, True, False]
+    assert not {"goes", "unsent"} & set(seen[76])
     s = read([*seen.values(), HER_LORD])
-    # in the picture: her fighters, not her peasants - who fights hand to hand and who shoots
-    assert sorted(s["goes"]) == [71, 72, 73, 74, 77] and s["goes"][73] == (150, 270)
-    assert s["unsent"] == [71, 72, 74] and s["decides"] == [77]
-    assert read()["goes"] == {} and read()["unsent"] == [] and read()["decides"] == []
+    # in the picture: her fighters, not her peasants; and only who goes at an enemy hand to hand is led home
+    assert sorted(s["goes"]) == [71, 72, 73, 74] and s["goes"][73] == (150, 270)
+    assert s["unsent"] == [71, 72]
+    assert read()["goes"] == {} and read()["unsent"] == []
 
 
 def test_she_sees_whom_each_of_her_men_fights():
