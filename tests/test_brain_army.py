@@ -79,6 +79,12 @@ def castle(
     return dict(s, enemy_fighters={NEAREST: enemy_fighters, 4: afield})
 
 
+def at_farm(units):
+    """The picture's bands and estate with these enemies at a farm of hers far from her keep."""
+    seen = picture((), others=units)
+    return {"bands": seen["bands"], "estate": [FAR_FARM]}
+
+
 def recruit(**more):
     wanted = army.recruit(castle(**more))
     return wanted and wanted[:2]
@@ -88,9 +94,10 @@ def test_whom_she_can_recruit_workplaces_before_her_guard_and_an_alarm_before_wo
     assert army.at_hand(castle(), 6, 4) == 2
     assert army.at_hand(castle(), 4, 17) < 0  # more workplaces wait than men sit at her fire
     quiet, comes = {NEAREST: 0, 4: 0}, {NEAREST: 0, 4: 3}
-    assert army.at_hand(dict(castle(), approaching=quiet, torches=[]), 4, 17) < 0
+    assert army.at_hand(dict(castle(), approaching=quiet, **at_farm([])), 4, 17) < 0
     assert army.at_hand(dict(castle(), approaching=comes), 4, 17) == 4
-    assert army.at_hand(dict(castle(), approaching=quiet, torches=[{"nr": 1}]), 4, 17) == 4
+    one = [unit(1, 4, SLAVE, FAR_FARM)]
+    assert army.at_hand(dict(castle(), approaching=quiet, **at_farm(one)), 4, 17) == 4
 
 
 def test_she_recruits_nobody_without_a_mercenary_post():
@@ -484,11 +491,10 @@ def test_who_stands_beside_her_lord_goes_with_him_and_not_for_every_step():
 def test_who_stands_beside_her_lord_goes_at_who_comes_at_her_keep_and_for_nothing_else():
     council = army.Council()
     slaves = [unit(990 + n, 4, SLAVE, FAR_FARM) for n in range(4)]
-    s = dict(by_her_lord(men=3, others=slaves), torches=slaves)
-    assert [(o["verb"], o["units"]) for o in council.decide(s)][:2] == [
-        ("attack", [104]),  # only who is free goes for the slaves at her farm
-        ("move", [101, 102, 103]),
-    ]
+    s = dict(by_her_lord(men=3, others=slaves), estate=[FAR_FARM])
+    orders = [(o["verb"], o["units"]) for o in council.decide(s)]
+    assert orders[0] == ("attack", [104])  # only who is free goes for the slaves at her farm
+    assert ("move", [101, 102, 103]) in orders
     at_keep = council.decide(by_her_lord(men=3, others=[raider(701), raider(702)]))
     # the one who is free goes at the first of them; for the second one of the three beside her lord has to go, and no more
     assert sorted(nr for o in at_keep if o["verb"] == "attack" for nr in o["units"]) == [101, 104]
@@ -755,7 +761,8 @@ def every_kind_of_order():
     ready += assassins(there, [nr for nr in ASSASSINS if nr != first])
     yield from council.decide(with_houses(picture((), others=ready, tick=EARLY + 30), *both))
     # slaves of an enemy at her buildings
-    yield from army.Council().decide(dict(picture(), torches=[unit(990, 4, SLAVE, FAR_FARM)]))
+    seen = picture(others=[unit(990, 4, SLAVE, FAR_FARM)])
+    yield from army.Council().decide(dict(seen, estate=[FAR_FARM]))
     # fighters of an enemy at her buildings away from her keep
     yield from army.Council().decide(raided_far_out(MEN)[0])
     # assassins nobody sees at one of them
@@ -1653,48 +1660,85 @@ def test_her_assassins_at_home_say_whether_they_guard_or_wait_for_others():
 # --- the slaves of an enemy at her buildings (team probe 18, 25.12.2026: farms burnt all match long) ---
 
 
-@all_go
-def test_slaves_at_her_buildings_are_met_by_as_many_melee_units_and_the_rest_stay_at_her_keep():
+def test_slaves_at_her_buildings_are_met_by_as_many_men_and_the_rest_stay_at_her_keep():
     torches = [unit(990 + i, 4, SLAVE, off(FAR_FARM, i)) for i in range(2)]
     council = on_guard(MEN)
-    orders = council.decide(dict(picture(MEN), torches=torches))
+    orders = council.decide(dict(picture(MEN, others=torches), estate=[FAR_FARM]))
+    orders = [o for o in orders if o["verb"] == "attack"]
     assert [(o["verb"], len(o["units"]), o["target"]) for o in orders] == [("attack", 2, 990)]
     because = orders[0]["because"]
     assert (orders[0]["mode"], because["reason"], because["place"]) == (
         "defend",
-        "torch_at_home",
+        "raid_at_home",
         4,
     )
     # nobody at home: nobody goes - and no order without units
-    alone = army.Council().decide(dict(picture(()), torches=torches))
+    alone = army.Council().decide(dict(picture((), others=torches), estate=[FAR_FARM]))
     assert [o for o in alone if o["verb"] == "attack"] == []
-    # fighters at her keep come first: what they take does not go for the slaves
-    busy = council.decide(dict(picture(MEN, others=[raider(702)]), torches=torches))
-    assert [o["because"]["reason"] for o in busy] == ["threat_at_home"]
 
 
-def test_only_the_slaves_of_an_enemy_near_a_building_of_hers_are_torches():
-    farm = FAR_FARM
-    near, far = off(farm, army.CLASH), off(farm, army.CLASH + 1)
-    seen = [
-        unit(1, 4, SLAVE, near),
-        unit(2, 4, SLAVE, far),
-        unit(3, 4, MONK, near),  # a fighter is the business of her keep's defence and of her host
-        unit(4, ALLY, SLAVE, near),
-        unit(5, HERS, SLAVE, near),
-    ]
-    assert [u["nr"] for u in army.torches(seen, [NEAREST, 4], [farm])] == [1]
-    assert army.torches(seen, [NEAREST, 4], []) == []
+@pytest.mark.parametrize(
+    "kind, reach",
+    [
+        (SLAVE, army.CLASH),
+        (MONK, army.CLASH),
+        (22, army.CLASH),  # an arrow does nothing to a house
+        (39, 75),  # a catapult, a trebuchet, a fire ballista
+        (40, 85),
+        (77, 54),
+        (59, army.CLASH),  # a ram has to come to it
+    ],
+)
+def test_whoever_does_harm_to_a_building_of_hers_from_where_he_stands_is_at_her_houses(kind, reach):
+    for tiles, there in ((reach, True), (reach + 1, False)):
+        band = at_farm([unit(1, 4, kind, off(FAR_FARM, tiles))])
+        assert bool(army.raiding(band)) is there
+    # nobody of an ally's or of her own, and nothing without a house
+    others = [unit(1, ALLY, kind, FAR_FARM), unit(2, HERS, kind, FAR_FARM)]
+    assert army.raiding(at_farm(others)) == []
+    assert army.raiding(dict(at_farm([unit(1, 4, kind, FAR_FARM)]), estate=[])) == []
+
+
+@pytest.mark.parametrize("kind", [39, 40, 77, 59, 5])
+def test_a_siege_engine_that_does_harm_at_her_houses_is_torn_down(kind):
+    engine = [unit(990, 4, kind, FAR_FARM)]
+    orders = on_guard(MEN).decide(dict(picture(MEN, others=engine), estate=[FAR_FARM]))
+    assert [o["target"] for o in orders if o["verb"] == "attack"] == [990]
+    # at the castle of its owner it does her none
+    seen = picture(MEN, others=[unit(990, 4, kind, KEEPS[4])])
+    assert seen["bands"] == [] and 990 not in seen["hostile"]
+
+
+def test_her_slaves_who_are_at_nothing_go_at_an_enemy_too_and_on_no_raid_meanwhile():
+    seen = picture((), others=[*slaves(), unit(990, 4, SLAVE, FAR_FARM)])
+    council = army.Council()
+    orders = council.decide(dict(seen, estate=[FAR_FARM]))
+    out = [o for o in orders if o["verb"] == "attack"]
+    assert [o["target"] for o in out] == [990] and out[0]["units"]
+    assert set(out[0]["units"]) <= set(SLAVES) and council.defending == set(out[0]["units"])
+    free = council.without_diggers(seen)["army"]["raiders"]
+    assert sorted([*free, *council.defending]) == SLAVES
+    # who digs is not called off
+    council.diggers = set(SLAVES)
+    assert council._men(seen) == []
 
 
 def test_slaves_at_her_buildings_are_a_need_for_as_many_melee_units():
     guard = army.GUARD_SIZE
-    torches = [unit(990 + i, 4, SLAVE, FAR_FARM) for i in range(3)]
+    torches = at_farm([unit(990 + i, 4, SLAVE, FAR_FARM) for i in range(3)])
     quiet = castle(archers=guard, tick=EARLY)
-    kind, number, need = army.recruit(dict(quiet, torches=torches))
+    kind, number, need = army.recruit(dict(quiet, **torches))
     assert (kind, number) == (75, 3)
     assert (need["purpose"], need["size"], need["against"]) == ("defence", 3, 4)
-    assert army.recruit(dict(castle(archers=guard, tick=EARLY, melee=3), torches=torches)) is None
+    assert army.recruit(dict(castle(archers=guard, tick=EARLY, melee=3), **torches)) is None
+
+
+def test_a_host_of_slaves_is_a_need_while_it_is_still_on_its_way():
+    guard = army.GUARD_SIZE
+    host = {"approaching": {4: guard + 6}, "approaching_kinds": {4: {SLAVE: guard + 6}}}
+    need = army.needs(dict(castle(archers=guard, tick=EARLY), **host))[0]
+    # one for each whom no shooter of hers is left for
+    assert (need["purpose"], need["missing"], need["against"]) == ("defence", 6, 4)
 
 
 def test_a_shooter_who_stands_beside_her_keep_with_nothing_to_do_is_sent_onto_it_again():
@@ -1757,22 +1801,20 @@ def test_a_fight_at_her_keep_that_only_her_lord_outlives_is_not_won():
     assert army.needs(keep_with(0, HOME, {4: six}))[0]["missing"] == beside_her_archers(six) > 0
 
 
-@all_go
 def test_against_slaves_alone_at_her_keep_goes_a_man_for_each():
     # P7: one slave within 40 tiles of her keep took 16 to 22 of her 24 men (team probes 21 and 22)
     slave = [raider(701, tiles=15, kind=SLAVE)]
     assert short(on_guard(MEN).decide(picture(MEN, others=slave))) == [("attack", [101], 701)]
-    # a fighter among them: everybody at home goes
-    both = slave + [raider(702, tiles=9)]
-    orders = short(on_guard(MEN).decide(picture(MEN, others=both)))
-    assert {(order[0], order[-1]) for order in orders} == {("attack", 701), ("attack", 702)}
-    assert sorted(nr for order in orders for nr in order[1]) == MEN
+    # more of them than she has men: everybody is at one, and nobody else is called for that
+    many = [raider(701 + i, tiles=15 + i, kind=SLAVE) for i in range(5)]
+    orders = short(on_guard(MEN[:3]).decide(picture(MEN[:3], others=many)))
+    assert [(verb, len(men)) for verb, men, _ in orders] == [("attack", 1)] * 3
 
 
 def test_a_slave_one_of_her_men_goes_for_at_her_keep_is_not_answered_twice_at_her_buildings():
     council = on_guard()
     slave = raider(701, tiles=15, kind=SLAVE)
-    seen = dict(picture(others=[slave]), torches=[slave])
+    seen = dict(picture(others=[slave]), estate=[HOME])
     assert short(council.decide(seen)) == [("attack", [101], 701)]
 
 
@@ -1839,7 +1881,7 @@ def test_for_slaves_at_her_buildings_only_her_men_at_her_keep_count_too():
     # six slaves at her farm while her host stood before another castle: no need, and nobody went for them
     away = keep_with(24, off(HOME, army.HOME_RADIUS + 60), {})
     lit = [unit(990 + i, 4, SLAVE, FAR_FARM) for i in range(6)]
-    need = army.needs(dict(away, torches=lit))[0]
+    need = army.needs(dict(away, **at_farm(lit)))[0]
     assert (need["purpose"], need["missing"], need["against"]) == ("defence", 6, 4)
 
 

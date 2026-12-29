@@ -6685,12 +6685,13 @@ def test_slaves_of_the_enemy_at_her_farms_are_attacked_by_as_many_of_her_men_and
     assert bridge.attacks() == [([31, 32], 700)]  # the two of her three men who stand nearest
     assert (
         said[-1]
-        == "Takt 4: 2 Sklaven von Platz 1 sind an ihren Gebäuden. 2 von 3 Nahkämpfern greifen sie an."
+        == "Takt 4: 2 Gegner von Platz 1 sind an ihren Gebäuden, abseits vom Bergfried. 2 von 3 ihrer Leute greifen sie an - "
+        "so viele, wie nach ihrer Rechnung gewinnen, und für jeden einen, soweit sie reichen."
     )
     told = orders(notes, "attack")[0]
     assert (told["mode"], told["because"]["reason"], told["because"]["place"]) == (
         "defend",
-        "torch_at_home",
+        "raid_at_home",
         1,
     )
 
@@ -7258,7 +7259,9 @@ def test_an_army_that_sets_out_now_is_on_its_way_for_a_while():
     assert p.warning(dict(FAR, keeps=near, enemies=[1, 3])) == 60 * run.FASTEST
     assert p.warning(dict(FAR, enemies=[])) == 0
     # one that has set out, slaves at her houses, a view without the lists: no time at all
-    for now in ({"approaching": {1: 4}}, {"torches": [{"owner": 1}]}, {"blind": True}):
+    slave = {"units": [700], "tiles": {700: HOME}, "at_her_keep": False}
+    at_house = {"bands": [slave], "estate": [HOME]}
+    for now in ({"approaching": {1: 4}}, at_house, {"blind": True}):
         assert p.warning(dict(FAR, **now)) == 0
 
 
@@ -7768,7 +7771,8 @@ def test_her_line_about_enemies_at_her_keep_counts_only_the_men_sent_at_them():
     assert bridge.attacks() == [([30], 710), ([32, 33], 700)]
     assert "Takt 4: Feinde an ihrem Bergfried (1). 1 von 4 Nahkämpfern greifen sie an." in said
     assert (
-        "Takt 4: 2 Sklaven von Platz 1 sind an ihren Gebäuden. 2 von 4 Nahkämpfern greifen sie an."
+        "Takt 4: 2 Gegner von Platz 1 sind an ihren Gebäuden, abseits vom Bergfried. 2 von 4 ihrer Leute greifen sie an - "
+        "so viele, wie nach ihrer Rechnung gewinnen, und für jeden einen, soweit sie reichen."
         in said
     )
 
@@ -8580,8 +8584,9 @@ def test_fighters_at_a_farm_of_hers_far_from_her_keep_are_attacked_and_her_shoot
     struck = bridge.attacks()
     assert [target for _units, target in struck] == [400] and len(struck[0][0]) < 8
     assert (
-        "Takt 3: 2 Kämpfer von Platz 1 sind an ihren Gebäuden, abseits vom Bergfried. %d von 8 Nahkämpfern "
-        "greifen sie an - so viele, wie nach ihrer Rechnung gegen sie gewinnen." % len(struck[0][0])
+        "Takt 3: 2 Gegner von Platz 1 sind an ihren Gebäuden, abseits vom Bergfried. %d von 8 ihrer Leute greifen sie an - "
+        "so viele, wie nach ihrer Rechnung gewinnen, und für jeden einen, soweit sie reichen."
+        % len(struck[0][0])
     ) in said
     walked = [(units, tile) for units, tile in bridge.walks() if units == [60, 61]]
     reach = run.situation.RANGE[ARCHER]
@@ -8777,7 +8782,7 @@ def test_slaves_with_torches_are_no_army_and_she_sells_nothing_she_keeps_for_the
     # U13: "Auf sie kommt ein Heer zu" and the stone of her wall sold, for three slaves
     p, said, notes, bridge, world, locked = seated()
     p.keep[W.STONE] = 40
-    farm = (HOME[0] + 20, HOME[1])
+    farm = (HOME[0] + run.army.HOME_RADIUS + 15, HOME[1])  # where no shooter at her keep has them
     world.buildings = [(45, 2, TABLE["BT_APPLEFARM"]["laufzeit"], farm[0], farm[1], 0, 0)]
     castle = {"buildings": dict(MARKET, **POST), "peasants": 5, "wares": {W.STONE: 40}}
     torches = [(400 + i, 1, 71, farm[0] + 3 + i, farm[1]) for i in range(3)]

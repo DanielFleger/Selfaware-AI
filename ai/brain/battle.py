@@ -45,6 +45,15 @@ def numbers(path=None):
         int(kind): {int(other): points for other, points in row.items()}
         for kind, row in read["melee"].items()
     }
+    # siege engines: a man takes health off them hand to hand as off anybody, and they hardly any off him
+    for kind, engine in read.get("engines", {}).items():
+        health[int(kind)] = engine["health"]
+        melee[int(kind)] = {int(man): points for man, points in engine["takes"].items()}
+        for man, points in engine["loses"].items():
+            melee[int(man)][int(kind)] = points
+    for row in melee.values():
+        for kind in health:
+            row.setdefault(kind, 0)  # an engine does nothing to an engine
     by_player = {
         name: {int(player): number for player, number in read[name].items()}
         for name in ("lords", "assassins")

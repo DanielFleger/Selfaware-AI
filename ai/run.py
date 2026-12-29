@@ -386,6 +386,15 @@ FOES = {  # what one enemy fighter is called in her lines
     74: "berittener Bogenschütze",
     army.ARAB_SWORDSMAN: "arabischer Schwertkämpfer",
     76: "Feuerwerfer",
+    5: "Tunnelgräber",
+    39: "Katapult",
+    40: "Tribock",
+    41: "Mange",
+    58: "Belagerungsturm",
+    59: "Rammbock",
+    60: "Schutzschild",
+    61: "Balliste",
+    77: "Feuerballiste",
 }
 LORD_HEALTH = army.FIGHT["health"][army.LORD]
 # So much at most does a house that does not burn lose from one look to the next without a blow: a fire stands beside it. source:
@@ -1548,7 +1557,6 @@ class Player:
             standing = [enemy for enemy in picture["enemies"] if enemy in picture["keeps"]]
             picture["houses"] = raid.houses(listed, standing)
             mine = layout.tiles_of(listed, self.slot)
-            picture["torches"] = army.torches(units or (), picture["enemies"], mine)
             picture["estate"] = mine
             picture["struck_unseen"] = self.struck_unseen(tick, picture, listed)
             picture["mine"] = self.houses_were[0]
@@ -3163,7 +3171,8 @@ class Player:
             need
             for need in self.open_needs
             if need["purpose"] == "defence"
-            and any(picture["approaching"].values())
+            # not for a handful her lord and those at home beat as they are: U13, the stone of her wall sold for three slaves
+            and army.battle.outmatched_at_home(picture, (), army.FIGHT)
             and need["missing"] * army.PRICE[need["unit_type"]]
             > picture["gold"] - army.GOLD_RESERVE
         ]
@@ -3937,11 +3946,6 @@ class Player:
         because, sent = order["because"], len(order["units"])
         if mode == "strike":
             return self.strikes_at(tick, order, picture)
-        if mode == "defend" and because["reason"] == "torch_at_home":
-            return (
-                "Takt %d: %d Sklaven von Platz %d sind an ihren Gebäuden. %d von %d Nahkämpfern greifen sie an."
-                % (tick, len(picture["torches"]), because["place"], sent, melee)
-            )
         if mode == "defend" and because["reason"] == "unseen_at_home":
             return (
                 "Takt %d: Jemand reißt ihre Gebäude bei (%d,%d) ab, und niemand ist zu sehen: Das sind Meuchelmörder. %d "
@@ -3957,17 +3961,17 @@ class Player:
         if mode == "defend" and because["reason"] == "raid_at_home":
             there = because["threats"]
             return (
-                "Takt %d: %d Kämpfer von Platz %d %s an ihren Gebäuden, abseits vom Bergfried. %d von %d "
-                "Nahkämpfern %s %s an - so viele, wie nach ihrer Rechnung gegen %s gewinnen."
+                "Takt %d: %d Gegner von Platz %d %s an ihren Gebäuden, abseits vom Bergfried. %d von %d ihrer Leute "
+                "%s %s an - so viele, wie nach ihrer Rechnung gewinnen, und für jeden einen, soweit sie reichen."
                 % (
                     tick,
                     there,
                     because["place"],
                     "ist" if there == 1 else "sind",
                     sent,
-                    melee,
+                    melee + len(picture["army"]["raiders"]),
                     "greift" if sent == 1 else "greifen",
-                    *["ihn" if there == 1 else "sie"] * 2,
+                    "ihn" if there == 1 else "sie",
                 )
             )
         if mode == "defend":
@@ -5104,7 +5108,7 @@ class Player:
     def warning(self, picture):
         """The ticks an army that sets out at the nearest castle of an enemy now needs to her keep at least: straight across, as fast
         as slaves walk. 0 while one is on its way to her."""
-        coming = any((picture.get("approaching") or {}).values()) or picture.get("torches")
+        coming = any((picture.get("approaching") or {}).values()) or army.raiding(picture)
         if picture["blind"] or coming:
             return 0
         keeps = picture.get("keeps") or {}

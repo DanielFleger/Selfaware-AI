@@ -182,7 +182,6 @@ REASONS = (
     "raid_pays",  # at the house: lighting it costs him more than the slaves who fall for it are worth
     "digs_moat",  # her slaves at the moat of her ring (mason.py), while no raid waits for them
     "threat_at_home",  # an enemy fighter stands at her keep
-    "torch_at_home",  # slaves of an enemy are at her buildings: they come to light them
     "raid_at_home",  # fighters of an enemy are at her buildings away from her keep
     "unseen_at_home",  # somebody whom nobody sees tears her buildings down: assassins (_hunt)
     "ally_threatened",  # on the way to an ally with more enemies at his keep than he has fighters there
@@ -303,22 +302,31 @@ def needs(s):
 
     coming = s.get("coming", {})
     guard = at_home(s) + coming.get(ARAB_SWORDSMAN, 0)
+    # enemy -> kinds of those at her houses who are not on their way to her keep: her shooters there do not reach them. They are
+    # reckoned on their own, and of those who come at her (situation: "comes") the others are left
+    out, both = {}, {}
+    for band in raiding(s):
+        if band["heads_for"] is None or band["heads_for"] != s.get("me"):
+            for told in (out, both) if band.get("comes") else (out,):
+                told.setdefault(band["owner"], collections.Counter()).update(band["kinds"])
     wanted = []  # (how many are missing, size, against)
     # his fighters who come at her (situation: comes_at_her); a picture that does not tell, all he has in the field
     kinds_of = s.get("approaching_kinds", s.get("field_kinds", {}))
     heads_of = s.get("approaching", s.get("field", {}))
     for place in s["enemies"]:
-        kinds = kinds_of.get(place)
+        kinds = collections.Counter(kinds_of.get(place)) - both.get(place, collections.Counter())
         if kinds:
             # the fewest swordsmen that win against his army at her keep, beside her shooters
             size = battle.needed(kinds, ARAB_SWORDSMAN, FIGHT, beside=s.get("home_kinds"))
         else:
-            size = heads_of.get(place, 0) - len(s["army"]["ranged"])
+            size = 0
+        # and a man for each whom none of her shooters is left for: whoever wins but comes to them one after the other lets the
+        # others burn and tear down meanwhile
+        heads = heads_of.get(place, 0) - both.get(place, collections.Counter()).total()
+        size = max(size, heads - len(s["army"]["ranged"]))
+        if place in out:
+            size += max(swordsmen_against(out[place]), out[place].total())
         wanted.append((size - guard, size, -place))
-    lit = {}
-    for unit in s.get("torches", ()):
-        lit[unit["owner"]] = lit.get(unit["owner"], 0) + 1
-    wanted += [(number - guard, number, -place) for place, number in lit.items()]
     unseen = hunted(s)
     if unseen:
         number = swordsmen_against({ASSASSIN: unseen[2]})
@@ -429,11 +437,11 @@ def watch_chest(s):
 
 def at_hand(s, fire, open_jobs):
     """How many of the peasants at her fire she can recruit: those no workplace waits for. While an army is heading for
-    her castle, or his slaves are at her buildings, every one of them: the game hands out work only once in 200 ticks
+    her castle, or enemies are at her buildings, every one of them: the game hands out work only once in 200 ticks
     (DD-Berichte/SAI/belege/2026-12-25_eroeffnung/arbeitsvergabe_takt.txt), the post takes a man at any tick, and a
     workplace can wait. Without that the 17 workplaces of her opening left no man over: the tenth checker's V1 - with
     eight archers on their way from tick 500 her first fighter stood there at tick 1200."""
-    alarm = any((s.get("approaching") or {}).values()) or bool(s.get("torches"))
+    alarm = any((s.get("approaching") or {}).values()) or bool(raiding(s))
     return fire if alarm else fire - open_jobs
 
 
@@ -485,16 +493,21 @@ def centre(units, positions):
     return tuple(statistics.median(positions[nr][axis] for nr in units) for axis in (0, 1))
 
 
-def torches(units, enemies, buildings):
-    """The slaves of her enemies who are at her buildings: every one within CLASH tiles of a building of hers.
-    `units`: the units anybody sees, each with "nr", "owner", "type", "x", "y"; `buildings`: the tiles of hers."""
-    return [
-        unit
-        for unit in units
-        if unit["owner"] in enemies
-        and unit["type"] == SLAVE
-        and any(distance((unit["x"], unit["y"]), tile) <= CLASH for tile in buildings)
-    ]
+def at_hers(band, estate):
+    """Whether one of the band does harm to a building of hers from where he stands: he is within CLASH tiles of it, or shoots as far
+    (situation: "far"). `estate`: the tiles of her buildings."""
+    far = band.get("far", {})
+    return any(
+        distance(at, mine) <= CLASH or math.dist(at, mine) <= far.get(nr, 0)
+        for nr, at in band["tiles"].items()
+        for mine in estate
+    )
+
+
+def raiding(s):
+    """The bands of her enemies at her buildings away from her keep, whatever they are."""
+    estate = s.get("estate") or ()
+    return [b for b in s.get("bands", ()) if not b["at_her_keep"] and at_hers(b, estate)]
 
 
 def hunted(s):
@@ -534,6 +547,7 @@ class Council:
         self.lookouts = lookout.Lookouts()  # her assassins at home: where each of them waits
         self.scouts = lookout.Lookouts(1)  # and her slaves without a raid
         self.diggers = set()  # her slaves at the moat (_dig)
+        self.defending = set()  # her slaves who go at an enemy at home (_tasks)
         self.by_lord = (
             set()
         )  # the swordsmen who stay beside her lord whatever else there is (_beside_lord)
@@ -817,58 +831,55 @@ class Council:
 
     def _tasks(self, s):
         """[(units, order)] for everything that takes the melee units at home, the most urgent first: the defence of her
-        keep, slaves at her buildings, help for an ally. Each takes what it needs; what one has taken the next does not
+        keep, enemies at her buildings, help for an ally. Each takes what it needs; what one has taken the next does not
         get. Against fighters at her keep who threaten her lord (_lord_in_danger) everybody at home goes, and the nearest of
-        those who are on their way to an ally come back; against others only as many as it takes (_answer), and against
-        slaves alone a man for each (the third checker's P7, 25.12.2026: one slave within 40 tiles of
-        her keep took 16 to 22 of her 24 men in team probes 21 and 22)."""
+        those who are on their way to an ally come back; against others only as many as it takes (_answer: one slave
+        within 40 tiles of her keep had taken 16 to 22 of her 24 men in team probes 21 and 22, the third checker's P7, 25.12.2026).
+        Whoever has nothing else to do is there for all of it, her slaves too (_men)."""
         melee, positions, home = s["army"]["melee"], s["positions"], s["home"]
         threats = {place: self._targets(found) for place, found in s["threats"].items()}
         threats = {place: found for place, found in threats.items() if found}
         self.prey = {place: nr for place, nr in self.prey.items() if place in threats}
-        plan, taken, busy, seen = [], set(), False, ()
+        plan, taken, busy = [], set(), False
+        self.defending = set()
         if s["me"] not in threats:
             self.marks = {}
         if s["me"] in threats:
             found = threats[s["me"]]
-            foe = self._prey(s["me"], found)
-            at_home = [nr for nr in melee if distance(positions[nr], home) <= HOME_RADIUS]
-            if all(unit["type"] == SLAVE for unit in found):
-                there = next((unit["x"], unit["y"]) for unit in found if unit["nr"] == foe)
-                nearest = sorted(at_home, key=lambda nr: (distance(positions[nr], there), nr))
-                guard = sorted(nearest[: len(found)])
-                seen = [unit["nr"] for unit in found]
+            self._prey(s["me"], found)  # whom _spread begins with
+            at_home = [nr for nr in self._men(s) if distance(positions[nr], home) <= HOME_RADIUS]
+            # while her lord holds without them, only the men go who cost her least (_answer); the others keep to what they do
+            few = [] if self.held else self._answer(s, at_home, found)
+            if few:
+                taken.update(nr for men, _ in few for nr in men)
+                plan += few
             else:
-                # while her lord holds without them, only the men go who cost her least (_answer); the others keep to what they do
-                few = [] if self.held else self._answer(s, at_home, found)
-                if few:
-                    taken.update(nr for men, _ in few for nr in men)
-                    plan += few
-                    # every one of them has his men: the slaves among them are not answered again (_douse)
-                    guard, seen = [], [unit["nr"] for unit in found]
-                else:
-                    others = sorted(
-                        (nr for nr in melee if nr not in at_home and self._can_turn(s, nr)),
-                        key=lambda nr: (distance(positions[nr], home), nr),
-                    )
-                    guard = at_home + others[: max(0, len(found) - len(at_home))]
-                    busy = True
-            if guard and busy:
-                taken.update(guard)
-                plan += self._spread(s, guard, found)
-            elif guard:
-                taken.update(guard)
-                order = self._order(s, "defend", "attack", foe, "threat_at_home", s["me"])
-                plan.append((guard, order))
+                others = sorted(
+                    (nr for nr in melee if nr not in at_home and self._can_turn(s, nr)),
+                    key=lambda nr: (distance(positions[nr], home), nr),
+                )
+                guard = at_home + others[: max(0, len(found) - len(at_home))]
+                busy = True
+                if guard:
+                    taken.update(guard)
+                    plan += self._spread(s, guard, found)
         # who stands beside her lord goes only at who comes at her keep
         self._beside_lord(s)
         taken |= self.by_lord
-        plan += self._douse(s, taken, seen)
         plan += self._sortie(s, taken, busy)
         plan += self._hunt(s, taken, busy)
         self._drop(taken)
+        self.defending = taken & set(s["army"]["raiders"])
         allies = {place: found for place, found in threats.items() if place != s["me"]}
         return plan + self._help(s, allies, taken)
+
+    def _men(self, s):
+        """Everybody of hers who goes at an enemy hand to hand and is at nothing that holds him: her melee units, and her slaves who
+        neither dig nor are out on a raid. What each of them is worth in a fight her table says, not his kind."""
+        held = self.diggers | self.strikes.slaves | set(self.raids.out)
+        return s["army"]["melee"] + [
+            nr for nr in s["army"]["raiders"] if nr not in held and nr in s["positions"]
+        ]
 
     def _beside_lord(self, s):
         """Who stays beside her lord: as many of her swordsmen at home as he needs (guard.py), those who stand there already first,
@@ -904,23 +915,26 @@ class Council:
         return [(squad, self._order(s, "defend", "move", tile, "unseen_at_home", enemy))]
 
     def _sortie(self, s, taken, busy):
-        """Her fighters against enemy fighters at her buildings away from her keep: [(units, order)].
+        """Her men against enemies at her buildings away from her keep: [(units, order)]. Whoever does harm there is met, of every
+        kind, by whoever of hers is free, of every kind (_men): Daniel's to have her whole economy safe from any unit (29.12.2026).
+        Until then slaves with torches had a rule of their own, and siege engines were nobody's business.
         Daniel wants her to defend where she is attacked (19.10.2026), and on 25.12.2026, watching her castle, he
         missed her archers in it: they had been recruited and stood there. Until then only what stood within 40 tiles of
         her keep was answered, and slaves at her buildings; fighters at a farm or a mine farther out were nobody's
         business, and her archers never left her keep.
-        A band of his fighters (her picture's "bands") is hers to answer when one of them stands within CLASH tiles
-        of a building of hers, or when a shooter among them reaches her keep from where he stands - and none of them
+        A band (her picture's "bands") is hers to answer when one of them stands within CLASH tiles of a building of hers or
+        shoots as far as to one (at_hers), or when a shooter among them reaches her keep from where he stands - and none of them
         stands at her keep: those are her keep's own business. A band on its way to her keep is not gone to meet:
         there everybody and her shooters wait for it, and in the open 6 of her 21 men would be left of a fight that
         leaves 18 at her keep (the seventh checker's U1; team probe 34 lost a host so). Enemies her men could not
         get at before (out_of_reach) are nobody's target. Of several such bands the one nearest to her keep.
-        She sends as many of her melee units as win against everybody who would join in - the band and every enemy
-        fighter within CLASH tiles of it - by the reckoning of a fight: the men at home who stand nearest to it, all
+        She sends as many as win against everybody who would join in - the band and every enemy
+        within CLASH tiles of it - by the reckoning of a fight, and a man for each of the band when so many are free: while one goes
+        from slave to slave the others burn her farms. The men at home who stand nearest to it, all
         at one of its fighters, and they stay at it while the band stands there. Nobody goes when too few are free
         to win, or when who stays behind would not hold her keep against the others who come at her
         (battle.outmatched_at_home): one man after the other is lost for nothing, and her keep stays manned. Nor while
-        those others are at least as strong as the band: the stronger ones get all of her men first - a farm costs
+        those others are at least as strong as the band and her lord and her shooters do not hold without her men: the stronger ones get all of her men first - a farm costs
         her 5 wood, a swordsman 80 gold, and with fewer men at her keep more of them fall there.
         Each band gets men, the one nearest to her keep first: until 27.12.2026 only that one did, and in a match against another
         SamurAI single assassins stood at farms on all sides of her keep at once. And whoever goes from farm to farm toward her keep
@@ -930,14 +944,13 @@ class Council:
         Nothing of this while everybody is needed at her keep (`busy`: her lord is threatened, or no squad of hers wins there).
         Not seen in the game yet - how her shooters fare off her keep least of all."""
         estate, home = s.get("estate") or (), s["home"]
-        melee, positions = s["army"]["melee"], s["positions"]
+        men, positions = self._men(s), s["positions"]
         found = []
         for band in s.get("bands", ()):
             tiles = {nr: at for nr, at in band["tiles"].items() if nr not in self.out_of_reach}
             if not tiles or band["at_her_keep"]:
                 continue
-            at_hers = any(distance(at, mine) <= CLASH for at in tiles.values() for mine in estate)
-            if at_hers or (band["reaches_her"] and band["heads_for"] != s["me"]):
+            if at_hers(dict(band, tiles=tiles), estate) or (band["reaches_her"] and band["heads_for"] != s["me"]):
                 found.append(dict(band, tiles=tiles))
         before, self.outings = self.outings, []
         if busy:
@@ -946,24 +959,37 @@ class Council:
         found.sort(key=lambda b: (math.dist(b["centre"], home), b["owner"], b["units"][0]))
         out = {nr for outing in before for nr in outing["units"]}
         out |= set((self.hunt or {}).get("units", ()))
-        free = [nr for nr in melee if nr not in taken and (nr in out or here(s, nr))]
+        free = [nr for nr in men if nr not in taken and (nr in out or here(s, nr))]
         plan, gone = [], []
         for band in found:
             joined = self._joined(s, band)
             others, marching = self._others(s, band)
+            # those on their way whom her lord and her shooters beat without any of these men keep nobody at home
+            marching = {
+                place: his
+                for place, his in marching.items()
+                if battle.outmatched_at_home(dict(s, approaching_kinds={place: his}), men, FIGHT)
+            }
             theirs = [outing for outing in before if {*outing["band"]} & {*band["units"]}]
             at_it = {nr for outing in theirs for nr in outing["units"]}
             stay = [nr for nr in free if nr in at_it and nr not in gone]
             near = [nr for nr in free if nr not in at_it and nr not in gone]
             near.sort(key=lambda nr, to=band["centre"]: (math.dist(positions[nr], to), nr))
             squad = self._enough(s, stay, near, joined, unhurt=band["heads_for"] == s["me"])
-            if (
-                not squad
-                or any(not harder(joined, his) for his in marching.values())
-                or battle.outmatched_at_home(
-                    dict(s, approaching_kinds=others), [*gone, *squad], FIGHT
-                )
-            ):
+            if not squad or any(not harder(joined, his) for his in marching.values()):
+                continue
+            more = [nr for nr in [*stay, *near] if nr not in squad]
+            each = sorted([*squad, *more[: max(0, len(band["tiles"]) - len(squad))]])
+            still = dict(s, approaching_kinds=others)
+            squad = next(
+                (
+                    one
+                    for one in (each, squad)
+                    if not battle.outmatched_at_home(still, [*gone, *one], FIGHT)
+                ),
+                None,
+            )
+            if squad is None:
                 continue
             foes = [outing["foe"] for outing in theirs if outing["foe"] in band["tiles"]]
             foes = foes or [
@@ -984,13 +1010,13 @@ class Council:
 
     @staticmethod
     def _joined(s, band):
-        """{kind: how many} of everybody who fights when her men go at this band: the band, and every other enemy fighter near
-        enough to join in - slaves fight nobody."""
-        kinds_of, slaves = s.get("hostile_kinds", {}), set(s.get("slaves", ()))
+        """{kind: how many} of everybody who fights when her men go at this band: the band, and every other enemy near enough to
+        join in."""
+        kinds_of = s.get("hostile_kinds", {})
         joined = dict(band["kinds"])
         for nr, at in s["hostile"].items():
             near = any(distance(at, tile) <= CLASH for tile in band["tiles"].values())
-            if near and nr in kinds_of and nr not in band["units"] and nr not in slaves:
+            if near and nr in kinds_of and nr not in band["units"]:
                 joined[kinds_of[nr]] = joined.get(kinds_of[nr], 0) + 1
         return joined
 
@@ -1292,8 +1318,9 @@ class Council:
         ]
 
     def without_diggers(self, s):
-        """The picture without her slaves at a moat, hers or an enemy's: they are not at home for a raid."""
-        busy = self.diggers | self.strikes.slaves
+        """The picture without her slaves at a moat, hers or an enemy's, and those who go at an enemy at home: they are not there
+        for a raid."""
+        busy = self.diggers | self.strikes.slaves | self.defending
         slaves = [nr for nr in s["army"]["raiders"] if nr not in busy]
         return dict(s, army=dict(s["army"], raiders=slaves))
 
@@ -1360,27 +1387,6 @@ class Council:
         here = centre(group["units"], s["positions"])
         group["arrived"] = group["arrived"] or distance(here, tile) <= ARRIVED
         return group["arrived"]
-
-    def _douse(self, s, taken, seen=()):
-        """Against the slaves of an enemy at her buildings: as many of her melee units as there are slaves - the
-        ones at home who are nearest to them -, all at the slave nearest to her keep. The rest stay where they
-        are: a handful of slaves does not empty her keep."""
-        # `seen`: the slaves a man of hers goes for already
-        gone = set(self.out_of_reach) | set(seen)
-        torches = [u for u in s.get("torches", ()) if u["nr"] not in gone]
-        if not torches:
-            return []
-        positions, home = s["positions"], s["home"]
-        first = min(torches, key=lambda u: (distance((u["x"], u["y"]), home), u["nr"]))
-        there = (first["x"], first["y"])
-        free = [nr for nr in s["army"]["melee"] if nr not in taken and here(s, nr)]
-        nearest = sorted(free, key=lambda nr: (distance(positions[nr], there), nr))
-        squad = sorted(nearest[: len(torches)])
-        if not squad:
-            return []
-        taken.update(squad)
-        order = self._order(s, "defend", "attack", first["nr"], "torch_at_home", first["owner"])
-        return [(squad, order)]
 
     def _prey(self, place, threats):
         """The threat attacked at this keep already, while it is one; else the nearest to the keep."""

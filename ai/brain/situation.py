@@ -130,12 +130,29 @@ def distance(a, b):
     return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
 
 
+ENGINES = {
+    5: 0,
+    39: 75,
+    40: 85,
+    41: 70,
+    58: 0,
+    59: 0,
+    60: 0,
+    61: 0,
+    77: 54,
+}  # source: ai/catalog/fight.json "engines" and shc-lexicon siege_rules.json, "missiles" - tunneler (5), catapult, trebuchet, mangonel,
+# tower, ram, shield, ballista, fire ballista, and from how many tiles away each of them does harm to a house. A ballista's bolt does
+# none, nor does an arrow
+
+
 def spot(unit):
     return unit["x"], unit["y"]
 
 
 def is_threat(unit, keeps):
-    """A fighter; a lord only when he has left his own keep."""
+    """Whoever does harm: a fighter; a lord only when he has left his own keep, a siege engine only when it has left its castle."""
+    if unit["type"] in ENGINES:
+        return distance(spot(unit), keeps[unit["owner"]]) > THREAT_RADIUS
     if unit["type"] == LORD:
         return distance(spot(unit), keeps[unit["owner"]]) > LORD_AT_HOME
     return unit["type"] in MELEE + RANGED
@@ -251,8 +268,9 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
         """Whether a fighter stands at the keep of his own place."""
         return distance(spot(unit), keeps[unit["owner"]]) <= THREAT_RADIUS
 
-    # the enemy fighters who have left their own castles, in bands, and where each band is heading by its course
-    afield = [u for u in fighters if u["owner"] in enemies and not at_keep(u)]
+    # every enemy who does harm and has left his own castle, whatever his kind - fighters, slaves with torches, siege engines -,
+    # in bands, and where each band is heading by its course
+    afield = [u for u in hostile if u["type"] != LORD and not at_keep(u)]
     bands, band_of = [], {}
     by_number = {u["nr"]: u for u in afield}
     for band in watch.bands(afield, moves):
@@ -264,6 +282,10 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
             "kinds": band["kinds"],
             "centre": band["centre"],
             "tiles": band["tiles"],
+            # from how far each of them does harm to a house; 0 for who has to come to it. With every shooter at the reach of his arrows
+            # here, 2037 men instead of 842 were sent at the same enemies, summed over the looks of a match (29.12.2026,
+            # DD-Berichte/SAI/belege/2026-12-29_abwehr-alle/nachspielen_1.txt)
+            "far": {u["nr"]: ENGINES.get(u["type"], 0) for u in members},
             "walks": watch.walks(band["move"]),
             "heads_for": goal[0] if goal else None,
             "ticks": round(goal[1]) if goal else None,
@@ -371,8 +393,6 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
         "hostile": {u["nr"]: spot(u) for u in hostile},
         # ... and what kind of fighter he is
         "hostile_kinds": {u["nr"]: u["type"] for u in hostile},
-        # the slaves among them: they light buildings and fight nobody - a host on its way does not stop for one
-        "slaves": sorted(u["nr"] for u in hostile if u["type"] in RAIDERS),
         # enemy place -> the tile his lord stands at
         "lord_tiles": {
             u["owner"]: spot(u) for u in seen if u["type"] == LORD and u["owner"] in enemies
@@ -403,7 +423,7 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
         # enemy place -> how many of those come at her (comes_at_her): what her defence at home has to meet
         "approaching": (
             {
-                place: sum(1 for u in fighters if u["owner"] == place and comes_at_her(u))
+                place: sum(1 for u in afield if u["owner"] == place and comes_at_her(u))
                 for place in enemies
             }
             if units
@@ -411,7 +431,7 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
         ),
         "approaching_kinds": (
             {
-                place: by_kind([u for u in fighters if u["owner"] == place and comes_at_her(u)])
+                place: by_kind([u for u in afield if u["owner"] == place and comes_at_her(u)])
                 for place in enemies
             }
             if units
@@ -447,9 +467,6 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
         # the houses of her enemies that burn, number -> raid.House; her starter fills it from the list of buildings
         # when it has one, and names the "roads" to them
         "houses": None,
-        # the slaves of her enemies who are at her buildings - they come to light them; her starter fills it from
-        # the list of buildings when it has one (ai/brain/army.py, torches)
-        "torches": [],
         "positions": {u["nr"]: spot(u) for u in mine if u["type"] in MELEE + RANGED},
         # for the reckoning of a fight (ai/brain/battle.py): the kind of each fighter of hers; her shooters, who
         # fight beside her men at home - not her lord: a fight that leaves him alone is not won (the third
@@ -506,7 +523,7 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
         "enemy_lords": {
             u["owner"]: u["nr"] for u in seen if u["type"] == LORD and u["owner"] in enemies
         },
-        # the enemy fighters who have left their castles, in bands (watch.bands): each with its owner, its units,
+        # the enemies who have left their castles and do harm, of every kind, in bands (watch.bands): each with its owner, its units,
         # their kinds, its middle, whether it walks, and - for one whose course leads to a castle - which castle
         # and in how many ticks it is there if it goes on as it goes
         "bands": bands,
