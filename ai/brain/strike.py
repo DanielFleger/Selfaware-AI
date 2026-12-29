@@ -101,9 +101,6 @@ PLANS = 800  # source: own choice SAI 26.12.2026 - a game month: so often they c
 NEARLY = 40  # source: own choice SAI 26.12.2026 - so many tiles before the place where they gather they keep to their way
 THERE = 10  # source: own choice SAI 26.12.2026 - so near to it counts as there
 COMERS = 4  # source: own choice SAI 27.12.2026 - from so many places at most does she reckon the ways to one meeting tile
-# So many later moments are held against going in at his lord now. source: own choice SAI 27.12.2026 - it changes how long she
-# thinks: a storm is reckoned once more for each of them
-MOMENTS = 4
 # He hears his next station so many tiles before the one he goes to, so that he does not stop there. source: PACE, and one look in
 # 30 to 45 ticks
 AHEAD = 4
@@ -1428,7 +1425,7 @@ class Strikes:
     def _straight_on(self, s, squad):
         """Whether they go on at his lord without a halt where they wanted to gather. She thinks of it while they still walk, with
         all of them from where each of them is: when that brings more than to wait for those who come later, everybody goes
-        on to the last tile out of sight, and there the first ones wait only as long as that is worth it (_now). In probe 24
+        on to the last tile out of sight, and there the first ones wait until most of them are there (_press). In probe 24
         (27.12.2026) two troops stood before his castle for 550 and 600 ticks while she reckoned, and it grew."""
         enemy, (lord, unit) = squad.enemy, self._his_lord(s, squad.enemy)
         men = [nr for nr in squad.units if nr not in self.goal]
@@ -1852,8 +1849,14 @@ class Strikes:
         return scene.stations(way, PRICE * men, math.inf, men) or [way[-1]]
 
     def _press(self, s, squad):
-        """One look at a storm. On the last tile out of sight they wait for each other as long as that is worth it (_now); they go
-        in at once when somebody shoots at one of them there, or when those of her other places have gone in. Then the storm
+        """One look at a storm. On the last tile out of sight they wait until most of them stand there (march.TOGETHER), and then all
+        of them go in: so they come at him together. Until 29.12.2026 she reckoned at every look whether waiting for those behind
+        brought him down sooner. In a match of that day it said no as soon as one man stood on a tile - one who waited there
+        for a house: 23 men who marched in a row 19 tiles long got their orders at him one by one over 296 ticks, and they
+        came within two tiles of him over 376 ticks (DD-Berichte/SAI/belege/2026-12-29_partie-1557, the checker's
+        doc_numbers.py). They go in at once when somebody shoots at one of them there, when
+        those of her other places have gone in, or when the others have not come by the time their way allows (Squad.limit).
+        Then the storm
         is played on from where each of them stands, against whoever stands there now: they go on as long as that is worth
         more than to leave. The men of her other places count as they did when these set off: all who are at call, whether they
         have set off themselves by now or not, until that place says they stay out of it (Squad.declines). In probe 46 (27.12.2026)
@@ -1887,7 +1890,8 @@ class Strikes:
             if apart(lord, press.entry[-1]) > aims.MOVED:  # he has gone somewhere else
                 press.why = "moved"
                 return self._break_off(s, squad, 0)
-            waits = [nr for nr in squad.units if nr in self.entry]
+            # only who goes at his lord: one who waits on a tile of his own for a house is not on their last tile
+            waits = [nr for nr in squad.units if nr in self.entry and self.goal.get(nr, (None,))[0] == "lord"]
             there = [nr for nr in waits if apart(positions[nr], self.path[nr][-1]) <= self.ahead]
             at_once = tick >= squad.limit or (others and others.runs)
             if not (there or at_once):
@@ -1899,10 +1903,22 @@ class Strikes:
             (self._gone(press.entry, press.far, positions[nr], reach), health.get(nr, FULL))
             for nr in squad.units
         ]
-        troop += [(self._gone(press.entry, press.far, tile, reach), left) for tile, left in mates]
+        theirs = [(self._gone(press.entry, press.far, tile, reach), left) for tile, left in mates]
+        troop += theirs
         pace = self._pace(s, squad.units)
-        if not (press.runs or at_once or self._now(s, squad, troop, pace)):
-            return None
+        if not (press.runs or at_once):
+            # most of them stand where they go in from: hers on their last tile out of sight, and the men of her other places
+            # as near to him as that tile is - two places come at him together, too
+            come = len(there) + sum(at >= -THERE for at, _ in theirs)
+            if come < march.TOGETHER * (len(waits) + len(theirs)):
+                # they wait - but not for a storm that is not worth it even when the last of them is there
+                late = max((-at for at, _ in troop if at < 0), default=0) * pace
+                then = self.aims.castle(s, squad.enemy, press.entry, tick + late, pace=pace)
+                all_there = [(max(at, 0), left) for at, left in troop]
+                brings = self.aims.expect(then, all_there, press.worth)
+                if self._over(s, squad.enemy, brings, all_there, late) >= self._anew(s, squad.enemy):
+                    return self._break_off(s, squad, stands=(then, all_there))
+                return None
         castle = self.aims.castle(s, squad.enemy, press.entry, tick, pace=pace)
         brings = self.aims.expect(castle, troop, press.worth)
         press.chance = brings[1]
@@ -1933,26 +1949,6 @@ class Strikes:
                 stations = self._in(scene, there, len(squad.units)) if there else []
                 self._send(nr, ("lord", unit), stations, there)
         return None
-
-    def _now(self, s, squad, troop, pace):
-        """Whether they go in now, or wait on the last tile out of sight for those who are still behind: whatever brings him down
-        sooner. While they wait his castle grows; who comes in late is alone before those who shoot. `troop`: the men as
-        storm.Storm.played() wants them; `pace`: the ticks they need for a tile."""
-        press, tick = squad.storm, s["tick"]
-        behind = sorted({-at for at, _ in troop if at < 0})
-        if len(behind) > MOMENTS:
-            behind = [behind[len(behind) * n // MOMENTS - 1] for n in range(1, MOMENTS + 1)]
-        best, first = math.inf, 0
-        for wait in (0, *behind):
-            begins = tick + wait * pace
-            castle = self.aims.castle(s, squad.enemy, press.entry, begins, pace=pace)
-            men = [(at if at >= 0 else min(0, at + wait), left) for at, left in troop]
-            brings = self.aims.expect(castle, men, press.worth)
-            over = self._over(s, squad.enemy, brings, men, begins - tick)
-            if over < best:
-                best, first = over, wait
-        # what is not worth it at all they leave (_press)
-        return not first or best >= self._anew(s, squad.enemy)
 
     @staticmethod
     def _gone(entry, far, here, reach):
