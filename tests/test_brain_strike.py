@@ -4960,6 +4960,118 @@ def test_they_do_not_draw_up_among_his_men_where_he_has_no_shooters():
     assert all(apart(press.entry[0], at) > 2 * strike.aims.GAP for _, at in BESIDE_HIM.values())
 
 
+# --- several places to gather: each on his own side of the castle ---
+
+# as far north of his lord as OUT is west of him
+NORTH = (LORD_AT[0], LORD_AT[1] - (LORD_AT[0] - OUT[0]))
+
+
+def waiting(men, meets=OUT, **more):
+    """(Her strikes, the squad, the picture) of men at his castle, the others of whom gather on `meets`."""
+    strikes = squad_at_work(men)
+    (squad,) = strikes.squads
+    squad.meeting = meets
+    squad.route, squad.walk = [meets], [meets]
+    return strikes, squad, at_him(men, **more)
+
+
+def test_nobody_walks_away_from_the_lord_to_join_the_others():
+    """Until 30.12.2026 whoever had nothing to do went to the one tile on which all of them gathered, around the castle, too."""
+    strikes, squad, s = waiting({101: NORTH, 102: HOME, 103: OUT})
+    strikes._rest(s, squad)
+    assert strikes.goal[102] == ("out", OUT), "he comes from behind them: it lies on his way"
+    assert strikes.goal[101][0] == "out" and apart(strikes.goal[101][1], NORTH) <= strike.THERE
+    # and at the next look he is not asked again
+    strikes._send = None
+    strikes._rest(s, squad)
+
+
+def storm_from_two_sides(**more):
+    """(Her strikes, the squad, the picture, the storm) as it begins, 16 men on one side and two on another."""
+    men = ring(16, OUT) | {201: NORTH, 202: NORTH}
+    strikes, squad, s = waiting(men, **more)
+    around = KEEP, strike.FIELD_ROUND
+    press = strikes._storm(s, squad, s["scene"](), OUT, around, HIS_LORD, LORD_AT, sorted(men))
+    strikes._go_at_him(s, squad, s["scene"](), press, sorted(men), how="goes on")
+    return strikes, squad, press
+
+
+def test_who_is_on_another_side_goes_at_the_lord_from_there():
+    strikes, _squad, press = storm_from_two_sides()
+    theirs = press.way[press.last]
+    assert strikes.path[101][-1] == theirs
+    for nr in (201, 202):
+        waits, tiles = strikes.path[nr][-1], strikes.tiles[nr]
+        assert strikes.goal[nr] == ("lord", HIS_LORD)
+        assert waits != theirs and theirs not in tiles
+        assert apart(NORTH, waits) + len(tiles) < apart(NORTH, theirs) + len(press.entry)
+        assert tiles[-1] == press.entry[-1], "but all of them come to him on one point"
+
+
+def test_all_sides_come_to_the_lord_at_once():
+    strikes, squad, _press = storm_from_two_sides()
+    men = {nr: strikes.path[nr][-1] for nr in squad.units}
+    tick, nearer = LATE + strike.PACE, strike.THERE
+    for nr in (201, 202):
+        strikes.entry[nr][1] = strikes.entry[101][1] - nearer
+    strikes._press(at_him(men, tick=tick), squad)
+    assert squad.storm.runs and strikes.entry[101][2] == tick
+    assert {strikes.entry[nr][2] for nr in (201, 202)} == {tick + nearer * strike.PACE}
+    # but nobody waits for his turn under fire
+    x, y = men[201]
+    archers = {600 + n: (ARCHER, (x + n, y + strike.THERE)) for n in range(8)}
+    s = picture(men, foes=BESIDE_HIM | archers, enemy_lords={HIS: HIS_LORD}, tick=tick + 1)
+    assert s["scene"]().marks(men[201])
+    strikes._press(s, squad)
+    assert strikes.entry[201][2] == tick + 1
+
+
+def test_who_has_time_until_the_others_are_there_goes_on_with_his_house():
+    post = house(3, POST, (262, 212))
+    men = ring(16, HOME) | {201: NORTH}
+    strikes, squad, s = waiting(men, houses=[post])
+    strikes.goal[201], strikes.house[3] = ("house", 3), post
+    strikes.razes.add(201)
+    around = KEEP, apart(HOME, KEEP) + strike.THERE
+    press = strikes._storm(s, squad, s["scene"](), OUT, around, HIS_LORD, LORD_AT, sorted(men))
+    strikes._go_at_him(s, squad, s["scene"](), press, sorted(men), how="goes on")
+    until, number = strikes.works[201]
+    assert number == 3 and LATE < until < squad.limit and set(strikes.works) == {201}
+    assert strikes._step(s, 201, squad) == ("raze", 3, "strike_house")
+    # when his time has come, when the others go in, or when the house has fallen he goes
+    for tick, runs, left in ((until, False, [post]), (LATE, True, [post]), (LATE, False, [])):
+        strikes.works[201], press.runs = (until, 3), runs
+        verb, *_ = strikes._step(at_him(men, houses=left, tick=tick), 201, squad)
+        assert verb == "move" and 201 not in strikes.works
+
+
+@pytest.mark.parametrize("nearer", [True, False])
+def test_every_month_they_look_for_a_tile_nearer_to_him(nearer):
+    """In a match of 30.12.2026 nine men chose the tile and 37 set off from it, though there was a nearer one long since."""
+    men, step = ring(6, (180, 200)), (aims.SAME + 1) * (1 if nearer else -1)
+    found = MEET[0] + step, MEET[1]
+    strikes, asked = goes_at_him(men, tile=found)
+    strikes.aims.meetings[HIS] = MEET
+    for tick, times in ((LATE, 0), (LATE + strike.PLANS - 1, 0), (LATE + strike.PLANS, 1)):
+        strikes.decide(at_him(men, tick=tick))
+        assert len(asked) == times
+    assert strikes.squads[0].gather == (found if nearer else MEET)
+
+
+@pytest.mark.parametrize("arrows", [0, 2])
+def test_cover_behind_a_stretch_under_fire_is_used_when_that_costs_less_than_an_arrow(arrows):
+    strikes, squad, s = waiting(ring(4, OUT))
+    way = [(x, OUT[1]) for x in range(OUT[0], LORD_AT[0])]
+    hit = way[strike.THERE]
+    harm = max(1.0, arrows * strike.ARROW / strike.PACE)
+    strikes.aims.narrows = lambda *_told: None
+    scene = types.SimpleNamespace(
+        ahead=lambda tiles: tiles, harm=lambda tile: harm if tile == hit else 0.0
+    )
+    here = way[strikes._draws_up(s, squad, scene, way, 0)]
+    assert (here[0] > hit[0]) == (not arrows)
+
+
 def test_who_leaves_under_fire_is_told_where_he_turns_and_who_is_out_of_sight_is_not():
     """Until 29.12.2026 her men walked straight back from a house where there was no cover."""
     here = (LORD_AT[0] - 16, LORD_AT[1])
