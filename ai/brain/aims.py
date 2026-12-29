@@ -557,7 +557,7 @@ class Aims:
         near = sorted((go.costs[cell], cell) for cell, done in enumerate(go.done) if done == 1)
         there = sorted((tree.costs[cell], cell) for _, cell in near if tree.done[cell] == 1)
         his = [tile for nr, tile in s["hostile"].items() if s["hostile_kinds"].get(nr) != LORD]
-        shut, found = [self._narrows(scene, way, lord, his) for way in known], []
+        shut, found = [self.narrows(scene, way, lord, his) for way in known], []
         while len(found) < TRIES and all(shut):
             closed = {
                 cell for _, cell in near if any(apart(ways.tile_of(cell), at) <= GAP for at in shut)
@@ -587,13 +587,13 @@ class Aims:
             if tile is None:
                 break
             entry = self.way_in(scene, tile, lord)
-            shut.append(self._narrows(scene, tree.way(tile) + (entry or []), lord, his) or tile)
+            shut.append(self.narrows(scene, tree.way(tile) + (entry or []), lord, his) or tile)
             if entry:
                 found.append((tile, entry))
         return found
 
     @staticmethod
-    def _narrows(scene, way, lord, his):
+    def narrows(scene, way, lord, his):
         """The tile where a way leads through his walls: the one with most of them around it. In a castle without walls the one with most
         of his men around it; None when there is neither."""
         logic, best = scene.map.logic, (0, 0, None)

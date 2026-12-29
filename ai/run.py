@@ -832,6 +832,7 @@ class Player:
         if self.press is not None:
             self.press.send_out(self.slot, {})
             self.press.stay(self.slot, {})
+            self.press.weave(self.slot, {})
             self.press.enlist(self.slot, None)
 
     def closing(self):
@@ -3485,6 +3486,7 @@ class Player:
             },
         )
         self.press.stay(self.slot, self.council.stays())
+        self.press.weave(self.slot, self.council.weaves())
         again = self.press.told(self.slot)
         if again:
             units, times = sorted(again), sum(again.values())

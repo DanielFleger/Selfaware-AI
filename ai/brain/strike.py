@@ -73,6 +73,7 @@ joint = _beside("joint")
 march = _beside("march")
 raid = _beside("raid")
 wave = _beside("wave")
+weave = _beside("weave")
 assassin = aims.assassin
 cover = raid.cover
 sappers = aims.sappers
@@ -444,6 +445,8 @@ class Strikes:
         self.charges = {}  # assassin who runs to a lord and has not heard the order to strike him yet -> the tile that one stands on
         self.entry = {}  # assassin who waits for a wave -> [the stations from his last hidden tile on, tiles, when he goes]
         self.razes = set()  # assassins who have come to their house
+        # assassin on his way out of sight -> (the tiles of it, the tiles on which he turns so that fewer arrows hit him: weave.py)
+        self.weaves = {}
         self.house = {}  # house number -> raid.House as it was when she sent somebody: numbers are given out again
         self.vain = {}  # house number -> the tiles beside it from which somebody got no blow in
         self.still = {}  # assassin -> since when he stands with nothing to do
@@ -798,7 +801,21 @@ class Strikes:
             orders += self._lead(s, squad)
         orders += [self._waits_there(s, camp) for camp in self.camps]
         self._who_waits(s)
+        self._weave(s)
         return orders
+
+    def _weave(self, s):
+        """Who walks out of sight under fire turns every other tile (weave.py). Between two of her looks he would stand on each of
+        these tiles: her quick hand leads him from one to the next (hands.Press.weave)."""
+        known, self.weaves = self.weaves, {}
+        for nr, (what, _) in self.goal.items():
+            tiles, here = tuple(map(tuple, self.tiles.get(nr, ()))), s["positions"].get(nr)
+            if what != "out" or len(tiles) < 2 or here is None or s["scene"]().hidden(tuple(here)):
+                continue
+            if nr in known and known[nr][0] == tiles:
+                self.weaves[nr] = known[nr]
+            else:
+                self.weaves[nr] = tiles, weave.corners(s["scene"](), tiles, 1 if nr % 2 else -1)
 
     def _wounded(self, s):
         """What her men have taken off his lord since the last look, as her quick hand has counted it (`s["blows"]`)."""
@@ -1806,7 +1823,18 @@ class Strikes:
         if led:
             here = [[tile] for tile in sorted(near)]
             tree = scene.tree(meets, PRICE * len(men), here, within=around, men=len(men))
-            return self._by(s, squad, scene, tree, unit, lord, men, led, 0)
+            found = [self._from_near(s, squad, scene, tree, unit, lord, men, led, 0)]
+            if scene.ahead(led) != led:
+                # The game leads them over his walls. A gap farther off may cost them less: they are told to walk there, and get the
+                # order to attack behind it. On 29.12.2026 34 men climbed one after the other into his archers, 25 of them fell, and
+                # the next 24 walked in through the open east side (belege/2026-12-29_partie-wolf5)
+                goals = [beside, *here]
+                tree = scene.tree(meets, PRICE * len(men), goals, within=around, men=len(men))
+                ends = [tile for tile in beside if tree.cost(tile) is not None]
+                if ends:
+                    way = tree.way(min(ends, key=lambda tile: (tree.cost(tile), tile)))
+                    found.append(self._from_near(s, squad, scene, tree, unit, lord, men, way, 0))
+            return max(found, key=lambda press: press.brings)
         entry = at_him.entry if at_him and apart(at_him.entry[-1], lord) <= aims.MOVED else []
         wanted = [beside, *([tile] for tile in sorted(near)), *([tile] for tile in entry[:1])]
         found = []
@@ -1822,7 +1850,8 @@ class Strikes:
             if found and (scene.ahead(way) == way or not self._door(s, scene, way, men, enemy)):
                 continue
             ways = self._ways_in(scene, tree, way, entry)
-            found += [self._by(s, squad, scene, tree, unit, lord, men, *one) for one in ways]
+            for one in ways:
+                found.append(self._from_near(s, squad, scene, tree, unit, lord, men, *one))
         if anew and found:
             found += self._other_ways(s, squad, scene, root, found, men)
         return max(found, key=lambda press: press.brings, default=None)
@@ -1838,8 +1867,29 @@ class Strikes:
             goals = [[at] for at in here]
             # at the price of entrances(): by another one they walked there through the very gap they are to go around
             tree = scene.tree(tile, aims.HURRY, goals, within=(keep, far))
-            found.append(self._by(s, squad, scene, tree, known[0].lord, lord, men, led, 0))
+            found.append(self._from_near(s, squad, scene, tree, known[0].lord, lord, men, led, 0))
         return found
+
+    def _from_near(self, s, squad, scene, tree, unit, lord, men, way, last):
+        """The storm on this way for which they draw up on its last tile where nobody shoots at them, the one with the number `last`
+        or one behind it. They may be seen there: they stand there only until most of them have come up, not while the
+        others are still on their way from her keep (aims.gatherings) - and whoever is shot at there goes in at once
+        (_press). On 29.12.2026 24 men drew up 36 tiles of way before him, though nobody could shoot at them up to
+        the gap in his wall, 14 tiles before him, and they came to him one after the other (belege/2026-12-29_partie-wolf5, letzter_punkt.txt)."""
+        near, ahead, his = last, scene.ahead(way), list(s["hostile"].values())
+        # nor behind the gap in his wall: he may close it while they are on their way there
+        gap = self.aims.narrows(scene, way, s["lord_tiles"][squad.enemy], his)
+        # who climbs hears the order to attack before the wall, all of them at once
+        for n in range(last, len(ahead) - (self.ahead if len(ahead) < len(way) else 0)):
+            x, y = way[n]
+            if any(scene.harm((x + a, y + b)) for a in (-1, 0, 1) for b in (-1, 0, 1)):
+                break
+            if any(apart((x, y), at) <= 2 * aims.GAP for at in his):
+                break  # and not among his men, whoever they are, as at the entrances (aims.entrances)
+            if (x, y) == gap:
+                break
+            near = n
+        return self._by(s, squad, scene, tree, unit, lord, men, way, near)
 
     @staticmethod
     def _ways_in(scene, tree, way, entry):
@@ -1946,7 +1996,7 @@ class Strikes:
         other entrances to his castle are weighed, too: that takes too long for every look. With men of her other places they all go
         the way these have agreed on."""
         alone = not self._mates(s, squad.enemy) and not squad.called
-        if how == "begins" and not press.over and alone:
+        if how == "begins" and alone:
             root = tuple(s["positions"][raid.middle_of(men, s["positions"])])
             others = self._other_ways(s, squad, scene, root, [press], men)
             press = max([press, *others], key=lambda one: one.brings)

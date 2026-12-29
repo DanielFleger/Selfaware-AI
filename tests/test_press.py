@@ -920,3 +920,47 @@ def test_while_its_loop_runs_her_brain_leaves_the_raising_to_it_and_writes_down_
     p.press.enlist(2, told)
     p.rest_hand()
     assert p.press.levies == {2: None} and not p.press.somebody.is_set()
+
+
+# --- out of fire ---
+
+
+def leaves(*men):
+    """A game in which these stand on one tile, and where they turn on their way out."""
+    game = Game(**{"u%d" % nr: (2, AT_EASE) for nr in men})
+    game.at = dict.fromkeys(men, (50, 50))
+    game.goes = dict(game.at)
+    return game, ((52, 52), (54, 50), (56, 52))
+
+
+def test_whoever_leaves_under_fire_is_sent_from_turn_to_turn_one_tile_before_each():
+    game, turns = leaves(10)
+    hand = hands.Press(game)
+    hand.weave(2, {10: turns})
+    where = [((50, 50), 1), ((51, 51), 2), ((52, 51), 2), ((53, 51), 3), ((55, 51), 3)]
+    for tick, (here, told) in enumerate(where):
+        game.at[10] = here
+        hand.lead_out(100 + tick)
+        orders = sent_back(game)
+        game.goes[10] = tuple(orders[-1][2])
+        assert [tuple(tile) for _, _, tile in orders] == list(turns[:told])
+        assert {(place, tuple(men)) for place, men, _ in orders} == {(2, (10,))}
+
+
+def test_who_stands_before_his_turn_hears_it_again():
+    game, turns = leaves(10)
+    hand = hands.Press(game)
+    hand.weave(2, {10: turns})
+    hand.lead_out(100)
+    hand.lead_out(104)
+    assert [tuple(tile) for _, _, tile in sent_back(game)] == [turns[0], turns[0]]
+
+
+def test_whom_her_brain_sends_elsewhere_turns_no_more():
+    game, turns = leaves(10, 11)
+    hand = hands.Press(game)
+    hand.weave(2, {10: turns, 11: turns})
+    hand.let_be(2, {10})
+    hand.lead_out(100)
+    assert [list(men) for _, men, _ in sent_back(game)] == [[11]]
+    assert hand.bends(shows(100 + hands.EVERY)) and not hands.Press(game).bends(shows(100))

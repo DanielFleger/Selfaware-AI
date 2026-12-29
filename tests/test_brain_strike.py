@@ -1662,7 +1662,7 @@ def storm(
     raise AssertionError("it never came to that")
 
 
-def test_enough_of_them_go_at_his_lord_all_at_once_from_the_last_tile_out_of_sight():
+def test_enough_of_them_go_at_his_lord_all_at_once_from_the_tile_where_they_draw_up():
     men = ring(8, OUT) | ring(8, (OUT[0], OUT[1] - 25), first=201)
     strikes = squad_at_work(men)
     s = picture(men, foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD})
@@ -1676,7 +1676,8 @@ def test_enough_of_them_go_at_his_lord_all_at_once_from_the_last_tile_out_of_sig
     assert strikes.front(s).beside == {HIS: [(tile, strike.FULL) for tile in men.values()]}
     assert {verb for _u, verb, *_rest in orders} == {"move"}
     (gather,) = {strikes.path[nr][-1] for nr in men}
-    assert s["scene"]().hidden(gather) and not s["scene"]().hidden(press.entry[1])
+    assert gather == press.entry[0] and not s["scene"]().harm(gather)
+    assert min(apart(gather, tile) for _, tile in BESIDE_HIM.values()) == 2 * strike.aims.GAP + 1
     # nobody goes on from there before most of them have come, and then all of them do: they come at him together
     seen = []
 
@@ -1720,11 +1721,11 @@ def test_they_go_straight_on_at_his_lord_while_they_still_walk():
     assert squad.storm and squad.inside and {verb for _u, verb, *_rest in orders} == {"move"}
     assert set(strikes.goal.values()) == {("lord", HIS_LORD)}
     last = squad.storm.way[squad.storm.last]
-    assert s["scene"]().hidden(last) and {strikes.path[nr][-1] for nr in men} == {last}
+    assert not s["scene"]().harm(last) and {strikes.path[nr][-1] for nr in men} == {last}
     # who is still far away goes to where they gather first, and his way there counts
     assert strikes.path[201][0] == (190, 200) and OUT in strikes.path[201]
     assert squad.storm.ticks >= apart(men[201], last) * strike.PACE
-    # nobody stops before the first of them is on the last tile out of sight
+    # nobody stops before the first of them is where they draw up
     stood, before = [], {}
 
     def until(_orders):
@@ -2552,8 +2553,8 @@ def test_one_who_is_shut_in_does_not_keep_the_others_from_his_lord():
 def test_two_places_go_in_together():
     far = HOME
 
-    def runs(others, theirs=OUT):
-        """Whether her men, who stand on their last tile out of sight, go in while those of her other place stand at `theirs`."""
+    def runs(others, theirs):
+        """Whether her men, who stand on the tile where they draw up, go in while those of her other place stand at `theirs`."""
         s = dict(foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD}, beside=at_call(8, theirs))
         men = ring(8, OUT)
         strikes = squad_at_work(men)
@@ -2570,7 +2571,7 @@ def test_two_places_go_in_together():
     entry.decide(picture(ring(16, OUT), foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD}))
     entry = entry.squads[0].storm.entry
     assert not runs(storming(8, entry=entry), far), "they wait for the men of her other place"
-    assert runs(storming(8, entry=entry)), "all of both places are there"
+    assert runs(storming(8, entry=entry), entry[0]), "all of both places are there"
     assert runs(storming(8, runs=True, entry=entry), far), "the others have gone in"
 
 
@@ -2940,8 +2941,10 @@ def test_all_of_them_go_at_his_lord_from_that_tile_as_the_game_leads_them():
     orders = strikes.decide(s)
     (squad,) = strikes.squads
     press, scene = squad.storm, s["scene"]()
-    assert press.way == strikes.aims.way_in(scene, MEET, LORD_AT) and press.last == 0
-    assert {strikes.path[nr][-1] for nr in men} == {MEET} and tiles_told(orders) == {MEET: 8}
+    assert press.way == strikes.aims.way_in(scene, MEET, LORD_AT)
+    # they draw up on it as far on as nobody shoots at them and nobody of his is near
+    here = press.way[press.last]
+    assert {strikes.path[nr][-1] for nr in men} == {here} and sum(tiles_told(orders).values()) == 8
     # one order leads them in from there
     assert {tuple(strikes.entry[nr][0]) for nr in men} == {(press.way[-1],)}
 
@@ -4875,3 +4878,60 @@ def test_those_who_are_at_his_lord_go_on_with_that_when_others_come():
     strikes.squads = [sent, at_him]
     strikes._join(s)
     assert strikes.squads == [at_him] and at_him.wave == "storms"
+
+
+def begun(ground, start=OUT, foes=None):
+    """The storm of 16 men who gather on this tile, as it begins, and the scene of that look."""
+    men = ring(16, start)
+    strikes = squad_at_work(men)
+    strikes.squads[0].meeting, strikes.squads[0].route = start, [start]
+    storm(strikes, men, lambda _o: strikes.squads[0].storm, ground=ground, foes=foes or BESIDE_HIM)
+    return strikes.squads[0].storm, storm.scene
+
+
+def test_where_the_game_would_lead_them_over_his_wall_she_reckons_with_the_way_through_a_gap_too():
+    """In a match of 29.12.2026 34 men climbed into his archers, and the next 24 walked in through an open side. The search of the game
+    ends before it has found the gap on the far side of this castle."""
+    (x, y), half = LORD_AT, 12
+    inside = range(-half, half + 1)
+    walls = {(x + a, y + b) for a in inside for b in inside if max(abs(a), abs(b)) == half}
+    ground = Ground(CUT_OFF.low, CUT_OFF.high, walls - {(x + half, y + b) for b in (-1, 0, 1)})
+    start = x - half - 4, y
+    crowd = {700 + n: (ARCHER, (x - half + 2 + n % 4, y - 5 + n // 4)) for n in range(40)}
+    press, scene = begun(ground, start, BESIDE_HIM | crowd)
+    assert scene.led(start, LORD_AT).climbs
+    assert not press.over
+    assert scene.ahead(press.entry) == press.entry
+
+
+def test_before_they_go_in_they_draw_up_on_the_last_tile_where_nobody_shoots_at_them():
+    archers = {600 + n: (ARCHER, (LORD_AT[0] - 4, LORD_AT[1] - 4 + n)) for n in range(8)}
+    press, scene = begun(gaps(200), foes=BESIDE_HIM | archers)
+    here = press.entry[0]
+    assert not scene.harm(here)
+    after = press.entry[1:3]
+    assert any(scene.harm((x + a, y + b)) for x, y in after for a in (-1, 0, 1) for b in (-1, 0, 1))
+    assert apart(here, LORD_AT) < apart(OUT, LORD_AT)
+
+
+def test_they_do_not_draw_up_among_his_men_where_he_has_no_shooters():
+    press, _scene = begun(gaps(200))
+    assert all(apart(press.entry[0], at) > 2 * strike.aims.GAP for _, at in BESIDE_HIM.values())
+
+
+def test_who_leaves_under_fire_is_told_where_he_turns_and_who_is_out_of_sight_is_not():
+    """Until 29.12.2026 her men walked straight back from a house where there was no cover."""
+    here = (LORD_AT[0] - 16, LORD_AT[1])
+    way = [(x, here[1]) for x in range(here[0], OUT[0] - 1, -1)]
+    strikes = squad_at_work({101: here, 102: OUT})
+    for nr in (101, 102):
+        strikes._send(nr, ("out", way[-1]), [way[-1]], way)
+    archers = {600 + n: (ARCHER, (LORD_AT[0] - 2, LORD_AT[1] + n)) for n in range(8)}
+    s = picture({101: here, 102: OUT}, foes=archers, enemy_lords={HIS: HIS_LORD})
+    strikes._weave(s)
+    assert set(strikes.weaves) == {101}
+    turns = strikes.weaves[101][1]
+    assert turns[-1] == way[-1] and any(tile not in way for tile in turns)
+    known = strikes.weaves[101]
+    strikes._weave(s)
+    assert strikes.weaves[101] is known

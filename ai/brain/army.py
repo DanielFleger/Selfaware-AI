@@ -839,9 +839,13 @@ class Council:
         for nr in self.melee:
             verb, goal = self.given.get(nr, ("", None))
             # who runs at a lord hears from it that he is to strike (goals)
-            if verb == "move" and nr not in self.strikes.charges:
+            if verb == "move" and nr not in self.strikes.charges and nr not in self.weaves():
                 found[nr] = tuple(self.told.get(nr, (0, None))[1] or goal)
         return found
+
+    def weaves(self):
+        """{unit: the tiles on which he turns} of her men who leave under fire (strike.Strikes._weave)."""
+        return {nr: turns for nr, (_, turns) in self.strikes.weaves.items() if turns}
 
     def taken(self, units, tile):
         """Her starter tells at which tile the game lets these come to a stand: it is not always the one they were sent to."""

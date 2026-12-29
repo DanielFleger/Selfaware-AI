@@ -1090,6 +1090,10 @@ class Press:
         # place -> {number: tile}: who is to walk to a tile or to wait on it; her brain puts a new table there at every look
         self.stays, self.sending = {}, threading.Lock()
         self.kept = None  # the tick at which it last looked whether they are there
+        # place -> {number: the tiles on which he turns on his way out of fire}; her brain puts a new table there at every look
+        self.weaves = {}
+        self.turned = {}  # number -> (these tiles, how many of them he has been sent to)
+        self.wove = None  # the tick at which it last looked how far they are
         self.astray = {}  # number -> (the tile he stands on instead, for how many looks)
         self.kinds = {}  # number -> what kind of unit he was when it first looked whether he is there
         self.somebody, self.over = threading.Event(), False
@@ -1123,6 +1127,12 @@ class Press:
             self.stays[place] = dict(tiles)
         self._wake()
 
+    def weave(self, place, turns):
+        """Her brain tells who of this place leaves under fire and on which tiles he turns, {number: tiles}, at every look anew."""
+        with self.sending:
+            self.weaves[place] = {nr: tuple(map(tuple, tiles)) for nr, tiles in turns.items()}
+        self._wake()
+
     def let_be(self, place, units):
         """Before her brain gives these of a place other orders: once this has returned, no order of this hand reaches them after those.
         Nobody of the place waits on a tile, and these are out for nothing any more, until her brain tells it anew at the end of
@@ -1131,13 +1141,15 @@ class Press:
         game somebody did (repro1_attack_after_walk.py in belege/2026-12-27_klicken/pruefer14)."""
         with self.sending:
             self.stays[place] = {}
+            turns = self.weaves.get(place, {})
+            self.weaves[place] = {nr: tiles for nr, tiles in turns.items() if nr not in units}
             goals = self.out.get(place, {})
             self.out[place] = {nr: goal for nr, goal in goals.items() if nr not in units}
         self._wake()
 
     def _wake(self):
         """Its loop sleeps while nobody is out, nobody waits anywhere and nobody is to be raised."""
-        if any(any(those.values()) for those in (self.out, self.levies, self.stays)):
+        if any(any(those.values()) for those in (self.out, self.levies, self.stays, self.weaves)):
             self.somebody.set()
         else:
             self.somebody.clear()
@@ -1360,6 +1372,58 @@ class Press:
             self.raised.setdefault(place, []).append(call._replace(number=taken))
             self.total[place] = self.total.get(place, 0) + taken
 
+    def lead_out(self, tick):
+        """Whoever leaves under fire is sent to the tile of his next turn as soon as he is one tile before this one: the game reads a new
+        goal in the middle of a tile, and who hears it later stands until then (Ergebnis_Ausweichen.md, 08.11.2026). Once each, unless
+        he stands: so no more orders go out than there are turns."""
+        self.wove, go = tick, []
+        men = {
+            nr: (place, tiles)
+            for place, those in list(self.weaves.items())
+            for nr, tiles in those.items()
+            if tiles
+        }
+        self.turned = {
+            nr: one for nr, one in self.turned.items() if nr in men and men[nr][1] == one[0]
+        }
+        for nr in men:
+            at = UNITS + nr * UNIT_SIZE
+            go += [{"peek": at + WHO, "worte": 3}, {"peek": at + TILE, "worte": 2}]
+            go += [{"peek": at + field, "worte": 1} for field in (DYING, STATE, WALKS)]
+        if not go:
+            return
+        read, next_ones = read_back(self.send(go)), {}
+        if any(one["peek"] not in read for one in go):
+            raise NoAnswer("PEEK")
+        for nr, (place, tiles) in men.items():
+            at = UNITS + nr * UNIT_SIZE
+            hers = short(read, at + WHO) and short(read, at + WHO, OWNER - WHO) == place
+            if not hers or short(read, at + DYING) or short(read, at + STATE) not in FREE:
+                continue
+            x, y, *goes = (short(read, at + TILE, byte) for byte in (0, 2, 4, 6))
+            told = self.turned.get(nr, (tiles, 0))[1]
+            if told and distance((x, y), tiles[told - 1]) > 1:
+                if short(read, at + WALKS) or tuple(goes) == tiles[told - 1]:
+                    continue  # he is on his way to it
+                told -= 1
+            if told < len(tiles):
+                self.turned[nr] = tiles, told + 1
+                next_ones.setdefault((place, tiles[told]), []).append(nr)
+        with self.sending:  # nobody whom her brain is just giving another order
+            go = []
+            for (place, tile), units in next_ones.items():
+                still = [nr for nr in units if nr in self.weaves.get(place, {})]
+                if still:
+                    order = {"einheiten": still, "lauf": list(tile)}
+                    go.append({"player": place, "angriff": order})
+            lines = self.send([{"laufDirekt": True}, *go]) if go else []
+        if any(UNSTAMPED in line for line in lines):
+            raise NotStamped(" ".join(lines))
+
+    def bends(self, view):
+        """The tick of this view when it is time to look how far those are who leave under fire, else None."""
+        return self._time(view, any(self.weaves.values()), self.wove, EVERY // 2)
+
     def counts(self, view):
         """The tick of this view when it is time to count the peasants at her fires again, else None."""
         return self._time(view, self.calls or any(self.levies.values()), self.counted, COUNTS)
@@ -1401,6 +1465,7 @@ class Press:
                         (self.due, self.turn),
                         (self.counts, self.raise_men),
                         (self.parts, self.keep_together),
+                        (self.bends, self.lead_out),
                     ):
                         tick = due(view)
                         if tick is not None:
@@ -1411,7 +1476,7 @@ class Press:
                 except Exception as error:  # her brain says it and goes on without this hand
                     self.trouble = "%s: %s" % (type(error).__name__, error)
                     self.out, self.held, self.levies, self.calls = {}, {}, {}, {}
-                    self.stays = {}
+                    self.stays, self.weaves = {}, {}
                     self.somebody.clear()
         finally:
             self.works = False
