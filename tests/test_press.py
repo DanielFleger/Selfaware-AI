@@ -609,7 +609,7 @@ def test_her_brain_tells_who_is_out_for_what_and_writes_down_who_had_to_hear_it_
     game.comes.append(test_glance.raider(700, 2, game.now, owner=4))
     table.step(game.eye())
     # who defends her keep is no man on his way: he goes on when the one he fights has fallen
-    assert hand.out[2] == dict.fromkeys((30, 31, 32), hands.Goal("unit", 700, False))
+    assert hand.out[2] == {32: hands.Goal("unit", 700, False)}
     assert hand.out[3] == {} and hand.somebody.is_set()
     # and who guards her other keep is in his place anywhere around it
     assert hand.stays == {2: {}, 3: {}}

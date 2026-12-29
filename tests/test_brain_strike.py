@@ -411,6 +411,16 @@ def test_nobody_sets_off_while_an_enemy_stands_at_her_keep():
     assert strikes.decide(picture(range(101, 107), tick=LATE + 30))
 
 
+def test_they_set_off_past_an_enemy_at_her_keep_when_her_council_says_not_everybody_is_needed_there():
+    # 29.12.2026: an enemy stood at her keep for 27 of 100 ticks of a match, mostly one archer, and for all that time nobody set off
+    strikes, _ = planned(aims.Plan(goes_for("houses", 6)))
+    there = {ME: [{"nr": 9}]}
+    assert strikes.decide(dict(picture(range(101, 107), threats=there), held_at_home=True)) == []
+    assert strikes.decide(
+        dict(picture(range(101, 107), threats=there, tick=LATE + 30), held_at_home=False)
+    )
+
+
 @pytest.mark.parametrize(
     ("coming", "at_home", "go"), [(3, 8, True), (12, 8, False), (12, 60, True)]
 )

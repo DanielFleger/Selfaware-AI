@@ -819,14 +819,16 @@ class Strikes:
 
     def _set_off(self, s):
         """Those who wait at her keep set off when that brings more than to wait for others (aims.py), or as soon as those are
-        there for whom it was worth waiting. Not while an enemy stands at her keep - then they fight there -, and not while an
+        there for whom it was worth waiting. Not while everybody is needed at her keep (army.py says so: "held_at_home"; without
+        that word, while an enemy stands there) - then they fight there -, and not while an
         army comes at her that would take her keep without them. When it is his moat they need slaves for, these wait for
         nothing else once there are enough of her men."""
         near, health = self._near(s), s.get("health", {})
         self.spades = []
-        if s["me"] in s["threats"]:
+        held = s.get("held_at_home", s["me"] in s["threats"])
+        if held:
             self.camps = []  # they come home, too
-        if not (near or self.camps) or s["me"] in s["threats"]:
+        if not (near or self.camps) or held:
             return
         have, plan = round(strength(near, health)), self.plan(s)
         aim = self._due(s, plan, have)

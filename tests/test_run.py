@@ -4091,8 +4091,8 @@ def test_enemy_fighters_at_her_keep_are_attacked_by_her_melee_units_and_she_says
     p.step(scene(3, world, host))
     raider = (700, 1, SPEARMAN, HOME[0] + 6, HOME[1])
     p.step(scene(4, world, host + [raider]))
-    assert bridge.attacks() == [([30, 31, 32], 700)]
-    assert said[-1] == "Takt 4: Feinde an ihrem Bergfried (1). 3 von 3 Nahkämpfern greifen sie an."
+    assert bridge.attacks() == [([32], 700)]
+    assert said[-1] == "Takt 4: Feinde an ihrem Bergfried (1). 1 von 3 Nahkämpfern greifen sie an."
     attack = orders(notes, "attack")[0]
     assert (attack["target"], attack["mode"], attack["because"]["reason"]) == (
         700,
@@ -4100,7 +4100,8 @@ def test_enemy_fighters_at_her_keep_are_attacked_by_her_melee_units_and_she_says
         "threat_at_home",
     )
     p.step(scene(5, world, host))  # the raider is gone
-    assert bridge.walks()[-1] == ([30, 31, 32], run.army.beside(HOME))
+    # only the one who went comes back: the other two never left
+    assert bridge.walks()[-1] == ([32], run.army.beside(HOME))
     assert said[-1] == "Takt 5: Ihre Kämpfer stehen Wache am Bergfried (3 Nahkämpfer, 0 Schützen)."
 
 
@@ -7627,9 +7628,9 @@ def test_her_line_counts_all_her_men_and_says_over_how_many_enemies_they_are_spr
     p.step(scene(3, world, host))
     raiders = [(700, 1, SPEARMAN, HOME[0] + 6, HOME[1]), (701, 1, SPEARMAN, HOME[0] + 9, HOME[1])]
     p.step(scene(4, world, host + raiders))
-    assert sorted(len(units) for units, _target in bridge.attacks()) == [2, 2]
+    assert sorted(len(units) for units, _target in bridge.attacks()) == [1, 1]
     assert {target for _units, target in bridge.attacks()} == {700, 701}
-    line = "Takt 4: Feinde an ihrem Bergfried (2). 4 von 4 Nahkämpfern greifen sie an, verteilt auf 2 von ihnen."
+    line = "Takt 4: Feinde an ihrem Bergfried (2). 2 von 4 Nahkämpfern greifen sie an, verteilt auf 2 von ihnen."
     assert said[-1] == line
 
 

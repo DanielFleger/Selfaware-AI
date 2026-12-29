@@ -3,6 +3,7 @@
 Four places as in the team match of 24.12.2026: the human (1) and SamurAI (2) against SamurAI (3) and the Snake (4).
 The pictures come from the real ai/brain/situation.py, so the two files are tested together."""
 
+import functools
 import importlib.util
 import types
 from pathlib import Path
@@ -416,6 +417,19 @@ def short(orders):
     ]
 
 
+def all_go(test):
+    """For a test of what her men do when everybody at home goes at the enemies at her keep (_spread): her lord counts as
+    threatened in it. When he is, the tests of _lord_in_danger say."""
+
+    @functools.wraps(test)
+    def run(*args, **kwargs):
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(army.Council, "_lord_in_danger", lambda *_: True)
+            return test(*args, **kwargs)
+
+    return run
+
+
 def on_guard(melee=(101, 102, 103), **more):
     """A council whose units have their guard orders."""
     council = army.Council()
@@ -476,12 +490,8 @@ def test_who_stands_beside_her_lord_goes_at_who_comes_at_her_keep_and_for_nothin
         ("move", [101, 102, 103]),
     ]
     at_keep = council.decide(by_her_lord(men=3, others=[raider(701), raider(702)]))
-    assert sorted(nr for o in at_keep if o["verb"] == "attack" for nr in o["units"]) == [
-        101,
-        102,
-        103,
-        104,
-    ]
+    # the one who is free goes at the first of them; for the second one of the three beside her lord has to go, and no more
+    assert sorted(nr for o in at_keep if o["verb"] == "attack" for nr in o["units"]) == [101, 104]
 
 
 def test_a_guard_order_is_given_once_and_a_new_unit_gets_its_own():
@@ -510,6 +520,7 @@ def test_an_attack_is_not_ordered_twice_and_a_new_enemy_gets_a_man_the_first_one
     assert council.decide(picture(others=both)) == []
 
 
+@all_go
 def test_when_the_attacked_enemy_is_gone_the_next_one_is_attacked():
     council = on_guard()
     council.decide(picture(others=[raider(701, tiles=4), raider(702, tiles=9)]))
@@ -517,6 +528,7 @@ def test_when_the_attacked_enemy_is_gone_the_next_one_is_attacked():
     assert short(orders) == [("attack", [101, 103], 702)]  # 102 was at him already
 
 
+@all_go
 def test_when_the_threat_at_home_is_gone_the_melee_guards_again():
     council = on_guard()
     council.decide(picture(others=[raider(701)]))
@@ -599,6 +611,7 @@ def test_the_helpers_stay_the_same_units_when_her_army_changes_meanwhile():
     assert council.decide(picture([101, 102], others=danger)) == []
 
 
+@all_go
 def test_a_threat_at_home_goes_before_the_help_for_an_ally():
     council = on_guard()
     council.decide(picture(others=[raider(701, ALLY)]))
@@ -612,6 +625,7 @@ def test_without_melee_units_an_ally_in_danger_changes_nothing():
     assert council.decide(picture((), others=[raider(701, ALLY)])) == []
 
 
+@all_go
 def test_a_threat_at_home_is_met_by_her_melee_units_at_home_spread_over_the_enemies_there():
     # until 25.12.2026 all of them went at one enemy, and at the next one a picture later: in the assault of team
     # probe 38 her 17 orders named 5 of up to 23 attackers in 3700 ticks, and 34 swordsmen fell to 24
@@ -646,6 +660,7 @@ def test_an_enemy_lord_at_her_keep_is_attacked_at_any_tick():
     assert short(orders) == [("attack", [101, 102, 103], LORD_NR)]
 
 
+@all_go
 def test_an_order_that_could_not_be_handed_to_the_game_comes_again_with_the_next_picture():
     council = on_guard()
     danger = picture(others=[raider(701)])
@@ -844,6 +859,7 @@ def test_a_unit_that_stands_while_its_target_lives_is_sent_at_it_again_once_per_
 AT_HOME = [101, 102, 103]
 
 
+@all_go
 def test_an_enemy_her_men_cannot_get_at_goes_out_of_her_reckoning_and_they_take_the_next_one():
     # measured 24.12.2026 (team probe 3): the game takes an attack on an archer on a tower, and nothing happens. Such
     # a prey pinned all her melee units for the rest of the match
@@ -862,6 +878,7 @@ def test_an_enemy_her_men_cannot_get_at_goes_out_of_her_reckoning_and_they_take_
     assert council.mode == "defend" and 701 in council.out_of_reach
 
 
+@all_go
 def test_an_order_far_back_in_the_bridges_queue_is_given_the_time_the_orders_before_it_may_take():
     council = on_guard()
     danger = [raider(701, tiles=4), raider(702, tiles=9)]
@@ -892,6 +909,7 @@ def test_while_one_of_her_men_moves_or_fights_the_enemy_stays_her_prey(at, idle)
     assert council.prey == {HERS: 701} and council.marks[101] == council.marks[103] == 701
 
 
+@all_go
 def test_an_enemy_who_went_away_and_comes_back_is_a_threat_again():
     council = on_guard()
     danger = [raider(701)]
@@ -1510,6 +1528,7 @@ def test_her_assassins_set_off_together_and_the_others_stay_on_guard():
     assert [o["units"] for o in again if o["mode"] == "strike"] == [[72]]
 
 
+@all_go
 def test_those_who_wait_for_the_others_fight_an_enemy_at_her_keep():
     council = army.Council()
     council.strikes.plan, council.strikes.planned = lambda _s: WAITS, (EARLY, frozenset(), WAITS)
@@ -1634,6 +1653,7 @@ def test_her_assassins_at_home_say_whether_they_guard_or_wait_for_others():
 # --- the slaves of an enemy at her buildings (team probe 18, 25.12.2026: farms burnt all match long) ---
 
 
+@all_go
 def test_slaves_at_her_buildings_are_met_by_as_many_melee_units_and_the_rest_stay_at_her_keep():
     torches = [unit(990 + i, 4, SLAVE, off(FAR_FARM, i)) for i in range(2)]
     council = on_guard(MEN)
@@ -1737,6 +1757,7 @@ def test_a_fight_at_her_keep_that_only_her_lord_outlives_is_not_won():
     assert army.needs(keep_with(0, HOME, {4: six}))[0]["missing"] == beside_her_archers(six) > 0
 
 
+@all_go
 def test_against_slaves_alone_at_her_keep_goes_a_man_for_each():
     # P7: one slave within 40 tiles of her keep took 16 to 22 of her 24 men (team probes 21 and 22)
     slave = [raider(701, tiles=15, kind=SLAVE)]
@@ -1869,6 +1890,7 @@ def test_whether_an_army_that_comes_at_her_takes_her_keep_once_some_of_her_men_h
 # --- her defence spread over the attackers (25.12.2026, after the long probes 38 and 39) ---
 
 
+@all_go
 def test_each_enemy_at_her_keep_gets_as_many_as_win_against_one_of_his_kind_before_anybody_gets_more():
     alone = army.battle.needed({SWORDSMAN: 1}, SWORDSMAN, army.FIGHT)
     assert alone == 2  # by her table one swordsman does not win against one
@@ -1885,6 +1907,7 @@ def test_each_enemy_at_her_keep_gets_as_many_as_win_against_one_of_his_kind_befo
     assert [(len(order[1]), order[-1]) for order in orders] == [(8, 700), (8, 701), (8, 702)]
 
 
+@all_go
 def test_a_man_keeps_his_enemy_while_that_one_stands_at_her_keep():
     foes = [unit(700 + i, NEAREST, SWORDSMAN, off(HOME, 4 + i)) for i in range(3)]
     council = on_guard(MEN)
@@ -1924,6 +1947,7 @@ def test_her_defence_gets_the_peasants_at_her_fire_before_her_raid():
     assert [need["purpose"] for need in army.needs(calm)][0] == "raid"
 
 
+@all_go
 def test_an_enemy_who_has_more_of_her_men_than_he_takes_gets_no_new_ones_before_the_others_have_theirs():
     # eight men against one swordsman: two win against him, the six left over go at him too
     first = unit(700, NEAREST, SWORDSMAN, off(HOME, 4))
@@ -1966,6 +1990,7 @@ def test_the_men_of_hers_who_stand_nearest_to_an_enemy_go_at_him():
 # --- the sixth checker's findings on her defence (25.12.2026): T1, T5 and T12 ---
 
 
+@all_go
 def test_attackers_who_come_after_the_first_get_the_men_he_has_beyond_what_he_takes():
     # the first attacker within her radius gets everybody; a picture later eleven more stand at her keep and she has
     # no man without an enemy
@@ -1986,6 +2011,7 @@ def test_attackers_who_come_after_the_first_get_the_men_he_has_beyond_what_he_ta
     assert council.decide(picture(MEN, others=[first] + late)) == []
 
 
+@all_go
 def test_men_are_taken_off_an_enemy_only_while_another_has_too_few_and_never_below_what_he_takes():
     first = unit(700, NEAREST, SWORDSMAN, off(HOME, 4))
     men = MEN[:8]
@@ -2280,6 +2306,7 @@ def test_a_band_she_does_not_beat_with_her_men_at_home_gets_none_of_her_melee_un
     assert on_guard(MEN[:2], ranged=()).decide(bare) == []
 
 
+@all_go
 def test_enemies_at_her_keep_come_first_nobody_goes_out_to_her_farms_then():
     seen, band = raided_far_out(MEN)
     at_keep = unit(800, NEAREST, SWORDSMAN, off(HOME, 5))
@@ -2715,6 +2742,7 @@ def test_a_man_left_alone_at_an_enemy_goes_where_he_makes_up_the_number_that_ene
     assert sorted(five.marks.values()) == [700, 700, 701, 701]
 
 
+@all_go
 def test_the_man_farthest_from_his_enemy_is_taken_off_him_and_of_the_enemy_with_most_to_spare():
     # U19: whom she takes off, and from whom
     foes = [
@@ -2751,6 +2779,7 @@ def test_which_of_two_armies_is_the_harder_one_is_reckoned_not_counted():
     assert army.harder(archers_, {}) and army.harder(archers_, None) and not army.harder({}, None)
 
 
+@all_go
 def test_a_man_is_taken_off_the_enemy_with_most_to_spare_not_off_the_nearest_one():
     foes = [
         unit(700, NEAREST, SWORDSMAN, off(HOME, 4)),
@@ -2768,6 +2797,7 @@ def test_a_man_is_taken_off_the_enemy_with_most_to_spare_not_off_the_nearest_one
     assert [men.count(foe) for foe in (700, 701, 702)] == [3, 3, 1]
 
 
+@all_go
 def test_her_shooters_stay_on_her_keep_while_an_enemy_lord_stands_at_it():
     # a lord is in no band of fighters: that somebody stands at her keep is what holds her shooters there
     band = [unit(700 + i, NEAREST, SWORDSMAN, (OUT[0] + 3 + i, OUT[1])) for i in range(2)]
@@ -2822,3 +2852,209 @@ def test_her_slaves_leave_the_house_her_own_assassins_tear_down():
     council.decide(dict(seen, claimed={46: 0.5}))
     council.decide(seen)
     assert asked == [{45: 1.0, 46: 0.5}, {45: 1.0}]
+
+
+def test_one_enemy_who_does_not_threaten_her_lord_gets_as_few_men_as_it_takes_and_the_others_keep_their_orders():
+    # 29.12.2026: one Arabian archer who walked past took 29 of her 30 men, one would have won, 5 did not come back
+    council = on_guard(MEN)
+    orders = short(council.decide(picture(MEN, others=[raider(701, tiles=9)])))
+    # one monk against one monk leaves nobody; of two both are left, and a third would add nothing
+    assert orders == [("attack", [101, 102], 701)]
+
+
+def test_every_enemy_at_her_keep_gets_his_own_men_and_nobody_goes_at_two():
+    council = on_guard(MEN)
+    orders = short(
+        council.decide(picture(MEN, others=[raider(701, tiles=9), raider(702, tiles=4)]))
+    )
+    assert [(verb, len(men), foe) for verb, men, foe in orders] == [
+        ("attack", 2, 702),
+        ("attack", 2, 701),
+    ]
+    assert len({nr for _, men, _ in orders for nr in men}) == 4
+
+
+def test_a_man_who_is_at_an_enemy_stays_at_him_at_the_next_look():
+    council = on_guard(MEN)
+    first = short(council.decide(picture(MEN, others=[raider(701, tiles=9)])))
+    council.marks = {123: 701, 124: 701}
+    again = short(council.decide(picture(MEN, others=[raider(701, tiles=9)], tick=EARLY + 100)))
+    assert first == [("attack", [101, 102], 701)]
+    assert [men for verb, men, _ in again if verb == "attack"] == [[123, 124]]
+
+
+def test_of_her_men_at_home_the_ones_nearest_to_the_enemy_go():
+    seen = picture(MEN, others=[raider(701, tiles=9)])
+    seen["positions"].update({103: off(KEEPS[HERS], 9), 104: off(KEEPS[HERS], 8)})
+    assert short(on_guard(MEN).decide(seen)) == [("attack", [103, 104], 701)]
+
+
+def held_up_to(mine):
+    """The most monks this side of hers wins against, by the reckoning of a fight."""
+    return max(k for k in range(1, 60) if army.battle.wins(mine, {MONK: k}, army.FIGHT))
+
+
+def monks_at_her_keep(number):
+    return [raider(700 + nr, tiles=9) for nr in range(1, number + 1)]
+
+
+def test_when_the_enemies_at_her_keep_win_against_her_lord_and_who_stands_with_him_everybody_goes():
+    holds = held_up_to({LORD: 1, ARCHER: len(ARCHERS)})
+    council = on_guard(MEN)
+    assert not council._lord_in_danger(picture(MEN, others=monks_at_her_keep(holds)))
+    assert council._lord_in_danger(picture(MEN, others=monks_at_her_keep(holds + 1)))
+    orders = short(council.decide(picture(MEN, others=monks_at_her_keep(holds + 1))))
+    assert sorted(nr for verb, men, _ in orders if verb == "attack" for nr in men) == MEN
+    assert council.held
+
+
+def test_the_swordsmen_beside_her_lord_count_for_him():
+    alone, guarded = (
+        held_up_to({LORD: 1, ARCHER: len(ARCHERS)}),
+        held_up_to({LORD: 1, ARCHER: len(ARCHERS), SWORDSMAN: 2}),
+    )
+    assert guarded > alone
+    council = army.Council()
+    s = by_her_lord(men=2, others=monks_at_her_keep(alone + 1))
+    council._beside_lord(s)
+    assert council.by_lord == {101, 102} and not council._lord_in_danger(s)
+    council.by_lord = set()
+    assert council._lord_in_danger(s)
+    # and only while they stand at her keep
+    council.by_lord = {101, 102}
+    s["positions"].update(dict.fromkeys((101, 102), off(KEEPS[HERS], 90)))
+    assert council._lord_in_danger(s)
+
+
+def test_her_shooters_count_for_her_lord_only_while_they_stand_at_her_keep():
+    many = list(range(901, 925))
+    alone, with_them = held_up_to({LORD: 1}), held_up_to({LORD: 1, ARCHER: len(many)})
+    assert with_them > alone
+    s = picture(MEN, others=monks_at_her_keep(alone + 1), ranged=many)
+    council = on_guard(MEN)
+    assert not council._lord_in_danger(s)
+    s["positions"].update(dict.fromkeys(many, off(KEEPS[HERS], 90)))
+    assert council._lord_in_danger(s)
+
+
+def test_a_band_counts_whole_when_one_of_it_stands_at_her_keep_or_it_comes_at_her_and_not_from_far_away():
+    council = on_guard(MEN)
+    seen = picture(MEN, others=[raider(701, tiles=9)])
+    others = dict.fromkeys(range(801, 813), MONK)
+    hostile = {**seen["hostile_kinds"], **others}
+
+    def with_band(**band):
+        told = {"at_her_keep": False, "comes": False, "heads_for": HERS, "units": sorted(others)}
+        return dict(seen, bands=[dict(told, **band)], hostile_kinds=hostile)
+
+    assert not council._lord_in_danger(dict(seen, bands=[]))
+    # on 29.12.2026 8 pikemen who marched her way 113 tiles off made two mounted archers a threat to her lord
+    assert not council._lord_in_danger(with_band())
+    assert council._lord_in_danger(with_band(comes=True))
+    # one of twenty stands inside her radius, the others just outside it
+    assert council._lord_in_danger(with_band(at_her_keep=True))
+
+
+def test_who_stands_at_her_keep_and_is_in_a_band_is_counted_once():
+    holds = held_up_to({LORD: 1, ARCHER: len(ARCHERS)})
+    seen = picture(MEN, others=monks_at_her_keep(holds))
+    theirs = [unit["nr"] for unit in seen["threats"][HERS]]
+    twice = dict(seen, bands=[{"at_her_keep": True, "comes": True, "units": theirs}])
+    assert len(theirs) == holds and not on_guard(MEN)._lord_in_danger(twice)
+
+
+def test_an_enemy_her_men_cannot_get_at_still_counts_against_her_lord():
+    holds = held_up_to({LORD: 1, ARCHER: len(ARCHERS)})
+    council = on_guard(MEN)
+    seen = picture(MEN, others=monks_at_her_keep(holds + 1))
+    council.out_of_reach = {unit["nr"] for unit in seen["threats"][HERS]}
+    # also when her picture tells of no band they belong to
+    assert council._lord_in_danger(dict(seen, bands=[]))
+
+
+def test_without_the_kinds_of_her_men_she_cannot_reckon_it_and_everybody_goes():
+    council = on_guard(MEN)
+    seen = picture(MEN, others=[raider(701, tiles=9)])
+    assert council._lord_in_danger(dict(seen, kinds={}))
+
+
+def test_when_no_squad_of_hers_wins_against_an_enemy_everybody_goes_as_before():
+    council = on_guard((101,))
+    orders = short(council.decide(picture((101,), others=[raider(701, tiles=9)])))
+    # one monk does not win against one monk: no squad, so the old way
+    assert orders == [("attack", [101], 701)]
+
+
+def test_of_the_squads_that_win_she_takes_the_one_that_loses_least_and_of_those_the_smallest():
+    seen = picture(MEN)
+    # two monks win against one and lose nobody: the third and fourth stay
+    assert army.fewest(seen, [101, 102, 103, 104], {MONK: 1}) == [101, 102]
+    # one alone does not win: no squad
+    assert army.fewest(seen, [101], {MONK: 1}) is None
+    # the order she is given is the order they go in
+    assert army.fewest(seen, [104, 103, 102, 101], {MONK: 1}) == [104, 103]
+    his, fallen = {MONK: 3}, {}
+    for number in (4, 5, 6, 7):
+        left, theirs = army.battle.fight({MONK: number}, his, army.FIGHT)
+        assert not theirs
+        fallen[number] = number - sum(left.values())
+    assert fallen == {4: 1, 5: 1, 6: 1, 7: 0}
+    # with six of them one falls in any squad that wins: the smallest of these
+    assert army.fewest(seen, MEN[:6], his) == MEN[:4]
+    # with more of them seven lose nobody: no loss goes before few men
+    assert army.fewest(seen, MEN, his) == MEN[:7]
+
+
+def test_who_stands_beside_her_lord_stays_there_while_the_others_are_enough():
+    council = army.Council()
+    orders = council.decide(by_her_lord(men=2, others=[raider(701, tiles=9)]))
+    attacks = [o["units"] for o in orders if o["verb"] == "attack"]
+    # 101 and 102 are the two he needs beside him; of the other two one swordsman wins against a monk and loses nobody
+    assert attacks == [[103]]
+    assert [o["units"] for o in orders if o["because"]["reason"] == "guards_lord"] == [[101, 102]]
+    # when nobody else is at home, one of those beside him goes - one, not all of them
+    alone = army.Council()
+    orders = alone.decide(by_her_lord(men=4, others=[raider(701, tiles=9)]))
+    assert [o["units"] for o in orders if o["verb"] == "attack"] == [[101]]
+
+
+def test_slaves_among_the_enemies_at_her_keep_are_answered_once():
+    # the checker of 29.12.2026: with a fighter among them the slaves got their men, and then as many again (_douse)
+    both = [raider(701, tiles=15, kind=SLAVE), raider(702, tiles=9)]
+    seen = dict(picture(MEN, others=both), torches=both[:1])
+    attacks = [
+        (len(men), foe) for verb, men, foe in short(on_guard(MEN).decide(seen)) if verb == "attack"
+    ]
+    assert sorted(attacks) == [(1, 701), (2, 702)]
+
+
+def test_while_her_lord_holds_her_men_still_go_out_to_a_band_at_her_farms():
+    # `busy` is for the case that everybody is needed at her keep; one enemy there does not stop a sortie
+    council = on_guard(MEN)
+    calls = []
+    council._sortie = lambda s, taken, busy: calls.append(busy) or []
+    council.decide(picture(MEN, others=[raider(701, tiles=9)]))
+    council.decide(picture(MEN, others=monks_at_her_keep(12), tick=EARLY + 100))
+    assert calls == [False, True]
+
+
+def test_her_strikes_hear_whether_everybody_is_needed_at_her_keep():
+    council, heard = on_guard(MEN), []
+    decide = council.strikes.decide
+    council.strikes.decide = lambda s: heard.append(s["held_at_home"]) or decide(s)
+    council.decide(picture(MEN))
+    council.decide(picture(MEN, others=[raider(701, tiles=9)], tick=EARLY + 100))
+    council.decide(picture(MEN, others=monks_at_her_keep(12), tick=EARLY + 200))
+    assert heard == [False, False, True]
+
+
+def test_while_her_lord_holds_the_help_for_an_ally_goes_on_beside_the_defence():
+    # until 29.12.2026 an enemy at her keep took everybody, so nobody was left for an ally; now two go at him and the third helps
+    council = on_guard()
+    council.decide(picture(others=[raider(701, ALLY)]))
+    orders = council.decide(picture(others=[raider(701, ALLY), raider(702)]))
+    assert [(o["mode"], len(o["units"])) for o in orders if o["mode"] in ("defend", "help")] == [
+        ("defend", 2),
+        ("help", 1),
+    ]
+    assert council.mode == "defend"

@@ -132,7 +132,8 @@ def test_an_enemy_who_comes_while_she_is_at_work_on_her_castle_is_met_before_tha
     game.comes.append(raider(700, 2, comes, owner=4))
     table.step(game.eye())
     [(tick, units, target)] = game.attacks_of(2)
-    assert (units, target) == ([30, 31, 32], 700)
+    # one of her three wins against him and loses nobody: the others keep their orders (army._answer)
+    assert (units, target) == ([32], 700)
     # seen at the next look at her fighters: that is due GLANCE ticks after the one before, and takes a few questions
     assert comes < tick <= comes + run.GLANCE + 6 * QUESTION < ended[0]
 
@@ -143,10 +144,10 @@ def test_the_fighters_of_her_other_place_do_not_wait_for_it_either(match):
     game.comes.append(raider(700, 3, comes, owner=1))
     table.step(game.eye())
     [(tick, units, target), *_later] = game.attacks_of(3)
-    assert (units, target) == ([60, 61, 62], 700)
+    assert (units, target) == ([62], 700)
     assert comes < tick <= comes + run.GLANCE + 6 * QUESTION < ended[0]
     # each place writes down what it does, at the tick at which it does it
-    assert [o["units"] for o in stand_in.orders(notes[3], "attack")] == [[60, 61, 62]]
+    assert [o["units"] for o in stand_in.orders(notes[3], "attack")] == [[62]]
     assert stand_in.orders(notes[2], "attack") == []
 
 
