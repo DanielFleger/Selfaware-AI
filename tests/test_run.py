@@ -4815,6 +4815,18 @@ def test_the_map_of_ways_is_read_once_there_is_somebody_to_go_and_somewhere_to_g
     assert ways_asked(bridge)[1:] == [{"x0": x - 50, "y0": y - 50, "x1": 394, "y1": y + 50}]
 
 
+def test_her_shooters_stand_in_a_ring_once_she_knows_the_ground_and_she_says_it_once():
+    p, said, notes, bridge, world, locked = seated()
+    world.buildings = his_houses((45, "BT_GRANARY", GRANARY_1))
+    for tick in (5, 6, 7):
+        p.step(scene(tick, world, archers(8) + slaves()))
+    posts = {nr: tile for nr, tile in p.council.ring.items()}
+    assert len(posts) == 8 and len({*posts.values()}) == 8
+    walked = [tile for units, tile in bridge.walks() if units[0] in posts]
+    assert {*map(tuple, walked)} >= {*posts.values()}
+    assert len([line for line in said if "im Ring um den Bergfried" in line]) == 1
+
+
 @pytest.mark.parametrize("aside", [(), (1,)])
 def test_the_ground_of_a_beaten_lord_is_read_once_more_when_his_castle_goes_and_her_men_hear_of_it(
     aside,

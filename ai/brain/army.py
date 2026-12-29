@@ -176,6 +176,7 @@ REASONS = (
     "guards_lord",  # the swordsmen beside her lord (guard.py)
     "gather_for_strike",  # her assassins at home, and slaves who go with them: they wait for the others the next strike takes
     "watches_farms",  # her assassins and slaves at home: they wait at her farms and workplaces (lookout.py)
+    "rings_home",  # her shooters at home stand in a ring around her keep (ring)
     "sets_out",  # men who have to be sent at a house before they are told to walk (_sent_out)
     "raid_gathers",  # her slaves on the way to the tile before his castle where they wait for each other
     "raid_covers",  # each of them on the way to a house of his own, where his shooters hit him least
@@ -493,6 +494,18 @@ def centre(units, positions):
     return tuple(statistics.median(positions[nr][axis] for nr in units) for axis in (0, 1))
 
 
+def ring(home, number, reach):
+    """The tiles around her keep where so many shooters stand who have nothing else to do. As far out as nobody passes between two of
+    them unseen: an assassin shows within lookout.SEEN tiles of a soldier, so two neighbours stand at most twice that apart. And
+    no farther than half of what they shoot, so that everyone has all of the ring in his reach. On her keep they see an assassin
+    20 tiles from her lord; eight in a ring see him 47 tiles from her keep. [] for fewer than two."""
+    if number < 2:
+        return []
+    out = min(lookout.SEEN / math.sin(math.pi / number), reach / 2)
+    turns = [2 * math.pi * n / number for n in range(number)]
+    return [(round(home[0] + out * math.cos(t)), round(home[1] + out * math.sin(t))) for t in turns]
+
+
 def at_hers(band, estate):
     """Whether one of the band does harm to a building of hers from where he stands: he is within CLASH tiles of it, or shoots as far
     (situation: "far"). `estate`: the tiles of her buildings."""
@@ -546,6 +559,8 @@ class Council:
         self.sally = None  # the tile her shooters have gone out to (_sally)
         self.lookouts = lookout.Lookouts()  # her assassins at home: where each of them waits
         self.scouts = lookout.Lookouts(1)  # and her slaves without a raid
+        self.ring = {}  # shooter at home -> his tile in the ring around her keep (_ring)
+        self.ring_tiles, self.ringed = [], None  # its tiles, and (how many, their reach, when) they were looked for
         self.diggers = set()  # her slaves at the moat (_dig)
         self.defending = set()  # her slaves who go at an enemy at home (_tasks)
         self.by_lord = (
@@ -614,6 +629,9 @@ class Council:
         rest = [nr for nr in rest if nr not in self.by_lord]
         plan.append((rest, self._order(s, "guard", "guard", gather, "guard_home", s["me"])))
         on_keep = [nr for nr in ranged if nr not in used]
+        for tile, men in self._pairs(self._ring(s, on_keep)):
+            plan.append((men, self._order(s, "guard", "move", tile, "rings_home", s["me"])))
+        on_keep = [nr for nr in on_keep if nr not in self.ring]
         plan.append((on_keep, self._order(s, "guard", "guard", s["home"], "guard_home", s["me"])))
         digging = self._part("moat", self._dig, s)
         plan += striking + self._part("raid", self._raid, self.without_diggers(s)) + digging
@@ -641,11 +659,27 @@ class Council:
         out = {nr for outing in self.outings for nr in outing["units"]}
         return {*self.lookouts.at, *self.scouts.at, *out, *(self.hunt or {}).get("units", ())}
 
+    def _ring(self, s, men):
+        """{shooter: his tile} for her shooters at home who have nothing else to do: around her keep (ring). {}: they stay on it, for
+        somebody is on his way there, or she does not know the ground yet (`s["ground"]`, her starter's: for each tile the one
+        beside it where a man can stand and get to, or None). No tile that an enemy shooter reaches, nor the way to it."""
+        ground = s.get("ground")
+        if not men or ground is None or self._comes(s):
+            self.ring = {}
+            return self.ring
+        now = len(men), s.get("reach", 0)
+        if self.ringed is None or self.ringed[:2] != now or not 0 <= s["tick"] - self.ringed[2] < lookout.ANEW:
+            self.ringed = *now, s["tick"]
+            self.ring_tiles = [tile for tile in ground(ring(s["home"], *now)) if tile is not None]
+        shooters = s.get("shooters", ())
+        safe = [t for t in self.ring_tiles if not watch.exposed(s["home"], t, shooters)[0]]
+        self.ring = lookout.share(safe, men, s["positions"], self.ring)
+        return self.ring
+
     def _stalked(self, s):
-        """Whether somebody unseen can be at her farms: only where an enemy can have assassins (guard.can_come) are they worth a
-        look - anybody else shows on the whole map -, and only while no army is on its way to her keep. In probe 36 of 27.12.2026
-        two Snakes, who never have any, were kept an eye on by 18 of her 20 men, 25 to 40 tiles from her keep."""
-        return guard.can_come(s)[0] is not None and not self._comes(s)
+        """Whether those who wait do so out at her farms: they are there for whoever comes to them, of whatever kind, and see who is
+        hidden - while no army is on its way to her keep. Until 29.12.2026 only where an enemy can have assassins."""
+        return not self._comes(s)
 
     @staticmethod
     def _pairs(at):

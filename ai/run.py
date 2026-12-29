@@ -1892,6 +1892,18 @@ class Player:
 
         picture["scene"] = scene
 
+        def ground(tiles):
+            """For each tile the one where a shooter of hers can stand who walks there from her keep, None when he cannot."""
+            road, team = self.roads.map, {self.slot, *picture["allies"]}
+            on_map = roads.ways.on_map
+            stand = [road.footing(t, self.home, army.ARAB_ARCHER) if on_map(t) else None for t in tiles]
+            start = road.footing(army.beside(self.home), self.home, army.ARAB_ARCHER)
+            goals = {t for t in stand if t is not None}
+            found = road.ways(army.ARAB_ARCHER, start, goals, team=team) if goals else {}
+            return [t if t is not None and found[t] is not None else None for t in stand]
+
+        picture["ground"] = ground
+
     def divide(self, view, picture):
         """Once a match, before she builds anything: how the ground around her keep is divided (ai/brain/ground.py) -
         where her stockpile, her granary and her living quarter go. Only while nothing of hers works from her
@@ -3894,6 +3906,14 @@ class Player:
                         "kann" if len(his) == 1 else "können zusammen",
                         number,
                     )
+                )
+            return
+        if because["reason"] == "rings_home":
+            if self.once_for("ring", True):
+                self.say(
+                    "Takt %d: %d Schützen stellen sich im Ring um den Bergfried auf, damit sie fremde Meuchelmörder früher "
+                    "sieht. Kommt jemand auf den Bergfried zu, gehen sie wieder hinauf."
+                    % (tick, len(self.council.ring))
                 )
             return
         if because["reason"] == "watches_farms":

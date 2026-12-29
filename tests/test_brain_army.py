@@ -5,6 +5,7 @@ The pictures come from the real ai/brain/situation.py, so the two files are test
 
 import functools
 import importlib.util
+import math
 import types
 from pathlib import Path
 
@@ -776,6 +777,8 @@ def every_kind_of_order():
     yield from hunting()
     # her slaves at the moat of her ring
     yield from army.Council().decide(dict(picture(others=slaves()), moat=moat(6)))
+    # her shooters in a ring around her keep
+    yield from army.Council().decide(ringed())
     # and those who open the castle of an enemy for her assassins
     yield from behind_slaves()[1]
 
@@ -2715,13 +2718,13 @@ def test_who_waits_far_out_at_her_farms_counts_as_at_home_and_goes_at_who_comes_
     assert sent["units"] == pair and council.afield() == {*pair}
 
 
-def test_nobody_waits_at_her_farms_for_who_never_comes_unseen():
-    # probe 36 of 27.12.2026: 18 of her 20 men stood there against two Snakes, who have no assassins, instead of at her keep
+def test_who_waits_stands_out_at_her_farms_against_whoever_may_come():
+    # whether an enemy can have assassins does not matter: slaves, fighters and siege engines come to her farms, too
     none = {NEAREST: army.strike.aims.Unseen(0, 0, 0)}
     for unseen in (none, {}):
         seen = with_farms(picture(others=assassins() + slaves()), houses={}, his_assassins=unseen)
         orders = army.Council().decide(seen)
-        assert orders and not any(o["because"]["reason"] == "watches_farms" for o in orders)
+        assert any(o["because"]["reason"] == "watches_farms" for o in orders)
 
 
 def test_slaves_without_a_raid_wait_one_by_one_at_the_farms_no_pair_sees():
@@ -3122,3 +3125,62 @@ def test_a_new_shooter_hears_his_first_order_as_a_click_until_the_game_counts_hi
     )
     assert [] in looks, "but not at every look"
     assert [look(EARLY + 100 + 10 * n, []) for n in range(5)] == [[]] * 5
+
+
+# --- her shooters at home stand in a ring around her keep (29.12.2026, backlog #400) ---
+
+
+@pytest.mark.parametrize("number", [2, 3, 4, 8, 14])
+def test_nobody_passes_unseen_between_two_of_the_ring_and_each_reaches_all_of_it(number):
+    tiles = army.ring(HOME, number, 54)
+    assert len(set(tiles)) == number
+    sees = situation.ASSASSIN_SEEN
+    for one, other in zip(tiles, tiles[1:] + tiles[:1], strict=True):
+        assert math.dist(one, other) <= 2 * sees + 1.5  # tiles are whole numbers
+    assert max(math.dist(a, b) for a in tiles for b in tiles) <= 54 + 1.5
+    # as far out as that allows
+    out = math.dist(tiles[0], HOME)
+    assert out == pytest.approx(min(sees / math.sin(math.pi / number), 27), abs=1)
+    assert army.ring(HOME, 1, 54) == []
+
+
+def ringed(archers=8, **more):
+    units = [unit(901 + n, HERS, ARCHER, HOME) for n in range(len(ARCHERS), archers)]
+    return dict(picture((), others=units, **more), ground=list)
+
+
+def in_ring(orders):
+    return {
+        nr: o["to"] for o in orders if o["because"]["reason"] == "rings_home" for nr in o["units"]
+    }
+
+
+def test_her_shooters_at_home_stand_in_a_ring_and_go_back_onto_the_keep_when_somebody_comes():
+    council = army.Council()
+    seen = ringed()
+    ranged = seen["army"]["ranged"]
+    posts = in_ring(council.decide(seen))
+    assert sorted(posts) == ranged and set(posts.values()) == set(
+        army.ring(HOME, len(ranged), seen["reach"])
+    )
+    host = [unit(700 + i, NEAREST, SWORDSMAN, off(HOME, 30 + i % 5)) for i in range(20)]
+    units = [unit(nr, HERS, ARCHER, posts[nr]) for nr in posts if nr not in ARCHERS]
+    comes = dict(picture((), others=[*units, *host], tick=EARLY + 40), ground=list)
+    orders = council.decide(comes)
+    assert ("guard", ranged, HOME) in short(orders) and council.ring == {}
+
+
+def test_a_place_in_the_ring_an_enemy_shooter_reaches_or_nobody_gets_to_stays_empty():
+    first = army.ring(HOME, 8, 54)[0]
+    blocked = dict(ringed(), ground=lambda tiles: [None if t == first else t for t in tiles])
+    posts = in_ring(army.Council().decide(blocked))
+    assert first not in posts.values() and sorted(posts) == blocked["army"]["ranged"]
+    out = tuple(HOME[a] + 3 * (first[a] - HOME[a]) for a in (0, 1))
+    shot_at = ringed()
+    shot_at["shooters"] = [(out, 54)]
+    posts = in_ring(army.Council().decide(shot_at))
+    assert first not in posts.values() and posts
+    # without the ground, or nowhere to stand: on her keep
+    for ground in (None, lambda tiles: [None] * len(tiles)):
+        orders = army.Council().decide(dict(ringed(), ground=ground))
+        assert in_ring(orders) == {} and ("guard", shot_at["army"]["ranged"], HOME) in short(orders)
