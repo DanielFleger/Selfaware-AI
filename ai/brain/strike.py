@@ -992,6 +992,12 @@ class Strikes:
                 other.prey |= squad.prey
                 other.party |= squad.party
                 other.next, other.poor = min(other.next, s["tick"] + RESTS), False
+                if other.wave is None or (other.wave == "works" and squad.wave == "gathers"):
+                    # Their wave goes on in the squad they come to. Until 29.12.2026 it was lost where that one had none: in a match
+                    # of that day four men stood beside the barracks and three other houses for up to 560 ticks, and nobody ever
+                    # told them to begin (belege/2026-12-29_partie-2243)
+                    other.wave, other.tree, other.hunts = squad.wave, squad.tree, squad.hunts
+                    other.limit, other.rate = squad.limit, squad.rate
                 self.squads.remove(squad)
 
     def _look(self, s):

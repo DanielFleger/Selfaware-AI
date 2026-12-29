@@ -4847,3 +4847,31 @@ def test_to_keep_them_is_never_worse_than_to_begin_anew_without_them(gold, chanc
     strikes._anew = lambda _s, _enemy, men=0.0: stronger if men else 1000.0
     troop = [(0, strike.FULL)] * 10
     assert strikes._pays(s, HIS, (gold, chance, 9.0, 500.0), troop) is pays
+
+
+@pytest.mark.parametrize("others", ["wait", "work"])
+def test_who_was_sent_at_a_house_goes_at_it_though_others_have_come_to_the_castle_before_him(
+    others,
+):
+    men = ring(1, OUT, 201)
+    strikes = squad_at_work(men)
+    strikes.decide(picture(men))
+    sent = strikes.squads[0]
+    assert sent.wave == "gathers" and strikes.goal[201][0] == "house"
+    before = strike.Squad([101, 102], HIS, [OUT], LATE - 200, inside=True)
+    before.wave = "works" if others == "work" else None
+    strikes.squads.insert(0, before)
+    men = {**ring(2, OUT), 201: strikes.path[201][-1]}
+    orders = strikes.decide(picture(men, tick=LATE + 32))
+    assert strikes.squads == [before] and sorted(before.units) == [101, 102, 201]
+    assert strikes.entry.get(201, [0, 0, LATE])[2] is not None, "he is told to begin"
+    assert strikes.goal[201][0] == "house" and orders
+
+
+def test_those_who_are_at_his_lord_go_on_with_that_when_others_come():
+    strikes, s = strike.Strikes(), picture(ring(2, OUT) | ring(1, OUT, 201))
+    at_him, sent = (strike.Squad([nr], HIS, [OUT], LATE, inside=True) for nr in (101, 201))
+    at_him.storm, at_him.wave, sent.wave = object(), "storms", "gathers"
+    strikes.squads = [sent, at_him]
+    strikes._join(s)
+    assert strikes.squads == [at_him] and at_him.wave == "storms"
