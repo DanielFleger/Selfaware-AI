@@ -1149,7 +1149,11 @@ class Strikes:
         """Whether he falls sooner when these go at him than when they are kept for a stronger storm. `kept`: when only so many of them can
         be: the men of another place have gone in already."""
         men = sum(left for _, left in (troop if kept is None else kept)) / FULL
-        return self._over(s, enemy, reckoned, troop, begins) < self._anew(s, enemy, men)
+        # To keep them is never worse than to begin anew without them. _anew alone does not know that: with these men there it asks for
+        # a stronger storm, and where she has reckoned none, or only a far one, to lose them seemed sooner than to keep them. In a
+        # match of 29.12.2026 five of seven storms began with no chance at all (belege/2026-12-29_partie-mauer)
+        kept_for = min(self._anew(s, enemy, men), self._anew(s, enemy))
+        return self._over(s, enemy, reckoned, troop, begins) < kept_for
 
     def _elsewhere(self, s, units, enemy):
         """(The gold for a tick, the aims.Aim) of what brings most for these men at any other enemy from where they are; (0, None) when

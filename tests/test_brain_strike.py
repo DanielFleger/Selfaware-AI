@@ -4828,3 +4828,22 @@ def test_while_they_gather_for_a_wave_she_goes_on_weighing_a_storm():
     s = dict(foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD}, tick=LATE + strike.WAVES)
     strikes.decide(picture(men, **s))
     assert [enemy for enemy, _thought in strikes.thoughts] == [HIS]
+
+
+@pytest.mark.parametrize(
+    ("gold", "chance", "stronger", "pays"),
+    [
+        (-600.0, 0.0, math.inf, False),  # nobody stronger is to come, and it is hopeless
+        (-600.0, 0.0, 9000.0, False),  # one is to come, but not for long
+        (1600.0, 0.4, math.inf, False),  # 500 ticks for four in ten of the 1,000 she saves
+        (1600.0, 0.6, math.inf, True),
+        (-600.0, 0.6, math.inf, True),  # dear, but he falls sooner so
+        (1600.0, 0.4, 100.0, False),  # a stronger one brings him down sooner
+        (1600.0, 1.0, 5000.0, True),
+    ],
+)
+def test_to_keep_them_is_never_worse_than_to_begin_anew_without_them(gold, chance, stronger, pays):
+    strikes, s = strike.Strikes(), picture(ring(10, OUT), foes=BESIDE_HIM)
+    strikes._anew = lambda _s, _enemy, men=0.0: stronger if men else 1000.0
+    troop = [(0, strike.FULL)] * 10
+    assert strikes._pays(s, HIS, (gold, chance, 9.0, 500.0), troop) is pays
