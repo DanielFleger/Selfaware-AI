@@ -3908,6 +3908,13 @@ class Player:
                     )
                 )
             return
+        if because["reason"] == "covers_strike":
+            if self.once_for("cover", (because["place"], self.council.escort.plan and self.council.escort.plan.foe)):
+                self.say(
+                    "Takt %d: %d Schützen gehen mit gegen Platz %d: Sie schießen seine Schützen neben den Gebäuden ab, bevor "
+                    "ihre Meuchelmörder dort hineingehen." % (tick, len(self.council.escort.out), because["place"])
+                )
+            return
         if because["reason"] == "rings_home":
             if self.once_for("ring", True):
                 self.say(

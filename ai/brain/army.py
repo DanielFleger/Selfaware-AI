@@ -92,6 +92,7 @@ def _beside(name):
 
 
 battle = _beside("battle")
+escort = _beside("escort")
 guard = _beside("guard")
 lookout = _beside("lookout")
 raid = _beside("raid")
@@ -176,6 +177,7 @@ REASONS = (
     "guards_lord",  # the swordsmen beside her lord (guard.py)
     "gather_for_strike",  # her assassins at home, and slaves who go with them: they wait for the others the next strike takes
     "watches_farms",  # her assassins and slaves at home: they wait at her farms and workplaces (lookout.py)
+    "covers_strike",  # her shooters at those of his who would hit her assassins at their work (escort.py)
     "rings_home",  # her shooters at home stand in a ring around her keep (ring)
     "sets_out",  # men who have to be sent at a house before they are told to walk (_sent_out)
     "raid_gathers",  # her slaves on the way to the tile before his castle where they wait for each other
@@ -598,6 +600,7 @@ class Council:
         # her men out at her houses, for assassins nobody sees: {"units": [...], "tile": where, "enemy": whose} (_hunt)
         self.hunt = None
         self.sally = None  # the tile her shooters have gone out to (_sally)
+        self.escort = escort.Escort()  # her shooters who go along with a strike
         self.lookouts = lookout.Lookouts()  # her assassins at home: where each of them waits
         self.scouts = lookout.Lookouts(1)  # and her slaves without a raid
         self.ring = {}  # shooter at home -> his tile in the ring around her keep (_ring)
@@ -670,6 +673,8 @@ class Council:
         rest = [nr for nr in rest if nr not in self.by_lord]
         plan.append((rest, self._order(s, "guard", "guard", gather, "guard_home", s["me"])))
         on_keep = [nr for nr in ranged if nr not in used]
+        plan += self._part("strike", lambda seen: self._cover(seen, on_keep), s)
+        on_keep = [nr for nr in on_keep if nr not in self.escort.out]
         for tile, men in self._pairs(self._ring(s, on_keep)):
             plan.append((men, self._order(s, "guard", "move", tile, "rings_home", s["me"])))
         on_keep = [nr for nr in on_keep if nr not in self.ring]
@@ -1398,6 +1403,32 @@ class Council:
         what). Those of the slaves who are done with it stand in the middle of his castle: they go on as a raid does."""
         told = self.strikes.decide(dict(s, unreachable=self.out_of_reach, held_at_home=self.held))
         self.raids.out.update(self.strikes.freed)
+        return [
+            (units, self._order(s, "strike", verb, aim, reason, enemy))
+            for units, verb, aim, reason, enemy in told
+        ]
+
+    def _cover(self, s, men):
+        """Her shooters who go along with her assassins: [(they, their order)] (escort.py). Nobody goes while somebody is on his way to
+        her keep or stands there."""
+        strikes, scene = self.strikes, s.get("scene")
+        found = {}
+
+        def prey(enemy):
+            if enemy not in found:
+                found[enemy] = strikes._prey(s, scene(), enemy)
+            return found[enemy]
+
+        def holds(units):
+            home_kinds = collections.Counter(s.get("home_kinds"))
+            home_kinds -= collections.Counter(
+                s["kinds"].get(nr) for nr in units if distance(s["positions"][nr], s["home"]) <= HOME_RADIUS
+            )
+            return not battle.outmatched_at_home(dict(s, home_kinds=home_kinds), (), FIGHT)
+
+        busy = scene is None or self.held or self._comes(s) or s["me"] in s["threats"]
+        told = self.escort.decide(s, [] if busy else strikes.squads, prey, men, holds)
+        strikes.covered, strikes.shot_at = self.escort.covers, self.escort.shoots_at
         return [
             (units, self._order(s, "strike", verb, aim, reason, enemy))
             for units, verb, aim, reason, enemy in told

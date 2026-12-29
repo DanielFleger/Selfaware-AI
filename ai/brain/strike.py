@@ -471,6 +471,8 @@ class Strikes:
         # the waves that begin at this picture: (enemy, units, {house number: how many men}, what it brings in gold)
         self.waves = []
         self.hunts = []  # those that begin at this picture: (enemy, units, their hunt.Hunt)
+        self.covered = {}  # enemy -> (in how many ticks, the gold that saves) her shooters have shot his down there (escort.py)
+        self.shot_at = set()  # his soldiers whom her shooters see to: her assassins do not hunt these
         self.thoughts = []  # what she weighed at this picture before a castle: (enemy, Thought)
         # what became of storms at this picture: (enemy, "begins", "breaks_off", "wins" or "fails", units, their Press)
         self.storms = []
@@ -1551,7 +1553,8 @@ class Strikes:
         lord, unit = self._his_lord(s, enemy)
         around, his = (keep, max(FIELD_ROUND, apart(root, keep) + THERE)), {}
         if free and not squad.wave:
-            his = self._prey(s, scene, enemy)
+            found = self._prey(s, scene, enemy)
+            his = {nr: tile for nr, tile in found.items() if nr not in self.shot_at}
             wanted += [scene.strikes_at(tile) for tile in his.values()]
         tree = scene.tree(root, PRICE, wanted, within=around) if not squad.wave else None
         wave_ = (
@@ -1610,6 +1613,9 @@ class Strikes:
         elif hunted and at_them > max(then, by_wave):
             thought.does = "hunt"
             self._go_hunting(s, squad, scene, tree, hunted, free)
+        elif wave_.count and self._covered(enemy, wave_):
+            # her shooters are at those of his who would hit them there: they go in when these are gone
+            thought.does, squad.poor, squad.next = "covered", False, tick + RESTS
         elif wave_.count:
             thought.does = "wave"
             self._go_in(s, squad, scene, tree, wave_, houses, free)
@@ -1617,6 +1623,13 @@ class Strikes:
             squad.poor = then <= 0
             if middle in leave:
                 self.aims.bare[enemy] = tick + AVOIDED  # from afar his houses looked worth it
+
+    def _covered(self, enemy, wave_):
+        """Whether this wave brings more for its time when it waits until her shooters have shot his down (escort.py). It cannot
+        save more than it would have lost."""
+        ticks, saves = self.covered.get(enemy, (0.0, 0.0))
+        saves = min(saves, wave_.lost * GOLD)
+        return saves > 0 and (wave_.gain + saves) / (ticks + wave_.ticks) > wave_.gain / wave_.ticks
 
     def _at_work(self, s, squad, houses):
         """The gold for a tick those of them bring who are at work at his houses."""

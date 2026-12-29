@@ -237,6 +237,7 @@ REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS,
     "guards_lord",
     "gather_for_strike",
     "watches_farms",
+    "covers_strike",
     "rings_home",
     "sets_out",
     "raid_gathers",
@@ -281,6 +282,7 @@ DOES = (  # what her men do after she has weighed it (strike_thinks): ai/brain/s
     "storm",
     "wave",
     "hunt",
+    "covered",
     "leave",
 )
 HOWS = (

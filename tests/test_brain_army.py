@@ -779,6 +779,8 @@ def every_kind_of_order():
     yield from army.Council().decide(dict(picture(others=slaves()), moat=moat(6)))
     # her shooters in a ring around her keep
     yield from army.Council().decide(ringed())
+    # and those who go along with a strike at houses
+    yield from covering()[1]
     # and those who open the castle of an enemy for her assassins
     yield from behind_slaves()[1]
 
@@ -3224,3 +3226,57 @@ def test_whom_she_raises_is_who_takes_the_smallest_part_of_her_gold_and_her_peas
     )
     # nobody is missing beside those who win already
     assert army.cheapest(his, {SWORDSMAN: 30}, 0, 800, 20)[1] == 0
+
+
+# --- her shooters go along with a strike at houses (29.12.2026, escort.py, backlog #400) ---
+
+
+def covering(bowman=ARCHER, at=(225, 185), extra=(), council=None, near=22, **more):
+    """(her council, its orders): her assassins have gathered at a castle, three archers stand beside the house there, and eight
+    shooters of hers stand `at` one tile, half the way to it."""
+    council, there = council or striking(), off(KEEPS[NEAREST], near)
+    x, y = HIS_GRANARY[-1]
+    theirs = [unit(961 + n, NEAREST, bowman, (x + 6, y + n)) for n in range(3)]
+    hers = [unit(901 + n, HERS, ARCHER, at) for n in range(8)]
+    seen = picture((), others=assassins(at=there) + theirs + hers + list(extra), ranged=(), **more)
+    return council, council.decide(dict(with_houses(seen, HIS_GRANARY), ground=list))
+
+
+def test_her_shooters_go_along_with_a_strike_at_the_archer_beside_the_house():
+    council, orders = covering()
+    assert council.trouble == []
+    (order,) = [o for o in orders if o["because"]["reason"] == "covers_strike"]
+    assert (order["mode"], order["verb"], order["because"]["place"]) == ("strike", "move", NEAREST)
+    assert set(order["units"]) == council.escort.out and council.escort.plan.foe in range(961, 964)
+    # the others keep her keep, and nobody hears two orders
+    told = [nr for o in orders for nr in o["units"]]
+    assert len(told) == len(set(told))
+    assert council.strikes.covered == council.escort.covers and NEAREST in council.escort.covers
+
+
+def test_her_shooters_stay_when_nobody_shoots_there_or_it_does_not_pay_or_somebody_comes_at_her():
+    council, orders = covering(bowman=SWORDSMAN)
+    assert council.escort.out == set() and orders
+    # nor when the way is so long that three archers are not worth it
+    assert covering(at=HOME)[0].escort.out == set()
+    council, _ = covering()
+    assert council.escort.out
+    covering(council=council, extra=[raider(702)], tick=EARLY + 30)
+    assert council.escort.out == set()
+
+
+def test_her_assassins_wait_out_of_sight_while_her_shooters_shoot_theirs_down():
+    def does(covered, shot_at=()):
+        council = striking()
+        council.strikes.covered, council.strikes.shot_at = covered, set(shot_at)
+        covering(council=council, near=40)
+        ((_, thought),) = council.strikes.thoughts
+        return thought.does
+
+    # by themselves they hunt the three; whom her shooters see to they leave to these
+    three = range(961, 964)
+    assert does({}) == "hunt" and does({}, three) == "wave"
+    assert does({NEAREST: (10.0, 1000.0)}, three) == "covered"
+    assert does({4: (10.0, 1000.0)}, three) == "wave"  # that is at another castle
+    council, _ = covering()
+    assert council.strikes.shot_at == council.escort.shoots_at == set(three)
