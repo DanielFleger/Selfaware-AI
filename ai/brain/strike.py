@@ -2343,7 +2343,7 @@ class Strikes:
                 those[kinds[other]] = those.get(kinds[other], 0) + 1
             want = 1
             if not set(those) <= set(SHOOTERS) and not squad.storm:
-                want = math.ceil(SURE * battle.needed(those, ASSASSIN, FIGHT))
+                want = math.ceil(SURE * battle.needed(those, ASSASSIN, FIGHT, far=HELP))
             busy = [nr for other in mates for nr in at_him.get(other, ())]
             short = max(want - len(busy), foe not in at_him)
             others = [

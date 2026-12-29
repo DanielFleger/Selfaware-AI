@@ -235,7 +235,7 @@ def here(s, nr):
     return nr in s.get("posted", ()) or distance(s["positions"][nr], s["home"]) <= HOME_RADIUS
 
 
-def fewest(s, free, his):
+def fewest(s, free, his, far=None):
     """As many of `free`, in that order, as lose least against these fighters of his, and of those the fewest: of the plans in
     which the aim falls the one with the fewest losses of her own (Daniel 24.11.2026) - counted in what the fallen have cost
     her (aims.SOLDIER). None when no squad wins; a fight nobody of hers outlives is not won.
@@ -245,7 +245,7 @@ def fewest(s, free, his):
     kinds, best, least = s["kinds"], None, math.inf
     for number in range(1, len(free) + 1):
         mine = collections.Counter(kinds.get(nr) for nr in free[:number])
-        left, theirs = battle.fight(mine, his, FIGHT)
+        left, theirs = battle.fight(mine, his, FIGHT, far)
         if theirs or not left:
             continue
         fallen = sum(
@@ -285,6 +285,41 @@ def swordsmen_at_home(s):
     return sorted(near, key=lambda nr: (distance(positions[nr], middle), nr))
 
 
+@functools.lru_cache(maxsize=2048)
+def _winning(his, beside, kind):
+    return battle.needed(dict(his), kind, FIGHT, beside=dict(beside))
+
+
+def cheapest(his, beside, least, gold, peasants):
+    """(whom she raises against these fighters, how many): of all kinds she can have at the post those who win beside `beside`, `least`
+    of them at any rate, for the smallest part of what she has. A man takes gold and a peasant, and what she has less of counts: by
+    gold alone it would be slaves every time, and nobody would be left to work. What each kind is good for the reckoning of a fight
+    says."""
+
+    def told(kinds):
+        return tuple(sorted((kind, n) for kind, n in kinds.items() if n > 0))
+
+    his, beside, found = told(his), told(beside), []
+    for kind, price in PRICE.items():
+        number = max(0, least, _winning(his, beside, kind))
+        part = max(number * price / max(1, gold), number / max(1, peasants))
+        found.append((number >= battle.MOST, part, number * price, kind, number))
+    *_, kind, number = min(found)
+    return kind, number
+
+
+def there(s):
+    """{kind: how many} of her men who can meet somebody at her keep or her farms, those on their way to her post among them."""
+    kinds, positions = s.get("kinds") or {}, s.get("positions") or {}
+    coming = {k: n for k, n in (s.get("coming") or {}).items() if k in PRICE}
+    if not kinds or s.get("home") is None:
+        shooters = s.get("home_kinds") or {ARAB_ARCHER: len(s["army"]["ranged"])}
+        found = collections.Counter({ARAB_SWORDSMAN: at_home(s)}) + collections.Counter(shooters)
+    else:
+        found = collections.Counter(k for nr, k in kinds.items() if nr in positions and here(s, nr))
+    return found + collections.Counter(coming)
+
+
 def needs(s):
     """What she needs fighters for, the most urgent first: [{"purpose", "unit_type", "missing", "size", "against"}], and for a
     strike "what" - his "lord", his "houses" or, for the slaves who open his castle, his "moat". `s` is the picture with the
@@ -302,7 +337,9 @@ def needs(s):
         found.append(dict(entry, missing=missing, against=against, **more))
 
     coming = s.get("coming", {})
-    guard = at_home(s) + coming.get(ARAB_SWORDSMAN, 0)
+    mine = there(s)
+    ranged = sum(n for kind, n in mine.items() if kind in FIGHT["shots"])
+    guard = mine.total() - ranged
     # enemy -> kinds of those at her houses who are not on their way to her keep: her shooters there do not reach them. They are
     # reckoned on their own, and of those who come at her (situation: "comes") the others are left
     out, both = {}, {}
@@ -310,31 +347,35 @@ def needs(s):
         if band["heads_for"] is None or band["heads_for"] != s.get("me"):
             for told in (out, both) if band.get("comes") else (out,):
                 told.setdefault(band["owner"], collections.Counter()).update(band["kinds"])
-    wanted = []  # (how many are missing, size, against)
+    wanted = []  # (what they cost, whom, how many, against)
     # his fighters who come at her (situation: comes_at_her); a picture that does not tell, all he has in the field
     kinds_of = s.get("approaching_kinds", s.get("field_kinds", {}))
     heads_of = s.get("approaching", s.get("field", {}))
-    for place in s["enemies"]:
-        kinds = collections.Counter(kinds_of.get(place)) - both.get(place, collections.Counter())
-        if kinds:
-            # the fewest swordsmen that win against his army at her keep, beside her shooters
-            size = battle.needed(kinds, ARAB_SWORDSMAN, FIGHT, beside=s.get("home_kinds"))
-        else:
-            size = 0
-        # and a man for each whom none of her shooters is left for: whoever wins but comes to them one after the other lets the
-        # others burn and tear down meanwhile
-        heads = heads_of.get(place, 0) - both.get(place, collections.Counter()).total()
-        size = max(size, heads - len(s["army"]["ranged"]))
-        if place in out:
-            size += max(swordsmen_against(out[place]), out[place].total())
-        wanted.append((size - guard, size, -place))
+    nobody = collections.Counter()
+    against = []  # (enemy, his kinds, who of hers fights them, how many more of hers at least)
+    front = collections.Counter({kind: n for kind, n in mine.items() if kind not in FIGHT["shots"]})
     unseen = hunted(s)
-    if unseen:
-        number = swordsmen_against({ASSASSIN: unseen[2]})
-        wanted.append((number - guard, number, -unseen[1]))
-    missing, size, place = max(wanted, default=(0, 0, 0))
+    for place in s["enemies"]:
+        away = out.get(place, nobody)
+        if unseen and unseen[1] == place:
+            away = away + collections.Counter({ASSASSIN: unseen[2]})
+        comers = collections.Counter(kinds_of.get(place)) - both.get(place, nobody)
+        # a man for each whom none of her shooters is left for: whoever wins but comes to them one after the other lets the others
+        # burn and tear down meanwhile. Those at her houses her shooters at the keep do not reach
+        heads = max(0, heads_of.get(place, 0) - both.get(place, nobody).total() - ranged) + away.total()
+        # those at her houses are reckoned on their own: her shooters at the keep are no help against them
+        against += [(place, comers, mine, heads - guard)] if comers or not away else []
+        against += [(place, away, front, heads - guard)] if away else []
+    for place, kinds, beside, least in against:
+        if not kinds and least > 0:  # of whom she knows only how many they are: a swordsman for each
+            wanted.append((least * PRICE[ARAB_SWORDSMAN], least, ARAB_SWORDSMAN, -place))
+        elif kinds:
+            has = s.get("gold", 0) - GOLD_RESERVE, s.get("idle_peasants", 0)
+            kind, number = cheapest(kinds, beside, least, *has)
+            wanted.append((number * PRICE[kind], number, kind, -place))
+    _, missing, kind, place = max(wanted, default=(0, 0, None, 0))
     if missing > 0:
-        need("defence", ARAB_SWORDSMAN, size, missing, -place)
+        need("defence", kind, missing + mine[kind], missing, -place)
     beside_him = s.get("lord_guard")  # guard.wanted
     if beside_him:
         enemy, _, men = beside_him
@@ -1009,7 +1050,9 @@ class Council:
             stay = [nr for nr in free if nr in at_it and nr not in gone]
             near = [nr for nr in free if nr not in at_it and nr not in gone]
             near.sort(key=lambda nr, to=band["centre"]: (math.dist(positions[nr], to), nr))
-            squad = self._enough(s, stay, near, joined, unhurt=band["heads_for"] == s["me"])
+            first = (stay or near)[:1]
+            far = min((distance(positions[nr], at) for nr in first for at in band["tiles"].values()), default=None)
+            squad = self._enough(s, stay, near, joined, band["heads_for"] == s["me"], far)
             if not squad or any(not harder(joined, his) for his in marching.values()):
                 continue
             more = [nr for nr in [*stay, *near] if nr not in squad]
@@ -1078,17 +1121,20 @@ class Council:
         )
 
     @staticmethod
-    def _enough(s, men, free, his, unhurt=False):
+    def _enough(s, men, free, his, unhurt=False, far=None):
         """`men` and as many of `free`, in that order, as win against these fighters of his by the reckoning of a fight - with
-        `unhurt`: as win and lose nobody. None when not even all of them do."""
+        `unhurt`: as win and lose nobody hand to hand. What his shooters take from them on their way does not count there: they shoot
+        at those who wait at home as well, and a few crossbowmen kept 53 of her men at home (replay of a match of 29.12.2026). None
+        when not even all of them do."""
         if not battle.fight({}, his, FIGHT)[1]:
             return sorted(men)  # nobody who fights
 
         def do(number):
             squad = [*men, *free[:number]]
             mine = collections.Counter(s["kinds"].get(nr) for nr in squad)
-            left, theirs = battle.fight(mine, his, FIGHT)
-            return not theirs and sum(left.values()) >= (len(squad) if unhurt else 1)
+            if not battle.wins(mine, his, FIGHT, far):
+                return False
+            return not unhurt or sum(battle.fight(mine, his, FIGHT, 0)[0].values()) >= len(squad)
 
         number = bisect.bisect_left(range(len(free) + 1), True, key=do)
         return sorted([*men, *free[:number]]) if number <= len(free) else None
@@ -1234,8 +1280,8 @@ class Council:
         Enemies her men cannot get at count here all the same: they can get at him. A band that only marches in her
         direction from far away does not: on that day 8 pikemen 113 tiles off made two mounted archers a threat to him.
         True while the picture does not tell her men's kinds: then she cannot reckon it.
-        What this does not know: how much health her lord has left (the reckoning takes him whole), and arrows - a
-        shooter counts as the melee fighter he is. How narrowly he may win before it counts as a threat is not decided."""
+        What this does not know: how much health her lord has left (the reckoning takes him whole). How narrowly he may win
+        before it counts as a threat is not decided."""
         kinds, positions, home = s.get("kinds"), s["positions"], s["home"]
         if not kinds:
             return True
@@ -1249,7 +1295,9 @@ class Council:
         staying = collections.Counter(kinds[nr] for nr in near if nr in kinds)
         staying[LORD] += 1
         theirs = collections.Counter(his.values())
-        return bool(battle.fight({}, theirs, FIGHT)[1]) and not battle.wins(staying, theirs, FIGHT)
+        at = s.get("hostile", {})
+        far = min((distance(at[nr], home) for nr in his if nr in at), default=None)
+        return battle.falls(staying, theirs, FIGHT, far)
 
     def _answer(self, s, at_home, found):
         """Her men against enemies at her keep who do not threaten her lord: [(units, order)], or [] when not every one of them
@@ -1271,7 +1319,9 @@ class Council:
             def first(nr, foe=foe):
                 return before.get(nr) != foe, distance(positions[nr], there[foe]), nr
 
-            squad = fewest(s, sorted(free, key=first) + sorted(guards, key=first), {kind[foe]: 1})
+            men = sorted(free, key=first) + sorted(guards, key=first)
+            far = distance(positions[men[0]], there[foe]) if men else None
+            squad = fewest(s, men, {kind[foe]: 1}, far)
             if squad is None:
                 return []
             free = [nr for nr in free if nr not in squad]
@@ -1302,7 +1352,9 @@ class Council:
             his = {}
             for foe in found:
                 his[foe["type"]] = his.get(foe["type"], 0) + 1
-            return battle.needed(his, ARAB_SWORDSMAN, FIGHT, beside=beside_him[place])
+            keep = s["keeps"][place]
+            far = min(distance((foe["x"], foe["y"]), keep) for foe in found)
+            return battle.needed(his, ARAB_SWORDSMAN, FIGHT, beside=beside_him[place], far=far)
 
         short = {place: lacking(place, found) for place, found in threats.items()}
         short = {place: number for place, number in short.items() if number > 0}

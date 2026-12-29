@@ -4590,17 +4590,20 @@ def test_with_her_guard_complete_and_nothing_to_go_at_she_recruits_nobody_and_ke
 
 def test_swordsmen_are_recruited_against_the_army_that_comes_and_her_line_says_so():
     p, said, notes, bridge, world, locked = seated()
-    units = archers(run.army.GUARD_SIZE) + his_army()
+    units = archers(run.army.GUARD_SIZE) + his_army(40)
     p.step(scene(3, world, units, gold=5000, peasants=10, buildings=POST))
-    assert bridge.recruits() == [SWORDSMAN] * run.army.WAVE
     told = orders(notes, "recruit")[0]
     because = told["because"]
     assert (told["purpose"], because["against"]) == ("defence", 1)
-    assert because["missing"] == because["size"] >= run.army.WAVE
+    # of all she can have at the post those who win beside her guard for the least of what she has
+    guard = {ARCHER: run.army.GUARD_SIZE}
+    kind, number = run.army.cheapest({MONK: 40}, guard, 32, 5000 - run.army.GOLD_RESERVE, 10)
+    assert (told["unit_type"], because["missing"]) == (kind, number) and number > 0
+    assert set(bridge.recruits()) == {kind} and len(bridge.recruits()) <= run.army.WAVE
     assert (
-        "Takt 3: wirbt %d arabische Schwertkämpfer an. Zweck: Abwehr gegen Platz 1 (sein Heer auf dem Weg zu ihr oder "
+        "Takt 3: wirbt %d %s an. Zweck: Abwehr gegen Platz 1 (sein Heer auf dem Weg zu ihr oder "
         "seine Brandstifter an ihren Gebäuden) (es fehlen %d von %d). Gold 5000, freie Bauern 10."
-        % (run.army.WAVE, because["missing"], because["size"])
+        % (len(bridge.recruits()), run.RECRUITS[kind], because["missing"], because["size"])
     ) in said
 
 
@@ -8488,8 +8491,8 @@ def test_when_an_army_comes_and_her_gold_is_short_she_sells_what_lies_in_her_sto
     p, said, notes, bridge, world, locked = seated()
     p.keep[W.STONE] = 40  # the stone of her wall, which she keeps at other times
     castle = {"buildings": dict(MARKET, **POST), "peasants": 5, "wares": {W.STONE: 40}}
-    # twelve of his men, nearer to her keep than to any other: an army that comes at her
-    army_ = [(400 + i, 1, MONK, HOME[0] + 60 + i, HOME[1]) for i in range(12)]
+    # forty of his men, nearer to her keep than to any other: an army that comes at her
+    army_ = [(400 + i, 1, MONK, HOME[0] + 60 + i % 12, HOME[1]) for i in range(40)]
     p.step(scene(3, world, guard, gold=run.army.GOLD_RESERVE + 50, **castle))
     assert bridge.sales() == []  # no army: the stone of her wall stays
     p.step(scene(4, world, guard + army_, gold=run.army.GOLD_RESERVE + 50, **castle))
@@ -8805,7 +8808,7 @@ def test_slaves_with_torches_are_no_army_and_she_sells_nothing_she_keeps_for_the
 
 def test_she_sells_in_need_only_while_her_gold_beyond_her_reserve_does_not_pay_the_men():
     guard = archers(run.army.GUARD_SIZE)
-    army_ = [(400 + i, 1, MONK, HOME[0] + 60 + i, HOME[1]) for i in range(12)]
+    army_ = [(400 + i, 1, MONK, HOME[0] + 60 + i % 12, HOME[1]) for i in range(40)]
     castle = {"buildings": dict(MARKET, **POST), "peasants": 0, "wares": {W.STONE: 40}}
     p, said, notes, bridge, world, locked = seated()
     p.keep[W.STONE] = 40

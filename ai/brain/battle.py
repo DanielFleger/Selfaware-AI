@@ -11,22 +11,39 @@ stand in ai/catalog/fight.json (from the game's exe). So a fight is reckoned as 
 reach somebody: every tick every unit strikes, a side's strikes fall on the other side's kinds as their numbers
 stand, and the units of a kind fall one after the other.
 
-What this leaves out, and what therefore is not known from it: arrows (a shooter counts as the melee fighter he is),
-walls, who reaches whom, and the keep a lord stands on. Held against fights in the game on 25.12.2026: in team
+Shooters shoot (since 29.12.2026): from as far as they reach while the others walk at them, and on over the heads of those who
+stand before them. What a shot takes off each kind stands in the same file, how often it hits was measured (volley.py). Only
+when nobody of theirs stands before them any more does somebody get at them, and then they fight hand to hand.
+
+What this leaves out, and what therefore is not known from it: walls, who reaches whom, and the keep a lord stands on. Held against fights in the game on 25.12.2026: in team
 probe 23, on open ground, 15 swordsmen against 10 left 12 (reckoned 11), 20 against 10 left 18 (17), 10 against 20
 Arabian archers left 7 (8); in team probe 24, 24 swordsmen at a castle with 24 swordsmen, 9 archers and its lord
 all fell and left the defender 14 swordsmen (reckoned 15) - and all 9 archers on the keep, of whom the reckoning
 had 5 fall. Not measured: a lord alone, walls, other kinds.
 """
 
+import importlib.util
 import json
 import math
 import os
+
+
+def _beside(name):
+    """A module that lies beside this file, loaded by its path as her starter loads this one."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
+    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+volley = _beside("volley")
 
 STEP = 10  # source: own choice SAI 25.12.2026 - so many game ticks are reckoned in one go; it changes how fine the
 # reckoning is, not what the game does
 MOST = 500  # source: own choice SAI 25.12.2026 - the most units of one kind the reckoning asks about; no castle of
 # the probe matches held a tenth of that
+HIDDEN = {73: 20}  # source: ai/brain/situation.py ASSASSIN_SEEN - from farther away nobody shoots at an assassin: he does not show
 LONGEST = 20000  # source: own choice SAI 25.12.2026 - game ticks after which a fight that nobody wins is left as it is
 LORD = 55  # source: src/selfaware/execution/lordschutz.py, type 55
 AT_HOME = 40  # source: ai/brain/situation.py THREAT_RADIUS - what stands that near a keep stands at that keep
@@ -58,31 +75,74 @@ def numbers(path=None):
         name: {int(player): number for player, number in read[name].items()}
         for name in ("lords", "assassins")
     }
-    return {"health": health, "melee": melee, **by_player}
+    tell = {name: {int(kind): n for kind, n in read[name].items()} for name in ("reach", "pace")}
+    shots = {int(by): {int(kind): n for kind, n in row.items()} for by, row in read["shots"].items()}
+    return {"health": health, "melee": melee, "shots": shots, **tell, **by_player}
 
 
-def fight(mine, his, table):
+def fight(mine, his, table, far=None):
     """Who is left when the two fight it out: ({kind: number} of mine, {kind: number} of his). Kinds the table does
-    not hold take no part. The same few fights are asked about at every look, some hundred times: they are remembered. In probe 37 of
+    not hold take no part. `far`: how many tiles they stand apart now; None: farther than anybody shoots.
+    The same few fights are asked about at every look, some hundred times: they are remembered. In probe 37 of
     27.12.2026 they took 4 of 59 seconds (DD-Berichte/SAI/belege/2026-12-25_eroeffnung/probe/probe37_stichprobe.json)."""
     sides = (tuple(sorted((k, n) for k, n in side.items() if n > 0)) for side in (mine, his))
-    key = (id(table), *sides)
+    far = None if far is None else math.ceil(far / APART) * APART
+    key = (id(table), far, *sides)
     if key not in FOUGHT:
         if len(FOUGHT) >= REMEMBERS:
             FOUGHT.clear()
-        FOUGHT[key] = table, _fight(mine, his, table)
+        FOUGHT[key] = table, _fight(mine, his, table, far)
     left, theirs = FOUGHT[key][1]
     return dict(left), dict(theirs)
 
 
-FOUGHT = {}  # (which table, mine, his) -> (that table, so that no other gets its id; who is left)
+APART = 10  # source: own choice SAI 29.12.2026 - distances go in steps of so many tiles, so that a fight is found again
+FOUGHT = {}  # (which table, how far apart, mine, his) -> (that table, so that no other gets its id; who is left)
 REMEMBERS = (
     20000  # source: own choice SAI 27.12.2026 - it changes how long a look takes, not what it finds
 )
 
 
-def _fight(mine, his, table):
-    health, melee = table["health"], table["melee"]
+def _fire(shooters, struck, far, table):
+    """{kind: health} that these shooters {kind: how many} take off the other side in a tick, from so many tiles away. They spread over
+    all they see, and the more of them aim at one man the less each of them takes (volley.py)."""
+    shots, reach = table["shots"], table["reach"]
+    seen = {kind: n for kind, n in struck.items() if far <= HIDDEN.get(kind, far)}
+    heads, bows = sum(seen.values()), sum(n for kind, n in shooters.items() if far <= reach[kind])
+    if not heads or not bows:
+        return {}
+    each = max(1.0, bows / heads) ** -volley.FEWER / heads
+    return {
+        kind: number
+        * each
+        * sum(
+            n * volley.rate(by, far) * shots[by].get(kind, 0)
+            for by, n in shooters.items()
+            if far <= reach[by]
+        )
+        for kind, number in seen.items()
+    }
+
+
+def _closer(far, sides, fronts, table):
+    """How far apart they are a step later. Whoever fights hand to hand walks at the others, the faster of the two sides; shooters
+    among themselves come as near as the side takes that shoots less far. A lord stays where he is."""
+    pace, reach = table["pace"], table["reach"]
+
+    def speed(kinds):
+        walk = {kind: n for kind, n in kinds.items() if kind in pace}
+        return sum(n / pace[kind] for kind, n in walk.items()) / max(1, sum(walk.values()))
+
+    if any(speed(front) for front in fronts):
+        return max(0.0, far - STEP * max(speed(front) for front in fronts))
+    longest = [max((reach.get(kind, 0) for kind in side), default=0) for side in sides]
+    if not all(longest) or far <= min(longest):
+        return far
+    return max(min(longest), far - STEP * speed(sides[longest.index(min(longest))]))
+
+
+def _fight(mine, his, table, apart=None):
+    health, melee, shots = table["health"], table["melee"], table.get("shots", {})
     pools = [
         {
             kind: number * health[kind]
@@ -97,35 +157,60 @@ def _fight(mine, his, table):
             kind: math.ceil(points / health[kind]) for kind, points in pool.items() if points > 0
         }
 
+    # they begin as far apart as the one who shoots farthest reaches; without shooters they stand hand to hand
+    far = float(max((table["reach"][kind] for pool in pools for kind in pool if kind in shots), default=0))
+    far = far if apart is None else min(far, float(apart))
     for _round in range(LONGEST // STEP):
         sides = [standing(pool) for pool in pools]
         if not sides[0] or not sides[1]:
             break
+        fronts = [{kind: n for kind, n in side.items() if kind not in shots} for side in sides]
+        # a lord fights hand to hand, but he is no shield for his shooters: they are his
+        shields = [{kind: n for kind, n in front.items() if kind != LORD} for front in fronts]
         blows = []
-        for strikers, struck in ((sides[0], sides[1]), (sides[1], sides[0])):
+        for by, to in ((0, 1), (1, 0)):
+            bows = {kind: n for kind, n in sides[by].items() if kind in shots}
+            taken = {}
+            if far > 0:
+                taken = _fire(bows, sides[to], far, table)
+                strikers = {}
+            elif shields[by]:
+                # they shoot over those who stand before them
+                for kind, n in bows.items():
+                    back = table["reach"][kind] / 2
+                    for hit, points in _fire({kind: n}, sides[to], back, table).items():
+                        taken[hit] = taken.get(hit, 0) + points
+                strikers = fronts[by]
+            else:
+                strikers = sides[by]
+            # nobody gets at the shooters while somebody stands before them
+            struck = fronts[to] if shields[to] else sides[to]
             everybody = sum(struck.values())
-            blows.append(
-                {
-                    kind: STEP
-                    * number
-                    / everybody
-                    * sum(n * melee[by][kind] for by, n in strikers.items())
-                    for kind, number in struck.items()
-                }
-            )
+            for kind, number in struck.items():
+                points = number / everybody * sum(n * melee[one][kind] for one, n in strikers.items())
+                taken[kind] = taken.get(kind, 0) + points
+            blows.append(taken)
         for pool, taken in ((pools[1], blows[0]), (pools[0], blows[1])):
             for kind, points in taken.items():
-                pool[kind] -= points
+                pool[kind] -= STEP * points
+        if far > 0:
+            far = _closer(far, sides, fronts, table)
     return standing(pools[0]), standing(pools[1])
 
 
-def wins(mine, his, table):
+def wins(mine, his, table, far=None):
     """Whether somebody of mine is left and nobody of his."""
-    left, theirs = fight(mine, his, table)
+    left, theirs = fight(mine, his, table, far)
     return bool(left) and not theirs
 
 
-def needed(his, kind, table, beside=None, most=MOST):
+def falls(mine, his, table, far=None):
+    """Whether my lord, who is among `mine`, falls. Neither side need win: shooters who stand off and do him next to nothing are
+    no danger to him, though he gets at none of them."""
+    return LORD not in fight(mine, his, table, far)[0]
+
+
+def needed(his, kind, table, beside=None, most=MOST, far=None):
     """The fewest units of one kind that win against `his`, fighting beside the units `beside`; `most` when not even
     so many do."""
     beside = dict(beside or {})
@@ -133,7 +218,7 @@ def needed(his, kind, table, beside=None, most=MOST):
     def enough(number):
         with_them = dict(beside)
         with_them[kind] = with_them.get(kind, 0) + number
-        return wins(with_them, his, table)
+        return wins(with_them, his, table, far)
 
     low, high = 0, 1
     if not fight({}, his, table)[1] or enough(0):
@@ -168,8 +253,4 @@ def outmatched_at_home(s, leaving, table):
         (x, y), (mine_x, mine_y) = positions[nr], home
         if max(abs(x - mine_x), abs(y - mine_y)) <= AT_HOME:
             staying[kinds[nr]] = staying.get(kinds[nr], 0) + 1
-    return any(
-        bool(fight({}, his, table)[1]) and not wins(staying, his, table)
-        for his in coming.values()
-        if his
-    )
+    return any(falls(staying, his, table) for his in coming.values() if his)

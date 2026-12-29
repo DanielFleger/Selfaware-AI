@@ -47,10 +47,9 @@ def test_a_lord_is_worth_several_swordsmen_and_an_archer_far_less_than_one():
     assert not battle.wins(
         {MONK: 1}, {LORD: 1}, T
     )  # one man who is left of a host does not go on against a lord
+    # nine of them: 108000 points of health, and each strikes a swordsman for 20 a tick; on the way they shoot
     archers = battle.needed({ARCHER: 9}, SWORD, T)
-    assert (
-        archers <= 3
-    )  # nine of them: 108000 points of health, and each strikes a swordsman for 20 a tick
+    assert battle.needed({ARCHER: 9}, SWORD, T, far=0) <= 3 < archers < 9
     assert battle.wins(
         {SWORD: 23}, {SWORD: 3, ARCHER: 8, LORD: 1}, T
     )  # the host that turned back in team probe 20
@@ -92,3 +91,35 @@ def test_the_search_for_the_fewest_goes_on_between_the_powers_of_two_up_to_the_m
     fewest = battle.needed(his, SWORD, T)
     assert 260 < fewest < battle.MOST
     assert battle.wins({SWORD: fewest}, his, T) and not battle.wins({SWORD: fewest - 1}, his, T)
+
+
+def test_arrows_count_on_the_way_and_over_the_heads_of_those_who_stand_before_the_shooters():
+    # beside swordsmen shooters are worth more than their blows, and the farther the way the more men it costs
+    even = {SWORD: 10}
+    assert not battle.fight(even, even, T)[1]
+    assert battle.fight(even, {SWORD: 10, ARCHER: 5}, T, 0)[1].get(SWORD, 0) > 0
+    left = [battle.fight({SWORD: 10}, {ARCHER: 20}, T, far)[0].get(SWORD, 0) for far in (0, 20, 60)]
+    assert left == sorted(left, reverse=True) and left[0] > left[-1] > 0
+    # measured in the game on 25.12.2026: 7 of 10 were left when they were set down 6 tiles apart
+    assert battle.fight({SWORD: 10}, {ARCHER: 20}, T, 6)[0] == {SWORD: 7}
+
+
+def test_the_archers_of_a_castle_stay_while_its_swordsmen_stand_before_them():
+    # measured in the game on 25.12.2026: all 24 fell, 14 swordsmen and all 9 archers were left
+    mine, his = battle.fight({SWORD: 24}, {SWORD: 24, ARCHER: 9, LORD: 1}, T)
+    assert not mine and his[ARCHER] == 9 and 9 <= his[SWORD] <= 14
+
+
+def test_assassins_are_shot_at_only_from_where_they_are_seen():
+    assassins = {73: 5}
+    assert battle.fight(assassins, {ARCHER: 6}, T) == battle.fight(assassins, {ARCHER: 6}, T, 20)
+
+
+def test_a_lord_falls_or_not_whoever_else_is_left():
+    # archers who shoot at him from afar do him next to nothing, though he gets at none of them
+    assert not battle.wins({LORD: 1}, {ARCHER: 3}, T) and not battle.falls(
+        {LORD: 1}, {ARCHER: 3}, T
+    )
+    assert battle.falls({LORD: 1}, {SWORD: 30}, T)
+    # and he is no shield for his archers
+    assert not battle.falls({LORD: 1, ARCHER: 60}, {SWORD: 12}, T)

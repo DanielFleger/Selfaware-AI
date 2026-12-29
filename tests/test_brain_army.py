@@ -308,8 +308,8 @@ def test_with_peasants_nobody_waits_for_slaves_come_before_her_assassins():
 
 
 def test_an_army_on_its_way_to_her_is_met_before_a_strike_is_raised():
-    s = dict(after_guard(melee=1), approaching={NEAREST: 3, 4: 0})
-    s["approaching_kinds"] = {NEAREST: {SWORDSMAN: 3}}
+    s = dict(after_guard(melee=1), approaching={NEAREST: 20, 4: 0})
+    s["approaching_kinds"] = {NEAREST: {SWORDSMAN: 20}}
     order = [need["purpose"] for need in army.needs(s)]
     assert order.index("defence") < order.index("strike")
 
@@ -565,9 +565,9 @@ def test_an_ally_who_holds_his_own_gets_nobody():
     council = on_guard()
     assert council.decide(picture(others=[raider(701, ALLY)] + his)) == []
     assert council.mode == "guard"
-    # four monks against his three: as many of hers go as it takes to win beside them
-    four = [raider(701 + i, ALLY, tiles=5 + i) for i in range(4)]
-    takes = army.battle.needed({MONK: 4}, SWORDSMAN, army.FIGHT, beside=beside_him)
+    # five monks against his three: as many of hers go as it takes to win beside them
+    four = [raider(701 + i, ALLY, tiles=5 + i % 4) for i in range(5)]
+    takes = army.battle.needed({MONK: 5}, SWORDSMAN, army.FIGHT, beside=beside_him, far=5)
     assert 0 < takes <= 3
     assert short(council.decide(picture(others=four + his))) == [
         ("move", [101, 102, 103][:takes], army.beside(KEEPS[ALLY]))
@@ -579,7 +579,7 @@ def test_the_help_for_an_ally_is_reckoned_as_a_fight_not_by_heads():
     # von 45 Nahkämpfern zu Hilfe." - ten swordsmen beside nine archers are no even match
     his = [unit(801 + i, ALLY, ARCHER, KEEPS[ALLY]) for i in range(9)]
     ten = [unit(701 + i, 4, SWORDSMAN, off(KEEPS[ALLY], 3 + i % 4)) for i in range(10)]
-    takes = army.battle.needed({SWORDSMAN: 10}, SWORDSMAN, army.FIGHT, beside={ARCHER: 9})
+    takes = army.battle.needed({SWORDSMAN: 10}, SWORDSMAN, army.FIGHT, beside={ARCHER: 9}, far=3)
     assert takes > 1
     council = on_guard(MEN)
     orders = council.decide(picture(MEN, others=ten + his))
@@ -1731,7 +1731,9 @@ def test_slaves_at_her_buildings_are_a_need_for_as_many_melee_units():
     torches = at_farm([unit(990 + i, 4, SLAVE, FAR_FARM) for i in range(3)])
     quiet = castle(archers=guard, tick=EARLY)
     kind, number, need = army.recruit(dict(quiet, **torches))
-    assert (kind, number) == (75, 3)
+    # whoever wins there for the least of what she has: with gold and peasants to spare that need not be a swordsman
+    assert army.battle.wins({kind: number}, {SLAVE: 3}, army.FIGHT) and number == 3
+    assert (kind, number) == army.cheapest({SLAVE: 3}, {}, 3, quiet["gold"], quiet["idle_peasants"])
     assert (need["purpose"], need["size"], need["against"]) == ("defence", 3, 4)
     assert army.recruit(dict(castle(archers=guard, tick=EARLY, melee=3), **torches)) is None
 
@@ -2195,10 +2197,11 @@ def test_a_shooter_who_reaches_her_keep_from_beyond_her_radius_is_met_by_as_many
     archer = unit(700, NEAREST, ARCHER, (HOME[0] + reach, HOME[1]))
     seen = picture(MEN, others=[archer])
     assert HERS not in seen["threats"] and seen["bands"][0]["reaches_her"]
-    takes = army.swordsmen_against({ARCHER: 1})
-    orders = on_guard(MEN).decide(seen)
-    assert [(o["verb"], len(o["units"]), o["target"]) for o in orders] == [("attack", takes, 700)]
-    assert 0 < takes < len(MEN)
+    (order,) = on_guard(MEN).decide(seen)
+    assert (order["verb"], order["target"]) == ("attack", 700)
+    # they win though he shoots at them on their way, and one man less would not do or would cost more
+    takes = len(order["units"])
+    assert 0 < takes < len(MEN) and army.battle.wins({MONK: takes}, {ARCHER: 1}, army.FIGHT, reach)
     # one tile farther off he does not reach it, and a swordsman there reaches nothing: nobody goes
     beyond = unit(702, NEAREST, ARCHER, (HOME[0] + reach + 1, HOME[1]))
     swordsman = unit(701, NEAREST, SWORDSMAN, (HOME[0] + reach, HOME[1] + 1))
@@ -2323,9 +2326,10 @@ def test_nobody_goes_there_for_nothing():
     # too few of them are free to win: nobody goes, and she raises the men it takes
     few = torn_down_unseen(MEN[:1], raiders=6)
     assert hunters(on_guard(MEN[:1]).decide(few)) == []
-    takes = army.battle.needed({ASSASSIN: 6}, SWORDSMAN, army.FIGHT)
+    few = dict(few, gold=5000, idle_peasants=20)
     (need,) = [n for n in army.needs(few) if n["purpose"] == "defence"]
-    assert (need["size"], need["missing"], need["against"]) == (takes, takes - 1, NEAREST)
+    hers = {MONK: 1, need["unit_type"]: need["missing"]}
+    assert need["against"] == NEAREST and army.battle.wins(hers, {ASSASSIN: 6}, army.FIGHT)
     # none of her enemies can have assassins: it is something else
     none = torn_down_unseen(MEN, can=0)
     assert hunters(on_guard(MEN).decide(none)) == []
@@ -2936,7 +2940,7 @@ def test_of_her_men_at_home_the_ones_nearest_to_the_enemy_go():
 
 def held_up_to(mine):
     """The most monks this side of hers wins against, by the reckoning of a fight."""
-    return max(k for k in range(1, 60) if army.battle.wins(mine, {MONK: k}, army.FIGHT))
+    return max(k for k in range(1, 60) if not army.battle.falls(mine, {MONK: k}, army.FIGHT, 9))
 
 
 def monks_at_her_keep(number):
@@ -3184,3 +3188,39 @@ def test_a_place_in_the_ring_an_enemy_shooter_reaches_or_nobody_gets_to_stays_em
     for ground in (None, lambda tiles: [None] * len(tiles)):
         orders = army.Council().decide(dict(ringed(), ground=ground))
         assert in_ring(orders) == {} and ("guard", shot_at["army"]["ranged"], HOME) in short(orders)
+
+
+def test_a_few_crossbowmen_who_come_at_her_do_not_keep_all_her_men_at_home():
+    # replay of 29.12.2026: 53 men free, a few crossbowmen at her houses on their way to her, and nobody went for nine looks
+    enough = on_guard(MEN)._enough
+    many = list(range(300, 353))
+    s = {"kinds": dict.fromkeys(many, ASSASSIN) | dict.fromkeys(MEN, MONK)}
+    squad = enough(s, [], many, {23: 5}, unhurt=True, far=20)
+    assert squad and len(squad) < len(many)
+    # an even fight hand to hand is still one she waits for at her keep
+    assert enough(s, [], MEN, {MONK: len(MEN)}, unhurt=True, far=20) is None
+
+
+def test_her_shooters_at_her_keep_are_no_help_against_those_at_a_farm_far_away():
+    guard = army.GUARD_SIZE
+    quiet = castle(archers=guard, tick=EARLY)
+    torn = at_farm([unit(990 + i, 4, SWORDSMAN, FAR_FARM) for i in range(3)])
+    (far_off,) = [n for n in army.needs(dict(quiet, **torn)) if n["purpose"] == "defence"]
+    assert army.battle.wins({far_off["unit_type"]: far_off["missing"]}, {SWORDSMAN: 3}, army.FIGHT)
+    comes = {"approaching": {4: 3}, "approaching_kinds": {4: {SWORDSMAN: 3}}}
+    assert army.battle.wins({ARCHER: guard}, {SWORDSMAN: 3}, army.FIGHT)
+    assert [n for n in army.needs(dict(quiet, **comes)) if n["purpose"] == "defence"] == []
+
+
+def test_whom_she_raises_is_who_takes_the_smallest_part_of_her_gold_and_her_peasants():
+    his = {SWORDSMAN: 10}
+    rich, many = army.cheapest(his, {}, 0, 100000, 20), army.cheapest(his, {}, 0, 800, 1000)
+    for kind, number in (rich, many):
+        assert army.battle.wins({kind: number}, his, army.FIGHT)
+    # with gold to spare as few peasants as can be, with peasants to spare as little gold
+    assert rich[1] == min(army.battle.needed(his, kind, army.FIGHT) for kind in army.PRICE)
+    assert many[1] * army.PRICE[many[0]] == min(
+        army.battle.needed(his, kind, army.FIGHT) * price for kind, price in army.PRICE.items()
+    )
+    # nobody is missing beside those who win already
+    assert army.cheapest(his, {SWORDSMAN: 30}, 0, 800, 20)[1] == 0
