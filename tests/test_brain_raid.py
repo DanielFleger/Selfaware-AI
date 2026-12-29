@@ -1536,3 +1536,19 @@ def test_without_the_map_of_ways_everybody_goes_on_with_what_he_was_told():
     raids = raid.Raids()
     offered(raids, picture(*CLUSTER))
     assert raids.orders(dict(picture(*CLUSTER, tick=540), scene=None)) == {}
+
+
+def test_who_has_waited_long_goes_on_a_raid_that_is_not_worth_recruiting_for_but_brings_something():
+    # 29.12.2026: six stood at her keep for 7,600 ticks, for no raid brought PAYS for each of them
+    def sets_off(gain, ticks):
+        raids = raid.Raids()
+        raids._gain = lambda _found: gain
+        for tick in (500, 500 + ticks):
+            goals = decided(raids, picture(*CLUSTER, tick=tick))
+        return bool(goals)
+
+    little = raid.PAYS * len(SLAVES) - 1
+    assert sets_off(raid.PAYS * len(SLAVES), raid.AGAIN)
+    assert not sets_off(little, raid.PATIENCE - 1)
+    assert sets_off(little, raid.PATIENCE)
+    assert not sets_off(0, raid.PATIENCE), "for nothing nobody goes"

@@ -28,7 +28,8 @@ def _beside(name):
 mason = _beside("mason")
 ring = mason.ring
 AWAY = 2  # source: castle.py, sides - the wall stands one tile off the granary, the water right outside of it
-CREW = 4  # source: own choice SAI 27.12.2026, not measured - one man for each side, when no raid takes more of them afterwards
+CREW = 6  # source: ai/brain/raid.py SQUAD - the six slaves of the start. With 4 the other two stood at the post until they had dug
+# (Daniel saw it three times on 29.12.2026)
 
 
 def rows(granary, size):

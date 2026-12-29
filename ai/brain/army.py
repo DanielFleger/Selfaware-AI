@@ -691,6 +691,13 @@ class Council:
             if runs:
                 found.append((runs, dict(order, runs=True)))
             rest = [nr for nr in units if nr not in goes and nr not in runs]
+            # a shooter the game still counts as a recruit hears it as the game's own move command (hands.order, "first"): it
+            # would lead him back to the post from wherever another order brings him. Two of them stood there from tick 2,400
+            # to 13,277 of a match of 29.12.2026 (DD-Berichte/SAI/belege/2026-12-29_partie-1725/wer_tut_was.txt)
+            new = [nr for nr in rest if order["verb"] in ("guard", "move") and nr in s.get("recruits", ())]
+            if new:
+                found.append((new, dict(order, first=True)))
+                rest = [nr for nr in rest if nr not in new]
             if rest:
                 found.append((rest, order))
         return found
@@ -787,7 +794,11 @@ class Council:
         tile, or it stands with nothing to do though it was sent at something. When it was the same order before, it
         gets twice as long to begin."""
         since, tile, times = self.told.get(nr, (self.pictures, None, 0))
-        if verb == "guard" or self.pictures - since < UNHEARD * 2**times:
+        if self.pictures - since < UNHEARD * 2**times:
+            return False
+        if verb in ("guard", "move") and nr in s.get("recruits", ()):
+            return True  # he was no recruit yet when he heard it, and is one now
+        if verb == "guard":
             return False
         if verb in ("dig", "fill"):
             return nr in s["at_ease"]

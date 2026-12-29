@@ -1302,3 +1302,14 @@ def test_every_tree_comes_with_its_state_and_its_kind():
     line = "[villagestudio]: ROHSTOFFKARTE (0,0)-(0,0): .=1 -> abzug/baeume.txt"
     h = hands.Hands(lambda commands: [line], 2)
     assert h.tree_kinds({"baeume.txt": table}.get) == [[150, 160, 2, 4], [151, 160, 5, 7]]
+
+
+def test_the_first_walk_of_a_new_shooter_goes_as_the_games_own_move_command():
+    sent = []
+    h = hands.Hands(way_test(FIRE, sent), 2)
+    assert h.order([([30], "first", (140, 284)), ([31], "walk", (140, 284))])[0].answer == "queued"
+    walks = [c["angriff"] for c in sent if "lauf" in c.get("angriff", {})]
+    assert walks == [
+        {"einheiten": [30], "lauf": [140, 284], "wieKlick": True},
+        {"einheiten": [31], "lauf": [140, 284]},
+    ]

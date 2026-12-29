@@ -190,13 +190,17 @@ AT_HIM = 3
 # How the bridge's order names what it goes at.
 AIMS = {
     "walk": "lauf",
+    "first": "lauf",
     "unit": "ziel",
     "storm": "ziel",
     "building": "gebaeude",
     "dig": "graben",
     "fill": "zuschuetten",
 }
-TO_A_TILE = ("walk", "run")  # the orders that lead to a tile
+TO_A_TILE = ("walk", "run", "first")  # the orders that lead to a tile
+# The word that makes the bridge hand a walk to the game as the game's own move command, like a click. A bridge that does not know
+# it lets the unit walk as ever. source: logik.lua, "wieKlick"
+AS_A_CLICK = "wieKlick"
 AT_UNITS = ("unit", "storm")  # and those at a unit
 # So many men at most hear one order to attack a unit. One order gives him as their target to as many of them as there are tiles two
 # away from him on his level; everybody else walks to a tile farther out and stands about there. source: the game's code,
@@ -928,6 +932,9 @@ class Hands:
         from whatever tile they come to, unless their owner has set the point there where his recruits assemble. The bridge does
         the like (its "halten"): it leads them to that tile again as soon as the game leads them away, until they hear another
         order. It is not queued.
+        The "first" walk is for a shooter who was raised: it goes as the game's own move command (AS_A_CLICK), and from it on the
+        game no longer leads him back to the post. Tried on 29.12.2026 with assassins; read in the code for the other kinds
+        (DD-Berichte/SAI/belege/2026-12-29_probe-rekrut/BEFUND.txt).
         A building is attacked by its number in the game's list (the bridge's "angriff" with "gebaeude": game command
         36, kind 9). Measured 24.12.2026 (team probe 11): the game took the order for three slaves 114 tiles away, and
         they walked to the tiles before its door by themselves. A slave lights the building he attacks.
@@ -951,6 +958,8 @@ class Hands:
             to, value = AIMS[what], aim if what in (*AT_UNITS, "building") else list(aim)
             for part in in_parts(units) if what in AT_UNITS else [list(units)]:
                 go.append({"player": self.slot, "angriff": {"einheiten": part, to: value}})
+                if what == "first":
+                    go[-1]["angriff"][AS_A_CLICK] = True
                 whose.append(len(told) - 1)
         if not go and not kept:
             return told

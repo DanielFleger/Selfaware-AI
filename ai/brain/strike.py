@@ -442,6 +442,7 @@ class Strikes:
         self.still = {}  # assassin -> since when he stands with nothing to do
         self.rests = {}  # assassin -> the tick at which he found nothing worth it
         self.avoided = {}  # goal -> until when nobody goes there
+        self.left_him = {}  # a lord they left because it did not pay -> (how many men that was, how many fighters he had)
         # (enemy, how many castles are gone) -> until when she looks for no tile on which all of hers gather: there was none. With
         # a castle its walls go, and ways lead where none led
         self.nowhere = {}
@@ -1456,12 +1457,28 @@ class Strikes:
         press = self._storm(s, squad, scene, squad.gather, around, unit, lord, men)
         if press is None or not self._pays(s, enemy, press.reckoned, press.men, press.meets):
             return False
+        if not self._again(s, enemy, unit, press.men):
+            return False
         nothing = Wave({}, 0.0, 0.0, 0.0, {})
         if press.brings < self._later(s, squad, nothing, press, men):
             return False
         squad.inside = True
         self._go_at_him(s, squad, scene, press, men)
         return True
+
+    @staticmethod
+    def _guards(s, enemy):
+        """How many fighters stand at his castle."""
+        return sum(((s.get("defence_kinds") or {}).get(enemy) or {}).values())
+
+    def _again(self, s, enemy, unit, troop):
+        """Whether these may begin a storm at this lord. After she has left him because it did not pay, only with more men than those
+        were, or when he has fewer fighters than then. In a match of 29.12.2026 the same 24 men began five storms at one lord
+        between ticks 3136 and 5450 and left each of them, the last two after 15 and 20 ticks: up to his keep and down again,
+        and it burnt there (DD-Berichte/SAI/belege/2026-12-29_partie-1725/stuerme.txt)."""
+        before = self.left_him.get(unit)
+        men = round(sum(left for _, left in troop) / FULL)
+        return before is None or men > before[0] or self._guards(s, enemy) < before[1]
 
     def _his_lord(self, s, enemy):
         """(The tile his lord stands on, his number in the list of units) - (None, None) when nobody gets at him."""
@@ -1551,6 +1568,7 @@ class Strikes:
             press = thought.press = self._storm(s, squad, scene, root, around, unit, lord, men)
         kept = press.men[: press.hers] if press and squad.called else None
         pays = press and self._pays(s, enemy, press.reckoned, press.men, press.meets, kept)
+        pays = pays and (squad.called or self._again(s, enemy, unit, press.men))
         if squad.called and pays:
             thought.does = "storm"
             self._go_at_him(s, squad, scene, press, men)
@@ -1937,6 +1955,7 @@ class Strikes:
                 all_there = [(max(at, 0), left) for at, left in troop]
                 brings = self.aims.expect(then, all_there, press.worth)
                 if self._over(s, squad.enemy, brings, all_there, late) >= self._anew(s, squad.enemy):
+                    self.left_him[unit] = round(sum(left for _, left in troop) / FULL), self._guards(s, squad.enemy)
                     return self._break_off(s, squad, stands=(then, all_there))
                 return None
         castle = self.aims.castle(s, squad.enemy, press.entry, tick, pace=pace)
@@ -1947,7 +1966,10 @@ class Strikes:
         # who falls on the way out is raised anew, too - when another lord stands
         gone = 0.0 if aims.last(s, squad.enemy) else leaves
         anew = aims.again(self._means(s), gone) + self._anew(s, squad.enemy, stay)
-        if self._over(s, squad.enemy, brings, troop) >= anew:
+        # who stands at him already stays while it burns on the way down: there he would lose more than up here
+        stays = beside and getattr(castle, "burns", None)
+        if not stays and self._over(s, squad.enemy, brings, troop) >= anew:
+            self.left_him[unit] = round(sum(left for _, left in troop) / FULL), self._guards(s, squad.enemy)
             return self._break_off(s, squad, stands=(castle, troop))
         if not press.runs:
             press.runs = True

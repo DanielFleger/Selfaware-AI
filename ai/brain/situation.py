@@ -497,6 +497,7 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
             u["nr"]: u["fights"] for u in own if u.get("fights") is not None and u["type"] in MELEE
         },
         "unsent": sorted(u["nr"] for u in own if u.get("unsent") and u["type"] in MELEE),
+        "recruits": sorted(u["nr"] for u in own if u.get("unsent") and u["type"] in RANGED),
         "health": {u["nr"]: u["health"] for u in own if "health" in u and u["type"] in MELEE},
         "busy_peasants": sum(1 for u in own if u.get("busy")),
         # her peasants at the camp fire; None while she has no list - the eye's own count of her peasants is too high

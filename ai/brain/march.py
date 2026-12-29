@@ -23,8 +23,15 @@ def comes_to(here, way, house, idle, ahead):
     now: the game takes the tile beside it that is nearest to him."""
     if len(way) > 1:
         return False
-    far = apart(here, way[0])
-    return far <= 1 + idle or (far < ahead and apart(beside(here, house), way[0]) <= 1)
+    far, near = apart(here, way[0]), beside(here, house)
+    if far <= 1 and tuple(here) == tuple(way[0]) or idle and far <= 2:
+        return True
+    # not from a corner, and only on the side that was chosen: around the corner his shooters may see him. On 29.12.2026 a man
+    # three tiles short of the side that hid him was told to begin, the game led him to the other one, and there he lost 12,000
+    # of his 15,000 health to six archers on the keep (DD-Berichte/SAI/belege/2026-12-29_partie-1718/waffenkammer_weg.txt)
+    across, down = (corner <= at < corner + house.side for at, corner in zip(near, house.corner, strict=True))
+    same = (down and near[0] == way[0][0]) or (across and near[1] == way[0][1])
+    return same and far < ahead and apart(near, way[0]) <= 1
 
 
 class March:

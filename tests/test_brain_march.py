@@ -65,6 +65,26 @@ def test_he_works_at_a_house_from_the_tile_that_was_chosen_for_him(here, idle, w
     assert not march.comes_to(here, [here, tile], his, idle, 6)
 
 
+@pytest.mark.parametrize(
+    ("here", "works_now"),
+    [
+        (
+            (253, 254),
+            False,
+        ),  # 29.12.2026, tick 2204: the game led him to (255, 257), in sight of six archers
+        ((254, 255), False),
+        ((255, 256), False),  # the corner: one tile from his own, and one from the other side
+        ((255, 257), False),
+        ((256, 254), True),  # straight before his side
+        ((257, 256), True),  # one tile along it
+        ((256, 256), True),
+    ],
+)
+def test_around_the_corner_of_his_side_he_goes_on_to_his_own_tile_first(here, works_now):
+    armoury, hidden = House(67, 3, GRANARY, (256, 257)), (256, 256)
+    assert march.comes_to(here, [hidden], armoury, False, 4) is works_now
+
+
 def test_each_of_them_goes_from_station_to_station_and_nobody_turns_round():
     one = squad([1, 2, 3])
     assert told(one, {1: (100, 200), 2: (110, 200), 3: (114, 200)}) == {(120, 200): [1, 2, 3]}

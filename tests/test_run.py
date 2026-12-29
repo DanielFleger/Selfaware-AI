@@ -9159,3 +9159,16 @@ def test_a_well_ends_the_list_she_buys_wood_for(monkeypatch):
     castle = settled(population=40, peasants=3, food=50, gold=run.army.GOLD_RESERVE + 500)
     p.step(scene(3, world, KEEPERS, wood=2, **castle))
     assert orders(notes, "buy")[0]["because"]["buildings"] == {"BT_HOVEL": 1, "BT_WELL": 1}
+
+
+def test_a_new_shooter_is_sent_to_her_keep_with_the_first_word_and_the_others_with_a_walk():
+    p, said, notes, bridge, world, locked = seated()
+    handed, order = [], p.hands.order
+    p.hands.order = lambda orders: handed.extend(orders) or order(orders)
+    post = (HOME[0] + 9, HOME[1] + 16)
+    new = (61, 2, ARCHER, *post, 105, *post)  # source: situation.py RALLYING
+    p.step(scene(3, world, [*archers(1), new]))
+    assert {(tuple(units), what) for units, what, _aim in handed} == {
+        ((60,), "walk"),
+        ((61,), "first"),
+    }

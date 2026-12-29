@@ -1162,7 +1162,12 @@ class Raids:
             stays = not sets_off and not goes_in
             if not stays or found.score < -self._way_home(s, fear, start, len(movers)):
                 found = None
-        if sets_off and (found is None or not self._pays(found, len(movers))):
+        # PAYS is what a slave has to bring before she recruits him. Who has waited for PATIENCE is there already and does nothing
+        # else: he goes as soon as a raid brings more than the slaves who fall. On 29.12.2026 six stood there for 7,600 ticks
+        # (DD-Berichte/SAI/belege/2026-12-29_partie-1725/wer_tut_was.txt)
+        waited = self.since is not None and tick - self.since >= PATIENCE
+        worth = found is not None and (self._gain(found) > 0 if waited else self._pays(found, len(movers)))
+        if sets_off and not worth:
             return
         if found is None:
             self.homeward.update(movers)

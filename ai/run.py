@@ -4060,7 +4060,10 @@ class Player:
         for order in orders:
             verb, units = order["verb"], order["units"]
             what, aim = (
-                WHAT.get(verb, "run" if order.get("runs") else "walk"),
+                WHAT.get(
+                    verb,
+                    "run" if order.get("runs") else "first" if order.get("first") else "walk",
+                ),
                 order[army.AIM[verb]],
             )
             # among his walls whoever walks stops first (hands.order). Not on a way over them: he climbs either way, and would

@@ -3058,3 +3058,25 @@ def test_while_her_lord_holds_the_help_for_an_ally_goes_on_beside_the_defence():
         ("help", 1),
     ]
     assert council.mode == "defend"
+
+
+def test_a_new_shooter_hears_his_first_order_as_a_click_until_the_game_counts_him_as_a_recruit_no_more():
+    # 29.12.2026: two of them stood at the post from tick 2,400 to 13,277; the game had led them back there after her order
+    council = army.Council()
+
+    def look(tick, recruits):
+        orders = council.decide(dict(picture((), tick=tick), recruits=recruits))
+        return [
+            (o["verb"], o["units"], o.get("first", False))
+            for o in orders
+            if set(o["units"]) & set(ARCHERS)
+        ]
+
+    assert look(EARLY, [902]) == [("guard", [902], True), ("guard", [901], False)]
+    looks = [look(EARLY + 10 * n, [902]) for n in range(1, 8)]
+    again = [orders for orders in looks if orders]
+    assert again and all(orders == [("guard", [902], True)] for orders in again), (
+        "he hears it again"
+    )
+    assert [] in looks, "but not at every look"
+    assert [look(EARLY + 100 + 10 * n, []) for n in range(5)] == [[]] * 5

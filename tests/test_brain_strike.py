@@ -4595,3 +4595,49 @@ def test_the_way_to_a_castle_they_open_leads_before_the_water():
     strikes.sappers.clear()
     away = dict(s, home=(150, 262), fills=False)
     assert strikes._route(away, MEN, HIS, goes_for("lord", 16)) != (route, walk)
+
+
+# --- a lord they have left (29.12.2026: five storms of the same 24 men at one lord, and each of them left) ---
+
+
+def after_leaving(men, tick, guards=0, before=(16, 0)):
+    """Whether so many of hers at his castle begin a storm, when she has left this lord with `before`: (men, his fighters)."""
+    strikes = squad_at_work(men)
+    strikes.left_him[HIS_LORD] = before
+    s = picture(men, foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD}, tick=tick)
+    strikes.decide(dict(s, defence_kinds={HIS: {SPEARMAN: guards}}))
+    return bool(strikes.squads[0].storm)
+
+
+def test_a_lord_she_has_left_is_not_stormed_again_as_things_stood_then():
+    assert not after_leaving(ring(16, OUT), LATE)
+    assert not after_leaving(ring(16, OUT), LATE + 50 * strike.RESTS), "time alone changes nothing"
+    assert after_leaving(ring(17, OUT), LATE), "one more man"
+    assert not after_leaving(ring(16, OUT), LATE, guards=5, before=(16, 5))
+    assert after_leaving(ring(16, OUT), LATE, guards=4, before=(16, 5)), "he has one fighter fewer"
+
+
+def test_leaving_a_storm_that_does_not_pay_is_remembered_with_her_men_and_his_fighters():
+    nothing = lambda *_told, **_how: (0.0, 0.0, 16.0, 700.0)  # noqa: E731
+    waiting = on_the_last_tile(8, 8, expect=nothing)[0]
+    assert waiting.left_him[HIS_LORD][0] == 16
+    strikes, _ended, _orders = helped(ring(16, OUT), 60)
+    assert strikes.left_him[HIS_LORD][0] == 16
+
+
+@pytest.mark.parametrize(("flames", "stays"), [([1.0], True), (None, False)])
+def test_who_stands_at_him_does_not_walk_down_into_the_flames(flames, stays):
+    men = ring(16, OUT)
+    strikes = squad_at_work(men)
+    storm(strikes, men, lambda _o: strikes.squads[0].storm and strikes.squads[0].storm.beside)
+    press, castle = strikes.squads[0].storm, strikes.aims.castle
+
+    def burning(*told, **how):
+        found = castle(*told, **how)
+        found.burns = flames and [0.0] * len(found.sees)
+        return found
+
+    strikes.aims.castle = burning
+    strikes.aims.expect = lambda *_told, **_how: (0.0, 0.0, 16.0, 700.0)
+    strikes.decide(picture(men, foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD}, tick=storm.tick + 32))
+    assert (strikes.squads[0].storm is press) == stays
