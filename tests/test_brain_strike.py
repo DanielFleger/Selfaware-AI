@@ -288,8 +288,51 @@ def test_those_who_go_at_his_houses_until_the_others_come_know_whom_they_wait_fo
     assert [squad.then for squad in strikes.squads] == [None]
 
 
-def test_who_waits_for_others_goes_as_soon_as_they_are_there():
-    strikes, asked = planned(aims.Plan(None, goes_for("lord", 10, waits=600), 10, 0.5))
+A_WHILE = (
+    strike.SURVEY
+)  # for a stubbed plan: the others take a while to come - any time between none and never
+
+
+def test_who_waits_for_others_against_a_lord_waits_before_his_castle():
+    # 29.12.2026: 28 of them waited at her keep and had the whole way before them when the last one was raised
+    strikes, asked = planned(aims.Plan(None, goes_for("lord", 10, waits=A_WHILE), 10, 0.5))
+    first = list(range(101, 109))
+    assert strikes.offer(picture(first)) == (HIS, 10, "lord")
+    ((units, verb, _tile, why, enemy),) = strikes.decide(picture(first))
+    assert (units, verb, why, enemy) == (first, "move", "strike_gathers", HIS)
+    (squad,) = strikes.squads
+    assert strikes.out == set(first) and (squad.aim.what, squad.aim.men) == ("lord", 10)
+    # who is raised after them waits at her keep until a span of one reckoning is over, and follows then: in groups, not one by one
+    there = dict.fromkeys(first, squad.gather)
+    strikes.decide(picture(there | {109: HOME}, tick=LATE + 32))
+    strikes.decide(picture(there | {109: HOME, 110: HOME}, tick=LATE + strike.SURVEY - 1))
+    assert strikes.out == set(first)
+    strikes.decide(picture(there | {109: HOME, 110: HOME, 111: HOME}, tick=LATE + strike.SURVEY))
+    assert strikes.out == set(first) | {109, 110, 111}
+
+
+@pytest.mark.parametrize(
+    "plan",
+    [
+        aims.Plan(None, goes_for("lord", 10), 10, 0.5),  # she can raise the others at once
+        aims.Plan(
+            None, goes_for("lord", 10, waits=math.inf), 10, 0.5
+        ),  # nobody comes to her fire any more
+        aims.Plan(
+            None, goes_for("lord", 10, waits=A_WHILE, slaves=4), 10, 0.5, slaves=4
+        ),  # slaves open his castle first
+        aims.Plan(
+            None, goes_for("houses", 10, waits=A_WHILE), 10, 0.5
+        ),  # his houses are no reason to stand there
+    ],
+)
+def test_when_they_wait_at_her_keep_all_the_same(plan):
+    strikes, _ = planned(plan)
+    assert strikes.decide(picture(range(101, 109))) == [] and strikes.out == set()
+
+
+def test_who_waits_at_her_keep_for_others_goes_as_soon_as_they_are_there():
+    strikes, asked = planned(aims.Plan(None, goes_for("lord", 10), 10, 0.5))
     s = picture(range(101, 109))
     assert strikes.offer(s) == (HIS, 10, "lord") and strikes.decide(s) == []
     assert strikes.waits_against() == HIS

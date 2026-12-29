@@ -939,8 +939,8 @@ def assassins(at=HOME, units=ASSASSINS):
 
 
 WAITS = army.strike.aims.Plan(
-    None, army.strike.aims.Aim(NEAREST, "lord", 10, 900.0, 1500.0, waits=700.0), 10, 0.5
-)  # better to wait until ten of them are there
+    None, army.strike.aims.Aim(NEAREST, "lord", 10, 900.0, 1500.0, waits=0.0), 10, 0.5
+)  # better to wait at her keep until ten of them are there: she can raise them at once
 
 
 def striking(units=ASSASSINS):

@@ -427,6 +427,7 @@ class Strikes:
         self.aims = aims.Aims(learnt)
         self.squads = []
         self.camps = []  # those to whom a lord has fallen (Camp), until she knows what they do next
+        self.forward = None  # the tick at which some of hers last went ahead to wait before a castle (_due)
         # assassin -> ("lord", unit), ("house", number), ("foe", unit) or ("out", tile): what he goes at, or where he waits out
         # of sight
         self.goal = {}
@@ -859,6 +860,8 @@ class Strikes:
             crew = self.sappers[aim.enemy] = sappers.Sappers(s, aim.enemy, units, opening)
             self.lanes.append((aim.enemy, "goes", units, crew))
         squad = self._squad(s, go, aim.enemy, aim)
+        if plan.now is None and have < plan.men:
+            self.forward = s["tick"]  # these go ahead of the others (_due)
         if plan.now and plan.more and plan.more.enemy == aim.enemy:
             squad.then = plan.more
         self.squads.append(squad)
@@ -867,14 +870,28 @@ class Strikes:
         self.planned = None
 
     def _due(self, s, plan, have):
-        """What those at home set off for now (aims.Aim), None while they wait for more of them or for slaves."""
+        """What those at home set off for now (aims.Aim), None while they wait for more of them or for slaves.
+        Who waits for more men against a lord does not wait at home: at every new reckoning those who are there set off for the
+        tile before his castle where all of hers gather, and wait there for the others (_later counts who is still coming and
+        whom she raises). So the way is behind them when the last one is raised. On 29.12.2026 28 of them waited at her keep, 553
+        ticks in the middle and 1382 at most, and then walked for some 1370 ticks
+        (DD-Berichte/SAI/belege/2026-12-29_partie-1557). Not when slaves have to open his castle first, not when all of her
+        places go at once - those are counted where they stand (joint.py) -, not when she can raise the others at once, and not
+        when nobody comes to her fire any more."""
         if plan.now or not plan.more:
             return plan.now
         there = have >= plan.men and len(self._spades(s)) >= plan.slaves
         if plan.more.every:  # all of her places at once
             out = self._others(s).get(plan.more.enemy, aims.NOBODY).men
             there = joint.all_there(dict(s, camps=self._field(s)), plan.more, have, out)
-        return plan.more if there else None
+            return plan.more if there else None
+        # only while the others take time to come: whom she can raise at once goes with them, and for men who never come
+        # nobody stands before his castle
+        ahead = plan.more.what == "lord" and not (plan.slaves or plan.more.slaves)
+        ahead = ahead and 0 < plan.more.waits < math.inf
+        # a group for each span of one reckoning (SURVEY): so they go in groups, and she does not think anew for every man
+        due = self.forward is None or s["tick"] - self.forward >= SURVEY
+        return plan.more if there or (ahead and due) else None
 
     def _break_camps(self, s, plan, aim):
         """Those to whom a lord has fallen go at the next one together with all who are at her keeps, as soon as all of them are enough
