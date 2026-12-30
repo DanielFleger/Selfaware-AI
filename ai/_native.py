@@ -375,13 +375,15 @@ class _PyBuffer(ctypes.Structure):
 _PyBUF_SIMPLE = 0
 _PyBUF_WRITABLE = 1
 
-_PyObject_GetBuffer = ctypes.pythonapi.PyObject_GetBuffer
-_PyObject_GetBuffer.argtypes = [ctypes.py_object, ctypes.POINTER(_PyBuffer), ctypes.c_int]
-_PyObject_GetBuffer.restype = ctypes.c_int
+# Private PYFUNCTYPE prototypes bound to this module's `_PyBuffer` class so shared
+# `ctypes.pythonapi.PyObject_GetBuffer` / `PyBuffer_Release` argtypes are never mutated.
+_PyObject_GetBuffer = ctypes.PYFUNCTYPE(
+    ctypes.c_int, ctypes.py_object, ctypes.POINTER(_PyBuffer), ctypes.c_int
+)(("PyObject_GetBuffer", ctypes.pythonapi))
 
-_PyBuffer_Release = ctypes.pythonapi.PyBuffer_Release
-_PyBuffer_Release.argtypes = [ctypes.POINTER(_PyBuffer)]
-_PyBuffer_Release.restype = None
+_PyBuffer_Release = ctypes.PYFUNCTYPE(None, ctypes.POINTER(_PyBuffer))(
+    ("PyBuffer_Release", ctypes.pythonapi)
+)
 
 
 class _PinSet:
@@ -1639,3 +1641,4 @@ def breach_cheapest(
 
 if __name__ in sys.modules:
     sys.modules.setdefault("samurai__native", sys.modules[__name__])
+    sys.modules.setdefault("ai._native", sys.modules[__name__])
