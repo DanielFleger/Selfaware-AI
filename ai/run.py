@@ -1174,6 +1174,9 @@ class Player:
         # enemy -> the kinds of the largest army he has had in the field in this match (army.watch_chest)
         self.field_most = {}
         self.lord_guards = 0  # the most swordsmen beside her lord she has spoken of
+        self._enemy_assassins_seen = (
+            set()
+        )  # enemy slots actually observed fielding/losing assassins
         # where every unit stood at her view before (how they move), and the armies she has said are coming:
         # (enemy, game month) each
         self.watch, self.sightings = watch.Watch(), set()
@@ -2730,7 +2733,19 @@ class Player:
         picture["his_assassins"] = self.his_assassins(view, picture)
         # no assassin gets to him while her ring is closed
         safe = self.mason.safe(picture["tick"])
-        picture["lord_guard"] = None if safe else army.guard.wanted(picture)
+        lg = None if safe else army.guard.wanted(picture)
+        if lg is not None:
+            lg_enemy, lg_num, lg_men = lg
+            teams_map = picture.get("teams") or {}
+            lg_team = teams_map.get(lg_enemy)
+            seen_slots = getattr(self, "_enemy_assassins_seen", ())
+            team_seen = any(
+                e in seen_slots and (lg_team is None or teams_map.get(e) == lg_team)
+                for e in picture.get("enemies", ())
+            )
+            if not team_seen and lg_men > 10:
+                lg = (lg_enemy, lg_num, 10)
+        picture["lord_guard"] = lg
         picture["moat"] = self.moat()
         picture["means"] = self.means(view, picture)
         picture["fills"], picture["spades"] = self.fills, self.council.spades(picture)
@@ -3013,6 +3028,17 @@ class Player:
         self.posts = posts
         found = {}
         allow_ai_rules = self._allow_computer_ai_rules()
+        seen_slots = getattr(self, "_enemy_assassins_seen", None)
+        if seen_slots is None:
+            seen_slots = self._enemy_assassins_seen = set()
+        for enemy in picture["enemies"]:
+            if (
+                self.his_fell.get(enemy, 0) > 0
+                or (picture.get("defence_kinds") or {}).get(enemy, {}).get(kind, 0) > 0
+                or (picture.get("field_kinds") or {}).get(enemy, {}).get(kind, 0) > 0
+                or (picture.get("approaching_kinds") or {}).get(enemy, {}).get(kind, 0) > 0
+            ):
+                seen_slots.add(enemy)
         for p in view["players"]:
             enemy = p["slot"]
             if enemy not in picture["enemies"]:
@@ -7895,17 +7921,26 @@ class Player:
             return barracks
 
         if self._is_non_vanilla() or self.mind_decision is not None:
-            fplan = self.evaluate_fear(picture)
-            fcode = fplan.get("building_code")
-            if (
-                fcode
-                and fplan.get("delta_objects", 0) > 0
-                and fcode in self.price
-                and fcode not in self.no_place
-                and (self.price[fcode]["gold"] == 0 or self.price[fcode]["gold"] <= gold)
-                and self.can_cover_materials(picture, self.price[fcode])
-            ):
-                return fcode
+            fear_codes = {
+                corpus.schema.BUILDING_CODE_BY_ID[bid]
+                for bid in (*corpus.schema.BAD_FEAR_BUILDINGS, *corpus.schema.GOOD_FEAR_BUILDINGS)
+                if bid in corpus.schema.BUILDING_CODE_BY_ID
+            }
+            pending_fear = int(picture.get("_planned_fear_objs", 0)) + sum(
+                1 for o in getattr(self, "orders", ()) if o.get("code") in fear_codes
+            )
+            if pending_fear == 0:
+                fplan = self.evaluate_fear(picture)
+                fcode = fplan.get("building_code")
+                if (
+                    fcode
+                    and fplan.get("delta_objects", 0) > 0
+                    and fcode in self.price
+                    and fcode not in self.no_place
+                    and (self.price[fcode]["gold"] == 0 or self.price[fcode]["gold"] <= gold)
+                    and self.can_cover_materials(picture, self.price[fcode])
+                ):
+                    return fcode
         return None
 
     def ale_source(self, picture, worker):
@@ -8567,6 +8602,11 @@ class Player:
         knows when this one has its place."""
         price, before = self.buying[works.WOOD], (self.inns_due, self.own_ale, self.well_at)
         plan, state, wanted, lots = dict(picture), s, [], 0
+        fear_codes = {
+            corpus.schema.BUILDING_CODE_BY_ID[bid]
+            for bid in (*corpus.schema.BAD_FEAR_BUILDINGS, *corpus.schema.GOOD_FEAR_BUILDINGS)
+            if bid in corpus.schema.BUILDING_CODE_BY_ID
+        }
         while True:
             code, chosen, _begins = self.next_wish(plan, state, tick)
             if code is None or code == STOCKPILE:
@@ -8588,8 +8628,16 @@ class Player:
                     plan["goods"] = plan_goods
                 self._deduct_materials(plan, gold=added_wood * price)
             wanted.append((code, chosen))
+            if code in fear_codes:
+                plan["_planned_fear_objs"] = int(plan.get("_planned_fear_objs", 0)) + 1
             state = self.count_in(plan, state, code)
-            if code == economy.WELL or (chosen and chosen[2] == "trial"):
+            if (
+                code == economy.WELL
+                or code == economy.BARRACKS
+                or code in fear_codes
+                or (chosen and chosen[2] == "trial")
+                or len(wanted) >= 24
+            ):
                 break
         self.inns_due, self.own_ale, self.well_at = (
             before  # they speak of what stands, not of a plan

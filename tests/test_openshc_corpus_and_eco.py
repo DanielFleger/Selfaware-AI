@@ -2467,6 +2467,7 @@ def test_barracks_stone_reserve_campfire_unblock_leather_topup_and_strike_crossb
     p.shop_months = {}
     p.wood_cost = None
     p.known = {}
+    p.sums = {}
     p.months = []
     p.trees = []
     p.home = (63, 192)
@@ -2717,3 +2718,80 @@ def test_council_campaign_assault_and_horse_archer_harass_with_home_garrison():
     harass_orders = [o for o in orders_h if o["because"]["reason"] == "campaign_harass"]
     assert harass_orders
     assert harass_orders[0]["verb"] == "attack" and harass_orders[0]["target"] == 910
+
+
+def test_shopping_fear_building_no_266x_dancing_bear_loop():
+    """Live Match 6 fix: shopping() must NEVER loop 266 times on 0-wood fear objects (BT_DANCINGBEAR)
+    and comforts() must not queue a second fear object while one is already pending."""
+    from ai import run as run_mod
+    from ai.brain import economy, works
+
+    p = object.__new__(run_mod.Player)
+    p.slot = 1
+    p.stopped = False
+    p.rules = VANILLA
+    p.mind_decision = object()
+    p.mind_pack = None
+    p.types = {
+        economy.INN: 22,
+        economy.CHAPEL: 36,
+        economy.BARRACKS: 9,
+        "BT_DANCINGBEAR": 103,
+        "BT_CESSPIT": 91,
+    }
+    p.price = {
+        "BT_DANCINGBEAR": {"wood": 0, "stone": 0, "iron": 0, "pitch": 0, "gold": 20},
+        "BT_CESSPIT": {"wood": 0, "stone": 0, "iron": 0, "pitch": 0, "gold": 40},
+    }
+    p.cost = {k: v["wood"] for k, v in p.price.items()}
+    p.table = {k: {"b": 2} for k in p.price}
+    p.no_place = set()
+    p.prices = {works.WOOD: 1, works.FRUIT: 4}
+    p.buying = {works.WOOD: 4, works.FRUIT: 8}
+    p.keep = {}
+    p.growing = True
+    p.food_brought = 50
+    p.inns_due = 0
+    p.own_ale = False
+    p.chest_seen = 0
+    p.open_needs = []
+    p.orders = []
+    p.piled = {}
+    p.known = {}
+    p.sums = {}
+    p.shop_plan = None
+    p.months = []
+    p.value = lambda ware: 10.0
+    p.evaluate_fear = lambda pic: {
+        "target_level": 5,
+        "delta_objects": 5,
+        "building_code": "BT_DANCINGBEAR",
+    }
+
+    pic = {
+        "tick": 5000,
+        "gold": 8000,
+        "wood": 20,
+        "food": 40,
+        "population": 45,
+        "popularity": 95,
+        "tax_level": 2,
+        "rations": 2,
+        "food_part": 0.0,
+        "ale": 0.0,
+        "weekly_change_without_tax": 0.0,
+        "goods": {works.WOOD: 20},
+        "buildings": {economy.MARKET_TYPE: 1},
+        "blind": True,
+        "approaching": {},
+        "enemies": [2, 3, 4],
+        "units": {},
+        "army": {"melee": [], "ranged": [], "raiders": []},
+    }
+    s = {"wood": 20, "population": 45, "housing": 58, "peasants": 10, "open_jobs": 0, "have": {}}
+
+    # First call returns BT_DANCINGBEAR; once pending in orders or _planned_fear_objs, returns None!
+    assert p.comforts(pic, s, idle=True) == "BT_DANCINGBEAR"
+    assert p.comforts(dict(pic, _planned_fear_objs=1), s, idle=True) is None
+    p.orders = [{"code": "BT_DANCINGBEAR", "place": (60, 190)}]
+    assert p.comforts(pic, s, idle=True) is None
