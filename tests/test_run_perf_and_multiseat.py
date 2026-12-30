@@ -1251,8 +1251,8 @@ def test_astra_fairness_hidden_assassin_history_traps_and_epoch_safe_press():
     assert (202, 204, 1) not in built and (190, 190, 1) in built
     assert run.layout.door_is_free((200, 200), 4, built) is True
 
-    # 4. Opposing seat storm does NOT change another team's Seats.next_glance cadence
-    times = iter([10.0, 11.0, 12.0, 13.0])
+    # 4. Opposing seat storm does NOT change another team's Seats.next_glance cadence (and round timing preserves castle share!)
+    times = iter([10.0, 12.0])
 
     def mk(place, how, speak):
         pl = run.Player(bridge, TABLE, world, speak, slot=place, how=how, known=KNOWN)
@@ -1269,9 +1269,10 @@ def test_astra_fairness_hidden_assassin_history_traps_and_epoch_safe_press():
     seats._team_of = {2: 1, 3: 2}
     seats.fronts = {3: type("F", (), {"storms": True})()}
     seats.glance()
-    # Seat 2 (team 1, no storm) gets full 1.0x spacing (11.0 + 1.0 = 12.0), while Seat 3 (team 2, storm) gets 0.25x (13.0 + 0.25 = 13.25)
-    assert abs(seats.next_glance[2] - 12.0) < 1e-9
-    assert abs(seats.next_glance[3] - 13.25) < 1e-9
+    # Whole round took 2.0s (10.0 -> 12.0): Seat 2 (team 1, no storm) waits full 2.0s (14.0),
+    # while Seat 3 (team 2, storm) waits 0.25 * 2.0s = 0.5s (12.5)!
+    assert abs(seats.next_glance[2] - 14.0) < 1e-9
+    assert abs(seats.next_glance[3] - 12.5) < 1e-9
 
     # 5. Astra P0 #3: Press NEVER emits stale tick-500 attack (incl. OWN_LORD=True) on tick rewind to tick 5!
     sent = []

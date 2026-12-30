@@ -952,3 +952,23 @@ def test_logik_queue_coalescing_preserves_broken_off_retreat_sequence(tmp_path, 
     )
     assert any("1 aeltere Befehle" in m for _, m in counts["logs"])
     assert any("Schlange 2" in m for _, m in counts["logs"])
+
+    # Opus P1 #3: Repeated wieKlick retreats replace older orders (never piling up 13 entries!)
+    counts["logs"].clear()
+    for step in range(12):
+        mod.handleCommand(
+            lua.eval(
+                f"{{ player = 2, angriff = {{ einheiten = {{10, 11}}, lauf = {{{170 - step}, 185}}, wieKlick = true }} }}"
+            )
+        )
+    assert any("Schlange 1" in m for _, m in counts["logs"][-2:])
+
+    # Opus P1 #3: A vorrang retreat after an attack drops the older attack so it cannot undo the retreat!
+    counts["logs"].clear()
+    mod.handleCommand(lua.eval("{ player = 2, angriff = { einheiten = {10, 11}, ziel = 55 } }"))
+    mod.handleCommand(
+        lua.eval(
+            "{ player = 2, angriff = { einheiten = {10, 11}, lauf = {150, 150}, vorrang = true } }"
+        )
+    )
+    assert any("Schlange 1 (VORRANG)" in m for _, m in counts["logs"])

@@ -2554,20 +2554,29 @@ local function einzelbefehl(cmd)
         return "sonst"
       end
       local artA = angriffArt(a)
-      local ersetzbar = (artA ~= "lauf_klick" and artA ~= "halt")
       local neueNr, ersetzt = {}, 0
       for _, nr in ipairs(a.einheiten or {}) do neueNr[tonumber(nr) or 0] = true end
-      if ersetzbar then
-        for i = #angriffSchlange, 1, -1 do
-          local alt = angriffSchlange[i]
-          local nur = alt._als == a._als and angriffArt(alt) == artA
-            and type(alt.einheiten) == "table" and #alt.einheiten > 0
-          if nur then
-            for _, nr in ipairs(alt.einheiten) do
-              if not neueNr[tonumber(nr) or 0] then nur = false; break end
-            end
+      local klickBehalten = false
+      for i = #angriffSchlange, 1, -1 do
+        local alt = angriffSchlange[i]
+        local nur = alt._als == a._als and type(alt.einheiten) == "table" and #alt.einheiten > 0
+        if nur then
+          for _, nr in ipairs(alt.einheiten) do
+            if not neueNr[tonumber(nr) or 0] then nur = false; break end
           end
-          if nur then table.remove(angriffSchlange, i); ersetzt = ersetzt + 1 end
+        end
+        if nur then
+          local altArt = angriffArt(alt)
+          -- A vorrang order or new click drops ALL older orders for the same units.
+          -- A direct move preserves only the immediately preceding wieKlick disengage click (hands.broken_off()).
+          if not a.vorrang and artA == "lauf_direkt" and altArt == "lauf_klick" and not klickBehalten then
+            klickBehalten = true
+          elseif not a.vorrang and altArt == "halt" and artA ~= "halt" then
+            -- preserve explicit halt barrier unless preempted by vorrang
+          else
+            table.remove(angriffSchlange, i)
+            ersetzt = ersetzt + 1
+          end
         end
       end
       if ersetzt > 0 then

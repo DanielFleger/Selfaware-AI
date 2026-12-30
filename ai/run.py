@@ -6561,43 +6561,47 @@ class Seats:
 
     def glance(self):
         """Between two questions one of her places puts to the game about its castle: the fighters of every place that were
-        led long enough ago are looked at again (Player.glance). Each seat maintains its own cadence influenced only by
-        storms on its own team (never opposing seats). When one of her places has stopped, the one at work sends nothing
-        more (step)."""
+        led long enough ago are looked at again (Player.glance). Times the whole round once so castle work always gets at
+        least as much time as all looks combined (~50% share), while computing each seat's cooldown from its own team's
+        storms only (never opposing seats). When one of her places has stopped, the one at work sends nothing more (step)."""
+        began = self.clock()
         if self.glancing or not self.fresh:
             return
+        due_places = [
+            (place, player)
+            for place, player in self.players.items()
+            if self.next_glance.get(place, began) <= began
+        ]
+        if not due_places:
+            return
         self.glancing = True
+        looked = []
         try:
-            for place, player in self.players.items():
-                seat_began = self.clock()
-                due_at = self.next_glance.get(place)
-                if due_at is not None and due_at > seat_began:
-                    continue
+            for place, player in due_places:
                 view = self.fresh()
                 if view is None:
                     return
+                looked.append(place)
                 try:
                     player.glance(view)
                 except hands.NotStamped:
                     player.halt(view["tick"], "Ein Befehl")
                 except Exception as error:
                     self.troubled(place, view, error)
-                finally:
-                    now = self.clock()
-                    my_team = self._team_of.get(place)
-                    storms = any(
-                        front.storms
-                        for other, front in self.fronts.items()
-                        if other == place
-                        or (my_team is not None and self._team_of.get(other) == my_team)
-                    )
-                    self.next_glance[place] = now + (now - seat_began) * (
-                        IN_A_STORM if storms else 1
-                    )
                 if player.stopped:
                     raise hands.NotStamped("place %s" % place)
         finally:
-            self.glancing = False
+            self.glancing, now = False, self.clock()
+            round_time = now - began
+            for place in looked:
+                my_team = self._team_of.get(place)
+                storms = any(
+                    front.storms
+                    for other, front in self.fronts.items()
+                    if other == place
+                    or (my_team is not None and self._team_of.get(other) == my_team)
+                )
+                self.next_glance[place] = now + round_time * (IN_A_STORM if storms else 1)
 
     def troubled(self, place, view, error):
         """One place's trouble must not stop the others: said once, not at every view."""
