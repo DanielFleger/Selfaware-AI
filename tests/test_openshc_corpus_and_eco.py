@@ -2590,3 +2590,36 @@ def test_barracks_stone_reserve_campfire_unblock_leather_topup_and_strike_crossb
     )
     chosen = p.choice(pic_camp, s_camp)
     assert chosen is not None and chosen[0] == works.FLETCHER
+
+    # 5. Raw-gatherer diminishing-returns cap + manpower reserve prevent 100-woodcutter spam!
+    p.price[works.HUT] = {"wood": 3, "stone": 0, "iron": 0, "pitch": 0, "gold": 0}
+    p.price[works.QUARRY] = {"wood": 20, "stone": 0, "iron": 0, "pitch": 0, "gold": 0}
+    p.price[works.IRON_MINE] = {"wood": 20, "stone": 0, "iron": 0, "pitch": 0, "gold": 0}
+    p.cost = {k: v["wood"] for k, v in p.price.items()}
+    p.trees = [(50, 160)]
+    p.deposits = {"stone": [(70, 170)], "iron": [(75, 175)]}
+    p.prices = {works.WOOD: 1, works.STONE: 7, works.IRON: 23}
+    p.value = lambda ware: 5.0
+    s_raw_cap = {
+        "wood": 50,
+        "population": 120,
+        "housing": 130,
+        "peasants": 15,
+        "open_jobs": 0,
+        "have": {works.HUT: 20, works.QUARRY: 6, works.IRON_MINE: 6},
+    }
+    pic_raw_cap = dict(pic_camp, gold=200, population=120)
+    assert p.choice(pic_raw_cap, s_raw_cap) is None
+
+    # Manpower mobilization reserve: with >=500g, <=8 free peasants, >=8 woodcutters, and small army,
+    # do NOT spend the last free peasants on extra woodcutters/quarries!
+    s_mob = {
+        "wood": 50,
+        "population": 80,
+        "housing": 90,
+        "peasants": 6,
+        "open_jobs": 0,
+        "have": {works.HUT: 10, works.QUARRY: 2, works.IRON_MINE: 2},
+    }
+    pic_mob = dict(pic_camp, gold=1200, population=80, units={army.ARAB_ARCHER: 10})
+    assert p.choice(pic_mob, s_mob) is None

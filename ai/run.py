@@ -4828,30 +4828,36 @@ class Player:
         ring = math.ceil(self.ring_work.keep[mason.STONE]) if self.ring_work else 0
         kept_wares = {**self.keep, works.STONE: self.keep.get(works.STONE, 0) + ring}
         if not short and picture.get("enemies"):
-            # Reserve stone for BT_BARRACKS until built so she never dumps stone down to 8 right before placing it.
-            if not picture["buildings"].get(siege.facts.BARRACKS_TYPE):
+            # Reserve stone for BT_BARRACKS once past 0k food bootstrap (gold>=150 or a workshop stands)
+            # so she never dumps stone right before placing Barracks, without starving 0k Ascension starts.
+            standing_shops = sum(
+                picture["buildings"].get(self.types[c], 0) for c in WORKSHOPS if c in self.types
+            )
+            if not picture["buildings"].get(siege.facts.BARRACKS_TYPE) and (
+                standing_shops >= 1 or picture["gold"] >= 150
+            ):
                 barracks_stone = (self.price.get(economy.BARRACKS) or {}).get("stone", 0)
                 if barracks_stone > 0:
                     kept_wares[works.STONE] = max(
                         kept_wares.get(works.STONE, 0), ring + barracks_stone
                     )
             # On non-vanilla balances (e.g. Ascension) where Blacksmith costs 0 gold + stone/iron,
-            # preserve starter iron/stone until weapon workshops are established.
-            if self._is_non_vanilla():
-                standing_shops = sum(
-                    picture["buildings"].get(self.types[c], 0) for c in WORKSHOPS if c in self.types
-                )
-                if standing_shops < 3:
-                    bs_price = self.price.get(works.BLACKSMITH) or {}
-                    if bs_price.get("gold", 0) == 0:
-                        if bs_price.get("stone", 0) > 0:
-                            kept_wares[works.STONE] = max(
-                                kept_wares.get(works.STONE, 0), ring + bs_price["stone"]
-                            )
-                        if bs_price.get("iron", 0) > 0:
-                            kept_wares[works.IRON] = max(
-                                kept_wares.get(works.IRON, 0), bs_price["iron"]
-                            )
+            # preserve starter iron/stone once past 0k bootstrap until weapon workshops are established.
+            if (
+                self._is_non_vanilla()
+                and standing_shops < 3
+                and (standing_shops >= 1 or picture["gold"] >= 150)
+            ):
+                bs_price = self.price.get(works.BLACKSMITH) or {}
+                if bs_price.get("gold", 0) == 0:
+                    if bs_price.get("stone", 0) > 0:
+                        kept_wares[works.STONE] = max(
+                            kept_wares.get(works.STONE, 0), ring + bs_price["stone"]
+                        )
+                    if bs_price.get("iron", 0) > 0:
+                        kept_wares[works.IRON] = max(
+                            kept_wares.get(works.IRON, 0), bs_price["iron"]
+                        )
         if (
             not short
             and picture["buildings"].get(siege.facts.BARRACKS_TYPE)
@@ -5004,47 +5010,84 @@ class Player:
         if self._maybe_recruit_euro(tick, picture, free):
             return
         wanted = army.levy(reckoned, fire) if quick else army.recruit(reckoned)
+        n_enemies = max(1, len(picture.get("enemies") or ()))
+        standing_combat = (
+            sum(
+                cnt
+                for u_kind, cnt in have.items()
+                if u_kind != army.LORD and u_kind in army.FIGHT["health"]
+            )
+            + sum(self.coming.values())
+            + getattr(self, "mustered", 0)
+        )
+        frontline_units = (
+            have.get(siege.facts.HORSE_ARCHER, 0)
+            + have.get(army.ARAB_ARCHER, 0)
+            + have.get(siege.facts.CROSSBOWMAN, 0)
+            + have.get(siege.facts.ARCHER, 0)
+            + have.get(army.ARAB_SWORDSMAN, 0)
+            + have.get(siege.facts.SWORDSMAN, 0)
+            + have.get(siege.facts.KNIGHT, 0)
+            + have.get(siege.facts.MACEMAN, 0)
+            + have.get(siege.facts.PIKEMAN, 0)
+            + self.coming.get(siege.facts.HORSE_ARCHER, 0)
+            + self.coming.get(army.ARAB_ARCHER, 0)
+            + self.coming.get(army.ARAB_SWORDSMAN, 0)
+        )
+        wanted_purpose = wanted[-1].get("purpose") if wanted is not None else None
+        coalition_override = (
+            n_enemies >= 2
+            and wanted_purpose in ("raid", "strike")
+            and frontline_units < min(45, 15 * n_enemies)
+            and gold >= 400
+            and free >= 2
+            and (
+                mind_bundle is None
+                or mind_bundle.military_intent.action
+                not in ("defend_home", "emergency_home_defense", "hold_and_build")
+            )
+        )
         if (
-            wanted is None
-            and mind_bundle is not None
+            (wanted is None or coalition_override)
+            and (mind_bundle is not None or n_enemies >= 2)
             and picture["buildings"].get(army.POST_TYPE)
             and free >= 1
         ):
-            mil = mind_bundle.military_intent
-            is_emergency = mil.action in ("defend_home", "emergency_home_defense")
-            can_mass = mil.action not in ("build_defence_chest", "hold_and_build") and bool(
-                mil.params.get("defence_chest_met", False)
+            mil = mind_bundle.military_intent if mind_bundle is not None else None
+            is_emergency = mil is not None and mil.action in (
+                "defend_home",
+                "emergency_home_defense",
             )
-            standing_combat = (
-                sum(
-                    cnt
-                    for u_kind, cnt in have.items()
-                    if u_kind != army.LORD and u_kind in army.FIGHT["health"]
-                )
-                + sum(self.coming.values())
-                + getattr(self, "mustered", 0)
+            can_mass = (
+                mil is not None
+                and mil.action not in ("build_defence_chest", "hold_and_build")
+                and bool(mil.params.get("defence_chest_met", False))
             )
-            n_enemies = max(1, len(picture.get("enemies") or ()))
             army_cap = min(220, max(_MIND_FALLBACK_ARMY_CAP, 36 * n_enemies))
             headroom = max(0, army_cap - standing_combat)
+            cov = self.mind_pack.military.defence_chest_coverage if self.mind_pack else 1.0
             chest_floor = (
                 army.GOLD_RESERVE
                 if is_emergency
                 else max(
                     army.GOLD_RESERVE,
-                    int(
-                        round(
-                            self.mind_pack.military.defence_chest_coverage
-                            * max(150.0, float(army.watch_chest(reckoned)))
-                        )
-                    ),
+                    int(round(cov * max(150.0, float(army.watch_chest(reckoned))))),
                 )
             )
+            # OpenSHC campfire caps instant emergency levy at 24 peasants (~1000g);
+            # never hoard 3000g unspent in 1vMany while standing combat army is small.
+            if n_enemies >= 2 and standing_combat < min(120, 30 * n_enemies):
+                chest_floor = min(chest_floor, 1000)
+            if coalition_override and frontline_units < min(24, 8 * n_enemies):
+                chest_floor = min(chest_floor, 240)
             coalition_surplus = (
                 n_enemies >= 2
                 and not is_emergency
-                and (gold - chest_floor) >= 350
-                and mil.action != "hold_and_build"
+                and (
+                    (gold - chest_floor) >= 240
+                    or (coalition_override and (gold - chest_floor) >= 80)
+                )
+                and (mil is None or mil.action != "hold_and_build")
             )
             if (is_emergency or can_mass or coalition_surplus) and headroom >= 1:
                 if is_emergency:
@@ -5058,7 +5101,7 @@ class Player:
                         )
                         else army.ARAB_ARCHER
                     )
-                elif coalition_surplus and not can_mass:
+                elif coalition_surplus and (not can_mass or coalition_override):
                     # Balanced 1vMany coalition force: ~55% ranged/horse archers + ~45% heavy melee
                     cur_ranged = (
                         have.get(siege.facts.HORSE_ARCHER, 0)
@@ -6991,6 +7034,32 @@ class Player:
         food_survival_cap = max(4, min(14, picture["population"] // 8 + 2))
         food_hungry_cap = max(8, picture["population"] // 5 + 4)
         hungry = self.hungry(picture) and total_food_farms < food_hungry_cap
+        # OpenSHC diminishing-returns caps on raw gatherers (prevent 76-103 woodcutter / 33 iron mine spam
+        # eating all peasant manpower while treasury sits unspent for troops).
+        woodcutter_cap = max(12, min(20, picture["population"] // 8 + 6))
+        raw_gatherer_caps = {
+            growth.HUT: woodcutter_cap,
+            works.QUARRY: 6,
+            works.IRON_MINE: 6,
+            works.PITCH_RIG: 6,
+            works.HOP_FARM: 4,
+        }
+        # Reserve the last <=8 campfire peasants for army mobilization when treasury is flush (>=500g)
+        # and combat army is still under target, so raw gatherers never starve recruitment.
+        n_enemies = len(picture.get("enemies") or ())
+        standing_combat = sum(
+            cnt
+            for uk, cnt in (picture.get("units") or {}).items()
+            if uk != army.LORD and uk != army.SLAVE and uk in army.FIGHT["health"]
+        )
+        hold_raw_for_army = (
+            n_enemies >= 1
+            and picture["gold"] >= 500
+            and growth.free(s) <= 8
+            and have.get(growth.HUT, 0) >= 8
+            and not hungry
+            and standing_combat < min(150, 35 * n_enemies)
+        )
         # OpenSHC UpdateKeep halts peasant arrivals at 24 idle campfire peasants.
         # When peasants pile up (>=16 free) while weapon workshops are scarce (<4) and we are not
         # under active attack, allow high-ROI workshops to build from real treasury cash so eco
@@ -7013,6 +7082,10 @@ class Player:
             if code not in self.price:
                 continue
             if code == works.HUNTER and have.get(works.HUNTER, 0) >= 4:
+                continue
+            if code in raw_gatherer_caps and have.get(code, 0) >= raw_gatherer_caps[code]:
+                continue
+            if hold_raw_for_army and code in raw_gatherer_caps:
                 continue
             if ware in works.FOOD and total_food_farms >= food_hungry_cap:
                 continue
