@@ -109,7 +109,9 @@ def _outcome(mine, theirs, far):
     """What Escort._fight says, for {(kind, how many)} on both sides: around him and from one look to the next the same fights come
     up again and again, and there are not many of them in a match."""
     mine, theirs = dict(mine), dict(theirs)
-    if not battle.wins(mine, {kind: math.ceil(strike.SURE * n) for kind, n in theirs.items()}, FIGHT, far):
+    if not battle.wins(
+        mine, {kind: math.ceil(strike.SURE * n) for kind, n in theirs.items()}, FIGHT, far
+    ):
         return None
     left, _ = battle.fight(mine, theirs, FIGHT, far)
     return sum((n - left.get(kind, 0)) * aims.SOLDIER[kind] for kind, n in mine.items())
@@ -142,7 +144,9 @@ class Missed:
         for other in [one for one in self.times if one[0] & his]:
             self.times.remove(other)
             his |= other[0]
-            brings = {n: max(brings.get(n, 0.0), other[1].get(n, 0.0)) for n in {*brings, *other[1]}}
+            brings = {
+                n: max(brings.get(n, 0.0), other[1].get(n, 0.0)) for n in {*brings, *other[1]}
+            }
         self.times.append((his, brings))
 
     def worth(self):
@@ -151,7 +155,10 @@ class Missed:
         sizes = {n for _, brings in self.times for n in brings}
         # who has more of them than it takes has missed what fewer would have brought, too
         gold = {
-            n: sum(max((g for k, g in brings.items() if k <= n), default=0.0) for _, brings in self.times)
+            n: sum(
+                max((g for k, g in brings.items() if k <= n), default=0.0)
+                for _, brings in self.times
+            )
             for n in sizes
         }
         paid = [n for n in sizes if gold[n] >= n * aims.SOLDIER[ARCHER]]
@@ -211,7 +218,10 @@ class Escort:
         there = [nr for nr in plan.units if apart(s["positions"][nr], plan.tile) <= ARRIVED]
         plan.begun = plan.begun or len(there) >= march.TOGETHER * len(plan.units)
         way = max(apart(s["positions"][nr], plan.tile) for nr in plan.units)
-        self.covers[plan.enemy] = (0 if plan.begun else way * self._pace(s, plan.units)) + plan.ticks, plan.saves
+        self.covers[plan.enemy] = (
+            (0 if plan.begun else way * self._pace(s, plan.units)) + plan.ticks,
+            plan.saves,
+        )
         if plan.begun:
             return [(plan.units, "attack", plan.foe, "covers_strike", plan.enemy)]
         return [(plan.units, "move", plan.tile, "covers_strike", plan.enemy)]
@@ -232,7 +242,11 @@ class Escort:
         worth = self.missed.worth()
         if worth and against is not None:
             number, brought = worth
-            rate = brought / (number * aims.SOLDIER[ARCHER]) / max(strike.WAVES, tick - self.missed.since)
+            rate = (
+                brought
+                / (number * aims.SOLDIER[ARCHER])
+                / max(strike.WAVES, tick - self.missed.since)
+            )
             self.size = against, has + number, rate
 
     @staticmethod
@@ -297,7 +311,9 @@ class Escort:
         for own in mine:
             worth = aims.SOLDIER[own] / FIGHT["health"][own]
             for kind in shooters:
-                hits = volley.rate(kind, FIGHT["reach"][kind] / 2) * FIGHT["shots"][kind].get(own, 0)
+                hits = volley.rate(kind, FIGHT["reach"][kind] / 2) * FIGHT["shots"][kind].get(
+                    own, 0
+                )
                 worst = max(worst, hits * worth)
         return worst
 
@@ -335,14 +351,18 @@ class Escort:
             if house.owner == enemy and house.kind != raid.CAMP and not house.burns
         ]
         kinds, ground = s["hostile_kinds"], s.get("ground")
-        reach = min(FIGHT["reach"][kind] for kind in [ARCHER, *(s["kinds"][nr] for nr in men)]) - MARGIN
+        reach = (
+            min(FIGHT["reach"][kind] for kind in [ARCHER, *(s["kinds"][nr] for nr in men)]) - MARGIN
+        )
         if ground is None or reach <= 0:
             return [], []
         around, stood = {}, []
         for foe, at in sorted(prey.items()):
             if kinds.get(foe) not in FIGHT["shots"] or self.avoided.get(foe, 0) > s["tick"]:
                 continue
-            if any(apart(at, other) <= ARRIVED for other in stood) or not self._harm(s, [foe], prey, houses):
+            if any(apart(at, other) <= ARRIVED for other in stood) or not self._harm(
+                s, [foe], prey, houses
+            ):
                 continue  # who stands beside one she has looked at falls with him
             stood.append(at)
             turns = [2 * math.pi * n / SIDES for n in range(SIDES)]
@@ -351,7 +371,9 @@ class Escort:
                 for turn in turns
             ]
         # one question for all of them: each looks for ways over the whole map
-        stand = iter(ground([tile for tiles in around.values() for tile in tiles]) if around else ())
+        stand = iter(
+            ground([tile for tiles in around.values() for tile in tiles]) if around else ()
+        )
         found, more = [], []
         for foe in around:
             spots = []
@@ -359,7 +381,9 @@ class Escort:
                 if math.dist(tile, prey[foe]) > reach + MARGIN:
                     continue
                 his = self._his(s, prey, foe, tile)
-                spots.append((len(his), watch.exposed(tile, tile, self._others(s, his))[2], tile, his))
+                spots.append(
+                    (len(his), watch.exposed(tile, tile, self._others(s, his))[2], tile, his)
+                )
                 best = self._worth(s, enemy, foe, prey, houses, tile, his, men, holds, waiting)
                 if best:
                     found.append(best)
@@ -381,14 +405,23 @@ class Escort:
         there = self._there(s, his, prey, houses, start, tile)
         # without a fight: the fire on their way alone takes all there is to win, or not even all of them win
         kinds = {s["kinds"][nr] for nr in near}
-        fire = min((FIGHT["pace"][kind] * self._under_fire({kind: 1}, there.shooters) for kind in kinds), default=0)
-        if not near or there.falls + there.saves <= there.way * fire or self._fight(s, near, his, far) is None:
+        fire = min(
+            (FIGHT["pace"][kind] * self._under_fire({kind: 1}, there.shooters) for kind in kinds),
+            default=0,
+        )
+        if (
+            not near
+            or there.falls + there.saves <= there.way * fire
+            or self._fight(s, near, his, far) is None
+        ):
             return None
         # whoever wins wins with one more, too: the fewest who do
         low, high = 0, len(near)
         while high - low > 1:
             middle = (low + high) // 2
-            low, high = (middle, high) if self._fight(s, near[:middle], his, far) is None else (low, middle)
+            low, high = (
+                (middle, high) if self._fight(s, near[:middle], his, far) is None else (low, middle)
+            )
         for number in range(high, len(near) + 1):
             units = sorted(near[:number])
             lost = self._fight(s, units, his, far)
@@ -399,7 +432,21 @@ class Escort:
             gold, ticks = self._gold(s, there, mine, lost, walk, far, waiting)
             if gold > (best[0] if best else 0):
                 until = tick + int(1.5 * (walk + ticks)) + strike.RESTS
-                best = gold, Plan(enemy, foe, prey[foe], tile, units, there.saves, ticks, until, there.hit, his)
+                best = (
+                    gold,
+                    Plan(
+                        enemy,
+                        foe,
+                        prey[foe],
+                        tile,
+                        units,
+                        there.saves,
+                        ticks,
+                        until,
+                        there.hit,
+                        his,
+                    ),
+                )
         return best
 
     def _there(self, s, his, prey, houses, start, tile):
@@ -413,7 +460,9 @@ class Escort:
             way=2 * tiles * most,
             hit=watch.exposed(tile, tile, others)[2],
             shooters=frozenset(
-                kinds[nr] for nr in s["hostile"] if nr not in his and kinds.get(nr) in FIGHT["shots"]
+                kinds[nr]
+                for nr in s["hostile"]
+                if nr not in his and kinds.get(nr) in FIGHT["shots"]
             ),
         )
 

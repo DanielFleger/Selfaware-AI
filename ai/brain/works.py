@@ -110,7 +110,9 @@ WORKS = {
 # the pieces of wood a workshop takes from her stockpile for one round. Without it bows and spears were reckoned as if
 # their wood were free (the third checker's P15, 25.12.2026)
 CROSSBOWS = (
-    _WARE["CROSSBOWS"]  # source: ai/facts.py WARE_RT - beside the bow (17) and before the spear (19)
+    _WARE[
+        "CROSSBOWS"
+    ]  # source: ai/facts.py WARE_RT - beside the bow (17) and before the spear (19)
 )
 NAMES[CROSSBOWS] = "crossbows"
 ALSO_MADE = {

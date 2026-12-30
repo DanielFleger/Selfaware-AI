@@ -63,9 +63,13 @@ def _facts():
 _FACTS = _facts()
 watch = _beside("watch")
 
-WOOD = _FACTS.EYE_GOODS_INDEX["WOOD"]  # source: ai/facts.py EYE_GOODS_INDEX (0-based in eye.json; wood is ware 2)
+WOOD = _FACTS.EYE_GOODS_INDEX[
+    "WOOD"
+]  # source: ai/facts.py EYE_GOODS_INDEX (0-based in eye.json; wood is ware 2)
 STONE = _FACTS.EYE_GOODS_INDEX["STONE"]  # source: ai/facts.py EYE_GOODS_INDEX (stone is ware 4)
-FOOD = _FACTS.EYE_GOODS_INDEX["FOOD"]  # source: ai/facts.py EYE_GOODS_INDEX; bread 10, cheese 11, meat 12, fruit 13
+FOOD = _FACTS.EYE_GOODS_INDEX[
+    "FOOD"
+]  # source: ai/facts.py EYE_GOODS_INDEX; bread 10, cheese 11, meat 12, fruit 13
 GOLD = _FACTS.EYE_GOODS_INDEX["GOLD"]  # source: ai/facts.py EYE_GOODS_INDEX; gold is ware 15
 HUNDREDTHS = _FACTS.HUNDREDTHS  # source: ai/facts.py, the game counts popularity in hundredths
 
@@ -81,13 +85,17 @@ ASSASSIN = _FACTS.ASSASSIN  # source: ai/facts.py
 ASSASSIN_SEEN = _FACTS.ASSASSIN_SEEN  # source: ai/facts.py / ai/catalog/tactics.json mil.assassin_blind_path - an assassin is seen only within 20
 # tiles of an enemy soldier, or while he fights (fairness F9: she sees of them what the screen shows)
 
-RANGE = dict(_FACTS.RANGE)  # source: ai/facts.py / shc-lexicon unit_ranges.json, "base" - how far each kind of shooter shoots in the base game, in tiles
+RANGE = dict(
+    _FACTS.RANGE
+)  # source: ai/facts.py / shc-lexicon unit_ranges.json, "base" - how far each kind of shooter shoots in the base game, in tiles
 # (sight_terrain_rules.json: the game compares the squared distance in tiles with the squared range). Anybody sees
 # where a shooter stands and knows how far his kind shoots
 
 PARTS = ("pop_food", "pop_crowding", "pop_fear", "pop_ale", "pop_religion", "pop_fair")
 
-THREAT_RADIUS = _FACTS.THREAT_RADIUS  # source: ai/facts.py - what stands this near a keep stands at that keep. The number
+THREAT_RADIUS = (
+    _FACTS.THREAT_RADIUS
+)  # source: ai/facts.py - what stands this near a keep stands at that keep. The number
 # came from altbestand 3 ("arrows reach 40 tiles", the Team-Liga); in the base game an Arabian archer shoots 54 tiles
 # (RANGE above). Held against her records on 25.12.2026: rows of the Snake's archers who were shooting at a unit in the
 # same list - 849 of them, 99 of 100 within 56 tiles, the farthest 58.6 (the seventh checker, pruefer7/skripte/
@@ -239,7 +247,9 @@ def units_seen(table, me=None):
             unit["waits"] = peasant and state in AT_THE_FIRE
             unit["busy"] = peasant and state not in AT_THE_FIRE + AT_THE_KEEP
         if own and unit["type"] == LORD:
-            unit["health"] = row[own[3]]  # of any lord: whoever points at him sees it (ai/catalog/fairness.json F12)
+            unit["health"] = row[
+                own[3]
+            ]  # of any lord: whoever points at him sees it (ai/catalog/fairness.json F12)
         seen.append(unit)
     return seen
 
@@ -256,9 +266,7 @@ def visible_units(view, units, me):
         return list(units)
     enemies = {p["slot"] for p in view["players"] if p["slot"] != me and p["team"] != her["team"]}
     soldiers = [
-        spot(u)
-        for u in units
-        if u["owner"] == me and u["type"] in MELEE + RANGED + (LORD,)
+        spot(u) for u in units if u["owner"] == me and u["type"] in MELEE + RANGED + (LORD,)
     ]
     return [
         u

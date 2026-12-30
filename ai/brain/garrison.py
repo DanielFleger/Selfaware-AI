@@ -12,7 +12,6 @@ Nothing here talks to the game."""
 import json
 import os
 
-
 _CACHE = {}
 
 
@@ -20,7 +19,10 @@ def read(path=None):
     """({lord: {True: [(tick, shooters)], False: [(tick, who fight hand to hand)]}}, {lord: the kind most of the latter are of}) - `lord`: the
     number the game gives him."""
     resolved = os.path.abspath(
-        path or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "catalog", "garrisons.json")
+        path
+        or os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "..", "catalog", "garrisons.json"
+        )
     )
     if resolved in _CACHE:
         return _CACHE[resolved]

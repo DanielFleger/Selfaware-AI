@@ -762,16 +762,34 @@ def empty_command_file():
         file.write("{}")
 
 
-def start_process():
+def build_launch_args(extra_args=None, allow_multiple=False, game_data_path=None):
+    """Build the Stronghold Crusader launch argument string for UCP 3."""
+    args = ["--ucp-no-security"]
+    if allow_multiple:
+        args.append("--ucp-allow-multiple-instances")
+    if game_data_path:
+        args.extend(["--ucp-game-data-path", str(game_data_path)])
+    if extra_args:
+        if isinstance(extra_args, str):
+            args.append(extra_args)
+        else:
+            args.extend(str(item) for item in extra_args)
+    return subprocess.list2cmdline(args)
+
+
+def start_process(extra_args=None, allow_multiple=False, game_data_path=None):
     """Only the start of the game: empty the command file, start the exe. Waits for nothing."""
     empty_command_file()
     folder = game_folder()
-    os.startfile(
-        os.path.join(folder, "Stronghold Crusader.exe"), arguments="--ucp-no-security", cwd=folder
+    arguments = build_launch_args(
+        extra_args=extra_args,
+        allow_multiple=allow_multiple,
+        game_data_path=game_data_path,
     )
+    os.startfile(os.path.join(folder, "Stronghold Crusader.exe"), arguments=arguments, cwd=folder)
 
 
-def start():
+def start(extra_args=None, allow_multiple=False, game_data_path=None):
     """Start the game (if it does not run) and go straight to the main menu - in one call.
 
     It sets no time of its own (Daniel 21.12.2026: "es gibt einen pusher der zeigt ob das spiel laeuft oder nicht";
@@ -791,7 +809,14 @@ def start():
         watcher = check.Check(
             folder
         )  # made before the start: the logs of the last start do not count
-        start_process()
+        if extra_args or allow_multiple or game_data_path:
+            start_process(
+                extra_args=extra_args,
+                allow_multiple=allow_multiple,
+                game_data_path=game_data_path,
+            )
+        else:
+            start_process()
         watcher.run(window=True)
         if not watcher.window:
             raise Fehler("Spiel hat nicht geladen: %s" % "; ".join(watcher.lines[-4:]))
@@ -1017,7 +1042,24 @@ def lobby():
     }
 
 
-def aufstellen(karte, kis, teams="", plaetze="", art="1", gold="3", _wieder=False):
+START_GOLD_MODES = {1: "normal", 2: "crusader", 3: "deathmatch"}
+START_GOLD_BALANCES = {
+    1: "majorHumanAdvantage",
+    2: "minorHumanAdvantage",
+    3: "noAdvantage",
+    4: "minorComputerAdvantage",
+    5: "majorComputerAdvantage",
+}
+
+
+def _lobby_slots(occupied, ai_count):
+    """Return active 1-based player slots in the lobby (handles both normal and o_onlyai lobbies)."""
+    if occupied:
+        return sorted(row + 1 for row in occupied.values())
+    return list(range(1, min(9, 2 + ai_count)))
+
+
+def aufstellen(karte, kis, teams="", plaetze="", art="1", gold="3", start_gold=None, _wieder=False):
     """Lobby wie ein Mensch aufstellen: Hauptmenue -> Eigenes Gefecht, Karte, KIs, Teams, Schilder. Startet NICHT (das macht
     starten mit Daniels Freigabe). Prueft am Ende Karte, Belegung und Teams aus dem Speicher. Seit 23.12.2026 ohne eigene
     Zeiten: den Bildschirmwechsel und die gelesene Karte zeigt das Spiel selbst an (until_screen, MAP_READ)."""
@@ -1085,7 +1127,9 @@ def aufstellen(karte, kis, teams="", plaetze="", art="1", gold="3", _wieder=Fals
         kartenliste(
             neu=True
         )  # gemerkte Liste veraltet (neue Karten) - neu lesen und noch einmal aufstellen
-        return aufstellen(karte, kis, teams, plaetze, art, gold, _wieder=True)
+        return aufstellen(
+            karte, kis, teams, plaetze, art, gold, start_gold=start_gold, _wieder=True
+        )
     if a[MAP_SCROLL][0] + a[MAP_ROW][0] != n:
         raise Fehler(
             "Karte '%s' (Eintrag %d) ist nicht gewaehlt: die Lobby steht auf Rollstand %d, Zeile %d"
@@ -1110,6 +1154,22 @@ def aufstellen(karte, kis, teams="", plaetze="", art="1", gold="3", _wieder=Fals
             "Spielart/Gold stehen nicht: soll %s/%s, ist %s/%s"
             % (art, gold, a[SPIELART][0], a[VORTEIL][0])
         )
+    if start_gold is not None and str(start_gold).strip() != "":
+        mode_name = START_GOLD_MODES.get(int(art), "normal")
+        balance_name = START_GOLD_BALANCES.get(int(gold), "noAdvantage")
+        if isinstance(start_gold, dict):
+            gold_payload = dict(start_gold)
+            gold_payload.setdefault("mode", mode_name)
+            gold_payload.setdefault("balance", balance_name)
+        else:
+            gold_amount = int(start_gold)
+            gold_payload = {
+                "human": gold_amount,
+                "computer": gold_amount,
+                "mode": mode_name,
+                "balance": balance_name,
+            }
+        senden([{"startGold": gold_payload}])
     # Aufruf 2: KIs und Runder Tisch
     befehle = []
     for k in ki:
@@ -1126,9 +1186,10 @@ def aufstellen(karte, kis, teams="", plaetze="", art="1", gold="3", _wieder=Fals
         ]
     senden(befehle)
     lb = lobby()
+    active_slots = _lobby_slots(lb["belegung"], len(ki))
     if tm:
-        ist = lb["teams"][1 : 1 + len(tm)]
-        gleich = all(
+        ist = [lb["teams"][slot] for slot in active_slots[: len(tm)] if slot < len(lb["teams"])]
+        gleich = len(ist) == len(tm) and all(
             (tm[a] == tm[b] and tm[a] > 0) == (ist[a] == ist[b] and ist[a] > 0)
             for a in range(len(tm))
             for b in range(len(tm))
@@ -1139,7 +1200,9 @@ def aufstellen(karte, kis, teams="", plaetze="", art="1", gold="3", _wieder=Fals
     zuege = []
     if pl:
         soll = schilder_nach_woertern(lb["schilder"], pl)
-        zuege, _ = tauschzuege(lb["belegung"], {z: s for z, s in enumerate(soll)})
+        row_order = sorted(lb["belegung"].values()) if lb["belegung"] else list(range(len(pl)))
+        target_rows = row_order[: len(soll)]
+        zuege, _ = tauschzuege(lb["belegung"], dict(zip(target_rows, soll, strict=True)))
         b = []
         for von, nach in zuege:
             x1, y1 = trefferpunkt(lb["schilder"][von], lb["rand"])
@@ -1156,9 +1219,15 @@ def aufstellen(karte, kis, teams="", plaetze="", art="1", gold="3", _wieder=Fals
             senden(b)
         lb = lobby()
         ist = {z: s for s, z in lb["belegung"].items()}
-        falsch = {z: (soll[z], ist.get(z)) for z in range(len(pl)) if ist.get(z) != soll[z]}
+        falsch = {
+            row: (shield, ist.get(row))
+            for row, shield in zip(target_rows, soll, strict=True)
+            if ist.get(row) != shield
+        }
         if falsch:
             raise Fehler("Schilder stehen nicht wie verlangt (Spieler: soll, ist): %s" % falsch)
+    active_slots = _lobby_slots(lb["belegung"], len(ki))
+    team_values = [lb["teams"][slot] for slot in active_slots if slot < len(lb["teams"])]
     return (
         "Lobby steht in %.1f s: Karte '%s', Spielart %s, Gold-Regler %s, KIs %s, Teams %s, Schilder %s (Zuege %s) - Start nur mit Daniels Freigabe: shc starten"
         % (
@@ -1167,11 +1236,15 @@ def aufstellen(karte, kis, teams="", plaetze="", art="1", gold="3", _wieder=Fals
             art,
             gold,
             ki,
-            lb["teams"][1 : 2 + len(ki)],
+            team_values,
             lb["belegung"],
             zuege,
         )
     )
+
+
+def _permit_allowed(line):
+    return "verbraucht" in line or ("league_batch allowed" in line and "remaining=" in line)
 
 
 def starten():
@@ -1184,7 +1257,7 @@ def starten():
             {"knopf": "LobbyMenu_LobbyscreenStartButtonClick", "nr": 4},
         ]
     )
-    if any("STARTSPERRE" in x and "verbraucht" not in x for x in z):
+    if any("STARTSPERRE" in x and not _permit_allowed(x) for x in z):
         raise Fehler("Startsperre: %s" % [x for x in z if "STARTSPERRE" in x][-1][-200:])
     try:
         s = held(until_screen(IN_PARTIE))
@@ -1481,6 +1554,16 @@ def freigabe_offen():
         with open(os.path.join(workspace.DATA, "partie_freigabe.json"), encoding="utf-8") as f:
             d = json.load(f)
     except (OSError, ValueError):
+        return None
+    if isinstance(d, dict) and d.get("mode") == "league_batch":
+        remaining = d.get("remaining")
+        if (
+            d.get("authorized_by")
+            and not isinstance(remaining, bool)
+            and isinstance(remaining, int)
+            and remaining > 0
+        ):
+            return d
         return None
     return d if d.get("daniel") and not d.get("verbraucht") else None
 

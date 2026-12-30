@@ -164,12 +164,21 @@ FULL_ID = 0x0191DE10
 CURRENT_AI = 0x0191DE7C
 SEED = 0x01A279C4
 TEAMS = 0x0117D548
+GAME_OVER = 0x0117D500
+PLAYER_ALIVE = 0x0117EF40
 MAP_NAME = 0x01A22F9C
 SALE_PRICES = 0x00617228
 BUY_PRICES = 0x006171C0
+START_GOLD_BASE = 0x00616680
+START_GOLD_NORMAL_HUMAN = 0x00616690
+START_GOLD_NORMAL_AI = 0x00616694
 AI_TYPE_OFFSET = 8960
 AT_FIRE_OFFSET = 136
 GOODS_OFFSET = 1232
+LAST_MONTH_TAX_OFFSET = 0x2154
+LORD_KILLED_BY_OFFSET = 0x2210
+TROOPS_LOST_OFFSET = 0x2230
+TROOPS_KILLED_OFFSET = 0x2234
 
 # --- Building Footprints (tiles per side) ---
 # Matches ai/brain/ways.py SIDE and plugin/distribution/catalog/gebaeude.json (including 6: 4 for BT_PITCHRIG).
@@ -177,12 +186,48 @@ BUILDING_SIDE = MappingProxyType(
     {
         **dict.fromkeys((4, 10, 21, 48, 52, 62, 93, 100, 101), 2),
         **dict.fromkeys(
-            (3, 7, 27, *range(30, 35), 47, 50, 54, 63, 65, 66, 69, 74, *range(80, 87), 92, 95, 97, 99),
+            (
+                3,
+                7,
+                27,
+                *range(30, 35),
+                47,
+                50,
+                54,
+                63,
+                65,
+                66,
+                69,
+                74,
+                *range(80, 87),
+                92,
+                95,
+                97,
+                99,
+            ),
             3,
         ),
         **dict.fromkeys((1, 5, 6, *range(11, 20), 28, 51, 70, 75, 87), 4),
         **dict.fromkeys(
-            (8, 9, 22, *range(24, 27), 46, 49, 53, *range(56, 60), 76, 88, 91, 94, 98, 103, 104, 106, 107),
+            (
+                8,
+                9,
+                22,
+                *range(24, 27),
+                46,
+                49,
+                53,
+                *range(56, 60),
+                76,
+                88,
+                91,
+                94,
+                98,
+                103,
+                104,
+                106,
+                107,
+            ),
             5,
         ),
         **{

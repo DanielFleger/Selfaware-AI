@@ -19,11 +19,19 @@ UCP_ROOT = ROOT.parent
 EYE_LUA = ROOT / "ai" / "eye" / "eye.lua"
 INIT_LUA_REPO = ROOT / "bridge" / "villagestudio" / "init.lua"
 LOGIK_LUA_REPO = ROOT / "bridge" / "villagestudio" / "logik.lua"
-INIT_LUA_GAME = UCP_ROOT / "SamurAI-Game" / "ucp" / "modules" / "villagestudio-0.1.0" / "init.lua"
+INIT_LUA_GAME = (
+    INIT_LUA_REPO
+    if INIT_LUA_REPO.is_file()
+    else UCP_ROOT / "SamurAI-Game" / "ucp" / "modules" / "villagestudio-0.1.0" / "init.lua"
+)
 INIT_LUA_MIRROR = (
     UCP_ROOT / "SamurAI" / "game" / "ucp" / "modules" / "villagestudio-0.1.0" / "init.lua"
 )
-LOGIK_LUA_GAME = UCP_ROOT / "SamurAI-Game" / "ucp" / "villagestudio" / "logik.lua"
+LOGIK_LUA_GAME = (
+    LOGIK_LUA_REPO
+    if LOGIK_LUA_REPO.is_file()
+    else UCP_ROOT / "SamurAI-Game" / "ucp" / "villagestudio" / "logik.lua"
+)
 LOGIK_LUA_MIRROR = UCP_ROOT / "SamurAI" / "game" / "ucp" / "villagestudio" / "logik.lua"
 
 # Memory addresses matching eye.lua and logik.lua
@@ -34,6 +42,8 @@ MAP_NAME = 0x01A22F9C
 FULL_ID = 0x0191DE10
 CURRENT_AI = 0x0191DE7C
 TEAMS = 0x0117D548
+GAME_OVER = 0x0117D500
+PLAYER_ALIVE = 0x0117EF40
 PLAYERS = 0x0115BDF8
 PLAYER_SIZE = 0x39F4
 GOODS = 1232
@@ -344,6 +354,7 @@ def test_eye_json_equivalence_at_fire_and_empty_objects(tmp_path, monkeypatch):
     mem: dict[int, int] = {
         VIEW: MATCH,
         TICK: 250,
+        GAME_OVER: 1,
         SEED: 987654321,
         UNITS_STATE: 0,
         BUILDING_COUNT: 0,
@@ -372,10 +383,15 @@ def test_eye_json_equivalence_at_fire_and_empty_objects(tmp_path, monkeypatch):
     mem[p2 + 8584] = 5  # tax_level
     mem[p2 + 8588] = 3  # rations
     mem[p2 + 8748] = 100  # pop_fair
+    mem[p2 + 0x2154] = 420  # last_month_tax
+    mem[p2 + 0x2210] = 3  # lord_killed_by
+    mem[p2 + 0x2230] = 17  # troops_lost
+    mem[p2 + 0x2234] = 29  # troops_killed
     mem[p2 + 8960] = 17  # ai_type
     mem[FULL_ID + 2 * 4] = 1
     mem[CURRENT_AI + 2 * 4] = 16
     mem[TEAMS + 2 * 4] = 2
+    mem[PLAYER_ALIVE + 2 * 2] = 1
     for rt in range(1, 25):
         mem[p2 + GOODS + rt * 4] = rt * 10
 
@@ -404,6 +420,7 @@ def test_eye_json_equivalence_at_fire_and_empty_objects(tmp_path, monkeypatch):
     assert snap["buildings"] == {} and isinstance(snap["buildings"], dict)
     assert snap["map"] == "Dicht gedrängt!"
     assert snap["tick"] == 250 and snap["view"] == MATCH and snap["seed"] == 987654321
+    assert snap["game_over"] == 1
     assert set(snap["cost"].keys()) == {"n", "last", "max", "sum"}
     assert len(snap["players"]) == 8
 
@@ -415,6 +432,11 @@ def test_eye_json_equivalence_at_fire_and_empty_objects(tmp_path, monkeypatch):
     assert pl2["army"] == 19
     assert pl2["pop_fear"] == -300
     assert pl2["team"] == 2
+    assert pl2["alive"] == 1
+    assert pl2["lord_killed_by"] == 3
+    assert pl2["troops_lost"] == 17
+    assert pl2["troops_killed"] == 29
+    assert pl2["last_month_tax"] == 420
     assert pl2["human_entry"] == 1
     assert pl2["current_ai"] == 16
     assert pl2["goods"] == [rt * 10 for rt in range(1, 25)]

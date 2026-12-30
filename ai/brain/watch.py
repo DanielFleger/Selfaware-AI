@@ -87,7 +87,9 @@ class Watch:
         self.trail = {}  # (number, owner, type) -> [(tick, tile)] of her views, the oldest first
         self.moves = {}  # number -> (tiles a tick in x, in y)
         self.halts = {}  # unit of hers that stands short of its goal -> (since when, (where, its goal))
-        self.stuck = set()  # the numbers of those who have stood so for as long as the slowest walker never does
+        self.stuck = (
+            set()
+        )  # the numbers of those who have stood so for as long as the slowest walker never does
 
     def look(self, tick, units):
         """Take a list - each unit with "nr", "owner", "type", "x", "y"; `tick` is the list's own - and return

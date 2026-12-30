@@ -51,7 +51,9 @@ class Roads:
         self.flat = {}  # a keep that is gone -> the tick its ground was asked for since, for ever when it was read
         self.table, self.tick = None, None  # the list of buildings and the tick it is of
         self.flames = None  # the bridge's list of the tiles that burn, of the same tick
-        self.same = None  # (between which corners the ground was read anew last, what the game wrote)
+        self.same = (
+            None  # (between which corners the ground was read anew last, what the game wrote)
+        )
         self.laid = None  # the tick of the list of buildings that is on the map
         self.lines = None  # cover.Lines: which tiles a shooter has a free line to on this map
         self._seed = None

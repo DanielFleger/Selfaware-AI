@@ -664,8 +664,12 @@ class Player:
         fills=False,
         ring_plans=mason.planned,
         match_cache=None,
+        frozen=False,
+        profile=None,
     ):
         self.aside = frozenset(aside)  # places that are nobody to her, whoever sits there (--aside)
+        self.frozen = bool(frozen)
+        self.profile = profile
         self.send, self.table, self.read_file, self.say = self.watched(send), table, read_file, say
         self.seat_kept = seat_kept
         # how long the parts of this look took her, and (how many questions she put to the game, how long she waited for it)
@@ -883,6 +887,7 @@ class Player:
         # what her fighters were last told; what she last said of each thing they do - mode -> (reason, place,
         # building) -; what her council played first of all at her last view; the tick of her last line about her guard
         self.council = army.Council(self.learnt)
+        self.council.strikes.aims.frozen = self.frozen
         self.said_of, self.top, self.guard_said = {}, None, None
         self.lord_line = None  # what she said last about her own lord (lord_goes)
         self.mustered = (
@@ -2839,7 +2844,8 @@ class Player:
             index = tick // economy.MONTH_TICKS
             self.note("month", tick, index=index, made=made, people=people, worth=worth)
             row = {"game": self.game_key, "map": view.get("map"), "tick": tick}
-            remember(self.experience, dict(row, worth=worth, people=people, books=BOOKS))
+            if not self.frozen:
+                remember(self.experience, dict(row, worth=worth, people=people, books=BOOKS))
             best = sorted(
                 (ware for ware in works.CHAINS if works.NAMES[ware] in worth), key=self.value
             )
@@ -4229,7 +4235,8 @@ class Player:
                 )
                 lesson = {"game": self.game_key, "tick": tick, "storm": press.luck}
                 lesson["reckoning"] = army.strike.aims.RECKONING
-                remember(self.experience, lesson)
+                if not self.frozen:
+                    remember(self.experience, lesson)
             self.say("Takt %d: %s" % (tick, line))
             self.note(
                 "event",
@@ -6525,10 +6532,13 @@ class Seats:
         # place -> Player; None: the one that looks for her place. One stands ready from the start: for the place Daniel
         # named, else the one that looks for her place - until a match shows where SamurAI sits
         self.players = {}
-        # place -> the enemy buildings its slaves go at: one list for all of her places, so that no two of them go at
-        # the same one (Daniel 25.12.2026 saw several of them go at one house: nobody knew what was taken already)
+        # place -> the enemy buildings its slaves go at: scoped per team ID in team_boards so opposing
+        # SamurAI seats never leak house claims or assassin fronts across teams in 1v1/FFA mirrors.
+        # `self.board` and `self.fronts` remain the fallback bucket before team IDs are seen.
         self.board = {}
         self.fronts = {}  # place -> what the others have to know of its assassins (strike.Front)
+        self.team_boards = {}
+        self.team_fronts = {}
         self.roads = roads.Roads()  # and one map of ways for all of them (ai/brain/roads.py)
         self.cache = MatchCache()  # shared static invariants + tick-stamped dumps across all seats
         self.seat(slot, "told")
@@ -6536,13 +6546,55 @@ class Seats:
         self.trouble = {}  # place -> the trouble last said for it, so that the same line does not come at every view
 
     def seat(self, place, how):
-        """A Player for a place, with the list all her places share."""
-        self.players[place] = self.make(place, how, self.voice(place))
+        """A Player for a place, with its own isolated copy of `learnt` and team-scoped board/fronts."""
+        player = self.make(place, how, self.voice(place))
+        if getattr(player, "learnt", None) is not None:
+            isolated = list(player.learnt)
+            player.learnt = isolated
+            council = getattr(player, "council", None)
+            strikes = getattr(council, "strikes", None)
+            aims_obj = getattr(strikes, "aims", None)
+            if aims_obj is not None:
+                aims_obj.learnt = isolated
+        self.players[place] = player
         self.players[place].board, self.players[place].roads = self.board, self.roads
         self.players[place].fronts = self.fronts
         self.players[place].match_cache = getattr(self, "cache", None)
         self.players[place].between = self.glance
         self.players[place].press = self.press
+
+    @staticmethod
+    def _team_key(view, place):
+        """Return the isolation bucket key for `place` from `view`, or None when teams are absent."""
+        if place is None:
+            return None
+        for entry in view.get("players") or ():
+            if entry.get("slot") == place and "team" in entry:
+                team = entry["team"]
+                if team is None:
+                    return None
+                return ("solo", place) if team == 0 else team
+        return None
+
+    def _bind_team(self, view, place):
+        """Bind `player.board` and `player.fronts` strictly to this seat's team bucket."""
+        player = self.players.get(place)
+        if player is None:
+            return
+        team_key = self._team_key(view, place)
+        if team_key is None:
+            board, fronts = self.board, self.fronts
+        else:
+            board = self.team_boards.setdefault(team_key, {})
+            fronts = self.team_fronts.setdefault(team_key, {})
+        if player.board is not board:
+            if place is not None and place in player.board:
+                player.board.pop(place, None)
+            player.board = board
+        if player.fronts is not fronts:
+            if place is not None and place in player.fronts:
+                player.fronts.pop(place, None)
+            player.fronts = fronts
 
     def hear_press(self, view):
         """What has become of her quick hand since her last view: a command of it that went in without her stamp stops all her
@@ -6601,9 +6653,11 @@ class Seats:
             share = 1
             for place in looked:
                 my_team = self._team_of.get(place)
+                team_front_map = getattr(self.players.get(place), "fronts", self.fronts)
                 storms = any(
                     front.storms
-                    for other, front in self.fronts.items()
+                    for bucket in (team_front_map, self.fronts)
+                    for other, front in bucket.items()
                     if other == place
                     or (my_team is not None and self._team_of.get(other) == my_team)
                 )
@@ -6661,6 +6715,8 @@ class Seats:
         if cache is not None and cache.sync(view, reloaded=reloaded):
             self.board.clear()
             self.fronts.clear()
+            self.team_boards.clear()
+            self.team_fronts.clear()
             self.next_glance.clear()
             self.castle_until = None
             if self.press is not None and hasattr(self.press, "reset_epoch"):
@@ -6677,6 +6733,7 @@ class Seats:
             if place not in self.players:
                 how = "told" if self.slot is not None or place in self.also else "shown"
                 self.seat(place, how)
+            self._bind_team(view, place)
         self.name_places(view, wanted)
         for turn, place in enumerate(wanted):
             if turn and self.fresh:
@@ -7117,6 +7174,19 @@ def commit():
     return answer.stdout.strip() or None
 
 
+def parse_seat_profiles(argv):
+    """Parse repeatable `--seat-profile slot=path.json` arguments into `{slot: path}`."""
+    profiles = {}
+    for at, word in enumerate(argv):
+        if word == "--seat-profile" and at + 1 < len(argv):
+            raw = argv[at + 1]
+            if "=" not in raw:
+                raise ValueError("--seat-profile expects slot=path.json, got %r" % raw)
+            slot_text, path = raw.split("=", 1)
+            profiles[int(slot_text)] = path
+    return profiles
+
+
 def main(argv):
     since = int(
         time.time()
@@ -7136,6 +7206,15 @@ def main(argv):
         [int(argv[at + 1]) for at, word in enumerate(argv) if word == option]
         for option in ("--also", "--aside")
     )
+    frozen = "--frozen" in argv
+    stop_on_gameover = "--stop-on-gameover" in argv
+    seat_profiles = parse_seat_profiles(argv)
+    match_dir = argv[argv.index("--match-dir") + 1] if "--match-dir" in argv else MATCHES
+    if "--snapshot-ticks" in argv:
+        snap_val = int(argv[argv.index("--snapshot-ticks") + 1])
+        snapshot_ticks = None if snap_val <= 0 else snap_val
+    else:
+        snapshot_ticks = getattr(limits, "SNAPSHOT_TICKS", None)
     lock = only_one(shc.starter_lock_name())
     if lock is None:
         say("SamurAI läuft für dieses Spiel schon. Dieses Fenster kann zu.")
@@ -7190,8 +7269,8 @@ def main(argv):
         os.makedirs(os.path.join(bridge, "abzug"), exist_ok=True)
         table, game, head = building_table(), game_description(base), commit()
         game_key = "%s:%s" % (game.get("instance"), game.get("exe_bytes"))
-        base_learnt = lessons(os.path.join(MATCHES, EXPERIENCE), game_key)
-        team_learnt = {}  # team/seat key -> independent learnt list (never leaked across opposing seats)
+        exp_path = os.path.join(match_dir, EXPERIENCE)
+        base_learnt = lessons(exp_path, game_key)
         fills = fills_moats(bridge)
 
         def send(commands):
@@ -7225,6 +7304,7 @@ def main(argv):
 
         def make(place, how, speak):
             """A Player for one place of the match, with the record of that place."""
+            profile_path = seat_profiles.get(place, SELECTION)
             return Player(
                 asks.ask,
                 table,
@@ -7233,23 +7313,25 @@ def main(argv):
                 names,
                 getattr(limits, "BUILD_ORDER_TICKS", None),
                 place,
-                journal=record.Journal(MATCHES, game, utc_now, new_id, speak, head, seat=place),
+                journal=record.Journal(match_dir, game, utc_now, new_id, speak, head, seat=place),
                 since=since,
-                snapshot_ticks=getattr(limits, "SNAPSHOT_TICKS", None),
+                snapshot_ticks=snapshot_ticks,
                 release=lambda: drop_seat(
                     held, bridge, [p for p in player.players if p not in (None, place)]
                 ),
                 how=how,
                 lock=lord_lock,
                 seat_kept=seat_kept,
-                experience=os.path.join(MATCHES, EXPERIENCE),
+                experience=exp_path,
                 game_key=game_key,
                 known=told(PRIOR, game_key),
-                learnt=team_learnt.setdefault(place, list(base_learnt)),
-                retool=retools(SELECTION),
+                learnt=list(base_learnt),
+                retool=retools(profile_path),
                 aside=aside,
                 fills=fills,
                 ring_plans=mason.aside,
+                frozen=frozen,
+                profile=profile_path if place in seat_profiles else None,
             )
 
         press, eye = hands.Press(asks.ride), Eye(eye_file)
@@ -7328,6 +7410,14 @@ def main(argv):
                         % (view.get("tick"), text)
                     )
                     _log_traceback(traceback.format_exc())
+            if stop_on_gameover and view.get("game_over"):
+                press.close()
+                player.closing()
+                closed_player = True
+                release_seats(held, bridge)
+                released_seats = True
+                say("Partie beendet (game_over). SamurAI hört auf.")
+                return 0
     finally:
         if press is not None:
             press.close()

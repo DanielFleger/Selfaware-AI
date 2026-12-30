@@ -39,7 +39,9 @@ def _facts():
 
 _FACTS = _facts()
 PAIR = 2
-SEEN = _FACTS.ASSASSIN_SEEN  # source: ai/facts.py ASSASSIN_SEEN - so near to a soldier an assassin of the enemy is seen
+SEEN = (
+    _FACTS.ASSASSIN_SEEN
+)  # source: ai/facts.py ASSASSIN_SEEN - so near to a soldier an assassin of the enemy is seen
 # A pair covers the houses within so many tiles: whoever is at one of them they see from every side of it, and they are with him before he
 # has felled the next one (two blows, 186 ticks, and the way there; ai/brain/assassin.py). source: own choice SAI 27.12.2026, not
 # measured - Daniel's to decide

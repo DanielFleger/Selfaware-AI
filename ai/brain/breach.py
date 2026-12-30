@@ -58,15 +58,23 @@ cover = _beside("cover")
 ways = cover.ways
 _MOAT_TRANS = bytes(1 if b & 0x40 else 0 for b in range(256))
 
-STROKES, STROKE = 4, 48  # source: removeMoat 0x005113F0 and the pictures of a slave who digs (UpdateSlave 0x00571C00): so many
+STROKES, STROKE = (
+    4,
+    48,
+)  # source: removeMoat 0x005113F0 and the pictures of a slave who digs (UpdateSlave 0x00571C00): so many
 # strokes make a tile of moat land again, and so many ticks each of them takes
 PACE = 12  # source: ai/brain/raid.py SLAVE_PACE - ticks a slave needs for a tile
-CROWD, FULL = 20, 100  # source: findNearestFriendlyMoatTileForDigging 0x005111D0 - for each man who works at a tile it counts for
+CROWD, FULL = (
+    20,
+    100,
+)  # source: findNearestFriendlyMoatTileForDigging 0x005111D0 - for each man who works at a tile it counts for
 # so much farther off, and from this on nobody more goes there
 PRICE = 0.3  # source: ai/brain/raid.py PRICE - how many slaves 1,000 ticks are worth
 NEAR = 3  # source: own choice WEG 27.12.2026 - nobody keeps lines of fire for water: there counts the worst of the land so near
 SURE = 1.28  # source: normal distribution - in nine of ten cases no more are hit than expected and so many times its root
-SPREAD = 0.618  # source: golden ratio - its multiples spread evenly over a row, however many there are
+SPREAD = (
+    0.618  # source: golden ratio - its multiples spread evenly over a row, however many there are
+)
 
 Lane = namedtuple("Lane", "stages ticks lost tiles")
 Lane.__doc__ = """What slaves do who open a castle: `stages` one order after the other, one for each moat, `ticks` from when they
@@ -110,7 +118,9 @@ class Breach:
         self.inside = self._inside({ways.cell(goal) for goal in goals})
         self.doors = {cell for cell in self.wet if self._opens(cell)}
         self.moats = [] if self.start in self.inside else self._cheapest(price)
-        self.ground = bytearray(b"\1") * ways.CELLS  # 0: nobody goes there, 1: land, 2: land to which slaves get
+        self.ground = (
+            bytearray(b"\1") * ways.CELLS
+        )  # 0: nobody goes there, 1: land, 2: land to which slaves get
         for cell in self.wet | self.gates:
             self.ground[cell] = 0
         if self.moats:
@@ -134,7 +144,9 @@ class Breach:
 
     def _opens(self, cell):
         """Whether assassins get in from this tile of the moat once it is land."""
-        return any(self.over[cell] >> d & 1 and cell + off in self.inside for d, off in enumerate(ways.OFF))
+        return any(
+            self.over[cell] >> d & 1 and cell + off in self.inside for d, off in enumerate(ways.OFF)
+        )
 
     def _cheapest(self, price):
         """The way that costs slaves least: [(the tiles of a moat on it, the land behind them)] for one moat after the other;
@@ -181,7 +193,9 @@ class Breach:
             return self.falls[cell]
         if cell not in self.hot:
             around = range(-NEAR, NEAR + 1)
-            self.hot[cell] = max(self.falls[cell + x + y * ways.WIDE] for x in around for y in around)
+            self.hot[cell] = max(
+                self.falls[cell + x + y * ways.WIDE] for x in around for y in around
+            )
         return self.hot[cell]
 
     def _reach(self, ground, start):
@@ -242,7 +256,11 @@ class Breach:
             for off in ways.OFF:
                 if ground[cell + off] == 2:
                     return cell + off
-                if cell + off not in seen and self.map.logic[cell + off] & ways.MOAT and ground[cell + off] != 2:
+                if (
+                    cell + off not in seen
+                    and self.map.logic[cell + off] & ways.MOAT
+                    and ground[cell + off] != 2
+                ):
                     seen.add(cell + off)
                     line.append(cell + off)
         return None
@@ -260,7 +278,12 @@ class Crew:
     def sent(self, bank):
         """The same men with the next order, when they have come to its bank."""
         new = Crew.__new__(Crew)
-        new.breach, new.ground, new.left, new.land = self.breach, self.ground[:], {**self.left}, [*self.land]
+        new.breach, new.ground, new.left, new.land = (
+            self.breach,
+            self.ground[:],
+            {**self.left},
+            [*self.land],
+        )
         new.hurt, new.lost = self.hurt, self.lost
         new.tick = self.tick + PACE * self._steps(bank)
         new.at = dict(zip(self.at, new._places(bank, len(self.at)), strict=False))
@@ -293,7 +316,14 @@ class Crew:
         """The tile where a man stands who fills this one. source: setXYBasedOnMoatID 0x005003D0,
         findTileInSameAreaAndNoTooHeightDifference 0x00500370"""
         sides, height = (cell + off for off in ways.OFF), self.breach.height
-        return next((side for side in sides if self.ground[side] == 2 and height[side] <= high + ways.CLIFF), None)
+        return next(
+            (
+                side
+                for side in sides
+                if self.ground[side] == 2 and height[side] <= high + ways.CLIFF
+            ),
+            None,
+        )
 
     def _bears(self, tick):
         """They stand in the fire until this tick: who falls. First the one in front, then by turns one of those behind and one
@@ -316,7 +346,9 @@ class Crew:
         breach, high = self.breach, self.breach.map.height
         self.to = ways.tile_of(order)
         works, crowd = {}, Counter()  # man -> his tile, tile -> how many work there
-        due = dict.fromkeys(self.at, self.tick)  # man -> the tick of his next stroke, or when he looks for a tile
+        due = dict.fromkeys(
+            self.at, self.tick
+        )  # man -> the tick of his next stroke, or when he looks for a tile
         line = [(self.tick, man) for man in self.at]
         edge = []  # the tiles beside which somebody can stand, those first that are nearest to that of the order
 

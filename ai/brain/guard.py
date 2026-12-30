@@ -70,9 +70,13 @@ _FACTS = _facts()
 aims = _beside("aims")
 cover = _beside("cover")
 storm, ASSASSIN, LORD, FIGHT = aims.storm, aims.ASSASSIN, aims.LORD, aims.FIGHT
-SWORDSMAN = _FACTS.ARAB_SWORDSMAN  # source: ai/facts.py - the fighter her post has who beats an assassin
+SWORDSMAN = (
+    _FACTS.ARAB_SWORDSMAN
+)  # source: ai/facts.py - the fighter her post has who beats an assassin
 COSTS = 80  # source: shc-lexicon recruit_tables.json, gold at the mercenary post in the base game
-SEEN = _FACTS.ASSASSIN_SEEN  # source: ai/facts.py - so many tiles before her soldiers they come out of hiding
+SEEN = (
+    _FACTS.ASSASSIN_SEEN
+)  # source: ai/facts.py - so many tiles before her soldiers they come out of hiding
 
 
 @functools.lru_cache(maxsize=512)

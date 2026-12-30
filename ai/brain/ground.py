@@ -90,7 +90,9 @@ APPLES_NEAR, APPLES_TILE, APPLES_FAR = (
 HUTS = 10  # source: Daniel 25.12.2026 (not sparing with woodcutters, a good ten) - so many trees nearest to a place count for it
 FARMS = 15  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: so many farms count for a granary's place.
 # Her granary fed 5 to 34 farms in his matches of that day, and the first ones bring apples for the longest time
-SEARCH = _FACTS.THREAT_RADIUS  # source: ai/facts.py THREAT_RADIUS - no store of hers farther from her keep: whoever comes
+SEARCH = (
+    _FACTS.THREAT_RADIUS
+)  # source: ai/facts.py THREAT_RADIUS - no store of hers farther from her keep: whoever comes
 # within these 40 tiles her defence answers, a store beyond them would stand alone
 MAPPED = 60  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: so far around her keep she has the
 # game name every free place, for her stores and the farms at them. 121 x 121 tiles; on 06.10.2026 the game answered

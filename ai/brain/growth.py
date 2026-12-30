@@ -87,7 +87,9 @@ def _facts():
 _FACTS = _facts()
 works = _beside("works")
 
-WOOD = _FACTS.EYE_GOODS_INDEX["WOOD"]  # source: ai/facts.py EYE_GOODS_INDEX (0-based in eye.json; wood is ware 2)
+WOOD = _FACTS.EYE_GOODS_INDEX[
+    "WOOD"
+]  # source: ai/facts.py EYE_GOODS_INDEX (0-based in eye.json; wood is ware 2)
 PEASANT = _FACTS.PEASANT  # source: ai/facts.py, type 1 UT_PEASANT "peasants wait at the campground"
 
 HUT, GRANARY, APPLE_FARM, HOVEL = works.HUT, "BT_GRANARY", works.APPLE_FARM, "BT_HOVEL"

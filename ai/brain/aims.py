@@ -445,9 +445,10 @@ NOBODY = Others()
 class Aims:
     """What there is to have, reckoned at one picture (army.py says what is in it); and what she has learnt."""
 
-    def __init__(self, learnt=None):
+    def __init__(self, learnt=None, frozen=False):
         # her own storms: so many times the losses she had reckoned; caller's list is kept when given so her seats learn together
         self.learnt = [] if learnt is None else learnt
+        self.frozen = bool(frozen)
         self.ways = {}  # enemy -> (tick, where his lord stood, the Way from her keep or None)
         self.over = {}  # enemy -> the meeting tile that Way leads over, None without one
         self._ways_rev = {}  # enemy -> (road_ref, road_uid, road_rev) when self.ways[enemy] was cached
@@ -1131,7 +1132,8 @@ class Aims:
         if not found:
             return None
         luck = round(sum(found) / len(found), 2)
-        self.learnt.append(luck)
+        if not self.frozen:
+            self.learnt.append(luck)
         return luck
 
     def ended(self, castle, troop, lost):

@@ -31,23 +31,70 @@ from selfaware.game.ucp.shared_file import open_shared  # noqa: E402
 
 LEXICON = os.environ.get("SHC_LEXICON_PATH", os.path.join(os.path.dirname(REPO), "shc-lexicon"))
 INSTANCES = os.path.join(os.path.dirname(REPO), "VillageStudio", "lib", "instanzen.json")
-OUT = os.path.join(os.path.expanduser("~"), "Documents", "DD-Berichte", "SAI", "SAI_auge_live.html")  # points to the server
-SNAPSHOT = os.path.join(os.path.dirname(OUT), "SAI_auge_schnappschuss.html")  # one fixed view, without the server
+OUT = os.path.join(
+    os.path.expanduser("~"), "Documents", "DD-Berichte", "SAI", "SAI_auge_live.html"
+)  # points to the server
+SNAPSHOT = os.path.join(
+    os.path.dirname(OUT), "SAI_auge_schnappschuss.html"
+)  # one fixed view, without the server
 INFINITE = 0xFFFFFFFF  # source: WinBase.h INFINITE - wait for the next change, however long it takes (no clock)
-FILE_NOTIFY = 0x01 | 0x08 | 0x10  # source: WinNT.h FILE_NOTIFY_CHANGE_FILE_NAME | _SIZE | _LAST_WRITE
+FILE_NOTIFY = (
+    0x01 | 0x08 | 0x10
+)  # source: WinNT.h FILE_NOTIFY_CHANGE_FILE_NAME | _SIZE | _LAST_WRITE
 
 DAY_TICKS = 50  # source: shc-lexicon popularity_rules.json calendar day_ticks (one game day)
 BAD_HANDLE = ctypes.c_void_p(-1).value  # source: WinBase.h INVALID_HANDLE_VALUE
 
 # goods 1..24 in game order: the game's own German names, cr.tex group 2 entries 1-24 (read 21.12.2026)
-GOODS = ["Baumstämme", "Holz", "Hopfen", "Steine", "Tierhäute", "Eisen", "Pech", "Pech", "Getreide", "Brot", "Käse", "Fleisch",
-         "Früchte", "Bier", "Gold", "Mehl", "Bögen", "Armbrust", "Lanzen", "Piken", "Streitkolben", "Schwerter",
-         "Lederharnisch", "Eiserne Rüstung"]
+GOODS = [
+    "Baumstämme",
+    "Holz",
+    "Hopfen",
+    "Steine",
+    "Tierhäute",
+    "Eisen",
+    "Pech",
+    "Pech",
+    "Getreide",
+    "Brot",
+    "Käse",
+    "Fleisch",
+    "Früchte",
+    "Bier",
+    "Gold",
+    "Mehl",
+    "Bögen",
+    "Armbrust",
+    "Lanzen",
+    "Piken",
+    "Streitkolben",
+    "Schwerter",
+    "Lederharnisch",
+    "Eiserne Rüstung",
+]
 # tax levels 0-11: cr.tex group 19 entries 7-18 (entry = level + 7, RenderBuildingMenu_Keep)
-TAX = ["Großzügige Spende", "Große Spende", "Kleine Spende", "Keine Steuern", "Niedrige Steuern", "Moderate Steuern",
-       "Hohe Steuern", "Gemeine Steuern", "Wuchersteuern", "Grausame Steuern", "Grausamere Steuern", "Grausamste Steuern"]
+TAX = [
+    "Großzügige Spende",
+    "Große Spende",
+    "Kleine Spende",
+    "Keine Steuern",
+    "Niedrige Steuern",
+    "Moderate Steuern",
+    "Hohe Steuern",
+    "Gemeine Steuern",
+    "Wuchersteuern",
+    "Grausame Steuern",
+    "Grausamere Steuern",
+    "Grausamste Steuern",
+]
 # rations 0-4: cr.tex group 23 entries 3, 4, 5, 12, 6 (RenderBuildingMenu_Granary: 3 -> entry 12, 4 -> entry 6)
-RATIONS = ["Keine Rationen", "Halbe Rationen", "Volle Rationen", "Extra-Rationen", "Doppelte Ration"]
+RATIONS = [
+    "Keine Rationen",
+    "Halbe Rationen",
+    "Volle Rationen",
+    "Extra-Rationen",
+    "Doppelte Ration",
+]
 
 
 def game_folder():
@@ -106,27 +153,47 @@ def german_texts():
 
 
 def counts(table, owner, label):
-    rows = sorted(((label.get(int(k.split(":")[1]), "Typ " + k.split(":")[1]), n) for k, n in table.items()
-                   if int(k.split(":")[0]) == owner), key=lambda r: -r[1])
+    rows = sorted(
+        (
+            (label.get(int(k.split(":")[1]), "Typ " + k.split(":")[1]), n)
+            for k, n in table.items()
+            if int(k.split(":")[0]) == owner
+        ),
+        key=lambda r: -r[1],
+    )
     return ", ".join("%s %d" % (html.escape(str(a)), n) for a, n in rows) or "–"
 
 
-HEAD = ("<!doctype html><html lang=de><head><meta charset=utf-8>"
-        "<title>SamurAI – Auge live</title><style>body{font-family:Segoe UI,Arial;margin:16px;background:#14161a;color:#e8e8e8}"
-        "table{border-collapse:collapse;margin:8px 0}td,th{border:1px solid #333;padding:4px 8px;text-align:left;vertical-align:top}"
-        "th{background:#222}.k{color:#9ab}.off{color:#f88}</style></head><body>")
+HEAD = (
+    "<!doctype html><html lang=de><head><meta charset=utf-8>"
+    "<title>SamurAI – Auge live</title><style>body{font-family:Segoe UI,Arial;margin:16px;background:#14161a;color:#e8e8e8}"
+    "table{border-collapse:collapse;margin:8px 0}td,th{border:1px solid #333;padding:4px 8px;text-align:left;vertical-align:top}"
+    "th{background:#222}.k{color:#9ab}.off{color:#f88}</style></head><body>"
+)
 
 
 def view(data, unit_names, building_names, source, lords=None):
     """The part of the page that changes: everything the eye read in one game tick."""
     owners = {int(k.split(":")[0]) for k in list(data["units"]) + list(data["buildings"])}
     cost = data.get("cost") or {}
-    spent = " · Auge braucht je Takt im Mittel %d µs (gemessen im Spiel, %d Takte)" % (cost["sum"] // cost["n"], cost["n"]) \
-        if cost.get("n") else ""
-    out = ["<h2>SamurAI – was das Auge sieht</h2>",
-           "<p>Karte: <b>%s</b></p><p class=k>Spieltakt %d (Tag %d) · Quelle %s · gebaut %s%s</p>"
-           % (html.escape(data.get("map") or "?"), data["tick"], data["tick"] // DAY_TICKS, html.escape(source),
-              time.strftime("%d.%m.%Y %H:%M:%S"), spent)]
+    spent = (
+        " · Auge braucht je Takt im Mittel %d µs (gemessen im Spiel, %d Takte)"
+        % (cost["sum"] // cost["n"], cost["n"])
+        if cost.get("n")
+        else ""
+    )
+    out = [
+        "<h2>SamurAI – was das Auge sieht</h2>",
+        "<p>Karte: <b>%s</b></p><p class=k>Spieltakt %d (Tag %d) · Quelle %s · gebaut %s%s</p>"
+        % (
+            html.escape(data.get("map") or "?"),
+            data["tick"],
+            data["tick"] // DAY_TICKS,
+            html.escape(source),
+            time.strftime("%d.%m.%Y %H:%M:%S"),
+            spent,
+        ),
+    ]
     for p in data["players"]:
         sp = p["slot"]
         if p["population"] == 0 and sp not in owners:
@@ -135,20 +202,50 @@ def view(data, unit_names, building_names, source, lords=None):
         goods = ", ".join("%s %d" % (GOODS[i], v) for i, v in enumerate(g) if v and i != 14)
         tax = TAX[p["tax_level"]] if 0 <= p["tax_level"] < len(TAX) else p["tax_level"]
         rations = RATIONS[p["rations"]] if 0 <= p["rations"] < len(RATIONS) else p["rations"]
-        parts = ", ".join("%s %+.2f" % (n, p[k] / 100) for n, k in (("Nahrung", "pop_food"), ("Steuer", "pop_tax"),
-                          ("Gedränge", "pop_crowding"), ("Bier", "pop_ale"), ("Religion", "pop_religion"),
-                          ("Angstfaktor", "pop_fear"), ("Jahrmarkt", "pop_fair")) if p[k])
-        out.append("<h3>Spieler %d %s</h3><table>" % (sp, "(Mensch)" if p["ai_type"] == 0 else "(Computer: %s)" % html.escape((lords or {}).get(p["ai_type"], "KI-Art %d" % p["ai_type"]))))
-        for a, b in (("Gold", g[14]), ("Beliebtheit", "%.0f" % (p["popularity"] / 100)), ("Teile je Woche", parts or "–"),
-                     ("Einwohner / Wohnplätze", "%d / %d" % (p["population"], p["housing"])), ("Armee", p["army"]),
-                     ("Bauern-Uhr", "%d von 4000" % p["peasant_clock"]), ("Steuer", tax), ("Rationen", rations),
-                     ("Angstfaktor-Stufe", p["fear_level"]), ("Wochen ohne Nahrung", p["weeks_without_food"]),
-                     ("Waren", goods or "–"), ("Einheiten", counts(data["units"], sp, unit_names)),
-                     ("Gebäude", counts(data["buildings"], sp, building_names))):
+        parts = ", ".join(
+            "%s %+.2f" % (n, p[k] / 100)
+            for n, k in (
+                ("Nahrung", "pop_food"),
+                ("Steuer", "pop_tax"),
+                ("Gedränge", "pop_crowding"),
+                ("Bier", "pop_ale"),
+                ("Religion", "pop_religion"),
+                ("Angstfaktor", "pop_fear"),
+                ("Jahrmarkt", "pop_fair"),
+            )
+            if p[k]
+        )
+        out.append(
+            "<h3>Spieler %d %s</h3><table>"
+            % (
+                sp,
+                "(Mensch)"
+                if p["ai_type"] == 0
+                else "(Computer: %s)"
+                % html.escape((lords or {}).get(p["ai_type"], "KI-Art %d" % p["ai_type"])),
+            )
+        )
+        for a, b in (
+            ("Gold", g[14]),
+            ("Beliebtheit", "%.0f" % (p["popularity"] / 100)),
+            ("Teile je Woche", parts or "–"),
+            ("Einwohner / Wohnplätze", "%d / %d" % (p["population"], p["housing"])),
+            ("Armee", p["army"]),
+            ("Bauern-Uhr", "%d von 4000" % p["peasant_clock"]),
+            ("Steuer", tax),
+            ("Rationen", rations),
+            ("Angstfaktor-Stufe", p["fear_level"]),
+            ("Wochen ohne Nahrung", p["weeks_without_food"]),
+            ("Waren", goods or "–"),
+            ("Einheiten", counts(data["units"], sp, unit_names)),
+            ("Gebäude", counts(data["buildings"], sp, building_names)),
+        ):
             out.append("<tr><th>%s</th><td>%s</td></tr>" % (a, b))
         out.append("</table>")
     if 0 in owners:
-        out.append("<h3>Niemandem (Tiere, Neutrale)</h3><p>%s</p>" % counts(data["units"], 0, unit_names))
+        out.append(
+            "<h3>Niemandem (Tiere, Neutrale)</h3><p>%s</p>" % counts(data["units"], 0, unit_names)
+        )
     return "\n".join(out)
 
 
@@ -156,18 +253,23 @@ def page(data, unit_names, building_names, source, lords=None):
     return HEAD + view(data, unit_names, building_names, source, lords) + "</body></html>"
 
 
-LIVE = (HEAD + "<p id=s class=off>Warte auf das Auge …</p><div id=v></div><script>"
-        "const v=document.getElementById('v'),st=document.getElementById('s'),s=new EventSource('/events');"
-        "s.onmessage=e=>{st.textContent='';v.innerHTML=JSON.parse(e.data)};"
-        "s.onerror=()=>{st.textContent='Auge-Melder nicht erreichbar (py -3 ai/eye/eye_page.py --serve läuft nicht)'};"
-        "</script></body></html>")
+LIVE = (
+    HEAD + "<p id=s class=off>Warte auf das Auge …</p><div id=v></div><script>"
+    "const v=document.getElementById('v'),st=document.getElementById('s'),s=new EventSource('/events');"
+    "s.onmessage=e=>{st.textContent='';v.innerHTML=JSON.parse(e.data)};"
+    "s.onerror=()=>{st.textContent='Auge-Melder nicht erreichbar (py -3 ai/eye/eye_page.py --serve läuft nicht)'};"
+    "</script></body></html>"
+)
 
 
 def pointer(port):
     """The page file Daniel opens with his button: it only sends the browser on to the running server's live page."""
     url = "http://127.0.0.1:%d/" % port
-    return (HEAD + "<p>Auge live: <a href='%s'>%s</a></p><script>location.replace('%s')</script></body></html>"
-            % (url, url, url))
+    return (
+        HEAD
+        + "<p>Auge live: <a href='%s'>%s</a></p><script>location.replace('%s')</script></body></html>"
+        % (url, url, url)
+    )
 
 
 def build(src, unit_names, building_names, lords=None):
@@ -225,7 +327,10 @@ def serve(src, unit_names, building_names, lords):
             self.send_header("Cache-Control", "no-cache")
             self.end_headers()
             change = k32.FindFirstChangeNotificationW(folder, False, FILE_NOTIFY)
-            if change in (None, BAD_HANDLE):  # the eye's folder is missing: say so instead of waiting on nothing
+            if change in (
+                None,
+                BAD_HANDLE,
+            ):  # the eye's folder is missing: say so instead of waiting on nothing
                 msg = json.dumps("<p class=off>Auge-Ordner fehlt: %s</p>" % html.escape(folder))
                 self.wfile.write(("data: %s\n\n" % msg).encode("utf-8"))
                 return
@@ -256,7 +361,9 @@ def serve(src, unit_names, building_names, lords):
     with io.open(OUT + ".tmp", "w", encoding="utf-8") as f:
         f.write(pointer(port))
     os.replace(OUT + ".tmp", OUT)
-    print("eye server on http://127.0.0.1:%d/ (page file %s points there)" % (port, OUT), flush=True)
+    print(
+        "eye server on http://127.0.0.1:%d/ (page file %s points there)" % (port, OUT), flush=True
+    )
     try:
         server.serve_forever()
     finally:

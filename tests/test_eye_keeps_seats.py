@@ -397,3 +397,39 @@ def test_a_map_name_with_a_letter_beyond_ascii_is_still_a_view_that_reads(eye):
         memory[MAP_NAME + place] = letter
     tick()
     assert read()["map"] == "Dicht gedrängt"
+
+
+def test_every_view_reports_match_end_and_league_telemetry_fields(eye):
+    # OpenSHC MapAndTimeState.hpp & PlayerData.hpp verified addresses/offsets
+    tick, memory, read, writes, seats = eye
+    memory[0x0117D500] = 1  # gameOver
+    memory[0x0117EF40 + 1 * 2] = 1  # player 1 alive
+    memory[0x0117EF40 + 2 * 2] = 0  # player 2 defeated
+    p1 = PLAYERS + 1 * PLAYER_SIZE
+    p2 = PLAYERS + 2 * PLAYER_SIZE
+    memory[p1 + 0x2210] = 0  # lord_killed_by
+    memory[p1 + 0x2230] = 12  # troops_lost
+    memory[p1 + 0x2234] = 45  # troops_killed
+    memory[p1 + 0x2154] = 310  # last_month_tax
+    memory[p2 + 0x2210] = 1  # killed by player 1
+    memory[p2 + 0x2230] = 45
+    memory[p2 + 0x2234] = 12
+    memory[p2 + 0x2154] = 180
+    tick()
+    snap = read()
+    assert snap["game_over"] == 1
+    pl1, pl2 = snap["players"][0], snap["players"][1]
+    assert (
+        pl1["alive"],
+        pl1["lord_killed_by"],
+        pl1["troops_lost"],
+        pl1["troops_killed"],
+        pl1["last_month_tax"],
+    ) == (1, 0, 12, 45, 310)
+    assert (
+        pl2["alive"],
+        pl2["lord_killed_by"],
+        pl2["troops_lost"],
+        pl2["troops_killed"],
+        pl2["last_month_tax"],
+    ) == (0, 1, 45, 12, 180)

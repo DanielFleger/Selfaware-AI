@@ -54,7 +54,9 @@ def _facts():
 
 
 _FACTS = _facts()
-SIDE = _FACTS.BUILDING_SIDE[_FACTS.ARMOURY_TYPE]  # source: ai/facts.py BUILDING_SIDE (fletcher, poleturner, armoury)
+SIDE = _FACTS.BUILDING_SIDE[
+    _FACTS.ARMOURY_TYPE
+]  # source: ai/facts.py BUILDING_SIDE (fletcher, poleturner, armoury)
 BLOCK = 2 * SIDE
 LANE = 1  # source: Daniel 25.12.2026, of his blocks: a tile apart
 WANTED = 24  # source: Daniel 25.12.2026: about so many weapon buildings he builds

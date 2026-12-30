@@ -443,7 +443,9 @@ def quarter(home, pile):
     return tuple(round(home[axis] + QUARTER_OFF * away[axis] / far) for axis in (0, 1))
 
 
-WELL_REACH = _FACTS.THREAT_RADIUS  # source: ai/facts.py THREAT_RADIUS - a part of her castle that lies
+WELL_REACH = (
+    _FACTS.THREAT_RADIUS
+)  # source: ai/facts.py THREAT_RADIUS - a part of her castle that lies
 # farther than this from each of her wells gets a well of its own. The same 40 tiles by which a fighter "stands at a
 # keep" (situation.py THREAT_RADIUS). How far a fire watch gets before a fire has gone on to the next building is
 # not measured

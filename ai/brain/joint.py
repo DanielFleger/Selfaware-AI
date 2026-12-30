@@ -26,7 +26,6 @@ import math
 import types
 import typing
 
-
 _EMPTY_LORDS = types.MappingProxyType({})
 
 

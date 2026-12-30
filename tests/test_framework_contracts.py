@@ -181,6 +181,8 @@ def test_lua_python_memory_layout_contract():
         "CURRENT_AI": facts.CURRENT_AI,
         "SEED": facts.SEED,
         "TEAMS": facts.TEAMS,
+        "GAME_OVER": facts.GAME_OVER,
+        "PLAYER_ALIVE": facts.PLAYER_ALIVE,
         "MAP_NAME": facts.MAP_NAME,
         "GOODS": facts.GOODS_OFFSET,
     }
@@ -189,8 +191,11 @@ def test_lua_python_memory_layout_contract():
         assert lua[name] == py_val, f"{name}: eye.lua={hex(lua[name])} != facts.py={hex(py_val)}"
 
     assert player_off["ai_type"] == facts.AI_TYPE_OFFSET
-    if "at_fire" in player_off:
-        assert player_off["at_fire"] == facts.AT_FIRE_OFFSET
+    assert player_off["at_fire"] == facts.AT_FIRE_OFFSET
+    assert player_off["last_month_tax"] == facts.LAST_MONTH_TAX_OFFSET
+    assert player_off["lord_killed_by"] == facts.LORD_KILLED_BY_OFFSET
+    assert player_off["troops_lost"] == facts.TROOPS_LOST_OFFSET
+    assert player_off["troops_killed"] == facts.TROOPS_KILLED_OFFSET
 
     hands = _loader.load_file("samurai_hands", str(AI_DIR / "hands" / "hands.py"))
     assert hands.PLAYER_DATA == hands.PLACES == facts.PLAYERS

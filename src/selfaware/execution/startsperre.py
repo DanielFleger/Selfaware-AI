@@ -19,11 +19,16 @@ Freigabe (data/research/partie_freigabe.json), von der Sitzung nach Daniels Antw
 
 import json
 import os
+import threading
+import time
 
 from selfaware import workspace as _workspace
 
 FREIGABE = os.path.join(_workspace.DATA, "partie_freigabe.json")
 WISSEN = "VillageStudio/doku/Partie-starten.md"
+PERMIT_LOCK = threading.Lock()
+LOCK_RETRY_S = 0.005
+LOCK_TIMEOUT_S = 5.0
 
 
 START_KNOPF = (
@@ -49,33 +54,145 @@ def _hat_gefecht(paket):
     return _weg(paket) or next((w for w in map(_weg, paket.get("befehle") or []) if w), None)
 
 
+def _extract_map(packet):
+    """Extract an explicit map name from a start packet when present."""
+    if not isinstance(packet, dict):
+        return ""
+    for key in ("map", "karte"):
+        val = packet.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    for item in packet.get("befehle") or ():
+        if isinstance(item, dict):
+            for key in ("map", "karte"):
+                val = item.get(key)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
+    return ""
+
+
+def _write_atomic(path, data):
+    tmp = "%s.tmp.%d.%d" % (path, os.getpid(), threading.get_ident())
+    with open(tmp, "w", encoding="utf-8") as handle:
+        json.dump(data, handle, ensure_ascii=False, indent=1)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(tmp, path)
+
+
+def _acquire_file_lock(lock_path):
+    deadline = time.monotonic() + LOCK_TIMEOUT_S
+    while True:
+        try:
+            fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.close(fd)
+            return True
+        except (FileExistsError, PermissionError):
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(LOCK_RETRY_S)
+
+
+def _release_file_lock(lock_path):
+    try:
+        os.remove(lock_path)
+    except OSError:
+        pass
+
+
 def lesen(pfad=None):
     try:
-        return json.load(open(pfad or FREIGABE, encoding="utf-8"))
+        with open(pfad or FREIGABE, encoding="utf-8") as handle:
+            return json.load(handle)
     except (OSError, ValueError):
         return None
 
 
-def filtern(paket, pfad=None):
+def _check_league_batch(permit, packet, way, path, instance=None, map_name=None):
+    """Validate and atomically decrement a scoped `league_batch` permit."""
+    authorized_by = str(permit.get("authorized_by") or "").strip()
+    if not authorized_by:
+        return None, ["STARTSPERRE: league_batch rejected - missing authorized_by (%s)" % path]
+    allowed_way = permit.get("weg") or "menue"
+    if allowed_way != way:
+        return None, [
+            "STARTSPERRE: league_batch rejected - start via %s, permit allows weg=%r"
+            % (way, allowed_way)
+        ]
+    remaining = permit.get("remaining")
+    if isinstance(remaining, bool) or not isinstance(remaining, int) or remaining <= 0:
+        return None, [
+            "STARTSPERRE: league_batch rejected - permit exhausted (remaining=%r)" % (remaining,)
+        ]
+    allowed_instances = permit.get("allowed_instances")
+    if not isinstance(allowed_instances, list) or not allowed_instances:
+        return None, ["STARTSPERRE: league_batch rejected - allowed_instances missing or empty"]
+    active_instance = (
+        str(instance).strip() if instance is not None else os.environ.get("SHC_INSTANZ", "").strip()
+    )
+    allowed_inst_norm = {
+        str(item).strip().lower() for item in allowed_instances if str(item).strip()
+    }
+    if not active_instance or active_instance.lower() not in allowed_inst_norm:
+        return None, [
+            "STARTSPERRE: league_batch rejected - instance %r not in allowed_instances %r"
+            % (active_instance, allowed_instances)
+        ]
+    allowed_maps = permit.get("allowed_maps")
+    if not isinstance(allowed_maps, list) or not allowed_maps:
+        return None, ["STARTSPERRE: league_batch rejected - allowed_maps missing or empty"]
+    active_map = (
+        str(map_name).strip()
+        if map_name is not None
+        else (_extract_map(packet) or os.environ.get("SHC_LEAGUE_MAP", "").strip())
+    )
+    allowed_maps_norm = {str(item).strip().lower() for item in allowed_maps if str(item).strip()}
+    if not active_map or active_map.lower() not in allowed_maps_norm:
+        return None, [
+            "STARTSPERRE: league_batch rejected - map %r not in allowed_maps %r"
+            % (active_map, allowed_maps)
+        ]
+    permit["remaining"] = remaining - 1
+    _write_atomic(path, permit)
+    return packet, [
+        "STARTSPERRE: league_batch allowed via %s by %s (remaining=%d, instance=%s, map=%s)"
+        % (way, authorized_by, permit["remaining"], active_instance, active_map)
+    ]
+
+
+def filtern(paket, pfad=None, instance=None, map_name=None):
     """Fuer befehl.sende: (Paket oder None, Meldungen). Nur Pakete mit eigenesGefecht werden geprueft."""
     weg = _hat_gefecht(paket)
     if not weg:
         return paket, []
-    f = lesen(pfad)
-    if not f or not f.get("daniel") or f.get("verbraucht"):
-        return None, [
-            "STARTSPERRE: kein Gefecht ohne Daniels Aufstellung - erst fragen (%s), dann die Freigabe schreiben (%s)"
-            % (WISSEN, pfad or FREIGABE)
-        ]
-    if f.get("weg") != weg:
-        return None, [
-            "STARTSPERRE: Start per %s, Daniels Freigabe gilt fuer weg=%r (%s)"
-            % (weg, f.get("weg"), WISSEN)
-        ]
-    f["verbraucht"] = True
-    with open(pfad or FREIGABE, "w", encoding="utf-8") as d:
-        json.dump(f, d, ensure_ascii=False, indent=1)
-    return paket, [
-        "STARTSPERRE: Start per %s mit Daniels Freigabe vom %s (jetzt verbraucht)"
-        % (weg, f.get("zeit"))
-    ]
+    target = pfad or FREIGABE
+    lock_path = target + ".lock"
+    with PERMIT_LOCK:
+        locked = _acquire_file_lock(lock_path)
+        try:
+            f = lesen(target)
+            if isinstance(f, dict) and f.get("mode") == "league_batch":
+                if not locked:
+                    return None, ["STARTSPERRE: league_batch rejected - permit lock busy"]
+                return _check_league_batch(
+                    f, paket, weg, target, instance=instance, map_name=map_name
+                )
+            if not f or not f.get("daniel") or f.get("verbraucht"):
+                return None, [
+                    "STARTSPERRE: kein Gefecht ohne Daniels Aufstellung - erst fragen (%s), dann die Freigabe schreiben (%s)"
+                    % (WISSEN, target)
+                ]
+            if f.get("weg") != weg:
+                return None, [
+                    "STARTSPERRE: Start per %s, Daniels Freigabe gilt fuer weg=%r (%s)"
+                    % (weg, f.get("weg"), WISSEN)
+                ]
+            f["verbraucht"] = True
+            _write_atomic(target, f)
+            return paket, [
+                "STARTSPERRE: Start per %s mit Daniels Freigabe vom %s (jetzt verbraucht)"
+                % (weg, f.get("zeit"))
+            ]
+        finally:
+            if locked:
+                _release_file_lock(lock_path)

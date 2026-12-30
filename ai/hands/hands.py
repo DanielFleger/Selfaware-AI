@@ -98,6 +98,43 @@ TAX, RATIONS = (
 WALL_ORDER = 25  # source: src/selfaware/macro/kornring.py (the game's ClickPlaceWall: x1, y1, x2, y2, mapper, tiles);
 # tried in vanilla 25.12.2026 (team probes 19 and 20): eight tiles of height 98 in one drag for 4 stone
 HIGH_WALL = 25  # source: VillageStudio/lib/gebaeude.json, the mapper of the stone wall
+# OpenSHC GameCommandType / UnitStanceEnum / GateCommand constants
+STANCE_CMD = 70  # source: OpenSHC GameCommandType.hpp GCT_UNIT_STANCE
+STAND_GROUND, DEFENSIVE, AGGRESSIVE = (
+    0,
+    1,
+    2,
+)  # source: OpenSHC UnitStanceEnum.hpp USE_STAND_GROUND..USE_AGGRESSIVE
+GATE_CMD = 45  # source: OpenSHC GameCommandType.hpp GCT_OPEN_OR_CLOSE_GATE
+GATE_CLOSE, GATE_OPEN, GATE_AUTO = (
+    10,
+    11,
+    12,
+)  # source: OpenSHC GateCommand.hpp GC_CLOSE, GC_OPEN, GC_NONE
+DRAWBRIDGE_CMD = 37  # source: OpenSHC GameCommandType.hpp GCT_UNKNOWN_37
+DRAWBRIDGE_CLOSE, DRAWBRIDGE_OPEN = (
+    10,
+    11,
+)  # source: OpenSHC OpenOrCloseDrawbridge.cpp (10=close/raise, 11=open/lower)
+SNAP_FIELDS = (
+    "id",
+    "owner",
+    "type",
+    "dying",
+    "state",
+    "x",
+    "y",
+    "gx",
+    "gy",
+    "walks",
+    "sent_at",
+    "tribe",
+    "hp",
+)
+SNAP_LINE = re.compile(r"\bSNAP(?:\s+(.*))?$")
+START_GOLD_LINE = re.compile(
+    r"STARTGOLD mode=(\d+) balance=(\d+): human (\d+)->(\d+), computer (\d+)->(\d+)"
+)
 HOUSES_OF_A_RING, GATE_SIDE = (
     ("gate", "bridge"),
     5,
@@ -381,6 +418,39 @@ def read_back(lines):
         for line in lines
         for address, words in PEEKED.findall(line)
     }
+
+
+def parse_unit_snap(lines):
+    """Parse batched `SNAP id,owner,type,dying,state,x,y,gx,gy,walks,sent_at,tribe,hp;...` bridge
+    output into `{unit_id: {field: int}}`. Foreign units arrive fairness-masked (`gx=gy=sent_at=tribe=-1`)."""
+    found = {}
+    for line in lines:
+        m = SNAP_LINE.search(line)
+        if not m:
+            continue
+        body = (m.group(1) or "").strip()
+        if not body:
+            continue
+        for item in body.split(";"):
+            item = item.strip()
+            if not item:
+                continue
+            parts = item.split(",")
+            if len(parts) != len(SNAP_FIELDS):
+                continue
+            values = [int(part) for part in parts]
+            row = dict(zip(SNAP_FIELDS, values, strict=True))
+            found[row["id"]] = row
+    return found
+
+
+def parse_start_gold(lines):
+    """Parse `STARTGOLD mode=... balance=...: human old->new, computer old->new` -> `(human, computer)` or None."""
+    for line in lines:
+        m = START_GOLD_LINE.search(line)
+        if m:
+            return int(m.group(4)), int(m.group(6))
+    return None
 
 
 def short(read, address, offset=0):
@@ -775,6 +845,60 @@ class Hands:
             "spielbefehl": {"nr": PRODUCE, "werte": [building, ware, uid]},
         }
         return "abgesetzt=true" in self.stamped(self.ask(order, "SPIELBEFEHL"))
+
+    def stance(self, target, stance_value):
+        """Set unit combat stance via `GCT_UNIT_STANCE = 70` (logik.lua `cmd.stance`).
+        `target`: either an int tribe ID or an iterable of unit IDs belonging to this seat.
+        `stance_value`: `STAND_GROUND (0)`, `DEFENSIVE (1)`, `AGGRESSIVE (2)` or name string."""
+        payload = {"stance": stance_value}
+        if isinstance(target, int) and not isinstance(target, bool):
+            payload["tribe"] = target
+        else:
+            payload["einheiten"] = [int(nr) for nr in target]
+        order = {"player": self.slot, "stance": payload}
+        return "abgesetzt=true" in self.stamped(self.ask(order, "STANCE"))
+
+    def gate_open_close(self, building, state, uid=None):
+        """Open, close, or set auto on an own gatehouse via `GCT_OPEN_OR_CLOSE_GATE = 45` (logik.lua `cmd.gate`).
+        `state`: `GATE_CLOSE (10)`, `GATE_OPEN (11)`, `GATE_AUTO (12)`, bool (`True`=open), or string."""
+        payload = {"nr": int(building), "zustand": state}
+        if uid is not None:
+            payload["uid"] = int(uid)
+        order = {"player": self.slot, "gate": payload}
+        return "abgesetzt=true" in self.stamped(self.ask(order, "GATE"))
+
+    def drawbridge(self, building, state, uid=None):
+        """Raise or lower an own drawbridge via `GCT_UNKNOWN_37 = 37` (logik.lua `cmd.drawbridge`).
+        `state`: `DRAWBRIDGE_CLOSE (10)`, `DRAWBRIDGE_OPEN (11)`, bool (`True`=open), or string."""
+        payload = {"nr": int(building), "zustand": state}
+        if uid is not None:
+            payload["uid"] = int(uid)
+        order = {"player": self.slot, "drawbridge": payload}
+        return "abgesetzt=true" in self.stamped(self.ask(order, "DRAWBRIDGE"))
+
+    def start_gold(self, human, computer=None, mode="normal", balance="noAdvantage"):
+        """Set starting gold table entry via `cmd.startGold` (zero-restart 0k/2k/3k/10k switching).
+        Returns `(human_gold, computer_gold)` read back by the bridge."""
+        payload = {
+            "human": int(human),
+            "computer": int(human if computer is None else computer),
+            "mode": mode,
+            "balance": balance,
+        }
+        lines = self.ask({"startGold": payload}, "STARTGOLD")
+        parsed = parse_start_gold(lines)
+        if parsed is None:
+            raise NoAnswer("STARTGOLD")
+        return parsed
+
+    def unit_snap(self, units):
+        """Fetch compact batched state for `units` in ONE bridge round-trip (`cmd.snap`),
+        fairness-filtered by the bridge (never exposing foreign destinations or hidden assassins)."""
+        unit_ids = [int(nr) for nr in units]
+        if not unit_ids:
+            return {}
+        lines = self.ask({"player": self.slot, "snap": unit_ids}, "SNAP")
+        return parse_unit_snap(lines)
 
     def buy(self, ware, lots=1):
         """Buy lots (of five pieces each) of a ware at her market, one command each in one go, like so many clicks. How

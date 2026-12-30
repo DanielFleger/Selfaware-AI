@@ -1182,7 +1182,9 @@ class Raids:
         # else: he goes as soon as a raid brings more than the slaves who fall. On 29.12.2026 six stood there for 7,600 ticks
         # (DD-Berichte/SAI/belege/2026-12-29_partie-1725/wer_tut_was.txt)
         waited = self.since is not None and tick - self.since >= PATIENCE
-        worth = found is not None and (self._gain(found) > 0 if waited else self._pays(found, len(movers)))
+        worth = found is not None and (
+            self._gain(found) > 0 if waited else self._pays(found, len(movers))
+        )
         if sets_off and not worth:
             return
         if found is None:
@@ -1196,8 +1198,8 @@ class Raids:
                 self.goals[nr] = goal
                 self.chances[nr] = 1 - (1 - found.chances[goal]) ** (1 / number)
             rest = rest[number:]
-        place = 0 if goes_in else fear.meet(
-            found.roads[found.first], [positions[nr] for nr in movers]
+        place = (
+            0 if goes_in else fear.meet(found.roads[found.first], [positions[nr] for nr in movers])
         )
         gather = None
         if place >= APPROACH:

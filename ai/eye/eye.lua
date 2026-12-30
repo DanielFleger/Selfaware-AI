@@ -39,19 +39,23 @@ local SEATS       = "ucp/villagestudio/seats.txt"
 local SEED        = 0x01A279C4  -- # source: symbols.json SEC_RNG.seed; measured 24.12.2026 (DD-Berichte/SAI/belege/2026-12-24_bau-mitschreiben/SAI_2026-12-24_probe_partie-kennzeichen.txt)
 local COMPUTER_PLAYERS = 16     -- # source: the lobby's computer players, 1 (the Rat, read 24.12.2026) to 16 (the Abbot, whose place is SamurAI's)
 local TEAMS       = 0x0117D548  -- # source: symbols.json DAT_GameState.mapAndTime.playerTeams, int[9], index = player; the game's own isSameTeam (0x00401090) compares these numbers
+local GAME_OVER   = 0x0117D500  -- # source: OpenSHC DAT_GameState (0x0112B0B8) + mapAndTime (0x516D4) + gameOver (0xD74), BOOLEnum int
+local PLAYER_ALIVE = 0x0117EF40 -- # source: OpenSHC DAT_GameState (0x0112B0B8) + mapAndTime (0x516D4) + playerIsAlive[9] (0x27B4), short[9]
 local DENIED      = 13          -- # source: errno.h EACCES - io.open's answer when another program holds a file and does not share that access
 
--- PlayerData offsets in bytes (types.json PlayerData, Ghidra export)
+-- PlayerData offsets in bytes (types.json PlayerData, Ghidra export, OpenSHC PlayerData.hpp)
 local P = {
   popularity = 96, peasant_clock = 108, housing = 116, at_fire = 136, army = 1340, weeks_without_food = 8356,
-  pop_ale = 8464, pop_religion = 8468, pop_fear = 8472, fear_level = 8500, pop_tax = 8540, pop_food = 8544,
-  pop_crowding = 8548, population = 8576, tax_level = 8584, rations = 8588, pop_fair = 8748, ai_type = 8960,
+  pop_ale = 8464, pop_religion = 8468, pop_fear = 8472, fear_level = 8500, last_month_tax = 8532,
+  pop_tax = 8540, pop_food = 8544, pop_crowding = 8548, population = 8576, tax_level = 8584, rations = 8588,
+  lord_killed_by = 8720, pop_fair = 8748, troops_lost = 8752, troops_killed = 8756, ai_type = 8960,
 }
 local P_POP, P_CLOCK, P_HOUSING, P_AT_FIRE = P.popularity, P.peasant_clock, P.housing, P.at_fire
 local P_ARMY, P_WEEKS_NO_FOOD, P_ALE, P_REL = P.army, P.weeks_without_food, P.pop_ale, P.pop_religion
-local P_FEAR, P_FEAR_LVL, P_TAX, P_FOOD = P.pop_fear, P.fear_level, P.pop_tax, P.pop_food
-local P_CROWD, P_POPN, P_TAX_LVL, P_RATIONS = P.pop_crowding, P.population, P.tax_level, P.rations
-local P_FAIR, P_AI_TYPE = P.pop_fair, P.ai_type
+local P_FEAR, P_FEAR_LVL, P_LAST_TAX, P_TAX = P.pop_fear, P.fear_level, P.last_month_tax, P.pop_tax
+local P_FOOD, P_CROWD, P_POPN, P_TAX_LVL = P.pop_food, P.pop_crowding, P.population, P.tax_level
+local P_RATIONS, P_LORD_KILLER, P_FAIR = P.rations, P.lord_killed_by, P.pop_fair
+local P_TROOPS_LOST, P_TROOPS_KILLED, P_AI_TYPE = P.troops_lost, P.troops_killed, P.ai_type
 local GOODS = 1232  -- # source: types.json PlayerData currentResources int[25] at +1232 (logik.lua SD_WAREN 0x4D0)
 local SEAT_PROBE_EVERY = 50  -- periodic re-probe interval in ticks (~1s) to detect starter exit/crash when seat memory is unchanged
 local SEAT_PROBE_SECONDS = 2.0  -- wall-clock fallback so paused games still detect starter exit/crash
@@ -70,9 +74,9 @@ local curAi     = { 0, 0, 0, 0, 0, 0, 0, 0 }
 local curEntry  = { 0, 0, 0, 0, 0, 0, 0, 0 }
 local curKind   = { 0, 0, 0, 0, 0, 0, 0, 0 }
 local namedByHer = { false, false, false, false, false, false, false, false }
-local seatInMatch   = false
-local seatProbed    = false
-local seatProbeTick = -1
+local seatInMatch    = false
+local seatProbed     = false
+local seatProbeTick  = -1
 local seatProbeClock = -1
 
 -- Cached JSON-escaped map name (invalidated on seed/view change, tick reset, or failed swap)
@@ -89,11 +93,12 @@ local pairKeyCache = {}
 local buf, prevBufLen = {}, 0
 
 local HEAD_FMT =
-  '{"cost":{"n":%d,"last":%d,"max":%d,"sum":%d},"tick":%d,"view":%d,"seed":%d,"max_units":%d,"building_slots":%d,"seats_kept":%d,"map":'
+  '{"cost":{"n":%d,"last":%d,"max":%d,"sum":%d},"tick":%d,"view":%d,"game_over":%d,"seed":%d,"max_units":%d,"building_slots":%d,"seats_kept":%d,"map":'
 local PLAYER_FMT =
   '{"slot":%d,"popularity":%d,"peasant_clock":%d,"housing":%d,"at_fire":%d,"army":%d,"weeks_without_food":%d,' ..
   '"pop_ale":%d,"pop_religion":%d,"pop_fear":%d,"fear_level":%d,"pop_tax":%d,"pop_food":%d,"pop_crowding":%d,' ..
-  '"population":%d,"tax_level":%d,"rations":%d,"pop_fair":%d,"ai_type":%d,"human_entry":%d,"current_ai":%d,"team":%d,"goods":['
+  '"population":%d,"tax_level":%d,"rations":%d,"pop_fair":%d,"ai_type":%d,"human_entry":%d,"current_ai":%d,"team":%d,' ..
+  '"alive":%d,"lord_killed_by":%d,"troops_lost":%d,"troops_killed":%d,"last_month_tax":%d,"goods":['
 local GOODS12_FMT = "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"
 
 local function int(a) return core.readInteger(a) or 0 end
@@ -188,8 +193,9 @@ local function snapshot_json(tick, view)
     end
   end
 
+  local gameOver = readInt(GAME_OVER) or 0
   local n = 0
-  n = n + 1; buf[n] = sfmt(HEAD_FMT, cost.n, cost.last, cost.max, cost.sum, tick, view, seed, maxUnits, nb, kept)
+  n = n + 1; buf[n] = sfmt(HEAD_FMT, cost.n, cost.last, cost.max, cost.sum, tick, view, gameOver, seed, maxUnits, nb, kept)
   n = n + 1; buf[n] = cachedMapJson
   n = n + 1; buf[n] = ',"players":['
 
@@ -220,7 +226,12 @@ local function snapshot_json(tick, view)
       readInt(base + P_AI_TYPE) or 0,
       readInt(FULL_ID + sp4) or 0,
       readInt(CURRENT_AI + sp4) or 0,
-      readInt(TEAMS + sp4) or 0
+      readInt(TEAMS + sp4) or 0,
+      readWord(PLAYER_ALIVE + sp * 2) or 0,
+      readInt(base + P_LORD_KILLER) or 0,
+      readInt(base + P_TROOPS_LOST) or 0,
+      readInt(base + P_TROOPS_KILLED) or 0,
+      readInt(base + P_LAST_TAX) or 0
     )
     local gb = base + GOODS
     n = n + 1; buf[n] = sfmt(
@@ -357,8 +368,9 @@ local function keep_seats(t, view)
     return
   end
   -- Zero-syscall fast path: skip probing seats.txt when seat memory is unchanged within both tick and wall-clock windows
-  local nowClock = os.clock()
-  local wallDue = seatProbeClock < 0 or nowClock < seatProbeClock or (nowClock - seatProbeClock) >= SEAT_PROBE_SECONDS
+  local clockFn = type(os) == "table" and os.clock or nil
+  local nowClock = clockFn and clockFn() or 0
+  local wallDue = clockFn ~= nil and (seatProbeClock < 0 or nowClock < seatProbeClock or (nowClock - seatProbeClock) >= SEAT_PROBE_SECONDS)
   if not entered and seatProbed and not changed and not wallDue and t >= seatProbeTick and (t - seatProbeTick) < SEAT_PROBE_EVERY then
     return
   end

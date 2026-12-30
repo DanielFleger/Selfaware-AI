@@ -76,10 +76,14 @@ STEP = 10  # source: own choice SAI 25.12.2026 - so many game ticks are reckoned
 # reckoning is, not what the game does
 MOST = 500  # source: own choice SAI 25.12.2026 - the most units of one kind the reckoning asks about; no castle of
 # the probe matches held a tenth of that
-HIDDEN = {_FACTS.ASSASSIN: _FACTS.ASSASSIN_SEEN}  # source: ai/facts.py - from farther away nobody shoots at an assassin: he does not show
+HIDDEN = {
+    _FACTS.ASSASSIN: _FACTS.ASSASSIN_SEEN
+}  # source: ai/facts.py - from farther away nobody shoots at an assassin: he does not show
 LONGEST = 20000  # source: own choice SAI 25.12.2026 - game ticks after which a fight that nobody wins is left as it is
 LORD = _FACTS.LORD  # source: ai/facts.py, type 55
-AT_HOME = _FACTS.THREAT_RADIUS  # source: ai/facts.py - what stands that near a keep stands at that keep
+AT_HOME = (
+    _FACTS.THREAT_RADIUS
+)  # source: ai/facts.py - what stands that near a keep stands at that keep
 
 
 def numbers(path=None):
@@ -158,7 +162,9 @@ def _closer(far, sides, fronts, table):
 def lord_left(health, his, table, far=None, lords=()):
     """The health a lord who has so much of it has left when he goes at these ({kind: number}) alone and all of them have fallen; 0 when he
     falls first, or when they do not all fall. `lords`: what each of the lords among them has left."""
-    most = max((table["health"][LORD], health, *lords))  # one lord counts as one, however much health he was given
+    most = max(
+        (table["health"][LORD], health, *lords)
+    )  # one lord counts as one, however much health he was given
     walks = dict(
         table,
         health={**table["health"], LORD: most},
@@ -197,7 +203,9 @@ def _played(mine, his, table, apart=None, wounded=({}, {})):
         }
 
     # they begin as far apart as the one who shoots farthest reaches; without shooters they stand hand to hand
-    far = float(max((table["reach"][kind] for pool in pools for kind in pool if kind in shots), default=0))
+    far = float(
+        max((table["reach"][kind] for pool in pools for kind in pool if kind in shots), default=0)
+    )
     far = far if apart is None else min(far, float(apart))
     for _round in range(LONGEST // STEP):
         sides = [standing(pool) for pool in pools]
@@ -226,7 +234,9 @@ def _played(mine, his, table, apart=None, wounded=({}, {})):
             struck = fronts[to] if shields[to] else sides[to]
             everybody = sum(struck.values())
             for kind, number in struck.items():
-                points = number / everybody * sum(n * melee[one][kind] for one, n in strikers.items())
+                points = (
+                    number / everybody * sum(n * melee[one][kind] for one, n in strikers.items())
+                )
                 taken[kind] = taken.get(kind, 0) + points
             blows.append(taken)
         for pool, taken in ((pools[1], blows[0]), (pools[0], blows[1])):

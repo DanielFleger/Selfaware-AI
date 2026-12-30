@@ -1,0 +1,864 @@
+"""Phase 1 verification suite: bridge tactical/telemetry commands, strict seat/team isolation,
+frozen eval & CLI hooks, league_batch startsperre permits, and shc multi-instance / o_onlyai fixes.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+import pytest
+import test_lua_perf_guards as lua_guards
+import test_run as stand_in
+
+from selfaware.execution import startsperre as SS
+from selfaware.game.ucp import shc
+
+lupa = pytest.importorskip("lupa")
+
+ROOT = Path(__file__).resolve().parent.parent
+UCP_ROOT = ROOT.parent
+EYE_LUA = ROOT / "ai" / "eye" / "eye.lua"
+LOGIK_LUA_REPO = ROOT / "bridge" / "villagestudio" / "logik.lua"
+BLUEPRINT = ROOT / "docs" / "plans" / "UNIFIED_AI_FRAMEWORK_AND_LEAGUE_PLAN.md"
+
+run = stand_in.run
+hands = stand_in.hands
+
+TICK = lua_guards.TICK
+VIEW = lua_guards.VIEW
+PLAYERS = lua_guards.PLAYERS
+PLAYER_SIZE = lua_guards.PLAYER_SIZE
+UNITS_STATE = lua_guards.UNITS_STATE
+UNITS = lua_guards.UNITS
+UNIT_SIZE = lua_guards.UNIT_SIZE
+GEBAEUDE = lua_guards.GEBAEUDE
+SLOT_ICH = lua_guards.SLOT_ICH
+PAUSE = lua_guards.PAUSE
+TEAMS = lua_guards.TEAMS
+AUSWAHL_BITS = lua_guards.AUSWAHL_BITS
+GAME_OVER = 0x0117D500
+PLAYER_ALIVE = 0x0117EF40
+PARAM_BASE = 0x0191D768 + 0x7A850
+TR_BASE = 0x01667F78 + 40
+START_GOLD_NORMAL_HUMAN = 0x00616690
+START_GOLD_NORMAL_AI = 0x00616694
+
+
+# ---------------------------------------------------------------------------
+# 1. Blueprint hygiene & Lua mirror parity
+# ---------------------------------------------------------------------------
+
+
+def test_blueprint_committed_without_user_paths_and_mirrors_match():
+    assert BLUEPRINT.is_file()
+    text = BLUEPRINT.read_text(encoding="utf-8")
+    assert "C:\\Users\\" not in text and "C:/Users/" not in text
+    assert "Unified AI Framework" in text
+
+    assert LOGIK_LUA_REPO.is_file()
+    assert (ROOT / "bridge" / "villagestudio" / "init.lua").is_file()
+    assert EYE_LUA.is_file()
+    logik_text = LOGIK_LUA_REPO.read_text(encoding="utf-8")
+    eye_text = EYE_LUA.read_text(encoding="utf-8")
+    assert "C:\\Users\\" not in logik_text and "C:/Users/" not in logik_text
+    assert "C:\\Users\\" not in eye_text and "C:/Users/" not in eye_text
+    assert hands.fills_moats(logik_text)
+
+
+# ---------------------------------------------------------------------------
+# 2. eye.lua: 6 new OpenSHC fields + strict _ENV
+# ---------------------------------------------------------------------------
+
+
+def test_eye_lua_six_new_fields_under_strict_ucp3_env(tmp_path, monkeypatch):
+    folder = tmp_path / "ucp" / "villagestudio"
+    folder.mkdir(parents=True)
+    monkeypatch.chdir(tmp_path)
+
+    mem: dict[int, int] = {
+        VIEW: 14,
+        TICK: 1200,
+        GAME_OVER: 1,
+        PLAYER_ALIVE + 1 * 2: 1,
+        PLAYER_ALIVE + 2 * 2: 0,
+    }
+    p1 = PLAYERS + 1 * PLAYER_SIZE
+    p2 = PLAYERS + 2 * PLAYER_SIZE
+    mem[p1 + 0x2154] = 540
+    mem[p1 + 0x2210] = 0
+    mem[p1 + 0x2230] = 22
+    mem[p1 + 0x2234] = 88
+    mem[p2 + 0x2154] = 210
+    mem[p2 + 0x2210] = 1
+    mem[p2 + 0x2230] = 88
+    mem[p2 + 0x2234] = 22
+
+    lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+    core = lua.eval("{}")
+    core.readInteger = lambda a: mem.get(a, 0)
+    core.readSmallInteger = lambda a: mem.get(a, 0)
+    core.readByte = lambda a: mem.get(a, 0)
+    core.writeInteger = lambda a, v: mem.__setitem__(a, v)
+
+    env = lua_guards.make_strict_env(lua, {"core": core})
+    mod = lua.eval("function(s, e) return assert(load(s, 'eye.lua', 't', e))() end")(
+        EYE_LUA.read_text(encoding="utf-8"), env
+    )
+    mod.tick()
+    snap = json.loads((folder / "eye.json").read_text(encoding="utf-8"))
+    assert snap["game_over"] == 1
+    assert snap["players"][0]["alive"] == 1
+    assert snap["players"][0]["lord_killed_by"] == 0
+    assert snap["players"][0]["troops_lost"] == 22
+    assert snap["players"][0]["troops_killed"] == 88
+    assert snap["players"][0]["last_month_tax"] == 540
+    assert snap["players"][1]["alive"] == 0
+    assert snap["players"][1]["lord_killed_by"] == 1
+    assert snap["players"][1]["troops_lost"] == 88
+    assert snap["players"][1]["troops_killed"] == 22
+    assert snap["players"][1]["last_month_tax"] == 210
+
+
+# ---------------------------------------------------------------------------
+# 3. logik.lua in lupa: zuschuetten, O(k) selection clear, coalescing safety,
+#    startGold, fairness-filtered snap, stance, gate, drawbridge, fair self-play
+# ---------------------------------------------------------------------------
+
+
+def _command_recorder(mem: dict[int, int]):
+    """Expose stub recording every queued SHC command (0x00489100) and its 6 PARAM integers."""
+    queued: list[tuple[int, list[int]]] = []
+
+    def expose(addr, argc, cc):
+        if addr == 0x00489100:
+
+            def queue_cmd(this, nr):
+                params = [mem.get(PARAM_BASE + i * 4, 0) for i in range(6)]
+                queued.append((nr, params))
+                return 1
+
+            return queue_cmd
+        return lambda *a: 1
+
+    return queued, expose
+
+
+def test_logik_zuschuetten_dispatches_uit_fill_moat_7(tmp_path, monkeypatch):
+    mem: dict[int, int] = {
+        TICK: 50,
+        PAUSE: 0,
+        SLOT_ICH: 2,
+        UNITS_STATE: 20,
+        UNITS + 5 * UNIT_SIZE + 0x96: 2,
+        UNITS + 5 * UNIT_SIZE + 672: 0,
+    }
+    queued, expose = _command_recorder(mem)
+    lua, mod, counts, _ = lua_guards.load_logik_strict(tmp_path, monkeypatch, mem, expose_fn=expose)
+
+    mod.handleCommand(
+        lua.eval("{ player = 2, angriff = { einheiten = {5}, zuschuetten = {142, 188} } }")
+    )
+    mod.everyTick()
+
+    assert len(queued) == 2
+    assert queued[0][0] == 16  # GCT_UNITS_SELECT
+    tribe = queued[0][1][0]
+    assert queued[1] == (36, [tribe, 7, 142, 188, 0, 0])  # GCT_DISBAND_AND_ATTACK_UNITS + UIT=7
+
+
+def test_logik_ok_selection_clear_avoids_full_3000_unit_scan_and_keeps_fallback(
+    tmp_path, monkeypatch
+):
+    mem: dict[int, int] = {
+        TICK: 100,
+        PAUSE: 0,
+        SLOT_ICH: 2,
+        UNITS_STATE: 2500,
+        UNITS_STATE + 0x20: 0,  # totalUnitsInSelection == 0
+    }
+    for uid in (10, 11, 12):
+        mem[UNITS + uid * UNIT_SIZE + 0x96] = 2
+        mem[UNITS + uid * UNIT_SIZE + 672] = 0
+        mem[UNITS + uid * UNIT_SIZE + 178] = 2  # stale selection flag before first attack
+        mem[UNITS + uid * UNIT_SIZE + 180] = 1
+
+    queued, expose = _command_recorder(mem)
+    lua, mod, counts, _ = lua_guards.load_logik_strict(tmp_path, monkeypatch, mem, expose_fn=expose)
+
+    # First attack for seat 2 performs fallback full scan to guarantee clean state
+    mod.handleCommand(lua.eval("{ player = 2, angriff = { einheiten = {10, 11}, ziel = 99 } }"))
+    mod.everyTick()
+    assert mem[UNITS + 12 * UNIT_SIZE + 178] == 0
+
+    # Mark units 10 & 11 as selected by playerMakeUnitSelection and finish wait group
+    mem[UNITS + 10 * UNIT_SIZE + 178] = 2
+    mem[UNITS + 10 * UNIT_SIZE + 728] = queued[0][1][0]
+    mem[UNITS + 11 * UNIT_SIZE + 178] = 2
+    mem[UNITS + 11 * UNIT_SIZE + 728] = queued[0][1][0]
+    mem[TICK] = 105
+
+    # Second attack with totalUnitsInSelection == 0 MUST run O(k) (<< 2500 unit scan!)
+    counts["reads"] = 0
+    counts["auswahl_touches"] = 0
+    mod.handleCommand(lua.eval("{ player = 2, angriff = { einheiten = {10, 11}, ziel = 99 } }"))
+    mod.everyTick()
+
+    assert mem[UNITS + 10 * UNIT_SIZE + 178] == 0
+    assert mem[UNITS + 11 * UNIT_SIZE + 178] == 0
+    assert counts["reads"] < 150, f"expected O(k) reads, got {counts['reads']} with maxN=2500"
+    assert counts["auswahl_touches"] <= 10, (
+        f"expected O(k) AUSWAHL_BITS touches, got {counts['auswahl_touches']}"
+    )
+
+    # Foreign selection present (totalUnitsInSelection > 0): falls back to full save/restore!
+    mem[TICK] = 110
+    mem[UNITS_STATE + 0x20] = 3
+    mem[AUSWAHL_BITS + 20] = 0x12345678
+    mem[UNITS + 10 * UNIT_SIZE + 728] = queued[-2][1][0]
+    mem[UNITS + 11 * UNIT_SIZE + 728] = queued[-2][1][0]
+    mod.handleCommand(lua.eval("{ player = 2, angriff = { einheiten = {10}, ziel = 99 } }"))
+    mod.everyTick()
+    assert mem[AUSWAHL_BITS + 20] == 0x12345678
+
+
+def test_logik_coalescing_never_deletes_click_disengage_before_direct_move(tmp_path, monkeypatch):
+    mem: dict[int, int] = {
+        TICK: 200,
+        PAUSE: 0,
+        SLOT_ICH: 1,
+        UNITS_STATE: 20,
+        UNITS + 10 * UNIT_SIZE + 0x96: 2,
+        UNITS + 10 * UNIT_SIZE + 672: 0,
+    }
+    events: list[str] = []
+
+    def expose(addr, argc, cc):
+        if addr == 0x00489100:
+
+            def queue_cmd(this, nr):
+                events.append(f"cmd:{nr}")
+                return 1
+
+            return queue_cmd
+        if addr == 0x0053D3D0:
+
+            def set_dest(this, nr, x, y, reuse):
+                events.append(f"direct:{nr}:{x},{y}")
+                return 1
+
+            return set_dest
+        return lambda *a: 1
+
+    lua, mod, counts, _ = lua_guards.load_logik_strict(tmp_path, monkeypatch, mem, expose_fn=expose)
+    mod.handleCommand(lua.eval("{ laufDirekt = true }"))
+
+    # broken_off() sends wieKlick=true FIRST, then direct move SECOND for the same unit
+    mod.handleCommand(
+        lua.eval(
+            "{ befehle = {"
+            "  { player = 2, angriff = { einheiten = {10}, lauf = {150, 150}, wieKlick = true } },"
+            "  { player = 2, angriff = { einheiten = {10}, lauf = {150, 150} } }"
+            "} }"
+        )
+    )
+    assert not any("ersetzt" in msg for _, msg in counts["logs"])
+
+    # Tick 1 executes click-move (16 + 17); once tribe settles, tick 2 executes direct move
+    mod.everyTick()
+    assert events == ["cmd:16", "cmd:17"]
+    mem[TICK] = 225  # past 20-tick wait timeout
+    mod.everyTick()
+    assert events == ["cmd:16", "cmd:17", "direct:10:150,150"]
+
+
+def test_logik_start_gold_writes_normal_no_advantage_human_and_computer(tmp_path, monkeypatch):
+    mem: dict[int, int] = {
+        TICK: 10,
+        START_GOLD_NORMAL_HUMAN: 2000,
+        START_GOLD_NORMAL_AI: 2000,
+    }
+    lua, mod, counts, _ = lua_guards.load_logik_strict(tmp_path, monkeypatch, mem)
+
+    mod.handleCommand(lua.eval("{ startGold = 3000 }"))
+    assert mem[START_GOLD_NORMAL_HUMAN] == 3000
+    assert mem[START_GOLD_NORMAL_AI] == 3000
+    assert any(
+        "STARTGOLD mode=0 balance=2: human 2000->3000, computer 2000->3000" in m
+        for _, m in counts["logs"]
+    )
+
+    counts["logs"].clear()
+    mod.handleCommand(
+        lua.eval(
+            "{ startGold = { human = 0, computer = 10000, mode = 'normal', balance = 'noAdvantage' } }"
+        )
+    )
+    assert mem[START_GOLD_NORMAL_HUMAN] == 0
+    assert mem[START_GOLD_NORMAL_AI] == 10000
+    assert any(
+        "STARTGOLD mode=0 balance=2: human 3000->0, computer 3000->10000" in m
+        for _, m in counts["logs"]
+    )
+
+    # Reject out-of-range gold cleanly without mutating memory
+    mod.handleCommand(lua.eval("{ startGold = -5 }"))
+    assert mem[START_GOLD_NORMAL_HUMAN] == 0
+
+
+def test_logik_snap_batches_units_and_enforces_fairness_masking(tmp_path, monkeypatch):
+    mem: dict[int, int] = {
+        TICK: 300,
+        SLOT_ICH: 2,
+        TEAMS + 2 * 4: 1,
+        TEAMS + 3 * 4: 2,
+    }
+    # Unit 10: own unit (slot 2) -> full fields exposed
+    u10 = UNITS + 10 * UNIT_SIZE
+    mem[u10 + 0x8C] = 2
+    mem[u10 + 0x96] = 2
+    mem[u10 + 0x8E] = 73  # assassin
+    mem[u10 + 672] = 0
+    mem[u10 + 704] = 2
+    mem[u10 + 0xC4] = 120
+    mem[u10 + 0xC6] = 130
+    mem[u10 + 0xC8] = 210  # own gx
+    mem[u10 + 0xCA] = 220  # own gy
+    mem[u10 + 246] = 1
+    mem[u10 + 924] = 4  # sent_at
+    mem[u10 + 728] = 15  # tribe
+    mem[u10 + 968] = 12000
+
+    # Unit 20: visible enemy swordsman (slot 3) -> destinations, sent_at & tribe MUST be masked (-1)!
+    u20 = UNITS + 20 * UNIT_SIZE
+    mem[u20 + 0x8C] = 2
+    mem[u20 + 0x96] = 3
+    mem[u20 + 0x8E] = 75
+    mem[u20 + 672] = 0
+    mem[u20 + 704] = 106
+    mem[u20 + 0xC4] = 150
+    mem[u20 + 0xC6] = 160
+    mem[u20 + 0xC8] = 99  # SECRET enemy destination!
+    mem[u20 + 0xCA] = 88
+    mem[u20 + 246] = 1
+    mem[u20 + 924] = 4  # SECRET enemy targetingType!
+    mem[u20 + 728] = 77  # SECRET enemy tribeID!
+    mem[u20 + 968] = 15000
+
+    # Unit 30: hidden enemy assassin (dist=240 > 160, non-fighting) -> MUST be completely omitted!
+    u30 = UNITS + 30 * UNIT_SIZE
+    mem[u30 + 0x8C] = 2
+    mem[u30 + 0x96] = 3
+    mem[u30 + 0x8E] = 73
+    mem[u30 + 704] = 2
+    mem[u30 + 0x438] = 240  # > 160 micro-units (> 20 tiles)
+
+    # Unit 31: revealed enemy assassin (dist=80 <= 160) -> included, with private fields masked!
+    u31 = UNITS + 31 * UNIT_SIZE
+    mem[u31 + 0x8C] = 2
+    mem[u31 + 0x96] = 3
+    mem[u31 + 0x8E] = 73
+    mem[u31 + 704] = 2
+    mem[u31 + 0xC4] = 125
+    mem[u31 + 0xC6] = 135
+    mem[u31 + 0xC8] = 55
+    mem[u31 + 0xCA] = 66
+    mem[u31 + 924] = 4
+    mem[u31 + 728] = 91
+    mem[u31 + 968] = 10000
+    mem[u31 + 0x438] = 80
+
+    # Unit 40: freed slot (logicalState == 0) -> omitted
+    lua, mod, counts, _ = lua_guards.load_logik_strict(tmp_path, monkeypatch, mem)
+    mod.handleCommand(lua.eval("{ player = 2, snap = {10, 20, 30, 31, 40} }"))
+
+    snap_lines = [msg for _, msg in counts["logs"] if msg.startswith("SNAP ")]
+    assert len(snap_lines) == 1
+    parsed = hands.parse_unit_snap(snap_lines)
+    assert set(parsed.keys()) == {10, 20, 31}
+    assert 30 not in parsed and 40 not in parsed
+
+    assert parsed[10] == {
+        "id": 10,
+        "owner": 2,
+        "type": 73,
+        "dying": 0,
+        "state": 2,
+        "x": 120,
+        "y": 130,
+        "gx": 210,
+        "gy": 220,
+        "walks": 1,
+        "sent_at": 4,
+        "tribe": 15,
+        "hp": 12000,
+    }
+    assert parsed[20]["gx"] == -1
+    assert parsed[20]["gy"] == -1
+    assert parsed[20]["sent_at"] == -1
+    assert parsed[20]["tribe"] == -1
+    assert (parsed[20]["x"], parsed[20]["y"], parsed[20]["hp"]) == (150, 160, 15000)
+
+    assert parsed[31]["gx"] == -1
+    assert parsed[31]["gy"] == -1
+    assert parsed[31]["sent_at"] == -1
+    assert parsed[31]["tribe"] == -1
+
+
+def test_logik_stance_gate_and_drawbridge_dispatch_verified_openshc_opcodes(tmp_path, monkeypatch):
+    mem: dict[int, int] = {
+        TICK: 75,
+        SLOT_ICH: 2,
+        # Units 10 & 11 belong to seat 2 (tribes 4 and 5); unit 12 belongs to seat 3 (ignored!)
+        UNITS + 10 * UNIT_SIZE + 0x8C: 2,
+        UNITS + 10 * UNIT_SIZE + 0x96: 2,
+        UNITS + 10 * UNIT_SIZE + 728: 4,
+        UNITS + 11 * UNIT_SIZE + 0x8C: 2,
+        UNITS + 11 * UNIT_SIZE + 0x96: 2,
+        UNITS + 11 * UNIT_SIZE + 728: 5,
+        UNITS + 12 * UNIT_SIZE + 0x8C: 2,
+        UNITS + 12 * UNIT_SIZE + 0x96: 3,
+        UNITS + 12 * UNIT_SIZE + 728: 9,
+        # Gatehouse building #30 owned by seat 2 (uid 777)
+        GEBAEUDE + 30 * 0x32C + 0xE4: 1,
+        GEBAEUDE + 30 * 0x32C + 0xEA: 2,
+        GEBAEUDE + 30 * 0x32C + 0xEC: 777,
+        # Drawbridge building #31 owned by seat 2 (uid 888)
+        GEBAEUDE + 31 * 0x32C + 0xE4: 1,
+        GEBAEUDE + 31 * 0x32C + 0xEA: 2,
+        GEBAEUDE + 31 * 0x32C + 0xEC: 888,
+        # Foreign gatehouse #32 owned by seat 3 -> MUST be rejected
+        GEBAEUDE + 32 * 0x32C + 0xE4: 1,
+        GEBAEUDE + 32 * 0x32C + 0xEA: 3,
+        GEBAEUDE + 32 * 0x32C + 0xEC: 999,
+    }
+    queued, expose = _command_recorder(mem)
+    lua, mod, counts, _ = lua_guards.load_logik_strict(tmp_path, monkeypatch, mem, expose_fn=expose)
+
+    # Stance by unit list -> GCT_UNIT_STANCE = 70 for tribes 4 & 5 only (not foreign tribe 9)
+    mod.handleCommand(
+        lua.eval("{ player = 2, stance = { einheiten = {10, 11, 12}, stance = 'stand_ground' } }")
+    )
+    # Stance by direct tribe ID
+    mod.handleCommand(lua.eval("{ player = 2, stance = { tribe = 12, stance = 2 } }"))
+    # Gate close (10) & open (11) -> GCT_OPEN_OR_CLOSE_GATE = 45
+    mod.handleCommand(lua.eval("{ player = 2, gate = { nr = 30, zustand = 'close' } }"))
+    mod.handleCommand(lua.eval("{ player = 2, gate = { nr = 32, zustand = 'open' } }"))
+    # Drawbridge raise (10) & lower (11) -> GCT_UNKNOWN_37 = 37
+    mod.handleCommand(lua.eval("{ player = 2, drawbridge = { nr = 31, zustand = 'open' } }"))
+
+    assert queued == [
+        (70, [4, 0, 0, 0, 0, 0]),
+        (70, [5, 0, 0, 0, 0, 0]),
+        (70, [12, 2, 0, 0, 0, 0]),
+        (45, [30, 10, 777, 0, 0, 0]),
+        (37, [31, 11, 888, 0, 0, 0]),
+    ]
+
+
+def test_logik_eigenes_gefecht_defaults_fair_ausgleich_3_and_preserves_selfplay_teams(
+    tmp_path, monkeypatch
+):
+    mem: dict[int, int] = {TICK: 1}
+    lua, mod, counts, _ = lua_guards.load_logik_strict(tmp_path, monkeypatch, mem)
+
+    # Fair mode rejects ausgleich != 3
+    mod.handleCommand(
+        lua.eval("{ eigenesGefecht = true, fair = true, ausgleich = 2, karte = 'Test' }")
+    )
+    assert any("fair/league verlangt ausgleich=3" in m for _, m in counts["logs"])
+
+    # Default ausgleich is 3 (noAdvantage) and selbstspiel preserves teams!
+    mod.handleCommand(
+        lua.eval(
+            "{ eigenesGefecht = true, selbstspiel = true, gegner = 4, teams = {1, 1, 2, 2}, karte = 'Test' }"
+        )
+    )
+    assert mem[0x01A24A4C] == 3
+    assert [mem[0x01A275B5 + i] for i in (2, 3, 4, 5)] == [1, 1, 2, 2]
+
+
+# ---------------------------------------------------------------------------
+# 4. hands.py new helpers
+# ---------------------------------------------------------------------------
+
+
+def test_hands_new_tactical_and_telemetry_helpers():
+    sent: list[list[dict]] = []
+
+    def send(commands):
+        sent.append(commands)
+        cmd = commands[0]
+        if "stance" in cmd:
+            return ["STANCE Tick 12: Haltung 0 fuer 1 Trupp(s) [7] - abgesetzt=true"]
+        if "gate" in cmd:
+            return ["GATE Tick 13: Nr 30 (uid 777) Zustand 10 - abgesetzt=true"]
+        if "drawbridge" in cmd:
+            return ["DRAWBRIDGE Tick 14: Nr 31 (uid 888) Zustand 11 - abgesetzt=true"]
+        if "startGold" in cmd:
+            return [
+                "STARTGOLD mode=0 balance=2: human 2000->3000, computer 2000->3000 (0x00616690)"
+            ]
+        if "snap" in cmd:
+            return [
+                "SNAP 10,2,73,0,2,120,130,210,220,1,4,15,12000;20,3,75,0,106,150,160,-1,-1,1,-1,-1,15000"
+            ]
+        return []
+
+    h = hands.Hands(send, 2)
+    assert h.stance(7, hands.STAND_GROUND) is True
+    assert h.stance([10, 11], hands.DEFENSIVE) is True
+    assert h.gate_open_close(30, hands.GATE_CLOSE, uid=777) is True
+    assert h.drawbridge(31, hands.DRAWBRIDGE_OPEN) is True
+    assert h.start_gold(3000) == (3000, 3000)
+    snapped = h.unit_snap([10, 20])
+    assert snapped[10]["gx"] == 210 and snapped[20]["gx"] == -1
+    assert h.unit_snap([]) == {}
+
+    assert sent[0] == [{"player": 2, "stance": {"stance": 0, "tribe": 7}}]
+    assert sent[1] == [{"player": 2, "stance": {"stance": 1, "einheiten": [10, 11]}}]
+    assert sent[2] == [{"player": 2, "gate": {"nr": 30, "zustand": 10, "uid": 777}}]
+    assert sent[3] == [{"player": 2, "drawbridge": {"nr": 31, "zustand": 11}}]
+    assert sent[4] == [
+        {
+            "startGold": {
+                "human": 3000,
+                "computer": 3000,
+                "mode": "normal",
+                "balance": "noAdvantage",
+            }
+        }
+    ]
+    assert sent[5] == [{"player": 2, "snap": [10, 20]}]
+
+
+# ---------------------------------------------------------------------------
+# 5. Seats cross-team isolation (1v1 mirror, 2v2, 4p FFA) + isolated learnt + --frozen + CLI
+# ---------------------------------------------------------------------------
+
+
+def _mirror_view(tick, teams_by_slot):
+    players = []
+    buildings = {}
+    units = {}
+    for slot, team in sorted(teams_by_slot.items()):
+        players.append(
+            {
+                "slot": slot,
+                "ai_type": 0,
+                "current_ai": run.HER_COMPUTER,
+                "human_entry": 1,
+                "team": team,
+                "goods": [0, 0] + [0] * 22,
+                "population": 4,
+                "housing": 10,
+                "tax_level": 3,
+                "rations": 2,
+                "popularity": 6000,
+                **dict.fromkeys(run.situation.PARTS + ("pop_tax",), 0),
+            }
+        )
+        buildings[f"{slot}:41"] = 1
+        units[f"{slot}:1"] = 4
+    return {
+        "tick": tick,
+        "view": 14,
+        "map": "Drawn and Quartered",
+        "seed": 424242,
+        "seats_kept": 0,
+        "game_over": 0,
+        "players": players,
+        "units": units,
+        "buildings": buildings,
+    }
+
+
+def test_seats_isolate_boards_fronts_and_learnt_across_teams_in_1v1_2v2_and_4p_ffa():
+    shared_learnt = [1.1]
+    world = stand_in.World()
+    keeps = {1: (60, 200), 2: (130, 260), 3: (270, 140), 4: (320, 200)}
+    bridge = stand_in.Bridge(keeps=keeps)
+
+    def make(place, how, speak):
+        return run.Player(
+            bridge,
+            stand_in.TABLE,
+            world,
+            speak,
+            slot=place,
+            how=how,
+            learnt=shared_learnt,
+            known=stand_in.KNOWN,
+        )
+
+    # 1v1 Mirror: Team 1 vs Team 2
+    seats_1v1 = run.Seats(make, lambda _s: None)
+    seats_1v1.step(_mirror_view(1, {1: 1, 2: 2}))
+    p1, p2 = seats_1v1.players[1], seats_1v1.players[2]
+    assert p1.board is seats_1v1.team_boards[1]
+    assert p2.board is seats_1v1.team_boards[2]
+    assert p1.board is not p2.board
+    assert p1.fronts is not p2.fronts
+    # Per-seat isolated learnt copy: mutating p1 never leaks to p2 or shared_learnt!
+    assert p1.learnt is not p2.learnt
+    assert p1.learnt is not shared_learnt
+    assert p1.council.strikes.aims.learnt is p1.learnt
+    p1.council.strikes.aims.learnt.append(2.5)
+    assert p2.council.strikes.aims.learnt == [1.1]
+    assert shared_learnt == [1.1]
+
+    # 2v2: Team 1 = {1, 2} share board/fronts; Team 2 = {3, 4} share board/fronts; cross-team isolated!
+    seats_2v2 = run.Seats(make, lambda _s: None)
+    seats_2v2.step(_mirror_view(1, {1: 1, 2: 1, 3: 2, 4: 2}))
+    q1, q2, q3, q4 = (seats_2v2.players[s] for s in (1, 2, 3, 4))
+    assert q1.board is q2.board is seats_2v2.team_boards[1]
+    assert q3.board is q4.board is seats_2v2.team_boards[2]
+    assert q1.board is not q3.board
+    assert q1.fronts is q2.fronts and q3.fronts is q4.fronts and q1.fronts is not q3.fronts
+
+    # 4p FFA: 4 completely distinct boards & fronts (also works when team==0 solo)
+    seats_ffa = run.Seats(make, lambda _s: None)
+    seats_ffa.step(_mirror_view(1, {1: 1, 2: 2, 3: 3, 4: 4}))
+    boards = [seats_ffa.players[s].board for s in (1, 2, 3, 4)]
+    fronts = [seats_ffa.players[s].fronts for s in (1, 2, 3, 4)]
+    assert len({id(b) for b in boards}) == 4
+    assert len({id(f) for f in fronts}) == 4
+
+    seats_solo0 = run.Seats(make, lambda _s: None)
+    seats_solo0.step(_mirror_view(1, {1: 0, 2: 0}))
+    assert seats_solo0.players[1].board is not seats_solo0.players[2].board
+
+
+def test_frozen_mode_never_writes_worths_jsonl_or_mutates_lessons(tmp_path):
+    exp_path = tmp_path / "worths.jsonl"
+    exp_path.write_text("", encoding="utf-8")
+    learnt = [1.2]
+    p, said, notes, bridge, world, locked = stand_in.seated(
+        experience=str(exp_path), game_key="vanilla:1", learnt=learnt, frozen=True
+    )
+    assert p.frozen is True
+    assert p.council.strikes.aims.frozen is True
+
+    # Trigger storm lesson in frozen mode -> must NOT write worths.jsonl or mutate learnt
+    storm = stand_in.a_storm(luck=1.75)
+    p.storms_out(500, [(1, "wins", [1, 2], storm)])
+    assert exp_path.read_text(encoding="utf-8") == ""
+    assert learnt == [1.2]
+
+    # Direct Aims.learn in frozen mode must NOT mutate learnt
+    class DummyCastle:
+        @staticmethod
+        def played(men, fear):
+            return (0.0, 0.0, 100.0 * fear)
+
+    got = p.council.strikes.aims.learn(DummyCastle(), [(1, 100.0)], 0.0, 100.0)
+    assert got is not None
+    assert learnt == [1.2]
+
+    # Trigger month end in frozen mode -> must NOT write worths.jsonl
+    p.prices = {run.works.FRUIT: 4.0, run.works.WOOD: 1.0}
+    p.buying = {run.works.WOOD: 4.0}
+    p.staff = {**dict.fromkeys(run.works.CHAINS, 0), run.works.FRUIT: 2}
+    p.made = {run.works.FRUIT: 20}
+    p.bought = {}
+    p.month_goods = {}
+    month_view = stand_in.view(800, wood=0)
+    month_view["units"] = {"2:13": 2}
+    month_view["buildings"] = {"2:32": 2}
+    p.close_month(
+        month_view,
+        {"goods": {run.works.FRUIT: 20}, "buildings": {}, "workers": {}},
+        True,
+    )
+    assert exp_path.read_text(encoding="utf-8") == ""
+
+    # Counter-check: unfrozen Player writes worths.jsonl on the exact same month end!
+    p.frozen = False
+    p.staff = {**dict.fromkeys(run.works.CHAINS, 0), run.works.FRUIT: 2}
+    p.made = {run.works.FRUIT: 20}
+    p.close_month(
+        month_view,
+        {"goods": {run.works.FRUIT: 20}, "buildings": {}, "workers": {}},
+        True,
+    )
+    assert exp_path.read_text(encoding="utf-8").strip() != ""
+
+
+def test_cli_flags_parse_and_wire_frozen_profiles_snapshots_match_dir_and_gameover(
+    monkeypatch, tmp_path
+):
+    prof2 = tmp_path / "seat2.json"
+    prof2.write_text(json.dumps({"retool_fletchers": True}), encoding="utf-8")
+    prof3 = tmp_path / "seat3.json"
+    prof3.write_text(json.dumps({"retool_fletchers": False}), encoding="utf-8")
+    match_dir = tmp_path / "custom_matches"
+
+    assert run.parse_seat_profiles(
+        ["--seat-profile", f"2={prof2}", "--seat-profile", f"3={prof3}"]
+    ) == {2: str(prof2), 3: str(prof3)}
+
+    v0 = stand_in.view(0, screen=41)
+    v1 = stand_in.view(10, screen=14)
+    v2 = dict(stand_in.view(20, screen=14), game_over=1)
+    v3 = stand_in.view(30, screen=14)
+    happened = stand_in.starter_run(
+        monkeypatch,
+        tmp_path,
+        [(v0, 0), (v1, 1), (v2, 2), (v3, 3)],
+        argv=[
+            "--slot",
+            "2",
+            "--frozen",
+            "--seat-profile",
+            f"2={prof2}",
+            "--snapshot-ticks",
+            "0",
+            "--match-dir",
+            str(match_dir),
+            "--stop-on-gameover",
+        ],
+    )
+    assert happened["code"] == 0
+    # Stopped right after v2 (game_over=1), never stepped v3!
+    assert happened["stepped"] == [(10, "A", 14), (20, "A", 14)]
+    assert any("game_over" in line for line in happened["said"])
+
+
+# ---------------------------------------------------------------------------
+# 6. startsperre: league_batch permit mode (allow + decrement + exhaust + reject)
+# ---------------------------------------------------------------------------
+
+
+def test_startsperre_league_batch_allow_decrement_exhaust_and_scope_rejects(tmp_path, monkeypatch):
+    permit_file = tmp_path / "partie_freigabe.json"
+    permit_file.write_text(
+        json.dumps(
+            {
+                "mode": "league_batch",
+                "remaining": 2,
+                "allowed_instances": ["hillclimb-vanilla", "hillclimb-ascension"],
+                "allowed_maps": ["Drawn and Quartered", "Green Haven"],
+                "authorized_by": "Daniel",
+                "weg": "menue",
+            }
+        ),
+        encoding="utf-8",
+    )
+    lobby_start = {
+        "befehle": [{"id": 1, "knopf": "LobbyMenu_LobbyscreenStartButtonClick", "nr": 4}]
+    }
+    script_start = {"befehle": [{"id": 2, "eigenesGefecht": True, "karte": "Green Haven"}]}
+
+    monkeypatch.setenv("SHC_INSTANZ", "hillclimb-vanilla")
+    monkeypatch.setenv("SHC_LEAGUE_MAP", "Drawn and Quartered")
+
+    # Wrong way (befehl vs menue) rejected without decrementing
+    pkt, msgs = SS.filtern(script_start, pfad=str(permit_file))
+    assert pkt is None and "weg='menue'" in msgs[0]
+    assert json.loads(permit_file.read_text(encoding="utf-8"))["remaining"] == 2
+
+    # Wrong instance rejected without decrementing
+    pkt, msgs = SS.filtern(lobby_start, pfad=str(permit_file), instance="team-liga")
+    assert pkt is None and "allowed_instances" in msgs[0]
+    assert json.loads(permit_file.read_text(encoding="utf-8"))["remaining"] == 2
+
+    # Wrong map rejected without decrementing
+    pkt, msgs = SS.filtern(lobby_start, pfad=str(permit_file), map_name="Unknown Map")
+    assert pkt is None and "allowed_maps" in msgs[0]
+    assert json.loads(permit_file.read_text(encoding="utf-8"))["remaining"] == 2
+
+    # 1st valid start -> allowed, remaining becomes 1
+    pkt, msgs = SS.filtern(lobby_start, pfad=str(permit_file))
+    assert pkt is lobby_start and "league_batch allowed" in msgs[0] and "remaining=1" in msgs[0]
+    assert json.loads(permit_file.read_text(encoding="utf-8"))["remaining"] == 1
+
+    # 2nd valid start (different allowed instance/map, case-insensitive) -> allowed, remaining becomes 0
+    pkt, msgs = SS.filtern(
+        lobby_start,
+        pfad=str(permit_file),
+        instance="Hillclimb-Ascension",
+        map_name="green haven",
+    )
+    assert pkt is lobby_start and "remaining=0" in msgs[0]
+    assert json.loads(permit_file.read_text(encoding="utf-8"))["remaining"] == 0
+
+    # 3rd start -> exhausted, rejected!
+    pkt, msgs = SS.filtern(lobby_start, pfad=str(permit_file))
+    assert pkt is None and "exhausted" in msgs[0]
+
+
+# ---------------------------------------------------------------------------
+# 7. shc.py: start_process extra_args / multi-instance, o_onlyai team slicing, start_gold
+# ---------------------------------------------------------------------------
+
+
+def test_shc_start_process_multi_instance_and_game_data_path(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(shc, "empty_command_file", lambda: calls.append("empty"))
+    monkeypatch.setattr(shc, "game_folder", lambda: str(tmp_path))
+    monkeypatch.setattr(
+        os,
+        "startfile",
+        lambda exe, arguments="", cwd=None: calls.append((exe, arguments, cwd)),
+        raising=False,
+    )
+
+    shc.start_process(
+        extra_args=["--ucp-verbosity=info"],
+        allow_multiple=True,
+        game_data_path=str(tmp_path / "userdata"),
+    )
+    assert calls[0] == "empty"
+    exe, arguments, cwd = calls[1]
+    assert exe.endswith("Stronghold Crusader.exe")
+    assert "--ucp-no-security" in arguments
+    assert "--ucp-allow-multiple-instances" in arguments
+    assert "--ucp-game-data-path" in arguments
+    assert "--ucp-verbosity=info" in arguments
+    assert cwd == str(tmp_path)
+
+
+def test_shc_aufstellen_o_onlyai_team_slicing_and_start_gold(monkeypatch):
+    sent = []
+
+    def fake_senden(commands, warte=None, bis=None):
+        sent.append(commands)
+        return []
+
+    first = {
+        shc.KARTEN_INDEX + 4 * 0: [10],
+        shc.SPIELART: [1],
+        shc.VORTEIL: [3],
+        shc.MAP_SCROLL: [0],
+        shc.MAP_ROW: [0],
+        shc.MAP_READ: [0],
+        shc.SCHILDER: [10, 10, 20, 20, 30, 30, 40, 40] + [shc.NO_CHANGE] * 8,
+    }
+    monkeypatch.setattr(shc, "zustand", lambda: {"antwortet": True, "ansicht": shc.HAUPTMENUE})
+    monkeypatch.setattr(shc, "until_screen", lambda wanted: {"ansicht": wanted})
+    monkeypatch.setattr(shc, "kartenliste", lambda neu=False: (["Drawn and Quartered"], [10]))
+    monkeypatch.setattr(shc, "senden", fake_senden)
+    monkeypatch.setattr(shc, "lesen_nach", lambda commands, warte=None: dict(first))
+    # o_onlyai: 4 KIs occupy ONLY slots 1..4 (no human on slot 1 -> len(belegung) == 4 == len(ki)),
+    # and slot 5 has garbage 255 which old [1 : 2 + len(ki)] erroneously included!
+    monkeypatch.setattr(
+        shc,
+        "lobby",
+        lambda: {
+            "belegung": {1: 0, 2: 1, 3: 2, 4: 3},
+            "schilder": {1: (10, 10), 2: (20, 20), 3: (30, 30), 4: (40, 40)},
+            "rand": (0, 0),
+            "teams": [0, 1, 1, 2, 2, 255, 255, 255, 255],
+        },
+    )
+
+    msg = shc.aufstellen("Drawn and Quartered", "16,16,2,8", teams="1,1,2,2", start_gold=3000)
+    assert "Teams [1, 1, 2, 2]" in msg
+    assert "255" not in msg
+    assert any(
+        c.get("startGold")
+        == {"human": 3000, "computer": 3000, "mode": "normal", "balance": "noAdvantage"}
+        for batch in sent
+        for c in batch
+    )

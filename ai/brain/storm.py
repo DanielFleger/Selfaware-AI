@@ -335,7 +335,9 @@ class Storm:
             for at in range(far + 1)
             if self.under[at]
         )
-        held = [(beats, beats * takes) for at, beats, takes in self.comes if at <= far] if men else []
+        held = (
+            [(beats, beats * takes) for at, beats, takes in self.comes if at <= far] if men else []
+        )
         if held:
             fire += sum(health for _, health in held)
             if self.under[far]:
