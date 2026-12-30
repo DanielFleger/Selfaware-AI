@@ -458,9 +458,9 @@ NO_MESSAGES = (
     0  # source: WinUser.h, wake mask 0 - only the handles end the sleep, no window message
 )
 ALREADY_EXISTS = 183  # source: WinError.h ERROR_ALREADY_EXISTS
-LOG = os.path.join(
-    os.path.expanduser("~"), "Documents", "DD-Berichte", "SAI", "SAI_samurai_lauf.txt"
-)
+LOG_NAME = "SAI_samurai_lauf.txt"
+LOGS = os.environ.get("SAMURAI_LOGS")  # the package for other people's PCs keeps them beside itself (tools/windows/play_package)
+LOG = os.path.join(LOGS or os.path.expanduser("~/Documents/DD-Berichte/SAI"), LOG_NAME)
 # what the command channel prints for every order to units ("BEFEHL Tick ..."): into a file of its own, not into
 # her window - a quarter of the lines there were such lines (the second checker's P17, team probe 13)
 COMMAND_LOG = LOG.replace("_lauf.txt", "_befehle.txt")

@@ -14,6 +14,11 @@ The [strategy design](docs/plans/STRATEGY_DESIGN.md) develops the next behavior
 ideas: sustained aggression, layered defense, phased castles, technology
 choices and explicit state/decision gates, with linked implementation work.
 
+## Play against SamurAI
+
+Download `SamurAI.zip` from the [latest release](https://github.com/DanielFleger/Selfaware-AI/releases/latest) and follow
+[HOW_TO_PLAY.md](tools/windows/play_package/HOW_TO_PLAY.md). You need your own copy of Stronghold Crusader 1.41 and UCP 3.
+
 ## Development quick start
 
 With uv 0.12.9 installed, run from a fresh checkout:
