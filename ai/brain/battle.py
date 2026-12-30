@@ -22,21 +22,52 @@ all fell and left the defender 14 swordsmen (reckoned 15) - and all 9 archers on
 had 5 fall. Not measured: a lord alone, walls, other kinds.
 """
 
+import collections
 import importlib.util
-import json
 import math
 import os
+import sys
 
 
 def _beside(name):
-    """A module that lies beside this file, loaded by its path as her starter loads this one."""
+    """A module that lies beside this file, loaded once and shared via sys.modules."""
+    key = "samurai_" + name
+    module = sys.modules.get(key)
+    if module is not None:
+        return module
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
-    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    spec = importlib.util.spec_from_file_location(key, path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[key] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        if sys.modules.get(key) is module:
+            del sys.modules[key]
+        raise
     return module
 
 
+def _facts():
+    """Load ai/facts.py once as singleton 'samurai_facts'."""
+    module = sys.modules.get("samurai_facts") or sys.modules.get("ai.facts")
+    if module is not None:
+        sys.modules.setdefault("samurai_facts", module)
+        return module
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "facts.py")
+    spec = importlib.util.spec_from_file_location("samurai_facts", os.path.abspath(path))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["samurai_facts"] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        if sys.modules.get("samurai_facts") is module:
+            del sys.modules["samurai_facts"]
+        raise
+    return module
+
+
+_FACTS = _facts()
 volley = _beside("volley")
 
 LORD_PACE = 24  # source: the game's code, UpdateLord US_MOVE_TO_DESTINATION: movementSpeed 2, so 3 ticks for each of 8 parts of a tile
@@ -45,41 +76,16 @@ STEP = 10  # source: own choice SAI 25.12.2026 - so many game ticks are reckoned
 # reckoning is, not what the game does
 MOST = 500  # source: own choice SAI 25.12.2026 - the most units of one kind the reckoning asks about; no castle of
 # the probe matches held a tenth of that
-HIDDEN = {73: 20}  # source: ai/brain/situation.py ASSASSIN_SEEN - from farther away nobody shoots at an assassin: he does not show
+HIDDEN = {_FACTS.ASSASSIN: _FACTS.ASSASSIN_SEEN}  # source: ai/facts.py - from farther away nobody shoots at an assassin: he does not show
 LONGEST = 20000  # source: own choice SAI 25.12.2026 - game ticks after which a fight that nobody wins is left as it is
-LORD = 55  # source: src/selfaware/execution/lordschutz.py, type 55
-AT_HOME = 40  # source: ai/brain/situation.py THREAT_RADIUS - what stands that near a keep stands at that keep
+LORD = _FACTS.LORD  # source: ai/facts.py, type 55
+AT_HOME = _FACTS.THREAT_RADIUS  # source: ai/facts.py - what stands that near a keep stands at that keep
 
 
 def numbers(path=None):
     """The game's table: {"health": {kind: points}, "melee": {kind: {kind: points a tick}}, "lords": {computer player: how many
     hundredths of the health of a human's lord his has}, "assassins": {computer player: how many he takes along at most}}."""
-    path = path or os.path.join(
-        os.path.dirname(os.path.abspath(__file__)), "..", "catalog", "fight.json"
-    )
-    with open(path, encoding="utf-8") as handle:
-        read = json.load(handle)
-    health = {int(kind): points for kind, points in read["health"].items()}
-    melee = {
-        int(kind): {int(other): points for other, points in row.items()}
-        for kind, row in read["melee"].items()
-    }
-    # siege engines: a man takes health off them hand to hand as off anybody, and they hardly any off him
-    for kind, engine in read.get("engines", {}).items():
-        health[int(kind)] = engine["health"]
-        melee[int(kind)] = {int(man): points for man, points in engine["takes"].items()}
-        for man, points in engine["loses"].items():
-            melee[int(man)][int(kind)] = points
-    for row in melee.values():
-        for kind in health:
-            row.setdefault(kind, 0)  # an engine does nothing to an engine
-    by_player = {
-        name: {int(player): number for player, number in read[name].items()}
-        for name in ("lords", "assassins")
-    }
-    tell = {name: {int(kind): n for kind, n in read[name].items()} for name in ("reach", "pace")}
-    shots = {int(by): {int(kind): n for kind, n in row.items()} for by, row in read["shots"].items()}
-    return {"health": health, "melee": melee, "shots": shots, **tell, **by_player}
+    return _FACTS.battle_table(path)
 
 
 def fight(mine, his, table, far=None):
@@ -87,19 +93,25 @@ def fight(mine, his, table, far=None):
     not hold take no part. `far`: how many tiles they stand apart now; None: farther than anybody shoots.
     The same few fights are asked about at every look, some hundred times: they are remembered. In probe 37 of
     27.12.2026 they took 4 of 59 seconds (DD-Berichte/SAI/belege/2026-12-25_eroeffnung/probe/probe37_stichprobe.json)."""
-    sides = (tuple(sorted((k, n) for k, n in side.items() if n > 0)) for side in (mine, his))
+    s0 = tuple(sorted((k, n) for k, n in mine.items() if n > 0))
+    s1 = tuple(sorted((k, n) for k, n in his.items() if n > 0))
     far = None if far is None else math.ceil(far / APART) * APART
-    key = (id(table), far, *sides)
-    if key not in FOUGHT:
-        if len(FOUGHT) >= REMEMBERS:
-            FOUGHT.clear()
-        FOUGHT[key] = table, _fight(mine, his, table, far)
-    left, theirs = FOUGHT[key][1]
+    key = (id(table), far, s0, s1)
+    entry = FOUGHT.get(key)
+    if entry is not None:
+        FOUGHT.move_to_end(key)
+        left, theirs = entry[1]
+        return dict(left), dict(theirs)
+    result = _fight(mine, his, table, far)
+    while len(FOUGHT) >= REMEMBERS:
+        FOUGHT.popitem(last=False)
+    FOUGHT[key] = table, result
+    left, theirs = result
     return dict(left), dict(theirs)
 
 
 APART = 10  # source: own choice SAI 29.12.2026 - distances go in steps of so many tiles, so that a fight is found again
-FOUGHT = {}  # (which table, how far apart, mine, his) -> (that table, so that no other gets its id; who is left)
+FOUGHT = collections.OrderedDict()  # (which table, how far apart, mine, his) -> (that table, so that no other gets its id; who is left)
 REMEMBERS = (
     20000  # source: own choice SAI 27.12.2026 - it changes how long a look takes, not what it finds
 )

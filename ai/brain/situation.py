@@ -19,63 +19,81 @@ What two views tell together - how units move, who moves together, where a band 
 import importlib.util
 import math
 import os
+import sys
 
 
 def _beside(name):
-    """A module that lies next to this file. This file is loaded by its path, not as part of a package."""
+    """A module that lies next to this file, loaded once and shared via sys.modules."""
+    key = "samurai_" + name
+    module = sys.modules.get(key)
+    if module is not None:
+        return module
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
-    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    spec = importlib.util.spec_from_file_location(key, path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[key] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        if sys.modules.get(key) is module:
+            del sys.modules[key]
+        raise
     return module
 
 
+def _facts():
+    """Load ai/facts.py once as singleton 'samurai_facts'."""
+    module = sys.modules.get("samurai_facts") or sys.modules.get("ai.facts")
+    if module is not None:
+        sys.modules.setdefault("samurai_facts", module)
+        return module
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "facts.py")
+    spec = importlib.util.spec_from_file_location("samurai_facts", os.path.abspath(path))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["samurai_facts"] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        if sys.modules.get("samurai_facts") is module:
+            del sys.modules["samurai_facts"]
+        raise
+    return module
+
+
+_FACTS = _facts()
 watch = _beside("watch")
 
-WOOD, STONE = 1, 3  # source: ai/eye/eye.lua writes ware 1 to 24 as a list; wood is ware 2, stone 4
-FOOD = (
-    9,
-    10,
-    11,
-    12,
-)  # source: the same list; bread 10, cheese 11, meat 12, fruit 13 (altbestand 4)
-GOLD = 14  # source: the same list; gold is ware 15 (offset +0x50C, altbestand 4)
-HUNDREDTHS = 100  # source: altbestand 4, the game counts popularity in hundredths
+WOOD = _FACTS.EYE_GOODS_INDEX["WOOD"]  # source: ai/facts.py EYE_GOODS_INDEX (0-based in eye.json; wood is ware 2)
+STONE = _FACTS.EYE_GOODS_INDEX["STONE"]  # source: ai/facts.py EYE_GOODS_INDEX (stone is ware 4)
+FOOD = _FACTS.EYE_GOODS_INDEX["FOOD"]  # source: ai/facts.py EYE_GOODS_INDEX; bread 10, cheese 11, meat 12, fruit 13
+GOLD = _FACTS.EYE_GOODS_INDEX["GOLD"]  # source: ai/facts.py EYE_GOODS_INDEX; gold is ware 15
+HUNDREDTHS = _FACTS.HUNDREDTHS  # source: ai/facts.py, the game counts popularity in hundredths
 
-PEASANT = 1  # source: shc-lexicon units.json, type 1 UT_PEASANT "peasants wait at the campground"
-LORD = 55  # source: src/selfaware/execution/lordschutz.py, type 55
-RANGED = (22, 23, 70, 72, 74, 76)  # source: altbestand 2, the unit table
-MELEE = (24, 25, 26, 27, 28, 37, 71, 73, 75)  # source: altbestand 2, the unit table
+PEASANT = _FACTS.PEASANT  # source: ai/facts.py, type 1 UT_PEASANT "peasants wait at the campground"
+LORD = _FACTS.LORD  # source: ai/facts.py, type 55
+RANGED = _FACTS.RANGED_UNITS  # source: ai/facts.py, the unit table
+MELEE = _FACTS.MELEE_UNITS  # source: ai/facts.py, the unit table
 
-RAIDERS = (
-    71,
-)  # source: altbestand 2, the unit table - slaves. They light buildings (the catalog's
+RAIDERS = _FACTS.RAIDERS  # source: ai/facts.py - slaves. They light buildings (the catalog's
 # mil.burn_granary, Daniel 17.11.2026) and do 10 damage a blow where a swordsman does 100 (the PC's notes on the
 # lord): in a host they only die - all six of each place were gone 2400 ticks after the march of team probe 9
-ASSASSIN = 73  # source: the same table
-ASSASSIN_SEEN = 20  # source: ai/catalog/tactics.json mil.assassin_blind_path - an assassin is seen only within 20
+ASSASSIN = _FACTS.ASSASSIN  # source: ai/facts.py
+ASSASSIN_SEEN = _FACTS.ASSASSIN_SEEN  # source: ai/facts.py / ai/catalog/tactics.json mil.assassin_blind_path - an assassin is seen only within 20
 # tiles of an enemy soldier, or while he fights (fairness F9: she sees of them what the screen shows)
 
-RANGE = {
-    22: 54,
-    23: 54,
-    70: 54,
-    72: 22,
-    74: 54,
-    76: 11,
-}  # source: shc-lexicon unit_ranges.json, "base" - how far each kind of shooter shoots in the base game, in tiles
+RANGE = dict(_FACTS.RANGE)  # source: ai/facts.py / shc-lexicon unit_ranges.json, "base" - how far each kind of shooter shoots in the base game, in tiles
 # (sight_terrain_rules.json: the game compares the squared distance in tiles with the squared range). Anybody sees
 # where a shooter stands and knows how far his kind shoots
 
 PARTS = ("pop_food", "pop_crowding", "pop_fear", "pop_ale", "pop_religion", "pop_fair")
 
-THREAT_RADIUS = 40  # source: own choice SAI 24.12.2026 - what stands this near a keep stands at that keep. The number
+THREAT_RADIUS = _FACTS.THREAT_RADIUS  # source: ai/facts.py - what stands this near a keep stands at that keep. The number
 # came from altbestand 3 ("arrows reach 40 tiles", the Team-Liga); in the base game an Arabian archer shoots 54 tiles
 # (RANGE above). Held against her records on 25.12.2026: rows of the Snake's archers who were shooting at a unit in the
 # same list - 849 of them, 99 of 100 within 56 tiles, the farthest 58.6 (the seventh checker, pruefer7/skripte/
 # g2_zielart.py; the list is read a moment after the shot). A shooter who reaches her keep from farther off than
 # this radius is answered like a band at her buildings (ai/brain/army.py, _sortie), not like an enemy at her keep
-LORD_AT_HOME = 10  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide; tiles from his own keep
+LORD_AT_HOME = _FACTS.LORD_AT_HOME  # source: ai/facts.py, tiles from his own keep
 AT_THE_KEEP = (
     4,
     5,
@@ -130,17 +148,9 @@ def distance(a, b):
     return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
 
 
-ENGINES = {
-    5: 0,
-    39: 75,
-    40: 85,
-    41: 70,
-    58: 0,
-    59: 0,
-    60: 0,
-    61: 0,
-    77: 54,
-}  # source: ai/catalog/fight.json "engines" and shc-lexicon siege_rules.json, "missiles" - tunneler (5), catapult, trebuchet, mangonel,
+ENGINES = dict(
+    _FACTS.ENGINE_BUILDING_REACH
+)  # source: ai/facts.py / ai/catalog/fight.json "engines" and shc-lexicon siege_rules.json, "missiles" - tunneler (5), catapult, trebuchet, mangonel,
 # tower, ram, shield, ballista, fire ballista, and from how many tiles away each of them does harm to a house. A ballista's bolt does
 # none, nor does an arrow
 

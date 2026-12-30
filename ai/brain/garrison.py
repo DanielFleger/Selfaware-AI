@@ -13,16 +13,23 @@ import json
 import os
 
 
+_CACHE = {}
+
+
 def read(path=None):
     """({lord: {True: [(tick, shooters)], False: [(tick, who fight hand to hand)]}}, {lord: the kind most of the latter are of}) - `lord`: the
     number the game gives him."""
-    path = path or os.path.join(
-        os.path.dirname(os.path.abspath(__file__)), "..", "catalog", "garrisons.json"
+    resolved = os.path.abspath(
+        path or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "catalog", "garrisons.json")
     )
-    with open(path, encoding="utf-8") as handle:
+    if resolved in _CACHE:
+        return _CACHE[resolved]
+    with open(resolved, encoding="utf-8") as handle:
         lords = {int(lord): row for lord, row in json.load(handle)["lords"].items()}
     tables = {lord: {True: row["shooters"], False: row["fighters"]} for lord, row in lords.items()}
-    return tables, {lord: row["most_fight_as"] for lord, row in lords.items()}
+    result = tables, {lord: row["most_fight_as"] for lord, row in lords.items()}
+    _CACHE[resolved] = result
+    return result
 
 
 TABLES, KINDS = read()

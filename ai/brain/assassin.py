@@ -5,25 +5,63 @@ strike.py leads them, aims.py reckons what they could go at next, wave.py and st
 import importlib.util
 import math
 import os
+import sys
 from heapq import heapify, heapreplace
 
 
 def _beside(name):
-    """A module that lies beside this file, loaded by its path as her starter loads this one."""
+    """A module that lies beside this file, loaded once and shared via sys.modules."""
+    key = "samurai_" + name
+    module = sys.modules.get(key)
+    if module is not None:
+        return module
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
-    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    spec = importlib.util.spec_from_file_location(key, path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[key] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        if sys.modules.get(key) is module:
+            del sys.modules[key]
+        raise
     return module
 
 
+def _facts():
+    """Load ai/facts.py once as singleton 'samurai_facts'."""
+    module = sys.modules.get("samurai_facts") or sys.modules.get("ai.facts")
+    if module is not None:
+        sys.modules.setdefault("samurai_facts", module)
+        return module
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "facts.py")
+    spec = importlib.util.spec_from_file_location("samurai_facts", os.path.abspath(path))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["samurai_facts"] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        if sys.modules.get("samurai_facts") is module:
+            del sys.modules["samurai_facts"]
+        raise
+    return module
+
+
+_FACTS = _facts()
 battle = _beside("battle")
 wave = _beside("wave")
 FIGHT = battle.numbers()
 
-ASSASSIN, LORD = 73, 55  # source: ai/brain/situation.py, the unit table
-# archers, crossbowmen, slingers and fire throwers, of both peoples and on horses. source: ai/brain/situation.py RANGE
-SHOOTERS = (22, 23, 70, 74, 72, 76)
+ASSASSIN, LORD = _FACTS.ASSASSIN, _FACTS.LORD  # source: ai/facts.py, the unit table
+# archers, crossbowmen, slingers and fire throwers, of both peoples and on horses. source: ai/facts.py
+SHOOTERS = (
+    _FACTS.ARCHER,
+    _FACTS.CROSSBOWMAN,
+    _FACTS.ARAB_ARCHER,
+    _FACTS.HORSE_ARCHER,
+    _FACTS.SLINGER,
+    _FACTS.FIRE_THROWER,
+)
 
 COSTS = 60  # source: shc-lexicon recruit_tables.json, gold at the mercenary post in the base game
 FULL = FIGHT["health"][ASSASSIN]

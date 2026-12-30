@@ -23,7 +23,11 @@ storm more to choose from than aims.py knows. In 32 matches against two Snakes p
 Nothing here talks to the game. aims.py reckons, strike.py asks and leads them."""
 
 import math
+import types
 import typing
+
+
+_EMPTY_LORDS = types.MappingProxyType({})
 
 
 class Home(typing.NamedTuple):
@@ -35,7 +39,7 @@ class Home(typing.NamedTuple):
     means: dict | None = None  # what it has for more of them (aims.wait)
     reaches: tuple = ()  # the enemies to whose lords its men find a way without slaves
     rate: float = 0.0  # the gold for a tick of the best this place can do by itself
-    lords: dict = {}  # and what of that is for a lord (lords)
+    lords: typing.Mapping = _EMPTY_LORDS  # and what of that is for a lord (lords)
     says: int | None = None  # the enemy at whose lord it wants all of them to go
 
 
@@ -100,6 +104,9 @@ def each(places):
     ticks before his castle, and he fell at 19,316."""
     others, once = 0.0, {}
     for rate, at_lords in places:
+        if not at_lords:
+            others += max(0.0, rate)
+            continue
         others += max(0.0, rate - sum(at_lords.values()))
         for enemy, brings in at_lords.items():
             once[enemy] = max(once.get(enemy, 0.0), brings)

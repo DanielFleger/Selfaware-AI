@@ -46,11 +46,17 @@ game, so they are dropped when the map is read (F12). The goal of a foreign sold
 use fits and onward, which know only where he was seen. A foreign worker's goal and workplace may be read (F13).
 """
 
+import sys
 from array import array
 from bisect import bisect_right, insort
 from copy import copy
 from heapq import heappop, heappush
-from itertools import islice
+from itertools import count, islice
+
+_WAY_IDS = count(1)
+_WALL_TRANS = bytes(1 if b & 1 else 0 for b in range(256))
+_MOAT_TRANS = bytes(1 if b & 0x40 else 0 for b in range(256))
+_DIR_GRID = (7, 6, 5, 0, -1, 4, 1, 2, 3)  # (dx + 1) * 3 + (dy + 1) -> STEPS index
 
 SIZE = 400  # source: the game's map is a diamond inside 400 x 400 tiles (row table at 0x023372F8)
 WIDE = SIZE + 4  # two closed tiles around it, so that nobody who looks around has to ask where the map ends
@@ -105,8 +111,11 @@ SIDE = {  # how many tiles a side the site of a building has; the parts of a kee
 OPEN_YARD = {51, 53, 59, KEEP_DOOR}  # source: placeOilsmelter, placeEngineersguild, placeTunnelersguild, measured
 # (p6_grundriss.py) - no tile of these is closed
 POSTS = {  # the closed tiles of a drawbridge, a camp and a parade ground
-    **{BRIDGE: {(0, 0), (4, 0), (0, 4), (4, 4)}, 55: {(3, 2), (2, 3), (3, 3), (4, 3), (3, 4)}},
-    **dict.fromkeys((56, 57, 58), {(2, 2)}),
+    **{
+        BRIDGE: frozenset({(0, 0), (4, 0), (0, 4), (4, 4)}),
+        55: frozenset({(3, 2), (2, 3), (3, 3), (4, 3), (3, 4)}),
+    },
+    **dict.fromkeys((56, 57, 58), frozenset({(2, 2)})),
 }  # source: measured 25.12.2026 on 24 to 56 of each in 22 saved games
 HOP_ROWS = [(x, y) for y in (2, 4, 6, 8) for x in range(3, 9)]
 HOP_COLUMNS = [(x, y) for y in range(1, 9) for x in (4, 6, 8)]
@@ -247,7 +256,11 @@ class Ways:
         self.burns = False  # whether a building burns (build) ...
         self.afire = set()  # ... and the numbers of those that do
         self.flames = set()  # the cells that burn (fires)
-        self.climbing = {}  # back -> the map it was reckoned from, and what steep() found there
+        self.climbing = {}  # back -> (rev, link, logic, number, steep_link)
+        self._steep_snap = None  # (rev, logic_snap, number_snap) shared across back=False/True
+        self._wet_cache = {}  # back -> (rev, wet_link)
+        self._rev = 0
+        self._uid = next(_WAY_IDS)
 
     # ---- the map
 
@@ -297,6 +310,7 @@ class Ways:
             if on_map((x, y)) and not (left <= x <= right and top <= y <= bottom):
                 self._relink(cell((x, y)))  # from there steps lead into the rectangle, or no longer do
         self._passages(here)
+        self._rev += 1
         tick = int(head[1])
         if max(left, top) <= 0 and min(right, bottom) >= SIZE - 1:
             self.tick = tick
@@ -315,7 +329,10 @@ class Ways:
                     self.passage[place + off] &= ~(1 << (d + 4) % 8)
 
     def _relink(self, place):
-        self.link[place] = self._link(place) | self.passage.get(place, 0)
+        new_bits = self._link(place) | self.passage.get(place, 0)
+        if self.link[place] != new_bits:
+            self.link[place] = new_bits
+            self._rev += 1
 
     def _passages(self, numbers):
         """Note the steps through keep doors and open gates: the map of the game has them, the rule does not."""
@@ -357,9 +374,13 @@ class Ways:
             changed.update(self._lay(number, kind, corner, turn))
         for kind, corner, _ in now.values():  # of old ones too: the keep behind a door may have been laid anew
             self._doors(kind, corner)
-        self.owner = {number: owner for number, (_, _, owner) in now.items()}
+        new_owner = {number: owner for number, (_, _, owner) in now.items()}
+        owner_changed = new_owner != self.owner
+        self.owner = new_owner
         for place in {c + off for c in changed for off in AROUND}:
             self._relink(place)
+        if changed or new or gone or owner_changed:
+            self._rev += 1
         return new, gone
 
     def crowd(self, table):
@@ -525,6 +546,9 @@ class Ways:
         """A copy of the map on which these cells of a moat are land again, low and level. source: removeMoat 0x005113F0"""
         new = copy(self)
         new.link, new.logic, new.height = self.link[:], self.logic[:], self.height[:]
+        new.climbing, new._steep_snap, new._wet_cache = {}, None, {}
+        new._uid = next(_WAY_IDS)
+        new._rev = self._rev + 1
         for place in cells:
             new.logic[place] &= ~MOAT
             new.height[place] = LEVEL
@@ -631,6 +655,84 @@ class Ways:
         found = self.ways(kind, start, goals, **how).values()
         return min(filter(None, found), key=lambda way: way.ticks, default=None)
 
+    def reachable(self, start, goals, team=None):
+        """The subset of `goals` reachable on foot by a soldier (e.g. ARAB_ARCHER) from `start`,
+        respecting foreign gates when `team` is given."""
+        goals = list(goals)
+        if not goals or not on_map(start):
+            return set()
+        if self.footing(start, start, 70) != start:
+            found, by_side = set(), {}
+            for goal in goals:
+                by_side.setdefault(self.footing(start, goal), []).append(goal)
+            for side, there in by_side.items():
+                if side != start:
+                    found.update(self.reachable(side, there, team=team))
+            return found
+        a = cell(start)
+        if self.logic[a] & MOAT:
+            courses = self._courses(70, start, goals, team=team)
+            return {goal for goal, cells in courses.items() if cells is not None}
+        wanted = {}
+        for goal in goals:
+            if on_map(goal):
+                wanted.setdefault(cell(goal), []).append(goal)
+        if not wanted:
+            return set()
+        barred = self._barred(team) if team is not None else None
+        link = _less(self.link, barred) if barred else self.link
+        found, remaining = set(), {}
+        sx, sy = start
+        off_tbl, dir_grid = OFF, _DIR_GRID
+        for z, goal_list in wanted.items():
+            if z == a:
+                found.update(goal_list)
+                continue
+            gx, gy = goal_list[0]
+            cur, x, y = a, sx, sy
+            ok = True
+            while cur != z:
+                dx = (gx > x) - (gx < x)
+                dy = (gy > y) - (gy < y)
+                d = dir_grid[(dx + 1) * 3 + (dy + 1)]
+                if not (link[cur] >> d & 1):
+                    ok = False
+                    break
+                cur += off_tbl[d]
+                x += dx
+                y += dy
+            if ok:
+                found.update(goal_list)
+            elif (
+                link[z + off_tbl[0]] & 16
+                or link[z + off_tbl[1]] & 32
+                or link[z + off_tbl[2]] & 64
+                or link[z + off_tbl[3]] & 128
+                or link[z + off_tbl[4]] & 1
+                or link[z + off_tbl[5]] & 2
+                or link[z + off_tbl[6]] & 4
+                or link[z + off_tbl[7]] & 8
+            ):
+                remaining[z] = goal_list
+        if not remaining:
+            return found
+        look = CLOCKWISE
+        seen = bytearray(CELLS)
+        seen[a] = 1
+        queue = [a]
+        add = queue.append
+        for place in queue:
+            for off in look[link[place]]:
+                other = place + off
+                if not seen[other]:
+                    seen[other] = 1
+                    if other in remaining:
+                        found.update(remaining.pop(other))
+                        if not remaining:
+                            return found
+                    add(other)
+        return found
+
     def _straight(self, a, z, shut=()):
         """The straight course: diagonal until it is in line with the goal, then straight on. None where a step of it
         is not allowed, and while something burns: then the game asks for tiles where nobody stands, and on the first
@@ -660,11 +762,10 @@ class Ways:
         for place in shut:
             spread[place] = -1
         spread[a] = 1
-        line, found, left, order = [a], {}, set(goals), 0
+        line, found, left = [a], {}, set(goals)
         add = line.append
-        for place in islice(line, max(most.values()) if most else None):
+        for order, place in enumerate(islice(line, max(most.values()) if most else None)):
             if place in left:  # back at once: the game knows no cell it would number after this one
-                order = line.index(place, order)
                 if not most or order < most[place]:
                     found[place] = self._back(spread, a, place, back, lost)
                 left.discard(place)
@@ -708,15 +809,21 @@ class Ways:
         wall: then the game drops the order, but takes that step away, and the next one who is sent gets there. It is
         his way this gives."""
         most = {z: (apart(tile_of(a), tile_of(z)) + 4) ** 2 * CROWDED for z in goals}
-        link, met, left = self.link[:], {}, {*goals}
+        link, copied, met, left = self.link, False, {}, {*goals}
         while left:
-            back, lost = self.steep(True, link), []
+            back, lost = self.steep(True, link if copied else None), []
             found = self._spread(a, left, shut, link, most, back=back, lost=lost)[1]
             if found.keys() != left:
                 left -= found.keys()
-                found.update(self._evenly(a, left, shut, self.steep(False, link), back, CLIMBS, lost))
+                found.update(
+                    self._evenly(a, left, shut, self.steep(False, link if copied else None), back, CLIMBS, lost)
+                )
             met.update(found)
             left = {z for z, cells in found.items() if not cells}
+            if not lost:
+                break
+            if not copied:
+                link, copied = self.link[:], True
             if not any([self._mend(link, place) for place in lost]):
                 break
         return met
@@ -738,22 +845,38 @@ class Ways:
         tower - there he gets from the wall beside it. `back`: those by which the game follows his way back from its
         end; there it does not ask what closes a tile. `link`: the steps on foot, if others than the map's.
         source: 0x00498400, 0x004A97D0"""
-        link, logic, number = (link or self.link)[:], self.logic, self.number
+        src = self.link if link is None else link
+        logic, number, rev = self.logic, self.number, self._rev
         kept = self.climbing.get(back)
-        if kept and kept[0] == (link, logic, number):  # it takes a hundred times as long as this question
-            return kept[1][:]
-        asked = link[:], logic[:], number[:]
-        for top in [place for place, what in enumerate(logic) if what & WALL and not number[place]]:
-            for d in range(0, 8, 2):
-                foot = top + OFF[d]
-                if logic[foot] & WALL or number[foot]:
-                    continue
-                if back or not logic[foot] & CLOSED:
-                    link[top] |= 1 << d
-                if back or not logic[top] & CLOSED and not logic[foot] & MOAT:
-                    link[foot] |= 1 << (d + 4) % 8
-        self.climbing[back] = asked, link[:]
-        return link
+        if kept is not None and kept[0] == rev and kept[1] == src and kept[2] == logic and kept[3] == number:
+            return kept[4][:]
+        out = src[:]
+        if WALL:
+            if sys.byteorder == "little" and WALL == 0x100:
+                wall_bytes = bytes(memoryview(logic).cast("B")[1::4]).translate(_WALL_TRANS)
+                tops, find = [], wall_bytes.find
+                pos = find(1)
+                while pos != -1:
+                    if not number[pos]:
+                        tops.append(pos)
+                    pos = find(1, pos + 1)
+            else:
+                tops = [place for place, what in enumerate(logic) if what & WALL and not number[place]]
+            for top in tops:
+                for d in (0, 2, 4, 6):
+                    foot = top + OFF[d]
+                    if logic[foot] & WALL or number[foot]:
+                        continue
+                    if back or not logic[foot] & CLOSED:
+                        out[top] |= 1 << d
+                    if back or not logic[top] & CLOSED and not logic[foot] & MOAT:
+                        out[foot] |= 1 << (d + 4) % 8
+        snap = self._steep_snap
+        if snap is None or snap[0] != rev or snap[1] != logic or snap[2] != number:
+            snap = (rev, logic[:], number[:])
+            self._steep_snap = snap
+        self.climbing[back] = (rev, src[:], snap[1], snap[2], out[:])
+        return out
 
     def hangs(self, one, two):
         """How long an assassin takes from cell `one` to cell `two` beside it where no step leads and one of them is a
@@ -819,8 +942,21 @@ class Ways:
         """The map of ways with the steps a soldier has who wades: along a moat, out of it onto open ground or stairs,
         and into it from the bank, wherever it is no cliff. `back`: those by which the game follows his way back from
         its end; there it asks a little less. source: 0x00498020, 0x004A97D0"""
+        rev = self._rev
+        cached = self._wet_cache.get(back)
+        if cached is not None and cached[0] == rev:
+            return cached[1][:]
         link, logic, height = self.link[:], self.logic, self.height
-        for place in [place for place, what in enumerate(logic) if what & MOAT]:
+        if sys.byteorder == "little" and MOAT == 0x40000000:
+            moat_bytes = bytes(memoryview(logic).cast("B")[3::4]).translate(_MOAT_TRANS)
+            places, find = [], moat_bytes.find
+            pos = find(1)
+            while pos != -1:
+                places.append(pos)
+                pos = find(1, pos + 1)
+        else:
+            places = [place for place, what in enumerate(logic) if what & MOAT]
+        for place in places:
             for d, off in enumerate(OFF):
                 other = place + off
                 lies, level = logic[other], abs(height[other] - height[place]) <= CLIFF
@@ -831,6 +967,7 @@ class Ways:
                     into = level and not lies & (MOAT | WALL)
                 link[place] |= bool(out) << d
                 link[other] |= bool(into) << (d + 4) % 8
+        self._wet_cache[back] = (rev, link[:])
         return link
 
     def _ashore(self, a, goals):

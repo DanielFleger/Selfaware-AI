@@ -56,14 +56,19 @@ import io
 import json
 import os
 import re
+import sys
 import zlib
 
 
 def _beside(name):
     """A module that lies next to this file. This file is loaded by its path, not as part of a package."""
+    mod_name = "samurai_" + name
+    if mod_name in sys.modules:
+        return sys.modules[mod_name]
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
-    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    spec = importlib.util.spec_from_file_location(mod_name, path)
     module = importlib.util.module_from_spec(spec)
+    sys.modules[mod_name] = module
     spec.loader.exec_module(module)
     return module
 
@@ -424,7 +429,8 @@ class Record:
             file = io.open(self.path, "ab")
         except FileNotFoundError:
             # its folder is made when it is missing, not looked for at every line
-            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            if parent := os.path.dirname(self.path):
+                os.makedirs(parent, exist_ok=True)
             file = io.open(self.path, "ab")
         with file:
             file.write(packed)
@@ -471,7 +477,8 @@ class Stream:
         line = dict(kind="snapshot", **fields)
         check(line)
         if self.file is None:
-            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            if parent := os.path.dirname(self.path):
+                os.makedirs(parent, exist_ok=True)
             # "x": a file that is there was begun by someone else. After her own end mark she may go on behind it.
             self.file = gzip.open(self.path, "ab" if self.begun else "xb", LEVEL)
             self.begun = True
@@ -693,6 +700,8 @@ class Journal:
         except OSError:
             return None
         for name in names:
+            if not name.endswith(ENDING) or ".snapshots-" in name:
+                continue
             path = os.path.join(self.folder, name)
             head = header(path)
             if not head or head.get("seed") != seed:
@@ -733,7 +742,10 @@ class Journal:
     def resume(self, path, lines, tick, parent):
         """Go on in the record of a match she has come back into: its next part begins. The parts are counted, the first
         is 1; `parent` is the number of the part this one grows out of (coming_back), written down with it."""
-        segment = 2 + len([line for line in lines if line.get("name") == "resumed"])
+        segment = max(
+            2 + len([line for line in lines if line.get("name") == "resumed"]),
+            max((p for p, _ in snapshot_files(path)), default=0) + 1,
+        )
         self.open(path, segment)
         self.note("event", tick=tick, name="resumed", segment=segment, parent=parent)
 

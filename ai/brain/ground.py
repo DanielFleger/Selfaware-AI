@@ -24,12 +24,36 @@ starter asks the game (ai/run.py, divide).
 """
 
 import heapq
+import importlib.util
 import math
+import os
+import sys
 
-MONTH_TICKS = 800  # source: shc-lexicon popularity_rules.json, calendar - a week has 200 ticks, a month 4 weeks
+
+def _facts():
+    """Load ai/facts.py once as singleton 'samurai_facts'."""
+    module = sys.modules.get("samurai_facts") or sys.modules.get("ai.facts")
+    if module is not None:
+        sys.modules.setdefault("samurai_facts", module)
+        return module
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "facts.py")
+    spec = importlib.util.spec_from_file_location("samurai_facts", os.path.abspath(path))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["samurai_facts"] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        if sys.modules.get("samurai_facts") is module:
+            del sys.modules["samurai_facts"]
+        raise
+    return module
+
+
+_FACTS = _facts()
+MONTH_TICKS = _FACTS.MONTH_TICKS  # source: ai/facts.py - a week has 200 ticks, a month 4 weeks
 STOCKPILE_SIDE = 5  # source: VillageStudio/lib/gebaeude.json, "b" of the entry with mapper 52
 FARM_SIDE = 10  # source: the same file, "b" of the entry with mapper 72 (the apple farm)
-GRANARY_SIDE = 4  # source: the same file, "b" of the entry with mapper 80
+GRANARY_SIDE = _FACTS.BUILDING_SIDE[_FACTS.GRANARY_TYPE]  # source: ai/facts.py BUILDING_SIDE
 
 # --- what a way costs, by ware (measured 25.12.2026, belege/2026-12-25_eroeffnung) ---
 WOOD_LOAD = 18  # source: belege/2026-12-25_lexikon-armee/holz_gang_zerlegt.txt - pieces of wood a woodcutter brings in one round
@@ -66,7 +90,7 @@ APPLES_NEAR, APPLES_TILE, APPLES_FAR = (
 HUTS = 10  # source: Daniel 25.12.2026 (not sparing with woodcutters, a good ten) - so many trees nearest to a place count for it
 FARMS = 15  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: so many farms count for a granary's place.
 # Her granary fed 5 to 34 farms in his matches of that day, and the first ones bring apples for the longest time
-SEARCH = 40  # source: ai/brain/situation.py THREAT_RADIUS - no store of hers farther from her keep: whoever comes
+SEARCH = _FACTS.THREAT_RADIUS  # source: ai/facts.py THREAT_RADIUS - no store of hers farther from her keep: whoever comes
 # within these 40 tiles her defence answers, a store beyond them would stand alone
 MAPPED = 60  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: so far around her keep she has the
 # game name every free place, for her stores and the farms at them. 121 x 121 tiles; on 06.10.2026 the game answered

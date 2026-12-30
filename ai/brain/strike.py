@@ -54,15 +54,26 @@ behind walls as goals of a wave: to his lord they go over walls (_storm), to a h
 import importlib.util
 import math
 import os
+import sys
+import types
 import typing
 
 
 def _beside(name):
     """A module that lies beside this file, loaded by its path as her starter loads this one."""
+    key = "samurai_" + name
+    module = sys.modules.get(key)
+    if module is not None:
+        return module
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
-    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    spec = importlib.util.spec_from_file_location(key, path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[key] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(key, None)
+        raise
     return module
 
 
@@ -103,7 +114,7 @@ ARROW = 1500  # source: belege/2026-12-30_partie-heimweg/wer_wohin.txt - the hea
 PLANS = 800  # source: own choice SAI 26.12.2026 - a game month: so often they choose their way anew until they are near
 NEARLY = 40  # source: own choice SAI 26.12.2026 - so many tiles before the place where they gather they keep to their way
 THERE = 10  # source: own choice SAI 26.12.2026 - so near to it counts as there
-CASTLE = 50  # source: ai/brain/roads.py AROUND - tiles to each side of his lord that are read again while she goes at him
+CASTLE_GROUND = 50  # source: ai/brain/roads.py AROUND - tiles to each side of his lord that are read again while she goes at him
 COMERS = 4  # source: own choice SAI 27.12.2026 - from so many places at most does she reckon the ways to one meeting tile
 # He hears his next station so many tiles before the one he goes to, so that he does not stop there. source: PACE, and one look in
 # 30 to 45 ticks
@@ -298,6 +309,9 @@ class Storming(typing.NamedTuple):
         )
 
 
+_EMPTY_MAP = types.MappingProxyType({})
+
+
 class Front(typing.NamedTuple):
     """What her other places have to know of the assassins of one place. Two places at the same castle act as one: each counts the
     men of both when it thinks of his lord, and when one of them begins the other one comes along."""
@@ -306,14 +320,14 @@ class Front(typing.NamedTuple):
     out: dict  # enemy -> how many are out against him
     beside: dict  # enemy -> [(tile, health)] of those at his castle who are at his lord or go along when it comes to that
     storms: dict  # enemy at whose lord they are -> Storming
-    wounds: dict = {}  # enemy -> the health they have taken off his lord
-    comes: dict = {}  # enemy -> [(in how many ticks, how many)] of those who are on the way to his castle
+    wounds: typing.Mapping = _EMPTY_MAP  # enemy -> the health they have taken off his lord
+    comes: typing.Mapping = _EMPTY_MAP  # enemy -> [(in how many ticks, how many)] of those who are on the way to his castle
     opens: tuple = ()  # the enemies whose castles slaves of hers are opening for them
     declines: tuple = ()  # the enemies whose lord others are at while they stay out of it (Squad.declines)
     home: joint.Home | None = None  # who waits at its keep, for a storm of all her places
     camps: tuple = ()  # and who waits in the field for one ([joint.Home])
-    meetings: dict = {}  # enemy at whose lord its men go -> the tile on which they gather
-    tried: dict = {}  # enemy -> what the place has reckoned for a storm from its keep last (aims.Aims.tried)
+    meetings: typing.Mapping = _EMPTY_MAP  # enemy at whose lord its men go -> the tile on which they gather
+    tried: typing.Mapping = _EMPTY_MAP  # enemy -> what the place has reckoned for a storm from its keep last (aims.Aims.tried)
 
 
 def heard(fronts, me):
@@ -512,7 +526,7 @@ class Strikes:
         found = [sides for crew in self.sappers.values() if (sides := crew.ground)]
         for press in [squad.storm for squad in self.squads if squad.storm]:
             # only what lies about their way in; the whole castle once that is shut
-            around, wide = ([press.entry[-1]], CASTLE) if press.shut else (press.entry, THERE)
+            around, wide = ([press.entry[-1]], CASTLE_GROUND) if press.shut else (press.entry, THERE)
             found.append([(min(at) - wide, max(at) + wide) for at in zip(*around, strict=True)])
         return found
 
@@ -2626,11 +2640,16 @@ class Strikes:
         if not rests:
             return
         scene, back = s["scene"](), self._ways_back(s, squad, [nr for nr, _ in rests])
+        stations_cache = {}
         for nr, what in rests:
             here = tuple(s["positions"][nr])
             way = back.way(here)[::-1] if back and back.cost(here) is not None else None
-            hides = scene.out(here, PRICE)
             far = way and apart(here, meets) > THERE  # who is with them already goes onto their tile
+            hides = (
+                self.aims.once(scene, ("out", here, PRICE), lambda h=here: scene.out(h, PRICE))
+                if not way or far
+                else None
+            )
             stays = far and self._in_all(s, scene, squad, way) > self._in_all(s, scene, squad, hides) + ALIKE
             if not way or stays:
                 if stays:
@@ -2638,7 +2657,11 @@ class Strikes:
                 if what == "out" and (scene.hidden(here) or nr not in s["idle"]):
                     continue
                 way = hides
-            self._send(nr, ("out", way[-1]), scene.stations(way, PRICE) or [way[-1]], way)
+            way_key = tuple(way)
+            route = stations_cache.get(way_key)
+            if route is None:
+                route = stations_cache[way_key] = scene.stations(way, PRICE) or [way[-1]]
+            self._send(nr, ("out", way[-1]), route, way)
 
     @staticmethod
     def _in_all(s, scene, squad, tiles):

@@ -5,6 +5,11 @@
       "game": "vanilla:8383664",
       "source": "team probe 16, 25.12.2026 01:51 to 01:55, Green Haven, places 2 and 3, ticks 1600 to 20000: 46 place-months (DD-Berichte/SAI/belege/2026-12-24_team-partie/SAI_2026-12-25_team_probe16_worths.jsonl). Fruit: two apple farms a place. Wood at its sale price of 1 gold a piece - she bought none in that probe. Stone, spears, bread, ale and iron are left out: one ox tether instead of two, a poleturner without wood, and no bread, ale or iron before the probe ended.",
       "worth": {"fruit": 12.8, "wood": 0.9}
+    },
+    {
+      "game": "vanilla:8376320",
+      "source": "Steam Stronghold Crusader 1.41 HD (identical 1.41 HD balance / 3bb0a8c1 code section as vanilla:8383664; prior carried over from team probe 16, 25.12.2026, 46 place-months, Green Haven).",
+      "worth": {"fruit": 12.8, "wood": 0.9}
     }
   ]
 }

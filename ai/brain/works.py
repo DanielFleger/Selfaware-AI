@@ -24,28 +24,48 @@ This file names the workplace. Where it stands is layout.py's business; whether 
 she can pay is her starter's (run.py).
 """
 
+import importlib.util
+import os
+import sys
+
+
+def _facts():
+    """Load ai/facts.py once as singleton 'samurai_facts'."""
+    module = sys.modules.get("samurai_facts") or sys.modules.get("ai.facts")
+    if module is not None:
+        sys.modules.setdefault("samurai_facts", module)
+        return module
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "facts.py")
+    spec = importlib.util.spec_from_file_location("samurai_facts", os.path.abspath(path))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["samurai_facts"] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        if sys.modules.get("samurai_facts") is module:
+            del sys.modules["samurai_facts"]
+        raise
+    return module
+
+
+_FACTS = _facts()
+_WARE = _FACTS.WARE_RT
 WOOD, HOPS, STONE, IRON, WHEAT, BREAD, CHEESE, MEAT, FRUIT, ALE, FLOUR, BOWS, SPEARS = (
-    2,
-    3,
-    4,
-    6,
-    9,
-    10,
-    11,
-    12,
-    13,
-    14,
-    16,
-    17,
-    19,
-)  # source: shc-lexicon goods.json, "rt" - the wares by the numbers the market's trade command takes; the eye's list
-# holds ware n at entry n - 1
-FOOD = (
-    BREAD,
-    CHEESE,
-    MEAT,
-    FRUIT,
-)  # source: the same file - the four kinds of food a granary holds
+    _WARE["WOOD"],
+    _WARE["HOPS"],
+    _WARE["STONE"],
+    _WARE["IRON"],
+    _WARE["WHEAT"],
+    _WARE["BREAD"],
+    _WARE["CHEESE"],
+    _WARE["MEAT"],
+    _WARE["FRUIT"],
+    _WARE["ALE"],
+    _WARE["FLOUR"],
+    _WARE["BOWS"],
+    _WARE["SPEARS"],
+)  # source: ai/facts.py WARE_RT (1-based game RT_* ware IDs; eye.json lists ware n at index n - 1)
+FOOD = _WARE["FOOD"]  # source: ai/facts.py WARE_RT["FOOD"] - the four kinds of food a granary holds
 NAMES = {
     WOOD: "wood",
     HOPS: "hops",
@@ -90,7 +110,7 @@ WORKS = {
 # the pieces of wood a workshop takes from her stockpile for one round. Without it bows and spears were reckoned as if
 # their wood were free (the third checker's P15, 25.12.2026)
 CROSSBOWS = (
-    18  # source: shc-lexicon goods.json, "rt" - beside the bow (17) and before the spear (19)
+    _WARE["CROSSBOWS"]  # source: ai/facts.py WARE_RT - beside the bow (17) and before the spear (19)
 )
 NAMES[CROSSBOWS] = "crossbows"
 ALSO_MADE = {

@@ -1,0 +1,910 @@
+"""Performance and correctness guards for the Lua game-side bridge (eye.lua, init.lua, logik.lua).
+
+Runs the real Lua scripts in lupa under a strict UCP3-like _ENV metatable that forbids any global
+assignment, verifying zero regressions in correctness alongside hard upper bounds on syscalls,
+exposeCode thunk creations, memory reads, and algorithmic complexity.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+lupa = pytest.importorskip("lupa")
+
+ROOT = Path(__file__).resolve().parent.parent
+UCP_ROOT = ROOT.parent
+EYE_LUA = ROOT / "ai" / "eye" / "eye.lua"
+INIT_LUA_GAME = UCP_ROOT / "SamurAI-Game" / "ucp" / "modules" / "villagestudio-0.1.0" / "init.lua"
+INIT_LUA_MIRROR = (
+    UCP_ROOT / "SamurAI" / "game" / "ucp" / "modules" / "villagestudio-0.1.0" / "init.lua"
+)
+LOGIK_LUA_GAME = UCP_ROOT / "SamurAI-Game" / "ucp" / "villagestudio" / "logik.lua"
+LOGIK_LUA_MIRROR = UCP_ROOT / "SamurAI" / "game" / "ucp" / "villagestudio" / "logik.lua"
+
+# Memory addresses matching eye.lua and logik.lua
+TICK = 0x0117CADC
+VIEW = 0x01FE7D1C
+SEED = 0x01A279C4
+MAP_NAME = 0x01A22F9C
+FULL_ID = 0x0191DE10
+CURRENT_AI = 0x0191DE7C
+TEAMS = 0x0117D548
+PLAYERS = 0x0115BDF8
+PLAYER_SIZE = 0x39F4
+GOODS = 1232
+UNITS_STATE = 0x01387F38
+UNITS = 0x0138854C
+UNIT_SIZE = 0x490
+BUILDINGS = 0x00F98534
+BUILDING_COUNT = 0x00F98528
+BUILDING_SIZE = 0x32C
+GEBAEUDE = 0x00F98520
+SLOT_ICH = 0x01A275DC
+PAUSE = 0x01FEA054
+AUSWAHL_BITS = UNITS_STATE + 116
+WEGNETZ = 0x01DF70D8
+ROW_TABLE = 0x023372F8
+LS_TREES = 0x00F2CC38
+MATCH = 14
+DENIED = 13
+
+
+def auf_karte(x: int, y: int) -> bool:
+    if y < 0 or y >= 400:
+        return False
+    first = (199 - y) if y < 200 else (y - 200)
+    return first <= x < (400 - first)
+
+
+def make_strict_env(lua, extra_globals: dict):
+    """Build a strict UCP3-like module _ENV table: reads fall back to _G, any global write errors."""
+    builder = lua.eval(
+        """
+        function(extra)
+          local env = {}
+          for k, v in pairs(extra) do env[k] = v end
+          return setmetatable(env, {
+            __index = _G,
+            __newindex = function(_, k, _)
+              error("global assignment not permitted in module: " .. tostring(k), 2)
+            end,
+          })
+        end
+        """
+    )
+    tbl = lua.eval("{}")
+    for k, v in extra_globals.items():
+        tbl[k] = v
+    return builder(tbl)
+
+
+def populate_row_table(mem: dict[int, int]) -> None:
+    """Populate Stronghold Crusader's 400-row diamond tile lookup table at 0x023372F8."""
+    start = 0
+    for y in range(400):
+        first = (199 - y) if y < 200 else (y - 200)
+        width = 400 - 2 * first
+        mem[ROW_TABLE + y * 12] = first
+        mem[ROW_TABLE + y * 12 + 4] = start
+        mem[ROW_TABLE + y * 12 + 8] = start - first
+        start += width
+    assert start == 80400
+
+
+def tile_index(mem: dict[int, int], x: int, y: int) -> int:
+    return mem[ROW_TABLE + y * 12 + 8] + x
+
+
+def load_logik_strict(tmp_path: Path, monkeypatch, mem: dict[int, int], expose_fn=None):
+    """Load real logik.lua under a strict no-global-assignment _ENV with instrumented core."""
+    if not LOGIK_LUA_GAME.is_file():
+        pytest.skip("external SamurAI-Game logik.lua not present in CI")
+    folder = tmp_path / "ucp" / "villagestudio"
+    (folder / "abzug").mkdir(parents=True, exist_ok=True)
+    monkeypatch.chdir(tmp_path)
+
+    lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+    counts = {
+        "reads": 0,
+        "writes": 0,
+        "expose": 0,
+        "auswahl_touches": 0,
+        "logs": [],
+    }
+
+    def read_any(addr):
+        counts["reads"] += 1
+        if AUSWAHL_BITS <= addr < AUSWAHL_BITS + 400:
+            counts["auswahl_touches"] += 1
+        return mem.get(addr, 0)
+
+    def write_any(addr, val):
+        counts["writes"] += 1
+        if AUSWAHL_BITS <= addr < AUSWAHL_BITS + 400:
+            counts["auswahl_touches"] += 1
+        mem[addr] = val
+
+    def expose(addr, argc, cc):
+        counts["expose"] += 1
+        if expose_fn is not None:
+            return expose_fn(addr, argc, cc)
+        return lambda *a: 0
+
+    core = lua.eval("{}")
+    core.readInteger = read_any
+    core.readSmallInteger = read_any
+    core.readByte = read_any
+    core.writeInteger = write_any
+    core.writeSmallInteger = write_any
+    core.writeByte = write_any
+    core.exposeCode = expose
+
+    env = make_strict_env(
+        lua,
+        {
+            "core": core,
+            "INFO": 1,
+            "WARNING": 2,
+            "log": lambda lvl, msg: counts["logs"].append((lvl, msg)),
+        },
+    )
+    src = LOGIK_LUA_GAME.read_text(encoding="utf-8")
+    loader = lua.eval(
+        "function(src, env) local chunk = assert(load(src, 'logik.lua', 't', env)); return chunk({}) end"
+    )
+    mod = loader(src, env)
+    return lua, mod, counts, folder
+
+
+# ---------------------------------------------------------------------------
+# 1. Syntax, strict _ENV global-assignment trap, mirror parity, path hygiene
+# ---------------------------------------------------------------------------
+
+
+def test_lua_files_load_cleanly_under_strict_ucp3_env_and_have_no_user_paths(tmp_path, monkeypatch):
+    for path in (EYE_LUA, INIT_LUA_GAME, LOGIK_LUA_GAME):
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        assert "C:\\Users\\" not in text and "C:/Users/" not in text, f"user path leaked in {path}"
+
+    # Mirror files in SamurAI\game stay byte-for-byte identical to SamurAI-Game
+    if INIT_LUA_GAME.is_file() and INIT_LUA_MIRROR.exists():
+        assert INIT_LUA_GAME.read_bytes() == INIT_LUA_MIRROR.read_bytes()
+    if LOGIK_LUA_GAME.is_file() and LOGIK_LUA_MIRROR.exists():
+        assert LOGIK_LUA_GAME.read_bytes() == LOGIK_LUA_MIRROR.read_bytes()
+
+    # eye.lua under strict _ENV
+    folder = tmp_path / "ucp" / "villagestudio"
+    folder.mkdir(parents=True, exist_ok=True)
+    monkeypatch.chdir(tmp_path)
+    lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+    mem = {VIEW: MATCH, TICK: 1}
+    core = lua.eval("{}")
+    core.readInteger = core.readSmallInteger = core.readByte = lambda a: mem.get(a, 0)
+    core.writeInteger = lambda a, v: mem.__setitem__(a, v)
+    env = make_strict_env(lua, {"core": core})
+    mod = lua.eval("function(s, e) return assert(load(s, 'eye.lua', 't', e))() end")(
+        EYE_LUA.read_text(encoding="utf-8"), env
+    )
+    mod.tick()
+    assert (folder / "eye.json").exists()
+
+    # logik.lua under strict _ENV (when sibling SamurAI-Game bridge is present)
+    if LOGIK_LUA_GAME.is_file():
+        _, logik_mod, _, _ = load_logik_strict(tmp_path, monkeypatch, {TICK: 10, PAUSE: 0})
+        logik_mod.everyTick()
+
+
+# ---------------------------------------------------------------------------
+# 2. init.lua: throttled checkLogic (400 ticks), 1-tick command latency,
+#    explicit cmd.reload, cached SetWindowPos exposeCode
+# ---------------------------------------------------------------------------
+
+
+def test_init_lua_throttles_logik_reads_keeps_1tick_commands_and_caches_setwindowpos(
+    tmp_path, monkeypatch
+):
+    if not INIT_LUA_GAME.is_file():
+        pytest.skip("external SamurAI-Game init.lua not present in CI")
+    folder = tmp_path / "ucp" / "villagestudio"
+    folder.mkdir(parents=True, exist_ok=True)
+    monkeypatch.chdir(tmp_path)
+    (folder / "logik.lua").write_text(
+        "local n = 0; return { everyTick = function() n = n + 1 end, handleCommand = function(c) _G._last_cmd = c end }",
+        encoding="utf-8",
+    )
+
+    lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+    hooks = {}
+    expose_calls: dict[int, int] = {}
+    mem = {
+        0x00F98338 + 0xAC: 0x1234,  # WINDOWSTRUKTUR_HWND
+        0x0059E208: 0x770001,  # IAT_GETFOREGROUNDWND
+        0x0059E1F4: 0x770002,  # IAT_SETWINDOWPOS
+    }
+
+    def expose(addr, argc, cc):
+        expose_calls[addr] = expose_calls.get(addr, 0) + 1
+        if addr == 0x770001:
+            return lambda: 0x1234
+        return lambda *a: 1
+
+    def hook_code(fn, addr, *rest):
+        hooks[addr] = fn
+        return lambda *a: 0
+
+    core = lua.eval("{}")
+    core.AOBScan = lambda aob, base: abs(hash(aob)) & 0xFFFFFF
+    core.readInteger = lambda a: mem.get(a, 0)
+    core.readSmallInteger = lambda a: mem.get(a, 0)
+    core.writeInteger = lambda a, v: mem.__setitem__(a, v)
+    core.exposeCode = expose
+    core.hookCode = hook_code
+
+    json_mod = lua.eval("{}")
+    json_mod.decode = lambda self, raw: lua.table_from(json.loads(raw))
+
+    # Track io.open calls on logik.lua vs befehl.json
+    lua.execute(
+        """
+        local real_open = io.open
+        _logik_opens = 0
+        _befehl_opens = 0
+        io.open = function(path, mode)
+          if path:find("logik.lua", 1, true) then _logik_opens = _logik_opens + 1 end
+          if path:find("befehl.json", 1, true) then _befehl_opens = _befehl_opens + 1 end
+          return real_open(path, mode)
+        end
+        """
+    )
+
+    env = make_strict_env(
+        lua,
+        {
+            "core": core,
+            "json": json_mod,
+            "modules": lua.eval("{}"),
+            "INFO": 1,
+            "WARNING": 2,
+            "log": lambda lvl, msg: None,
+        },
+    )
+    init_mod = lua.eval("function(s, e) return assert(load(s, 'init.lua', 't', e))() end")(
+        INIT_LUA_GAME.read_text(encoding="utf-8"), env
+    )
+    init_mod.enable(init_mod, None)
+
+    # Identify the 2 hooked callbacks (processGameTick takes 1 arg, renderBltAndFlip takes 2)
+    # Hook registration order in enable(): first processGameTick, second renderBltAndFlip
+    hook_list = list(hooks.values())
+    game_tick_hook, menu_frame_hook = hook_list[0], hook_list[1]
+
+    # Run 1,000 game ticks: logik.lua should only be opened every 400 ticks (+1 initial in enable)
+    lua.globals()._logik_opens = 0
+    lua.globals()._befehl_opens = 0
+    for _ in range(1000):
+        game_tick_hook(0)
+
+    assert lua.globals()._logik_opens == 2, (
+        f"expected 2 periodic logik.lua checks in 1000 ticks (at 400 & 800), got {lua.globals()._logik_opens}"
+    )
+    assert lua.globals()._befehl_opens == 1000, "befehl.json must remain polled every single tick"
+
+    # 1-tick command latency check
+    (folder / "befehl.json").write_text('{"ping": 42}', encoding="utf-8")
+    game_tick_hook(0)
+    assert lua.globals()._last_cmd["ping"] == 42
+
+    # Explicit cmd.reload == true triggers immediate reload without waiting 400 ticks
+    opens_before = lua.globals()._logik_opens
+    (folder / "logik.lua").write_text(
+        "return { everyTick = function() end, handleCommand = function(c) _G._reloaded = c.tag end }",
+        encoding="utf-8",
+    )
+    (folder / "befehl.json").write_text('{"reload": true, "tag": 99}', encoding="utf-8")
+    game_tick_hook(0)
+    assert lua.globals()._logik_opens == opens_before + 1
+    assert lua.globals()._reloaded == 99
+
+    # fensterNachHinten caches exposeCode(SetWindowPos) across 60 consecutive menu frames
+    expose_calls[0x770002] = 0
+    for _ in range(60):
+        menu_frame_hook(0, 0)
+    assert expose_calls[0x770002] == 1, (
+        f"SetWindowPos must be exposed once, got {expose_calls[0x770002]}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# 3. eye.lua: JSON equivalence, at_fire field, map cache, keep_seats fast path
+# ---------------------------------------------------------------------------
+
+
+def test_eye_json_equivalence_at_fire_and_empty_objects(tmp_path, monkeypatch):
+    folder = tmp_path / "ucp" / "villagestudio"
+    folder.mkdir(parents=True)
+    monkeypatch.chdir(tmp_path)
+
+    mem: dict[int, int] = {
+        VIEW: MATCH,
+        TICK: 250,
+        SEED: 987654321,
+        UNITS_STATE: 0,
+        BUILDING_COUNT: 0,
+    }
+    # Map name with CP1252 umlaut + stripped quote/backslash/control chars
+    raw_map = 'Dicht "gedrängt"\\\x07!'.encode("cp1252") + b"\0"
+    for i, b in enumerate(raw_map):
+        mem[MAP_NAME + i] = b
+
+    # Populate player 2 fields including at_fire (+136) and goods 1..24
+    p2 = PLAYERS + 2 * PLAYER_SIZE
+    mem[p2 + 96] = 7500  # popularity
+    mem[p2 + 108] = 1234  # peasant_clock
+    mem[p2 + 116] = 48  # housing
+    mem[p2 + 136] = 6  # at_fire
+    mem[p2 + 1340] = 19  # army
+    mem[p2 + 8356] = 1  # weeks_without_food
+    mem[p2 + 8464] = 400  # pop_ale
+    mem[p2 + 8468] = 200  # pop_religion
+    mem[p2 + 8472] = -300  # pop_fear
+    mem[p2 + 8500] = -3  # fear_level
+    mem[p2 + 8540] = -400  # pop_tax
+    mem[p2 + 8544] = 800  # pop_food
+    mem[p2 + 8548] = 0  # pop_crowding
+    mem[p2 + 8576] = 37  # population
+    mem[p2 + 8584] = 5  # tax_level
+    mem[p2 + 8588] = 3  # rations
+    mem[p2 + 8748] = 100  # pop_fair
+    mem[p2 + 8960] = 17  # ai_type
+    mem[FULL_ID + 2 * 4] = 1
+    mem[CURRENT_AI + 2 * 4] = 16
+    mem[TEAMS + 2 * 4] = 2
+    for rt in range(1, 25):
+        mem[p2 + GOODS + rt * 4] = rt * 10
+
+    map_byte_reads = [0]
+    lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+    core = lua.eval("{}")
+    core.readInteger = lambda a: mem.get(a, 0)
+    core.readSmallInteger = lambda a: mem.get(a, 0)
+
+    def read_byte(a):
+        if MAP_NAME <= a < MAP_NAME + 64:
+            map_byte_reads[0] += 1
+        return mem.get(a, 0)
+
+    core.readByte = read_byte
+    core.writeInteger = lambda a, v: mem.__setitem__(a, v)
+    env = make_strict_env(lua, {"core": core})
+    mod = lua.eval("function(s, e) return assert(load(s, 'eye.lua', 't', e))() end")(
+        EYE_LUA.read_text(encoding="utf-8"), env
+    )
+
+    # Tick 250 with 0 units / 0 buildings -> units & buildings MUST be JSON objects {}, NOT []
+    mod.tick()
+    snap = json.loads((folder / "eye.json").read_text(encoding="utf-8"))
+    assert snap["units"] == {} and isinstance(snap["units"], dict)
+    assert snap["buildings"] == {} and isinstance(snap["buildings"], dict)
+    assert snap["map"] == "Dicht gedrängt!"
+    assert snap["tick"] == 250 and snap["view"] == MATCH and snap["seed"] == 987654321
+    assert set(snap["cost"].keys()) == {"n", "last", "max", "sum"}
+    assert len(snap["players"]) == 8
+
+    pl2 = snap["players"][1]
+    assert pl2["slot"] == 2
+    assert pl2["at_fire"] == 6
+    assert pl2["popularity"] == 7500
+    assert pl2["housing"] == 48
+    assert pl2["army"] == 19
+    assert pl2["pop_fear"] == -300
+    assert pl2["team"] == 2
+    assert pl2["human_entry"] == 1
+    assert pl2["current_ai"] == 16
+    assert pl2["goods"] == [rt * 10 for rt in range(1, 25)]
+
+    # Add units & buildings and verify counts + map cache hit across 50 ticks
+    mem[UNITS_STATE] = 5
+    for i, (st, owner, kind) in enumerate(
+        [(2, 2, 22), (2, 2, 22), (0, 2, 22), (2, 1, 55), (2, 2, 24)], start=1
+    ):
+        u = UNITS + i * UNIT_SIZE
+        mem[u + 0x8C] = st
+        mem[u + 0x96] = owner
+        mem[u + 0x8E] = kind
+    mem[BUILDING_COUNT] = 4
+    for i, (st, owner, kind) in enumerate(
+        [(1, 2, 40), (3, 2, 40), (1, 2, 10), (1, 1, 10)], start=1
+    ):
+        b = BUILDINGS + i * BUILDING_SIZE
+        mem[b + 208] = st
+        mem[b + 214] = owner
+        mem[b + 210] = kind
+
+    reads_after_first = map_byte_reads[0]
+    for t in range(251, 301):
+        mem[TICK] = t
+        mod.tick()
+    assert map_byte_reads[0] == reads_after_first, (
+        "MAP_NAME must stay cached while seed/view unchanged"
+    )
+
+    snap2 = json.loads((folder / "eye.json").read_text(encoding="utf-8"))
+    assert snap2["units"] == {"2:22": 2, "1:55": 1, "2:24": 1}
+    assert snap2["buildings"] == {"2:40": 1, "2:10": 1, "1:10": 1}
+
+    # Changing SEED invalidates MAP_NAME cache
+    for i, b in enumerate(b"New Map\0"):
+        mem[MAP_NAME + i] = b
+    mem[SEED] = 111222333
+    mem[TICK] = 301
+    mod.tick()
+    snap3 = json.loads((folder / "eye.json").read_text(encoding="utf-8"))
+    assert snap3["map"] == "New Map"
+    assert map_byte_reads[0] > reads_after_first
+
+
+def test_eye_keep_seats_zero_syscall_fast_path_and_crash_recovery(tmp_path, monkeypatch):
+    folder = tmp_path / "ucp" / "villagestudio"
+    folder.mkdir(parents=True)
+    monkeypatch.chdir(tmp_path)
+    (folder / "seats.txt").write_text("*:16", encoding="ascii")
+
+    mem = {
+        VIEW: MATCH,
+        TICK: 100,
+        # Slot 2: SamurAI held (entry=1, ai=16, kind=0)
+        CURRENT_AI + 2 * 4: 16,
+        FULL_ID + 2 * 4: 1,
+        PLAYERS + 2 * PLAYER_SIZE + 8960: 0,
+        # Slot 3: Rat playing normally (entry=-1, ai=1, kind=2)
+        CURRENT_AI + 3 * 4: 1,
+        FULL_ID + 3 * 4: -1,
+        PLAYERS + 3 * PLAYER_SIZE + 8960: 2,
+    }
+    lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+    core = lua.eval("{}")
+    core.readInteger = core.readSmallInteger = core.readByte = lambda a: mem.get(a, 0)
+    core.writeInteger = lambda a, v: mem.__setitem__(a, v)
+
+    lua.execute(
+        f"""
+        local real_open = io.open
+        _seat_opens = 0
+        _seat_held = true
+        io.open = function(path, mode)
+          if path:find("seats.txt", 1, true) then
+            _seat_opens = _seat_opens + 1
+            if _seat_held and mode == "r+" then return nil, "denied", {DENIED} end
+          end
+          return real_open(path, mode)
+        end
+        """
+    )
+    env = make_strict_env(lua, {"core": core})
+    mod = lua.eval("function(s, e) return assert(load(s, 'eye.lua', 't', e))() end")(
+        EYE_LUA.read_text(encoding="utf-8"), env
+    )
+
+    # 200 running ticks -> only probed every 50 ticks (4 probes x 2 opens = 8 instead of 400 = 98% cut)
+    for t in range(100, 300):
+        mem[TICK] = t
+        mod.tick()
+    assert lua.globals()._seat_opens <= 10
+
+    # 100 paused calls (same tick) -> 0 additional syscalls
+    opens_before_pause = lua.globals()._seat_opens
+    for _ in range(100):
+        mod.tick()
+    assert lua.globals()._seat_opens == opens_before_pause
+
+    # Save load takes entry away while tick stands still -> immediate same-tick recovery!
+    mem[FULL_ID + 2 * 4] = -1
+    mod.tick()
+    assert mem[FULL_ID + 2 * 4] == 1
+
+    # Starter crashes (file unlocked): periodic re-probe within 50 ticks restores built-in AI
+    lua.globals()._seat_held = False
+    for t in range(300, 355):
+        mem[TICK] = t
+        mod.tick()
+    assert mem[PLAYERS + 2 * PLAYER_SIZE + 8960] == 17
+    assert mem[FULL_ID + 2 * 4] == -1
+
+
+# ---------------------------------------------------------------------------
+# 4. logik.lua: platzsuche O(r^2) + diamond bounds, platzkarte/wegkarte skip,
+#    wegtest early exit, lagebild caching & fire binary search, rohstoffkarte,
+#    angriff laufDirekt & queue safeguards, bounded erledigt, idle everyTick
+# ---------------------------------------------------------------------------
+
+
+def test_logik_platzsuche_exact_order_and_diamond_tile_bound(tmp_path, monkeypatch):
+    mem: dict[int, int] = {TICK: 10}
+    visited: list[tuple[int, int]] = []
+    platz_calls = [0]
+
+    def expose(addr, argc, cc):
+        if addr == 0x005037B0:
+
+            def platz_fn(this, sp, x, y, m, g):
+                platz_calls[0] += 1
+                visited.append((x, y))
+                mem[0x01FE7B3C] = 1  # not free
+                mem[0x01FE7B40] = 3
+                return 0
+
+            return platz_fn
+        return lambda *a: 0
+
+    lua, mod, counts, _ = load_logik_strict(tmp_path, monkeypatch, mem, expose_fn=expose)
+
+    # Verify exact visit order against original O(r^3) loop filtered by auf_karte
+    cx, cy, r = 200, 200, 12
+    mod.handleCommand(
+        lua.eval(
+            f"{{ platzsuche = {{ spieler = 1, mapper = 10, groesse = 3, x = {cx}, y = {cy}, r = {r}, max = 1 }} }}"
+        )
+    )
+    expected = []
+    for ring in range(0, r + 1):
+        for dx in range(-ring, ring + 1):
+            for dy in range(-ring, ring + 1):
+                if max(abs(dx), abs(dy)) == ring and auf_karte(cx + dx, cy + dy):
+                    expected.append((cx + dx, cy + dy))
+    assert visited == expected
+    assert counts["expose"] == 1
+
+    # Corner completely off-diamond -> 0 platzFn calls
+    visited.clear()
+    platz_calls[0] = 0
+    mod.handleCommand(
+        lua.eval(
+            "{ platzsuche = { spieler = 1, mapper = 10, groesse = 3, x = 5, y = 5, r = 30, max = 1 } }"
+        )
+    )
+    assert platz_calls[0] == 0
+
+    # Full-map worst-case search (r=250 from center): strictly <= 80,400 tiles and 0 extra exposeCode
+    visited.clear()
+    platz_calls[0] = 0
+    expose_before = counts["expose"]
+    mod.handleCommand(
+        lua.eval(
+            "{ platzsuche = { spieler = 1, mapper = 10, groesse = 3, x = 200, y = 200, r = 250, max = 1 } }"
+        )
+    )
+    assert platz_calls[0] == 80400
+    assert counts["expose"] == expose_before
+
+
+def test_logik_platzkarte_and_wegkarte_skip_off_diamond_tiles(tmp_path, monkeypatch):
+    mem: dict[int, int] = {TICK: 42}
+    populate_row_table(mem)
+    platz_calls = [0]
+
+    def expose(addr, argc, cc):
+        if addr == 0x005037B0:
+
+            def platz_fn(this, sp, x, y, m, g):
+                platz_calls[0] += 1
+                mem[0x01FE7B3C] = 0  # free
+                return 0
+
+            return platz_fn
+        return lambda *a: 0
+
+    lua, mod, counts, folder = load_logik_strict(tmp_path, monkeypatch, mem, expose_fn=expose)
+
+    # Box (0,0)-(19,19) is 100% off-diamond (first=199..180)
+    mod.handleCommand(
+        lua.eval(
+            "{ platzkarte = { spieler = 1, mapper = 10, groesse = 3, x0 = 0, y0 = 0, x1 = 19, y1 = 19 } }"
+        )
+    )
+    assert platz_calls[0] == 0
+    lines = (folder / "abzug" / "platzkarte.txt").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 21
+    assert all(line == "0" * 20 for line in lines[1:])
+
+    # wegkarte on off-diamond box: 0 tile reads beyond row basis, emits "0:0:0:0:0:0"
+    counts["reads"] = 0
+    mod.handleCommand(lua.eval("{ wegkarte = { x0 = 0, y0 = 0, x1 = 9, y1 = 9 } }"))
+    wlines = (folder / "abzug" / "wegkarte.txt").read_text(encoding="utf-8").splitlines()
+    assert len(wlines) == 11
+    assert all(line == " ".join(["0:0:0:0:0:0"] * 10) for line in wlines[1:])
+    # Only tick() + SLOT_ICH + 10 row bases (<= 15 reads total vs 600+ unoptimized)
+    assert counts["reads"] <= 20
+
+
+def test_logik_wegtest_erster_early_exit_and_backward_compat(tmp_path, monkeypatch):
+    mem: dict[int, int] = {
+        TICK: 50,
+        SLOT_ICH: 1,
+        UNITS + 1 * 1168 + 0x96: 1,
+        UNITS + 1 * 1168 + 0x8E: 22,
+        UNITS + 1 * 1168 + 0xC8: 200,
+        UNITS + 1 * 1168 + 0xCA: 200,
+    }
+    calls: list[tuple[int, int]] = []
+    good_points = {(200, 200), (202, 200), (205, 200)}
+
+    def expose(addr, argc, cc):
+        if addr == 0x0053D3D0:
+
+            def set_dest(this, nr, x, y, reuse):
+                calls.append((x, y))
+                return 1 if (x, y) in good_points else 0
+
+            return set_dest
+        return lambda *a: 0
+
+    lua, mod, counts, _ = load_logik_strict(tmp_path, monkeypatch, mem, expose_fn=expose)
+
+    # 1. erster=true, first point succeeds -> 1 test call + 1 restore call = 2 total (vs 50!)
+    pts49 = "{" + ",".join(f"{{{200 + i},200}}" for i in range(49)) + "}"
+    mod.handleCommand(lua.eval(f"{{ wegtest = {{ nr = 1, erster = true, punkte = {pts49} }} }}"))
+    assert len(calls) == 2
+    assert any("WEGTEST 1: 1 " in msg for _, msg in counts["logs"])
+
+    # 2. erster=true, first 2 fail, 3rd succeeds -> 3 test calls + 1 restore = 4, bits "001"
+    calls.clear()
+    counts["logs"].clear()
+    pts5 = "{{201,200},{203,200},{202,200},{205,200},{200,200}}"
+    mod.handleCommand(lua.eval(f"{{ wegtest = {{ nr = 1, erster = true, punkte = {pts5} }} }}"))
+    assert len(calls) == 4
+    assert any("WEGTEST 1: 001 " in msg for _, msg in counts["logs"])
+
+    # 3. erster omitted -> tests all 5 points + restore = 6, bits "00111"
+    calls.clear()
+    counts["logs"].clear()
+    mod.handleCommand(lua.eval(f"{{ wegtest = {{ nr = 1, punkte = {pts5} }} }}"))
+    assert len(calls) == 6
+    assert any("WEGTEST 1: 00111 " in msg for _, msg in counts["logs"])
+
+
+def test_logik_lagebild_area_cache_and_fire_binary_search(tmp_path, monkeypatch):
+    mem: dict[int, int] = {
+        TICK: 77,
+        SLOT_ICH: 1,
+        UNITS_STATE: 120,
+        BUILDING_COUNT: 61,
+        0x02350304: 7,  # 6 fire slots
+    }
+    populate_row_table(mem)
+
+    def set_area(x: int, y: int, area: int):
+        mem[WEGNETZ + tile_index(mem, x, y) * 2] = area
+
+    set_area(200, 200, 7)
+
+    # 120 enemy units across 6 areas (odd areas reachable, even unreachable)
+    for i in range(1, 121):
+        u = UNITS + i * 1168
+        mem[u + 0x8C] = 2
+        mem[u + 0x8E] = 22
+        mem[u + 0x96] = 2
+        mem[u + 672] = 0
+        ux, uy = 190 + (i % 20), 190 + (i // 20)
+        mem[u + 0xB6] = ux * 8
+        mem[u + 0xB8] = uy * 8
+        set_area(ux, uy, 1 + (i % 6))
+
+    # 60 enemy buildings across the same 6 areas
+    for i in range(1, 61):
+        b = GEBAEUDE + i * 0x32C
+        mem[b + 0xE4] = 1
+        mem[b + 0xE6] = 20
+        mem[b + 0xEA] = 2
+        bx, by = 150 + (i % 10) * 6, 150 + (i // 10) * 6
+        mem[b + 0x102] = bx
+        mem[b + 0x104] = by
+        mem[b + 0x10C] = 3
+        area = 1 + (i % 6)
+        for d in range(-1, 4):
+            for px, py in ((bx + d, by - 1), (bx + d, by + 3), (bx - 1, by + d), (bx + 3, by + d)):
+                set_area(px, py, area)
+
+    # 6 fires covering boundary tiles: k=0 (199,0), k=1 (200,0), k=40199 (399,199),
+    # k=40200 (0,200), k=80399 (200,399), plus mid-map tile (200,200)
+    fire_expected = [
+        (199, 0),
+        (200, 0),
+        (399, 199),
+        (0, 200),
+        (200, 399),
+        (200, 200),
+    ]
+    for idx, (fx, fy) in enumerate(fire_expected, start=1):
+        e = 0x02350300 + idx * 0xE8
+        mem[e + 0x3C] = 2
+        mem[e + 0x3E] = 9
+        mem[e + 0x60] = tile_index(mem, fx, fy)
+
+    kann_hin_calls = [0]
+
+    def expose(addr, argc, cc):
+        if addr == 0x004A5320:
+
+            def kann_hin(this, sp, a1, a2, flag):
+                kann_hin_calls[0] += 1
+                return 1 if (a2 % 2 == 1) else 0
+
+            return kann_hin
+        return lambda *a: 0
+
+    lua, mod, counts, folder = load_logik_strict(tmp_path, monkeypatch, mem, expose_fn=expose)
+    mod.handleCommand(lua.eval("{ lagebild = true, fuer = 1, von = {200, 200} }"))
+
+    # Only 6 distinct areas exist -> kannHin called at most 6 times (instead of 700+!)
+    assert kann_hin_calls[0] <= 6
+    assert counts["expose"] == 1
+
+    # Verify exact reachability for every unit and every building
+    u_lines = (folder / "abzug" / "lagebild.txt").read_text(encoding="utf-8").splitlines()
+    assert u_lines[0] == "tick 77"
+    assert len(u_lines) == 2 + 120
+    for i, line in enumerate(u_lines[2:], start=1):
+        cols = line.split()
+        expected_reach = 1 if ((1 + (i % 6)) % 2 == 1) else 0
+        assert int(cols[22]) == expected_reach
+
+    g_lines = (folder / "abzug" / "gebaeude.txt").read_text(encoding="utf-8").splitlines()
+    assert len(g_lines) == 1 + 60
+    for i, line in enumerate(g_lines[1:], start=1):
+        cols = line.split()
+        expected_reach = 1 if ((1 + (i % 6)) % 2 == 1) else 0
+        assert int(cols[7]) == expected_reach
+
+    # Verify binary search produced exact coordinates for all 6 fires including boundaries
+    f_lines = (folder / "abzug" / "feuer.txt").read_text(encoding="utf-8").splitlines()
+    assert f_lines == ["x y"] + [f"{x} {y}" for x, y in fire_expected]
+
+    # Second lagebild reuses hoisted _kannHin (no extra exposeCode!)
+    expose_before = counts["expose"]
+    mod.handleCommand(lua.eval("{ lagebild = true, fuer = 1, von = {200, 200} }"))
+    assert counts["expose"] == expose_before
+
+
+def test_logik_rohstoffkarte_nur_baeume_skips_rohstoffe_scan(tmp_path, monkeypatch):
+    mem: dict[int, int] = {TICK: 10, LS_TREES + 16: 3}
+    for i in (1, 3):
+        t = LS_TREES + 28 + i * 156
+        mem[t + 68] = 2
+        mem[t + 70] = 5
+        mem[t + 98] = 150 + i
+        mem[t + 100] = 160 + i
+        mem[t + 128] = 3
+        mem[t + 120] = 40
+        mem[t + 122] = 40
+        mem[t + 108] = 2
+
+    lua, mod, counts, folder = load_logik_strict(tmp_path, monkeypatch, mem)
+    counts["reads"] = 0
+    mod.handleCommand(lua.eval("{ rohstoffkarte = { nurBaeume = true } }"))
+
+    assert not (folder / "abzug" / "rohstoffe.txt").exists()
+    b_lines = (folder / "abzug" / "baeume.txt").read_text(encoding="utf-8").splitlines()
+    assert b_lines == [
+        "nr art zustand x y stufe rest voll groesse",
+        "1 5 2 151 161 3 40 40 2",
+        "3 5 2 153 163 3 40 40 2",
+    ]
+    assert counts["reads"] < 50  # did NOT scan 160,000 resource tiles
+
+
+def test_logik_angriff_lauf_direkt_fast_path_and_queue_safeguards(tmp_path, monkeypatch):
+    mem: dict[int, int] = {
+        TICK: 500,
+        PAUSE: 0,
+        SLOT_ICH: 1,
+        UNITS_STATE: 500,
+    }
+    # Unit 10 (player 2 alive), unit 11 (player 2 dying), unit 12 (player 1 alive)
+    mem[UNITS + 10 * 1168 + 0x96] = 2
+    mem[UNITS + 10 * 1168 + 672] = 0
+    mem[UNITS + 11 * 1168 + 0x96] = 2
+    mem[UNITS + 11 * 1168 + 672] = 1
+    mem[UNITS + 12 * 1168 + 0x96] = 1
+    mem[UNITS + 12 * 1168 + 672] = 0
+
+    dest_calls: list[tuple[int, int, int]] = []
+
+    def expose(addr, argc, cc):
+        if addr == 0x0053D3D0:
+
+            def set_dest(this, nr, x, y, reuse):
+                dest_calls.append((nr, x, y))
+                return 1
+
+            return set_dest
+        return lambda *a: 0
+
+    lua, mod, counts, _ = load_logik_strict(tmp_path, monkeypatch, mem, expose_fn=expose)
+    mod.handleCommand(lua.eval("{ laufDirekt = true }"))
+
+    # Enqueue 2 commands for player 2 unit {10, 11}: second replaces first!
+    mod.handleCommand(
+        lua.eval("{ player = 2, angriff = { einheiten = {10, 11}, lauf = {210, 210} } }")
+    )
+    mod.handleCommand(
+        lua.eval("{ player = 2, angriff = { einheiten = {10, 11}, lauf = {220, 225} } }")
+    )
+    assert any("1 aeltere Befehle fuer dieselben Einheiten ersetzt" in m for _, m in counts["logs"])
+
+    # Execute queued command via everyTick: laufDirekt fast-path must NOT touch AUSWAHL_BITS or scan 500 units!
+    counts["reads"] = 0
+    counts["auswahl_touches"] = 0
+    mod.everyTick()
+    assert dest_calls == [(10, 220, 225)], (
+        "only alive unit 10 of player 2 should move to new target"
+    )
+    assert counts["auswahl_touches"] == 0, "laufDirekt fast path must skip AUSWAHL_BITS"
+    assert counts["reads"] < 40, (
+        f"laufDirekt fast path must skip 500-unit scan (got {counts['reads']})"
+    )
+
+    # Queue is now empty: idle tick resets schlangeTakt to nil and performs 0 reads
+    counts["reads"] = 0
+    mod.everyTick()
+    assert counts["reads"] == 0
+
+    # Tick-reset safeguard: enqueue at tick 500 while paused, then drop tick to 5 -> stale command cleared!
+    mem[PAUSE] = 1
+    dest_calls.clear()
+    mod.handleCommand(lua.eval("{ player = 2, angriff = { einheiten = {10}, lauf = {230, 230} } }"))
+    mem[TICK] = 5
+    mem[PAUSE] = 0
+    mod.everyTick()
+    assert dest_calls == [], "stale attack from tick 500 must be discarded after tick reset to 5"
+    assert any("neue Partie" in m for _, m in counts["logs"])
+
+    # Fresh match at tick 6: newly enqueued command MUST execute normally!
+    mem[TICK] = 6
+    mod.handleCommand(lua.eval("{ player = 2, angriff = { einheiten = {10}, lauf = {240, 245} } }"))
+    mod.everyTick()
+    assert dest_calls == [(10, 240, 245)]
+
+
+def test_logik_erledigt_bounded_ring_buffer_after_20000_ids(tmp_path, monkeypatch):
+    mem: dict[int, int] = {TICK: 10}
+    lua, mod, counts, _ = load_logik_strict(tmp_path, monkeypatch, mem)
+
+    # Send 20,000 distinct lightweight commands with sequential IDs 1..20000
+    run_batch = lua.eval(
+        """
+        function(hc)
+          for id = 1, 20000 do
+            hc({ id = id, laufDirekt = false })
+          end
+        end
+        """
+    )
+    run_batch(mod.handleCommand)
+
+    # Recent ID 20000 and 11809 (within last 8192) MUST be skipped as already done
+    counts["logs"].clear()
+    mod.handleCommand(
+        lua.eval(
+            "{ befehle = { { id = 20000, laufDirekt = true }, { id = 11809, laufDirekt = true } } }"
+        )
+    )
+    assert any("2 schon erledigt" in m for _, m in counts["logs"])
+
+    # Evicted ID 1 (beyond ring size 8192) is no longer retained -> executes again
+    counts["logs"].clear()
+    mod.handleCommand(lua.eval("{ befehle = { { id = 1, laufDirekt = true } } }"))
+    assert any("LAUFDIREKT: true" in m for _, m in counts["logs"])
+
+
+def test_logik_idle_everytick_performs_zero_memory_reads(tmp_path, monkeypatch):
+    mem: dict[int, int] = {TICK: 100, PAUSE: 0, BUILDING_COUNT: 500}
+    lua, mod, counts, _ = load_logik_strict(tmp_path, monkeypatch, mem)
+    counts["reads"] = 0
+    for _ in range(200):
+        mod.everyTick()
+    assert counts["reads"] == 0, f"idle everyTick must do 0 memory reads, got {counts['reads']}"

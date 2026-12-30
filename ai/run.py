@@ -62,10 +62,12 @@ engines.
 """
 
 import atexit
+import collections
 import contextlib
 import ctypes
 import datetime
 import importlib.util
+import inspect
 import io
 import json
 import math
@@ -74,6 +76,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import uuid
 from ctypes import wintypes
 
@@ -115,10 +118,27 @@ def building_names(say, page=None):
 
 
 def load(name, *parts):
+    cached = sys.modules.get(name)
+    if cached is not None:
+        return cached
     spec = importlib.util.spec_from_file_location(name, os.path.join(REPO, *parts))
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[name] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(name, None)
+        raise
     return module
+
+
+def _accepts_kwarg(fn, name):
+    """True when `fn` accepts keyword argument `name` (or **kwargs)."""
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+    return name in params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
 
 
 hands = load("samurai_hands", "ai", "hands", "hands.py")
@@ -253,6 +273,7 @@ WORKSHOPS = {
 IN_BLOCKS = (*WORKSHOPS, works.ARMOURY)
 ORE_FREE = 2  # source: own choice SAI 26.12.2026, not measured - Daniel's to decide: so many tiles around stone and iron
 # ore stay free of workshops, for her quarries and mines
+DEPOSIT_REACH = 14  # source: own choice SAI 30.12.2026 - max radius around an uncovered deposit cluster for quarry/mine platzsuche (6x6 / 4x4 footprints must sit on ore, capping 201x201 full-map scans)
 TOLD_BY = 10  # source: own choice SAI 26.12.2026, not measured - Daniel's to decide: once her workshops should have brought
 # so many pieces in her last RECENT months, what did come in says how much of her reckoning she believes (delivered)
 STONE_PILE = (
@@ -461,16 +482,129 @@ ALREADY_EXISTS = 183  # source: WinError.h ERROR_ALREADY_EXISTS
 LOG_NAME = "SAI_samurai_lauf.txt"
 LOGS = os.environ.get("SAMURAI_LOGS")  # the package for other people's PCs keeps them beside itself (tools/windows/play_package)
 LOG = os.path.join(LOGS or os.path.expanduser("~/Documents/DD-Berichte/SAI"), LOG_NAME)
+_DEFAULT_LOG = LOG
 # what the command channel prints for every order to units ("BEFEHL Tick ..."): into a file of its own, not into
 # her window - a quarter of the lines there were such lines (the second checker's P17, team probe 13)
-COMMAND_LOG = LOG.replace("_lauf.txt", "_befehle.txt")
+COMMAND_LOG = os.path.join(os.path.dirname(LOG), "SAI_samurai_befehle.txt")
 
 
 def building_table():
     """{code name: {"mapper", "b", "laufzeit", ...}} from VillageStudio's building table."""
     path = os.path.join(os.path.dirname(REPO), "VillageStudio", "lib", "gebaeude.json")
-    table = json.load(io.open(path, encoding="utf-8"))["gebaeude"]
+    with io.open(path, encoding="utf-8") as f:
+        table = json.load(f)["gebaeude"]
     return {v["laufzeitName"]: v for v in table.values() if v.get("laufzeitName")}
+
+
+class MatchCache:
+    """Shared match-scoped cache for all SamurAI seats on one Seats table (Marjapussi Table pattern).
+
+    Holds ONLY public/static match invariants and raw tick-stamped bridge dumps (`lagebild.txt`,
+    `gebaeude.txt`, `feuer.txt`, `baeume.txt`). Every seat still filters unit observations strictly
+    through `situation.units_seen(..., self.slot)` and deposit tiles to its own `self.reach`, so zero
+    private information ever leaks between seats.
+    """
+
+    def __init__(self):
+        self.match = None  # (seed, map)
+        self.last_tick = None
+        self.seats_kept = None
+        self.outside_tick = None
+        self.load_epoch = 0
+        self.reset_data()
+
+    def reset_data(self):
+        self.costs = {}  # building_type (int) -> {"wood", "stone", "iron", "pitch", "gold"}
+        self.prices = None  # {ware: gold_per_piece} (sale)
+        self.buying = None  # {ware: gold_per_piece} (buy)
+        self.keeps = {}  # keep_type (int) -> [(number, owner, x, y), ...]
+        self.all_deposits = None  # {"stone": [(x, y), ...], "iron": [(x, y), ...]} from full-map rohstoffkarte
+        self.trees_text = None  # (tick, raw_text) of abzug/baeume.txt
+        self.trees_parsed = None  # (tick, [(x, y), ...])
+        self.orchards_parsed = None  # (tick, {(x, y): stage})
+        self.tree_kinds_parsed = None  # (tick, [(x, y, state, kind), ...])
+        self.lists_cache = None  # (view_tick, {"tick", "units", "buildings", "flames"})
+        self.snapped_ticks = set()  # (view_tick, snap_tick) already snapshotted on this table
+
+    def note_outside(self, view):
+        """Record the highest tick observed while outside MATCH_VIEW for the current match."""
+        if self.match is not None and (view.get("seed"), view.get("map")) == self.match:
+            tick = view.get("tick")
+            if tick is not None:
+                self.outside_tick = tick if self.outside_tick is None else max(self.outside_tick, tick)
+
+    def sync(self, view, reloaded=False):
+        """Synchronize cache with `view`. Returns True if a new match or load reset the cache."""
+        key = (view.get("seed"), view.get("map"))
+        tick = view.get("tick")
+        kept = view.get("seats_kept", 0)
+        if self.match is None:
+            self.match, self.last_tick, self.seats_kept = key, tick, kept
+            self.outside_tick = None
+            return False
+        changed = (
+            reloaded
+            or key != self.match
+            or (tick is not None and self.last_tick is not None and tick < self.last_tick)
+            or (tick is not None and self.outside_tick is not None and tick < self.outside_tick)
+            or kept != self.seats_kept
+        )
+        self.outside_tick = None
+        if changed:
+            self.match, self.last_tick, self.seats_kept = key, tick, kept
+            self.load_epoch += 1
+            self.reset_data()
+            return True
+        if tick is not None and (self.last_tick is None or tick > self.last_tick):
+            self.last_tick = tick
+        return False
+
+    def store_baeume(self, tick, text):
+        self.trees_text = (tick, text)
+        self.trees_parsed = None
+        self.orchards_parsed = None
+        self.tree_kinds_parsed = None
+
+    def _baeume(self, hands_obj, read_file, tick, same_week=False):
+        """Return cached abzug/baeume.txt text if valid for `tick` (or same game week), else query once."""
+        if self.trees_text is not None:
+            cached_tick, cached_text = self.trees_text
+            if cached_tick == tick:
+                return cached_text
+            if (
+                same_week
+                and tick >= cached_tick
+                and cached_tick // economy.WEEK_TICKS == tick // economy.WEEK_TICKS
+            ):
+                return cached_text
+        hands_obj.ask({"rohstoffkarte": {"x0": 0, "y0": 0, "x1": 0, "y1": 0}}, "ROHSTOFFKARTE")
+        text = read_file("baeume.txt")
+        self.store_baeume(tick, text)
+        return text
+
+    def trees(self, hands_obj, read_file, tick, same_week=False):
+        text = self._baeume(hands_obj, read_file, tick, same_week=same_week)
+        cached_tick = self.trees_text[0]
+        if self.trees_parsed is None or self.trees_parsed[0] != cached_tick:
+            self.trees_parsed = (cached_tick, hands.trees(text))
+        return list(self.trees_parsed[1])
+
+    def orchards(self, hands_obj, read_file, tick, same_week=False):
+        text = self._baeume(hands_obj, read_file, tick, same_week=same_week)
+        cached_tick = self.trees_text[0]
+        if self.orchards_parsed is None or self.orchards_parsed[0] != cached_tick:
+            self.orchards_parsed = (cached_tick, hands.apple_trees(text))
+        return self.orchards_parsed[1]
+
+    def tree_kinds(self, hands_obj, read_file, tick, same_week=False):
+        text = self._baeume(hands_obj, read_file, tick, same_week=same_week)
+        cached_tick = self.trees_text[0]
+        if self.tree_kinds_parsed is None or self.tree_kinds_parsed[0] != cached_tick:
+            self.tree_kinds_parsed = (
+                cached_tick,
+                hands.tree_rows(text, ("x", "y", "zustand", "art")),
+            )
+        return self.tree_kinds_parsed[1]
 
 
 class Player:
@@ -522,6 +656,7 @@ class Player:
         aside=(),
         fills=False,
         ring_plans=mason.planned,
+        match_cache=None,
     ):
         self.aside = frozenset(aside)  # places that are nobody to her, whoever sits there (--aside)
         self.send, self.table, self.read_file, self.say = self.watched(send), table, read_file, say
@@ -572,6 +707,8 @@ class Player:
         self.met = {}  # the matches she came into while this program ran: mark -> the latest tick she saw there
         self.last = None
         self.outside = False
+        self.match_cache = match_cache
+        self._load_epoch = 0
         self.new_match()
 
     def watched(self, send):
@@ -608,6 +745,10 @@ class Player:
         # match began: [(tick, the building's type, whether it burned)]
         self.stood, self.raided = {}, []
         self.trees_read, self.known_places = False, {}
+        self._trees_tick, self._tick, self._keep_known = None, 0, False
+        self.outside_tick = None
+        self.blocks, self.farms, self.stone_piles, self.tethers = [], [], [], []
+        self._quarry_boxes, self._mine_boxes = [], []
         self.reach = hands.MAP_TILES
         # places for apple farms on her own land beyond that, the nearest first, and the tick at which she asked for them (far_field)
         self.outlying, self.outlying_at = [], None
@@ -640,7 +781,7 @@ class Player:
         # game put none on
         self.ring_asked, self.ring_waits, self.ring_done = None, {}, False
         # the granary her ring belongs to, whether its wall is whole, the game month she last looked at it
-        self.ring_at, self.ring_whole, self.ring_looked = None, False, None
+        self.ring_at, self.ring_whole, self.ring_looked, self.ring_open = None, False, None, None
         # ware -> the whole months a chain has been staffed and brought nothing; the game month in which the
         # market took no purchase of hers; the gold that lay ready for her defence at her last view with the lists
         self.barren, self.shut, self.chest_seen = {}, {}, 0
@@ -878,11 +1019,22 @@ class Player:
             )
             return None
         if view["view"] != MATCH_VIEW:
+            if (
+                self.last is not None
+                and view.get("seed") == self.last.get("seed")
+                and view.get("map") == self.last.get("map")
+            ):
+                tick = view.get("tick")
+                if tick is not None:
+                    self.outside_tick = (
+                        tick if self.outside_tick is None else max(self.outside_tick, tick)
+                    )
             self.leave()
             return None
         if self.came_in(view):
             self.enter(view, self.load_seen(view))
         self.outside = False
+        self.outside_tick = None
         self.last = view
         self.met[view.get("seed")] = view["tick"]
         if self.leaving:
@@ -973,21 +1125,37 @@ class Player:
             self.views_to_wait = BACK_OFF**self.lists_failed
             return None, error
         self.lists_failed = 0
-        return dict(seen, due=due), None
+        return dict(seen, due=due, view_tick=tick), None
 
     def lists(self, tick):
         """Every unit and every building of the map as the game holds them at this moment, the tiles that burn - as the bridge
         writes them down with the two -, and the tick they are of."""
+        cache = self.match_cache
+        if cache is not None and cache.lists_cache is not None:
+            cached_tick, cached_seen = cache.lists_cache
+            if cached_tick == tick:
+                return dict(cached_seen)
         units, buildings = self.hands.everything(self.read_file, self.home)
         taken, units = record.tables.table(units, record.tables.UNIT_COLUMNS)
         buildings = record.tables.table(buildings, record.tables.BUILDING_COLUMNS)[1]
         flames = self.read_file("feuer.txt")
         taken = tick if taken is None else taken
-        return {"tick": taken, "units": units, "buildings": buildings, "flames": flames}
+        result = {"tick": taken, "units": units, "buildings": buildings, "flames": flames}
+        if cache is not None:
+            cache.lists_cache = (tick, result)
+        return dict(result)
 
     def snapshot(self, seen):
         """Beside the record: the lists she has just had, when a snapshot is due. They hold what no player sees."""
         if seen and seen["due"]:
+            cache = self.match_cache
+            if cache is not None:
+                snap_key = (seen.get("view_tick", seen["tick"]), seen["tick"])
+                if snap_key in cache.snapped_ticks:
+                    return
+                if len(cache.snapped_ticks) > 64:
+                    cache.snapped_ticks.clear()
+                cache.snapped_ticks.add(snap_key)
             self.note(
                 "snapshot",
                 seen["tick"],
@@ -997,12 +1165,16 @@ class Player:
             )
 
     def came_in(self, view):
-        """True when this view is her first of a match - or of the match as a load left it."""
+        """True when this view is her first of a match - or of the match as a load left it.
+        A brief Esc/menu pause (`view != MATCH_VIEW`) does NOT wipe static match state when the
+        same match resumes at the same or later tick without a load."""
         last = self.last
-        if last is None or self.outside:
+        if last is None:
             return True
         if view.get("seed") != last.get("seed") or view.get("map") != last.get("map"):
             return True  # another match
+        if self.outside and self.outside_tick is not None and view["tick"] < self.outside_tick:
+            return True
         return self.load_seen(view)
 
     def load_seen(self, view):
@@ -1034,6 +1206,8 @@ class Player:
         reckons here, once, and writes it down (record.coming_back)."""
         seed, tick = view.get("seed"), view["tick"]
         before = self.met.get(seed)
+        if loaded:
+            self._load_epoch += 1
         self.new_match()
         self.say("Gefecht auf der Karte „%s“ (Takt %d)." % (view.get("map"), tick))
         found = self.journal.find(seed, view.get("map")) if self.journal is not None else None
@@ -1281,7 +1455,15 @@ class Player:
                 if self.once("SamurAI hat keinen Bergfried und baut nicht."):
                     self.note("event", view["tick"], name="no_keep", place=self.slot)
                 return False
-            keeps = self.hands.where(mine[0])
+            cache = self.match_cache
+            primary = mine[0]
+            if cache is not None and primary in cache.keeps:
+                first_kind = cache.keeps[primary]
+            else:
+                first_kind = self.hands.where(primary, everyone=True)
+                if cache is not None and first_kind:
+                    cache.keeps[primary] = first_kind
+            keeps = [b for b in first_kind if b[1] == self.slot]
             if not keeps:
                 # the eye and the game's own list do not agree: her addresses do not fit this game (another program,
                 # another balance). She must not act on a view she cannot trust.
@@ -1294,9 +1476,17 @@ class Player:
                 self.let_go(view)
                 return False
             home = keeps[0][2:]
-            everyone = [
-                b for kind in self.keep_types(view) for b in self.hands.where(kind, everyone=True)
-            ]
+            everyone = []
+            for kind in self.keep_types(view):
+                if kind == primary:
+                    rows = first_kind
+                elif cache is not None and kind in cache.keeps:
+                    rows = cache.keeps[kind]
+                else:
+                    rows = self.hands.where(kind, everyone=True)
+                    if cache is not None and rows:
+                        cache.keeps[kind] = rows
+                everyone.extend(rows)
             self.castles = {owner: (x, y) for number, owner, x, y in everyone}
             self.castles[self.slot] = home
             others = [tile for owner, tile in self.castles.items() if owner != self.slot]
@@ -1320,19 +1510,74 @@ class Player:
             )
         return True
 
+    def _fetch_prices(self):
+        """Read market sale and buying price tables in a single batched peek round-trip."""
+        lines = self.hands.send(
+            [
+                {"peek": hands.SALE_PRICES, "worte": hands.WARE_COUNT},
+                {"peek": hands.BUY_PRICES, "worte": hands.WARE_COUNT + 1},
+            ]
+        )
+        if not any("PEEK" in line for line in lines):
+            raise hands.NoAnswer("PEEK")
+        return hands.sale_prices(lines, hands.SALE_PRICES), hands.sale_prices(
+            lines, hands.BUY_PRICES
+        )
+
     def supplied(self, view):
         """The trees of the map, what her buildings cost, what the market pays and where stone and iron ore lie -
         asked once per match, when the place is hers. Nothing of it is a guess (Daniel 25.12.2026): the costs and the
         prices are the game's own tables, the trees and the deposits the game's own map."""
         tick = view["tick"]
+        cache = self.match_cache
+        # Fetch deposits first (rohstoffkarte also writes abzug/baeume.txt in the exact same command,
+        # avoiding a separate opening tree_list() dump and sharing across all seats on MatchCache).
+        if self.deposits is None:
+            if cache is not None:
+                if cache.all_deposits is None:
+                    self.hands.ask(
+                        {
+                            "rohstoffkarte": {
+                                "x0": 0,
+                                "y0": 0,
+                                "x1": hands.MAP_TILES - 1,
+                                "y1": hands.MAP_TILES - 1,
+                            }
+                        },
+                        "ROHSTOFFKARTE",
+                    )
+                    cache.all_deposits = hands.deposits(self.read_file("rohstoffe.txt"))
+                    cache.store_baeume(tick, self.read_file("baeume.txt"))
+                self.deposits = {
+                    kind: [t for t in tiles if hands.distance(t, self.home) <= self.reach]
+                    for kind, tiles in cache.all_deposits.items()
+                }
+            else:
+                self.deposits = self.hands.resources(self.read_file, self.home, self.reach)
+                if self.trees is None:
+                    self.trees = hands.trees(self.read_file("baeume.txt"))
+                    self._trees_tick = tick
+                    self.say("%d Bäume auf der Karte gelesen." % len(self.trees))
+                    self.note("event", tick, name="trees_read", trees=len(self.trees))
         if self.trees is None:
-            self.trees = self.hands.tree_list(self.read_file)
+            if cache is not None:
+                self.trees = cache.trees(self.hands, self.read_file, tick, same_week=True)
+            else:
+                self.trees = self.hands.tree_list(self.read_file)
+            self._trees_tick = tick
             self.say("%d Bäume auf der Karte gelesen." % len(self.trees))
             self.note("event", tick, name="trees_read", trees=len(self.trees))
         codes = PLAN + tuple(c for c in COMFORTS + SAFETY + STORES if c in self.types)
         unknown = [code for code in codes if code not in self.price]
         if unknown:
-            prices = self.hands.costs([self.types[code] for code in unknown])
+            if cache is not None:
+                missing = [code for code in unknown if self.types[code] not in cache.costs]
+                if missing:
+                    fetched = self.hands.costs([self.types[code] for code in missing])
+                    cache.costs.update(fetched)
+                prices = cache.costs
+            else:
+                prices = self.hands.costs([self.types[code] for code in unknown])
             for code in unknown:
                 price = prices.get(self.types[code])
                 if price is None:
@@ -1340,17 +1585,22 @@ class Player:
                     return False
                 self.price[code], self.cost[code] = price, price["wood"]
         if self.prices is None:
-            lots = self.hands.prices()
-            if not lots:
-                self.once(
-                    "Das Spiel nennt keine Verkaufspreise. Ohne sie kann SamurAI nicht rechnen, was sich lohnt, und "
-                    "baut nicht."
-                )
-                return False
-            self.prices = {ware: gold / economy.LOT for ware, gold in lots.items()}
-            self.buying = {w: gold / economy.LOT for w, gold in self.hands.buying_prices().items()}
-        if self.deposits is None:
-            self.deposits = self.hands.resources(self.read_file, self.home, self.reach)
+            if cache is not None and cache.prices is not None:
+                self.prices = dict(cache.prices)
+                self.buying = dict(cache.buying)
+            else:
+                lots, buy_lots = self._fetch_prices()
+                if not lots:
+                    self.once(
+                        "Das Spiel nennt keine Verkaufspreise. Ohne sie kann SamurAI nicht rechnen, was sich lohnt, und "
+                        "baut nicht."
+                    )
+                    return False
+                self.prices = {ware: gold / economy.LOT for ware, gold in lots.items()}
+                self.buying = {w: gold / economy.LOT for w, gold in buy_lots.items()}
+                if cache is not None:
+                    cache.prices = dict(self.prices)
+                    cache.buying = dict(self.buying)
         if not self.costs_noted:
             self.costs_noted = True
             self.note("event", tick, name="costs_read", costs=dict(self.cost))
@@ -1815,18 +2065,27 @@ class Player:
 
     def work(self, view, picture, seen):
         """What this view brings for her castle: her books, her stockpile, whom she recruits, what she builds, her market."""
-        # her trees and the places the game has named are asked for once a view
-        self.trees_read, self.known_places = False, {}
+        # her trees and the places the game has named are asked for once a view (preserving stock_up's
+        # verified places into the next view's build when standing buildings did not change)
+        tick = view["tick"]
+        self._tick = tick
+        prev_built = self.built if self.doors is not None else None
+        prev_known = self.known_places if self._keep_known else {}
+        self.trees_read = self._trees_tick == tick
+        self.known_places = {}
         self.doors, self.other_doors, self.built = None, None, []
         self.stores, self.huts, self.farms = [], [], None
         self.wells, self.own_tiles, self.corners = [], None, None
         self.piles, self.quarries, self.slots = [], [], None
         self.fletchers, self.stone_piles, self.tethers, self.blocks = [], [], [], []
+        self._quarry_boxes, self._mine_boxes = [], []
         self.hut_numbers, self.shop_sites, self.far_doors, self.wood_at = {}, set(), set(), []
         self.to_clear = None
         if seen:
-            self.castle_seen(seen["buildings"])
-            self.losses(view["tick"], seen["buildings"])
+            self.castle_seen(seen["buildings"], prev_built=prev_built, prev_known=prev_known)
+            self.losses(tick, seen["buildings"])
+        else:
+            self._keep_known = False
         with self.part("books"):
             self.settle_builds(view)
             self.books(view, picture)
@@ -1881,12 +2140,29 @@ class Player:
         gone = [tile for place, tile in self.castles.items() if place not in stands]
         picture["gone"] = len(gone)
         try:
-            self.roads.look(tick, seen["buildings"], self.foes, ask, seen.get("flames"), gone)
+            look_extra = {}
+            if _accepts_kwarg(self.roads.look, "seed"):
+                look_extra["seed"] = view.get("seed")
+            if _accepts_kwarg(self.roads.look, "map_name"):
+                look_extra["map_name"] = view.get("map")
+            if _accepts_kwarg(self.roads.look, "load_epoch"):
+                look_extra["load_epoch"] = (
+                    self.match_cache.load_epoch
+                    if self.match_cache is not None
+                    else self._load_epoch
+                )
+            self.roads.look(
+                tick, seen["buildings"], self.foes, ask, seen.get("flames"), gone, **look_extra
+            )
             if self.roads.map is not None:
+                again_tick = _accepts_kwarg(self.roads.again, "tick")
                 for (
                     sides
                 ) in self.council.strikes.ground:  # where her slaves fill in a moat at this moment
-                    self.roads.again(sides, ask)
+                    if again_tick:
+                        self.roads.again(sides, ask, tick=tick)
+                    else:
+                        self.roads.again(sides, ask)
         except (hands.NoAnswer, ValueError):
             self.note("event", tick, name="ways_unknown")
         if self.roads.map is None:
@@ -1925,6 +2201,11 @@ class Player:
             stand = [road.footing(t, self.home, army.ARAB_ARCHER) if on_map(t) else None for t in tiles]
             start = road.footing(army.beside(self.home), self.home, army.ARAB_ARCHER)
             goals = {t for t in stand if t is not None}
+            if hasattr(road, "reachable"):
+                found = road.reachable(start, goals, team=team) if goals else set()
+                if isinstance(found, dict):
+                    return [t if t is not None and found.get(t) else None for t in stand]
+                return [t if t is not None and t in found else None for t in stand]
             found = road.ways(army.ARAB_ARCHER, start, goals, team=team) if goals else {}
             return [t if t is not None and found[t] is not None else None for t in stand]
 
@@ -2038,14 +2319,31 @@ class Player:
         self.move = None
         return False
 
-    def castle_seen(self, listed):
+    def castle_seen(self, listed, prev_built=None, prev_known=None):
         """Everything she draws from a list of buildings: where hers stand, and which ground is taken. Each look into the
         list renews all of it, the second look of a view too (look_again): with her stockpile alone renewed there she
         ordered onto the ground of what had just come to stand (rehearsals of 26.12.2026). The places the game has named
-        are older than the list and forgotten: nothing else says that one of them is taken by now."""
-        self.known_places = {}
+        are older than the list and forgotten unless nothing changed since stock_up() checked them."""
+        new_built = layout.footprints(listed, self.sizes)
+        if prev_built is not None and prev_known and new_built == prev_built:
+            self.known_places = prev_known
+        else:
+            self.known_places = {}
+            self._keep_known = False
         self.doors = layout.doors(listed)
-        self.built = layout.footprints(listed, self.sizes)
+        self.built = new_built
+        q_type, m_type = self.types[works.QUARRY], self.types[works.IRON_MINE]
+        q_side, m_side = self.sizes.get(q_type, 1), self.sizes.get(m_type, 1)
+        cols = listed["columns"]
+        k_idx, x_idx, y_idx = cols.index("type"), cols.index("x"), cols.index("y")
+        q_boxes, m_boxes = [], []
+        for row in listed["rows"]:
+            rk = row[k_idx]
+            if rk == q_type:
+                q_boxes.append((row[x_idx], row[y_idx], q_side))
+            elif rk == m_type:
+                m_boxes.append((row[x_idx], row[y_idx], m_side))
+        self._quarry_boxes, self._mine_boxes = q_boxes, m_boxes
         self.stores = layout.owned(listed, self.slot, self.types[growth.GRANARY])
         self.huts = layout.owned(listed, self.slot, self.types[growth.HUT])
         self.farms = layout.by_age(listed, self.slot, self.types[growth.APPLE_FARM])
@@ -2120,6 +2418,8 @@ class Player:
         when an answer stays out - her next view goes on from there."""
         for _look in range(LOOKS):
             try:
+                if self.match_cache is not None:
+                    self.match_cache.lists_cache = None
                 seen = self.lists(view["tick"])
             except (hands.NoAnswer, ValueError):
                 return view, None
@@ -2544,6 +2844,24 @@ class Player:
         out = self.wood_built - self.committed() + self.sales.get(works.WOOD, 0)
         return max(0, grown + out - self.bought.get(works.WOOD, 0))
 
+    def _wall_tiles_from_roads(self, low, high):
+        """Wall tiles inside [low..high] read from the already-loaded roads.map, or None if unavailable."""
+        m = self.roads.lay()
+        if m is None or not hasattr(m, "logic"):
+            return None
+        cell, on_map, wall_bit, logic = (
+            roads.ways.cell,
+            roads.ways.on_map,
+            roads.ways.WALL,
+            m.logic,
+        )
+        return {
+            (x, y)
+            for y in range(low[1], high[1] + 1)
+            for x in range(low[0], high[0] + 1)
+            if on_map((x, y)) and (logic[cell((x, y))] & wall_bit)
+        }
+
     def fortify(self, view, picture, built):
         """Her castle, as far as her brain has one (ai/brain/castle.py): a wall around her granary with the corners
         left open, and a killing pit at each corner (Daniel 18.10.2026). She keeps the stone for it (trade does not
@@ -2568,6 +2886,7 @@ class Player:
                     False,
                     False,
                 )
+                self.ring_open = None
                 self.pit_asked, self.pit_bad = {}, set()
             self.ring_at = granary
         pit = self.table.get(castle.PIT)
@@ -2599,12 +2918,25 @@ class Player:
             return
         if not whole and picture["stone"] < side_stone and not self.ring_asked:
             return
+        # When every remaining open side failed and is deferred in ring_waits for this month
+        # (and no drag is currently in flight), skip the synchronous wegkarte query completely!
+        if not whole and not self.ring_asked and self.ring_open is not None:
+            if not any(self.ring_waits.get(side) != month for side in self.ring_open):
+                self.keep[works.STONE] = side_stone * len(self.ring_open)
+                return
         low, high = (granary[0] - 1, granary[1] - 1), (granary[0] + size, granary[1] + size)
         ring = castle.sides(granary, size)
-        still_open = castle.open_sides(granary, size, self.hands.walls(self.read_file, low, high))
+        walls = None
+        if not whole and not self.ring_asked and self.ring_open is None:
+            walls = self._wall_tiles_from_roads(low, high)
+        if walls is None:
+            walls = self.hands.walls(self.read_file, low, high)
+        still_open = castle.open_sides(granary, size, walls)
         self.ring_looked = month
+        self.ring_open = still_open
         if whole:
             if not still_open:
+                self.ring_open = None
                 self.keep.pop(works.STONE, None)
                 if not self.ring_done:
                     self.pits(tick, picture, granary, size, built)
@@ -2658,6 +2990,7 @@ class Player:
             return
         if not still_open:
             self.ring_whole = True
+            self.ring_open = None
             self.keep.pop(works.STONE, None)
             self.pits(tick, picture, granary, size, built)
 
@@ -2852,7 +3185,13 @@ class Player:
     def plan_ring(self, picture, seen):
         """Has her ring planned, beside her looks: it takes seconds."""
         m = self.roads.lay()
-        trees = mason.ring.real_trees(self.hands.tree_kinds(self.read_file))
+        cache = self.match_cache
+        raw_trees = (
+            cache.tree_kinds(self.hands, self.read_file, picture["tick"])
+            if cache is not None
+            else self.hands.tree_kinds(self.read_file)
+        )
+        trees = mason.ring.real_trees(raw_trees)
         x, y = self.home
         keeps, mates = picture["keeps"], [self.slot, *picture["allies"]]
         self.mason.plan(
@@ -2872,8 +3211,15 @@ class Player:
 
     def ground_anew(self, tick, sides):
         """The map with the ground between these sides read anew (roads.again), None when the game does not answer."""
+
+        def ask(low, high):
+            return self.hands.ground(self.read_file, low, high)
+
         try:
-            self.roads.again(sides, lambda low, high: self.hands.ground(self.read_file, low, high))
+            if _accepts_kwarg(self.roads.again, "tick"):
+                self.roads.again(sides, ask, tick=tick)
+            else:
+                self.roads.again(sides, ask)
         except (hands.NoAnswer, ValueError):
             self.note("event", tick, name="ways_unknown")
             return None
@@ -3502,8 +3848,10 @@ class Player:
         self.press.send_out(
             self.slot,
             {
-                nr: hands.Goal(WHAT[verb], aim, past, to)
-                for nr, (verb, aim, past, to) in self.council.goals().items()
+                nr: hands.Goal(WHAT[goal[0]], goal[1], goal[2], goal[3], *goal[4:])
+                if len(goal) > 4
+                else hands.Goal(WHAT[goal[0]], goal[1], goal[2], goal[3])
+                for nr, goal in self.council.goals().items()
             },
         )
         self.press.stay(self.slot, self.council.stays())
@@ -4239,7 +4587,14 @@ class Player:
         if not self.season or self.season[0] != key:
             first = first or self.farms[-1]
             size = self.table[growth.APPLE_FARM]["b"]
-            trees = self.hands.orchards(self.read_file)
+            cache = self.match_cache
+            if cache is not None:
+                # Reuse same-week baeume.txt across sibling seats when farm count did not change;
+                # if a new farm just appeared, only reuse same-tick baeume.txt so the new farm's trees are read.
+                same_week = self.season is not None and self.season[0][1] == len(self.farms)
+                trees = cache.orchards(self.hands, self.read_file, tick, same_week=same_week)
+            else:
+                trees = self.hands.orchards(self.read_file)
             grown = layout.stage(first, size, trees)
             stages = {layout.stage(farm, size, trees) for farm in self.farms}
             planting, begins = layout.orchard_open(grown)
@@ -4290,7 +4645,15 @@ class Player:
             return self.well_at
         if code == growth.HUT:
             if not self.trees_read:
-                self.trees, self.trees_read = self.hands.tree_list(self.read_file), True
+                cache = self.match_cache
+                tick = self._tick
+                self.trees = (
+                    cache.trees(self.hands, self.read_file, tick)
+                    if cache is not None
+                    else self.hands.tree_list(self.read_file)
+                )
+                self.trees_read = True
+                self._trees_tick = tick
             return self.tree_with_room() or self.home
         stores = self.stores + self.ordered_at(growth.GRANARY)
         if code == growth.APPLE_FARM and stores:
@@ -4301,15 +4664,22 @@ class Player:
         if code == growth.GRANARY and growth.APPLE_FARM not in self.no_place:
             farm, test = self.table[growth.APPLE_FARM], self.allowed(growth.APPLE_FARM)
             try:
-                return self.hands.place(farm, self.home, (), self.reach, test) or self.home
+                return (
+                    self.hands.place(farm, self.home, (), self.reach, test, self.known_places)
+                    or self.home
+                )
             except hands.NoAnswer:
                 return (
                     self.home
                 )  # no answer about the farms: the granary is not kept waiting for it
-        if code == works.QUARRY and self.deposits["stone"]:
-            return hands.nearest(self.deposits["stone"], self.depot())
-        if code == works.IRON_MINE and self.deposits["iron"]:
-            return hands.nearest(self.deposits["iron"], self.depot())
+        if code == works.QUARRY:
+            stone = self.open_deposits("stone")
+            if stone:
+                return hands.nearest(stone, self.depot())
+        if code == works.IRON_MINE:
+            iron = self.open_deposits("iron")
+            if iron:
+                return hands.nearest(iron, self.depot())
         if code == works.OX_TETHER and self.quarries:
             wanting = self.piles_without_ox()
             return wanting[0] if wanting else self.quarries[-1]
@@ -4336,29 +4706,53 @@ class Player:
         room for one (ai/brain/layout.py, grove). The huts and the granary she has ordered count like the ones that
         stand. Remembered until one of these changes: a go of several buildings asks for it at every one of them."""
         trees = self.trees or []
+        depot = self.depot()
         now = (
             # with the places of her farms kept free (divide) a hut may stand near her granary
             self.stores + self.ordered_at(growth.GRANARY) if self.fields is None else [],
             self.huts + self.ordered_at(growth.HUT),
             dict(self.hut_tree),
             set(self.full_trees),
+            depot,
         )
         if self.grove_seen is None or self.grove_seen[0] is not trees or self.grove_seen[1] != now:
-            stores, huts, ordered, full = now
+            stores, huts, ordered, full, depot = now
             tree = layout.grove(
-                trees, self.home, stores, huts, self.reach, ordered, full, self.depot()
+                trees, self.home, stores, huts, self.reach, ordered, full, depot
             )
             self.grove_seen = (trees, now, tree)
         return self.grove_seen[2]
+
+    def open_deposits(self, kind):
+        """Deposit tiles of `kind` ('stone' or 'iron') in her reach that are not covered by a standing
+        quarry or iron-mine footprint (from gebaeude.txt already in memory)."""
+        tiles = (self.deposits or {}).get(kind) or ()
+        if not tiles:
+            return []
+        boxes = self._quarry_boxes if kind == "stone" else self._mine_boxes
+        if not boxes:
+            return list(tiles)
+        xs = [t[0] for t in tiles]
+        ys = [t[1] for t in tiles]
+        min_x, max_x, min_y, max_y = min(xs), max(xs), min(ys), max(ys)
+        covered = set()
+        for x, y, side in boxes:
+            if x + side > min_x and x <= max_x and y + side > min_y and y <= max_y:
+                for dy in range(side):
+                    for dx in range(side):
+                        covered.add((x + dx, y + dy))
+        if not covered:
+            return list(tiles)
+        return [t for t in tiles if t not in covered]
 
     def has_site(self, code):
         """Whether the map has what this workplace needs: a tree with room, stone, iron ore, a quarry of hers."""
         if code == growth.HUT:
             return self.tree_with_room() is not None
         if code == works.QUARRY:
-            return bool(self.deposits["stone"])
+            return bool(self.open_deposits("stone"))
         if code == works.IRON_MINE:
-            return bool(self.deposits["iron"])
+            return bool(self.open_deposits("iron"))
         if code == works.OX_TETHER:
             # it goes to the stone pile of a quarry (site): not before the eye shows that one
             return bool(self.quarries) and not self.ordered_at(works.QUARRY)
@@ -4583,6 +4977,50 @@ class Player:
             if not layout.clear_of_sites(place, shops.SIDE, [(at, side)])
         ]
 
+    def _local_areas_from_roads(self, middle, reach):
+        """Compute (area, walked) around `middle` via pure-Python BFS on `self.roads.lay()` (<1 ms,
+        zero bridge calls), or None if `self.roads.map` is not loaded."""
+        m = self.roads.lay()
+        if m is None or not hasattr(m, "link"):
+            return None
+        square = self.hands.square(middle, reach)
+        x0, y0, x1, y1 = square["x0"], square["y0"], square["x1"], square["y1"]
+        cell, on_map, clockwise, link = (
+            roads.ways.cell,
+            roads.ways.on_map,
+            roads.ways.CLOCKWISE,
+            m.link,
+        )
+        seeds = [t for t in self.wood_at if on_map(t) and link[cell(t)]]
+        if not seeds:
+            return None
+        pad = 8
+        bx0, by0 = max(0, x0 - pad), max(0, y0 - pad)
+        bx1, by1 = min(hands.MAP_TILES - 1, x1 + pad), min(hands.MAP_TILES - 1, y1 + pad)
+        visited = {cell(t) for t in seeds}
+        queue = collections.deque(visited)
+        tile_of = roads.ways.tile_of
+        while queue:
+            cur = queue.popleft()
+            for off in clockwise[link[cur]]:
+                nxt = cur + off
+                if nxt in visited:
+                    continue
+                nx, ny = tile_of(nxt)
+                if bx0 <= nx <= bx1 and by0 <= ny <= by1:
+                    visited.add(nxt)
+                    queue.append(nxt)
+        walked = set()
+        area = {}
+        for y in range(y0, y1 + 1):
+            for x in range(x0, x1 + 1):
+                if on_map((x, y)) and cell((x, y)) in visited:
+                    area[(x, y)] = 1
+                    walked.add((x, y))
+                else:
+                    area[(x, y)] = 0
+        return area, walked
+
     def lay_out(self, view, picture):
         """Where her workshops go (ai/brain/shops.py): once her opening stands, and anew every game month until all of
         them do - the trees around her stockpile fall, and then a nearer place comes free; a block with something on it
@@ -4608,7 +5046,18 @@ class Player:
         maker = self.table[works.POLETURNER]
         try:
             low, signs = self.hands.free_ground(self.read_file, maker, 1, middle, reach)
-            corner, areas = self.hands.areas(self.read_file, middle, reach)
+            local = self._local_areas_from_roads(middle, reach)
+            if local is not None:
+                area, walked = local
+            else:
+                corner, areas = self.hands.areas(self.read_file, middle, reach)
+                area = {
+                    (corner[0] + i, corner[1] + j): n
+                    for j, row in enumerate(areas)
+                    for i, n in enumerate(row)
+                }
+                hers = {area.get(tile) for tile in self.wood_at} - {0, None}
+                walked = {tile for tile, n in area.items() if n in hers}
             self.pile_next = self.next_pile()
         except hands.NoAnswer:
             self.note("event", tick, name="workshops_unknown")
@@ -4622,13 +5071,6 @@ class Player:
             for i, c in enumerate(row)
             if c == "+"
         }
-        area = {
-            (corner[0] + i, corner[1] + j): n
-            for j, row in enumerate(areas)
-            for i, n in enumerate(row)
-        }
-        hers = {area.get(tile) for tile in self.wood_at} - {0, None}
-        walked = {tile for tile, n in area.items() if n in hers}
         # the next block of her stockpile needs its place beside this one. On 26.12.2026 her workshops took them all
         # (probe 10, place 2): the four parts she had were full, and of the iron of her five mines, 24 pieces in 5000
         # ticks before, 9 came in, then 4, then none (was_kam_herein.txt)
@@ -5411,6 +5853,7 @@ class Player:
             )
             return False
         self.bought_at = (picture["wood"] + self.held_back, self.given(tick), bought * economy.LOT)
+        self._keep_known = True
         self.bought[works.WOOD] = self.bought.get(works.WOOD, 0) + bought * economy.LOT
         self.pays(tick, bought * economy.LOT * price)
         picture["gold"] = max(0, gold - bought * economy.LOT * price)
@@ -5693,6 +6136,11 @@ class Player:
         self.opening = self.next_of_opening(s, tick) is not None
         self.back = self.held_up(picture, s, tick)
         go, searches = [], 0  # [(order, her numbers at that moment, the spot, the choice)]
+        saved_trial_month = self.trial_month
+        saved_group_first = self.group_first
+        saved_hut_tree = dict(self.hut_tree)
+        saved_fed = set(self.fed)
+        saved_piled = set(self.piled)
         try:
             while searches < SEARCHES:
                 # she builds what she would build with all the wood her gold can buy at her market
@@ -5722,7 +6170,14 @@ class Player:
             # the channel is silent, and nothing of this go has been sent
             for order, *_rest in go:
                 self.forget(order)
+            self.trial_month = saved_trial_month
+            self.group_first = saved_group_first
+            self.hut_tree = saved_hut_tree
+            self.fed = saved_fed
+            self.piled = saved_piled
             raise
+        if self.bought_at is None:
+            self._keep_known = False
         return self.send_off(tick, go)
 
     def placed(self, tick, code, s, chosen, begins):
@@ -5767,12 +6222,42 @@ class Player:
                 # a well farther from its building than its reach covers nothing there: the next one was
                 # ordered at once, 20 wells in one game month for one hut (the sixth checker's T8)
                 reach = min(reach, layout.WELL_REACH)
+            if code in (works.QUARRY, works.IRON_MINE):
+                reach = min(reach, DEPOSIT_REACH)
             if code == STOCKPILE:
                 reach = self.pile_reach(around)
             fits = self.allowed(code)
-            place = self.hands.place(
-                self.table[code], around, self.bad, reach, fits, self.known_places
-            )
+            place = None
+            # When targeting a tile already validated by divide() (granary_at, depot_at, or self.fields),
+            # try reach=0 first (single-tile check) before widening to `reach`.
+            if (
+                (code == growth.GRANARY and self.granary_at is not None and around == self.granary_at)
+                or (
+                    code == STOCKPILE
+                    and not self.piles
+                    and self.depot_at is not None
+                    and around == self.depot_at
+                )
+            ):
+                place = self.hands.place(
+                    self.table[code], around, self.bad, 0, fits, self.known_places
+                )
+            elif code == growth.APPLE_FARM and self.fields:
+                taken_fields = set(self.farms or ()) | set(self.ordered_at(growth.APPLE_FARM)) | self.bad
+                for field in self.fields:
+                    if field in taken_fields:
+                        continue
+                    if fits is not None and not fits(field):
+                        continue
+                    place = self.hands.place(
+                        self.table[code], field, self.bad, 0, fits, self.known_places
+                    )
+                    if place is not None:
+                        break
+            if place is None:
+                place = self.hands.place(
+                    self.table[code], around, self.bad, reach, fits, self.known_places
+                )
             if place is None and code == growth.APPLE_FARM:
                 place = self.far_field(tick, around, fits)
         except hands.NoAnswer:
@@ -5853,7 +6338,7 @@ class Player:
             place = self.outlying.pop(0)
             if place in self.bad or fits is not None and not fits(place):
                 continue
-            if self.hands.place(farm, place, (), 0) == place:
+            if self.hands.place(farm, place, (), 0, known=self.known_places) == place:
                 return place
         return None
 
@@ -5864,7 +6349,7 @@ class Player:
         place, _clear = self.shop_place(code, ware)
         if place is None:
             return None
-        if self.hands.place(self.table[code], place, (), 0) is None:
+        if self.hands.place(self.table[code], place, (), 0, known=self.known_places) is None:
             self.shop_refused.add(place)
             self.decided(tick, code, s, place, None, "no_place", chosen)
             return None
@@ -5951,6 +6436,7 @@ class Seats:
         self.board = {}
         self.fronts = {}  # place -> what the others have to know of its assassins (strike.Front)
         self.roads = roads.Roads()  # and one map of ways for all of them (ai/brain/roads.py)
+        self.cache = MatchCache()  # shared static invariants + tick-stamped dumps across all seats
         self.seat(slot, "told")
         self.named = None  # the match for which she has said which places she plays
         self.trouble = {}  # place -> the trouble last said for it, so that the same line does not come at every view
@@ -5960,6 +6446,7 @@ class Seats:
         self.players[place] = self.make(place, how, self.voice(place))
         self.players[place].board, self.players[place].roads = self.board, self.roads
         self.players[place].fronts = self.fronts
+        self.players[place].match_cache = getattr(self, "cache", None)
         self.players[place].between = self.glance
         self.players[place].press = self.press
 
@@ -6016,6 +6503,9 @@ class Seats:
                 "Takt %s: Das ging nicht (%s). SamurAI versucht es mit den nächsten Ansichten wieder."
                 % (view.get("tick"), text)
             )
+            tb = traceback.format_exc()
+            if tb and tb.strip() != "NoneType: None":
+                _log_traceback(tb)
 
     def places(self, view):
         """The places she plays in the match this view shows."""
@@ -6036,12 +6526,26 @@ class Seats:
 
     def step(self, view):
         self.hear_press(view)
+        cache = getattr(self, "cache", None)
         if (
             view.get("view") != MATCH_VIEW
         ):  # a menu, the lobby, or an eye that does not name the screen
+            if cache is not None:
+                cache.note_outside(view)
             for player in self.players.values():
                 player.step(view)
             return
+        reloaded = any(
+            getattr(player, "load_seen", lambda _v: False)(view)
+            for player in self.players.values()
+        )
+        if cache is not None and cache.sync(view, reloaded=reloaded):
+            self.board.clear()
+            self.fronts.clear()
+            prev_rev = getattr(self.roads, "rev", None)
+            self.roads.__init__()
+            if prev_rev is not None and hasattr(self.roads, "rev"):
+                self.roads.rev = prev_rev + 1
         wanted = self.places(view)
         for place in [place for place in self.players if place not in wanted]:
             self.players.pop(place).leave()
@@ -6116,6 +6620,9 @@ A_SECOND = 1000  # milliseconds
 WAIT_OBJECT_0 = (
     0  # source: WinBase.h WAIT_OBJECT_0 - what a wait answers for a process that has ended
 )
+WAIT_TIMEOUT = 258  # source: WinError.h WAIT_TIMEOUT
+WAIT_FAILED = 0xFFFFFFFF  # source: WinBase.h WAIT_FAILED
+THREAD_JOIN_S = 2.0  # bounded join timeout for the quick-hand daemon thread on shutdown
 
 
 def ended(k32, process):
@@ -6125,7 +6632,6 @@ def ended(k32, process):
     20 seconds and was said to have failed."""
     if not process:
         return False
-    k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
     return k32.WaitForSingleObject(process, 0) == WAIT_OBJECT_0
 
 
@@ -6134,8 +6640,14 @@ def only_one(name):
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     k32.CreateMutexW.restype = wintypes.HANDLE
     k32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
     handle = k32.CreateMutexW(None, False, name)
-    return None if ctypes.get_last_error() == ALREADY_EXISTS else handle
+    if not handle:
+        return None
+    if ctypes.get_last_error() == ALREADY_EXISTS:
+        k32.CloseHandle(handle)
+        return None
+    return handle
 
 
 def read_eye(path):
@@ -6147,10 +6659,12 @@ def read_eye(path):
             view = json.loads(file.read().decode("utf-8"))
     except (OSError, ValueError):
         return None, None
+    if not isinstance(view, dict):
+        return None, None
     # the eye writes an empty table as a list (Lua knows one kind of table): on 24.12.2026 a view of tick 23 with four
     # castles and no unit counted yet stopped her for that view ("'list' object has no attribute 'get'")
     for table in ("units", "buildings"):
-        if isinstance(view, dict) and not isinstance(view.get(table), dict):
+        if not isinstance(view.get(table), dict):
             view[table] = {}
     return view, written
 
@@ -6178,13 +6692,20 @@ class Eye:
             return self.shown
 
 
-def watch_eye(k32, handle, look):
+def watch_eye(k32, handle, look, stop=None):
     """A call for her quick hand: it sleeps until something has been written in the folder `handle` watches - a second at most, so that it
     sees when it is over -, and gives what the eye shows then, or None. `look` is Eye.look."""
 
     def shown():
-        k32.WaitForSingleObject(handle, A_SECOND)
-        k32.FindNextChangeNotification(handle)
+        res = k32.WaitForSingleObject(handle, A_SECOND)
+        if res == WAIT_FAILED:
+            if stop is not None:
+                stop()
+            return None
+        if res != WAIT_TIMEOUT and not k32.FindNextChangeNotification(handle):
+            if stop is not None:
+                stop()
+            return None
         return look()[0]
 
     return shown
@@ -6206,9 +6727,11 @@ def refresh_eye(bridge):
     file once, so this helps only before the game starts."""
     source = os.path.join(HERE, "eye", "eye.lua")
     target = os.path.join(bridge, "eye.lua")
-    new = io.open(source, "rb").read()
+    with io.open(source, "rb") as f:
+        new = f.read()
     try:
-        old = io.open(target, "rb").read()
+        with io.open(target, "rb") as f:
+            old = f.read()
     except OSError:
         old = None
     if old == new:
@@ -6231,6 +6754,22 @@ def say(text):
             os.makedirs(os.path.dirname(LOG), exist_ok=True)
             with io.open(LOG, "a", encoding="utf-8") as f:
                 f.write(line + "\n")
+        except OSError:
+            pass
+
+
+_SAY = say
+
+
+def _log_traceback(tb_text):
+    """Write a full traceback into LOG without printing it to stdout."""
+    if say is not _SAY and LOG == _DEFAULT_LOG:
+        return
+    with SAYING:
+        try:
+            os.makedirs(os.path.dirname(LOG), exist_ok=True)
+            with io.open(LOG, "a", encoding="utf-8") as f:
+                f.write(tb_text)
         except OSError:
             pass
 
@@ -6288,8 +6827,16 @@ def hold_seats(bridge, slot, also=()):
     handle = k32.CreateFileW(path, access, SHARE_READ, None, CREATE_ALWAYS, 0, None)
     if handle in (None, ctypes.c_void_p(-1).value):  # WinBase.h INVALID_HANDLE_VALUE
         raise ctypes.WinError(ctypes.get_last_error())
-    number = msvcrt.open_osfhandle(handle, 0)
-    os.write(number, seat_order(slot, also).encode("ascii"))
+    try:
+        number = msvcrt.open_osfhandle(handle, 0)
+    except Exception:
+        k32.CloseHandle(handle)
+        raise
+    try:
+        os.write(number, seat_order(slot, also).encode("ascii"))
+    except Exception:
+        os.close(number)
+        raise
     return [number]
 
 
@@ -6314,16 +6861,18 @@ def drop_seat(held, bridge, others):
     if not held or not others:
         release_seats(held, bridge)
         return
+    data = " ".join("%d:*" % place for place in sorted(others)).encode("ascii")
     os.lseek(held[0], 0, os.SEEK_SET)
-    os.truncate(held[0], 0)
-    os.write(held[0], " ".join("%d:*" % place for place in sorted(others)).encode("ascii"))
+    os.write(held[0], data)
+    os.ftruncate(held[0], len(data))
 
 
 def experience(path, game):
     """({ware: the gold a worker of its chain brought in a month - the mean of every month end she has written
     down for this game}, how many month ends), from the file of her month ends. Nothing without the file."""
     try:
-        lines = io.open(path, encoding="utf-8").read().splitlines()
+        with io.open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
     except (OSError, TypeError):
         return {}, 0
     wares = {name: ware for ware, name in works.NAMES.items()}
@@ -6347,7 +6896,8 @@ def lessons(path, game):
     """What the storms on lords of her earlier matches of this game cost: so many times the losses she had reckoned, each of
     them (Player.storms_out, aims.Aims.learn). Only as she reckons today (aims.RECKONING). Nothing without the file."""
     try:
-        lines = io.open(path, encoding="utf-8").read().splitlines()
+        with io.open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
     except (OSError, TypeError):
         return []
     found = []
@@ -6385,7 +6935,8 @@ def retools(path):
     """Whether her selection file switches the crossbows on ("retool_fletchers": true). Off for a file that cannot
     be read or does not say so."""
     try:
-        return json.load(io.open(path, encoding="utf-8")).get("retool_fletchers") is True
+        with io.open(path, encoding="utf-8") as f:
+            return json.load(f).get("retool_fletchers") is True
     except (OSError, ValueError, AttributeError):
         return False
 
@@ -6394,7 +6945,8 @@ def told(path, game):
     """{ware: the gold a worker of its chain brings in a month} as measured for this game before (ai/catalog/
     worths.json: every entry names the probe matches it was counted in). Nothing for a game that has no entry."""
     try:
-        entries = json.load(io.open(path, encoding="utf-8"))["measured"]
+        with io.open(path, encoding="utf-8") as f:
+            entries = json.load(f)["measured"]
     except (OSError, ValueError, KeyError):
         return {}
     wares = {name: ware for ware, name in works.NAMES.items()}
@@ -6458,162 +7010,212 @@ def main(argv):
         except EOFError:
             pass
         return 1
-    say("SamurAI startet (Spielordner %s)." % base)
-    unfit = game_trouble(bridge)
-    if unfit:
-        for line in unfit:
-            say(line)
-        return 1
-    # before the game is started: the eye keeps her seat from the first tick of the first match, also a loaded one
+    held, proc, lists, channel, press, player = [], None, None, None, None, None
+    change, beside, quick_thread = None, None, None
+    closed_player, released_seats = False, False
     try:
-        held, seat_kept = hold_seats(bridge, slot, also), True
-    except OSError as error:
-        held, seat_kept = [], False
-        say(
-            "Ich kann dem Auge im Spiel meine Plätze nicht nennen (%s). Es gäbe jeden Platz eines Computerspielers, den "
-            "ich übernehme, sofort an ihn zurück. Ich spiele darum nur Plätze, auf denen kein Computerspieler sitzt."
-            % error
-        )
-    atexit.register(release_seats, held, bridge)
-    pid, proc = check.game_process(base)
-    running = {"process": proc}  # the game's process as the loop below knows it, for send()
-    if not proc and "--attach" not in argv:
-        say("Das Spiel läuft noch nicht. Ich starte es.")
-        if refresh_eye(bridge):
-            say("Das Auge im Spielordner war älter als dieser Stand. Ich habe es erneuert.")
-        try:
-            # The one start of the game: past the intro, straight to its main menu. Until 29.12.2026 only the exe was started here,
-            # and whoever opened the game with her saw the whole intro
-            say(shc.start() + ".")
-        except shc.Fehler as error:
-            say("Das Spiel ist nicht bis ins Hauptmenü gekommen: %s" % error)
-    names = building_names(say)
-
-    lists = Rewritten()
-
-    def read_file(name):
-        """What the bridge has written into its folder abzug under this name."""
-        text = lists.read(os.path.join(bridge, "abzug", name)).decode("utf-8")
-        return text.replace("\r\n", "\n")
-
-    os.makedirs(os.path.join(bridge, "abzug"), exist_ok=True)
-    table, game, head = building_table(), game_description(base), commit()
-    game_key = "%s:%s" % (game.get("instance"), game.get("exe_bytes"))
-    learnt = lessons(os.path.join(MATCHES, EXPERIENCE), game_key)  # one list for all her places
-    fills = fills_moats(bridge)
-
-    def send(commands):
-        """Through the command channel - but nothing into a game that has ended (ended() says why)."""
-        if ended(k32, running["process"]):
-            raise hands.NoAnswer("the game has ended")
-        return shc.senden(commands)
-
-    # as a partner: a look with shc beside her (pruefe, zustand) must not lock her out of the command channel
-    channel = shc.share_channel()
-    atexit.register(channel.freigeben)
-    channel.OUT = io.open(COMMAND_LOG, "a", encoding="utf-8")  # what it notes about her commands
-    asks = wire.Line(send)  # one line to the game for her brain and her quick hand
-
-    def lord_lock(tick, units, place):
-        """Daniel's rule of 11.10.2026 sits in the command channel (selfaware.execution.lordschutz): her own lord is taken out of
-        every attack on another one. The lock acts only on lords it knows; the older controller told it every round, and so
-        does she."""
-        from selfaware.execution import lordschutz
-
-        known = {u["nr"]: {"typ": u["type"], "besitzer": u["owner"]} for u in units}
-        lordschutz.aktualisieren(tick, known, place)
-
-    def make(place, how, speak):
-        """A Player for one place of the match, with the record of that place."""
-        return Player(
-            asks.ask,
-            table,
-            read_file,
-            speak,
-            names,
-            getattr(limits, "BUILD_ORDER_TICKS", None),
-            place,
-            journal=record.Journal(MATCHES, game, utc_now, new_id, speak, head, seat=place),
-            since=since,
-            snapshot_ticks=getattr(limits, "SNAPSHOT_TICKS", None),
-            release=lambda: drop_seat(
-                held, bridge, [p for p in player.players if p not in (None, place)]
-            ),
-            how=how,
-            lock=lord_lock,
-            seat_kept=seat_kept,
-            experience=os.path.join(MATCHES, EXPERIENCE),
-            game_key=game_key,
-            known=told(PRIOR, game_key),
-            learnt=learnt,
-            retool=retools(SELECTION),
-            aside=aside,
-            fills=fills,
-            ring_plans=mason.aside,
-        )
-
-    press, eye = hands.Press(asks.ride), Eye(eye_file)
-    player = Seats(make, say, slot, also, fresh=lambda: eye.look()[0], press=press)
-    stale, written = eye.look()
-    # what lies in the file when she starts is not new: it can be the last view of an earlier game run. Everything the
-    # eye writes from now on is new (mark) - also a view with the same tick, map and screen as this one. That holds for
-    # a place Daniel named too: on 24.12.2026 she took such a view for the running match when started with --slot, and
-    # sent her take-over into a game that was just starting (SAI_2026-12-24_probe_uebernahme-neu.txt, step 11).
-    seen = mark(stale, written) if stale else None
-    change = k32.FindFirstChangeNotificationW(base, True, check.FILE_NOTIFY)
-    if change in (None, check.BAD_HANDLE):
-        say("Ich kann den Spielordner nicht beobachten (Fehler %d)." % ctypes.get_last_error())
-        return 1
-    # her quick hand works beside this loop and sleeps on the eye's folder by itself (hands.Press)
-    beside = k32.FindFirstChangeNotificationW(bridge, False, check.FILE_NOTIFY)
-    if beside not in (None, check.BAD_HANDLE):
-        shown = watch_eye(k32, beside, eye.look)
-        threading.Thread(target=press.work, args=(shown,), name="quick hand", daemon=True).start()
-    if slot is None:
-        say(
-            "SamurAI wartet auf ein Gefecht, in dem sie gewählt ist - als Gegner oder als Verbündete (letzter Kopf in "
-            "der Auswahl)." + ("".join(" Platz %d spielt sie auch." % place for place in also))
-        )
-    else:
-        say("SamurAI wartet auf ein Gefecht und spielt dort Platz %d." % slot)
-    trouble = None
-    while True:
-        if not proc:
-            pid, proc = check.game_process(base)
-            running["process"] = proc
-            if proc:
-                say("Das Spiel läuft (Prozess %d)." % pid)
-        handles = [change] + ([proc] if proc else [])
-        arr = (check.H * len(handles))(*handles)
-        woke = u32.MsgWaitForMultipleObjects(len(handles), arr, False, check.INFINITE, NO_MESSAGES)
-        if woke == len(handles) - 1 and proc:
-            press.close()
-            asks.quiet(shc.empty_command_file)  # her last command must not run in the next game
-            player.closing()
-            release_seats(held, bridge)
-            say("Das Spiel ist beendet. SamurAI hört auf.")
-            return 0
-        if not k32.FindNextChangeNotification(change):
-            say(
-                "Ich kann den Spielordner nicht mehr beobachten (Fehler %d)."
-                % ctypes.get_last_error()
-            )
+        say("SamurAI startet (Spielordner %s)." % base)
+        unfit = game_trouble(bridge)
+        if unfit:
+            for line in unfit:
+                say(line)
             return 1
-        view, written = eye.look()
-        if view is None or mark(view, written) == seen:
-            continue
-        seen = mark(view, written)
+        # before the game is started: the eye keeps her seat from the first tick of the first match, also a loaded one
         try:
-            player.step(view)
-            trouble = None
-        except Exception as error:  # one bad view must not end her; the same trouble is said once, not at every tick
-            text = "%s: %s" % (type(error).__name__, error)
-            if text != trouble:
-                trouble = text
+            held, seat_kept = hold_seats(bridge, slot, also), True
+        except OSError as error:
+            held, seat_kept = [], False
+            say(
+                "Ich kann dem Auge im Spiel meine Plätze nicht nennen (%s). Es gäbe jeden Platz eines Computerspielers, den "
+                "ich übernehme, sofort an ihn zurück. Ich spiele darum nur Plätze, auf denen kein Computerspieler sitzt."
+                % error
+            )
+        atexit.register(release_seats, held, bridge)
+        pid, proc = check.game_process(base)
+        running = {"process": proc}  # the game's process as the loop below knows it, for send()
+        if not proc and "--attach" not in argv:
+            say("Das Spiel läuft noch nicht. Ich starte es.")
+            if refresh_eye(bridge):
+                say("Das Auge im Spielordner war älter als dieser Stand. Ich habe es erneuert.")
+            try:
+                # The one start of the game: past the intro, straight to its main menu. Until 29.12.2026 only the exe was started here,
+                # and whoever opened the game with her saw the whole intro
+                say(shc.start() + ".")
+            except shc.Fehler as error:
+                say("Das Spiel ist nicht bis ins Hauptmenü gekommen: %s" % error)
+        names = building_names(say)
+
+        lists = Rewritten()
+
+        def read_file(name):
+            """What the bridge has written into its folder abzug under this name."""
+            text = lists.read(os.path.join(bridge, "abzug", name)).decode("utf-8")
+            return text.replace("\r\n", "\n")
+
+        os.makedirs(os.path.join(bridge, "abzug"), exist_ok=True)
+        table, game, head = building_table(), game_description(base), commit()
+        game_key = "%s:%s" % (game.get("instance"), game.get("exe_bytes"))
+        learnt = lessons(os.path.join(MATCHES, EXPERIENCE), game_key)  # one list for all her places
+        fills = fills_moats(bridge)
+
+        def send(commands):
+            """Through the command channel - but nothing into a game that has ended (ended() says why)."""
+            if ended(k32, running["process"]):
+                raise hands.NoAnswer("the game has ended")
+            return shc.senden(commands)
+
+        # as a partner: a look with shc beside her (pruefe, zustand) must not lock her out of the command channel
+        channel = shc.share_channel()
+        atexit.register(channel.freigeben)
+        try:
+            cmd_dir = os.path.dirname(COMMAND_LOG)
+            if cmd_dir:
+                os.makedirs(cmd_dir, exist_ok=True)
+            channel.OUT = io.open(COMMAND_LOG, "a", encoding="utf-8")  # what it notes about her commands
+        except OSError:
+            channel.OUT = None
+        asks = wire.Line(send)  # one line to the game for her brain and her quick hand
+
+        def lord_lock(tick, units, place):
+            """Daniel's rule of 11.10.2026 sits in the command channel (selfaware.execution.lordschutz): her own lord is taken out of
+            every attack on another one. The lock acts only on lords it knows; the older controller told it every round, and so
+            does she."""
+            from selfaware.execution import lordschutz
+
+            known = {u["nr"]: {"typ": u["type"], "besitzer": u["owner"]} for u in units}
+            lordschutz.aktualisieren(tick, known, place)
+
+        def make(place, how, speak):
+            """A Player for one place of the match, with the record of that place."""
+            return Player(
+                asks.ask,
+                table,
+                read_file,
+                speak,
+                names,
+                getattr(limits, "BUILD_ORDER_TICKS", None),
+                place,
+                journal=record.Journal(MATCHES, game, utc_now, new_id, speak, head, seat=place),
+                since=since,
+                snapshot_ticks=getattr(limits, "SNAPSHOT_TICKS", None),
+                release=lambda: drop_seat(
+                    held, bridge, [p for p in player.players if p not in (None, place)]
+                ),
+                how=how,
+                lock=lord_lock,
+                seat_kept=seat_kept,
+                experience=os.path.join(MATCHES, EXPERIENCE),
+                game_key=game_key,
+                known=told(PRIOR, game_key),
+                learnt=learnt,
+                retool=retools(SELECTION),
+                aside=aside,
+                fills=fills,
+                ring_plans=mason.aside,
+            )
+
+        press, eye = hands.Press(asks.ride), Eye(eye_file)
+        player = Seats(make, say, slot, also, fresh=lambda: eye.look()[0], press=press)
+        stale, written = eye.look()
+        # what lies in the file when she starts is not new: it can be the last view of an earlier game run. Everything the
+        # eye writes from now on is new (mark) - also a view with the same tick, map and screen as this one. That holds for
+        # a place Daniel named too: on 24.12.2026 she took such a view for the running match when started with --slot, and
+        # sent her take-over into a game that was just starting (SAI_2026-12-24_probe_uebernahme-neu.txt, step 11).
+        seen = mark(stale, written) if stale else None
+        # Watch only the bridge folder (non-recursive) so ucp3.log writes in `base` do not wake the main loop
+        change = k32.FindFirstChangeNotificationW(bridge, False, check.FILE_NOTIFY)
+        if change in (None, check.BAD_HANDLE):
+            say("Ich kann den Spielordner nicht beobachten (Fehler %d)." % ctypes.get_last_error())
+            return 1
+        # her quick hand works beside this loop and sleeps on the eye's folder by itself (hands.Press)
+        beside = k32.FindFirstChangeNotificationW(bridge, False, check.FILE_NOTIFY)
+        if beside not in (None, check.BAD_HANDLE):
+            shown = watch_eye(k32, beside, eye.look, press.close)
+            quick_thread = threading.Thread(
+                target=press.work, args=(shown,), name="quick hand", daemon=True
+            )
+            quick_thread.start()
+        if slot is None:
+            say(
+                "SamurAI wartet auf ein Gefecht, in dem sie gewählt ist - als Gegner oder als Verbündete (letzter Kopf in "
+                "der Auswahl)." + ("".join(" Platz %d spielt sie auch." % place for place in also))
+            )
+        else:
+            say("SamurAI wartet auf ein Gefecht und spielt dort Platz %d." % slot)
+        trouble = None
+        while True:
+            if not proc:
+                pid, proc = check.game_process(base)
+                running["process"] = proc
+                if proc:
+                    say("Das Spiel läuft (Prozess %d)." % pid)
+            handles = [change] + ([proc] if proc else [])
+            arr = (check.H * len(handles))(*handles)
+            woke = u32.MsgWaitForMultipleObjects(len(handles), arr, False, check.INFINITE, NO_MESSAGES)
+            if woke == WAIT_FAILED:
                 say(
-                    "Takt %s: Das ging nicht (%s). SamurAI versucht es mit den nächsten Ansichten wieder."
-                    % (view.get("tick"), text)
+                    "Warten auf das Spiel ist fehlgeschlagen (Fehler %d)."
+                    % ctypes.get_last_error()
                 )
+                return 1
+            if woke == len(handles) - 1 and proc:
+                press.close()
+                asks.quiet(shc.empty_command_file)  # her last command must not run in the next game
+                player.closing()
+                closed_player = True
+                release_seats(held, bridge)
+                released_seats = True
+                say("Das Spiel ist beendet. SamurAI hört auf.")
+                return 0
+            if not k32.FindNextChangeNotification(change):
+                say(
+                    "Ich kann den Spielordner nicht mehr beobachten (Fehler %d)."
+                    % ctypes.get_last_error()
+                )
+                return 1
+            view, written = eye.look()
+            if view is None or mark(view, written) == seen:
+                continue
+            seen = mark(view, written)
+            try:
+                player.step(view)
+                trouble = None
+            except Exception as error:  # one bad view must not end her; the same trouble is said once, not at every tick
+                text = "%s: %s" % (type(error).__name__, error)
+                if text != trouble:
+                    trouble = text
+                    say(
+                        "Takt %s: Das ging nicht (%s). SamurAI versucht es mit den nächsten Ansichten wieder."
+                        % (view.get("tick"), text)
+                    )
+                    _log_traceback(traceback.format_exc())
+    finally:
+        if press is not None:
+            press.close()
+        if quick_thread is not None and quick_thread.is_alive():
+            quick_thread.join(THREAD_JOIN_S)
+        if player is not None and not closed_player:
+            player.closing()
+        if not released_seats and held:
+            release_seats(held, bridge)
+        if lists is not None and hasattr(lists, "close"):
+            lists.close()
+        if channel is not None and getattr(channel, "OUT", None) is not None:
+            try:
+                channel.OUT.close()
+            except OSError:
+                pass
+            channel.OUT = None
+        find_close = getattr(k32, "FindCloseChangeNotification", None)
+        if find_close is not None:
+            for handle in (change, beside):
+                if handle not in (None, check.BAD_HANDLE):
+                    find_close(handle)
+        close_handle = getattr(k32, "CloseHandle", None)
+        if close_handle is not None:
+            for handle in (proc, lock):
+                if handle not in (None, check.BAD_HANDLE):
+                    close_handle(handle)
 
 
 if __name__ == "__main__":

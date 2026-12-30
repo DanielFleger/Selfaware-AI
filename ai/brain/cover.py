@@ -27,19 +27,31 @@ What is NOT here: big rocks, which stop a line too (from three by three tiles on
 where there are such rocks she takes fewer tiles for covered than there are - Green Haven has none); engines on towers; pitch
 and pits, which nobody can see (docs/FAIRNESS.md, F12). Trees stop nothing."""
 
+import functools
 import importlib.util
 import math
 import os
+import sys
 from array import array
+from collections import OrderedDict
 from heapq import heappop, heappush
 
 
 def _beside(name):
     """A module that lies beside this file, loaded by its path as her starter loads this one."""
+    key = "samurai_" + name
+    module = sys.modules.get(key)
+    if module is not None:
+        return module
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
-    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    spec = importlib.util.spec_from_file_location(key, path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[key] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(key, None)
+        raise
     return module
 
 
@@ -129,6 +141,12 @@ NEAR = 35  # source: own choice SAI 26.12.2026 - so many tiles around her men an
 VIEWS = 8  # source: own choice SAI 26.12.2026 - so many shooters who have moved are looked at anew at one picture: 12 ms each
 # (linie_vergleich.py). Of the others she goes by what they had a free line to from where they stood before
 KEPT = 400  # source: own choice SAI 26.12.2026 - so many views are kept, for shooters who go back to their posts
+FREE_MAX = 16384  # cap for Lines.free LRU cache
+GROUNDS_MAX = 8  # LRU capacity for Lines.grounds (prevents alternating-seat thrashing)
+TAKES_MAX = 16384  # cap for Aim.takes cache
+FILL = {lvl: memoryview(bytes((lvl,)) * WIDE) for lvl in range(256)}
+_ZERO_TO_ONE = bytes((1, *([0] * 255)))
+_NONZERO_TO_ONE = bytes((0, *([1] * 255)))
 
 
 def fan(reach):
@@ -161,22 +179,30 @@ class Lines:
         self.views = {}
         self.old = set()  # the views from before a house came or went within their reach
         self.aims = {}  # one of her places -> Aim
-        self.grounds = {}  # (tile, how far around it) -> ground()
-        self.free = {}  # (cell of a shooter, cell of a man) -> whether the line between them is free
+        self.grounds = OrderedDict()  # (tile, how far around it) -> ground()
+        self.free = OrderedDict()  # (cell of a shooter, cell of a man) -> whether the line between them is free
         self.split = {}  # view -> (ends, its cells by how far they are from the shooter): rings()
-        self.climbs = None  # over()
+        self.climbs = None  # over(back=False)
+        self._climbs_cache = {}  # back -> (road_rev, list of over-wall bits)
         self.laid(range(CELLS))
 
-    def over(self):
+    def over(self, back=False):
         """For each cell the steps besides those on foot by which an assassin gets over walls (ways.steep), as bits."""
-        if self.climbs is None:
-            pairs = zip(self.map.steep(), self.map.link, strict=True)
-            self.climbs = [every & ~foot for every, foot in pairs]
-        return self.climbs
+        rev = getattr(self.map, "_rev", None)
+        cached = self._climbs_cache.get(back)
+        if cached is not None and cached[0] == rev:
+            return cached[1]
+        pairs = zip(self.map.steep(back=back), self.map.link, strict=True)
+        found = [every & ~foot for every, foot in pairs]
+        self._climbs_cache[back] = (rev, found)
+        if not back:
+            self.climbs = found
+        return found
 
     def laid(self, cells):
         """These cells of the map have changed: a house came or went, or the game's map was read anew."""
         self.climbs = None
+        self._climbs_cache.clear()
         logic, height = self.map.logic, self.map.height
         kinds, numbers = self.map.kind, self.map.number
         new = []
@@ -213,18 +239,29 @@ class Lines:
                 )
 
             self.old |= {view for view in self.views if meets(view[0], view[0], view[1])}
-            self.free = {pair: free for pair, free in self.free.items() if not meets(*pair)}
+            self.free = OrderedDict(
+                (pair, free) for pair, free in self.free.items() if not meets(*pair)
+            )
 
     def ground(self, middle, tiles):
         """For each cell 0 when it lies within so many tiles of the middle, else 2."""
-        if (middle, tiles) not in self.grounds:
+        key = (middle, tiles)
+        found = self.grounds.get(key)
+        if found is None:
             found = bytearray(b"\2") * CELLS
             low, high = max(0, middle[0] - tiles), min(WIDE - 5, middle[0] + tiles)
-            for y in range(max(0, middle[1] - tiles), min(WIDE - 5, middle[1] + tiles) + 1):
-                first = ways.cell((low, y))
-                found[first : first + high - low + 1] = bytes(high - low + 1)
-            self.grounds = {(middle, tiles): found}
-        return self.grounds[middle, tiles]
+            span = high - low + 1
+            if span > 0:
+                zeros = bytes(span)
+                for y in range(max(0, middle[1] - tiles), min(WIDE - 5, middle[1] + tiles) + 1):
+                    first = ways.cell((low, y))
+                    found[first : first + span] = zeros
+            self.grounds[key] = found
+            if len(self.grounds) > GROUNDS_MAX:
+                self.grounds.popitem(last=False)
+        else:
+            self.grounds.move_to_end(key)
+        return found
 
     def view(self, cell, reach):
         """The cells within reach that a shooter on this one has a free line to and where somebody can stand. One sweep
@@ -300,11 +337,16 @@ class Lines:
     def open(self, shooter, man):
         """Whether the game lets a shooter on one cell shoot at a man on another: the line is free from one to the other or
         back. Exact, and slower than a look at view()."""
-        free = self.free.get((shooter, man))
+        key = (shooter, man)
+        free = self.free.get(key)
         if free is None:
             eye, breast = self.feet[shooter] + EYE, self.feet[man] + BREAST
             free = self._line(shooter, eye, man, breast) or self._line(man, breast, shooter, eye)
-            self.free[shooter, man] = free
+            self.free[key] = free
+            if len(self.free) > FREE_MAX:
+                self.free.popitem(last=False)
+        else:
+            self.free.move_to_end(key)
         return free
 
     def _line(self, start, high, goal, low):
@@ -396,9 +438,12 @@ class Aim:
         """What these shooters, given as bits, take off a man in their line in a tick."""
         takes = self.takes.get(who)
         if takes is None:
-            takes = self.takes[who] = sum(
+            takes = sum(
                 TAKES[kind] for bit, _, kind in self.bits.values() if who >> bit & 1
             )
+            if len(self.takes) >= TAKES_MAX:
+                self.takes = {0: 0.0}
+            self.takes[who] = takes
         return takes
 
 
@@ -421,6 +466,19 @@ def ground(tiles):
 
 
 GROUND = [(level, ground(tiles)) for level, (tiles, _) in enumerate(SEEN, 1)]
+_FILL_SPANS = tuple(tuple(bytes((lvl,)) * n for n in range(64)) for lvl in range(len(SEEN) + 1))
+_GROUND_FAST = tuple(
+    (
+        level,
+        max(max(abs(down), aside) for down, aside in near),
+        tuple(
+            (down * WIDE - aside, 2 * aside + 1, _FILL_SPANS[level][2 * aside + 1])
+            for down, aside in near
+        ),
+        near,
+    )
+    for level, near in GROUND
+)
 
 
 class Scene:
@@ -456,15 +514,29 @@ class Scene:
 
     def _see(self, eyes):
         eyes = {divmod(ways.cell(tile), WIDE) for tile in eyes if ways.on_map(tile)}
-        for level, near in GROUND:
+        if not eyes:
+            return
+        buf = self.level
+        for level, margin, fast_near, near in _GROUND_FAST:
+            limit = WIDE - margin
+            fill = FILL[level]
             for row, middle in eyes:
-                for down, aside in near:
-                    first, end = middle - aside, middle + aside + 1
-                    if first < 0 or end > WIDE:
-                        first, end = max(0, first), min(WIDE, end)
-                    if 0 <= row + down < WIDE:
-                        begin = (row + down) * WIDE
-                        self.level[begin + first : begin + end] = bytes((level,)) * (end - first)
+                if margin <= row < limit and margin <= middle < limit:
+                    base = row * WIDE + middle
+                    for rel_start, span, fill_bytes in fast_near:
+                        idx = base + rel_start
+                        buf[idx : idx + span] = fill_bytes
+                else:
+                    for down, aside in near:
+                        r = row + down
+                        if 0 <= r < WIDE:
+                            first, end = middle - aside, middle + aside + 1
+                            if first < 0:
+                                first = 0
+                            if end > WIDE:
+                                end = WIDE
+                            begin = r * WIDE
+                            buf[begin + first : begin + end] = fill[: end - first]
 
     def _fight(self, tile, takes, reach):
         for x in range(tile[0] - reach, tile[0] + reach + 1):
@@ -635,11 +707,19 @@ class Scene:
         flames where that can be: from one end of the map to the other, quickly. When none leads there on foot, over his
         walls (`walls`: not when it is only asked for one on foot): so the game leads assassins who are told to attack. As
         paced() has it. None when no way leads to any of them."""
-        others = [
-            tile
-            for cell, level in enumerate(self.level)
-            if level and ways.apart(tile := ways.tile_of(cell), keep) > HIS_EYES
-        ]
+        kx, ky = keep
+        seen_mask = self.level.translate(_NONZERO_TO_ONE)
+        others, find = [], seen_mask.find
+        skip_end = min(WIDE, kx + HIS_EYES + 3)
+        pos = find(1)
+        while pos != -1:
+            r, col = divmod(pos, WIDE)
+            x, y = col - 2, r - 2
+            if abs(y - ky) > HIS_EYES or x < kx - HIS_EYES or x > kx + HIS_EYES:
+                others.append((x, y))
+                pos = find(1, pos + 1)
+            else:
+                pos = find(1, r * WIDE + skip_end)
         start = self.map.footing(tuple(start), start, ASSASSIN)
         gates = [ways.tile_of(cell) for cell in self.gates]
         tries = [gates]
@@ -657,7 +737,9 @@ class Scene:
             way = least and (next(filter(None, map(led, tries[1:-1])), None) or least)
         if way:
             return self.paced(way.tiles)
-        for closed in tries if walls else ():
+        if not walls:
+            return None
+        for closed in tries:
             way = led(closed, climbs=True)
             if way:
                 return self.paced(self._walked(way.tiles, closed))
@@ -713,8 +795,31 @@ class Scene:
             return at * tick(cell) + max(PACE, after) * tick(there)
 
         start = self.map.footing(tuple(start), start, ASSASSIN)
+        start_cell = ways.cell(start)
         shut = barred(self.lines.ground(*within) if within else bytes(CELLS), self.gates)
-        begins, spare = {ways.cell(start): 0.0}, ROUND_IT * PACE * price
+        spare = ROUND_IT * PACE * price
+        if not climbs and most == math.inf and not shut[start_cell] and (within is None or within[1] >= 40):
+            if within is None:
+                free = level.translate(_ZERO_TO_ONE)
+            else:
+                safe_level = level.translate(_ZERO_TO_ONE)
+                free = bytearray(CELLS)
+                mid, rad = within
+                low_x, high_x = max(0, mid[0] - rad), min(WIDE - 5, mid[0] + rad)
+                span = high_x - low_x + 1
+                if span > 0:
+                    for y in range(max(0, mid[1] - rad), min(WIDE - 5, mid[1] + rad) + 1):
+                        first = ways.cell((low_x, y))
+                        free[first : first + span] = safe_level[first : first + span]
+            for c in self.gates:
+                free[c] = 0
+            for c in fights:
+                free[c] = 0
+            for c in heat:
+                free[c] = 0
+            begun = flood(self.map.link, start_cell, free, PACE * price, step, goals=goals, spare=spare, shut=shut)
+            return grow(self.map.link, {}, step, goals, most, shut, spare, begun=begun)
+        begins = {start_cell: 0.0}
         over = (self.lines.over(), climb, self.paced) if climbs else None
         return grow(self.map.link, begins, step, goals, most, shut, spare, over=over)
 
@@ -852,8 +957,7 @@ class Scene:
             return sum(ticks // PACE for ticks in hung) + 1 if hung else math.inf
 
         if climbs:
-            pairs = zip(self.map.steep(back=True), self.map.link, strict=True)
-            over = [every & ~foot for every, foot in pairs], climb, None
+            over = self.lines.over(back=True), climb, None
             shut = barred(bytes(CELLS), self.gates)
             begins = {ways.cell(goal): 0}
             return grow(self.map.link, begins, lambda _cell: 1, shut=shut, over=over, far=far)
@@ -865,7 +969,7 @@ class Scene:
         )
         for cell in reached:
             done[cell] = 1
-        return Tree(costs, before, done)
+        return Tree(costs, before, done, order=reached, topo=reached)
 
     def costs(self, tiles, price, men=1):
         """What a way costs from its first tile on, by tree()'s reckoning."""
@@ -935,26 +1039,115 @@ class Plain:
 
     def __init__(self, scene, rates, near=(), more=1.0):
         """`rates` {kind of a shooter: ((tiles, how many he hits in 1,000 ticks when the nearest one in his line is no farther
-        off), ...)}; `more`: so many times as many shooters as she sees. `near` [(tile, rings)]: what stands around a
-        tile besides, by the tiles from it: ((tiles, how many fall there in 1,000 ticks), ...)."""
+        off), ...)}; `more`: so many times as many shooters as she sees. `near` [(tile, rings)] or [(tile, rings, weight)]:
+        what stands around a tile besides, by the tiles from it: ((tiles, how many fall there in 1,000 ticks), ...)."""
         self.map, self.lines, self.gates = scene.map, scene.lines, scene.gates
         self.who = list(scene.who)  # as it is now: at the next picture the scene's own changes
         self.eyes = {}  # a shooter's bit -> (his tile, how he hits, by the square of the tiles to him)
         falls = self.falls = [0.0] * CELLS  # cell -> how many of a squad fall there in 1,000 ticks
+        safe = self.safe = bytearray(b"\x01") * CELLS  # 1 where falls == 0.0
         for nr, cell, kind in scene.shooters:
             steps = tuple((end, more * rate) for end, rate in rates[kind])
             self.eyes[scene.aim.bits[nr][0]] = ways.tile_of(cell), steps
             split = scene.lines.rings(scene.aim.last[nr][1], tuple(end for end, _ in steps))
             for (_, rate), cells in zip(steps, split, strict=True):
-                for cell in cells:
-                    falls[cell] += rate
-        hands = self.hands = {}  # cell -> how many of them those who fight hand to hand kill there
-        for tile, steps in near:
-            middle = ways.cell(tile)
-            for off, rate in disc(steps):
-                if 0 <= middle + off < CELLS:
-                    falls[middle + off] += rate
-                    hands[middle + off] = hands.get(middle + off, 0.0) + rate
+                if rate:
+                    for c in cells:
+                        falls[c] += rate
+                        safe[c] = 0
+        merged = {}
+        for entry in near:
+            if len(entry) == 3:
+                tile, steps, weight = entry
+            else:
+                tile, steps = entry
+                weight = 1.0
+            if weight and steps:
+                key = ways.cell(tile), steps
+                merged[key] = merged.get(key, 0.0) + weight
+        self._near = []
+        self._hands = None
+        for (middle, steps), weight in merged.items():
+            offsets = disc(steps)
+            far = int(steps[-1][0])
+            margin = far * WIDE + far
+            self._near.append((middle, far, margin, steps, weight))
+            if margin <= middle < CELLS - margin:
+                if weight == 1.0:
+                    for off, rate in offsets:
+                        c = middle + off
+                        falls[c] += rate
+                        safe[c] = 0
+                else:
+                    for off, rate in offsets:
+                        c = middle + off
+                        falls[c] += weight * rate
+                        safe[c] = 0
+            else:
+                if weight == 1.0:
+                    for off, rate in offsets:
+                        c = middle + off
+                        if 0 <= c < CELLS:
+                            falls[c] += rate
+                            safe[c] = 0
+                else:
+                    for off, rate in offsets:
+                        c = middle + off
+                        if 0 <= c < CELLS:
+                            falls[c] += weight * rate
+                            safe[c] = 0
+
+    @property
+    def hands(self):
+        """cell -> how many of them those who fight hand to hand kill there (built lazily on access)."""
+        if self._hands is None:
+            hands = {}
+            for middle, _far, margin, steps, weight in self._near:
+                offsets = disc(steps)
+                if margin <= middle < CELLS - margin:
+                    if weight == 1.0:
+                        for off, rate in offsets:
+                            c = middle + off
+                            hands[c] = hands.get(c, 0.0) + rate
+                    else:
+                        for off, rate in offsets:
+                            c = middle + off
+                            hands[c] = hands.get(c, 0.0) + weight * rate
+                else:
+                    if weight == 1.0:
+                        for off, rate in offsets:
+                            c = middle + off
+                            if 0 <= c < CELLS:
+                                hands[c] = hands.get(c, 0.0) + rate
+                    else:
+                        for off, rate in offsets:
+                            c = middle + off
+                            if 0 <= c < CELLS:
+                                hands[c] = hands.get(c, 0.0) + weight * rate
+            self._hands = hands
+        return self._hands
+
+    def hand(self, cell):
+        """How many of a squad those who fight hand to hand kill on this cell in 1,000 ticks."""
+        if not self._near or not (0 <= cell < CELLS) or self.safe[cell]:
+            return 0.0
+        if self._hands is not None:
+            return self._hands.get(cell, 0.0)
+        total, half = 0.0, WIDE // 2
+        for middle, far, margin, steps, weight in self._near:
+            if far >= half:
+                return self.hands.get(cell, 0.0)
+            off = cell - middle
+            if -margin <= off <= margin:
+                dy = (off + half) // WIDE
+                dx = off - dy * WIDE
+                if -far <= dx <= far and -far <= dy <= far:
+                    dist = math.hypot(dx, dy)
+                    for within, rate in steps:
+                        if dist <= within:
+                            total += weight * rate
+                            break
+        return total
 
     def shots(self, cell, exactly=False):
         """{shooter: (tiles to him, how many he hits in 1,000 ticks)} of all who have a free line to a man on this cell.
@@ -975,9 +1168,31 @@ class Plain:
         step = self._step(price, pace)
         shut = self.lines.ground(tuple(start), within) if within is not None else bytes(CELLS)
         shut = barred(shut, self.gates)
-        free = bytearray(not (hits or out) for hits, out in zip(self.falls, shut, strict=True))
-        begun = flood(self.map.link, ways.cell(start), free, pace * price, step)
+        if within is None:
+            free = self.safe[:]
+        else:
+            free = bytearray(CELLS)
+            x0, y0 = start
+            low_x, high_x = max(0, x0 - within), min(WIDE - 5, x0 + within)
+            span = high_x - low_x + 1
+            if span > 0:
+                safe = self.safe
+                for y in range(max(0, y0 - within), min(WIDE - 5, y0 + within) + 1):
+                    first = ways.cell((low_x, y))
+                    free[first : first + span] = safe[first : first + span]
+        for cell in self.gates:
+            free[cell] = 0
         spare = ROUND_IT * pace * price
+        begun = flood(
+            self.map.link,
+            ways.cell(start),
+            free,
+            pace * price,
+            step,
+            goals=goals,
+            spare=spare,
+            shut=shut,
+        )
         return grow(self.map.link, {}, step, goals, shut=shut, spare=spare, begun=begun)
 
     def branches(self, tiles, price, pace, goals, within):
@@ -1003,18 +1218,17 @@ class Plain:
         return found
 
 
-def disc(steps, kept={}):  # noqa: B006 - the few there are are kept on purpose
+@functools.lru_cache(maxsize=256)
+def disc(steps):
     """[(cell from the middle, how many fall there)] around somebody who fights hand to hand."""
-    if steps not in kept:
-        far, found = int(steps[-1][0]), []
-        for y in range(-far, far + 1):
-            for x in range(-far, far + 1):
-                off = math.hypot(x, y)
-                rate = next((rate for within, rate in steps if off <= within), 0)
-                if rate:
-                    found.append((y * WIDE + x, rate))
-        kept[steps] = found
-    return kept[steps]
+    far, found = int(steps[-1][0]), []
+    for y in range(-far, far + 1):
+        for x in range(-far, far + 1):
+            off = math.hypot(x, y)
+            rate = next((rate for within, rate in steps if off <= within), 0)
+            if rate:
+                found.append((y * WIDE + x, rate))
+    return tuple(found)
 
 
 def barred(shut, gates):
@@ -1026,7 +1240,7 @@ def barred(shut, gates):
     return shut
 
 
-def flood(link, start, free, cost, step):
+def flood(link, start, free, cost, step, goals=(), spare=0.0, shut=None):
     """The ways from `start` over `free` ground (a byte for each cell, used up here), where every step costs `cost` and nowhere
     less: in waves, without sorting, 0.07 instead of 0.25 seconds for a whole map. (What it costs to be on each cell, the cell
     before it, [(cost, cell)] of the ground beyond at which they arrive, the free cells they come to): grow() goes on from
@@ -1034,21 +1248,57 @@ def flood(link, start, free, cost, step):
     costs, before, beyond = [math.inf] * CELLS, [None] * CELLS, set()
     free[start], costs[start], spent = 0, 0.0, 0.0
     front, reached = [start], [start]
+    of = {}
+    if goals:
+        for number, tiles in enumerate(goals):
+            for tile in tiles:
+                of.setdefault(ways.cell(tile), []).append(number)
+    left = {number for numbers in of.values() for number in numbers}
+    end = math.inf
+    if left and start in of:
+        left.difference_update(of[start])
+        if not left:
+            end = spare
+    steps_tbl = STEPS
     while front:
         spent += cost
+        if spent > end:
+            break
         new = []
-        for cell in front:
-            for off in STEPS[link[cell]]:
-                there = cell + off
-                if free[there]:
-                    free[there] = 0
-                    costs[there], before[there] = spent, cell
-                    new.append(there)
-                elif costs[there] > spent:
-                    other = spent - cost + step(there)
-                    if other < costs[there]:
-                        costs[there], before[there] = other, cell
-                        beyond.add(there)
+        add_new = new.append
+        if shut is None:
+            for cell in front:
+                for off in steps_tbl[link[cell]]:
+                    there = cell + off
+                    if free[there]:
+                        free[there] = 0
+                        costs[there], before[there] = spent, cell
+                        add_new(there)
+                    elif costs[there] > spent:
+                        other = spent - cost + step(there)
+                        if other < costs[there]:
+                            costs[there], before[there] = other, cell
+                            beyond.add(there)
+        else:
+            for cell in front:
+                for off in steps_tbl[link[cell]]:
+                    there = cell + off
+                    if free[there]:
+                        free[there] = 0
+                        costs[there], before[there] = spent, cell
+                        add_new(there)
+                    elif not shut[there] and costs[there] > spent:
+                        other = spent - cost + step(there)
+                        if other < costs[there]:
+                            costs[there], before[there] = other, cell
+                            beyond.add(there)
+        if left:
+            for there in new:
+                if there in of:
+                    left.difference_update(of[there])
+                    if not left:
+                        end = spent + spare
+                        break
         reached += new
         front = new
     return costs, before, sorted((costs[cell], cell) for cell in beyond), reached
@@ -1082,7 +1332,8 @@ def grow(
         for cell, cost in starts.items():
             costs[cell] = cost
         line = sorted((cost, cell) for cell, cost in starts.items())
-    steps, met = [0.0] * CELLS, 0
+    steps, met, popped = [0.0] * CELLS, 0, []
+    add_popped = popped.append
     while line:
         cost, cell = heappop(line)
         if done[cell]:
@@ -1091,6 +1342,7 @@ def grow(
             break
         done[cell] = 1
         met += 1
+        add_popped(cell)
         if left and cell in of:
             left.difference_update(of[cell])
             if not left:
@@ -1115,7 +1367,9 @@ def grow(
                     heappush(line, (new, there))
     for cell in reached:
         done[cell] = 1
-    return Tree(costs, before, done, over and over[2])
+    topo = (reached + popped) if begun else popped
+    order = None if begun else popped
+    return Tree(costs, before, done, over and over[2], order=order, topo=topo)
 
 
 def stations(way, tiles, costs, stage=STAGE):
@@ -1147,8 +1401,10 @@ def way_to(cell, before):
 class Tree:
     """The cheapest ways from one tile (Scene.tree)."""
 
-    def __init__(self, costs, before, done, paced=None):
+    def __init__(self, costs, before, done, paced=None, order=None, topo=None):
         self.costs, self.before, self.done, self.paced = costs, before, done, paced
+        self.order = order  # cells in non-decreasing cost order when known
+        self._topo = topo  # cells in valid parent-before-child topological order when known
 
     def cost(self, tile):
         """What the way to a tile costs, None when none was found."""

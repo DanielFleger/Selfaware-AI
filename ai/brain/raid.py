@@ -59,14 +59,24 @@ import importlib.util
 import itertools
 import math
 import os
+import sys
 
 
 def _beside(name):
     """A module that lies beside this file, loaded by its path as her starter loads this one."""
+    key = "samurai_" + name
+    module = sys.modules.get(key)
+    if module is not None:
+        return module
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
-    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    spec = importlib.util.spec_from_file_location(key, path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[key] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(key, None)
+        raise
     return module
 
 
@@ -207,8 +217,8 @@ RECRUITS = {9: 290, 11: 200, 26: 115}
 PEOPLE = 40
 SIDE = {
     **dict.fromkeys((4,), 2),
-    **dict.fromkeys((3, 6, 7, 30, 31, 32, 33, 34), 3),
-    **dict.fromkeys((1, 5, 11, 12, 13, 14, 15, 16, 17, 18, 19, 28), 4),
+    **dict.fromkeys((3, 7, 30, 31, 32, 33, 34), 3),
+    **dict.fromkeys((1, 5, 6, 11, 12, 13, 14, 15, 16, 17, 18, 19, 28), 4),
     **dict.fromkeys((8, 9, 22, 24, 25, 26), 5),
     **dict.fromkeys((20, 23, 35, 36), 6),
     **{CAMP: 7, 37: 9, 38: 13},
@@ -332,7 +342,7 @@ class Fear:
         for tile, lord in camps:  # and those who fight hand to hand stand at his camp
             new = garrison.comes(lord, False, now, then) if tile else 0
             if new:
-                near.append((tile, tuple((off, new * rate) for off, rate in BLADES)))
+                near.append((tile, BLADES, new))
         self.plain = cover.Plain(scene, SHOTS, near, more)
         self.known, self.steps = {}, {}
         self.falls = self.plain.falls
@@ -381,7 +391,7 @@ class Fear:
             cell, ticks = ways.cell(tile), STRIDE * SLAVE_PACE / 1000
             shots = self.plain.shots(cell, stays)
             shots = {nr: (off, ticks * rate) for nr, (off, rate) in shots.items()}
-            self.steps[tile, stays] = shots, ticks * self.plain.hands.get(cell, 0.0)
+            self.steps[tile, stays] = shots, ticks * self.plain.hand(cell)
         return self.steps[tile, stays]
 
     def stay(self, tile):

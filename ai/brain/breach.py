@@ -28,7 +28,9 @@ raid.Fear."""
 
 import importlib.util
 import math
+import operator
 import pathlib
+import sys
 from bisect import insort
 from collections import Counter, namedtuple
 from heapq import heappop, heappush
@@ -36,15 +38,25 @@ from heapq import heappop, heappush
 
 def _beside(name):
     """The file of this name in the same folder: the game's bridge starts these files alone, not as a package."""
+    key = "samurai_" + name
+    module = sys.modules.get(key)
+    if module is not None:
+        return module
     path = pathlib.Path(__file__).resolve().with_name(name + ".py")
-    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    spec = importlib.util.spec_from_file_location(key, path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[key] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(key, None)
+        raise
     return module
 
 
 cover = _beside("cover")
 ways = cover.ways
+_MOAT_TRANS = bytes(1 if b & 0x40 else 0 for b in range(256))
 
 STROKES, STROKE = 4, 48  # source: removeMoat 0x005113F0 and the pictures of a slave who digs (UpdateSlave 0x00571C00): so many
 # strokes make a tile of moat land again, and so many ticks each of them takes
@@ -73,8 +85,21 @@ class Breach:
     def __init__(self, road, start, goals, keeps, team, falls=None, price=PRICE):
         self.map, self.falls, self.hot = road, falls, {}
         self.gates = road.gates(team)  # and the drawbridges
-        wet = (cell for cell, what in enumerate(road.logic) if what & ways.MOAT and cell not in self.gates)
-        self.wet = {cell for cell in wet if self._foreign(ways.tile_of(cell), keeps, team)}
+        if sys.byteorder == "little" and ways.MOAT == 0x40000000:
+            moat_bytes = bytes(memoryview(road.logic).cast("B")[3::4]).translate(_MOAT_TRANS)
+            wet_cells, find = [], moat_bytes.find
+            pos = find(1)
+            while pos != -1:
+                if pos not in self.gates:
+                    wet_cells.append(pos)
+                pos = find(1, pos + 1)
+        else:
+            wet_cells = [
+                cell
+                for cell, what in enumerate(road.logic)
+                if what & ways.MOAT and cell not in self.gates
+            ]
+        self.wet = {cell for cell in wet_cells if self._foreign(ways.tile_of(cell), keeps, team)}
         dry = road.filled(self.wet)
         self.link, self.over, self.height = dry.link, dry.steep(), dry.height
         for cell in self.wet:  # to fill a tile one stands beside it, and not too high above
@@ -123,7 +148,19 @@ class Breach:
             return ticks * (price + self.fire(cell))
 
         shut = cover.barred(bytearray(ways.CELLS), self.gates)
-        tree = cover.grow(self.link, {self.start: 0.0}, step, [doors], shut=shut)
+        if not shut[self.start]:
+            if self.falls is None:
+                free = bytearray(b"\x01") * ways.CELLS
+            else:
+                free = bytearray(map(operator.not_, self.falls))
+            for cell in self.wet:
+                free[cell] = 0
+            for cell in self.gates:
+                free[cell] = 0
+            begun = cover.flood(self.link, self.start, free, PACE * price, step, shut=shut)
+            tree = cover.grow(self.link, {}, step, [doors], shut=shut, begun=begun)
+        else:
+            tree = cover.grow(self.link, {self.start: 0.0}, step, [doors], shut=shut)
         met = [(tree.cost(door), door) for door in doors if tree.cost(door) is not None]
         moats, water = [], []
         for cell in [*map(ways.cell, tree.way(min(met)[1])), None] if met else ():

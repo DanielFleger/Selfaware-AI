@@ -30,24 +30,55 @@ import functools
 import importlib.util
 import math
 import os
+import sys
 import typing
 
 
 def _beside(name):
-    """A module that lies beside this file, loaded by its path as her starter loads this one."""
+    """A module that lies beside this file, loaded once and shared via sys.modules."""
+    key = "samurai_" + name
+    module = sys.modules.get(key)
+    if module is not None:
+        return module
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
-    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    spec = importlib.util.spec_from_file_location(key, path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[key] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        if sys.modules.get(key) is module:
+            del sys.modules[key]
+        raise
     return module
 
 
+def _facts():
+    """Load ai/facts.py once as singleton 'samurai_facts'."""
+    module = sys.modules.get("samurai_facts") or sys.modules.get("ai.facts")
+    if module is not None:
+        sys.modules.setdefault("samurai_facts", module)
+        return module
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "facts.py")
+    spec = importlib.util.spec_from_file_location("samurai_facts", os.path.abspath(path))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["samurai_facts"] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        if sys.modules.get("samurai_facts") is module:
+            del sys.modules["samurai_facts"]
+        raise
+    return module
+
+
+_FACTS = _facts()
 strike = _beside("strike")
 watch = _beside("watch")
 aims, battle, march = strike.aims, strike.battle, strike.march
 assassin, raid, volley = aims.assassin, strike.raid, battle.volley
 FIGHT, ASSASSIN = assassin.FIGHT, assassin.ASSASSIN
-ARCHER = 70  # source: ai/brain/army.py ARAB_ARCHER - whom she raises for this
+ARCHER = _FACTS.ARAB_ARCHER  # source: ai/facts.py - whom she raises for this
 
 MARGIN = 10  # source: ai/brain/army.py SALLY_MARGIN - so many tiles inside their reach they stand
 ARRIVED = 8  # source: ai/brain/army.py ARRIVED - so near to a tile counts as there
@@ -73,7 +104,7 @@ class There(typing.NamedTuple):
     shooters: frozenset
 
 
-@functools.lru_cache(maxsize=None)
+@functools.lru_cache(maxsize=4096)
 def _outcome(mine, theirs, far):
     """What Escort._fight says, for {(kind, how many)} on both sides: around him and from one look to the next the same fights come
     up again and again, and there are not many of them in a match."""
@@ -151,6 +182,8 @@ class Escort:
         soldiers on the ground (Strikes._prey); `men`: her shooters who are at nothing else; `holds`: whether her keep holds
         without these men."""
         tick, self.covers = s["tick"], {}
+        if self.avoided:
+            self.avoided = {foe: until for foe, until in self.avoided.items() if until > tick}
         men = [nr for nr in men if nr in s["positions"] and s["kinds"].get(nr) in FIGHT["shots"]]
         # those who are at his castle, or on their way there for his houses: {enemy: how many}
         enemies = collections.Counter()
@@ -277,14 +310,16 @@ class Escort:
         """What these shooters of his take from her assassins, in gold, while they tear down the houses near them."""
         kinds, sees, harm = s["hostile_kinds"], battle.HIDDEN[ASSASSIN], 0.0
         for nr in his:
-            if kinds[nr] not in FIGHT["shots"]:
+            kind = kinds[nr]
+            if kind not in FIGHT["shots"]:
                 continue
+            limit = min(sees, FIGHT["reach"][kind])
             taken = [
-                volley.rate(kinds[nr], apart(prey[nr], house.corner))
+                volley.rate(kind, apart(prey[nr], house.corner))
                 * assassin.blows_for(house)
                 * assassin.ROUND
                 for house in houses
-                if apart(prey[nr], house.corner) <= sees
+                if apart(prey[nr], house.corner) <= limit
             ]
             harm += max(taken, default=0.0) * assassin.GOLD
         return harm
@@ -292,6 +327,8 @@ class Escort:
     def _plans(self, s, enemy, prey, men, holds, waiting):
         """At this enemy, for each of his shooters who stands near a house of his: [(the gold it brings, its Plan)] for the men she has,
         and [(his soldiers there, {how many more of hers: the gold that would bring})]."""
+        if self.avoided:
+            self.avoided = {foe: until for foe, until in self.avoided.items() if until > s["tick"]}
         houses = [
             house
             for house in (s.get("houses") or {}).values()

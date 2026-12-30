@@ -9,15 +9,31 @@ the game. Daniel had it taken out with everything that hung on it: SamurAI choos
 
 What no lock on orders catches: units who get into a fight by themselves - only distance helps there."""
 
-STAND = {"t": None, "feind": set(), "eigen": set()}
-MELDUNGEN = []
+import collections
+import threading
+
+LORD_TYP = 55
+MELDUNGEN_MAX = 256
+_LOCK = threading.Lock()
+STAND = {"t": None, "feind": set(), "eigen": set(), "lords": {}, "sp": None}
+MELDUNGEN = collections.deque(maxlen=MELDUNGEN_MAX)
 LORD_MAY = "eigenerLord"
 
 
 def aktualisieren(t, L, sp=1):
-    STAND["t"] = t
-    STAND["feind"] = {n for n, e in L.items() if e.get("typ") == 55 and e.get("besitzer") not in (0, sp)}
-    STAND["eigen"] = {n for n, e in L.items() if e.get("typ") == 55 and e.get("besitzer") == sp}
+    lords = {
+        n: e.get("besitzer")
+        for n, e in L.items()
+        if e.get("typ") == LORD_TYP and e.get("besitzer") not in (0, None)
+    }
+    enemies = {n for n, o in lords.items() if o != sp}
+    own = {n for n, o in lords.items() if o == sp}
+    with _LOCK:
+        STAND["t"] = t
+        STAND["sp"] = sp
+        STAND["lords"] = lords
+        STAND["feind"] = enemies
+        STAND["eigen"] = own
 
 
 def pruefe(cmd):
@@ -29,10 +45,22 @@ def pruefe(cmd):
         cmd = dict(cmd, angriff=a)
         if allowed:
             return cmd, None
-    if not isinstance(a, dict) or a.get("ziel") not in STAND["feind"]:
+    if not isinstance(a, dict):
         return cmd, None
-    t, einheiten = STAND["t"], list(a.get("einheiten", []))
-    ohne = [n for n in einheiten if n not in STAND["eigen"]]
+    sp = cmd.get("player")
+    with _LOCK:
+        t = STAND.get("t")
+        lords = STAND.get("lords")
+        if sp is not None and lords:
+            own = {n for n, o in lords.items() if o == sp}
+            enemies = {n for n, o in lords.items() if o != sp}
+        else:
+            own = set(STAND.get("eigen", ()))
+            enemies = set(STAND.get("feind", ()))
+    if a.get("ziel") not in enemies:
+        return cmd, None
+    einheiten = list(a.get("einheiten", []))
+    ohne = [n for n in einheiten if n not in own]
     if len(ohne) == len(einheiten):
         return cmd, None
     if not ohne:
@@ -53,5 +81,7 @@ def filtern(paket):
             meld.append(m)
         if c2 is not None:
             neu.append(c2)
-    MELDUNGEN.extend(meld)
+    if meld:
+        with _LOCK:
+            MELDUNGEN.extend(meld)
     return (dict(paket, befehle=neu) if neu else None), meld

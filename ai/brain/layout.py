@@ -42,6 +42,31 @@ itself and the building are the hands' (ai/hands/hands.py). What to build is the
 In the catalog (ai/catalog/tactics.json) these are eco.short_paths and odd.keep_paths_open.
 """
 
+import importlib.util
+import os
+import sys
+
+
+def _facts():
+    """Load ai/facts.py once as singleton 'samurai_facts'."""
+    module = sys.modules.get("samurai_facts") or sys.modules.get("ai.facts")
+    if module is not None:
+        sys.modules.setdefault("samurai_facts", module)
+        return module
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "facts.py")
+    spec = importlib.util.spec_from_file_location("samurai_facts", os.path.abspath(path))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["samurai_facts"] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        if sys.modules.get("samurai_facts") is module:
+            del sys.modules["samurai_facts"]
+        raise
+    return module
+
+
+_FACTS = _facts()
 DOOR_ROOM = 1  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide; tiles around the tile in front of a door that stay free
 HUTS_PER_TREE = 3  # source: Daniel 06.10.2026 (docs/research/Spielwissen.md, "Drei Holzfaeller je Baum"): a grown tree holds nine units of wood, a woodcutter takes three a trip
 AT_A_TREE = 6  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide; tiles around a tree in which huts and trees count as standing at it
@@ -399,7 +424,7 @@ def quarter(home, pile):
     return tuple(round(home[axis] + QUARTER_OFF * away[axis] / far) for axis in (0, 1))
 
 
-WELL_REACH = 40  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: a part of her castle that lies
+WELL_REACH = _FACTS.THREAT_RADIUS  # source: ai/facts.py THREAT_RADIUS - a part of her castle that lies
 # farther than this from each of her wells gets a well of its own. The same 40 tiles by which a fighter "stands at a
 # keep" (situation.py THREAT_RADIUS). How far a fire watch gets before a fire has gone on to the next building is
 # not measured

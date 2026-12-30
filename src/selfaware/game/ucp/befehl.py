@@ -17,10 +17,19 @@ Steams Ordner). Ohne Angabe gilt "vorgabe" aus der Liste (team-liga, B-197). And
 nie einen eigenen Pfad - sonst liest ein Lauf still die Lagebilder einer anderen Instanz.
 """
 
-import contextlib, io, json, os, re, sys, time
+import contextlib
+import ctypes
+import io
+import json
+import os
+import re
+import sys
+import threading
+import time
+from ctypes import wintypes
 
 from selfaware.game.ucp import instanzen as _instanzen
-from selfaware.game.ucp.shared_file import Growing
+from selfaware.game.ucp.shared_file import Growing, open_shared
 
 # B-192 (15.11.2026): SHC_SPIELORDNER ersetzt den Spielordner - nur fuer Tests auf Rechnern ohne Spiel (CI auf GitHub, siehe
 # tests/conftest.py); der echte Ablauf setzt es nie, dort bricht ein fehlender Ordner weiter sofort ab.
@@ -68,6 +77,88 @@ SENDE  = os.path.join(CHANNEL, '.sende' + _ENDUNG)   # Sperre je Befehl (PARTNER
 
 
 _LETZTE = 0
+_LOCK = threading.Lock()
+_GUARDS = None
+_KERNEL = None
+
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000  # source: WinNT.h PROCESS_QUERY_LIMITED_INFORMATION
+STILL_ACTIVE = 259  # source: minwinbase.h STILL_ACTIVE
+ERROR_ACCESS_DENIED = 5  # source: winerror.h ERROR_ACCESS_DENIED
+RETRY_PAUSE = 0.005  # source: _sperren / _marker retry step
+STALE_LOCK_S = 28.0  # source: > PARTNER_WAIT (20 s), < PATIENCE (30 s); evict live-PID lock only if stuck this long
+PARTNER_WAIT = 20.0  # source: 19.10. 1v1-Probe 2: partner wait floor
+DEFAULT_WAIT = 3.0  # source: default sende() timeout
+CHANNEL_CLAIM_S = 15  # source: _kanal_frei stale claim age
+
+
+def _guards():
+    """Load the four channel guard/telemetry modules once, lazily to avoid circular imports."""
+    global _GUARDS
+    if _GUARDS is None:
+        from selfaware.execution import kampfschutz, lordschutz, startsperre
+        from selfaware.telemetry import befehlsbuch
+
+        _GUARDS = (lordschutz, kampfschutz, startsperre, befehlsbuch)
+    return _GUARDS
+
+
+def _kernel():
+    """kernel32 with process-query signatures declared once."""
+    global _KERNEL
+    if _KERNEL is None:
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.restype = wintypes.HANDLE
+        k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        k32.GetExitCodeProcess.restype = wintypes.BOOL
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        k32.CloseHandle.restype = wintypes.BOOL
+        _KERNEL = k32
+    return _KERNEL
+
+
+def _pid_alive(pid):
+    """True if process `pid` is still running (or cannot be proven dead), False only when confirmed gone."""
+    if pid <= 0:
+        return False
+    if pid == os.getpid():
+        return True
+    if sys.platform != "win32":
+        try:
+            os.kill(pid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+        except OSError:
+            return True
+    k32 = _kernel()
+    handle = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        return ctypes.get_last_error() == ERROR_ACCESS_DENIED
+    try:
+        code = wintypes.DWORD()
+        if not k32.GetExitCodeProcess(handle, ctypes.byref(code)):
+            return True
+        return code.value == STILL_ACTIVE
+    finally:
+        k32.CloseHandle(handle)
+
+
+def _write_command(data):
+    """Write `BEFEHL` atomically via sibling `.tmp` + `os.replace`, with direct fallback if replace is blocked."""
+    raw = json.dumps(data).encode("utf-8")
+    tmp = BEFEHL + ".tmp"
+    try:
+        with io.open(tmp, "wb") as f:
+            f.write(raw)
+        os.replace(tmp, BEFEHL)
+    except OSError:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        with io.open(BEFEHL, "wb") as f:
+            f.write(raw)
 
 
 def neue_id():
@@ -93,13 +184,14 @@ def new_ids(count):
     once takes one. The game's module only asks that no number comes twice (logik.lua, erledigt); two programs that send
     beside each other have blocks of their own."""
     global _FETCHED
-    if count > len(_IN_STOCK):
-        more = max(count - len(_IN_STOCK), min(_FETCHED, BLOCK))
-        _IN_STOCK.extend(_fetch(more))
-        _FETCHED += more
-    numbers = _IN_STOCK[:count]
-    del _IN_STOCK[:count]
-    return numbers
+    with _LOCK:
+        if count > len(_IN_STOCK):
+            more = max(count - len(_IN_STOCK), min(_FETCHED, BLOCK))
+            _IN_STOCK.extend(_fetch(more))
+            _FETCHED += more
+        numbers = _IN_STOCK[:count]
+        del _IN_STOCK[:count]
+        return numbers
 
 
 # source: _sperren, 19.10.2026 - seconds a lock or the file of the last number is waited for
@@ -117,7 +209,7 @@ def _marker():
         except PermissionError:
             if time.time() > ende:
                 raise
-            time.sleep(0.005)
+            time.sleep(RETRY_PAUSE)
 
 
 def _fetch(count):
@@ -164,14 +256,17 @@ def belege():
     Prozess lief mitten in Partie 9f in den Kanal - zwei Schreiber auf befehl.json verlieren Befehle. 19.10.: mit PARTNER
     "<pid> partner" - ein zweiter Lenker mit PARTNER darf dann mitsenden (Sperre je Befehl, _sperren)."""
     os.makedirs(os.path.dirname(LAUF), exist_ok=True)
-    io.open(LAUF, "w").write(str(os.getpid()) + (" partner" if PARTNER else ""))
+    with io.open(LAUF, "w", encoding="utf-8") as f:
+        f.write(str(os.getpid()) + (" partner" if PARTNER else ""))
 
 def freigeben():
     """Gibt die eigene Meldung wieder frei - auch die als Partner ("<pid> partner"). 23.12.2026: die blieb liegen, und
     wer danach ohne Partner-Modus sendete, bekam KANAL BELEGT (gemessen: jeder shc-Aufruf sperrte so SamurAIs Starter
     und eine Abfrage aus einem zweiten Prozess aus)."""
     try:
-        if io.open(LAUF).read().split()[:1] == [str(os.getpid())]:
+        with io.open(LAUF, encoding="utf-8") as f:
+            owner = f.read().split()[:1]
+        if owner == [str(os.getpid())]:
             os.remove(LAUF)
     except OSError:
         pass
@@ -185,7 +280,7 @@ def _kanal_frei():
         now = os.stat(LAUF)
         mark = now.st_mtime_ns, now.st_size
         if _NOTE[0] != mark:  # read again only when it was written anew
-            with io.open(LAUF) as f:
+            with io.open(LAUF, encoding="utf-8") as f:
                 _NOTE = mark, f.read().strip()
     except OSError:
         return
@@ -194,38 +289,65 @@ def _kanal_frei():
         return                                 # 18.10. (1v1-Lauf 1018c): der andere Lenker schreibt die Meldung gerade neu (leer) - IndexError
     if PARTNER and pid.endswith(" partner"):
         return                                 # 19.10.: zwei Lenker im 1v1 - die Sperre je Befehl regelt den Zugriff
-    if pid.split()[0] != str(os.getpid()) and alter < 15:
+    if pid.split()[0] != str(os.getpid()) and alter < CHANNEL_CLAIM_S:
         raise RuntimeError("KANAL BELEGT: ein Lauf (Prozess %s) benutzt den Befehlskanal von Instanz %d gerade (vor %.0f s gemeldet)" % (pid, INSTANZ, alter))
 
 def _sperren(lock=None):
-    """19.10. (PARTNER): exklusive Sperrdatei je Befehl - verwaist (aelter als 8 s) wird sie entfernt. Ohne Angabe SENDE."""
+    """19.10. (PARTNER): exklusive Sperrdatei je Befehl - verwaist (Besitzer tot oder aelter als STALE_LOCK_S) wird sie entfernt. Ohne Angabe SENDE."""
     lock = lock or SENDE
     os.makedirs(os.path.dirname(lock), exist_ok=True)
     ende = time.time() + PATIENCE
     while True:
         try:
             fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            os.write(fd, str(os.getpid()).encode())
-            os.close(fd)
+            try:
+                try:
+                    os.write(fd, str(os.getpid()).encode("ascii"))
+                finally:
+                    os.close(fd)
+            except OSError:
+                _entsperren(lock)
+                raise
             return
-        except (FileExistsError, PermissionError):
+        except (FileExistsError, PermissionError) as err:
             # 19.10. (1v1-Probe 2): unter Windows meldet O_EXCL "Zugriff verweigert", solange der andere Prozess die Datei
             # gerade loescht - das heisst dasselbe wie "belegt"
             try:
-                if time.time() - os.path.getmtime(lock) > 8:
+                evict = False
+                raw = ""
+                try:
+                    with open_shared(lock) as f:
+                        raw = f.read().decode("ascii", errors="ignore").strip()
+                except OSError:
+                    pass
+                if raw.isdigit() and not _pid_alive(int(raw)):
+                    evict = True
+                elif time.time() - os.path.getmtime(lock) > STALE_LOCK_S:
+                    evict = True
+                if evict:
                     os.remove(lock)
             except OSError:
                 pass
             if time.time() > ende:
-                raise RuntimeError("SENDESPERRE: %s seit %d s belegt" % (lock, PATIENCE))
-            time.sleep(0.005)
+                raise RuntimeError("SENDESPERRE: %s seit %d s belegt" % (lock, PATIENCE)) from err
+            time.sleep(RETRY_PAUSE)
+
+
+UNLOCK_TRIES = 20
 
 
 def _entsperren(lock=None):
-    try:
-        os.remove(lock or SENDE)
-    except OSError:
-        pass
+    target = lock or SENDE
+    for _ in range(UNLOCK_TRIES):
+        try:
+            os.remove(target)
+            return
+        except FileNotFoundError:
+            return
+        except PermissionError:
+            time.sleep(RETRY_PAUSE)
+        except OSError:
+            return
 
 
 def _als_spieler(befehl):
@@ -250,7 +372,7 @@ def _note(text):
     print(text, file=OUT or sys.stdout, flush=True)
 
 
-def sende(befehl, warte=3.0, bis=None, nummer=None):
+def sende(befehl, warte=DEFAULT_WAIT, bis=None, nummer=None):
     """Schickt den Befehl (dict) und gibt die neuen Modul-Logzeilen zurueck, davor was eine Sperre dazu gemeldet hat (26.12.2026: nahm
     die Lord-Sperre einen Angriff aus einer Liste, erfuhr der Aufrufer es nicht, solange noch etwas von ihr uebrig war).
     bis = Text, auf den gewartet wird (alle LOOK_AGAIN s nachsehen, hoechstens <warte> s) - statt fest zu warten
@@ -258,22 +380,20 @@ def sende(befehl, warte=3.0, bis=None, nummer=None):
     schon geholt hat (new_ids).
     How long a question takes without the game's own work: belege/2026-12-26_raubzug/kanal_dauer.txt."""
     _kanal_frei()
+    lordschutz, kampfschutz, startsperre, befehlsbuch = _guards()
     # Lord-Sperre fuer jeden Befehlsweg (lordschutz.py; Daniels Regel 11.10. 16:11)
-    import selfaware.execution.lordschutz as lordschutz
     befehl, meld = lordschutz.filtern(befehl)
     for m in meld:
         _note(m)
     if befehl is None:
         return meld
     # B-182 (Daniel 13.11.: "Ja, abstellen", S118): kein zweiter gleicher Angriff an eine Einheit, die schon gegen das Ziel kaempft
-    import selfaware.execution.kampfschutz as kampfschutz
     befehl, meld_k = kampfschutz.filtern(befehl)
     for m in meld_k:
         _note(m)
     if befehl is None:
         return meld + meld_k
     # S169 (Daniel 15.11.2026 11:44 "mach daraus keine Disziplin"): ein Gefecht per Befehl nur mit Daniels abgelegter Aufstellung
-    import selfaware.execution.startsperre as startsperre
     befehl, meld_s = startsperre.filtern(befehl)
     for m in meld_s:
         _note(m)
@@ -293,19 +413,30 @@ def sende(befehl, warte=3.0, bis=None, nummer=None):
         # Modul diesen Befehl gelesen hat (die Quittung ist die letzte Zeile eines Befehls, nach allen Antwortzeilen)
         bis = receipt
     try:
-        log = _LOG.from_here_on(LOG)
-        with io.open(BEFEHL, "wb") as f:
-            f.write(json.dumps(befehl).encode("utf-8"))
-        # Daniel 05.10. 23:01: "loesch das feste Zeit-Warten - Sekunden sind Killer". Die Logik quittiert jeden Befehl mit
-        # "QUITTUNG <id>" (gleicher Tick); warte ist nur noch die Notbremse, falls keine Quittung kommt (z. B. Hauptmenue).
-        awaited = (bis or receipt).encode("utf-8")
-        # 19.10. (1v1-Probe 2: "keine Antwort auf peek" - der andere Lenker hielt das Modul mit einer Karte mehrere Sekunden)
-        ende = time.time() + (max(warte, 20.0) if PARTNER else warte)
-        grown = b""
-        while awaited not in grown and time.time() < ende:
-            time.sleep(LOOK_AGAIN)
-            grown += log.read()
-        neu = grown.decode("utf-8", errors="replace")
+        with _LOCK:
+            log = _LOG.from_here_on(LOG)
+            _write_command(befehl)
+            # Daniel 05.10. 23:01: "loesch das feste Zeit-Warten - Sekunden sind Killer". Die Logik quittiert jeden Befehl mit
+            # "QUITTUNG <id>" (gleicher Tick); warte ist nur noch die Notbremse, falls keine Quittung kommt (z. B. Hauptmenue).
+            awaited = (bis or receipt).encode("utf-8")
+            # 19.10. (1v1-Probe 2: "keine Antwort auf peek" - der andere Lenker hielt das Modul mit einer Karte mehrere Sekunden)
+            ende = time.time() + (max(warte, PARTNER_WAIT) if PARTNER else warte)
+            chunks = []
+            tail = b""
+            keep = max(len(awaited) - 1, 0)
+            found = not awaited
+            while not found and time.time() < ende:
+                time.sleep(LOOK_AGAIN)
+                chunk = log.read()
+                if not chunk:
+                    continue
+                chunks.append(chunk)
+                window = tail + chunk
+                if awaited in window:
+                    found = True
+                else:
+                    tail = window[-keep:] if keep else b""
+            neu = b"".join(chunks).decode("utf-8", errors="replace")
     finally:
         if PARTNER:
             _entsperren()
@@ -315,7 +446,6 @@ def sende(befehl, warte=3.0, bis=None, nummer=None):
     for z in _als_zeilen(eintraege):
         _note(z)
     # Daniel 17.11.2026 17:52 (Befehlsbuch, docs/plans/Plan_Befehlsbuch.md): jeder Befehl an Einheiten auch maschinenlesbar, mit Quelle
-    from selfaware.telemetry import befehlsbuch
     befehlsbuch.channel(eintraege)
     return meld + meld_k + meld_s + (pruefe(zeilen) if STRENG else zeilen)
 
@@ -351,7 +481,8 @@ def put_down(commands):
             beobachter(packet)
         except Exception:
             pass
-    io.open(BEFEHL, "wb").write(json.dumps(packet).encode("utf-8"))
+    with _LOCK:
+        _write_command(packet)
     return packet["id"]
 
 
@@ -396,8 +527,9 @@ def einheiten_eintraege(befehl, zeilen):
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        print(__doc__); sys.exit(2)
-    zeilen = sende(json.loads(sys.argv[1]), float(sys.argv[2]) if len(sys.argv) > 2 else 3.0)
+        print(__doc__)
+        sys.exit(2)
+    zeilen = sende(json.loads(sys.argv[1]), float(sys.argv[2]) if len(sys.argv) > 2 else DEFAULT_WAIT)
     for z in zeilen:
         print(z)
     if not zeilen:

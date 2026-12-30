@@ -24,6 +24,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
+SRC = os.path.join(REPO, "src")
+if SRC not in sys.path:
+    sys.path.insert(0, SRC)
+from selfaware.game.ucp.shared_file import open_shared  # noqa: E402
+
 LEXICON = os.environ.get("SHC_LEXICON_PATH", os.path.join(os.path.dirname(REPO), "shc-lexicon"))
 INSTANCES = os.path.join(os.path.dirname(REPO), "VillageStudio", "lib", "instanzen.json")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "DD-Berichte", "SAI", "SAI_auge_live.html")  # points to the server
@@ -47,7 +52,8 @@ RATIONS = ["Keine Rationen", "Halbe Rationen", "Volle Rationen", "Extra-Rationen
 
 def game_folder():
     want = os.environ.get("SHC_INSTANZ", "vanilla")
-    lst = json.load(io.open(INSTANCES, encoding="utf-8"))
+    with io.open(INSTANCES, encoding="utf-8") as f:
+        lst = json.load(f)
     for e in lst["instanzen"]:
         if want in (e["name"], str(e["nummer"])):
             return os.path.join(lst["stamm"], e["ordner"])
@@ -67,10 +73,13 @@ def names():
     except Exception:  # lexicon missing or older: English names only
         german = None
     try:
-        for x in json.load(io.open(os.path.join(data, "units.json"), encoding="utf-8"))["units"].values():
+        with io.open(os.path.join(data, "units.json"), encoding="utf-8") as f:
+            unit_rows = json.load(f)["units"].values()
+        for x in unit_rows:
             de = german.game(88, x["type"]) if german else ""
             units[x["type"]] = de or x.get("liga_name") or x.get("code_name")
-        bs = json.load(io.open(os.path.join(data, "buildings_spec.json"), encoding="utf-8"))["buildings"]
+        with io.open(os.path.join(data, "buildings_spec.json"), encoding="utf-8") as f:
+            bs = json.load(f)["buildings"]
         for x in bs.values() if isinstance(bs, dict) else bs:
             de = german.name_de(x.get("liga_key") or "") if german else None
             buildings[x["bt"]] = de or x.get("liga_key") or x.get("bt_name")
@@ -162,16 +171,19 @@ def pointer(port):
 
 
 def build(src, unit_names, building_names, lords=None):
-    data = json.load(io.open(src, encoding="utf-8"))
+    with open_shared(src) as f:
+        data = json.loads(f.read().decode("utf-8"))
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    io.open(SNAPSHOT + ".tmp", "w", encoding="utf-8").write(page(data, unit_names, building_names, src, lords))
+    with io.open(SNAPSHOT + ".tmp", "w", encoding="utf-8") as f:
+        f.write(page(data, unit_names, building_names, src, lords))
     os.replace(SNAPSHOT + ".tmp", SNAPSHOT)
 
 
 def read_eye(src):
     """eye.json, or None while the eye is just swapping the file in (it removes the old one, then renames the new one)."""
     try:
-        return json.load(io.open(src, encoding="utf-8"))
+        with open_shared(src) as f:
+            return json.loads(f.read().decode("utf-8"))
     except (OSError, ValueError):
         return None
 
@@ -181,8 +193,10 @@ def serve(src, unit_names, building_names, lords):
     k32.FindFirstChangeNotificationW.restype = wintypes.HANDLE
     k32.FindFirstChangeNotificationW.argtypes = [wintypes.LPCWSTR, wintypes.BOOL, wintypes.DWORD]
     k32.FindNextChangeNotification.argtypes = [wintypes.HANDLE]
+    k32.FindNextChangeNotification.restype = wintypes.BOOL
     k32.FindCloseChangeNotification.argtypes = [wintypes.HANDLE]
     k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    k32.WaitForSingleObject.restype = wintypes.DWORD
     folder = os.path.dirname(src)
 
     class Handler(BaseHTTPRequestHandler):
@@ -223,12 +237,11 @@ def serve(src, unit_names, building_names, lords):
                     last = (data["tick"], data.get("map"), data.get("view"))
                 while True:
                     k32.WaitForSingleObject(change, INFINITE)  # sleeps until the eye writes again
-                    k32.FindNextChangeNotification(change)
+                    if not k32.FindNextChangeNotification(change):
+                        break
                     data = read_eye(src)
                     # new is a view whose tick, map or screen is new: the eye also writes when only the screen changes,
-                    # and the next match can stand at the same tick. SamurAI's starter goes further since 23.12.2026
-                    # (ai/run.py, mark): it also takes a view that was written again with the same tick, map and
-                    # screen, and it reads the file without blocking the eye's swap. This page does neither yet.
+                    # and the next match can stand at the same tick.
                     if data and (data["tick"], data.get("map"), data.get("view")) != last:
                         self.send(data)
                         last = (data["tick"], data.get("map"), data.get("view"))
@@ -240,10 +253,15 @@ def serve(src, unit_names, building_names, lords):
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)  # port 0: Windows picks a free one
     port = server.server_address[1]
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    io.open(OUT + ".tmp", "w", encoding="utf-8").write(pointer(port))
+    with io.open(OUT + ".tmp", "w", encoding="utf-8") as f:
+        f.write(pointer(port))
     os.replace(OUT + ".tmp", OUT)
     print("eye server on http://127.0.0.1:%d/ (page file %s points there)" % (port, OUT), flush=True)
-    server.serve_forever()
+    try:
+        server.serve_forever()
+    finally:
+        if hasattr(server, "server_close"):
+            server.server_close()
 
 
 def main(argv):

@@ -17,23 +17,54 @@ beyond her dearest building.
 
 import importlib.util
 import os
+import sys
 
 
 def _beside(name):
-    """A module that lies next to this file. This file is loaded by its path, not as part of a package."""
+    """A module that lies next to this file, loaded once and shared via sys.modules."""
+    key = "samurai_" + name
+    module = sys.modules.get(key)
+    if module is not None:
+        return module
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
-    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    spec = importlib.util.spec_from_file_location(key, path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[key] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        if sys.modules.get(key) is module:
+            del sys.modules[key]
+        raise
     return module
 
 
+def _facts():
+    """Load ai/facts.py once as singleton 'samurai_facts'."""
+    module = sys.modules.get("samurai_facts") or sys.modules.get("ai.facts")
+    if module is not None:
+        sys.modules.setdefault("samurai_facts", module)
+        return module
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "facts.py")
+    spec = importlib.util.spec_from_file_location("samurai_facts", os.path.abspath(path))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["samurai_facts"] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        if sys.modules.get("samurai_facts") is module:
+            del sys.modules["samurai_facts"]
+        raise
+    return module
+
+
+_FACTS = _facts()
 growth = _beside("growth")
 works = growth.works
 
 POST, MARKET = growth.POST, growth.MARKET
-POST_TYPE = 8  # source: VillageStudio/lib/gebaeude.json, "laufzeit" of the entry with mapper 86
-MARKET_TYPE = 26  # source: the same file, "laufzeit" of the entry with mapper 77
+POST_TYPE = _FACTS.POST_TYPE  # source: ai/facts.py / gebaeude.json ("laufzeit" of mapper 86)
+MARKET_TYPE = _FACTS.MARKET_TYPE  # source: ai/facts.py / gebaeude.json ("laufzeit" of mapper 77)
 LOT = 5  # source: altbestand 4 (ProcessBuyOrSell 0x00465E60) - a trade command buys or sells five pieces
 SALE_STEPS = (
     (200, 50),
@@ -51,10 +82,9 @@ SOLD_WHOLE = (
     works.ALE,
 )  # wares she has no use for herself: every lot of them is for sale
 WOOD_WARE, FRUIT_WARE = (
-    2,
-    13,
-)  # source: altbestand 4 (the game's goods table) - ware numbers as the trade command
-# takes them; the eye's list holds ware n at entry n - 1
+    _FACTS.WARE_RT["WOOD"],
+    _FACTS.WARE_RT["FRUIT"],
+)  # source: ai/facts.py WARE_RT (1-based trade command ware numbers; eye.json lists ware n at index n - 1)
 NO_TAX = 3  # source: measured 24.12.2026, team probe 3 - the level every castle starts with; it reads +25 hundredths a
 # week. Below it the castle pays its people gold
 LOW_TAX = 4  # source: ai/catalog/tactics.json eco.tax_low_first - 'Niedrige Steuern', the cheapest gold per popularity
@@ -73,7 +103,7 @@ TAX_CHANGE = (
     -500,
     -600,
 )  # source: altbestand 4, vanilla - popularity per week at tax level 0 to 11, in hundredths
-HUNDREDTHS = 100  # source: altbestand 4, the game counts popularity in hundredths
+HUNDREDTHS = _FACTS.HUNDREDTHS  # source: ai/facts.py, the game counts popularity in hundredths
 NORMAL, DOUBLE = (
     2,
     4,
@@ -82,9 +112,9 @@ NORMAL, DOUBLE = (
 # place the game may have set none before she came (measured 24.12.2026, team probe 3: level 0 at tick 300 on a place
 # without a granary), and she sets that back. After that her household reckoning may name any level
 MONTH_TICKS = (
-    800  # source: the same file, food.month_ticks (calendar: a week has 200 ticks, a month 4 weeks)
+    _FACTS.MONTH_TICKS  # source: ai/facts.py (calendar: a week has 200 ticks, a month 4 weeks)
 )
-WEEK_TICKS = 200  # source: the same file, calendar.week_ticks
+WEEK_TICKS = _FACTS.WEEK_TICKS  # source: ai/facts.py, calendar.week_ticks
 FOOD_PER_PERSON = (
     3  # source: the same file, food.per_person - what each person adds to the food clock per tick
 )

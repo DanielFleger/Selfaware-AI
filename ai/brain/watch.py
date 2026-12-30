@@ -29,7 +29,32 @@ not been read in the base game), and the line of sight (hills and buildings shel
 src/selfaware/services/sichtlinie_spiel.py copies the game's rule and needs that layer).
 """
 
+import importlib.util
 import math
+import os
+import sys
+
+
+def _facts():
+    """Load ai/facts.py once as singleton 'samurai_facts'."""
+    module = sys.modules.get("samurai_facts") or sys.modules.get("ai.facts")
+    if module is not None:
+        sys.modules.setdefault("samurai_facts", module)
+        return module
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "facts.py")
+    spec = importlib.util.spec_from_file_location("samurai_facts", os.path.abspath(path))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["samurai_facts"] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        if sys.modules.get("samurai_facts") is module:
+            del sys.modules["samurai_facts"]
+        raise
+    return module
+
+
+_FACTS = _facts()
 
 GROUP = 8  # source: the PC's overview of a match (src/selfaware/services/uebersicht.py: a formation is a chain of
 # units at most 8 tiles apart). Not measured in the base game - Daniel's to decide
@@ -40,7 +65,7 @@ FASTEST = 0.25  # source: own choice SAI 25.12.2026 - tiles a tick. The fastest 
 # the next unit when it has died, and a "move" faster than this is such a change of hands, not a walk
 STANDS = 0.01  # source: own choice SAI 25.12.2026 - tiles a tick. Slower than a tile in 100 ticks is standing: the
 # slowest walker measured takes 44 ticks for a tile (Arab swordsmen in the base game, team probe 21)
-LOOK_BACK = 200  # source: the seventh checker's U5 (25.12.2026, belege/2026-12-25_verteidigung/pruefer7, c5_raster.py)
+LOOK_BACK = _FACTS.WEEK_TICKS  # source: ai/facts.py WEEK_TICKS / seventh checker's U5 (25.12.2026)
 # - ticks. The list names whole tiles: from one view to the next, 24 ticks apart, one man on a dead straight march at
 # her keep read "hers" at 22 % of the views and another castle at 25 %. That is the span he proposes; not measured in
 # the game

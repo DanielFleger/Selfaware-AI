@@ -4,6 +4,7 @@ import ctypes
 import io
 import os
 import sys
+import threading
 from ctypes import wintypes
 
 GENERIC_READ = 0x80000000  # source: WinNT.h GENERIC_READ
@@ -12,23 +13,26 @@ SHARE_ALL = (
 )  # source: WinNT.h FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
 OPEN_EXISTING = 3  # source: fileapi.h OPEN_EXISTING
 _kernel = []  # kernel32 with CreateFileW declared, made at the first use
+_kernel_lock = threading.Lock()
 
 
 def kernel():
     if not _kernel:
-        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        k32.CreateFileW.restype = wintypes.HANDLE
-        k32.CreateFileW.argtypes = [
-            wintypes.LPCWSTR,
-            wintypes.DWORD,
-            wintypes.DWORD,
-            ctypes.c_void_p,
-            wintypes.DWORD,
-            wintypes.DWORD,
-            wintypes.HANDLE,
-        ]
-        k32.CloseHandle.argtypes = [wintypes.HANDLE]
-        _kernel.append(k32)
+        with _kernel_lock:
+            if not _kernel:
+                k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+                k32.CreateFileW.restype = wintypes.HANDLE
+                k32.CreateFileW.argtypes = [
+                    wintypes.LPCWSTR,
+                    wintypes.DWORD,
+                    wintypes.DWORD,
+                    ctypes.c_void_p,
+                    wintypes.DWORD,
+                    wintypes.DWORD,
+                    wintypes.HANDLE,
+                ]
+                k32.CloseHandle.argtypes = [wintypes.HANDLE]
+                _kernel.append(k32)
     return _kernel[0]
 
 
@@ -50,9 +54,14 @@ def open_shared(path):
     if handle in (None, ctypes.c_void_p(-1).value):  # WinBase.h INVALID_HANDLE_VALUE
         raise ctypes.WinError(ctypes.get_last_error())
     try:
-        return io.open(msvcrt.open_osfhandle(handle, os.O_RDONLY), "rb")
+        fd = msvcrt.open_osfhandle(handle, os.O_RDONLY)
     except Exception:
         k32.CloseHandle(handle)
+        raise
+    try:
+        return io.open(fd, "rb")
+    except Exception:
+        os.close(fd)
         raise
 
 
@@ -68,7 +77,8 @@ class Rewritten:
     def read(self, path):
         """The bytes of the file as they are now."""
         file, now = self.files.get(path), os.stat(path)
-        if file is not None and not os.path.samestat(now, os.fstat(file.fileno())):
+        if file is not None and (file.closed or not os.path.samestat(now, os.fstat(file.fileno()))):
+            self.files.pop(path, None)
             file.close()
             file = None
         if file is None:
@@ -76,6 +86,22 @@ class Rewritten:
         # past the buffer: it would give again what it has read before
         file.raw.seek(0)
         return file.raw.readall()
+
+    def close(self):
+        """Close every handle held open."""
+        files = list(self.files.values())
+        self.files.clear()
+        for file in files:
+            try:
+                file.close()
+            except OSError:
+                pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
 
 
 class Growing:
@@ -91,10 +117,27 @@ class Growing:
     def from_here_on(self, path):
         """The file, to be read from its present end on: read() then gives what has been added since the last call."""
         now = os.stat(path)
-        if self.file is not None and not os.path.samestat(now, os.fstat(self.file.fileno())):
-            self.file.close()
-            self.file = None
+        if self.file is not None and (
+            self.file.closed or not os.path.samestat(now, os.fstat(self.file.fileno()))
+        ):
+            file, self.file = self.file, None
+            file.close()
         if self.file is None:
             self.file = open_shared(path)
         self.file.seek(0, os.SEEK_END)
         return self.file
+
+    def close(self):
+        """Close the open log handle, if any."""
+        file, self.file = self.file, None
+        if file is not None:
+            try:
+                file.close()
+            except OSError:
+                pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()

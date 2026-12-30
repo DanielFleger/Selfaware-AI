@@ -28,6 +28,7 @@ miners walk no tile more for it: the ring takes in the trees and the ore they go
 Nothing here talks to the game: her starter (run.py) reads the map and hands the orders on. The game never says that it refused
 one, so what stands is asked of the next map each time."""
 
+import atexit
 import importlib.util
 import math
 import os
@@ -40,10 +41,19 @@ from collections import namedtuple
 
 def _beside(name):
     """A module that lies beside this file, loaded by its path as her starter loads this one."""
+    key = "samurai_" + name
+    module = sys.modules.get(key)
+    if module is not None:
+        return module
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
-    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    spec = importlib.util.spec_from_file_location(key, path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[key] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(key, None)
+        raise
     return module
 
 
@@ -148,9 +158,33 @@ def planned(m, door, rects, me, team, foes, trees, gate, mates):
     return None if found and found.gate and shuts_off(m, found, mates, foes) else found
 
 
+_PROCS_LOCK = threading.Lock()
+_PROCS = set()
+_THREAD_PROCS = {}
+
+
+def _terminate_proc(proc):
+    if proc is not None and proc.poll() is None:
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+
+
+def _cleanup_procs():
+    with _PROCS_LOCK:
+        procs = list(_PROCS)
+    for proc in procs:
+        _terminate_proc(proc)
+
+
+atexit.register(_cleanup_procs)
+
+
 def _known():
     """Pickle looks a class up by the name of its module: ours were loaded by their path."""
-    sys.modules.update({ring.__name__: ring, ring.ways.__name__: ring.ways})
+    sys.modules.setdefault(ring.__name__, ring)
+    sys.modules.setdefault(ring.ways.__name__, ring.ways)
 
 
 def aside(*told):
@@ -158,15 +192,31 @@ def aside(*told):
     in a thread, four seconds of it made one look of hers last eighty and every file of her quick hand 135 ms instead of 3
     (belege/2026-12-25_eroeffnung/probe/probe29_starter.txt, belege/2026-12-27_klicken/gil_wartezeit.txt)."""
     _known()
-    done = subprocess.run(
+    tid = threading.get_ident()
+    proc = subprocess.Popen(
         [sys.executable, "-X", "utf8", os.path.abspath(__file__)],
-        input=pickle.dumps(told),
-        capture_output=True,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
-    if done.returncode:
-        raise RuntimeError(done.stderr.decode("utf-8", "replace").strip().splitlines()[-1])
-    return pickle.loads(done.stdout)
+    with _PROCS_LOCK:
+        _PROCS.add(proc)
+        _THREAD_PROCS[tid] = proc
+    try:
+        stdout, stderr = proc.communicate(pickle.dumps(told))
+    except BaseException:
+        _terminate_proc(proc)
+        raise
+    finally:
+        with _PROCS_LOCK:
+            _PROCS.discard(proc)
+            if _THREAD_PROCS.get(tid) is proc:
+                del _THREAD_PROCS[tid]
+    if proc.returncode:
+        lines = stderr.decode("utf-8", "replace").strip().splitlines()
+        raise RuntimeError(lines[-1] if lines else f"mason.aside exited with {proc.returncode}")
+    return pickle.loads(stdout)
 
 
 class Mason:
@@ -189,21 +239,37 @@ class Mason:
         # the cells of her last strokes; cell -> how many of them left no mark on it
         self.stroked, self.bare = set(), {}
         self._thread = self._found = None
+        self._gen = 0
+
+    def cancel(self):
+        """Cancel any in-flight planning subprocess cleanly (e.g. on match switch or shutdown)."""
+        self._gen += 1
+        thread = self._thread
+        self._thread = self._found = None
+        if thread is not None and thread.ident is not None:
+            with _PROCS_LOCK:
+                proc = _THREAD_PROCS.get(thread.ident)
+            _terminate_proc(proc)
 
     # ---- the plan
 
     def plan(self, m, door, rects, me, team, foes, trees, mates=()):
         """Begin to plan on this map; ready() tells when it is done. It takes three to seven seconds on Green Haven
         (ring_trocken.txt), so it goes on beside her looks: her fighters are led meanwhile. What the arguments are: planned()."""
+        self.cancel()
         self.asked, self.ring = True, None
+        gen = self._gen
         told = ring.laid(m), door, rects, me, team, foes, trees, self.gate, mates
 
         def work():
             try:
-                self._found = self.reckon(*told)
+                found = self.reckon(*told)
+                if self._gen == gen:
+                    self._found = found
             except Exception as error:
                 # whatever it is: she plays on without a ring, and her starter says why
-                self.trouble = "%s: %s" % (type(error).__name__, error)
+                if self._gen == gen:
+                    self.trouble = "%s: %s" % (type(error).__name__, error)
 
         self._thread = threading.Thread(target=work, name="ring", daemon=True)
         self._thread.start()

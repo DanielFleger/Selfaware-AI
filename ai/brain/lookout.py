@@ -13,8 +13,33 @@ was to wait farther from her keep than 36 tiles, and 46 of her houses fell as be
 her keep while an army is on its way to it.
 """
 
+import importlib.util
+import os
+import sys
+
+
+def _facts():
+    """Load ai/facts.py once as singleton 'samurai_facts'."""
+    module = sys.modules.get("samurai_facts") or sys.modules.get("ai.facts")
+    if module is not None:
+        sys.modules.setdefault("samurai_facts", module)
+        return module
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "facts.py")
+    spec = importlib.util.spec_from_file_location("samurai_facts", os.path.abspath(path))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["samurai_facts"] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        if sys.modules.get("samurai_facts") is module:
+            del sys.modules["samurai_facts"]
+        raise
+    return module
+
+
+_FACTS = _facts()
 PAIR = 2
-SEEN = 20  # source: ai/brain/situation.py ASSASSIN_SEEN - so near to a soldier an assassin of the enemy is seen
+SEEN = _FACTS.ASSASSIN_SEEN  # source: ai/facts.py ASSASSIN_SEEN - so near to a soldier an assassin of the enemy is seen
 # A pair covers the houses within so many tiles: whoever is at one of them they see from every side of it, and they are with him before he
 # has felled the next one (two blows, 186 ticks, and the way there; ai/brain/assassin.py). source: own choice SAI 27.12.2026, not
 # measured - Daniel's to decide

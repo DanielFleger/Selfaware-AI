@@ -43,88 +43,239 @@ local DENIED      = 13          -- # source: errno.h EACCES - io.open's answer w
 
 -- PlayerData offsets in bytes (types.json PlayerData, Ghidra export)
 local P = {
-  popularity = 96, peasant_clock = 108, housing = 116, army = 1340, weeks_without_food = 8356,
+  popularity = 96, peasant_clock = 108, housing = 116, at_fire = 136, army = 1340, weeks_without_food = 8356,
   pop_ale = 8464, pop_religion = 8468, pop_fear = 8472, fear_level = 8500, pop_tax = 8540, pop_food = 8544,
   pop_crowding = 8548, population = 8576, tax_level = 8584, rations = 8588, pop_fair = 8748, ai_type = 8960,
 }
 local GOODS = 1232  -- # source: types.json PlayerData currentResources int[25] at +1232 (logik.lua SD_WAREN 0x4D0)
+local SEAT_PROBE_EVERY = 50  -- periodic re-probe interval in ticks (~1s) to detect starter exit/crash when seat memory is unchanged
+
+local sfmt, tconcat, schar, mfloor = string.format, table.concat, string.char, math.floor
 
 local lastTick, lastView = -1, -1
 local kept = 0  -- how often the eye has put a human entry back since the game started; every view shows it
 local cost = { n = 0, last = 0, max = 0, sum = 0 }  -- os.clock per write that was swapped in, measured in the game itself
 
+-- Cached seat memory signature for zero-syscall keep_seats() fast path
+local seatAi    = { 0, 0, 0, 0, 0, 0, 0, 0 }
+local seatEntry = { 0, 0, 0, 0, 0, 0, 0, 0 }
+local seatKind  = { 0, 0, 0, 0, 0, 0, 0, 0 }
+local curAi     = { 0, 0, 0, 0, 0, 0, 0, 0 }
+local curEntry  = { 0, 0, 0, 0, 0, 0, 0, 0 }
+local curKind   = { 0, 0, 0, 0, 0, 0, 0, 0 }
+local namedByHer = { false, false, false, false, false, false, false, false }
+local seatInMatch   = false
+local seatProbed    = false
+local seatProbeTick = -1
+
+-- Cached JSON-escaped map name (invalidated on seed/view change, tick reset, or failed swap)
+local mapCacheValid = false
+local cachedMapSeed = nil
+local cachedMapView = nil
+local cachedMapJson = '""'
+local mapParts      = {}
+
+-- Reused flat buffers for zero-alloc snapshot serialization
+local unitCounts, unitKeys, unitKeyCount = {}, {}, 0
+local bldCounts, bldKeys, bldKeyCount    = {}, {}, 0
+local pairKeyCache = {}
+local buf, prevBufLen = {}, 0
+
+local HEAD_FMT =
+  '{"cost":{"n":%d,"last":%d,"max":%d,"sum":%d},"tick":%d,"view":%d,"seed":%d,"max_units":%d,"building_slots":%d,"seats_kept":%d,"map":'
+local PLAYER_FMT =
+  '{"slot":%d,"popularity":%d,"peasant_clock":%d,"housing":%d,"at_fire":%d,"army":%d,"weeks_without_food":%d,' ..
+  '"pop_ale":%d,"pop_religion":%d,"pop_fear":%d,"fear_level":%d,"pop_tax":%d,"pop_food":%d,"pop_crowding":%d,' ..
+  '"population":%d,"tax_level":%d,"rations":%d,"pop_fair":%d,"ai_type":%d,"human_entry":%d,"current_ai":%d,"team":%d,"goods":['
+local GOODS12_FMT = "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"
+
 local function int(a) return core.readInteger(a) or 0 end
 local function word(a) return core.readSmallInteger(a) or 0 end
 
-local function json(v)
-  local t = type(v)
-  if t == "number" then return tostring(math.floor(v)) end
-  if t == "string" then
-    -- the game holds text with one byte per letter (Windows-1252). A byte above 127 is written as the letter of that
-    -- number, so the file stays valid JSON whatever a map is called; control letters, quotes and backslashes are left out
-    local parts = {}
-    for i = 1, #v do
-      local c = v:byte(i)
-      if c >= 128 then parts[#parts + 1] = string.format("\\u%04x", c)
-      elseif c >= 32 and c ~= 34 and c ~= 92 and c ~= 127 then parts[#parts + 1] = string.char(c) end
+-- the game holds text with one byte per letter (Windows-1252). A byte above 127 is written as the letter of that
+-- number, so the file stays valid JSON whatever a map is called; control letters, quotes and backslashes are left out
+local function read_map_json()
+  local readByte = core.readByte
+  local m = 0
+  for i = 0, 63 do
+    local c = readByte(MAP_NAME + i) or 0
+    if c == 0 then break end
+    if c < 0 then c = c + 256 end
+    if c >= 128 then
+      m = m + 1; mapParts[m] = sfmt("\\u%04x", c)
+    elseif c >= 32 and c ~= 34 and c ~= 92 and c ~= 127 then
+      m = m + 1; mapParts[m] = schar(c)
     end
-    return '"' .. table.concat(parts) .. '"'
   end
-  if t == "table" then
-    if #v > 0 or next(v) == nil then
-      local parts = {}
-      for _, x in ipairs(v) do parts[#parts + 1] = json(x) end
-      return "[" .. table.concat(parts, ",") .. "]"
-    end
-    local parts = {}
-    for k, x in pairs(v) do parts[#parts + 1] = '"' .. tostring(k) .. '":' .. json(x) end
-    return "{" .. table.concat(parts, ",") .. "}"
-  end
-  return "null"
+  return '"' .. tconcat(mapParts, "", 1, m) .. '"'
 end
 
-local function snapshot(tick)
-  local players = {}
-  for sp = 1, 8 do
-    local base = PLAYERS + sp * PLAYER_SIZE
-    local p = { slot = sp }
-    for name, off in pairs(P) do p[name] = int(base + off) end
-    p.human_entry = int(FULL_ID + sp * 4)  -- 1: a human steers the place (or SamurAI from outside); -1: nobody does
-    p.current_ai = int(CURRENT_AI + sp * 4)  -- the computer player the lobby put there, 0 for none
-    p.team = int(TEAMS + sp * 4)  -- players with the same number are allies; every player sees the teams in the lobby
-    local goods = {}
-    for rt = 1, 24 do goods[#goods + 1] = int(base + GOODS + rt * 4) end
-    p.goods = goods
-    players[#players + 1] = p
+local function snapshot_json(tick, view)
+  local readInt = core.readInteger
+  local readWord = core.readSmallInteger
+
+  -- Clear any stale counts left over from a previously aborted pcall
+  if unitKeyCount > 0 then
+    for i = 1, unitKeyCount do unitCounts[unitKeys[i]] = nil end
+    unitKeyCount = 0
   end
-  local units = {}
-  local maxUnits = int(UNITS_STATE)
+  if bldKeyCount > 0 then
+    for i = 1, bldKeyCount do bldCounts[bldKeys[i]] = nil end
+    bldKeyCount = 0
+  end
+
+  local seed = readInt(SEED) or 0
+  if not mapCacheValid or seed ~= cachedMapSeed or view ~= cachedMapView or tick < lastTick or lastTick < 0 then
+    cachedMapJson = read_map_json()
+    cachedMapSeed = seed
+    cachedMapView = view
+    mapCacheValid = true
+  end
+
+  local maxUnits = readInt(UNITS_STATE) or 0
   if maxUnits < 0 or maxUnits > 2500 then maxUnits = 0 end
   for i = 1, maxUnits do
     local u = UNITS + i * UNIT_SIZE
-    if word(u + 0x8C) ~= 0 then                       -- logicalState, 0 = free slot
-      local key = word(u + 0x96) .. ":" .. word(u + 0x8E)  -- owner:unitType
-      units[key] = (units[key] or 0) + 1
+    if (readWord(u + 0x8C) or 0) ~= 0 then                -- logicalState, 0 = free slot
+      local owner = readWord(u + 0x96) or 0
+      local kind = readWord(u + 0x8E) or 0
+      local id
+      if owner >= 0 and owner <= 31 and kind >= 0 and kind < 256 then
+        id = owner * 256 + kind
+      else
+        id = owner .. ":" .. kind
+      end
+      local prev = unitCounts[id]
+      if prev == nil then
+        unitKeyCount = unitKeyCount + 1
+        unitKeys[unitKeyCount] = id
+        unitCounts[id] = 1
+      else
+        unitCounts[id] = prev + 1
+      end
     end
   end
-  local buildings = {}
-  local nb = int(BUILDING_COUNT)
+
+  local nb = readInt(BUILDING_COUNT) or 0
   if nb < 0 or nb > 2000 then nb = 0 end
   for i = 1, nb do
     local b = BUILDINGS + i * BUILDING_SIZE
-    local state = word(b + 208)
-    if state ~= 0 and state ~= 3 then                 -- 0 = no building, 3 = destroyed (logik.lua G_ZUSTAND)
-      local key = word(b + 214) .. ":" .. word(b + 210)  -- owner:buildingType
-      buildings[key] = (buildings[key] or 0) + 1
+    local state = readWord(b + 208) or 0
+    if state ~= 0 and state ~= 3 then                     -- 0 = no building, 3 = destroyed (logik.lua G_ZUSTAND)
+      local owner = readWord(b + 214) or 0
+      local kind = readWord(b + 210) or 0
+      local id
+      if owner >= 0 and owner <= 31 and kind >= 0 and kind < 256 then
+        id = owner * 256 + kind
+      else
+        id = owner .. ":" .. kind
+      end
+      local prev = bldCounts[id]
+      if prev == nil then
+        bldKeyCount = bldKeyCount + 1
+        bldKeys[bldKeyCount] = id
+        bldCounts[id] = 1
+      else
+        bldCounts[id] = prev + 1
+      end
     end
   end
-  local chars = {}
-  for i = 0, 63 do
-    local c = core.readByte(MAP_NAME + i) or 0
-    if c == 0 then break end
-    chars[#chars + 1] = string.char(c)
+
+  local n = 0
+  n = n + 1; buf[n] = sfmt(HEAD_FMT, cost.n, cost.last, cost.max, cost.sum, tick, view, seed, maxUnits, nb, kept)
+  n = n + 1; buf[n] = cachedMapJson
+  n = n + 1; buf[n] = ',"players":['
+
+  for sp = 1, 8 do
+    if sp > 1 then n = n + 1; buf[n] = "," end
+    local base = PLAYERS + sp * PLAYER_SIZE
+    local sp4 = sp * 4
+    n = n + 1; buf[n] = sfmt(
+      PLAYER_FMT,
+      sp,
+      readInt(base + 96) or 0,
+      readInt(base + 108) or 0,
+      readInt(base + 116) or 0,
+      readInt(base + 136) or 0,
+      readInt(base + 1340) or 0,
+      readInt(base + 8356) or 0,
+      readInt(base + 8464) or 0,
+      readInt(base + 8468) or 0,
+      readInt(base + 8472) or 0,
+      readInt(base + 8500) or 0,
+      readInt(base + 8540) or 0,
+      readInt(base + 8544) or 0,
+      readInt(base + 8548) or 0,
+      readInt(base + 8576) or 0,
+      readInt(base + 8584) or 0,
+      readInt(base + 8588) or 0,
+      readInt(base + 8748) or 0,
+      readInt(base + 8960) or 0,
+      readInt(FULL_ID + sp4) or 0,
+      readInt(CURRENT_AI + sp4) or 0,
+      readInt(TEAMS + sp4) or 0
+    )
+    local gb = base + GOODS
+    n = n + 1; buf[n] = sfmt(
+      GOODS12_FMT,
+      readInt(gb + 4) or 0,  readInt(gb + 8) or 0,  readInt(gb + 12) or 0, readInt(gb + 16) or 0,
+      readInt(gb + 20) or 0, readInt(gb + 24) or 0, readInt(gb + 28) or 0, readInt(gb + 32) or 0,
+      readInt(gb + 36) or 0, readInt(gb + 40) or 0, readInt(gb + 44) or 0, readInt(gb + 48) or 0
+    )
+    n = n + 1; buf[n] = ","
+    n = n + 1; buf[n] = sfmt(
+      GOODS12_FMT,
+      readInt(gb + 52) or 0, readInt(gb + 56) or 0, readInt(gb + 60) or 0, readInt(gb + 64) or 0,
+      readInt(gb + 68) or 0, readInt(gb + 72) or 0, readInt(gb + 76) or 0, readInt(gb + 80) or 0,
+      readInt(gb + 84) or 0, readInt(gb + 88) or 0, readInt(gb + 92) or 0, readInt(gb + 96) or 0
+    )
+    n = n + 1; buf[n] = "]}"
   end
-  return { cost = cost, tick = tick, view = int(VIEW), map = table.concat(chars), seed = int(SEED), players = players, units = units, buildings = buildings, max_units = maxUnits, building_slots = nb, seats_kept = kept }
+
+  n = n + 1; buf[n] = '],"units":{'
+  for i = 1, unitKeyCount do
+    local id = unitKeys[i]
+    local count = unitCounts[id]
+    unitCounts[id] = nil
+    local label = pairKeyCache[id]
+    if label == nil then
+      if type(id) == "number" then
+        label = '"' .. (id // 256) .. ':' .. (id % 256) .. '":'
+      else
+        label = '"' .. id .. '":'
+      end
+      pairKeyCache[id] = label
+    end
+    if i > 1 then n = n + 1; buf[n] = "," end
+    n = n + 1; buf[n] = label
+    n = n + 1; buf[n] = count
+  end
+  unitKeyCount = 0
+
+  n = n + 1; buf[n] = '},"buildings":{'
+  for i = 1, bldKeyCount do
+    local id = bldKeys[i]
+    local count = bldCounts[id]
+    bldCounts[id] = nil
+    local label = pairKeyCache[id]
+    if label == nil then
+      if type(id) == "number" then
+        label = '"' .. (id // 256) .. ':' .. (id % 256) .. '":'
+      else
+        label = '"' .. id .. '":'
+      end
+      pairKeyCache[id] = label
+    end
+    if i > 1 then n = n + 1; buf[n] = "," end
+    n = n + 1; buf[n] = label
+    n = n + 1; buf[n] = count
+  end
+  bldKeyCount = 0
+
+  n = n + 1; buf[n] = "}}"
+  for i = n + 1, prevBufLen do buf[i] = nil end
+  prevBufLen = n
+  return tconcat(buf, "", 1, n)
 end
 
 -- The one thing the eye writes into the game: the seats SamurAI holds or held.
@@ -155,15 +306,6 @@ end
 --   these addresses do not fit, that does not come together by chance.
 -- - A place without a computer player is never written: the eye makes no place take part that the game does not count.
 
--- the computer player of a place whose fields agree, else nil
-local function computer(sp)
-  local ai = int(CURRENT_AI + sp * 4)
-  if ai < 1 or ai > COMPUTER_PLAYERS then return nil end
-  local kind = int(PLAYERS + sp * PLAYER_SIZE + P.ai_type)
-  if kind ~= ai + 1 and kind ~= 0 then return nil end
-  return ai
-end
-
 -- the text of the order her starter holds, or nil
 local function order()
   local free, _, code = io.open(SEATS, "r+")
@@ -176,31 +318,58 @@ local function order()
   return text
 end
 
-local function keep_seats()
-  if int(VIEW) ~= MATCH then return end
-  -- is there a computer place at all that may need a write - its entry gone, or held by her? Else the file is not
-  -- even looked at
+local function keep_seats(t, view)
+  if view ~= MATCH then
+    seatInMatch = false
+    seatProbed = false
+    return
+  end
+  local readInt = core.readInteger
   local look = false
+  local changed = false
   for sp = 1, 8 do
-    if computer(sp) and (int(FULL_ID + sp * 4) == -1 or int(PLAYERS + sp * PLAYER_SIZE + P.ai_type) == 0) then
+    local sp4 = sp * 4
+    local ai = readInt(CURRENT_AI + sp4) or 0
+    local entry = readInt(FULL_ID + sp4) or 0
+    local kind = readInt(PLAYERS + sp * PLAYER_SIZE + P.ai_type) or 0
+    curAi[sp], curEntry[sp], curKind[sp] = ai, entry, kind
+    if ai ~= seatAi[sp] or entry ~= seatEntry[sp] or kind ~= seatKind[sp] then
+      changed = true
+    end
+    if ai >= 1 and ai <= COMPUTER_PLAYERS and (kind == ai + 1 or kind == 0) and (entry == -1 or kind == 0) then
       look = true
-      break
     end
   end
-  if not look then return end
+  local entered = not seatInMatch
+  seatInMatch = true
+  if not look then
+    if changed then
+      for sp = 1, 8 do seatAi[sp], seatEntry[sp], seatKind[sp] = curAi[sp], curEntry[sp], curKind[sp] end
+    end
+    seatProbed = false
+    return
+  end
+  -- Zero-syscall fast path: skip probing seats.txt when seat memory is unchanged within the periodic re-probe window
+  if not entered and seatProbed and not changed and t >= seatProbeTick and (t - seatProbeTick) < SEAT_PROBE_EVERY then
+    return
+  end
+  seatProbed = true
+  seatProbeTick = t
   local text = order() or ""
-  local named_by_her = {}  -- the computer places a running starter's order names
+  for sp = 1, 8 do namedByHer[sp] = false end
   for place, kind in text:gmatch("([%*%d]+):([%*%d]+)") do
     local named, wanted = tonumber(place), tonumber(kind)
     local first, last = named, named
     if place == "*" and wanted then first, last = 1, 8 end   -- every place of that kind
     if first and first >= 1 and last <= 8 and (wanted or kind == "*") then
       for sp = first, last do
-        local ai = computer(sp)
-        if ai and (ai == wanted or (named and kind == "*")) then
-          named_by_her[sp] = true
-          if int(FULL_ID + sp * 4) == -1 then
+        local ai = curAi[sp]
+        local k = curKind[sp]
+        if ai >= 1 and ai <= COMPUTER_PLAYERS and (k == ai + 1 or k == 0) and (ai == wanted or (named and kind == "*")) then
+          namedByHer[sp] = true
+          if curEntry[sp] == -1 then
             core.writeInteger(FULL_ID + sp * 4, 1)
+            curEntry[sp] = 1
             kept = kept + 1
           end
         end
@@ -211,31 +380,37 @@ local function keep_seats()
   -- because her program was closed or died in the middle of a match (entry still 1). Its computer player comes back:
   -- the AI type one above it, and the entry gone.
   for sp = 1, 8 do
-    local ai = computer(sp)
-    local kind = PLAYERS + sp * PLAYER_SIZE + P.ai_type
-    local entry = int(FULL_ID + sp * 4)
-    if ai and not named_by_her[sp] and int(kind) == 0 and (entry == -1 or entry == 1) then
-      core.writeInteger(kind, ai + 1)
-      if entry == 1 then core.writeInteger(FULL_ID + sp * 4, -1) end
+    local ai = curAi[sp]
+    local k = curKind[sp]
+    local entry = curEntry[sp]
+    if ai >= 1 and ai <= COMPUTER_PLAYERS and not namedByHer[sp] and k == 0 and (entry == -1 or entry == 1) then
+      core.writeInteger(PLAYERS + sp * PLAYER_SIZE + P.ai_type, ai + 1)
+      curKind[sp] = ai + 1
+      if entry == 1 then
+        core.writeInteger(FULL_ID + sp * 4, -1)
+        curEntry[sp] = -1
+      end
     end
+    seatAi[sp], seatEntry[sp], seatKind[sp] = curAi[sp], curEntry[sp], curKind[sp]
   end
 end
 
 function M.tick()
-  pcall(keep_seats)  -- first, and at every call: also while tick and screen stand
-  local t, v = int(TICK), int(VIEW)
+  local t = int(TICK)
+  local view = int(VIEW)
+  pcall(keep_seats, t, view)  -- first, and at every call: also while tick and screen stand
   -- every game tick, and whenever the screen changes while the tick stands: after a saved game was loaded, the one view
   -- of that tick still said "main menu" and no other followed while the game was held (measured 23.12.2026, shc pruefe)
-  if t == lastTick and v == lastView then return end
+  if t == lastTick and view == lastView then return end
   local clock = type(os) == "table" and os.clock or nil
   local t0 = clock and clock() or 0
-  local ok, data = pcall(snapshot, t)
+  local ok, encoded = pcall(snapshot_json, t, view)
   if not ok then return end
   -- write to a side file and swap it in, so the page never reads half a file; without os.rename write directly
   local swap = type(os) == "table" and os.rename ~= nil
   local f = io.open(swap and (OUT .. ".tmp") or OUT, "w")
   if not f then return end
-  f:write(json(data))
+  f:write(encoded)
   f:close()
   if swap then
     pcall(os.remove, OUT)
@@ -243,11 +418,15 @@ function M.tick()
     -- a reader that has the file open at this moment makes the swap fail (measured 23.12.2026: a side file was left
     -- over). The view is then NOT counted as written, and neither is the one before it: the next call writes,
     -- whatever tick and screen it finds - also when that is the first call of the next match at the same tick.
-    if not (called and renamed) then lastTick, lastView = -1, -1; return end
+    if not (called and renamed) then
+      lastTick, lastView = -1, -1
+      mapCacheValid = false
+      return
+    end
   end
-  lastTick, lastView = t, v
+  lastTick, lastView = t, view
   if clock then  -- cost of this write in microseconds, shown with the next one
-    local us = math.floor((clock() - t0) * 1000000)
+    local us = mfloor((clock() - t0) * 1000000)
     cost.n = cost.n + 1; cost.last = us; cost.sum = cost.sum + us
     if us > cost.max then cost.max = us end
   end

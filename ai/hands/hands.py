@@ -850,7 +850,11 @@ class Hands:
                 [
                     {
                         "player": self.slot,
-                        "wegtest": {"nr": walks[i][0][0], "punkte": [list(t) for t in tiles[i]]},
+                        "wegtest": {
+                            "nr": walks[i][0][0],
+                            "punkte": [list(t) for t in tiles[i]],
+                            "erster": True,
+                        },
                     }
                     for i in left
                 ]
@@ -932,9 +936,9 @@ class Hands:
             stopped = tick if stopped is None else stopped
             # who is at blows with somebody goes on with it
             walks = any(his[WALKS] and his[STATE] not in (FIGHTS, *HANGS) for his in there)
-            if not walks or tick - stopped >= LONGEST_STEP:
+            if not walks or tick < stopped or tick - stopped >= LONGEST_STEP:
                 break
-        self.stopped = list(units), tick - begun
+        self.stopped = list(units), max(0, tick - begun)
 
     def order(self, orders):
         """Her orders for units, all in one list: [(units, what, aim)] - what is "walk" or "run" to a tile, attack a "unit", "storm" - go at
@@ -1059,12 +1063,13 @@ class Goal(typing.NamedTuple):
     """Whom or what a man of hers has been sent at: `what` - "unit" or "building" -, its number, and `past` - whether he leaves
     an enemy who still stands for it. Without that he goes on only when the one he fights has fallen. `to`: the tile where it is,
     for a man who runs there and has not heard yet that he is to strike (RALLIES): he hears it AT_HIM tiles before it, or as
-    soon as somebody holds him up."""
+    soon as somebody holds him up. `own_lord`: True when her own lord is allowed to attack an enemy lord (OWN_LORD)."""
 
     what: str
     number: int
     past: bool
     to: tuple | None = None
+    own_lord: bool = False
 
 
 class Levy(typing.NamedTuple):
@@ -1117,7 +1122,8 @@ class Press:
         self.again = {}  # place -> {number: how often he has heard his order again since her brain asked last}
         self.unstamped = self.trouble = None  # what ended it, what went wrong: her brain says it
         # place -> {number: tile}: who is to walk to a tile or to wait on it; her brain puts a new table there at every look
-        self.stays, self.sending = {}, threading.Lock()
+        # Lock ordering when both are needed: ALWAYS `self.sending` THEN `self._state` (`self._state` is NEVER held across `self.send()`).
+        self.stays, self.sending, self._state = {}, threading.Lock(), threading.Lock()
         self.kept = None  # the tick at which it last looked whether they are there
         # place -> {number: the tiles on which he turns on his way out of fire}; her brain puts a new table there at every look
         self.weaves = {}
@@ -1142,26 +1148,30 @@ class Press:
 
     def send_out(self, place, goals):
         """Her brain tells who of this place is out for what, at every look anew."""
-        self.out[place] = goals
-        self._wake()
+        with self._state:
+            self.out[place] = dict(goals)
+            self._wake_locked()
 
     def enlist(self, place, levy):
         """Her brain tells whom to raise for this place from now on, at every look anew; None: nobody."""
-        self.levies[place] = levy
-        self._wake()
+        with self._state:
+            self.levies[place] = levy
+            self._wake_locked()
 
     def stay(self, place, tiles):
         """Her brain tells who of this place is to walk to a tile or to wait on it, {number: tile}, at every look anew: they stay
         together."""
         with self.sending:
-            self.stays[place] = dict(tiles)
-        self._wake()
+            with self._state:
+                self.stays[place] = dict(tiles)
+                self._wake_locked()
 
     def weave(self, place, turns):
         """Her brain tells who of this place leaves under fire and on which tiles he turns, {number: tiles}, at every look anew."""
         with self.sending:
-            self.weaves[place] = {nr: tuple(map(tuple, tiles)) for nr, tiles in turns.items()}
-        self._wake()
+            with self._state:
+                self.weaves[place] = {nr: tuple(map(tuple, tiles)) for nr, tiles in turns.items()}
+                self._wake_locked()
 
     def let_be(self, place, units):
         """Before her brain gives these of a place other orders: once this has returned, no order of this hand reaches them after those.
@@ -1170,20 +1180,29 @@ class Press:
         last look, he heard behind that call that he was to go at the lord. In 40 of 40 calls back played with a stand-in for the
         game somebody did (repro1_attack_after_walk.py in belege/2026-12-27_klicken/pruefer14)."""
         with self.sending:
-            self.stays[place] = {}
-            turns = self.weaves.get(place, {})
-            self.weaves[place] = {nr: tiles for nr, tiles in turns.items() if nr not in units}
-            self.anew.update(nr for nr in units if nr in turns)
-            goals = self.out.get(place, {})
-            self.out[place] = {nr: goal for nr, goal in goals.items() if nr not in units}
-        self._wake()
+            with self._state:
+                self.stays[place] = {}
+                turns = self.weaves.get(place, {})
+                self.weaves[place] = {nr: tiles for nr, tiles in turns.items() if nr not in units}
+                self.anew.update(nr for nr in units if nr in turns)
+                goals = self.out.get(place, {})
+                self.out[place] = {nr: goal for nr, goal in goals.items() if nr not in units}
+                self._wake_locked()
 
-    def _wake(self):
-        """Its loop sleeps while nobody is out, nobody waits anywhere and nobody is to be raised."""
-        if any(any(those.values()) for those in (self.out, self.levies, self.stays, self.weaves)):
+    def _wake_locked(self):
+        """Its loop sleeps while nobody is out, nobody waits anywhere and nobody is to be raised. Caller holds `self._state`."""
+        if (
+            any(any(those.values()) for those in (self.out, self.levies, self.stays, self.weaves))
+            or self.calls
+        ):
             self.somebody.set()
         else:
             self.somebody.clear()
+
+    def _wake(self):
+        """Its loop sleeps while nobody is out, nobody waits anywhere and nobody is to be raised."""
+        with self._state:
+            self._wake_locked()
 
     def recruits(self, place):
         """([Raised] since it was asked last, how many it has raised there in all): for her brain's books, before it gives the next
@@ -1193,7 +1212,14 @@ class Press:
 
     def told(self, place):
         """{number: how often he has heard his order again} since it was asked last, for the record of the match."""
-        return self.again.pop(place, {})
+        with self._state:
+            return dict(self.again.pop(place, {}))
+
+    def pop_trouble(self):
+        """Return and clear the last trouble recorded by work(), thread-safely."""
+        with self._state:
+            trouble, self.trouble = self.trouble, None
+            return trouble
 
     def struck(self, place):
         """{the number of whom her men of this place strike: for how many ticks, all of them together} since it was asked last. Her brain
@@ -1223,20 +1249,24 @@ class Press:
         """(who is out, the ticks since the last look, what the game shows of them) after that one question; None when nobody is out."""
         since = 0 if self.looked is None else tick - self.looked
         self.looked = tick
-        men = {
-            nr: (place, goal)
-            for place, goals in list(self.out.items())
-            for nr, goal in goals.items()
-        }
-        groups = {}
-        for nr, goal in self.held.items():
-            if men.get(nr) == goal:  # he may have fallen or have been sent elsewhere since
-                groups.setdefault(goal, []).append(nr)
+        with self._state:
+            men = {
+                nr: (place, goal)
+                for place, goals in self.out.items()
+                for nr, goal in goals.items()
+            }
+            groups = {}
+            for nr, goal in self.held.items():
+                if men.get(nr) == goal:  # he may have fallen or have been sent elsewhere since
+                    groups.setdefault(goal, []).append(nr)
+            self.held = {}
         self.heard = {nr: at for nr, at in self.heard.items() if nr in men}
-        self.held, go = {}, []
+        go = []
         for (place, goal), units in groups.items():
             for part in in_parts(units) if goal.what == "unit" else [units]:
                 order = {"einheiten": part, AIMS[goal.what]: goal.number}
+                if goal.own_lord:
+                    order[OWN_LORD] = True
                 go.append({"player": place, "angriff": order})
         for nr, (_place, goal) in men.items():
             at = UNITS + nr * UNIT_SIZE
@@ -1249,15 +1279,16 @@ class Press:
         lines = self.send(go)
         if any(UNSTAMPED in line for line in lines):
             raise NotStamped(" ".join(lines))
-        for (place, _goal), units in groups.items():
-            count = self.again.setdefault(place, {})
-            for nr in units:
-                self.heard[nr], count[nr] = tick, count.get(nr, 0) + 1
+        with self._state:
+            for (place, _goal), units in groups.items():
+                count = self.again.setdefault(place, {})
+                for nr in units:
+                    self.heard[nr], count[nr] = tick, count.get(nr, 0) + 1
         return men, since, read_back(lines)
 
     def _held_up(self, tick, men, since, read):
         """Who of these is held up now, and who strikes the one he was sent at."""
-        before, self.at_work = self.at_work, {}
+        before, self.at_work, held_now = self.at_work, {}, {}
         for nr, (place, goal) in men.items():
             at = UNITS + nr * UNIT_SIZE
             fields = (WHO, DYING, STATE, STRIKES_AT) + ((PLACE,) if goal.to is not None else ())
@@ -1270,7 +1301,7 @@ class Press:
             if goal.to is not None and nr not in self.heard:
                 here = [short(read, at + PLACE, byte) // EIGHTHS for byte in (0, 2)]
                 if state != RALLIES or distance(here, goal.to) <= AT_HIM:
-                    self.held[nr] = place, goal
+                    held_now[nr] = place, goal
                 continue
             if state != FIGHTS:
                 continue
@@ -1279,7 +1310,10 @@ class Press:
                 self.at_work[nr] = place, foe
             if at_work or (foe and not goal.past) or tick - self.heard.get(nr, -EVERY) < EVERY:
                 continue
-            self.held[nr] = place, goal
+            held_now[nr] = place, goal
+        if held_now:
+            with self._state:
+                self.held.update(held_now)
         self._count_blows(before, since)
 
     def keep_together(self, tick):
@@ -1296,11 +1330,12 @@ class Press:
         step an order leads him one tile beside it (Hands.order). Who is to go there already may wait for those before him to
         set off, and hears it only when he has not moved since the last look. Who does not get there hears it less and less often."""
         self.kept, before, self.astray = tick, self.astray, {}
-        men = {
-            nr: (place, tuple(tile))
-            for place, tiles in list(self.stays.items())
-            for nr, tile in tiles.items()
-        }
+        with self._state:
+            men = {
+                nr: (place, tuple(tile))
+                for place, tiles in self.stays.items()
+                for nr, tile in tiles.items()
+            }
         self.kinds = {nr: kind for nr, kind in self.kinds.items() if nr in men}
         if not men:
             return
@@ -1331,30 +1366,64 @@ class Press:
             if looks & (looks - 1) == 0 and (looks > 1 or tuple(goes) != tile):
                 back.setdefault((place, tile), []).append(nr)
         with self.sending:  # nobody whom her brain is just giving another order
-            go = []
-            for (place, tile), units in back.items():
-                still = [nr for nr in units if tuple(self.stays.get(place, {}).get(nr, ())) == tile]
-                if still:
-                    order = {"einheiten": still, "lauf": list(tile)}
-                    go.append({"player": place, "angriff": order})
+            with self._state:
+                go = []
+                for (place, tile), units in back.items():
+                    still = [nr for nr in units if tuple(self.stays.get(place, {}).get(nr, ())) == tile]
+                    if still:
+                        order = {"einheiten": still, "lauf": list(tile)}
+                        go.append({"player": place, "angriff": order})
             lines = self.send([{"laufDirekt": True}, *go]) if go else []
         if any(UNSTAMPED in line for line in lines):
             raise NotStamped(" ".join(lines))
 
-    def raise_men(self, tick):
+    def raise_men(self, tick, view=None):
         """Whoever has come to her fires since the last count, for every place with a levy: one question how many sit there and what
-        gold she has, and the order to raise them right after it.
+        gold she has, and the order to raise them right after it. When `view` already reports `at_fire` for every place with a levy
+        and no in-flight call needs reconciling, skips the PEEK round-trip if no place can raise right now.
 
         READ in the game's code: a new peasant walks to the fire and stretches there for some 150 ticks before he can be raised
         (UpdatePeasant 0x0053EAA0, states 4 and 5), and at the next hand-out of work, once in 200 ticks, he goes to a workplace. In the
         first 1500 ticks of the probes 25, 36 and 37 (27.12.2026) her brain raised 12 to 23 men at its looks; it never lacked
         gold for more, only peasants (belege/2026-12-26_raubzug/was_das_anwerben_bremst.txt)."""
         self.counted = tick
-        places = sorted(
-            {place for place, levy in list(self.levies.items()) if levy} | {*self.calls}
-        )
+        with self._state:
+            levies = {place: levy for place, levy in self.levies.items() if levy}
+            has_calls = bool(self.calls)
+            places = sorted({*levies} | {*self.calls})
         if not places:
             return
+        if view is not None and not has_calls and isinstance(view.get("players"), list):
+            by_slot = {
+                p.get("slot"): p for p in view["players"] if isinstance(p, dict) and "slot" in p
+            }
+            if all(place in by_slot and "at_fire" in by_slot[place] for place in levies):
+                need_peek = False
+                for place, levy in levies.items():
+                    p = by_slot[place]
+                    fire = p["at_fire"]
+                    goods = p.get("goods")
+                    gold = (
+                        goods[14]
+                        if isinstance(goods, (list, tuple)) and len(goods) > 14
+                        else p.get("gold")
+                    )
+                    if gold is None:
+                        need_peek = True
+                        break
+                    with self.books:
+                        raised_so_far = self.total.get(place, 0)
+                    missing = levy.number - (raised_so_far - levy.after)
+                    if (
+                        missing > 0
+                        and fire > levy.leaves
+                        and gold >= levy.keeps + max(1, levy.price)
+                        and self.in_vain.get(place) != (gold, fire)
+                    ):
+                        need_peek = True
+                        break
+                if not need_peek:
+                    return
         go = [{"peek": GAME_TICK, "worte": 1}]
         for place in places:
             record = PLACES + place * PLACE_SIZE
@@ -1369,20 +1438,30 @@ class Press:
         now, orders = read[GAME_TICK], []
         for place in places:
             fire, gold = (read[PLACES + place * PLACE_SIZE + field] for field in (AT_FIRE, GOLD))
-            call = self.calls.get(place)
-            if call:
-                if 0 <= now - call.tick < WORKED_OFF:
-                    continue
-                self._booked(place, self.calls.pop(place), now, gold, fire)
-            levy = self.levies.get(place)
+            with self._state:
+                call = self.calls.get(place)
+                if call and not (0 <= now - call.tick < WORKED_OFF):
+                    done_call = self.calls.pop(place)
+                else:
+                    done_call = None
+                waiting_call = call is not None and done_call is None
+            if waiting_call:
+                continue
+            if done_call is not None:
+                self._booked(place, done_call, now, gold, fire)
+            with self._state:
+                levy = self.levies.get(place)
             if not levy or self.in_vain.get(place) == (gold, fire):
                 continue
-            missing = levy.number - (self.total.get(place, 0) - levy.after)
+            with self.books:
+                raised_so_far = self.total.get(place, 0)
+            missing = levy.number - (raised_so_far - levy.after)
             number = min(
                 AT_ONCE, missing, fire - levy.leaves, (gold - levy.keeps) // max(1, levy.price)
             )
             if number > 0:
-                self.calls[place] = Raised(now, number, levy, gold, fire, missing)
+                with self._state:
+                    self.calls[place] = Raised(now, number, levy, gold, fire, missing)
                 order = {"player": place, "werbe": {"typ": levy.kind, "gebaeude": 0}}
                 orders += [dict(order) for _ in range(number)]
         if orders:
@@ -1412,13 +1491,14 @@ class Press:
         fallen (belege/2026-12-29_partie-zickzack, am_lord_zurueckgerufen.txt)."""
         self.wove, go, fights = tick, [], set()
         with self.sending:
-            anew, self.anew = self.anew, set()
-        men = {
-            nr: (place, tiles)
-            for place, those in list(self.weaves.items())
-            for nr, tiles in those.items()
-            if tiles
-        }
+            with self._state:
+                anew, self.anew = self.anew, set()
+                men = {
+                    nr: (place, tiles)
+                    for place, those in self.weaves.items()
+                    for nr, tiles in those.items()
+                    if tiles
+                }
         self.turned = {
             nr: one
             for nr, one in self.turned.items()
@@ -1457,31 +1537,38 @@ class Press:
                 self.turned[nr] = tiles, told + 1
                 next_ones.setdefault((place, tiles[told]), []).append(nr)
         with self.sending:  # nobody whom her brain is just giving another order
-            go = []
-            for (place, tile), units in next_ones.items():
-                still = [nr for nr in units if nr in self.weaves.get(place, {})]
-                if still:
-                    order = {"einheiten": still, "lauf": list(tile)}
-                    held = [nr for nr in still if nr in fights]
-                    if held:
-                        away = {**order, "einheiten": held, AS_A_CLICK: True}
-                        go.append({"player": place, "angriff": away})
-                    go.append({"player": place, "angriff": order})
+            with self._state:
+                go = []
+                for (place, tile), units in next_ones.items():
+                    still = [nr for nr in units if nr in self.weaves.get(place, {})]
+                    if still:
+                        order = {"einheiten": still, "lauf": list(tile)}
+                        held = [nr for nr in still if nr in fights]
+                        if held:
+                            away = {**order, "einheiten": held, AS_A_CLICK: True}
+                            go.append({"player": place, "angriff": away})
+                        go.append({"player": place, "angriff": order})
             lines = self.send([{"laufDirekt": True}, *go]) if go else []
         if any(UNSTAMPED in line for line in lines):
             raise NotStamped(" ".join(lines))
 
     def bends(self, view):
         """The tick of this view when it is time to look how far those are who leave under fire, else None."""
-        return self._time(view, any(self.weaves.values()), self.wove, EVERY // 2)
+        with self._state:
+            wanted = any(self.weaves.values())
+        return self._time(view, wanted, self.wove, EVERY // 2)
 
     def counts(self, view):
         """The tick of this view when it is time to count the peasants at her fires again, else None."""
-        return self._time(view, self.calls or any(self.levies.values()), self.counted, COUNTS)
+        with self._state:
+            wanted = bool(self.calls or any(self.levies.values()))
+        return self._time(view, wanted, self.counted, COUNTS)
 
     def parts(self, view):
         """The tick of this view when it is time to look whether those who share a tile are there, else None."""
-        return self._time(view, any(self.stays.values()), self.kept, ASIDE)
+        with self._state:
+            wanted = any(self.stays.values())
+        return self._time(view, wanted, self.kept, ASIDE)
 
     @staticmethod
     def _time(view, wanted, last, every):
@@ -1497,11 +1584,15 @@ class Press:
         when it has gone on far enough since the last look."""
         if view is None or view.get("view") != MATCH_VIEW:
             return None
+        with self._state:
+            if not any(self.out.values()):
+                return None
+            has_held = bool(self.held)
         tick = view["tick"]
         since = None if self.looked is None else tick - self.looked
         # a tick before the last look is another match, or a saved game that was loaded
         soon = since is None or since < 0 or since >= EVERY // 2
-        return tick if soon or (self.held and since) else None
+        return tick if soon or (has_held and since) else None
 
     def work(self, next_view):
         """The loop of her quick hand, for a thread of its own, until close(). `next_view()` sleeps until the eye shows something new
@@ -1512,23 +1603,29 @@ class Press:
             while self.somebody.wait() and not self.over:
                 view = next_view()
                 try:
-                    for due, turn in (
-                        (self.due, self.turn),
-                        (self.counts, self.raise_men),
-                        (self.parts, self.keep_together),
-                        (self.bends, self.lead_out),
-                    ):
-                        tick = due(view)
-                        if tick is not None:
-                            turn(tick)
+                    tick = self.due(view)
+                    if tick is not None:
+                        self.turn(tick)
+                    tick = self.counts(view)
+                    if tick is not None:
+                        self.raise_men(tick, view)
+                    tick = self.parts(view)
+                    if tick is not None:
+                        self.keep_together(tick)
+                    tick = self.bends(view)
+                    if tick is not None:
+                        self.lead_out(tick)
                 except NotStamped as error:
-                    self.unstamped = str(error)
+                    with self._state:
+                        self.unstamped = str(error)
                     return
                 except Exception as error:  # her brain says it and goes on without this hand
-                    self.trouble = "%s: %s" % (type(error).__name__, error)
-                    self.out, self.held, self.levies, self.calls = {}, {}, {}, {}
-                    self.stays, self.weaves = {}, {}
-                    self.somebody.clear()
+                    with self.sending:
+                        with self._state:
+                            self.trouble = "%s: %s" % (type(error).__name__, error)
+                            self.out, self.held, self.levies = {}, {}, {}
+                            self.stays, self.weaves = {}, {}
+                            self.somebody.clear()
         finally:
             self.works = False
 

@@ -55,18 +55,29 @@ DD-Berichte/SAI/belege/2026-12-26_burgring/notizen_bauregeln_des_spiels.md.
 import heapq
 import importlib.util
 import os
+import sys
 from collections import deque, namedtuple
 
 
 def _load(name):
+    key = "samurai_" + name
+    module = sys.modules.get(key)
+    if module is not None:
+        return module
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
-    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    spec = importlib.util.spec_from_file_location(key, path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[key] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(key, None)
+        raise
     return module
 
 
 ways = _load("ways")
+_MERLON_TRANS = bytes(1 if b & 0x40 else 0 for b in range(256))
 OFF, AROUND, WIDE, CELLS, SIZE = ways.OFF, ways.AROUND, ways.WIDE, ways.CELLS, ways.SIZE
 cell, tile_of, apart = ways.cell, ways.tile_of, ways.apart
 STRAIGHT = OFF[::2]
@@ -190,20 +201,59 @@ def around(cells, far):
     return {c + dy * WIDE for c in rows for dy in range(-far, far + 1)}
 
 
+class _Walk:
+    """Callable steps(cell) for people on foot, exposing link for inlined flood/path."""
+
+    __slots__ = ("_link",)
+
+    def __init__(self, link):
+        self._link = link
+
+    def __call__(self, c):
+        return [c + off for off in ways.CLOCKWISE[self._link[c]]]
+
+
 def flood(steps, starts, shut=(), most=CELLS):
     """{cell: how many steps away} of all one gets to in at most so many, the near ones first; `steps(cell)`: where one
     gets from it."""
     far = {c: 0 for c in starts if c not in shut}
     todo = deque(far)
+    pop = todo.popleft
+    push = todo.append
+    if isinstance(steps, _Walk):
+        link, look = steps._link, ways.CLOCKWISE
+        if not shut:
+            while todo:
+                c = pop()
+                n = far[c] + 1
+                if n > most:
+                    break
+                for off in look[link[c]]:
+                    other = c + off
+                    if other not in far:
+                        far[other] = n
+                        push(other)
+        else:
+            while todo:
+                c = pop()
+                n = far[c] + 1
+                if n > most:
+                    break
+                for off in look[link[c]]:
+                    other = c + off
+                    if other not in far and other not in shut:
+                        far[other] = n
+                        push(other)
+        return far
     while todo:
-        c = todo.popleft()
+        c = pop()
         n = far[c] + 1
         if n > most:
             break
         for other in steps(c):
             if other not in far and other not in shut:
                 far[other] = n
-                todo.append(other)
+                push(other)
     return far
 
 
@@ -211,8 +261,25 @@ def path(steps, starts, goals, shut=()):
     """The cells of a shortest way from one of `starts` to one of `goals`, or None."""
     came = dict.fromkeys(starts)
     todo = deque(came)
+    pop = todo.popleft
+    push = todo.append
+    if isinstance(steps, _Walk):
+        link, look = steps._link, ways.CLOCKWISE
+        while todo:
+            c = pop()
+            if c in goals:
+                found = [c]
+                while came[found[-1]] is not None:
+                    found.append(came[found[-1]])
+                return found
+            for off in look[link[c]]:
+                other = c + off
+                if other not in came and other not in shut:
+                    came[other] = c
+                    push(other)
+        return None
     while todo:
-        c = todo.popleft()
+        c = pop()
         if c in goals:
             found = [c]
             while came[found[-1]] is not None:
@@ -221,14 +288,13 @@ def path(steps, starts, goals, shut=()):
         for other in steps(c):
             if other not in came and other not in shut:
                 came[other] = c
-                todo.append(other)
+                push(other)
     return None
 
 
 def walk(m):
     """steps(cell) of people on foot."""
-    link, look = m.link, ways.CLOCKWISE
-    return lambda c: [c + off for off in look[link[c]]]
+    return _Walk(m.link)
 
 
 def odd(c):
@@ -241,7 +307,16 @@ def loose(m):
     the merlon comes later than its crenel, so one still gets onto that from a top about as high, and off it. source:
     placeWalls 0x00502F30, updateGfxLayer 0x00509180; so it is with 82 of the 421 of these in 22 saved games and with
     none of the 1,649 others (r21)"""
-    late = [c for c, lies in enumerate(m.logic) if lies & ways.MERLON and not odd(c)]
+    if sys.byteorder == "little" and ways.MERLON == 0x400000:
+        b = bytes(memoryview(m.logic).cast("B")[2::4]).translate(_MERLON_TRANS)
+        late, find = [], b.find
+        pos = find(1)
+        while pos != -1:
+            if not odd(pos):
+                late.append(pos)
+            pos = find(1, pos + 1)
+    else:
+        late = [c for c, lies in enumerate(m.logic) if lies & ways.MERLON and not odd(c)]
     if late:
         m = laid(m)
         for c in late:
@@ -957,9 +1032,70 @@ class Ring:
         and bridge once the tiles beside it are dug (2 to 12 of them at 5 of 542 castles). A tile without a mark
         (PLANNED) after its stroke the game refuses for good - some rocks the map does not show. Take it out of
         `strip`, or it comes up again and again."""
-        due, land = {c for c in self.strip if digs(m, c)}, flood(walk(m), self.home)
-        banks = [c for c in (*self.edge, *due) if c in land]
-        due &= flood(lambda c: self._water(m, c, due), banks).keys()
+        due = {c for c in self.strip if digs(m, c)}
+        if due:
+            within = getattr(self, "within", None)
+            bound = within | getattr(self, "taken", self.strip) if within is not None else None
+            link, look = m.link, ways.CLOCKWISE
+            land = set(self.home)
+            need = (set(self.edge) | due) - land
+            rem = len(need)
+            todo = deque(land)
+            escape = []
+            pop, push = todo.popleft, todo.append
+            if rem:
+                if bound is not None:
+                    while todo and rem:
+                        c = pop()
+                        for off in look[link[c]]:
+                            other = c + off
+                            if other not in land:
+                                if other in bound:
+                                    land.add(other)
+                                    if other in need:
+                                        rem -= 1
+                                        if not rem:
+                                            break
+                                    push(other)
+                                else:
+                                    escape.append(other)
+                else:
+                    while todo and rem:
+                        c = pop()
+                        for off in look[link[c]]:
+                            other = c + off
+                            if other not in land:
+                                land.add(other)
+                                if other in need:
+                                    rem -= 1
+                                    if not rem:
+                                        break
+                                push(other)
+            banks = [c for c in (*self.edge, *due) if c in land]
+            reach = due & flood(lambda c: self._water(m, c, due), banks).keys()
+            if reach != due and escape and rem:
+                for other in escape:
+                    if other not in land:
+                        land.add(other)
+                        if other in need:
+                            rem -= 1
+                            if not rem:
+                                break
+                        push(other)
+                while todo and rem:
+                    c = pop()
+                    for off in look[link[c]]:
+                        other = c + off
+                        if other not in land:
+                            land.add(other)
+                            if other in need:
+                                rem -= 1
+                                if not rem:
+                                    break
+                            push(other)
+                banks = [c for c in (*self.edge, *due) if c in land]
+                reach = due & flood(lambda c: self._water(m, c, due), banks).keys()
+            due = reach
         beside = self.gate.beside() if self.gate else set()
         for part in (due & beside, due & (beside | self.first), due):
             strokes, none = brushes(m, part, self.strip)

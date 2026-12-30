@@ -8,9 +8,34 @@ What it costs was measured in 17 matches with exactly that choice (DD-Berichte/S
 a man nobody aims at loses next to nothing, and a shooter hits three times as often from 8 tiles as from 50. Two who aim at the same
 man do not take twice as much: n of them take n^-0.4 of n times as much."""
 
-import functools
+import importlib.util
+import os
+import sys
 
-ASSASSIN, ARCHER, SLINGER = 73, 22, 72  # source: ai/brain/situation.py, the unit table
+
+def _facts():
+    """Load ai/facts.py once as singleton 'samurai_facts'."""
+    module = sys.modules.get("samurai_facts") or sys.modules.get("ai.facts")
+    if module is not None:
+        sys.modules.setdefault("samurai_facts", module)
+        return module
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "facts.py")
+    spec = importlib.util.spec_from_file_location("samurai_facts", os.path.abspath(path))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["samurai_facts"] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        if sys.modules.get("samurai_facts") is module:
+            del sys.modules["samurai_facts"]
+        raise
+    return module
+
+
+_FACTS = _facts()
+ASSASSIN, ARCHER, SLINGER = _FACTS.ASSASSIN, _FACTS.ARCHER, _FACTS.SLINGER  # source: ai/facts.py
+FIRE_THROWER = _FACTS.FIRE_THROWER  # source: ai/facts.py (reach 11 in ai/catalog/fight.json)
+FIRE_THROWER_REACH = _FACTS.RANGE[FIRE_THROWER]
 # What one shooter who aims at an assassin takes off him in a tick, by how many tiles he is away: ((up to so many, health)). source:
 # feuer_je_ziel_fit.txt
 RATES = {
@@ -35,13 +60,39 @@ HAND, MORE = (
 FREE = 1.5  # source: the same - whom nobody aims at wins up to so many times the lowest score
 
 
-@functools.lru_cache(
-    maxsize=None
-)  # a few kinds and tiles, asked for a hundred thousand times when a storm is reckoned
 def rate(kind, far):
     """The health this shooter takes off a man in a tick when he aims at him from so many tiles."""
-    steps = RATES[SLINGER if kind == SLINGER else ARCHER]
-    return HARDER.get(kind, 1.0) * next((health for most, health in steps if far <= most), 0.0)
+    if kind == 72:
+        if far <= 8:
+            return 6.78
+        if far <= 14:
+            return 6.19
+        if far <= 22:
+            return 5.6
+        return 0.0
+    if kind == 76:
+        if far > FIRE_THROWER_REACH:
+            return 0.0
+        return 17.6 * 8.98 if far <= 8 else 17.6 * 8.21
+    if far <= 20:
+        base = 8.98 if far <= 8 else (8.21 if far <= 14 else 6.50)
+    elif far <= 36:
+        base = 4.79 if far <= 28 else 4.47
+    elif far <= 44:
+        base = 3.44
+    elif far <= 54:
+        base = 2.55
+    else:
+        return 0.0
+    if kind == 22:
+        return base
+    if kind == 70:
+        return 1.43 * base
+    if kind == 23:
+        return 1.33 * base
+    if kind == 74:
+        return 1.67 * base
+    return HARDER.get(kind, 1.0) * base
 
 
 def alone(sees, men):

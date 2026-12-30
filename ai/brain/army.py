@@ -82,15 +82,25 @@ import importlib.util
 import math
 import os
 import statistics
+import sys
 import typing
 
 
 def _beside(name):
     """A module that lies beside this file, loaded by its path as her starter loads this one."""
+    key = "samurai_" + name
+    module = sys.modules.get(key)
+    if module is not None:
+        return module
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
-    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    spec = importlib.util.spec_from_file_location(key, path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[key] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(key, None)
+        raise
     return module
 
 
@@ -593,6 +603,20 @@ def hunted(s):
     return (at[0], enemy, at[1]) if at and enemy else None
 
 
+class _Goal(tuple):
+    """Goal tuple for Press: 4-tuple for normal units, 5-tuple with own_lord=True for her own lord."""
+
+    __slots__ = ()
+
+    def __new__(cls, verb, aim, past, to, own_lord=False):
+        values = (verb, aim, past, to, True) if own_lord else (verb, aim, past, to)
+        return super().__new__(cls, values)
+
+    @property
+    def own_lord(self):
+        return len(self) > 4 and bool(self[4])
+
+
 class Council:
     """What each of her fighters was last told, and who is out. decide() gives the new orders for a picture; each order
     carries the "mode" of the thing it belongs to, and `mode` names the most urgent of them. `learnt`: what the storms of
@@ -634,6 +658,7 @@ class Council:
         # man of hers who is led home around what would hit him -> (the tile he was sent to, the tiles of his way, those on which he turns) (_lead_home)
         self.led = {}
         self.lord_out = False  # whether her lord has been sent down from his keep (_lord)
+        self.lord_nr = None  # unit number of her own lord when sent to fight (_lord)
         self.trouble = []  # what went wrong in a part of her army at this picture: [(which part, what)] (_part)
 
     def _part(self, name, decide, s):
@@ -759,13 +784,16 @@ class Council:
 
             foe = min(foes, key=first)
             self.lord_out = True
+            self.lord_nr = nr
             order = self._order(s, "defend", "attack", foe, "lord_fights", there[foe]["owner"])
             return [([nr], dict(order, lord=True))]
         away = distance(at, home)
         if away > LORD_AT_HOME or (self.lord_out and away > KEEP_TILES):
+            self.lord_nr = None
             order = self._order(s, "guard", "guard", home, "lord_returns", s["me"])
             return [([nr], dict(order, first=True))]  # like a click: only that takes him out of a fight
         self.lord_out = False
+        self.lord_nr = None
         self.given.pop(nr, None)
         return []
 
@@ -933,13 +961,19 @@ class Council:
         behind the enemy's men; who defends her keep fights whom he meets, and goes on when that one has fallen. Who runs to a
         lord has only been told where that one stands: her quick hand tells him in time that he is to strike."""
         found = {
-            nr: (verb, aim, verb != "attack" or nr in self.strikes.out, None)
+            nr: _Goal(
+                verb,
+                aim,
+                verb != "attack" or nr in self.strikes.out,
+                None,
+                own_lord=(self.lord_out and nr == self.lord_nr and verb == "attack"),
+            )
             for nr, (verb, aim) in self.given.items()
             if AIM[verb] in ("target", "building")
         }
         for nr, tile in self.strikes.charges.items():
             if self.given.get(nr) == ("move", tile):
-                found[nr] = "attack", self.strikes.goal[nr][1], True, tile
+                found[nr] = _Goal("attack", self.strikes.goal[nr][1], True, tile)
         return found
 
     def stays(self):

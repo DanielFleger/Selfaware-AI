@@ -40,15 +40,25 @@ Nothing here talks to the game. strike.py asks here and leads them, run.py says 
 import importlib.util
 import math
 import os
+import sys
 import typing
 
 
 def _beside(name):
     """A module that lies beside this file, loaded by its path as her starter loads this one."""
+    key = "samurai_" + name
+    module = sys.modules.get(key)
+    if module is not None:
+        return module
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
-    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    spec = importlib.util.spec_from_file_location(key, path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[key] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(key, None)
+        raise
     return module
 
 
@@ -369,23 +379,32 @@ def gatherings(scene, trees, lord, end=None, men=1):
     his soldiers in the 800 ticks before loses eight times as much where he waits, 28 to 30 tiles from them, as who was not
     (warten_nach_naehe.txt, wartende_53.txt and sturm_55_wolf.txt in belege/2026-12-26_raubzug)."""
     go = scene.to_go(end) if end else scene.to_go(lord, climbs=True, far=FAR)
-    near = [(go.costs[cell], cell) for cell, done in enumerate(go.done) if done == 1]
+    if getattr(go, "order", None) is not None:
+        cells = go.order
+    else:
+        cells = [
+            cell
+            for _, cell in sorted((go.costs[cell], cell) for cell, done in enumerate(go.done) if done == 1)
+        ]
+    go_costs, go_before = go.costs, go.before
     ahead, found, most = {}, [], math.inf
-    for far, cell in sorted(near):
+    for cell in cells:
+        far = go_costs[cell]
         if far > most:
             break
-        to, tile = go.before[cell], ways.tile_of(cell)
+        to = go_before[cell]
         if to is None:
             ahead[cell] = 0.0
             continue
-        harm, steps = scene.harm(tile), far - go.costs[to]
+        tile = ways.tile_of(cell)
+        harm, steps = scene._harm(cell), far - go_costs[to]
         hangs = steps > 1 and apart(ways.tile_of(to), lord) <= HANGS
         tick = HURRY + harm / men
         ahead[cell] = math.inf if hangs else ahead[to] + steps * assassin.PACE * tick
-        good = scene.hidden(tile) and not harm and not scene.who[cell]
-        if good and ahead[cell] < math.inf and all(tree.done[cell] == 1 for tree in trees):
-            found.append((max(tree.costs[cell] for tree in trees) + ahead[cell], far, tile))
-            most = min(most, far + BEYOND)
+        if not scene.level[cell] and not harm and not scene.who[cell] and ahead[cell] < math.inf:
+            if all(tree.done[cell] == 1 for tree in trees):
+                found.append((max(tree.costs[cell] for tree in trees) + ahead[cell], far, tile))
+                most = min(most, far + BEYOND)
     least = min(found, default=(0.0,))[0] + SAME * assassin.PACE * HURRY
     found.sort(key=lambda one: (max(one[0], least), one[1], one[2]))
     return [tile for _, _, tile in found]
@@ -425,10 +444,11 @@ class Aims:
     """What there is to have, reckoned at one picture (army.py says what is in it); and what she has learnt."""
 
     def __init__(self, learnt=None):
-        # her own storms: so many times the losses she had reckoned. The list itself: her other places learn into it, too
+        # her own storms: so many times the losses she had reckoned; caller's list is kept when given so her seats learn together
         self.learnt = [] if learnt is None else learnt
         self.ways = {}  # enemy -> (tick, where his lord stood, the Way from her keep or None)
         self.over = {}  # enemy -> the meeting tile that Way leads over, None without one
+        self._ways_rev = {}  # enemy -> (road_uid, road_rev) when self.ways[enemy] was cached
         # enemy -> [(tick, how many who fight hand to hand, how many shooters)] stood at his castle: all she has seen in the last
         # WATCHED ticks, and what she saw before that last
         self.looks = {}
@@ -442,6 +462,7 @@ class Aims:
         # enemy -> [how many times slaves of hers have set about opening his castle, how many times it was open then] (opens)
         self.lanes = {}
         self.scenes = None, {}  # a scene, and what she has looked up in it (once)
+        self._scenes_rev = None
         self.took = {}  # (enemy, which case of luck) -> how many men his lord took when she reckoned it last (needs)
         # enemy -> [(how many men, the ticks from her keep until it is over, how likely he falls, how many of them that costs)] of
         # the storms at his lord she has reckoned last: what it takes to begin anew (strike.Strikes._anew)
@@ -496,28 +517,41 @@ class Aims:
         if lord is None:
             return None
         home, meets = start == tuple(s["home"]), None if opening else self.meetings.get(enemy)
-        kept = self.ways.get(enemy) if home and self.over.get(enemy) == meets else None
+        scene = s["scene"]() if "scene" in s and s["scene"] is not None else None
+        road = getattr(scene, "map", None)
+        rev = (getattr(road, "_uid", id(road)), getattr(road, "_rev", 0)) if road is not None else None
+        rev_ok = enemy not in self._ways_rev or rev is None or self._ways_rev[enemy] == rev
+        kept = self.ways.get(enemy) if home and self.over.get(enemy) == meets and rev_ok else None
         if kept and 0 <= tick - kept[0] < PLANS and apart(lord, kept[1]) <= MOVED:
             return kept[2]
 
         fills = home and s.get("fills")
 
         def look():
-            scene = s["scene"]()
-            entry = self.way_in(scene, meets, lord) if meets else None
-            there = self._to(scene, start, meets) if entry else None
+            sc = scene if scene is not None else s["scene"]()
+            entry = self.way_in(sc, meets, lord) if meets else None
+            there = self._to(sc, start, meets) if entry else None
             if there:
                 return Way(there, entry)
-            foot = scene.march(start, scene.strikes_at(lord), s["keeps"][enemy], walls=False)
+            foot = sc.march(start, sc.strikes_at(lord), s["keeps"][enemy], walls=False)
             # his walls are all around him: the way over the first of them on the shortest way only where none is better
-            over = None if foot or opening else self.gathered(scene, start, lord)
+            over = None if foot or opening else self.gathered(sc, start, lord)
             return over or self.marched(s, enemy, start, opening, fills, foot)
 
         # several of her questions in one look begin where a squad stands (strike.py)
         key = "way", enemy, start, fills, meets
-        found = look() if opening else self.once(s["scene"](), key, look)
+        sc_for_once = scene if scene is not None else s["scene"]()
+        found = look() if opening else self.once(sc_for_once, key, look)
         if home:
             self.ways[enemy], self.over[enemy] = (tick, lord, found), meets
+            road_after = getattr(sc_for_once, "map", None)
+            if road_after is not None:
+                self._ways_rev[enemy] = (
+                    getattr(road_after, "_uid", id(road_after)),
+                    getattr(road_after, "_rev", 0),
+                )
+            else:
+                self._ways_rev.pop(enemy, None)
         return found
 
     def _from(self, scene, start):
@@ -554,33 +588,72 @@ class Aims:
         if not ends:
             return []
         go = scene.to_go(min(ends, key=lambda tile: (tree.cost(tile), tile)))
-        near = sorted((go.costs[cell], cell) for cell, done in enumerate(go.done) if done == 1)
-        there = sorted((tree.costs[cell], cell) for _, cell in near if tree.done[cell] == 1)
+        if getattr(go, "order", None) is not None:
+            near_cells = go.order
+        else:
+            near_cells = [
+                cell
+                for _, cell in sorted(
+                    (go.costs[cell], cell) for cell, done in enumerate(go.done) if done == 1
+                )
+            ]
+        go_done, tree_done = go.done, tree.done
+        if getattr(tree, "_topo", None) is not None:
+            there_cells = [cell for cell in tree._topo if go_done[cell] == 1]
+        else:
+            there_cells = [
+                cell
+                for _, cell in sorted(
+                    (tree.costs[cell], cell) for cell in near_cells if tree_done[cell] == 1
+                )
+            ]
+        near_set = set(near_cells)
         his = [tile for nr, tile in s["hostile"].items() if s["hostile_kinds"].get(nr) != LORD]
         shut, found = [self.narrows(scene, way, lord, his) for way in known], []
+        go_costs, go_before = go.costs, go.before
+        tree_costs, tree_before = tree.costs, tree.before
+        step_cost = assassin.PACE * HURRY
+        candidates = sorted(
+            (tree_costs[cell] + go_costs[cell] * step_cost, go_costs[cell], tile, cell)
+            for cell in near_cells
+            if tree_done[cell] == 1
+            and not scene.level[cell]
+            and apart(tile := ways.tile_of(cell), lord) > 2 * GAP
+            and not scene._harm(cell)
+        )
+        wide, size = ways.WIDE, ways.SIZE
+        closed_mask = bytearray(ways.CELLS)
+        stamped = 0
+
+        def stamp_box(at):
+            ax, ay = at
+            x0, x1 = max(0, ax - GAP), min(size - 1, ax + GAP)
+            y0, y1 = max(0, ay - GAP), min(size - 1, ay + GAP)
+            for y in range(y0, y1 + 1):
+                base = (y + 2) * wide + 2
+                for c in range(base + x0, base + x1 + 1):
+                    if c in near_set:
+                        closed_mask[c] = 1
+
         while len(found) < TRIES and all(shut):
-            closed = {
-                cell for _, cell in near if any(apart(ways.tile_of(cell), at) <= GAP for at in shut)
-            }
+            while stamped < len(shut):
+                stamp_box(shut[stamped])
+                stamped += 1
             # whose way to there or on to his lord leads through one of these
-            barred_in, barred_to = set(closed), set(closed)
-            for cells, before, barred in (
-                (near, go.before, barred_in),
-                (there, tree.before, barred_to),
-            ):
-                for _, cell in cells:  # from the start of these ways on, so the tile before each one is known
-                    if before[cell] in barred:
-                        barred.add(cell)
-            ways_in = [
-                (tree.costs[cell] + far * assassin.PACE * HURRY, far, ways.tile_of(cell))
-                for far, cell in near
-                if tree.done[cell] == 1 and cell not in barred_in and cell not in barred_to
-            ]
+            barred_in, barred_to = closed_mask[:], closed_mask[:]
+            for cell in near_cells:
+                prev = go_before[cell]
+                if prev is not None and barred_in[prev]:
+                    barred_in[cell] = 1
+            for cell in there_cells:
+                prev = tree_before[cell]
+                if prev is not None and barred_to[prev]:
+                    barred_to[cell] = 1
             tile = next(
                 (
-                    tile
-                    for _, _, tile in sorted(ways_in)
-                    if apart(tile, lord) > 2 * GAP and scene.hidden(tile) and not scene.harm(tile)
+                    cand_tile
+                    for _, _, cand_tile, cell in candidates
+                    if not barred_in[cell] and not barred_to[cell]
                 ),
                 None,
             )
@@ -726,8 +799,11 @@ class Aims:
 
     def once(self, scene, key, look):
         """What look() finds in this scene: looked up once, as long as the scene is the same. `key`: what is asked."""
-        if self.scenes[0] is not scene:
+        road = getattr(scene, "map", None)
+        rev = (getattr(road, "_uid", id(road)), getattr(road, "_rev", 0)) if road is not None else None
+        if self.scenes[0] is not scene or self._scenes_rev != rev:
             self.scenes = scene, {}
+            self._scenes_rev = rev
         if key not in self.scenes[1]:
             self.scenes[1][key] = look()
         return self.scenes[1][key]

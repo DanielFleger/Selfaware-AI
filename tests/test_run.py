@@ -8040,8 +8040,9 @@ def test_with_no_part_of_her_stockpile_free_she_buys_no_ale_and_builds_another_b
     line = [text for text in said if "baut Lagerplatz" in text][0]
     assert "Zweck: Platz im Lager" in line
     # the search began a block's side beyond the part of her stockpile nearest to where her next woodcutter goes
+    # (from depot (138, 270), tree (300, 200) is Chebyshev distance 162 < 170 to (100, 100), so east/NE of PILE)
     search = [s for s in bridge.searches() if s["mapper"] == STOCKPILE][-1]
-    assert (search["x"], search["y"]) in [(133, 265), (133, 268), (133, 270), (136, 265)]
+    assert (search["x"], search["y"]) in [(146, 265), (146, 268), (146, 270), (143, 265)]
 
 
 def test_another_block_is_looked_for_only_where_it_can_touch_one_of_hers(monkeypatch):

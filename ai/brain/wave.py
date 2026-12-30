@@ -94,12 +94,13 @@ class Offer:
         ]
 
 
-def played(offers, count, lead, steps, hits, health, gold):
+def played(offers, count, lead, steps, hits, health, gold, fire=None):
     """(what a wave brings, in gold; the health it costs): the houses that fall - each as surely as its men are still alive
     then - less what that health is worth. `count`: {house: men at it}; `gold`: what a unit of health is worth."""
-    fire = Fire(
-        hits, [line for nr, men in count.items() for line in offers[nr].lines(men, lead, steps)]
-    )
+    if fire is None:
+        fire = Fire(
+            hits, [line for nr, men in count.items() for line in offers[nr].lines(men, lead, steps)]
+        )
     lost, alive = 0.0, []
     for takes in fire.steps():
         lost = min(health, lost + takes)
@@ -133,9 +134,11 @@ def plan(offers, men, health, hits, steps, gold, least=2):
     for far in sorted({math.ceil(offer.far[0] / STRETCH) for offer in offers.values()}):
         near = {nr: offer for nr, offer in offers.items() if offer.far[0] <= far * STRETCH}
         for count, (brings, lost) in _waves(near, men, health, hits, steps, gold, least):
-            if brings > 0 and brings / lasts(near, count, steps) > most:
+            if brings > 0:
                 ticks = lasts(near, count, steps)
-                best, most = (count, brings, lost, ticks), brings / ticks
+                rate = brings / ticks
+                if rate > most:
+                    best, most = (count, brings, lost, ticks), rate
     return best
 
 
@@ -173,7 +176,7 @@ def _waves(offers, men, health, hits, steps, gold, least):
                 break
             count[new[1]] = 1
             fire.add(alone[new[1]])
-        yield dict(count), played(offers, count, lead, steps, hits, health, gold)
+        yield dict(count), played(offers, count, lead, steps, hits, health, gold, fire)
 
 
 def _longest(offers, count, least):

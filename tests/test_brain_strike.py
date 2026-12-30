@@ -4757,7 +4757,9 @@ def test_what_lies_on_their_way_in_is_read_at_every_look_and_the_whole_castle_wh
     )
     assert down[0] < down[1]
     press.shut = True
-    assert strikes.ground == [[(at - strike.CASTLE, at + strike.CASTLE) for at in press.entry[-1]]]
+    assert strikes.ground == [
+        [(at - strike.CASTLE_GROUND, at + strike.CASTLE_GROUND) for at in press.entry[-1]]
+    ]
 
 
 def test_when_the_first_of_them_is_seen_the_others_do_not_go_in_from_far_away():
