@@ -474,6 +474,13 @@ RECRUITS = {  # her lines name them in German; the numbers are the game's unit t
     army.SLAVE: "Sklaven",
     army.ASSASSIN: "Meuchelmörder",
     siege.facts.HORSE_ARCHER: "berittene Bogenschützen",
+    siege.facts.ARCHER: "europäische Bogenschützen",
+    siege.facts.CROSSBOWMAN: "Armbrustschützen",
+    siege.facts.SPEARMAN: "Speerträger",
+    siege.facts.PIKEMAN: "Pikenier",
+    siege.facts.MACEMAN: "Streitkolbenkämpfer",
+    siege.facts.SWORDSMAN: "europäische Schwertkämpfer",
+    siege.facts.KNIGHT: "Ritter",
 }
 FOES = {  # what one enemy fighter is called in her lines
     22: "Bogenschütze",
