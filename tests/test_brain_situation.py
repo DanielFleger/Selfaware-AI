@@ -455,3 +455,16 @@ def test_fighters_of_an_ally_at_an_enemys_keep_are_counted_there():
     ]
     assert read(units)["allies_at"] == {3: 2, 4: 0}
     assert read()["allies_at"] == {3: 0, 4: 0} and read(None)["allies_at"] == {3: 0, 4: 0}
+
+
+def test_of_every_lord_she_knows_what_he_has_left_and_of_nobody_else_who_is_not_hers():
+    # ai/catalog/fairness.json F12
+    lord = situation.LORD
+    rows = [
+        [3, HERS, lord, 134, 277, 1, 134, 277, 900],
+        [4, 4, lord, 344, 218, 1, 344, 218, 500],
+        [5, 4, MONK, 345, 218, 1, 345, 218, 400],
+    ]
+    seen = {u["nr"]: u for u in situation.units_seen(table_of(rows), HERS)}
+    assert (seen[3]["health"], seen[4]["health"]) == (900, 500) and "health" not in seen[5]
+    assert "idle" in seen[3] and "idle" not in seen[4]

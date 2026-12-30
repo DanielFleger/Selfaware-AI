@@ -238,6 +238,8 @@ PURPOSES = (  # what a recruit, a building or an order for her castle is for (Da
 REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS, where each is explained
     "guard_home",
     "guards_lord",
+    "lord_fights",
+    "lord_returns",
     "gather_for_strike",
     "watches_farms",
     "covers_strike",

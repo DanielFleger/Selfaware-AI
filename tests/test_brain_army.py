@@ -754,6 +754,10 @@ def every_kind_of_order():
         for order in council.decide(s):
             assert council.mode in army.MODES
             yield order
+    # her lord goes down himself and comes back
+    council = army.Council()
+    for s in (her_lord([his_lord()], his=1), her_lord(at=off(HOME, army.KEEP_TILES + 1))):
+        yield from council.decide(s)
     # her assassins at home: they wait for more of them
     council = army.Council()
     council.strikes.plan, council.strikes.planned = lambda _s: WAITS, (EARLY, frozenset(), WAITS)
@@ -3400,3 +3404,83 @@ def test_who_is_led_home_hears_no_other_order_until_he_is_there():
     there = dict(aside, positions={**seen["positions"], 777: council.given[777][1]})
     council.decide(dict(there, tick=aside["tick"] + 40))
     assert council.weaves() == {}
+
+
+# --- her own lord fights ---
+
+WHOLE = army.FIGHT["health"][LORD]
+
+
+def his_lord(tiles=3):
+    return unit(LORD_NR, NEAREST, LORD, off(HOME, tiles))
+
+
+def her_lord(others=(), health=WHOLE, at=HOME, his=WHOLE, melee=(), **more):
+    """What she sees with her own lord and what he and the lord of place 3 have left."""
+    seen = picture(melee, others=others, **more)
+    lord = dict(unit(1, HERS, LORD, at), health=health)
+    return dict(seen, lord_unit=lord, lords_health={HERS: health, NEAREST: his})
+
+
+def of_her_lord(orders):
+    return [(o["verb"], o["because"]["reason"]) for o in orders if o["units"] == [1]]
+
+
+FIGHTS, RETURNS = ("attack", "lord_fights"), ("guard", "lord_returns")
+
+
+def test_her_lord_goes_himself_at_a_lord_at_her_keep_who_is_nearly_beaten():
+    council = army.Council()
+    orders = council.decide(her_lord([his_lord()], his=WHOLE / 10))
+    assert of_her_lord(orders) == [FIGHTS]
+    [order] = [o for o in orders if o["units"] == [1]]
+    assert (order["target"], order["because"]["place"], order["lord"]) == (LORD_NR, NEAREST, True)
+    # once, as every order
+    assert of_her_lord(council.decide(her_lord([his_lord()], his=WHOLE / 10))) == []
+
+
+def test_her_lord_stays_when_he_would_keep_less_than_half_of_his_health_in_a_bad_case():
+    # a lord with half of his health would leave him half of his own as reckoned, but not when it goes badly
+    assert of_her_lord(army.Council().decide(her_lord([his_lord()], his=WHOLE / 2))) == []
+    # neither does he go when he is hurt himself already, nor when more stand there than he beats
+    hurt = her_lord([his_lord()], health=WHOLE / 2, his=WHOLE / 10)
+    assert of_her_lord(army.Council().decide(hurt)) == []
+    many = [his_lord()] + [raider(700 + n, tiles=4, kind=75) for n in range(3)]
+    assert of_her_lord(army.Council().decide(her_lord(many, his=WHOLE / 10))) == []
+
+
+def test_what_a_lord_has_left_whom_nobody_has_read_counts_as_all_of_it():
+    seen = her_lord([his_lord()], his=WHOLE / 10)
+    assert of_her_lord(army.Council().decide(dict(seen, lords_health={}))) == []
+
+
+def test_her_lord_goes_at_the_slaves_nobody_else_goes_at_and_leaves_them_to_her_men():
+    slaves = [raider(700 + n, kind=SLAVE) for n in range(3)]
+    assert of_her_lord(army.Council().decide(her_lord(slaves))) == [FIGHTS]
+    council = army.Council()
+    orders = council.decide(her_lord(slaves, melee=MEN))
+    taken = {o["target"] for o in orders if o["verb"] == "attack" and o["units"] != [1]}
+    theirs = [o for o in orders if o["units"] == [1]]
+    assert taken and not {o["target"] for o in theirs} & taken
+
+
+def test_her_lord_goes_back_when_it_tips_and_when_nobody_is_left():
+    down = off(HOME, army.KEEP_TILES + 1)
+    for later in (
+        her_lord([his_lord()], health=WHOLE / 2, at=down, his=WHOLE / 10),
+        her_lord(at=down),
+    ):
+        council = army.Council()
+        council.decide(her_lord([his_lord()], his=WHOLE / 10))
+        orders = council.decide(later)
+        assert of_her_lord(orders) == [RETURNS]
+        [back] = [o for o in orders if o["units"] == [1]]
+        assert back["at"] == HOME and back["first"]  # as a click, which takes him out of a fight
+        assert of_her_lord(council.decide(later)) == []
+        # at home he hears nothing more, and the next time he goes again
+        assert of_her_lord(council.decide(her_lord())) == []
+        assert of_her_lord(council.decide(her_lord([his_lord()], his=WHOLE / 10))) == [FIGHTS]
+
+
+def test_her_lord_does_not_go_to_other_castles():
+    assert of_her_lord(army.Council().decide(her_lord([THE_LORD], his=1))) == []

@@ -39,6 +39,8 @@ def _beside(name):
 
 volley = _beside("volley")
 
+LORD_PACE = 24  # source: the game's code, UpdateLord US_MOVE_TO_DESTINATION: movementSpeed 2, so 3 ticks for each of 8 parts of a tile
+
 STEP = 10  # source: own choice SAI 25.12.2026 - so many game ticks are reckoned in one go; it changes how fine the
 # reckoning is, not what the game does
 MOST = 500  # source: own choice SAI 25.12.2026 - the most units of one kind the reckoning asks about; no castle of
@@ -141,7 +143,31 @@ def _closer(far, sides, fronts, table):
     return max(min(longest), far - STEP * speed(sides[longest.index(min(longest))]))
 
 
+def lord_left(health, his, table, far=None, lords=()):
+    """The health a lord who has so much of it has left when he goes at these ({kind: number}) alone and all of them have fallen; 0 when he
+    falls first, or when they do not all fall. `lords`: what each of the lords among them has left."""
+    most = max((table["health"][LORD], health, *lords))  # one lord counts as one, however much health he was given
+    walks = dict(
+        table,
+        health={**table["health"], LORD: most},
+        pace={**table["pace"], LORD: LORD_PACE},
+    )
+    wounded = {LORD: health}, ({LORD: sum(lords)} if lords else {})
+    mine, theirs = _played({LORD: 1}, his, walks, far, wounded)
+    return 0.0 if any(points > 0 for points in theirs.values()) else max(0.0, mine[LORD])
+
+
 def _fight(mine, his, table, apart=None):
+    health = table["health"]
+    return tuple(
+        {kind: math.ceil(points / health[kind]) for kind, points in pool.items() if points > 0}
+        for pool in _played(mine, his, table, apart)
+    )
+
+
+def _played(mine, his, table, apart=None, wounded=({}, {})):
+    """The health each kind of the two sides has left at the end: ({kind: health}, {kind: health}). `wounded`: what the kinds of a side
+    have at the beginning, where that is not all of it."""
     health, melee, shots = table["health"], table["melee"], table.get("shots", {})
     pools = [
         {
@@ -149,7 +175,8 @@ def _fight(mine, his, table, apart=None):
             for kind, number in side.items()
             if number > 0 and kind in health
         }
-        for side in (mine, his)
+        | {kind: points for kind, points in hurt.items() if side.get(kind)}
+        for side, hurt in zip((mine, his), wounded, strict=True)
     ]
 
     def standing(pool):
@@ -195,7 +222,7 @@ def _fight(mine, his, table, apart=None):
                 pool[kind] -= STEP * points
         if far > 0:
             far = _closer(far, sides, fronts, table)
-    return standing(pools[0]), standing(pools[1])
+    return pools
 
 
 def wins(mine, his, table, far=None):

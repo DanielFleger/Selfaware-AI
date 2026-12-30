@@ -228,6 +228,8 @@ def units_seen(table, me=None):
             peasant = unit["type"] == PEASANT
             unit["waits"] = peasant and state in AT_THE_FIRE
             unit["busy"] = peasant and state not in AT_THE_FIRE + AT_THE_KEEP
+        if own and unit["type"] == LORD:
+            unit["health"] = row[own[3]]  # of any lord: whoever points at him sees it (ai/catalog/fairness.json F12)
         seen.append(unit)
     return seen
 
@@ -361,6 +363,11 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
         "own_lord": next(
             ((spot(u), u["health"]) for u in own if u["type"] == LORD and "health" in u), None
         ),
+        # the same with everything its owner sees of him, and what every lord on the map has left
+        "lord_unit": next((u for u in own if u["type"] == LORD and "health" in u), None),
+        "lords_health": {
+            u["owner"]: u["health"] for u in units or () if u["type"] == LORD and "health" in u
+        },
         "keeps": {place: tile for place, tile in keeps.items() if place not in beaten},
         "gold": goods[GOLD],
         "wood": goods[WOOD],

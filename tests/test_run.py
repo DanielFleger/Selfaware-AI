@@ -5656,6 +5656,39 @@ def test_she_says_once_a_match_what_her_lookouts_are_for():
     ]
 
 
+def test_she_says_once_that_her_lord_goes_down_and_once_that_he_comes_back():
+    p, said, notes, bridge, world, locked = seated()
+    whole = run.army.FIGHT["health"][run.army.LORD]
+    picture = {"lord_unit": {"health": whole * 3 / 4}}
+    down, back = ({"because": {"reason": r, "place": 3}} for r in ("lord_fights", "lord_returns"))
+    said.clear()
+    for tick, order in ((5000, down), (5010, down), (5200, back)):
+        p.lord_goes(tick, order, picture)
+    assert said == [
+        "Takt 5000: Ihr Lord geht selbst hinunter gegen die Kämpfer von Platz 3 an ihrer Burg. Er hat 75 Prozent seines "
+        "Lebens. Nach ihrer Rechnung behält er mindestens die Hälfte, auch wenn es schlecht läuft.",
+        "Takt 5200: Ihr Lord geht zurück auf den Bergfried. Er hat noch 75 Prozent seines Lebens.",
+    ]
+
+
+def test_her_lord_goes_with_the_word_for_the_lock_and_comes_back_like_a_click(monkeypatch):
+    p, said, notes, bridge, world, locked = seated()
+    given = []
+
+    def order(orders):
+        given.extend(orders)
+        return [run.hands.Told("queued", (5, 6), 1) for _ in orders]
+
+    monkeypatch.setattr(p.hands, "order", order)
+    base = {"units": [7], "mode": "defend"}
+    down = dict(base, verb="attack", target=11, lord=True)
+    down["because"] = {"reason": "lord_fights", "place": 3}
+    back = dict(base, verb="guard", at=(5, 6), first=True)
+    back["because"] = {"reason": "lord_returns", "place": 2}
+    p.hand_on(5000, [down, back], {7: (9, 9)})
+    assert given == [([7], "lord", 11), ([7], "first", (5, 6))]
+
+
 def test_what_her_lookouts_need_to_know_is_in_her_picture():
     p, said, notes, bridge, world, locked = seated()
     p.step(scene(3, world, monks(6), buildings=HIS_POST))

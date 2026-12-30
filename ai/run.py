@@ -148,6 +148,23 @@ HER_COMPUTER = (
 )  # source: measured 24.12.2026 - the Rat read aiType 2 and computer player (currentAI) 1; hers by the same rule
 # what an order for her units goes at, for hands.order; the verbs not named here are walks to a tile
 WHAT = {"attack": "unit", "burn": "building", "raze": "building", "dig": "dig", "fill": "fill"}
+# the parts of her council in which something may go wrong (army.Council._part)
+PARTS = {
+    "strike": "Schlag",
+    "raid": "Raubzug",
+    "moat": "Graben",
+    "way home": "Heimweg",
+    "lord": "Lord",
+}
+LORD_LINES = {
+    "lord_fights": (
+        "Takt %(tick)d: Ihr Lord geht selbst hinunter gegen die Kämpfer von Platz %(place)d an ihrer Burg. Er hat %(health)d "
+        "Prozent seines Lebens. Nach ihrer Rechnung behält er mindestens die Hälfte, auch wenn es schlecht läuft."
+    ),
+    "lord_returns": (
+        "Takt %(tick)d: Ihr Lord geht zurück auf den Bergfried. Er hat noch %(health)d Prozent seines Lebens."
+    ),
+}
 # why her men leave a storm before it is over (strike.Press.why)
 BREAKS_OFF = {
     None: "Weiterzugehen kostet mehr, als es bringt.",
@@ -717,6 +734,7 @@ class Player:
         # building) -; what her council played first of all at her last view; the tick of her last line about her guard
         self.council = army.Council(self.learnt)
         self.said_of, self.top, self.guard_said = {}, None, None
+        self.lord_line = None  # what she said last about her own lord (lord_goes)
         self.mustered = (
             0  # the recruits she asked for at this view: their peasants are no workplace's
         )
@@ -3449,7 +3467,7 @@ class Player:
                 self.failed[part] = what
                 self.say(
                     "Takt %d: Ihr %s ging nicht (%s). Alle anderen bekommen ihre Befehle weiter."
-                    % (tick, {"strike": "Schlag", "raid": "Raubzug", "moat": "Graben"}[part], what)
+                    % (tick, PARTS[part], what)
                 )
         at_home = [
             order
@@ -3469,7 +3487,10 @@ class Player:
         if orders:  # a view without an order tells nothing: before her first fighters there is nothing to say
             self.top = self.council.mode
         for order in orders:
-            self.announce(tick, order, picture, back_on_guard)
+            if order["because"]["reason"] in LORD_LINES:
+                self.lord_goes(tick, order, picture)
+            else:
+                self.announce(tick, order, picture, back_on_guard)
         self.hand_on(tick, orders, picture["positions"])
         self.press_on(tick)
 
@@ -4098,6 +4119,15 @@ class Player:
             FOES.get(picture["hostile_kinds"].get(order["target"]), "Kämpfer"),
         )
 
+    def lord_goes(self, tick, order, picture):
+        """Her line for what her own lord does (army.Council._lord): once for each going out, not for every enemy he goes at."""
+        reason, place = order["because"]["reason"], order["because"]["place"]
+        if self.lord_line == reason:
+            return
+        self.lord_line = reason
+        health = round(100 * picture["lord_unit"]["health"] / army.FIGHT["health"][army.LORD])
+        self.say(LORD_LINES[reason] % {"tick": tick, "place": place, "health": health})
+
     def hand_on(self, tick, orders, positions):
         """The orders of her council to the game, all in one go (hands.order), and into the record with what became of each. An
         order the game takes no tile for is taken back from the council, so that it comes again - but the game is asked
@@ -4116,6 +4146,8 @@ class Player:
             )
             # among his walls whoever walks stops first (hands.order). Not on a way over them: he climbs either way, and would
             # stand in sight of who guards them
+            if order.get("lord"):
+                what = "lord"
             at_him = verb == "attack" and order["because"]["reason"] == "strike_lord"
             if at_him and not climb.issuperset(units):
                 what = "storm"

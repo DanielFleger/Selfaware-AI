@@ -3,6 +3,8 @@
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 PATH = Path(__file__).resolve().parent.parent / "ai" / "brain" / "battle.py"
 spec = importlib.util.spec_from_file_location("samurai_battle", PATH)
 battle = importlib.util.module_from_spec(spec)
@@ -123,3 +125,26 @@ def test_a_lord_falls_or_not_whoever_else_is_left():
     assert battle.falls({LORD: 1}, {SWORD: 30}, T)
     # and he is no shield for his archers
     assert not battle.falls({LORD: 1, ARCHER: 60}, {SWORD: 12}, T)
+
+
+def test_what_a_lord_has_left_after_a_fight_alone():
+    whole = T["health"][LORD]
+    # two lords wear each other out at the same pace: he loses what the other one had
+    assert battle.lord_left(whole, {LORD: 1}, T, lords=[whole / 4]) == pytest.approx(
+        whole * 3 / 4, rel=0.01
+    )
+    # hurt himself, he has so much less at the end
+    assert battle.lord_left(whole / 2, {LORD: 1}, T, lords=[whole / 4]) == pytest.approx(
+        whole / 4, rel=0.02
+    )
+    # who falls first has nothing left, and one of whom nothing is known has all of it
+    assert battle.lord_left(whole / 4, {LORD: 1}, T, lords=[whole / 2]) == 0
+    assert battle.lord_left(whole / 2, {LORD: 1}, T) == 0
+    # more health than the table knows is no second lord
+    assert battle.lord_left(whole * 2, {SLAVE: 3}, T) < whole * 2
+
+
+def test_shooters_hit_a_lord_on_his_way_to_them():
+    whole = T["health"][LORD]
+    near, far = (battle.lord_left(whole, {ARCHER: 5}, T, tiles) for tiles in (1, 12))
+    assert 0 < far < near < whole

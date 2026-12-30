@@ -886,6 +886,22 @@ def test_an_attack_on_a_unit_goes_out_in_parts_so_that_all_of_them_have_it_as_th
     ]
 
 
+def test_only_the_order_for_her_own_lord_carries_the_word_for_the_lord_lock():
+    from selfaware.execution import lordschutz
+
+    assert hands.OWN_LORD == lordschutz.LORD_MAY
+    sent = []
+    answers = lines(*("ANGRIFF eingereiht Tick 900: 1 Einheiten, Schlange %d" % n for n in (1, 2)))
+    hands.Hands(lambda commands: sent.extend(commands) or answers, 2).order(
+        [([7], "lord", 11), ([30], "unit", 11)]
+    )
+    orders = [c["angriff"] for c in sent if "angriff" in c]
+    assert [(o["einheiten"], o["ziel"], o.get(hands.OWN_LORD)) for o in orders] == [
+        ([7], 11, True),
+        ([30], 11, None),
+    ]
+
+
 def test_an_attack_the_lord_lock_took_out_is_not_given_and_one_it_only_trimmed_is():
     # selfaware.execution.lordschutz answers in the channel, before anything reaches the game
     barred = [

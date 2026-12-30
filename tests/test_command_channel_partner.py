@@ -364,6 +364,21 @@ def test_what_the_lord_lock_takes_out_of_a_list_is_told_with_the_games_answer(
     assert "ANGRIFF eingereiht" in lines[1] and game.read[0]["befehle"] == [hers]
 
 
+def test_her_lord_goes_at_another_lord_only_with_the_word_that_he_surely_wins(monkeypatch):
+    from selfaware.execution import lordschutz
+
+    monkeypatch.setattr(lordschutz, "STAND", {"t": 900, "feind": {11}, "eigen": {7}})
+    alone = {"einheiten": [7], "ziel": 11}
+    # the word itself never reaches the game
+    assert lordschutz.pruefe({"angriff": {**alone, lordschutz.LORD_MAY: True}}) == (
+        {"angriff": alone},
+        None,
+    )
+    for word in ({}, {lordschutz.LORD_MAY: False}, {lordschutz.LORD_MAY: 1}):
+        kept, told = lordschutz.pruefe({"angriff": {**alone, **word}})
+        assert kept is None and "verworfen" in told
+
+
 def test_the_note_of_who_uses_the_channel_is_read_again_only_when_it_was_written_anew(
     tmp_path, monkeypatch
 ):

@@ -97,6 +97,16 @@
    "rule": "Limits that only the mouse checks (apart from the watchtower limit in F4) are put to Daniel one by one when they come up; until then the AI keeps to them.",
    "daniel": "20.12.2026, interview question in the session (SAI), answer 'Je Fall fragen'",
    "replaces": "Q4"
+  },
+  {
+   "id": "F12",
+   "kind": "player_knowledge",
+   "status": "decided",
+   "rule": "The health any lord has left may be read at every look: a player sees it when he points at him.",
+   "daniel": "30.12.2026, interview question in the session (SAI), answered with yes",
+   "affects": [
+    "mil.lords"
+   ]
   }
  ]
 }

@@ -193,6 +193,7 @@ AIMS = {
     "first": "lauf",
     "unit": "ziel",
     "storm": "ziel",
+    "lord": "ziel",
     "building": "gebaeude",
     "dig": "graben",
     "fill": "zuschuetten",
@@ -201,7 +202,10 @@ TO_A_TILE = ("walk", "run", "first")  # the orders that lead to a tile
 # The word that makes the bridge hand a walk to the game as the game's own move command, like a click. A bridge that does not know
 # it lets the unit walk as ever. source: logik.lua, "wieKlick"
 AS_A_CLICK = "wieKlick"
-AT_UNITS = ("unit", "storm")  # and those at a unit
+AT_UNITS = ("unit", "storm", "lord")  # and those at a unit
+# The word with which her own lord may go at another one: she has reckoned that he surely wins (army.Council._lord). source:
+# selfaware.execution.lordschutz, LORD_MAY
+OWN_LORD = "eigenerLord"
 # So many men at most hear one order to attack a unit. One order gives him as their target to as many of them as there are tiles two
 # away from him on his level; everybody else walks to a tile farther out and stands about there. source: the game's code,
 # pathPlanningForTribe 0x004A79A0 (read by the session WEG): where there are fewer than five such tiles those beside him count, too.
@@ -982,6 +986,8 @@ class Hands:
                 go.append({"player": self.slot, "angriff": {"einheiten": part, to: value}})
                 if what == "first":
                     go[-1]["angriff"][AS_A_CLICK] = True
+                if what == "lord":
+                    go[-1]["angriff"][OWN_LORD] = True
                 whose.append(len(told) - 1)
         if not go and not kept:
             return told
@@ -1008,7 +1014,7 @@ class Hands:
             raise NoAnswer("HALTEN")
         places = [int(place) for place in QUEUED.findall(text)]
         # Daniel's rule of 11.10.2026 sits in the command channel (selfaware.execution.lordschutz): her own lord goes at no other
-        # one. An order for him alone is taken out of the list, and the channel names the lord it was against
+        # one without the word that he surely wins (OWN_LORD). An order for him alone is taken out of the list, and the channel names the lord it was against
         barred = {int(lord) for lord in BARRED.findall(text)}
         given = [c for c in go if c["angriff"].get("ziel") not in barred]
         if len(places) != len(given):

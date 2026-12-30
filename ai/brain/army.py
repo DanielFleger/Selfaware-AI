@@ -8,7 +8,8 @@ WHAT THEY GO AT is one reckoning (aims.py): his lord, his houses, this enemy or 
 brings most for the time it takes. Until 26.12.2026 rules with fixed numbers stood here: against a lord not before a tick, not
 with fewer than 24 swordsmen, the first strike before another tick, and a word in her selection file that she only defends and
 raids. Daniel had them taken out that evening: what she goes at is hers to find, and no wall of rules is to grow here again.
-One rule stays, because it is his: her own lord does not go at another lord (src/selfaware/execution/lordschutz.py).
+One rule stays, because it is his: her own lord does not go at another lord unless he surely wins (_lord,
+src/selfaware/execution/lordschutz.py).
 
 WHOM SHE RECRUITS (needs), the most urgent first:
   defence     swordsmen against the army of an enemy that COMES AT HER: his fighters who have left his castle and to
@@ -113,6 +114,8 @@ PRICE = {
     ASSASSIN: strike.COSTS,
 }  # source: altbestand 2 and shc-lexicon recruit_tables.json, vanilla gold at the mercenary post
 LORD = 55  # source: src/selfaware/execution/lordschutz.py, type 55
+LORD_AT_HOME = 10  # source: ai/brain/situation.py LORD_AT_HOME - tiles from his keep: farther off a lord has left it
+LORD_KEEPS = 0.5  # source: Daniel 30.12.2026, asked in the session - so much of his health her lord has to keep even when it goes badly
 
 # Nothing lies in her chest that nobody may ever have. Until 27.12.2026 it was 200, for no purpose at all: in two duels of that day she
 # had less than 330 gold in two of three half thousands of ticks (DD-Berichte/SAI/belege/2026-12-26_raubzug/nachmittag_gold_all.txt,
@@ -178,6 +181,8 @@ MODES = ("guard", "defend", "help", "raid", "strike", "dig")
 REASONS = (
     "guard_home",  # her shooters, and her slaves without a target: they stand at her keep
     "guards_lord",  # the swordsmen beside her lord (guard.py)
+    "lord_fights",  # her lord himself goes at an enemy at her keep (_lord)
+    "lord_returns",  # and back to his keep
     "gather_for_strike",  # her assassins at home, and slaves who go with them: they wait for the others the next strike takes
     "watches_farms",  # her assassins and slaves at home: they wait at her farms and workplaces (lookout.py)
     "covers_strike",  # her shooters at those of his who would hit her assassins at their work (escort.py)
@@ -628,6 +633,7 @@ class Council:
         self.post = None  # the tile her lord stood on when they were told where to stand
         # man of hers who is led home around what would hit him -> (the tile he was sent to, the tiles of his way, those on which he turns) (_lead_home)
         self.led = {}
+        self.lord_out = False  # whether her lord has been sent down from his keep (_lord)
         self.trouble = []  # what went wrong in a part of her army at this picture: [(which part, what)] (_part)
 
     def _part(self, name, decide, s):
@@ -648,6 +654,8 @@ class Council:
         melee, ranged, raiders = (s["army"][part] for part in ("melee", "ranged", "raiders"))
         self.melee = tuple(melee)
         mine = melee + ranged + raiders
+        if s.get("lord_unit"):
+            mine = [*mine, s["lord_unit"]["nr"]]
         self.given = {nr: aim for nr, aim in self.given.items() if nr in mine}
         self.stood = {nr: tile for nr, tile in self.stood.items() if nr in self.given}
         self.told = {nr: told for nr, told in self.told.items() if nr in self.given}
@@ -700,8 +708,14 @@ class Council:
         plan += striking + self._part("raid", self._raid, self.without_diggers(s)) + digging
         self.playing = {order["mode"] for units, order in plan if units} or {"guard"}
         self.mode = min(self.playing, key=RANK.index)
-        orders = []
-        for units, order in self._sent_out(s, plan):
+        orders, everybody = [], s
+        hers = self._part("lord", lambda seen: self._lord(seen, plan), s)
+        if hers:
+            lord = s["lord_unit"]
+            idle = [*s["idle"], lord["nr"]] if lord.get("idle") else s["idle"]
+            tiles = {**s["positions"], lord["nr"]: (lord["x"], lord["y"])}
+            s = dict(s, positions=tiles, idle=idle)
+        for units, order in self._sent_out(s, plan) + hers:
             aim = (order["verb"], order[AIM[order["verb"]]])
             new = [nr for nr in units if self.given.get(nr) != aim or self._stalled(s, nr, aim)]
             if not new:
@@ -715,8 +729,55 @@ class Council:
                 self.struck[order["target"]] = (s["tick"], 1)
             orders.append(dict(order, units=new))
         news = {nr for order in orders for nr in order["units"]}
-        self._part("way home", lambda seen: self._lead_home(seen, news), s)
+        self._part("way home", lambda seen: self._lead_home(seen, news), everybody)
         return orders
+
+    def _lord(self, s, plan):
+        """What her own lord does: he goes himself at an enemy at her keep whom nobody of hers goes at (`plan`), and at a lord there in any
+        case, as long as he surely wins alone against everybody who stands there or comes. Surely: even when it costs him as
+        much more than reckoned as her storms did in the worst case (aims.LUCK), he has at least half of his health left - when he falls
+        the match is lost. That is reckoned anew at every look: when it does not hold any more, or nobody is left, he goes
+        back to his keep. Until 30.12.2026 he never left it: he stood above while a lord with hardly any health left
+        tore down what was around him. Whether that is worth more than to stay is not reckoned."""
+        lord, home = s.get("lord_unit"), s["home"]
+        if not lord:
+            return []
+        nr, at = lord["nr"], (lord["x"], lord["y"])
+        there = {unit["nr"]: unit for unit in self._targets(s["threats"].get(s["me"], ()))}
+        taken = {order["target"] for units, order in plan if units and order["verb"] == "attack"}
+        foes = [
+            foe
+            for foe, unit in there.items()
+            if unit["type"] in FIGHT["health"] and (unit["type"] == LORD or foe not in taken)
+        ]
+        if foes and self._lord_wins(s, lord, at):
+            before = self.given.get(nr, ("", None))[1]
+
+            def first(foe):
+                tile = there[foe]["x"], there[foe]["y"]
+                return there[foe]["type"] != LORD, foe != before, distance(tile, at), foe
+
+            foe = min(foes, key=first)
+            self.lord_out = True
+            order = self._order(s, "defend", "attack", foe, "lord_fights", there[foe]["owner"])
+            return [([nr], dict(order, lord=True))]
+        away = distance(at, home)
+        if away > LORD_AT_HOME or (self.lord_out and away > KEEP_TILES):
+            order = self._order(s, "guard", "guard", home, "lord_returns", s["me"])
+            return [([nr], dict(order, first=True))]  # like a click: only that takes him out of a fight
+        self.lord_out = False
+        self.given.pop(nr, None)
+        return []
+
+    def _lord_wins(self, s, lord, at):
+        """Whether her lord has at least half of his health left after a fight alone against all at her keep, even when it goes badly."""
+        his, tiles, health = self._at_her_keep(s), s.get("hostile", {}), lord["health"]
+        far = min((distance(tiles[foe], at) for foe in his if foe in tiles), default=None)
+        owners = {unit["nr"]: unit["owner"] for unit in s["threats"].get(s["me"], ())}
+        known, full = s.get("lords_health", {}), FIGHT["health"][LORD]
+        lords = [known.get(owners.get(foe), full) for foe, kind in his.items() if kind == LORD]
+        left = battle.lord_left(health, collections.Counter(his.values()), FIGHT, far, lords)
+        return left > 0 and health - strike.aims.LUCK[-1] * (health - left) >= LORD_KEEPS * full
 
     def _lead_home(self, s, news):
         """Whoever is sent home, or to where he waits at her farms, does not walk into a fire or straight along under arrows: her
@@ -1362,11 +1423,7 @@ class Council:
         kinds, positions, home = s.get("kinds"), s["positions"], s["home"]
         if not kinds:
             return True
-        hostile = s.get("hostile_kinds") or {}
-        his = {unit["nr"]: unit["type"] for unit in s["threats"].get(s["me"], ())}
-        for band in s.get("bands", ()):
-            if band.get("at_her_keep") or band.get("comes"):
-                his.update({nr: hostile[nr] for nr in band["units"] if nr in hostile})
+        his = self._at_her_keep(s)
         beside = {*s["army"]["ranged"], *self.by_lord}
         near = [nr for nr in beside if nr in positions and distance(positions[nr], home) <= HOME_RADIUS]
         staying = collections.Counter(kinds[nr] for nr in near if nr in kinds)
@@ -1375,6 +1432,16 @@ class Council:
         at = s.get("hostile", {})
         far = min((distance(at[nr], home) for nr in his if nr in at), default=None)
         return battle.falls(staying, theirs, FIGHT, far)
+
+    @staticmethod
+    def _at_her_keep(s):
+        """{enemy fighter: his kind} of all who stand at her keep, with everybody of the bands they belong to and of those that come at her."""
+        hostile = s.get("hostile_kinds") or {}
+        his = {unit["nr"]: unit["type"] for unit in s["threats"].get(s["me"], ())}
+        for band in s.get("bands", ()):
+            if band.get("at_her_keep") or band.get("comes"):
+                his.update({nr: hostile[nr] for nr in band["units"] if nr in hostile})
+        return his
 
     def _answer(self, s, at_home, found):
         """Her men against enemies at her keep who do not threaten her lord: [(units, order)], or [] when not every one of them
