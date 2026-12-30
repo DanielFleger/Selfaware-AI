@@ -6924,9 +6924,8 @@ class Player:
         works_tbl = self.active_works()
         store_map = self.active_store()
         have, goods = self.with_oxen(s["have"]), picture["goods"]
-        hungry = self.hungry(picture)
-        has_food_farm = any(
-            have.get(c, 0) > 0
+        total_food_farms = sum(
+            have.get(c, 0)
             for c in (
                 growth.APPLE_FARM,
                 works.DAIRY_FARM,
@@ -6935,6 +6934,14 @@ class Player:
                 works.BAKERY,
             )
         )
+        has_food_farm = total_food_farms > 0
+        # OpenSHC processFoodConsumption + UpdateHunter caps:
+        # - Cap emergency food-survival bypass so raids/noise never spam 50+ redundant farms
+        # - Cap total hungry-forced farms at population/5 + 4 (enough for Double Rations + margin)
+        # - Cap Hunter Huts at 4 (finite map deer herds yield 0 marginal meat beyond ~4 huts)
+        food_survival_cap = max(4, min(14, picture["population"] // 8 + 2))
+        food_hungry_cap = max(8, picture["population"] // 5 + 4)
+        hungry = self.hungry(picture) and total_food_farms < food_hungry_cap
         offers, trying, bare, clear = {}, [], {}, {}
         for ware, stages in chains.items():
             if self.value(ware) is None and any(have.get(code) for code in stages):
@@ -6945,12 +6952,20 @@ class Player:
             code = works.stage(ware, have, goods, self.piled, rules=eco_rules, dist=dist)
             if code not in self.price:
                 continue
+            if code == works.HUNTER and have.get(works.HUNTER, 0) >= 4:
+                continue
+            if ware in works.FOOD and total_food_farms >= food_hungry_cap:
+                continue
             price = self.price[code]
             if code in self.no_place or not self.has_site(code):
                 continue
             # Survival override for food chains on balances where farms cost gold (e.g. Ascension):
-            # an empty or starving granary cannot wait behind military chest reservations.
-            food_survival = ware in works.FOOD and (hungry or not has_food_farm)
+            # an empty or starving granary cannot wait behind military chest reservations, up to cap.
+            food_survival = (
+                ware in works.FOOD
+                and total_food_farms < food_survival_cap
+                and (hungry or not has_food_farm)
+            )
             if price["gold"] and not food_survival and not self.comes_back(code, ware):
                 continue
             if food_survival and price["gold"]:
@@ -7714,7 +7729,7 @@ class Player:
                 or have.get(works.POLETURNER, 0) >= 1
                 or have.get(works.ARMOURER, 0) >= 1
             )
-            and self.price[barracks]["gold"] <= gold
+            and (self.price[barracks]["gold"] == 0 or self.price[barracks]["gold"] <= gold)
             and self.can_cover_materials(picture, self.price[barracks])
         ):
             return barracks
@@ -7727,7 +7742,7 @@ class Player:
                 and fplan.get("delta_objects", 0) > 0
                 and fcode in self.price
                 and fcode not in self.no_place
-                and self.price[fcode]["gold"] <= gold
+                and (self.price[fcode]["gold"] == 0 or self.price[fcode]["gold"] <= gold)
                 and self.can_cover_materials(picture, self.price[fcode])
             ):
                 return fcode

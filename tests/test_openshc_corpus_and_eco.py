@@ -2348,3 +2348,34 @@ def test_1vmany_barracks_and_weapon_reserve_unlock_crossbowmen():
     )
     assert p._maybe_recruit_euro(3200, pic_euro, free=5) is True
     assert recruited == [(siege.facts.CROSSBOWMAN, 5)]
+
+    # Zero-gold BT_BARRACKS must still be built when gold_to_spare is deeply negative (1v3 chest_seen)!
+    p.chest_seen = 4000
+    assert p.comforts(pic, s, idle=False) == economy.BARRACKS
+
+    # Hunter Hut finite-deer cap (<=4) and total food-farm spam cap prevent 50+ farm overbuilding!
+    p.prices = {works.WOOD: 1, works.MEAT: 3, works.FRUIT: 4}
+    p.buying = {works.WOOD: 4, works.MEAT: 8, works.FRUIT: 8}
+    p.price = {
+        works.HUT: {"wood": 3, "stone": 0, "iron": 0, "pitch": 0, "gold": 0},
+        works.HUNTER: {"wood": 5, "stone": 0, "iron": 0, "pitch": 0, "gold": 0},
+        growth.APPLE_FARM: {"wood": 5, "stone": 0, "iron": 0, "pitch": 0, "gold": 0},
+    }
+    p.cost = {k: v["wood"] for k, v in p.price.items()}
+    p.trees = [(50, 160)]
+    p.trees_read = True
+    p.home = (63, 192)
+    p.piles = [(51, 168)]
+    p.food_brought = 0
+    s_cap = {
+        "wood": 40,
+        "population": 40,
+        "housing": 50,
+        "peasants": 10,
+        "open_jobs": 0,
+        "have": {works.HUNTER: 4, growth.APPLE_FARM: 10},
+    }
+    pic_cap = dict(pic, wood=40, food=0)
+    chosen_cap = p.choice(pic_cap, s_cap)
+    assert chosen_cap is None or chosen_cap[0] != works.HUNTER
+    assert chosen_cap is None or chosen_cap[1] not in works.FOOD
