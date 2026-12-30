@@ -128,6 +128,7 @@ CHAINS = {
     BOWS: (FLETCHER,),
     SPEARS: (POLETURNER,),
 }  # the ware a chain ends in -> its workplaces, from the source to the last workshop
+BOUGHT = (BREAD, ALE)  # source: the owner's order of 30.12.2026 (issue #413) - apples are the one food she grows, and the ale of her inns she buys: she builds no workplace for these
 FROM_THE_MAP = (
     STONE,
     IRON,
@@ -230,6 +231,12 @@ def wood_in(ware, pieces):
 def by_place(ware, way, price, wood, month):
     """The gold its worker brings in a month of so many ticks at a place with this `way`."""
     return month / round_ticks(ware, way) * a_round(ware, price, wood)
+
+
+def from_the_start(ware, way, ticks):
+    """The share of `ticks` that has come in as wares when they are over, for a new workshop: on the mean its man is in the middle
+    of a round then (as ground.from_the_start says it of a farm and a mine)."""
+    return max(0.0, 1 - round_ticks(ware, way) / 2 / ticks)
 
 
 def choose(

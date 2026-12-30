@@ -43,12 +43,12 @@ In the catalog (ai/catalog/tactics.json) these are eco.short_paths and odd.keep_
 """
 
 DOOR_ROOM = 1  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide; tiles around the tile in front of a door that stay free
-HUTS_PER_TREE = 3  # source: Daniel 06.10.2026 (docs/research/Spielwissen.md, "Drei Holzfaeller je Baum"): a grown tree holds nine units of wood, a woodcutter takes three a trip
-AT_A_TREE = 6  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide; tiles around a tree in which huts and trees count as standing at it
-CROWD = 4  # source: reckoned 26.12.2026 for ten and twenty huts on places 2 and 3 of Green Haven (belege/
-# 2026-12-25_eroeffnung/huetten_verteilt.txt): a hut she has already ordered for a tree counts like so many tiles of way.
-# By tick 12000 it makes no difference (0, 4, 8, 12, 20 tiles and one hut a tree lie within 5 in a hundred); by tick
-# 4000 her huts bring a quarter less with 20 tiles than with 0 or 4, because they stand farther from her stockpile
+AT_A_TREE = 6  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide; so far around a tree the game is asked for places for a hut: she takes the one that brings most wood
+HUT_DOOR = (
+    1,
+    3,
+)  # source: measured 30.12.2026 in 57 recorded lists of buildings (DD-Berichte/SAI/belege/2026-12-30_wirtschaft/tuer_der_huetten.txt):
+# 1840 of 1999 huts open below the middle of their three tiles
 PART_OFF = 3  # source: seen in every list of buildings of 25.12.2026 - the parts of a stockpile block with its corner at
 # (138,270) have theirs at (138,270), (141,270), (138,273) and (141,273)
 YOUNG, RIPE = (
@@ -348,35 +348,16 @@ def hers_to_fell(trees, home, reach=None):
     return [tree for tree in trees if reach is None or distance(tree, home) <= reach] or list(trees)
 
 
-def grove(trees, home, granaries=(), huts=(), reach=None, ordered=None, full=(), depot=None):
-    """The tree to build a woodcutter's hut at: the one nearest to `depot`, where the wood is carried to - her keep
-    without it -, that still has room for a hut - fewer than HUTS_PER_TREE huts of hers for every tree that stands at
-    it. Every hut she has ordered for a tree makes it count as CROWD tiles farther: her huts spread over the trees near
-    her stockpile (Daniel 25.12.2026: a good ten of them, well spread, at the near wood). `trees` are the trees a woodcutter fells (hands.trees),
-    `huts` where her huts stand. Trees within FARMLAND tiles of one of her granaries are left to the farms, and of the
-    rest she takes hers_to_fell. `ordered` maps a hut of hers to the tree she ordered it
-    for: the hut counts at that tree, wherever the game found the place for it - else a hut that came to stand
-    farther away was never counted, and the tree had room for ever (the second checker's P3: up to 64 huts for one
-    tree). `full` are trees no place is left at. None when no tree has room: then no hut is built."""
-    ordered = ordered or {}
+def hut_doors(corners):
+    """Where the huts with these corners open: the tile their woodcutters start from."""
+    return [(x + HUT_DOOR[0], y + HUT_DOOR[1]) for x, y in corners]
+
+
+def for_huts(trees, home, granaries=(), reach=None):
+    """The trees a woodcutter's hut may go to: those hers_to_fell names, but for the ones within FARMLAND tiles of one of
+    her granaries - that ground is the farms'. Which of them is worth a hut forest.py reckons."""
     trees = [tree for tree in trees if all(distance(tree, store) > FARMLAND for store in granaries)]
-    within = hers_to_fell(trees, home, reach)
-    if not within:
-        return None
-
-    def room(tree):
-        wood = sum(1 for other in trees if distance(other, tree) <= AT_A_TREE)
-        cutters = sum(1 for hut in huts if distance(ordered.get(hut, hut), tree) <= AT_A_TREE)
-        return tree not in full and cutters < HUTS_PER_TREE * wood
-
-    theirs = [ordered.get(hut) for hut in huts]
-
-    def near(tree):
-        return (distance(tree, depot or home) + CROWD * theirs.count(tree), tree)
-
-    # the nearest first, and no farther than the first with room: asking all of them took 12 ms with the 227 trees of
-    # Green Haven, several times a view (25.12.2026)
-    return next((tree for tree in sorted(within, key=near) if room(tree)), None)
+    return hers_to_fell(trees, home, reach)
 
 
 QUARTER_OFF = 16  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: how far from her keep, on

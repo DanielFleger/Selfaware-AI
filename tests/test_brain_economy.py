@@ -463,37 +463,6 @@ def test_the_steps_of_coverage_are_coarse_one_inn_for_many_people_brings_nothing
     assert gain == economy.household(s, True, APPLE, made=PLENTY)[2]
 
 
-@pytest.mark.parametrize(
-    "value, buy, brews",
-    [
-        (
-            0.6,
-            20.0,
-            False,
-        ),  # the base game: her barrels at 20 gold make her chain worth 1.2 a worker, apples bring 7.8
-        (0.6, 100.0, False),  # 6 gold a worker
-        (0.6, 200.0, True),  # dear ale as in a mod: 12 gold a worker
-        (4.0, 20.0, True),  # a chain that brings 8 gold a worker at the market's price to buy
-    ],
-)
-def test_she_brews_when_a_barrel_of_her_own_costs_less_than_one_from_the_market(value, buy, brews):
-    assert economy.brews(value, 10.0, buy, WORKER, monthly=0.7, chain=2) is brews
-
-
-def test_without_a_number_for_her_own_ale_she_tries_it_once_the_market_costs_more_than_two_workers():
-    # five inns pour 0.69 barrels a month: 13.9 gold at the market, two workers bring 15.6 elsewhere - she buys
-    assert not economy.brews(
-        None, 10.0, BARREL, WORKER, monthly=5 * economy.drunk_a_month(), chain=2
-    )
-    # seven inns: 19.4 gold
-    assert economy.brews(None, 10.0, BARREL, WORKER, monthly=7 * economy.drunk_a_month(), chain=2)
-
-
-def test_without_a_market_price_she_can_only_brew():
-    assert economy.brews(0.6, 10.0, 0, WORKER, monthly=0.7, chain=2)
-    assert economy.brews(None, 10.0, None, WORKER, monthly=0.0, chain=2)
-
-
 def test_the_cheapest_food_the_market_sells_is_what_she_buys_for_an_empty_granary():
     w = economy.works
     assert (

@@ -143,6 +143,7 @@ KNOWN = {
 }  # what the Player of most tests is told a worker brings in a month, by the ware of his chain: apples most, wood
 # next - so a free peasant gets an apple farm, and a hut where the farm is held back. Not measured values
 TREES = "nr art zustand x y stufe rest voll groesse\n1 2 2 300 200 3 9 9 3\n2 2 2 100 100 3 9 9 3\n"
+FELLABLE = [(100, 100), (300, 200)]  # the trees of that list, the one nearer to HOME first
 HOME = (
     134,
     135,
@@ -707,16 +708,17 @@ def test_her_first_go_takes_all_her_wood_pays_for_and_nothing_follows_until_the_
     bridge = Bridge()
     p, said = taken_over(bridge)
     p.step(view(3))
-    # 46 of her 50 wood: the stand-in has room for two huts at each of its two trees
+    # 46 of her 50 wood: four huts share the 18 logs of the stand-in's two trees
     ordered = [80, 77, 54, 54, 54, 54, 51, 51, 51, 51]
     assert [b["mapper"] for b in bridge.builds()] == ordered
     # all of them in one list of commands: no question lies between them
     assert [c for c in bridge.sent if "baue" in c] == bridge.sent[-len(ordered) :]
     # the granary is looked for next to where an apple farm can stand - here one tile east of her keep
     assert (bridge.builds()[0]["x"], bridge.builds()[0]["y"]) == (HOME[0] + 2, HOME[1])
-    # the huts go to the nearest tree while it has room, then to the next one
+    # the first to the nearest tree - of the places the stand-in offers there the one that opens nearest to it -, the next
+    # two to the other tree, where the first leaves them more, and the last to what is left at the near one
     huts = [(b["x"], b["y"]) for b in bridge.builds() if b["mapper"] == 51]
-    assert huts == [(101, 100), (104, 100), (301, 200), (304, 200)]
+    assert huts == [(102, 97), (300, 197), (303, 197), (105, 97)]
     p.step(view(4))
     p.step(view(5))
     assert len(bridge.builds()) == len(
@@ -830,7 +832,7 @@ def test_she_looks_no_farther_than_the_nearest_other_castle_is_away():
     assert p.reach == far
     # a hut stands at its tree or not at all, and a woodcutter without a tree in his reach is no use
     huts = [s for s in bridge.searches() if s["mapper"] == 51]
-    assert [(s["x"], s["y"]) for s in huts] == [(100, 100), (300, 200)]
+    assert [(s["x"], s["y"]) for s in huts] == [at_its_door((100, 100)), at_its_door((300, 200))]
     assert [s["r"] for s in huts] == [run.layout.AT_A_TREE] * 2
     radii = [s["r"] for s in bridge.searches() if s["mapper"] == 77]
     assert set(radii) == {far}
@@ -935,18 +937,19 @@ def test_a_search_that_was_answered_in_between_does_not_count_as_unanswered_twic
     bridge = Bridge()
     p, said = taken_over(bridge)
     # her first hut stays without an answer; asked again she gets one, and none for the hut after it
-    hut, silent = TABLE[run.growth.HUT]["mapper"], [True, False, True, False]
+    hut, silent = TABLE[run.growth.HUT]["mapper"], [True, False, True]
 
     def about_the_huts(commands):
         huts = [c for c in commands if c.get("platzsuche", {}).get("mapper") == hut]
-        return ["[villagestudio]: QUITTUNG 1"] if huts and silent.pop(0) else bridge(commands)
+        mute = huts and silent and silent.pop(0)
+        return ["[villagestudio]: QUITTUNG 1"] if mute else bridge(commands)
 
     p.hands.send = about_the_huts
     for tick in (3, 4):
         with pytest.raises(hands.NoAnswer):
             p.step(view(tick))
     p.step(view(5))
-    assert [b["mapper"] for b in bridge.builds()].count(hut) == 2
+    assert not silent and [b["mapper"] for b in bridge.builds()].count(hut) == 4
     assert not [line for line in said if "ohne Antwort" in line]
 
 
@@ -1020,15 +1023,15 @@ def test_a_build_the_game_refuses_goes_to_the_next_place():
     p.step(town(3))
     assert p.orders == []
     p.step(town(4))
-    assert [(b["x"], b["y"]) for b in bridge.builds()] == [(101, 100), (102, 100)]
+    assert [(b["x"], b["y"]) for b in bridge.builds()] == [(102, 97), (103, 97)]
 
 
 def test_a_refused_build_leaves_the_others_of_its_go_standing():
     bridge = Bridge(refuse=1)
     p, said = taken_over(bridge)
     p.step(town(3, wood=9))  # three huts
-    assert [o["place"] for o in p.orders] == [(104, 100), (301, 200)]
-    assert (101, 100) in p.bad and p.wood_built == 6
+    assert [o["place"] for o in p.orders] == [(300, 197), (303, 197)]
+    assert (102, 97) in p.bad and p.wood_built == 6
 
 
 def test_a_build_without_an_answer_stays_noted_so_that_no_second_order_goes_out():
@@ -1037,12 +1040,12 @@ def test_a_build_without_an_answer_stays_noted_so_that_no_second_order_goes_out(
     p, said = taken_over(bridge, order_ticks=limit)
     with pytest.raises(hands.NoAnswer):
         p.step(town(3))
-    assert [o["place"] for o in p.orders] == [(101, 100)]
+    assert [o["place"] for o in p.orders] == [(102, 97)]
     p.step(town(4))
     p.step(town(3 + limit))
     assert len(bridge.builds()) == 1
     p.step(town(4 + limit))
-    assert [(b["x"], b["y"]) for b in bridge.builds()] == [(101, 100), (102, 100)]
+    assert [(b["x"], b["y"]) for b in bridge.builds()] == [(102, 97), (103, 97)]
 
 
 def test_an_open_order_stays_open_without_a_limit():
@@ -1061,12 +1064,15 @@ def test_with_the_limit_many_failed_places_do_not_lock_the_building_out():
     bridge = Bridge()
     p, said = taken_over(bridge, order_ticks=limit)
     tick = 3
-    for _ in range(12):
+    # the stand-in's places lie in a row east of the search's centre; two of the near tree's lie off the map
+    near, far = (
+        [at_its_door(tree)[0] + 1 + i for i in range(run.layout.AT_A_TREE)] for tree in FELLABLE
+    )
+    places = [x for x in near if hands.on_the_map(x, at_its_door(FELLABLE[0])[1])] + far
+    for _ in places:
         p.step(town(tick))
         tick += limit + 1
-    at_a_tree = run.layout.AT_A_TREE
-    first = list(range(101, 101 + at_a_tree))  # the stand-in's places lie in a row east of the tree
-    assert [b["x"] for b in bridge.builds()] == first + list(range(301, 301 + 12 - at_a_tree))
+    assert [b["x"] for b in bridge.builds()] == places
     assert p.no_place == set()
 
 
@@ -1902,7 +1908,7 @@ def test_with_the_record_of_the_match_she_goes_on_in_it_and_writes_no_second_hea
 
 def test_a_match_that_stood_further_once_was_loaded_and_she_says_so():
     # the record tells of tick 9000; the match now stands at 8960
-    record_of_it = lines_of(decision(9000, "refused", (101, 100)))
+    record_of_it = lines_of(decision(9000, "refused", (102, 97)))
     notes = Notes({SEED: record_of_it})
     p, said = player(Bridge(), journal=notes)
     p.step(view(8960))
@@ -1914,7 +1920,7 @@ def test_a_match_that_stood_further_once_was_loaded_and_she_says_so():
 
 def test_a_loaded_match_on_a_humans_place_is_said_without_an_entry_she_did_not_write():
     taken = dict(TAKEN, how="told")
-    record_of_it = [lines_of()[0], taken, decision(9000, "refused", (101, 100))]
+    record_of_it = [lines_of()[0], taken, decision(9000, "refused", (102, 97))]
     p, said = player(Bridge(), slot=2, journal=Notes({SEED: record_of_it}))
     p.step(view(8960, sits=HUMANS))
     assert "Diese Partie wurde geladen. Ich spiele Platz 2 weiter." in said
@@ -1970,15 +1976,15 @@ def test_the_place_that_shows_samurai_goes_before_the_one_the_record_names():
 
 def test_from_the_record_she_knows_again_which_places_did_not_work():
     record_of_it = lines_of(
-        decision(50, "refused", (101, 100)),
-        decision(60, "queued", (102, 100)),
-        outcome(95, 60, "not_built", (102, 100)),
+        decision(50, "refused", (102, 97)),
+        decision(60, "queued", (103, 97)),
+        outcome(95, 60, "not_built", (103, 97)),
     )
     bridge = Bridge()
     p, said = player(bridge, journal=Notes({SEED: record_of_it}))
     p.step(town(8960))
     p.step(town(8961))
-    assert [(b["x"], b["y"]) for b in bridge.builds()] == [(103, 100)]
+    assert [(b["x"], b["y"]) for b in bridge.builds()] == [(104, 97)]
 
 
 def test_from_the_record_she_knows_again_which_buildings_the_map_has_no_place_for():
@@ -1998,7 +2004,7 @@ def test_from_the_record_she_knows_again_which_buildings_the_map_has_no_place_fo
 
 def test_an_order_the_eye_had_not_confirmed_is_still_open_after_she_comes_back():
     # she had one hut and ordered the second; the match was saved before the eye showed it
-    record_of_it = lines_of(decision(8950, "queued", (101, 100), have=1))
+    record_of_it = lines_of(decision(8950, "queued", (102, 97), have=1))
     notes = Notes({SEED: record_of_it})
     bridge = Bridge()
     p, said = player(bridge, journal=notes)
@@ -2014,7 +2020,7 @@ def test_an_order_the_eye_had_not_confirmed_is_still_open_after_she_comes_back()
 
 def test_an_order_the_record_calls_confirmed_is_not_open_any_more():
     record_of_it = lines_of(
-        decision(50, "queued", (101, 100)), outcome(70, 50, "confirmed", (101, 100))
+        decision(50, "queued", (102, 97)), outcome(70, 50, "confirmed", (102, 97))
     )
     bridge, notes = Bridge(), Notes({SEED: record_of_it})
     p, said = player(bridge, journal=notes)
@@ -2034,7 +2040,7 @@ def test_the_outcome_of_a_recruit_order_does_not_close_a_build_order_of_the_same
         "number": 2,
         "result": "recruited",
     }
-    notes = Notes({SEED: lines_of(decision(8950, "queued", (101, 100), have=1), took)})
+    notes = Notes({SEED: lines_of(decision(8950, "queued", (102, 97), have=1), took)})
     bridge = Bridge()
     p, said = player(bridge, journal=notes)
     for tick in (8960, 8961, 8962):
@@ -2045,7 +2051,7 @@ def test_the_outcome_of_a_recruit_order_does_not_close_a_build_order_of_the_same
 def test_a_match_in_which_she_stopped_sending_stays_stopped_when_she_comes_back():
     # "Sie sendet in diesem Gefecht nichts mehr": starting her window again must not be a way around that stop
     stop = {"kind": "event", "tick": 60, "name": "stopped", "place": 2}
-    record_of_it = lines_of(decision(60, "not_stamped", (101, 100)), stop)
+    record_of_it = lines_of(decision(60, "not_stamped", (102, 97)), stop)
     bridge = Bridge()
     p, said = player(bridge, journal=Notes({SEED: record_of_it}))
     for tick in (8960, 8961, 8962):
@@ -2066,25 +2072,25 @@ def test_a_stop_holds_for_the_match_also_when_it_is_loaded_at_a_tick_before_it()
 
 def test_what_the_record_tells_of_a_later_tick_did_not_happen_in_the_match_that_stands_now():
     # the match was loaded at tick 300: the place that was refused at tick 500 is free again in this match
-    record_of_it = lines_of(decision(500, "refused", (101, 100)))
+    record_of_it = lines_of(decision(500, "refused", (102, 97)))
     bridge = Bridge()
     p, said = player(bridge, journal=Notes({SEED: record_of_it}))
     p.step(town(300))
     p.step(town(301))
-    assert [(b["x"], b["y"]) for b in bridge.builds()] == [(101, 100)]
+    assert [(b["x"], b["y"]) for b in bridge.builds()] == [(102, 97)]
 
 
 def test_on_another_place_than_the_record_names_she_takes_nothing_from_it():
     record_of_it = [
         lines_of()[0],
         dict(TAKEN, place=1, how="told"),
-        decision(50, "refused", (101, 100)),
+        decision(50, "refused", (102, 97)),
     ]
     bridge = Bridge()
     p, said = player(bridge, slot=2, journal=Notes({SEED: record_of_it}))
     p.step(town(8960))
     p.step(town(8961))
-    assert [(b["x"], b["y"]) for b in bridge.builds()] == [(101, 100)]
+    assert [(b["x"], b["y"]) for b in bridge.builds()] == [(102, 97)]
     assert "Platz 2 übernommen (im Spiel bestätigt)." in said
 
 
@@ -2092,11 +2098,11 @@ def test_what_she_decided_while_she_held_another_place_says_nothing_about_this_o
     # the checker's finding of 24.12.2026: place 2, then place 3 (no place there for a hut), then place 2 again - and she
     # left the hut out on place 2
     record_of_it = lines_of(
-        decision(50, "refused", (101, 100)),
+        decision(50, "refused", (102, 97)),
         dict(TAKEN, tick=400, place=3, how="told"),
         decision(450, "no_place", None),
-        decision(460, "refused", (102, 100)),
-        decision(470, "queued", (103, 100)),
+        decision(460, "refused", (103, 97)),
+        decision(470, "queued", (104, 97)),
         dict(TAKEN, tick=900),
     )
     bridge = Bridge()
@@ -2105,15 +2111,15 @@ def test_what_she_decided_while_she_held_another_place_says_nothing_about_this_o
         p.step(town(tick))
     assert p.no_place == set()
     assert [(b["x"], b["y"]) for b in bridge.builds()] == [
-        (102, 100)
-    ]  # (101,100) was refused on HER place
+        (103, 97)
+    ]  # (102,97) was refused on HER place
 
 
 def test_coming_back_from_a_menu_at_the_tick_she_left_is_not_called_a_load():
     # the checker's finding of 24.12.2026: the record once reached tick 5000, the match was loaded at 1000 - and after
     # that every visit to a menu was called a load
     record_of_it = lines_of(
-        decision(5000, "refused", (101, 100)),
+        decision(5000, "refused", (102, 97)),
         {"kind": "event", "tick": 1000, "name": "resumed", "segment": 2},
         dict(TAKEN, tick=1000),
         {"kind": "event", "tick": 1200, "name": "match_left"},
@@ -2125,14 +2131,14 @@ def test_coming_back_from_a_menu_at_the_tick_she_left_is_not_called_a_load():
 
 
 def two_ways():
-    """Her record of a match: way A to tick 5000, where the game refused her (101,100) at tick 3000; the save of tick
+    """Her record of a match: way A to tick 5000, where the game refused her (102,97) at tick 3000; the save of tick
     1000 loaded, and on way B the game refused her (102,100) at tick 1500."""
     return lines_of(
-        decision(3000, "refused", (101, 100)),
+        decision(3000, "refused", (102, 97)),
         decision(5000, "no_place", None, wanted="BT_HOVEL"),
         {"kind": "event", "tick": 1000, "name": "resumed", "segment": 2, "parent": 1},
         dict(TAKEN, tick=1000),
-        decision(1500, "refused", (102, 100)),
+        decision(1500, "refused", (103, 97)),
     )
 
 
@@ -2161,8 +2167,8 @@ def test_a_load_she_has_seen_to_a_tick_only_an_earlier_way_told_of_brings_that_w
         in said
     )
     assert [(b["x"], b["y"]) for b in bridge.builds()] == [
-        (102, 100)
-    ]  # (101,100) was refused on THIS way
+        (103, 97)
+    ]  # (102,97) was refused on THIS way
 
 
 def test_without_a_sign_of_a_load_she_goes_on_from_the_way_she_was_last_in():
@@ -2171,7 +2177,7 @@ def test_without_a_sign_of_a_load_she_goes_on_from_the_way_she_was_last_in():
     assert notes.grew_out_of == 2
     assert not [line for line in said if "geladen" in line]
     assert [(b["x"], b["y"]) for b in bridge.builds()] == [
-        (101, 100)
+        (102, 97)
     ]  # (102,100) was refused on this way
 
 
@@ -2250,13 +2256,13 @@ def test_a_record_whose_decisions_she_cannot_read_gives_her_nothing_and_she_play
     spoiled = {"kind": "decision", "tick": 50, "wanted": "BT_HOVEL"}  # no answer in it
     bridge = Bridge()
     p, said = player(
-        bridge, journal=Notes({SEED: lines_of(decision(40, "refused", (101, 100)), spoiled)})
+        bridge, journal=Notes({SEED: lines_of(decision(40, "refused", (102, 97)), spoiled)})
     )
     for tick in (8960, 8961):
         p.step(town(tick))
     assert len([line for line in said if "nicht ganz lesen" in line]) == 1
     assert [(b["x"], b["y"]) for b in bridge.builds()] == [
-        (101, 100)
+        (102, 97)
     ]  # nothing is taken from a record read in part
 
 
@@ -2303,7 +2309,7 @@ def test_a_build_order_is_written_down_with_her_numbers_and_then_what_came_of_it
             "purpose": "wood",
             "because": run.growth.state(town(3), 2, p.types),
             "around": [100, 100],
-            "place": [101, 100],
+            "place": [102, 97],
             "answer": "queued",
         }
     ]
@@ -2314,7 +2320,7 @@ def test_a_build_order_is_written_down_with_her_numbers_and_then_what_came_of_it
             "tick": 9,
             "order_tick": 3,
             "wanted": "BT_WOODCUTTERSHUT",
-            "place": [101, 100],
+            "place": [102, 97],
             "result": "confirmed",
         }
     ]
@@ -2331,13 +2337,13 @@ def test_an_order_the_eye_never_shows_is_written_down_as_not_built():
 @pytest.mark.parametrize(
     "bridge, answer, place",
     [
-        (lambda: Bridge(refuse=1), "refused", [101, 100]),
+        (lambda: Bridge(refuse=1), "refused", [102, 97]),
         (
             lambda: Bridge(free=0),
             "tree_full",
             None,
         ),  # no place at the tree: her next hut goes to another one
-        (lambda: Bridge(unstamped=True), "not_stamped", [101, 100]),
+        (lambda: Bridge(unstamped=True), "not_stamped", [102, 97]),
     ],
 )
 def test_what_the_game_answered_to_a_build_is_written_down(bridge, answer, place):
@@ -4290,6 +4296,11 @@ WOOD_PAYS = {
 # at the four gold a piece she pays for wood that is more than a farmer brings
 
 
+def at_its_door(tree):
+    """The corner of a hut that opens onto this tree: there her search for its place begins."""
+    return tuple(tree[axis] - run.layout.HUT_DOOR[axis] for axis in (0, 1))
+
+
 def test_a_hut_is_not_looked_for_in_the_wood_at_her_granary():
     p, said, notes, bridge, world, locked = seated(known=WOOD_PAYS)
     store = (HOME[0] + 30, HOME[1])
@@ -4304,7 +4315,9 @@ def test_a_hut_is_not_looked_for_in_the_wood_at_her_granary():
     workers = {"2:3": 1, "2:13": 1}
     fed = {"food": 200}  # she is not hungry: food for the hungry is not put off for a hut
     p.step(scene(3, world, monks(1), wood=4, peasants=1, buildings=stands, workers=workers, **fed))
-    assert searched(bridge, HUT) == [min(wood, key=lambda tree: hands.distance(tree, HOME))]
+    assert searched(bridge, HUT) == [
+        at_its_door(min(wood, key=lambda tree: hands.distance(tree, HOME)))
+    ]
 
 
 def test_for_every_hut_she_reads_the_trees_anew_and_goes_to_the_nearest_tree_with_room():
@@ -4318,7 +4331,7 @@ def test_for_every_hut_she_reads_the_trees_anew_and_goes_to_the_nearest_tree_wit
     asked = len([c for c in bridge.sent if "rohstoffkarte" in c])
     p.step(scene(3, world, monks(1), wood=3, buildings=TOWN))
     assert len([c for c in bridge.sent if "rohstoffkarte" in c]) == asked + 1
-    assert searched(bridge, HUT) == [lone]
+    assert searched(bridge, HUT) == [at_its_door(lone)]
     # three huts stand at that tree: the next one goes to the wood
     p, said, notes, bridge, world, locked = seated()
     world.trees = "nr art zustand x y stufe rest voll groesse\n" + "\n".join(rows) + "\n"
@@ -4335,14 +4348,18 @@ def test_for_every_hut_she_reads_the_trees_anew_and_goes_to_the_nearest_tree_wit
             workers={"2:3": 3},
         )
     )
-    assert searched(bridge, HUT) == [min(wood, key=lambda tree: hands.distance(tree, HOME))]
+    # the nearest tree first; as long as a hut at the next one could bring more than its best place there, that one too
+    nearest = min(wood, key=lambda tree: hands.distance(tree, HOME))
+    asked = searched(bridge, HUT)
+    assert asked[0] == at_its_door(nearest) and at_its_door(lone) not in asked
+    assert len(asked) <= run.SEARCHES
 
 
 def test_a_place_that_would_cover_the_tile_in_front_of_a_door_is_passed_over():
     p, said, notes, bridge, world, locked = seated()
     # the stand-in offers places in a row east of the search's centre; the door of a building stands in that row
     tree = (100, 100)  # the nearer of the two trees of the stand-in: the hut's search starts there
-    door = (tree[0] + 3, tree[1] + 1)
+    door = (tree[0] + 1, tree[1] - 2)
     world.buildings = [(9, 1, 1, door[0], door[1] - 5, door[0], door[1])]
     p.step(scene(3, world, monks(1), wood=3, buildings=TOWN))
     built = bridge.builds()[0]
@@ -4560,7 +4577,7 @@ def test_without_the_list_of_buildings_she_takes_the_place_the_game_offers():
     # nobody to lead and no snapshot due: no list is asked for
     p.step(scene(3, world, wood=3, buildings=TOWN))
     assert not [c for c in bridge.sent if "lagebild" in c]
-    assert (bridge.builds()[0]["x"], bridge.builds()[0]["y"]) == (101, 100)
+    assert (bridge.builds()[0]["x"], bridge.builds()[0]["y"]) == (102, 97)
 
 
 def test_peasants_who_have_just_come_and_still_stand_at_her_keep_are_not_free_yet():
@@ -4615,7 +4632,7 @@ def test_every_build_names_what_it_is_for_in_her_line_and_in_the_record():
     p, said = taken_over(Bridge(), journal=notes)
     p.step(town(3))
     assert said[-1].startswith(
-        "Takt 3: baut Holzfaellerhuette bei (101,100). Zweck: Holz zum Bauen. Holz 4,"
+        "Takt 3: baut Holzfaellerhuette bei (102,97). Zweck: Holz zum Bauen. Holz 4,"
     )
     assert notes.of("decision")[0]["purpose"] == "wood"
 
@@ -5996,7 +6013,8 @@ def test_without_sale_prices_she_does_not_build():
     assert [line for line in said if "keine Verkaufspreise" in line]
 
 
-def test_without_a_number_she_tries_each_chain_once_the_cheapest_first():
+def test_without_a_number_she_tries_each_chain_once_the_cheapest_first(monkeypatch):
+    monkeypatch.setattr(run.works, "BOUGHT", ())  # as if she baked and brewed
     p, said, notes, bridge, world, locked = seated(known={})
     stands = dict(MARKET, **{"2:3": 1, "2:19": 1})
     plenty = {"wood": 50, "peasants": 1, "food": 50, **LATER}
@@ -6260,7 +6278,7 @@ def test_a_quarry_goes_to_the_stone_its_ox_tethers_to_the_quarry_and_an_iron_min
     p.step(
         scene(5, world, monks(1), buildings=full, workers={"2:3": 1, "2:7": 3, "2:8": 2}, **plenty)
     )
-    assert searched(bridge, mine) == [ORE_AT]
+    assert set(searched(bridge, mine)) == {ORE_AT}
 
 
 def at_her_quarry(stones, tethers, quarries=1, free=40, peasants=1):
@@ -6381,20 +6399,6 @@ def test_a_farm_keeps_off_stone_and_iron_ore():
     assert farm["x"] == stone_x + size + 1 and farm["y"] == HOME[1]
 
 
-def test_the_tree_a_hut_was_ordered_for_is_remembered_and_comes_back_from_the_record():
-    p, said, notes, bridge, world, locked = seated()
-    p.step(scene(3, world, wood=3, buildings=TOWN))  # her first hut
-    place = (bridge.builds()[0]["x"], bridge.builds()[0]["y"])
-    tree = searched(bridge, HUT)[0]
-    assert p.hut_tree == {place: tree}
-    again = run.Player(Bridge(), TABLE, World(), [].append, slot=2, known=KNOWN)
-    again.new_match()
-    again.slot = 2
-    told = [dict(line, kind="decision") for line in notes.of("decision")]
-    again.recall([{"kind": "event", "name": "place_taken", "place": 2}] + told)
-    assert again.hut_tree == {place: tree}
-
-
 def test_iron_and_stone_she_has_no_use_for_are_sold_and_a_sale_takes_more_from_a_big_stock():
     p, said, notes, bridge, world, locked = seated()
     stock = {W.IRON: 7, W.STONE: 60, W.BOWS: 4}
@@ -6506,12 +6510,13 @@ def test_wood_is_bought_for_a_workplace_only_when_its_workers_bring_the_gold_bac
     assert bridge.buys() == [W.WOOD] * 4
     assert orders(notes, "buy")[0]["number"] == 20
     # the trial of a chain she has no number for is bought for too: she wants to know, and her gold lies idle
-    p, said, notes, bridge, world, locked = seated(known={W.WOOD: 1.0, W.FRUIT: 12.8})
+    ore = with_deposits(World())
+    p, said, notes, bridge, world, locked = seated(world=ore, known={W.WOOD: 1.0, W.FRUIT: 12.8})
     farmed = dict(idle, buildings=dict(stands, **{"2:32": 1}), workers={"2:3": 1, "2:13": 1})
     p.step(scene(3, world, archers(run.army.GUARD_SIZE), gold=rich, **farmed))
-    assert bridge.buys() == [W.WOOD] * 3
-    # of the chains she has no number for the one whose ware sells dearest: ale
-    assert "Für Hopfenfarm fehlen ihr 13 Holz" in said[1] and "Zweck: Probe" in said[1]
+    # of the chains she has no number for the one whose ware sells dearest: iron
+    assert bridge.buys() == [W.WOOD] * 4
+    assert "Für Eisenmine fehlen ihr 18 Holz" in said[1] and "Zweck: Probe" in said[1]
 
 
 def test_her_woodcutters_wood_is_counted_from_her_books_and_bought_wood_is_no_harvest():
@@ -6552,7 +6557,7 @@ def test_a_building_that_did_not_come_about_took_no_wood():
     assert p.wood_built == hut
     p.order_ticks = 10
     p.step(scene(20, world, wood=0, buildings=TOWN))  # the hut has not shown: its place was no good
-    assert "Holzfaellerhuette bei (101,100) ist nicht entstanden. Nächster Platz." in " ".join(said)
+    assert "Holzfaellerhuette bei (102,97) ist nicht entstanden. Nächster Platz." in " ".join(said)
     assert p.wood_built == 0 and p.orders == []
     assert notes.of("outcome")[0]["result"] == "not_built"
 
@@ -6622,7 +6627,10 @@ def test_what_she_cannot_go_on_without_she_buys_with_the_gold_of_men_who_are_not
     assert bought > 1260 - run.army.GOLD_RESERVE - 16 * run.army.PRICE[run.army.ASSASSIN]
 
 
-def test_a_pile_feeds_another_workshop_only_after_a_month_in_which_it_grew_with_no_new_one():
+def test_a_pile_feeds_another_workshop_only_after_a_month_in_which_it_grew_with_no_new_one(
+    monkeypatch,
+):
+    monkeypatch.setattr(run.works, "BOUGHT", ())  # as if she baked
     # 18 bakeries stood at the flour of one wheat farm (team probe 17) - built one after the other while the pile
     # was above its level of the month's start, before any of them had taken a sack
     bread_best = {**KNOWN, W.BREAD: 90.0}
@@ -6658,7 +6666,8 @@ def test_a_pile_feeds_another_workshop_only_after_a_month_in_which_it_grew_with_
 def test_one_new_chain_is_begun_in_a_game_month():
     # every chain under trial at once left her peasants waiting for numbers (team probe 16); one trial at a time
     # held stone and iron back for 7000 ticks (team probe 17)
-    p, said, notes, bridge, world, locked = seated(known={W.WOOD: 1.0})
+    world = with_deposits(World())
+    p, said, notes, bridge, world, locked = seated(world=world, known={W.WOOD: 1.0})
     laid_out(p)
     # a hut, her granary, an armoury, market and post
     stands = dict(MARKET, **{"2:3": 1, "2:19": 1, "2:11": 1})
@@ -6712,8 +6721,8 @@ def test_with_a_market_she_buys_the_wood_when_a_woodcutter_would_bring_less_than
     short["popularity"] = (
         100  # peasants come fast: her host is not due for a long time, and its gold not set aside
     )
-    spears_best = {**KNOWN, W.FRUIT: 1.0}
-    # a woodcutter brings one piece a month: four gold at her market, and a poleturner brings more
+    spears_best = {**KNOWN, W.FRUIT: 5.0}
+    # a woodcutter brings one piece a month: four gold at her market, and a farmer and a poleturner bring more
     p, said, notes, bridge, world, locked = seated(known={**spears_best, W.WOOD: 1.0})
     laid_out(p)
     guard = archers(run.army.GUARD_SIZE)
@@ -6966,8 +6975,9 @@ def test_with_ale_in_her_store_she_builds_an_inn_when_the_tax_it_carries_pays_fo
     assert bridge.buys() == [W.ALE]
     assert (
         "Takt 3: kauft Bier am Markt (20 Gold das Fass, 5 Fässer): Nach ihrer Rechnung lohnen sich 2 Schenken, und "
-        "eine Schenke kommt erst, wenn Bier im Lager liegt. Zweck: %s. Ein Fass aus eigener Brauerei kostete sie "
-        "nach ihren Büchern rund 33 Gold an Arbeit." % run.PURPOSE_TEXT["popularity"] in said
+        "eine Schenke kommt erst, wenn Bier im Lager liegt. Zweck: %s."
+        % run.PURPOSE_TEXT["popularity"]
+        in said
     )
     bought = orders(notes, "buy")[-1]
     assert (bought["ware"], bought["number"], bought["purpose"]) == (W.ALE, 5, "popularity")
@@ -7379,10 +7389,11 @@ def after_a_raid(gold, wood=2):
 
 def test_while_her_fighters_hold_back_gold_her_castle_has_a_use_for_it_says_how_much():
     p, picture, s = after_a_raid(250)
+    before = p.inns_due, p.well_at, p.elsewhere
     ticks = p.held_up(picture, s, 9)
     # a woodcutter at the price she buys wood at: its three pieces are back within two or three months
     assert ticks and MONTH < ticks < 4 * MONTH
-    assert (p.inns_due, p.own_ale, p.well_at) == (0, False, None)
+    assert (p.inns_due, p.well_at, p.elsewhere) == before  # it was only a plan
     # nothing waits for gold when it is enough for both, when her own wood does, and when there is no gold
     for gold, wood in ((5000, 2), (250, 60), (0, 2)):
         p, picture, s = after_a_raid(gold, wood)
@@ -7892,42 +7903,6 @@ def test_no_ale_is_bought_without_the_gold_beside_her_reserve_or_without_inns_th
     assert W.ALE not in bridge.buys()
 
 
-def test_with_dear_ale_at_the_market_she_builds_a_hop_farm_for_her_inns_instead_of_buying(
-    monkeypatch,
-):
-    # the same books in two balances (Daniel 25.12.2026: she has to reckon it herself): a worker of her ale chain
-    # brings 2 gold a month at the price the market pays, 10 a barrel. A barrel to buy at 20 makes that 4 - less than
-    # the 5 of her best chain: she buys. At 150 a barrel it is 30: she brews
-    books = {**MODEST, W.ALE: 2.0}
-    guard = archers(run.army.GUARD_SIZE)
-    rich = run.army.GOLD_RESERVE + 2000
-    # two inns of hers stand, each with its keeper (unit type 36)
-    thirsty = dict(CONTENT, buildings=dict(CONTENT["buildings"], **{"2:22": 2}))
-    thirsty["workers"] = dict(CONTENT["workers"], **{"2:36": 2})
-    p, said, notes, bridge, world, locked = comfortable(monkeypatch, known=books)
-    p.step(scene(3, world, guard, gold=rich, **thirsty))
-    assert bridge.buys() == [W.ALE] and not p.own_ale and "BT_HOPFARM" not in kinds_built(bridge)
-    dear = list(BUY_WORDS)
-    dear[W.ALE] = 750
-    monkeypatch.setattr(sys.modules[__name__], "BUY_WORDS", dear)
-    p, said, notes, bridge, world, locked = comfortable(monkeypatch, known=books)
-    p.step(scene(3, world, guard, gold=rich, **thirsty))
-    assert bridge.buys() == [] and p.own_ale
-    assert kinds_built(bridge) == ["BT_HOPFARM"]
-    decision = notes.of("decision")[-1]
-    assert (decision["wanted"], decision["purpose"]) == ("BT_HOPFARM", "popularity")
-    # with a hop farm of hers and hops in her store: the brewery (Daniel 10.11.2026). Two peasants at her fire: one
-    # is for the hop farm, which has no farmer yet
-    p, said, notes, bridge, world, locked = comfortable(monkeypatch, known=books)
-    farmed = dict(thirsty, buildings=dict(thirsty["buildings"], **{"2:31": 1}), peasants=2)
-    p.step(scene(3, world, guard, gold=rich, wares={W.HOPS: 3}, **farmed))
-    assert kinds_built(bridge) == ["BT_BREWERY"]
-    # a hop farm stands and no hops lie there yet: she waits for them - no second farm, and no ale from the market
-    p, said, notes, bridge, world, locked = comfortable(monkeypatch, known=books)
-    p.step(scene(3, world, guard, gold=rich, **farmed))
-    assert "BT_HOPFARM" not in kinds_built(bridge) and bridge.buys() == []
-
-
 def test_with_an_empty_granary_she_buys_a_lot_of_the_cheapest_food_and_says_so():
     # Daniel 25.12.2026: "im notfall ... Essen kaufen"
     p, said, notes, bridge, world, locked = seated(order_ticks=50)
@@ -8047,7 +8022,10 @@ def test_with_no_part_of_her_stockpile_free_she_buys_no_ale_and_builds_another_b
     assert "Zweck: Platz im Lager" in line
     # the search began a block's side beyond the part of her stockpile nearest to where her next woodcutter goes
     search = [s for s in bridge.searches() if s["mapper"] == STOCKPILE][-1]
-    assert (search["x"], search["y"]) in [(133, 265), (133, 268), (133, 270), (136, 265)]
+    side, tree = TABLE["BT_STOCKPILE"]["b"], p.tree_with_room()
+    part = hands.nearest(p.piles, tree)
+    assert hands.distance((search["x"], search["y"]), part) == side
+    assert hands.distance((search["x"], search["y"]), tree) == hands.distance(part, tree) - side
 
 
 def test_another_block_is_looked_for_only_where_it_can_touch_one_of_hers(monkeypatch):
@@ -8290,26 +8268,21 @@ def test_a_building_she_finds_no_place_for_a_well_at_is_passed_over_for_the_game
     assert len([s for s in bridge.searches() if s["mapper"] == 330]) > len(asked)
 
 
-def test_a_try_to_brew_that_brings_no_barrel_ends_after_three_game_months_and_she_buys(monkeypatch):
-    # T6: without a number for her ale chain she "tried it once" - for good, and her inns stood dry
-    books = {ware: gold for ware, gold in MODEST.items() if ware != W.ALE}
+def test_she_bakes_and_brews_nothing_herself_however_dear_ale_is(monkeypatch):
+    # apples are the one food she grows, and the ale for her inns she buys (issue #413)
     dear = list(BUY_WORDS)
     dear[W.ALE] = 750
     monkeypatch.setattr(sys.modules[__name__], "BUY_WORDS", dear)
-    p, said, notes, bridge, world, locked = comfortable(monkeypatch, known=books)
-    # two inns with their keepers and a hop farm with its farmer stand; no hops lie in her store, and she has no
-    # wood: nothing is built in these months
-    thirsty = dict(CONTENT, wood=0)
-    thirsty["buildings"] = dict(CONTENT["buildings"], **{"2:22": 2, "2:31": 1})
-    thirsty["workers"] = dict(CONTENT["workers"], **{"2:36": 2, "2:12": 1})
-    rich = run.army.GOLD_RESERVE + 5000
+    p, _said, _notes, bridge, world, _locked = comfortable(
+        monkeypatch, known={W.ALE: 90.0, W.BREAD: 80.0}
+    )
+    thirsty = dict(CONTENT, buildings=dict(CONTENT["buildings"], **{"2:22": 2}))
+    thirsty["workers"] = dict(CONTENT["workers"], **{"2:36": 2})
     guard = archers(run.army.GUARD_SIZE)
-    p.step(scene(3, world, guard, gold=rich, **thirsty))
-    # she sets out to brew - and buys beside it while she has no number and no barrel of her own
-    assert p.own_ale and [ware for ware in bridge.buys() if ware != W.WOOD] == [W.ALE]
-    for month in (1, 2, 3, 4):
-        p.step(scene(month * MONTH + 1, world, guard, gold=rich, wares={W.ALE: 1}, **thirsty))
-    assert p.ale_dry >= run.RECENT and not p.own_ale
+    p.step(scene(3, world, guard, gold=run.army.GOLD_RESERVE + 2000, **thirsty))
+    assert W.ALE in bridge.buys()
+    chains = {*run.works.CHAINS[W.ALE], *run.works.CHAINS[W.BREAD]}
+    assert not chains & set(kinds_built(bridge))
 
 
 # --- economy, step 2 (25.12.2026): a workshop only when its gold comes back; crossbows ---
@@ -8979,19 +8952,19 @@ def test_a_purchase_on_its_way_does_not_make_the_months_harvest_smaller():
     assert p.sums[W.WOOD] == [4.0] and p.bought == {W.WOOD: 5}
 
 
-def test_a_tree_with_room_is_looked_for_once_as_long_as_nothing_changes(monkeypatch):
-    # one look took 12 ms with the 227 trees of Green Haven, and a go of several buildings asks at every one of them
+def test_the_wood_is_reckoned_once_as_long_as_nothing_changes(monkeypatch):
+    # a go of several buildings asks at every one of them
     p, said, notes, bridge, world, locked = seated(first={"buildings": TOWN})
-    looks, grove = [], run.layout.grove
-    monkeypatch.setattr(run.layout, "grove", lambda *a: looks.append(a[3]) or grove(*a))
-    p.grove_seen = None
+    looks, wood = [], run.forest.Forest
+    monkeypatch.setattr(run.forest, "Forest", lambda *a: looks.append(a[2]) or wood(*a))
+    p.woods_seen = None
     first = p.tree_with_room()
     assert [p.tree_with_room(), p.tree_with_room()] == [first, first] and len(looks) == 1
     p.orders.append({"code": "BT_WOODCUTTERSHUT", "place": (90, 90), "tick": 5, "count": 1})
     p.tree_with_room()
-    assert len(looks) == 2 and (90, 90) in looks[-1]
+    assert len(looks) == 2 and looks[-1] == run.layout.hut_doors([(90, 90)])
     p.full_trees.add(first)
-    assert p.tree_with_room() != first and len(looks) == 3
+    assert p.tree_with_room() != first and len(looks) == 2
 
 
 @pytest.mark.parametrize(
@@ -9066,7 +9039,7 @@ def test_the_time_of_an_order_runs_from_the_tick_the_game_took_it():
 
 def test_a_trial_the_game_refuses_has_not_begun():
     p, said, notes, bridge, world, locked = seated(
-        bridge=Bridge(refuse=1), known={W.WOOD: 1.0, W.FRUIT: 12.8}
+        bridge=Bridge(refuse=1), world=with_deposits(World()), known={W.WOOD: 1.0, W.FRUIT: 12.8}
     )
     stands = dict(MARKET, **{"2:3": 1, "2:19": 1, "2:32": 1})
     castle = dict(LATER, buildings=stands, workers={"2:3": 1, "2:13": 1}, food=50, peasants=1)
@@ -9136,14 +9109,15 @@ def test_a_list_to_buy_wood_for_that_finds_no_place_ends_after_a_few_searches(mo
     # nothing has a place on this map: as many kinds of building as she may search for at one view, and no more
     castle = settled(population=40, peasants=9, food=50, gold=run.army.GOLD_RESERVE + 900)
     asked = {}
-    for most in (2, 4):
+    for most in (1, 2, 5):
         monkeypatch.setattr(run, "SEARCHES", most)
         p, said, notes, bridge, world, locked = seated(bridge=Bridge(free=0))
         before = set(p.no_place)
         p.step(scene(3, world, archers(run.army.GUARD_SIZE), wood=0, **castle))
         assert bridge.buys() == [] and bridge.builds() == []
-        asked[most] = len(p.no_place - before) + len(p.full_trees)
-    assert asked == {2: 2, 4: 4}
+        # one search for a hut looks at several trees (hut_place)
+        asked[most] = len(p.no_place - before) + bool(p.full_trees)
+    assert asked == {1: 1, 2: 2, 5: 3}  # an apple farm, a hut, a house: there is no more she wants
 
 
 def test_the_wood_of_her_busiest_month_is_kept_after_a_quiet_one():

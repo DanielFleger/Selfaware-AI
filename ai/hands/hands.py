@@ -490,6 +490,18 @@ def trees(text):
     return found
 
 
+def logs(text):
+    """{(x, y): the logs left in it} of the same trees (trees), in the order of the game's list: a grown one holds nine, a
+    woodcutter takes one a walk ("rest" in the bridge's list, seen as 9, 6 and 4 beside "voll" 9)."""
+    return {
+        (x, y): wood
+        for x, y, state, stage, wood, kind in tree_rows(
+            text, ("x", "y", "zustand", "stufe", "rest", "art")
+        )
+        if kind != ORCHARD_KIND and state == FELLABLE_STATE and stage < GROWN_OUT and wood > 0
+    }
+
+
 def tree_rows(text, wanted):
     """The numbers of the columns `wanted` for every row of the bridge's tree list; nothing when one is missing."""
     lines = text.splitlines()
@@ -563,6 +575,7 @@ class Hands:
         self.slot = slot
         self.tick = None  # the tick at which the game took her last order, as far as the bridge named one (stamped)
         self.stopped = None  # (the men she stopped before their last orders, how many ticks that took), None when nobody
+        self.logs = {}  # tree -> the logs left in it, from the last list of all trees (tree_list)
 
     def ask(self, command, word):
         """Send one command and return the answer; NoAnswer when no line of the answer holds `word`."""
@@ -672,6 +685,17 @@ class Hands:
         if not everyone:
             query["spieler"] = self.slot
         return buildings(self.ask({"gebaeude": query}, "GEBAEUDE:"))
+
+    def every_place(self, building, around, reach, known=None):
+        """Every place on the map within `reach` of a spot that the game calls free, nearest first. `known` as in place."""
+        spot = (building["mapper"], tuple(around), reach)
+        named, every = (known or {}).get(spot, ([], False))
+        if not every:
+            free = self.places(building, around, reach, (2 * reach + 1) ** 2)
+            named = [place for place in free if on_the_map(*place)]
+            if known is not None:
+                known[spot] = named, True
+        return list(named)
 
     def places(self, building, around, radius, most):
         """Up to `most` free places around a point, nearest first."""
@@ -1052,7 +1076,9 @@ class Hands:
     def tree_list(self, read_file):
         """All trees of the map. The bridge writes them into its folder abzug; read_file returns that file's text."""
         self.ask({"rohstoffkarte": {"x0": 0, "y0": 0, "x1": 0, "y1": 0}}, "ROHSTOFFKARTE")
-        return trees(read_file("baeume.txt"))
+        text = read_file("baeume.txt")
+        self.logs = logs(text)
+        return trees(text)
 
 
 class Goal(typing.NamedTuple):

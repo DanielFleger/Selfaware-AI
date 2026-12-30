@@ -46,6 +46,9 @@ IRON_REST, IRON_TILE = (
     32,
 )  # source: laufzeit_je_art.txt - 163 rounds: the carrier's own round, 158 ticks without the way and 16 a tile there and back
 STONE_A_MONTH = 3.2  # source: belege/2026-12-25_lexikon-armee/steinbruch_grenze_heute.txt - pieces a quarry breaks in a month
+FIRST_STONE = 1468  # source: the same file - ticks from a stone pile to its first stone, the middle of 25 (1066 to 2468)
+FIRST_APPLES = 1740  # source: belege/2026-12-30_wirtschaft/apfel_spaetere_farmen.txt - ticks from a farm to its first load, the middle of 588 farms built from tick 2000 on (the ones of her opening wait longer for their farmer: 2824)
+APPLE_LOAD = 4.5  # source: belege/2026-12-30_wirtschaft/ladungen.txt - 2829 loads of 4 apples and 2294 of 5 in recorded matches
 OX_LOAD = 12  # source: shc-lexicon worker_states/helper_4_quarry_ox_iron.md - pieces of stone an ox carries
 OX_REST = (
     8 * (40 + 64) + 600
@@ -124,6 +127,34 @@ def oxen(tiles):
 def apples(tiles):
     """Pieces of fruit an apple farmer brings in a month from so many tiles away."""
     return max(APPLES_FAR, APPLES_NEAR - APPLES_TILE * tiles)
+
+
+def apples_begin(_tiles):
+    """The ticks until the first apples of a new farm lie in her granary: its trees have to ripen, however near it stands."""
+    return FIRST_APPLES
+
+
+def oxen_for(tiles):
+    """The ox tethers she builds for a quarry so far away: whole ones, the nearest number to what its stone needs. Where a
+    load more is left lying than they fetch, one more comes (ai/run.py, with_oxen)."""
+    return max(1, round(oxen(tiles)))
+
+
+def iron_begins(tiles):
+    """The ticks until the first iron of a new mine lies in her stockpile: a whole round of the mine and the way."""
+    return IRON_ROUND + (IRON_REST + IRON_TILE * tiles) / 2
+
+
+def stone_begins(tiles):
+    """The ticks until the first stone of a new quarry lies in her stockpile: its first stone, an ox load, and the way."""
+    return FIRST_STONE + OX_LOAD * MONTH_TICKS / STONE_A_MONTH + (OX_REST + OX_TILE * tiles) / 2
+
+
+def from_the_start(a_month, begins, months, load):
+    """The pieces a month a new workplace has brought into her store on the mean of its first `months`: its first `load` when it
+    `begins`, one more each time it has made as many - on the mean half a load is still on its way when the time is over."""
+    runs = months - begins / MONTH_TICKS
+    return max(0.0, a_month * runs + load / 2) / months if runs >= 0 else 0.0
 
 
 class Land:

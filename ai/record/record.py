@@ -103,6 +103,7 @@ EVENTS = (
     "workshops_laid",  # the "blocks" of her workshops around her stockpile, the "armoury"'s place, how many "places" beside it
     "workshops_unknown",  # the game did not answer for the ground around her stockpile: she asks again next month
     "huts_torn_down",  # the "huts" of hers that stood on the "place" her next workshop goes to
+    "huts_given_up",  # the "huts" of hers she tore down because their men bring more elsewhere
     "ditch_begun",  # the moat around her granary, the corner tile of which "place" is, is marked: "moat" tiles of it are to dig
     "ditch_closed",  # it is dug all around
     "ways_unknown",  # the game did not give its map of ways: until she asks again nobody sets off on a raid or a strike

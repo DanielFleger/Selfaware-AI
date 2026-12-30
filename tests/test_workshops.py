@@ -20,6 +20,15 @@ RICH = 9000  # more gold than all her workshops cost
 CROSSBOWS = {"known": dict.fromkeys(stand_in.KNOWN, 0.1), "retool": True}
 
 
+@pytest.fixture(autouse=True, scope="module")
+def told():
+    """What her other chains bring is what CROSSBOWS tells her, not what her reckoning by the way says
+    (Player.by_its_way, tests/test_by_the_way.py): these tests are about where her workshops go."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(run.Player, "by_its_way", lambda self, ware: None)
+        yield
+
+
 class Town(opening.Castle):
     """Trees, stone and iron lie 25 to 50 tiles from her keep, so that her stockpile goes there; her farms' fields lie on
     the other side, and nobody goes hungry. `rich`: the gold that comes in at tick 1000. `mute`: the months in which
@@ -381,8 +390,9 @@ def test_without_the_gold_for_a_workshop_neither_it_nor_its_armoury_comes_and_no
 
 
 def test_after_a_restart_she_goes_on_with_the_blocks_she_has_begun(tmp_path):
-    castle = Town(rich=2800)  # for the first two workshops at tick 1500
-    p = opening.restarted(castle, tmp_path, 1500, **CROSSBOWS)
+    castle = Town(rich=1500)  # for her first workshops
+    # so early that places that pay are left when she is started again
+    p = opening.restarted(castle, tmp_path, 1000, **CROSSBOWS)
     used = in_use(castle, p.shop_plan.blocks)
     stand = castle.corners_of(*SHOPS)
     assert used and stand
@@ -405,8 +415,8 @@ def test_what_did_not_come_in_counts_against_the_next_workshop():
     # eighteen, and six came: an enemy at their ways, or a way her map does not know
     p.shop_months[W.BOWS] = [(2, 6.0), (2, 6.0), (2, 6.0)]
     assert p.value(W.BOWS) == pytest.approx(full / 3)
-    # older months than run.RECENT no longer count, and more than was reckoned does not make her bolder
-    p.shop_months[W.BOWS] = [(0, 9.0)] * 3 + [(9, 6.0)] * run.RECENT
+    # months longer ago than her reckoning looks ahead no longer count, and more than was reckoned does not make her bolder
+    p.shop_months[W.BOWS] = [(0, 9.0)] * 3 + [(9, 6.0)] * run.economy.PAYBACK_MONTHS
     assert p.value(W.BOWS) == full
 
 

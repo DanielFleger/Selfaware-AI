@@ -102,6 +102,7 @@ def test_only_trees_a_woodcutter_fells_are_read():
         "7 2 2 40 40 3 0 9 3",  # felled empty: no wood left in it
     ]
     assert hands.trees(TREE_HEAD + "\n".join(rows) + "\n") == [(186, 197), (20, 20)]
+    assert hands.logs(TREE_HEAD + "\n".join(rows) + "\n") == {(186, 197): 9, (20, 20): 2}
 
 
 def test_a_tree_list_without_the_columns_she_needs_names_no_tree():

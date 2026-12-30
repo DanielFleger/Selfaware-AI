@@ -151,8 +151,6 @@ PURPOSE = {
     works.ARMOURY: "weapon_store",  # the weapons her workshops make lie there until she sells them
     MARKET: "selling",  # what she has no use for becomes gold
     INN: "popularity",  # ale for her people: popularity that carries the tax
-    works.HOP_FARM: "popularity",  # built for her inns when a barrel of her own costs less than one she buys
-    works.BREWERY: "popularity",
     CHAPEL: "popularity",  # a priest who blesses her people: popularity that carries the tax
     WELL: "fire_watch",  # its fire watch is the only one who puts a burning building out
     PILE: "goods_store",  # another block of her stockpile: each of its parts holds one kind of ware
@@ -357,8 +355,7 @@ def inns_that_pay(
     """How many inns more pay now; 0 when none does. With them her household (the best rations and tax her
     popularity then carries) leaves more gold a month than now - after what their innkeepers would bring elsewhere
     (`worker`: the gold a month of a worker in the best chain she knows; 0 while peasants sit at her fire whom no
-    workplace waits for), what the ale they pour costs her (`barrel`: the gold a barrel costs her, bought or
-    brewed), and what a new inn costs to build (`price`), spread over the game months within which that has to come
+    workplace waits for), what the ale they pour costs her (`barrel`: the gold a barrel costs her at the market), and what a new inn costs to build (`price`), spread over the game months within which that has to come
     back (`months`). The steps of coverage are coarse: she looks at every number of inns up to one for every 30 of her
     people and takes the one that leaves most. `buy`, `gold`: as household takes them.
     Until 25.12.2026 an inn was reckoned against the tax alone, and only once ale lay in her store - which it never
@@ -376,23 +373,6 @@ def inns_that_pay(
 
     best = max(range(inns, full + 1), key=lambda number: (left(number), -number), default=inns)
     return best - inns
-
-
-def brews(value, sale, buy, worker, monthly, chain):
-    """Whether she brews the ale for her inns herself instead of buying it at the market - reckoned from the prices
-    the game names, so that another balance gets another answer (Daniel 25.12.2026: in the base game players buy
-    ale instead of a hop farm and a brewery, for it is so much cheaper; in the Team-Liga ale is dear).
-    `value`: the gold a month a worker of her ale chain brings by her books, his barrels at what the market PAYS
-    (`sale`); `buy`: what the market TAKES for a barrel. A barrel of her own saves her that, so her chain is worth
-    value x buy / sale a worker - she brews when that beats a worker of her best chain (`worker`).
-    Without a number for her own ale she tries it once, when the ale her inns pour in a month (`monthly` barrels)
-    costs more at the market than the workers of the least chain (`chain` of them) bring elsewhere.
-    Without a market price she can only brew."""
-    if not buy:
-        return True
-    if value is None or not sale:
-        return monthly * buy > chain * worker
-    return value * buy / sale > worker
 
 
 def cheapest_food(buying):
