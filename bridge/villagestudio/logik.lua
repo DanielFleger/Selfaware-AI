@@ -1528,9 +1528,17 @@ local function einzelbefehl(cmd)
       SingleplayerMapChoice_ButtonsAndHands = 0x0042D640,
     }
     local adr = HANDLER[tostring(cmd.knopf)]
-    local nr = tonumber(cmd.nr)
-    if adr == nil or nr == nil or nr ~= math.floor(nr) then
-      log(WARNING, "KNOPF: unbekannter Handler oder ungueltige Nummer: " .. tostring(cmd.knopf))
+    local rawNr = cmd.nr
+    local nr = nil
+    if type(rawNr) == "number" then
+      if rawNr == math.floor(rawNr) and rawNr == rawNr and math.abs(rawNr) < 2147483648 then
+        nr = rawNr
+      end
+    elseif type(rawNr) == "string" and rawNr:match("^%s*[+-]?%d+%s*$") then
+      nr = tonumber(rawNr, 10)
+    end
+    if adr == nil or nr == nil then
+      log(WARNING, "KNOPF: unbekannter Handler oder ungueltige dezimale Ganzzahl-Nummer: " .. tostring(cmd.knopf))
       return false
     end
     local vorher = core.readInteger(0x01FE7D1C)
@@ -2969,7 +2977,7 @@ local function einzelbefehl(cmd)
     end
     if type(sg) == "table" and (sg.fair == true or sg.league == true) then
       local lobbyMode = core.readInteger(0x01A245A4) or 0
-      if lobbyMode >= 1 and lobbyMode <= 3 and modeIdx ~= (lobbyMode - 1) then
+      if lobbyMode < 1 or lobbyMode > 3 or modeIdx ~= (lobbyMode - 1) then
         log(WARNING, string.format("STARTGOLD abgelehnt: fair/league mode=%d passt nicht zur Lobby-Spielart %d.",
           modeIdx, lobbyMode))
         return false

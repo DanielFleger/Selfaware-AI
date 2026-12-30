@@ -38,14 +38,22 @@ START_KNOPF = (
 
 
 def _is_start_nr(value):
-    """Match Lua `tonumber(cmd.nr) == 4` (e.g. 4, 4.0, '4', '04', '4.0') while rejecting bools."""
+    """Match any numeric representation of START_KNOPF[1] (decimal, float, hex/hex-float) while rejecting bools."""
     if value is None or isinstance(value, bool):
         return False
-    try:
-        num = float(str(value).strip())
-    except (TypeError, ValueError):
-        return False
-    return num == float(START_KNOPF[1])
+    if isinstance(value, (int, float)):
+        return float(value) == float(START_KNOPF[1])
+    if isinstance(value, str):
+        s = value.strip()
+        if not s:
+            return False
+        for parser in (float, lambda x: float(int(x, 0)), float.fromhex):
+            try:
+                if parser(s) == float(START_KNOPF[1]):
+                    return True
+            except (TypeError, ValueError, OverflowError):
+                continue
+    return False
 
 
 def _item_starts(c):

@@ -1424,8 +1424,8 @@ def test_astra_rereview_pr2_start_false_dispatch_map_name_and_unit_2500_bound(
     mod.handleCommand(lua.eval("{ player = 2, stance = { einheiten = { 2500 }, stance = 0 } }"))
     assert queued == [] and any("STANCE" in m and "abgelehnt" in m for _, m in counts["logs"])
 
-    # Astra Final Verify P0: button nr=4.0 / "04" and combined eigenesGefecht + start button
-    for nr_val in (4.0, "04", " 4.0 "):
+    # Astra Final Verify P0: button nr=4.0 / "04" / "0x4" / "0x1p2" and combined eigenesGefecht + start button
+    for nr_val in (4.0, "04", " 4.0 ", "0x4", "0x1p2"):
         pkt, msgs = startsperre.filtern(
             {"knopf": startsperre.START_KNOPF[0], "nr": nr_val},
             pfad=str(permit_file),
@@ -1442,10 +1442,13 @@ def test_astra_rereview_pr2_start_false_dispatch_map_name_and_unit_2500_bound(
     assert pkt is None and any("multiple start commands (2)" in m for m in msgs)
     assert json.loads(permit_file.read_text(encoding="utf-8"))["remaining"] == 2
 
-    # Lua KNOPF rejects fractional nr (4.5)
-    exposed.clear()
-    mod.handleCommand(lua.eval('{ knopf = "LobbyMenu_LobbyscreenStartButtonClick", nr = 4.5 }'))
-    assert exposed == []
+    # Lua KNOPF rejects fractional nr (4.5) and hex/hex-float strings ("0x4", "0x1p2")
+    for bad_lua_nr in ("4.5", '"0x4"', '"0x1p2"'):
+        exposed.clear()
+        mod.handleCommand(
+            lua.eval(f'{{ knopf = "LobbyMenu_LobbyscreenStartButtonClick", nr = {bad_lua_nr} }}')
+        )
+        assert exposed == [], f"Lua KNOPF dispatched non-decimal nr={bad_lua_nr}"
 
     # Astra Final Verify P1 #2: failed aufstellen() clears _LAST_LOBBY_MAP so stale Map A cannot be reused
     shc._LAST_LOBBY_MAP = "Map A"
@@ -1471,3 +1474,17 @@ def test_astra_rereview_pr2_start_false_dispatch_map_name_and_unit_2500_bound(
         )
     )
     assert any("passt nicht zur Lobby-Spielart" in m for _, m in counts["logs"])
+
+    # Unknown lobby modes (0 and 4) must also reject fair startGold before writing
+    for bad_lobby_mode in (0, 4):
+        mem[0x01A245A4] = bad_lobby_mode
+        mem[START_GOLD_NORMAL_HUMAN] = 2000
+        mem[START_GOLD_NORMAL_AI] = 2000
+        counts["logs"].clear()
+        mod.handleCommand(
+            lua.eval(
+                '{ startGold = { mode = "normal", balance = "noAdvantage", human = 4500, computer = 4500, fair = true } }'
+            )
+        )
+        assert mem[START_GOLD_NORMAL_HUMAN] == 2000 and mem[START_GOLD_NORMAL_AI] == 2000
+        assert any("passt nicht zur Lobby-Spielart" in m for _, m in counts["logs"])
