@@ -68,7 +68,7 @@ from tools.league.ratings import (
     balance_agnostic_fitness,
     check_balance_floor,
     compute_balanced_slice_fitness,
-    filter_complete_parent_blocks,
+    filter_complete_parent_blocks_detailed,
     fit_mode_separated_mle_cis,
     is_live_provenance,
     paired_difference_bootstrap_ci,
@@ -858,13 +858,17 @@ def evaluate_competitive_promotion(
     ]
 
     # 2. Complete matched parent blocks (only from verified live outcomes!)
-    complete_blocks, excluded_tainted_blocks = filter_complete_parent_blocks(
-        live_outcomes,
-        require_complete_blocks=True,
-        require_mirrored_2v2=require_mirrored_2v2,
-        require_three_order_ffa4=require_three_order_ffa4,
-        expected_schedule=expected_schedule,
+    complete_blocks, crash_excluded_blocks, corrupted_blocks = (
+        filter_complete_parent_blocks_detailed(
+            live_outcomes,
+            require_complete_blocks=True,
+            require_mirrored_2v2=require_mirrored_2v2,
+            require_three_order_ffa4=require_three_order_ffa4,
+            expected_schedule=expected_schedule,
+        )
     )
+    excluded_tainted_blocks = crash_excluded_blocks + corrupted_blocks
+    schedule_integrity_ok = corrupted_blocks == 0
     complete_live_outcomes = [o for pid in sorted(complete_blocks) for o in complete_blocks[pid]]
 
     req_cells = (
@@ -927,12 +931,25 @@ def evaluate_competitive_promotion(
         cand_slice.vanilla_mean, cand_slice.ascension_mean, min_floor=min_balance_floor
     )
 
-    # 4. Paired-difference bootstrap CI directly on candidate - incumbent
+    # 4. Paired-difference bootstrap CI directly on candidate - incumbent.
+    #    When a hard pre-bootstrap gate already rejected promotion (provenance, duplicate IDs,
+    #    corrupted/truncated schedule blocks, or missing cell/incumbent coverage), keep the
+    #    point/mode diagnostics populated using a minimal resample budget so rejected verdicts
+    #    return promptly without burning full bootstrap compute.
+    pre_gates_ok = (
+        provenance_ok
+        and no_duplicate_match_ids_ok
+        and schedule_integrity_ok
+        and candidate_coverage_ok
+        and incumbent_coverage_ok
+        and matched_cell_coverage_ok
+    )
+    eff_resamples = int(n_resamples) if pre_gates_ok else min(int(n_resamples), 10)
     paired_ci = paired_difference_bootstrap_ci(
         complete_live_outcomes,
         candidate_id,
         incumbent_id,
-        n_resamples=n_resamples,
+        n_resamples=eff_resamples,
         seed=seed,
         required_cells=req_cells,
         require_complete_blocks=True,
@@ -976,7 +993,7 @@ def evaluate_competitive_promotion(
             complete_live_outcomes,
             candidate_id,
             incumbent_id,
-            n_resamples=n_resamples,
+            n_resamples=eff_resamples,
             seed=seed + 17,
             mode_filter=primary_mode,
             require_complete_blocks=True,
@@ -1034,6 +1051,10 @@ def evaluate_competitive_promotion(
             f"duplicate_match_ids_detected (count={duplicate_match_ids_excluded}, "
             f"ids={duplicate_match_ids[:5]})"
         )
+    if not schedule_integrity_ok:
+        rejection_reasons.append(
+            f"corrupted_or_truncated_parent_blocks={corrupted_blocks} (must be 0)"
+        )
     if not blocks_ok:
         rejection_reasons.append(
             f"matched_parent_blocks={matched_parent_blocks} < {min_parent_blocks}"
@@ -1072,6 +1093,7 @@ def evaluate_competitive_promotion(
     promoted = (
         provenance_ok
         and no_duplicate_match_ids_ok
+        and schedule_integrity_ok
         and blocks_ok
         and coverage_ok
         and incumbent_coverage_ok
@@ -1091,12 +1113,15 @@ def evaluate_competitive_promotion(
         "incumbent_id": incumbent_id,
         "provenance_ok": provenance_ok,
         "no_duplicate_match_ids_ok": no_duplicate_match_ids_ok,
+        "schedule_integrity_ok": schedule_integrity_ok,
         "simulated_outcomes_rejected": simulated_outcomes_rejected,
         "non_live_outcomes_rejected": non_live_outcomes_rejected,
         "non_holdout_excluded": non_holdout_excluded,
         "duplicate_match_ids_excluded": duplicate_match_ids_excluded,
         "duplicate_match_ids": tuple(duplicate_match_ids),
         "excluded_tainted_blocks": excluded_tainted_blocks,
+        "crash_excluded_blocks": crash_excluded_blocks,
+        "corrupted_blocks": corrupted_blocks,
         "matched_parent_blocks": matched_parent_blocks,
         "required_min_parent_blocks": int(min_parent_blocks),
         "required_min_blocks_per_cell": min_per_cell,

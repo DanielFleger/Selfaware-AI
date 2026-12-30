@@ -602,16 +602,13 @@ def build_seat_view(
         if melee_target is None:
             melee_target = u.get("fights")
         fights = int(melee_target) if state == 106 and melee_target is not None else None
-        idle_raw = u.get("idle")
         idle = (
-            (walk_x == x and walk_y == y and state not in fighting_states)
-            if idle_raw is None
-            else bool(idle_raw)
+            bool(u["idle"])
+            if "idle" in u
+            else (walk_x == x and walk_y == y and state not in fighting_states)
         )
-        at_ease_raw = u.get("at_ease")
-        at_ease = (state in at_ease_states) if at_ease_raw is None else bool(at_ease_raw)
-        unsent_raw = u.get("unsent")
-        unsent = (state == RALLYING_STATE) if unsent_raw is None else bool(unsent_raw)
+        at_ease = bool(u["at_ease"]) if "at_ease" in u else (state in at_ease_states)
+        unsent = bool(u["unsent"]) if "unsent" in u else (state == RALLYING_STATE)
 
         if unit_type == peasant_type:
             if u.get("waits") or state in at_fire_states:

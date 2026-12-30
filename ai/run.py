@@ -93,6 +93,9 @@ from selfaware.game.ucp.shared_file import (  # noqa: E402 - after the path to i
 )
 
 _FAIRNESS_HIDDEN_TRAP_IDS = frozenset((67, 68))
+_FAIRNESS_TUNNELER_TYPE = 5
+_FAIRNESS_TUNNELER_UNDERGROUND_STATES = frozenset((3, 4, 9))
+_FAIRNESS_FIGHTING_STATES = frozenset((106, 107))
 _FAIRNESS_PRIVATE_PLAYER_KEYS = frozenset(
     (
         "gold",
@@ -1231,9 +1234,39 @@ class Player:
             for key, cell in mem._cells.items()
         }
 
+    def _acquire_yield_memory_file_lock(self, timeout=5.0, stale_after=15.0):
+        """Acquire a cross-process atomic lockfile alongside `yield_memory_path`."""
+        lock_path = f"{self.yield_memory_path}.lock"
+        lock_dir = os.path.dirname(os.path.abspath(lock_path))
+        if lock_dir:
+            os.makedirs(lock_dir, exist_ok=True)
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_RDWR)
+                try:
+                    os.write(fd, f"{os.getpid()}\n".encode("ascii"))
+                finally:
+                    os.close(fd)
+                return lock_path
+            except FileExistsError:
+                try:
+                    age = time.time() - os.path.getmtime(lock_path)
+                    if age > stale_after:
+                        os.unlink(lock_path)
+                        continue
+                except OSError:
+                    pass
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(
+                        f"Timed out acquiring yield memory lock: {lock_path}"
+                    ) from None
+                time.sleep(0.01)
+
     def _save_yield_memory_merged(self):
         """Reload concurrent `yield_memory.json` entries from disk, merge only this seat's
-        newly observed sufficient statistics, and persist atomically via temp file + `os.replace()`."""
+        newly observed sufficient statistics, and persist atomically via temp file + `os.replace()`
+        under BOTH an in-process thread lock and a cross-process atomic lockfile."""
         if self.frozen or not self.yield_memory_path or self.yield_mem.cell_count() == 0:
             return
         deltas = {}
@@ -1246,29 +1279,36 @@ class Player:
             if dw != 0.0 or dwy != 0.0 or dclean != 0 or drej != 0:
                 deltas[key] = (dw, dwy, dclean, drej)
         with _YIELD_MEM_LOCK:
-            file_exists = os.path.exists(self.yield_memory_path)
-            if not deltas and file_exists:
-                return
-            merged = yield_memory.YieldMemory.load(self.yield_memory_path, k0=self.yield_mem.k0)
-            if merged.cell_count() == 0:
-                merged.bucket_width = self.yield_mem.bucket_width
-            if deltas:
-                for key, (dw, dwy, dclean, drej) in deltas.items():
-                    target = merged._cells.setdefault(key, yield_memory.YieldCell())
-                    target.weight_sum = max(0.0, target.weight_sum + dw)
-                    target.weighted_yield_sum = max(0.0, target.weighted_yield_sum + dwy)
-                    target.clean_months = max(0, target.clean_months + dclean)
-                    target.rejected_months = max(0, target.rejected_months + drej)
-            else:
-                for key, cell in self.yield_mem._cells.items():
-                    target = merged._cells.setdefault(key, yield_memory.YieldCell())
-                    target.weight_sum = float(cell.weight_sum)
-                    target.weighted_yield_sum = float(cell.weighted_yield_sum)
-                    target.clean_months = int(cell.clean_months)
-                    target.rejected_months = int(cell.rejected_months)
-            merged.save(self.yield_memory_path)
-            self.yield_mem = merged
-            self._yield_mem_base = self._snapshot_yield_mem(merged)
+            lock_path = self._acquire_yield_memory_file_lock()
+            try:
+                file_exists = os.path.exists(self.yield_memory_path)
+                if not deltas and file_exists:
+                    return
+                merged = yield_memory.YieldMemory.load(self.yield_memory_path, k0=self.yield_mem.k0)
+                if merged.cell_count() == 0:
+                    merged.bucket_width = self.yield_mem.bucket_width
+                if deltas:
+                    for key, (dw, dwy, dclean, drej) in deltas.items():
+                        target = merged._cells.setdefault(key, yield_memory.YieldCell())
+                        target.weight_sum = max(0.0, target.weight_sum + dw)
+                        target.weighted_yield_sum = max(0.0, target.weighted_yield_sum + dwy)
+                        target.clean_months = max(0, target.clean_months + dclean)
+                        target.rejected_months = max(0, target.rejected_months + drej)
+                else:
+                    for key, cell in self.yield_mem._cells.items():
+                        target = merged._cells.setdefault(key, yield_memory.YieldCell())
+                        target.weight_sum = float(cell.weight_sum)
+                        target.weighted_yield_sum = float(cell.weighted_yield_sum)
+                        target.clean_months = int(cell.clean_months)
+                        target.rejected_months = int(cell.rejected_months)
+                merged.save(self.yield_memory_path)
+                self.yield_mem = merged
+                self._yield_mem_base = self._snapshot_yield_mem(merged)
+            finally:
+                try:
+                    os.unlink(lock_path)
+                except OSError:
+                    pass
 
     def closing(self, reason="game_closed"):
         """The game or starter has ended: write the closing line of the match record and close snapshots."""
@@ -1397,15 +1437,126 @@ class Player:
             return filtered
         return buildings
 
+    def enforce_fairness_units(self, units):
+        """Filter hidden underground enemy tunnelers (OpenSHC states {3, 4, 9}) from `seen['units']`
+        BEFORE `situation.units_seen()` discards enemy unit state.
+
+        Handles the live bridge table shape `{"columns": [...], "rows": [...]}` without mutating
+        the input or shared `MatchCache`, as well as list-of-dicts.
+        """
+        gate = getattr(self, "fairness_gate", None)
+        if gate is None or getattr(self, "fairness_profile", "") == "godmode_dev":
+            return units
+        own_slot = self.slot if self.slot is not None else self.fixed_slot
+        if own_slot is None:
+            return units
+        friendly_slots = {own_slot, *(getattr(self, "_allies", ()) or ())}
+        tunneler_type = _FAIRNESS_TUNNELER_TYPE
+        underground_states = _FAIRNESS_TUNNELER_UNDERGROUND_STATES
+        fighting_states = _FAIRNESS_FIGHTING_STATES
+        if isinstance(units, dict) and "columns" in units and "rows" in units:
+            columns = units["columns"]
+            owner_idx = (
+                columns.index("owner")
+                if "owner" in columns
+                else (
+                    columns.index("besitzer")
+                    if "besitzer" in columns
+                    else (columns.index("herr") if "herr" in columns else None)
+                )
+            )
+            type_idx = (
+                columns.index("type")
+                if "type" in columns
+                else (
+                    columns.index("typ")
+                    if "typ" in columns
+                    else (columns.index("art") if "art" in columns else None)
+                )
+            )
+            state_idx = (
+                columns.index("state")
+                if "state" in columns
+                else (columns.index("zustand") if "zustand" in columns else None)
+            )
+            if owner_idx is None or type_idx is None or state_idx is None:
+                return units
+            rev_idx = columns.index("revealed") if "revealed" in columns else None
+            fight_idx = columns.index("is_fighting") if "is_fighting" in columns else None
+            orig_rows = units["rows"]
+            rows = []
+            dropped = False
+            for row in orig_rows:
+                if (
+                    row[type_idx] == tunneler_type
+                    and row[owner_idx] not in friendly_slots
+                    and row[state_idx] in underground_states
+                ):
+                    revealed = bool(row[rev_idx]) if rev_idx is not None else False
+                    fighting = (
+                        bool(row[fight_idx])
+                        if fight_idx is not None
+                        else (row[state_idx] in fighting_states)
+                    )
+                    if not revealed and not fighting:
+                        dropped = True
+                        continue
+                rows.append(row)
+            if not dropped:
+                return units
+            return {"columns": list(columns), "rows": rows}
+        if isinstance(units, list):
+            filtered = []
+            dropped = False
+            for u in units:
+                if isinstance(u, dict):
+                    ut = u.get("type", u.get("typ", u.get("art")))
+                    owner = u.get("owner", u.get("besitzer", u.get("herr")))
+                    state = u.get("state", u.get("zustand"))
+                    if (
+                        ut == tunneler_type
+                        and owner not in friendly_slots
+                        and (
+                            state in underground_states
+                            or u.get("underground") is True
+                            or u.get("is_underground") is True
+                            or u.get("digging_underground") is True
+                            or u.get("tunneler_underground") is True
+                            or u.get("tunneler_finished_digging") == 2
+                            or u.get("tunnelerFinishedDigging") == 2
+                        )
+                        and u.get("revealed") is not True
+                        and u.get("is_fighting") is not True
+                        and state not in fighting_states
+                    ):
+                        dropped = True
+                        continue
+                filtered.append(u)
+            if not dropped:
+                return units
+            return filtered
+        return units
+
     def enforce_fairness_seen(self, seen):
         """Return a shallow copy of `seen` with hidden enemy traps stripped from `seen['buildings']`
-        without mutating `seen` or any shared `MatchCache` table."""
-        if not seen or not isinstance(seen, dict) or "buildings" not in seen:
+        and underground enemy tunnelers stripped from `seen['units']` without mutating `seen` or
+        any shared `MatchCache` table."""
+        if not seen or not isinstance(seen, dict):
             return seen
-        filtered_buildings = self.enforce_fairness_buildings(seen["buildings"])
-        if filtered_buildings is seen["buildings"]:
+        new_buildings = (
+            self.enforce_fairness_buildings(seen["buildings"]) if "buildings" in seen else None
+        )
+        new_units = self.enforce_fairness_units(seen["units"]) if "units" in seen else None
+        b_changed = "buildings" in seen and new_buildings is not seen["buildings"]
+        u_changed = "units" in seen and new_units is not seen["units"]
+        if not b_changed and not u_changed:
             return seen
-        return {**seen, "buildings": filtered_buildings}
+        out = dict(seen)
+        if b_changed:
+            out["buildings"] = new_buildings
+        if u_changed:
+            out["units"] = new_units
+        return out
 
     def step(self, view):
         """One view of the eye. A command that went in without her stamp stops her, whichever answer told of it."""
@@ -2346,7 +2497,8 @@ class Player:
         tick = view["tick"]
         # the list is looked at for her play only while there is somebody to lead or to wait for
         leading = seen is not None and self.leads(view)
-        units = situation.units_seen(seen["units"], self.slot) if leading else None
+        safe_units = self.enforce_fairness_units(seen["units"]) if leading else None
+        units = situation.units_seen(safe_units, self.slot) if leading else None
         # L0 fairness visibility gate: strip unseen enemy assassins BEFORE movement history, reading, or fall tracking
         visible = situation.visible_units(view, units, self.slot) if units else None
         # how everybody has moved since her view before: only a view with the list of units tells

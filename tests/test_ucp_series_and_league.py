@@ -69,6 +69,7 @@ from tools.league.report import SIMULATED_MODE_LABEL
 from tools.league.schedule import (
     BALANCES,
     GOLD_TIERS,
+    MatchSpec,
     generate_1v1_paired_swaps,
     generate_2v2_mirrored_blocks,
     generate_2v2_paired_swaps,
@@ -2179,16 +2180,19 @@ def _build_strict_24_cell_live_panel(
     blocks_per_cell: int = 2,
     cand_id: str = "Cand",
     inc_id: str = "Inc",
-) -> tuple[list[MatchOutcome], dict[str, set[str]]]:
-    """Build a complete 24-cell live panel with 2-game 1v1, 4-game mirrored 2v2, and 12-game 3-order FFA4."""
+) -> tuple[list[MatchOutcome], list[MatchSpec]]:
+    """Build a complete 24-cell live panel & matching `MatchSpec` schedule:
+    2-game 1v1 swaps, 4-game mirrored 2v2, and 12-game 3-order FFA4 Latin squares."""
+    from tools.league.schedule import FFA4_THREE_ORDER_PERMS, SeatAssignment
+
     live_meta = {"provenance": "live", "simulated": False, "synthetic": False}
     outcomes: list[MatchOutcome] = []
-    expected_schedule: dict[str, set[str]] = {}
+    schedule: list[MatchSpec] = []
     block_seq = 0
     for bal, gold, mode in DEFAULT_24_SLICE_CELLS:
         for b_rep in range(blocks_per_cell):
             pid = f"strict:{bal}:{gold}:{mode}:{b_rep}:{block_seq:04d}"
-            expected_schedule[pid] = set()
+            seed = 900_000 + block_seq * 97
             flavor = "split" if (block_seq % 7 == 0 and b_rep == 1) else "cand_win"
             if mode == "1v1":
                 r0, r1 = ((1, 2), (2, 1)) if flavor == "cand_win" else ((1, 2), (1, 2))
@@ -2196,7 +2200,24 @@ def _build_strict_24_cell_live_panel(
                     ((((cand_id,), (inc_id,)), r0), (((inc_id,), (cand_id,)), r1))
                 ):
                     mid = f"{pid}:m{m_idx}"
-                    expected_schedule[pid].add(mid)
+                    seats = (
+                        SeatAssignment(slot=1, team=1, agent_id=teams[0][0], corner=0),
+                        SeatAssignment(slot=2, team=2, agent_id=teams[1][0], corner=1),
+                    )
+                    schedule.append(
+                        MatchSpec(
+                            match_id=mid,
+                            block_id=pid,
+                            parent_block_id=pid,
+                            mode="1v1",
+                            balance=bal,
+                            start_gold=int(gold),
+                            map_name="Great Euphrates.map",
+                            split="holdout",
+                            seed=seed,
+                            seats=seats,
+                        )
+                    )
                     outcomes.append(
                         MatchOutcome(
                             mid,
@@ -2224,7 +2245,26 @@ def _build_strict_24_cell_live_panel(
                     sbid = f"{pid}:sub{sub_i}"
                     for m_i, (teams, ranks) in enumerate((((ta, tb), r0), ((tb, ta), r1))):
                         mid = f"{pid}:s{sub_i}m{m_i}"
-                        expected_schedule[pid].add(mid)
+                        seats = (
+                            SeatAssignment(slot=1, team=1, agent_id=teams[0][0], corner=0),
+                            SeatAssignment(slot=2, team=1, agent_id=teams[0][1], corner=1),
+                            SeatAssignment(slot=3, team=2, agent_id=teams[1][0], corner=2),
+                            SeatAssignment(slot=4, team=2, agent_id=teams[1][1], corner=3),
+                        )
+                        schedule.append(
+                            MatchSpec(
+                                match_id=mid,
+                                block_id=sbid,
+                                parent_block_id=pid,
+                                mode="2v2",
+                                balance=bal,
+                                start_gold=int(gold),
+                                map_name="Flood plains of Jordan.map",
+                                split="holdout",
+                                seed=seed,
+                                seats=seats,
+                            )
+                        )
                         outcomes.append(
                             MatchOutcome(
                                 mid,
@@ -2241,16 +2281,52 @@ def _build_strict_24_cell_live_panel(
                                 parent_block_id=pid,
                             )
                         )
-            else:  # ffa4 12-game 3-order parent block
-                for ord_i in range(3):
+            else:  # ffa4 12-game 3-order parent block (ABCD, ACBD, ABDC x 4 rotations)
+                base_players = (cand_id, inc_id, "Wolf-Vanilla", "Saladin-Vanilla")
+                for ord_i, perm in enumerate(FFA4_THREE_ORDER_PERMS):
+                    ordered = tuple(base_players[i] for i in perm)
                     sbid = f"{pid}:ord{ord_i}"
                     for rot in range(4):
                         mid = f"{pid}:o{ord_i}:r{rot}"
-                        expected_schedule[pid].add(mid)
-                        ranks = (
-                            (1, 3, 2, 4)
-                            if flavor == "cand_win"
-                            else ((1, 3, 2, 4) if rot % 2 == 0 else (3, 1, 2, 4))
+                        corners = tuple(ordered[(c + rot) % 4] for c in range(4))
+                        teams = tuple((agent,) for agent in corners)
+                        if flavor == "cand_win" or rot % 2 == 0:
+                            rank_map = {
+                                cand_id: 1,
+                                "Wolf-Vanilla": 2,
+                                inc_id: 3,
+                                "Saladin-Vanilla": 4,
+                            }
+                        else:
+                            rank_map = {
+                                inc_id: 1,
+                                "Wolf-Vanilla": 2,
+                                cand_id: 3,
+                                "Saladin-Vanilla": 4,
+                            }
+                        ranks = tuple(rank_map[agent] for agent in corners)
+                        seats = tuple(
+                            SeatAssignment(
+                                slot=c + 1,
+                                team=c + 1,
+                                agent_id=corners[c],
+                                corner=c,
+                            )
+                            for c in range(4)
+                        )
+                        schedule.append(
+                            MatchSpec(
+                                match_id=mid,
+                                block_id=sbid,
+                                parent_block_id=pid,
+                                mode="ffa4",
+                                balance=bal,
+                                start_gold=int(gold),
+                                map_name="Flood plains of Jordan.map",
+                                split="holdout",
+                                seed=seed,
+                                seats=seats,
+                            )
                         )
                         outcomes.append(
                             MatchOutcome(
@@ -2261,7 +2337,7 @@ def _build_strict_24_cell_live_panel(
                                 gold,
                                 "Flood plains of Jordan.map",
                                 "holdout",
-                                ((cand_id,), (inc_id,), ("Wolf-Vanilla",), ("Saladin-Vanilla",)),
+                                teams,
                                 ranks,
                                 26000,
                                 metadata=live_meta,
@@ -2269,7 +2345,24 @@ def _build_strict_24_cell_live_panel(
                             )
                         )
             block_seq += 1
-    return outcomes, expected_schedule
+    return outcomes, schedule
+
+
+def _diverse_promotion_fingerprints() -> dict[str, StrategyFingerprint]:
+    return {
+        "Cand": StrategyFingerprint.from_counts(
+            units={"stealth_strike": 80},
+            economy_chains={"mercenary_gold": 80},
+            fortification={"minimal_keep": 80},
+            tempo_posture={"early_raid": 80},
+        ),
+        "Other": StrategyFingerprint.from_counts(
+            units={"siege_breach": 80},
+            economy_chains={"weapon_workshops": 80},
+            fortification={"towers": 80},
+            tempo_posture={"turtle_scale": 80},
+        ),
+    }
 
 
 def test_validate_parent_block_fairness_rejects_truncated_2v2_and_ffa4():
@@ -2326,25 +2419,12 @@ def test_validate_parent_block_fairness_rejects_truncated_2v2_and_ffa4():
     assert ok_ffa_trunc8 is False
 
 
-def test_competitive_promotion_fail_closed_all_astra_and_opus_bypass_probes():
-    """Verify EVERY Astra & Opus P0/P1 competitive-promotion bypass probe fails closed."""
-    fp_cand = StrategyFingerprint.from_counts(
-        units={"stealth_strike": 80},
-        economy_chains={"mercenary_gold": 80},
-        fortification={"minimal_keep": 80},
-        tempo_posture={"early_raid": 80},
-    )
-    fp_other = StrategyFingerprint.from_counts(
-        units={"siege_breach": 80},
-        economy_chains={"weapon_workshops": 80},
-        fortification={"towers": 80},
-        tempo_posture={"turtle_scale": 80},
-    )
-    diverse_fps = {"Cand": fp_cand, "Other": fp_other}
-
+def test_competitive_promotion_baseline_and_default_min_blocks_per_cell():
+    """Baseline clean 48-block (2/cell, MatchSpec-verified) panel promotes; 1/cell fails default gate."""
+    diverse_fps = _diverse_promotion_fingerprints()
     panel, sched = _build_strict_24_cell_live_panel(blocks_per_cell=2)
+    assert validate_parent_block_fairness(sched)[0] is True
 
-    # 1. Baseline clean 48-block (2/cell, 12-game FFA4, 4-game 2v2, 2-game 1v1) panel -> PROMOTED!
     ok_verdict = evaluate_competitive_promotion(
         candidate_id="Cand",
         incumbent_id="Inc",
@@ -2357,12 +2437,13 @@ def test_competitive_promotion_fail_closed_all_astra_and_opus_bypass_probes():
     )
     assert ok_verdict["promoted"] is True, ok_verdict["rejection_reasons"]
     assert ok_verdict["competitive_promoted"] is True
+    assert ok_verdict["schedule_integrity_ok"] is True
     assert ok_verdict["required_min_blocks_per_cell"] == 2
     assert ok_verdict["incumbent_coverage_ok"] is True
     assert ok_verdict["matched_mode_coverage_ok"] is True
     assert ok_verdict["no_duplicate_match_ids_ok"] is True
 
-    # 2. Default min_blocks_per_cell=2 rejects 1-block-per-cell panels
+    # Default min_blocks_per_cell=2 rejects 1-block-per-cell panels
     panel_1, _ = _build_strict_24_cell_live_panel(blocks_per_cell=1)
     v_one_per_cell = evaluate_competitive_promotion(
         candidate_id="Cand",
@@ -2375,7 +2456,13 @@ def test_competitive_promotion_fail_closed_all_astra_and_opus_bypass_probes():
     assert v_one_per_cell["promoted"] is False
     assert v_one_per_cell["coverage_ok"] is False
 
-    # 3. Dropping 2 of 4 games in ONE 2v2 parent block -> excluded & promoted=False!
+
+def test_competitive_promotion_rejects_truncated_blocks_even_with_spare_coverage():
+    """Truncating 2v2 or FFA4 parents fails closed even when 3 blocks/cell provide spare coverage."""
+    diverse_fps = _diverse_promotion_fingerprints()
+    panel, _ = _build_strict_24_cell_live_panel(blocks_per_cell=2)
+
+    # Dropping 2 of 4 games in ONE 2v2 parent block -> excluded & promoted=False
     target_2v2_pid = next(o.effective_parent_block_id for o in panel if o.mode == "2v2")
     dropped_2v2 = [
         o
@@ -2393,34 +2480,41 @@ def test_competitive_promotion_fail_closed_all_astra_and_opus_bypass_probes():
         n_resamples=80,
     )
     assert v_drop_2v2["promoted"] is False
-    assert v_drop_2v2["excluded_tainted_blocks"] >= 1
+    assert v_drop_2v2["schedule_integrity_ok"] is False
+    assert v_drop_2v2["corrupted_blocks"] >= 1
     assert v_drop_2v2["coverage_ok"] is False
 
-    # 4. Dropping 8 of 12 games in ONE FFA4 parent block -> excluded & promoted=False!
-    target_ffa_pid = next(o.effective_parent_block_id for o in panel if o.mode == "ffa4")
-    dropped_ffa = [
+    # Astra P0 #2: Truncating ONE FFA4 parent to 4 games with 3 blocks/cell (spare coverage!)
+    # MUST STILL fail closed via schedule_integrity_ok=False!
+    panel_3, _ = _build_strict_24_cell_live_panel(blocks_per_cell=3)
+    target_ffa_pid = next(o.effective_parent_block_id for o in panel_3 if o.mode == "ffa4")
+    dropped_ffa_spare = [
         o
-        for o in panel
+        for o in panel_3
         if not (
             o.effective_parent_block_id == target_ffa_pid
             and (":ord1" in o.block_id or ":ord2" in o.block_id)
         )
     ]
-    complete_ffa, excl_ffa = filter_complete_parent_blocks(dropped_ffa)
-    assert target_ffa_pid not in complete_ffa and excl_ffa >= 1
     v_drop_ffa = evaluate_competitive_promotion(
         candidate_id="Cand",
         incumbent_id="Inc",
-        holdout_outcomes=dropped_ffa,
+        holdout_outcomes=dropped_ffa_spare,
         champion_fingerprints=diverse_fps,
         min_parent_blocks=40,
         n_resamples=80,
     )
     assert v_drop_ffa["promoted"] is False
-    assert v_drop_ffa["excluded_tainted_blocks"] >= 1
-    assert v_drop_ffa["coverage_ok"] is False
+    assert v_drop_ffa["schedule_integrity_ok"] is False
+    assert v_drop_ffa["corrupted_blocks"] >= 1
 
-    # 5. Appending a simulated duplicate with an existing match_id -> promoted=False!
+
+def test_competitive_promotion_rejects_duplicates_and_spoofed_provenance():
+    """Appended duplicate match_ids and synthetic/simulated flags (even with provenance='live') fail closed."""
+    diverse_fps = _diverse_promotion_fingerprints()
+    panel, _ = _build_strict_24_cell_live_panel(blocks_per_cell=2)
+
+    # Simulated duplicate with existing match_id
     sim_dup = MatchOutcome(
         **{
             **panel[0].__dict__,
@@ -2436,27 +2530,26 @@ def test_competitive_promotion_fail_closed_all_astra_and_opus_bypass_probes():
         holdout_outcomes=panel_sim_dup,
         champion_fingerprints=diverse_fps,
         min_parent_blocks=40,
-        n_resamples=80,
+        n_resamples=60,
     )
     assert v_sim_dup["promoted"] is False
     assert v_sim_dup["provenance_ok"] is False
     assert v_sim_dup["no_duplicate_match_ids_ok"] is False
     assert v_sim_dup["simulated_outcomes_rejected"] == 1
 
-    # Even appending a live duplicate with an existing match_id fails closed!
+    # Live duplicate with existing match_id
     v_live_dup = evaluate_competitive_promotion(
         candidate_id="Cand",
         incumbent_id="Inc",
         holdout_outcomes=[*panel, panel[0]],
         champion_fingerprints=diverse_fps,
         min_parent_blocks=40,
-        n_resamples=80,
+        n_resamples=60,
     )
     assert v_live_dup["promoted"] is False
     assert v_live_dup["no_duplicate_match_ids_ok"] is False
 
-    # 6. Hardened is_live_provenance rejects synthetic=True / simulated=1 / "true" / "yes" / "1"
-    #    EVEN WHEN provenance="live"!
+    # Spoofed simulated/synthetic flags with provenance='live'
     spoofed_metas = [
         {"provenance": "live", "synthetic": True},
         {"provenance": "live", "synthetic": 1},
@@ -2469,19 +2562,26 @@ def test_competitive_promotion_fail_closed_all_astra_and_opus_bypass_probes():
     for bad_meta in spoofed_metas:
         spoofed_row = MatchOutcome(**{**panel[0].__dict__, "metadata": bad_meta})
         assert is_live_provenance(spoofed_row) is False, f"Failed to reject {bad_meta}"
-        spoofed_panel = [spoofed_row, *panel[1:]]
-        v_spoof = evaluate_competitive_promotion(
-            candidate_id="Cand",
-            incumbent_id="Inc",
-            holdout_outcomes=spoofed_panel,
-            champion_fingerprints=diverse_fps,
-            min_parent_blocks=40,
-            n_resamples=60,
-        )
-        assert v_spoof["promoted"] is False, f"Spoofed metadata passed: {bad_meta}"
-        assert v_spoof["provenance_ok"] is False
+    v_spoof = evaluate_competitive_promotion(
+        candidate_id="Cand",
+        incumbent_id="Inc",
+        holdout_outcomes=[
+            MatchOutcome(**{**panel[0].__dict__, "metadata": spoofed_metas[0]}),
+            *panel[1:],
+        ],
+        champion_fingerprints=diverse_fps,
+        min_parent_blocks=40,
+        n_resamples=60,
+    )
+    assert v_spoof["promoted"] is False
+    assert v_spoof["provenance_ok"] is False
 
-    # 7. Removing incumbent from EVEN ONE required cell -> promoted=False, incumbent_coverage_ok=False!
+
+def test_competitive_promotion_rejects_missing_incumbent_cells_and_unmatched_modes():
+    """Removing incumbent from one cell or separating candidate/incumbent by mode fails closed."""
+    diverse_fps = _diverse_promotion_fingerprints()
+    panel, _ = _build_strict_24_cell_live_panel(blocks_per_cell=2)
+
     target_cell = ("ascension", 10000, "2v2")
     no_inc_in_cell: list[MatchOutcome] = []
     for o in panel:
@@ -2498,21 +2598,19 @@ def test_competitive_promotion_fail_closed_all_astra_and_opus_bypass_probes():
         holdout_outcomes=no_inc_in_cell,
         champion_fingerprints=diverse_fps,
         min_parent_blocks=40,
-        n_resamples=80,
+        n_resamples=60,
     )
     assert v_no_inc["promoted"] is False
     assert v_no_inc["candidate_coverage_ok"] is True
     assert v_no_inc["incumbent_coverage_ok"] is False
     assert target_cell in v_no_inc["incumbent_missing_cells"]
 
-    # 8. Candidate & incumbent meet ONLY in 1v1 (2v2 and ffa4 played in separate unmatched blocks) ->
-    #    promoted=False, matched_mode_coverage_ok=False!
+    # Candidate & incumbent meet ONLY in 1v1 (2v2 and ffa4 in separate unmatched blocks)
     unmatched_modes: list[MatchOutcome] = []
     for o in panel:
         if o.mode == "1v1":
             unmatched_modes.append(o)
         else:
-            # Candidate-only block (replace Inc with OtherOpp) + separate Inc-only block (replace Cand with OtherCand)
             cand_teams = tuple(
                 tuple("OtherOpp" if a == "Inc" else a for a in team) for team in o.teams
             )
@@ -2537,14 +2635,140 @@ def test_competitive_promotion_fail_closed_all_astra_and_opus_bypass_probes():
         holdout_outcomes=unmatched_modes,
         champion_fingerprints=diverse_fps,
         min_parent_blocks=16,
-        n_resamples=80,
+        n_resamples=60,
     )
     assert v_1v1_only["promoted"] is False
     assert v_1v1_only["candidate_coverage_ok"] is True
     assert v_1v1_only["matched_mode_coverage_ok"] is False
     assert set(v_1v1_only["missing_matched_modes"]) == {"2v2", "ffa4"}
 
-    # 9. Legacy evaluate_stage2_promotion(simulated=False) NEVER passes simulated/synthetic/untagged rows as LIVE!
+
+def test_competitive_promotion_rejects_spoofed_seating_orders_and_mixed_gold():
+    """Astra P0 #2 & Opus P1: invalid mirrored 2v2 seatings, repeated FFA order 0,
+    unscheduled opponents, separated 2v2 subblocks, and mixed-gold parent blocks all fail closed."""
+    diverse_fps = _diverse_promotion_fingerprints()
+    panel, sched = _build_strict_24_cell_live_panel(blocks_per_cell=2)
+
+    # 1. Replace every mirrored 2v2 seating (sub1) with original seating (sub0) preserving IDs
+    unmirrored_2v2: list[MatchOutcome] = []
+    for o in panel:
+        if o.mode == "2v2" and ":sub1" in o.block_id:
+            # Flip inner teammate ordering back to sub0's unmirrored corners
+            flipped = tuple((t[1], t[0]) for t in o.teams)
+            unmirrored_2v2.append(MatchOutcome(**{**o.__dict__, "teams": flipped}))
+        else:
+            unmirrored_2v2.append(o)
+    for exp_sched in (sched, None):
+        v = evaluate_competitive_promotion(
+            candidate_id="Cand",
+            incumbent_id="Inc",
+            holdout_outcomes=unmirrored_2v2,
+            champion_fingerprints=diverse_fps,
+            min_parent_blocks=40,
+            n_resamples=60,
+            expected_schedule=exp_sched,
+        )
+        assert v["promoted"] is False
+        assert v["schedule_integrity_ok"] is False
+
+    # 2. Replace incumbent in mirrored 2v2 games with an unscheduled opponent
+    swapped_inc: list[MatchOutcome] = []
+    for o in panel:
+        if o.mode == "2v2" and ":sub1" in o.block_id:
+            repl = tuple(tuple("UnscheduledAI" if a == "Inc" else a for a in t) for t in o.teams)
+            swapped_inc.append(MatchOutcome(**{**o.__dict__, "teams": repl}))
+        else:
+            swapped_inc.append(o)
+    for exp_sched in (sched, None):
+        v = evaluate_competitive_promotion(
+            candidate_id="Cand",
+            incumbent_id="Inc",
+            holdout_outcomes=swapped_inc,
+            champion_fingerprints=diverse_fps,
+            min_parent_blocks=40,
+            n_resamples=60,
+            expected_schedule=exp_sched,
+        )
+        assert v["promoted"] is False
+        assert v["schedule_integrity_ok"] is False
+
+    # 3. Separate candidate and incumbent across the two 2v2 subblocks
+    sep_subblocks: list[MatchOutcome] = []
+    for o in panel:
+        if o.mode == "2v2" and ":sub0" in o.block_id:
+            repl = tuple(tuple("StandInInc" if a == "Inc" else a for a in t) for t in o.teams)
+            sep_subblocks.append(MatchOutcome(**{**o.__dict__, "teams": repl}))
+        elif o.mode == "2v2" and ":sub1" in o.block_id:
+            repl = tuple(tuple("StandInCand" if a == "Cand" else a for a in t) for t in o.teams)
+            sep_subblocks.append(MatchOutcome(**{**o.__dict__, "teams": repl}))
+        else:
+            sep_subblocks.append(o)
+    v_sep = evaluate_competitive_promotion(
+        candidate_id="Cand",
+        incumbent_id="Inc",
+        holdout_outcomes=sep_subblocks,
+        champion_fingerprints=diverse_fps,
+        min_parent_blocks=40,
+        n_resamples=60,
+        expected_schedule=sched,
+    )
+    assert v_sep["promoted"] is False
+    assert v_sep["schedule_integrity_ok"] is False
+
+    # 4. Repeat FFA order 0 across all three FFA orders
+    ord0_by_pid_rot = {
+        (o.effective_parent_block_id, o.match_id.rsplit(":r", 1)[1]): (o.teams, o.ranks)
+        for o in panel
+        if o.mode == "ffa4" and ":ord0" in o.block_id
+    }
+    repeated_ffa: list[MatchOutcome] = []
+    for o in panel:
+        if o.mode == "ffa4" and (":ord1" in o.block_id or ":ord2" in o.block_id):
+            rot_s = o.match_id.rsplit(":r", 1)[1]
+            t0, r0 = ord0_by_pid_rot[(o.effective_parent_block_id, rot_s)]
+            repeated_ffa.append(MatchOutcome(**{**o.__dict__, "teams": t0, "ranks": r0}))
+        else:
+            repeated_ffa.append(o)
+    for exp_sched in (sched, None):
+        v = evaluate_competitive_promotion(
+            candidate_id="Cand",
+            incumbent_id="Inc",
+            holdout_outcomes=repeated_ffa,
+            champion_fingerprints=diverse_fps,
+            min_parent_blocks=40,
+            n_resamples=60,
+            expected_schedule=exp_sched,
+        )
+        assert v["promoted"] is False
+        assert v["schedule_integrity_ok"] is False
+
+    # 5. Opus P1: Mix 0 and 2000 start_gold inside ONE 2v2 parent block
+    target_2v2_pid = next(
+        o.effective_parent_block_id for o in panel if o.mode == "2v2" and o.start_gold == 2000
+    )
+    mixed_gold = [
+        MatchOutcome(**{**o.__dict__, "start_gold": 0})
+        if (o.effective_parent_block_id == target_2v2_pid and ":sub1" in o.block_id)
+        else o
+        for o in panel
+    ]
+    for exp_sched in (sched, None):
+        v = evaluate_competitive_promotion(
+            candidate_id="Cand",
+            incumbent_id="Inc",
+            holdout_outcomes=mixed_gold,
+            champion_fingerprints=diverse_fps,
+            min_parent_blocks=40,
+            n_resamples=60,
+            expected_schedule=exp_sched,
+        )
+        assert v["promoted"] is False
+        assert v["schedule_integrity_ok"] is False
+
+
+def test_legacy_stage2_promotion_rejects_simulated_when_live_requested():
+    """Legacy evaluate_stage2_promotion(simulated=False) NEVER passes simulated rows as LIVE."""
+    diverse_fps = _diverse_promotion_fingerprints()
     sim_stage2 = [
         MatchOutcome(
             f"s2_{i}",

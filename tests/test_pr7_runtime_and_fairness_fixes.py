@@ -728,3 +728,185 @@ def test_wits_tier_cadence_scaling_in_player_due(tier, expected_scale, expected_
     }
     assert player.due(dict(base_view, tick=100 + expected_gap - 1)) is False
     assert player.due(dict(base_view, tick=100 + expected_gap)) is True
+
+
+# ---------------------------------------------------------------------------
+# 5. Astra Final Sign-Off P0/P1 Regression Probes
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("underground_state", [3, 4, 9])
+def test_runtime_sight_strips_underground_enemy_tunnelers_before_situation_read(underground_state):
+    """Astra P0 #1: underground enemy tunnelers (states 3, 4, 9) must NEVER enter runtime
+    `situation.read()` or appear in visible enemy units, while revealed/above-ground ones do."""
+    from ai import run as ai_run
+
+    table = ai_run.building_table()
+    cfg = EngineBridgeConfig(enabled=True, fairness_profile="fair_human_strict")
+    player = ai_run.Player(
+        send=lambda _cmds: [],
+        table=table,
+        read_file=lambda _name: "",
+        say=lambda _msg: None,
+        slot=1,
+        engine_config=cfg,
+    )
+    player.slot = 1
+    player._allies = frozenset()
+
+    cols = ["nr", "owner", "type", "x", "y", "health", "walk_x", "walk_y", "state", "melee_target"]
+    seen_units = {
+        "columns": cols,
+        "rows": [
+            [1, 1, 21, 100, 100, 150000, 100, 100, 1, 0],  # own lord
+            [32, 1, 37, 102, 100, 100, 102, 100, 1, 0],  # own monk
+            [
+                700,
+                2,
+                5,
+                106,
+                100,
+                100,
+                106,
+                100,
+                underground_state,
+                0,
+            ],  # enemy underground tunneler
+            [701, 2, 5, 108, 100, 100, 108, 100, 1, 0],  # enemy above-ground tunneler
+        ],
+    }
+    filtered = player.enforce_fairness_units(seen_units)
+    kept_nrs = [row[0] for row in filtered["rows"]]
+    assert 700 not in kept_nrs
+    assert 701 in kept_nrs
+    # Input table / shared MatchCache must never be mutated
+    assert len(seen_units["rows"]) == 4
+
+    seen_copy = player.enforce_fairness_seen(
+        {"units": seen_units, "buildings": {"columns": [], "rows": []}}
+    )
+    assert [row[0] for row in seen_copy["units"]["rows"]] == [1, 32, 701]
+
+
+def test_commit_to_ledger_rejects_expired_intent_horizon_even_when_max_age_is_larger():
+    """Astra P0 #3: bundle at tick 100 committed at tick 111 with valid_horizon_ticks=10 and
+    max_age_ticks=50 must register 0 intents because valid_until=110 < 111."""
+    from ai.mind.decision import MindEngine
+    from ai.mind.profile import load_all_personalities
+    from selfaware.execution.ledger import ActionLedger
+
+    pack = load_all_personalities()["sovereign"]
+    engine = MindEngine(pack)
+    raw_view = {
+        "tick": 100,
+        "players": [
+            {
+                "slot": 1,
+                "team": 1,
+                "goods": [0] * 24,
+                "popularity": 7000,
+                "population": 20,
+                "housing": 24,
+            },
+            {"slot": 2, "team": 2, "goods": [0] * 24},
+        ],
+        "buildings": {"1:8": 1, "2:8": 1},
+        "units": {"1:21": 1, "2:21": 1},
+    }
+    sv100 = build_seat_view(raw_view, [], {1: (100, 100), 2: (300, 300)}, me=1, load_epoch=1)
+    bundle = engine.evaluate(sv100, engine.new_state(1, load_epoch=1))
+
+    sv111 = build_seat_view(
+        dict(raw_view, tick=111), [], {1: (100, 100), 2: (300, 300)}, me=1, load_epoch=1
+    )
+    snap111 = sv111.to_domain_snapshot(instance=1)
+    ledger = ActionLedger(snap111.session)
+
+    registered = engine.commit_to_ledger(
+        bundle,
+        snap111,
+        ledger,
+        valid_horizon_ticks=10,
+        max_age_ticks=50,
+    )
+    assert registered == ()
+    assert len(ledger.records) == 0
+
+
+def test_seat_view_explicit_none_idle_and_at_ease_match_false_parity():
+    """Astra P2: explicit `idle=None, at_ease=None` on stationary own unit evaluates to False."""
+    raw_view = {
+        "tick": 200,
+        "players": [{"slot": 1, "team": 1, "goods": [0] * 24}],
+        "buildings": {"1:8": 1},
+        "units": {"1:22": 1},
+    }
+    raw_units = [
+        {
+            "nr": 10,
+            "owner": 1,
+            "type": 22,
+            "x": 100,
+            "y": 100,
+            "walk_x": 100,
+            "walk_y": 100,
+            "state": 1,
+            "idle": None,
+            "at_ease": None,
+            "unsent": None,
+        }
+    ]
+    sv = build_seat_view(raw_view, raw_units, {1: (100, 100)}, me=1)
+    assert len(sv.own_units) == 1
+    assert sv.own_units[0].idle is False
+    assert sv.own_units[0].at_ease is False
+    assert sv.own_units[0].unsent is False
+
+
+def test_cross_process_yield_memory_file_lock_merges_without_lost_updates(tmp_path):
+    """Astra P1 + Opus P2: two independent OS processes reading the same baseline merge cleanly."""
+    import subprocess
+    import time
+
+    from ai import run as ai_run
+
+    ym_path = tmp_path / "yield_memory.json"
+    seed = YieldMemory()
+    seed.observe(ai_run.corpus.VANILLA, ai_run.works.WOOD, 10.0, 10.0, workers=1.0)
+    seed.save(str(ym_path))
+
+    ready_a = tmp_path / "ready_a"
+    ready_b = tmp_path / "ready_b"
+    go_flag = tmp_path / "go"
+
+    worker_code = (
+        "import os, sys, time\n"
+        "from ai import run as ai_run\n"
+        "ym_path, ready_p, go_p, val = sys.argv[1], sys.argv[2], sys.argv[3], float(sys.argv[4])\n"
+        "p = ai_run.Player(send=lambda _c: [], table=ai_run.building_table(), "
+        "read_file=lambda _n: '', say=lambda _m: None, slot=2, yield_memory_path=ym_path)\n"
+        "open(ready_p, 'w').close()\n"
+        "while not os.path.exists(go_p): time.sleep(0.01)\n"
+        "p.yield_mem.observe(ai_run.corpus.VANILLA, ai_run.works.WOOD, 10.0, val, workers=1.0)\n"
+        "p.closing('done')\n"
+    )
+    proc_a = subprocess.Popen(
+        [sys.executable, "-c", worker_code, str(ym_path), str(ready_a), str(go_flag), "10.0"],
+        cwd=str(REPO),
+    )
+    proc_b = subprocess.Popen(
+        [sys.executable, "-c", worker_code, str(ym_path), str(ready_b), str(go_flag), "15.0"],
+        cwd=str(REPO),
+    )
+    deadline = time.monotonic() + 8.0
+    while not (ready_a.exists() and ready_b.exists()):
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    go_flag.write_text("go", encoding="utf-8")
+    assert proc_a.wait(timeout=8.0) == 0
+    assert proc_b.wait(timeout=8.0) == 0
+
+    merged = YieldMemory.load(str(ym_path))
+    cell = next(iter(merged._cells.values()))
+    assert cell.clean_months == 3
+    assert cell.weighted_yield_sum == pytest.approx(35.0)

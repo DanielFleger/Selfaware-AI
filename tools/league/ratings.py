@@ -588,6 +588,30 @@ def _mm_pl_step(
         c1[a1] += weight - wp0
 
     for pool, weight in general_pools:
+        p_len = len(pool)
+        if p_len == 2:
+            t0, t1 = pool
+            if len(t0) == 2 and len(t1) == 2:
+                s0 = theta[t0[0]] + theta[t0[1]]
+                s1 = theta[t1[0]] + theta[t1[1]]
+                diff = s0 - s1
+                if diff >= 0.0:
+                    p0 = 1.0 / (1.0 + exp(-diff))
+                else:
+                    z = exp(diff)
+                    p0 = z / (1.0 + z)
+                wp0 = weight * p0
+                wp1 = weight - wp0
+                assert c_multi is not None
+                b = c_multi[t0[0]]
+                b[2] = b.get(2, 0.0) + wp0
+                b = c_multi[t0[1]]
+                b[2] = b.get(2, 0.0) + wp0
+                b = c_multi[t1[0]]
+                b[2] = b.get(2, 0.0) + wp1
+                b = c_multi[t1[1]]
+                b[2] = b.get(2, 0.0) + wp1
+                continue
         scores = [sum(theta[idx] for idx in t) for t in pool]
         ms = max(scores)
         exps = [exp(s - ms) for s in scores]
@@ -1006,26 +1030,196 @@ def is_live_provenance(outcome: MatchOutcome) -> bool:
     return outcome.is_live_provenance
 
 
-def _expected_match_ids_by_parent(
-    expected_schedule: Sequence[Any] | Mapping[str, Any] | None,
-) -> dict[str, frozenset[str]] | None:
-    if expected_schedule is None:
+def _spec_expected_teams(spec: Any) -> tuple[tuple[str, ...], ...] | None:
+    """Derive canonical ordered team/corner tuples from a `MatchSpec`'s `SeatAssignment`s."""
+    seats = getattr(spec, "seats", None)
+    if not seats:
         return None
+    ordered_seats = sorted(seats, key=lambda s: int(s.corner))
+    mode = str(getattr(spec, "mode", ""))
+    if mode == "ffa4":
+        return tuple((str(s.agent_id),) for s in ordered_seats)
+    team_order: list[int] = []
+    by_team: dict[int, list[str]] = {}
+    for s in ordered_seats:
+        tid = int(s.team)
+        if tid not in by_team:
+            team_order.append(tid)
+            by_team[tid] = []
+        by_team[tid].append(str(s.agent_id))
+    return tuple(tuple(by_team[tid]) for tid in team_order)
+
+
+def _outcome_matches_spec(outcome: MatchOutcome, spec: Any) -> bool:
+    """Verify full scheduled identity (mode, balance, gold, map, blocks, exact seat/team order)."""
+    spec_pid = (
+        getattr(spec, "effective_parent_block_id", None)
+        or getattr(spec, "parent_block_id", "")
+        or getattr(spec, "block_id", "")
+    )
+    if (
+        outcome.mode != str(spec.mode)
+        or outcome.balance != str(spec.balance)
+        or int(outcome.start_gold) != int(spec.start_gold)
+        or outcome.map_name != str(spec.map_name)
+        or outcome.block_id != str(spec.block_id)
+        or outcome.effective_parent_block_id != str(spec_pid)
+    ):
+        return False
+    exp_teams = _spec_expected_teams(spec)
+    if exp_teams is not None and outcome.teams != exp_teams:
+        return False
+    return True
+
+
+def _expected_schedule_index(
+    expected_schedule: Sequence[Any] | Mapping[str, Any] | None,
+) -> tuple[dict[str, frozenset[str]] | None, dict[str, Any] | None]:
+    if expected_schedule is None:
+        return None, None
     if isinstance(expected_schedule, Mapping):
-        return {
+        by_pid = {
             str(pid): frozenset(str(mid) for mid in mids) for pid, mids in expected_schedule.items()
         }
+        return by_pid, None
     grouped: dict[str, set[str]] = defaultdict(set)
+    specs_by_mid: dict[str, Any] = {}
     for item in expected_schedule:
         pid = getattr(item, "effective_parent_block_id", None)
         if not pid:
             pid = getattr(item, "parent_block_id", "") or getattr(item, "block_id", "")
         mid = str(item.match_id)
         grouped[str(pid)].add(mid)
-    return {pid: frozenset(mids) for pid, mids in grouped.items()}
+        if hasattr(item, "seats"):
+            specs_by_mid[mid] = item
+    return {pid: frozenset(mids) for pid, mids in grouped.items()}, (
+        specs_by_mid if specs_by_mid else None
+    )
 
 
-def filter_complete_parent_blocks(
+def _parent_block_contents_valid(
+    mode: str,
+    items: Sequence[MatchOutcome],
+    subblocks: Mapping[str, Sequence[MatchOutcome]],
+    *,
+    require_mirrored_2v2: bool,
+    require_three_order_ffa4: bool,
+) -> bool:
+    """Verify internal fairness & content consistency within one parent block.
+
+    Enforces:
+    - Uniform `(mode, balance, start_gold, map_name)` across all outcomes in the parent block.
+    - Uniform distinct participant roster across every game in the parent block.
+    - 1v1: paired corner swap (`g0.teams == (g1.teams[1], g1.teams[0])`) per 2-game subblock.
+    - 2v2 (`require_mirrored_2v2=True`): 2-game side swaps per subblock AND balanced 4-corner
+      occupancy across all 4 players (each player occupies every corner `{0, 1, 2, 3}` equally,
+      rejecting unmirrored duplicate seatings, pinned corners, and swapped-out participants).
+    - FFA4 (`require_three_order_ffa4=True`): 4-game Latin-square corner balance per subblock
+      AND 3 distinct cyclic opposite-corner pairings across the 3 subblocks (rejecting repeated
+      order 0).
+    """
+    if not items:
+        return False
+    first = items[0]
+    ref_cell = (first.mode, first.balance, int(first.start_gold), first.map_name)
+    for o in items[1:]:
+        if (o.mode, o.balance, int(o.start_gold), o.map_name) != ref_cell:
+            return False
+
+    if mode == "1v1":
+        # Each 2-game subblock must be a valid paired corner swap of 2 distinct agents.
+        # Multiple 1v1 subblocks may share one `parent_block_id` for matched-panel shared-seed
+        # comparisons (e.g. Cand vs Wolf paired with Inc vs Wolf on the same seed).
+        for sub_items in subblocks.values():
+            if len(sub_items) != 2:
+                return False
+            g0, g1 = sub_items[0].teams, sub_items[1].teams
+            if (
+                len(g0) != 2
+                or len(g1) != 2
+                or len(g0[0]) != 1
+                or len(g0[1]) != 1
+                or g0[0][0] == g0[1][0]
+                or g0 != (g1[1], g1[0])
+            ):
+                return False
+        return True
+
+    ref_roster: frozenset[str] | None = None
+    for o in items:
+        flat = [a for t in o.teams for a in t]
+        roster = frozenset(flat)
+        if len(flat) != len(roster):
+            return False
+        if ref_roster is None:
+            ref_roster = roster
+        elif roster != ref_roster:
+            return False
+    assert ref_roster is not None
+
+    if mode == "2v2":
+        if len(ref_roster) != 4:
+            return False
+        for o in items:
+            if len(o.teams) != 2 or len(o.teams[0]) != 2 or len(o.teams[1]) != 2:
+                return False
+        for sub_items in subblocks.values():
+            if len(sub_items) != 2:
+                return False
+            g0, g1 = sub_items[0].teams, sub_items[1].teams
+            if g0 != (g1[1], g1[0]):
+                return False
+        if require_mirrored_2v2:
+            expected_per_corner = len(items) // 4
+            corner_counts: dict[str, list[int]] = {a: [0, 0, 0, 0] for a in ref_roster}
+            for o in items:
+                corners = (o.teams[0][0], o.teams[0][1], o.teams[1][0], o.teams[1][1])
+                for c_idx, agent in enumerate(corners):
+                    corner_counts[agent][c_idx] += 1
+            for counts in corner_counts.values():
+                if any(cnt != expected_per_corner for cnt in counts):
+                    return False
+        return True
+
+    if mode == "ffa4":
+        if len(ref_roster) != 4:
+            return False
+        for o in items:
+            if len(o.teams) != 4 or any(len(t) != 1 for t in o.teams):
+                return False
+        anchor = min(ref_roster)
+        opposite_counts: dict[str, int] = defaultdict(int)
+        for sub_items in subblocks.values():
+            if len(sub_items) != 4:
+                return False
+            sub_corner_counts: dict[str, list[int]] = {a: [0, 0, 0, 0] for a in ref_roster}
+            sub_cyclic_orders: set[tuple[str, str, str, str]] = set()
+            for o in sub_items:
+                corners = (o.teams[0][0], o.teams[1][0], o.teams[2][0], o.teams[3][0])
+                for c_idx, agent in enumerate(corners):
+                    sub_corner_counts[agent][c_idx] += 1
+                a_pos = corners.index(anchor)
+                canonical = tuple(corners[(a_pos + k) % 4] for k in range(4))
+                sub_cyclic_orders.add(canonical)
+            if any(cnt != 1 for counts in sub_corner_counts.values() for cnt in counts):
+                return False
+            if len(sub_cyclic_orders) != 1:
+                return False
+            canon = next(iter(sub_cyclic_orders))
+            opposite_counts[canon[2]] += 1
+        if require_three_order_ffa4:
+            expected_per_opp = len(subblocks) // 3
+            other_three = ref_roster - {anchor}
+            if set(opposite_counts.keys()) != other_three:
+                return False
+            if any(opposite_counts[opp] != expected_per_opp for opp in other_three):
+                return False
+        return True
+
+    return True
+
+
+def filter_complete_parent_blocks_detailed(
     outcomes: Sequence[MatchOutcome],
     *,
     mode_filter: str | None = None,
@@ -1033,22 +1227,13 @@ def filter_complete_parent_blocks(
     require_mirrored_2v2: bool = True,
     require_three_order_ffa4: bool = True,
     expected_schedule: Sequence[Any] | Mapping[str, Any] | None = None,
-) -> tuple[dict[str, list[MatchOutcome]], int]:
-    """Group outcomes by `effective_parent_block_id` and exclude tainted/incomplete parent blocks.
+) -> tuple[dict[str, list[MatchOutcome]], int, int]:
+    """Group outcomes by `effective_parent_block_id`, returning `(complete, crash_excluded, corrupted)`.
 
-    Fail-closed invariants:
-    1. Duplicate `match_id`s are detected BEFORE filtering and taint/exclude every parent block
-       referenced by any conflicting copy (preventing simulated duplicates from sneaking past).
-    2. Any unhealthy outcome (`crash`, `hang`, `invalid`) or mixed mode inside a parent block
-       excludes the ENTIRE parent block.
-    3. When `require_complete_blocks=True`, enforces exact subblock sizes (`1v1: 2`, `2v2: 2`,
-       `ffa4: 4`) AND complete parent-block sizes (`1v1: >=2` multiple of 2, `2v2: >=4` multiple
-       of 4 with `>=2` subblocks when `require_mirrored_2v2=True`, `ffa4: >=12` multiple of 12
-       with `>=3` subblocks when `require_three_order_ffa4=True`).
-    4. When `expected_schedule` is passed, requires exact scheduled `match_id` set equality for
-       every parent block.
+    Separates genuine runtime crash/hang/invalid parent exclusions (`crash_excluded`) from
+    structural/schedule/seating/truncation/duplicate integrity failures (`corrupted`).
     """
-    expected_by_parent = _expected_match_ids_by_parent(expected_schedule)
+    expected_by_parent, specs_by_mid = _expected_schedule_index(expected_schedule)
 
     by_mid: dict[str, list[MatchOutcome]] = defaultdict(list)
     for o in outcomes:
@@ -1067,25 +1252,36 @@ def filter_complete_parent_blocks(
         by_parent[o.effective_parent_block_id].append(o)
 
     complete: dict[str, list[MatchOutcome]] = {}
-    excluded = len(tainted_pids - set(by_parent))
+    crash_excluded = 0
+    corrupted = len(tainted_pids - set(by_parent))
+
     for pid, items in by_parent.items():
         if pid in tainted_pids:
-            excluded += 1
+            corrupted += 1
             continue
-        if not items or not all(o.is_scoreable for o in items):
-            excluded += 1
+        if not items:
+            corrupted += 1
             continue
+
         modes = {o.mode for o in items}
         if len(modes) != 1:
-            excluded += 1
+            corrupted += 1
             continue
         mode = next(iter(modes))
 
         if expected_by_parent is not None:
             exp_ids = expected_by_parent.get(pid)
             if exp_ids is None or frozenset(o.match_id for o in items) != exp_ids:
-                excluded += 1
+                corrupted += 1
                 continue
+            if specs_by_mid is not None:
+                if any(
+                    o.match_id not in specs_by_mid
+                    or not _outcome_matches_spec(o, specs_by_mid[o.match_id])
+                    for o in items
+                ):
+                    corrupted += 1
+                    continue
 
         if require_complete_blocks:
             subblocks: dict[str, list[MatchOutcome]] = defaultdict(list)
@@ -1093,11 +1289,11 @@ def filter_complete_parent_blocks(
                 subblocks[o.block_id].append(o)
             expected_sub = EXPECTED_BLOCK_SIZE.get(mode, 2)
             if any(len(sub_items) != expected_sub for sub_items in subblocks.values()):
-                excluded += 1
+                corrupted += 1
                 continue
             if mode == "1v1":
                 if len(items) < 2 or len(items) % 2 != 0:
-                    excluded += 1
+                    corrupted += 1
                     continue
             elif mode == "2v2":
                 min_parent = 4 if require_mirrored_2v2 else 2
@@ -1107,7 +1303,7 @@ def filter_complete_parent_blocks(
                     or len(items) % min_parent != 0
                     or len(subblocks) < min_subs
                 ):
-                    excluded += 1
+                    corrupted += 1
                     continue
             elif mode == "ffa4":
                 min_parent = 12 if require_three_order_ffa4 else 4
@@ -1117,14 +1313,62 @@ def filter_complete_parent_blocks(
                     or len(items) % min_parent != 0
                     or len(subblocks) < min_subs
                 ):
-                    excluded += 1
+                    corrupted += 1
                     continue
             else:
                 if len(items) < 2:
-                    excluded += 1
+                    corrupted += 1
                     continue
+
+            if not _parent_block_contents_valid(
+                mode,
+                items,
+                subblocks,
+                require_mirrored_2v2=require_mirrored_2v2,
+                require_three_order_ffa4=require_three_order_ffa4,
+            ):
+                corrupted += 1
+                continue
+
+        if not all(o.is_scoreable for o in items):
+            crash_excluded += 1
+            continue
+
         complete[pid] = items
-    return complete, excluded
+    return complete, crash_excluded, corrupted
+
+
+def filter_complete_parent_blocks(
+    outcomes: Sequence[MatchOutcome],
+    *,
+    mode_filter: str | None = None,
+    require_complete_blocks: bool = True,
+    require_mirrored_2v2: bool = True,
+    require_three_order_ffa4: bool = True,
+    expected_schedule: Sequence[Any] | Mapping[str, Any] | None = None,
+) -> tuple[dict[str, list[MatchOutcome]], int]:
+    """Group outcomes by `effective_parent_block_id` and exclude tainted/incomplete parent blocks.
+
+    Fail-closed invariants:
+    1. Duplicate `match_id`s are detected BEFORE filtering and taint/exclude every parent block
+       referenced by any conflicting copy (preventing simulated duplicates from sneaking past).
+    2. Any unhealthy outcome (`crash`, `hang`, `invalid`) or mixed mode/cell/map/roster inside
+       a parent block excludes the ENTIRE parent block.
+    3. When `require_complete_blocks=True`, enforces exact subblock & parent sizes AND mode
+       seating fairness (1v1 corner swaps, 2v2 mirrored 4-corner balance, FFA4 3-order Latin
+       squares with 3 distinct opposite-corner pairings).
+    4. When `expected_schedule` is passed, verifies exact scheduled `match_id` set equality and,
+       for `MatchSpec` schedules, exact mode/balance/start_gold/map/block/seat-team identity.
+    """
+    complete, crash_excluded, corrupted = filter_complete_parent_blocks_detailed(
+        outcomes,
+        mode_filter=mode_filter,
+        require_complete_blocks=require_complete_blocks,
+        require_mirrored_2v2=require_mirrored_2v2,
+        require_three_order_ffa4=require_three_order_ffa4,
+        expected_schedule=expected_schedule,
+    )
+    return complete, crash_excluded + corrupted
 
 
 @dataclass(frozen=True)

@@ -447,6 +447,7 @@ class DecisionBundle:
         ledger: Any | None = None,
         *,
         max_age_ticks: int = 50,
+        valid_horizon_ticks: int | None = None,
         expected_seat: int | None = None,
         expected_load_epoch: int | None = None,
         expected_instance_id: int | None = None,
@@ -540,6 +541,15 @@ class DecisionBundle:
         if snap_tick_raw is not None and not isinstance(snap_tick_raw, bool):
             current_tick = int(snap_tick_raw)
             eff_max_age = max(0, int(max_age_ticks))
+            if valid_horizon_ticks is not None:
+                horizon_cap = max(1, int(valid_horizon_ticks))
+                valid_until = max(0, int(self.tick) + horizon_cap)
+                if valid_until < current_tick:
+                    reasons.append(
+                        f"expired intent horizon: valid_until={valid_until} < current_tick={current_tick} "
+                        f"(bundle.tick={self.tick}, valid_horizon_ticks={valid_horizon_ticks})"
+                    )
+                eff_max_age = min(eff_max_age, horizon_cap)
             if self.tick > current_tick:
                 reasons.append(
                     f"future bundle tick: bundle.tick={self.tick} > current_tick={current_tick}"
@@ -637,12 +647,15 @@ class DecisionBundle:
         """Translate scored domain decisions into canonical `selfaware.domain.models.Intent` objects."""
         from selfaware.domain.models import Command, Intent, Resources
 
+        horizon_cap = max(1, int(valid_horizon_ticks))
         eff_max_age = (
-            max(0, int(valid_horizon_ticks))
-            if max_age_ticks is None
-            else max(0, int(max_age_ticks))
+            horizon_cap if max_age_ticks is None else min(horizon_cap, max(0, int(max_age_ticks)))
         )
-        ok, reasons = self.validate_for_commit(snapshot, max_age_ticks=eff_max_age)
+        ok, reasons = self.validate_for_commit(
+            snapshot,
+            max_age_ticks=eff_max_age,
+            valid_horizon_ticks=horizon_cap,
+        )
         if not ok:
             raise ValueError(
                 "Cannot convert mismatched/stale DecisionBundle to domain intents: "
@@ -841,15 +854,15 @@ class MindEngine:
         raising `ValueError` when `strict=True`). Also respects `ledger.reserved`
         resources so already-committed gold/wood cannot be double-spent across domains.
         """
+        horizon_cap = max(1, int(valid_horizon_ticks))
         eff_max_age = (
-            max(0, int(valid_horizon_ticks))
-            if max_age_ticks is None
-            else max(0, int(max_age_ticks))
+            horizon_cap if max_age_ticks is None else min(horizon_cap, max(0, int(max_age_ticks)))
         )
         ok, reasons = bundle.validate_for_commit(
             snapshot,
             ledger,
             max_age_ticks=eff_max_age,
+            valid_horizon_ticks=horizon_cap,
             expected_seat=expected_seat,
             expected_load_epoch=expected_load_epoch,
             expected_instance_id=expected_instance_id,

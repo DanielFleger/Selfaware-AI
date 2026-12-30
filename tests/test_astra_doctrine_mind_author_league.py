@@ -558,10 +558,10 @@ def test_order15_2v2_mirrored_4game_and_ffa4_12game_3order_parent_blocks():
 def test_order15_equal_weighted_24_slice_fitness_prevents_ffa_domination_and_flags_missing_cells():
     """4/12 FFA games NEVER outweigh 2 1v1 games; missing cells set coverage_ok=False."""
     live_meta = {"provenance": "live", "simulated": False}
-    # 2 1v1 games where Cand wins (score 1.0) vs 12 FFA4 games where Cand finishes last (score 0.0)
+    # 2 1v1 games (corner-swapped) where Cand wins (score 1.0) vs 12 3-order FFA4 games where Cand finishes last (score 0.0)
     outcomes_1v1 = [
         MatchOutcome(
-            f"d{i}",
+            "d0",
             "blk_1v1",
             "1v1",
             "vanilla",
@@ -573,26 +573,45 @@ def test_order15_equal_weighted_24_slice_fitness_prevents_ffa_domination_and_fla
             20000,
             metadata=live_meta,
             parent_block_id="p_1v1",
-        )
-        for i in range(2)
-    ]
-    outcomes_ffa = [
+        ),
         MatchOutcome(
-            f"f{i}",
-            f"blk_ffa_o{i // 4}",
-            "ffa4",
+            "d1",
+            "blk_1v1",
+            "1v1",
             "vanilla",
             3000,
-            "Drawn and Quartered.map",
+            "Green Haven.map",
             "holdout",
-            (("Cand",), ("Inc",), ("Wolf-Vanilla",), ("Saladin-Vanilla",)),
-            (4, 1, 2, 3),
-            25000,
+            (("Inc",), ("Cand",)),
+            (2, 1),
+            20000,
             metadata=live_meta,
-            parent_block_id="p_ffa",
-        )
-        for i in range(12)
+            parent_block_id="p_1v1",
+        ),
     ]
+    base_ffa = ("Cand", "Inc", "Wolf-Vanilla", "Saladin-Vanilla")
+    rank_ffa = {"Cand": 4, "Inc": 1, "Wolf-Vanilla": 2, "Saladin-Vanilla": 3}
+    outcomes_ffa: list[MatchOutcome] = []
+    for ord_idx, perm in enumerate(((0, 1, 2, 3), (0, 2, 1, 3), (0, 1, 3, 2))):
+        ordered = tuple(base_ffa[idx] for idx in perm)
+        for rot in range(4):
+            corners = tuple(ordered[(c + rot) % 4] for c in range(4))
+            outcomes_ffa.append(
+                MatchOutcome(
+                    f"f{ord_idx}_{rot}",
+                    f"blk_ffa_o{ord_idx}",
+                    "ffa4",
+                    "vanilla",
+                    3000,
+                    "Drawn and Quartered.map",
+                    "holdout",
+                    tuple((a,) for a in corners),
+                    tuple(rank_ffa[a] for a in corners),
+                    25000,
+                    metadata=live_meta,
+                    parent_block_id="p_ffa",
+                )
+            )
     two_cells = (("vanilla", 3000, "1v1"), ("vanilla", 3000, "ffa4"))
     sf_two = compute_balanced_slice_fitness(
         [*outcomes_1v1, *outcomes_ffa], "Cand", required_cells=two_cells
