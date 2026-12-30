@@ -1050,25 +1050,30 @@ class Aims:
             if aim.rate > getattr(kinds.get((aim.enemy, aim.what)), "rate", 0.0):
                 kinds[aim.enemy, aim.what] = aim
         self.looked_at = sorted(kinds.values(), key=lambda aim: -aim.rate)
+        ffa_weights = s.get("ffa_weights") or {}
         best, now_best = (0.0, None, None), 0.0
         for enemy, aims in found.items():
+            w_one = float(ffa_weights.get(enemy, 1.0))
             for one in aims:
-                second, rate = None, 0.0
+                second, rate, w_second = None, 0.0, 0.0
                 for other in (
                     aim for place, those in found.items() if place != enemy for aim in those
                 ):
                     slaves = one.slaves + other.slaves - spades
                     waits = wait(s, one.men + other.men - have, slaves)
                     later = other._replace(waits=waits)
-                    if waits < math.inf and later.rate > rate:
-                        second, rate = later, later.rate
-                if one.rate + rate > best[0]:
-                    best = one.rate + rate, one, second
+                    w_other = float(ffa_weights.get(other.enemy, 1.0))
+                    if waits < math.inf and later.rate * w_other > rate * w_second:
+                        second, rate, w_second = later, later.rate, w_other
+                score = one.rate * w_one + rate * w_second
+                if score > best[0]:
+                    best = score, one, second
                 if one.men <= have and one.slaves <= spades:
                     both = second and one.men + second.men <= have
                     both = both and one.slaves + second.slaves <= spades
                     now_best = max(now_best, one.rate + (rate if both else 0.0))
-        total, first, second = best
+        _, first, second = best
+        total = (first.rate if first else 0.0) + (second.rate if second else 0.0)
         if first is None:
             return Plan()
         now, more = first, second

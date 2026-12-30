@@ -648,5 +648,8 @@ def plan_anti_projectile_weave(
     return _finish(waypoints, seen_threats)
 
 
+plan_kiting_weave = plan_anti_projectile_weave
+
+
 if __name__ in sys.modules:
     sys.modules.setdefault("samurai_tactics", sys.modules[__name__])

@@ -724,6 +724,7 @@ class Strikes:
             {enemy for enemy in s["enemies"] if enemy in s["keeps"]},
             {(enemy, men > 0, gone > 0) for enemy, (men, gone) in there.items()},
             joint.said(s),
+            tuple(s.get("ffa_priority_order") or ()),
         )
         # While her men go at a lord every look counts, and this takes as long as several of them: until that is over, or a lord has
         # fallen, what she has planned holds

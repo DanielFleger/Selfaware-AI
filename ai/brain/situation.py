@@ -46,16 +46,20 @@ def _facts():
     module = sys.modules.get("samurai_facts") or sys.modules.get("ai.facts")
     if module is not None:
         sys.modules.setdefault("samurai_facts", module)
+        sys.modules.setdefault("ai.facts", module)
         return module
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "facts.py")
     spec = importlib.util.spec_from_file_location("samurai_facts", os.path.abspath(path))
     module = importlib.util.module_from_spec(spec)
     sys.modules["samurai_facts"] = module
+    sys.modules.setdefault("ai.facts", module)
     try:
         spec.loader.exec_module(module)
     except BaseException:
         if sys.modules.get("samurai_facts") is module:
             del sys.modules["samurai_facts"]
+        if sys.modules.get("ai.facts") is module:
+            del sys.modules["ai.facts"]
         raise
     return module
 
@@ -161,6 +165,42 @@ ENGINES = dict(
 )  # source: ai/facts.py / ai/catalog/fight.json "engines" and shc-lexicon siege_rules.json, "missiles" - tunneler (5), catapult, trebuchet, mangonel,
 # tower, ram, shield, ballista, fire ballista, and from how many tiles away each of them does harm to a house. A ballista's bolt does
 # none, nor does an arrow
+SIEGE_RELOADABLE = _FACTS.SIEGE_RELOADABLE
+FORTIFICATION_WEIGHTS = {
+    _FACTS.GATEHOUSE_LARGE_TYPE: 8.0,
+    _FACTS.GATEHOUSE_SMALL_TYPE: 6.0,
+    _FACTS.TOWER_LOOKOUT_TYPE: 6.0,
+    _FACTS.TOWER_PERIMETER_TYPE: 8.0,
+    _FACTS.TOWER_DEFENSE_TYPE: 10.0,
+    _FACTS.TOWER_SQUARE_TYPE: 12.0,
+    _FACTS.TOWER_ROUND_TYPE: 14.0,
+    _FACTS.MANGONEL_BUILDING_TYPE: 8.0,
+    _FACTS.BALLISTA_BUILDING_TYPE: 10.0,
+}
+ECONOMY_BUILDINGS = frozenset(
+    {
+        _FACTS.HOVEL_TYPE,
+        _FACTS.HUT_TYPE,
+        _FACTS.OX_TETHER_TYPE,
+        _FACTS.IRON_MINE_TYPE,
+        _FACTS.PITCH_RIG_TYPE,
+        _FACTS.FLETCHER_TYPE,
+        _FACTS.BLACKSMITH_TYPE,
+        _FACTS.POLETURNER_TYPE,
+        _FACTS.ARMOURER_TYPE,
+        _FACTS.TANNER_TYPE,
+        _FACTS.QUARRY_TYPE,
+        _FACTS.INN_TYPE,
+        _FACTS.MARKET_TYPE,
+        _FACTS.APPLE_FARM_TYPE,
+        30,  # wheat farm
+        31,  # hops farm
+        33,  # dairy farm
+        34,  # mill
+        17,  # bakery
+        18,  # brewery
+    }
+)
 
 
 def spot(unit):
@@ -230,6 +270,8 @@ def units_seen(table, me=None):
     at = [columns.index(name) for name in ("number", "owner", "type", "x", "y")]
     own = ("state", "walk_x", "walk_y", "health", "melee_target")
     own = None if me is None else [columns.index(name) for name in own]
+    group_col = columns.index("group") if "group" in columns else None
+    ammo_col = columns.index("stone_ammo") if "stone_ammo" in columns else None
     seen = []
     for row in table["rows"]:
         unit = dict(zip(("nr", "owner", "type", "x", "y"), (row[i] for i in at), strict=True))
@@ -246,6 +288,10 @@ def units_seen(table, me=None):
             peasant = unit["type"] == PEASANT
             unit["waits"] = peasant and state in AT_THE_FIRE
             unit["busy"] = peasant and state not in AT_THE_FIRE + AT_THE_KEEP
+            if group_col is not None:
+                unit["tribe"] = row[group_col]
+            if ammo_col is not None and unit["type"] in SIEGE_RELOADABLE:
+                unit["stone_ammo"] = row[ammo_col]
         if own and unit["type"] == LORD:
             unit["health"] = row[
                 own[3]
@@ -264,7 +310,11 @@ def visible_units(view, units, me):
     her = players.get(me)
     if her is None:
         return list(units)
-    enemies = {p["slot"] for p in view["players"] if p["slot"] != me and p["team"] != her["team"]}
+    enemies = {
+        p["slot"]
+        for p in view["players"]
+        if p["slot"] != me and not (her["team"] > 0 and p["team"] == her["team"])
+    }
     soldiers = [
         spot(u) for u in units if u["owner"] == me and u["type"] in MELEE + RANGED + (LORD,)
     ]
@@ -284,8 +334,12 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
     players = {p["slot"]: p for p in view["players"]}
     her = players[me]
     others = sorted(place for place in keeps if place != me)
-    allies = [place for place in others if players[place]["team"] == her["team"]]
-    enemies = [place for place in others if players[place]["team"] != her["team"]]
+    allies = [
+        place for place in others if her["team"] > 0 and players[place]["team"] == her["team"]
+    ]
+    enemies = [
+        place for place in others if not (her["team"] > 0 and players[place]["team"] == her["team"])
+    ]
     # only what anybody sees of a unit goes on from here, whatever else the list holds (health, targets)
     seen = [{key: u[key] for key in ("nr", "owner", "type", "x", "y")} for u in units or ()]
     # An enemy whose lord has fallen is beaten that moment, though his keep and his men are there for some 300 ticks more
@@ -598,6 +652,40 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
             # his assassins only as far as she sees them: the eye's count holds the hidden ones too (fairness F9,
             # the second checker's P11)
             + sum(1 for u in hostile if u["owner"] == place and u["type"] == ASSASSIN)
+            for place in enemies
+        },
+        # Own reloadable siege engines (Catapult/Trebuchet) from the live unit table for boulder-reload tracking
+        "siege_engines": [
+            {
+                "nr": u["nr"],
+                "type": u["type"],
+                "x": u["x"],
+                "y": u["y"],
+                **({"stone_ammo": u["stone_ammo"]} if "stone_ammo" in u else {}),
+                **({"tribe": u["tribe"]} if "tribe" in u else {}),
+            }
+            for u in own
+            if u["type"] in SIEGE_RELOADABLE
+        ],
+        # Publicly visible fortification & economy indices per enemy (F12: visible buildings on the map)
+        "enemy_fortifications": {
+            place: float(
+                sum(
+                    number * FORTIFICATION_WEIGHTS[kind]
+                    for kind, number in owned(view["buildings"], place).items()
+                    if kind in FORTIFICATION_WEIGHTS
+                )
+            )
+            for place in enemies
+        },
+        "enemy_economy": {
+            place: float(
+                sum(
+                    number
+                    for kind, number in owned(view["buildings"], place).items()
+                    if kind in ECONOMY_BUILDINGS
+                )
+            )
             for place in enemies
         },
     }

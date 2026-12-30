@@ -866,8 +866,16 @@ class Player:
         )  # at this view: her men sent at enemies at her keep, and at how many of them
         self.siege_tracker = siege.SiegeAmmoTracker()
         self.euro_pending = {}
+        self._euro_reservations = []
+        self._euro_obs_units = {}
+        self._euro_obs_weapons = {}
+        self._euro_sync_tick = None
         self.garrison_orders = []
+        self.last_garrison_sig = None
         self.focus_fire_map = {}
+        self.last_tribute_tick = {}
+        self.last_weave_plan = None
+        self.weave_plans = {}
         self.raids_told = (
             None  # (game month, what her raids had come to) of her last line about them
         )
@@ -1123,12 +1131,18 @@ class Player:
             )
 
     def leads(self, view):
-        """True while the eye shows fighters of hers or a post to recruit some at: only then is there anybody to lead
-        or to wait for."""
+        """True while the eye shows fighters/siege of hers, a mercenary post, or Euro barracks+armoury."""
         mine = situation.owned(view["units"], self.slot)
-        if any(mine.get(kind) for kind in situation.MELEE + situation.RANGED):
+        if any(
+            mine.get(kind)
+            for kind in (*situation.MELEE, *situation.RANGED, *situation.SIEGE_RELOADABLE)
+        ):
             return True
-        return bool(situation.owned(view["buildings"], self.slot).get(army.POST_TYPE))
+        b = situation.owned(view["buildings"], self.slot)
+        return bool(
+            b.get(army.POST_TYPE)
+            or (b.get(siege.facts.BARRACKS_TYPE) and b.get(siege.facts.ARMOURY_TYPE))
+        )
 
     def look(self, view):
         """(lists, trouble): every unit and every building of the map as the game holds them now - two tables with
@@ -1848,7 +1862,13 @@ class Player:
         self.snapshot(seen)
         picture = self.sight(view, seen)
         self.lead(view, picture)
-        if not self.mustering and picture["buildings"].get(army.POST_TYPE):
+        if not self.mustering and (
+            picture["buildings"].get(army.POST_TYPE)
+            or (
+                picture["buildings"].get(siege.facts.BARRACKS_TYPE)
+                and picture["buildings"].get(siege.facts.ARMOURY_TYPE)
+            )
+        ):
             # a peasant stays at her fire until the game hands out work, once in 200 ticks: whoever comes there while she
             # builds is raised before that (probe 21, 27.12.2026: 85 ticks from one look at place 2 to the next)
             self.muster(view, picture)
@@ -1902,6 +1922,7 @@ class Player:
             picture["mine"] = self.houses_were[0]
             picture["doors"] = layout.doors_of(listed, self.slot)
             picture["struck_lately"] = [tile for _tick, tile in self.struck_at]
+            self._extract_fortifications(picture, listed)
         picture["posted"] = self.council.afield()
         # what the slaves and assassins of her other places on her side go at counts in her plans: no house is gone for twice
         # (Daniel's critique of 25.12.2026)
@@ -2176,9 +2197,128 @@ class Player:
             self.provide(view, picture)
             self.supply(view, picture)
             self.trade(view, picture)
-            if picture.get("tribute_requests"):
-                self.send_allied_tribute(view["tick"], picture, picture["tribute_requests"])
+            self._maybe_send_tribute(view["tick"], picture)
         return built
+
+    def _extract_fortifications(self, picture, listed):
+        """Derive own gatehouses, walls, and verified attached towers from live building/road tables."""
+        cols = listed.get("columns") or ()
+        if not all(name in cols for name in ("number", "owner", "type", "x", "y")):
+            return
+        i_nr, i_own, i_typ, i_x, i_y = (
+            cols.index("number"),
+            cols.index("owner"),
+            cols.index("type"),
+            cols.index("x"),
+            cols.index("y"),
+        )
+        i_uid = cols.index("uid") if "uid" in cols else None
+        gates = []
+        raw_towers = []
+        for row in listed.get("rows") or ():
+            if row[i_own] != self.slot:
+                continue
+            btype = row[i_typ]
+            entry = {
+                "id": row[i_nr],
+                "tile": (row[i_x], row[i_y]),
+                "type": btype,
+                "uid": row[i_uid] if i_uid is not None else 0,
+            }
+            if btype in fortress.facts.GATES:
+                gates.append(entry)
+            elif btype in fortress.GARRISONABLE_TOWERS:
+                raw_towers.append(entry)
+        gate_tiles = set()
+        for gate in gates:
+            gate_tiles.update(fortress.building_footprint(gate["tile"], gate["type"]))
+        wall_tiles = set()
+        stair_anchors = set()
+        crenellated = set()
+        road_map = getattr(self.roads, "map", None)
+        home = picture.get("home")
+        if road_map is not None and home is not None:
+            hx, hy = home
+            span = army.HOME_RADIUS + 20
+            x0, x1 = max(0, hx - span), min(hands.MAP_TILES - 1, hx + span)
+            y0, y1 = max(0, hy - span), min(hands.MAP_TILES - 1, hy + span)
+            stair_tiles = []
+            for y in range(y0, y1 + 1):
+                for x in range(x0, x1 + 1):
+                    if not fortress.on_map((x, y)):
+                        continue
+                    flags = road_map.logic[roads.ways.cell((x, y))]
+                    if flags & roads.ways.WALL:
+                        wall_tiles.add((x, y))
+                        if flags & roads.ways.MERLON:
+                            crenellated.add((x, y))
+                    if flags & roads.ways.STAIRS:
+                        stair_tiles.append((x, y))
+            for st in stair_tiles:
+                for nb in fortress.orthogonal_neighbors(st):
+                    if nb in wall_tiles:
+                        stair_anchors.add(nb)
+        towers = []
+        for tower in raw_towers:
+            val = fortress.validate_attached_tower(
+                tower["tile"],
+                tower["type"],
+                wall_tiles,
+                gate_tiles,
+                stair_anchors,
+                crenellated=crenellated,
+            )
+            towers.append(dict(tower, attached=bool(val.attached)))
+        picture["fortress_gates"] = gates
+        picture["fortress_towers"] = towers
+        picture["fortress_walls"] = sorted(wall_tiles)
+
+    def _maybe_send_tribute(self, tick, picture):
+        """Send F3 allied-only tribute for explicit requests or visibly distressed teammates."""
+        explicit = picture.get("tribute_requests")
+        if explicit:
+            self.send_allied_tribute(tick, picture, explicit)
+            return
+        allies = picture.get("allies") or ()
+        if not allies or picture.get("blind") or self.hands is None or self.slot is None:
+            return
+        reserve = max(600, army.watch_chest(picture) + 400)
+        surplus = int(picture.get("gold", 0)) - reserve
+        if surplus < 100:
+            return
+        full_lord = army.FIGHT["health"][army.LORD]
+        lords_hp = picture.get("lords_health") or {}
+        threats = picture.get("threats") or {}
+        guards = picture.get("guards") or {}
+        requests = []
+        for ally in allies:
+            if tick - self.last_tribute_tick.get(ally, -economy.WEEK_TICKS) < economy.WEEK_TICKS:
+                continue
+            foes = len(threats.get(ally, ()))
+            defenders = int(guards.get(ally, 0))
+            wounded = lords_hp.get(ally, full_lord) < full_lord * 0.70
+            if (foes > 0 and foes > defenders) or wounded:
+                requests.append(
+                    {
+                        "to": ally,
+                        "ware": siege.facts.WARE_RT["GOLD"],
+                        "amount": min(250, surplus),
+                        "urgency": 3.0 if wounded else 2.0,
+                    }
+                )
+        if not requests:
+            return
+        try:
+            _, sent = self.send_allied_tribute(
+                tick,
+                picture,
+                requests,
+                reserves={siege.facts.WARE_RT["GOLD"]: reserve},
+            )
+        except hands.NoAnswer:
+            return
+        for dec in sent:
+            self.last_tribute_tick[dec.receiver_slot] = tick
 
     def survey(self, view, picture, seen):
         """The map of ways for her raids and her strikes, as far as it is due, and what they have to fear on it. When the game
@@ -3698,6 +3838,7 @@ class Player:
         tick = view["tick"]
         if picture["blind"] or self.stopped:
             return
+        self._sync_euro_pending(tick, picture)
         have, gold = picture["units"], picture["gold"]
         s = economy.counted(picture, view, self.slot, self.types)
         fire = s["peasants"]
@@ -3740,11 +3881,12 @@ class Player:
             reckoned["units"][kind] = have.get(kind, 0) + number
         # her council may have seen a later picture than this one (glance): it knows men this one does not show
         latest, strikes = self.pictured, self.council.strikes
-        reckoned["strike"] = strikes.offer(latest)
+        strike_pic = self.council.strike_context(latest)
+        reckoned["strike"] = strikes.offer(strike_pic)
         waiting = army.strike.strength(strikes.waits(latest), latest.get("health", {}))
         reckoned["strikers_waiting"] = round(waiting)
-        reckoned["strike_peasants"] = fire if strikes.first(latest) else free
-        reckoned["opening"] = strikes.wants_slaves(latest)
+        reckoned["strike_peasants"] = fire if strikes.first(strike_pic) else free
+        reckoned["opening"] = strikes.wants_slaves(strike_pic)
         reckoned["escort"] = self.council.wants_shooters(latest)
         rested = self.council.without_diggers(latest)
         reckoned["raiders_waiting"] = self.council.raids.waits(rested)
@@ -3759,6 +3901,8 @@ class Player:
             )
         self.raid_size = reckoned["raid"][2] if reckoned.get("raid") else 0
         self.open_needs = army.needs(reckoned)
+        if self._maybe_recruit_euro(tick, picture, free):
+            return
         wanted = army.levy(reckoned, fire) if quick else army.recruit(reckoned)
         if wanted is None:
             if quick:
@@ -3920,24 +4064,367 @@ class Player:
                 self.lord_goes(tick, order, picture)
             else:
                 self.announce(tick, order, picture, back_on_guard)
-        self.hand_on(tick, orders, picture["positions"])
+        normal_orders = self._dispatch_weave_orders(tick, picture, orders)
+        self.hand_on(tick, normal_orders, picture["positions"])
         if (
             picture.get("siege_engines")
             and picture.get("stone", 0) >= siege.facts.SIEGE_RELOAD_STONE
         ):
-            self.reload_siege_engines(tick, picture)
-        if picture.get("fortress_gates") or picture.get("fortress_towers"):
-            self.garrison_fortifications(
+            try:
+                self.reload_siege_engines(tick, picture)
+            except hands.NoAnswer:
+                pass
+        fort_gates = picture.get("fortress_gates") or []
+        fort_towers = picture.get("fortress_towers") or []
+        has_attached_tower = any(t.get("attached") is True for t in fort_towers)
+        if not picture["blind"] and (fort_gates or has_attached_tower):
+            rulers = picture.get("rulers") or {}
+            enemy_rulers = [rulers[e] for e in picture.get("enemies", ()) if e in rulers]
+            if not enemy_rulers and isinstance(picture.get("enemy_lords"), (list, tuple)):
+                enemy_rulers = list(picture["enemy_lords"])
+            garrison_pic = self._garrison_idle_picture(picture)
+            planned = self.garrison_fortifications(
                 tick,
-                picture,
-                gatehouses=picture.get("fortress_gates") or [],
-                towers=picture.get("fortress_towers") or [],
+                garrison_pic,
+                gatehouses=fort_gates,
+                towers=fort_towers,
                 wall_positions=picture.get("fortress_walls") or (),
-                enemy_lords=picture.get("enemy_lords") or (),
+                enemy_lords=enemy_rulers,
+                dispatch=False,
             )
-        if picture.get("focus_fire_enabled") and picture["army"]["ranged"] and picture["hostile"]:
-            self.focus_fire_ranged(tick, picture)
+            sig = tuple((o.role, o.building_id, o.destination, o.unit_ids) for o in planned)
+            if sig and sig != self.last_garrison_sig:
+                try:
+                    self.garrison_fortifications(
+                        tick,
+                        garrison_pic,
+                        gatehouses=fort_gates,
+                        towers=fort_towers,
+                        wall_positions=picture.get("fortress_walls") or (),
+                        enemy_lords=enemy_rulers,
+                        dispatch=True,
+                    )
+                    self.last_garrison_sig = sig
+                except hands.NoAnswer:
+                    pass
+        if not picture["blind"] and picture["army"]["ranged"] and picture["hostile"]:
+            moving_ranged = {
+                nr
+                for order in orders
+                if order["verb"] == "move"
+                for nr in order["units"]
+                if nr in picture["army"]["ranged"]
+            }
+            if len(moving_ranged) < len(picture["army"]["ranged"]):
+                ranged_pic = (
+                    dict(
+                        picture,
+                        army=dict(
+                            picture["army"],
+                            ranged=[
+                                nr for nr in picture["army"]["ranged"] if nr not in moving_ranged
+                            ],
+                        ),
+                    )
+                    if moving_ranged
+                    else picture
+                )
+                prev_map = dict(self.focus_fire_map)
+                new_map = self.focus_fire_ranged(tick, ranged_pic, dispatch=False)
+                if new_map and new_map != prev_map:
+                    changed_shooters = [
+                        nr for nr, target in new_map.items() if prev_map.get(nr) != target
+                    ]
+                    if changed_shooters:
+                        changed_pic = dict(
+                            ranged_pic,
+                            army=dict(ranged_pic["army"], ranged=changed_shooters),
+                        )
+                        try:
+                            self.focus_fire_ranged(tick, changed_pic, dispatch=True)
+                        except hands.NoAnswer:
+                            pass
+                        self.focus_fire_map = new_map
         self.press_on(tick)
+
+    def _garrison_idle_picture(self, picture):
+        """Copy of `picture` containing only guarding home units so garrisoning never steals active squads."""
+        busy = (
+            set(self.council.strikes.out)
+            | set(self.council.escort.out)
+            | set(self.council.marks)
+            | {nr for o in self.council.outings for nr in o["units"]}
+            | set((self.council.helpers or {}).get("units", ()))
+            | set(self.council.by_lord)
+        )
+        return dict(
+            picture,
+            army=dict(
+                picture["army"],
+                ranged=[nr for nr in picture["army"]["ranged"] if nr not in busy],
+                melee=[nr for nr in picture["army"]["melee"] if nr not in busy],
+            ),
+        )
+
+    def _sync_euro_pending(self, tick, picture):
+        """Reconcile pending Euro recruit reservations against observed armory stock & unit spawns."""
+        if self._euro_sync_tick is not None and tick < self._euro_sync_tick:
+            self._euro_reservations.clear()
+            self.euro_pending.clear()
+            self._euro_obs_units.clear()
+            self._euro_obs_weapons.clear()
+            self._euro_sync_tick = None
+
+        cur_units = picture.get("units") or {}
+        cur_goods = picture.get("goods") or {}
+        if self._euro_reservations:
+            unit_gains = {}
+            weapon_drops = {}
+            if self._euro_sync_tick is None or tick > self._euro_sync_tick:
+                for utype in siege.facts.EURO_UNITS:
+                    cur_u = int(cur_units.get(utype, 0))
+                    prev_u = self._euro_obs_units.get(utype, cur_u)
+                    if cur_u > prev_u:
+                        unit_gains[utype] = cur_u - prev_u
+                seen_weapons = {
+                    req["weapon"]
+                    for req in siege.facts.EURO_UNIT_REQUIREMENTS.values()
+                    if req.get("weapon") is not None
+                }
+                for w in seen_weapons:
+                    cur_w = int(cur_goods.get(w, 0))
+                    prev_w = self._euro_obs_weapons.get(w, cur_w)
+                    if prev_w > cur_w:
+                        weapon_drops[w] = prev_w - cur_w
+
+            kept = []
+            for res in self._euro_reservations:
+                if tick - res["tick"] >= RECRUIT_SHOWN_WITHIN:
+                    continue
+                rem = res["count"]
+                if tick > res["tick"]:
+                    utype = res["unit_type"]
+                    u_hit = min(rem, unit_gains.get(utype, 0))
+                    if u_hit > 0:
+                        rem -= u_hit
+                        unit_gains[utype] -= u_hit
+                    weapon = res["weapon"]
+                    if rem > 0 and weapon is not None:
+                        w_hit = min(rem, weapon_drops.get(weapon, 0))
+                        if w_hit > 0:
+                            rem -= w_hit
+                            weapon_drops[weapon] -= w_hit
+                if rem > 0:
+                    res["count"] = rem
+                    kept.append(res)
+            self._euro_reservations = kept
+            self.euro_pending = {}
+            for res in kept:
+                utype = res["unit_type"]
+                self.euro_pending[utype] = self.euro_pending.get(utype, 0) + res["count"]
+
+        if self._euro_sync_tick is None or tick > self._euro_sync_tick:
+            for utype in siege.facts.EURO_UNITS:
+                self._euro_obs_units[utype] = int(cur_units.get(utype, 0))
+            for req in siege.facts.EURO_UNIT_REQUIREMENTS.values():
+                weapon = req.get("weapon")
+                if weapon is not None:
+                    self._euro_obs_weapons[weapon] = int(cur_goods.get(weapon, 0))
+            self._euro_sync_tick = tick
+
+    def _maybe_recruit_euro(self, tick, picture, free):
+        """Recruit a gated European barracks unit when barracks+armoury+weapons satisfy the top combat need."""
+        buildings = picture.get("buildings") or {}
+        if (
+            free <= 0
+            or not self.open_needs
+            or not buildings.get(siege.facts.BARRACKS_TYPE)
+            or not buildings.get(siege.facts.ARMOURY_TYPE)
+        ):
+            return False
+        need = self.open_needs[0]
+        purpose = need["purpose"]
+        if purpose not in ("defence", "lord_guard", "keep_guard", "escort", "strike"):
+            return False
+        ranged_need = purpose in ("keep_guard", "escort") or need["unit_type"] == army.ARAB_ARCHER
+        candidates = (
+            (siege.facts.CROSSBOWMAN, siege.facts.ARCHER)
+            if ranged_need
+            else (
+                siege.facts.KNIGHT,
+                siege.facts.SWORDSMAN,
+                siege.facts.MACEMAN,
+                siege.facts.PIKEMAN,
+                siege.facts.SPEARMAN,
+            )
+        )
+        horses = int(picture.get("available_horses", 0))
+        eval_pic = dict(picture, idle_peasants=free)
+        for euro_kind in candidates:
+            gate = siege.check_euro_recruit_gate(
+                unit_type=euro_kind,
+                buildings=buildings,
+                goods=picture.get("goods") or {},
+                gold=int(picture.get("gold", 0)),
+                idle_peasants=free,
+                available_horses=horses,
+                army_size=sum((picture.get("units") or {}).values()),
+                pending_recruits=self.euro_pending,
+            )
+            if gate.allowed and gate.max_trainable > 0:
+                want = min(army.WAVE, int(need["missing"]), gate.max_trainable)
+                taken, used_gate = self.recruit_euro(
+                    tick, eval_pic, euro_kind, count=want, available_horses=horses
+                )
+                if taken > 0 and used_gate is not None:
+                    self.pays(tick, taken * used_gate.gold_cost)
+                    self.mustered = taken
+                    return True
+        return False
+
+    def dispatch_weave(
+        self,
+        tick,
+        picture,
+        units,
+        goal,
+        start=None,
+        occupied_rally_slots=0,
+        tribe=None,
+        blocked=frozenset(),
+        wall_tiles=frozenset(),
+        leg_tiles=tactics.DEFAULT_BOLT_WEAVE_LEG,
+        side=1,
+    ):
+        """Plan an anti-projectile zig-zag weave and dispatch initial move + rally extensions."""
+        if self.stopped or not units:
+            return False, None
+        positions = picture.get("positions") or {}
+        if start is None:
+            pts = [positions[nr] for nr in units if nr in positions]
+            if not pts:
+                return False, None
+            start = (
+                round(sum(p[0] for p in pts) / len(pts)),
+                round(sum(p[1] for p in pts) / len(pts)),
+            )
+        hostile = picture.get("hostile") or {}
+        hostile_kinds = picture.get("hostile_kinds") or {}
+        threats = [
+            {"type": int(hostile_kinds[nr]), "x": pos[0], "y": pos[1]}
+            for nr, pos in hostile.items()
+            if nr in hostile_kinds and int(hostile_kinds[nr]) in tactics.ANTI_PROJECTILE_RANGES
+        ]
+        walls = wall_tiles or frozenset(tuple(w) for w in (picture.get("fortress_walls") or ()))
+        plan = tactics.plan_kiting_weave(
+            start=tuple(start),
+            goal=tuple(goal),
+            threats=threats,
+            blocked=blocked,
+            wall_tiles=walls,
+            leg_tiles=leg_tiles,
+            side=side,
+            occupied_rally_slots=occupied_rally_slots,
+        )
+        self.last_weave_plan = plan
+        self.weave_plans[tuple(sorted(units))] = plan
+        if not plan.waypoints or self.hands is None:
+            return False, plan
+        if self.press is not None:
+            self.press.let_be(self.slot, set(units))
+        try:
+            ok = self.hands.weave_march(units, plan, tribe=tribe)
+        except hands.NotStamped:
+            self.halt(tick, "Der Ausweichbefehl")
+            return False, plan
+        if ok:
+            self.note(
+                "order",
+                tick,
+                verb="weave_march",
+                units=list(units),
+                waypoints=[list(pt) for pt in plan.waypoints],
+                rally_start_step=plan.rally_start_step,
+                answer="queued",
+            )
+        return ok, plan
+
+    def _dispatch_weave_orders(self, tick, picture, orders):
+        """Route advancing move orders crossing crossbow/ballista arcs through `weave_march`."""
+        if self.hands is None or not orders:
+            return orders
+        hostile = picture.get("hostile") or {}
+        hostile_kinds = picture.get("hostile_kinds") or {}
+        bolt_types = (
+            tactics.facts.CROSSBOWMAN,
+            tactics.facts.BALLISTA,
+            tactics.facts.FIRE_BALLISTA,
+        )
+        bolt_threats = [
+            {"type": int(hostile_kinds[nr]), "x": pos[0], "y": pos[1]}
+            for nr, pos in hostile.items()
+            if nr in hostile_kinds and int(hostile_kinds[nr]) in bolt_types
+        ]
+        if not bolt_threats:
+            return orders
+        remaining = []
+        positions = picture.get("positions") or {}
+        walls = frozenset(tuple(w) for w in (picture.get("fortress_walls") or ()))
+        for order in orders:
+            if (
+                order["verb"] != "move"
+                or order["mode"] not in ("help", "strike", "raid")
+                or order.get("runs")
+                or order.get("first")
+            ):
+                remaining.append(order)
+                continue
+            units = order["units"]
+            pts = [positions[nr] for nr in units if nr in positions]
+            if not pts:
+                remaining.append(order)
+                continue
+            start = (
+                round(sum(p[0] for p in pts) / len(pts)),
+                round(sum(p[1] for p in pts) / len(pts)),
+            )
+            goal = tuple(order["to"])
+            plan = tactics.plan_kiting_weave(
+                start=start,
+                goal=goal,
+                threats=bolt_threats,
+                wall_tiles=walls,
+                side=1 if units[0] % 2 else -1,
+            )
+            if not plan.active_threats or len(plan.waypoints) < 2:
+                remaining.append(order)
+                continue
+            self.last_weave_plan = plan
+            self.weave_plans[tuple(sorted(units))] = plan
+            if self.press is not None:
+                self.press.let_be(self.slot, set(units))
+            try:
+                ok = self.hands.weave_march(units, plan)
+            except hands.NotStamped:
+                self.halt(tick, "Der Ausweichbefehl")
+                return []
+            except hands.NoAnswer:
+                remaining.append(order)
+                continue
+            if ok:
+                self.council.taken(units, plan.waypoints[-1])
+                self.note(
+                    "order",
+                    tick,
+                    verb="weave_march",
+                    units=list(units),
+                    waypoints=[list(pt) for pt in plan.waypoints],
+                    rally_start_step=plan.rally_start_step,
+                    answer="queued",
+                )
+            else:
+                remaining.append(order)
+        return remaining
 
     def recruit_euro(
         self,
@@ -3955,6 +4442,7 @@ class Player:
         """Enforce F2 European barracks prerequisites via `siege.check_euro_recruit_gate` before recruiting."""
         if self.stopped or self.hands is None:
             return 0, None
+        self._sync_euro_pending(tick, picture)
         gate = siege.check_euro_recruit_gate(
             unit_type=unit_type,
             buildings=picture.get("buildings") or {},
@@ -3979,6 +4467,15 @@ class Player:
             self.halt(tick, "Der Befehl zum Anwerben")
             return 0, gate
         if taken > 0:
+            req = siege.facts.EURO_UNIT_REQUIREMENTS.get(unit_type) or {}
+            self._euro_reservations.append(
+                {
+                    "tick": tick,
+                    "unit_type": unit_type,
+                    "count": taken,
+                    "weapon": req.get("weapon"),
+                }
+            )
             self.euro_pending[unit_type] = self.euro_pending.get(unit_type, 0) + taken
             self.note(
                 "order",
@@ -4098,7 +4595,13 @@ class Player:
         else:
             hostile = picture.get("hostile") or {}
             hostile_kinds = picture.get("hostile_kinds") or {}
-            hostile_hp = picture.get("hostile_health") or {}
+            hostile_hp = dict(picture.get("hostile_health") or {})
+            lords_hp = picture.get("lords_health") or {}
+            enemy_lords = picture.get("enemy_lords")
+            if isinstance(enemy_lords, dict):
+                for owner, lord_nr in enemy_lords.items():
+                    if lord_nr not in hostile_hp and owner in lords_hp:
+                        hostile_hp[lord_nr] = lords_hp[owner]
             enemy_rows = [
                 {
                     "nr": nr,

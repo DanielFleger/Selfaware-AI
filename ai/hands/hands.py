@@ -937,6 +937,33 @@ class Hands:
         order = {"player": self.slot, "rallyExtend": payload}
         return "abgesetzt=true" in self.stamped(self.ask(order, "RALLYEXTEND"))
 
+    def weave_march(self, target, weave_plan, tribe=None, move_mode="first"):
+        """Execute a `WeavePlan` cleanly: dispatch `initial_move` (slot 0) FIRST as a normal move,
+        then append `rally_extensions` (slots `rally_start_step..9`) via `rally_extend`.
+
+        Honors `occupied_rally_slots`: when `initial_move` is None (appending to an existing
+        tribe's rally queue), sends only `rally_extensions` starting at `rally_start_step` so all
+        planned waypoints up to `MAX_RALLY_POINTS (10)` execute without dropping the 10th point.
+        """
+        if weave_plan is None or not getattr(weave_plan, "waypoints", ()):
+            return False
+        initial_move = getattr(weave_plan, "initial_move", None)
+        extensions = tuple(getattr(weave_plan, "rally_extensions", ()))
+        start_step = int(getattr(weave_plan, "rally_start_step", 1))
+        if initial_move is not None:
+            if isinstance(target, int) and not isinstance(target, bool):
+                return False
+            units = [int(nr) for nr in target]
+            if not units:
+                return False
+            [told] = self.order([(units, move_mode, tuple(initial_move))])
+            if told.answer != "queued":
+                return False
+        if not extensions:
+            return initial_move is not None
+        rally_target = tribe if tribe is not None else target
+        return self.rally_extend(rally_target, extensions, start_step=start_step)
+
     def send_goods(self, receiver, ware, amount, allies=None):
         """Send goods/gold to a verified ally via `GCT_SEND_PLAYER_TO_PLAYER_REQUEST = 113`
         (`Param0=2`, OpenSHC `SendPlayerToPlayerRequestOrResponse.cpp`). Enforces `FAIRNESS.md` F3:

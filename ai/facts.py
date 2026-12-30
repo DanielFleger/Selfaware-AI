@@ -481,3 +481,4 @@ ASSASSINS = _FIGHT["assassins"]
 
 if __name__ in sys.modules:
     sys.modules.setdefault("samurai_facts", sys.modules[__name__])
+    sys.modules.setdefault("ai.facts", sys.modules[__name__])
