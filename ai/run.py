@@ -290,6 +290,7 @@ STOCKPILE = (
 )
 FARMS = (
     growth.APPLE_FARM,
+    works.DAIRY_FARM,
     works.WHEAT_FARM,
     works.HOP_FARM,
 )  # a farm's door lies inside its own field
@@ -367,7 +368,8 @@ SIGHTED = 4  # source: own choice SAI 25.12.2026, not measured - Daniel's to dec
 QUARTER = (growth.HOVEL, economy.INN, economy.MARKET, economy.CHAPEL)
 STORES = (
     STOCKPILE,
-)  # what she builds so that her wares have somewhere to lie, where the table has it
+    economy.BARRACKS,
+)  # what she builds so that her wares have somewhere to lie, plus barracks when table has it
 PURCHASE_TRIES = (
     2  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: after so many
 )
@@ -1153,6 +1155,7 @@ class Player:
         # the next workshop of its chain brings by its place; what a piece of wood cost her in the month that ended
         # place -> the ways of it as they were last reckoned: what stands is no longer among the plan's places
         self.shop_plan, self.shop_month, self.shop_told, self.shop_ways = None, None, [], {}
+        self._shop_laid_tick, self._shop_laid_sig = -10_000, None
         self.pile_next = None  # the place kept for another block of her stockpile (lay_out)
         self.shop_refused, self.to_clear, self.place_worth = set(), None, {}
         # place -> the gold a month she reckoned with when she ordered the workshop there
@@ -1254,6 +1257,7 @@ class Player:
         self.food_brought, self.gold_left, self.inns_due, self.own_ale = None, None, 0, False
         self.awaited = {}
         self.fear_plan, self.variety_target, self.opening_strategy = None, None, None
+        self._opening_start_sig = None
         self._fortress_terrain_cache = None
         if self._probe_rules and not self._explicit_rules:
             self._set_rules(corpus.VANILLA)
@@ -4823,6 +4827,20 @@ class Player:
         ]
         ring = math.ceil(self.ring_work.keep[mason.STONE]) if self.ring_work else 0
         kept_wares = {**self.keep, works.STONE: self.keep.get(works.STONE, 0) + ring}
+        if (
+            not short
+            and picture["buildings"].get(siege.facts.BARRACKS_TYPE)
+            and picture["buildings"].get(siege.facts.ARMOURY_TYPE)
+            and picture.get("enemies")
+        ):
+            for w_res, qty in (
+                (works.CROSSBOWS, 15),
+                (works.LEATHER, 15),
+                (works.BOWS, 10),
+                (works.SWORDS, 10),
+                (works.IRON_ARMOR, 10),
+            ):
+                kept_wares[w_res] = max(kept_wares.get(w_res, 0), qty)
         kept_wares, built_with = ({}, 0) if short else (kept_wares, self.wood_most)
         if built_with is not None and not short:
             built_with += self.shop_wood(economy.MONTH_TICKS)
@@ -4981,8 +4999,29 @@ class Player:
                 + sum(self.coming.values())
                 + getattr(self, "mustered", 0)
             )
-            headroom = max(0, _MIND_FALLBACK_ARMY_CAP - standing_combat)
-            if (is_emergency or can_mass) and headroom >= 1:
+            n_enemies = max(1, len(picture.get("enemies") or ()))
+            army_cap = min(220, max(_MIND_FALLBACK_ARMY_CAP, 36 * n_enemies))
+            headroom = max(0, army_cap - standing_combat)
+            chest_floor = (
+                army.GOLD_RESERVE
+                if is_emergency
+                else max(
+                    army.GOLD_RESERVE,
+                    int(
+                        round(
+                            self.mind_pack.military.defence_chest_coverage
+                            * max(150.0, float(army.watch_chest(reckoned)))
+                        )
+                    ),
+                )
+            )
+            coalition_surplus = (
+                n_enemies >= 2
+                and not is_emergency
+                and (gold - chest_floor) >= 350
+                and mil.action != "hold_and_build"
+            )
+            if (is_emergency or can_mass or coalition_surplus) and headroom >= 1:
                 if is_emergency:
                     # Emergency home defense buys proven castle defenders, not stealth raiders
                     sw_price = self._unit_gold_price(army.ARAB_SWORDSMAN)
@@ -4994,24 +5033,29 @@ class Player:
                         )
                         else army.ARAB_ARCHER
                     )
+                elif coalition_surplus and not can_mass:
+                    # Balanced 1vMany coalition force: ~55% ranged/horse archers + ~45% heavy melee
+                    cur_ranged = (
+                        have.get(siege.facts.HORSE_ARCHER, 0)
+                        + have.get(army.ARAB_ARCHER, 0)
+                        + have.get(siege.facts.CROSSBOWMAN, 0)
+                    )
+                    cur_melee = have.get(army.ARAB_SWORDSMAN, 0) + have.get(
+                        siege.facts.SWORDSMAN, 0
+                    )
+                    if cur_ranged <= int(cur_melee * 1.25):
+                        pref_kind = (
+                            siege.facts.HORSE_ARCHER
+                            if self._unit_gold_price(siege.facts.HORSE_ARCHER) is not None
+                            else army.ARAB_ARCHER
+                        )
+                    else:
+                        pref_kind = army.ARAB_SWORDSMAN
                 else:
                     pref_role = str(mil.params.get("primary_role", "ranged_dps"))
                     pref_kind = _MIND_ROLE_TO_MERC_UNIT.get(pref_role, army.ARAB_ARCHER)
                 unit_price = self._unit_gold_price(pref_kind)
                 if unit_price is not None:
-                    chest_floor = (
-                        army.GOLD_RESERVE
-                        if is_emergency
-                        else max(
-                            army.GOLD_RESERVE,
-                            int(
-                                round(
-                                    self.mind_pack.military.defence_chest_coverage
-                                    * max(150.0, float(army.watch_chest(reckoned)))
-                                )
-                            ),
-                        )
-                    )
                     avail_gold = max(0, gold - chest_floor)
                     affordable_cnt = free if unit_price <= 0 else avail_gold // unit_price
                     count = min(free, affordable_cnt, army.WAVE, headroom)
@@ -5428,22 +5472,34 @@ class Player:
             self._euro_sync_tick = tick
 
     def _maybe_recruit_euro(self, tick, picture, free):
-        """Recruit a gated European barracks unit when barracks+armoury+weapons satisfy the top combat need."""
+        """Recruit a gated European barracks unit when barracks+armoury+weapons satisfy the top combat need
+        or when stockpiled crossbows/swords are ready for coalition army scaling."""
         buildings = picture.get("buildings") or {}
         if (
             free <= 0
-            or not self.open_needs
             or not buildings.get(siege.facts.BARRACKS_TYPE)
             or not buildings.get(siege.facts.ARMOURY_TYPE)
         ):
             return False
-        need = self.open_needs[0]
-        purpose = need["purpose"]
-        if purpose not in ("defence", "lord_guard", "keep_guard", "escort", "strike"):
-            return False
-        ranged_need = purpose in ("keep_guard", "escort") or need["unit_type"] == army.ARAB_ARCHER
+        if self.open_needs:
+            need = self.open_needs[0]
+            purpose = need["purpose"]
+            if purpose not in ("defence", "lord_guard", "keep_guard", "escort", "strike"):
+                return False
+            ranged_need = (
+                purpose in ("keep_guard", "escort") or need["unit_type"] == army.ARAB_ARCHER
+            )
+            max_want = int(need["missing"])
+        else:
+            n_enemies = max(1, len(picture.get("enemies") or ()))
+            army_cap = min(220, max(_MIND_FALLBACK_ARMY_CAP, 36 * n_enemies))
+            standing = sum((picture.get("units") or {}).values())
+            if not picture.get("enemies") or standing >= army_cap:
+                return False
+            ranged_need = True
+            max_want = min(army.WAVE, army_cap - standing)
         candidates = (
-            (siege.facts.CROSSBOWMAN, siege.facts.ARCHER)
+            (siege.facts.CROSSBOWMAN, siege.facts.ARCHER, siege.facts.SWORDSMAN)
             if ranged_need
             else (
                 siege.facts.KNIGHT,
@@ -5467,7 +5523,7 @@ class Player:
                 pending_recruits=self.euro_pending,
             )
             if gate.allowed and gate.max_trainable > 0:
-                want = min(army.WAVE, int(need["missing"]), gate.max_trainable)
+                want = min(army.WAVE, max_want, gate.max_trainable)
                 taken, used_gate = self.recruit_euro(
                     tick, eval_pic, euro_kind, count=want, available_horses=horses
                 )
@@ -6868,6 +6924,17 @@ class Player:
         works_tbl = self.active_works()
         store_map = self.active_store()
         have, goods = self.with_oxen(s["have"]), picture["goods"]
+        hungry = self.hungry(picture)
+        has_food_farm = any(
+            have.get(c, 0) > 0
+            for c in (
+                growth.APPLE_FARM,
+                works.DAIRY_FARM,
+                works.HUNTER,
+                works.WHEAT_FARM,
+                works.BAKERY,
+            )
+        )
         offers, trying, bare, clear = {}, [], {}, {}
         for ware, stages in chains.items():
             if self.value(ware) is None and any(have.get(code) for code in stages):
@@ -6881,9 +6948,16 @@ class Player:
             price = self.price[code]
             if code in self.no_place or not self.has_site(code):
                 continue
-            if price["gold"] and not self.comes_back(code, ware):
+            # Survival override for food chains on balances where farms cost gold (e.g. Ascension):
+            # an empty or starving granary cannot wait behind military chest reservations.
+            food_survival = ware in works.FOOD and (hungry or not has_food_farm)
+            if price["gold"] and not food_survival and not self.comes_back(code, ware):
                 continue
-            if not self.affords(code, ware, picture):
+            if food_survival and price["gold"]:
+                floor = 0 if (not has_food_farm or picture["food"] <= 10) else army.GOLD_RESERVE
+                if picture["gold"] - floor < price["gold"]:
+                    continue
+            elif not self.affords(code, ware, picture):
                 continue
             if not self.can_cover_materials(picture, price):
                 continue
@@ -6915,7 +6989,7 @@ class Player:
         for ware in share:
             if worths.get(ware) is not None and ware in offers:
                 worths[ware] -= share[ware]
-        hungry = self.hungry(picture)
+        # hungry computed above before food-survival affordability check
         # one new chain a game month: its first workplace takes a peasant and wood that bring nothing yet
         trial = self.trial_month != picture["tick"] // economy.MONTH_TICKS
         dear = self.dear(picture, worths)
@@ -7273,7 +7347,18 @@ class Player:
         wanted = shops.WANTED - len(stand)
         if wanted <= 0:
             return
+        laid_sig = (len(stand), len(self.shop_refused), len(self.piles))
+        if (
+            self.shop_plan is not None
+            and len(self.shop_plan.ways) >= wanted
+            and laid_sig == self._shop_laid_sig
+            and (tick - self._shop_laid_tick) < 6 * economy.MONTH_TICKS
+        ):
+            self.shop_month = month
+            return
         self.shop_month = month
+        self._shop_laid_tick = tick
+        self._shop_laid_sig = laid_sig
         middle = tuple(sum(at[k] for at in self.piles) // len(self.piles) + 1 for k in (0, 1))
         reach = shops.FAR + shops.BLOCK + ground.STOCKPILE_SIDE
         maker = self.table[works.POLETURNER]
@@ -7616,6 +7701,24 @@ class Player:
                 if stage not in self.no_place and (stage != source or not have.get(source)):
                     return stage
 
+        # Build European Barracks once Armoury + weapon workshop stand so forged crossbows/swords train real troops!
+        barracks = economy.BARRACKS
+        if (
+            barracks in self.price
+            and barracks not in self.no_place
+            and have.get(works.ARMOURY, 0) >= 1
+            and have.get(barracks, 0) == 0
+            and (
+                have.get(works.FLETCHER, 0) >= 1
+                or have.get(works.BLACKSMITH, 0) >= 1
+                or have.get(works.POLETURNER, 0) >= 1
+                or have.get(works.ARMOURER, 0) >= 1
+            )
+            and self.price[barracks]["gold"] <= gold
+            and self.can_cover_materials(picture, self.price[barracks])
+        ):
+            return barracks
+
         if self._is_non_vanilla() or self.mind_decision is not None:
             fplan = self.evaluate_fear(picture)
             fcode = fplan.get("building_code")
@@ -7781,6 +7884,15 @@ class Player:
                 and not brewed
             ):
                 wanted.append((works.ALE, "popularity", 1, standing))
+        if (
+            picture["buildings"].get(siege.facts.BARRACKS_TYPE)
+            and picture["buildings"].get(siege.facts.ARMOURY_TYPE)
+            and corpus.schema.goods_get(goods, works.CROSSBOWS, 0) >= 5
+            and corpus.schema.goods_get(goods, works.LEATHER, 0) < 5
+            and self.buying.get(works.LEATHER)
+            and spare > self.buying[works.LEATHER] * economy.LOT + 250
+        ):
+            wanted.append((works.LEATHER, "recruiting", 1, 0))
         for ware, purpose, lots, standing in wanted:
             price = self.buying.get(ware)
             stock = corpus.schema.goods_get(goods, ware, 0)
@@ -7795,7 +7907,9 @@ class Player:
                     )
                 continue
             # an empty granary does not wait for her fighters: only her reserve is kept back from the food
-            free = spare if ware == works.ALE else picture["gold"] - army.GOLD_RESERVE
+            free = (
+                spare if ware in (works.ALE, works.LEATHER) else picture["gold"] - army.GOLD_RESERVE
+            )
             if ware == works.ALE and not standing:
                 # without an inn the first barrels only lie there: she buys them when the inn can be paid, too. In probe 43
                 # (27.12.2026) place 2 had paid 100 gold for them at tick 1167 and built its inn at 17501
@@ -7832,6 +7946,12 @@ class Player:
             self.awaited[ware] = (stock, tick, pieces)
             self.bought[ware] = self.bought.get(ware, 0) + pieces
             spare -= price * pieces
+            if ware == works.LEATHER:
+                self.say(
+                    "Takt %d: kauft %d Lederrüstung am Markt (%g Gold das Stück) für ihre Armbrustschützen."
+                    % (tick, pieces, price)
+                )
+                continue
             if ware != works.ALE:
                 empty = picture["food"] <= 0
                 why = (
@@ -8026,18 +8146,56 @@ class Player:
             return True
         if price + beside > self.gold_to_spare(picture, men=False):
             return False
-        brings = (self.value(ware) or 0) * works.ALL_WORKS[code]["crew"]
+        val = self.value(ware)
+        if val is None and self._is_non_vanilla():
+            dist = self._estimate_chain_distance(ware) or 12.0
+            val = corpus.openshc_physics.worker_cycle_prior(ware, dist, self.rules)
+        brings = (val or 0) * works.ALL_WORKS[code]["crew"]
         return self.price_of(code) <= brings * self.months_left(picture, beside=False)
 
     def _opening_plan_next(self, s, held, picture=None):
         """Next missing building from `growth.opening_plan(self.rules, ...)` for non-vanilla balances."""
-        if self.opening_strategy is None:
-            start_gold = picture["gold"] if picture is not None else 2000
-            start_goods = dict(picture.get("goods") or {}) if picture is not None else None
+        if picture is not None:
+            eff_gold = int(picture["gold"]) + int(picture.get("pending_start_gold", 0) or 0)
+            raw_goods = corpus.schema.normalize_goods(picture.get("goods") or {})
+            eff_wood = int(raw_goods.get(corpus.schema.RT_WOOD, picture.get("wood", 0))) + int(
+                picture.get("pending_start_wood", 0) or 0
+            )
+            eff_stone = int(raw_goods.get(corpus.schema.RT_STONE, picture.get("stone", 0))) + int(
+                picture.get("pending_start_stone", 0) or 0
+            )
+            eff_bread = int(raw_goods.get(corpus.schema.RT_BREAD, 0)) + int(
+                picture.get("pending_start_bread", 0) or 0
+            )
+            raw_goods[corpus.schema.RT_WOOD] = eff_wood
+            raw_goods[corpus.schema.RT_STONE] = eff_stone
+            if eff_bread > 0:
+                raw_goods[corpus.schema.RT_BREAD] = eff_bread
+            sig = (eff_gold, eff_wood, eff_stone)
+            tick_now = int(picture.get("tick", 0) or 0)
+            prev = self._opening_start_sig
+            # Recompute if starting resources finished dripping higher during ticks < 400
+            need_replan = self.opening_strategy is None or (
+                tick_now < 400
+                and prev is not None
+                and (
+                    eff_gold > prev[0] + 200 or eff_wood > prev[1] + 20 or eff_stone > prev[2] + 15
+                )
+            )
+            if need_replan:
+                self._opening_start_sig = sig
+                self.opening_strategy = growth.opening_plan(
+                    self.rules,
+                    start_gold=eff_gold,
+                    start_goods=raw_goods,
+                    no_rush_ticks=self.rules.skirmish_no_rush_ticks,
+                )
+        elif self.opening_strategy is None:
+            self._opening_start_sig = (2000, 100, 50)
             self.opening_strategy = growth.opening_plan(
                 self.rules,
-                start_gold=start_gold,
-                start_goods=start_goods,
+                start_gold=2000,
+                start_goods=None,
                 no_rush_ticks=self.rules.skirmish_no_rush_ticks,
             )
         have = s["have"]
@@ -8134,6 +8292,16 @@ class Player:
                 and picture["wood"] >= self.cost[economy.POST]
             ):
                 return economy.POST, None, False
+            # Skip opening buildings that require more gold than currently on hand (e.g. 0k Ascension before stone sale)
+            # so free woodcutters/hovels/granary are never stalled waiting for cash.
+            if opening is not None:
+                skip_gold = set(held)
+                while opening is not None:
+                    need_gold = (self.price.get(opening) or {}).get("gold", 0)
+                    if need_gold <= picture["gold"]:
+                        break
+                    skip_gold.add(opening)
+                    opening = self._opening_plan_next(self.owing(s), skip_gold, picture=picture)
             want = opening or (work[0] if work and growth.free(s) > 0 else None)
             if want is None:
                 return None, None, False
@@ -8440,7 +8608,7 @@ class Player:
         lane = shops.LANE
         hers = self.shop_sites.union(self.shop_plan.places if self.shop_plan else ())
         yard += [((x - lane, y - lane), shops.SIDE + 2 * lane) for x, y in sorted(hers)]
-        if self.fields and code != growth.APPLE_FARM:
+        if self.fields and code not in (growth.APPLE_FARM, works.DAIRY_FARM):
             yard += [(field, self.table[growth.APPLE_FARM]["b"]) for field in self.fields]
         # until the game has set them it offers her the ground of the buildings she has ordered (layout.clear_of_sites)
         sites = [(order["place"], self.table[order["code"]]["b"]) for order in self.orders]
@@ -8706,9 +8874,18 @@ class Player:
                 place = self.hands.place(
                     self.table[code], around, self.bad, 0, fits, self.known_places
                 )
-            elif code == growth.APPLE_FARM and self.fields:
+            elif code in (growth.APPLE_FARM, works.DAIRY_FARM) and self.fields:
+                dairy_corners = (
+                    set((self.corners or {}).get(self.types[works.DAIRY_FARM], ()))
+                    if works.DAIRY_FARM in self.types
+                    else set()
+                )
                 taken_fields = (
-                    set(self.farms or ()) | set(self.ordered_at(growth.APPLE_FARM)) | self.bad
+                    set(self.farms or ())
+                    | dairy_corners
+                    | set(self.ordered_at(growth.APPLE_FARM))
+                    | set(self.ordered_at(works.DAIRY_FARM))
+                    | self.bad
                 )
                 for field in self.fields:
                     if field in taken_fields:

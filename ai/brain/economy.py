@@ -82,6 +82,7 @@ _PHYS = _CORPUS.openshc_physics
 VANILLA = _CORPUS.schema.VANILLA
 
 POST, MARKET = growth.POST, growth.MARKET
+BARRACKS = "BT_BARRACKS"
 POST_TYPE = _FACTS.POST_TYPE  # source: ai/facts.py / gebaeude.json ("laufzeit" of mapper 86)
 MARKET_TYPE = _FACTS.MARKET_TYPE  # source: ai/facts.py / gebaeude.json ("laufzeit" of mapper 77)
 LOT = 5  # source: altbestand 4 (ProcessBuyOrSell 0x00465E60) - a trade command buys or sells five pieces
@@ -219,6 +220,7 @@ PURPOSE = {
     works.BAKERY: "food",
     growth.HOVEL: "room",  # more people can come
     POST: "recruiting",  # the only building she needs to recruit
+    BARRACKS: "recruiting",  # European barracks for crossbows/swordsmen when workshops run
     works.ARMOURY: "weapon_store",  # the weapons her workshops make lie there until she sells them
     works.FLETCHER: "income",
     works.POLETURNER: "income",

@@ -2036,3 +2036,315 @@ def test_new_ai_modules_are_100_percent_stdlib_and_clean():
                 assert top in stdlib or top == "ai", f"Non-stdlib import {top!r} in {path}"
         # Sanity check worker_cycle_prior returns non-negative for all 16 chains
         assert worker_cycle_prior(schema.RT_WOOD, 12.0, VANILLA) >= 0.0
+
+
+def test_ascension_tick3_drip_and_food_survival_never_starve_zero_farms():
+    """Live-gauntlet regression: on Ascension where farms cost 15g and UpdateKeepStoneKeep drips
+    starting gold/wood/stone after Tick 1, Player must (1) include pending_start_* in opening_plan
+    so Dairy Farms & Hovels are planned at Tick 3, (2) allow BT_DAIRYFARM on reserved fields,
+    (3) never deadlock grows() on 0g starts, and (4) bypass military chest_seen lock in choice()
+    when hungry or holding 0 food farms."""
+    from ai import run as ai_run
+    from ai.brain import works
+
+    asc_costs = dict(VANILLA.building_costs)
+    asc_costs[schema.BT_MARKETPLACE] = (0, 0, 0, 0, 0)
+    asc_costs[schema.BT_WOODCUTTERSHUT] = (5, 0, 0, 0, 0)
+    asc_costs[schema.BT_HOVEL] = (5, 0, 0, 0, 0)
+    asc_costs[schema.BT_GRANARY] = (5, 0, 0, 0, 0)
+    asc_costs[schema.BT_DAIRYFARM] = (7, 0, 0, 0, 15)
+    asc_costs[schema.BT_APPLEFARM] = (3, 0, 0, 0, 15)
+    asc_costs[schema.BT_HUNTERSHUT] = (3, 0, 0, 0, 20)
+    asc_costs[schema.BT_WHEATFARM] = (13, 0, 0, 0, 15)
+    asc_costs[schema.BT_CHAPEL] = (0, 10, 0, 0, 75)
+    asc_costs[schema.BT_MERCENARYPOST] = (0, 0, 0, 0, 50)
+    asc_buy = dict(VANILLA.resource_buy)
+    asc_sell = dict(VANILLA.resource_sell)
+    asc_buy[schema.RT_CHEESE], asc_sell[schema.RT_CHEESE] = 60, 30
+    asc_buy[schema.RT_WOOD], asc_sell[schema.RT_WOOD] = 15, 5
+    asc_buy[schema.RT_STONE], asc_sell[schema.RT_STONE] = 70, 35
+    asc_buy[schema.RT_PITCH], asc_sell[schema.RT_PITCH] = 150, 75
+    asc = replace(
+        VANILLA,
+        name="ascension_live_regression",
+        building_costs=MappingProxyType(asc_costs),
+        resource_buy=MappingProxyType(asc_buy),
+        resource_sell=MappingProxyType(asc_sell),
+    )
+
+    assert works.DAIRY_FARM in ai_run.FARMS
+
+    all_codes = tuple(
+        dict.fromkeys(
+            ai_run.PLAN
+            + (
+                ai_run.STOCKPILE,
+                "BT_DAIRYFARM",
+                "BT_HUNTERSHUT",
+                "BT_CHAPEL",
+                "BT_PITCHRIG",
+                "BT_BLACKSMITH",
+                "BT_ARMOURER",
+                "BT_TANNER",
+            )
+        )
+    )
+    base_table = {
+        code: {"b": 10 if code in ("BT_APPLEFARM", "BT_DAIRYFARM") else 4, "laufzeit": idx}
+        for idx, code in enumerate(all_codes, start=1)
+    }
+    p = ai_run.Player(
+        send=lambda cmds: [],
+        table=base_table,
+        read_file=lambda name: "",
+        say=lambda msg: None,
+        slot=1,
+        rules=asc,
+    )
+    p.home = (63, 192)
+    p.piles = [(51, 168)]
+    p.stores = [(59, 188)]
+    p.fields = [(60, 160), (75, 160)]
+    p.deposits = {"stone": [], "iron": []}
+    p.prices = {
+        works.WOOD: 1,
+        works.CHEESE: 6,
+        works.FRUIT: 3,
+        works.STONE: 7,
+        works.PITCH: 15,
+    }
+    p.buying = {works.WOOD: 3, works.CHEESE: 12, works.FRUIT: 8, works.STONE: 14, works.PITCH: 30}
+    p.types = {code: info["laufzeit"] for code, info in base_table.items()}
+    p.price = {}
+    p.cost = {}
+    for code in p.types:
+        w, st, ir, pi, g = asc.building_cost(code)
+        p.cost[code] = w
+        p.price[code] = {"wood": w, "stone": st, "iron": ir, "pitch": pi, "gold": g}
+    p.trees = [(50, 160)]
+    p.trees_read = True
+
+    # 1. Tick 3 with dripping startResources: current gold=100, wood=1, stone=0,
+    #    pending_start_gold=1900, pending_start_wood=99, pending_start_stone=50
+    pic_t3 = {
+        "tick": 3,
+        "gold": 100,
+        "wood": 1,
+        "stone": 0,
+        "pending_start_gold": 1900,
+        "pending_start_wood": 99,
+        "pending_start_stone": 50,
+        "pending_start_bread": 60,
+        "goods": {works.WOOD: 1, works.STONE: 0, works.BREAD: 0},
+        "food": 0,
+        "rations": 2,
+        "population": 0,
+        "housing": 10,
+        "buildings": {},
+        "blind": False,
+        "approaching": {},
+    }
+    s_t3 = {"wood": 1, "population": 0, "housing": 10, "peasants": 0, "open_jobs": 0, "have": {}}
+    first_code = p._opening_plan_next(s_t3, set(), picture=pic_t3)
+    assert first_code == "BT_MARKETPLACE"
+    assert p.opening_strategy["counts"].get("BT_DAIRYFARM", 0) >= 4
+    assert p.opening_strategy["counts"].get("BT_HOVEL", 0) >= 3
+
+    # 2. allowed() permits BT_DAIRYFARM on self.fields (no longer blocked as non-apple!)
+    p.built = []
+    p.doors = set()
+    p.foes = []
+    fits_dairy = p.allowed(works.DAIRY_FARM)
+    assert fits_dairy is None or fits_dairy((60, 160)) is True
+
+    # 3. 0k gold start: grows() must skip 15g Dairy Farm while gold=0 instead of deadlocking
+    p0 = ai_run.Player(
+        send=lambda cmds: [],
+        table=base_table,
+        read_file=lambda name: "",
+        say=lambda msg: None,
+        slot=1,
+        rules=asc,
+    )
+    p0.types, p0.price, p0.cost = p.types, p.price, p.cost
+    p0.trees, p0.trees_read, p0.home = p.trees, True, p.home
+    pic_0g = dict(
+        pic_t3,
+        gold=0,
+        wood=30,
+        stone=50,
+        pending_start_gold=0,
+        pending_start_wood=0,
+        pending_start_stone=0,
+        goods={works.WOOD: 30, works.STONE: 50, works.BREAD: 60},
+    )
+    s_0g = {
+        "wood": 30,
+        "population": 8,
+        "housing": 26,
+        "peasants": 3,
+        "open_jobs": 0,
+        "have": {"BT_MARKETPLACE": 1, "BT_GRANARY": 1, "BT_WOODCUTTERSHUT": 3, "BT_HOVEL": 2},
+    }
+    code_0g, _, _ = p0.grows(pic_0g, s_0g, 200, None)
+    assert code_0g is not None and p0.price[code_0g]["gold"] == 0
+
+    # 4. Food-survival override in choice(): even with chest_seen=3000 (deeply negative gold_to_spare)
+    #    and 0 food farms, 50g on hand MUST still offer a 15g food farm (BT_DAIRYFARM / BT_APPLEFARM)!
+    p.chest_seen = 3000
+    p.food_brought = 0
+    pic_starve = {
+        "tick": 5000,
+        "gold": 50,
+        "wood": 40,
+        "stone": 10,
+        "goods": {works.WOOD: 40, works.STONE: 10, works.BREAD: 0, works.CHEESE: 0},
+        "food": 0,
+        "rations": 2,
+        "population": 25,
+        "housing": 34,
+        "buildings": {26: 1, 19: 1},
+        "blind": True,
+        "approaching": {},
+        "weekly_change_without_tax": 0.0,
+        "food_part": 0.0,
+        "ale": 0.0,
+        "popularity": 80.0,
+    }
+    s_starve = {
+        "wood": 40,
+        "population": 25,
+        "housing": 34,
+        "peasants": 5,
+        "open_jobs": 0,
+        "have": {"BT_MARKETPLACE": 1, "BT_GRANARY": 1, "BT_WOODCUTTERSHUT": 4, "BT_HOVEL": 3},
+    }
+    chosen = p.choice(pic_starve, s_starve)
+    assert chosen is not None
+    assert chosen[1] in works.FOOD, f"Starving Ascension castle chose {chosen} instead of food!"
+    assert chosen[2] == "food"
+
+
+def test_layout_throttles_redundant_monthly_bridge_scans():
+    """Once lay_out() already has enough open workshop sites and nothing changed, subsequent
+    game months within the 6-month window must return in O(1) without calling free_ground."""
+    from ai import run as ai_run
+    from ai.brain import shops
+
+    shop_table = {
+        code: {"b": 4, "laufzeit": idx}
+        for idx, code in enumerate(
+            dict.fromkeys(ai_run.PLAN + (ai_run.STOCKPILE,) + tuple(ai_run.WORKSHOPS)), start=1
+        )
+    }
+    p = ai_run.Player(
+        send=lambda cmds: [],
+        table=shop_table,
+        read_file=lambda name: "",
+        say=lambda msg: None,
+        slot=1,
+    )
+    p.opening = False
+    p.piles = [(51, 168)]
+    p.wood_at = [(51, 168)]
+    p.prices = {2: 1}
+    p.deposits = {"stone": [], "iron": []}
+    p.corners = {}
+    p.types = {code: info["laufzeit"] for code, info in shop_table.items()}
+    p.shop_plan = shops.Plan([], set(), set(), [], None)
+    p.shop_plan.ways = {(i, 0): (4, 4) for i in range(shops.WANTED + 2)}
+    p._shop_laid_tick = 1600
+    p._shop_laid_sig = (0, 0, 1)
+
+    called = []
+
+    class DummyHands:
+        def free_ground(self, *args, **kwargs):
+            called.append(args)
+            return (0, 0), []
+
+    from ai.brain import economy
+
+    p.hands = DummyHands()
+    view = {"tick": 2400}  # next month (+800 ticks < 6*800)
+    pic = {"buildings": {economy.MARKET_TYPE: 1, economy.POST_TYPE: 1}}
+    p.lay_out(view, pic)
+    assert called == [], "Redundant monthly free_ground scan should be skipped when plan is full"
+    assert p.shop_month == 3
+
+
+def test_1vmany_barracks_and_weapon_reserve_unlock_crossbowmen():
+    """Verify comforts() builds BT_BARRACKS once Armory+Fletcher stand, trade() reserves crossbows
+    and leather when Barracks stands, and _maybe_recruit_euro() trains Crossbowmen even without open_needs."""
+    from ai import run as ai_run
+    from ai.brain import economy, siege, works
+
+    codes = tuple(dict.fromkeys(ai_run.PLAN + (ai_run.STOCKPILE, economy.BARRACKS)))
+    tbl = {code: {"b": 4, "laufzeit": idx} for idx, code in enumerate(codes, start=1)}
+    p = ai_run.Player(
+        send=lambda cmds: [],
+        table=tbl,
+        read_file=lambda name: "",
+        say=lambda msg: None,
+        slot=1,
+    )
+    assert economy.BARRACKS in p.types
+    assert economy.purpose(economy.BARRACKS) == "recruiting"
+    p.prices = {works.WOOD: 1, works.CROSSBOWS: 29, works.LEATHER: 12}
+    p.buying = {works.WOOD: 4, works.CROSSBOWS: 58, works.LEATHER: 25}
+    p.price = {
+        economy.BARRACKS: {"wood": 0, "stone": 15, "iron": 0, "pitch": 0, "gold": 0},
+        economy.INN: {"wood": 20, "stone": 0, "iron": 0, "pitch": 0, "gold": 100},
+    }
+    p.cost = {economy.BARRACKS: 0, economy.INN: 20}
+    pic = {
+        "tick": 3000,
+        "gold": 500,
+        "wood": 20,
+        "stone": 20,
+        "food": 40,
+        "rations": 2,
+        "population": 40,
+        "housing": 50,
+        "popularity": 80.0,
+        "weekly_change_without_tax": 0.0,
+        "food_part": 0.0,
+        "ale": 0.0,
+        "goods": {works.STONE: 20, works.CROSSBOWS: 10, works.LEATHER: 10},
+        "buildings": {siege.facts.ARMOURY_TYPE: 1, siege.facts.FLETCHER_TYPE: 1},
+        "blind": True,
+        "approaching": {},
+        "enemies": [2, 3, 4],
+        "units": {},
+        "army": {"melee": [], "ranged": [], "raiders": []},
+    }
+    s = {
+        "wood": 20,
+        "population": 40,
+        "housing": 50,
+        "peasants": 10,
+        "open_jobs": 0,
+        "have": {works.ARMOURY: 1, works.FLETCHER: 1, economy.BARRACKS: 0},
+    }
+    assert p.comforts(pic, s, idle=False) == economy.BARRACKS
+
+    # Once Barracks stands, _maybe_recruit_euro trains Crossbowmen even with empty open_needs!
+    recruited = []
+
+    class StubHands:
+        def recruit(self, unit_type, qty):
+            recruited.append((unit_type, qty))
+            return qty
+
+    p.hands = StubHands()
+    p.open_needs = []
+    pic_euro = dict(
+        pic,
+        buildings={
+            siege.facts.BARRACKS_TYPE: 1,
+            siege.facts.ARMOURY_TYPE: 1,
+            siege.facts.FLETCHER_TYPE: 1,
+        },
+    )
+    assert p._maybe_recruit_euro(3200, pic_euro, free=5) is True
+    assert recruited == [(siege.facts.CROSSBOWMAN, 5)]

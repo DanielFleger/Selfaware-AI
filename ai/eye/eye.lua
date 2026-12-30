@@ -46,6 +46,10 @@ local GAME_OVER   = 0x0117D500  -- # source: OpenSHC DAT_GameState (0x0112B0B8) 
 -- own lord died earlier with lord_killed_by ~= 0). `alive` exposes the raw engine short while `winning_team`
 -- explicitly flags post-game_over team victory (1 iff game_over ~= 0 and playerIsAlive[sp] ~= 0, else 0).
 local PLAYER_ALIVE = 0x0117EF40
+-- # source: OpenSHC DAT_GameSynchronyState (0x0191D768) + finalResults (0x001095C4) + finalKillMatrix[9][9] (0x00000398).
+-- processUnitLossStatistic.cpp:70 increments finalKillMatrix[enemyPlayerID][victimPlayerID] live during skirmish,
+-- whereas PlayerData.troopsKilled (+8756) stays 0 in skirmish.
+local KILL_MATRIX = 0x01A270C4
 local DENIED      = 13          -- # source: errno.h EACCES - io.open's answer when another program holds a file and does not share that access
 
 -- PlayerData offsets in bytes (types.json PlayerData, Ghidra export, OpenSHC PlayerData.hpp)
@@ -62,10 +66,13 @@ local P_FOOD, P_CROWD, P_POPN, P_TAX_LVL = P.pop_food, P.pop_crowding, P.populat
 local P_RATIONS, P_LORD_KILLER, P_FAIR = P.rations, P.lord_killed_by, P.pop_fair
 local P_TROOPS_LOST, P_TROOPS_KILLED, P_AI_TYPE = P.troops_lost, P.troops_killed, P.ai_type
 local GOODS = 1232  -- # source: types.json PlayerData currentResources int[25] at +1232 (logik.lua SD_WAREN 0x4D0)
--- # source: OpenSHC PlayerData.hpp:99 startResources[25] at +0x46C + RT_GOLD(15)*4 = +1192.
--- UpdateKeepStoneKeep (0x004179B0) transfers startResources[15] into currentResources[15] every 4th tick
--- in 100/10/1 chunks; exposing pending_start_gold lets Tick-1 checks assert exact starting gold (current + pending).
-local P_PENDING_START_GOLD = 1192
+-- # source: OpenSHC PlayerData.hpp:99 startResources[25] at +0x46C (1132) + RT_* * 4.
+-- UpdateKeepStoneKeep (0x004179B0) transfers startResources into currentResources every 4th tick;
+-- exposing pending_start_* lets Tick-1 checks and opening solvers see true starting gold/wood/stone/bread immediately.
+local P_PENDING_START_WOOD  = 1140  -- 0x46C + RT_WOOD(2)*4
+local P_PENDING_START_STONE = 1148  -- 0x46C + RT_STONE(4)*4
+local P_PENDING_START_BREAD = 1176  -- 0x46C + RT_BREAD(11)*4
+local P_PENDING_START_GOLD  = 1192  -- 0x46C + RT_GOLD(15)*4
 local SEAT_PROBE_EVERY = 50  -- periodic re-probe interval in ticks (~1s) to detect starter exit/crash when seat memory is unchanged
 local SEAT_PROBE_SECONDS = 2.0  -- wall-clock fallback so paused games still detect starter exit/crash
 
@@ -107,7 +114,8 @@ local PLAYER_FMT =
   '{"slot":%d,"popularity":%d,"peasant_clock":%d,"housing":%d,"at_fire":%d,"army":%d,"weeks_without_food":%d,' ..
   '"pop_ale":%d,"pop_religion":%d,"pop_fear":%d,"fear_level":%d,"pop_tax":%d,"pop_food":%d,"pop_crowding":%d,' ..
   '"population":%d,"tax_level":%d,"rations":%d,"pop_fair":%d,"ai_type":%d,"human_entry":%d,"current_ai":%d,"team":%d,' ..
-  '"alive":%d,"winning_team":%d,"lord_killed_by":%d,"troops_lost":%d,"troops_killed":%d,"last_month_tax":%d,"pending_start_gold":%d,"goods":['
+  '"alive":%d,"winning_team":%d,"lord_killed_by":%d,"troops_lost":%d,"troops_killed":%d,"last_month_tax":%d,' ..
+  '"pending_start_gold":%d,"pending_start_wood":%d,"pending_start_stone":%d,"pending_start_bread":%d,"goods":['
 local GOODS12_FMT = "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"
 
 local function int(a) return core.readInteger(a) or 0 end
@@ -214,6 +222,15 @@ local function snapshot_json(tick, view, gameOver)
     local sp4 = sp * 4
     local rawAlive = readWord(PLAYER_ALIVE + sp * 2) or 0
     local winningTeam = (gameOver ~= 0 and rawAlive ~= 0) and 1 or 0
+    local matrixKills = 0
+    local killRow = KILL_MATRIX + sp * 36
+    for victim = 1, 8 do
+      if victim ~= sp then
+        local kv = readInt(killRow + victim * 4) or 0
+        if kv > 0 then matrixKills = matrixKills + kv end
+      end
+    end
+    local killed = matrixKills > 0 and matrixKills or (readInt(base + P_TROOPS_KILLED) or 0)
     n = n + 1; buf[n] = sfmt(
       PLAYER_FMT,
       sp,
@@ -242,9 +259,12 @@ local function snapshot_json(tick, view, gameOver)
       winningTeam,
       readInt(base + P_LORD_KILLER) or 0,
       readInt(base + P_TROOPS_LOST) or 0,
-      readInt(base + P_TROOPS_KILLED) or 0,
+      killed,
       readInt(base + P_LAST_TAX) or 0,
-      readInt(base + P_PENDING_START_GOLD) or 0
+      readInt(base + P_PENDING_START_GOLD) or 0,
+      readInt(base + P_PENDING_START_WOOD) or 0,
+      readInt(base + P_PENDING_START_STONE) or 0,
+      readInt(base + P_PENDING_START_BREAD) or 0
     )
     local gb = base + GOODS
     n = n + 1; buf[n] = sfmt(

@@ -997,3 +997,46 @@ def test_logik_queue_coalescing_preserves_broken_off_retreat_sequence(tmp_path, 
         )
     )
     assert any("Schlange 1 (VORRANG)" in m for _, m in counts["logs"])
+
+
+def test_eye_lua_exposes_live_kill_matrix_and_pending_start_resources(tmp_path, monkeypatch):
+    """Verify eye.lua sums OpenSHC finalKillMatrix[sp][victim] (0x01A270C4) for live troops_killed
+    and exposes PlayerData.startResources wood/stone/bread/gold pending drip fields."""
+    folder = tmp_path / "ucp" / "villagestudio"
+    folder.mkdir(parents=True, exist_ok=True)
+    monkeypatch.chdir(tmp_path)
+    lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+    kill_matrix = 0x01A270C4
+    p1_base = PLAYERS + 1 * PLAYER_SIZE
+    p2_base = PLAYERS + 2 * PLAYER_SIZE
+    mem: dict[int, int] = {
+        VIEW: MATCH,
+        TICK: 3,
+        # Seat 1 killed 12 of seat 2, 7 of seat 3, and 5 self-kills (must ignore self-kills)
+        kill_matrix + (1 * 9 + 2) * 4: 12,
+        kill_matrix + (1 * 9 + 3) * 4: 7,
+        kill_matrix + (1 * 9 + 1) * 4: 5,
+        # Seat 2 has 0 in matrix -> falls back to PlayerData.troopsKilled (+8756)
+        p2_base + 8756: 4,
+        # Seat 1 pending start resources still inside Keep at Tick 3
+        p1_base + 1140: 99,  # RT_WOOD
+        p1_base + 1148: 50,  # RT_STONE
+        p1_base + 1176: 60,  # RT_BREAD
+        p1_base + 1192: 2900,  # RT_GOLD
+    }
+    core = lua.eval("{}")
+    core.readInteger = core.readSmallInteger = core.readByte = lambda a: mem.get(a, 0)
+    core.writeInteger = lambda a, v: mem.__setitem__(a, v)
+    env = make_strict_env(lua, {"core": core})
+    mod = lua.eval("function(s, e) return assert(load(s, 'eye.lua', 't', e))() end")(
+        EYE_LUA.read_text(encoding="utf-8"), env
+    )
+    mod.tick()
+    snap = json.loads((folder / "eye.json").read_text(encoding="utf-8"))
+    by_slot = {p["slot"]: p for p in snap["players"]}
+    assert by_slot[1]["troops_killed"] == 19
+    assert by_slot[2]["troops_killed"] == 4
+    assert by_slot[1]["pending_start_wood"] == 99
+    assert by_slot[1]["pending_start_stone"] == 50
+    assert by_slot[1]["pending_start_bread"] == 60
+    assert by_slot[1]["pending_start_gold"] == 2900

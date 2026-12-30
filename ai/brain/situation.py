@@ -470,6 +470,10 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
         "gold": goods[GOLD],
         "wood": goods[WOOD],
         "stone": goods[STONE],
+        "pending_start_gold": int(her.get("pending_start_gold", 0) or 0),
+        "pending_start_wood": int(her.get("pending_start_wood", 0) or 0),
+        "pending_start_stone": int(her.get("pending_start_stone", 0) or 0),
+        "pending_start_bread": int(her.get("pending_start_bread", 0) or 0),
         # every ware of hers by the number the market knows it by (the eye lists ware n at entry n - 1)
         "goods": {ware: pieces for ware, pieces in enumerate(goods, start=1)},
         "food": sum(goods[ware] for ware in FOOD),
