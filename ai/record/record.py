@@ -198,6 +198,10 @@ VERBS = (
     "lay",  # "number" parts of the ring around her castle at once: walls, the gate, the bridge
     "mark",  # "number" strokes of the brush that marks where a moat is to be dug
     "retool",  # the workshop "building" makes the ware "ware" from now on
+    "weave_march",  # "units" weave along "waypoints" from "rally_start_step" to dodge bolts
+    "recruit_euro",  # "number" European barracks recruits of "unit_type"
+    "reload_siege",  # reload boulder ammo on siege engine or tribe "target" ("by_tribe")
+    "send_goods",  # allied tribute of "amount" units of "ware" to seat "to"
 )
 ORDER_ANSWERS = (
     "queued",  # the game took it into its command queue
@@ -239,6 +243,8 @@ PURPOSES = (  # what a recruit, a building or an order for her castle is for (Da
     "castle",  # a wall or a killing pit: it keeps what she has (ai/brain/castle.py)
     "fire_watch",  # a well: its fire watch puts her burning buildings out (ai/run.py, fire_watch)
     "goods_store",  # a stockpile block: room for her wares, each part holds one kind (ai/run.py, pile_due)
+    "siege",  # siege engine reload and counter-fortification orders
+    "tribute",  # allied resource delivery
 )
 REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS, where each is explained
     "guard_home",
@@ -323,7 +329,8 @@ WORDS = frozenset(
     active_strategy active_ace switched_ace portfolio_action economy military castle team action tax_mode
     fear_target supply_mode retool_crossbows relocate_stockpile payback_approved wood_reserve_met
     food_reserve_met primary_role squad_fronts commit_attack defence_chest_met raid_peasants_ready
-    lord_order phase_advance_wanted enclose_allowed tribute_gold joint_target""".split()
+    lord_order phase_advance_wanted enclose_allowed tribute_gold joint_target
+    waypoints rally_start_step by_tribe amount""".split()
 )
 TEXTS = frozenset(
     """kind language match time_utc written_by commit instance folder name version map wanted answer result
@@ -335,7 +342,7 @@ FIELDS = {  # what a line of each kind may carry beside its kind
     "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall believed gather razed blocks armoury huts places seconds questions waited fighters parts aim chance choices luck health gate line moat climbs times lane now later wave hunt elsewhere comes men does".split(),
     "decision": "tick wanted purpose because around place answer".split(),
     "outcome": "tick order_tick wanted place unit_type number ware result".split(),
-    "order": "tick verb mode purpose units around to target building unit_type number level ware because answer aim runs".split(),
+    "order": "tick verb mode purpose units around to target building unit_type number level ware because answer aim runs waypoints rally_start_step by_tribe amount".split(),
     "month": "tick index made people worth".split(),
     "snapshot": "tick all_knowing units buildings".split(),
     "mind": "tick active_strategy active_ace switched_ace portfolio_action economy military castle team".split(),

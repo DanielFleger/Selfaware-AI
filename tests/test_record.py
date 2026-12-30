@@ -1217,3 +1217,55 @@ def test_ascension_all_16_ware_chains_write_cleanly_to_record(tmp_path):
     lines = record.read(j.record.path)
     assert any(line.get("name") == "prices_read" and "cheese" in line["prices"] for line in lines)
     assert sum(1 for line in lines if line["kind"] == "decision") == len(works.ALL_CHAINS)
+
+
+def test_phase4_tactical_order_verbs_and_fields_write_cleanly_to_real_journal(tmp_path):
+    """Live 1v3 gauntlet regression guard: weave_march, recruit_euro, reload_siege, send_goods."""
+    j = seat_journal(tmp_path, 1)
+    j.enter(VIEW, PLACES)
+    j.note(
+        "order",
+        tick=1929,
+        verb="weave_march",
+        purpose="strike",
+        units=[10, 11],
+        waypoints=[[100, 100], [105, 102], [110, 100]],
+        rally_start_step=1,
+        answer="queued",
+    )
+    j.note(
+        "order",
+        tick=2000,
+        verb="recruit_euro",
+        purpose="defence",
+        unit_type=24,
+        number=4,
+        answer="queued",
+    )
+    j.note(
+        "order",
+        tick=2050,
+        verb="reload_siege",
+        purpose="siege",
+        target=50,
+        by_tribe=False,
+        answer="queued",
+    )
+    j.note(
+        "order",
+        tick=2100,
+        verb="send_goods",
+        purpose="tribute",
+        to=2,
+        ware=15,
+        amount=500,
+        answer="queued",
+    )
+    j.close()
+    orders = [line for line in record.read(j.record.path) if line["kind"] == "order"]
+    assert [o["verb"] for o in orders] == [
+        "weave_march",
+        "recruit_euro",
+        "reload_siege",
+        "send_goods",
+    ]
