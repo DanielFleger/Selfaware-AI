@@ -21,6 +21,23 @@ VALID_PROVENANCE_KINDS: frozenset[str] = frozenset({"PROVEN", "ESTIMATE", "UNKNO
 ComputeFn = Callable[[Mapping[str, "ConceptValue"], int], Any]
 
 
+class StaleIdentityError(ValueError):
+    """Raised fail-closed when a read/write or cached value mismatches `(instance, session, epoch, observer)`."""
+
+
+@dataclass(frozen=True)
+class StoreIdentity:
+    """Canonical `(instance_id, session_id, load_epoch, observer_slot)` scope key."""
+
+    instance_id: int = 0
+    session_id: str = "default"
+    load_epoch: int = 0
+    observer_slot: int = 0
+
+    def as_tuple(self) -> tuple[int, str, int, int]:
+        return (self.instance_id, self.session_id, self.load_epoch, self.observer_slot)
+
+
 @dataclass(frozen=True)
 class Provenance:
     """Explicit epistemic metadata attached to every concept value."""
@@ -55,12 +72,13 @@ class Provenance:
 
 @dataclass(frozen=True)
 class ConceptValue:
-    """Immutable value + provenance + monotonic version stored in a `ConceptStore`."""
+    """Immutable value + provenance + monotonic version + owning identity stored in a `ConceptStore`."""
 
     name: str
     value: Any
     provenance: Provenance
     version: int
+    identity: StoreIdentity | None = None
 
     def at_tick(self, current_tick: int) -> ConceptValue:
         updated = self.provenance.at_tick(current_tick)
@@ -71,6 +89,7 @@ class ConceptValue:
             value=self.value,
             provenance=updated,
             version=self.version,
+            identity=self.identity,
         )
 
 
@@ -94,11 +113,26 @@ def _merge_provenance_kind(
 
 
 class ConceptStore:
-    """Lazy, invalidation-safe DAG of concepts for a single seat."""
+    """Lazy, invalidation-safe DAG of concepts scoped to `(instance, session, epoch, observer)`."""
 
-    def __init__(self, *, seat: int = 0, load_epoch: int = 0) -> None:
-        self.seat = seat
+    def __init__(
+        self,
+        *,
+        seat: int = 0,
+        load_epoch: int = 0,
+        instance_id: int = 0,
+        session_id: str = "default",
+        observer_slot: int | None = None,
+    ) -> None:
+        eff_observer = int(seat) if observer_slot is None else int(observer_slot)
+        self.seat = eff_observer
         self._load_epoch = int(load_epoch)
+        self._identity = StoreIdentity(
+            instance_id=int(instance_id),
+            session_id=str(session_id),
+            load_epoch=self._load_epoch,
+            observer_slot=eff_observer,
+        )
         self._current_tick = 0
         self._nodes: dict[str, _ConceptNode] = {}
         self._dependents: dict[str, set[str]] = {}
@@ -109,12 +143,87 @@ class ConceptStore:
         self._epoch_resets = 0
 
     @property
+    def identity(self) -> StoreIdentity:
+        return self._identity
+
+    @property
+    def instance_id(self) -> int:
+        return self._identity.instance_id
+
+    @property
+    def session_id(self) -> str:
+        return self._identity.session_id
+
+    @property
+    def observer_slot(self) -> int:
+        return self._identity.observer_slot
+
+    @property
     def load_epoch(self) -> int:
         return self._load_epoch
 
     @property
     def epoch_resets(self) -> int:
         return self._epoch_resets
+
+    def assert_identity(
+        self,
+        *,
+        expected_identity: StoreIdentity | tuple[int, str, int, int] | None = None,
+        instance_id: int | None = None,
+        session_id: str | None = None,
+        load_epoch: int | None = None,
+        observer_slot: int | None = None,
+    ) -> None:
+        """Fail closed if any provided identity coordinate disagrees with this store's active scope."""
+        if expected_identity is not None:
+            if isinstance(expected_identity, StoreIdentity):
+                exp = expected_identity
+            else:
+                exp = StoreIdentity(
+                    instance_id=int(expected_identity[0]),
+                    session_id=str(expected_identity[1]),
+                    load_epoch=int(expected_identity[2]),
+                    observer_slot=int(expected_identity[3]),
+                )
+            if exp != self._identity:
+                raise StaleIdentityError(
+                    f"Stale/mismatched store identity: expected={exp}, active={self._identity}"
+                )
+        if instance_id is not None and int(instance_id) != self._identity.instance_id:
+            raise StaleIdentityError(
+                f"Mismatched instance_id={instance_id} != active={self._identity.instance_id}"
+            )
+        if session_id is not None and str(session_id) != self._identity.session_id:
+            raise StaleIdentityError(
+                f"Mismatched session_id={session_id!r} != active={self._identity.session_id!r}"
+            )
+        if load_epoch is not None and int(load_epoch) != self._identity.load_epoch:
+            raise StaleIdentityError(
+                f"Mismatched load_epoch={load_epoch} != active={self._identity.load_epoch}"
+            )
+        if observer_slot is not None and int(observer_slot) != self._identity.observer_slot:
+            raise StaleIdentityError(
+                f"Mismatched observer_slot={observer_slot} != active={self._identity.observer_slot}"
+            )
+
+    def is_current(self, value: ConceptValue) -> bool:
+        """True iff `value` belongs to the active `(instance, session, epoch, observer)` and version."""
+        if value.identity != self._identity:
+            return False
+        cur = self._values.get(value.name)
+        return cur is not None and cur.version == value.version and value.name not in self._dirty
+
+    def validate_value(self, value: ConceptValue) -> None:
+        """Raise `StaleIdentityError` if `value` came from a stale session/epoch/observer or version."""
+        if value.identity != self._identity:
+            raise StaleIdentityError(
+                f"Stale ConceptValue '{value.name}' identity={value.identity} != active={self._identity}"
+            )
+        if not self.is_current(value):
+            raise StaleIdentityError(
+                f"Stale ConceptValue '{value.name}' version={value.version} invalidated in {self._identity}"
+            )
 
     def register_input(self, name: str, *, kind: ProvenanceKind = "PROVEN") -> None:
         """Register an L0/source input node."""
@@ -174,16 +283,35 @@ class ConceptStore:
             stack.extend(self._dependents.get(cur, ()))
         return frozenset(visited)
 
-    def begin_epoch(self, load_epoch: int, *, tick: int = 0) -> bool:
-        """Advance/reset the store when `load_epoch` changes (match restart / save reload).
+    def begin_epoch(
+        self,
+        load_epoch: int,
+        *,
+        tick: int = 0,
+        instance_id: int | None = None,
+        session_id: str | None = None,
+        observer_slot: int | None = None,
+    ) -> bool:
+        """Advance/reset the store when `(instance_id, session_id, load_epoch, observer_slot)` changes.
 
-        Returns True if a reset occurred, False if `load_epoch` matched the current epoch.
+        Identical ticks and unit IDs across two sessions or reloads trigger a full cache reset
+        and version bump. Returns True if a reset occurred, False if identity is unchanged.
         """
-        new_epoch = int(load_epoch)
-        self._current_tick = int(tick)
-        if new_epoch == self._load_epoch:
+        new_identity = StoreIdentity(
+            instance_id=(self._identity.instance_id if instance_id is None else int(instance_id)),
+            session_id=(self._identity.session_id if session_id is None else str(session_id)),
+            load_epoch=int(load_epoch),
+            observer_slot=(
+                self._identity.observer_slot if observer_slot is None else int(observer_slot)
+            ),
+        )
+        if new_identity == self._identity:
+            self._current_tick = int(tick)
             return False
-        self._load_epoch = new_epoch
+        self._identity = new_identity
+        self._load_epoch = new_identity.load_epoch
+        self.seat = new_identity.observer_slot
+        self._current_tick = int(tick)
         self._values.clear()
         self._dirty = {name for name, node in self._nodes.items() if node.compute is not None}
         for name in self._versions:
@@ -199,8 +327,20 @@ class ConceptStore:
         tick: int,
         coverage: float = 1.0,
         kind: ProvenanceKind | None = None,
+        expected_identity: StoreIdentity | tuple[int, str, int, int] | None = None,
+        instance_id: int | None = None,
+        session_id: str | None = None,
+        load_epoch: int | None = None,
+        observer_slot: int | None = None,
     ) -> bool:
         """Update an input node. Returns True if value/kind/coverage changed and invalidated dependents."""
+        self.assert_identity(
+            expected_identity=expected_identity,
+            instance_id=instance_id,
+            session_id=session_id,
+            load_epoch=load_epoch,
+            observer_slot=observer_slot,
+        )
         node = self._nodes.get(name)
         if node is None:
             raise KeyError(f"Unknown input '{name}'")
@@ -211,6 +351,7 @@ class ConceptStore:
         existing = self._values.get(name)
         if (
             existing is not None
+            and existing.identity == self._identity
             and existing.value == value
             and existing.provenance.kind == eff_kind
             and abs(existing.provenance.coverage - coverage) <= 1e-12
@@ -230,6 +371,7 @@ class ConceptStore:
                 deps=(),
             ),
             version=next_ver,
+            identity=self._identity,
         )
         # Narrow invalidation: ONLY transitive dependents of `name` become dirty.
         for dep_name in self.dependents_of(name):
@@ -246,8 +388,25 @@ class ConceptStore:
         self._dirty.update(affected)
         return frozenset(affected)
 
-    def get(self, name: str, *, current_tick: int | None = None) -> ConceptValue:
+    def get(
+        self,
+        name: str,
+        *,
+        current_tick: int | None = None,
+        expected_identity: StoreIdentity | tuple[int, str, int, int] | None = None,
+        instance_id: int | None = None,
+        session_id: str | None = None,
+        load_epoch: int | None = None,
+        observer_slot: int | None = None,
+    ) -> ConceptValue:
         """Lazily evaluate `name` if missing or dirty, otherwise return the cached value."""
+        self.assert_identity(
+            expected_identity=expected_identity,
+            instance_id=instance_id,
+            session_id=session_id,
+            load_epoch=load_epoch,
+            observer_slot=observer_slot,
+        )
         node = self._nodes.get(name)
         if node is None:
             raise KeyError(f"Unknown concept '{name}'")
@@ -257,7 +416,7 @@ class ConceptStore:
 
         if node.compute is None:
             val = self._values.get(name)
-            if val is None:
+            if val is None or val.identity != self._identity:
                 return ConceptValue(
                     name=name,
                     value=None,
@@ -269,11 +428,13 @@ class ConceptStore:
                         deps=(),
                     ),
                     version=self._versions.get(name, 0),
+                    identity=self._identity,
                 )
             return val.at_tick(tick_now)
 
-        if name not in self._dirty and name in self._values:
-            return self._values[name].at_tick(tick_now)
+        cached = self._values.get(name)
+        if name not in self._dirty and cached is not None and cached.identity == self._identity:
+            return cached.at_tick(tick_now)
 
         dep_map: dict[str, ConceptValue] = {
             dep: self.get(dep, current_tick=tick_now) for dep in node.deps
@@ -299,7 +460,13 @@ class ConceptStore:
                 deps=node.deps,
             )
 
-        cv = ConceptValue(name=name, value=val_obj, provenance=prov, version=next_ver)
+        cv = ConceptValue(
+            name=name,
+            value=val_obj,
+            provenance=prov,
+            version=next_ver,
+            identity=self._identity,
+        )
         self._values[name] = cv
         self._dirty.discard(name)
         return cv.at_tick(tick_now)
@@ -314,7 +481,11 @@ class ConceptStore:
     def stats(self) -> dict[str, Any]:
         return {
             "seat": self.seat,
+            "instance_id": self._identity.instance_id,
+            "session_id": self._identity.session_id,
             "load_epoch": self._load_epoch,
+            "observer_slot": self._identity.observer_slot,
+            "identity": self._identity.as_tuple(),
             "epoch_resets": self._epoch_resets,
             "registered": len(self._nodes),
             "cached": len(self._values),

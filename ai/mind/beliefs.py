@@ -15,8 +15,8 @@ Never accepts raw game memory dicts — every update consumes an immutable L0
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -110,6 +110,56 @@ def _normalize(weights: Mapping[str, float], keys: tuple[str, ...]) -> dict[str,
     return {k: max(0.0, float(weights.get(k, 0.0))) / total for k in keys}
 
 
+def _shannon_entropy_bits(probs: Mapping[str, float]) -> float:
+    h = 0.0
+    for p in probs.values():
+        fp = float(p)
+        if fp > 1e-15:
+            h -= fp * math.log2(fp)
+    return max(0.0, h)
+
+
+def exposure_log_likelihood(
+    count: int | float,
+    rate: float,
+    exposure_ticks: float,
+    *,
+    rate_period_ticks: float = 1.0,
+) -> float:
+    """Poisson count log-likelihood `n * log(lam) - lam * tau` over observed exposure `tau`.
+
+    Implements Doctrine Section 8.2: zero (or non-positive) exposure contributes strictly
+    `0.0` — never negative evidence for unobserved intervals.
+    """
+    tau = float(exposure_ticks) / max(1e-9, float(rate_period_ticks))
+    if tau <= 0.0:
+        return 0.0
+    n = max(0.0, float(count))
+    lam = float(rate)
+    if lam <= 0.0:
+        if n <= 0.0:
+            return 0.0
+        raise ValueError(f"Positive count={n} cannot occur under non-positive rate={lam}")
+    if n <= 0.0:
+        return -lam * tau
+    return n * math.log(lam) - lam * tau
+
+
+@dataclass(frozen=True)
+class ObservationEvent:
+    """One-time timestamped L0 evidence event deduplicated by `event_id` per epoch."""
+
+    event_id: str
+    enemy_slot: int
+    tick: int
+    posture_likelihoods: Mapping[str, float] = field(default_factory=lambda: MappingProxyType({}))
+    weight: float = 1.0
+    role_delta: Mapping[str, float] = field(default_factory=lambda: MappingProxyType({}))
+    hazard: tuple[int, int, str] | None = None
+    breach_tile: tuple[int, int] | None = None
+    note: str = ""
+
+
 @dataclass(frozen=True)
 class EcoInterval:
     """Bounded interval estimate of an opponent's monthly gold flow (strictly L0-derived)."""
@@ -136,6 +186,11 @@ class OpponentBeliefSnapshot:
     remembered_hazards: Mapping[tuple[int, int], str]
     remembered_breaches: tuple[tuple[int, int], ...]
     evidence_notes: tuple[str, ...]
+    posture_entropy_bits: float = 0.0
+    censored_ticks: int = 0
+    seen_event_count: int = 0
+    duplicate_frames_dropped: int = 0
+    out_of_order_frames_dropped: int = 0
 
 
 class OpponentBelief:
@@ -158,11 +213,22 @@ class OpponentBelief:
         self.turn_rate = max(0.0, min(0.35, float(turn_rate)))
         self.role_prior_strength = max(0.1, float(role_prior_strength))
 
+        # Continuous-time decay rates guaranteeing exact semigroup invariance across cadences
+        self._k_posture: float = (
+            math.log(2.0) / float(self.forget_ticks)
+            - math.log(max(1e-6, 1.0 - self.turn_rate)) / BELIEF_REF_STEP_TICKS
+        )
+        self._k_role: float = math.log(2.0) / (2.0 * float(self.forget_ticks))
+
         self._last_tick = 0
         self._initialized = False
-        self._posture_log_odds: dict[str, float] = {p: 0.0 for p in POSTURES}
+        self._state_log_odds: dict[str, float] = {p: 0.0 for p in POSTURES}
+        self._event_log_odds: dict[str, float] = {p: 0.0 for p in POSTURES}
+        self._prev_state_target: dict[str, float] | None = None
         self._posture_probs: dict[str, float] = dict(DEFAULT_POSTURE_PRIOR)
         self._role_counts: dict[str, float] = {r: self.role_prior_strength for r in ROLE_NAMES}
+        self._event_role_counts: dict[str, float] = {r: 0.0 for r in ROLE_NAMES}
+        self._prev_role_target: dict[str, float] | None = None
         self._eco_interval = EcoInterval(
             low_gold_per_month=40.0,
             mid_gold_per_month=100.0,
@@ -173,26 +239,132 @@ class OpponentBelief:
         self._remembered_hazards: dict[tuple[int, int], str] = {}
         self._remembered_breaches: set[tuple[int, int]] = set()
         self._evidence_notes: list[str] = []
+        self._seen_event_ids: set[str] = set()
+        self._censored_ticks: int = 0
+        self._duplicate_frames_dropped: int = 0
+        self._out_of_order_frames_dropped: int = 0
 
     def reset(self, load_epoch: int) -> None:
         self.load_epoch = int(load_epoch)
         self._last_tick = 0
         self._initialized = False
-        self._posture_log_odds = {p: 0.0 for p in POSTURES}
+        self._state_log_odds = {p: 0.0 for p in POSTURES}
+        self._event_log_odds = {p: 0.0 for p in POSTURES}
+        self._prev_state_target = None
         self._posture_probs = dict(DEFAULT_POSTURE_PRIOR)
         self._role_counts = {r: self.role_prior_strength for r in ROLE_NAMES}
+        self._event_role_counts = {r: 0.0 for r in ROLE_NAMES}
+        self._prev_role_target = None
         self._eco_interval = EcoInterval(40.0, 100.0, 180.0, 0.1, 0.0)
         self._remembered_hazards.clear()
         self._remembered_breaches.clear()
         self._evidence_notes.clear()
+        self._seen_event_ids.clear()
+        self._censored_ticks = 0
+        self._duplicate_frames_dropped = 0
+        self._out_of_order_frames_dropped = 0
+
+    def _refresh_posture_probs(self) -> None:
+        combined = {p: self._state_log_odds[p] + self._event_log_odds[p] for p in POSTURES}
+        max_lo = max(combined.values())
+        unnorm = {p: math.exp(combined[p] - max_lo) for p in POSTURES}
+        self._posture_probs = _normalize(unnorm, POSTURES)
+
+    def _apply_one_time_events(
+        self,
+        events: Sequence[ObservationEvent],
+        current_tick: int,
+        notes: list[str],
+    ) -> None:
+        for ev in events:
+            if ev.enemy_slot != self.enemy_slot:
+                continue
+            if ev.event_id in self._seen_event_ids:
+                continue
+            self._seen_event_ids.add(ev.event_id)
+            age_ticks = max(0, int(current_tick) - int(ev.tick))
+            ev_posture_decay = math.exp(-self._k_posture * float(age_ticks))
+            ev_role_decay = math.exp(-self._k_role * float(age_ticks))
+            weight = max(0.0, float(ev.weight))
+            if ev.posture_likelihoods and weight > 0.0:
+                for p in POSTURES:
+                    lik = float(ev.posture_likelihoods.get(p, 1.0))
+                    self._event_log_odds[p] += ev_posture_decay * weight * math.log(max(1e-6, lik))
+            if ev.role_delta:
+                for r in ROLE_NAMES:
+                    delta = max(0.0, float(ev.role_delta.get(r, 0.0)))
+                    if delta > 0.0:
+                        self._event_role_counts[r] += ev_role_decay * delta
+            if ev.hazard is not None:
+                hx, hy, hkind = ev.hazard
+                self._remembered_hazards[(int(hx), int(hy))] = str(hkind)
+            if ev.breach_tile is not None:
+                self._remembered_breaches.add((int(ev.breach_tile[0]), int(ev.breach_tile[1])))
+            if ev.note:
+                notes.append(f"event:{ev.event_id}={ev.note}")
+
+    def record_visibility_gap(
+        self,
+        missing_ticks: int,
+        *,
+        current_tick: int | None = None,
+    ) -> OpponentBeliefSnapshot:
+        """Treat a visibility gap as censored evidence: inflate entropy & widen intervals.
+
+        Never fabricates enemy spawns, deaths, hazards, or repeated confirmations during
+        missing ticks.
+        """
+        gap = max(0, int(missing_ticks))
+        if gap == 0:
+            return self.snapshot()
+
+        self._censored_ticks += gap
+        posture_decay = math.exp(-self._k_posture * float(gap))
+        role_decay = math.exp(-self._k_role * float(gap))
+        for p in POSTURES:
+            self._state_log_odds[p] *= posture_decay
+            self._event_log_odds[p] *= posture_decay
+        for r in ROLE_NAMES:
+            # Decay smoothly toward prior without inventing deaths or new spawns
+            self._role_counts[r] = self.role_prior_strength + role_decay * (
+                self._role_counts[r] - self.role_prior_strength
+            )
+            self._event_role_counts[r] *= role_decay
+        self._refresh_posture_probs()
+
+        # Widen economy uncertainty interval while preserving midpoint (no fabricated collapse/boom)
+        gap_atten = math.exp(-float(gap) / float(self.forget_ticks))
+        prev = self._eco_interval
+        new_cov = round(max(0.0, prev.coverage * gap_atten), 3)
+        new_conf = round(max(0.05, prev.confidence * gap_atten), 3)
+        mid = prev.mid_gold_per_month
+        prev_half = max(0.0, 0.5 * (prev.high_gold_per_month - prev.low_gold_per_month))
+        prev_rel = prev_half / max(1.0, mid)
+        widened_rel = min(0.90, prev_rel + 0.35 * (1.0 - gap_atten))
+        self._eco_interval = EcoInterval(
+            low_gold_per_month=round(max(5.0, mid * (1.0 - widened_rel)), 2),
+            mid_gold_per_month=mid,
+            high_gold_per_month=round(mid * (1.0 + widened_rel), 2),
+            confidence=new_conf,
+            coverage=new_cov,
+        )
+
+        if current_tick is not None and int(current_tick) > self._last_tick:
+            self._last_tick = int(current_tick)
+        else:
+            self._last_tick += gap
+        self._evidence_notes = [*self._evidence_notes, f"visibility_gap={gap}"][-8:]
+        return self.snapshot()
 
     def update(
         self,
         seat_view: SeatView,
         *,
         breach_tiles: tuple[tuple[int, int], ...] = (),
+        events: Sequence[ObservationEvent] = (),
+        missing_ticks: int = 0,
     ) -> OpponentBeliefSnapshot:
-        """Apply one L0 observation step for `self.enemy_slot`."""
+        """Apply one canonical `(observer, epoch, enemy, tick)` L0 observation step."""
         if not isinstance(seat_view, SeatView):
             raise TypeError("OpponentBelief.update requires an immutable L0 SeatView")
         if seat_view.me != self.observer:
@@ -202,11 +374,21 @@ class OpponentBelief:
         if seat_view.load_epoch != self.load_epoch:
             self.reset(seat_view.load_epoch)
 
-        tick = seat_view.tick
+        tick = int(seat_view.tick)
+        # Canonical frame check: cleanly drop duplicate (`tick == last_tick`) and out-of-order
+        # (`tick < last_tick`) frames within the same epoch without corrupting state.
+        if self._initialized and tick <= self._last_tick:
+            if tick < self._last_tick:
+                self._out_of_order_frames_dropped += 1
+            else:
+                self._duplicate_frames_dropped += 1
+            return self.snapshot()
+
+        if missing_ticks > 0:
+            self.record_visibility_gap(missing_ticks)
+
         dt = max(0, tick - self._last_tick)
         eff_dt = float(dt) if dt > 0 else (BELIEF_REF_STEP_TICKS if not self._initialized else 0.0)
-        self._last_tick = tick
-        self._initialized = True
 
         enemy_seat: VisibleForeignSeat | None = seat_view.enemies.get(self.enemy_slot)
         enemy_units: tuple[VisibleForeignUnit, ...] = seat_view.enemy_units_of(self.enemy_slot)
@@ -237,13 +419,7 @@ class OpponentBelief:
                     ):
                         approaching_count += 1
 
-        # 2. Continuous-time tick-based role EMA (invariant to polling cadence!)
-        if eff_dt > 0.0:
-            role_keep = math.pow(0.5, eff_dt / (2.0 * self.forget_ticks))
-            role_alpha = 1.0 - role_keep
-            for r in ROLE_NAMES:
-                target_count = self.role_prior_strength + float(role_obs[r])
-                self._role_counts[r] = role_keep * self._role_counts[r] + role_alpha * target_count
+        curr_role_target = {r: self.role_prior_strength + float(role_obs[r]) for r in ROLE_NAMES}
 
         vis_buildings = enemy_seat.visible_buildings if enemy_seat is not None else {}
         eco_building_count = sum(
@@ -257,7 +433,7 @@ class OpponentBelief:
         heavy_count = role_obs["heavy_melee"]
         ranged_count = role_obs["ranged_dps"]
 
-        # 3. Continuous-time Bayesian log-odds filter (semi-group invariant across cadences!)
+        # 2. Compute persistent-state posture target log-odds from current visible cues
         likelihoods: dict[str, float] = {p: 1.0 for p in POSTURES}
         early_match = tick <= 4800
 
@@ -290,21 +466,51 @@ class OpponentBelief:
             likelihoods["raid"] *= 0.6
             notes.append(f"siege={siege_count},heavy={heavy_count}")
 
-        if eff_dt > 0.0:
-            forget_keep = math.pow(0.5, eff_dt / self.forget_ticks)
-            markov_keep = math.pow(1.0 - self.turn_rate, eff_dt / BELIEF_REF_STEP_TICKS)
-            posture_keep = forget_keep * markov_keep
-            posture_alpha = 1.0 - posture_keep
-            for p in POSTURES:
-                target_log_odds = POSTURE_EVIDENCE_GAIN * math.log(max(1e-6, likelihoods[p]))
-                self._posture_log_odds[p] = (
-                    posture_keep * self._posture_log_odds[p] + posture_alpha * target_log_odds
-                )
-            max_lo = max(self._posture_log_odds.values())
-            unnorm = {p: math.exp(self._posture_log_odds[p] - max_lo) for p in POSTURES}
-            self._posture_probs = _normalize(unnorm, POSTURES)
+        curr_state_target = {
+            p: POSTURE_EVIDENCE_GAIN * math.log(max(1e-6, likelihoods[p])) for p in POSTURES
+        }
 
-        # 4. Interval economy estimate strictly from visible buildings & visible military volume
+        # 3. Persistent-state semigroup update: apply PREVIOUS observed value over elapsed `eff_dt`,
+        # then install the new sample (eliminates coarse-cadence phase bias!).
+        if eff_dt > 0.0:
+            role_keep = math.exp(-self._k_role * eff_dt)
+            role_alpha = 1.0 - role_keep
+            applied_role = (
+                self._prev_role_target
+                if (self._initialized and self._prev_role_target is not None)
+                else curr_role_target
+            )
+            for r in ROLE_NAMES:
+                self._role_counts[r] = (
+                    role_keep * self._role_counts[r] + role_alpha * applied_role[r]
+                )
+                self._event_role_counts[r] *= role_keep
+
+            posture_keep = math.exp(-self._k_posture * eff_dt)
+            posture_alpha = 1.0 - posture_keep
+            applied_state = (
+                self._prev_state_target
+                if (self._initialized and self._prev_state_target is not None)
+                else curr_state_target
+            )
+            for p in POSTURES:
+                self._state_log_odds[p] = (
+                    posture_keep * self._state_log_odds[p] + posture_alpha * applied_state[p]
+                )
+                self._event_log_odds[p] *= posture_keep
+
+        self._prev_role_target = curr_role_target
+        self._prev_state_target = curr_state_target
+        self._last_tick = tick
+        self._initialized = True
+
+        # 4. Apply deduplicated one-time timestamped events (decayed from each event's own tick!)
+        if events:
+            self._apply_one_time_events(events, tick, notes)
+
+        self._refresh_posture_probs()
+
+        # 5. Interval economy estimate strictly from visible buildings & visible military volume
         base_rate = 30.0  # keep baseline + starting peasants
         building_rate = sum(
             cnt * ECO_BUILDING_GOLD_RATE[bt]
@@ -326,7 +532,7 @@ class OpponentBelief:
             coverage=round(coverage, 3),
         )
 
-        # 5. Post-trigger hazard memory (only triggered foreign hazards enter L0 SeatView)
+        # 6. Post-trigger hazard memory (only triggered foreign hazards enter L0 SeatView)
         for h in seat_view.visible_hazards:
             if h.owner == self.enemy_slot and h.triggered:
                 self._remembered_hazards[(h.x, h.y)] = h.kind
@@ -339,7 +545,8 @@ class OpponentBelief:
         return self.snapshot()
 
     def snapshot(self) -> OpponentBeliefSnapshot:
-        role_comp = _normalize(self._role_counts, ROLE_NAMES)
+        combined_roles = {r: self._role_counts[r] + self._event_role_counts[r] for r in ROLE_NAMES}
+        role_comp = _normalize(combined_roles, ROLE_NAMES)
         dominant = max(POSTURES, key=lambda p: (self._posture_probs[p], -POSTURES.index(p)))
         return OpponentBeliefSnapshot(
             observer=self.observer,
@@ -353,6 +560,11 @@ class OpponentBelief:
             remembered_hazards=MappingProxyType(dict(self._remembered_hazards)),
             remembered_breaches=tuple(sorted(self._remembered_breaches)),
             evidence_notes=tuple(self._evidence_notes),
+            posture_entropy_bits=round(_shannon_entropy_bits(self._posture_probs), 6),
+            censored_ticks=self._censored_ticks,
+            seen_event_count=len(self._seen_event_ids),
+            duplicate_frames_dropped=self._duplicate_frames_dropped,
+            out_of_order_frames_dropped=self._out_of_order_frames_dropped,
         )
 
 
@@ -372,11 +584,33 @@ class SeatBeliefTracker:
         self._load_epoch = int(load_epoch)
         self._by_enemy.clear()
 
+    def record_visibility_gap(
+        self,
+        missing_ticks: int,
+        *,
+        enemy_slot: int | None = None,
+        current_tick: int | None = None,
+    ) -> Mapping[int, OpponentBeliefSnapshot]:
+        """Apply a censored visibility gap to one enemy or all tracked enemies."""
+        snapshots: dict[int, OpponentBeliefSnapshot] = {}
+        targets = (
+            [int(enemy_slot)]
+            if enemy_slot is not None and int(enemy_slot) in self._by_enemy
+            else sorted(self._by_enemy)
+        )
+        for slot in targets:
+            snapshots[slot] = self._by_enemy[slot].record_visibility_gap(
+                missing_ticks, current_tick=current_tick
+            )
+        return MappingProxyType(snapshots)
+
     def observe(
         self,
         seat_view: SeatView,
         *,
         breaches_by_enemy: Mapping[int, tuple[tuple[int, int], ...]] | None = None,
+        events: Sequence[ObservationEvent] = (),
+        missing_ticks: int = 0,
     ) -> Mapping[int, OpponentBeliefSnapshot]:
         """Update beliefs for every enemy present in `seat_view`."""
         if not isinstance(seat_view, SeatView):
@@ -395,7 +629,13 @@ class SeatBeliefTracker:
                 belief = OpponentBelief(self.observer, slot, load_epoch=self._load_epoch)
                 self._by_enemy[slot] = belief
             breaches = () if breaches_by_enemy is None else breaches_by_enemy.get(slot, ())
-            snapshots[slot] = belief.update(seat_view, breach_tiles=breaches)
+            slot_events = tuple(ev for ev in events if ev.enemy_slot == slot)
+            snapshots[slot] = belief.update(
+                seat_view,
+                breach_tiles=breaches,
+                events=slot_events,
+                missing_ticks=missing_ticks,
+            )
         return MappingProxyType(snapshots)
 
     def get(self, enemy_slot: int) -> OpponentBeliefSnapshot | None:

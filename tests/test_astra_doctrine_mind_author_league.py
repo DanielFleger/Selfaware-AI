@@ -31,6 +31,13 @@ from ai.mind.author import (
     compile_author_spec,
     compute_orthogonality_jacobian,
 )
+from ai.mind.beliefs import (
+    POSTURES,
+    ROLE_NAMES,
+    ObservationEvent,
+    SeatBeliefTracker,
+    exposure_log_likelihood,
+)
 from ai.mind.decision import (
     CAMPFIRE_CAPACITY,
     LORD_CRITICAL_HP_FRAC,
@@ -38,7 +45,8 @@ from ai.mind.decision import (
     MindEngine,
 )
 from ai.mind.profile import load_all_personalities, validate_pack
-from ai.observe.seat_view import build_seat_view
+from ai.mind.store import ConceptStore, StaleIdentityError, StoreIdentity
+from ai.observe.seat_view import FairnessGate, build_seat_view
 from tools.league.diversity import StrategyFingerprint
 from tools.league.hillclimb import evaluate_competitive_promotion
 from tools.league.ratings import (
@@ -1117,3 +1125,519 @@ def test_order15_competitive_promotion_gate_enforces_live_provenance_coverage_an
     )
     assert verdict_clone["promoted"] is False
     assert verdict_clone["diversity_ok"] is False
+
+
+# ---------------------------------------------------------------------------
+# Order #13 + Section 12.1: Observation Twins, Polling/Event Invariance & Identity/Reset
+# ---------------------------------------------------------------------------
+
+
+def _make_twin_world_raw(
+    *,
+    tick: int,
+    enemy_gold: int,
+    enemy_goods_val: int,
+    enemy_tax: int,
+    enemy_rations: int,
+    enemy_popularity: int,
+    enemy_walk_target: tuple[int, int],
+    hidden_assassins: int,
+    untriggered_traps: int,
+    revealed_assassin: bool = False,
+    triggered_pit: bool = False,
+) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]], dict[int, tuple[int, int]]]:
+    own_goods = [0] * 24
+    own_goods[facts.EYE_GOODS_INDEX["GOLD"]] = 900
+    own_goods[facts.EYE_GOODS_INDEX["WOOD"]] = 85
+    own_goods[facts.EYE_GOODS_INDEX["STONE"]] = 45
+    own_goods[facts.EYE_GOODS_INDEX["FRUIT"]] = 95
+
+    enemy_goods = [enemy_goods_val] * 24
+    enemy_goods[facts.EYE_GOODS_INDEX["GOLD"]] = enemy_gold
+
+    raw_view = {
+        "tick": tick,
+        "players": [
+            {
+                "slot": 1,
+                "team": 1,
+                "seat_kind": "samurai",
+                "popularity": 8000,
+                "population": 40,
+                "housing": 48,
+                "tax_level": 4,
+                "rations": 2,
+                "goods": own_goods,
+            },
+            {
+                "slot": 2,
+                "team": 2,
+                "seat_kind": "human",
+                "popularity": enemy_popularity,
+                "population": 60 if enemy_gold > 1000 else 18,
+                "housing": 80,
+                "tax_level": enemy_tax,
+                "rations": enemy_rations,
+                "goods": enemy_goods,
+            },
+        ],
+        "units": {f"1:{facts.PEASANT}": 14, f"1:{facts.LORD}": 1, f"2:{facts.LORD}": 1},
+        "buildings": {
+            "1:8": 1,
+            "1:12": 2,
+            "1:19": 1,
+            "1:26": 1,
+            "2:8": 1,
+            "2:32": 4,
+            f"2:{facts.KILLING_PIT}": untriggered_traps,
+            f"2:{facts.PITCH_DITCH}": untriggered_traps,
+        },
+    }
+
+    raw_units: list[dict[str, Any]] = [
+        {"nr": 1, "owner": 1, "type": facts.LORD, "x": 100, "y": 100, "health": 150000},
+        *[
+            {
+                "nr": 10 + i,
+                "owner": 1,
+                "type": facts.SWORDSMAN,
+                "x": 106 + i,
+                "y": 100,
+                "health": 450,
+            }
+            for i in range(6)
+        ],
+        {
+            "nr": 2,
+            "owner": 2,
+            "type": facts.LORD,
+            "x": 280,
+            "y": 280,
+            "health": 150000,
+            "walk_x": enemy_walk_target[0],
+            "walk_y": enemy_walk_target[1],
+            "melee_target": 1 if enemy_gold > 1000 else 0,
+        },
+        {
+            "nr": 30,
+            "owner": 2,
+            "type": facts.ARAB_SWORDSMAN,
+            "x": 132,
+            "y": 108,
+            "health": 420,
+            "walk_x": enemy_walk_target[0],
+            "walk_y": enemy_walk_target[1],
+            "melee_target": 1 if enemy_gold > 1000 else 0,
+            "state": 2,
+        },
+    ]
+
+    # Hidden enemy assassins 35 tiles away (> ASSASSIN_SEEN=20, not fighting)
+    for i in range(hidden_assassins):
+        raw_units.append(
+            {
+                "nr": 500 + i,
+                "owner": 2,
+                "type": facts.ASSASSIN,
+                "x": 146 + (i % 5),
+                "y": 136 + (i // 5),
+                "health": 300,
+                "state": 2,
+            }
+        )
+
+    if revealed_assassin:
+        # Visible enemy assassin right inside our keep perimeter actively fighting!
+        raw_units.append(
+            {
+                "nr": 699,
+                "owner": 2,
+                "type": facts.ASSASSIN,
+                "x": 105,
+                "y": 101,
+                "health": 300,
+                "state": 106,
+            }
+        )
+
+    raw_hazards: list[dict[str, Any]] = [
+        {
+            "x": 190 + i,
+            "y": 190,
+            "kind": "killing_pit" if i % 2 == 0 else "pitch_ditch",
+            "owner": 2,
+            "triggered": False,
+        }
+        for i in range(untriggered_traps)
+    ]
+    if triggered_pit:
+        raw_hazards.append(
+            {"x": 118, "y": 102, "kind": "killing_pit", "owner": 2, "triggered": True}
+        )
+
+    return raw_view, raw_units, raw_hazards, {1: (100, 100), 2: (280, 280)}
+
+
+def test_order13_section12_observation_twins_bit_identical_until_visible_trigger():
+    """Section 12.1 Observation Twins: varying ONLY hidden enemy state yields bit-identical
+    SeatView, beliefs, DecisionBundle & intents; an observed trigger changes ONLY subsequent steps."""
+    gate = FairnessGate("fair_human_strict")
+    pack = load_all_personalities()["sovereign"]
+    engine = MindEngine(pack)
+    state_a = engine.new_state(1, load_epoch=1)
+    state_b = engine.new_state(1, load_epoch=1)
+    belief_a = SeatBeliefTracker(observer=1, load_epoch=1)
+    belief_b = SeatBeliefTracker(observer=1, load_epoch=1)
+
+    for tick in (400, 800, 1200):
+        rv_a, ru_a, hz_a, kp = _make_twin_world_raw(
+            tick=tick,
+            enemy_gold=100,
+            enemy_goods_val=1,
+            enemy_tax=1,
+            enemy_rations=0,
+            enemy_popularity=2500,
+            enemy_walk_target=(10, 10),
+            hidden_assassins=0,
+            untriggered_traps=0,
+        )
+        rv_b, ru_b, hz_b, _ = _make_twin_world_raw(
+            tick=tick,
+            enemy_gold=99_999,
+            enemy_goods_val=5000,
+            enemy_tax=11,
+            enemy_rations=4,
+            enemy_popularity=9900,
+            enemy_walk_target=(100, 100),
+            hidden_assassins=12,
+            untriggered_traps=10,
+        )
+
+        sv_a = gate.filter(
+            rv_a,
+            ru_a,
+            kp,
+            1,
+            load_epoch=1,
+            raw_hazards=hz_a,
+            raw_rng_pointer=11111,
+            raw_computer_intel={2: {"next_wave": 5}},
+        )
+        sv_b = gate.filter(
+            rv_b,
+            ru_b,
+            kp,
+            1,
+            load_epoch=1,
+            raw_hazards=hz_b,
+            raw_rng_pointer=99999,
+            raw_computer_intel={2: {"next_wave": 99}},
+        )
+
+        # Bit-identical L0 SeatView, beliefs, DecisionBundle, and emitted domain intents!
+        assert sv_a == sv_b
+        assert facts.KILLING_PIT not in sv_b.enemies[2].visible_buildings
+        assert facts.PITCH_DITCH not in sv_b.enemies[2].visible_buildings
+        assert sv_b.visible_hazards == ()
+        assert sv_b.rng_pointer is None
+        assert sv_b.computer_ai_intel == {}
+
+        snap_ba = belief_a.observe(sv_a)
+        snap_bb = belief_b.observe(sv_b)
+        assert snap_ba == snap_bb
+
+        bundle_a = engine.evaluate(sv_a, state_a)
+        bundle_b = engine.evaluate(sv_b, state_b)
+        assert bundle_a.signature() == bundle_b.signature()
+        assert state_a.beliefs.all_snapshots() == state_b.beliefs.all_snapshots()
+        assert bundle_a.to_domain_intents(sv_a.to_domain_snapshot()) == bundle_b.to_domain_intents(
+            sv_b.to_domain_snapshot()
+        )
+
+    # Subsequent tick (1400): World B triggers one visible killing pit & reveals a fighting assassin!
+    rv_a2, ru_a2, hz_a2, kp = _make_twin_world_raw(
+        tick=1400,
+        enemy_gold=100,
+        enemy_goods_val=1,
+        enemy_tax=1,
+        enemy_rations=0,
+        enemy_popularity=2500,
+        enemy_walk_target=(10, 10),
+        hidden_assassins=0,
+        untriggered_traps=0,
+        revealed_assassin=False,
+        triggered_pit=False,
+    )
+    rv_b2, ru_b2, hz_b2, _ = _make_twin_world_raw(
+        tick=1400,
+        enemy_gold=99_999,
+        enemy_goods_val=5000,
+        enemy_tax=11,
+        enemy_rations=4,
+        enemy_popularity=9900,
+        enemy_walk_target=(100, 100),
+        hidden_assassins=12,
+        untriggered_traps=10,
+        revealed_assassin=True,
+        triggered_pit=True,
+    )
+    sv_a2 = gate.filter(rv_a2, ru_a2, kp, 1, load_epoch=1, raw_hazards=hz_a2)
+    sv_b2 = gate.filter(rv_b2, ru_b2, kp, 1, load_epoch=1, raw_hazards=hz_b2)
+    assert sv_a2 != sv_b2
+    assert len(sv_b2.visible_hazards) == 1 and sv_b2.visible_hazards[0].triggered is True
+
+    snap_ba2 = belief_a.observe(sv_a2)[2]
+    snap_bb2 = belief_b.observe(sv_b2)[2]
+    assert snap_ba2.remembered_hazards == {}
+    assert snap_bb2.remembered_hazards == {(118, 102): "killing_pit"}
+
+    bundle_a2 = engine.evaluate(sv_a2, state_a)
+    bundle_b2 = engine.evaluate(sv_b2, state_b)
+    assert bundle_a2.signature() != bundle_b2.signature()
+    assert bundle_b2.portfolio_intent.params["home_crisis_preempted"] is True
+    assert bundle_b2.military_intent.action == "emergency_home_defense"
+
+
+def test_order13_polling_cadence_invariance_events_dedup_censoring_and_exposure():
+    """Order #13: 4-tick vs 80-tick invariance (constant, step-change, event stream),
+    duplicate/out-of-order rejection, censored visibility gaps & Poisson exposure log-likelihood."""
+    # 1. Poisson exposure_log_likelihood: zero exposure -> zero negative evidence!
+    assert exposure_log_likelihood(0, 2.5, 0.0) == 0.0
+    assert exposure_log_likelihood(5, 1.5, 0.0) == 0.0
+    assert exposure_log_likelihood(0, 0.5, 10.0) == pytest.approx(-5.0, abs=1e-12)
+    assert exposure_log_likelihood(3, 0.25, 12.0) == pytest.approx(
+        3.0 * math.log(0.25) - 0.25 * 12.0, abs=1e-12
+    )
+
+    def _make_sv_for_regime(tick: int, regime: str, *, load_epoch: int = 1) -> Any:
+        if regime == "eco_boom":
+            b_extra = {f"2:{facts.APPLE_FARM_TYPE}": 8, f"2:{facts.HUT_TYPE}": 6}
+            e_units = [
+                {"nr": 2, "owner": 2, "type": facts.LORD, "x": 280, "y": 280, "health": 150000},
+                {"nr": 20, "owner": 2, "type": facts.ARCHER, "x": 276, "y": 276, "health": 200},
+            ]
+        else:  # siege_mass
+            b_extra = {"2:8": 1}
+            e_units = [
+                {"nr": 2, "owner": 2, "type": facts.LORD, "x": 280, "y": 280, "health": 150000},
+                *[
+                    {
+                        "nr": 30 + i,
+                        "owner": 2,
+                        "type": facts.CATAPULT if i < 3 else facts.SWORDSMAN,
+                        "x": 160 + i,
+                        "y": 160,
+                        "health": 400,
+                    }
+                    for i in range(9)
+                ],
+            ]
+        raw_view = {
+            "tick": tick,
+            "players": [
+                {"slot": 1, "team": 1, "goods": [0] * 24},
+                {"slot": 2, "team": 2, "goods": [0] * 24},
+            ],
+            "units": {f"1:{facts.LORD}": 1, f"2:{facts.LORD}": 1},
+            "buildings": {"1:8": 1, **b_extra},
+        }
+        raw_units = [
+            {"nr": 1, "owner": 1, "type": facts.LORD, "x": 100, "y": 100, "health": 150000},
+            *e_units,
+        ]
+        return build_seat_view(
+            raw_view,
+            raw_units,
+            {1: (100, 100), 2: (280, 280)},
+            1,
+            fairness="fair_human_strict",
+            load_epoch=load_epoch,
+        )
+
+    # 2. Constant state + step transition at t=400 + timestamped one-time event stream (with duplicates!)
+    event_stream = (
+        ObservationEvent(
+            event_id="ev_raid_100",
+            enemy_slot=2,
+            tick=100,
+            posture_likelihoods={"raid": 3.2, "eco_boom": 0.5},
+            weight=1.0,
+            role_delta={"fire_raider": 2.0},
+            note="spotted_raiders",
+        ),
+        ObservationEvent(
+            event_id="ev_siege_260",
+            enemy_slot=2,
+            tick=260,
+            posture_likelihoods={"siege_mass": 2.8, "turtle": 0.6},
+            weight=0.8,
+            role_delta={"siege_breach": 3.0},
+            hazard=(180, 180, "killing_pit"),
+            note="siege_tent_spotted",
+        ),
+        ObservationEvent(
+            event_id="ev_breach_540",
+            enemy_slot=2,
+            tick=540,
+            posture_likelihoods={"siege_mass": 2.4, "rush": 1.3},
+            weight=1.0,
+            breach_tile=(125, 110),
+            note="wall_breach",
+        ),
+    )
+
+    def _run_cadence(step: int) -> Any:
+        tracker = SeatBeliefTracker(observer=1, load_epoch=1)
+        prev_t = 0
+        for tick in range(step, 801, step):
+            regime = "eco_boom" if tick < 400 else "siege_mass"
+            # Deliver events whose timestamp fell in (prev_t, tick], plus duplicate re-delivery of earlier events!
+            due = [ev for ev in event_stream if prev_t < ev.tick <= tick]
+            dups = [ev for ev in event_stream if ev.tick <= prev_t][:1]
+            tracker.observe(_make_sv_for_regime(tick, regime), events=[*due, *dups])
+            prev_t = tick
+        return tracker
+
+    t_fast = _run_cadence(4)
+    t_slow = _run_cadence(80)
+    bf = t_fast.get(2)
+    bs = t_slow.get(2)
+    assert bf is not None and bs is not None
+    assert bf.seen_event_count == 3
+    assert bs.seen_event_count == 3
+    assert bf.remembered_hazards == bs.remembered_hazards == {(180, 180): "killing_pit"}
+    assert bf.remembered_breaches == bs.remembered_breaches == ((125, 110),)
+    for p in POSTURES:
+        assert bf.posture_probs[p] == pytest.approx(bs.posture_probs[p], abs=1e-9), p
+    for r in ROLE_NAMES:
+        assert bf.role_comp[r] == pytest.approx(bs.role_comp[r], abs=1e-9), r
+
+    # 3. Duplicate (tick <= last_tick) and out-of-order frames are dropped cleanly without shifting state!
+    snap_before = t_slow.get(2)
+    assert snap_before is not None
+    t_slow.observe(_make_sv_for_regime(800, "eco_boom"))  # duplicate tick=800
+    t_slow.observe(_make_sv_for_regime(600, "eco_boom"))  # out-of-order tick=600 < 800
+    snap_after = t_slow.get(2)
+    assert snap_after is not None
+    assert snap_after.tick == 800
+    assert snap_after.duplicate_frames_dropped == 1
+    assert snap_after.out_of_order_frames_dropped == 1
+    for p in POSTURES:
+        assert snap_after.posture_probs[p] == pytest.approx(snap_before.posture_probs[p], abs=1e-12)
+    for r in ROLE_NAMES:
+        assert snap_after.role_comp[r] == pytest.approx(snap_before.role_comp[r], abs=1e-12)
+
+    # 4. Visibility gap (`missing_ticks`) acts as censored evidence: widens uncertainty & inflates entropy
+    # without fabricating spawns, deaths, hazards, or events!
+    width_before = (
+        snap_after.eco_estimate.high_gold_per_month - snap_after.eco_estimate.low_gold_per_month
+    )
+    mid_before = snap_after.eco_estimate.mid_gold_per_month
+    entropy_before = snap_after.posture_entropy_bits
+    cov_before = snap_after.eco_estimate.coverage
+
+    gapped = t_slow.record_visibility_gap(1200, enemy_slot=2)[2]
+    width_after = gapped.eco_estimate.high_gold_per_month - gapped.eco_estimate.low_gold_per_month
+    assert gapped.censored_ticks == 1200
+    assert gapped.posture_entropy_bits > entropy_before
+    assert width_after > width_before
+    assert gapped.eco_estimate.mid_gold_per_month == mid_before  # no fabricated deaths or spawns!
+    assert gapped.eco_estimate.coverage < cov_before
+    assert gapped.seen_event_count == 3
+    assert gapped.remembered_hazards == {(180, 180): "killing_pit"}
+
+    # 5. Epoch change resets cleanly (even if tick restarts at 400!)
+    reset_snap = t_slow.observe(_make_sv_for_regime(400, "eco_boom", load_epoch=2))[2]
+    assert reset_snap.load_epoch == 2
+    assert reset_snap.tick == 400
+    assert reset_snap.seen_event_count == 0
+    assert reset_snap.censored_ticks == 0
+    assert reset_snap.duplicate_frames_dropped == 0
+    assert reset_snap.out_of_order_frames_dropped == 0
+    assert reset_snap.remembered_hazards == {}
+    assert reset_snap.remembered_breaches == ()
+
+
+def test_order13_concept_store_session_epoch_identity_guard_and_reset():
+    """Section 12.1 Identity & Reset: identical ticks & unit IDs across sessions/epochs reset
+    ConceptStore cleanly and reject stale/mismatched `(instance, session, epoch, observer)` reads."""
+    id_alpha = StoreIdentity(instance_id=1, session_id="match_alpha", load_epoch=1, observer_slot=1)
+    store = ConceptStore(
+        seat=1,
+        load_epoch=1,
+        instance_id=1,
+        session_id="match_alpha",
+        observer_slot=1,
+    )
+    assert store.identity == id_alpha
+
+    store.register_input("unit_42_hp", kind="PROVEN")
+    store.register_concept(
+        "unit_42_alive",
+        ("unit_42_hp",),
+        lambda deps, _t: (deps["unit_42_hp"].value or 0) > 0,
+        kind="PROVEN",
+    )
+
+    store.set_input("unit_42_hp", 450, tick=400, expected_identity=id_alpha)
+    cv_alpha = store.get("unit_42_alive", current_tick=400, expected_identity=id_alpha)
+    assert cv_alpha.value is True
+    assert cv_alpha.identity == id_alpha
+    assert store.is_current(cv_alpha) is True
+    assert store.compute_count("unit_42_alive") == 1
+
+    # Mismatched identity reads/writes are REJECTED fail-closed!
+    for bad_kwargs in (
+        {"instance_id": 2},
+        {"session_id": "match_beta"},
+        {"load_epoch": 2},
+        {"observer_slot": 3},
+        {"expected_identity": StoreIdentity(1, "match_beta", 1, 1)},
+    ):
+        with pytest.raises(StaleIdentityError):
+            store.get("unit_42_alive", current_tick=400, **bad_kwargs)
+        with pytest.raises(StaleIdentityError):
+            store.set_input("unit_42_hp", 999, tick=400, **bad_kwargs)
+
+    # Same identity -> no-op (no reset, cached value preserved)
+    assert (
+        store.begin_epoch(1, tick=400, instance_id=1, session_id="match_alpha", observer_slot=1)
+        is False
+    )
+    assert store.epoch_resets == 0
+    assert store.is_current(cv_alpha) is True
+
+    # New session with IDENTICAL tick=400, load_epoch=1, and unit_id=42 -> MUST hard-reset cache!
+    assert (
+        store.begin_epoch(1, tick=400, instance_id=1, session_id="match_beta", observer_slot=1)
+        is True
+    )
+    assert store.epoch_resets == 1
+    assert store.identity == StoreIdentity(1, "match_beta", 1, 1)
+    assert store.is_current(cv_alpha) is False
+    with pytest.raises(StaleIdentityError):
+        store.validate_value(cv_alpha)
+
+    # Cached unit_42_hp from match_alpha is GONE -> UNKNOWN provenance in match_beta!
+    missing_hp = store.get("unit_42_hp", current_tick=400, session_id="match_beta")
+    assert missing_hp.value is None
+    assert missing_hp.provenance.kind == "UNKNOWN"
+    assert missing_hp.identity == StoreIdentity(1, "match_beta", 1, 1)
+
+    # Old identity from match_alpha is now rejected fail-closed
+    with pytest.raises(StaleIdentityError):
+        store.get("unit_42_alive", current_tick=400, expected_identity=id_alpha)
+
+    # Changing instance_id OR observer_slot with identical tick/epoch/session ALSO resets cleanly
+    assert (
+        store.begin_epoch(1, tick=400, instance_id=2, session_id="match_beta", observer_slot=1)
+        is True
+    )
+    assert (
+        store.begin_epoch(1, tick=400, instance_id=2, session_id="match_beta", observer_slot=2)
+        is True
+    )
+    assert store.epoch_resets == 3
+    assert store.seat == 2
+    assert store.observer_slot == 2
+    assert store.stats()["identity"] == (2, "match_beta", 1, 2)
