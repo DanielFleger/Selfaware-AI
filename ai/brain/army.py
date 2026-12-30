@@ -512,7 +512,7 @@ def watch_chest(s):
     I had taken the rule before it for one that locks half of her start gold, on an estimate; measured it is the
     numbers above.
     Not measured in the game: whether the time an army takes is always enough."""
-    return watch_need(s)[0] * PRICE[ARAB_SWORDSMAN]
+    return watch_need(s)[0] * s.get("unit_prices", {}).get(ARAB_SWORDSMAN, PRICE[ARAB_SWORDSMAN])
 
 
 def at_hand(s, fire, open_jobs):
@@ -532,12 +532,17 @@ def recruit(s):
     have for a strike - all of them when its men come before the workplaces that are open (strike.py, first)."""
     if not s["buildings"].get(POST_TYPE):
         return None
+    prices = s.get("unit_prices") or {}
     for need in needs(s):
         kind = need["unit_type"]
-        affordable = (s["gold"] - GOLD_RESERVE) // PRICE[kind]
+        unit_price = prices[kind] if kind in prices and prices[kind] is not None else PRICE[kind]
         free = s["idle_peasants"]
         if need["purpose"] == "strike":
             free = max(free, s.get("strike_peasants", free))
+        if unit_price <= 0:
+            affordable = free
+        else:
+            affordable = max(0, (s["gold"] - GOLD_RESERVE) // unit_price)
         number = min(WAVE, need["missing"], affordable, free)
         return (kind, number, need) if number > 0 else None
     return None
@@ -708,14 +713,15 @@ class Council:
         s = dict(s, posted=self.afield())
         # whether everybody is needed at her keep: her strikes wait for that, and for no less (strike.py, _set_off)
         self._beside_lord(s)
-        self.held = s["me"] in s["threats"] and self._lord_in_danger(s)
+        emergency_veto = bool(s.get("mind_emergency_defense"))
+        self.held = emergency_veto or (s["me"] in s["threats"] and self._lord_in_danger(s))
         if len(s.get("enemies", ())) >= 2:
             self.evaluate_ffa(s)
         else:
             self.ffa_ranking = []
             self.ffa_target = None
             self.sandwich = None
-        striking = self._part("strike", self._strike, s)
+        striking = [] if emergency_veto else self._part("strike", self._strike, s)
         out = self.strikes.out
         if out:
             # who is on a strike has nothing to do with what follows: her defence and her guard at home
@@ -753,7 +759,8 @@ class Council:
         on_keep = [nr for nr in on_keep if nr not in self.ring]
         plan.append((on_keep, self._order(s, "guard", "guard", s["home"], "guard_home", s["me"])))
         digging = self._part("moat", self._dig, s)
-        plan += striking + self._part("raid", self._raid, self.without_diggers(s)) + digging
+        raiding = [] if emergency_veto else self._part("raid", self._raid, self.without_diggers(s))
+        plan += striking + raiding + digging
         self.playing = {order["mode"] for units, order in plan if units} or {"guard"}
         self.mode = min(self.playing, key=RANK.index)
         orders, everybody = [], s

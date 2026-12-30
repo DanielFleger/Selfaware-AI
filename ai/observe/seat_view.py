@@ -664,14 +664,33 @@ def build_seat_view(
 
     # Identify other active seats (allies vs enemies); filter out inactive empty slots from eye.lua
     # which always emits all 8 player rows even in 1v1 matches.
-    slots_with_units = {owner for owner, _ in foreign_raw}
-    slots_with_buildings = set()
-    for raw_key, raw_cnt in (raw_view.get("buildings") or {}).items():
-        if int(raw_cnt) > 0 and ":" in str(raw_key):
-            try:
-                slots_with_buildings.add(int(str(raw_key).split(":", 1)[0]))
-            except ValueError:
-                pass
+    # Reuse already-bucketed `buildings_by_owner` (avoids re-parsing raw_view["buildings"] keys)
+    # and derive presence strictly from public/visible evidence (never hidden enemy traps or unseen
+    # assassins/tunnelers).
+    assassin_type = facts.ASSASSIN
+    tunneler_type = facts.TUNNELER
+    visible_unit_slots: set[int] = set()
+    for owner, u in foreign_raw:
+        p_row = players_by_slot.get(owner)
+        is_enemy = (
+            True
+            if p_row is None
+            else not _are_allies(me, my_team, owner, int(p_row.get("team", 0)))
+        )
+        ut = int(u["type"])
+        if (
+            is_enemy
+            and (ut == assassin_type or ut == tunneler_type)
+            and not _unit_visible_to_seat(
+                u,
+                is_enemy=True,
+                own_soldier_tiles=own_soldier_tiles,
+                fairness=profile,
+            )
+        ):
+            continue
+        visible_unit_slots.add(owner)
+
     other_slots = sorted(
         slot for slot in set(keeps.keys()) | set(players_by_slot.keys()) if slot != me
     )
@@ -682,10 +701,22 @@ def build_seat_view(
         if slot not in players_by_slot:
             continue
         p_row = players_by_slot[slot]
+        other_team = int(p_row["team"])
+        is_ally = _are_allies(me, my_team, slot, other_team)
+        b_map = buildings_by_owner.get(slot)
+        if b_map:
+            if is_ally:
+                has_visible_building = any(cnt > 0 for cnt in b_map.values())
+            else:
+                has_visible_building = any(
+                    cnt > 0 and bt not in HIDDEN_TRAP_BUILDING_TYPES for bt, cnt in b_map.items()
+                )
+        else:
+            has_visible_building = False
         has_presence = (
             slot in keeps
-            or slot in slots_with_units
-            or slot in slots_with_buildings
+            or slot in visible_unit_slots
+            or has_visible_building
             or int(p_row.get("population", 0) or 0) > 0
             or int(p_row.get("housing", 0) or 0) > 0
             or int(p_row.get("current_ai", 0) or 0) > 0
@@ -696,8 +727,7 @@ def build_seat_view(
         if not has_presence:
             continue
         slot_kinds[slot] = _infer_seat_kind(p_row, seat_kinds, slot)
-        other_team = int(p_row["team"])
-        if _are_allies(me, my_team, slot, other_team):
+        if is_ally:
             ally_slots.add(slot)
         else:
             enemy_slots.add(slot)
@@ -706,8 +736,6 @@ def build_seat_view(
     foreign_units_list: list[VisibleForeignUnit] = []
     foreign_lord_health: dict[int, int] = {}
     foreign_lord_tile: dict[int, tuple[int, int]] = {}
-    assassin_type = facts.ASSASSIN
-    tunneler_type = facts.TUNNELER
     allow_enemy_lord_hp = profile.allow_enemy_lord_health
     for owner, u in foreign_raw:
         unit_type = int(u["type"])

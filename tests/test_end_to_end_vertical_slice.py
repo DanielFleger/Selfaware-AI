@@ -216,6 +216,10 @@ def _make_player_for_pack(pack_path: Path | None, *, engine_config=None, slot: i
         engine_config=engine_config,
     )
     player.slot = slot
+
+    def _no_ground(_self, _read, _lo, _hi):
+        raise AI_RUN.hands.NoAnswer("wegkarte")
+
     player.hands = type(
         "FakeHands",
         (),
@@ -226,6 +230,7 @@ def _make_player_for_pack(pack_path: Path | None, *, engine_config=None, slot: i
             "sell": lambda _self, ware: True,
             "buy": lambda _self, ware: True,
             "tear_down": lambda _self, nr: True,
+            "ground": _no_ground,
         },
     )()
     return player, sent
@@ -472,13 +477,31 @@ def test_live_match_artifacts_to_competitive_promotion_and_bridge_capability_gat
             tick=1,
             errors=(),
             observed_gold={int(s.slot): int(spec.start_gold) for s in spec.seats},
+            provenance="live",
+            map_name=spec.map_name,
+            seed=spec.seed,
+            ausgleich=getattr(spec, "ausgleich", 3),
+            freeze_learning=getattr(spec, "freeze_learning", True),
         )
 
     bad_tick1 = Tick1AssertionResult(
-        ok=False, tick=1, errors=("gold mismatch",), observed_gold={1: 2000, 2: 5000}
+        ok=False,
+        tick=1,
+        errors=("gold mismatch",),
+        observed_gold={1: 2000, 2: 5000},
+        provenance="live",
     )
 
-    def _terminal_eye(spec, *, cand_wins: bool = True, game_over: object = True):
+    def _terminal_eye(
+        spec,
+        *,
+        cand_wins: bool = True,
+        game_over: object = 1,
+        use_saat_seed: bool = False,
+        provenance: object = "live",
+    ):
+        from tools.league.worker_runner import derive_logik_saat
+
         players = []
         cand_teams = {s.team for s in spec.seats if s.agent_id == "cand_v2"}
         for idx, s in enumerate(spec.seats):
@@ -490,32 +513,51 @@ def test_live_match_artifacts_to_competitive_promotion_and_bridge_capability_gat
                 {
                     "slot": s.slot,
                     "team": s.team,
-                    "alive": is_win,
+                    "alive": 1 if is_win else 0,
                     "lord_hp": 150000 if is_win else 0,
                     "eliminated_tick": 9000 if is_win else 4000 + idx * 100,
                     "score": 10000 if is_win else 1000,
                 }
             )
-        return {
+        seed_val = derive_logik_saat(spec.seed)["partie"] if use_saat_seed else spec.seed
+        out = {
             "tick": 9000,
             "map": spec.map_name,
-            "seed": spec.seed,
+            "seed": seed_val,
             "game_over": game_over,
             "players": players,
         }
+        if provenance is not None:
+            out["provenance"] = provenance
+        return out
 
-    # Bad Tick-1 or missing/non-bool game_over MUST fail closed (never a valid win!)
+    # Bad Tick-1 or nonterminal/malformed game_over MUST fail closed (never a valid win!)
     s0 = schedule[0]
     crashed_t1 = match_outcome_from_live_artifacts(s0, bad_tick1, _terminal_eye(s0, cand_wins=True))
     assert crashed_t1.status == "crash" and crashed_t1.is_live_provenance
     crashed_go = match_outcome_from_live_artifacts(
-        s0, _ok_tick1(s0), _terminal_eye(s0, cand_wins=True, game_over=False)
+        s0, _ok_tick1(s0), _terminal_eye(s0, cand_wins=True, game_over=0)
     )
     assert crashed_go.status == "crash"
     crashed_str_go = match_outcome_from_live_artifacts(
         s0, _ok_tick1(s0), _terminal_eye(s0, cand_wins=True, game_over="false")
     )
-    assert crashed_str_go.status == "crash"
+    assert crashed_str_go.status == "invalid"
+    # Real eye.lua integer game_over=1 AND logik.lua derived saat seed MUST pass!
+    saat_ok = match_outcome_from_live_artifacts(
+        s0, _ok_tick1(s0), _terminal_eye(s0, cand_wins=True, game_over=1, use_saat_seed=True)
+    )
+    assert saat_ok.status == "completed" and saat_ok.is_live_provenance
+
+    # Missing provenance without genuine eye.lua envelope MUST NOT default to "live"
+    unverified = match_outcome_from_live_artifacts(
+        s0,
+        Tick1AssertionResult(
+            ok=True, tick=1, errors=(), observed_gold={s.slot: s0.start_gold for s in s0.seats}
+        ),
+        _terminal_eye(s0, provenance=None),
+    )
+    assert not unverified.is_live_provenance
 
     # Synthetic/simulated provenance MUST NEVER be laundered into "live"
     sim_eye = _terminal_eye(s0, cand_wins=True)
@@ -859,22 +901,38 @@ def test_mind_consecutive_ticks_rewind_match_isolation_and_fairness_r3():
     assert press.total == {}
     assert press.in_vain == {}
 
-    # FAIRNESS.md R3: under fair_human_strict, his_assassins MUST NOT depend on army.FIGHT["assassins"]
+    # FAIRNESS.md R3 (non-vacuous!): populate castles so opponent 4 is a real enemy;
+    # under fair_vs_shc_ai changing fight.json["assassins"][9] 0->40 flips most 0->40,
+    # whereas under fair_human_strict both return most=inf and identical counts!
+    from ai.mind.decision import EngineBridgeConfig
+
     v_r3, s_r3 = _make_recorded_match_state(tick=1500, gold=1400)
+    v_r3["players"][1]["human_entry"] = -1
+    v_r3["players"][1]["ai_type"] = 10  # current_ai(9) + 1 -> hands.seat(p) == "computer"
     v_r3["buildings"][f"4:{army.POST_TYPE}"] = 1
+    f8_cfg = EngineBridgeConfig(enabled=True, fairness_profile="fair_vs_shc_ai")
     p_a, _ = _make_player_for_pack(pack_path, slot=2)
     p_b, _ = _make_player_for_pack(pack_path, slot=2)
-    p_a.had[facts.ASSASSIN] = 10
-    p_b.had[facts.ASSASSIN] = 10
+    p_f8_a, _ = _make_player_for_pack(None, engine_config=f8_cfg, slot=2)
+    p_f8_b, _ = _make_player_for_pack(None, engine_config=f8_cfg, slot=2)
+    for pl in (p_a, p_b, p_f8_a, p_f8_b):
+        pl.castles = {2: (100, 100), 4: (280, 280)}
+        pl.had[facts.ASSASSIN] = 10
     orig_cap = army.FIGHT["assassins"].get(9)
     try:
         army.FIGHT["assassins"][9] = 0
         pic_a = p_a.sight(p_a.enforce_fairness_view(v_r3), p_a.enforce_fairness_seen(s_r3))
         res_a = p_a.his_assassins(v_r3, pic_a)
+        pic_f8_a = p_f8_a.sight(v_r3, s_r3)
+        res_f8_a = p_f8_a.his_assassins(v_r3, pic_f8_a)
         army.FIGHT["assassins"][9] = 40
         pic_b = p_b.sight(p_b.enforce_fairness_view(v_r3), p_b.enforce_fairness_seen(s_r3))
         res_b = p_b.his_assassins(v_r3, pic_b)
-        assert res_a == res_b  # identical regardless of computer AI's AIC assassin cap
+        pic_f8_b = p_f8_b.sight(v_r3, s_r3)
+        res_f8_b = p_f8_b.his_assassins(v_r3, pic_f8_b)
+        assert 4 in res_a and 4 in res_b
+        assert res_a == res_b and res_a[4].most == AI_RUN.math.inf
+        assert res_f8_a[4].most == 0 and res_f8_b[4].most == 40
     finally:
         if orig_cap is None:
             army.FIGHT["assassins"].pop(9, None)
@@ -1050,3 +1108,350 @@ def test_packaging_security_cli_guards_and_verifier_hardening(tmp_path, capsys):
     ).write_text(json.dumps({}), encoding="utf-8")
     ok_miss, errs_miss = check_equal_start_troops(missing_root.parent)
     assert not ok_miss and any("missing or empty startTroops" in e for e in errs_miss)
+
+
+# ---------------------------------------------------------------------------
+# 8. Dual-review hardening probes (Astra 5 P0s + Opus 4 P1s + 8 Astra P1s)
+# ---------------------------------------------------------------------------
+
+
+def test_astra_and_opus_788c621_adversarial_probes(tmp_path):
+    """Adversarial regression suite covering every P0 and P1 found by Astra & Opus on 788c621."""
+    import os
+
+    from ai.hands.hands import Levy, Press, Raised
+    from ai.mind.decision import EngineBridgeConfig
+    from ai.observe.seat_view import build_seat_view
+    from tools.league.worker_runner import derive_logik_saat, verify_tick1_resources
+
+    # 1. Astra P0-2: synthetic-tagged Tick-1 snapshots MUST NEVER pass promotion!
+    sched = generate_1v1_paired_swaps(
+        [("cand_v2", "inc_v1")], gold_tiers=GOLD_TIERS, balances=BALANCES, split="holdout"
+    )
+    s0 = sched[0]
+    syn_t1 = verify_tick1_resources(
+        {
+            "tick": 1,
+            "ausgleich": 3,
+            "freeze_learning": True,
+            "map": s0.map_name,
+            "seed": s0.seed,
+            "synthetic": True,
+            "players": [
+                {"slot": s.slot, "team": s.team, "gold": s0.start_gold, "goods": [0] * 26}
+                for s in s0.seats
+            ],
+        },
+        expected_gold=s0.start_gold,
+        active_slots=[s.slot for s in s0.seats],
+    )
+    assert syn_t1.synthetic is True
+    syn_out = match_outcome_from_live_artifacts(
+        s0,
+        syn_t1,
+        {
+            "tick": 5000,
+            "map": s0.map_name,
+            "seed": derive_logik_saat(s0.seed)["partie"],
+            "game_over": 1,
+            "players": [
+                {
+                    "slot": s.slot,
+                    "team": s.team,
+                    "alive": 1 if i == 0 else 0,
+                    "lord_hp": 100 if i == 0 else 0,
+                }
+                for i, s in enumerate(s0.seats)
+            ],
+        },
+    )
+    assert syn_out.is_simulated_or_synthetic and not syn_out.is_live_provenance
+
+    # 2. Astra P0-3: single tampered map/ausgleich/seat record MUST set schedule_integrity_ok=False (0% tolerance!)
+    full_sched = [
+        *generate_1v1_paired_swaps(
+            [("cand_v2", "inc_v1")], gold_tiers=GOLD_TIERS, balances=BALANCES, split="holdout"
+        ),
+        *generate_2v2_mirrored_blocks(
+            [(("cand_v2", "opp_a"), ("inc_v1", "opp_b"))],
+            gold_tiers=GOLD_TIERS,
+            balances=BALANCES,
+            split="holdout",
+        ),
+        *generate_ffa4_three_order_latin_squares(
+            [("cand_v2", "inc_v1", "opp_a", "opp_b")],
+            gold_tiers=GOLD_TIERS,
+            balances=BALANCES,
+            split="holdout",
+        ),
+    ]
+    live_recs = []
+    for idx, sp in enumerate(full_sched):
+        t1 = Tick1AssertionResult(
+            ok=True,
+            tick=1,
+            errors=(),
+            observed_gold={int(s.slot): int(sp.start_gold) for s in sp.seats},
+            provenance="live",
+        )
+        cand_teams = {s.team for s in sp.seats if s.agent_id == "cand_v2"}
+        eye = {
+            "tick": 8000,
+            "map": sp.map_name if idx != 0 else "TamperedMap",
+            "seed": derive_logik_saat(sp.seed)["partie"],
+            "game_over": 1,
+            "provenance": "live",
+            "players": [
+                {
+                    "slot": s.slot,
+                    "team": s.team,
+                    "alive": 1
+                    if ((s.team in cand_teams) if sp.mode == "2v2" else (s.agent_id == "cand_v2"))
+                    else 0,
+                    "lord_hp": 1000,
+                }
+                for s in sp.seats
+            ],
+        }
+        live_recs.append((sp, t1, eye))
+    _, bad_dec = evaluate_live_promotion_batch(
+        "cand_v2",
+        "inc_v1",
+        live_recs,
+        expected_schedule=full_sched,
+        min_blocks_per_cell=1,
+        n_resamples=30,
+        seed=42,
+    )
+    assert bad_dec["schedule_integrity_ok"] is False
+    assert bad_dec["promoted"] is False
+
+    # Impossible FFA elimination_tick=999999 MUST be rejected as invalid
+    ffa_sp = next(s for s in full_sched if s.mode == "ffa4")
+    bad_elim = match_outcome_from_live_artifacts(
+        ffa_sp,
+        Tick1AssertionResult(
+            ok=True,
+            tick=1,
+            errors=(),
+            observed_gold={s.slot: ffa_sp.start_gold for s in ffa_sp.seats},
+            provenance="live",
+        ),
+        {
+            "tick": 8000,
+            "map": ffa_sp.map_name,
+            "seed": ffa_sp.seed,
+            "game_over": 1,
+            "provenance": "live",
+            "players": [
+                {"slot": s.slot, "team": s.team, "alive": 1 if i == 0 else 0, "lord_hp": 100}
+                for i, s in enumerate(ffa_sp.seats)
+            ],
+        },
+        elimination_ticks={ffa_sp.seats[1].slot: 999999},
+    )
+    assert bad_elim.status == "invalid"
+
+    # 3. Astra P0-4 & Opus P1-B: cold-start refresh_held_seats + post-uninstall stale mtime guard
+    cfg_dir = tmp_path / "ucp" / "villagestudio"
+    cfg_dir.mkdir(parents=True)
+    cfg_file = cfg_dir / "selfaware_engine_config.json"
+    cfg_file.write_text(
+        json.dumps(
+            {
+                "enabled": True,
+                "fairness_profile": "fair_vs_shc_ai",
+                "wits_tier": "standard",
+                "personalities": {
+                    "richard": {
+                        "id": "sovereign",
+                        "pack_path": str(REPO / "ai" / "personalities" / "sovereign" / "ai.json"),
+                    },
+                    "emir": {
+                        "id": "eco_boomer",
+                        "pack_path": str(REPO / "ai" / "personalities" / "eco_boomer" / "ai.json"),
+                    },
+                    "wolf": {},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    old_mtime_ns = os.stat(cfg_file).st_mtime_ns
+    # Post-uninstall stale file (mtime unchanged since before cold launch) MUST be ignored
+    assert AI_RUN.load_bridge_engine_config(str(cfg_dir), prev_mtime_ns=old_mtime_ns) is None
+    # Freshly written config during cold launch (mtime strictly newer) MUST load
+    assert (
+        AI_RUN.load_bridge_engine_config(str(cfg_dir), prev_mtime_ns=old_mtime_ns - 1) is not None
+    )
+
+    # In-place seat file refresh (Windows/POSIX portable via temp fd) updates *:16 -> *:8 *:12 *:16
+    ecfg = load_engine_config(cfg_file)
+    assert ecfg is not None
+    # Empty Wolf entry MUST NOT claim seat ID 4!
+    assert 4 not in ecfg.configured_ai_ids(repo_root=REPO)
+    assert {8, 12}.issubset(ecfg.configured_ai_ids(repo_root=REPO))
+    seats_file = cfg_dir / "seats.txt"
+    fd = os.open(str(seats_file), os.O_RDWR | os.O_CREAT | os.O_TRUNC)
+    try:
+        os.write(fd, b"*:16")
+        AI_RUN.refresh_held_seats([fd], None, (), engine_config=ecfg)
+    finally:
+        os.close(fd)
+    assert seats_file.read_text(encoding="ascii") == "*:8 *:12 *:16"
+
+    # String "false" for enabled MUST raise ValueError
+    str_bool_file = tmp_path / "bad_bool.json"
+    str_bool_file.write_text(json.dumps({"enabled": "false"}), encoding="utf-8")
+    with pytest.raises(ValueError, match="boolean"):
+        load_engine_config(str_bool_file)
+
+    # 4. Astra P0-5 + P1: Emir (retool=True) -> Richard (retool=False) MUST NOT leak retool=True!
+    p_switch, _ = _make_player_for_pack(None, engine_config=ecfg, slot=2)
+    v_em, s_em = _make_recorded_match_state(tick=900, gold=1400)
+    v_em["players"][0]["current_ai"] = 12  # Emir -> eco_boomer (retool_fletchers=True)
+    p_switch.sight(v_em, s_em)
+    assert p_switch.mind_pack.id == "eco_boomer" and p_switch.retool is True
+    v_ri = copy.deepcopy(v_em)
+    v_ri["players"][0]["current_ai"] = 8  # Richard -> sovereign (retool_fletchers=False)
+    p_switch.new_match()
+    p_switch.slot = 2
+    p_switch.sight(v_ri, s_em)
+    assert p_switch.mind_pack.id == "sovereign" and p_switch.retool is False
+
+    # Explicit pack + slot=None MUST NOT raise AttributeError; disabled bridge keeps fairness synced
+    p_auto = AI_RUN.Player(
+        lambda _c: [],
+        AI_RUN.building_table(),
+        lambda _n: "",
+        lambda _m: None,
+        slot=None,
+        profile=REPO / "ai" / "personalities" / "eco_boomer" / "ai.json",
+        engine_config=EngineBridgeConfig(enabled=False),
+    )
+    assert p_auto.mind_engine is not None
+    assert p_auto.fairness_profile == p_auto.mind_engine.fairness.name
+
+    # Rewind sequence 900 -> 940 -> 952 -> 942 -> 100 MUST wipe future beliefs!
+    p_rw, _ = _make_player_for_pack(
+        REPO / "ai" / "personalities" / "assassin_raider" / "ai.json", slot=2
+    )
+    for t in (900, 940, 952, 942, 100):
+        vt, st = _make_recorded_match_state(tick=t, gold=1400)
+        p_rw.sight(vt, st)
+    assert p_rw._mind_last_tick == 100
+    assert all(b.snapshot().tick <= 100 for b in p_rw.mind_state.beliefs._by_enemy.values())
+
+    # 5. Astra P1: Press cross-epoch _booked race & blows reset
+    pr = Press(lambda _cmds: [])
+    old_epoch = pr.epoch
+    pr.blows[2] = {99: 10}
+    dummy_levy = Levy(facts.ASSASSIN, 2, 60, 0, 100, 0, ({}, ""))
+    stale_call = Raised(100, 2, dummy_levy, 500, 5, 2)
+    pr.reset_epoch()
+    assert pr.blows == {}
+    pr._booked(2, stale_call, 120, 380, 3, epoch=old_epoch)
+    assert pr.raised == {} and pr.total == {} and pr.in_vain == {}
+
+    # 6. Astra P1: Packaged author operation_policy.json survives packaging & loads in Player!
+    auth_spec = tmp_path / "raider_custom.json"
+    assert (
+        cli_main(
+            [
+                "author",
+                "new",
+                str(auth_spec),
+                "--name",
+                "Counter Lord",
+                "--fallback",
+                "counter_raid",
+            ]
+        )
+        == 0
+    )
+    pkg_dir = tmp_path / "pkg_out"
+    assert (
+        cli_main(["author", "package", str(auth_spec), "--out", str(pkg_dir), "--slot", "rat"]) == 0
+    )
+    packaged_ai_json = next(pkg_dir.glob("*/resources/ai/*/ai.json"))
+    p_src, _ = _make_player_for_pack(auth_spec, slot=2)
+    p_pkg, _ = _make_player_for_pack(packaged_ai_json, slot=2)
+    assert p_pkg.mind_policy is not None and p_pkg.mind_policy == p_src.mind_policy
+
+    # 7. Opus P1-C & P1-D: Parity / FFA recruiting not starved, emergency_home_defense vetoes strikes!
+    v_par, s_par = _make_recorded_match_state(tick=1500, gold=10000)
+    v_par["units"][f"4:{facts.ARAB_ARCHER}"] = 8
+    for a_i in range(8):
+        s_par["units"]["rows"].append(
+            [600 + a_i, 4, facts.ARAB_ARCHER, 275, 275, 10000, 1, 275, 275, 0]
+        )
+    p_par, sent_par = _make_player_for_pack(
+        REPO / "ai" / "personalities" / "eco_boomer" / "ai.json", slot=2
+    )
+    pic_par = p_par.sight(v_par, s_par)
+    p_par.pictured = pic_par
+    p_par.muster(v_par, pic_par)
+    assert [c for c in sent_par if isinstance(c, tuple) and c[0] == "recruit"], (
+        "Bound personality must still recruit at parity"
+    )
+
+    # Emergency home defense veto inside Council.decide blocks strike orders
+    council = army.Council()
+    strike_called = []
+    council._strike = lambda _s: (
+        strike_called.append(True)
+        or [
+            ([40], {"mode": "strike", "verb": "attack", "target": 2, "because": {"reason": "test"}})
+        ]
+    )
+    pic_em = dict(pic_par, mind_emergency_defense=True)
+    council.decide(pic_em)
+    assert strike_called == []
+
+    # 8. Astra P2: Hidden-only enemy seat (only hidden pit 67 + unseen assassin) MUST NOT appear in SeatView.enemies!
+    v_hid, _ = _make_recorded_match_state(tick=1200, gold=1400)
+    v_hid["players"].append(
+        {
+            "slot": 6,
+            "team": 3,
+            "kind": "empty",
+            "current_ai": 0,
+            "gold": 0,
+            "goods": [0] * 26,
+            "population": 0,
+            "max_population": 0,
+            "housing": 0,
+            "buildings": {str(facts.KILLING_PIT): 4},
+        }
+    )
+    v_hid["buildings"][f"6:{facts.KILLING_PIT}"] = 4
+    sv_hid = build_seat_view(
+        v_hid,
+        [
+            {
+                "nr": 900,
+                "owner": 6,
+                "type": facts.ASSASSIN,
+                "x": 350,
+                "y": 350,
+                "health": 10000,
+                "state": 1,
+            }
+        ],
+        {2: (100, 100), 4: (280, 280)},
+        me=2,
+        fairness="fair_human_strict",
+    )
+    assert 6 not in sv_hid.enemies
+
+    # 9. Astra P2: String-only logik.lua and local-only eye.lua MUST fail check_bridge_capabilities
+    fake_bridge = tmp_path / "str_spoof"
+    (fake_bridge / "ucp" / "villagestudio").mkdir(parents=True)
+    (fake_bridge / "ucp" / "villagestudio" / "logik.lua").write_text(
+        'local s = "cmd.startGold cmd.snap cmd.stance cmd.reloadSiege"\n', encoding="utf-8"
+    )
+    (fake_bridge / "ucp" / "villagestudio" / "eye.lua").write_text(
+        "local game_over = 0\n", encoding="utf-8"
+    )
+    ok_fb, errs_fb = check_bridge_capabilities(fake_bridge)
+    assert not ok_fb and len(errs_fb) >= 5

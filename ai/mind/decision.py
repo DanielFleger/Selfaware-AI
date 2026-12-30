@@ -186,15 +186,36 @@ class EngineBridgeConfig:
     schema_version: str = "selfaware-engine-bridge.v1"
     source_path: str | None = None
 
-    def configured_ai_ids(self) -> frozenset[int]:
-        """Return Stronghold Crusader `current_ai` IDs bound to configured UCP3 personalities."""
+    def configured_ai_ids(self, *, repo_root: Path | None = None) -> frozenset[int]:
+        """Return Stronghold Crusader `current_ai` IDs bound to resolvable, schema-valid UCP3 packs."""
         if not self.enabled or not self.personalities:
             return frozenset()
         ids: set[int] = set()
-        for key in self.personalities:
-            ai_id = AI_ID_BY_CHARACTER_NAME.get(str(key).strip().lower())
-            if ai_id is not None:
-                ids.add(ai_id)
+        for key, entry in self.personalities.items():
+            norm_key = str(key).strip().lower()
+            ai_id = AI_ID_BY_CHARACTER_NAME.get(norm_key)
+            if ai_id is None or not isinstance(entry, Mapping):
+                continue
+            if not (entry.get("pack_path") or entry.get("packPath") or entry.get("id")):
+                continue
+            resolved = self.resolve_personality_pack(norm_key, ai_id=ai_id, repo_root=repo_root)
+            if resolved is None:
+                continue
+            try:
+                raw_pack = json.loads(resolved.read_text(encoding="utf-8"))
+                if not isinstance(raw_pack, Mapping):
+                    continue
+                if raw_pack.get("schema") == "strategy-author.v1":
+                    from ai.mind.author import compile_author_spec
+
+                    compile_author_spec(raw_pack)
+                else:
+                    from ai.mind.profile import validate_pack
+
+                    validate_pack(raw_pack)
+            except Exception:
+                continue
+            ids.add(ai_id)
         return frozenset(ids)
 
     def resolve_personality_pack(
@@ -307,13 +328,22 @@ def _opt_clamped_int(raw: Any, lo: int, hi: int) -> int | None:
     return max(lo, min(hi, val))
 
 
+def _strict_cfg_bool(raw: Mapping[str, Any], key: str, default: bool) -> bool:
+    if key not in raw or raw[key] is None:
+        return default
+    val = raw[key]
+    if not isinstance(val, bool):
+        raise ValueError(f"Engine bridge config '{key}' must be a boolean, got {val!r}")
+    return val
+
+
 def load_engine_config(
     path: str | os.PathLike[str] | None = None,
 ) -> EngineBridgeConfig | None:
     """Load UCP3 `ucp/villagestudio/selfaware_engine_config.json` when present.
 
-    Returns `None` if the bridge config file does not exist. Validates `fairness_profile`
-    and `wits_tier` against the canonical profiles when enabled.
+    Returns `None` if the bridge config file does not exist. Validates `fairness_profile`,
+    `wits_tier`, and strict boolean flags when enabled.
     """
     if path is not None:
         cfg_path = Path(path)
@@ -327,7 +357,7 @@ def load_engine_config(
     if not isinstance(raw, Mapping):
         raise ValueError(f"Engine bridge config at {cfg_path} must be a JSON object")
 
-    enabled = bool(raw.get("enabled", True))
+    enabled = _strict_cfg_bool(raw, "enabled", True)
     if not enabled:
         return EngineBridgeConfig(
             enabled=False,
@@ -337,12 +367,18 @@ def load_engine_config(
 
     fairness_name = raw.get("fairness_profile")
     if fairness_name is not None:
-        fairness_name = str(fairness_name)
+        if not isinstance(fairness_name, str):
+            raise ValueError(
+                f"Engine bridge config 'fairness_profile' must be a string, got {fairness_name!r}"
+            )
         get_fairness_profile(fairness_name)
 
     wits_tier = raw.get("wits_tier")
     if wits_tier is not None:
-        wits_tier = str(wits_tier)
+        if not isinstance(wits_tier, str):
+            raise ValueError(
+                f"Engine bridge config 'wits_tier' must be a string, got {wits_tier!r}"
+            )
         get_wits_profile(wits_tier)
 
     raw_scale = raw.get("counter_adaptation_scale")
@@ -384,10 +420,10 @@ def load_engine_config(
         lookahead_depth=_opt_clamped_int(raw.get("lookahead_depth"), 1, 4),
         multitask_squad_cap=_opt_clamped_int(raw.get("multitask_squad_cap"), 1, 16),
         counter_adaptation_scale=scale,
-        telemetry_enabled=bool(raw.get("telemetry_enabled", True)),
-        decision_trace=bool(raw.get("decision_trace", False)),
+        telemetry_enabled=_strict_cfg_bool(raw, "telemetry_enabled", True),
+        decision_trace=_strict_cfg_bool(raw, "decision_trace", False),
         snapshot_interval_ticks=_opt_clamped_int(raw.get("snapshot_interval_ticks"), 1, 800),
-        balance_auto_probe=bool(raw.get("balance_auto_probe", True)),
+        balance_auto_probe=_strict_cfg_bool(raw, "balance_auto_probe", True),
         personalities=MappingProxyType(parsed_personalities),
         schema_version=str(raw.get("schema_version", "selfaware-engine-bridge.v1")),
         source_path=str(cfg_path),
@@ -1164,7 +1200,14 @@ class MindEngine:
         lord_hp = seat_view.own_lord.health if seat_view.own_lord is not None else ctx.lord_max_hp
         lord_hp_frac = lord_hp / float(max(1, ctx.lord_max_hp))
 
-        l0_win_prob = (own_combat_hp + 300.0) / float(own_combat_hp + enemy_combat_hp + 600.0)
+        # Evaluate offensive win probability against the single target enemy (average enemy army
+        # in multi-enemy FFA/2v2) rather than summing all FFA opponents simultaneously.
+        target_enemy_hp = (
+            float(enemy_combat_hp) / float(len(enemy_slots))
+            if len(enemy_slots) >= 2
+            else float(enemy_combat_hp)
+        )
+        l0_win_prob = (own_combat_hp + 300.0) / float(own_combat_hp + target_enemy_hp + 600.0)
         if eff_f8:
             # F8 computer-AI wave timing advantage strictly against eligible shc_ai seats
             l0_win_prob = min(0.95, l0_win_prob + 0.04)

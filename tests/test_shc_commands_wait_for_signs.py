@@ -602,19 +602,20 @@ def uses_of_the_tool(root):
             tree = ast.parse(source)
         except SyntaxError:
             continue
-        imports = any(
-            isinstance(node, ast.ImportFrom)
-            and node.module == "selfaware.game.ucp"
-            and any(alias.name == "shc" and alias.asname in (None, "shc") for alias in node.names)
+        aliases = {
+            alias.asname or alias.name
             for node in ast.walk(tree)
-        )
-        if imports:
+            if isinstance(node, ast.ImportFrom) and node.module == "selfaware.game.ucp"
+            for alias in node.names
+            if alias.name == "shc"
+        }
+        if aliases:
             found += [
                 (path.relative_to(REPO).as_posix(), node.lineno, node.attr)
                 for node in ast.walk(tree)
                 if isinstance(node, ast.Attribute)
                 and isinstance(node.value, ast.Name)
-                and node.value.id == "shc"
+                and node.value.id in aliases
             ]
     return found
 

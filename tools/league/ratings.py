@@ -1057,8 +1057,21 @@ def _spec_expected_teams(spec: Any) -> tuple[tuple[str, ...], ...] | None:
     return tuple(tuple(by_team[tid]) for tid in team_order)
 
 
+def _spec_seat_signature(spec: Any) -> tuple[tuple[int, int, int, str], ...] | None:
+    """Canonical corner-sorted `(slot, corner, team, agent_id)` seat signature for a `MatchSpec`."""
+    seats = getattr(spec, "seats", None)
+    if not seats:
+        return None
+    ordered = sorted(seats, key=lambda s: int(getattr(s, "corner", s.slot)))
+    return tuple(
+        (int(s.slot), int(getattr(s, "corner", s.slot)), int(s.team), str(s.agent_id))
+        for s in ordered
+    )
+
+
 def _outcome_matches_spec(outcome: MatchOutcome, spec: Any) -> bool:
-    """Verify full scheduled identity (split, mode, balance, gold, map, blocks, exact seat/team order)."""
+    """Verify full scheduled identity (split, mode, balance, gold, map, blocks, exact seat/team order,
+    and recorded seed/ausgleich/freeze_learning/seat_signature metadata)."""
     spec_pid = (
         getattr(spec, "effective_parent_block_id", None)
         or getattr(spec, "parent_block_id", "")
@@ -1079,6 +1092,21 @@ def _outcome_matches_spec(outcome: MatchOutcome, spec: Any) -> bool:
     exp_teams = _spec_expected_teams(spec)
     if exp_teams is not None and outcome.teams != exp_teams:
         return False
+    meta = outcome.metadata
+    if "ausgleich" in meta and meta["ausgleich"] is not None:
+        exp_aus = getattr(spec, "ausgleich", 3)
+        if isinstance(meta["ausgleich"], bool) or int(meta["ausgleich"]) != int(exp_aus):
+            return False
+    if "freeze_learning" in meta and meta["freeze_learning"] is not None:
+        exp_frz = bool(getattr(spec, "freeze_learning", True))
+        if meta["freeze_learning"] is not exp_frz:
+            return False
+    if "seat_signature" in meta and meta["seat_signature"] is not None:
+        exp_sig = _spec_seat_signature(spec)
+        if exp_sig is not None:
+            got_sig = tuple(tuple(row) for row in meta["seat_signature"])
+            if got_sig != exp_sig:
+                return False
     return True
 
 
@@ -1364,6 +1392,12 @@ def filter_complete_parent_blocks_detailed(
             ):
                 corrupted += 1
                 continue
+
+        # Integrity failures (`status == "invalid"`) are NEVER tolerated as runtime crashes:
+        # they unconditionally increment `corrupted` and fail `schedule_integrity_ok`.
+        if any(o.status == "invalid" for o in items):
+            corrupted += 1
+            continue
 
         if not all(o.is_scoreable for o in items):
             crash_excluded += 1

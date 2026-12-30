@@ -1404,10 +1404,16 @@ class Press:
         self.held.clear()
         self.stays.clear()
         self.weaves.clear()
+        self.turned.clear()
+        self.anew.clear()
+        self.astray.clear()
+        self.kinds.clear()
         self.levies.clear()
         self.calls.clear()
         self.heard.clear()
         self.at_work.clear()
+        self.blows.clear()
+        self.again.clear()
         with self.books:
             self.raised.clear()
             self.total.clear()
@@ -1720,6 +1726,7 @@ class Press:
         gold for more, only peasants (belege/2026-12-26_raubzug/was_das_anwerben_bremst.txt)."""
         self.counted = tick
         with self._state:
+            epoch = self.epoch
             levies = {place: levy for place, levy in self.levies.items() if levy}
             has_calls = bool(self.calls)
             places = sorted({*levies} | {*self.calls})
@@ -1745,12 +1752,13 @@ class Press:
                         break
                     with self.books:
                         raised_so_far = self.total.get(place, 0)
+                        vain_state = self.in_vain.get(place)
                     missing = levy.number - (raised_so_far - levy.after)
                     if (
                         missing > 0
                         and fire > levy.leaves
                         and gold >= levy.keeps + max(1, levy.price)
-                        and self.in_vain.get(place) != (gold, fire)
+                        and vain_state != (gold, fire)
                     ):
                         need_peek = True
                         break
@@ -1771,6 +1779,8 @@ class Press:
         for place in places:
             fire, gold = (read[PLACES + place * PLACE_SIZE + field] for field in (AT_FIRE, GOLD))
             with self._state:
+                if self.epoch != epoch:
+                    return
                 call = self.calls.get(place)
                 if call and not (0 <= now - call.tick < WORKED_OFF):
                     done_call = self.calls.pop(place)
@@ -1780,39 +1790,49 @@ class Press:
             if waiting_call:
                 continue
             if done_call is not None:
-                self._booked(place, done_call, now, gold, fire)
+                self._booked(place, done_call, now, gold, fire, epoch=epoch)
             with self._state:
+                if self.epoch != epoch:
+                    return
                 levy = self.levies.get(place)
-            if not levy or self.in_vain.get(place) == (gold, fire):
-                continue
-            with self.books:
-                raised_so_far = self.total.get(place, 0)
-            missing = levy.number - (raised_so_far - levy.after)
-            number = min(
-                AT_ONCE, missing, fire - levy.leaves, (gold - levy.keeps) // max(1, levy.price)
-            )
-            if number > 0:
-                with self._state:
+                with self.books:
+                    if not levy or self.in_vain.get(place) == (gold, fire):
+                        continue
+                    raised_so_far = self.total.get(place, 0)
+                missing = levy.number - (raised_so_far - levy.after)
+                number = min(
+                    AT_ONCE,
+                    missing,
+                    fire - levy.leaves,
+                    (gold - levy.keeps) // max(1, levy.price),
+                )
+                if number > 0:
                     self.calls[place] = Raised(now, number, levy, gold, fire, missing)
-                order = {"player": place, "werbe": {"typ": levy.kind, "gebaeude": 0}}
-                orders += [dict(order) for _ in range(number)]
+                    order = {"player": place, "werbe": {"typ": levy.kind, "gebaeude": 0}}
+                    orders += [dict(order) for _ in range(number)]
         if orders:
+            with self._state:
+                if self.epoch != epoch:
+                    return
             lines = self.send(orders)
             if any(UNSTAMPED in line for line in lines):
                 raise NotStamped(" ".join(lines))
 
-    def _booked(self, place, call, now, gold, fire):
+    def _booked(self, place, call, now, gold, fire, *, epoch=None):
         """What the game has taken of this order, from her gold and from the peasants gone from her fire, whichever says more. After a
-        load of an earlier match nobody can tell."""
+        load of an earlier match nobody can tell. Validates `epoch` atomically under `_state -> books`."""
         paid = round((call.gold - gold) / max(1, call.levy.price))
         taken = min(call.number, max(0, paid, call.fire - fire)) if now >= call.tick else 0
-        self.in_vain.pop(place, None)
-        if not taken:
-            self.in_vain[place] = gold, fire
-            return
-        with self.books:
-            self.raised.setdefault(place, []).append(call._replace(number=taken))
-            self.total[place] = self.total.get(place, 0) + taken
+        with self._state:
+            if epoch is not None and self.epoch != epoch:
+                return
+            with self.books:
+                self.in_vain.pop(place, None)
+                if not taken:
+                    self.in_vain[place] = gold, fire
+                    return
+                self.raised.setdefault(place, []).append(call._replace(number=taken))
+                self.total[place] = self.total.get(place, 0) + taken
 
     def lead_out(self, tick):
         """Whoever leaves under fire is sent to the tile of his next turn as soon as he is one tile before this one: the game reads a new

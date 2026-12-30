@@ -107,14 +107,25 @@ class InstallReport:
 
 _LUA_BLOCK_COMMENT_RE = re.compile(r"--\[(=*)\[.*?\]\1\]", re.DOTALL)
 _LUA_LINE_COMMENT_RE = re.compile(r"--[^\n]*")
+_LUA_STRING_RE = re.compile(
+    r'\[(=*)\[.*?\]\1\]|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',
+    re.DOTALL,
+)
 
 
 def _strip_lua_comments(src: str) -> str:
     return _LUA_LINE_COMMENT_RE.sub("", _LUA_BLOCK_COMMENT_RE.sub("", src))
 
 
+def _strip_lua_comments_and_strings(src: str) -> str:
+    no_comments = _strip_lua_comments(src)
+    return _LUA_STRING_RE.sub('""', no_comments)
+
+
 def check_bridge_capabilities(install_dir: Path | str) -> tuple[bool, tuple[str, ...]]:
-    """Verify the installed `logik.lua` and `eye.lua` contain executable PR #7 handlers (comments stripped)."""
+    """Verify the installed `logik.lua` and `eye.lua` contain executable PR #7 handlers
+    (stripping comments and string literals for `logik.lua`, and verifying serialized JSON
+    format + output for `eye.lua`)."""
     root = Path(install_dir)
     vs_dir = root / "ucp" / "villagestudio"
     errors: list[str] = []
@@ -123,26 +134,57 @@ def check_bridge_capabilities(install_dir: Path | str) -> tuple[bool, tuple[str,
     if not logik_path.is_file():
         errors.append(f"Missing bridge script: {logik_path}")
     else:
-        logik_code = _strip_lua_comments(logik_path.read_text(encoding="utf-8", errors="replace"))
+        raw_logik = logik_path.read_text(encoding="utf-8", errors="replace")
+        logik_code = _strip_lua_comments_and_strings(raw_logik)
         for cap in REQUIRED_LOGIK_CAPABILITIES:
-            pat = re.compile(
-                rf'(?:\b[A-Za-z_][A-Za-z0-9_]*\.\s*{re.escape(cap)}\b|\["{re.escape(cap)}"\]|\[\'{re.escape(cap)}\'\])'
-            )
+            # Must appear as an actual code branch/field check on a table (not inside comments/strings)
+            pat = re.compile(rf"\b[A-Za-z_][A-Za-z0-9_]*\.\s*{re.escape(cap)}\b")
             if not pat.search(logik_code):
                 errors.append(f"Outdated bridge logik.lua missing executable handler '{cap}'")
     if not eye_path.is_file():
         errors.append(f"Missing bridge eye script: {eye_path}")
     else:
-        eye_code = _strip_lua_comments(eye_path.read_text(encoding="utf-8", errors="replace"))
+        eye_no_comments = _strip_lua_comments(
+            eye_path.read_text(encoding="utf-8", errors="replace")
+        )
         for cap in REQUIRED_EYE_CAPABILITIES:
-            pat = re.compile(rf'(?:["\']{re.escape(cap)}["\']\s*:|\b{re.escape(cap)}\s*=)')
-            if not pat.search(eye_code):
+            # Must appear as an actual serialized JSON key `"game_over":` (not just a dead local variable)
+            pat = re.compile(rf'["\']{re.escape(cap)}["\']\s*:')
+            if not pat.search(eye_no_comments):
                 errors.append(f"Outdated bridge eye.lua missing serialized field '{cap}'")
     return (not errors, tuple(errors))
 
 
+def _declares_aiswapper_troops(cfg_doc: Any) -> list[str]:
+    """Return declared `aiSwapper` `startTroops` root paths from a parsed `config.yml`, if any."""
+    if not isinstance(cfg_doc, Mapping):
+        return []
+    ai_map = (
+        cfg_doc.get("config-sparse", {})
+        .get("modules", {})
+        .get("aiSwapper", {})
+        .get("config", {})
+        .get("ai", {})
+    )
+    if not isinstance(ai_map, Mapping):
+        return []
+    roots: list[str] = []
+    for entry in ai_map.values():
+        if not isinstance(entry, Mapping):
+            continue
+        st = entry.get("startTroops")
+        if not isinstance(st, Mapping):
+            continue
+        contents = st.get("contents") if isinstance(st.get("contents"), Mapping) else st
+        sv = contents.get("suggested-value", contents.get("value"))
+        if isinstance(sv, Mapping) and sv.get("active", True):
+            roots.append(str(sv.get("root", "")))
+    return roots
+
+
 def check_equal_start_troops(ucp_dir: Path | str) -> tuple[bool, tuple[str, ...]]:
-    """Verify all installed `Selfaware-AI-*` personality plugins (dirs & zips) define identical `startTroops`."""
+    """Verify all installed personality plugins (dirs & zips, discovered by metadata OR `Selfaware-AI-*`
+    naming) declare valid `character.json` resources with identical `startTroops`."""
     plugins_dir = Path(ucp_dir) / "plugins"
     if not plugins_dir.is_dir():
         return True, ()
@@ -150,13 +192,23 @@ def check_equal_start_troops(ucp_dir: Path | str) -> tuple[bool, tuple[str, ...]
     errors: list[str] = []
 
     for item in sorted(plugins_dir.iterdir()):
-        if not item.name.startswith("Selfaware-AI-"):
-            continue
         if item.is_dir():
+            cfg_path = item / "config.yml"
+            declared_roots: list[str] = []
+            if cfg_path.is_file():
+                try:
+                    declared_roots = _declares_aiswapper_troops(
+                        parse_yaml(cfg_path.read_text(encoding="utf-8"))
+                    )
+                except Exception as exc:
+                    errors.append(f"{item.name}: failed parsing config.yml: {exc}")
             ai_root = item / "resources" / "ai"
-            if not ai_root.is_dir():
+            is_personality = bool(declared_roots) or (
+                item.name.startswith("Selfaware-AI-") and ai_root.is_dir()
+            )
+            if not is_personality:
                 continue
-            char_files = sorted(ai_root.glob("*/character.json"))
+            char_files = sorted(ai_root.glob("*/character.json")) if ai_root.is_dir() else []
             if not char_files:
                 errors.append(f"{item.name}: missing resources/ai/*/character.json")
                 continue
@@ -175,16 +227,31 @@ def check_equal_start_troops(ucp_dir: Path | str) -> tuple[bool, tuple[str, ...]
         elif item.is_file() and item.suffix.lower() == ".zip":
             try:
                 with zipfile.ZipFile(item, "r") as zf:
+                    names = zf.namelist()
+                    declared_roots = []
+                    cfg_members = [m for m in names if m.replace("\\", "/").endswith("config.yml")]
+                    for cm in cfg_members:
+                        try:
+                            declared_roots.extend(
+                                _declares_aiswapper_troops(parse_yaml(zf.read(cm).decode("utf-8")))
+                            )
+                        except Exception as exc:
+                            errors.append(f"{item.name}:{cm}: failed parsing config.yml: {exc}")
                     members = sorted(
                         m
-                        for m in zf.namelist()
+                        for m in names
                         if "/resources/ai/" in ("/" + m.replace("\\", "/"))
                         and m.replace("\\", "/").endswith("/character.json")
                     )
                     has_ai_dir = any(
-                        "/resources/ai/" in ("/" + m.replace("\\", "/")) for m in zf.namelist()
+                        "/resources/ai/" in ("/" + m.replace("\\", "/")) for m in names
                     )
-                    if has_ai_dir and not members:
+                    is_personality = bool(declared_roots) or (
+                        item.name.startswith("Selfaware-AI-") and has_ai_dir
+                    )
+                    if not is_personality:
+                        continue
+                    if not members:
                         errors.append(f"{item.name}: missing resources/ai/*/character.json")
                     for member in members:
                         label = f"{item.name}:{member}"

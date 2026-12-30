@@ -59,7 +59,10 @@ def bare_values(source):
         if isinstance(node, ast.Call):
             f = node.func
             name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")
-            if name in PAUSE_NAMES and node.args and is_number(node.args[0]):
+            kw_vals = [kw.value for kw in node.keywords]
+            if name in PAUSE_NAMES and (
+                (node.args and is_number(node.args[0])) or any(is_number(v) for v in kw_vals)
+            ):
                 found.append((node.lineno, "pause"))
             elif name in CHANNEL_NAMES and any(
                 is_number(a, decimal_only=True) for a in node.args[1:]

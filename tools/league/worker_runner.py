@@ -485,6 +485,69 @@ class Tick1AssertionResult:
     tick: int
     errors: tuple[str, ...]
     observed_gold: Mapping[int, int] = field(default_factory=dict)
+    provenance: str | None = None
+    simulated: bool = False
+    synthetic: bool = False
+    map_name: str | None = None
+    seed: int | None = None
+    ausgleich: int | None = None
+    freeze_learning: bool | None = None
+
+
+def _is_strict_int(val: Any) -> bool:
+    return isinstance(val, int) and not isinstance(val, bool)
+
+
+def _extract_provenance_flags(payload: Mapping[str, Any]) -> tuple[str | None, bool, bool, bool]:
+    """Return `(normalized_provenance, is_simulated, is_synthetic, malformed)` from a snapshot."""
+    raw_prov = payload.get("provenance")
+    malformed = False
+    prov_norm: str | None = None
+    if raw_prov is not None:
+        if not isinstance(raw_prov, str) or not raw_prov.strip():
+            malformed = True
+        else:
+            prov_norm = raw_prov.strip().lower()
+    is_sim = _is_truthy_flag(payload.get("simulated")) or prov_norm == "simulated"
+    is_syn = _is_truthy_flag(payload.get("synthetic")) or prov_norm == "synthetic"
+    return prov_norm, is_sim, is_syn, malformed
+
+
+def normalize_eye_game_over(raw: Any) -> bool | None:
+    """Normalize Stronghold Crusader `eye.lua` `game_over` field (`0`/`1` int or strict bool).
+
+    Returns `True` for finished (`True` or integer `1`), `False` for in-progress (`False` or
+    integer `0`), and `None` for any invalid/non-boolean representation (e.g. strings, floats, 2).
+    """
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, int) and raw in (0, 1):
+        return raw == 1
+    return None
+
+
+def seed_matches_spec(observed_seed: Any, spec_seed: int) -> bool:
+    """Correlate an observed `eye.lua` seed with a scheduled `MatchSpec.seed`.
+
+    Accepts either direct `int(spec_seed)` or the deterministic `derive_logik_saat(spec_seed)['partie']`
+    value written to `0x01A279C4` by `bridge/villagestudio/logik.lua:4557`.
+    """
+    if not _is_strict_int(observed_seed):
+        return False
+    want_raw = int(spec_seed)
+    want_saat = int(derive_logik_saat(want_raw)["partie"])
+    return int(observed_seed) in (want_raw, want_saat)
+
+
+def _has_live_eye_envelope(payload: Mapping[str, Any]) -> bool:
+    """True when `payload` carries the genuine `ai/eye/eye.lua` snapshot envelope (`cost`, `view`, `seats_kept`)."""
+    cost = payload.get("cost")
+    return (
+        isinstance(cost, Mapping)
+        and _is_strict_int(cost.get("n"))
+        and _is_strict_int(payload.get("view"))
+        and _is_strict_int(payload.get("seats_kept"))
+    )
 
 
 def derive_logik_saat(seed: int) -> dict[str, int]:
@@ -514,24 +577,43 @@ def _normalize_map_name(name: str) -> str:
     return _strip_map_suffix(name).lower()
 
 
-def _extract_slot_gold(player_row: Mapping[str, Any]) -> int:
+def _extract_slot_gold(player_row: Mapping[str, Any]) -> tuple[int | None, str | None]:
+    """Strictly extract integer gold (rejecting bools, floats, strings, and malformed structures)."""
     if "gold" in player_row and player_row["gold"] is not None:
-        return int(player_row["gold"])
+        raw = player_row["gold"]
+        if not _is_strict_int(raw):
+            return None, f"non-integer gold={raw!r}"
+        return int(raw), None
     raw_goods = player_row.get("goods")
     if isinstance(raw_goods, (list, tuple)) and len(raw_goods) > EYE_GOLD_GOODS_INDEX:
-        return int(raw_goods[EYE_GOLD_GOODS_INDEX])
-    return -1
+        raw = raw_goods[EYE_GOLD_GOODS_INDEX]
+        if not _is_strict_int(raw):
+            return None, f"non-integer goods[gold]={raw!r}"
+        return int(raw), None
+    return None, "missing gold"
 
 
-def _normalize_slot_goods(player_row: Mapping[str, Any]) -> dict[str, int] | None:
+def _normalize_slot_goods(
+    player_row: Mapping[str, Any],
+) -> tuple[dict[str, int] | None, str | None]:
     if "goods" not in player_row or player_row["goods"] is None:
-        return None
+        return None, None
     raw_goods = player_row["goods"]
     if isinstance(raw_goods, Mapping):
-        return {str(k): int(v) for k, v in sorted(raw_goods.items(), key=lambda kv: str(kv[0]))}
+        out: dict[str, int] = {}
+        for k, v in sorted(raw_goods.items(), key=lambda kv: str(kv[0])):
+            if not _is_strict_int(v):
+                return None, f"non-integer goods[{k!r}]={v!r}"
+            out[str(k)] = int(v)
+        return out, None
     if isinstance(raw_goods, (list, tuple)):
-        return {str(i): int(v) for i, v in enumerate(raw_goods)}
-    return None
+        out = {}
+        for i, v in enumerate(raw_goods):
+            if not _is_strict_int(v):
+                return None, f"non-integer goods[{i}]={v!r}"
+            out[str(i)] = int(v)
+        return out, None
+    return None, f"malformed goods container: {type(raw_goods).__name__}"
 
 
 def _resolve_slot_expectations(
@@ -568,19 +650,40 @@ def verify_tick1_resources(
     `ausgleich == 3`, frozen learning, and (when provided) matching teams, AI types,
     map name, and balance mode."""
     errors: list[str] = []
-    tick = int(tick1_snapshot.get("tick", -1))
-    if tick < 1 or tick > 20:
-        errors.append(f"Expected Tick-1 snapshot (tick in 1..20), got tick={tick}")
+    prov_norm, is_sim, is_syn, prov_malformed = _extract_provenance_flags(tick1_snapshot)
+    if prov_malformed:
+        errors.append(
+            f"Tick-1 snapshot has malformed provenance: {tick1_snapshot.get('provenance')!r}"
+        )
+    if prov_norm is None and not is_sim and not is_syn and _has_live_eye_envelope(tick1_snapshot):
+        prov_norm = "live"
 
+    raw_tick = tick1_snapshot.get("tick")
+    if not _is_strict_int(raw_tick):
+        errors.append(f"Expected strict integer Tick-1 tick in 1..20, got {raw_tick!r}")
+        tick = -1
+    else:
+        tick = int(raw_tick)
+        if tick < 1 or tick > 20:
+            errors.append(f"Expected Tick-1 snapshot (tick in 1..20), got tick={tick}")
+
+    obs_ausgleich: int | None = None
     if "ausgleich" not in tick1_snapshot or tick1_snapshot["ausgleich"] is None:
         errors.append(
             f"Tick-1 snapshot missing required 'ausgleich' field (expected {expected_ausgleich} == noAdvantage)"
         )
-    elif int(tick1_snapshot["ausgleich"]) != int(expected_ausgleich):
-        errors.append(
-            f"Tick-1 ausgleich={tick1_snapshot['ausgleich']} != expected {expected_ausgleich} (noAdvantage)"
-        )
+    elif not _is_strict_int(tick1_snapshot["ausgleich"]):
+        errors.append(f"Tick-1 ausgleich must be strict int, got {tick1_snapshot['ausgleich']!r}")
+    else:
+        obs_ausgleich = int(tick1_snapshot["ausgleich"])
+        if obs_ausgleich != int(expected_ausgleich):
+            errors.append(
+                f"Tick-1 ausgleich={obs_ausgleich} != expected {expected_ausgleich} (noAdvantage)"
+            )
 
+    obs_freeze: bool | None = None
+    if "freeze_learning" in tick1_snapshot and isinstance(tick1_snapshot["freeze_learning"], bool):
+        obs_freeze = tick1_snapshot["freeze_learning"]
     if require_frozen_learning:
         if "freeze_learning" not in tick1_snapshot or tick1_snapshot["freeze_learning"] is None:
             errors.append(
@@ -591,32 +694,63 @@ def verify_tick1_resources(
                 "Learning is NOT frozen during league evaluation (freeze_learning != True)"
             )
 
+    obs_map_raw = tick1_snapshot.get("map")
+    if obs_map_raw is None:
+        obs_map_raw = tick1_snapshot.get("karte")
+    obs_map = (
+        str(obs_map_raw).strip() if isinstance(obs_map_raw, str) and obs_map_raw.strip() else None
+    )
     if expected_map is not None:
-        obs_map = tick1_snapshot.get("map")
         if obs_map is None:
-            obs_map = tick1_snapshot.get("karte")
-        if obs_map is None or not str(obs_map).strip():
             errors.append(
                 f"Tick-1 snapshot missing required 'map' field (expected {expected_map!r})"
             )
-        elif _normalize_map_name(str(obs_map)) != _normalize_map_name(expected_map):
+        elif _normalize_map_name(obs_map) != _normalize_map_name(expected_map):
             errors.append(f"Tick-1 map={obs_map!r} != expected {expected_map!r}")
+
+    obs_seed_raw = tick1_snapshot.get("seed")
+    obs_seed = int(obs_seed_raw) if _is_strict_int(obs_seed_raw) else None
 
     if expected_balance_mode is not None:
         obs_bal = tick1_snapshot.get("balance_mode")
-        if obs_bal is None or not str(obs_bal).strip():
+        if obs_bal is None or not isinstance(obs_bal, str) or not obs_bal.strip():
             errors.append(
                 f"Tick-1 snapshot missing required 'balance_mode' field "
                 f"(expected {expected_balance_mode!r})"
             )
-        elif str(obs_bal).strip().lower() != str(expected_balance_mode).strip().lower():
+        elif obs_bal.strip().lower() != str(expected_balance_mode).strip().lower():
             errors.append(f"Tick-1 balance_mode={obs_bal!r} != expected {expected_balance_mode!r}")
 
     players = tick1_snapshot.get("players") or {}
+    by_slot: dict[int, Mapping[str, Any]] = {}
     if isinstance(players, list):
-        by_slot = {int(p["slot"]): p for p in players}
+        for p in players:
+            if not isinstance(p, Mapping) or not _is_strict_int(p.get("slot")):
+                errors.append(f"Tick-1 player row has invalid slot: {p!r}")
+                continue
+            s_id = int(p["slot"])
+            if s_id in by_slot:
+                errors.append(f"Duplicate Tick-1 player slot: {s_id}")
+                continue
+            by_slot[s_id] = p
+    elif isinstance(players, Mapping):
+        for k, v in players.items():
+            if not isinstance(v, Mapping):
+                errors.append(f"Tick-1 player entry for {k!r} is not a mapping")
+                continue
+            try:
+                if isinstance(k, bool):
+                    raise ValueError("bool key")
+                s_id = int(k)
+            except (TypeError, ValueError):
+                errors.append(f"Tick-1 player mapping has invalid slot key: {k!r}")
+                continue
+            if s_id in by_slot:
+                errors.append(f"Duplicate Tick-1 player slot: {s_id}")
+                continue
+            by_slot[s_id] = v
     else:
-        by_slot = {int(k): v for k, v in players.items()}
+        errors.append(f"Tick-1 players has invalid type: {type(players).__name__}")
 
     slots = list(active_slots) if active_slots is not None else sorted(by_slot.keys())
     if not slots:
@@ -632,31 +766,38 @@ def verify_tick1_resources(
         if p is None:
             errors.append(f"Seat {slot} missing from Tick-1 snapshot")
             continue
-        gold = _extract_slot_gold(p)
-        observed_gold[slot] = gold
-        if gold != int(expected_gold):
-            errors.append(f"Seat {slot} Tick-1 gold={gold} != expected {expected_gold}")
+        gold, gold_err = _extract_slot_gold(p)
+        if gold_err is not None or gold is None:
+            errors.append(f"Seat {slot} Tick-1 invalid gold: {gold_err}")
+        else:
+            observed_gold[slot] = gold
+            if gold != int(expected_gold):
+                errors.append(f"Seat {slot} Tick-1 gold={gold} != expected {expected_gold}")
 
-        norm_goods = _normalize_slot_goods(p)
+        norm_goods, goods_err = _normalize_slot_goods(p)
+        if goods_err is not None:
+            errors.append(f"Seat {slot} Tick-1 invalid goods: {goods_err}")
         observed_goods[slot] = norm_goods
         if expected_goods:
             p_goods = norm_goods or {}
             for ware, want in expected_goods.items():
-                got = int(p_goods.get(str(ware), -1))
-                if got != int(want):
+                got = p_goods.get(str(ware))
+                if got is None or got != int(want):
                     errors.append(f"Seat {slot} Tick-1 good '{ware}'={got} != expected {want}")
 
         if team_map is not None and slot in team_map:
             want_team = int(team_map[slot])
-            if "team" not in p or p["team"] is None:
-                errors.append(f"Seat {slot} missing 'team' field (expected {want_team})")
+            if "team" not in p or not _is_strict_int(p["team"]):
+                errors.append(f"Seat {slot} missing/invalid 'team' field (expected {want_team})")
             elif int(p["team"]) != want_team:
                 errors.append(f"Seat {slot} Tick-1 team={p['team']} != expected {want_team}")
 
         if ai_map is not None and slot in ai_map and ai_map[slot] is not None:
             want_ai = int(ai_map[slot])
-            if "current_ai" not in p or p["current_ai"] is None:
-                errors.append(f"Seat {slot} missing 'current_ai' field (expected {want_ai})")
+            if "current_ai" not in p or not _is_strict_int(p["current_ai"]):
+                errors.append(
+                    f"Seat {slot} missing/invalid 'current_ai' field (expected {want_ai})"
+                )
             elif int(p["current_ai"]) != want_ai:
                 errors.append(
                     f"Seat {slot} Tick-1 current_ai={p['current_ai']} != expected {want_ai}"
@@ -695,6 +836,13 @@ def verify_tick1_resources(
         tick=tick,
         errors=tuple(errors),
         observed_gold=observed_gold,
+        provenance=prov_norm,
+        simulated=is_sim,
+        synthetic=is_syn,
+        map_name=obs_map,
+        seed=obs_seed,
+        ausgleich=obs_ausgleich,
+        freeze_learning=obs_freeze,
     )
 
 
@@ -941,37 +1089,66 @@ def match_outcome_from_live_artifacts(
         team_groups = [(s,) for s in seats]
         teams = tuple((str(s.agent_id),) for s in seats)
 
-    # Never launder synthetic/simulated provenance into "live"
-    raw_prov = terminal_eye.get("provenance")
-    is_sim = _is_truthy_flag(terminal_eye.get("simulated")) or (
-        isinstance(raw_prov, str) and raw_prov.strip().lower() == "simulated"
+    # End-to-end provenance preservation across Tick-1 + terminal artifacts.
+    # NEVER launder simulated, synthetic, contradictory, malformed, or unverified origin into "live"!
+    t1_prov_raw = getattr(tick1_result, "provenance", None)
+    t1_prov = (
+        t1_prov_raw.strip().lower()
+        if isinstance(t1_prov_raw, str) and t1_prov_raw.strip()
+        else None
     )
-    is_syn = _is_truthy_flag(terminal_eye.get("synthetic")) or (
-        isinstance(raw_prov, str) and raw_prov.strip().lower() == "synthetic"
+    t1_prov_malformed = t1_prov_raw is not None and t1_prov is None
+    t1_sim = _is_truthy_flag(getattr(tick1_result, "simulated", False)) or t1_prov == "simulated"
+    t1_syn = _is_truthy_flag(getattr(tick1_result, "synthetic", False)) or t1_prov == "synthetic"
+
+    term_prov, term_sim, term_syn, term_prov_malformed = _extract_provenance_flags(terminal_eye)
+    is_sim = t1_sim or term_sim
+    is_syn = t1_syn or term_syn
+    contradictory_prov = t1_prov is not None and term_prov is not None and t1_prov != term_prov
+    has_verified_live_origin = (
+        not is_sim
+        and not is_syn
+        and not t1_prov_malformed
+        and not term_prov_malformed
+        and not contradictory_prov
+        and (term_prov == "live" or t1_prov == "live" or _has_live_eye_envelope(terminal_eye))
     )
     if is_sim:
         eff_prov = "simulated"
     elif is_syn:
         eff_prov = "synthetic"
-    elif isinstance(raw_prov, str) and raw_prov.strip():
-        eff_prov = raw_prov.strip().lower()
-    else:
+    elif contradictory_prov or t1_prov_malformed or term_prov_malformed:
+        eff_prov = "unknown"
+    elif has_verified_live_origin:
         eff_prov = "live"
+    else:
+        eff_prov = term_prov or t1_prov or "unknown"
 
     raw_tick = terminal_eye.get("tick")
     duration_ticks = 0
     tick_valid = False
-    if isinstance(raw_tick, int) and not isinstance(raw_tick, bool):
-        duration_ticks = raw_tick
+    if _is_strict_int(raw_tick):
+        duration_ticks = int(raw_tick)
         tick_valid = True
 
+    seat_sig = tuple(
+        (int(s.slot), int(getattr(s, "corner", s.slot)), int(s.team), str(s.agent_id))
+        for s in seats
+    )
     base_meta: dict[str, Any] = {
         "provenance": eff_prov,
         "simulated": bool(is_sim),
         "synthetic": bool(is_syn),
         "seed": int(spec.seed),
-        "tick1_ok": bool(tick1_result.ok),
+        "tick1_ok": tick1_result.ok is True,
+        "seat_signature": seat_sig,
     }
+    t1_aus = getattr(tick1_result, "ausgleich", None)
+    if t1_aus is not None:
+        base_meta["ausgleich"] = t1_aus
+    t1_frz = getattr(tick1_result, "freeze_learning", None)
+    if t1_frz is not None:
+        base_meta["freeze_learning"] = t1_frz
     parent_bid = getattr(spec, "parent_block_id", None) or str(spec.block_id)
 
     def _invalid_outcome(status: str, reason: str) -> Any:
@@ -993,82 +1170,117 @@ def match_outcome_from_live_artifacts(
             parent_block_id=parent_bid,
         )
 
-    # 1. Validate Tick-1 artifact integrity and gold correlation for every scheduled seat
-    if not tick1_result.ok:
+    if contradictory_prov or t1_prov_malformed or term_prov_malformed:
+        return _invalid_outcome("invalid", f"invalid_provenance:{t1_prov!r}/{term_prov!r}")
+
+    # 1. Validate Tick-1 artifact integrity and gold/metadata correlation for every scheduled seat
+    if tick1_result.ok is False:
         return _invalid_outcome("crash", "tick1_verification_failed")
+    if tick1_result.ok is not True:
+        return _invalid_outcome("invalid", f"nonboolean_tick1_ok:{tick1_result.ok!r}")
     t1_tick = getattr(tick1_result, "tick", None)
-    if not isinstance(t1_tick, int) or isinstance(t1_tick, bool) or not (1 <= t1_tick <= 25):
+    if not _is_strict_int(t1_tick) or not (1 <= int(t1_tick) <= 25):
         return _invalid_outcome("invalid", f"invalid_tick1_tick:{t1_tick!r}")
     obs_gold = getattr(tick1_result, "observed_gold", None) or {}
-    if not obs_gold:
+    if not isinstance(obs_gold, Mapping) or not obs_gold:
         return _invalid_outcome("invalid", "empty_tick1_observed_gold")
     for s in seats:
         got_g = obs_gold.get(int(s.slot))
-        if got_g is None or int(got_g) != int(spec.start_gold):
+        if not _is_strict_int(got_g) or int(got_g) != int(spec.start_gold):
             return _invalid_outcome(
                 "invalid",
                 f"tick1_gold_mismatch_slot_{s.slot}:{got_g!r}!={spec.start_gold}",
             )
+    t1_map = getattr(tick1_result, "map_name", None)
+    if t1_map is not None and _normalize_map_name(str(t1_map)) != _normalize_map_name(
+        str(spec.map_name)
+    ):
+        return _invalid_outcome("invalid", f"tick1_map_mismatch:{t1_map!r}!={spec.map_name!r}")
+    t1_seed = getattr(tick1_result, "seed", None)
+    if t1_seed is not None and not seed_matches_spec(t1_seed, int(spec.seed)):
+        return _invalid_outcome("invalid", f"tick1_seed_mismatch:{t1_seed!r}!={spec.seed!r}")
+    if t1_aus is not None and (
+        not _is_strict_int(t1_aus)
+        or int(t1_aus) != int(getattr(spec, "ausgleich", FAIR_AUSGLEICH_VALUE))
+    ):
+        return _invalid_outcome("invalid", f"tick1_ausgleich_mismatch:{t1_aus!r}")
+    if t1_frz is not None and t1_frz is not bool(getattr(spec, "freeze_learning", True)):
+        return _invalid_outcome("invalid", f"tick1_freeze_learning_mismatch:{t1_frz!r}")
 
-    # 2. Validate terminal snapshot chronology, strict boolean game_over, map, seed, and seats
-    if not tick_valid or duration_ticks <= t1_tick:
+    # 2. Validate terminal snapshot chronology, real eye.lua game_over (True or int 1), map, seed, and seats
+    if not tick_valid or duration_ticks <= int(t1_tick):
         return _invalid_outcome("invalid", f"invalid_terminal_tick:{raw_tick!r}")
 
-    raw_go = terminal_eye.get("game_over")
-    if require_game_over and raw_go is not True:
-        return _invalid_outcome("crash", f"nonterminal_game_over:{raw_go!r}")
+    norm_go = normalize_eye_game_over(terminal_eye.get("game_over"))
+    if norm_go is None:
+        return _invalid_outcome("invalid", f"malformed_game_over:{terminal_eye.get('game_over')!r}")
+    if require_game_over and norm_go is not True:
+        return _invalid_outcome("crash", f"nonterminal_game_over:{terminal_eye.get('game_over')!r}")
 
     eye_map = terminal_eye.get("map")
-    if eye_map is not None:
-        if not isinstance(eye_map, str) or _normalize_map_name(eye_map) != _normalize_map_name(
-            str(spec.map_name)
-        ):
-            return _invalid_outcome("invalid", f"map_mismatch:{eye_map!r}!={spec.map_name!r}")
+    if not isinstance(eye_map, str) or not eye_map.strip():
+        return _invalid_outcome("invalid", f"missing_or_empty_terminal_map:{eye_map!r}")
+    if _normalize_map_name(eye_map) != _normalize_map_name(str(spec.map_name)):
+        return _invalid_outcome("invalid", f"map_mismatch:{eye_map!r}!={spec.map_name!r}")
 
     eye_seed = terminal_eye.get("seed")
-    if eye_seed is not None:
-        if (
-            not isinstance(eye_seed, int)
-            or isinstance(eye_seed, bool)
-            or eye_seed != int(spec.seed)
-        ):
-            return _invalid_outcome("invalid", f"seed_mismatch:{eye_seed!r}!={spec.seed!r}")
+    if not seed_matches_spec(eye_seed, int(spec.seed)):
+        return _invalid_outcome("invalid", f"seed_mismatch:{eye_seed!r}!={spec.seed!r}")
 
+    raw_players = terminal_eye.get("players")
+    if not isinstance(raw_players, (list, tuple)) or not raw_players:
+        return _invalid_outcome("invalid", "missing_or_empty_terminal_players")
     players_by_slot: dict[int, Mapping[str, Any]] = {}
-    for row in terminal_eye.get("players", ()) or ():
+    for row in raw_players:
         if not isinstance(row, Mapping) or "slot" not in row:
-            continue
+            return _invalid_outcome("invalid", f"malformed_player_row:{row!r}")
         raw_slot = row["slot"]
-        if not isinstance(raw_slot, int) or isinstance(raw_slot, bool):
+        if not _is_strict_int(raw_slot):
             return _invalid_outcome("invalid", f"invalid_player_slot:{raw_slot!r}")
         if raw_slot in players_by_slot:
             return _invalid_outcome("invalid", f"duplicate_terminal_slot:{raw_slot}")
-        players_by_slot[raw_slot] = row
+        players_by_slot[int(raw_slot)] = row
 
     for s in seats:
         slot = int(s.slot)
         if slot not in players_by_slot:
             return _invalid_outcome("crash", f"missing_scheduled_seat:{slot}")
-        row_team = players_by_slot[slot].get("team")
-        if row_team is not None:
-            if (
-                not isinstance(row_team, int)
-                or isinstance(row_team, bool)
-                or row_team != int(s.team)
-            ):
-                return _invalid_outcome(
-                    "invalid", f"team_mismatch_slot_{slot}:{row_team!r}!={s.team}"
-                )
+        row = players_by_slot[slot]
+        if "team" not in row or not _is_strict_int(row["team"]):
+            return _invalid_outcome(
+                "invalid", f"missing_or_invalid_team_slot_{slot}:{row.get('team')!r}"
+            )
+        if int(row["team"]) != int(s.team):
+            return _invalid_outcome(
+                "invalid", f"team_mismatch_slot_{slot}:{row['team']!r}!={s.team}"
+            )
+        if "alive" not in row and "lord_hp" not in row:
+            return _invalid_outcome("invalid", f"empty_terminal_seat_state:{slot}")
+        raw_et = row.get("eliminated_tick")
+        if raw_et is not None and (
+            not _is_strict_int(raw_et) or not (0 <= int(raw_et) <= duration_ticks)
+        ):
+            return _invalid_outcome(
+                "invalid", f"invalid_inline_eliminated_tick_slot_{slot}:{raw_et!r}"
+            )
 
-    elim_map = {int(k): int(v) for k, v in (elimination_ticks or {}).items()}
+    elim_map: dict[int, int] = {}
+    if elimination_ticks is not None:
+        for k, v in elimination_ticks.items():
+            if not _is_strict_int(v) or not (int(t1_tick) <= int(v) <= duration_ticks):
+                return _invalid_outcome(
+                    "invalid",
+                    f"invalid_elimination_tick_slot_{k}:{v!r} (valid {int(t1_tick)}..{duration_ticks})",
+                )
+            elim_map[int(k)] = int(v)
 
     def _seat_score(slot: int) -> tuple[int, int, int, int]:
         row = players_by_slot[slot]
         raw_alive = row.get("alive")
         if isinstance(raw_alive, bool):
             alive = 1 if raw_alive else 0
-        elif isinstance(raw_alive, int):
-            alive = 1 if raw_alive != 0 else 0
+        elif _is_strict_int(raw_alive) and int(raw_alive) in (0, 1):
+            alive = int(raw_alive)
         else:
             alive = 1 if int(row.get("lord_hp", 0) or 0) > 0 else 0
         lord_hp = int(row.get("lord_hp", 0) or 0)
@@ -1077,7 +1289,8 @@ def match_outcome_from_live_artifacts(
         elif slot in elim_map:
             elim_tick = elim_map[slot]
         else:
-            elim_tick = int(row.get("eliminated_tick", 0) or 0)
+            raw_et = row.get("eliminated_tick", 0)
+            elim_tick = int(raw_et) if _is_strict_int(raw_et) else 0
         score = int(row.get("score", row.get("gold", 0)) or 0)
         return (alive, elim_tick, lord_hp, score)
 
@@ -1134,26 +1347,44 @@ def evaluate_live_promotion_batch(
             elim_ticks = None
         else:
             raise ValueError(f"Expected 3- or 4-tuple live record, got len={len(rec)}")
-        # Cross-verify record spec against authoritative schedule (seed, map, start_gold, balance, mode, split)
+        # Cross-verify FULL canonical record spec against authoritative schedule
         auth = sched_by_mid.get(str(spec.match_id))
-        if auth is not None and (
+
+        def _canon_seats(sp: Any) -> tuple[tuple[int, int, int, str], ...]:
+            ordered = sorted(sp.seats, key=lambda s: int(getattr(s, "corner", s.slot)))
+            return tuple(
+                (int(s.slot), int(getattr(s, "corner", s.slot)), int(s.team), str(s.agent_id))
+                for s in ordered
+            )
+
+        spec_mismatch = auth is None or (
             int(spec.seed) != int(auth.seed)
             or _normalize_map_name(str(spec.map_name)) != _normalize_map_name(str(auth.map_name))
             or int(spec.start_gold) != int(auth.start_gold)
             or str(spec.balance) != str(auth.balance)
             or str(spec.mode) != str(auth.mode)
             or str(spec.split) != str(auth.split)
-        ):
-            # Force invalid outcome when record spec tampers with any authoritative schedule field
+            or str(spec.block_id) != str(auth.block_id)
+            or str(getattr(spec, "parent_block_id", "") or spec.block_id)
+            != str(getattr(auth, "parent_block_id", "") or auth.block_id)
+            or int(getattr(spec, "ausgleich", FAIR_AUSGLEICH_VALUE))
+            != int(getattr(auth, "ausgleich", FAIR_AUSGLEICH_VALUE))
+            or bool(getattr(spec, "freeze_learning", True))
+            != bool(getattr(auth, "freeze_learning", True))
+            or _canon_seats(spec) != _canon_seats(auth)
+        )
+        if spec_mismatch:
+            target_spec = auth if auth is not None else spec
             bad_tick1 = Tick1AssertionResult(
                 ok=True,
                 tick=0,
                 errors=("record spec disagrees with authoritative schedule",),
                 observed_gold={},
+                provenance="live",
             )
             outcomes_list.append(
                 match_outcome_from_live_artifacts(
-                    auth,
+                    target_spec,
                     bad_tick1,
                     terminal_eye,
                     elimination_ticks=elim_ticks,
