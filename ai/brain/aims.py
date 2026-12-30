@@ -58,6 +58,7 @@ garrison = _beside("garrison")
 raid = _beside("raid")
 sappers = _beside("sappers")
 storm = _beside("storm")
+units = _beside("units")
 wave = _beside("wave")
 ways = _beside("ways")
 ASSASSIN, LORD, FULL, GOLD = assassin.ASSASSIN, assassin.LORD, assassin.FULL, assassin.GOLD
@@ -88,20 +89,9 @@ SEES = (
     20  # source: ai/brain/situation.py ASSASSIN_SEEN - so near to one of her soldiers she sees them
 )
 
-# What a soldier has cost who falls with his lord: gold, and his weapons at what the market takes for them. source: shc-lexicon
-# recruit_tables.json and goods.json, base game
-SOLDIER = {
-    **{
-        22: 12 + 31,
-        23: 20 + 58 + 25,
-        24: 8 + 20,
-        25: 20 + 36 + 58,
-        26: 20 + 58 + 25,
-        27: 40 + 58 + 58,
-        28: 40 + 58 + 58,
-    },
-    **{37: 10, 70: 75, 71: 5, 72: 12, 73: 60, 74: 80, 75: 80, 76: 100},
-}
+# What a soldier has cost who falls with his lord: gold, and his weapons at what the market takes for them (units.py)
+FIGHTERS = frozenset({"barracks", "mercenary_post", "cathedral"})  # engineers and what they build are not among them
+SOLDIER = {kind: units.price(kind) for kind, unit in units.UNITS.items() if unit.raised in FIGHTERS}
 
 # What she has paid for a man has to come back within so many ticks, as for a house of hers. source: ai/brain/economy.py -
 # PAYBACK_MONTHS game months

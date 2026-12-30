@@ -301,7 +301,7 @@ HOWS = (
 )
 WORDS = frozenset(
     """times kind format language match time_utc written_by commit game instance folder exe_bytes extensions name
-    version map seed seat tick places place ai_type population housing home reach trees costs wanted because wood peasants
+    version lords map seed seat tick places place team ai_type population housing home reach trees costs wanted because wood peasants
     open_jobs have around answer order_tick result how human_entry current_ai segment parent all_knowing units
     buildings columns rows verb mode to target unit_type number level reason melee ranged threats gold
     idle_peasants coming popularity change shown food food_change growing ware stock kept purpose missing
@@ -326,6 +326,7 @@ FIELDS = {  # what a line of each kind may carry beside its kind
     "snapshot": "tick all_knowing units buildings".split(),
 }
 CODE_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")  # a name of the game's own code, like BT_GRANARY
+HER_EXTENSION = "Selfaware-AI"
 EXTENSION = re.compile(r"-\s*extension:\s*(\S+)\s*\n\s*version:\s*(\S+)")
 LISTED = (
     ("event", "name", EVENTS),
@@ -538,6 +539,45 @@ def extensions(config):
     return [{"name": name, "version": version} for name, version in EXTENSION.findall(order[1])]
 
 
+LORDS = "rat snake pig wolf saladin caliph sultan richard frederick phillip wazir emir nizar sheriff marshal abbot".split()
+# source: shc-lexicon ai_lords.json, the computer players 1 to 16; so the files of their castles and the settings name them
+
+
+def lords(folder, config, size):
+    """[{"current_ai": number of a computer player, "version": mark}] - a player keeps his mark as long as his castles and his logic stay the same. In it: the castles
+    of the game, what the settings put in his place and the files that lie there, the extensions that bring players of their own, and the
+    size of the game's program, which holds the logic he was made with. [] for a folder without castles."""
+    if not os.path.isdir(os.path.join(folder, "aiv")):
+        return []
+
+    def files(root, name=""):
+        for path, folders, found in os.walk(root):
+            folders.sort()
+            for one in sorted(found):
+                if one.lower().startswith(name) and one.lower().endswith((".aiv", ".aic", ".json")):
+                    with open(os.path.join(path, one), "rb") as handle:
+                        yield one.lower().encode() + handle.read()
+
+    chosen = config.split("\nconfig-full:", 1)[-1]
+    brings = [
+        "%s-%s" % (one["name"], one["version"])
+        for one in extensions(config)
+        if one["name"] != HER_EXTENSION
+        and os.path.isdir(os.path.join(folder, "ucp", "plugins", "%s-%s" % (one["name"], one["version"]), "resources", "ai"))
+    ]
+    marks = []
+    for number, name in enumerate(LORDS, 1):
+        mark = zlib.crc32(repr((size, brings)).encode())
+        for text in files(os.path.join(folder, "aiv"), name):
+            mark = zlib.crc32(text, mark)
+        block = re.search(r"\n( +)%s:\n((?:\1 .*\n)+)" % name, chosen)
+        for root in sorted(set(re.findall(r"root: *(\S+)", block.group(2)))) if block else ():
+            for text in files(os.path.join(folder, root)):
+                mark = zlib.crc32(text, mark)
+        marks.append({"current_ai": number, "version": "%08x" % mark})
+    return marks
+
+
 def describe_game(folder, instance):
     """What tells one game and one balance from another, for a record's header: the instance as the list of instances
     names it, the game's folder, the size of the program that runs, and the extensions it loads. The list's own note on
@@ -558,7 +598,11 @@ def describe_game(folder, instance):
         "folder": folder,
         "exe_bytes": size,
         "extensions": extensions(config),
+        "lords": lords(folder, config, size),
     }
+
+
+FRESH = 50  # source: own choice SAI 30.12.2026, a game day - nobody saves a match on its first day: what begins there is a new match
 
 
 def led_to(part, tick):
@@ -609,7 +653,7 @@ def parts(lines):
     return found
 
 
-def _way(found, part, up_to=None):
+def way(found, part, up_to=None):
     """[(part, tick up to which it counts)] from the first part on the way to `part`, which itself counts up to `up_to`
     (None: all of it). Each part before counts up to the tick the next one grew out of it."""
     by_number = {one["number"]: one for one in found}
@@ -625,7 +669,7 @@ def standing(lines):
     """The way to the match as the record's last part left it: [(part, tick up to which that part counts)] from the
     first part of that way to the last part, for which the tick is None (all of it counts)."""
     found = parts(lines)
-    return _way(found, found[-1]) if found else []
+    return way(found, found[-1]) if found else []
 
 
 def coming_back(lines, tick, loaded=False, seen_to=None):
@@ -641,7 +685,7 @@ def coming_back(lines, tick, loaded=False, seen_to=None):
         found[-1]["end"] = max(found[-1]["end"], seen_to)
     parent = grew_out_of(found, tick, loaded)
     memory = []
-    for part, up_to in _way(found, parent, tick):
+    for part, up_to in way(found, parent, tick):
         memory += [line for line in part["lines"] if line.get("tick", 0) <= up_to]
     went_back = bool(found) and (parent is not found[-1] or parent["end"] > tick)
     return (parent["number"] if parent else None), memory, went_back
@@ -684,6 +728,7 @@ class Journal:
         self.folder, self.game, self.now, self.new_id = folder, game, now, new_id
         self.say, self.commit, self.seat = say, commit, seat
         self.record = self.stream = None
+        self.written = set()  # the records she has written into since she was started
 
     def find(self, seed, map_name=None):
         """(path, lines) of the newest record of this game for the match with this mark, or None. A record that names
@@ -745,6 +790,7 @@ class Journal:
     def open(self, path, part):
         """From here her lines go into the record at `path`, and her snapshots into the file of this part next to it."""
         self.close()
+        self.written.add(path)
         self.record, self.stream = Record(path), Stream(snapshot_path(path, part))
 
     def close(self):

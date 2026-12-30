@@ -160,6 +160,7 @@ GAME = {  # source: the vanilla instance on the laptop, 24.12.2026 (the size of 
     "folder": "c:/game",
     "exe_bytes": 8383664,
     "extensions": [{"name": "aiSwapper", "version": "1.3.0"}],
+    "lords": [{"current_ai": 4, "version": "c4ec64e3"}],
 }
 WHEN = datetime.datetime(2026, 12, 24, 13, 59, 1, tzinfo=datetime.timezone.utc)
 SEED = 1798114976  # source: the mark of the probe match started 24.12.2026 13:22:56 (SAI_2026-12-24_probe_partie-kennzeichen.txt)
@@ -1700,9 +1701,10 @@ def test_entering_a_match_is_written_down_with_its_mark_and_the_places_that_hold
     p.step(view(1, entry=GONE, screen=41))  # a menu is no match: nothing to write down
     assert notes.lines == []
     p.step(view(1, entry=GONE))
-    you = {"place": 1, "ai_type": 0, "current_ai": 0, "population": 4, "housing": 10}
+    you = {"place": 1, "team": 1, "ai_type": 0, "current_ai": 0, "population": 4, "housing": 10}
     her = {
         "place": 2,
+        "team": 2,
         "ai_type": run.SAMURAI,
         "current_ai": run.HER_COMPUTER,
         "population": 4,
@@ -2373,6 +2375,22 @@ def test_a_match_she_plays_gives_a_record_that_reads_back(tmp_path):
         "game_closed",
     ]
     assert lines[0]["game"] == GAME and [place["place"] for place in lines[0]["places"]] == [1, 2]
+
+
+def test_what_a_match_teaches_is_kept_when_the_game_ends_and_a_broken_record_keeps_her_from_nothing(monkeypatch):
+    kept, said = [], []
+
+    def read(path):
+        if path == "broken":
+            raise EOFError("cut off")
+        return [{"match": path}]
+
+    monkeypatch.setattr(run.taught, "read", read)
+    monkeypatch.setattr(run.taught, "keep", lambda found, folder: kept.append((found, folder)))
+    monkeypatch.setattr(run.taught, "tell", lambda match: "told " + match["match"])
+    run.learn(["broken", "whole"], said.append)
+    assert kept == [([{"match": "whole"}], run.LEARNED)]
+    assert len(said) == 2 and "broken" in said[0] and said[1] == "told whole"
 
 
 def test_the_starter_gives_her_a_journal_for_the_records_of_this_game(monkeypatch, tmp_path):

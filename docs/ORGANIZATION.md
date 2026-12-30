@@ -19,6 +19,7 @@ connector fix is implied by moving a file.
 | `src/selfaware/services/` | World overview, combat/threat/visibility models, path and danger queries |
 | `src/selfaware/execution/` | Existing `auftragsbuch`/`lordschutz`, alongside the new typed action ledger |
 | `src/selfaware/learning/` | Existing `kausal`, `lernen`, post-match `partie_lernen` and paired 1v1 training |
+| `ai/record/memory.py` | What each match of the new SamurAI teaches: who won with what, what was good against what, where she fell back. She runs it when the game ends; `py -3.11 ai/record/memory.py --all` reads every record anew. Results in `data/research/lernen/matches.jsonl` (one line a match) and `experience.json` (all together). No decision of hers reads them yet |
 | `src/selfaware/telemetry/` | `lageprotokoll`, `partie_vergleich`, `ablaufanalyse`, `gold_bilanz`, transitive code fingerprint |
 | `src/selfaware/tools/{setup,analysis,checks,experiments,planning}/` | Existing command-line utilities; live probes and measurement setups are separate from analysis |
 | `src/selfaware/{domain,coordination,runtime,game}/` | Immutable contracts, deterministic allocator, engine lifecycle/loop, replay adapter |

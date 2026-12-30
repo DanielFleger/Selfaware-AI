@@ -15,6 +15,13 @@ Shooters shoot (since 29.12.2026): from as far as they reach while the others wa
 stand before them. What a shot takes off each kind stands in the same file, how often it hits was measured (volley.py). Only
 when nobody of theirs stands before them any more does somebody get at them, and then they fight hand to hand.
 
+Horse archers ride off (since 30.12.2026): they shoot while they ride and are faster than whoever walks at them, so nobody they see
+coming gets at them (gets_at). Of 14 a human lost in the matches of 29.12.2026 none had a fighter of hers beside him; the five he lost
+on 28.12.2026 had assassins beside them (DD-Berichte/SAI/belege/2026-12-30_richtig-rechnen). Until then the reckoning had 5
+Arabian swordsmen beat 12 of them; in the game 13 swordsmen never came nearer to 17 than 19 tiles in 8000 ticks. The ones of
+computer players do let themselves be caught (14 of 23): for them it says too much, never too little. Her own do not ride off yet,
+nothing in her hands does that: so this holds for his side only.
+
 What this leaves out, and what therefore is not known from it: walls, who reaches whom, and the keep a lord stands on. Held against fights in the game on 25.12.2026: in team
 probe 23, on open ground, 15 swordsmen against 10 left 12 (reckoned 11), 20 against 10 left 18 (17), 10 against 20
 Arabian archers left 7 (8); in team probe 24, 24 swordsmen at a castle with 24 swordsmen, 9 archers and its lord
@@ -48,6 +55,7 @@ MOST = 500  # source: own choice SAI 25.12.2026 - the most units of one kind the
 HIDDEN = {73: 20}  # source: ai/brain/situation.py ASSASSIN_SEEN - from farther away nobody shoots at an assassin: he does not show
 LONGEST = 20000  # source: own choice SAI 25.12.2026 - game ticks after which a fight that nobody wins is left as it is
 LORD = 55  # source: src/selfaware/execution/lordschutz.py, type 55
+RIDES = frozenset({74})  # source: Wissensregister S31, tested in the game: the horse archer shoots while it rides, others do not
 AT_HOME = 40  # source: ai/brain/situation.py THREAT_RADIUS - what stands that near a keep stands at that keep
 
 
@@ -77,6 +85,18 @@ def numbers(path=None):
     tell = {name: {int(kind): n for kind, n in read[name].items()} for name in ("reach", "pace")}
     shots = {int(by): {int(kind): n for kind, n in row.items()} for by, row in read["shots"].items()}
     return {"health": health, "melee": melee, "shots": shots, **tell, "lords": lords}
+
+
+def gets_at(kind, foe, table):
+    """Whether a fighter of hers of this kind gets at this kind of his hand to hand: not at one who shoots while he rides off, unless she
+    is faster or he does not see her coming."""
+    pace = table.get("pace", {})
+    return foe not in RIDES or kind in HIDDEN or pace.get(kind, math.inf) < pace[foe]
+
+
+def caught(his, kind, table):
+    """Those of his whom this kind of hers gets at (gets_at)."""
+    return {foe: number for foe, number in his.items() if gets_at(kind, foe, table)}
 
 
 def fight(mine, his, table, far=None):
@@ -188,6 +208,10 @@ def _played(mine, his, table, apart=None, wounded=({}, {})):
         sides = [standing(pool) for pool in pools]
         if not sides[0] or not sides[1]:
             break
+        # those of his who ride off from everybody of hers: they keep as far away as they shoot
+        away = {kind for kind in sides[1] if not any(gets_at(one, kind, table) for one in sides[0])}
+        if away and away == set(sides[1]):
+            far = float(min(table["reach"][kind] for kind in away))
         fronts = [{kind: n for kind, n in side.items() if kind not in shots} for side in sides]
         # a lord fights hand to hand, but he is no shield for his shooters: they are his
         shields = [{kind: n for kind, n in front.items() if kind != LORD} for front in fronts]
@@ -198,10 +222,10 @@ def _played(mine, his, table, apart=None, wounded=({}, {})):
             if far > 0:
                 taken = _fire(bows, sides[to], far, table)
                 strikers = {}
-            elif shields[by]:
-                # they shoot over those who stand before them
+            elif shields[by] or (by and away):
+                # they shoot over those who stand before them, or from where they have ridden to
                 for kind, n in bows.items():
-                    back = table["reach"][kind] / 2
+                    back = table["reach"][kind] / (1 if by and kind in away else 2)
                     for hit, points in _fire({kind: n}, sides[to], back, table).items():
                         taken[hit] = taken.get(hit, 0) + points
                 strikers = fronts[by]
@@ -209,6 +233,8 @@ def _played(mine, his, table, apart=None, wounded=({}, {})):
                 strikers = sides[by]
             # nobody gets at the shooters while somebody stands before them
             struck = fronts[to] if shields[to] else sides[to]
+            if to and away:
+                struck = {kind: n for kind, n in struck.items() if kind not in away}
             everybody = sum(struck.values())
             for kind, number in struck.items():
                 points = number / everybody * sum(n * melee[one][kind] for one, n in strikers.items())
@@ -217,7 +243,7 @@ def _played(mine, his, table, apart=None, wounded=({}, {})):
         for pool, taken in ((pools[1], blows[0]), (pools[0], blows[1])):
             for kind, points in taken.items():
                 pool[kind] -= STEP * points
-        if far > 0:
+        if far > 0 and away != set(sides[1]):
             far = _closer(far, sides, fronts, table)
     return pools
 

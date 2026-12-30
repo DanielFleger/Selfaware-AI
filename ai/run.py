@@ -138,10 +138,12 @@ works = load("samurai_works", "ai", "brain", "works.py")
 shops = load("samurai_shops", "ai", "brain", "shops.py")
 watch = situation.watch
 record = load("samurai_record", "ai", "record", "record.py")
+taught = load("samurai_memory", "ai", "record", "memory.py")
 
 MATCHES = os.path.join(
     REPO, "data", "research", "matches"
 )  # one record per match (ai/record/record.py)
+LEARNED = os.path.join(REPO, "data", "research", "lernen")  # what all her matches have taught (ai/record/memory.py)
 SAMURAI = 17  # source: measured 22.12.2026, probe 1 - the eye shows aiType 17 on the abbot's place, which is SamurAI's
 HER_COMPUTER = (
     SAMURAI - 1
@@ -832,6 +834,7 @@ class Player:
         return [
             {
                 "place": p["slot"],
+                "team": p.get("team"),
                 "ai_type": p["ai_type"],
                 "current_ai": p[
                     "current_ai"
@@ -6537,6 +6540,19 @@ class Seats:
             player.closing()
 
 
+def learn(paths, say):
+    """What these matches teach goes into her memory (ai/record/memory.py). It never keeps her from ending."""
+    for path in paths:
+        try:
+            found = taught.read(path)
+            taught.keep(found, LEARNED)
+        except Exception as error:
+            say("Aus der Partie %s konnte ich nichts lernen (%s: %s)." % (os.path.basename(path), type(error).__name__, error))
+            continue
+        for match in found:
+            say(taught.tell(match))
+
+
 def allies(view):
     """{place: [the other places on its side]} for every place that holds a keep, from the team numbers the eye shows
     (players with the same number are allies - the game's own test). Empty when the eye does not show teams."""
@@ -6966,8 +6982,11 @@ def main(argv):
         known = {u["nr"]: {"typ": u["type"], "besitzer": u["owner"]} for u in units}
         lordschutz.aktualisieren(tick, known, place)
 
+    journals = []  # one for each place she has played since she was started
+
     def make(place, how, speak):
         """A Player for one place of the match, with the record of that place."""
+        journals.append(record.Journal(MATCHES, game, utc_now, new_id, speak, head, seat=place))
         return Player(
             asks.ask,
             table,
@@ -6976,7 +6995,7 @@ def main(argv):
             names,
             getattr(limits, "BUILD_ORDER_TICKS", None),
             place,
-            journal=record.Journal(MATCHES, game, utc_now, new_id, speak, head, seat=place),
+            journal=journals[-1],
             since=since,
             snapshot_ticks=getattr(limits, "SNAPSHOT_TICKS", None),
             release=lambda: drop_seat(
@@ -7034,6 +7053,7 @@ def main(argv):
             asks.quiet(shc.empty_command_file)  # her last command must not run in the next game
             player.closing()
             release_seats(held, bridge)
+            learn(sorted(set().union(*(one.written for one in journals))), say)
             say("Das Spiel ist beendet. SamurAI hört auf.")
             return 0
         if not k32.FindNextChangeNotification(change):

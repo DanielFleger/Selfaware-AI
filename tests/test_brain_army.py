@@ -364,8 +364,8 @@ def test_her_men_who_are_out_against_an_enemy_count_against_his_army_as_at_home(
 
 
 def test_how_long_a_peasant_takes_to_come_to_her_fire():
-    # the game's clock of arrivals: 4000 at 40 a tick
-    assert army.ticks_per_peasant(100) == 100 and army.ticks_per_peasant(50) == 400
+    # the game's clock of arrivals goes from 2000 to 4000, at 40 a tick at best (popularity_rules.json, arrivals.clock)
+    assert army.ticks_per_peasant(100) == 50 and army.ticks_per_peasant(50) == 200
     assert army.ticks_per_peasant(49) is None  # below 50 nobody comes
 
 
@@ -2137,6 +2137,73 @@ def test_a_man_who_does_not_win_alone_goes_with_the_others_and_not_at_an_enemy_o
 
 
 # --- the gold that lies ready for her defence (25.12.2026) ---
+
+
+RIDER, ASSASSIN = 74, 73  # source: ai/catalog/fight.json, "names"
+
+
+def test_against_horse_archers_she_keeps_the_gold_for_those_who_get_at_them_not_for_500_swordsmen():
+    s = castle(gold=5000, archers=0, melee=4)
+    s.update(defence_kinds={NEAREST: {RIDER: 12}}, field_kinds={}, home_kinds={})
+    kind, number = army.against_army({RIDER: 12})
+    assert kind == ASSASSIN and army.battle.wins({kind: number}, {RIDER: 12}, army.FIGHT)
+    price = number * army.PRICE[kind]
+    assert price <= army.watch_chest(s) < price + army.PRICE[SWORDSMAN]  # her four swordsmen are no help
+    # those of the right kind on their way count
+    assert army.watch_need(dict(s, coming={kind: number})) == (0, NEAREST, 12)
+    # the largest army is the one that takes most of her gold, riders among them
+    assert army.harder({RIDER: 12}, {SWORDSMAN: 1}) and not army.harder({RIDER: 1}, {SWORDSMAN: 12})
+    assert army.swordsmen_against({RIDER: 12, SWORDSMAN: 2}) == army.swordsmen_against({SWORDSMAN: 2})
+    # and at once when they come: whoever wins, for the smallest part of what she has
+    assert army.cheapest({RIDER: 12}, {}, 0, 5000, 20)[0] != SWORDSMAN
+
+
+def test_nobody_runs_after_a_horse_archer_who_rides_off_and_nobody_stops_working_for_him():
+    rider = unit(700, NEAREST, RIDER, off(HOME, 12))
+    for men, foes, sent in (
+        ([unit(nr, HERS, SWORDSMAN, off(HOME, 3)) for nr in MEN[:4]], [rider], []),
+        # at the swordsman beside him they go as before
+        (
+            [unit(nr, HERS, SWORDSMAN, off(HOME, 3)) for nr in MEN[:4]],
+            [rider, unit(701, NEAREST, SWORDSMAN, off(HOME, 14))],
+            [701],
+        ),
+    ):
+        council = army.Council()
+        orders = council.decide(picture((), others=[*men, *foes]))
+        assert [o["target"] for o in orders if o["verb"] == "attack"] == sent
+        assert bool(council.marks) == bool(sent)
+
+
+def test_against_riders_among_walkers_each_goes_at_those_he_gets_at():
+    riders = [unit(700 + n, NEAREST, RIDER, off(HOME, 10 + n)) for n in range(6)]
+    slave = unit(720, NEAREST, SLAVE, off(HOME, 20))
+    hers = [unit(MEN[n], HERS, SWORDSMAN if n < 4 else ASSASSIN, off(HOME, 3)) for n in range(10)]
+    guard = [one["nr"] for one in hers]
+    s = picture((), others=[*hers, *riders, slave])
+    sent = {order["target"]: men for men, order in army.Council()._spread(s, guard, [*riders, slave]) if men}
+    assert set(sent) == {one["nr"] for one in [*riders, slave]}
+    assert sent[720] == guard[:4]  # the swordsmen
+    assert sorted(nr for foe, men in sent.items() if foe != 720 for nr in men) == guard[4:]
+    # too few who get at riders: the swordsmen still go at the slave, and nobody is left out
+    few = guard[:5]
+    sent = {order["target"]: men for men, order in army.Council()._spread(s, few, [*riders, slave]) if men}
+    assert sorted(nr for men in sent.values() for nr in men) == few and sent[720] == guard[:4]
+    # the assassin stands nearer to the slave, but the rider is one only he gets at
+    slave = unit(720, NEAREST, SLAVE, off(HOME, 5))
+    two = [unit(MEN[0], HERS, SWORDSMAN, off(HOME, 1)), unit(MEN[1], HERS, ASSASSIN, off(HOME, 4))]
+    s = picture((), others=[*two, riders[0], slave])
+    sent = {order["target"]: men for men, order in army.Council()._spread(s, MEN[:2], [riders[0], slave]) if men}
+    assert sent == {720: [MEN[0]], 700: [MEN[1]]}
+
+
+def test_assassins_who_are_out_against_him_already_count_against_his_riders():
+    s = castle(gold=5000, archers=0, melee=4)
+    s.update(defence_kinds={NEAREST: {RIDER: 12}}, field_kinds={}, home_kinds={})
+    kind, number = army.against_army({RIDER: 12})
+    assert kind == ASSASSIN and army.watch_chest(s) > 0
+    assert army.watch_chest(dict(s, out={NEAREST: number})) == 0
+    assert army.watch_chest(dict(s, out={4: number})) == army.watch_chest(s)  # out against somebody else
 
 
 def test_the_gold_for_her_defence_is_what_the_swordsmen_against_the_stronger_of_his_armies_would_cost():
