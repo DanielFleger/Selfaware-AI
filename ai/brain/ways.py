@@ -857,7 +857,11 @@ class Ways:
         barred = self._barred(team) if team is not None else None
         if _native is not None and _native.enabled():
             goal_cells = list(wanted.keys())
-            flags = _native.ways_reachable(self.link, barred, a, goal_cells)
+            has_fire = bool(self.burns or self.flames)
+            shut = (self.taken | self.flames) if has_fire else ()
+            flags = _native.ways_reachable(
+                self.link, barred, a, goal_cells, has_fire=has_fire, shut=shut
+            )
             if flags is not None:
                 return {
                     g

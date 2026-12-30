@@ -67,6 +67,28 @@ pub const LOOK_LEN: [u8; 256] = {
     table
 };
 
+/// Diagonal penalty (`1` for diagonal, `0` for orthogonal) aligned with `LOOK_OFF`.
+pub const LOOK_SLANT: [[i32; 8]; 256] = {
+    let mut table = [[0i32; 8]; 256];
+    let mut bits = 0usize;
+    while bits < 256 {
+        let mut idx = 0usize;
+        let mut k = 0usize;
+        while k < 8 {
+            let d = ORDER[k];
+            if ((bits >> d) & 1) != 0 {
+                table[bits][idx] = (d & 1) as i32;
+                idx += 1;
+            }
+            k += 1;
+        }
+        bits += 1;
+    }
+    table
+};
+
+pub const LONGEST: i32 = 800;
+
 /// Precomputed neighbor offsets in clockwise order 0..8 (`ways.CLOCKWISE`).
 pub const CW_OFF: [[i32; 8]; 256] = {
     let mut table = [[0i32; 8]; 256];

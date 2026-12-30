@@ -677,8 +677,8 @@ def test_ways_engine_path_numbering_and_max_distance_intact():
     w799 = road.way(ARCHER, start, at_799)
     assert w798 is not None and len(w798.tiles) == 799
     assert w799 is None
-    # Unweighted reachable still reaches at_799 (matches pure Python reachable!)
-    assert road.reachable(start, [at_798, at_799]) == {at_798, at_799}
+    # Reachable enforces the exact same LONGEST=800 bound as road.way(ARCHER, ...)
+    assert road.reachable(start, [at_798, at_799]) == {at_798}
 
 
 # --- 8. ring.flood(), ring.path(), ring.loose() ---
@@ -1282,6 +1282,9 @@ def run_ab_benchmarks(reps: int = 5, world=None):
                 r_bc.buffer_info()[0],
                 ctypes.addressof(r_bm_arr),
                 len(r_bc),
+                0,
+                0,
+                0,
                 ways.cell((110, 200)),
                 r_gc.buffer_info()[0],
                 len(r_gc),

@@ -169,6 +169,9 @@ def _configure_signatures(lib: ctypes.CDLL) -> None:
         c_vp,
         c_vp,
         c_sz,
+        c_u8,
+        c_vp,
+        c_sz,
         c_i32,
         c_vp,
         c_sz,
@@ -272,6 +275,48 @@ def raw_library() -> ctypes.CDLL | None:
     if _is_disabled():
         return None
     return _ensure_loaded()
+
+
+class CellOrder:
+    """Zero-copy sequence wrapper around an `array('i')` of cell indices that supports `== list`."""
+
+    __slots__ = ("_arr",)
+
+    def __init__(self, arr: array) -> None:
+        self._arr = arr
+
+    def __len__(self) -> int:
+        return len(self._arr)
+
+    def __iter__(self):
+        return iter(self._arr)
+
+    def __reversed__(self):
+        return reversed(self._arr)
+
+    def __getitem__(self, idx):
+        return self._arr[idx]
+
+    def __contains__(self, item) -> bool:
+        return item in self._arr
+
+    def __bool__(self) -> bool:
+        return bool(self._arr)
+
+    def __eq__(self, other) -> bool:
+        if isinstance(other, CellOrder):
+            return self._arr == other._arr
+        if isinstance(other, array):
+            return self._arr == other
+        if isinstance(other, list):
+            return len(self._arr) == len(other) and self._arr.tolist() == other
+        return NotImplemented
+
+    def tolist(self) -> list[int]:
+        return self._arr.tolist()
+
+    def __repr__(self) -> str:
+        return f"CellOrder(len={len(self._arr)})"
 
 
 class _Scratch(threading.local):
@@ -793,9 +838,9 @@ def _run_flood_and_grow(
     topo_len = s.out_topo_len.value
     if order_len < 0:
         order = None
-        topo = s.topo_out[:topo_len]
+        topo = CellOrder(s.topo_out[:topo_len])
     else:
-        order = s.order_out[:order_len]
+        order = CellOrder(s.order_out[:order_len])
         topo = order
     return costs_view, before_view, done, order, topo
 
@@ -934,8 +979,10 @@ def ways_reachable(
     barred: dict | None,
     start_cell: int,
     goal_cells: list[int] | array,
+    has_fire: bool = False,
+    shut=(),
 ) -> bytearray | None:
-    """Exact equivalent of the straight-line + BFS core of `ways.Ways.reachable()`."""
+    """Exact equivalent of `ways.Ways.reachable()` (including burning-bottleneck 2-pass)."""
     lib = raw_library()
     if lib is None:
         return None
@@ -955,17 +1002,27 @@ def ways_reachable(
         bc = bm = bm_arr = None
         bc_ptr = bm_ptr = n_barred = 0
 
+    if has_fire and shut:
+        sh = _arr_i32(shut)
+        sh_ptr, n_shut = sh.buffer_info()[0], len(sh)
+    else:
+        sh = None
+        sh_ptr = n_shut = 0
+
     rc = lib.samurai_ways_reachable(
         link_ptr,
         bc_ptr,
         bm_ptr,
         n_barred,
+        1 if has_fire else 0,
+        sh_ptr,
+        n_shut,
         int(start_cell),
         gc.buffer_info()[0],
         n_goals,
         ctypes.addressof(out_arr),
     )
-    del out_arr, link_h, bm_arr, bc, bm
+    del out_arr, link_h, bm_arr, bc, bm, sh
     if rc != 0:
         return None
     return out

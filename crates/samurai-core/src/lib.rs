@@ -382,6 +382,9 @@ pub extern "C" fn samurai_ways_reachable(
     barred_cells: *const i32,
     barred_masks: *const u8,
     n_barred: usize,
+    has_fire: u8,
+    shut_cells: *const i32,
+    n_shut: usize,
     start_cell: i32,
     goal_cells: *const i32,
     n_goals: usize,
@@ -410,9 +413,25 @@ pub extern "C" fn samurai_ways_reachable(
         } else {
             unsafe { slice::from_raw_parts(barred_masks, n_barred) }
         };
+        let sc = if n_shut == 0 {
+            &[]
+        } else if shut_cells.is_null() {
+            return -5;
+        } else {
+            unsafe { slice::from_raw_parts(shut_cells, n_shut) }
+        };
         let gc = unsafe { slice::from_raw_parts(goal_cells, n_goals) };
         let out = unsafe { slice::from_raw_parts_mut(out_reached, n_goals) };
-        if ways::ways_reachable(link_s, bc, bm, start_cell as usize, gc, out) {
+        if ways::ways_reachable(
+            link_s,
+            bc,
+            bm,
+            has_fire != 0,
+            sc,
+            start_cell as usize,
+            gc,
+            out,
+        ) {
             0
         } else {
             -4
@@ -840,7 +859,7 @@ mod tests {
             &mut topo,
         )
         .unwrap();
-        assert_eq!(res.order_len, -1);
+        assert_eq!(res.order_len, res.topo_len);
         assert!(res.topo_len > 0);
         assert_eq!(done[goal as usize], 1);
         // 10 steps to (200,195) + 10 steps to (210,200) = 20 steps, plus 10.0*16 extra fire at gap.
@@ -867,6 +886,7 @@ mod tests {
         )
         .unwrap();
         assert!(res2.order_len > 0);
+        assert_eq!(res.order_len, res2.order_len);
         assert_eq!(done2[goal as usize], 1);
         assert!((costs2[goal as usize] - costs[goal as usize]).abs() < 1e-12);
     }
@@ -886,7 +906,16 @@ mod tests {
             cell(195, 190) as i32, // rock (unreachable)
         ];
         let mut out = [0u8; 4];
-        assert!(ways::ways_reachable(&link, &[], &[], start, &goals, &mut out));
+        assert!(ways::ways_reachable(
+            &link,
+            &[],
+            &[],
+            false,
+            &[],
+            start,
+            &goals,
+            &mut out
+        ));
         assert_eq!(out, [1, 1, 1, 0]);
 
         // Bar all steps leaving the gap cell (195, 195) -> (205, 205) becomes unreachable.
@@ -895,6 +924,8 @@ mod tests {
             &link,
             &[cell(195, 195) as i32],
             &[0xFF],
+            false,
+            &[],
             start,
             &goals,
             &mut out2

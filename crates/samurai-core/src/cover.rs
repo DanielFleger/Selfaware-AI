@@ -672,10 +672,13 @@ pub fn cover_flood_and_grow(
                                         *costs_ptr.add(there) = spent;
                                         *before_ptr.add(there) = cell_u32 as i32;
                                         next_front.push(there as u32);
-                                        reached.push(there as i32);
                                     }
                                 }
                             }
+                        }
+                        next_front.sort_unstable();
+                        for &there_u32 in next_front.iter() {
+                            reached.push(there_u32 as i32);
                         }
                         std::mem::swap(front, next_front);
                     }
@@ -873,7 +876,8 @@ pub fn cover_flood_and_grow(
         let did_flood = p.use_flood && p.start_cells.len() == 1;
         let mut grow_end = p.far;
 
-        // 2. Specialized 0-harm BFS flood pre-pass (L2-resident single-byte `flags` checks!).
+        // 2. Specialized 0-harm BFS flood pre-pass matching `cover.flood()` exactly:
+        //    sorted waves, `spent >= min_beyond` handoff to Dijkstra, and `F_DONE` before `grow()`.
         if did_flood {
             let start = p.start_cells[0] as usize;
             let free_cost = if p.mode == MODE_SCENE_FOOT {
@@ -885,17 +889,11 @@ pub fn cover_flood_and_grow(
             out_costs[start] = 0.0;
             flags[start] |= F_FLOODED;
             front.push(start as u32);
-            reached.push(start as i32);
 
             let mut flood_end = f64::INFINITY;
-            if left_groups > 0 && (flags[start] & F_GOAL) != 0 {
-                mark_goals(start, goal_head, goal_edges, group_done, &mut left_groups);
-                if left_groups == 0 {
-                    flood_end = p.spare;
-                }
-            }
-
+            let mut min_beyond = f64::INFINITY;
             let mut spent = 0.0f64;
+
             if p.mode == MODE_SCENE_FOOT {
                 let link_ptr = link.as_ptr();
                 let flags_ptr = flags.as_mut_ptr();
@@ -903,12 +901,36 @@ pub fn cover_flood_and_grow(
                 let costs_ptr = out_costs.as_mut_ptr();
                 let before_ptr = out_before.as_mut_ptr();
                 while !front.is_empty() {
-                    spent += free_cost;
                     if spent > flood_end {
                         break;
                     }
+                    if spent >= min_beyond {
+                        for &c in front.iter() {
+                            let idx = c as usize;
+                            if (flags[idx] & F_BEYOND) == 0 {
+                                flags[idx] |= F_BEYOND;
+                                beyond_list.push(c);
+                            }
+                        }
+                        break;
+                    }
+                    for &c in front.iter() {
+                        reached.push(c as i32);
+                    }
+                    if left_groups > 0 {
+                        for &c in front.iter() {
+                            let idx = c as usize;
+                            if (flags[idx] & F_GOAL) != 0 {
+                                mark_goals(idx, goal_head, goal_edges, group_done, &mut left_groups);
+                                if left_groups == 0 {
+                                    flood_end = spent + p.spare;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    let next_spent = spent + free_cost;
                     next_front.clear();
-                    let prev_spent = spent - free_cost;
                     for &cell_u32 in front.iter() {
                         let bits = unsafe { *link_ptr.add(cell_u32 as usize) } as usize;
                         let len = LOOK_LEN[bits] as usize;
@@ -923,11 +945,11 @@ pub fn cover_flood_and_grow(
                                 // Exact `cover.Scene.tree` free mask: unseen and no fight/heat.
                                 if (f & (F_FIGHT | F_HEAT)) == 0 && *level_ptr.add(there) == 0 {
                                     *flags_ptr.add(there) = f | F_FLOODED;
-                                    *costs_ptr.add(there) = spent;
+                                    *costs_ptr.add(there) = next_spent;
                                     *before_ptr.add(there) = cell_u32 as i32;
                                     next_front.push(there as u32);
                                 } else if *costs_ptr.add(there) > spent {
-                                    let other = prev_spent + PACE * scene_tick(there, f);
+                                    let other = spent + PACE * scene_tick(there, f);
                                     if other < *costs_ptr.add(there) {
                                         *costs_ptr.add(there) = other;
                                         *before_ptr.add(there) = cell_u32 as i32;
@@ -935,27 +957,17 @@ pub fn cover_flood_and_grow(
                                             *flags_ptr.add(there) = f | F_BEYOND;
                                             beyond_list.push(there as u32);
                                         }
+                                        if other < min_beyond {
+                                            min_beyond = other;
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                    if left_groups > 0 {
-                        for &there_u32 in next_front.iter() {
-                            let there = there_u32 as usize;
-                            if (flags[there] & F_GOAL) != 0 {
-                                mark_goals(there, goal_head, goal_edges, group_done, &mut left_groups);
-                                if left_groups == 0 {
-                                    flood_end = spent + p.spare;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    for &there_u32 in next_front.iter() {
-                        reached.push(there_u32 as i32);
-                    }
+                    next_front.sort_unstable();
                     std::mem::swap(front, next_front);
+                    spent = next_spent;
                 }
             } else {
                 // MODE_PLAIN flood
@@ -966,12 +978,36 @@ pub fn cover_flood_and_grow(
                 let costs_ptr = out_costs.as_mut_ptr();
                 let before_ptr = out_before.as_mut_ptr();
                 while !front.is_empty() {
-                    spent += free_cost;
                     if spent > flood_end {
                         break;
                     }
+                    if spent >= min_beyond {
+                        for &c in front.iter() {
+                            let idx = c as usize;
+                            if (flags[idx] & F_BEYOND) == 0 {
+                                flags[idx] |= F_BEYOND;
+                                beyond_list.push(c);
+                            }
+                        }
+                        break;
+                    }
+                    for &c in front.iter() {
+                        reached.push(c as i32);
+                    }
+                    if left_groups > 0 {
+                        for &c in front.iter() {
+                            let idx = c as usize;
+                            if (flags[idx] & F_GOAL) != 0 {
+                                mark_goals(idx, goal_head, goal_edges, group_done, &mut left_groups);
+                                if left_groups == 0 {
+                                    flood_end = spent + p.spare;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    let next_spent = spent + free_cost;
                     next_front.clear();
-                    let prev_spent = spent - free_cost;
                     for &cell_u32 in front.iter() {
                         let bits = unsafe { *link_ptr.add(cell_u32 as usize) } as usize;
                         let len = LOOK_LEN[bits] as usize;
@@ -985,11 +1021,11 @@ pub fn cover_flood_and_grow(
                                 }
                                 if *safe_ptr.add(there) != 0 {
                                     *flags_ptr.add(there) = f | F_FLOODED;
-                                    *costs_ptr.add(there) = spent;
+                                    *costs_ptr.add(there) = next_spent;
                                     *before_ptr.add(there) = cell_u32 as i32;
                                     next_front.push(there as u32);
                                 } else if *costs_ptr.add(there) > spent {
-                                    let other = prev_spent + pace * (price + *falls_ptr.add(there));
+                                    let other = spent + pace * (price + *falls_ptr.add(there));
                                     if other < *costs_ptr.add(there) {
                                         *costs_ptr.add(there) = other;
                                         *before_ptr.add(there) = cell_u32 as i32;
@@ -997,28 +1033,24 @@ pub fn cover_flood_and_grow(
                                             *flags_ptr.add(there) = f | F_BEYOND;
                                             beyond_list.push(there as u32);
                                         }
+                                        if other < min_beyond {
+                                            min_beyond = other;
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                    if left_groups > 0 {
-                        for &there_u32 in next_front.iter() {
-                            let there = there_u32 as usize;
-                            if (flags[there] & F_GOAL) != 0 {
-                                mark_goals(there, goal_head, goal_edges, group_done, &mut left_groups);
-                                if left_groups == 0 {
-                                    flood_end = spent + p.spare;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    for &there_u32 in next_front.iter() {
-                        reached.push(there_u32 as i32);
-                    }
+                    next_front.sort_unstable();
                     std::mem::swap(front, next_front);
+                    spent = next_spent;
                 }
+            }
+
+            for &c in reached.iter() {
+                let idx = c as usize;
+                flags[idx] |= F_DONE;
+                out_done[idx] = 1;
             }
 
             if !goal_groups.is_empty() && left_groups == 0 {
@@ -1038,7 +1070,9 @@ pub fn cover_flood_and_grow(
             }
 
             for &c in beyond_list.iter() {
-                heap.push(out_costs[c as usize], c);
+                if (flags[c as usize] & F_DONE) == 0 {
+                    heap.push(out_costs[c as usize], c);
+                }
             }
         } else {
             for (&c_i32, &cost) in p.start_cells.iter().zip(p.start_costs.iter()) {
@@ -1254,20 +1288,14 @@ pub fn cover_flood_and_grow(
         }
 
         if did_flood {
-            let mut t_len = 0usize;
-            for &c in reached.iter() {
-                let idx = c as usize;
-                out_done[idx] = 1;
-                if (flags[idx] & F_DONE) == 0 {
-                    out_topo[t_len] = c;
-                    t_len += 1;
-                }
-            }
+            let r_len = reached.len();
             let p_len = popped.len();
-            out_topo[t_len..t_len + p_len].copy_from_slice(popped);
-            t_len += p_len;
+            let t_len = r_len + p_len;
+            out_topo[..r_len].copy_from_slice(reached);
+            out_topo[r_len..t_len].copy_from_slice(popped);
+            out_order[..t_len].copy_from_slice(&out_topo[..t_len]);
             Some(FloodGrowOut {
-                order_len: -1,
+                order_len: t_len as i32,
                 topo_len: t_len as i32,
             })
         } else {
