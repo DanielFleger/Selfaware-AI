@@ -1191,3 +1191,29 @@ def test_mind_decision_trace_signature_writes_and_reads_cleanly_through_real_jou
     assert mind_lines[0]["tick"] == 10
     assert mind_lines[0]["active_ace"] == "assassin_raider"
     assert mind_lines[0]["military"]["primary_role"] == "assassin"
+
+
+def test_ascension_all_16_ware_chains_write_cleanly_to_record(tmp_path):
+    """Live Ascension regression guard: prices_read, month, and decision lines accept all 16 works.ALL_NAMES."""
+    from ai.brain import works
+
+    j = seat_journal(tmp_path, 2)
+    j.enter(VIEW, PLACES)
+    all_prices = {name: 10 for name in works.ALL_NAMES.values()}
+    j.note("event", tick=11, name="prices_read", prices=all_prices)
+    j.note("month", tick=800, index=1, made=all_prices, people=all_prices, worth=all_prices)
+    for ware_id in works.ALL_CHAINS:
+        chain_name = works.ALL_NAMES[ware_id]
+        j.note(
+            "decision",
+            tick=1355,
+            wanted="BT_DAIRYFARM",
+            purpose="trial",
+            because={"chain": chain_name, "why": "trial"},
+            place=[100, 100],
+            answer="queued",
+        )
+    j.close()
+    lines = record.read(j.record.path)
+    assert any(line.get("name") == "prices_read" and "cheese" in line["prices"] for line in lines)
+    assert sum(1 for line in lines if line["kind"] == "decision") == len(works.ALL_CHAINS)

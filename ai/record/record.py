@@ -286,7 +286,16 @@ CHAINS = (
     "iron",
     "bows",
     "spears",
-)  # the wares her chains of workplaces end in: ai/brain/works.py, CHAINS and NAMES
+    "crossbows",
+    "cheese",
+    "meat",
+    "pitch",
+    "pikes",
+    "maces",
+    "swords",
+    "leather",
+    "iron_armor",
+)  # the wares her chains of workplaces end in: ai/brain/works.py, ALL_CHAINS and ALL_NAMES
 DOES = (  # what her men do after she has weighed it (strike_thinks): ai/brain/strike.py, Thought
     "wait",
     "storm",
@@ -307,7 +316,7 @@ WORDS = frozenset(
     buildings columns rows verb mode to target unit_type number level reason melee ranged threats gold
     idle_peasants coming popularity change shown food food_change growing ware stock kept purpose missing
     size against building allies defence index made people worth prices months stone iron chain why hops
-    wheat bread fruit ale flour bows spears crossbows months_left short before
+    wheat bread fruit ale flour bows spears crossbows cheese meat pitch pikes maces swords leather iron_armor months_left short before
     stockpile granary quarter fields lost goals ticks sent lit spread fall believed gather razed blocks armoury
     huts seconds questions waited fighters parts lists books ground recruits workshops defences market
     aim choices chance luck health gate line moat climbs lane runs now later wave hunt elsewhere comes men does
