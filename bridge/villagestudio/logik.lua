@@ -2966,6 +2966,12 @@ local function einzelbefehl(cmd)
       log(WARNING, "STARTGOLD: Goldwert ausserhalb 0..1000000.")
       return false
     end
+    if type(sg) == "table" and (sg.fair == true or sg.league == true) then
+      if balIdx ~= 2 or hum == nil or comp == nil or hum ~= comp then
+        log(WARNING, "STARTGOLD abgelehnt: fair/league verlangt noAdvantage und gleiches human/computer Gold.")
+        return false
+      end
+    end
     local base = resolveStartGoldBase()
     local row = base + (modeIdx * 5 + balIdx) * 8
     local oldH = core.readInteger(row) or 0
@@ -2991,7 +2997,7 @@ local function einzelbefehl(cmd)
       if ownSoldiersLoaded then return end
       ownSoldiersLoaded = true
       local maxU = readInt(0x01387F38) or 0
-      if maxU < 0 then maxU = 0 elseif maxU > 2999 then maxU = 2999 end
+      if maxU < 0 then maxU = 0 elseif maxU > 2499 then maxU = 2499 end
       for i = 1, maxU do
         local su = 0x0138854C + i * 1168
         if (readWord(su + 0x8C) or 0) ~= 0
@@ -3007,7 +3013,7 @@ local function einzelbefehl(cmd)
     local parts = {}
     for _, rawId in ipairs(ids) do
       local nr = tonumber(rawId) or 0
-      if nr >= 1 and nr <= 2999 then
+      if nr >= 1 and nr <= 2499 and nr == math.floor(nr) then
         local u = 0x0138854C + nr * 1168
         if (readWord(u + 0x8C) or 0) ~= 0 then
           local owner = readWord(u + 0x96) or 0
@@ -3092,7 +3098,7 @@ local function einzelbefehl(cmd)
     elseif type(s.einheiten) == "table" then
       for _, rawNr in ipairs(s.einheiten) do
         local nr = tonumber(rawNr) or 0
-        if nr >= 1 and nr <= 2999 and nr == math.floor(nr) then
+        if nr >= 1 and nr <= 2499 and nr == math.floor(nr) then
           local u = 0x0138854C + nr * 1168
           if (core.readSmallInteger(u + 0x8C) or 0) ~= 0
              and (core.readSmallInteger(u + 672) or 0) == 0
@@ -3786,7 +3792,7 @@ local function einzelbefehl(cmd)
 
 
 
-  if cmd.eigenesGefecht ~= nil then
+  if cmd.eigenesGefecht then
     local ausgleich = tonumber(cmd.ausgleich) or 3
     if (cmd.fair == true or cmd.league == true) and ausgleich ~= 3 then
       log(WARNING, string.format("GEFECHT abgelehnt: fair/league verlangt ausgleich=3 (noAdvantage), bekommen %d", ausgleich))

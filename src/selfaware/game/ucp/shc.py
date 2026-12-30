@@ -127,6 +127,9 @@ def _kanal():
     return B
 
 
+_LAST_LOBBY_MAP = None
+
+
 def senden(liste, warte=None, bis=None):
     """Befehlsliste (mit ids) in EINEM Aufruf schicken - im Menue kommen Knoepfe nur als Liste an (Partie-starten.md, gemessen
     15.11.). Gibt die neuen Modul-Logzeilen zurueck. Ohne Angabe gilt die eine Obergrenze des Kanals (befehl.sende); gibt ein
@@ -1063,6 +1066,29 @@ def _as_bool(value):
     return str(value or "").strip().lower() in ("1", "true", "yes", "ja")
 
 
+START_GOLD_MODE_IDX = {"normal": 0, "crusader": 1, "deathmatch": 2}
+START_GOLD_BALANCE_IDX = {
+    "majorHumanAdvantage": 0,
+    "minorHumanAdvantage": 1,
+    "noAdvantage": 2,
+    "minorComputerAdvantage": 3,
+    "majorComputerAdvantage": 4,
+}
+
+
+def _resolve_start_gold_idx(raw, name_map, limit, label):
+    if isinstance(raw, bool):
+        raise Fehler("start_gold %s ungueltig: %r" % (label, raw))
+    if isinstance(raw, int):
+        if 0 <= raw <= limit:
+            return raw
+        raise Fehler("start_gold %s ausserhalb 0..%d: %r" % (label, limit, raw))
+    idx = name_map.get(str(raw))
+    if idx is None:
+        raise Fehler("start_gold %s unbekannt: %r" % (label, raw))
+    return idx
+
+
 def _build_start_gold_payload(start_gold, mode_num, balance_num, is_fair):
     mode_name = START_GOLD_MODES.get(mode_num)
     balance_name = START_GOLD_BALANCES.get(balance_num)
@@ -1090,26 +1116,37 @@ def _build_start_gold_payload(start_gold, mode_num, balance_num, is_fair):
         }
         expected_human = amount
         expected_computer = amount
+    expected_mode_idx = _resolve_start_gold_idx(payload.get("mode"), START_GOLD_MODE_IDX, 2, "mode")
+    expected_bal_idx = _resolve_start_gold_idx(
+        payload.get("balance"), START_GOLD_BALANCE_IDX, 4, "balance"
+    )
     for label, val in (("human", expected_human), ("computer", expected_computer)):
         if val is not None:
             if isinstance(val, bool) or not isinstance(val, int) or not (0 <= val <= 1000000):
                 raise Fehler("start_gold %s ausserhalb 0..1000000: %r" % (label, val))
     if is_fair:
-        if payload.get("balance") not in ("noAdvantage", 2):
+        if expected_mode_idx != START_GOLD_MODE_IDX[mode_name]:
+            raise Fehler(
+                "Fair/League verlangt start_gold mode=%r passend zur Spielart, bekommen %r"
+                % (mode_name, payload.get("mode"))
+            )
+        if expected_bal_idx != 2:
             raise Fehler(
                 "Fair/League verlangt start_gold balance='noAdvantage', bekommen %r"
                 % (payload.get("balance"),)
             )
-        if (
-            expected_human is not None
-            and expected_computer is not None
-            and expected_human != expected_computer
-        ):
+        if expected_human is None or expected_computer is None:
+            raise Fehler(
+                "Fair/League verlangt ausdruecklich beide Startgold-Werte (human und computer), bekommen (%r, %r)"
+                % (expected_human, expected_computer)
+            )
+        if expected_human != expected_computer:
             raise Fehler(
                 "Fair/League verlangt gleiches Startgold fuer Mensch (%d) und KI (%d)"
                 % (expected_human, expected_computer)
             )
-    return payload, expected_human, expected_computer
+        payload["fair"] = True
+    return payload, expected_human, expected_computer, expected_mode_idx, expected_bal_idx
 
 
 def _lobby_slots(occupied, ai_count):
@@ -1165,10 +1202,16 @@ def aufstellen(
     gold_payload = None
     expected_human = None
     expected_computer = None
+    expected_mode_idx = None
+    expected_bal_idx = None
     if start_gold is not None and str(start_gold).strip() != "":
-        gold_payload, expected_human, expected_computer = _build_start_gold_payload(
-            start_gold, mode_num, balance_num, is_fair
-        )
+        (
+            gold_payload,
+            expected_human,
+            expected_computer,
+            expected_mode_idx,
+            expected_bal_idx,
+        ) = _build_start_gold_payload(start_gold, mode_num, balance_num, is_fair)
     t0 = time.time()
     if zustand().get("ansicht") != HAUPTMENUE:
         menue()
@@ -1246,18 +1289,28 @@ def aufstellen(
         for line in gold_lines:
             match = START_GOLD_ANSWER.search(line)
             if match:
-                confirmed = (int(match.group(4)), int(match.group(6)))
+                confirmed = (
+                    int(match.group(1)),
+                    int(match.group(2)),
+                    int(match.group(4)),
+                    int(match.group(6)),
+                )
         if confirmed is None:
             raise Fehler(
                 "startGold nicht bestaetigt (keine STARTGOLD-Antwort): %s"
                 % ("; ".join(gold_lines[-3:]) or "leere Antwort")
             )
-        if (expected_human is not None and confirmed[0] != expected_human) or (
-            expected_computer is not None and confirmed[1] != expected_computer
+        if confirmed[0] != expected_mode_idx or confirmed[1] != expected_bal_idx:
+            raise Fehler(
+                "startGold Zeile stimmt nach Ruecklesen nicht: soll mode=%s/balance=%s, ist mode=%s/balance=%s"
+                % (expected_mode_idx, expected_bal_idx, confirmed[0], confirmed[1])
+            )
+        if (expected_human is not None and confirmed[2] != expected_human) or (
+            expected_computer is not None and confirmed[3] != expected_computer
         ):
             raise Fehler(
-                "startGold stimmt nach Ruecklesen nicht: soll (%s, %s), ist %s"
-                % (expected_human, expected_computer, confirmed)
+                "startGold stimmt nach Ruecklesen nicht: soll (%s, %s), ist (%s, %s)"
+                % (expected_human, expected_computer, confirmed[2], confirmed[3])
             )
     # Aufruf 2: KIs und Runder Tisch
     befehle = []
@@ -1315,6 +1368,8 @@ def aufstellen(
         }
         if falsch:
             raise Fehler("Schilder stehen nicht wie verlangt (Spieler: soll, ist): %s" % falsch)
+    global _LAST_LOBBY_MAP
+    _LAST_LOBBY_MAP = namen[n]
     active_slots = _lobby_slots(lb["belegung"], len(ki))
     team_values = [lb["teams"][slot] for slot in active_slots if slot < len(lb["teams"])]
     return (
@@ -1336,16 +1391,20 @@ def _permit_allowed(line):
     return "verbraucht" in line or ("league_batch allowed" in line and "remaining=" in line)
 
 
-def starten():
+def starten(map_name=None):
     """Start-Knopf - die Startsperre laesst ihn nur mit Daniels Freigabe durch. Die Tick-Pause des Spiels, im selben Aufruf
     VOR dem Knopf scharf gemacht, haelt bei Takt 1. Seit 23.12.2026 ohne eigene Zeiten: gewartet wird auf den
     Spielbildschirm, und geprueft wird, dass das Spiel dort steht (held). Danach bleibt keine Tick-Pause scharf."""
-    z = senden(
-        [
-            {"tickpause": {"bei": START_TICK}},
-            {"knopf": "LobbyMenu_LobbyscreenStartButtonClick", "nr": 4},
-        ]
-    )
+    verified_map = map_name if map_name is not None else _LAST_LOBBY_MAP
+    cmds = [
+        {"tickpause": {"bei": START_TICK}},
+        {"knopf": "LobbyMenu_LobbyscreenStartButtonClick", "nr": 4},
+    ]
+    if verified_map is not None:
+        with _kanal().verified_map(verified_map):
+            z = senden(cmds)
+    else:
+        z = senden(cmds)
     if any("STARTSPERRE" in x and not _permit_allowed(x) for x in z):
         raise Fehler("Startsperre: %s" % [x for x in z if "STARTSPERRE" in x][-1][-200:])
     try:

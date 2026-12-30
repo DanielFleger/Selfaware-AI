@@ -1281,3 +1281,145 @@ def test_shc_aufstellen_fairness_guard_before_mutations_and_start_gold_readback(
     )
     with pytest.raises(shc.Fehler, match="stimmt nach Ruecklesen nicht"):
         shc.aufstellen("Drawn and Quartered", "16", start_gold=3000, fair=True)
+
+    # Astra Re-Review P1 #3: fair=True rejects human-only partial override AND mismatched mode/balance row readback
+    with pytest.raises(shc.Fehler, match="ausdruecklich beide Startgold-Werte"):
+        shc.aufstellen("Drawn and Quartered", "16", start_gold={"human": 5000}, fair=True)
+
+    monkeypatch.setattr(
+        shc,
+        "senden",
+        lambda commands, warte=None, bis=None: (
+            ["STARTGOLD mode=1 balance=2: human 2000->3000, computer 2000->3000 (0x006166B8)"]
+            if any("startGold" in c for c in commands)
+            else []
+        ),
+    )
+    with pytest.raises(shc.Fehler, match="Zeile stimmt nach Ruecklesen nicht"):
+        shc.aufstellen("Drawn and Quartered", "16", start_gold=3000, fair=True)
+
+
+def test_astra_rereview_pr2_start_false_dispatch_map_name_and_unit_2500_bound(
+    tmp_path, monkeypatch
+):
+    """Regression tests for all 4 Astra Re-Review findings on PR #2:
+    - P0: eigenesGefecht=False is treated as a start in startsperre AND never dispatches in Lua
+    - P1: befehl.sende + shc.starten forward verified map_name into startsperre.filtern
+    - P1: Lua cmd.startGold rejects fair partial override
+    - P1: Lua cmd.snap / cmd.stance enforce OpenSHC's exclusive 2500-entry unit array bound (1..2499)
+    """
+    from selfaware.execution import startsperre
+    from selfaware.game.ucp import befehl
+
+    # 1. P0: Packet with eigenesGefecht=True + eigenesGefecht=False is rejected as multi-start (permit untouched)
+    permit_file = tmp_path / "permit.json"
+    permit_file.write_text(
+        json.dumps(
+            {
+                "mode": "league_batch",
+                "authorized_by": "test",
+                "weg": "befehl",
+                "remaining": 2,
+                "allowed_instances": ["Hillclimb-Vanilla"],
+                "allowed_maps": ["Map A"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    mixed_pkt = {
+        "befehle": [
+            {"eigenesGefecht": True, "karte": "Map A"},
+            {"eigenesGefecht": False, "karte": "Map B"},
+        ]
+    }
+    pkt, msgs = startsperre.filtern(mixed_pkt, pfad=str(permit_file), instance="Hillclimb-Vanilla")
+    assert pkt is None and any("multiple start commands (2)" in m for m in msgs)
+    assert json.loads(permit_file.read_text(encoding="utf-8"))["remaining"] == 2
+
+    # 2. P1: shc.starten(map_name=...) -> shc.senden -> befehl.sende -> startsperre.filtern(map_name=...)
+    seen_filter_kwargs: list[dict] = []
+
+    class _DummyGuard:
+        @staticmethod
+        def filtern(b, **kw):
+            seen_filter_kwargs.append(dict(kw))
+            return None, ["STARTSPERRE: league_batch allowed (remaining=1)"]
+
+    monkeypatch.setattr(befehl, "_kanal_frei", lambda: None)
+    monkeypatch.setattr(
+        befehl,
+        "_guards",
+        lambda: (
+            type("L", (), {"filtern": staticmethod(lambda b: (b, []))})(),
+            type("K", (), {"filtern": staticmethod(lambda b: (b, []))})(),
+            _DummyGuard,
+            None,
+        ),
+    )
+    monkeypatch.setattr(befehl, "new_ids", lambda n: list(range(1, n + 1)))
+    monkeypatch.setattr(shc, "until_screen", lambda _s: {"ansicht": shc.IN_PARTIE})
+    monkeypatch.setattr(shc, "held", lambda _s: {"tick": 1, "text": "ok"})
+    monkeypatch.setattr(shc, "disarm_tick_pause", lambda: None)
+    shc.starten(map_name="Drawn and Quartered")
+    assert seen_filter_kwargs == [{"map_name": "Drawn and Quartered"}]
+
+    # 3 & 4. Lua: eigenesGefecht=false never dispatches; unit index 2500 rejected in snap & stance; fair startGold rejects human-only
+    mem: dict[int, int] = {
+        TICK: 50,
+        PAUSE: 0,
+        SLOT_ICH: 2,
+        TEAMS + 2 * 4: 1,  # team 1
+        TEAMS + 3 * 4: 2,  # team 2
+        UNITS_STATE: 2505,  # maxUnits >= 2500
+    }
+    # Unit 2500 (OUT OF BOUNDS of units[2500]!) as seat 2 soldier right next to seat 3 assassin at unit 5
+    u2500 = UNITS + 2500 * UNIT_SIZE
+    mem[u2500 + 0x8C] = 1
+    mem[u2500 + 0x8E] = 22  # archer
+    mem[u2500 + 0x96] = 2  # seat 2
+    mem[u2500 + 0xC4] = 200
+    mem[u2500 + 0xC6] = 200
+    mem[u2500 + 728] = 5  # tribe 5
+    # Active tribe 5 owned by seat 2
+    tr5 = TR_BASE + 5 * 0x334
+    mem[tr5 + 0x18] = 1
+    mem[tr5 + 0x04] = 2
+    # Seat 3 hidden assassin at unit 5 on (205, 200)
+    u5 = UNITS + 5 * UNIT_SIZE
+    mem[u5 + 0x8C] = 1
+    mem[u5 + 0x8E] = 73  # assassin
+    mem[u5 + 0x96] = 3  # seat 3
+    mem[u5 + 0xC4] = 205
+    mem[u5 + 0xC6] = 200
+
+    exposed: list[int] = []
+    queued, base_expose = _command_recorder(mem)
+
+    def expose(addr, argc, cc):
+        exposed.append(addr)
+        return base_expose(addr, argc, cc)
+
+    lua, mod, counts, _ = lua_guards.load_logik_strict(tmp_path, monkeypatch, mem, expose_fn=expose)
+
+    # eigenesGefecht=false must NOT call exposeCode(setupLobby) or dispatch
+    mod.handleCommand(lua.eval('{ eigenesGefecht = false, karte = "Map B" }'))
+    assert 0x00487650 not in exposed
+
+    # fair startGold with human-only must be refused (zero writes, warning logged)
+    counts["logs"].clear()
+    mem[START_GOLD_NORMAL_HUMAN] = 2000
+    mem[START_GOLD_NORMAL_AI] = 2000
+    mod.handleCommand(lua.eval("{ startGold = { human = 5000, fair = true } }"))
+    assert any("STARTGOLD abgelehnt" in m for _, m in counts["logs"])
+    assert mem[START_GOLD_NORMAL_HUMAN] == 2000 and mem[START_GOLD_NORMAL_AI] == 2000
+
+    # Unit 2500 must NEVER reveal unit 5's assassin OR appear in SNAP OR trigger STANCE!
+    counts["logs"].clear()
+    mod.handleCommand(lua.eval("{ player = 2, snap = { 5, 2500 } }"))
+    snap_lines = [m for _, m in counts["logs"] if m.startswith("SNAP ")]
+    assert snap_lines == ["SNAP "], f"OOB unit 2500 leaked into SNAP: {snap_lines}"
+
+    counts["logs"].clear()
+    queued.clear()
+    mod.handleCommand(lua.eval("{ player = 2, stance = { einheiten = { 2500 }, stance = 0 } }"))
+    assert queued == [] and any("STANCE" in m and "abgelehnt" in m for _, m in counts["logs"])

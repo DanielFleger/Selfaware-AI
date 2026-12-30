@@ -18,7 +18,22 @@ nie einen eigenen Pfad - sonst liest ein Lauf still die Lagebilder einer anderen
 """
 
 import contextlib
+from contextvars import ContextVar
 import ctypes
+
+_VERIFIED_MAP: ContextVar[str | None] = ContextVar("befehl_verified_map", default=None)
+
+
+@contextlib.contextmanager
+def verified_map(name):
+    """Scope an explicitly verified lobby map name for startsperre during shc.starten()."""
+    token = _VERIFIED_MAP.set(name)
+    try:
+        yield
+    finally:
+        _VERIFIED_MAP.reset(token)
+
+
 import io
 import json
 import os
@@ -412,7 +427,7 @@ def _note(text):
     print(text, file=OUT or sys.stdout, flush=True)
 
 
-def sende(befehl, warte=DEFAULT_WAIT, bis=None, nummer=None):
+def sende(befehl, warte=DEFAULT_WAIT, bis=None, nummer=None, map_name=None):
     """Schickt den Befehl (dict) und gibt die neuen Modul-Logzeilen zurueck, davor was eine Sperre dazu gemeldet hat (26.12.2026: nahm
     die Lord-Sperre einen Angriff aus einer Liste, erfuhr der Aufrufer es nicht, solange noch etwas von ihr uebrig war).
     bis = Text, auf den gewartet wird (alle LOOK_AGAIN s nachsehen, hoechstens <warte> s) - statt fest zu warten
@@ -434,7 +449,12 @@ def sende(befehl, warte=DEFAULT_WAIT, bis=None, nummer=None):
     if befehl is None:
         return meld + meld_k
     # S169 (Daniel 15.11.2026 11:44 "mach daraus keine Disziplin"): ein Gefecht per Befehl nur mit Daniels abgelegter Aufstellung
-    befehl, meld_s = startsperre.filtern(befehl)
+    eff_map = map_name if map_name is not None else _VERIFIED_MAP.get()
+    befehl, meld_s = (
+        startsperre.filtern(befehl, map_name=eff_map)
+        if eff_map is not None
+        else startsperre.filtern(befehl)
+    )
     for m in meld_s:
         _note(m)
     if befehl is None:

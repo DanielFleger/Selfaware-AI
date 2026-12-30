@@ -41,7 +41,7 @@ def _weg(c):
     """'befehl' (eigenesGefecht), 'menue' (Startknopf der Lobby) oder None (kein Start)."""
     if not isinstance(c, dict):
         return None
-    if c.get("eigenesGefecht"):
+    if "eigenesGefecht" in c and c["eigenesGefecht"] is not None:
         return "befehl"
     if c.get("knopf") == START_KNOPF[0] and str(c.get("nr")) == str(START_KNOPF[1]):
         return "menue"
