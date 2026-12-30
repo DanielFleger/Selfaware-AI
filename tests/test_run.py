@@ -4716,7 +4716,9 @@ def test_her_slaves_go_together_at_what_costs_the_enemy_most_and_she_says_what_s
     assert p.board == {2: {45: pytest.approx(chance, abs=0.01)}}
     # they stand at her keep: the first order is one at a house (army.py, _sent_out). Then to the tile where they gather, on
     # together, and at the house
-    assert fires_ordered(bridge) == [(units, 45)]
+    corners = {45: GRANARY_1, 46: MARKET_1}
+    nearest = min(corners, key=lambda nr: run.army.distance(corners[nr], sent["gather"]))
+    assert fires_ordered(bridge) == [(units, nearest)]
     for tick in range(first + 1, first + 2000, 40):
         if len(fires_ordered(bridge)) > 1:
             break
@@ -4725,7 +4727,7 @@ def test_her_slaves_go_together_at_what_costs_the_enemy_most_and_she_says_what_s
         }
         mine = [(nr, 2, 71, *(to[nr] if to else (x, y - 40)), 101, x, y) for nr in units]
         p.step(scene(tick, world, others + mine))
-    assert fires_ordered(bridge) == [(units, 45)] * 2
+    assert fires_ordered(bridge) == [(units, nearest), (units, 45)]
     reasons = [why for _verb, _where, why, _men in on_raid(notes)]
     assert sorted(set(reasons), key=reasons.index) == [
         "sets_out",

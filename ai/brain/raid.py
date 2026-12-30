@@ -56,6 +56,7 @@ in the field when a raid is planned - she sees them only when the slaves come ne
 
 import functools
 import importlib.util
+import itertools
 import math
 import os
 
@@ -122,8 +123,6 @@ CHECKED = 3  # source: own choice SAI 26.12.2026 - so many tiles beside a house 
 STRIDE = 5  # source: own choice SAI 26.12.2026 - tiles: a wave is reckoned in steps of so many
 PARTING = 50  # source: own choice SAI 26.12.2026 - tiles before the end of its road from which on a squad may part, and so far
 # around that end the ways of its parts are looked for
-AROUND = tuple(3 * x + 3 * y * cover.WIDE for x in (-1, 0, 1) for y in (-1, 0, 1) if x or y)
-# source: own choice SAI 26.12.2026 - three tiles around the place where they gather nobody hits them either
 
 # How likely the fire of a house reaches another one of the same owner before it is out, by the free tiles between them. A
 # house begins to throw embers when it has burnt for 400 ticks: a hut, a farm or a hovel is ashes after 500 (True), the
@@ -423,22 +422,27 @@ class Fear:
                 found[number] = way, [SLAVE_PACE * step for step in range(len(way))]
         return found
 
-    def meet(self, road):
+    def meet(self, road, starts=()):
         """The place in this road where a squad waits until all of it is there: the last tile nobody hits before the way leads
-        under fire. 0 when they are under fire already, or never."""
+        under fire. 0 when they are under fire already, or never. They all stand on that one tile. `starts`: where they are now. Nobody
+        is to be hit more on his own way there than on the road: who comes from another side may walk along the edge of the fire.
+        Until 30.12.2026 the tiles around the place had to be free of fire instead: against one castle they waited 29 tiles
+        farther off than they had to, in the open and not behind his wall (belege/2026-12-30_sklaven-deckung)."""
         tiles = road[0]
         lost = self.plain.lost(tiles, SLAVE_PACE)
         if not lost[-1]:
             return 0
-        falls, spare = self.falls, SPARED * lost[-1]
-        place = 0
-        for number, tile in enumerate(tiles):
-            if lost[number] > spare:
-                break
-            cell = ways.cell(tile)
-            if not falls[cell] and not any(falls[cell + off] for off in AROUND):
-                place = number
-        return place
+        spare = SPARED * lost[-1]
+        before = itertools.takewhile(lambda number: lost[number] <= spare, range(len(tiles)))
+        free = [number for number in before if not self.falls[ways.cell(tiles[number])]]
+        others = {tuple(start) for start in starts} - {tuple(tiles[0])}
+
+        def comes(start, number):
+            way = self._way(start, self.stations(tiles[: number + 1], len(tiles))[0])
+            return not way or self.plain.lost(way.tiles, SLAVE_PACE)[-1] <= lost[number]
+
+        there = (n for n in reversed(free) if all(comes(start, n) for start in others))
+        return next(there, 0)
 
     def stations(self, tiles, stage):
         """The tiles of a way at which they hear where to go on to (cover.stations). `stage`: the longest stretch tried."""
@@ -1182,7 +1186,9 @@ class Raids:
                 self.goals[nr] = goal
                 self.chances[nr] = 1 - (1 - found.chances[goal]) ** (1 / number)
             rest = rest[number:]
-        place = 0 if goes_in else fear.meet(found.roads[found.first])
+        place = 0 if goes_in else fear.meet(
+            found.roads[found.first], [positions[nr] for nr in movers]
+        )
         gather = None
         if place >= APPROACH:
             tiles = found.roads[found.first][0][: place + 1]

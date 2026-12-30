@@ -412,8 +412,7 @@ def test_they_gather_at_the_last_tile_of_the_way_that_nobody_hits():
     assert place >= raid.APPROACH
 
     def free(tile):
-        x, y = tile
-        return not any(seen.at((x + a, y + b))[0] for a in (-3, 0, 3) for b in (-3, 0, 3))
+        return not seen.at(tile)[0]
 
     lost = [seen.losses((tiles[: n + 1], [0]))[0] for n in range(len(tiles))]
     begins = next(n for n in range(len(tiles)) if lost[n] > raid.SPARED * lost[-1])
@@ -423,12 +422,31 @@ def test_they_gather_at_the_last_tile_of_the_way_that_nobody_hits():
     assert seen.meet((tiles[place + 5 :], [])) == 0
 
 
+def test_who_comes_from_another_side_is_not_led_along_the_edge_of_the_fire():
+    road, seen = road_to(house(1), around(1))
+    tiles, last = road[0], seen.meet(road)
+    aside = (
+        140,
+        200,
+    )  # the man who started ahead of the others in the test of the raid that sets off far apart
+    place = seen.meet(road, [tiles[0], aside])
+    assert 0 < place < last and not seen.at(tiles[place])[0]
+
+    def hit(number):
+        first = seen.stations(tiles[: number + 1], len(tiles))[0]
+        return seen.plain.lost(seen._way(aside, first).tiles, raid.SLAVE_PACE)[-1]
+
+    assert hit(place) == 0 < hit(last)
+    # who starts where the road does changes nothing
+    assert seen.meet(road, [tiles[0]]) == last
+
+
 def test_they_gather_before_the_first_stretch_under_fire_and_not_behind_it():
     danger, tiles = fear(), [(150 + step, 190) for step in range(60)]
     for tile in tiles[20:30] + tiles[50:]:
         danger.falls[ways.cell(tile)] = 5.0
-    # the last tile with three free ones around it
-    assert danger.meet((tiles, [])) == 16
+    # right before it: they all stand on one tile, so what hits the ones around it does not matter
+    assert danger.meet((tiles, [])) == 19
 
 
 # --- whom his shooters shoot at ---
