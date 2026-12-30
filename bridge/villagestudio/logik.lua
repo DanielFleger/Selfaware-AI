@@ -82,6 +82,35 @@ local angriffSchlange = {}
 local angriffWarten = nil
 local schlangeTakt = nil
 
+local START_GOLD_BASE = 0x00616680
+local _startGoldBase = nil
+local START_GOLD_MODES = { normal = 0, crusader = 1, deathmatch = 2 }
+local START_GOLD_BALANCES = {
+  majorHumanAdvantage = 0, minorHumanAdvantage = 1, noAdvantage = 2,
+  minorComputerAdvantage = 3, majorComputerAdvantage = 4,
+}
+
+local function resolveStartGoldBase()
+  if _startGoldBase ~= nil then return _startGoldBase end
+  local resolved = START_GOLD_BASE
+  if type(core.AOBScan) == "function" then
+    local ok, site = pcall(core.AOBScan,
+      "8B 04 D5 ? ? ? ? EB 20 39 3C 9D ? ? ? ? 74 20 A1 ? ? ? ? 8B 15 ? ? ? ? 8D 14 82 03 D0 8B 04 D5 ? ? ? ? 0F AF C1")
+    if ok and type(site) == "number" and site > 0 then
+      local basePtr = core.readInteger(site + 3)
+      local checkPtr = core.readInteger(site + 37)
+      if type(basePtr) == "number" and basePtr > 0 then
+        local candidate = basePtr + 48
+        if checkPtr == candidate - 44 then
+          resolved = candidate
+        end
+      end
+    end
+  end
+  _startGoldBase = resolved
+  return resolved
+end
+
 local zickzack     = nil
 
 
@@ -2808,6 +2837,57 @@ local function einzelbefehl(cmd)
     local ok, err = befehlAbsetzen(31, { w.typ, w.gebaeude })
     log(INFO, string.format("WERBE Tick %d: Typ %s in Gebaeude %s - abgesetzt=%s%s", tick(), tostring(w.typ),
       tostring(w.gebaeude), tostring(ok), ok and "" or (" - " .. tostring(err))))
+    return true
+  end
+
+  if cmd.startGold ~= nil then
+    local sg = cmd.startGold
+    local modeIdx, balIdx, hum, comp = 0, 2, nil, nil
+    if type(sg) == "number" then
+      hum, comp = sg, sg
+    elseif type(sg) == "table" then
+      if sg.mode ~= nil then
+        modeIdx = type(sg.mode) == "number" and sg.mode or START_GOLD_MODES[tostring(sg.mode)]
+      end
+      if sg.balance ~= nil then
+        balIdx = type(sg.balance) == "number" and sg.balance or START_GOLD_BALANCES[tostring(sg.balance)]
+      end
+      if sg.gold ~= nil then
+        hum, comp = tonumber(sg.gold), tonumber(sg.gold)
+      end
+      if sg.human ~= nil then hum = tonumber(sg.human) end
+      if sg.computer ~= nil then comp = tonumber(sg.computer) end
+    else
+      log(WARNING, "STARTGOLD: Zahl oder Tabelle erwartet.")
+      return false
+    end
+    if modeIdx == nil or modeIdx < 0 or modeIdx > 2 or balIdx == nil or balIdx < 0 or balIdx > 4 then
+      log(WARNING, "STARTGOLD: ungueltiger Modus oder Ausgleich.")
+      return false
+    end
+    local function validGold(v)
+      return type(v) == "number" and v == math.floor(v) and v >= 0 and v <= 1000000
+    end
+    if (hum ~= nil and not validGold(hum)) or (comp ~= nil and not validGold(comp)) then
+      log(WARNING, "STARTGOLD: Goldwert ausserhalb 0..1000000.")
+      return false
+    end
+    if type(sg) == "table" and (sg.fair == true or sg.league == true) then
+      if balIdx ~= 2 or hum == nil or comp == nil or hum ~= comp then
+        log(WARNING, "STARTGOLD abgelehnt: fair/league verlangt noAdvantage und gleiches human/computer Gold.")
+        return false
+      end
+    end
+    local base = resolveStartGoldBase()
+    local row = base + (modeIdx * 5 + balIdx) * 8
+    local oldH = core.readInteger(row) or 0
+    local oldC = core.readInteger(row + 4) or 0
+    if hum ~= nil then core.writeInteger(row, hum) end
+    if comp ~= nil then core.writeInteger(row + 4, comp) end
+    local newH = core.readInteger(row) or 0
+    local newC = core.readInteger(row + 4) or 0
+    log(INFO, string.format("STARTGOLD mode=%d balance=%d: human %d->%d, computer %d->%d (0x%08X)",
+      modeIdx, balIdx, oldH, newH, oldC, newC, row))
     return true
   end
 

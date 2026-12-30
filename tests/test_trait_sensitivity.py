@@ -812,6 +812,40 @@ def test_seat_view_structurally_strips_hidden_enemy_state_and_enforces_f8_f9_f10
     assert len(sv_trig.visible_hazards) == 1
     assert sv_trig.visible_hazards[0].triggered is True
 
+    # P1 #4 fail-closed hazard allowlist: unknown/aliased enemy trap strings are stripped
+    # unless triggered=True, while allowlisted visible hazards (fire/flame/burning_oil/...) pass!
+    from ai.observe.seat_view import VISIBLE_HAZARD_KINDS
+
+    assert VISIBLE_HAZARD_KINDS == frozenset(
+        {"fire", "flame", "burning_oil", "oil_fire", "burning_building"}
+    )
+    sv_haz = build_seat_view(
+        rv_high,
+        ru_high,
+        keeps,
+        1,
+        fairness="fair_human_strict",
+        raw_hazards=[
+            {"x": 201, "y": 200, "kind": "killingpit", "owner": 3, "triggered": False},
+            {"x": 202, "y": 200, "kind": "pitch_ditch", "owner": 3, "triggered": False},
+            {"x": 203, "y": 200, "kind": "pit_trap", "owner": 3, "triggered": False},
+            {"x": 204, "y": 200, "kind": "spike_snare", "owner": 0, "triggered": False},
+            {"x": 205, "y": 200, "kind": "killingpit", "owner": 1, "triggered": False},
+            {"x": 206, "y": 200, "kind": "pit_trap", "owner": 3, "triggered": True},
+            {"x": 207, "y": 200, "kind": "fire", "owner": 3, "triggered": False},
+            {"x": 208, "y": 200, "kind": "Burning_Oil", "owner": 3, "triggered": False},
+            {"x": 209, "y": 200, "kind": "burning_building", "owner": 0, "triggered": False},
+        ],
+    )
+    kept_coords = {(h.x, h.kind, h.triggered) for h in sv_haz.visible_hazards}
+    assert kept_coords == {
+        (205, "killingpit", False),  # own trap always visible
+        (206, "pit_trap", True),  # triggered enemy trap visible
+        (207, "fire", True),  # allowlisted visible hazard
+        (208, "Burning_Oil", True),  # allowlisted visible hazard (case-insensitive)
+        (209, "burning_building", True),  # allowlisted visible hazard
+    }
+
 
 def test_marjapussi_multi_tick_privacy_and_action_ledger_reuse():
     """Marjapussi-style multi-tick privacy test: varying hidden state across 5 ticks produces

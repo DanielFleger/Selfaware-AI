@@ -22,8 +22,11 @@ one scored decision or gate (AoT Lesson #8 — zero dead knobs).
 
 from __future__ import annotations
 
+import json
+import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
@@ -31,9 +34,139 @@ from ai import facts
 from ai.mind.beliefs import ROLE_NAMES, SeatBeliefTracker
 from ai.mind.profile import CASTLE_PHASES, AIPackV2
 from ai.mind.store import ConceptStore
-from ai.mind.wits import get_wits_profile
-from ai.observe.fairness import get_fairness_profile
+from ai.mind.wits import WitsProfile, get_wits_profile
+from ai.observe.fairness import FairnessProfile, get_fairness_profile
 from ai.observe.seat_view import FIGHTING_STATES, SeatView
+
+DEFAULT_ENGINE_CONFIG_PATH = Path("ucp") / "villagestudio" / "selfaware_engine_config.json"
+
+
+@dataclass(frozen=True)
+class EngineBridgeConfig:
+    """Runtime settings written by UCP3 `selfaware-engine/init.lua` to JSON."""
+
+    enabled: bool = True
+    fairness_profile: str | None = None
+    wits_tier: str | None = None
+    decision_cadence_ticks: int | None = None
+    lookahead_depth: int | None = None
+    multitask_squad_cap: int | None = None
+    counter_adaptation_scale: float | None = None
+    telemetry_enabled: bool = True
+    decision_trace: bool = False
+    snapshot_interval_ticks: int | None = None
+    balance_auto_probe: bool = True
+    schema_version: str = "selfaware-engine-bridge.v1"
+    source_path: str | None = None
+
+    def resolve_fairness_profile(self, fallback: str = "fair_human_strict") -> FairnessProfile:
+        if not self.enabled or self.fairness_profile is None:
+            return get_fairness_profile(fallback)
+        return get_fairness_profile(self.fairness_profile)
+
+    def resolve_wits_profile(self, fallback: str = "standard") -> WitsProfile:
+        tier_name = self.wits_tier if (self.enabled and self.wits_tier is not None) else fallback
+        base = get_wits_profile(tier_name)
+        if not self.enabled:
+            return base
+        return WitsProfile(
+            tier=base.tier,
+            tier_rank=base.tier_rank,
+            decision_cadence_ticks=(
+                self.decision_cadence_ticks
+                if self.decision_cadence_ticks is not None
+                else base.decision_cadence_ticks
+            ),
+            lookahead_depth=(
+                self.lookahead_depth if self.lookahead_depth is not None else base.lookahead_depth
+            ),
+            multitask_squad_cap=(
+                self.multitask_squad_cap
+                if self.multitask_squad_cap is not None
+                else base.multitask_squad_cap
+            ),
+            counter_adaptation_scale=(
+                self.counter_adaptation_scale
+                if self.counter_adaptation_scale is not None
+                else base.counter_adaptation_scale
+            ),
+            eco_chain_depth=base.eco_chain_depth,
+            castle_planning_depth=base.castle_planning_depth,
+            micro_precision=base.micro_precision,
+            allow_cheats=False,
+        )
+
+
+def _opt_clamped_int(raw: Any, lo: int, hi: int) -> int | None:
+    if raw is None or isinstance(raw, bool):
+        return None
+    val = int(round(float(raw)))
+    return max(lo, min(hi, val))
+
+
+def load_engine_config(
+    path: str | os.PathLike[str] | None = None,
+) -> EngineBridgeConfig | None:
+    """Load UCP3 `ucp/villagestudio/selfaware_engine_config.json` when present.
+
+    Returns `None` if the bridge config file does not exist. Validates `fairness_profile`
+    and `wits_tier` against the canonical profiles when enabled.
+    """
+    if path is not None:
+        cfg_path = Path(path)
+    else:
+        env_path = os.environ.get("SELFAWARE_ENGINE_CONFIG")
+        cfg_path = Path(env_path) if env_path else DEFAULT_ENGINE_CONFIG_PATH
+    if not cfg_path.is_file():
+        return None
+
+    raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+    if not isinstance(raw, Mapping):
+        raise ValueError(f"Engine bridge config at {cfg_path} must be a JSON object")
+
+    enabled = bool(raw.get("enabled", True))
+    if not enabled:
+        return EngineBridgeConfig(
+            enabled=False,
+            schema_version=str(raw.get("schema_version", "selfaware-engine-bridge.v1")),
+            source_path=str(cfg_path),
+        )
+
+    fairness_name = raw.get("fairness_profile")
+    if fairness_name is not None:
+        fairness_name = str(fairness_name)
+        get_fairness_profile(fairness_name)
+
+    wits_tier = raw.get("wits_tier")
+    if wits_tier is not None:
+        wits_tier = str(wits_tier)
+        get_wits_profile(wits_tier)
+
+    raw_scale = raw.get("counter_adaptation_scale")
+    scale: float | None = None
+    if raw_scale is not None and not isinstance(raw_scale, bool):
+        f_scale = float(raw_scale)
+        is_pct = f_scale > 1.0 or (
+            isinstance(raw_scale, int)
+            and str(raw.get("schema_version", "")) == "selfaware-engine-bridge.v1"
+        )
+        scale = max(0.0, min(1.0, f_scale / 100.0 if is_pct else f_scale))
+
+    return EngineBridgeConfig(
+        enabled=True,
+        fairness_profile=fairness_name,
+        wits_tier=wits_tier,
+        decision_cadence_ticks=_opt_clamped_int(raw.get("decision_cadence_ticks"), 1, 120),
+        lookahead_depth=_opt_clamped_int(raw.get("lookahead_depth"), 1, 4),
+        multitask_squad_cap=_opt_clamped_int(raw.get("multitask_squad_cap"), 1, 16),
+        counter_adaptation_scale=scale,
+        telemetry_enabled=bool(raw.get("telemetry_enabled", True)),
+        decision_trace=bool(raw.get("decision_trace", False)),
+        snapshot_interval_ticks=_opt_clamped_int(raw.get("snapshot_interval_ticks"), 1, 800),
+        balance_auto_probe=bool(raw.get("balance_auto_probe", True)),
+        schema_version=str(raw.get("schema_version", "selfaware-engine-bridge.v1")),
+        source_path=str(cfg_path),
+    )
 
 # Counter matrix: counter_table[own_role][enemy_role] -> effectiveness multiplier.
 # Grounded in ai/catalog/tactics.json (`mil.counter_pick`) and OpenSHC damage tables.
@@ -134,6 +267,8 @@ class DecisionContext:
     open_front_targets: int = 2
     lord_max_hp: int = 150000
     ally_tribute_requested: bool = False
+    telemetry_enabled: bool = True
+    balance_auto_probe: bool = True
     context_provenance: str = "ESTIMATE"
 
     def __post_init__(self) -> None:
@@ -141,6 +276,19 @@ class DecisionContext:
             raise ValueError(
                 "DecisionContext holds supplemental estimates and must carry 'ESTIMATE' or 'UNKNOWN' provenance"
             )
+
+    @classmethod
+    def from_engine_config(
+        cls,
+        engine_config: EngineBridgeConfig | None,
+        **overrides: Any,
+    ) -> DecisionContext:
+        kwargs: dict[str, Any] = {}
+        if engine_config is not None and engine_config.enabled:
+            kwargs["telemetry_enabled"] = engine_config.telemetry_enabled
+            kwargs["balance_auto_probe"] = engine_config.balance_auto_probe
+        kwargs.update(overrides)
+        return cls(**kwargs)
 
 
 @dataclass(frozen=True)
@@ -381,10 +529,31 @@ class MindState:
 class MindEngine:
     """Stateless evaluator pairing `AIPackV2` + `SeatView` + `MindState` -> `DecisionBundle`."""
 
-    def __init__(self, pack: AIPackV2) -> None:
+    def __init__(
+        self,
+        pack: AIPackV2,
+        *,
+        engine_config: EngineBridgeConfig | str | os.PathLike[str] | None = None,
+    ) -> None:
         self.pack = pack
-        self.fairness = get_fairness_profile(pack.fairness_profile)
-        self.wits = get_wits_profile(pack.difficulty)
+        cfg = (
+            load_engine_config(engine_config)
+            if isinstance(engine_config, (str, os.PathLike))
+            else engine_config
+        )
+        self.engine_config: EngineBridgeConfig | None = cfg
+        if cfg is not None and cfg.enabled:
+            self.fairness = cfg.resolve_fairness_profile(pack.fairness_profile)
+            self.wits = cfg.resolve_wits_profile(pack.difficulty)
+            self.telemetry_enabled = cfg.telemetry_enabled
+            self.decision_trace = cfg.decision_trace
+            self.balance_auto_probe = cfg.balance_auto_probe
+        else:
+            self.fairness = get_fairness_profile(pack.fairness_profile)
+            self.wits = get_wits_profile(pack.difficulty)
+            self.telemetry_enabled = True
+            self.decision_trace = False
+            self.balance_auto_probe = True
 
     def new_state(self, seat: int, *, load_epoch: int = 0) -> MindState:
         return MindState(seat=seat, pack=self.pack, load_epoch=load_epoch)
@@ -421,7 +590,11 @@ class MindEngine:
     ) -> DecisionBundle:
         if not isinstance(seat_view, SeatView):
             raise TypeError("MindEngine.evaluate requires an immutable L0 SeatView")
-        ctx = context or DecisionContext()
+        ctx = (
+            context
+            if context is not None
+            else DecisionContext.from_engine_config(self.engine_config)
+        )
         st = (
             state
             if state is not None

@@ -641,22 +641,38 @@ def evaluate_stage2_promotion(
     """Enforce ALL 4 stated Stage 2 promotion criteria with zero shortcuts.
 
     A candidate is promoted (`promoted=True`) ONLY if EVERY criterion holds:
-    1. Valid scoreable holdout matches for candidate >= `min_matches` (crashes/hangs/invalid excluded).
+    1. Unique, valid scoreable `split == "holdout"` matches for candidate >= `min_matches`
+       (selection matches, duplicate `match_id` rows, and crashes/hangs/invalid excluded).
     2. Per-balance floor met on BOTH Vanilla and Ascension (`>= min_balance_floor`).
     3. Candidate strictly beats incumbent on BOTH Balance-Agnostic Composite Fitness AND
        paired-block bootstrap Elo 95% lower bound (`candidate.ci_low_95 > incumbent.point_elo`).
-    4. Hard inter-personality JSD diversity floor satisfied across ALL champion pairs
-       (ZERO pairs below `inter_jsd_hard = 0.14`).
+    4. At least 2 champion fingerprints are evaluated AND hard inter-personality JSD
+       diversity floor is satisfied across ALL champion pairs (ZERO pairs below
+       `inter_jsd_hard = 0.14`).
     """
+    seen_match_ids: set[str] = set()
+    unique_holdout: list[MatchOutcome] = []
+    non_holdout_excluded = 0
+    duplicate_match_ids_excluded = 0
+    for o in holdout_outcomes:
+        if o.split != "holdout":
+            non_holdout_excluded += 1
+            continue
+        if o.match_id in seen_match_ids:
+            duplicate_match_ids_excluded += 1
+            continue
+        seen_match_ids.add(o.match_id)
+        unique_holdout.append(o)
+
     valid_matches = sum(
         1
-        for o in holdout_outcomes
+        for o in unique_holdout
         if o.is_scoreable and any(candidate_id in team for team in o.teams)
     )
     matches_ok = valid_matches >= int(min_matches)
 
-    cand_fit, cand_v_wr, cand_a_wr, _ = _compute_agent_fitness(candidate_id, holdout_outcomes)
-    inc_fit, _inc_v_wr, _inc_a_wr, _ = _compute_agent_fitness(incumbent_id, holdout_outcomes)
+    cand_fit, cand_v_wr, cand_a_wr, _ = _compute_agent_fitness(candidate_id, unique_holdout)
+    inc_fit, _inc_v_wr, _inc_a_wr, _ = _compute_agent_fitness(incumbent_id, unique_holdout)
     floor_ok, floor_msg = check_balance_floor(cand_v_wr, cand_a_wr, min_floor=min_balance_floor)
 
     cand_ci = mle_cis.get(candidate_id)
@@ -667,20 +683,26 @@ def evaluate_stage2_promotion(
     )
     incumbent_ok = fitness_beats_incumbent and elo_ci_beats_incumbent
 
-    # Hard JSD diversity floor across ALL pairs of champion personalities
-    mat = jsd_matrix(champion_fingerprints)
+    # Hard JSD diversity floor across ALL pairs of champion personalities (requires >= 2 champions!)
     names = sorted(champion_fingerprints.keys())
-    min_pair_jsd = 1.0
     jsd_violations: list[str] = []
-    for i in range(len(names)):
-        for j in range(i + 1, len(names)):
-            a, b = names[i], names[j]
-            d = mat[a][b].composite
-            if d < min_pair_jsd:
-                min_pair_jsd = d
-            if d < inter_jsd_hard:
-                jsd_violations.append(f"{a} vs {b} ({d:.4f} < {inter_jsd_hard:.2f})")
-    diversity_ok = len(jsd_violations) == 0
+    if len(names) < 2:
+        min_pair_jsd = 0.0
+        jsd_violations.append(
+            f"insufficient_champion_fingerprints ({len(names)} < 2 required for inter-JSD gate)"
+        )
+    else:
+        mat = jsd_matrix(champion_fingerprints)
+        min_pair_jsd = 1.0
+        for i in range(len(names)):
+            for j in range(i + 1, len(names)):
+                a, b = names[i], names[j]
+                d = mat[a][b].composite
+                if d < min_pair_jsd:
+                    min_pair_jsd = d
+                if d < inter_jsd_hard:
+                    jsd_violations.append(f"{a} vs {b} ({d:.4f} < {inter_jsd_hard:.2f})")
+    diversity_ok = len(names) >= 2 and len(jsd_violations) == 0
 
     rejection_reasons: list[str] = []
     if not matches_ok:
@@ -706,6 +728,8 @@ def evaluate_stage2_promotion(
         "incumbent_id": incumbent_id,
         "holdout_matches_for_lead": valid_matches,
         "required_min_holdout_matches": int(min_matches),
+        "non_holdout_excluded": non_holdout_excluded,
+        "duplicate_match_ids_excluded": duplicate_match_ids_excluded,
         "matches_ok": matches_ok,
         "lead_composite_fitness": round(cand_fit, 4),
         "incumbent_composite_fitness": round(inc_fit, 4),

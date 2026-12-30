@@ -61,6 +61,14 @@ BLOCKING_DIALOG_KEYWORDS: tuple[str, ...] = (
     "directdraw",
     "assertion failed",
 )
+# Security / unsigned-module prompts MUST NEVER be auto-dismissed or bypassed by DialogWatcher.
+SECURITY_DIALOG_KEYWORDS: tuple[str, ...] = (
+    "security",
+    "unsigned",
+    "signature",
+    "trust",
+    "permission",
+)
 
 
 @dataclass(frozen=True)
@@ -72,6 +80,7 @@ class InstallReport:
     errors: tuple[str, ...]
     warnings: tuple[str, ...]
     maps_found: tuple[str, ...]
+    unsigned_modules: tuple[str, ...] = ()
 
 
 def verify_ausgleich_fair(ausgleich: int | None) -> tuple[bool, str]:
@@ -205,6 +214,43 @@ def _discover_maps(install_dir: Path) -> set[str]:
     return found
 
 
+def _is_module_signed(
+    artifact: Path,
+    defn: Mapping[str, Any] | None,
+    ucp_dir: Path,
+    ext_name: str,
+    ext_ver: str | None,
+) -> bool:
+    """Return True if a UCP3 module carries signature metadata or a signature file."""
+    if isinstance(defn, Mapping):
+        sig_field = defn.get("signature")
+        if isinstance(sig_field, str) and sig_field.strip():
+            return True
+        if defn.get("signed") is True:
+            return True
+
+    # Sidecar signature next to artifact or in ucp/signatures/
+    if Path(f"{artifact}.sig").is_file():
+        return True
+    sig_dir = ucp_dir / "signatures"
+    if sig_dir.is_dir():
+        candidates = [sig_dir / f"{ext_name}.sig"]
+        if ext_ver:
+            candidates.append(sig_dir / f"{ext_name}-{ext_ver}.sig")
+        if any(c.is_file() for c in candidates):
+            return True
+
+    if artifact.is_dir():
+        return any(artifact.glob("*.sig"))
+    if artifact.is_file() and artifact.suffix.lower() == ".zip":
+        try:
+            with zipfile.ZipFile(artifact, "r") as zf:
+                return any(member.lower().endswith(".sig") for member in zf.namelist())
+        except zipfile.BadZipFile:
+            return False
+    return False
+
+
 def verify_install(
     install_dir: Path | str,
     *,
@@ -213,22 +259,27 @@ def verify_install(
     ausgleich: int | None = FAIR_AUSGLEICH_VALUE,
     require_start_resources: bool = True,
     require_frozen_learning: bool = True,
+    require_signed_modules: bool = False,
 ) -> InstallReport:
     """Validate a UCP 3.0.8 worker or base game installation."""
     root = Path(install_dir)
     errors: list[str] = []
     warnings: list[str] = []
+    unsigned_modules: list[str] = []
 
-    cfg_path = root / "ucp-config.yml"
+    ucp_cfg_path = root / "ucp" / "ucp-config.yml"
+    root_cfg_path = root / "ucp-config.yml"
+    cfg_path = ucp_cfg_path if ucp_cfg_path.is_file() else root_cfg_path
     if not cfg_path.is_file():
         return InstallReport(
             ok=False,
             install_dir=root,
             balance_mode=balance_mode,
             load_order_count=0,
-            errors=(f"Missing ucp-config.yml at {cfg_path}",),
+            errors=(f"Missing ucp-config.yml at {root_cfg_path} (or {ucp_cfg_path})",),
             warnings=(),
             maps_found=(),
+            unsigned_modules=(),
         )
 
     try:
@@ -242,6 +293,7 @@ def verify_install(
             errors=(f"Invalid ucp-config.yml: {exc}",),
             warnings=(),
             maps_found=(),
+            unsigned_modules=(),
         )
 
     if not isinstance(cfg, Mapping):
@@ -321,6 +373,12 @@ def verify_install(
         else:
             definitions[ext_name] = defn
 
+        is_module = (defn is not None and defn.get("type") == "module") or (
+            artifact.parent.name == "modules"
+        )
+        if is_module and not _is_module_signed(artifact, defn, ucp_dir, ext_name, ext_ver):
+            unsigned_modules.append(ext_name)
+
     # Transitive dependency check (every declared dependency present & loaded BEFORE dependent)
     for ext_name, defn in definitions.items():
         deps = defn.get("dependencies") or {}
@@ -365,7 +423,20 @@ def verify_install(
             except Exception as exc:
                 errors.append(f"Failed parsing balance JSON {json_path.name}: {exc}")
 
-    # 5. Vanilla-Retraced maps check
+    # 5. Unsigned module security audit (never hidden; documents --ucp-no-security requirement)
+    if unsigned_modules:
+        mod_list = ", ".join(unsigned_modules)
+        warnings.append(
+            f"Unsigned UCP3 module(s) detected ({mod_list}): UCP 3.0.8 requires signing into "
+            "a release store or explicitly opting into --ucp-no-security "
+            "(allow_unsigned_modules=True in build_launch_args)."
+        )
+        if require_signed_modules:
+            errors.append(
+                f"Unsigned UCP3 module(s) rejected because require_signed_modules=True: {mod_list}"
+            )
+
+    # 6. Vanilla-Retraced maps check
     maps_found = _discover_maps(root)
     if required_maps:
         for req_map in required_maps:
@@ -380,6 +451,7 @@ def verify_install(
         errors=tuple(errors),
         warnings=tuple(warnings),
         maps_found=tuple(sorted(maps_found)),
+        unsigned_modules=tuple(unsigned_modules),
     )
 
 
@@ -397,12 +469,18 @@ class WindowInfo:
 
 
 def is_blocking_dialog(win: WindowInfo, *, target_pids: frozenset[int] | None = None) -> bool:
-    """Return True if `win` looks like an unattended-blocking Win32 modal error dialog."""
+    """Return True if `win` looks like an unattended-blocking Win32 modal error dialog.
+
+    Explicitly excludes security / unsigned-module prompts so unattended tooling
+    never attempts to dismiss or bypass interactive UCP security dialogs.
+    """
     if target_pids is not None and win.pid not in target_pids:
         return False
     if win.class_name not in BLOCKING_DIALOG_CLASSES:
         return False
     low_title = win.title.lower()
+    if any(sec_kw in low_title for sec_kw in SECURITY_DIALOG_KEYWORDS):
+        return False
     return any(kw in low_title for kw in BLOCKING_DIALOG_KEYWORDS)
 
 

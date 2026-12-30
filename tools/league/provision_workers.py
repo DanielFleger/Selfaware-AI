@@ -1,17 +1,27 @@
-"""Isolated parallel UCP 3.0.8 worker provisioner using NTFS directory junctions.
+"""Isolated parallel UCP 3.0.8 worker provisioner using hardlinks & NTFS junctions.
 
 Provisions `N` isolated worker directories from a single read-only Stronghold
-Crusader + UCP 3.0.8 installation:
+Crusader + UCP 3.0.8 installation so UCP3's `Core::setProcessDirectory` (which
+sets the working directory to the EXE's own folder) keeps every worker 100%
+isolated in its own directory:
+- Hardlinks (copy fallback if cross-volume) root `*.exe` & `*.dll` binaries
+  (`Stronghold Crusader.exe`, `binkw32.dll`, `mss32.dll`, `d3d*.dll`, etc.)
+  into each `worker_dir` (~0 extra bytes on NTFS) so `exe_path` lives inside
+  `worker_dir` rather than `base_install`.
 - Links read-only asset folders (`gm`, `gfx`, `fx`, `binks`, `maps`, `aiv`, `aic`)
   via NTFS directory junctions (`mklink /J` on Windows; symlink fallback off Windows)
-  so zero gigabytes of assets are duplicated.
-- Creates a private `ucp/` tree (junctioning read-only `modules/` and `plugins/`,
-  keeping writable `logs/`, `cache/`, `selfaware/` isolated per worker).
+  without ever junctioning `ucp/`.
+- Creates a private `worker_dir/ucp/` tree (junctioning read-only `ucp/modules/`
+  and `ucp/plugins/`, hardlinking `ucp/code.zip`, and creating private
+  `ucp/villagestudio/`, `ucp/logs/`, `ucp/cache/`, `ucp/selfaware/`, plus private
+  `worker_dir/ucp/ucp-config.yml`).
 - Seeds a complete private `ucp-config.yml` from full UCP 3.0.8 defaults (never a
   minimal stub), locking `startResources.noAdvantage` symmetric gold and
   `ausgleich == 3` (`noAdvantage`) and `freeze_learning: true`.
-- Produces launch argv with `--ucp-allow-multiple-instances` and
-  `--ucp-game-data-path <worker_userdata>` (NEVER launches live game processes!).
+- Produces launch argv pointing to `worker_dir / "Stronghold Crusader.exe"` with
+  `--ucp-allow-multiple-instances` and `--ucp-game-data-path <worker_userdata>`,
+  adding `--ucp-no-security` ONLY when `allow_unsigned_modules=True` is explicitly
+  requested (NEVER launches live game processes!).
 """
 
 from __future__ import annotations
@@ -30,22 +40,28 @@ from typing import Any
 from tools.league.verify_install import FAIR_AUSGLEICH_VALUE
 from tools.ucp_series.yaml_codec import dump_yaml, parse_yaml
 
+ROOT_BINARY_EXTENSIONS: frozenset[str] = frozenset({".exe", ".dll"})
 READONLY_ASSET_DIRS: tuple[str, ...] = ("gm", "gfx", "fx", "binks", "maps", "aiv", "aic")
 READONLY_UCP_SUBDIRS: tuple[str, ...] = ("modules", "plugins")
 READONLY_UCP_FILES: tuple[str, ...] = ("code.zip",)
-PRIVATE_UCP_SUBDIRS: tuple[str, ...] = ("logs", "cache", "selfaware")
+PRIVATE_UCP_SUBDIRS: tuple[str, ...] = ("logs", "cache", "selfaware", "villagestudio")
 
 
 @dataclass(frozen=True)
 class WorkerLayout:
     worker_id: str
     worker_dir: Path
+    exe_path: Path
     ucp_dir: Path
     userdata_dir: Path
     config_path: Path
     junctions: tuple[tuple[Path, Path], ...]
     launch_args: tuple[str, ...]
     linked_files: tuple[tuple[Path, Path], ...] = ()
+    villagestudio_dir: Path | None = None
+
+
+WorkerConfig = WorkerLayout
 
 
 def complete_ucp3_defaults(
@@ -250,9 +266,15 @@ def build_launch_args(
     userdata_dir: Path,
     config_path: Path | None = None,
     *,
+    allow_unsigned_modules: bool = False,
     extra_args: Sequence[str] = (),
 ) -> tuple[str, ...]:
-    """Build UCP 3.0.8 multi-instance launch arguments (does NOT spawn any process)."""
+    """Build UCP 3.0.8 multi-instance launch arguments (does NOT spawn any process).
+
+    Unsigned local development modules (such as `selfaware-engine`) require
+    `--ucp-no-security` under UCP 3.0.8. This flag is NEVER added silently; callers
+    must explicitly opt in via `allow_unsigned_modules=True`.
+    """
     args: list[str] = [
         str(exe_path),
         "--ucp-allow-multiple-instances",
@@ -261,29 +283,19 @@ def build_launch_args(
     ]
     if config_path is not None:
         args.extend(["--ucp-config-file", str(config_path)])
+    if allow_unsigned_modules:
+        args.append("--ucp-no-security")
     args.extend(extra_args)
     return tuple(args)
 
 
-def provision_workers(
-    base_install: Path | str,
-    workers_root: Path | str,
-    count: int,
+def _load_or_build_base_config(
     *,
-    ucp_defaults_config: Path | str | None = None,
-    balance_mode: str = "vanilla",
-    start_gold: int = 3000,
-    freeze_learning: bool = True,
-    exe_name: str = "Stronghold Crusader.exe",
-    dry_run: bool = False,
-) -> list[WorkerLayout]:
-    """Provision `count` isolated UCP 3.0.8 worker folders under `workers_root`."""
-    if count < 1:
-        raise ValueError(f"count must be >= 1, got {count}")
-
-    base = Path(base_install).resolve()
-    root = Path(workers_root).resolve()
-
+    ucp_defaults_config: Path | str | None,
+    balance_mode: str,
+    start_gold: int,
+    freeze_learning: bool,
+) -> dict[str, Any]:
     if ucp_defaults_config is not None:
         raw_cfg = parse_yaml(Path(ucp_defaults_config).read_text(encoding="utf-8"))
         if not isinstance(raw_cfg, Mapping):
@@ -300,86 +312,222 @@ def provision_workers(
             league_sec["ausgleich"] = FAIR_AUSGLEICH_VALUE
             league_sec["freeze_learning"] = bool(freeze_learning)
             league_sec["balance_mode"] = balance_mode.lower()
-    else:
-        base_cfg = complete_ucp3_defaults(
+        return base_cfg
+    return complete_ucp3_defaults(
+        balance_mode=balance_mode,
+        start_gold=start_gold,
+        freeze_learning=freeze_learning,
+    )
+
+
+def provision_worker(
+    base_install: Path | str,
+    worker_dir: Path | str,
+    *,
+    worker_id: str | None = None,
+    ucp_defaults_config: Path | str | None = None,
+    base_cfg: Mapping[str, Any] | None = None,
+    balance_mode: str = "vanilla",
+    start_gold: int = 3000,
+    freeze_learning: bool = True,
+    exe_name: str = "Stronghold Crusader.exe",
+    allow_unsigned_modules: bool = False,
+    dry_run: bool = False,
+) -> WorkerLayout:
+    """Provision ONE fully isolated UCP 3.0.8 worker directory under `worker_dir`.
+
+    Hardlinks (copy fallback) root `*.exe` and `*.dll` files from `base_install` into
+    `worker_dir` so UCP3's `Core::setProcessDirectory` anchors to `worker_dir` instead
+    of `base_install`. Read-only asset folders and `ucp/modules` + `ucp/plugins` are
+    NTFS-junctioned while `worker_dir/ucp/`, `worker_dir/ucp/ucp-config.yml`, and
+    `worker_dir/ucp/villagestudio/` remain completely private to this worker.
+    """
+    base = Path(base_install).resolve()
+    w_dir = Path(worker_dir).resolve()
+    wid = worker_id or w_dir.name
+    ucp_dir = w_dir / "ucp"
+    userdata_dir = w_dir / "userdata"
+    villagestudio_dir = ucp_dir / "villagestudio"
+    ucp_cfg_path = ucp_dir / "ucp-config.yml"
+    root_cfg_path = w_dir / "ucp-config.yml"
+    junctions: list[tuple[Path, Path]] = []
+    linked_files: list[tuple[Path, Path]] = []
+
+    resolved_base_cfg = (
+        copy.deepcopy(dict(base_cfg))
+        if base_cfg is not None
+        else _load_or_build_base_config(
+            ucp_defaults_config=ucp_defaults_config,
             balance_mode=balance_mode,
             start_gold=start_gold,
             freeze_learning=freeze_learning,
         )
+    )
+
+    if not dry_run:
+        w_dir.mkdir(parents=True, exist_ok=True)
+        ucp_dir.mkdir(parents=True, exist_ok=True)
+        userdata_dir.mkdir(parents=True, exist_ok=True)
+        for sub in PRIVATE_UCP_SUBDIRS:
+            (ucp_dir / sub).mkdir(parents=True, exist_ok=True)
+
+    # Hardlink (copy fallback) every root *.exe and *.dll from base_install into worker_dir
+    linked_names: set[str] = set()
+    if base.is_dir():
+        for item in sorted(base.iterdir(), key=lambda p: p.name.lower()):
+            if not item.is_file():
+                continue
+            if item.suffix.lower() in ROOT_BINARY_EXTENSIONS or item.name == exe_name:
+                dest = w_dir / item.name
+                link_readonly_file(dest, item, dry_run=dry_run)
+                linked_files.append((dest, item))
+                linked_names.add(item.name.lower())
+
+    # Junction read-only asset folders that exist in base_install (NEVER junctioning ucp/)
+    for folder in READONLY_ASSET_DIRS:
+        target = base / folder
+        if target.is_dir():
+            link = w_dir / folder
+            create_directory_junction(link, target, dry_run=dry_run)
+            junctions.append((link, target))
+
+    # Junction read-only UCP modules & plugins folders inside private worker_dir/ucp/
+    for sub in READONLY_UCP_SUBDIRS:
+        target = base / "ucp" / sub
+        if target.is_dir():
+            link = ucp_dir / sub
+            create_directory_junction(link, target, dry_run=dry_run)
+            junctions.append((link, target))
+
+    # Link read-only UCP runtime archive(s) such as ucp/code.zip when present
+    for fname in READONLY_UCP_FILES:
+        target_file = base / "ucp" / fname
+        if target_file.is_file():
+            link_file = ucp_dir / fname
+            link_readonly_file(link_file, target_file, dry_run=dry_run)
+            linked_files.append((link_file, target_file))
+
+    # Link read-only bridge Lua scripts (if present) into private worker_dir/ucp/villagestudio/
+    base_vs = base / "ucp" / "villagestudio"
+    if base_vs.is_dir():
+        for lua_file in sorted(base_vs.glob("*.lua"), key=lambda p: p.name.lower()):
+            if lua_file.is_file():
+                dest_lua = villagestudio_dir / lua_file.name
+                link_readonly_file(dest_lua, lua_file, dry_run=dry_run)
+                linked_files.append((dest_lua, lua_file))
+
+    # Write private ucp-config.yml inside worker_dir/ucp/ (and worker_dir/ for default UCP3 lookup)
+    if not dry_run:
+        worker_cfg = copy.deepcopy(resolved_base_cfg)
+        for sec_key in ("config-sparse", "config-full"):
+            worker_cfg.setdefault(sec_key, {}).setdefault("league", {})["worker_id"] = wid
+        dumped_cfg = dump_yaml(worker_cfg)
+        ucp_cfg_path.write_text(dumped_cfg, encoding="utf-8", newline="\n")
+        root_cfg_path.write_text(dumped_cfg, encoding="utf-8", newline="\n")
+
+    exe_path = w_dir / exe_name
+    launch_args = build_launch_args(
+        exe_path,
+        userdata_dir,
+        ucp_cfg_path,
+        allow_unsigned_modules=allow_unsigned_modules,
+    )
+    return WorkerLayout(
+        worker_id=wid,
+        worker_dir=w_dir,
+        exe_path=exe_path,
+        ucp_dir=ucp_dir,
+        userdata_dir=userdata_dir,
+        config_path=ucp_cfg_path,
+        junctions=tuple(junctions),
+        launch_args=launch_args,
+        linked_files=tuple(linked_files),
+        villagestudio_dir=villagestudio_dir,
+    )
+
+
+def provision_workers(
+    base_install: Path | str,
+    workers_root: Path | str,
+    count: int,
+    *,
+    ucp_defaults_config: Path | str | None = None,
+    balance_mode: str = "vanilla",
+    start_gold: int = 3000,
+    freeze_learning: bool = True,
+    exe_name: str = "Stronghold Crusader.exe",
+    allow_unsigned_modules: bool = False,
+    dry_run: bool = False,
+) -> list[WorkerLayout]:
+    """Provision `count` isolated UCP 3.0.8 worker folders under `workers_root`."""
+    if count < 1:
+        raise ValueError(f"count must be >= 1, got {count}")
+
+    base = Path(base_install).resolve()
+    root = Path(workers_root).resolve()
+    base_cfg = _load_or_build_base_config(
+        ucp_defaults_config=ucp_defaults_config,
+        balance_mode=balance_mode,
+        start_gold=start_gold,
+        freeze_learning=freeze_learning,
+    )
 
     layouts: list[WorkerLayout] = []
     for idx in range(count):
         worker_id = f"worker_{idx:02d}"
-        w_dir = root / worker_id
-        ucp_dir = w_dir / "ucp"
-        userdata_dir = w_dir / "userdata"
-        cfg_path = w_dir / "ucp-config.yml"
-        junctions: list[tuple[Path, Path]] = []
-        linked_files: list[tuple[Path, Path]] = []
-
-        if not dry_run:
-            w_dir.mkdir(parents=True, exist_ok=True)
-            ucp_dir.mkdir(parents=True, exist_ok=True)
-            userdata_dir.mkdir(parents=True, exist_ok=True)
-            for sub in PRIVATE_UCP_SUBDIRS:
-                (ucp_dir / sub).mkdir(parents=True, exist_ok=True)
-
-        # Junction read-only asset folders that exist in base_install
-        for folder in READONLY_ASSET_DIRS:
-            target = base / folder
-            if target.is_dir():
-                link = w_dir / folder
-                create_directory_junction(link, target, dry_run=dry_run)
-                junctions.append((link, target))
-
-        # Junction read-only UCP modules & plugins folders
-        for sub in READONLY_UCP_SUBDIRS:
-            target = base / "ucp" / sub
-            if target.is_dir():
-                link = ucp_dir / sub
-                create_directory_junction(link, target, dry_run=dry_run)
-                junctions.append((link, target))
-
-        # Link read-only UCP runtime archive(s) such as ucp/code.zip when present
-        for fname in READONLY_UCP_FILES:
-            target_file = base / "ucp" / fname
-            if target_file.is_file():
-                link_file = ucp_dir / fname
-                link_readonly_file(link_file, target_file, dry_run=dry_run)
-                linked_files.append((link_file, target_file))
-
-        # Write private ucp-config.yml seeded from complete UCP 3.0.8 defaults (both config-sparse & config-full)
-        if not dry_run:
-            worker_cfg = copy.deepcopy(base_cfg)
-            for sec_key in ("config-sparse", "config-full"):
-                worker_cfg.setdefault(sec_key, {}).setdefault("league", {})["worker_id"] = worker_id
-            cfg_path.write_text(dump_yaml(worker_cfg), encoding="utf-8", newline="\n")
-
-        exe_path = base / exe_name
-        launch_args = build_launch_args(exe_path, userdata_dir, cfg_path)
         layouts.append(
-            WorkerLayout(
+            provision_worker(
+                base,
+                root / worker_id,
                 worker_id=worker_id,
-                worker_dir=w_dir,
-                ucp_dir=ucp_dir,
-                userdata_dir=userdata_dir,
-                config_path=cfg_path,
-                junctions=tuple(junctions),
-                launch_args=launch_args,
-                linked_files=tuple(linked_files),
+                base_cfg=base_cfg,
+                balance_mode=balance_mode,
+                start_gold=start_gold,
+                freeze_learning=freeze_learning,
+                exe_name=exe_name,
+                allow_unsigned_modules=allow_unsigned_modules,
+                dry_run=dry_run,
             )
         )
-
     return layouts
+
+
+def _strip_nested_junctions(root: Path) -> None:
+    """Walk `root` top-down and remove any junctions/symlinks without descending into targets."""
+    if not root.exists():
+        return
+    stack = [root]
+    while stack:
+        cur = stack.pop()
+        try:
+            entries = list(cur.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            if _is_junction_or_symlink(entry):
+                remove_junction_safe(entry)
+            elif entry.is_dir():
+                stack.append(entry)
+
+
+def teardown_worker(worker: WorkerLayout | Path | str) -> None:
+    """Safely remove one worker directory, hardlinks, and junctions without touching `base_install`."""
+    if isinstance(worker, WorkerLayout):
+        for link_file, _ in worker.linked_files:
+            if link_file.exists() or link_file.is_symlink():
+                link_file.unlink()
+        for link_path, _ in worker.junctions:
+            remove_junction_safe(link_path)
+        w_dir = worker.worker_dir
+    else:
+        w_dir = Path(worker)
+
+    if w_dir.exists():
+        _strip_nested_junctions(w_dir)
+        shutil.rmtree(w_dir)
 
 
 def teardown_workers(layouts: Sequence[WorkerLayout]) -> None:
     """Safely remove worker directories, file links, and junctions without touching base assets."""
     for layout in layouts:
-        for link_file, _ in layout.linked_files:
-            if link_file.exists() or link_file.is_symlink():
-                link_file.unlink()
-        for link_path, _ in layout.junctions:
-            remove_junction_safe(link_path)
-        if layout.worker_dir.exists():
-            shutil.rmtree(layout.worker_dir)
+        teardown_worker(layout)

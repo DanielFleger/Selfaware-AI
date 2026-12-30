@@ -16,7 +16,9 @@ from pathlib import Path
 
 import pytest
 
+from ai.mind.decision import DecisionContext, MindEngine, load_engine_config
 from ai.mind.profile import load_all_personalities
+from ai.observe.seat_view import FairnessGate, build_seat_view
 from tools.league.diversity import (
     INTER_JSD_HARD,
     INTER_JSD_SOFT,
@@ -37,6 +39,7 @@ from tools.league.hillclimb import (
     run_qd_hillclimb,
 )
 from tools.league.provision_workers import (
+    build_launch_args,
     complete_ucp3_defaults,
     provision_workers,
     teardown_workers,
@@ -260,12 +263,211 @@ def test_selfaware_engine_init_lua_under_lupa_strict_env(tmp_path):
     assert json.loads(bridge_path.read_text(encoding="utf-8")) == {"enabled": False}
 
 
+def test_selfaware_engine_warning_on_missing_dir_and_lua_to_python_runtime_wiring(tmp_path):
+    """P1 #1: Missing directory logs a WARNING (never fails silently), and Lua-written
+    `selfaware_engine_config.json` drives Python FairnessGate, MindEngine, DecisionContext & run.py."""
+    lupa = pytest.importorskip("lupa")
+    lua_path = REPO / "plugin" / "ucp-series" / "modules" / "selfaware-engine-1.0.0" / "init.lua"
+    lua_src = lua_path.read_text(encoding="utf-8")
+
+    lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+    log_records: list[tuple[int, str]] = []
+
+    def _record_log(level: int, msg: str) -> None:
+        log_records.append((int(level), str(msg)))
+
+    loader = lua.eval(
+        """
+        function(src, logFn)
+          local allowed = {
+            type = type, pairs = pairs, ipairs = ipairs, next = next,
+            tostring = tostring, tonumber = tonumber, error = error,
+            pcall = pcall, select = select, math = math, string = string,
+            table = table, io = io,
+            log = logFn, WARNING = 2, INFO = 1,
+          }
+          local env = setmetatable({}, {
+            __index = function(_, k)
+              local v = allowed[k]
+              if v == nil then
+                error("STRICT_ENV_GLOBAL_READ: " .. tostring(k))
+              end
+              return v
+            end,
+            __newindex = function(_, k, _)
+              error("STRICT_ENV_GLOBAL_WRITE: " .. tostring(k))
+            end,
+          })
+          local chunk, err = load(src, "@selfaware-engine/init.lua", "t", env)
+          assert(chunk, err)
+          return chunk()
+        end
+        """
+    )
+    mod = loader(lua_src, _record_log)
+
+    # 1. Missing directory MUST log a WARNING and never fail silently!
+    missing_path = tmp_path / "nonexistent_dir" / "selfaware_engine_config.json"
+    mod.enable(mod, lua.table_from({"bridge_config_path": str(missing_path)}))
+    assert mod.lastWriteOk is False
+    assert any(
+        lvl == 2 and "failed to open bridge config" in msg and str(missing_path) in msg
+        for lvl, msg in log_records
+    ), f"Expected WARNING log for missing dir, got: {log_records}"
+
+    # 2. Valid path: Lua writes JSON -> Python loads JSON -> FairnessGate, MindEngine & run.py honor it
+    vs_dir = tmp_path / "villagestudio"
+    vs_dir.mkdir(parents=True, exist_ok=True)
+    bridge_path = vs_dir / "selfaware_engine_config.json"
+    mod.enable(
+        mod,
+        lua.table_from(
+            {
+                "fairness": lua.table_from(
+                    {
+                        "profile": lua.table_from(
+                            {"contents": lua.table_from({"value": "fair_human_strict"})}
+                        )
+                    }
+                ),
+                "difficulty": lua.table_from(
+                    {"tier": lua.table_from({"contents": lua.table_from({"value": "tactician"})})}
+                ),
+                "telemetry": lua.table_from(
+                    {"enabled": lua.table_from({"contents": lua.table_from({"value": False})})}
+                ),
+                "balance": lua.table_from(
+                    {"autoProbe": lua.table_from({"contents": lua.table_from({"value": False})})}
+                ),
+                "bridge_config_path": str(bridge_path),
+            }
+        ),
+    )
+    assert mod.lastWriteOk is True
+
+    cfg = load_engine_config(bridge_path)
+    assert cfg is not None and cfg.enabled is True
+    assert cfg.fairness_profile == "fair_human_strict"
+    assert cfg.wits_tier == "tactician"
+    assert cfg.decision_cadence_ticks == 16
+    assert cfg.counter_adaptation_scale == pytest.approx(0.85)
+    assert cfg.telemetry_enabled is False
+    assert cfg.balance_auto_probe is False
+
+    # Pack defaults are fair_vs_shc_ai + standard; engine_config overrides both!
+    pack = load_all_personalities()["assassin_raider"]
+    assert pack.fairness_profile == "fair_vs_shc_ai"
+
+    goods = [0] * 24
+    goods[14] = 1000
+    raw_view = {
+        "tick": 1200,
+        "players": [
+            {"slot": 1, "team": 1, "goods": goods},
+            {"slot": 2, "team": 2, "seat_kind": "shc_ai", "goods": [0] * 24},
+        ],
+        "units": {"1:55": 1, "2:55": 1},
+        "buildings": {"1:8": 1, "2:8": 1},
+    }
+    raw_units = [
+        {"nr": 1, "owner": 1, "type": 55, "x": 100, "y": 100, "health": 150000},
+        {"nr": 2, "owner": 2, "type": 55, "x": 280, "y": 280, "health": 150000},
+    ]
+    keeps = {1: (100, 100), 2: (280, 280)}
+
+    # Without engine_config, fair_vs_shc_ai allows F8 computer intel against shc_ai seat
+    sv_default = build_seat_view(
+        raw_view,
+        raw_units,
+        keeps,
+        1,
+        fairness=pack.fairness_profile,
+        seat_kinds={2: "shc_ai"},
+        raw_computer_intel={2: {"wave": 7}},
+    )
+    assert sv_default.computer_ai_intel[2]["wave"] == 7
+
+    # With Lua-written engine_config, FairnessGate & build_seat_view enforce fair_human_strict (no F8!)
+    gate = FairnessGate.from_engine_config(cfg)
+    assert gate.profile.name == "fair_human_strict"
+    assert gate.telemetry_enabled is False
+    assert gate.balance_auto_probe is False
+    sv_gated = gate.filter(
+        raw_view,
+        raw_units,
+        keeps,
+        1,
+        seat_kinds={2: "shc_ai"},
+        raw_computer_intel={2: {"wave": 7}},
+    )
+    assert sv_gated.fairness.name == "fair_human_strict"
+    assert sv_gated.computer_ai_intel == {}
+
+    sv_via_kw = build_seat_view(
+        raw_view,
+        raw_units,
+        keeps,
+        1,
+        seat_kinds={2: "shc_ai"},
+        raw_computer_intel={2: {"wave": 7}},
+        engine_config=bridge_path,
+    )
+    assert sv_via_kw == sv_gated
+
+    # MindEngine honors Lua-written fairness_profile, wits_tier, telemetry_enabled & balance_auto_probe
+    engine_default = MindEngine(pack)
+    engine_from_lua = MindEngine(pack, engine_config=cfg)
+    assert engine_default.fairness.name == "fair_vs_shc_ai"
+    assert engine_from_lua.fairness.name == "fair_human_strict"
+    assert engine_from_lua.wits.tier == "tactician"
+    assert engine_from_lua.wits.decision_cadence_ticks == 16
+    assert engine_from_lua.telemetry_enabled is False
+    assert engine_from_lua.balance_auto_probe is False
+
+    ctx_from_cfg = DecisionContext.from_engine_config(cfg)
+    assert ctx_from_cfg.telemetry_enabled is False
+    assert ctx_from_cfg.balance_auto_probe is False
+
+    bundle_tactician = engine_from_lua.evaluate(sv_gated)
+    assert bundle_tactician.fairness_profile == "fair_human_strict"
+    assert bundle_tactician.wits_tier == "tactician"
+    assert bundle_tactician.effective_cadence_ticks == 16
+
+    # Difficulty plugin switch in Lua -> rewrites JSON -> Python MindEngine shifts to casual (80 ticks)
+    mod.applyDifficultyPlugin("casual")
+    cfg_casual = load_engine_config(bridge_path)
+    assert cfg_casual is not None and cfg_casual.wits_tier == "casual"
+    engine_casual = MindEngine(pack, engine_config=cfg_casual)
+    bundle_casual = engine_casual.evaluate(sv_gated)
+    assert bundle_casual.wits_tier == "casual"
+    assert bundle_casual.effective_cadence_ticks == 80
+
+    # ai/run.py bridge loader & Player honor selfaware_engine_config.json
+    from ai import _loader
+
+    run_mod = _loader.load_file("samurai_run", str(REPO / "ai" / "run.py"))
+    loaded_by_run = run_mod.load_bridge_engine_config(str(vs_dir))
+    assert loaded_by_run is not None
+    assert loaded_by_run.fairness_profile == "fair_human_strict"
+    assert loaded_by_run.wits_tier == "casual"
+    assert loaded_by_run.telemetry_enabled is False
+    assert loaded_by_run.balance_auto_probe is False
+    assert run_mod.load_bridge_engine_config(str(tmp_path / "empty_dir")) is None
+
+
 # ---------------------------------------------------------------------------
 # 2. UCP 3.0.8 Install Validator, Deprecated Keys, Ausgleich & Worker Provisioner
 # ---------------------------------------------------------------------------
 
 
 def _make_synthetic_install(root: Path, *, balance_mode: str = "ascension") -> None:
+    root.mkdir(parents=True, exist_ok=True)
+    # Synthetic root game EXE and DLLs (for hardlink worker directory isolation verification)
+    (root / "Stronghold Crusader.exe").write_bytes(b"MZ_SYNTHETIC_SHC_EXE_BINARY")
+    (root / "binkw32.dll").write_bytes(b"MZ_BINKW32")
+    (root / "mss32.dll").write_bytes(b"MZ_MSS32")
+    (root / "d3d9.dll").write_bytes(b"MZ_D3D9")
+
     (root / "gm").mkdir(parents=True, exist_ok=True)
     (root / "gm" / "sentinel.gm1").write_text("asset", encoding="utf-8")
     (root / "maps").mkdir(parents=True, exist_ok=True)
@@ -274,8 +476,11 @@ def _make_synthetic_install(root: Path, *, balance_mode: str = "ascension") -> N
 
     ucp_mods = root / "ucp" / "modules"
     ucp_plugs = root / "ucp" / "plugins"
+    ucp_vs = root / "ucp" / "villagestudio"
     ucp_mods.mkdir(parents=True, exist_ok=True)
     ucp_plugs.mkdir(parents=True, exist_ok=True)
+    ucp_vs.mkdir(parents=True, exist_ok=True)
+    (ucp_vs / "logik.lua").write_text("-- synthetic logik.lua\n", encoding="utf-8")
     with zipfile.ZipFile(root / "ucp" / "code.zip", "w") as zf:
         zf.writestr("main.lua", "-- synthetic ucp3 code.zip\n")
 
@@ -327,10 +532,53 @@ def test_verify_install_and_dialog_watcher_and_worker_provisioning(tmp_path):
     base = tmp_path / "base_install"
     _make_synthetic_install(base, balance_mode="ascension")
 
-    # Healthy install passes cleanly
+    # Healthy install passes cleanly and honestly reports unsigned modules (P1 #3)
     rep = verify_install(base, balance_mode="ascension", ausgleich=FAIR_AUSGLEICH_VALUE)
     assert rep.ok, f"Unexpected install errors: {rep.errors}"
     assert rep.load_order_count >= 17
+    assert "selfaware-engine" in rep.unsigned_modules
+    assert any("--ucp-no-security" in w for w in rep.warnings)
+
+    # Strict require_signed_modules=True fails closed on unsigned selfaware-engine
+    rep_strict_sig = verify_install(
+        base,
+        balance_mode="ascension",
+        ausgleich=FAIR_AUSGLEICH_VALUE,
+        require_signed_modules=True,
+    )
+    assert not rep_strict_sig.ok
+    assert any("require_signed_modules=True" in e for e in rep_strict_sig.errors)
+
+    # Signing all modules clears unsigned_modules and passes require_signed_modules=True
+    sig_dir = base / "ucp" / "signatures"
+    sig_dir.mkdir(parents=True, exist_ok=True)
+    for mod_name in rep.unsigned_modules:
+        (sig_dir / f"{mod_name}.sig").write_text("VALID_TEST_SIG\n", encoding="utf-8")
+    rep_signed = verify_install(
+        base,
+        balance_mode="ascension",
+        ausgleich=FAIR_AUSGLEICH_VALUE,
+        require_signed_modules=True,
+    )
+    assert rep_signed.ok, f"Expected signed install to pass: {rep_signed.errors}"
+    assert rep_signed.unsigned_modules == ()
+    # Remove selfaware-engine sig so unsigned reporting remains exercised on workers below
+    (sig_dir / "selfaware-engine.sig").unlink()
+
+    # build_launch_args adds --ucp-no-security ONLY when allow_unsigned_modules=True (P1 #3)
+    default_args = build_launch_args(
+        base / "Stronghold Crusader.exe",
+        tmp_path / "ud",
+        base / "ucp-config.yml",
+    )
+    assert "--ucp-no-security" not in default_args
+    unsigned_args = build_launch_args(
+        base / "Stronghold Crusader.exe",
+        tmp_path / "ud",
+        base / "ucp-config.yml",
+        allow_unsigned_modules=True,
+    )
+    assert "--ucp-no-security" in unsigned_args
 
     # Unfair ausgleich rejected
     ok_aus, _ = verify_ausgleich_fair(1)
@@ -367,11 +615,18 @@ def test_verify_install_and_dialog_watcher_and_worker_provisioning(tmp_path):
         encoding="utf-8",
     )
 
-    # DialogWatcher detects and dismisses blocking error dialog without touching normal windows
+    # DialogWatcher detects and dismisses blocking error dialogs while NEVER dismissing
+    # interactive UCP security prompts or unrelated app windows (P1 #3)
     closed_hwnds: list[int] = []
     fake_windows = [
         WindowInfo(hwnd=101, pid=5000, class_name="StrongholdWindow", title="Stronghold Crusader"),
         WindowInfo(hwnd=202, pid=5000, class_name="#32770", title="UCP Fatal Lua Error"),
+        WindowInfo(
+            hwnd=250,
+            pid=5000,
+            class_name="#32770",
+            title="UCP Security Warning: Unsigned module selfaware-engine",
+        ),
         WindowInfo(hwnd=303, pid=9999, class_name="#32770", title="Unrelated App Error"),
     ]
     watcher = DialogWatcher(
@@ -383,28 +638,72 @@ def test_verify_install_and_dialog_watcher_and_worker_provisioning(tmp_path):
     assert [w.hwnd for w in dismissed] == [202]
     assert closed_hwnds == [202]
 
-    # Provision 2 isolated workers with NTFS junctions, code.zip link, config-full & --ucp-config-file
+    # Provision 2 truly isolated workers (P0 #2):
+    # - Hardlinked EXE & DLLs inside worker_dir (same inode/content, distinct path from base_install)
+    # - build_launch_args launches worker_dir / "Stronghold Crusader.exe" (NOT base_install)
+    # - Private worker_dir / "ucp" / "ucp-config.yml" & worker_dir / "ucp" / "villagestudio"
     workers_root = tmp_path / "workers"
-    layouts = provision_workers(base, workers_root, count=2, balance_mode="ascension")
+    layouts = provision_workers(
+        base,
+        workers_root,
+        count=2,
+        balance_mode="ascension",
+        allow_unsigned_modules=True,
+    )
     assert len(layouts) == 2
+    base_exe = (base / "Stronghold Crusader.exe").resolve()
+    base_exe_stat = base_exe.stat()
     for layout in layouts:
+        worker_exe = layout.worker_dir / "Stronghold Crusader.exe"
+        assert layout.exe_path == worker_exe
+        assert worker_exe.is_file()
+        assert worker_exe.resolve() != base_exe
+        assert worker_exe.read_bytes() == base_exe.read_bytes()
+        assert worker_exe.stat().st_ino == base_exe_stat.st_ino
+        assert (layout.worker_dir / "binkw32.dll").is_file()
+        assert (layout.worker_dir / "mss32.dll").is_file()
+        assert (layout.worker_dir / "d3d9.dll").is_file()
+
+        assert layout.launch_args[0] == str(worker_exe)
         assert "--ucp-allow-multiple-instances" in layout.launch_args
         assert "--ucp-game-data-path" in layout.launch_args
         assert "--ucp-config-file" in layout.launch_args
+        assert "--ucp-no-security" in layout.launch_args
         cfg_idx = layout.launch_args.index("--ucp-config-file")
+        assert layout.config_path == layout.worker_dir / "ucp" / "ucp-config.yml"
         assert layout.launch_args[cfg_idx + 1] == str(layout.config_path)
+
         assert (layout.worker_dir / "gm" / "sentinel.gm1").is_file()
         assert (layout.ucp_dir / "code.zip").is_file()
+        assert (layout.ucp_dir / "villagestudio").is_dir()
+        assert (layout.ucp_dir / "villagestudio" / "logik.lua").is_file()
         parsed_wcfg = parse_yaml(layout.config_path.read_text(encoding="utf-8"))
         assert "config-sparse" in parsed_wcfg and "config-full" in parsed_wcfg
         assert parsed_wcfg["config-full"]["load-order"]
+        assert parsed_wcfg["config-full"]["league"]["worker_id"] == layout.worker_id
         w_rep = verify_install(layout.worker_dir, balance_mode="ascension")
         assert w_rep.ok, f"Provisioned worker invalid: {w_rep.errors}"
 
+    # Verify strict per-worker isolation of ucp/ucp-config.yml and ucp/villagestudio/
+    w0_cfg = layouts[0].worker_dir / "ucp" / "ucp-config.yml"
+    w1_cfg = layouts[1].worker_dir / "ucp" / "ucp-config.yml"
+    w1_before = w1_cfg.read_text(encoding="utf-8")
+    base_before = (base / "ucp-config.yml").read_text(encoding="utf-8")
+    w0_cfg.write_text(w0_cfg.read_text(encoding="utf-8") + "# worker_00_only\n", encoding="utf-8")
+    assert w1_cfg.read_text(encoding="utf-8") == w1_before
+    assert (base / "ucp-config.yml").read_text(encoding="utf-8") == base_before
+
+    (layouts[0].ucp_dir / "villagestudio" / "eye.json").write_text('{"tick":1}\n', encoding="utf-8")
+    assert not (layouts[1].ucp_dir / "villagestudio" / "eye.json").exists()
+    assert not (base / "ucp" / "villagestudio" / "eye.json").exists()
+
     teardown_workers(layouts)
-    # Base assets AND base ucp/code.zip MUST remain completely untouched after teardown!
+    # Base assets, EXE, DLLs, AND base ucp/code.zip MUST remain completely untouched after teardown!
+    assert (base / "Stronghold Crusader.exe").is_file()
+    assert (base / "binkw32.dll").is_file()
     assert (base / "gm" / "sentinel.gm1").is_file()
     assert (base / "ucp" / "code.zip").is_file()
+    assert (base / "ucp" / "villagestudio" / "logik.lua").is_file()
 
     # verify_install MUST fail closed when config-full or league.ausgleich / freeze_learning is missing!
     missing_cfg = copy.deepcopy(parse_yaml((base / "ucp-config.yml").read_text(encoding="utf-8")))
@@ -1073,6 +1372,76 @@ def test_stage2_promotion_enforces_all_4_stated_criteria():
     assert verdict_clone["promoted"] is False
     assert verdict_clone["diversity_ok"] is False
 
+    # 6. P1 #2 bypass regression: 0 champions or 1 champion -> promoted=False!
+    verdict_zero_champs = evaluate_stage2_promotion(
+        candidate_id="cand",
+        incumbent_id="inc",
+        holdout_outcomes=good_outcomes,
+        mle_cis=good_cis,
+        champion_fingerprints={},
+        min_matches=40,
+    )
+    assert verdict_zero_champs["promoted"] is False
+    assert verdict_zero_champs["diversity_ok"] is False
+
+    verdict_one_champ = evaluate_stage2_promotion(
+        candidate_id="cand",
+        incumbent_id="inc",
+        holdout_outcomes=good_outcomes,
+        mle_cis=good_cis,
+        champion_fingerprints={"cand": fp_a},
+        min_matches=40,
+    )
+    assert verdict_one_champ["promoted"] is False
+    assert verdict_one_champ["diversity_ok"] is False
+
+    # 7. P1 #2 bypass regression: selection-split matches NEVER count toward holdout promotion!
+    selection_only = [
+        MatchOutcome(
+            o.match_id,
+            o.block_id,
+            o.mode,
+            o.balance,
+            o.start_gold,
+            o.map_name,
+            "selection",
+            o.teams,
+            o.ranks,
+            o.duration_ticks,
+            status=o.status,
+        )
+        for o in good_outcomes
+    ]
+    verdict_selection = evaluate_stage2_promotion(
+        candidate_id="cand",
+        incumbent_id="inc",
+        holdout_outcomes=selection_only,
+        mle_cis=good_cis,
+        champion_fingerprints={"cand": fp_a, "other": fp_b},
+        min_matches=40,
+    )
+    assert verdict_selection["promoted"] is False
+    assert verdict_selection["matches_ok"] is False
+    assert verdict_selection["holdout_matches_for_lead"] == 0
+    assert verdict_selection["non_holdout_excluded"] == len(selection_only)
+
+    # 8. P1 #2 bypass regression: 4 matches x 10 duplicated copies (same match_ids) -> rejected!
+    four_unique = good_outcomes[:2] + good_outcomes[20:22]  # 2 vanilla + 2 ascension wins
+    padded_40 = [copy.deepcopy(m) for _ in range(10) for m in four_unique]
+    assert len(padded_40) == 40
+    verdict_dup_ids = evaluate_stage2_promotion(
+        candidate_id="cand",
+        incumbent_id="inc",
+        holdout_outcomes=padded_40,
+        mle_cis=good_cis,
+        champion_fingerprints={"cand": fp_a, "other": fp_b},
+        min_matches=40,
+    )
+    assert verdict_dup_ids["promoted"] is False
+    assert verdict_dup_ids["matches_ok"] is False
+    assert verdict_dup_ids["holdout_matches_for_lead"] == 4
+    assert verdict_dup_ids["duplicate_match_ids_excluded"] == 36
+
 
 # ---------------------------------------------------------------------------
 # 6. Worker Lifecycle (5 Conditions), Tempo Governor, Job Object & Tick-1 Loop
@@ -1132,17 +1501,40 @@ def test_lifecycle_5_conditions_tempo_governor_job_object_and_tick1_loop():
         assert job_real.closed is False
     assert job_real.closed is True
 
-    # Zero-restart cmd.startGold loop & Tick-1 assertion
+    # Zero-restart cmd.startGold + eigenesGefecht loop & Tick-1 assertion
+    last_gold = {"val": 0}
+
     def _mock_send(payload: dict) -> dict:
-        g = payload["startGold"]
+        if "startGold" in payload:
+            sg = payload["startGold"]
+            last_gold["val"] = int(sg["gold"] if isinstance(sg, dict) else sg)
+            return {"ok": True}
+        g = last_gold["val"]
+        h_teams = payload["mensch_teams"]
+        a_teams = payload["teams"]
+        kis = payload["kis"]
+        players = {
+            1: {
+                "gold": g,
+                "team": h_teams[0],
+                "current_ai": 0,
+                "goods": {"wood": 100, "stone": 50},
+            }
+        }
+        for idx, (tm, ki_id) in enumerate(zip(a_teams, kis, strict=True), start=2):
+            players[idx] = {
+                "gold": g,
+                "team": tm,
+                "current_ai": ki_id,
+                "goods": {"wood": 100, "stone": 50},
+            }
         return {
             "tick": 1,
+            "map": payload["karte"],
+            "balance_mode": payload["balance_mode"],
             "ausgleich": payload["ausgleich"],
             "freeze_learning": payload["freeze_learning"],
-            "players": {
-                1: {"gold": g, "goods": {"wood": 100, "stone": 50}},
-                2: {"gold": g, "goods": {"wood": 100, "stone": 50}},
-            },
+            "players": players,
         }
 
     loop = ZeroRestartMatchLoop(_mock_send, freeze_learning=True)
@@ -1157,20 +1549,28 @@ def test_lifecycle_5_conditions_tempo_governor_job_object_and_tick1_loop():
         teams=[1, 2],
         expected_goods={"wood": 100, "stone": 50},
     )
-    assert ok_res.ok is True
+    assert ok_res.ok is True, ok_res.errors
     assert len(loop.commands_sent) == 2
-    assert loop.commands_sent[0]["cmd"] == "cmd.startGold"
-    assert loop.commands_sent[0]["ausgleich"] == FAIR_AUSGLEICH_VALUE
+    sg_cmd = loop.commands_sent[0]
+    assert sg_cmd["startGold"]["gold"] == 3000
+    assert sg_cmd["startGold"]["balance"] == "noAdvantage"
+    assert sg_cmd["startGold"]["fair"] is True
+    assert sg_cmd["startGold"]["league"] is True
+    assert sg_cmd["ausgleich"] == FAIR_AUSGLEICH_VALUE
+    assert "eigenesGefecht" not in sg_cmd
+
     skirmish_cmd = loop.commands_sent[1]
-    assert skirmish_cmd["cmd"] == "eigenesGefecht"
     assert skirmish_cmd["eigenesGefecht"] is True
+    assert "startGold" not in skirmish_cmd
+    assert skirmish_cmd["karte"] == "Green Haven.map"
     assert skirmish_cmd["ausgleich"] == FAIR_AUSGLEICH_VALUE
     assert skirmish_cmd["fair"] is True
     assert skirmish_cmd["league"] is True
-    assert skirmish_cmd["seats"] == [1, 2]
-    assert skirmish_cmd["agents"] == ["assassin_raider", "Wolf-Vanilla"]
-    assert skirmish_cmd["teams"] == [1, 2]
-    assert skirmish_cmd["map"] == "Green Haven.map"
+    assert skirmish_cmd["menschen"] == 1
+    assert skirmish_cmd["gegner"] == 1
+    assert skirmish_cmd["kis"] == [4]  # Wolf-Vanilla -> character ID 4
+    assert skirmish_cmd["mensch_teams"] == [1]
+    assert skirmish_cmd["teams"] == [2]  # AI slots ONLY
     assert skirmish_cmd["balance_mode"] == "ascension"
 
     # Tick-1 mismatch caught cleanly AND missing ausgleich / freeze_learning FAILS CLOSED!
@@ -1196,6 +1596,250 @@ def test_lifecycle_5_conditions_tempo_governor_job_object_and_tick1_loop():
     assert missing_fields_t1.ok is False
     assert any("ausgleich" in e for e in missing_fields_t1.errors)
     assert any("freeze_learning" in e for e in missing_fields_t1.errors)
+
+    # P1 #4: Asymmetric starting goods FAIL even when expected_goods=None (dict AND eye.lua list!)
+    asym_goods_dict = verify_tick1_resources(
+        {
+            "tick": 1,
+            "ausgleich": 3,
+            "freeze_learning": True,
+            "players": {
+                1: {"gold": 3000, "goods": {"wood": 100, "stone": 50}},
+                2: {"gold": 3000, "goods": {"wood": 60, "stone": 50}},
+            },
+        },
+        expected_gold=3000,
+    )
+    assert asym_goods_dict.ok is False
+    assert any("Asymmetric Tick-1 starting goods" in e for e in asym_goods_dict.errors)
+
+    g1 = [0] * 24
+    g1[1] = 80
+    g1[14] = 3000
+    g2 = list(g1)
+    g2[1] = 40
+    asym_goods_list = verify_tick1_resources(
+        {
+            "tick": 1,
+            "ausgleich": 3,
+            "freeze_learning": True,
+            "players": [
+                {"slot": 1, "goods": g1},
+                {"slot": 2, "goods": g2},
+            ],
+        },
+        expected_gold=3000,
+    )
+    assert asym_goods_list.ok is False
+    assert any("Asymmetric Tick-1 starting goods" in e for e in asym_goods_list.errors)
+
+    # P0 #1: verify_tick1_resources catches team, current_ai, map & balance_mode mismatches
+    bad_meta_t1 = verify_tick1_resources(
+        {
+            "tick": 1,
+            "map": "Arnon River",
+            "balance_mode": "vanilla",
+            "ausgleich": 3,
+            "freeze_learning": True,
+            "players": {
+                1: {"gold": 3000, "team": 1, "current_ai": 0, "goods": {"wood": 80}},
+                2: {"gold": 3000, "team": 3, "current_ai": 7, "goods": {"wood": 80}},
+            },
+        },
+        expected_gold=3000,
+        expected_teams={1: 1, 2: 2},
+        expected_ai_types={1: 0, 2: 4},
+        expected_map="Green Haven.map",
+        expected_balance_mode="ascension",
+    )
+    assert bad_meta_t1.ok is False
+    assert any("team=" in e for e in bad_meta_t1.errors)
+    assert any("current_ai=" in e for e in bad_meta_t1.errors)
+    assert any("map=" in e for e in bad_meta_t1.errors)
+    assert any("balance_mode=" in e for e in bad_meta_t1.errors)
+
+
+def test_prepare_match_executes_real_logik_lua_in_lupa_sandbox():
+    """P0 #1 end-to-end contract test: feeds ZeroRestartMatchLoop.prepare_match()'s ACTUAL
+    emitted commands directly into `bridge/villagestudio/logik.lua` under lupa and verifies
+    exact lobby memory (`gruppe` 2v2 `[1,1,2,2]`, `aiArr`, `kartName`, `ausgleich`, `0x00616690/94`)."""
+    lupa = pytest.importorskip("lupa")
+    logik_src = (REPO / "bridge" / "villagestudio" / "logik.lua").read_text(encoding="utf-8")
+
+    lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+    mem_bytes: dict[int, int] = {}
+    exposed_calls: list[tuple[int, tuple[int, ...]]] = []
+    logs: list[tuple[int, str]] = []
+
+    def _read_byte(addr: int) -> int:
+        return mem_bytes.get(int(addr), 0)
+
+    def _write_byte(addr: int, val: int) -> None:
+        mem_bytes[int(addr)] = int(val) & 0xFF
+
+    def _read_small(addr: int) -> int:
+        a = int(addr)
+        v = _read_byte(a) | (_read_byte(a + 1) << 8)
+        return v - 0x10000 if v >= 0x8000 else v
+
+    def _write_small(addr: int, val: int) -> None:
+        a = int(addr)
+        v = int(val) & 0xFFFF
+        mem_bytes[a] = v & 0xFF
+        mem_bytes[a + 1] = (v >> 8) & 0xFF
+
+    def _read_int(addr: int) -> int:
+        a = int(addr)
+        return (
+            _read_byte(a)
+            | (_read_byte(a + 1) << 8)
+            | (_read_byte(a + 2) << 16)
+            | (_read_byte(a + 3) << 24)
+        )
+
+    def _write_int(addr: int, val: int) -> None:
+        a = int(addr)
+        v = int(val) & 0xFFFFFFFF
+        for off in range(4):
+            mem_bytes[a + off] = (v >> (8 * off)) & 0xFF
+
+    def _expose_code(addr: int, _nargs: int = 0, _cc: int = 0):
+        fn_addr = int(addr)
+
+        def _stub(*args: int) -> int:
+            exposed_calls.append((fn_addr, tuple(int(x) for x in args)))
+            return 0
+
+        return _stub
+
+    def _log_fn(lvl: int, msg: str) -> None:
+        logs.append((int(lvl), str(msg)))
+
+    def _to_lua(obj: object) -> object:
+        if isinstance(obj, dict):
+            return lua.table_from({k: _to_lua(v) for k, v in obj.items()})
+        if isinstance(obj, (list, tuple)):
+            return lua.table_from([_to_lua(v) for v in obj])
+        return obj
+
+    core_tbl = lua.table_from(
+        {
+            "readByte": _read_byte,
+            "writeByte": _write_byte,
+            "readSmallInteger": _read_small,
+            "writeSmallInteger": _write_small,
+            "readInteger": _read_int,
+            "writeInteger": _write_int,
+            "exposeCode": _expose_code,
+        }
+    )
+    g = lua.globals()
+    g.core = core_tbl
+    g.log = _log_fn
+    g.INFO = 1
+    g.WARNING = 2
+
+    loader = lua.eval(
+        """
+        function(src)
+          local chunk, err = load(src, "@bridge/villagestudio/logik.lua", "t")
+          assert(chunk, err)
+          return chunk({})
+        end
+        """
+    )
+    logik_mod = loader(logik_src)
+
+    # Addresses from bridge/villagestudio/logik.lua
+    start_gold_human_addr = 0x00616690
+    start_gold_ai_addr = 0x00616694
+    ai_arr_addr = 0x0191DE7C
+    gruppe_addr = 0x01A275B5
+    kart_name_addr = 0x01A22F9C
+    ausgleich_addr = 0x01A24A4C
+
+    def _read_cstr(base: int) -> str:
+        out: list[int] = []
+        for i in range(128):
+            b = _read_byte(base + i)
+            if b == 0:
+                break
+            out.append(b)
+        return bytes(out).decode("ascii")
+
+    def _send_to_logik(cmd: dict) -> dict:
+        logik_mod.handleCommand(_to_lua(cmd))
+        if not cmd.get("eigenesGefecht"):
+            return {"ok": True}
+        # Construct Tick-1 snapshot directly from the real Lua memory written by logik.lua!
+        human_gold = _read_int(start_gold_human_addr)
+        ai_gold = _read_int(start_gold_ai_addr)
+        players = {}
+        for slot in range(1, 5):
+            slot_gold = human_gold if slot == 1 else ai_gold
+            goods_24 = [0] * 24
+            goods_24[1] = 80  # wood
+            goods_24[3] = 40  # stone
+            goods_24[14] = slot_gold
+            players[slot] = {
+                "gold": slot_gold,
+                "team": _read_byte(gruppe_addr + slot),
+                "current_ai": _read_int(ai_arr_addr + slot * 4),
+                "goods": goods_24,
+            }
+        return {
+            "tick": 1,
+            "map": _read_cstr(kart_name_addr),
+            "balance_mode": cmd["balance_mode"],
+            "ausgleich": _read_int(ausgleich_addr),
+            "freeze_learning": cmd["freeze_learning"],
+            "players": players,
+        }
+
+    loop = ZeroRestartMatchLoop(_send_to_logik, freeze_learning=True)
+    res = loop.prepare_match(
+        match_id="lupa_2v2_contract",
+        map_name="Green Haven",
+        start_gold=3000,
+        seed=20260226,
+        balance_mode="ascension",
+        seats=[1, 2, 3, 4],
+        agents=["assassin_raider", "eco_boomer", "Wolf-Vanilla", "Saladin-Vanilla"],
+        teams=[1, 1, 2, 2],
+    )
+    assert res.ok is True, f"Tick-1 verification failed against real logik.lua: {res.errors}"
+
+    # Verify exact lobby memory written by bridge/villagestudio/logik.lua
+    assert _read_int(start_gold_human_addr) == 3000
+    assert _read_int(start_gold_ai_addr) == 3000
+    assert [_read_byte(gruppe_addr + s) for s in (1, 2, 3, 4)] == [1, 1, 2, 2]
+    assert [_read_byte(gruppe_addr + s) for s in (5, 6, 7, 8)] == [0xFF, 0xFF, 0xFF, 0xFF]
+    assert [_read_int(ai_arr_addr + s * 4) for s in (1, 2, 3, 4)] == [0, 12, 4, 5]
+    assert _read_cstr(kart_name_addr) == "Green Haven"
+    assert _read_int(ausgleich_addr) == 3
+    called_addrs = [addr for addr, _ in exposed_calls]
+    assert 0x00441270 in called_addrs  # starteGefecht
+    assert 0x0046B340 in called_addrs  # zeigeMenue(CORE, 14, 0)
+
+    # Verify logik.lua cmd.startGold rejects unfair human!=computer when fair=true
+    _write_int(start_gold_human_addr, 3000)
+    _write_int(start_gold_ai_addr, 3000)
+    logik_mod.handleCommand(
+        _to_lua(
+            {
+                "startGold": {
+                    "mode": "normal",
+                    "balance": "noAdvantage",
+                    "human": 9000,
+                    "computer": 1000,
+                    "fair": True,
+                }
+            }
+        )
+    )
+    assert _read_int(start_gold_human_addr) == 3000
+    assert _read_int(start_gold_ai_addr) == 3000
+    assert any(lvl == 2 and "STARTGOLD abgelehnt" in msg for lvl, msg in logs)
 
 
 # ---------------------------------------------------------------------------

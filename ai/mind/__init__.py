@@ -9,12 +9,15 @@ from ai.mind.beliefs import (
     SeatBeliefTracker,
 )
 from ai.mind.decision import (
+    DEFAULT_ENGINE_CONFIG_PATH,
     DecisionBundle,
     DecisionContext,
+    EngineBridgeConfig,
     GateTrace,
     MindEngine,
     MindState,
     ScoredIntent,
+    load_engine_config,
 )
 from ai.mind.profile import (
     CASTLE_PHASES,
@@ -38,6 +41,7 @@ from ai.mind.wits import WITS_PROFILES, WITS_TIER_ORDER, WitsProfile, get_wits_p
 
 __all__ = [
     "CASTLE_PHASES",
+    "DEFAULT_ENGINE_CONFIG_PATH",
     "LEAF_SPECS_BY_PATH",
     "LOBBY_SLOTS",
     "POSTURES",
@@ -53,6 +57,7 @@ __all__ = [
     "DecisionBundle",
     "DecisionContext",
     "EcoInterval",
+    "EngineBridgeConfig",
     "GateTrace",
     "LeafParamSpec",
     "MindEngine",
@@ -68,6 +73,7 @@ __all__ = [
     "get_pack_leaf",
     "get_wits_profile",
     "load_all_personalities",
+    "load_engine_config",
     "load_pack",
     "set_pack_leaf",
     "validate_pack",

@@ -15,6 +15,8 @@ an immutable `SeatView` whose types structurally omit every forbidden field:
 
 from __future__ import annotations
 
+import json
+import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -33,6 +35,16 @@ from ai.observe.fairness import (
 BT_KILLING_PIT = facts.KILLING_PIT
 BT_PITCH_DITCH = facts.PITCH_DITCH
 HIDDEN_TRAP_BUILDING_TYPES: frozenset[int] = frozenset({BT_KILLING_PIT, BT_PITCH_DITCH})
+
+# Explicit fail-closed allowlist of map hazard kinds that are always visually observable.
+# Any non-owned, non-allied hazard whose normalized kind is NOT in this allowlist is
+# structurally stripped from L0 unless `triggered=True` (so aliases like "killingpit",
+# "pitch_ditch", or "pit_trap" can never leak past the fairness boundary).
+VISIBLE_HAZARD_KINDS: frozenset[str] = frozenset(
+    {"fire", "flame", "burning_oil", "oil_fire", "burning_building"}
+)
+
+_UNSET_FAIRNESS: Any = object()
 
 # Unit states corresponding to active combat (matching ai/brain/situation.py FIGHTING).
 FIGHTING_STATES: frozenset[int] = frozenset({106, 107})
@@ -340,24 +352,127 @@ def _unit_visible_to_seat(
     return any(_chebyshev(pos, tile) <= facts.ASSASSIN_SEEN for tile in own_soldier_tiles)
 
 
+def _resolve_fairness_from_engine_config(engine_config: Any) -> FairnessProfile | None:
+    """Resolve an optional `FairnessProfile` from an `EngineBridgeConfig`, dict, or JSON path."""
+    if engine_config is None:
+        return None
+    if isinstance(engine_config, (str, os.PathLike)):
+        cfg_path = os.fspath(engine_config)
+        if not os.path.isfile(cfg_path):
+            return None
+        with open(cfg_path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        if not isinstance(data, Mapping) or data.get("enabled") is False:
+            return None
+        profile_name = data.get("fairness_profile")
+        return get_fairness_profile(str(profile_name)) if profile_name else None
+    if isinstance(engine_config, Mapping):
+        if engine_config.get("enabled") is False:
+            return None
+        profile_name = engine_config.get("fairness_profile")
+        return get_fairness_profile(str(profile_name)) if profile_name else None
+    if getattr(engine_config, "enabled", True) is False:
+        return None
+    profile_name = getattr(engine_config, "fairness_profile", None)
+    return get_fairness_profile(str(profile_name)) if profile_name else None
+
+
+@dataclass(frozen=True)
+class FairnessGate:
+    """Executable L0 fairness gate compiling raw snapshots into seat-scoped `SeatView`s."""
+
+    profile: FairnessProfile
+    telemetry_enabled: bool = True
+    balance_auto_probe: bool = True
+
+    @classmethod
+    def from_engine_config(
+        cls,
+        engine_config: Any = None,
+        *,
+        fallback_profile: str = "fair_human_strict",
+    ) -> FairnessGate:
+        resolved = _resolve_fairness_from_engine_config(engine_config)
+        profile = resolved if resolved is not None else get_fairness_profile(fallback_profile)
+        telemetry = True
+        auto_probe = True
+        if isinstance(engine_config, Mapping) and engine_config.get("enabled", True) is not False:
+            telemetry = bool(engine_config.get("telemetry_enabled", True))
+            auto_probe = bool(engine_config.get("balance_auto_probe", True))
+        elif isinstance(engine_config, (str, os.PathLike)):
+            cfg_path = os.fspath(engine_config)
+            if os.path.isfile(cfg_path):
+                with open(cfg_path, encoding="utf-8") as handle:
+                    data = json.load(handle)
+                if isinstance(data, Mapping) and data.get("enabled", True) is not False:
+                    telemetry = bool(data.get("telemetry_enabled", True))
+                    auto_probe = bool(data.get("balance_auto_probe", True))
+        elif engine_config is not None and getattr(engine_config, "enabled", True) is not False:
+            telemetry = bool(getattr(engine_config, "telemetry_enabled", True))
+            auto_probe = bool(getattr(engine_config, "balance_auto_probe", True))
+        return cls(
+            profile=profile,
+            telemetry_enabled=telemetry,
+            balance_auto_probe=auto_probe,
+        )
+
+    def filter(
+        self,
+        raw_view: Mapping[str, Any],
+        raw_units: Sequence[Mapping[str, Any]] | None,
+        keeps: Mapping[int, tuple[int, int]],
+        me: int,
+        *,
+        load_epoch: int = 0,
+        seat_kinds: Mapping[int, str] | None = None,
+        raw_hazards: Sequence[Mapping[str, Any]] | None = None,
+        raw_computer_intel: Mapping[int, Mapping[str, Any]] | None = None,
+        raw_rng_pointer: int | None = None,
+    ) -> SeatView:
+        return build_seat_view(
+            raw_view,
+            raw_units,
+            keeps,
+            me,
+            fairness=self.profile,
+            load_epoch=load_epoch,
+            seat_kinds=seat_kinds,
+            raw_hazards=raw_hazards,
+            raw_computer_intel=raw_computer_intel,
+            raw_rng_pointer=raw_rng_pointer,
+        )
+
+
 def build_seat_view(
     raw_view: Mapping[str, Any],
     raw_units: Sequence[Mapping[str, Any]] | None,
     keeps: Mapping[int, tuple[int, int]],
     me: int,
     *,
-    fairness: FairnessProfile | str = "fair_human_strict",
+    fairness: FairnessProfile | str | None = _UNSET_FAIRNESS,
     load_epoch: int = 0,
     seat_kinds: Mapping[int, str] | None = None,
     raw_hazards: Sequence[Mapping[str, Any]] | None = None,
     raw_computer_intel: Mapping[int, Mapping[str, Any]] | None = None,
     raw_rng_pointer: int | None = None,
+    engine_config: Any | None = None,
 ) -> SeatView:
     """Compile an immutable L0 `SeatView` from raw game data under `fairness`.
 
-    Structurally enforces F5, F6, F8, F9, F10, and F12.
+    Structurally enforces F5, F6, F8, F9, F10, and F12. When `fairness` is omitted
+    and `engine_config` is supplied (an `EngineBridgeConfig`, mapping, or path to
+    `ucp/villagestudio/selfaware_engine_config.json`), the active bridge fairness
+    profile is applied automatically.
     """
-    profile = get_fairness_profile(fairness) if isinstance(fairness, str) else fairness
+    if fairness is _UNSET_FAIRNESS or fairness is None:
+        cfg_profile = _resolve_fairness_from_engine_config(engine_config)
+        profile = (
+            cfg_profile if cfg_profile is not None else get_fairness_profile("fair_human_strict")
+        )
+    elif isinstance(fairness, str):
+        profile = get_fairness_profile(fairness)
+    else:
+        profile = fairness
     players_by_slot: dict[int, Mapping[str, Any]] = {
         int(p["slot"]): p for p in raw_view.get("players", ())
     }
@@ -513,15 +628,19 @@ def build_seat_view(
             )
         )
 
-    # Filter hazards: own hazards are always visible; foreign killing pits / pitch ditches
-    # are structurally stripped unless `triggered=True` (or fire, which is visible).
+    # Filter hazards fail-closed via explicit allowlist (`VISIBLE_HAZARD_KINDS`):
+    # own and allied hazards remain visible; ANY foreign/unattributed hazard whose
+    # normalized kind is not in `VISIBLE_HAZARD_KINDS` is structurally stripped
+    # unless `triggered=True` (blocking trap aliases such as "killingpit" or "pit_trap").
     visible_hazards_list: list[VisibleHazard] = []
     for hazard in raw_hazards or ():
         h_owner = int(hazard.get("owner", 0))
         h_kind = str(hazard.get("kind", "unknown"))
+        h_kind_norm = h_kind.strip().lower()
         triggered = bool(hazard.get("triggered", False))
-        is_hidden_trap = h_kind in ("killing_pit", "pitch_ditch", "pitch")
-        if h_owner != me and h_owner in enemy_slots and is_hidden_trap and not triggered:
+        always_visible = h_kind_norm in VISIBLE_HAZARD_KINDS
+        is_friendly = h_owner == me or h_owner in ally_slots
+        if not is_friendly and not always_visible and not triggered:
             continue
         visible_hazards_list.append(
             VisibleHazard(
@@ -529,7 +648,7 @@ def build_seat_view(
                 y=int(hazard["y"]),
                 kind=h_kind,
                 owner=h_owner,
-                triggered=triggered or h_kind == "fire",
+                triggered=triggered or always_visible,
             )
         )
 

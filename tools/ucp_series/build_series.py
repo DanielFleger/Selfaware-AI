@@ -405,13 +405,25 @@ def _build_engine_init_lua() -> str:
         "  end\n"
         "  return escapeJsonString(tostring(val))\n"
         "end\n\n"
+        "local function logWarning(msg)\n"
+        "  local okLog, logFn = pcall(function() return log end)\n"
+        "  if okLog and logFn ~= nil then\n"
+        "    local okLvl, warnLvl = pcall(function() return WARNING end)\n"
+        "    local lvl = (okLvl and warnLvl ~= nil) and warnLvl or 2\n"
+        "    pcall(logFn, lvl, msg)\n"
+        "  end\n"
+        "end\n\n"
         "local function writeBridgeFile(path, payload)\n"
         "  if not io or not io.open or not path then\n"
-        '    return false, "io unavailable"\n'
+        '    local err = "io unavailable"\n'
+        '    logWarning("selfaware-engine: cannot write bridge config \'" .. tostring(path) .. "\': " .. err)\n'
+        "    return false, err\n"
         "  end\n"
         '  local ok, fh, openErr = pcall(io.open, path, "wb")\n'
         "  if not ok or not fh then\n"
-        '    return false, tostring(openErr or fh or "open failed")\n'
+        '    local err = tostring(openErr or fh or "open failed")\n'
+        '    logWarning("selfaware-engine: failed to open bridge config \'" .. tostring(path) .. "\' (missing directory or permission denied): " .. err)\n'
+        "    return false, err\n"
         "  end\n"
         '  fh:write(encodeJson(payload) .. "\\n")\n'
         "  fh:close()\n"
@@ -719,7 +731,11 @@ def _build_engine_module(modules_dir: Path) -> Path:
     desc_en = (
         "# Selfaware AI Engine\n\n"
         "Core UCP 3.0.8 module providing the fairness-gated L0 observation layer, "
-        "declarative L2-L3 Mind configuration hooks, and structured match telemetry.\n"
+        "declarative L2-L3 Mind configuration hooks, and structured match telemetry.\n\n"
+        "## Security Note (Unsigned Dev Module)\n\n"
+        "Local development builds of `selfaware-engine` are unsigned. Official UCP 3.0.8 "
+        "requires either signing the module into a signed release store or launching with "
+        "`--ucp-no-security` (`allow_unsigned_modules=True` in `build_launch_args()`).\n"
     )
     _write_text(mod_dir / "definition.yml", dump_yaml(definition))
     _write_text(mod_dir / "options.yml", dump_yaml(options))

@@ -17,6 +17,8 @@ from ai.observe.fairness import (
     load_fairness_catalog,
 )
 from ai.observe.seat_view import (
+    VISIBLE_HAZARD_KINDS,
+    FairnessGate,
     OwnEconomyView,
     OwnUnitView,
     SeatView,
@@ -33,6 +35,8 @@ __all__ = [
     "FAIRNESS_PROFILES",
     "RNG_GATED_ABILITIES",
     "RNG_GATED_TACTICS",
+    "VISIBLE_HAZARD_KINDS",
+    "FairnessGate",
     "FairnessProfile",
     "OwnEconomyView",
     "OwnUnitView",

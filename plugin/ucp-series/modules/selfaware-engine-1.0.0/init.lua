@@ -145,13 +145,26 @@ local function encodeJson(val)
   return escapeJsonString(tostring(val))
 end
 
+local function logWarning(msg)
+  local okLog, logFn = pcall(function() return log end)
+  if okLog and logFn ~= nil then
+    local okLvl, warnLvl = pcall(function() return WARNING end)
+    local lvl = (okLvl and warnLvl ~= nil) and warnLvl or 2
+    pcall(logFn, lvl, msg)
+  end
+end
+
 local function writeBridgeFile(path, payload)
   if not io or not io.open or not path then
-    return false, "io unavailable"
+    local err = "io unavailable"
+    logWarning("selfaware-engine: cannot write bridge config '" .. tostring(path) .. "': " .. err)
+    return false, err
   end
   local ok, fh, openErr = pcall(io.open, path, "wb")
   if not ok or not fh then
-    return false, tostring(openErr or fh or "open failed")
+    local err = tostring(openErr or fh or "open failed")
+    logWarning("selfaware-engine: failed to open bridge config '" .. tostring(path) .. "' (missing directory or permission denied): " .. err)
+    return false, err
   end
   fh:write(encodeJson(payload) .. "\n")
   fh:close()

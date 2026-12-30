@@ -750,7 +750,7 @@ local function onMenuFrame()
 
 
   if cmd.poke ~= nil or cmd.befehle ~= nil
-     or cmd.eigenesGefecht ~= nil or cmd.fenster ~= nil
+     or cmd.startGold ~= nil or cmd.eigenesGefecht ~= nil or cmd.fenster ~= nil
      or cmd.kette ~= nil or cmd.wo ~= nil or cmd.menue ~= nil
      or cmd.peek ~= nil or cmd.bild ~= nil or cmd.beenden ~= nil
      or cmd.hinten ~= nil or cmd.regel ~= nil or cmd.tausche ~= nil

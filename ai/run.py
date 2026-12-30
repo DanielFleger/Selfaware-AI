@@ -356,6 +356,7 @@ PRIOR = os.path.join(
     HERE, "catalog", "worths.json"
 )  # what she is told before she has month ends of her own
 SELECTION = os.path.join(HERE, "samurai", "ai.json")  # her selection: whether she makes crossbows
+ENGINE_CONFIG_NAME = "selfaware_engine_config.json"
 WARES = {
     works.FRUIT: ("Äpfel", "Äpfeln"),
     works.WOOD: ("Holz", "Holz"),
@@ -664,6 +665,7 @@ class Player:
         fills=False,
         ring_plans=mason.planned,
         match_cache=None,
+        engine_config=None,
     ):
         self.aside = frozenset(aside)  # places that are nobody to her, whoever sits there (--aside)
         self.send, self.table, self.read_file, self.say = self.watched(send), table, read_file, say
@@ -694,6 +696,21 @@ class Player:
         self.experience, self.game_key = experience, game_key
         # what she is told a worker of each chain brings before she has a month end of her own: ware -> gold
         self.told_worth = dict(known or {})
+        self.engine_config = engine_config
+        if engine_config is not None and getattr(engine_config, "enabled", False):
+            self.fairness_profile = engine_config.fairness_profile or "fair_vs_shc_ai"
+            self.wits_tier = engine_config.wits_tier or "standard"
+            self.telemetry_enabled = bool(engine_config.telemetry_enabled)
+            self.balance_auto_probe = bool(engine_config.balance_auto_probe)
+            if not self.telemetry_enabled:
+                snapshot_ticks = None
+            elif snapshot_ticks is None and engine_config.snapshot_interval_ticks is not None:
+                snapshot_ticks = engine_config.snapshot_interval_ticks
+        else:
+            self.fairness_profile = "samurai_daniel_legacy"
+            self.wits_tier = "standard"
+            self.telemetry_enabled = True
+            self.balance_auto_probe = True
         self.snapshot_ticks = snapshot_ticks
         self.release = release or (lambda: None)
         self.lock = lock or (lambda tick, units, place: None)
@@ -7076,6 +7093,16 @@ def retools(path):
         return False
 
 
+def load_bridge_engine_config(bridge_dir):
+    """Load optional UCP3 `selfaware_engine_config.json` from `bridge_dir` when present."""
+    cfg_path = os.path.join(bridge_dir, ENGINE_CONFIG_NAME)
+    if not os.path.isfile(cfg_path):
+        return None
+    from ai.mind.decision import load_engine_config
+
+    return load_engine_config(cfg_path)
+
+
 def told(path, game):
     """{ware: the gold a worker of its chain brings in a month} as measured for this game before (ai/catalog/
     worths.json: every entry names the probe matches it was counted in). Nothing for a game that has no entry."""
@@ -7193,6 +7220,7 @@ def main(argv):
         base_learnt = lessons(os.path.join(MATCHES, EXPERIENCE), game_key)
         team_learnt = {}  # team/seat key -> independent learnt list (never leaked across opposing seats)
         fills = fills_moats(bridge)
+        engine_config = load_bridge_engine_config(bridge)
 
         def send(commands):
             """Through the command channel - but nothing into a game that has ended (ended() says why)."""
@@ -7250,6 +7278,7 @@ def main(argv):
                 aside=aside,
                 fills=fills,
                 ring_plans=mason.aside,
+                engine_config=engine_config,
             )
 
         press, eye = hands.Press(asks.ride), Eye(eye_file)

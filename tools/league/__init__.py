@@ -26,9 +26,13 @@ from tools.league.hillclimb import (
     stage0_offline_gate,
 )
 from tools.league.provision_workers import (
+    WorkerConfig,
     WorkerLayout,
+    build_launch_args,
     complete_ucp3_defaults,
+    provision_worker,
     provision_workers,
+    teardown_worker,
     teardown_workers,
 )
 from tools.league.ratings import (
@@ -86,6 +90,7 @@ from tools.league.worker_runner import (
     TickProgressSample,
     WindowsJobObject,
     ZeroRestartMatchLoop,
+    resolve_ai_character_id,
     verify_tick1_resources,
 )
 
@@ -128,10 +133,12 @@ __all__ = [
     "TickProgressSample",
     "WindowInfo",
     "WindowsJobObject",
+    "WorkerConfig",
     "WorkerLayout",
     "ZeroRestartMatchLoop",
     "average_fingerprints",
     "balance_agnostic_fitness",
+    "build_launch_args",
     "check_balance_floor",
     "check_rebalancer_deprecated_keys",
     "complete_ucp3_defaults",
@@ -151,11 +158,14 @@ __all__ = [
     "jsd_pair_bits",
     "multi_fingerprint_entropy_bits",
     "paired_block_bootstrap_ci",
+    "provision_worker",
     "provision_workers",
+    "resolve_ai_character_id",
     "run_qd_hillclimb",
     "select_intra_lineage_archive",
     "stage0_offline_gate",
     "summarize_outcome_health",
+    "teardown_worker",
     "teardown_workers",
     "validate_schedule_fairness",
     "verify_ausgleich_fair",

@@ -15,9 +15,104 @@ from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
+from types import MappingProxyType
 from typing import Any
 
+from tools.league.provision_workers import build_launch_args
 from tools.league.verify_install import FAIR_AUSGLEICH_VALUE
+
+__all__ = [
+    "DEFAULT_HANG_TIMEOUT_SECONDS",
+    "DEFAULT_MAX_MATCH_TICKS",
+    "DEFAULT_STALEMATE_WINDOW_TICKS",
+    "DEFAULT_TEMPO_TARGET_P95_TICKS",
+    "DEFAULT_TEMPO_WINDOW_SAMPLES",
+    "MAX_START_GOLD",
+    "PERSONALITY_AI_CHARACTER_IDS",
+    "SHC_AI_CHARACTER_IDS",
+    "TERMINAL_STATES",
+    "LifecycleResult",
+    "MatchLifecycleMonitor",
+    "MatchLifecycleState",
+    "TempoGovernor",
+    "Tick1AssertionResult",
+    "TickProgressSample",
+    "WindowsJobObject",
+    "ZeroRestartMatchLoop",
+    "build_launch_args",
+    "percentile_p95",
+    "resolve_ai_character_id",
+    "verify_tick1_resources",
+]
+
+MAX_START_GOLD = 1_000_000
+EYE_GOLD_GOODS_INDEX = 14
+
+# Canonical 1-based Stronghold Crusader `currentAIArray` character IDs (1..16).
+SHC_AI_CHARACTER_IDS: Mapping[str, int] = MappingProxyType(
+    {
+        "rat": 1,
+        "snake": 2,
+        "pig": 3,
+        "wolf": 4,
+        "saladin": 5,
+        "caliph": 6,
+        "sultan": 7,
+        "richard": 8,
+        "frederick": 9,
+        "phillip": 10,
+        "wazir": 11,
+        "emir": 12,
+        "nizar": 13,
+        "sheriff": 14,
+        "marshal": 15,
+        "abbot": 16,
+    }
+)
+
+# Selfaware-AI personality IDs / plugin names -> lobby slot character IDs.
+PERSONALITY_AI_CHARACTER_IDS: Mapping[str, int] = MappingProxyType(
+    {
+        "assassin_raider": SHC_AI_CHARACTER_IDS["abbot"],
+        "samurai": SHC_AI_CHARACTER_IDS["abbot"],
+        "selfaware-ai-samurai": SHC_AI_CHARACTER_IDS["abbot"],
+        "eco_boomer": SHC_AI_CHARACTER_IDS["emir"],
+        "selfaware-ai-ecoboomer": SHC_AI_CHARACTER_IDS["emir"],
+        "siege_fortress": SHC_AI_CHARACTER_IDS["wolf"],
+        "selfaware-ai-siegefortress": SHC_AI_CHARACTER_IDS["wolf"],
+        "sovereign": SHC_AI_CHARACTER_IDS["richard"],
+        "selfaware-ai-sovereign": SHC_AI_CHARACTER_IDS["richard"],
+        "quartermaster": SHC_AI_CHARACTER_IDS["saladin"],
+        "selfaware-ai-quartermaster": SHC_AI_CHARACTER_IDS["saladin"],
+    }
+)
+
+
+def resolve_ai_character_id(agent: str | int, *, default_id: int = 16) -> int:
+    """Resolve an agent identifier or lobby slot name to its 1..16 SHC `currentAI` ID."""
+    if isinstance(agent, int) and not isinstance(agent, bool):
+        if 1 <= agent <= 16:
+            return int(agent)
+        raise ValueError(f"SHC AI character ID out of range 1..16: {agent}")
+    key = str(agent).strip().lower()
+    if key.isdigit():
+        num = int(key)
+        if 1 <= num <= 16:
+            return num
+        raise ValueError(f"SHC AI character ID out of range 1..16: {num}")
+    if key in SHC_AI_CHARACTER_IDS:
+        return SHC_AI_CHARACTER_IDS[key]
+    if key in PERSONALITY_AI_CHARACTER_IDS:
+        return PERSONALITY_AI_CHARACTER_IDS[key]
+    for suffix in ("-vanilla", "_vanilla", "-ascension", "_ascension"):
+        if key.endswith(suffix):
+            stem = key[: -len(suffix)]
+            if stem in SHC_AI_CHARACTER_IDS:
+                return SHC_AI_CHARACTER_IDS[stem]
+            if stem in PERSONALITY_AI_CHARACTER_IDS:
+                return PERSONALITY_AI_CHARACTER_IDS[stem]
+    return int(default_id)
+
 
 # Named limits (zero bare time numbers in code).
 DEFAULT_MAX_MATCH_TICKS = 96_000
@@ -391,6 +486,50 @@ class Tick1AssertionResult:
     observed_gold: Mapping[int, int] = field(default_factory=dict)
 
 
+def _normalize_map_name(name: str) -> str:
+    norm = str(name).strip().lower()
+    if norm.endswith(".map"):
+        norm = norm[:-4]
+    return norm
+
+
+def _extract_slot_gold(player_row: Mapping[str, Any]) -> int:
+    if "gold" in player_row and player_row["gold"] is not None:
+        return int(player_row["gold"])
+    raw_goods = player_row.get("goods")
+    if isinstance(raw_goods, (list, tuple)) and len(raw_goods) > EYE_GOLD_GOODS_INDEX:
+        return int(raw_goods[EYE_GOLD_GOODS_INDEX])
+    return -1
+
+
+def _normalize_slot_goods(player_row: Mapping[str, Any]) -> dict[str, int] | None:
+    if "goods" not in player_row or player_row["goods"] is None:
+        return None
+    raw_goods = player_row["goods"]
+    if isinstance(raw_goods, Mapping):
+        return {str(k): int(v) for k, v in sorted(raw_goods.items(), key=lambda kv: str(kv[0]))}
+    if isinstance(raw_goods, (list, tuple)):
+        return {str(i): int(v) for i, v in enumerate(raw_goods)}
+    return None
+
+
+def _resolve_slot_expectations(
+    raw: Mapping[int, Any] | Sequence[Any] | None,
+    slots: Sequence[int],
+    label: str,
+    errors: list[str],
+) -> dict[int, Any] | None:
+    if raw is None:
+        return None
+    if isinstance(raw, Mapping):
+        return {int(k): v for k, v in raw.items()}
+    seq = list(raw)
+    if len(seq) != len(slots):
+        errors.append(f"{label} length ({len(seq)}) != active_slots length ({len(slots)})")
+        return {slot: seq[idx] for idx, slot in enumerate(slots) if idx < len(seq)}
+    return dict(zip(slots, seq, strict=True))
+
+
 def verify_tick1_resources(
     tick1_snapshot: Mapping[str, Any],
     *,
@@ -399,8 +538,14 @@ def verify_tick1_resources(
     active_slots: Sequence[int] | None = None,
     expected_ausgleich: int = FAIR_AUSGLEICH_VALUE,
     require_frozen_learning: bool = True,
+    expected_teams: Mapping[int, int] | Sequence[int] | None = None,
+    expected_ai_types: Mapping[int, int | None] | Sequence[int | None] | None = None,
+    expected_map: str | None = None,
+    expected_balance_mode: str | None = None,
 ) -> Tick1AssertionResult:
-    """Assert Tick-1 fair start: symmetric gold, symmetric goods, `ausgleich == 3`, frozen learning."""
+    """Assert Tick-1 fair start: symmetric gold & goods across all active seats,
+    `ausgleich == 3`, frozen learning, and (when provided) matching teams, AI types,
+    map name, and balance mode."""
     errors: list[str] = []
     tick = int(tick1_snapshot.get("tick", -1))
     if tick < 1 or tick > 20:
@@ -425,6 +570,27 @@ def verify_tick1_resources(
                 "Learning is NOT frozen during league evaluation (freeze_learning != True)"
             )
 
+    if expected_map is not None:
+        obs_map = tick1_snapshot.get("map")
+        if obs_map is None:
+            obs_map = tick1_snapshot.get("karte")
+        if obs_map is None or not str(obs_map).strip():
+            errors.append(
+                f"Tick-1 snapshot missing required 'map' field (expected {expected_map!r})"
+            )
+        elif _normalize_map_name(str(obs_map)) != _normalize_map_name(expected_map):
+            errors.append(f"Tick-1 map={obs_map!r} != expected {expected_map!r}")
+
+    if expected_balance_mode is not None:
+        obs_bal = tick1_snapshot.get("balance_mode")
+        if obs_bal is None or not str(obs_bal).strip():
+            errors.append(
+                f"Tick-1 snapshot missing required 'balance_mode' field "
+                f"(expected {expected_balance_mode!r})"
+            )
+        elif str(obs_bal).strip().lower() != str(expected_balance_mode).strip().lower():
+            errors.append(f"Tick-1 balance_mode={obs_bal!r} != expected {expected_balance_mode!r}")
+
     players = tick1_snapshot.get("players") or {}
     if isinstance(players, list):
         by_slot = {int(p["slot"]): p for p in players}
@@ -435,22 +601,70 @@ def verify_tick1_resources(
     if not slots:
         errors.append("Tick-1 snapshot has no active player slots")
 
+    team_map = _resolve_slot_expectations(expected_teams, slots, "expected_teams", errors)
+    ai_map = _resolve_slot_expectations(expected_ai_types, slots, "expected_ai_types", errors)
+
     observed_gold: dict[int, int] = {}
+    observed_goods: dict[int, dict[str, int] | None] = {}
     for slot in slots:
         p = by_slot.get(slot)
         if p is None:
             errors.append(f"Seat {slot} missing from Tick-1 snapshot")
             continue
-        gold = int(p.get("gold", -1))
+        gold = _extract_slot_gold(p)
         observed_gold[slot] = gold
         if gold != int(expected_gold):
             errors.append(f"Seat {slot} Tick-1 gold={gold} != expected {expected_gold}")
+
+        norm_goods = _normalize_slot_goods(p)
+        observed_goods[slot] = norm_goods
         if expected_goods:
-            p_goods = p.get("goods") or {}
+            p_goods = norm_goods or {}
             for ware, want in expected_goods.items():
-                got = int(p_goods.get(ware, -1))
+                got = int(p_goods.get(str(ware), -1))
                 if got != int(want):
                     errors.append(f"Seat {slot} Tick-1 good '{ware}'={got} != expected {want}")
+
+        if team_map is not None and slot in team_map:
+            want_team = int(team_map[slot])
+            if "team" not in p or p["team"] is None:
+                errors.append(f"Seat {slot} missing 'team' field (expected {want_team})")
+            elif int(p["team"]) != want_team:
+                errors.append(f"Seat {slot} Tick-1 team={p['team']} != expected {want_team}")
+
+        if ai_map is not None and slot in ai_map and ai_map[slot] is not None:
+            want_ai = int(ai_map[slot])
+            if "current_ai" not in p or p["current_ai"] is None:
+                errors.append(f"Seat {slot} missing 'current_ai' field (expected {want_ai})")
+            elif int(p["current_ai"]) != want_ai:
+                errors.append(
+                    f"Seat {slot} Tick-1 current_ai={p['current_ai']} != expected {want_ai}"
+                )
+
+    # Symmetry invariant: ALL active seats MUST have identical starting gold and identical
+    # starting goods EVEN WHEN `expected_goods` is omitted.
+    if len(observed_gold) >= 2:
+        gold_values = set(observed_gold.values())
+        if len(gold_values) > 1:
+            errors.append(f"Asymmetric Tick-1 starting gold across active seats: {observed_gold}")
+
+    if len(observed_goods) >= 2:
+        present_slots = [s for s, g in observed_goods.items() if g is not None]
+        if present_slots:
+            if len(present_slots) != len(observed_goods):
+                missing_goods_slots = [s for s, g in observed_goods.items() if g is None]
+                errors.append(
+                    f"Asymmetric Tick-1 starting goods: missing goods on seats {missing_goods_slots}"
+                )
+            else:
+                ref_slot = present_slots[0]
+                ref_goods = observed_goods[ref_slot]
+                for other_slot in present_slots[1:]:
+                    if observed_goods[other_slot] != ref_goods:
+                        errors.append(
+                            f"Asymmetric Tick-1 starting goods: seat {other_slot} "
+                            f"({observed_goods[other_slot]}) != seat {ref_slot} ({ref_goods})"
+                        )
 
     return Tick1AssertionResult(
         ok=not errors,
@@ -461,7 +675,8 @@ def verify_tick1_resources(
 
 
 class ZeroRestartMatchLoop:
-    """Issues zero-restart `cmd.startGold` match commands to a persistent worker session."""
+    """Issues zero-restart `cmd.startGold` + `cmd.eigenesGefecht` commands matching
+    `bridge/villagestudio/logik.lua` to a persistent worker session."""
 
     def __init__(
         self,
@@ -481,37 +696,95 @@ class ZeroRestartMatchLoop:
         start_gold: int,
         seed: int,
         balance_mode: str = "vanilla",
+        start_gold_mode: str = "normal",
+        human_slots: int = 1,
         seats: Sequence[int] | None = None,
         agents: Sequence[str] | None = None,
+        ai_ids: Sequence[int] | None = None,
         teams: Sequence[int] | None = None,
         expected_goods: Mapping[str, int] | None = None,
         active_slots: Sequence[int] | None = None,
     ) -> Tick1AssertionResult:
-        """Emit complete `startGold` + `eigenesGefecht` setup commands and assert Tick-1 resources.
+        """Emit `bridge/villagestudio/logik.lua`-compatible `startGold` + `eigenesGefecht`
+        commands and assert Tick-1 resources, teams, AI types, map, and balance mode.
 
-        Matches the `bridge/villagestudio/logik.lua` contract (`ausgleich: 3`, `fair: true`,
-        `league: true`, `seats`, `agents`, `teams`, `map`, `balance_mode`).
+        Matches `logik.lua` exactly:
+        - `startGold`: `{"mode", "balance": "noAdvantage", "gold", "human", "computer", "fair": True, "league": True}`
+          (writes `0x00616680 + (mode*5 + 2)*8`, i.e., `0x00616690/94` for normal mode).
+        - `eigenesGefecht`: `karte`, `menschen`, `gegner`, `ki`, `kis` (AI slots only),
+          `mensch_teams` (human slots `1..menschen`), `teams` (AI slots `menschen+1..`),
+          `ausgleich: 3`, `startgueter: 1`, `fair: True`, `league: True`.
         """
+        gold_int = int(start_gold)
+        if gold_int < 0 or gold_int > MAX_START_GOLD:
+            raise ValueError(f"start_gold={gold_int} out of bounds 0..{MAX_START_GOLD}")
+
         resolved_seats = (
             [int(s) for s in seats]
             if seats is not None
             else ([int(s) for s in active_slots] if active_slots is not None else [1, 2])
         )
+        if not resolved_seats:
+            raise ValueError("prepare_match requires at least one seat")
+
+        human_count = int(human_slots)
+        if human_count < 1 or human_count > min(8, len(resolved_seats)):
+            raise ValueError(
+                f"human_slots={human_count} must be in 1..{min(8, len(resolved_seats))}"
+            )
+        ai_count = len(resolved_seats) - human_count
+
         resolved_agents = (
             [str(a) for a in agents]
             if agents is not None
             else [f"seat_{s}" for s in resolved_seats]
         )
+        if len(resolved_agents) != len(resolved_seats):
+            raise ValueError(
+                f"agents length ({len(resolved_agents)}) != seats length ({len(resolved_seats)})"
+            )
+
         resolved_teams = (
             [int(t) for t in teams]
             if teams is not None
             else list(range(1, len(resolved_seats) + 1))
         )
+        if len(resolved_teams) != len(resolved_seats):
+            raise ValueError(
+                f"teams length ({len(resolved_teams)}) != seats length ({len(resolved_seats)})"
+            )
 
+        if ai_ids is not None:
+            raw_ai_ids = [int(x) for x in ai_ids]
+            if len(raw_ai_ids) == ai_count:
+                resolved_ai_ids = [resolve_ai_character_id(x) for x in raw_ai_ids]
+            elif len(raw_ai_ids) == len(resolved_seats):
+                resolved_ai_ids = [resolve_ai_character_id(x) for x in raw_ai_ids[human_count:]]
+            else:
+                raise ValueError(
+                    f"ai_ids length ({len(raw_ai_ids)}) must equal ai_count ({ai_count}) "
+                    f"or seats ({len(resolved_seats)})"
+                )
+        else:
+            resolved_ai_ids = [resolve_ai_character_id(a) for a in resolved_agents[human_count:]]
+
+        human_teams = resolved_teams[:human_count]
+        ai_teams = resolved_teams[human_count:]
+        default_ai_id = resolved_ai_ids[0] if resolved_ai_ids else 16
+
+        # Separate startGold packet so logik.lua executes cmd.startGold cleanly without
+        # short-circuiting cmd.eigenesGefecht.
         start_gold_cmd: dict[str, Any] = {
-            "cmd": "cmd.startGold",
             "match_id": match_id,
-            "startGold": int(start_gold),
+            "startGold": {
+                "mode": start_gold_mode,
+                "balance": "noAdvantage",
+                "gold": gold_int,
+                "human": gold_int,
+                "computer": gold_int,
+                "fair": True,
+                "league": True,
+            },
             "ausgleich": FAIR_AUSGLEICH_VALUE,
             "fair": True,
             "league": True,
@@ -519,33 +792,43 @@ class ZeroRestartMatchLoop:
             "freeze_learning": self.freeze_learning,
         }
         skirmish_cmd: dict[str, Any] = {
-            "cmd": "eigenesGefecht",
             "eigenesGefecht": True,
             "match_id": match_id,
-            "map": map_name,
             "karte": map_name,
-            "startGold": int(start_gold),
+            "menschen": human_count,
+            "gegner": ai_count,
+            "ki": default_ai_id,
+            "kis": resolved_ai_ids,
+            "mensch_teams": human_teams,
+            "teams": ai_teams,
             "ausgleich": FAIR_AUSGLEICH_VALUE,
+            "startgueter": 1,
             "fair": True,
             "league": True,
             "balance_mode": balance_mode,
             "seed": int(seed),
             "freeze_learning": self.freeze_learning,
-            "seats": resolved_seats,
-            "agents": resolved_agents,
-            "teams": resolved_teams,
-            "gegner": max(1, len(resolved_seats) - 1),
         }
 
         self.commands_sent.append(start_gold_cmd)
         self._send_command(start_gold_cmd)
         self.commands_sent.append(skirmish_cmd)
         tick1_snapshot = self._send_command(skirmish_cmd)
+
+        slot_teams = dict(zip(resolved_seats, resolved_teams, strict=True))
+        slot_ai_types: dict[int, int] = {slot: 0 for slot in resolved_seats[:human_count]}
+        for slot, ai_id in zip(resolved_seats[human_count:], resolved_ai_ids, strict=True):
+            slot_ai_types[slot] = ai_id
+
         return verify_tick1_resources(
             tick1_snapshot,
-            expected_gold=start_gold,
+            expected_gold=gold_int,
             expected_goods=expected_goods,
             active_slots=active_slots if active_slots is not None else resolved_seats,
             expected_ausgleich=FAIR_AUSGLEICH_VALUE,
             require_frozen_learning=self.freeze_learning,
+            expected_teams=slot_teams,
+            expected_ai_types=slot_ai_types,
+            expected_map=map_name,
+            expected_balance_mode=balance_mode,
         )
