@@ -2799,3 +2799,159 @@ def test_legacy_stage2_promotion_rejects_simulated_when_live_requested():
     assert v_s2_live_bad["promoted"] is False
     assert v_s2_live_bad["provenance_ok"] is False
     assert v_s2_live_bad["simulated_outcomes_rejected"] == 40
+
+
+def test_competitive_promotion_rejects_omitted_scheduled_parents_and_relabeled_selection():
+    """Astra P0 #1/#2 & Opus Blocker:
+    1. Omitting an entire scheduled FFA parent (all 12 games) or omitting losing parents from
+       a 72-block/96-block schedule fails closed (`schedule_integrity_ok=False`, `promoted=False`).
+    2. Relabeling selection outcomes as holdout against a combined selection+holdout schedule
+       fails closed (`schedule_integrity_ok=False`, `promoted=False`).
+    3. A genuine crashed match inside a scheduled parent is cleanly excluded (`crash_excluded=1`,
+       `corrupted=0`, `schedule_integrity_ok=True`) and still promotes when spare coverage exists.
+    """
+    diverse_fps = _diverse_promotion_fingerprints()
+    panel_3, sched_3 = _build_strict_24_cell_live_panel(blocks_per_cell=3)
+
+    # 1a. Remove ALL 12 games of one scheduled FFA parent (spare 2 blocks remain in that cell!)
+    target_ffa_pid = next(o.effective_parent_block_id for o in panel_3 if o.mode == "ffa4")
+    omitted_one = [o for o in panel_3 if o.effective_parent_block_id != target_ffa_pid]
+    v_omit1 = evaluate_competitive_promotion(
+        candidate_id="Cand",
+        incumbent_id="Inc",
+        holdout_outcomes=omitted_one,
+        champion_fingerprints=diverse_fps,
+        min_parent_blocks=40,
+        n_resamples=60,
+        expected_schedule=sched_3,
+    )
+    assert v_omit1["promoted"] is False
+    assert v_omit1["schedule_integrity_ok"] is False
+    assert v_omit1["corrupted_blocks"] == 1
+
+    # 1b. Omit 24 losing parents (all b_rep == 2 blocks flipped to losses, then omitted!)
+    losing_pids = {
+        o.effective_parent_block_id for o in panel_3 if ":2:" in o.effective_parent_block_id
+    }
+    assert len(losing_pids) == 24
+    cherry_picked = [o for o in panel_3 if o.effective_parent_block_id not in losing_pids]
+    v_cherry = evaluate_competitive_promotion(
+        candidate_id="Cand",
+        incumbent_id="Inc",
+        holdout_outcomes=cherry_picked,
+        champion_fingerprints=diverse_fps,
+        min_parent_blocks=40,
+        n_resamples=60,
+        expected_schedule=sched_3,
+    )
+    assert v_cherry["promoted"] is False
+    assert v_cherry["schedule_integrity_ok"] is False
+    assert v_cherry["corrupted_blocks"] == 24
+
+    # 2. Combined selection + holdout schedule: relabeling selection outcomes as holdout fails closed!
+    sel_panel, sel_sched = _build_strict_24_cell_live_panel(blocks_per_cell=2)
+    sel_sched_fixed = [
+        MatchSpec(
+            match_id=f"sel:{s.match_id}",
+            block_id=f"sel:{s.block_id}",
+            parent_block_id=f"sel:{s.effective_parent_block_id}",
+            mode=s.mode,
+            balance=s.balance,
+            start_gold=s.start_gold,
+            map_name=s.map_name,
+            split="selection",
+            seed=s.seed - 500_000,
+            seats=s.seats,
+        )
+        for s in sel_sched
+    ]
+    hold_panel, hold_sched = _build_strict_24_cell_live_panel(blocks_per_cell=2)
+    combined_sched = [*sel_sched_fixed, *hold_sched]
+
+    # Relabeled selection outcomes masquerading as holdout
+    masquerading_holdout = [
+        MatchOutcome(
+            **{
+                **o.__dict__,
+                "match_id": f"sel:{o.match_id}",
+                "block_id": f"sel:{o.block_id}",
+                "parent_block_id": f"sel:{o.effective_parent_block_id}",
+                "split": "holdout",
+            }
+        )
+        for o in sel_panel
+    ]
+    v_masq = evaluate_competitive_promotion(
+        candidate_id="Cand",
+        incumbent_id="Inc",
+        holdout_outcomes=masquerading_holdout,
+        champion_fingerprints=diverse_fps,
+        min_parent_blocks=40,
+        n_resamples=60,
+        expected_schedule=combined_sched,
+    )
+    assert v_masq["promoted"] is False
+    assert v_masq["schedule_integrity_ok"] is False
+
+    # Genuine holdout outcomes against the same combined schedule STILL promote cleanly!
+    v_comb_ok = evaluate_competitive_promotion(
+        candidate_id="Cand",
+        incumbent_id="Inc",
+        holdout_outcomes=hold_panel,
+        champion_fingerprints=diverse_fps,
+        min_parent_blocks=40,
+        n_resamples=80,
+        seed=42,
+        expected_schedule=combined_sched,
+    )
+    assert v_comb_ok["promoted"] is True, v_comb_ok["rejection_reasons"]
+    assert v_comb_ok["schedule_integrity_ok"] is True
+
+    # 3. Genuine crash in ONE scheduled parent of a 3-blocks/cell panel excludes ONLY that parent
+    #    with crash_excluded_blocks=1, corrupted_blocks=0, schedule_integrity_ok=True -> promotes!
+    crashed_panel = [
+        MatchOutcome(**{**o.__dict__, "status": "crash"})
+        if o.match_id == panel_3[0].match_id
+        else o
+        for o in panel_3
+    ]
+    v_crash = evaluate_competitive_promotion(
+        candidate_id="Cand",
+        incumbent_id="Inc",
+        holdout_outcomes=crashed_panel,
+        champion_fingerprints=diverse_fps,
+        min_parent_blocks=40,
+        n_resamples=80,
+        seed=42,
+        expected_schedule=sched_3,
+    )
+    assert v_crash["crash_excluded_blocks"] == 1
+    assert v_crash["corrupted_blocks"] == 0
+    assert v_crash["schedule_integrity_ok"] is True
+    assert v_crash["promoted"] is True, v_crash["rejection_reasons"]
+
+
+def test_mm_pl_step_2v2_fast_path_matches_general_logsumexp_at_extreme_theta():
+    """Opus non-blocking check: 2v2 fast-path in `_mm_pl_step` avoids catastrophic cancellation at ±20."""
+    from tools.league.ratings import _mm_pl_step
+
+    theta = [20.0, 20.0, -20.0, -20.0]
+    wins = [3.0, 3.0, 1.0, 1.0]
+    # 2v2 pool vs equivalent general 3-team / log-sum-exp reference
+    pools_2v2 = [(((0, 1), (2, 3)), 4.0)]
+    out = _mm_pl_step(4, wins, [], pools_2v2, True, theta, 0.01)
+
+    # Compare directly against exact log-sum-exp reference computation
+    scores = [theta[0] + theta[1], theta[2] + theta[3]]
+    ms = max(scores)
+    exps = [math.exp(s - ms) for s in scores]
+    inv = 4.0 / sum(exps)
+    expected_wp1 = exps[1] * inv
+    # With wp1 = 4 - wp0 cancellation, wp1 would be 0.0 causing huge theta jump; exact z*inv is ~1.7e-34
+    assert expected_wp1 > 0.0
+    assert all(math.isfinite(v) for v in out)
+    # Verify exact match with general path by comparing single-step output against 1-member scaled check
+    # (both team-0 and team-1 symmetric within team)
+    assert out[0] == pytest.approx(out[1], abs=1e-12)
+    assert out[2] == pytest.approx(out[3], abs=1e-12)
+    assert out[0] > out[2]

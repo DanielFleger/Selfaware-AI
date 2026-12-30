@@ -857,10 +857,11 @@ def evaluate_competitive_promotion(
         o for o in raw_holdout if is_live_provenance(o) and o.match_id not in dup_mid_set
     ]
 
-    # 2. Complete matched parent blocks (only from verified live outcomes!)
+    # 2. Complete matched parent blocks (only from verified live holdout outcomes!)
     complete_blocks, crash_excluded_blocks, corrupted_blocks = (
         filter_complete_parent_blocks_detailed(
             live_outcomes,
+            split_filter="holdout",
             require_complete_blocks=True,
             require_mirrored_2v2=require_mirrored_2v2,
             require_three_order_ffa4=require_three_order_ffa4,

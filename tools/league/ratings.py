@@ -579,13 +579,17 @@ def _mm_pl_step(
     for a0, a1, weight in pairs_1v1:
         diff = theta[a0] - theta[a1]
         if diff >= 0.0:
-            p0 = 1.0 / (1.0 + exp(-diff))
+            z = exp(-diff)
+            inv = weight / (1.0 + z)
+            wp0 = inv
+            wp1 = z * inv
         else:
             z = exp(diff)
-            p0 = z / (1.0 + z)
-        wp0 = weight * p0
+            inv = weight / (1.0 + z)
+            wp0 = z * inv
+            wp1 = inv
         c1[a0] += wp0
-        c1[a1] += weight - wp0
+        c1[a1] += wp1
 
     for pool, weight in general_pools:
         p_len = len(pool)
@@ -596,12 +600,15 @@ def _mm_pl_step(
                 s1 = theta[t1[0]] + theta[t1[1]]
                 diff = s0 - s1
                 if diff >= 0.0:
-                    p0 = 1.0 / (1.0 + exp(-diff))
+                    z = exp(-diff)
+                    inv = weight / (1.0 + z)
+                    wp0 = inv
+                    wp1 = z * inv
                 else:
                     z = exp(diff)
-                    p0 = z / (1.0 + z)
-                wp0 = weight * p0
-                wp1 = weight - wp0
+                    inv = weight / (1.0 + z)
+                    wp0 = z * inv
+                    wp1 = inv
                 assert c_multi is not None
                 b = c_multi[t0[0]]
                 b[2] = b.get(2, 0.0) + wp0
@@ -1051,12 +1058,15 @@ def _spec_expected_teams(spec: Any) -> tuple[tuple[str, ...], ...] | None:
 
 
 def _outcome_matches_spec(outcome: MatchOutcome, spec: Any) -> bool:
-    """Verify full scheduled identity (mode, balance, gold, map, blocks, exact seat/team order)."""
+    """Verify full scheduled identity (split, mode, balance, gold, map, blocks, exact seat/team order)."""
     spec_pid = (
         getattr(spec, "effective_parent_block_id", None)
         or getattr(spec, "parent_block_id", "")
         or getattr(spec, "block_id", "")
     )
+    spec_split = getattr(spec, "split", None)
+    if spec_split is not None and outcome.split != str(spec_split):
+        return False
     if (
         outcome.mode != str(spec.mode)
         or outcome.balance != str(spec.balance)
@@ -1074,17 +1084,30 @@ def _outcome_matches_spec(outcome: MatchOutcome, spec: Any) -> bool:
 
 def _expected_schedule_index(
     expected_schedule: Sequence[Any] | Mapping[str, Any] | None,
-) -> tuple[dict[str, frozenset[str]] | None, dict[str, Any] | None]:
+    *,
+    mode_filter: str | None = None,
+    split_filter: str | None = None,
+) -> tuple[dict[str, frozenset[str]] | None, dict[str, Any] | None, bool]:
+    """Index scheduled parent blocks and `MatchSpec`s respecting optional `mode_filter`/`split_filter`.
+
+    Returns `(expected_by_parent, specs_by_mid, check_missing_parents)`.
+    """
     if expected_schedule is None:
-        return None, None
+        return None, None, False
     if isinstance(expected_schedule, Mapping):
         by_pid = {
             str(pid): frozenset(str(mid) for mid in mids) for pid, mids in expected_schedule.items()
         }
-        return by_pid, None
+        return by_pid, None, (mode_filter is None)
     grouped: dict[str, set[str]] = defaultdict(set)
     specs_by_mid: dict[str, Any] = {}
     for item in expected_schedule:
+        item_mode = getattr(item, "mode", None)
+        item_split = getattr(item, "split", None)
+        if mode_filter is not None and item_mode is not None and str(item_mode) != mode_filter:
+            continue
+        if split_filter is not None and item_split is not None and str(item_split) != split_filter:
+            continue
         pid = getattr(item, "effective_parent_block_id", None)
         if not pid:
             pid = getattr(item, "parent_block_id", "") or getattr(item, "block_id", "")
@@ -1092,8 +1115,10 @@ def _expected_schedule_index(
         grouped[str(pid)].add(mid)
         if hasattr(item, "seats"):
             specs_by_mid[mid] = item
-    return {pid: frozenset(mids) for pid, mids in grouped.items()}, (
-        specs_by_mid if specs_by_mid else None
+    return (
+        {pid: frozenset(mids) for pid, mids in grouped.items()},
+        specs_by_mid if specs_by_mid else None,
+        True,
     )
 
 
@@ -1223,6 +1248,7 @@ def filter_complete_parent_blocks_detailed(
     outcomes: Sequence[MatchOutcome],
     *,
     mode_filter: str | None = None,
+    split_filter: str | None = None,
     require_complete_blocks: bool = True,
     require_mirrored_2v2: bool = True,
     require_three_order_ffa4: bool = True,
@@ -1231,13 +1257,19 @@ def filter_complete_parent_blocks_detailed(
     """Group outcomes by `effective_parent_block_id`, returning `(complete, crash_excluded, corrupted)`.
 
     Separates genuine runtime crash/hang/invalid parent exclusions (`crash_excluded`) from
-    structural/schedule/seating/truncation/duplicate integrity failures (`corrupted`).
+    structural/schedule/seating/truncation/duplicate/missing-parent integrity failures (`corrupted`).
     """
-    expected_by_parent, specs_by_mid = _expected_schedule_index(expected_schedule)
+    expected_by_parent, specs_by_mid, check_missing_parents = _expected_schedule_index(
+        expected_schedule,
+        mode_filter=mode_filter,
+        split_filter=split_filter,
+    )
 
     by_mid: dict[str, list[MatchOutcome]] = defaultdict(list)
     for o in outcomes:
         if mode_filter is not None and o.mode != mode_filter:
+            continue
+        if split_filter is not None and o.split != split_filter:
             continue
         by_mid[o.match_id].append(o)
 
@@ -1254,6 +1286,9 @@ def filter_complete_parent_blocks_detailed(
     complete: dict[str, list[MatchOutcome]] = {}
     crash_excluded = 0
     corrupted = len(tainted_pids - set(by_parent))
+    if expected_by_parent is not None and check_missing_parents:
+        missing_expected_pids = set(expected_by_parent) - set(by_parent) - tainted_pids
+        corrupted += len(missing_expected_pids)
 
     for pid, items in by_parent.items():
         if pid in tainted_pids:
@@ -1342,6 +1377,7 @@ def filter_complete_parent_blocks(
     outcomes: Sequence[MatchOutcome],
     *,
     mode_filter: str | None = None,
+    split_filter: str | None = None,
     require_complete_blocks: bool = True,
     require_mirrored_2v2: bool = True,
     require_three_order_ffa4: bool = True,
@@ -1357,12 +1393,14 @@ def filter_complete_parent_blocks(
     3. When `require_complete_blocks=True`, enforces exact subblock & parent sizes AND mode
        seating fairness (1v1 corner swaps, 2v2 mirrored 4-corner balance, FFA4 3-order Latin
        squares with 3 distinct opposite-corner pairings).
-    4. When `expected_schedule` is passed, verifies exact scheduled `match_id` set equality and,
-       for `MatchSpec` schedules, exact mode/balance/start_gold/map/block/seat-team identity.
+    4. When `expected_schedule` is passed, verifies complete parent-block membership (zero
+       missing scheduled parents), exact `match_id` equality, and for `MatchSpec` schedules,
+       exact split/mode/balance/start_gold/map/block/seat-team identity.
     """
     complete, crash_excluded, corrupted = filter_complete_parent_blocks_detailed(
         outcomes,
         mode_filter=mode_filter,
+        split_filter=split_filter,
         require_complete_blocks=require_complete_blocks,
         require_mirrored_2v2=require_mirrored_2v2,
         require_three_order_ffa4=require_three_order_ffa4,
