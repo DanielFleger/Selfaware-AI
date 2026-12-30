@@ -470,6 +470,34 @@ def test_aims_learnt_and_road_rev_invalidation():
     far_goal = (220, 220)
     assert serp.ways(70, (180, 180), [far_goal])[far_goal] is None
     assert far_goal not in serp.reachable((180, 180), [far_goal])
+    # Astra P0 #1: building ignition (afire change) bumps Ways._rev, and callable s["road"]=roads.lay flushes pending flames
+    b_unlit = {
+        "columns": ["number", "type", "x", "y", "owner", "fire"],
+        "rows": [[1, 3, 200, 200, 4, 0]],
+    }
+    b_lit = {
+        "columns": ["number", "type", "x", "y", "owner", "fire"],
+        "rows": [[1, 3, 200, 200, 4, 1]],
+    }
+    road.build(b_unlit)
+    rev_before_burn = road._rev
+    road.build(b_lit)
+    assert road._rev > rev_before_burn
+    # Astra P1 #1: reachable() matches ways(70, ...) across a burning bottleneck (4/4 goals reachable)
+    bn_rows = []
+    for y in range(180, 221):
+        bn_rows.append(
+            " ".join(
+                "0:0:0:100:8:0" if (x == 200 and y != 200) else "ff:0:1:0:8:0"
+                for x in range(180, 221)
+            )
+        )
+    bn = ways.Ways()
+    bn.read("\n".join(["tick 10 x0=180 y0=180 x1=220 y1=220", *bn_rows]) + "\n")
+    bn.fires("tick 10\n200 200\n")
+    bn_goals = [(205, 198), (205, 200), (205, 202), (210, 200)]
+    ref_reach = {g for g, w in bn.ways(70, (195, 200), bn_goals).items() if w is not None}
+    assert bn.reachable((195, 200), bn_goals) == ref_reach and len(ref_reach) == 4
 
 
 def test_aims_entrances_gap_box_matches_bruteforce():

@@ -1292,3 +1292,41 @@ def test_astra_fairness_hidden_assassin_history_traps_and_epoch_safe_press():
     hand2._view_tick = 500
     assert hand2._sync_view(stand_in.view(5, seed=SEED, map_name="Green Haven")) is False
     assert hand2.out == {} and hand2.held == {} and sent == []
+
+    # 6. Astra Re-Review P0 #2: cumulative seats_kept==1 resets ONCE on 0->1, NOT on every subsequent view!
+    hand3 = hands.Press(lambda cmds: [])
+    assert hand3._sync_view(stand_in.view(10, seed=SEED, map_name="Green Haven", kept=0)) is True
+    assert hand3._sync_view(stand_in.view(20, seed=SEED, map_name="Green Haven", kept=1)) is False
+    hand3.send_out(2, {10: goal})
+    assert hand3._sync_view(stand_in.view(30, seed=SEED, map_name="Green Haven", kept=1)) is True
+    assert 10 in hand3.out[2], "cumulative seats_kept==1 must not reset newly submitted goals"
+
+    # 7. Astra Re-Review P0 #3: late brain publication from tick 500 rejected after rewind to tick 5!
+    hand4 = hands.Press(lambda cmds: [])
+    hand4._sync_view(stand_in.view(500, seed=SEED, map_name="Green Haven"))
+    stale_epoch = hand4.epoch
+    assert hand4._sync_view(stand_in.view(5, seed=SEED, map_name="Green Haven")) is False
+    assert hand4.send_out(2, {10: goal}, epoch=stale_epoch, tick=500) is False
+    assert hand4.stay(2, {10: (200, 200)}, epoch=stale_epoch, tick=500) is False
+    assert hand4.weave(2, {10: [(200, 200)]}, epoch=stale_epoch, tick=500) is False
+    assert (
+        hand4.enlist(2, hands.Levy(70, 5, 50, 0, 0, 0, (1, "test")), epoch=stale_epoch, tick=500)
+        is False
+    )
+    assert hand4.out == {} and hand4.stays == {} and hand4.weaves == {} and hand4.levies == {}
+
+    # 8. Astra Re-Review P1 #2: synthetic nonzero enemy-pit entrance excluded from other_doors/far_doors
+    pit_table = {
+        "columns": ["number", "owner", "type", "x", "y", "entry_x", "entry_y", "fire"],
+        "rows": [
+            [1, 3, 67, 202, 204, 202, 205, 0],
+            [2, 2, 67, 190, 190, 190, 191, 0],
+        ],
+    }
+    p_doors = run.Player(bridge, TABLE, world, lambda _m: None, slot=2, known=KNOWN)
+    p_doors.slot = 2
+    p_doors._allies = ()
+    p_doors.castle_seen(pit_table)
+    assert (202, 205) not in (p_doors.other_doors or set())
+    assert (202, 205) not in p_doors.far_doors
+    assert (190, 191) in (p_doors.other_doors or set())

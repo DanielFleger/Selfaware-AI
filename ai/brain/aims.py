@@ -524,6 +524,8 @@ class Aims:
             kept = self.ways.get(enemy)
             if kept and 0 <= tick - kept[0] < PLANS and apart(lord, kept[1]) <= MOVED:
                 road = s.get("road")
+                if callable(road):
+                    road = road()
                 if road is None:
                     scene = s["scene"]()
                     road = getattr(scene, "map", None)

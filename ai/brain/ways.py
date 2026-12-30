@@ -59,14 +59,25 @@ _MOAT_TRANS = bytes(1 if b & 0x40 else 0 for b in range(256))
 _DIR_GRID = (7, 6, 5, 0, -1, 4, 1, 2, 3)  # (dx + 1) * 3 + (dy + 1) -> STEPS index
 
 SIZE = 400  # source: the game's map is a diamond inside 400 x 400 tiles (row table at 0x023372F8)
-WIDE = SIZE + 4  # two closed tiles around it, so that nobody who looks around has to ask where the map ends
+WIDE = (
+    SIZE + 4
+)  # two closed tiles around it, so that nobody who looks around has to ask where the map ends
 CELLS = WIDE * WIDE
 
 # The eight steps, clockwise from north, as the bits of the game's map of ways count them.
 STEPS = ((0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1))
 OFF = tuple(dx + dy * WIDE for dx, dy in STEPS)
 AROUND = (0, *OFF)
-ORDER = (6, 2, 0, 7, 1, 4, 5, 3)  # source: search 0x00497740 - west, east, north, NW, NE, south, SW, SE
+ORDER = (
+    6,
+    2,
+    0,
+    7,
+    1,
+    4,
+    5,
+    3,
+)  # source: search 0x00497740 - west, east, north, NW, NE, south, SW, SE
 LOOK = tuple(  # for each byte of the map of ways the steps it allows, in that order: (where to, 1 for a diagonal one)
     tuple((OFF[d], d % 2) for d in ORDER if bits >> d & 1) for bits in range(256)
 )
@@ -82,14 +93,20 @@ KEEP, MARSH, MOAT = 0x10000000, 0x20000000, 0x40000000
 PITCH = 0x80000000 | 0x8
 CLOSED = SEA | BORDER | ROCK | BUILT | TREE | RIVER | MERLON | HOPS | DAIRY | MOAT
 LAID = STOCK | WALL | BUILT | HOPS | DAIRY | KEEP  # what a building puts on its tiles
-SITE = TREE | ROCK | WALL | STAIRS | MERLON | MOAT  # source: placeBuilding 0x005162D0 - what goes when one builds
+SITE = (
+    TREE | ROCK | WALL | STAIRS | MERLON | MOAT
+)  # source: placeBuilding 0x005162D0 - what goes when one builds
 CLIFF = 16  # source: 0x004999C0 - a step up or down of more than this is none
 LEVEL = 8  # source: removeMoat 0x005113F0 - the height of a tile whose moat was filled in
 
 # Building types. source: OpenSHC BuildingType.hpp
 STOCKPILE, ARMOURY, GRANARY, ORCHARD, BRIDGE, SIEGE_TOWER, KEEP_DOOR = 10, 11, 19, 32, 49, 69, 73
 PITS = {67, 68}  # killing pit, pitch ditch - hidden, F12
-KEEPS, GATES, TOWERS = {40, 41, 42}, {45, 46}, {74, 75, 76, 77, 78}  # keeps 43 and 44: in none of 135 maps and saves
+KEEPS, GATES, TOWERS = (
+    {40, 41, 42},
+    {45, 46},
+    {74, 75, 76, 77, 78},
+)  # keeps 43 and 44: in none of 135 maps and saves
 CORNERS = {8, 9, 11, 34, 36, *range(40, 49), *range(70, 80), 106}
 # source: DAT_BuildingDefinedData BuildingBlocksDiagonalPathing - nobody squeezes through between two of these
 ROOF = {40: 64, 41: 92, 42: 190, SIEGE_TOWER: 118, 74: 296, 75: 148, 76: 180, 77: 192, 78: 192}
@@ -99,16 +116,61 @@ RAISED = {STOCKPILE: 10, 45: 90, 46: 90}
 # 90 was so in three saved matches of 25.12.2026 too (gates at height 98, the ground beside them at 8)
 SIDE = {  # how many tiles a side the site of a building has; the parts of a keep's door (71 to 73) have one
     **dict.fromkeys((4, 10, 21, 48, 52, 62, 93, 100, 101), 2),
-    **dict.fromkeys((3, 7, 27, *range(30, 35), 47, 50, 54, 63, 65, 66, 69, 74, *range(80, 87), 92, 95, 97, 99), 3),
+    **dict.fromkeys(
+        (3, 7, 27, *range(30, 35), 47, 50, 54, 63, 65, 66, 69, 74, *range(80, 87), 92, 95, 97, 99),
+        3,
+    ),
     **dict.fromkeys((1, 5, 6, *range(11, 20), 28, 51, 70, 75, 87), 4),
-    **dict.fromkeys((8, 9, 22, *range(24, 27), 46, 49, 53, *range(56, 60), 76, 88, 91, 94, 98, 103, 104, 106, 107), 5),
-    **{20: 6, 23: 6, 35: 6, 36: 6, 77: 6, 78: 6, 79: 6, 89: 6, 40: 7, 41: 7, 45: 7, 55: 7, 37: 9, 42: 11, 38: 13},
+    **dict.fromkeys(
+        (
+            8,
+            9,
+            22,
+            *range(24, 27),
+            46,
+            49,
+            53,
+            *range(56, 60),
+            76,
+            88,
+            91,
+            94,
+            98,
+            103,
+            104,
+            106,
+            107,
+        ),
+        5,
+    ),
+    **{
+        20: 6,
+        23: 6,
+        35: 6,
+        36: 6,
+        77: 6,
+        78: 6,
+        79: 6,
+        89: 6,
+        40: 7,
+        41: 7,
+        45: 7,
+        55: 7,
+        37: 9,
+        42: 11,
+        38: 13,
+    },
 }
 # source: getBuildingSizeForCommandBuildingType 0x004FA550, for parts and for what is left of a shot down tower (79, 86
 # to 89: as large as the tower, and closed) the functions that place them. The 6922 buildings of 22 saved games have
 # these sides, and the place in the list is the corner in the north-west (p32) - only a garden may have 2 or 4 tiles, a
 # shrine 1 and a pond 6: the list does not tell which, the next reading does
-OPEN_YARD = {51, 53, 59, KEEP_DOOR}  # source: placeOilsmelter, placeEngineersguild, placeTunnelersguild, measured
+OPEN_YARD = {
+    51,
+    53,
+    59,
+    KEEP_DOOR,
+}  # source: placeOilsmelter, placeEngineersguild, placeTunnelersguild, measured
 # (p6_grundriss.py) - no tile of these is closed
 POSTS = {  # the closed tiles of a drawbridge, a camp and a parade ground
     **{
@@ -120,7 +182,12 @@ POSTS = {  # the closed tiles of a drawbridge, a camp and a parade ground
 HOP_ROWS = [(x, y) for y in (2, 4, 6, 8) for x in range(3, 9)]
 HOP_COLUMNS = [(x, y) for y in range(1, 9) for x in (4, 6, 8)]
 APPLES = [(5, 1), (9, 1), (1, 5), (5, 5), (9, 5), (1, 9), (5, 9), (9, 9)]
-FENCE = [(x, y) for y in range(10) for x in range(10) if {x, y} & {0, 9} and not {x, y} & {4, 5} and x + y > 2]
+FENCE = [
+    (x, y)
+    for y in range(10)
+    for x in range(10)
+    if {x, y} & {0, 9} and not {x, y} & {4, 5} and x + y > 2
+]
 FARMS = {  # type -> tiles a side of the land it clears, what is closed there besides the house, and where
     30: (9, 0, [()]),
     31: (9, HOPS, [HOP_ROWS, HOP_COLUMNS]),  # by turns, for each owner
@@ -148,10 +215,21 @@ OTHERS = 2  # source: the same table - all who are not named above (woodcutter, 
 # any other state keeps the 0 of the moment when he stood still - sent off like that (hands.py) he walks
 RUN = {**dict.fromkeys((5, 15, 22, 26, 29, 39, 53, 58, 60, 70, 71, 72), 1), 28: 2, 74: 2}
 RECRUITS_RUN = {**dict.fromkeys((70, 71, 72, 73, 76), 1), 74: 2}
-LOADED = {(15, 4), (15, 8)}  # source: UpdateMiller - (type, state): with a sack on his shoulder a miller walks
+LOADED = {
+    (15, 4),
+    (15, 8),
+}  # source: UpdateMiller - (type, state): with a sack on his shoulder a miller walks
 # source: UnitState.hpp - the states of a soldier that make a difference here
 MARCH, GATHER, SHIFT, DIG, FILL = 101, 105, 123, 124, 125
-TIRES = {5, 22, 26, 28, 29, 70, 72}  # source: Update<unit> - these walk for a while after a steep climb
+TIRES = {
+    5,
+    22,
+    26,
+    28,
+    29,
+    70,
+    72,
+}  # source: Update<unit> - these walk for a while after a steep climb
 PARTS = 8  # source: processUnitMove 0x00578C40 - a step to the next tile, straight or diagonal, has eight parts
 ENTERS = dict(zip(OFF, (5, 5, 4, 4, 4, 5, 5, 5), strict=True))
 # source: the same with the table at +0x119CC of the unit properties - with which part of a step in each direction the
@@ -167,10 +245,22 @@ CROWDED = 10  # source: 0x00497B80 - the search over free tiles looks at (tiles 
 
 ASSASSIN = 73
 CLIMBS = 400  # source: 0x00498400 - so many steps the game looks for a way over the walls
-HOOK = (70, 92), (160, 124), (256, 156)  # for walls less high than the first number: the ticks until his hook holds
-UP, REPEAT, LIFTS = 3, 20, (*range(1, 10), 17, 18, 19, 20)  # then every 3 ticks a picture, and 13 of 20 lift him by one
+HOOK = (
+    (70, 92),
+    (160, 124),
+    (256, 156),
+)  # for walls less high than the first number: the ticks until his hook holds
+UP, REPEAT, LIFTS = (
+    3,
+    20,
+    (*range(1, 10), 17, 18, 19, 20),
+)  # then every 3 ticks a picture, and 13 of 20 lift him by one
 REACHES = 35  # so far below the top he is there
-START, SLIDES, LANDS = 36, 4, 31  # down: the ticks on top, how far he slides in each, and how low he goes on walking
+START, SLIDES, LANDS = (
+    36,
+    4,
+    31,
+)  # down: the ticks on top, how far he slides in each, and how low he goes on walking
 # source: UpdateAssassin 0x005744D0 with its pictures at 0x00B59870; so it was with 198 of the 201 climbs in SamurAI's
 # recorded matches that were seen from the ground to the top (r27_aufnahmen.py)
 
@@ -245,8 +335,12 @@ class Ways:
     def __init__(self):
         self.tick = None
         self.link = bytearray(CELLS)
-        self.logic = array("I", [BORDER]) * CELLS  # closed like the border of the map where nothing was read yet
-        self.height = bytearray(CELLS)  # one byte a tile in the game too: beyond 255 it starts again at 0
+        self.logic = (
+            array("I", [BORDER]) * CELLS
+        )  # closed like the border of the map where nothing was read yet
+        self.height = bytearray(
+            CELLS
+        )  # one byte a tile in the game too: beyond 255 it starts again at 0
         self.number = array("H", bytes(2 * CELLS))  # the building that stands there ...
         self.kind = bytearray(CELLS)  # ... and its type
         self.stands = {}  # number of a building -> (type, its cells)
@@ -302,13 +396,17 @@ class Ways:
             kind = self.kind[here[number][0]] if number in here else 0
             if kind != old:
                 self._shut(cells)
-            cells = {place for place in (*cells, *here.get(number, ())) if self.number[place] == number}
+            cells = {
+                place for place in (*cells, *here.get(number, ())) if self.number[place] == number
+            }
             if cells:
                 self.stands[number] = kind or old, sorted(cells)
         new = [place for place, was in rim.items() if self._lies(place) != was]
         for x, y in {tile_of(place + off) for place in new for off in OFF}:
             if on_map((x, y)) and not (left <= x <= right and top <= y <= bottom):
-                self._relink(cell((x, y)))  # from there steps lead into the rectangle, or no longer do
+                self._relink(
+                    cell((x, y))
+                )  # from there steps lead into the rectangle, or no longer do
         self._passages(here)
         self._rev += 1
         tick = int(head[1])
@@ -354,7 +452,9 @@ class Ways:
         at = [columns.index(name) for name in ("number", "type", "x", "y", "owner")]
         fire = columns.index("fire") if "fire" in columns else None
         lit = [] if fire is None else [line for line in table["rows"] if line[fire] > 0]
-        self.afire = {line[at[0]] for line in lit}
+        new_afire = {line[at[0]] for line in lit}
+        afire_changed = new_afire != self.afire
+        self.afire = new_afire
         self.burns = bool(self.afire)
         now, changed = {}, set()
         for line in table["rows"]:
@@ -363,23 +463,34 @@ class Ways:
                 now[number] = kind, (x, y), owner
         gone = []
         for number, (kind, cells) in list(self.stands.items()):
-            same = now.get(number, ())[:2] == (kind, tile_of(cells[0]))  # numbers are given out again
+            same = now.get(number, ())[:2] == (
+                kind,
+                tile_of(cells[0]),
+            )  # numbers are given out again
             if not same or len(cells) < TILES.get(kind, 1):
                 gone.append(number)
                 changed.update(self._take_off(number))
         new = [number for number in now if number not in self.stands]
         for number in new:
             kind, corner, owner = now[number]
-            turn = sum(n in self.stands and now[n][::2] == (kind, owner) for n in now) if kind in FARMS else 0
+            turn = (
+                sum(n in self.stands and now[n][::2] == (kind, owner) for n in now)
+                if kind in FARMS
+                else 0
+            )
             changed.update(self._lay(number, kind, corner, turn))
-        for kind, corner, _ in now.values():  # of old ones too: the keep behind a door may have been laid anew
+        for (
+            kind,
+            corner,
+            _,
+        ) in now.values():  # of old ones too: the keep behind a door may have been laid anew
             self._doors(kind, corner)
         new_owner = {number: owner for number, (_, _, owner) in now.items()}
         owner_changed = new_owner != self.owner
         self.owner = new_owner
         for place in {c + off for c in changed for off in AROUND}:
             self._relink(place)
-        if changed or new or gone or owner_changed:
+        if changed or new or gone or owner_changed or afire_changed:
             self._rev += 1
         return new, gone
 
@@ -424,12 +535,16 @@ class Ways:
         the game does: it levels them, too. `turn`: how many farms of this kind its owner has already."""
         side = SIDE.get(kind, 1)
         site = _site(corner, side)
-        ground = [self.height[place] for place in site.values() if not self.logic[place] & WALL] or [0]
+        ground = [
+            self.height[place] for place in site.values() if not self.logic[place] & WALL
+        ] or [0]
         level = ((min(ground) + max(ground)) // 2 + RAISED.get(kind, 0)) & 0xFF
         for spot, place in site.items():
             if kind == STOCKPILE:
                 what = STOCK | WALL | BUILT
-            elif kind in KEEPS or kind == SIEGE_TOWER or (kind in TOWERS and {*spot} - {0, side - 1}):
+            elif (
+                kind in KEEPS or kind == SIEGE_TOWER or (kind in TOWERS and {*spot} - {0, side - 1})
+            ):
                 what = KEEP
             elif kind in GATES:
                 what = WALL
@@ -533,7 +648,9 @@ class Ways:
             steps |= bit
         for slant, one, two in ((1, 0, 2), (7, 0, 6), (3, 4, 2), (5, 4, 6)):
             if ground:  # no squeezing through between two corners
-                closed = shut >> one & 1 and shut >> two & 1 and not (steps >> one | steps >> two) & 1
+                closed = (
+                    shut >> one & 1 and shut >> two & 1 and not (steps >> one | steps >> two) & 1
+                )
             else:
                 closed = (
                     near[one] & (KEEP | WALL)
@@ -561,7 +678,18 @@ class Ways:
 
     # ---- the way
 
-    def way(self, kind, start, goal, group=(), team=None, closed=(), alone=False, state=MARCH, climbs=False):
+    def way(
+        self,
+        kind,
+        start,
+        goal,
+        group=(),
+        team=None,
+        closed=(),
+        alone=False,
+        state=MARCH,
+        climbs=False,
+    ):
         """The way a unit of type `kind` takes from one tile to another, or None: it cannot get there. `start` may be
         the tile the list of units names; is `goal` one, ask for footing(goal, start).
         `group`: the types of the units it is sent with - in a mixed group all keep the pace of the slowest.
@@ -581,14 +709,30 @@ class Ways:
         still, and goes when he is told again (_over)."""
         return self.ways(kind, start, (goal,), group, team, closed, alone, state, climbs)[goal]
 
-    def ways(self, kind, start, goals, group=(), team=None, closed=(), alone=False, state=MARCH, climbs=False):
+    def ways(
+        self,
+        kind,
+        start,
+        goals,
+        group=(),
+        team=None,
+        closed=(),
+        alone=False,
+        state=MARCH,
+        climbs=False,
+    ):
         """{goal: way or None} to several goals; one search does for all of them."""
         climbs = climbs and {kind, *group} == {ASSASSIN}
         found = self._courses(kind, start, goals, team, closed, alone, state, climbs)
         link = self._once_shut(team) if climbs else None
-        return {goal: cells and self._timed(kind, cells, group, state, link) for goal, cells in found.items()}
+        return {
+            goal: cells and self._timed(kind, cells, group, state, link)
+            for goal, cells in found.items()
+        }
 
-    def _courses(self, kind, start, goals, team=None, closed=(), alone=False, state=MARCH, climbs=False):
+    def _courses(
+        self, kind, start, goals, team=None, closed=(), alone=False, state=MARCH, climbs=False
+    ):
         """{goal: the cells of the way to it, or None}."""
         found, closed = dict.fromkeys(goals), [*closed]
         if not on_map(start):
@@ -618,7 +762,9 @@ class Ways:
             afire = self.burns or self.flames
             if (alone or wades or state in (GATHER, FILL) or afire) and kind in SOLDIERS:
                 most = {z: (apart(start, goal) + 4) ** 2 * CROWDED for z, goal in around.items()}
-                met = self._spread(a, around, shut | self.taken | self.flames, most=most, far=CELLS)[1]
+                met = self._spread(
+                    a, around, shut | self.taken | self.flames, most=most, far=CELLS
+                )[1]
             left = around.keys() - met.keys()
             if left and wades:
                 left = self._ashore(a, left)
@@ -726,10 +872,20 @@ class Ways:
                 remaining[z] = goal_list
         if not remaining:
             return found
-        shut = self.taken | self.flames if self.burns or self.flames else ()
         back = _less(self.link, barred) if barred else None
-        _spread, courses = self._spread(a, remaining, shut, link=link, back=back)
-        for z, cells in courses.items():
+        met = {}
+        if self.burns or self.flames:
+            most = {
+                z: (apart(start, goal_list[0]) + 4) ** 2 * CROWDED
+                for z, goal_list in remaining.items()
+            }
+            met = self._spread(
+                a, remaining, self.taken | self.flames, link=link, most=most, far=CELLS, back=back
+            )[1]
+        left = {z: gl for z, gl in remaining.items() if z not in met}
+        if left:
+            met.update(self._spread(a, left, (), link=link, back=back)[1])
+        for z, cells in met.items():
             if cells is not None:
                 found.update(remaining[z])
         return found
@@ -751,7 +907,9 @@ class Ways:
             cells.append(a)
         return cells
 
-    def _spread(self, a, goals=(), shut=(), link=None, most=None, far=LONGEST, back=None, lost=None):
+    def _spread(
+        self, a, goals=(), shut=(), link=None, most=None, far=LONGEST, back=None, lost=None
+    ):
         """Spread out from cell `a` over the map until every goal is met: (the number of each cell, {goal: cells of the
         way to it}). A step costs one, a diagonal one two; a cell keeps the first number it gets, though a later one
         could be lower - that is what makes the game's ways its own. `most`: how many cells may be looked at before
@@ -817,7 +975,15 @@ class Ways:
             if found.keys() != left:
                 left -= found.keys()
                 found.update(
-                    self._evenly(a, left, shut, self.steep(False, link if copied else None), back, CLIMBS, lost)
+                    self._evenly(
+                        a,
+                        left,
+                        shut,
+                        self.steep(False, link if copied else None),
+                        back,
+                        CLIMBS,
+                        lost,
+                    )
                 )
             met.update(found)
             left = {z for z, cells in found.items() if not cells}
@@ -849,7 +1015,13 @@ class Ways:
         src = self.link if link is None else link
         logic, number, rev = self.logic, self.number, self._rev
         kept = self.climbing.get(back)
-        if kept is not None and kept[0] == rev and kept[1] == src and kept[2] == logic and kept[3] == number:
+        if (
+            kept is not None
+            and kept[0] == rev
+            and kept[1] == src
+            and kept[2] == logic
+            and kept[3] == number
+        ):
             return kept[4][:]
         out = src[:]
         if WALL:
@@ -862,7 +1034,9 @@ class Ways:
                         tops.append(pos)
                     pos = find(1, pos + 1)
             else:
-                tops = [place for place, what in enumerate(logic) if what & WALL and not number[place]]
+                tops = [
+                    place for place, what in enumerate(logic) if what & WALL and not number[place]
+                ]
             for top in tops:
                 for d in (0, 2, 4, 6):
                     foot = top + OFF[d]
@@ -912,7 +1086,11 @@ class Ways:
         return what & (KEEP | WALL) and not what & STOCK and self.kind[place] not in GATES
 
     def _tops(self):
-        return {place for place, what in enumerate(self.logic) if what & (KEEP | WALL) and self._up(place)}
+        return {
+            place
+            for place, what in enumerate(self.logic)
+            if what & (KEEP | WALL) and self._up(place)
+        }
 
     def _evenly(self, a, goals, shut, link, back, most=CELLS, lost=None):
         """{goal: cells of the way} by the two searches in which a diagonal step counts no more than a straight one:
@@ -988,7 +1166,9 @@ class Ways:
             for place in todo:
                 if place in near:
                     return True
-                fresh = [place + off for off in CLOCKWISE[self.link[place]] if place + off not in seen]
+                fresh = [
+                    place + off for off in CLOCKWISE[self.link[place]] if place + off not in seen
+                ]
                 seen.update(fresh)
                 todo += fresh
             return False
@@ -1027,7 +1207,8 @@ class Ways:
         through = [
             goal
             for goal, cells in found.items()
-            if cells and any(barred.get(one, 0) >> OFF.index(two - one) & 1 for one, two in _steps(cells))
+            if cells
+            and any(barred.get(one, 0) >> OFF.index(two - one) & 1 for one, two in _steps(cells))
         ]
         if not through:
             return through
@@ -1049,7 +1230,11 @@ class Ways:
         recruit = kind in SOLDIERS and state == GATHER
         if recruit:
             run = RECRUITS_RUN.get(kind, 0)
-        elif kind in SOLDIERS and state not in (MARCH, SHIFT) and (state, kind) not in ((DIG, 71), (FILL, 71)):
+        elif (
+            kind in SOLDIERS
+            and state not in (MARCH, SHIFT)
+            and (state, kind) not in ((DIG, 71), (FILL, 71))
+        ):
             run = 0
         elif (kind, state) in LOADED:
             run = 0
@@ -1057,7 +1242,9 @@ class Ways:
             # source: computeTribePercentages 0x005270F0 - the pace of a mixed group is that of its slowest
             step = max(DELAY.get(other, OTHERS) for other in (kind, *group))
         gait = delay, run, kind in TIRES, step, recruit, climbs
-        enters = [PARTS * i + ENTERS[two - one] for i, (one, two) in enumerate(_steps(cells))] + [PARTS * len(cells)]
+        enters = [PARTS * i + ENTERS[two - one] for i, (one, two) in enumerate(_steps(cells))] + [
+            PARTS * len(cells)
+        ]
         when, tick, part = [0], 0, 0
         for wait, parts in self._moves(cells, *gait):
             tick += wait
@@ -1206,10 +1393,17 @@ class Ways:
         back, step = (STEPS.index((x - one[0], y - one[1])) for x, y in (zero, two))
         right, sides = (back - step) % 8, []
         for side, between in ((-1, 8 - right), (1, right)):
-            turns = sorted(range(1, between), key=lambda turn: abs(2 * turn - between))  # straight across first
+            turns = sorted(
+                range(1, between), key=lambda turn: abs(2 * turn - between)
+            )  # straight across first
             # a diagonal has two staircases; one that begins with a tile of the way does not part it, but within a right
             # angle there is no other
-            lines = [(turn, lean) for turn in turns for lean in (1, -1) if 0 < turn + lean < max(3, between)]
+            lines = [
+                (turn, lean)
+                for turn in turns
+                for lean in (1, -1)
+                if 0 < turn + lean < max(3, between)
+            ]
             found = (_out(link, here, step, side * turn, side * lean, most) for turn, lean in lines)
             sides.append(min(found, key=len, default=[]))
         return [tile_of(place) for place in (*reversed(sides[0]), here, *sides[1])]
@@ -1221,7 +1415,9 @@ class Ways:
         with `detour` only a place counts around which there is no way at most so many tiles longer - there it can be
         barred. `closed` and `how`: what way() was told besides."""
         tiles, best, fewest, others = way.tiles, None, most + 1, []
-        link = self.link if all(self.link[cell(tile)] for tile in tiles) else self._wet()  # wading through a moat
+        link = (
+            self.link if all(self.link[cell(tile)] for tile in tiles) else self._wet()
+        )  # wading through a moat
         link = self.steep() if way.climbs else link  # up a wall he gets anywhere
         for i, three in enumerate(zip(tiles, tiles[1:], tiles[2:], strict=False), 1):
             found = self.across(*three, fewest, link)
@@ -1242,8 +1438,14 @@ class Ways:
             return True
         a, z = max(0, i - NEAR), min(last, i + NEAR)
         start, goal, far = cell(way.tiles[a]), cell(way.tiles[z]), z - a + detour
-        near = self._evenly(start, {goal}, {*map(cell, closed)}, self.link, self.link, far + 1).get(goal)
-        if near and len(near) - 1 <= far and not any(self.logic[place] & (KEEP | WALL) for place in near):
+        near = self._evenly(start, {goal}, {*map(cell, closed)}, self.link, self.link, far + 1).get(
+            goal
+        )
+        if (
+            near
+            and len(near) - 1 <= far
+            and not any(self.logic[place] & (KEEP | WALL) for place in near)
+        ):
             others.append({*way.tiles[:a], *map(tile_of, near), *way.tiles[z:]})
             return True
         other = self.way(way.kind, way.tiles[0], way.tiles[last], closed=closed, **how)
@@ -1266,7 +1468,9 @@ class Ways:
         its own: ask for the few that matter."""
         starts, goals = (places and [*places] for places in (starts, goals))
         moved = [i for i in range(len(trail) - 1) if trail[i][1] != trail[i + 1][1]] or [0]
-        for since in moved if starts is None else moved[:1]:  # while it stands its walk has not begun
+        for since in (
+            moved if starts is None else moved[:1]
+        ):  # while it stands its walk has not begun
             views = trail[since:]
             first, last = views[0][1], views[-1][1]
             sources = [self.footing(first, last, kind)] if starts is None else starts
@@ -1274,7 +1478,9 @@ class Ways:
             found = [
                 walk
                 for start in sources
-                for walk in self._fitting(kind, views, start, aims, goals is None, group, team, beside, state)
+                for walk in self._fitting(
+                    kind, views, start, aims, goals is None, group, team, beside, state
+                )
             ]
             if found:
                 return sorted(found, key=lambda walk: (walk["off"], walk["way"].ticks))
@@ -1287,7 +1493,9 @@ class Ways:
         walks = [*self._courses(kind, start, goals, team, state=state).items()]
         if onward and walks[0][1]:
             goal, straight = walks[0]
-            if self._straight(straight[0], straight[-1]):  # to where it goes the game may not have taken that course
+            if self._straight(
+                straight[0], straight[-1]
+            ):  # to where it goes the game may not have taken that course
                 others = self._spread(straight[0], {straight[-1]})[1].values()
                 walks += [(goal, cells) for cells in others if cells != straight]
         for goal, cells in walks:
@@ -1311,11 +1519,22 @@ class Ways:
         (since, (x0, y0)), (last, (x, y)) = trail[0], trail[-1]
         if last == since:
             return x, y
-        far = ticks / (last - since) / 8  # source: chosen here - eight aims in a line, the farthest first
-        aims = [(round(x + (x - x0) * far * part), round(y + (y - y0) * far * part)) for part in range(8, 0, -1)]
-        aims = [aim for aim in aims if on_map(aim) and (self.link[cell(aim)] or self.logic[cell(aim)] & MOAT)]
+        far = (
+            ticks / (last - since) / 8
+        )  # source: chosen here - eight aims in a line, the farthest first
+        aims = [
+            (round(x + (x - x0) * far * part), round(y + (y - y0) * far * part))
+            for part in range(8, 0, -1)
+        ]
+        aims = [
+            aim
+            for aim in aims
+            if on_map(aim) and (self.link[cell(aim)] or self.logic[cell(aim)] & MOAT)
+        ]
         for way in filter(None, self.ways(kind, (x, y), aims, group, team).values()):
-            return way.tiles[apart(way.tiles[0], way.tiles[-1])]  # the farthest of them that it can reach
+            return way.tiles[
+                apart(way.tiles[0], way.tiles[-1])
+            ]  # the farthest of them that it can reach
         return x, y
 
     # ---- workers
@@ -1352,7 +1571,9 @@ class Ways:
             level = self.height[cell((x, y))]
             sides = [(x + dx, y + dy) for dx, dy in STEPS if self.link[cell((x + dx, y + dy))]]
             sides = [side for side in sides if abs(self.height[cell(side)] - level) <= CLIFF]
-            if sides and reached is None:  # one search: when it meets none of these sides, it has gone everywhere
+            if (
+                sides and reached is None
+            ):  # one search: when it meets none of these sides, it has gone everywhere
                 reached = self._spread(cell(door), set(map(cell, sides)))[0]
             sides = [side for side in sides if reached[cell(side)]]
             if sides:

@@ -1128,7 +1128,9 @@ class Press:
         # place -> {number: the tiles on which he turns on his way out of fire}; her brain puts a new table there at every look
         self.weaves = {}
         self.turned = {}  # number -> (these tiles, how many of them he has been sent to)
-        self.anew = set()  # whom her brain has sent somewhere since then: he goes on at the turn nearest to him
+        self.anew = (
+            set()
+        )  # whom her brain has sent somewhere since then: he goes on at the turn nearest to him
         self.wove = None  # the tick at which it last looked how far they are
         self.astray = {}  # number -> (the tile he stands on instead, for how many looks)
         self.kinds = {}  # number -> what kind of unit he was when it first looked whether he is there
@@ -1147,7 +1149,8 @@ class Press:
         )  # the tick of the last count; for raised and total
         self.epoch = 0  # monotonic match/load epoch; incremented on reset_epoch() or tick rewind
         self._view_sig = None  # (seed, map) last observed by work()
-        self._view_tick = None  # last match tick observed by work()
+        self._view_tick = None  # last match tick observed by work() or published by brain
+        self._view_kept = None  # cumulative seats_kept counter last observed by work()
 
     def _reset_epoch_locked(self):
         """Drop all pending match-scoped orders/state under `self._state` and bump `self.epoch`."""
@@ -1170,6 +1173,7 @@ class Press:
                 self._reset_epoch_locked()
                 self._view_sig = None
                 self._view_tick = None
+                self._view_kept = None
 
     def _sync_view(self, view):
         """Detect match/save-load boundaries in `work()` before emitting any quick-hand command.
@@ -1178,52 +1182,66 @@ class Press:
             return False
         sig = (view.get("seed"), view.get("map"))
         tick = view.get("tick")
-        kept = bool(view.get("seats_kept"))
+        kept = view.get("seats_kept", 0)
         with self._state:
             changed = (
-                self._view_sig is not None
-                and (
-                    sig != self._view_sig
-                    or kept
-                    or (
-                        self._view_tick is not None
-                        and tick is not None
-                        and tick < self._view_tick
-                    )
-                )
+                (self._view_sig is not None and sig != self._view_sig)
+                or (self._view_kept is not None and kept != self._view_kept)
+                or (self._view_tick is not None and tick is not None and tick < self._view_tick)
             )
             if changed:
                 self._reset_epoch_locked()
             self._view_sig = sig
             self._view_tick = tick
+            self._view_kept = kept
         return not changed
 
-    def send_out(self, place, goals):
+    def send_out(self, place, goals, epoch=None, tick=None):
         """Her brain tells who of this place is out for what, at every look anew."""
         with self._state:
+            if epoch is not None and epoch != self.epoch:
+                return False
+            if tick is not None and (self._view_tick is None or tick > self._view_tick):
+                self._view_tick = tick
             self.out[place] = dict(goals)
             self._wake_locked()
+            return True
 
-    def enlist(self, place, levy):
+    def enlist(self, place, levy, epoch=None, tick=None):
         """Her brain tells whom to raise for this place from now on, at every look anew; None: nobody."""
         with self._state:
+            if epoch is not None and epoch != self.epoch:
+                return False
+            if tick is not None and (self._view_tick is None or tick > self._view_tick):
+                self._view_tick = tick
             self.levies[place] = levy
             self._wake_locked()
+            return True
 
-    def stay(self, place, tiles):
+    def stay(self, place, tiles, epoch=None, tick=None):
         """Her brain tells who of this place is to walk to a tile or to wait on it, {number: tile}, at every look anew: they stay
         together."""
         with self.sending:
             with self._state:
+                if epoch is not None and epoch != self.epoch:
+                    return False
+                if tick is not None and (self._view_tick is None or tick > self._view_tick):
+                    self._view_tick = tick
                 self.stays[place] = dict(tiles)
                 self._wake_locked()
+                return True
 
-    def weave(self, place, turns):
+    def weave(self, place, turns, epoch=None, tick=None):
         """Her brain tells who of this place leaves under fire and on which tiles he turns, {number: tiles}, at every look anew."""
         with self.sending:
             with self._state:
+                if epoch is not None and epoch != self.epoch:
+                    return False
+                if tick is not None and (self._view_tick is None or tick > self._view_tick):
+                    self._view_tick = tick
                 self.weaves[place] = {nr: tuple(map(tuple, tiles)) for nr, tiles in turns.items()}
                 self._wake_locked()
+                return True
 
     def let_be(self, place, units):
         """Before her brain gives these of a place other orders: once this has returned, no order of this hand reaches them after those.
@@ -1311,9 +1329,7 @@ class Press:
                 self.heard.clear()
                 self.at_work.clear()
             men = {
-                nr: (place, goal)
-                for place, goals in self.out.items()
-                for nr, goal in goals.items()
+                nr: (place, goal) for place, goals in self.out.items() for nr, goal in goals.items()
             }
             groups = {}
             for nr, goal in self.held.items():
@@ -1434,7 +1450,9 @@ class Press:
             with self._state:
                 go = []
                 for (place, tile), units in back.items():
-                    still = [nr for nr in units if tuple(self.stays.get(place, {}).get(nr, ())) == tile]
+                    still = [
+                        nr for nr in units if tuple(self.stays.get(place, {}).get(nr, ())) == tile
+                    ]
                     if still:
                         order = {"einheiten": still, "lauf": list(tile)}
                         go.append({"player": place, "angriff": order})

@@ -757,6 +757,7 @@ class Player:
         self.blocks, self.farms, self.stone_piles, self.tethers = [], [], [], []
         self._quarry_boxes, self._mine_boxes = [], []
         self._allies = ()
+        self._press_epoch = None
         self.reach = hands.MAP_TILES
         # places for apple farms on her own land beyond that, the nearest first, and the tick at which she asked for them (far_field)
         self.outlying, self.outlying_at = [], None
@@ -1044,6 +1045,7 @@ class Player:
         self.outside = False
         self.outside_tick = None
         self.last = view
+        self._press_epoch = getattr(self.press, "epoch", None)
         self.met[view.get("seed")] = view["tick"]
         if self.leaving:
             self.let_go(view)
@@ -1824,6 +1826,7 @@ class Player:
         the match, her keep lost - all that is for her next look (take)."""
         if not self.due(view):
             return
+        self._press_epoch = getattr(self.press, "epoch", None)
         self.led = view["tick"]
         seen, _trouble = self.look(view)  # when it cannot be had, her next look says so
         if seen is None:
@@ -2241,7 +2244,7 @@ class Player:
             return reckoned[0]
 
         picture["scene"] = scene
-        picture["road"] = self.roads.map
+        picture["road"] = getattr(self.roads, "lay", self.roads.map)
 
         def ground(tiles):
             """For each tile the one where a shooter of hers can stand who walks there from her keep, None when he cannot."""
@@ -2408,9 +2411,15 @@ class Player:
         self.hut_numbers = layout.numbered(listed, self.slot, self.types[growth.HUT])
         in_blocks = [self.types[code] for code in IN_BLOCKS]
         self.shop_sites = {at for kind in in_blocks for at in layout.owned(listed, self.slot, kind)}
-        self.other_doors = layout.doors(listed, set(in_blocks))
+        self.other_doors = layout.doors(listed, set(in_blocks), me=self.slot, allies=self._allies)
         self.far_doors = (
-            layout.doors(listed, {self.types[growth.HUT], self.pile_type, *in_blocks}) or set()
+            layout.doors(
+                listed,
+                {self.types[growth.HUT], self.pile_type, *in_blocks},
+                me=self.slot,
+                allies=self._allies,
+            )
+            or set()
         )
         self.wood_at = layout.fetched_at(listed, self.slot, self.pile_type, works.WOOD)
         if layout.burning(listed, self.slot):
@@ -3737,7 +3746,10 @@ class Player:
         wanted = army.levy(reckoned, fire) if quick else army.recruit(reckoned)
         if wanted is None:
             if quick:
-                quick.enlist(self.slot, None)
+                if hasattr(quick, "epoch"):
+                    quick.enlist(self.slot, None, epoch=self._press_epoch)
+                else:
+                    quick.enlist(self.slot, None)
             return
         kind, number, *leaves, need = wanted
         free = reckoned["strike_peasants"] if need["purpose"] == "strike" else free
@@ -3763,7 +3775,11 @@ class Player:
         if quick:
             price, keeps = army.PRICE[kind], army.GOLD_RESERVE
             told = order, what_for
-            quick.enlist(self.slot, hands.Levy(kind, number, price, *leaves, keeps, raised, told))
+            levy_obj = hands.Levy(kind, number, price, *leaves, keeps, raised, told)
+            if hasattr(quick, "epoch"):
+                quick.enlist(self.slot, levy_obj, epoch=self._press_epoch, tick=tick)
+            else:
+                quick.enlist(self.slot, levy_obj)
             # the peasants it raises now are no workplace's
             self.mustered = max(0, min(number, fire - leaves[0], (gold - keeps) // price))
             return
@@ -3896,17 +3912,21 @@ class Player:
         and at what each of them has been sent. And into the record how many had to hear their order again since her last look."""
         if self.press is None or self.stopped:
             return
-        self.press.send_out(
-            self.slot,
-            {
-                nr: hands.Goal(WHAT[goal[0]], goal[1], goal[2], goal[3], *goal[4:])
-                if len(goal) > 4
-                else hands.Goal(WHAT[goal[0]], goal[1], goal[2], goal[3])
-                for nr, goal in self.council.goals().items()
-            },
-        )
-        self.press.stay(self.slot, self.council.stays())
-        self.press.weave(self.slot, self.council.weaves())
+        goals = {
+            nr: hands.Goal(WHAT[goal[0]], goal[1], goal[2], goal[3], *goal[4:])
+            if len(goal) > 4
+            else hands.Goal(WHAT[goal[0]], goal[1], goal[2], goal[3])
+            for nr, goal in self.council.goals().items()
+        }
+        if hasattr(self.press, "epoch"):
+            epoch = self._press_epoch
+            self.press.send_out(self.slot, goals, epoch=epoch, tick=tick)
+            self.press.stay(self.slot, self.council.stays(), epoch=epoch, tick=tick)
+            self.press.weave(self.slot, self.council.weaves(), epoch=epoch, tick=tick)
+        else:
+            self.press.send_out(self.slot, goals)
+            self.press.stay(self.slot, self.council.stays())
+            self.press.weave(self.slot, self.council.weaves())
         again = self.press.told(self.slot)
         if again:
             units, times = sorted(again), sum(again.values())
@@ -6568,9 +6588,12 @@ class Seats:
                     storms = any(
                         front.storms
                         for other, front in self.fronts.items()
-                        if other == place or (my_team is not None and self._team_of.get(other) == my_team)
+                        if other == place
+                        or (my_team is not None and self._team_of.get(other) == my_team)
                     )
-                    self.next_glance[place] = now + (now - seat_began) * (IN_A_STORM if storms else 1)
+                    self.next_glance[place] = now + (now - seat_began) * (
+                        IN_A_STORM if storms else 1
+                    )
                 if player.stopped:
                     raise hands.NotStamped("place %s" % place)
         finally:
