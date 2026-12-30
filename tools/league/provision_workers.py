@@ -40,11 +40,49 @@ from typing import Any
 from tools.league.verify_install import FAIR_AUSGLEICH_VALUE
 from tools.ucp_series.yaml_codec import dump_yaml, parse_yaml
 
-ROOT_BINARY_EXTENSIONS: frozenset[str] = frozenset({".exe", ".dll"})
-READONLY_ASSET_DIRS: tuple[str, ...] = ("gm", "gfx", "fx", "binks", "maps", "aiv", "aic")
-READONLY_UCP_SUBDIRS: tuple[str, ...] = ("modules", "plugins")
-READONLY_UCP_FILES: tuple[str, ...] = ("code.zip",)
+PRIVATE_ROOT_DIRS: frozenset[str] = frozenset(
+    {"ucp", "userdata", "logs", "saves", "screenshots", "cache", "temp"}
+)
+PRIVATE_ROOT_FILE_NAMES: frozenset[str] = frozenset(
+    {"ucp-config.yml", "ucp3.log", "ucp3-error-log.log"}
+)
+PRIVATE_ROOT_FILE_SUFFIXES: frozenset[str] = frozenset({".log", ".dmp", ".tmp", ".bak"})
 PRIVATE_UCP_SUBDIRS: tuple[str, ...] = ("logs", "cache", "selfaware", "villagestudio")
+PRIVATE_UCP_EXCLUDED_DIRS: frozenset[str] = frozenset(
+    {".cache", "logs", "cache", "selfaware", "villagestudio", "temp"}
+)
+PRIVATE_UCP_EXCLUDED_FILES: frozenset[str] = frozenset(
+    {
+        "ucp-config.yml",
+        "ucp3.log",
+        "ucp3-error-log.log",
+        ".ucp-aob-cache",
+        ".ucp-final-config-cache",
+    }
+)
+# Retained for backward-compatible imports
+ROOT_BINARY_EXTENSIONS: frozenset[str] = frozenset({".exe", ".dll"})
+READONLY_ASSET_DIRS: tuple[str, ...] = (
+    "gm",
+    "gfx",
+    "fx",
+    "binks",
+    "maps",
+    "mapsExtreme",
+    "aiv",
+    "aic",
+    "help",
+    "manual",
+    "soundtrack",
+    "support",
+)
+READONLY_UCP_SUBDIRS: tuple[str, ...] = ("modules", "plugins", "resources")
+READONLY_UCP_FILES: tuple[str, ...] = (
+    "code.zip",
+    "extension-store.yml",
+    "extension-store.yml.sig",
+    "ucp-version.yml",
+)
 
 
 @dataclass(frozen=True)
@@ -371,41 +409,53 @@ def provision_worker(
         for sub in PRIVATE_UCP_SUBDIRS:
             (ucp_dir / sub).mkdir(parents=True, exist_ok=True)
 
-    # Hardlink (copy fallback) every root *.exe and *.dll from base_install into worker_dir
-    linked_names: set[str] = set()
+    # Hardlink (copy fallback) ALL static root files from base_install into worker_dir
+    # (Stronghold Crusader.exe, DLLs, cr.tex, faces.bmp, *.ani, *.cur, configpath.txt, etc.)
+    # while skipping mutable per-worker config/log/dump files.
     if base.is_dir():
         for item in sorted(base.iterdir(), key=lambda p: p.name.lower()):
-            if not item.is_file():
-                continue
-            if item.suffix.lower() in ROOT_BINARY_EXTENSIONS or item.name == exe_name:
+            low = item.name.lower()
+            if item.is_file():
+                if (
+                    low in PRIVATE_ROOT_FILE_NAMES
+                    or low.startswith("ucp-config.")
+                    or item.suffix.lower() in PRIVATE_ROOT_FILE_SUFFIXES
+                ):
+                    continue
                 dest = w_dir / item.name
                 link_readonly_file(dest, item, dry_run=dry_run)
                 linked_files.append((dest, item))
-                linked_names.add(item.name.lower())
+            elif item.is_dir():
+                if low in PRIVATE_ROOT_DIRS:
+                    continue
+                link = w_dir / item.name
+                create_directory_junction(link, item, dry_run=dry_run)
+                junctions.append((link, item))
 
-    # Junction read-only asset folders that exist in base_install (NEVER junctioning ucp/)
-    for folder in READONLY_ASSET_DIRS:
-        target = base / folder
-        if target.is_dir():
-            link = w_dir / folder
-            create_directory_junction(link, target, dry_run=dry_run)
-            junctions.append((link, target))
-
-    # Junction read-only UCP modules & plugins folders inside private worker_dir/ucp/
-    for sub in READONLY_UCP_SUBDIRS:
-        target = base / "ucp" / sub
-        if target.is_dir():
-            link = ucp_dir / sub
-            create_directory_junction(link, target, dry_run=dry_run)
-            junctions.append((link, target))
-
-    # Link read-only UCP runtime archive(s) such as ucp/code.zip when present
-    for fname in READONLY_UCP_FILES:
-        target_file = base / "ucp" / fname
-        if target_file.is_file():
-            link_file = ucp_dir / fname
-            link_readonly_file(link_file, target_file, dry_run=dry_run)
-            linked_files.append((link_file, target_file))
+    # Inside private worker_dir/ucp/: junction static subdirs (modules, plugins, resources)
+    # and hardlink static UCP metadata/archives (code.zip, extension-store.yml, .sig, ucp-version.yml)
+    # while keeping caches (.cache, .ucp-aob-cache, .ucp-final-config-cache), logs, config, and
+    # villagestudio/ 100% private per worker!
+    base_ucp = base / "ucp"
+    if base_ucp.is_dir():
+        for item in sorted(base_ucp.iterdir(), key=lambda p: p.name.lower()):
+            low = item.name.lower()
+            if item.is_dir():
+                if low in PRIVATE_UCP_EXCLUDED_DIRS:
+                    continue
+                link = ucp_dir / item.name
+                create_directory_junction(link, item, dry_run=dry_run)
+                junctions.append((link, item))
+            elif item.is_file():
+                if (
+                    low in PRIVATE_UCP_EXCLUDED_FILES
+                    or low.startswith("ucp-config.")
+                    or item.suffix.lower() in PRIVATE_ROOT_FILE_SUFFIXES
+                ):
+                    continue
+                link_file = ucp_dir / item.name
+                link_readonly_file(link_file, item, dry_run=dry_run)
+                linked_files.append((link_file, item))
 
     # Link read-only bridge Lua scripts (if present) into private worker_dir/ucp/villagestudio/
     base_vs = base / "ucp" / "villagestudio"

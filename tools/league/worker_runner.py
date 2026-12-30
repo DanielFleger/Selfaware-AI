@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import math
 import sys
 import time
@@ -486,11 +487,31 @@ class Tick1AssertionResult:
     observed_gold: Mapping[int, int] = field(default_factory=dict)
 
 
+def derive_logik_saat(seed: int) -> dict[str, int]:
+    """Deterministically map an integer match seed to the 6-field `cmd.saat` table
+    consumed by `bridge/villagestudio/logik.lua:3630` (`karte`, `partie`, `wert1`,
+    `wert2`, `zaehler1`, `zaehler2`)."""
+    digest = hashlib.sha256(f"shc-logik-saat:{int(seed)}".encode()).digest()
+    return {
+        "karte": int.from_bytes(digest[0:4], "little") & 0x7FFFFFFF,
+        "partie": int.from_bytes(digest[4:8], "little") & 0x7FFFFFFF,
+        "wert1": int.from_bytes(digest[8:10], "little") & 0x7FFF,
+        "wert2": int.from_bytes(digest[10:12], "little") & 0x7FFF,
+        "zaehler1": 0,
+        "zaehler2": 0,
+    }
+
+
+def _strip_map_suffix(name: str) -> str:
+    """Strip trailing `.map` so `LaunchSkirmishGame` (0x0044134A) does not append `.map` twice."""
+    cleaned = str(name).strip()
+    if cleaned.lower().endswith(".map"):
+        cleaned = cleaned[:-4]
+    return cleaned
+
+
 def _normalize_map_name(name: str) -> str:
-    norm = str(name).strip().lower()
-    if norm.endswith(".map"):
-        norm = norm[:-4]
-    return norm
+    return _strip_map_suffix(name).lower()
 
 
 def _extract_slot_gold(player_row: Mapping[str, Any]) -> int:
@@ -771,6 +792,8 @@ class ZeroRestartMatchLoop:
         human_teams = resolved_teams[:human_count]
         ai_teams = resolved_teams[human_count:]
         default_ai_id = resolved_ai_ids[0] if resolved_ai_ids else 16
+        engine_map_name = _strip_map_suffix(map_name)
+        saat_payload = derive_logik_saat(int(seed))
 
         # Separate startGold packet so logik.lua executes cmd.startGold cleanly without
         # short-circuiting cmd.eigenesGefecht.
@@ -794,13 +817,14 @@ class ZeroRestartMatchLoop:
         skirmish_cmd: dict[str, Any] = {
             "eigenesGefecht": True,
             "match_id": match_id,
-            "karte": map_name,
+            "karte": engine_map_name,
             "menschen": human_count,
             "gegner": ai_count,
             "ki": default_ai_id,
             "kis": resolved_ai_ids,
             "mensch_teams": human_teams,
             "teams": ai_teams,
+            "saat": saat_payload,
             "ausgleich": FAIR_AUSGLEICH_VALUE,
             "startgueter": 1,
             "fair": True,

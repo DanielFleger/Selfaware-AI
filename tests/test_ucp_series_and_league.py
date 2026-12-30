@@ -526,6 +526,17 @@ def _make_synthetic_install(root: Path, *, balance_mode: str = "ascension") -> N
         )
 
     (root / "ucp-config.yml").write_text(dump_yaml(cfg), encoding="utf-8")
+    # Static game & UCP 3.0.8 boot files required for clean secure-mode startup
+    (root / "cr.tex").write_bytes(b"CR_TEX_TEST_DATA")
+    (root / "faces.bmp").write_bytes(b"BM_TEST_FACES")
+    (root / "arrow.cur").write_bytes(b"CUR")
+    (root / "help").mkdir(parents=True, exist_ok=True)
+    (root / "help" / "readme.txt").write_text("help\n", encoding="utf-8")
+    (root / "mapsExtreme").mkdir(parents=True, exist_ok=True)
+    (root / "ucp" / "resources").mkdir(parents=True, exist_ok=True)
+    (root / "ucp" / "extension-store.yml").write_text("store: test\n", encoding="utf-8")
+    (root / "ucp" / "extension-store.yml.sig").write_text("VALID_STORE_SIG\n", encoding="utf-8")
+    (root / "ucp" / "ucp-version.yml").write_text("version: 3.0.8\n", encoding="utf-8")
 
 
 def test_verify_install_and_dialog_watcher_and_worker_provisioning(tmp_path):
@@ -683,6 +694,27 @@ def test_verify_install_and_dialog_watcher_and_worker_provisioning(tmp_path):
         assert parsed_wcfg["config-full"]["league"]["worker_id"] == layout.worker_id
         w_rep = verify_install(layout.worker_dir, balance_mode="ascension")
         assert w_rep.ok, f"Provisioned worker invalid: {w_rep.errors}"
+        # Opus P0-A: worker has ALL static boot files & asset folders required for secure-mode boot
+        for rel_req in (
+            "cr.tex",
+            "faces.bmp",
+            "arrow.cur",
+            "ucp/code.zip",
+            "ucp/extension-store.yml",
+            "ucp/extension-store.yml.sig",
+            "ucp/ucp-version.yml",
+        ):
+            assert (layout.worker_dir / rel_req).is_file(), f"Worker missing {rel_req}"
+        for rel_dir in ("help", "mapsExtreme", "ucp/resources"):
+            assert (layout.worker_dir / rel_dir).is_dir(), f"Worker missing {rel_dir}"
+
+    # Missing cr.tex or extension-store.yml.sig fails verify_install()
+    (layouts[0].worker_dir / "cr.tex").unlink()
+    rep_no_tex = verify_install(layouts[0].worker_dir, balance_mode="ascension")
+    assert not rep_no_tex.ok and any("cr.tex" in e for e in rep_no_tex.errors)
+    (layouts[0].worker_dir / "ucp" / "extension-store.yml.sig").unlink()
+    rep_no_sig = verify_install(layouts[0].worker_dir, balance_mode="ascension")
+    assert not rep_no_sig.ok and any("extension-store.yml.sig" in e for e in rep_no_sig.errors)
 
     # Verify strict per-worker isolation of ucp/ucp-config.yml and ucp/villagestudio/
     w0_cfg = layouts[0].worker_dir / "ucp" / "ucp-config.yml"
@@ -1562,7 +1594,7 @@ def test_lifecycle_5_conditions_tempo_governor_job_object_and_tick1_loop():
     skirmish_cmd = loop.commands_sent[1]
     assert skirmish_cmd["eigenesGefecht"] is True
     assert "startGold" not in skirmish_cmd
-    assert skirmish_cmd["karte"] == "Green Haven.map"
+    assert skirmish_cmd["karte"] == "Green Haven"
     assert skirmish_cmd["ausgleich"] == FAIR_AUSGLEICH_VALUE
     assert skirmish_cmd["fair"] is True
     assert skirmish_cmd["league"] is True
@@ -1797,9 +1829,10 @@ def test_prepare_match_executes_real_logik_lua_in_lupa_sandbox():
         }
 
     loop = ZeroRestartMatchLoop(_send_to_logik, freeze_learning=True)
+    # Opus P0-B: pass real schedule.py map name WITH `.map` suffix; logik.lua must receive `"Green Haven"` (no `.map.map`!)
     res = loop.prepare_match(
         match_id="lupa_2v2_contract",
-        map_name="Green Haven",
+        map_name="Green Haven.map",
         start_gold=3000,
         seed=20260226,
         balance_mode="ascension",
@@ -1815,11 +1848,172 @@ def test_prepare_match_executes_real_logik_lua_in_lupa_sandbox():
     assert [_read_byte(gruppe_addr + s) for s in (1, 2, 3, 4)] == [1, 1, 2, 2]
     assert [_read_byte(gruppe_addr + s) for s in (5, 6, 7, 8)] == [0xFF, 0xFF, 0xFF, 0xFF]
     assert [_read_int(ai_arr_addr + s * 4) for s in (1, 2, 3, 4)] == [0, 12, 4, 5]
-    assert _read_cstr(kart_name_addr) == "Green Haven"
+    written_map = _read_cstr(kart_name_addr)
+    assert written_map == "Green Haven" and not written_map.lower().endswith(".map")
     assert _read_int(ausgleich_addr) == 3
     called_addrs = [addr for addr, _ in exposed_calls]
     assert 0x00441270 in called_addrs  # starteGefecht
     assert 0x0046B340 in called_addrs  # zeigeMenue(CORE, 14, 0)
+    assert 0x0046A760 in called_addrs  # saat RNG init call (Opus P1-B)
+
+    # Opus P1-B: paired same-seed matches write identical deterministic `saat` memory; different seed differs
+    saat_snapshot_1 = (
+        _read_int(0x01A279C4),
+        _read_small(0x01A279C0),
+        _read_small(0x01A279C2),
+        _read_int(0x01A3160C),
+        _read_int(0x01A31608),
+    )
+    assert any("feste Saat gesetzt" in msg for _, msg in logs)
+    loop.prepare_match(
+        match_id="lupa_2v2_contract_swap",
+        map_name="Green Haven.map",
+        start_gold=3000,
+        seed=20260226,
+        balance_mode="ascension",
+        seats=[1, 2, 3, 4],
+        agents=["eco_boomer", "assassin_raider", "Saladin-Vanilla", "Wolf-Vanilla"],
+        teams=[1, 1, 2, 2],
+    )
+    saat_snapshot_2 = (
+        _read_int(0x01A279C4),
+        _read_small(0x01A279C0),
+        _read_small(0x01A279C2),
+        _read_int(0x01A3160C),
+        _read_int(0x01A31608),
+    )
+    assert saat_snapshot_1 == saat_snapshot_2
+    loop.prepare_match(
+        match_id="lupa_2v2_diff_seed",
+        map_name="Green Haven.map",
+        start_gold=3000,
+        seed=999999,
+        balance_mode="ascension",
+        seats=[1, 2, 3, 4],
+        agents=["assassin_raider", "eco_boomer", "Wolf-Vanilla", "Saladin-Vanilla"],
+        teams=[1, 1, 2, 2],
+    )
+    saat_snapshot_3 = (
+        _read_int(0x01A279C4),
+        _read_small(0x01A279C0),
+        _read_small(0x01A279C2),
+        _read_int(0x01A3160C),
+        _read_int(0x01A31608),
+    )
+    assert saat_snapshot_3 != saat_snapshot_1
+
+    # Opus P1-A: Live Player enforces fairness_profile (strips enemy 67/68 + private gold/goods + warns) & wits_tier cadence
+    from ai import run as ai_run
+    from ai.mind.decision import EngineBridgeConfig
+
+    said: list[str] = []
+    cfg_strict = EngineBridgeConfig(
+        enabled=True,
+        fairness_profile="fair_human_strict",
+        wits_tier="novice",
+        telemetry_enabled=True,
+        balance_auto_probe=True,
+    )
+    table = ai_run.building_table()
+    player = ai_run.Player(
+        send=lambda _cmds: [],
+        table=table,
+        read_file=lambda _name: "",
+        say=said.append,
+        slot=2,
+        engine_config=cfg_strict,
+    )
+    assert player.fairness_gate is not None
+    assert player.wits_cadence_scale == 2.0
+    raw_view = {
+        "view": ai_run.MATCH_VIEW,
+        "tick": 100,
+        "seed": 1,
+        "map": "Green Haven",
+        "buildings": {"2:67": 4, "3:67": 12, "3:68": 6, "3:1": 3},
+        "players": [
+            {"slot": 2, "gold": 1200, "goods": [0] * 24, "tax_level": 3, "team": 1},
+            {
+                "slot": 3,
+                "gold": 9999,
+                "goods": [999] * 24,
+                "tax_level": 7,
+                "popularity": 8500,
+                "pop_food": 800,
+                "fear": -5,
+                "fear_level": -5,
+                "team": 2,
+            },
+        ],
+    }
+    clean_view = player.enforce_fairness_view(raw_view)
+    assert clean_view["buildings"] == {"2:67": 4, "3:1": 3}
+    p3 = [p for p in clean_view["players"] if p["slot"] == 3][0]
+    for hidden_field in (
+        "gold",
+        "goods",
+        "tax_level",
+        "popularity",
+        "pop_food",
+        "fear",
+        "fear_level",
+    ):
+        assert hidden_field not in p3
+    p2 = [p for p in clean_view["players"] if p["slot"] == 2][0]
+    assert p2["gold"] == 1200 and p2["tax_level"] == 3
+    assert any("fair_human_strict" in s for s in said)
+
+    # seen["buildings"] also strips enemy killing pits (67) & pitch ditches (68)
+    clean_seen_b = player.enforce_fairness_buildings(
+        [
+            {"owner": 2, "type": 67, "x": 10, "y": 10},
+            {"owner": 3, "type": 67, "x": 20, "y": 20},
+            {"owner": 3, "type": 68, "x": 21, "y": 20},
+            {"owner": 3, "type": 1, "x": 22, "y": 20},
+        ]
+    )
+    assert [(b["owner"], b["type"]) for b in clean_seen_b] == [(2, 67), (3, 1)]
+
+    # novice wits_tier (2.0x) doubles Player.due() minimum tick gap from 40 -> 80;
+    # grandmaster (0.5x) halves it from 40 -> 20
+    player.slot = 2
+    player.last = {"seed": 1, "map": "Green Haven", "tick": 100}
+    player.led = 100
+    player.home = (200, 200)
+    player.started = True
+    player.stopped = False
+    due_view_140 = {
+        "view": ai_run.MATCH_VIEW,
+        "tick": 140,
+        "seed": 1,
+        "map": "Green Haven",
+        "buildings": {"2:40": 1},
+        "units": {"2:22": 4},
+    }
+    due_view_180 = dict(due_view_140, tick=180)
+    due_view_120 = dict(due_view_140, tick=120)
+    assert player.due(due_view_140) is False
+    assert player.due(due_view_180) is True
+    gm_player = ai_run.Player(
+        send=lambda _cmds: [],
+        table=table,
+        read_file=lambda _name: "",
+        say=lambda _m: None,
+        slot=2,
+        engine_config=EngineBridgeConfig(
+            enabled=True,
+            fairness_profile="fair_vs_shc_ai",
+            wits_tier="grandmaster",
+        ),
+    )
+    gm_player.slot = 2
+    gm_player.last = {"seed": 1, "map": "Green Haven", "tick": 100}
+    gm_player.led = 100
+    gm_player.home = (200, 200)
+    gm_player.started = True
+    gm_player.stopped = False
+    assert gm_player.wits_cadence_scale == 0.5
+    assert gm_player.due(due_view_120) is True
 
     # Verify logik.lua cmd.startGold rejects unfair human!=computer when fair=true
     _write_int(start_gold_human_addr, 3000)

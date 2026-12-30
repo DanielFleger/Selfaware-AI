@@ -48,6 +48,15 @@ DEFAULT_VANILLA_RETRACED_MAPS: tuple[str, ...] = (
     "Dunes of Nicaea.map",
 )
 
+# Static game/UCP3 files required for Stronghold Crusader + UCP 3.0.8 to boot cleanly in secure mode.
+REQUIRED_BOOT_FILES: tuple[str, ...] = (
+    "cr.tex",
+    "ucp/code.zip",
+    "ucp/extension-store.yml",
+    "ucp/extension-store.yml.sig",
+    "ucp/ucp-version.yml",
+)
+
 # Typical Win32 modal crash / error dialog titles & classes that stall unattended workers.
 BLOCKING_DIALOG_CLASSES: frozenset[str] = frozenset({"#32770"})
 BLOCKING_DIALOG_KEYWORDS: tuple[str, ...] = (
@@ -260,6 +269,7 @@ def verify_install(
     require_start_resources: bool = True,
     require_frozen_learning: bool = True,
     require_signed_modules: bool = False,
+    require_boot_files: bool = True,
 ) -> InstallReport:
     """Validate a UCP 3.0.8 worker or base game installation."""
     root = Path(install_dir)
@@ -442,6 +452,12 @@ def verify_install(
         for req_map in required_maps:
             if req_map not in maps_found:
                 errors.append(f"Required Vanilla-Retraced map missing: '{req_map}'")
+
+    # 7. Required static boot files (cr.tex + UCP3 store/sig/code.zip/version metadata)
+    if require_boot_files:
+        for rel_file in REQUIRED_BOOT_FILES:
+            if not (root / rel_file).is_file():
+                errors.append(f"Required boot file missing: '{rel_file}'")
 
     return InstallReport(
         ok=not errors,
