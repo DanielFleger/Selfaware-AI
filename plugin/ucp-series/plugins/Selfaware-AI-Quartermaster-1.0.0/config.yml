@@ -10,25 +10,19 @@ config-sparse:
               contents:
                 suggested-value:
                   name: Quartermaster
-                  root: ucp/plugins/Selfaware-AI-Quartermaster-1.0.0/resources/ai/quartermaster/
-                  active: true
-            portrait:
-              contents:
-                suggested-value:
-                  name: Quartermaster
-                  root: ucp/plugins/Selfaware-AI-Quartermaster-1.0.0/resources/ai/quartermaster/
+                  root: ucp/plugins/Selfaware-AI-Quartermaster-1.0.0/resources/ai/Quartermaster/
                   active: true
             aiv:
               contents:
                 suggested-value:
                   name: Quartermaster
-                  root: ucp/plugins/Selfaware-AI-Quartermaster-1.0.0/resources/ai/quartermaster/
+                  root: ucp/plugins/Selfaware-AI-Quartermaster-1.0.0/resources/ai/Quartermaster/
                   active: true
             startTroops:
               contents:
                 suggested-value:
                   name: Quartermaster
-                  root: ucp/plugins/Selfaware-AI-Quartermaster-1.0.0/resources/ai/quartermaster/
+                  root: ucp/plugins/Selfaware-AI-Quartermaster-1.0.0/resources/ai/Quartermaster/
                   active: true
     selfaware-engine:
       config:
@@ -39,7 +33,7 @@ config-sparse:
                 suggested-value: quartermaster
             packPath:
               contents:
-                suggested-value: ucp/plugins/Selfaware-AI-Quartermaster-1.0.0/resources/ai/quartermaster/ai.json
+                suggested-value: ucp/plugins/Selfaware-AI-Quartermaster-1.0.0/resources/ai/Quartermaster/ai.json
             fairnessProfile:
               contents:
                 suggested-value: fair_human_strict

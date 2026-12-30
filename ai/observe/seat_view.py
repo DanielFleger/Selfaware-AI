@@ -7,7 +7,7 @@ an immutable `SeatView` whose types structurally omit every forbidden field:
 - Foreign gold, goods, taxes, rations, popularity, population, housing (F6)
 - Foreign unit destinations (`walk_x`, `walk_y`, `goes`), `melee_target`, `target`, `state` (F6)
 - Enemy assassins strictly > 20 tiles from all own soldiers/lord and not fighting (F9)
-- Un-triggered enemy killing pits (`BT_KILLINGPIT = 47`) and un-triggered pitch ditches (F6)
+- Un-triggered enemy killing pits (`BT_KILLINGPIT = 67`) and un-triggered pitch ditches (`BT_PITCHDITCH = 68`) (F6/F12)
 - F8 computer-AI rules intel whenever the profile forbids F8 OR the target seat is
   `human` or `samurai` (F8)
 - RNG pointer whenever the profile forbids F10 (F10)
@@ -29,9 +29,9 @@ from ai.observe.fairness import (
     get_fairness_profile,
 )
 
-# Building runtime IDs for hidden traps (OpenSHC BuildingType.hpp).
-BT_KILLING_PIT = 47
-BT_PITCH_DITCH = 51
+# Building runtime IDs for hidden traps (OpenSHC BuildingType.hpp, via ai/facts.py).
+BT_KILLING_PIT = facts.KILLING_PIT
+BT_PITCH_DITCH = facts.PITCH_DITCH
 HIDDEN_TRAP_BUILDING_TYPES: frozenset[int] = frozenset({BT_KILLING_PIT, BT_PITCH_DITCH})
 
 # Unit states corresponding to active combat (matching ai/brain/situation.py FIGHTING).
@@ -131,7 +131,9 @@ class VisibleForeignUnit:
     """Structurally filtered view of a non-owned unit.
 
     Intentionally omits `walk_x`, `walk_y`, `goes`, `melee_target`, `target`,
-    `state`, and non-lord `health` so hidden enemy intent cannot exist in L0.
+    and raw internal `state` so hidden enemy intent cannot exist in L0.
+    Retains visible unit `health` (allowed by docs/FAIRNESS.md: visible health bar)
+    and F12 `lord_health` when enabled by the fairness profile.
     """
 
     nr: int
@@ -140,6 +142,7 @@ class VisibleForeignUnit:
     x: int
     y: int
     is_fighting: bool
+    health: int = 0
     lord_health: int | None = None
 
 
@@ -252,9 +255,12 @@ class SeatView:
             if fu.nr in seen_slots or fu.nr < 0:
                 continue
             seen_slots.add(fu.nr)
-            # Non-lord foreign units intentionally carry health=0 (hidden under F6);
-            # foreign lords carry their F12-visible health when enabled.
-            vis_hp = max(0, fu.lord_health) if fu.lord_health is not None else 0
+            # Visible foreign soldier health is allowed by docs/FAIRNESS.md;
+            # foreign lords carry their F12-visible health when enabled (else 0).
+            if fu.unit_type == facts.LORD:
+                vis_hp = max(0, fu.lord_health) if fu.lord_health is not None else 0
+            else:
+                vis_hp = max(0, fu.health)
             entities.append(
                 Entity(
                     ref=EntityRef(kind="unit", slot=fu.nr, uid=fu.nr),
@@ -491,6 +497,9 @@ def build_seat_view(
             if profile.allow_enemy_lord_health and "health" in u:
                 lord_hp = int(u["health"])
                 foreign_lord_health[owner] = lord_hp
+            vis_unit_hp = max(0, lord_hp) if lord_hp is not None else 0
+        else:
+            vis_unit_hp = max(0, int(u.get("health", facts.HEALTH.get(unit_type, 0))))
         foreign_units_list.append(
             VisibleForeignUnit(
                 nr=int(u["nr"]),
@@ -499,6 +508,7 @@ def build_seat_view(
                 x=pos[0],
                 y=pos[1],
                 is_fighting=_is_unit_fighting(u),
+                health=vis_unit_hp,
                 lord_health=lord_hp,
             )
         )

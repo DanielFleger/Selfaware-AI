@@ -38,6 +38,11 @@ DEFAULT_POSTURE_PRIOR: Mapping[str, float] = MappingProxyType(
     {p: 1.0 / len(POSTURES) for p in POSTURES}
 )
 
+# Canonical continuous-time reference step (in ticks) so belief dynamics are
+# mathematically invariant to polling cadence (e.g. cadence 4 vs cadence 80).
+BELIEF_REF_STEP_TICKS = 40.0
+POSTURE_EVIDENCE_GAIN = 2.5
+
 # Map SHC unit runtime IDs -> canonical 6-role taxonomy.
 UNIT_TO_ROLE: Mapping[int, str] = MappingProxyType(
     {
@@ -154,6 +159,8 @@ class OpponentBelief:
         self.role_prior_strength = max(0.1, float(role_prior_strength))
 
         self._last_tick = 0
+        self._initialized = False
+        self._posture_log_odds: dict[str, float] = {p: 0.0 for p in POSTURES}
         self._posture_probs: dict[str, float] = dict(DEFAULT_POSTURE_PRIOR)
         self._role_counts: dict[str, float] = {r: self.role_prior_strength for r in ROLE_NAMES}
         self._eco_interval = EcoInterval(
@@ -170,6 +177,8 @@ class OpponentBelief:
     def reset(self, load_epoch: int) -> None:
         self.load_epoch = int(load_epoch)
         self._last_tick = 0
+        self._initialized = False
+        self._posture_log_odds = {p: 0.0 for p in POSTURES}
         self._posture_probs = dict(DEFAULT_POSTURE_PRIOR)
         self._role_counts = {r: self.role_prior_strength for r in ROLE_NAMES}
         self._eco_interval = EcoInterval(40.0, 100.0, 180.0, 0.1, 0.0)
@@ -195,27 +204,14 @@ class OpponentBelief:
 
         tick = seat_view.tick
         dt = max(0, tick - self._last_tick)
+        eff_dt = float(dt) if dt > 0 else (BELIEF_REF_STEP_TICKS if not self._initialized else 0.0)
         self._last_tick = tick
+        self._initialized = True
 
         enemy_seat: VisibleForeignSeat | None = seat_view.enemies.get(self.enemy_slot)
         enemy_units: tuple[VisibleForeignUnit, ...] = seat_view.enemy_units_of(self.enemy_slot)
 
-        # 1. Exponential forgetting toward prior + Markov posture drift
-        if dt > 0:
-            decay = math.pow(0.5, dt / self.forget_ticks)
-            uniform = 1.0 / len(POSTURES)
-            for p in POSTURES:
-                decayed = decay * self._posture_probs[p] + (1.0 - decay) * uniform
-                self._posture_probs[p] = (1.0 - self.turn_rate) * decayed + self.turn_rate * uniform
-            # Gently decay role counts toward Dirichlet prior
-            role_decay = math.pow(0.5, dt / (2.0 * self.forget_ticks))
-            for r in ROLE_NAMES:
-                self._role_counts[r] = (
-                    role_decay * self._role_counts[r]
-                    + (1.0 - role_decay) * self.role_prior_strength
-                )
-
-        # 2. Extract strictly L0 visible cues
+        # 1. Extract strictly L0 visible cues
         notes: list[str] = []
         role_obs = {r: 0 for r in ROLE_NAMES}
         field_count = 0
@@ -228,7 +224,6 @@ class OpponentBelief:
             role = UNIT_TO_ROLE.get(u.unit_type)
             if role is not None:
                 role_obs[role] += 1
-                self._role_counts[role] += 1.0
                 if (
                     enemy_keep is not None
                     and _chebyshev((u.x, u.y), enemy_keep) <= facts.THREAT_RADIUS
@@ -242,6 +237,14 @@ class OpponentBelief:
                     ):
                         approaching_count += 1
 
+        # 2. Continuous-time tick-based role EMA (invariant to polling cadence!)
+        if eff_dt > 0.0:
+            role_keep = math.pow(0.5, eff_dt / (2.0 * self.forget_ticks))
+            role_alpha = 1.0 - role_keep
+            for r in ROLE_NAMES:
+                target_count = self.role_prior_strength + float(role_obs[r])
+                self._role_counts[r] = role_keep * self._role_counts[r] + role_alpha * target_count
+
         vis_buildings = enemy_seat.visible_buildings if enemy_seat is not None else {}
         eco_building_count = sum(
             cnt for bt, cnt in vis_buildings.items() if bt in ECO_BUILDING_GOLD_RATE
@@ -254,7 +257,7 @@ class OpponentBelief:
         heavy_count = role_obs["heavy_melee"]
         ranged_count = role_obs["ranged_dps"]
 
-        # 3. Bayesian likelihood update per visible cue
+        # 3. Continuous-time Bayesian log-odds filter (semi-group invariant across cadences!)
         likelihoods: dict[str, float] = {p: 1.0 for p in POSTURES}
         early_match = tick <= 4800
 
@@ -287,8 +290,19 @@ class OpponentBelief:
             likelihoods["raid"] *= 0.6
             notes.append(f"siege={siege_count},heavy={heavy_count}")
 
-        unnorm = {p: self._posture_probs[p] * likelihoods[p] for p in POSTURES}
-        self._posture_probs = _normalize(unnorm, POSTURES)
+        if eff_dt > 0.0:
+            forget_keep = math.pow(0.5, eff_dt / self.forget_ticks)
+            markov_keep = math.pow(1.0 - self.turn_rate, eff_dt / BELIEF_REF_STEP_TICKS)
+            posture_keep = forget_keep * markov_keep
+            posture_alpha = 1.0 - posture_keep
+            for p in POSTURES:
+                target_log_odds = POSTURE_EVIDENCE_GAIN * math.log(max(1e-6, likelihoods[p]))
+                self._posture_log_odds[p] = (
+                    posture_keep * self._posture_log_odds[p] + posture_alpha * target_log_odds
+                )
+            max_lo = max(self._posture_log_odds.values())
+            unnorm = {p: math.exp(self._posture_log_odds[p] - max_lo) for p in POSTURES}
+            self._posture_probs = _normalize(unnorm, POSTURES)
 
         # 4. Interval economy estimate strictly from visible buildings & visible military volume
         base_rate = 30.0  # keep baseline + starting peasants

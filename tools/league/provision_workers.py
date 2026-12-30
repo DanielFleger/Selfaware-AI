@@ -32,6 +32,7 @@ from tools.ucp_series.yaml_codec import dump_yaml, parse_yaml
 
 READONLY_ASSET_DIRS: tuple[str, ...] = ("gm", "gfx", "fx", "binks", "maps", "aiv", "aic")
 READONLY_UCP_SUBDIRS: tuple[str, ...] = ("modules", "plugins")
+READONLY_UCP_FILES: tuple[str, ...] = ("code.zip",)
 PRIVATE_UCP_SUBDIRS: tuple[str, ...] = ("logs", "cache", "selfaware")
 
 
@@ -44,6 +45,7 @@ class WorkerLayout:
     config_path: Path
     junctions: tuple[tuple[Path, Path], ...]
     launch_args: tuple[str, ...]
+    linked_files: tuple[tuple[Path, Path], ...] = ()
 
 
 def complete_ucp3_defaults(
@@ -165,20 +167,35 @@ def complete_ucp3_defaults(
             ]
         )
 
+    section_body = {
+        "league": {
+            "ausgleich": FAIR_AUSGLEICH_VALUE,
+            "freeze_learning": bool(freeze_learning),
+            "balance_mode": balance_mode.lower(),
+        },
+        "modules": modules,
+        "plugins": plugins,
+        "load-order": load_order,
+    }
     return {
         "meta": {"version": "1.0.0"},
         "active": True,
-        "config-sparse": {
-            "league": {
-                "ausgleich": FAIR_AUSGLEICH_VALUE,
-                "freeze_learning": bool(freeze_learning),
-                "balance_mode": balance_mode.lower(),
-            },
-            "modules": modules,
-            "plugins": plugins,
-            "load-order": load_order,
-        },
+        "config-sparse": copy.deepcopy(section_body),
+        "config-full": copy.deepcopy(section_body),
     }
+
+
+def link_readonly_file(link_path: Path, target_path: Path, *, dry_run: bool = False) -> None:
+    """Link a read-only file (`ucp/code.zip`) without duplicating bytes (hardlink -> copy fallback)."""
+    if dry_run:
+        return
+    if link_path.exists() or link_path.is_symlink():
+        link_path.unlink()
+    link_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.link(target_path, link_path)
+    except OSError:
+        shutil.copy2(target_path, link_path)
 
 
 def create_directory_junction(link_path: Path, target_path: Path, *, dry_run: bool = False) -> None:
@@ -231,17 +248,21 @@ def remove_junction_safe(path: Path) -> None:
 def build_launch_args(
     exe_path: Path,
     userdata_dir: Path,
+    config_path: Path | None = None,
     *,
     extra_args: Sequence[str] = (),
 ) -> tuple[str, ...]:
     """Build UCP 3.0.8 multi-instance launch arguments (does NOT spawn any process)."""
-    return (
+    args: list[str] = [
         str(exe_path),
         "--ucp-allow-multiple-instances",
         "--ucp-game-data-path",
         str(userdata_dir),
-        *extra_args,
-    )
+    ]
+    if config_path is not None:
+        args.extend(["--ucp-config-file", str(config_path)])
+    args.extend(extra_args)
+    return tuple(args)
 
 
 def provision_workers(
@@ -268,11 +289,17 @@ def provision_workers(
         if not isinstance(raw_cfg, Mapping):
             raise ValueError("ucp_defaults_config must parse to a YAML mapping")
         base_cfg: dict[str, Any] = copy.deepcopy(dict(raw_cfg))
-        sparse = base_cfg.setdefault("config-sparse", {})
-        league_sec = sparse.setdefault("league", {})
-        league_sec["ausgleich"] = FAIR_AUSGLEICH_VALUE
-        league_sec["freeze_learning"] = bool(freeze_learning)
-        league_sec["balance_mode"] = balance_mode.lower()
+        # Preserve BOTH config-sparse AND config-full so UCP 3.0.8 main.lua boots cleanly!
+        if "config-sparse" not in base_cfg and "config-full" in base_cfg:
+            base_cfg["config-sparse"] = copy.deepcopy(base_cfg["config-full"])
+        if "config-full" not in base_cfg and "config-sparse" in base_cfg:
+            base_cfg["config-full"] = copy.deepcopy(base_cfg["config-sparse"])
+        for sec_key in ("config-sparse", "config-full"):
+            sec = base_cfg.setdefault(sec_key, {})
+            league_sec = sec.setdefault("league", {})
+            league_sec["ausgleich"] = FAIR_AUSGLEICH_VALUE
+            league_sec["freeze_learning"] = bool(freeze_learning)
+            league_sec["balance_mode"] = balance_mode.lower()
     else:
         base_cfg = complete_ucp3_defaults(
             balance_mode=balance_mode,
@@ -288,6 +315,7 @@ def provision_workers(
         userdata_dir = w_dir / "userdata"
         cfg_path = w_dir / "ucp-config.yml"
         junctions: list[tuple[Path, Path]] = []
+        linked_files: list[tuple[Path, Path]] = []
 
         if not dry_run:
             w_dir.mkdir(parents=True, exist_ok=True)
@@ -312,14 +340,23 @@ def provision_workers(
                 create_directory_junction(link, target, dry_run=dry_run)
                 junctions.append((link, target))
 
-        # Write private ucp-config.yml seeded from complete UCP 3.0.8 defaults
+        # Link read-only UCP runtime archive(s) such as ucp/code.zip when present
+        for fname in READONLY_UCP_FILES:
+            target_file = base / "ucp" / fname
+            if target_file.is_file():
+                link_file = ucp_dir / fname
+                link_readonly_file(link_file, target_file, dry_run=dry_run)
+                linked_files.append((link_file, target_file))
+
+        # Write private ucp-config.yml seeded from complete UCP 3.0.8 defaults (both config-sparse & config-full)
         if not dry_run:
             worker_cfg = copy.deepcopy(base_cfg)
-            worker_cfg["config-sparse"]["league"]["worker_id"] = worker_id
+            for sec_key in ("config-sparse", "config-full"):
+                worker_cfg.setdefault(sec_key, {}).setdefault("league", {})["worker_id"] = worker_id
             cfg_path.write_text(dump_yaml(worker_cfg), encoding="utf-8", newline="\n")
 
         exe_path = base / exe_name
-        launch_args = build_launch_args(exe_path, userdata_dir)
+        launch_args = build_launch_args(exe_path, userdata_dir, cfg_path)
         layouts.append(
             WorkerLayout(
                 worker_id=worker_id,
@@ -329,6 +366,7 @@ def provision_workers(
                 config_path=cfg_path,
                 junctions=tuple(junctions),
                 launch_args=launch_args,
+                linked_files=tuple(linked_files),
             )
         )
 
@@ -336,8 +374,11 @@ def provision_workers(
 
 
 def teardown_workers(layouts: Sequence[WorkerLayout]) -> None:
-    """Safely remove worker directories and junctions without touching base assets."""
+    """Safely remove worker directories, file links, and junctions without touching base assets."""
     for layout in layouts:
+        for link_file, _ in layout.linked_files:
+            if link_file.exists() or link_file.is_symlink():
+                link_file.unlink()
         for link_path, _ in layout.junctions:
             remove_junction_safe(link_path)
         if layout.worker_dir.exists():

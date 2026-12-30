@@ -10,25 +10,19 @@ config-sparse:
               contents:
                 suggested-value:
                   name: Sovereign
-                  root: ucp/plugins/Selfaware-AI-Sovereign-1.0.0/resources/ai/sovereign/
-                  active: true
-            portrait:
-              contents:
-                suggested-value:
-                  name: Sovereign
-                  root: ucp/plugins/Selfaware-AI-Sovereign-1.0.0/resources/ai/sovereign/
+                  root: ucp/plugins/Selfaware-AI-Sovereign-1.0.0/resources/ai/Sovereign/
                   active: true
             aiv:
               contents:
                 suggested-value:
                   name: Sovereign
-                  root: ucp/plugins/Selfaware-AI-Sovereign-1.0.0/resources/ai/sovereign/
+                  root: ucp/plugins/Selfaware-AI-Sovereign-1.0.0/resources/ai/Sovereign/
                   active: true
             startTroops:
               contents:
                 suggested-value:
                   name: Sovereign
-                  root: ucp/plugins/Selfaware-AI-Sovereign-1.0.0/resources/ai/sovereign/
+                  root: ucp/plugins/Selfaware-AI-Sovereign-1.0.0/resources/ai/Sovereign/
                   active: true
     selfaware-engine:
       config:
@@ -39,7 +33,7 @@ config-sparse:
                 suggested-value: sovereign
             packPath:
               contents:
-                suggested-value: ucp/plugins/Selfaware-AI-Sovereign-1.0.0/resources/ai/sovereign/ai.json
+                suggested-value: ucp/plugins/Selfaware-AI-Sovereign-1.0.0/resources/ai/Sovereign/ai.json
             fairnessProfile:
               contents:
                 suggested-value: fair_human_strict

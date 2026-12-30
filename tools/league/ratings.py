@@ -24,7 +24,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 # Valid vs non-valid match termination statuses.
-VALID_COMPLETION_STATUSES: frozenset[str] = frozenset({"completed", "draw", "stalemate"})
+# Tick-cap timeouts are scored as draws (0.5) so stalling AIs are never rewarded.
+VALID_COMPLETION_STATUSES: frozenset[str] = frozenset(
+    {"completed", "draw", "stalemate", "tick_cap"}
+)
 TIMEOUT_STATUSES: frozenset[str] = frozenset({"tick_cap", "hang"})
 UNHEALTHY_STATUSES: frozenset[str] = frozenset({"crash", "hang", "invalid"})
 ALL_STATUSES: frozenset[str] = VALID_COMPLETION_STATUSES | TIMEOUT_STATUSES | UNHEALTHY_STATUSES
@@ -32,6 +35,14 @@ ALL_STATUSES: frozenset[str] = VALID_COMPLETION_STATUSES | TIMEOUT_STATUSES | UN
 DEFAULT_ANCHOR_AGENT = "Wolf-Vanilla"
 DEFAULT_ANCHOR_RATING = 1500.0
 DEFAULT_MIN_BALANCE_FLOOR = 0.40
+DEFAULT_PL_L2_REG = 0.02
+
+# Expected matches per complete fairness block by mode (paired corner swaps / Latin square).
+EXPECTED_BLOCK_SIZE: Mapping[str, int] = {
+    "1v1": 2,
+    "2v2": 2,
+    "ffa4": 4,
+}
 
 
 @dataclass(frozen=True)
@@ -68,6 +79,15 @@ class MatchOutcome:
             and len(self.teams) == len(self.ranks)
             and len(self.teams) >= 2
         )
+
+    @property
+    def effective_ranks(self) -> tuple[int, ...]:
+        """Ranks used for skill scoring: tick-cap timeouts are always scored as all-tied draws."""
+        if self.status == "tick_cap":
+            return tuple(1 for _ in self.teams)
+        if self.status in ("draw", "stalemate") and len(set(self.ranks)) == len(self.ranks):
+            return tuple(1 for _ in self.teams)
+        return self.ranks
 
 
 @dataclass(frozen=True)
@@ -289,7 +309,7 @@ class OpenSkillPL:
                     denom = max(1e-12, rank_sum_exp[q])
                     p_iq = exps[i] / denom
                     tie_mult = float(rank_ties[q])
-                    if ranks[q] == ri:
+                    if q == i:
                         omega += (1.0 - p_iq) / tie_mult
                     else:
                         omega += (-p_iq) / tie_mult
@@ -309,7 +329,7 @@ class OpenSkillPL:
     def update_from_outcome(self, outcome: MatchOutcome) -> bool:
         if not outcome.is_scoreable:
             return False
-        self.update(outcome.teams, outcome.ranks)
+        self.update(outcome.teams, outcome.effective_ranks)
         return True
 
 
@@ -353,22 +373,231 @@ def _encode_outcome_stages(
     outcomes: Sequence[MatchOutcome],
     idx_of: Mapping[str, int],
 ) -> dict[tuple[tuple[int, ...], tuple[tuple[int, ...], ...]], float]:
-    """Aggregate outcomes into compact weighted Plackett-Luce `(winner_team, active_pool) -> weight`."""
+    """Aggregate outcomes into compact weighted Plackett-Luce `(winner_team, active_pool) -> weight`.
+
+    Handles decisive placements, draws (as symmetric `0.5` half-wins each), tick-cap timeouts
+    (scored as draws), and partial FFA tie groups cleanly.
+    """
     stage_weights: dict[tuple[tuple[int, ...], tuple[tuple[int, ...], ...]], float] = defaultdict(
         float
     )
     for o in outcomes:
+        ranks = o.effective_ranks
         team_indices = tuple(tuple(idx_of[a] for a in team) for team in o.teams)
-        unique_ranks = sorted(set(o.ranks))
-        for r in unique_ranks[:-1]:
-            tied_winners = [i for i, rk in enumerate(o.ranks) if rk == r]
-            active_pool = tuple(sorted(team_indices[i] for i, rk in enumerate(o.ranks) if rk >= r))
+        unique_ranks = sorted(set(ranks))
+        for r in unique_ranks:
+            tied_winners = [i for i, rk in enumerate(ranks) if rk == r]
+            active_pool = tuple(sorted(team_indices[i] for i, rk in enumerate(ranks) if rk >= r))
             if len(active_pool) <= 1:
                 continue
+            # Include both decisive stages (r < max_rank) and tied groups (including 1v1 draws (1, 1))
             w = 1.0 / float(len(tied_winners))
             for wi in tied_winners:
                 stage_weights[(team_indices[wi], active_pool)] += w
+            # For a 2-way tie strictly ahead of lower-ranked teams (e.g. FFA (1, 2, 2, 4)),
+            # marginalize the second stage so both tied teams also beat the trailing pool.
+            if len(tied_winners) == 2 and len(active_pool) > 2:
+                trailing = tuple(sorted(team_indices[i] for i, rk in enumerate(ranks) if rk > r))
+                for _wi, wj in (
+                    (tied_winners[0], tied_winners[1]),
+                    (tied_winners[1], tied_winners[0]),
+                ):
+                    sub_pool = tuple(sorted((team_indices[wj], *trailing)))
+                    stage_weights[(team_indices[wj], sub_pool)] += 0.5
     return stage_weights
+
+
+def _compile_pl_problem(
+    n: int,
+    stage_items: Sequence[tuple[tuple[int, ...], tuple[tuple[int, ...], ...], float]],
+) -> tuple[
+    list[float],
+    list[tuple[int, int, float]],
+    list[tuple[tuple[tuple[int, ...], ...], float]],
+    bool,
+]:
+    """Pre-aggregate stages into `wins[i]`, unique 1v1 pairs, and general multi-team pools."""
+    wins = [0.0] * n
+    pair_weights: dict[tuple[int, int], float] = defaultdict(float)
+    pool_weights: dict[tuple[tuple[int, ...], ...], float] = defaultdict(float)
+    has_multi_member = False
+
+    for win_team, pool, weight in stage_items:
+        for idx in win_team:
+            wins[idx] += weight
+        if len(pool) == 2 and len(pool[0]) == 1 and len(pool[1]) == 1:
+            a0 = pool[0][0]
+            a1 = pool[1][0]
+            if a0 < a1:
+                pair_weights[(a0, a1)] += weight
+            else:
+                pair_weights[(a1, a0)] += weight
+        else:
+            pool_weights[pool] += weight
+            if not has_multi_member:
+                for t in pool:
+                    if len(t) > 1:
+                        has_multi_member = True
+                        break
+
+    pairs_1v1 = [(a0, a1, w) for (a0, a1), w in pair_weights.items()]
+    general_pools = list(pool_weights.items())
+    return wins, pairs_1v1, general_pools, has_multi_member
+
+
+def _pl_log_posterior(
+    wins: Sequence[float],
+    pairs_1v1: Sequence[tuple[int, int, float]],
+    general_pools: Sequence[tuple[tuple[tuple[int, ...], ...], float]],
+    theta: Sequence[float],
+    l2_reg: float,
+) -> float:
+    exp = math.exp
+    log = math.log
+    ll = 0.0
+    half_l2 = 0.5 * l2_reg
+    for wi, ti in zip(wins, theta, strict=True):
+        ll += wi * ti - half_l2 * ti * ti
+    for a0, a1, weight in pairs_1v1:
+        s0 = theta[a0]
+        s1 = theta[a1]
+        if s0 >= s1:
+            ll -= weight * (s0 + log(1.0 + exp(s1 - s0)))
+        else:
+            ll -= weight * (s1 + log(1.0 + exp(s0 - s1)))
+    for pool, weight in general_pools:
+        scores = [sum(theta[idx] for idx in t) for t in pool]
+        ms = max(scores)
+        ll -= weight * (ms + log(sum(exp(s - ms) for s in scores)))
+    return ll
+
+
+def _mm_pl_step(
+    n: int,
+    wins: Sequence[float],
+    pairs_1v1: Sequence[tuple[int, int, float]],
+    general_pools: Sequence[tuple[tuple[tuple[int, ...], ...], float]],
+    has_multi_member: bool,
+    theta: Sequence[float],
+    l2_reg: float,
+) -> list[float]:
+    """One exact Hunter (2004) Minorization-Maximization step for regularized Plackett-Luce.
+
+    Uses the exact Jensen minorizer for arbitrary team sizes `k = |T|` (1v1, 2v2, 4p FFA),
+    yielding a strictly concave 1D separable update per agent guaranteed to monotonically
+    increase the regularized Plackett-Luce log-posterior with zero overshooting.
+    """
+    exp = math.exp
+    log = math.log
+    c1 = [0.0] * n
+    c_multi: list[dict[int, float]] | None = [{} for _ in range(n)] if has_multi_member else None
+
+    for a0, a1, weight in pairs_1v1:
+        diff = theta[a0] - theta[a1]
+        if diff >= 0.0:
+            p0 = 1.0 / (1.0 + exp(-diff))
+        else:
+            z = exp(diff)
+            p0 = z / (1.0 + z)
+        wp0 = weight * p0
+        c1[a0] += wp0
+        c1[a1] += weight - wp0
+
+    for pool, weight in general_pools:
+        scores = [sum(theta[idx] for idx in t) for t in pool]
+        ms = max(scores)
+        exps = [exp(s - ms) for s in scores]
+        inv_denom = weight / sum(exps)
+        for t, e in zip(pool, exps, strict=True):
+            wp = e * inv_denom
+            kt = len(t)
+            if kt == 1:
+                c1[t[0]] += wp
+            else:
+                assert c_multi is not None
+                for idx in t:
+                    bucket = c_multi[idx]
+                    bucket[kt] = bucket.get(kt, 0.0) + wp
+
+    new_theta = [0.0] * n
+    for i in range(n):
+        ti = theta[i]
+        wi = wins[i]
+        a1 = c1[i]
+        extra = c_multi[i] if c_multi is not None else None
+
+        if not extra:
+            if a1 <= 0.0:
+                new_theta[i] = 0.0
+                continue
+            if l2_reg <= 0.0:
+                new_theta[i] = ti + (log(wi / a1) if wi > 0.0 else 0.0)
+                continue
+            # Fast exact 1D Newton for g(d) = wi - a1 * exp(d) - l2_reg * (ti + d) = 0
+            lo = -25.0
+            hi = 25.0
+            # Smart warm start near unregularized Hunter ratio
+            if wi > 0.0:
+                d = log(wi / a1)
+                if d < -10.0:
+                    d = -10.0
+                elif d > 10.0:
+                    d = 10.0
+            else:
+                d = 0.0
+            for _ in range(16):
+                ae = a1 * exp(d)
+                val = wi - ae - l2_reg * (ti + d)
+                if val > 0.0:
+                    if d > lo:
+                        lo = d
+                else:
+                    if d < hi:
+                        hi = d
+                if abs(val) < 1e-12:
+                    break
+                deriv = -ae - l2_reg
+                cand = d - val / deriv
+                if cand <= lo or cand >= hi:
+                    cand = 0.5 * (lo + hi)
+                if abs(cand - d) < 1e-12:
+                    d = cand
+                    break
+                d = cand
+            new_theta[i] = ti + d
+        else:
+            # General multi-team-size separable root: wi - a1*exp(d) - sum_{k>1} ak*exp(k*d) - l2*(ti+d) = 0
+            lo = -25.0
+            hi = 25.0
+            d = 0.0
+            for _ in range(24):
+                val = wi - l2_reg * (ti + d)
+                deriv = -l2_reg
+                if a1 > 0.0:
+                    ae1 = a1 * exp(max(-40.0, min(40.0, d)))
+                    val -= ae1
+                    deriv -= ae1
+                for k, ak in extra.items():
+                    ek = ak * exp(max(-40.0, min(40.0, k * d)))
+                    val -= ek
+                    deriv -= k * ek
+                if val > 0.0:
+                    if d > lo:
+                        lo = d
+                else:
+                    if d < hi:
+                        hi = d
+                if abs(val) < 1e-12:
+                    break
+                cand = d - val / deriv if abs(deriv) > 1e-18 else 0.5 * (lo + hi)
+                if cand <= lo or cand >= hi:
+                    cand = 0.5 * (lo + hi)
+                if abs(cand - d) < 1e-12:
+                    d = cand
+                    break
+                d = cand
+            new_theta[i] = ti + d
+    return new_theta
 
 
 def _solve_pl_theta(
@@ -376,72 +605,68 @@ def _solve_pl_theta(
     stage_items: Sequence[tuple[tuple[int, ...], tuple[tuple[int, ...], ...], float]],
     *,
     init_theta: Sequence[float] | None = None,
-    l2_reg: float = 1e-3,
+    l2_reg: float = DEFAULT_PL_L2_REG,
     max_iter: int = 300,
-    tol: float = 1e-7,
+    tol: float = 1e-9,
 ) -> list[float]:
+    """Exact Hunter (2004) MM solver with monotone SQUAREM acceleration."""
     theta = list(init_theta) if init_theta is not None else [0.0] * n
-    if not stage_items:
+    if not stage_items or max_iter <= 0:
         return theta
 
-    exp = math.exp
+    wins, pairs_1v1, general_pools, has_multi = _compile_pl_problem(n, stage_items)
+
     for _ in range(max_iter):
-        grad = [-l2_reg * theta[i] for i in range(n)]
-        hess = [l2_reg for _ in range(n)]
-
-        for win_team, pool, weight in stage_items:
-            if len(pool) == 2 and len(pool[0]) == 1 and len(pool[1]) == 1:
-                # Fast-path for 1v1 Bradley-Terry stages
-                a0 = pool[0][0]
-                a1 = pool[1][0]
-                diff = theta[a0] - theta[a1]
-                if diff >= 0.0:
-                    z = exp(-diff)
-                    p0 = 1.0 / (1.0 + z)
-                else:
-                    z = exp(diff)
-                    p0 = z / (1.0 + z)
-                p1 = 1.0 - p0
-                w_var = weight * p0 * p1
-                grad[win_team[0]] += weight
-                grad[a0] -= weight * p0
-                grad[a1] -= weight * p1
-                hess[a0] += w_var
-                hess[a1] += w_var
-            else:
-                team_scores = [sum(theta[idx] for idx in t) for t in pool]
-                max_s = max(team_scores)
-                exps = [exp(s - max_s) for s in team_scores]
-                denom = sum(exps)
-                for idx in win_team:
-                    grad[idx] += weight
-                for t, e in zip(pool, exps, strict=True):
-                    p = e / denom
-                    wp = weight * p
-                    w_var = wp * (1.0 - p)
-                    for idx in t:
-                        grad[idx] -= wp
-                        hess[idx] += w_var
-
-        max_step = 0.0
-        for i in range(n):
-            step = grad[i] / max(1e-6, hess[i])
-            if step > 1.5:
-                step = 1.5
-            elif step < -1.5:
-                step = -1.5
-            theta[i] += step
-            abs_step = abs(step)
-            if abs_step > max_step:
-                max_step = abs_step
-
-        mean_t = sum(theta) / n
-        for i in range(n):
-            theta[i] -= mean_t
-
-        if max_step < tol:
+        th1 = _mm_pl_step(n, wins, pairs_1v1, general_pools, has_multi, theta, l2_reg)
+        if tol > 0.0 and max(abs(th1[i] - theta[i]) for i in range(n)) < tol:
+            theta = th1
             break
+        th2 = _mm_pl_step(n, wins, pairs_1v1, general_pools, has_multi, th1, l2_reg)
+        if tol > 0.0 and max(abs(th2[i] - th1[i]) for i in range(n)) < tol:
+            theta = th2
+            break
+        r = [th1[i] - theta[i] for i in range(n)]
+        v = [(th2[i] - th1[i]) - r[i] for i in range(n)]
+        r_norm2 = sum(x * x for x in r)
+        v_norm2 = sum(x * x for x in v)
+        if v_norm2 > 1e-24 and r_norm2 > 1e-24:
+            alpha = -math.sqrt(r_norm2 / v_norm2)
+            if alpha > -1.0:
+                alpha = -1.0
+            cand = [theta[i] - 2.0 * alpha * r[i] + alpha * alpha * v[i] for i in range(n)]
+            cand = _mm_pl_step(n, wins, pairs_1v1, general_pools, has_multi, cand, l2_reg)
+            if (
+                _pl_log_posterior(wins, pairs_1v1, general_pools, cand, l2_reg)
+                >= _pl_log_posterior(wins, pairs_1v1, general_pools, th2, l2_reg) - 1e-12
+            ):
+                theta = cand
+                if tol > 0.0 and max(abs(theta[i] - th2[i]) for i in range(n)) < tol:
+                    break
+                continue
+        theta = th2
     return theta
+
+
+def _pl_fisher_diag(
+    n: int,
+    stage_items: Sequence[tuple[tuple[int, ...], tuple[tuple[int, ...], ...], float]],
+    theta: Sequence[float],
+    l2_reg: float,
+) -> list[float]:
+    """Diagonal Fisher information of the regularized Plackett-Luce log-posterior at `theta`."""
+    exp = math.exp
+    info = [max(1e-6, float(l2_reg)) for _ in range(n)]
+    for _win_team, pool, weight in stage_items:
+        scores = [sum(theta[idx] for idx in t) for t in pool]
+        ms = max(scores)
+        exps = [exp(s - ms) for s in scores]
+        denom = sum(exps)
+        for t, e in zip(pool, exps, strict=True):
+            p = e / denom
+            w_var = weight * p * (1.0 - p)
+            for idx in t:
+                info[idx] += w_var
+    return info
 
 
 def fit_mle_plackett_luce(
@@ -450,16 +675,16 @@ def fit_mle_plackett_luce(
     anchor_agent: str = DEFAULT_ANCHOR_AGENT,
     anchor_rating: float = DEFAULT_ANCHOR_RATING,
     scale: float = 400.0,
-    l2_reg: float = 1e-3,
+    l2_reg: float = DEFAULT_PL_L2_REG,
     max_iter: int = 300,
-    tol: float = 1e-7,
+    tol: float = 1e-9,
     mode_filter: str | None = None,
 ) -> dict[str, float]:
     """Fit exact offline MLE Plackett-Luce ratings anchored at `anchor_agent = 1500.0`.
 
-    Supports 1v1, 2v2 (team log-strength sum `theta_team = sum(theta_i)`), and
-    4p FFA ordered rankings with arbitrary ties via damped diagonal Newton
-    maximization of the strictly concave regularized Plackett-Luce log-likelihood.
+    Supports 1v1, 2v2 (team log-strength sum `theta_team = sum(theta_i)`), 4p FFA
+    ordered rankings, draws (symmetric half-wins), and tick-cap timeouts via exact
+    Hunter (2004) Minorization-Maximization (MM) with tiny L2 prior regularization.
     """
     valid = [
         o for o in outcomes if o.is_scoreable and (mode_filter is None or o.mode == mode_filter)
@@ -495,6 +720,41 @@ class RatingCI:
     n_blocks: int
 
 
+def _filter_complete_blocks(
+    outcomes: Sequence[MatchOutcome],
+    *,
+    mode_filter: str | None = None,
+    require_complete_blocks: bool = True,
+) -> tuple[dict[str, list[MatchOutcome]], int]:
+    """Group outcomes by `block_id` and exclude incomplete/tainted swap blocks.
+
+    Any block containing a crash, hang, or invalid match is strictly excluded (both the
+    unhealthy match AND its surviving corner-swap partners). When `require_complete_blocks`
+    is True, blocks with fewer matches than the mode's paired swap / Latin square size are
+    also excluded.
+    """
+    raw_by_block: dict[str, list[MatchOutcome]] = defaultdict(list)
+    for o in outcomes:
+        if mode_filter is not None and o.mode != mode_filter:
+            continue
+        raw_by_block[o.block_id].append(o)
+
+    complete: dict[str, list[MatchOutcome]] = {}
+    excluded = 0
+    for bid, items in raw_by_block.items():
+        if not all(o.is_scoreable for o in items):
+            excluded += 1
+            continue
+        if require_complete_blocks:
+            mode = items[0].mode
+            expected = EXPECTED_BLOCK_SIZE.get(mode, 2)
+            if len(items) < expected:
+                excluded += 1
+                continue
+        complete[bid] = items
+    return complete, excluded
+
+
 def paired_block_bootstrap_ci(
     outcomes: Sequence[MatchOutcome],
     *,
@@ -503,29 +763,36 @@ def paired_block_bootstrap_ci(
     anchor_agent: str = DEFAULT_ANCHOR_AGENT,
     anchor_rating: float = DEFAULT_ANCHOR_RATING,
     scale: float = 400.0,
-    l2_reg: float = 1e-3,
+    l2_reg: float = DEFAULT_PL_L2_REG,
     mode_filter: str | None = None,
+    require_complete_blocks: bool = True,
 ) -> dict[str, RatingCI]:
-    """Paired-block bootstrap 95% CIs resampling WHOLE `block_id`s (NEVER single matches!).
+    """Paired-block bootstrap 95% CIs resampling WHOLE complete `block_id`s.
 
+    Excludes incomplete/crashed swap blocks so corner asymmetry never biases CIs.
     Pre-aggregates per-block stages and warm-starts each resample from the full-sample
-    MLE `theta` so 1,000 exact resamples complete in milliseconds.
+    Hunter MM `theta`. Applies a Laplace Fisher-information floor if a non-anchor agent
+    has a degenerate unanimous record (e.g. 4-0) so CIs never collapse to zero width.
     """
-    valid = [
-        o for o in outcomes if o.is_scoreable and (mode_filter is None or o.mode == mode_filter)
-    ]
-    if not valid:
+    by_block, _excluded = _filter_complete_blocks(
+        outcomes,
+        mode_filter=mode_filter,
+        require_complete_blocks=require_complete_blocks,
+    )
+    if not by_block:
         return {}
 
+    valid = [o for bid in sorted(by_block) for o in by_block[bid]]
     agents = sorted({a for o in valid for team in o.teams for a in team})
     idx_of = {a: i for i, a in enumerate(agents)}
     n = len(agents)
     anchor_idx = idx_of.get(anchor_agent)
 
-    # Full-sample exact MLE point estimate
+    # Full-sample exact Hunter MM point estimate
     full_agg = _encode_outcome_stages(valid, idx_of)
     full_items = [(k[0], k[1], w) for k, w in full_agg.items()]
-    point_theta = _solve_pl_theta(n, full_items, l2_reg=l2_reg, max_iter=300, tol=1e-7)
+    point_theta = _solve_pl_theta(n, full_items, l2_reg=l2_reg, max_iter=300, tol=1e-9)
+    fisher_diag = _pl_fisher_diag(n, full_items, point_theta, l2_reg)
     anchor_point_theta = (
         point_theta[anchor_idx] if anchor_idx is not None else (sum(point_theta) / n)
     )
@@ -536,10 +803,7 @@ def paired_block_bootstrap_ci(
         for agent in agents
     }
 
-    # Pre-encode every whole block ONCE (paired swaps / 4-match Latin squares stay intact)
-    by_block: dict[str, list[MatchOutcome]] = defaultdict(list)
-    for o in valid:
-        by_block[o.block_id].append(o)
+    # Pre-encode every whole complete block ONCE (paired swaps / 4-match Latin squares stay intact)
     block_stages: list[list[tuple[tuple[int, ...], tuple[tuple[int, ...], ...], float]]] = []
     for bid in sorted(by_block):
         b_agg = _encode_outcome_stages(by_block[bid], idx_of)
@@ -554,7 +818,6 @@ def paired_block_bootstrap_ci(
     samples: list[list[float]] = [[] for _ in range(n)]
 
     for _ in range(n_resamples):
-        # Resample whole blocks with replacement via multinomial block counts
         block_counts = [0] * num_blocks
         for _b in range(num_blocks):
             block_counts[rng.randrange(num_blocks)] += 1
@@ -571,7 +834,7 @@ def paired_block_bootstrap_ci(
 
         boot_items = [(k[0], k[1], w) for k, w in boot_agg.items()]
         b_theta = _solve_pl_theta(
-            n, boot_items, init_theta=point_theta, l2_reg=l2_reg, max_iter=60, tol=1e-5
+            n, boot_items, init_theta=point_theta, l2_reg=l2_reg, max_iter=60, tol=1e-4
         )
         a_theta = b_theta[anchor_idx] if anchor_idx is not None else (sum(b_theta) / n)
         for i in range(n):
@@ -582,12 +845,54 @@ def paired_block_bootstrap_ci(
         vals = sorted(samples[i] or [point[agent]])
         lo_idx = max(0, int(math.floor(0.025 * (len(vals) - 1))))
         hi_idx = min(len(vals) - 1, int(math.ceil(0.975 * (len(vals) - 1))))
+        ci_lo = vals[lo_idx]
+        ci_hi = vals[hi_idx]
+        # Guard against degenerate 0-width CIs on unanimous small records (e.g. 4-0)
+        if i != anchor_idx and (ci_hi - ci_lo) < 1e-6:
+            se_theta = 1.0 / math.sqrt(max(1e-4, fisher_diag[i]))
+            half_width = min(400.0, 1.96 * elo_factor * se_theta)
+            ci_lo = point[agent] - half_width
+            ci_hi = point[agent] + half_width
         out[agent] = RatingCI(
             agent_id=agent,
             point_elo=point[agent],
-            ci_low_95=round(vals[lo_idx], 2),
-            ci_high_95=round(vals[hi_idx], 2),
+            ci_low_95=round(ci_lo, 2),
+            ci_high_95=round(ci_hi, 2),
             n_resamples=n_resamples,
             n_blocks=num_blocks,
         )
     return out
+
+
+def fit_mode_separated_mle_cis(
+    outcomes: Sequence[MatchOutcome],
+    *,
+    n_resamples: int = 1000,
+    seed: int = 20260226,
+    anchor_agent: str = DEFAULT_ANCHOR_AGENT,
+    anchor_rating: float = DEFAULT_ANCHOR_RATING,
+    scale: float = 400.0,
+    l2_reg: float = DEFAULT_PL_L2_REG,
+    require_complete_blocks: bool = True,
+) -> dict[str, dict[str, RatingCI]]:
+    """Compute unified (`overall`) AND per-mode (`1v1`, `2v2`, `ffa4`) MLE Elo + 95% CIs."""
+    modes: tuple[tuple[str, str | None, int], ...] = (
+        ("overall", None, 0),
+        ("1v1", "1v1", 11),
+        ("2v2", "2v2", 22),
+        ("ffa4", "ffa4", 33),
+    )
+    return {
+        label: paired_block_bootstrap_ci(
+            outcomes,
+            n_resamples=n_resamples,
+            seed=seed + offset,
+            anchor_agent=anchor_agent,
+            anchor_rating=anchor_rating,
+            scale=scale,
+            l2_reg=l2_reg,
+            mode_filter=m_filter,
+            require_complete_blocks=require_complete_blocks,
+        )
+        for label, m_filter, offset in modes
+    }

@@ -26,7 +26,7 @@ from ai.mind.profile import (
 from ai.mind.store import ConceptStore, Provenance
 from ai.mind.wits import WITS_PROFILES, WITS_TIER_ORDER, get_wits_profile
 from ai.observe.fairness import FAIRNESS_PROFILES, get_fairness_profile
-from ai.observe.seat_view import BT_KILLING_PIT, BT_PITCH_DITCH, build_seat_view
+from ai.observe.seat_view import build_seat_view
 from selfaware.execution.ledger import ActionLedger
 
 SCHEMA_PATH = Path("S:/Projects/UCP/OpenSHC-Tools-AI/schemas/ai-pack.v2.schema.json")
@@ -58,8 +58,13 @@ def _make_raw_match(
     visible_assassins: int = 0,
     fighting_far_assassins: int = 0,
     enemy_seat_kind: str = "shc_ai",
+    enemy_soldier_hp: int = 500,
     enemy_units_extra: list[dict[str, Any]] | None = None,
+    own_units_extra: list[dict[str, Any]] | None = None,
+    ally_units_extra: list[dict[str, Any]] | None = None,
     enemy_buildings_extra: dict[int, int] | None = None,
+    own_buildings_extra: dict[int, int] | None = None,
+    ally_buildings_extra: dict[int, int] | None = None,
     raw_hazards: list[dict[str, Any]] | None = None,
     include_ally: bool = True,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], dict[int, tuple[int, int]]]:
@@ -119,14 +124,21 @@ def _make_raw_match(
             }
         )
 
+    # Include literal OpenSHC BT_KILLINGPIT = 67 and BT_PITCHDITCH = 68 hidden traps!
     buildings: dict[str, int] = {
         "1:8": 1,
         "1:12": 2,
         "1:26": 1,
         "3:8": 1,
-        f"3:{BT_KILLING_PIT}": 12 if enemy_gold > 1000 else 0,
-        f"3:{BT_PITCH_DITCH}": 8 if enemy_gold > 1000 else 0,
+        "3:67": 12 if enemy_gold > 1000 else 0,
+        "3:68": 12 if enemy_gold > 1000 else 0,
     }
+    if own_buildings_extra:
+        for bt, cnt in own_buildings_extra.items():
+            buildings[f"1:{bt}"] = cnt
+    if ally_buildings_extra:
+        for bt, cnt in ally_buildings_extra.items():
+            buildings[f"2:{bt}"] = cnt
     if enemy_buildings_extra:
         for bt, cnt in enemy_buildings_extra.items():
             buildings[f"3:{bt}"] = cnt
@@ -157,7 +169,7 @@ def _make_raw_match(
             "type": facts.ARAB_SWORDSMAN,
             "x": 122,
             "y": 105,
-            "health": 9999 if enemy_gold > 1000 else 500,
+            "health": enemy_soldier_hp,
             "walk_x": enemy_walk_target[0],
             "walk_y": enemy_walk_target[1],
             "melee_target": enemy_melee_target,
@@ -169,6 +181,7 @@ def _make_raw_match(
             "type": facts.ARAB_SWORDSMAN,
             "x": 126,
             "y": 108,
+            "health": enemy_soldier_hp,
             "walk_x": enemy_walk_target[0],
             "walk_y": enemy_walk_target[1],
             "melee_target": enemy_melee_target,
@@ -178,6 +191,10 @@ def _make_raw_match(
         raw_units.append(
             {"nr": 5, "owner": 2, "type": facts.LORD, "x": 140, "y": 120, "health": 150000}
         )
+    if own_units_extra:
+        raw_units.extend(own_units_extra)
+    if ally_units_extra:
+        raw_units.extend(ally_units_extra)
 
     for i in range(hidden_assassins):
         raw_units.append(
@@ -224,38 +241,55 @@ def _make_raw_match(
     return raw_view, raw_units, keeps
 
 
-def _sensitivity_fixtures() -> list[tuple[str, Any, DecisionContext, int]]:
-    """Deterministic multi-regime SeatView + DecisionContext fixtures exercising every gate."""
-    fixtures: list[tuple[str, Any, DecisionContext, int]] = []
+def _sensitivity_fixtures() -> list[tuple[str, dict[str, Any], DecisionContext, int]]:
+    """Deterministic multi-regime raw match + DecisionContext fixtures exercising every gate.
 
-    # 1. Opening tick (stockpile relocation, fletcher retool, payback/horizon, reserves)
+    Raw match specs are compiled through `build_seat_view(..., fairness=pack.fairness_profile)`
+    so `fairness_profile` genuinely alters L0 visibility (F8/F10) and real downstream decisions.
+    """
+    fixtures: list[tuple[str, dict[str, Any], DecisionContext, int]] = []
+
+    # 1. Opening tick (stockpile relocation, fletcher retool, payback/horizon, reserves, risk_quantile, target_phase)
+    own_army_1 = [
+        {"nr": 40 + i, "owner": 1, "type": facts.SWORDSMAN, "x": 106 + i, "y": 100, "health": 360}
+        for i in range(4)
+    ]
     rv1, ru1, kp1 = _make_raw_match(
-        tick=200, gold=520, wood=40, food=50, popularity=7200, idle_peasants=18
-    )
-    sv1 = build_seat_view(
-        rv1, ru1, kp1, 1, fairness="fair_vs_shc_ai", raw_computer_intel={3: {"next_wave": 16}}
+        tick=200,
+        gold=520,
+        wood=40,
+        food=50,
+        popularity=7200,
+        idle_peasants=18,
+        own_units_extra=own_army_1,
     )
     fixtures.append(
         (
             "opening_eco",
-            sv1,
+            {
+                "raw_view": rv1,
+                "raw_units": ru1,
+                "keeps": kp1,
+                "raw_computer_intel": {3: {"next_wave": 16}},
+                "raw_rng_pointer": 44444,
+            },
             DecisionContext(
                 stockpile_move_gain_gold=35.0,
                 candidate_eco_payback_months=12.0,
                 monthly_wood_burn=30.0,
-                fletcher_count=2,
                 castle_perimeter_tiles=180,
                 current_castle_phase="PROTECT_VITALS",
                 granary_exposed=True,
-                estimated_battle_win_prob=0.58,
-                battle_uncertainty=0.35,
+                moat_base_roi=0.20,
+                tower_base_value=0.20,
+                wall_base_value=0.62,
                 open_front_targets=4,
             ),
             0,
         )
     )
 
-    # 2. Mid-game combat & counter-adaptation + lord sortie + F8/F10 check
+    # 2. Mid-game combat & counter-adaptation + lord sortie + F8/F10 risk boundary
     heavy_enemies = [
         {
             "nr": 800 + i,
@@ -263,7 +297,13 @@ def _sensitivity_fixtures() -> list[tuple[str, Any, DecisionContext, int]]:
             "type": facts.CATAPULT if i < 3 else facts.SWORDSMAN,
             "x": 115 + i,
             "y": 102,
+            "health": 260,
+            "state": 106,  # actively fighting -> triggers L0 combat state!
         }
+        for i in range(6)
+    ]
+    own_army_2 = [
+        {"nr": 50 + i, "owner": 1, "type": facts.SWORDSMAN, "x": 110 + i, "y": 102, "health": 460}
         for i in range(6)
     ]
     rv2, ru2, kp2 = _make_raw_match(
@@ -274,40 +314,61 @@ def _sensitivity_fixtures() -> list[tuple[str, Any, DecisionContext, int]]:
         popularity=8000,
         idle_peasants=20,
         own_lord_hp=85000,
+        own_units_extra=own_army_2,
         enemy_units_extra=heavy_enemies,
-    )
-    sv2 = build_seat_view(
-        rv2,
-        ru2,
-        kp2,
-        1,
-        fairness="samurai_daniel_legacy",
-        raw_computer_intel={3: {"rebuild_freeze": 12}},
-        raw_rng_pointer=12345,
+        own_buildings_extra={12: 0},
     )
     fixtures.append(
         (
             "midgame_combat",
-            sv2,
+            {
+                "raw_view": rv2,
+                "raw_units": ru2,
+                "keeps": kp2,
+                "raw_computer_intel": {3: {"rebuild_freeze": 12}},
+                "raw_rng_pointer": 12345,
+            },
             DecisionContext(
                 candidate_eco_payback_months=8.0,
                 monthly_wood_burn=30.0,
-                fletcher_count=0,
                 castle_perimeter_tiles=220,
                 current_castle_phase="SECURE_FRONT",
                 granary_exposed=False,
                 moat_base_roi=0.60,
                 tower_base_value=0.60,
-                estimated_battle_win_prob=0.56,
-                battle_uncertainty=0.38,
-                open_front_targets=4,
-                imminent_combat=True,
+                open_front_targets=6,
             ),
             2000,  # last_switch_tick=2000 -> elapsed=800 tests min_phase_dwell_ticks (200 vs 4800)
         )
     )
 
-    # 3. 2v2 team pressure & tribute + joint strike
+    # 3. 2v2 team pressure & ally defense (enemy units directly threatening ally keep at (140, 120)!)
+    ally_threats = [
+        {
+            "nr": 850 + i,
+            "owner": 3,
+            "type": facts.ARAB_SWORDSMAN,
+            "x": 145 + i,
+            "y": 122,
+            "health": 300,
+        }
+        for i in range(3)
+    ]
+    ally_attackers = [
+        {
+            "nr": 860,
+            "owner": 2,
+            "type": facts.KNIGHT,
+            "x": 265,
+            "y": 270,
+            "health": 400,
+            "state": 106,
+        }
+    ]
+    own_army_3 = [
+        {"nr": 60 + i, "owner": 1, "type": facts.SWORDSMAN, "x": 108 + i, "y": 100, "health": 500}
+        for i in range(5)
+    ]
     rv3, ru3, kp3 = _make_raw_match(
         tick=4200,
         gold=1200,
@@ -316,26 +377,36 @@ def _sensitivity_fixtures() -> list[tuple[str, Any, DecisionContext, int]]:
         popularity=8600,
         idle_peasants=24,
         include_ally=True,
+        own_units_extra=own_army_3,
+        enemy_units_extra=ally_threats,
+        ally_units_extra=ally_attackers,
     )
-    sv3 = build_seat_view(rv3, ru3, kp3, 1, fairness="fair_human_strict")
     fixtures.append(
         (
             "team_ally_defense",
-            sv3,
+            {"raw_view": rv3, "raw_units": ru3, "keeps": kp3},
             DecisionContext(
-                ally_threat_strength=0.95,
-                ally_gold_deficit=300.0,
-                ally_attacking_enemy=3,
+                ally_tribute_requested=True,
                 castle_perimeter_tiles=260,
                 current_castle_phase="ENCLOSE",
-                estimated_battle_win_prob=0.68,
                 open_front_targets=3,
             ),
             0,
         )
     )
 
-    # 4. 2v2 peaceful tribute vs joint strike
+    # 4. 2v2 peaceful tribute vs joint strike (ally attacking enemy keep, requesting gold, zero threats near ally)
+    ally_strike = [
+        {
+            "nr": 870,
+            "owner": 2,
+            "type": facts.KNIGHT,
+            "x": 268,
+            "y": 275,
+            "health": 400,
+            "state": 106,
+        }
+    ]
     rv4, ru4, kp4 = _make_raw_match(
         tick=5000,
         gold=1400,
@@ -344,27 +415,25 @@ def _sensitivity_fixtures() -> list[tuple[str, Any, DecisionContext, int]]:
         popularity=8500,
         idle_peasants=30,
         include_ally=True,
+        own_units_extra=own_army_3,
+        ally_units_extra=ally_strike,
     )
-    sv4 = build_seat_view(rv4, ru4, kp4, 1, fairness="fair_human_strict")
     fixtures.append(
         (
             "team_tribute_joint",
-            sv4,
+            {"raw_view": rv4, "raw_units": ru4, "keeps": kp4},
             DecisionContext(
-                ally_threat_strength=0.0,
-                ally_gold_deficit=400.0,
-                ally_attacking_enemy=3,
+                ally_tribute_requested=True,
                 castle_perimeter_tiles=190,
                 current_castle_phase="PROTECT_VITALS",
                 granary_exposed=True,
-                estimated_battle_win_prob=0.75,
                 open_front_targets=3,
             ),
             0,
         )
     )
 
-    # 5. Late-game horizon & enemy posture swing (tests portfolio aces, hysteresis, growth horizon)
+    # 5. Late-game horizon & enemy posture swing (tests portfolio aces, primary_strategy, target_phase, payback)
     eco_buildings = {facts.APPLE_FARM_TYPE: 8, facts.HUT_TYPE: 6, 12: 4}
     rv5, ru5, kp5 = _make_raw_match(
         tick=3600,
@@ -373,22 +442,28 @@ def _sensitivity_fixtures() -> list[tuple[str, Any, DecisionContext, int]]:
         food=45,
         popularity=6400,
         idle_peasants=15,
+        own_units_extra=own_army_1,
         enemy_buildings_extra=eco_buildings,
     )
-    sv5 = build_seat_view(rv5, ru5, kp5, 1, fairness="fair_vs_shc_ai")
     fixtures.append(
         (
             "eco_vs_payback",
-            sv5,
+            {
+                "raw_view": rv5,
+                "raw_units": ru5,
+                "keeps": kp5,
+                "raw_computer_intel": {3: {"next_wave": 24}},
+                "raw_rng_pointer": 98765,
+            },
             DecisionContext(
                 candidate_eco_payback_months=18.0,
                 monthly_wood_burn=30.0,
                 castle_perimeter_tiles=160,
-                current_castle_phase="GARRISON",
-                moat_base_roi=0.70,
-                tower_base_value=0.65,
-                estimated_battle_win_prob=0.60,
-                battle_uncertainty=0.30,
+                current_castle_phase="PROTECT_VITALS",
+                granary_exposed=False,
+                moat_base_roi=0.25,
+                tower_base_value=0.25,
+                wall_base_value=0.62,
                 open_front_targets=3,
             ),
             1200,
@@ -399,17 +474,28 @@ def _sensitivity_fixtures() -> list[tuple[str, Any, DecisionContext, int]]:
 
 
 def _run_pack_on_fixtures(
-    pack_dict: dict[str, Any], fixtures: list[tuple[str, Any, DecisionContext, int]]
+    pack_dict: dict[str, Any],
+    fixtures: list[tuple[str, dict[str, Any], DecisionContext, int]],
+    *,
+    actions_only: bool = False,
 ) -> list[dict[str, Any]]:
     pack = validate_pack(pack_dict)
     engine = MindEngine(pack)
     outputs: list[dict[str, Any]] = []
-    for _name, sv, ctx, last_switch in fixtures:
+    for _name, spec, ctx, last_switch in fixtures:
+        sv = build_seat_view(
+            spec["raw_view"],
+            spec["raw_units"],
+            spec["keeps"],
+            1,
+            fairness=pack.fairness_profile,
+            raw_computer_intel=spec.get("raw_computer_intel"),
+            raw_rng_pointer=spec.get("raw_rng_pointer"),
+        )
         st = engine.new_state(sv.me, load_epoch=sv.load_epoch)
         st.last_switch_tick = last_switch
-        # Rebuild SeatView under pack's own fairness profile so fairness_profile leaf is faithfully tested
         bundle = engine.evaluate(sv, st, context=ctx)
-        outputs.append(bundle.signature())
+        outputs.append(bundle.decision_actions_signature() if actions_only else bundle.signature())
     return outputs
 
 
@@ -455,11 +541,15 @@ def test_schema_leaf_specs_cover_every_behavioral_leaf_in_v2_schema():
 
 
 def test_100_percent_knob_sensitivity_zero_dead_knobs():
-    """AoT Lesson #8: Perturbing EVERY SINGLE LEAF PARAMETER (`low` vs `high`) alters >= 1 decision."""
+    """AoT Lesson #8: Perturbing EVERY SINGLE LEAF PARAMETER (`low` vs `high`) alters >= 1 ACTUAL decision.
+
+    Compares `decision_actions_signature()` (which strips echoed static config metadata such as
+    `fairness_profile`, `wits_tier`, `primary_strategy`, and `target_phase`) so every knob is
+    proven to drive real behavioral differences.
+    """
     personalities = load_all_personalities()
     # Use a balanced baseline pack (`sovereign`) so every gate sits near its decision boundary
     base_raw = copy.deepcopy(personalities["sovereign"].to_dict())
-    # Neutralize role affinities to 1.0 when testing individual role knobs so each role can win at 2.0
     fixtures = _sensitivity_fixtures()
 
     dead_knobs: list[str] = []
@@ -483,12 +573,45 @@ def test_100_percent_knob_sensitivity_zero_dead_knobs():
             else:
                 raw_lo["portfolio"]["switch_hysteresis"] = 0.05
                 raw_hi["portfolio"]["switch_hysteresis"] = 0.05
+        elif spec.path == "portfolio.primary_strategy":
+            # Balanced ace weights & low hysteresis so primary_strategy prior flips the winning ace!
+            raw_lo["portfolio"]["aces"][0] = {
+                "id": "a_eco",
+                "strategy": "eco.growth_first",
+                "weight": 1.0,
+            }
+            raw_hi["portfolio"]["aces"][0] = {
+                "id": "a_eco",
+                "strategy": "eco.growth_first",
+                "weight": 1.0,
+            }
+            raw_lo["portfolio"]["aces"][1] = {
+                "id": "a_raid",
+                "strategy": "mil.raid_race",
+                "weight": 1.0,
+            }
+            raw_hi["portfolio"]["aces"][1] = {
+                "id": "a_raid",
+                "strategy": "mil.raid_race",
+                "weight": 1.0,
+            }
+            raw_lo["portfolio"]["switch_hysteresis"] = 0.05
+            raw_hi["portfolio"]["switch_hysteresis"] = 0.05
+            raw_lo["portfolio"]["min_phase_dwell_ticks"] = 200
+            raw_hi["portfolio"]["min_phase_dwell_ticks"] = 200
+        elif spec.path == "fairness_profile":
+            # Sit near risk_quantile commit boundary so F8 + F10 uncertainty tightening flips commit_attack!
+            raw_lo["military"]["risk_quantile"] = 0.72
+            raw_hi["military"]["risk_quantile"] = 0.72
         elif spec.path == "economy.growth_horizon_ticks":
             raw_lo["economy"]["payback_max_months"] = 36
             raw_hi["economy"]["payback_max_months"] = 36
         elif spec.path == "economy.payback_max_months":
             raw_lo["economy"]["growth_horizon_ticks"] = 38400
             raw_hi["economy"]["growth_horizon_ticks"] = 38400
+        elif spec.path == "castle.target_phase":
+            raw_lo["castle"]["enclose_perimeter_max_tiles"] = 260
+            raw_hi["castle"]["enclose_perimeter_max_tiles"] = 260
         elif spec.path == "military.counter_adaptation_weight":
             # Give two competing roles near-equal base affinity so enemy heavy/siege shifts winner
             for r in ROLE_NAMES:
@@ -502,8 +625,8 @@ def test_100_percent_knob_sensitivity_zero_dead_knobs():
         raw_lo = set_pack_leaf(raw_lo, spec.path, spec.low)
         raw_hi = set_pack_leaf(raw_hi, spec.path, spec.high)
 
-        out_lo = _run_pack_on_fixtures(raw_lo, fixtures)
-        out_hi = _run_pack_on_fixtures(raw_hi, fixtures)
+        out_lo = _run_pack_on_fixtures(raw_lo, fixtures, actions_only=True)
+        out_hi = _run_pack_on_fixtures(raw_hi, fixtures, actions_only=True)
         if out_lo == out_hi:
             dead_knobs.append(spec.path)
 
@@ -628,10 +751,14 @@ def test_seat_view_structurally_strips_hidden_enemy_state_and_enforces_f8_f9_f10
     assert sv_high.computer_ai_intel == {}
     # F10 stripped under fair_vs_shc_ai
     assert sv_high.rng_pointer is None
-    # Un-triggered killing pits & pitch ditches stripped from enemy visible buildings & hazards
-    assert BT_KILLING_PIT not in sv_high.enemies[3].visible_buildings
-    assert BT_PITCH_DITCH not in sv_high.enemies[3].visible_buildings
+    # Un-triggered killing pits (literal 67) & pitch ditches (literal 68) stripped from enemy visible buildings & hazards
+    assert 67 not in sv_high.enemies[3].visible_buildings
+    assert 68 not in sv_high.enemies[3].visible_buildings
     assert sv_high.visible_hazards == ()
+    # Visible foreign soldier health IS preserved in SeatView & Snapshot (allowed by docs/FAIRNESS.md!)
+    snap_high = sv_high.to_domain_snapshot()
+    enemy_soldier_ent = next(e for e in snap_high.entities if e.ref.slot == 20)
+    assert enemy_soldier_ent.health == 500
     # Immutability enforced
     with pytest.raises(AttributeError):
         sv_high.tick = 9999  # type: ignore[misc]
@@ -871,6 +998,102 @@ def test_bayesian_opponent_beliefs_postures_hazards_and_isolation():
     b3_ep2 = tracker.observe(sv_new_epoch)[3]
     assert b3_ep2.remembered_hazards == {}
     assert b3_ep2.remembered_breaches == ()
+
+
+def test_hidden_traps_67_68_stripped_across_all_4_profiles_with_zero_eco_belief_shift():
+    """P0 #1 regression guard: literal OpenSHC BT_KILLINGPIT=67 and BT_PITCHDITCH=68 are stripped
+    across ALL 4 fairness profiles and cause ZERO shift in SeatBeliefTracker eco estimates."""
+    rv_clean, ru, kp = _make_raw_match(tick=2400, enemy_gold=100)
+    rv_clean["buildings"].pop("3:67", None)
+    rv_clean["buildings"].pop("3:68", None)
+
+    rv_traps = copy.deepcopy(rv_clean)
+    rv_traps["buildings"]["3:67"] = 12  # literal OpenSHC BT_KILLINGPIT = 67
+    rv_traps["buildings"]["3:68"] = 12  # literal OpenSHC BT_PITCHDITCH = 68
+
+    assert len(FAIRNESS_PROFILES) == 4
+    for profile_name in FAIRNESS_PROFILES:
+        sv_clean = build_seat_view(rv_clean, ru, kp, 1, fairness=profile_name)
+        sv_traps = build_seat_view(rv_traps, ru, kp, 1, fairness=profile_name)
+
+        assert 67 not in sv_traps.enemies[3].visible_buildings, profile_name
+        assert 68 not in sv_traps.enemies[3].visible_buildings, profile_name
+        assert sv_clean == sv_traps, f"Hidden traps 67/68 leaked under {profile_name}"
+
+        t_clean = SeatBeliefTracker(observer=1)
+        t_traps = SeatBeliefTracker(observer=1)
+        b_clean = t_clean.observe(sv_clean)[3]
+        b_traps = t_traps.observe(sv_traps)[3]
+        assert b_clean.eco_estimate == b_traps.eco_estimate, (
+            f"Hidden traps shifted eco belief under {profile_name}: "
+            f"{b_clean.eco_estimate} vs {b_traps.eco_estimate}"
+        )
+
+
+def test_seat_belief_tracker_cadence_invariance_4_vs_80_and_context_provenance():
+    """P1: Tick-based decay makes SeatBeliefTracker invariant to polling cadence (4 vs 80),
+    and DecisionContext cannot bypass SeatView and tags estimated defaults as ESTIMATE."""
+    siege_units = [
+        {
+            "nr": 910 + i,
+            "owner": 3,
+            "type": facts.CATAPULT if i < 3 else facts.SWORDSMAN,
+            "x": 160 + i,
+            "y": 160,
+        }
+        for i in range(9)
+    ]
+
+    tracker_fast = SeatBeliefTracker(observer=1, load_epoch=1)
+    tracker_slow = SeatBeliefTracker(observer=1, load_epoch=1)
+
+    for tick in range(4, 801, 4):
+        rv, ru, kp = _make_raw_match(tick=tick, enemy_units_extra=siege_units)
+        sv = build_seat_view(rv, ru, kp, 1, fairness="fair_human_strict", load_epoch=1)
+        tracker_fast.observe(sv)
+
+    for tick in range(80, 801, 80):
+        rv, ru, kp = _make_raw_match(tick=tick, enemy_units_extra=siege_units)
+        sv = build_seat_view(rv, ru, kp, 1, fairness="fair_human_strict", load_epoch=1)
+        tracker_slow.observe(sv)
+
+    bf = tracker_fast.get(3)
+    bs = tracker_slow.get(3)
+    assert bf is not None and bs is not None
+    assert bf.dominant_posture == bs.dominant_posture
+    assert bf.eco_estimate == bs.eco_estimate
+    for p in POSTURES:
+        assert bf.posture_probs[p] == pytest.approx(bs.posture_probs[p], abs=1e-6)
+    for r in ROLE_NAMES:
+        assert bf.role_comp[r] == pytest.approx(bs.role_comp[r], abs=1e-6)
+
+    # DecisionContext fairness boundary & ESTIMATE provenance checks
+    ctx = DecisionContext()
+    assert not hasattr(ctx, "estimated_battle_win_prob")
+    assert not hasattr(ctx, "ally_gold_deficit")
+    assert not hasattr(ctx, "ally_threat_strength")
+    assert ctx.context_provenance == "ESTIMATE"
+    with pytest.raises(ValueError, match="ESTIMATE"):
+        DecisionContext(context_provenance="PROVEN")
+
+    pack = load_all_personalities()["sovereign"]
+    engine = MindEngine(pack)
+    rv, ru, kp = _make_raw_match(tick=200)
+    sv = build_seat_view(rv, ru, kp, 1, fairness=pack.fairness_profile)
+    bundle = engine.evaluate(sv, context=ctx)
+    trace_by_gate = {g.gate_name: g for g in bundle.audit_trace}
+    for est_gate in (
+        "economy.relocate_stockpile",
+        "economy.wood_reserve",
+        "economy.payback_horizon",
+        "military.risk_quantile",
+        "castle.target_phase",
+        "castle.enclose_perimeter",
+        "team.tribute_surplus",
+    ):
+        assert trace_by_gate[est_gate].provenance_kind == "ESTIMATE", est_gate
+    for proven_gate in ("economy.food_reserve", "economy.pop_buffer", "military.lord_sortie"):
+        assert trace_by_gate[proven_gate].provenance_kind == "PROVEN", proven_gate
 
 
 # ---------------------------------------------------------------------------

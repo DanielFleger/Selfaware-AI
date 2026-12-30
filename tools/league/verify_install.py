@@ -159,7 +159,8 @@ def _extract_val(node: Any) -> Any:
 
 def _check_start_resources_fair_lock(cfg: Mapping[str, Any]) -> list[str]:
     errors: list[str] = []
-    modules = (cfg.get("config-sparse") or {}).get("modules") or {}
+    section = cfg.get("config-full") or cfg.get("config-sparse") or {}
+    modules = section.get("modules") or {}
     sr = modules.get("startResources") or {}
     sr_cfg = sr.get("config") or {}
     start_gold = sr_cfg.get("startGold") or {}
@@ -211,6 +212,7 @@ def verify_install(
     required_maps: Sequence[str] | None = DEFAULT_VANILLA_RETRACED_MAPS,
     ausgleich: int | None = FAIR_AUSGLEICH_VALUE,
     require_start_resources: bool = True,
+    require_frozen_learning: bool = True,
 ) -> InstallReport:
     """Validate a UCP 3.0.8 worker or base game installation."""
     root = Path(install_dir)
@@ -246,24 +248,52 @@ def verify_install(
         errors.append("ucp-config.yml root must be a YAML mapping")
         cfg = {}
 
-    # 1. Ausgleich == 3 (noAdvantage) check
+    # 1. Ausgleich == 3 (noAdvantage) and freeze_learning == True checks (NEVER silently assume fair!)
     aus_ok, aus_msg = verify_ausgleich_fair(ausgleich)
     if not aus_ok:
         errors.append(aus_msg)
 
-    # Also check if ucp-config.yml carries an explicit skirmish ausgleich override
-    sparse = cfg.get("config-sparse") or {}
-    skirmish_aus = (sparse.get("league") or {}).get("ausgleich")
-    if skirmish_aus is not None:
-        s_ok, s_msg = verify_ausgleich_fair(int(skirmish_aus))
-        if not s_ok:
-            errors.append(f"ucp-config.yml league.ausgleich invalid: {s_msg}")
+    sparse = cfg.get("config-sparse")
+    full = cfg.get("config-full")
+    if not isinstance(full, Mapping):
+        errors.append(
+            "ucp-config.yml missing required 'config-full' section (UCP 3.0.8 main.lua requires it)"
+        )
+        full = {}
+    if not isinstance(sparse, Mapping):
+        sparse = {}
+    primary_cfg = full if full else sparse
 
-    # 2. Load-order existence & transitive dependency ordering
+    league_sec = primary_cfg.get("league")
+    if not isinstance(league_sec, Mapping):
+        errors.append(
+            "ucp-config.yml missing required 'league' section (cannot verify ausgleich & freeze_learning)"
+        )
+        league_sec = {}
+    else:
+        if "ausgleich" not in league_sec or league_sec["ausgleich"] is None:
+            errors.append(
+                "ucp-config.yml missing required league.ausgleich (must equal 3 == noAdvantage)"
+            )
+        else:
+            s_ok, s_msg = verify_ausgleich_fair(int(league_sec["ausgleich"]))
+            if not s_ok:
+                errors.append(f"ucp-config.yml league.ausgleich invalid: {s_msg}")
+        if require_frozen_learning:
+            if "freeze_learning" not in league_sec or league_sec["freeze_learning"] is None:
+                errors.append(
+                    "ucp-config.yml missing required league.freeze_learning (must explicitly be True)"
+                )
+            elif league_sec["freeze_learning"] is not True:
+                errors.append(
+                    "ucp-config.yml league.freeze_learning is not True (learning must be frozen)"
+                )
+
+    # 2. Load-order existence & transitive dependency ordering (UCP 3.0.8 reads config-full['load-order'])
     ucp_dir = root / "ucp"
-    load_order = sparse.get("load-order") or []
+    load_order = primary_cfg.get("load-order") or []
     if not isinstance(load_order, list) or not load_order:
-        errors.append("ucp-config.yml config-sparse.load-order is empty or missing")
+        errors.append("ucp-config.yml config-full.load-order is empty or missing")
         load_order = []
 
     order_index: dict[str, int] = {}
@@ -315,7 +345,7 @@ def verify_install(
         errors.extend(_check_start_resources_fair_lock(cfg))
 
     # 4. Ascension-AI-Balance / rebalancer zero-deprecated-key check
-    modules = sparse.get("modules") or {}
+    modules = primary_cfg.get("modules") or {}
     rebal_cfg = (modules.get("rebalancer") or {}).get("config") or {}
     bal_selector = _extract_val(rebal_cfg.get("balance_config_file_selector"))
     if balance_mode.lower() == "ascension":

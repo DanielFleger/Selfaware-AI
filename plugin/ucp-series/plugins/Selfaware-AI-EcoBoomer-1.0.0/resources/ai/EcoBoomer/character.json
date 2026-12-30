@@ -1,0 +1,17 @@
+{
+  "startTroops": {
+    "normal": {
+      "EuropArcher": 8,
+      "Spearman": 4
+    },
+    "crusader": {
+      "EuropArcher": 40,
+      "Crossbowman": 14,
+      "Spearman": 6
+    },
+    "deathmatch": {
+      "EuropArcher": 8,
+      "Spearman": 4
+    }
+  }
+}

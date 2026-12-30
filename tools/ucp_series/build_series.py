@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -60,6 +61,524 @@ PERSONALITY_PLUGINS: tuple[tuple[str, str, str], ...] = (
 )
 
 _SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
+
+# Personality-tailored starting troops for aiSwapper 1.5.0 character.json
+# (normal/deathmatch kept <= 18 total per aiSwapper scripts/troops.lua).
+PERSONALITY_START_TROOPS: dict[str, dict[str, dict[str, int]]] = {
+    "assassin_raider": {
+        "normal": {"ArabArcher": 6, "Slave": 6},
+        "crusader": {"ArabArcher": 36, "Assassin": 12, "Slave": 12},
+        "deathmatch": {"ArabArcher": 6, "Slave": 6},
+    },
+    "eco_boomer": {
+        "normal": {"EuropArcher": 8, "Spearman": 4},
+        "crusader": {"EuropArcher": 40, "Crossbowman": 14, "Spearman": 6},
+        "deathmatch": {"EuropArcher": 8, "Spearman": 4},
+    },
+    "siege_fortress": {
+        "normal": {"Crossbowman": 6, "Engineer": 4, "Pikeman": 4},
+        "crusader": {"Crossbowman": 34, "Swordsman": 16, "Engineer": 10},
+        "deathmatch": {"Crossbowman": 6, "Engineer": 4, "Pikeman": 4},
+    },
+    "sovereign": {
+        "normal": {"HorseArcher": 6, "Knight": 4, "EuropArcher": 4},
+        "crusader": {"HorseArcher": 34, "Knight": 16, "Crossbowman": 10},
+        "deathmatch": {"HorseArcher": 6, "Knight": 4, "EuropArcher": 4},
+    },
+    "quartermaster": {
+        "normal": {"ArabArcher": 6, "ArabSwordsman": 6},
+        "crusader": {"ArabArcher": 30, "ArabSwordsman": 20, "HorseArcher": 10},
+        "deathmatch": {"ArabArcher": 6, "ArabSwordsman": 6},
+    },
+}
+
+PERSONALITY_FLAVOR: dict[str, dict[str, Any]] = {
+    "assassin_raider": {
+        "description": (
+            "Selfaware-AI Assassin Raider: fast mercenary blitz using stealth assassins, "
+            "fire raiders, and multi-front pressure. Empty aiv/mapping.json disables vanilla castles."
+        ),
+        "titles": [
+            '"The Shadow"',
+            '"The Arsonist"',
+            '"The Silent Blade"',
+            '"The Reckoner"',
+            '"The Night Raider"',
+            '"The Mercenary"',
+            '"The Relentless"',
+            '"The Selfaware"',
+        ],
+        "taunts": [
+            "Your woodcutters are already burning.",
+            "Check your granary. My assassins already did.",
+            "I simulated this raid three times. You lose all three.",
+            "Smoke on the wind means your market is gone.",
+        ],
+    },
+    "eco_boomer": {
+        "description": (
+            "Selfaware-AI Eco Boomer: long-horizon industrial workshop economy scaling into "
+            "dense crossbow and archer mass. Empty aiv/mapping.json disables vanilla castles."
+        ),
+        "titles": [
+            '"The Architect"',
+            '"The Guildmaster"',
+            '"The Fletcher"',
+            '"The Treasurer"',
+            '"The Industrialist"',
+            '"The Prosperous"',
+            '"The Master Builder"',
+            '"The Selfaware"',
+        ],
+        "taunts": [
+            "My workshops outproduce your entire province.",
+            "Every minute you wait, my economy doubles.",
+            "Crossbows are rolling off the line.",
+            "Count your gold. Mine is still compounding.",
+        ],
+    },
+    "siege_fortress": {
+        "description": (
+            "Selfaware-AI Siege Fortress: moat-and-tower iron bastion transitioning into heavy "
+            "armored infantry and siege breach engines. Empty aiv/mapping.json disables vanilla castles."
+        ),
+        "titles": [
+            '"The Bastion"',
+            '"The Iron Wall"',
+            '"The Siegewright"',
+            '"The Unbreakable"',
+            '"The Moat Warden"',
+            '"The Bombardier"',
+            '"The Fortress"',
+            '"The Selfaware"',
+        ],
+        "taunts": [
+            "Throw your army at my moat. My towers need practice.",
+            "My catapults are already ranging your gatehouse.",
+            "Stone breaks iron, and trebuchets break stone.",
+            "My keep stands. Yours will not.",
+        ],
+    },
+    "sovereign": {
+        "description": (
+            "Selfaware-AI Sovereign: adaptive mobile skirmisher combining cavalry, horse archers, "
+            "and rapid multi-front counter-adaptation. Empty aiv/mapping.json disables vanilla castles."
+        ),
+        "titles": [
+            '"The Sovereign"',
+            '"The Tactician"',
+            '"The Outrider"',
+            '"The Adaptive"',
+            '"The Crown"',
+            '"The Skirmisher"',
+            '"The Commander"',
+            '"The Selfaware"',
+        ],
+        "taunts": [
+            "Your composition is already countered.",
+            "Two fronts open, and your garrison can hold only one.",
+            "Fast riders win slow wars.",
+            "Adapt or fall behind.",
+        ],
+    },
+    "quartermaster": {
+        "description": (
+            "Selfaware-AI Quartermaster: resilient granary logistics and 2v2 wingman coordinator "
+            "built for tribute sharing, ally defense, and joint strikes. Empty aiv/mapping.json disables vanilla castles."
+        ),
+        "titles": [
+            '"The Quartermaster"',
+            '"The Logistician"',
+            '"The Wingman"',
+            '"The Steward"',
+            '"The Supply Chief"',
+            '"The Shieldbearer"',
+            '"The Ally"',
+            '"The Selfaware"',
+        ],
+        "taunts": [
+            "My granaries are full and my allies are armed.",
+            "Logistics wins sieges before the first arrow flies.",
+            "Strike one of us and you answer to both.",
+            "Supply lines secured. Advance when ready.",
+        ],
+    },
+}
+
+DEFAULT_BRIDGE_CONFIG_PATH = "ucp/villagestudio/selfaware_engine_config.json"
+
+
+def _personality_dir_name(plugin_name: str) -> str:
+    prefix = "Selfaware-AI-"
+    return plugin_name[len(prefix) :] if plugin_name.startswith(prefix) else plugin_name
+
+
+def _build_lines_json(ai_dir_name: str, personality_id: str) -> dict[str, str]:
+    flavor = PERSONALITY_FLAVOR[personality_id]
+    titles = flavor["titles"]
+    taunts = flavor["taunts"]
+    return {
+        "ai_name": ai_dir_name,
+        "title_1": titles[0],
+        "title_2": titles[1],
+        "title_3": titles[2],
+        "title_4": titles[3],
+        "title_5": titles[4],
+        "title_6": titles[5],
+        "title_7": titles[6],
+        "title_8": titles[7],
+        "description": flavor["description"],
+        "unknown_1": ai_dir_name,
+        "taunt_1": taunts[0],
+        "taunt_2": taunts[1],
+        "taunt_3": taunts[2],
+        "taunt_4": taunts[3],
+        "anger_1": "Error logged. Strategy updated.",
+        "anger_2": "A solid move. I will counter it.",
+        "plead": "Recalculating defensive options...",
+        "nervous_1": "My keep is under pressure.",
+        "nervous_2": "Win probability dropping. Adjusting posture.",
+        "victory_1": "Match recorded. On to the next.",
+        "victory_2": "Well played. Rematch whenever you are ready.",
+        "victory_3": "Outcome matches projection.",
+        "victory_4": "Victory secured by clean execution.",
+        "request": "Send gold and I will press the advantage.",
+        "thanks": "Supplies received and allocated.",
+        "ally_death": "An ally has fallen. Rebalancing plan.",
+        "congrats": "Good strike.",
+        "boast": "Improving every round.",
+        "help": "Reinforcements requested at my keep!",
+        "extra": "...",
+        "kick_player": "unused",
+        "add_player": "unused",
+        "siege": "Siege ring closing on your walls.",
+        "no_attack_1": "Not yet. Force ratio is insufficient.",
+        "no_attack_2": "Declined.",
+        "no_help_1": "No spare troops available.",
+        "no_help_2": "Declined.",
+        "no_sent": "Nothing sent.",
+        "sent": "Resources dispatched.",
+        "team_winning": "Our coalition holds the lead.",
+        "team_losing": "We are behind. Consolidating defenses.",
+        "help_sent": "Relief force is en route.",
+        "will_attack": "Target locked. Moving out.",
+    }
+
+
+def _build_engine_init_lua() -> str:
+    """Generate strict _ENV-safe UCP 3.0.8 Lua module for `selfaware-engine`."""
+    return (
+        "-- Selfaware AI Engine UCP 3.0.8 module entry point (strict _ENV safe).\n"
+        "-- Reads, validates, and applies UCP3 options.yml settings, writes the runtime\n"
+        "-- bridge JSON config for the Stage-A helper runtime, and exposes getConfig()\n"
+        "-- and applyDifficultyPlugin(tier) via UCP3 module exports.\n"
+        "local type = type\n"
+        "local pairs = pairs\n"
+        "local ipairs = ipairs\n"
+        "local tostring = tostring\n"
+        "local tonumber = tonumber\n"
+        "local error = error\n"
+        "local pcall = pcall\n"
+        "local math = math\n"
+        "local string = string\n"
+        "local table = table\n"
+        "local io = io\n\n"
+        "local DEFAULT_BRIDGE_PATH = " + json.dumps(DEFAULT_BRIDGE_CONFIG_PATH) + "\n\n"
+        "local VALID_FAIRNESS = {\n"
+        "  fair_human_strict = true,\n"
+        "  fair_vs_shc_ai = true,\n"
+        "  samurai_daniel_legacy = true,\n"
+        "  handicap_human_apm = true,\n"
+        "}\n\n"
+        "local WITS_TIERS = {\n"
+        "  casual = {\n"
+        '    wits_tier = "casual",\n'
+        "    decision_cadence_ticks = 80,\n"
+        "    lookahead_depth = 1,\n"
+        "    multitask_squad_cap = 2,\n"
+        "    counter_adaptation_scale = 25,\n"
+        "  },\n"
+        "  standard = {\n"
+        '    wits_tier = "standard",\n'
+        "    decision_cadence_ticks = 40,\n"
+        "    lookahead_depth = 2,\n"
+        "    multitask_squad_cap = 4,\n"
+        "    counter_adaptation_scale = 55,\n"
+        "  },\n"
+        "  tactician = {\n"
+        '    wits_tier = "tactician",\n'
+        "    decision_cadence_ticks = 16,\n"
+        "    lookahead_depth = 3,\n"
+        "    multitask_squad_cap = 8,\n"
+        "    counter_adaptation_scale = 85,\n"
+        "  },\n"
+        "  nemesis = {\n"
+        '    wits_tier = "nemesis",\n'
+        "    decision_cadence_ticks = 4,\n"
+        "    lookahead_depth = 4,\n"
+        "    multitask_squad_cap = 16,\n"
+        "    counter_adaptation_scale = 100,\n"
+        "  },\n"
+        "}\n\n"
+        "local function extractValue(node)\n"
+        '  if type(node) ~= "table" then\n'
+        "    return node\n"
+        "  end\n"
+        '  if type(node.contents) == "table" then\n'
+        "    if node.contents.value ~= nil then\n"
+        "      return node.contents.value\n"
+        "    end\n"
+        '    if node.contents["suggested-value"] ~= nil then\n'
+        '      return node.contents["suggested-value"]\n'
+        "    end\n"
+        "  end\n"
+        "  if node.value ~= nil then\n"
+        "    return node.value\n"
+        "  end\n"
+        "  return node\n"
+        "end\n\n"
+        "local function deepCopy(val)\n"
+        '  if type(val) ~= "table" then\n'
+        "    return val\n"
+        "  end\n"
+        "  local out = {}\n"
+        "  for k, v in pairs(val) do\n"
+        "    out[k] = deepCopy(v)\n"
+        "  end\n"
+        "  return out\n"
+        "end\n\n"
+        "local function clampInt(raw, lo, hi, fallback)\n"
+        "  local n = tonumber(raw)\n"
+        "  if n == nil then\n"
+        "    return fallback\n"
+        "  end\n"
+        "  local i = math.floor(n + 0.5)\n"
+        "  if i < lo then return lo end\n"
+        "  if i > hi then return hi end\n"
+        "  return i\n"
+        "end\n\n"
+        "local function escapeJsonString(s)\n"
+        '  local escaped = string.gsub(s, "\\\\", "\\\\\\\\")\n'
+        "  escaped = string.gsub(escaped, '\"', '\\\\\"')\n"
+        '  escaped = string.gsub(escaped, "\\n", "\\\\n")\n'
+        '  escaped = string.gsub(escaped, "\\r", "\\\\r")\n'
+        '  escaped = string.gsub(escaped, "\\t", "\\\\t")\n'
+        "  return '\"' .. escaped .. '\"'\n"
+        "end\n\n"
+        "local function isArray(tbl)\n"
+        "  local count = 0\n"
+        "  for k, _ in pairs(tbl) do\n"
+        '    if type(k) ~= "number" or k < 1 or math.floor(k) ~= k then\n'
+        "      return false\n"
+        "    end\n"
+        "    count = count + 1\n"
+        "  end\n"
+        "  return count > 0 and count == #tbl\n"
+        "end\n\n"
+        "local function encodeJson(val)\n"
+        "  local t = type(val)\n"
+        '  if val == nil then return "null" end\n'
+        '  if t == "boolean" then return val and "true" or "false" end\n'
+        '  if t == "number" then return tostring(val) end\n'
+        '  if t == "string" then return escapeJsonString(val) end\n'
+        '  if t == "table" then\n'
+        "    if isArray(val) then\n"
+        "      local parts = {}\n"
+        "      for i = 1, #val do\n"
+        "        parts[i] = encodeJson(val[i])\n"
+        "      end\n"
+        '      return "[" .. table.concat(parts, ",") .. "]"\n'
+        "    end\n"
+        "    local keys = {}\n"
+        "    for k, _ in pairs(val) do\n"
+        "      keys[#keys + 1] = tostring(k)\n"
+        "    end\n"
+        "    table.sort(keys)\n"
+        "    local parts = {}\n"
+        "    for i = 1, #keys do\n"
+        "      local k = keys[i]\n"
+        "      local v = val[k]\n"
+        "      if v == nil then v = val[tonumber(k)] end\n"
+        '      parts[#parts + 1] = escapeJsonString(k) .. ":" .. encodeJson(v)\n'
+        "    end\n"
+        '    return "{" .. table.concat(parts, ",") .. "}"\n'
+        "  end\n"
+        "  return escapeJsonString(tostring(val))\n"
+        "end\n\n"
+        "local function writeBridgeFile(path, payload)\n"
+        "  if not io or not io.open or not path then\n"
+        '    return false, "io unavailable"\n'
+        "  end\n"
+        '  local ok, fh, openErr = pcall(io.open, path, "wb")\n'
+        "  if not ok or not fh then\n"
+        '    return false, tostring(openErr or fh or "open failed")\n'
+        "  end\n"
+        '  fh:write(encodeJson(payload) .. "\\n")\n'
+        "  fh:close()\n"
+        "  return true, nil\n"
+        "end\n\n"
+        "local M = {\n"
+        "  enabled = false,\n"
+        "  bridgeConfigPath = DEFAULT_BRIDGE_PATH,\n"
+        "  activeConfig = {},\n"
+        "  lastWriteOk = false,\n"
+        "  lastWriteError = nil,\n"
+        "}\n\n"
+        "local function resolveSelf(arg1, arg2, arg3)\n"
+        "  if arg1 == M then\n"
+        "    return arg2, arg3\n"
+        "  end\n"
+        "  return arg1, arg2\n"
+        "end\n\n"
+        "local function firstNonNil(a, b)\n"
+        "  if a ~= nil then return a end\n"
+        "  return b\n"
+        "end\n\n"
+        "local function parseBool(raw, fallback)\n"
+        "  if raw == nil then return fallback end\n"
+        '  if type(raw) == "boolean" then return raw end\n'
+        '  if raw == "true" or raw == 1 then return true end\n'
+        '  if raw == "false" or raw == 0 then return false end\n'
+        "  return fallback\n"
+        "end\n\n"
+        "local function extractPersonalities(raw)\n"
+        "  local out = {}\n"
+        '  if type(raw) ~= "table" then return out end\n'
+        "  for slot, entry in pairs(raw) do\n"
+        '    if type(entry) == "table" then\n'
+        "      out[tostring(slot)] = {\n"
+        "        id = extractValue(entry.id),\n"
+        "        pack_path = extractValue(entry.packPath or entry.pack_path),\n"
+        "        fairness_profile = extractValue(entry.fairnessProfile or entry.fairness_profile),\n"
+        "      }\n"
+        "    end\n"
+        "  end\n"
+        "  return out\n"
+        "end\n\n"
+        "function M.enable(self, config)\n"
+        '  local cfg = (type(config) == "table") and config or {}\n'
+        '  local fairnessTbl = (type(cfg.fairness) == "table") and cfg.fairness or {}\n'
+        '  local diffTbl = (type(cfg.difficulty) == "table") and cfg.difficulty or {}\n'
+        '  local teleTbl = (type(cfg.telemetry) == "table") and cfg.telemetry or {}\n'
+        '  local balTbl = (type(cfg.balance) == "table") and cfg.balance or {}\n\n'
+        "  local fairnessProfile = extractValue(cfg.fairness_profile)\n"
+        "  if fairnessProfile == nil then\n"
+        "    fairnessProfile = extractValue(fairnessTbl.profile)\n"
+        "  end\n"
+        "  if fairnessProfile == nil then\n"
+        '    fairnessProfile = "fair_vs_shc_ai"\n'
+        "  end\n"
+        '  if type(fairnessProfile) ~= "string" or not VALID_FAIRNESS[fairnessProfile] then\n'
+        '    error("Invalid fairness_profile: " .. tostring(fairnessProfile))\n'
+        "  end\n\n"
+        "  local witsTier = extractValue(cfg.wits_tier)\n"
+        "  if witsTier == nil then\n"
+        "    witsTier = extractValue(diffTbl.tier)\n"
+        "  end\n"
+        "  if witsTier == nil then\n"
+        '    witsTier = "standard"\n'
+        "  end\n"
+        '  if type(witsTier) ~= "string" or WITS_TIERS[witsTier] == nil then\n'
+        '    error("Invalid wits_tier: " .. tostring(witsTier))\n'
+        "  end\n"
+        "  local tierDefaults = WITS_TIERS[witsTier]\n\n"
+        "  local telemetryEnabled = parseBool(\n"
+        "    firstNonNil(extractValue(cfg.telemetry_enabled), extractValue(teleTbl.enabled)),\n"
+        "    true\n"
+        "  )\n"
+        "  local decisionTrace = parseBool(\n"
+        "    firstNonNil(extractValue(cfg.decision_trace), extractValue(teleTbl.decisionTrace)),\n"
+        "    false\n"
+        "  )\n"
+        "  local snapshotInterval = clampInt(\n"
+        "    firstNonNil(extractValue(cfg.snapshot_interval_ticks), extractValue(teleTbl.snapshotIntervalTicks)),\n"
+        "    1, 800, 50\n"
+        "  )\n"
+        "  local balanceAutoProbe = parseBool(\n"
+        "    firstNonNil(extractValue(cfg.balance_auto_probe), extractValue(balTbl.autoProbe)),\n"
+        "    true\n"
+        "  )\n\n"
+        "  local bridgePath = extractValue(cfg.bridge_config_path)\n"
+        '  if type(bridgePath) == "string" and #bridgePath > 0 then\n'
+        "    M.bridgeConfigPath = bridgePath\n"
+        "  end\n\n"
+        "  M.activeConfig = {\n"
+        "    enabled = true,\n"
+        '    schema_version = "selfaware-engine-bridge.v1",\n'
+        "    fairness_profile = fairnessProfile,\n"
+        "    wits_tier = witsTier,\n"
+        "    decision_cadence_ticks = clampInt(\n"
+        "      extractValue(diffTbl.decisionCadenceTicks),\n"
+        "      1, 120, tierDefaults.decision_cadence_ticks\n"
+        "    ),\n"
+        "    lookahead_depth = clampInt(\n"
+        "      extractValue(diffTbl.lookaheadDepth),\n"
+        "      1, 4, tierDefaults.lookahead_depth\n"
+        "    ),\n"
+        "    multitask_squad_cap = clampInt(\n"
+        "      extractValue(diffTbl.multitaskSquadCap),\n"
+        "      1, 16, tierDefaults.multitask_squad_cap\n"
+        "    ),\n"
+        "    counter_adaptation_scale = clampInt(\n"
+        "      extractValue(diffTbl.counterAdaptationScale),\n"
+        "      0, 100, tierDefaults.counter_adaptation_scale\n"
+        "    ),\n"
+        "    telemetry_enabled = telemetryEnabled,\n"
+        "    decision_trace = decisionTrace,\n"
+        "    snapshot_interval_ticks = snapshotInterval,\n"
+        "    balance_auto_probe = balanceAutoProbe,\n"
+        "    personalities = extractPersonalities(cfg.personalities),\n"
+        "  }\n"
+        "  M.enabled = true\n"
+        "  local ok, err = writeBridgeFile(M.bridgeConfigPath, M.activeConfig)\n"
+        "  M.lastWriteOk = ok\n"
+        "  M.lastWriteError = err\n"
+        "  return deepCopy(M.activeConfig)\n"
+        "end\n\n"
+        "function M.applyDifficultyPlugin(arg1, arg2, arg3)\n"
+        "  local tier, overrides = resolveSelf(arg1, arg2, arg3)\n"
+        '  if type(tier) ~= "string" or WITS_TIERS[tier] == nil then\n'
+        '    error("Unknown difficulty tier: " .. tostring(tier))\n'
+        "  end\n"
+        "  if not M.enabled then\n"
+        "    M.enable(M, {})\n"
+        "  end\n"
+        "  local defaults = WITS_TIERS[tier]\n"
+        '  local ov = (type(overrides) == "table") and overrides or {}\n'
+        "  M.activeConfig.wits_tier = defaults.wits_tier\n"
+        "  M.activeConfig.decision_cadence_ticks = clampInt(\n"
+        "    extractValue(ov.decisionCadenceTicks or ov.decision_cadence_ticks),\n"
+        "    1, 120, defaults.decision_cadence_ticks\n"
+        "  )\n"
+        "  M.activeConfig.lookahead_depth = clampInt(\n"
+        "    extractValue(ov.lookaheadDepth or ov.lookahead_depth),\n"
+        "    1, 4, defaults.lookahead_depth\n"
+        "  )\n"
+        "  M.activeConfig.multitask_squad_cap = clampInt(\n"
+        "    extractValue(ov.multitaskSquadCap or ov.multitask_squad_cap),\n"
+        "    1, 16, defaults.multitask_squad_cap\n"
+        "  )\n"
+        "  M.activeConfig.counter_adaptation_scale = clampInt(\n"
+        "    extractValue(ov.counterAdaptationScale or ov.counter_adaptation_scale),\n"
+        "    0, 100, defaults.counter_adaptation_scale\n"
+        "  )\n"
+        "  local ok, err = writeBridgeFile(M.bridgeConfigPath, M.activeConfig)\n"
+        "  M.lastWriteOk = ok\n"
+        "  M.lastWriteError = err\n"
+        "  return deepCopy(M.activeConfig)\n"
+        "end\n\n"
+        "function M.getConfig()\n"
+        "  return deepCopy(M.activeConfig)\n"
+        "end\n\n"
+        "function M.disable(self, config)\n"
+        "  M.enabled = false\n"
+        "  M.activeConfig = {}\n"
+        "  local ok, err = writeBridgeFile(M.bridgeConfigPath, { enabled = false })\n"
+        "  M.lastWriteOk = ok\n"
+        "  M.lastWriteError = err\n"
+        "end\n\n"
+        "return M\n"
+    )
 
 
 @dataclass(frozen=True)
@@ -186,24 +705,17 @@ def _build_engine_module(modules_dir: Path) -> Path:
                         "display": "Number",
                         "contents": {"type": "number", "min": 1, "max": 800, "value": 50},
                     },
+                    {
+                        "url": "selfaware-engine.balance.autoProbe",
+                        "text": "Auto-probe active balance tables (Vanilla / Ascension)",
+                        "display": "Checkbox",
+                        "contents": {"type": "boolean", "value": True},
+                    },
                 ],
             },
         ],
     }
-    init_lua = (
-        "-- Selfaware AI Engine UCP 3.0.8 module entry point.\n"
-        "-- Exposes runtime configuration selected by declarative difficulty and personality plugins.\n"
-        "local M = {\n"
-        "  activeConfig = {},\n"
-        "}\n\n"
-        "function M.enable(self, config)\n"
-        "  M.activeConfig = config or {}\n"
-        "end\n\n"
-        "function M.disable(self, config)\n"
-        "  M.activeConfig = {}\n"
-        "end\n\n"
-        "return M\n"
-    )
+    init_lua = _build_engine_init_lua()
     desc_en = (
         "# Selfaware AI Engine\n\n"
         "Core UCP 3.0.8 module providing the fairness-gated L0 observation layer, "
@@ -344,9 +856,15 @@ def _build_personality_plugin(
 ) -> Path:
     src_json = personalities_root / personality_id / "ai.json"
     pack = load_pack(src_json)
+    ai_dir_name = _personality_dir_name(name)
     plug_dir = plugins_dir / f"{name}-{SERIES_VERSION}"
-    pack_rel_root = f"ucp/plugins/{name}-{SERIES_VERSION}/resources/ai/{pack.id}/"
+    pack_rel_root = f"ucp/plugins/{name}-{SERIES_VERSION}/resources/ai/{ai_dir_name}/"
     pack_rel_json = f"{pack_rel_root}ai.json"
+
+    # Remove stale resources/ai/* folders so rebuilt plugins stay spotless
+    res_ai_root = plug_dir / "resources" / "ai"
+    if res_ai_root.is_dir():
+        shutil.rmtree(res_ai_root)
 
     definition = {
         "name": name,
@@ -366,7 +884,7 @@ def _build_personality_plugin(
         "meta": {"version": "1.0.0"},
     }
     swapper_entry = {
-        "name": pack.name,
+        "name": ai_dir_name,
         "root": pack_rel_root,
         "active": True,
     }
@@ -379,7 +897,6 @@ def _build_personality_plugin(
                         "ai": {
                             pack.lobby_slot: {
                                 "lines": {"contents": {"suggested-value": dict(swapper_entry)}},
-                                "portrait": {"contents": {"suggested-value": dict(swapper_entry)}},
                                 "aiv": {"contents": {"suggested-value": dict(swapper_entry)}},
                                 "startTroops": {
                                     "contents": {"suggested-value": dict(swapper_entry)}
@@ -405,17 +922,44 @@ def _build_personality_plugin(
             "plugins": {},
         },
     }
+    meta_json = {
+        "name": ai_dir_name,
+        "description": PERSONALITY_FLAVOR[personality_id]["description"],
+        "author": AUTHOR,
+        "link": "",
+        "version": SERIES_VERSION,
+        "defaultLang": "en",
+        "supportedLang": ["en"],
+        "switched": {
+            "aiv": True,
+            "startTroops": True,
+            "lines": True,
+            "portrait": False,
+            "binks": False,
+            "speech": False,
+            "aic": False,
+            "lord": False,
+        },
+    }
+    character_json = {
+        "startTroops": PERSONALITY_START_TROOPS[personality_id],
+    }
+    lines_json = _build_lines_json(ai_dir_name, personality_id)
+    aiv_mapping_json: dict[str, str] = {}
+
     desc_en = (
         f"# {display_name}\n\n"
         f"Pure declarative personality pack (`{pack.id}`, slot `{pack.lobby_slot}`, "
         f"primary strategy `{pack.portfolio.primary_strategy}`, zero Lua code).\n"
     )
+    ai_res_dir = plug_dir / "resources" / "ai" / ai_dir_name
     _write_text(plug_dir / "definition.yml", dump_yaml(definition))
     _write_text(plug_dir / "config.yml", dump_yaml(config))
-    _write_text(
-        plug_dir / "resources" / "ai" / pack.id / "ai.json",
-        json.dumps(pack.to_dict(), indent=2) + "\n",
-    )
+    _write_text(ai_res_dir / "meta.json", json.dumps(meta_json, indent=2) + "\n")
+    _write_text(ai_res_dir / "character.json", json.dumps(character_json, indent=2) + "\n")
+    _write_text(ai_res_dir / "lines.json", json.dumps(lines_json, indent=2) + "\n")
+    _write_text(ai_res_dir / "aiv" / "mapping.json", json.dumps(aiv_mapping_json, indent=2) + "\n")
+    _write_text(ai_res_dir / "ai.json", json.dumps(pack.to_dict(), indent=2) + "\n")
     _write_text(plug_dir / "locale" / "description-en.md", desc_en)
     return plug_dir
 
@@ -653,7 +1197,7 @@ def validate_series(output_dir: Path | str) -> ValidationReport:
     if FAMILY_NAME not in families:
         errors.append(f"Missing required family '{FAMILY_NAME}'")
 
-    # Independent composability check for all 5 personality plugins:
+    # Independent composability & aiSwapper 1.5.0 resource check for all 5 personality plugins:
     # must NOT belong to the mutually exclusive difficulty family and must target distinct lobby slots.
     seen_slots: dict[str, str] = {}
     for pname, _, _ in PERSONALITY_PLUGINS:
@@ -668,14 +1212,113 @@ def validate_series(output_dir: Path | str) -> ValidationReport:
         tags = pdef.get("tags") or []
         if not isinstance(tags, list) or not tags:
             errors.append(f"{pname}: tags discovery metadata must be non-empty")
-        for ai_json in pdir.rglob("ai.json"):
-            pack = validate_pack(json.loads(ai_json.read_text(encoding="utf-8")))
+
+        ai_dir_name = _personality_dir_name(pname)
+        ai_res_dir = pdir / "resources" / "ai" / ai_dir_name
+        req_files = (
+            ai_res_dir / "meta.json",
+            ai_res_dir / "character.json",
+            ai_res_dir / "lines.json",
+            ai_res_dir / "aiv" / "mapping.json",
+            ai_res_dir / "ai.json",
+        )
+        for rf in req_files:
+            if not rf.is_file():
+                errors.append(
+                    f"{pname}: missing required aiSwapper resource {rf.relative_to(pdir)}"
+                )
+
+        meta_path = ai_res_dir / "meta.json"
+        if meta_path.is_file():
+            try:
+                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                for mk in (
+                    "name",
+                    "description",
+                    "author",
+                    "version",
+                    "defaultLang",
+                    "supportedLang",
+                    "switched",
+                ):
+                    if mk not in meta:
+                        errors.append(f"{pname}/meta.json: missing required key '{mk}'")
+                sw = meta.get("switched") or {}
+                expected_sw = {
+                    "aiv": True,
+                    "startTroops": True,
+                    "lines": True,
+                    "portrait": False,
+                    "binks": False,
+                    "speech": False,
+                    "aic": False,
+                    "lord": False,
+                }
+                for sw_k, sw_v in expected_sw.items():
+                    if sw.get(sw_k) is not sw_v:
+                        errors.append(
+                            f"{pname}/meta.json: switched.{sw_k}={sw.get(sw_k)!r} != {sw_v!r}"
+                        )
+            except Exception as exc:
+                errors.append(f"{pname}/meta.json: parse error: {exc}")
+
+        char_path = ai_res_dir / "character.json"
+        if char_path.is_file():
+            try:
+                ch = json.loads(char_path.read_text(encoding="utf-8"))
+                st = ch.get("startTroops")
+                if not isinstance(st, dict) or not {"normal", "crusader", "deathmatch"} <= set(st):
+                    errors.append(
+                        f"{pname}/character.json: startTroops must define normal, crusader, deathmatch"
+                    )
+            except Exception as exc:
+                errors.append(f"{pname}/character.json: parse error: {exc}")
+
+        lines_path = ai_res_dir / "lines.json"
+        if lines_path.is_file():
+            try:
+                ln = json.loads(lines_path.read_text(encoding="utf-8"))
+                for lk in ("ai_name", "description", "title_1", "taunt_1", "victory_1"):
+                    if not isinstance(ln.get(lk), str) or not ln[lk]:
+                        errors.append(f"{pname}/lines.json: missing non-empty key '{lk}'")
+            except Exception as exc:
+                errors.append(f"{pname}/lines.json: parse error: {exc}")
+
+        mapping_path = ai_res_dir / "aiv" / "mapping.json"
+        if mapping_path.is_file():
+            try:
+                mp = json.loads(mapping_path.read_text(encoding="utf-8"))
+                if not isinstance(mp, dict):
+                    errors.append(f"{pname}/aiv/mapping.json: must be a JSON object")
+            except Exception as exc:
+                errors.append(f"{pname}/aiv/mapping.json: parse error: {exc}")
+
+        ai_json_path = ai_res_dir / "ai.json"
+        if ai_json_path.is_file():
+            pack = validate_pack(json.loads(ai_json_path.read_text(encoding="utf-8")))
             prev = seen_slots.get(pack.lobby_slot)
             if prev is not None and prev != pname:
                 errors.append(
                     f"Personality lobby_slot collision on '{pack.lobby_slot}': {prev} vs {pname}"
                 )
             seen_slots[pack.lobby_slot] = pname
+
+    # Validate selfaware-engine/init.lua exists and exports required API
+    engine_entry = defs_by_name.get("selfaware-engine")
+    if engine_entry is not None:
+        init_lua_path = engine_entry[0] / "init.lua"
+        if not init_lua_path.is_file():
+            errors.append("selfaware-engine: missing init.lua")
+        else:
+            lua_src = init_lua_path.read_text(encoding="utf-8")
+            for sym in (
+                "function M.enable",
+                "function M.getConfig",
+                "function M.applyDifficultyPlugin",
+                "function M.disable",
+            ):
+                if sym not in lua_src:
+                    errors.append(f"selfaware-engine/init.lua: missing required export '{sym}'")
 
     return ValidationReport(
         ok=not errors,

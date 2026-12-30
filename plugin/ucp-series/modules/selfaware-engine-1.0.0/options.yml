@@ -89,3 +89,9 @@ options:
           min: 1
           max: 800
           value: 50
+      - url: selfaware-engine.balance.autoProbe
+        text: "Auto-probe active balance tables (Vanilla / Ascension)"
+        display: Checkbox
+        contents:
+          type: boolean
+          value: true

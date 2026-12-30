@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import json
 import random
 from collections import defaultdict
@@ -45,12 +46,15 @@ from ai.mind.profile import (
 )
 from ai.observe.seat_view import build_seat_view
 from tools.league.diversity import (
+    INTER_JSD_HARD,
     INTRA_JSD_MIN,
+    MUTATION_SURGE_MULTIPLIER,
     ArchiveCandidate,
     StrategyFingerprint,
     average_fingerprints,
     compute_mutation_sigma,
     evaluate_inter_clone_gate,
+    jsd_matrix,
     multi_fingerprint_entropy_bits,
     select_intra_lineage_archive,
 )
@@ -62,9 +66,14 @@ from tools.league.ratings import (
     RatingCI,
     balance_agnostic_fitness,
     check_balance_floor,
-    paired_block_bootstrap_ci,
+    fit_mode_separated_mle_cis,
 )
-from tools.league.report import GenerationSummary, LossAutopsy, generate_league_report
+from tools.league.report import (
+    SIMULATED_MODE_LABEL,
+    GenerationSummary,
+    LossAutopsy,
+    generate_league_report,
+)
 from tools.league.schedule import (
     BALANCES,
     GOLD_TIERS,
@@ -254,7 +263,7 @@ class Stage0Result:
     unique_actions: int
 
 
-def _smoke_seat_view() -> Any:
+def _smoke_seat_view(*, combat: bool = False) -> Any:
     goods = [0] * 24
     goods[1] = 80
     goods[3] = 40
@@ -280,8 +289,34 @@ def _smoke_seat_view() -> Any:
     }
     raw_units = [
         {"nr": 1, "owner": 1, "type": 55, "x": 100, "y": 100, "health": 120000},
+        {
+            "nr": 10,
+            "owner": 1,
+            "type": 70,
+            "x": 104,
+            "y": 100,
+            "health": 600,
+            "state": 106 if combat else 1,
+        },
+        {
+            "nr": 11,
+            "owner": 1,
+            "type": 75,
+            "x": 105,
+            "y": 101,
+            "health": 800,
+            "state": 106 if combat else 1,
+        },
         {"nr": 2, "owner": 2, "type": 55, "x": 280, "y": 280, "health": 150000},
-        {"nr": 3, "owner": 2, "type": 75, "x": 125, "y": 105},
+        {
+            "nr": 3,
+            "owner": 2,
+            "type": 75,
+            "x": 125,
+            "y": 105,
+            "health": 400,
+            "state": 106 if combat else 1,
+        },
     ]
     return build_seat_view(
         raw_view,
@@ -306,21 +341,11 @@ def stage0_offline_gate(pack: AIPackV2) -> Stage0Result:
         errors.extend(conflicts)
 
     engine = MindEngine(pack)
-    sv = _smoke_seat_view()
+    sv_peace = _smoke_seat_view(combat=False)
+    sv_combat = _smoke_seat_view(combat=True)
     state = engine.new_state(1)
-    bundle_peace = engine.evaluate(
-        sv, state, context=DecisionContext(fletcher_count=2, open_front_targets=3)
-    )
-    bundle_combat = engine.evaluate(
-        sv,
-        state,
-        context=DecisionContext(
-            imminent_combat=True,
-            estimated_battle_win_prob=0.72,
-            fletcher_count=2,
-            open_front_targets=3,
-        ),
-    )
+    bundle_peace = engine.evaluate(sv_peace, state, context=DecisionContext(open_front_targets=3))
+    bundle_combat = engine.evaluate(sv_combat, state, context=DecisionContext(open_front_targets=3))
     actions = {
         bundle_peace.economy_intent.action,
         bundle_peace.military_intent.action,
@@ -429,12 +454,18 @@ def _pack_strength_score(
     return 0.30 + 0.42 * raw
 
 
+def _deterministic_match_seed(spec_seed: int, match_id: str) -> int:
+    """Stable SHA-256 seed immune to Python's randomized `PYTHONHASHSEED`."""
+    digest = hashlib.sha256(f"{spec_seed}:{match_id}".encode("utf-8")).digest()
+    return int.from_bytes(digest[:8], "big")
+
+
 def simulate_match(
     spec: MatchSpec,
     packs_by_id: Mapping[str, AIPackV2],
 ) -> tuple[MatchOutcome, dict[str, StrategyFingerprint], list[LossAutopsy]]:
     """Deterministic pure-Python simulator for 1v1, 2v2, and 4p FFA matches."""
-    rng = random.Random(spec.seed ^ (hash(spec.match_id) & 0xFFFFFFFF))
+    rng = random.Random(_deterministic_match_seed(spec.seed, spec.match_id))
     team_seats: dict[int, list[Any]] = defaultdict(list)
     for s in spec.seats:
         team_seats[s.team].append(s)
@@ -563,6 +594,7 @@ class HillclimbResult:
     promotion_summary: Mapping[str, Any]
     report_markdown: str
     report_path: Path | None
+    mode_mle_cis: Mapping[str, Mapping[str, RatingCI]] = ()  # type: ignore[assignment]
 
 
 def _compute_agent_fitness(
@@ -574,12 +606,13 @@ def _compute_agent_fitness(
     for o in outcomes:
         if not o.is_scoreable:
             continue
+        ranks = o.effective_ranks
         k = len(o.teams)
-        for team, rk in zip(o.teams, o.ranks, strict=True):
+        for team, rk in zip(o.teams, ranks, strict=True):
             if agent_id not in team:
                 continue
-            tied = sum(1 for r in o.ranks if r == rk)
-            worse = sum(1 for r in o.ranks if r > rk)
+            tied = sum(1 for r in ranks if r == rk)
+            worse = sum(1 for r in ranks if r > rk)
             frac = (worse + 0.5 * (tied - 1)) / max(1.0, float(k - 1))
             by_bal[o.balance][0] += frac
             by_bal[o.balance][1] += 1.0
@@ -591,6 +624,104 @@ def _compute_agent_fitness(
     slice_wrs = [sc / cnt for sc, cnt in by_slice.values() if cnt > 0]
     fit = balance_agnostic_fitness(v_wr, a_wr, slice_wrs)
     return fit, v_wr, a_wr, slice_wrs
+
+
+def evaluate_stage2_promotion(
+    *,
+    candidate_id: str,
+    incumbent_id: str,
+    holdout_outcomes: Sequence[MatchOutcome],
+    mle_cis: Mapping[str, RatingCI],
+    champion_fingerprints: Mapping[str, StrategyFingerprint],
+    min_matches: int = 40,
+    min_balance_floor: float = DEFAULT_MIN_BALANCE_FLOOR,
+    inter_jsd_hard: float = INTER_JSD_HARD,
+    simulated: bool = True,
+) -> dict[str, Any]:
+    """Enforce ALL 4 stated Stage 2 promotion criteria with zero shortcuts.
+
+    A candidate is promoted (`promoted=True`) ONLY if EVERY criterion holds:
+    1. Valid scoreable holdout matches for candidate >= `min_matches` (crashes/hangs/invalid excluded).
+    2. Per-balance floor met on BOTH Vanilla and Ascension (`>= min_balance_floor`).
+    3. Candidate strictly beats incumbent on BOTH Balance-Agnostic Composite Fitness AND
+       paired-block bootstrap Elo 95% lower bound (`candidate.ci_low_95 > incumbent.point_elo`).
+    4. Hard inter-personality JSD diversity floor satisfied across ALL champion pairs
+       (ZERO pairs below `inter_jsd_hard = 0.14`).
+    """
+    valid_matches = sum(
+        1
+        for o in holdout_outcomes
+        if o.is_scoreable and any(candidate_id in team for team in o.teams)
+    )
+    matches_ok = valid_matches >= int(min_matches)
+
+    cand_fit, cand_v_wr, cand_a_wr, _ = _compute_agent_fitness(candidate_id, holdout_outcomes)
+    inc_fit, _inc_v_wr, _inc_a_wr, _ = _compute_agent_fitness(incumbent_id, holdout_outcomes)
+    floor_ok, floor_msg = check_balance_floor(cand_v_wr, cand_a_wr, min_floor=min_balance_floor)
+
+    cand_ci = mle_cis.get(candidate_id)
+    inc_ci = mle_cis.get(incumbent_id)
+    fitness_beats_incumbent = cand_fit > inc_fit
+    elo_ci_beats_incumbent = (
+        cand_ci is not None and inc_ci is not None and cand_ci.ci_low_95 > inc_ci.point_elo
+    )
+    incumbent_ok = fitness_beats_incumbent and elo_ci_beats_incumbent
+
+    # Hard JSD diversity floor across ALL pairs of champion personalities
+    mat = jsd_matrix(champion_fingerprints)
+    names = sorted(champion_fingerprints.keys())
+    min_pair_jsd = 1.0
+    jsd_violations: list[str] = []
+    for i in range(len(names)):
+        for j in range(i + 1, len(names)):
+            a, b = names[i], names[j]
+            d = mat[a][b].composite
+            if d < min_pair_jsd:
+                min_pair_jsd = d
+            if d < inter_jsd_hard:
+                jsd_violations.append(f"{a} vs {b} ({d:.4f} < {inter_jsd_hard:.2f})")
+    diversity_ok = len(jsd_violations) == 0
+
+    rejection_reasons: list[str] = []
+    if not matches_ok:
+        rejection_reasons.append(f"valid_holdout_matches={valid_matches} < {min_matches}")
+    if not floor_ok:
+        rejection_reasons.append(floor_msg)
+    if not fitness_beats_incumbent:
+        rejection_reasons.append(
+            f"candidate_fitness={cand_fit:.4f} <= incumbent_fitness={inc_fit:.4f}"
+        )
+    if not elo_ci_beats_incumbent:
+        c_lo = cand_ci.ci_low_95 if cand_ci is not None else float("nan")
+        i_elo = inc_ci.point_elo if inc_ci is not None else float("nan")
+        rejection_reasons.append(f"candidate_elo_ci_low={c_lo:.2f} <= incumbent_elo={i_elo:.2f}")
+    if not diversity_ok:
+        rejection_reasons.append(f"inter_jsd_hard_violations={jsd_violations}")
+
+    promoted = matches_ok and floor_ok and incumbent_ok and diversity_ok
+    return {
+        "mode": SIMULATED_MODE_LABEL if simulated else "LIVE",
+        "simulated": bool(simulated),
+        "lead_champion": candidate_id,
+        "incumbent_id": incumbent_id,
+        "holdout_matches_for_lead": valid_matches,
+        "required_min_holdout_matches": int(min_matches),
+        "matches_ok": matches_ok,
+        "lead_composite_fitness": round(cand_fit, 4),
+        "incumbent_composite_fitness": round(inc_fit, 4),
+        "fitness_beats_incumbent": fitness_beats_incumbent,
+        "lead_elo": cand_ci.point_elo if cand_ci is not None else None,
+        "lead_elo_ci_low": cand_ci.ci_low_95 if cand_ci is not None else None,
+        "incumbent_elo": inc_ci.point_elo if inc_ci is not None else None,
+        "elo_ci_beats_incumbent": elo_ci_beats_incumbent,
+        "lead_balance_floor": floor_msg,
+        "floor_ok": floor_ok,
+        "min_inter_personality_jsd": round(min_pair_jsd, 4),
+        "jsd_violations": jsd_violations,
+        "diversity_ok": diversity_ok,
+        "rejection_reasons": rejection_reasons,
+        "promoted": promoted,
+    }
 
 
 def run_qd_hillclimb(
@@ -632,6 +763,7 @@ def run_qd_hillclimb(
     all_outcomes: list[MatchOutcome] = []
     all_autopsies: list[LossAutopsy] = []
     gen_summaries: list[GenerationSummary] = []
+    clone_surge_next: dict[str, bool] = {pid: False for pid in p_ids}
 
     for gen in range(1, generations + 1):
         stage0_total = 0
@@ -647,6 +779,10 @@ def run_qd_hillclimb(
             within_h = multi_fingerprint_entropy_bits(elite_fps[pid])
             within_entropies.append(within_h)
             eff_sigma, surged = compute_mutation_sigma(base_sigma, within_h)
+            if clone_surge_next[pid] and not surged:
+                eff_sigma = round(base_sigma * MUTATION_SURGE_MULTIPLIER, 6)
+                surged = True
+            clone_surge_next[pid] = False
             if surged:
                 surge_pids.append(pid)
 
@@ -722,6 +858,8 @@ def run_qd_hillclimb(
                 mu=mu,
                 intra_jsd_min=INTRA_JSD_MIN,
             )
+            if len(selected) < mu:
+                clone_surge_next[pid] = True
             if selected:
                 archives[pid] = [c.payload for c in selected]
                 elite_fps[pid] = [c.fingerprint for c in selected]
@@ -744,26 +882,33 @@ def run_qd_hillclimb(
         )
 
     # Stage 2: Held-out N >= 40 paired gauntlet across Vanilla + Ascension (1v1, 2v2, 4p FFA)
+    # Include baseline incumbents (`<pid>__incumbent`) alongside evolved champions for honest comparison!
     champions: dict[str, AIPackV2] = {}
     champ_eval_packs: dict[str, AIPackV2] = {}
+    incumbent_ids: dict[str, str] = {}
     for pid in p_ids:
         raw_c = copy.deepcopy(archives[pid][0].to_dict())
         raw_c["id"] = pid
         champ = validate_pack(raw_c)
         champions[pid] = champ
         champ_eval_packs[pid] = champ
+        inc_id = f"{pid}__incumbent"
+        incumbent_ids[pid] = inc_id
+        champ_eval_packs[inc_id] = base_packs[pid]
 
-    # Build held-out schedule guaranteeing >= holdout_min_matches per champion + round-robin + 2v2 + FFA4
-    holdout_specs: list[MatchSpec] = []
-    # 1v1 against anchors across 2 holdout maps x 4 gold tiers x 2 balances x 2 swaps = 32 per anchor (64 total per champion!)
+    # Build held-out schedule guaranteeing >= holdout_min_matches per champion + incumbent head-to-head + 2v2 + FFA4
     matchups_1v1: list[tuple[str, str]] = []
     for pid in p_ids:
+        inc_id = incumbent_ids[pid]
+        matchups_1v1.append((pid, inc_id))
         for opp in ANCHOR_OPPONENTS:
             matchups_1v1.append((pid, opp))
+            matchups_1v1.append((inc_id, opp))
     for i in range(len(p_ids)):
         for j in range(i + 1, len(p_ids)):
             matchups_1v1.append((p_ids[i], p_ids[j]))
 
+    holdout_specs: list[MatchSpec] = []
     holdout_specs.extend(
         generate_1v1_paired_swaps(
             matchups_1v1,
@@ -807,15 +952,16 @@ def run_qd_hillclimb(
             champ_fps_accum[aid].append(fp)
         holdout_autopsies.extend(losses)
 
-    # Fit online MultiModeRatings + exact offline MLE Plackett-Luce + Paired-Block Bootstrap 95% CIs
+    # Fit online MultiModeRatings + exact offline Hunter MM MLE Plackett-Luce + Paired-Block Bootstrap 95% CIs
     multi_mode = MultiModeRatings()
     multi_mode.ingest(holdout_outcomes)
-    mle_cis = paired_block_bootstrap_ci(
+    mode_mle_cis = fit_mode_separated_mle_cis(
         holdout_outcomes,
         n_resamples=bootstrap_resamples,
         seed=seed + 101,
         anchor_agent=DEFAULT_ANCHOR_AGENT,
     )
+    mle_cis = mode_mle_cis["overall"]
     final_fps = {
         pid: (
             average_fingerprints(champ_fps_accum[pid])
@@ -825,20 +971,18 @@ def run_qd_hillclimb(
         for pid in p_ids
     }
 
-    # Evaluate Stage 2 promotion verdict for top personality vs incumbent
+    # Evaluate Stage 2 promotion verdict enforcing ALL 4 stated criteria against baseline incumbent
     top_pid = max(p_ids, key=lambda pid: mle_cis[pid].point_elo if pid in mle_cis else 0.0)
-    top_matches = sum(1 for o in holdout_outcomes if any(top_pid in t for t in o.teams))
-    top_fit, top_v, top_a, _ = _compute_agent_fitness(top_pid, holdout_outcomes)
-    floor_ok, floor_msg = check_balance_floor(top_v, top_a, min_floor=min_balance_floor)
-    promoted = top_matches >= holdout_min_matches and floor_ok
-    promotion_summary = {
-        "lead_champion": top_pid,
-        "holdout_matches_for_lead": top_matches,
-        "required_min_holdout_matches": holdout_min_matches,
-        "lead_composite_fitness": round(top_fit, 4),
-        "lead_balance_floor": floor_msg,
-        "promoted": promoted,
-    }
+    promotion_summary = evaluate_stage2_promotion(
+        candidate_id=top_pid,
+        incumbent_id=incumbent_ids[top_pid],
+        holdout_outcomes=holdout_outcomes,
+        mle_cis=mle_cis,
+        champion_fingerprints=final_fps,
+        min_matches=holdout_min_matches,
+        min_balance_floor=min_balance_floor,
+        simulated=True,
+    )
 
     report_md = generate_league_report(
         outcomes=holdout_outcomes,
@@ -848,6 +992,8 @@ def run_qd_hillclimb(
         generations=gen_summaries,
         autopsies=holdout_autopsies[:10],
         promotion_summary=promotion_summary,
+        mode_mle_cis=mode_mle_cis,
+        simulated=True,
         anchor_agent=DEFAULT_ANCHOR_AGENT,
         min_balance_floor=min_balance_floor,
     )
@@ -863,6 +1009,28 @@ def run_qd_hillclimb(
             encoding="utf-8",
             newline="\n",
         )
+        (out_path / "league_summary.json").write_text(
+            json.dumps(
+                {
+                    "mode": SIMULATED_MODE_LABEL,
+                    "simulated": True,
+                    "promotion_summary": promotion_summary,
+                    "mle_elo": {
+                        aid: {
+                            "point_elo": ci.point_elo,
+                            "ci_low_95": ci.ci_low_95,
+                            "ci_high_95": ci.ci_high_95,
+                            "n_blocks": ci.n_blocks,
+                        }
+                        for aid, ci in sorted(mle_cis.items())
+                    },
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
 
     return HillclimbResult(
         generations=tuple(gen_summaries),
@@ -875,6 +1043,7 @@ def run_qd_hillclimb(
         promotion_summary=promotion_summary,
         report_markdown=report_md,
         report_path=report_path,
+        mode_mle_cis=mode_mle_cis,
     )
 
 

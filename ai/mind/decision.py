@@ -33,7 +33,7 @@ from ai.mind.profile import CASTLE_PHASES, AIPackV2
 from ai.mind.store import ConceptStore
 from ai.mind.wits import get_wits_profile
 from ai.observe.fairness import get_fairness_profile
-from ai.observe.seat_view import SeatView
+from ai.observe.seat_view import FIGHTING_STATES, SeatView
 
 # Counter matrix: counter_table[own_role][enemy_role] -> effectiveness multiplier.
 # Grounded in ai/catalog/tactics.json (`mil.counter_pick`) and OpenSHC damage tables.
@@ -113,7 +113,12 @@ def _chebyshev(a: tuple[int, int], b: tuple[int, int]) -> int:
 
 @dataclass(frozen=True)
 class DecisionContext:
-    """Supplemental L0/L1 map-and-economy observations for one evaluation step."""
+    """Supplemental own-seat / map-geometry / public-signal observations for one step.
+
+    Structurally excludes hidden foreign state (raw win probabilities, foreign gold,
+    or unfiltered ally treasury) so `DecisionContext` can NEVER bypass the L0 `SeatView`
+    fairness gate. Every heuristic/default field here carries `ESTIMATE` provenance.
+    """
 
     stockpile_move_gain_gold: float = 0.0
     crossbow_net_margin: float = 32.0
@@ -126,15 +131,16 @@ class DecisionContext:
     moat_base_roi: float = 0.55
     tower_base_value: float = 0.55
     wall_base_value: float = 0.55
-    estimated_battle_win_prob: float = 0.62
-    battle_uncertainty: float = 0.22
-    ally_threat_strength: float = 0.0
-    ally_gold_deficit: float = 0.0
-    ally_attacking_enemy: int | None = None
     open_front_targets: int = 2
     lord_max_hp: int = 150000
-    fletcher_count: int = 0
-    imminent_combat: bool = False
+    ally_tribute_requested: bool = False
+    context_provenance: str = "ESTIMATE"
+
+    def __post_init__(self) -> None:
+        if self.context_provenance not in ("ESTIMATE", "UNKNOWN"):
+            raise ValueError(
+                "DecisionContext holds supplemental estimates and must carry 'ESTIMATE' or 'UNKNOWN' provenance"
+            )
 
 
 @dataclass(frozen=True)
@@ -207,6 +213,50 @@ class DecisionBundle:
             "team": {
                 "action": self.team_intent.action,
                 "params": dict(self.team_intent.params),
+            },
+        }
+
+    def decision_actions_signature(self) -> dict[str, Any]:
+        """Behavioral decision signature excluding echoed static config metadata.
+
+        Omits direct echoes of `fairness_profile`, `wits_tier`, `effective_cadence_ticks`,
+        `primary_strategy`, and `target_phase` so knob-sensitivity tests verify that every
+        parameter alters ACTUAL chosen decisions rather than echoed metadata.
+        """
+        return {
+            "active_strategy": self.active_strategy,
+            "active_ace": self.active_ace,
+            "switched_ace": self.switched_ace,
+            "portfolio_action": self.portfolio_intent.action,
+            "economy": {
+                "action": self.economy_intent.action,
+                "tax_mode": self.economy_intent.params["tax_mode"],
+                "fear_target": self.economy_intent.params["fear_target"],
+                "supply_mode": self.economy_intent.params["supply_mode"],
+                "retool_crossbows": self.economy_intent.params["retool_crossbows"],
+                "relocate_stockpile": self.economy_intent.params["relocate_stockpile"],
+                "payback_approved": self.economy_intent.params["payback_approved"],
+                "wood_reserve_met": self.economy_intent.params["wood_reserve_met"],
+                "food_reserve_met": self.economy_intent.params["food_reserve_met"],
+            },
+            "military": {
+                "action": self.military_intent.action,
+                "primary_role": self.military_intent.params["primary_role"],
+                "squad_fronts": self.military_intent.params["squad_fronts"],
+                "commit_attack": self.military_intent.params["commit_attack"],
+                "defence_chest_met": self.military_intent.params["defence_chest_met"],
+                "raid_peasants_ready": self.military_intent.params["raid_peasants_ready"],
+                "lord_order": self.military_intent.params["lord_order"],
+            },
+            "castle": {
+                "action": self.castle_intent.action,
+                "phase_advance_wanted": self.castle_intent.params["phase_advance_wanted"],
+                "enclose_allowed": self.castle_intent.params["enclose_allowed"],
+            },
+            "team": {
+                "action": self.team_intent.action,
+                "tribute_gold": self.team_intent.params["tribute_gold"],
+                "joint_target": self.team_intent.params["joint_target"],
             },
         }
 
@@ -391,8 +441,10 @@ class MindEngine:
         enemy_snaps = st.beliefs.observe(seat_view)
         agg_posture = {p: 0.0 for p in ("rush", "raid", "eco_boom", "turtle", "siege_mass")}
         agg_roles = {r: 0.0 for r in ROLE_NAMES}
+        avg_belief_coverage = 0.0
         if enemy_snaps:
             for snap in enemy_snaps.values():
+                avg_belief_coverage += snap.eco_estimate.coverage / len(enemy_snaps)
                 for p, val in snap.posture_probs.items():
                     agg_posture[p] += val / len(enemy_snaps)
                 for r, val in snap.role_comp.items():
@@ -409,6 +461,31 @@ class MindEngine:
             for u in seat_view.visible_enemy_units():
                 if _chebyshev((u.x, u.y), seat_view.home) <= facts.THREAT_RADIUS:
                     home_threats += 1
+
+        # Derive combat-engagement state strictly from L0 SeatView (zero bypass!)
+        active_fighting = any(
+            u.fights is not None or u.state in FIGHTING_STATES for u in seat_view.own_units
+        ) or any(fu.is_fighting for fu in seat_view.visible_enemy_units())
+
+        # Derive estimated battle win probability & uncertainty strictly from L0 SeatView + beliefs
+        own_combat_hp = sum(
+            max(1, u.health)
+            for u in seat_view.own_units
+            if u.unit_type not in (facts.PEASANT, facts.LORD)
+        )
+        enemy_combat_hp = sum(
+            max(1, fu.health)
+            for fu in seat_view.visible_enemy_units()
+            if fu.unit_type not in (facts.PEASANT, facts.LORD)
+        )
+        l0_win_prob = (own_combat_hp + 300.0) / float(own_combat_hp + enemy_combat_hp + 600.0)
+        if eff_f8:
+            # F8 computer-AI wave timing advantage strictly against eligible shc_ai seats
+            l0_win_prob = min(0.95, l0_win_prob + 0.04)
+        l0_uncertainty = 0.16 + 0.32 * (1.0 - avg_belief_coverage)
+        if eff_f10:
+            # F10 shot foresight narrows combat variance when explicitly enabled
+            l0_uncertainty *= 0.55
 
         # Push L0 inputs into ConceptStore
         st.store.set_input("own_gold", eco.gold, tick=tick)
@@ -477,7 +554,13 @@ class MindEngine:
 
         # 2. Economy domain
         economy_intent = self._score_economy(
-            seat_view, ctx, tick, home_threats, float(pressure_cv.value), st.active_strategy
+            seat_view,
+            ctx,
+            tick,
+            home_threats,
+            float(pressure_cv.value),
+            st.active_strategy,
+            active_fighting=active_fighting,
         )
         audit.extend(economy_intent.gates)
 
@@ -491,6 +574,8 @@ class MindEngine:
             home_threats,
             eff_f8,
             eff_f10,
+            l0_win_prob=l0_win_prob,
+            l0_uncertainty=l0_uncertainty,
         )
         audit.extend(military_intent.gates)
 
@@ -630,10 +715,13 @@ class MindEngine:
         home_threats: int,
         pressure: float,
         active_strategy: str,
+        *,
+        active_fighting: bool = False,
     ) -> ScoredIntent:
         econ_cfg = self.pack.economy
         eco = seat_view.own_economy
         gates: list[GateTrace] = []
+        ctx_prov = ctx.context_provenance
 
         # 1. Opening stockpile relocation check
         can_relocate = (
@@ -647,13 +735,13 @@ class MindEngine:
                 gate_name="economy.relocate_stockpile",
                 passed=can_relocate,
                 reason=f"flag={econ_cfg.relocate_stockpile}, gain={ctx.stockpile_move_gain_gold}",
-                provenance_kind="PROVEN",
+                provenance_kind=ctx_prov,
                 inputs={"flag": econ_cfg.relocate_stockpile, "tick": tick},
             )
         )
 
-        # 2. Fletcher retooling check (bows -> crossbows)
-        fletchers = max(ctx.fletcher_count, eco.buildings.get(12, 0))
+        # 2. Fletcher retooling check (bows -> crossbows; fletcher count strictly from L0 SeatView)
+        fletchers = eco.buildings.get(12, 0)
         can_retool = (
             econ_cfg.retool_fletchers
             and fletchers > 0
@@ -665,12 +753,12 @@ class MindEngine:
                 gate_name="economy.retool_fletchers",
                 passed=can_retool,
                 reason=f"flag={econ_cfg.retool_fletchers}, fletchers={fletchers}",
-                provenance_kind="PROVEN",
+                provenance_kind=ctx_prov,
                 inputs={"flag": econ_cfg.retool_fletchers, "fletchers": fletchers},
             )
         )
 
-        # 3. Food reserve gate
+        # 3. Food reserve gate (strictly proven from L0 SeatView own economy)
         food_low = eco.food < econ_cfg.food_reserve_units
         gates.append(
             GateTrace(
@@ -682,7 +770,7 @@ class MindEngine:
             )
         )
 
-        # 4. Wood reserve gate
+        # 4. Wood reserve gate (depends on estimated monthly_wood_burn)
         required_wood = round(econ_cfg.wood_reserve_months * ctx.monthly_wood_burn, 2)
         wood_ok = eco.wood >= required_wood
         gates.append(
@@ -690,12 +778,12 @@ class MindEngine:
                 gate_name="economy.wood_reserve",
                 passed=wood_ok,
                 reason=f"wood={eco.wood} vs required={required_wood}",
-                provenance_kind="PROVEN",
+                provenance_kind=ctx_prov,
                 inputs={"wood": eco.wood, "required_wood": required_wood},
             )
         )
 
-        # 5. Popularity buffer -> tax/ration directive
+        # 5. Popularity buffer -> tax/ration directive (strictly proven from L0 SeatView)
         if eco.popularity < econ_cfg.pop_buffer - 2:
             tax_mode = "cut_tax_boost_pop"
         elif eco.popularity > econ_cfg.pop_buffer + 6:
@@ -712,8 +800,8 @@ class MindEngine:
             )
         )
 
-        # 6. Fear factor target (eco phase vs combat phase)
-        in_combat = ctx.imminent_combat or home_threats >= 3 or pressure >= 0.48
+        # 6. Fear factor target (eco phase vs combat phase derived strictly from L0 SeatView)
+        in_combat = active_fighting or home_threats >= 3 or pressure >= 0.48
         can_dial_fear = self.pack.has_ability("eco.fear_factor_dial")
         fear_target = (
             econ_cfg.fear_factor_combat_target if in_combat else econ_cfg.fear_factor_eco_target
@@ -725,12 +813,12 @@ class MindEngine:
                 gate_name="economy.fear_factor",
                 passed=can_dial_fear,
                 reason=f"in_combat={in_combat}, target={fear_target}",
-                provenance_kind="PROVEN",
+                provenance_kind="PROVEN" if (active_fighting or home_threats >= 3) else "ESTIMATE",
                 inputs={"in_combat": in_combat, "fear_target": fear_target},
             )
         )
 
-        # 7. Growth horizon & payback gate
+        # 7. Growth horizon & payback gate (uses estimated candidate payback)
         horizon_months = econ_cfg.growth_horizon_ticks / float(facts.MONTH_TICKS)
         payback_ok = (
             ctx.candidate_eco_payback_months <= econ_cfg.payback_max_months
@@ -744,7 +832,7 @@ class MindEngine:
                     f"payback={ctx.candidate_eco_payback_months}m <= "
                     f"min(max={econ_cfg.payback_max_months}m, horizon={horizon_months:.1f}m)"
                 ),
-                provenance_kind="PROVEN",
+                provenance_kind=ctx_prov,
                 inputs={
                     "payback_months": ctx.candidate_eco_payback_months,
                     "payback_max_months": econ_cfg.payback_max_months,
@@ -826,6 +914,9 @@ class MindEngine:
         home_threats: int,
         eff_f8: bool,
         eff_f10: bool,
+        *,
+        l0_win_prob: float = 0.55,
+        l0_uncertainty: float = 0.30,
     ) -> ScoredIntent:
         mil = self.pack.military
         eco = seat_view.own_economy
@@ -878,24 +969,24 @@ class MindEngine:
             )
         )
 
-        # 4. Risk-quantile commit gate (lower quantile = bolder; higher = conservative)
+        # 4. Risk-quantile commit gate (strictly from L0 SeatView win prob & belief uncertainty)
         # Conservative lower confidence bound on win probability:
         # lcb = p_win - (risk_quantile - 0.5) * uncertainty
-        lcb_win_prob = (
-            ctx.estimated_battle_win_prob - (mil.risk_quantile - 0.5) * ctx.battle_uncertainty
-        )
+        lcb_win_prob = l0_win_prob - (mil.risk_quantile - 0.5) * l0_uncertainty
         commit_attack_ok = lcb_win_prob >= 0.52
         gates.append(
             GateTrace(
                 gate_name="military.risk_quantile",
                 passed=commit_attack_ok,
                 reason=(
-                    f"lcb={lcb_win_prob:.3f} (p={ctx.estimated_battle_win_prob:.2f}, "
-                    f"q={mil.risk_quantile:.2f}) >= 0.52"
+                    f"lcb={lcb_win_prob:.3f} (p={l0_win_prob:.2f}, "
+                    f"u={l0_uncertainty:.2f}, q={mil.risk_quantile:.2f}) >= 0.52"
                 ),
                 provenance_kind="ESTIMATE",
                 inputs={
                     "risk_quantile": mil.risk_quantile,
+                    "l0_win_prob": round(l0_win_prob, 4),
+                    "l0_uncertainty": round(l0_uncertainty, 4),
                     "lcb_win_prob": round(lcb_win_prob, 4),
                 },
             )
@@ -983,7 +1074,7 @@ class MindEngine:
                 gate_name="castle.target_phase",
                 passed=phase_wants_advance,
                 reason=f"current={ctx.current_castle_phase}({cur_idx}) vs target={castle.target_phase}({eff_target_idx})",
-                provenance_kind="PROVEN",
+                provenance_kind=ctx.context_provenance,
                 inputs={
                     "current_phase": ctx.current_castle_phase,
                     "target_phase": castle.target_phase,
@@ -999,7 +1090,7 @@ class MindEngine:
                 gate_name="castle.enclose_perimeter",
                 passed=enclose_allowed,
                 reason=f"perimeter={ctx.castle_perimeter_tiles} <= max={castle.enclose_perimeter_max_tiles}",
-                provenance_kind="PROVEN",
+                provenance_kind=ctx.context_provenance,
                 inputs={
                     "perimeter": ctx.castle_perimeter_tiles,
                     "max_tiles": castle.enclose_perimeter_max_tiles,
@@ -1075,21 +1166,60 @@ class MindEngine:
                 gates=tuple(gates),
             )
 
-        # 1. Ally defense relief
-        defend_score = ctx.ally_threat_strength * team.ally_defense_priority
+        # 1. Ally defense relief (derived strictly from L0 SeatView visible threats near ally keep)
+        ally_threat_units = 0
+        ally_lord_injured = False
+        enemy_units = seat_view.visible_enemy_units()
+        for ally_seat in seat_view.allies.values():
+            if ally_seat.keep is not None:
+                for eu in enemy_units:
+                    if (
+                        eu.unit_type not in (facts.PEASANT, facts.LORD)
+                        and _chebyshev((eu.x, eu.y), ally_seat.keep) <= facts.THREAT_RADIUS * 2
+                    ):
+                        ally_threat_units += 1
+            if (
+                ally_seat.lord_health is not None
+                and ally_seat.lord_health < int(0.75 * ctx.lord_max_hp)
+            ):
+                ally_lord_injured = True
+        ally_threat_strength = min(
+            1.5, ally_threat_units / 3.0 + (0.45 if ally_lord_injured else 0.0)
+        )
+        defend_score = ally_threat_strength * team.ally_defense_priority
 
-        # 2. Surplus tribute share
+        # 2. Surplus tribute share (strictly from public ally request signal or visible poverty, NEVER hidden ally gold!)
         surplus_gold = max(0.0, eco.gold - max(250.0, threat_cost_gold))
         tribute_gold = int(round(surplus_gold * team.tribute_surplus_share))
-        tribute_wanted = ctx.ally_gold_deficit >= 100.0 and tribute_gold >= 50
+        ally_visibly_struggling = any(
+            len(a.visible_buildings) <= 1 for a in seat_view.allies.values()
+        )
+        tribute_wanted = (ctx.ally_tribute_requested or ally_visibly_struggling) and tribute_gold >= 50
         tribute_score = (
             min(1.8, (tribute_gold / 250.0) * (1.0 + team.tribute_surplus_share))
             if tribute_wanted
             else 0.0
         )
 
-        # 3. Joint strike with ally
-        joint_score = 0.85 * team.joint_strike_bias if ctx.ally_attacking_enemy is not None else 0.0
+        # 3. Joint strike with ally (derived strictly from visible ally units engaging/approaching an enemy)
+        ally_attacking_enemy: int | None = None
+        ally_units = seat_view.visible_ally_units()
+        for enemy_slot in sorted(seat_view.enemies):
+            enemy_seat = seat_view.enemies[enemy_slot]
+            if enemy_seat.keep is None:
+                continue
+            for au in ally_units:
+                if au.unit_type in (facts.PEASANT, facts.LORD):
+                    continue
+                if (
+                    au.is_fighting
+                    or _chebyshev((au.x, au.y), enemy_seat.keep) <= facts.THREAT_RADIUS * 2
+                ):
+                    ally_attacking_enemy = enemy_slot
+                    break
+            if ally_attacking_enemy is not None:
+                break
+        joint_score = 0.85 * team.joint_strike_bias if ally_attacking_enemy is not None else 0.0
 
         options = [
             ("defend_ally", defend_score),
@@ -1104,8 +1234,13 @@ class MindEngine:
                 gate_name="team.tribute_surplus",
                 passed=tribute_wanted,
                 reason=f"surplus={surplus_gold:.0f}, share={team.tribute_surplus_share:.2f} -> {tribute_gold}g",
-                provenance_kind="PROVEN",
-                inputs={"surplus_gold": surplus_gold, "tribute_gold": tribute_gold},
+                provenance_kind=ctx.context_provenance,
+                inputs={
+                    "surplus_gold": surplus_gold,
+                    "tribute_gold": tribute_gold,
+                    "ally_tribute_requested": ctx.ally_tribute_requested,
+                    "ally_threat_strength": round(ally_threat_strength, 3),
+                },
             )
         )
         return ScoredIntent(
@@ -1115,7 +1250,7 @@ class MindEngine:
             params=MappingProxyType(
                 {
                     "tribute_gold": tribute_gold if action == "send_tribute" else 0,
-                    "joint_target": ctx.ally_attacking_enemy,
+                    "joint_target": ally_attacking_enemy,
                     "option_scores": MappingProxyType({k: round(v, 4) for k, v in options}),
                 }
             ),

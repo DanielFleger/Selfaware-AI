@@ -19,7 +19,12 @@ from tools.league.diversity import (
     multi_fingerprint_entropy_bits,
     select_intra_lineage_archive,
 )
-from tools.league.hillclimb import HillclimbResult, run_qd_hillclimb, stage0_offline_gate
+from tools.league.hillclimb import (
+    HillclimbResult,
+    evaluate_stage2_promotion,
+    run_qd_hillclimb,
+    stage0_offline_gate,
+)
 from tools.league.provision_workers import (
     WorkerLayout,
     complete_ucp3_defaults,
@@ -39,11 +44,18 @@ from tools.league.ratings import (
     check_balance_floor,
     deduplicate_matches,
     fit_mle_plackett_luce,
+    fit_mode_separated_mle_cis,
     paired_block_bootstrap_ci,
     summarize_outcome_health,
     wilson_ci,
 )
-from tools.league.report import GenerationSummary, LossAutopsy, generate_league_report
+from tools.league.report import (
+    LIVE_MODE_LABEL,
+    SIMULATED_MODE_LABEL,
+    GenerationSummary,
+    LossAutopsy,
+    generate_league_report,
+)
 from tools.league.schedule import (
     BALANCES,
     GOLD_TIERS,
@@ -87,7 +99,9 @@ __all__ = [
     "INTER_JSD_HARD",
     "INTER_JSD_SOFT",
     "INTRA_JSD_MIN",
+    "LIVE_MODE_LABEL",
     "MUTATION_SURGE_MULTIPLIER",
+    "SIMULATED_MODE_LABEL",
     "TRACK_WEIGHTS",
     "ArchiveCandidate",
     "DialogWatcher",
@@ -125,7 +139,9 @@ __all__ = [
     "compute_mutation_sigma",
     "deduplicate_matches",
     "evaluate_inter_clone_gate",
+    "evaluate_stage2_promotion",
     "fit_mle_plackett_luce",
+    "fit_mode_separated_mle_cis",
     "generate_1v1_paired_swaps",
     "generate_2v2_paired_swaps",
     "generate_ffa4_latin_squares",

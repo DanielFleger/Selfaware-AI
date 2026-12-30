@@ -1,0 +1,21 @@
+{
+  "name": "SamurAI",
+  "description": "Selfaware-AI Assassin Raider: fast mercenary blitz using stealth assassins, fire raiders, and multi-front pressure. Empty aiv/mapping.json disables vanilla castles.",
+  "author": "DanielFleger",
+  "link": "",
+  "version": "1.0.0",
+  "defaultLang": "en",
+  "supportedLang": [
+    "en"
+  ],
+  "switched": {
+    "aiv": true,
+    "startTroops": true,
+    "lines": true,
+    "portrait": false,
+    "binks": false,
+    "speech": false,
+    "aic": false,
+    "lord": false
+  }
+}

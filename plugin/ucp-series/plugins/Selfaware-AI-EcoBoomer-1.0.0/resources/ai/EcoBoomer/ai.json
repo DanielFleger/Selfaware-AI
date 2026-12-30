@@ -1,0 +1,71 @@
+{
+  "schema_version": 2,
+  "id": "eco_boomer",
+  "name": "Eco Boomer",
+  "lobby_slot": "emir",
+  "fairness_profile": "fair_vs_shc_ai",
+  "difficulty": "tactician",
+  "abilities": "all",
+  "portfolio": {
+    "primary_strategy": "eco.growth_first",
+    "aces": [
+      {
+        "id": "workshop_boom",
+        "strategy": "eco.growth_first",
+        "weight": 1.85
+      },
+      {
+        "id": "turtle_scale",
+        "strategy": "mil.turtle_then_strike",
+        "weight": 0.95
+      },
+      {
+        "id": "late_raid_punish",
+        "strategy": "mil.raid_race",
+        "weight": 0.55
+      }
+    ],
+    "switch_hysteresis": 0.3,
+    "min_phase_dwell_ticks": 2600
+  },
+  "economy": {
+    "growth_horizon_ticks": 38400,
+    "payback_max_months": 36,
+    "wood_reserve_months": 0.35,
+    "food_reserve_units": 22,
+    "relocate_stockpile": false,
+    "retool_fletchers": true,
+    "weapon_prod_vs_merc_bias": 0.98,
+    "fear_factor_eco_target": -5,
+    "fear_factor_combat_target": -2,
+    "pop_buffer": 95
+  },
+  "military": {
+    "role_affinity": {
+      "stealth_strike": 0.3,
+      "fire_raider": 0.3,
+      "ranged_dps": 2.0,
+      "heavy_melee": 0.35,
+      "siege_breach": 0.3,
+      "mobile_skirmish": 0.3
+    },
+    "risk_quantile": 0.72,
+    "counter_adaptation_weight": 0.65,
+    "multi_front_split_bias": 0.05,
+    "defence_chest_coverage": 0.85,
+    "spare_peasant_raid_floor": 28,
+    "lord_sortie_min_hp_frac": 0.8
+  },
+  "castle": {
+    "target_phase": "EXTEND",
+    "granary_ring_priority": 0.05,
+    "moat_roi_multiplier": 0.2,
+    "tower_investment_bias": 0.05,
+    "enclose_perimeter_max_tiles": 360
+  },
+  "team": {
+    "ally_defense_priority": 0.3,
+    "tribute_surplus_share": 0.04,
+    "joint_strike_bias": 0.55
+  }
+}

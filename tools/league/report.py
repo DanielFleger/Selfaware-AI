@@ -67,6 +67,10 @@ class LossAutopsy:
     diagnosis: str
 
 
+SIMULATED_MODE_LABEL = "SIMULATED (offline surrogate — NOT live Stronghold Crusader measurements)"
+LIVE_MODE_LABEL = "LIVE (Stronghold Crusader match measurements)"
+
+
 def _agent_win_stats(outcomes: Sequence[MatchOutcome]) -> dict[str, dict[str, Any]]:
     stats: dict[str, dict[str, Any]] = {}
 
@@ -83,11 +87,12 @@ def _agent_win_stats(outcomes: Sequence[MatchOutcome]) -> dict[str, dict[str, An
     for o in outcomes:
         if not o.is_scoreable:
             continue
+        ranks = o.effective_ranks
         k = len(o.teams)
-        for team, rk in zip(o.teams, o.ranks, strict=True):
+        for team, rk in zip(o.teams, ranks, strict=True):
             # Convert placement to [0, 1] score: 1st = 1.0, last = 0.0, ties averaged
-            tied = sum(1 for r in o.ranks if r == rk)
-            worse = sum(1 for r in o.ranks if r > rk)
+            tied = sum(1 for r in ranks if r == rk)
+            worse = sum(1 for r in ranks if r > rk)
             frac = (worse + 0.5 * (tied - 1)) / max(1.0, float(k - 1))
             for agent in team:
                 b = _bucket(agent)
@@ -109,19 +114,28 @@ def generate_league_report(
     generations: Sequence[GenerationSummary] = (),
     autopsies: Sequence[LossAutopsy] = (),
     promotion_summary: Mapping[str, Any] | None = None,
+    mode_mle_cis: Mapping[str, Mapping[str, RatingCI]] | None = None,
+    simulated: bool | None = None,
     anchor_agent: str = DEFAULT_ANCHOR_AGENT,
     min_balance_floor: float = DEFAULT_MIN_BALANCE_FLOOR,
 ) -> str:
     """Render the complete Markdown `league_report.md` document."""
     health: OutcomeHealthSummary = summarize_outcome_health(outcomes)
     win_stats = _agent_win_stats(outcomes)
+    is_simulated = (
+        bool(simulated)
+        if simulated is not None
+        else any(bool(o.metadata.get("simulated")) for o in outcomes)
+    )
+    mode_banner = SIMULATED_MODE_LABEL if is_simulated else LIVE_MODE_LABEL
     lines: list[str] = []
 
     lines.append("# Selfaware-AI Multi-Balance League & QD Hillclimber Report\n")
     lines.append(
+        f"- **Mode**: {mode_banner}\n"
         f"- **Anchor Rating**: `{anchor_agent} = 1500.0` (Offline MLE Plackett-Luce + Paired-Block Bootstrap 95% CI)\n"
-        f"- **Total Matches Recorded**: `{health.total}` (`{health.valid}` valid scoreable; "
-        f"`{health.tick_caps}` tick-cap timeouts; `{health.hangs}` hangs; "
+        f"- **Total Matches Recorded**: `{health.total}` (`{health.valid}` valid scoreable incl. "
+        f"`{health.tick_caps}` tick-cap draws; `{health.hangs}` hangs; "
         f"`{health.crashes}` crashes; `{health.invalid}` invalid)\n"
         f"- **Minimum Per-Balance Floor**: `{min_balance_floor:.0%}` on both Vanilla and Ascension\n"
     )
@@ -182,16 +196,29 @@ def generate_league_report(
         )
     lines.append("")
 
-    # 3. Separate Mode Ratings (1v1 vs 2v2 Team vs 4p FFA Placements)
+    # 3. Separate Mode Ratings (1v1 vs 2v2 Team vs 4p FFA Placements) — OpenSkill + per-mode MLE Elo
+    def _fmt_mode_ci(mode_key: str, agent_id: str) -> str:
+        if not mode_mle_cis or mode_key not in mode_mle_cis:
+            return "n/a"
+        c = mode_mle_cis[mode_key].get(agent_id)
+        if c is None:
+            return "n/a"
+        return f"{c.point_elo:.1f} [{c.ci_low_95:.1f}, {c.ci_high_95:.1f}]"
+
     lines.append("## Mode-Separated Skill Ledgers (1v1 / 2v2 Team / 4p FFA)\n")
-    lines.append("| Agent | 1v1 mu (sigma) | 2v2 Team mu (sigma) | 4p FFA mu (sigma) |")
-    lines.append("|---|---:|---:|---:|")
+    lines.append(
+        "| Agent | 1v1 MLE Elo (95% CI) | 2v2 MLE Elo (95% CI) | 4p FFA MLE Elo (95% CI) | "
+        "1v1 mu (sigma) | 2v2 Team mu (sigma) | 4p FFA mu (sigma) |"
+    )
+    lines.append("|---|---|---|---|---:|---:|---:|")
     for agent in ranked_agents:
         r1 = multi_mode.by_mode["1v1"].get(agent)
         r2 = multi_mode.by_mode["2v2"].get(agent)
         r4 = multi_mode.by_mode["ffa4"].get(agent)
         lines.append(
-            f"| `{agent}` | {r1.mu:.2f} ({r1.sigma:.2f}) | "
+            f"| `{agent}` | {_fmt_mode_ci('1v1', agent)} | {_fmt_mode_ci('2v2', agent)} | "
+            f"{_fmt_mode_ci('ffa4', agent)} | "
+            f"{r1.mu:.2f} ({r1.sigma:.2f}) | "
             f"{r2.mu:.2f} ({r2.sigma:.2f}) | {r4.mu:.2f} ({r4.sigma:.2f}) |"
         )
     lines.append("")
@@ -205,7 +232,7 @@ def generate_league_report(
         ("Completed (valid)", health.completed),
         ("Draw (valid)", health.draws),
         ("Stalemate (valid)", health.stalemates),
-        ("Tick-Cap Timeout (excluded)", health.tick_caps),
+        ("Tick-Cap Timeout (scored as draw)", health.tick_caps),
         ("Hang Timeout (excluded)", health.hangs),
         ("Crash (excluded)", health.crashes),
         ("Invalid / Tick-1 Failed (excluded)", health.invalid),

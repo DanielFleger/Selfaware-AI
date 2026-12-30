@@ -7,53 +7,53 @@
   "difficulty": "tactician",
   "abilities": "all",
   "portfolio": {
-    "primary_strategy": "eco.growth_first",
+    "primary_strategy": "mil.raid_race",
     "aces": [
-      { "id": "balanced_crown", "strategy": "eco.growth_first", "weight": 1.25 },
-      { "id": "tempo_skirmish", "strategy": "mil.raid_race", "weight": 1.20 },
-      { "id": "fortified_push", "strategy": "mil.turtle_then_strike", "weight": 1.15 }
+      { "id": "balanced_crown", "strategy": "mil.raid_race", "weight": 1.40 },
+      { "id": "tempo_skirmish", "strategy": "eco.growth_first", "weight": 1.15 },
+      { "id": "fortified_push", "strategy": "mil.turtle_then_strike", "weight": 1.00 }
     ],
     "switch_hysteresis": 0.16,
     "min_phase_dwell_ticks": 1000
   },
   "economy": {
-    "growth_horizon_ticks": 14400,
-    "payback_max_months": 14,
-    "wood_reserve_months": 1.00,
-    "food_reserve_units": 50,
+    "growth_horizon_ticks": 6400,
+    "payback_max_months": 10,
+    "wood_reserve_months": 2.90,
+    "food_reserve_units": 16,
     "relocate_stockpile": true,
-    "retool_fletchers": true,
-    "weapon_prod_vs_merc_bias": 0.55,
+    "retool_fletchers": false,
+    "weapon_prod_vs_merc_bias": 0.50,
     "fear_factor_eco_target": -4,
     "fear_factor_combat_target": 3,
-    "pop_buffer": 76
+    "pop_buffer": 54
   },
   "military": {
     "role_affinity": {
-      "stealth_strike": 0.95,
-      "fire_raider": 0.80,
-      "ranged_dps": 1.45,
-      "heavy_melee": 1.35,
-      "siege_breach": 1.10,
-      "mobile_skirmish": 1.80
+      "stealth_strike": 0.30,
+      "fire_raider": 0.30,
+      "ranged_dps": 0.30,
+      "heavy_melee": 0.35,
+      "siege_breach": 0.30,
+      "mobile_skirmish": 2.00
     },
-    "risk_quantile": 0.55,
+    "risk_quantile": 0.52,
     "counter_adaptation_weight": 0.98,
-    "multi_front_split_bias": 0.65,
-    "defence_chest_coverage": 1.10,
-    "spare_peasant_raid_floor": 16,
-    "lord_sortie_min_hp_frac": 0.62
+    "multi_front_split_bias": 0.95,
+    "defence_chest_coverage": 0.90,
+    "spare_peasant_raid_floor": 14,
+    "lord_sortie_min_hp_frac": 0.60
   },
   "castle": {
-    "target_phase": "GARRISON",
-    "granary_ring_priority": 0.75,
-    "moat_roi_multiplier": 1.20,
-    "tower_investment_bias": 1.25,
-    "enclose_perimeter_max_tiles": 220
+    "target_phase": "SECURE_FRONT",
+    "granary_ring_priority": 0.05,
+    "moat_roi_multiplier": 0.25,
+    "tower_investment_bias": 0.10,
+    "enclose_perimeter_max_tiles": 80
   },
   "team": {
-    "ally_defense_priority": 1.30,
-    "tribute_surplus_share": 0.22,
-    "joint_strike_bias": 1.35
+    "ally_defense_priority": 0.50,
+    "tribute_surplus_share": 0.05,
+    "joint_strike_bias": 0.85
   }
 }

@@ -406,12 +406,24 @@ def verify_tick1_resources(
     if tick < 1 or tick > 20:
         errors.append(f"Expected Tick-1 snapshot (tick in 1..20), got tick={tick}")
 
-    aus = tick1_snapshot.get("ausgleich", FAIR_AUSGLEICH_VALUE)
-    if int(aus) != int(expected_ausgleich):
-        errors.append(f"Tick-1 ausgleich={aus} != expected {expected_ausgleich} (noAdvantage)")
+    if "ausgleich" not in tick1_snapshot or tick1_snapshot["ausgleich"] is None:
+        errors.append(
+            f"Tick-1 snapshot missing required 'ausgleich' field (expected {expected_ausgleich} == noAdvantage)"
+        )
+    elif int(tick1_snapshot["ausgleich"]) != int(expected_ausgleich):
+        errors.append(
+            f"Tick-1 ausgleich={tick1_snapshot['ausgleich']} != expected {expected_ausgleich} (noAdvantage)"
+        )
 
-    if require_frozen_learning and tick1_snapshot.get("freeze_learning", True) is not True:
-        errors.append("Learning is NOT frozen during league evaluation (freeze_learning != True)")
+    if require_frozen_learning:
+        if "freeze_learning" not in tick1_snapshot or tick1_snapshot["freeze_learning"] is None:
+            errors.append(
+                "Tick-1 snapshot missing required 'freeze_learning' field (must explicitly be True)"
+            )
+        elif tick1_snapshot["freeze_learning"] is not True:
+            errors.append(
+                "Learning is NOT frozen during league evaluation (freeze_learning != True)"
+            )
 
     players = tick1_snapshot.get("players") or {}
     if isinstance(players, list):
@@ -468,26 +480,72 @@ class ZeroRestartMatchLoop:
         map_name: str,
         start_gold: int,
         seed: int,
+        balance_mode: str = "vanilla",
+        seats: Sequence[int] | None = None,
+        agents: Sequence[str] | None = None,
+        teams: Sequence[int] | None = None,
         expected_goods: Mapping[str, int] | None = None,
         active_slots: Sequence[int] | None = None,
     ) -> Tick1AssertionResult:
-        """Send `cmd.startGold` + match start payload and assert Tick-1 resources."""
-        payload: dict[str, Any] = {
+        """Emit complete `startGold` + `eigenesGefecht` setup commands and assert Tick-1 resources.
+
+        Matches the `bridge/villagestudio/logik.lua` contract (`ausgleich: 3`, `fair: true`,
+        `league: true`, `seats`, `agents`, `teams`, `map`, `balance_mode`).
+        """
+        resolved_seats = (
+            [int(s) for s in seats]
+            if seats is not None
+            else ([int(s) for s in active_slots] if active_slots is not None else [1, 2])
+        )
+        resolved_agents = (
+            [str(a) for a in agents]
+            if agents is not None
+            else [f"seat_{s}" for s in resolved_seats]
+        )
+        resolved_teams = (
+            [int(t) for t in teams]
+            if teams is not None
+            else list(range(1, len(resolved_seats) + 1))
+        )
+
+        start_gold_cmd: dict[str, Any] = {
             "cmd": "cmd.startGold",
             "match_id": match_id,
-            "map": map_name,
             "startGold": int(start_gold),
             "ausgleich": FAIR_AUSGLEICH_VALUE,
-            "seed": int(seed),
+            "fair": True,
+            "league": True,
+            "balance_mode": balance_mode,
             "freeze_learning": self.freeze_learning,
         }
-        self.commands_sent.append(payload)
-        tick1_snapshot = self._send_command(payload)
+        skirmish_cmd: dict[str, Any] = {
+            "cmd": "eigenesGefecht",
+            "eigenesGefecht": True,
+            "match_id": match_id,
+            "map": map_name,
+            "karte": map_name,
+            "startGold": int(start_gold),
+            "ausgleich": FAIR_AUSGLEICH_VALUE,
+            "fair": True,
+            "league": True,
+            "balance_mode": balance_mode,
+            "seed": int(seed),
+            "freeze_learning": self.freeze_learning,
+            "seats": resolved_seats,
+            "agents": resolved_agents,
+            "teams": resolved_teams,
+            "gegner": max(1, len(resolved_seats) - 1),
+        }
+
+        self.commands_sent.append(start_gold_cmd)
+        self._send_command(start_gold_cmd)
+        self.commands_sent.append(skirmish_cmd)
+        tick1_snapshot = self._send_command(skirmish_cmd)
         return verify_tick1_resources(
             tick1_snapshot,
             expected_gold=start_gold,
             expected_goods=expected_goods,
-            active_slots=active_slots,
+            active_slots=active_slots if active_slots is not None else resolved_seats,
             expected_ausgleich=FAIR_AUSGLEICH_VALUE,
             require_frozen_learning=self.freeze_learning,
         )

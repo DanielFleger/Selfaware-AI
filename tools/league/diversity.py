@@ -309,10 +309,15 @@ def select_intra_lineage_archive(
     intra_jsd_min: float = INTRA_JSD_MIN,
     intra_genome_min: float = INTRA_GENOME_DIST_MIN,
 ) -> list[ArchiveCandidate]:
-    """Greedy Quality-Diversity selection keeping `mu` diverse lineages (`INTRA_JSD_MIN = 0.015`)."""
+    """Greedy Quality-Diversity selection keeping up to `mu` diverse non-clone lineages.
+
+    Hard-rejected clones (`inter_clone_rejected=True`, JSD < `INTER_JSD_HARD`) are NEVER
+    re-admitted even when fewer than `mu` candidates survive; callers should trigger a
+    mutation surge on the next generation when `len(selected) < mu`.
+    """
     non_clones = [c for c in candidates if not c.inter_clone_rejected]
     pool = sorted(
-        non_clones if len(non_clones) >= mu else list(candidates),
+        non_clones,
         key=lambda c: (-c.fitness, c.candidate_id),
     )
     if not pool:

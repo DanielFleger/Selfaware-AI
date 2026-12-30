@@ -9,26 +9,20 @@ config-sparse:
             lines:
               contents:
                 suggested-value:
-                  name: "Eco Boomer"
-                  root: ucp/plugins/Selfaware-AI-EcoBoomer-1.0.0/resources/ai/eco_boomer/
-                  active: true
-            portrait:
-              contents:
-                suggested-value:
-                  name: "Eco Boomer"
-                  root: ucp/plugins/Selfaware-AI-EcoBoomer-1.0.0/resources/ai/eco_boomer/
+                  name: EcoBoomer
+                  root: ucp/plugins/Selfaware-AI-EcoBoomer-1.0.0/resources/ai/EcoBoomer/
                   active: true
             aiv:
               contents:
                 suggested-value:
-                  name: "Eco Boomer"
-                  root: ucp/plugins/Selfaware-AI-EcoBoomer-1.0.0/resources/ai/eco_boomer/
+                  name: EcoBoomer
+                  root: ucp/plugins/Selfaware-AI-EcoBoomer-1.0.0/resources/ai/EcoBoomer/
                   active: true
             startTroops:
               contents:
                 suggested-value:
-                  name: "Eco Boomer"
-                  root: ucp/plugins/Selfaware-AI-EcoBoomer-1.0.0/resources/ai/eco_boomer/
+                  name: EcoBoomer
+                  root: ucp/plugins/Selfaware-AI-EcoBoomer-1.0.0/resources/ai/EcoBoomer/
                   active: true
     selfaware-engine:
       config:
@@ -39,7 +33,7 @@ config-sparse:
                 suggested-value: eco_boomer
             packPath:
               contents:
-                suggested-value: ucp/plugins/Selfaware-AI-EcoBoomer-1.0.0/resources/ai/eco_boomer/ai.json
+                suggested-value: ucp/plugins/Selfaware-AI-EcoBoomer-1.0.0/resources/ai/EcoBoomer/ai.json
             fairnessProfile:
               contents:
                 suggested-value: fair_vs_shc_ai
