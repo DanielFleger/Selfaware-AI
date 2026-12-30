@@ -46,12 +46,38 @@ game, so they are dropped when the map is read (F12). The goal of a foreign sold
 use fits and onward, which know only where he was seen. A foreign worker's goal and workplace may be read (F13).
 """
 
+import importlib.util
+import os
 import sys
 from array import array
 from bisect import bisect_right, insort
 from copy import copy
 from heapq import heappop, heappush
 from itertools import count, islice
+
+
+def _load_native():
+    loader = sys.modules.get("samurai__loader") or sys.modules.get("ai._loader")
+    if loader is None:
+        path = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "_loader.py"
+        )
+        if not os.path.isfile(path):
+            return None
+        spec = importlib.util.spec_from_file_location("samurai__loader", path)
+        if spec is None or spec.loader is None:
+            return None
+        loader = importlib.util.module_from_spec(spec)
+        sys.modules["samurai__loader"] = loader
+        try:
+            spec.loader.exec_module(loader)
+        except BaseException:
+            sys.modules.pop("samurai__loader", None)
+            return None
+    return loader.load_native()
+
+
+_native = _load_native()
 
 _WAY_IDS = count(1)
 _WALL_TRANS = bytes(1 if b & 1 else 0 for b in range(256))
@@ -829,6 +855,20 @@ class Ways:
         if not wanted:
             return set()
         barred = self._barred(team) if team is not None else None
+        if _native is not None and _native.enabled():
+            goal_cells = list(wanted.keys())
+            has_fire = bool(self.burns or self.flames)
+            shut = (self.taken | self.flames) if has_fire else ()
+            flags = _native.ways_reachable(
+                self.link, barred, a, goal_cells, has_fire=has_fire, shut=shut
+            )
+            if flags is not None:
+                return {
+                    g
+                    for flag, goal_list in zip(flags, wanted.values(), strict=True)
+                    if flag
+                    for g in goal_list
+                }
         link = _less(self.link, barred) if barred else self.link
         found, remaining = set(), {}
         sx, sy = start

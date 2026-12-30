@@ -56,6 +56,7 @@ def _beside(name):
 
 
 ways, volley = _beside("ways"), _beside("volley")
+_native = ways._native
 CELLS, WIDE = ways.CELLS, ways.WIDE
 # the bits of the map of ways -> the steps allowed there
 STEPS = [tuple(off for off, _ in look) for look in ways.LOOK]
@@ -195,7 +196,7 @@ class Lines:
         if cached is not None and cached[0] == rev:
             return cached[1]
         pairs = zip(self.map.steep(back=back), self.map.link, strict=True)
-        found = [every & ~foot for every, foot in pairs]
+        found = bytearray(every & ~foot for every, foot in pairs)
         self._climbs_cache[back] = (rev, found)
         if not back:
             self.climbs = found
@@ -273,7 +274,8 @@ class Lines:
         if view not in self.views or view in self.old:
             if reach not in self.fans:
                 self.fans[reach] = fan(reach)
-            self.views[view] = array("i", self._sweep(self.fans[reach], cell, reach))
+            swept = self._sweep(self.fans[reach], cell, reach)
+            self.views[view] = swept if isinstance(swept, array) else array("i", swept)
             self.old.discard(view)
             self.split.pop(view, None)
         return self.views[view]
@@ -302,6 +304,12 @@ class Lines:
         return self.split[view][1]
 
     def _sweep(self, around, cell, reach):
+        if _native is not None and _native.enabled():
+            res = _native.lines_sweep(
+                self.top, self.feet, self.map.link, self.map.number, self.map.logic, cell, reach
+            )
+            if res is not None:
+                return res
         top, feet, link, numbers = self.top, self.feet, self.map.link, self.map.number
         at_x, at_y = cell % WIDE, cell // WIDE
         edge = not (reach <= at_x < WIDE - reach and reach <= at_y < WIDE - reach)
@@ -409,38 +417,105 @@ class Aim:
         self.who = [
             0
         ] * CELLS  # for each cell the shooters who have a free line to it, one bit for each
-        self.bits = {}  # shooter -> (his bit, the cells of his view, his kind)
+        self.bits = {}  # shooter -> (his bit, the cells of his view, his kind, his tenths or None)
         self.free = []  # the bits nobody has any more
         self.takes = {
             0: 0.0
         }  # some shooters, as bits -> what they take off a man in their line in a tick
         self.last = {}  # shooter -> (the cell he was on at the last picture, the view she went by)
+        self._takes_tenths = array("i", bytes(4 * CELLS))
+        self._takes_exact = True
+        self._takes_snap = dict(TAKES)
+
+    @staticmethod
+    def _tenths(kind):
+        t = TAKES[kind]
+        t10 = round(t * 10)
+        return t10 if abs(t10 - t * 10) <= 1e-12 else None
+
+    def _sync_takes(self):
+        """Re-sync cached hits & `_takes_tenths` whenever ANY `TAKES` entry changes."""
+        if self._takes_snap == TAKES:
+            return
+        self._takes_snap = dict(TAKES)
+        self.takes = {0: 0.0}
+        tt = self._takes_tenths
+        use_native_tt = _native is not None and _native.enabled()
+        exact = True
+        for nr, entry in list(self.bits.items()):
+            bit, cells, kind = entry[0], entry[1], entry[2]
+            old_t10 = entry[3] if len(entry) >= 4 else None
+            new_t10 = self._tenths(kind)
+            if old_t10 != new_t10:
+                delta = (new_t10 or 0) - (old_t10 or 0)
+                if delta and not (use_native_tt and _native.aim_add_tenths(tt, cells, delta)):
+                    for cell in cells:
+                        tt[cell] += delta
+                self.bits[nr] = bit, cells, kind, new_t10
+            if new_t10 is None:
+                exact = False
+        self._takes_exact = exact
 
     def set(self, now):
         """These are the shooters now: {unit: (the cells he has a free line to, his kind)}."""
+        self._sync_takes()
         who = self.who
-        gone = [nr for nr, (_, cells, kind) in self.bits.items() if now.get(nr) != (cells, kind)]
+        tt = self._takes_tenths
+        use_native_tt = _native is not None and _native.enabled()
+        gone = [nr for nr, entry in self.bits.items() if now.get(nr) != (entry[1], entry[2])]
         for nr in gone:
-            bit, cells, _ = self.bits.pop(nr)
+            entry = self.bits.pop(nr)
+            bit, cells = entry[0], entry[1]
+            t10 = entry[3] if len(entry) >= 4 else None
             self.free.append(bit)
             keep = ~(1 << bit)
             for cell in cells:
                 who[cell] &= keep
+            if t10 is not None and not (use_native_tt and _native.aim_add_tenths(tt, cells, -t10)):
+                for cell in cells:
+                    tt[cell] -= t10
         for nr, (cells, kind) in now.items():
             if nr not in self.bits:
                 bit = self.free.pop() if self.free else len(self.bits)
-                self.bits[nr] = bit, cells, kind
+                t10 = self._tenths(kind)
+                self.bits[nr] = bit, cells, kind, t10
                 mark = 1 << bit
                 for cell in cells:
                     who[cell] |= mark
+                if t10 is not None and not (
+                    use_native_tt and _native.aim_add_tenths(tt, cells, t10)
+                ):
+                    for cell in cells:
+                        tt[cell] += t10
+        self._takes_exact = all(
+            len(entry) >= 4 and entry[3] is not None for entry in self.bits.values()
+        )
         if gone:
             self.takes = {0: 0.0}  # their bits may stand for others now
 
     def hits(self, who):
         """What these shooters, given as bits, take off a man in their line in a tick."""
+        if self._takes_snap != TAKES:
+            self._sync_takes()
         takes = self.takes.get(who)
         if takes is None:
-            takes = sum(TAKES[kind] for bit, _, kind in self.bits.values() if who >> bit & 1)
+            if self._takes_exact:
+                total_t = 0
+                for entry in self.bits.values():
+                    if who >> entry[0] & 1:
+                        t10 = entry[3] if len(entry) >= 4 else self._tenths(entry[2])
+                        if t10 is None:
+                            total_t = None
+                            break
+                        total_t += t10
+                if total_t is not None:
+                    takes = total_t / 10.0
+                else:
+                    takes = sum(
+                        TAKES[entry[2]] for entry in self.bits.values() if who >> entry[0] & 1
+                    )
+            else:
+                takes = sum(TAKES[entry[2]] for entry in self.bits.values() if who >> entry[0] & 1)
             if len(self.takes) >= TAKES_MAX:
                 self.takes = {0: 0.0}
             self.takes[who] = takes
@@ -513,6 +588,9 @@ class Scene:
         self._aim(hostile, kinds, around)
 
     def _see(self, eyes):
+        if _native is not None and _native.enabled():
+            if _native.cover_see(self.level, eyes):
+                return
         eyes = {divmod(ways.cell(tile), WIDE) for tile in eyes if ways.on_map(tile)}
         if not eyes:
             return
@@ -796,8 +874,71 @@ class Scene:
 
         start = self.map.footing(tuple(start), start, ASSASSIN)
         start_cell = ways.cell(start)
-        shut = barred(self.lines.ground(*within) if within else bytes(CELLS), self.gates)
         spare = ROUND_IT * PACE * price
+        self.aim._sync_takes()
+        if _native is not None and _native.enabled() and self.aim._takes_exact:
+            drawn_shooters = None
+            native_ok = True
+            if drawn:
+                drawn_shooters = []
+                for entry in self.aim.bits.values():
+                    bit, cells, kind = entry[0], entry[1], entry[2]
+                    if drawn >> bit & 1:
+                        if not isinstance(cells, array) or cells.typecode != "i":
+                            native_ok = False
+                            break
+                        t10 = entry[3] if len(entry) >= 4 else self.aim._tenths(kind)
+                        if t10 is None:
+                            native_ok = False
+                            break
+                        drawn_shooters.append((cells, t10))
+            if native_ok:
+                start_shut = start_cell in self.gates
+                if not start_shut and within is not None:
+                    mid, rad = within
+                    low_x, high_x = max(0, mid[0] - rad), min(WIDE - 5, mid[0] + rad)
+                    low_y, high_y = max(0, mid[1] - rad), min(WIDE - 5, mid[1] + rad)
+                    start_shut = not (low_x <= start[0] <= high_x and low_y <= start[1] <= high_y)
+                use_flood = (
+                    not climbs
+                    and most == math.inf
+                    and not start_shut
+                    and (within is None or within[1] >= 40)
+                )
+                over_link = self.lines.over() if climbs else None
+                res = _native.cover_scene_tree(
+                    self.map.link,
+                    self.level,
+                    self.aim._takes_tenths,
+                    fights,
+                    heat,
+                    drawn_shooters,
+                    start_cell,
+                    price,
+                    goals,
+                    most,
+                    within,
+                    self.gates,
+                    share,
+                    men,
+                    spare,
+                    climbs,
+                    use_flood,
+                    over_link=over_link,
+                    logic=self.map.logic if climbs else None,
+                    height=self.map.height if climbs else None,
+                )
+                if res is not None:
+                    costs_mv, before_view, done, order, topo = res
+                    return Tree(
+                        costs_mv,
+                        before_view,
+                        done,
+                        self.paced if climbs else None,
+                        order=order,
+                        topo=topo,
+                    )
+        shut = barred(self.lines.ground(*within) if within else bytes(CELLS), self.gates)
         if (
             not climbs
             and most == math.inf
@@ -967,6 +1108,20 @@ class Scene:
         """A Tree whose cost() is the number of tiles somebody has still to go from a tile to this one, by the ways her men have.
         `climbs`: over walls, too; there one of them counts for as many as paced() makes of it, and nobody asks about tiles from
         where it is more than `far`."""
+        if _native is not None and _native.enabled():
+            res = _native.cover_to_go(
+                self.map.link,
+                ways.cell(goal),
+                self.gates,
+                climbs,
+                over_link=self.lines.over(back=True) if climbs else None,
+                logic=self.map.logic if climbs else None,
+                height=self.map.height if climbs else None,
+                far=far,
+            )
+            if res is not None:
+                costs_mv, before_view, done, order, topo = res
+                return Tree(costs_mv, before_view, done, order=order, topo=topo)
 
         def climb(cell, there):  # he comes from there
             hung = self.map.hangs(there, cell)
@@ -1060,7 +1215,9 @@ class Plain:
         self.map, self.lines, self.gates = scene.map, scene.lines, scene.gates
         self.who = list(scene.who)  # as it is now: at the next picture the scene's own changes
         self.eyes = {}  # a shooter's bit -> (his tile, how he hits, by the square of the tiles to him)
-        falls = self.falls = [0.0] * CELLS  # cell -> how many of a squad fall there in 1,000 ticks
+        falls = self.falls = array(
+            "d", bytes(8 * CELLS)
+        )  # cell -> how many of a squad fall there in 1,000 ticks
         safe = self.safe = bytearray(b"\x01") * CELLS  # 1 where falls == 0.0
         for nr, cell, kind in scene.shooters:
             steps = tuple((end, more * rate) for end, rate in rates[kind])
@@ -1181,6 +1338,24 @@ class Plain:
     def tree(self, start, price, pace, goals=(), within=None):
         """The ways from a tile on which a squad loses least. `price`: what 1,000 ticks are worth, in men; `pace`: ticks for a
         tile; `goals`: groups of tiles, as in Scene.tree(); `within`: only on the ground so many tiles around the start."""
+        spare = ROUND_IT * pace * price
+        if _native is not None and _native.enabled():
+            win = (tuple(start), within) if within is not None else None
+            res = _native.cover_plain_tree(
+                self.map.link,
+                self.falls,
+                self.safe,
+                ways.cell(start),
+                price,
+                pace,
+                goals,
+                win,
+                self.gates,
+                spare,
+            )
+            if res is not None:
+                costs_mv, before_view, done, order, topo = res
+                return Tree(costs_mv, before_view, done, order=order, topo=topo)
         step = self._step(price, pace)
         shut = self.lines.ground(tuple(start), within) if within is not None else bytes(CELLS)
         shut = barred(shut, self.gates)
@@ -1198,7 +1373,6 @@ class Plain:
                     free[first : first + span] = safe[first : first + span]
         for cell in self.gates:
             free[cell] = 0
-        spare = ROUND_IT * pace * price
         begun = flood(
             self.map.link,
             ways.cell(start),
@@ -1215,10 +1389,23 @@ class Plain:
         """The same from a row of tiles, for some of a squad that goes there together: with the others until it costs least to
         part from them. `within`: only on the ground so many tiles around the last one."""
         starts = {ways.cell(tile): pace * price * number for number, tile in enumerate(tiles)}
-        shut, spare = (
-            barred(self.lines.ground(tiles[-1], within), self.gates),
-            ROUND_IT * pace * price,
-        )
+        spare = ROUND_IT * pace * price
+        if _native is not None and _native.enabled():
+            res = _native.cover_plain_branches(
+                self.map.link,
+                self.falls,
+                starts,
+                price,
+                pace,
+                goals,
+                (tiles[-1], within),
+                self.gates,
+                spare,
+            )
+            if res is not None:
+                costs_mv, before_view, done, order, topo = res
+                return Tree(costs_mv, before_view, done, order=order, topo=topo)
+        shut = barred(self.lines.ground(tiles[-1], within), self.gates)
         return grow(self.map.link, starts, self._step(price, pace), goals, shut=shut, spare=spare)
 
     def _step(self, price, pace):
@@ -1422,6 +1609,12 @@ def stations(way, tiles, costs, stage=STAGE):
 def way_to(cell, before):
     """The tiles from the start to this cell, both of them included. `before`: cell -> the one before it, None at the start."""
     found = []
+    if _native is not None and isinstance(before, _native.BeforeView):
+        arr = before._mv
+        while cell >= 0:
+            found.append(ways.tile_of(cell))
+            cell = arr[cell]
+        return found[::-1]
     while cell is not None:
         found.append(ways.tile_of(cell))
         cell = before[cell]

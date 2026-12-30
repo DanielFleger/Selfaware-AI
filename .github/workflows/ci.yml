@@ -37,7 +37,18 @@ jobs:
       - run: uv sync --locked --extra dev --extra audit
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run pytest
+      - name: Build and test samurai-core native library
+        run: |
+          cargo test --locked --manifest-path crates/samurai-core/Cargo.toml
+          cargo build --release --locked --manifest-path crates/samurai-core/Cargo.toml
+      - name: Run pytest with native samurai-core enabled
+        env:
+          SAMURAI_REQUIRE_NATIVE: '1'
+        run: uv run pytest
+      - name: Run equivalence tests with native disabled
+        env:
+          SAMURAI_DISABLE_NATIVE: '1'
+        run: uv run pytest tests/test_rust_native_equivalence.py tests/test_brain_perf_equivalence.py
       - run: uv run --extra audit selfaware run absender_pruefen
       - run: uv build
       - run: uv run selfaware doctor --offline

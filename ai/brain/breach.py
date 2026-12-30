@@ -56,6 +56,7 @@ def _beside(name):
 
 cover = _beside("cover")
 ways = cover.ways
+_native = ways._native
 _MOAT_TRANS = bytes(1 if b & 0x40 else 0 for b in range(256))
 
 STROKES, STROKE = (
@@ -151,9 +152,22 @@ class Breach:
     def _cheapest(self, price):
         """The way that costs slaves least: [(the tiles of a moat on it, the land behind them)] for one moat after the other;
         behind the last one (None) the assassins go on alone. Empty when no way leads in."""
-        doors = [ways.tile_of(cell) for cell in self.doors]
-        if not doors:
+        if not self.doors:
             return []
+        if _native is not None and _native.enabled():
+            handled, cell_path = _native.breach_cheapest(
+                self.link, self.falls, self.start, self.wet, self.gates, self.doors, price
+            )
+            if handled:
+                moats, water = [], []
+                for cell in [*cell_path, None] if cell_path else ():
+                    if cell in self.wet:
+                        water.append(cell)
+                    elif water:
+                        moats.append((water, cell))
+                        water = []
+                return moats
+        doors = [ways.tile_of(cell) for cell in self.doors]
 
         def step(cell):
             ticks = PACE + (STROKES * STROKE if cell in self.wet else 0)

@@ -77,6 +77,7 @@ def _load(name):
 
 
 ways = _load("ways")
+_native = ways._native
 _MERLON_TRANS = bytes(1 if b & 0x40 else 0 for b in range(256))
 OFF, AROUND, WIDE, CELLS, SIZE = ways.OFF, ways.AROUND, ways.WIDE, ways.CELLS, ways.SIZE
 cell, tile_of, apart = ways.cell, ways.tile_of, ways.apart
@@ -278,6 +279,10 @@ class _Walk:
 def flood(steps, starts, shut=(), most=CELLS):
     """{cell: how many steps away} of all one gets to in at most so many, the near ones first; `steps(cell)`: where one
     gets from it."""
+    if isinstance(steps, _Walk) and _native is not None and _native.enabled():
+        res = _native.ring_flood(steps._link, starts, shut, most)
+        if res is not None:
+            return res
     far = {c: 0 for c in starts if c not in shut}
     todo = deque(far)
     pop = todo.popleft
@@ -321,6 +326,10 @@ def flood(steps, starts, shut=(), most=CELLS):
 
 def path(steps, starts, goals, shut=()):
     """The cells of a shortest way from one of `starts` to one of `goals`, or None."""
+    if isinstance(steps, _Walk) and _native is not None and _native.enabled():
+        handled, found = _native.ring_path(steps._link, starts, goals, shut)
+        if handled:
+            return found
     came = dict.fromkeys(starts)
     todo = deque(came)
     pop = todo.popleft
@@ -369,6 +378,10 @@ def loose(m):
     the merlon comes later than its crenel, so one still gets onto that from a top about as high, and off it. source:
     placeWalls 0x00502F30, updateGfxLayer 0x00509180; so it is with 82 of the 421 of these in 22 saved games and with
     none of the 1,649 others (r21)"""
+    if _native is not None and _native.enabled():
+        out_link = _native.ring_loose(m.link, m.logic, m.height, m.kind, m.passage)
+        if out_link is not None:
+            return _Walk(out_link)
     if sys.byteorder == "little" and ways.MERLON == 0x400000:
         b = bytes(memoryview(m.logic).cast("B")[2::4]).translate(_MERLON_TRANS)
         late, find = [], b.find
