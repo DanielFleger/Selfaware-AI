@@ -1141,3 +1141,53 @@ def test_a_record_from_before_places_were_named_belongs_to_the_place_she_held_in
     assert record.read(j.record.path)[0]["seat"] is None
     assert seat_journal(tmp_path, 2).find(SEED) is not None
     assert seat_journal(tmp_path, 3).find(SEED) is None
+
+
+def test_mind_decision_trace_signature_writes_and_reads_cleanly_through_real_journal(tmp_path):
+    """Live regression guard: ai/run.py logs DecisionBundle.decision_actions_signature() under kind='mind'."""
+    j = seat_journal(tmp_path, 2)
+    j.enter(VIEW, PLACES)
+    sig = {
+        "active_strategy": "eco_boom",
+        "active_ace": "assassin_raider",
+        "switched_ace": False,
+        "portfolio_action": "hold_ace",
+        "economy": {
+            "action": "expand_eco",
+            "tax_mode": "optimal_net",
+            "fear_target": -5,
+            "supply_mode": "apple_bread",
+            "retool_crossbows": False,
+            "relocate_stockpile": True,
+            "payback_approved": True,
+            "wood_reserve_met": True,
+            "food_reserve_met": True,
+        },
+        "military": {
+            "action": "recruit_strike",
+            "primary_role": "assassin",
+            "squad_fronts": 2,
+            "commit_attack": True,
+            "defence_chest_met": True,
+            "raid_peasants_ready": True,
+            "lord_order": "hold_keep",
+        },
+        "castle": {
+            "action": "dig_moat",
+            "phase_advance_wanted": False,
+            "enclose_allowed": True,
+        },
+        "team": {
+            "action": "solo_none",
+            "tribute_gold": 0,
+            "joint_target": None,
+        },
+    }
+    j.note("mind", tick=10, **sig)
+    j.close()
+    lines = record.read(j.record.path)
+    mind_lines = [entry for entry in lines if entry["kind"] == "mind"]
+    assert len(mind_lines) == 1
+    assert mind_lines[0]["tick"] == 10
+    assert mind_lines[0]["active_ace"] == "assassin_raider"
+    assert mind_lines[0]["military"]["primary_role"] == "assassin"

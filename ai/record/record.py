@@ -84,7 +84,7 @@ ENDING = ".jsonl.gz"  # of a record's file name
 LEVEL = 6
 SNAPSHOTS = ".snapshots-%d.jsonl.gz"  # of a file with snapshots: the record's name with this ending and the part's number
 
-KINDS = ("header", "event", "decision", "outcome", "order", "month", "snapshot")
+KINDS = ("header", "event", "decision", "outcome", "order", "month", "snapshot", "mind")
 EVENTS = (
     "place_taking",  # she writes the human entry of a computer place
     "place_taken",  # the eye shows the place as hers
@@ -310,11 +310,16 @@ WORDS = frozenset(
     wheat bread fruit ale flour bows spears crossbows months_left short before
     stockpile granary quarter fields lost goals ticks sent lit spread fall believed gather razed blocks armoury
     huts seconds questions waited fighters parts lists books ground recruits workshops defences market
-    aim choices chance luck health gate line moat climbs lane runs now later wave hunt elsewhere comes men does""".split()
+    aim choices chance luck health gate line moat climbs lane runs now later wave hunt elsewhere comes men does
+    active_strategy active_ace switched_ace portfolio_action economy military castle team action tax_mode
+    fear_target supply_mode retool_crossbows relocate_stockpile payback_approved wood_reserve_met
+    food_reserve_met primary_role squad_fronts commit_attack defence_chest_met raid_peasants_ready
+    lord_order phase_advance_wanted enclose_allowed tribute_gold joint_target""".split()
 )
 TEXTS = frozenset(
     """kind language match time_utc written_by commit instance folder name version map wanted answer result
-    how columns verb mode reason purpose chain why aim does""".split()
+    how columns verb mode reason purpose chain why aim does
+    active_strategy active_ace portfolio_action action tax_mode supply_mode primary_role lord_order""".split()
 )  # the only fields that may hold text; every other field holds numbers, lists or further fields
 FIELDS = {  # what a line of each kind may carry beside its kind
     "header": "format language match time_utc written_by commit game map seed seat tick places".split(),
@@ -324,6 +329,7 @@ FIELDS = {  # what a line of each kind may carry beside its kind
     "order": "tick verb mode purpose units around to target building unit_type number level ware because answer aim runs".split(),
     "month": "tick index made people worth".split(),
     "snapshot": "tick all_knowing units buildings".split(),
+    "mind": "tick active_strategy active_ace switched_ace portfolio_action economy military castle team".split(),
 }
 CODE_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")  # a name of the game's own code, like BT_GRANARY
 EXTENSION = re.compile(r"-\s*extension:\s*(\S+)\s*\n\s*version:\s*(\S+)")
