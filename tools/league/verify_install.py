@@ -80,6 +80,16 @@ SECURITY_DIALOG_KEYWORDS: tuple[str, ...] = (
 )
 
 
+# Required modern bridge capability tokens in `logik.lua` and `eye.lua`.
+REQUIRED_LOGIK_CAPABILITIES: tuple[str, ...] = (
+    "startGold",
+    "snap",
+    "stance",
+    "reloadSiege",
+)
+REQUIRED_EYE_CAPABILITIES: tuple[str, ...] = ("game_over",)
+
+
 @dataclass(frozen=True)
 class InstallReport:
     ok: bool
@@ -90,6 +100,63 @@ class InstallReport:
     warnings: tuple[str, ...]
     maps_found: tuple[str, ...]
     unsigned_modules: tuple[str, ...] = ()
+    bridge_capabilities_ok: bool = True
+    bridge_capability_errors: tuple[str, ...] = ()
+
+
+def check_bridge_capabilities(install_dir: Path | str) -> tuple[bool, tuple[str, ...]]:
+    """Verify the installed `logik.lua` and `eye.lua` support modern PR #7 handlers."""
+    root = Path(install_dir)
+    vs_dir = root / "ucp" / "villagestudio"
+    errors: list[str] = []
+    logik_path = vs_dir / "logik.lua"
+    eye_path = vs_dir / "eye.lua"
+    if not logik_path.is_file():
+        errors.append(f"Missing bridge script: {logik_path}")
+    else:
+        logik_src = logik_path.read_text(encoding="utf-8", errors="replace")
+        for cap in REQUIRED_LOGIK_CAPABILITIES:
+            if cap not in logik_src:
+                errors.append(f"Outdated bridge logik.lua missing required handler '{cap}'")
+    if not eye_path.is_file():
+        errors.append(f"Missing bridge eye script: {eye_path}")
+    else:
+        eye_src = eye_path.read_text(encoding="utf-8", errors="replace")
+        for cap in REQUIRED_EYE_CAPABILITIES:
+            if cap not in eye_src:
+                errors.append(f"Outdated bridge eye.lua missing required field '{cap}'")
+    return (not errors, tuple(errors))
+
+
+def check_equal_start_troops(ucp_dir: Path | str) -> tuple[bool, tuple[str, ...]]:
+    """Verify all installed `Selfaware-AI-*` personality plugins define identical `startTroops`."""
+    plugins_dir = Path(ucp_dir) / "plugins"
+    if not plugins_dir.is_dir():
+        return True, ()
+    seen: dict[str, dict[str, Any]] = {}
+    errors: list[str] = []
+    for pdir in sorted(p for p in plugins_dir.iterdir() if p.is_dir()):
+        if not pdir.name.startswith("Selfaware-AI-"):
+            continue
+        for char_file in sorted((pdir / "resources" / "ai").glob("*/character.json")):
+            try:
+                data = json.loads(char_file.read_text(encoding="utf-8"))
+            except Exception as exc:
+                errors.append(f"{pdir.name}: failed parsing {char_file.name}: {exc}")
+                continue
+            troops = data.get("startTroops")
+            if isinstance(troops, dict):
+                seen[pdir.name] = troops
+    if len(seen) <= 1:
+        return (not errors, tuple(errors))
+    items = list(seen.items())
+    ref_name, ref_troops = items[0]
+    for pname, troops in items[1:]:
+        if troops != ref_troops:
+            errors.append(
+                f"Unequal startTroops between '{ref_name}' and '{pname}': {ref_troops} != {troops}"
+            )
+    return (not errors, tuple(errors))
 
 
 def verify_ausgleich_fair(ausgleich: int | None) -> tuple[bool, str]:
@@ -270,6 +337,8 @@ def verify_install(
     require_frozen_learning: bool = True,
     require_signed_modules: bool = False,
     require_boot_files: bool = True,
+    require_modern_bridge: bool = False,
+    require_equal_start_troops: bool = False,
 ) -> InstallReport:
     """Validate a UCP 3.0.8 worker or base game installation."""
     root = Path(install_dir)
@@ -459,6 +528,20 @@ def verify_install(
             if not (root / rel_file).is_file():
                 errors.append(f"Required boot file missing: '{rel_file}'")
 
+    # 8. Bridge capability check (startGold, snap, stance, reloadSiege, game_over)
+    bridge_ok, bridge_errs = check_bridge_capabilities(root)
+    if not bridge_ok:
+        if require_modern_bridge:
+            errors.extend(bridge_errs)
+        else:
+            warnings.extend(bridge_errs)
+
+    # 9. Optional competitive equal-start-troops check across personality plugins
+    if require_equal_start_troops:
+        eq_ok, eq_errs = check_equal_start_troops(ucp_dir)
+        if not eq_ok:
+            errors.extend(eq_errs)
+
     return InstallReport(
         ok=not errors,
         install_dir=root,
@@ -468,6 +551,8 @@ def verify_install(
         warnings=tuple(warnings),
         maps_found=tuple(sorted(maps_found)),
         unsigned_modules=tuple(unsigned_modules),
+        bridge_capabilities_ok=bridge_ok,
+        bridge_capability_errors=bridge_errs,
     )
 
 

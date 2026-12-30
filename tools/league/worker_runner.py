@@ -880,3 +880,156 @@ class ZeroRestartMatchLoop:
             expected_map=map_name,
             expected_balance_mode=balance_mode,
         )
+
+
+# ---------------------------------------------------------------------------
+# Live Match Record -> MatchOutcome -> Competitive Promotion Production Path
+# ---------------------------------------------------------------------------
+
+
+def match_outcome_from_live_artifacts(
+    spec: Any,
+    tick1_result: Tick1AssertionResult,
+    terminal_eye: Mapping[str, Any],
+    *,
+    require_game_over: bool = True,
+) -> Any:
+    """Convert real live match artifacts (`MatchSpec` + Tick-1 audit + terminal `eye.json`)
+    into a fail-closed `MatchOutcome` (`metadata={'provenance': 'live', 'simulated': False, 'synthetic': False}`).
+
+    - Preserves scheduled corner ordering in `teams` so `evaluate_competitive_promotion`
+      can verify paired corner swaps, mirrored 2v2 blocks, and 3-order FFA4 Latin squares.
+    - Refuses failed Tick-1 verification (returns `status='crash'` rather than a valid win).
+    - Refuses terminal views missing `game_over=True` when `require_game_over=True`.
+    - Computes deterministic 1-based `ranks` for `1v1`, `2v2`, and `ffa4` from surviving lords
+      (winner = alive lord(s); eliminated seats ranked by elimination tick / lord HP / score).
+    """
+    from tools.league.ratings import MatchOutcome
+
+    mode = str(spec.mode)
+    seats = tuple(spec.seats)
+    players_by_slot: dict[int, Mapping[str, Any]] = {}
+    for row in terminal_eye.get("players", ()) or ():
+        if isinstance(row, Mapping) and "slot" in row:
+            players_by_slot[int(row["slot"])] = row
+    duration_ticks = int(terminal_eye.get("tick", 0) or 0)
+
+    # Preserve exact scheduled team/corner ordering from MatchSpec.seats
+    if mode == "2v2":
+        team_order: list[int] = []
+        by_team: dict[int, list[Any]] = {}
+        for s in seats:
+            t_id = int(s.team)
+            if t_id not in by_team:
+                team_order.append(t_id)
+                by_team[t_id] = []
+            by_team[t_id].append(s)
+        team_groups = [tuple(by_team[t_id]) for t_id in team_order]
+        teams = tuple(tuple(str(s.agent_id) for s in grp) for grp in team_groups)
+    else:
+        team_groups = [(s,) for s in seats]
+        teams = tuple((str(s.agent_id),) for s in seats)
+
+    base_meta: dict[str, Any] = {
+        "provenance": "live",
+        "simulated": False,
+        "synthetic": False,
+        "seed": int(spec.seed),
+        "tick1_ok": bool(tick1_result.ok),
+    }
+    parent_bid = getattr(spec, "parent_block_id", None) or str(spec.block_id)
+
+    def _crashed_outcome(reason: str) -> Any:
+        meta = dict(base_meta)
+        meta["crash_reason"] = reason
+        return MatchOutcome(
+            match_id=str(spec.match_id),
+            block_id=str(spec.block_id),
+            mode=mode,
+            balance=str(spec.balance),
+            start_gold=int(spec.start_gold),
+            map_name=str(spec.map_name),
+            split=str(spec.split),
+            teams=teams,
+            ranks=tuple(1 for _ in teams),
+            duration_ticks=duration_ticks,
+            status="crash",
+            metadata=meta,
+            parent_block_id=parent_bid,
+        )
+
+    if not tick1_result.ok:
+        return _crashed_outcome("tick1_verification_failed")
+    if require_game_over and not bool(terminal_eye.get("game_over", False)):
+        return _crashed_outcome("missing_game_over")
+    if any(int(s.slot) not in players_by_slot for s in seats):
+        return _crashed_outcome("missing_scheduled_seat_in_terminal_eye")
+
+    def _seat_score(slot: int) -> tuple[int, int, int, int]:
+        row = players_by_slot[slot]
+        alive = 1 if bool(row.get("alive", row.get("lord_hp", 0) > 0)) else 0
+        lord_hp = int(row.get("lord_hp", 0) or 0)
+        elim_tick = int(row.get("eliminated_tick", duration_ticks if alive else 0) or 0)
+        score = int(row.get("score", row.get("gold", 0)) or 0)
+        return (alive, elim_tick, lord_hp, score)
+
+    group_scores = [
+        (
+            max(_seat_score(int(s.slot))[0] for s in grp),
+            max(_seat_score(int(s.slot))[1] for s in grp),
+            sum(_seat_score(int(s.slot))[2] for s in grp),
+            sum(_seat_score(int(s.slot))[3] for s in grp),
+        )
+        for grp in team_groups
+    ]
+    # Competition ranking (1, 1, 3 on tie; strictly higher score tuple gets rank 1)
+    ranks = tuple(1 + sum(1 for other in group_scores if other > sc) for sc in group_scores)
+    return MatchOutcome(
+        match_id=str(spec.match_id),
+        block_id=str(spec.block_id),
+        mode=mode,
+        balance=str(spec.balance),
+        start_gold=int(spec.start_gold),
+        map_name=str(spec.map_name),
+        split=str(spec.split),
+        teams=teams,
+        ranks=ranks,
+        duration_ticks=duration_ticks,
+        status="completed",
+        metadata=base_meta,
+        parent_block_id=parent_bid,
+    )
+
+
+def evaluate_live_promotion_batch(
+    candidate_id: str,
+    incumbent_id: str,
+    live_records: Sequence[tuple[Any, Tick1AssertionResult, Mapping[str, Any]]],
+    *,
+    expected_schedule: Sequence[Any],
+    champion_fingerprints: Mapping[str, Any] | None = None,
+    require_game_over: bool = True,
+    **gate_kwargs: Any,
+) -> tuple[tuple[Any, ...], dict[str, Any]]:
+    """Production pipeline: convert live match artifact tuples into `MatchOutcome` records
+    and evaluate them through the fail-closed `evaluate_competitive_promotion` gate."""
+    from tools.league.hillclimb import evaluate_competitive_promotion
+
+    outcomes = tuple(
+        match_outcome_from_live_artifacts(
+            spec,
+            tick1_res,
+            terminal_eye,
+            require_game_over=require_game_over,
+        )
+        for spec, tick1_res, terminal_eye in live_records
+    )
+    decision = evaluate_competitive_promotion(
+        candidate_id=candidate_id,
+        incumbent_id=incumbent_id,
+        holdout_outcomes=outcomes,
+        champion_fingerprints={} if champion_fingerprints is None else champion_fingerprints,
+        expected_schedule=expected_schedule,
+        **gate_kwargs,
+    )
+    return outcomes, decision

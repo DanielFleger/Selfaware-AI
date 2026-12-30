@@ -210,9 +210,7 @@ def iron(tiles, rules=None, fear=0):
 
 
 def oxen(tiles, rules=None, fear=0, skirmish=True):
-    """The ox tethers a quarry needs to have all of its stone fetched (unified with `works.py`)."""
-    if rules is None and fear == 0 and skirmish:
-        return STONE_A_MONTH * (OX_REST + OX_TILE * tiles) / (OX_LOAD * MONTH_TICKS)
+    """The ox tethers a quarry needs to have all of its stone fetched (unified with OpenSHC `UpdateQuarryWorker.cpp`)."""
     return _PHYS.quarry_ox_ratio(tiles, VANILLA if rules is None else rules, fear, skirmish)
 
 

@@ -28,6 +28,7 @@ import argparse
 import json
 import re
 import shutil
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -61,6 +62,14 @@ PERSONALITY_PLUGINS: tuple[tuple[str, str, str], ...] = (
 )
 
 _SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
+
+# Competitive equal starting troops used when `competitive_equal_troops=True` so every
+# league personality starts with identical forces across normal / crusader / deathmatch.
+COMPETITIVE_EQUAL_START_TROOPS: dict[str, dict[str, int]] = {
+    "normal": {"ArabArcher": 6, "Slave": 6},
+    "crusader": {"ArabArcher": 36, "Assassin": 12, "Slave": 12},
+    "deathmatch": {"ArabArcher": 6, "Slave": 6},
+}
 
 # Personality-tailored starting troops for aiSwapper 1.5.0 character.json
 # (normal/deathmatch kept <= 18 total per aiSwapper scripts/troops.lua).
@@ -213,10 +222,39 @@ def _personality_dir_name(plugin_name: str) -> str:
     return plugin_name[len(prefix) :] if plugin_name.startswith(prefix) else plugin_name
 
 
-def _build_lines_json(ai_dir_name: str, personality_id: str) -> dict[str, str]:
-    flavor = PERSONALITY_FLAVOR[personality_id]
-    titles = flavor["titles"]
-    taunts = flavor["taunts"]
+def _build_lines_json(
+    ai_dir_name: str,
+    personality_id: str,
+    *,
+    custom_description: str | None = None,
+) -> dict[str, str]:
+    flavor = PERSONALITY_FLAVOR.get(personality_id)
+    if flavor is not None:
+        titles = flavor["titles"]
+        taunts = flavor["taunts"]
+        description = custom_description or flavor["description"]
+    else:
+        titles = [
+            f'"{ai_dir_name}"',
+            '"The Strategist"',
+            '"The Challenger"',
+            '"The Tactician"',
+            '"The Commander"',
+            '"The Builder"',
+            '"The Warden"',
+            '"The Selfaware"',
+        ]
+        taunts = [
+            "My plan is already in motion.",
+            "Every tile on this map is accounted for.",
+            "Adapt quickly or lose the field.",
+            "Let us see whose strategy holds.",
+        ]
+        description = (
+            custom_description
+            or f"Selfaware-AI custom declarative personality pack ({personality_id}). "
+            "Empty aiv/mapping.json disables vanilla castles."
+        )
     return {
         "ai_name": ai_dir_name,
         "title_1": titles[0],
@@ -227,7 +265,7 @@ def _build_lines_json(ai_dir_name: str, personality_id: str) -> dict[str, str]:
         "title_6": titles[5],
         "title_7": titles[6],
         "title_8": titles[7],
-        "description": flavor["description"],
+        "description": description,
         "unknown_1": ai_dir_name,
         "taunt_1": taunts[0],
         "taunt_2": taunts[1],
@@ -863,21 +901,59 @@ def _build_difficulty_plugin(plugins_dir: Path, name: str, display_name: str, ti
     return plug_dir
 
 
-def _build_personality_plugin(
+def _json_plain(obj: Any) -> Any:
+    if isinstance(obj, Mapping):
+        return {str(k): _json_plain(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_json_plain(v) for v in obj]
+    return obj
+
+
+def _load_or_compile_pack(
+    spec_path: Path,
+    *,
+    lobby_slot_override: str | None = None,
+) -> tuple[Any, dict[str, Any] | None]:
+    """Load an `ai-pack.v2` JSON or compile a `strategy-author.v1` JSON into `(AIPackV2, op_policy)`."""
+    raw = json.loads(spec_path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError(f"Pack file {spec_path} must be a JSON object")
+    op_policy: dict[str, Any] | None = None
+    if raw.get("schema") == "strategy-author.v1":
+        from ai.mind.author import compile_author_spec
+
+        compiled = compile_author_spec(raw)
+        pack_dict = compiled.pack_v2.to_dict()
+        op_policy = _json_plain(compiled.operation_policy)
+    else:
+        pack_dict = dict(raw)
+    if lobby_slot_override is not None:
+        pack_dict["lobby_slot"] = str(lobby_slot_override).strip().lower()
+    pack = validate_pack(pack_dict)
+    return pack, op_policy
+
+
+def _slug_plugin_name(pack_id: str, display_name: str) -> str:
+    tokens = re.findall(r"[A-Za-z0-9]+", display_name or pack_id)
+    camel = "".join(t[:1].upper() + t[1:] for t in tokens) or "Custom"
+    return f"Selfaware-AI-{camel}"
+
+
+def _write_personality_plugin_from_pack(
     plugins_dir: Path,
+    *,
     name: str,
     display_name: str,
-    personality_id: str,
-    personalities_root: Path,
+    pack: Any,
+    competitive_equal_troops: bool = False,
+    operation_policy: dict[str, Any] | None = None,
 ) -> Path:
-    src_json = personalities_root / personality_id / "ai.json"
-    pack = load_pack(src_json)
+    personality_id = pack.id
     ai_dir_name = _personality_dir_name(name)
     plug_dir = plugins_dir / f"{name}-{SERIES_VERSION}"
     pack_rel_root = f"ucp/plugins/{name}-{SERIES_VERSION}/resources/ai/{ai_dir_name}/"
     pack_rel_json = f"{pack_rel_root}ai.json"
 
-    # Remove stale resources/ai/* folders so rebuilt plugins stay spotless
     res_ai_root = plug_dir / "resources" / "ai"
     if res_ai_root.is_dir():
         shutil.rmtree(res_ai_root)
@@ -938,9 +1014,19 @@ def _build_personality_plugin(
             "plugins": {},
         },
     }
+    flavor = PERSONALITY_FLAVOR.get(personality_id)
+    description = (
+        flavor["description"]
+        if flavor is not None
+        else (
+            f"Selfaware-AI custom personality '{display_name}' ({personality_id}, "
+            f"slot '{pack.lobby_slot}', primary '{pack.portfolio.primary_strategy}'). "
+            "Empty aiv/mapping.json disables vanilla castles."
+        )
+    )
     meta_json = {
         "name": ai_dir_name,
-        "description": PERSONALITY_FLAVOR[personality_id]["description"],
+        "description": description,
         "author": AUTHOR,
         "link": "",
         "version": SERIES_VERSION,
@@ -957,10 +1043,13 @@ def _build_personality_plugin(
             "lord": False,
         },
     }
-    character_json = {
-        "startTroops": PERSONALITY_START_TROOPS[personality_id],
-    }
-    lines_json = _build_lines_json(ai_dir_name, personality_id)
+    if competitive_equal_troops:
+        troops = {k: dict(v) for k, v in COMPETITIVE_EQUAL_START_TROOPS.items()}
+    else:
+        base_troops = PERSONALITY_START_TROOPS.get(personality_id, COMPETITIVE_EQUAL_START_TROOPS)
+        troops = {k: dict(v) for k, v in base_troops.items()}
+    character_json = {"startTroops": troops}
+    lines_json = _build_lines_json(ai_dir_name, personality_id, custom_description=description)
     aiv_mapping_json: dict[str, str] = {}
 
     desc_en = (
@@ -976,12 +1065,72 @@ def _build_personality_plugin(
     _write_text(ai_res_dir / "lines.json", json.dumps(lines_json, indent=2) + "\n")
     _write_text(ai_res_dir / "aiv" / "mapping.json", json.dumps(aiv_mapping_json, indent=2) + "\n")
     _write_text(ai_res_dir / "ai.json", json.dumps(pack.to_dict(), indent=2) + "\n")
+    if operation_policy is not None:
+        _write_text(
+            ai_res_dir / "operation_policy.json",
+            json.dumps(operation_policy, indent=2, sort_keys=True) + "\n",
+        )
     _write_text(plug_dir / "locale" / "description-en.md", desc_en)
     return plug_dir
 
 
-def build_series(output_dir: Path | str, *, repo_root: Path | None = None) -> BuildResult:
-    """Build all 11 UCP 3.0.8 extensions cleanly into `output_dir`."""
+def build_custom_personality_plugin(
+    plugins_dir: Path | str,
+    spec_path: Path | str,
+    *,
+    plugin_name: str | None = None,
+    display_name: str | None = None,
+    lobby_slot: str | None = None,
+    competitive_equal_troops: bool = False,
+) -> tuple[Path, Any]:
+    """Compile and package ANY human-authored `strategy-author.v1` or `ai-pack.v2` JSON as a UCP 3.0.8 plugin."""
+    src = Path(spec_path)
+    pack, op_policy = _load_or_compile_pack(src, lobby_slot_override=lobby_slot)
+    resolved_display = display_name or f"Selfaware AI: {pack.name}"
+    resolved_name = plugin_name or _slug_plugin_name(pack.id, pack.name)
+    plug_dir = _write_personality_plugin_from_pack(
+        Path(plugins_dir),
+        name=resolved_name,
+        display_name=resolved_display,
+        pack=pack,
+        competitive_equal_troops=competitive_equal_troops,
+        operation_policy=op_policy,
+    )
+    return plug_dir, pack
+
+
+def _build_personality_plugin(
+    plugins_dir: Path,
+    name: str,
+    display_name: str,
+    personality_id: str,
+    personalities_root: Path,
+    *,
+    competitive_equal_troops: bool = False,
+) -> Path:
+    src_json = personalities_root / personality_id / "ai.json"
+    pack = load_pack(src_json)
+    return _write_personality_plugin_from_pack(
+        plugins_dir,
+        name=name,
+        display_name=display_name,
+        pack=pack,
+        competitive_equal_troops=competitive_equal_troops,
+    )
+
+
+def build_series(
+    output_dir: Path | str,
+    *,
+    repo_root: Path | None = None,
+    extra_packs: tuple[Path | str | tuple[Path | str, str | None], ...] = (),
+    competitive_equal_troops: bool = False,
+) -> BuildResult:
+    """Build the UCP 3.0.8 engine + core + difficulty + personality series cleanly into `output_dir`.
+
+    Supports custom `extra_packs` (`strategy-author.v1` or `ai-pack.v2`), rejects `lobby_slot`
+    collisions fail-closed, and supports `competitive_equal_troops=True` for equal league starts.
+    """
     out = Path(output_dir)
     root = repo_root if repo_root is not None else Path(__file__).resolve().parents[2]
     personalities_root = root / "ai" / "personalities"
@@ -997,10 +1146,48 @@ def build_series(output_dir: Path | str, *, repo_root: Path | None = None) -> Bu
     for name, display_name, tier in DIFFICULTY_PLUGINS:
         plugin_dirs.append(_build_difficulty_plugin(plugins_dir, name, display_name, tier))
 
+    claimed_slots: dict[str, str] = {}
     for name, display_name, personality_id in PERSONALITY_PLUGINS:
+        src_json = personalities_root / personality_id / "ai.json"
+        pack = load_pack(src_json)
+        prev = claimed_slots.get(pack.lobby_slot)
+        if prev is not None:
+            raise ValueError(
+                f"Personality lobby_slot collision on '{pack.lobby_slot}': {prev} vs {name}"
+            )
+        claimed_slots[pack.lobby_slot] = name
         plugin_dirs.append(
             _build_personality_plugin(
-                plugins_dir, name, display_name, personality_id, personalities_root
+                plugins_dir,
+                name,
+                display_name,
+                personality_id,
+                personalities_root,
+                competitive_equal_troops=competitive_equal_troops,
+            )
+        )
+
+    for item in extra_packs:
+        if isinstance(item, tuple):
+            spec_p, slot_ov = item
+        else:
+            spec_p, slot_ov = item, None
+        pack, op_policy = _load_or_compile_pack(Path(spec_p), lobby_slot_override=slot_ov)
+        pname = _slug_plugin_name(pack.id, pack.name)
+        prev = claimed_slots.get(pack.lobby_slot)
+        if prev is not None and prev != pname:
+            raise ValueError(
+                f"Personality lobby_slot collision on '{pack.lobby_slot}': {prev} vs {pname} ({spec_p})"
+            )
+        claimed_slots[pack.lobby_slot] = pname
+        plugin_dirs.append(
+            _write_personality_plugin_from_pack(
+                plugins_dir,
+                name=pname,
+                display_name=f"Selfaware AI: {pack.name}",
+                pack=pack,
+                competitive_equal_troops=competitive_equal_troops,
+                operation_policy=op_policy,
             )
         )
 
@@ -1351,10 +1538,33 @@ def main(argv: list[str] | None = None) -> int:
         default=str(Path(__file__).resolve().parents[2] / "plugin" / "ucp-series"),
         help="Output directory for modules/ and plugins/",
     )
+    parser.add_argument(
+        "--extra-pack",
+        action="append",
+        default=[],
+        help="Optional custom strategy-author.v1 or ai-pack.v2 JSON path (append ':slot' to override lobby slot)",
+    )
+    parser.add_argument(
+        "--competitive",
+        action="store_true",
+        help="Use identical competitive startTroops across all built personality plugins",
+    )
     parser.add_argument("--validate", action="store_true", help="Run strict post-build validation")
     args = parser.parse_args(argv)
 
-    result = build_series(Path(args.out))
+    extra_items: list[tuple[Path, str | None]] = []
+    for raw_ep in args.extra_pack:
+        if ":" in raw_ep and not Path(raw_ep).exists():
+            p_part, slot_part = raw_ep.rsplit(":", 1)
+            extra_items.append((Path(p_part), slot_part.strip() or None))
+        else:
+            extra_items.append((Path(raw_ep), None))
+
+    result = build_series(
+        Path(args.out),
+        extra_packs=tuple(extra_items),
+        competitive_equal_troops=bool(args.competitive),
+    )
     print(
         f"Built {result.total_extensions} UCP 3.0.8 extensions "
         f"({len(result.module_dirs)} module, {len(result.plugin_dirs)} plugins) into {result.output_dir}"

@@ -141,8 +141,48 @@ class EngineBridgeConfig:
     decision_trace: bool = False
     snapshot_interval_ticks: int | None = None
     balance_auto_probe: bool = True
+    personalities: Mapping[str, Mapping[str, Any]] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
     schema_version: str = "selfaware-engine-bridge.v1"
     source_path: str | None = None
+
+    def resolve_personality_pack(
+        self,
+        slot_or_key: int | str,
+        *,
+        repo_root: Path | None = None,
+    ) -> Path | None:
+        """Resolve a configured personality pack JSON path for `slot_or_key` when present."""
+        if not self.enabled or not self.personalities:
+            return None
+        key = str(slot_or_key)
+        entry = self.personalities.get(key) or self.personalities.get(key.lower())
+        if not isinstance(entry, Mapping):
+            return None
+        roots: list[Path] = []
+        if self.source_path:
+            src_p = Path(self.source_path).resolve()
+            # Typical layout: <game_dir>/ucp/villagestudio/selfaware_engine_config.json
+            roots.extend([src_p.parent, src_p.parent.parent, src_p.parent.parent.parent])
+        if repo_root is not None:
+            roots.append(Path(repo_root))
+        pack_path = entry.get("pack_path") or entry.get("packPath")
+        if isinstance(pack_path, str) and pack_path.strip():
+            cand = Path(pack_path)
+            if cand.is_file():
+                return cand
+            for base in roots:
+                joined = base / pack_path
+                if joined.is_file():
+                    return joined
+        pack_id = entry.get("id")
+        if isinstance(pack_id, str) and pack_id.strip():
+            for base in roots:
+                joined = base / "ai" / "personalities" / pack_id / "ai.json"
+                if joined.is_file():
+                    return joined
+        return None
 
     def resolve_fairness_profile(self, fallback: str = "fair_human_strict") -> FairnessProfile:
         if not self.enabled or self.fairness_profile is None:
@@ -237,6 +277,21 @@ def load_engine_config(
         )
         scale = max(0.0, min(1.0, f_scale / 100.0 if is_pct else f_scale))
 
+    raw_personalities = raw.get("personalities")
+    parsed_personalities: dict[str, Mapping[str, Any]] = {}
+    if isinstance(raw_personalities, Mapping):
+        for slot_k, entry in raw_personalities.items():
+            if isinstance(entry, Mapping):
+                clean_entry: dict[str, Any] = {}
+                for ek in ("id", "pack_path", "packPath", "fairness_profile", "fairnessProfile"):
+                    if ek in entry and entry[ek] is not None:
+                        clean_entry[ek] = str(entry[ek])
+                if "packPath" in clean_entry and "pack_path" not in clean_entry:
+                    clean_entry["pack_path"] = clean_entry["packPath"]
+                if "fairnessProfile" in clean_entry and "fairness_profile" not in clean_entry:
+                    clean_entry["fairness_profile"] = clean_entry["fairnessProfile"]
+                parsed_personalities[str(slot_k)] = MappingProxyType(clean_entry)
+
     return EngineBridgeConfig(
         enabled=True,
         fairness_profile=fairness_name,
@@ -249,6 +304,7 @@ def load_engine_config(
         decision_trace=bool(raw.get("decision_trace", False)),
         snapshot_interval_ticks=_opt_clamped_int(raw.get("snapshot_interval_ticks"), 1, 800),
         balance_auto_probe=bool(raw.get("balance_auto_probe", True)),
+        personalities=MappingProxyType(parsed_personalities),
         schema_version=str(raw.get("schema_version", "selfaware-engine-bridge.v1")),
         source_path=str(cfg_path),
     )
