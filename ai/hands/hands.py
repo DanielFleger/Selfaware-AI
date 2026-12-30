@@ -914,7 +914,7 @@ class Hands:
         order = {"player": self.slot, "siegeTent": payload}
         return "abgesetzt=true" in self.stamped(self.ask(order, "SIEGETENT"))
 
-    def rally_extend(self, target, waypoints, start_step=1):
+    def rally_extend(self, target, waypoints, start_step=1, after_move=False):
         """Extend native rally waypoints via `GCT_UNIT_EXTEND_RALLY_POINT = 71`
         (OpenSHC `extendRallyPoint.cpp:13-22`, `Tribe.hpp:76` max 10 waypoints)."""
         if (
@@ -934,6 +934,8 @@ class Hands:
             payload["tribe"] = int(target)
         else:
             payload["einheiten"] = [int(nr) for nr in target]
+        if after_move:
+            payload["nachBewegung"] = True
         order = {"player": self.slot, "rallyExtend": payload}
         return "abgesetzt=true" in self.stamped(self.ask(order, "RALLYEXTEND"))
 
@@ -944,6 +946,8 @@ class Hands:
         Honors `occupied_rally_slots`: when `initial_move` is None (appending to an existing
         tribe's rally queue), sends only `rally_extensions` starting at `rally_start_step` so all
         planned waypoints up to `MAX_RALLY_POINTS (10)` execute without dropping the 10th point.
+        When `initial_move` is dispatched, passes unit-derived `target` with `after_move=True` so
+        the bridge defers command 71 until command 17 creates and assigns the new tribe.
         """
         if weave_plan is None or not getattr(weave_plan, "waypoints", ()):
             return False
@@ -961,8 +965,15 @@ class Hands:
                 return False
         if not extensions:
             return initial_move is not None
-        rally_target = tribe if tribe is not None else target
-        return self.rally_extend(rally_target, extensions, start_step=start_step)
+        rally_target = (
+            target if initial_move is not None else (tribe if tribe is not None else target)
+        )
+        return self.rally_extend(
+            rally_target,
+            extensions,
+            start_step=start_step,
+            after_move=initial_move is not None,
+        )
 
     def send_goods(self, receiver, ware, amount, allies=None):
         """Send goods/gold to a verified ally via `GCT_SEND_PLAYER_TO_PLAYER_REQUEST = 113`

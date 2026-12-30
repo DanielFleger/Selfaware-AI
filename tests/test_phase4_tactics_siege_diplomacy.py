@@ -2021,13 +2021,14 @@ def test_weave_march_dispatches_initial_move_and_all_rally_extensions():
     assert any("rallyExtend" in c for batch in sent for c in batch)
 
 
-def test_production_e2e_real_situation_read_without_test_flags():
-    """P0 #3: Full end-to-end production test using REAL `situation.read()` pictures and REAL
-    `Player.play()` / `Player.lead()` / `Council.decide()` with ZERO test-only flags and ZERO
-    manually injected fake picture keys."""
+def test_production_e2e_real_situation_read_without_test_flags(tmp_path, monkeypatch):
+    """P0 #3: Full end-to-end production test using REAL `logik.lua` `lagebild` output ->
+    REAL `tables.table()` -> REAL `situation.read()` pictures -> REAL `Player.play()` /
+    `Player.lead()` / `Council.decide()` with ZERO test-only flags and ZERO injected keys."""
     situation = _loader.load_file("samurai_situation", str(ROOT / "ai" / "brain" / "situation.py"))
     army = _loader.load_file("samurai_army", str(ROOT / "ai" / "brain" / "army.py"))
     watch = _loader.load_file("samurai_watch", str(ROOT / "ai" / "brain" / "watch.py"))
+    tables = _loader.load_file("samurai_tables", str(ROOT / "ai" / "record" / "tables.py"))
     run = _loader.load_file("samurai_run", str(ROOT / "ai" / "run.py"))
 
     def make_goods(**overrides):
@@ -2301,84 +2302,104 @@ def test_production_e2e_real_situation_read_without_test_flags():
         code: {"wood": 5, "stone": 0, "iron": 0, "pitch": 0, "gold": 0} for code in table
     }
 
-    # Real bridge table schemas matching ai/record/tables.py!
-    unit_cols = [
-        "number",
-        "owner",
-        "type",
-        "x",
-        "y",
-        "state",
-        "walk_x",
-        "walk_y",
-        "health",
-        "melee_target",
-        "group",
-        "stone_ammo",
-    ]
-    bldg_cols = ["number", "owner", "type", "x", "y", "health", "uid", "fire"]
+    # Generate REAL abzug/lagebild.txt + abzug/gebaeude.txt via bridge/villagestudio/logik.lua in lupa!
     # Seat 2 has:
     # - Barracks (9) + Armoury (11) with Bows & Crossbows + Leather Armor -> Euro recruit!
-    # - Low-ammo Catapult #50 (stone_ammo=1) + 40 stone -> siege reload!
-    # - Own Small Gatehouse #10 at (200, 265) + Round Tower #20 at (194, 265) directly attached to gatehouse!
-    # - Standing Arab Archer #201 at (200, 275) with Enemy Crossbowman #801 at (200, 240) (35 tiles -> in range!)
-    # - Enemy band at Ally 1's keep (120, 200) + Enemy Crossbowman #802 at (160, 240) on the relief path -> weave march + F3 tribute!
-    # - 4 idle peasants at fire + 2000 gold surplus!
-    unit_rows = [
-        [1, 1, facts.LORD, 120, 200, 1, 120, 200, 90000, 0, 1, 0],  # ally lord wounded (60% HP)
-        [2, 2, facts.LORD, 200, 280, 1, 200, 280, 150000, 0, 2, 0],
-        [3, 3, facts.LORD, 280, 200, 1, 280, 200, 150000, 0, 3, 0],
-        [4, 4, facts.LORD, 200, 120, 1, 200, 120, 150000, 0, 4, 0],
-        # Own peasants waiting at camp fire (state 7)
-        [10, 2, facts.PEASANT, 203, 290, 7, 203, 290, 1000, 0, 0, 0],
-        [11, 2, facts.PEASANT, 203, 290, 7, 203, 290, 1000, 0, 0, 0],
-        [12, 2, facts.PEASANT, 203, 290, 7, 203, 290, 1000, 0, 0, 0],
-        [13, 2, facts.PEASANT, 203, 290, 7, 203, 290, 1000, 0, 0, 0],
-        # Own low-ammo Catapult #50 (ammo=1 <= 4)
-        [50, 2, facts.CATAPULT, 198, 276, 1, 198, 276, 10000, 0, 5, 1],
-        # Own fast Knights (lead ally relief weave) + Swordsmen (keep defense & gatehouse guard)
-        # + 7 Archers (< GUARD_SIZE=8 so keep_guard stays open for Euro Crossbowman recruitment,
-        # while standing archers garrison attached Round Tower #20 & focus-fire #801)!
-        [101, 2, facts.KNIGHT, 198, 278, 1, 198, 278, 30000, 0, 6, 0],
-        [102, 2, facts.KNIGHT, 200, 278, 1, 200, 278, 30000, 0, 6, 0],
-        [103, 2, facts.KNIGHT, 202, 278, 1, 202, 278, 30000, 0, 6, 0],
-        [104, 2, facts.KNIGHT, 204, 278, 1, 204, 278, 30000, 0, 6, 0],
-        [105, 2, facts.ARAB_SWORDSMAN, 199, 279, 1, 199, 279, 25000, 0, 6, 0],
-        [106, 2, facts.ARAB_SWORDSMAN, 201, 279, 1, 201, 279, 25000, 0, 6, 0],
-        [107, 2, facts.ARAB_SWORDSMAN, 203, 279, 1, 203, 279, 25000, 0, 6, 0],
-        [108, 2, facts.ARAB_SWORDSMAN, 205, 279, 1, 205, 279, 25000, 0, 6, 0],
-        [201, 2, facts.ARAB_ARCHER, 200, 275, 1, 200, 275, 10000, 0, 7, 0],
-        [202, 2, facts.ARAB_ARCHER, 201, 275, 1, 201, 275, 10000, 0, 7, 0],
-        [203, 2, facts.ARAB_ARCHER, 202, 275, 1, 202, 275, 10000, 0, 7, 0],
-        [204, 2, facts.ARAB_ARCHER, 199, 275, 1, 199, 275, 10000, 0, 7, 0],
-        [205, 2, facts.ARAB_ARCHER, 198, 275, 1, 198, 275, 10000, 0, 7, 0],
-        [206, 2, facts.ARAB_ARCHER, 197, 275, 1, 197, 275, 10000, 0, 7, 0],
-        [207, 2, facts.ARAB_ARCHER, 200, 276, 1, 200, 276, 10000, 0, 7, 0],
-        # Enemy Crossbowman #801 within 35 tiles of our archers (triggers focus-fire!)
-        [801, 3, facts.CROSSBOWMAN, 200, 240, 1, 200, 240, 15000, 0, 8, 0],
-        # Enemy Crossbowman #802 on the relief route between keep 2 (200,280) and ally keep 1 (120,200) (triggers weave!)
-        [802, 3, facts.CROSSBOWMAN, 160, 240, 1, 160, 240, 15000, 0, 8, 0],
-        # Enemy melee attacking ally keep 1 (triggers ally help + weave + F3 tribute!)
-        [810, 3, facts.SPEARMAN, 124, 200, 1, 124, 200, 10000, 0, 9, 0],
-        [811, 3, facts.SPEARMAN, 125, 200, 1, 125, 200, 10000, 0, 9, 0],
-    ]
-    bldg_rows = [
-        [1, 1, 41, 120, 200, 5000, 1001, 0],
-        [2, 2, 41, 200, 280, 5000, 1002, 0],
-        [3, 3, 41, 280, 200, 5000, 1003, 0],
-        [4, 4, 41, 200, 120, 5000, 1004, 0],
-        # Own Small Gatehouse (46, 5x5 at (200, 265)..(204, 269)) + Round Tower (78, 6x6 at (194, 265)..(199, 270)) attached on west edge!
-        [10, 2, facts.GATEHOUSE_SMALL_TYPE, 200, 265, 3000, 2010, 0],
-        [20, 2, facts.TOWER_ROUND_TYPE, 194, 265, 4000, 2020, 0],
-        # Own Barracks (9) + Armoury (11)
-        [30, 2, facts.BARRACKS_TYPE, 210, 280, 2000, 2030, 0],
-        [31, 2, facts.ARMOURY_TYPE, 216, 280, 2000, 2031, 0],
-    ]
-    seen_real = {
-        "tick": 1800,
-        "units": {"columns": unit_cols, "rows": unit_rows},
-        "buildings": {"columns": bldg_cols, "rows": bldg_rows},
+    # - Own low-ammo Catapult #50 (Unit+0x362 = 1) + Foreign Catapult #51 (Unit+0x362 = 19, masked to 0!)
+    # - Own Small Gatehouse #10 at (200, 265) + Round Tower #20 at (194, 265) attached on west edge!
+    # - Standing Keep Archers #201, #204, #205, #206 at (200, 280) -> focus-fire #801 without cancelling garrison!
+    # - Idle Archers #202, #203, #207 at (200..202, 275..276) -> assigned to garrison Round Tower #20 (NOT overwritten!)
+    # - Enemy Crossbowman #801 at (200, 240) (40 tiles <= 54 range), #802 at (160, 240) on relief route -> weave!
+    # - Enemy melee #810, #811 attacking Ally 1's keep (120, 200) -> ally relief + weave + F3 tribute!
+    mem_e2e: dict[int, int] = {
+        TICK: 1800,
+        SLOT_ICH: 2,
+        lua_guards.UNITS_STATE: 815,
+        lua_guards.BUILDING_COUNT: 32,
+        0x02350304: 0,
     }
+    lua_guards.populate_row_table(mem_e2e)
+
+    def put_unit(nr, owner, utype, x, y, state, health, tribe, ammo=0):
+        u = UNITS + nr * UNIT_SIZE
+        mem_e2e[u + 0x8C] = 2
+        mem_e2e[u + 0x8E] = utype
+        mem_e2e[u + 0x96] = owner
+        mem_e2e[u + 0xB6] = x * 8
+        mem_e2e[u + 0xB8] = y * 8
+        mem_e2e[u + 0xC8] = x
+        mem_e2e[u + 0xCA] = y
+        mem_e2e[u + 672] = 0
+        mem_e2e[u + 704] = state
+        mem_e2e[u + 728] = tribe
+        mem_e2e[u + 968] = health
+        mem_e2e[u + 0x362] = ammo
+
+    def put_bldg(nr, owner, btype, x, y, health, uid, size=3):
+        b = GEBAEUDE + nr * 0x32C
+        mem_e2e[b + 0xE4] = 2  # BLS_NORMAL
+        mem_e2e[b + 0xE6] = btype
+        mem_e2e[b + 0xEA] = owner
+        mem_e2e[b + 0xEC] = uid
+        mem_e2e[b + 0x102] = x
+        mem_e2e[b + 0x104] = y
+        mem_e2e[b + 0x10C] = size
+        mem_e2e[b + 0x110] = health
+
+    put_unit(1, 1, facts.LORD, 120, 200, 1, 90000, 1)
+    put_unit(2, 2, facts.LORD, 200, 280, 1, 150000, 2)
+    put_unit(3, 3, facts.LORD, 280, 200, 1, 150000, 3)
+    put_unit(4, 4, facts.LORD, 200, 120, 1, 150000, 4)
+    for pnr in (10, 11, 12, 13):
+        put_unit(pnr, 2, facts.PEASANT, 203, 290, 7, 1000, 0)
+    # Own Catapult #50 (ammo=1 in Unit+0x362!) + Foreign Catapult #51 (ammo=19 -> MUST mask to 0!)
+    put_unit(50, 2, facts.CATAPULT, 198, 276, 1, 10000, 5, ammo=1)
+    put_unit(51, 3, facts.CATAPULT, 278, 200, 1, 10000, 15, ammo=19)
+    for idx, knr in enumerate((101, 102, 103, 104)):
+        put_unit(knr, 2, facts.KNIGHT, 198 + idx * 2, 278, 1, 30000, 6)
+    for idx, snr in enumerate((105, 106, 107, 108)):
+        put_unit(snr, 2, facts.ARAB_SWORDSMAN, 199 + idx * 2, 279, 1, 25000, 6)
+    # Archer #204 is already stationed atop Round Tower #20 at (194,265) -> focus-fires #801 immediately!
+    put_unit(204, 2, facts.ARAB_ARCHER, 194, 265, 1, 10000, 7)
+    # Archers #205, #206 on ground at (200..201, 275) -> newly ordered to climb Tower #20 (MUST NOT be overwritten!)
+    put_unit(205, 2, facts.ARAB_ARCHER, 200, 275, 1, 10000, 7)
+    put_unit(206, 2, facts.ARAB_ARCHER, 201, 275, 1, 10000, 7)
+    # 4 relief archers (#201, #202, #203, #207) on west flank (185,260) -> march to aid Ally 1 via anti-bolt weave!
+    for anr in (201, 202, 203, 207):
+        put_unit(anr, 2, facts.ARAB_ARCHER, 185, 260, 1, 10000, 7)
+    # Enemies: #801 within 54 tiles of keep, #802 on relief route, #810/#811 at ally keep 1
+    put_unit(801, 3, facts.CROSSBOWMAN, 200, 240, 1, 15000, 8)
+    put_unit(802, 3, facts.CROSSBOWMAN, 160, 240, 1, 15000, 8)
+    put_unit(810, 3, facts.SPEARMAN, 124, 200, 1, 10000, 9)
+    put_unit(811, 3, facts.SPEARMAN, 125, 200, 1, 10000, 9)
+
+    put_bldg(1, 1, 41, 120, 200, 5000, 1001, size=7)
+    put_bldg(2, 2, 41, 200, 280, 5000, 1002, size=7)
+    put_bldg(3, 3, 41, 280, 200, 5000, 1003, size=7)
+    put_bldg(4, 4, 41, 200, 120, 5000, 1004, size=7)
+    put_bldg(10, 2, facts.GATEHOUSE_SMALL_TYPE, 200, 265, 3000, 2010, size=5)
+    put_bldg(20, 2, facts.TOWER_ROUND_TYPE, 194, 265, 4000, 2020, size=6)
+    put_bldg(30, 2, facts.BARRACKS_TYPE, 210, 280, 2000, 2030, size=5)
+    put_bldg(31, 2, facts.ARMOURY_TYPE, 216, 280, 2000, 2031, size=4)
+
+    lua_e2e, mod_e2e, _, folder_e2e = lua_guards.load_logik_strict(
+        tmp_path, monkeypatch, mem_e2e, expose_fn=lambda *a: lambda *b: 1
+    )
+    (folder_e2e / "abzug_sp2").mkdir(parents=True, exist_ok=True)
+    mod_e2e.handleCommand(lua_e2e.eval("{ lagebild = true, fuer = 2, von = {200, 280} }"))
+    u_text = (folder_e2e / "abzug_sp2" / "lagebild.txt").read_text(encoding="utf-8")
+    b_text = (folder_e2e / "abzug_sp2" / "gebaeude.txt").read_text(encoding="utf-8")
+    u_tick, u_table = tables.table(u_text, tables.UNIT_COLUMNS)
+    _, b_table = tables.table(b_text, tables.BUILDING_COLUMNS)
+    assert u_tick == 1800
+    assert "stone_ammo" in u_table["columns"]
+    ammo_idx = u_table["columns"].index("stone_ammo")
+    nr_idx = u_table["columns"].index("number")
+    by_nr_ammo = {row[nr_idx]: row[ammo_idx] for row in u_table["rows"]}
+    assert by_nr_ammo[50] == 1
+    assert by_nr_ammo[51] == 0  # foreign catapult ammo masked by logik.lua (F6)!
+
+    seen_real = {"tick": u_tick, "units": u_table, "buildings": b_table}
     view_real = make_view(
         1800,
         [
@@ -2401,6 +2422,7 @@ def test_production_e2e_real_situation_read_without_test_flags():
         {
             "2:1": 4,
             "2:39": 1,
+            "3:39": 1,
             "2:28": 4,
             "2:75": 4,
             "2:70": 7,
@@ -2425,15 +2447,29 @@ def test_production_e2e_real_situation_read_without_test_flags():
     # 1. Euro recruitment invoked automatically from real Barracks+Armoury+Crossbows+Leather Armor!
     werbe_types = [c["werbe"]["typ"] for c in flat_cmds if "werbe" in c]
     assert facts.CROSSBOWMAN in werbe_types
-    # 2. Siege reload invoked automatically from real situation.read() siege_engines!
+    # 2. Siege reload invoked automatically from REAL logik.lua Unit+0x362 -> lagebild.txt -> tables.py!
     assert any(c.get("reloadSiege") == {"unit": 50} for c in flat_cmds)
-    # 3. Fortress garrison invoked automatically from real seen["buildings"] gatehouse + attached tower!
+    # 3. Fortress garrison invoked automatically from real gebaeude.txt gatehouse + attached tower!
     assert any("stance" in c for c in flat_cmds)
     assert any(o.role == "gatehouse_guard" and o.building_id == 10 for o in player.garrison_orders)
-    assert any(o.role == "tower_garrison" and o.building_id == 20 for o in player.garrison_orders)
-    # 4. Focus-fire invoked automatically (NO focus_fire_enabled flag!) onto in-range crossbowman #801!
+    tower_orders = [
+        o for o in player.garrison_orders if o.role == "tower_garrison" and o.building_id == 20
+    ]
+    assert tower_orders
+    # 4. Focus-fire invoked automatically onto #801 for stationed tower archer #204 — and MUST NOT
+    #    overwrite newly assigned ground archers walking to climb Tower #20 at (194, 265)!
     assert player.focus_fire_map
-    assert any(c.get("angriff", {}).get("ziel") == 801 for c in flat_cmds)
+    focus_cmds = [c["angriff"] for c in flat_cmds if c.get("angriff", {}).get("ziel") == 801]
+    assert focus_cmds
+    focus_units = {nr for cmd in focus_cmds for nr in cmd["einheiten"]}
+    tower_walking = {
+        nr
+        for c in flat_cmds
+        if c.get("angriff", {}).get("lauf") == [194, 265]
+        for nr in c["angriff"]["einheiten"]
+    }
+    assert tower_walking
+    assert focus_units.isdisjoint(tower_walking)
     # 5. Anti-projectile weave invoked automatically for relief march crossing crossbowman #802's arc!
     assert player.last_weave_plan is not None and len(player.last_weave_plan.waypoints) >= 2
     assert any("rallyExtend" in c for c in flat_cmds)
@@ -2441,3 +2477,531 @@ def test_production_e2e_real_situation_read_without_test_flags():
     tribute_cmds = [c["sendGoods"] for c in flat_cmds if "sendGoods" in c]
     assert len(tribute_cmds) == 1
     assert tribute_cmds[0]["to"] == 1 and tribute_cmds[0]["ware"] == facts.WARE_RT["GOLD"]
+
+
+def test_lua_lagebild_exports_own_stone_ammo_only_and_triggers_reload(tmp_path, monkeypatch):
+    """P0 #3: `logik.lua` exports `munition` (`Unit + 0x362`) ONLY for own units (0 for foreign),
+    `ai/record/tables.py` parses it to `stone_ammo`, `situation.units_seen()` keeps it ONLY on own
+    reloadable siege engines, and `Player.play()` issues `reloadSiege` without Python injection."""
+    tables = _loader.load_file("samurai_tables", str(ROOT / "ai" / "record" / "tables.py"))
+    situation = _loader.load_file("samurai_situation", str(ROOT / "ai" / "brain" / "situation.py"))
+    run = _loader.load_file("samurai_run", str(ROOT / "ai" / "run.py"))
+
+    mem: dict[int, int] = {
+        TICK: 900,
+        SLOT_ICH: 2,
+        lua_guards.UNITS_STATE: 55,
+        lua_guards.BUILDING_COUNT: 5,
+        0x02350304: 0,
+    }
+    lua_guards.populate_row_table(mem)
+
+    def put_unit(nr, owner, utype, x, y, ammo=0):
+        u = UNITS + nr * UNIT_SIZE
+        mem[u + 0x8C] = 2
+        mem[u + 0x8E] = utype
+        mem[u + 0x96] = owner
+        mem[u + 0xB6] = x * 8
+        mem[u + 0xB8] = y * 8
+        mem[u + 0xC8] = x
+        mem[u + 0xCA] = y
+        mem[u + 672] = 0
+        mem[u + 704] = 1
+        mem[u + 968] = 10000
+        mem[u + 0x362] = ammo
+
+    put_unit(1, 1, facts.LORD, 120, 200)
+    put_unit(2, 2, facts.LORD, 200, 280)
+    put_unit(50, 2, facts.CATAPULT, 198, 276, ammo=1)
+    put_unit(51, 3, facts.CATAPULT, 280, 200, ammo=19)
+    put_unit(52, 2, facts.TREBUCHET, 196, 276, ammo=16)
+
+    lua, mod, _, folder = lua_guards.load_logik_strict(
+        tmp_path, monkeypatch, mem, expose_fn=lambda *a: lambda *b: 1
+    )
+    (folder / "abzug_sp2").mkdir(parents=True, exist_ok=True)
+    mod.handleCommand(lua.eval("{ lagebild = true, fuer = 2, von = {200, 280} }"))
+
+    raw_text = (folder / "abzug_sp2" / "lagebild.txt").read_text(encoding="utf-8")
+    lines = raw_text.splitlines()
+    assert lines[1].split()[-1] == "munition"
+    parsed_tick, parsed_table = tables.table(raw_text, tables.UNIT_COLUMNS)
+    assert parsed_tick == 900
+    assert "stone_ammo" in parsed_table["columns"]
+
+    seen_units = {u["nr"]: u for u in situation.units_seen(parsed_table, me=2)}
+    assert seen_units[50]["stone_ammo"] == 1
+    assert seen_units[52]["stone_ammo"] == 16
+    assert "stone_ammo" not in seen_units[51]
+
+    # Backward compatibility: legacy lagebild text without `munition` still parses cleanly
+    legacy_text = "\n".join([lines[0]] + [" ".join(line.split()[:-1]) for line in lines[1:]])
+    _, legacy_table = tables.table(legacy_text, tables.UNIT_COLUMNS)
+    assert "stone_ammo" not in legacy_table["columns"]
+
+    # Feed parsed real table directly into Player.reload_siege_engines via situation.read()
+    sent: list[list[dict]] = []
+
+    def fake_send(cmds):
+        sent.append(cmds)
+        return [
+            f"RELOADSIEGE Tick 900: Ziel {c['reloadSiege'].get('unit', 0)} Modus 0 - abgesetzt=true"
+            for c in cmds
+            if "reloadSiege" in c
+        ]
+
+    goods_arr = [0] * 24
+    goods_arr[facts.EYE_GOODS_INDEX["STONE"]] = 30
+    goods_arr[facts.EYE_GOODS_INDEX["GOLD"]] = 500
+    view = {
+        "view": facts.MATCH_VIEW,
+        "tick": 900,
+        "players": [
+            {
+                "slot": 1,
+                "team": 2,
+                "goods": [0] * 24,
+                "population": 8,
+                "housing": 16,
+                "popularity": 5000,
+                "pop_food": 0,
+                "pop_crowding": 0,
+                "pop_fear": 0,
+                "pop_ale": 0,
+                "pop_religion": 0,
+                "pop_fair": 0,
+                "tax_level": 3,
+                "rations": 2,
+            },
+            {
+                "slot": 2,
+                "team": 1,
+                "goods": goods_arr,
+                "population": 8,
+                "housing": 16,
+                "popularity": 5000,
+                "pop_food": 0,
+                "pop_crowding": 0,
+                "pop_fear": 0,
+                "pop_ale": 0,
+                "pop_religion": 0,
+                "pop_fair": 0,
+                "tax_level": 3,
+                "rations": 2,
+            },
+        ],
+        "units": {"2:39": 1, "2:60": 1, "3:39": 1},
+        "buildings": {"1:41": 1, "2:41": 1},
+    }
+    pic = situation.read(
+        view, situation.units_seen(parsed_table, me=2), {1: (120, 200), 2: (200, 280)}, me=2
+    )
+    table = {
+        name: {"mapper": 50 + idx, "b": 4, "laufzeit": idx + 1}
+        for idx, name in enumerate((*run.PLAN, *run.COMFORTS, *run.SAFETY, *run.STORES))
+    }
+    player = run.Player(fake_send, table, lambda _f: "", lambda _m: None, slot=2)
+    player.slot = 2
+    player.hands = hands.Hands(fake_send, 2)
+    reloaded = player.reload_siege_engines(900, pic)
+    assert [o.target_id for o in reloaded] == [50]
+    assert any(c.get("reloadSiege") == {"unit": 50} for batch in sent for c in batch)
+
+
+def test_lua_raw_tribute_113_sender_normalization_and_foreign_rejection(tmp_path, monkeypatch):
+    """P0 #4: Raw `spielbefehl nr=113` MUST NEVER serialize sender=0 when p[5] is omitted or 0,
+    and MUST reject any foreign or invalid non-zero sender (`p[5] ~= ich`)."""
+    mem: dict[int, int] = {
+        TICK: 760,
+        SLOT_ICH: 2,
+        TEAMS + 1 * 4: 1,
+        TEAMS + 2 * 4: 1,
+        TEAMS + 3 * 4: 2,
+        PLAYERS + 2 * PLAYER_SIZE + GOODS + 4 * 4: 25,  # seat 2 has 25 stone
+        lua_guards.BUILDING_COUNT: 5,
+        # Ally seat 1 stockpile (BLS_NORMAL == 2, type 10) with 10 free stone capacity
+        GEBAEUDE + 1 * 0x32C + 0xE4: 2,
+        GEBAEUDE + 1 * 0x32C + 0xE6: 10,
+        GEBAEUDE + 1 * 0x32C + 0xEA: 1,
+        GEBAEUDE + 1 * 0x32C + 0x198: 38,
+        GEBAEUDE + 1 * 0x32C + 0x134 + 4 * 4: 38,
+    }
+    queued, expose = _command_recorder(mem)
+    lua, mod, _, _ = lua_guards.load_logik_strict(tmp_path, monkeypatch, mem, expose_fn=expose)
+
+    # 1. Omitted p[5] -> serialized 6-int array MUST write validated sender=2 (NEVER 0!)
+    mod.handleCommand(
+        lua.eval("{ player = 2, spielbefehl = { nr = 113, werte = { 2, 1, 4, 10 } } }")
+    )
+    # 2. Explicit p[5]=0 -> serialized 6-int array MUST write validated sender=2 (NEVER 0!)
+    mod.handleCommand(
+        lua.eval("{ player = 2, spielbefehl = { nr = 113, werte = { 2, 1, 4, 10, 0 } } }")
+    )
+    # 3. Foreign p[5]=3 (when ich=2) -> REJECTED!
+    mod.handleCommand(
+        lua.eval("{ player = 2, spielbefehl = { nr = 113, werte = { 2, 1, 4, 10, 3, 0 } } }")
+    )
+    # 4. Non-numeric bogus p[5] -> REJECTED!
+    mod.handleCommand(
+        lua.eval("{ player = 2, spielbefehl = { nr = 113, werte = { 2, 1, 4, 10, 'bad', 0 } } }")
+    )
+
+    assert queued == [
+        (113, [2, 1, 4, 10, 2, 0]),
+        (113, [2, 1, 4, 10, 2, 0]),
+    ]
+
+
+def test_euro_reservations_do_not_double_clear_on_spawn_and_weapon_drop():
+    """P1 #2: Observing 1 new archer AND 1 consumed bow in the same view represents ONE completed
+    recruit — NOT two! With 2 archers reserved and 2 bows initially, observing 1 archer + 1 bow
+    leaves 1 pending reservation and blocks a 3rd recruit while only 1 bow remains."""
+    run = _loader.load_file("samurai_run", str(ROOT / "ai" / "run.py"))
+
+    def fake_send(cmds):
+        return [
+            f"WERBE Tick 1500: Typ {c['werbe']['typ']} in Gebaeude 0 - abgesetzt=true"
+            for c in cmds
+            if "werbe" in c
+        ]
+
+    table = {
+        name: {"mapper": 50 + idx, "b": 4, "laufzeit": idx + 1}
+        for idx, name in enumerate((*run.PLAN, *run.COMFORTS, *run.SAFETY, *run.STORES))
+    }
+    player = run.Player(fake_send, table, lambda _f: "", lambda _m: None, slot=2)
+    player.slot = 2
+    player.hands = hands.Hands(fake_send, 2)
+
+    # Tick 1500: 2 bows, 0 archers -> reserve 2 archers!
+    pic_t0 = {
+        "buildings": {facts.BARRACKS_TYPE: 1, facts.ARMOURY_TYPE: 1},
+        "goods": {facts.WARE_RT["BOWS"]: 2, facts.WARE_RT["GOLD"]: 300},
+        "gold": 300,
+        "idle_peasants": 5,
+        "units": {facts.ARCHER: 0},
+    }
+    t_init, g_init = player.recruit_euro(1500, pic_t0, facts.ARCHER, count=2)
+    assert t_init == 2 and g_init.allowed is True
+    assert player.euro_pending == {facts.ARCHER: 2}
+
+    # Tick 1505: 1st archer spawned (0 -> 1) AND 1st bow consumed (2 -> 1) in the SAME view!
+    # MUST clear EXACTLY 1 reservation (leaving 1 pending) and BLOCK a 3rd archer!
+    pic_t5 = {
+        "buildings": {facts.BARRACKS_TYPE: 1, facts.ARMOURY_TYPE: 1},
+        "goods": {facts.WARE_RT["BOWS"]: 1, facts.WARE_RT["GOLD"]: 276},
+        "gold": 276,
+        "idle_peasants": 4,
+        "units": {facts.ARCHER: 1},
+    }
+    t_third, g_third = player.recruit_euro(1505, pic_t5, facts.ARCHER, count=1)
+    assert player.euro_pending == {facts.ARCHER: 1}
+    assert t_third == 0 and g_third.allowed is False
+
+    # Tick 1510: 2nd archer completes (units 1 -> 2) and fletcher replaces 1 bow -> reservation clears!
+    pic_t10 = {
+        "buildings": {facts.BARRACKS_TYPE: 1, facts.ARMOURY_TYPE: 1},
+        "goods": {facts.WARE_RT["BOWS"]: 1, facts.WARE_RT["GOLD"]: 264},
+        "gold": 264,
+        "idle_peasants": 3,
+        "units": {facts.ARCHER: 2},
+    }
+    t_next, g_next = player.recruit_euro(1510, pic_t10, facts.ARCHER, count=1)
+    assert t_next == 1 and g_next.allowed is True
+    assert player.euro_pending == {facts.ARCHER: 1}
+
+    # Crossbowman (requires Crossbow + Leather Armor): 2 reserved -> 1 spawned + 1 xbow + 1 leather leaves 1!
+    player2 = run.Player(fake_send, table, lambda _f: "", lambda _m: None, slot=2)
+    player2.slot = 2
+    player2.hands = hands.Hands(fake_send, 2)
+    xb_t0 = {
+        "buildings": {facts.BARRACKS_TYPE: 1, facts.ARMOURY_TYPE: 1},
+        "goods": {
+            facts.WARE_RT["CROSSBOWS"]: 2,
+            facts.WARE_RT["LEATHER_ARMOR"]: 2,
+            facts.WARE_RT["GOLD"]: 400,
+        },
+        "gold": 400,
+        "idle_peasants": 5,
+        "units": {facts.CROSSBOWMAN: 0},
+    }
+    t_xb, _ = player2.recruit_euro(1600, xb_t0, facts.CROSSBOWMAN, count=2)
+    assert t_xb == 2 and player2.euro_pending == {facts.CROSSBOWMAN: 2}
+    # Only Leather Armor drops (e.g. Maceman recruited) while Crossbows & Crossbowmen unchanged -> 0 cleared!
+    xb_t2 = {
+        "buildings": {facts.BARRACKS_TYPE: 1, facts.ARMOURY_TYPE: 1},
+        "goods": {
+            facts.WARE_RT["CROSSBOWS"]: 2,
+            facts.WARE_RT["LEATHER_ARMOR"]: 1,
+            facts.WARE_RT["GOLD"]: 380,
+        },
+        "gold": 380,
+        "idle_peasants": 4,
+        "units": {facts.CROSSBOWMAN: 0},
+    }
+    player2._sync_euro_pending(1602, xb_t2)
+    assert player2.euro_pending == {facts.CROSSBOWMAN: 2}
+    # Now 1 Crossbowman spawns + 1 Crossbow drops + 1 Leather drops -> clears EXACTLY 1!
+    xb_t5 = {
+        "buildings": {facts.BARRACKS_TYPE: 1, facts.ARMOURY_TYPE: 1},
+        "goods": {
+            facts.WARE_RT["CROSSBOWS"]: 1,
+            facts.WARE_RT["LEATHER_ARMOR"]: 1,
+            facts.WARE_RT["GOLD"]: 360,
+        },
+        "gold": 360,
+        "idle_peasants": 3,
+        "units": {facts.CROSSBOWMAN: 1},
+    }
+    t_xb3, g_xb3 = player2.recruit_euro(1605, xb_t5, facts.CROSSBOWMAN, count=1)
+    assert player2.euro_pending == {facts.CROSSBOWMAN: 1}
+    assert t_xb3 == 0 and g_xb3.allowed is False
+
+
+def test_lua_weave_rally_extend_defers_until_move_creates_new_tribe(tmp_path, monkeypatch):
+    """P1 #3: When a `wieKlick` move is queued followed immediately by `rallyExtend` for the same
+    units, `logik.lua` MUST defer command 71 until command 17 executes and moves the units from
+    old tribe 7 to new tribe 1248 — ZERO command 71s may target old tribe 7!"""
+    PAUSE = 0x1FEA054
+    mem: dict[int, int] = {
+        TICK: 500,
+        PAUSE: 0,
+        SLOT_ICH: 2,
+        lua_guards.UNITS_STATE: 110,
+        # Units 101 & 102 start in OLD active tribe 7
+        UNITS + 101 * UNIT_SIZE + 0x8C: 2,
+        UNITS + 101 * UNIT_SIZE + 0x8E: facts.KNIGHT,
+        UNITS + 101 * UNIT_SIZE + 0x96: 2,
+        UNITS + 101 * UNIT_SIZE + 672: 0,
+        UNITS + 101 * UNIT_SIZE + 728: 7,
+        UNITS + 102 * UNIT_SIZE + 0x8C: 2,
+        UNITS + 102 * UNIT_SIZE + 0x8E: facts.KNIGHT,
+        UNITS + 102 * UNIT_SIZE + 0x96: 2,
+        UNITS + 102 * UNIT_SIZE + 672: 0,
+        UNITS + 102 * UNIT_SIZE + 728: 7,
+        # Old tribe 7 is active & owned by seat 2
+        TR_BASE + 7 * 0x334 + 4: 2,
+        TR_BASE + 7 * 0x334 + 0x18: 1,
+        # Mark tribe 1249 occupied so command 16/17 allocates NEW tribe 1248!
+        TR_BASE + 1249 * 0x334 + 4: 2,
+        TR_BASE + 1249 * 0x334 + 0x18: 1,
+    }
+    queued, expose = _command_recorder(mem)
+    lua, mod, _, _ = lua_guards.load_logik_strict(tmp_path, monkeypatch, mem, expose_fn=expose)
+
+    # Tick 500: issue wieKlick initial move followed immediately by 9 rallyExtend waypoints
+    mod.handleCommand(
+        lua.eval(
+            "{ player = 2, angriff = { einheiten = {101, 102}, lauf = {201, 273}, wieKlick = true } }"
+        )
+    )
+    waypoints_lua = ", ".join(f"{{{202 + i}, {271 - i}}}" for i in range(9))
+    mod.handleCommand(
+        lua.eval(
+            "{ player = 2, rallyExtend = { einheiten = {101, 102}, "
+            f"waypoints = {{ {waypoints_lua} }}, start_step = 1, nachBewegung = true }} }}"
+        )
+    )
+    # Immediately after handleCommand: NOTHING dispatched to old tribe 7!
+    assert queued == []
+
+    # Tick 501: everyTick pops the wieKlick move -> queues command 16 & command 17 for tribe 1248!
+    mem[TICK] = 501
+    mod.everyTick()
+    assert queued == [
+        (16, [1248, 0, 0, 0, 0, 0]),
+        (17, [1248, 201, 273, 0, 0, 0]),
+    ]
+
+    # Tick 502: BEFORE Stronghold Crusader processes command 17 (u+728 is still 7!),
+    # angriffWarten MUST keep holding -> STILL zero command 71s!
+    mem[TICK] = 502
+    mod.everyTick()
+    assert len(queued) == 2
+
+    # Simulate Stronghold Crusader executing command 17: tribe 1248 becomes active, units move 7 -> 1248!
+    mem[TR_BASE + 1248 * 0x334 + 4] = 2
+    mem[TR_BASE + 1248 * 0x334 + 0x18] = 1
+    mem[UNITS + 101 * UNIT_SIZE + 728] = 1248
+    mem[UNITS + 102 * UNIT_SIZE + 728] = 1248
+
+    # Tick 503: everyTick sees tribe 1248 live -> fires ALL 9 command 71s to tribe 1248!
+    mem[TICK] = 503
+    mod.everyTick()
+    cmd71s = [params for nr, params in queued if nr == 71]
+    assert len(cmd71s) == 9
+    assert all(p[0] == 1248 for p in cmd71s)
+    assert [p[3] for p in cmd71s] == list(range(1, 10))
+    assert not any(p[0] == 7 for p in cmd71s)
+
+    # Also verify 9 SEPARATE single-waypoint rallyExtend commands coalesce behind a second move!
+    queued.clear()
+    mem[TICK] = 510
+    mod.handleCommand(
+        lua.eval(
+            "{ player = 2, angriff = { einheiten = {101, 102}, lauf = {210, 260}, wieKlick = true } }"
+        )
+    )
+    for step in range(1, 10):
+        mod.handleCommand(
+            lua.eval(
+                f"{{ player = 2, rallyExtend = {{ einheiten = {{101, 102}}, "
+                f"x = {210 + step}, y = {260 - step}, step = {step} }} }}"
+            )
+        )
+    assert queued == []  # ZERO sent to old tribe 1248 before new move executes!
+    mem[TICK] = 511
+    mod.everyTick()
+    assert queued == [
+        (16, [1247, 0, 0, 0, 0, 0]),
+        (17, [1247, 210, 260, 0, 0, 0]),
+    ]
+    mem[TR_BASE + 1247 * 0x334 + 4] = 2
+    mem[TR_BASE + 1247 * 0x334 + 0x18] = 1
+    mem[UNITS + 101 * UNIT_SIZE + 728] = 1247
+    mem[UNITS + 102 * UNIT_SIZE + 728] = 1247
+    mem[TICK] = 512
+    mod.everyTick()
+    cmd71s_2 = [params for nr, params in queued if nr == 71]
+    assert len(cmd71s_2) == 9
+    assert all(p[0] == 1247 for p in cmd71s_2)
+    assert not any(p[0] == 1248 for p in cmd71s_2)
+
+
+def test_focus_fire_does_not_overwrite_newly_assigned_tower_garrison():
+    """P1 #4: Archers newly ordered to garrison an attached tower (e.g., 202/203/207 -> (194,265))
+    MUST NOT receive an overwriting focus-fire attack order (`ziel: 801`) in the same `lead()`
+    pass or while still en route — and DO focus-fire once they arrive on the tower."""
+    run = _loader.load_file("samurai_run", str(ROOT / "ai" / "run.py"))
+    sent: list[list[dict]] = []
+
+    def fake_send(cmds):
+        sent.append(cmds)
+        out = []
+        for cmd in cmds:
+            if "stance" in cmd:
+                out.append("STANCE Tick 1800: Haltung 0 fuer 1 Trupp(s) [1] - abgesetzt=true")
+            elif "angriff" in cmd:
+                out.append("ANGRIFF eingereiht Tick 1800: 3 Einheiten, Schlange 1")
+            elif "wegtest" in cmd:
+                out.append(f"WEGTEST {cmd['wegtest']['nr']}: 1")
+            elif "peek" in cmd:
+                out.append(f"PEEK 0x{cmd['peek']:08X}: 00000000")
+            elif "laufDirekt" in cmd:
+                out.append("LAUFDIREKT: true")
+        return out
+
+    table = {
+        name: {"mapper": 50 + idx, "b": 4, "laufzeit": idx + 1}
+        for idx, name in enumerate((*run.PLAN, *run.COMFORTS, *run.SAFETY, *run.STORES))
+    }
+    player = run.Player(fake_send, table, lambda _f: "", lambda _m: None, slot=2)
+    player.slot = 2
+    player.hands = hands.Hands(fake_send, 2)
+    player.home = (200, 280)
+    player.castles = {1: (120, 200), 2: (200, 280), 3: (280, 200)}
+    player._allies = (1,)
+
+    def make_pic(tick, pos_map):
+        return {
+            "me": 2,
+            "tick": tick,
+            "blind": False,
+            "team": 1,
+            "teams": {1: 1, 2: 1, 3: 2},
+            "allies": [1],
+            "enemies": [3],
+            "home": (200, 280),
+            "keeps": {1: (120, 200), 2: (200, 280), 3: (280, 200)},
+            "rulers": {3: (280, 200)},
+            "lord_pos": (200, 280),
+            "lords_health": {2: 150000, 3: 150000},
+            "gold": 500,
+            "stone": 10,
+            "wood": 20,
+            "food": 20,
+            "idle_peasants": 0,
+            "buildings": {facts.TOWER_ROUND_TYPE: 1, facts.GATEHOUSE_SMALL_TYPE: 1},
+            "goods": {},
+            "units": {facts.ARAB_SWORDSMAN: 1, facts.ARAB_ARCHER: 3},
+            "army": {"melee": [105], "ranged": [202, 203, 207], "raiders": []},
+            "idle": [105, 202, 203, 207],
+            "halts": [],
+            "strolls": [],
+            "at_ease": [],
+            "unsent": [],
+            "fighting": {},
+            "goes": {105: (200, 265), **pos_map},
+            "positions": {105: (200, 265), **pos_map},
+            "kinds": {
+                105: facts.ARAB_SWORDSMAN,
+                202: facts.ARAB_ARCHER,
+                203: facts.ARAB_ARCHER,
+                207: facts.ARAB_ARCHER,
+            },
+            "hostile": {801: (200, 240)},
+            "hostile_kinds": {801: facts.CROSSBOWMAN},
+            "hostile_health": {801: 15000},
+            "hostile_owners": {801: 3},
+            "threats": [],
+            "near_allies": {},
+            "bands": [],
+            "reach": 54,
+            "estate": [],
+            "struck_unseen": None,
+            "mine": {},
+            "doors": {},
+            "struck_lately": [],
+            "posted": (),
+            "enemy_fighters": {3: 1},
+            "enemy_fortifications": {3: 0.0},
+            "enemy_economy": {3: 0.0},
+            "enemy_threat_at_home": {},
+            "siege_engines": [],
+            "fortress_gates": [{"id": 10, "tile": (200, 265), "type": facts.GATEHOUSE_SMALL_TYPE}],
+            "fortress_towers": [
+                {
+                    "id": 20,
+                    "tile": (194, 265),
+                    "type": facts.TOWER_ROUND_TYPE,
+                    "attached": True,
+                }
+            ],
+            "fortress_walls": [],
+            "allies_under_attack": [],
+            "defending_allies": {},
+        }
+
+    # Prevent Council from grabbing 202/203/207 into keep/lord guard so garrison assigns them to tower #20
+    player.council.decide = lambda pic: []
+
+    # Pass 1 (tick 1800): archers at (201, 275) are ordered to garrison tower (194, 265).
+    # MUST send garrison move to (194, 265) and ZERO focus-fire attack order on 801!
+    pic1 = make_pic(1800, {202: (201, 275), 203: (202, 275), 207: (200, 276)})
+    player.lead({"tick": 1800}, pic1)
+    flat1 = [c for batch in sent for c in batch]
+    assert any(
+        c.get("angriff", {}).get("lauf") == [194, 265]
+        and set(c["angriff"]["einheiten"]) == {202, 203, 207}
+        for c in flat1
+    )
+    assert not any(c.get("angriff", {}).get("ziel") == 801 for c in flat1)
+    assert player.focus_fire_map == {}
+
+    # Pass 2 (tick 1805): archers still walking en route at (198, 270) (distance 5 > 2) -> STILL protected!
+    sent.clear()
+    pic2 = make_pic(1805, {202: (198, 270), 203: (198, 271), 207: (199, 270)})
+    player.lead({"tick": 1805}, pic2)
+    flat2 = [c for batch in sent for c in batch]
+    assert not any(c.get("angriff", {}).get("ziel") == 801 for c in flat2)
+
+    # Pass 3 (tick 1815): archers arrived on tower (194, 265) -> NOW eligible to focus-fire #801!
+    sent.clear()
+    pic3 = make_pic(1815, {202: (194, 265), 203: (195, 265), 207: (194, 266)})
+    player.lead({"tick": 1815}, pic3)
+    flat3 = [c for batch in sent for c in batch]
+    assert any(
+        c.get("angriff", {}).get("ziel") == 801
+        and set(c["angriff"]["einheiten"]) == {202, 203, 207}
+        for c in flat3
+    )

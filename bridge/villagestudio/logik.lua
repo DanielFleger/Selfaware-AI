@@ -2215,18 +2215,28 @@ local function einzelbefehl(cmd)
 
   local PARAM = 0x0191D768 + 0x7A850
   local function befehlAbsetzen(nr, werte)
+    local pWerte = werte
     if nr == 113 then
       local ich = core.readInteger(SLOT_ICH) or -1
       local p2pKind = tonumber(werte[1]) or -1
       local target = tonumber(werte[2]) or 0
-      local sender = tonumber(werte[5]) or ich
+      local rawSenderVal = werte[5]
+      local rawSender = tonumber(rawSenderVal)
+      if rawSenderVal ~= nil and rawSender == nil then
+        log(WARNING, string.format(
+          "FAIRNESS F3 blockiert Befehl 113 (Art %d): ungueltiger Absender %s",
+          p2pKind, tostring(rawSenderVal)))
+        return false, "F3_non_ally_refused"
+      end
+      local sender = (rawSender == nil or rawSender == 0) and ich or rawSender
       local allied, myTeam, targetTeam = istVerbuendeter(ich, target)
-      if not allied or sender ~= ich then
+      if ich < 1 or ich > 8 or not allied or sender ~= ich then
         log(WARNING, string.format(
           "FAIRNESS F3 blockiert Befehl 113 (Art %d): Absender %d (ich %d) -> Spieler %d ist kein Verbuendeter (Team %d vs %d)",
           p2pKind, sender, ich, target, myTeam, targetTeam))
         return false, "F3_non_ally_refused"
       end
+      local normRes = tonumber(werte[3]) or 0
       if p2pKind == 2 then
         local res = tonumber(werte[3])
         if res == 8 then res = 7 end
@@ -2255,7 +2265,16 @@ local function einzelbefehl(cmd)
             return false, "insufficient_recipient_capacity"
           end
         end
+        normRes = res
       end
+      pWerte = {
+        tonumber(werte[1]) or 0,
+        tonumber(werte[2]) or 0,
+        normRes,
+        tonumber(werte[4]) or 0,
+        sender,
+        tonumber(werte[6]) or 0,
+      }
     elseif nr == 42 then
       local ich = core.readInteger(SLOT_ICH) or -1
       local p1 = tonumber(werte[1])
@@ -2268,7 +2287,7 @@ local function einzelbefehl(cmd)
         return false, err
       end
     end
-    for i = 0, 5 do core.writeInteger(PARAM + i * 4, tonumber(werte[i + 1]) or 0) end
+    for i = 0, 5 do core.writeInteger(PARAM + i * 4, tonumber(pWerte[i + 1]) or 0) end
     _befehlFn = _befehlFn or core.exposeCode(0x00489100, 2, 1)
     local ok, err = pcall(_befehlFn, 0x0191D768, nr)
     if ok then abgesetzt = true end
@@ -2543,7 +2562,7 @@ local function einzelbefehl(cmd)
     local f = io.open(abzugPfad("lagebild.txt"), "w")
     local outL = {
       sfmt("tick %d", tick()),
-      "nr besitzer typ x y leben zustand zielart zieleinheit zieluid zielgebaeude ziel zielx ziely laufx laufy auswahlvon auswahlmarke gruppe gruppenuid ladung arbeitsplatz erreichbar nahziel nahangreifer",
+      "nr besitzer typ x y leben zustand zielart zieleinheit zieluid zielgebaeude ziel zielx ziely laufx laufy auswahlvon auswahlmarke gruppe gruppenuid ladung arbeitsplatz erreichbar nahziel nahangreifer munition",
     }
     local n, maxN = 0, readInt(0x01387F38) or 0
     for i = 1, math.min(maxN, 2999) do
@@ -2561,7 +2580,8 @@ local function einzelbefehl(cmd)
             if a > 0 then erreichbarE = areaErreichbar(a) end
           end
         end
-        outL[#outL + 1] = sfmt("%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d",
+        local munE = (besE == ich) and (readWord(u + 0x362) or 0) or 0
+        outL[#outL + 1] = sfmt("%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d",
           i, besE, typ, ux, uy,
           readInt(u + 968) or -1, readWord(u + 704) or -1, readWord(u + 924) or -1,
           readWord(u + 926) or -1, readInt(u + 928) or -1, readWord(u + 822) or -1,
@@ -2570,7 +2590,7 @@ local function einzelbefehl(cmd)
           readWord(u + 178) or -1, readWord(u + 180) or -1,
           readWord(u + 728) or -1, readInt(u + 740) or -1,
           readWord(u + 904) or -1, readWord(u + 824) or -1, erreichbarE,
-          readWord(u + 830) or -1, readWord(u + 942) or -1)
+          readWord(u + 830) or -1, readWord(u + 942) or -1, munE)
       end
     end
     f:write(tconcat(outL, NL) .. NL)
@@ -2841,7 +2861,8 @@ local function einzelbefehl(cmd)
       end
       schlangeTakt = t
       local function angriffArt(x)
-        if type(x.lauf) == "table" then
+        if x._rallyExtend then return "rally_extend"
+        elseif type(x.lauf) == "table" then
           return x.wieKlick and "lauf_klick" or "lauf_direkt"
         elseif x.ziel ~= nil then return "ziel"
         elseif x.gebaeude ~= nil then return "gebaeude"
@@ -3131,7 +3152,7 @@ local function einzelbefehl(cmd)
     else
       ok2 = befehlAbsetzen(36, { gruppe, art, zielNr, zielUid, 0 })
     end
-    angriffWarten = { gruppe = gruppe, einheiten = gewaehlt, tick = tick() }
+    angriffWarten = { gruppe = gruppe, einheiten = gewaehlt, tick = tick(), _als = ich }
     log(INFO, string.format("ANGRIFF Tick %d: %d Einheiten, Gruppe %d, Art %d, Ziel %d (uid %d) - Auswahl=%s Befehl=%s",
       tick(), n, gruppe, art, zielNr, zielUid, tostring(ok1), tostring(ok2)))
     return true
@@ -3603,6 +3624,89 @@ local function einzelbefehl(cmd)
       log(WARNING, "RALLYEXTEND: ungueltiger Spieler-Slot.")
       return false
     end
+    local pts = {}
+    if cmd.ausSchlange and type(r.pts) == "table" then
+      pts = r.pts
+    elseif type(r.waypoints) == "table" then
+      local startStep = tonumber(r.start_step ~= nil and r.start_step or r.step) or 1
+      for idx, pt in ipairs(r.waypoints) do
+        local step = startStep + idx - 1
+        local px, py = tonumber(pt[1]), tonumber(pt[2])
+        if px ~= nil and py ~= nil and aufKarte(px, py) and step >= 0 and step < 10 then
+          pts[#pts + 1] = { px, py, step }
+        end
+      end
+    elseif r.x ~= nil and r.y ~= nil then
+      local px, py = tonumber(r.x), tonumber(r.y)
+      local step = tonumber(r.step) or 1
+      if px ~= nil and py ~= nil and aufKarte(px, py) and step >= 0 and step < 10 then
+        pts[1] = { px, py, step }
+      end
+    end
+    if not cmd.ausSchlange and r.tribe == nil and type(r.einheiten) == "table" and #pts > 0 then
+      local eList, eSet = {}, {}
+      for _, rawNr in ipairs(r.einheiten) do
+        local nr = tonumber(rawNr) or 0
+        if nr >= 1 and nr <= MAX_UNIT_ID and nr == math.floor(nr) and not eSet[nr] then
+          local u = EINHEITEN + nr * E_SCHRITT
+          if (core.readSmallInteger(u + E_ZUSTAND) or 0) ~= 0
+             and (core.readSmallInteger(u + 672) or 0) == 0
+             and core.readSmallInteger(u + E_BESITZER) == ich then
+            eSet[nr] = true
+            eList[#eList + 1] = nr
+          end
+        end
+      end
+      if #eList > 0 then
+        local t = tick()
+        if schlangeTakt ~= nil and t < schlangeTakt then
+          angriffSchlange = {}
+          angriffWarten = nil
+        end
+        local hasPendingMove = false
+        if angriffWarten ~= nil and (angriffWarten._als == nil or angriffWarten._als == ich) then
+          for _, nr in ipairs(angriffWarten.einheiten or {}) do
+            if eSet[tonumber(nr) or 0] then hasPendingMove = true; break end
+          end
+        end
+        if not hasPendingMove then
+          for _, item in ipairs(angriffSchlange) do
+            if not item._rallyExtend and item._als == ich and type(item.einheiten) == "table" then
+              for _, nr in ipairs(item.einheiten) do
+                if eSet[tonumber(nr) or 0] then hasPendingMove = true; break end
+              end
+              if hasPendingMove then break end
+            end
+          end
+        end
+        if hasPendingMove then
+          schlangeTakt = t
+          local tail = angriffSchlange[#angriffSchlange]
+          local merged = false
+          if tail ~= nil and tail._rallyExtend and tail._als == ich and #tail.einheiten == #eList then
+            local sameUnits = true
+            for i = 1, #eList do
+              if tail.einheiten[i] ~= eList[i] then sameUnits = false; break end
+            end
+            if sameUnits then
+              for _, pt in ipairs(pts) do tail.pts[#tail.pts + 1] = pt end
+              merged = true
+            end
+          end
+          if not merged then
+            table.insert(angriffSchlange, {
+              _als = ich,
+              _rallyExtend = true,
+              einheiten = eList,
+              pts = pts,
+            })
+          end
+          log(INFO, string.format("RALLYEXTEND eingereiht Tick %d: %d Wegpunkt(e) fuer %d Einheiten - abgesetzt=true",
+            t, #pts, #eList))
+          return true
+        end
+      end
+    end
     local tribes, seen = {}, {}
     if r.tribe ~= nil then
       local tid = tonumber(r.tribe)
@@ -3625,23 +3729,6 @@ local function einzelbefehl(cmd)
             end
           end
         end
-      end
-    end
-    local pts = {}
-    if type(r.waypoints) == "table" then
-      local startStep = tonumber(r.start_step ~= nil and r.start_step or r.step) or 1
-      for idx, pt in ipairs(r.waypoints) do
-        local step = startStep + idx - 1
-        local px, py = tonumber(pt[1]), tonumber(pt[2])
-        if px ~= nil and py ~= nil and aufKarte(px, py) and step >= 0 and step < 10 then
-          pts[#pts + 1] = { px, py, step }
-        end
-      end
-    elseif r.x ~= nil and r.y ~= nil then
-      local px, py = tonumber(r.x), tonumber(r.y)
-      local step = tonumber(r.step) or 1
-      if px ~= nil and py ~= nil and aufKarte(px, py) and step >= 0 and step < 10 then
-        pts[1] = { px, py, step }
       end
     end
     if #tribes == 0 or #pts == 0 then
@@ -5176,7 +5263,12 @@ local function angriffSchlangeTick()
     return
   end
   local a = table.remove(angriffSchlange, 1)
-  local gut, err = pcall(alsSpieler, a._als, einzelbefehl, { angriff = a, ausSchlange = true })
+  local gut, err
+  if a._rallyExtend then
+    gut, err = pcall(alsSpieler, a._als, einzelbefehl, { rallyExtend = a, ausSchlange = true })
+  else
+    gut, err = pcall(alsSpieler, a._als, einzelbefehl, { angriff = a, ausSchlange = true })
+  end
   if not gut then log(WARNING, "logik: " .. tostring(err)) end
 end
 

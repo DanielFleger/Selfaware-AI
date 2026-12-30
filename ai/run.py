@@ -872,6 +872,7 @@ class Player:
         self._euro_sync_tick = None
         self.garrison_orders = []
         self.last_garrison_sig = None
+        self._garrison_targets = {}
         self.focus_fire_map = {}
         self.last_tribute_tick = {}
         self.last_weave_plan = None
@@ -4077,6 +4078,7 @@ class Player:
         fort_gates = picture.get("fortress_gates") or []
         fort_towers = picture.get("fortress_towers") or []
         has_attached_tower = any(t.get("attached") is True for t in fort_towers)
+        garrison_moving = set()
         if not picture["blind"] and (fort_gates or has_attached_tower):
             rulers = picture.get("rulers") or {}
             enemy_rulers = [rulers[e] for e in picture.get("enemies", ()) if e in rulers]
@@ -4095,7 +4097,7 @@ class Player:
             sig = tuple((o.role, o.building_id, o.destination, o.unit_ids) for o in planned)
             if sig and sig != self.last_garrison_sig:
                 try:
-                    self.garrison_fortifications(
+                    dispatched = self.garrison_fortifications(
                         tick,
                         garrison_pic,
                         gatehouses=fort_gates,
@@ -4105,16 +4107,42 @@ class Player:
                         dispatch=True,
                     )
                     self.last_garrison_sig = sig
+                    positions = picture.get("positions") or {}
+                    for g_order in dispatched:
+                        dest = tuple(g_order.destination)
+                        for nr in g_order.unit_ids:
+                            if nr not in positions or army.distance(positions[nr], dest) > 2:
+                                garrison_moving.add(nr)
                 except hands.NoAnswer:
                     pass
+        if self._garrison_targets:
+            positions = picture.get("positions") or {}
+            stale = []
+            for nr, (dest, since) in self._garrison_targets.items():
+                pos = positions.get(nr)
+                if (
+                    pos is None
+                    or tick < since
+                    or (tick - since) >= economy.MONTH_TICKS
+                    or (nr not in garrison_moving and army.distance(pos, dest) <= 2)
+                ):
+                    stale.append(nr)
+            for nr in stale:
+                del self._garrison_targets[nr]
         if not picture["blind"] and picture["army"]["ranged"] and picture["hostile"]:
-            moving_ranged = {
-                nr
-                for order in orders
-                if order["verb"] == "move"
-                for nr in order["units"]
-                if nr in picture["army"]["ranged"]
-            }
+            moving_ranged = (
+                {
+                    nr
+                    for order in orders
+                    if order["verb"] == "move"
+                    for nr in order["units"]
+                    if nr in picture["army"]["ranged"]
+                }
+                | {nr for nr in garrison_moving if nr in picture["army"]["ranged"]}
+                | {nr for nr in self._garrison_targets if nr in picture["army"]["ranged"]}
+            )
+            for nr in moving_ranged:
+                self.focus_fire_map.pop(nr, None)
             if len(moving_ranged) < len(picture["army"]["ranged"]):
                 ranged_pic = (
                     dict(
@@ -4167,7 +4195,12 @@ class Player:
         )
 
     def _sync_euro_pending(self, tick, picture):
-        """Reconcile pending Euro recruit reservations against observed armory stock & unit spawns."""
+        """Reconcile pending Euro recruit reservations against observed armory stock & unit spawns.
+
+        One completed recruit simultaneously increments unit count by 1 AND decrements its
+        required weapon/armor stock by 1, so each observation reconciles at most
+        `max(spawned_delta, min_gear_consumption_delta)` — never the sum of both signals.
+        """
         if self._euro_sync_tick is not None and tick < self._euro_sync_tick:
             self._euro_reservations.clear()
             self.euro_pending.clear()
@@ -4177,25 +4210,26 @@ class Player:
 
         cur_units = picture.get("units") or {}
         cur_goods = picture.get("goods") or {}
+        gear_wares = {
+            w
+            for req in siege.facts.EURO_UNIT_REQUIREMENTS.values()
+            for w in (req.get("weapon"), req.get("armor"))
+            if w is not None
+        }
         if self._euro_reservations:
             unit_gains = {}
-            weapon_drops = {}
+            gear_drops = {}
             if self._euro_sync_tick is None or tick > self._euro_sync_tick:
                 for utype in siege.facts.EURO_UNITS:
                     cur_u = int(cur_units.get(utype, 0))
                     prev_u = self._euro_obs_units.get(utype, cur_u)
                     if cur_u > prev_u:
                         unit_gains[utype] = cur_u - prev_u
-                seen_weapons = {
-                    req["weapon"]
-                    for req in siege.facts.EURO_UNIT_REQUIREMENTS.values()
-                    if req.get("weapon") is not None
-                }
-                for w in seen_weapons:
+                for w in gear_wares:
                     cur_w = int(cur_goods.get(w, 0))
                     prev_w = self._euro_obs_weapons.get(w, cur_w)
                     if prev_w > cur_w:
-                        weapon_drops[w] = prev_w - cur_w
+                        gear_drops[w] = prev_w - cur_w
 
             kept = []
             for res in self._euro_reservations:
@@ -4204,16 +4238,27 @@ class Player:
                 rem = res["count"]
                 if tick > res["tick"]:
                     utype = res["unit_type"]
-                    u_hit = min(rem, unit_gains.get(utype, 0))
-                    if u_hit > 0:
-                        rem -= u_hit
-                        unit_gains[utype] -= u_hit
-                    weapon = res["weapon"]
-                    if rem > 0 and weapon is not None:
-                        w_hit = min(rem, weapon_drops.get(weapon, 0))
-                        if w_hit > 0:
-                            rem -= w_hit
-                            weapon_drops[weapon] -= w_hit
+                    u_avail = unit_gains.get(utype, 0)
+                    weapon = res.get("weapon")
+                    armor = res.get("armor")
+                    if weapon is not None and armor is not None:
+                        w_avail = min(gear_drops.get(weapon, 0), gear_drops.get(armor, 0))
+                    elif weapon is not None:
+                        w_avail = gear_drops.get(weapon, 0)
+                    elif armor is not None:
+                        w_avail = gear_drops.get(armor, 0)
+                    else:
+                        w_avail = 0
+                    observed_completions = max(u_avail, w_avail)
+                    hit = min(rem, observed_completions)
+                    if hit > 0:
+                        rem -= hit
+                        if u_avail > 0:
+                            unit_gains[utype] = max(0, u_avail - hit)
+                        if weapon is not None and gear_drops.get(weapon, 0) > 0:
+                            gear_drops[weapon] = max(0, gear_drops[weapon] - hit)
+                        if armor is not None and gear_drops.get(armor, 0) > 0:
+                            gear_drops[armor] = max(0, gear_drops[armor] - hit)
                 if rem > 0:
                     res["count"] = rem
                     kept.append(res)
@@ -4226,10 +4271,8 @@ class Player:
         if self._euro_sync_tick is None or tick > self._euro_sync_tick:
             for utype in siege.facts.EURO_UNITS:
                 self._euro_obs_units[utype] = int(cur_units.get(utype, 0))
-            for req in siege.facts.EURO_UNIT_REQUIREMENTS.values():
-                weapon = req.get("weapon")
-                if weapon is not None:
-                    self._euro_obs_weapons[weapon] = int(cur_goods.get(weapon, 0))
+            for w in gear_wares:
+                self._euro_obs_weapons[w] = int(cur_goods.get(w, 0))
             self._euro_sync_tick = tick
 
     def _maybe_recruit_euro(self, tick, picture, free):
@@ -4474,6 +4517,7 @@ class Player:
                     "unit_type": unit_type,
                     "count": taken,
                     "weapon": req.get("weapon"),
+                    "armor": req.get("armor"),
                 }
             )
             self.euro_pending[unit_type] = self.euro_pending.get(unit_type, 0) + taken
@@ -4558,20 +4602,33 @@ class Player:
         )
         self.garrison_orders = orders
         if dispatch and self.hands is not None and orders:
+            positions = picture.get("positions") or {}
             walks = []
+            moving_pairs = []
             for order in orders:
                 try:
                     self.hands.stance(order.unit_ids, order.stance)
                 except hands.NotStamped:
                     self.halt(tick, "Der Haltungsbefehl")
                     return orders
-                walks.append((list(order.unit_ids), "walk", order.destination))
+                dest = tuple(order.destination)
+                need_walk = [
+                    nr
+                    for nr in order.unit_ids
+                    if nr not in positions or army.distance(positions[nr], dest) > 2
+                ]
+                if need_walk:
+                    walks.append((need_walk, "walk", dest))
+                    moving_pairs.append((need_walk, dest))
             if walks:
                 try:
                     self.hands.order(walks)
                 except hands.NotStamped:
                     self.halt(tick, "Der Besatzungsbefehl")
                     return orders
+                for unit_ids, dest in moving_pairs:
+                    for nr in unit_ids:
+                        self._garrison_targets[nr] = (dest, tick)
         return orders
 
     def focus_fire_ranged(self, tick, picture, enemies=None, dispatch=True):
