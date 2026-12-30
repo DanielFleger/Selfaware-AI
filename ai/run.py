@@ -7075,7 +7075,7 @@ class Player:
                 return True if purchased_any else None
             lots = -(-lack // economy.LOT)
             stock_now = self._material_stock(picture, key_for_ware[ware], ware)
-            because = {"stock": stock_now, "short": lack, "gold": picture["gold"], "for": code}
+            because = {"stock": stock_now, "short": lack, "gold": picture["gold"], "wanted": code}
             order = {"verb": "buy", "ware": ware, "because": because, "purpose": "income"}
             try:
                 bought = self.hands.buy(ware, lots)
