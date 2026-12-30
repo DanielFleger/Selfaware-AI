@@ -2580,7 +2580,7 @@ local function einzelbefehl(cmd)
             if a > 0 then erreichbarE = areaErreichbar(a) end
           end
         end
-        local munE = (besE == ich) and (readWord(u + 0x362) or 0) or 0
+        local munE = (besE == ich) and (readWord(u + 0x362) or 0) or -1
         outL[#outL + 1] = sfmt("%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d",
           i, besE, typ, ux, uy,
           readInt(u + 968) or -1, readWord(u + 704) or -1, readWord(u + 924) or -1,
@@ -5255,6 +5255,21 @@ local function angriffSchlangeTick()
     if not fertig and t - w.tick < 20 then return end
     if not fertig then
       log(WARNING, string.format("ANGRIFF Tick %d: Gruppe %d stand nach 20 Ticks nicht - naechster Befehl trotzdem.", t, w.gruppe))
+      local wSet = {}
+      for _, nr in ipairs(w.einheiten) do wSet[nr] = true end
+      for i = #angriffSchlange, 1, -1 do
+        local e = angriffSchlange[i]
+        if e._rallyExtend and type(e.einheiten) == "table" then
+          local hit = false
+          for _, nr in ipairs(e.einheiten) do
+            if wSet[nr] then hit = true; break end
+          end
+          if hit then
+            table.remove(angriffSchlange, i)
+            log(WARNING, string.format("RALLY_EXTEND Tick %d verworfen: Gruppe %d nach 20 Ticks nicht bestaetigt.", t, w.gruppe))
+          end
+        end
+      end
     end
     angriffWarten = nil
   end

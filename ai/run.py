@@ -1178,13 +1178,33 @@ class Player:
 
     @staticmethod
     def _neutralize_reachable(table):
-        """Return a shallow copy of a bridge table with observer-dependent `reachable` reset to -1 (unknown)."""
+        """Return a shallow copy of a bridge table with observer-dependent columns (`reachable`,
+        `stone_ammo`) reset to -1 (unknown) so another seat's masked view never leaks."""
         columns = table.get("columns") or []
-        if "reachable" not in columns:
+        idxs = [columns.index(c) for c in ("reachable", "stone_ammo") if c in columns]
+        if not idxs:
             return table
-        idx = columns.index("reachable")
-        rows = [row[:idx] + [-1] + row[idx + 1 :] for row in table.get("rows") or ()]
+        rows = []
+        for row in table.get("rows") or ():
+            r = list(row)
+            for idx in idxs:
+                r[idx] = -1
+            rows.append(r)
         return {"columns": list(columns), "rows": rows}
+
+    @staticmethod
+    def _has_own_reloadable_siege(units_table, slot):
+        """True when `slot` owns at least one reloadable siege engine in `units_table`."""
+        if slot is None or not isinstance(units_table, dict):
+            return False
+        cols = units_table.get("columns") or ()
+        if "owner" not in cols or "type" not in cols:
+            return False
+        o_idx, t_idx = cols.index("owner"), cols.index("type")
+        reloadable = situation.SIEGE_RELOADABLE
+        return any(
+            row[o_idx] == slot and row[t_idx] in reloadable for row in units_table.get("rows") or ()
+        )
 
     def lists(self, tick):
         """Every unit and every building of the map as the game holds them at this moment, the tiles that burn - as the bridge
@@ -1195,11 +1215,15 @@ class Player:
             if cached_tick == tick:
                 if cache.lists_owner == self.slot:
                     return dict(cached_seen)
-                return {
-                    **cached_seen,
-                    "units": self._neutralize_reachable(cached_seen["units"]),
-                    "buildings": self._neutralize_reachable(cached_seen["buildings"]),
-                }
+                seat_map = getattr(cache, "lists_by_seat", None)
+                if seat_map is not None and (tick, self.slot) in seat_map:
+                    return dict(seat_map[(tick, self.slot)])
+                if not self._has_own_reloadable_siege(cached_seen.get("units"), self.slot):
+                    return {
+                        **cached_seen,
+                        "units": self._neutralize_reachable(cached_seen["units"]),
+                        "buildings": self._neutralize_reachable(cached_seen["buildings"]),
+                    }
         units, buildings = self.hands.everything(self.read_file, self.home)
         taken, units = record.tables.table(units, record.tables.UNIT_COLUMNS)
         buildings = record.tables.table(buildings, record.tables.BUILDING_COLUMNS)[1]
@@ -1213,8 +1237,14 @@ class Player:
             "flames": flames,
         }
         if cache is not None:
-            cache.lists_cache = (tick, result)
-            cache.lists_owner = self.slot
+            if cache.lists_cache is None or cache.lists_cache[0] != tick:
+                cache.lists_cache = (tick, result)
+                cache.lists_owner = self.slot
+                cache.lists_by_seat = {(tick, self.slot): result}
+            else:
+                if not hasattr(cache, "lists_by_seat") or cache.lists_by_seat is None:
+                    cache.lists_by_seat = {}
+                cache.lists_by_seat[(tick, self.slot)] = result
         return dict(result)
 
     def snapshot(self, seen):
@@ -4117,14 +4147,20 @@ class Player:
                     pass
         if self._garrison_targets:
             positions = picture.get("positions") or {}
+            is_blind = bool(picture.get("blind"))
             stale = []
             for nr, (dest, since) in self._garrison_targets.items():
                 pos = positions.get(nr)
                 if (
-                    pos is None
-                    or tick < since
+                    tick < since
                     or (tick - since) >= economy.MONTH_TICKS
-                    or (nr not in garrison_moving and army.distance(pos, dest) <= 2)
+                    or (not is_blind and pos is None)
+                    or (
+                        not is_blind
+                        and pos is not None
+                        and nr not in garrison_moving
+                        and army.distance(pos, dest) <= 2
+                    )
                 ):
                     stale.append(nr)
             for nr in stale:

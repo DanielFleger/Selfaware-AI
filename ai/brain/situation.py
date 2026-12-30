@@ -290,7 +290,7 @@ def units_seen(table, me=None):
             unit["busy"] = peasant and state not in AT_THE_FIRE + AT_THE_KEEP
             if group_col is not None:
                 unit["tribe"] = row[group_col]
-            if ammo_col is not None and unit["type"] in SIEGE_RELOADABLE:
+            if ammo_col is not None and unit["type"] in SIEGE_RELOADABLE and row[ammo_col] >= 0:
                 unit["stone_ammo"] = row[ammo_col]
         if own and unit["type"] == LORD:
             unit["health"] = row[

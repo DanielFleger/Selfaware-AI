@@ -2397,7 +2397,7 @@ def test_production_e2e_real_situation_read_without_test_flags(tmp_path, monkeyp
     nr_idx = u_table["columns"].index("number")
     by_nr_ammo = {row[nr_idx]: row[ammo_idx] for row in u_table["rows"]}
     assert by_nr_ammo[50] == 1
-    assert by_nr_ammo[51] == 0  # foreign catapult ammo masked by logik.lua (F6)!
+    assert by_nr_ammo[51] == -1  # foreign catapult ammo masked to unknown (-1) by logik.lua (F6)!
 
     seen_real = {"tick": u_tick, "units": u_table, "buildings": b_table}
     view_real = make_view(
@@ -2606,6 +2606,90 @@ def test_lua_lagebild_exports_own_stone_ammo_only_and_triggers_reload(tmp_path, 
     reloaded = player.reload_siege_engines(900, pic)
     assert [o.target_id for o in reloaded] == [50]
     assert any(c.get("reloadSiege") == {"unit": 50} for batch in sent for c in batch)
+
+    # P0 #3 multi-seat MatchCache isolation: Seat 2 fetches first (masking Seat 3's Catapult #51
+    # to -1), then Seat 3 sharing the SAME MatchCache fetches its OWN unmasked stone_ammo=19 and
+    # MUST NOT issue a false reload!
+    (folder / "abzug_sp3").mkdir(parents=True, exist_ok=True)
+    mod.handleCommand(lua.eval("{ player = 3, fuer = 3, lagebild = { 120, 200 } }"))
+    raw_text_s3 = (folder / "abzug_sp3" / "lagebild.txt").read_text(encoding="utf-8")
+    bldg_text = (folder / "abzug_sp2" / "gebaeude.txt").read_text(encoding="utf-8")
+    shared_cache = run.MatchCache()
+
+    def make_reader(seat_text):
+        def _rf(fname):
+            if fname == "lagebild.txt":
+                return seat_text
+            if fname == "gebaeude.txt":
+                return bldg_text
+            return ""
+
+        return _rf
+
+    p2 = run.Player(
+        lambda _c: ["LAGEBILD Tick 900: 3 Einheiten"],
+        table,
+        make_reader(raw_text),
+        lambda _m: None,
+        slot=2,
+        match_cache=shared_cache,
+    )
+    p2.slot, p2.home = 2, (200, 280)
+    p2.hands = hands.Hands(lambda _c: ["LAGEBILD Tick 900: 3 Einheiten"], 2)
+    seen2 = p2.lists(900)
+    u2 = {u["nr"]: u for u in situation.units_seen(seen2["units"], me=2)}
+    assert u2[50]["stone_ammo"] == 1 and "stone_ammo" not in u2[51]
+
+    sent_s3: list[list[dict]] = []
+
+    def send_s3(cmds):
+        sent_s3.append(cmds)
+        return ["LAGEBILD Tick 900: 3 Einheiten"]
+
+    p3 = run.Player(
+        send_s3,
+        table,
+        make_reader(raw_text_s3),
+        lambda _m: None,
+        slot=3,
+        match_cache=shared_cache,
+    )
+    p3.slot, p3.home = 3, (120, 200)
+    p3.hands = hands.Hands(send_s3, 3)
+    seen3 = p3.lists(900)
+    u3 = {u["nr"]: u for u in situation.units_seen(seen3["units"], me=3)}
+    assert u3[51]["stone_ammo"] == 19 and "stone_ammo" not in u3[50]
+
+    view_s3 = dict(
+        view,
+        players=[
+            *view["players"],
+            {
+                "slot": 3,
+                "team": 2,
+                "goods": goods_arr,
+                "population": 8,
+                "housing": 16,
+                "popularity": 5000,
+                "pop_food": 0,
+                "pop_crowding": 0,
+                "pop_fear": 0,
+                "pop_ale": 0,
+                "pop_religion": 0,
+                "pop_fair": 0,
+                "tax_level": 3,
+                "rations": 2,
+            },
+        ],
+    )
+    pic3 = situation.read(
+        view_s3,
+        situation.units_seen(seen3["units"], me=3),
+        {1: (120, 200), 2: (200, 280), 3: (120, 200)},
+        me=3,
+    )
+    assert p3.reload_siege_engines(900, pic3) == []
+    assert not any("reloadSiege" in c for batch in sent_s3 for c in batch)
 
 
 def test_lua_raw_tribute_113_sender_normalization_and_foreign_rejection(tmp_path, monkeypatch):
@@ -2867,6 +2951,33 @@ def test_lua_weave_rally_extend_defers_until_move_creates_new_tribe(tmp_path, mo
     assert all(p[0] == 1247 for p in cmd71s_2)
     assert not any(p[0] == 1248 for p in cmd71s_2)
 
+    # P1 #3 timeout safety: if angriffWarten times out after 20 ticks while units remain in old
+    # tribe 1247 (never moving to new tribe 1246), deferred rallyExtend MUST be dropped rather
+    # than dispatching 9 command 71s to the stale old tribe!
+    queued.clear()
+    mem[TICK] = 520
+    mod.handleCommand(
+        lua.eval(
+            "{ player = 2, angriff = { einheiten = { 101, 102 }, lauf = { 130, 130 }, wieKlick = true } }"
+        )
+    )
+    mod.handleCommand(
+        lua.eval(
+            "{ player = 2, rallyExtend = { einheiten = { 101, 102 }, nachBewegung = true, "
+            "waypoints = { {132,130},{134,130},{136,130},{138,130},{140,130},"
+            "{142,130},{144,130},{146,130},{148,130} } } }"
+        )
+    )
+    # Tick 521 dispatches cmd 17 -> angriffWarten waits for tribe 1246; units stay in 1247
+    mem[TICK] = 521
+    mod.everyTick()
+    assert any(nr == 17 for nr, _ in queued)
+    # Advance past 20-tick wait timeout while units NEVER switch off old tribe 1247
+    for step_t in range(522, 550):
+        mem[TICK] = step_t
+        mod.everyTick()
+    assert [params for nr, params in queued if nr == 71] == []
+
 
 def test_focus_fire_does_not_overwrite_newly_assigned_tower_garrison():
     """P1 #4: Archers newly ordered to garrison an attached tower (e.g., 202/203/207 -> (194,265))
@@ -2987,6 +3098,20 @@ def test_focus_fire_does_not_overwrite_newly_assigned_tower_garrison():
     )
     assert not any(c.get("angriff", {}).get("ziel") == 801 for c in flat1)
     assert player.focus_fire_map == {}
+
+    # Pass 1.5 (tick 1802): blind observation (positions={}) MUST NOT wipe marching garrison!
+    sent.clear()
+    pic_blind = dict(
+        make_pic(1802, {}),
+        blind=True,
+        positions={},
+        goes={},
+        army={"melee": [], "ranged": [], "raiders": []},
+        idle=[],
+        hostile={},
+    )
+    player.lead({"tick": 1802}, pic_blind)
+    assert {202, 203, 207}.issubset(player._garrison_targets.keys())
 
     # Pass 2 (tick 1805): archers still walking en route at (198, 270) (distance 5 > 2) -> STILL protected!
     sent.clear()
