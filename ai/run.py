@@ -9019,7 +9019,8 @@ def load_bridge_engine_config(bridge_dir):
 
 def told(path, game):
     """{ware: the gold a worker of its chain brings in a month} as measured for this game before (ai/catalog/
-    worths.json: every entry names the probe matches it was counted in). Nothing for a game that has no entry."""
+    worths.json: every entry names the probe matches it was counted in, and other files of the game with the same code).
+    Nothing for a game that has no entry."""
     try:
         with io.open(path, encoding="utf-8") as f:
             entries = json.load(f)["measured"]
@@ -9027,7 +9028,7 @@ def told(path, game):
         return {}
     wares = {name: ware for ware, name in works.ALL_NAMES.items()}
     for entry in entries:
-        if entry.get("game") == game:
+        if game == entry.get("game") or game in entry.get("same_code", ()):
             return {wares[name]: gold for name, gold in entry["worth"].items() if name in wares}
     return {}
 

@@ -6572,6 +6572,12 @@ def test_what_she_is_told_before_her_own_month_ends_comes_from_the_catalog_for_t
     )  # the file she ships with reads
 
 
+def test_another_file_of_the_game_with_the_same_code_is_told_the_same():
+    steam = "vanilla:8376320"  # source: ai/catalog/worths.json, same_code_source
+    assert run.told(run.PRIOR, steam) == run.told(run.PRIOR, "vanilla:8383664") != {}
+    assert run.told(run.PRIOR, "vanilla:0") == {}
+
+
 # --- after team probe 17 (25.12.2026): no race of hosts, piles, one trial a month, wood by reckoning ---
 
 
