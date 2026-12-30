@@ -32,10 +32,6 @@ MODE_TO_GO_FOOT = 2
 MODE_SCENE_CLIMBS = 3
 MODE_TO_GO_CLIMBS = 4
 
-_U8_CELLS = ctypes.c_uint8 * CELLS
-_U8_4CELLS = ctypes.c_uint8 * (4 * CELLS)
-_U8_8CELLS = ctypes.c_uint8 * (8 * CELLS)
-
 _LIB: ctypes.CDLL | None = None
 _LIB_PATH: str | None = None
 _LOAD_TRIED = False
@@ -358,118 +354,180 @@ def _release_buf(pool: list[bytearray], buf: bytearray | None) -> None:
         pool.append(buf)
 
 
-def _release_views(views: list[memoryview]) -> None:
-    for mv in views:
-        mv.release()
+class _PyBuffer(ctypes.Structure):
+    """Exact CPython `Py_buffer` layout (Python 3.11-3.14, 32-bit & 64-bit)."""
+
+    _fields_ = [
+        ("buf", ctypes.c_void_p),
+        ("obj", ctypes.c_void_p),
+        ("len", ctypes.c_ssize_t),
+        ("itemsize", ctypes.c_ssize_t),
+        ("readonly", ctypes.c_int),
+        ("ndim", ctypes.c_int),
+        ("format", ctypes.c_char_p),
+        ("shape", ctypes.POINTER(ctypes.c_ssize_t)),
+        ("strides", ctypes.POINTER(ctypes.c_ssize_t)),
+        ("suboffsets", ctypes.POINTER(ctypes.c_ssize_t)),
+        ("internal", ctypes.c_void_p),
+    ]
 
 
-def _pin_u8(
-    buf,
-    expected_len: int | None,
-    views: list[memoryview],
-    keepalive: list,
-    *,
-    writable: bool = False,
-) -> int | None:
-    """Validate and pin a contiguous u8 buffer across an FFI call, returning its address or None."""
-    if isinstance(buf, bytearray):
-        n = len(buf)
-        if expected_len is not None and n != expected_len:
-            return None
-        if n == 0:
-            return 0
-        # `from_buffer` holds a CPython Py_buffer export on `buf`, pinning it against resize.
-        c_arr = (_U8_CELLS if n == CELLS else (ctypes.c_uint8 * n)).from_buffer(buf)
-        keepalive.append(c_arr)
-        return ctypes.addressof(c_arr)
-    if isinstance(buf, bytes):
-        if writable:
-            return None
-        n = len(buf)
-        if expected_len is not None and n != expected_len:
-            return None
-        mv = memoryview(buf)
-        views.append(mv)
-        keepalive.append(buf)
-        return 0 if n == 0 else ctypes.cast(buf, ctypes.c_void_p).value
-    if isinstance(buf, array):
-        if buf.typecode != "B" or buf.itemsize != 1:
-            return None
-        n = len(buf)
-        if expected_len is not None and n != expected_len:
-            return None
-        mv = memoryview(buf)
-        if writable and mv.readonly:
-            mv.release()
-            return None
-        views.append(mv)
-        return 0 if n == 0 else buf.buffer_info()[0]
-    if isinstance(buf, memoryview):
-        n = len(buf)
-        if (
-            buf.ndim != 1
-            or not buf.c_contiguous
-            or buf.format != "B"
-            or buf.itemsize != 1
-            or (writable and buf.readonly)
-            or (expected_len is not None and n != expected_len)
-        ):
-            return None
-        if n == 0:
-            return 0
-        c_arr = (_U8_CELLS if n == CELLS else (ctypes.c_uint8 * n)).from_buffer(buf)
-        keepalive.append(buf)
-        keepalive.append(c_arr)
-        return ctypes.addressof(c_arr)
-    return None
+_PyBUF_SIMPLE = 0
+_PyBUF_WRITABLE = 1
+
+_PyObject_GetBuffer = ctypes.pythonapi.PyObject_GetBuffer
+_PyObject_GetBuffer.argtypes = [ctypes.py_object, ctypes.POINTER(_PyBuffer), ctypes.c_int]
+_PyObject_GetBuffer.restype = ctypes.c_int
+
+_PyBuffer_Release = ctypes.pythonapi.PyBuffer_Release
+_PyBuffer_Release.argtypes = [ctypes.POINTER(_PyBuffer)]
+_PyBuffer_Release.restype = None
 
 
-def _pin_array(
-    buf,
-    typecode: str,
-    itemsize: int,
-    expected_len: int | None,
-    views: list[memoryview],
-    *,
-    writable: bool = False,
-) -> int | None:
-    """Validate and pin an `array.array` across an FFI call, returning its address or None."""
-    if not isinstance(buf, array) or buf.typecode != typecode or buf.itemsize != itemsize:
-        return None
-    n = len(buf)
-    if expected_len is not None and n != expected_len:
-        return None
-    mv = memoryview(buf)
-    if writable and mv.readonly:
-        mv.release()
-        return None
-    views.append(mv)
-    return 0 if n == 0 else buf.buffer_info()[0]
+class _PinSet:
+    """Pins buffers via CPython's buffer protocol FIRST, then validates format/len/writability
+    and rejects any mutable-output address aliasing before crossing FFI."""
 
+    __slots__ = ("_pbs", "_views", "_keepalive", "_ro_ranges", "_rw_ranges")
 
-def _pin_falls(falls, views: list[memoryview], keepalive: list) -> int | None:
-    """Validate and pin a `f64[CELLS]` `falls` buffer (`array('d')` or `list`/`tuple` of len CELLS)."""
-    if falls is None:
-        return 0
-    if isinstance(falls, array):
-        return _pin_array(falls, "d", 8, CELLS, views)
-    if isinstance(falls, (list, tuple)):
-        if len(falls) != CELLS:
-            return None
+    def __init__(self) -> None:
+        self._pbs: list[_PyBuffer] = []
+        self._views: list[memoryview] = []
+        self._keepalive: list = []
+        self._ro_ranges: list[tuple[int, int]] = []
+        self._rw_ranges: list[tuple[int, int]] = []
+
+    def pin_len(
+        self,
+        buf,
+        fmt: str,
+        itemsize: int,
+        expected_len: int | None,
+        *,
+        writable: bool = False,
+    ) -> tuple[int, int] | None:
+        """Pin `buf` FIRST via `memoryview`, then validate and return `(raw_ptr, len)` or None."""
         try:
-            fa = array("d", falls)
+            mv = memoryview(buf)
         except (TypeError, ValueError):
             return None
-        ptr = _pin_array(fa, "d", 8, CELLS, views)
-        if ptr is None:
-            return None
-        keepalive.append(fa)
-        return ptr
-    return None
+        try:
+            if (
+                mv.ndim != 1
+                or not mv.c_contiguous
+                or mv.format != fmt
+                or mv.itemsize != itemsize
+                or (writable and mv.readonly)
+            ):
+                mv.release()
+                return None
+            length = len(mv)
+            if expected_len is not None and length != expected_len:
+                mv.release()
+                return None
+            nbytes = mv.nbytes
+            if nbytes == 0:
+                self._views.append(mv)
+                return 0, 0
+            pb = _PyBuffer()
+            flags = _PyBUF_WRITABLE if writable else _PyBUF_SIMPLE
+            try:
+                rc = _PyObject_GetBuffer(mv, ctypes.byref(pb), flags)
+            except (BufferError, TypeError, ValueError):
+                mv.release()
+                return None
+            if rc != 0:
+                mv.release()
+                return None
+            ptr = pb.buf
+            if not ptr or pb.len != nbytes:
+                _PyBuffer_Release(ctypes.byref(pb))
+                mv.release()
+                return None
+            start, end = ptr, ptr + nbytes
+            if writable:
+                # Enforce Rust `&mut [T]` exclusivity: must not overlap ANY other buffer!
+                for a, b in self._ro_ranges:
+                    if start < b and a < end:
+                        _PyBuffer_Release(ctypes.byref(pb))
+                        mv.release()
+                        return None
+                for a, b in self._rw_ranges:
+                    if start < b and a < end:
+                        _PyBuffer_Release(ctypes.byref(pb))
+                        mv.release()
+                        return None
+                self._rw_ranges.append((start, end))
+            else:
+                # Read-only input must not overlap ANY mutable output buffer!
+                for a, b in self._rw_ranges:
+                    if start < b and a < end:
+                        _PyBuffer_Release(ctypes.byref(pb))
+                        mv.release()
+                        return None
+                self._ro_ranges.append((start, end))
+            self._pbs.append(pb)
+            self._views.append(mv)
+            return ptr, length
+        except BaseException:
+            mv.release()
+            raise
+
+    def pin(
+        self,
+        buf,
+        fmt: str,
+        itemsize: int,
+        expected_len: int | None,
+        *,
+        writable: bool = False,
+    ) -> int | None:
+        pair = self.pin_len(buf, fmt, itemsize, expected_len, writable=writable)
+        return None if pair is None else pair[0]
+
+    def pin_falls(self, falls) -> int | None:
+        """Pin `f64[CELLS]` `falls` (`array('d')`, `memoryview`, or `list`/`tuple` of len CELLS)."""
+        if falls is None:
+            return 0
+        ptr = self.pin(falls, "d", 8, CELLS)
+        if ptr is not None:
+            return ptr
+        if isinstance(falls, (list, tuple)):
+            if len(falls) != CELLS:
+                return None
+            try:
+                fa = array("d", falls)
+            except (TypeError, ValueError):
+                return None
+            self.keep(fa)
+            return self.pin(fa, "d", 8, CELLS)
+        return None
+
+    def keep(self, obj) -> None:
+        self._keepalive.append(obj)
+
+    def release(self) -> None:
+        for pb in self._pbs:
+            _PyBuffer_Release(ctypes.byref(pb))
+        self._pbs.clear()
+        for mv in self._views:
+            mv.release()
+        self._views.clear()
+        self._keepalive.clear()
+        self._ro_ranges.clear()
+        self._rw_ranges.clear()
 
 
-def _arr_i32(seq) -> array:
+def _arr_i32(seq):
     if isinstance(seq, array) and seq.typecode == "i" and seq.itemsize == 4:
+        return seq
+    if (
+        isinstance(seq, memoryview)
+        and seq.ndim == 1
+        and seq.c_contiguous
+        and seq.format == "i"
+        and seq.itemsize == 4
+    ):
         return seq
     if isinstance(seq, _FloodMap):
         return seq._cells
@@ -733,10 +791,9 @@ def cover_see(level_buf: bytearray, eyes) -> bool:
     lib = raw_library()
     if lib is None:
         return False
-    views: list[memoryview] = []
-    keepalive: list = []
+    pins = _PinSet()
     try:
-        lvl_ptr = _pin_u8(level_buf, CELLS, views, keepalive, writable=True)
+        lvl_ptr = pins.pin(level_buf, "B", 1, CELLS, writable=True)
         if lvl_ptr is None:
             return False
         if not eyes:
@@ -750,15 +807,14 @@ def cover_see(level_buf: bytearray, eyes) -> bool:
         n = len(xs)
         if n == 0:
             return True
-        xs_ptr = _pin_array(xs, "i", 4, n, views)
-        ys_ptr = _pin_array(ys, "i", 4, n, views)
+        xs_ptr = pins.pin(xs, "i", 4, n)
+        ys_ptr = pins.pin(ys, "i", 4, n)
         if xs_ptr is None or ys_ptr is None:
             return False
         rc = lib.samurai_cover_see(lvl_ptr, CELLS, xs_ptr, ys_ptr, n)
         return rc == 0
     finally:
-        keepalive.clear()
-        _release_views(views)
+        pins.release()
 
 
 def lines_sweep(
@@ -775,15 +831,14 @@ def lines_sweep(
     if lib is None:
         return None
     s = _SCRATCH
-    views: list[memoryview] = []
-    keepalive: list = []
+    pins = _PinSet()
     try:
-        top_ptr = _pin_array(top, "i", 4, CELLS, views)
-        feet_ptr = _pin_array(feet, "i", 4, CELLS, views)
-        link_ptr = _pin_u8(link, CELLS, views, keepalive)
-        num_ptr = _pin_array(number, "H", 2, CELLS, views)
-        logic_ptr = _pin_array(logic, "I", 4, CELLS, views)
-        out_ptr = _pin_array(s.sweep_out, "i", 4, CELLS, views, writable=True)
+        top_ptr = pins.pin(top, "i", 4, CELLS)
+        feet_ptr = pins.pin(feet, "i", 4, CELLS)
+        link_ptr = pins.pin(link, "B", 1, CELLS)
+        num_ptr = pins.pin(number, "H", 2, CELLS)
+        logic_ptr = pins.pin(logic, "I", 4, CELLS)
+        out_ptr = pins.pin(s.sweep_out, "i", 4, CELLS, writable=True)
         if (
             top_ptr is None
             or feet_ptr is None
@@ -805,8 +860,7 @@ def lines_sweep(
             CELLS,
         )
     finally:
-        keepalive.clear()
-        _release_views(views)
+        pins.release()
     if n < 0:
         return None
     return s.sweep_out[:n]
@@ -817,16 +871,19 @@ def aim_add_tenths(takes_tenths: array, cells: array, delta: int) -> bool:
     lib = raw_library()
     if lib is None:
         return False
-    views: list[memoryview] = []
+    pins = _PinSet()
     try:
-        tt_ptr = _pin_array(takes_tenths, "i", 4, CELLS, views, writable=True)
-        cs_ptr = _pin_array(cells, "i", 4, None, views)
-        if tt_ptr is None or cs_ptr is None:
+        tt_ptr = pins.pin(takes_tenths, "i", 4, CELLS, writable=True)
+        if tt_ptr is None:
             return False
-        rc = lib.samurai_aim_add_tenths(tt_ptr, cs_ptr, len(cells), int(delta))
+        cs_pair = pins.pin_len(cells, "i", 4, None)
+        if cs_pair is None:
+            return False
+        cs_ptr, n_cells = cs_pair
+        rc = lib.samurai_aim_add_tenths(tt_ptr, cs_ptr, n_cells, int(delta))
         return rc == 0
     finally:
-        _release_views(views)
+        pins.release()
 
 
 def _pack_goals(goals) -> tuple[array, array]:
@@ -891,43 +948,42 @@ def _run_flood_and_grow(
         use_flood = False
 
     s = _SCRATCH
-    views: list[memoryview] = []
-    keepalive: list = []
+    pins = _PinSet()
     costs_raw: bytearray | None = None
     before_raw: bytearray | None = None
     rc = -1
     try:
-        link_ptr = _pin_u8(link, CELLS, views, keepalive)
+        link_ptr = pins.pin(link, "B", 1, CELLS)
         if link_ptr is None:
             return None
 
         over_ptr = 0
         if over_link is not None:
-            over_ptr = _pin_u8(over_link, CELLS, views, keepalive)
+            over_ptr = pins.pin(over_link, "B", 1, CELLS)
             if over_ptr is None:
                 return None
 
         logic_ptr = 0
         if logic is not None:
-            logic_ptr = _pin_array(logic, "I", 4, CELLS, views)
+            logic_ptr = pins.pin(logic, "I", 4, CELLS)
             if logic_ptr is None:
                 return None
 
         height_ptr = 0
         if height is not None:
-            height_ptr = _pin_u8(height, CELLS, views, keepalive)
+            height_ptr = pins.pin(height, "B", 1, CELLS)
             if height_ptr is None:
                 return None
 
         level_ptr = 0
         if level is not None:
-            level_ptr = _pin_u8(level, CELLS, views, keepalive)
+            level_ptr = pins.pin(level, "B", 1, CELLS)
             if level_ptr is None:
                 return None
 
         takes_ptr = 0
         if takes_tenths is not None:
-            takes_ptr = _pin_array(takes_tenths, "i", 4, CELLS, views)
+            takes_ptr = pins.pin(takes_tenths, "i", 4, CELLS)
             if takes_ptr is None:
                 return None
 
@@ -935,11 +991,12 @@ def _run_flood_and_grow(
             fc = array("i", fights.keys())
             fv = array("d", fights.values())
             n_fights = len(fc)
-            fc_ptr = _pin_array(fc, "i", 4, n_fights, views)
-            fv_ptr = _pin_array(fv, "d", 8, n_fights, views)
+            pins.keep(fc)
+            pins.keep(fv)
+            fc_ptr = pins.pin(fc, "i", 4, n_fights)
+            fv_ptr = pins.pin(fv, "d", 8, n_fights)
             if fc_ptr is None or fv_ptr is None:
                 return None
-            keepalive.extend((fc, fv))
         else:
             fc_ptr = fv_ptr = n_fights = 0
 
@@ -947,11 +1004,12 @@ def _run_flood_and_grow(
             hc = array("i", heat.keys())
             hv = array("d", heat.values())
             n_heat = len(hc)
-            hc_ptr = _pin_array(hc, "i", 4, n_heat, views)
-            hv_ptr = _pin_array(hv, "d", 8, n_heat, views)
+            pins.keep(hc)
+            pins.keep(hv)
+            hc_ptr = pins.pin(hc, "i", 4, n_heat)
+            hv_ptr = pins.pin(hv, "d", 8, n_heat)
             if hc_ptr is None or hv_ptr is None:
                 return None
-            keepalive.extend((hc, hv))
         else:
             hc_ptr = hv_ptr = n_heat = 0
 
@@ -961,37 +1019,37 @@ def _run_flood_and_grow(
             d_lens = (ctypes.c_size_t * n_drawn)()
             d_tvals = (ctypes.c_int32 * n_drawn)()
             for idx, (cells_arr, t10) in enumerate(drawn_shooters):
-                c_ptr = _pin_array(cells_arr, "i", 4, None, views)
-                if c_ptr is None:
+                c_pair = pins.pin_len(cells_arr, "i", 4, None)
+                if c_pair is None:
                     return None
-                d_ptrs[idx] = c_ptr
-                d_lens[idx] = len(cells_arr)
+                d_ptrs[idx] = c_pair[0]
+                d_lens[idx] = c_pair[1]
                 d_tvals[idx] = int(t10)
-                keepalive.append(cells_arr)
             dp_ptr = ctypes.addressof(d_ptrs)
             dl_ptr = ctypes.addressof(d_lens)
             dt_ptr = ctypes.addressof(d_tvals)
-            keepalive.extend((d_ptrs, d_lens, d_tvals))
+            pins.keep(d_ptrs)
+            pins.keep(d_lens)
+            pins.keep(d_tvals)
         else:
             dp_ptr = dl_ptr = dt_ptr = n_drawn = 0
 
-        falls_ptr = _pin_falls(falls, views, keepalive)
+        falls_ptr = pins.pin_falls(falls)
         if falls_ptr is None:
             return None
 
         safe_ptr = 0
         if safe is not None:
-            safe_ptr = _pin_u8(safe, CELLS, views, keepalive)
+            safe_ptr = pins.pin(safe, "B", 1, CELLS)
             if safe_ptr is None:
                 return None
 
-        if len(start_cells) != len(start_costs):
+        sc_pair = pins.pin_len(start_cells, "i", 4, None)
+        sv_pair = pins.pin_len(start_costs, "d", 8, None)
+        if sc_pair is None or sv_pair is None or sc_pair[1] != sv_pair[1]:
             return None
-        n_starts = len(start_cells)
-        sc_ptr = _pin_array(start_cells, "i", 4, n_starts, views)
-        sv_ptr = _pin_array(start_costs, "d", 8, n_starts, views)
-        if sc_ptr is None or sv_ptr is None:
-            return None
+        sc_ptr, n_starts = sc_pair
+        sv_ptr = sv_pair[0]
 
         if within is not None:
             mid, rad = within
@@ -1003,22 +1061,23 @@ def _run_flood_and_grow(
 
         if gates:
             ga = _arr_i32(gates)
-            n_gates = len(ga)
-            gates_ptr = _pin_array(ga, "i", 4, n_gates, views)
-            if gates_ptr is None:
+            pins.keep(ga)
+            g_pair = pins.pin_len(ga, "i", 4, None)
+            if g_pair is None:
                 return None
-            keepalive.append(ga)
+            gates_ptr, n_gates = g_pair
         else:
             gates_ptr = n_gates = 0
 
         if goals:
             gc, gg = _pack_goals(goals)
             n_goals = len(gc)
-            gc_ptr = _pin_array(gc, "i", 4, n_goals, views)
-            gg_ptr = _pin_array(gg, "i", 4, n_goals, views)
+            pins.keep(gc)
+            pins.keep(gg)
+            gc_ptr = pins.pin(gc, "i", 4, n_goals)
+            gg_ptr = pins.pin(gg, "i", 4, n_goals)
             if gc_ptr is None or gg_ptr is None:
                 return None
-            keepalive.extend((gc, gg))
         else:
             gc_ptr = gg_ptr = n_goals = 0
 
@@ -1026,11 +1085,11 @@ def _run_flood_and_grow(
         costs_raw = _acquire_buf(_POOL_8CELLS, 8 * CELLS)
         before_raw = _acquire_buf(_POOL_4CELLS, 4 * CELLS)
         done = bytearray(CELLS)
-        c_ptr = _pin_u8(costs_raw, 8 * CELLS, views, keepalive, writable=True)
-        b_ptr = _pin_u8(before_raw, 4 * CELLS, views, keepalive, writable=True)
-        d_ptr = _pin_u8(done, CELLS, views, keepalive, writable=True)
-        ord_ptr = _pin_array(s.order_out, "i", 4, CELLS, views, writable=True)
-        topo_ptr = _pin_array(s.topo_out, "i", 4, 2 * CELLS, views, writable=True)
+        c_ptr = pins.pin(costs_raw, "B", 1, 8 * CELLS, writable=True)
+        b_ptr = pins.pin(before_raw, "B", 1, 4 * CELLS, writable=True)
+        d_ptr = pins.pin(done, "B", 1, CELLS, writable=True)
+        ord_ptr = pins.pin(s.order_out, "i", 4, CELLS, writable=True)
+        topo_ptr = pins.pin(s.topo_out, "i", 4, 2 * CELLS, writable=True)
         if c_ptr is None or b_ptr is None or d_ptr is None or ord_ptr is None or topo_ptr is None:
             return None
 
@@ -1084,8 +1143,7 @@ def _run_flood_and_grow(
             ctypes.byref(s.out_topo_len),
         )
     finally:
-        keepalive.clear()
-        _release_views(views)
+        pins.release()
         if rc != 0:
             _release_buf(_POOL_8CELLS, costs_raw)
             _release_buf(_POOL_4CELLS, before_raw)
@@ -1247,42 +1305,44 @@ def ways_reachable(
     lib = raw_library()
     if lib is None:
         return None
-    n_goals = len(goal_cells)
-    if n_goals == 0:
-        return bytearray()
-    views: list[memoryview] = []
-    keepalive: list = []
+    pins = _PinSet()
     try:
-        link_ptr = _pin_u8(link, CELLS, views, keepalive)
+        link_ptr = pins.pin(link, "B", 1, CELLS)
         if link_ptr is None:
             return None
         gc = _arr_i32(goal_cells)
-        gc_ptr = _pin_array(gc, "i", 4, n_goals, views)
-        out = bytearray(n_goals)
-        out_ptr = _pin_u8(out, n_goals, views, keepalive, writable=True)
-        if gc_ptr is None or out_ptr is None:
+        pins.keep(gc)
+        gc_pair = pins.pin_len(gc, "i", 4, None)
+        if gc_pair is None:
             return None
-        keepalive.append(gc)
+        gc_ptr, n_goals = gc_pair
+        if n_goals == 0:
+            return bytearray()
+        out = bytearray(n_goals)
+        out_ptr = pins.pin(out, "B", 1, n_goals, writable=True)
+        if out_ptr is None:
+            return None
 
         if barred:
             bc = array("i", barred.keys())
             bm = bytearray(barred.values())
             n_barred = len(bc)
-            bc_ptr = _pin_array(bc, "i", 4, n_barred, views)
-            bm_ptr = _pin_u8(bm, n_barred, views, keepalive)
+            pins.keep(bc)
+            pins.keep(bm)
+            bc_ptr = pins.pin(bc, "i", 4, n_barred)
+            bm_ptr = pins.pin(bm, "B", 1, n_barred)
             if bc_ptr is None or bm_ptr is None:
                 return None
-            keepalive.extend((bc, bm))
         else:
             bc_ptr = bm_ptr = n_barred = 0
 
         if has_fire and shut:
             sh = _arr_i32(shut)
-            n_shut = len(sh)
-            sh_ptr = _pin_array(sh, "i", 4, n_shut, views)
-            if sh_ptr is None:
+            pins.keep(sh)
+            sh_pair = pins.pin_len(sh, "i", 4, None)
+            if sh_pair is None:
                 return None
-            keepalive.append(sh)
+            sh_ptr, n_shut = sh_pair
         else:
             sh_ptr = n_shut = 0
 
@@ -1300,8 +1360,7 @@ def ways_reachable(
             out_ptr,
         )
     finally:
-        keepalive.clear()
-        _release_views(views)
+        pins.release()
     if rc != 0:
         return None
     return out
@@ -1322,40 +1381,44 @@ def ring_flood(link: bytearray, starts, shut=(), most: int = CELLS):
         most_i32 = max(-1, min(int(most), CELLS))
 
     s = _SCRATCH
-    st = _arr_i32(starts)
-    if len(st) == 0:
-        return {}
-    views: list[memoryview] = []
-    keepalive: list = []
+    pins = _PinSet()
     dist_raw: bytearray | None = None
     k = -1
     try:
-        link_ptr = _pin_u8(link, CELLS, views, keepalive)
-        st_ptr = _pin_array(st, "i", 4, len(st), views)
-        rc_ptr = _pin_array(s.ring_cells, "i", 4, CELLS, views, writable=True)
-        if link_ptr is None or st_ptr is None or rc_ptr is None:
+        link_ptr = pins.pin(link, "B", 1, CELLS)
+        if link_ptr is None:
             return None
-        keepalive.append(st)
+        st = _arr_i32(starts)
+        pins.keep(st)
+        st_pair = pins.pin_len(st, "i", 4, None)
+        if st_pair is None:
+            return None
+        st_ptr, n_starts = st_pair
+        if n_starts == 0:
+            return {}
+        rc_ptr = pins.pin(s.ring_cells, "i", 4, CELLS, writable=True)
+        if rc_ptr is None:
+            return None
 
         if shut:
             sh = _arr_i32(shut)
-            n_shut = len(sh)
-            sh_ptr = _pin_array(sh, "i", 4, n_shut, views)
-            if sh_ptr is None:
+            pins.keep(sh)
+            sh_pair = pins.pin_len(sh, "i", 4, None)
+            if sh_pair is None:
                 return None
-            keepalive.append(sh)
+            sh_ptr, n_shut = sh_pair
         else:
             sh_ptr = n_shut = 0
 
         dist_raw = _acquire_buf(_POOL_4CELLS, 4 * CELLS)
-        dp1_ptr = _pin_u8(dist_raw, 4 * CELLS, views, keepalive, writable=True)
+        dp1_ptr = pins.pin(dist_raw, "B", 1, 4 * CELLS, writable=True)
         if dp1_ptr is None:
             return None
 
         k = lib.samurai_ring_flood(
             link_ptr,
             st_ptr,
-            len(st),
+            n_starts,
             sh_ptr,
             n_shut,
             most_i32,
@@ -1364,8 +1427,7 @@ def ring_flood(link: bytearray, starts, shut=(), most: int = CELLS):
             dp1_ptr,
         )
     finally:
-        keepalive.clear()
-        _release_views(views)
+        pins.release()
         if k < 0:
             _release_buf(_POOL_4CELLS, dist_raw)
 
@@ -1390,45 +1452,50 @@ def ring_path(link: bytearray, starts, goals, shut=()) -> tuple[bool, list[int] 
     if lib is None:
         return False, None
     s = _SCRATCH
-    st = _arr_i32(starts)
-    gl = _arr_i32(goals)
-    if len(st) == 0 or len(gl) == 0:
-        return True, None
-    views: list[memoryview] = []
-    keepalive: list = []
+    pins = _PinSet()
     try:
-        link_ptr = _pin_u8(link, CELLS, views, keepalive)
-        st_ptr = _pin_array(st, "i", 4, len(st), views)
-        gl_ptr = _pin_array(gl, "i", 4, len(gl), views)
-        op_ptr = _pin_array(s.path_out, "i", 4, CELLS, views, writable=True)
-        if link_ptr is None or st_ptr is None or gl_ptr is None or op_ptr is None:
+        link_ptr = pins.pin(link, "B", 1, CELLS)
+        if link_ptr is None:
             return False, None
-        keepalive.extend((st, gl))
+        st = _arr_i32(starts)
+        gl = _arr_i32(goals)
+        pins.keep(st)
+        pins.keep(gl)
+        st_pair = pins.pin_len(st, "i", 4, None)
+        gl_pair = pins.pin_len(gl, "i", 4, None)
+        if st_pair is None or gl_pair is None:
+            return False, None
+        st_ptr, n_starts = st_pair
+        gl_ptr, n_goals = gl_pair
+        if n_starts == 0 or n_goals == 0:
+            return True, None
+        op_ptr = pins.pin(s.path_out, "i", 4, CELLS, writable=True)
+        if op_ptr is None:
+            return False, None
 
         if shut:
             sh = _arr_i32(shut)
-            n_shut = len(sh)
-            sh_ptr = _pin_array(sh, "i", 4, n_shut, views)
-            if sh_ptr is None:
+            pins.keep(sh)
+            sh_pair = pins.pin_len(sh, "i", 4, None)
+            if sh_pair is None:
                 return False, None
-            keepalive.append(sh)
+            sh_ptr, n_shut = sh_pair
         else:
             sh_ptr = n_shut = 0
 
         k = lib.samurai_ring_path(
             link_ptr,
             st_ptr,
-            len(st),
+            n_starts,
             gl_ptr,
-            len(gl),
+            n_goals,
             sh_ptr,
             n_shut,
             op_ptr,
             CELLS,
         )
     finally:
-        keepalive.clear()
-        _release_views(views)
+        pins.release()
     if k < 0:
         return False, None
     if k == 0:
@@ -1448,14 +1515,13 @@ def ring_loose(
     if lib is None:
         return None
     s = _SCRATCH
-    views: list[memoryview] = []
-    keepalive: list = []
+    pins = _PinSet()
     try:
-        link_ptr = _pin_u8(link, CELLS, views, keepalive)
-        logic_ptr = _pin_array(logic, "I", 4, CELLS, views)
-        height_ptr = _pin_u8(height, CELLS, views, keepalive)
-        kind_ptr = _pin_u8(kind, CELLS, views, keepalive)
-        out_ptr = _pin_u8(s.loose_link, CELLS, views, keepalive, writable=True)
+        link_ptr = pins.pin(link, "B", 1, CELLS)
+        logic_ptr = pins.pin(logic, "I", 4, CELLS)
+        height_ptr = pins.pin(height, "B", 1, CELLS)
+        kind_ptr = pins.pin(kind, "B", 1, CELLS)
+        out_ptr = pins.pin(s.loose_link, "B", 1, CELLS, writable=True)
         if (
             link_ptr is None
             or logic_ptr is None
@@ -1469,11 +1535,12 @@ def ring_loose(
             pc = array("i", passage.keys())
             pb = bytearray(passage.values())
             n_pass = len(pc)
-            pc_ptr = _pin_array(pc, "i", 4, n_pass, views)
-            pb_ptr = _pin_u8(pb, n_pass, views, keepalive)
+            pins.keep(pc)
+            pins.keep(pb)
+            pc_ptr = pins.pin(pc, "i", 4, n_pass)
+            pb_ptr = pins.pin(pb, "B", 1, n_pass)
             if pc_ptr is None or pb_ptr is None:
                 return None
-            keepalive.extend((pc, pb))
         else:
             pc_ptr = pb_ptr = n_pass = 0
 
@@ -1488,8 +1555,7 @@ def ring_loose(
             out_ptr,
         )
     finally:
-        keepalive.clear()
-        _release_views(views)
+        pins.release()
     if late_cnt < 0:
         return None
     if late_cnt == 0:
@@ -1511,42 +1577,42 @@ def breach_cheapest(
     if lib is None:
         return False, []
     s = _SCRATCH
-    views: list[memoryview] = []
-    keepalive: list = []
+    pins = _PinSet()
     try:
-        link_ptr = _pin_u8(link, CELLS, views, keepalive)
-        falls_ptr = _pin_falls(falls, views, keepalive)
-        op_ptr = _pin_array(s.path_out, "i", 4, CELLS, views, writable=True)
+        link_ptr = pins.pin(link, "B", 1, CELLS)
+        falls_ptr = pins.pin_falls(falls)
+        op_ptr = pins.pin(s.path_out, "i", 4, CELLS, writable=True)
         if link_ptr is None or falls_ptr is None or op_ptr is None:
             return False, []
 
         if wet:
             wa = _arr_i32(wet)
-            n_wet = len(wa)
-            w_ptr = _pin_array(wa, "i", 4, n_wet, views)
-            if w_ptr is None:
+            pins.keep(wa)
+            w_pair = pins.pin_len(wa, "i", 4, None)
+            if w_pair is None:
                 return False, []
-            keepalive.append(wa)
+            w_ptr, n_wet = w_pair
         else:
             w_ptr = n_wet = 0
 
         if gates:
             ga = _arr_i32(gates)
-            n_gates = len(ga)
-            g_ptr = _pin_array(ga, "i", 4, n_gates, views)
-            if g_ptr is None:
+            pins.keep(ga)
+            g_pair = pins.pin_len(ga, "i", 4, None)
+            if g_pair is None:
                 return False, []
-            keepalive.append(ga)
+            g_ptr, n_gates = g_pair
         else:
             g_ptr = n_gates = 0
 
         da = _arr_i32(doors)
-        if len(da) == 0:
-            return True, []
-        d_ptr = _pin_array(da, "i", 4, len(da), views)
-        if d_ptr is None:
+        pins.keep(da)
+        d_pair = pins.pin_len(da, "i", 4, None)
+        if d_pair is None:
             return False, []
-        keepalive.append(da)
+        d_ptr, n_doors = d_pair
+        if n_doors == 0:
+            return True, []
 
         k = lib.samurai_breach_cheapest(
             link_ptr,
@@ -1557,14 +1623,13 @@ def breach_cheapest(
             g_ptr,
             n_gates,
             d_ptr,
-            len(da),
+            n_doors,
             float(price),
             op_ptr,
             CELLS,
         )
     finally:
-        keepalive.clear()
-        _release_views(views)
+        pins.release()
     if k < 0:
         return False, []
     if k == 0:

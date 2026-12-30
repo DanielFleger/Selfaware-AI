@@ -425,6 +425,7 @@ class Aim:
         self.last = {}  # shooter -> (the cell he was on at the last picture, the view she went by)
         self._takes_tenths = array("i", bytes(4 * CELLS))
         self._takes_exact = True
+        self._takes_snap = dict(TAKES)
 
     @staticmethod
     def _tenths(kind):
@@ -432,18 +433,36 @@ class Aim:
         t10 = round(t * 10)
         return t10 if abs(t10 - t * 10) <= 1e-12 else None
 
+    def _sync_takes(self):
+        """Re-sync cached hits & `_takes_tenths` whenever ANY `TAKES` entry changes."""
+        if self._takes_snap == TAKES:
+            return
+        self._takes_snap = dict(TAKES)
+        self.takes = {0: 0.0}
+        tt = self._takes_tenths
+        use_native_tt = _native is not None and _native.enabled()
+        exact = True
+        for nr, entry in list(self.bits.items()):
+            bit, cells, kind = entry[0], entry[1], entry[2]
+            old_t10 = entry[3] if len(entry) >= 4 else None
+            new_t10 = self._tenths(kind)
+            if old_t10 != new_t10:
+                delta = (new_t10 or 0) - (old_t10 or 0)
+                if delta and not (use_native_tt and _native.aim_add_tenths(tt, cells, delta)):
+                    for cell in cells:
+                        tt[cell] += delta
+                self.bits[nr] = bit, cells, kind, new_t10
+            if new_t10 is None:
+                exact = False
+        self._takes_exact = exact
+
     def set(self, now):
         """These are the shooters now: {unit: (the cells he has a free line to, his kind)}."""
+        self._sync_takes()
         who = self.who
         tt = self._takes_tenths
         use_native_tt = _native is not None and _native.enabled()
-        gone = []
-        for nr, entry in self.bits.items():
-            cells, kind = entry[1], entry[2]
-            if now.get(nr) != (cells, kind):
-                gone.append(nr)
-            elif len(entry) >= 4 and entry[3] != self._tenths(kind):
-                gone.append(nr)
+        gone = [nr for nr, entry in self.bits.items() if now.get(nr) != (entry[1], entry[2])]
         for nr in gone:
             entry = self.bits.pop(nr)
             bit, cells = entry[0], entry[1]
@@ -476,6 +495,8 @@ class Aim:
 
     def hits(self, who):
         """What these shooters, given as bits, take off a man in their line in a tick."""
+        if self._takes_snap != TAKES:
+            self._sync_takes()
         takes = self.takes.get(who)
         if takes is None:
             if self._takes_exact:
@@ -854,6 +875,7 @@ class Scene:
         start = self.map.footing(tuple(start), start, ASSASSIN)
         start_cell = ways.cell(start)
         spare = ROUND_IT * PACE * price
+        self.aim._sync_takes()
         if _native is not None and _native.enabled() and self.aim._takes_exact:
             drawn_shooters = None
             native_ok = True

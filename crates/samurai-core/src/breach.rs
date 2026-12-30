@@ -67,7 +67,7 @@ pub fn breach_cheapest(
     if link.len() != CELLS
         || !link_border_closed(link)
         || start >= CELLS
-        || price.is_nan()
+        || !price.is_finite()
         || price < 0.0
     {
         return None;
@@ -78,6 +78,11 @@ pub fn breach_cheapest(
         return None;
     }
     if doors.is_empty() {
+        if let Some(f) = falls
+            && f.iter().any(|&v| !v.is_finite() || v < 0.0)
+        {
+            return None;
+        }
         return Some(0);
     }
 
@@ -93,10 +98,6 @@ pub fn breach_cheapest(
                 s.flags[idx] |= BF_SHUT;
             }
         }
-        if (s.flags[start] & BF_SHUT) != 0 {
-            return Some(0);
-        }
-
         for &w in wet {
             let idx = w as usize;
             if idx < CELLS {
@@ -109,16 +110,23 @@ pub fn breach_cheapest(
                 s.flags[idx] |= BF_DOOR;
             }
         }
-        // Sequential L1-prefetched scan: mark dry non-zero `falls` cells with `BF_HOT` so flood &
-        // Dijkstra skip 1.3 MB random `falls` reads on 0-fire tiles (`BF_HOT` on wet cells remains
-        // free for caching the 7x7 max `hot_val`).
+        // Single sequential L1-prefetched scan: validate all `falls` entries are finite & >= 0.0
+        // (protecting the monotone radix heap) AND stamp `BF_HOT` on dry non-zero `falls` cells
+        // so flood & Dijkstra skip 1.3 MB random `falls` reads on 0-fire tiles (`BF_HOT` on wet
+        // cells remains free for caching the 7x7 max `hot_val`).
         if let Some(fa) = falls {
             let flags = &mut s.flags;
             for (c, &v) in fa.iter().enumerate() {
+                if !v.is_finite() || v < 0.0 {
+                    return None;
+                }
                 if v != 0.0 && (flags[c] & BF_WET) == 0 {
                     flags[c] |= BF_HOT;
                 }
             }
+        }
+        if (s.flags[start] & BF_SHUT) != 0 {
+            return Some(0);
         }
 
         let BreachScratch {
@@ -399,4 +407,71 @@ pub fn breach_cheapest(
         out_path[..len].reverse();
         Some(len)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::grid::cell;
+
+    #[test]
+    fn test_breach_rejects_non_finite_price_and_negative_falls() {
+        let mut link = vec![0u8; CELLS];
+        let s = cell(200, 200);
+        let n1 = cell(201, 200);
+        let door = cell(202, 200);
+        link[s] = 1 << 2;
+        link[n1] = (1 << 2) | (1 << 6);
+        link[door] = 1 << 6;
+
+        let mut falls = vec![0.0f64; CELLS];
+        let mut out = vec![0i32; CELLS];
+
+        for bad_price in [f64::INFINITY, f64::NEG_INFINITY, -0.1, f64::NAN] {
+            assert!(
+                breach_cheapest(
+                    &link,
+                    Some(&falls),
+                    s,
+                    &[door as i32],
+                    &[],
+                    &[door as i32],
+                    bad_price,
+                    &mut out,
+                )
+                .is_none()
+            );
+        }
+
+        for bad_fall in [-1.5, f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+            falls[n1] = bad_fall;
+            assert!(
+                breach_cheapest(
+                    &link,
+                    Some(&falls),
+                    s,
+                    &[door as i32],
+                    &[],
+                    &[door as i32],
+                    1.0,
+                    &mut out,
+                )
+                .is_none()
+            );
+        }
+        falls[n1] = 0.0;
+        assert_eq!(
+            breach_cheapest(
+                &link,
+                Some(&falls),
+                s,
+                &[door as i32],
+                &[],
+                &[door as i32],
+                1.0,
+                &mut out,
+            ),
+            Some(3)
+        );
+    }
 }

@@ -690,7 +690,44 @@ def test_shooter_float_order_counterexample_and_takes_mutation(monkeypatch):
         assert aim._takes_exact is False and aim._takes_tenths[c0] == 0
         assert aim.hits(aim.who[c0]) == 2.15
 
+        # Astra P1 #1: Mutate TAKES between TWO non-tenth values (2.15 -> 2.25) -> cache MUST refresh!
+        cover.TAKES[ARCHER] = 2.25
+        assert aim.hits(aim.who[c0]) == 2.25
+        aim.set({1: (view_arr, ARCHER)})
+        assert aim._takes_exact is False and aim._takes_tenths[c0] == 0
+        assert aim.hits(aim.who[c0]) == 2.25
+
+        # Scene.tree() with price=10.8 across 1 step onto fully-seen archer-covered tile:
+        # 16 * (10.8 + 2.15) = 207.2 -> mutate TAKES[ARCHER] = 2.25 -> 16 * (10.8 + 2.25) = 208.8!
+        cover.TAKES[ARCHER] = 2.15
+        sc_nt = cover.Scene(lines, {1: (202, 200)}, {1: ARCHER}, [], [(202, 200)])
+        t_215_nat = sc_nt.tree((202, 201), 10.8, within=((202, 202), 5))
+        with monkeypatch.context() as mp:
+            mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+            t_215_py = sc_nt.tree((202, 201), 10.8, within=((202, 202), 5))
+        assert abs(t_215_nat.cost((202, 202)) - 207.2) < 1e-12
+        assert t_215_nat.cost((202, 202)) == t_215_py.cost((202, 202))
+
+        cover.TAKES[ARCHER] = 2.25
+        t_225_nat = sc_nt.tree((202, 201), 10.8, within=((202, 202), 5))
+        with monkeypatch.context() as mp:
+            mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+            t_225_py = sc_nt.tree((202, 201), 10.8, within=((202, 202), 5))
+        assert abs(t_225_nat.cost((202, 202)) - 208.8) < 1e-12
+        assert t_225_nat.cost((202, 202)) == t_225_py.cost((202, 202))
+
+        # Recover back to exact tenth (2.5) -> both native & Python reflect exact updated tenth!
+        cover.TAKES[ARCHER] = 2.5
+        t_25_nat = sc_nt.tree((202, 201), 10.8, within=((202, 202), 5))
+        with monkeypatch.context() as mp:
+            mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+            t_25_py = sc_nt.tree((202, 201), 10.8, within=((202, 202), 5))
+        assert abs(t_25_nat.cost((202, 202)) - 16.0 * (10.8 + 2.5)) < 1e-12
+        assert t_25_nat.cost((202, 202)) == t_25_py.cost((202, 202))
+
         # Remove inexact shooter -> _takes_exact recovers to True and _takes_tenths stays 0!
+        cover.TAKES[ARCHER] = 2.15
+        aim.set({1: (view_arr, ARCHER)})
         aim.set({})
         assert aim._takes_exact is True and aim._takes_tenths[c0] == 0
     finally:
@@ -1173,6 +1210,95 @@ def test_python_bridge_buffer_validation_and_negative_most(world_300, monkeypatc
         assert _native.breach_cheapest(road.link, short_falls, 1, [], [], [2], 0.3) == (False, [])
         assert _native.breach_cheapest(road.link, wrong_falls, 1, [], [], [2], 0.3) == (False, [])
         assert _native.breach_cheapest(short_link, None, 1, [], [], [2], 0.3) == (False, [])
+
+        # Astra P0 #1: read-only memoryview inputs succeed with zero TypeError & zero copy!
+        ro_link_mv = memoryview(bytes(road.link))
+        ro_res = _native.ways_reachable(
+            ro_link_mv, None, ways.cell((110, 200)), [ways.cell((150, 200))]
+        )
+        assert ro_res == bytearray(b"\x01")
+        ro_falls = memoryview(array("d", [0.0] * _native.CELLS)).toreadonly()
+        ro_safe = memoryview(bytearray(b"\x01") * _native.CELLS).toreadonly()
+        ro_pt = _native.cover_plain_tree(
+            ro_link_mv, ro_falls, ro_safe, ways.cell((110, 200)), 0.3, 12.0, (), None, (), 0.0
+        )
+        assert ro_pt is not None
+        assert ro_link_mv.readonly and ro_falls.readonly
+
+        # Read-only memoryview as mutable output is cleanly rejected without raising!
+        ro_out_lvl = memoryview(bytearray(_native.CELLS)).toreadonly()
+        assert _native.cover_see(ro_out_lvl, [(200, 200)]) is False
+        tt_buf = array("i", bytes(4 * _native.CELLS))
+        ro_tt = memoryview(tt_buf).toreadonly()
+        cells_in = array("i", (ways.cell((200, 200)),))
+        assert _native.aim_add_tenths(ro_tt, cells_in, 21) is False
+        # Read-only memoryview input to aim_add_tenths succeeds cleanly!
+        ro_cells_mv = memoryview(array("i", (0, ways.cell((200, 200)), 0)))[1:2].toreadonly()
+        assert _native.aim_add_tenths(tt_buf, ro_cells_mv, 21) is True
+        assert tt_buf[ways.cell((200, 200))] == 21
+
+        # Aliasing rejection: identical buffer or overlapping slice MUST return False without calling Rust!
+        before_val = tt_buf[0]
+        assert _native.aim_add_tenths(tt_buf, tt_buf, 1) is False
+        assert tt_buf[0] == before_val
+        overlap_mv = memoryview(tt_buf)[10:20]
+        assert _native.aim_add_tenths(tt_buf, overlap_mv, 1) is False
+        overlap_mv.release()
+
+        # Pin-before-length check: buffer export locks resize AND non-buffers never have __len__ called!
+        class _LenTrap:
+            def __len__(self):
+                raise AssertionError("__len__ must not be called before memoryview pinning")
+
+        pins = _native._PinSet()
+        try:
+            assert pins.pin(_LenTrap(), "B", 1, _native.CELLS) is None
+            live_arr = array("i", [1, 2, 3])
+            assert pins.pin(live_arr, "i", 4, 3, writable=True) is not None
+            with pytest.raises(BufferError):
+                live_arr.append(4)
+        finally:
+            pins.release()
+
+        # Astra P0 #2: +inf / -inf price or pace and negative/non-finite falls rejected cleanly!
+        neg_falls = array("d", [0.0] * _native.CELLS)
+        neg_falls[ways.cell((111, 200))] = -1.5
+        assert (
+            _native.cover_plain_tree(
+                road.link,
+                neg_falls,
+                bytearray(b"\x01") * _native.CELLS,
+                ways.cell((110, 200)),
+                1.0,
+                1.0,
+                (),
+                None,
+                (),
+                0.0,
+            )
+            is None
+        )
+        assert (
+            _native.cover_plain_tree(
+                road.link,
+                ro_falls,
+                ro_safe,
+                ways.cell((110, 200)),
+                math.inf,
+                1.0,
+                (),
+                None,
+                (),
+                0.0,
+            )
+            is None
+        )
+        assert _native.breach_cheapest(
+            road.link, neg_falls, ways.cell((110, 200)), [], [], [ways.cell((111, 200))], 1.0
+        ) == (False, [])
+        assert _native.breach_cheapest(
+            road.link, None, ways.cell((110, 200)), [], [], [ways.cell((111, 200))], math.inf
+        ) == (False, [])
 
 
 # --- 11. Graceful fallback & multi-threaded concurrency safety ---
@@ -1735,7 +1861,7 @@ def run_ab_benchmarks(reps: int = 5, world=None):
         ),
     ]
 
-    # Pre-timing verification: assert Python, Rust RT, and Raw Kernel agree on EVERY benchmark row!
+    # Pre-timing verification: assert Python, Rust RT, and Raw Kernel match on EVERY single row!
     saved_env = os.environ.get("SAMURAI_DISABLE_NATIVE")
     try:
         for name, _fn_w1, fn_py, fn_nat, fn_raw in cases:
@@ -1762,21 +1888,41 @@ def run_ab_benchmarks(reps: int = 5, world=None):
                 elif name.startswith(("cover.Scene.tree", "cover.Scene.to_go", "cover.Plain.tree")):
                     assert raw_rc == 0
                     assert py_res.done == nat_res.done == out_done, name
+                    py_ord = list(py_res.order)
+                    assert py_ord == list(nat_res.order) == list(out_order[: o_len.value]), name
                     assert (
-                        list(py_res.order) == list(nat_res.order) == list(out_order[: o_len.value])
+                        list(py_res._topo) == list(nat_res._topo) == list(out_topo[: t_len.value])
                     ), name
+                    for c in py_ord:
+                        assert py_res.costs[c] == nat_res.costs[c] == out_costs[c], name
+                        raw_bef = None if out_before[c] < 0 else out_before[c]
+                        assert py_res.before[c] == nat_res.before[c] == raw_bef, name
                 elif name.startswith("ways.Ways.reachable"):
                     assert raw_rc == 0
                     raw_set = {g for g, f in zip(reach_goals, r_out, strict=True) if f}
                     assert py_res == nat_res == raw_set, name
                 elif name.startswith("ring.flood"):
-                    assert py_res == nat_res and raw_rc == len(nat_res), name
+                    assert py_res == nat_res and raw_rc == len(py_res), name
+                    raw_cells = list(rf_cells[:raw_rc])
+                    assert raw_cells == list(py_res) == list(nat_res), name
+                    raw_map = {c: rf_dp1[c] - 1 for c in raw_cells}
+                    assert raw_map == dict(py_res), name
                 elif name.startswith("ring.path"):
                     assert py_res == nat_res == list(rp_out[:raw_rc]), name
                 elif name.startswith("ring.loose"):
                     assert raw_rc > 0 and py_res._link == nat_res._link == ml_out, name
                 elif name.startswith("breach.Breach._cheapest"):
                     assert py_res == nat_res and raw_rc > 0, name
+                    raw_moats, water = [], []
+                    for c in [*rp_out[:raw_rc], None]:
+                        if c in b_obj.wet:
+                            water.append(c)
+                        elif water:
+                            raw_moats.append((water, c))
+                            water = []
+                    assert raw_moats == py_res == nat_res, name
+                else:
+                    raise AssertionError(f"unverified benchmark row: {name}")
     finally:
         if saved_env is None:
             os.environ.pop("SAMURAI_DISABLE_NATIVE", None)
@@ -1823,37 +1969,58 @@ def format_benchmark_table(rows, info_rows=()) -> str:
     )
     sep = "-" * len(hdr)
     lines = [hdr, sep]
-    tot_w1 = tot_py = tot_nat = tot_raw = 0.0
+    tot_py = tot_nat = tot_raw = 0.0
+    w1_tot_w1 = w1_tot_py = w1_tot_nat = w1_tot_raw = 0.0
+    w1_count = 0
     for name, w1, py, nat, raw in rows:
-        w1_ref = w1 if w1 is not None else py
-        w1_s = f"{w1:6.2f}ms" if w1 is not None else "   --   "
         sp_w2 = py / nat
         red_w2 = (1.0 - nat / py) * 100.0
-        sp_w1 = w1_ref / nat
-        red_w1 = (1.0 - nat / w1_ref) * 100.0
         sp_raw = py / raw
         red_raw = (1.0 - raw / py) * 100.0
-        tot_w1 += w1_ref
         tot_py += py
         tot_nat += nat
         tot_raw += raw
+        if w1 is not None:
+            w1_count += 1
+            w1_tot_w1 += w1
+            w1_tot_py += py
+            w1_tot_nat += nat
+            w1_tot_raw += raw
+            w1_s = f"{w1:6.2f}ms"
+            w1_col = f"{(1.0 - nat / w1) * 100:5.1f}% ({w1 / nat:5.1f}x)"
+        else:
+            w1_s = "   --   "
+            w1_col = "      --      "
         lines.append(
             f"{name:36s} | {w1_s:>8s} | {py:6.2f}ms | {nat:6.3f}ms | "
             f"{raw:6.3f}ms | {red_w2:5.1f}% ({sp_w2:5.1f}x) | "
-            f"{red_w1:5.1f}% ({sp_w1:5.1f}x) | {red_raw:5.1f}% ({sp_raw:5.1f}x)"
+            f"{w1_col:>14s} | {red_raw:5.1f}% ({sp_raw:5.1f}x)"
         )
     lines.append(sep)
+    if w1_count:
+        w1_label = f"TOTAL ({w1_count}-path W1 measured)"
+        lines.append(
+            f"{w1_label:36s} | {w1_tot_w1:6.2f}ms | {w1_tot_py:6.2f}ms | {w1_tot_nat:6.3f}ms | "
+            f"{w1_tot_raw:6.3f}ms | {(1.0 - w1_tot_nat / w1_tot_py) * 100:5.1f}% ({w1_tot_py / w1_tot_nat:5.1f}x) | "
+            f"{(1.0 - w1_tot_nat / w1_tot_w1) * 100:5.1f}% ({w1_tot_w1 / w1_tot_nat:5.1f}x) | "
+            f"{(1.0 - w1_tot_raw / w1_tot_py) * 100:5.1f}% ({w1_tot_py / w1_tot_raw:5.1f}x)"
+        )
+    w2_label = f"TOTAL ({len(rows)}-path W2 all)"
     lines.append(
-        f"{'TOTAL (10 hot paths)':36s} | {tot_w1:6.2f}ms | {tot_py:6.2f}ms | {tot_nat:6.3f}ms | "
+        f"{w2_label:36s} | {'   --   ':>8s} | {tot_py:6.2f}ms | {tot_nat:6.3f}ms | "
         f"{tot_raw:6.3f}ms | {(1.0 - tot_nat / tot_py) * 100:5.1f}% ({tot_py / tot_nat:5.1f}x) | "
-        f"{(1.0 - tot_nat / tot_w1) * 100:5.1f}% ({tot_w1 / tot_nat:5.1f}x) | "
+        f"{'      --      ':>14s} | "
         f"{(1.0 - tot_raw / tot_py) * 100:5.1f}% ({tot_py / tot_raw:5.1f}x)"
     )
     if info_rows:
         lines.append(sep)
         for name, w1, py, nat, raw in info_rows:
-            w1_ref = w1 if w1 is not None else py
             w1_s = f"{w1:6.2f}ms" if w1 is not None else "   --   "
+            w1_col = (
+                f"{(1.0 - nat / w1) * 100:5.1f}% ({w1 / nat:5.1f}x)"
+                if w1 is not None
+                else "      --      "
+            )
             raw_s = f"{raw:6.3f}ms" if raw is not None else "   --   "
             raw_col = (
                 f"{(1.0 - raw / py) * 100:5.1f}% ({py / raw:5.1f}x)"
@@ -1863,7 +2030,7 @@ def format_benchmark_table(rows, info_rows=()) -> str:
             lines.append(
                 f"{name:36s} | {w1_s:>8s} | {py:6.2f}ms | {nat:6.3f}ms | "
                 f"{raw_s:>8s} | {(1.0 - nat / py) * 100:5.1f}% ({py / nat:5.1f}x) | "
-                f"{(1.0 - nat / w1_ref) * 100:5.1f}% ({w1_ref / nat:5.1f}x) | {raw_col:>14s}"
+                f"{w1_col:>14s} | {raw_col:>14s}"
             )
     return "\n".join(lines)
 
@@ -1876,14 +2043,17 @@ def test_ab_benchmark_achieves_ge_97pct_aggregate_speedup(world_300):
     rows, info_rows = run_ab_benchmarks(reps=3 if strict else 2, world=world_300)
     table = format_benchmark_table(rows, info_rows)
     print("\n" + table)
-    tot_w1 = sum((w1 if w1 is not None else py) for _, w1, py, _, _ in rows)
+    w1_rows = [(w1, nat) for _, w1, _, nat, _ in rows if w1 is not None]
+    assert len(w1_rows) == 6
+    tot_w1 = sum(w1 for w1, _ in w1_rows)
+    tot_nat_w1 = sum(nat for _, nat in w1_rows)
     tot_py = sum(py for _, _, py, _, _ in rows)
     tot_nat = sum(nat for _, _, _, nat, _ in rows)
     tot_raw = sum(raw for _, _, _, _, raw in rows)
     floor = 0.97 if strict else 0.90
-    assert (1.0 - tot_nat / tot_w1) >= floor, f"RT vs Wave-1 < {floor:.0%}:\n{table}"
-    assert (1.0 - tot_nat / tot_py) >= floor, f"RT vs Wave-2 < {floor:.0%}:\n{table}"
-    assert (1.0 - tot_raw / tot_py) >= floor, f"Raw vs Wave-2 < {floor:.0%}:\n{table}"
+    assert (1.0 - tot_nat_w1 / tot_w1) >= floor, f"6-path RT vs W1 < {floor:.0%}:\n{table}"
+    assert (1.0 - tot_nat / tot_py) >= floor, f"10-path RT vs W2 < {floor:.0%}:\n{table}"
+    assert (1.0 - tot_raw / tot_py) >= floor, f"10-path Raw vs W2 < {floor:.0%}:\n{table}"
 
 
 if __name__ == "__main__":

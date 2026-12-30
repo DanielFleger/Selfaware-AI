@@ -640,15 +640,15 @@ pub fn cover_flood_and_grow(
         || out_done.len() != CELLS
         || out_order.len() < CELLS
         || out_topo.len() < 2 * CELLS
-        || p.price.is_nan()
+        || !p.price.is_finite()
         || p.price < 0.0
-        || p.pace.is_nan()
+        || !p.pace.is_finite()
         || p.pace < 0.0
-        || p.share.is_nan()
+        || !p.share.is_finite()
         || p.share < 0.0
-        || p.men.is_nan()
+        || !p.men.is_finite()
         || p.men < 0.0
-        || p.spare.is_nan()
+        || !p.spare.is_finite()
         || p.spare < 0.0
         || p.far.is_nan()
     {
@@ -658,13 +658,18 @@ pub fn cover_flood_and_grow(
     match p.mode {
         MODE_SCENE_FOOT => {
             if !p.level.is_some_and(|s| s.len() == CELLS)
-                || !p.takes_tenths.is_some_and(|s| s.len() == CELLS)
+                || !p
+                    .takes_tenths
+                    .is_some_and(|s| s.len() == CELLS && s.iter().all(|&t| t >= 0))
             {
                 return None;
             }
         }
         MODE_PLAIN => {
-            if !p.falls.is_some_and(|s| s.len() == CELLS) {
+            if !p
+                .falls
+                .is_some_and(|s| s.len() == CELLS && s.iter().all(|&v| v.is_finite() && v >= 0.0))
+            {
                 return None;
             }
             if p.use_flood && !p.safe.is_some_and(|s| s.len() == CELLS) {
@@ -678,7 +683,9 @@ pub fn cover_flood_and_grow(
         }
         MODE_SCENE_CLIMBS => {
             if !p.level.is_some_and(|s| s.len() == CELLS)
-                || !p.takes_tenths.is_some_and(|s| s.len() == CELLS)
+                || !p
+                    .takes_tenths
+                    .is_some_and(|s| s.len() == CELLS && s.iter().all(|&t| t >= 0))
                 || !p.logic.is_some_and(|s| s.len() == CELLS)
                 || !p.height.is_some_and(|s| s.len() == CELLS)
             {
@@ -706,7 +713,11 @@ pub fn cover_flood_and_grow(
         _ => return None,
     }
 
-    if p.start_costs.iter().any(|&c| c.is_nan() || c < 0.0) {
+    if p.start_costs.iter().any(|&c| !c.is_finite() || c < 0.0)
+        || p.fight_vals.iter().any(|&v| !v.is_finite() || v < 0.0)
+        || p.heat_vals.iter().any(|&v| !v.is_finite() || v < 0.0)
+        || p.drawn_slices.iter().any(|&(_, t)| t < 0)
+    {
         return None;
     }
 
@@ -942,7 +953,7 @@ pub fn cover_flood_and_grow(
                 let total_t = takes_slice[c];
                 let take = if (f & F_DRAWN) != 0 {
                     let d_t = drawn_val[c];
-                    ((total_t - d_t) as f64) / 10.0 + share * ((d_t as f64) / 10.0)
+                    (((total_t - d_t).max(0)) as f64) / 10.0 + share * ((d_t as f64) / 10.0)
                 } else {
                     (total_t as f64) / 10.0
                 };
@@ -1417,4 +1428,123 @@ pub fn cover_flood_and_grow(
             })
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::grid::cell;
+
+    #[test]
+    fn test_cover_rejects_non_finite_scalars_and_negative_falls() {
+        let mut link = vec![0u8; CELLS];
+        let s = cell(200, 200);
+        let n1 = cell(201, 200);
+        let n2 = cell(202, 200);
+        link[s] = 1 << 2;
+        link[n1] = (1 << 2) | (1 << 6);
+        link[n2] = 1 << 6;
+
+        let safe = vec![1u8; CELLS];
+        let mut falls = vec![0.0f64; CELLS];
+        let starts = [s as i32];
+        let start_costs = [0.0f64];
+        let mut costs = vec![0.0f64; CELLS];
+        let mut before = vec![0i32; CELLS];
+        let mut done = vec![0u8; CELLS];
+        let mut order = vec![0i32; CELLS];
+        let mut topo = vec![0i32; 2 * CELLS];
+
+        fn make_params<'a>(
+            link: &'a [u8],
+            safe: &'a [u8],
+            starts: &'a [i32],
+            start_costs: &'a [f64],
+            price: f64,
+            pace: f64,
+            f: &'a [f64],
+        ) -> FloodGrowParams<'a> {
+            FloodGrowParams {
+                mode: MODE_PLAIN,
+                use_flood: false,
+                link,
+                over_link: None,
+                logic: None,
+                height: None,
+                level: None,
+                takes_tenths: None,
+                fight_cells: &[],
+                fight_vals: &[],
+                heat_cells: &[],
+                heat_vals: &[],
+                drawn_slices: &[],
+                falls: Some(f),
+                safe: Some(safe),
+                start_cells: starts,
+                start_costs,
+                within_box: None,
+                gates: &[],
+                goal_cells: &[],
+                goal_groups: &[],
+                price,
+                pace,
+                share: 0.0,
+                men: 1.0,
+                spare: 0.0,
+                most: usize::MAX,
+                far: f64::INFINITY,
+            }
+        }
+
+        // +inf and -inf price / pace must be rejected cleanly.
+        for &(price, pace) in &[
+            (f64::INFINITY, 1.0),
+            (f64::NEG_INFINITY, 1.0),
+            (1.0, f64::INFINITY),
+            (1.0, f64::NEG_INFINITY),
+        ] {
+            let p = make_params(&link, &safe, &starts, &start_costs, price, pace, &falls);
+            assert!(
+                cover_flood_and_grow(
+                    &p,
+                    &mut costs,
+                    &mut before,
+                    &mut done,
+                    &mut order,
+                    &mut topo
+                )
+                .is_none()
+            );
+        }
+
+        // Negative, +inf, and NaN entries in `falls` must be rejected cleanly before RadixHeap.
+        for bad in [-1.5, f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+            falls[n2] = bad;
+            let p = make_params(&link, &safe, &starts, &start_costs, 1.0, 1.0, &falls);
+            assert!(
+                cover_flood_and_grow(
+                    &p,
+                    &mut costs,
+                    &mut before,
+                    &mut done,
+                    &mut order,
+                    &mut topo
+                )
+                .is_none()
+            );
+        }
+        falls[n2] = 0.0;
+        let p_ok = make_params(&link, &safe, &starts, &start_costs, 1.0, 1.0, &falls);
+        assert!(
+            cover_flood_and_grow(
+                &p_ok,
+                &mut costs,
+                &mut before,
+                &mut done,
+                &mut order,
+                &mut topo,
+            )
+            .is_some()
+        );
+    }
 }
