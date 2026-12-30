@@ -27,7 +27,12 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
-INSTANCES = os.path.join(os.path.dirname(REPO), "VillageStudio", "lib", "instanzen.json")
+INSTANCES = os.path.join(
+    os.environ.get("SELFAWARE_VILLAGE_STUDIO_PATH")
+    or os.path.join(os.path.dirname(REPO), "VillageStudio"),
+    "lib",
+    "instanzen.json",
+)
 
 CHARACTER = "SamurAI"
 SLOT = "abbot"  # aiSwapper's name of the lobby place; Daniel 15.11.2026: SamurAI sits on the Abbot's place

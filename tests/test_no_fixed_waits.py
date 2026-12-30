@@ -18,6 +18,8 @@ PAUSE_ATTRIBUTES = {"sleep", "wait_for_timeout", "waitForTimeout"}
 def pauses_in(path):
     """(line, text) of every pausing call in one file."""
     source = path.read_text(encoding="utf-8")
+    if not any(tok in source for tok in PAUSE_ATTRIBUTES):
+        return []
     tree = ast.parse(source, str(path))
     from_time = {
         a.asname or a.name

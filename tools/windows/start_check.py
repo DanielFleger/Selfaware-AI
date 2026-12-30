@@ -34,7 +34,12 @@ import sys
 from ctypes import wintypes
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-INSTANCES = os.path.join(os.path.dirname(REPO), "VillageStudio", "lib", "instanzen.json")
+INSTANCES = os.path.join(
+    os.environ.get("SELFAWARE_VILLAGE_STUDIO_PATH")
+    or os.path.join(os.path.dirname(REPO), "VillageStudio"),
+    "lib",
+    "instanzen.json",
+)
 EXE = "Stronghold Crusader.exe"
 # the game's own windows (main window, hidden helpers)
 GAME_TITLES = ("", "Stronghold Crusader", "Crusader")

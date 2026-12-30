@@ -30,7 +30,12 @@ if SRC not in sys.path:
 from selfaware.game.ucp.shared_file import open_shared  # noqa: E402
 
 LEXICON = os.environ.get("SHC_LEXICON_PATH", os.path.join(os.path.dirname(REPO), "shc-lexicon"))
-INSTANCES = os.path.join(os.path.dirname(REPO), "VillageStudio", "lib", "instanzen.json")
+INSTANCES = os.path.join(
+    os.environ.get("SELFAWARE_VILLAGE_STUDIO_PATH")
+    or os.path.join(os.path.dirname(REPO), "VillageStudio"),
+    "lib",
+    "instanzen.json",
+)
 OUT = os.path.join(
     os.path.expanduser("~"), "Documents", "DD-Berichte", "SAI", "SAI_auge_live.html"
 )  # points to the server

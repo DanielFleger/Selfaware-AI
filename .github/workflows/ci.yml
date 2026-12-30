@@ -2,10 +2,16 @@ name: Offline framework
 
 on:
   push:
-    # B-192/B-196 (15.11.2026): jeder gepushte Zweig wird geprueft - funktionswissen lief nie durch die CI,
-    # darum fiel ein roter Test dort nicht auf
-    branches: ['**']
+    # Run cloud CI only on main, PRs to main, or manual dispatch — run tools/run_ci_local.ps1
+    # offline before pushing feature branches so cloud runners and emails are never spammed.
+    branches: [main]
   pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

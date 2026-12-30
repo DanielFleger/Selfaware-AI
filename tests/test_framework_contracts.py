@@ -383,10 +383,20 @@ def test_situation_fairness_no_hidden_enemy_information_leaks():
 
 def test_worths_catalog_covers_both_gog_and_steam_141_hd():
     """`ai/catalog/worths.json` provides the measured vanilla prior for both GOG and Steam 1.41 HD."""
-    data = json.loads((CATALOG / "worths.json").read_text(encoding="utf-8"))
-    by_game = {entry["game"]: entry["worth"] for entry in data["measured"]}
+    worths_path = CATALOG / "worths.json"
+    data = json.loads(worths_path.read_text(encoding="utf-8"))
+    by_game: dict[str, dict[str, float]] = {}
+    for entry in data["measured"]:
+        by_game[entry["game"]] = entry["worth"]
+        for alias in entry.get("same_code", ()):
+            by_game[alias] = entry["worth"]
     assert by_game["vanilla:8383664"] == {"fruit": 12.8, "wood": 0.9}
     assert by_game["vanilla:8376320"] == {"fruit": 12.8, "wood": 0.9}
+    run_mod = _loader.load_file("samurai_run_worths_check", str(AI_DIR / "run.py"))
+    wares = {name: ware for ware, name in run_mod.works.ALL_NAMES.items()}
+    expected_ids = {wares["fruit"]: 12.8, wares["wood"]: 0.9}
+    assert run_mod.told(str(worths_path), "vanilla:8383664") == expected_ids
+    assert run_mod.told(str(worths_path), "vanilla:8376320") == expected_ids
 
 
 def test_fight_json_stats_match_facts_and_cached_loader():
@@ -514,3 +524,28 @@ def test_battle_fought_bounded_lru_and_escort_and_joint_hygiene(monkeypatch):
     assert h1.lords == {} and h2.lords == {}
     with pytest.raises(TypeError):
         h1.lords[1] = 0.5
+
+
+def test_building_table_honors_village_studio_env_var(tmp_path, monkeypatch):
+    """`ai.run.building_table()` must honor `SELFAWARE_VILLAGE_STUDIO_PATH` (CI layout `ci-deps/VillageStudio`)."""
+    fake_vs = tmp_path / "ci-deps" / "VillageStudio"
+    (fake_vs / "lib").mkdir(parents=True)
+    (fake_vs / "lib" / "gebaeude.json").write_text(
+        json.dumps(
+            {
+                "gebaeude": {
+                    "52": {"mapper": 52, "b": 5, "laufzeit": 3, "laufzeitName": "BT_STOCKPILE"}
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    run_mod = _loader.load_file("samurai_run_vs_env_check", str(AI_DIR / "run.py"))
+    # Point REPO to an isolated directory that has NO sibling ../VillageStudio
+    isolated_repo = tmp_path / "isolated_checkout"
+    isolated_repo.mkdir()
+    monkeypatch.setattr(run_mod, "REPO", str(isolated_repo))
+    monkeypatch.setenv("SELFAWARE_VILLAGE_STUDIO_PATH", str(fake_vs))
+    table = run_mod.building_table()
+    assert table["BT_STOCKPILE"]["mapper"] == 52
+    assert table["BT_STOCKPILE"]["b"] == 5

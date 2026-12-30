@@ -550,7 +550,10 @@ COMMAND_LOG = os.path.join(os.path.dirname(LOG), "SAI_samurai_befehle.txt")
 
 def building_table():
     """{code name: {"mapper", "b", "laufzeit", ...}} from VillageStudio's building table."""
-    path = os.path.join(os.path.dirname(REPO), "VillageStudio", "lib", "gebaeude.json")
+    vs_dir = os.environ.get("SELFAWARE_VILLAGE_STUDIO_PATH") or os.path.join(
+        os.path.dirname(REPO), "VillageStudio"
+    )
+    path = os.path.join(vs_dir, "lib", "gebaeude.json")
     with io.open(path, encoding="utf-8") as f:
         table = json.load(f)["gebaeude"]
     return {v["laufzeitName"]: v for v in table.values() if v.get("laufzeitName")}

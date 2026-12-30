@@ -592,8 +592,11 @@ def uses_of_the_tool(root):
     """(file, line, name) of every `shc.<name>` in code that imports the tool from selfaware.game.ucp."""
     found = []
     for path in sorted(root.rglob("*.py")):
+        source = path.read_text(encoding="utf-8", errors="replace")
+        if "selfaware.game.ucp" not in source or "shc" not in source:
+            continue
         try:
-            tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
+            tree = ast.parse(source)
         except SyntaxError:
             continue
         imports = any(

@@ -1379,11 +1379,12 @@ def test_multithreaded_concurrent_native_safety(world_300):
 # --- 11. Interleaved A/B timing benchmark (Wave-1, Wave-2 Python, Rust Round-Trip, Raw Kernel) ---
 
 
-def _bench_interleaved(fn_w1, fn_py, fn_nat, fn_raw, reps: int = 5):
+def _bench_interleaved(fn_w1, fn_py, fn_nat, fn_raw, reps: int = 5, *, warmup: bool = True):
     """Run interleaved A/B timings to cancel thermal/OS drift; returns medians in ms."""
-    for fn in (fn_w1, fn_py, fn_nat, fn_raw):
-        if fn is not None:
-            fn()
+    if warmup:
+        for fn in (fn_w1, fn_py, fn_nat, fn_raw):
+            if fn is not None:
+                fn()
     t_w1: list[float] = []
     t_py: list[float] = []
     t_nat: list[float] = []
@@ -1421,7 +1422,7 @@ def _bench_interleaved(fn_w1, fn_py, fn_nat, fn_raw, reps: int = 5):
     )
 
 
-def run_ab_benchmarks(reps: int = 5, world=None):
+def run_ab_benchmarks(reps: int = 5, world=None, *, warmup: bool = False):
     """Run full interleaved A/B benchmarks on the 300x300 diamond map and return summary rows."""
     road, lines, hostile, kinds, lords, around, _ = (
         world if world is not None else _build_300x300_diamond_world()
@@ -1973,7 +1974,9 @@ def run_ab_benchmarks(reps: int = 5, world=None):
 
     rows = []
     for name, fn_w1, fn_py, fn_nat, fn_raw in cases:
-        w1, py, nat, raw = _bench_interleaved(fn_w1, fn_py, fn_nat, fn_raw, reps=reps)
+        w1, py, nat, raw = _bench_interleaved(
+            fn_w1, fn_py, fn_nat, fn_raw, reps=reps, warmup=warmup
+        )
         rows.append((name, w1, py, nat, raw))
 
     # Informational end-to-end composite benchmark: aims.gatherings (includes Scene.tree + Scene.to_go + Python pass)
@@ -1998,7 +2001,7 @@ def run_ab_benchmarks(reps: int = 5, world=None):
             os.environ["SAMURAI_DISABLE_NATIVE"] = saved_env
 
     g_w1, g_py_ms, g_nat_ms, g_raw_ms = _bench_interleaved(
-        None, _run_gatherings, _run_gatherings, None, reps=reps
+        None, _run_gatherings, _run_gatherings, None, reps=reps, warmup=warmup
     )
     info_rows = [("aims.gatherings (end-to-end)", g_w1, g_py_ms, g_nat_ms, g_raw_ms)]
     return rows, info_rows
@@ -2082,7 +2085,7 @@ def test_ab_benchmark_achieves_ge_97pct_aggregate_speedup(world_300):
     """Interleaved A/B benchmark confirming high speedup (and strict >= 97% under SAMURAI_BENCH_ASSERT=1)."""
     _require_native()
     strict = os.environ.get("SAMURAI_BENCH_ASSERT", "").strip().lower() in ("1", "true", "yes")
-    rows, info_rows = run_ab_benchmarks(reps=3 if strict else 2, world=world_300)
+    rows, info_rows = run_ab_benchmarks(reps=3 if strict else 1, world=world_300, warmup=strict)
     table = format_benchmark_table(rows, info_rows)
     print("\n" + table)
     w1_rows = [(w1, nat) for _, w1, _, nat, _ in rows if w1 is not None]

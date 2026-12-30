@@ -293,7 +293,13 @@ def remove_junction_safe(path: Path) -> None:
     if not path.exists() and not _is_junction_or_symlink(path):
         return
     if _is_junction_or_symlink(path):
-        os.rmdir(path)
+        if sys.platform == "win32":
+            if path.is_dir():
+                os.rmdir(path)
+            else:
+                path.unlink()
+        else:
+            path.unlink()
     elif path.is_dir():
         shutil.rmtree(path)
     else:

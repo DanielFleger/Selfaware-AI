@@ -15,6 +15,7 @@ The allowed counts stand in tests/time_values_baseline.json. Lower them when the
 
 import ast
 import json
+import re
 import subprocess
 import sys
 from collections import Counter
@@ -25,6 +26,11 @@ BASELINE = Path(__file__).resolve().with_name("time_values_baseline.json")
 PAUSE_NAMES = {"sleep"}
 CHANNEL_NAMES = {"senden", "sende", "lesen", "befehl", "warte_ansicht"}
 CLOCK_NAMES = {"time", "monotonic", "perf_counter"}
+_CANDIDATE_CALL_RE = re.compile(
+    r"\b(?:"
+    + "|".join(sorted(PAUSE_NAMES | CHANNEL_NAMES | CLOCK_NAMES))
+    + r")\b(?:\s|#[^\n]*\n)*\("
+)
 
 
 def area(path):
@@ -49,6 +55,8 @@ def is_clock_call(node):
 
 def bare_values(source):
     """(line, kind) of every bare time value in one file's code."""
+    if not _CANDIDATE_CALL_RE.search(source):
+        return []
     found = []
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Call):

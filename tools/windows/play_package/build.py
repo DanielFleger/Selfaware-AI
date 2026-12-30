@@ -94,7 +94,10 @@ def contents(game):
                 files["Selfaware-AI/" + rel_dll] = file.read()
     # her program tells an own checkout of the project by these two files (selfaware/workspace.py)
     assert {"Selfaware-AI/" + name for name in SINGLE} <= set(files)
-    table = read(os.path.dirname(REPO), "VillageStudio", "lib", "gebaeude.json")
+    vs_dir = os.environ.get("SELFAWARE_VILLAGE_STUDIO_PATH") or os.path.join(
+        os.path.dirname(REPO), "VillageStudio"
+    )
+    table = read(vs_dir, "lib", "gebaeude.json")
     files["VillageStudio/lib/gebaeude.json"] = table.encode("utf-8")
     repo_bridge = os.path.join(REPO, "bridge", "villagestudio")
     init_src = (
