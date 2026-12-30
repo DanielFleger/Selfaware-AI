@@ -1,0 +1,584 @@
+"""Isolated parallel UCP 3.0.8 worker provisioner using hardlinks & NTFS junctions.
+
+Provisions `N` isolated worker directories from a single read-only Stronghold
+Crusader + UCP 3.0.8 installation so UCP3's `Core::setProcessDirectory` (which
+sets the working directory to the EXE's own folder) keeps every worker 100%
+isolated in its own directory:
+- Hardlinks (copy fallback if cross-volume) root `*.exe` & `*.dll` binaries
+  (`Stronghold Crusader.exe`, `binkw32.dll`, `mss32.dll`, `d3d*.dll`, etc.)
+  into each `worker_dir` (~0 extra bytes on NTFS) so `exe_path` lives inside
+  `worker_dir` rather than `base_install`.
+- Links read-only asset folders (`gm`, `gfx`, `fx`, `binks`, `maps`, `aiv`, `aic`)
+  via NTFS directory junctions (`mklink /J` on Windows; symlink fallback off Windows)
+  without ever junctioning `ucp/`.
+- Creates a private `worker_dir/ucp/` tree (junctioning read-only `ucp/modules/`
+  and `ucp/plugins/`, hardlinking `ucp/code.zip`, and creating private
+  `ucp/villagestudio/`, `ucp/logs/`, `ucp/cache/`, `ucp/selfaware/`, plus private
+  `worker_dir/ucp/ucp-config.yml`).
+- Seeds a complete private `ucp-config.yml` from full UCP 3.0.8 defaults (never a
+  minimal stub), locking `startResources.noAdvantage` symmetric gold and
+  `ausgleich == 3` (`noAdvantage`) and `freeze_learning: true`.
+- Produces launch argv pointing to `worker_dir / "Stronghold Crusader.exe"` with
+  `--ucp-allow-multiple-instances` and `--ucp-game-data-path <worker_userdata>`,
+  adding `--ucp-no-security` ONLY when `allow_unsigned_modules=True` is explicitly
+  requested (NEVER launches live game processes!).
+"""
+
+from __future__ import annotations
+
+import copy
+import os
+import shutil
+import stat
+import subprocess
+import sys
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from tools.league.verify_install import FAIR_AUSGLEICH_VALUE
+from tools.ucp_series.yaml_codec import dump_yaml, parse_yaml
+
+PRIVATE_ROOT_DIRS: frozenset[str] = frozenset(
+    {"ucp", "userdata", "logs", "saves", "screenshots", "cache", "temp"}
+)
+PRIVATE_ROOT_FILE_NAMES: frozenset[str] = frozenset(
+    {"ucp-config.yml", "ucp3.log", "ucp3-error-log.log"}
+)
+PRIVATE_ROOT_FILE_SUFFIXES: frozenset[str] = frozenset({".log", ".dmp", ".tmp", ".bak"})
+PRIVATE_UCP_SUBDIRS: tuple[str, ...] = ("logs", "cache", "selfaware", "villagestudio")
+PRIVATE_UCP_EXCLUDED_DIRS: frozenset[str] = frozenset(
+    {".cache", "logs", "cache", "selfaware", "villagestudio", "temp"}
+)
+PRIVATE_UCP_EXCLUDED_FILES: frozenset[str] = frozenset(
+    {
+        "ucp-config.yml",
+        "ucp3.log",
+        "ucp3-error-log.log",
+        ".ucp-aob-cache",
+        ".ucp-final-config-cache",
+    }
+)
+# Retained for backward-compatible imports
+ROOT_BINARY_EXTENSIONS: frozenset[str] = frozenset({".exe", ".dll"})
+READONLY_ASSET_DIRS: tuple[str, ...] = (
+    "gm",
+    "gfx",
+    "fx",
+    "binks",
+    "maps",
+    "mapsExtreme",
+    "aiv",
+    "aic",
+    "help",
+    "manual",
+    "soundtrack",
+    "support",
+)
+READONLY_UCP_SUBDIRS: tuple[str, ...] = ("modules", "plugins", "resources")
+READONLY_UCP_FILES: tuple[str, ...] = (
+    "code.zip",
+    "extension-store.yml",
+    "extension-store.yml.sig",
+    "ucp-version.yml",
+)
+
+
+@dataclass(frozen=True)
+class WorkerLayout:
+    worker_id: str
+    worker_dir: Path
+    exe_path: Path
+    ucp_dir: Path
+    userdata_dir: Path
+    config_path: Path
+    junctions: tuple[tuple[Path, Path], ...]
+    launch_args: tuple[str, ...]
+    linked_files: tuple[tuple[Path, Path], ...] = ()
+    villagestudio_dir: Path | None = None
+
+
+WorkerConfig = WorkerLayout
+
+
+def complete_ucp3_defaults(
+    *,
+    balance_mode: str = "vanilla",
+    start_gold: int = 3000,
+    freeze_learning: bool = True,
+) -> dict[str, Any]:
+    """Build a complete UCP 3.0.8 `ucp-config.yml` structure with fair symmetric defaults."""
+    gold_brackets = {
+        bracket: {
+            "human": {"contents": {"value": int(start_gold)}},
+            "computer": {"contents": {"value": int(start_gold)}},
+        }
+        for bracket in (
+            "majorHumanAdvantage",
+            "minorHumanAdvantage",
+            "noAdvantage",
+            "minorComputerAdvantage",
+            "majorComputerAdvantage",
+        )
+    }
+    load_order: list[dict[str, str]] = [
+        {"extension": "luajit", "version": "1.0.0"},
+        {"extension": "cffi", "version": "1.0.1"},
+        {"extension": "ui", "version": "1.0.1"},
+        {"extension": "map-extensions", "version": "1.2.3"},
+        {"extension": "textResourceModifier", "version": "0.3.2"},
+        {"extension": "files", "version": "1.5.1"},
+        {"extension": "gmResourceModifier", "version": "0.3.2"},
+        {"extension": "timeprovider", "version": "0.1.0"},
+        {"extension": "winProcHandler", "version": "1.0.0"},
+        {"extension": "graphicsApiReplacer", "version": "1.3.1"},
+        {"extension": "startResources", "version": "1.0.3"},
+        {"extension": "aicloader", "version": "1.1.11"},
+        {"extension": "ucp2-legacy", "version": "2.15.5"},
+        {"extension": "aivloader", "version": "1.1.1"},
+        {"extension": "aiSwapper", "version": "1.5.0"},
+        {"extension": "selfaware-engine", "version": "1.0.0"},
+        {"extension": "Selfaware-AI-Core", "version": "1.0.0"},
+    ]
+    modules: dict[str, Any] = {
+        "luajit": {
+            "config": {
+                "debugging": {
+                    "lowLevelExceptions": {"enabled": {"contents": {"value": False}}},
+                    "jit": {"disabled": {"contents": {"value": False}}},
+                    "trace": {"enabled": {"contents": {"value": False}}},
+                }
+            }
+        },
+        "cffi": {
+            "config": {
+                "debugging": {
+                    "logGC": {"contents": {"value": False}},
+                    "tryExceptGC": {"contents": {"value": True}},
+                }
+            }
+        },
+        "timeprovider": {
+            "config": {
+                "limiterType": {"contents": {"value": "maxActionsPerLoop"}},
+                "maxNumberOfActionsPerLoop": {"contents": {"value": 16}},
+                "minFramesPerSecond": {"contents": {"value": 20}},
+            }
+        },
+        "graphicsApiReplacer": {
+            "config": {
+                "window": {
+                    "type": {"contents": {"value": "window"}},
+                    "width": {"contents": {"value": 1280}},
+                    "height": {"contents": {"value": 720}},
+                    "continueOutOfFocus": {"contents": {"value": "continue"}},
+                    "minimizeOnLostFocus": {"contents": {"value": False}},
+                },
+                "graphic": {
+                    "api": {"contents": {"value": "DirectX"}},
+                    "vsync": {"contents": {"value": False}},
+                },
+                "control": {"clipCursor": {"contents": {"value": False}}},
+            }
+        },
+        "startResources": {
+            "config": {
+                "startGold": {
+                    "normal": copy.deepcopy(gold_brackets),
+                    "crusader": copy.deepcopy(gold_brackets),
+                    "deathmatch": copy.deepcopy(gold_brackets),
+                }
+            }
+        },
+        "aivloader": {
+            "config": {"fair_castle_choice": {"contents": {"value": True}}},
+        },
+        "selfaware-engine": {
+            "config": {
+                "fairness": {"profile": {"contents": {"value": "fair_vs_shc_ai"}}},
+                "telemetry": {"enabled": {"contents": {"value": True}}},
+            }
+        },
+    }
+    plugins: dict[str, Any] = {"Selfaware-AI-Core": {"config": {}}}
+
+    if balance_mode.lower() == "ascension":
+        modules["rebalancer"] = {
+            "config": {
+                "balance_config_file_selector": {
+                    "contents": {
+                        "value": "ucp/plugins/Ascension-AI-Balance-*/resources/balance/ascension_ai.json"
+                    }
+                }
+            }
+        }
+        plugins["Ascension-AI-Balance"] = {"config": {}}
+        load_order.extend(
+            [
+                {"extension": "rebalancer", "version": "1.1.9"},
+                {"extension": "Ascension-AI-Balance", "version": "1.2.0"},
+            ]
+        )
+
+    section_body = {
+        "league": {
+            "ausgleich": FAIR_AUSGLEICH_VALUE,
+            "freeze_learning": bool(freeze_learning),
+            "balance_mode": balance_mode.lower(),
+        },
+        "modules": modules,
+        "plugins": plugins,
+        "load-order": load_order,
+    }
+    return {
+        "meta": {"version": "1.0.0"},
+        "active": True,
+        "config-sparse": copy.deepcopy(section_body),
+        "config-full": copy.deepcopy(section_body),
+    }
+
+
+def link_readonly_file(link_path: Path, target_path: Path, *, dry_run: bool = False) -> None:
+    """Link a read-only file (`ucp/code.zip`) without duplicating bytes (hardlink -> copy fallback)."""
+    if dry_run:
+        return
+    if link_path.exists() or link_path.is_symlink():
+        link_path.unlink()
+    link_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.link(target_path, link_path)
+    except OSError:
+        shutil.copy2(target_path, link_path)
+
+
+def create_directory_junction(link_path: Path, target_path: Path, *, dry_run: bool = False) -> None:
+    """Create a directory junction (`mklink /J` on Windows, symlink elsewhere)."""
+    if dry_run:
+        return
+    if link_path.exists() or link_path.is_symlink():
+        remove_junction_safe(link_path)
+    link_path.parent.mkdir(parents=True, exist_ok=True)
+    if sys.platform == "win32":
+        proc = subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link_path), str(target_path)],
+            capture_output=True,
+            text=True,
+            errors="replace",
+        )
+        if proc.returncode != 0:
+            raise OSError(
+                f"Failed creating NTFS junction {link_path} -> {target_path}: "
+                f"{proc.stderr.strip() or proc.stdout.strip()}"
+            )
+    else:
+        os.symlink(target_path, link_path, target_is_directory=True)
+
+
+def _is_junction_or_symlink(path: Path) -> bool:
+    if path.is_symlink():
+        return True
+    if sys.platform == "win32":
+        try:
+            st = os.lstat(path)
+            reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400)
+            return bool(getattr(st, "st_file_attributes", 0) & reparse_flag)
+        except OSError:
+            return False
+    return False
+
+
+def remove_junction_safe(path: Path) -> None:
+    """Remove a directory junction or symlink WITHOUT deleting contents of its target."""
+    if not path.exists() and not _is_junction_or_symlink(path):
+        return
+    if _is_junction_or_symlink(path):
+        os.rmdir(path)
+    elif path.is_dir():
+        shutil.rmtree(path)
+    else:
+        path.unlink()
+
+
+def build_launch_args(
+    exe_path: Path,
+    userdata_dir: Path,
+    config_path: Path | None = None,
+    *,
+    allow_unsigned_modules: bool = False,
+    extra_args: Sequence[str] = (),
+) -> tuple[str, ...]:
+    """Build UCP 3.0.8 multi-instance launch arguments (does NOT spawn any process).
+
+    Unsigned local development modules (such as `selfaware-engine`) require
+    `--ucp-no-security` under UCP 3.0.8. This flag is NEVER added silently; callers
+    must explicitly opt in via `allow_unsigned_modules=True`.
+    """
+    args: list[str] = [
+        str(exe_path),
+        "--ucp-allow-multiple-instances",
+        "--ucp-game-data-path",
+        str(userdata_dir),
+    ]
+    if config_path is not None:
+        args.extend(["--ucp-config-file", str(config_path)])
+    if allow_unsigned_modules:
+        args.append("--ucp-no-security")
+    args.extend(extra_args)
+    return tuple(args)
+
+
+def _load_or_build_base_config(
+    *,
+    ucp_defaults_config: Path | str | None,
+    balance_mode: str,
+    start_gold: int,
+    freeze_learning: bool,
+) -> dict[str, Any]:
+    if ucp_defaults_config is not None:
+        raw_cfg = parse_yaml(Path(ucp_defaults_config).read_text(encoding="utf-8"))
+        if not isinstance(raw_cfg, Mapping):
+            raise ValueError("ucp_defaults_config must parse to a YAML mapping")
+        base_cfg: dict[str, Any] = copy.deepcopy(dict(raw_cfg))
+        # Preserve BOTH config-sparse AND config-full so UCP 3.0.8 main.lua boots cleanly!
+        if "config-sparse" not in base_cfg and "config-full" in base_cfg:
+            base_cfg["config-sparse"] = copy.deepcopy(base_cfg["config-full"])
+        if "config-full" not in base_cfg and "config-sparse" in base_cfg:
+            base_cfg["config-full"] = copy.deepcopy(base_cfg["config-sparse"])
+        for sec_key in ("config-sparse", "config-full"):
+            sec = base_cfg.setdefault(sec_key, {})
+            league_sec = sec.setdefault("league", {})
+            league_sec["ausgleich"] = FAIR_AUSGLEICH_VALUE
+            league_sec["freeze_learning"] = bool(freeze_learning)
+            league_sec["balance_mode"] = balance_mode.lower()
+        return base_cfg
+    return complete_ucp3_defaults(
+        balance_mode=balance_mode,
+        start_gold=start_gold,
+        freeze_learning=freeze_learning,
+    )
+
+
+def provision_worker(
+    base_install: Path | str,
+    worker_dir: Path | str,
+    *,
+    worker_id: str | None = None,
+    ucp_defaults_config: Path | str | None = None,
+    base_cfg: Mapping[str, Any] | None = None,
+    balance_mode: str = "vanilla",
+    start_gold: int = 3000,
+    freeze_learning: bool = True,
+    exe_name: str = "Stronghold Crusader.exe",
+    allow_unsigned_modules: bool = False,
+    dry_run: bool = False,
+) -> WorkerLayout:
+    """Provision ONE fully isolated UCP 3.0.8 worker directory under `worker_dir`.
+
+    Hardlinks (copy fallback) root `*.exe` and `*.dll` files from `base_install` into
+    `worker_dir` so UCP3's `Core::setProcessDirectory` anchors to `worker_dir` instead
+    of `base_install`. Read-only asset folders and `ucp/modules` + `ucp/plugins` are
+    NTFS-junctioned while `worker_dir/ucp/`, `worker_dir/ucp/ucp-config.yml`, and
+    `worker_dir/ucp/villagestudio/` remain completely private to this worker.
+    """
+    base = Path(base_install).resolve()
+    w_dir = Path(worker_dir).resolve()
+    wid = worker_id or w_dir.name
+    ucp_dir = w_dir / "ucp"
+    userdata_dir = w_dir / "userdata"
+    villagestudio_dir = ucp_dir / "villagestudio"
+    ucp_cfg_path = ucp_dir / "ucp-config.yml"
+    root_cfg_path = w_dir / "ucp-config.yml"
+    junctions: list[tuple[Path, Path]] = []
+    linked_files: list[tuple[Path, Path]] = []
+
+    resolved_base_cfg = (
+        copy.deepcopy(dict(base_cfg))
+        if base_cfg is not None
+        else _load_or_build_base_config(
+            ucp_defaults_config=ucp_defaults_config,
+            balance_mode=balance_mode,
+            start_gold=start_gold,
+            freeze_learning=freeze_learning,
+        )
+    )
+
+    if not dry_run:
+        w_dir.mkdir(parents=True, exist_ok=True)
+        ucp_dir.mkdir(parents=True, exist_ok=True)
+        userdata_dir.mkdir(parents=True, exist_ok=True)
+        for sub in PRIVATE_UCP_SUBDIRS:
+            (ucp_dir / sub).mkdir(parents=True, exist_ok=True)
+
+    # Hardlink (copy fallback) ALL static root files from base_install into worker_dir
+    # (Stronghold Crusader.exe, DLLs, cr.tex, faces.bmp, *.ani, *.cur, configpath.txt, etc.)
+    # while skipping mutable per-worker config/log/dump files.
+    if base.is_dir():
+        for item in sorted(base.iterdir(), key=lambda p: p.name.lower()):
+            low = item.name.lower()
+            if item.is_file():
+                if (
+                    low in PRIVATE_ROOT_FILE_NAMES
+                    or low.startswith("ucp-config.")
+                    or item.suffix.lower() in PRIVATE_ROOT_FILE_SUFFIXES
+                ):
+                    continue
+                dest = w_dir / item.name
+                link_readonly_file(dest, item, dry_run=dry_run)
+                linked_files.append((dest, item))
+            elif item.is_dir():
+                if low in PRIVATE_ROOT_DIRS:
+                    continue
+                link = w_dir / item.name
+                create_directory_junction(link, item, dry_run=dry_run)
+                junctions.append((link, item))
+
+    # Inside private worker_dir/ucp/: junction static subdirs (modules, plugins, resources)
+    # and hardlink static UCP metadata/archives (code.zip, extension-store.yml, .sig, ucp-version.yml)
+    # while keeping caches (.cache, .ucp-aob-cache, .ucp-final-config-cache), logs, config, and
+    # villagestudio/ 100% private per worker!
+    base_ucp = base / "ucp"
+    if base_ucp.is_dir():
+        for item in sorted(base_ucp.iterdir(), key=lambda p: p.name.lower()):
+            low = item.name.lower()
+            if item.is_dir():
+                if low in PRIVATE_UCP_EXCLUDED_DIRS:
+                    continue
+                link = ucp_dir / item.name
+                create_directory_junction(link, item, dry_run=dry_run)
+                junctions.append((link, item))
+            elif item.is_file():
+                if (
+                    low in PRIVATE_UCP_EXCLUDED_FILES
+                    or low.startswith("ucp-config.")
+                    or item.suffix.lower() in PRIVATE_ROOT_FILE_SUFFIXES
+                ):
+                    continue
+                link_file = ucp_dir / item.name
+                link_readonly_file(link_file, item, dry_run=dry_run)
+                linked_files.append((link_file, item))
+
+    # Link read-only bridge Lua scripts (if present) into private worker_dir/ucp/villagestudio/
+    base_vs = base / "ucp" / "villagestudio"
+    if base_vs.is_dir():
+        for lua_file in sorted(base_vs.glob("*.lua"), key=lambda p: p.name.lower()):
+            if lua_file.is_file():
+                dest_lua = villagestudio_dir / lua_file.name
+                link_readonly_file(dest_lua, lua_file, dry_run=dry_run)
+                linked_files.append((dest_lua, lua_file))
+
+    # Write private ucp-config.yml inside worker_dir/ucp/ (and worker_dir/ for default UCP3 lookup)
+    if not dry_run:
+        worker_cfg = copy.deepcopy(resolved_base_cfg)
+        for sec_key in ("config-sparse", "config-full"):
+            worker_cfg.setdefault(sec_key, {}).setdefault("league", {})["worker_id"] = wid
+        dumped_cfg = dump_yaml(worker_cfg)
+        ucp_cfg_path.write_text(dumped_cfg, encoding="utf-8", newline="\n")
+        root_cfg_path.write_text(dumped_cfg, encoding="utf-8", newline="\n")
+
+    exe_path = w_dir / exe_name
+    launch_args = build_launch_args(
+        exe_path,
+        userdata_dir,
+        ucp_cfg_path,
+        allow_unsigned_modules=allow_unsigned_modules,
+    )
+    return WorkerLayout(
+        worker_id=wid,
+        worker_dir=w_dir,
+        exe_path=exe_path,
+        ucp_dir=ucp_dir,
+        userdata_dir=userdata_dir,
+        config_path=ucp_cfg_path,
+        junctions=tuple(junctions),
+        launch_args=launch_args,
+        linked_files=tuple(linked_files),
+        villagestudio_dir=villagestudio_dir,
+    )
+
+
+def provision_workers(
+    base_install: Path | str,
+    workers_root: Path | str,
+    count: int,
+    *,
+    ucp_defaults_config: Path | str | None = None,
+    balance_mode: str = "vanilla",
+    start_gold: int = 3000,
+    freeze_learning: bool = True,
+    exe_name: str = "Stronghold Crusader.exe",
+    allow_unsigned_modules: bool = False,
+    dry_run: bool = False,
+) -> list[WorkerLayout]:
+    """Provision `count` isolated UCP 3.0.8 worker folders under `workers_root`."""
+    if count < 1:
+        raise ValueError(f"count must be >= 1, got {count}")
+
+    base = Path(base_install).resolve()
+    root = Path(workers_root).resolve()
+    base_cfg = _load_or_build_base_config(
+        ucp_defaults_config=ucp_defaults_config,
+        balance_mode=balance_mode,
+        start_gold=start_gold,
+        freeze_learning=freeze_learning,
+    )
+
+    layouts: list[WorkerLayout] = []
+    for idx in range(count):
+        worker_id = f"worker_{idx:02d}"
+        layouts.append(
+            provision_worker(
+                base,
+                root / worker_id,
+                worker_id=worker_id,
+                base_cfg=base_cfg,
+                balance_mode=balance_mode,
+                start_gold=start_gold,
+                freeze_learning=freeze_learning,
+                exe_name=exe_name,
+                allow_unsigned_modules=allow_unsigned_modules,
+                dry_run=dry_run,
+            )
+        )
+    return layouts
+
+
+def _strip_nested_junctions(root: Path) -> None:
+    """Walk `root` top-down and remove any junctions/symlinks without descending into targets."""
+    if not root.exists():
+        return
+    stack = [root]
+    while stack:
+        cur = stack.pop()
+        try:
+            entries = list(cur.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            if _is_junction_or_symlink(entry):
+                remove_junction_safe(entry)
+            elif entry.is_dir():
+                stack.append(entry)
+
+
+def teardown_worker(worker: WorkerLayout | Path | str) -> None:
+    """Safely remove one worker directory, hardlinks, and junctions without touching `base_install`."""
+    if isinstance(worker, WorkerLayout):
+        for link_file, _ in worker.linked_files:
+            if link_file.exists() or link_file.is_symlink():
+                link_file.unlink()
+        for link_path, _ in worker.junctions:
+            remove_junction_safe(link_path)
+        w_dir = worker.worker_dir
+    else:
+        w_dir = Path(worker)
+
+    if w_dir.exists():
+        _strip_nested_junctions(w_dir)
+        shutil.rmtree(w_dir)
+
+
+def teardown_workers(layouts: Sequence[WorkerLayout]) -> None:
+    """Safely remove worker directories, file links, and junctions without touching base assets."""
+    for layout in layouts:
+        teardown_worker(layout)

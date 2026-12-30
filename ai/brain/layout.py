@@ -82,7 +82,8 @@ YOUNG, RIPE = (
 )  # source: shc-lexicon tactics_rules.json seasoning - an apple tree runs through the stages 0 to 5 in a circle (500,
 # 300, 200, 1000, 40 and 40 tree updates); apples are picked in stage 3 only
 FARMLAND = 25  # source: measured 24.12.2026 (team probe 5, place 2 at tick 3000): her nine farms stood 4 to 20 tiles from her granary; tiles around a granary that are kept for farms
-KILLING_PIT = 67  # source: docs/FAIRNESS.md F12 / OpenSHC BT_KILLING_PIT: enemy pits are hidden until triggered
+KILLING_PIT = _FACTS.KILLING_PIT  # 67, source: docs/FAIRNESS.md F12 / OpenSHC BT_KILLING_PIT: enemy pits are hidden until triggered
+PITCH_DITCH = _FACTS.PITCH_DITCH  # 68, source: docs/FAIRNESS.md F12 / OpenSHC BT_PITCHDITCH: enemy pitch is hidden until triggered
 
 
 def distance(a, b):

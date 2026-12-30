@@ -1,0 +1,17 @@
+{
+  "startTroops": {
+    "normal": {
+      "ArabArcher": 6,
+      "ArabSwordsman": 6
+    },
+    "crusader": {
+      "ArabArcher": 30,
+      "ArabSwordsman": 20,
+      "HorseArcher": 10
+    },
+    "deathmatch": {
+      "ArabArcher": 6,
+      "ArabSwordsman": 6
+    }
+  }
+}

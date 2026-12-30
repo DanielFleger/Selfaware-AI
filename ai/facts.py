@@ -99,6 +99,8 @@ APPLE_FARM_TYPE = 32
 KEEPS = (40, 41, 42)
 GATES = (45, 46)
 BRIDGE_TYPE = 49
+KILLING_PIT = 67
+PITCH_DITCH = 68
 TOWERS = (74, 75, 76, 77, 78)
 
 # --- Explicit Ware Indexing ---

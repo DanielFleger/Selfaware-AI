@@ -376,6 +376,7 @@ PRIOR = os.path.join(
     HERE, "catalog", "worths.json"
 )  # what she is told before she has month ends of her own
 SELECTION = os.path.join(HERE, "samurai", "ai.json")  # her selection: whether she makes crossbows
+ENGINE_CONFIG_NAME = "selfaware_engine_config.json"
 WARES = {
     works.FRUIT: ("Äpfel", "Äpfeln"),
     works.WOOD: ("Holz", "Holz"),
@@ -701,6 +702,7 @@ class Player:
         rules=None,
         probe_rules=False,
         yield_memory_path=None,
+        engine_config=None,
     ):
         self.aside = frozenset(aside)  # places that are nobody to her, whoever sits there (--aside)
         self.frozen = bool(frozen)
@@ -744,6 +746,35 @@ class Player:
         )
         # what she is told a worker of each chain brings before she has a month end of her own: ware -> gold
         self.told_worth = dict(known or {})
+        self.engine_config = engine_config
+        self.fairness_gate = None
+        self.wits_cadence_scale = 1.0
+        if engine_config is not None and getattr(engine_config, "enabled", False):
+            self.fairness_profile = engine_config.fairness_profile or "fair_vs_shc_ai"
+            self.wits_tier = engine_config.wits_tier or "standard"
+            self.telemetry_enabled = bool(engine_config.telemetry_enabled)
+            self.balance_auto_probe = bool(engine_config.balance_auto_probe)
+            if not self.telemetry_enabled:
+                snapshot_ticks = None
+            elif snapshot_ticks is None and engine_config.snapshot_interval_ticks is not None:
+                snapshot_ticks = engine_config.snapshot_interval_ticks
+            try:
+                from ai.observe.seat_view import FairnessGate
+
+                self.fairness_gate = FairnessGate(profile=self.fairness_profile)
+            except Exception:
+                self.fairness_gate = None
+            self.wits_cadence_scale = {
+                "novice": 2.0,
+                "standard": 1.0,
+                "veteran": 0.75,
+                "grandmaster": 0.5,
+            }.get(self.wits_tier, 1.0)
+        else:
+            self.fairness_profile = "samurai_daniel_legacy"
+            self.wits_tier = "standard"
+            self.telemetry_enabled = True
+            self.balance_auto_probe = True
         self.snapshot_ticks = snapshot_ticks
         self.release = release or (lambda: None)
         self.lock = lock or (lambda tick, units, place: None)
@@ -1154,8 +1185,128 @@ class Player:
         if self.journal is not None:
             self.journal.close()
 
+    def enforce_fairness_view(self, view):
+        """Enforce active `engine_config.fairness_profile` directly on live `eye.json` views:
+        strips hidden enemy killing pits (67) / pitch ditches (68) and private enemy economy fields,
+        and warns once if `fair_human_strict` requests camera-frustum fog not exposed by `eye.json`."""
+        gate = getattr(self, "fairness_gate", None)
+        if gate is None or not isinstance(view, dict):
+            return view
+        profile = getattr(self, "fairness_profile", "")
+        if profile == "fair_human_strict":
+            self.once(
+                "Fairness profile 'fair_human_strict': trap & private-economy filtering enforced; "
+                "camera-frustum fog requires L0 SeatView camera coordinates (not emitted by eye.json)."
+            )
+        if profile == "godmode_dev":
+            return view
+        own_slot = self.slot if self.slot is not None else self.fixed_slot
+        if own_slot is None:
+            return view
+        friendly_slots = {own_slot, *(getattr(self, "_allies", ()) or ())}
+        filtered = dict(view)
+        raw_buildings = view.get("buildings")
+        if isinstance(raw_buildings, dict):
+            hidden_ids = {67, 68}
+            clean_b = {}
+            for key, count in raw_buildings.items():
+                parts = str(key).split(":")
+                if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+                    owner_slot, btype = int(parts[0]), int(parts[1])
+                    if owner_slot not in friendly_slots and btype in hidden_ids:
+                        continue
+                clean_b[key] = count
+            filtered["buildings"] = clean_b
+        raw_players = view.get("players")
+        if isinstance(raw_players, list):
+            private_keys = {
+                "gold",
+                "goods",
+                "tax",
+                "tax_level",
+                "rations",
+                "fear",
+                "fear_level",
+                "popularity",
+                "pop_ale",
+                "pop_religion",
+                "pop_fear",
+                "pop_tax",
+                "pop_food",
+                "pop_crowding",
+                "pop_fair",
+                "peasant_clock",
+                "at_fire",
+                "weeks_without_food",
+            }
+            clean_p = []
+            for p in raw_players:
+                if isinstance(p, dict) and p.get("slot") != own_slot:
+                    clean_p.append({k: v for k, v in p.items() if k not in private_keys})
+                else:
+                    clean_p.append(p)
+            filtered["players"] = clean_p
+        return filtered
+
+    def enforce_fairness_buildings(self, buildings):
+        """Filter hidden enemy traps (killing pits 67 / pitch ditches 68) from `seen['buildings']`.
+
+        Handles the live bridge table shape `{"columns": [...], "rows": [...]}` returned by
+        `Player.lists()` (without mutating the input or `MatchCache`) as well as list-of-dicts.
+        """
+        gate = getattr(self, "fairness_gate", None)
+        if gate is None or getattr(self, "fairness_profile", "") == "godmode_dev":
+            return buildings
+        own_slot = self.slot if self.slot is not None else self.fixed_slot
+        if own_slot is None:
+            return buildings
+        friendly_slots = {own_slot, *(getattr(self, "_allies", ()) or ())}
+        hidden_ids = {67, 68}
+        if isinstance(buildings, dict) and "columns" in buildings and "rows" in buildings:
+            columns = list(buildings["columns"])
+            owner_idx = (
+                columns.index("owner")
+                if "owner" in columns
+                else (columns.index("besitzer") if "besitzer" in columns else None)
+            )
+            type_idx = (
+                columns.index("type")
+                if "type" in columns
+                else (columns.index("typ") if "typ" in columns else None)
+            )
+            if owner_idx is None or type_idx is None:
+                return buildings
+            rows = [
+                row
+                for row in buildings["rows"]
+                if not (row[owner_idx] not in friendly_slots and row[type_idx] in hidden_ids)
+            ]
+            return {"columns": columns, "rows": rows}
+        if isinstance(buildings, list):
+            return [
+                b
+                for b in buildings
+                if not (
+                    isinstance(b, dict)
+                    and b.get("owner") not in friendly_slots
+                    and b.get("type") in hidden_ids
+                )
+            ]
+        return buildings
+
+    def enforce_fairness_seen(self, seen):
+        """Return a shallow copy of `seen` with hidden enemy traps stripped from `seen['buildings']`
+        without mutating `seen` or any shared `MatchCache` table."""
+        if not seen or not isinstance(seen, dict) or "buildings" not in seen:
+            return seen
+        filtered_buildings = self.enforce_fairness_buildings(seen["buildings"])
+        if filtered_buildings is seen["buildings"]:
+            return seen
+        return {**seen, "buildings": filtered_buildings}
+
     def step(self, view):
         """One view of the eye. A command that went in without her stamp stops her, whichever answer told of it."""
+        view = self.enforce_fairness_view(view)
         try:
             return self.take(view)
         except hands.NotStamped:
@@ -1220,6 +1371,7 @@ class Player:
             with self.part("lists"):
                 seen, trouble = self.look(view)
                 self.snapshot(seen)
+                seen = self.enforce_fairness_seen(seen)
             built = self.play(view, seen)
         finally:
             self.slow(view["tick"], self.clock() - began - self.glanced)
@@ -2008,6 +2160,7 @@ class Player:
         """Her fighters once more, while she or another place of hers is at work on a castle. `view` is what the eye shows by
         now. Only in the match she plays and only when GLANCE ticks have passed since they were led last: a load, the end of
         the match, her keep lost - all that is for her next look (take)."""
+        view = self.enforce_fairness_view(view)
         if not self.due(view):
             return
         self._press_epoch = getattr(self.press, "epoch", None)
@@ -2017,6 +2170,7 @@ class Player:
             return
         self.last = view
         self.snapshot(seen)
+        seen = self.enforce_fairness_seen(seen)
         picture = self.sight(view, seen)
         self.lead(view, picture)
         if not self.mustering and picture["buildings"].get(army.POST_TYPE):
@@ -2027,9 +2181,10 @@ class Player:
     def due(self, view):
         """True when her fighters are to be looked at again in the match this view shows."""
         last = self.last
+        min_gap = max(1, int(round(GLANCE * getattr(self, "wits_cadence_scale", 1.0))))
         return bool(
             self.led is not None
-            and view["tick"] - self.led >= GLANCE
+            and view["tick"] - self.led >= min_gap
             and view.get("view") == MATCH_VIEW
             and (view.get("seed"), view.get("map")) == (last.get("seed"), last.get("map"))
             and not (self.outside or self.load_seen(view))
@@ -2064,7 +2219,7 @@ class Player:
             self.lock(tick, visible, self.slot)
             self.see_fall(picture, visible)
         if seen and picture["home"] is not None:
-            listed = seen["buildings"]
+            listed = self.enforce_fairness_buildings(seen["buildings"])
             standing = [enemy for enemy in picture["enemies"] if enemy in picture["keeps"]]
             picture["houses"] = raid.houses(listed, standing)
             mine = layout.tiles_of(listed, self.slot)
@@ -2318,6 +2473,7 @@ class Player:
         self.hut_numbers, self.shop_sites, self.far_doors, self.wood_at = {}, set(), set(), []
         self.to_clear = None
         if seen:
+            seen = self.enforce_fairness_seen(seen)
             self.castle_seen(seen["buildings"], prev_built=prev_built, prev_known=prev_known)
             self.losses(tick, seen["buildings"])
         else:
@@ -2388,7 +2544,13 @@ class Player:
                     else self._load_epoch
                 )
             self.roads.look(
-                tick, seen["buildings"], self.foes, ask, seen.get("flames"), gone, **look_extra
+                tick,
+                self.enforce_fairness_buildings(seen["buildings"]),
+                self.foes,
+                ask,
+                seen.get("flames"),
+                gone,
+                **look_extra,
             )
             if self.roads.map is not None:
                 again_tick = _accepts_kwarg(self.roads.again, "tick")
@@ -2563,6 +2725,7 @@ class Player:
         list renews all of it, the second look of a view too (look_again): with her stockpile alone renewed there she
         ordered onto the ground of what had just come to stand (rehearsals of 26.12.2026). The places the game has named
         are older than the list and forgotten unless nothing changed since stock_up() checked them."""
+        listed = self.enforce_fairness_buildings(listed)
         new_built = layout.footprints(listed, self.sizes, me=self.slot, allies=self._allies)
         if prev_built is not None and prev_known and new_built == prev_built:
             self.known_places = prev_known
@@ -2665,7 +2828,7 @@ class Player:
             try:
                 if self.match_cache is not None:
                     self.match_cache.lists_cache = None
-                seen = self.lists(view["tick"])
+                seen = self.enforce_fairness_seen(self.lists(view["tick"]))
             except (hands.NoAnswer, ValueError):
                 return view, None
             listed = seen["buildings"]
@@ -7742,6 +7905,16 @@ def retools(path):
         return False
 
 
+def load_bridge_engine_config(bridge_dir):
+    """Load optional UCP3 `selfaware_engine_config.json` from `bridge_dir` when present."""
+    cfg_path = os.path.join(bridge_dir, ENGINE_CONFIG_NAME)
+    if not os.path.isfile(cfg_path):
+        return None
+    from ai.mind.decision import load_engine_config
+
+    return load_engine_config(cfg_path)
+
+
 def told(path, game):
     """{ware: the gold a worker of its chain brings in a month} as measured for this game before (ai/catalog/
     worths.json: every entry names the probe matches it was counted in). Nothing for a game that has no entry."""
@@ -7881,6 +8054,7 @@ def main(argv):
         exp_path = os.path.join(match_dir, EXPERIENCE)
         base_learnt = lessons(exp_path, game_key)
         fills = fills_moats(bridge)
+        engine_config = load_bridge_engine_config(bridge)
 
         def send(commands):
             """Through the command channel - but nothing into a game that has ended (ended() says why)."""
@@ -7943,6 +8117,7 @@ def main(argv):
                 profile=profile_path if place in seat_profiles else None,
                 probe_rules=True,
                 yield_memory_path=None if frozen else os.path.join(MATCHES, "yield_memory.json"),
+                engine_config=engine_config,
             )
 
         press, eye = hands.Press(asks.ride), Eye(eye_file)

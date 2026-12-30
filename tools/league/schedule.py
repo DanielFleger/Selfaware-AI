@@ -1,0 +1,377 @@
+"""Strictly fair multi-balance, multi-gold match schedule generators.
+
+Enforces three strict experimental-design invariants:
+1. **1v1 & 2v2 Paired Corner Swaps**: every `(matchup, map, gold, balance)` produces
+   a 2-match block sharing `block_id` with corners strictly swapped (`0 <-> 1` or
+   `(0, 1) <-> (2, 3)`), neutralizing map-corner asymmetry.
+2. **4p FFA Cyclic Latin Squares**: every 4-player tuple produces a 4-match block
+   sharing `block_id` where rotation `r in 0..3` assigns `player[(i + r) % 4]` to
+   corner `i`, guaranteeing every player starts in every corner `{0, 1, 2, 3}` once.
+3. **Selection vs Holdout Separation**: strictly disjoint map pools and seed ranges
+   so held-out verification never reuses selection maps or seeds (Marjapussi
+   EVALUATION.md & AoT fair-bench hygiene).
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+GOLD_TIERS: tuple[int, ...] = (0, 2000, 3000, 10000)
+BALANCES: tuple[str, ...] = ("vanilla", "ascension")
+
+SELECTION_MAPS_1V1: tuple[str, ...] = ("Green Haven.map", "Arnon River.map")
+HOLDOUT_MAPS_1V1: tuple[str, ...] = ("Great Euphrates.map", "Dunes of Nicaea.map")
+
+SELECTION_MAPS_4P: tuple[str, ...] = ("Drawn and Quartered.map", "Lakes of Konya.map")
+HOLDOUT_MAPS_4P: tuple[str, ...] = ("Flood plains of Jordan.map", "Litani and Jordan.map")
+
+
+@dataclass(frozen=True)
+class SeatAssignment:
+    slot: int
+    team: int
+    agent_id: str
+    corner: int
+
+
+@dataclass(frozen=True)
+class MatchSpec:
+    match_id: str
+    block_id: str
+    mode: str  # "1v1" | "2v2" | "ffa4"
+    balance: str  # "vanilla" | "ascension"
+    start_gold: int
+    map_name: str
+    split: str  # "selection" | "holdout"
+    seed: int
+    seats: tuple[SeatAssignment, ...]
+    ausgleich: int = 3  # 3 == noAdvantage
+    freeze_learning: bool = True
+
+    def agents(self) -> tuple[str, ...]:
+        return tuple(s.agent_id for s in self.seats)
+
+
+def _deterministic_seed(split: str, index: int, balance: str, start_gold: int) -> int:
+    split_base = 100_000 if split == "selection" else 900_000
+    bal_offset = 0 if balance == "vanilla" else 50_000
+    return split_base + bal_offset + int(start_gold) + index * 97
+
+
+def generate_1v1_paired_swaps(
+    matchups: Sequence[tuple[str, str]],
+    *,
+    maps: Sequence[str] = SELECTION_MAPS_1V1,
+    gold_tiers: Sequence[int] = GOLD_TIERS,
+    balances: Sequence[str] = BALANCES,
+    split: str = "selection",
+    block_prefix: str = "1v1",
+) -> list[MatchSpec]:
+    """Generate 2-match paired corner-swap blocks for every 1v1 `(a, b)` matchup."""
+    specs: list[MatchSpec] = []
+    block_idx = 0
+    for balance in balances:
+        for gold in gold_tiers:
+            for map_name in maps:
+                for agent_a, agent_b in matchups:
+                    block_id = f"{block_prefix}:{split}:{balance}:{gold}:{block_idx:04d}"
+                    seed = _deterministic_seed(split, block_idx, balance, gold)
+                    # Match 0: A at corner 0, B at corner 1
+                    specs.append(
+                        MatchSpec(
+                            match_id=f"{block_id}:m0",
+                            block_id=block_id,
+                            mode="1v1",
+                            balance=balance,
+                            start_gold=int(gold),
+                            map_name=map_name,
+                            split=split,
+                            seed=seed,
+                            seats=(
+                                SeatAssignment(slot=1, team=1, agent_id=agent_a, corner=0),
+                                SeatAssignment(slot=2, team=2, agent_id=agent_b, corner=1),
+                            ),
+                        )
+                    )
+                    # Match 1: B at corner 0, A at corner 1 (paired swap, same seed)
+                    specs.append(
+                        MatchSpec(
+                            match_id=f"{block_id}:m1",
+                            block_id=block_id,
+                            mode="1v1",
+                            balance=balance,
+                            start_gold=int(gold),
+                            map_name=map_name,
+                            split=split,
+                            seed=seed,
+                            seats=(
+                                SeatAssignment(slot=1, team=1, agent_id=agent_b, corner=0),
+                                SeatAssignment(slot=2, team=2, agent_id=agent_a, corner=1),
+                            ),
+                        )
+                    )
+                    block_idx += 1
+    return specs
+
+
+def generate_2v2_paired_swaps(
+    team_matchups: Sequence[tuple[tuple[str, str], tuple[str, str]]],
+    *,
+    maps: Sequence[str] = SELECTION_MAPS_4P,
+    gold_tiers: Sequence[int] = GOLD_TIERS,
+    balances: Sequence[str] = BALANCES,
+    split: str = "selection",
+    block_prefix: str = "2v2",
+) -> list[MatchSpec]:
+    """Generate 2-match paired corner-swap blocks for 2v2 `((a1, a2), (b1, b2))` matchups."""
+    specs: list[MatchSpec] = []
+    block_idx = 0
+    for balance in balances:
+        for gold in gold_tiers:
+            for map_name in maps:
+                for (a1, a2), (b1, b2) in team_matchups:
+                    block_id = f"{block_prefix}:{split}:{balance}:{gold}:{block_idx:04d}"
+                    seed = _deterministic_seed(split, block_idx + 10_000, balance, gold)
+                    # Match 0: Team A at corners (0, 1), Team B at corners (2, 3)
+                    specs.append(
+                        MatchSpec(
+                            match_id=f"{block_id}:m0",
+                            block_id=block_id,
+                            mode="2v2",
+                            balance=balance,
+                            start_gold=int(gold),
+                            map_name=map_name,
+                            split=split,
+                            seed=seed,
+                            seats=(
+                                SeatAssignment(slot=1, team=1, agent_id=a1, corner=0),
+                                SeatAssignment(slot=2, team=1, agent_id=a2, corner=1),
+                                SeatAssignment(slot=3, team=2, agent_id=b1, corner=2),
+                                SeatAssignment(slot=4, team=2, agent_id=b2, corner=3),
+                            ),
+                        )
+                    )
+                    # Match 1: Team B at corners (0, 1), Team A at corners (2, 3)
+                    specs.append(
+                        MatchSpec(
+                            match_id=f"{block_id}:m1",
+                            block_id=block_id,
+                            mode="2v2",
+                            balance=balance,
+                            start_gold=int(gold),
+                            map_name=map_name,
+                            split=split,
+                            seed=seed,
+                            seats=(
+                                SeatAssignment(slot=1, team=1, agent_id=b1, corner=0),
+                                SeatAssignment(slot=2, team=1, agent_id=b2, corner=1),
+                                SeatAssignment(slot=3, team=2, agent_id=a1, corner=2),
+                                SeatAssignment(slot=4, team=2, agent_id=a2, corner=3),
+                            ),
+                        )
+                    )
+                    block_idx += 1
+    return specs
+
+
+def generate_ffa4_latin_squares(
+    quartets: Sequence[tuple[str, str, str, str]],
+    *,
+    maps: Sequence[str] = SELECTION_MAPS_4P,
+    gold_tiers: Sequence[int] = GOLD_TIERS,
+    balances: Sequence[str] = BALANCES,
+    split: str = "selection",
+    block_prefix: str = "ffa4",
+) -> list[MatchSpec]:
+    """Generate 4-match cyclic Latin square blocks for 4-player FFA."""
+    specs: list[MatchSpec] = []
+    block_idx = 0
+    for balance in balances:
+        for gold in gold_tiers:
+            for map_name in maps:
+                for players in quartets:
+                    if len(players) != 4 or len(set(players)) != 4:
+                        raise ValueError(f"FFA4 quartet must contain 4 distinct agents: {players}")
+                    block_id = f"{block_prefix}:{split}:{balance}:{gold}:{block_idx:04d}"
+                    seed = _deterministic_seed(split, block_idx + 20_000, balance, gold)
+                    for rot in range(4):
+                        seats = tuple(
+                            SeatAssignment(
+                                slot=corner + 1,
+                                team=corner + 1,
+                                agent_id=players[(corner + rot) % 4],
+                                corner=corner,
+                            )
+                            for corner in range(4)
+                        )
+                        specs.append(
+                            MatchSpec(
+                                match_id=f"{block_id}:r{rot}",
+                                block_id=block_id,
+                                mode="ffa4",
+                                balance=balance,
+                                start_gold=int(gold),
+                                map_name=map_name,
+                                split=split,
+                                seed=seed,
+                                seats=seats,
+                            )
+                        )
+                    block_idx += 1
+    return specs
+
+
+def generate_league_schedule(
+    agents: Sequence[str],
+    *,
+    include_2v2: bool = True,
+    include_ffa4: bool = True,
+    gold_tiers: Sequence[int] = GOLD_TIERS,
+    balances: Sequence[str] = BALANCES,
+) -> dict[str, list[MatchSpec]]:
+    """Build disjoint `selection` and `holdout` league schedules across 1v1, 2v2, and 4p FFA."""
+    agent_list = list(agents)
+    if len(agent_list) < 2:
+        raise ValueError("Need at least 2 agents to build a league schedule")
+
+    pairs = [
+        (agent_list[i], agent_list[j])
+        for i in range(len(agent_list))
+        for j in range(i + 1, len(agent_list))
+    ]
+    team_pairs: list[tuple[tuple[str, str], tuple[str, str]]] = []
+    quartets: list[tuple[str, str, str, str]] = []
+    if len(agent_list) >= 4:
+        # Build representative 2v2 pairings & 4p FFA quartets
+        team_pairs.append(((agent_list[0], agent_list[1]), (agent_list[2], agent_list[3])))
+        if len(agent_list) >= 5:
+            team_pairs.append(((agent_list[0], agent_list[4]), (agent_list[1], agent_list[2])))
+        quartets.append((agent_list[0], agent_list[1], agent_list[2], agent_list[3]))
+        if len(agent_list) >= 5:
+            quartets.append((agent_list[0], agent_list[2], agent_list[3], agent_list[4]))
+
+    selection: list[MatchSpec] = generate_1v1_paired_swaps(
+        pairs, maps=SELECTION_MAPS_1V1, gold_tiers=gold_tiers, balances=balances, split="selection"
+    )
+    holdout: list[MatchSpec] = generate_1v1_paired_swaps(
+        pairs, maps=HOLDOUT_MAPS_1V1, gold_tiers=gold_tiers, balances=balances, split="holdout"
+    )
+
+    if include_2v2 and team_pairs:
+        selection.extend(
+            generate_2v2_paired_swaps(
+                team_pairs,
+                maps=SELECTION_MAPS_4P,
+                gold_tiers=gold_tiers,
+                balances=balances,
+                split="selection",
+            )
+        )
+        holdout.extend(
+            generate_2v2_paired_swaps(
+                team_pairs,
+                maps=HOLDOUT_MAPS_4P,
+                gold_tiers=gold_tiers,
+                balances=balances,
+                split="holdout",
+            )
+        )
+
+    if include_ffa4 and quartets:
+        selection.extend(
+            generate_ffa4_latin_squares(
+                quartets,
+                maps=SELECTION_MAPS_4P,
+                gold_tiers=gold_tiers,
+                balances=balances,
+                split="selection",
+            )
+        )
+        holdout.extend(
+            generate_ffa4_latin_squares(
+                quartets,
+                maps=HOLDOUT_MAPS_4P,
+                gold_tiers=gold_tiers,
+                balances=balances,
+                split="holdout",
+            )
+        )
+
+    return {"selection": selection, "holdout": holdout}
+
+
+def validate_schedule_fairness(matches: Sequence[MatchSpec]) -> tuple[bool, tuple[str, ...]]:
+    """Verify paired-swap symmetry, FFA4 Latin squares, ausgleich==3, and split disjointness."""
+    errors: list[str] = []
+    by_block: dict[str, list[MatchSpec]] = defaultdict(list)
+    maps_by_split: dict[str, set[str]] = defaultdict(set)
+    seeds_by_split: dict[str, set[int]] = defaultdict(set)
+
+    for m in matches:
+        by_block[m.block_id].append(m)
+        maps_by_split[m.split].add(m.map_name)
+        seeds_by_split[m.split].add(m.seed)
+        if m.ausgleich != 3:
+            errors.append(f"{m.match_id}: ausgleich={m.ausgleich} != 3 (noAdvantage)")
+        if not m.freeze_learning:
+            errors.append(f"{m.match_id}: freeze_learning must be True during evaluation")
+
+    if "selection" in maps_by_split and "holdout" in maps_by_split:
+        map_overlap = maps_by_split["selection"] & maps_by_split["holdout"]
+        if map_overlap:
+            errors.append(f"Selection and holdout share maps: {sorted(map_overlap)}")
+        seed_overlap = seeds_by_split["selection"] & seeds_by_split["holdout"]
+        if seed_overlap:
+            errors.append(f"Selection and holdout share {len(seed_overlap)} seeds")
+
+    for block_id, block in by_block.items():
+        modes = {m.mode for m in block}
+        if len(modes) != 1:
+            errors.append(f"Block {block_id} mixes modes: {modes}")
+            continue
+        mode = next(iter(modes))
+        if mode == "1v1":
+            if len(block) != 2:
+                errors.append(f"1v1 block {block_id} has {len(block)} matches (expected 2)")
+                continue
+            m0, m1 = block
+            if (m0.seats[0].agent_id, m0.seats[1].agent_id) != (
+                m1.seats[1].agent_id,
+                m1.seats[0].agent_id,
+            ):
+                errors.append(f"1v1 block {block_id} is not a corner swap")
+        elif mode == "2v2":
+            if len(block) != 2:
+                errors.append(f"2v2 block {block_id} has {len(block)} matches (expected 2)")
+                continue
+            m0, m1 = block
+            t0_a = tuple(s.agent_id for s in m0.seats if s.corner in (0, 1))
+            t0_b = tuple(s.agent_id for s in m0.seats if s.corner in (2, 3))
+            t1_a = tuple(s.agent_id for s in m1.seats if s.corner in (0, 1))
+            t1_b = tuple(s.agent_id for s in m1.seats if s.corner in (2, 3))
+            if (t0_a, t0_b) != (t1_b, t1_a):
+                errors.append(f"2v2 block {block_id} is not a corner swap")
+        elif mode == "ffa4":
+            if len(block) != 4:
+                errors.append(f"FFA4 block {block_id} has {len(block)} matches (expected 4)")
+                continue
+            corners_by_agent: dict[str, set[int]] = defaultdict(set)
+            agents_by_corner: dict[int, set[str]] = defaultdict(set)
+            for m in block:
+                for s in m.seats:
+                    corners_by_agent[s.agent_id].add(s.corner)
+                    agents_by_corner[s.corner].add(s.agent_id)
+            if len(corners_by_agent) != 4:
+                errors.append(
+                    f"FFA4 block {block_id} expected 4 agents, got {len(corners_by_agent)}"
+                )
+            for agent, corners in corners_by_agent.items():
+                if corners != {0, 1, 2, 3}:
+                    errors.append(f"FFA4 block {block_id}: agent '{agent}' corners={corners}")
+            for corner, agent_set in agents_by_corner.items():
+                if len(agent_set) != 4:
+                    errors.append(f"FFA4 block {block_id}: corner {corner} missing unique agents")
+
+    return (not errors), tuple(errors)

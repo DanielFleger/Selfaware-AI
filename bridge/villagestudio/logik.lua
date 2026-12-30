@@ -144,6 +144,35 @@ local function resolveStartGoldBase()
   return resolved
 end
 
+local START_GOLD_BASE = 0x00616680
+local _startGoldBase = nil
+local START_GOLD_MODES = { normal = 0, crusader = 1, deathmatch = 2 }
+local START_GOLD_BALANCES = {
+  majorHumanAdvantage = 0, minorHumanAdvantage = 1, noAdvantage = 2,
+  minorComputerAdvantage = 3, majorComputerAdvantage = 4,
+}
+
+local function resolveStartGoldBase()
+  if _startGoldBase ~= nil then return _startGoldBase end
+  local resolved = START_GOLD_BASE
+  if type(core.AOBScan) == "function" then
+    local ok, site = pcall(core.AOBScan,
+      "8B 04 D5 ? ? ? ? EB 20 39 3C 9D ? ? ? ? 74 20 A1 ? ? ? ? 8B 15 ? ? ? ? 8D 14 82 03 D0 8B 04 D5 ? ? ? ? 0F AF C1")
+    if ok and type(site) == "number" and site > 0 then
+      local basePtr = core.readInteger(site + 3)
+      local checkPtr = core.readInteger(site + 37)
+      if type(basePtr) == "number" and basePtr > 0 then
+        local candidate = basePtr + 48
+        if checkPtr == candidate - 44 then
+          resolved = candidate
+        end
+      end
+    end
+  end
+  _startGoldBase = resolved
+  return resolved
+end
+
 local zickzack     = nil
 
 
