@@ -66,6 +66,7 @@ _FACTS = _facts()
 _CORPUS = _corpus()
 _PHYS = _CORPUS.openshc_physics
 VANILLA = _CORPUS.schema.VANILLA
+_VANILLA_BALANCE_FP = _CORPUS.balance_fingerprint(VANILLA)
 _WARE = _FACTS.WARE_RT
 WOOD, HOPS, STONE, IRON, WHEAT, BREAD, CHEESE, MEAT, FRUIT, ALE, FLOUR, BOWS, SPEARS = (
     _WARE["WOOD"],
@@ -247,14 +248,20 @@ SERVICES = {
 # checker's T15)
 
 
+def _is_non_vanilla_rules(rules) -> bool:
+    if rules is None or rules is VANILLA:
+        return False
+    return _CORPUS.balance_fingerprint(rules) != _VANILLA_BALANCE_FP
+
+
 def chains_for(rules=None):
-    """Return the classic 8-chain dict for rules=None, or the full 16-chain catalog when `rules` is given."""
-    return CHAINS if rules is None else ALL_CHAINS
+    """Return the classic 8-chain dict for Vanilla/None, or the full 16-chain catalog for non-vanilla `rules`."""
+    return ALL_CHAINS if _is_non_vanilla_rules(rules) else CHAINS
 
 
 def works_for(rules=None):
-    """Return the classic WORKS dict for rules=None, or ALL_WORKS (16 chains) when `rules` is given."""
-    return WORKS if rules is None else ALL_WORKS
+    """Return the classic WORKS dict for Vanilla/None, or ALL_WORKS (16 chains) for non-vanilla `rules`."""
+    return ALL_WORKS if _is_non_vanilla_rules(rules) else WORKS
 
 
 def ox_load(rules=None, fear=0, skirmish=True):
@@ -352,7 +359,7 @@ def waiting(have, workers, rules=None):
         code: have.get(code, 0) * work["crew"] - at_work(code, workers)
         for code, work in table.items()
     }
-    if rules is None:
+    if table is WORKS:
         for code, work in EXTENDED_WORKS.items():
             if have.get(code, 0) > 0:
                 found[code] = have[code] * work["crew"] - at_work(code, workers)
@@ -368,10 +375,11 @@ def open_jobs(have, workers, rules=None):
 
 def staffed(product, have, workers, rules=None):
     """How many people work in the chain that ends in `product`."""
-    chains, table = chains_for(rules), works_for(rules)
+    chains, table = chains_for(rules), ALL_WORKS
+    stages = chains.get(product, ALL_CHAINS[product])
     return sum(
         min(have.get(code, 0) * table[code]["crew"], at_work(code, workers))
-        for code in chains[product]
+        for code in stages
     )
 
 
@@ -381,8 +389,8 @@ def stage(product, have, goods, rising=(), *, rules=None, dist=None, fear=0):
     (`rising`); a carrier while a workplace it serves has fewer than it takes; else the chain's source."""
     if rules is not None and product == BREAD:
         return bread_next_stage(have, goods, rising, rules=rules, fear=fear)
-    chains, table = chains_for(rules), works_for(rules)
-    stages = chains[product]
+    chains, table = chains_for(rules), ALL_WORKS
+    stages = chains.get(product, ALL_CHAINS[product])
     for code in reversed(stages[1:]):
         work = table[code]
         if "serves" in work:
@@ -410,7 +418,8 @@ def complete(ware, workers, rules=None):
     bring its ware. A hop farm without a brewery, a wheat farm without mill and bakery or a quarry without an ox
     brings nothing yet - that says nothing about the chain (the fourth checker's Q4, 25.12.2026)."""
     chains = chains_for(rules)
-    return all(at_work(code, workers) > 0 for code in chains[ware])
+    stages = chains.get(ware, ALL_CHAINS[ware])
+    return all(at_work(code, workers) > 0 for code in stages)
 
 
 def worth(pieces, price, people, taken=0):

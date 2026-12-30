@@ -383,6 +383,9 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
             if u["owner"] == place and distance(spot(u), keeps[place]) <= THREAT_RADIUS
         )
 
+    raw_pop_fear = her.get("pop_fear", her.get("furcht_beliebtheit", 0)) or 0
+    raw_fear_level = her.get("fear_level", her.get("furcht", 0)) or 0
+
     return {
         "me": me,
         "tick": view["tick"],
@@ -410,11 +413,16 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
         "food": sum(goods[ware] for ware in FOOD),
         "fruit": goods[FOOD[-1]],
         "popularity": her["popularity"] / HUNDREDTHS,
-        "weekly_change_without_tax": sum(her[part] for part in PARTS) / HUNDREDTHS,
-        # what her food, her working inns and her blessed people add to it, in points a week
+        "weekly_change_without_tax": sum(
+            raw_pop_fear if part == "pop_fear" else her[part] for part in PARTS
+        )
+        / HUNDREDTHS,
+        # what her food, her working inns, her blessed people and her fear factor add to it, in points a week
         "food_part": her["pop_food"] / HUNDREDTHS,
         "ale": her["pop_ale"] / HUNDREDTHS,
         "religion": her["pop_religion"] / HUNDREDTHS,
+        "pop_fear": raw_pop_fear / HUNDREDTHS,
+        "fear_level": int(raw_fear_level),
         "population": her["population"],
         "housing": her["housing"],
         "tax_level": her["tax_level"],

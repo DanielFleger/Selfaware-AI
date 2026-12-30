@@ -77,7 +77,7 @@ def _pack_static_tables(
     start_resources: dict[int, int] | None = None,
     no_rush_ticks: int = 0,
     start_gold_table=None,
-    no_rush_table=(0, 6000, 12000, 18000, 24000),
+    no_rush_table=None,
 ) -> dict[int, bytes]:
     ram: dict[int, bytes] = {}
 
@@ -114,7 +114,8 @@ def _pack_static_tables(
     sell_25 = [rules.resource_sell.get(rid, 0) for rid in range(25)]
     ram[probe_mod.ADDR_RENDERING_SALE_PRICES] = struct.pack("<25i", *sell_25)
 
-    ram[probe_mod.ADDR_RENDERING_NO_RUSH] = struct.pack("<5i", *no_rush_table)
+    nr_table = rules.no_rush_ticks_table if no_rush_table is None else no_rush_table
+    ram[probe_mod.ADDR_RENDERING_NO_RUSH] = struct.pack("<5i", *nr_table)
 
     # 6. mapAndTime.buyAndSalesPriceArray[25] ({buy, sell} pairs)
     pairs: list[int] = []
@@ -516,9 +517,12 @@ def test_probe_live_vanilla_synthetic_ram_fixture():
     assert probed.iron_double_pickup is False
     assert probed.fear.coverage_minus_one is False
     assert probed.start_resources[schema.RT_WOOD] == 100
-    assert probed.no_rush_ticks_table == (0, 6000, 12000, 18000, 24000)
+    assert probed.no_rush_ticks_table == (0, 12000, 24000, 48000, 72000)
     assert len(probed.start_gold_table) == 3
     assert balance_fingerprint(probed) == balance_fingerprint(VANILLA)
+    assert probed.balance_fingerprint == VANILLA.balance_fingerprint
+    assert probed.is_modded is False
+    assert len(works.chains_for(probed)) == 8
 
 
 def test_probe_live_ascension_rebalancer_trampoline_ram_fixture():
@@ -654,10 +658,15 @@ def test_hook_sites_verified_against_vanilla_shc_binary_and_prefixes():
         )
         ram_from_exe[va] = actual
 
-    # Verify static ROM tables from Stronghold Crusader.exe match VANILLA 100%
+    # Verify static ROM tables from Stronghold Crusader.exe match VANILLA 100% BIT-FOR-BIT
     ram_from_exe[probe_mod.ADDR_BUILDING_COSTS] = read_va(0x005C21D0, 110 * 5 * 4)
     ram_from_exe[probe_mod.ADDR_POPULATION_PROVIDED] = read_va(
         probe_mod.ADDR_POPULATION_PROVIDED, 110 * 4
+    )
+    ram_from_exe[probe_mod.ADDR_EMPLOYEE_COUNT] = read_va(probe_mod.ADDR_EMPLOYEE_COUNT, 110 * 4)
+    ram_from_exe[probe_mod.ADDR_STORAGE_LIMIT] = read_va(probe_mod.ADDR_STORAGE_LIMIT, 26 * 4)
+    ram_from_exe[probe_mod.ADDR_RENDERING_START_GOLD] = read_va(
+        probe_mod.ADDR_RENDERING_START_GOLD, 30 * 4
     )
     ram_from_exe[probe_mod.ADDR_RENDERING_BUY_PRICES] = read_va(
         probe_mod.ADDR_RENDERING_BUY_PRICES, 26 * 4
@@ -665,6 +674,12 @@ def test_hook_sites_verified_against_vanilla_shc_binary_and_prefixes():
     ram_from_exe[probe_mod.ADDR_RENDERING_SALE_PRICES] = read_va(
         probe_mod.ADDR_RENDERING_SALE_PRICES, 25 * 4
     )
+    rbuy = struct.unpack("<26i", ram_from_exe[probe_mod.ADDR_RENDERING_BUY_PRICES])
+    rsell = struct.unpack("<25i", ram_from_exe[probe_mod.ADDR_RENDERING_SALE_PRICES])
+    bs_pairs: list[int] = []
+    for rid in range(25):
+        bs_pairs.extend((rbuy[rid], rsell[rid]))
+    ram_from_exe[probe_mod.ADDR_BUY_SELL_PRICES] = struct.pack("<50i", *bs_pairs)
     ram_from_exe[probe_mod.ADDR_PEASANT_CLOCK_SKIRMISH] = read_va(
         probe_mod.ADDR_PEASANT_CLOCK_SKIRMISH, 21 * 4
     )
@@ -678,6 +693,7 @@ def test_hook_sites_verified_against_vanilla_shc_binary_and_prefixes():
         probe_mod.ADDR_RENDERING_NO_RUSH, 5 * 4
     )
     ram_from_exe[probe_mod.start_resources_address(1)] = b"\x00" * (25 * 4)
+    ram_from_exe[probe_mod.ADDR_SKIRMISH_NO_RUSH_TICKS] = struct.pack("<i", 0)
 
     decoded = decode_ram_snapshot(ram_from_exe, player_slot=1, name="real_exe_141")
     assert decoded.capabilities.building_costs is True
@@ -685,13 +701,24 @@ def test_hook_sites_verified_against_vanilla_shc_binary_and_prefixes():
     assert decoded.capabilities.unit_costs is True
     assert decoded.capabilities.peasant_clock is True
     assert decoded.capabilities.trampoline_hooks is True
+    assert decoded.capabilities.start_resources is True
+    assert decoded.capabilities.no_rush_table is True
     assert decoded.capabilities.resource_delivery is True
     assert decoded.capabilities.failed_hooks == ()
     assert decoded.building_cost(schema.BT_BLACKSMITH) == (20, 0, 0, 0, 200)
     assert decoded.building_cost(schema.BT_BREWERY) == (10, 0, 0, 0, 0)
     assert decoded.building_cost(schema.BT_CESSPIT) == (0, 0, 0, 0, 40)
+    assert decoded.building_cost(schema.BT_WITCHHOIST) == (0, 0, 0, 0, 40)
     assert decoded.tax.neutral_level == 3
     assert decoded.iron_double_pickup is False
+    # P0 #2: Binary-decoded Vanilla 1.41 matches schema.VANILLA 100% bit-for-bit!
+    assert decoded.balance_fingerprint == VANILLA.balance_fingerprint
+    assert balance_fingerprint(decoded) == balance_fingerprint(VANILLA)
+    assert decoded.is_modded is False
+    assert replace(decoded, name=VANILLA.name) == VANILLA
+    assert len(works.chains_for(decoded)) == 8
+    assert len(works.works_for(decoded)) == len(works.WORKS)
+    assert economy.export_wares(decoded) == economy.SOLD_WHOLE
 
 
 def test_decode_ram_snapshot_empty_and_failed_reads_report_false_capabilities():
@@ -1023,6 +1050,367 @@ def test_player_with_ascension_ruleset_live_runtime_wiring():
         }
     )
     assert fplan["level"] < 0
+
+
+def test_probe_balance_through_real_hands_and_shc_senden(monkeypatch):
+    """P0 #1: Player.probe_balance() sends flat peek batches via real Hands + shc.senden without TypeError."""
+    from selfaware.game.ucp import shc
+
+    run_path = os.path.join(REPO_ROOT, "ai", "run.py")
+    spec = importlib.util.spec_from_file_location("test_run_probe_shc_mod", run_path)
+    run_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(run_mod)
+
+    asc_ram = _build_ascension_ram(player_slot=1)
+    peek_fn, _calls = _make_peek_fn(asc_ram)
+    packets_seen: list[list[dict]] = []
+    next_id = 100
+
+    class MockChannel:
+        def new_ids(self, count: int) -> list[int]:
+            nonlocal next_id
+            ids = list(range(next_id, next_id + count))
+            next_id += count
+            return ids
+
+        def sende(self, payload, _warte=None, bis=None, nummer=None):
+            cmds = payload["befehle"]
+            assert isinstance(cmds, list) and cmds
+            for cmd in cmds:
+                assert isinstance(cmd, dict), f"Expected dict command, got {type(cmd).__name__}"
+                assert "id" in cmd and "peek" in cmd and "worte" in cmd
+            packets_seen.append(cmds)
+            read = peek_fn(cmds)
+            lines: list[str] = []
+            for cmd in cmds:
+                addr = cmd["peek"]
+                chunk = read.get(addr)
+                if chunk is None:
+                    continue
+                size = cmd["worte"] * 4
+                padded = (chunk + b"\x00" * size)[:size]
+                words = struct.unpack(f"<{cmd['worte']}I", padded)
+                hex_words = " ".join(f"{w:08X}" for w in words)
+                lines.append(f"PEEK 0x{addr:08X}: {hex_words}")
+            return lines
+
+    monkeypatch.setattr(shc, "_kanal", lambda: MockChannel())
+
+    table = {
+        code: {"laufzeit": bid, "mapper": bid, "b": 4, "name": code}
+        for bid, code in schema.BUILDING_CODE_BY_ID.items()
+    }
+    player = run_mod.Player(
+        send=shc.senden,
+        table=table,
+        read_file=lambda name: "",
+        say=lambda msg: None,
+        slot=1,
+        probe_rules=True,
+    )
+    player.slot = 1
+    player.hands = run_mod.hands.Hands(player.send, player.slot)
+
+    probed = player.probe_balance({"tick": 0})
+    assert len(packets_seen) >= 2
+    assert player._rules_probed is True
+    assert probed.capabilities.building_costs is True
+    assert probed.capabilities.trampoline_hooks is True
+    assert probed.capabilities.resource_delivery is True
+    assert probed.capabilities.failed_hooks == ()
+    assert probed.tax.neutral_level == 2
+    assert probed.building_cost(schema.BT_BLACKSMITH) == (20, 6, 2, 0, 0)
+    assert probed.iron_double_pickup is True
+    assert probed.is_modded is True
+    assert player._is_non_vanilla() is True
+    assert len(player.active_chains()) == 16
+
+
+@pytest.mark.parametrize("use_string_goods", [False, True])
+def test_build_with_prevents_stone_double_spending_for_two_blacksmiths(use_string_goods):
+    """P0 #3: With stone=6 & gold=0, 1st Blacksmith deducts stone from BOTH picture and picture['goods'] and 2nd is refused."""
+    asc = _load_ascension()
+    run_path = os.path.join(REPO_ROOT, "ai", "run.py")
+    spec = importlib.util.spec_from_file_location("test_run_stone_double_spend", run_path)
+    run_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(run_mod)
+
+    table = {
+        code: {"laufzeit": bid, "mapper": bid, "b": 4, "name": code}
+        for bid, code in schema.BUILDING_CODE_BY_ID.items()
+    }
+    built_orders: list[list] = []
+    bought_orders: list[tuple[int, int]] = []
+    spot_idx = 0
+
+    class StubHands:
+        tick = 100
+
+        def buy(self, ware, lots=1):
+            bought_orders.append((ware, lots))
+            return lots
+
+        def place(self, *_args, **_kwargs):
+            nonlocal spot_idx
+            spot_idx += 1
+            return (110 + spot_idx * 5, 110)
+
+        def build_all(self, items):
+            built_orders.append(items)
+            return [True] * len(items)
+
+    player = run_mod.Player(
+        send=lambda cmds: [],
+        table=table,
+        read_file=lambda name: "",
+        say=lambda msg: None,
+        slot=2,
+        rules=asc,
+    )
+    player.hands = StubHands()
+    player.home = (100, 100)
+    player.order_ticks = 200
+    player.buying = {works.WOOD: 3.0, works.STONE: 14.0, works.IRON: 54.0, works.PITCH: 40.0}
+    player.prices = {works.WOOD: 1.0, works.STONE: 7.0, works.IRON: 27.0, works.PITCH: 15.0}
+    player.price = {
+        works.BLACKSMITH: {"wood": 20, "stone": 6, "iron": 2, "pitch": 0, "gold": 0},
+    }
+    player.cost = {works.BLACKSMITH: 20}
+    player.next_of_opening = lambda s, tick, picture=None: None
+    player.held_up = lambda picture, s, tick: None
+
+    # Simulate real offer gate using can_cover_materials()
+    def next_wish_checked(pic, s_cur, _tick):
+        if pic["wood"] >= 20 and player.can_cover_materials(pic, player.price[works.BLACKSMITH]):
+            return works.BLACKSMITH, (works.BLACKSMITH, works.SWORDS, "worth"), False
+        return None, None, False
+
+    player.next_wish = next_wish_checked
+
+    s = {
+        "have": {economy.MARKET: 1, works.ARMOURY: 1},
+        "wood": 40,
+        "population": 20,
+        "housing": 34,
+        "peasants": 4,
+        "open_jobs": 0,
+    }
+    goods_init = (
+        {"wood": 40, "stone": 6, "iron": 4, "pitch": 0, "gold": 0}
+        if use_string_goods
+        else {works.WOOD: 40, works.STONE: 6, works.IRON: 4, works.PITCH: 0, schema.RT_GOLD: 0}
+    )
+    pic = {
+        "tick": 100,
+        "wood": 40,
+        "stone": 6,
+        "gold": 0,
+        "buildings": {economy.MARKET_TYPE: 1},
+        "goods": dict(goods_init),
+        "blind": True,
+        "approaching": {},
+    }
+
+    # 1st build_with(): only 1 Blacksmith placed (6 stone consumed, 2nd refused!)
+    res = player.build_with({"tick": 100}, pic, dict(s))
+    assert res == [works.BLACKSMITH]
+    assert len(built_orders) == 1 and len(built_orders[0]) == 1
+    assert bought_orders == []
+    assert pic["stone"] == 0
+    assert pic["wood"] == 20
+    stone_key = "stone" if use_string_goods else works.STONE
+    wood_key = "wood" if use_string_goods else works.WOOD
+    iron_key = "iron" if use_string_goods else works.IRON
+    assert pic["goods"][stone_key] == 0
+    assert pic["goods"][wood_key] == 20
+    assert pic["goods"][iron_key] == 2
+    assert player.can_cover_materials(pic, player.price[works.BLACKSMITH]) is False
+
+    # Even if next_wish unconditionally proposes a 2nd Blacksmith on the next tick while order #1 is pending,
+    # count_in() deducts order #1 from BOTH picture['stone'] and picture['goods'] so order #2 is refused!
+    player.next_wish = lambda _pic, _s, _t: (
+        works.BLACKSMITH,
+        (works.BLACKSMITH, works.SWORDS, "worth"),
+        False,
+    )
+    pic_next = {
+        "tick": 110,
+        "wood": 40,
+        "stone": 6,
+        "gold": 0,
+        "buildings": {economy.MARKET_TYPE: 1},
+        "goods": dict(goods_init),
+        "blind": True,
+        "approaching": {},
+    }
+    res_next = player.build_with({"tick": 110}, pic_next, dict(s))
+    assert res_next == []
+    assert pic_next["stone"] == 0
+    assert pic_next["goods"][stone_key] == 0
+    assert bought_orders == []
+
+
+def test_fear_controller_recognizes_live_situation_fear_level_and_witchhoist_catalog():
+    """P1: situation.read() preserves fear_level & pop_fear, evaluate_fear() strips pop_fear and requests 0 objects at -5."""
+    import json
+
+    from ai.brain import situation
+
+    run_path = os.path.join(REPO_ROOT, "ai", "run.py")
+    spec = importlib.util.spec_from_file_location("test_run_fear_live_mod", run_path)
+    run_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(run_mod)
+
+    # Verify BT_WITCHHOIST and all fear buildings are in VANILLA.building_costs & schema/fear catalogs
+    for bid in (*schema.BAD_FEAR_BUILDINGS, *schema.GOOD_FEAR_BUILDINGS):
+        assert bid in VANILLA.building_costs
+    assert schema.BT_WITCHHOIST in VANILLA.building_costs
+    assert VANILLA.building_cost(schema.BT_WITCHHOIST) == (0, 0, 0, 0, 40)
+    assert schema.BT_WITCHHOIST in fear.BAD_FEAR_BUILDINGS
+
+    # Load real gebaeude.json catalog to verify buildable fear selection never picks unplaceable BT_WITCHHOIST
+    gebaeude_path = os.path.join(REPO_ROOT, "plugin", "distribution", "catalog", "gebaeude.json")
+    with open(gebaeude_path, encoding="utf-8") as handle:
+        raw_tbl = json.load(handle)["gebaeude"]
+    real_table = {v["laufzeitName"]: v for v in raw_tbl.values() if v.get("laufzeitName")}
+
+    # Real situation.read() picture with fear_level=-5 and pop_fear=-125 (hundredths)
+    goods = [0] * 24
+    goods[14] = 1500
+    view_en = {
+        "tick": 1200,
+        "units": {"2:1": 2},
+        "buildings": {"2:26": 1},
+        "players": [
+            {
+                "slot": 1,
+                "team": 1,
+                "popularity": 10000,
+                "population": 50,
+                "housing": 58,
+                "tax_level": 3,
+                "rations": 2,
+                "pop_tax": 0,
+                "pop_food": 200,
+                "pop_crowding": 0,
+                "pop_fear": 0,
+                "fear_level": 0,
+                "pop_ale": 0,
+                "pop_religion": 0,
+                "pop_fair": 0,
+                "goods": list(goods),
+            },
+            {
+                "slot": 2,
+                "team": 2,
+                "popularity": 10000,
+                "population": 64,
+                "housing": 74,
+                "tax_level": 3,
+                "rations": 4,
+                "pop_tax": 0,
+                "pop_food": 200,
+                "pop_crowding": 0,
+                "pop_fear": -125,
+                "fear_level": -5,
+                "pop_ale": 150,
+                "pop_religion": 0,
+                "pop_fair": 0,
+                "goods": list(goods),
+            },
+        ],
+    }
+    keeps = {1: (73, 207), 2: (131, 268)}
+    her_lord = {"nr": 1, "owner": 2, "type": 55, "x": 131, "y": 268, "health": 10000}
+    pic = situation.read(view_en, [her_lord], keeps, 2)
+    assert pic["fear_level"] == -5
+    assert pic["pop_fear"] == pytest.approx(-1.25)
+    assert pic["weekly_change_without_tax"] == pytest.approx(2.25)
+
+    # Also verify German legacy keys (`furcht`, `furcht_beliebtheit`)
+    view_de = {
+        **view_en,
+        "players": [
+            view_en["players"][0],
+            {k: v for k, v in view_en["players"][1].items() if k not in ("fear_level", "pop_fear")}
+            | {"furcht": -5, "furcht_beliebtheit": -125},
+        ],
+    }
+    pic_de = situation.read(view_de, [her_lord], keeps, 2)
+    assert pic_de["fear_level"] == -5
+    assert pic_de["pop_fear"] == pytest.approx(-1.25)
+
+    # Evaluate on Player (Vanilla): already at -5 -> recognizes -5 and requests 0 extra fear objects!
+    player_van = run_mod.Player(
+        send=lambda cmds: [],
+        table=real_table,
+        read_file=lambda name: "",
+        say=lambda msg: None,
+        slot=2,
+        rules=VANILLA,
+    )
+    plan_at_m5 = player_van.evaluate_fear(pic)
+    assert plan_at_m5["level"] == -5
+    assert plan_at_m5["delta_objects"] == 0
+    assert plan_at_m5["building_code"] in real_table
+    assert plan_at_m5["building_code"] != "BT_WITCHHOIST"
+
+    # Marginal headroom case: pop_food=150 (+1.5/wk), pop_fear=-125 (-1.25/wk) -> net +0.25/wk!
+    # Stripping pop_fear keeps -5 feasible instead of double-counting -1.25 into -1.0/wk!
+    player_van.income = lambda: (
+        0.8
+    )  # 640g/month industrial base so -5 eco boom dominates -4 + low tax
+    view_tight = {
+        **view_en,
+        "players": [
+            view_en["players"][0],
+            {
+                **view_en["players"][1],
+                "pop_food": 150,
+                "pop_ale": 0,
+                "pop_fear": -125,
+                "fear_level": -5,
+            },
+        ],
+    }
+    pic_tight = situation.read(view_tight, [her_lord], keeps, 2)
+    plan_tight = player_van.evaluate_fear(pic_tight)
+    assert plan_tight["level"] == -5
+    assert plan_tight["delta_objects"] == 0
+    assert plan_tight["blocks_arrivals"] is False
+
+    # When starting at fear_level=0 in Ascension with real gebaeude.json, picks a real buildable fear object!
+    asc = _load_ascension()
+    player_asc = run_mod.Player(
+        send=lambda cmds: [],
+        table=real_table,
+        read_file=lambda name: "",
+        say=lambda msg: None,
+        slot=2,
+        rules=asc,
+    )
+    player_asc.income = lambda: 0.8  # 640g/month industrial base at pop 64
+    view_f0 = {
+        **view_en,
+        "players": [
+            view_en["players"][0],
+            {
+                **view_en["players"][1],
+                "pop_food": 200,
+                "pop_ale": 200,
+                "pop_fear": 0,
+                "fear_level": 0,
+            },
+        ],
+    }
+    pic_f0 = situation.read(view_f0, [her_lord], keeps, 2)
+    plan_asc_f0 = player_asc.evaluate_fear(pic_f0)
+    assert plan_asc_f0["level"] == -5
+    assert plan_asc_f0["delta_objects"] == 20
+    assert plan_asc_f0["building_code"] == "BT_CESSPIT"
+    assert plan_asc_f0["unit_cost"] == pytest.approx(65.0)
+    assert plan_asc_f0["building_code"] in real_table
+    assert plan_asc_f0["building_code"] != "BT_WITCHHOIST"
 
 
 def test_build_with_buys_missing_iron_and_stone_before_placing_ascension_blacksmith():

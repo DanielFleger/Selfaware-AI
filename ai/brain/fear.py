@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import os
 import sys
-from typing import Mapping
+from typing import Collection, Mapping
 
 
 def _corpus():
@@ -38,6 +38,10 @@ _CORPUS = _corpus()
 _SCHEMA = _CORPUS.schema
 _PHYS = _CORPUS.openshc_physics
 VANILLA = _SCHEMA.VANILLA
+BAD_FEAR_BUILDINGS = _SCHEMA.BAD_FEAR_BUILDINGS
+BUILDABLE_BAD_FEAR_BUILDINGS = _SCHEMA.BUILDABLE_BAD_FEAR_BUILDINGS
+GOOD_FEAR_BUILDINGS = _SCHEMA.GOOD_FEAR_BUILDINGS
+BUILDABLE_GOOD_FEAR_BUILDINGS = _SCHEMA.BUILDABLE_GOOD_FEAR_BUILDINGS
 
 HUNDREDTHS = 100
 DEFAULT_PAYBACK_MONTHS = 12.0
@@ -77,13 +81,21 @@ def cheapest_object(
     sign: int,
     rules=None,
     resource_prices: Mapping[int, float] | None = None,
+    available: Collection[int] | None = None,
 ) -> tuple[int, float]:
-    """(building_id, effective_gold_cost) of the cheapest fear object for `sign` (<0 bad, >0 good)."""
+    """(building_id, effective_gold_cost) of the cheapest buildable fear object for `sign` (<0 bad, >0 good)."""
     active = VANILLA if rules is None else rules
-    candidates = _SCHEMA.BAD_FEAR_BUILDINGS if sign < 0 else _SCHEMA.GOOD_FEAR_BUILDINGS
+    buildable = (
+        _SCHEMA.BUILDABLE_BAD_FEAR_BUILDINGS if sign < 0 else _SCHEMA.BUILDABLE_GOOD_FEAR_BUILDINGS
+    )
+    candidates = (
+        tuple(bid for bid in buildable if bid in available)
+        if available is not None
+        else buildable
+    )
     priced = [
         (bid, building_gold_cost(bid, active, resource_prices))
-        for bid in candidates
+        for bid in (candidates or buildable)
         if bid in active.building_costs
     ]
     return min(priced, key=lambda item: (item[1], item[0]))
@@ -128,6 +140,7 @@ def evaluate_level(
     rules=None,
     resource_prices: Mapping[int, float] | None = None,
     payback_months: float = DEFAULT_PAYBACK_MONTHS,
+    available: Collection[int] | None = None,
 ) -> dict:
     """Score a candidate fear factor `level` (-5..+5) in net gold/month equivalent."""
     active = VANILLA if rules is None else rules
@@ -163,7 +176,7 @@ def evaluate_level(
     if lvl == 0:
         bid, unit_cost, delta_objs = None, 0.0, 0
     else:
-        bid, unit_cost = cheapest_object(lvl, active, resource_prices)
+        bid, unit_cost = cheapest_object(lvl, active, resource_prices, available=available)
         # If switching sign, existing opposite-side objects must be torn down/outweighed
         already = (
             objects_needed(population, current_level, active) if (current_level * lvl > 0) else 0
@@ -217,6 +230,7 @@ def target_fear_level(
     rules=None,
     resource_prices: Mapping[int, float] | None = None,
     payback_months: float = DEFAULT_PAYBACK_MONTHS,
+    available: Collection[int] | None = None,
 ) -> dict:
     """Choose the optimal fear factor level in [-5..+5] (eco boom <-> combat pivot).
 
@@ -237,6 +251,7 @@ def target_fear_level(
             rules=active,
             resource_prices=resource_prices,
             payback_months=payback_months,
+            available=available,
         )
         for lvl in range(-5, 6)
     ]

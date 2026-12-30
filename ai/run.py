@@ -832,7 +832,12 @@ class Player:
             return self.rules
 
         def _peek_ram(batch):
-            return hands.read_back(self.hands.ask(batch, "PEEK"))
+            if not batch:
+                return {}
+            lines = self.hands.send([dict(command) for command in batch])
+            if not any("PEEK" in line for line in lines):
+                raise hands.NoAnswer("PEEK")
+            return hands.read_back(lines)
 
         try:
             probed = corpus.probe_live(_peek_ram, player_slot=self.slot, base=self.rules)
@@ -3586,7 +3591,7 @@ class Player:
                 return
             self.note("order", tick, answer="queued" if taken else "refused", **order)
         spent = mason.takes(parts)
-        picture["wood"] = max(0, picture["wood"] - spent[mason.WOOD])
+        self._deduct_materials(picture, wood=spent[mason.WOOD])
         self.buy_stone(tick, picture, work)
 
     def buy_stone(self, tick, picture, work):
@@ -3632,7 +3637,7 @@ class Player:
         self.pays(tick, pieces * price)
         self.awaited[ware] = (picture["goods"].get(ware, 0), tick, pieces)
         self.bought[ware] = self.bought.get(ware, 0) + pieces
-        picture["gold"] = max(0, picture["gold"] - pieces * price)
+        self._deduct_materials(picture, gold=pieces * price)
         self.say(
             "Takt %d: kauft %d Stein am Markt (%g Gold das Stück) für den Ring um ihre Burg."
             % (tick, pieces, price)
@@ -5171,21 +5176,61 @@ class Player:
         """What a piece of wood costs her at the market."""
         return (self.buying or {}).get(works.WOOD) or self.prices.get(works.WOOD, 0)
 
+    @staticmethod
+    def _material_stock(picture, key, ware):
+        """Available stock of `(key, ware)` checking integer `ResourceType`, string key in `goods`, and top-level `picture`."""
+        goods = picture.get("goods") or {}
+        if ware in goods:
+            return goods[ware]
+        if key in goods:
+            return goods[key]
+        return picture.get(key, 0)
+
+    @staticmethod
+    def _deduct_materials(picture, *, wood=0, stone=0, iron=0, pitch=0, gold=0):
+        """Deduct spent materials consistently from both top-level `picture` keys and `picture["goods"]`."""
+        parts = (
+            ("wood", works.WOOD, wood),
+            ("stone", works.STONE, stone),
+            ("iron", works.IRON, iron),
+            ("pitch", works.PITCH, pitch),
+            ("gold", corpus.schema.RT_GOLD, gold),
+        )
+        spent_any = False
+        for key, _ware, spent in parts:
+            if spent <= 0:
+                continue
+            spent_any = True
+            if key in picture:
+                picture[key] = max(0, picture[key] - spent)
+        if not spent_any:
+            return
+        raw_goods = picture.get("goods")
+        if raw_goods is not None or iron > 0 or pitch > 0:
+            goods = dict(raw_goods or {})
+            for key, ware, spent in parts:
+                if spent <= 0:
+                    continue
+                if ware in goods:
+                    goods[ware] = max(0, goods[ware] - spent)
+                if key in goods:
+                    goods[key] = max(0, goods[key] - spent)
+                if ware not in goods and key not in goods:
+                    if key in picture:
+                        goods[ware] = picture[key]
+                    elif key in ("iron", "pitch"):
+                        goods[ware] = 0
+            picture["goods"] = goods
+
     def missing_materials(self, picture, code):
         """Return `[(ware, short_qty)]` for stone, iron, and pitch required by `code` beyond current stock."""
         price = self.price.get(code) or {}
-        goods = picture.get("goods") or {}
         short = []
         for key, ware in (("stone", works.STONE), ("iron", works.IRON), ("pitch", works.PITCH)):
             need = price.get(key, 0)
             if need <= 0:
                 continue
-            if ware in goods:
-                have_qty = goods[ware]
-            elif ware == works.STONE:
-                have_qty = picture.get("stone", 0)
-            else:
-                have_qty = 0
+            have_qty = self._material_stock(picture, key, ware)
             if need > have_qty:
                 short.append((ware, need - have_qty))
         return short
@@ -5197,11 +5242,12 @@ class Player:
         pitch_need = price.get("pitch", 0)
         if not stone_need and not iron_need and not pitch_need:
             return True
-        goods = picture.get("goods") or {}
-        have_stone = goods[works.STONE] if works.STONE in goods else picture.get("stone", 0)
+        have_stone = self._material_stock(picture, "stone", works.STONE)
+        have_iron = self._material_stock(picture, "iron", works.IRON)
+        have_pitch = self._material_stock(picture, "pitch", works.PITCH)
         short_stone = max(0, stone_need - have_stone)
-        short_iron = max(0, iron_need - goods.get(works.IRON, 0))
-        short_pitch = max(0, pitch_need - goods.get(works.PITCH, 0))
+        short_iron = max(0, iron_need - have_iron)
+        short_pitch = max(0, pitch_need - have_pitch)
         if not short_stone and not short_iron and not short_pitch:
             return True
         if not picture.get("buildings", {}).get(economy.MARKET_TYPE):
@@ -5248,6 +5294,7 @@ class Player:
         if not self.can_cover_materials(picture, price):
             return None
         month = tick // economy.MONTH_TICKS
+        key_for_ware = {works.STONE: "stone", works.IRON: "iron", works.PITCH: "pitch"}
         purchased_any = False
         for ware, lack in short:
             unit_price = self.buying.get(ware)
@@ -5257,11 +5304,7 @@ class Player:
                 self.no_room = True
                 return True if purchased_any else None
             lots = -(-lack // economy.LOT)
-            stock_now = (
-                goods[ware]
-                if ware in goods
-                else (picture.get("stone", 0) if ware == works.STONE else 0)
-            )
+            stock_now = self._material_stock(picture, key_for_ware[ware], ware)
             because = {"stock": stock_now, "short": lack, "gold": picture["gold"], "for": code}
             order = {"verb": "buy", "ware": ware, "because": because, "purpose": "income"}
             try:
@@ -5281,7 +5324,7 @@ class Player:
             self.awaited[ware] = (stock_now, self.given(tick), pieces)
             self.bought[ware] = self.bought.get(ware, 0) + pieces
             self.pays(tick, pieces * unit_price)
-            picture["gold"] = max(0, picture["gold"] - pieces * unit_price)
+            self._deduct_materials(picture, gold=pieces * unit_price)
             if ware in WARES:
                 self.say(
                     "Takt %d: kauft %d %s am Markt (%g Gold das Stück) für %s."
@@ -5675,21 +5718,33 @@ class Player:
             float(picture.get("population", 0)) * 2.5,
         )
         hostiles = sum(
-            1 for _ in (picture.get("approaching") or {}).values()
+            int(count or 0) for count in (picture.get("approaching") or {}).values()
         ) + len(picture.get("hostile") or ())
         combat_weight = float(hostiles) * 80.0
         current_level = int(picture.get("fear_level", 0) or 0)
+        current_pop_fear = float(picture.get("pop_fear", 0.0) or 0.0)
+        weekly_without_fear = (
+            float(picture.get("weekly_change_without_tax", 0.0) or 0.0) - current_pop_fear
+        )
+        available = {
+            corpus.schema.BUILDING_ID_BY_CODE[code]
+            for code in self.table
+            if code in corpus.schema.BUILDING_ID_BY_CODE
+            and code not in self.no_place
+            and (not self.price or code in self.price)
+        }
         plan = fear.target_fear_level(
             population=picture["population"],
             base_production_gold=base_prod,
             popularity=picture["popularity"],
-            weekly_change_without_fear=picture["weekly_change_without_tax"],
+            weekly_change_without_fear=weekly_without_fear,
             growing=self.growing,
             combat_weight=combat_weight,
             current_level=current_level,
             rules=self.rules,
             resource_prices=self.buying,
             payback_months=DURABLE_MONTHS,
+            available=available or None,
         )
         self.fear_plan = plan
         return plan
@@ -6374,8 +6429,16 @@ class Player:
                     break
                 more = -(-short // economy.LOT)
                 lots += more
-                plan["wood"] += more * economy.LOT
-                plan["gold"] -= more * economy.LOT * price
+                added_wood = more * economy.LOT
+                plan["wood"] += added_wood
+                if plan.get("goods") is not None:
+                    plan_goods = dict(plan["goods"])
+                    if works.WOOD in plan_goods:
+                        plan_goods[works.WOOD] += added_wood
+                    if "wood" in plan_goods:
+                        plan_goods["wood"] += added_wood
+                    plan["goods"] = plan_goods
+                self._deduct_materials(plan, gold=added_wood * price)
             wanted.append((code, chosen))
             state = self.count_in(plan, state, code)
             if code == economy.WELL or (chosen and chosen[2] == "trial"):
@@ -6437,7 +6500,7 @@ class Player:
         self._keep_known = True
         self.bought[works.WOOD] = self.bought.get(works.WOOD, 0) + bought * economy.LOT
         self.pays(tick, bought * economy.LOT * price)
-        picture["gold"] = max(0, gold - bought * economy.LOT * price)
+        self._deduct_materials(picture, gold=bought * economy.LOT * price)
         if self.once_for("buying", tuple(codes)):
             whom = self.name(code) if len(codes) == 1 else "ihre nächsten %d Gebäude" % len(codes)
             what = "" if len(codes) == 1 else " (%s)" % self.named(codes)
@@ -6688,18 +6751,14 @@ class Player:
         """The numbers of her brain as they are with this building standing: one more of it, its workplaces open, the
         room it gives - and what it costs taken off the store (`picture`, in place)."""
         price = self.price[code]
-        for part, spent in (
-            ("wood", self.cost[code]),
-            ("stone", price["stone"]),
-            ("gold", price["gold"]),
-        ):
-            picture[part] = max(0, picture[part] - spent)
-        if price.get("iron") or price.get("pitch"):
-            goods = dict(picture.get("goods") or {})
-            for key, ware in (("iron", works.IRON), ("pitch", works.PITCH)):
-                if price.get(key):
-                    goods[ware] = max(0, goods.get(ware, 0) - price[key])
-            picture["goods"] = goods
+        self._deduct_materials(
+            picture,
+            wood=self.cost[code],
+            stone=price.get("stone", 0),
+            iron=price.get("iron", 0),
+            pitch=price.get("pitch", 0),
+            gold=price.get("gold", 0),
+        )
         return dict(growth.counted_in(s, code), wood=picture["wood"])
 
     def build(self, view, picture):

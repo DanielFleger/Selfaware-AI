@@ -110,8 +110,10 @@ SOLD_WHOLE_EXTENDED = SOLD_WHOLE + (
 
 
 def export_wares(rules=None):
-    """Wares eligible for full lot-by-lot export (classic SOLD_WHOLE for rules=None, extended when rules given)."""
-    return SOLD_WHOLE if rules is None else SOLD_WHOLE_EXTENDED
+    """Wares eligible for full lot-by-lot export (classic SOLD_WHOLE for Vanilla/None, extended for modded rules)."""
+    if rules is None or rules is VANILLA or not rules.is_modded:
+        return SOLD_WHOLE
+    return SOLD_WHOLE_EXTENDED
 
 
 WOOD_WARE, FRUIT_WARE = (

@@ -63,6 +63,7 @@ BT_KEEPFOUR = 43
 BT_KEEPFIVE = 44
 BT_GATEHOUSELARGE = 45
 BT_GATEHOUSESMALL = 46
+BT_WOODGATE1 = 47
 BT_DRAWBRIDGE = 49
 BT_FIREBALLISTA = 54
 BT_GALLOWS = 62
@@ -196,6 +197,19 @@ BAD_FEAR_BUILDINGS: tuple[int, ...] = (
     BT_CHOPPINGBLOCK,
     BT_DUNKINGSTOOL,
 )
+# Placeable bad fear buildings in SHC 1.41 (OpenSHC convertBuildingTypeToCommandBuildingType.cpp
+# & getBuildingSizeForCommandBuildingType.cpp: excludes unplaceable BT_WITCHHOIST & BT_RACKFLOGGING)
+BUILDABLE_BAD_FEAR_BUILDINGS: tuple[int, ...] = (
+    BT_GALLOWS,
+    BT_STOCKS,
+    BT_CESSPIT,
+    BT_BURNINGSTAKE,
+    BT_GIBBET,
+    BT_DUNGEON,
+    BT_STRETCHINGRACK,
+    BT_CHOPPINGBLOCK,
+    BT_DUNKINGSTOOL,
+)
 GOOD_FEAR_BUILDINGS: tuple[int, ...] = (
     BT_MAYPOLE,
     BT_GARDEN,
@@ -203,6 +217,7 @@ GOOD_FEAR_BUILDINGS: tuple[int, ...] = (
     BT_SHRINE,
     BT_DANCINGBEAR,
 )
+BUILDABLE_GOOD_FEAR_BUILDINGS: tuple[int, ...] = GOOD_FEAR_BUILDINGS
 
 BUILDING_CODE_BY_ID: Mapping[int, str] = MappingProxyType(
     {
@@ -429,7 +444,7 @@ class LiveRuleset:
     # RenderingDefinedData tables (OpenSHC RenderingDefinedData.hpp:170-176)
     # StartGoldPerFairnessLevel[3][5][2] and NoRushTicks[5]
     start_gold_table: tuple[tuple[tuple[int, int], ...], ...] = ()
-    no_rush_ticks_table: tuple[int, ...] = (0, 6000, 12000, 18000, 24000)
+    no_rush_ticks_table: tuple[int, ...] = (0, 12000, 24000, 48000, 72000)
     # Match-session & executable-layout metadata (EXCLUDED from balance_fingerprint!)
     start_resources: Mapping[int, int] = field(default_factory=_empty_map)
     skirmish_no_rush_ticks: int = 0
@@ -508,6 +523,20 @@ class LiveRuleset:
     @property
     def cathedral_bonus(self) -> int:
         return self.religion.cathedral_bonus
+
+    @property
+    def balance_fingerprint(self) -> str:
+        """Canonical 16-hex SHA-256 balance fingerprint of this ruleset."""
+        from ai.corpus.fingerprint import balance_fingerprint
+
+        return balance_fingerprint(self)
+
+    @property
+    def is_modded(self) -> bool:
+        """True when this ruleset's balance fingerprint diverges from Vanilla 1.41."""
+        if self is VANILLA:
+            return False
+        return self.balance_fingerprint != VANILLA.balance_fingerprint
 
     def buy_unit_price(self, ware: int) -> float:
         """Market buy price per single unit of `ware` (table stores price per 5 pieces)."""
@@ -627,6 +656,7 @@ def vanilla_ruleset() -> LiveRuleset:
                 BT_MARKETPLACE: (5, 0, 0, 0, 0),
                 BT_WELL: (0, 0, 0, 0, 30),
                 BT_OILSMELTER: (0, 0, 10, 0, 100),
+                BT_SIEGETENT: (10, 0, 0, 0, 0),
                 BT_WHEATFARM: (15, 0, 0, 0, 0),
                 BT_HOPFARM: (15, 0, 0, 0, 0),
                 BT_APPLEFARM: (5, 0, 0, 0, 0),
@@ -638,19 +668,29 @@ def vanilla_ruleset() -> LiveRuleset:
                 BT_CATHEDRAL: (0, 0, 0, 0, 1000),
                 BT_GATEHOUSELARGE: (0, 20, 0, 0, 0),
                 BT_GATEHOUSESMALL: (0, 10, 0, 0, 0),
+                BT_WOODGATE1: (10, 0, 0, 0, 0),
                 BT_DRAWBRIDGE: (10, 0, 0, 0, 0),
+                BT_FIREBALLISTA: (0, 0, 0, 0, 150),
                 BT_GALLOWS: (0, 0, 0, 0, 50),
                 BT_STOCKS: (0, 0, 0, 0, 45),
                 BT_WITCHHOIST: (0, 0, 0, 0, 40),
                 BT_MAYPOLE: (0, 0, 0, 0, 25),
                 BT_GARDEN: (0, 0, 0, 0, 30),
                 BT_KILLINGPIT: (6, 0, 0, 0, 0),
+                BT_PITCHDITCH: (0, 0, 0, 1, 0),
                 BT_WATERPOT: (0, 0, 0, 0, 60),
                 BT_TOWER1: (0, 10, 0, 0, 0),
                 BT_TOWER2: (0, 10, 0, 0, 0),
                 BT_TOWER3: (0, 15, 0, 0, 0),
                 BT_TOWER4: (0, 35, 0, 0, 0),
                 BT_TOWER5: (0, 40, 0, 0, 0),
+                BT_CATAPULT: (0, 0, 0, 0, 150),
+                BT_TREBUCHET: (0, 0, 0, 0, 150),
+                BT_BATTERINGRAM: (0, 0, 0, 0, 150),
+                BT_SIEGETOWER: (0, 0, 0, 0, 150),
+                BT_SHIELD: (0, 0, 0, 0, 5),
+                BT_MANGONEL: (0, 0, 0, 0, 50),
+                BT_BALLISTA: (0, 0, 0, 0, 50),
                 BT_CESSPIT: (0, 0, 0, 0, 40),
                 BT_BURNINGSTAKE: (0, 0, 0, 0, 45),
                 BT_GIBBET: (0, 0, 0, 0, 50),
@@ -662,7 +702,9 @@ def vanilla_ruleset() -> LiveRuleset:
                 BT_DOGCAGE: (10, 0, 0, 0, 100),
                 BT_STATUE: (0, 0, 0, 0, 30),
                 BT_SHRINE: (0, 0, 0, 0, 30),
+                BT_BEEHIVE: (0, 0, 0, 0, 30),
                 BT_DANCINGBEAR: (0, 0, 0, 0, 20),
+                BT_BEARCAVE: (0, 0, 0, 0, 30),
             }
         ),
         building_housing=MappingProxyType(
@@ -682,6 +724,8 @@ def vanilla_ruleset() -> LiveRuleset:
                 BT_IRONMINE: 2,
                 BT_PITCHRIG: 1,
                 BT_HUNTERSHUT: 1,
+                BT_MERCENARYPOST: 1,
+                BT_BARRACKS: 1,
                 BT_FLETCHER: 1,
                 BT_BLACKSMITH: 1,
                 BT_POLETURNER: 1,
@@ -693,7 +737,6 @@ def vanilla_ruleset() -> LiveRuleset:
                 BT_INN: 1,
                 BT_APOTHECARY: 1,
                 BT_WELL: 1,
-                BT_OILSMELTER: 1,
                 BT_WHEATFARM: 1,
                 BT_HOPFARM: 1,
                 BT_APPLEFARM: 1,
@@ -702,15 +745,19 @@ def vanilla_ruleset() -> LiveRuleset:
                 BT_CHAPEL: 1,
                 BT_CHURCH: 1,
                 BT_CATHEDRAL: 1,
+                BT_WATERPOT: 3,
             }
         ),
         storage_limits=MappingProxyType(
             {
+                RT_LOGS: 48,
                 RT_WOOD: 48,
                 RT_HOPS: 16,
                 RT_STONE: 48,
+                RT_PARTIALSTONE: 48,
                 RT_IRON: 48,
                 RT_PITCH: 16,
+                RT_PARTIALPITCH: 16,
                 RT_WHEAT: 32,
                 RT_BREAD: 250,
                 RT_CHEESE: 250,
@@ -736,6 +783,7 @@ def vanilla_ruleset() -> LiveRuleset:
                 RT_STONE: 70,
                 RT_IRON: 225,
                 RT_PITCH: 100,
+                RT_PARTIALPITCH: 100,
                 RT_WHEAT: 115,
                 RT_BREAD: 40,
                 RT_CHEESE: 40,
@@ -760,6 +808,7 @@ def vanilla_ruleset() -> LiveRuleset:
                 RT_STONE: 35,
                 RT_IRON: 115,
                 RT_PITCH: 50,
+                RT_PARTIALPITCH: 50,
                 RT_WHEAT: 40,
                 RT_BREAD: 20,
                 RT_CHEESE: 20,
@@ -851,6 +900,12 @@ def vanilla_ruleset() -> LiveRuleset:
         global_skirmish_bonus=True,
         iron_double_pickup=False,
         leather_per_cow=3,
+        start_gold_table=(
+            ((8000, 2000), (4000, 2000), (2000, 2000), (2000, 4000), (2000, 8000)),
+            ((8000, 2000), (4000, 2000), (2000, 2000), (2000, 4000), (2000, 8000)),
+            ((40000, 3000), (20000, 7000), (10000, 10000), (7000, 20000), (3000, 40000)),
+        ),
+        no_rush_ticks_table=(0, 12000, 24000, 48000, 72000),
     )
 
 
