@@ -4827,6 +4827,31 @@ class Player:
         ]
         ring = math.ceil(self.ring_work.keep[mason.STONE]) if self.ring_work else 0
         kept_wares = {**self.keep, works.STONE: self.keep.get(works.STONE, 0) + ring}
+        if not short and picture.get("enemies"):
+            # Reserve stone for BT_BARRACKS until built so she never dumps stone down to 8 right before placing it.
+            if not picture["buildings"].get(siege.facts.BARRACKS_TYPE):
+                barracks_stone = (self.price.get(economy.BARRACKS) or {}).get("stone", 0)
+                if barracks_stone > 0:
+                    kept_wares[works.STONE] = max(
+                        kept_wares.get(works.STONE, 0), ring + barracks_stone
+                    )
+            # On non-vanilla balances (e.g. Ascension) where Blacksmith costs 0 gold + stone/iron,
+            # preserve starter iron/stone until weapon workshops are established.
+            if self._is_non_vanilla():
+                standing_shops = sum(
+                    picture["buildings"].get(self.types[c], 0) for c in WORKSHOPS if c in self.types
+                )
+                if standing_shops < 3:
+                    bs_price = self.price.get(works.BLACKSMITH) or {}
+                    if bs_price.get("gold", 0) == 0:
+                        if bs_price.get("stone", 0) > 0:
+                            kept_wares[works.STONE] = max(
+                                kept_wares.get(works.STONE, 0), ring + bs_price["stone"]
+                            )
+                        if bs_price.get("iron", 0) > 0:
+                            kept_wares[works.IRON] = max(
+                                kept_wares.get(works.IRON, 0), bs_price["iron"]
+                            )
         if (
             not short
             and picture["buildings"].get(siege.facts.BARRACKS_TYPE)
@@ -5498,14 +5523,38 @@ class Player:
                 return False
             ranged_need = True
             max_want = min(army.WAVE, army_cap - standing)
+        cur_units = picture.get("units") or {}
+        cur_ranged = (
+            cur_units.get(siege.facts.CROSSBOWMAN, 0)
+            + cur_units.get(siege.facts.ARCHER, 0)
+            + cur_units.get(army.ARAB_ARCHER, 0)
+            + cur_units.get(siege.facts.HORSE_ARCHER, 0)
+        )
+        cur_melee = (
+            cur_units.get(siege.facts.SWORDSMAN, 0)
+            + cur_units.get(army.ARAB_SWORDSMAN, 0)
+            + cur_units.get(siege.facts.KNIGHT, 0)
+            + cur_units.get(siege.facts.MACEMAN, 0)
+            + cur_units.get(siege.facts.PIKEMAN, 0)
+        )
         candidates = (
-            (siege.facts.CROSSBOWMAN, siege.facts.ARCHER, siege.facts.SWORDSMAN)
-            if ranged_need
-            else (
-                siege.facts.KNIGHT,
+            (
+                siege.facts.CROSSBOWMAN,
+                siege.facts.ARCHER,
                 siege.facts.SWORDSMAN,
+                siege.facts.KNIGHT,
                 siege.facts.MACEMAN,
                 siege.facts.PIKEMAN,
+                siege.facts.SPEARMAN,
+            )
+            if (ranged_need or cur_ranged <= int(cur_melee * 1.4))
+            else (
+                siege.facts.SWORDSMAN,
+                siege.facts.KNIGHT,
+                siege.facts.CROSSBOWMAN,
+                siege.facts.MACEMAN,
+                siege.facts.PIKEMAN,
+                siege.facts.ARCHER,
                 siege.facts.SPEARMAN,
             )
         )
@@ -6942,6 +6991,17 @@ class Player:
         food_survival_cap = max(4, min(14, picture["population"] // 8 + 2))
         food_hungry_cap = max(8, picture["population"] // 5 + 4)
         hungry = self.hungry(picture) and total_food_farms < food_hungry_cap
+        # OpenSHC UpdateKeep halts peasant arrivals at 24 idle campfire peasants.
+        # When peasants pile up (>=16 free) while weapon workshops are scarce (<4) and we are not
+        # under active attack, allow high-ROI workshops to build from real treasury cash so eco
+        # never stalls behind negative strike-wait budgets.
+        standing_shops = sum(have.get(c, 0) for c in WORKSHOPS)
+        campfire_shop_unblock = (
+            growth.free(s) >= 16
+            and standing_shops < 4
+            and not any((picture.get("approaching") or {}).values())
+            and not army.battle.outmatched_at_home(picture, (), army.FIGHT)
+        )
         offers, trying, bare, clear = {}, [], {}, {}
         for ware, stages in chains.items():
             if self.value(ware) is None and any(have.get(code) for code in stages):
@@ -6966,13 +7026,19 @@ class Player:
                 and total_food_farms < food_survival_cap
                 and (hungry or not has_food_farm)
             )
+            shop_unblock = (
+                campfire_shop_unblock
+                and ware in WORKSHOPS.values()
+                and self.comes_back(code, ware)
+                and (picture["gold"] - army.GOLD_RESERVE) >= price["gold"]
+            )
             if price["gold"] and not food_survival and not self.comes_back(code, ware):
                 continue
             if food_survival and price["gold"]:
                 floor = 0 if (not has_food_farm or picture["food"] <= 10) else army.GOLD_RESERVE
                 if picture["gold"] - floor < price["gold"]:
                     continue
-            elif not self.affords(code, ware, picture):
+            elif not shop_unblock and not self.affords(code, ware, picture):
                 continue
             if not self.can_cover_materials(picture, price):
                 continue
@@ -6984,7 +7050,9 @@ class Player:
                     continue
                 code, new = store, True
             if ware in WORKSHOPS.values():
-                if not self.affords(shop, ware, picture, self.growth_gold(picture)):
+                if not shop_unblock and not self.affords(
+                    shop, ware, picture, self.growth_gold(picture)
+                ):
                     continue
                 # a workshop and its armoury stand on the ground laid out for them (lay_out), or not at all
                 place, best = self.shop_place(code, ware)
@@ -7902,10 +7970,13 @@ class Player:
         if (
             picture["buildings"].get(siege.facts.BARRACKS_TYPE)
             and picture["buildings"].get(siege.facts.ARMOURY_TYPE)
+            and picture.get("enemies")
             and corpus.schema.goods_get(goods, works.CROSSBOWS, 0) >= 5
             and corpus.schema.goods_get(goods, works.LEATHER, 0) < 5
             and self.buying.get(works.LEATHER)
-            and spare > self.buying[works.LEATHER] * economy.LOT + 250
+            and (picture["gold"] - army.GOLD_RESERVE)
+            >= self.buying[works.LEATHER] * economy.LOT + 100
+            and not army.battle.outmatched_at_home(picture, (), army.FIGHT)
         ):
             wanted.append((works.LEATHER, "recruiting", 1, 0))
         for ware, purpose, lots, standing in wanted:
@@ -7921,10 +7992,8 @@ class Player:
                         "kauft keines, bevor ihr Lager einen weiteren Block hat." % tick
                     )
                 continue
-            # an empty granary does not wait for her fighters: only her reserve is kept back from the food
-            free = (
-                spare if ware in (works.ALE, works.LEATHER) else picture["gold"] - army.GOLD_RESERVE
-            )
+            # an empty granary (and crossbow leather pairing) does not wait behind strike chest
+            free = spare if ware == works.ALE else picture["gold"] - army.GOLD_RESERVE
             if ware == works.ALE and not standing:
                 # without an inn the first barrels only lie there: she buys them when the inn can be paid, too. In probe 43
                 # (27.12.2026) place 2 had paid 100 gold for them at tick 1167 and built its inn at 17501

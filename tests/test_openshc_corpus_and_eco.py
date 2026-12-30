@@ -2379,3 +2379,214 @@ def test_1vmany_barracks_and_weapon_reserve_unlock_crossbowmen():
     chosen_cap = p.choice(pic_cap, s_cap)
     assert chosen_cap is None or chosen_cap[0] != works.HUNTER
     assert chosen_cap is None or chosen_cap[1] not in works.FOOD
+
+
+def test_barracks_stone_reserve_campfire_unblock_leather_topup_and_strike_crossbow_recruit():
+    """Live Match 2-3 fixes:
+    1) trade() reserves stone for BT_BARRACKS (and Ascension 0-gold Blacksmith iron/stone);
+    2) _maybe_recruit_euro() trains Crossbowmen even when open_needs[0] is an Assassin strike;
+    3) supply() buys Leather Armor for stockpiled Crossbows despite negative strike gold_to_spare;
+    4) choice() unblocks workshops when campfire approaches the 24-peasant cap (free >= 16).
+    """
+    from ai import run as run_mod
+    from ai.brain import army, economy, siege, works
+
+    p = object.__new__(run_mod.Player)
+    p.slot = 1
+    p.stopped = False
+    p.rules = VANILLA
+    p.types = {
+        economy.BARRACKS: siege.facts.BARRACKS_TYPE,
+        works.ARMOURY: siege.facts.ARMOURY_TYPE,
+        works.FLETCHER: siege.facts.FLETCHER_TYPE,
+        works.BLACKSMITH: 13,
+        works.POLETURNER: 14,
+        works.ARMOURER: 15,
+        works.TANNER: 16,
+    }
+    p.price = {
+        economy.BARRACKS: {"wood": 0, "stone": 15, "iron": 0, "pitch": 0, "gold": 0},
+        works.ARMOURY: {"wood": 5, "stone": 0, "iron": 0, "pitch": 0, "gold": 0},
+        works.FLETCHER: {"wood": 20, "stone": 0, "iron": 0, "pitch": 0, "gold": 100},
+        works.BLACKSMITH: {"wood": 20, "stone": 0, "iron": 0, "pitch": 0, "gold": 200},
+    }
+    p.cost = {k: v["wood"] for k, v in p.price.items()}
+    p.keep = {}
+    p.sold = {}
+    p.sales = {}
+    p.selling = set()
+    p.sold_food = 0
+    p.ring_work = None
+    p.wood_most = 20
+    p.open_needs = []
+    p.said_for = {}
+    p.corners = {}
+    p.shop_ways = {}
+    p.retool = True
+    p.retool_off = False
+    p.prices = {works.STONE: 7, works.CROSSBOWS: 30, works.BOWS: 15, works.WOOD: 1}
+    p.buying = {works.STONE: 14, works.LEATHER: 25, works.WOOD: 4}
+    p.awaited = {}
+    p.shut = {}
+    p.missed = {}
+    p.bought = {}
+    p.slots = None
+    p.no_room = False
+    p.inns_due = 0
+    p.own_ale = False
+    p.ale_seen = False
+    p.rations = economy.NORMAL
+    p.food_short = 0
+    p.food_brought = 50
+    p.growing = True
+    p.chest_seen = 4000
+    p.coming = {}
+    p.euro_pending = {}
+    p._euro_reservations = []
+    p._euro_obs_units = {}
+    p._euro_obs_weapons = {}
+    p._euro_sync_tick = None
+    p.mind_decision = None
+    p.mind_pack = None
+    p.record = None
+    p.orders = []
+    p.out = None
+    p.notes = []
+    p.note = lambda *a, **kw: None
+    p.say = lambda *a, **kw: None
+    p.once = lambda *a, **kw: None
+    p.pays = lambda *a, **kw: None
+    p.table = {works.HUT: {"b": 3}}
+    p.hut_numbers = {}
+    p.shop_sites = set()
+    p.shop_refused = set()
+    p.no_place = set()
+    p.piled = {}
+    p.trial_month = -1
+    p.to_clear = None
+    p.shop_months = {}
+    p.wood_cost = None
+    p.known = {}
+    p.months = []
+    p.trees = []
+    p.home = (63, 192)
+    p.piles = [(51, 168)]
+    p.quarries = []
+    p.stone_piles = []
+    p.tethers = []
+    p.deposits = {}
+    p._quarry_boxes = []
+    p._mine_boxes = []
+    p.grove_seen = None
+    p.huts = []
+    p.hut_tree = {}
+    p.full_trees = set()
+    p.stores = []
+    p.fields = None
+    p.reach = 80
+    p.depot_at = (51, 168)
+    p.order_ticks = 200
+    p.paid = []
+
+    sold_wares = []
+    bought_wares = []
+    recruited = []
+
+    class StubHands:
+        def sell(self, ware):
+            sold_wares.append(ware)
+            return True
+
+        def buy(self, ware, lots=1):
+            bought_wares.append((ware, lots))
+            return lots
+
+        def recruit(self, unit_type, qty):
+            recruited.append((unit_type, qty))
+            return qty
+
+    p.hands = StubHands()
+
+    # 1. trade() MUST NOT sell stone when stock=15 and Barracks is unbuilt!
+    pic_trade = {
+        "tick": 2400,
+        "gold": 500,
+        "wood": 30,
+        "food": 30,
+        "population": 40,
+        "popularity": 80,
+        "tax_level": 2,
+        "rations": 2,
+        "food_part": 0.0,
+        "ale": 0.0,
+        "weekly_change_without_tax": 0.0,
+        "goods": {works.STONE: 15, works.WOOD: 30, works.FRUIT: 30},
+        "buildings": {economy.MARKET_TYPE: 1},
+        "enemies": [2, 3, 4],
+        "approaching": {},
+        "units": {},
+        "army": {"melee": [], "ranged": [], "raiders": []},
+        "hostile": {},
+    }
+    p.trade({"tick": 2400}, pic_trade)
+    assert works.STONE not in sold_wares
+
+    # 2. _maybe_recruit_euro() trains CROSSBOWMAN even when open_needs[0] is Assassin strike!
+    p.open_needs = [
+        {"purpose": "strike", "unit_type": army.ASSASSIN, "missing": 10, "size": 10, "against": 2}
+    ]
+    pic_euro = dict(
+        pic_trade,
+        goods={works.CROSSBOWS: 10, works.LEATHER: 10},
+        buildings={
+            economy.MARKET_TYPE: 1,
+            siege.facts.BARRACKS_TYPE: 1,
+            siege.facts.ARMOURY_TYPE: 1,
+        },
+        units={army.ARAB_SWORDSMAN: 6},
+    )
+    assert p._maybe_recruit_euro(2600, pic_euro, free=5) is True
+    assert recruited == [(siege.facts.CROSSBOWMAN, 5)]
+
+    # 3. supply() buys 1 lot of LEATHER for stockpiled CROSSBOWS even with negative gold_to_spare!
+    pic_sup = dict(
+        pic_trade,
+        gold=400,
+        goods={works.CROSSBOWS: 8, works.LEATHER: 0, works.FRUIT: 30},
+        buildings={
+            economy.MARKET_TYPE: 1,
+            siege.facts.BARRACKS_TYPE: 1,
+            siege.facts.ARMOURY_TYPE: 1,
+        },
+        blind=True,
+    )
+    p.supply({"tick": 2800, "buildings": {}, "units": {}, "players": []}, pic_sup)
+    assert (works.LEATHER, 1) in bought_wares
+
+    # 4. choice() campfire-cap unblock (free>=16, standing_shops<4) picks Fletcher despite negative gold_to_spare!
+    class FakeShopPlan:
+        ways = {(55, 170): (4, 4)}
+        store = (52, 170)
+
+    p.shop_plan = FakeShopPlan()
+    p.prices = {works.WOOD: 1, works.BOWS: 15, works.CROSSBOWS: 30}
+    p.value = lambda ware: 25.0 if ware == works.BOWS else None
+    s_camp = {
+        "wood": 40,
+        "population": 42,
+        "housing": 50,
+        "peasants": 20,
+        "open_jobs": 0,
+        "have": {works.ARMOURY: 1, works.FLETCHER: 0},
+    }
+    pic_camp = dict(
+        pic_trade,
+        gold=350,
+        wood=40,
+        food=40,
+        blind=True,
+        goods={works.WOOD: 40, works.FRUIT: 40},
+        buildings={economy.MARKET_TYPE: 1, siege.facts.ARMOURY_TYPE: 1},
+    )
+    chosen = p.choice(pic_camp, s_camp)
+    assert chosen is not None and chosen[0] == works.FLETCHER
