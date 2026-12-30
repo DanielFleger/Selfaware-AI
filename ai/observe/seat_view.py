@@ -655,14 +655,23 @@ def build_seat_view(
         housing=int(her.get("housing", 0)),
         tax_level=int(her.get("tax_level", 3)),
         rations=int(her.get("rations", 2)),
-        fear_factor=int(her.get("fear_factor", 0)),
+        fear_factor=int(her.get("fear_factor", her.get("fear_level", 0))),
         idle_peasants=int(own_unit_counts.get(peasant_type, 0)),
         waiting_peasants=waiting_peasants,
         busy_peasants=busy_peasants,
         buildings=own_buildings,
     )
 
-    # Identify other active seats (allies vs enemies)
+    # Identify other active seats (allies vs enemies); filter out inactive empty slots from eye.lua
+    # which always emits all 8 player rows even in 1v1 matches.
+    slots_with_units = {owner for owner, _ in foreign_raw}
+    slots_with_buildings = set()
+    for raw_key, raw_cnt in (raw_view.get("buildings") or {}).items():
+        if int(raw_cnt) > 0 and ":" in str(raw_key):
+            try:
+                slots_with_buildings.add(int(str(raw_key).split(":", 1)[0]))
+            except ValueError:
+                pass
     other_slots = sorted(
         slot for slot in set(keeps.keys()) | set(players_by_slot.keys()) if slot != me
     )
@@ -673,6 +682,19 @@ def build_seat_view(
         if slot not in players_by_slot:
             continue
         p_row = players_by_slot[slot]
+        has_presence = (
+            slot in keeps
+            or slot in slots_with_units
+            or slot in slots_with_buildings
+            or int(p_row.get("population", 0) or 0) > 0
+            or int(p_row.get("housing", 0) or 0) > 0
+            or int(p_row.get("current_ai", 0) or 0) > 0
+            or int(p_row.get("ai_type", 0) or 0) > 0
+            or str(p_row.get("kind", "")).lower() == "human"
+            or bool(p_row.get("alive", False))
+        )
+        if not has_presence:
+            continue
         slot_kinds[slot] = _infer_seat_kind(p_row, seat_kinds, slot)
         other_team = int(p_row["team"])
         if _are_allies(me, my_team, slot, other_team):
@@ -754,7 +776,7 @@ def build_seat_view(
     allies_map: dict[int, VisibleForeignSeat] = {}
     enemies_map: dict[int, VisibleForeignSeat] = {}
     for slot in other_slots:
-        if slot not in players_by_slot:
+        if slot not in players_by_slot or slot not in slot_kinds:
             continue
         p_row = players_by_slot[slot]
         b_counts = dict(buildings_by_owner.get(slot, ()))

@@ -256,7 +256,7 @@ def create_directory_junction(link_path: Path, target_path: Path, *, dry_run: bo
     """Create a directory junction (`mklink /J` on Windows, symlink elsewhere)."""
     if dry_run:
         return
-    if link_path.exists() or link_path.is_symlink():
+    if link_path.exists() or _is_junction_or_symlink(link_path):
         remove_junction_safe(link_path)
     link_path.parent.mkdir(parents=True, exist_ok=True)
     if sys.platform == "win32":

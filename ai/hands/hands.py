@@ -1408,6 +1408,10 @@ class Press:
         self.calls.clear()
         self.heard.clear()
         self.at_work.clear()
+        with self.books:
+            self.raised.clear()
+            self.total.clear()
+            self.in_vain.clear()
         self.looked = self.counted = self.kept = self.wove = None
         self.somebody.clear()
 

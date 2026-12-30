@@ -800,6 +800,7 @@ def evaluate_competitive_promotion(
     require_three_order_ffa4: bool = True,
     expected_schedule: Sequence[MatchSpec] | Mapping[str, Any] | None = None,
     require_schedule: bool = True,
+    max_crash_exclusion_rate: float = 0.05,
 ) -> dict[str, Any]:
     """Enforce Doctrine Section 10.2 competitive promotion gate with ZERO synthetic loopholes.
 
@@ -870,8 +871,15 @@ def evaluate_competitive_promotion(
         )
     )
     excluded_tainted_blocks = crash_excluded_blocks + corrupted_blocks
+    total_considered_blocks = len(complete_blocks) + excluded_tainted_blocks
+    crash_exclusion_rate = (
+        float(crash_excluded_blocks) / float(total_considered_blocks)
+        if total_considered_blocks > 0
+        else 0.0
+    )
+    crash_rate_ok = crash_exclusion_rate <= float(max_crash_exclusion_rate)
     schedule_supplied_ok = (expected_schedule is not None) or (not require_schedule)
-    schedule_integrity_ok = schedule_supplied_ok and (corrupted_blocks == 0)
+    schedule_integrity_ok = schedule_supplied_ok and (corrupted_blocks == 0) and crash_rate_ok
     complete_live_outcomes = [o for pid in sorted(complete_blocks) for o in complete_blocks[pid]]
 
     req_cells = (
@@ -1060,9 +1068,16 @@ def evaluate_competitive_promotion(
                 "expected_schedule_required (competitive promotion requires authoritative schedule)"
             )
         else:
-            rejection_reasons.append(
-                f"corrupted_or_truncated_parent_blocks={corrupted_blocks} (must be 0)"
-            )
+            if corrupted_blocks > 0:
+                rejection_reasons.append(
+                    f"corrupted_or_truncated_parent_blocks={corrupted_blocks} (must be 0)"
+                )
+            if not crash_rate_ok:
+                rejection_reasons.append(
+                    f"crash_exclusion_rate={crash_exclusion_rate:.3f} > "
+                    f"{float(max_crash_exclusion_rate):.3f} "
+                    f"({crash_excluded_blocks}/{total_considered_blocks} blocks)"
+                )
     if not blocks_ok:
         rejection_reasons.append(
             f"matched_parent_blocks={matched_parent_blocks} < {min_parent_blocks}"

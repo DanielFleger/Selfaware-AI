@@ -590,10 +590,13 @@ def test_a_file_counts_as_free_while_others_read_it_but_not_while_one_writes_it(
 
 def uses_of_the_tool(root):
     """(file, line, name) of every `shc.<name>` in code that imports the tool from selfaware.game.ucp."""
+    import unicodedata
+
     found = []
     for path in sorted(root.rglob("*.py")):
         source = path.read_text(encoding="utf-8", errors="replace")
-        if "selfaware.game.ucp" not in source or "shc" not in source:
+        norm = source if source.isascii() else unicodedata.normalize("NFKC", source)
+        if "selfaware" not in norm or "ucp" not in norm or "shc" not in norm:
             continue
         try:
             tree = ast.parse(source)
@@ -622,6 +625,15 @@ def test_no_code_in_the_repo_uses_a_name_the_tool_no_longer_has():
     assert len(uses) > 100, "the scan found too little to prove anything: %d uses" % len(uses)
     gone = ["%s:%d shc.%s" % use for use in uses if not hasattr(shc, use[2])]
     assert gone == []
+
+
+def test_uses_of_the_tool_handles_spaced_and_unicode_imports(tmp_path, monkeypatch):
+    import sys
+
+    probe = tmp_path / "spaced.py"
+    probe.write_text("from selfaware . game . ucp import shc\nshc.missing_fn()\n", encoding="utf-8")
+    monkeypatch.setattr(sys.modules[__name__], "REPO", tmp_path)
+    assert uses_of_the_tool(tmp_path) == [("spaced.py", 2, "missing_fn")]
 
 
 # ---------------------------------------------------------------- no clock

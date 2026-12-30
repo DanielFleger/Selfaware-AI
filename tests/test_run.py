@@ -5426,14 +5426,17 @@ def test_her_lines_about_guards_about_cover_and_about_nothing_left_to_do():
     ],
 )
 def test_how_many_assassins_an_enemy_can_have_goes_by_who_plays_him(entry, sits, number):
-    p, *_ = seated()
+    from ai.mind.decision import EngineBridgeConfig
+
+    f8_cfg = EngineBridgeConfig(enabled=True, fairness_profile="fair_vs_shc_ai")
+    p, *_ = seated(engine_config=f8_cfg)
     p.had = {run.army.ASSASSIN: 12}  # some of them have fallen
     seen = {"kinds": {71: 73, 72: 73, 30: MONK}, "enemies": [2], "lord_tiles": {}}
     now = view(3, entry=entry, sits=sits, buildings=POST)
     (told,) = p.his_assassins(now, seen).values()
     assert (told.all, told.home) == (number, number) and told.most >= number
     assert told.most == {5: 5, 13: 40, 2: 0}.get(sits[1], run.math.inf) or entry == 1
-    p, *_ = seated()  # a match she came into later: those who stand there
+    p, *_ = seated(engine_config=f8_cfg)  # a match she came into later: those who stand there
     (told,) = p.his_assassins(now, seen).values()
     assert told.all == told.home == min(number, 2)
 

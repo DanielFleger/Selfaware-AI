@@ -62,6 +62,37 @@ PERSONALITY_PLUGINS: tuple[tuple[str, str, str], ...] = (
 )
 
 _SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
+_SAFE_PLUGIN_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def _validate_safe_plugin_name(name: str) -> str:
+    cleaned = str(name).strip()
+    if (
+        not cleaned
+        or ".." in cleaned
+        or "/" in cleaned
+        or "\\" in cleaned
+        or not _SAFE_PLUGIN_NAME_RE.match(cleaned)
+    ):
+        raise ValueError(
+            f"Unsafe plugin_name {name!r}: must be a single path component matching [A-Za-z0-9._-]"
+        )
+    return cleaned
+
+
+def _ensure_contained_dir(target: Path, parent: Path) -> Path:
+    parent_res = parent.resolve()
+    target_res = target.resolve()
+    try:
+        target_res.relative_to(parent_res)
+    except ValueError as exc:
+        raise ValueError(
+            f"Refusing path outside output directory: {target_res} not under {parent_res}"
+        ) from exc
+    if target_res == parent_res:
+        raise ValueError(f"Refusing to operate directly on output root: {target_res}")
+    return target_res
+
 
 # Competitive equal starting troops used when `competitive_equal_troops=True` so every
 # league personality starts with identical forces across normal / crusader / deathmatch.
@@ -945,24 +976,27 @@ def _write_personality_plugin_from_pack(
     name: str,
     display_name: str,
     pack: Any,
+    author: str = AUTHOR,
     competitive_equal_troops: bool = False,
     operation_policy: dict[str, Any] | None = None,
 ) -> Path:
+    safe_name = _validate_safe_plugin_name(name)
     personality_id = pack.id
-    ai_dir_name = _personality_dir_name(name)
-    plug_dir = plugins_dir / f"{name}-{SERIES_VERSION}"
-    pack_rel_root = f"ucp/plugins/{name}-{SERIES_VERSION}/resources/ai/{ai_dir_name}/"
+    ai_dir_name = _validate_safe_plugin_name(_personality_dir_name(safe_name))
+    plugins_dir.mkdir(parents=True, exist_ok=True)
+    plug_dir = _ensure_contained_dir(plugins_dir / f"{safe_name}-{SERIES_VERSION}", plugins_dir)
+    pack_rel_root = f"ucp/plugins/{safe_name}-{SERIES_VERSION}/resources/ai/{ai_dir_name}/"
     pack_rel_json = f"{pack_rel_root}ai.json"
 
-    res_ai_root = plug_dir / "resources" / "ai"
+    res_ai_root = _ensure_contained_dir(plug_dir / "resources" / "ai", plug_dir)
     if res_ai_root.is_dir():
         shutil.rmtree(res_ai_root)
 
     definition = {
-        "name": name,
+        "name": safe_name,
         "display-name": display_name,
         "version": SERIES_VERSION,
-        "author": AUTHOR,
+        "author": author,
         "type": "plugin",
         "game": list(SUPPORTED_GAMES),
         "tags": ["ai", "aic", "content"],
@@ -1027,7 +1061,7 @@ def _write_personality_plugin_from_pack(
     meta_json = {
         "name": ai_dir_name,
         "description": description,
-        "author": AUTHOR,
+        "author": author,
         "link": "",
         "version": SERIES_VERSION,
         "defaultLang": "en",
@@ -1081,18 +1115,20 @@ def build_custom_personality_plugin(
     plugin_name: str | None = None,
     display_name: str | None = None,
     lobby_slot: str | None = None,
+    author: str = AUTHOR,
     competitive_equal_troops: bool = False,
 ) -> tuple[Path, Any]:
     """Compile and package ANY human-authored `strategy-author.v1` or `ai-pack.v2` JSON as a UCP 3.0.8 plugin."""
     src = Path(spec_path)
     pack, op_policy = _load_or_compile_pack(src, lobby_slot_override=lobby_slot)
     resolved_display = display_name or f"Selfaware AI: {pack.name}"
-    resolved_name = plugin_name or _slug_plugin_name(pack.id, pack.name)
+    resolved_name = _validate_safe_plugin_name(plugin_name or _slug_plugin_name(pack.id, pack.name))
     plug_dir = _write_personality_plugin_from_pack(
         Path(plugins_dir),
         name=resolved_name,
         display_name=resolved_display,
         pack=pack,
+        author=author,
         competitive_equal_troops=competitive_equal_troops,
         operation_policy=op_policy,
     )
@@ -1135,6 +1171,49 @@ def build_series(
     root = repo_root if repo_root is not None else Path(__file__).resolve().parents[2]
     personalities_root = root / "ai" / "personalities"
 
+    # Validate full manifest (all built-in + custom plugin names & lobby slots) BEFORE touching disk
+    claimed_slots: dict[str, str] = {}
+    claimed_names: set[str] = {
+        "Selfaware-AI-Core",
+        *(n for n, _, _ in DIFFICULTY_PLUGINS),
+    }
+    builtin_plans: list[tuple[str, str, str, Any]] = []
+    for name, display_name, personality_id in PERSONALITY_PLUGINS:
+        src_json = personalities_root / personality_id / "ai.json"
+        pack = load_pack(src_json)
+        safe_name = _validate_safe_plugin_name(name)
+        if safe_name.lower() in {n.lower() for n in claimed_names}:
+            raise ValueError(f"Duplicate plugin name '{safe_name}'")
+        prev = claimed_slots.get(pack.lobby_slot)
+        if prev is not None:
+            raise ValueError(
+                f"Personality lobby_slot collision on '{pack.lobby_slot}': {prev} vs {safe_name}"
+            )
+        claimed_names.add(safe_name)
+        claimed_slots[pack.lobby_slot] = safe_name
+        builtin_plans.append((safe_name, display_name, personality_id, pack))
+
+    custom_plans: list[tuple[str, str, Any, dict[str, Any] | None]] = []
+    for item in extra_packs:
+        if isinstance(item, tuple):
+            spec_p, slot_ov = item
+        else:
+            spec_p, slot_ov = item, None
+        pack, op_policy = _load_or_compile_pack(Path(spec_p), lobby_slot_override=slot_ov)
+        pname = _validate_safe_plugin_name(_slug_plugin_name(pack.id, pack.name))
+        if pname.lower() in {n.lower() for n in claimed_names}:
+            raise ValueError(
+                f"Duplicate plugin name '{pname}' from {spec_p} collides with an existing extension"
+            )
+        prev = claimed_slots.get(pack.lobby_slot)
+        if prev is not None:
+            raise ValueError(
+                f"Personality lobby_slot collision on '{pack.lobby_slot}': {prev} vs {pname} ({spec_p})"
+            )
+        claimed_names.add(pname)
+        claimed_slots[pack.lobby_slot] = pname
+        custom_plans.append((pname, f"Selfaware AI: {pack.name}", pack, op_policy))
+
     modules_dir = out / "modules"
     plugins_dir = out / "plugins"
     modules_dir.mkdir(parents=True, exist_ok=True)
@@ -1146,45 +1225,23 @@ def build_series(
     for name, display_name, tier in DIFFICULTY_PLUGINS:
         plugin_dirs.append(_build_difficulty_plugin(plugins_dir, name, display_name, tier))
 
-    claimed_slots: dict[str, str] = {}
-    for name, display_name, personality_id in PERSONALITY_PLUGINS:
-        src_json = personalities_root / personality_id / "ai.json"
-        pack = load_pack(src_json)
-        prev = claimed_slots.get(pack.lobby_slot)
-        if prev is not None:
-            raise ValueError(
-                f"Personality lobby_slot collision on '{pack.lobby_slot}': {prev} vs {name}"
-            )
-        claimed_slots[pack.lobby_slot] = name
+    for safe_name, display_name, _pid, pack in builtin_plans:
         plugin_dirs.append(
-            _build_personality_plugin(
+            _write_personality_plugin_from_pack(
                 plugins_dir,
-                name,
-                display_name,
-                personality_id,
-                personalities_root,
+                name=safe_name,
+                display_name=display_name,
+                pack=pack,
                 competitive_equal_troops=competitive_equal_troops,
             )
         )
 
-    for item in extra_packs:
-        if isinstance(item, tuple):
-            spec_p, slot_ov = item
-        else:
-            spec_p, slot_ov = item, None
-        pack, op_policy = _load_or_compile_pack(Path(spec_p), lobby_slot_override=slot_ov)
-        pname = _slug_plugin_name(pack.id, pack.name)
-        prev = claimed_slots.get(pack.lobby_slot)
-        if prev is not None and prev != pname:
-            raise ValueError(
-                f"Personality lobby_slot collision on '{pack.lobby_slot}': {prev} vs {pname} ({spec_p})"
-            )
-        claimed_slots[pack.lobby_slot] = pname
+    for pname, display_name, pack, op_policy in custom_plans:
         plugin_dirs.append(
             _write_personality_plugin_from_pack(
                 plugins_dir,
                 name=pname,
-                display_name=f"Selfaware AI: {pack.name}",
+                display_name=display_name,
                 pack=pack,
                 competitive_equal_troops=competitive_equal_troops,
                 operation_policy=op_policy,

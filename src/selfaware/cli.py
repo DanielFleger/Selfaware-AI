@@ -26,6 +26,10 @@ def _handle_author(args: argparse.Namespace) -> int:
 
     action = args.author_action
     if action == "new":
+        if args.output.exists() and not getattr(args, "force", False):
+            raise ValueError(
+                f"Output file already exists: {args.output} (pass --force to overwrite)"
+            )
         axes = default_axes_for_template(args.template)
         spec: dict[str, object] = {
             "schema": AUTHOR_SCHEMA_VERSION,
@@ -125,6 +129,7 @@ def _handle_author(args: argparse.Namespace) -> int:
             args.spec,
             plugin_name=args.plugin_name,
             lobby_slot=args.slot,
+            author=args.author,
             competitive_equal_troops=bool(args.competitive),
         )
         print(
@@ -181,10 +186,19 @@ def main(argv: list[str] | None = None) -> int:
     author_sub = author.add_subparsers(dest="author_action", required=True)
     author_new = author_sub.add_parser("new", help="scaffold a new strategy-author.v1 JSON file")
     author_new.add_argument("output", type=Path)
-    author_new.add_argument("--template", default="eco_boomer")
+    author_new.add_argument(
+        "--template",
+        default="eco_boomer",
+        help="Shipped base template (assassin_raider, eco_boomer, siege_fortress, sovereign, quartermaster)",
+    )
     author_new.add_argument("--name", default="Custom Strategist")
     author_new.add_argument("--id", dest="pack_id", default=None)
-    author_new.add_argument("--fallback", default="stabilize_economy")
+    author_new.add_argument(
+        "--fallback",
+        default="stabilize_economy",
+        help="Fallback directive (deny_replacements, stabilize_economy, fortify_keep, counter_raid, support_ally)",
+    )
+    author_new.add_argument("--force", action="store_true", help="Overwrite existing output file")
 
     author_val = author_sub.add_parser(
         "validate", help="compile and validate a strategy-author.v1 or ai-pack.v2 JSON file"
@@ -203,6 +217,9 @@ def main(argv: list[str] | None = None) -> int:
     author_pkg.add_argument("--out", type=Path, required=True, help="Target plugins/ directory")
     author_pkg.add_argument("--slot", default=None, help="Optional aiSwapper lobby slot override")
     author_pkg.add_argument("--plugin-name", default=None, help="Optional UCP3 plugin folder name")
+    author_pkg.add_argument(
+        "--author", default="Community", help="Creator credit in plugin metadata"
+    )
     author_pkg.add_argument(
         "--competitive",
         action="store_true",

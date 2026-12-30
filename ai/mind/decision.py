@@ -126,6 +126,45 @@ def _unit_combat_power(unit_type: int, health: int) -> float:
     return min(1.0, float(health) / max(1.0, max_hp))
 
 
+# Canonical Stronghold Crusader AI character ID -> aiSwapper lobby slot name
+# (grounded in OpenSHC AICState / tools/league/worker_runner.py).
+CHARACTER_NAME_BY_AI_ID: Mapping[int, str] = MappingProxyType(
+    {
+        1: "rat",
+        2: "snake",
+        3: "pig",
+        4: "wolf",
+        5: "saladin",
+        6: "caliph",
+        7: "sultan",
+        8: "richard",
+        9: "frederick",
+        10: "phillip",
+        11: "wazir",
+        12: "emir",
+        13: "nizar",
+        14: "sheriff",
+        15: "marshal",
+        16: "abbot",
+    }
+)
+AI_ID_BY_CHARACTER_NAME: Mapping[str, int] = MappingProxyType(
+    {name: ai_id for ai_id, name in CHARACTER_NAME_BY_AI_ID.items()}
+)
+
+
+def _is_contained_in(target: Path, root: Path) -> bool:
+    try:
+        target.resolve().relative_to(root.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def _is_safe_pack_id(pack_id: str) -> bool:
+    return bool(pack_id) and all(c.isalnum() or c in ("_", "-") for c in pack_id)
+
+
 @dataclass(frozen=True)
 class EngineBridgeConfig:
     """Runtime settings written by UCP3 `selfaware-engine/init.lua` to JSON."""
@@ -147,40 +186,79 @@ class EngineBridgeConfig:
     schema_version: str = "selfaware-engine-bridge.v1"
     source_path: str | None = None
 
+    def configured_ai_ids(self) -> frozenset[int]:
+        """Return Stronghold Crusader `current_ai` IDs bound to configured UCP3 personalities."""
+        if not self.enabled or not self.personalities:
+            return frozenset()
+        ids: set[int] = set()
+        for key in self.personalities:
+            ai_id = AI_ID_BY_CHARACTER_NAME.get(str(key).strip().lower())
+            if ai_id is not None:
+                ids.add(ai_id)
+        return frozenset(ids)
+
     def resolve_personality_pack(
         self,
         slot_or_key: int | str,
         *,
+        ai_id: int | None = None,
         repo_root: Path | None = None,
     ) -> Path | None:
-        """Resolve a configured personality pack JSON path for `slot_or_key` when present."""
+        """Resolve a configured personality pack JSON path for `slot_or_key` or `ai_id`.
+
+        Enforces strict path containment within trusted game/repo roots (rejects `..`
+        traversal and out-of-root absolute paths).
+        """
         if not self.enabled or not self.personalities:
             return None
-        key = str(slot_or_key)
-        entry = self.personalities.get(key) or self.personalities.get(key.lower())
-        if not isinstance(entry, Mapping):
+        lookup_keys: list[str] = [str(slot_or_key), str(slot_or_key).strip().lower()]
+        if ai_id is not None:
+            char_name = CHARACTER_NAME_BY_AI_ID.get(int(ai_id))
+            if char_name:
+                lookup_keys.append(char_name)
+        entry = None
+        for k in lookup_keys:
+            cand_entry = self.personalities.get(k)
+            if isinstance(cand_entry, Mapping):
+                entry = cand_entry
+                break
+        if entry is None:
             return None
+
         roots: list[Path] = []
         if self.source_path:
             src_p = Path(self.source_path).resolve()
             # Typical layout: <game_dir>/ucp/villagestudio/selfaware_engine_config.json
-            roots.extend([src_p.parent, src_p.parent.parent, src_p.parent.parent.parent])
+            # Trust game root (parent of `ucp/`) and the bridge dir itself, NOT broad OS parents.
+            if (
+                src_p.parent.name.lower() == "villagestudio"
+                and src_p.parent.parent.name.lower() == "ucp"
+            ):
+                roots.append(src_p.parent.parent.parent)
+            roots.append(src_p.parent)
         if repo_root is not None:
-            roots.append(Path(repo_root))
+            roots.append(Path(repo_root).resolve())
+        if not roots:
+            return None
+
         pack_path = entry.get("pack_path") or entry.get("packPath")
         if isinstance(pack_path, str) and pack_path.strip():
-            cand = Path(pack_path)
-            if cand.is_file():
-                return cand
-            for base in roots:
-                joined = base / pack_path
-                if joined.is_file():
-                    return joined
+            raw_p = Path(pack_path)
+            if raw_p.is_absolute():
+                resolved = raw_p.resolve()
+                if resolved.is_file() and any(_is_contained_in(resolved, r) for r in roots):
+                    return resolved
+            elif ".." not in raw_p.parts:
+                for base in roots:
+                    joined = (base / raw_p).resolve()
+                    if joined.is_file() and _is_contained_in(joined, base):
+                        return joined
         pack_id = entry.get("id")
-        if isinstance(pack_id, str) and pack_id.strip():
+        if isinstance(pack_id, str) and _is_safe_pack_id(pack_id.strip()):
+            clean_id = pack_id.strip()
             for base in roots:
-                joined = base / "ai" / "personalities" / pack_id / "ai.json"
-                if joined.is_file():
+                joined = (base / "ai" / "personalities" / clean_id / "ai.json").resolve()
+                if joined.is_file() and _is_contained_in(joined, base):
                     return joined
         return None
 
@@ -281,16 +359,22 @@ def load_engine_config(
     parsed_personalities: dict[str, Mapping[str, Any]] = {}
     if isinstance(raw_personalities, Mapping):
         for slot_k, entry in raw_personalities.items():
-            if isinstance(entry, Mapping):
-                clean_entry: dict[str, Any] = {}
-                for ek in ("id", "pack_path", "packPath", "fairness_profile", "fairnessProfile"):
-                    if ek in entry and entry[ek] is not None:
-                        clean_entry[ek] = str(entry[ek])
-                if "packPath" in clean_entry and "pack_path" not in clean_entry:
-                    clean_entry["pack_path"] = clean_entry["packPath"]
-                if "fairnessProfile" in clean_entry and "fairness_profile" not in clean_entry:
-                    clean_entry["fairness_profile"] = clean_entry["fairnessProfile"]
-                parsed_personalities[str(slot_k)] = MappingProxyType(clean_entry)
+            if not isinstance(slot_k, str) or not isinstance(entry, Mapping):
+                continue
+            clean_entry: dict[str, Any] = {}
+            for ek in ("id", "pack_path", "packPath", "fairness_profile", "fairnessProfile"):
+                val = entry.get(ek)
+                if val is not None:
+                    if not isinstance(val, str):
+                        raise ValueError(
+                            f"Engine bridge config personalities[{slot_k!r}].{ek} must be a string"
+                        )
+                    clean_entry[ek] = val
+            if "packPath" in clean_entry and "pack_path" not in clean_entry:
+                clean_entry["pack_path"] = clean_entry["packPath"]
+            if "fairnessProfile" in clean_entry and "fairness_profile" not in clean_entry:
+                clean_entry["fairness_profile"] = clean_entry["fairnessProfile"]
+            parsed_personalities[slot_k.strip().lower()] = MappingProxyType(clean_entry)
 
     return EngineBridgeConfig(
         enabled=True,

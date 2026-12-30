@@ -117,20 +117,14 @@ weave = _beside("weave")
 FIGHT = battle.numbers()  # the game's own table of health and melee damage (ai/catalog/fight.json)
 
 POST_TYPE = 8  # source: VillageStudio/lib/gebaeude.json, "laufzeit" of BT_MERCENARYPOST
-ARAB_ARCHER, ARAB_SWORDSMAN, SLAVE, HORSE_ARCHER = (
-    70,
-    75,
-    71,
-    74,
-)  # source: altbestand 2 & OpenSHC UnitType.hpp
+ARAB_ARCHER, ARAB_SWORDSMAN, SLAVE = 70, 75, 71  # source: altbestand 2, the unit table
 ASSASSIN = strike.ASSASSIN
 PRICE = {
     ARAB_ARCHER: 75,
     ARAB_SWORDSMAN: 80,
     SLAVE: 5,
     ASSASSIN: strike.COSTS,
-    HORSE_ARCHER: 80,
-}  # source: altbestand 2, OpenSHC UnitGoldCost & shc-lexicon recruit_tables.json, vanilla gold at the mercenary post
+}  # source: altbestand 2 and shc-lexicon recruit_tables.json, vanilla gold at the mercenary post
 LORD = 55  # source: src/selfaware/execution/lordschutz.py, type 55
 LORD_AT_HOME = 10  # source: ai/brain/situation.py LORD_AT_HOME - tiles from his keep: farther off a lord has left it
 LORD_KEEPS = 0.5  # source: Daniel 30.12.2026, asked in the session - so much of his health her lord has to keep even when it goes badly

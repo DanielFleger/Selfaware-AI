@@ -471,7 +471,7 @@ RECRUITS = {  # her lines name them in German; the numbers are the game's unit t
     army.ARAB_SWORDSMAN: "arabische Schwertkämpfer",
     army.SLAVE: "Sklaven",
     army.ASSASSIN: "Meuchelmörder",
-    army.HORSE_ARCHER: "berittene Bogenschützen",
+    siege.facts.HORSE_ARCHER: "berittene Bogenschützen",
 }
 FOES = {  # what one enemy fighter is called in her lines
     22: "Bogenschütze",
@@ -565,6 +565,7 @@ _FAIRNESS_STRICTNESS = {
     "samurai_daniel_legacy": 1,
     "fair_vs_shc_ai": 2,
     "fair_human_strict": 3,
+    "handicap_human_apm": 3,
 }
 
 _MIND_ROLE_TO_MERC_UNIT = {
@@ -576,8 +577,10 @@ _MIND_ROLE_TO_MERC_UNIT = {
     "siege_breach": siege.facts.ARAB_SWORDSMAN,
 }
 
+_MIND_FALLBACK_ARMY_CAP = 32
 
-def _load_mind_pack(profile, engine_config, slot):
+
+def _load_mind_pack(profile, engine_config, slot, *, ai_id=None):
     """Resolve an optional v2 or `strategy-author.v1` personality pack for `Player`.
 
     Returns `(AIPackV2 | None, operation_policy | None)`. Legacy selection files such as
@@ -591,20 +594,30 @@ def _load_mind_pack(profile, engine_config, slot):
         return profile, None
 
     target_path = None
+    explicit_profile = False
     if isinstance(profile, (str, os.PathLike)):
         if os.path.isfile(profile):
             target_path = Path(profile)
-    elif profile is None and engine_config is not None and slot is not None:
+            explicit_profile = True
+    elif profile is None and engine_config is not None and (slot is not None or ai_id is not None):
         resolver = getattr(engine_config, "resolve_personality_pack", None)
         if callable(resolver):
-            target_path = resolver(slot, repo_root=Path(REPO))
+            target_path = resolver(
+                slot if slot is not None else "",
+                ai_id=ai_id,
+                repo_root=Path(REPO),
+            )
     if target_path is None:
         return None, None
     try:
         raw = json.loads(target_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError) as exc:
+        if explicit_profile:
+            raise ValueError(f"Failed parsing personality pack {target_path}: {exc}") from exc
         return None, None
     if not isinstance(raw, dict):
+        if explicit_profile:
+            raise ValueError(f"Personality pack {target_path} must be a JSON object")
         return None, None
     schema_name = raw.get("schema")
     if schema_name == "strategy-author.v1":
@@ -876,30 +889,19 @@ class Player:
             self.wits_tier = "standard"
             self.telemetry_enabled = True
             self.balance_auto_probe = True
-        self.mind_pack, self.mind_policy = _load_mind_pack(profile, engine_config, slot)
+        self._explicit_mind_pack = False
+        self.mind_pack = None
+        self.mind_policy = None
         self.mind_engine = None
         self.mind_state = None
         self.mind_decision = None
         self._mind_last_tick = None
-        if self.mind_pack is not None:
-            if self.mind_pack.economy.retool_fletchers:
-                self.retool = True
-            pack_fp = self.mind_pack.fairness_profile
-            if _FAIRNESS_STRICTNESS.get(pack_fp, 0) > _FAIRNESS_STRICTNESS.get(
-                self.fairness_profile, 0
-            ):
-                from ai.observe.seat_view import FairnessGate
-
-                self.fairness_profile = pack_fp
-                self.fairness_gate = FairnessGate(profile=self.fairness_profile)
-            from ai.mind.decision import MindEngine
-
-            self.mind_engine = MindEngine(
-                self.mind_pack,
-                engine_config=engine_config,
-                operation_policy=self.mind_policy,
-            )
-            self.mind_state = self.mind_engine.new_state(slot or 0, load_epoch=0)
+        self._mind_bound_ai_id = None
+        self._tick_spent = 0
+        init_pack, init_policy = _load_mind_pack(profile, engine_config, slot)
+        if init_pack is not None:
+            self._explicit_mind_pack = profile is not None
+            self._bind_mind_pack(init_pack, init_policy, slot=slot)
         self.snapshot_ticks = snapshot_ticks
         self.release = release or (lambda: None)
         self.lock = lock or (lambda tick, units, place: None)
@@ -1049,10 +1051,30 @@ class Player:
         self._quarry_boxes, self._mine_boxes = [], []
         self._allies = ()
         self._press_epoch = None
+        self._tick_spent = 0
         self.mind_decision = None
         self._mind_last_tick = None
-        if getattr(self, "mind_state", None) is not None and getattr(self, "mind_pack", None):
-            self.mind_state.reset_for_epoch(getattr(self, "_load_epoch", 0), self.mind_pack, tick=0)
+        self._mind_bound_ai_id = None
+        if (
+            getattr(self, "_explicit_mind_pack", False)
+            and getattr(self, "mind_engine", None) is not None
+        ):
+            self.mind_state = self.mind_engine.new_state(
+                self.fixed_slot or 0, load_epoch=getattr(self, "_load_epoch", 0)
+            )
+        else:
+            self.mind_pack = None
+            self.mind_policy = None
+            self.mind_engine = None
+            self.mind_state = None
+            if (
+                self.profile is None
+                and self.engine_config is not None
+                and self.fixed_slot is not None
+            ):
+                slot_pack, slot_policy = _load_mind_pack(None, self.engine_config, self.fixed_slot)
+                if slot_pack is not None:
+                    self._bind_mind_pack(slot_pack, slot_policy, slot=self.fixed_slot)
         self.reach = hands.MAP_TILES
         # places for apple farms on her own land beyond that, the nearest first, and the tick at which she asked for them (far_field)
         self.outlying, self.outlying_at = [], None
@@ -2682,12 +2704,95 @@ class Player:
         self._evaluate_mind(view, picture, visible)
         return picture
 
+    def _bind_mind_pack(self, pack, policy=None, *, slot=None):
+        """Attach `pack` to this `Player`, keeping `Player` and `MindEngine` on identical strict fairness."""
+        from dataclasses import replace
+
+        from ai.mind.decision import EngineBridgeConfig, MindEngine
+
+        self.mind_pack = pack
+        self.mind_policy = policy
+        if pack.economy.retool_fletchers:
+            self.retool = True
+        pack_fp = pack.fairness_profile
+        if _FAIRNESS_STRICTNESS.get(pack_fp, 0) > _FAIRNESS_STRICTNESS.get(
+            self.fairness_profile, 0
+        ):
+            from ai.observe.seat_view import FairnessGate
+
+            self.fairness_profile = pack_fp
+            self.fairness_gate = FairnessGate(profile=self.fairness_profile)
+
+        base_cfg = self.engine_config
+        if base_cfg is not None and isinstance(base_cfg, EngineBridgeConfig):
+            eff_cfg = replace(base_cfg, fairness_profile=self.fairness_profile)
+        else:
+            eff_cfg = EngineBridgeConfig(
+                enabled=True,
+                fairness_profile=self.fairness_profile,
+                wits_tier=self.wits_tier,
+                telemetry_enabled=self.telemetry_enabled,
+                balance_auto_probe=self.balance_auto_probe,
+            )
+        self.mind_engine = MindEngine(
+            pack,
+            engine_config=eff_cfg,
+            operation_policy=policy,
+        )
+        eff_slot = self.slot if slot is None else slot
+        self.mind_state = self.mind_engine.new_state(
+            eff_slot or 0, load_epoch=getattr(self, "_load_epoch", 0)
+        )
+        self.mind_decision = None
+        self._mind_last_tick = None
+
+    def _ensure_mind_for_view(self, view):
+        """Bind a UCP3 character-keyed personality from `engine_config.personalities` on match view."""
+        if self.mind_engine is not None or self.profile is not None:
+            return
+        if self.engine_config is None or self.slot is None:
+            return
+        ai_id = None
+        for p in view.get("players") or ():
+            if int(p.get("slot", -1)) == self.slot:
+                ai_id = p.get("current_ai")
+                break
+        if self._mind_bound_ai_id == (self.slot, ai_id):
+            return
+        self._mind_bound_ai_id = (self.slot, ai_id)
+        pack, policy = _load_mind_pack(None, self.engine_config, self.slot, ai_id=ai_id)
+        if pack is not None:
+            self._bind_mind_pack(pack, policy, slot=self.slot)
+
+    def _allow_computer_ai_rules(self):
+        """True only when active fairness profile permits reading opponent computer-AI rules (F8 / R3)."""
+        from ai.observe.fairness import get_fairness_profile
+
+        try:
+            return bool(get_fairness_profile(self.fairness_profile).allow_computer_ai_rules)
+        except KeyError:
+            return False
+
+    def _unit_gold_price(self, kind):
+        """Balance-agnostic unit recruitment gold cost (live probed ruleset first, then vanilla fallback)."""
+        rules = getattr(self, "rules", None)
+        if rules is not None:
+            cost = rules.unit_gold_cost.get(kind)
+            if cost is not None:
+                return int(cost)
+        if kind in army.PRICE:
+            return int(army.PRICE[kind])
+        if kind == siege.facts.HORSE_ARCHER:
+            return 80
+        return None
+
     def _evaluate_mind(self, view, picture, visible_units):
         """Run declarative `MindEngine.evaluate()` on an immutable fairness-gated L0 `SeatView`.
 
-        Cached at `mind_engine.effective_cadence_ticks` (O(1) hot path between decision ticks).
+        Cached at `mind_decision.effective_cadence_ticks` (O(1) hot path between decision ticks).
         Does nothing when no v2/`strategy-author.v1` personality pack is attached.
         """
+        self._ensure_mind_for_view(view)
         engine = getattr(self, "mind_engine", None)
         if engine is None or self.slot is None:
             return None
@@ -2699,9 +2804,11 @@ class Player:
         if (
             self.mind_decision is not None
             and self._mind_last_tick is not None
+            and self.mind_state is not None
+            and self.mind_state.seat == self.slot
             and self.mind_state.load_epoch == epoch
             and tick >= self._mind_last_tick
-            and (tick - self._mind_last_tick) < engine.effective_cadence_ticks
+            and (tick - self._mind_last_tick) < self.mind_decision.effective_cadence_ticks
         ):
             picture["mind_decision"] = self.mind_decision
             return self.mind_decision
@@ -2716,7 +2823,7 @@ class Player:
             load_epoch=epoch,
             engine_config=self.engine_config,
         )
-        if self.mind_state.seat != self.slot:
+        if self.mind_state is None or self.mind_state.seat != self.slot:
             self.mind_state = engine.new_state(self.slot, load_epoch=epoch)
         bundle = engine.evaluate(seat_view, self.mind_state)
         self.mind_decision = bundle
@@ -2820,12 +2927,17 @@ class Player:
             self.his_raised[enemy] = self.his_raised.get(enemy, 0) + more
         self.posts = posts
         found = {}
+        allow_ai_rules = self._allow_computer_ai_rules()
         for p in view["players"]:
             enemy = p["slot"]
             if enemy not in picture["enemies"]:
                 continue
             sits = hands.seat(p)
-            most = table.get(p["current_ai"], 0) if sits == "computer" else math.inf
+            most = (
+                table.get(p["current_ai"], 0)
+                if (allow_ai_rules and sits == "computer")
+                else math.inf
+            )
             keeps = self.at_once if sits == "held" else math.inf
             raised = self.his_raised.get(enemy, 0)
             number = min(max(0, raised - self.his_fell.get(enemy, 0)), most, keeps)
@@ -2871,6 +2983,7 @@ class Player:
         """She has ordered something for so much gold: men, wood, stone, a building. What her people eat and drink is not paid from
         what she earns: it lowers it."""
         self.paid.append((tick, gold))
+        self._tick_spent = getattr(self, "_tick_spent", 0) + gold
 
     def income(self):
         """The gold that comes in for a tick, over the game month before her last look: what her gold and her goods were worth then,
@@ -2923,6 +3036,7 @@ class Player:
         # verified places into the next view's build when standing buildings did not change)
         tick = view["tick"]
         self._tick = tick
+        self._tick_spent = 0
         prev_built = self.built if self.doors is not None else None
         prev_known = self.known_places if self._keep_known else {}
         self.trees_read = self._trees_tick == tick
@@ -3073,7 +3187,8 @@ class Player:
         if not allies or picture.get("blind") or self.hands is None or self.slot is None:
             return
         reserve = max(600, army.watch_chest(picture) + 400)
-        surplus = int(picture.get("gold", 0)) - reserve
+        remaining_gold = max(0, int(picture.get("gold", 0)) - getattr(self, "_tick_spent", 0))
+        surplus = remaining_gold - reserve
         if surplus < 100:
             return
         full_lord = army.FIGHT["health"][army.LORD]
@@ -4692,7 +4807,8 @@ class Player:
             if tick <= asked["tick"]:
                 return  # the game has not worked her order off yet
             kind = asked["type"]
-            by_gold = round((asked["gold"] - gold) / army.PRICE[kind])
+            asked_price = asked.get("price") or self._unit_gold_price(kind) or 1
+            by_gold = round((asked["gold"] - gold) / asked_price)
             by_fire = asked["fire"] - fire
             taken = min(asked["number"], max(0, by_gold, by_fire))
             self.asked = None
@@ -4743,7 +4859,7 @@ class Player:
         mind_bundle = self.mind_decision
         if mind_bundle is not None:
             mil = mind_bundle.military_intent
-            if mil.action in ("defend_home", "emergency_defense") or not mil.params.get(
+            if mil.action in ("defend_home", "emergency_home_defense") or not mil.params.get(
                 "commit_attack", True
             ):
                 reckoned["raid"] = None
@@ -4760,17 +4876,26 @@ class Player:
             and free >= 1
         ):
             mil = mind_bundle.military_intent
-            if mil.params.get("commit_attack", False) or mil.action in (
-                "defend_home",
-                "emergency_defense",
-            ):
+            is_emergency = mil.action in ("defend_home", "emergency_home_defense")
+            can_mass = (
+                mil.params.get("commit_attack", False)
+                and mil.action not in ("build_defence_chest", "hold_and_build")
+                and bool(mil.params.get("defence_chest_met", False))
+            )
+            standing_combat = sum(
+                cnt
+                for u_kind, cnt in have.items()
+                if u_kind != army.LORD and u_kind in army.FIGHT["health"]
+            )
+            headroom = max(0, _MIND_FALLBACK_ARMY_CAP - standing_combat)
+            if (is_emergency or can_mass) and headroom >= 1:
                 pref_role = str(mil.params.get("primary_role", "ranged_dps"))
                 pref_kind = _MIND_ROLE_TO_MERC_UNIT.get(pref_role, army.ARAB_ARCHER)
-                unit_price = self.rules.unit_gold_cost.get(pref_kind) or army.PRICE.get(pref_kind)
+                unit_price = self._unit_gold_price(pref_kind)
                 if unit_price:
                     chest_floor = (
                         army.GOLD_RESERVE
-                        if mil.action in ("defend_home", "emergency_defense")
+                        if is_emergency
                         else max(
                             army.GOLD_RESERVE,
                             int(
@@ -4782,7 +4907,7 @@ class Player:
                         )
                     )
                     avail_gold = max(0, gold - chest_floor)
-                    count = min(free, avail_gold // unit_price, 6)
+                    count = min(free, avail_gold // unit_price, army.WAVE, headroom)
                     if count >= 1:
                         target_enemy = next(iter(picture.get("enemies") or ()), 0)
                         need = {
@@ -4825,16 +4950,18 @@ class Player:
         if "what" in need:
             order["aim"] = need["what"]
             what_for += ", Ziel: " + AIMS[need["what"]][0]
+        unit_cost = self._unit_gold_price(kind) or army.PRICE[kind]
         if quick:
-            price, keeps = army.PRICE[kind], army.GOLD_RESERVE
+            price, keeps = unit_cost, army.GOLD_RESERVE
             told = order, what_for
             levy_obj = hands.Levy(kind, number, price, *leaves, keeps, raised, told)
             if hasattr(quick, "epoch"):
-                quick.enlist(self.slot, levy_obj, epoch=self._press_epoch, tick=tick)
+                enlisted = quick.enlist(self.slot, levy_obj, epoch=self._press_epoch, tick=tick)
             else:
-                quick.enlist(self.slot, levy_obj)
-            # the peasants it raises now are no workplace's
-            self.mustered = max(0, min(number, fire - leaves[0], (gold - keeps) // price))
+                enlisted = quick.enlist(self.slot, levy_obj)
+            # the peasants it raises now are no workplace's (only when accepted for current epoch)
+            if enlisted is not False:
+                self.mustered = max(0, min(number, fire - leaves[0], (gold - keeps) // price))
             return
         try:
             taken = self.hands.recruit(kind, number)
@@ -4850,8 +4977,15 @@ class Player:
                 % (tick, number, RECRUITS[kind])
             )
             return
-        self.pays(tick, taken * army.PRICE[kind])
-        self.asked = {"type": kind, "number": taken, "tick": tick, "gold": gold, "fire": fire}
+        self.pays(tick, taken * unit_cost)
+        self.asked = {
+            "type": kind,
+            "number": taken,
+            "tick": tick,
+            "gold": gold,
+            "fire": fire,
+            "price": unit_cost,
+        }
         self.mustered = taken
         self.raises(tick, taken, kind, what_for, because)
 
@@ -4883,7 +5017,10 @@ class Player:
             because["idle_peasants"] = one.fire - one.levy.leaves
             order = dict(order, number=one.number, because=because)
             self.note("order", one.tick, answer="queued", **order)
-            self.pays(one.tick, one.number * army.PRICE[kind])
+            unit_cost = (
+                getattr(one.levy, "price", None) or self._unit_gold_price(kind) or army.PRICE[kind]
+            )
+            self.pays(one.tick, one.number * unit_cost)
             self.recruited(tick, {"tick": one.tick, "type": kind}, one.number)
             self.raises(one.tick, one.number, kind, what_for, because)
         return in_all, sum(one.number for one in found if one.tick >= tick)
@@ -7741,7 +7878,7 @@ class Player:
             eco_approved = bool(
                 self.mind_decision.economy_intent.params.get("payback_approved", False)
             )
-            if mil_action in ("defend_home", "emergency_defense") or not eco_approved:
+            if mil_action in ("defend_home", "emergency_home_defense") or not eco_approved:
                 mind_chest = int(
                     round(
                         self.mind_pack.military.defence_chest_coverage
@@ -8646,9 +8783,18 @@ class Seats:
     None: with it she looks at the fighters of all her places while one of them is at work on its castle (glance)."""
 
     def __init__(
-        self, make, say, slot=None, also=(), fresh=None, clock=time.perf_counter, press=None
+        self,
+        make,
+        say,
+        slot=None,
+        also=(),
+        fresh=None,
+        clock=time.perf_counter,
+        press=None,
+        engine_config=None,
     ):
         self.make, self.say, self.slot, self.also = make, say, slot, tuple(also)
+        self.engine_config = engine_config
         self.press = press  # her quick hand
         self.press_said = None  # what last went wrong with it
         self.fresh, self.clock, self.glancing, self.next_glance = fresh, clock, False, {}
@@ -8813,7 +8959,11 @@ class Seats:
         if self.slot is not None:
             return [self.slot]
         players = view.get("players") or []
-        shown = {p["slot"] for p in players if p.get("current_ai") == HER_COMPUTER}
+        ai_ids = {HER_COMPUTER}
+        cfg = getattr(self, "engine_config", None)
+        if cfg is not None and hasattr(cfg, "configured_ai_ids"):
+            ai_ids |= set(cfg.configured_ai_ids())
+        shown = {p["slot"] for p in players if p.get("current_ai") in ai_ids}
         return sorted(shown | set(self.also)) or [None]
 
     def voice(self, place):
@@ -9127,15 +9277,21 @@ def fills_moats(bridge):
         return False
 
 
-def seat_order(slot, also=()):
+def seat_order(slot, also=(), engine_config=None):
     """Which seats the eye in the game keeps hers (ai/eye/eye.lua, keep_seats): the place Daniel named, whichever
-    computer player sits there; else every place of her own kind, and the places she plays as well."""
+    computer player sits there; else every place of her own kind (plus configured UCP3 personalities), and the places
+    she plays as well."""
     if slot is not None:
         return "%d:*" % slot
-    return " ".join(["*:%d" % HER_COMPUTER] + ["%d:*" % place for place in also])
+    ai_ids = {HER_COMPUTER}
+    if engine_config is not None and hasattr(engine_config, "configured_ai_ids"):
+        ai_ids |= set(engine_config.configured_ai_ids())
+    return " ".join(
+        ["*:%d" % ai_id for ai_id in sorted(ai_ids)] + ["%d:*" % place for place in also]
+    )
 
 
-def hold_seats(bridge, slot, also=()):
+def hold_seats(bridge, slot, also=(), engine_config=None):
     """Write the order for the eye and keep the file open for as long as this program runs; returns what to hand to
     release_seats (a list with the open file's number). Others may read the file, nobody else may write it: by that the
     eye tells an order of a starter that runs from one left over by a starter that was closed or died - Windows gives the
@@ -9155,7 +9311,7 @@ def hold_seats(bridge, slot, also=()):
         k32.CloseHandle(handle)
         raise
     try:
-        os.write(number, seat_order(slot, also).encode("ascii"))
+        os.write(number, seat_order(slot, also, engine_config=engine_config).encode("ascii"))
     except Exception:
         os.close(number)
         raise
@@ -9375,9 +9531,17 @@ def main(argv):
             for line in unfit:
                 say(line)
             return 1
+        pre_engine_config = load_bridge_engine_config(bridge)
         # before the game is started: the eye keeps her seat from the first tick of the first match, also a loaded one
         try:
-            held, seat_kept = hold_seats(bridge, slot, also), True
+            held, seat_kept = (
+                (
+                    hold_seats(bridge, slot, also, engine_config=pre_engine_config)
+                    if pre_engine_config is not None
+                    else hold_seats(bridge, slot, also)
+                ),
+                True,
+            )
         except OSError as error:
             held, seat_kept = [], False
             say(
@@ -9491,7 +9655,15 @@ def main(argv):
             )
 
         press, eye = hands.Press(asks.ride), Eye(eye_file)
-        player = Seats(make, say, slot, also, fresh=lambda: eye.look()[0], press=press)
+        player = Seats(
+            make,
+            say,
+            slot,
+            also,
+            fresh=lambda: eye.look()[0],
+            press=press,
+            engine_config=engine_config,
+        )
         stale, written = eye.look()
         # what lies in the file when she starts is not new: it can be the last view of an earlier game run. Everything the
         # eye writes from now on is new (mark) - also a view with the same tick, map and screen as this one. That holds for

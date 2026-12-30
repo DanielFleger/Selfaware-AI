@@ -16,6 +16,7 @@ Checks:
 from __future__ import annotations
 
 import json
+import re
 import sys
 import zipfile
 from collections.abc import Callable, Mapping, Sequence
@@ -104,8 +105,16 @@ class InstallReport:
     bridge_capability_errors: tuple[str, ...] = ()
 
 
+_LUA_BLOCK_COMMENT_RE = re.compile(r"--\[(=*)\[.*?\]\1\]", re.DOTALL)
+_LUA_LINE_COMMENT_RE = re.compile(r"--[^\n]*")
+
+
+def _strip_lua_comments(src: str) -> str:
+    return _LUA_LINE_COMMENT_RE.sub("", _LUA_BLOCK_COMMENT_RE.sub("", src))
+
+
 def check_bridge_capabilities(install_dir: Path | str) -> tuple[bool, tuple[str, ...]]:
-    """Verify the installed `logik.lua` and `eye.lua` support modern PR #7 handlers."""
+    """Verify the installed `logik.lua` and `eye.lua` contain executable PR #7 handlers (comments stripped)."""
     root = Path(install_dir)
     vs_dir = root / "ucp" / "villagestudio"
     errors: list[str] = []
@@ -114,48 +123,87 @@ def check_bridge_capabilities(install_dir: Path | str) -> tuple[bool, tuple[str,
     if not logik_path.is_file():
         errors.append(f"Missing bridge script: {logik_path}")
     else:
-        logik_src = logik_path.read_text(encoding="utf-8", errors="replace")
+        logik_code = _strip_lua_comments(logik_path.read_text(encoding="utf-8", errors="replace"))
         for cap in REQUIRED_LOGIK_CAPABILITIES:
-            if cap not in logik_src:
-                errors.append(f"Outdated bridge logik.lua missing required handler '{cap}'")
+            pat = re.compile(
+                rf'(?:\b[A-Za-z_][A-Za-z0-9_]*\.\s*{re.escape(cap)}\b|\["{re.escape(cap)}"\]|\[\'{re.escape(cap)}\'\])'
+            )
+            if not pat.search(logik_code):
+                errors.append(f"Outdated bridge logik.lua missing executable handler '{cap}'")
     if not eye_path.is_file():
         errors.append(f"Missing bridge eye script: {eye_path}")
     else:
-        eye_src = eye_path.read_text(encoding="utf-8", errors="replace")
+        eye_code = _strip_lua_comments(eye_path.read_text(encoding="utf-8", errors="replace"))
         for cap in REQUIRED_EYE_CAPABILITIES:
-            if cap not in eye_src:
-                errors.append(f"Outdated bridge eye.lua missing required field '{cap}'")
+            pat = re.compile(rf'(?:["\']{re.escape(cap)}["\']\s*:|\b{re.escape(cap)}\s*=)')
+            if not pat.search(eye_code):
+                errors.append(f"Outdated bridge eye.lua missing serialized field '{cap}'")
     return (not errors, tuple(errors))
 
 
 def check_equal_start_troops(ucp_dir: Path | str) -> tuple[bool, tuple[str, ...]]:
-    """Verify all installed `Selfaware-AI-*` personality plugins define identical `startTroops`."""
+    """Verify all installed `Selfaware-AI-*` personality plugins (dirs & zips) define identical `startTroops`."""
     plugins_dir = Path(ucp_dir) / "plugins"
     if not plugins_dir.is_dir():
         return True, ()
-    seen: dict[str, dict[str, Any]] = {}
+    seen: list[tuple[str, dict[str, Any]]] = []
     errors: list[str] = []
-    for pdir in sorted(p for p in plugins_dir.iterdir() if p.is_dir()):
-        if not pdir.name.startswith("Selfaware-AI-"):
+
+    for item in sorted(plugins_dir.iterdir()):
+        if not item.name.startswith("Selfaware-AI-"):
             continue
-        for char_file in sorted((pdir / "resources" / "ai").glob("*/character.json")):
-            try:
-                data = json.loads(char_file.read_text(encoding="utf-8"))
-            except Exception as exc:
-                errors.append(f"{pdir.name}: failed parsing {char_file.name}: {exc}")
+        if item.is_dir():
+            ai_root = item / "resources" / "ai"
+            if not ai_root.is_dir():
                 continue
-            troops = data.get("startTroops")
-            if isinstance(troops, dict):
-                seen[pdir.name] = troops
-    if len(seen) <= 1:
-        return (not errors, tuple(errors))
-    items = list(seen.items())
-    ref_name, ref_troops = items[0]
-    for pname, troops in items[1:]:
-        if troops != ref_troops:
-            errors.append(
-                f"Unequal startTroops between '{ref_name}' and '{pname}': {ref_troops} != {troops}"
-            )
+            char_files = sorted(ai_root.glob("*/character.json"))
+            if not char_files:
+                errors.append(f"{item.name}: missing resources/ai/*/character.json")
+                continue
+            for char_file in char_files:
+                label = f"{item.name}/{char_file.parent.name}"
+                try:
+                    data = json.loads(char_file.read_text(encoding="utf-8"))
+                except Exception as exc:
+                    errors.append(f"{label}: failed parsing character.json: {exc}")
+                    continue
+                troops = data.get("startTroops") if isinstance(data, dict) else None
+                if not isinstance(troops, dict) or not troops:
+                    errors.append(f"{label}: missing or empty startTroops")
+                    continue
+                seen.append((label, troops))
+        elif item.is_file() and item.suffix.lower() == ".zip":
+            try:
+                with zipfile.ZipFile(item, "r") as zf:
+                    members = sorted(
+                        m
+                        for m in zf.namelist()
+                        if "/resources/ai/" in ("/" + m.replace("\\", "/"))
+                        and m.replace("\\", "/").endswith("/character.json")
+                    )
+                    has_ai_dir = any(
+                        "/resources/ai/" in ("/" + m.replace("\\", "/")) for m in zf.namelist()
+                    )
+                    if has_ai_dir and not members:
+                        errors.append(f"{item.name}: missing resources/ai/*/character.json")
+                    for member in members:
+                        label = f"{item.name}:{member}"
+                        data = json.loads(zf.read(member).decode("utf-8"))
+                        troops = data.get("startTroops") if isinstance(data, dict) else None
+                        if not isinstance(troops, dict) or not troops:
+                            errors.append(f"{label}: missing or empty startTroops")
+                            continue
+                        seen.append((label, troops))
+            except Exception as exc:
+                errors.append(f"{item.name}: failed reading zip: {exc}")
+
+    if len(seen) > 1:
+        ref_name, ref_troops = seen[0]
+        for pname, troops in seen[1:]:
+            if troops != ref_troops:
+                errors.append(
+                    f"Unequal startTroops between '{ref_name}' and '{pname}': {ref_troops} != {troops}"
+                )
     return (not errors, tuple(errors))
 
 

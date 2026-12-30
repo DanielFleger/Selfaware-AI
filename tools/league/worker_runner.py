@@ -887,34 +887,45 @@ class ZeroRestartMatchLoop:
 # ---------------------------------------------------------------------------
 
 
+def _is_truthy_flag(val: Any) -> bool:
+    if val is None:
+        return False
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (int, float)):
+        return val != 0
+    if isinstance(val, str):
+        return val.strip().lower() not in ("", "0", "false", "no", "n", "off", "none", "null")
+    return bool(val)
+
+
 def match_outcome_from_live_artifacts(
     spec: Any,
     tick1_result: Tick1AssertionResult,
     terminal_eye: Mapping[str, Any],
     *,
+    elimination_ticks: Mapping[int, int] | None = None,
     require_game_over: bool = True,
 ) -> Any:
     """Convert real live match artifacts (`MatchSpec` + Tick-1 audit + terminal `eye.json`)
-    into a fail-closed `MatchOutcome` (`metadata={'provenance': 'live', 'simulated': False, 'synthetic': False}`).
+    into a fail-closed `MatchOutcome`.
 
-    - Preserves scheduled corner ordering in `teams` so `evaluate_competitive_promotion`
-      can verify paired corner swaps, mirrored 2v2 blocks, and 3-order FFA4 Latin squares.
-    - Refuses failed Tick-1 verification (returns `status='crash'` rather than a valid win).
-    - Refuses terminal views missing `game_over=True` when `require_game_over=True`.
-    - Computes deterministic 1-based `ranks` for `1v1`, `2v2`, and `ffa4` from surviving lords
-      (winner = alive lord(s); eliminated seats ranked by elimination tick / lord HP / score).
+    - Preserves canonical corner-ordered `teams` (sorted by `seat.corner` to match
+      `ratings.py` schedule verification regardless of `spec.seats` permutation).
+    - NEVER launders synthetic/simulated inputs into `live` provenance.
+    - Strictly correlates Tick-1 (`1 <= tick <= 25`, observed gold == `spec.start_gold` for
+      every scheduled seat) and terminal snapshot (`tick > tick1.tick`, strict boolean
+      `game_over is True`, matching `map`/`seed`/`team` when present, zero duplicate slots).
+    - Uses `elimination_ticks` (recorded during play) when available so 4p FFA losers retain
+      exact elimination order even after OpenSHC overwrites `alive` flags at game over.
     """
     from tools.league.ratings import MatchOutcome
 
     mode = str(spec.mode)
-    seats = tuple(spec.seats)
-    players_by_slot: dict[int, Mapping[str, Any]] = {}
-    for row in terminal_eye.get("players", ()) or ():
-        if isinstance(row, Mapping) and "slot" in row:
-            players_by_slot[int(row["slot"])] = row
-    duration_ticks = int(terminal_eye.get("tick", 0) or 0)
+    # Canonicalize scheduled seats by corner ascending (matches ratings.py:1045)
+    seats = tuple(sorted(spec.seats, key=lambda s: int(getattr(s, "corner", s.slot))))
 
-    # Preserve exact scheduled team/corner ordering from MatchSpec.seats
+    # Preserve exact corner-ordered teams from canonicalized MatchSpec.seats
     if mode == "2v2":
         team_order: list[int] = []
         by_team: dict[int, list[Any]] = {}
@@ -930,18 +941,42 @@ def match_outcome_from_live_artifacts(
         team_groups = [(s,) for s in seats]
         teams = tuple((str(s.agent_id),) for s in seats)
 
+    # Never launder synthetic/simulated provenance into "live"
+    raw_prov = terminal_eye.get("provenance")
+    is_sim = _is_truthy_flag(terminal_eye.get("simulated")) or (
+        isinstance(raw_prov, str) and raw_prov.strip().lower() == "simulated"
+    )
+    is_syn = _is_truthy_flag(terminal_eye.get("synthetic")) or (
+        isinstance(raw_prov, str) and raw_prov.strip().lower() == "synthetic"
+    )
+    if is_sim:
+        eff_prov = "simulated"
+    elif is_syn:
+        eff_prov = "synthetic"
+    elif isinstance(raw_prov, str) and raw_prov.strip():
+        eff_prov = raw_prov.strip().lower()
+    else:
+        eff_prov = "live"
+
+    raw_tick = terminal_eye.get("tick")
+    duration_ticks = 0
+    tick_valid = False
+    if isinstance(raw_tick, int) and not isinstance(raw_tick, bool):
+        duration_ticks = raw_tick
+        tick_valid = True
+
     base_meta: dict[str, Any] = {
-        "provenance": "live",
-        "simulated": False,
-        "synthetic": False,
+        "provenance": eff_prov,
+        "simulated": bool(is_sim),
+        "synthetic": bool(is_syn),
         "seed": int(spec.seed),
         "tick1_ok": bool(tick1_result.ok),
     }
     parent_bid = getattr(spec, "parent_block_id", None) or str(spec.block_id)
 
-    def _crashed_outcome(reason: str) -> Any:
+    def _invalid_outcome(status: str, reason: str) -> Any:
         meta = dict(base_meta)
-        meta["crash_reason"] = reason
+        meta["failure_reason"] = reason
         return MatchOutcome(
             match_id=str(spec.match_id),
             block_id=str(spec.block_id),
@@ -952,24 +987,97 @@ def match_outcome_from_live_artifacts(
             split=str(spec.split),
             teams=teams,
             ranks=tuple(1 for _ in teams),
-            duration_ticks=duration_ticks,
-            status="crash",
+            duration_ticks=max(0, duration_ticks),
+            status=status,
             metadata=meta,
             parent_block_id=parent_bid,
         )
 
+    # 1. Validate Tick-1 artifact integrity and gold correlation for every scheduled seat
     if not tick1_result.ok:
-        return _crashed_outcome("tick1_verification_failed")
-    if require_game_over and not bool(terminal_eye.get("game_over", False)):
-        return _crashed_outcome("missing_game_over")
-    if any(int(s.slot) not in players_by_slot for s in seats):
-        return _crashed_outcome("missing_scheduled_seat_in_terminal_eye")
+        return _invalid_outcome("crash", "tick1_verification_failed")
+    t1_tick = getattr(tick1_result, "tick", None)
+    if not isinstance(t1_tick, int) or isinstance(t1_tick, bool) or not (1 <= t1_tick <= 25):
+        return _invalid_outcome("invalid", f"invalid_tick1_tick:{t1_tick!r}")
+    obs_gold = getattr(tick1_result, "observed_gold", None) or {}
+    if not obs_gold:
+        return _invalid_outcome("invalid", "empty_tick1_observed_gold")
+    for s in seats:
+        got_g = obs_gold.get(int(s.slot))
+        if got_g is None or int(got_g) != int(spec.start_gold):
+            return _invalid_outcome(
+                "invalid",
+                f"tick1_gold_mismatch_slot_{s.slot}:{got_g!r}!={spec.start_gold}",
+            )
+
+    # 2. Validate terminal snapshot chronology, strict boolean game_over, map, seed, and seats
+    if not tick_valid or duration_ticks <= t1_tick:
+        return _invalid_outcome("invalid", f"invalid_terminal_tick:{raw_tick!r}")
+
+    raw_go = terminal_eye.get("game_over")
+    if require_game_over and raw_go is not True:
+        return _invalid_outcome("crash", f"nonterminal_game_over:{raw_go!r}")
+
+    eye_map = terminal_eye.get("map")
+    if eye_map is not None:
+        if not isinstance(eye_map, str) or _normalize_map_name(eye_map) != _normalize_map_name(
+            str(spec.map_name)
+        ):
+            return _invalid_outcome("invalid", f"map_mismatch:{eye_map!r}!={spec.map_name!r}")
+
+    eye_seed = terminal_eye.get("seed")
+    if eye_seed is not None:
+        if (
+            not isinstance(eye_seed, int)
+            or isinstance(eye_seed, bool)
+            or eye_seed != int(spec.seed)
+        ):
+            return _invalid_outcome("invalid", f"seed_mismatch:{eye_seed!r}!={spec.seed!r}")
+
+    players_by_slot: dict[int, Mapping[str, Any]] = {}
+    for row in terminal_eye.get("players", ()) or ():
+        if not isinstance(row, Mapping) or "slot" not in row:
+            continue
+        raw_slot = row["slot"]
+        if not isinstance(raw_slot, int) or isinstance(raw_slot, bool):
+            return _invalid_outcome("invalid", f"invalid_player_slot:{raw_slot!r}")
+        if raw_slot in players_by_slot:
+            return _invalid_outcome("invalid", f"duplicate_terminal_slot:{raw_slot}")
+        players_by_slot[raw_slot] = row
+
+    for s in seats:
+        slot = int(s.slot)
+        if slot not in players_by_slot:
+            return _invalid_outcome("crash", f"missing_scheduled_seat:{slot}")
+        row_team = players_by_slot[slot].get("team")
+        if row_team is not None:
+            if (
+                not isinstance(row_team, int)
+                or isinstance(row_team, bool)
+                or row_team != int(s.team)
+            ):
+                return _invalid_outcome(
+                    "invalid", f"team_mismatch_slot_{slot}:{row_team!r}!={s.team}"
+                )
+
+    elim_map = {int(k): int(v) for k, v in (elimination_ticks or {}).items()}
 
     def _seat_score(slot: int) -> tuple[int, int, int, int]:
         row = players_by_slot[slot]
-        alive = 1 if bool(row.get("alive", row.get("lord_hp", 0) > 0)) else 0
+        raw_alive = row.get("alive")
+        if isinstance(raw_alive, bool):
+            alive = 1 if raw_alive else 0
+        elif isinstance(raw_alive, int):
+            alive = 1 if raw_alive != 0 else 0
+        else:
+            alive = 1 if int(row.get("lord_hp", 0) or 0) > 0 else 0
         lord_hp = int(row.get("lord_hp", 0) or 0)
-        elim_tick = int(row.get("eliminated_tick", duration_ticks if alive else 0) or 0)
+        if alive:
+            elim_tick = duration_ticks
+        elif slot in elim_map:
+            elim_tick = elim_map[slot]
+        else:
+            elim_tick = int(row.get("eliminated_tick", 0) or 0)
         score = int(row.get("score", row.get("gold", 0)) or 0)
         return (alive, elim_tick, lord_hp, score)
 
@@ -982,7 +1090,6 @@ def match_outcome_from_live_artifacts(
         )
         for grp in team_groups
     ]
-    # Competition ranking (1, 1, 3 on tie; strictly higher score tuple gets rank 1)
     ranks = tuple(1 + sum(1 for other in group_scores if other > sc) for sc in group_scores)
     return MatchOutcome(
         match_id=str(spec.match_id),
@@ -1004,32 +1111,73 @@ def match_outcome_from_live_artifacts(
 def evaluate_live_promotion_batch(
     candidate_id: str,
     incumbent_id: str,
-    live_records: Sequence[tuple[Any, Tick1AssertionResult, Mapping[str, Any]]],
+    live_records: Sequence[tuple[Any, ...]],
     *,
     expected_schedule: Sequence[Any],
     champion_fingerprints: Mapping[str, Any] | None = None,
-    require_game_over: bool = True,
     **gate_kwargs: Any,
 ) -> tuple[tuple[Any, ...], dict[str, Any]]:
-    """Production pipeline: convert live match artifact tuples into `MatchOutcome` records
-    and evaluate them through the fail-closed `evaluate_competitive_promotion` gate."""
+    """Production pipeline: convert live match artifact tuples `(spec, tick1, terminal_eye[, elim_ticks])`
+    into fail-closed `MatchOutcome` records and evaluate through `evaluate_competitive_promotion`.
+
+    Always enforces strict terminal `game_over is True` and authoritative `expected_schedule`.
+    """
     from tools.league.hillclimb import evaluate_competitive_promotion
 
-    outcomes = tuple(
-        match_outcome_from_live_artifacts(
-            spec,
-            tick1_res,
-            terminal_eye,
-            require_game_over=require_game_over,
+    sched_by_mid = {str(s.match_id): s for s in expected_schedule}
+    outcomes_list = []
+    for rec in live_records:
+        if len(rec) == 4:
+            spec, tick1_res, terminal_eye, elim_ticks = rec
+        elif len(rec) == 3:
+            spec, tick1_res, terminal_eye = rec
+            elim_ticks = None
+        else:
+            raise ValueError(f"Expected 3- or 4-tuple live record, got len={len(rec)}")
+        # Cross-verify record spec against authoritative schedule (seed, map, start_gold, balance, mode, split)
+        auth = sched_by_mid.get(str(spec.match_id))
+        if auth is not None and (
+            int(spec.seed) != int(auth.seed)
+            or _normalize_map_name(str(spec.map_name)) != _normalize_map_name(str(auth.map_name))
+            or int(spec.start_gold) != int(auth.start_gold)
+            or str(spec.balance) != str(auth.balance)
+            or str(spec.mode) != str(auth.mode)
+            or str(spec.split) != str(auth.split)
+        ):
+            # Force invalid outcome when record spec tampers with any authoritative schedule field
+            bad_tick1 = Tick1AssertionResult(
+                ok=True,
+                tick=0,
+                errors=("record spec disagrees with authoritative schedule",),
+                observed_gold={},
+            )
+            outcomes_list.append(
+                match_outcome_from_live_artifacts(
+                    auth,
+                    bad_tick1,
+                    terminal_eye,
+                    elimination_ticks=elim_ticks,
+                    require_game_over=True,
+                )
+            )
+            continue
+        outcomes_list.append(
+            match_outcome_from_live_artifacts(
+                spec,
+                tick1_res,
+                terminal_eye,
+                elimination_ticks=elim_ticks,
+                require_game_over=True,
+            )
         )
-        for spec, tick1_res, terminal_eye in live_records
-    )
+    outcomes = tuple(outcomes_list)
     decision = evaluate_competitive_promotion(
         candidate_id=candidate_id,
         incumbent_id=incumbent_id,
         holdout_outcomes=outcomes,
         champion_fingerprints={} if champion_fingerprints is None else champion_fingerprints,
         expected_schedule=expected_schedule,
+        require_schedule=True,
         **gate_kwargs,
     )
     return outcomes, decision

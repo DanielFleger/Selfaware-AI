@@ -9,6 +9,7 @@ browser pauses wait_for_timeout and waitForTimeout.
 """
 
 import ast
+import unicodedata
 from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
@@ -18,7 +19,8 @@ PAUSE_ATTRIBUTES = {"sleep", "wait_for_timeout", "waitForTimeout"}
 def pauses_in(path):
     """(line, text) of every pausing call in one file."""
     source = path.read_text(encoding="utf-8")
-    if not any(tok in source for tok in PAUSE_ATTRIBUTES):
+    norm = source if source.isascii() else unicodedata.normalize("NFKC", source)
+    if not any(tok in norm for tok in PAUSE_ATTRIBUTES):
         return []
     tree = ast.parse(source, str(path))
     from_time = {
@@ -62,3 +64,8 @@ def test_the_check_sees_a_pause(tmp_path):
         encoding="utf-8",
     )
     assert [line for line, _ in pauses_in(probe)] == [5, 6]
+    unicode_probe = tmp_path / "test_unicode_probe.py"
+    unicode_probe.write_text(
+        "import time\ndef test_u():\n    time.\uff53leep(1)\n", encoding="utf-8"
+    )
+    assert [line for line, _ in pauses_in(unicode_probe)] == [3]

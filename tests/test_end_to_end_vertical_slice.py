@@ -465,12 +465,20 @@ def test_live_match_artifacts_to_competitive_promotion_and_bridge_capability_gat
             split="holdout",
         ),
     ]
-    ok_tick1 = Tick1AssertionResult(ok=True, tick=1, errors=(), observed_gold={1: 2000, 2: 2000})
+
+    def _ok_tick1(spec):
+        return Tick1AssertionResult(
+            ok=True,
+            tick=1,
+            errors=(),
+            observed_gold={int(s.slot): int(spec.start_gold) for s in spec.seats},
+        )
+
     bad_tick1 = Tick1AssertionResult(
         ok=False, tick=1, errors=("gold mismatch",), observed_gold={1: 2000, 2: 5000}
     )
 
-    def _terminal_eye(spec, *, cand_wins: bool = True, game_over: bool = True):
+    def _terminal_eye(spec, *, cand_wins: bool = True, game_over: object = True):
         players = []
         cand_teams = {s.team for s in spec.seats if s.agent_id == "cand_v2"}
         for idx, s in enumerate(spec.seats):
@@ -488,17 +496,85 @@ def test_live_match_artifacts_to_competitive_promotion_and_bridge_capability_gat
                     "score": 10000 if is_win else 1000,
                 }
             )
-        return {"tick": 9000, "game_over": game_over, "players": players}
+        return {
+            "tick": 9000,
+            "map": spec.map_name,
+            "seed": spec.seed,
+            "game_over": game_over,
+            "players": players,
+        }
 
-    # Bad Tick-1 or missing game_over MUST fail closed as status='crash' (never a valid win!)
-    crashed_t1 = match_outcome_from_live_artifacts(
-        schedule[0], bad_tick1, _terminal_eye(schedule[0], cand_wins=True)
-    )
+    # Bad Tick-1 or missing/non-bool game_over MUST fail closed (never a valid win!)
+    s0 = schedule[0]
+    crashed_t1 = match_outcome_from_live_artifacts(s0, bad_tick1, _terminal_eye(s0, cand_wins=True))
     assert crashed_t1.status == "crash" and crashed_t1.is_live_provenance
     crashed_go = match_outcome_from_live_artifacts(
-        schedule[0], ok_tick1, _terminal_eye(schedule[0], cand_wins=True, game_over=False)
+        s0, _ok_tick1(s0), _terminal_eye(s0, cand_wins=True, game_over=False)
     )
     assert crashed_go.status == "crash"
+    crashed_str_go = match_outcome_from_live_artifacts(
+        s0, _ok_tick1(s0), _terminal_eye(s0, cand_wins=True, game_over="false")
+    )
+    assert crashed_str_go.status == "crash"
+
+    # Synthetic/simulated provenance MUST NEVER be laundered into "live"
+    sim_eye = _terminal_eye(s0, cand_wins=True)
+    sim_eye["simulated"] = True
+    sim_out = match_outcome_from_live_artifacts(s0, _ok_tick1(s0), sim_eye)
+    assert not sim_out.is_live_provenance
+    syn_eye = _terminal_eye(s0, cand_wins=True)
+    syn_eye["provenance"] = "synthetic"
+    syn_out = match_outcome_from_live_artifacts(s0, _ok_tick1(s0), syn_eye)
+    assert not syn_out.is_live_provenance
+
+    # Invalid Tick-1 tick / wrong start_gold / non-chronological tick / wrong map / wrong seed / dup slot
+    assert (
+        match_outcome_from_live_artifacts(
+            s0,
+            Tick1AssertionResult(
+                ok=True, tick=0, errors=(), observed_gold={s.slot: s0.start_gold for s in s0.seats}
+            ),
+            _terminal_eye(s0),
+        ).status
+        == "invalid"
+    )
+    assert (
+        match_outcome_from_live_artifacts(
+            s0,
+            Tick1AssertionResult(
+                ok=True, tick=1, errors=(), observed_gold={s.slot: 99999 for s in s0.seats}
+            ),
+            _terminal_eye(s0),
+        ).status
+        == "invalid"
+    )
+    bad_tick_eye = _terminal_eye(s0)
+    bad_tick_eye["tick"] = 1
+    assert match_outcome_from_live_artifacts(s0, _ok_tick1(s0), bad_tick_eye).status == "invalid"
+    bad_map_eye = _terminal_eye(s0)
+    bad_map_eye["map"] = "WrongMap"
+    assert match_outcome_from_live_artifacts(s0, _ok_tick1(s0), bad_map_eye).status == "invalid"
+    bad_seed_eye = _terminal_eye(s0)
+    bad_seed_eye["seed"] = s0.seed + 999
+    assert match_outcome_from_live_artifacts(s0, _ok_tick1(s0), bad_seed_eye).status == "invalid"
+    dup_slot_eye = _terminal_eye(s0)
+    dup_slot_eye["players"].append(dict(dup_slot_eye["players"][0]))
+    assert match_outcome_from_live_artifacts(s0, _ok_tick1(s0), dup_slot_eye).status == "invalid"
+
+    # 4p FFA elimination_ticks produces exact 1st..4th ranking without modifying raw eye
+    ffa_spec = next(s for s in schedule if s.mode == "ffa4")
+    ffa_eye = _terminal_eye(ffa_spec, cand_wins=True)
+    for row in ffa_eye["players"]:
+        row.pop("eliminated_tick", None)
+    elim_order = {
+        int(s.slot): 1000 + idx * 500
+        for idx, s in enumerate(sorted(ffa_spec.seats, key=lambda x: x.corner))
+    }
+    ffa_out = match_outcome_from_live_artifacts(
+        ffa_spec, _ok_tick1(ffa_spec), ffa_eye, elimination_ticks=elim_order
+    )
+    assert ffa_out.status == "completed"
+    assert sorted(ffa_out.ranks) == [1, 2, 3, 4]
 
     # Full clean live batch promotes cleanly through evaluate_competitive_promotion!
     fp_cand = StrategyFingerprint.from_counts(
@@ -513,7 +589,9 @@ def test_live_match_artifacts_to_competitive_promotion_and_bridge_capability_gat
         fortification={"full_enclosure": 80.0, "towers": 20.0},
         tempo_posture={"eco_boom": 65.0, "turtle_scale": 35.0},
     )
-    live_records = [(spec, ok_tick1, _terminal_eye(spec, cand_wins=True)) for spec in schedule]
+    live_records = [
+        (spec, _ok_tick1(spec), _terminal_eye(spec, cand_wins=True)) for spec in schedule
+    ]
     outcomes, decision = evaluate_live_promotion_batch(
         "cand_v2",
         "inc_v1",
@@ -528,6 +606,32 @@ def test_live_match_artifacts_to_competitive_promotion_and_bridge_capability_gat
     assert all(o.is_live_provenance and o.status == "completed" for o in outcomes)
     assert decision["schedule_integrity_ok"] is True
     assert decision["promoted"] is True
+
+    # Dropping half the schedule as unfinished/crashed MUST fail closed via crash-exclusion cap!
+    parent_ids = sorted({s.parent_block_id for s in schedule})
+    dropped_parents = set(parent_ids[: len(parent_ids) // 2])
+    crashed_records = [
+        (
+            spec,
+            _ok_tick1(spec),
+            _terminal_eye(
+                spec, cand_wins=True, game_over=(spec.parent_block_id not in dropped_parents)
+            ),
+        )
+        for spec in schedule
+    ]
+    _, crashed_decision = evaluate_live_promotion_batch(
+        "cand_v2",
+        "inc_v1",
+        crashed_records,
+        expected_schedule=schedule,
+        champion_fingerprints={"cand_v2": fp_cand, "inc_v1": fp_inc},
+        min_blocks_per_cell=1,
+        n_resamples=40,
+        seed=42,
+    )
+    assert crashed_decision["promoted"] is False
+    assert crashed_decision["schedule_integrity_ok"] is False
 
     # Bridge capability gate: passes on repo's modern bridge, rejects outdated bridge missing handlers
     modern_dir = tmp_path / "modern_game"
@@ -565,3 +669,384 @@ def test_ground_oxen_matches_openshc_quarry_dispatch_ratio():
         assert ground.oxen(dist) == pytest.approx(ground.oxen(dist, VANILLA))
         assert ground.oxen(dist) == pytest.approx(quarry_ox_ratio(dist, VANILLA))
     assert ground.oxen(30) == pytest.approx(1.196, abs=0.01)
+
+
+# ---------------------------------------------------------------------------
+# 5. Real UCP3 built series -> Lua init.lua -> load_engine_config -> Seats + Player
+# ---------------------------------------------------------------------------
+
+
+def test_real_ucp3_series_lua_bridge_loads_character_keyed_personalities_end_to_end(tmp_path):
+    """Build real UCP3 plugins, run the real generated `selfaware-engine/init.lua` via Lua (lupa),
+    load the emitted `selfaware_engine_config.json` with ZERO hand-written config, and prove
+    `Seats.places()`, `seat_order()`, and `Player` bind and differentiate Richard vs Saladin vs Abbot."""
+    import lupa
+
+    from tools.ucp_series.yaml_codec import parse_yaml
+
+    ucp_root = tmp_path / "ucp"
+    built = build_series(ucp_root, competitive_equal_troops=True)
+    assert built.total_extensions == 11
+
+    # Merge every generated plugin's real `config.yml` exactly like UCP3's frontend does
+    merged_personalities: dict[str, dict[str, str]] = {}
+    for cfg_yml in sorted((ucp_root / "plugins").glob("Selfaware-AI-*-1.0.0/config.yml")):
+        doc = parse_yaml(cfg_yml.read_text(encoding="utf-8"))
+        mods = doc.get("config-sparse", {}).get("modules", {})
+        pers = mods.get("selfaware-engine", {}).get("config", {}).get("personalities", {})
+        for slot_name, entry in pers.items():
+            merged_personalities[slot_name] = {
+                k: v["contents"]["suggested-value"]
+                for k, v in entry.items()
+                if isinstance(v, dict) and "contents" in v
+            }
+    assert set(merged_personalities) == {"abbot", "richard", "wolf", "saladin", "emir"}
+
+    # Execute the REAL generated `modules/selfaware-engine-1.0.0/init.lua` inside Lua 5.4
+    init_lua = (ucp_root / "modules" / "selfaware-engine-1.0.0" / "init.lua").read_text(
+        encoding="utf-8"
+    )
+    lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+    lua.execute("io.open_orig = io.open")
+    bridge_path = tmp_path / "ucp" / "villagestudio" / "selfaware_engine_config.json"
+    bridge_path.parent.mkdir(parents=True, exist_ok=True)
+    mod_tbl = lua.execute(init_lua)
+    lua_cfg = lua.table_from(
+        {
+            "fairness_profile": "fair_human_strict",
+            "wits_tier": "standard",
+            "decision_trace": True,
+            "bridge_config_path": str(bridge_path),
+            "personalities": lua.table_from(
+                {k: lua.table_from(v) for k, v in merged_personalities.items()}
+            ),
+        }
+    )
+    mod_tbl.enable(mod_tbl, lua_cfg)
+    assert bridge_path.is_file()
+
+    # Load real Lua-emitted bridge JSON — ZERO hand-written seat keys!
+    engine_cfg = load_engine_config(bridge_path)
+    assert engine_cfg is not None
+    # All 5 lobby AI IDs claimed automatically (abbot=16, richard=8, wolf=4, saladin=5, emir=12)
+    assert {4, 5, 8, 12, 16}.issubset(set(engine_cfg.configured_ai_ids()))
+
+    # Path traversal in pack_path MUST be rejected fail-closed; non-string pack_path MUST fail at load
+    evil_path = tmp_path / "evil_cfg.json"
+    evil_path.write_text(
+        json.dumps(
+            {
+                "enabled": True,
+                "personalities": {
+                    "abbot": {"id": "evil", "pack_path": "../../etc/passwd"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    evil_cfg = load_engine_config(evil_path)
+    assert evil_cfg is not None
+    assert evil_cfg.resolve_personality_pack(2, ai_id=16, repo_root=tmp_path) is None
+
+    bad_type_path = tmp_path / "bad_type_cfg.json"
+    bad_type_path.write_text(
+        json.dumps(
+            {
+                "enabled": True,
+                "personalities": {
+                    "richard": {"id": "bad_type", "pack_path": 12345},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="must be a string"):
+        load_engine_config(bad_type_path)
+
+    # Verify Seats.places() and seat_order() discover non-Abbot configured seats (e.g. Richard=8, Emir=12)
+    view_multi, seen_multi = _make_recorded_match_state(tick=1200, gold=1400)
+    view_multi["players"][0]["current_ai"] = 8  # Richard -> sovereign
+    view_multi["players"][1]["current_ai"] = 12  # Emir -> eco_boomer
+    seats = AI_RUN.Seats(
+        lambda place, _how, _say: _make_player_for_pack(None, engine_config=engine_cfg, slot=place)[
+            0
+        ],
+        lambda _m: None,
+        slot=None,
+        engine_config=engine_cfg,
+    )
+    assert seats.places(view_multi) == [2, 4]
+    order_str = AI_RUN.seat_order(None, engine_config=engine_cfg)
+    assert order_str == "*:4 *:5 *:8 *:12 *:16"
+
+    # Player with profile=None dynamically binds Richard -> sovereign vs Emir -> eco_boomer
+    p_rich, sent_rich = _make_player_for_pack(None, engine_config=engine_cfg, slot=2)
+    assert p_rich.mind_engine is None  # not bound until match view reveals current_ai
+    pic_r = p_rich.sight(
+        p_rich.enforce_fairness_view(view_multi),
+        p_rich.enforce_fairness_seen(seen_multi),
+    )
+    assert p_rich.mind_engine is not None and p_rich.mind_pack.id == "sovereign"
+    assert p_rich.fairness_profile == p_rich.mind_engine.fairness.name
+    p_rich.pictured = pic_r
+    p_rich.muster(view_multi, pic_r)
+    rich_recruits = [c for c in sent_rich if isinstance(c, tuple) and c[0] == "recruit"]
+
+    view_emir = copy.deepcopy(view_multi)
+    view_emir["players"][0]["current_ai"] = 12  # Emir -> eco_boomer
+    p_emir, sent_emir = _make_player_for_pack(None, engine_config=engine_cfg, slot=2)
+    pic_e = p_emir.sight(
+        p_emir.enforce_fairness_view(view_emir),
+        p_emir.enforce_fairness_seen(seen_multi),
+    )
+    assert p_emir.mind_engine is not None and p_emir.mind_pack.id == "eco_boomer"
+    p_emir.pictured = pic_e
+    p_emir.muster(view_emir, pic_e)
+    emir_recruits = [c for c in sent_emir if isinstance(c, tuple) and c[0] == "recruit"]
+
+    assert rich_recruits and rich_recruits[0][1] == facts.HORSE_ARCHER
+    assert emir_recruits and emir_recruits[0][1] == facts.ARAB_ARCHER
+
+
+# ---------------------------------------------------------------------------
+# 6. Multi-tick cadence, rewind, epoch reset, fairness R3, reserve & bounded recruits
+# ---------------------------------------------------------------------------
+
+
+def test_mind_consecutive_ticks_rewind_match_isolation_and_fairness_r3():
+    """Verify multi-tick cadence caching (no AttributeError on tick 2), rewind invalidation,
+    fresh MindState + Press receipt reset on new match, FAIRNESS.md R3 (no AIC assassin cap leak),
+    bounded fallback recruitment, legacy army.PRICE purity, and Quartermaster tribute reserve."""
+    from ai.hands.hands import Press
+    from ai.observe.seat_view import build_seat_view
+
+    pack_path = REPO / "ai" / "personalities" / "assassin_raider" / "ai.json"
+    player, sent = _make_player_for_pack(pack_path, slot=2)
+
+    # Multi-tick consecutive sight calls (tick 1200 -> 1201 cached -> 1230 refreshed -> rewind 100)
+    v1200, s1200 = _make_recorded_match_state(tick=1200, gold=1400)
+    player.sight(player.enforce_fairness_view(v1200), player.enforce_fairness_seen(s1200))
+    dec_1200 = player.mind_decision
+    assert dec_1200 is not None
+
+    v1201, s1201 = _make_recorded_match_state(tick=1201, gold=1400)
+    player.sight(player.enforce_fairness_view(v1201), player.enforce_fairness_seen(s1201))
+    assert player.mind_decision is dec_1200  # O(1) cadence cache hit, zero AttributeError
+
+    next_tick = 1200 + max(1, int(dec_1200.effective_cadence_ticks))
+    v_next, s_next = _make_recorded_match_state(tick=next_tick, gold=1400)
+    player.sight(player.enforce_fairness_view(v_next), player.enforce_fairness_seen(s_next))
+    assert player.mind_decision is not dec_1200  # refreshed once cadence window elapsed
+
+    v100, s100 = _make_recorded_match_state(tick=100, gold=1400)
+    player.sight(player.enforce_fairness_view(v100), player.enforce_fairness_seen(s100))
+    assert player._mind_last_tick == 100  # rewind invalidated stale cache
+
+    # new_match resets MindState cleanly (no cross-match concept leakage)
+    old_state = player.mind_state
+    player.new_match()
+    assert player.mind_state is not old_state
+    assert player.mind_decision is None
+
+    # Press.reset_epoch clears recruitment receipts (raised, total, in_vain) cleanly under lock order
+    press = Press(lambda _cmds: [])
+    with press.books:
+        press.raised[2] = [object()]
+        press.total[2] = 7
+        press.in_vain[2] = (100, 0)
+    press.reset_epoch()
+    assert press.raised == {}
+    assert press.total == {}
+    assert press.in_vain == {}
+
+    # FAIRNESS.md R3: under fair_human_strict, his_assassins MUST NOT depend on army.FIGHT["assassins"]
+    v_r3, s_r3 = _make_recorded_match_state(tick=1500, gold=1400)
+    v_r3["buildings"][f"4:{army.POST_TYPE}"] = 1
+    p_a, _ = _make_player_for_pack(pack_path, slot=2)
+    p_b, _ = _make_player_for_pack(pack_path, slot=2)
+    p_a.had[facts.ASSASSIN] = 10
+    p_b.had[facts.ASSASSIN] = 10
+    orig_cap = army.FIGHT["assassins"].get(9)
+    try:
+        army.FIGHT["assassins"][9] = 0
+        pic_a = p_a.sight(p_a.enforce_fairness_view(v_r3), p_a.enforce_fairness_seen(s_r3))
+        res_a = p_a.his_assassins(v_r3, pic_a)
+        army.FIGHT["assassins"][9] = 40
+        pic_b = p_b.sight(p_b.enforce_fairness_view(v_r3), p_b.enforce_fairness_seen(s_r3))
+        res_b = p_b.his_assassins(v_r3, pic_b)
+        assert res_a == res_b  # identical regardless of computer AI's AIC assassin cap
+    finally:
+        if orig_cap is None:
+            army.FIGHT["assassins"].pop(9, None)
+        else:
+            army.FIGHT["assassins"][9] = orig_cap
+
+    # Legacy army.PRICE purity + consistent _unit_gold_price for Horse Archer
+    assert facts.HORSE_ARCHER not in army.PRICE
+    assert player._unit_gold_price(facts.HORSE_ARCHER) == 80
+
+    # Bounded fallback recruitment: standing army >= cap (e.g. 68 standing archers) emits ZERO fallback recruits
+    v_big, s_big = _make_recorded_match_state(tick=2000, gold=50000)
+    v_big["units"][f"2:{facts.ARAB_ARCHER}"] = 68
+    for idx in range(60):
+        s_big["units"]["rows"].append(
+            [300 + idx, 2, facts.ARAB_ARCHER, 103, 103, 10000, 1, 103, 103, 0]
+        )
+    p_big, sent_big = _make_player_for_pack(pack_path, slot=2)
+    pic_big = p_big.sight(p_big.enforce_fairness_view(v_big), p_big.enforce_fairness_seen(s_big))
+    p_big.pictured = pic_big
+    p_big.muster(v_big, pic_big)
+    assert not [c for c in sent_big if isinstance(c, tuple) and c[0] == "recruit"]
+
+    # Quartermaster _maybe_send_tribute respects _tick_spent so gold reserve is never breached
+    qm_pack = REPO / "ai" / "personalities" / "quartermaster" / "ai.json"
+    p_qm, _ = _make_player_for_pack(qm_pack, slot=2)
+    tribute_calls: list[object] = []
+    p_qm.send_allied_tribute = lambda tick, pic, reqs: tribute_calls.append(reqs)
+    v_qm, s_qm = _make_recorded_match_state(tick=2000, gold=1200)
+    pic_qm = p_qm.sight(p_qm.enforce_fairness_view(v_qm), p_qm.enforce_fairness_seen(s_qm))
+    pic_qm["allies"] = [3]
+    pic_qm["lords_health"] = {3: 10000}
+    pic_qm["threats"] = {3: [1, 2, 3]}
+    pic_qm["guards"] = {3: 0}
+    p_qm._tick_spent = 900  # spent 900 of 1200 gold on recruitment this tick -> 300 left < reserve
+    p_qm._maybe_send_tribute(2000, pic_qm)
+    assert tribute_calls == []  # reserve protected!
+
+    # SeatView: eye.lua fear_level fallback + empty inactive slots omitted from other_slots
+    v_sv, s_sv = _make_recorded_match_state(tick=1200, gold=1400)
+    v_sv["players"][0].pop("fear", None)
+    v_sv["players"][0]["fear_level"] = -3
+    # Add inactive empty slots 5..8 like real eye.lua 8-slot arrays
+    for empty_slot in (5, 6, 7, 8):
+        v_sv["players"].append(
+            {
+                "slot": empty_slot,
+                "team": 0,
+                "kind": "empty",
+                "current_ai": 0,
+                "gold": 0,
+                "goods": [0] * 26,
+                "population": 0,
+                "max_population": 0,
+                "housing": 0,
+                "buildings": {},
+            }
+        )
+    sv = build_seat_view(
+        v_sv,
+        None,
+        {2: (100, 100), 4: (280, 280)},
+        me=2,
+        fairness="fair_human_strict",
+    )
+    assert sv.own_economy.fear_factor == -3
+    assert tuple(sorted(sv.enemies)) == (4,)
+    assert not sv.allies
+
+
+# ---------------------------------------------------------------------------
+# 7. Packaging path-traversal, duplicate slug, CLI overwrite, & verifier hardening
+# ---------------------------------------------------------------------------
+
+
+def test_packaging_security_cli_guards_and_verifier_hardening(tmp_path, capsys):
+    """Verify path-traversal rejection in plugin builder, duplicate slug fail-closed before disk writes,
+    CLI overwrite protection (`--force`) and `--author`, comment-spoof rejection in bridge check,
+    and zip / missing startTroops verification in `check_equal_start_troops`."""
+    import zipfile
+
+    from tools.ucp_series.build_series import build_custom_personality_plugin
+
+    spec_file = tmp_path / "custom.json"
+    assert cli_main(["author", "new", str(spec_file), "--name", "Iron Duke"]) == 0
+    capsys.readouterr()
+
+    # Overwrite without --force MUST fail; --force MUST succeed
+    assert cli_main(["author", "new", str(spec_file), "--name", "Iron Duke"]) == 2
+    capsys.readouterr()
+    assert cli_main(["author", "new", str(spec_file), "--name", "Iron Duke", "--force"]) == 0
+    capsys.readouterr()
+
+    # Custom --author credit lands in packaged plugin metadata
+    plug_dir = tmp_path / "out_plugins"
+    assert (
+        cli_main(
+            [
+                "author",
+                "package",
+                str(spec_file),
+                "--out",
+                str(plug_dir),
+                "--slot",
+                "rat",
+                "--author",
+                "CommunityMaker",
+            ]
+        )
+        == 0
+    )
+    out_meta = json.loads(capsys.readouterr().out)
+    pdir = Path(out_meta["plugin_dir"])
+    assert "CommunityMaker" in (pdir / "definition.yml").read_text(encoding="utf-8")
+
+    # Path traversal in plugin_name MUST raise ValueError and NEVER delete sibling directory
+    sibling = tmp_path / "victim"
+    sibling.mkdir()
+    sentinel = sibling / "keep.txt"
+    sentinel.write_text("safe", encoding="utf-8")
+    with pytest.raises(ValueError, match="Unsafe plugin_name"):
+        build_custom_personality_plugin(plug_dir, spec_file, plugin_name="../victim")
+    assert sentinel.is_file()
+
+    # Custom pack colliding on built-in plugin name `Selfaware-AI-SamurAI` MUST fail before touching disk
+    dup_spec = tmp_path / "dup_samurai.json"
+    assert (
+        cli_main(["author", "new", str(dup_spec), "--name", "SamurAI", "--id", "custom_samurai"])
+        == 0
+    )
+    capsys.readouterr()
+    untouched = tmp_path / "should_stay_absent"
+    with pytest.raises(ValueError, match="Duplicate plugin name"):
+        build_series(untouched, extra_packs=((dup_spec, "rat"),))
+    assert not untouched.exists()
+
+    # Comment-only Lua bridge MUST fail check_bridge_capabilities
+    spoof_dir = tmp_path / "spoof_game"
+    (spoof_dir / "ucp" / "villagestudio").mkdir(parents=True)
+    (spoof_dir / "ucp" / "villagestudio" / "logik.lua").write_text(
+        "-- startGold startliste starteGefecht setUnitStance\n"
+        "--[[ if b.startGold ~= nil then end ]]\n",
+        encoding="utf-8",
+    )
+    (spoof_dir / "ucp" / "villagestudio" / "eye.lua").write_text(
+        "-- game_over = true\n", encoding="utf-8"
+    )
+    ok_spoof, errs_spoof = check_bridge_capabilities(spoof_dir)
+    assert not ok_spoof
+    assert any("startGold" in e for e in errs_spoof)
+    assert any("game_over" in e for e in errs_spoof)
+
+    # Zip plugin with mismatched startTroops or missing startTroops MUST fail check_equal_start_troops
+    zip_root = tmp_path / "zip_series" / "plugins"
+    zip_root.mkdir(parents=True)
+    with zipfile.ZipFile(zip_root / "Selfaware-AI-One-1.0.0.zip", "w") as zf:
+        zf.writestr(
+            "resources/ai/One/character.json",
+            json.dumps({"startTroops": {"normal": {"ArabArcher": 6}}}),
+        )
+    with zipfile.ZipFile(zip_root / "Selfaware-AI-Two-1.0.0.zip", "w") as zf:
+        zf.writestr(
+            "resources/ai/Two/character.json",
+            json.dumps({"startTroops": {"normal": {"Knight": 99}}}),
+        )
+    ok_zip, errs_zip = check_equal_start_troops(zip_root.parent)
+    assert not ok_zip and errs_zip
+
+    missing_root = tmp_path / "missing_troops" / "plugins"
+    (missing_root / "Selfaware-AI-Empty-1.0.0" / "resources" / "ai" / "Empty").mkdir(parents=True)
+    (
+        missing_root / "Selfaware-AI-Empty-1.0.0" / "resources" / "ai" / "Empty" / "character.json"
+    ).write_text(json.dumps({}), encoding="utf-8")
+    ok_miss, errs_miss = check_equal_start_troops(missing_root.parent)
+    assert not ok_miss and any("missing or empty startTroops" in e for e in errs_miss)

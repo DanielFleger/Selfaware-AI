@@ -67,8 +67,15 @@ if ($VillageStudioPath) {
 Push-Location $RepoRoot
 try {
     $isSparseData = $false
-    $sparseOut = git sparse-checkout list 2>$null
-    if ($LASTEXITCODE -eq 0 -and ($sparseOut -contains '!/data/')) {
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $sparseOut = & git sparse-checkout list 2>$null
+        $sparseRc = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+    if ($sparseRc -eq 0 -and ($sparseOut -contains '!/data/')) {
         $isSparseData = $true
         Write-Host 'Detected sparse-checkout (!/data/): verifying docs/relocations.json via git ls-tree + check-attr.' -ForegroundColor Yellow
         Invoke-Step 'Verify docs/relocations.json manifest against git HEAD' {
@@ -124,6 +131,7 @@ print(f"relocations.json OK ({len(m['files'])} entries verified against HEAD)")
                 if ($Quick) {
                     Invoke-Step "pytest quick native check (Python $pyVer)" {
                         uv run --python $pyVer pytest -q --durations=10 `
+                            tests/test_end_to_end_vertical_slice.py `
                             tests/test_framework_contracts.py `
                             tests/test_time_values_only_sink.py `
                             tests/test_shc_commands_wait_for_signs.py `
@@ -182,10 +190,18 @@ print(f"relocations.json OK ({len(m['files'])} entries verified against HEAD)")
     }
 
     if ($IncludeWsl) {
-        $wslRepo = ($RepoRoot -replace '^([A-Za-z]):', { '/mnt/' + $_.Groups[1].Value.ToLower() }) -replace '\\', '/'
-        $wslVs = if ($VillageStudioPath) {
-            ($VillageStudioPath -replace '^([A-Za-z]):', { '/mnt/' + $_.Groups[1].Value.ToLower() }) -replace '\\', '/'
-        } else { '' }
+        $toWslPath = {
+            param([string]$WinPath)
+            if (-not $WinPath) { return '' }
+            $p = [regex]::Replace(
+                $WinPath,
+                '^([A-Za-z]):',
+                { param($m) '/mnt/' + $m.Groups[1].Value.ToLowerInvariant() }
+            )
+            return ($p -replace '\\', '/')
+        }
+        $wslRepo = & $toWslPath $RepoRoot
+        $wslVs = & $toWslPath $VillageStudioPath
         $pyList = ($PythonVersions -join ' ')
         $quickFlag = if ($Quick) { '1' } else { '0' }
 
@@ -227,6 +243,7 @@ for py in $pyList; do
   unset SAMURAI_DISABLE_NATIVE || true
   if [ "$quickFlag" = "1" ]; then
     `$UV run --python "`$py" pytest -p no:cacheprovider -q --durations=10 \
+      tests/test_end_to_end_vertical_slice.py \
       tests/test_framework_contracts.py \
       tests/test_time_values_only_sink.py \
       tests/test_shc_commands_wait_for_signs.py \
