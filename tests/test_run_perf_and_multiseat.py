@@ -545,9 +545,15 @@ def test_multiseat_shares_same_tick_lagebild_without_leaking_private_info():
 
     # Only ONE lagebild command fired across all 3 seats!
     assert bridge.count_word("lagebild") - lagebild_before == 1
-    # All-knowing snapshot written ONCE across the 3 seats for tick 10 (deduplicated!)
-    total_snaps = sum(len(notes[s].of("snapshot")) for s in slots)
-    assert total_snaps == 1
+    # Each seat records its own snapshot independently (Opus P0 #3: secondary seats never drop snapshots!)
+    for s in slots:
+        assert len(notes[s].of("snapshot")) == 1
+    # Observer-dependent `reachable` column is neutralized (-1) when a secondary seat reuses cached lagebild (Astra P1 #2)
+    b_cols = table.cache.lists_cache[1]["buildings"]["columns"]
+    if "reachable" in b_cols:
+        r_idx = b_cols.index("reachable")
+        sec_snaps = notes[3].of("snapshot")
+        assert all(row[r_idx] == -1 for row in sec_snaps[0]["buildings"]["rows"])
 
     # Strict fairness check: each seat's picture contains ONLY its own unit internals
     p2_pic = table.players[2].pictured
@@ -1086,9 +1092,10 @@ def test_main_exits_cleanly_on_wait_failed_and_closes_handles(monkeypatch, tmp_p
     class DummyPlayer:
         def __init__(self, *a, **kw):
             self.stopped = False
+            self.closed_reasons = []
 
-        def closing(self):
-            pass
+        def closing(self, reason="game_closed"):
+            self.closed_reasons.append(reason)
 
         def leave(self):
             pass
@@ -1123,3 +1130,165 @@ def test_main_exits_cleanly_on_wait_failed_and_closes_handles(monkeypatch, tmp_p
     assert set(closed_handles) == {"proc-handle", "lock-handle"}
     assert len(closed_change) == 2
     assert Channel.OUT is None
+
+
+def test_opus_review_regressions_deposit_cluster_snapshots_human_load_and_volley(monkeypatch):
+    """Regression suite for Opus P0/P1 findings on neon-perf-audit-unify."""
+    # 1. P0 #2: Quarry deposit cluster fallback finds valid deposit 52 tiles away when nearest tile is scrap
+    scrap, good = (HOME[0] + 6, HOME[1]), (HOME[0] + 58, HOME[1])
+    world = stand_in.World()
+    bridge = CountingBridge()
+    p = run.Player(bridge, TABLE, world, lambda _msg: None, slot=2, known=KNOWN)
+    p.hands = hands.Hands(bridge, 2)
+    p.home = HOME
+    p.reach = 80
+    p.deposits = {"stone": [scrap, good], "iron": []}
+    p.known_places = {}
+
+    def fake_place(entry, around, bad, reach, fits=None, known=None):
+        if abs(around[0] - good[0]) <= reach and abs(around[1] - good[1]) <= reach:
+            return good
+        return None
+
+    monkeypatch.setattr(p.hands, "place", fake_place)
+    found = p.place_for(100, run.works.QUARRY, {"have": {}}, None)
+    assert found is not None and found[0] == good
+
+    # 2. P0 #3: Multi-seat snapshots are recorded independently per seat (never dropped for secondary seats)
+    cache = run.MatchCache()
+    notes3, notes4 = [], []
+    p3 = run.Player(bridge, TABLE, world, lambda _msg: None, slot=3, known=KNOWN)
+    p4 = run.Player(bridge, TABLE, world, lambda _msg: None, slot=4, known=KNOWN)
+    p3.slot, p4.slot = 3, 4
+    p3.match_cache = p4.match_cache = cache
+    p3.note = lambda kind, tick, **kw: notes3.append((kind, tick))
+    p4.note = lambda kind, tick, **kw: notes4.append((kind, tick))
+    for t in (10, 20, 30):
+        seen = {"due": True, "tick": t, "view_tick": t, "units": {}, "buildings": {}}
+        p3.snapshot(seen)
+        p4.snapshot(seen)
+    assert notes3 == [("snapshot", 10), ("snapshot", 20), ("snapshot", 30)]
+    assert notes4 == [("snapshot", 10), ("snapshot", 20), ("snapshot", 30)]
+
+    # 3. P1 #2: Human seat (sat=False) returning from menu at a later tick triggers came_in()
+    ph = run.Player(bridge, TABLE, world, lambda _msg: None, slot=1, known=KNOWN)
+    ph.sat = False
+    ph.last = stand_in.view(50, seed=SEED, map_name="Green Haven")
+    ph.outside = True
+    ph.outside_tick = 50
+    later_save = stand_in.view(120, seed=SEED, map_name="Green Haven")
+    assert ph.came_in(later_save) is True
+
+    # 4. P1 #5: Mutating volley.RATES / volley.HARDER immediately takes effect in volley.rate()
+    volley = run.load("samurai_volley", "ai", "brain", "volley.py")
+    orig_harder = volley.HARDER[70]
+    try:
+        volley.HARDER[70] = 2.0
+        assert abs(volley.rate(70, 8) - 2.0 * volley.RATES[volley.ARCHER][0][1]) < 1e-9
+    finally:
+        volley.HARDER[70] = orig_harder
+
+
+def test_astra_fairness_hidden_assassin_history_traps_and_epoch_safe_press():
+    """Regression suite for Astra P0 #2 (L0 fairness) and P0 #3 (epoch-safe quick hand)."""
+    # 1. Hidden assassin history: varying hidden position before first visibility yields identical Watch & situation
+    base_view = multiseat_view(100, samurai_slots=(2, 3))
+    own_soldier = {"nr": 10, "owner": 2, "type": 70, "x": 133, "y": 268}
+    hidden_a = {
+        "nr": 99,
+        "owner": 3,
+        "type": run.situation.ASSASSIN,
+        "x": 154,
+        "y": 268,
+    }  # dist 21 (hidden)
+    hidden_b = {
+        "nr": 99,
+        "owner": 3,
+        "type": run.situation.ASSASSIN,
+        "x": 158,
+        "y": 268,
+    }  # dist 25 (hidden)
+    shown_now = {
+        "nr": 99,
+        "owner": 3,
+        "type": run.situation.ASSASSIN,
+        "x": 153,
+        "y": 268,
+    }  # dist 20 (visible)
+    w_a, w_b = run.watch.Watch(), run.watch.Watch()
+    vis_a1 = run.situation.visible_units(base_view, [own_soldier, hidden_a], 2)
+    vis_b1 = run.situation.visible_units(base_view, [own_soldier, hidden_b], 2)
+    assert [u["nr"] for u in vis_a1] == [10] and [u["nr"] for u in vis_b1] == [10]
+    w_a.look(100, vis_a1)
+    w_b.look(100, vis_b1)
+    vis_a2 = run.situation.visible_units(base_view, [own_soldier, shown_now], 2)
+    vis_b2 = run.situation.visible_units(base_view, [own_soldier, shown_now], 2)
+    moves_a = w_a.look(120, vis_a2)
+    moves_b = w_b.look(120, vis_b2)
+    assert moves_a == moves_b and 99 not in moves_a
+
+    # 2. Death inference: hidden surviving assassin vs dead assassin yields identical see_fall()
+    bridge = CountingBridge()
+    world = stand_in.World()
+    p_alive = run.Player(bridge, TABLE, world, lambda _m: None, slot=2, known=KNOWN)
+    p_dead = run.Player(bridge, TABLE, world, lambda _m: None, slot=2, known=KNOWN)
+    p_alive.his_shown = {99: 3}
+    p_dead.his_shown = {99: 3}
+    empty_pic = {"hostile": {}}
+    p_alive.see_fall(empty_pic, run.situation.visible_units(base_view, [own_soldier, hidden_a], 2))
+    p_dead.see_fall(empty_pic, run.situation.visible_units(base_view, [own_soldier], 2))
+    assert p_alive.his_fell == p_dead.his_fell
+
+    # 3. Hidden enemy type-67 killing pit excluded from layout.footprints() & door_is_free()
+    b_table = {
+        "columns": ["owner", "type", "x", "y"],
+        "rows": [
+            [3, 67, 202, 204],  # enemy hidden killing pit
+            [2, 67, 190, 190],  # own killing pit (visible to owner)
+        ],
+    }
+    built = run.layout.footprints(b_table, {67: 1}, me=2, allies=())
+    assert (202, 204, 1) not in built and (190, 190, 1) in built
+    assert run.layout.door_is_free((200, 200), 4, built) is True
+
+    # 4. Opposing seat storm does NOT change another team's Seats.next_glance cadence
+    times = iter([10.0, 11.0, 12.0, 13.0])
+
+    def mk(place, how, speak):
+        pl = run.Player(bridge, TABLE, world, speak, slot=place, how=how, known=KNOWN)
+        pl.glance = lambda _v: None
+        return pl
+
+    seats = run.Seats(
+        mk,
+        lambda _m: None,
+        fresh=lambda: multiseat_view(100, samurai_slots=(2, 3)),
+        clock=lambda: next(times),
+    )
+    seats.players = {2: mk(2, "shown", lambda _m: None), 3: mk(3, "shown", lambda _m: None)}
+    seats._team_of = {2: 1, 3: 2}
+    seats.fronts = {3: type("F", (), {"storms": True})()}
+    seats.glance()
+    # Seat 2 (team 1, no storm) gets full 1.0x spacing (11.0 + 1.0 = 12.0), while Seat 3 (team 2, storm) gets 0.25x (13.0 + 0.25 = 13.25)
+    assert abs(seats.next_glance[2] - 12.0) < 1e-9
+    assert abs(seats.next_glance[3] - 13.25) < 1e-9
+
+    # 5. Astra P0 #3: Press NEVER emits stale tick-500 attack (incl. OWN_LORD=True) on tick rewind to tick 5!
+    sent = []
+    hand = hands.Press(lambda cmds: (sent.extend(cmds), [])[1])
+    goal = hands.Goal("unit", 55, True, own_lord=True)
+    hand.send_out(2, {10: goal})
+    hand.held = {10: (2, goal)}
+    hand.looked = 500
+    hand._again(5)
+    assert not any("angriff" in cmd for cmd in sent), f"stale attack leaked across rewind: {sent}"
+    assert hand.held == {}
+    # And in Press.work(), tick rewind / match change atomically clears ALL pending orders (0 commands, 0 peeks!)
+    sent.clear()
+    hand2 = hands.Press(lambda cmds: (sent.extend(cmds), [])[1])
+    hand2.send_out(2, {10: goal})
+    hand2.held = {10: (2, goal)}
+    hand2._view_sig = (SEED, "Green Haven")
+    hand2._view_tick = 500
+    assert hand2._sync_view(stand_in.view(5, seed=SEED, map_name="Green Haven")) is False
+    assert hand2.out == {} and hand2.held == {} and sent == []

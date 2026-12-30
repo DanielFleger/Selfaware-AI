@@ -396,7 +396,10 @@ class Ways:
         people goes around these, too, and while something burns that is every soldier. The list of buildings (build)
         names no fire on open ground. source: recountActiveFires 0x00401620, which marks them as if somebody stood
         there"""
-        self.flames = {cell(tuple(map(int, line.split()))) for line in text.splitlines()[1:]}
+        new_flames = {cell(tuple(map(int, line.split()))) for line in text.splitlines()[1:]}
+        if new_flames != self.flames:
+            self.flames = new_flames
+            self._rev += 1
 
     def _take_off(self, number):
         """Take a building off the map, and return its cells. source: clearBuildingFromTerrain 0x00515A20"""
@@ -657,7 +660,7 @@ class Ways:
 
     def reachable(self, start, goals, team=None):
         """The subset of `goals` reachable on foot by a soldier (e.g. ARAB_ARCHER) from `start`,
-        respecting foreign gates when `team` is given."""
+        respecting foreign gates, engine path numbering (`LONGEST`), and backtracking (`_back`)."""
         goals = list(goals)
         if not goals or not on_map(start):
             return set()
@@ -684,23 +687,30 @@ class Ways:
         found, remaining = set(), {}
         sx, sy = start
         off_tbl, dir_grid = OFF, _DIR_GRID
+        can_straight = not (self.burns or self.flames)
         for z, goal_list in wanted.items():
             if z == a:
                 found.update(goal_list)
                 continue
-            gx, gy = goal_list[0]
-            cur, x, y = a, sx, sy
-            ok = True
-            while cur != z:
-                dx = (gx > x) - (gx < x)
-                dy = (gy > y) - (gy < y)
-                d = dir_grid[(dx + 1) * 3 + (dy + 1)]
-                if not (link[cur] >> d & 1):
-                    ok = False
-                    break
-                cur += off_tbl[d]
-                x += dx
-                y += dy
+            ok = False
+            if can_straight:
+                gx, gy = goal_list[0]
+                cur, x, y, steps_cost = a, sx, sy, 1
+                ok = True
+                while cur != z:
+                    dx = (gx > x) - (gx < x)
+                    dy = (gy > y) - (gy < y)
+                    d = dir_grid[(dx + 1) * 3 + (dy + 1)]
+                    if not (link[cur] >> d & 1):
+                        ok = False
+                        break
+                    steps_cost += 1 + (d & 1)
+                    if steps_cost >= LONGEST:
+                        ok = False
+                        break
+                    cur += off_tbl[d]
+                    x += dx
+                    y += dy
             if ok:
                 found.update(goal_list)
             elif (
@@ -716,21 +726,12 @@ class Ways:
                 remaining[z] = goal_list
         if not remaining:
             return found
-        look = CLOCKWISE
-        seen = bytearray(CELLS)
-        seen[a] = 1
-        queue = [a]
-        add = queue.append
-        for place in queue:
-            for off in look[link[place]]:
-                other = place + off
-                if not seen[other]:
-                    seen[other] = 1
-                    if other in remaining:
-                        found.update(remaining.pop(other))
-                        if not remaining:
-                            return found
-                    add(other)
+        shut = self.taken | self.flames if self.burns or self.flames else ()
+        back = _less(self.link, barred) if barred else None
+        _spread, courses = self._spread(a, remaining, shut, link=link, back=back)
+        for z, cells in courses.items():
+            if cells is not None:
+                found.update(remaining[z])
         return found
 
     def _straight(self, a, z, shut=()):

@@ -180,7 +180,9 @@ class Lines:
         self.old = set()  # the views from before a house came or went within their reach
         self.aims = {}  # one of her places -> Aim
         self.grounds = OrderedDict()  # (tile, how far around it) -> ground()
-        self.free = OrderedDict()  # (cell of a shooter, cell of a man) -> whether the line between them is free
+        self.free = (
+            OrderedDict()
+        )  # (cell of a shooter, cell of a man) -> whether the line between them is free
         self.split = {}  # view -> (ends, its cells by how far they are from the shooter): rings()
         self.climbs = None  # over(back=False)
         self._climbs_cache = {}  # back -> (road_rev, list of over-wall bits)
@@ -438,9 +440,7 @@ class Aim:
         """What these shooters, given as bits, take off a man in their line in a tick."""
         takes = self.takes.get(who)
         if takes is None:
-            takes = sum(
-                TAKES[kind] for bit, _, kind in self.bits.values() if who >> bit & 1
-            )
+            takes = sum(TAKES[kind] for bit, _, kind in self.bits.values() if who >> bit & 1)
             if len(self.takes) >= TAKES_MAX:
                 self.takes = {0: 0.0}
             self.takes[who] = takes
@@ -798,7 +798,12 @@ class Scene:
         start_cell = ways.cell(start)
         shut = barred(self.lines.ground(*within) if within else bytes(CELLS), self.gates)
         spare = ROUND_IT * PACE * price
-        if not climbs and most == math.inf and not shut[start_cell] and (within is None or within[1] >= 40):
+        if (
+            not climbs
+            and most == math.inf
+            and not shut[start_cell]
+            and (within is None or within[1] >= 40)
+        ):
             if within is None:
                 free = level.translate(_ZERO_TO_ONE)
             else:
@@ -817,7 +822,16 @@ class Scene:
                 free[c] = 0
             for c in heat:
                 free[c] = 0
-            begun = flood(self.map.link, start_cell, free, PACE * price, step, goals=goals, spare=spare, shut=shut)
+            begun = flood(
+                self.map.link,
+                start_cell,
+                free,
+                PACE * price,
+                step,
+                goals=goals,
+                spare=spare,
+                shut=shut,
+            )
             return grow(self.map.link, {}, step, goals, most, shut, spare, begun=begun)
         begins = {start_cell: 0.0}
         over = (self.lines.over(), climb, self.paced) if climbs else None
@@ -871,7 +885,9 @@ class Scene:
         foot = next((at for at, (one, two) in steps if self._hangs(one, two)), None)
         if foot is None:
             return tiles
-        while foot and tiles[foot - 1] == tiles[foot]:  # there he stands as long as he climbs (paced)
+        while (
+            foot and tiles[foot - 1] == tiles[foot]
+        ):  # there he stands as long as he climbs (paced)
             foot -= 1
         return tiles[: foot + 1]
 
@@ -1242,28 +1258,36 @@ def barred(shut, gates):
 
 def flood(link, start, free, cost, step, goals=(), spare=0.0, shut=None):
     """The ways from `start` over `free` ground (a byte for each cell, used up here), where every step costs `cost` and nowhere
-    less: in waves, without sorting, 0.07 instead of 0.25 seconds for a whole map. (What it costs to be on each cell, the cell
-    before it, [(cost, cell)] of the ground beyond at which they arrive, the free cells they come to): grow() goes on from
-    there. `step`: as for grow()."""
+    less: in sorted waves, exact predecessor/order equivalent to Dijkstra `grow()`. (What it costs to be on each cell,
+    the cell before it, [(cost, cell)] of the ground beyond at which they arrive, the free cells finalized): grow() goes
+    on from there. `step`: as for grow()."""
     costs, before, beyond = [math.inf] * CELLS, [None] * CELLS, set()
     free[start], costs[start], spent = 0, 0.0, 0.0
-    front, reached = [start], [start]
+    front, reached = [start], []
     of = {}
     if goals:
         for number, tiles in enumerate(goals):
             for tile in tiles:
                 of.setdefault(ways.cell(tile), []).append(number)
     left = {number for numbers in of.values() for number in numbers}
-    end = math.inf
-    if left and start in of:
-        left.difference_update(of[start])
-        if not left:
-            end = spare
+    end, min_beyond = math.inf, math.inf
     steps_tbl = STEPS
     while front:
-        spent += cost
         if spent > end:
             break
+        if spent >= min_beyond:
+            # A path through non-free cells at `min_beyond` may now be cheaper or tie: hand off frontier to Dijkstra
+            beyond.update(front)
+            break
+        reached.extend(front)
+        if left:
+            for cell in front:
+                if cell in of:
+                    left.difference_update(of[cell])
+                    if not left:
+                        end = spent + spare
+                        break
+        next_spent = spent + cost
         new = []
         add_new = new.append
         if shut is None:
@@ -1272,40 +1296,47 @@ def flood(link, start, free, cost, step, goals=(), spare=0.0, shut=None):
                     there = cell + off
                     if free[there]:
                         free[there] = 0
-                        costs[there], before[there] = spent, cell
+                        costs[there], before[there] = next_spent, cell
                         add_new(there)
                     elif costs[there] > spent:
-                        other = spent - cost + step(there)
+                        other = spent + step(there)
                         if other < costs[there]:
                             costs[there], before[there] = other, cell
                             beyond.add(there)
+                            if other < min_beyond:
+                                min_beyond = other
         else:
             for cell in front:
                 for off in steps_tbl[link[cell]]:
                     there = cell + off
                     if free[there]:
                         free[there] = 0
-                        costs[there], before[there] = spent, cell
+                        costs[there], before[there] = next_spent, cell
                         add_new(there)
                     elif not shut[there] and costs[there] > spent:
-                        other = spent - cost + step(there)
+                        other = spent + step(there)
                         if other < costs[there]:
                             costs[there], before[there] = other, cell
                             beyond.add(there)
-        if left:
-            for there in new:
-                if there in of:
-                    left.difference_update(of[there])
-                    if not left:
-                        end = spent + spare
-                        break
-        reached += new
+                            if other < min_beyond:
+                                min_beyond = other
+        new.sort()
         front = new
+        spent = next_spent
     return costs, before, sorted((costs[cell], cell) for cell in beyond), reached
 
 
 def grow(
-    link, starts, step, goals=(), most=math.inf, shut=None, spare=0.0, begun=None, over=None, far=math.inf
+    link,
+    starts,
+    step,
+    goals=(),
+    most=math.inf,
+    shut=None,
+    spare=0.0,
+    begun=None,
+    over=None,
+    far=math.inf,
 ):
     """The cheapest ways from `starts` {cell: what it costs to be there}: a Tree. `link`: the steps allowed on each cell;
     `step`: a function, cell -> what a step onto it costs. `goals`: groups of tiles; the search ends when one tile of each
@@ -1323,6 +1354,8 @@ def grow(
     left, end = {number for numbers in of.values() for number in numbers}, far
     if begun:
         costs, before, line, reached = begun
+        for cell in reached:
+            done[cell] = 1
         for cell in of.keys() & set(reached):
             left.difference_update(of[cell])
         if of and not left:
@@ -1365,11 +1398,8 @@ def grow(
                 if new < costs[there]:
                     costs[there], before[there] = new, cell
                     heappush(line, (new, there))
-    for cell in reached:
-        done[cell] = 1
     topo = (reached + popped) if begun else popped
-    order = None if begun else popped
-    return Tree(costs, before, done, over and over[2], order=order, topo=topo)
+    return Tree(costs, before, done, over and over[2], order=topo, topo=topo)
 
 
 def stations(way, tiles, costs, stage=STAGE):

@@ -157,7 +157,9 @@ class Breach:
                 free[cell] = 0
             for cell in self.gates:
                 free[cell] = 0
-            begun = cover.flood(self.link, self.start, free, PACE * price, step, shut=shut)
+            begun = cover.flood(
+                self.link, self.start, free, PACE * price, step, goals=[doors], shut=shut
+            )
             tree = cover.grow(self.link, {}, step, [doors], shut=shut, begun=begun)
         else:
             tree = cover.grow(self.link, {self.start: 0.0}, step, [doors], shut=shut)

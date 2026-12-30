@@ -244,6 +244,29 @@ def units_seen(table, me=None):
     return seen
 
 
+def visible_units(view, units, me):
+    """L0 fairness visibility gate: strips enemy assassins outside `ASSASSIN_SEEN` tiles of `me`'s soldiers
+    before movement history (`Watch.look`), tactical reading (`situation.read`), or fall tracking (`see_fall`)
+    ever inspect them. Prevents hidden assassin paths or survival/death state from leaking into decisions."""
+    if not units:
+        return []
+    players = {p["slot"]: p for p in view["players"]}
+    her = players.get(me)
+    if her is None:
+        return list(units)
+    enemies = {p["slot"] for p in view["players"] if p["slot"] != me and p["team"] != her["team"]}
+    soldiers = [
+        spot(u)
+        for u in units
+        if u["owner"] == me and u["type"] in MELEE + RANGED + (LORD,)
+    ]
+    return [
+        u
+        for u in units
+        if not (u["owner"] in enemies and u["type"] == ASSASSIN and not shows(u, soldiers))
+    ]
+
+
 def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
     """The picture for the place `me`. `units`: every unit of the map as {"nr", "owner", "type", "x", "y"}; None or
     empty when the list could not be had ("blind"). `keeps`: place -> (x, y) of the keeps that stand NOW; a place

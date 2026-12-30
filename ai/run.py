@@ -480,7 +480,9 @@ NO_MESSAGES = (
 )
 ALREADY_EXISTS = 183  # source: WinError.h ERROR_ALREADY_EXISTS
 LOG_NAME = "SAI_samurai_lauf.txt"
-LOGS = os.environ.get("SAMURAI_LOGS")  # the package for other people's PCs keeps them beside itself (tools/windows/play_package)
+LOGS = os.environ.get(
+    "SAMURAI_LOGS"
+)  # the package for other people's PCs keeps them beside itself (tools/windows/play_package)
 LOG = os.path.join(LOGS or os.path.expanduser("~/Documents/DD-Berichte/SAI"), LOG_NAME)
 _DEFAULT_LOG = LOG
 # what the command channel prints for every order to units ("BEFEHL Tick ..."): into a file of its own, not into
@@ -518,20 +520,25 @@ class MatchCache:
         self.prices = None  # {ware: gold_per_piece} (sale)
         self.buying = None  # {ware: gold_per_piece} (buy)
         self.keeps = {}  # keep_type (int) -> [(number, owner, x, y), ...]
-        self.all_deposits = None  # {"stone": [(x, y), ...], "iron": [(x, y), ...]} from full-map rohstoffkarte
+        self.all_deposits = (
+            None  # {"stone": [(x, y), ...], "iron": [(x, y), ...]} from full-map rohstoffkarte
+        )
         self.trees_text = None  # (tick, raw_text) of abzug/baeume.txt
         self.trees_parsed = None  # (tick, [(x, y), ...])
         self.orchards_parsed = None  # (tick, {(x, y): stage})
         self.tree_kinds_parsed = None  # (tick, [(x, y, state, kind), ...])
         self.lists_cache = None  # (view_tick, {"tick", "units", "buildings", "flames"})
-        self.snapped_ticks = set()  # (view_tick, snap_tick) already snapshotted on this table
+        self.lists_owner = None  # slot whose `fuer`/`von` produced `lists_cache`
+        self.snapped_ticks = set()  # (slot, view_tick, snap_tick) already snapshotted on this table
 
     def note_outside(self, view):
         """Record the highest tick observed while outside MATCH_VIEW for the current match."""
         if self.match is not None and (view.get("seed"), view.get("map")) == self.match:
             tick = view.get("tick")
             if tick is not None:
-                self.outside_tick = tick if self.outside_tick is None else max(self.outside_tick, tick)
+                self.outside_tick = (
+                    tick if self.outside_tick is None else max(self.outside_tick, tick)
+                )
 
     def sync(self, view, reloaded=False):
         """Synchronize cache with `view`. Returns True if a new match or load reset the cache."""
@@ -749,6 +756,7 @@ class Player:
         self.outside_tick = None
         self.blocks, self.farms, self.stone_piles, self.tethers = [], [], [], []
         self._quarry_boxes, self._mine_boxes = [], []
+        self._allies = ()
         self.reach = hands.MAP_TILES
         # places for apple farms on her own land beyond that, the nearest first, and the tick at which she asked for them (far_field)
         self.outlying, self.outlying_at = [], None
@@ -994,10 +1002,10 @@ class Player:
             self.press.weave(self.slot, {})
             self.press.enlist(self.slot, None)
 
-    def closing(self):
-        """The game has ended: the last line of the record of the match she was in, and the end of its snapshots."""
+    def closing(self, reason="game_closed"):
+        """The game or starter has ended: write the closing line of the match record and close snapshots."""
         if self.last is not None:
-            self.note("event", self.last["tick"], name="game_closed")
+            self.note("event", self.last["tick"], name=reason)
         if self.journal is not None:
             self.journal.close()
 
@@ -1043,6 +1051,17 @@ class Player:
             return None
         if self.slot is None and not self.find_place(view):
             return None
+        players = {p["slot"]: p for p in view.get("players") or ()}
+        her = players.get(self.slot)
+        self._allies = (
+            tuple(
+                p["slot"]
+                for p in players.values()
+                if p["slot"] != self.slot and p.get("team") == her.get("team")
+            )
+            if her is not None
+            else ()
+        )
         # nothing is asked of a game and nothing written into it for a place that is nobody's, and nothing is written
         # before her keep is found in the game's own list
         if not (self.fits(view) and self.located(view)):
@@ -1127,6 +1146,16 @@ class Player:
         self.lists_failed = 0
         return dict(seen, due=due, view_tick=tick), None
 
+    @staticmethod
+    def _neutralize_reachable(table):
+        """Return a shallow copy of a bridge table with observer-dependent `reachable` reset to -1 (unknown)."""
+        columns = table.get("columns") or []
+        if "reachable" not in columns:
+            return table
+        idx = columns.index("reachable")
+        rows = [row[:idx] + [-1] + row[idx + 1 :] for row in table.get("rows") or ()]
+        return {"columns": list(columns), "rows": rows}
+
     def lists(self, tick):
         """Every unit and every building of the map as the game holds them at this moment, the tiles that burn - as the bridge
         writes them down with the two -, and the tick they are of."""
@@ -1134,15 +1163,28 @@ class Player:
         if cache is not None and cache.lists_cache is not None:
             cached_tick, cached_seen = cache.lists_cache
             if cached_tick == tick:
-                return dict(cached_seen)
+                if cache.lists_owner == self.slot:
+                    return dict(cached_seen)
+                return {
+                    **cached_seen,
+                    "units": self._neutralize_reachable(cached_seen["units"]),
+                    "buildings": self._neutralize_reachable(cached_seen["buildings"]),
+                }
         units, buildings = self.hands.everything(self.read_file, self.home)
         taken, units = record.tables.table(units, record.tables.UNIT_COLUMNS)
         buildings = record.tables.table(buildings, record.tables.BUILDING_COLUMNS)[1]
         flames = self.read_file("feuer.txt")
         taken = tick if taken is None else taken
-        result = {"tick": taken, "units": units, "buildings": buildings, "flames": flames}
+        result = {
+            "tick": taken,
+            "requested_tick": tick,
+            "units": units,
+            "buildings": buildings,
+            "flames": flames,
+        }
         if cache is not None:
             cache.lists_cache = (tick, result)
+            cache.lists_owner = self.slot
         return dict(result)
 
     def snapshot(self, seen):
@@ -1150,10 +1192,10 @@ class Player:
         if seen and seen["due"]:
             cache = self.match_cache
             if cache is not None:
-                snap_key = (seen.get("view_tick", seen["tick"]), seen["tick"])
+                snap_key = (self.slot, seen.get("view_tick", seen["tick"]), seen["tick"])
                 if snap_key in cache.snapped_ticks:
                     return
-                if len(cache.snapped_ticks) > 64:
+                if len(cache.snapped_ticks) > 128:
                     cache.snapped_ticks.clear()
                 cache.snapped_ticks.add(snap_key)
             self.note(
@@ -1166,15 +1208,19 @@ class Player:
 
     def came_in(self, view):
         """True when this view is her first of a match - or of the match as a load left it.
-        A brief Esc/menu pause (`view != MATCH_VIEW`) does NOT wipe static match state when the
-        same match resumes at the same or later tick without a load."""
+        A brief Esc/menu pause (`view != MATCH_VIEW`) preserves static match state on held computer
+        seats when the same match resumes at the same or later tick without a load; on human seats
+        (where the eye keeps no seat, so loading a later save leaves no sign) we re-enter after a menu."""
         last = self.last
         if last is None:
             return True
         if view.get("seed") != last.get("seed") or view.get("map") != last.get("map"):
             return True  # another match
-        if self.outside and self.outside_tick is not None and view["tick"] < self.outside_tick:
-            return True
+        if self.outside:
+            if not self.sat:
+                return True
+            if self.outside_tick is not None and view["tick"] < self.outside_tick:
+                return True
         return self.load_seen(view)
 
     def load_seen(self, view):
@@ -1810,12 +1856,14 @@ class Player:
         # the list is looked at for her play only while there is somebody to lead or to wait for
         leading = seen is not None and self.leads(view)
         units = situation.units_seen(seen["units"], self.slot) if leading else None
+        # L0 fairness visibility gate: strip unseen enemy assassins BEFORE movement history, reading, or fall tracking
+        visible = situation.visible_units(view, units, self.slot) if units else None
         # how everybody has moved since her view before: only a view with the list of units tells
         # - by the list's own tick: it is read some ticks after the view (the seventh checker's U16)
-        moves = self.watch.look(seen["tick"], units) if units else None
+        moves = self.watch.look(seen["tick"], visible) if visible else None
         stuck = self.watch.stuck
         keeps = self.standing(view)
-        picture = situation.read(view, units, keeps, self.slot, moves, stuck, self.lords)
+        picture = situation.read(view, visible, keeps, self.slot, moves, stuck, self.lords)
         self.lords.update(picture["lord_tiles"])
         self.sighted(tick, picture)
         self.foes = [self.castles[place] for place in picture["enemies"] if place in self.castles]
@@ -1825,9 +1873,9 @@ class Player:
             if army.harder(kinds, self.field_most.get(place)):
                 self.field_most[place] = dict(kinds)
         picture["field_most"] = self.field_most
-        if units:
-            self.lock(tick, units, self.slot)
-            self.see_fall(picture, units)
+        if visible:
+            self.lock(tick, visible, self.slot)
+            self.see_fall(picture, visible)
         if seen and picture["home"] is not None:
             listed = seen["buildings"]
             standing = [enemy for enemy in picture["enemies"] if enemy in picture["keeps"]]
@@ -2193,12 +2241,15 @@ class Player:
             return reckoned[0]
 
         picture["scene"] = scene
+        picture["road"] = self.roads.map
 
         def ground(tiles):
             """For each tile the one where a shooter of hers can stand who walks there from her keep, None when he cannot."""
             road, team = self.roads.map, {self.slot, *picture["allies"]}
             on_map = roads.ways.on_map
-            stand = [road.footing(t, self.home, army.ARAB_ARCHER) if on_map(t) else None for t in tiles]
+            stand = [
+                road.footing(t, self.home, army.ARAB_ARCHER) if on_map(t) else None for t in tiles
+            ]
             start = road.footing(army.beside(self.home), self.home, army.ARAB_ARCHER)
             goals = {t for t in stand if t is not None}
             if hasattr(road, "reachable"):
@@ -2324,13 +2375,13 @@ class Player:
         list renews all of it, the second look of a view too (look_again): with her stockpile alone renewed there she
         ordered onto the ground of what had just come to stand (rehearsals of 26.12.2026). The places the game has named
         are older than the list and forgotten unless nothing changed since stock_up() checked them."""
-        new_built = layout.footprints(listed, self.sizes)
+        new_built = layout.footprints(listed, self.sizes, me=self.slot, allies=self._allies)
         if prev_built is not None and prev_known and new_built == prev_built:
             self.known_places = prev_known
         else:
             self.known_places = {}
             self._keep_known = False
-        self.doors = layout.doors(listed)
+        self.doors = layout.doors(listed, me=self.slot, allies=self._allies)
         self.built = new_built
         q_type, m_type = self.types[works.QUARRY], self.types[works.IRON_MINE]
         q_side, m_side = self.sizes.get(q_type, 1), self.sizes.get(m_type, 1)
@@ -4295,10 +4346,14 @@ class Player:
                 )
             return
         if because["reason"] == "covers_strike":
-            if self.once_for("cover", (because["place"], self.council.escort.plan and self.council.escort.plan.foe)):
+            if self.once_for(
+                "cover",
+                (because["place"], self.council.escort.plan and self.council.escort.plan.foe),
+            ):
                 self.say(
                     "Takt %d: %d Schützen gehen mit gegen Platz %d: Sie schießen seine Schützen neben den Gebäuden ab, bevor "
-                    "ihre Meuchelmörder dort hineingehen." % (tick, len(self.council.escort.out), because["place"])
+                    "ihre Meuchelmörder dort hineingehen."
+                    % (tick, len(self.council.escort.out), because["place"])
                 )
             return
         if because["reason"] == "rings_home":
@@ -4717,9 +4772,7 @@ class Player:
         )
         if self.grove_seen is None or self.grove_seen[0] is not trees or self.grove_seen[1] != now:
             stores, huts, ordered, full, depot = now
-            tree = layout.grove(
-                trees, self.home, stores, huts, self.reach, ordered, full, depot
-            )
+            tree = layout.grove(trees, self.home, stores, huts, self.reach, ordered, full, depot)
             self.grove_seen = (trees, now, tree)
         return self.grove_seen[2]
 
@@ -4994,20 +5047,13 @@ class Player:
         seeds = [t for t in self.wood_at if on_map(t) and link[cell(t)]]
         if not seeds:
             return None
-        pad = 8
-        bx0, by0 = max(0, x0 - pad), max(0, y0 - pad)
-        bx1, by1 = min(hands.MAP_TILES - 1, x1 + pad), min(hands.MAP_TILES - 1, y1 + pad)
         visited = {cell(t) for t in seeds}
         queue = collections.deque(visited)
-        tile_of = roads.ways.tile_of
         while queue:
             cur = queue.popleft()
             for off in clockwise[link[cur]]:
                 nxt = cur + off
-                if nxt in visited:
-                    continue
-                nx, ny = tile_of(nxt)
-                if bx0 <= nx <= bx1 and by0 <= ny <= by1:
+                if nxt not in visited:
                     visited.add(nxt)
                     queue.append(nxt)
         walked = set()
@@ -6231,19 +6277,20 @@ class Player:
             # When targeting a tile already validated by divide() (granary_at, depot_at, or self.fields),
             # try reach=0 first (single-tile check) before widening to `reach`.
             if (
-                (code == growth.GRANARY and self.granary_at is not None and around == self.granary_at)
-                or (
-                    code == STOCKPILE
-                    and not self.piles
-                    and self.depot_at is not None
-                    and around == self.depot_at
-                )
+                code == growth.GRANARY and self.granary_at is not None and around == self.granary_at
+            ) or (
+                code == STOCKPILE
+                and not self.piles
+                and self.depot_at is not None
+                and around == self.depot_at
             ):
                 place = self.hands.place(
                     self.table[code], around, self.bad, 0, fits, self.known_places
                 )
             elif code == growth.APPLE_FARM and self.fields:
-                taken_fields = set(self.farms or ()) | set(self.ordered_at(growth.APPLE_FARM)) | self.bad
+                taken_fields = (
+                    set(self.farms or ()) | set(self.ordered_at(growth.APPLE_FARM)) | self.bad
+                )
                 for field in self.fields:
                     if field in taken_fields:
                         continue
@@ -6258,6 +6305,31 @@ class Player:
                 place = self.hands.place(
                     self.table[code], around, self.bad, reach, fits, self.known_places
                 )
+            if place is None and code in (works.QUARRY, works.IRON_MINE) and reach < self.reach:
+                # If the nearest uncovered ore tile was an unusable scrap, try distinct farther
+                # deposit clusters at DEPOSIT_REACH before falling back to full self.reach.
+                dep_kind = "stone" if code == works.QUARRY else "iron"
+                tried = [around]
+                candidates = sorted(
+                    self.open_deposits(dep_kind),
+                    key=lambda tile: hands.distance(tile, self.home),
+                )
+                for cand in candidates:
+                    if any(hands.distance(cand, prev) <= DEPOSIT_REACH for prev in tried):
+                        continue
+                    tried.append(cand)
+                    place = self.hands.place(
+                        self.table[code], cand, self.bad, reach, fits, self.known_places
+                    )
+                    if place is not None:
+                        around = cand
+                        break
+                    if len(tried) >= 6:
+                        break
+                if place is None:
+                    place = self.hands.place(
+                        self.table[code], around, self.bad, self.reach, fits, self.known_places
+                    )
             if place is None and code == growth.APPLE_FARM:
                 place = self.far_field(tick, around, fits)
         except hands.NoAnswer:
@@ -6427,7 +6499,8 @@ class Seats:
         self.make, self.say, self.slot, self.also = make, say, slot, tuple(also)
         self.press = press  # her quick hand
         self.press_said = None  # what last went wrong with it
-        self.fresh, self.clock, self.glancing, self.next_glance = fresh, clock, False, None
+        self.fresh, self.clock, self.glancing, self.next_glance = fresh, clock, False, {}
+        self._team_of = {}  # place -> team id from latest view, for strict per-team glance cadence
         # place -> Player; None: the one that looks for her place. One stands ready from the start: for the place Daniel
         # named, else the one that looks for her place - until a match shows where SamurAI sits
         self.players = {}
@@ -6468,16 +6541,18 @@ class Seats:
 
     def glance(self):
         """Between two questions one of her places puts to the game about its castle: the fighters of every place that were
-        led long enough ago are looked at again (Player.glance). Her castle gets at least as much time as these looks took:
-        in a fast game with many men out, the work of a game month would never end otherwise. While men of hers go at an
-        enemy's lord it gets less (IN_A_STORM): there every look counts, and that is soon over. When one of her places
-        has stopped, the one at work sends nothing more (step)."""
-        began = self.clock()
-        if self.glancing or not self.fresh or (self.next_glance or began) > began:
+        led long enough ago are looked at again (Player.glance). Each seat maintains its own cadence influenced only by
+        storms on its own team (never opposing seats). When one of her places has stopped, the one at work sends nothing
+        more (step)."""
+        if self.glancing or not self.fresh:
             return
         self.glancing = True
         try:
             for place, player in self.players.items():
+                seat_began = self.clock()
+                due_at = self.next_glance.get(place)
+                if due_at is not None and due_at > seat_began:
+                    continue
                 view = self.fresh()
                 if view is None:
                     return
@@ -6487,12 +6562,19 @@ class Seats:
                     player.halt(view["tick"], "Ein Befehl")
                 except Exception as error:
                     self.troubled(place, view, error)
+                finally:
+                    now = self.clock()
+                    my_team = self._team_of.get(place)
+                    storms = any(
+                        front.storms
+                        for other, front in self.fronts.items()
+                        if other == place or (my_team is not None and self._team_of.get(other) == my_team)
+                    )
+                    self.next_glance[place] = now + (now - seat_began) * (IN_A_STORM if storms else 1)
                 if player.stopped:
                     raise hands.NotStamped("place %s" % place)
         finally:
-            self.glancing, now = False, self.clock()
-            storms = any(front.storms for front in self.fronts.values())
-            self.next_glance = now + (now - began) * (IN_A_STORM if storms else 1)
+            self.glancing = False
 
     def troubled(self, place, view, error):
         """One place's trouble must not stop the others: said once, not at every view."""
@@ -6536,16 +6618,19 @@ class Seats:
                 player.step(view)
             return
         reloaded = any(
-            getattr(player, "load_seen", lambda _v: False)(view)
-            for player in self.players.values()
+            getattr(player, "load_seen", lambda _v: False)(view) for player in self.players.values()
         )
         if cache is not None and cache.sync(view, reloaded=reloaded):
             self.board.clear()
             self.fronts.clear()
+            self.next_glance.clear()
+            if self.press is not None and hasattr(self.press, "reset_epoch"):
+                self.press.reset_epoch()
             prev_rev = getattr(self.roads, "rev", None)
             self.roads.__init__()
             if prev_rev is not None and hasattr(self.roads, "rev"):
                 self.roads.rev = prev_rev + 1
+        self._team_of = {p["slot"]: p.get("team") for p in view.get("players") or ()}
         wanted = self.places(view)
         for place in [place for place in self.players if place not in wanted]:
             self.players.pop(place).leave()
@@ -6558,7 +6643,12 @@ class Seats:
             if turn and self.fresh:
                 # the game has run on while she was at work for the place before
                 now = self.fresh()
-                if now is None or any(now.get(n) != view.get(n) for n in ("view", "seed", "map")):
+                if (
+                    now is None
+                    or any(now.get(n) != view.get(n) for n in ("view", "seed", "map"))
+                    or now.get("tick", 0) < view.get("tick", 0)
+                    or now.get("seats_kept") != view.get("seats_kept")
+                ):
                     break  # what has become of the match her next view tells
                 view = now
             try:
@@ -6594,9 +6684,15 @@ class Seats:
             line += " " + "; ".join(parts) + "."
         self.say(line)
 
-    def closing(self):
+    def closing(self, reason="game_closed"):
         for player in self.players.values():
-            player.closing()
+            if reason == "game_closed":
+                player.closing()
+            else:
+                try:
+                    player.closing(reason=reason)
+                except TypeError:
+                    player.closing()
 
 
 def allies(view):
@@ -7055,7 +7151,8 @@ def main(argv):
         os.makedirs(os.path.join(bridge, "abzug"), exist_ok=True)
         table, game, head = building_table(), game_description(base), commit()
         game_key = "%s:%s" % (game.get("instance"), game.get("exe_bytes"))
-        learnt = lessons(os.path.join(MATCHES, EXPERIENCE), game_key)  # one list for all her places
+        base_learnt = lessons(os.path.join(MATCHES, EXPERIENCE), game_key)
+        team_learnt = {}  # team/seat key -> independent learnt list (never leaked across opposing seats)
         fills = fills_moats(bridge)
 
         def send(commands):
@@ -7071,7 +7168,9 @@ def main(argv):
             cmd_dir = os.path.dirname(COMMAND_LOG)
             if cmd_dir:
                 os.makedirs(cmd_dir, exist_ok=True)
-            channel.OUT = io.open(COMMAND_LOG, "a", encoding="utf-8")  # what it notes about her commands
+            channel.OUT = io.open(
+                COMMAND_LOG, "a", encoding="utf-8"
+            )  # what it notes about her commands
         except OSError:
             channel.OUT = None
         asks = wire.Line(send)  # one line to the game for her brain and her quick hand
@@ -7107,7 +7206,7 @@ def main(argv):
                 experience=os.path.join(MATCHES, EXPERIENCE),
                 game_key=game_key,
                 known=told(PRIOR, game_key),
-                learnt=learnt,
+                learnt=team_learnt.setdefault(place, list(base_learnt)),
                 retool=retools(SELECTION),
                 aside=aside,
                 fills=fills,
@@ -7151,11 +7250,12 @@ def main(argv):
                     say("Das Spiel läuft (Prozess %d)." % pid)
             handles = [change] + ([proc] if proc else [])
             arr = (check.H * len(handles))(*handles)
-            woke = u32.MsgWaitForMultipleObjects(len(handles), arr, False, check.INFINITE, NO_MESSAGES)
+            woke = u32.MsgWaitForMultipleObjects(
+                len(handles), arr, False, check.INFINITE, NO_MESSAGES
+            )
             if woke == WAIT_FAILED:
                 say(
-                    "Warten auf das Spiel ist fehlgeschlagen (Fehler %d)."
-                    % ctypes.get_last_error()
+                    "Warten auf das Spiel ist fehlgeschlagen (Fehler %d)." % ctypes.get_last_error()
                 )
                 return 1
             if woke == len(handles) - 1 and proc:
@@ -7195,7 +7295,7 @@ def main(argv):
         if quick_thread is not None and quick_thread.is_alive():
             quick_thread.join(THREAD_JOIN_S)
         if player is not None and not closed_player:
-            player.closing()
+            player.closing(reason="starter_stopped")
         if not released_seats and held:
             release_seats(held, bridge)
         if lists is not None and hasattr(lists, "close"):

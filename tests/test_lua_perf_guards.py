@@ -17,6 +17,8 @@ lupa = pytest.importorskip("lupa")
 ROOT = Path(__file__).resolve().parent.parent
 UCP_ROOT = ROOT.parent
 EYE_LUA = ROOT / "ai" / "eye" / "eye.lua"
+INIT_LUA_REPO = ROOT / "bridge" / "villagestudio" / "init.lua"
+LOGIK_LUA_REPO = ROOT / "bridge" / "villagestudio" / "logik.lua"
 INIT_LUA_GAME = UCP_ROOT / "SamurAI-Game" / "ucp" / "modules" / "villagestudio-0.1.0" / "init.lua"
 INIT_LUA_MIRROR = (
     UCP_ROOT / "SamurAI" / "game" / "ucp" / "modules" / "villagestudio-0.1.0" / "init.lua"
@@ -100,8 +102,7 @@ def tile_index(mem: dict[int, int], x: int, y: int) -> int:
 
 def load_logik_strict(tmp_path: Path, monkeypatch, mem: dict[int, int], expose_fn=None):
     """Load real logik.lua under a strict no-global-assignment _ENV with instrumented core."""
-    if not LOGIK_LUA_GAME.is_file():
-        pytest.skip("external SamurAI-Game logik.lua not present in CI")
+    assert LOGIK_LUA_REPO.is_file(), f"tracked bridge file missing: {LOGIK_LUA_REPO}"
     folder = tmp_path / "ucp" / "villagestudio"
     (folder / "abzug").mkdir(parents=True, exist_ok=True)
     monkeypatch.chdir(tmp_path)
@@ -151,7 +152,7 @@ def load_logik_strict(tmp_path: Path, monkeypatch, mem: dict[int, int], expose_f
             "log": lambda lvl, msg: counts["logs"].append((lvl, msg)),
         },
     )
-    src = LOGIK_LUA_GAME.read_text(encoding="utf-8")
+    src = LOGIK_LUA_REPO.read_text(encoding="utf-8")
     loader = lua.eval(
         "function(src, env) local chunk = assert(load(src, 'logik.lua', 't', env)); return chunk({}) end"
     )
@@ -165,17 +166,10 @@ def load_logik_strict(tmp_path: Path, monkeypatch, mem: dict[int, int], expose_f
 
 
 def test_lua_files_load_cleanly_under_strict_ucp3_env_and_have_no_user_paths(tmp_path, monkeypatch):
-    for path in (EYE_LUA, INIT_LUA_GAME, LOGIK_LUA_GAME):
-        if not path.is_file():
-            continue
+    for path in (EYE_LUA, INIT_LUA_REPO, LOGIK_LUA_REPO):
+        assert path.is_file(), f"tracked Lua file missing: {path}"
         text = path.read_text(encoding="utf-8")
         assert "C:\\Users\\" not in text and "C:/Users/" not in text, f"user path leaked in {path}"
-
-    # Mirror files in SamurAI\game stay byte-for-byte identical to SamurAI-Game
-    if INIT_LUA_GAME.is_file() and INIT_LUA_MIRROR.exists():
-        assert INIT_LUA_GAME.read_bytes() == INIT_LUA_MIRROR.read_bytes()
-    if LOGIK_LUA_GAME.is_file() and LOGIK_LUA_MIRROR.exists():
-        assert LOGIK_LUA_GAME.read_bytes() == LOGIK_LUA_MIRROR.read_bytes()
 
     # eye.lua under strict _ENV
     folder = tmp_path / "ucp" / "villagestudio"
@@ -193,10 +187,9 @@ def test_lua_files_load_cleanly_under_strict_ucp3_env_and_have_no_user_paths(tmp
     mod.tick()
     assert (folder / "eye.json").exists()
 
-    # logik.lua under strict _ENV (when sibling SamurAI-Game bridge is present)
-    if LOGIK_LUA_GAME.is_file():
-        _, logik_mod, _, _ = load_logik_strict(tmp_path, monkeypatch, {TICK: 10, PAUSE: 0})
-        logik_mod.everyTick()
+    # logik.lua under strict _ENV
+    _, logik_mod, _, _ = load_logik_strict(tmp_path, monkeypatch, {TICK: 10, PAUSE: 0})
+    logik_mod.everyTick()
 
 
 # ---------------------------------------------------------------------------
@@ -208,8 +201,7 @@ def test_lua_files_load_cleanly_under_strict_ucp3_env_and_have_no_user_paths(tmp
 def test_init_lua_throttles_logik_reads_keeps_1tick_commands_and_caches_setwindowpos(
     tmp_path, monkeypatch
 ):
-    if not INIT_LUA_GAME.is_file():
-        pytest.skip("external SamurAI-Game init.lua not present in CI")
+    assert INIT_LUA_REPO.is_file(), f"tracked bridge file missing: {INIT_LUA_REPO}"
     folder = tmp_path / "ucp" / "villagestudio"
     folder.mkdir(parents=True, exist_ok=True)
     monkeypatch.chdir(tmp_path)
@@ -274,7 +266,7 @@ def test_init_lua_throttles_logik_reads_keeps_1tick_commands_and_caches_setwindo
         },
     )
     init_mod = lua.eval("function(s, e) return assert(load(s, 'init.lua', 't', e))() end")(
-        INIT_LUA_GAME.read_text(encoding="utf-8"), env
+        INIT_LUA_REPO.read_text(encoding="utf-8"), env
     )
     init_mod.enable(init_mod, None)
 
@@ -317,6 +309,26 @@ def test_init_lua_throttles_logik_reads_keeps_1tick_commands_and_caches_setwindo
     assert expose_calls[0x770002] == 1, (
         f"SetWindowPos must be exposed once, got {expose_calls[0x770002]}"
     )
+
+    # Error-recovery regression (Opus P1): after a runtime error, init.lua MUST still throttle
+    # disk reads (not spin every tick) AND clear logicRaw so explicit cmd.reload recovers cleanly!
+    (folder / "logik.lua").write_text(
+        "return { everyTick = function() error('boom') end }", encoding="utf-8"
+    )
+    (folder / "befehl.json").write_text('{"reload": true, "tag": 100}', encoding="utf-8")
+    game_tick_hook(0)  # reloads broken logik
+    game_tick_hook(0)  # everyTick errors -> custom=nil, logicRaw=nil
+    opens_after_err = lua.globals()._logik_opens
+    for _ in range(50):
+        game_tick_hook(0)
+    assert lua.globals()._logik_opens == opens_after_err, "broken logik.lua must remain throttled"
+    (folder / "logik.lua").write_text(
+        "return { everyTick = function() end, handleCommand = function(c) _G._recovered = c.tag end }",
+        encoding="utf-8",
+    )
+    (folder / "befehl.json").write_text('{"reload": true, "tag": 101}', encoding="utf-8")
+    game_tick_hook(0)
+    assert lua.globals()._recovered == 101
 
 
 # ---------------------------------------------------------------------------
@@ -908,3 +920,35 @@ def test_logik_idle_everytick_performs_zero_memory_reads(tmp_path, monkeypatch):
     for _ in range(200):
         mod.everyTick()
     assert counts["reads"] == 0, f"idle everyTick must do 0 memory reads, got {counts['reads']}"
+
+
+def test_logik_queue_coalescing_preserves_broken_off_retreat_sequence(tmp_path, monkeypatch):
+    """Astra P0 #4: Python broken_off() sends wieKlick disengage followed by direct move.
+    Lua queue coalescing must preserve both commands in order instead of erasing the disengage click."""
+    mem: dict[int, int] = {TICK: 200, PAUSE: 0, 0x01A275DC: 2}
+    lua, mod, counts, _ = load_logik_strict(tmp_path, monkeypatch, mem)
+    mod.handleCommand(lua.eval("{ laufDirekt = true }"))
+    counts["logs"].clear()
+
+    # Exact retreat sequence generated by ai/hands/hands.py broken_off():
+    # 1) click-style move to disengage from melee (wieKlick = true)
+    # 2) direct path follow-up move (no wieKlick)
+    mod.handleCommand(
+        lua.eval(
+            "{ player = 2, angriff = { einheiten = {10, 11}, lauf = {180, 190}, wieKlick = true } }"
+        )
+    )
+    mod.handleCommand(
+        lua.eval("{ player = 2, angriff = { einheiten = {10, 11}, lauf = {180, 190} } }")
+    )
+    assert not any("ersetzt" in m for _, m in counts["logs"]), (
+        f"wieKlick disengage move must NOT be coalesced away: {counts['logs']}"
+    )
+    assert any("Schlange 2" in m for _, m in counts["logs"])
+
+    # A subsequent duplicate direct move replaces ONLY the earlier direct move (queue stays length 2!)
+    mod.handleCommand(
+        lua.eval("{ player = 2, angriff = { einheiten = {10, 11}, lauf = {175, 185} } }")
+    )
+    assert any("1 aeltere Befehle" in m for _, m in counts["logs"])
+    assert any("Schlange 2" in m for _, m in counts["logs"])

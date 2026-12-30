@@ -87,10 +87,21 @@ def contents(game):
     assert {"Selfaware-AI/" + name for name in SINGLE} <= set(files)
     table = read(os.path.dirname(REPO), "VillageStudio", "lib", "gebaeude.json")
     files["VillageStudio/lib/gebaeude.json"] = table.encode("utf-8")
+    repo_bridge = os.path.join(REPO, "bridge", "villagestudio")
+    init_src = (
+        os.path.join(repo_bridge, "init.lua")
+        if os.path.isfile(os.path.join(repo_bridge, "init.lua"))
+        else os.path.join(game, MODULE, "init.lua")
+    )
+    logik_src = (
+        os.path.join(repo_bridge, "logik.lua")
+        if os.path.isfile(os.path.join(repo_bridge, "logik.lua"))
+        else os.path.join(game, "ucp", "villagestudio", "logik.lua")
+    )
     bridge = {
         MODULE + "/definition.yml": read(game, MODULE, "definition.yml"),
-        MODULE + "/init.lua": without_comments(read(game, MODULE, "init.lua")),
-        "ucp/villagestudio/logik.lua": without_comments(read(game, "ucp/villagestudio/logik.lua")),
+        MODULE + "/init.lua": without_comments(read(init_src)),
+        "ucp/villagestudio/logik.lua": without_comments(read(logik_src)),
         "ucp/villagestudio/vorn.txt": FRONT,
         "ucp-config.yml": read(game, "ucp-config.yml"),
     }

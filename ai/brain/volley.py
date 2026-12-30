@@ -62,36 +62,21 @@ FREE = 1.5  # source: the same - whom nobody aims at wins up to so many times th
 
 def rate(kind, far):
     """The health this shooter takes off a man in a tick when he aims at him from so many tiles."""
-    if kind == 72:
-        if far <= 8:
-            return 6.78
-        if far <= 14:
-            return 6.19
-        if far <= 22:
-            return 5.6
+    if kind == FIRE_THROWER and far > FIRE_THROWER_REACH:
         return 0.0
-    if kind == 76:
-        if far > FIRE_THROWER_REACH:
-            return 0.0
-        return 17.6 * 8.98 if far <= 8 else 17.6 * 8.21
-    if far <= 20:
-        base = 8.98 if far <= 8 else (8.21 if far <= 14 else 6.50)
-    elif far <= 36:
-        base = 4.79 if far <= 28 else 4.47
-    elif far <= 44:
-        base = 3.44
-    elif far <= 54:
-        base = 2.55
-    else:
+    table = RATES.get(kind)
+    if table is not None:
+        for most, hit in table:
+            if far <= most:
+                return hit
         return 0.0
-    if kind == 22:
-        return base
-    if kind == 70:
-        return 1.43 * base
-    if kind == 23:
-        return 1.33 * base
-    if kind == 74:
-        return 1.67 * base
+    base = 0.0
+    for most, hit in RATES[ARCHER]:
+        if far <= most:
+            base = hit
+            break
+    if not base:
+        return 0.0
     return HARDER.get(kind, 1.0) * base
 
 

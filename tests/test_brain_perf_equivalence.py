@@ -421,6 +421,55 @@ def test_aims_learnt_and_road_rev_invalidation():
     s["scene"]().map._rev += 1
     w2 = reckoning.way(dict(s, tick=1010), 4, s["home"])
     assert w2 is not None and len(calls) == 2
+    # Astra P0 #1: Adding a new fire via road.fires() increments _rev and immediately invalidates cache!
+    s["scene"]().map.fires("tick 1015\n206 200\n")
+    w3 = reckoning.way(dict(s, tick=1015), 4, s["home"])
+    assert w3 is not None and len(calls) == 3
+    # Astra P1 #1: Exact flood/grow equivalence (0 differing predecessors, 0 duplicate topo entries, exact termination)
+    road = ways.Ways()
+    rows = [" ".join(["ff:0:1:0:8:0"] * 41) for _ in range(41)]
+    road.read("\n".join(["tick 10 x0=180 y0=180 x1=220 y1=220", *rows]) + "\n")
+    fire_tiles = {(205, y) for y in range(180, 221)}
+    sc_opt = cover.Scene(cover.Lines(road), {}, {}, (), [(200, 200)], 2, {2})
+    sc_opt.heat = {ways.cell(t): 5.0 for t in fire_tiles}
+    goal = [[(207, 200)]]
+    t_opt = sc_opt.tree((200, 200), aims.HURRY, goal)
+    # Compare against pure un-flooded grow() reference with the exact same step & spare
+    start_c = ways.cell((200, 200))
+    spare = cover.ROUND_IT * cover.PACE * aims.HURRY
+
+    def ref_step(c):
+        return cover.PACE * (aims.HURRY + sc_opt.heat.get(c, 0.0))
+
+    t_ref = cover.grow(road.link, {start_c: 0.0}, ref_step, goal, spare=spare)
+    assert len(t_opt._topo) == len(set(t_opt._topo)), "optimized topo must contain zero duplicates"
+    assert len(t_opt._topo) == len(t_ref._topo), (
+        f"finalized cell count diverged: opt={len(t_opt._topo)} vs ref={len(t_ref._topo)}"
+    )
+    assert t_opt._topo == t_ref._topo and t_opt.order == t_ref.order
+    for c in t_ref._topo:
+        assert abs(t_opt.costs[c] - t_ref.costs[c]) < 1e-9
+        assert t_opt.before[c] == t_ref.before[c]
+    # Astra P1 #1: ways.reachable() matches ways(70, ...) LONGEST bound on a >1000-cell serpentine corridor
+    serp_walls = set()
+    for y in range(180, 221):
+        for x in range(180, 221):
+            if (y - 180) % 2 == 1:
+                hole = 220 if ((y - 180) // 2) % 2 == 0 else 180
+                if x != hole:
+                    serp_walls.add((x, y))
+    serp_rows = []
+    for y in range(180, 221):
+        serp_rows.append(
+            " ".join(
+                "0:0:0:100:8:0" if (x, y) in serp_walls else "ff:0:1:0:8:0" for x in range(180, 221)
+            )
+        )
+    serp = ways.Ways()
+    serp.read("\n".join(["tick 10 x0=180 y0=180 x1=220 y1=220", *serp_rows]) + "\n")
+    far_goal = (220, 220)
+    assert serp.ways(70, (180, 180), [far_goal])[far_goal] is None
+    assert far_goal not in serp.reachable((180, 180), [far_goal])
 
 
 def test_aims_entrances_gap_box_matches_bruteforce():

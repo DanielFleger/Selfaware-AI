@@ -47,8 +47,14 @@ local P = {
   pop_ale = 8464, pop_religion = 8468, pop_fear = 8472, fear_level = 8500, pop_tax = 8540, pop_food = 8544,
   pop_crowding = 8548, population = 8576, tax_level = 8584, rations = 8588, pop_fair = 8748, ai_type = 8960,
 }
+local P_POP, P_CLOCK, P_HOUSING, P_AT_FIRE = P.popularity, P.peasant_clock, P.housing, P.at_fire
+local P_ARMY, P_WEEKS_NO_FOOD, P_ALE, P_REL = P.army, P.weeks_without_food, P.pop_ale, P.pop_religion
+local P_FEAR, P_FEAR_LVL, P_TAX, P_FOOD = P.pop_fear, P.fear_level, P.pop_tax, P.pop_food
+local P_CROWD, P_POPN, P_TAX_LVL, P_RATIONS = P.pop_crowding, P.population, P.tax_level, P.rations
+local P_FAIR, P_AI_TYPE = P.pop_fair, P.ai_type
 local GOODS = 1232  -- # source: types.json PlayerData currentResources int[25] at +1232 (logik.lua SD_WAREN 0x4D0)
 local SEAT_PROBE_EVERY = 50  -- periodic re-probe interval in ticks (~1s) to detect starter exit/crash when seat memory is unchanged
+local SEAT_PROBE_SECONDS = 2.0  -- wall-clock fallback so paused games still detect starter exit/crash
 
 local sfmt, tconcat, schar, mfloor = string.format, table.concat, string.char, math.floor
 
@@ -67,6 +73,7 @@ local namedByHer = { false, false, false, false, false, false, false, false }
 local seatInMatch   = false
 local seatProbed    = false
 local seatProbeTick = -1
+local seatProbeClock = -1
 
 -- Cached JSON-escaped map name (invalidated on seed/view change, tick reset, or failed swap)
 local mapCacheValid = false
@@ -193,24 +200,24 @@ local function snapshot_json(tick, view)
     n = n + 1; buf[n] = sfmt(
       PLAYER_FMT,
       sp,
-      readInt(base + 96) or 0,
-      readInt(base + 108) or 0,
-      readInt(base + 116) or 0,
-      readInt(base + 136) or 0,
-      readInt(base + 1340) or 0,
-      readInt(base + 8356) or 0,
-      readInt(base + 8464) or 0,
-      readInt(base + 8468) or 0,
-      readInt(base + 8472) or 0,
-      readInt(base + 8500) or 0,
-      readInt(base + 8540) or 0,
-      readInt(base + 8544) or 0,
-      readInt(base + 8548) or 0,
-      readInt(base + 8576) or 0,
-      readInt(base + 8584) or 0,
-      readInt(base + 8588) or 0,
-      readInt(base + 8748) or 0,
-      readInt(base + 8960) or 0,
+      readInt(base + P_POP) or 0,
+      readInt(base + P_CLOCK) or 0,
+      readInt(base + P_HOUSING) or 0,
+      readInt(base + P_AT_FIRE) or 0,
+      readInt(base + P_ARMY) or 0,
+      readInt(base + P_WEEKS_NO_FOOD) or 0,
+      readInt(base + P_ALE) or 0,
+      readInt(base + P_REL) or 0,
+      readInt(base + P_FEAR) or 0,
+      readInt(base + P_FEAR_LVL) or 0,
+      readInt(base + P_TAX) or 0,
+      readInt(base + P_FOOD) or 0,
+      readInt(base + P_CROWD) or 0,
+      readInt(base + P_POPN) or 0,
+      readInt(base + P_TAX_LVL) or 0,
+      readInt(base + P_RATIONS) or 0,
+      readInt(base + P_FAIR) or 0,
+      readInt(base + P_AI_TYPE) or 0,
       readInt(FULL_ID + sp4) or 0,
       readInt(CURRENT_AI + sp4) or 0,
       readInt(TEAMS + sp4) or 0
@@ -349,12 +356,15 @@ local function keep_seats(t, view)
     seatProbed = false
     return
   end
-  -- Zero-syscall fast path: skip probing seats.txt when seat memory is unchanged within the periodic re-probe window
-  if not entered and seatProbed and not changed and t >= seatProbeTick and (t - seatProbeTick) < SEAT_PROBE_EVERY then
+  -- Zero-syscall fast path: skip probing seats.txt when seat memory is unchanged within both tick and wall-clock windows
+  local nowClock = os.clock()
+  local wallDue = seatProbeClock < 0 or nowClock < seatProbeClock or (nowClock - seatProbeClock) >= SEAT_PROBE_SECONDS
+  if not entered and seatProbed and not changed and not wallDue and t >= seatProbeTick and (t - seatProbeTick) < SEAT_PROBE_EVERY then
     return
   end
   seatProbed = true
   seatProbeTick = t
+  seatProbeClock = nowClock
   local text = order() or ""
   for sp = 1, 8 do namedByHer[sp] = false end
   for place, kind in text:gmatch("([%*%d]+):([%*%d]+)") do

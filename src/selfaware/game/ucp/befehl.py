@@ -35,15 +35,19 @@ from selfaware.game.ucp.shared_file import Growing, open_shared
 # tests/conftest.py); der echte Ablauf setzt es nie, dort bricht ein fehlender Ordner weiter sofort ab.
 if os.environ.get("SHC_SPIELORDNER"):
     _ROH = os.environ.get("SHC_INSTANZ", "").strip()
-    INSTANZ, INSTANZ_NAME, SPIEL = (int(_ROH) if _ROH.isdigit() else 2), "ersatz", os.environ["SHC_SPIELORDNER"]
+    INSTANZ, INSTANZ_NAME, SPIEL = (
+        (int(_ROH) if _ROH.isdigit() else 2),
+        "ersatz",
+        os.environ["SHC_SPIELORDNER"],
+    )
 else:
-    _E = _instanzen.eintrag()                      # Name oder Nummer aus SHC_INSTANZ, sonst "vorgabe"; Archiv bricht ab
+    _E = _instanzen.eintrag()  # Name oder Nummer aus SHC_INSTANZ, sonst "vorgabe"; Archiv bricht ab
     INSTANZ, INSTANZ_NAME, SPIEL = int(_E["nummer"]), _E["name"], _instanzen.spielordner(_E)
 if not os.path.isdir(SPIEL):
     raise RuntimeError("Instanz %s (%d) gibt es nicht: %s" % (INSTANZ_NAME, INSTANZ, SPIEL))
 _ENDUNG = "" if INSTANZ == 1 else str(INSTANZ)
 BEFEHL = os.path.join(SPIEL, "ucp", "villagestudio", "befehl.json")
-LOG    = os.path.join(SPIEL, "ucp3.log")
+LOG = os.path.join(SPIEL, "ucp3.log")
 # S172 (15.11.2026): das Modul, das die Befehlsdatei liest, heisst je Instanz villagestudio oder selfaware-runtime (Instanz 5, seit
 # Partie 34 auch Instanz 2) - seine Antwortzeilen tragen den Modulnamen; beide zaehlen
 MODUL_NAMEN = ("villagestudio", "selfaware-runtime")
@@ -62,18 +66,20 @@ BEOBACHTER = []
 # Where the notes of this channel go - what a guard says about a command, the numbers of the units it reached: the screen (None), or
 # an open file. A redirected screen would be redirected for every thread of the program (27.12.2026, #387)
 OUT = None
-ABZUG  = os.path.join(SPIEL, "ucp", "villagestudio", "abzug" if SPIELER == 1 else "abzug_sp%d" % SPIELER)
+ABZUG = os.path.join(
+    SPIEL, "ucp", "villagestudio", "abzug" if SPIELER == 1 else "abzug_sp%d" % SPIELER
+)
 if SPIELER != 1:
-    os.makedirs(ABZUG, exist_ok=True)      # das Modul legt keine Ordner an
+    os.makedirs(ABZUG, exist_ok=True)  # das Modul legt keine Ordner an
 # What belongs to the channel lies beside it, in the game's folder: the last number given, the lock around giving one, the lock
 # around sending, the note of who uses the channel. Until 26.12.2026 they lay in the state folder of the checkout, so two
 # programs from two checkouts did not see each other (#382)
 CHANNEL = os.path.dirname(BEFEHL)
 # 18.10. (1v1-Lauf 1018a): je Spieler ein eigener Merker - im gemeinsamen las ein Lenker die kleinere Nummer des anderen und
 # vergab eigene Nummern doppelt (Gegenprobe ids_pruefen: 5.754 doppelte von 6.000)
-MERKER = os.path.join(CHANNEL, '.letzte_id' + _ENDUNG + ('' if SPIELER == 1 else '_sp%d' % SPIELER))
-NUMBER_LOCK = MERKER + '.lock'                       # held while a number is given out (new_ids)
-SENDE  = os.path.join(CHANNEL, '.sende' + _ENDUNG)   # Sperre je Befehl (PARTNER)
+MERKER = os.path.join(CHANNEL, ".letzte_id" + _ENDUNG + ("" if SPIELER == 1 else "_sp%d" % SPIELER))
+NUMBER_LOCK = MERKER + ".lock"  # held while a number is given out (new_ids)
+SENDE = os.path.join(CHANNEL, ".sende" + _ENDUNG)  # Sperre je Befehl (PARTNER)
 
 
 _LETZTE = 0
@@ -85,10 +91,13 @@ PROCESS_QUERY_LIMITED_INFORMATION = 0x1000  # source: WinNT.h PROCESS_QUERY_LIMI
 STILL_ACTIVE = 259  # source: minwinbase.h STILL_ACTIVE
 ERROR_ACCESS_DENIED = 5  # source: winerror.h ERROR_ACCESS_DENIED
 RETRY_PAUSE = 0.005  # source: _sperren / _marker retry step
-STALE_LOCK_S = 28.0  # source: > PARTNER_WAIT (20 s), < PATIENCE (30 s); evict live-PID lock only if stuck this long
+STALE_LOCK_S = (
+    35.0  # source: > PATIENCE (30 s); never evict a live owner inside its full wait budget
+)
 PARTNER_WAIT = 20.0  # source: 19.10. 1v1-Probe 2: partner wait floor
 DEFAULT_WAIT = 3.0  # source: default sende() timeout
 CHANNEL_CLAIM_S = 15  # source: _kanal_frei stale claim age
+REPLACE_TRIES = 20  # source: atomic os.replace retry ceiling under transient Windows sharing locks
 
 
 def _guards():
@@ -145,20 +154,27 @@ def _pid_alive(pid):
 
 
 def _write_command(data):
-    """Write `BEFEHL` atomically via sibling `.tmp` + `os.replace`, with direct fallback if replace is blocked."""
+    """Write `BEFEHL` atomically via PID-scoped `.tmp` + retried `os.replace` (never truncating live `BEFEHL`)."""
     raw = json.dumps(data).encode("utf-8")
-    tmp = BEFEHL + ".tmp"
+    tmp = "%s.%d.tmp" % (BEFEHL, os.getpid())
     try:
         with io.open(tmp, "wb") as f:
             f.write(raw)
-        os.replace(tmp, BEFEHL)
-    except OSError:
+        last_err = None
+        for _ in range(REPLACE_TRIES):
+            try:
+                os.replace(tmp, BEFEHL)
+                return
+            except PermissionError as err:
+                last_err = err
+                time.sleep(RETRY_PAUSE)
+        raise last_err if last_err is not None else OSError("failed to replace %s" % BEFEHL)
+    except BaseException:
         try:
             os.remove(tmp)
         except OSError:
             pass
-        with io.open(BEFEHL, "wb") as f:
-            f.write(raw)
+        raise
 
 
 def neue_id():
@@ -174,8 +190,8 @@ def neue_id():
 
 # source: own choice SAI 26.12.2026 - so many numbers at most a program that sends for long fetches at once
 BLOCK = 256
-_IN_STOCK = []   # the numbers this program has fetched and not given out yet
-_FETCHED = 0    # how many it has fetched
+_IN_STOCK = []  # the numbers this program has fetched and not given out yet
+_FETCHED = 0  # how many it has fetched
 
 
 def new_ids(count):
@@ -235,12 +251,13 @@ def _fetch(count):
     return numbers
 
 
-STRENG = False   # True (z. B. im Lenker): Modulfehler in der Antwort brechen sofort laut ab (Daniel 23:48)
+STRENG = False  # True (z. B. im Lenker): Modulfehler in der Antwort brechen sofort laut ab (Daniel 23:48)
 # Lua-Fehler meldet das Modul als "logik: <ort>:<zeile>: <text>" (pcall), eine Befehlsliste mit
 # "logik: <gut> von <alle> Befehlen ausgefuehrt" - weniger gut als alle heisst: mindestens einer ist gescheitert.
 # Anlass 04.10.2026: eine globale Variable liess jeden Angriffsbefehl scheitern, vier Partien lang unbemerkt.
 LUA_FEHLER = re.compile(r"logik: .*:\d+: ")
 BILANZ = re.compile(r"logik: (\d+) von (\d+) Befehlen ausgefuehrt")
+
 
 def pruefe(zeilen):
     for z in zeilen:
@@ -249,7 +266,11 @@ def pruefe(zeilen):
             raise RuntimeError("MODULFEHLER (Antwort des Moduls): " + z[:240])
     return zeilen
 
-LAUF = os.path.join(CHANNEL, '.lauf' + _ENDUNG)   # Kanal belegt: "<pid>" - der Lenker frischt sie je Runde auf; je Instanz eine
+
+LAUF = os.path.join(
+    CHANNEL, ".lauf" + _ENDUNG
+)  # Kanal belegt: "<pid>" - der Lenker frischt sie je Runde auf; je Instanz eine
+
 
 def belege():
     """Der Lenker meldet sich als Besitzer des Kanals (je Runde aufrufen). 05.10.: eine Nebenabfrage aus einem zweiten
@@ -258,6 +279,7 @@ def belege():
     os.makedirs(os.path.dirname(LAUF), exist_ok=True)
     with io.open(LAUF, "w", encoding="utf-8") as f:
         f.write(str(os.getpid()) + (" partner" if PARTNER else ""))
+
 
 def freigeben():
     """Gibt die eigene Meldung wieder frei - auch die als Partner ("<pid> partner"). 23.12.2026: die blieb liegen, und
@@ -271,7 +293,8 @@ def freigeben():
     except OSError:
         pass
 
-_NOTE = (None, "")   # (time and size of LAUF when it was read last, what it said)
+
+_NOTE = (None, "")  # (time and size of LAUF when it was read last, what it said)
 
 
 def _kanal_frei():
@@ -286,11 +309,15 @@ def _kanal_frei():
         return
     pid, alter = _NOTE[1], time.time() - now.st_mtime
     if not pid.split():
-        return                                 # 18.10. (1v1-Lauf 1018c): der andere Lenker schreibt die Meldung gerade neu (leer) - IndexError
+        return  # 18.10. (1v1-Lauf 1018c): der andere Lenker schreibt die Meldung gerade neu (leer) - IndexError
     if PARTNER and pid.endswith(" partner"):
-        return                                 # 19.10.: zwei Lenker im 1v1 - die Sperre je Befehl regelt den Zugriff
+        return  # 19.10.: zwei Lenker im 1v1 - die Sperre je Befehl regelt den Zugriff
     if pid.split()[0] != str(os.getpid()) and alter < CHANNEL_CLAIM_S:
-        raise RuntimeError("KANAL BELEGT: ein Lauf (Prozess %s) benutzt den Befehlskanal von Instanz %d gerade (vor %.0f s gemeldet)" % (pid, INSTANZ, alter))
+        raise RuntimeError(
+            "KANAL BELEGT: ein Lauf (Prozess %s) benutzt den Befehlskanal von Instanz %d gerade (vor %.0f s gemeldet)"
+            % (pid, INSTANZ, alter)
+        )
+
 
 def _sperren(lock=None):
     """19.10. (PARTNER): exklusive Sperrdatei je Befehl - verwaist (Besitzer tot oder aelter als STALE_LOCK_S) wird sie entfernt. Ohne Angabe SENDE."""
@@ -338,8 +365,18 @@ UNLOCK_TRIES = 20
 
 def _entsperren(lock=None):
     target = lock or SENDE
+    me = str(os.getpid())
     for _ in range(UNLOCK_TRIES):
         try:
+            try:
+                with open_shared(target) as f:
+                    owner = f.read().decode("ascii", errors="ignore").strip()
+                if owner.isdigit() and owner != me:
+                    return  # never delete another live process's lock
+            except FileNotFoundError:
+                return
+            except OSError:
+                pass
             os.remove(target)
             return
         except FileNotFoundError:
@@ -358,14 +395,17 @@ def _als_spieler(befehl):
     if "player" in b:
         b["player"] = SPIELER
     if isinstance(b.get("befehle"), list):
-        b["befehle"] = [dict(c, player=SPIELER) if isinstance(c, dict) and "player" in c else c for c in b["befehle"]]
+        b["befehle"] = [
+            dict(c, player=SPIELER) if isinstance(c, dict) and "player" in c else c
+            for c in b["befehle"]
+        ]
     return b
 
 
 # source: own choice SAI 26.12.2026 - seconds between two looks for the answer. A look reads what the log has grown by; until then
 # the log's size was asked for every 20 ms and the file opened anew twice
 LOOK_AGAIN = 0.001
-_LOG = Growing()   # the game's log, held open from one question to the next
+_LOG = Growing()  # the game's log, held open from one question to the next
 
 
 def _note(text):
@@ -440,8 +480,11 @@ def sende(befehl, warte=DEFAULT_WAIT, bis=None, nummer=None):
     finally:
         if PARTNER:
             _entsperren()
-    zeilen = [z.split("| ", 1)[-1].strip() for z in neu.splitlines()
-              if any(m in z for m in MODUL_NAMEN) and "ZUSTAND" not in z]
+    zeilen = [
+        z.split("| ", 1)[-1].strip()
+        for z in neu.splitlines()
+        if any(m in z for m in MODUL_NAMEN) and "ZUSTAND" not in z
+    ]
     eintraege = einheiten_eintraege(befehl, zeilen)
     for z in _als_zeilen(eintraege):
         _note(z)
@@ -474,7 +517,10 @@ def put_down(commands):
     or closing the game; everything else goes through sende() and its guards. The observers see it like every command."""
     other = [k for c in commands for k in c if k not in NO_GAME_ACTION]
     if other:
-        raise RuntimeError("put_down takes only state questions and 'beenden', not: %s" % ", ".join(sorted(set(other))))
+        raise RuntimeError(
+            "put_down takes only state questions and 'beenden', not: %s"
+            % ", ".join(sorted(set(other)))
+        )
     packet = {"befehle": [dict(c, id=neue_id()) for c in commands], "id": neue_id()}
     for beobachter in BEOBACHTER:
         try:
@@ -497,8 +543,17 @@ def einheiten_zeilen(befehl, zeilen):
 
 
 def _als_zeilen(eintraege):
-    return ["BEFEHL Tick %s %s %s an %s Einheiten: %s" % (e["t"], e["befehl"], json.dumps(e["ziel"], separators=(",", ":")), e["anzahl"],
-                                                          e["einheiten"]) for e in eintraege]
+    return [
+        "BEFEHL Tick %s %s %s an %s Einheiten: %s"
+        % (
+            e["t"],
+            e["befehl"],
+            json.dumps(e["ziel"], separators=(",", ":")),
+            e["anzahl"],
+            e["einheiten"],
+        )
+        for e in eintraege
+    ]
 
 
 def einheiten_eintraege(befehl, zeilen):
@@ -520,8 +575,18 @@ def einheiten_eintraege(befehl, zeilen):
                 continue
             ziel = {k: v for k, v in inhalt.items() if k != schluessel}
             t = takte[art.upper()].pop(0) if takte[art.upper()] else ("?", "?")
-            nummern = inhalt[schluessel] if isinstance(inhalt[schluessel], list) else [inhalt[schluessel]]
-            aus.append({"t": t[0], "befehl": art, "ziel": ziel, "anzahl": t[1], "einheiten": sorted(nummern)})
+            nummern = (
+                inhalt[schluessel] if isinstance(inhalt[schluessel], list) else [inhalt[schluessel]]
+            )
+            aus.append(
+                {
+                    "t": t[0],
+                    "befehl": art,
+                    "ziel": ziel,
+                    "anzahl": t[1],
+                    "einheiten": sorted(nummern),
+                }
+            )
     return aus
 
 
@@ -529,7 +594,9 @@ if __name__ == "__main__":
     if len(sys.argv) < 2:
         print(__doc__)
         sys.exit(2)
-    zeilen = sende(json.loads(sys.argv[1]), float(sys.argv[2]) if len(sys.argv) > 2 else DEFAULT_WAIT)
+    zeilen = sende(
+        json.loads(sys.argv[1]), float(sys.argv[2]) if len(sys.argv) > 2 else DEFAULT_WAIT
+    )
     for z in zeilen:
         print(z)
     if not zeilen:

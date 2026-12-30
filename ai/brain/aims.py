@@ -384,7 +384,9 @@ def gatherings(scene, trees, lord, end=None, men=1):
     else:
         cells = [
             cell
-            for _, cell in sorted((go.costs[cell], cell) for cell, done in enumerate(go.done) if done == 1)
+            for _, cell in sorted(
+                (go.costs[cell], cell) for cell, done in enumerate(go.done) if done == 1
+            )
         ]
     go_costs, go_before = go.costs, go.before
     ahead, found, most = {}, [], math.inf
@@ -448,7 +450,7 @@ class Aims:
         self.learnt = [] if learnt is None else learnt
         self.ways = {}  # enemy -> (tick, where his lord stood, the Way from her keep or None)
         self.over = {}  # enemy -> the meeting tile that Way leads over, None without one
-        self._ways_rev = {}  # enemy -> (road_uid, road_rev) when self.ways[enemy] was cached
+        self._ways_rev = {}  # enemy -> (road_ref, road_uid, road_rev) when self.ways[enemy] was cached
         # enemy -> [(tick, how many who fight hand to hand, how many shooters)] stood at his castle: all she has seen in the last
         # WATCHED ticks, and what she saw before that last
         self.looks = {}
@@ -517,13 +519,21 @@ class Aims:
         if lord is None:
             return None
         home, meets = start == tuple(s["home"]), None if opening else self.meetings.get(enemy)
-        scene = s["scene"]() if "scene" in s and s["scene"] is not None else None
-        road = getattr(scene, "map", None)
-        rev = (getattr(road, "_uid", id(road)), getattr(road, "_rev", 0)) if road is not None else None
-        rev_ok = enemy not in self._ways_rev or rev is None or self._ways_rev[enemy] == rev
-        kept = self.ways.get(enemy) if home and self.over.get(enemy) == meets and rev_ok else None
-        if kept and 0 <= tick - kept[0] < PLANS and apart(lord, kept[1]) <= MOVED:
-            return kept[2]
+        scene = None
+        if home and self.over.get(enemy) == meets:
+            kept = self.ways.get(enemy)
+            if kept and 0 <= tick - kept[0] < PLANS and apart(lord, kept[1]) <= MOVED:
+                road = s.get("road")
+                if road is None:
+                    scene = s["scene"]()
+                    road = getattr(scene, "map", None)
+                if road is None:
+                    if enemy not in self._ways_rev:
+                        return kept[2]
+                else:
+                    cur_sig = (getattr(road, "_uid", id(road)), getattr(road, "_rev", 0))
+                    if self._ways_rev.get(enemy) == cur_sig:
+                        return kept[2]
 
         fills = home and s.get("fills")
 
@@ -800,7 +810,11 @@ class Aims:
     def once(self, scene, key, look):
         """What look() finds in this scene: looked up once, as long as the scene is the same. `key`: what is asked."""
         road = getattr(scene, "map", None)
-        rev = (getattr(road, "_uid", id(road)), getattr(road, "_rev", 0)) if road is not None else None
+        rev = (
+            (getattr(road, "_uid", id(road)), getattr(road, "_rev", 0))
+            if road is not None
+            else None
+        )
         if self.scenes[0] is not scene or self._scenes_rev != rev:
             self.scenes = scene, {}
             self._scenes_rev = rev

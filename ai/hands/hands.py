@@ -1145,6 +1145,58 @@ class Press:
             None,
             threading.Lock(),
         )  # the tick of the last count; for raised and total
+        self.epoch = 0  # monotonic match/load epoch; incremented on reset_epoch() or tick rewind
+        self._view_sig = None  # (seed, map) last observed by work()
+        self._view_tick = None  # last match tick observed by work()
+
+    def _reset_epoch_locked(self):
+        """Drop all pending match-scoped orders/state under `self._state` and bump `self.epoch`."""
+        self.epoch += 1
+        self.out.clear()
+        self.held.clear()
+        self.stays.clear()
+        self.weaves.clear()
+        self.levies.clear()
+        self.calls.clear()
+        self.heard.clear()
+        self.at_work.clear()
+        self.looked = self.counted = self.kept = self.wove = None
+        self.somebody.clear()
+
+    def reset_epoch(self):
+        """Atomically fence and discard all pending quick-hand work when a match or save changes."""
+        with self.sending:
+            with self._state:
+                self._reset_epoch_locked()
+                self._view_sig = None
+                self._view_tick = None
+
+    def _sync_view(self, view):
+        """Detect match/save-load boundaries in `work()` before emitting any quick-hand command.
+        Returns False when stale pre-boundary work was discarded on this view."""
+        if view is None or view.get("view") != MATCH_VIEW:
+            return False
+        sig = (view.get("seed"), view.get("map"))
+        tick = view.get("tick")
+        kept = bool(view.get("seats_kept"))
+        with self._state:
+            changed = (
+                self._view_sig is not None
+                and (
+                    sig != self._view_sig
+                    or kept
+                    or (
+                        self._view_tick is not None
+                        and tick is not None
+                        and tick < self._view_tick
+                    )
+                )
+            )
+            if changed:
+                self._reset_epoch_locked()
+            self._view_sig = sig
+            self._view_tick = tick
+        return not changed
 
     def send_out(self, place, goals):
         """Her brain tells who of this place is out for what, at every look anew."""
@@ -1247,9 +1299,17 @@ class Press:
 
     def _again(self, tick):
         """(who is out, the ticks since the last look, what the game shows of them) after that one question; None when nobody is out."""
-        since = 0 if self.looked is None else tick - self.looked
+        rewound = self.looked is not None and tick < self.looked
+        since = 0 if self.looked is None or rewound else tick - self.looked
         self.looked = tick
         with self._state:
+            epoch = self.epoch
+            if rewound:
+                # Tick rewound (new match or earlier save loaded): NEVER emit stale queued attacks (incl. OWN_LORD)
+                # before live ownership/state is re-verified!
+                self.held.clear()
+                self.heard.clear()
+                self.at_work.clear()
             men = {
                 nr: (place, goal)
                 for place, goals in self.out.items()
@@ -1276,10 +1336,15 @@ class Press:
                 go.append({"peek": at + PLACE, "worte": 1})
         if not go:
             return None
+        with self._state:
+            if self.epoch != epoch:
+                return None
         lines = self.send(go)
         if any(UNSTAMPED in line for line in lines):
             raise NotStamped(" ".join(lines))
         with self._state:
+            if self.epoch != epoch:
+                return None
             for (place, _goal), units in groups.items():
                 count = self.again.setdefault(place, {})
                 for nr in units:
@@ -1602,6 +1667,8 @@ class Press:
         try:
             while self.somebody.wait() and not self.over:
                 view = next_view()
+                if not self._sync_view(view):
+                    continue
                 try:
                     tick = self.due(view)
                     if tick is not None:

@@ -82,6 +82,7 @@ YOUNG, RIPE = (
 )  # source: shc-lexicon tactics_rules.json seasoning - an apple tree runs through the stages 0 to 5 in a circle (500,
 # 300, 200, 1000, 40 and 40 tree updates); apples are picked in stage 3 only
 FARMLAND = 25  # source: measured 24.12.2026 (team probe 5, place 2 at tick 3000): her nine farms stood 4 to 20 tiles from her granary; tiles around a granary that are kept for farms
+KILLING_PIT = 67  # source: docs/FAIRNESS.md F12 / OpenSHC BT_KILLING_PIT: enemy pits are hidden until triggered
 
 
 def distance(a, b):
@@ -89,16 +90,24 @@ def distance(a, b):
     return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
 
 
-def doors(table, without=()):
+def doors(table, without=(), me=None, allies=()):
     """The tile in front of the door of every building, from the bridge's table of every building (ai/record/tables.py:
-    English column names, rows of numbers) - but of the types in `without`. A building without a door names none (0,0).
+    English column names, rows of numbers) - but of the types in `without`. When `me` is given, hidden enemy traps
+    (KILLING_PIT, FAIRNESS.md F12) are excluded. A building without a door names none (0,0).
     None for a table that names no doors at all (a bridge older than these columns): then nothing is known about doors."""
     columns = table["columns"]
     if "entry_x" not in columns or "entry_y" not in columns:
         return None
     at = [columns.index(name) for name in ("entry_x", "entry_y")]
     kind = columns.index("type")
-    found = {tuple(row[i] for i in at) for row in table["rows"] if row[kind] not in without}
+    owner = columns.index("owner") if me is not None and "owner" in columns else None
+    friendly = {me, *allies} if me is not None else None
+    found = {
+        tuple(row[i] for i in at)
+        for row in table["rows"]
+        if row[kind] not in without
+        and not (owner is not None and row[kind] == KILLING_PIT and row[owner] not in friendly)
+    }
     return found - {(0, 0)}
 
 
@@ -338,13 +347,23 @@ def orchard_open(first_stage):
     return first_stage in (None, YOUNG, RIPE), first_stage == RIPE
 
 
-def footprints(table, sizes):
-    """(x, y, side) of every building of the bridge's table: its corner with the lowest x and y, and how many tiles a
-    side it covers. `sizes` maps a building type to its side; a type it does not know counts as one tile."""
+def footprints(table, sizes, me=None, allies=()):
+    """(x, y, side) of every visible building of the bridge's table: its corner with the lowest x and y, and how many
+    tiles a side it covers. `sizes` maps a building type to its side; a type it does not know counts as one tile.
+    When `me` is given (or when an `"owner"` column is present), enemy hidden killing pits (`KILLING_PIT = 67`,
+    FAIRNESS.md F12) are excluded so unseen traps never alter placement or door checks."""
     columns = table["columns"]
-    at = [columns.index(name) for name in ("type", "x", "y")]
-    rows = [[row[i] for i in at] for row in table["rows"]]
-    return [(x, y, sizes.get(kind, 1)) for kind, x, y in rows]
+    k_idx, x_idx, y_idx = (columns.index(name) for name in ("type", "x", "y"))
+    o_idx = columns.index("owner") if "owner" in columns else None
+    friendly = {me, *allies} if me is not None else None
+    out = []
+    for row in table["rows"]:
+        kind = row[k_idx]
+        if kind == KILLING_PIT and o_idx is not None:
+            if friendly is None or row[o_idx] not in friendly:
+                continue
+        out.append((row[x_idx], row[y_idx], sizes.get(kind, 1)))
+    return out
 
 
 def own_door(place, size):
