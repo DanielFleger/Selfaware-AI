@@ -7294,7 +7294,8 @@ def main(argv):
             )
             if woke == WAIT_FAILED:
                 say(
-                    "Warten auf das Spiel ist fehlgeschlagen (Fehler %d)." % ctypes.get_last_error()
+                    "Warten auf das Spiel ist fehlgeschlagen (Fehler %d)."
+                    % getattr(ctypes, "get_last_error", lambda: 0)()
                 )
                 return 1
             if woke == len(handles) - 1 and proc:
@@ -7309,7 +7310,7 @@ def main(argv):
             if not k32.FindNextChangeNotification(change):
                 say(
                     "Ich kann den Spielordner nicht mehr beobachten (Fehler %d)."
-                    % ctypes.get_last_error()
+                    % getattr(ctypes, "get_last_error", lambda: 0)()
                 )
                 return 1
             view, written = eye.look()
