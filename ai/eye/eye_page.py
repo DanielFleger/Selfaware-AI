@@ -169,11 +169,13 @@ def build(src, unit_names, building_names, lords=None):
 
 
 def read_eye(src):
-    """eye.json, or None while the eye is just swapping the file in (it removes the old one, then renames the new one)."""
+    """eye.json, or None while the eye is in the middle of writing it: a view has the same number at its beginning and its end."""
     try:
-        return json.load(io.open(src, encoding="utf-8"))
+        with io.open(src, encoding="utf-8") as file:
+            data = json.load(file)
     except (OSError, ValueError):
         return None
+    return data if data.get("write") == data.get("written") else None
 
 
 def serve(src, unit_names, building_names, lords):
@@ -228,7 +230,7 @@ def serve(src, unit_names, building_names, lords):
                     # new is a view whose tick, map or screen is new: the eye also writes when only the screen changes,
                     # and the next match can stand at the same tick. SamurAI's starter goes further since 23.12.2026
                     # (ai/run.py, mark): it also takes a view that was written again with the same tick, map and
-                    # screen, and it reads the file without blocking the eye's swap. This page does neither yet.
+                    # screen. This page does not yet.
                     if data and (data["tick"], data.get("map"), data.get("view")) != last:
                         self.send(data)
                         last = (data["tick"], data.get("map"), data.get("view"))

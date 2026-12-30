@@ -30,6 +30,8 @@ local BUILDING_SIZE = 0x32C     -- # source: types.json Building length 812
 local BUILDING_COUNT = 0x00F98528  -- # source: logik.lua gebaeudeAnzahl reads GEBAEUDE + 8
 local TICK        = 0x0117CADC  -- # source: logik.lua TICKZAEHLER
 local OUT         = "ucp/villagestudio/eye.json"
+local WAKE        = "ucp/villagestudio/eye.wake"  -- an empty file, eye.wake0 or eye.wake1 in turn
+local ROOM        = 1 << 16     -- # source: bytes, more than any view: the last one of the match of 30.12.2026 (392 unit places, 259 building places) has 3,644
 local MAP_NAME    = 0x01A22F9C  -- # source: symbols.json DAT_MapName (GameSynchronyState.mapName, char[1000]); read "The Valley" 21.12.2026
 local VIEW        = 0x01FE7D1C  -- # source: logik.lua "GameCore liegt bei 0x01FE7D10 ... +0x0C currentMenuViewType"; the bridge's state answer reads the same address
 local MATCH       = 14          -- # source: selfaware.game.ucp.shc IN_PARTIE, the screen of a running match
@@ -51,80 +53,88 @@ local GOODS = 1232  -- # source: types.json PlayerData currentResources int[25] 
 
 local lastTick, lastView = -1, -1
 local kept = 0  -- how often the eye has put a human entry back since the game started; every view shows it
-local cost = { n = 0, last = 0, max = 0, sum = 0 }  -- os.clock per write that was swapped in, measured in the game itself
+-- what the eye costs the game, by os.clock in the game itself: all of a view, and of that the reading alone
+local cost = { n = 0, last = 0, max = 0, sum = 0, read = 0 }
 
 local function int(a) return core.readInteger(a) or 0 end
-local function word(a) return core.readSmallInteger(a) or 0 end
+local unpack = string.unpack
 
-local function json(v)
-  local t = type(v)
-  if t == "number" then return tostring(math.floor(v)) end
-  if t == "string" then
-    -- the game holds text with one byte per letter (Windows-1252). A byte above 127 is written as the letter of that
-    -- number, so the file stays valid JSON whatever a map is called; control letters, quotes and backslashes are left out
-    local parts = {}
-    for i = 1, #v do
-      local c = v:byte(i)
-      if c >= 128 then parts[#parts + 1] = string.format("\\u%04x", c)
-      elseif c >= 32 and c ~= 34 and c ~= 92 and c ~= 127 then parts[#parts + 1] = string.char(c) end
-    end
-    return '"' .. table.concat(parts) .. '"'
+-- The game's thread stands still while the eye reads and writes. Until 30.12.2026 it asked for every number by itself, and
+-- that was about as dear as the file (belege/2026-12-30_ruckeln). Now one call takes a whole piece of the game's memory as
+-- text (UCP's readString with a length, lua_pushlstring), and one more takes the numbers out of it.
+
+-- the numbers of a place in one piece of PlayerData: how to take them out, and how to write them down
+local function piece(names)
+  local order = {}
+  for _, name in ipairs(names) do
+    local goods = name == "goods"
+    order[#order + 1] = { name = name, from = goods and GOODS + 4 or P[name], n = goods and 24 or 1 }
   end
-  if t == "table" then
-    if #v > 0 or next(v) == nil then
-      local parts = {}
-      for _, x in ipairs(v) do parts[#parts + 1] = json(x) end
-      return "[" .. table.concat(parts, ",") .. "]"
-    end
-    local parts = {}
-    for k, x in pairs(v) do parts[#parts + 1] = '"' .. tostring(k) .. '":' .. json(x) end
-    return "{" .. table.concat(parts, ",") .. "}"
+  table.sort(order, function(a, b) return a.from < b.from end)
+  local at, form, text = order[1].from, { "<" }, {}
+  for _, f in ipairs(order) do
+    form[#form + 1] = ("x"):rep(f.from - at) .. ("i4"):rep(f.n)
+    at = f.from + 4 * f.n
+    text[#text + 1] = '"' .. f.name .. '":' .. (f.n == 1 and "%d" or "[" .. ("%d,"):rep(f.n - 1) .. "%d]")
   end
-  return "null"
+  return { from = order[1].from, size = at - order[1].from, form = table.concat(form), text = table.concat(text, ",") }
+end
+
+local LIVING = piece({ "popularity", "peasant_clock", "housing", "goods", "army" })
+local MOOD = piece({ "weeks_without_food", "pop_ale", "pop_religion", "pop_fear", "fear_level", "pop_tax", "pop_food",
+  "pop_crowding", "population", "tax_level", "rations", "pop_fair", "ai_type" })
+-- human_entry 1: a human steers the place (or SamurAI from outside), -1: nobody does; current_ai: the computer player the
+-- lobby put there, 0 for none; team: players with the same number are allies; every player sees the teams in the lobby
+local PLACE = '{"slot":%d,"human_entry":%d,"current_ai":%d,"team":%d,' .. LIVING.text .. ","
+local PLACES = "<" .. ("i4"):rep(9)
+
+local function player(sp, entries, computers, teams)
+  local base = PLAYERS + sp * PLAYER_SIZE
+  local living, mood = core.readString(base + LIVING.from, LIVING.size), core.readString(base + MOOD.from, MOOD.size)
+  return PLACE:format(sp, entries[sp + 1], computers[sp + 1], teams[sp + 1], unpack(LIVING.form, living))
+    .. MOOD.text:format(unpack(MOOD.form, mood)) .. "}"
+end
+
+local function places(address) return { unpack(PLACES, core.readString(address, 9 * 4)) } end
+
+-- how many units or buildings of each owner and type there are, as text: "owner:type": number. `state` is where the state
+-- stands in the record; `form` takes the state, the type and the owner out of `size` bytes from there on. A state of 0 is
+-- an empty place, and `gone` is another one that does not count.
+local function counted(list, record, last, state, form, size, gone)
+  local count, text = {}, {}
+  for i = 1, last do
+    local is, kind, owner = unpack(form, core.readString(list + i * record + state, size))
+    if is ~= 0 and is ~= gone then
+      local key = owner << 16 | kind
+      count[key] = (count[key] or 0) + 1
+    end
+  end
+  for key, n in pairs(count) do text[#text + 1] = ('"%d:%d":%d'):format(key >> 16, key & 0xFFFF, n) end
+  return "{" .. table.concat(text, ",") .. "}"
+end
+
+-- the map's name for the file. The game holds text with one byte per letter (Windows-1252), a zero at its end. A byte above
+-- 127 is written as the letter of that number, so the file stays valid JSON whatever a map is called; control letters,
+-- quotes and backslashes are left out
+local function map_name()
+  local name = core.readString(MAP_NAME, 64):match("^%Z*")
+  return (name:gsub('[%c"\\\127-\255]', function(c) return c:byte() >= 128 and ("\\u%04x"):format(c:byte()) or "" end))
 end
 
 local function snapshot(tick)
-  local players = {}
-  for sp = 1, 8 do
-    local base = PLAYERS + sp * PLAYER_SIZE
-    local p = { slot = sp }
-    for name, off in pairs(P) do p[name] = int(base + off) end
-    p.human_entry = int(FULL_ID + sp * 4)  -- 1: a human steers the place (or SamurAI from outside); -1: nobody does
-    p.current_ai = int(CURRENT_AI + sp * 4)  -- the computer player the lobby put there, 0 for none
-    p.team = int(TEAMS + sp * 4)  -- players with the same number are allies; every player sees the teams in the lobby
-    local goods = {}
-    for rt = 1, 24 do goods[#goods + 1] = int(base + GOODS + rt * 4) end
-    p.goods = goods
-    players[#players + 1] = p
-  end
-  local units = {}
-  local maxUnits = int(UNITS_STATE)
-  if maxUnits < 0 or maxUnits > 2500 then maxUnits = 0 end
-  for i = 1, maxUnits do
-    local u = UNITS + i * UNIT_SIZE
-    if word(u + 0x8C) ~= 0 then                       -- logicalState, 0 = free slot
-      local key = word(u + 0x96) .. ":" .. word(u + 0x8E)  -- owner:unitType
-      units[key] = (units[key] or 0) + 1
-    end
-  end
-  local buildings = {}
-  local nb = int(BUILDING_COUNT)
-  if nb < 0 or nb > 2000 then nb = 0 end
-  for i = 1, nb do
-    local b = BUILDINGS + i * BUILDING_SIZE
-    local state = word(b + 208)
-    if state ~= 0 and state ~= 3 then                 -- 0 = no building, 3 = destroyed (logik.lua G_ZUSTAND)
-      local key = word(b + 214) .. ":" .. word(b + 210)  -- owner:buildingType
-      buildings[key] = (buildings[key] or 0) + 1
-    end
-  end
-  local chars = {}
-  for i = 0, 63 do
-    local c = core.readByte(MAP_NAME + i) or 0
-    if c == 0 then break end
-    chars[#chars + 1] = string.char(c)
-  end
-  return { cost = cost, tick = tick, view = int(VIEW), map = table.concat(chars), seed = int(SEED), players = players, units = units, buildings = buildings, max_units = maxUnits, building_slots = nb, seats_kept = kept }
+  local players, entries, computers, teams = {}, places(FULL_ID), places(CURRENT_AI), places(TEAMS)
+  for sp = 1, 8 do players[sp] = player(sp, entries, computers, teams) end
+  local units = int(UNITS_STATE)
+  if units < 0 or units > 2500 then units = 0 end
+  local buildings = int(BUILDING_COUNT)
+  if buildings < 0 or buildings > 2000 then buildings = 0 end
+  return ('"tick":%d,"view":%d,"map":"%s","seed":%d,"max_units":%d,"building_slots":%d,"seats_kept":%d,'
+    .. '"players":[%s],"units":%s,"buildings":%s'):format(tick, int(VIEW), map_name(), int(SEED), units, buildings, kept,
+      table.concat(players, ","),
+      -- logicalState at +0x8C, 0 = free slot; unitType after it, owner at +0x96
+      counted(UNITS, UNIT_SIZE, units, 0x8C, "<I2I2xxxxxxI2", 12),
+      -- state at +208, 0 = no building, 3 = destroyed (logik.lua G_ZUSTAND); buildingType after it, owner at +214
+      counted(BUILDINGS, BUILDING_SIZE, buildings, 208, "<I2I2xxI2", 8, 3))
 end
 
 -- The one thing the eye writes into the game: the seats SamurAI holds or held.
@@ -221,6 +231,34 @@ local function keep_seats()
   end
 end
 
+-- The view goes into a file that stays open and is written over, and an empty file beside it is renamed to wake whoever
+-- waits for the next view: Windows tells of a change in a folder when a name in it changes, but not when a file that stays
+-- open is written over (0 of 20). Until 30.12.2026 every view was a new file, swapped in for the last one; that cost about
+-- twice as much, and every reader had to open it anew (belege/2026-12-30_ruckeln, belege/2026-12-26_raubzug).
+-- A reader could meet a view half written over the last one. So each view has a number, at its beginning and at its end;
+-- they are the same when the view is whole. Blanks behind a view cover what is left of a longer one before it.
+local file, longest, number = nil, 0, 0
+local asleep, awake = WAKE .. "0", WAKE .. "1"
+
+local function write(text)
+  if not file then
+    file = io.open(OUT, "w+b")
+    if not file then return false end
+    file:setvbuf("full", ROOM)  -- the view goes out in one piece
+    longest = 0
+    local bell = io.open(asleep, "w")
+    if bell then bell:close() end
+    os.remove(awake)
+  end
+  number = number + 1
+  text = ('{"write":%d,"cost":{"n":%d,"last":%d,"max":%d,"sum":%d,"read":%d},%s,"written":%d}')
+    :format(number, cost.n, cost.last, cost.max, cost.sum, cost.read, text, number)
+  longest = math.max(longest, #text)
+  if not (file:seek("set", 0) and file:write(text, (" "):rep(longest - #text)) and file:flush()) then return false end
+  if os.rename(asleep, awake) then asleep, awake = awake, asleep end
+  return true
+end
+
 function M.tick()
   pcall(keep_seats)  -- first, and at every call: also while tick and screen stand
   local t, v = int(TICK), int(VIEW)
@@ -229,26 +267,22 @@ function M.tick()
   if t == lastTick and v == lastView then return end
   local clock = type(os) == "table" and os.clock or nil
   local t0 = clock and clock() or 0
-  local ok, data = pcall(snapshot, t)
+  local ok, text = pcall(snapshot, t)
   if not ok then return end
-  -- write to a side file and swap it in, so the page never reads half a file; without os.rename write directly
-  local swap = type(os) == "table" and os.rename ~= nil
-  local f = io.open(swap and (OUT .. ".tmp") or OUT, "w")
-  if not f then return end
-  f:write(json(data))
-  f:close()
-  if swap then
-    pcall(os.remove, OUT)
-    local called, renamed = pcall(os.rename, OUT .. ".tmp", OUT)
-    -- a reader that has the file open at this moment makes the swap fail (measured 23.12.2026: a side file was left
-    -- over). The view is then NOT counted as written, and neither is the one before it: the next call writes,
-    -- whatever tick and screen it finds - also when that is the first call of the next match at the same tick.
-    if not (called and renamed) then lastTick, lastView = -1, -1; return end
+  local t1 = clock and clock() or 0
+  local called, written = pcall(write, text)
+  -- a view that could not be written is NOT counted as written, and neither is the one before it: the next call writes,
+  -- whatever tick and screen it finds - also when that is the first call of the next match at the same tick
+  if not (called and written) then
+    if file then pcall(file.close, file) end
+    file, lastTick, lastView = nil, -1, -1
+    return
   end
   lastTick, lastView = t, v
-  if clock then  -- cost of this write in microseconds, shown with the next one
+  if clock then  -- cost of this view in microseconds, shown with the next one
     local us = math.floor((clock() - t0) * 1000000)
     cost.n = cost.n + 1; cost.last = us; cost.sum = cost.sum + us
+    cost.read = cost.read + math.floor((t1 - t0) * 1000000)
     if us > cost.max then cost.max = us end
   end
 end

@@ -11,7 +11,10 @@ import sys
 import types
 from pathlib import Path
 
+import game_memory
 import pytest
+
+from selfaware.game.ucp import shared_file
 
 EYE_TICK, EYE_VIEW = (
     0x0117CADC,
@@ -1298,7 +1301,7 @@ def test_the_eye_next_to_the_bridge_is_replaced_only_when_it_differs(tmp_path):
     assert run.refresh_eye(str(tmp_path)) is False
     (tmp_path / "eye.lua").write_bytes(b"-- an older eye")
     assert run.refresh_eye(str(tmp_path)) is True
-    assert b"view = int(VIEW)" in (tmp_path / "eye.lua").read_bytes()
+    assert (tmp_path / "eye.lua").read_bytes() == (PATH.parent / "eye" / "eye.lua").read_bytes()
 
 
 BRIDGE = (
@@ -1591,126 +1594,55 @@ def real_eye(tmp_path, monkeypatch, memory):
     folder.mkdir(parents=True)
     monkeypatch.chdir(tmp_path)
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
-    core = lua.eval("{}")
-    core.readInteger = core.readSmallInteger = core.readByte = lambda address: memory.get(
-        address, 0
-    )
-    core.readString = lambda address: ""
-    core.writeInteger = memory.__setitem__
-    lua.globals().core = core
+    lua.globals().core = game_memory.core(lua, memory)
     eye = lua.execute((PATH.parent / "eye" / "eye.lua").read_text(encoding="utf-8"))
     return eye.tick, folder
 
 
-def test_the_eye_can_swap_its_file_while_she_is_in_the_middle_of_reading_it(tmp_path, monkeypatch):
-    # the checker's finding of 24.12.2026: the test further down holds the file with open_shared itself, so read_eye
-    # could go back to Python's own open() and no test would notice. Here read_eye holds the file: the eye swaps at the
-    # moment the text is read and not yet taken apart.
+def test_she_reads_the_views_of_the_real_eye_one_after_the_other_through_one_handle(
+    tmp_path, monkeypatch
+):
     memory = {EYE_TICK: 318, EYE_VIEW: 14}
     tick, folder = real_eye(tmp_path, monkeypatch, memory)
-    tick()
-    take_apart, swapped = json.loads, []
-
-    def loads(text):
-        if not swapped:
-            swapped.append(True)
-            memory[EYE_VIEW] = 41  # the game changes its screen, and the eye swaps the new view in
-            tick()
-        return take_apart(text)
-
-    monkeypatch.setattr(run.json, "loads", loads)
-    seen, _ = run.read_eye(str(folder / "eye.json"))
-    assert swapped and seen["view"] == 14  # what she read is the view from before the swap
-    assert not (folder / "eye.json.tmp").exists()  # the swap worked: no side file was left
-    assert run.read_eye(str(folder / "eye.json"))[0]["view"] == 41
-
-
-def test_reading_the_eyes_file_leaves_no_handle_open(tmp_path, monkeypatch):
-    file = tmp_path / "eye.json"
-    file.write_text(json.dumps(view(7)), encoding="utf-8")
-    opened, really_open = [], run.open_shared
-
-    def open_shared(path):
-        opened.append(really_open(path))
-        return opened[-1]
-
-    monkeypatch.setattr(run, "open_shared", open_shared)
-    run.read_eye(str(file))
-    file.write_text('{"tick": 7, "vi', encoding="utf-8")  # also when the file is not whole
-    run.read_eye(str(file))
-    assert [handle.closed for handle in opened] == [True, True]
-
-
-def test_the_eyes_file_is_read_together_with_the_moment_it_was_written(tmp_path):
-    file = tmp_path / "eye.json"
-    assert run.read_eye(str(file)) == (None, None)  # no file yet
-    file.write_text(json.dumps(view(7)), encoding="utf-8")
-    assert run.read_eye(str(file)) == (view(7), os.stat(file).st_mtime_ns)
-    file.write_text('{"tick": 7, "vi', encoding="utf-8")  # a file that is not whole
-    assert run.read_eye(str(file)) == (None, None)
-
-
-def test_a_view_of_the_eye_is_read_once_for_her_brain_and_her_quick_hand(tmp_path, monkeypatch):
-    file, side = tmp_path / "eye.json", tmp_path / "eye.json.tmp"
-    opened, really_open = [], run.open_shared
-    monkeypatch.setattr(run, "open_shared", lambda path: opened.append(path) or really_open(path))
-    eye = run.Eye(str(file))
-    assert eye.look() == (None, None) and not opened  # no file yet
-
-    def swap_in(text):
-        side.write_text(text, encoding="utf-8")
-        os.replace(side, file)
-
-    swap_in(json.dumps(view(7)))
-    assert eye.look() == eye.look() == (view(7), os.stat(file).st_mtime_ns)
-    assert len(opened) == 1
-    # the next view, written at the very same moment as far as the clock can tell
-    before = os.stat(file)
-    swap_in(json.dumps(view(8)))
-    os.utime(file, ns=(before.st_atime_ns, before.st_mtime_ns))
-    assert eye.look()[0] == view(8)
-    swap_in('{"tick": 8, "vi')  # not whole
-    assert eye.look() == (None, None)
-    swap_in(json.dumps(view(9)))
-    assert eye.look()[0] == view(9)
-
-
-def test_a_view_swapped_in_while_she_reads_is_read_the_next_time(tmp_path, monkeypatch):
-    file, side = tmp_path / "eye.json", tmp_path / "eye.json.tmp"
-    file.write_text(json.dumps(view(7)), encoding="utf-8")
-    eye, really_read, meanwhile = run.Eye(str(file)), run.read_eye, [view(8)]
-
-    def read_eye(path):
-        shown = really_read(path)
-        if meanwhile:  # the eye is quicker than she is
-            side.write_text(json.dumps(meanwhile.pop()), encoding="utf-8")
-            os.replace(side, file)
-        return shown
-
-    monkeypatch.setattr(run, "read_eye", read_eye)
-    assert eye.look()[0] == view(7)
-    assert eye.look()[0] == view(8)
-
-
-def test_reading_the_eyes_file_does_not_make_the_eyes_swap_fail(tmp_path, monkeypatch):
-    # measured on the laptop on 23.12.2026: with the starter attached, the eye's swap failed when the screen changed
-    # (19:29:36, the side file stayed and the view was lost); outside the game the real eye.lua showed why - a reader
-    # that holds eye.json the way Python's own open() does blocks the eye's remove and rename
-    # (DD-Berichte/SAI/belege/2026-12-23_shc-befehle/auge_tausch_mit_leser.txt). The real eye runs here; only the
-    # game's memory is a stand-in.
-    memory = {EYE_TICK: 318, EYE_VIEW: 14}
-    tick, folder = real_eye(tmp_path, monkeypatch, memory)
-    tick()
-    with run.open_shared(str(folder / "eye.json")) as she_reads:
-        memory[EYE_VIEW] = (
-            41  # just then the game changes its screen, and the eye swaps the new view in
-        )
+    opened, really_open = [], shared_file.open_shared
+    monkeypatch.setattr(
+        shared_file, "open_shared", lambda path: opened.append(path) or really_open(path)
+    )
+    eye = run.Eye(str(folder / "eye.json"))
+    assert eye.look() == (None, None)  # no file yet
+    seen = []
+    for screen in (14, 41, 14):  # the tick stands, the screen changes
+        memory[EYE_VIEW] = screen
         tick()
-        assert json.loads((folder / "eye.json").read_text(encoding="utf-8"))["view"] == 41
-        assert not (folder / "eye.json.tmp").exists()
-        assert (
-            json.loads(she_reads.read())["view"] == 14
-        )  # her handle still holds the view from before the swap
+        seen.append(eye.look())
+        assert eye.look() is seen[-1]  # the same view is not taken apart again
+    assert [shown["view"] for shown, _ in seen] == [14, 41, 14]
+    assert len({run.mark(shown, 0) for shown, _ in seen}) == 3  # new even if the clock stood still
+    assert len(opened) == 1
+
+
+def test_a_view_the_eye_is_in_the_middle_of_writing_is_none(tmp_path):
+    file = tmp_path / "eye.json"
+    eye = run.Eye(str(file))
+    file.write_text(json.dumps({"write": 8, **view(7), "written": 7}), encoding="utf-8")
+    assert eye.look() == (None, None)  # the new view has only just begun to cover the old one
+    file.write_text('{"write": 8, "vi', encoding="utf-8")
+    assert eye.look() == (None, None)
+    whole = {"write": 8, **view(8), "written": 8}
+    file.write_text(json.dumps(whole) + "   ", encoding="utf-8")
+    assert eye.look() == (whole, os.stat(file).st_mtime_ns)
+
+
+def test_a_view_of_an_older_eye_that_puts_a_new_file_in_place_is_read_too(tmp_path):
+    # the game loads the eye once: one started before she was brought up to date still writes that way
+    file, side = tmp_path / "eye.json", tmp_path / "eye.json.tmp"
+    eye = run.Eye(str(file))
+    for tick in (7, 8, 9):
+        side.write_text(json.dumps(view(tick)), encoding="utf-8")
+        if file.exists():
+            os.remove(file)
+        os.rename(side, file)
+        assert eye.look()[0] == view(tick)
 
 
 class Notes:
@@ -3097,7 +3029,7 @@ def test_an_empty_table_of_the_eye_reads_as_an_empty_table(tmp_path):
         json.dumps({"tick": 23, "view": 14, "units": [], "buildings": [], "players": []}),
         encoding="utf-8",
     )
-    seen, written = run.read_eye(str(path))
+    seen, written = run.Eye(str(path)).look()
     assert seen["units"] == {} and seen["buildings"] == {}
 
 

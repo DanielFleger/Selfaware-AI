@@ -614,12 +614,14 @@ def health():
         for _ in (
             "first look",
             "once more",
-        ):  # the eye swaps its file in at every tick: one read can fall into that
+        ):  # the eye writes at every tick: one read can fall into that, then the view's two numbers differ
             try:
                 eye = json.loads(read_text(eye_file))
-                break
             except ValueError:
-                pass
+                continue
+            if eye.get("write") == eye.get("written"):
+                break
+            eye = None
         written = os.path.getmtime(eye_file) if os.path.exists(eye_file) else None
         # The eye writes at every tick before the bridge answers. So its file, read between two answers of the bridge,
         # must show the game's screen and a tick between the two answers - and it must be newer than this game's start.

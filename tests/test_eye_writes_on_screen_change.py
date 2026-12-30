@@ -8,6 +8,7 @@ acts only on a view of the match screen. Logic only: the game's memory is a stan
 import json
 from pathlib import Path
 
+import game_memory
 import pytest
 
 lupa = pytest.importorskip("lupa")
@@ -23,7 +24,27 @@ def name_the_map(memory, name):
         memory[MAP_NAME + place] = letter
 
 
-globals_of = []  # the Lua globals of the eye under test: fail_swaps = how many swaps of the file fail next
+globals_of = []  # the Lua globals of the eye under test: fail_writes = how many writes of the view fail next
+
+# io.open whose file for the views fails as often as fail_writes says: a full disk, or another program that holds it
+FAILING = """
+real = io.open; fail_writes = 0; opened = 0
+io.open = function(path, mode)
+  local file = real(path, mode)
+  if not file or not path:find("eye.json", 1, true) then return file end
+  opened = opened + 1
+  local own = {}
+  function own:setvbuf(...) return file:setvbuf(...) end
+  function own:seek(...) return file:seek(...) end
+  function own:flush() return file:flush() end
+  function own:close() return file:close() end
+  function own:write(...)
+    if fail_writes > 0 then fail_writes = fail_writes - 1; return nil, "no" end
+    return file:write(...)
+  end
+  return own
+end
+"""
 
 
 @pytest.fixture
@@ -34,19 +55,8 @@ def eye(tmp_path, monkeypatch):
     memory = {}
     globals_of.clear()
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
-    core = lua.eval("{}")
-    core.readInteger = lambda address: memory.get(address, 0)
-    core.readSmallInteger = lambda address: memory.get(address, 0)
-    core.readByte = lambda address: memory.get(address, 0)
-    core.readString = lambda address: ""
-    lua.globals().core = core
-    # a reader that has eye.json open: Windows then refuses both to remove the file and to rename the side file onto it
-    lua.execute(
-        "real_rename = os.rename; real_remove = os.remove; fail_swaps = 0; "
-        "os.remove = function(a) if fail_swaps > 0 then return nil, 'in use' end; return real_remove(a) end; "
-        "os.rename = function(a, b) if fail_swaps > 0 then fail_swaps = fail_swaps - 1; return nil, 'in use' end; "
-        "return real_rename(a, b) end"
-    )
+    lua.globals().core = game_memory.core(lua, memory)
+    lua.execute(FAILING)
     globals_of.append(lua.globals())
     module = lua.execute(EYE.read_text(encoding="utf-8"))
 
@@ -81,51 +91,44 @@ def test_the_eye_writes_nothing_while_neither_tick_nor_screen_changes(eye, tmp_p
     assert read()["tick"] == 8
 
 
-def test_a_view_whose_swap_failed_is_written_again_at_the_next_call(eye):
-    # measured 23.12.2026: a reader had eye.json open, the swap failed, a side file was left - and the eye counted the
-    # view as written, so a held game kept the old view for good
+def test_a_view_that_could_not_be_written_is_written_at_the_next_call(eye):
+    # measured 23.12.2026: a view was lost and the eye counted it as written, so a held game kept the old view for good
     tick, memory, read = eye
     memory.update({TICK: 50, VIEW: 41})
     tick()
     memory[VIEW] = 14
-    globals_of[0].fail_swaps = 1
+    globals_of[0].fail_writes = 1
     tick()
-    assert read()["view"] == 41  # the swap failed: the old view still stands
     tick()  # nothing changed in the game - but the view was never written
     assert (read()["tick"], read()["view"]) == (50, 14)
 
 
-def test_after_a_failed_swap_the_next_match_at_the_same_tick_and_screen_is_written(eye):
-    # the checker's R4 of 23.12.2026, with the real eye.lua: match A held at tick 1, that swap fails, then match B is
-    # held at tick 1 too - tick and screen equal the view that was never written, and the file kept map A for good
+def test_after_a_failed_write_the_next_match_at_the_same_tick_and_screen_is_written(eye):
+    # the checker's R4 of 23.12.2026: match A held at tick 1, that view fails, then match B is held at tick 1 too - tick
+    # and screen equal the view that was never written, and the file kept map A for good
     tick, memory, read = eye
     memory.update({TICK: 0, VIEW: 41})
     name_the_map(memory, "A")
     tick()
     memory.update({TICK: 1, VIEW: 14})
-    globals_of[0].fail_swaps = 1
+    globals_of[0].fail_writes = 1
     tick()
-    assert (read()["tick"], read()["view"], read()["map"]) == (
-        0,
-        41,
-        "A",
-    )  # the view of match A was lost
     name_the_map(memory, "B")  # the next match stands at the same tick on the same screen
     tick()
     assert (read()["tick"], read()["view"], read()["map"]) == (1, 14, "B")
 
 
-def test_after_a_failed_swap_a_game_back_at_the_last_written_tick_and_screen_is_written_too(eye):
-    # match A is written at tick 1; the way back to the menu is the view whose swap fails; match B then stands at tick 1
-    # on the match screen - the very tick and screen of the last view that WAS written. The view before the failed one
-    # must not count as "the last one" either, or the file keeps map A.
+def test_after_a_failed_write_a_game_back_at_the_last_written_tick_and_screen_is_written_too(eye):
+    # match A is written at tick 1; the way back to the menu is the view that fails; match B then stands at tick 1 on the
+    # match screen - the very tick and screen of the last view that WAS written. The view before the failed one must not
+    # count as "the last one" either, or the file keeps map A.
     tick, memory, read = eye
     memory.update({TICK: 1, VIEW: 14})
     name_the_map(memory, "A")
     tick()
     assert (read()["tick"], read()["view"], read()["map"]) == (1, 14, "A")
     memory[VIEW] = 41
-    globals_of[0].fail_swaps = 1
+    globals_of[0].fail_writes = 1
     tick()
     memory[VIEW] = 14
     name_the_map(memory, "B")
@@ -133,15 +136,92 @@ def test_after_a_failed_swap_a_game_back_at_the_last_written_tick_and_screen_is_
     assert (read()["tick"], read()["view"], read()["map"]) == (1, 14, "B")
 
 
-def test_a_swap_that_keeps_failing_is_tried_again_at_every_call_and_ends_when_it_works(eye):
-    # a reader that keeps the file open: no view is counted as written until one really is (the checker's Y6)
+def test_a_write_that_keeps_failing_is_tried_again_at_every_call_and_ends_when_it_works(eye):
+    # no view is counted as written until one really is (the checker's Y6)
     tick, memory, read = eye
     memory.update({TICK: 7, VIEW: 14})
     tick()
     memory[TICK] = 8
-    globals_of[0].fail_swaps = 3
-    for _ in range(3):
+    globals_of[0].fail_writes = 3
+    for left in (2, 1, 0):
         tick()
-        assert read()["tick"] == 7
+        assert globals_of[0].fail_writes == left
     tick()
-    assert read()["tick"] == 8 and globals_of[0].fail_swaps == 0
+    assert read()["tick"] == 8
+
+
+def test_the_file_stays_open_and_a_shorter_view_leaves_nothing_of_the_longer_one(eye):
+    tick, memory, read = eye
+    memory.update({TICK: 1, VIEW: 14})
+    name_the_map(memory, "A map with quite a long name")
+    tick()
+    long = read()
+    memory[TICK] = 2
+    name_the_map(memory, "B")
+    tick()
+    short = read()  # a rest of the longer view would make this no JSON at all
+    assert (long["map"], short["map"]) == ("A map with quite a long name", "B")
+    assert globals_of[0].opened == 1
+
+
+def test_every_view_has_its_own_number_at_its_beginning_and_at_its_end(eye, tmp_path):
+    tick, memory, read = eye
+    for at in (1, 2, 3):
+        memory.update({TICK: at, VIEW: 14})
+        tick()
+        text = (tmp_path / "ucp" / "villagestudio" / "eye.json").read_text(encoding="utf-8")
+        assert text.startswith('{"write":%d,' % at)
+        assert text.rstrip(" ").endswith('"written":%d}' % at)
+
+
+def test_each_view_changes_a_name_in_the_folder_for_whoever_waits_on_it(eye, tmp_path):
+    # a file that stays open and is written over wakes nobody who watches the folder (measured 30.12.2026)
+    tick, memory, _ = eye
+    names = []
+    for at in (1, 2, 3):
+        memory.update({TICK: at, VIEW: 14})
+        tick()
+        names.append(sorted(p.name for p in (tmp_path / "ucp" / "villagestudio").glob("*wake*")))
+    assert names == [["eye.wake1"], ["eye.wake0"], ["eye.wake1"]]
+
+
+def test_the_view_shows_what_stands_in_the_games_memory(eye):
+    tick, memory, read = eye
+    him = game_memory.PLAYERS + 3 * game_memory.PLAYER_SIZE
+    memory.update({TICK: 9, VIEW: 14, game_memory.UNIT_COUNT: 4, game_memory.BUILDING_COUNT: 3})
+    memory.update({him + 96: 7500, him + 1340: 12, him + 8960: 17, him + 8584: 3})
+    goods = him + 1232
+    memory.update({goods + 1 * 4: 11, goods + 15 * 4: 2000, goods + 24 * 4: 5})
+    memory[game_memory.FULL_ID + 3 * 4] = -1
+    memory[game_memory.CURRENT_AI + 3 * 4] = 16
+    memory[game_memory.TEAMS + 3 * 4] = 2
+    for nr, state, kind in (
+        (1, 2, 70),
+        (2, 2, 70),
+        (3, 0, 70),
+        (4, 1, 22),
+    ):  # the third place is empty
+        at = game_memory.UNITS + nr * game_memory.UNIT_SIZE
+        memory.update({at + 0x8C: state, at + 0x8E: kind, at + 0x96: 3})
+    for nr, state, kind in ((1, 1, 41), (2, 3, 41), (3, 1, 6)):  # the second building is destroyed
+        at = game_memory.BUILDINGS + nr * game_memory.BUILDING_SIZE
+        memory.update({at + 208: state, at + 210: kind, at + 214: 3})
+    tick()
+    seen = read()
+    him = seen["players"][2]
+    assert (him["slot"], him["popularity"], him["army"], him["ai_type"]) == (3, 7500, 12, 17)
+    assert him["tax_level"] == 3 and len(him["goods"]) == 24
+    assert (him["goods"][0], him["goods"][14], him["goods"][23]) == (11, 2000, 5)
+    assert (him["human_entry"], him["current_ai"], him["team"]) == (-1, 16, 2)
+    assert seen["units"] == {"3:70": 2, "3:22": 1}
+    assert seen["buildings"] == {"3:41": 1, "3:6": 1}
+    assert (seen["max_units"], seen["building_slots"], len(seen["players"])) == (4, 3, 8)
+
+
+def test_the_eye_says_what_reading_costs_apart_from_the_whole(eye):
+    tick, memory, read = eye
+    for at in (1, 2):
+        memory.update({TICK: at, VIEW: 14})
+        tick()
+    cost = read()["cost"]
+    assert cost["n"] == 1 and 0 <= cost["read"] <= cost["sum"]

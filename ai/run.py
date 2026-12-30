@@ -86,7 +86,6 @@ from selfaware.game.ucp.shared_file import (  # noqa: E402 - after the path to i
     GENERIC_READ,
     Rewritten,
     kernel,
-    open_shared,
 )
 
 
@@ -6456,43 +6455,43 @@ def only_one(name):
     return None if ctypes.get_last_error() == ALREADY_EXISTS else handle
 
 
-def read_eye(path):
-    """(view, written): the eye's view and the moment its file was written - the file's own time stamp in nanoseconds,
-    taken from the very handle the view is read from. (None, None) while the eye is just swapping the file in."""
+def whole_view(text):
+    """The view in the text of the eye's file, or None while the eye is in the middle of writing it: a view has the same number at its
+    beginning and at its end (ai/eye/eye.lua, write)."""
     try:
-        with open_shared(path) as file:
-            written = os.fstat(file.fileno()).st_mtime_ns
-            view = json.loads(file.read().decode("utf-8"))
-    except (OSError, ValueError):
-        return None, None
+        view = json.loads(text.decode("utf-8"))
+    except ValueError:
+        return None
+    if isinstance(view, dict) and view.get("write") != view.get("written"):
+        return None
     # the eye writes an empty table as a list (Lua knows one kind of table): on 24.12.2026 a view of tick 23 with four
     # castles and no unit counted yet stopped her for that view ("'list' object has no attribute 'get'")
     for table in ("units", "buildings"):
         if isinstance(view, dict) and not isinstance(view.get(table), dict):
             view[table] = {}
-    return view, written
+    return view
 
 
 class Eye:
-    """The eye's file, read once for her brain and her quick hand together: opening a file the game has just written takes about
-    8 ms (belege/2026-12-26_raubzug/datei_dauer.txt), and between two questions her brain looks at it for every place of hers."""
+    """The eye's file for her brain and her quick hand together. It stays open: opening a file the game has just written is dear
+    (belege/2026-12-26_raubzug/datei_dauer.txt), and between two questions her brain looks at it for every place of hers."""
 
     def __init__(self, path):
-        self.path, self.reading, self.known, self.shown = path, threading.Lock(), None, (None, None)
+        self.path, self.reading, self.files = path, threading.Lock(), Rewritten()
+        self.known, self.shown = None, (None, None)
 
     def look(self):
-        """(view, written) as read_eye gives it. Every view the eye writes is a new file, so its number, its time and its size tell
-        whether it has been read already."""
+        """(view, written): what the eye shows and the time stamp of its file; (None, None) when there is no whole view. A view is taken apart once: its text tells whether it is another one, for each has
+        its number in it. The file's time stamp alone does not - two views can be written within one step of the clock behind it."""
         with self.reading:
             try:
-                now = os.stat(self.path)
-            except OSError:  # just being swapped in
+                written = os.stat(self.path).st_mtime_ns
+                text = self.files.read(self.path)
+            except OSError:  # no file yet
                 return None, None
-            file = now.st_ino, now.st_mtime_ns, now.st_size
-            if self.known != file:
-                self.shown = read_eye(self.path)
-                # another one may have been swapped in since: then this one is read again
-                self.known = file if self.shown[1] == now.st_mtime_ns else None
+            if self.known != (text, written):
+                view = whole_view(text)
+                self.known, self.shown = (text, written), (None, None) if view is None else (view, written)
             return self.shown
 
 
@@ -6514,9 +6513,9 @@ def mark(view, written):
     A view is new when the eye wrote its file again - also with the same tick, map and screen. That is a saved game
     loaded at the tick the last view stood at. Measured on the laptop on 23.12.2026 (pruefe_probelauf_laptop.txt, steps 8
     and 9): she had attached to a match held at tick 318, the save was loaded twice, the eye wrote tick 318 on the match
-    screen again each time, and she took it for the view she already knew and said nothing. Tick, map and screen stay in
-    the mark for a file system that keeps time too coarsely to tell two writes apart."""
-    return (written, view["tick"], view.get("map"), view.get("view"))
+    screen again each time, and she took it for the view she already knew and said nothing. The eye's own number of the
+    view, its tick, map and screen are in the mark because the file's time can be too coarse to tell two writes apart."""
+    return (written, view.get("write"), view["tick"], view.get("map"), view.get("view"))
 
 
 def refresh_eye(bridge):
