@@ -122,6 +122,35 @@ local DRAWBRIDGE_NAMES = {
   close = 10, raise = 10, zu = 10,
   open = 11, lower = 11, auf = 11,
 }
+local TACTICAL_MAPS = {
+  weapons = {
+    bow = 17, bows = 17, bogen = 17,
+    crossbow = 18, crossbows = 18, armbrust = 18,
+    spear = 19, spears = 19, speer = 19,
+    pike = 20, pikes = 20,
+    mace = 21, maces = 21, keule = 21,
+    sword = 22, swords = 22, schwert = 22,
+  },
+  workshopAllowed = {
+    [12] = { [17] = true, [18] = true },
+    [13] = { [21] = true, [22] = true },
+    [14] = { [19] = true, [20] = true },
+  },
+  siegeUnits = {
+    catapult = 39, trebuchet = 40, mangonel = 41, siege_tent = 50,
+    siege_tower = 58, ram = 59, battering_ram = 59, shield = 60,
+    portable_shield = 60, ballista = 61, tower_ballista = 61,
+    fire_ballista = 77,
+  },
+  goods = {
+    wood = 2, hops = 3, stone = 4, iron = 6, pitch = 7,
+    wheat = 9, bread = 10, cheese = 11, meat = 12, fruit = 13, apple = 13,
+    ale = 14, gold = 15, flour = 16, bow = 17, bows = 17,
+    crossbow = 18, crossbows = 18, spear = 19, spears = 19,
+    pike = 20, pikes = 20, mace = 21, maces = 21, sword = 22, swords = 22,
+    leather = 23, leather_armor = 23, armor = 24, iron_armor = 24,
+  },
+}
 
 local function resolveStartGoldBase()
   if _startGoldBase ~= nil then return _startGoldBase end
@@ -810,6 +839,8 @@ local SLOT_ICH = 0x01A275DC
 local SPIELBEFEHL_ART = {
   abreissen = true, baue = true, spielbefehl = true, werbe = true,
   stance = true, gate = true, drawbridge = true,
+  reloadSiege = true, workshopSwitch = true, siegeTent = true,
+  rallyExtend = true, sendGoods = true,
 }
 local platzFest = nil
 local aufgeschoben = {}
@@ -3226,6 +3257,252 @@ local function einzelbefehl(cmd)
     local ok, err = befehlAbsetzen(37, { nr, st, uid })
     log(INFO, string.format("DRAWBRIDGE Tick %d: Nr %d (uid %d) Zustand %d - abgesetzt=%s%s",
       tick(), nr, uid, st, tostring(ok), ok and "" or (" - " .. tostring(err))))
+    return true
+  end
+
+  if cmd.reloadSiege ~= nil and type(cmd.reloadSiege) == "table" then
+    local r = cmd.reloadSiege
+    local ich = core.readInteger(SLOT_ICH) or -1
+    if ich < 1 or ich > 8 then
+      log(WARNING, "RELOADSIEGE: ungueltiger Spieler-Slot.")
+      return false
+    end
+    local stone = ware(ich, 4) or 0
+    if stone < 10 then
+      log(INFO, string.format("RELOADSIEGE Tick %d abgelehnt: Stein %d < 10", tick(), stone))
+      return true
+    end
+    local mode, targetId = 0, nil
+    if r.tribe ~= nil then
+      mode = 1
+      targetId = tonumber(r.tribe) or 0
+      if targetId < 1 or targetId >= 1250 then
+        log(INFO, string.format("RELOADSIEGE Tick %d abgelehnt: ungueltiger Trupp %s", tick(), tostring(r.tribe)))
+        return true
+      end
+      local tr = 0x01667F78 + 40 + targetId * 0x334
+      local trOwner = core.readInteger(tr + 4) or 0
+      if trOwner ~= 0 and trOwner ~= ich then
+        log(INFO, string.format("RELOADSIEGE Tick %d abgelehnt: fremder Trupp %d (Besitzer %d, ich %d)",
+          tick(), targetId, trOwner, ich))
+        return true
+      end
+    else
+      targetId = tonumber(r.unit ~= nil and r.unit or r.nr) or 0
+      if targetId < 1 or targetId > 2999 then
+        log(INFO, string.format("RELOADSIEGE Tick %d abgelehnt: ungueltige Einheit %d", tick(), targetId))
+        return true
+      end
+      local u = EINHEITEN + targetId * E_SCHRITT
+      local uState = core.readSmallInteger(u + E_ZUSTAND) or 0
+      local uDying = core.readSmallInteger(u + 672) or 0
+      local uOwner = core.readSmallInteger(u + E_BESITZER) or -1
+      local uType = core.readSmallInteger(u + E_TYP) or -1
+      if uState == 0 or uDying ~= 0 or uOwner ~= ich or (uType ~= 39 and uType ~= 40) then
+        log(INFO, string.format("RELOADSIEGE Tick %d abgelehnt: Einheit %d (Besitzer %d, ich %d, Typ %d, Zustand %d)",
+          tick(), targetId, uOwner, ich, uType, uState))
+        return true
+      end
+    end
+    local ok, err = befehlAbsetzen(86, { targetId, mode })
+    log(INFO, string.format("RELOADSIEGE Tick %d: Ziel %d Modus %d (Stein %d) - abgesetzt=%s%s",
+      tick(), targetId, mode, stone, tostring(ok), ok and "" or (" - " .. tostring(err))))
+    return true
+  end
+
+  if cmd.workshopSwitch ~= nil and type(cmd.workshopSwitch) == "table" then
+    local w = cmd.workshopSwitch
+    local nr = tonumber(w.nr ~= nil and w.nr or w.building) or 0
+    local rawWare = w.ware ~= nil and w.ware or (w.weapon ~= nil and w.weapon or w.typ)
+    local res = type(rawWare) == "number" and rawWare or TACTICAL_MAPS.weapons[tostring(rawWare or ""):lower()]
+    if res == nil or res < 17 or res > 22 then
+      log(WARNING, "WORKSHOPSWITCH: gueltige Waffe 17..22 erwartet.")
+      return false
+    end
+    local b = GEBAEUDE + nr * G_SCHRITT
+    local ich = core.readInteger(SLOT_ICH) or -1
+    local zustand = core.readSmallInteger(b + G_ZUSTAND) or 0
+    local besitzer = core.readSmallInteger(b + G_BESITZER) or -1
+    local bTyp = core.readSmallInteger(b + G_TYP) or 0
+    if nr < 1 or zustand == 0 or besitzer ~= ich then
+      log(INFO, string.format("WORKSHOPSWITCH Nr %d abgelehnt: Besitzer %d, ich %d, Zustand %d",
+        nr, besitzer, ich, zustand))
+      return true
+    end
+    if bTyp > 0 then
+      local allowed = TACTICAL_MAPS.workshopAllowed[bTyp]
+      if allowed == nil or not allowed[res] then
+        log(INFO, string.format("WORKSHOPSWITCH Nr %d abgelehnt: Gebaeudetyp %d produziert keine Ware %d",
+          nr, bTyp, res))
+        return true
+      end
+    end
+    local uid = tonumber(w.uid) or (core.readInteger(b + 0xEC) or 0)
+    local ok, err = befehlAbsetzen(33, { nr, res, uid })
+    log(INFO, string.format("WORKSHOPSWITCH Tick %d: Gebaeude %d (Typ %d, uid %d) Ware %d - abgesetzt=%s%s",
+      tick(), nr, bTyp, uid, res, tostring(ok), ok and "" or (" - " .. tostring(err))))
+    return true
+  end
+
+  if cmd.siegeTent ~= nil and type(cmd.siegeTent) == "table" then
+    local s = cmd.siegeTent
+    local ich = core.readInteger(SLOT_ICH) or -1
+    local rawTyp = s.typ ~= nil and s.typ or (s.unitType ~= nil and s.unitType or s.engine)
+    local utype = type(rawTyp) == "number" and rawTyp or TACTICAL_MAPS.siegeUnits[tostring(rawTyp or ""):lower()]
+    if utype == nil or utype < 1 or utype > 78 then
+      log(WARNING, "SIEGETENT: gueltiger Belagerungstyp erwartet.")
+      return false
+    end
+    local tx, ty = tonumber(s.x), tonumber(s.y)
+    local towerNr = tonumber(s.tower)
+    if towerNr ~= nil then
+      local tb = GEBAEUDE + towerNr * G_SCHRITT
+      local tz = core.readSmallInteger(tb + G_ZUSTAND) or 0
+      local to = core.readSmallInteger(tb + G_BESITZER) or -1
+      local eng = core.readByte(tb + 0x2A9) or 0
+      if towerNr < 1 or tz == 0 or to ~= ich or eng ~= 0 then
+        log(INFO, string.format("SIEGETENT Turm %d abgelehnt: Besitzer %d, ich %d, Zustand %d, Geraet %d",
+          towerNr, to, ich, tz, eng))
+        return true
+      end
+      if tx == nil then tx = core.readSmallInteger(tb + 0x102) end
+      if ty == nil then ty = core.readSmallInteger(tb + 0x104) end
+    end
+    if tx == nil and s.microX ~= nil then tx = math.floor(tonumber(s.microX) / 8) end
+    if ty == nil and s.microY ~= nil then ty = math.floor(tonumber(s.microY) / 8) end
+    if tx == nil or ty == nil or not aufKarte(tx, ty) then
+      log(WARNING, "SIEGETENT: gueltige Kartenkoordinaten (x,y) erwartet.")
+      return false
+    end
+    local rowBase = core.readInteger(0x023372F8 + ty * 12 + 8) or 0
+    local tileIdx = rowBase + tx
+    if (utype == 61 or utype == 41) and tileIdx >= 0 and tileIdx < KACHELGRENZE then
+      local bId = core.readSmallInteger(0x01C95BB8 + tileIdx * 2) or 0
+      if bId > 0 then
+        local b = GEBAEUDE + bId * G_SCHRITT
+        local bo = core.readSmallInteger(b + G_BESITZER) or -1
+        local eng = core.readByte(b + 0x2A9) or 0
+        if bo ~= ich or eng ~= 0 then
+          log(INFO, string.format("SIEGETENT bei (%d,%d) abgelehnt: Turm %d Besitzer %d (ich %d) Geraet %d",
+            tx, ty, bId, bo, ich, eng))
+          return true
+        end
+      end
+    end
+    local mx = tonumber(s.microX) or (tx * 8 + 4)
+    local my = tonumber(s.microY) or (ty * 8 + 4)
+    local h = tonumber(s.height ~= nil and s.height or (s.hoehe ~= nil and s.hoehe or s.z))
+    if h == nil then
+      h = (tileIdx >= 0 and tileIdx < KACHELGRENZE) and (core.readByte(HOEHE + tileIdx) or 0) or 0
+    end
+    local ok, err = befehlAbsetzen(42, { mx, my, h, utype })
+    log(INFO, string.format("SIEGETENT Tick %d: Typ %d bei (%d,%d) Mikro (%d,%d) Hoehe %d - abgesetzt=%s%s",
+      tick(), utype, tx, ty, mx, my, h, tostring(ok), ok and "" or (" - " .. tostring(err))))
+    return true
+  end
+
+  if cmd.rallyExtend ~= nil and type(cmd.rallyExtend) == "table" then
+    local r = cmd.rallyExtend
+    local ich = core.readInteger(SLOT_ICH) or -1
+    local tribes, seen = {}, {}
+    if r.tribe ~= nil then
+      local tid = tonumber(r.tribe) or 0
+      if tid >= 1 and tid < 1250 then
+        local tr = 0x01667F78 + 40 + tid * 0x334
+        local trOwner = core.readInteger(tr + 4) or 0
+        if trOwner == 0 or trOwner == ich then
+          tribes[1] = tid
+          seen[tid] = true
+        end
+      end
+    elseif type(r.einheiten) == "table" then
+      for _, rawNr in ipairs(r.einheiten) do
+        local nr = tonumber(rawNr) or 0
+        if nr >= 1 and nr <= 2999 then
+          local u = EINHEITEN + nr * E_SCHRITT
+          if (core.readSmallInteger(u + E_ZUSTAND) or 0) ~= 0
+             and (core.readSmallInteger(u + 672) or 0) == 0
+             and core.readSmallInteger(u + E_BESITZER) == ich then
+            local tid = core.readSmallInteger(u + 728) or 0
+            if tid >= 1 and not seen[tid] then
+              seen[tid] = true
+              tribes[#tribes + 1] = tid
+            end
+          end
+        end
+      end
+    end
+    local pts = {}
+    if type(r.waypoints) == "table" then
+      local startStep = tonumber(r.start_step ~= nil and r.start_step or r.step) or 1
+      for idx, pt in ipairs(r.waypoints) do
+        local step = startStep + idx - 1
+        local px, py = tonumber(pt[1]), tonumber(pt[2])
+        if px ~= nil and py ~= nil and aufKarte(px, py) and step >= 0 and step < 10 then
+          pts[#pts + 1] = { px, py, step }
+        end
+      end
+    elseif r.x ~= nil and r.y ~= nil then
+      local px, py = tonumber(r.x), tonumber(r.y)
+      local step = tonumber(r.step) or 1
+      if px ~= nil and py ~= nil and aufKarte(px, py) and step >= 0 and step < 10 then
+        pts[1] = { px, py, step }
+      end
+    end
+    if #tribes == 0 or #pts == 0 then
+      log(INFO, string.format("RALLYEXTEND Tick %d abgelehnt: %d Trupp(s), %d gueltige Wegpunkte",
+        tick(), #tribes, #pts))
+      return true
+    end
+    local allOk = true
+    for _, tid in ipairs(tribes) do
+      for _, pt in ipairs(pts) do
+        local ok = befehlAbsetzen(71, { tid, pt[1], pt[2], pt[3] })
+        if not ok then allOk = false end
+      end
+    end
+    log(INFO, string.format("RALLYEXTEND Tick %d: %d Wegpunkt(e) fuer %d Trupp(s) - abgesetzt=%s",
+      tick(), #pts, #tribes, tostring(allOk)))
+    return true
+  end
+
+  if cmd.sendGoods ~= nil and type(cmd.sendGoods) == "table" then
+    local g = cmd.sendGoods
+    local ich = core.readInteger(SLOT_ICH) or -1
+    local target = tonumber(g.to ~= nil and g.to or (g.an ~= nil and g.an or g.empfaenger)) or 0
+    if ich < 1 or ich > 8 or target < 1 or target > 8 or target == ich then
+      log(INFO, string.format("SENDGOODS Tick %d abgelehnt: ungueltiger Absender %d oder Empfaenger %d",
+        tick(), ich, target))
+      return true
+    end
+    local myTeam = core.readInteger(0x0117D548 + ich * 4) or 0
+    local targetTeam = core.readInteger(0x0117D548 + target * 4) or 0
+    if myTeam <= 0 or targetTeam ~= myTeam then
+      log(INFO, string.format("SENDGOODS Tick %d abgelehnt: Spieler %d ist kein Verbuendeter (Team %d vs %d, F3)",
+        tick(), target, myTeam, targetTeam))
+      return true
+    end
+    local rawWare = g.ware ~= nil and g.ware or (g.resource ~= nil and g.resource or g.typ)
+    local res = type(rawWare) == "number" and rawWare or TACTICAL_MAPS.goods[tostring(rawWare or ""):lower()]
+    if res == 8 then res = 7 end
+    if res == nil or res < 2 or res > 24 or res == 5 then
+      log(WARNING, "SENDGOODS: gueltige Ware 2..24 erwartet.")
+      return false
+    end
+    local amount = tonumber(g.amount ~= nil and g.amount or g.menge) or 0
+    if amount <= 0 or amount ~= math.floor(amount) then
+      log(INFO, string.format("SENDGOODS Tick %d abgelehnt: ungueltige Menge %s", tick(), tostring(amount)))
+      return true
+    end
+    local stock = ware(ich, res) or 0
+    if stock < amount then
+      log(INFO, string.format("SENDGOODS Tick %d abgelehnt: Vorrat Ware %d (%d < %d)",
+        tick(), res, stock, amount))
+      return true
+    end
+    local ok, err = befehlAbsetzen(113, { 2, target, res, amount, ich })
+    log(INFO, string.format("SENDGOODS Tick %d: Spieler %d -> Verbuendeter %d Ware %d Menge %d - abgesetzt=%s%s",
+      tick(), ich, target, res, amount, tostring(ok), ok and "" or (" - " .. tostring(err))))
     return true
   end
 
