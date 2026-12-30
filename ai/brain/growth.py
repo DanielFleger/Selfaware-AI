@@ -459,7 +459,7 @@ def opening_plan(
         _SCHEMA.RT_BREAD: 60,
     }
     if start_goods is not None:
-        stock = {int(k): int(v) for k, v in start_goods.items()}
+        stock = _SCHEMA.normalize_goods(start_goods)
     gold = float(start_gold)
     lam = capital_shadow_price(gold, tick=0, no_rush_ticks=no_rush_ticks)
     keep_housing = active.building_housing.get(_SCHEMA.BT_STONEKEEP, KEEP_HOLDS)

@@ -16,6 +16,7 @@ _EMPTY_MAP: Mapping = MappingProxyType({})
 def _empty_map() -> Mapping:
     return _EMPTY_MAP
 
+
 # --- OpenSHC BuildingType IDs (OpenSHC/Map/Buildings/BuildingType.hpp) ---
 BT_NONE = 0
 BT_HOVEL = 1
@@ -127,6 +128,94 @@ RT_MACE = 21
 RT_SWORD = 22
 RT_LEATHERARMOR = 23
 RT_IRONARMOR = 24
+
+RESOURCE_NAME_TO_ID: Mapping[str, int] = MappingProxyType(
+    {
+        "logs": RT_LOGS,
+        "wood": RT_WOOD,
+        "hops": RT_HOPS,
+        "stone": RT_STONE,
+        "partial_stone": RT_PARTIALSTONE,
+        "partialstone": RT_PARTIALSTONE,
+        "iron": RT_IRON,
+        "pitch": RT_PITCH,
+        "partial_pitch": RT_PARTIALPITCH,
+        "partialpitch": RT_PARTIALPITCH,
+        "wheat": RT_WHEAT,
+        "bread": RT_BREAD,
+        "cheese": RT_CHEESE,
+        "meat": RT_MEAT,
+        "apple": RT_APPLE,
+        "apples": RT_APPLE,
+        "fruit": RT_APPLE,
+        "ale": RT_ALE,
+        "beer": RT_ALE,
+        "gold": RT_GOLD,
+        "flour": RT_FLOUR,
+        "bow": RT_BOW,
+        "bows": RT_BOW,
+        "crossbow": RT_CROSSBOW,
+        "crossbows": RT_CROSSBOW,
+        "spear": RT_SPEAR,
+        "spears": RT_SPEAR,
+        "pike": RT_PIKE,
+        "pikes": RT_PIKE,
+        "mace": RT_MACE,
+        "maces": RT_MACE,
+        "sword": RT_SWORD,
+        "swords": RT_SWORD,
+        "leather": RT_LEATHERARMOR,
+        "leather_armor": RT_LEATHERARMOR,
+        "leatherarmor": RT_LEATHERARMOR,
+        "armor": RT_IRONARMOR,
+        "armour": RT_IRONARMOR,
+        "iron_armor": RT_IRONARMOR,
+        "ironarmor": RT_IRONARMOR,
+    }
+)
+
+_ID_TO_RESOURCE_NAMES: Mapping[int, tuple[str, ...]] = MappingProxyType(
+    {
+        rid: tuple(name for name, mapped in RESOURCE_NAME_TO_ID.items() if mapped == rid)
+        for rid in frozenset(RESOURCE_NAME_TO_ID.values())
+    }
+)
+
+
+def normalize_goods(raw_goods: Mapping | None) -> dict[int, int]:
+    """Normalize a goods mapping with int, numeric-string, or named string keys into `{ResourceType: int}`."""
+    if not raw_goods:
+        return {}
+    normalized: dict[int, int] = {}
+    for key, val in raw_goods.items():
+        rid: int | None = None
+        if isinstance(key, int) and not isinstance(key, bool):
+            rid = key
+        elif isinstance(key, str):
+            low = key.strip().lower()
+            if low in RESOURCE_NAME_TO_ID:
+                rid = RESOURCE_NAME_TO_ID[low]
+            elif low.isdigit():
+                rid = int(low)
+        if rid is not None:
+            normalized[rid] = int(val)
+    return normalized
+
+
+def goods_get(goods: Mapping | None, ware: int, default: int = 0) -> int:
+    """Read stock of `ware` from a goods mapping keyed by int ID, numeric string, or canonical name."""
+    if not goods:
+        return default
+    if ware in goods:
+        return int(goods[ware])
+    s_ware = str(ware)
+    if s_ware in goods:
+        return int(goods[s_ware])
+    for alias in _ID_TO_RESOURCE_NAMES.get(ware, ()):
+        if alias in goods:
+            return int(goods[alias])
+    return default
+
 
 # --- OpenSHC UnitType IDs (OpenSHC/Map/Units/UnitType.hpp) ---
 UT_PEASANT = 1

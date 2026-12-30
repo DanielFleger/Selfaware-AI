@@ -1249,6 +1249,88 @@ def test_build_with_prevents_stone_double_spending_for_two_blacksmiths(use_strin
     assert pic_next["goods"][stone_key] == 0
     assert bought_orders == []
 
+    # Astra final-signoff regressions:
+    # 1. Fresh Ascension build_with() WITHOUT bypassing next_of_opening handles string-keyed goods cleanly!
+    fresh_player = run_mod.Player(
+        send=lambda cmds: [],
+        table=table,
+        read_file=lambda name: "",
+        say=lambda msg: None,
+        slot=2,
+        rules=asc,
+    )
+    fresh_player.hands = StubHands()
+    fresh_player.home = (100, 100)
+    fresh_player.order_ticks = None
+    fresh_player.buying = {works.WOOD: 3.0, works.STONE: 14.0, works.IRON: 54.0, works.PITCH: 40.0}
+    fresh_player.prices = {works.WOOD: 1.0, works.STONE: 7.0, works.IRON: 27.0, works.PITCH: 15.0}
+    fresh_player.price = {
+        works.BLACKSMITH: {"wood": 20, "stone": 6, "iron": 2, "pitch": 0, "gold": 0},
+    }
+    fresh_player.cost = {works.BLACKSMITH: 20}
+    fresh_player.held_up = lambda picture, s_cur, tick: None
+    fresh_player.next_wish = lambda _pic, _s, _t: (None, None, False)
+    fresh_pic = {
+        "tick": 10,
+        "wood": 40,
+        "stone": 6,
+        "gold": 2000,
+        "buildings": {economy.MARKET_TYPE: 1},
+        "goods": dict(goods_init),
+        "blind": True,
+        "approaching": {},
+    }
+    fresh_s = {
+        "have": {economy.MARKET: 1},
+        "wood": 40,
+        "population": 8,
+        "housing": 12,
+        "peasants": 4,
+        "open_jobs": 0,
+    }
+    # Must NOT raise ValueError on string keys like "wood"/"stone" inside growth.plan_opening()
+    fresh_player.build_with({"tick": 10}, fresh_pic, fresh_s)
+    assert fresh_player.opening_strategy is not None and len(fresh_player.opening_strategy) > 0
+
+    # 2. arrived() with order_ticks=None clears confirmed stone arrival (1 -> 6) for BOTH int & string keys
+    #    so the next buy_materials() call is NOT permanently suppressed!
+    buy_calls: list[tuple[int, int]] = []
+
+    class BuyStubHands(StubHands):
+        def buy(self, ware, lots):
+            buy_calls.append((ware, lots))
+            return True
+
+    fresh_player.hands = BuyStubHands()
+    fresh_player.awaited = {works.STONE: (1, 100, 5)}
+    arrived_goods = {"stone": 6} if use_string_goods else {works.STONE: 6}
+    fresh_player.arrived(150, arrived_goods)
+    assert works.STONE not in fresh_player.awaited
+
+    # Now need 10 stone while only 6 in stock -> buy_materials() issues next purchase cleanly
+    fresh_player.price[works.BLACKSMITH] = {
+        "wood": 20,
+        "stone": 10,
+        "iron": 0,
+        "pitch": 0,
+        "gold": 0,
+    }
+    pic_buy = {
+        "tick": 160,
+        "wood": 30,
+        "stone": 6,
+        "gold": 500,
+        "buildings": {economy.MARKET_TYPE: 1},
+        "goods": {"wood": 30, "stone": 6, "iron": 0, "pitch": 0, "gold": 500}
+        if use_string_goods
+        else {works.WOOD: 30, works.STONE: 6, works.IRON: 0, works.PITCH: 0, schema.RT_GOLD: 500},
+        "blind": True,
+        "approaching": {},
+    }
+    res_buy = fresh_player.buy_materials({"tick": 160}, pic_buy, works.BLACKSMITH)
+    assert res_buy is True
+    assert buy_calls == [(works.STONE, 1)]
+
 
 def test_fear_controller_recognizes_live_situation_fear_level_and_witchhoist_catalog():
     """P1: situation.read() preserves fear_level & pop_fear, evaluate_fear() strips pop_fear and requests 0 objects at -5."""

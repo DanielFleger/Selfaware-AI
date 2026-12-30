@@ -3047,9 +3047,7 @@ class Player:
             self.note("month", tick, index=index, made=made, people=people, worth=worth)
             row = {"game": self.effective_game_key(), "map": view.get("map"), "tick": tick}
             remember(self.experience, dict(row, worth=worth, people=people, books=BOOKS))
-            best = sorted(
-                (ware for ware in chains if active_names[ware] in worth), key=self.value
-            )
+            best = sorted((ware for ware in chains if active_names[ware] in worth), key=self.value)
             self.say(
                 "Takt %d: Monatsabschluss. Ein Arbeiter brachte im letzten Monat: %s."
                 % (
@@ -3089,7 +3087,9 @@ class Player:
         kinds = [
             w
             for w in works.FOOD
-            if w in chains and (self.staff or {}).get(w) and works.complete(w, workers, rules=eco_rules)
+            if w in chains
+            and (self.staff or {}).get(w)
+            and works.complete(w, workers, rules=eco_rules)
         ]
         if not ended or not kinds or not self.food_low:
             return {}
@@ -5925,7 +5925,7 @@ class Player:
         views: of a lot of food that does not show she cannot tell, and it stays in her books."""
         waiting = {}
         for ware, (before, since, pieces) in self.awaited.items():
-            if goods.get(ware, 0) > before:
+            if corpus.schema.goods_get(goods, ware, 0) > before:
                 self.missed.pop(ware, None)
             elif self.order_ticks is None or tick - since <= self.order_ticks:
                 waiting[ware] = (before, since, pieces)
@@ -5996,10 +5996,15 @@ class Player:
             # she brews, and a barrel of her own has come or her books know what her ale chain brings: then her
             # brewery fills her inns. While she only tries the chain she buys beside it (the sixth checker's T6)
             brewed = self.own_ale and (self.ale_seen or self.value(works.ALE) is not None)
-            if (standing or self.inns_due) and goods.get(works.ALE, 0) < 1 and not brewed:
+            if (
+                (standing or self.inns_due)
+                and corpus.schema.goods_get(goods, works.ALE, 0) < 1
+                and not brewed
+            ):
                 wanted.append((works.ALE, "popularity", 1, standing))
         for ware, purpose, lots, standing in wanted:
-            price, stock = self.buying.get(ware), goods.get(ware, 0)
+            price = self.buying.get(ware)
+            stock = corpus.schema.goods_get(goods, ware, 0)
             if ware in self.awaited or self.shut.get(ware) == month or not price:
                 continue
             if ware == works.ALE and not layout.room_for(self.slots, ware, economy.LOT):
@@ -6326,7 +6331,9 @@ class Player:
         held, opening = self.passed_over(), self.next_of_opening(s, tick, picture=picture)
         if self._is_non_vanilla():
             alarmed = any((picture.get("approaching") or {}).values())
-            raises = s["have"].get(economy.MARKET) and (picture.get("means") or {}).get("gold", 0) > 0
+            raises = (
+                s["have"].get(economy.MARKET) and (picture.get("means") or {}).get("gold", 0) > 0
+            )
             if (
                 (alarmed or raises)
                 and economy.POST not in held
@@ -6340,7 +6347,12 @@ class Player:
                 return None, None, False
             if s["wood"] >= self.cost.get(want, 0):
                 code = want
-            elif growth.free(s) > 0 and want == growth.HOVEL and work and s["wood"] >= self.cost[work[0]]:
+            elif (
+                growth.free(s) > 0
+                and want == growth.HOVEL
+                and work
+                and s["wood"] >= self.cost[work[0]]
+            ):
                 code = work[0]
             elif (
                 growth.free(s) > 0
@@ -7115,7 +7127,9 @@ class Seats:
         self.press = press  # her quick hand
         self.press_said = None  # what last went wrong with it
         self.fresh, self.clock, self.glancing, self.next_glance = fresh, clock, False, {}
-        self.castle_until = None  # shared cooldown reserving castle work time even if seats drift out of phase
+        self.castle_until = (
+            None  # shared cooldown reserving castle work time even if seats drift out of phase
+        )
         self._team_of = {}  # place -> team id from latest view, for strict per-team glance cadence
         # place -> Player; None: the one that looks for her place. One stands ready from the start: for the place Daniel
         # named, else the one that looks for her place - until a match shows where SamurAI sits

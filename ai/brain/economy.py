@@ -623,7 +623,8 @@ def variety_plan(
     rations > 0. Returns a plan dict naming which missing food wares pay to keep stocked.
     """
     active = VANILLA if rules is None else rules
-    goods = food_stocks if food_stocks is not None else (s.get("goods") or {})
+    raw_goods = food_stocks if food_stocks is not None else (s.get("goods") or {})
+    goods = growth._SCHEMA.normalize_goods(raw_goods)
     present = [ware for ware in works.FOOD if goods.get(ware, 0) > 0]
     missing = [ware for ware in works.FOOD if goods.get(ware, 0) <= 0 and buying.get(ware, 0) > 0]
     missing.sort(key=lambda ware: (buying[ware], ware))
