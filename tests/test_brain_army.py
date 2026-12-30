@@ -826,6 +826,17 @@ def every_kind_of_order():
     yield from covering()[1]
     # and those who open the castle of an enemy for her assassins
     yield from behind_slaves()[1]
+    # combined-arms frontline assault and horse-archer harassment when campaign_enabled
+    yield from army.Council().decide(dict(picture(MEN), campaign_enabled=True))
+    ha_units = [unit(801 + i, HERS, 74, HOME) for i in range(6)]
+    yield from army.Council().decide(
+        dict(
+            picture(
+                MEN[:4], others=ha_units + [unit(850 + i, HERS, ARCHER, HOME) for i in range(8)]
+            ),
+            campaign_enabled=True,
+        )
+    )
 
 
 BEHIND_WATER = Ground(

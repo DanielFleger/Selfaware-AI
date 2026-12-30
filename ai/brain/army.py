@@ -209,6 +209,8 @@ REASONS = (
     "unseen_at_home",  # somebody whom nobody sees tears her buildings down: assassins (_hunt)
     "ally_threatened",  # on the way to an ally with more enemies at his keep than he has fighters there
     "threat_at_ally",  # arrived there: at the enemy
+    "campaign_assault",  # combined-arms frontline push (swordsmen + crossbows/horse archers) against an enemy castle/lord
+    "campaign_harass",  # mobile horse-archer raid harassing an enemy's outer economy and siege engines
     *strike.REASONS,  # her assassins and the slaves who go with them: explained there
 )
 AIM = {
@@ -681,6 +683,12 @@ class Council:
         self._enemy_last_combat = {}  # enemy slot -> last tick combat/march activity was seen
         self._enemy_last_lord_hp = {}  # enemy slot -> last observed visible lord HP
         self.relief_plans = []  # last diplomacy.plan_ally_relief plans in 2v2/team matches
+        self.campaign_out = (
+            set()
+        )  # frontline units committed to a combined-arms assault or horse-archer harass
+        self._campaign_target = (
+            None  # enemy slot currently targeted by an active combined-arms push
+        )
         self.trouble = []  # what went wrong in a part of her army at this picture: [(which part, what)] (_part)
 
     def _part(self, name, decide, s):
@@ -750,10 +758,15 @@ class Council:
             whom = s["lord_guard"][0]
             plan.append((by_lord, self._order(s, "guard", "move", self.post, "guards_lord", whom)))
         rest = [nr for nr in rest if nr not in self.by_lord]
-        plan.append((rest, self._order(s, "guard", "guard", gather, "guard_home", s["me"])))
         on_keep = [nr for nr in ranged if nr not in used]
         plan += self._part("strike", lambda seen: self._cover(seen, on_keep), s)
         on_keep = [nr for nr in on_keep if nr not in self.escort.out]
+        camp_plan = self._part("campaign", lambda seen: self._campaign(seen, rest, on_keep), s)
+        if camp_plan:
+            plan += camp_plan
+            rest = [nr for nr in rest if nr not in self.campaign_out]
+            on_keep = [nr for nr in on_keep if nr not in self.campaign_out]
+        plan.append((rest, self._order(s, "guard", "guard", gather, "guard_home", s["me"])))
         for tile, men in self._pairs(self._ring(s, on_keep)):
             plan.append((men, self._order(s, "guard", "move", tile, "rings_home", s["me"])))
         on_keep = [nr for nr in on_keep if nr not in self.ring]
@@ -1893,6 +1906,206 @@ class Council:
             return []
         slaves = [nr for nr in s["army"]["raiders"] if nr not in self.diggers]
         return self.raids.at_home(dict(s, army=dict(s["army"], raiders=slaves)))
+
+    def _campaign(self, s, rest_melee, rest_ranged):
+        """Combined-arms frontline offensive push and Horse-Archer economy harassment.
+
+        Leaves a home defense garrison (keep ranged + keep melee) untouched; commits excess
+        Swordsmen/Knights/Crossbowmen/Horse Archers methodically against the weakest/closest
+        enemy lord (or FFA top target) instead of letting non-Assassin armies sit idle at home.
+        """
+        self.campaign_out = set()
+        if (
+            not s.get("campaign_enabled")
+            or self.held
+            or s.get("mind_emergency_defense")
+            or self._comes(s)
+            or s["me"] in s["threats"]
+            or (self.sandwich is not None and getattr(self.sandwich, "locked", False))
+        ):
+            self._campaign_target = None
+            return []
+        keeps = s.get("keeps") or {}
+        eligible = [e for e in (s.get("enemies") or ()) if e in keeps]
+        if not eligible:
+            self._campaign_target = None
+            return []
+        home = s["home"]
+        defence_map = s.get("defence") or {}
+        if self._campaign_target in eligible:
+            target = self._campaign_target
+        elif self.ffa_target in eligible:
+            target = self.ffa_target
+        else:
+            target = min(
+                eligible,
+                key=lambda e: (int(defence_map.get(e, 0)), distance(home, keeps[e]), e),
+            )
+        enemy_keep = keeps[target]
+        his_def = int(defence_map.get(target, 0))
+        positions = s.get("positions") or {}
+        kinds = s.get("kinds") or {}
+
+        # Always keep a home defense garrison at the Keep/Towers.
+        home_melee_keep = max(4, len(rest_melee) // 4)
+        home_ranged_keep = max(8, len(rest_ranged) // 3)
+        front_melee = [nr for nr in rest_melee if kinds.get(nr) != ASSASSIN and nr in positions]
+        front_melee.sort(key=lambda nr: (-distance(positions[nr], home), nr))
+        push_melee = (
+            front_melee[: max(0, len(front_melee) - home_melee_keep)]
+            if len(front_melee) > home_melee_keep
+            else []
+        )
+
+        # Horse Archers (74) prefer mobile offensive roles; static ranged guard home first.
+        HORSE_ARCHER = 74
+        avail_ranged = [nr for nr in rest_ranged if nr in positions]
+        avail_ranged.sort(
+            key=lambda nr: (
+                0 if kinds.get(nr) == HORSE_ARCHER else 1,
+                -distance(positions[nr], home),
+                nr,
+            )
+        )
+        push_ranged = (
+            avail_ranged[: max(0, len(avail_ranged) - home_ranged_keep)]
+            if len(avail_ranged) > home_ranged_keep
+            else []
+        )
+
+        hostile = s.get("hostile") or {}
+        hostile_kinds = s.get("hostile_kinds") or {}
+        siege_and_ranged = {22, 23, 40, 41, 42, 43, 44, 45, 67, 70, 74, 76}
+
+        def _standoff(origin, dest, tiles_back):
+            dx, dy = origin[0] - dest[0], origin[1] - dest[1]
+            dist = math.hypot(dx, dy) or 1.0
+            scale = min(1.0, tiles_back / dist)
+            x = max(4, min(395, round(dest[0] + dx * scale)))
+            y = max(4, min(395, round(dest[1] + dy * scale)))
+            return (x, y)
+
+        push_total = len(push_melee) + len(push_ranged)
+        continuing = (
+            self._campaign_target == target
+            and len(push_melee) >= 5
+            and push_total >= max(12, int(his_def * 0.85))
+        )
+        starting = len(push_melee) >= 8 and push_total >= max(18, int(his_def * 1.15))
+
+        if continuing or starting:
+            self._campaign_target = target
+            orders = []
+            near_defenders = [
+                nr
+                for nr, pt in hostile.items()
+                if nr not in self.out_of_reach and distance(pt, enemy_keep) <= 28
+            ]
+            if push_ranged:
+                self.campaign_out.update(push_ranged)
+                if near_defenders:
+                    r_target = min(
+                        near_defenders,
+                        key=lambda nr: (
+                            0 if hostile_kinds.get(nr) in siege_and_ranged else 1,
+                            distance(hostile[nr], enemy_keep),
+                            nr,
+                        ),
+                    )
+                    orders.append(
+                        (
+                            push_ranged,
+                            self._order(
+                                s, "strike", "attack", r_target, "campaign_assault", target
+                            ),
+                        )
+                    )
+                else:
+                    arc = _standoff(home, enemy_keep, 12)
+                    orders.append(
+                        (
+                            push_ranged,
+                            self._order(s, "strike", "move", arc, "campaign_assault", target),
+                        )
+                    )
+            if push_melee:
+                self.campaign_out.update(push_melee)
+                enemy_lord = (s.get("enemy_lords") or {}).get(target)
+                cx = sum(positions[nr][0] for nr in push_melee) / len(push_melee)
+                cy = sum(positions[nr][1] for nr in push_melee) / len(push_melee)
+                m_center = (cx, cy)
+                close_def = [
+                    nr
+                    for nr in near_defenders
+                    if nr != enemy_lord and distance(hostile[nr], m_center) <= 18
+                ]
+                if enemy_lord is not None and (his_def <= 15 or not close_def):
+                    orders.append(
+                        (
+                            push_melee,
+                            self._order(
+                                s, "strike", "attack", enemy_lord, "campaign_assault", target
+                            ),
+                        )
+                    )
+                elif close_def:
+                    m_target = min(close_def, key=lambda nr: (distance(hostile[nr], m_center), nr))
+                    orders.append(
+                        (
+                            push_melee,
+                            self._order(
+                                s, "strike", "attack", m_target, "campaign_assault", target
+                            ),
+                        )
+                    )
+                else:
+                    orders.append(
+                        (
+                            push_melee,
+                            self._order(
+                                s, "strike", "move", enemy_keep, "campaign_assault", target
+                            ),
+                        )
+                    )
+            return orders
+
+        self._campaign_target = None
+        # Mode 2: Mobile Horse-Archer economy & siege harassment (>=6 Horse Archers with >=6 home shooters left)
+        harchers = [nr for nr in avail_ranged if kinds.get(nr) == HORSE_ARCHER]
+        other_ranged = len(avail_ranged) - len(harchers)
+        spare_ha = harchers[: max(0, len(avail_ranged) - max(6, home_ranged_keep))]
+        if len(spare_ha) < 6 and other_ranged >= 6 and len(harchers) >= 6:
+            spare_ha = harchers
+        if len(spare_ha) >= 6:
+            self.campaign_out.update(spare_ha)
+            exposed = [
+                nr
+                for nr, pt in hostile.items()
+                if nr not in self.out_of_reach and 16 <= distance(pt, enemy_keep) <= 55
+            ]
+            if exposed:
+                h_target = min(
+                    exposed,
+                    key=lambda nr: (
+                        0 if hostile_kinds.get(nr) in siege_and_ranged else 1,
+                        distance(hostile[nr], home),
+                        nr,
+                    ),
+                )
+                return [
+                    (
+                        spare_ha,
+                        self._order(s, "strike", "attack", h_target, "campaign_harass", target),
+                    )
+                ]
+            patrol = _standoff(home, enemy_keep, 22)
+            return [
+                (
+                    spare_ha,
+                    self._order(s, "strike", "move", patrol, "campaign_harass", target),
+                )
+            ]
+        return []
 
     def _strike(self, s):
         """Her assassins who are out, and the slaves who open a castle for them: [(they, their order)] (strike.py says who does

@@ -2623,3 +2623,97 @@ def test_barracks_stone_reserve_campfire_unblock_leather_topup_and_strike_crossb
     }
     pic_mob = dict(pic_camp, gold=1200, population=80, units={army.ARAB_ARCHER: 10})
     assert p.choice(pic_mob, s_mob) is None
+
+
+def test_council_campaign_assault_and_horse_archer_harass_with_home_garrison():
+    """Council._campaign() sends combined-arms Swordsmen+Crossbowmen+Horse Archers against enemy
+    castles/lords while always retaining a home defense garrison, and vetoes under home threat."""
+    from ai.brain import army
+
+    c = army.Council()
+    # 16 Arab Swordsmen (75) + 18 Crossbowmen/Horse Archers (23/74) -> keeps >=4 melee & >=8 ranged at home,
+    # commits excess (~12 melee + ~10 ranged) against weakest enemy (slot 3, defence=10).
+    melee_ids = list(range(101, 117))
+    xbow_ids = list(range(201, 211))
+    ha_ids = list(range(301, 309))
+    positions = {
+        **{nr: (60, 190) for nr in melee_ids},
+        **{nr: (62, 192) for nr in xbow_ids},
+        **{nr: (64, 194) for nr in ha_ids},
+    }
+    kinds = {
+        **{nr: army.ARAB_SWORDSMAN for nr in melee_ids},
+        **{nr: 23 for nr in xbow_ids},
+        **{nr: 74 for nr in ha_ids},
+    }
+    s = {
+        "tick": 12000,
+        "me": 1,
+        "blind": False,
+        "campaign_enabled": True,
+        "home": (63, 192),
+        "enemies": [2, 3],
+        "allies": [],
+        "keeps": {1: (63, 192), 2: (330, 60), 3: (200, 340)},
+        "defence": {2: 45, 3: 10},
+        "army": {"melee": melee_ids, "ranged": xbow_ids + ha_ids, "raiders": []},
+        "positions": positions,
+        "kinds": kinds,
+        "hostile": {901: (202, 338), 902: (205, 335)},
+        "hostile_kinds": {901: 23, 902: 27},
+        "enemy_lords": {3: 999},
+        "threats": {},
+        "approaching": {},
+        "approaching_kinds": {},
+        "bands": [],
+        "idle": melee_ids + xbow_ids + ha_ids,
+        "goes": {},
+        "at_ease": set(),
+        "strolls": set(),
+        "fights": {},
+        "unsent": [],
+        "recruits": [],
+        "health": {nr: 15000 for nr in melee_ids},
+        "lord_unit": None,
+        "lord_guard": None,
+        "home_kinds": {23: 10, 74: 8},
+        "houses": None,
+        "estate": (),
+        "shooters": [],
+        "foes": [],
+        "claimed": {},
+        "guards": {},
+        "guard_kinds": {},
+        "allies_at_kinds": {},
+        "defence_kinds": {2: {}, 3: {}},
+        "field_kinds": {2: {}, 3: {}},
+    }
+    orders = c.decide(s)
+    assault_orders = [o for o in orders if o["because"]["reason"] == "campaign_assault"]
+    assert assault_orders, "Expected combined-arms campaign_assault orders against weak slot 3"
+    assert all(o["because"]["place"] == 3 for o in assault_orders)
+    assert c.campaign_out
+    # Home garrison preserved: at least 4 melee and 8 ranged remain guarding home!
+    melee_left = [nr for nr in melee_ids if nr not in c.campaign_out]
+    ranged_left = [nr for nr in (xbow_ids + ha_ids) if nr not in c.campaign_out]
+    assert len(melee_left) >= 4
+    assert len(ranged_left) >= 8
+
+    # Under home emergency veto, campaign is cancelled and units stay home!
+    s_emerg = dict(s, mind_emergency_defense=True)
+    orders_emerg = c.decide(s_emerg)
+    assert not [o for o in orders_emerg if o["because"]["reason"] == "campaign_assault"]
+    assert not c.campaign_out
+
+    # Mode 2: Horse Archer harassment when melee is below assault threshold but >=6 free Horse Archers exist
+    c2 = army.Council()
+    s_harass = dict(
+        s,
+        army={"melee": melee_ids[:4], "ranged": xbow_ids + ha_ids, "raiders": []},
+        hostile={910: (190, 310)},
+        hostile_kinds={910: 40},  # exposed catapult 32 tiles from keep 3
+    )
+    orders_h = c2.decide(s_harass)
+    harass_orders = [o for o in orders_h if o["because"]["reason"] == "campaign_harass"]
+    assert harass_orders
+    assert harass_orders[0]["verb"] == "attack" and harass_orders[0]["target"] == 910

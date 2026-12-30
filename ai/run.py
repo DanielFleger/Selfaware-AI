@@ -5287,12 +5287,18 @@ class Player:
         tick = view["tick"]
         self.led, self.pictured = tick, picture
         mind_dec = self.mind_decision
-        if mind_dec is not None:
-            mil_act = mind_dec.military_intent.action
-            picture = dict(
-                picture,
-                mind_emergency_defense=mil_act in ("defend_home", "emergency_home_defense"),
-            )
+        picture = dict(
+            picture,
+            campaign_enabled=True,
+            **(
+                {
+                    "mind_emergency_defense": mind_dec.military_intent.action
+                    in ("defend_home", "emergency_home_defense")
+                }
+                if mind_dec is not None
+                else {}
+            ),
+        )
         orders = self.council.decide(picture)
         for part, what in self.council.trouble:
             if self.failed.get(part) != what:  # once, not at every view
@@ -5444,6 +5450,7 @@ class Player:
         busy = (
             set(self.council.strikes.out)
             | set(self.council.escort.out)
+            | set(getattr(self.council, "campaign_out", ()))
             | set(self.council.marks)
             | {nr for o in self.council.outings for nr in o["units"]}
             | set((self.council.helpers or {}).get("units", ()))
@@ -6503,6 +6510,18 @@ class Player:
                         "kann" if len(his) == 1 else "können zusammen",
                         number,
                     )
+                )
+            return
+        if because["reason"] in ("campaign_assault", "campaign_harass"):
+            if self.once_for(because["reason"], (because["place"], tick // economy.MONTH_TICKS)):
+                kind_txt = (
+                    "Heeresstoß gegen Platz %d"
+                    if because["reason"] == "campaign_assault"
+                    else "berittener Störangriff gegen Platz %d"
+                )
+                self.say(
+                    "Takt %d: %d Kämpfer rücken aus (%s)."
+                    % (tick, len(order["units"]), kind_txt % because["place"])
                 )
             return
         if because["reason"] == "covers_strike":
