@@ -23,6 +23,41 @@ her own economy grows. A lord who raises nobody any more can wait. No "only if" 
 
 Each in a git worktree and on a branch of its own, `wip/codex-<issue>`, cut from `main`. Do not merge into `main`; SAI reads and merges.
 
+### First of all: why the strike of the match 20261230T121929Z failed (C0, issue #420)
+
+Codex leads from here and also hands reading and counting work to Pi. Nothing of C0 is built yet; main holds no half-done work.
+Measured in the record of that match (scripts wodurch.py, posten.py, sturm3.py in the evidence folder 2026-12-30_partie-probe):
+
+- The enemy's mercenary post NEVER fell. One single assassin was sent at it (order at tick 2,287), struck one blow (300 to 230 health) and
+  died of arrows. Her line "reisst bei Platz 2 ab" only means that somebody begins.
+- No order at the post followed until tick 2,865. Then she sent 25 men at his lord (chance 0.58). He had 30 soldiers, and 46 when they
+  arrived, for the post went on recruiting. 24 of her 27 fell.
+- From tick 850 to 1,529 she gave that strike a chance of 1.0 and put her gold into it man by man.
+
+Tasks, in this order, each with tests:
+
+- **C0a - `ai/brain/wave.py`, `played()`** (read in the code, not yet tried): whether a house falls is reckoned with the health of ALL men who wait
+  there, not of those who go to that house. So one man at the post seems to live. Reckon loss and survival for each house from its own men;
+  `_waves()` must then weigh a further man by the better chance, too, not only by the fire he saves. See also MEN and LEAST in `aims.py`.
+- **C0b - `ai/brain/aims.py`, `growth()`**: for a lord without a table (Nizar, a human) it only prolongs the growth she saw, so nothing at the start
+  and nothing after a pause. Add Nizar to `ai/catalog/garrisons.json` from recorded matches (never from the game's own files, FAIRNESS.md F5);
+  for a human start from the mean of the known lords (`garrison.at`).
+- **C0c - `ai/brain/strike.py`, `_think()`**: why did nobody go at the post between tick 2,407 and 2,865? Cause not known yet.
+- **C0d**: at tick 2,865 the wave stood at 82.0 and the storm at 35.4, and she stormed: the wave is multiplied by one minus the chance of the
+  storm. With a true chance this may settle itself; measure before changing it.
+- **Then the same match again**, after asking the owner. Look at: tick at which the post is GONE from the building list, men lost, ring, first inn.
+
+No rules of the form "only if": benefits are compared. More weight on recruiting buildings and the granary, two men where one is too few,
+no masses of assassins, and an economy that grows while the enemy cannot rebuild.
+
+**Work for Pi, handed out by Codex** (`py -3.11 -X utf8 C:/Tools/Eigene/Pi-Auftrag/pi_auftrag.py neu|los|liste|urteil`; P1 and P2 are done, judged good):
+
+- P3, for C0b: how many shooters and other fighters Nizar has at every 250th tick, one table per recorded match, before he is attacked.
+- P4, for C0c: every order to her assassins between tick 1,600 and 2,900 of that match: tick, men, verb, goal, reason.
+- P5, for #384: every line of her protocol on the ring, the moat and stone, with its tick.
+
+Pi only reads and counts. Every result is checked against the source by a script before it is used, and gets a verdict.
+
 - **C1, issue #418 - done by SAI on 30.12.2026, nothing left for Codex.** `run.Player.his_assassins` counts, for every enemy alike, the
   assassins her soldiers have seen, less those she saw fall. The tables "assassins" and "assassins_at_once" are gone: no player sees that.
 - **C2, issue #416 - recruit by benefit.** A new module `ai/brain/choice.py` without any input or output: given the purposes with their worth and
