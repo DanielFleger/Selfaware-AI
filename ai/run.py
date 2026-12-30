@@ -5041,7 +5041,12 @@ class Player:
         self.raid_size = reckoned["raid"][2] if reckoned.get("raid") else 0
         self.open_needs = army.needs(reckoned)
         if self._maybe_recruit_euro(tick, picture, free):
-            return
+            if not quick:
+                return
+            free = max(0, free - getattr(self, "mustered", 0))
+            gold = max(0, gold - getattr(self, "_euro_last_spent", 0))
+            if free <= 0:
+                return
         wanted = army.levy(reckoned, fire) if quick else army.recruit(reckoned)
         n_enemies = max(1, len(picture.get("enemies") or ()))
         standing_combat = (
@@ -5679,8 +5684,10 @@ class Player:
                     gold_costs=live_prices,
                 )
                 if taken > 0 and used_gate is not None:
-                    self.pays(tick, taken * used_gate.gold_cost)
+                    spent = taken * used_gate.gold_cost
+                    self.pays(tick, spent)
                     self.mustered = taken
+                    self._euro_last_spent = spent
                     return True
         return False
 
