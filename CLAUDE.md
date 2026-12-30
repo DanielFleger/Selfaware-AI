@@ -26,6 +26,13 @@ Read [AGENTS.md](AGENTS.md), [docs/HANDOFF.md](docs/HANDOFF.md), and
 [docs/ORGANIZATION.md](docs/ORGANIZATION.md). Direct user instructions determine
 the active task; register that task before changing focus.
 
+## Stronghold Crusader Knowledge & OpenSHC Ground Truth (Mandatory)
+
+**NEVER guess SHC unit stats, building costs, game mechanics, or strategies from memory.** Query `tools/shc_kb.py` and verify against `S:\Projects\UCP\OpenSHC\src\OpenSHC` first:
+- `uv run python tools/shc_kb.py unit <name_or_id>` | `building <name_or_id>` | `mechanic <topic>` | `search <query>` | `openshc <regex>`
+- Verified cheat-sheets & wiki myth corrections: `docs/shc_corpus/` (`WIKI_VS_OPENSHC_CORRECTIONS.md`, `01..05_*.md`).
+- Load skill `shc-openshc-mastery` before editing economy, combat, siege, or UCP3 logic.
+
 ## Tests
 
 One file:  `py -3.11 -m pytest -q -p no:cacheprovider tests/test_<name>.py`

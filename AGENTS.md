@@ -36,3 +36,12 @@ the highest-impact issues (label "Impact: hoch", set only with Daniel's yes),
 register or select the user-authorized issue,
 and include `#n` (or the old B-number) in commits. Close, never delete.
 `docs/BACKLOG.md` contains linked engineering acceptance details.
+
+## Stronghold Crusader Knowledge & OpenSHC Ground Truth (Mandatory)
+
+**NEVER guess Stronghold Crusader unit stats, building costs, formulas, or mechanics from memory or community wikis.** Always query the offline OpenSHC-verified knowledge CLI and verify in `S:\Projects\UCP\OpenSHC\src\OpenSHC` first:
+
+- CLI (`<200ms`, pure stdlib): `uv run python tools/shc_kb.py {search|unit|building|mechanic|openshc} <query>`
+- Curated corpus & myth audit: `docs/shc_corpus/` (`WIKI_VS_OPENSHC_CORRECTIONS.md`, `01_ECONOMY_AND_POPULARITY.md`..`05_UCP3_CALENDAR_MODULES.md`, `openshc_index.json`, `wiki_articles.json`)
+- Authoritative C++ source: `S:\Projects\UCP\OpenSHC\src\OpenSHC` (plus `S:\Projects\UCP\OpenSHC-Tools-AI\canonical\openshc-facts.v1.json`)
+- Cross-agent skill: `.agents/skills/shc-openshc-mastery/SKILL.md` (also mirrored in `S:\Projects\UCP\.{agents,claude,codex}\skills\shc-openshc-mastery\`)
