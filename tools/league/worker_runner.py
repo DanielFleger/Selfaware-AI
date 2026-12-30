@@ -723,6 +723,7 @@ class ZeroRestartMatchLoop:
         agents: Sequence[str] | None = None,
         ai_ids: Sequence[int] | None = None,
         teams: Sequence[int] | None = None,
+        start_corners: Sequence[int] | None = None,
         expected_goods: Mapping[str, int] | None = None,
         active_slots: Sequence[int] | None = None,
     ) -> Tick1AssertionResult:
@@ -794,6 +795,11 @@ class ZeroRestartMatchLoop:
         default_ai_id = resolved_ai_ids[0] if resolved_ai_ids else 16
         engine_map_name = _strip_map_suffix(map_name)
         saat_payload = derive_logik_saat(int(seed))
+        if start_corners is not None:
+            startliste = [int(x) for x in start_corners[:8]]
+            startliste.extend([246] * max(0, 8 - len(startliste)))
+        else:
+            startliste = list(resolved_seats[:8]) + [246] * max(0, 8 - len(resolved_seats))
 
         # Separate startGold packet so logik.lua executes cmd.startGold cleanly without
         # short-circuiting cmd.eigenesGefecht.
@@ -824,6 +830,7 @@ class ZeroRestartMatchLoop:
             "kis": resolved_ai_ids,
             "mensch_teams": human_teams,
             "teams": ai_teams,
+            "startliste": startliste,
             "saat": saat_payload,
             "ausgleich": FAIR_AUSGLEICH_VALUE,
             "startgueter": 1,

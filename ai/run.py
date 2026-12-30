@@ -1059,6 +1059,7 @@ class Player:
         own_slot = self.slot if self.slot is not None else self.fixed_slot
         if own_slot is None:
             return view
+        friendly_slots = {own_slot, *(getattr(self, "_allies", ()) or ())}
         filtered = dict(view)
         raw_buildings = view.get("buildings")
         if isinstance(raw_buildings, dict):
@@ -1068,7 +1069,7 @@ class Player:
                 parts = str(key).split(":")
                 if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
                     owner_slot, btype = int(parts[0]), int(parts[1])
-                    if owner_slot != own_slot and btype in hidden_ids:
+                    if owner_slot not in friendly_slots and btype in hidden_ids:
                         continue
                 clean_b[key] = count
             filtered["buildings"] = clean_b
@@ -1104,21 +1105,60 @@ class Player:
         return filtered
 
     def enforce_fairness_buildings(self, buildings):
-        """Filter hidden enemy traps (killing pits 67 / pitch ditches 68) from `seen['buildings']`."""
+        """Filter hidden enemy traps (killing pits 67 / pitch ditches 68) from `seen['buildings']`.
+
+        Handles the live bridge table shape `{"columns": [...], "rows": [...]}` returned by
+        `Player.lists()` (without mutating the input or `MatchCache`) as well as list-of-dicts.
+        """
         gate = getattr(self, "fairness_gate", None)
         if gate is None or getattr(self, "fairness_profile", "") == "godmode_dev":
             return buildings
         own_slot = self.slot if self.slot is not None else self.fixed_slot
-        if own_slot is None or not isinstance(buildings, list):
+        if own_slot is None:
             return buildings
+        friendly_slots = {own_slot, *(getattr(self, "_allies", ()) or ())}
         hidden_ids = {67, 68}
-        return [
-            b
-            for b in buildings
-            if not (
-                isinstance(b, dict) and b.get("owner") != own_slot and b.get("type") in hidden_ids
+        if isinstance(buildings, dict) and "columns" in buildings and "rows" in buildings:
+            columns = list(buildings["columns"])
+            owner_idx = (
+                columns.index("owner")
+                if "owner" in columns
+                else (columns.index("besitzer") if "besitzer" in columns else None)
             )
-        ]
+            type_idx = (
+                columns.index("type")
+                if "type" in columns
+                else (columns.index("typ") if "typ" in columns else None)
+            )
+            if owner_idx is None or type_idx is None:
+                return buildings
+            rows = [
+                row
+                for row in buildings["rows"]
+                if not (row[owner_idx] not in friendly_slots and row[type_idx] in hidden_ids)
+            ]
+            return {"columns": columns, "rows": rows}
+        if isinstance(buildings, list):
+            return [
+                b
+                for b in buildings
+                if not (
+                    isinstance(b, dict)
+                    and b.get("owner") not in friendly_slots
+                    and b.get("type") in hidden_ids
+                )
+            ]
+        return buildings
+
+    def enforce_fairness_seen(self, seen):
+        """Return a shallow copy of `seen` with hidden enemy traps stripped from `seen['buildings']`
+        without mutating `seen` or any shared `MatchCache` table."""
+        if not seen or not isinstance(seen, dict) or "buildings" not in seen:
+            return seen
+        filtered_buildings = self.enforce_fairness_buildings(seen["buildings"])
+        if filtered_buildings is seen["buildings"]:
+            return seen
+        return {**seen, "buildings": filtered_buildings}
 
     def step(self, view):
         """One view of the eye. A command that went in without her stamp stops her, whichever answer told of it."""
@@ -1187,6 +1227,7 @@ class Player:
             with self.part("lists"):
                 seen, trouble = self.look(view)
                 self.snapshot(seen)
+                seen = self.enforce_fairness_seen(seen)
             built = self.play(view, seen)
         finally:
             self.slow(view["tick"], self.clock() - began - self.glanced)
@@ -1945,6 +1986,7 @@ class Player:
             return
         self.last = view
         self.snapshot(seen)
+        seen = self.enforce_fairness_seen(seen)
         picture = self.sight(view, seen)
         self.lead(view, picture)
         if not self.mustering and picture["buildings"].get(army.POST_TYPE):
@@ -2246,6 +2288,7 @@ class Player:
         self.hut_numbers, self.shop_sites, self.far_doors, self.wood_at = {}, set(), set(), []
         self.to_clear = None
         if seen:
+            seen = self.enforce_fairness_seen(seen)
             self.castle_seen(seen["buildings"], prev_built=prev_built, prev_known=prev_known)
             self.losses(tick, seen["buildings"])
         else:
@@ -2316,7 +2359,13 @@ class Player:
                     else self._load_epoch
                 )
             self.roads.look(
-                tick, seen["buildings"], self.foes, ask, seen.get("flames"), gone, **look_extra
+                tick,
+                self.enforce_fairness_buildings(seen["buildings"]),
+                self.foes,
+                ask,
+                seen.get("flames"),
+                gone,
+                **look_extra,
             )
             if self.roads.map is not None:
                 again_tick = _accepts_kwarg(self.roads.again, "tick")
@@ -2491,6 +2540,7 @@ class Player:
         list renews all of it, the second look of a view too (look_again): with her stockpile alone renewed there she
         ordered onto the ground of what had just come to stand (rehearsals of 26.12.2026). The places the game has named
         are older than the list and forgotten unless nothing changed since stock_up() checked them."""
+        listed = self.enforce_fairness_buildings(listed)
         new_built = layout.footprints(listed, self.sizes, me=self.slot, allies=self._allies)
         if prev_built is not None and prev_known and new_built == prev_built:
             self.known_places = prev_known
@@ -2593,7 +2643,7 @@ class Player:
             try:
                 if self.match_cache is not None:
                     self.match_cache.lists_cache = None
-                seen = self.lists(view["tick"])
+                seen = self.enforce_fairness_seen(self.lists(view["tick"]))
             except (hands.NoAnswer, ValueError):
                 return view, None
             listed = seen["buildings"]

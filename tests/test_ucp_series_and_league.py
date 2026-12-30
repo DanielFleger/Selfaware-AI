@@ -1848,6 +1848,8 @@ def test_prepare_match_executes_real_logik_lua_in_lupa_sandbox():
     assert [_read_byte(gruppe_addr + s) for s in (1, 2, 3, 4)] == [1, 1, 2, 2]
     assert [_read_byte(gruppe_addr + s) for s in (5, 6, 7, 8)] == [0xFF, 0xFF, 0xFF, 0xFF]
     assert [_read_int(ai_arr_addr + s * 4) for s in (1, 2, 3, 4)] == [0, 12, 4, 5]
+    # Deterministic startliste corners written to posArr = 0x01A275D0
+    assert [_read_byte(0x01A275D0 + i) for i in range(8)] == [1, 2, 3, 4, 246, 246, 246, 246]
     written_map = _read_cstr(kart_name_addr)
     assert written_map == "Green Haven" and not written_map.lower().endswith(".map")
     assert _read_int(ausgleich_addr) == 3
@@ -1963,16 +1965,38 @@ def test_prepare_match_executes_real_logik_lua_in_lupa_sandbox():
     assert p2["gold"] == 1200 and p2["tax_level"] == 3
     assert any("fair_human_strict" in s for s in said)
 
-    # seen["buildings"] also strips enemy killing pits (67) & pitch ditches (68)
-    clean_seen_b = player.enforce_fairness_buildings(
-        [
-            {"owner": 2, "type": 67, "x": 10, "y": 10},
-            {"owner": 3, "type": 67, "x": 20, "y": 20},
-            {"owner": 3, "type": 68, "x": 21, "y": 20},
-            {"owner": 3, "type": 1, "x": 22, "y": 20},
-        ]
+    # seen["buildings"] in the REAL bridge {"columns", "rows"} table format strips enemy killing
+    # pits (67) & pitch ditches (68) without mutating the cached table, AND castle_seen() never
+    # leaks enemy pitch (68) into player.built (F12).
+    from ai.record import tables as rec_tables
+
+    raw_bldg_text = (
+        "nr besitzer typ x y leben uid erreichbar vorrat grenze verbund ware feuer ex ey\n"
+        "1 2 67 1 1 100 1 1 0 0 0 0 0 0 0\n"
+        "2 3 67 2 2 100 2 1 0 0 0 0 0 0 0\n"
+        "3 3 68 3 3 100 3 1 0 0 0 0 0 0 0\n"
+        "4 3 1 4 4 100 4 1 0 0 0 0 0 0 0\n"
     )
-    assert [(b["owner"], b["type"]) for b in clean_seen_b] == [(2, 67), (3, 1)]
+    _, raw_table = rec_tables.table(raw_bldg_text, rec_tables.BUILDING_COLUMNS)
+    orig_row_count = len(raw_table["rows"])
+    clean_table = player.enforce_fairness_buildings(raw_table)
+    assert clean_table is not raw_table
+    assert len(raw_table["rows"]) == orig_row_count  # MatchCache input is NEVER mutated
+    o_idx = clean_table["columns"].index("owner")
+    t_idx = clean_table["columns"].index("type")
+    assert [(r[o_idx], r[t_idx]) for r in clean_table["rows"]] == [(2, 67), (3, 1)]
+
+    # Verify enforce_fairness_seen returns a shallow copy & castle_seen excludes enemy pitch (3,3)
+    raw_seen = {"tick": 100, "buildings": raw_table, "units": {"columns": [], "rows": []}}
+    clean_seen = player.enforce_fairness_seen(raw_seen)
+    assert len(clean_seen["buildings"]["rows"]) == 2
+    assert len(raw_seen["buildings"]["rows"]) == 4  # snapshot/cache still untouched
+    player.slot = 2
+    player._allies = ()
+    player.castle_seen(raw_table)
+    assert all((x, y) != (3, 3) and (x, y) != (2, 2) for x, y, _s in player.built)
+    assert any((x, y) == (1, 1) for x, y, _s in player.built)
+    assert any((x, y) == (4, 4) for x, y, _s in player.built)
 
     # novice wits_tier (2.0x) doubles Player.due() minimum tick gap from 40 -> 80;
     # grandmaster (0.5x) halves it from 40 -> 20

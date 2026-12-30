@@ -264,6 +264,7 @@ def create_directory_junction(link_path: Path, target_path: Path, *, dry_run: bo
             ["cmd", "/c", "mklink", "/J", str(link_path), str(target_path)],
             capture_output=True,
             text=True,
+            errors="replace",
         )
         if proc.returncode != 0:
             raise OSError(
