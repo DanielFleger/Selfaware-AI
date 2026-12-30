@@ -12,7 +12,7 @@ The trial match of 30.12.2026 (!KOphase Map 1, place 3 with a human ally against
 |---|---|---|
 | eight swordsmen beside her lord without need | she took Nizar to have as many assassins as she had raised herself; he had 4 at most | `run.Player.his_assassins`, `fight.json` "assassins_at_once" |
 | first inn at tick 15,837 | men of a strike took all gold | `Player.castle_wants`, `army.kept_from`, `strike.Strikes.first`: gold goes where it brings more for a tick |
-| recruiting post fell only at tick 3,600 to 5,083 | it was worth 22 gold to her | `raid.TRAINS` (post 1,097, barracks 2,378 gold, from 27 records), a granary at its whole worth |
+| recruiting post fell only at tick 3,600 to 5,083 | it was worth 90 gold to her, less than a hovel | `raid.TRAINS` (post 1,097, barracks 2,378 gold, from 27 records), a granary at its whole worth |
 | no ring | it waited for free diggers she never had | `mason.py`, `Player.rampart`: begins from the first look on, stone of the start is kept |
 | men shot while they waited or fought before his walls | only distance counted, not the free line of a shooter | `cover.Scene.covered`, `shot`, `strike._lets_him_come` |
 

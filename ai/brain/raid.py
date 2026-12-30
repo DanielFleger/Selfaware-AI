@@ -202,7 +202,7 @@ RECRUITS = {9: 290, 11: 200, 26: 115}
 # What a post or barracks is worth to who goes at the houses themselves: the soldiers who came to a computer lord through it for each tick
 # it stood, at what they cost him, for the time in which a man of hers has to bring back his price (aims.PAYS_BACK). While they were
 # gone one soldier came in 308,750 ticks, and hardly any lord built them anew: whoever has none raises nobody any more, whatever gold he has.
-# Measured on his soldiers, so nothing is taken off for what he feels (felt). Until 30.12.2026 a post was 90 gold, 22 of them felt: she went at
+# Measured on his soldiers, so nothing is taken off for what he feels (felt). Until 30.12.2026 a post was 90 gold: she went at
 # the lord first, and Nizar had raised 35 to 38 men by the time his post fell
 TRAINS = {8: 1097, 9: 2378}  # source: belege/2026-12-30_partie-probe/lager_wert.txt
 # A granary counts at its whole worth, too, whatever a computer lord feels of his other houses: all his food burns with it
