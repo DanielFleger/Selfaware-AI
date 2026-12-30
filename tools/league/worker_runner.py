@@ -578,18 +578,31 @@ def _normalize_map_name(name: str) -> str:
 
 
 def _extract_slot_gold(player_row: Mapping[str, Any]) -> tuple[int | None, str | None]:
-    """Strictly extract integer gold (rejecting bools, floats, strings, and malformed structures)."""
+    """Strictly extract integer gold (rejecting bools, floats, strings, and malformed structures).
+
+    On live Stronghold Crusader 1.41 (OpenSHC `UpdateKeepStoneKeep.cpp`, 0x004179B0), starting
+    gold is dripped from `PlayerData.startResources[15]` (`pending_start_gold`) into
+    `currentResources[15]` (`goods[14]`) every 4th tick in 100/10/1 chunks. When `eye.lua`
+    reports `pending_start_gold`, total starting gold equals `current_gold + pending_start_gold`.
+    """
+    pending = 0
+    if "pending_start_gold" in player_row and player_row["pending_start_gold"] is not None:
+        raw_pending = player_row["pending_start_gold"]
+        if not _is_strict_int(raw_pending) or int(raw_pending) < 0:
+            return None, f"invalid pending_start_gold={raw_pending!r}"
+        pending = int(raw_pending)
+
     if "gold" in player_row and player_row["gold"] is not None:
         raw = player_row["gold"]
         if not _is_strict_int(raw):
             return None, f"non-integer gold={raw!r}"
-        return int(raw), None
+        return int(raw) + pending, None
     raw_goods = player_row.get("goods")
     if isinstance(raw_goods, (list, tuple)) and len(raw_goods) > EYE_GOLD_GOODS_INDEX:
         raw = raw_goods[EYE_GOLD_GOODS_INDEX]
         if not _is_strict_int(raw):
             return None, f"non-integer goods[gold]={raw!r}"
-        return int(raw), None
+        return int(raw) + pending, None
     return None, "missing gold"
 
 

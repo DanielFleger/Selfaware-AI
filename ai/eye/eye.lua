@@ -62,6 +62,10 @@ local P_FOOD, P_CROWD, P_POPN, P_TAX_LVL = P.pop_food, P.pop_crowding, P.populat
 local P_RATIONS, P_LORD_KILLER, P_FAIR = P.rations, P.lord_killed_by, P.pop_fair
 local P_TROOPS_LOST, P_TROOPS_KILLED, P_AI_TYPE = P.troops_lost, P.troops_killed, P.ai_type
 local GOODS = 1232  -- # source: types.json PlayerData currentResources int[25] at +1232 (logik.lua SD_WAREN 0x4D0)
+-- # source: OpenSHC PlayerData.hpp:99 startResources[25] at +0x46C + RT_GOLD(15)*4 = +1192.
+-- UpdateKeepStoneKeep (0x004179B0) transfers startResources[15] into currentResources[15] every 4th tick
+-- in 100/10/1 chunks; exposing pending_start_gold lets Tick-1 checks assert exact starting gold (current + pending).
+local P_PENDING_START_GOLD = 1192
 local SEAT_PROBE_EVERY = 50  -- periodic re-probe interval in ticks (~1s) to detect starter exit/crash when seat memory is unchanged
 local SEAT_PROBE_SECONDS = 2.0  -- wall-clock fallback so paused games still detect starter exit/crash
 
@@ -103,7 +107,7 @@ local PLAYER_FMT =
   '{"slot":%d,"popularity":%d,"peasant_clock":%d,"housing":%d,"at_fire":%d,"army":%d,"weeks_without_food":%d,' ..
   '"pop_ale":%d,"pop_religion":%d,"pop_fear":%d,"fear_level":%d,"pop_tax":%d,"pop_food":%d,"pop_crowding":%d,' ..
   '"population":%d,"tax_level":%d,"rations":%d,"pop_fair":%d,"ai_type":%d,"human_entry":%d,"current_ai":%d,"team":%d,' ..
-  '"alive":%d,"winning_team":%d,"lord_killed_by":%d,"troops_lost":%d,"troops_killed":%d,"last_month_tax":%d,"goods":['
+  '"alive":%d,"winning_team":%d,"lord_killed_by":%d,"troops_lost":%d,"troops_killed":%d,"last_month_tax":%d,"pending_start_gold":%d,"goods":['
 local GOODS12_FMT = "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"
 
 local function int(a) return core.readInteger(a) or 0 end
@@ -239,7 +243,8 @@ local function snapshot_json(tick, view, gameOver)
       readInt(base + P_LORD_KILLER) or 0,
       readInt(base + P_TROOPS_LOST) or 0,
       readInt(base + P_TROOPS_KILLED) or 0,
-      readInt(base + P_LAST_TAX) or 0
+      readInt(base + P_LAST_TAX) or 0,
+      readInt(base + P_PENDING_START_GOLD) or 0
     )
     local gb = base + GOODS
     n = n + 1; buf[n] = sfmt(
