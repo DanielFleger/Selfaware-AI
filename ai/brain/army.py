@@ -33,8 +33,6 @@ WHOM SHE RECRUITS (needs), the most urgent first:
               where only a moat keeps them from him, when these are there, the slaves who open his castle for them (sappers.py)
   escort      archers who go along when her assassins tear houses down, beyond the guard: as many as would have brought their
               price already (escort.py, Missed). Before the assassins when a piece of gold brings more in them
-  keep_guard  archers at her keep: last, for no reckoning says what they bring. Until 27.12.2026 they came first - the
-              first two peasants she could spare in probe 21, before every assassin
 A need that is open takes the peasants at her fire before a new workplace does (her starter, run.py): in team probe 14
 her workplaces took every peasant, and Daniel's ally stood without one swordsman until tick 7028 with 2764 gold.
 
@@ -122,7 +120,6 @@ LORD_KEEPS = 0.5  # source: Daniel 30.12.2026, asked in the session - so much of
 # had less than 330 gold in two of three half thousands of ticks (DD-Berichte/SAI/belege/2026-12-26_raubzug/nachmittag_gold_all.txt,
 # probes 30 and 31), and place 3 of probe 31, with 3 wood after a raid, gave no building order for 2000 ticks
 GOLD_RESERVE = 0  # source: own choice SAI 27.12.2026 - Daniel's to decide
-GUARD_SIZE = 8  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide
 WAVE = 5  # source: altbestand 2, the older controller recruited in waves of at most 5
 SPARE = 20  # source: own choice SAI 26.12.2026 - Daniel's to decide: slaves are recruited
 # only while so many peasants stand at her fire whom no work waits for. The fire holds 24, then nobody new comes any more:
@@ -221,7 +218,6 @@ RANK = (
 
 
 PURPOSES = (
-    "keep_guard",  # archers who guard her keep and her lord
     "lord_guard",  # swordsmen beside her lord, against assassins nobody sees coming
     "strike",  # assassins who go at an enemy's lord or tear his castle down, and slaves who open it for them
     "escort",  # archers who go along with her assassins, beyond the guard (escort.py)
@@ -437,8 +433,6 @@ def needs(s):
             need("strike", SLAVE, men, men - ready, enemy, what="moat")
     if more and not shooters[2]:
         along()
-    if archers < GUARD_SIZE:
-        need("keep_guard", ARAB_ARCHER, GUARD_SIZE, GUARD_SIZE - archers)
     return found
 
 

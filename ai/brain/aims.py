@@ -341,6 +341,14 @@ def holds_up(s, more):
     return max(0, taken) * (means.get("arrivals") or 0) * means.get("jobs", 0.0)
 
 
+def work_lost(s, more, ticks):
+    """The gold it costs her that so many more peasants of hers never go to work, over so many ticks: what each of those an open
+    workplace waits for would have brought there. Who sits at her fire with nothing to do costs nothing."""
+    means = s.get("means") or {}
+    taken = max(0, min(more, more - means.get("idle", 0), means.get("open", 0)))
+    return taken * means.get("jobs", 0.0) / means["open"] * ticks if taken else 0.0
+
+
 def back(s):
     """Within how many ticks the gold of a man has to come back: PAYS_BACK - or, while her fighters hold back gold that her castle
     has a use for, as fast as it would come back there (means, "back")."""
@@ -468,6 +476,7 @@ class Aims:
         # enemy -> [(how many men, the ticks from her keep until it is over, how likely he falls, how many of them that costs)] of
         # the storms at his lord she has reckoned last: what it takes to begin anew (strike.Strikes._anew)
         self.tried = {}
+        self.offered = []  # all of them, of every number of men
         self.looked_at = []  # the best of each kind at each enemy when she chose last, the best one first (choose)
         self.under_way = []  # and what those who were out already did to a lord then: how likely he falls to them (Aim)
 
@@ -1007,6 +1016,7 @@ class Aims:
         for aim in (aim for aims in found.values() for aim in aims):
             if aim.rate > getattr(kinds.get((aim.enemy, aim.what)), "rate", 0.0):
                 kinds[aim.enemy, aim.what] = aim
+        self.offered = [aim for aims in found.values() for aim in aims]
         self.looked_at = sorted(kinds.values(), key=lambda aim: -aim.rate)
         best, now_best = (0.0, None, None), 0.0
         for enemy, aims in found.items():

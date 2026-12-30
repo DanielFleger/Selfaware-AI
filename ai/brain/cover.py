@@ -808,20 +808,24 @@ class Scene:
     def out(self, start, price, waits=True):
         """The way out of their sight on which her men lose least, as tiles; only the start when they are out of it. Where hardly farther
         off (ROUND_IT) house, wall or hill stand between them and every shooter, it leads there (covered), else until every shooter
-        is FAR_OFF. Until 30.12.2026 it ended on the first tile out of sight: five men stood 28 tiles from his crossbowmen, one of
+        is FAR_OFF. Whoever is to wait goes that far in any case, and stands behind something nearer only when he does not get there:
+        two who waited so 25 tiles from Nizar's archers had to leave again, were hit at 32 to 38 tiles and fell (match
+        20261230T154958Z, tick 5,429). Until 30.12.2026 it ended on the first tile out of sight: five men stood 28 tiles from his crossbowmen, one of
         these came nearer, and they went back two or three tiles at a time under fire (match 20261230T142528Z, tick 3,867).
         `waits`: whether somebody is to wait there; else it ends out of sight, for what it costs to get away."""
         start = self.map.footing(tuple(start), start, ASSASSIN)
         first, link, harm, gates = ways.cell(start), self.map.link, self._harm, self.gates
         costs, before, line = {first: 0.0}, {first: None}, [(0.0, first)]
-        unseen, far, near, most = None, None, math.inf, math.inf
+        unseen, far, behind, near, most = None, None, None, math.inf, math.inf
         while line:
             cost, cell = heappop(line)
             if cost > most or (far is not None and cost > near):
                 break
             if not self.level[cell]:
                 if not self.who[cell] and cost <= near:
-                    return way_to(cell, before)
+                    if not waits or self._far_off(cell):
+                        return way_to(cell, before)
+                    behind = cell if behind is None else behind
                 if unseen is None:
                     unseen, near = cell, cost + ROUND_IT * PACE * price
                     most = cost + FAR_OFF * PACE * price if waits else near
@@ -835,8 +839,13 @@ class Scene:
                 if new < costs.get(there, math.inf):
                     costs[there], before[there] = new, cell
                     heappush(line, (new, there))
-        end = unseen if far is None else far
+        end = next((cell for cell in (far, behind, unseen) if cell is not None), None)
         return [start] if end is None else way_to(end, before)
+
+    def safe(self, tile):
+        """Whether her men can wait there for the others: every shooter has something before him (covered), or every shooter is FAR_OFF.
+        Who fights hand to hand and sees them is no reason to go back: the last tile of a way keeps clear of those (aims.py)."""
+        return self.covered(tile) or self._far_off(ways.cell(tile))
 
     def _far_off(self, cell):
         """Whether no shooter is nearer than FAR_OFF tiles."""

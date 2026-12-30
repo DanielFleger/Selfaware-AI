@@ -152,6 +152,7 @@ EVENTS = (
     "ring_begun",  # the ring around her castle (ai/brain/mason.py): she orders the first of it. "gate": its tile, the direction it
     # leads out, 1 when it has a bridge; "line" tiles of wall and "moat" tiles to dig. "worth": what it saves her, "gold": what of
     # that is left when it is paid, by her reckoning; "small": 1 for the ring around her keep alone
+    "peasant_for",  # what the next peasant is for from now on: "aim", none when it is work, and, for each use, the gold for a tick ("weighs", strike.py)
     "ring_waits",  # she has a plan for a ring and does not begin it: "worth": the gold it would save her if it stood at once, "men":
     # how many could dig it, "small": as above
     "ring_closed",  # nobody gets in any more: it holds an army up for "ticks", and "climbs" is 1 while assassins still get over it
@@ -214,7 +215,6 @@ MODES = (
 # what her assassins go at (ai/brain/aims.py), and the slaves who go with them: the moat that shuts his castle
 AIMS = ("lord", "houses", "moat")
 PURPOSES = (  # what a recruit, a building or an order for her castle is for (Daniel 24.12.2026: nothing without one)
-    "keep_guard",  # recruits: archers who guard her keep and her lord (ai/brain/army.py PURPOSES)
     "defence",  # recruits: melee units, as many fighters as her strongest enemy "against" has
     "lord_guard",  # recruits: swordsmen beside her lord, so that the assassins the place "against" can have are too few
     "escort",  # recruits: archers who go along with her assassins and shoot his down (ai/brain/escort.py)
@@ -309,7 +309,8 @@ WORDS = frozenset(
     wheat bread fruit ale flour bows spears crossbows months_left short before
     stockpile granary quarter fields lost goals ticks sent lit spread fall believed gather razed blocks armoury
     huts seconds questions waited fighters parts lists books ground recruits workshops defences market
-    aim choices chance luck health gate line moat climbs lane runs now later wave hunt elsewhere comes men does small""".split()
+    aim choices chance luck health gate line moat climbs lane runs now later wave hunt elsewhere comes men does small
+    weighs work houses lord""".split()
 )
 TEXTS = frozenset(
     """kind language match time_utc written_by commit instance folder name version map wanted answer result
@@ -317,7 +318,7 @@ TEXTS = frozenset(
 )  # the only fields that may hold text; every other field holds numbers, lists or further fields
 FIELDS = {  # what a line of each kind may carry beside its kind
     "header": "format language match time_utc written_by commit game map seed seat tick places".split(),
-    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall believed gather razed blocks armoury huts places seconds questions waited fighters parts aim chance choices luck health gate line moat climbs times lane now later wave hunt elsewhere comes men does small".split(),
+    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall believed gather razed blocks armoury huts places seconds questions waited fighters parts aim chance choices luck health gate line moat climbs times lane now later wave hunt elsewhere comes men does small weighs".split(),
     "decision": "tick wanted purpose because around place answer".split(),
     "outcome": "tick order_tick wanted place unit_type number ware result".split(),
     "order": "tick verb mode purpose units around to target building unit_type number level ware because answer aim runs".split(),

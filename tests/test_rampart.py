@@ -18,6 +18,8 @@ HOUSE = (*land.spot(28, 25), 4)
 SENDS = {"wall": 25, "moat": 21}  # the numbers of the game's commands
 TICK = 5000
 
+ARCHERS_HOME = 8  # source: own choice SAI 24.12.2026 - her archers at her keep in these castles
+
 
 class Ground:
     """Stands in for the map of ways her places share (ai/brain/roads.py). What she orders comes about when the test says so."""
@@ -42,7 +44,7 @@ def picture(**more):
     """What her starter knows of her castle at this view, as far as the ring asks for it."""
     s = {
         "blind": False,
-        "means": {"income": 1.0, "idle": 0, "fire": 0},
+        "means": {"income": 1.0, "idle": 0, "fire": 16},
         "enemies": [1],
         "allies": [],
     }
@@ -641,22 +643,23 @@ def test_her_slaves_hear_where_to_dig_and_it_goes_into_the_record(play):
 
 
 @pytest.mark.parametrize(
-    "fire, come",
-    [(0, run.COMERS), (3, run.COMERS + 3), (army.SPARE + 4, run.COMERS + army.SPARE + 4)],
+    "fire",
+    [0, 3, army.SPARE + 4],
 )
-def test_everybody_at_her_fire_and_whom_a_month_brings_can_dig(fire, come, play, monkeypatch):
+def test_everybody_at_her_fire_can_dig_and_nobody_who_has_yet_to_come(fire, play, monkeypatch):
+    """Those who come later are asked when they are there: in her opening they would all have dug (the checker of 30.12.2026)."""
     p, asked = play.player, []
     choose = p.mason.choose
     monkeypatch.setattr(p.mason, "choose", lambda *told: asked.append(told[6]) or choose(*told))
     play.begun(means={"income": 1.0, "idle": 0, "fire": fire}, **crew(3))
-    assert asked == [come]
-    assert p.ring_work.men > 3
+    assert asked == [fire]
+    assert p.ring_work.men == 3 if not fire else p.ring_work.men > 3
 
 
 def test_people_whose_work_brings_more_than_the_ring_do_not_dig(play):
     p = play.player
-    # each who digs keeps all her workplaces waiting for as long as it takes until the next one comes
-    dear = {"income": 1.0, "idle": 0, "fire": 9, "arrivals": 50, "jobs": 10.0}
+    # who digs is missing at a workplace that waits for him, and never comes back to it
+    dear = {"income": 1.0, "idle": 0, "fire": 9, "open": 9, "jobs": 10.0}
     play.begun(means=dear, **crew(3))
     assert p.ring_work.men == 3
 
@@ -674,7 +677,7 @@ def test_she_raises_the_slaves_the_moat_is_worth():
     p, said, _notes, bridge, world, _locked = stand_in.seated()
     p.ring_work = mason.Work([], {STONE: 0, WOOD: 0}, {STONE: 0, WOOD: 0}, 9, 90.0)
     p.ring_tick = 3
-    guard = stand_in.archers(army.GUARD_SIZE)
+    guard = stand_in.archers(ARCHERS_HOME)
     more = {"gold": 1000, "buildings": dict(stand_in.AFTER_OPENING), "workers": stand_in.STAFF}
     p.step(stand_in.scene(3, world, guard, peasants=army.WAVE, **more))
     (need,) = [need for need in p.open_needs if need["purpose"] == "moat"]
@@ -710,20 +713,14 @@ def test_what_her_castle_has_to_fear_is_the_price_of_the_men_she_lacks(monkeypat
         0.0,
         0.0,
     )
-    # the ring around her keep alone keeps off who comes for her lord, assassins and armies - he falls only once -, but nobody
-    # from her houses; and of the gold for men only what she has can lie ready
-    told = []
-    monkeypatch.setattr(army.guard, "at_risk", lambda _picture: 700.0)
-    monkeypatch.setattr(
-        army,
-        "spared_by_ring",
-        lambda s, wall, moat: told.append((s["coming"], wall, moat)) or 500.0,
-    )
+    # The ring around her keep alone keeps off who comes for her lord, and with him all she has is lost: it is at stake as long as
+    # an enemy stands, whatever he has today - a Nizar with 29 archers made it worth nothing at 15 looks (match 20261230T154958Z).
+    # Of the gold for men only what she has can lie ready
     guard = 2 * price[army.ARAB_SWORDSMAN]
     rich = dict(seen, stake=1000, means={"income": 1.5, "idle": 0, "gold": 9999})
     chest = 3 * price[army.ARAB_SWORDSMAN]
-    assert p.threat(rich, True) == (chest, guard, 4000.0, 1.5, 0.0, 0.0, 850.0)
-    assert told == [({75: 1}, mason.HOLDS["wall"], mason.HOLDS["moat"])]
+    assert p.threat(rich, True) == (chest, guard, 4000.0, 1.5, 0.0, 0.0, 1000)
+    assert p.threat(dict(rich, enemies=[3]), True).lord == 0, "he has no keep any more"
     rich["means"]["gold"] = 30
     assert p.threat(rich, True).walkers == 30
     both = dict(seen, enemies=[1, 4], keeps={**seen["keeps"], 4: (1, 1)})

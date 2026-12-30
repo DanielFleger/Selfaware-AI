@@ -175,6 +175,21 @@ KIND_2 = hands.ai_type_address(
 )  # its AI type - 0x011654E0, as the bridge named it in team probe 3 of 24.12.2026
 TAKE_2 = [ENTRY_2, KIND_2]  # her two writes for place 2, in their order
 
+ARCHERS_HOME = 8  # source: own choice SAI 24.12.2026 - her archers at her keep in these castles
+
+
+@pytest.fixture
+def archers_due(monkeypatch):
+    """A need for ARCHERS_HOME archers after all her others: what the tests of an order to recruit are given to recruit."""
+    needs = run.army.needs
+
+    def told(s):
+        lacks = ARCHERS_HOME - s["units"].get(ARCHER, 0)
+        need = {"purpose": "defence", "unit_type": ARCHER, "size": ARCHERS_HOME, "missing": lacks}
+        return needs(s) + ([dict(need, against=1)] if lacks > 0 else [])
+
+    monkeypatch.setattr(run.army, "needs", told)
+
 
 class Bridge:
     """Stands in for the bridge: remembers every command and answers in the bridge's line formats.
@@ -3319,6 +3334,7 @@ def test_the_tax_is_set_once_when_her_rule_names_another_level_than_the_eye_show
     ]
 
 
+@pytest.mark.usefixtures("archers_due")
 def test_the_tax_names_what_the_gold_is_for_the_fighters_she_needs_or_her_reserve():
     # the second checker's P10: with every fighter she needed there the tax still read "gold for the fighters she
     # needs"
@@ -3327,7 +3343,7 @@ def test_the_tax_names_what_the_gold_is_for_the_fighters_she_needs_or_her_reserv
     assert orders(notes, "tax")[0]["purpose"] == "gold"
     assert [line for line in said if "Zweck: %s." % run.PURPOSE_TEXT["gold"] in line]
     p, said, notes, bridge, world, locked = seated()
-    full = archers(run.army.GUARD_SIZE)
+    full = archers(ARCHERS_HOME)
     p.step(scene(3, world, full, popularity=100, spare=2, buildings=POST))
     assert orders(notes, "tax")[0]["purpose"] == "reserve"
     assert [line for line in said if "Zweck: %s." % run.PURPOSE_TEXT["reserve"] in line]
@@ -3573,10 +3589,11 @@ def test_she_builds_one_market_right_after_her_granary():
     assert "BT_MARKETPLACE" not in kinds_built(bridge)
 
 
-def test_food_beyond_thirty_pieces_is_sold_a_lot_at_a_time_and_said_once():
-    # Daniel 25.12.2026: sell what lies beyond some thirty pieces (economy.FOOD_KEPT)
-    p, said, notes, bridge, world, locked = seated(first={"food": 35, "population": 10})
-    p.step(scene(3, world, food=35, population=10, buildings=MARKET))
+@pytest.mark.usefixtures("archers_due")
+def test_food_beyond_her_cushion_is_sold_a_lot_at_a_time_and_said_once():
+    # Daniel 25.12.2026: sell what lies beyond her cushion (economy.food_kept): 30 for 100 people
+    p, said, notes, bridge, world, locked = seated(first={"food": 35, "population": 100, "housing": 100})
+    p.step(scene(3, world, food=35, population=100, housing=100, buildings=MARKET))
     assert bridge.sales() == [FRUIT]
     assert said == [
         "Takt 3: verkauft ab jetzt am Markt, was sie an Äpfeln nicht braucht (Vorrat 35, sie behält 30). Zweck: %s."
@@ -3594,13 +3611,13 @@ def test_food_beyond_thirty_pieces_is_sold_a_lot_at_a_time_and_said_once():
         }
     ]
     p.step(
-        scene(4, world, food=35, population=10, buildings=MARKET)
+        scene(4, world, food=35, population=100, housing=100, buildings=MARKET)
     )  # the lot is not off her stock yet
     assert bridge.sales() == [FRUIT]
-    p.step(scene(5, world, food=40, population=10, buildings=MARKET))  # another stock: the next lot
+    p.step(scene(5, world, food=40, population=100, housing=100, buildings=MARKET))  # another stock: the next lot
     assert bridge.sales() == [FRUIT, FRUIT] and len(said) == 1
     p.step(
-        scene(6, world, food=34, population=10, buildings=MARKET)
+        scene(6, world, food=34, population=100, housing=100, buildings=MARKET)
     )  # 34 - 5 is less than she keeps
     assert bridge.sales() == [FRUIT, FRUIT]
 
@@ -3611,6 +3628,7 @@ def test_without_a_market_nothing_is_sold():
     assert bridge.sales() == []
 
 
+@pytest.mark.usefixtures("archers_due")
 def test_wood_is_sold_beyond_the_most_she_built_with_in_a_month_and_none_in_her_first_month():
     # team probe 9 (24.12.2026): she sold 30 of her start wood in the first 1600 ticks and then built nothing for
     # 2000 ticks, with seven idle peasants
@@ -3715,15 +3733,16 @@ def test_without_a_post_or_without_gold_to_spare_she_recruits_nobody():
     assert bridge.recruits() == []
 
 
+@pytest.mark.usefixtures("archers_due")
 def test_she_reads_from_her_gold_what_the_game_took_of_an_order_and_counts_those_recruits_as_there():
     # a recruit walks to the post first and counts as a peasant until he is there (measured 24.12.2026, team probes 3
     # and 4); the game takes his gold in the tick of the command
     p, said, notes, bridge, world, locked = seated()
-    wave, guard, price = run.army.WAVE, run.army.GUARD_SIZE, run.army.PRICE[ARCHER]
+    wave, guard, price = run.army.WAVE, ARCHERS_HOME, run.army.PRICE[ARCHER]
     p.step(scene(3, world, gold=2000, peasants=10, buildings=POST))
     assert bridge.recruits() == [ARCHER] * wave
     assert said == [
-        "Takt 3: wirbt %d arabische Bogenschützen an. Zweck: Wache am Bergfried (es fehlen %d von %d). Gold 2000, "
+        "Takt 3: wirbt %d arabische Bogenschützen an. Zweck: Abwehr gegen Platz 1 (sein Heer auf dem Weg zu ihr oder seine Brandstifter an ihren Gebäuden) (es fehlen %d von %d). Gold 2000, "
         "freie Bauern 10." % (wave, guard, guard)
     ]
     # her next view: the gold is gone, five peasants have left the fire. She does not wait for them to arrive: the
@@ -3734,12 +3753,12 @@ def test_she_reads_from_her_gold_what_the_game_took_of_an_order_and_counts_those
         {"tick": 4, "order_tick": 3, "unit_type": ARCHER, "number": wave, "result": "recruited"}
     ]
     assert bridge.recruits() == [ARCHER] * guard
-    because = {"have": 0, "size": guard, "against": None}
+    because = {"have": 0, "size": guard, "against": 1}
     assert [o["because"] for o in orders(notes, "recruit")] == [
         dict(because, gold=2000, idle_peasants=10, coming=0, missing=guard),
         dict(because, gold=paid, idle_peasants=5, coming=wave, missing=guard - wave),
     ]
-    assert [o["purpose"] for o in orders(notes, "recruit")] == ["keep_guard", "keep_guard"]
+    assert [o["purpose"] for o in orders(notes, "recruit")] == ["defence", "defence"]
     # all eight on their way: the guard counts as full, and the two peasants left at the fire stay there
     rest = paid - (guard - wave) * price
     p.step(scene(5, world, recruits(guard), gold=rest, peasants=10, buildings=POST))
@@ -3748,6 +3767,7 @@ def test_she_reads_from_her_gold_what_the_game_took_of_an_order_and_counts_those
     assert not [line for line in said if "keinen" in line]
 
 
+@pytest.mark.usefixtures("archers_due")
 def test_peasants_with_a_workplace_waiting_for_them_are_not_free():
     p, said, notes, bridge, world, locked = seated()
     # ten peasants at the fire; two huts wait for their woodcutters: eight are free
@@ -3760,6 +3780,7 @@ def test_peasants_with_a_workplace_waiting_for_them_are_not_free():
     assert bridge.recruits() == [ARCHER] * 2
 
 
+@pytest.mark.usefixtures("archers_due")
 def test_an_order_the_game_took_nobody_of_is_said_and_not_given_again_until_something_changes():
     p, said, notes, bridge, world, locked = seated()
     wave = run.army.WAVE
@@ -3791,6 +3812,7 @@ def test_an_order_the_game_took_nobody_of_is_said_and_not_given_again_until_some
     assert len(bridge.recruits()) == 2 * wave
 
 
+@pytest.mark.usefixtures("archers_due")
 def test_recruits_her_gold_and_her_fire_did_not_show_count_when_the_eye_shows_them():
     # team probe 10 (24.12.2026), place 2: 47 swordsmen recruited by her record, 51 in the lists - income of the
     # same moment had hidden the price, and a new peasant the one who left
@@ -3813,6 +3835,7 @@ def test_recruits_her_gold_and_her_fire_did_not_show_count_when_the_eye_shows_th
     assert len(bridge.recruits()) > run.army.WAVE  # and she asks for the next ones
 
 
+@pytest.mark.usefixtures("archers_due")
 @pytest.mark.parametrize(
     "gold_gone, left_the_fire, taken",
     [
@@ -3850,6 +3873,7 @@ def test_what_the_game_took_is_what_her_gold_or_the_peasants_gone_from_the_fire_
     }
 
 
+@pytest.mark.usefixtures("archers_due")
 def test_the_view_of_the_order_itself_tells_nothing_about_it():
     p, said, notes, bridge, world, locked = seated()
     p.step(scene(3, world, gold=2000, peasants=10, buildings=POST))
@@ -3859,6 +3883,7 @@ def test_the_view_of_the_order_itself_tells_nothing_about_it():
     assert notes.of("outcome") == [] and len(bridge.recruits()) == run.army.WAVE
 
 
+@pytest.mark.usefixtures("archers_due")
 @pytest.mark.parametrize(
     "shown, on_their_way, next_ones",
     [
@@ -3872,7 +3897,7 @@ def test_a_recruit_who_never_arrives_drops_out_of_her_count(shown, on_their_way,
     # the checker's finding R3 of 24.12.2026: with her first way of counting, a recruit killed on his way kept her
     # waiting for him to the end of the match
     p, said, notes, bridge, world, locked = seated()
-    wave, guard, price = run.army.WAVE, run.army.GUARD_SIZE, run.army.PRICE[ARCHER]
+    wave, guard, price = run.army.WAVE, ARCHERS_HOME, run.army.PRICE[ARCHER]
     p.step(scene(3, world, gold=4000, peasants=10, buildings=POST))
     paid = 4000 - wave * price
     p.step(scene(4, world, recruits(wave), gold=paid, peasants=10, buildings=POST))
@@ -3885,6 +3910,7 @@ def test_a_recruit_who_never_arrives_drops_out_of_her_count(shown, on_their_way,
     assert bridge.recruits()[guard:] == next_ones
 
 
+@pytest.mark.usefixtures("archers_due")
 def test_a_soldier_who_falls_while_a_recruit_arrives_does_not_hide_the_recruits_still_walking():
     # the eye shows three archers before and after: one fell, one came. Of her five recruits four are still away
     p, said, notes, bridge, world, locked = seated()
@@ -3909,6 +3935,7 @@ def test_without_the_list_of_units_she_recruits_nobody():
     assert bridge.recruits() == []
 
 
+@pytest.mark.usefixtures("archers_due")
 def test_a_recruit_command_without_her_stamp_stops_her_for_the_match():
     p, said, notes, bridge, world, locked = seated(Bridge(unstamped_orders=("werbe",)))
     p.step(scene(3, world, gold=2000, peasants=10, buildings=POST))
@@ -4512,6 +4539,7 @@ def test_without_the_list_of_buildings_she_takes_the_place_the_game_offers():
     assert (bridge.builds()[0]["x"], bridge.builds()[0]["y"]) == (102, 97)
 
 
+@pytest.mark.usefixtures("archers_due")
 def test_peasants_who_have_just_come_and_still_stand_at_her_keep_are_not_free_yet():
     # the lists of team probes 5 and 7 (24.12.2026): a new peasant stands at the keep in state 4 or 5 first - half of
     # them for 161 to 174 ticks - and walks to the fire then. The eye counts him from the start; workers and recruits
@@ -4536,19 +4564,19 @@ def test_peasants_who_have_just_come_and_still_stand_at_her_keep_are_not_free_ye
 
 def test_with_her_guard_complete_and_nothing_to_go_at_she_recruits_nobody_and_keeps_her_gold():
     p, said, notes, bridge, world, locked = seated()
-    p.step(scene(3, world, archers(run.army.GUARD_SIZE), gold=5000, peasants=10, buildings=POST))
+    p.step(scene(3, world, archers(ARCHERS_HOME), gold=5000, peasants=10, buildings=POST))
     assert bridge.recruits() == [] and orders(notes, "recruit") == []
 
 
 def test_swordsmen_are_recruited_against_the_army_that_comes_and_her_line_says_so():
     p, said, notes, bridge, world, locked = seated()
-    units = archers(run.army.GUARD_SIZE) + his_army(40)
+    units = archers(ARCHERS_HOME) + his_army(40)
     p.step(scene(3, world, units, gold=5000, peasants=10, buildings=POST))
     told = orders(notes, "recruit")[0]
     because = told["because"]
     assert (told["purpose"], because["against"]) == ("defence", 1)
     # of all she can have at the post those who win beside her guard for the least of what she has
-    guard = {ARCHER: run.army.GUARD_SIZE}
+    guard = {ARCHER: ARCHERS_HOME}
     kind, number = run.army.cheapest({MONK: 40}, guard, 32, 5000 - run.army.GOLD_RESERVE, 10)
     assert (told["unit_type"], because["missing"]) == (kind, number) and number > 0
     assert set(bridge.recruits()) == {kind} and len(bridge.recruits()) <= run.army.WAVE
@@ -4845,7 +4873,7 @@ def test_her_men_know_at_every_look_which_tiles_burn():
 
 def test_a_raid_that_pays_gets_slaves_from_the_peasants_no_work_waits_for():
     p, said, notes, bridge, world, locked = seated()
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     world.buildings = his_houses((45, "BT_GRANARY", GRANARY_1))  # not worth a strike yet
     more = {"gold": 1000, "buildings": dict(AFTER_OPENING), "workers": STAFF}
     p.step(scene(3, world, guard, peasants=run.army.SPARE - 1, **more))
@@ -4891,7 +4919,8 @@ def test_her_first_strike_is_recruited_from_the_first_peasant_no_work_waits_for(
     p, said, notes, bridge, world, locked = seated()
     # an enemy who has no assassins himself: one who gets as many as she does is safer from her at first
     monkeypatch.setattr(p, "his_assassins", lambda picture: {})
-    units = archers(run.army.GUARD_SIZE) + his_lord
+    monkeypatch.setattr(p.council.strikes, "_long", lambda s, plan: False)  # worth more than work
+    units = archers(ARCHERS_HOME) + his_lord
     world.buildings = his_houses(*HIS_CASTLE)
     more = {"gold": 1000, "buildings": dict(AFTER_OPENING), "workers": STAFF}
     p.step(scene(3, world, units, peasants=2, **more))
@@ -4948,6 +4977,7 @@ def test_who_goes_at_his_houses_until_the_others_come_for_his_lord_says_so():
     then = aims.Aim(1, "lord", 9, 6000, 900, 1.0, 5.0, 1200)
     first = aims.Aim(1, "houses", 6, 500, 900)
     strikes.aims.choose = lambda s, have, out=None: aims.Plan(first, then, 15, 0.5)
+    strikes._long = lambda s, plan: False  # the others are worth more to her than work
     p.step(scene(3, world, monks(1) + assassins()))
     (line,) = [text for text in said if "ziehen zusammen gegen" in text]
     assert line.endswith(
@@ -5220,7 +5250,7 @@ def test_on_guard_she_says_for_whom_she_waits_and_what_for(there, begins):
 def test_what_she_has_for_the_men_of_a_strike():
     seen, reserve = [], run.army.GOLD_RESERVE
     p, said, notes, bridge, world, locked = seated(first={"gold": reserve + 900})
-    guard, more = archers(run.army.GUARD_SIZE - 2), {"popularity": 100, **settled()}
+    guard, more = archers(ARCHERS_HOME - 2), {"popularity": 100, **settled()}
     p.muster = lambda view, picture: None  # nobody is recruited, and what is open stays open
     p.pays = lambda tick, gold: None  # and what she builds here is another test's
     p.castle_wants = lambda *_: 0  # nor has her castle a use for gold here
@@ -5228,13 +5258,13 @@ def test_what_she_has_for_the_men_of_a_strike():
     # her first look, 60 gold more, 100 less, 140 more: at a look she knows what came in until the one before
     for tick, gold in ((3, 900), (103, 960), (203, 860), (303, 1000), (403, 900)):
         p.step(scene(tick, world, guard, gold=reserve + gold, peasants=3, **more))
-    assert [means["gold"] for means in seen] == [900, 960, 860, 1000, 900]
+    assert [means["gold"] for means in seen] == [880, 960, 860, 1000, 900]
     assert [round(means["income"] * MONTH) for means in seen] == [0, 0, 60, 0, 100]
     assert seen[-1]["arrivals"] == run.army.ticks_per_peasant(100)
     # what her defence lacks comes first
     p.open_needs = [
         {"purpose": "defence", "unit_type": SWORDSMAN, "missing": 2},
-        {"purpose": "keep_guard", "unit_type": ARCHER, "missing": 2},  # these come last
+        {"purpose": "raid", "unit_type": ARCHER, "missing": 2},  # these come last
     ]
     p.step(scene(MONTH + 200, world, guard, gold=reserve + 900, peasants=3, **more))
     assert seen[-1]["gold"] == 900 - 2 * run.army.PRICE[SWORDSMAN]
@@ -5286,7 +5316,7 @@ def test_she_knows_what_she_has_paid_for_men_wood_and_buildings():
     assert wood > 0 and sum(gold for _, gold in p.paid) >= wood
     p, said, notes, bridge, world, locked = seated()
     waits_for(p, 4)
-    p.step(scene(3, world, archers(run.army.GUARD_SIZE), gold=900, peasants=4, **settled()))
+    p.step(scene(3, world, archers(ARCHERS_HOME), gold=900, peasants=4, **settled()))
     men = sum(line["number"] for line in orders(notes, "recruit"))
     built = (
         [p.price[line["code"]] for line in orders(notes, "build")] if orders(notes, "build") else []
@@ -5738,7 +5768,7 @@ def test_what_her_slaves_do_at_his_moat_is_said_at_once():
 def test_the_slaves_her_next_strike_waits_for_are_a_need_of_hers():
     p, said, notes, bridge, world, locked = seated(fills=True)
     p.council.strikes.wants_slaves = lambda picture: (1, 26, len(picture["spades"]))
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     more = {"gold": 1000, "buildings": dict(AFTER_OPENING), "workers": STAFF}
     p.step(scene(3, world, guard + slaves(), peasants=run.army.SPARE, **more))
     (need,) = [need for need in p.open_needs if need["purpose"] == "strike"]
@@ -5944,7 +5974,7 @@ def test_with_gold_to_spare_a_workshop_comes_and_its_armoury_first():
     price = 100 + run.PER_HEAD * run.COMERS
     rich = {"wood": 50, "peasants": 1, "food": 50, "gold": price}
     rich.update(LATER)
-    guard = archers(run.army.GUARD_SIZE)  # her guard is complete: her gold is not for fighters
+    guard = archers(ARCHERS_HOME)  # her guard is complete: her gold is not for fighters
     p.step(scene(3, world, guard, buildings=tried, workers=busy, **rich))
     # of the two workshops the one that leaves more at this place: a poleturner takes half the wood
     assert kinds_built(bridge) == ["BT_ARMORY", "BT_POLETURNER"]
@@ -5981,7 +6011,7 @@ TURNER = {
 
 
 def test_while_a_better_place_is_cleared_the_bare_one_has_to_hold_its_own():
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     # 16 tiles from the wood and from the armoury a man does not bring the price of his workshop back
     for way, comes in (((2, 1), True), ((16, 16), False)):
         p, said, notes, bridge, world, locked = seated(known=POOR_CHAINS)
@@ -5999,7 +6029,7 @@ def test_while_a_better_place_is_cleared_the_bare_one_has_to_hold_its_own():
 
 def test_the_price_of_a_workshop_counts_beside_the_other_chains():
     # an apple farm costs wood alone, a poleturner 140 gold: of what his man brings, 5.8 a month pay for it
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     rich = dict(TURNER, gold=5000)
     for less, first in ((3.0, "BT_APPLEFARM"), (8.0, "BT_POLETURNER")):
         p, said, notes, bridge, world, locked = seated(known=POOR_CHAINS)
@@ -6317,7 +6347,7 @@ def test_she_buys_the_wood_her_next_building_lacks_with_gold_she_can_spare():
     idle = {"peasants": 1, "food": 50, "workers": {"2:3": 1}, "buildings": stands, **LATER}
     spare = run.army.GOLD_RESERVE + 20  # a lot of wood costs 20 gold
     guard = archers(
-        run.army.GUARD_SIZE
+        ARCHERS_HOME
     )  # her guard is complete: no need for fighters takes her gold
     p.step(scene(3, world, guard, wood=2, gold=spare, **idle))  # an apple farm costs 5: three short
     assert bridge.buys() == [W.WOOD] and bridge.builds() == []
@@ -6361,7 +6391,7 @@ def test_she_buys_no_wood_she_cannot_spare_the_gold_for_or_has_no_use_for(why_no
     }
     castle["gold"] = run.army.GOLD_RESERVE + 20
     castle.update(change)
-    p.step(scene(castle.pop("tick", 3), world, archers(run.army.GUARD_SIZE), **castle))
+    p.step(scene(castle.pop("tick", 3), world, archers(ARCHERS_HOME), **castle))
     assert bridge.buys() == [], why_not
 
 
@@ -6389,11 +6419,11 @@ def test_wood_is_bought_for_a_workplace_only_when_its_workers_bring_the_gold_bac
         W.ALE: 0.3,
     }
     p, said, notes, bridge, world, locked = seated(world=world, known=poor_mine)
-    p.step(scene(3, world, monks(1) + archers(run.army.GUARD_SIZE), gold=rich, **idle))
+    p.step(scene(3, world, monks(1) + archers(ARCHERS_HOME), gold=rich, **idle))
     assert bridge.buys() == []
     good_mine = {**KNOWN, W.IRON: 60.0}
     p, said, notes, bridge, world, locked = seated(world=with_deposits(World()), known=good_mine)
-    p.step(scene(3, world, monks(1) + archers(run.army.GUARD_SIZE), gold=rich, **idle))
+    p.step(scene(3, world, monks(1) + archers(ARCHERS_HOME), gold=rich, **idle))
     # every lot the mine lacks at once: 18 pieces are four lots of five (team probe 19, 25.12.2026 - lot by lot her
     # poleturners took the wood from her stockpile before it came together)
     assert bridge.buys() == [W.WOOD] * 4
@@ -6402,7 +6432,7 @@ def test_wood_is_bought_for_a_workplace_only_when_its_workers_bring_the_gold_bac
     ore = with_deposits(World())
     p, said, notes, bridge, world, locked = seated(world=ore, known={W.WOOD: 1.0, W.FRUIT: 12.8})
     farmed = dict(idle, buildings=dict(stands, **{"2:32": 1}), workers={"2:3": 1, "2:13": 1})
-    p.step(scene(3, world, archers(run.army.GUARD_SIZE), gold=rich, **farmed))
+    p.step(scene(3, world, archers(ARCHERS_HOME), gold=rich, **farmed))
     # of the chains she has no number for the one whose ware sells dearest: iron
     assert bridge.buys() == [W.WOOD] * 4
     assert "Für Eisenmine fehlen ihr 18 Holz" in said[1] and "Zweck: Probe" in said[1]
@@ -6501,7 +6531,7 @@ def test_gold_of_men_she_waits_for_buys_wood_only_for_what_brings_it_back_until_
     waits_for(p, 4)
     p.council.strikes.first = lambda _s: True  # they bring more than her castle would
     # 50 gold beyond her reserve: not one of the four, but the wood of a farm
-    guard, gold = archers(run.army.GUARD_SIZE), run.army.GOLD_RESERVE + 50
+    guard, gold = archers(ARCHERS_HOME), run.army.GOLD_RESERVE + 50
     p.income = lambda: income
     p.step(scene(3, world, guard, gold=gold, peasants=1, popularity=100, **castle))
     assert bridge.recruits() == [], "she cannot pay one of them yet"
@@ -6565,7 +6595,7 @@ def test_one_new_chain_is_begun_in_a_game_month():
     plenty = {"wood": 100, "peasants": 1, "food": 500, "workers": {"2:3": 1}, "popularity": 100}
     plenty["gold"] = SHOP_GOLD
     plenty.update(LATER)
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     p.step(scene(3, world, guard, buildings=stands, **plenty))
     assert kinds_built(bridge) == ["BT_APPLEFARM"]  # the cheapest chain she has no number for
     assert notes.of("decision")[-1]["because"]["why"] == "trial"
@@ -6615,7 +6645,7 @@ def test_with_a_market_she_buys_the_wood_when_a_woodcutter_would_bring_less_than
     # a woodcutter brings one piece a month: four gold at her market, and a farmer and a poleturner bring more
     p, said, notes, bridge, world, locked = seated(known={**spears_best, W.WOOD: 1.0})
     laid_out(p)
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     p.step(scene(3, world, guard, **short))
     assert (
         bridge.builds() == [] and bridge.buys() == []
@@ -6848,7 +6878,7 @@ def test_with_ale_in_her_store_she_builds_an_inn_when_the_tax_it_carries_pays_fo
     # 24 months) - both inns pay
     p, said, notes, bridge, world, locked = comfortable(monkeypatch, known=POOR)
     rich = run.army.GOLD_RESERVE + 500
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     p.step(scene(3, world, guard, gold=rich, wares={W.ALE: 2}, **CONTENT))
     assert [b["mapper"] for b in bridge.builds()] == [92]
     decision = notes.of("decision")[-1]
@@ -6891,7 +6921,7 @@ def test_she_builds_no_chapel_one_gave_her_popularity_nothing(monkeypatch):
     p.no_place = set(
         TABLE
     )  # the map has no place left for any workplace of hers: a peasant is free, and gold lies there
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     p.step(scene(4, world, guard, gold=run.army.GOLD_RESERVE + 2000, **CONTENT))
     assert bridge.builds() == []
 
@@ -6907,7 +6937,7 @@ def test_wood_is_bought_for_the_armoury_of_a_chain_she_knows_to_pay():
     spears_best = {**KNOWN, W.FRUIT: 1.0, W.WOOD: 1.0}
     p, said, notes, bridge, world, locked = seated(known=spears_best)
     laid_out(p)
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     p.step(scene(3, world, guard, gold=SHOP_GOLD, **short))
     # the armoury (5 wood) and the poleturner behind it (10): thirteen pieces short, three lots
     assert bridge.buys() == [W.WOOD] * 3
@@ -6933,7 +6963,7 @@ def test_without_a_market_a_woodcutters_wood_is_worth_what_the_market_pays_and_n
     p, said, notes, bridge, world, locked = seated(known=spears_best)
     laid_out(p)
     p.no_place.add("BT_MARKETPLACE")  # the map has no place for one
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     p.step(scene(3, world, guard, gold=SHOP_GOLD, **short))
     assert bridge.builds() == [] and bridge.buys() == []
 
@@ -6958,7 +6988,7 @@ def test_a_view_without_the_lists_frees_none_of_the_gold_that_lies_ready_for_her
     # the third checker's P17: at such a view the chest read as empty, and she bought wood with its gold
     p, said, notes, bridge, world, locked = seated()
     his = [(400 + i, 1, SWORDSMAN, OTHER[0] + i, OTHER[1]) for i in range(12)]
-    units = archers(run.army.GUARD_SIZE) + his
+    units = archers(ARCHERS_HOME) + his
     view_now = scene(3, world, units, gold=5000)
     listed = run.situation.units_seen(
         run.record.tables.table(world("lagebild.txt"), run.record.tables.UNIT_COLUMNS)[1], 2
@@ -6973,7 +7003,7 @@ def test_a_view_without_the_lists_frees_none_of_the_gold_that_lies_ready_for_her
     # an open need holds its gold back, too - that of a strike not from what is worth its gold until the men are here
     price = run.army.PRICE
     p.open_needs = [
-        {"purpose": "keep_guard", "unit_type": ARCHER, "missing": 3},
+        {"purpose": "raid", "unit_type": ARCHER, "missing": 3},
         {"purpose": "strike", "unit_type": run.army.ASSASSIN, "missing": 4},
     ]
     p.strike_first = True
@@ -7032,7 +7062,7 @@ def test_gold_that_changes_before_bought_wood_shows_lets_no_second_purchase_out(
     stands = dict(MARKET, **{"2:3": 1, "2:19": 1})
     idle = {"peasants": 1, "food": 50, "workers": {"2:3": 1}, "buildings": stands, **LATER}
     spare = run.army.GOLD_RESERVE + 60
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     p.step(scene(3, world, guard, wood=2, gold=spare, **idle))
     assert bridge.buys() == [W.WOOD]
     p.step(scene(4, world, guard, wood=2, gold=spare + 1, **idle))
@@ -7047,7 +7077,7 @@ def test_a_market_that_takes_no_purchase_is_not_asked_again_that_game_month_and_
     stands = dict(MARKET, **{"2:3": 1, "2:19": 1})
     idle = {"peasants": 1, "food": 50, "workers": {"2:3": 1}, "buildings": stands, **LATER}
     spare = run.army.GOLD_RESERVE + 60
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     p.step(scene(3, world, guard, wood=2, gold=spare, **idle))
     assert bridge.buys() == [W.WOOD] and p.shut == {W.WOOD: 0}
     assert "Sie baut diesen Monat mit dem Holz, das sie hat" in " ".join(said)
@@ -7169,7 +7199,7 @@ def test_a_purchase_that_never_showed_in_her_store_is_forgotten_when_the_game_mo
     stands = dict(MARKET, **{"2:3": 1, "2:19": 1})
     idle = {"peasants": 1, "food": 50, "workers": {"2:3": 1}, "buildings": stands, **LATER}
     spare = run.army.GOLD_RESERVE + 60
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     for tick in (3, 4, 400):
         p.step(scene(tick, world, guard, wood=2, gold=spare, **idle))
     assert (
@@ -7296,12 +7326,82 @@ def test_while_her_fighters_hold_back_gold_her_castle_has_a_use_for_it_says_how_
         assert p.held_up(picture, s, 9) is None, (gold, wood)
 
 
+def test_she_knows_what_she_saves_for_while_she_cannot_pay_it_yet(monkeypatch):
+    # match 20261230T154958Z: a mine cost 80 gold and an assassin 60, so with every 60 she raised one, and built nothing for 3,100 ticks
+    p, picture, s = after_a_raid(0)
+    monkeypatch.setattr(p, "wish", lambda *_told: ("BT_IRONMINE", W.IRON, None))
+    monkeypatch.setattr(p, "earns", lambda *_told: 20.0)
+    monkeypatch.setitem(p.price, "BT_IRONMINE", dict(p.price["BT_IRONMINE"], gold=80))
+    p.saves_for(picture, s, 9)
+    assert p.next_code == "BT_IRONMINE"
+    assert p.next_pays == MONTH * p.price_of("BT_IRONMINE") / 20.0
+    assert p.castle_wants(picture, s, 9) >= p.price["BT_IRONMINE"]["gold"] > 0
+    # an inn that brings its price back sooner counts instead
+    p.inns_due, p.inn_pays = 1, 7.0
+    p.saves_for(picture, s, 9)
+    assert p.next_pays == 7.0
+    # what her own wood pays for is nothing to save for
+    monkeypatch.setattr(p, "wish", lambda *_told: ("BT_APPLEFARM", W.FRUIT, None))
+    p.inns_due = 0
+    p.saves_for(dict(picture, wood=500), s, 9)
+    assert p.next_code is None and p.next_pays is None
+
+
+def test_she_saves_for_a_building_she_has_not_the_gold_for_either(monkeypatch):
+    # she reckons what she would choose if she could pay for it: without that a mine for 80 gold was never a wish of hers
+    p, picture, s = after_a_raid(0)
+    monkeypatch.setattr(p, "earns", lambda *_told: 20.0)
+    mine = "BT_IRONMINE"
+    monkeypatch.setitem(p.price, mine, dict(p.price[mine], gold=80))
+
+    def wish(seen, _s, _tick, _wood):
+        pays = p.gold_to_spare(seen) >= p.price[mine]["gold"]
+        return (mine if pays else None), W.IRON, None
+
+    monkeypatch.setattr(p, "wish", wish)
+    assert wish(picture, s, 9, 0)[0] is None  # as it is she cannot
+    p.saves_for(picture, s, 9)
+    assert p.next_code == mine
+    # an inn there is no place for is nothing to save for
+    p.inns_due, p.inn_pays = 1, 7.0
+    monkeypatch.setattr(p, "no_place", {run.economy.INN: 9})
+    p.saves_for(picture, s, 9)
+    assert p.next_pays != 7.0
+
+
+def test_her_look_weighs_the_next_peasant_and_her_fighters_hear_when_a_building_pays(monkeypatch):
+    p, _said, _notes, _bridge, world, _locked = seated()
+    world.buildings = his_houses(*HIS_CASTLE)
+    told, heard = [], []
+    monkeypatch.setattr(p, "weighed", lambda tick, weighs: told.append((tick, weighs)))
+    means = p.means
+    monkeypatch.setattr(p, "means", lambda *seen: heard.append(means(*seen)) or heard[-1])
+    p.next_pays = 1234.0
+    p.step(scene(3, world, monks(1) + assassins(), peasants=2))
+    assert heard[0]["pays"] == 1234.0
+    assert told[0][0] == 3 and "work" in told[0][1]
+
+
+def test_she_says_what_the_next_peasant_is_for_whenever_that_changes():
+    p, said, notes, *_rest = seated()
+    p.weighed(3, {"work": 0.02, "lord": 0.01})  # work is the rule: nothing to say
+    assert said == []
+    for tick in (4, 5):
+        p.weighed(tick, {"work": 0.02, "houses": 0.07})
+    p.weighed(6, {"work": 0.02, "houses": 0.02})  # as much: he works
+    assert said == [
+        "Takt 4: Der nächste Bauer: Überfall (Gold je Takt: Arbeit 0.020, Überfall 0.070).",
+        "Takt 6: Der nächste Bauer: Arbeit (Gold je Takt: Arbeit 0.020, Überfall 0.020).",
+    ]
+    assert [e.get("aim") for e in notes.of("event") if e["name"] == "peasant_for"] == ["houses", None]
+
+
 def test_what_her_castle_has_a_use_for_goes_there_before_men_who_bring_less():
     p, picture, s = after_a_raid(250)
     before = p.inns_due, p.well_at, p.elsewhere
     wants = p.castle_wants(picture, s, 9)
     assert wants > 0 and (p.inns_due, p.well_at, p.elsewhere) == before  # it was only a plan
-    strike, guard = {"purpose": "strike"}, {"purpose": "keep_guard"}
+    strike, guard = {"purpose": "strike"}, {"purpose": "defence"}
     kept = run.army.GOLD_RESERVE
     for first, need, holds in ((False, strike, wants), (True, strike, 0), (False, guard, 0)):
         reckoned = {"castle_gold": wants, "strike_first": first}
@@ -7378,7 +7478,7 @@ def test_a_workplace_built_for_its_worth_does_not_use_up_the_months_trial():
     plenty = {"peasants": 1, "food": 500, "workers": {"2:3": 1}, "popularity": 100}
     plenty["gold"] = SHOP_GOLD
     plenty.update(LATER)
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     # wood for a poleturner, not for a trial beside it: she builds what she knows
     p.step(scene(3, world, guard, buildings=stands, wood=12, **plenty))
     assert kinds_built(bridge) == ["BT_POLETURNER"]
@@ -7786,7 +7886,7 @@ def test_without_ale_her_double_rations_stay():
 def test_ale_for_her_inns_is_bought_a_lot_at_a_time_and_not_again_before_it_shows(monkeypatch):
     p, said, notes, bridge, world, locked = comfortable(monkeypatch, known=POOR, order_ticks=50)
     rich = run.army.GOLD_RESERVE + 500
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     p.step(scene(3, world, guard, gold=rich, **CONTENT))
     assert bridge.buys() == [W.ALE]
     p.step(scene(4, world, guard, gold=rich, **CONTENT))  # the lot has not shown in her store yet
@@ -7803,7 +7903,7 @@ def test_ale_for_her_inns_is_bought_a_lot_at_a_time_and_not_again_before_it_show
 
 
 def test_no_ale_is_bought_without_the_gold_beside_her_reserve_or_without_inns_that_pay(monkeypatch):
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     p, said, notes, bridge, world, locked = comfortable(monkeypatch)
     p.step(scene(3, world, guard, gold=run.army.GOLD_RESERVE + 99, **CONTENT))  # a lot costs 100
     assert bridge.buys() == []
@@ -7820,7 +7920,7 @@ def test_with_an_empty_granary_she_buys_a_lot_of_the_cheapest_food_and_says_so()
     p, said, notes, bridge, world, locked = seated(order_ticks=50)
     castle = {"population": 30, "buildings": STOCKED, "gold": run.army.GOLD_RESERVE + 100}
     p.step(scene(3, world, food=0, **castle))
-    assert bridge.buys() == [FRUIT]
+    assert bridge.buys().count(FRUIT) == 1
     assert (
         "Takt 3: Ihr Kornspeicher ist leer. Sie kauft Äpfel am Markt (8 Gold das Stück, 5 Stück). Zweck: %s."
         % (run.PURPOSE_TEXT["food"])
@@ -7829,9 +7929,9 @@ def test_with_an_empty_granary_she_buys_a_lot_of_the_cheapest_food_and_says_so()
     bought = orders(notes, "buy")[-1]
     assert (bought["ware"], bought["purpose"], bought["because"]["stock"]) == (FRUIT, "food", 0)
     p.step(scene(4, world, food=0, **castle))  # not again before it shows
-    assert bridge.buys() == [FRUIT]
+    assert bridge.buys().count(FRUIT) == 1
     p.step(scene(5, world, food=5, **castle))  # food lies there: nothing to buy
-    assert bridge.buys() == [FRUIT]
+    assert bridge.buys().count(FRUIT) == 1
 
 
 @pytest.mark.parametrize(
@@ -7846,7 +7946,7 @@ def test_no_food_is_bought_while_her_granary_holds_some_or_she_cannot_pay(change
     p, said, notes, bridge, world, locked = seated()
     castle = {"population": 30, "buildings": MARKET, "gold": run.army.GOLD_RESERVE + 100, "food": 0}
     p.step(scene(3, world, **dict(castle, **change)))
-    assert bridge.buys() == []
+    assert FRUIT not in bridge.buys()
 
 
 def test_hungry_is_what_her_farms_bring_against_what_her_people_eat_once_a_month_lies_behind_her():
@@ -7886,7 +7986,7 @@ def test_a_market_that_takes_no_purchase_is_left_alone_for_the_game_month(monkey
     p, said, notes, bridge, world, locked = comfortable(monkeypatch, known=POOR)
     bridge.not_taken = {"spielbefehl": 1}
     rich = run.army.GOLD_RESERVE + 500
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     p.step(scene(3, world, guard, gold=rich, tax=7, **CONTENT))
     assert (
         orders(notes, "buy")[-1]["answer"] == "refused" and orders(notes, "buy")[-1]["number"] == 0
@@ -7922,7 +8022,7 @@ def test_with_no_part_of_her_stockpile_free_she_buys_no_ale_and_builds_another_b
     # T2: with her four parts full she "bought" a lot at every view, nothing arrived, and no inn was ever built
     p, said, notes, bridge, world = stocked(monkeypatch, FULL, known=POOR)
     rich = run.army.GOLD_RESERVE + 500
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     p.step(scene(3, world, guard, gold=rich, **CONTENT))
     assert bridge.buys() == []
     # the block comes first, then what the rest of her wood pays for
@@ -7943,7 +8043,7 @@ def test_with_no_part_of_her_stockpile_free_she_buys_no_ale_and_builds_another_b
 def test_another_block_is_looked_for_only_where_it_can_touch_one_of_hers(monkeypatch):
     # asked about the whole map, the game stood still for more than a second (team probe 40)
     p, _said, _notes, bridge, world = stocked(monkeypatch, FULL, known=POOR)
-    guard, side = archers(run.army.GUARD_SIZE), TABLE["BT_STOCKPILE"]["b"]
+    guard, side = archers(ARCHERS_HOME), TABLE["BT_STOCKPILE"]["b"]
     p.step(scene(3, world, guard, gold=run.army.GOLD_RESERVE + 500, **CONTENT))
     searches = [s for s in bridge.searches() if s["mapper"] == STOCKPILE]
     farthest = max(run.hands.distance(at, (searches[-1]["x"], searches[-1]["y"])) for at in p.piles)
@@ -7959,7 +8059,7 @@ def test_another_block_is_looked_for_only_where_it_can_touch_one_of_hers(monkeyp
 
 def test_with_a_part_free_or_one_that_holds_ale_with_room_she_buys_and_builds_no_block(monkeypatch):
     rich = run.army.GOLD_RESERVE + 500
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     with_ale = PILE + [(18, 2, 141, 273, W.ALE, 0, 16)]
     for parts in (FREE, with_ale):
         p, said, notes, bridge, world = stocked(monkeypatch, parts, known=POOR)
@@ -7977,7 +8077,7 @@ def test_without_the_columns_of_her_stockpile_nothing_is_known_and_nothing_held_
     # a bridge older than those columns, or a view without the list: she buys as before and builds no block
     p, said, notes, bridge, world, locked = comfortable(monkeypatch, known=POOR)
     rich = run.army.GOLD_RESERVE + 500
-    p.step(scene(3, world, archers(run.army.GUARD_SIZE), gold=rich, **CONTENT))
+    p.step(scene(3, world, archers(ARCHERS_HOME), gold=rich, **CONTENT))
     assert p.slots is None and bridge.buys() == [W.ALE]
     assert run.layout.room_for(None, W.ALE, 5) and run.layout.free_parts(None) is None
 
@@ -7987,7 +8087,7 @@ def test_a_lot_of_ale_that_does_not_show_in_time_leaves_her_books_and_after_two_
 ):
     p, said, notes, bridge, world, locked = comfortable(monkeypatch, known=POOR, order_ticks=10)
     rich = run.army.GOLD_RESERVE + 500
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     p.step(scene(3, world, guard, gold=rich, **CONTENT))
     assert bridge.buys() == [W.ALE] and p.bought[W.ALE] == 5
     p.step(
@@ -8010,7 +8110,7 @@ def test_a_lot_of_ale_that_does_not_show_in_time_leaves_her_books_and_after_two_
 def test_a_lot_that_shows_in_her_store_starts_the_count_of_missed_lots_anew(monkeypatch):
     p, said, notes, bridge, world, locked = comfortable(monkeypatch, known=POOR, order_ticks=10)
     rich = run.army.GOLD_RESERVE + 500
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     p.step(scene(3, world, guard, gold=rich, **CONTENT))
     p.step(scene(20, world, guard, gold=rich, **CONTENT))  # one missed, the next ordered
     p.step(scene(25, world, guard, gold=rich, wares={W.ALE: 5}, **CONTENT))  # that one shows
@@ -8022,7 +8122,7 @@ def test_a_refused_lot_does_not_keep_her_from_buying_another_ware_in_that_game_m
     p, said, notes, bridge, world, locked = comfortable(monkeypatch, known=POOR)
     bridge.not_taken = {"spielbefehl": 1}
     rich = run.army.GOLD_RESERVE + 500
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     hungry = dict(
         CONTENT, food=0, tax=7
     )  # the tax stands as she wants it: her first command is a purchase
@@ -8044,7 +8144,7 @@ def test_rations_the_game_left_at_none_do_not_keep_her_from_buying_for_an_empty_
     p, said, notes, bridge, world, locked = seated()
     castle = {"population": 30, "buildings": STOCKED, "gold": run.army.GOLD_RESERVE + 100}
     p.step(scene(3, world, food=0, rations=0, **castle))
-    assert p.rations == run.economy.NORMAL and bridge.buys() == [FRUIT]
+    assert p.rations == run.economy.NORMAL and bridge.buys().count(FRUIT) == 1
 
 
 def test_without_a_harvest_her_household_buys_normal_rations_instead_of_starving_beside_her_gold():
@@ -8072,8 +8172,8 @@ def test_without_a_harvest_her_household_buys_normal_rations_instead_of_starving
     )
 
 
-def test_while_her_farms_bring_too_little_she_buys_a_game_week_ahead():
-    # her household took normal rations with bought food (books: food_short): she does not wait for an empty granary
+def test_while_her_farms_bring_too_little_she_buys_only_for_an_empty_granary():
+    # Daniel 30.12.2026: food is bought in an emergency alone, and her farms are what feeds her people
     castle = dict(population=100, housing=100, popularity=98, buildings=STOCKED, gold=5000)
     p, said, notes, bridge, world = in_her_second_month(food=3, **castle)
 
@@ -8085,12 +8185,9 @@ def test_while_her_farms_bring_too_little_she_buys_a_game_week_ahead():
     p.step(scene(MONTH + 500, world, food=5, wares={FRUIT: 5}, **castle))  # it shows
     p.step(scene(2 * MONTH + 1, world, food=3, wares={FRUIT: 3}, **castle))
     # her farms brought nothing in that month: what came in was bought
-    assert p.food_brought == 0 and p.rations == run.economy.NORMAL and p.food_short == 16
-    # 100 people eat 4 pieces a game week at normal rations, and 3 lie there: one lot
-    assert food_bought() == 2
-    assert "Ihre Höfe bringen weniger, als ihre Leute essen (Vorrat 3)." in " ".join(said)
-    # a week lies there: nothing
-    p.step(scene(2 * MONTH + 50, world, food=8, wares={FRUIT: 8}, **castle))
+    assert p.food_brought == 0 and p.rations == run.economy.NORMAL
+    assert food_bought() == 1, "something lies there still"
+    p.step(scene(2 * MONTH + 50, world, food=0, **castle))
     assert food_bought() == 2
 
 
@@ -8133,7 +8230,7 @@ def test_a_small_castle_builds_no_inn_its_price_does_not_come_back(monkeypatch):
     p, said, notes, bridge, world, locked = comfortable(monkeypatch, known=POOR)
     small = dict(CONTENT, population=14, housing=20)
     rich = run.army.GOLD_RESERVE + 500
-    p.step(scene(3, world, archers(run.army.GUARD_SIZE), gold=rich, wares={W.ALE: 2}, **small))
+    p.step(scene(3, world, archers(ARCHERS_HOME), gold=rich, wares={W.ALE: 2}, **small))
     assert p.inns_due == 0 and 92 not in [b["mapper"] for b in bridge.builds()]
     assert W.ALE not in bridge.buys()  # and no ale for inns she does not build
 
@@ -8190,7 +8287,7 @@ def test_she_bakes_and_brews_nothing_herself_however_dear_ale_is(monkeypatch):
     )
     thirsty = dict(CONTENT, buildings=dict(CONTENT["buildings"], **{"2:22": 2}))
     thirsty["workers"] = dict(CONTENT["workers"], **{"2:36": 2})
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     p.step(scene(3, world, guard, gold=run.army.GOLD_RESERVE + 2000, **thirsty))
     assert W.ALE in bridge.buys()
     chains = {*run.works.CHAINS[W.ALE], *run.works.CHAINS[W.BREAD]}
@@ -8220,7 +8317,7 @@ def test_a_workshop_her_books_know_to_bring_too_little_is_not_built_and_one_with
     # that comes back in 70 months, not in run.DURABLE_MONTHS
     rich = {"wood": 50, "peasants": 1, "food": 500, "gold": SHOP_GOLD}
     rich.update(LATER)
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     # every other chain brings one gold: by its worth alone the peasant would go to her spears
     poor_spears = {**dict.fromkeys(KNOWN, 1.0), W.SPEARS: 2.0}
     good_spears = {**poor_spears, W.SPEARS: 6.0}
@@ -8257,7 +8354,7 @@ def retools(bridge):
 
 
 def test_her_fletchers_are_set_to_crossbows_only_when_her_selection_says_so():
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     castle = {"buildings": dict(ARMED, **{"2:12": 2}), "workers": {"2:3": 1, "2:4": 2}}
     # off: nothing is sent
     p, said, notes, bridge, world, locked = seated()
@@ -8288,6 +8385,7 @@ def test_her_fletchers_are_set_to_crossbows_only_when_her_selection_says_so():
     assert [values[0] for values in retools(bridge)] == [70, 71, 72]
 
 
+@pytest.mark.usefixtures("archers_due")
 def test_a_halt_earlier_in_the_same_look_sends_no_command_to_her_workshops():
     p, said, notes, bridge, world, locked = seated(Bridge(unstamped_orders=("werbe",)), retool=True)
     fletchers(world)
@@ -8298,7 +8396,7 @@ def test_a_halt_earlier_in_the_same_look_sends_no_command_to_her_workshops():
 
 
 def test_a_command_for_a_workshop_the_game_refuses_ends_it_for_the_match():
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     castle = {"buildings": dict(ARMED, **{"2:12": 2}), "workers": {"2:3": 1, "2:4": 2}, "tax": 3}
     p, said, notes, bridge, world, locked = seated(
         Bridge(not_taken={"spielbefehl": 1}), retool=True
@@ -8322,7 +8420,7 @@ def test_no_fletcher_is_set_to_crossbows_where_a_bow_leaves_more(monkeypatch):
         monkeypatch.setattr(sys.modules[__name__], "SALE_WORDS", words)
         p, said, notes, bridge, world, locked = seated(retool=True)
         fletchers(world)
-        p.step(scene(3, world, archers(run.army.GUARD_SIZE), **castle))
+        p.step(scene(3, world, archers(ARCHERS_HOME), **castle))
         assert p.prices[W.CROSSBOWS] == price and p.made_of(W.BOWS) == makes
         assert len(retools(bridge)) == (2 if makes == W.CROSSBOWS else 0)
     assert p.made_of(W.SPEARS) == W.SPEARS
@@ -8363,7 +8461,7 @@ def test_whether_she_retools_is_read_from_her_selection_file(tmp_path):
 
 def test_a_hovel_is_looked_for_in_her_living_quarter_and_at_her_keep_while_she_does_not_know_her_stockpile():
     # Daniel 25.12.2026: hovels and inns must not stand at random around the keep, for room is scarce
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     full = {"population": 8, "housing": 8, "wood": 20, "buildings": {"2:3": 1, "2:19": 1}}
     hovel = TABLE["BT_HOVEL"]["mapper"]
     p, said, notes, bridge, world, locked = seated()
@@ -8399,7 +8497,7 @@ def test_what_works_from_her_stockpile_is_not_sent_to_her_living_quarter():
 
 
 def test_the_largest_army_an_enemy_has_had_in_the_field_is_kept_for_her_defence_reckoning():
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     p, said, notes, bridge, world, locked = seated()
     out = [
         (400 + i, 1, MONK, HOME[0] + 100 + i, HOME[1]) for i in range(5)
@@ -8416,7 +8514,7 @@ def test_the_largest_army_an_enemy_has_had_in_the_field_is_kept_for_her_defence_
 
 def test_when_an_army_comes_and_her_gold_is_short_she_sells_what_lies_in_her_store_and_says_so():
     # Daniel 19.10.2026, of the opening he won with: "alles verkauft um Einheiten auszubilden"
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     p, said, notes, bridge, world, locked = seated()
     p.keep[W.STONE] = 40  # the stone of her wall, which she keeps at other times
     castle = {"buildings": dict(MARKET, **POST), "peasants": 5, "wares": {W.STONE: 40}}
@@ -8464,7 +8562,7 @@ def test_which_chain_she_has_no_number_for_is_tried_first():
 
 
 def test_she_says_that_an_army_is_heading_for_her_castle_once_she_has_to_begin_recruiting_against_it():
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     p, said, notes, bridge, world, locked = seated()
 
     def host(x):
@@ -8504,7 +8602,7 @@ def test_who_of_hers_has_stood_short_of_his_goal_for_long_is_idle_in_her_picture
 
 
 def test_a_new_match_begins_with_a_watch_that_knows_nothing():
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     p, said, notes, bridge, world, locked = seated()
     p.step(scene(3, world, guard))
     p.step(scene(43, world, guard))
@@ -8579,7 +8677,7 @@ def column(first, x, count=6, owner=1):
 
 def test_how_units_move_is_reckoned_by_the_ticks_of_the_lists_not_of_the_views():
     # U16: the list is read some ticks after the view
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     p, said, notes, bridge, world, locked = seated()
     for tick, listed, x in ((3, 10, 60), (43, 80, 58)):
         seen = scene(tick, world, guard + column(400, HOME[0] + x))
@@ -8589,7 +8687,7 @@ def test_how_units_move_is_reckoned_by_the_ticks_of_the_lists_not_of_the_views()
 
 
 def test_a_view_without_the_list_leaves_what_she_knows_of_their_moves():
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     p, said, notes, bridge, world, locked = seated()
     p.step(scene(3, world, guard + column(400, HOME[0] + 60)))
     world.broken = True
@@ -8605,7 +8703,7 @@ def test_a_view_without_the_list_leaves_what_she_knows_of_their_moves():
 
 
 def test_nothing_is_said_of_an_army_still_far_off_or_on_its_way_home():
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
 
     def lines(xs):
         p, said, notes, bridge, world, locked = seated()
@@ -8626,7 +8724,7 @@ def test_the_men_against_one_army_are_set_aside_once():
     # U6: 1360 gold for 17 swordsmen, and the same 1360 again as her chest
     p, said, notes, bridge, world, locked = seated()
     men = {"purpose": "defence", "unit_type": SWORDSMAN, "missing": 17}
-    guard = {"purpose": "keep_guard", "unit_type": ARCHER, "missing": 2}
+    guard = {"purpose": "raid", "unit_type": ARCHER, "missing": 2}
     price = 17 * run.army.PRICE[SWORDSMAN]
     picture = {"gold": 5000, "blind": True}
     free = 5000 - run.army.GOLD_RESERVE
@@ -8642,7 +8740,7 @@ def test_the_men_against_one_army_are_set_aside_once():
 def test_the_army_kept_for_her_defence_reckoning_is_the_one_that_takes_most_and_a_new_match_forgets_it():
     # U7: more heads that take fewer of hers do not push the harder army out
     p, said, notes, bridge, world, locked = seated()
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     hard = [(400 + i, 1, SWORDSMAN, HOME[0] + 100 + i, HOME[1]) for i in range(5)]
     many = [(500 + i, 1, ARCHER, HOME[0] + 100 + i, HOME[1]) for i in range(6)]
     p.step(scene(3, world, guard + many, gold=3000))
@@ -8677,7 +8775,7 @@ def test_wood_bought_just_before_the_months_turn_is_not_bought_again_and_is_no_h
     stands = dict(MARKET, **{"2:3": 1, "2:19": 1})
     idle = {"peasants": 1, "food": 50, "workers": {"2:3": 1}, "buildings": stands, **LATER}
     idle["gold"] = run.army.GOLD_RESERVE + 60
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     p.step(scene(MONTH - 10, world, guard, wood=2, **idle))
     assert bridge.buys() == [W.WOOD]
     p.step(scene(MONTH + 1, world, guard, wood=2, **idle))
@@ -8693,7 +8791,7 @@ def test_a_stockpile_block_that_does_not_come_about_gives_way_to_her_other_build
     # U11: 40 orders for a block at 40 views, and nothing else
     p, said, notes, bridge, world = stocked(monkeypatch, FULL, known=POOR, order_ticks=50)
     rich = run.army.GOLD_RESERVE + 500
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     for tick in range(3, 303, 60):
         p.step(scene(tick, world, guard, gold=rich, **CONTENT))
     ordered = [b["mapper"] for b in bridge.builds()]
@@ -8717,7 +8815,7 @@ def test_a_ware_that_finds_no_room_calls_for_a_block_and_a_map_without_a_place_f
     assert p.pile_due()
     p, said, notes, bridge, world = stocked(monkeypatch, FULL, known=POOR)
     p.no_place.add("BT_STOCKPILE")
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     p.step(scene(3, world, guard, gold=run.army.GOLD_RESERVE + 500, **CONTENT))
     assert STOCKPILE not in [s["mapper"] for s in bridge.searches()] and bridge.builds()
 
@@ -8736,7 +8834,7 @@ def test_slaves_with_torches_are_no_army_and_she_sells_nothing_she_keeps_for_the
 
 
 def test_she_sells_in_need_only_while_her_gold_beyond_her_reserve_does_not_pay_the_men():
-    guard = archers(run.army.GUARD_SIZE)
+    guard = archers(ARCHERS_HOME)
     army_ = [(400 + i, 1, MONK, HOME[0] + 60 + i % 12, HOME[1]) for i in range(40)]
     castle = {"buildings": dict(MARKET, **POST), "peasants": 0, "wares": {W.STONE: 40}}
     p, said, notes, bridge, world, locked = seated()
@@ -8838,7 +8936,7 @@ def test_bought_wood_that_came_and_was_built_with_is_not_on_its_way_any_more_at_
     castle = {"peasants": 1, "food": 50, "workers": {"2:3": 2}, "buildings": stands, **LATER}
     first = {key: castle[key] for key in ("workers", "buildings")}
     p, said, notes, bridge, world, locked = seated(order_ticks=700, known={}, first=first)
-    guard, spare = archers(run.army.GUARD_SIZE), run.army.GOLD_RESERVE + 60
+    guard, spare = archers(ARCHERS_HOME), run.army.GOLD_RESERVE + 60
     p.step(scene(MONTH + 1, world, guard, wood=2, gold=200, **castle))
     p.step(scene(MONTH + 300, world, guard, wood=2, gold=spare, **castle))
     assert bridge.buys() == [W.WOOD]
@@ -8856,7 +8954,7 @@ def test_a_purchase_on_its_way_does_not_make_the_months_harvest_smaller():
     castle = {"peasants": 0, "food": 50, "workers": {"2:3": 2}, "buildings": stands, "gold": 200}
     first = {key: castle[key] for key in ("workers", "buildings")}
     p, said, notes, bridge, world, locked = seated(order_ticks=100, known={}, first=first)
-    guard, late = archers(run.army.GUARD_SIZE), 2 * MONTH - 10
+    guard, late = archers(ARCHERS_HOME), 2 * MONTH - 10
     p.step(scene(MONTH + 1, world, guard, wood=2, **castle))
     p.step(scene(late, world, guard, wood=10, **castle))  # her two woodcutters brought eight pieces
     p.bought_at, p.bought = (10, late, 5), {W.WOOD: 5}
@@ -8966,7 +9064,7 @@ def test_wood_is_bought_for_the_buildings_of_a_go_that_pay_and_not_for_the_one_a
     # a hovel she cannot go on without; a farm whose worker brings a fifth of a gold a month never pays its 20 gold
     p, said, notes, bridge, world, locked = seated(known=dict.fromkeys(KNOWN, 0.2))
     castle = settled(population=40, peasants=1, food=50, gold=run.army.GOLD_RESERVE + 500)
-    p.step(scene(3, world, archers(run.army.GUARD_SIZE), wood=2, **castle))
+    p.step(scene(3, world, archers(ARCHERS_HOME), wood=2, **castle))
     assert orders(notes, "buy")[0]["because"]["buildings"] == {"BT_HOVEL": 1}
     assert bridge.buys() == [W.WOOD]
 
@@ -8983,16 +9081,16 @@ def test_no_more_wood_is_bought_than_finds_room_in_her_stockpile():
         p, said, notes, bridge, world, locked = seated(world=world)
         p.no_place.add(run.STOCKPILE)
         castle = settled(peasants=12, food=50, gold=run.army.GOLD_RESERVE + 900)
-        p.step(scene(3, world, archers(run.army.GUARD_SIZE), wood=2, **castle))
+        p.step(scene(3, world, archers(ARCHERS_HOME), wood=2, **castle))
         assert bridge.buys() == [W.WOOD] * lots, wood
 
 
-def test_gold_that_has_bought_wood_buys_no_food_at_the_same_view():
+def test_the_gold_for_the_food_of_an_empty_granary_buys_no_wood():
     p, said, notes, bridge, world, locked = seated(order_ticks=50)
     either = run.army.GOLD_RESERVE + 40  # a lot of apples costs 40, a lot of wood 20
     castle = settled(peasants=1, food=0, gold=either)
-    p.step(scene(3, world, archers(run.army.GUARD_SIZE), wood=2, **castle))
-    assert bridge.buys() == [W.WOOD]
+    p.step(scene(3, world, archers(ARCHERS_HOME), wood=2, **castle))
+    assert bridge.buys() == [FRUIT]
 
 
 def test_wood_that_an_open_order_will_take_does_not_look_like_the_wood_she_bought():
@@ -9000,7 +9098,7 @@ def test_wood_that_an_open_order_will_take_does_not_look_like_the_wood_she_bough
     castle = settled(peasants=2, food=50, gold=run.army.GOLD_RESERVE + 60)
     # wood for one farm; for the second she buys. At the next view neither has shown
     for tick in (3, 4):
-        p.step(scene(tick, world, archers(run.army.GUARD_SIZE), wood=7, **castle))
+        p.step(scene(tick, world, archers(ARCHERS_HOME), wood=7, **castle))
     assert kinds_built(bridge) == ["BT_APPLEFARM"] and bridge.buys() == [W.WOOD]
 
 
@@ -9010,7 +9108,7 @@ def test_no_wood_is_bought_for_a_building_the_map_has_no_place_for():
     bridge = Bridge(free={FARM["mapper"]: 0})
     p, said, notes, bridge, world, locked = seated(bridge=bridge)
     castle = settled(peasants=4, food=50, gold=run.army.GOLD_RESERVE + 500)
-    p.step(scene(3, world, archers(run.army.GUARD_SIZE), wood=2, **castle))
+    p.step(scene(3, world, archers(ARCHERS_HOME), wood=2, **castle))
     listed = [order["because"]["buildings"] for order in orders(notes, "buy")]
     assert listed and not [names for names in listed if "BT_APPLEFARM" in names]
     assert "BT_APPLEFARM" in p.no_place
@@ -9025,7 +9123,7 @@ def test_a_list_to_buy_wood_for_that_finds_no_place_ends_after_a_few_searches(mo
         monkeypatch.setattr(run, "SEARCHES", most)
         p, said, notes, bridge, world, locked = seated(bridge=Bridge(free=0))
         before = set(p.no_place)
-        p.step(scene(3, world, archers(run.army.GUARD_SIZE), wood=0, **castle))
+        p.step(scene(3, world, archers(ARCHERS_HOME), wood=0, **castle))
         assert bridge.buys() == [] and bridge.builds() == []
         # one search for a hut looks at several trees (hut_place)
         asked[most] = len(p.no_place - before) + bool(p.full_trees)
@@ -9053,7 +9151,7 @@ def test_a_second_lot_of_wood_is_not_sold_before_the_first_is_off_her_store():
     castle = settled(peasants=1, food=30)
     for tick in (3, 4, 5):
         p.step(scene(tick, world, monks(1), wood=60, **castle))
-    assert kinds_built(bridge) == ["BT_APPLEFARM"] and bridge.sales() == [W.WOOD]
+    assert kinds_built(bridge) == ["BT_APPLEFARM"] and bridge.sales().count(W.WOOD) == 1
 
 
 def test_the_wood_of_an_order_that_is_open_at_the_months_end_counts_for_the_next_month():

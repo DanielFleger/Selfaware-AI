@@ -611,6 +611,15 @@ def test_where_there_is_no_cover_they_wait_far_from_every_shooter():
     assert here.out((240, 200), 1) == [(240, 200)]
 
 
+def test_who_waits_goes_far_off_even_when_a_wall_is_nearer():
+    # match 20261230T154958Z: two stood behind something 25 tiles from Nizar's archers, had to leave and were hit on their way
+    wall = {(221, y) for y in range(180, 221)}
+    here = scene(land(rocks=wall), shooters=[MIDDLE])
+    waits, passes = here.out((212, 200), 1), here.out((212, 200), 1, waits=False)
+    assert ways.apart(waits[-1], MIDDLE) == cover.FAR_OFF
+    assert here.hidden(passes[-1]) and len(passes) < len(waits)
+
+
 def test_where_there_is_no_way_so_far_off_they_wait_out_of_sight():
     rocks = {(233, y) for y in range(TOP, TOP + SIDE)}
     rocks |= {(x, y) for x in range(200, 234) for y in (190, 210)} | {

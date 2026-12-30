@@ -16,8 +16,8 @@ tick, no number of houses and no word in a file decides it.
   what it costs       Stone and wood: what she has at the price it sells for, what she lacks at the price the market asks; and
                       the slaves who dig. Those who wait at home for a raid dig for nothing.
 
-  the small ring      With her lord all she has is at stake, whoever comes for him: assassins (guard.at_risk) or an army she could
-                      not pay the men against (army.spared_by_ring). And the ring around everything closes too late: 169 and 362 tiles of moat, against 100 and 101 around her keep alone (Green Haven, tick 1,000,
+  the small ring      With her lord all she has is at stake, whoever comes for him: that counts in full as long as an enemy
+                      stands, whether she has seen his men or not. And the ring around everything closes too late: 169 and 362 tiles of moat, against 100 and 101 around her keep alone (Green Haven, tick 1,000,
                       DD-Berichte/SAI/belege/2026-12-30_kleiner-ring/klein_dicht.txt). So the first ring goes around her keep and the
                       houses that stand in its way, no more. It saves her the guard of her lord, the gold that lies ready
                       against an army, and what is at stake with him, not the houses outside. Wall and moat are one work there.

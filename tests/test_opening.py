@@ -144,8 +144,15 @@ class Castle(stand_in.Bridge):
         self.taken |= {(corner[0] + i, corner[1] + j) for i in range(side) for j in range(side)}
 
     def tear_down(self, number):
-        """What lies in a stockpile is gone with it."""
+        """What lies in a stockpile is gone with it. Another building leaves its ground, and its people go back to the fire."""
         self.torn.append((self.now, number))
+        for building in [b for b in self.standing if b[0] == number]:
+            if not self.stuck:
+                self.standing.remove(building)
+                self.taken -= square((building[2], building[3]), SIDE[building[1]])
+                for man in [man for man in self.people if man[4] == number]:
+                    man[1:] = [PEASANT, stand_in.AT_THE_FIRE, None, None]
+            return
         if not self.stuck and self.pile is not None:
             self.taken -= square(self.pile, PILE_SIDE)
             self.lost, self.wood, self.pile = self.lost + self.wood, 0, None

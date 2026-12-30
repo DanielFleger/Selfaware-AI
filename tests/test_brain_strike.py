@@ -238,6 +238,44 @@ def test_a_lord_who_raises_nobody_any_more_waits_while_her_castle_grows(
 
 
 @pytest.mark.parametrize(
+    ("what", "gain", "jobs", "first"),
+    [
+        ("houses", 0.4, 0.7, True),  # 0.1 for each of the four who are missing, 0.05 for each of the 14 workplaces
+        ("houses", 0.1, 0.7, False),  # normally he works
+        ("lord", 0.4, 0.7, True),
+        ("lord", 0.1, 0.7, False),
+        ("lord", 0.1, 0.0, True),  # nothing to do at home
+    ],
+)
+def test_every_peasant_goes_where_he_brings_most(what, gain, jobs, first, monkeypatch):
+    # the owner's word of 30.12.2026: attack, defence, raid or work, weighed for everybody, and the first ones may well raid
+    monkeypatch.setattr(aims, "presses", lambda *_told: 1.0)
+    strikes, _ = planned(aims.Plan(None, goes_for(what, 12), 12, gain))
+    s = picture(range(101, 109), means={"open": 14, "jobs": jobs, "wants": 0, "idle": 0})
+    assert strikes.first(s) == first
+    weighs = strikes.weighs(s)
+    assert weighs == {"work": round(jobs / 14, 4), what: round(gain / 4, 4)}
+
+
+def test_while_work_brings_more_than_a_storm_those_who_are_there_raid_in_small_parties(monkeypatch):
+    monkeypatch.setattr(aims, "presses", lambda *_told: 1.0)
+    strikes, _ = planned(aims.Plan(None, goes_for("lord", 28), 28, 0.1))
+    few, more = (aims.Aim(HIS, "houses", men, gold, 1000.0) for men, gold in ((2, 300.0), (6, 900.0)))
+    strikes.aims.offered = [few, more, goes_for("lord", 28)]
+    s = picture((101, 102), means=NOBODY_COMES | {"open": 14, "jobs": 0.7, "wants": 0})
+    plan = strikes.plan(s)
+    # four more bring 0.6 gold a tick there, and 0.2 at work
+    assert (plan.now, plan.more, plan.men) == (few, more, 6)
+    assert strikes.offer(s) == (HIS, 6, "houses") and strikes.first(s)
+    s["means"]["jobs"] = 14.0
+    plan = strikes.plan(s)
+    assert (plan.now, plan.more.what) == (few, "lord") and not strikes.first(s)
+    # and nobody walks ahead to a lord for whom it takes that long
+    strikes.aims.offered = []
+    assert strikes._due(s, strikes.plan(s), 2) is None
+
+
+@pytest.mark.parametrize(
     ("missing", "longer", "building", "first"),
     [
         (20, 1, False, True),
@@ -258,6 +296,58 @@ def test_who_is_missing_for_a_storm_comes_first_by_how_long_lords_really_stand(
         means["back"] = strike_aims.PLANS
     s = picture(range(101, 109), foes, houses=[TRAINER], means=means, stake=0)
     assert strikes.first(s) == first
+
+
+def test_the_price_of_a_man_would_come_back_as_fast_as_that_of_her_next_building():
+    works, costs = strike.Strikes._works, strike.assassin.COSTS
+    slow, fast = 4 / aims.YIELDS, 0.25 / aims.YIELDS  # slower and sooner than what she earns with gold as a rule
+    assert works({"means": {"wants": 900, "pays": fast}}) == pytest.approx(costs / fast)
+    assert works({"means": {"wants": 900, "back": fast}}) == pytest.approx(costs / fast)
+    assert works({"means": {"wants": 900, "pays": slow}}) == pytest.approx(costs * aims.YIELDS)
+    assert works({"means": {"wants": 0, "pays": fast}}) == 0  # her castle has no use for the gold
+
+
+@pytest.mark.parametrize("long", [True, False])
+def test_nobody_walks_ahead_or_stays_for_a_lord_whose_men_take_long_to_come(long, monkeypatch):
+    lord, houses = goes_for("lord", 28), goes_for("houses", 2)
+    comes = {"open": 14, "jobs": 0.7, "wants": 0, "gold": 900, "income": 1.0, "fire": 9, "arrivals": 50}
+    s = picture(range(101, 105), means=comes)
+    waits = aims.Plan(None, lord, 28, 0.1)
+    strikes, _ = planned(waits)
+    monkeypatch.setattr(strikes, "_long", lambda *_told: long)
+    assert strikes._due(s, waits, 4) == (None if long else lord)
+    # and those who raid meanwhile do not stay at his castle for them
+    strikes, _ = planned(aims.Plan(houses, lord, 28, 0.1))
+    monkeypatch.setattr(strikes, "_long", lambda *_told: long)
+    monkeypatch.setattr(strikes, "_small", lambda _s, plan: plan)
+    strikes.decide(s)
+    assert strikes.squads and strikes.squads[0].then == (None if long else lord)
+
+
+def test_the_work_a_raid_holds_up_is_not_taken_off_twice():
+    # her aims have taken off already what the four who are missing keep from her open workplaces (Aims.offers, aims.holds_up)
+    means = {"open": 14, "jobs": 0.7, "wants": 0, "idle": 0, "arrivals": 50}
+    raid = goes_for("houses", 12)
+    s = picture(range(101, 109), means=means)
+    held = aims.holds_up(s, 4) / raid.work
+    assert held > 0 and strike.Strikes._charged(s, raid, 4) == pytest.approx(held)
+    works = 4 * strike.Strikes._works(s)
+    for gain, first in ((works - held / 2, True), (works - 2 * held, False)):
+        strikes, _ = planned(aims.Plan(None, raid, 12, gain))
+        assert strikes.first(s) == first
+
+
+def test_they_stay_farther_back_where_a_shooter_could_walk_up_to_them():
+    archer = {500: (ARCHER, (250, 200))}
+    s = picture(ring(3, (190, 200)), archer)
+    scene, way = s["scene"](), along((190, 200), (240, 200))
+    safe = strike.Strikes._safe
+    last = safe(s, scene, way, 25, [101, 102, 103])  # the tile they were to stand on is 35 tiles from him
+    assert last < 25 and scene.safe(way[last]) and not scene.safe(way[last + 1])
+    assert apart(way[last], (250, 200)) >= cover.FAR_OFF
+    # who stands there already stays, and where no tile is safe it is the one they were to stand on
+    assert safe(s, scene, way, 25, []) == 25
+    assert safe(s, scene, way[25:], 5, [101]) == 5
 
 
 def test_when_nobody_is_missing_no_man_comes_before_a_workplace():
@@ -2375,7 +2465,8 @@ def test_once_they_go_in_all_of_them_have_the_order_to_attack_him_whoever_comes_
     near = {
         **near,
         700: (ARCHER, (x + 12, y)),
-    }  # and an archer shoots at those who wait: all of them go
+    }  # and an archer shoots at those who wait, when most of them are there: all of them go
+    men.update(ring(3, gather, first=104))
     orders = strikes.decide(picture(men, foes=near, tick=LATE + 64, **s))
     assert press.runs and set(strikes.goal.values()) == {("lord", HIS_LORD)}
     orders = strikes.decide(picture(men, foes=near, tick=LATE + 96, **s))
@@ -2450,7 +2541,9 @@ def test_who_waits_where_a_lord_has_fallen_walks_only_when_somebody_sees_him():
     assert strike.Strikes._waits_there(s, camp)[2] == tuple("out")
 
 
-def test_when_somebody_shoots_at_one_who_waits_there_all_of_them_go_in():
+def test_who_is_shot_at_where_he_waits_for_a_storm_steps_out_of_it_and_the_others_go_on_waiting():
+    # match 20261230T154958Z: two of 40 were shot at where they waited, all of them went in, 6 stood at the gathering place, and
+    # they came to his lord one after the other over 346 ticks
     men = ring(16, OUT)
     strikes = squad_at_work(men)
     s = dict(enemy_lords={HIS: HIS_LORD})
@@ -2459,8 +2552,26 @@ def test_when_somebody_shoots_at_one_who_waits_there_all_of_them_go_in():
     men.update(ring(4, gather))
     strikes.decide(picture(men, foes=BESIDE_HIM, tick=LATE + 32, **s))
     assert not press.runs, "it is worth it to wait for the others"
+    before = strikes.entry[101][1]
     near = {**BESIDE_HIM, 700: (ARCHER, (gather[0] + 12, gather[1]))}
-    strikes.decide(picture(men, foes=near, tick=LATE + 64, **s))
+    seen = picture(men, foes=near, tick=LATE + 64, **s)
+    orders = strikes.decide(seen)
+    assert not press.runs and seen["scene"]().marks(gather)
+    goes = {nr: tile for units, verb, tile, *_ in orders if verb == "move" for nr in units}
+    assert set(goes) >= {101, 102, 103, 104}
+    assert not seen["scene"]().marks(strikes.path[101][-1]), "where nobody sees him"
+    assert strikes.entry[101][1] > before, "his way in is that much longer now"
+
+
+def test_who_is_shot_at_goes_in_when_most_of_them_are_there():
+    men = ring(16, OUT)
+    strikes = squad_at_work(men)
+    s = dict(enemy_lords={HIS: HIS_LORD})
+    strikes.decide(picture(men, foes=BESIDE_HIM, **s))
+    gather, press = strikes.path[101][-1], strikes.squads[0].storm
+    men.update(ring(15, gather))
+    near = {**BESIDE_HIM, 700: (ARCHER, (gather[0] + 12, gather[1]))}
+    strikes.decide(picture(men, foes=near, tick=LATE + 32, **s))
     assert press.runs
 
 

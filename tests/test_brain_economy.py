@@ -1,6 +1,7 @@
 """SamurAI's economy (ai/brain/economy.py): the next building with the mercenary post, and the tax level."""
 
 import importlib.util
+import math
 from pathlib import Path
 
 import pytest
@@ -193,17 +194,15 @@ def test_without_a_market_she_has_nothing_to_sell():
     assert sold({}, built_with=0, fruit=500, food=500, wood=500) == []
 
 
-def test_food_beyond_thirty_pieces_is_for_sale():
-    # Daniel 25.12.2026: sell what lies beyond some thirty - a granary the enemy tears down loses no costly food, and the gold
-    # is a cushion. Until then she kept what her people eat in a month at double rations
-    fruit, kept = economy.FRUIT_WARE, economy.FOOD_KEPT
-    assert kept == 30
-    assert sold({26: 1}, fruit=35, food=35) == [(fruit, 35, kept)]
-    assert sold({26: 1}, fruit=34, food=34) == []  # a lot less would leave 29
-    assert sold({26: 1}, fruit=4, food=50) == []  # less than a lot of fruit: the rest is other food
-    assert sold({26: 1}, fruit=11, food=60) == [(fruit, 11, kept)]
-    # how many people she has does not move that number
-    assert sold({26: 1}, fruit=35, food=35, population=300) == [(fruit, 35, kept)]
+def test_food_beyond_her_cushion_is_for_sale():
+    # Daniel 30.12.2026: ten pieces and two more for every ten of her people, for 60 people 22. What lies beyond them is gold
+    kept = {people: economy.food_kept(people) for people in (0, 9, 10, 60, 69)}
+    assert kept == {0: 10, 9: 10, 10: 12, 60: 22, 69: 22}
+    fruit, sixty = economy.FRUIT_WARE, {"population": 60}
+    assert sold({26: 1}, fruit=27, food=27, **sixty) == [(fruit, 27, 22)]
+    assert sold({26: 1}, fruit=26, food=26, **sixty) == []  # a lot less would leave 21
+    assert sold({26: 1}, fruit=4, food=50, **sixty) == []  # less than a lot of fruit: the rest is other food
+    assert sold({26: 1}, fruit=11, food=60, **sixty) == [(fruit, 11, 22)]
 
 
 def test_wood_is_sold_only_beyond_the_most_she_built_with_in_a_month():
@@ -236,13 +235,13 @@ def test_of_her_food_the_kind_she_has_most_of_is_sold_first():
     bread, fruit = economy.works.BREAD, economy.works.FRUIT
     castle = {"buildings": {26: 1}, "population": 10, "wood": 0}
     plenty = dict(castle, food=40, goods={bread: 25, fruit: 15})
-    assert economy.surplus(plenty, COST) == [(bread, 25, economy.FOOD_KEPT)]
+    assert economy.surplus(plenty, COST) == [(bread, 25, economy.food_kept(10))]
     assert economy.surplus(dict(castle, food=40, goods={bread: 15, fruit: 25}), COST) == [
-        (fruit, 25, economy.FOOD_KEPT)
+        (fruit, 25, economy.food_kept(10))
     ]
     assert (
-        economy.surplus(dict(castle, food=34, goods={bread: 17, fruit: 17}), COST) == []
-    )  # a lot would leave 29
+        economy.surplus(dict(castle, food=16, goods={bread: 8, fruit: 8}), COST) == []
+    )  # a lot would leave 11
 
 
 def test_stone_iron_weapons_and_ale_are_for_sale_lot_by_lot_beyond_what_she_keeps():
@@ -424,6 +423,17 @@ WORKER, BARREL = (
     7.8,
     20.0,
 )  # an apple farmer by her books of 25.12.2026; a barrel at the market (goods.json)
+
+
+def test_within_how_many_ticks_an_inn_has_brought_its_price_back():
+    s = household_of(people=60)
+    told = (True, APPLE, WORKER, BARREL)
+    more = economy.inns_that_pay(s, 0, *told, made=PLENTY)
+    ticks = economy.inn_pays_in(s, 0, more, *told, made=PLENTY, price=180)
+    assert more and 0 < ticks < math.inf
+    assert economy.inn_pays_in(s, 0, more, *told, made=PLENTY, price=360) == pytest.approx(2 * ticks)
+    assert economy.inn_pays_in(s, 0, 0, *told, made=PLENTY, price=180) is None
+    assert economy.inn_pays_in(s, 0, 1, True, APPLE, 9999.0, BARREL, made=PLENTY, price=180) is None
 
 
 def test_she_builds_as_many_inns_as_leave_most_gold():

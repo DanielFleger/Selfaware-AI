@@ -28,6 +28,9 @@ def told():
         patch.setattr(run.Player, "by_its_way", lambda self, ware: None)
         yield
 
+# the ticks at which her workshops come in the tests that use it are those of a castle that raises eight archers first
+archers_due = opening.stand_in.archers_due
+
 
 class Town(opening.Castle):
     """Trees, stone and iron lie 25 to 50 tiles from her keep, so that her stockpile goes there; her farms' fields lie on
@@ -198,6 +201,7 @@ def test_the_ground_is_asked_for_once_a_month_and_not_before_her_opening_stands(
     assert all(stood for _tick, stood in castle.asked_for_shops)
 
 
+@pytest.mark.usefixtures("archers_due")
 def test_where_market_and_post_stand_already_her_opening_comes_first_all_the_same():
     # a castle she takes over: somebody has built a granary, a market and a post there, and no more
     castle = Town()
@@ -389,6 +393,7 @@ def test_without_the_gold_for_a_workshop_neither_it_nor_its_armoury_comes_and_no
     assert laid(p) and castle.corners_of(*SHOPS, ARMOURY) == [] and castle.gone == []
 
 
+@pytest.mark.usefixtures("archers_due")
 def test_after_a_restart_she_goes_on_with_the_blocks_she_has_begun(tmp_path):
     castle = Town(rich=1500)  # for her first workshops
     # so early that places that pay are left when she is started again
@@ -420,6 +425,7 @@ def test_what_did_not_come_in_counts_against_the_next_workshop():
     assert p.value(W.BOWS) == full
 
 
+@pytest.mark.usefixtures("archers_due")
 def test_a_place_the_game_refuses_is_left_out_until_the_next_month():
     castle = Town()
     p, _said = opening.playing(castle, **CROSSBOWS)
@@ -442,6 +448,7 @@ def test_a_place_the_game_refuses_is_left_out_until_the_next_month():
     assert refused[0] in castle.corners_of(*SHOPS)
 
 
+@pytest.mark.usefixtures("archers_due")
 def test_the_place_of_a_workshop_that_never_came_is_tried_again_the_next_month():
     # an order of the first ticks of a month: one she finds missing only at her first view of the next month is tried again at
     # once, for that IS the next month

@@ -214,7 +214,7 @@ def test_recruits_the_tax_and_the_rations_are_orders_too_and_what_came_of_recrui
         verb="recruit",
         unit_type=70,
         number=2,
-        purpose="keep_guard",
+        purpose="lord_guard",
         because=counted,
         answer="queued",
     )
@@ -269,6 +269,15 @@ def test_what_she_decides_and_orders_is_not_written_down_without_a_purpose(tmp_p
     for kind, fields in lines:
         r.line(kind, purpose="reserve", **fields)
     assert len(record.read(r.path)) == 4
+
+
+def test_what_the_next_peasant_is_for_goes_into_the_record(tmp_path):
+    r = record.Record(str(tmp_path / "m.jsonl.gz"))
+    r.line("event", tick=4, name="peasant_for", weighs={"work": 0.02, "houses": 0.07}, aim="houses")
+    r.line("event", tick=6, name="peasant_for", weighs={"work": 0.02, "lord": 0.01})
+    lines = record.read(r.path)
+    assert [line.get("aim") for line in lines] == ["houses", None]
+    assert lines[0]["weighs"] == {"work": 0.02, "houses": 0.07}
 
 
 @pytest.mark.parametrize(

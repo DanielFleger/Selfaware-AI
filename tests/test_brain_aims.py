@@ -92,6 +92,15 @@ def under_fire(archers=5):
 # --- what there is to have, and what it costs ---
 
 
+def test_who_leaves_an_open_workplace_for_good_costs_what_he_would_have_brought_there():
+    s = {"means": {"idle": -4, "open": 4, "jobs": 0.4}}
+    assert aims.work_lost(s, 2, 1000) == pytest.approx(200)
+    assert aims.work_lost(s, 9, 1000) == pytest.approx(400)  # more than four nobody waits for
+    s["means"] = {"idle": 5, "open": 4, "jobs": 0.4}
+    assert aims.work_lost(s, 5, 1000) == 0 and aims.work_lost(s, 6, 1000) == pytest.approx(100)
+    assert aims.work_lost({}, 5, 1000) == 0
+
+
 def test_with_his_lord_falls_all_he_has():
     s = picture(foes=guard(3) | guard(2, SWORDSMAN, first=600))
     s["field_kinds"] = {HIS: {ARCHER: 4}, OTHER: {ARCHER: 50}}

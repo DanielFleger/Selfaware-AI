@@ -14,6 +14,7 @@ import pytest
 from open_ground import Ground
 
 BRAIN = Path(__file__).resolve().parent.parent / "ai" / "brain"
+ARCHERS_HOME = 8  # source: own choice SAI 24.12.2026 - her archers at her keep in these castles
 
 
 def load(name):
@@ -103,28 +104,19 @@ def test_whom_she_can_recruit_workplaces_before_her_guard_and_an_alarm_before_wo
 
 
 def test_she_recruits_nobody_without_a_mercenary_post():
-    assert recruit(post=0) is None and recruit() is not None
+    assert army.recruit(after_guard(post=0)) is None and army.recruit(after_guard()) is not None
 
 
-def test_she_recruits_the_archers_of_the_guard_and_then_nobody_without_a_need():
-    # Daniel 24.12.2026: a unit without an intention is not to be raised - 51 swordsmen stood at tick 12000 of team probe 9
-    size = army.GUARD_SIZE
-    assert recruit() == (70, army.WAVE)
-    assert recruit(archers=size - 1) == (70, 1)
-    assert recruit(archers=size, gold=99999, tick=LATE) is None
-    assert army.needs(castle(archers=size, gold=99999)) == []
+def test_she_raises_nobody_without_a_need_and_no_archers_for_a_number():
+    # Daniel 24.12.2026: a unit without an intention is not to be raised - 51 swordsmen stood at tick 12000 of team probe 9.
+    # And on 30.12.2026: no archers whom nobody needs
+    for archers in (0, ARCHERS_HOME):
+        assert recruit(archers=archers, gold=99999, tick=LATE) is None  # source: made up for this test
+        assert army.needs(castle(archers=archers, gold=99999)) == []  # source: made up for this test
 
 
 def test_every_recruit_is_for_a_need_that_is_open_and_the_order_names_it():
-    guard = army.GUARD_SIZE
-    kind, number, need = army.recruit(castle())
-    assert need == {
-        "purpose": "keep_guard",
-        "unit_type": 70,
-        "size": guard,
-        "missing": guard,
-        "against": None,
-    }
+    guard = ARCHERS_HOME
     kind, number, need = army.recruit(castle(archers=guard, melee=2, afield=guard + 5))
     assert (kind, number) == (75, 3)
     assert need == {
@@ -138,7 +130,7 @@ def test_every_recruit_is_for_a_need_that_is_open_and_the_order_names_it():
 
 def test_her_lord_gets_the_swordsmen_he_needs_before_anybody_goes_out():
     # guard.wanted: against the assassins place 4 can have he needs five beside him
-    s = castle(archers=army.GUARD_SIZE, melee=4, coming=1, raid=(4, 90.0, 6), idle=30)
+    s = castle(archers=ARCHERS_HOME, melee=4, coming=1, raid=(4, 90.0, 6), idle=30)
     s = dict(s, lord_guard=(4, 11, 5), own_lord=(HOME, 150000), strike=(4, 9, "lord"))
     s = dict(s, kinds={0: 75, 1: 75, 2: 73, 3: 75}, positions=dict.fromkeys(range(4), HOME))
     s["positions"][3] = off(HOME, army.HOME_RADIUS + 1)  # he is out: he does not stand beside him
@@ -151,7 +143,7 @@ def test_her_lord_gets_the_swordsmen_he_needs_before_anybody_goes_out():
 
 
 def test_she_recruits_slaves_for_the_moat_before_the_men_for_her_next_strike():
-    s = castle(archers=army.GUARD_SIZE, slaves=7, waiting=4, coming_slaves=1)
+    s = castle(archers=ARCHERS_HOME, slaves=7, waiting=4, coming_slaves=1)
     s = dict(s, strike=(NEAREST, 9, "lord"), diggers=2, moat_men=12)
     first, *later = army.needs(s)
     # two dig, four stand at home and one is on his way
@@ -181,7 +173,7 @@ def test_she_recruits_slaves_for_the_moat_before_the_men_for_her_next_strike():
 
 
 def test_slaves_for_the_moat_of_her_granary_wait_until_her_strike_can_spare_them():
-    s = castle(archers=army.GUARD_SIZE, gold=army.GOLD_RESERVE + army.PRICE[73], idle=9)
+    s = castle(archers=ARCHERS_HOME, gold=army.GOLD_RESERVE + army.PRICE[73], idle=9)
     s = dict(s, ditch=4, strike=(NEAREST, 9, "lord"))
     assert [need["purpose"] for need in army.needs(s)] == ["strike"]
     ready = dict(s, strikers_waiting=9)
@@ -195,18 +187,18 @@ def test_slaves_for_the_moat_of_her_granary_wait_until_her_strike_can_spare_them
 
 
 def test_who_waits_for_a_raid_or_digs_already_is_counted_for_the_moat_of_her_granary():
-    s = castle(archers=army.GUARD_SIZE, waiting=2, coming_slaves=1, raid=(NEAREST, 90.0, 3))
+    s = castle(archers=ARCHERS_HOME, waiting=2, coming_slaves=1, raid=(NEAREST, 90.0, 3))
     assert [n["missing"] for n in army.needs(dict(s, ditch=4))] == [1]
     assert army.needs(dict(s, ditch=4, diggers=1)) == []
 
 
 def test_gold_is_not_spent_on_a_later_need_while_her_most_urgent_one_waits(monkeypatch):
-    # an army comes at her: while she cannot pay a swordsman she recruits no archer for her guard either, however cheap he
+    # an army comes at her: while she cannot pay a swordsman she recruits no assassin for a strike either, however cheap he
     # is - the gold would be gone when the swordsman is due
-    monkeypatch.setitem(army.PRICE, ARCHER, 10)
+    monkeypatch.setitem(army.PRICE, army.ASSASSIN, 10)
     short_of = army.GOLD_RESERVE + army.PRICE[75] - 1
-    assert recruit(gold=short_of, afield=2) is None
-    assert recruit(gold=short_of) == (ARCHER, army.WAVE)
+    assert army.recruit(after_guard(archers=0, gold=short_of, afield=2)) is None
+    assert army.recruit(after_guard(archers=0, gold=short_of))[0] == army.ASSASSIN
 
 
 # what a wave of slaves is reckoned to bring now (ai/brain/raid.py, offer): from whom, gold for each, how many they are
@@ -215,7 +207,7 @@ PAYS = (NEAREST, 90.0, 9)
 
 def test_she_recruits_slaves_for_a_squad_while_a_raid_is_reckoned_to_pay():
     # Daniel 25.12.2026: raids at once, with assassins and slaves, and one has to be able to sacrifice men
-    guard, size = army.GUARD_SIZE, PAYS[2]
+    guard, size = ARCHERS_HOME, PAYS[2]
     kind, number, need = army.recruit(castle(archers=guard, tick=EARLY, raid=PAYS))
     assert (kind, number) == (SLAVE, army.WAVE)
     assert need == {
@@ -235,7 +227,7 @@ def test_she_recruits_slaves_for_a_squad_while_a_raid_is_reckoned_to_pay():
 
 
 def test_only_peasants_no_work_waits_for_become_slaves():
-    guard, spare = army.GUARD_SIZE, army.SPARE
+    guard, spare = ARCHERS_HOME, army.SPARE
     assert recruit(archers=guard, tick=EARLY, raid=PAYS, idle=spare)[0] == SLAVE
     assert recruit(archers=guard, tick=EARLY, raid=PAYS, idle=spare - 1) is None
 
@@ -249,7 +241,7 @@ STRIKE = (
 
 def after_guard(strikers_waiting=0, **more):
     """Her castle with its guard complete and a strike worth waiting for; `more` as castle() takes it."""
-    seen = castle(**dict({"archers": army.GUARD_SIZE, "tick": EARLY}, **more))
+    seen = castle(**dict({"archers": ARCHERS_HOME, "tick": EARLY}, **more))
     return dict(seen, strike=STRIKE, strikers_waiting=strikers_waiting)
 
 
@@ -276,16 +268,14 @@ def test_the_assassins_the_next_strike_takes_are_recruited_as_long_as_one_is_mis
     assert army.needs(after_guard(strikers_waiting=15)) == []
 
 
-def test_the_archers_of_the_guard_come_when_nobody_else_is_needed():
-    # in probe 21 (27.12.2026) the first two peasants she could spare became archers, and none of them ever left her keep
+def test_no_archers_come_when_nobody_is_needed_any_more():
+    # in match 20261230T154958Z two archers were raised at tick 9,608 to fill a number of eight, and none of them was ever needed
     needs = [need["purpose"] for need in army.needs(after_guard(archers=0, raid=PAYS))]
-    assert needs == ["raid", "strike", "keep_guard"]
-    assert army.recruit(after_guard(archers=0))[0] == army.ASSASSIN
-    assert army.recruit(after_guard(archers=0, strikers_waiting=15))[0] == ARCHER
+    assert needs == ["raid", "strike"]
 
 
 def test_archers_who_go_along_come_before_the_assassins_only_when_the_gold_brings_more_in_them():
-    size = army.GUARD_SIZE + 5
+    size = ARCHERS_HOME + 5
     first, later = (dict(after_guard(), escort=(NEAREST, size, before)) for before in (True, False))
     need = {
         "purpose": "escort",
@@ -297,9 +287,9 @@ def test_archers_who_go_along_come_before_the_assassins_only_when_the_gold_bring
     assert [n["purpose"] for n in army.needs(first)] == ["escort", "strike"]
     assert army.needs(later)[1] == need and army.needs(first)[0] == need
     assert army.recruit(first)[0] == ARCHER and army.recruit(later)[0] == army.ASSASSIN
-    # they come before the guard, and those who are there or on their way are not raised again
+    # those who are there or on their way are not raised again
     few = army.needs(dict(after_guard(archers=0), escort=(NEAREST, size, False)))
-    assert [n["purpose"] for n in few] == ["strike", "escort", "keep_guard"]
+    assert [n["purpose"] for n in few] == ["strike", "escort"]
     assert few[1]["missing"] == size
     there = army.needs(dict(after_guard(archers=size), escort=(NEAREST, size, True)))
     assert [n["purpose"] for n in there] == ["strike"]
@@ -333,7 +323,7 @@ def test_for_a_strike_that_comes_before_her_workplaces_she_takes_the_peasants_th
 
 
 def test_the_slaves_who_open_a_castle_for_her_assassins_are_recruited_after_them():
-    s = dict(castle(archers=army.GUARD_SIZE, slaves=30, coming_slaves=2), opening=(NEAREST, 26, 9))
+    s = dict(castle(archers=ARCHERS_HOME, slaves=30, coming_slaves=2), opening=(NEAREST, 26, 9))
     need = {"purpose": "strike", "unit_type": SLAVE, "against": NEAREST, "what": "moat"}
     # who has gone out does not count, nine are at home and two on their way there
     assert army.needs(s) == [need | {"size": 26, "missing": 15}]
@@ -382,7 +372,7 @@ def test_how_long_a_peasant_takes_to_come_to_her_fire():
 def test_she_answers_an_army_that_has_left_its_castle_with_as_many_fighters():
     # two players of her kind recruited against each other from the first tick (team probe 13: 89 recruits who never set
     # off), and against the Snake's army at its castle both spent their start gold by tick 3000 (team probe 15). Now: as many fighters as her strongest enemy has in the field - her archers count -, at any tick
-    guard = army.GUARD_SIZE
+    guard = ARCHERS_HOME
     assert (
         recruit(archers=guard, tick=EARLY) is None
     )  # the enemy has no fighters: nothing to answer
@@ -402,21 +392,20 @@ def test_she_answers_an_army_that_has_left_its_castle_with_as_many_fighters():
 
 
 def test_swordsmen_the_game_took_already_count_for_her_defence():
-    comes = {"archers": army.GUARD_SIZE, "afield": army.GUARD_SIZE + 6}
+    comes = {"archers": ARCHERS_HOME, "afield": ARCHERS_HOME + 6}
     assert recruit(melee=2, coming=4, **comes) is None
     assert recruit(melee=2, coming=3, **comes) == (75, 1)
 
 
-def test_without_an_enemy_she_guards_her_keep_and_no_more():
-    assert recruit(archers=army.GUARD_SIZE, alone=True) is None
-    assert recruit(alone=True) == (70, army.WAVE)
+def test_without_an_enemy_she_raises_nobody():
+    assert recruit(archers=ARCHERS_HOME, alone=True) is None and recruit(alone=True) is None
 
 
 def test_the_gold_reserve_is_never_touched():
     reserve = army.GOLD_RESERVE
-    comes = {"archers": army.GUARD_SIZE, "afield": army.GUARD_SIZE + 2}
-    assert recruit(gold=reserve + 74) is None
-    assert recruit(gold=reserve + 75) == (70, 1)
+    comes = {"archers": ARCHERS_HOME, "afield": ARCHERS_HOME + 2}
+    assert army.recruit(after_guard(gold=reserve + army.PRICE[army.ASSASSIN] - 1)) is None
+    assert army.recruit(after_guard(gold=reserve + army.PRICE[army.ASSASSIN]))[:2] == (73, 1)
     assert recruit(gold=reserve + 79, **comes) is None
     assert recruit(gold=reserve + 160, **comes) == (75, 2)
     assert recruit(gold=0) is None
@@ -425,9 +414,9 @@ def test_the_gold_reserve_is_never_touched():
 def test_a_need_that_is_open_takes_every_peasant_at_her_fire():
     # the second checker's P1 (team probe 14): two peasants were kept back for workplaces, they came one at a time,
     # and each got a workplace before she had three - no swordsman until tick 7028 with 2764 gold
-    assert recruit(idle=0) is None
-    assert recruit(idle=1) == (70, 1)
-    assert recruit(idle=3) == (70, 3)
+    assert army.recruit(after_guard(idle=0)) is None
+    assert army.recruit(after_guard(idle=1))[:2] == (73, 1)
+    assert army.recruit(after_guard(idle=3))[:2] == (73, 3)
 
 
 # --- the council ---
@@ -1780,7 +1769,7 @@ def test_her_slaves_who_are_at_nothing_go_at_an_enemy_too_and_on_no_raid_meanwhi
 
 
 def test_slaves_at_her_buildings_are_a_need_for_as_many_melee_units():
-    guard = army.GUARD_SIZE
+    guard = ARCHERS_HOME
     torches = at_farm([unit(990 + i, 4, SLAVE, FAR_FARM) for i in range(3)])
     quiet = castle(archers=guard, tick=EARLY)
     kind, number, need = army.recruit(dict(quiet, **torches))
@@ -1792,7 +1781,7 @@ def test_slaves_at_her_buildings_are_a_need_for_as_many_melee_units():
 
 
 def test_a_host_of_slaves_is_a_need_while_it_is_still_on_its_way():
-    guard = army.GUARD_SIZE
+    guard = ARCHERS_HOME
     host = {"approaching": {4: guard + 6}, "approaching_kinds": {4: {SLAVE: guard + 6}}}
     need = army.needs(dict(castle(archers=guard, tick=EARLY), **host))[0]
     # one for each whom no shooter of hers is left for
@@ -1821,13 +1810,13 @@ SWORDSMAN = 75
 def keep_with(melee, at, field):
     """What needs() looks at: her eight archers at her keep, so many melee units all standing `at` one tile, and
     the armies of her enemies in the field by kind."""
-    s = castle(archers=army.GUARD_SIZE, melee=melee, tick=EARLY)
+    s = castle(archers=ARCHERS_HOME, melee=melee, tick=EARLY)
     s.update(positions={nr: at for nr in range(melee)}, field_kinds=field)
-    return dict(s, home_kinds={ARCHER: army.GUARD_SIZE})
+    return dict(s, home_kinds={ARCHER: ARCHERS_HOME})
 
 
 def beside_her_archers(his):
-    return army.battle.needed(his, SWORDSMAN, army.FIGHT, beside={ARCHER: army.GUARD_SIZE})
+    return army.battle.needed(his, SWORDSMAN, army.FIGHT, beside={ARCHER: ARCHERS_HOME})
 
 
 def test_for_the_defence_only_her_men_at_her_keep_count():
@@ -1854,7 +1843,7 @@ def test_a_fight_at_her_keep_that_only_her_lord_outlives_is_not_won():
     # P5: with her lord in the line six swordsmen against her eight archers read as won - by him alone, with every
     # archer dead. Her picture no longer counts him among the ones who fight beside her men (situation: home_kinds)
     six = {SWORDSMAN: 6}
-    with_him = {ARCHER: army.GUARD_SIZE, LORD: 1}
+    with_him = {ARCHER: ARCHERS_HOME, LORD: 1}
     assert army.battle.needed(six, SWORDSMAN, army.FIGHT, beside=with_him) == 0
     assert army.needs(keep_with(0, HOME, {4: six}))[0]["missing"] == beside_her_archers(six) > 0
 
@@ -1925,7 +1914,7 @@ def test_her_defence_answers_what_comes_at_her_not_everything_he_has_in_the_fiel
     )
     assert 0 < beside_her_archers({SWORDSMAN: 9}) < beside_her_archers(twenty[4])
     # the same by heads, for a picture without the kinds: three more than her guard in the field, nobody coming
-    guard = army.GUARD_SIZE
+    guard = ARCHERS_HOME
     by_heads = castle(archers=guard, tick=EARLY, afield=guard + 3)
     assert army.recruit(by_heads)[:2] == (75, 3)
     assert army.recruit(dict(by_heads, approaching={NEAREST: 0, 4: 0})) is None
@@ -1964,7 +1953,7 @@ def test_a_fighter_as_near_to_her_keep_as_to_another_comes_at_her():
 
 SWORDSMAN = army.ARAB_SWORDSMAN
 ASSASSIN = army.ASSASSIN
-GUARD = list(range(901, 901 + army.GUARD_SIZE))  # the archers of her keep's guard
+GUARD = list(range(901, 901 + ARCHERS_HOME))  # the archers of her keep's guard
 
 
 def coming_at_her(number, first=600):
@@ -2036,7 +2025,7 @@ def test_her_defence_gets_the_peasants_at_her_fire_before_her_raid():
     # team probe 38 (25.12.2026): while 24 swordsmen came at her she recruited 14 slaves for her raids
     coming = {NEAREST: {SWORDSMAN: 30}}
     s = dict(
-        castle(gold=5000, archers=army.GUARD_SIZE, raid=PAYS),
+        castle(gold=5000, archers=ARCHERS_HOME, raid=PAYS),
         approaching_kinds=coming,
         approaching={NEAREST: 30},
     )
@@ -2151,8 +2140,8 @@ def test_a_man_who_does_not_win_alone_goes_with_the_others_and_not_at_an_enemy_o
 
 
 def test_the_gold_for_her_defence_is_what_the_swordsmen_against_the_stronger_of_his_armies_would_cost():
-    s = castle(gold=5000, archers=army.GUARD_SIZE, melee=4)
-    s.update(home_kinds={ARCHER: army.GUARD_SIZE})
+    s = castle(gold=5000, archers=ARCHERS_HOME, melee=4)
+    s.update(home_kinds={ARCHER: ARCHERS_HOME})
     assert army.watch_chest(s) == 0 and army.watch_need(s) == (0, None, 0)
     # everything an enemy has now counts, at his castle and in the field - before he has sent anybody out, too:
     # the enemy who takes most of hers decides
@@ -2182,14 +2171,14 @@ def test_the_gold_for_her_defence_is_what_the_swordsmen_against_the_stronger_of_
 
 
 def besieged(his, gold=0, income=0.0, **more):
-    s = castle(gold=0, archers=army.GUARD_SIZE, melee=0)
-    s.update(home_kinds={ARCHER: army.GUARD_SIZE}, stake=1000, defence_kinds={NEAREST: his})
+    s = castle(gold=0, archers=ARCHERS_HOME, melee=0)
+    s.update(home_kinds={ARCHER: ARCHERS_HOME}, stake=1000, defence_kinds={NEAREST: his})
     return dict(s, means={"gold": gold, "income": income}, **more)
 
 
 def test_a_ring_spares_her_lord_the_army_she_has_no_men_against_as_far_as_it_gives_her_time():
     price, his = army.PRICE[SWORDSMAN], {SPEARMAN: 60}
-    takes = army.battle.needed(his, SWORDSMAN, army.FIGHT, beside={ARCHER: army.GUARD_SIZE})
+    takes = army.battle.needed(his, SWORDSMAN, army.FIGHT, beside={ARCHER: ARCHERS_HOME})
     assert takes > 6
     assert army.spared_by_ring(besieged(his), 100, 10) == 0, "without income time is worth nothing"
     # a man for every ten ticks: ten stand there more when it has got through the wall and one more behind the moat
@@ -2209,7 +2198,7 @@ def test_an_army_with_nobody_who_fills_in_a_moat_waits_for_one_from_his_castle()
     his, walk = s["keeps"][NEAREST], 0
     walk = army.distance(his, s["home"]) * army.raid.SLAVE_PACE
     assert walk > 0
-    takes = army.battle.needed(none, SWORDSMAN, army.FIGHT, beside={ARCHER: army.GUARD_SIZE})
+    takes = army.battle.needed(none, SWORDSMAN, army.FIGHT, beside={ARCHER: ARCHERS_HOME})
     # his way here gives her time as if the wall held so much longer
     pays = army.PRICE[SWORDSMAN] / walk * 1.01  # one swordsman more in that time
     s = besieged(none, income=pays)
@@ -3314,7 +3303,7 @@ def test_a_few_crossbowmen_who_come_at_her_do_not_keep_all_her_men_at_home():
 
 
 def test_her_shooters_at_her_keep_are_no_help_against_those_at_a_farm_far_away():
-    guard = army.GUARD_SIZE
+    guard = ARCHERS_HOME
     quiet = castle(archers=guard, tick=EARLY)
     torn = at_farm([unit(990 + i, 4, SWORDSMAN, FAR_FARM) for i in range(3)])
     (far_off,) = [n for n in army.needs(dict(quiet, **torn)) if n["purpose"] == "defence"]

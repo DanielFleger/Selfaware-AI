@@ -722,7 +722,7 @@ class Strikes:
             plan = joint.plan(aims, self.aims, now, have, there, self.alone)
             self.planned = s["tick"], have, plan
             self.stood = stands
-        return self.planned[2]
+        return self._small(s, self.planned[2])
 
     def _storms(self, s):
         """Whether men of hers go at a lord: of this place, or of another one."""
@@ -744,30 +744,85 @@ class Strikes:
         plan = self.plan(s)
         return (plan.more.enemy, plan.men, plan.more.what) if plan and plan.men else None
 
-    def first(self, s):
-        """Whether the men who are missing for what is worth waiting for come before her castle: when each of them brings more for a tick
-        than his price would bring there (aims.YIELDS), as long as her castle has a use for gold, and at his houses than the peasant he was
-        would bring at one of her open workplaces, too - at his lord that is taken off already (aims.holds_up). A lord counts by what he
-        can still do her harm with (aims.presses): one who raises nobody any more can wait while her castle grows. Until 30.12.2026 he came
-        first whenever he fell sooner so: in a match of that day 38 assassins were raised by tick 8,000, and her first inn stood at tick
-        15,837. And his worth is spread over the time the lords of her recorded matches still stood from this tick on ("stands"), when
-        she reckons with less: at tick 500 of match 20261230T142528Z she reckoned that a Wolf falls within 1,989 ticks of setting off, he
-        fell after tick 15,000, and until then all her gold went into 55 assassins and none into an inn. What gold brings in her
-        castle is what her next building brings, when she knows it ("back"). `s["means"]`: the gold her castle has a use for ("wants"),
-        how many workplaces are "open", and the gold all of them together would bring in a tick ("jobs")."""
-        plan, means = self.plan(s), s.get("means") or {}
-        if not plan or not plan.men:
-            return False
-        missing = plan.men - round(strength(self._near(s), s.get("health", {})))
-        yields = max(aims.YIELDS, 1 / aims.back(s) if means.get("back") else 0.0)
-        costs = assassin.COSTS * yields if means.get("wants") else 0.0
+    # --- what a peasant is worth where: attack, raid or work (the defence of her keep comes before all of them, army.needs) ---
+
+    @staticmethod
+    def _works(s):
+        """The gold for a tick a peasant brings who stays one: at one of her open workplaces, and with what his price as an assassin
+        brings back in her castle - as fast as her next building does ("pays", "back"), YIELDS at least."""
+        means = s.get("means") or {}
+        fast = [1 / means["pays"]] if means.get("pays") else []
+        fast += [1 / aims.back(s)] if means.get("back") else []
+        costs = assassin.COSTS * max([aims.YIELDS, *fast]) if means.get("wants") else 0.0
+        return costs + (means.get("jobs", 0.0) / means["open"] if means.get("open") else 0.0)
+
+    @staticmethod
+    def _charged(s, aim, missing):
+        """The gold for a tick of this aim that her aims have taken off already for what _works holds against it, too (Aims.offers): the
+        work that waits while so many are raised, and what their price would bring in her castle. Taken off twice, a raid of one
+        man was worth 0.57 gold a tick instead of 0.61 (the checker of 30.12.2026)."""
+        gold = aims.holds_up(s, missing)
+        if aim.what == "houses" and (s.get("means") or {}).get("wants"):
+            gold += aims.rent(missing, aim.work, within=aims.back(s))
+        return gold / max(1.0, aim.work + aim.waits)
+
+    def _fights(self, s, plan):
+        """The gold for a tick each of the men brings who are missing for what this plan waits for. A lord counts by what he can still do
+        her harm with (aims.presses): one who raises nobody any more can wait while her castle grows. And his worth is spread over the
+        time the lords of her recorded matches still stood from this tick on ("stands"), when she reckons with less: at tick 500 of match
+        20261230T142528Z she reckoned that a Wolf falls within 1,989 ticks of setting off, he fell after tick 15,000, and until then all
+        her gold went into 55 assassins and none into an inn."""
+        missing = max(1, plan.men - round(strength(self._near(s), s.get("health", {}))))
+        gain = plan.gain + self._charged(s, plan.more, missing)
         if plan.more.what == "lord":
             takes = max(1.0, plan.more.work + plan.more.waits)
-            gain = plan.gain * takes / max(takes, means.get("stands") or 0.0)
-            return gain * aims.presses(s, plan.more.enemy) > missing * costs
-        if means.get("open"):
-            costs += means.get("jobs", 0.0) / means["open"]
-        return plan.gain > missing * costs
+            stands = (s.get("means") or {}).get("stands") or 0.0
+            gain *= takes / max(takes, stands) * aims.presses(s, plan.more.enemy)
+        return gain / missing
+
+    def first(self, s):
+        """Whether the next peasant is to fight: when he brings more for a tick so (_fights) than at work (_works). It is weighed anew for
+        everyone who comes (the owner's word of 30.12.2026: attack, defence, raid or work, each time against each other, work as a rule).
+        In match 20261230T154958Z only what the men cost was held against a lord, not the work they were missing at: every peasant who
+        came between ticks 254 and 1,414 became an assassin, 24 of them for 1,440 gold. At tick 1,202 she had 5 people, 42 places in her
+        houses and 14 empty workplaces, and from tick 4,030 to 6,031 her castle stood still at 67 people
+        (belege/2026-12-30_partie-nizar3). `s["means"]`: the gold her castle has a use for ("wants"), how many workplaces are "open", and
+        the gold all of them together would bring in a tick ("jobs")."""
+        plan = self.plan(s)
+        return bool(plan and plan.men) and self._fights(s, plan) > self._works(s)
+
+    def weighs(self, s):
+        """What the next peasant would bring in a tick, for her record: {"work", and "lord" or "houses" when men are missing for one}."""
+        plan = self.plan(s)
+        fights = {plan.more.what: round(self._fights(s, plan), 4)} if plan and plan.men else {}
+        return {"work": round(self._works(s), 4), **fights}
+
+    def _long(self, s, plan):
+        """Whether the men who are missing for a lord come only from what her castle has no use for: then it takes long until all of them
+        are there. When all of her places go at him together the others wait for hers."""
+        lord = plan.men and plan.more.what == "lord" and not plan.more.every
+        if not lord or round(strength(self._near(s), s.get("health", {}))) >= plan.men:
+            return False
+        return self._fights(s, plan) <= self._works(s)
+
+    def _small(self, s, plan):
+        """Her plan while the men for a lord come only so: those who are there go at the houses where he raises and feeds his men, in small
+        parties one after the other, and as many more are raised for that as bring more there than at work."""
+        if not self._long(s, plan) or plan.now and plan.now.what == "lord":
+            return plan
+        have, works = round(strength(self._near(s), s.get("health", {}))), self._works(s)
+        raids = [aim for aim in self.aims.offered if aim.what == "houses" and not aim.slaves]
+        now = max((a for a in raids if a.men <= have), key=lambda a: a.rate, default=None)
+        has = now.rate if now else 0.0
+        left = {
+            aim: aim.rate + self._charged(s, aim, aim.men - have) - has - (aim.men - have) * works
+            for aim in raids
+            if aim.men > have
+        }
+        more = max(left, key=left.get, default=None)
+        if more and left[more] > 0:
+            return aims.Plan(now, more, more.men, more.rate - has, 0, more.rate)
+        return plan._replace(now=now)
 
     def wants_slaves(self, s):
         """(enemy, how many slaves she wants to have at home, to open his castle, how many stand there), None when none is missing."""
@@ -929,7 +984,8 @@ class Strikes:
         squad = self._squad(s, go, aim.enemy, aim)
         if plan.now is None and have < plan.men and not follows:
             self.forward = s["tick"]  # these go ahead of the others (_due)
-        if plan.now and plan.more and plan.more.enemy == aim.enemy:
+        waits = plan.now and plan.more and plan.more.what == "lord"
+        if waits and plan.more.enemy == aim.enemy and not self._long(s, plan):
             squad.then = plan.more
         self.squads.append(squad)
         self.sent.append(squad)
@@ -959,6 +1015,7 @@ class Strikes:
         # only while the others take time to come: whom she can raise at once goes with them, and for men who never come
         # nobody stands before his castle
         ahead = plan.more.what == "lord" and not (plan.slaves or plan.more.slaves)
+        ahead = ahead and not self._long(s, plan)  # then it takes long until they are there
         # how long: reckoned here from what she has (aims.wait) - a plan carries that time only for some of its aims, and on
         # 29.12.2026 her men waited at her keep in a whole match because this looked at the plan's own field
         times = [ticks for ticks in (plan.more.waits, aims.wait(s, plan.men - have)) if ticks > 0]
@@ -2112,13 +2169,17 @@ class Strikes:
             root = tuple(s["positions"][raid.middle_of(men, s["positions"])])
             others = self._other_ways(s, squad, scene, root, [press], men)
             press = max([press, *others], key=lambda one: one.brings)
+        begins = how == "begins"
         way, last, tree, longest = press.way, press.last, press.tree, 0
+        last = self._safe(s, scene, way, last, men) if begins else last
         press.door = self._door(s, scene, way, men, squad.enemy)
         within, known = self._in(scene, way[last:], len(men)), {}
         lefts = {nr: self._left(s, squad, tree, nr, way[: last + 1]) for nr in men}
         razing = {nr: self.goal[nr][1] for nr in men if nr in self.razes and nr in self.goal}
         walks = {}
         sides = self._own_sides(s, squad, scene, way, last, lefts)
+        if begins:
+            sides = {nr: (his, self._safe(s, scene, his, at, [nr])) for nr, (his, at) in sides.items()}
         waits, spots = {}, {}
         for nr in men:
             waits.setdefault(tuple(sides[nr][0][sides[nr][1]] if nr in sides else way[last]), []).append(nr)
@@ -2147,6 +2208,15 @@ class Strikes:
         squad.prey, squad.hunts = set(), False
         squad.limit = s["tick"] + int(1.5 * max(longest * PACE, press.meets)) + RESTS
         self.storms.append((squad.enemy, how, sorted(men), press))
+
+    @staticmethod
+    def _safe(s, scene, way, last, men):
+        """The number of the tile of this way on which they wait for the others: the last one up to `last` where no shooter who walks up
+        to them has them before him at once (cover.Scene.safe). `last` itself when they stand there already, or when there is none:
+        16 men were told to wait 25 tiles from an archer, where two of hers were hit in match 20261230T154958Z."""
+        if all(apart(tuple(s["positions"][nr]), way[last]) <= THERE for nr in men):
+            return last
+        return next((n for n in range(last, -1, -1) if scene.safe(way[n])), last)
 
     @staticmethod
     def _spots(s, scene, tile, men):
@@ -2238,7 +2308,7 @@ class Strikes:
 
     def _press(self, s, squad):
         """One look at a storm. On the last tile out of sight they wait until most of them stand there (march.TOGETHER), and then all
-        of them go in: so they come at him together. Until 29.12.2026 she reckoned at every look whether waiting for those behind
+        of them go in: so they come at him together. Who is shot at there before that steps out of it (_steps_out). Until 29.12.2026 she reckoned at every look whether waiting for those behind
         brought him down sooner. In a match of that day it said no as soon as one man stood on a tile - one who waited there
         for a house: 23 men who marched in a row 19 tiles long got their orders at him one by one over 296 ticks, and they
         came within two tiles of him over 376 ticks (DD-Berichte/SAI/belege/2026-12-29_partie-1557, the checker's
@@ -2333,6 +2403,8 @@ class Strikes:
                 now = press.worth / max(1.0, self._over(s, squad.enemy, brings, troop))
                 if self._regather(s, squad, scene, squad.units, "seen", now):
                     return None
+            if come < march.TOGETHER * (len(waits) + len(theirs)) and self._steps_out(s, scene, there):
+                return None
         leaves = castle.leaving(troop) / FULL
         stay = sum(left for _, left in troop) / FULL - leaves
         # who falls on the way out is raised anew, too - when another lord stands
@@ -2370,6 +2442,24 @@ class Strikes:
                 stations = self._in(scene, there, len(squad.units)) if there else []
                 self._send(nr, ("lord", unit), stations, there)
         return None
+
+    def _steps_out(self, s, scene, there):
+        """Whoever of these is shot at where he waits for the others of a storm goes out of it and waits there: whether anybody can.
+        Until 30.12.2026 all of them went in as soon as one was seen: two who waited on a side of their own were shot at while 6 of 40
+        stood where the others gathered, and these came to the lord one after the other over 346 ticks
+        (belege/2026-12-30_partie-nizar3, losgehen.txt and ankunft.txt)."""
+        found = False
+        for nr in there:
+            here = tuple(s["positions"][nr])
+            if not scene.marks(here):
+                continue
+            way = scene.out(here, PRICE)
+            if len(way) < 2:
+                continue
+            self.entry[nr][1] += len(way) - 1  # so much longer is his way in now
+            self.path[nr] = scene.stations(way, PRICE) or [way[-1]]
+            found = True
+        return found
 
     @staticmethod
     def _gone(entry, far, here, reach):
