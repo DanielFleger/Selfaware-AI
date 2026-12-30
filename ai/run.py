@@ -5061,17 +5061,29 @@ class Player:
             + self.coming.get(army.ARAB_SWORDSMAN, 0)
         )
         wanted_purpose = wanted[-1].get("purpose") if wanted is not None else None
+        mil_action = mind_bundle.military_intent.action if mind_bundle is not None else None
         coalition_override = (
             n_enemies >= 2
-            and wanted_purpose in ("raid", "strike")
-            and frontline_units < min(45, 15 * n_enemies)
-            and gold >= 400
             and free >= 2
             and (
-                mind_bundle is None
-                or mind_bundle.military_intent.action
-                not in ("defend_home", "emergency_home_defense", "hold_and_build")
+                (
+                    wanted_purpose in ("raid", "strike")
+                    and frontline_units < min(45, 15 * n_enemies)
+                    and gold >= 400
+                )
+                or (
+                    wanted_purpose == "raid"
+                    and frontline_units < min(100, 30 * n_enemies)
+                    and gold >= 1000
+                )
+                or (
+                    wanted_purpose == "strike"
+                    and frontline_units < min(65, 20 * n_enemies)
+                    and gold >= 1500
+                )
             )
+            and mil_action not in ("defend_home", "emergency_home_defense")
+            and (mil_action != "hold_and_build" or gold >= 1500)
         )
         if (
             (wanted is None or coalition_override)
@@ -5113,7 +5125,7 @@ class Player:
                     (gold - chest_floor) >= 240
                     or (coalition_override and (gold - chest_floor) >= 80)
                 )
-                and (mil is None or mil.action != "hold_and_build")
+                and (mil is None or mil.action != "hold_and_build" or gold >= 1500)
             )
             if (is_emergency or can_mass or coalition_surplus) and headroom >= 1:
                 if is_emergency:
