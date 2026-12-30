@@ -98,6 +98,7 @@ TAX, RATIONS = (
 WALL_ORDER = 25  # source: src/selfaware/macro/kornring.py (the game's ClickPlaceWall: x1, y1, x2, y2, mapper, tiles);
 # tried in vanilla 25.12.2026 (team probes 19 and 20): eight tiles of height 98 in one drag for 4 stone
 HIGH_WALL = 25  # source: VillageStudio/lib/gebaeude.json, the mapper of the stone wall
+STAIR_MAPPER = 27  # source: OpenSHC MappersEnum.hpp M_MAPPER_STAIR
 # OpenSHC GameCommandType / UnitStanceEnum / GateCommand constants
 STANCE_CMD = 70  # source: OpenSHC GameCommandType.hpp GCT_UNIT_STANCE
 STAND_GROUND, DEFENSIVE, AGGRESSIVE = (
@@ -116,6 +117,14 @@ DRAWBRIDGE_CLOSE, DRAWBRIDGE_OPEN = (
     10,
     11,
 )  # source: OpenSHC OpenOrCloseDrawbridge.cpp (10=close/raise, 11=open/lower)
+WORKSHOP_SWITCH_CMD = 33  # source: OpenSHC GameCommandType.hpp GCT_UNKNOWN_33
+SIEGE_TENT_CMD = 42  # source: OpenSHC GameCommandType.hpp GCT_SIEGE_TENT
+RALLY_EXTEND_CMD = 71  # source: OpenSHC GameCommandType.hpp GCT_UNIT_EXTEND_RALLY_POINT
+MAX_RALLY_POINTS = 10  # source: OpenSHC Tribe.hpp rallyPointArray[10][2]
+RELOAD_SIEGE_CMD = 86  # source: OpenSHC GameCommandType.hpp GCT_UNKNOWN_86
+RELOAD_SIEGE_STONE = 10  # source: OpenSHC TryAcquireAmmunitionOrPlanToBuyStone.cpp
+SEND_GOODS_CMD = 113  # source: OpenSHC GameCommandType.hpp GCT_SEND_PLAYER_TO_PLAYER_REQUEST
+P2P_SEND_GOODS = 2  # source: OpenSHC SendPlayerToPlayerRequestOrResponse.cpp (case 2: send goods)
 SNAP_FIELDS = (
     "id",
     "owner",
@@ -875,6 +884,118 @@ class Hands:
             payload["uid"] = int(uid)
         order = {"player": self.slot, "drawbridge": payload}
         return "abgesetzt=true" in self.stamped(self.ask(order, "DRAWBRIDGE"))
+
+    def reload_siege(self, target, by_tribe=False):
+        """Reload boulders (+20 ammo for 10 stone) on a Catapult/Trebuchet via `GCT_UNKNOWN_86 = 86`
+        (OpenSHC `MenuItemActionHandler_General_ToolbarButtonPressed.cpp:348-373`,
+        `CommandSelectionReplenishAmmo.cpp`). `by_tribe=False`: single unit (`Param1=0`);
+        `by_tribe=True`: tribe (`Param1=1`)."""
+        payload = {"tribe": int(target)} if by_tribe else {"unit": int(target)}
+        order = {"player": self.slot, "reloadSiege": payload}
+        return "abgesetzt=true" in self.stamped(self.ask(order, "RELOADSIEGE"))
+
+    def workshop_switch(self, building, ware, uid=None):
+        """Switch an own weapon workshop's produced weapon via `GCT_UNKNOWN_33 = 33`
+        (OpenSHC `ClickSetBuildingProductionType.cpp`, `SetBuildingProductionType.cpp`)."""
+        payload = {"nr": int(building), "ware": ware}
+        if uid is not None:
+            payload["uid"] = int(uid)
+        order = {"player": self.slot, "workshopSwitch": payload}
+        return "abgesetzt=true" in self.stamped(self.ask(order, "WORKSHOPSWITCH"))
+
+    def siege_tent(self, unit_type, tile, height=None, tower=None):
+        """Construct a Tower Ballista / Mangonel / siege engine via `GCT_SIEGE_TENT = 42`
+        (OpenSHC `ClickPlaceSiegeTent.cpp:28-134`: `microX, microY, height, unitType`)."""
+        payload = {"typ": unit_type, "x": int(tile[0]), "y": int(tile[1])}
+        if height is not None:
+            payload["height"] = int(height)
+        if tower is not None:
+            payload["tower"] = int(tower)
+        order = {"player": self.slot, "siegeTent": payload}
+        return "abgesetzt=true" in self.stamped(self.ask(order, "SIEGETENT"))
+
+    def rally_extend(self, target, waypoints, start_step=1, after_move=False):
+        """Extend native rally waypoints via `GCT_UNIT_EXTEND_RALLY_POINT = 71`
+        (OpenSHC `extendRallyPoint.cpp:13-22`, `Tribe.hpp:76` max 10 waypoints)."""
+        if (
+            isinstance(waypoints, (tuple, list))
+            and len(waypoints) == 2
+            and isinstance(waypoints[0], (int, float))
+        ):
+            pts = [(int(waypoints[0]), int(waypoints[1]))]
+        else:
+            pts = [(int(p[0]), int(p[1])) for p in waypoints]
+        step = max(0, min(MAX_RALLY_POINTS - 1, int(start_step)))
+        pts = pts[: MAX_RALLY_POINTS - step]
+        if not pts:
+            return False
+        payload = {"waypoints": [list(p) for p in pts], "start_step": step}
+        if isinstance(target, int) and not isinstance(target, bool):
+            payload["tribe"] = int(target)
+        else:
+            payload["einheiten"] = [int(nr) for nr in target]
+        if after_move:
+            payload["nachBewegung"] = True
+        order = {"player": self.slot, "rallyExtend": payload}
+        return "abgesetzt=true" in self.stamped(self.ask(order, "RALLYEXTEND"))
+
+    def weave_march(self, target, weave_plan, tribe=None, move_mode="first"):
+        """Execute a `WeavePlan` cleanly: dispatch `initial_move` (slot 0) FIRST as a normal move,
+        then append `rally_extensions` (slots `rally_start_step..9`) via `rally_extend`.
+
+        Honors `occupied_rally_slots`: when `initial_move` is None (appending to an existing
+        tribe's rally queue), sends only `rally_extensions` starting at `rally_start_step` so all
+        planned waypoints up to `MAX_RALLY_POINTS (10)` execute without dropping the 10th point.
+        When `initial_move` is dispatched, passes unit-derived `target` with `after_move=True` so
+        the bridge defers command 71 until command 17 creates and assigns the new tribe.
+        """
+        if weave_plan is None or not getattr(weave_plan, "waypoints", ()):
+            return False
+        initial_move = getattr(weave_plan, "initial_move", None)
+        extensions = tuple(getattr(weave_plan, "rally_extensions", ()))
+        start_step = int(getattr(weave_plan, "rally_start_step", 1))
+        if initial_move is not None:
+            if isinstance(target, int) and not isinstance(target, bool):
+                return False
+            units = [int(nr) for nr in target]
+            if not units:
+                return False
+            [told] = self.order([(units, move_mode, tuple(initial_move))])
+            if told.answer != "queued":
+                return False
+        if not extensions:
+            return initial_move is not None
+        rally_target = (
+            target if initial_move is not None else (tribe if tribe is not None else target)
+        )
+        return self.rally_extend(
+            rally_target,
+            extensions,
+            start_step=start_step,
+            after_move=initial_move is not None,
+        )
+
+    def send_goods(self, receiver, ware, amount, allies=None):
+        """Send goods/gold to a verified ally via `GCT_SEND_PLAYER_TO_PLAYER_REQUEST = 113`
+        (`Param0=2`, OpenSHC `SendPlayerToPlayerRequestOrResponse.cpp`). Enforces `FAIRNESS.md` F3:
+        refuses self, non-positive amounts, and any receiver not in `allies` (when provided) —
+        the bridge additionally enforces team-equality in game memory."""
+        target = int(receiver)
+        qty = int(amount)
+        if target == self.slot or qty <= 0:
+            return False
+        if allies is not None and target not in allies:
+            return False
+        payload = {"to": target, "ware": ware, "amount": qty}
+        order = {"player": self.slot, "sendGoods": payload}
+        return "abgesetzt=true" in self.stamped(self.ask(order, "SENDGOODS"))
+
+    def stairs(self, start, end, tiles):
+        """Drag perpendicular inward stairs (`M_MAPPER_STAIR = 27`) via `GCT_PLACE_WALL = 25`
+        (OpenSHC `validateWallBuildPath.cpp:82-95`, `placeWalls.cpp:63-140`)."""
+        values = [int(start[0]), int(start[1]), int(end[0]), int(end[1]), STAIR_MAPPER, int(tiles)]
+        order = {"player": self.slot, "spielbefehl": {"nr": WALL_ORDER, "werte": values}}
+        return "abgesetzt=true" in self.stamped(self.ask(order, "SPIELBEFEHL"))
 
     def start_gold(self, human, computer=None, mode="normal", balance="noAdvantage"):
         """Set starting gold table entry via `cmd.startGold` (zero-restart 0k/2k/3k/10k switching).

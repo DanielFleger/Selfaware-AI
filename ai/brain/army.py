@@ -105,7 +105,9 @@ def _beside(name):
 
 
 battle = _beside("battle")
+diplomacy = _beside("diplomacy")
 escort = _beside("escort")
+fortress = _beside("fortress")
 guard = _beside("guard")
 lookout = _beside("lookout")
 raid = _beside("raid")
@@ -666,6 +668,14 @@ class Council:
         self.led = {}
         self.lord_out = False  # whether her lord has been sent down from his keep (_lord)
         self.lord_nr = None  # unit number of her own lord when sent to fight (_lord)
+        self.held = False  # whether everybody is needed at her keep (_lord_in_danger)
+        self.lord_safety = None  # last fortress.LordSafetyDecision from _lord_wins
+        self.ffa_ranking = []  # last diplomacy.score_ffa_targets ranking in multi-enemy matches
+        self.ffa_target = None  # top-ranked enemy slot from ffa_ranking
+        self.sandwich = None  # last diplomacy.SandwichAssessment in multi-enemy matches
+        self._enemy_last_combat = {}  # enemy slot -> last tick combat/march activity was seen
+        self._enemy_last_lord_hp = {}  # enemy slot -> last observed visible lord HP
+        self.relief_plans = []  # last diplomacy.plan_ally_relief plans in 2v2/team matches
         self.trouble = []  # what went wrong in a part of her army at this picture: [(which part, what)] (_part)
 
     def _part(self, name, decide, s):
@@ -692,13 +702,19 @@ class Council:
         self.stood = {nr: tile for nr, tile in self.stood.items() if nr in self.given}
         self.told = {nr: told for nr, told in self.told.items() if nr in self.given}
         self.pictures += 1
-        self._bury(melee)
+        self._bury(melee, ranged)
         self._weed(s)
         self.trouble = []
         s = dict(s, posted=self.afield())
         # whether everybody is needed at her keep: her strikes wait for that, and for no less (strike.py, _set_off)
         self._beside_lord(s)
         self.held = s["me"] in s["threats"] and self._lord_in_danger(s)
+        if len(s.get("enemies", ())) >= 2:
+            self.evaluate_ffa(s)
+        else:
+            self.ffa_ranking = []
+            self.ffa_target = None
+            self.sandwich = None
         striking = self._part("strike", self._strike, s)
         out = self.strikes.out
         if out:
@@ -807,14 +823,214 @@ class Council:
         return []
 
     def _lord_wins(self, s, lord, at):
-        """Whether her lord has at least half of his health left after a fight alone against all at her keep, even when it goes badly."""
+        """Whether her lord stays above the dynamic Lord-HP-scaled safety threshold (`fortress.lord_may_engage`)
+        after fighting alone against all threats at her keep, even in the worst case (`aims.LUCK[-1]`)."""
         his, tiles, health = self._at_her_keep(s), s.get("hostile", {}), lord["health"]
         far = min((distance(tiles[foe], at) for foe in his if foe in tiles), default=None)
         owners = {unit["nr"]: unit["owner"] for unit in s["threats"].get(s["me"], ())}
         known, full = s.get("lords_health", {}), FIGHT["health"][LORD]
         lords = [known.get(owners.get(foe), full) for foe, kind in his.items() if kind == LORD]
         left = battle.lord_left(health, collections.Counter(his.values()), FIGHT, far, lords)
-        return left > 0 and health - strike.aims.LUCK[-1] * (health - left) >= LORD_KEEPS * full
+        active_enemies = max(
+            1,
+            len({u["owner"] for u in s["threats"].get(s["me"], ())})
+            or len([e for e in s.get("enemies", ()) if e in s.get("keeps", {})]),
+        )
+        under_ranged = any(kind in FIGHT["shots"] for kind in his.values())
+        decision = fortress.lord_may_engage(
+            current_hp=int(health),
+            max_hp=int(full),
+            expected_damage=max(0.0, float(health - left)),
+            worst_case_mult=float(strike.aims.LUCK[-1]),
+            active_enemies=active_enemies,
+            under_ranged_fire=under_ranged,
+        )
+        self.lord_safety = decision
+        return left > 0 and decision.allowed
+
+    @staticmethod
+    def is_ffa(s):
+        """True in multi-enemy FFA layouts (no teammates, or rivals on distinct teams / solo team 0)."""
+        enemies = [e for e in s.get("enemies", ()) if e in (s.get("keeps") or {})]
+        if len(enemies) < 2:
+            return False
+        if not s.get("allies"):
+            return True
+        teams = s.get("teams") or {}
+        enemy_teams = [teams.get(e, 0) for e in enemies]
+        return any(t == 0 for t in enemy_teams) or len(set(enemy_teams)) >= 2
+
+    def evaluate_ffa(self, s):
+        """Score multi-enemy / 4-corner FFA targets and sandwich pressure via `diplomacy` (strictly public state)."""
+        home = s.get("home")
+        keeps = s.get("keeps") or {}
+        enemies = [e for e in s.get("enemies", ()) if e in keeps]
+        if home is None or not enemies:
+            self.ffa_ranking = []
+            self.ffa_target = None
+            self.sandwich = None
+            return [], None
+
+        tick = int(s.get("tick", 0))
+        full_lord = FIGHT["health"][LORD]
+        lords_hp = s.get("lords_health") or {}
+        defence = s.get("defence") or {}
+        defence_kinds = s.get("defence_kinds") or {}
+        field = s.get("field") or {}
+        approaching = s.get("approaching") or {}
+        houses = s.get("houses") or {}
+        enemy_forts = s.get("enemy_fortifications") or {}
+        enemy_eco = s.get("enemy_economy") or {}
+        threats_at_home = {u["owner"] for u in (s.get("threats") or {}).get(s["me"], ())}
+        ffa_meta = s.get("ffa_meta") or {}
+
+        opponents = []
+        for slot in sorted(enemies):
+            meta = ffa_meta.get(slot) or {}
+            vis_army = float(meta.get("visible_army", defence.get(slot, 0) + field.get(slot, 0)))
+            house_count = sum(1 for h in houses.values() if getattr(h, "owner", None) == slot)
+            default_eco = enemy_eco.get(slot) if slot in enemy_eco else house_count
+            vis_eco = float(meta.get("visible_economy", max(1.0, float(default_eco or 0.0))))
+            if "fortification_score" in meta:
+                fort_score = float(meta["fortification_score"])
+            else:
+                def_k = defence_kinds.get(slot) or {}
+                ranged_def = sum(
+                    cnt * (3.0 if k in (41, 61) else 0.75)
+                    for k, cnt in def_k.items()
+                    if k in FIGHT["shots"] or k in (41, 61)
+                )
+                fort_score = float(enemy_forts.get(slot, 0.0)) + ranged_def
+            lord_hp = int(meta.get("lord_hp", lords_hp.get(slot, full_lord)))
+            lord_max = int(meta.get("lord_max_hp", full_lord))
+            coming = bool(meta.get("approaching_us", approaching.get(slot, 0) > 0))
+            if "ticks_since_combat" in meta:
+                ticks_quiet = int(meta["ticks_since_combat"])
+            else:
+                prev_hp = self._enemy_last_lord_hp.get(slot, lord_hp)
+                combat_now = (
+                    coming or field.get(slot, 0) > 0 or slot in threats_at_home or lord_hp < prev_hp
+                )
+                if combat_now:
+                    self._enemy_last_combat[slot] = tick
+                self._enemy_last_lord_hp[slot] = lord_hp
+                last_combat = self._enemy_last_combat.get(slot, 0)
+                ticks_quiet = max(0, tick - last_combat)
+            opponents.append(
+                diplomacy.FfaOpponentState(
+                    slot=slot,
+                    keep=tuple(keeps[slot]),
+                    visible_army=vis_army,
+                    fortification_score=fort_score,
+                    visible_economy=vis_eco,
+                    lord_hp=lord_hp,
+                    lord_max_hp=lord_max,
+                    ticks_since_combat=ticks_quiet,
+                    approaching_us=coming,
+                    alive=True,
+                )
+            )
+
+        our_power = float(len(s["army"]["melee"]) + len(s["army"]["ranged"]))
+        ranking = diplomacy.score_ffa_targets(tuple(home), opponents, our_power)
+        sandwich = diplomacy.evaluate_ffa_sandwich(tuple(home), opponents)
+        self.ffa_ranking = ranking
+        self.ffa_target = ranking[0].slot if ranking else None
+        self.sandwich = sandwich
+        return ranking, sandwich
+
+    def strike_context(self, s):
+        """Picture context handed to `Strikes` / `Aims` carrying FFA target priority weights and sandwich lock."""
+        ctx = dict(s, unreachable=self.out_of_reach)
+        ffa_active = self.is_ffa(s) or bool(s.get("ffa_meta"))
+        multi_front_approaching = (
+            sum(1 for e in s.get("enemies", ()) if (s.get("approaching") or {}).get(e, 0) > 0) >= 2
+        )
+        suppress_sandwich = bool(
+            self.sandwich
+            and self.sandwich.suppress_offense
+            and (ffa_active or multi_front_approaching)
+        )
+        ctx["held_at_home"] = bool(getattr(self, "held", False) or suppress_sandwich)
+        if ffa_active and len(self.ffa_ranking) >= 2:
+            scores = [r.priority for r in self.ffa_ranking]
+            lo, hi = min(scores), max(scores)
+            span = hi - lo
+            if span > 1.0:
+                ctx["ffa_weights"] = {
+                    r.slot: round(0.45 + 1.10 * ((r.priority - lo) / span), 4)
+                    for r in self.ffa_ranking
+                }
+            ctx["ffa_priority_order"] = tuple(r.slot for r in self.ffa_ranking)
+        return ctx
+
+    def ally_relief_plans(self, s, taken=()):
+        """Compute proactive ETA-based 2v2 ally relief plans via `diplomacy.plan_ally_relief`."""
+        home = s.get("home")
+        allies = s.get("allies") or ()
+        bands = s.get("bands") or ()
+        keeps = s.get("keeps") or {}
+        if home is None or not allies or not bands or s.get("blind"):
+            self.relief_plans = []
+            return []
+
+        positions = s.get("positions") or {}
+        kinds = s.get("kinds") or {}
+        taken_set = set(taken)
+        active_helpers = set(self.helpers["units"]) if self.helpers else set()
+        my_units = []
+        for nr in (*s["army"]["melee"], *s["army"]["ranged"]):
+            if nr in taken_set or nr not in positions:
+                continue
+            if nr not in active_helpers and distance(positions[nr], home) > HOME_RADIUS:
+                continue
+            pos = positions[nr]
+            my_units.append(
+                {
+                    "nr": nr,
+                    "type": kinds.get(nr, ARAB_SWORDSMAN),
+                    "x": pos[0],
+                    "y": pos[1],
+                }
+            )
+        if not my_units:
+            self.relief_plans = []
+            return []
+
+        guard_kinds = s.get("guard_kinds") or {}
+        guards = s.get("guards") or {}
+        ally_def = {}
+        for slot in allies:
+            if slot in guard_kinds:
+                ally_def[slot] = float(
+                    sum(
+                        count * diplomacy._unit_power(int(k))
+                        for k, count in guard_kinds[slot].items()
+                        if k != LORD
+                    )
+                )
+            else:
+                ally_def[slot] = float(guards.get(slot, 0))
+
+        full_lord = FIGHT["health"][LORD]
+        lords_hp = s.get("lords_health") or {}
+        ally_lord_ratio = {slot: lords_hp[slot] / full_lord for slot in allies if slot in lords_hp}
+
+        plans = diplomacy.plan_ally_relief(
+            me=s["me"],
+            my_keep=tuple(home),
+            teams=s.get("teams") or {},
+            keeps=keeps,
+            my_units=my_units,
+            enemy_bands=bands,
+            ally_defense_power=ally_def,
+            ally_lord_hp_ratio=ally_lord_ratio,
+            own_lord_in_danger=bool(getattr(self, "held", False)),
+            my_team=s.get("team"),
+            allies=allies,
+        )
+        self.relief_plans = plans
+        return plans
 
     def _lead_home(self, s, news):
         """Whoever is sent home, or to where he waits at her farms, does not walk into a fire or straight along under arrows: her
@@ -1377,11 +1593,11 @@ class Council:
         order["because"]["threats"] = len(band["units"])
         return [(list(ranged), order)]
 
-    def _bury(self, melee):
+    def _bury(self, melee, ranged=()):
         """Her helpers without the men who have fallen (the third checker's P1, 25.12.2026: one dead man among those out
         and an ally in trouble - and every picture ended in a KeyError, with no order for anybody)."""
         if self.helpers:
-            alive = set(melee)
+            alive = set(melee) | set(ranged)
             self._stay(nr for nr in self.helpers["units"] if nr in alive)
 
     def _stay(self, units):
@@ -1491,6 +1707,31 @@ class Council:
         theirs = collections.Counter(his.values())
         at = s.get("hostile", {})
         far = min((distance(at[nr], home) for nr in his if nr in at), default=None)
+        lord_hp = None
+        if s.get("lord_unit") and "health" in s["lord_unit"]:
+            lord_hp = s["lord_unit"]["health"]
+        elif s.get("own_lord") and len(s["own_lord"]) >= 2:
+            lord_hp = s["own_lord"][1]
+        full = FIGHT["health"][LORD]
+        if lord_hp is not None and 0 < lord_hp < full and theirs:
+            active_enemies = max(1, len({u["owner"] for u in s["threats"].get(s["me"], ())}))
+            under_ranged = any(kind in FIGHT["shots"] for kind in theirs)
+            if lord_hp / full < fortress.CRITICAL_LORD_HP_RATIO:
+                return True
+            if not near:
+                left = battle.lord_left(lord_hp, theirs, FIGHT, far)
+                if (
+                    left <= 0
+                    or not fortress.lord_may_engage(
+                        current_hp=int(lord_hp),
+                        max_hp=int(full),
+                        expected_damage=max(0.0, float(lord_hp - left)),
+                        worst_case_mult=1.0,
+                        active_enemies=active_enemies,
+                        under_ranged_fire=under_ranged,
+                    ).allowed
+                ):
+                    return True
         return battle.falls(staying, theirs, FIGHT, far)
 
     @staticmethod
@@ -1562,7 +1803,56 @@ class Council:
 
         short = {place: lacking(place, found) for place, found in threats.items()}
         short = {place: number for place, number in short.items() if number > 0}
+        relief_plans = self.ally_relief_plans(s, taken=taken)
         if not short:
+            # Proactive ETA-based 2v2 relief enabled by default: intercept enemy bands marching on
+            # or outnumbering an ally when we have spare mobile defenders beyond keep defense.
+            # Skip allies whose battle.needed at their keep already proved they hold their own
+            # against all threats (unless their lord is wounded or an outside band is approaching).
+            full_lord = FIGHT["health"][LORD]
+            lords_hp = s.get("lords_health") or {}
+            bands = s.get("bands") or ()
+            for plan in relief_plans:
+                ally = plan.ally_slot
+                ally_wounded = lords_hp.get(ally, full_lord) < full_lord * 0.70
+                outside_approaching = any(
+                    b.get("heads_for") == ally
+                    and distance(b["centre"], s["keeps"][ally]) > HOME_RADIUS
+                    for b in bands
+                )
+                if ally in threats and not ally_wounded and not outside_approaching:
+                    continue
+                going = [nr for nr in plan.unit_ids if nr not in taken]
+                if not going:
+                    continue
+                if battle.outmatched_at_home(s, going, FIGHT):
+                    continue
+                helped = self.helpers["goal"][1] if self.helpers else None
+                if helped != ally:
+                    self.helpers = {
+                        "goal": ("help", ally),
+                        "units": going,
+                        "arrived": False,
+                    }
+                else:
+                    self.helpers["units"] = going
+                taken.update(going)
+                if threats.get(ally) and self._arrived(s, self.helpers, plan.intercept_tile):
+                    foe = self._prey(ally, threats[ally])
+                    return [(going, self._order(s, "help", "attack", foe, "threat_at_ally", ally))]
+                return [
+                    (
+                        going,
+                        self._order(
+                            s,
+                            "help",
+                            "move",
+                            plan.intercept_tile,
+                            "ally_threatened",
+                            ally,
+                        ),
+                    )
+                ]
             self.helpers = None
             return []
         helped = self.helpers["goal"][1] if self.helpers else None
@@ -1600,7 +1890,7 @@ class Council:
     def _strike(self, s):
         """Her assassins who are out, and the slaves who open a castle for them: [(they, their order)] (strike.py says who does
         what). Those of the slaves who are done with it stand in the middle of his castle: they go on as a raid does."""
-        told = self.strikes.decide(dict(s, unreachable=self.out_of_reach, held_at_home=self.held))
+        told = self.strikes.decide(self.strike_context(s))
         self.raids.out.update(self.strikes.freed)
         return [
             (units, self._order(s, "strike", verb, aim, reason, enemy))
@@ -1615,7 +1905,7 @@ class Council:
         enemy, size, rate = self.escort.size
         if enemy not in s["enemies"]:
             return None
-        plan = self.strikes.plan(s)
+        plan = self.strikes.plan(self.strike_context(s))
         missing = plan.men - len(self.strikes.waits(s)) if plan and plan.men else 0
         return enemy, size, missing <= 0 or rate > plan.gain / (missing * PRICE[ASSASSIN])
 

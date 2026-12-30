@@ -39,6 +39,8 @@ PIKEMAN = 25
 MACEMAN = 26
 SWORDSMAN = 27
 KNIGHT = 28
+LADDERMAN = 29
+ENGINEER = 30
 MONK = 37
 CATAPULT = 39
 TREBUCHET = 40
@@ -60,6 +62,8 @@ FIRE_BALLISTA = 77
 
 RANGED_UNITS = (ARCHER, CROSSBOWMAN, ARAB_ARCHER, SLINGER, HORSE_ARCHER, FIRE_THROWER)
 MELEE_UNITS = (SPEARMAN, PIKEMAN, MACEMAN, SWORDSMAN, KNIGHT, MONK, SLAVE, ASSASSIN, ARAB_SWORDSMAN)
+EURO_UNITS = (ARCHER, CROSSBOWMAN, SPEARMAN, PIKEMAN, MACEMAN, SWORDSMAN, KNIGHT)
+SIEGE_RELOADABLE = (CATAPULT, TREBUCHET)
 RANGED = RANGED_UNITS
 RAIDERS = (SLAVE,)
 
@@ -90,18 +94,134 @@ POST_TYPE = 8
 BARRACKS_TYPE = 9
 STOCKPILE_TYPE = 10
 ARMOURY_TYPE = 11
+FLETCHER_TYPE = 12
+BLACKSMITH_TYPE = 13
+POLETURNER_TYPE = 14
+ARMOURER_TYPE = 15
+TANNER_TYPE = 16
 GRANARY_TYPE = 19
 QUARRY_TYPE = 20
 INN_TYPE = 22
+ENGINEERS_GUILD_TYPE = 24
+TUNNELERS_GUILD_TYPE = 25
 MARKET_TYPE = 26
 WELL_TYPE = 27
+SIEGE_TENT_TYPE = 29
 APPLE_FARM_TYPE = 32
+STABLES_TYPE = 35
 KEEPS = (40, 41, 42)
+GATEHOUSE_LARGE_TYPE = 45
+GATEHOUSE_SMALL_TYPE = 46
 GATES = (45, 46)
 BRIDGE_TYPE = 49
 KILLING_PIT = 67
 PITCH_DITCH = 68
+TOWER_LOOKOUT_TYPE = 74
+TOWER_PERIMETER_TYPE = 75
+TOWER_DEFENSE_TYPE = 76
+TOWER_SQUARE_TYPE = 77
+TOWER_ROUND_TYPE = 78
 TOWERS = (74, 75, 76, 77, 78)
+MANGONEL_BUILDING_TYPE = 86
+BALLISTA_BUILDING_TYPE = 87
+
+# --- OpenSHC GameCommandType, Mappers & Combat Constants ---
+# Verified against OpenSHC/Commands/GameCommandType.hpp, MappersEnum.hpp, WallConstants.hpp,
+# BuildingsState/getBuildingHeightForBuildingID.cpp, and UnitsState/processEntityDamageToUnit.cpp.
+GCT_PLACE_WALL = 25
+GCT_PLACE_BUILDING = 28
+GCT_RECRUIT_UNIT = 31
+GCT_WORKSHOP_SWITCH = 33
+GCT_DRAWBRIDGE = 37
+GCT_SIEGE_TENT = 42
+GCT_OPEN_OR_CLOSE_GATE = 45
+GCT_UNIT_STANCE = 70
+GCT_UNIT_EXTEND_RALLY_POINT = 71
+GCT_RELOAD_SIEGE = 86
+GCT_SEND_GOODS = 113
+P2P_SEND_GOODS = 2
+
+USE_STAND_GROUND = 0
+USE_DEFENSIVE = 1
+USE_AGGRESSIVE = 2
+
+M_MAPPER_WALL = 25
+M_MAPPER_CRENAL = 26
+M_MAPPER_STAIR = 27
+M_MAPPER_WOODWALL = 46
+M_MAPPER_TOWER1 = 110
+M_MAPPER_TOWER2 = 111
+M_MAPPER_TOWER3 = 112
+M_MAPPER_TOWER4 = 113
+M_MAPPER_TOWER5 = 114
+M_MAPPER_CATAPULT = 190
+M_MAPPER_TREBUCHET = 191
+M_MAPPER_SIEGE_TOWER = 192
+M_MAPPER_BATTERING_RAM = 193
+M_MAPPER_PORTABLE_SHIELD = 194
+M_MAPPER_MANGONEL = 210
+M_MAPPER_BALLISTA = 211
+M_MAPPER_ARAB_BALLISTA = 358
+
+WALL_LOW_HEIGHT = 60
+WALL_LOW_CRENAL_HEIGHT = 68
+WALL_HIGH_HEIGHT = 90
+WALL_HIGH_CRENAL_HEIGHT = 98
+SIEGE_RELOAD_STONE = 10
+SIEGE_RELOAD_BOULDERS = 20
+MAX_RALLY_POINTS = 10
+
+# OpenSHC BuildingsState::getBuildingHeightForBuildingID (0x00409DB0)
+STRUCTURE_HEIGHT = MappingProxyType(
+    {
+        40: 64,
+        41: 92,
+        42: 190,
+        45: 128,
+        46: 128,
+        69: 118,
+        74: 296,
+        75: 148,
+        76: 180,
+        77: 192,
+        78: 192,
+    }
+)
+
+# OpenSHC UnitsState::processEntityDamageToUnit (0x00531920) ET_BALLISTA damage by UnitType
+BALLISTA_DAMAGE = MappingProxyType(
+    {
+        LORD: 50,
+        PORTABLE_SHIELD: 500,
+        BALLISTA: 2000,
+        MANGONEL: 2000,
+        FIRE_BALLISTA: 2000,
+        CATAPULT: 2500,
+        TREBUCHET: 4000,
+        BATTERING_RAM: 20000,
+        SIEGE_TOWER: 20000,
+    }
+)
+BALLISTA_DEFAULT_DAMAGE = 10000
+
+# OpenSHC UnitsState::euroRecruit (0x0052E960) & IsEuroUnitRecruitableUnk (0x00464DA0)
+# Equipment & default Vanilla gold cost per European barracks unit (overrideable per balance).
+EURO_UNIT_REQUIREMENTS = MappingProxyType(
+    {
+        ARCHER: MappingProxyType({"weapon": 17, "armor": None, "horse": False, "gold": 12}),
+        CROSSBOWMAN: MappingProxyType({"weapon": 18, "armor": 23, "horse": False, "gold": 20}),
+        SPEARMAN: MappingProxyType({"weapon": 19, "armor": None, "horse": False, "gold": 8}),
+        PIKEMAN: MappingProxyType({"weapon": 20, "armor": 24, "horse": False, "gold": 20}),
+        MACEMAN: MappingProxyType({"weapon": 21, "armor": 23, "horse": False, "gold": 20}),
+        SWORDSMAN: MappingProxyType({"weapon": 22, "armor": 24, "horse": False, "gold": 40}),
+        KNIGHT: MappingProxyType({"weapon": 22, "armor": 24, "horse": True, "gold": 40}),
+    }
+)
+
+# OpenSHC Building.hpp / Unit.hpp tactical offsets
+UNIT_STONE_AMMO_OFFSET = 0x362
+BUILDING_PRODUCED_ITEM_OFFSET = 0x290
+BUILDING_TOWER_ENGINE_OFFSET = 0x295
 
 # --- Explicit Ware Indexing ---
 # Eliminates the off-by-one trap between 1-based game RT_* ware IDs (trade commands, works.py)
@@ -128,6 +248,7 @@ WARE_RT = MappingProxyType(
         "MACES": 21,
         "SWORDS": 22,
         "LEATHER": 23,
+        "LEATHER_ARMOR": 23,
         "IRON_ARMOR": 24,
         "FOOD": (10, 11, 12, 13),
     }
@@ -155,6 +276,7 @@ EYE_GOODS_INDEX = MappingProxyType(
         "MACES": 20,
         "SWORDS": 21,
         "LEATHER": 22,
+        "LEATHER_ARMOR": 22,
         "IRON_ARMOR": 23,
         "FOOD": (9, 10, 11, 12),
     }
@@ -363,3 +485,4 @@ ASSASSINS = _FIGHT["assassins"]
 
 if __name__ in sys.modules:
     sys.modules.setdefault("samurai_facts", sys.modules[__name__])
+    sys.modules.setdefault("ai.facts", sys.modules[__name__])

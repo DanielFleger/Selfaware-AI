@@ -36,6 +36,7 @@ UNIT_COLUMNS = {  # abzug/lagebild.txt
     "erreichbar": "reachable",  # 1/0 for a foreign unit: can the asking place's units walk there; -1: not looked at
     "nahziel": "melee_target",
     "nahangreifer": "melee_attackers",  # how many attack it right now
+    "munition": "stone_ammo",  # own siege stone ammo (0 for foreign units, Unit + 0x362)
 }
 BUILDING_COLUMNS = {  # abzug/gebaeude.txt
     "nr": "number",  # the building's slot in the game's list

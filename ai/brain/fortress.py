@@ -1,0 +1,864 @@
+"""Fortification stairs, attached-tower climbability, stand-ground garrison, and elevation defense.
+
+Every geometric and combat rule here is derived directly from OpenSHC (SHC 1.41 C++):
+- Perpendicular inward stairs (`M_MAPPER_STAIR = 27`):
+  `TileMapState/validateWallBuildPath.cpp:82-95,212-246`,
+  `TileMapState/isTileEnclosedByWallsOrGates.cpp:15-36`,
+  `TileMapState/getMaxWallHeightInBrushArea.cpp:11-32`,
+  `TileMapState/placeWalls.cpp:63-140,250-252`.
+  Stairs must start 1 tile inside a non-crenellated wall and drag perpendicularly inward
+  (~5 tiles for a high wall of height +90, descending by 16 per step).
+- Attached-tower climbability invariant:
+  `TileMapState/placeTower.cpp:17-53` NEVER calls `PathFindingState::createClimbData`,
+  unlike `placeGatehouseSmall.cpp:50-54` and `placeGatehouseLarge.cpp:50-54`.
+  Therefore every garrisonable tower must attach directly to a gatehouse or a
+  stair-connected wall with no crenellations blocking its access tile.
+- Anti-assassin gatehouse guard & stand-ground garrison (`GCT_UNIT_STANCE = 70`,
+  `USE_STAND_GROUND = 0`):
+  `BuildingsState/updateGateDrawBridgeOpenCloseLogic.cpp:31-294` flips an undefended
+  gatehouse to any attacking unit (including a lone stealth assassin) and opens it.
+  Stationing stand-ground defenders on every gatehouse prevents silent capture and stops
+  idle wandering (`UpdateArabianArcher.cpp:211`, `UpdateCrossbowman.cpp:186`).
+- Elevation advantage:
+  `UnitsState/prepareProjectileTarget.cpp:67-115` (downhill 0% archer scatter vs uphill
+  scatter up to 280/300 = 93.3%) and `UnitsState/processEntityDamageToUnit.cpp:328-337`
+  (uphill fire beyond 30 height units deals 1/3 arrow damage, 1/2 ballista damage, 1/20
+  against oil-carrying engineers).
+"""
+
+from __future__ import annotations
+
+import collections
+import dataclasses
+import importlib.util
+import math
+import os
+import sys
+
+# ---------------------------------------------------------------------------
+# Singleton sibling / facts loading (compatible with package & _loader imports)
+# ---------------------------------------------------------------------------
+
+
+def _load_loader():
+    mod = sys.modules.get("samurai__loader") or sys.modules.get("ai._loader")
+    if mod is not None:
+        sys.modules.setdefault("samurai__loader", mod)
+        return mod
+    path = os.path.abspath(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "_loader.py")
+    )
+    spec = importlib.util.spec_from_file_location("samurai__loader", path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["samurai__loader"] = mod
+    try:
+        spec.loader.exec_module(mod)
+    except BaseException:
+        if sys.modules.get("samurai__loader") is mod:
+            del sys.modules["samurai__loader"]
+        raise
+    return mod
+
+
+_LOADER = _load_loader()
+facts = _LOADER.load_facts()
+castle = _LOADER.beside(__file__, "castle")
+garrison = _LOADER.beside(__file__, "garrison")
+
+# ---------------------------------------------------------------------------
+# OpenSHC Constants
+# ---------------------------------------------------------------------------
+
+MAP_TILES = facts.MAP_TILES
+STAIR_MAPPER = facts.M_MAPPER_STAIR
+STAIR_STEP_HEIGHT = 16  # validateWallBuildPath.cpp:91,250 & placeWalls.cpp:132,250
+STAIR_MIN_WALL_HEIGHT = 17  # validateWallBuildPath.cpp:91 (height <= 16 rejected)
+WALL_HIGH_HEIGHT = facts.WALL_HIGH_HEIGHT  # 90 -> 5 stair tiles
+WALL_LOW_HEIGHT = facts.WALL_LOW_HEIGHT  # 60 -> 3 stair tiles
+
+UPHILL_DAMAGE_HEIGHT_DELTA = 30  # processEntityDamageToUnit.cpp:328
+UPHILL_STEEP_SCATTER_DELTA = 75  # prepareProjectileTarget.cpp:96
+UPHILL_SCATTER_CAP = 280  # prepareProjectileTarget.cpp:114
+SCATTER_DENOMINATOR = 300  # prepareProjectileTarget.cpp:120
+
+DOWNHILL_SIEGE_SCATTER = {
+    facts.CATAPULT: 20,
+    facts.BALLISTA: 20,
+    facts.FIRE_BALLISTA: 10,
+    facts.TREBUCHET: 50,
+    facts.MANGONEL: 60,
+}
+UPHILL_SIEGE_SCATTER_BONUS = {
+    facts.CATAPULT: 40,
+    facts.BALLISTA: 40,
+    facts.TREBUCHET: 60,
+    facts.MANGONEL: 70,
+}
+
+ORTHOGONAL_DIRS = ((1, 0), (-1, 0), (0, 1), (0, -1))
+GARRISONABLE_TOWERS = facts.TOWERS  # (74, 75, 76, 77, 78)
+SQUARE_AND_ROUND_TOWERS = (
+    facts.TOWER_DEFENSE_TYPE,
+    facts.TOWER_SQUARE_TYPE,
+    facts.TOWER_ROUND_TYPE,
+)
+CRITICAL_LORD_HP_RATIO = 0.35
+BASE_LORD_SAFETY_RATIO = 0.50
+MAX_LORD_SAFETY_RATIO = 0.85
+
+
+# ---------------------------------------------------------------------------
+# Map & Geometry Helpers
+# ---------------------------------------------------------------------------
+
+
+def on_map(tile: tuple[int, int]) -> bool:
+    """True when `(x, y)` lies inside Stronghold Crusader's 400x400 diamond map."""
+    x, y = tile
+    if y < 0 or y >= MAP_TILES:
+        return False
+    half = MAP_TILES // 2
+    first = half - 1 - y if y < half else y - half
+    return first <= x < MAP_TILES - first
+
+
+def chessboard(a: tuple[int, int], b: tuple[int, int]) -> int:
+    return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
+
+
+def orthogonal_neighbors(tile: tuple[int, int]) -> tuple[tuple[int, int], ...]:
+    x, y = tile
+    return tuple((x + dx, y + dy) for dx, dy in ORTHOGONAL_DIRS)
+
+
+def building_footprint(corner: tuple[int, int], building_type: int) -> frozenset[tuple[int, int]]:
+    """Every tile occupied by `building_type` whose NW corner sits at `corner`."""
+    side = facts.BUILDING_SIDE.get(building_type, 3)
+    x0, y0 = corner
+    return frozenset((x0 + dx, y0 + dy) for dx in range(side) for dy in range(side))
+
+
+def perimeter_tiles(footprint: frozenset[tuple[int, int]]) -> frozenset[tuple[int, int]]:
+    """All orthogonal perimeter tiles immediately bordering `footprint`."""
+    border = set()
+    for tile in footprint:
+        for nb in orthogonal_neighbors(tile):
+            if nb not in footprint:
+                border.add(nb)
+    return frozenset(border)
+
+
+# ---------------------------------------------------------------------------
+# 1. Perpendicular Inward Stairs (`M_MAPPER_STAIR = 27`)
+# ---------------------------------------------------------------------------
+
+
+@dataclasses.dataclass(frozen=True)
+class StairPlan:
+    """A validated perpendicular inward stair drag (`M_MAPPER_STAIR = 27`)."""
+
+    anchor: tuple[int, int]
+    start: tuple[int, int]
+    end: tuple[int, int]
+    inward_dir: tuple[int, int]
+    tiles: tuple[tuple[int, int], ...]
+    length: int
+    mapper: int = STAIR_MAPPER
+    stone_cost: int = 0
+
+
+def stair_length_for_height(wall_height_delta: int = WALL_HIGH_HEIGHT) -> int:
+    """Number of stair tiles needed to descend a wall of `wall_height_delta` cleanly.
+
+    Derived from `placeWalls.cpp:131-139,250-252` (`steps = budget - ground - 16`,
+    `budget -= 16` per tile): high wall (90) -> 5 tiles, low wall (60) -> 3 tiles.
+    Returns 0 when `wall_height_delta <= 16` (rejected by `validateWallBuildPath.cpp:91`).
+    """
+    if wall_height_delta < STAIR_MIN_WALL_HEIGHT:
+        return 0
+    return math.ceil((wall_height_delta - STAIR_STEP_HEIGHT) / STAIR_STEP_HEIGHT)
+
+
+def validate_stair_drag(
+    start: tuple[int, int],
+    end: tuple[int, int],
+    wall_tiles: set[tuple[int, int]] | frozenset[tuple[int, int]],
+    crenellated: set[tuple[int, int]] | frozenset[tuple[int, int]] = frozenset(),
+    blocked: set[tuple[int, int]] | frozenset[tuple[int, int]] = frozenset(),
+    wall_height: int = WALL_HIGH_HEIGHT,
+) -> tuple[bool, str]:
+    """Verify that a stair drag from `start` to `end` obeys OpenSHC stair rules.
+
+    Rejects:
+    - height <= 16
+    - diagonal or zero-length drags
+    - start tile on a wall or blocked tile
+    - start tile not orthogonally adjacent to an uncrenellated wall anchor
+    - drags parallel to the wall or into the wall (must run perpendicularly away from anchor!)
+    - drags too short to reach ground level or colliding with walls/obstacles/landing blocks
+    """
+    needed = stair_length_for_height(wall_height)
+    if needed <= 0:
+        return False, "wall_too_low"
+    if not on_map(start) or not on_map(end):
+        return False, "off_map"
+    dx = end[0] - start[0]
+    dy = end[1] - start[1]
+    if (dx != 0 and dy != 0) or (dx == 0 and dy == 0):
+        return False, "stair_must_be_orthogonal"
+    length = abs(dx) + abs(dy) + 1
+    if length < needed:
+        return False, "stair_too_short"
+    step_x = 0 if dx == 0 else (1 if dx > 0 else -1)
+    step_y = 0 if dy == 0 else (1 if dy > 0 else -1)
+
+    if start in wall_tiles or start in blocked:
+        return False, "start_blocked"
+
+    # The anchor MUST lie directly behind `start` along (-step_x, -step_y) so the drag is
+    # strictly perpendicular to the wall face (dragging parallel beside a wall or extending
+    # straight off a wall endpoint fails climbability).
+    anchor = (start[0] - step_x, start[1] - step_y)
+    if anchor not in wall_tiles:
+        return False, "not_perpendicular_to_wall"
+    if anchor in crenellated:
+        return False, "anchor_crenellated"
+
+    # Reject parallel extensions off wall endpoints: if the wall continues directly behind the
+    # anchor along (-step_x, -step_y) and has NO perpendicular wall neighbor at the anchor,
+    # this drag is collinear/parallel to the wall axis rather than perpendicular to a wall face.
+    behind_anchor = (anchor[0] - step_x, anchor[1] - step_y)
+    perp_left = (anchor[0] - step_y, anchor[1] + step_x)
+    perp_right = (anchor[0] + step_y, anchor[1] - step_x)
+    if behind_anchor in wall_tiles and perp_left not in wall_tiles and perp_right not in wall_tiles:
+        return False, "parallel_to_wall_endpoint"
+
+    # Every tile of the stair run + the ground landing tile must be on map and clear.
+    for step in range(length):
+        tile = (start[0] + step_x * step, start[1] + step_y * step)
+        if not on_map(tile) or tile in wall_tiles or tile in blocked:
+            return False, "stair_path_blocked"
+    landing = (start[0] + step_x * length, start[1] + step_y * length)
+    if not on_map(landing) or landing in wall_tiles or landing in blocked:
+        return False, "landing_blocked"
+    return True, "ok"
+
+
+def plan_perpendicular_stairs(
+    wall_tiles: set[tuple[int, int]] | frozenset[tuple[int, int]],
+    interior: tuple[int, int],
+    blocked: set[tuple[int, int]] | frozenset[tuple[int, int]] = frozenset(),
+    crenellated: set[tuple[int, int]] | frozenset[tuple[int, int]] = frozenset(),
+    wall_height: int = WALL_HIGH_HEIGHT,
+    preferred_anchor: tuple[int, int] | None = None,
+) -> StairPlan | None:
+    """Plan perpendicular inward stairs (~5 tiles from 1 tile inside the wall) toward `interior`.
+
+    Guarantees:
+    - Anchor wall tile is uncrenellated (`isTileEnclosedByWallsOrGates.cpp:18-35`).
+    - Start tile sits 1 tile inside the wall along the inward orthogonal normal.
+    - Drag runs strictly perpendicularly inward for `stair_length_for_height(wall_height)` tiles.
+    - Every stair tile and ground landing tile is on map, clear of walls, and clear of `blocked`.
+    """
+    length = stair_length_for_height(wall_height)
+    if length <= 0 or not wall_tiles:
+        return None
+
+    walls = frozenset(wall_tiles)
+    crenels = frozenset(crenellated)
+    obst = frozenset(blocked)
+    candidates: list[tuple[tuple[int, int, int, int], StairPlan]] = []
+
+    for wx, wy in sorted(walls):
+        if (wx, wy) in crenels:
+            continue
+        # Try orthogonal normals pointing inward (dot product with vector to interior > 0, or
+        # closest to interior). Also prefer wall tiles that are straight wall segments (two
+        # opposite wall neighbors perpendicular to the stair normal) rather than isolated corners.
+        vx, vy = interior[0] - wx, interior[1] - wy
+        for nx, ny in ORTHOGONAL_DIRS:
+            dot = nx * vx + ny * vy
+            if dot <= 0 and (vx != 0 or vy != 0):
+                continue
+            start = (wx + nx, wy + ny)
+            end = (wx + nx * length, wy + ny * length)
+            ok, _ = validate_stair_drag(start, end, walls, crenels, obst, wall_height=wall_height)
+            if not ok:
+                continue
+            # Check straight-wall alignment: neighbors perpendicular to (nx, ny) are walls
+            px, py = -ny, nx
+            straight_support = int((wx + px, wy + py) in walls) + int((wx - px, wy - py) in walls)
+            tiles = tuple((wx + nx * s, wy + ny * s) for s in range(1, length + 1))
+            pref_dist = 0 if preferred_anchor is None else chessboard((wx, wy), preferred_anchor)
+            interior_dist = chessboard(end, interior)
+            rank = (pref_dist, -straight_support, -dot, interior_dist)
+            plan = StairPlan(
+                anchor=(wx, wy),
+                start=start,
+                end=end,
+                inward_dir=(nx, ny),
+                tiles=tiles,
+                length=length,
+                mapper=STAIR_MAPPER,
+                stone_cost=castle.stone(length),
+            )
+            candidates.append((rank, plan))
+
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: (item[0], item[1].anchor, item[1].inward_dir))
+    return candidates[0][1]
+
+
+# ---------------------------------------------------------------------------
+# 2. Attached-Tower Climbability Invariant (`placeTower.cpp`)
+# ---------------------------------------------------------------------------
+
+
+@dataclasses.dataclass(frozen=True)
+class TowerValidation:
+    """Validation result for a garrisonable tower site."""
+
+    valid: bool
+    attached: bool
+    reason: str
+    corner: tuple[int, int]
+    tower_type: int
+    access_tile: tuple[int, int] | None = None
+    support_kind: str | None = None  # "gatehouse" or "stair_wall"
+    footprint: frozenset[tuple[int, int]] = frozenset()
+
+
+def connected_climbable_walls(
+    wall_tiles: set[tuple[int, int]] | frozenset[tuple[int, int]],
+    gatehouse_tiles: set[tuple[int, int]] | frozenset[tuple[int, int]] = frozenset(),
+    stair_anchors: set[tuple[int, int]] | frozenset[tuple[int, int]] = frozenset(),
+    crenellated: set[tuple[int, int]] | frozenset[tuple[int, int]] = frozenset(),
+) -> frozenset[tuple[int, int]]:
+    """Return every wall tile reachable on foot from a gatehouse or valid stair anchor.
+
+    Walkable wall traversal crosses orthogonal non-crenellated wall tiles (`wall_tiles - crenellated`).
+    """
+    walls = frozenset(wall_tiles)
+    crenels = frozenset(crenellated)
+    gates = frozenset(gatehouse_tiles)
+    walkable_walls = walls - crenels
+
+    seeds: set[tuple[int, int]] = set()
+    for anchor in stair_anchors:
+        if anchor in walkable_walls:
+            seeds.add(anchor)
+    for gtile in gates:
+        for nb in orthogonal_neighbors(gtile):
+            if nb in walkable_walls:
+                seeds.add(nb)
+
+    visited = set(seeds)
+    queue = collections.deque(sorted(seeds))
+    while queue:
+        cur = queue.popleft()
+        for nb in orthogonal_neighbors(cur):
+            if nb in walkable_walls and nb not in visited:
+                visited.add(nb)
+                queue.append(nb)
+    return frozenset(visited)
+
+
+def validate_attached_tower(
+    corner: tuple[int, int],
+    tower_type: int,
+    wall_tiles: set[tuple[int, int]] | frozenset[tuple[int, int]],
+    gatehouse_tiles: set[tuple[int, int]] | frozenset[tuple[int, int]] = frozenset(),
+    stair_anchors: set[tuple[int, int]] | frozenset[tuple[int, int]] = frozenset(),
+    crenellated: set[tuple[int, int]] | frozenset[tuple[int, int]] = frozenset(),
+    blocked: set[tuple[int, int]] | frozenset[tuple[int, int]] = frozenset(),
+) -> TowerValidation:
+    """Enforce the OpenSHC `placeTower.cpp` climbability invariant for a tower placement.
+
+    Because `TileMapState::placeTower` NEVER calls `createClimbData`, a standalone tower
+    cannot be climbed by units. Every planned garrisonable tower MUST attach directly along
+    its orthogonal perimeter to either:
+    1. A gatehouse tile (`placeGatehouseSmall/Large.cpp` creates climb data), OR
+    2. A stair-connected wall tile (`connected_climbable_walls`),
+    AND the connecting tile must NOT be blocked by crenellations!
+    """
+    fp = building_footprint(corner, tower_type)
+    if not all(on_map(t) for t in fp):
+        return TowerValidation(False, False, "off_map", corner, tower_type, footprint=fp)
+
+    walls = frozenset(wall_tiles)
+    gates = frozenset(gatehouse_tiles)
+    crenels = frozenset(crenellated)
+    obst = frozenset(blocked)
+    if fp & (obst | walls | gates):
+        return TowerValidation(False, False, "footprint_blocked", corner, tower_type, footprint=fp)
+
+    border = perimeter_tiles(fp)
+    climbable = connected_climbable_walls(walls, gates, stair_anchors, crenels)
+
+    # Check direct gatehouse attachment first (always climbable unless crenellated)
+    gate_contacts = sorted(t for t in border if t in gates and t not in crenels)
+    if gate_contacts:
+        return TowerValidation(
+            True,
+            True,
+            "ok",
+            corner,
+            tower_type,
+            access_tile=gate_contacts[0],
+            support_kind="gatehouse",
+            footprint=fp,
+        )
+
+    # Check stair/gate-connected non-crenellated wall attachment
+    wall_contacts = sorted(t for t in border if t in climbable)
+    if wall_contacts:
+        return TowerValidation(
+            True,
+            True,
+            "ok",
+            corner,
+            tower_type,
+            access_tile=wall_contacts[0],
+            support_kind="stair_wall",
+            footprint=fp,
+        )
+
+    # Distinguish diagnostic failure reasons cleanly
+    any_wall_touch = border & (walls | gates)
+    if not any_wall_touch:
+        return TowerValidation(False, False, "unattached_tower", corner, tower_type, footprint=fp)
+    if any_wall_touch <= crenels:
+        return TowerValidation(
+            False, False, "crenellation_blocks_door", corner, tower_type, footprint=fp
+        )
+    return TowerValidation(
+        False, False, "wall_has_no_climb_access", corner, tower_type, footprint=fp
+    )
+
+
+def plan_attached_tower(
+    tower_type: int,
+    wall_tiles: set[tuple[int, int]] | frozenset[tuple[int, int]],
+    gatehouse_tiles: set[tuple[int, int]] | frozenset[tuple[int, int]],
+    stair_anchors: set[tuple[int, int]] | frozenset[tuple[int, int]],
+    threat_origin: tuple[int, int],
+    crenellated: set[tuple[int, int]] | frozenset[tuple[int, int]] = frozenset(),
+    blocked: set[tuple[int, int]] | frozenset[tuple[int, int]] = frozenset(),
+) -> TowerValidation | None:
+    """Find the best valid attached tower corner facing `threat_origin`."""
+    side = facts.BUILDING_SIDE.get(tower_type, 5)
+    climbable = connected_climbable_walls(wall_tiles, gatehouse_tiles, stair_anchors, crenellated)
+    supports = climbable | (frozenset(gatehouse_tiles) - frozenset(crenellated))
+    if not supports:
+        return None
+
+    candidate_corners: set[tuple[int, int]] = set()
+    for sx, sy in supports:
+        for dx in range(-side, 2):
+            for dy in range(-side, 2):
+                # Must lie adjacent to (sx, sy) without overlapping it
+                if -side < dx <= 0 and -side < dy <= 0:
+                    continue
+                if dx in (-side, 1) and dy in (-side, 1):
+                    continue  # corner-only touch is not orthogonal adjacency
+                candidate_corners.add((sx + dx, sy + dy))
+
+    valid_sites: list[TowerValidation] = []
+    for corner in sorted(candidate_corners):
+        res = validate_attached_tower(
+            corner,
+            tower_type,
+            wall_tiles,
+            gatehouse_tiles,
+            stair_anchors,
+            crenellated=crenellated,
+            blocked=blocked,
+        )
+        if res.valid:
+            valid_sites.append(res)
+
+    if not valid_sites:
+        return None
+
+    def score(site: TowerValidation) -> tuple[int, int, tuple[int, int]]:
+        center = (site.corner[0] + side // 2, site.corner[1] + side // 2)
+        gate_bonus = 0 if site.support_kind == "gatehouse" else 1
+        return (chessboard(center, threat_origin), gate_bonus, site.corner)
+
+    return min(valid_sites, key=score)
+
+
+# ---------------------------------------------------------------------------
+# 3. Stand-Ground Garrison & Anti-Assassin Gatehouse Guard
+# ---------------------------------------------------------------------------
+
+
+@dataclasses.dataclass(frozen=True)
+class GarrisonOrder:
+    """Garrison assignment with explicit OpenSHC `USE_STAND_GROUND (0)` stance."""
+
+    unit_ids: tuple[int, ...]
+    destination: tuple[int, int]
+    role: str  # "gatehouse_guard", "tower_garrison", "wall_garrison", "keep_garrison"
+    building_id: int | None
+    stance: int = facts.USE_STAND_GROUND
+    stance_command_code: int = facts.GCT_UNIT_STANCE
+
+
+def recommended_garrison_size(enemy_lords: tuple[int, ...] | list[int], tick: int) -> int:
+    """Use `garrison.py` to estimate defensive archer count needed against known enemy AIs."""
+    if not enemy_lords:
+        return 8
+    max_pressure = max(
+        garrison.at(lord, True, tick) + garrison.at(lord, False, tick) * 0.5 for lord in enemy_lords
+    )
+    return max(6, min(40, int(math.ceil(max_pressure * 0.6))))
+
+
+def plan_garrison_assignments(
+    ranged_units: list[int] | tuple[int, ...],
+    melee_units: list[int] | tuple[int, ...],
+    gatehouses: list[dict],
+    towers: list[dict],
+    keep_tile: tuple[int, int],
+    threat_origin: tuple[int, int],
+    wall_positions: list[tuple[int, int]] = (),
+    enemy_lords: tuple[int, ...] | list[int] = (),
+    min_gate_guards: int | None = None,
+    per_tower_cap: int = 8,
+) -> list[GarrisonOrder]:
+    """Assign stand-ground garrison defenders (`GCT_UNIT_STANCE = 70`, `USE_STAND_GROUND = 0`).
+
+    Priority order:
+    1. **Anti-Assassin Gatehouse Guard**: every own gatehouse receives at least `min_gate_guards`
+       melee defenders (falling back to ranged if no melee available) stationed directly on the
+       gatehouse tile with `USE_STAND_GROUND = 0`, preventing silent capture and opening in
+       `updateGateDrawBridgeOpenCloseLogic.cpp:31-294`.
+    2. **Climbable Towers**: highest elevation & forward threat-facing attached towers receive
+       ranged defenders (`attached` must be True if specified; unattached towers are skipped!).
+    3. **Climbable Walls**: remaining ranged units split across wall positions facing `threat_origin`.
+    4. **Keep Roof**: any remaining ranged defenders stand ground on `keep_tile`.
+    """
+    orders: list[GarrisonOrder] = []
+    free_melee = list(melee_units)
+    free_ranged = list(ranged_units)
+
+    assassin_threat = any(lord in facts.ASSASSINS for lord in enemy_lords)
+    gate_quota = (
+        (2 if assassin_threat else 1) if min_gate_guards is None else max(1, min_gate_guards)
+    )
+
+    # 1. Anti-Assassin Gatehouse Guard (strictly mandatory on every gatehouse, round-robin!)
+    # Distribute 1 defender per gatehouse FIRST before reinforcing any gatehouse with a 2nd guard,
+    # preventing an undefended secondary gatehouse from flipping to a lone assassin.
+    ordered_gates = sorted(
+        gatehouses,
+        key=lambda g: (chessboard(tuple(g["tile"]), threat_origin), g.get("id", 0)),
+    )
+    gate_picks: list[list[int]] = [[] for _ in ordered_gates]
+    for _round in range(gate_quota):
+        for idx in range(len(ordered_gates)):
+            if free_melee:
+                gate_picks[idx].append(free_melee.pop(0))
+            elif free_ranged:
+                gate_picks[idx].append(free_ranged.pop(0))
+    for gate, picked in zip(ordered_gates, gate_picks, strict=True):
+        if picked:
+            orders.append(
+                GarrisonOrder(
+                    unit_ids=tuple(picked),
+                    destination=tuple(gate["tile"]),
+                    role="gatehouse_guard",
+                    building_id=gate.get("id"),
+                    stance=facts.USE_STAND_GROUND,
+                )
+            )
+
+    # 2. Attached Climbable Towers (highest elevation & nearest threat first).
+    # Require explicit verified attachment (`attached is True`) — never assume missing metadata
+    # is climbable (`TileMapState::placeTower` creates zero climb data!).
+    climbable_towers = [t for t in towers if t.get("attached") is True]
+    climbable_towers.sort(
+        key=lambda t: (
+            -facts.STRUCTURE_HEIGHT.get(t.get("type", facts.TOWER_SQUARE_TYPE), 180),
+            chessboard(tuple(t["tile"]), threat_origin),
+            t.get("id", 0),
+        )
+    )
+    for tower in climbable_towers:
+        if not free_ranged:
+            break
+        cap = int(tower.get("capacity", per_tower_cap))
+        chunk = free_ranged[:cap]
+        free_ranged = free_ranged[cap:]
+        if chunk:
+            orders.append(
+                GarrisonOrder(
+                    unit_ids=tuple(chunk),
+                    destination=tuple(tower["tile"]),
+                    role="tower_garrison",
+                    building_id=tower.get("id"),
+                    stance=facts.USE_STAND_GROUND,
+                )
+            )
+
+    # 3. Climbable Walls
+    if free_ranged and wall_positions:
+        sorted_walls = sorted(wall_positions, key=lambda p: (chessboard(p, threat_origin), p))
+        per_spot = max(1, math.ceil(len(free_ranged) / len(sorted_walls)))
+        for spot in sorted_walls:
+            if not free_ranged:
+                break
+            chunk = free_ranged[:per_spot]
+            free_ranged = free_ranged[per_spot:]
+            orders.append(
+                GarrisonOrder(
+                    unit_ids=tuple(chunk),
+                    destination=tuple(spot),
+                    role="wall_garrison",
+                    building_id=None,
+                    stance=facts.USE_STAND_GROUND,
+                )
+            )
+
+    # 4. Keep Roof fallback
+    if free_ranged:
+        orders.append(
+            GarrisonOrder(
+                unit_ids=tuple(free_ranged),
+                destination=tuple(keep_tile),
+                role="keep_garrison",
+                building_id=None,
+                stance=facts.USE_STAND_GROUND,
+            )
+        )
+
+    return orders
+
+
+# ---------------------------------------------------------------------------
+# 4. Lord-HP-Scaled `lordschutz` Threshold Helper
+# ---------------------------------------------------------------------------
+
+
+@dataclasses.dataclass(frozen=True)
+class LordSafetyDecision:
+    """Dynamic Lord-HP-scaled engagement safety gate for `lordschutz.LORD_MAY`."""
+
+    allowed: bool
+    projected_hp_ratio: float
+    required_hp_ratio: float
+    reason: str
+
+
+def lord_safety_threshold(
+    current_hp: int,
+    max_hp: int,
+    active_enemies: int = 1,
+    under_ranged_fire: bool = False,
+) -> float:
+    """Compute required post-fight Lord HP ratio scaled by current health and match danger.
+
+    - Healthy lord in 1v1: baseline 0.50 (Daniel's `LORD_KEEPS = 0.5`).
+    - Wounded lord (< 75% HP): progressively stricter reserve up to 0.85 so a chipped lord
+      never gambles into lethal burst.
+    - Multiple active opponents (2v2 / 4-corner FFA) or ranged crossfire: adds explicit margin.
+    """
+    if max_hp <= 0 or current_hp <= 0:
+        return 1.0
+    hp_ratio = max(0.0, min(1.0, current_hp / max_hp))
+    wound_penalty = max(0.0, 0.75 - hp_ratio) * 0.45
+    multi_enemy_margin = max(0, active_enemies - 1) * 0.05
+    ranged_margin = 0.10 if under_ranged_fire else 0.0
+    return min(
+        MAX_LORD_SAFETY_RATIO,
+        BASE_LORD_SAFETY_RATIO + wound_penalty + multi_enemy_margin + ranged_margin,
+    )
+
+
+def lord_may_engage(
+    current_hp: int,
+    max_hp: int,
+    expected_damage: float,
+    worst_case_mult: float = 1.5,
+    active_enemies: int = 1,
+    under_ranged_fire: bool = False,
+) -> LordSafetyDecision:
+    """Decide whether our Lord may safely engage (`lordschutz.LORD_MAY`)."""
+    if max_hp <= 0 or current_hp <= 0:
+        return LordSafetyDecision(False, 0.0, 1.0, "lord_dead_or_invalid")
+    hp_ratio = current_hp / max_hp
+    required = lord_safety_threshold(current_hp, max_hp, active_enemies, under_ranged_fire)
+    if hp_ratio < CRITICAL_LORD_HP_RATIO:
+        return LordSafetyDecision(False, hp_ratio, required, "lord_hp_critical")
+    worst_damage = max(0.0, expected_damage) * max(1.0, worst_case_mult)
+    projected = max(0.0, (current_hp - worst_damage) / max_hp)
+    if projected < required:
+        return LordSafetyDecision(False, projected, required, "projected_hp_below_threshold")
+    return LordSafetyDecision(True, projected, required, "safe_to_engage")
+
+
+# ---------------------------------------------------------------------------
+# 5. OpenSHC Elevation Advantage Evaluator
+# ---------------------------------------------------------------------------
+
+
+DEFAULT_SCATTER_RESIDUAL_HIT = 0.15
+
+
+@dataclasses.dataclass(frozen=True)
+class ElevationReport:
+    """OpenSHC ranged trade evaluation distinguishing terrain height vs total elevation.
+
+    Per `prepareProjectileTarget.cpp:25,67,94,122-149`:
+    - Scatter compares shooter `terrainOrClimbHeight` ONLY against target total elevation
+      (`target.terrainOrClimbHeight + target.buildingHeight`).
+    - Damage scaling (`processEntityDamageToUnit.cpp:328-337`, `shootProjectile.cpp`) uses
+      total launch elevation (`terrainOrClimbHeight + buildingHeight`) vs target total elevation.
+    - Scattered shots perturb `(shootTargetMicroX/Y)` (2/8) or `shootTargetZ` (6/8) rather than
+      deleting the projectile; `defender_unscattered_rate`/`attacker_unscattered_rate` report exact
+      unperturbed probabilities while `defender_hit_rate`/`attacker_hit_rate` include honest
+      residual hit probability (`scatter_residual_hit`) for perturbed shots.
+    """
+
+    defender_height: int
+    attacker_height: int
+    defender_scatter: float
+    attacker_scatter: float
+    defender_hit_rate: float
+    attacker_hit_rate: float
+    defender_damage_mult: float
+    attacker_damage_mult: float
+    exchange_multiplier: float
+    defender_terrain_height: int = 0
+    defender_building_height: int = 0
+    attacker_terrain_height: int = 0
+    attacker_building_height: int = 0
+    defender_unscattered_rate: float = 1.0
+    attacker_unscattered_rate: float = 1.0
+    scatter_residual_hit: float = DEFAULT_SCATTER_RESIDUAL_HIT
+
+
+def projectile_scatter_chance(
+    shooter_terrain_height: int,
+    target_total_height: int,
+    shooter_unit: int = facts.ARCHER,
+) -> float:
+    """Exact OpenSHC scatter probability (`prepareProjectileTarget.cpp:25,67-120`).
+
+    NOTE: `prepareProjectileTarget.cpp` compares ONLY `shooter.terrainOrClimbHeight`
+    (`shooter_terrain_height`) against `target.terrainOrClimbHeight + target.buildingHeight`
+    (`target_total_height`), NOT `shooter.terrainOrClimbHeight + shooter.buildingHeight`!
+    - Downhill (`shooter_terrain_height > target_total_height`): 0.0 for archers/crossbowmen/slingers;
+      small base scatter for siege engines (`20/300` catapult/ballista, `50/300` trebuchet).
+    - Level/Uphill (`shooter_terrain_height <= target_total_height`):
+      `delta = target_total_height - shooter_terrain_height`;
+      if `delta > 75`, `delta += delta // 2`; plus siege offset; capped at `280/300` (`93.3%`).
+    """
+    if shooter_terrain_height > target_total_height:
+        scatter = DOWNHILL_SIEGE_SCATTER.get(shooter_unit, 0)
+        return scatter / SCATTER_DENOMINATOR
+
+    scatter = target_total_height - shooter_terrain_height
+    if scatter > UPHILL_STEEP_SCATTER_DELTA:
+        scatter += scatter // 2
+
+    if shooter_unit == facts.FIRE_BALLISTA:
+        scatter = 0
+    else:
+        scatter += UPHILL_SIEGE_SCATTER_BONUS.get(shooter_unit, 0)
+
+    if scatter <= 0:
+        return 0.0
+    if scatter > UPHILL_SCATTER_CAP:
+        scatter = UPHILL_SCATTER_CAP
+    return scatter / SCATTER_DENOMINATOR
+
+
+def effective_scatter_hit_rate(
+    scatter_chance: float,
+    scatter_residual_hit: float = DEFAULT_SCATTER_RESIDUAL_HIT,
+) -> float:
+    """Estimate effective hit rate accounting honestly for perturbed scattered projectiles.
+
+    In `prepareProjectileTarget.cpp:122-149`, triggering scatter (`rng % 300 < scatter`) does NOT
+    discard the shot — it perturbs `(microX, microY)` (2/8) or `targetZ` (6/8) by an offset scaled
+    by `scatter`. Small perturbations and dense targets still connect, so effective hit rate is
+    `(1 - scatter) + scatter * residual` rather than naively assuming 100% of scattered shots miss.
+    """
+    p = max(0.0, min(1.0, float(scatter_chance)))
+    residual = max(0.0, min(1.0, float(scatter_residual_hit)))
+    return max(1e-6, (1.0 - p) + p * residual)
+
+
+def elevation_damage_multiplier(
+    shooter_total_height: int,
+    target_total_height: int,
+    shooter_unit: int = facts.ARCHER,
+    target_is_oil_engineer: bool = False,
+) -> float:
+    """Exact OpenSHC elevation damage scaling (`processEntityDamageToUnit.cpp:328-337`).
+
+    When shooting uphill by more than 30 height units (`startingHeight < targetZ - 30`):
+    - vs oil-carrying engineer: 1/20
+    - ballista bolt (`UT_S_BALLISTA` / `UT_S_FBALLISTA`): 1/2
+    - standard arrows/bolts/stones: 1/3
+    """
+    if shooter_total_height < target_total_height - UPHILL_DAMAGE_HEIGHT_DELTA:
+        if target_is_oil_engineer:
+            return 1.0 / 20.0
+        if shooter_unit in (facts.BALLISTA, facts.FIRE_BALLISTA):
+            return 1.0 / 2.0
+        return 1.0 / 3.0
+    return 1.0
+
+
+def evaluate_elevation_advantage(
+    defender_height: int,
+    attacker_height: int,
+    defender_unit: int = facts.ARCHER,
+    attacker_unit: int = facts.ARCHER,
+    defender_building_height: int = 0,
+    attacker_building_height: int = 0,
+    scatter_residual_hit: float = DEFAULT_SCATTER_RESIDUAL_HIT,
+) -> ElevationReport:
+    """Compute net ranged exchange multiplier distinguishing terrain height vs total elevation.
+
+    `defender_height` / `attacker_height` are each unit's `terrainOrClimbHeight` (e.g. `98` on a
+    high wall where terrain height includes the wall, or `8` on a tower where `recomputeUnitStandingHeight`
+    stores ground height in `terrainOrClimbHeight` and `192` in `defender_building_height`).
+    """
+    def_total = int(defender_height) + int(defender_building_height)
+    atk_total = int(attacker_height) + int(attacker_building_height)
+    def_scatter = projectile_scatter_chance(int(defender_height), atk_total, defender_unit)
+    atk_scatter = projectile_scatter_chance(int(attacker_height), def_total, attacker_unit)
+    def_unscattered = max(0.0, 1.0 - def_scatter)
+    atk_unscattered = max(0.0, 1.0 - atk_scatter)
+    def_hit = effective_scatter_hit_rate(def_scatter, scatter_residual_hit)
+    atk_hit = effective_scatter_hit_rate(atk_scatter, scatter_residual_hit)
+    def_dmg = elevation_damage_multiplier(def_total, atk_total, defender_unit)
+    atk_dmg = elevation_damage_multiplier(atk_total, def_total, attacker_unit)
+    exchange = (def_hit * def_dmg) / (atk_hit * atk_dmg)
+    return ElevationReport(
+        defender_height=def_total,
+        attacker_height=atk_total,
+        defender_scatter=def_scatter,
+        attacker_scatter=atk_scatter,
+        defender_hit_rate=def_hit,
+        attacker_hit_rate=atk_hit,
+        defender_damage_mult=def_dmg,
+        attacker_damage_mult=atk_dmg,
+        exchange_multiplier=exchange,
+        defender_terrain_height=int(defender_height),
+        defender_building_height=int(defender_building_height),
+        attacker_terrain_height=int(attacker_height),
+        attacker_building_height=int(attacker_building_height),
+        defender_unscattered_rate=def_unscattered,
+        attacker_unscattered_rate=atk_unscattered,
+        scatter_residual_hit=float(scatter_residual_hit),
+    )
+
+
+if __name__ in sys.modules:
+    sys.modules.setdefault("samurai_fortress", sys.modules[__name__])

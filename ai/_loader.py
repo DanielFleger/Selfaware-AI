@@ -51,9 +51,12 @@ def load_facts():
     existing = sys.modules.get("samurai_facts") or sys.modules.get("ai.facts")
     if existing is not None:
         sys.modules.setdefault("samurai_facts", existing)
+        sys.modules.setdefault("ai.facts", existing)
         return existing
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "facts.py")
-    return load_file("samurai_facts", path)
+    module = load_file("samurai_facts", path)
+    sys.modules.setdefault("ai.facts", module)
+    return module
 
 
 if __name__ in sys.modules:
