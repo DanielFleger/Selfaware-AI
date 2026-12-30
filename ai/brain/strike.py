@@ -744,7 +744,7 @@ class Strikes:
         than his price would bring there (aims.YIELDS), as long as her castle has a use for gold, and at his houses than the peasant he was
         would bring at one of her open workplaces, too - at his lord that is taken off already (aims.holds_up). A lord counts by what he
         can still do her harm with (aims.presses): one who raises nobody any more can wait while her castle grows. Until 30.12.2026 he came
-        first whenever he fell sooner so: in a match of that day 57 assassins were raised by tick 8,000, and her first inn stood at tick
+        first whenever he fell sooner so: in a match of that day 38 assassins were raised by tick 8,000, and her first inn stood at tick
         15,837. `s["means"]`: the gold her castle has a use for ("wants"), how many workplaces are "open", and the gold all of them
         together would bring in a tick ("jobs")."""
         plan, means = self.plan(s), s.get("means") or {}
