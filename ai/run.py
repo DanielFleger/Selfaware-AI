@@ -5636,6 +5636,7 @@ class Player:
         )
         horses = int(picture.get("available_horses", 0))
         eval_pic = dict(picture, idle_peasants=free)
+        live_prices = self._live_unit_prices()
         for euro_kind in candidates:
             gate = siege.check_euro_recruit_gate(
                 unit_type=euro_kind,
@@ -5645,12 +5646,18 @@ class Player:
                 idle_peasants=free,
                 available_horses=horses,
                 army_size=sum((picture.get("units") or {}).values()),
+                gold_costs=live_prices,
                 pending_recruits=self.euro_pending,
             )
             if gate.allowed and gate.max_trainable > 0:
                 want = min(army.WAVE, max_want, gate.max_trainable)
                 taken, used_gate = self.recruit_euro(
-                    tick, eval_pic, euro_kind, count=want, available_horses=horses
+                    tick,
+                    eval_pic,
+                    euro_kind,
+                    count=want,
+                    available_horses=horses,
+                    gold_costs=live_prices,
                 )
                 if taken > 0 and used_gate is not None:
                     self.pays(tick, taken * used_gate.gold_cost)
@@ -5856,6 +5863,16 @@ class Player:
                 }
             )
             self.euro_pending[unit_type] = self.euro_pending.get(unit_type, 0) + taken
+            self.say(
+                "Takt %d: wirbt %d %s in der Kaserne an. Gold %d, freie Bauern %d."
+                % (
+                    tick,
+                    taken,
+                    RECRUITS.get(unit_type, f"Typ {unit_type}"),
+                    int(picture.get("gold", 0)),
+                    int(picture.get("idle_peasants", 0)),
+                )
+            )
             self.note(
                 "order",
                 tick,
@@ -8490,6 +8507,20 @@ class Player:
         """The part of wish() that makes her castle grow: the next building of her opening, a hovel, or the workplace
         her reckoning names for a free peasant (`work`, choice)."""
         held, opening = self.passed_over(), self.next_of_opening(s, tick, picture=picture)
+        # Keep housing ahead of open workplace demand during heavy 10k recruitment so population
+        # does not stall at 48/58 while Press repeatedly drafts campfire peasants.
+        if (
+            opening is None
+            and s.get("open_jobs", 0) >= 4
+            and s["housing"] < 120
+            and s["housing"] - s["population"] < max(growth.ROOM_AHEAD, min(24, s["open_jobs"] + 8))
+            and growth.HOVEL not in held
+            and growth.HOVEL in self.cost
+            and s["have"].get(growth.GRANARY, 0) >= 1
+            and s["have"].get(growth.MARKET, 0) >= 1
+            and s["wood"] >= self.cost[growth.HOVEL]
+        ):
+            return growth.HOVEL, None, False
         if self._is_non_vanilla():
             alarmed = any((picture.get("approaching") or {}).values())
             raises = (
