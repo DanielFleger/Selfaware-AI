@@ -347,9 +347,7 @@ def test_who_has_assassins_himself_may_have_them_beside_his_lord():
         assert castle.hidden[0] == (there[0][0] if there else 0)
         return castle.hiding, reckoning.expect(castle, castle.fresh(12), 1000)[1]
 
-    his = {
-        "his_assassins": {HIS: aims.Unseen(12, 8, math.inf)}
-    }  # four of the twelve are not at his castle
+    his = {"his_assassins": {HIS: aims.Unseen(12, 8)}}  # four of the twelve are not at his castle
     hides, likely = reckoned(**his)
     assert hides == 8 and 0 < likely < 1 == reckoned()[1]
     # those she sees are no secret any more
@@ -357,7 +355,7 @@ def test_who_has_assassins_himself_may_have_them_beside_his_lord():
         reckoned(**his, defence_kinds={HIS: {ASSASSIN: 3}}, field_kinds={HIS: {ASSASSIN: 1}})[0]
         == 4
     )
-    few = {HIS: aims.Unseen(2, 2, math.inf)}
+    few = {HIS: aims.Unseen(2, 2)}
     assert reckoned(his_assassins=few, defence_kinds={HIS: {ASSASSIN: 3}})[0] == 0
     # and a man of hers who is near enough sees for her
     x, y = LORD_AT
@@ -414,32 +412,12 @@ def test_men_who_run_from_her_keep_are_there_sooner():
     assert aims.Aims.pace(dict(s, march=runs), HOME) == runs
 
 
-def test_while_she_waits_for_more_men_he_gets_more_too():
-    def hides(more, most=math.inf, **told):
-        s = picture(his_assassins={HIS: aims.Unseen(12, 8, most)}, **told)
-        return aims.Aims.hiding(s, HIS, more)
-
-    assert [hides(0), hides(5)] == [8, 13]
-    assert [hides(0, 10), hides(5, 10)] == [8, 10], "the game gives him no more than so many"
-    shown = {"defence_kinds": {HIS: {ASSASSIN: 3}}}
-    assert [hides(0, 10, **shown), hides(5, 10, **shown)] == [5, 7], "those she sees are among them"
-    # a man of hers stands before his lord: nobody hides there now, but who comes until then may
-    x, y = LORD_AT
-    assert hides(5, positions={71: (x - aims.SEES, y)}) == 5
-
-    def chances(most):
-        s = picture(his_assassins={HIS: aims.Unseen(12, 12, most)}, stake=4000)
-        s["scene"] = MEADOW.looks(s)
-        return {aim.men: aim.chance for aim in aims.Aims().storms(s, HIS, HOME, 12)}
-
-    stands_still, grows = chances(12), chances(math.inf)
-    now = [men for men in stands_still if men <= 12]
-    later = [men for men in stands_still if men > 12]
-    assert now and later and [stands_still[men] for men in now] == [grows[men] for men in now]
-    assert all(grows[men] <= stands_still[men] for men in later)
-    assert max(stands_still.values()) == 1 > max(grows.values()), (
-        "she never has enough for all of them"
-    )
+def test_she_waits_for_more_men_without_making_up_more_assassins_of_his():
+    s = picture(his_assassins={HIS: aims.Unseen(12, 8)}, stake=4000)
+    s["scene"] = MEADOW.looks(s)
+    reckoning = aims.Aims()
+    entry = reckoning.way(s, HIS, HOME).entry
+    assert [reckoning.castle(s, HIS, entry, then).hiding for then in (LATE, 2 * LATE)] == [8, 8]
 
 
 @pytest.mark.parametrize(

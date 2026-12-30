@@ -632,9 +632,15 @@ def raiding(s):
 
 def hunted(s):
     """(the tile, the enemy, how many of them) when assassins nobody sees tear her houses down, or None. Whose they are nobody
-    sees either: of him who can have most. When none of her enemies can have any, it is something else."""
+    sees either: of him she knows most of, and when she has seen none yet, of the nearest enemy who has or had a mercenary post
+    (`s["posts"]`), which everybody sees. When none ever had one, it is something else."""
     at, enemy = s.get("struck_unseen"), guard.can_come(s)[0]
-    return (at[0], enemy, at[1]) if at and enemy else None
+    if not at:
+        return None
+    if enemy is None:
+        keeps = [e for e in s["enemies"] if e in s["keeps"] and e in s.get("posts", ())]
+        enemy = min(keeps, key=lambda e: (distance(at[0], s["keeps"][e]), e), default=None)
+    return (at[0], enemy, at[1]) if enemy is not None else None
 
 
 class Council:

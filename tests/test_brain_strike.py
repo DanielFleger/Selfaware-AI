@@ -3878,9 +3878,9 @@ def test_whom_she_raises_at_home_for_his_lord_counts_for_the_later_storm():
         strikes.planned = (LATE, 0, strike.aims.Plan(None, more, 4, 0.0))
         reckon = strikes.aims.castle
 
-        def castle(s, his, entry, tick, more=0, but=(), pace=0, _reckon=reckon, _begins=begins):
+        def castle(s, his, entry, tick, but=(), pace=0, _reckon=reckon, _begins=begins):
             _begins.append((entry, tick - s["tick"]))
-            return _reckon(s, his, entry, tick, more, but, pace)
+            return _reckon(s, his, entry, tick, but, pace)
 
         strikes.aims.castle = castle
         press, asked, _rate = later(strikes, men, calm)

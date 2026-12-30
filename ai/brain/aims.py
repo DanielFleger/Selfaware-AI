@@ -173,11 +173,10 @@ class Others(typing.NamedTuple):
 
 
 class Unseen(typing.NamedTuple):
-    """The assassins an enemy can have, whom nobody sees (`s["his_assassins"]`, run.py)."""
+    """The assassins of an enemy she has seen and who still live as far as she knows (`s["his_assassins"]`, run.py)."""
 
     all: int  # everywhere, now
     home: int  # of these at his castle: none who are known not to be there
-    most: float  # and never more than so many at once
 
 
 class Way(typing.NamedTuple):
@@ -692,10 +691,10 @@ class Aims:
         tried, opened = self.lanes.get(enemy, (0, 0))
         return (opened + 1) / (tried + 1)
 
-    def castle(self, s, enemy, entry, then, more=0, but=(), pace=assassin.PACE):
+    def castle(self, s, enemy, entry, then, but=(), pace=assassin.PACE):
         """A storm.Storm on the way in to his lord, at his castle as it will stand at the tick `then`: whoever stands there now,
-        and as many more as a castle grows by until then (growth). `more`: so many men does she get until then; `but`:
-        these soldiers of his have fallen by then; `pace`: the ticks her men need for a tile of the way in."""
+        and as many more as a castle grows by until then (growth). `but`: these soldiers of his have fallen by then;
+        `pace`: the ticks her men need for a tile of the way in."""
         scene, lord, kinds = s["scene"](), s["lord_tiles"][enemy], s["hostile_kinds"]
         fighters = {
             nr: (tile, kinds[nr])
@@ -717,7 +716,7 @@ class Aims:
         if but:
             sees = [{nr: one for nr, one in seen.items() if nr not in but} for seen in sees]
             volleys = None
-        goal, hiding = self.health(s, enemy), self.hiding(s, enemy, more)
+        goal, hiding = self.health(s, enemy), self.hiding(s, enemy)
         there = storm.comes_at(entry, lord, {0: (lord, ASSASSIN)}, pace) if hiding else []
         where = there[0][0] if there else 0
         trap = stuck(entry, lord)
@@ -767,19 +766,17 @@ class Aims:
         return more[0], 1 + more[1] / max(1, shoot)
 
     @staticmethod
-    def hiding(s, enemy, more=0):
-        """How many assassins of his may wait beside his lord unseen: as many as he can have there (Unseen) less those she sees - and
-        none once a soldier of hers is so near to him that she would see them. `more`: while she gets so many, he does, too."""
+    def hiding(s, enemy):
+        """How many assassins of his wait beside his lord unseen: those she knows of there (Unseen) less those she sees now - and
+        none once a soldier of hers is so near to him that she would see them."""
         lord, his = s["lord_tiles"][enemy], (s.get("his_assassins") or {}).get(enemy)
-        if his is None:
+        if his is None or any(apart(tile, lord) <= SEES for tile in s["positions"].values()):
             return 0
         shown = sum(
             (s.get(where) or {}).get(enemy, {}).get(ASSASSIN, 0)
             for where in ("defence_kinds", "field_kinds")
         )
-        near = any(apart(tile, lord) <= SEES for tile in s["positions"].values())
-        there = 0 if near else max(0, his.home - shown)
-        return max(0, min(there + more, his.most - shown))
+        return max(0, his.home - shown)
 
     def expect(self, castle, men, worth, planned=False):
         """(the gold it brings, how likely his lord falls, how many men it costs, the ticks it takes) when these men go in, or go on
@@ -830,15 +827,15 @@ class Aims:
         # a part of those she has who are fewer than it takes with good luck would fall for nothing
         fewest = min(wanted, default=math.inf)
         some = {n for n in parts(have) if n >= fewest or n == have}
-        castles, found, tried = {(s["tick"] + walk, 0): there}, [], []
+        castles, found, tried = {s["tick"] + walk: there}, [], []
         for men in sorted({n for n in wanted if n > 0} | some):
             waits = wait(s, men - have, slaves - len(s.get("spades", ())))
             if waits == math.inf:
                 break
-            then, more = s["tick"] + walk + waits, max(0, men - have)
-            if (then, more) not in castles:
-                castles[then, more] = self.castle(s, enemy, way.entry, then, more, pace=pace)
-            castle = castles[then, more]
+            then = s["tick"] + walk + waits
+            if then not in castles:
+                castles[then] = self.castle(s, enemy, way.entry, then, pace=pace)
+            castle = castles[then]
             troop = castle.fresh(men + helpers)
             gold, chance, lost, ticks = self.expect(castle, troop, worth, planned=True)
             if opening:

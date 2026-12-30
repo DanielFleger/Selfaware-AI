@@ -10,7 +10,7 @@ HERS, ARCHER, FULL = 2, 70, 150000
 
 def picture(his, archers=8, health=FULL, teams=None, **more):
     teams = teams or {3: 2, 4: 2, 5: 3}
-    his = {enemy: guard.aims.Unseen(men, 0, 200) for enemy, men in his.items()}
+    his = {enemy: guard.aims.Unseen(men, 0) for enemy, men in his.items()}
     s = {"keeps": KEEPS, "teams": teams, "his_assassins": his, "own_lord": ((104, 103), health)}
     return dict(s, home_kinds={ARCHER: archers} if archers else {}, **more)
 

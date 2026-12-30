@@ -201,7 +201,7 @@ def assassins_come(play, number=40, **more):
     has room and comes first."""
     play.player.no_close_ring = False
     play.player.feared = threat()._replace(lord=9000.0)
-    his = {1: army.guard.aims.Unseen(number, 0, 200)}
+    his = {1: army.guard.aims.Unseen(number, 0)}
     lord = {"own_lord": (DOOR, army.FIGHT["health"][army.LORD]), "home_kinds": {}}
     return dict(crew(), his_assassins=his, teams={2: 1, 1: 2}, stake=9000, **lord, **more)
 

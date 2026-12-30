@@ -10,7 +10,7 @@ The trial match of 30.12.2026 (!KOphase Map 1, place 3 with a human ally against
 
 | Fault in the match | Cause, measured | Now |
 |---|---|---|
-| eight swordsmen beside her lord without need | she took Nizar to have as many assassins as she had raised herself; he had 4 at most | `run.Player.his_assassins`, `fight.json` "assassins_at_once" |
+| eight swordsmen beside her lord without need | she took Nizar to have as many assassins as she had raised herself | `run.Player.his_assassins`: only those she has seen |
 | first inn at tick 15,837 | men of a strike took all gold | `Player.castle_wants`, `army.kept_from`, `strike.Strikes.first`: gold goes where it brings more for a tick |
 | recruiting post fell only at tick 3,600 to 5,083 | it was worth 90 gold to her, less than a hovel | `raid.TRAINS` (post 1,097, barracks 2,378 gold, from 27 records), a granary at its whole worth |
 | no ring | it waited for free diggers she never had | `mason.py`, `Player.rampart`: begins from the first look on, stone of the start is kept |
@@ -23,10 +23,8 @@ her own economy grows. A lord who raises nobody any more can wait. No "only if" 
 
 Each in a git worktree and on a branch of its own, `wip/codex-<issue>`, cut from `main`. Do not merge into `main`; SAI reads and merges.
 
-- **C1, issue #418 - swordsmen at home against a human.** `his_assassins` still takes a HUMAN to have as many assassins as she has ever
-  raised. That is the same fault as against Nizar, and a human opponent complained of masses of swordsmen at her keep. Find a number
-  that rests on what she sees or has had at once (`self.at_once`), and show with tests that five more assassins of hers do not raise
-  her guard. Done when: `tests/test_run.py` has the case, and the old case for a human is changed with its reason.
+- **C1, issue #418 - done by SAI on 30.12.2026, nothing left for Codex.** `run.Player.his_assassins` counts, for every enemy alike, the
+  assassins her soldiers have seen, less those she saw fall. The tables "assassins" and "assassins_at_once" are gone: no player sees that.
 - **C2, issue #416 - recruit by benefit.** A new module `ai/brain/choice.py` without any input or output: given the purposes with their worth and
   the kinds she can recruit with price and strength (`ai/catalog/*.json`, `battle.py`), which man next brings most for his gold. All kinds
   for all purposes. Not wired into `army.py` yet. Done when: tests cover European and Arabian kinds, shooters, and "nobody is worth it".

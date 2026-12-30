@@ -53,8 +53,7 @@ AT_HOME = 40  # source: ai/brain/situation.py THREAT_RADIUS - what stands that n
 
 def numbers(path=None):
     """The game's table: {"health": {kind: points}, "melee": {kind: {kind: points a tick}}, "lords": {computer player: how many
-    hundredths of the health of a human's lord his has}, "assassins": {computer player: how many he takes along at most},
-    "assassins_at_once": {computer player: the most he was seen to have at one look}}."""
+    hundredths of the health of a human's lord his has}}."""
     path = path or os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "..", "catalog", "fight.json"
     )
@@ -74,13 +73,10 @@ def numbers(path=None):
     for row in melee.values():
         for kind in health:
             row.setdefault(kind, 0)  # an engine does nothing to an engine
-    by_player = {
-        name: {int(player): number for player, number in read[name].items()}
-        for name in ("lords", "assassins", "assassins_at_once")
-    }
+    lords = {int(player): share for player, share in read["lords"].items()}
     tell = {name: {int(kind): n for kind, n in read[name].items()} for name in ("reach", "pace")}
     shots = {int(by): {int(kind): n for kind, n in row.items()} for by, row in read["shots"].items()}
-    return {"health": health, "melee": melee, "shots": shots, **tell, **by_player}
+    return {"health": health, "melee": melee, "shots": shots, **tell, "lords": lords}
 
 
 def fight(mine, his, table, far=None):

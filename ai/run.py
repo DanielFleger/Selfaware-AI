@@ -783,13 +783,12 @@ class Player:
         # unit type -> recruits the game took that the eye does not show yet / the eye's count at her last view / how many of
         # them have come in this match
         self.coming, self.shown, self.had = {}, {}, {}
-        # the assassins of her enemies: number -> whose, of those her last view showed; enemy -> how many she saw fall; enemy ->
-        # (how many she had raised, how many he had at his castle) when a soldier of hers last stood before his lord
-        self.his_shown, self.his_fell, self.his_home = {}, {}, {}
-        # how many assassins each enemy can have raised: enemy -> as many as she has while he had a mercenary post; her own count
-        # and who had a post at her view before
-        self.his_raised, self.raised_was, self.posts = {}, 0, set()
-        self.at_once = 0  # the most assassins of hers who lived at one view (his_assassins)
+        # the assassins of her enemies: number -> whose, of those her last view showed, and of all she has seen and not seen fall;
+        # enemy -> how many she has met in this match; enemy -> (how many she had met, how many he had at his castle) when a
+        # soldier of hers last stood before his lord
+        self.his_shown, self.his_known = {}, {}
+        self.his_met, self.his_home = {}, {}
+        self.posts = set()  # the enemies who have or had a mercenary post: only they can have assassins (army.hunted)
         self.lords = set()  # the enemies whose lord she has seen (situation.read)
         # the houses of hers that lost health with nobody to be seen there: [(tick, tile, how much)] of the last round of blows,
         # and what each had at her view before
@@ -1634,7 +1633,13 @@ class Player:
             enemy: struck.get(enemy, 0) + out.get(enemy, 0) for enemy in {**struck, **out}
         }
         picture["stake"] = self.stake(picture, seen)
-        picture["his_assassins"] = self.his_assassins(view, picture)
+        self.posts |= {
+            enemy
+            for enemy in picture["enemies"]
+            if view["buildings"].get("%d:%d" % (enemy, army.POST_TYPE))
+        }
+        picture["posts"] = self.posts
+        picture["his_assassins"] = self.his_assassins(picture)
         # no assassin gets to him while her ring is closed
         safe = self.mason.safe(picture["tick"])
         picture["lord_guard"] = None if safe else army.guard.wanted(picture)
@@ -1664,13 +1669,17 @@ class Player:
         }
 
     def see_fall(self, picture, units):
-        """Counts the assassins of her enemies who have fallen before the eyes of her soldiers: her view before showed them, and they
-        are gone."""
+        """Keeps the assassins of her enemies whom she has seen, until they fall before the eyes of her soldiers: her view before
+        showed them, and they are gone."""
         living = {unit["nr"]: unit["owner"] for unit in units if unit["type"] == army.ASSASSIN}
         for nr, enemy in self.his_shown.items():
             if living.get(nr) != enemy:
-                self.his_fell[enemy] = self.his_fell.get(enemy, 0) + 1
+                self.his_known.pop(nr, None)
         self.his_shown = {nr: living[nr] for nr in picture["hostile"] if nr in living}
+        for nr, enemy in self.his_shown.items():
+            if self.his_known.get(nr) != enemy:
+                self.his_known[nr] = enemy
+                self.his_met[enemy] = self.his_met.get(enemy, 0) + 1
 
     def struck_unseen(self, tick, picture, listed):
         """(the tile, how many men) where somebody tears her houses down whom nobody sees, or None. A house that loses health by blows,
@@ -1715,56 +1724,25 @@ class Player:
         )
         return near, max(1, round(there))
 
-    def his_assassins(self, view, picture):
-        """enemy -> how many assassins he can have (aims.Unseen). Nobody sees them, so she goes by herself: whoever is no computer
-        player of the game - another SamurAI, a human - can have raised as many as she has in this match, but only while he had a
-        mercenary post, and that anybody sees; a computer player takes along no more than the game lets him
-        (ai/catalog/fight.json, "assassins"). Less those she has seen fall. And as soon as a soldier of hers stands before his
-        lord she sees who is there: those, and as many as she has raised since. In probe 17 (27.12.2026) nobody sat on place 1,
-        no post ever stood there, and at place 3 she paid for 61 swordsmen against assassins from there.
-        A human may keep all of his for one blow. Another SamurAI sends hers out as she does, and loses them: she never has more
-        at once than she has had herself. Without that the fear grows with every man she raises: in probe 17 she had raised 58 and
-        40 by tick 20,000, but never had more than 30 and 19 at once (leibwache_probe17.txt)."""
-        aims, kind, table = army.strike.aims, army.ASSASSIN, army.FIGHT["assassins"]
-        had_at_once = army.FIGHT["assassins_at_once"]
-        living = sum(his == kind for his in picture["kinds"].values())
-        hers, self.at_once = max(self.had.get(kind, 0), living), max(self.at_once, living)
-        more, self.raised_was = max(0, hers - self.raised_was), max(hers, self.raised_was)
-        posts = {
-            enemy
-            for enemy in picture["enemies"]
-            if view["buildings"].get("%d:%d" % (enemy, army.POST_TYPE))
-        }
-        for enemy in posts | self.posts:
-            self.his_raised[enemy] = self.his_raised.get(enemy, 0) + more
-        self.posts = posts
-        found = {}
-        for p in view["players"]:
-            enemy = p["slot"]
-            if enemy not in picture["enemies"]:
-                continue
-            sits = hands.seat(p)
-            most = table.get(p["current_ai"], 0) if sits == "computer" else math.inf
-            keeps = self.at_once if sits == "held" else math.inf
-            if sits == "computer":
-                # what such a lord had, or more when she sees more. Until 30.12.2026 he was given as many as she had raised herself: with
-                # every assassin of hers the guard of her own lord grew, 640 gold for eight swordsmen, and nobody ever came
-                sees = sum(
-                    picture[where].get(enemy, {}).get(kind, 0)
-                    for where in ("defence_kinds", "field_kinds")
-                    if picture.get(where)
-                )
-                keeps = max(sees, had_at_once.get(p["current_ai"], math.inf))
-            raised = self.his_raised.get(enemy, 0)
-            number = min(max(0, raised - self.his_fell.get(enemy, 0)), most, keeps)
-            lord = picture["lord_tiles"].get(enemy)
+    def his_assassins(self, picture):
+        """enemy -> how many assassins he has as far as she knows (aims.Unseen): those her soldiers have seen, less those she has seen
+        fall. The same for every enemy, a human or a computer player: she knows what a player at the screen knows
+        (docs/FAIRNESS.md). As soon as a soldier of hers stands before his lord she sees who is there: those, and as many as she
+        has met since.
+        Until 30.12.2026 a human was given as many as she had raised herself, which nothing she saw spoke for - with every assassin
+        of hers the guard of her own lord grew -, and a computer player what the game's own file on its lords lets him take
+        along, which no player can see."""
+        aims, found = army.strike.aims, {}
+        for enemy in picture["enemies"]:
+            number = sum(whose == enemy for whose in self.his_known.values())
+            met, lord = self.his_met.get(enemy, 0), picture["lord_tiles"].get(enemy)
             if lord and any(
                 aims.apart(at, lord) <= aims.SEES for at in picture["positions"].values()
             ):
-                there = picture["defence_kinds"].get(enemy, {}).get(kind, 0)
-                self.his_home[enemy] = raised, there
+                there = picture["defence_kinds"].get(enemy, {}).get(army.ASSASSIN, 0)
+                self.his_home[enemy] = met, there
             then, there = self.his_home.get(enemy, (0, number))
-            found[enemy] = aims.Unseen(number, min(number, there + raised - then), most)
+            found[enemy] = aims.Unseen(number, min(number, there + met - then))
         return found
 
     def means(self, view, picture):
@@ -4044,8 +4022,8 @@ class Player:
                 self.lord_guards, here = men, len(order["units"])
                 his = army.guard.who_can_come(picture, enemy)
                 self.say(
-                    "Takt %d: %d Schwertkämpfer %s sich direkt neben ihren Lord, %d %s es werden. Platz %s %s jetzt "
-                    "%d Meuchelmörder haben, und die sieht man erst kurz vorher."
+                    "Takt %d: %d Schwertkämpfer %s sich direkt neben ihren Lord, %d %s es werden. Bei Platz %s "
+                    "hat sie %d Meuchelmörder gesehen, und die tauchen erst kurz vor ihr auf."
                     % (
                         tick,
                         here,
@@ -4053,7 +4031,6 @@ class Player:
                         men,
                         "soll" if men == 1 else "sollen",
                         " und ".join(map(str, his)),
-                        "kann" if len(his) == 1 else "können zusammen",
                         number,
                     )
                 )

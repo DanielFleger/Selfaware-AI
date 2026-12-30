@@ -145,7 +145,7 @@ def storms(aims, reckons, s, enemy, have, helpers):
         means, pace = [home.means for home in homes if home.means], together(paces, men)
         for goes in begins(walks, men) if not waits else [walk]:
             castle = reckons.castle(
-                s, enemy, way.entry, s["tick"] + goes + waits, men[0] - have, pace=pace
+                s, enemy, way.entry, s["tick"] + goes + waits, pace=pace
             )
             troop = castle.fresh(helpers + every - sum(late(walks, men, goes, pace).values()))
             for steps, number in late(walks, men, goes, pace).items():

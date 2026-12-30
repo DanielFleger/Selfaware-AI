@@ -24,11 +24,9 @@ def test_the_table_is_the_games_own():
     )
 
 
-def test_of_the_games_own_lords_three_take_assassins_along():
-    assert T["assassins"] == {5: 5, 13: 40, 14: 10}  # Saladin, Nizar, the Sheriff
-    assert T["assassins_at_once"] == {
-        13: 4
-    }  # source: kommen_meuchelmoerder.txt, Nizar in three matches
+def test_no_table_tells_her_how_many_assassins_an_enemy_has():
+    # no player sees that (docs/FAIRNESS.md, R3 and F5): she goes by those her soldiers have seen
+    assert not [name for name in T if "assassins" in name]
 
 
 def test_the_game_gives_the_lords_of_its_computer_players_more_or_less_than_a_humans():

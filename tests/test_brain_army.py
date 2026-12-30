@@ -2355,9 +2355,21 @@ def test_fighters_at_her_buildings_far_from_her_keep_get_as_many_of_her_men_as_w
 
 def torn_down_unseen(men, raiders=2, at=OUT, others=(), can=9, **more):
     """Her picture when so many assassins nobody sees tear her farm down; NEAREST can have `can` of them."""
-    unseen = {NEAREST: army.strike.aims.Unseen(can, can, 99)}
+    unseen = {NEAREST: army.strike.aims.Unseen(can, can)}
     seen = dict(picture(men, others=others, **more), estate=[OUT], his_assassins=unseen)
     return dict(seen, struck_unseen=(at, raiders))
+
+
+def test_whoever_tears_her_farm_down_unseen_is_hunted_though_she_has_never_seen_an_assassin():
+    seen = dict(torn_down_unseen(MEN, can=0), his_assassins={})
+    # everybody sees who has a mercenary post, and only such an enemy can have assassins
+    keeps = {enemy: seen["keeps"][enemy] for enemy in seen["enemies"]}
+    far, *_, near = sorted(keeps, key=lambda enemy: -army.distance(OUT, keeps[enemy]))
+    assert army.hunted(dict(seen, posts={far, near})) == (OUT, near, 2)
+    assert army.hunted(dict(seen, posts={far})) == (OUT, far, 2)
+    assert army.hunted(seen) is None, "a siege engine, for one"
+    seen["posts"] = {far, near}
+    assert army.hunted(dict(seen, struck_unseen=None)) is None
 
 
 def hunters(orders):
@@ -2762,7 +2774,7 @@ def with_farms(seen, **more):
     """The picture with two farms of hers, one on each side of her keep, and an enemy who can have assassins."""
     houses = {n: army.raid.House(n, HERS, 32, at, False, 100) for n, at in enumerate(FARMS, 401)}
     doors = {number: off(house.corner, 1) for number, house in houses.items()}
-    unseen = {NEAREST: army.strike.aims.Unseen(9, 9, 99)}
+    unseen = {NEAREST: army.strike.aims.Unseen(9, 9)}
     return dict({**seen, "his_assassins": unseen, **more}, mine=houses, doors=doors)
 
 
@@ -2806,7 +2818,7 @@ def test_who_waits_far_out_at_her_farms_counts_as_at_home_and_goes_at_who_comes_
 
 def test_who_waits_stands_out_at_her_farms_against_whoever_may_come():
     # whether an enemy can have assassins does not matter: slaves, fighters and siege engines come to her farms, too
-    none = {NEAREST: army.strike.aims.Unseen(0, 0, 0)}
+    none = {NEAREST: army.strike.aims.Unseen(0, 0)}
     for unseen in (none, {}):
         seen = with_farms(picture(others=assassins() + slaves()), houses={}, his_assassins=unseen)
         orders = army.Council().decide(seen)
