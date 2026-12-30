@@ -83,7 +83,23 @@ local angriffWarten = nil
 local schlangeTakt = nil
 local auswahlZuletzt = {}
 local auswahlGeklaert = {}
+local letzteAuswahlDwords = {}
 local auswahlTakt = nil
+
+local TRIBES_BASE = 0x01667F78 + 40
+local TRIBE_SIZE  = 0x334
+local MAX_TRIBES  = 1249
+local TRIBE_OWNER = 0x04
+local TRIBE_STATE = 0x18
+local MAX_BUILDINGS = 1999
+local GATE_BUILDING_TYPES = { [45] = true, [46] = true, [47] = true }
+local DRAWBRIDGE_BUILDING_TYPE = 49
+local SNAP_SOLDIER_TYPES = {
+  [22] = true, [23] = true, [24] = true, [25] = true, [26] = true, [27] = true, [28] = true,
+  [37] = true, [55] = true, [70] = true, [71] = true, [72] = true, [73] = true, [74] = true,
+  [75] = true, [76] = true,
+}
+local ASSASSIN_SEEN_TILES = 20
 
 local START_GOLD_BASE = 0x00616680
 local _startGoldBase = nil
@@ -2666,34 +2682,46 @@ local function einzelbefehl(cmd)
     if auswahlTakt ~= nil and curT < auswahlTakt then
       auswahlZuletzt = {}
       auswahlGeklaert = {}
+      letzteAuswahlDwords = {}
     end
     auswahlTakt = curT
     local totalSel = core.readInteger(0x01387F38 + 0x20) or 0
     local ownSelCount = core.readInteger(0x01387F38 + 0x24 + ich * 4) or 0
     local prevIds = auswahlZuletzt[ich]
     local fullClear = (not auswahlGeklaert[ich]) or totalSel > 0 or (prevIds ~= nil and ownSelCount > #prevIds) or (prevIds == nil and ownSelCount > 0)
-    local alteAuswahl = nil
-    local alteDwords = nil
-    local function auswahlZurueck()
-      if alteAuswahl ~= nil then
-        for k = 0, 99 do core.writeInteger(BITS + k * 4, alteAuswahl[k]) end
-      elseif alteDwords ~= nil then
-        for addr, val in pairs(alteDwords) do core.writeInteger(addr, val) end
+    -- OpenSHC MakeUnitSelection.cpp serializes all 400 bytes (100 dwords) of selectedUnitsBitFlags.
+    -- Snapshot all 100 dwords and zero every non-zero dword (zero writes on already-zero dwords)
+    -- plus any previously dirty dword so stale bits in other dwords can never leak across orders.
+    local alteAuswahl = {}
+    local geaenderteDwords = {}
+    for k = 0, 99 do
+      local addr = BITS + k * 4
+      local v = (core.readInteger(addr) or 0) & 0xFFFFFFFF
+      alteAuswahl[k] = v
+      if v ~= 0 then
+        core.writeInteger(addr, 0)
+        geaenderteDwords[k] = true
       end
     end
-    local function switchToFullBitsClear()
-      if alteAuswahl ~= nil then return end
-      if alteDwords ~= nil then
-        for addr, val in pairs(alteDwords) do core.writeInteger(addr, val) end
-        alteDwords = nil
+    for k, _ in pairs(letzteAuswahlDwords) do
+      if not geaenderteDwords[k] and alteAuswahl[k] ~= 0 then
+        core.writeInteger(BITS + k * 4, 0)
+        geaenderteDwords[k] = true
       end
-      alteAuswahl = {}
-      for k = 0, 99 do alteAuswahl[k] = core.readInteger(BITS + k * 4) or 0 end
-      for k = 0, 99 do core.writeInteger(BITS + k * 4, 0) end
+    end
+    letzteAuswahlDwords = {}
+    local function auswahlZurueck()
+      if totalSel > 0 then
+        for k, _ in pairs(geaenderteDwords) do
+          core.writeInteger(BITS + k * 4, alteAuswahl[k])
+        end
+      else
+        for k, _ in pairs(geaenderteDwords) do
+          core.writeInteger(BITS + k * 4, 0)
+        end
+      end
     end
     if fullClear then
-      alteAuswahl = {}
-      for k = 0, 99 do alteAuswahl[k] = core.readInteger(BITS + k * 4) or 0 end
       local maxN = core.readInteger(0x01387F38) or 0
       for i = 1, math.min(maxN, 2999) do
         local u = 0x0138854C + i * 1168
@@ -2702,10 +2730,8 @@ local function einzelbefehl(cmd)
           core.writeSmallInteger(u + 180, 0)
         end
       end
-      for k = 0, 99 do core.writeInteger(BITS + k * 4, 0) end
       auswahlGeklaert[ich] = true
     else
-      alteDwords = {}
       if prevIds ~= nil then
         for _, pnr in ipairs(prevIds) do
           local u = 0x0138854C + pnr * 1168
@@ -2716,33 +2742,24 @@ local function einzelbefehl(cmd)
         end
       end
     end
+    local neueDwords = {}
     local n, gewaehlt = 0, {}
     for _, nr in ipairs(a.einheiten or {}) do
       nr = tonumber(nr) or 0
       local u = 0x0138854C + nr * 1168
-      if nr > 0 and core.readSmallInteger(u + 0x96) == ich and (core.readSmallInteger(u + 672) or 0) == 0 then
+      if nr >= 1 and nr < 3200 and nr == math.floor(nr)
+         and core.readSmallInteger(u + 0x96) == ich and (core.readSmallInteger(u + 672) or 0) == 0 then
         festhalten[nr] = nil
-        local wAddr = BITS + (nr // 32) * 4
-        local bitMask = 1 << (nr % 32)
-        local curWord = (core.readInteger(wAddr) or 0) & 0xFFFFFFFF
-        if alteDwords ~= nil then
-          if alteDwords[wAddr] == nil then
-            if curWord ~= 0 then
-              switchToFullBitsClear()
-              for _, prevNr in ipairs(gewaehlt) do
-                local pw = BITS + (prevNr // 32) * 4
-                core.writeInteger(pw, ((core.readInteger(pw) or 0) | (1 << (prevNr % 32))) & 0xFFFFFFFF)
-              end
-              curWord = (core.readInteger(wAddr) or 0) & 0xFFFFFFFF
-            else
-              alteDwords[wAddr] = 0
-            end
-          end
-        end
-        core.writeInteger(wAddr, (curWord | bitMask) & 0xFFFFFFFF)
+        local k = nr // 32
+        neueDwords[k] = ((neueDwords[k] or 0) | (1 << (nr % 32))) & 0xFFFFFFFF
+        geaenderteDwords[k] = true
+        letzteAuswahlDwords[k] = true
         n = n + 1
         gewaehlt[n] = nr
       end
+    end
+    for k, val in pairs(neueDwords) do
+      core.writeInteger(BITS + k * 4, val)
     end
     auswahlZuletzt[ich] = gewaehlt
     local TR = 0x01667F78 + 40
@@ -2966,8 +2983,27 @@ local function einzelbefehl(cmd)
     local ids = type(cmd.snap.ids) == "table" and cmd.snap.ids or cmd.snap
     local ich = tonumber(cmd.player) or core.readInteger(SLOT_ICH) or 1
     local readInt, readWord = core.readInteger, core.readSmallInteger
-    local sfmt = string.format
+    local sfmt, mabs = string.format, math.abs
     local myTeam = (ich >= 1 and ich <= 8) and (readInt(0x0117D548 + ich * 4) or 0) or 0
+    local ownSoldiersLoaded = false
+    local ownSoldiersX, ownSoldiersY, ownSoldierCount = {}, {}, 0
+    local function loadOwnSoldiers()
+      if ownSoldiersLoaded then return end
+      ownSoldiersLoaded = true
+      local maxU = readInt(0x01387F38) or 0
+      if maxU < 0 then maxU = 0 elseif maxU > 2999 then maxU = 2999 end
+      for i = 1, maxU do
+        local su = 0x0138854C + i * 1168
+        if (readWord(su + 0x8C) or 0) ~= 0
+           and (readWord(su + 672) or 0) == 0
+           and (readWord(su + 0x96) or 0) == ich
+           and SNAP_SOLDIER_TYPES[readWord(su + 0x8E) or 0] then
+          ownSoldierCount = ownSoldierCount + 1
+          ownSoldiersX[ownSoldierCount] = readWord(su + 0xC4) or 0
+          ownSoldiersY[ownSoldierCount] = readWord(su + 0xC6) or 0
+        end
+      end
+    end
     local parts = {}
     for _, rawId in ipairs(ids) do
       local nr = tonumber(rawId) or 0
@@ -2976,20 +3012,31 @@ local function einzelbefehl(cmd)
         if (readWord(u + 0x8C) or 0) ~= 0 then
           local owner = readWord(u + 0x96) or 0
           local utype = readWord(u + 0x8E) or 0
-          local state = readWord(u + 704) or 0
+          local ux = readWord(u + 0xC4) or 0
+          local uy = readWord(u + 0xC6) or 0
           local visible = true
           if owner ~= ich and utype == 73 then
             local hisTeam = (owner >= 1 and owner <= 8) and (readInt(0x0117D548 + owner * 4) or 0) or 0
             local allied = myTeam > 0 and hisTeam == myTeam
-            if not allied and state ~= 106 and state ~= 107 then
-              local dist = readInt(u + 0x438) or 0
-              if dist > 160 then visible = false end
+            if not allied then
+              -- OpenSHC updateUnits.cpp:367 tracks +0x438 to ANY enemy (FFA leak).
+              -- Match ai/brain/situation.py:shows() 1:1: visible only within 20 tiles
+              -- (Chebyshev) of requesting seat `ich`'s own living soldiers (MELEE+RANGED+LORD).
+              loadOwnSoldiers()
+              visible = false
+              for si = 1, ownSoldierCount do
+                local dx = mabs(ux - ownSoldiersX[si])
+                local dy = mabs(uy - ownSoldiersY[si])
+                if dx <= ASSASSIN_SEEN_TILES and dy <= ASSASSIN_SEEN_TILES then
+                  visible = true
+                  break
+                end
+              end
             end
           end
           if visible then
             local dying = readWord(u + 672) or 0
-            local ux = readWord(u + 0xC4) or 0
-            local uy = readWord(u + 0xC6) or 0
+            local state = readWord(u + 704) or 0
             local walks = readWord(u + 246) or 0
             local hp = readInt(u + 968) or 0
             local gx, gy, sentAt, tribe = -1, -1, -1, -1
@@ -3011,37 +3058,61 @@ local function einzelbefehl(cmd)
 
   if cmd.stance ~= nil and type(cmd.stance) == "table" then
     local s = cmd.stance
-    local rawSt = s.stance ~= nil and s.stance or s.haltung
+    local rawSt
+    if s.stance ~= nil then rawSt = s.stance
+    elseif s.haltung ~= nil then rawSt = s.haltung end
     local st = type(rawSt) == "number" and rawSt or STANCE_NAMES[tostring(rawSt or ""):lower()]
-    if st == nil or st < 0 or st > 2 then
+    if st == nil or st ~= math.floor(st) or st < 0 or st > 2 then
       log(WARNING, "STANCE: Haltung 0..2 erwartet.")
       return false
     end
     local ich = core.readInteger(SLOT_ICH) or -1
+    -- OpenSHC TribesState/setUnitStance.cpp:16 has no ownership or bounds check;
+    -- validate 1..1249 bounds, active tribeState (~= 0), and Tribe.owner == ich here.
+    local function validOwnTribe(tid)
+      if type(tid) ~= "number" or tid ~= math.floor(tid) or tid < 1 or tid > MAX_TRIBES then
+        return false, -1, 0
+      end
+      local tr = TRIBES_BASE + tid * TRIBE_SIZE
+      local trState = core.readSmallInteger(tr + TRIBE_STATE) or 0
+      local trOwner = core.readInteger(tr + TRIBE_OWNER) or -1
+      return (trState ~= 0 and trOwner == ich), trOwner, trState
+    end
     local tribes, seen = {}, {}
     if s.tribe ~= nil then
-      local tid = tonumber(s.tribe) or 0
-      if tid >= 1 then tribes[1] = tid; seen[tid] = true end
+      local tid = tonumber(s.tribe)
+      local okTr, trOwner, trState = validOwnTribe(tid)
+      if not okTr then
+        log(WARNING, string.format("STANCE Tick %d abgelehnt: Trupp %s ungueltig/fremd/inaktiv (Besitzer %d, Zustand %d, ich %d)",
+          tick(), tostring(s.tribe), trOwner, trState, ich))
+        return false
+      end
+      tribes[1] = tid
+      seen[tid] = true
     elseif type(s.einheiten) == "table" then
       for _, rawNr in ipairs(s.einheiten) do
         local nr = tonumber(rawNr) or 0
-        if nr >= 1 and nr <= 2999 then
+        if nr >= 1 and nr <= 2999 and nr == math.floor(nr) then
           local u = 0x0138854C + nr * 1168
           if (core.readSmallInteger(u + 0x8C) or 0) ~= 0
              and (core.readSmallInteger(u + 672) or 0) == 0
              and core.readSmallInteger(u + 0x96) == ich then
             local tid = core.readSmallInteger(u + 728) or 0
-            if tid >= 1 and not seen[tid] then
-              seen[tid] = true
-              tribes[#tribes + 1] = tid
+            if not seen[tid] then
+              local okTr = validOwnTribe(tid)
+              if okTr then
+                seen[tid] = true
+                tribes[#tribes + 1] = tid
+              end
             end
           end
         end
       end
     end
     if #tribes == 0 then
-      log(INFO, string.format("STANCE Tick %d abgelehnt: kein gueltiger Trupp (Haltung %d)", tick(), st))
-      return true
+      log(WARNING, string.format("STANCE Tick %d abgelehnt: kein gueltiger eigener aktiver Trupp (Haltung %d, ich %d)",
+        tick(), st, ich))
+      return false
     end
     local allOk, labels = true, {}
     for _, tid in ipairs(tribes) do
@@ -3056,23 +3127,35 @@ local function einzelbefehl(cmd)
 
   if cmd.gate ~= nil and type(cmd.gate) == "table" then
     local g = cmd.gate
-    local nr = tonumber(g.nr) or 0
-    local rawSt = g.zustand ~= nil and g.zustand or (g.state ~= nil and g.state or g.open)
+    local rawSt
+    if g.zustand ~= nil then rawSt = g.zustand
+    elseif g.state ~= nil then rawSt = g.state
+    elseif g.open ~= nil then rawSt = g.open end
     local st
-    if type(rawSt) == "boolean" then st = rawSt and 11 or 10
+    if rawSt == true then st = 11
+    elseif rawSt == false then st = 10
     elseif type(rawSt) == "number" then st = rawSt
-    else st = GATE_NAMES[tostring(rawSt or ""):lower()] end
+    elseif type(rawSt) == "string" then st = GATE_NAMES[rawSt:lower()] end
     if st ~= 10 and st ~= 11 and st ~= 12 then
       log(WARNING, "GATE: Zustand 10 (zu), 11 (auf) oder 12 (auto) erwartet.")
       return false
     end
+    local nr = tonumber(g.nr)
+    local maxB = core.readInteger(GEBAEUDE + 8) or 0
+    local maxValidB = math.min(maxB > 0 and (maxB - 1) or 0, MAX_BUILDINGS)
+    if nr == nil or nr ~= math.floor(nr) or nr < 1 or nr > maxValidB then
+      log(WARNING, string.format("GATE Nr %s abgelehnt: ausserhalb 1..%d", tostring(g.nr), maxValidB))
+      return false
+    end
     local b = GEBAEUDE + nr * G_SCHRITT
     local ich = core.readInteger(SLOT_ICH) or -1
+    local zustand = core.readSmallInteger(b + G_ZUSTAND) or 0
+    local btyp = core.readSmallInteger(b + G_TYP) or 0
     local besitzer = core.readSmallInteger(b + G_BESITZER) or -1
-    if nr < 1 or (core.readSmallInteger(b + G_ZUSTAND) or 0) == 0 or besitzer ~= ich then
-      log(INFO, string.format("GATE Nr %d abgelehnt: Besitzer %d, ich %d, Zustand %s", nr, besitzer, ich,
-        tostring(core.readSmallInteger(b + G_ZUSTAND))))
-      return true
+    if zustand == 0 or zustand == 3 or besitzer ~= ich or not GATE_BUILDING_TYPES[btyp] then
+      log(WARNING, string.format("GATE Nr %d abgelehnt: Typ %d, Besitzer %d, ich %d, Zustand %d",
+        nr, btyp, besitzer, ich, zustand))
+      return false
     end
     local uid = tonumber(g.uid) or (core.readInteger(b + 0xEC) or 0)
     local ok, err = befehlAbsetzen(45, { nr, st, uid })
@@ -3083,23 +3166,36 @@ local function einzelbefehl(cmd)
 
   if cmd.drawbridge ~= nil and type(cmd.drawbridge) == "table" then
     local d = cmd.drawbridge
-    local nr = tonumber(d.nr) or 0
-    local rawSt = d.zustand ~= nil and d.zustand or (d.state ~= nil and d.state or d.open)
+    local rawSt
+    if d.zustand ~= nil then rawSt = d.zustand
+    elseif d.state ~= nil then rawSt = d.state
+    elseif d.open ~= nil then rawSt = d.open
+    elseif d.lower ~= nil then rawSt = d.lower end
     local st
-    if type(rawSt) == "boolean" then st = rawSt and 11 or 10
+    if rawSt == true then st = 11
+    elseif rawSt == false then st = 10
     elseif type(rawSt) == "number" then st = rawSt
-    else st = DRAWBRIDGE_NAMES[tostring(rawSt or ""):lower()] end
+    elseif type(rawSt) == "string" then st = DRAWBRIDGE_NAMES[rawSt:lower()] end
     if st ~= 10 and st ~= 11 then
       log(WARNING, "DRAWBRIDGE: Zustand 10 (zu) oder 11 (auf) erwartet.")
       return false
     end
+    local nr = tonumber(d.nr)
+    local maxB = core.readInteger(GEBAEUDE + 8) or 0
+    local maxValidB = math.min(maxB > 0 and (maxB - 1) or 0, MAX_BUILDINGS)
+    if nr == nil or nr ~= math.floor(nr) or nr < 1 or nr > maxValidB then
+      log(WARNING, string.format("DRAWBRIDGE Nr %s abgelehnt: ausserhalb 1..%d", tostring(d.nr), maxValidB))
+      return false
+    end
     local b = GEBAEUDE + nr * G_SCHRITT
     local ich = core.readInteger(SLOT_ICH) or -1
+    local zustand = core.readSmallInteger(b + G_ZUSTAND) or 0
+    local btyp = core.readSmallInteger(b + G_TYP) or 0
     local besitzer = core.readSmallInteger(b + G_BESITZER) or -1
-    if nr < 1 or (core.readSmallInteger(b + G_ZUSTAND) or 0) == 0 or besitzer ~= ich then
-      log(INFO, string.format("DRAWBRIDGE Nr %d abgelehnt: Besitzer %d, ich %d, Zustand %s", nr, besitzer, ich,
-        tostring(core.readSmallInteger(b + G_ZUSTAND))))
-      return true
+    if zustand == 0 or zustand == 3 or besitzer ~= ich or btyp ~= DRAWBRIDGE_BUILDING_TYPE then
+      log(WARNING, string.format("DRAWBRIDGE Nr %d abgelehnt: Typ %d, Besitzer %d, ich %d, Zustand %d",
+        nr, btyp, besitzer, ich, zustand))
+      return false
     end
     local uid = tonumber(d.uid) or (core.readInteger(b + 0xEC) or 0)
     local ok, err = befehlAbsetzen(37, { nr, st, uid })
@@ -3691,6 +3787,11 @@ local function einzelbefehl(cmd)
 
 
   if cmd.eigenesGefecht ~= nil then
+    local ausgleich = tonumber(cmd.ausgleich) or 3
+    if (cmd.fair == true or cmd.league == true) and ausgleich ~= 3 then
+      log(WARNING, string.format("GEFECHT abgelehnt: fair/league verlangt ausgleich=3 (noAdvantage), bekommen %d", ausgleich))
+      return false
+    end
     local GSS  = 0x0191D768
     local CORE = 0x01FE7D10
 
@@ -3798,11 +3899,6 @@ local function einzelbefehl(cmd)
 
 
 
-    local ausgleich = tonumber(cmd.ausgleich) or 3
-    if (cmd.fair == true or cmd.league == true) and ausgleich ~= 3 then
-      log(WARNING, string.format("GEFECHT abgelehnt: fair/league verlangt ausgleich=3 (noAdvantage), bekommen %d", ausgleich))
-      return false
-    end
     core.writeInteger(0x01A24A4C, ausgleich)
     core.writeInteger(0x01A245A4, tonumber(cmd.startgueter) or 1)
 

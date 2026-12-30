@@ -14,6 +14,8 @@ lupa = pytest.importorskip("lupa")
 
 EYE = Path(__file__).resolve().parent.parent / "ai" / "eye" / "eye.lua"
 TICK, VIEW = 0x0117CADC, 0x01FE7D1C  # source: ai/eye/eye.lua TICK and VIEW (the same addresses)
+GAME_OVER, PLAYER_ALIVE = 0x0117D500, 0x0117EF40  # source: ai/eye/eye.lua GAME_OVER & PLAYER_ALIVE
+PLAYERS, PLAYER_SIZE, LORD_KILLED_BY = 0x0115BDF8, 0x39F4, 8720
 MAP_NAME = 0x01A22F9C  # source: ai/eye/eye.lua MAP_NAME (the same address)
 
 
@@ -145,3 +147,51 @@ def test_a_swap_that_keeps_failing_is_tried_again_at_every_call_and_ends_when_it
         assert read()["tick"] == 7
     tick()
     assert read()["tick"] == 8 and globals_of[0].fail_swaps == 0
+
+
+def test_the_eye_writes_immediately_when_game_over_flips_at_unchanged_tick_and_view(eye, tmp_path):
+    # OpenSHC checkSkirmishGameDefeat.cpp:124 can set gameOver=1 and overwrite playerIsAlive[p] = won[p]
+    # while tick and view stay unchanged; eye.lua must flush eye.json immediately and distinguish winning_team.
+    tick, memory, read = eye
+    memory.update(
+        {
+            TICK: 500,
+            VIEW: 14,
+            GAME_OVER: 0,
+            PLAYER_ALIVE + 1 * 2: 1,
+            PLAYER_ALIVE + 2 * 2: 1,
+            PLAYER_ALIVE + 3 * 2: 1,
+            PLAYERS
+            + 2 * PLAYER_SIZE
+            + LORD_KILLED_BY: 3,  # seat 2's lord fell, teammate seat 1 lives
+        }
+    )
+    tick()
+    snap0 = read()
+    assert (snap0["tick"], snap0["view"], snap0["game_over"]) == (500, 14, 0)
+    assert snap0["players"][0]["winning_team"] == 0
+    assert snap0["players"][1]["winning_team"] == 0
+
+    # Flip game_over 0 -> 1 at the EXACT same tick & view (team {1, 2} wins, seat 3 defeated)
+    memory[GAME_OVER] = 1
+    memory[PLAYER_ALIVE + 1 * 2] = 1
+    memory[PLAYER_ALIVE + 2 * 2] = (
+        1  # checkSkirmishGameDefeat sets won[2]=1 despite lord_killed_by=3
+    )
+    memory[PLAYER_ALIVE + 3 * 2] = 0
+    tick()
+    snap1 = read()
+    assert (snap1["tick"], snap1["view"], snap1["game_over"]) == (500, 14, 1)
+    assert snap1["players"][0]["alive"] == 1 and snap1["players"][0]["winning_team"] == 1
+    assert (
+        snap1["players"][1]["alive"] == 1
+        and snap1["players"][1]["winning_team"] == 1
+        and snap1["players"][1]["lord_killed_by"] == 3
+    )
+    assert snap1["players"][2]["alive"] == 0 and snap1["players"][2]["winning_team"] == 0
+
+    # Subsequent call with unchanged tick, view, and game_over writes nothing
+    file = tmp_path / "ucp" / "villagestudio" / "eye.json"
+    file.write_text("{}", encoding="utf-8")
+    tick()
+    assert read() == {}

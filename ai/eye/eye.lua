@@ -40,7 +40,12 @@ local SEED        = 0x01A279C4  -- # source: symbols.json SEC_RNG.seed; measured
 local COMPUTER_PLAYERS = 16     -- # source: the lobby's computer players, 1 (the Rat, read 24.12.2026) to 16 (the Abbot, whose place is SamurAI's)
 local TEAMS       = 0x0117D548  -- # source: symbols.json DAT_GameState.mapAndTime.playerTeams, int[9], index = player; the game's own isSameTeam (0x00401090) compares these numbers
 local GAME_OVER   = 0x0117D500  -- # source: OpenSHC DAT_GameState (0x0112B0B8) + mapAndTime (0x516D4) + gameOver (0xD74), BOOLEnum int
-local PLAYER_ALIVE = 0x0117EF40 -- # source: OpenSHC DAT_GameState (0x0112B0B8) + mapAndTime (0x516D4) + playerIsAlive[9] (0x27B4), short[9]
+-- # source: OpenSHC DAT_GameState (0x0112B0B8) + mapAndTime (0x516D4) + playerIsAlive[9] (0x27B4), short[9].
+-- NOTE (OpenSHC checkSkirmishGameDefeat.cpp:124): once gameOver becomes non-zero, the engine overwrites
+-- playerIsAlive[player] with (short)won[player] (1 for every player on the winning team, even if that player's
+-- own lord died earlier with lord_killed_by ~= 0). `alive` exposes the raw engine short while `winning_team`
+-- explicitly flags post-game_over team victory (1 iff game_over ~= 0 and playerIsAlive[sp] ~= 0, else 0).
+local PLAYER_ALIVE = 0x0117EF40
 local DENIED      = 13          -- # source: errno.h EACCES - io.open's answer when another program holds a file and does not share that access
 
 -- PlayerData offsets in bytes (types.json PlayerData, Ghidra export, OpenSHC PlayerData.hpp)
@@ -62,7 +67,7 @@ local SEAT_PROBE_SECONDS = 2.0  -- wall-clock fallback so paused games still det
 
 local sfmt, tconcat, schar, mfloor = string.format, table.concat, string.char, math.floor
 
-local lastTick, lastView = -1, -1
+local lastTick, lastView, lastGameOver = -1, -1, -1
 local kept = 0  -- how often the eye has put a human entry back since the game started; every view shows it
 local cost = { n = 0, last = 0, max = 0, sum = 0 }  -- os.clock per write that was swapped in, measured in the game itself
 
@@ -98,7 +103,7 @@ local PLAYER_FMT =
   '{"slot":%d,"popularity":%d,"peasant_clock":%d,"housing":%d,"at_fire":%d,"army":%d,"weeks_without_food":%d,' ..
   '"pop_ale":%d,"pop_religion":%d,"pop_fear":%d,"fear_level":%d,"pop_tax":%d,"pop_food":%d,"pop_crowding":%d,' ..
   '"population":%d,"tax_level":%d,"rations":%d,"pop_fair":%d,"ai_type":%d,"human_entry":%d,"current_ai":%d,"team":%d,' ..
-  '"alive":%d,"lord_killed_by":%d,"troops_lost":%d,"troops_killed":%d,"last_month_tax":%d,"goods":['
+  '"alive":%d,"winning_team":%d,"lord_killed_by":%d,"troops_lost":%d,"troops_killed":%d,"last_month_tax":%d,"goods":['
 local GOODS12_FMT = "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"
 
 local function int(a) return core.readInteger(a) or 0 end
@@ -122,7 +127,7 @@ local function read_map_json()
   return '"' .. tconcat(mapParts, "", 1, m) .. '"'
 end
 
-local function snapshot_json(tick, view)
+local function snapshot_json(tick, view, gameOver)
   local readInt = core.readInteger
   local readWord = core.readSmallInteger
 
@@ -193,7 +198,7 @@ local function snapshot_json(tick, view)
     end
   end
 
-  local gameOver = readInt(GAME_OVER) or 0
+  if gameOver == nil then gameOver = readInt(GAME_OVER) or 0 end
   local n = 0
   n = n + 1; buf[n] = sfmt(HEAD_FMT, cost.n, cost.last, cost.max, cost.sum, tick, view, gameOver, seed, maxUnits, nb, kept)
   n = n + 1; buf[n] = cachedMapJson
@@ -203,6 +208,8 @@ local function snapshot_json(tick, view)
     if sp > 1 then n = n + 1; buf[n] = "," end
     local base = PLAYERS + sp * PLAYER_SIZE
     local sp4 = sp * 4
+    local rawAlive = readWord(PLAYER_ALIVE + sp * 2) or 0
+    local winningTeam = (gameOver ~= 0 and rawAlive ~= 0) and 1 or 0
     n = n + 1; buf[n] = sfmt(
       PLAYER_FMT,
       sp,
@@ -227,7 +234,8 @@ local function snapshot_json(tick, view)
       readInt(FULL_ID + sp4) or 0,
       readInt(CURRENT_AI + sp4) or 0,
       readInt(TEAMS + sp4) or 0,
-      readWord(PLAYER_ALIVE + sp * 2) or 0,
+      rawAlive,
+      winningTeam,
       readInt(base + P_LORD_KILLER) or 0,
       readInt(base + P_TROOPS_LOST) or 0,
       readInt(base + P_TROOPS_KILLED) or 0,
@@ -420,13 +428,14 @@ end
 function M.tick()
   local t = int(TICK)
   local view = int(VIEW)
+  local gameOver = int(GAME_OVER)
   pcall(keep_seats, t, view)  -- first, and at every call: also while tick and screen stand
-  -- every game tick, and whenever the screen changes while the tick stands: after a saved game was loaded, the one view
-  -- of that tick still said "main menu" and no other followed while the game was held (measured 23.12.2026, shc pruefe)
-  if t == lastTick and view == lastView then return end
+  -- every game tick, whenever the screen changes while the tick stands, and whenever game_over flips
+  -- (checkSkirmishGameDefeat can flip gameOver 0 -> 1 at unchanged tick and view)
+  if t == lastTick and view == lastView and gameOver == lastGameOver then return end
   local clock = type(os) == "table" and os.clock or nil
   local t0 = clock and clock() or 0
-  local ok, encoded = pcall(snapshot_json, t, view)
+  local ok, encoded = pcall(snapshot_json, t, view, gameOver)
   if not ok then return end
   -- write to a side file and swap it in, so the page never reads half a file; without os.rename write directly
   local swap = type(os) == "table" and os.rename ~= nil
@@ -441,12 +450,12 @@ function M.tick()
     -- over). The view is then NOT counted as written, and neither is the one before it: the next call writes,
     -- whatever tick and screen it finds - also when that is the first call of the next match at the same tick.
     if not (called and renamed) then
-      lastTick, lastView = -1, -1
+      lastTick, lastView, lastGameOver = -1, -1, -1
       mapCacheValid = false
       return
     end
   end
-  lastTick, lastView = t, view
+  lastTick, lastView, lastGameOver = t, view, gameOver
   if clock then  -- cost of this write in microseconds, shown with the next one
     local us = mfloor((clock() - t0) * 1000000)
     cost.n = cost.n + 1; cost.last = us; cost.sum = cost.sum + us

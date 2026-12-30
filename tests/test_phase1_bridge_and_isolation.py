@@ -110,11 +110,13 @@ def test_eye_lua_six_new_fields_under_strict_ucp3_env(tmp_path, monkeypatch):
     snap = json.loads((folder / "eye.json").read_text(encoding="utf-8"))
     assert snap["game_over"] == 1
     assert snap["players"][0]["alive"] == 1
+    assert snap["players"][0]["winning_team"] == 1
     assert snap["players"][0]["lord_killed_by"] == 0
     assert snap["players"][0]["troops_lost"] == 22
     assert snap["players"][0]["troops_killed"] == 88
     assert snap["players"][0]["last_month_tax"] == 540
     assert snap["players"][1]["alive"] == 0
+    assert snap["players"][1]["winning_team"] == 0
     assert snap["players"][1]["lord_killed_by"] == 1
     assert snap["players"][1]["troops_lost"] == 88
     assert snap["players"][1]["troops_killed"] == 22
@@ -199,17 +201,20 @@ def test_logik_ok_selection_clear_avoids_full_3000_unit_scan_and_keeps_fallback(
     mem[UNITS + 11 * UNIT_SIZE + 728] = queued[0][1][0]
     mem[TICK] = 105
 
-    # Second attack with totalUnitsInSelection == 0 MUST run O(k) (<< 2500 unit scan!)
+    # Second attack with totalUnitsInSelection == 0 MUST skip the 2,500-unit struct scan
+    # and perform zero writes on already-zero selection dwords!
     counts["reads"] = 0
-    counts["auswahl_touches"] = 0
+    counts["auswahl_writes"] = 0
     mod.handleCommand(lua.eval("{ player = 2, angriff = { einheiten = {10, 11}, ziel = 99 } }"))
     mod.everyTick()
 
     assert mem[UNITS + 10 * UNIT_SIZE + 178] == 0
     assert mem[UNITS + 11 * UNIT_SIZE + 178] == 0
-    assert counts["reads"] < 150, f"expected O(k) reads, got {counts['reads']} with maxN=2500"
-    assert counts["auswahl_touches"] <= 10, (
-        f"expected O(k) AUSWAHL_BITS touches, got {counts['auswahl_touches']}"
+    assert counts["reads"] < 150, (
+        f"expected O(k) unit scan reads, got {counts['reads']} with maxN=2500"
+    )
+    assert counts["auswahl_writes"] <= 4, (
+        f"expected zero writes on zero dwords, got {counts['auswahl_writes']} AUSWAHL_BITS writes"
     )
 
     # Foreign selection present (totalUnitsInSelection > 0): falls back to full save/restore!
@@ -221,6 +226,78 @@ def test_logik_ok_selection_clear_avoids_full_3000_unit_scan_and_keeps_fallback(
     mod.handleCommand(lua.eval("{ player = 2, angriff = { einheiten = {10}, ziel = 99 } }"))
     mod.everyTick()
     assert mem[AUSWAHL_BITS + 20] == 0x12345678
+
+
+def test_logik_selection_clear_prevents_stale_dword_leakage_across_400_bytes(tmp_path, monkeypatch):
+    """Astra P0 #1: MakeUnitSelection serializes all 400 bytes (100 dwords) of selectedUnitsBitFlags.
+    If unit 10 (dword 0) has a stale bit set when an order for unit 65 (dword 2) executes,
+    dword 0 MUST be 0 at MakeUnitSelection time (zero leakage across all 100 dwords)."""
+    mem: dict[int, int] = {
+        TICK: 200,
+        PAUSE: 0,
+        SLOT_ICH: 2,
+        UNITS_STATE: 200,
+        UNITS_STATE + 0x20: 0,  # totalUnitsInSelection == 0
+    }
+    for uid in (10, 65):
+        mem[UNITS + uid * UNIT_SIZE + 0x96] = 2
+        mem[UNITS + uid * UNIT_SIZE + 672] = 0
+
+    serialized_dwords: list[list[int]] = []
+
+    def expose(addr, argc, cc):
+        if addr == 0x00489100:
+
+            def queue_cmd(this, nr):
+                if nr == 16:  # GCT_UNITS_SELECT -> MakeUnitSelection serializes all 100 dwords
+                    serialized_dwords.append([mem.get(AUSWAHL_BITS + k * 4, 0) for k in range(100)])
+                return 1
+
+            return queue_cmd
+        return lambda *a: 1
+
+    lua, mod, counts, _ = lua_guards.load_logik_strict(tmp_path, monkeypatch, mem, expose_fn=expose)
+
+    # First order warms auswahlGeklaert[2] = true for unit 10
+    mod.handleCommand(lua.eval("{ player = 2, angriff = { einheiten = {10}, ziel = 99 } }"))
+    mod.everyTick()
+
+    # Simulate stale bit left for unit 10 in dword 0 (and another stale bit in dword 99)
+    # while totalUnitsInSelection == 0 (e.g. after deselectAllUnitsOneByOne)
+    mem[TICK] = 225
+    mem[AUSWAHL_BITS + 0] = 1 << 10
+    mem[AUSWAHL_BITS + 99 * 4] = 1 << 3
+    counts["auswahl_writes"] = 0
+
+    # Order for unit 65 (dword 2, bit 1) on the fast path
+    mod.handleCommand(lua.eval("{ player = 2, angriff = { einheiten = {65}, ziel = 99 } }"))
+    mod.everyTick()
+
+    snap = serialized_dwords[-1]
+    assert snap[0] == 0, f"stale unit 10 leaked in dword 0: 0x{snap[0]:X}"
+    assert snap[99] == 0, f"stale bit leaked in dword 99: 0x{snap[99]:X}"
+    assert snap[2] == (1 << (65 % 32))
+    assert all(snap[k] == 0 for k in range(100) if k != 2)
+    # After order with totalSel == 0, dirty dwords are left cleanly zeroed
+    assert mem[AUSWAHL_BITS + 0] == 0
+    assert mem[AUSWAHL_BITS + 8] == 0
+    assert mem[AUSWAHL_BITS + 99 * 4] == 0
+    # Zero writes on the 97 untouched zero dwords (only dwords 0, 2, 99 written)
+    assert counts["auswahl_writes"] <= 6
+
+    # Also verify with live human selection (totalUnitsInSelection > 0):
+    # dword 0 MUST still be 0 during MakeUnitSelection, then restored afterward!
+    mem[TICK] = 250
+    mem[UNITS_STATE + 0x20] = 1
+    mem[AUSWAHL_BITS + 0] = 1 << 10
+    mod.handleCommand(lua.eval("{ player = 2, angriff = { einheiten = {65}, ziel = 99 } }"))
+    mod.everyTick()
+
+    snap_live = serialized_dwords[-1]
+    assert snap_live[0] == 0
+    assert snap_live[2] == (1 << (65 % 32))
+    assert mem[AUSWAHL_BITS + 0] == (1 << 10)
+    assert mem[AUSWAHL_BITS + 8] == 0
 
 
 def test_logik_coalescing_never_deletes_click_disengage_before_direct_move(tmp_path, monkeypatch):
@@ -311,14 +388,15 @@ def test_logik_snap_batches_units_and_enforces_fairness_masking(tmp_path, monkey
     mem: dict[int, int] = {
         TICK: 300,
         SLOT_ICH: 2,
+        UNITS_STATE: 50,
         TEAMS + 2 * 4: 1,
         TEAMS + 3 * 4: 2,
     }
-    # Unit 10: own unit (slot 2) -> full fields exposed
+    # Unit 10: own unit (slot 2) at (120, 130) -> full fields exposed & acts as own soldier
     u10 = UNITS + 10 * UNIT_SIZE
     mem[u10 + 0x8C] = 2
     mem[u10 + 0x96] = 2
-    mem[u10 + 0x8E] = 73  # assassin
+    mem[u10 + 0x8E] = 73  # assassin (in MELEE_UNITS)
     mem[u10 + 672] = 0
     mem[u10 + 704] = 2
     mem[u10 + 0xC4] = 120
@@ -346,15 +424,17 @@ def test_logik_snap_batches_units_and_enforces_fairness_masking(tmp_path, monkey
     mem[u20 + 728] = 77  # SECRET enemy tribeID!
     mem[u20 + 968] = 15000
 
-    # Unit 30: hidden enemy assassin (dist=240 > 160, non-fighting) -> MUST be completely omitted!
+    # Unit 30: hidden enemy assassin at (200, 200) (> 20 tiles from seat 2's soldiers) -> MUST be omitted!
     u30 = UNITS + 30 * UNIT_SIZE
     mem[u30 + 0x8C] = 2
     mem[u30 + 0x96] = 3
     mem[u30 + 0x8E] = 73
     mem[u30 + 704] = 2
-    mem[u30 + 0x438] = 240  # > 160 micro-units (> 20 tiles)
+    mem[u30 + 0xC4] = 200
+    mem[u30 + 0xC6] = 200
+    mem[u30 + 0x438] = 16  # small engine +0x438 must NOT be trusted
 
-    # Unit 31: revealed enemy assassin (dist=80 <= 160) -> included, with private fields masked!
+    # Unit 31: revealed enemy assassin at (125, 135) (Chebyshev dist 5 <= 20 from unit 10) -> included, masked!
     u31 = UNITS + 31 * UNIT_SIZE
     mem[u31 + 0x8C] = 2
     mem[u31 + 0x96] = 3
@@ -367,7 +447,9 @@ def test_logik_snap_batches_units_and_enforces_fairness_masking(tmp_path, monkey
     mem[u31 + 924] = 4
     mem[u31 + 728] = 91
     mem[u31 + 968] = 10000
-    mem[u31 + 0x438] = 80
+    mem[u31 + 0x438] = (
+        240  # large +0x438 irrelevant: Chebyshev distance to own soldier governs visibility
+    )
 
     # Unit 40: freed slot (logicalState == 0) -> omitted
     lua, mod, counts, _ = lua_guards.load_logik_strict(tmp_path, monkeypatch, mem)
@@ -406,10 +488,84 @@ def test_logik_snap_batches_units_and_enforces_fairness_masking(tmp_path, monkey
     assert parsed[31]["tribe"] == -1
 
 
+def test_logik_snap_ffa_assassin_visibility_never_leaks_via_third_party(tmp_path, monkeypatch):
+    """Astra P0 #4: In 3-seat FFA, seat 3 standing next to seat 4's assassin sets engine +0x438 small,
+    but seat 2 (distant) MUST NOT see seat 4's assassin in cmd.snap; seat 3 MUST see it."""
+    mem: dict[int, int] = {
+        TICK: 350,
+        SLOT_ICH: 2,
+        UNITS_STATE: 60,
+        TEAMS + 2 * 4: 1,
+        TEAMS + 3 * 4: 2,
+        TEAMS + 4 * 4: 3,
+    }
+
+    def put_unit(uid, owner, utype, x, y, *, dying=0, state=2, micro_dist=999):
+        u = UNITS + uid * UNIT_SIZE
+        mem[u + 0x8C] = 2
+        mem[u + 0x96] = owner
+        mem[u + 0x8E] = utype
+        mem[u + 672] = dying
+        mem[u + 704] = state
+        mem[u + 0xC4] = x
+        mem[u + 0xC6] = y
+        mem[u + 0xC8] = 99
+        mem[u + 0xCA] = 88
+        mem[u + 924] = 4
+        mem[u + 728] = 42
+        mem[u + 968] = 10000
+        mem[u + 0x438] = micro_dist
+
+    # Seat 2 distant living soldier (50, 50), plus a nearby peasant (non-soldier) & dying soldier!
+    put_unit(10, owner=2, utype=70, x=50, y=50)
+    put_unit(11, owner=2, utype=1, x=252, y=253)  # peasant - NOT a soldier
+    put_unit(12, owner=2, utype=75, x=251, y=251, dying=1)  # dying soldier - ignored
+    # Seat 3 soldier right next to seat 4's assassin
+    put_unit(20, owner=3, utype=27, x=250, y=250)
+    # Seat 4 assassin: tiny engine +0x438 (from seat 3) AND fighting state=106!
+    put_unit(30, owner=4, utype=73, x=252, y=252, state=106, micro_dist=16)
+
+    lua, mod, counts, _ = lua_guards.load_logik_strict(tmp_path, monkeypatch, mem)
+
+    # Seat 2 MUST NOT see seat 4's assassin (even though +0x438=16 and state=106!)
+    mod.handleCommand(lua.eval("{ player = 2, snap = {10, 20, 30} }"))
+    snap_s2 = hands.parse_unit_snap([m for _, m in counts["logs"] if m.startswith("SNAP ")])
+    assert set(snap_s2.keys()) == {10, 20}
+    assert 30 not in snap_s2
+
+    # Seat 3 IS within 20 tiles (Chebyshev distance 2) -> MUST see seat 4's assassin (masked!)
+    counts["logs"].clear()
+    mod.handleCommand(lua.eval("{ player = 3, snap = {20, 30} }"))
+    snap_s3 = hands.parse_unit_snap([m for _, m in counts["logs"] if m.startswith("SNAP ")])
+    assert set(snap_s3.keys()) == {20, 30}
+    assert snap_s3[30]["gx"] == -1 and snap_s3[30]["tribe"] == -1
+
+    # Exact Chebyshev boundary (20 visible, 21 hidden) for seat 2
+    put_unit(13, owner=2, utype=22, x=232, y=252)  # distance 20
+    counts["logs"].clear()
+    mod.handleCommand(lua.eval("{ player = 2, snap = {30} }"))
+    assert 30 in hands.parse_unit_snap([m for _, m in counts["logs"] if m.startswith("SNAP ")])
+
+    mem[UNITS + 13 * UNIT_SIZE + 0xC4] = 231  # distance 21 -> hidden again
+    counts["logs"].clear()
+    mod.handleCommand(lua.eval("{ player = 2, snap = {30} }"))
+    assert 30 not in hands.parse_unit_snap([m for _, m in counts["logs"] if m.startswith("SNAP ")])
+
+
 def test_logik_stance_gate_and_drawbridge_dispatch_verified_openshc_opcodes(tmp_path, monkeypatch):
     mem: dict[int, int] = {
         TICK: 75,
         SLOT_ICH: 2,
+        lua_guards.BUILDING_COUNT: 50,
+        # Active tribes owned by seat 2 (tribes 4, 5, 12) and foreign tribe 9 (seat 3)
+        TR_BASE + 4 * 0x334 + 0x04: 2,
+        TR_BASE + 4 * 0x334 + 0x18: 2,
+        TR_BASE + 5 * 0x334 + 0x04: 2,
+        TR_BASE + 5 * 0x334 + 0x18: 2,
+        TR_BASE + 12 * 0x334 + 0x04: 2,
+        TR_BASE + 12 * 0x334 + 0x18: 2,
+        TR_BASE + 9 * 0x334 + 0x04: 3,
+        TR_BASE + 9 * 0x334 + 0x18: 2,
         # Units 10 & 11 belong to seat 2 (tribes 4 and 5); unit 12 belongs to seat 3 (ignored!)
         UNITS + 10 * UNIT_SIZE + 0x8C: 2,
         UNITS + 10 * UNIT_SIZE + 0x96: 2,
@@ -420,16 +576,19 @@ def test_logik_stance_gate_and_drawbridge_dispatch_verified_openshc_opcodes(tmp_
         UNITS + 12 * UNIT_SIZE + 0x8C: 2,
         UNITS + 12 * UNIT_SIZE + 0x96: 3,
         UNITS + 12 * UNIT_SIZE + 728: 9,
-        # Gatehouse building #30 owned by seat 2 (uid 777)
+        # Gatehouse building #30 owned by seat 2 (BT_GATEHOUSELARGE=45, uid 777)
         GEBAEUDE + 30 * 0x32C + 0xE4: 1,
+        GEBAEUDE + 30 * 0x32C + 0xE6: 45,
         GEBAEUDE + 30 * 0x32C + 0xEA: 2,
         GEBAEUDE + 30 * 0x32C + 0xEC: 777,
-        # Drawbridge building #31 owned by seat 2 (uid 888)
+        # Drawbridge building #31 owned by seat 2 (BT_DRAWBRIDGE=49, uid 888)
         GEBAEUDE + 31 * 0x32C + 0xE4: 1,
+        GEBAEUDE + 31 * 0x32C + 0xE6: 49,
         GEBAEUDE + 31 * 0x32C + 0xEA: 2,
         GEBAEUDE + 31 * 0x32C + 0xEC: 888,
         # Foreign gatehouse #32 owned by seat 3 -> MUST be rejected
         GEBAEUDE + 32 * 0x32C + 0xE4: 1,
+        GEBAEUDE + 32 * 0x32C + 0xE6: 45,
         GEBAEUDE + 32 * 0x32C + 0xEA: 3,
         GEBAEUDE + 32 * 0x32C + 0xEC: 999,
     }
@@ -440,12 +599,12 @@ def test_logik_stance_gate_and_drawbridge_dispatch_verified_openshc_opcodes(tmp_
     mod.handleCommand(
         lua.eval("{ player = 2, stance = { einheiten = {10, 11, 12}, stance = 'stand_ground' } }")
     )
-    # Stance by direct tribe ID
+    # Stance by direct own active tribe ID
     mod.handleCommand(lua.eval("{ player = 2, stance = { tribe = 12, stance = 2 } }"))
-    # Gate close (10) & open (11) -> GCT_OPEN_OR_CLOSE_GATE = 45
+    # Gate close (10) & rejected foreign gate open (11) -> GCT_OPEN_OR_CLOSE_GATE = 45
     mod.handleCommand(lua.eval("{ player = 2, gate = { nr = 30, zustand = 'close' } }"))
     mod.handleCommand(lua.eval("{ player = 2, gate = { nr = 32, zustand = 'open' } }"))
-    # Drawbridge raise (10) & lower (11) -> GCT_UNKNOWN_37 = 37
+    # Drawbridge open (11) -> GCT_UNKNOWN_37 = 37
     mod.handleCommand(lua.eval("{ player = 2, drawbridge = { nr = 31, zustand = 'open' } }"))
 
     assert queued == [
@@ -457,17 +616,133 @@ def test_logik_stance_gate_and_drawbridge_dispatch_verified_openshc_opcodes(tmp_
     ]
 
 
+def test_logik_stance_refuses_foreign_inactive_and_out_of_bounds_tribes(tmp_path, monkeypatch):
+    """Astra P0 #2: TribesState::setUnitStance has no engine ownership check.
+    cmd.stance MUST refuse foreign, inactive, and out-of-bounds tribes."""
+    mem: dict[int, int] = {
+        TICK: 80,
+        SLOT_ICH: 2,
+        # Active tribe 9 owned by seat 3 (foreign!)
+        TR_BASE + 9 * 0x334 + 0x04: 3,
+        TR_BASE + 9 * 0x334 + 0x18: 2,
+        # Inactive tribe 10 owned by seat 2 (tribeState == 0)
+        TR_BASE + 10 * 0x334 + 0x04: 2,
+        TR_BASE + 10 * 0x334 + 0x18: 0,
+        # Active tribe 11 owned by seat 2 (valid)
+        TR_BASE + 11 * 0x334 + 0x04: 2,
+        TR_BASE + 11 * 0x334 + 0x18: 2,
+    }
+    queued, expose = _command_recorder(mem)
+    lua, mod, counts, _ = lua_guards.load_logik_strict(tmp_path, monkeypatch, mem, expose_fn=expose)
+
+    # Seat 2 MUST NOT change stance of seat 3's tribe 9, inactive tribe 10, or OOB tribes (0, 1250, -5)
+    for expr in (
+        "{ player = 2, stance = { tribe = 9, stance = 0 } }",
+        "{ player = 2, stance = { tribe = 10, stance = 1 } }",
+        "{ player = 2, stance = { tribe = 0, stance = 2 } }",
+        "{ player = 2, stance = { tribe = 1250, stance = 2 } }",
+        "{ player = 2, stance = { tribe = -5, stance = 2 } }",
+    ):
+        counts["logs"].clear()
+        mod.handleCommand(lua.eval(expr))
+        assert queued == [], f"unexpected command queued for {expr}: {queued}"
+        assert any(lvl == 2 and "abgelehnt" in msg for lvl, msg in counts["logs"])
+
+    # Own active tribe 11 succeeds
+    mod.handleCommand(lua.eval("{ player = 2, stance = { tribe = 11, stance = 1 } }"))
+    assert queued == [(70, [11, 1, 0, 0, 0, 0])]
+
+
+def test_logik_gate_and_drawbridge_boolean_false_and_strict_validation(tmp_path, monkeypatch):
+    """Astra P1 #1: open=false / lower=false / zustand=false must NOT be discarded by Lua `a and b or c`,
+    and building bounds, active state (~=0 and ~=3), owner, and building type must be validated."""
+    mem: dict[int, int] = {
+        TICK: 90,
+        SLOT_ICH: 2,
+        lua_guards.BUILDING_COUNT: 40,
+        # #10: own large gatehouse (45), active (1)
+        GEBAEUDE + 10 * 0x32C + 0xE4: 1,
+        GEBAEUDE + 10 * 0x32C + 0xE6: 45,
+        GEBAEUDE + 10 * 0x32C + 0xEA: 2,
+        GEBAEUDE + 10 * 0x32C + 0xEC: 1010,
+        # #11: own small gatehouse (46), active (2)
+        GEBAEUDE + 11 * 0x32C + 0xE4: 2,
+        GEBAEUDE + 11 * 0x32C + 0xE6: 46,
+        GEBAEUDE + 11 * 0x32C + 0xEA: 2,
+        GEBAEUDE + 11 * 0x32C + 0xEC: 1011,
+        # #12: own drawbridge (49), active (2)
+        GEBAEUDE + 12 * 0x32C + 0xE4: 2,
+        GEBAEUDE + 12 * 0x32C + 0xE6: 49,
+        GEBAEUDE + 12 * 0x32C + 0xEA: 2,
+        GEBAEUDE + 12 * 0x32C + 0xEC: 1012,
+        # #13: own granary (19) -> wrong type for both gate & drawbridge!
+        GEBAEUDE + 13 * 0x32C + 0xE4: 2,
+        GEBAEUDE + 13 * 0x32C + 0xE6: 19,
+        GEBAEUDE + 13 * 0x32C + 0xEA: 2,
+        GEBAEUDE + 13 * 0x32C + 0xEC: 1013,
+        # #14: own destroyed gatehouse (logicalState=3 -> BLS_REMOVE!)
+        GEBAEUDE + 14 * 0x32C + 0xE4: 3,
+        GEBAEUDE + 14 * 0x32C + 0xE6: 45,
+        GEBAEUDE + 14 * 0x32C + 0xEA: 2,
+        GEBAEUDE + 14 * 0x32C + 0xEC: 1014,
+        # #15: foreign drawbridge (owner=3)
+        GEBAEUDE + 15 * 0x32C + 0xE4: 2,
+        GEBAEUDE + 15 * 0x32C + 0xE6: 49,
+        GEBAEUDE + 15 * 0x32C + 0xEA: 3,
+        GEBAEUDE + 15 * 0x32C + 0xEC: 1015,
+    }
+    queued, expose = _command_recorder(mem)
+    lua, mod, counts, _ = lua_guards.load_logik_strict(tmp_path, monkeypatch, mem, expose_fn=expose)
+
+    # Boolean true AND false on gate (open/zustand/state) and drawbridge (open/lower/zustand/state)
+    mod.handleCommand(lua.eval("{ player = 2, gate = { nr = 10, open = true } }"))
+    mod.handleCommand(lua.eval("{ player = 2, gate = { nr = 10, open = false } }"))
+    mod.handleCommand(lua.eval("{ player = 2, gate = { nr = 11, zustand = false } }"))
+    mod.handleCommand(lua.eval("{ player = 2, drawbridge = { nr = 12, lower = true } }"))
+    mod.handleCommand(lua.eval("{ player = 2, drawbridge = { nr = 12, lower = false } }"))
+    mod.handleCommand(lua.eval("{ player = 2, drawbridge = { nr = 12, open = false } }"))
+
+    assert queued == [
+        (45, [10, 11, 1010, 0, 0, 0]),
+        (45, [10, 10, 1010, 0, 0, 0]),
+        (45, [11, 10, 1011, 0, 0, 0]),
+        (37, [12, 11, 1012, 0, 0, 0]),
+        (37, [12, 10, 1012, 0, 0, 0]),
+        (37, [12, 10, 1012, 0, 0, 0]),
+    ]
+
+    # Reject wrong type, destroyed (state=3), foreign owner, and OOB IDs without queuing
+    queued.clear()
+    for expr in (
+        "{ player = 2, gate = { nr = 13, open = false } }",  # granary
+        "{ player = 2, gate = { nr = 12, open = false } }",  # drawbridge != gatehouse
+        "{ player = 2, gate = { nr = 14, open = true } }",  # destroyed state=3
+        "{ player = 2, gate = { nr = 0, open = true } }",  # OOB low
+        "{ player = 2, gate = { nr = 40, open = true } }",  # OOB == maxBuildingsCount
+        "{ player = 2, drawbridge = { nr = 10, lower = false } }",  # gatehouse != drawbridge
+        "{ player = 2, drawbridge = { nr = 13, lower = true } }",  # granary
+        "{ player = 2, drawbridge = { nr = 15, lower = false } }",  # foreign owner
+        "{ player = 2, drawbridge = { nr = 2500, lower = false } }",  # OOB > MAX_BUILDINGS
+    ):
+        mod.handleCommand(lua.eval(expr))
+        assert queued == [], f"unexpected command queued for {expr}: {queued}"
+
+
 def test_logik_eigenes_gefecht_defaults_fair_ausgleich_3_and_preserves_selfplay_teams(
     tmp_path, monkeypatch
 ):
     mem: dict[int, int] = {TICK: 1}
     lua, mod, counts, _ = lua_guards.load_logik_strict(tmp_path, monkeypatch, mem)
 
-    # Fair mode rejects ausgleich != 3
+    # Fair mode rejects ausgleich != 3 BEFORE any lobby mutations (zero writes!)
+    counts["writes"] = 0
     mod.handleCommand(
         lua.eval("{ eigenesGefecht = true, fair = true, ausgleich = 2, karte = 'Test' }")
     )
     assert any("fair/league verlangt ausgleich=3" in m for _, m in counts["logs"])
+    assert counts["writes"] == 0, (
+        f"fair guard must reject before mutating lobby (writes={counts['writes']})"
+    )
 
     # Default ausgleich is 3 (noAdvantage) and selbstspiel preserves teams!
     mod.handleCommand(
@@ -753,13 +1028,34 @@ def test_startsperre_league_batch_allow_decrement_exhaust_and_scope_rejects(tmp_
     monkeypatch.setenv("SHC_INSTANZ", "hillclimb-vanilla")
     monkeypatch.setenv("SHC_LEAGUE_MAP", "Drawn and Quartered")
 
+    # (b) Lobby start WITHOUT explicit verified map_name MUST be rejected even if SHC_LEAGUE_MAP is set!
+    pkt, msgs = SS.filtern(lobby_start, pfad=str(permit_file))
+    assert pkt is None and "allowed_maps" in msgs[0]
+    assert json.loads(permit_file.read_text(encoding="utf-8"))["remaining"] == 2
+
+    # Decoy sibling command carrying an authorized map MUST NOT authorize a lobby start!
+    decoy_lobby = {
+        "befehle": [
+            {"id": 0, "karte": "Drawn and Quartered"},
+            {"id": 1, "knopf": "LobbyMenu_LobbyscreenStartButtonClick", "nr": 4},
+        ]
+    }
+    pkt, msgs = SS.filtern(decoy_lobby, pfad=str(permit_file))
+    assert pkt is None and "allowed_maps" in msgs[0]
+    assert json.loads(permit_file.read_text(encoding="utf-8"))["remaining"] == 2
+
     # Wrong way (befehl vs menue) rejected without decrementing
     pkt, msgs = SS.filtern(script_start, pfad=str(permit_file))
     assert pkt is None and "weg='menue'" in msgs[0]
     assert json.loads(permit_file.read_text(encoding="utf-8"))["remaining"] == 2
 
     # Wrong instance rejected without decrementing
-    pkt, msgs = SS.filtern(lobby_start, pfad=str(permit_file), instance="team-liga")
+    pkt, msgs = SS.filtern(
+        lobby_start,
+        pfad=str(permit_file),
+        instance="team-liga",
+        map_name="Drawn and Quartered",
+    )
     assert pkt is None and "allowed_instances" in msgs[0]
     assert json.loads(permit_file.read_text(encoding="utf-8"))["remaining"] == 2
 
@@ -768,8 +1064,8 @@ def test_startsperre_league_batch_allow_decrement_exhaust_and_scope_rejects(tmp_
     assert pkt is None and "allowed_maps" in msgs[0]
     assert json.loads(permit_file.read_text(encoding="utf-8"))["remaining"] == 2
 
-    # 1st valid start -> allowed, remaining becomes 1
-    pkt, msgs = SS.filtern(lobby_start, pfad=str(permit_file))
+    # 1st valid start (explicit verified map_name) -> allowed, remaining becomes 1
+    pkt, msgs = SS.filtern(lobby_start, pfad=str(permit_file), map_name="Drawn and Quartered")
     assert pkt is lobby_start and "league_batch allowed" in msgs[0] and "remaining=1" in msgs[0]
     assert json.loads(permit_file.read_text(encoding="utf-8"))["remaining"] == 1
 
@@ -784,8 +1080,68 @@ def test_startsperre_league_batch_allow_decrement_exhaust_and_scope_rejects(tmp_
     assert json.loads(permit_file.read_text(encoding="utf-8"))["remaining"] == 0
 
     # 3rd start -> exhausted, rejected!
-    pkt, msgs = SS.filtern(lobby_start, pfad=str(permit_file))
+    pkt, msgs = SS.filtern(lobby_start, pfad=str(permit_file), map_name="Green Haven")
     assert pkt is None and "exhausted" in msgs[0]
+
+
+def test_startsperre_rejects_multi_start_packet_and_unverified_befehl_maps(tmp_path, monkeypatch):
+    """Astra P0 #3: Multi-start packets (especially with an unauthorized map) and eigenesGefecht
+    without explicit authorized `karte` MUST be rejected without consuming any permit."""
+    permit_file = tmp_path / "league_befehl.json"
+    permit_file.write_text(
+        json.dumps(
+            {
+                "mode": "league_batch",
+                "remaining": 3,
+                "allowed_instances": ["hillclimb-vanilla"],
+                "allowed_maps": ["Green Haven"],
+                "authorized_by": "Daniel",
+                "weg": "befehl",
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SHC_INSTANZ", "hillclimb-vanilla")
+
+    # (a) 2 starts in 1 packet with 1 unauthorized map -> REJECTED without consuming permit
+    two_starts = {
+        "befehle": [
+            {"id": 1, "eigenesGefecht": True, "karte": "Green Haven"},
+            {"id": 2, "eigenesGefecht": True, "karte": "Unauthorized Map"},
+        ]
+    }
+    pkt, msgs = SS.filtern(two_starts, pfad=str(permit_file))
+    assert pkt is None and "multiple start" in msgs[0]
+    assert json.loads(permit_file.read_text(encoding="utf-8"))["remaining"] == 3
+
+    # Even 2 starts BOTH on authorized maps in one packet -> REJECTED without consuming permit
+    two_ok = {
+        "befehle": [
+            {"id": 1, "eigenesGefecht": True, "karte": "Green Haven"},
+            {"id": 2, "eigenesGefecht": True, "karte": "Green Haven"},
+        ]
+    }
+    pkt, msgs = SS.filtern(two_ok, pfad=str(permit_file))
+    assert pkt is None and "multiple start" in msgs[0]
+    assert json.loads(permit_file.read_text(encoding="utf-8"))["remaining"] == 3
+
+    # eigenesGefecht with only `map` (no `karte`, so logik.lua would fall back to default map) -> REJECTED
+    missing_karte = {"befehle": [{"id": 3, "eigenesGefecht": True, "map": "Green Haven"}]}
+    pkt, msgs = SS.filtern(missing_karte, pfad=str(permit_file), map_name="Green Haven")
+    assert pkt is None and "karte" in msgs[0]
+    assert json.loads(permit_file.read_text(encoding="utf-8"))["remaining"] == 3
+
+    # eigenesGefecht with unauthorized `karte` even when map_name is authorized -> REJECTED
+    bad_karte = {"befehle": [{"id": 4, "eigenesGefecht": True, "karte": "Unauthorized Map"}]}
+    pkt, msgs = SS.filtern(bad_karte, pfad=str(permit_file), map_name="Green Haven")
+    assert pkt is None
+    assert json.loads(permit_file.read_text(encoding="utf-8"))["remaining"] == 3
+
+    # Valid single eigenesGefecht with explicit authorized `karte` -> ALLOWED and decrements once
+    good = {"befehle": [{"id": 5, "eigenesGefecht": True, "karte": "Green Haven"}]}
+    pkt, msgs = SS.filtern(good, pfad=str(permit_file))
+    assert pkt is good and "remaining=2" in msgs[0]
+    assert json.loads(permit_file.read_text(encoding="utf-8"))["remaining"] == 2
 
 
 # ---------------------------------------------------------------------------
@@ -824,6 +1180,10 @@ def test_shc_aufstellen_o_onlyai_team_slicing_and_start_gold(monkeypatch):
 
     def fake_senden(commands, warte=None, bis=None):
         sent.append(commands)
+        if any("startGold" in c for c in commands):
+            return [
+                "[villagestudio]: STARTGOLD mode=0 balance=2: human 2000->3000, computer 2000->3000 (0x00616690)"
+            ]
         return []
 
     first = {
@@ -862,3 +1222,62 @@ def test_shc_aufstellen_o_onlyai_team_slicing_and_start_gold(monkeypatch):
         for batch in sent
         for c in batch
     )
+
+
+def test_shc_aufstellen_fairness_guard_before_mutations_and_start_gold_readback(monkeypatch):
+    """Astra P1 #3: aufstellen() must run fairness/start_gold guards BEFORE any lobby mutations
+    and verify explicit STARTGOLD readback (raising Fehler if unconfirmed or mismatched)."""
+    touched: list[str] = []
+    monkeypatch.setattr(
+        shc, "zustand", lambda: touched.append("zustand") or {"ansicht": shc.HAUPTMENUE}
+    )
+    monkeypatch.setattr(shc, "menue", lambda: touched.append("menue"))
+    monkeypatch.setattr(shc, "senden", lambda *a, **k: touched.append("senden") or [])
+
+    # 1. fair=True with gold != 3 rejects BEFORE any lobby call
+    with pytest.raises(shc.Fehler, match="gold=3"):
+        shc.aufstellen("Drawn and Quartered", "16,2", gold="2", fair=True)
+    assert touched == []
+
+    # 2. fair=True with asymmetric start_gold rejects BEFORE any lobby call
+    with pytest.raises(shc.Fehler, match="gleiches Startgold"):
+        shc.aufstellen(
+            "Drawn and Quartered",
+            "16,2",
+            start_gold={"human": 5000, "computer": 1000},
+            fair=True,
+        )
+    assert touched == []
+
+    # 3. Unconfirmed or mismatched STARTGOLD readback raises shc.Fehler
+    first = {
+        shc.KARTEN_INDEX + 4 * 0: [10],
+        shc.SPIELART: [1],
+        shc.VORTEIL: [3],
+        shc.MAP_SCROLL: [0],
+        shc.MAP_ROW: [0],
+        shc.MAP_READ: [0],
+        shc.SCHILDER: [10, 10, 20, 20] + [shc.NO_CHANGE] * 12,
+    }
+    monkeypatch.setattr(shc, "zustand", lambda: {"antwortet": True, "ansicht": shc.HAUPTMENUE})
+    monkeypatch.setattr(shc, "until_screen", lambda wanted: {"ansicht": wanted})
+    monkeypatch.setattr(shc, "kartenliste", lambda neu=False: (["Drawn and Quartered"], [10]))
+    monkeypatch.setattr(shc, "lesen_nach", lambda commands, warte=None: dict(first))
+
+    # Empty response -> raises Fehler
+    monkeypatch.setattr(shc, "senden", lambda commands, warte=None, bis=None: [])
+    with pytest.raises(shc.Fehler, match="startGold nicht bestaetigt"):
+        shc.aufstellen("Drawn and Quartered", "16", start_gold=3000, fair=True)
+
+    # Mismatched readback -> raises Fehler
+    monkeypatch.setattr(
+        shc,
+        "senden",
+        lambda commands, warte=None, bis=None: (
+            ["STARTGOLD mode=0 balance=2: human 2000->2000, computer 2000->3000 (0x00616690)"]
+            if any("startGold" in c for c in commands)
+            else []
+        ),
+    )
+    with pytest.raises(shc.Fehler, match="stimmt nach Ruecklesen nicht"):
+        shc.aufstellen("Drawn and Quartered", "16", start_gold=3000, fair=True)

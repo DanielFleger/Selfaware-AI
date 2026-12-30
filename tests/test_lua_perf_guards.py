@@ -123,6 +123,7 @@ def load_logik_strict(tmp_path: Path, monkeypatch, mem: dict[int, int], expose_f
         "writes": 0,
         "expose": 0,
         "auswahl_touches": 0,
+        "auswahl_writes": 0,
         "logs": [],
     }
 
@@ -136,6 +137,7 @@ def load_logik_strict(tmp_path: Path, monkeypatch, mem: dict[int, int], expose_f
         counts["writes"] += 1
         if AUSWAHL_BITS <= addr < AUSWAHL_BITS + 400:
             counts["auswahl_touches"] += 1
+            counts["auswahl_writes"] += 1
         mem[addr] = val
 
     def expose(addr, argc, cc):
@@ -433,6 +435,7 @@ def test_eye_json_equivalence_at_fire_and_empty_objects(tmp_path, monkeypatch):
     assert pl2["pop_fear"] == -300
     assert pl2["team"] == 2
     assert pl2["alive"] == 1
+    assert pl2["winning_team"] == 1
     assert pl2["lord_killed_by"] == 3
     assert pl2["troops_lost"] == 17
     assert pl2["troops_killed"] == 29

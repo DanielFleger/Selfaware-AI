@@ -1050,6 +1050,66 @@ START_GOLD_BALANCES = {
     4: "minorComputerAdvantage",
     5: "majorComputerAdvantage",
 }
+START_GOLD_ANSWER = re.compile(
+    r"STARTGOLD mode=(\d+) balance=(\d+): human (\d+)->(\d+), computer (\d+)->(\d+)"
+)
+
+
+def _as_bool(value):
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return value != 0
+    return str(value or "").strip().lower() in ("1", "true", "yes", "ja")
+
+
+def _build_start_gold_payload(start_gold, mode_num, balance_num, is_fair):
+    mode_name = START_GOLD_MODES.get(mode_num)
+    balance_name = START_GOLD_BALANCES.get(balance_num)
+    if mode_name is None or balance_name is None:
+        raise Fehler(
+            "start_gold braucht gueltige Spielart (1..3) und Gold-Regler (1..5), bekommen %s/%s"
+            % (mode_num, balance_num)
+        )
+    if isinstance(start_gold, dict):
+        payload = dict(start_gold)
+        payload.setdefault("mode", mode_name)
+        payload.setdefault("balance", balance_name)
+        expected_human = payload.get("human", payload.get("gold"))
+        expected_computer = payload.get("computer", payload.get("gold"))
+    else:
+        try:
+            amount = int(start_gold)
+        except (TypeError, ValueError) as exc:
+            raise Fehler("start_gold muss eine ganze Zahl sein: %r" % (start_gold,)) from exc
+        payload = {
+            "human": amount,
+            "computer": amount,
+            "mode": mode_name,
+            "balance": balance_name,
+        }
+        expected_human = amount
+        expected_computer = amount
+    for label, val in (("human", expected_human), ("computer", expected_computer)):
+        if val is not None:
+            if isinstance(val, bool) or not isinstance(val, int) or not (0 <= val <= 1000000):
+                raise Fehler("start_gold %s ausserhalb 0..1000000: %r" % (label, val))
+    if is_fair:
+        if payload.get("balance") not in ("noAdvantage", 2):
+            raise Fehler(
+                "Fair/League verlangt start_gold balance='noAdvantage', bekommen %r"
+                % (payload.get("balance"),)
+            )
+        if (
+            expected_human is not None
+            and expected_computer is not None
+            and expected_human != expected_computer
+        ):
+            raise Fehler(
+                "Fair/League verlangt gleiches Startgold fuer Mensch (%d) und KI (%d)"
+                % (expected_human, expected_computer)
+            )
+    return payload, expected_human, expected_computer
 
 
 def _lobby_slots(occupied, ai_count):
@@ -1059,7 +1119,17 @@ def _lobby_slots(occupied, ai_count):
     return list(range(1, min(9, 2 + ai_count)))
 
 
-def aufstellen(karte, kis, teams="", plaetze="", art="1", gold="3", start_gold=None, _wieder=False):
+def aufstellen(
+    karte,
+    kis,
+    teams="",
+    plaetze="",
+    art="1",
+    gold="3",
+    start_gold=None,
+    fair=False,
+    _wieder=False,
+):
     """Lobby wie ein Mensch aufstellen: Hauptmenue -> Eigenes Gefecht, Karte, KIs, Teams, Schilder. Startet NICHT (das macht
     starten mit Daniels Freigabe). Prueft am Ende Karte, Belegung und Teams aus dem Speicher. Seit 23.12.2026 ohne eigene
     Zeiten: den Bildschirmwechsel und die gelesene Karte zeigt das Spiel selbst an (until_screen, MAP_READ)."""
@@ -1082,6 +1152,22 @@ def aufstellen(karte, kis, teams="", plaetze="", art="1", gold="3", start_gold=N
         raise Fehler(
             "plaetze braucht %d Eintraege (Spieler 1 bis %d) oder %d (alle Spieler, der Mensch zuerst)"
             % (len(ki), len(ki), len(ki) + 1)
+        )
+    try:
+        mode_num = int(art)
+        balance_num = int(gold)
+    except (TypeError, ValueError) as exc:
+        raise Fehler("art/gold muessen ganze Zahlen sein: %r/%r" % (art, gold)) from exc
+    is_fair = _as_bool(fair)
+    # Fairness & start_gold guards run BEFORE any lobby mutations
+    if is_fair and balance_num != 3:
+        raise Fehler("Fair/League verlangt gold=3 (noAdvantage), bekommen %s" % gold)
+    gold_payload = None
+    expected_human = None
+    expected_computer = None
+    if start_gold is not None and str(start_gold).strip() != "":
+        gold_payload, expected_human, expected_computer = _build_start_gold_payload(
+            start_gold, mode_num, balance_num, is_fair
         )
     t0 = time.time()
     if zustand().get("ansicht") != HAUPTMENUE:
@@ -1128,7 +1214,7 @@ def aufstellen(karte, kis, teams="", plaetze="", art="1", gold="3", start_gold=N
             neu=True
         )  # gemerkte Liste veraltet (neue Karten) - neu lesen und noch einmal aufstellen
         return aufstellen(
-            karte, kis, teams, plaetze, art, gold, start_gold=start_gold, _wieder=True
+            karte, kis, teams, plaetze, art, gold, start_gold=start_gold, fair=fair, _wieder=True
         )
     if a[MAP_SCROLL][0] + a[MAP_ROW][0] != n:
         raise Fehler(
@@ -1154,22 +1240,25 @@ def aufstellen(karte, kis, teams="", plaetze="", art="1", gold="3", start_gold=N
             "Spielart/Gold stehen nicht: soll %s/%s, ist %s/%s"
             % (art, gold, a[SPIELART][0], a[VORTEIL][0])
         )
-    if start_gold is not None and str(start_gold).strip() != "":
-        mode_name = START_GOLD_MODES.get(int(art), "normal")
-        balance_name = START_GOLD_BALANCES.get(int(gold), "noAdvantage")
-        if isinstance(start_gold, dict):
-            gold_payload = dict(start_gold)
-            gold_payload.setdefault("mode", mode_name)
-            gold_payload.setdefault("balance", balance_name)
-        else:
-            gold_amount = int(start_gold)
-            gold_payload = {
-                "human": gold_amount,
-                "computer": gold_amount,
-                "mode": mode_name,
-                "balance": balance_name,
-            }
-        senden([{"startGold": gold_payload}])
+    if gold_payload is not None:
+        gold_lines = senden([{"startGold": gold_payload}])
+        confirmed = None
+        for line in gold_lines:
+            match = START_GOLD_ANSWER.search(line)
+            if match:
+                confirmed = (int(match.group(4)), int(match.group(6)))
+        if confirmed is None:
+            raise Fehler(
+                "startGold nicht bestaetigt (keine STARTGOLD-Antwort): %s"
+                % ("; ".join(gold_lines[-3:]) or "leere Antwort")
+            )
+        if (expected_human is not None and confirmed[0] != expected_human) or (
+            expected_computer is not None and confirmed[1] != expected_computer
+        ):
+            raise Fehler(
+                "startGold stimmt nach Ruecklesen nicht: soll (%s, %s), ist %s"
+                % (expected_human, expected_computer, confirmed)
+            )
     # Aufruf 2: KIs und Runder Tisch
     befehle = []
     for k in ki:

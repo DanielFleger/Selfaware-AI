@@ -48,26 +48,42 @@ def _weg(c):
     return None
 
 
-def _hat_gefecht(paket):
-    if not isinstance(paket, dict):
-        return None
-    return _weg(paket) or next((w for w in map(_weg, paket.get("befehle") or []) if w), None)
-
-
-def _extract_map(packet):
-    """Extract an explicit map name from a start packet when present."""
+def _collect_starts(packet):
+    """Return every `(way, cmd_dict)` start command found in `packet` (top-level and `befehle`)."""
     if not isinstance(packet, dict):
+        return []
+    found = []
+    top_way = _weg(packet)
+    if top_way:
+        found.append((top_way, packet))
+    items = packet.get("befehle")
+    if isinstance(items, (list, tuple)):
+        for item in items:
+            item_way = _weg(item)
+            if item_way:
+                found.append((item_way, item))
+    return found
+
+
+def _hat_gefecht(paket):
+    starts = _collect_starts(paket)
+    return starts[0][0] if starts else None
+
+
+def _command_map(cmd, way):
+    """Return the explicit map verified for a single start command, or None on conflict."""
+    if not isinstance(cmd, dict):
         return ""
-    for key in ("map", "karte"):
-        val = packet.get(key)
-        if isinstance(val, str) and val.strip():
-            return val.strip()
-    for item in packet.get("befehle") or ():
-        if isinstance(item, dict):
-            for key in ("map", "karte"):
-                val = item.get(key)
-                if isinstance(val, str) and val.strip():
-                    return val.strip()
+    if way == "befehl":
+        # logik.lua `cmd.eigenesGefecht` reads `cmd.karte` (falling back to "!KOphase Map 1").
+        # Require explicit `karte`, and reject conflicting `map` if both are present.
+        raw_primary = cmd.get("karte")
+        raw_alias = cmd.get("map")
+        primary_map = raw_primary.strip() if isinstance(raw_primary, str) else ""
+        alias_map = raw_alias.strip() if isinstance(raw_alias, str) else ""
+        if primary_map and alias_map and primary_map.lower() != alias_map.lower():
+            return None
+        return primary_map
     return ""
 
 
@@ -108,7 +124,7 @@ def lesen(pfad=None):
         return None
 
 
-def _check_league_batch(permit, packet, way, path, instance=None, map_name=None):
+def _check_league_batch(permit, packet, start_cmd, way, path, instance=None, map_name=None):
     """Validate and atomically decrement a scoped `league_batch` permit."""
     authorized_by = str(permit.get("authorized_by") or "").strip()
     if not authorized_by:
@@ -138,15 +154,37 @@ def _check_league_batch(permit, packet, way, path, instance=None, map_name=None)
             "STARTSPERRE: league_batch rejected - instance %r not in allowed_instances %r"
             % (active_instance, allowed_instances)
         ]
+    cmd_inst = str(start_cmd.get("instance") or start_cmd.get("instanz") or "").strip()
+    if cmd_inst and cmd_inst.lower() not in allowed_inst_norm:
+        return None, [
+            "STARTSPERRE: league_batch rejected - command instance %r not in allowed_instances %r"
+            % (cmd_inst, allowed_instances)
+        ]
     allowed_maps = permit.get("allowed_maps")
     if not isinstance(allowed_maps, list) or not allowed_maps:
         return None, ["STARTSPERRE: league_batch rejected - allowed_maps missing or empty"]
-    active_map = (
-        str(map_name).strip()
-        if map_name is not None
-        else (_extract_map(packet) or os.environ.get("SHC_LEAGUE_MAP", "").strip())
-    )
     allowed_maps_norm = {str(item).strip().lower() for item in allowed_maps if str(item).strip()}
+    explicit_map = str(map_name).strip() if map_name is not None else ""
+    if way == "befehl":
+        cmd_map = _command_map(start_cmd, way)
+        if cmd_map is None:
+            return None, [
+                "STARTSPERRE: league_batch rejected - conflicting map/karte fields in start command"
+            ]
+        if not cmd_map:
+            return None, [
+                "STARTSPERRE: league_batch rejected - eigenesGefecht requires explicit authorized 'karte'"
+            ]
+        if explicit_map and explicit_map.lower() != cmd_map.lower():
+            return None, [
+                "STARTSPERRE: league_batch rejected - command map %r does not match verified map %r"
+                % (cmd_map, explicit_map)
+            ]
+        active_map = cmd_map
+    else:
+        # Lobby start click carries no map to the engine; never trust ambient env vars or
+        # unverified sibling/button fields - require an explicitly verified `map_name`.
+        active_map = explicit_map
     if not active_map or active_map.lower() not in allowed_maps_norm:
         return None, [
             "STARTSPERRE: league_batch rejected - map %r not in allowed_maps %r"
@@ -162,9 +200,14 @@ def _check_league_batch(permit, packet, way, path, instance=None, map_name=None)
 
 def filtern(paket, pfad=None, instance=None, map_name=None):
     """Fuer befehl.sende: (Paket oder None, Meldungen). Nur Pakete mit eigenesGefecht werden geprueft."""
-    weg = _hat_gefecht(paket)
-    if not weg:
+    starts = _collect_starts(paket)
+    if not starts:
         return paket, []
+    if len(starts) > 1:
+        return None, [
+            "STARTSPERRE: rejected - multiple start commands (%d) in one packet" % len(starts)
+        ]
+    weg, start_cmd = starts[0]
     target = pfad or FREIGABE
     lock_path = target + ".lock"
     with PERMIT_LOCK:
@@ -175,7 +218,7 @@ def filtern(paket, pfad=None, instance=None, map_name=None):
                 if not locked:
                     return None, ["STARTSPERRE: league_batch rejected - permit lock busy"]
                 return _check_league_batch(
-                    f, paket, weg, target, instance=instance, map_name=map_name
+                    f, paket, start_cmd, weg, target, instance=instance, map_name=map_name
                 )
             if not f or not f.get("daniel") or f.get("verbraucht"):
                 return None, [
