@@ -21,5 +21,10 @@ What she knows that you do not: where every unit and building on the map stands 
 from you), and where the next shots will land, because she reads the game's random numbers. She gets no gold, goods or troops
 beyond the rules, and she does not read your stocks. Her program lists all her rules in the file `fairness.json`.
 
+She cannot fill in moats yet: against a castle with water all around, her assassins find no way in.
+
+The game opens in a window of 1920 x 1080 at the top right of the screen. Change that in the UCP3-GUI under "Graphics API
+Replacer", but leave "continue out of focus" on "render": otherwise the game stops when you click on another window.
+
 Only single player. Every match is recorded in `Selfaware-AI/data/research/matches`, on your PC only
 (1 to 14 MB each so far). If something goes wrong, `ucp3.log` in the game folder and the folder `logs` beside `Play.cmd` help most.
