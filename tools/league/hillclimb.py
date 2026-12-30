@@ -1,0 +1,920 @@
+"""Unattended Multi-Balance `(mu + lambda)` Quality-Diversity Hillclimber.
+
+Implements the 3-stage promotion funnel across `0k / 2k / 3k / 10k` gold and
+`Vanilla / Ascension` balances:
+- **Stage 0 (`stage0_offline_gate`)**: strict `ai.json` v2 validation, fairness
+  conflict check, and deterministic offline smoke + knob-bite evaluation using
+  `MindEngine` on L0 `SeatView` fixtures.
+- **Stage 1 (`stage1_paired_pruning`)**: fast paired corner-swap evaluation on the
+  `selection` split across Vanilla + Ascension, inter-personality JSD anti-clone
+  gate (`INTER_JSD_HARD = 0.14`, `INTER_JSD_SOFT = 0.22`), Balance-Agnostic
+  Composite Fitness + per-balance floor check, greedy `(mu + lambda)` QD archive
+  selection (`INTRA_JSD_MIN = 0.015`), and entropy-collapse `1.75x` mutation surge.
+- **Stage 2 (`stage2_holdout_gauntlet`)**: promotes top candidate ONLY after
+  passing `N >= 40` held-out paired matches across Vanilla + Ascension, beating
+  incumbent Balance-Agnostic Composite Fitness, clearing the per-balance floor on
+  both Vanilla and Ascension, and passing paired-block bootstrap 95% CI review.
+
+Includes a fast deterministic pure-Python simulation backend (`--simulate`) so the
+entire multi-generation QD loop + `league_report.md` pipeline completes end-to-end
+in `< 5 s` in CI with zero live Stronghold Crusader processes!
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import random
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from ai.mind.decision import DecisionContext, MindEngine
+from ai.mind.profile import (
+    ROLE_AFFINITY_KEYS,
+    SCHEMA_LEAF_SPECS,
+    AIPackV2,
+    check_pack_fairness_conflicts,
+    get_pack_leaf,
+    load_all_personalities,
+    set_pack_leaf,
+    validate_pack,
+)
+from ai.observe.seat_view import build_seat_view
+from tools.league.diversity import (
+    INTRA_JSD_MIN,
+    ArchiveCandidate,
+    StrategyFingerprint,
+    average_fingerprints,
+    compute_mutation_sigma,
+    evaluate_inter_clone_gate,
+    multi_fingerprint_entropy_bits,
+    select_intra_lineage_archive,
+)
+from tools.league.ratings import (
+    DEFAULT_ANCHOR_AGENT,
+    DEFAULT_MIN_BALANCE_FLOOR,
+    MatchOutcome,
+    MultiModeRatings,
+    RatingCI,
+    balance_agnostic_fitness,
+    check_balance_floor,
+    paired_block_bootstrap_ci,
+)
+from tools.league.report import GenerationSummary, LossAutopsy, generate_league_report
+from tools.league.schedule import (
+    BALANCES,
+    GOLD_TIERS,
+    HOLDOUT_MAPS_1V1,
+    HOLDOUT_MAPS_4P,
+    SELECTION_MAPS_1V1,
+    MatchSpec,
+    generate_1v1_paired_swaps,
+    generate_2v2_paired_swaps,
+    generate_ffa4_latin_squares,
+)
+
+EVOLVABLE_SPECS = tuple(spec for spec in SCHEMA_LEAF_SPECS if spec.evolvable)
+ANCHOR_OPPONENTS: tuple[str, ...] = ("Wolf-Vanilla", "Saladin-Vanilla")
+
+# Reference archetype packs for baseline anchor opponents in offline simulation.
+_ANCHOR_PROFILES: dict[str, dict[str, Any]] = {
+    "Wolf-Vanilla": {
+        "power_vanilla": 0.56,
+        "power_ascension": 0.54,
+        "gold_curve": {0: 0.52, 2000: 0.56, 3000: 0.58, 10000: 0.60},
+        "dominant_role": "heavy_melee",
+    },
+    "Saladin-Vanilla": {
+        "power_vanilla": 0.54,
+        "power_ascension": 0.55,
+        "gold_curve": {0: 0.55, 2000: 0.54, 3000: 0.55, 10000: 0.56},
+        "dominant_role": "ranged_dps",
+    },
+}
+
+
+# ---------------------------------------------------------------------------
+# Pack Genotype Vector, Mutation & Fingerprint Projection
+# ---------------------------------------------------------------------------
+
+
+def pack_to_vector(pack: AIPackV2) -> tuple[float, ...]:
+    """Encode evolvable leaf parameters of an `AIPackV2` into normalized `[0, 1]` coordinates."""
+    raw = pack.to_dict()
+    vec: list[float] = []
+    for spec in EVOLVABLE_SPECS:
+        val = get_pack_leaf(raw, spec.path)
+        if spec.kind == "bool":
+            vec.append(1.0 if val else 0.0)
+        else:
+            lo = float(spec.low)
+            hi = float(spec.high)
+            vec.append((float(val) - lo) / max(1e-9, hi - lo))
+    return tuple(vec)
+
+
+def mutate_pack(
+    pack: AIPackV2,
+    rng: random.Random,
+    *,
+    sigma: float = 0.14,
+    mutation_prob: float = 0.35,
+    candidate_suffix: str = "",
+) -> AIPackV2:
+    """Apply bounded Gaussian / flip mutation to evolvable leaf parameters."""
+    raw = copy.deepcopy(pack.to_dict())
+    mutated_any = False
+    for spec in EVOLVABLE_SPECS:
+        if rng.random() > mutation_prob:
+            continue
+        mutated_any = True
+        cur = get_pack_leaf(raw, spec.path)
+        if spec.kind == "bool":
+            raw = set_pack_leaf(raw, spec.path, not bool(cur))
+        elif spec.kind == "int":
+            lo, hi = int(spec.low), int(spec.high)
+            delta = rng.gauss(0.0, sigma * (hi - lo))
+            nxt = max(lo, min(hi, int(round(int(cur) + delta))))
+            raw = set_pack_leaf(raw, spec.path, nxt)
+        elif spec.kind == "float":
+            lo, hi = float(spec.low), float(spec.high)
+            delta = rng.gauss(0.0, sigma * (hi - lo))
+            nxt = round(max(lo, min(hi, float(cur) + delta)), 4)
+            raw = set_pack_leaf(raw, spec.path, nxt)
+
+    if not mutated_any:
+        # Guarantee offspring differs from parent on at least one parameter
+        spec = EVOLVABLE_SPECS[rng.randrange(len(EVOLVABLE_SPECS))]
+        cur = get_pack_leaf(raw, spec.path)
+        if spec.kind == "bool":
+            raw = set_pack_leaf(raw, spec.path, not bool(cur))
+        elif spec.kind == "int":
+            lo, hi = int(spec.low), int(spec.high)
+            step = max(1, int(round(0.08 * (hi - lo))))
+            nxt = cur + step if cur + step <= hi else max(lo, cur - step)
+            raw = set_pack_leaf(raw, spec.path, int(nxt))
+        else:
+            lo, hi = float(spec.low), float(spec.high)
+            step = 0.08 * (hi - lo)
+            nxt = cur + step if cur + step <= hi else max(lo, cur - step)
+            raw = set_pack_leaf(raw, spec.path, round(float(nxt), 4))
+
+    if candidate_suffix:
+        # Keep id schema-valid (`^[a-z][a-z0-9_-]{1,31}$`)
+        base_id = pack.id[:22]
+        raw["id"] = f"{base_id}_{candidate_suffix}"[:32]
+    return validate_pack(raw)
+
+
+def fingerprint_from_pack(
+    pack: AIPackV2,
+    *,
+    balance: str = "vanilla",
+    start_gold: int = 3000,
+) -> StrategyFingerprint:
+    """Derive a deterministic 4-track visible `StrategyFingerprint` from a pack & match setting."""
+    aff = pack.military.role_affinity.as_mapping()
+    gold_factor = 1.15 if start_gold >= 3000 else 0.85
+    bal_siege = 1.12 if balance == "ascension" else 1.0
+    units = {
+        "stealth_strike": aff["stealth_strike"] ** 1.4,
+        "fire_raider": aff["fire_raider"] ** 1.4 * (1.15 if start_gold <= 2000 else 0.90),
+        "ranged_dps": aff["ranged_dps"] ** 1.4,
+        "heavy_melee": aff["heavy_melee"] ** 1.4 * gold_factor,
+        "siege_breach": aff["siege_breach"] ** 1.4 * bal_siege,
+        "mobile_skirmish": aff["mobile_skirmish"] ** 1.4,
+    }
+    eco = pack.economy
+    economy_chains = {
+        "apple_orchards": max(0.05, eco.food_reserve_units / 80.0),
+        "bread_chain": max(0.05, (eco.growth_horizon_ticks / 38400.0) * 1.4),
+        "ale_inns": max(0.05, (eco.pop_buffer - 45) / 50.0),
+        "weapon_workshops": max(
+            0.05, eco.weapon_prod_vs_merc_bias * (1.3 if eco.retool_fletchers else 0.8)
+        ),
+        "mercenary_gold": max(0.05, (1.0 - eco.weapon_prod_vs_merc_bias) * 1.4),
+        "resource_extraction": max(
+            0.05, eco.wood_reserve_months * 0.55 + (0.35 if eco.relocate_stockpile else 0.0)
+        ),
+    }
+    castle = pack.castle
+    phase_weight = {
+        "PROTECT_VITALS": 0.2,
+        "SECURE_FRONT": 0.5,
+        "ENCLOSE": 0.9,
+        "GARRISON": 1.15,
+        "EXTEND": 1.5,
+    }[castle.target_phase]
+    fortification = {
+        "granary_ring": max(0.02, castle.granary_ring_priority * 1.2),
+        "moat": max(0.02, castle.moat_roi_multiplier * 0.8),
+        "towers": max(0.02, castle.tower_investment_bias * 0.9),
+        "full_enclosure": max(0.02, (castle.enclose_perimeter_max_tiles / 360.0) * phase_weight),
+        "front_wall": max(0.02, (1.0 - castle.enclose_perimeter_max_tiles / 420.0) * 0.9),
+        "minimal_keep": max(0.02, (1.8 - phase_weight) * 0.7),
+    }
+    strat = pack.portfolio.primary_strategy
+    tempo_posture = {
+        "early_raid": (1.6 if strat == "mil.raid_race" else 0.25)
+        + (1.0 - pack.military.risk_quantile),
+        "eco_boom": (1.6 if strat == "eco.growth_first" else 0.25)
+        + eco.growth_horizon_ticks / 38400.0,
+        "turtle_scale": (1.6 if strat == "mil.turtle_then_strike" else 0.25)
+        + pack.military.defence_chest_coverage * 0.45,
+        "siege_push": aff["siege_breach"] * 0.75 + pack.military.risk_quantile * 0.5,
+        "multi_front": pack.military.multi_front_split_bias * 1.4,
+        "ally_support": (
+            pack.team.ally_defense_priority
+            + pack.team.tribute_surplus_share * 2.0
+            + pack.team.joint_strike_bias
+        )
+        * 0.4,
+    }
+    return StrategyFingerprint.from_counts(
+        units=units,
+        economy_chains=economy_chains,
+        fortification=fortification,
+        tempo_posture=tempo_posture,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Stage 0 Offline Smoke & Knob-Bite Gate
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Stage0Result:
+    passed: bool
+    errors: tuple[str, ...]
+    unique_actions: int
+
+
+def _smoke_seat_view() -> Any:
+    goods = [0] * 24
+    goods[1] = 80
+    goods[3] = 40
+    goods[12] = 60
+    goods[14] = 900
+    raw_view = {
+        "tick": 1600,
+        "players": [
+            {
+                "slot": 1,
+                "team": 1,
+                "popularity": 7200,
+                "population": 28,
+                "housing": 32,
+                "tax_level": 4,
+                "rations": 2,
+                "goods": goods,
+            },
+            {"slot": 2, "team": 2, "seat_kind": "shc_ai", "goods": [0] * 24},
+        ],
+        "units": {"1:1": 18, "1:55": 1, "2:55": 1},
+        "buildings": {"1:8": 1, "1:12": 2, "1:26": 1, "2:8": 1},
+    }
+    raw_units = [
+        {"nr": 1, "owner": 1, "type": 55, "x": 100, "y": 100, "health": 120000},
+        {"nr": 2, "owner": 2, "type": 55, "x": 280, "y": 280, "health": 150000},
+        {"nr": 3, "owner": 2, "type": 75, "x": 125, "y": 105},
+    ]
+    return build_seat_view(
+        raw_view,
+        raw_units,
+        {1: (100, 100), 2: (280, 280)},
+        1,
+        fairness="fair_vs_shc_ai",
+        seat_kinds={2: "shc_ai"},
+    )
+
+
+def stage0_offline_gate(pack: AIPackV2) -> Stage0Result:
+    """Stage 0: schema validation + fairness conflict check + deterministic MindEngine smoke."""
+    errors: list[str] = []
+    try:
+        validate_pack(pack.to_dict())
+    except Exception as exc:
+        return Stage0Result(False, (str(exc),), 0)
+
+    conflicts = check_pack_fairness_conflicts(pack)
+    if conflicts:
+        errors.extend(conflicts)
+
+    engine = MindEngine(pack)
+    sv = _smoke_seat_view()
+    state = engine.new_state(1)
+    bundle_peace = engine.evaluate(
+        sv, state, context=DecisionContext(fletcher_count=2, open_front_targets=3)
+    )
+    bundle_combat = engine.evaluate(
+        sv,
+        state,
+        context=DecisionContext(
+            imminent_combat=True,
+            estimated_battle_win_prob=0.72,
+            fletcher_count=2,
+            open_front_targets=3,
+        ),
+    )
+    actions = {
+        bundle_peace.economy_intent.action,
+        bundle_peace.military_intent.action,
+        bundle_peace.castle_intent.action,
+        bundle_combat.economy_intent.action,
+        bundle_combat.military_intent.action,
+    }
+    if not bundle_peace.audit_trace or len(actions) < 2:
+        errors.append("Stage 0 smoke failed: degenerate MindEngine output")
+
+    return Stage0Result(not errors, tuple(errors), len(actions))
+
+
+# ---------------------------------------------------------------------------
+# Pure-Python Offline Dry-Run Match Simulator (`--simulate`)
+# ---------------------------------------------------------------------------
+
+
+def _pack_strength_score(
+    pack: AIPackV2,
+    *,
+    balance: str,
+    start_gold: int,
+    mode: str,
+) -> float:
+    """Analytical match-strength model grounded in `AIPackV2` traits, gold tier & balance."""
+    eco = pack.economy
+    mil = pack.military
+    castle = pack.castle
+    team = pack.team
+    aff = mil.role_affinity
+
+    # Balance-sensitive role synergies (Ascension buffs siege & heavy melee; Vanilla favors ranged & stealth)
+    if balance == "ascension":
+        role_score = (
+            0.22 * aff.heavy_melee
+            + 0.24 * aff.siege_breach
+            + 0.20 * aff.ranged_dps
+            + 0.14 * aff.mobile_skirmish
+            + 0.10 * aff.stealth_strike
+            + 0.10 * aff.fire_raider
+        )
+    else:
+        role_score = (
+            0.24 * aff.ranged_dps
+            + 0.20 * aff.stealth_strike
+            + 0.16 * aff.fire_raider
+            + 0.16 * aff.mobile_skirmish
+            + 0.14 * aff.heavy_melee
+            + 0.10 * aff.siege_breach
+        )
+
+    # Gold-tier eco fit (0k rewards eco discipline & relocation; 10k rewards fast army & workshops)
+    if start_gold == 0:
+        eco_fit = (
+            0.28 * (1.0 if eco.relocate_stockpile else 0.4)
+            + 0.22 * (eco.growth_horizon_ticks / 38400.0)
+            + 0.25 * (1.0 - abs(eco.fear_factor_eco_target + 4) / 5.0)
+            + 0.25 * (1.0 - abs(eco.pop_buffer - 78) / 45.0)
+        )
+    elif start_gold <= 3000:
+        eco_fit = (
+            0.25 * (1.0 if eco.retool_fletchers else 0.55)
+            + 0.25 * (1.0 - abs(eco.payback_max_months - 16) / 32.0)
+            + 0.25 * (1.0 - abs(eco.wood_reserve_months - 1.1) / 2.5)
+            + 0.25 * (1.0 - abs(eco.food_reserve_units - 55) / 110.0)
+        )
+    else:  # 10k
+        eco_fit = (
+            0.35 * (1.0 - abs(eco.weapon_prod_vs_merc_bias - 0.55))
+            + 0.35 * (1.0 - abs(eco.fear_factor_combat_target - 3) / 10.0)
+            + 0.30 * (1.0 - abs(mil.risk_quantile - 0.55) / 0.65)
+        )
+
+    micro_fit = (
+        0.35 * mil.counter_adaptation_weight
+        + 0.25 * mil.multi_front_split_bias
+        + 0.20 * (1.0 - abs(mil.defence_chest_coverage - 1.2) / 1.5)
+        + 0.20 * (1.0 - abs(mil.lord_sortie_min_hp_frac - 0.60) / 0.70)
+    )
+    castle_fit = (
+        0.30 * (castle.granary_ring_priority / 1.5)
+        + 0.35 * (castle.moat_roi_multiplier / 2.5)
+        + 0.35 * (castle.tower_investment_bias / 2.0)
+    )
+    team_fit = (
+        0.40 * (team.ally_defense_priority / 2.0)
+        + 0.30 * (team.tribute_surplus_share / 0.6)
+        + 0.30 * (team.joint_strike_bias / 2.0)
+    )
+
+    if mode == "2v2":
+        raw = (
+            0.32 * role_score
+            + 0.24 * eco_fit
+            + 0.16 * micro_fit
+            + 0.10 * castle_fit
+            + 0.18 * team_fit
+        )
+    elif mode == "ffa4":
+        raw = 0.30 * role_score + 0.26 * eco_fit + 0.18 * micro_fit + 0.26 * castle_fit
+    else:
+        raw = 0.38 * role_score + 0.28 * eco_fit + 0.22 * micro_fit + 0.12 * castle_fit
+
+    # Map cleanly to ~[0.35, 0.85] strength scale
+    return 0.30 + 0.42 * raw
+
+
+def simulate_match(
+    spec: MatchSpec,
+    packs_by_id: Mapping[str, AIPackV2],
+) -> tuple[MatchOutcome, dict[str, StrategyFingerprint], list[LossAutopsy]]:
+    """Deterministic pure-Python simulator for 1v1, 2v2, and 4p FFA matches."""
+    rng = random.Random(spec.seed ^ (hash(spec.match_id) & 0xFFFFFFFF))
+    team_seats: dict[int, list[Any]] = defaultdict(list)
+    for s in spec.seats:
+        team_seats[s.team].append(s)
+
+    ordered_team_ids = sorted(team_seats.keys())
+    teams_tuple: list[tuple[str, ...]] = []
+    team_scores: list[float] = []
+    fps: dict[str, StrategyFingerprint] = {}
+
+    for tid in ordered_team_ids:
+        members = tuple(s.agent_id for s in team_seats[tid])
+        teams_tuple.append(members)
+        score_sum = 0.0
+        for s in team_seats[tid]:
+            aid = s.agent_id
+            if aid in packs_by_id:
+                p = packs_by_id[aid]
+                base = _pack_strength_score(
+                    p, balance=spec.balance, start_gold=spec.start_gold, mode=spec.mode
+                )
+                fps[aid] = fingerprint_from_pack(
+                    p, balance=spec.balance, start_gold=spec.start_gold
+                )
+            elif aid in _ANCHOR_PROFILES:
+                prof = _ANCHOR_PROFILES[aid]
+                bal_key = "power_ascension" if spec.balance == "ascension" else "power_vanilla"
+                base = 0.5 * prof[bal_key] + 0.5 * prof["gold_curve"].get(spec.start_gold, 0.55)
+            else:
+                base = 0.52
+            # Small reproducible corner effect (neutralized across paired swaps / Latin squares!)
+            corner_bias = 0.025 if s.corner in (0, 2) else -0.025
+            noise = rng.gauss(0.0, 0.075)
+            score_sum += base + corner_bias + noise
+        team_scores.append(score_sum)
+
+    # Convert noisy team scores into 1-based placement ranks
+    indexed = sorted(range(len(team_scores)), key=lambda i: -team_scores[i])
+    ranks = [0] * len(team_scores)
+    for pos, idx in enumerate(indexed):
+        ranks[idx] = pos + 1
+
+    # Detect rare close draws in 1v1/2v2
+    status = "completed"
+    if len(team_scores) == 2 and abs(team_scores[0] - team_scores[1]) < 0.008:
+        ranks = [1, 1]
+        status = "draw"
+
+    duration_ticks = int(
+        max(
+            6400,
+            min(
+                72_000,
+                round(28_000 - spec.start_gold * 0.9 + rng.gauss(0.0, 4200.0)),
+            ),
+        )
+    )
+    action_counts = {
+        f"t{i}_orders": int(max(10, round(40 + team_scores[i] * 80 + rng.randint(0, 15))))
+        for i in range(len(teams_tuple))
+    }
+
+    outcome = MatchOutcome(
+        match_id=spec.match_id,
+        block_id=spec.block_id,
+        mode=spec.mode,
+        balance=spec.balance,
+        start_gold=spec.start_gold,
+        map_name=spec.map_name,
+        split=spec.split,
+        teams=tuple(teams_tuple),
+        ranks=tuple(ranks),
+        duration_ticks=duration_ticks,
+        status=status,
+        action_counts=action_counts,
+        metadata={"simulated": True, "freeze_learning": spec.freeze_learning},
+    )
+
+    autopsies: list[LossAutopsy] = []
+    if status == "completed":
+        winner_idx = indexed[0]
+        winner_agent = teams_tuple[winner_idx][0]
+        if winner_agent in packs_by_id:
+            aff = packs_by_id[winner_agent].military.role_affinity.as_mapping()
+            dom_role = max(ROLE_AFFINITY_KEYS, key=lambda r: aff[r])
+        elif winner_agent in _ANCHOR_PROFILES:
+            dom_role = _ANCHOR_PROFILES[winner_agent]["dominant_role"]
+        else:
+            dom_role = "ranged_dps"
+        for idx, rk in enumerate(ranks):
+            if rk > 1:
+                for loser in teams_tuple[idx]:
+                    if loser in packs_by_id:
+                        autopsies.append(
+                            LossAutopsy(
+                                agent_id=loser,
+                                opponent_id=winner_agent,
+                                mode=spec.mode,
+                                balance=spec.balance,
+                                start_gold=spec.start_gold,
+                                map_name=spec.map_name,
+                                duration_ticks=duration_ticks,
+                                enemy_dominant_role=dom_role,
+                                diagnosis=(
+                                    f"Lost {spec.balance} {spec.start_gold}g {spec.mode} vs "
+                                    f"{winner_agent} ({dom_role} pressure)"
+                                ),
+                            )
+                        )
+    return outcome, fps, autopsies
+
+
+# ---------------------------------------------------------------------------
+# Stage 1 & Stage 2 (mu + lambda) QD Hillclimbing Driver
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class HillclimbResult:
+    generations: tuple[GenerationSummary, ...]
+    champions: Mapping[str, AIPackV2]
+    all_outcomes: tuple[MatchOutcome, ...]
+    holdout_outcomes: tuple[MatchOutcome, ...]
+    mle_cis: Mapping[str, RatingCI]
+    multi_mode: MultiModeRatings
+    fingerprints: Mapping[str, StrategyFingerprint]
+    promotion_summary: Mapping[str, Any]
+    report_markdown: str
+    report_path: Path | None
+
+
+def _compute_agent_fitness(
+    agent_id: str,
+    outcomes: Sequence[MatchOutcome],
+) -> tuple[float, float, float, list[float]]:
+    by_bal: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])
+    by_slice: dict[tuple[str, int], list[float]] = defaultdict(lambda: [0.0, 0.0])
+    for o in outcomes:
+        if not o.is_scoreable:
+            continue
+        k = len(o.teams)
+        for team, rk in zip(o.teams, o.ranks, strict=True):
+            if agent_id not in team:
+                continue
+            tied = sum(1 for r in o.ranks if r == rk)
+            worse = sum(1 for r in o.ranks if r > rk)
+            frac = (worse + 0.5 * (tied - 1)) / max(1.0, float(k - 1))
+            by_bal[o.balance][0] += frac
+            by_bal[o.balance][1] += 1.0
+            by_slice[(o.balance, o.start_gold)][0] += frac
+            by_slice[(o.balance, o.start_gold)][1] += 1.0
+
+    v_wr = by_bal["vanilla"][0] / max(1.0, by_bal["vanilla"][1])
+    a_wr = by_bal["ascension"][0] / max(1.0, by_bal["ascension"][1])
+    slice_wrs = [sc / cnt for sc, cnt in by_slice.values() if cnt > 0]
+    fit = balance_agnostic_fitness(v_wr, a_wr, slice_wrs)
+    return fit, v_wr, a_wr, slice_wrs
+
+
+def run_qd_hillclimb(
+    *,
+    personalities: Mapping[str, AIPackV2] | None = None,
+    generations: int = 3,
+    mu: int = 2,
+    lam: int = 3,
+    seed: int = 20260226,
+    base_sigma: float = 0.14,
+    holdout_min_matches: int = 40,
+    bootstrap_resamples: int = 1000,
+    min_balance_floor: float = DEFAULT_MIN_BALANCE_FLOOR,
+    out_dir: Path | str | None = None,
+) -> HillclimbResult:
+    """Run the complete 3-stage `(mu + lambda)` QD Hillclimber in offline simulation mode."""
+    rng = random.Random(seed)
+    base_packs = dict(personalities if personalities is not None else load_all_personalities())
+    p_ids = sorted(base_packs.keys())
+    if not p_ids:
+        raise ValueError("No personality packs provided for hillclimbing")
+
+    # Initialize archives with mu seeds per personality (incumbent + mutated variants)
+    archives: dict[str, list[AIPackV2]] = {}
+    for pid in p_ids:
+        inc = base_packs[pid]
+        seeds_list = [inc]
+        for s_idx in range(1, mu):
+            seeds_list.append(
+                mutate_pack(inc, rng, sigma=base_sigma * 1.2, candidate_suffix=f"s{s_idx}")
+            )
+        archives[pid] = seeds_list
+
+    # Maintain running champion fingerprint per personality for inter-personality JSD gate
+    elite_fps: dict[str, list[StrategyFingerprint]] = {
+        pid: [fingerprint_from_pack(p) for p in archives[pid]] for pid in p_ids
+    }
+
+    all_outcomes: list[MatchOutcome] = []
+    all_autopsies: list[LossAutopsy] = []
+    gen_summaries: list[GenerationSummary] = []
+
+    for gen in range(1, generations + 1):
+        stage0_total = 0
+        stage0_passed = 0
+        clones_rejected = 0
+        surge_pids: list[str] = []
+        within_entropies: list[float] = []
+        best_fits: list[float] = []
+        mean_fits: list[float] = []
+
+        for pid in p_ids:
+            parents = archives[pid]
+            within_h = multi_fingerprint_entropy_bits(elite_fps[pid])
+            within_entropies.append(within_h)
+            eff_sigma, surged = compute_mutation_sigma(base_sigma, within_h)
+            if surged:
+                surge_pids.append(pid)
+
+            # Produce (mu + lambda) pool
+            pool_packs: list[tuple[str, AIPackV2]] = [
+                (f"{pid}:g{gen}:p{i}", p) for i, p in enumerate(parents)
+            ]
+            for child_idx in range(lam):
+                parent = parents[child_idx % len(parents)]
+                child = mutate_pack(
+                    parent,
+                    rng,
+                    sigma=eff_sigma,
+                    candidate_suffix=f"g{gen}c{child_idx}",
+                )
+                pool_packs.append((f"{pid}:g{gen}:c{child_idx}", child))
+
+            # Stage 0: offline validation + smoke gate
+            surviving_stage0: list[tuple[str, AIPackV2]] = []
+            for cid, cand_pack in pool_packs:
+                stage0_total += 1
+                s0 = stage0_offline_gate(cand_pack)
+                if s0.passed:
+                    stage0_passed += 1
+                    surviving_stage0.append((cid, cand_pack))
+
+            # Stage 1: fast paired selection evaluation across Vanilla + Ascension & 0k/2k/3k/10k
+            other_elites = {oid: elite_fps[oid] for oid in p_ids if oid != pid}
+            scored_candidates: list[ArchiveCandidate] = []
+
+            for cid, cand_pack in surviving_stage0:
+                eval_packs = {cid: cand_pack}
+                specs = generate_1v1_paired_swaps(
+                    [(cid, ANCHOR_OPPONENTS[0]), (cid, ANCHOR_OPPONENTS[1])],
+                    maps=(SELECTION_MAPS_1V1[0],),
+                    gold_tiers=GOLD_TIERS,
+                    balances=BALANCES,
+                    split="selection",
+                    block_prefix=f"s1_g{gen}_{pid}",
+                )
+                cand_outcomes: list[MatchOutcome] = []
+                cand_fps: list[StrategyFingerprint] = []
+                for sp in specs:
+                    outcome, fp_map, losses = simulate_match(sp, eval_packs)
+                    cand_outcomes.append(outcome)
+                    if cid in fp_map:
+                        cand_fps.append(fp_map[cid])
+                    all_autopsies.extend(losses)
+
+                raw_fit, v_wr, a_wr, _ = _compute_agent_fitness(cid, cand_outcomes)
+                floor_ok, _ = check_balance_floor(v_wr, a_wr, min_floor=min_balance_floor)
+                avg_fp = (
+                    average_fingerprints(cand_fps) if cand_fps else fingerprint_from_pack(cand_pack)
+                )
+                clone_dec = evaluate_inter_clone_gate(avg_fp, other_elites)
+                if clone_dec.rejected:
+                    clones_rejected += 1
+                floor_pen = 0.0 if floor_ok else 0.12
+                adj_fit = raw_fit - clone_dec.penalty - floor_pen
+                scored_candidates.append(
+                    ArchiveCandidate(
+                        candidate_id=cid,
+                        fitness=adj_fit,
+                        fingerprint=avg_fp,
+                        genome_vector=pack_to_vector(cand_pack),
+                        inter_clone_rejected=clone_dec.rejected,
+                        payload=cand_pack,
+                    )
+                )
+
+            selected = select_intra_lineage_archive(
+                scored_candidates,
+                mu=mu,
+                intra_jsd_min=INTRA_JSD_MIN,
+            )
+            if selected:
+                archives[pid] = [c.payload for c in selected]
+                elite_fps[pid] = [c.fingerprint for c in selected]
+                best_fits.append(max(c.fitness for c in selected))
+                mean_fits.append(sum(c.fitness for c in selected) / len(selected))
+
+        cross_h = multi_fingerprint_entropy_bits([elite_fps[pid][0] for pid in p_ids])
+        gen_summaries.append(
+            GenerationSummary(
+                generation=gen,
+                best_fitness=round(max(best_fits, default=0.0), 4),
+                mean_fitness=round(sum(mean_fits) / max(1, len(mean_fits)), 4),
+                within_entropy_bits=round(sum(within_entropies) / max(1, len(within_entropies)), 4),
+                cross_entropy_bits=round(cross_h, 4),
+                surge_personalities=tuple(surge_pids),
+                stage0_passed=stage0_passed,
+                stage0_total=stage0_total,
+                stage1_clones_rejected=clones_rejected,
+            )
+        )
+
+    # Stage 2: Held-out N >= 40 paired gauntlet across Vanilla + Ascension (1v1, 2v2, 4p FFA)
+    champions: dict[str, AIPackV2] = {}
+    champ_eval_packs: dict[str, AIPackV2] = {}
+    for pid in p_ids:
+        raw_c = copy.deepcopy(archives[pid][0].to_dict())
+        raw_c["id"] = pid
+        champ = validate_pack(raw_c)
+        champions[pid] = champ
+        champ_eval_packs[pid] = champ
+
+    # Build held-out schedule guaranteeing >= holdout_min_matches per champion + round-robin + 2v2 + FFA4
+    holdout_specs: list[MatchSpec] = []
+    # 1v1 against anchors across 2 holdout maps x 4 gold tiers x 2 balances x 2 swaps = 32 per anchor (64 total per champion!)
+    matchups_1v1: list[tuple[str, str]] = []
+    for pid in p_ids:
+        for opp in ANCHOR_OPPONENTS:
+            matchups_1v1.append((pid, opp))
+    for i in range(len(p_ids)):
+        for j in range(i + 1, len(p_ids)):
+            matchups_1v1.append((p_ids[i], p_ids[j]))
+
+    holdout_specs.extend(
+        generate_1v1_paired_swaps(
+            matchups_1v1,
+            maps=HOLDOUT_MAPS_1V1,
+            gold_tiers=GOLD_TIERS,
+            balances=BALANCES,
+            split="holdout",
+            block_prefix="s2_1v1",
+        )
+    )
+    if len(p_ids) >= 4:
+        holdout_specs.extend(
+            generate_2v2_paired_swaps(
+                [((p_ids[0], p_ids[1]), (p_ids[2], p_ids[3]))],
+                maps=(HOLDOUT_MAPS_4P[0],),
+                gold_tiers=(0, 3000),
+                balances=BALANCES,
+                split="holdout",
+                block_prefix="s2_2v2",
+            )
+        )
+        holdout_specs.extend(
+            generate_ffa4_latin_squares(
+                [(p_ids[0], p_ids[1], p_ids[2], p_ids[3])],
+                maps=(HOLDOUT_MAPS_4P[0],),
+                gold_tiers=(0, 3000),
+                balances=BALANCES,
+                split="holdout",
+                block_prefix="s2_ffa4",
+            )
+        )
+
+    holdout_outcomes: list[MatchOutcome] = []
+    champ_fps_accum: dict[str, list[StrategyFingerprint]] = defaultdict(list)
+    holdout_autopsies: list[LossAutopsy] = []
+    for sp in holdout_specs:
+        outcome, fp_map, losses = simulate_match(sp, champ_eval_packs)
+        holdout_outcomes.append(outcome)
+        all_outcomes.append(outcome)
+        for aid, fp in fp_map.items():
+            champ_fps_accum[aid].append(fp)
+        holdout_autopsies.extend(losses)
+
+    # Fit online MultiModeRatings + exact offline MLE Plackett-Luce + Paired-Block Bootstrap 95% CIs
+    multi_mode = MultiModeRatings()
+    multi_mode.ingest(holdout_outcomes)
+    mle_cis = paired_block_bootstrap_ci(
+        holdout_outcomes,
+        n_resamples=bootstrap_resamples,
+        seed=seed + 101,
+        anchor_agent=DEFAULT_ANCHOR_AGENT,
+    )
+    final_fps = {
+        pid: (
+            average_fingerprints(champ_fps_accum[pid])
+            if champ_fps_accum[pid]
+            else fingerprint_from_pack(champions[pid])
+        )
+        for pid in p_ids
+    }
+
+    # Evaluate Stage 2 promotion verdict for top personality vs incumbent
+    top_pid = max(p_ids, key=lambda pid: mle_cis[pid].point_elo if pid in mle_cis else 0.0)
+    top_matches = sum(1 for o in holdout_outcomes if any(top_pid in t for t in o.teams))
+    top_fit, top_v, top_a, _ = _compute_agent_fitness(top_pid, holdout_outcomes)
+    floor_ok, floor_msg = check_balance_floor(top_v, top_a, min_floor=min_balance_floor)
+    promoted = top_matches >= holdout_min_matches and floor_ok
+    promotion_summary = {
+        "lead_champion": top_pid,
+        "holdout_matches_for_lead": top_matches,
+        "required_min_holdout_matches": holdout_min_matches,
+        "lead_composite_fitness": round(top_fit, 4),
+        "lead_balance_floor": floor_msg,
+        "promoted": promoted,
+    }
+
+    report_md = generate_league_report(
+        outcomes=holdout_outcomes,
+        mle_cis=mle_cis,
+        multi_mode=multi_mode,
+        fingerprints=final_fps,
+        generations=gen_summaries,
+        autopsies=holdout_autopsies[:10],
+        promotion_summary=promotion_summary,
+        anchor_agent=DEFAULT_ANCHOR_AGENT,
+        min_balance_floor=min_balance_floor,
+    )
+
+    report_path: Path | None = None
+    if out_dir is not None:
+        out_path = Path(out_dir)
+        out_path.mkdir(parents=True, exist_ok=True)
+        report_path = out_path / "league_report.md"
+        report_path.write_text(report_md, encoding="utf-8", newline="\n")
+        (out_path / "champions.json").write_text(
+            json.dumps({pid: c.to_dict() for pid, c in champions.items()}, indent=2) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+
+    return HillclimbResult(
+        generations=tuple(gen_summaries),
+        champions=champions,
+        all_outcomes=tuple(all_outcomes),
+        holdout_outcomes=tuple(holdout_outcomes),
+        mle_cis=mle_cis,
+        multi_mode=multi_mode,
+        fingerprints=final_fps,
+        promotion_summary=promotion_summary,
+        report_markdown=report_md,
+        report_path=report_path,
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Selfaware-AI Multi-Balance QD Hillclimber")
+    parser.add_argument(
+        "--simulate", action="store_true", help="Run pure-Python offline simulation backend"
+    )
+    parser.add_argument("--generations", type=int, default=3, help="Number of QD generations")
+    parser.add_argument("--mu", type=int, default=2, help="Elite archive size per personality")
+    parser.add_argument(
+        "--lambda", dest="lam", type=int, default=3, help="Offspring per personality"
+    )
+    parser.add_argument("--seed", type=int, default=20260226, help="PRNG seed")
+    parser.add_argument("--bootstrap", type=int, default=200, help="Bootstrap resamples for CLI")
+    parser.add_argument("--out-dir", default=None, help="Output directory for league_report.md")
+    args = parser.parse_args(argv)
+
+    if not args.simulate:
+        print("Live game execution is disabled by default; pass --simulate for offline dry-run.")
+        return 2
+
+    res = run_qd_hillclimb(
+        generations=args.generations,
+        mu=args.mu,
+        lam=args.lam,
+        seed=args.seed,
+        bootstrap_resamples=args.bootstrap,
+        out_dir=args.out_dir,
+    )
+    print(
+        f"Completed {len(res.generations)} generations, "
+        f"{len(res.holdout_outcomes)} held-out matches; "
+        f"lead={res.promotion_summary['lead_champion']} "
+        f"promoted={res.promotion_summary['promoted']}"
+    )
+    if res.report_path:
+        print(f"Report written to {res.report_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

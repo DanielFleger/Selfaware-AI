@@ -1,0 +1,13 @@
+name: selfaware-engine
+display-name: "Selfaware AI Engine"
+version: 1.0.0
+author: DanielFleger
+type: module
+game: [SHC==1.41, SHCE==1.41]
+tags: [ai, engine, tools]
+dependencies:
+  framework: "^3.0.8"
+  frontend: ">=1.0.17 <2.0.0"
+  aiSwapper: "^1.5.0"
+meta:
+  version: 1.0.0

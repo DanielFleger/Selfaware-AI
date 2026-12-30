@@ -1,0 +1,71 @@
+{
+  "schema_version": 2,
+  "id": "quartermaster",
+  "name": "Quartermaster",
+  "lobby_slot": "saladin",
+  "fairness_profile": "fair_human_strict",
+  "difficulty": "standard",
+  "abilities": "all",
+  "portfolio": {
+    "primary_strategy": "mil.turtle_then_strike",
+    "aces": [
+      {
+        "id": "wingman_logistics",
+        "strategy": "mil.turtle_then_strike",
+        "weight": 1.45
+      },
+      {
+        "id": "supply_boom",
+        "strategy": "eco.growth_first",
+        "weight": 1.3
+      },
+      {
+        "id": "flank_harass",
+        "strategy": "mil.raid_race",
+        "weight": 0.7
+      }
+    ],
+    "switch_hysteresis": 0.22,
+    "min_phase_dwell_ticks": 1600
+  },
+  "economy": {
+    "growth_horizon_ticks": 24000,
+    "payback_max_months": 22,
+    "wood_reserve_months": 2.4,
+    "food_reserve_units": 105,
+    "relocate_stockpile": false,
+    "retool_fletchers": false,
+    "weapon_prod_vs_merc_bias": 0.42,
+    "fear_factor_eco_target": -1,
+    "fear_factor_combat_target": 4,
+    "pop_buffer": 82
+  },
+  "military": {
+    "role_affinity": {
+      "stealth_strike": 0.5,
+      "fire_raider": 0.55,
+      "ranged_dps": 1.65,
+      "heavy_melee": 1.1,
+      "siege_breach": 0.85,
+      "mobile_skirmish": 1.75
+    },
+    "risk_quantile": 0.66,
+    "counter_adaptation_weight": 0.82,
+    "multi_front_split_bias": 0.55,
+    "defence_chest_coverage": 1.45,
+    "spare_peasant_raid_floor": 22,
+    "lord_sortie_min_hp_frac": 0.72
+  },
+  "castle": {
+    "target_phase": "SECURE_FRONT",
+    "granary_ring_priority": 1.45,
+    "moat_roi_multiplier": 0.9,
+    "tower_investment_bias": 1.1,
+    "enclose_perimeter_max_tiles": 170
+  },
+  "team": {
+    "ally_defense_priority": 1.95,
+    "tribute_surplus_share": 0.55,
+    "joint_strike_bias": 1.95
+  }
+}

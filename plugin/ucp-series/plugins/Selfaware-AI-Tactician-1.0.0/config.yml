@@ -1,0 +1,23 @@
+meta:
+  version: 1.0.0
+config-sparse:
+  modules:
+    selfaware-engine:
+      config:
+        difficulty:
+          tier:
+            contents:
+              suggested-value: tactician
+          decisionCadenceTicks:
+            contents:
+              suggested-value: 16
+          lookaheadDepth:
+            contents:
+              suggested-value: 3
+          multitaskSquadCap:
+            contents:
+              suggested-value: 8
+          counterAdaptationScale:
+            contents:
+              suggested-value: 85
+  plugins: {}
