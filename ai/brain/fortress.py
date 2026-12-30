@@ -216,12 +216,22 @@ def validate_stair_drag(
         return False, "start_blocked"
 
     # The anchor MUST lie directly behind `start` along (-step_x, -step_y) so the drag is
-    # strictly perpendicular to the wall face (dragging parallel beside a wall fails climbability).
+    # strictly perpendicular to the wall face (dragging parallel beside a wall or extending
+    # straight off a wall endpoint fails climbability).
     anchor = (start[0] - step_x, start[1] - step_y)
     if anchor not in wall_tiles:
         return False, "not_perpendicular_to_wall"
     if anchor in crenellated:
         return False, "anchor_crenellated"
+
+    # Reject parallel extensions off wall endpoints: if the wall continues directly behind the
+    # anchor along (-step_x, -step_y) and has NO perpendicular wall neighbor at the anchor,
+    # this drag is collinear/parallel to the wall axis rather than perpendicular to a wall face.
+    behind_anchor = (anchor[0] - step_x, anchor[1] - step_y)
+    perp_left = (anchor[0] - step_y, anchor[1] + step_x)
+    perp_right = (anchor[0] + step_y, anchor[1] - step_x)
+    if behind_anchor in wall_tiles and perp_left not in wall_tiles and perp_right not in wall_tiles:
+        return False, "parallel_to_wall_endpoint"
 
     # Every tile of the stair run + the ground landing tile must be on map and clear.
     for step in range(length):
@@ -268,7 +278,7 @@ def plan_perpendicular_stairs(
         vx, vy = interior[0] - wx, interior[1] - wy
         for nx, ny in ORTHOGONAL_DIRS:
             dot = nx * vx + ny * vy
-            if dot < 0:
+            if dot <= 0 and (vx != 0 or vy != 0):
                 continue
             start = (wx + nx, wy + ny)
             end = (wx + nx * length, wy + ny * length)
@@ -539,17 +549,21 @@ def plan_garrison_assignments(
         (2 if assassin_threat else 1) if min_gate_guards is None else max(1, min_gate_guards)
     )
 
-    # 1. Anti-Assassin Gatehouse Guard (strictly mandatory on every gatehouse!)
+    # 1. Anti-Assassin Gatehouse Guard (strictly mandatory on every gatehouse, round-robin!)
+    # Distribute 1 defender per gatehouse FIRST before reinforcing any gatehouse with a 2nd guard,
+    # preventing an undefended secondary gatehouse from flipping to a lone assassin.
     ordered_gates = sorted(
         gatehouses,
         key=lambda g: (chessboard(tuple(g["tile"]), threat_origin), g.get("id", 0)),
     )
-    for gate in ordered_gates:
-        picked: list[int] = []
-        while len(picked) < gate_quota and free_melee:
-            picked.append(free_melee.pop(0))
-        while len(picked) < gate_quota and free_ranged:
-            picked.append(free_ranged.pop(0))
+    gate_picks: list[list[int]] = [[] for _ in ordered_gates]
+    for _round in range(gate_quota):
+        for idx in range(len(ordered_gates)):
+            if free_melee:
+                gate_picks[idx].append(free_melee.pop(0))
+            elif free_ranged:
+                gate_picks[idx].append(free_ranged.pop(0))
+    for gate, picked in zip(ordered_gates, gate_picks, strict=True):
         if picked:
             orders.append(
                 GarrisonOrder(
@@ -561,8 +575,10 @@ def plan_garrison_assignments(
                 )
             )
 
-    # 2. Attached Climbable Towers (highest elevation & nearest threat first)
-    climbable_towers = [t for t in towers if t.get("attached", True)]
+    # 2. Attached Climbable Towers (highest elevation & nearest threat first).
+    # Require explicit verified attachment (`attached is True`) — never assume missing metadata
+    # is climbable (`TileMapState::placeTower` creates zero climb data!).
+    climbable_towers = [t for t in towers if t.get("attached") is True]
     climbable_towers.sort(
         key=lambda t: (
             -facts.STRUCTURE_HEIGHT.get(t.get("type", facts.TOWER_SQUARE_TYPE), 180),
@@ -688,9 +704,23 @@ def lord_may_engage(
 # ---------------------------------------------------------------------------
 
 
+DEFAULT_SCATTER_RESIDUAL_HIT = 0.15
+
+
 @dataclasses.dataclass(frozen=True)
 class ElevationReport:
-    """Exact OpenSHC ranged trade evaluation between two elevations."""
+    """OpenSHC ranged trade evaluation distinguishing terrain height vs total elevation.
+
+    Per `prepareProjectileTarget.cpp:25,67,94,122-149`:
+    - Scatter compares shooter `terrainOrClimbHeight` ONLY against target total elevation
+      (`target.terrainOrClimbHeight + target.buildingHeight`).
+    - Damage scaling (`processEntityDamageToUnit.cpp:328-337`, `shootProjectile.cpp`) uses
+      total launch elevation (`terrainOrClimbHeight + buildingHeight`) vs target total elevation.
+    - Scattered shots perturb `(shootTargetMicroX/Y)` (2/8) or `shootTargetZ` (6/8) rather than
+      deleting the projectile; `defender_unscattered_rate`/`attacker_unscattered_rate` report exact
+      unperturbed probabilities while `defender_hit_rate`/`attacker_hit_rate` include honest
+      residual hit probability (`scatter_residual_hit`) for perturbed shots.
+    """
 
     defender_height: int
     attacker_height: int
@@ -701,25 +731,36 @@ class ElevationReport:
     defender_damage_mult: float
     attacker_damage_mult: float
     exchange_multiplier: float
+    defender_terrain_height: int = 0
+    defender_building_height: int = 0
+    attacker_terrain_height: int = 0
+    attacker_building_height: int = 0
+    defender_unscattered_rate: float = 1.0
+    attacker_unscattered_rate: float = 1.0
+    scatter_residual_hit: float = DEFAULT_SCATTER_RESIDUAL_HIT
 
 
 def projectile_scatter_chance(
-    shooter_height: int,
-    target_height: int,
+    shooter_terrain_height: int,
+    target_total_height: int,
     shooter_unit: int = facts.ARCHER,
 ) -> float:
-    """Exact OpenSHC scatter probability (`prepareProjectileTarget.cpp:67-120`).
+    """Exact OpenSHC scatter probability (`prepareProjectileTarget.cpp:25,67-120`).
 
-    - Downhill (`shooter_height > target_height`): 0.0 for all archers/crossbowmen/slingers;
+    NOTE: `prepareProjectileTarget.cpp` compares ONLY `shooter.terrainOrClimbHeight`
+    (`shooter_terrain_height`) against `target.terrainOrClimbHeight + target.buildingHeight`
+    (`target_total_height`), NOT `shooter.terrainOrClimbHeight + shooter.buildingHeight`!
+    - Downhill (`shooter_terrain_height > target_total_height`): 0.0 for archers/crossbowmen/slingers;
       small base scatter for siege engines (`20/300` catapult/ballista, `50/300` trebuchet).
-    - Uphill (`shooter_height <= target_height`): `delta = target_height - shooter_height`;
+    - Level/Uphill (`shooter_terrain_height <= target_total_height`):
+      `delta = target_total_height - shooter_terrain_height`;
       if `delta > 75`, `delta += delta // 2`; plus siege offset; capped at `280/300` (`93.3%`).
     """
-    if shooter_height > target_height:
+    if shooter_terrain_height > target_total_height:
         scatter = DOWNHILL_SIEGE_SCATTER.get(shooter_unit, 0)
         return scatter / SCATTER_DENOMINATOR
 
-    scatter = target_height - shooter_height
+    scatter = target_total_height - shooter_terrain_height
     if scatter > UPHILL_STEEP_SCATTER_DELTA:
         scatter += scatter // 2
 
@@ -735,20 +776,36 @@ def projectile_scatter_chance(
     return scatter / SCATTER_DENOMINATOR
 
 
+def effective_scatter_hit_rate(
+    scatter_chance: float,
+    scatter_residual_hit: float = DEFAULT_SCATTER_RESIDUAL_HIT,
+) -> float:
+    """Estimate effective hit rate accounting honestly for perturbed scattered projectiles.
+
+    In `prepareProjectileTarget.cpp:122-149`, triggering scatter (`rng % 300 < scatter`) does NOT
+    discard the shot — it perturbs `(microX, microY)` (2/8) or `targetZ` (6/8) by an offset scaled
+    by `scatter`. Small perturbations and dense targets still connect, so effective hit rate is
+    `(1 - scatter) + scatter * residual` rather than naively assuming 100% of scattered shots miss.
+    """
+    p = max(0.0, min(1.0, float(scatter_chance)))
+    residual = max(0.0, min(1.0, float(scatter_residual_hit)))
+    return max(1e-6, (1.0 - p) + p * residual)
+
+
 def elevation_damage_multiplier(
-    shooter_height: int,
-    target_height: int,
+    shooter_total_height: int,
+    target_total_height: int,
     shooter_unit: int = facts.ARCHER,
     target_is_oil_engineer: bool = False,
 ) -> float:
     """Exact OpenSHC elevation damage scaling (`processEntityDamageToUnit.cpp:328-337`).
 
-    When shooting uphill by more than 30 height units (`shooter_height < target_height - 30`):
+    When shooting uphill by more than 30 height units (`startingHeight < targetZ - 30`):
     - vs oil-carrying engineer: 1/20
     - ballista bolt (`UT_S_BALLISTA` / `UT_S_FBALLISTA`): 1/2
     - standard arrows/bolts/stones: 1/3
     """
-    if shooter_height < target_height - UPHILL_DAMAGE_HEIGHT_DELTA:
+    if shooter_total_height < target_total_height - UPHILL_DAMAGE_HEIGHT_DELTA:
         if target_is_oil_engineer:
             return 1.0 / 20.0
         if shooter_unit in (facts.BALLISTA, facts.FIRE_BALLISTA):
@@ -762,18 +819,30 @@ def evaluate_elevation_advantage(
     attacker_height: int,
     defender_unit: int = facts.ARCHER,
     attacker_unit: int = facts.ARCHER,
+    defender_building_height: int = 0,
+    attacker_building_height: int = 0,
+    scatter_residual_hit: float = DEFAULT_SCATTER_RESIDUAL_HIT,
 ) -> ElevationReport:
-    """Compute net ranged exchange multiplier for `defender_height` vs `attacker_height`."""
-    def_scatter = projectile_scatter_chance(defender_height, attacker_height, defender_unit)
-    atk_scatter = projectile_scatter_chance(attacker_height, defender_height, attacker_unit)
-    def_hit = max(1e-6, 1.0 - def_scatter)
-    atk_hit = max(1e-6, 1.0 - atk_scatter)
-    def_dmg = elevation_damage_multiplier(defender_height, attacker_height, defender_unit)
-    atk_dmg = elevation_damage_multiplier(attacker_height, defender_height, attacker_unit)
+    """Compute net ranged exchange multiplier distinguishing terrain height vs total elevation.
+
+    `defender_height` / `attacker_height` are each unit's `terrainOrClimbHeight` (e.g. `98` on a
+    high wall where terrain height includes the wall, or `8` on a tower where `recomputeUnitStandingHeight`
+    stores ground height in `terrainOrClimbHeight` and `192` in `defender_building_height`).
+    """
+    def_total = int(defender_height) + int(defender_building_height)
+    atk_total = int(attacker_height) + int(attacker_building_height)
+    def_scatter = projectile_scatter_chance(int(defender_height), atk_total, defender_unit)
+    atk_scatter = projectile_scatter_chance(int(attacker_height), def_total, attacker_unit)
+    def_unscattered = max(0.0, 1.0 - def_scatter)
+    atk_unscattered = max(0.0, 1.0 - atk_scatter)
+    def_hit = effective_scatter_hit_rate(def_scatter, scatter_residual_hit)
+    atk_hit = effective_scatter_hit_rate(atk_scatter, scatter_residual_hit)
+    def_dmg = elevation_damage_multiplier(def_total, atk_total, defender_unit)
+    atk_dmg = elevation_damage_multiplier(atk_total, def_total, attacker_unit)
     exchange = (def_hit * def_dmg) / (atk_hit * atk_dmg)
     return ElevationReport(
-        defender_height=defender_height,
-        attacker_height=attacker_height,
+        defender_height=def_total,
+        attacker_height=atk_total,
         defender_scatter=def_scatter,
         attacker_scatter=atk_scatter,
         defender_hit_rate=def_hit,
@@ -781,6 +850,13 @@ def evaluate_elevation_advantage(
         defender_damage_mult=def_dmg,
         attacker_damage_mult=atk_dmg,
         exchange_multiplier=exchange,
+        defender_terrain_height=int(defender_height),
+        defender_building_height=int(defender_building_height),
+        attacker_terrain_height=int(attacker_height),
+        attacker_building_height=int(attacker_building_height),
+        defender_unscattered_rate=def_unscattered,
+        attacker_unscattered_rate=atk_unscattered,
+        scatter_residual_hit=float(scatter_residual_hit),
     )
 
 

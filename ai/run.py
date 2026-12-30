@@ -147,6 +147,10 @@ economy = load("samurai_economy", "ai", "brain", "economy.py")
 growth = economy.growth
 situation = load("samurai_situation", "ai", "brain", "situation.py")
 army = load("samurai_army", "ai", "brain", "army.py")
+fortress = army.fortress
+diplomacy = army.diplomacy
+siege = load("samurai_siege", "ai", "brain", "siege.py")
+tactics = load("samurai_tactics", "ai", "brain", "tactics.py")
 raid = army.raid
 roads = load("samurai_roads", "ai", "brain", "roads.py")
 layout = load("samurai_layout", "ai", "brain", "layout.py")
@@ -860,6 +864,10 @@ class Player:
             0,
             0,
         )  # at this view: her men sent at enemies at her keep, and at how many of them
+        self.siege_tracker = siege.SiegeAmmoTracker()
+        self.euro_pending = {}
+        self.garrison_orders = []
+        self.focus_fire_map = {}
         self.raids_told = (
             None  # (game month, what her raids had come to) of her last line about them
         )
@@ -2168,6 +2176,8 @@ class Player:
             self.provide(view, picture)
             self.supply(view, picture)
             self.trade(view, picture)
+            if picture.get("tribute_requests"):
+                self.send_allied_tribute(view["tick"], picture, picture["tribute_requests"])
         return built
 
     def survey(self, view, picture, seen):
@@ -3911,7 +3921,257 @@ class Player:
             else:
                 self.announce(tick, order, picture, back_on_guard)
         self.hand_on(tick, orders, picture["positions"])
+        if (
+            picture.get("siege_engines")
+            and picture.get("stone", 0) >= siege.facts.SIEGE_RELOAD_STONE
+        ):
+            self.reload_siege_engines(tick, picture)
+        if picture.get("fortress_gates") or picture.get("fortress_towers"):
+            self.garrison_fortifications(
+                tick,
+                picture,
+                gatehouses=picture.get("fortress_gates") or [],
+                towers=picture.get("fortress_towers") or [],
+                wall_positions=picture.get("fortress_walls") or (),
+                enemy_lords=picture.get("enemy_lords") or (),
+            )
+        if picture.get("focus_fire_enabled") and picture["army"]["ranged"] and picture["hostile"]:
+            self.focus_fire_ranged(tick, picture)
         self.press_on(tick)
+
+    def recruit_euro(
+        self,
+        tick,
+        picture,
+        unit_type,
+        count=1,
+        available_horses=0,
+        army_cap=500,
+        gold_costs=None,
+        euro_recruitable=None,
+        skirmish_troops_cost_gold=True,
+        solitary_mode=False,
+    ):
+        """Enforce F2 European barracks prerequisites via `siege.check_euro_recruit_gate` before recruiting."""
+        if self.stopped or self.hands is None:
+            return 0, None
+        gate = siege.check_euro_recruit_gate(
+            unit_type=unit_type,
+            buildings=picture.get("buildings") or {},
+            goods=picture.get("goods") or {},
+            gold=int(picture.get("gold", 0)),
+            idle_peasants=int(picture.get("idle_peasants", 0)),
+            available_horses=available_horses,
+            army_size=sum((picture.get("units") or {}).values()),
+            army_cap=army_cap,
+            gold_costs=gold_costs,
+            euro_recruitable=euro_recruitable,
+            pending_recruits=self.euro_pending,
+            skirmish_troops_cost_gold=skirmish_troops_cost_gold,
+            solitary_mode=solitary_mode,
+        )
+        if not gate.allowed or gate.max_trainable <= 0:
+            return 0, gate
+        qty = min(max(1, int(count)), gate.max_trainable)
+        try:
+            taken = self.hands.recruit(unit_type, qty)
+        except hands.NotStamped:
+            self.halt(tick, "Der Befehl zum Anwerben")
+            return 0, gate
+        if taken > 0:
+            self.euro_pending[unit_type] = self.euro_pending.get(unit_type, 0) + taken
+            self.note(
+                "order",
+                tick,
+                verb="recruit_euro",
+                unit_type=unit_type,
+                number=taken,
+                answer="queued",
+            )
+        return taken, gate
+
+    def reload_siege_engines(self, tick, picture, engines=None, prefer_tribe_mode=False):
+        """Track ammo and issue `GCT_UNKNOWN_86` boulder reloads via `siege` + `hands.reload_siege`."""
+        if self.stopped or self.hands is None:
+            return []
+        own_engines = list(engines if engines is not None else (picture.get("siege_engines") or ()))
+        self.siege_tracker.sync(own_engines)
+        stone = int(picture.get("stone", 0))
+        if prefer_tribe_mode:
+            effective_stone = max(0, stone - self.siege_tracker.pending_stone_reserved)
+            orders = siege.plan_siege_reloads(
+                own_engines,
+                effective_stone,
+                reload_threshold=self.siege_tracker.reload_threshold,
+                prefer_tribe_mode=True,
+            )
+        else:
+            orders = self.siege_tracker.plan_reloads(stone)
+        queued = []
+        for order in orders:
+            try:
+                ok = self.hands.reload_siege(order.target_id, by_tribe=order.by_tribe)
+            except hands.NotStamped:
+                self.halt(tick, "Der Befehl zum Nachladen")
+                return queued
+            if ok:
+                if not order.by_tribe:
+                    self.siege_tracker.reserve_reload(order.target_id)
+                queued.append(order)
+                self.note(
+                    "order",
+                    tick,
+                    verb="reload_siege",
+                    target=order.target_id,
+                    by_tribe=order.by_tribe,
+                    answer="queued",
+                )
+        return queued
+
+    def garrison_fortifications(
+        self,
+        tick,
+        picture,
+        gatehouses,
+        towers,
+        wall_positions=(),
+        enemy_lords=(),
+        min_gate_guards=None,
+        dispatch=True,
+    ):
+        """Assign stand-ground gatehouse & attached-tower garrisons via `fortress.plan_garrison_assignments`."""
+        if self.stopped or picture.get("home") is None:
+            return []
+        home = tuple(picture["home"])
+        keeps = picture.get("keeps") or {}
+        enemy_keeps = [tuple(keeps[e]) for e in picture.get("enemies", ()) if e in keeps]
+        threat_origin = (
+            min(enemy_keeps, key=lambda t: army.distance(home, t)) if enemy_keeps else home
+        )
+        orders = fortress.plan_garrison_assignments(
+            ranged_units=picture["army"]["ranged"],
+            melee_units=picture["army"]["melee"],
+            gatehouses=gatehouses,
+            towers=towers,
+            keep_tile=home,
+            threat_origin=threat_origin,
+            wall_positions=list(wall_positions),
+            enemy_lords=enemy_lords,
+            min_gate_guards=min_gate_guards,
+        )
+        self.garrison_orders = orders
+        if dispatch and self.hands is not None and orders:
+            walks = []
+            for order in orders:
+                try:
+                    self.hands.stance(order.unit_ids, order.stance)
+                except hands.NotStamped:
+                    self.halt(tick, "Der Haltungsbefehl")
+                    return orders
+                walks.append((list(order.unit_ids), "walk", order.destination))
+            if walks:
+                try:
+                    self.hands.order(walks)
+                except hands.NotStamped:
+                    self.halt(tick, "Der Besatzungsbefehl")
+                    return orders
+        return orders
+
+    def focus_fire_ranged(self, tick, picture, enemies=None, dispatch=True):
+        """Assign overkill-aware ranged focus-fire targets via `tactics.assign_focus_fire`."""
+        if self.stopped:
+            return {}
+        positions = picture.get("positions") or {}
+        kinds = picture.get("kinds") or {}
+        shooters = [
+            {
+                "nr": nr,
+                "type": kinds.get(nr, army.ARAB_ARCHER),
+                "x": positions[nr][0],
+                "y": positions[nr][1],
+            }
+            for nr in picture["army"]["ranged"]
+            if nr in positions
+        ]
+        if enemies is not None:
+            enemy_rows = list(enemies)
+        else:
+            hostile = picture.get("hostile") or {}
+            hostile_kinds = picture.get("hostile_kinds") or {}
+            hostile_hp = picture.get("hostile_health") or {}
+            enemy_rows = [
+                {
+                    "nr": nr,
+                    "type": hostile_kinds.get(nr, army.ARAB_SWORDSMAN),
+                    "x": pos[0],
+                    "y": pos[1],
+                    **({"hp": hostile_hp[nr]} if nr in hostile_hp else {}),
+                }
+                for nr, pos in hostile.items()
+            ]
+        assignments = tactics.assign_focus_fire(
+            shooters,
+            enemy_rows,
+            own_keep=tuple(picture["home"]) if picture.get("home") is not None else None,
+        )
+        self.focus_fire_map = assignments
+        if dispatch and self.hands is not None and assignments:
+            by_target = {}
+            for shooter_id, target_id in sorted(assignments.items()):
+                by_target.setdefault(target_id, []).append(shooter_id)
+            orders = [
+                (unit_ids, "unit", target_id) for target_id, unit_ids in sorted(by_target.items())
+            ]
+            try:
+                self.hands.order(orders)
+            except hands.NotStamped:
+                self.halt(tick, "Der Fokusfeuerbefehl")
+        return assignments
+
+    def send_allied_tribute(self, tick, picture, requests, reserves=None):
+        """Plan & dispatch F3 allied-only resource transfers via `diplomacy.plan_allied_tribute`."""
+        if self.stopped or self.hands is None or self.slot is None:
+            return [], []
+        teams = picture.get("teams") or {}
+        my_team = picture.get("team")
+        allies = picture.get("allies") if picture.get("allies") is not None else self._allies
+        decisions = diplomacy.plan_allied_tribute(
+            sender_slot=self.slot,
+            teams=teams,
+            sender_goods=picture.get("goods") or {},
+            requests=requests,
+            reserves=reserves,
+            my_team=my_team,
+            allies=allies,
+        )
+        verified_allies = {
+            slot
+            for slot in set(teams) | set(allies or ())
+            if diplomacy.is_verified_ally(self.slot, slot, teams, my_team=my_team, allies=allies)
+        }
+        sent = []
+        for dec in decisions:
+            if not dec.allowed:
+                continue
+            try:
+                ok = self.hands.send_goods(
+                    dec.receiver_slot, dec.ware, dec.amount, allies=verified_allies
+                )
+            except hands.NotStamped:
+                self.halt(tick, "Der Tributbefehl")
+                return decisions, sent
+            if ok:
+                sent.append(dec)
+                self.note(
+                    "order",
+                    tick,
+                    verb="send_goods",
+                    to=dec.receiver_slot,
+                    ware=dec.ware,
+                    amount=dec.amount,
+                    answer="queued",
+                )
+        return decisions, sent
 
     def press_on(self, tick):
         """Until her next look her quick hand keeps those going who are out for something (hands.Press): it learns here who that is

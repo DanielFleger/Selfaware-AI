@@ -70,13 +70,44 @@ def _unit_power(unit_type: int) -> float:
     return max(0.3, math.sqrt((hp / 10000.0) * (dps / 40.0)) * ranged_bonus)
 
 
-def is_verified_ally(sender_slot: int, target_slot: int, teams: dict[int, int]) -> bool:
-    """Return True iff `sender_slot` and `target_slot` are distinct players on the same team (>0)."""
+def is_verified_ally(
+    sender_slot: int,
+    target_slot: int,
+    teams: dict[int, int] | None = None,
+    my_team: int | None = None,
+    allies: set[int] | list[int] | tuple[int, ...] | None = None,
+) -> bool:
+    """Return True iff `sender_slot` and `target_slot` are distinct verified teammates (`team > 0`).
+
+    Handles both full team dicts (containing `sender_slot`) AND `situation.py:399`'s `teams` dict
+    where the acting seat is omitted (via explicit `my_team` or `allies` list). Team 0 (solo/FFA)
+    is ALWAYS rejected even if listed in `allies`.
+    """
     if sender_slot == target_slot or sender_slot < 1 or target_slot < 1:
         return False
-    my_team = int(teams.get(sender_slot, 0))
-    other_team = int(teams.get(target_slot, 0))
-    return my_team > 0 and other_team == my_team
+    team_map = teams or {}
+    if target_slot in team_map and int(team_map[target_slot]) <= 0:
+        return False
+    sender_team: int | None
+    if my_team is not None:
+        sender_team = int(my_team)
+    elif sender_slot in team_map:
+        sender_team = int(team_map[sender_slot])
+    else:
+        sender_team = None
+
+    if sender_team is not None:
+        if sender_team <= 0:
+            return False
+        if target_slot in team_map:
+            return int(team_map[target_slot]) == sender_team
+        return allies is not None and target_slot in allies
+
+    if allies is not None and target_slot in allies:
+        if target_slot in team_map:
+            return int(team_map[target_slot]) > 0
+        return True
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -112,19 +143,26 @@ def plan_ally_relief(
     ally_lord_hp_ratio: dict[int, float] | None = None,
     own_lord_in_danger: bool = False,
     threat_radius: float = float(facts.THREAT_RADIUS),
+    my_team: int | None = None,
+    allies: set[int] | list[int] | tuple[int, ...] | None = None,
 ) -> list[AllyReliefPlan]:
     """Dispatch proactive ETA-based relief (including ranged & cavalry intercept) to threatened allies.
 
     - Never abandons own keep if `own_lord_in_danger` is True.
-    - Detects both immediate sieges at an ally's keep AND incoming enemy bands heading for an ally.
-    - Computes exact enemy ETA vs our fastest relief squad ETA (accounting for ranged standoff reach
-      and cavalry speed) and picks an intercept point between the enemy host and the ally's keep.
+    - Works with both full `teams` maps and `situation.py:399` `teams` dicts omitting `me`
+      (via `my_team` or `allies`).
+    - Uses observed `band["ticks"]` when provided by `situation.py`/`watch.py`.
+    - Computes friendly interceptor ETA strictly to the **selected intercept point**.
     """
     if own_lord_in_danger or not my_units or not enemy_bands:
         return []
 
-    allies = [slot for slot in sorted(keeps) if is_verified_ally(me, slot, teams)]
-    if not allies:
+    ally_slots = [
+        slot
+        for slot in sorted(keeps)
+        if is_verified_ally(me, slot, teams, my_team=my_team, allies=allies)
+    ]
+    if not ally_slots:
         return []
 
     lord_hp = ally_lord_hp_ratio or {}
@@ -141,7 +179,7 @@ def plan_ally_relief(
     available = list(pool[:max_sendable])
     plans: list[AllyReliefPlan] = []
 
-    for ally in allies:
+    for ally in ally_slots:
         if not available:
             break
         ally_keep = tuple(keeps[ally])
@@ -162,12 +200,16 @@ def plan_ally_relief(
                 )
                 if band_power <= 0.0:
                     band_power = float(len(band.get("units", ())))
-                pace = float(band.get("pace", DEFAULT_UNIT_PACE))
-                eta = (
-                    max(0.0, d_ally - threat_radius * 0.25) * pace
-                    if d_ally > threat_radius * 0.25
-                    else 0.0
-                )
+                observed_ticks = band.get("ticks")
+                if observed_ticks is not None and (heads is None or heads == ally):
+                    eta = max(0.0, float(observed_ticks))
+                else:
+                    pace = float(band.get("pace", DEFAULT_UNIT_PACE))
+                    eta = (
+                        max(0.0, d_ally - threat_radius * 0.25) * pace
+                        if d_ally > threat_radius * 0.25
+                        else 0.0
+                    )
                 threatening.append((eta, band_power, bpos))
 
         if not threatening:
@@ -186,12 +228,20 @@ def plan_ally_relief(
 
         earliest_eta, _, lead_enemy_pos = min(threatening, key=lambda item: item[0])
 
-        # Select fastest interceptors first (cavalry + ranged that can engage from range + melee)
-        def _unit_eta(u: dict, target_keep: tuple[int, int] = ally_keep) -> float:
+        # Compute intercept tile FIRST so friendly ETA measures true travel to the intercept point!
+        if _dist(lead_enemy_pos, ally_keep) > 8.0:
+            ix = round(ally_keep[0] * 0.65 + lead_enemy_pos[0] * 0.35)
+            iy = round(ally_keep[1] * 0.65 + lead_enemy_pos[1] * 0.35)
+            intercept = (ix, iy) if fortress.on_map((ix, iy)) else ally_keep
+        else:
+            intercept = ally_keep
+
+        # Select fastest interceptors to the selected intercept point (cavalry + ranged + melee)
+        def _unit_eta(u: dict, target_tile: tuple[int, int] = intercept) -> float:
             utype = int(u["type"])
             upos = (int(u["x"]), int(u["y"]))
             reach = float(facts.RANGE.get(utype, 0))
-            eff_dist = max(0.0, _dist(upos, target_keep) - reach * 0.75)
+            eff_dist = max(0.0, _dist(upos, target_tile) - reach * 0.75)
             return eff_dist * _pace_of(utype)
 
         available.sort(key=lambda u: (_unit_eta(u), int(u["nr"])))
@@ -209,14 +259,6 @@ def plan_ally_relief(
         # Remove dispatched units from shared pool
         chosen_ids = {int(u["nr"]) for u in chosen}
         available = [u for u in available if int(u["nr"]) not in chosen_ids]
-
-        # Compute intercept tile: midpoint skewed toward ally keep when enemy is still approaching
-        if _dist(lead_enemy_pos, ally_keep) > 8.0:
-            ix = round(ally_keep[0] * 0.65 + lead_enemy_pos[0] * 0.35)
-            iy = round(ally_keep[1] * 0.65 + lead_enemy_pos[1] * 0.35)
-            intercept = (ix, iy) if fortress.on_map((ix, iy)) else ally_keep
-        else:
-            intercept = ally_keep
 
         unit_etas = [_unit_eta(u) for u in chosen]
         vanguard_eta = min(unit_etas)
@@ -384,13 +426,15 @@ def validate_f3_allied_transfer(
     ware: int,
     amount: int,
     sender_stock: int,
+    my_team: int | None = None,
+    allies: set[int] | list[int] | tuple[int, ...] | None = None,
 ) -> TributeDecision:
     """Strictly enforce `docs/FAIRNESS.md` F3: `GCT = 113` ONLY to verified teammates!"""
     if sender_slot == receiver_slot:
         return TributeDecision(
             False, sender_slot, receiver_slot, ware, 0, reason="self_transfer_refused"
         )
-    if not is_verified_ally(sender_slot, receiver_slot, teams):
+    if not is_verified_ally(sender_slot, receiver_slot, teams, my_team=my_team, allies=allies):
         return TributeDecision(
             False, sender_slot, receiver_slot, ware, 0, reason="fairness_f3_non_ally_refused"
         )
@@ -416,6 +460,8 @@ def plan_allied_tribute(
     sender_goods: dict[int, int],
     requests: list[dict],
     reserves: dict[int, int] | None = None,
+    my_team: int | None = None,
+    allies: set[int] | list[int] | tuple[int, ...] | None = None,
 ) -> list[TributeDecision]:
     """Evaluate resource transfer requests, keeping safety reserves and strictly refusing non-allies."""
     keep = dict(reserves or {})
@@ -427,10 +473,17 @@ def plan_allied_tribute(
         receiver = int(req["to"])
         ware = int(req["ware"])
         wanted = int(req["amount"])
-        if not is_verified_ally(sender_slot, receiver, teams):
+        if not is_verified_ally(sender_slot, receiver, teams, my_team=my_team, allies=allies):
             decisions.append(
                 validate_f3_allied_transfer(
-                    sender_slot, receiver, teams, ware, wanted, pool.get(ware, 0)
+                    sender_slot,
+                    receiver,
+                    teams,
+                    ware,
+                    wanted,
+                    pool.get(ware, 0),
+                    my_team=my_team,
+                    allies=allies,
                 )
             )
             continue
@@ -444,7 +497,14 @@ def plan_allied_tribute(
             )
             continue
         dec = validate_f3_allied_transfer(
-            sender_slot, receiver, teams, ware, send_qty, pool.get(ware, 0)
+            sender_slot,
+            receiver,
+            teams,
+            ware,
+            send_qty,
+            pool.get(ware, 0),
+            my_team=my_team,
+            allies=allies,
         )
         if dec.allowed:
             pool[ware] = pool.get(ware, 0) - dec.amount

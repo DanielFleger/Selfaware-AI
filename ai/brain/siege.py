@@ -144,7 +144,7 @@ def plan_tower_ballistas(
     eligible = [
         t
         for t in towers
-        if t.get("attached", True)
+        if t.get("attached") is True
         and t.get("engine_type", 0) == 0
         and t.get("type", facts.TOWER_SQUARE_TYPE) in BALLISTA_MOUNT_TOWERS
     ]
@@ -160,8 +160,9 @@ def plan_tower_ballistas(
     for tower in eligible:
         if len(orders) >= max_new or remaining_gold < ballista_cost:
             break
-        tower_type = tower.get("type", facts.TOWER_SQUARE_TYPE)
-        base_h = int(tower.get("height", facts.STRUCTURE_HEIGHT.get(tower_type, 192)))
+        # ClickPlaceSiegeTent.cpp / placeTower.cpp expect ground terrain height (e.g. 8), not
+        # structure height (192); recomputeUnitStandingHeight sets buildingHeight automatically.
+        base_h = int(tower.get("terrain_height", tower.get("height", 8)))
         orders.append(
             TowerBallistaOrder(
                 tower_id=int(tower["id"]),
@@ -321,9 +322,15 @@ class SiegeAmmoTracker:
         self.reload_threshold = reload_threshold
         self.ammo: dict[int, int] = {}
         self.engine_types: dict[int, int] = {}
+        self.pending_reloads: dict[int, int] = {}  # unit_id -> ammo level when reload was queued
+
+    @property
+    def pending_stone_reserved(self) -> int:
+        """Total stone committed to in-flight reload commands not yet observed by `sync()`."""
+        return len(self.pending_reloads) * facts.SIEGE_RELOAD_STONE
 
     def sync(self, engines: list[dict]) -> None:
-        """Update tracked engine IDs and sync any observed `stone_ammo` readings."""
+        """Update tracked engine IDs, sync observed `stone_ammo`, and clear observed/dead pending reloads."""
         live: set[int] = set()
         for eng in engines:
             utype = int(eng["type"])
@@ -333,31 +340,64 @@ class SiegeAmmoTracker:
             live.add(uid)
             self.engine_types[uid] = utype
             if "stone_ammo" in eng and eng["stone_ammo"] is not None:
-                self.ammo[uid] = max(0, int(eng["stone_ammo"]))
+                obs = max(0, int(eng["stone_ammo"]))
+                self.ammo[uid] = obs
+                if uid in self.pending_reloads and obs > self.pending_reloads[uid]:
+                    del self.pending_reloads[uid]
             elif uid not in self.ammo:
                 self.ammo[uid] = DEFAULT_INITIAL_BOULDERS
         for dead in list(self.ammo):
             if dead not in live:
                 del self.ammo[dead]
                 self.engine_types.pop(dead, None)
+                self.pending_reloads.pop(dead, None)
+        for stale in list(self.pending_reloads):
+            if stale not in live:
+                del self.pending_reloads[stale]
 
     def record_shot(self, unit_id: int, shots: int = 1) -> int:
+        if unit_id not in self.engine_types:
+            return 0
         cur = self.ammo.get(unit_id, DEFAULT_INITIAL_BOULDERS)
         updated = max(0, cur - max(0, shots))
         self.ammo[unit_id] = updated
         return updated
 
+    def reserve_reload(self, unit_id: int) -> bool:
+        """Reserve 10 stone for an in-flight reload on a live tracked engine until observed."""
+        if unit_id not in self.engine_types:
+            return False
+        self.pending_reloads[unit_id] = self.ammo.get(unit_id, 0)
+        return True
+
+    def cancel_pending(self, unit_id: int) -> None:
+        """Release a pending reload reservation (e.g. if the command failed or timed out)."""
+        self.pending_reloads.pop(unit_id, None)
+
     def confirm_reload(self, unit_id: int) -> int:
+        """Confirm reload for a live tracked engine; safely ignore stale IDs removed by `sync()`."""
+        self.pending_reloads.pop(unit_id, None)
+        if unit_id not in self.engine_types:
+            return 0
         updated = self.ammo.get(unit_id, 0) + facts.SIEGE_RELOAD_BOULDERS
         self.ammo[unit_id] = updated
         return updated
 
-    def plan_reloads(self, stone_stock: int) -> list[SiegeReloadOrder]:
+    def plan_reloads(self, stone_stock: int, reserve: bool = False) -> list[SiegeReloadOrder]:
+        effective_stone = max(0, int(stone_stock) - self.pending_stone_reserved)
         engines = [
             {"nr": uid, "type": self.engine_types[uid], "stone_ammo": ammo}
             for uid, ammo in self.ammo.items()
+            if uid in self.engine_types and uid not in self.pending_reloads
         ]
-        return plan_siege_reloads(engines, stone_stock, reload_threshold=self.reload_threshold)
+        orders = plan_siege_reloads(
+            engines, effective_stone, reload_threshold=self.reload_threshold
+        )
+        if reserve:
+            for order in orders:
+                if not order.by_tribe:
+                    self.reserve_reload(order.target_id)
+        return orders
 
 
 # ---------------------------------------------------------------------------
@@ -529,38 +569,80 @@ def check_euro_recruit_gate(
     army_size: int = 0,
     army_cap: int = 500,
     gold_costs: dict[int, int] | None = None,
+    euro_recruitable: dict[int, bool] | bool | None = None,
+    pending_recruits: dict[int, int] | None = None,
+    skirmish_troops_cost_gold: bool = True,
+    solitary_mode: bool = False,
 ) -> EuroGateResult:
-    """Enforce OpenSHC `euroRecruit.cpp` & `FAIRNESS.md` F2 prerequisites for European troops.
+    """Enforce OpenSHC `euroRecruit.cpp`, `IsEuroUnitRecruitableUnk.cpp`, & `FAIRNESS.md` F2.
 
     Checks (all balance-agnostic via optional `gold_costs`):
-    - `BT_BARRACKS (9) >= 1`
-    - `BT_ARMORY (11) >= 1`
-    - required weapon (`RT_BOW..RT_SWORD`) in stock
-    - required armor (`RT_LEATHERARMOR` / `RT_IRONARMOR`) in stock
-    - for Knights (`UT_E_KNIGHT = 28`): `BT_STABLES (35) >= 1` AND `available_horses >= 1`
-    - `gold >= unit_gold_cost`, `idle_peasants >= 1`, `army_size < army_cap`.
+    - `euroRecruitable[unitType - UT_E_ARCHER] != 0` (`euro_recruitable`, default True when unknown)
+    - scenario gold rules (`IsEuroUnitRecruitableUnk.cpp:21-24`: 0 gold cost when non-solitary and
+      `skirmish_troops_cost_gold` is False)
+    - subtracts `pending_recruits` (`{unit_type: count}`) from available weapons, armor, gold,
+      horses, idle peasants, and remaining army cap
+    - `BT_BARRACKS (9) >= 1`, `BT_ARMORY (11) >= 1`
+    - required weapon (`RT_BOW..RT_SWORD`) & armor (`RT_LEATHERARMOR`/`RT_IRONARMOR`) in stock
+    - for Knights (`UT_E_KNIGHT = 28`): `BT_STABLES (35) >= 1` AND remaining `available_horses >= 1`
+    - remaining `gold >= unit_gold_cost`, `idle_peasants >= 1`, `army_size + pending < army_cap`.
     """
     req = facts.EURO_UNIT_REQUIREMENTS.get(unit_type)
     if req is None:
         return EuroGateResult(False, unit_type, 0, 0, ("not_euro_barracks_unit",))
 
-    cost = int((gold_costs or {}).get(unit_type, req["gold"]))
+    def _effective_cost(utype: int, unit_req) -> int:
+        if not solitary_mode and not skirmish_troops_cost_gold:
+            return 0
+        return int((gold_costs or {}).get(utype, unit_req["gold"]))
+
+    cost = _effective_cost(unit_type, req)
     missing: list[str] = []
+
+    if isinstance(euro_recruitable, bool):
+        recruitable = euro_recruitable
+    elif euro_recruitable is not None:
+        recruitable = bool(euro_recruitable.get(unit_type, True))
+    else:
+        recruitable = True
+    if not recruitable:
+        missing.append("euro_not_recruitable")
 
     if buildings.get(facts.BARRACKS_TYPE, 0) < 1:
         missing.append("barracks")
     if buildings.get(facts.ARMOURY_TYPE, 0) < 1:
         missing.append("armoury")
 
+    # Subtract in-flight/pending recruitment reservations from weapons, armor, gold, horses, peasants, army cap
+    pending_goods: dict[int, int] = {}
+    pending_gold = 0
+    pending_horses = 0
+    pending_total = 0
+    for p_type, raw_count in (pending_recruits or {}).items():
+        p_count = max(0, int(raw_count))
+        if p_count <= 0:
+            continue
+        pending_total += p_count
+        p_req = facts.EURO_UNIT_REQUIREMENTS.get(int(p_type))
+        if p_req is not None:
+            pending_gold += p_count * _effective_cost(int(p_type), p_req)
+            w_rt = p_req["weapon"]
+            pending_goods[w_rt] = pending_goods.get(w_rt, 0) + p_count
+            a_rt = p_req["armor"]
+            if a_rt is not None:
+                pending_goods[a_rt] = pending_goods.get(a_rt, 0) + p_count
+            if p_req["horse"]:
+                pending_horses += p_count
+
     weapon_rt = req["weapon"]
-    weapon_stock = int(goods.get(weapon_rt, 0))
+    weapon_stock = max(0, int(goods.get(weapon_rt, 0)) - pending_goods.get(weapon_rt, 0))
     if weapon_stock < 1:
         missing.append(f"weapon_{weapon_rt}")
 
     armor_rt = req["armor"]
     armor_stock = math.inf
     if armor_rt is not None:
-        armor_stock = int(goods.get(armor_rt, 0))
+        armor_stock = max(0, int(goods.get(armor_rt, 0)) - pending_goods.get(armor_rt, 0))
         if armor_stock < 1:
             missing.append(f"armor_{armor_rt}")
 
@@ -568,25 +650,26 @@ def check_euro_recruit_gate(
     if req["horse"]:
         if buildings.get(facts.STABLES_TYPE, 0) < 1:
             missing.append("stables")
-        if available_horses < 1:
+        avail_horses = max(0, int(available_horses) - pending_horses)
+        if avail_horses < 1:
             missing.append("horses")
-        horse_cap = max(0, int(available_horses))
+        horse_cap = avail_horses
 
-    if gold < cost:
+    avail_gold = max(0, int(gold) - pending_gold)
+    if avail_gold < cost:
         missing.append("gold")
-    if idle_peasants < 1:
+    avail_peasants = max(0, int(idle_peasants) - pending_total)
+    if avail_peasants < 1:
         missing.append("peasants")
-    cap_room = max(0, int(army_cap) - int(army_size))
+    cap_room = max(0, int(army_cap) - (int(army_size) + pending_total))
     if cap_room < 1:
         missing.append("army_cap")
 
     if missing:
         return EuroGateResult(False, unit_type, 0, cost, tuple(missing))
 
-    gold_cap = int(gold // cost) if cost > 0 else int(idle_peasants)
-    trainable = int(
-        min(weapon_stock, armor_stock, horse_cap, gold_cap, int(idle_peasants), cap_room)
-    )
+    gold_cap = int(avail_gold // cost) if cost > 0 else avail_peasants
+    trainable = int(min(weapon_stock, armor_stock, horse_cap, gold_cap, avail_peasants, cap_room))
     return EuroGateResult(trainable > 0, unit_type, max(0, trainable), cost, ())
 
 
@@ -621,14 +704,25 @@ def plan_workshop_switches(
     goods: dict[int, int],
     target_stock: dict[int, int],
     hysteresis: int = 1,
+    producible_weapons: dict[int, bool] | set[int] | frozenset[int] | None = None,
 ) -> WorkshopBalancePlan:
     """Dynamically balance Fletcher/Poleturner/Blacksmith production via `GCT_UNKNOWN_33 = 33`.
 
-    For each switchable workshop type (`BT_FLETCHER=12`, `BT_POLETURNER=14`, `BT_BLACKSMITH=13`),
-    computes relative stock deficit for its two weapons (discounted when companion armor is empty
-    so workshops don't pile up unusable crossbows/swords without leather/iron armor!) and allocates
-    workshops proportionally while minimizing unnecessary flips.
+    Enforces OpenSHC `MenuItemActionHandler_BuildingAndStatusMenu_WorkshopWeaponSelection.cpp`
+    and `SetBuildingProductionType.cpp`:
+    - Respects `producible_weapons` flags (e.g. `xbowProducible_logic`, `swordProducible_logic`).
+    - Requires a verified non-zero `uid` (`uid > 0`); workshops with missing or `uid == 0` are
+      NEVER emitted as switch orders because `SetBuildingProductionType` requires exact UID match.
+    - Discounts armor-dependent weapons slightly when companion armor stock is zero.
     """
+
+    def _weapon_producible(ware: int) -> bool:
+        if producible_weapons is None:
+            return True
+        if isinstance(producible_weapons, dict):
+            return bool(producible_weapons.get(ware, True))
+        return ware in producible_weapons
+
     by_type: dict[int, list[dict]] = {btype: [] for btype in WORKSHOP_PAIR}
     for ws in workshops:
         btype = int(ws["type"])
@@ -640,13 +734,17 @@ def plan_workshop_switches(
         group = sorted(by_type[btype], key=lambda w: int(w["id"]))
         if not group:
             continue
+        allow_a = _weapon_producible(ware_a)
+        allow_b = _weapon_producible(ware_b)
+        if not allow_a and not allow_b:
+            continue
         def_a = max(0, int(target_stock.get(ware_a, 0)) - int(goods.get(ware_a, 0)))
         def_b = max(0, int(target_stock.get(ware_b, 0)) - int(goods.get(ware_b, 0)))
 
         # Weight down armor-dependent weapon slightly if its companion armor stock is zero
         # (unless the other weapon has zero deficit too).
-        def effective_weight(ware: int, deficit: int) -> float:
-            if deficit <= 0:
+        def effective_weight(ware: int, deficit: int, allowed: bool) -> float:
+            if not allowed or deficit <= 0:
                 return 0.0
             armor_rt = WEAPON_ARMOR_LINK.get(ware)
             if (
@@ -657,8 +755,8 @@ def plan_workshop_switches(
                 return deficit * 0.5
             return float(deficit)
 
-        w_a = effective_weight(ware_a, def_a)
-        w_b = effective_weight(ware_b, def_b)
+        w_a = effective_weight(ware_a, def_a, allow_a)
+        w_b = effective_weight(ware_b, def_b, allow_b)
         if w_a == 0.0 and w_b == 0.0:
             continue
 
@@ -683,30 +781,31 @@ def plan_workshop_switches(
         if not other and abs(len(cur_a) - want_a) <= hysteresis and (w_a > 0 and w_b > 0):
             continue
 
-        # Assign unassigned workshops first, then flip minimal surplus from over-allocated side
-        if len(cur_a) < want_a:
+        # Assign unassigned workshops first, then flip minimal surplus from over-allocated side.
+        # Strictly require non-zero building `uid` (refuse `uid == 0`).
+        if len(cur_a) < want_a and allow_a:
             need = want_a - len(cur_a)
-            pool = other + cur_b
+            pool = [ws for ws in (other + cur_b) if int(ws.get("uid", 0)) > 0]
             for ws in pool[:need]:
                 switches.append(
                     WorkshopSwitchOrder(
                         building_id=int(ws["id"]),
                         building_type=btype,
-                        uid=int(ws.get("uid", 0)),
+                        uid=int(ws["uid"]),
                         from_ware=int(ws.get("producing", 0)),
                         to_ware=ware_a,
                         reason=f"deficit_{ware_a}={def_a}_vs_{ware_b}={def_b}",
                     )
                 )
-        elif len(cur_b) < want_b:
+        elif len(cur_b) < want_b and allow_b:
             need = want_b - len(cur_b)
-            pool = other + cur_a
+            pool = [ws for ws in (other + cur_a) if int(ws.get("uid", 0)) > 0]
             for ws in pool[:need]:
                 switches.append(
                     WorkshopSwitchOrder(
                         building_id=int(ws["id"]),
                         building_type=btype,
-                        uid=int(ws.get("uid", 0)),
+                        uid=int(ws["uid"]),
                         from_ware=int(ws.get("producing", 0)),
                         to_ware=ware_b,
                         reason=f"deficit_{ware_b}={def_b}_vs_{ware_a}={def_a}",

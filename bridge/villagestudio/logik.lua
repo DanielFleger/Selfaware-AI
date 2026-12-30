@@ -137,10 +137,17 @@ local TACTICAL_MAPS = {
     [14] = { [19] = true, [20] = true },
   },
   siegeUnits = {
-    catapult = 39, trebuchet = 40, mangonel = 41, siege_tent = 50,
-    siege_tower = 58, ram = 59, battering_ram = 59, shield = 60,
-    portable_shield = 60, ballista = 61, tower_ballista = 61,
-    fire_ballista = 77,
+    mangonel = 41,
+    ballista = 61, tower_ballista = 61,
+  },
+  storageBuilding = {
+    [2] = 10, [3] = 10, [4] = 10, [6] = 10, [7] = 10, [9] = 10,
+    [10] = 19, [11] = 19, [12] = 19, [13] = 19,
+    [14] = 10, [15] = 40, [16] = 10,
+    [17] = 11, [18] = 11, [19] = 11, [20] = 11, [21] = 11, [22] = 11, [23] = 11, [24] = 11,
+  },
+  storageLimit = {
+    [2] = 48, [3] = 16, [4] = 48, [6] = 48, [7] = 16, [9] = 32, [14] = 16, [16] = 32,
   },
   goods = {
     wood = 2, hops = 3, stone = 4, iron = 6, pitch = 7,
@@ -836,6 +843,99 @@ end
 
 
 local SLOT_ICH = 0x01A275DC
+local MAX_UNIT_ID = 2499
+local MAX_BUILDING_ID = 1999
+
+local function istVerbuendeter(spA, spB)
+  if spA == nil or spB == nil or spA < 1 or spA > 8 or spB < 1 or spB > 8 or spA == spB then
+    return false, 0, 0
+  end
+  local teamA = core.readInteger(0x0117D548 + spA * 4) or 0
+  local teamB = core.readInteger(0x0117D548 + spB * 4) or 0
+  return (teamA > 0 and teamB == teamA), teamA, teamB
+end
+
+local function pruefeTurmGeraet(ich, utype, tx, ty, expectedTower)
+  if ich == nil or ich < 1 or ich > 8 then
+    return nil, "ungueltiger Spieler-Slot"
+  end
+  if utype ~= 41 and utype ~= 61 then
+    return nil, string.format("nur Turm-Balliste (61) oder Mange (41) erlaubt, nicht Typ %s", tostring(utype))
+  end
+  if tx == nil or ty == nil or tx ~= math.floor(tx) or ty ~= math.floor(ty) or not aufKarte(tx, ty) then
+    return nil, "ungueltige Kartenkoordinaten"
+  end
+  local rowBase = core.readInteger(0x023372F8 + ty * 12 + 8) or 0
+  local tileIdx = rowBase + tx
+  if tileIdx < 0 or tileIdx >= KACHELGRENZE then
+    return nil, "Kachel ausserhalb Kachelgrenze"
+  end
+  local bId = core.readSmallInteger(0x01C95BB8 + tileIdx * 2) or 0
+  if bId < 1 or bId > MAX_BUILDING_ID then
+    return nil, string.format("kein Turm an (%d,%d) (Gebaeude %d)", tx, ty, bId)
+  end
+  if expectedTower ~= nil and bId ~= expectedTower then
+    return nil, string.format("Kachel (%d,%d) gehoert zu Gebaeude %d, nicht Turm %d", tx, ty, bId, expectedTower)
+  end
+  local b = GEBAEUDE + bId * G_SCHRITT
+  local zustand = core.readSmallInteger(b + G_ZUSTAND) or 0
+  local typ = core.readSmallInteger(b + G_TYP) or 0
+  local besitzer = core.readSmallInteger(b + G_BESITZER) or -1
+  local eng = core.readByte(b + 0x2A9) or 0
+  if zustand == 0 or besitzer ~= ich then
+    return nil, string.format("Turm %d nicht aktiv/eigen (Zustand %d, Besitzer %d, ich %d)", bId, zustand, besitzer, ich)
+  end
+  if typ ~= 76 and typ ~= 77 and typ ~= 78 then
+    return nil, string.format("Gebaeude %d Typ %d ist kein ausruestbarer Turm (76..78)", bId, typ)
+  end
+  if eng ~= 0 then
+    return nil, string.format("Turm %d traegt bereits Geraet %d", bId, eng)
+  end
+  return { bId = bId, tileIdx = tileIdx, b = b }, nil
+end
+
+local function empfaengerKapazitaet(target, res)
+  if res == 15 then return 1000000 end
+  local storageType = core.readInteger(0x005B7974 + 0x2A5C + res * 4) or 0
+  if storageType == 0 then storageType = TACTICAL_MAPS.storageBuilding[res] or 0 end
+  if storageType == 40 then return 1000000 end
+  if storageType ~= 10 and storageType ~= 11 and storageType ~= 19 then return 0 end
+  local rawCount = core.readInteger(GEBAEUDE + 8) or 0
+  if rawCount < 2 then return 0 end
+  local limitN = math.min(rawCount - 1, MAX_BUILDING_ID)
+  local stockpileLimit = 0
+  if storageType == 10 then
+    stockpileLimit = core.readInteger(0x005B7974 + 0x139C + res * 4) or 0
+    if stockpileLimit <= 0 then stockpileLimit = TACTICAL_MAPS.storageLimit[res] or 0 end
+  end
+  local space = 0
+  for i = 1, limitN do
+    local b = GEBAEUDE + i * G_SCHRITT
+    if (core.readSmallInteger(b + G_ZUSTAND) or 0) == 1
+       and (core.readSmallInteger(b + G_BESITZER) or -1) == target
+       and (core.readSmallInteger(b + G_TYP) or 0) == storageType then
+      if storageType == 11 then
+        local cap = 50
+        for rt = 0, 24 do
+          cap = cap - (core.readInteger(b + 0x134 + rt * 4) or 0)
+        end
+        if cap > 0 then space = space + cap end
+      elseif storageType == 19 then
+        local cur = core.readInteger(b + 0x198) or 0
+        if cur < 250 then space = space + (250 - cur) end
+      else
+        local curTotal = core.readInteger(b + 0x198) or 0
+        local curRes = core.readInteger(b + 0x134 + res * 4) or 0
+        if curTotal == 0 then
+          space = space + stockpileLimit
+        elseif curRes > 0 and curRes < stockpileLimit then
+          space = space + (stockpileLimit - curRes)
+        end
+      end
+    end
+  end
+  return space
+end
 local SPIELBEFEHL_ART = {
   abreissen = true, baue = true, spielbefehl = true, werbe = true,
   stance = true, gate = true, drawbridge = true,
@@ -2084,6 +2184,31 @@ local function einzelbefehl(cmd)
 
   local PARAM = 0x0191D768 + 0x7A850
   local function befehlAbsetzen(nr, werte)
+    if nr == 113 then
+      local ich = core.readInteger(SLOT_ICH) or -1
+      local p2pKind = tonumber(werte[1]) or -1
+      local target = tonumber(werte[2]) or 0
+      local sender = tonumber(werte[5]) or ich
+      local allied, myTeam, targetTeam = istVerbuendeter(ich, target)
+      if not allied or sender ~= ich then
+        log(WARNING, string.format(
+          "FAIRNESS F3 blockiert Befehl 113 (Art %d): Absender %d (ich %d) -> Spieler %d ist kein Verbuendeter (Team %d vs %d)",
+          p2pKind, sender, ich, target, myTeam, targetTeam))
+        return false, "F3_non_ally_refused"
+      end
+    elseif nr == 42 then
+      local ich = core.readInteger(SLOT_ICH) or -1
+      local mx = tonumber(werte[1])
+      local my = tonumber(werte[2])
+      local utype = tonumber(werte[4])
+      local tx = (mx ~= nil) and math.floor(mx / 8) or nil
+      local ty = (my ~= nil) and math.floor(my / 8) or nil
+      local info, err = pruefeTurmGeraet(ich, utype, tx, ty, nil)
+      if info == nil then
+        log(WARNING, "FAIRNESS blockiert Befehl 42: " .. tostring(err))
+        return false, err
+      end
+    end
     for i = 0, 5 do core.writeInteger(PARAM + i * 4, tonumber(werte[i + 1]) or 0) end
     _befehlFn = _befehlFn or core.exposeCode(0x00489100, 2, 1)
     local ok, err = pcall(_befehlFn, 0x0191D768, nr)
@@ -2585,14 +2710,18 @@ local function einzelbefehl(cmd)
 
   if cmd.abreissen ~= nil and type(cmd.abreissen) == "table" then
     local nr = tonumber(cmd.abreissen.nr) or 0
+    if nr < 1 or nr > MAX_BUILDING_ID or nr ~= math.floor(nr) then
+      log(INFO, string.format("ABREISSEN Nr %s abgelehnt: ausserhalb 1..%d", tostring(cmd.abreissen.nr), MAX_BUILDING_ID))
+      return true
+    end
     local b = GEBAEUDE + nr * G_SCHRITT
     local ich = core.readInteger(0x01A275DC) or -1
+    local zustand = core.readSmallInteger(b + G_ZUSTAND) or 0
     local besitzer = core.readSmallInteger(b + G_BESITZER) or -1
     local typ = core.readSmallInteger(b + G_TYP) or -1
     local uid = core.readInteger(b + 0xEC) or 0
-    if nr < 1 or (core.readSmallInteger(b + G_ZUSTAND) or 0) == 0 or besitzer ~= ich then
-      log(INFO, string.format("ABREISSEN Nr %d abgelehnt: Besitzer %d, ich %d, Zustand %s", nr, besitzer, ich,
-        tostring(core.readSmallInteger(b + G_ZUSTAND))))
+    if zustand == 0 or besitzer ~= ich then
+      log(INFO, string.format("ABREISSEN Nr %d abgelehnt: Besitzer %d, ich %d, Zustand %d", nr, besitzer, ich, zustand))
       return true
     end
     local ok = befehlAbsetzen(29, { nr, math.max(0, math.min(50, tonumber(cmd.abreissen.rueckgabe) or 50)), uid })
@@ -3063,7 +3192,7 @@ local function einzelbefehl(cmd)
     local parts = {}
     for _, rawId in ipairs(ids) do
       local nr = tonumber(rawId) or 0
-      if nr >= 1 and nr <= 2499 and nr == math.floor(nr) then
+      if nr >= 1 and nr <= MAX_UNIT_ID and nr == math.floor(nr) then
         local u = 0x0138854C + nr * 1168
         if (readWord(u + 0x8C) or 0) ~= 0 then
           local owner = readWord(u + 0x96) or 0
@@ -3148,7 +3277,7 @@ local function einzelbefehl(cmd)
     elseif type(s.einheiten) == "table" then
       for _, rawNr in ipairs(s.einheiten) do
         local nr = tonumber(rawNr) or 0
-        if nr >= 1 and nr <= 2499 and nr == math.floor(nr) then
+        if nr >= 1 and nr <= MAX_UNIT_ID and nr == math.floor(nr) then
           local u = 0x0138854C + nr * 1168
           if (core.readSmallInteger(u + 0x8C) or 0) ~= 0
              and (core.readSmallInteger(u + 672) or 0) == 0
@@ -3276,20 +3405,20 @@ local function einzelbefehl(cmd)
     if r.tribe ~= nil then
       mode = 1
       targetId = tonumber(r.tribe) or 0
-      if targetId < 1 or targetId >= 1250 then
+      if targetId < 1 or targetId >= 1250 or targetId ~= math.floor(targetId) then
         log(INFO, string.format("RELOADSIEGE Tick %d abgelehnt: ungueltiger Trupp %s", tick(), tostring(r.tribe)))
         return true
       end
       local tr = 0x01667F78 + 40 + targetId * 0x334
       local trOwner = core.readInteger(tr + 4) or 0
-      if trOwner ~= 0 and trOwner ~= ich then
-        log(INFO, string.format("RELOADSIEGE Tick %d abgelehnt: fremder Trupp %d (Besitzer %d, ich %d)",
+      if trOwner ~= ich then
+        log(INFO, string.format("RELOADSIEGE Tick %d abgelehnt: fremder/unbesetzter Trupp %d (Besitzer %d, ich %d)",
           tick(), targetId, trOwner, ich))
         return true
       end
     else
       targetId = tonumber(r.unit ~= nil and r.unit or r.nr) or 0
-      if targetId < 1 or targetId > 2999 then
+      if targetId < 1 or targetId > MAX_UNIT_ID or targetId ~= math.floor(targetId) then
         log(INFO, string.format("RELOADSIEGE Tick %d abgelehnt: ungueltige Einheit %d", tick(), targetId))
         return true
       end
@@ -3319,25 +3448,31 @@ local function einzelbefehl(cmd)
       log(WARNING, "WORKSHOPSWITCH: gueltige Waffe 17..22 erwartet.")
       return false
     end
+    if nr < 1 or nr > MAX_BUILDING_ID or nr ~= math.floor(nr) then
+      log(INFO, string.format("WORKSHOPSWITCH Nr %s abgelehnt: ausserhalb 1..%d", tostring(nr), MAX_BUILDING_ID))
+      return true
+    end
     local b = GEBAEUDE + nr * G_SCHRITT
     local ich = core.readInteger(SLOT_ICH) or -1
     local zustand = core.readSmallInteger(b + G_ZUSTAND) or 0
     local besitzer = core.readSmallInteger(b + G_BESITZER) or -1
     local bTyp = core.readSmallInteger(b + G_TYP) or 0
-    if nr < 1 or zustand == 0 or besitzer ~= ich then
+    if zustand == 0 or besitzer ~= ich then
       log(INFO, string.format("WORKSHOPSWITCH Nr %d abgelehnt: Besitzer %d, ich %d, Zustand %d",
         nr, besitzer, ich, zustand))
       return true
     end
-    if bTyp > 0 then
-      local allowed = TACTICAL_MAPS.workshopAllowed[bTyp]
-      if allowed == nil or not allowed[res] then
-        log(INFO, string.format("WORKSHOPSWITCH Nr %d abgelehnt: Gebaeudetyp %d produziert keine Ware %d",
-          nr, bTyp, res))
-        return true
-      end
+    local allowed = TACTICAL_MAPS.workshopAllowed[bTyp]
+    if allowed == nil or not allowed[res] then
+      log(INFO, string.format("WORKSHOPSWITCH Nr %d abgelehnt: Gebaeudetyp %d produziert keine Ware %d",
+        nr, bTyp, res))
+      return true
     end
     local uid = tonumber(w.uid) or (core.readInteger(b + 0xEC) or 0)
+    if uid <= 0 then
+      log(INFO, string.format("WORKSHOPSWITCH Nr %d abgelehnt: ungueltige Gebaeude-UID %d", nr, uid))
+      return true
+    end
     local ok, err = befehlAbsetzen(33, { nr, res, uid })
     log(INFO, string.format("WORKSHOPSWITCH Tick %d: Gebaeude %d (Typ %d, uid %d) Ware %d - abgesetzt=%s%s",
       tick(), nr, bTyp, uid, res, tostring(ok), ok and "" or (" - " .. tostring(err))))
@@ -3347,22 +3482,32 @@ local function einzelbefehl(cmd)
   if cmd.siegeTent ~= nil and type(cmd.siegeTent) == "table" then
     local s = cmd.siegeTent
     local ich = core.readInteger(SLOT_ICH) or -1
+    if ich < 1 or ich > 8 then
+      log(WARNING, "SIEGETENT: ungueltiger Spieler-Slot.")
+      return false
+    end
     local rawTyp = s.typ ~= nil and s.typ or (s.unitType ~= nil and s.unitType or s.engine)
     local utype = type(rawTyp) == "number" and rawTyp or TACTICAL_MAPS.siegeUnits[tostring(rawTyp or ""):lower()]
-    if utype == nil or utype < 1 or utype > 78 then
-      log(WARNING, "SIEGETENT: gueltiger Belagerungstyp erwartet.")
+    if utype ~= 41 and utype ~= 61 then
+      log(WARNING, string.format("SIEGETENT abgelehnt: nur Turm-Balliste (61) oder Mange (41) erlaubt, nicht %s.",
+        tostring(rawTyp)))
       return false
     end
     local tx, ty = tonumber(s.x), tonumber(s.y)
     local towerNr = tonumber(s.tower)
-    if towerNr ~= nil then
+    if s.tower ~= nil then
+      if towerNr == nil or towerNr < 1 or towerNr > MAX_BUILDING_ID or towerNr ~= math.floor(towerNr) then
+        log(INFO, string.format("SIEGETENT Turm %s abgelehnt: ausserhalb 1..%d", tostring(s.tower), MAX_BUILDING_ID))
+        return true
+      end
       local tb = GEBAEUDE + towerNr * G_SCHRITT
       local tz = core.readSmallInteger(tb + G_ZUSTAND) or 0
+      local tTyp = core.readSmallInteger(tb + G_TYP) or 0
       local to = core.readSmallInteger(tb + G_BESITZER) or -1
       local eng = core.readByte(tb + 0x2A9) or 0
-      if towerNr < 1 or tz == 0 or to ~= ich or eng ~= 0 then
-        log(INFO, string.format("SIEGETENT Turm %d abgelehnt: Besitzer %d, ich %d, Zustand %d, Geraet %d",
-          towerNr, to, ich, tz, eng))
+      if tz == 0 or to ~= ich or (tTyp ~= 76 and tTyp ~= 77 and tTyp ~= 78) or eng ~= 0 then
+        log(INFO, string.format("SIEGETENT Turm %d abgelehnt: Typ %d, Besitzer %d, ich %d, Zustand %d, Geraet %d",
+          towerNr, tTyp, to, ich, tz, eng))
         return true
       end
       if tx == nil then tx = core.readSmallInteger(tb + 0x102) end
@@ -3370,47 +3515,39 @@ local function einzelbefehl(cmd)
     end
     if tx == nil and s.microX ~= nil then tx = math.floor(tonumber(s.microX) / 8) end
     if ty == nil and s.microY ~= nil then ty = math.floor(tonumber(s.microY) / 8) end
-    if tx == nil or ty == nil or not aufKarte(tx, ty) then
-      log(WARNING, "SIEGETENT: gueltige Kartenkoordinaten (x,y) erwartet.")
-      return false
+    local info, verr = pruefeTurmGeraet(ich, utype, tx, ty, towerNr)
+    if info == nil then
+      log(INFO, string.format("SIEGETENT abgelehnt: %s", tostring(verr)))
+      return true
     end
-    local rowBase = core.readInteger(0x023372F8 + ty * 12 + 8) or 0
-    local tileIdx = rowBase + tx
-    if (utype == 61 or utype == 41) and tileIdx >= 0 and tileIdx < KACHELGRENZE then
-      local bId = core.readSmallInteger(0x01C95BB8 + tileIdx * 2) or 0
-      if bId > 0 then
-        local b = GEBAEUDE + bId * G_SCHRITT
-        local bo = core.readSmallInteger(b + G_BESITZER) or -1
-        local eng = core.readByte(b + 0x2A9) or 0
-        if bo ~= ich or eng ~= 0 then
-          log(INFO, string.format("SIEGETENT bei (%d,%d) abgelehnt: Turm %d Besitzer %d (ich %d) Geraet %d",
-            tx, ty, bId, bo, ich, eng))
-          return true
-        end
-      end
-    end
-    local mx = tonumber(s.microX) or (tx * 8 + 4)
-    local my = tonumber(s.microY) or (ty * 8 + 4)
-    local h = tonumber(s.height ~= nil and s.height or (s.hoehe ~= nil and s.hoehe or s.z))
-    if h == nil then
-      h = (tileIdx >= 0 and tileIdx < KACHELGRENZE) and (core.readByte(HOEHE + tileIdx) or 0) or 0
+    local mx = tx * 8
+    local my = ty * 8
+    local tileH = core.readByte(HOEHE + info.tileIdx) or 0
+    local bTerrainH = core.readSmallInteger(info.b + 0x100) or 0
+    local h = (tileH > 0) and tileH or bTerrainH
+    if h == 0 then
+      h = tonumber(s.height ~= nil and s.height or (s.hoehe ~= nil and s.hoehe or s.z)) or 0
     end
     local ok, err = befehlAbsetzen(42, { mx, my, h, utype })
-    log(INFO, string.format("SIEGETENT Tick %d: Typ %d bei (%d,%d) Mikro (%d,%d) Hoehe %d - abgesetzt=%s%s",
-      tick(), utype, tx, ty, mx, my, h, tostring(ok), ok and "" or (" - " .. tostring(err))))
+    log(INFO, string.format("SIEGETENT Tick %d: Typ %d auf Turm %d bei (%d,%d) Mikro (%d,%d) Hoehe %d - abgesetzt=%s%s",
+      tick(), utype, info.bId, tx, ty, mx, my, h, tostring(ok), ok and "" or (" - " .. tostring(err))))
     return true
   end
 
   if cmd.rallyExtend ~= nil and type(cmd.rallyExtend) == "table" then
     local r = cmd.rallyExtend
     local ich = core.readInteger(SLOT_ICH) or -1
+    if ich < 1 or ich > 8 then
+      log(WARNING, "RALLYEXTEND: ungueltiger Spieler-Slot.")
+      return false
+    end
     local tribes, seen = {}, {}
     if r.tribe ~= nil then
       local tid = tonumber(r.tribe) or 0
-      if tid >= 1 and tid < 1250 then
+      if tid >= 1 and tid < 1250 and tid == math.floor(tid) then
         local tr = 0x01667F78 + 40 + tid * 0x334
         local trOwner = core.readInteger(tr + 4) or 0
-        if trOwner == 0 or trOwner == ich then
+        if trOwner == ich then
           tribes[1] = tid
           seen[tid] = true
         end
@@ -3418,13 +3555,13 @@ local function einzelbefehl(cmd)
     elseif type(r.einheiten) == "table" then
       for _, rawNr in ipairs(r.einheiten) do
         local nr = tonumber(rawNr) or 0
-        if nr >= 1 and nr <= 2999 then
+        if nr >= 1 and nr <= MAX_UNIT_ID and nr == math.floor(nr) then
           local u = EINHEITEN + nr * E_SCHRITT
           if (core.readSmallInteger(u + E_ZUSTAND) or 0) ~= 0
              and (core.readSmallInteger(u + 672) or 0) == 0
              and core.readSmallInteger(u + E_BESITZER) == ich then
             local tid = core.readSmallInteger(u + 728) or 0
-            if tid >= 1 and not seen[tid] then
+            if tid >= 1 and tid < 1250 and not seen[tid] then
               seen[tid] = true
               tribes[#tribes + 1] = tid
             end
@@ -3470,14 +3607,13 @@ local function einzelbefehl(cmd)
     local g = cmd.sendGoods
     local ich = core.readInteger(SLOT_ICH) or -1
     local target = tonumber(g.to ~= nil and g.to or (g.an ~= nil and g.an or g.empfaenger)) or 0
+    local allied, myTeam, targetTeam = istVerbuendeter(ich, target)
     if ich < 1 or ich > 8 or target < 1 or target > 8 or target == ich then
       log(INFO, string.format("SENDGOODS Tick %d abgelehnt: ungueltiger Absender %d oder Empfaenger %d",
         tick(), ich, target))
       return true
     end
-    local myTeam = core.readInteger(0x0117D548 + ich * 4) or 0
-    local targetTeam = core.readInteger(0x0117D548 + target * 4) or 0
-    if myTeam <= 0 or targetTeam ~= myTeam then
+    if not allied then
       log(INFO, string.format("SENDGOODS Tick %d abgelehnt: Spieler %d ist kein Verbuendeter (Team %d vs %d, F3)",
         tick(), target, myTeam, targetTeam))
       return true
@@ -3499,6 +3635,23 @@ local function einzelbefehl(cmd)
       log(INFO, string.format("SENDGOODS Tick %d abgelehnt: Vorrat Ware %d (%d < %d)",
         tick(), res, stock, amount))
       return true
+    end
+    if res ~= 15 then
+      local space = empfaengerKapazitaet(target, res)
+      if space <= 0 then
+        log(INFO, string.format("SENDGOODS Tick %d abgelehnt: Empfaenger %d hat keine Lagerkapazitaet fuer Ware %d",
+          tick(), target, res))
+        return true
+      end
+      if space < amount then
+        if g.clamp == true then
+          amount = space
+        else
+          log(INFO, string.format("SENDGOODS Tick %d abgelehnt: Empfaenger %d Lagerkapazitaet fuer Ware %d (%d < %d)",
+            tick(), target, res, space, amount))
+          return true
+        end
+      end
     end
     local ok, err = befehlAbsetzen(113, { 2, target, res, amount, ich })
     log(INFO, string.format("SENDGOODS Tick %d: Spieler %d -> Verbuendeter %d Ware %d Menge %d - abgesetzt=%s%s",

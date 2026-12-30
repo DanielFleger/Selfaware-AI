@@ -209,19 +209,25 @@ def assign_focus_fire(
     shooters: list[dict],
     enemies: list[dict],
     own_keep: tuple[int, int] | None = None,
+    allow_overkill: bool = False,
 ) -> dict[int, int]:
-    """Assign each shooter to an enemy target with overkill prevention.
+    """Assign each shooter to an enemy target with strict overkill prevention.
 
     Allocates shooters to the highest-priority target until its remaining HP is covered by
-    one lethal volley, then spills excess shooters onto the next-highest target in range.
+    one lethal volley, then spills excess shooters onto the next-highest uncovered target in range.
+    When `allow_overkill=False` (default), excess shooters are NOT reallocated onto targets that
+    are already lethally covered (preventing wasted volleys onto dead targets). When
+    `allow_overkill=True`, excess shooters spill onto the least-overkilled in-range threat.
     """
     if not shooters or not enemies:
         return {}
-    remaining_hp = {
+    initial_hp = {
         int(e["nr"]): int(e.get("hp", facts.HEALTH.get(int(e["type"]), 10000)))
         for e in enemies
         if int(e.get("hp", facts.HEALTH.get(int(e["type"]), 10000))) > 0
     }
+    remaining_hp = dict(initial_hp)
+    assigned_dmg = dict.fromkeys(initial_hp, 0)
     by_id = {int(e["nr"]): e for e in enemies if int(e["nr"]) in remaining_hp}
     assignments: dict[int, int] = {}
 
@@ -230,15 +236,32 @@ def assign_focus_fire(
         stype = int(shooter["type"])
         spos = (int(shooter["x"]), int(shooter["y"]))
         live_candidates = [dict(by_id[eid], hp=hp) for eid, hp in remaining_hp.items() if hp > 0]
-        # If every enemy in range is already covered by overkill, allow piling onto best real enemy
         best = select_focus_fire_target(spos, stype, live_candidates, own_keep=own_keep)
-        if best is None:
-            best = select_focus_fire_target(spos, stype, list(by_id.values()), own_keep=own_keep)
+        if best is None and allow_overkill:
+            # Spread backup shots onto the least-overkilled valid in-range threat rather than
+            # piling onto a low-HP target that already received lethal damage.
+            in_range = [
+                item
+                for enemy in by_id.values()
+                if (item := score_focus_fire_target(spos, stype, enemy, own_keep=own_keep))
+                is not None
+            ]
+            if in_range:
+                in_range.sort(
+                    key=lambda item: (
+                        assigned_dmg[item.unit_id] / max(1, initial_hp[item.unit_id]),
+                        -item.score,
+                        item.distance,
+                        item.unit_id,
+                    )
+                )
+                best = in_range[0]
         if best is None:
             continue
         assignments[sid] = best.unit_id
         if best.unit_id in remaining_hp:
             dmg = int(_shot_damage_estimate(stype, best.unit_type))
+            assigned_dmg[best.unit_id] += dmg
             remaining_hp[best.unit_id] = max(0, remaining_hp[best.unit_id] - dmg)
 
     return assignments
@@ -405,7 +428,14 @@ def plan_horse_archer_kiting(
 
 @dataclasses.dataclass(frozen=True)
 class WeavePlan:
-    """Zig-zag weave waypoint sequence defeating OpenSHC linear lead-aiming."""
+    """Zig-zag weave waypoint sequence defeating OpenSHC linear lead-aiming.
+
+    Matches `TribesState::addRallyPoint` (`addRallyPoint.cpp:8`, `Tribe.hpp:76` 10-slot array):
+    - When `occupied_rally_slots == 0`, `initial_move` is slot 0 (`GCT_UNITS_MOVE`) and
+      `rally_extensions` occupy slots `1..len(waypoints)-1` (`rally_start_step = 1`).
+    - When appending to a tribe with `occupied_rally_slots > 0`, `initial_move` is None and
+      `rally_extensions` occupy slots `occupied_rally_slots..9` (`rally_start_step = occupied_rally_slots`).
+    """
 
     start: tuple[int, int]
     goal: tuple[int, int]
@@ -413,6 +443,9 @@ class WeavePlan:
     active_threats: tuple[int, ...]
     leg_tiles: int = DEFAULT_BOLT_WEAVE_LEG
     rally_command_code: int = facts.GCT_UNIT_EXTEND_RALLY_POINT
+    initial_move: tuple[int, int] | None = None
+    rally_extensions: tuple[tuple[int, int], ...] = ()
+    rally_start_step: int = 1
 
 
 def _in_threat_arc(tile: tuple[int, int], threats: list[dict]) -> list[dict]:
@@ -424,6 +457,44 @@ def _in_threat_arc(tile: tuple[int, int], threats: list[dict]) -> list[dict]:
         if _dist(tile, tpos) <= reach:
             active.append(t)
     return active
+
+
+def _segment_entry_progress(
+    a: tuple[int, int], b: tuple[int, int], threats: list[dict]
+) -> tuple[float | None, list[dict]]:
+    """Return `(earliest_entry_dist, intersecting_threats)` where straight segment `a -> b` enters
+    any threat's firing arc, or `(None, [])` if the straight line stays completely clear of all arcs.
+    """
+    dx = b[0] - a[0]
+    dy = b[1] - a[1]
+    seg_len = math.hypot(dx, dy)
+    if seg_len < 1e-6:
+        in_arc = _in_threat_arc(a, threats)
+        return (0.0 if in_arc else None), in_arc
+    ux, uy = dx / seg_len, dy / seg_len
+    earliest: float | None = None
+    crossing: list[dict] = []
+    for t in threats:
+        tx, ty = float(t["x"]), float(t["y"])
+        utype = int(t.get("type", facts.CROSSBOWMAN))
+        reach = float(t.get("range", ANTI_PROJECTILE_RANGES.get(utype, 54.0)))
+        # Solve |(a + s*u) - t|^2 <= reach^2 for s in [0, seg_len]
+        fx, fy = a[0] - tx, a[1] - ty
+        proj = -(fx * ux + fy * uy)
+        perp_sq = (fx * fx + fy * fy) - proj * proj
+        r_sq = reach * reach
+        if perp_sq > r_sq:
+            continue
+        half_chord = math.sqrt(max(0.0, r_sq - perp_sq))
+        s_enter = proj - half_chord
+        s_exit = proj + half_chord
+        if s_exit < 0.0 or s_enter > seg_len:
+            continue
+        crossing.append(t)
+        clamped_enter = max(0.0, s_enter)
+        if earliest is None or clamped_enter < earliest:
+            earliest = clamped_enter
+    return earliest, crossing
 
 
 def _tile_wall_safe(
@@ -451,42 +522,62 @@ def plan_anti_projectile_weave(
     leg_tiles: int = DEFAULT_BOLT_WEAVE_LEG,
     max_waypoints: int = facts.MAX_RALLY_POINTS,
     side: int = 1,
+    occupied_rally_slots: int = 0,
 ) -> WeavePlan:
     """Build alternating zig-zag waypoints to dodge Crossbowmen & Tower Ballistas.
 
-    Grounded in `prepareProjectileTarget.cpp:27-65` and `weave.py`:
-    - While inside the firing range of any Crossbowman (54), Tower Ballista (85),
-      Fire Ballista (54), or Archer (54), steps forward by `leg_tiles` (default 2) while
-      oscillating laterally by `leg_tiles` across the threat firing line so consecutive
-      heading vectors turn by ~90°, causing lead-predicted bolts to miss.
-    - Outside all firing arcs, heads straight toward `goal`.
-    - Caps waypoints at `<= MAX_RALLY_POINTS (10)` for direct `GCT_UNIT_EXTEND_RALLY_POINT = 71`
-      dispatch and keeps 1-tile clearance from `wall_tiles` so assassins never auto-climb.
+    Grounded in `prepareProjectileTarget.cpp:27-65`, `addRallyPoint.cpp:8`, and `weave.py`:
+    - Rejects blocked, off-map, or wall-adjacent final destinations (`goal`).
+    - Detects straight-line segments that enter a firing arc (even when `start` is outside range),
+      approaching up to the safe arc boundary before initiating zig-zag weaving.
+    - While inside/entering any firing arc, oscillates laterally by `leg_tiles` (default 2) so
+      consecutive headings turn by ~90°, defeating linear lead-prediction.
+    - Accounts for `occupied_rally_slots` (0..10) and initial move slot 0 so total rally count
+      never exceeds `MAX_RALLY_POINTS (10)` in `Tribe.hpp:76` (`step = 0..9`).
     """
     obst = frozenset(blocked)
     walls = frozenset(wall_tiles)
-    cap = max(1, min(facts.MAX_RALLY_POINTS, int(max_waypoints)))
+    occupied = max(0, min(facts.MAX_RALLY_POINTS, int(occupied_rally_slots)))
+    remaining_slots = max(0, facts.MAX_RALLY_POINTS - occupied)
+    cap = min(max(0, int(max_waypoints)), remaining_slots)
     leg = max(1, int(leg_tiles))
     cur = tuple(start)
     target = tuple(goal)
-    waypoints: list[tuple[int, int]] = []
-    seen_threats: set[int] = set()
-    flip = 1 if side >= 0 else -1
 
-    # Fixed axis unit vector (start -> goal) and perpendicular normal so zig-zag oscillates
-    # symmetrically across both sides of the corridor (+side, -side, +side, -side).
+    def _finish(wps: list[tuple[int, int]], seen: set[int]) -> WeavePlan:
+        tup = tuple(wps)
+        if occupied == 0:
+            init_mv = tup[0] if tup else None
+            exts = tup[1:] if len(tup) > 1 else ()
+            r_start = 1
+        else:
+            init_mv = None
+            exts = tup
+            r_start = occupied
+        return WeavePlan(
+            start=tuple(start),
+            goal=target,
+            waypoints=tup,
+            active_threats=tuple(sorted(seen)),
+            leg_tiles=leg,
+            rally_command_code=facts.GCT_UNIT_EXTEND_RALLY_POINT,
+            initial_move=init_mv,
+            rally_extensions=exts,
+            rally_start_step=r_start,
+        )
+
+    if cap <= 0 or not _tile_wall_safe(target, obst, walls):
+        return _finish([], set())
+
     axis_dx = target[0] - cur[0]
     axis_dy = target[1] - cur[1]
     axis_len = math.hypot(axis_dx, axis_dy)
     if axis_len < 1e-6:
-        return WeavePlan(
-            start=tuple(start),
-            goal=target,
-            waypoints=(),
-            active_threats=(),
-            leg_tiles=leg,
-            rally_command_code=facts.GCT_UNIT_EXTEND_RALLY_POINT,
-        )
+        return _finish([], set())
+
+    waypoints: list[tuple[int, int]] = []
+    seen_threats: set[int] = set()
+    flip = 1 if side >= 0 else -1
     ax, ay = axis_dx / axis_len, axis_dy / axis_len
     px, py = -ay, ax
     progress = 0.0
@@ -494,8 +585,38 @@ def plan_anti_projectile_weave(
     while len(waypoints) < cap and fortress.chessboard(cur, target) > 0:
         active = _in_threat_arc(cur, threats)
         remaining = axis_len - progress
-        if not active or remaining <= leg:
-            if target != cur:
+
+        if not active:
+            entry_dist, crossing = _segment_entry_progress(cur, target, threats)
+            if not crossing:
+                if target != cur and _tile_wall_safe(target, obst, walls):
+                    waypoints.append(target)
+                break
+            # Straight route enters a firing arc: advance up to the safe boundary right before the
+            # arc if we're still more than `leg` tiles outside, then begin weaving across the arc!
+            for t in crossing:
+                seen_threats.add(int(t.get("type", facts.CROSSBOWMAN)))
+            if entry_dist is not None and entry_dist > leg:
+                safe_advance = max(1.0, entry_dist - 1.0)
+                approach_prog = min(axis_len, progress + safe_advance)
+                approach = (
+                    round(start[0] + ax * approach_prog),
+                    round(start[1] + ay * approach_prog),
+                )
+                if (
+                    approach != cur
+                    and _tile_wall_safe(approach, obst, walls)
+                    and not _in_threat_arc(approach, threats)
+                ):
+                    waypoints.append(approach)
+                    cur = approach
+                    progress = approach_prog
+                    continue
+            # Within `leg` of entering the arc: treat next step as entering threat fire & weave!
+            active = crossing
+
+        if remaining <= leg:
+            if target != cur and _tile_wall_safe(target, obst, walls):
                 waypoints.append(target)
             break
 
@@ -524,14 +645,7 @@ def plan_anti_projectile_weave(
         progress = next_progress
         flip = -flip
 
-    return WeavePlan(
-        start=tuple(start),
-        goal=target,
-        waypoints=tuple(waypoints),
-        active_threats=tuple(sorted(seen_threats)),
-        leg_tiles=leg,
-        rally_command_code=facts.GCT_UNIT_EXTEND_RALLY_POINT,
-    )
+    return _finish(waypoints, seen_threats)
 
 
 if __name__ in sys.modules:
