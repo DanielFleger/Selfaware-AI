@@ -49,7 +49,13 @@ SOLD_WHOLE = (
     works.CROSSBOWS,
     works.SPEARS,
     works.ALE,
+    works.PITCH,
 )  # wares she has no use for herself: every lot of them is for sale
+WORKED_UP = {  # source: shc-lexicon goods.json and ai/run.py HOUSES
+    works.HOPS: 18,  # source: ai/run.py HOUSES, brewery
+    works.WHEAT: 34,  # source: ai/run.py HOUSES, mill
+    works.FLOUR: 17,  # source: ai/run.py HOUSES, bakery
+}
 WOOD_WARE, FRUIT_WARE = (
     2,
     13,
@@ -223,7 +229,8 @@ def surplus(s, cost, built_with=None, keep=None):
     Without a month behind her (`built_with` None) she sells no wood: in team probe 9 (24.12.2026) she sold 30 of her
     start wood in the first 1600 ticks and then built nothing for 2000 ticks, with seven idle peasants.
     Of her food the kind she has most of goes first, so that her people keep eating every kind she has. Stone, iron,
-    weapons and ale she has no use for herself: every lot beyond what she keeps of them (`keep`: ware -> pieces).
+    weapons, ale and pitch she has no use for herself: every lot beyond what she keeps of them (`keep`: ware -> pieces); hops, wheat and
+    flour neither while nobody works them up (WORKED_UP). In match 20261230T215724Z 20 hops, 25 wheat and 48 pitch of her start lay there.
     Nothing without a market."""
     if not s["buildings"].get(MARKET_TYPE):
         return []
@@ -238,7 +245,8 @@ def surplus(s, cost, built_with=None, keep=None):
         kept = max(built_with, max(cost.values()))
         if s["wood"] - lot(s["wood"]) >= kept:
             found.append((WOOD_WARE, s["wood"], kept))
-    for ware in SOLD_WHOLE:
+    idle = [ware for ware, taker in WORKED_UP.items() if not s["buildings"].get(taker)]
+    for ware in (*SOLD_WHOLE, *idle):
         stock, kept = goods.get(ware, 0), keep.get(ware, 0)
         if stock >= LOT and stock - lot(stock) >= kept:
             found.append((ware, stock, kept))

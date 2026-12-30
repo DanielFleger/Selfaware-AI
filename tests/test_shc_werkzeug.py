@@ -155,3 +155,10 @@ def test_spielende_kennt_verbuendete_ueber_die_teams():
     assert E.spielende({**leer, 4: 1}, 3, {1, 2, 3}, team) is None, (
         "Lord des Verbuendeten tot ist keine Niederlage"
     )
+
+
+def test_the_lobby_says_the_start_gold_and_not_only_the_step_of_the_slider():
+    # read in the game on 30.12.2026: with game type 3 and step 3 the player nobody moved had 10,000
+    assert shc.startgold(3, 3) == "Mensch 10000, Computer 10000"
+    assert shc.startgold(3, 5) == "Mensch 3000, Computer 40000"
+    assert shc.startgold("1", "3") == "Mensch 2000, Computer 2000"

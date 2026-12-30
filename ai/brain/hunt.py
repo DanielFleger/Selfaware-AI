@@ -70,6 +70,11 @@ class Hunt(typing.NamedTuple):
 def clash(health, his, sees, fear=1.0):
     """(whether they win, after how many ticks it is over, the health it costs them): assassins who have so much health together
     against these soldiers {kind: number}, every one of whom has found somebody, under the fire of the shooters `sees`."""
+    return _clash(health, his, volley.whole(sees), fear)
+
+
+def _clash(health, his, shooters, fear):
+    """clash() with the shooters as volley.whole() gives them."""
     table, melee = FIGHT["health"], FIGHT["melee"]
     pools = {kind: number * table[kind] for kind, number in his.items()}
     left = health
@@ -80,7 +85,7 @@ def clash(health, his, sees, fear=1.0):
         stand = {kind: math.ceil(points / table[kind]) for kind, points in pools.items()}
         all_of_his = sum(stand.values())
         takes = sum(number * melee[kind][ASSASSIN] for kind, number in stand.items())
-        takes += volley.alone(sees, men)
+        takes += volley.spread(shooters, men)
         for kind, number in stand.items():
             pools[kind] -= PACE * men * number / all_of_his * melee[ASSASSIN][kind]
         pools = {kind: points for kind, points in pools.items() if points > 0}
@@ -145,7 +150,8 @@ def hunts(scene, tree, lord, foes, kinds, men, luck=(1.0,)):
 
 def _ground(scene, foes, kinds, entry, there, at, falls):
     """What a hunt is reckoned from, however many go: (who of his falls {kind: number}, what they are worth, who else sees them at the
-    fight, who sees them step by step on the way in and on the way out, the ticks from one of his to the next)."""
+    fight, who sees them step by step on the way in and on the way out - all three as volley.whole() -, the ticks from one of his to the
+    next)."""
     his = {}
     for nr in falls:
         his[kinds[nr]] = his.get(kinds[nr], 0) + 1
@@ -155,6 +161,11 @@ def _ground(scene, foes, kinds, entry, there, at, falls):
     others = others if scene.shows(there) else {}
     seen = [scene.sees(tile) for tile in entry[1:] if scene.shows(tile)]
     back = [{nr: one for nr, one in sees.items() if nr not in falls} for sees in seen]
+    others, seen, back = (
+        volley.whole(others),
+        [volley.whole(sees) for sees in seen],
+        [volley.whole(sees) for sees in back],
+    )
     gap = PACE * sum(aims.apart(foes[nr], there) for nr in at) / len(at)
     return his, worth, others, seen, back, gap
 
@@ -166,7 +177,7 @@ def _reckoned(his, worth, others, seen, back, gap, whole, luck):
     for fear in luck:
         left = whole
         for sees in seen:
-            left -= PACE * volley.alone(sees, math.ceil(left / FULL)) * fear
+            left -= PACE * volley.spread(sees, math.ceil(left / FULL)) * fear
             if left <= 0:
                 break
         won, ticks = False, 0.0
@@ -174,13 +185,13 @@ def _reckoned(his, worth, others, seen, back, gap, whole, luck):
             number = math.ceil(left / FULL)
             # from one of them to the next: as often as there are more of them than of hers
             goes = gap * (math.ceil(sum(his.values()) / number) - 1)
-            won, ticks, costs = clash(left, his, others, fear)
-            left -= costs + goes * volley.alone(others, number) * fear
+            won, ticks, costs = _clash(left, his, others, fear)
+            left -= costs + goes * volley.spread(others, number) * fear
             ticks += goes
         for sees in back:
             if left <= 0:
                 break
-            left -= PACE * volley.alone(sees, math.ceil(left / FULL)) * fear
+            left -= PACE * volley.spread(sees, math.ceil(left / FULL)) * fear
         lost = whole - max(0.0, left)
         found.append((won * worth - GOLD * lost, lost, ticks, won))
     if not sorted(found, key=lambda one: one[1])[len(found) // 2][3]:

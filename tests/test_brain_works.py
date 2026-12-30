@@ -296,3 +296,20 @@ def test_what_a_workshop_brings_at_its_place_is_its_pieces_less_their_wood():
     # farther away it brings less, at dearer wood too
     assert W.by_place(W.CROSSBOWS, (15, 15), 30, 4, 800) < near / 1.8
     assert W.by_place(W.CROSSBOWS, (5.5, 5), 30, 1, 800) > near
+
+
+def test_stone_and_iron_do_not_wait_for_a_month_without_another_trial():
+    offers = {
+        W.FRUIT: {"code": W.APPLE_FARM, "wood": 5, "new": False},
+        W.STONE: {"code": W.QUARRY, "wood": 20, "new": True},
+        W.IRON: {"code": W.IRON_MINE, "wood": 20, "new": True},
+        W.SPEARS: {"code": W.POLETURNER, "wood": 10, "new": True},
+    }
+    worths = {W.FRUIT: 9.0}
+    assert W.choose(offers, worths, wood=50, trial=False)[1:] in (
+        (W.STONE, "trial"),
+        (W.IRON, "trial"),
+    )
+    # a chain that needs nothing of the map waits for it as before
+    left = {ware: offers[ware] for ware in (W.FRUIT, W.SPEARS)}
+    assert W.choose(left, worths, wood=50, trial=False)[1:] == (W.FRUIT, "worth")

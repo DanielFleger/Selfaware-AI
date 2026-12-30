@@ -200,14 +200,16 @@ def test_who_falls_shoots_on_the_way_in_only_and_nobody_hits_whom_he_does_not_se
     _, _, others, seen, back, _ = hunt._ground(
         line, {1: there}, {1: ARCHER}, entry, there, [1], {1}
     )
-    assert set(others) == {2}
-    assert [set(one) for one in seen] == [{1, 2}] * 2 and [set(one) for one in back] == [{2}] * 2
+    both, other = (volley.whole({nr: (ARCHER, 8) for nr in who}) for who in ({1, 2}, {2}))
+    assert others[1] == other[1] == 1
+    assert [one[1] for one in seen] == [both[1]] * 2 and [one[1] for one in back] == [other[1]] * 2
 
 
 def test_who_has_nothing_left_when_he_comes_to_the_fight_has_lost_it():
     sees = {nr: (ARCHER, 8) for nr in range(3)}
     fire = PACE * volley.alone(sees, 1)
-    assert hunt._reckoned({SPEARMAN: 1}, 50, {}, [sees], [], 0.0, fire, (1.0,)) is None
+    nobody, those = volley.whole({}), volley.whole(sees)
+    assert hunt._reckoned({SPEARMAN: 1}, 50, nobody, [those], [], 0.0, fire, (1.0,)) is None
 
 
 def test_who_falls_on_the_way_there_fights_nobody():

@@ -7,6 +7,7 @@ import datetime
 import importlib.util
 import json
 import os
+import re
 import sys
 import types
 from pathlib import Path
@@ -4994,7 +4995,7 @@ def test_who_goes_at_his_houses_until_the_others_come_for_his_lord_says_so():
     strikes, aims = p.council.strikes, run.army.strike.aims
     then = aims.Aim(1, "lord", 9, 6000, 900, 1.0, 5.0, 1200)
     first = aims.Aim(1, "houses", 6, 500, 900)
-    strikes.aims.choose = lambda s, have, out=None: aims.Plan(first, then, 15, 0.5)
+    strikes.aims.choose = lambda s, have, out=None, _anew=None: aims.Plan(first, then, 15, 0.5)
     strikes._long = lambda s, plan: False  # the others are worth more to her than work
     p.step(scene(3, world, monks(1) + assassins()))
     (line,) = [text for text in said if "ziehen zusammen gegen" in text]
@@ -5403,6 +5404,52 @@ def test_she_raises_mounted_archers_and_has_a_name_for_everybody_she_can_raise()
     rich = {"blind": True, "gold": 5000}
     kept = p.gold_to_spare(dict(rich, idle_peasants=0)) - p.gold_to_spare(dict(rich, idle_peasants=2))
     assert kept == 2 * run.army.PRICE[74]
+
+
+def test_every_part_of_her_army_in_which_something_can_go_wrong_has_a_name():
+    source = (Path(run.__file__).parent / "brain" / "army.py").read_text(encoding="utf-8")
+    parts = set(re.findall(r'self\._part\(\s*"([^"]+)"', source))
+    assert {"host", "riders", "strike"} <= parts <= set(run.PARTS)
+
+
+def test_she_raises_men_for_her_host_and_keeps_their_gold_when_they_bring_most():
+    for first, pays in ((True, True), (True, False), (False, True)):
+        p, said, notes, bridge, world, locked = seated()
+        p.council.wants_host = lambda _s, _coming, first=first, pays=pays: (1, [(75, 5, 8)], first, pays)
+        p.step(scene(3, world, archers(ARCHERS_HOME), peasants=2, gold=1000, buildings=dict(AFTER_OPENING), workers=STAFF))
+        assert p.host_first is (first and pays)
+        p.open_needs = [{"purpose": "host", "missing": 5, "unit_type": 75}]
+        rich = {"blind": True, "gold": 5000, "idle_peasants": 0}
+        spare = p.gold_to_spare(rich, men=False) - p.gold_to_spare(rich)
+        assert spare == (5 * run.army.PRICE[75] if first and pays else 0)
+        if first and pays:
+            (order,) = orders(notes, "recruit")
+            assert (order["purpose"], order["unit_type"], order["because"]["against"]) == ("host", 75, 1)
+            assert any("Zweck: das Heer gegen Platz 1, das zu Fuß angreift" in line for line in said)
+
+
+def test_her_host_sets_out_she_says_so_once_and_tells_who_came_back():
+    p, said, notes, bridge, world, locked = seated()
+    host = run.army.host
+    men = [(71 + i, 2, 75, *HOME) for i in range(12)]
+    p.council.host.plan = host.Plan(1, {75: 12}, 900.0, 500.0, 3000.0)  # source: made up for this test
+    p.council.host.wants = lambda *_told: None
+    p.council.host._station = lambda *_told: (OTHER[0] - 40, OTHER[1])
+    p.council.host._wins = lambda _s, men=None, enemy=None: True
+    real = p.council.host.decide
+    p.council.host.decide = lambda s, *more: real(dict(s, scene=lambda: None), *more)
+    for tick in (2000, 2040):
+        p.step(scene(tick, world, monks(1) + men))
+    (sent,) = [event for event in notes.of("event") if event["name"] == "host_sent"]
+    assert (sent["against"], sent["men"], sent["gold"], sent["lord"]) == (1, [[75, 12]], 900, 500)
+    assert sum("Ihr Heer (12 arabische Schwertkämpfer) zieht" in line for line in said) == 1
+    # Two living men who lagged behind were released from the marching band.
+    p.council.host.band.men = p.council.host.band.men[2:]
+    p.council.host._wins = lambda _s, men=None, enemy=None: False
+    p.step(scene(2080, world, monks(1) + men[:7]))
+    (home,) = [event for event in notes.of("event") if event["name"] == "host_home"]
+    assert (home["sent"], home["lost"]) == (12, 5)
+    assert any("7 von 12 leben noch" in line for line in said)
 
 
 def test_her_mounted_archers_ride_out_she_says_so_once_and_reckons_up_at_the_end_of_a_month():
@@ -6106,6 +6153,31 @@ def test_the_price_of_a_workshop_counts_beside_the_other_chains():
         assert kinds_built(bridge)[:1] == [first]
 
 
+def test_the_price_of_every_building_counts_and_not_a_workshops_alone():
+    # an iron mine seemed to cost nothing: beside it no workshop was ever built
+    p, *_ = seated()
+    crews = run.works.WORKS
+    for code in (30, 32, 14):  # source: src/selfaware catalog of buildings - wheat farm, apple farm, poleturner
+        if code in crews:
+            each = p.price_of(code) / crews[code]["crew"]
+            assert p.a_months_share(code) == pytest.approx(each / run.DURABLE_MONTHS) and each > 0
+
+
+def test_what_the_next_man_brings_is_the_best_chain_less_the_price_of_its_building():
+    guard, best = archers(ARCHERS_HOME), {}
+    for more in (0.0, 5.0):  # source: made up for these tests
+        p, said, notes, bridge, world, locked = seated(known=POOR_CHAINS)
+        laid_out(p)
+        p.known = {**POOR_CHAINS, W.FRUIT: 20.0 + more}  # source: made up for these tests
+        p.step(scene(3, world, guard, buildings=ARMED, workers=SHOP_HANDS, **dict(TURNER, gold=5000)))
+        assert 0 < p.next_brings < 20.0 + more
+        best[more] = p.next_brings, p.elsewhere
+    assert best[5.0][0] - best[0.0][0] == pytest.approx(5.0)
+    # the wood of the building is still in what she compares with: who asks takes it off himself
+    net, (kept, wood) = best[0.0]
+    assert wood > 0 and kept > net
+
+
 def test_the_wood_her_makers_take_in_a_week_is_not_built_with():
     # at 4 to 20 of 100 looks her poleturners found none: her builds had taken every piece (26.12.2026)
     p, said, notes, bridge, world, locked = seated()
@@ -6666,7 +6738,8 @@ def test_one_new_chain_is_begun_in_a_game_month():
     p.step(scene(3, world, guard, buildings=stands, **plenty))
     assert kinds_built(bridge) == ["BT_APPLEFARM"]  # the cheapest chain she has no number for
     assert notes.of("decision")[-1]["because"]["why"] == "trial"
-    # the same month: the next free peasant goes to what she knows
+    # the same month: the next free peasant goes to what she knows - with stone and iron in the ground to those, they wait for no month
+    p.deposits = {"stone": [], "iron": []}
     shown(world, bridge)
     farmed = dict(stands, **{"2:32": 1})
     working = dict(plenty, workers={"2:3": 1, "2:13": 1})
@@ -6674,6 +6747,7 @@ def test_one_new_chain_is_begun_in_a_game_month():
     assert kinds_built(bridge)[1:] == ["BT_POLETURNER"]
     assert notes.of("decision")[-1]["because"]["why"] == "worth"
     # the next month: the next chain
+    p.deposits = {"stone": [HOME], "iron": [HOME]}
     shown(world, bridge)
     turned = dict(farmed, **{"2:14": 1})
     working = dict(plenty, workers={"2:3": 1, "2:13": 1, "2:18": 1})
@@ -8971,6 +9045,20 @@ def test_an_innkeeper_costs_nothing_while_a_peasant_has_no_other_work(monkeypatc
     assert p.inns_due > 0
 
 
+def test_an_innkeeper_costs_what_the_next_man_brings_and_not_the_best_chain(monkeypatch):
+    dear = {**POOR, W.FRUIT: 40.0}  # source: made up for these tests
+    p, said, notes, bridge, world, locked = comfortable(monkeypatch, known=dear)
+    seen = scene(3, world, gold=run.army.GOLD_RESERVE + 500, **CONTENT)
+    picture = run.situation.read(seen, None, {2: HOME, 1: OTHER}, 2)
+    counted_ = run.economy.counted(picture, seen, 2, p.types)
+    due = {}
+    for brings in (0.0, 40.0):  # source: made up for these tests
+        p.next_brings = brings
+        p.comforts(picture, counted_, False)
+        due[brings] = p.inns_due
+    assert due[0.0] > 0 and due[40.0] == 0
+
+
 def test_no_food_is_bought_while_she_has_settled_on_no_rations():
     p, said, notes, bridge, world, locked = seated()
     empty = {"food": 0, "population": 100, "rations": 2}
@@ -9287,3 +9375,27 @@ def test_a_new_shooter_is_sent_to_her_keep_with_the_first_word_and_the_others_wi
         ((60,), "walk"),
         ((61,), "first"),
     }
+
+
+def test_she_keeps_one_peasant_for_the_workplace_she_would_build_until_there_is_none(monkeypatch):
+    # match 20261230T215724Z: her post took everybody first, her builder saw nobody free and built nothing
+    p, picture, s = after_a_raid(5000)
+    monkeypatch.setattr(p, "next_wish", lambda *_told: (None, None, False))
+    monkeypatch.setattr(p, "castle_wants", lambda *_told: 0)
+    seen = {"tick": 9}
+    for brings, free, keeps in ((5.0, 0, 1), (5.0, 3, 0), (0.0, 0, 0)):
+        monkeypatch.setattr(p, "next_job", lambda *_told, brings=brings: brings)
+        p.build_with(seen, picture, dict(s, peasants=s["open_jobs"] + free))
+        assert p.builds_for == keeps, (brings, free)
+
+
+@pytest.mark.parametrize("first, raised", [(False, 1), (True, 2)])
+def test_while_work_brings_more_her_post_leaves_the_peasant_her_builder_has_a_workplace_for(monkeypatch, first, raised):
+    p, _said, _notes, bridge, world, _locked = seated()
+    monkeypatch.setattr(p, "his_assassins", lambda picture: {})
+    monkeypatch.setattr(p.council.strikes, "_long", lambda s, plan: False)
+    monkeypatch.setattr(p.council.strikes, "first", lambda s: first)
+    world.buildings, p.builds_for = his_houses(*HIS_CASTLE), 1
+    more = {"gold": 1000, "buildings": dict(AFTER_OPENING), "workers": STAFF}
+    p.step(scene(3, world, archers(ARCHERS_HOME), peasants=2, **more))
+    assert len([c for c in bridge.sent if "werbe" in c]) == raised

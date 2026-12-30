@@ -144,6 +144,9 @@ EVENTS = (
     # houses they felled, [building type, number] each, together "worth" so much gold; "killed": [workers, soldiers] who fell beside
     # them. "book": what counts of that for the next man, for each enemy [place, gold they took, gold they lost, ticks they were there]
     "riders",  # what her mounted archers have come to: "killed" [workers, soldiers], "lost" of them, and the "book" as for her strikes
+    "host_sent",  # her host sets out "against" a place, "men" [type, number] each, to the tile "gather": it brings "gold", "lord" of it for his
+    # lord, in "ticks" as she reckons it (ai/brain/host.py)
+    "host_home",  # her host "against" a place comes home or finds nothing more: of its "sent" men it has "lost" so many
     "halted",  # these "units" were in the middle of something when she had another order for them: she stopped them first, and it took so
     # many "ticks" until they stood (ai/hands/hands.py, Hands.halt)
     "pressed",  # her quick hand (ai/hands/hands.py, Press): since her last look these "units" were held up on their way and heard
@@ -221,6 +224,7 @@ PURPOSES = (  # what a recruit, a building or an order for her castle is for (Da
     "lord_guard",  # recruits: swordsmen beside her lord, so that the assassins the place "against" can have are too few
     "escort",  # recruits: archers who go along with her assassins and shoot his down (ai/brain/escort.py)
     "harry",  # recruits: mounted archers who shoot the workers of the place "against" and ride off (ai/brain/riders.py)
+    "host",  # recruits: men who go at the castle of the place "against" on foot, all together (ai/brain/host.py)
     "raid",  # recruits: slaves who go in squads and light the houses of the place "against" (ai/brain/raid.py)
     "strike",  # recruits: assassins who go together at the lord or the houses of the place "against" (ai/brain/strike.py), and
     # slaves who open his castle for them (ai/brain/sappers.py)
@@ -262,6 +266,10 @@ REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS,
     "unseen_at_home",
     "ally_threatened",
     "threat_at_ally",
+    "host_gathers",
+    "host_fights",
+    "host_storms",
+    "host_razes",
     "strike_gathers",
     "strike_guards",
     "strike_hunts",
@@ -309,7 +317,7 @@ WORDS = frozenset(
     open_jobs have around answer order_tick result how human_entry current_ai segment parent all_knowing units
     buildings columns rows verb mode to target unit_type number level reason melee ranged threats gold
     idle_peasants coming popularity change shown food food_change growing ware stock kept purpose missing
-    size against building allies defence index made people worth prices months stone iron chain why hops
+    size against building allies defence index made people worth prices months stone iron chain why hops pitch
     wheat bread fruit ale flour bows spears crossbows months_left short before
     stockpile granary quarter fields lost goals ticks sent lit spread fall believed gather razed blocks armoury
     huts seconds questions waited fighters parts lists books ground recruits workshops defences market
@@ -322,7 +330,7 @@ TEXTS = frozenset(
 )  # the only fields that may hold text; every other field holds numbers, lists or further fields
 FIELDS = {  # what a line of each kind may carry beside its kind
     "header": "format language match time_utc written_by commit game map seed seat tick places".split(),
-    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall believed gather razed blocks armoury huts places seconds questions waited fighters parts aim chance choices luck health gate line moat climbs times lane now later wave hunt elsewhere comes men does small weighs killed book".split(),
+    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall believed gather razed blocks armoury huts places seconds questions waited fighters parts aim chance choices luck health gate line moat climbs times lane now later wave hunt elsewhere comes men does small weighs killed book lord".split(),
     "decision": "tick wanted purpose because around place answer".split(),
     "outcome": "tick order_tick wanted place unit_type number ware result".split(),
     "order": "tick verb mode purpose units around to target building unit_type number level ware because answer aim runs".split(),

@@ -46,7 +46,9 @@ FOOD = (
     MEAT,
     FRUIT,
 )  # source: the same file - the four kinds of food a granary holds
+PITCH = 7  # source: shc-lexicon goods.json, "rt" - she builds nothing of it: what she starts with is for sale
 NAMES = {
+    PITCH: "pitch",
     WOOD: "wood",
     HOPS: "hops",
     STONE: "stone",
@@ -314,7 +316,11 @@ def _best(offers, worths, trying=(), wood=None, trial=True, dearest=None):
     going = [ware for ware in unknown if ware in trying]
     fresh = [ware for ware in unknown if ware not in trying]
     best = max(known, key=lambda ware: (worths[ware], -ware), default=None)
-    trials = going or (fresh if trial or best is None else [])
+    # what lies in the map's ground does not wait for its month: in match 20261230T215724Z she had 10,000 gold and neither a quarry nor
+    # a mine at tick 4,910
+    trials = going or (
+        fresh if trial or best is None else [ware for ware in fresh if ware in FROM_THE_MAP]
+    )
     if trials:
         price = dearest or {}
         unfed = all(worths.get(ware) is None for ware in FOOD)

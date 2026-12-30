@@ -322,6 +322,19 @@ def test_for_a_strike_that_comes_before_her_workplaces_she_takes_the_peasants_th
     assert army.recruit(dict(after_guard(idle=3), strike_peasants=1))[:2] == (army.ASSASSIN, 3)
 
 
+def test_while_work_brings_more_the_peasant_her_castle_builds_for_stays_at_her_fire():
+    # match 20261230T215724Z: gold for everything, work worth more than the strike, and everybody who came became an assassin
+    rich = dict(after_guard(idle=1), gold=9000, builds_for=1, strike_first=False)
+    assert army.recruit(rich) is None
+    assert army.levy(rich, 1)[2] == 1  # her quick hand leaves him there, too
+    assert army.recruit(dict(rich, strike_first=True))[:2] == (army.ASSASSIN, 1)
+    # with nothing to build for him, or one more than that, a strike has him
+    assert army.recruit(dict(rich, builds_for=0))[:2] == (army.ASSASSIN, 1)
+    assert army.recruit(dict(rich, idle_peasants=3))[:2] == (army.ASSASSIN, 2)
+    # who defends her castle comes before any workplace
+    assert army.may_take(rich, {"purpose": "defence"}) == 1
+
+
 def test_the_slaves_who_open_a_castle_for_her_assassins_are_recruited_after_them():
     s = dict(castle(archers=ARCHERS_HOME, slaves=30, coming_slaves=2), opening=(NEAREST, 26, 9))
     need = {"purpose": "strike", "unit_type": SLAVE, "against": NEAREST, "what": "moat"}
@@ -738,6 +751,27 @@ def test_without_a_keep_of_her_own_she_orders_nothing():
 FAR_FARM = off(HOME, army.HOME_RADIUS + 15)  # a farm of hers out of sight of her keep
 
 
+HOST = list(range(401, 413))  # source: made up for these tests
+
+
+def her_host(out=True, foe=False, lord=False, home=False):
+    """(her council, a picture) with twelve swordsmen of hers who go at the nearest enemy together: at home before they set `out`, or at
+    his granary, with a `foe` beside them or with his `lord` in the open."""
+    at = HOME if home or not out else off(KEEPS[NEAREST], 20)
+    others = [unit(nr, HERS, SWORDSMAN, at) for nr in HOST]
+    others += [unit(960, NEAREST, ARCHER, off(KEEPS[NEAREST], 16))] if foe else []
+    seen = with_houses(picture((), others=[*others, *([THE_LORD] if lord else [])]), HIS_GRANARY)
+    council = army.Council()
+    council.host.plan = army.host.Plan(NEAREST, {SWORDSMAN: len(HOST)})
+    if out:
+        council.host.band = army.host.Band(NEAREST, HOST, None, council.host.plan, seen["kinds"])
+    return council, seen
+
+
+def by_reason(orders):
+    return {order["because"]["reason"]: order for order in orders}
+
+
 def every_kind_of_order():
     council = army.Council()
     danger = [raider(701, ALLY)]
@@ -760,6 +794,10 @@ def every_kind_of_order():
     yield from council.decide(with_houses(picture((), others=assassins()), HIS_GRANARY))
     # they wait out at her farms
     yield from army.Council().decide(with_farms(picture((), others=assassins())))
+    # her host sets out, meets his men, tears down what stands outside, and goes at his lord
+    for more in ({"out": False}, {"foe": True}, {}, {"lord": True}):
+        council, seen = her_host(**more)
+        yield from council.decide(seen)
     # her slaves: on their way to a house nobody guards, at it, and where they gather because somebody does
     council, orders = set_off(picture(others=slaves()), HIS_GRANARY)
     yield from orders
@@ -847,6 +885,112 @@ def behind_slaves():
         ((squad,), (crew,)) = council.strikes.squads, council.strikes.sappers.values()
         at = dict.fromkeys(men, squad.gather) | dict.fromkeys(spades, crew.gather)
     return council, orders
+
+
+def test_her_host_sets_out_together_and_nobody_of_it_guards_her_keep_meanwhile():
+    council, seen = her_host(out=False)
+    told = by_reason(council.decide(seen))
+    assert sorted(told["host_gathers"]["units"]) == HOST
+    assert not set(HOST) & set(told.get("guard_home", {"units": ()})["units"])
+    assert council.host.out == set(HOST) and council.mode == "strike"
+
+
+def test_host_planning_starts_at_the_tile_beside_the_keep(monkeypatch):
+    council, seen = her_host(out=False)
+    starts = []
+    monkeypatch.setattr(council.host, "wants", lambda s, *_: starts.append(s.get("gathers")))
+    assert council.wants_host(seen, {}) is None
+    assert starts == [army.beside(seen["home"])]
+
+
+def test_her_host_stays_when_her_keep_would_not_hold_without_it(monkeypatch):
+    council, seen = her_host(out=False)
+    monkeypatch.setattr(council, "_holds", lambda _s, _units: False)
+    assert "host_gathers" not in by_reason(council.decide(seen)) and not council.host.out
+
+
+def test_swordsmen_who_go_with_the_host_do_not_count_as_staying_at_her_keep():
+    council, seen = her_host(out=False)
+    seen["approaching_kinds"] = {NEAREST: {SWORDSMAN: 10}}  # source: made up for this test
+    assert council._holds(seen, []) and not council._holds(seen, HOST)
+    assert "host_gathers" not in by_reason(council.decide(seen)) and not council.host.out
+    assert council.host.stay > 0, "more of them have to come, who stay"
+
+
+def test_her_host_goes_on_while_somebody_comes_whom_the_others_beat(monkeypatch):
+    for holds in (True, False):
+        council, seen = her_host()
+        monkeypatch.setattr(council, "_needed", lambda _s: True)
+        monkeypatch.setattr(council, "_holds", lambda _s, _units, holds=holds: holds)
+        assert ("host_razes" in by_reason(council.decide(seen))) is holds
+
+
+def test_who_is_out_with_her_host_hears_no_other_order_when_somebody_stands_at_her_keep(monkeypatch):
+    council, seen = her_host(home=True)
+    foe, guard = raider(702), 980
+    seen["hostile"][702], seen["hostile_kinds"][702] = (foe["x"], foe["y"]), foe["type"]
+    seen["threats"] = {**seen["threats"], HERS: [foe]}
+    seen["positions"][guard], seen["kinds"][guard] = HOME, SWORDSMAN
+    seen["army"] = dict(seen["army"], melee=[*seen["army"]["melee"], guard])
+    monkeypatch.setattr(council, "_holds", lambda _s, _units: True)
+    told = [nr for order in council.decide(seen) for nr in order["units"]]
+    assert council.host.out == set(HOST) <= set(told) and guard in told
+    assert len(told) == len(set(told))
+
+
+def growing(first, pays, **more):
+    """A picture in which her host lacks men beside a strike that lacks some, too."""
+    lacks = NEAREST, [(SWORDSMAN, 7, 12), (ARCHER, 2, 4)], first, pays
+    return dict(castle(**more), host=lacks, strike=(NEAREST, 20, "lord"))
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_who_brings_more_is_raised_first_the_host_or_the_strike(first):
+    found = [need for need in army.needs(growing(first, True)) if need["purpose"] in ("host", "strike")]
+    names = [need["purpose"] for need in found]
+    assert names == (["host", "host", "strike"] if first else ["strike", "host", "host"])
+    host = next(need for need in found if need["purpose"] == "host")
+    assert (host["unit_type"], host["missing"], host["size"], host["against"]) == (SWORDSMAN, 7, 12, NEAREST)
+
+
+def test_her_council_weighs_the_host_against_the_strike_and_against_work(monkeypatch):
+    council, seen = her_host(out=False)
+    seen["means"] = {"gold": 9000, "income": 0.0, "fire": 20, "arrivals": 50, "stands": 0}
+    plan = army.host.Plan(NEAREST, {SWORDSMAN: 15}, gain=3000.0, work=1000.0)  # source: made up for this test
+    asked = []
+
+    def wants(_s, have, *_more):
+        asked.append(dict(have))
+        council.host.plan = plan
+        return plan
+
+    monkeypatch.setattr(council.host, "wants", wants)
+    monkeypatch.setattr(council.strikes, "plan", lambda _s: WAITS)
+    found = {}
+    for fights, works in ((0.0, 0.0), (99.0, 0.0), (0.0, 99.0)):
+        monkeypatch.setattr(council.strikes, "_fights", lambda _s, _plan, fights=fights: fights)
+        monkeypatch.setattr(council.strikes, "_works", lambda _s, _price, works=works: works)
+        found[fights, works] = council.wants_host(seen, {SWORDSMAN: 1})
+    lacks = [(SWORDSMAN, 2, 15)]  # twelve at home, one on his way
+    assert found == {
+        (0.0, 0.0): (NEAREST, lacks, True, True),
+        (99.0, 0.0): (NEAREST, lacks, False, True),
+        (0.0, 99.0): (NEAREST, lacks, True, False),
+    }
+    # who stands beside her lord is not of the host, and with nobody missing there is nothing to want
+    council.by_lord = set(HOST[:5])
+    assert council.wants_host(seen, {})[1] == [(SWORDSMAN, 8, 15)] and asked[-1][SWORDSMAN] == 7
+    council.by_lord = set()
+    assert council.wants_host(seen, {SWORDSMAN: 3}) is None
+
+
+def test_the_host_leaves_her_castle_what_work_brings_more_with():
+    for pays in (True, False):
+        s = growing(True, pays, gold=5000, idle=6)
+        s.update(castle_gold=1000, builds_for=4)
+        need = next(need for need in army.needs(s) if need["purpose"] == "host")
+        assert army.kept_from(s, need) == army.GOLD_RESERVE + (0 if pays else 1000)
+        assert army.may_take(s, need) == (6 if pays else 2)
 
 
 def test_every_order_tells_its_reason_and_the_numbers_it_rests_on():
@@ -2915,7 +3059,8 @@ def test_slaves_without_a_raid_wait_one_by_one_at_the_farms_no_pair_sees():
     assert army.distance(HOME, FARMS[0]) > army.raid.WAITING
     out = dict(seen, positions=away, posted=council.afield())
     assert council.raids.at_home(out) == SLAVES[:3]
-    assert council.raids.at_home(dict(out, posted=())) == []
+    # one of them sees what comes there: the others wait at her keep
+    assert council.raids.at_home(dict(out, posted=())) == SLAVES[1:3]
 
 
 def test_who_was_never_sent_at_an_enemy_runs_out_to_the_farms_and_is_kept_there():
