@@ -1848,8 +1848,34 @@ def test_prepare_match_executes_real_logik_lua_in_lupa_sandbox():
     assert [_read_byte(gruppe_addr + s) for s in (1, 2, 3, 4)] == [1, 1, 2, 2]
     assert [_read_byte(gruppe_addr + s) for s in (5, 6, 7, 8)] == [0xFF, 0xFF, 0xFF, 0xFF]
     assert [_read_int(ai_arr_addr + s * 4) for s in (1, 2, 3, 4)] == [0, 12, 4, 5]
-    # Deterministic startliste corners written to posArr = 0x01A275D0
-    assert [_read_byte(0x01A275D0 + i) for i in range(8)] == [1, 2, 3, 4, 246, 246, 246, 246]
+    # Deterministic startliste corners written to posArr = 0x01A275D0 (0-based player IDs per
+    # OpenSHC GetPlayerPosition 0x0042AC60: posArr[pos] + 1 == playerID, 246 == empty)
+    pos_bytes = [_read_byte(0x01A275D0 + i) for i in range(8)]
+    assert pos_bytes == [0, 1, 2, 3, 246, 246, 246, 246]
+
+    def _get_player_position(player_id: int) -> int:
+        for idx in range(8):
+            if _read_byte(0x01A275D0 + idx) + 1 == player_id:
+                return idx + 1
+        return 0
+
+    assert [_get_player_position(s) for s in (1, 2, 3, 4, 5)] == [1, 2, 3, 4, 0]
+
+    # Explicit start_corners=[3, 1, 4, 2] maps seats [1,2,3,4] to corners [3,1,4,2]
+    res_swap = loop.prepare_match(
+        match_id="lupa_2v2_explicit_corners",
+        map_name="Green Haven.map",
+        start_gold=3000,
+        seed=20260226,
+        balance_mode="ascension",
+        seats=[1, 2, 3, 4],
+        agents=["assassin_raider", "eco_boomer", "Wolf-Vanilla", "Saladin-Vanilla"],
+        teams=[1, 1, 2, 2],
+        start_corners=[3, 1, 4, 2],
+    )
+    assert res_swap.ok is True
+    assert [_read_byte(0x01A275D0 + i) for i in range(8)] == [1, 3, 0, 2, 246, 246, 246, 246]
+    assert [_get_player_position(s) for s in (1, 2, 3, 4, 5)] == [3, 1, 4, 2, 0]
     written_map = _read_cstr(kart_name_addr)
     assert written_map == "Green Haven" and not written_map.lower().endswith(".map")
     assert _read_int(ausgleich_addr) == 3

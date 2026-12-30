@@ -795,11 +795,25 @@ class ZeroRestartMatchLoop:
         default_ai_id = resolved_ai_ids[0] if resolved_ai_ids else 16
         engine_map_name = _strip_map_suffix(map_name)
         saat_payload = derive_logik_saat(int(seed))
+        # OpenSHC GetPlayerPosition (0x0042AC60): posArr[corner_0_based] stores (player_id - 1),
+        # with 246 (0xF6) marking an unoccupied corner. `start_corners`, when given, maps each
+        # seat in `resolved_seats` to its 1-based map corner (1..8).
+        startliste = [246] * 8
         if start_corners is not None:
-            startliste = [int(x) for x in start_corners[:8]]
-            startliste.extend([246] * max(0, 8 - len(startliste)))
+            if len(start_corners) != len(resolved_seats):
+                raise ValueError(
+                    f"start_corners length ({len(start_corners)}) != seats length ({len(resolved_seats)})"
+                )
+            for seat, corner in zip(resolved_seats, start_corners, strict=True):
+                c_idx = int(corner) - 1
+                if c_idx < 0 or c_idx >= 8:
+                    raise ValueError(f"start corner {corner} out of bounds 1..8")
+                if startliste[c_idx] != 246:
+                    raise ValueError(f"duplicate start corner {corner}")
+                startliste[c_idx] = int(seat) - 1
         else:
-            startliste = list(resolved_seats[:8]) + [246] * max(0, 8 - len(resolved_seats))
+            for c_idx, seat in enumerate(resolved_seats[:8]):
+                startliste[c_idx] = int(seat) - 1
 
         # Separate startGold packet so logik.lua executes cmd.startGold cleanly without
         # short-circuiting cmd.eigenesGefecht.
