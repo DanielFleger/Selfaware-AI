@@ -434,3 +434,61 @@ def test_while_she_raises_men_a_look_in_between_does_not_raise_the_same_ones(mat
     assert raised.count(2) == 1 and len(game.asked("lagebild", 2)) > 2
     assert 3 in raised  # her other place raises its own meanwhile
     assert not table.players[2].mustering
+
+
+def test_a_view_missing_once_does_not_cost_her_castle_its_time(match):
+    game, table, said, notes, ended = match(questions=300, slow={"lagebild": 50})
+    eye, calls = table.fresh, []
+
+    def fresh():
+        calls.append(1)
+        return None if len(calls) == 4 else eye()  # missing for the second place of a round
+
+    table.fresh, began = fresh, game.now
+    table.players[2].step(game.eye())
+    assert 300 * QUESTION >= 0.45 * (game.now - began)
+
+
+def test_opposing_storm_drift_does_not_starve_castle_after_storm_ends():
+    """When two opposing seats drift out of phase due to a storm, castle work still gets ~50% share."""
+    now = [0.0]
+
+    class _StubPlayer:
+        def __init__(self, slot):
+            self.slot = slot
+            self.stopped = False
+
+        def glance(self, _view):
+            now[0] += 0.5
+
+    class _StubFront:
+        def __init__(self, storms=False):
+            self.storms = storms
+
+    table = run.Seats(
+        lambda slot, _how, _say: _StubPlayer(slot),
+        lambda _msg: None,
+        slot=2,
+        fresh=lambda: {"tick": int(now[0] * 100)},
+        clock=lambda: now[0],
+    )
+    table.seat(3, "told")
+    table._team_of = {2: 1, 3: 2}
+    table.fronts = {2: _StubFront(False), 3: _StubFront(True)}
+
+    # Drift seats out of phase while seat 3 storms, then end the storm
+    for step in range(40):
+        if step == 10:
+            table.fronts[3].storms = False
+        now[0] += 0.05
+        table.glance()
+
+    # Measure castle share over 200 castle steps once both seats are calm (out of phase)
+    began = now[0]
+    castle_work = 0.0
+    for _ in range(200):
+        now[0] += 0.05
+        castle_work += 0.05
+        table.glance()
+    elapsed = now[0] - began
+    assert castle_work / elapsed >= 0.45, f"castle starved: {castle_work / elapsed:.2%}"

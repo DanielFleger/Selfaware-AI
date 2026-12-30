@@ -961,7 +961,7 @@ def test_logik_queue_coalescing_preserves_broken_off_retreat_sequence(tmp_path, 
                 f"{{ player = 2, angriff = {{ einheiten = {{10, 11}}, lauf = {{{170 - step}, 185}}, wieKlick = true }} }}"
             )
         )
-    assert any("Schlange 1" in m for _, m in counts["logs"][-2:])
+    assert any(m.endswith("Schlange 1") for _, m in counts["logs"][-2:]), counts["logs"][-2:]
 
     # Opus P1 #3: A vorrang retreat after an attack drops the older attack so it cannot undo the retreat!
     counts["logs"].clear()

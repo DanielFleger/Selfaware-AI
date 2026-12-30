@@ -6520,6 +6520,7 @@ class Seats:
         self.press = press  # her quick hand
         self.press_said = None  # what last went wrong with it
         self.fresh, self.clock, self.glancing, self.next_glance = fresh, clock, False, {}
+        self.castle_until = None  # shared cooldown reserving castle work time even if seats drift out of phase
         self._team_of = {}  # place -> team id from latest view, for strict per-team glance cadence
         # place -> Player; None: the one that looks for her place. One stands ready from the start: for the place Daniel
         # named, else the one that looks for her place - until a match shows where SamurAI sits
@@ -6565,7 +6566,11 @@ class Seats:
         least as much time as all looks combined (~50% share), while computing each seat's cooldown from its own team's
         storms only (never opposing seats). When one of her places has stopped, the one at work sends nothing more (step)."""
         began = self.clock()
-        if self.glancing or not self.fresh:
+        if (
+            self.glancing
+            or not self.fresh
+            or (self.castle_until is not None and self.castle_until > began)
+        ):
             return
         due_places = [
             (place, player)
@@ -6593,6 +6598,7 @@ class Seats:
         finally:
             self.glancing, now = False, self.clock()
             round_time = now - began
+            share = 1
             for place in looked:
                 my_team = self._team_of.get(place)
                 storms = any(
@@ -6601,7 +6607,12 @@ class Seats:
                     if other == place
                     or (my_team is not None and self._team_of.get(other) == my_team)
                 )
-                self.next_glance[place] = now + round_time * (IN_A_STORM if storms else 1)
+                factor = IN_A_STORM if storms else 1
+                if factor < share:
+                    share = factor
+                self.next_glance[place] = now + round_time * factor
+            if looked:
+                self.castle_until = now + round_time * share
 
     def troubled(self, place, view, error):
         """One place's trouble must not stop the others: said once, not at every view."""
@@ -6651,6 +6662,7 @@ class Seats:
             self.board.clear()
             self.fronts.clear()
             self.next_glance.clear()
+            self.castle_until = None
             if self.press is not None and hasattr(self.press, "reset_epoch"):
                 self.press.reset_epoch()
             prev_rev = getattr(self.roads, "rev", None)
