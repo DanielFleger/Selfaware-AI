@@ -54,6 +54,28 @@ def _beside(name):
     return module
 
 
+def _load_native():
+    key = "samurai__native"
+    module = sys.modules.get(key)
+    if module is not None:
+        return module
+    path = pathlib.Path(__file__).resolve().parents[1] / "_native.py"
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location(key, path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[key] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(key, None)
+        return None
+    return module
+
+
+_native = _load_native()
 cover = _beside("cover")
 ways = cover.ways
 _MOAT_TRANS = bytes(1 if b & 0x40 else 0 for b in range(256))
@@ -139,9 +161,22 @@ class Breach:
     def _cheapest(self, price):
         """The way that costs slaves least: [(the tiles of a moat on it, the land behind them)] for one moat after the other;
         behind the last one (None) the assassins go on alone. Empty when no way leads in."""
-        doors = [ways.tile_of(cell) for cell in self.doors]
-        if not doors:
+        if not self.doors:
             return []
+        if _native is not None and _native.enabled():
+            handled, cell_path = _native.breach_cheapest(
+                self.link, self.falls, self.start, self.wet, self.gates, self.doors, price
+            )
+            if handled:
+                moats, water = [], []
+                for cell in [*cell_path, None] if cell_path else ():
+                    if cell in self.wet:
+                        water.append(cell)
+                    elif water:
+                        moats.append((water, cell))
+                        water = []
+                return moats
+        doors = [ways.tile_of(cell) for cell in self.doors]
 
         def step(cell):
             ticks = PACE + (STROKES * STROKE if cell in self.wet else 0)

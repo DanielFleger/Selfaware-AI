@@ -46,12 +46,38 @@ game, so they are dropped when the map is read (F12). The goal of a foreign sold
 use fits and onward, which know only where he was seen. A foreign worker's goal and workplace may be read (F13).
 """
 
+import importlib.util
+import os
 import sys
 from array import array
 from bisect import bisect_right, insort
 from copy import copy
 from heapq import heappop, heappush
 from itertools import count, islice
+
+
+def _load_native():
+    key = "samurai__native"
+    module = sys.modules.get(key)
+    if module is not None:
+        return module
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "_native.py")
+    if not os.path.isfile(path):
+        return None
+    spec = importlib.util.spec_from_file_location(key, path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[key] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(key, None)
+        return None
+    return module
+
+
+_native = _load_native()
 
 _WAY_IDS = count(1)
 _WALL_TRANS = bytes(1 if b & 1 else 0 for b in range(256))
@@ -829,6 +855,16 @@ class Ways:
         if not wanted:
             return set()
         barred = self._barred(team) if team is not None else None
+        if _native is not None and _native.enabled():
+            goal_cells = list(wanted.keys())
+            flags = _native.ways_reachable(self.link, barred, a, goal_cells)
+            if flags is not None:
+                return {
+                    g
+                    for flag, goal_list in zip(flags, wanted.values(), strict=True)
+                    if flag
+                    for g in goal_list
+                }
         link = _less(self.link, barred) if barred else self.link
         found, remaining = set(), {}
         sx, sy = start

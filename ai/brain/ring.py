@@ -76,6 +76,28 @@ def _load(name):
     return module
 
 
+def _load_native():
+    key = "samurai__native"
+    module = sys.modules.get(key)
+    if module is not None:
+        return module
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "_native.py")
+    if not os.path.isfile(path):
+        return None
+    spec = importlib.util.spec_from_file_location(key, path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[key] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(key, None)
+        return None
+    return module
+
+
+_native = _load_native()
 ways = _load("ways")
 _MERLON_TRANS = bytes(1 if b & 0x40 else 0 for b in range(256))
 OFF, AROUND, WIDE, CELLS, SIZE = ways.OFF, ways.AROUND, ways.WIDE, ways.CELLS, ways.SIZE
@@ -216,6 +238,10 @@ class _Walk:
 def flood(steps, starts, shut=(), most=CELLS):
     """{cell: how many steps away} of all one gets to in at most so many, the near ones first; `steps(cell)`: where one
     gets from it."""
+    if isinstance(steps, _Walk) and _native is not None and _native.enabled():
+        res = _native.ring_flood(steps._link, starts, shut, most)
+        if res is not None:
+            return res
     far = {c: 0 for c in starts if c not in shut}
     todo = deque(far)
     pop = todo.popleft
@@ -259,6 +285,10 @@ def flood(steps, starts, shut=(), most=CELLS):
 
 def path(steps, starts, goals, shut=()):
     """The cells of a shortest way from one of `starts` to one of `goals`, or None."""
+    if isinstance(steps, _Walk) and _native is not None and _native.enabled():
+        handled, found = _native.ring_path(steps._link, starts, goals, shut)
+        if handled:
+            return found
     came = dict.fromkeys(starts)
     todo = deque(came)
     pop = todo.popleft
@@ -307,6 +337,10 @@ def loose(m):
     the merlon comes later than its crenel, so one still gets onto that from a top about as high, and off it. source:
     placeWalls 0x00502F30, updateGfxLayer 0x00509180; so it is with 82 of the 421 of these in 22 saved games and with
     none of the 1,649 others (r21)"""
+    if _native is not None and _native.enabled():
+        out_link = _native.ring_loose(m.link, m.logic, m.height, m.kind, m.passage)
+        if out_link is not None:
+            return _Walk(out_link)
     if sys.byteorder == "little" and ways.MERLON == 0x400000:
         b = bytes(memoryview(m.logic).cast("B")[2::4]).translate(_MERLON_TRANS)
         late, find = [], b.find
