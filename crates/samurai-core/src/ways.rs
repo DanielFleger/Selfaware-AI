@@ -4,7 +4,8 @@
 use std::cell::RefCell;
 
 use crate::grid::{
-    CELLS, CW_OFF, DIR_GRID, LONGEST, LOOK_LEN, LOOK_OFF, LOOK_SLANT, OFF, next_gen_u8, tile_of,
+    CELLS, CW_OFF, DIR_GRID, LONGEST, LOOK_LEN, LOOK_OFF, LOOK_SLANT, OFF, link_border_closed,
+    next_gen_u8, tile_of,
 };
 
 const CROWDED: usize = 10;
@@ -213,7 +214,12 @@ pub fn ways_reachable(
     goal_cells: &[i32],
     out_reached: &mut [u8],
 ) -> bool {
-    if link.len() != CELLS || start_cell >= CELLS || out_reached.len() < goal_cells.len() {
+    if link.len() != CELLS
+        || !link_border_closed(link)
+        || barred_cells.len() != barred_masks.len()
+        || start_cell >= CELLS
+        || out_reached.len() < goal_cells.len()
+    {
         return false;
     }
     if goal_cells.is_empty() {
@@ -307,14 +313,18 @@ pub fn ways_reachable(
                 continue;
             }
 
-            let has_in = (eff_link((z as i32 + OFF[0]) as usize) & 16) != 0
-                || (eff_link((z as i32 + OFF[1]) as usize) & 32) != 0
-                || (eff_link((z as i32 + OFF[2]) as usize) & 64) != 0
-                || (eff_link((z as i32 + OFF[3]) as usize) & 128) != 0
-                || (eff_link((z as i32 + OFF[4]) as usize) & 1) != 0
-                || (eff_link((z as i32 + OFF[5]) as usize) & 2) != 0
-                || (eff_link((z as i32 + OFF[6]) as usize) & 4) != 0
-                || (eff_link((z as i32 + OFF[7]) as usize) & 8) != 0;
+            let in_step = |off: i32, bit: u8| -> bool {
+                let nb = z as isize + off as isize;
+                nb >= 0 && (nb as usize) < CELLS && (eff_link(nb as usize) & bit) != 0
+            };
+            let has_in = in_step(OFF[0], 16)
+                || in_step(OFF[1], 32)
+                || in_step(OFF[2], 64)
+                || in_step(OFF[3], 128)
+                || in_step(OFF[4], 1)
+                || in_step(OFF[5], 2)
+                || in_step(OFF[6], 4)
+                || in_step(OFF[7], 8);
             if has_in {
                 out_reached[i] = 2;
                 if want_gen[z] != want_tag {

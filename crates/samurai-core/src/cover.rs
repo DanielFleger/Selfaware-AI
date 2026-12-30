@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use crate::grid::{
-    CELLS, KEEP, LOOK_LEN, LOOK_OFF, WIDE, WIDE_I32, link_border_closed, on_map, ways_hangs,
+    CELLS, KEEP, LOOK_LEN, LOOK_OFF, SIZE, WIDE, WIDE_I32, link_border_closed, on_map, ways_hangs,
 };
 
 pub const EYE: i32 = 30;
@@ -90,11 +90,14 @@ thread_local! {
 
 /// Exact equivalent of `cover.Scene._see(eyes)`.
 /// Stamps sight-certainty levels 1..=4 into `level_buf` (in-place, without clearing existing bytes).
-pub fn cover_see(level_buf: &mut [u8], eye_x: &[i32], eye_y: &[i32]) {
-    debug_assert_eq!(level_buf.len(), CELLS);
-    let n = eye_x.len().min(eye_y.len());
+/// Returns `false` if `level_buf.len() != CELLS` or `eye_x.len() != eye_y.len()`.
+pub fn cover_see(level_buf: &mut [u8], eye_x: &[i32], eye_y: &[i32]) -> bool {
+    if level_buf.len() != CELLS || eye_x.len() != eye_y.len() {
+        return false;
+    }
+    let n = eye_x.len();
     if n == 0 {
-        return;
+        return true;
     }
     SEE_EYES.with(|cell_ref| {
         let mut eyes = cell_ref.borrow_mut();
@@ -146,6 +149,7 @@ pub fn cover_see(level_buf: &mut [u8], eye_x: &[i32], eye_y: &[i32]) {
             }
         }
     });
+    true
 }
 
 /// One precomputed entry in `cover.fan(reach)`.
@@ -160,13 +164,14 @@ struct FanEntry {
 }
 
 fn build_fan(reach: i32) -> Vec<FanEntry> {
-    if reach <= 0 {
+    if reach <= 0 || reach > SIZE {
         return Vec::new();
     }
     let reach_sq = reach * reach;
     let side_len = (2 * reach + 1) as usize;
     let mut grid_idx = vec![0u32; side_len * side_len];
-    let to_grid = |x: i32, y: i32| -> usize { ((x + reach) as usize) * side_len + (y + reach) as usize };
+    let to_grid =
+        |x: i32, y: i32| -> usize { ((x + reach) as usize) * side_len + (y + reach) as usize };
     grid_idx[to_grid(0, 0)] = 0;
 
     let mut found = Vec::with_capacity(((std::f64::consts::PI * reach_sq as f64) as usize) + 64);
@@ -240,7 +245,14 @@ pub fn lines_sweep(
     reach: i32,
     out_cells: &mut [i32],
 ) -> Option<usize> {
-    if cell >= CELLS {
+    if top.len() != CELLS
+        || feet.len() != CELLS
+        || link.len() != CELLS
+        || number.len() != CELLS
+        || logic.len() != CELLS
+        || cell >= CELLS
+        || reach > SIZE
+    {
         return None;
     }
     if reach <= 0 {
@@ -248,11 +260,11 @@ pub fn lines_sweep(
     }
     SWEEP_SCRATCH.with(|scratch_cell| {
         let mut s = scratch_cell.borrow_mut();
-        if !s.fans.contains_key(&reach) {
-            let built = build_fan(reach);
-            s.fans.insert(reach, built);
-        }
-        let fan_len = s.fans[&reach].len();
+        let fan_len = s
+            .fans
+            .entry(reach)
+            .or_insert_with(|| build_fan(reach))
+            .len();
         if out_cells.len() < fan_len {
             return None;
         }
@@ -266,10 +278,8 @@ pub fn lines_sweep(
 
         let at_x = (cell % WIDE) as i32;
         let at_y = (cell / WIDE) as i32;
-        let edge = !(at_x >= reach
-            && at_x < WIDE_I32 - reach
-            && at_y >= reach
-            && at_y < WIDE_I32 - reach);
+        let edge =
+            !(at_x >= reach && at_x < WIDE_I32 - reach && at_y >= reach && at_y < WIDE_I32 - reach);
         let stands = feet[cell] + EYE;
         let own = number[cell];
         let eye = if (logic[cell] & KEEP) != 0 {
@@ -292,7 +302,8 @@ pub fn lines_sweep(
                     let visible = line >= most
                         || (line >= high
                             && man + STEEP < stands
-                            && !((entry.ring > 2 && top[(there as i32 - entry.back) as usize] > man)
+                            && !((entry.ring > 2
+                                && top[(there as i32 - entry.back) as usize] > man)
                                 || (entry.ring > 3
                                     && top[(there as i32 - 2 * entry.back) as usize] > man)
                                 || (entry.ring > 4
@@ -332,7 +343,8 @@ pub fn lines_sweep(
                     let visible = line >= most
                         || (line >= high
                             && man + STEEP < stands
-                            && !((entry.ring > 2 && top[(there as i32 - entry.back) as usize] > man)
+                            && !((entry.ring > 2
+                                && top[(there as i32 - entry.back) as usize] > man)
                                 || (entry.ring > 3
                                     && top[(there as i32 - 2 * entry.back) as usize] > man)
                                 || (entry.ring > 4
@@ -360,14 +372,18 @@ pub fn lines_sweep(
 }
 
 /// Adds `delta` to `takes_tenths[c]` for every valid `c` in `cells`.
-pub fn aim_add_tenths(takes_tenths: &mut [i32], cells: &[i32], delta: i32) {
-    debug_assert_eq!(takes_tenths.len(), CELLS);
+/// Returns `false` if `takes_tenths.len() != CELLS`.
+pub fn aim_add_tenths(takes_tenths: &mut [i32], cells: &[i32], delta: i32) -> bool {
+    if takes_tenths.len() != CELLS {
+        return false;
+    }
     for &c in cells {
         let idx = c as usize;
         if idx < CELLS {
             takes_tenths[idx] += delta;
         }
     }
+    true
 }
 
 /// Heap element storing IEEE-754 `u64` bits (monotone for `>= 0.0` floats) + cell index.
@@ -467,7 +483,7 @@ impl RadixHeap {
         loop {
             if !self.buckets[0].is_empty() {
                 if tie_break_cell && !self.b0_sorted {
-                    self.buckets[0].sort_unstable_by(|a, b| b.cell.cmp(&a.cell));
+                    self.buckets[0].sort_unstable_by_key(|a| std::cmp::Reverse(a.cell));
                     self.b0_sorted = true;
                 }
                 while let Some(node) = self.buckets[0].pop() {
@@ -610,14 +626,87 @@ pub fn cover_flood_and_grow(
     out_order: &mut [i32],
     out_topo: &mut [i32],
 ) -> Option<FloodGrowOut> {
-    if p.link.len() != CELLS
+    if !matches!(
+        p.mode,
+        MODE_SCENE_FOOT | MODE_PLAIN | MODE_TO_GO_FOOT | MODE_SCENE_CLIMBS | MODE_TO_GO_CLIMBS
+    ) || p.fight_cells.len() != p.fight_vals.len()
+        || p.heat_cells.len() != p.heat_vals.len()
+        || p.start_cells.len() != p.start_costs.len()
+        || p.goal_cells.len() != p.goal_groups.len()
+        || p.link.len() != CELLS
         || !link_border_closed(p.link)
         || out_costs.len() != CELLS
         || out_before.len() != CELLS
         || out_done.len() != CELLS
         || out_order.len() < CELLS
         || out_topo.len() < 2 * CELLS
+        || p.price.is_nan()
+        || p.price < 0.0
+        || p.pace.is_nan()
+        || p.pace < 0.0
+        || p.share.is_nan()
+        || p.share < 0.0
+        || p.men.is_nan()
+        || p.men < 0.0
+        || p.spare.is_nan()
+        || p.spare < 0.0
+        || p.far.is_nan()
     {
+        return None;
+    }
+
+    match p.mode {
+        MODE_SCENE_FOOT => {
+            if !p.level.is_some_and(|s| s.len() == CELLS)
+                || !p.takes_tenths.is_some_and(|s| s.len() == CELLS)
+            {
+                return None;
+            }
+        }
+        MODE_PLAIN => {
+            if !p.falls.is_some_and(|s| s.len() == CELLS) {
+                return None;
+            }
+            if p.use_flood && !p.safe.is_some_and(|s| s.len() == CELLS) {
+                return None;
+            }
+            if let Some(s) = p.safe
+                && s.len() != CELLS
+            {
+                return None;
+            }
+        }
+        MODE_SCENE_CLIMBS => {
+            if !p.level.is_some_and(|s| s.len() == CELLS)
+                || !p.takes_tenths.is_some_and(|s| s.len() == CELLS)
+                || !p.logic.is_some_and(|s| s.len() == CELLS)
+                || !p.height.is_some_and(|s| s.len() == CELLS)
+            {
+                return None;
+            }
+            if let Some(ov) = p.over_link
+                && (ov.len() != CELLS || !link_border_closed(ov))
+            {
+                return None;
+            }
+        }
+        MODE_TO_GO_CLIMBS => {
+            if !p.logic.is_some_and(|s| s.len() == CELLS)
+                || !p.height.is_some_and(|s| s.len() == CELLS)
+            {
+                return None;
+            }
+            if let Some(ov) = p.over_link
+                && (ov.len() != CELLS || !link_border_closed(ov))
+            {
+                return None;
+            }
+        }
+        MODE_TO_GO_FOOT => {}
+        _ => return None,
+    }
+
+    if p.start_costs.iter().any(|&c| c.is_nan() || c < 0.0) {
         return None;
     }
 
@@ -765,28 +854,18 @@ pub fn cover_flood_and_grow(
         s.group_done.clear();
         let mut left_groups = 0usize;
         if !p.goal_cells.is_empty() {
-            let mut max_gid = 0i32;
-            for &gid in p.goal_groups {
-                if gid > max_gid {
-                    max_gid = gid;
-                }
-            }
-            let mut dense_map = vec![usize::MAX; (max_gid + 1) as usize];
+            let mut dense_map: HashMap<i32, usize> = HashMap::new();
             for (&c_i32, &gid) in p.goal_cells.iter().zip(p.goal_groups.iter()) {
                 let c = c_i32 as usize;
                 if c >= CELLS || gid < 0 {
                     continue;
                 }
-                let g_slot = dense_map[gid as usize];
-                let dense_g = if g_slot == usize::MAX {
+                let dense_g = *dense_map.entry(gid).or_insert_with(|| {
                     let new_g = s.goal_groups.len();
-                    dense_map[gid as usize] = new_g;
                     s.goal_groups.push(Vec::new());
                     s.group_done.push(false);
                     new_g
-                } else {
-                    g_slot
-                };
+                });
                 s.goal_groups[dense_g].push(c);
                 let prev_head = if (s.flags[c] & F_GOAL) != 0 {
                     s.goal_head[c]
@@ -848,12 +927,18 @@ pub fn cover_flood_and_grow(
         }
 
         let scene_tick = |c: usize, f: u8| -> f64 {
-            let mut harm = if (f & F_FIGHT) != 0 { fight_val[c] } else { 0.0 };
+            let mut harm = if (f & F_FIGHT) != 0 {
+                fight_val[c]
+            } else {
+                0.0
+            };
             if (f & F_HEAT) != 0 {
                 harm += men * heat_val[c];
             }
             let seen = level_slice[c];
-            if seen != 0 {
+            if seen != 0
+                && let Some(&sure) = SURELY.get(seen as usize)
+            {
                 let total_t = takes_slice[c];
                 let take = if (f & F_DRAWN) != 0 {
                     let d_t = drawn_val[c];
@@ -861,7 +946,7 @@ pub fn cover_flood_and_grow(
                 } else {
                     (total_t as f64) / 10.0
                 };
-                harm += SURELY[seen as usize] * take;
+                harm += sure * take;
             }
             price + harm
         };
@@ -873,7 +958,12 @@ pub fn cover_flood_and_grow(
         heap.clear();
         beyond_list.clear();
 
-        let did_flood = p.use_flood && p.start_cells.len() == 1;
+        let did_flood = p.use_flood
+            && p.start_cells.len() == 1
+            && p.most == usize::MAX
+            && p.start_costs[0] == 0.0
+            && (p.mode == MODE_SCENE_FOOT || p.mode == MODE_PLAIN)
+            && (p.start_cells[0] as usize) < CELLS;
         let mut grow_end = p.far;
 
         // 2. Specialized 0-harm BFS flood pre-pass matching `cover.flood()` exactly:
@@ -921,7 +1011,13 @@ pub fn cover_flood_and_grow(
                         for &c in front.iter() {
                             let idx = c as usize;
                             if (flags[idx] & F_GOAL) != 0 {
-                                mark_goals(idx, goal_head, goal_edges, group_done, &mut left_groups);
+                                mark_goals(
+                                    idx,
+                                    goal_head,
+                                    goal_edges,
+                                    group_done,
+                                    &mut left_groups,
+                                );
                                 if left_groups == 0 {
                                     flood_end = spent + p.spare;
                                     break;
@@ -998,7 +1094,13 @@ pub fn cover_flood_and_grow(
                         for &c in front.iter() {
                             let idx = c as usize;
                             if (flags[idx] & F_GOAL) != 0 {
-                                mark_goals(idx, goal_head, goal_edges, group_done, &mut left_groups);
+                                mark_goals(
+                                    idx,
+                                    goal_head,
+                                    goal_edges,
+                                    group_done,
+                                    &mut left_groups,
+                                );
                                 if left_groups == 0 {
                                     flood_end = spent + p.spare;
                                     break;
@@ -1135,11 +1237,12 @@ pub fn cover_flood_and_grow(
                         if base_new >= cur_cost {
                             continue;
                         }
-                        let new_cost = if (tf & (F_FIGHT | F_HEAT)) == 0 && *level_ptr.add(there) == 0 {
-                            base_new
-                        } else {
-                            cost + PACE * scene_tick(there, tf)
-                        };
+                        let new_cost =
+                            if (tf & (F_FIGHT | F_HEAT)) == 0 && *level_ptr.add(there) == 0 {
+                                base_new
+                            } else {
+                                cost + PACE * scene_tick(there, tf)
+                            };
                         if new_cost < cur_cost {
                             *costs_ptr.add(there) = new_cost;
                             *before_ptr.add(there) = cell_u32 as i32;
@@ -1152,6 +1255,8 @@ pub fn cover_flood_and_grow(
             let link_ptr = link.as_ptr();
             let done_ptr = out_done.as_mut_ptr();
             let falls_ptr = falls_slice.as_ptr();
+            let has_safe = safe_slice.len() == CELLS;
+            let safe_ptr = safe_slice.as_ptr();
             let costs_ptr = out_costs.as_mut_ptr();
             let before_ptr = out_before.as_mut_ptr();
             let min_step = pace * price;
@@ -1191,7 +1296,11 @@ pub fn cover_flood_and_grow(
                         if base_new >= cur_cost {
                             continue;
                         }
-                        let new_cost = cost + pace * (price + *falls_ptr.add(there));
+                        let new_cost = if has_safe && *safe_ptr.add(there) != 0 {
+                            base_new
+                        } else {
+                            cost + pace * (price + *falls_ptr.add(there))
+                        };
                         if new_cost < cur_cost {
                             *costs_ptr.add(there) = new_cost;
                             *before_ptr.add(there) = cell_u32 as i32;

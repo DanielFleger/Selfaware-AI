@@ -54,30 +54,9 @@ def _beside(name):
     return module
 
 
-def _load_native():
-    key = "samurai__native"
-    module = sys.modules.get(key)
-    if module is not None:
-        return module
-    path = pathlib.Path(__file__).resolve().parents[1] / "_native.py"
-    if not path.is_file():
-        return None
-    spec = importlib.util.spec_from_file_location(key, path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[key] = module
-    try:
-        spec.loader.exec_module(module)
-    except BaseException:
-        sys.modules.pop(key, None)
-        return None
-    return module
-
-
-_native = _load_native()
 cover = _beside("cover")
 ways = cover.ways
+_native = ways._native
 _MOAT_TRANS = bytes(1 if b & 0x40 else 0 for b in range(256))
 
 STROKES, STROKE = 4, 48  # source: removeMoat 0x005113F0 and the pictures of a slave who digs (UpdateSlave 0x00571C00): so many

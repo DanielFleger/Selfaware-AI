@@ -57,24 +57,24 @@ from itertools import count, islice
 
 
 def _load_native():
-    key = "samurai__native"
-    module = sys.modules.get(key)
-    if module is not None:
-        return module
-    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "_native.py")
-    if not os.path.isfile(path):
-        return None
-    spec = importlib.util.spec_from_file_location(key, path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[key] = module
-    try:
-        spec.loader.exec_module(module)
-    except BaseException:
-        sys.modules.pop(key, None)
-        return None
-    return module
+    loader = sys.modules.get("samurai__loader") or sys.modules.get("ai._loader")
+    if loader is None:
+        path = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "_loader.py"
+        )
+        if not os.path.isfile(path):
+            return None
+        spec = importlib.util.spec_from_file_location("samurai__loader", path)
+        if spec is None or spec.loader is None:
+            return None
+        loader = importlib.util.module_from_spec(spec)
+        sys.modules["samurai__loader"] = loader
+        try:
+            spec.loader.exec_module(loader)
+        except BaseException:
+            sys.modules.pop("samurai__loader", None)
+            return None
+    return loader.load_native()
 
 
 _native = _load_native()

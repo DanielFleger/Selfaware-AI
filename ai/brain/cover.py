@@ -55,29 +55,8 @@ def _beside(name):
     return module
 
 
-def _load_native():
-    key = "samurai__native"
-    module = sys.modules.get(key)
-    if module is not None:
-        return module
-    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "_native.py")
-    if not os.path.isfile(path):
-        return None
-    spec = importlib.util.spec_from_file_location(key, path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[key] = module
-    try:
-        spec.loader.exec_module(module)
-    except BaseException:
-        sys.modules.pop(key, None)
-        return None
-    return module
-
-
-_native = _load_native()
 ways, volley = _beside("ways"), _beside("volley")
+_native = ways._native
 CELLS, WIDE = ways.CELLS, ways.WIDE
 # the bits of the map of ways -> the steps allowed there
 STEPS = [tuple(off for off, _ in look) for look in ways.LOOK]
@@ -438,7 +417,7 @@ class Aim:
         self.who = [
             0
         ] * CELLS  # for each cell the shooters who have a free line to it, one bit for each
-        self.bits = {}  # shooter -> (his bit, the cells of his view, his kind)
+        self.bits = {}  # shooter -> (his bit, the cells of his view, his kind, his tenths or None)
         self.free = []  # the bits nobody has any more
         self.takes = {
             0: 0.0
@@ -447,41 +426,51 @@ class Aim:
         self._takes_tenths = array("i", bytes(4 * CELLS))
         self._takes_exact = True
 
+    @staticmethod
+    def _tenths(kind):
+        t = TAKES[kind]
+        t10 = round(t * 10)
+        return t10 if abs(t10 - t * 10) <= 1e-12 else None
+
     def set(self, now):
         """These are the shooters now: {unit: (the cells he has a free line to, his kind)}."""
         who = self.who
         tt = self._takes_tenths
         use_native_tt = _native is not None and _native.enabled()
-        gone = [nr for nr, (_, cells, kind) in self.bits.items() if now.get(nr) != (cells, kind)]
+        gone = []
+        for nr, entry in self.bits.items():
+            cells, kind = entry[1], entry[2]
+            if now.get(nr) != (cells, kind):
+                gone.append(nr)
+            elif len(entry) >= 4 and entry[3] != self._tenths(kind):
+                gone.append(nr)
         for nr in gone:
-            bit, cells, kind = self.bits.pop(nr)
+            entry = self.bits.pop(nr)
+            bit, cells = entry[0], entry[1]
+            t10 = entry[3] if len(entry) >= 4 else None
             self.free.append(bit)
             keep = ~(1 << bit)
             for cell in cells:
                 who[cell] &= keep
-            if self._takes_exact:
-                t = TAKES[kind]
-                t10 = round(t * 10)
-                if abs(t10 - t * 10) > 1e-12:
-                    self._takes_exact = False
-                elif not (use_native_tt and _native.aim_add_tenths(tt, cells, -t10)):
-                    for cell in cells:
-                        tt[cell] -= t10
+            if t10 is not None and not (use_native_tt and _native.aim_add_tenths(tt, cells, -t10)):
+                for cell in cells:
+                    tt[cell] -= t10
         for nr, (cells, kind) in now.items():
             if nr not in self.bits:
                 bit = self.free.pop() if self.free else len(self.bits)
-                self.bits[nr] = bit, cells, kind
+                t10 = self._tenths(kind)
+                self.bits[nr] = bit, cells, kind, t10
                 mark = 1 << bit
                 for cell in cells:
                     who[cell] |= mark
-                if self._takes_exact:
-                    t = TAKES[kind]
-                    t10 = round(t * 10)
-                    if abs(t10 - t * 10) > 1e-12:
-                        self._takes_exact = False
-                    elif not (use_native_tt and _native.aim_add_tenths(tt, cells, t10)):
-                        for cell in cells:
-                            tt[cell] += t10
+                if t10 is not None and not (
+                    use_native_tt and _native.aim_add_tenths(tt, cells, t10)
+                ):
+                    for cell in cells:
+                        tt[cell] += t10
+        self._takes_exact = all(
+            len(entry) >= 4 and entry[3] is not None for entry in self.bits.values()
+        )
         if gone:
             self.takes = {0: 0.0}  # their bits may stand for others now
 
@@ -489,7 +478,23 @@ class Aim:
         """What these shooters, given as bits, take off a man in their line in a tick."""
         takes = self.takes.get(who)
         if takes is None:
-            takes = sum(TAKES[kind] for bit, _, kind in self.bits.values() if who >> bit & 1)
+            if self._takes_exact:
+                total_t = 0
+                for entry in self.bits.values():
+                    if who >> entry[0] & 1:
+                        t10 = entry[3] if len(entry) >= 4 else self._tenths(entry[2])
+                        if t10 is None:
+                            total_t = None
+                            break
+                        total_t += t10
+                if total_t is not None:
+                    takes = total_t / 10.0
+                else:
+                    takes = sum(
+                        TAKES[entry[2]] for entry in self.bits.values() if who >> entry[0] & 1
+                    )
+            else:
+                takes = sum(TAKES[entry[2]] for entry in self.bits.values() if who >> entry[0] & 1)
             if len(self.takes) >= TAKES_MAX:
                 self.takes = {0: 0.0}
             self.takes[who] = takes
@@ -854,12 +859,17 @@ class Scene:
             native_ok = True
             if drawn:
                 drawn_shooters = []
-                for bit, cells, kind in self.aim.bits.values():
+                for entry in self.aim.bits.values():
+                    bit, cells, kind = entry[0], entry[1], entry[2]
                     if drawn >> bit & 1:
                         if not isinstance(cells, array) or cells.typecode != "i":
                             native_ok = False
                             break
-                        drawn_shooters.append((cells, round(TAKES[kind] * 10)))
+                        t10 = entry[3] if len(entry) >= 4 else self.aim._tenths(kind)
+                        if t10 is None:
+                            native_ok = False
+                            break
+                        drawn_shooters.append((cells, t10))
             if native_ok:
                 start_shut = start_cell in self.gates
                 if not start_shut and within is not None:
@@ -1578,7 +1588,7 @@ def way_to(cell, before):
     """The tiles from the start to this cell, both of them included. `before`: cell -> the one before it, None at the start."""
     found = []
     if _native is not None and isinstance(before, _native.BeforeView):
-        arr = before._arr
+        arr = before._mv
         while cell >= 0:
             found.append(ways.tile_of(cell))
             cell = arr[cell]

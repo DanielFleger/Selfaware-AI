@@ -11,15 +11,19 @@ pub mod grid;
 pub mod ring;
 pub mod ways;
 
+#[cfg(feature = "ffi")]
 use std::panic::{AssertUnwindSafe, catch_unwind};
+#[cfg(feature = "ffi")]
 use std::slice;
 
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 2;
 
+#[cfg(feature = "ffi")]
 fn ffi_guard(f: impl FnOnce() -> i32) -> i32 {
     catch_unwind(AssertUnwindSafe(f)).unwrap_or(-99)
 }
 
+#[cfg(feature = "ffi")]
 #[unsafe(no_mangle)]
 pub extern "C" fn samurai_core_version() -> u32 {
     ABI_VERSION
@@ -27,8 +31,14 @@ pub extern "C" fn samurai_core_version() -> u32 {
 
 /// FFI wrapper for `cover::cover_see` (`cover.Scene._see`).
 /// Returns `0` on success, `< 0` on error.
+///
+/// # Safety
+/// - `level` must be valid for reads and writes of `level_len` bytes (`CELLS`).
+/// - If `n_eyes > 0`, `eye_x` and `eye_y` must each be valid for reads of `n_eyes` `i32`s
+///   and must not alias `level`.
+#[cfg(feature = "ffi")]
 #[unsafe(no_mangle)]
-pub extern "C" fn samurai_cover_see(
+pub unsafe extern "C" fn samurai_cover_see(
     level: *mut u8,
     level_len: usize,
     eye_x: *const i32,
@@ -48,15 +58,26 @@ pub extern "C" fn samurai_cover_see(
         let level_buf = unsafe { slice::from_raw_parts_mut(level, level_len) };
         let xs = unsafe { slice::from_raw_parts(eye_x, n_eyes) };
         let ys = unsafe { slice::from_raw_parts(eye_y, n_eyes) };
-        cover::cover_see(level_buf, xs, ys);
-        0
+        if cover::cover_see(level_buf, xs, ys) {
+            0
+        } else {
+            -3
+        }
     })
 }
 
 /// FFI wrapper for `cover::lines_sweep` (`cover.Lines._sweep`).
 /// Returns number of visible cells written to `out_cells`, or `< 0` on error.
+///
+/// # Safety
+/// - `top`, `feet`, `link`, `number`, and `logic` must each point to `CELLS` initialized elements
+///   of their respective types.
+/// - If `out_cap > 0`, `out_cells` must be valid for writes of `out_cap` `i32`s and must not alias
+///   any input slice.
+#[cfg(feature = "ffi")]
 #[unsafe(no_mangle)]
-pub extern "C" fn samurai_lines_sweep(
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn samurai_lines_sweep(
     top: *const i32,
     feet: *const i32,
     link: *const u8,
@@ -106,8 +127,14 @@ pub extern "C" fn samurai_lines_sweep(
 }
 
 /// FFI helper to maintain `Aim._takes_tenths` in O(view_len) native speed.
+///
+/// # Safety
+/// - `takes_tenths` must be valid for reads and writes of `CELLS` `i32`s.
+/// - If `n_cells > 0 && delta != 0`, `cells` must be valid for reads of `n_cells` `i32`s and
+///   must not alias `takes_tenths`.
+#[cfg(feature = "ffi")]
 #[unsafe(no_mangle)]
-pub extern "C" fn samurai_aim_add_tenths(
+pub unsafe extern "C" fn samurai_aim_add_tenths(
     takes_tenths: *mut i32,
     cells: *const i32,
     n_cells: usize,
@@ -125,8 +152,11 @@ pub extern "C" fn samurai_aim_add_tenths(
         }
         let tt = unsafe { slice::from_raw_parts_mut(takes_tenths, grid::CELLS) };
         let cs = unsafe { slice::from_raw_parts(cells, n_cells) };
-        cover::aim_add_tenths(tt, cs, delta);
-        0
+        if cover::aim_add_tenths(tt, cs, delta) {
+            0
+        } else {
+            -3
+        }
     })
 }
 
@@ -135,9 +165,19 @@ pub extern "C" fn samurai_aim_add_tenths(
 /// Writes `out_costs[CELLS]`, `out_before[CELLS]`, `out_done[CELLS]`, `out_order[CELLS]`,
 /// `out_topo[2*CELLS]`, and stores `*out_order_len` (`-1` if order is None) and `*out_topo_len`.
 /// Returns `0` on success, `< 0` on error.
+///
+/// # Safety
+/// - Every non-null grid pointer (`link`, `over_link`, `logic`, `height`, `level`, `takes_tenths`,
+///   `falls`, `safe`) must point to `CELLS` initialized elements of its type.
+/// - Every non-empty sparse input pointer must point to the declared count of initialized elements
+///   (`n_fights`, `n_heat`, `n_drawn`, `drawn_lens[i]`, `n_starts`, `n_gates`, `n_goal_entries`).
+/// - Output pointers (`out_costs`, `out_before`, `out_done`, `out_order`, `out_topo`,
+///   `out_order_len`, `out_topo_len`) must be non-null, properly aligned, non-aliasing, and valid
+///   for writes of their required lengths (`CELLS`, `CELLS`, `CELLS`, `CELLS`, `2 * CELLS`, 1, 1).
+#[cfg(feature = "ffi")]
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub extern "C" fn samurai_cover_flood_and_grow(
+pub unsafe extern "C" fn samurai_cover_flood_and_grow(
     mode: i32,
     use_flood: u8,
     link: *const u8,
@@ -355,12 +395,7 @@ pub extern "C" fn samurai_cover_flood_and_grow(
         let topo_out = unsafe { slice::from_raw_parts_mut(out_topo, 2 * grid::CELLS) };
 
         match cover::cover_flood_and_grow(
-            &params,
-            costs_out,
-            before_out,
-            done_out,
-            order_out,
-            topo_out,
+            &params, costs_out, before_out, done_out, order_out, topo_out,
         ) {
             Some(res) => {
                 unsafe {
@@ -376,8 +411,17 @@ pub extern "C" fn samurai_cover_flood_and_grow(
 
 /// FFI wrapper for `ways::ways_reachable` (`ways.Ways.reachable`).
 /// Returns `0` on success, `< 0` on error.
+///
+/// # Safety
+/// - `link` must be valid for reads of `CELLS` `u8`s.
+/// - If `n_barred > 0`, `barred_cells` and `barred_masks` must be valid for `n_barred` elements.
+/// - If `n_shut > 0`, `shut_cells` must be valid for `n_shut` `i32`s.
+/// - If `n_goals > 0`, `goal_cells` and `out_reached` must be valid for `n_goals` elements and
+///   `out_reached` must not alias any input slice.
+#[cfg(feature = "ffi")]
 #[unsafe(no_mangle)]
-pub extern "C" fn samurai_ways_reachable(
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn samurai_ways_reachable(
     link: *const u8,
     barred_cells: *const i32,
     barred_masks: *const u8,
@@ -441,9 +485,16 @@ pub extern "C" fn samurai_ways_reachable(
 
 /// FFI wrapper for `ring::ring_flood` (`ring.flood`).
 /// Returns count of reached cells (`>= 0`), or `< 0` on error.
+///
+/// # Safety
+/// - `link` must be valid for reads of `CELLS` `u8`s.
+/// - `starts` / `shut` must be valid for `n_starts` / `n_shut` `i32`s when non-empty.
+/// - `out_cells` and any non-null `out_dists` / `out_dist_p1` must be valid for writes of `CELLS`
+///   `i32`s and must not alias each other or any input slice.
+#[cfg(feature = "ffi")]
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub extern "C" fn samurai_ring_flood(
+pub unsafe extern "C" fn samurai_ring_flood(
     link: *const u8,
     starts: *const i32,
     n_starts: usize,
@@ -493,9 +544,17 @@ pub extern "C" fn samurai_ring_flood(
 
 /// FFI wrapper for `ring::ring_path` (`ring.path`).
 /// Returns path length (`>= 1`), `0` if unreachable (`None`), or `< 0` on error.
+///
+/// # Safety
+/// - `link` must be valid for reads of `CELLS` `u8`s.
+/// - `starts`, `goals`, and `shut` must be valid for `n_starts`, `n_goals`, and `n_shut` `i32`s
+///   when non-empty.
+/// - If `out_cap > 0`, `out_path` must be valid for writes of `out_cap` `i32`s and must not alias
+///   any input slice.
+#[cfg(feature = "ffi")]
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub extern "C" fn samurai_ring_path(
+pub unsafe extern "C" fn samurai_ring_path(
     link: *const u8,
     starts: *const i32,
     n_starts: usize,
@@ -547,9 +606,15 @@ pub extern "C" fn samurai_ring_path(
 /// FFI wrapper for `ring::ring_loose` (`ring.loose`).
 /// Returns number of late merlons found (`0` => caller keeps original `link` untouched;
 /// `> 0` => `out_link` holds relinked copy), or `< 0` on error.
+///
+/// # Safety
+/// - `link`, `logic`, `height`, and `kind` must each be valid for reads of `CELLS` elements.
+/// - If `n_passage > 0`, `passage_cells` and `passage_bits` must be valid for `n_passage` elements.
+/// - `out_link` must be valid for writes of `CELLS` `u8`s and must not alias any input slice.
+#[cfg(feature = "ffi")]
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub extern "C" fn samurai_ring_loose(
+pub unsafe extern "C" fn samurai_ring_loose(
     link: *const u8,
     logic: *const u32,
     height: *const u8,
@@ -594,9 +659,17 @@ pub extern "C" fn samurai_ring_loose(
 
 /// FFI wrapper for `breach::breach_cheapest` (`breach.Breach._cheapest`).
 /// Returns path length (`>= 1`), `0` if unreachable, or `< 0` on error.
+///
+/// # Safety
+/// - `link` (and `falls` if non-null) must be valid for reads of `CELLS` elements.
+/// - `wet`, `gates`, and `doors` must be valid for `n_wet`, `n_gates`, and `n_doors` `i32`s when
+///   non-empty.
+/// - If `out_cap > 0`, `out_path` must be valid for writes of `out_cap` `i32`s and must not alias
+///   any input slice.
+#[cfg(feature = "ffi")]
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub extern "C" fn samurai_breach_cheapest(
+pub unsafe extern "C" fn samurai_breach_cheapest(
     link: *const u8,
     falls: *const f64,
     start: i32,
@@ -760,8 +833,17 @@ mod tests {
         let mut out = vec![0i32; CELLS];
 
         // Open meadow: shooter at (200, 200), reach 15 sees all tiles with 0 < r^2 <= 225.
-        let n = cover::lines_sweep(&top, &feet, &link, &number, &logic, cell(200, 200), 15, &mut out)
-            .unwrap();
+        let n = cover::lines_sweep(
+            &top,
+            &feet,
+            &link,
+            &number,
+            &logic,
+            cell(200, 200),
+            15,
+            &mut out,
+        )
+        .unwrap();
         let expected_count = (-15i32..=15)
             .flat_map(|x| (-15i32..=15).map(move |y| (x, y)))
             .filter(|&(x, y)| {
@@ -775,8 +857,17 @@ mod tests {
         for y in 198..=202 {
             top[cell(205, y)] = 200;
         }
-        let n2 = cover::lines_sweep(&top, &feet, &link, &number, &logic, cell(200, 200), 15, &mut out)
-            .unwrap();
+        let n2 = cover::lines_sweep(
+            &top,
+            &feet,
+            &link,
+            &number,
+            &logic,
+            cell(200, 200),
+            15,
+            &mut out,
+        )
+        .unwrap();
         assert!(!out[..n2].contains(&(cell(210, 200) as i32)));
         assert!(out[..n2].contains(&(cell(200, 210) as i32)));
     }
@@ -788,8 +879,17 @@ mod tests {
         let feet = top.clone();
         let number = vec![0u16; CELLS];
         let mut out = vec![0i32; CELLS];
-        let n = cover::lines_sweep(&top, &feet, &link, &number, &logic, cell(394, 200), 20, &mut out)
-            .unwrap();
+        let n = cover::lines_sweep(
+            &top,
+            &feet,
+            &link,
+            &number,
+            &logic,
+            cell(394, 200),
+            20,
+            &mut out,
+        )
+        .unwrap();
         assert!(n > 0);
         for &c in &out[..n] {
             let (x, _) = tile_of(c as usize);
@@ -1147,11 +1247,260 @@ mod tests {
         logic[wall] = WALL;
         height[wall] = 98; // rise = +90
         // Matches test_brain_cover.py: rise=90 => 373 ticks up, 36 on top + 15 sliding down
-        assert_eq!(grid::ways_hangs(&logic, &height, foot, wall), Some((373, 0)));
-        assert_eq!(grid::ways_hangs(&logic, &height, wall, foot), Some((36, 15)));
+        assert_eq!(
+            grid::ways_hangs(&logic, &height, foot, wall),
+            Some((373, 0))
+        );
+        assert_eq!(
+            grid::ways_hangs(&logic, &height, wall, foot),
+            Some((36, 15))
+        );
         // Merlon blocks climbing up, allows climbing down
         logic[wall] = WALL | MERLON;
         assert_eq!(grid::ways_hangs(&logic, &height, foot, wall), None);
-        assert_eq!(grid::ways_hangs(&logic, &height, wall, foot), Some((36, 15)));
+        assert_eq!(
+            grid::ways_hangs(&logic, &height, wall, foot),
+            Some((36, 15))
+        );
+    }
+
+    #[test]
+    fn test_safe_api_input_validation_never_panics() {
+        // cover_see rejects undersized buffer and mismatched eye slices
+        let mut short_u8 = vec![0u8; 10];
+        assert!(!cover::cover_see(&mut short_u8, &[200], &[200]));
+        let mut full_u8 = vec![0u8; CELLS];
+        assert!(!cover::cover_see(&mut full_u8, &[200, 201], &[200]));
+        assert!(cover::cover_see(&mut full_u8, &[200], &[200]));
+
+        // lines_sweep rejects undersized slices and huge reach (no integer overflow)
+        let full_i32 = vec![0i32; CELLS];
+        let full_u16 = vec![0u16; CELLS];
+        let full_u32 = vec![0u32; CELLS];
+        let mut out = vec![0i32; CELLS];
+        assert!(
+            cover::lines_sweep(
+                &[0i32; 10],
+                &full_i32,
+                &full_u8,
+                &full_u16,
+                &full_u32,
+                cell(200, 200),
+                10,
+                &mut out,
+            )
+            .is_none()
+        );
+        assert!(
+            cover::lines_sweep(
+                &full_i32,
+                &full_i32,
+                &full_u8,
+                &full_u16,
+                &full_u32,
+                cell(200, 200),
+                i32::MAX,
+                &mut out,
+            )
+            .is_none()
+        );
+
+        // aim_add_tenths rejects undersized buffer
+        let mut short_tt = vec![0i32; 10];
+        assert!(!cover::aim_add_tenths(&mut short_tt, &[0], 21));
+
+        // cover_flood_and_grow rejects bad mode, missing slices, and mismatched paired slices
+        let mut costs = vec![0.0f64; CELLS];
+        let mut before = vec![0i32; CELLS];
+        let mut done = vec![0u8; CELLS];
+        let mut order = vec![0i32; CELLS];
+        let mut topo = vec![0i32; 2 * CELLS];
+        let base_params = cover::FloodGrowParams {
+            mode: 99,
+            use_flood: false,
+            link: &full_u8,
+            over_link: None,
+            logic: None,
+            height: None,
+            level: None,
+            takes_tenths: None,
+            fight_cells: &[],
+            fight_vals: &[],
+            heat_cells: &[],
+            heat_vals: &[],
+            drawn_slices: &[],
+            falls: None,
+            safe: None,
+            start_cells: &[cell(200, 200) as i32],
+            start_costs: &[0.0],
+            within_box: None,
+            gates: &[],
+            goal_cells: &[],
+            goal_groups: &[],
+            price: 1.0,
+            pace: cover::PACE,
+            share: 0.0,
+            men: 1.0,
+            spare: 0.0,
+            most: usize::MAX,
+            far: f64::INFINITY,
+        };
+        assert!(
+            cover::cover_flood_and_grow(
+                &base_params,
+                &mut costs,
+                &mut before,
+                &mut done,
+                &mut order,
+                &mut topo,
+            )
+            .is_none()
+        );
+        // Valid mode 0 but missing level / takes_tenths
+        let mut p_scene_missing = base_params;
+        p_scene_missing.mode = cover::MODE_SCENE_FOOT;
+        assert!(
+            cover::cover_flood_and_grow(
+                &p_scene_missing,
+                &mut costs,
+                &mut before,
+                &mut done,
+                &mut order,
+                &mut topo,
+            )
+            .is_none()
+        );
+
+        // ways_reachable rejects mismatched barred lengths and safely handles rim goal cells
+        let mut reached = [0u8; 2];
+        assert!(!ways::ways_reachable(
+            &full_u8,
+            &[1, 2],
+            &[0xFF],
+            false,
+            &[],
+            cell(200, 200),
+            &[0, (CELLS - 1) as i32],
+            &mut reached,
+        ));
+        assert!(ways::ways_reachable(
+            &full_u8,
+            &[],
+            &[],
+            false,
+            &[],
+            cell(200, 200),
+            &[0, (CELLS - 1) as i32],
+            &mut reached,
+        ));
+        assert_eq!(reached, [0, 0]);
+
+        // ring_loose rejects mismatched passage lengths
+        let mut out_link = vec![0u8; CELLS];
+        assert!(
+            ring::ring_loose(
+                &full_u8,
+                &full_u32,
+                &full_u8,
+                &full_u8,
+                &[cell(200, 200) as i32],
+                &[],
+                &mut out_link,
+            )
+            .is_none()
+        );
+
+        // breach_cheapest rejects undersized falls
+        let mut path = vec![0i32; CELLS];
+        assert!(
+            breach::breach_cheapest(
+                &full_u8,
+                Some(&[0.0; 10]),
+                cell(200, 200),
+                &[],
+                &[],
+                &[cell(201, 200) as i32],
+                0.3,
+                &mut path,
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn test_breach_price_zero_diamond_and_wet_shortcut_parity() {
+        // 1. price = 0.0 four-node diamond: S=(200,200) -> north wet (200,199) or south dry (200,201) -> door (201,200)
+        let mut link = vec![0u8; CELLS];
+        let s = cell(200, 200);
+        let n_wet = cell(200, 199);
+        let s_dry = cell(200, 201);
+        let door = cell(201, 200);
+        // Connect S -> N (dir 0) and S -> S (dir 4); N -> door (dir 3 SE); S -> door (dir 1 NE)
+        link[s] = (1 << 0) | (1 << 4);
+        link[n_wet] = 1 << 3;
+        link[s_dry] = 1 << 1;
+        let mut path = vec![0i32; CELLS];
+        let plen = breach::breach_cheapest(
+            &link,
+            None,
+            s,
+            &[n_wet as i32, door as i32],
+            &[],
+            &[door as i32],
+            0.0,
+            &mut path,
+        )
+        .unwrap();
+        // Since n_wet < s_dry by cell index and both have cost 0.0, exact Dijkstra pops n_wet first!
+        assert_eq!(&path[..plen], &[s as i32, n_wet as i32, door as i32]);
+
+        // 2. price = 0.3: 1-wet + 1-dry shortcut (204*0.3 + 12*0.3 = 64.8) vs 25-step dry detour (25*12*0.3 = 90.0)
+        let mut link2 = vec![0u8; CELLS];
+        let start2 = cell(190, 200);
+        let wet_mid = cell(191, 200);
+        let land_after = cell(192, 200);
+        let door2 = cell(193, 200);
+        // Short wet route: (190,200) -> (191,200)[wet] -> (192,200)[dry] -> (193,200)[wet door]
+        link2[start2] |= 1 << 2;
+        link2[wet_mid] |= 1 << 2;
+        link2[land_after] |= 1 << 2;
+        // Long 25-step dry detour north around y=195..200 into land_after (192, 200)
+        // Build simple chain of 25 dry cells from start2 to land_after
+        let mut prev = start2;
+        let detour_pts: Vec<(i32, i32)> = (1..=12)
+            .map(|k| (190, 200 - k))
+            .chain([(191, 188), (192, 188)])
+            .chain((1..=12).map(|k| (192, 188 + k)))
+            .collect();
+        for &(x, y) in &detour_pts {
+            let nxt = cell(x, y);
+            let off = nxt as i32 - prev as i32;
+            let d = OFF.iter().position(|&o| o == off).unwrap();
+            link2[prev] |= 1 << d;
+            prev = nxt;
+        }
+        assert_eq!(prev, land_after);
+        let mut path2 = vec![0i32; CELLS];
+        let plen2 = breach::breach_cheapest(
+            &link2,
+            None,
+            start2,
+            &[wet_mid as i32, door2 as i32],
+            &[],
+            &[door2 as i32],
+            0.3,
+            &mut path2,
+        )
+        .unwrap();
+        // Wet shortcut (cost 61.2 + 3.6 + 61.2 = 126.0) beats 26-step dry detour (26*3.6 + 61.2 = 154.8)!
+        assert_eq!(
+            &path2[..plen2],
+            &[
+                start2 as i32,
+                wet_mid as i32,
+                land_after as i32,
+                door2 as i32
+            ]
+        );
     }
 }

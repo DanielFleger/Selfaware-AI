@@ -17,6 +17,7 @@ const BF_WET: u8 = 0x08;
 const BF_HOT: u8 = 0x10;
 const BF_DOOR: u8 = 0x20;
 const BF_BEYOND: u8 = 0x40;
+const BF_SEEN: u8 = 0x80;
 
 struct BreachScratch {
     costs: Vec<f64>,
@@ -27,6 +28,7 @@ struct BreachScratch {
     beyond_list: Vec<u32>,
     front: Vec<u32>,
     next_front: Vec<u32>,
+    reached: Vec<u32>,
     heap: RadixHeap,
 }
 
@@ -40,6 +42,7 @@ impl BreachScratch {
             beyond_list: Vec::with_capacity(4096),
             front: Vec::with_capacity(4096),
             next_front: Vec::with_capacity(4096),
+            reached: Vec::with_capacity(65536),
             heap: RadixHeap::new(),
         }
     }
@@ -61,7 +64,12 @@ pub fn breach_cheapest(
     price: f64,
     out_path: &mut [i32],
 ) -> Option<usize> {
-    if link.len() != CELLS || !link_border_closed(link) || start >= CELLS {
+    if link.len() != CELLS
+        || !link_border_closed(link)
+        || start >= CELLS
+        || price.is_nan()
+        || price < 0.0
+    {
         return None;
     }
     if let Some(f) = falls
@@ -77,8 +85,6 @@ pub fn breach_cheapest(
         let mut guard = cell_ref.borrow_mut();
         let s = &mut *guard;
 
-        s.costs.fill(f64::INFINITY);
-        s.before.fill(-1);
         s.flags.fill(0);
 
         for &g in gates {
@@ -103,6 +109,17 @@ pub fn breach_cheapest(
                 s.flags[idx] |= BF_DOOR;
             }
         }
+        // Sequential L1-prefetched scan: mark dry non-zero `falls` cells with `BF_HOT` so flood &
+        // Dijkstra skip 1.3 MB random `falls` reads on 0-fire tiles (`BF_HOT` on wet cells remains
+        // free for caching the 7x7 max `hot_val`).
+        if let Some(fa) = falls {
+            let flags = &mut s.flags;
+            for (c, &v) in fa.iter().enumerate() {
+                if v != 0.0 && (flags[c] & BF_WET) == 0 {
+                    flags[c] |= BF_HOT;
+                }
+            }
+        }
 
         let BreachScratch {
             costs,
@@ -112,6 +129,7 @@ pub fn breach_cheapest(
             beyond_list,
             front,
             next_front,
+            reached,
             heap,
         } = s;
 
@@ -164,15 +182,19 @@ pub fn breach_cheapest(
             ticks * (price + fire)
         }
 
-        // 1. Fast 0-fire dry BFS flood pre-pass (L2-cached single-byte `flags`).
+        // 1. Exact sorted-wave 0-fire dry BFS flood pre-pass matching `cover.flood()` + `cover.grow()`:
+        //    sorted waves, `spent >= min_beyond` handoff to Dijkstra, exact `spent` (no subtraction),
+        //    and `BF_DONE` stamped on finalized flood waves before Dijkstra.
         let free_cost = BREACH_PACE * price;
         front.clear();
         next_front.clear();
         beyond_list.clear();
+        reached.clear();
         heap.clear();
 
         costs[start] = 0.0;
-        flags[start] |= BF_FLOODED;
+        before[start] = -1;
+        flags[start] |= BF_FLOODED | BF_SEEN;
         front.push(start as u32);
 
         let link_ptr = link.as_ptr();
@@ -180,17 +202,38 @@ pub fn breach_cheapest(
         let costs_ptr = costs.as_mut_ptr();
         let before_ptr = before.as_mut_ptr();
 
-        let mut end = f64::INFINITY;
+        let mut flood_end = f64::INFINITY;
+        let mut min_beyond = f64::INFINITY;
         let mut hit_door = false;
-        if (flags[start] & BF_DOOR) != 0 {
-            hit_door = true;
-            end = 0.0;
-        }
-
         let mut spent = 0.0f64;
+
         while !front.is_empty() {
-            spent += free_cost;
-            let prev_spent = spent - free_cost;
+            if spent > flood_end {
+                break;
+            }
+            if spent >= min_beyond {
+                for &c in front.iter() {
+                    let idx = c as usize;
+                    if (flags[idx] & BF_BEYOND) == 0 {
+                        flags[idx] |= BF_BEYOND;
+                        beyond_list.push(c);
+                    }
+                }
+                break;
+            }
+            for &c in front.iter() {
+                reached.push(c);
+            }
+            if !hit_door {
+                for &c in front.iter() {
+                    if (flags[c as usize] & BF_DOOR) != 0 {
+                        hit_door = true;
+                        flood_end = spent;
+                        break;
+                    }
+                }
+            }
+            let next_spent = spent + free_cost;
             next_front.clear();
             for &cell_u32 in front.iter() {
                 let bits = unsafe { *link_ptr.add(cell_u32 as usize) } as usize;
@@ -202,40 +245,67 @@ pub fn breach_cheapest(
                     if (f & (BF_FLOODED | BF_SHUT)) != 0 {
                         continue;
                     }
-                    if (f & BF_WET) == 0
-                        && falls.is_none_or(|fa| unsafe { *fa.as_ptr().add(there) } == 0.0)
-                    {
+                    if (f & (BF_WET | BF_HOT)) == 0 {
                         unsafe {
-                            *flags_ptr.add(there) = f | BF_FLOODED;
-                            *costs_ptr.add(there) = spent;
+                            *flags_ptr.add(there) = f | BF_FLOODED | BF_SEEN;
+                            *costs_ptr.add(there) = next_spent;
                             *before_ptr.add(there) = cell_u32 as i32;
                         }
-                        if (f & BF_DOOR) != 0 && (!hit_door || spent < end) {
-                            hit_door = true;
-                            end = spent;
-                        }
                         next_front.push(there as u32);
-                    } else if unsafe { *costs_ptr.add(there) } > spent {
-                        let other = prev_spent + compute_step(there, flags, hot_val, falls, price);
-                        if other < unsafe { *costs_ptr.add(there) } {
-                            unsafe {
-                                *costs_ptr.add(there) = other;
-                                *before_ptr.add(there) = cell_u32 as i32;
-                                if (*flags_ptr.add(there) & BF_BEYOND) == 0 {
-                                    *flags_ptr.add(there) |= BF_BEYOND;
-                                    beyond_list.push(there as u32);
+                    } else {
+                        let cur_cost = if (f & BF_SEEN) != 0 {
+                            unsafe { *costs_ptr.add(there) }
+                        } else {
+                            f64::INFINITY
+                        };
+                        if cur_cost > spent {
+                            let other = spent + compute_step(there, flags, hot_val, falls, price);
+                            if other < cur_cost {
+                                unsafe {
+                                    *costs_ptr.add(there) = other;
+                                    *before_ptr.add(there) = cell_u32 as i32;
+                                    let nf = *flags_ptr.add(there);
+                                    if (nf & BF_BEYOND) == 0 {
+                                        *flags_ptr.add(there) = nf | BF_SEEN | BF_BEYOND;
+                                        beyond_list.push(there as u32);
+                                    } else {
+                                        *flags_ptr.add(there) = nf | BF_SEEN;
+                                    }
+                                }
+                                if other < min_beyond {
+                                    min_beyond = other;
                                 }
                             }
                         }
                     }
                 }
             }
+            next_front.sort_unstable();
             std::mem::swap(front, next_front);
+            spent = next_spent;
+        }
+
+        for &c in reached.iter() {
+            flags[c as usize] |= BF_DONE;
+        }
+
+        let mut end = f64::INFINITY;
+        if hit_door {
+            let mut d_min = f64::INFINITY;
+            for &d_i32 in doors {
+                let d = d_i32 as usize;
+                if d < CELLS && (flags[d] & BF_SEEN) != 0 && costs[d] < d_min {
+                    d_min = costs[d];
+                }
+            }
+            end = d_min;
         }
 
         // 2. Monotone Radix-Heap Dijkstra grow with single goal group [doors] and spare = 0.0.
         for &c in beyond_list.iter() {
-            heap.push(costs[c as usize], c);
+            if (flags[c as usize] & BF_DONE) == 0 {
+                heap.push(costs[c as usize], c);
+            }
         }
 
         while let Some((cost, cell_u32)) = heap.pop_live(flags, BF_DONE | BF_SHUT, true) {
@@ -245,7 +315,7 @@ pub fn breach_cheapest(
             }
             let cf = unsafe { *flags.get_unchecked(cell) };
             unsafe { *flags.get_unchecked_mut(cell) = cf | BF_DONE };
-            if (cf & BF_DOOR) != 0 && (!hit_door || cost < end) {
+            if !hit_door && (cf & BF_DOOR) != 0 {
                 hit_door = true;
                 end = cost;
             }
@@ -259,19 +329,24 @@ pub fn breach_cheapest(
                 if (tf & (BF_DONE | BF_SHUT)) != 0 {
                     continue;
                 }
-                let cur_cost = unsafe { *costs_ptr.add(there) };
-                if base_new >= cur_cost {
-                    continue;
-                }
-                let new_cost = if (tf & BF_WET) == 0
-                    && falls.is_none_or(|fa| unsafe { *fa.as_ptr().add(there) } == 0.0)
-                {
+                let seen = (tf & BF_SEEN) != 0;
+                let cur_cost = if seen {
+                    let cc = unsafe { *costs_ptr.add(there) };
+                    if base_new >= cc {
+                        continue;
+                    }
+                    cc
+                } else {
+                    f64::INFINITY
+                };
+                let new_cost = if (tf & (BF_WET | BF_HOT)) == 0 {
                     base_new
                 } else {
                     cost + compute_step(there, flags, hot_val, falls, price)
                 };
-                if new_cost < cur_cost {
+                if !seen || new_cost < cur_cost {
                     unsafe {
+                        *flags_ptr.add(there) |= BF_SEEN;
                         *costs_ptr.add(there) = new_cost;
                         *before_ptr.add(there) = cell_u32 as i32;
                     }
@@ -286,12 +361,12 @@ pub fn breach_cheapest(
             return Some(0);
         }
 
-        // 3. Pick cheapest reached door (flooded or grown), tie-breaking by (cost, x, y).
+        // 3. Pick cheapest reached door (`BF_DONE` only), tie-breaking by (cost, x, y).
         let mut best_cell: Option<usize> = None;
         let mut best_key: (f64, i32, i32) = (f64::INFINITY, i32::MAX, i32::MAX);
         for &d_i32 in doors {
             let d = d_i32 as usize;
-            if d < CELLS && (flags[d] & (BF_DONE | BF_FLOODED)) != 0 {
+            if d < CELLS && (flags[d] & BF_DONE) != 0 {
                 let (dx, dy) = tile_of(d);
                 let key = (costs[d], dx, dy);
                 let better = match key.0.total_cmp(&best_key.0) {

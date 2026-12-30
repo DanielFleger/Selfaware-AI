@@ -125,8 +125,7 @@ pub const HOPS: u32 = 0x2000000;
 pub const DAIRY: u32 = 0x8000000;
 pub const KEEP: u32 = 0x10000000;
 pub const MOAT: u32 = 0x40000000;
-pub const CLOSED: u32 =
-    SEA | BORDER | ROCK | BUILT | TREE | RIVER | MERLON | HOPS | DAIRY | MOAT;
+pub const CLOSED: u32 = SEA | BORDER | ROCK | BUILT | TREE | RIVER | MERLON | HOPS | DAIRY | MOAT;
 pub const CLIFF: i32 = 16;
 
 // Assassin climbing constants matching `ai/brain/ways.py`.

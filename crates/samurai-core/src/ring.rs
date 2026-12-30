@@ -6,7 +6,7 @@
 use std::cell::RefCell;
 
 use crate::grid::{
-    AROUND, CELLS, CW_OFF, LOOK_LEN, MERLON, WIDE, compute_link_at, next_gen_u8,
+    AROUND, CELLS, CW_OFF, LOOK_LEN, MERLON, WIDE, compute_link_at, link_border_closed, next_gen_u8,
 };
 
 struct RingScratch {
@@ -68,7 +68,7 @@ pub fn ring_flood(
     mut out_dists: Option<&mut [i32]>,
     mut out_dist_p1: Option<&mut [i32]>,
 ) -> Option<usize> {
-    if link.len() != CELLS || out_cells.len() < CELLS {
+    if link.len() != CELLS || !link_border_closed(link) || out_cells.len() < CELLS {
         return None;
     }
     if let Some(ref d) = out_dists
@@ -84,6 +84,97 @@ pub fn ring_flood(
     }
     if starts.is_empty() {
         return Some(0);
+    }
+
+    // Fast single-buffer path when caller requests `out_dist_p1` without `out_dists`:
+    // `out_cells` itself serves as the FIFO queue and `dp1[c] != 0` as the visited mark!
+    if out_dists.is_none()
+        && let Some(dp1) = out_dist_p1.as_deref_mut()
+    {
+        return RING_SCRATCH.with(|cell_ref| {
+            let mut guard = cell_ref.borrow_mut();
+            let s = &mut *guard;
+            let has_shut = !shut.is_empty();
+            let shut_tag = if has_shut {
+                let tag = next_gen_u8(&mut s.shut_cur, &mut s.shut_gen);
+                for &c in shut {
+                    let idx = c as usize;
+                    if idx < CELLS {
+                        s.shut_gen[idx] = tag;
+                    }
+                }
+                tag
+            } else {
+                0
+            };
+            let shut_gen = &s.shut_gen;
+            let link_ptr = link.as_ptr();
+            let dp1_ptr = dp1.as_mut_ptr();
+            let out_ptr = out_cells.as_mut_ptr();
+            let mut count = 0usize;
+            for &c_i32 in starts {
+                let c = c_i32 as usize;
+                if c >= CELLS {
+                    continue;
+                }
+                if (has_shut && shut_gen[c] == shut_tag) || dp1[c] != 0 {
+                    continue;
+                }
+                dp1[c] = 1;
+                out_cells[count] = c_i32;
+                count += 1;
+            }
+            let mut head = 0usize;
+            if !has_shut {
+                while head < count {
+                    let c = unsafe { *out_ptr.add(head) } as usize;
+                    head += 1;
+                    let n = unsafe { *dp1_ptr.add(c) }; // dist(c) + 1 == next_dist
+                    if n > most {
+                        break;
+                    }
+                    let next_p1 = n + 1;
+                    let bits = unsafe { *link_ptr.add(c) } as usize;
+                    let len = LOOK_LEN[bits] as usize;
+                    let offs = &CW_OFF[bits];
+                    for &off in &offs[..len] {
+                        let other = (c as i32 + off) as usize;
+                        unsafe {
+                            if *dp1_ptr.add(other) == 0 {
+                                *dp1_ptr.add(other) = next_p1;
+                                *out_ptr.add(count) = other as i32;
+                                count += 1;
+                            }
+                        }
+                    }
+                }
+            } else {
+                let shut_ptr = shut_gen.as_ptr();
+                while head < count {
+                    let c = unsafe { *out_ptr.add(head) } as usize;
+                    head += 1;
+                    let n = unsafe { *dp1_ptr.add(c) };
+                    if n > most {
+                        break;
+                    }
+                    let next_p1 = n + 1;
+                    let bits = unsafe { *link_ptr.add(c) } as usize;
+                    let len = LOOK_LEN[bits] as usize;
+                    let offs = &CW_OFF[bits];
+                    for &off in &offs[..len] {
+                        let other = (c as i32 + off) as usize;
+                        unsafe {
+                            if *dp1_ptr.add(other) == 0 && *shut_ptr.add(other) != shut_tag {
+                                *dp1_ptr.add(other) = next_p1;
+                                *out_ptr.add(count) = other as i32;
+                                count += 1;
+                            }
+                        }
+                    }
+                }
+            }
+            Some(count)
+        });
     }
 
     RING_SCRATCH.with(|cell_ref| {
@@ -197,7 +288,7 @@ pub fn ring_path(
     shut: &[i32],
     out_path: &mut [i32],
 ) -> Option<usize> {
-    if link.len() != CELLS {
+    if link.len() != CELLS || !link_border_closed(link) {
         return None;
     }
     if starts.is_empty() || goals.is_empty() {
@@ -309,6 +400,7 @@ pub fn ring_loose(
         || logic.len() != CELLS
         || height.len() != CELLS
         || kind.len() != CELLS
+        || passage_cells.len() != passage_bits.len()
         || out_link.len() != CELLS
     {
         return None;
@@ -320,9 +412,9 @@ pub fn ring_loose(
         s.late.clear();
 
         // 8-wide OR-reduce scan so LLVM emits SIMD vector checks across 163K u32s (~0.025 ms).
-        let chunks = logic.chunks_exact(8);
+        let (chunks, rem) = logic.as_chunks::<8>();
         let base_rem = chunks.len() * 8;
-        for (ci, chunk) in chunks.enumerate() {
+        for (ci, chunk) in chunks.iter().enumerate() {
             let any = chunk[0]
                 | chunk[1]
                 | chunk[2]
@@ -343,7 +435,7 @@ pub fn ring_loose(
                 }
             }
         }
-        for (k, &lies) in logic[base_rem..].iter().enumerate() {
+        for (k, &lies) in rem.iter().enumerate() {
             if (lies & MERLON) != 0 {
                 let c = base_rem + k;
                 if (((c % WIDE) + (c / WIDE)) & 1) == 0 {

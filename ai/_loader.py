@@ -56,5 +56,20 @@ def load_facts():
     return load_file("samurai_facts", path)
 
 
+def load_native():
+    """Load `ai/_native.py` once as singleton `samurai__native`, returning None if unavailable."""
+    existing = sys.modules.get("samurai__native") or sys.modules.get("ai._native")
+    if existing is not None:
+        sys.modules.setdefault("samurai__native", existing)
+        return existing
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_native.py")
+    if not os.path.isfile(path):
+        return None
+    try:
+        return load_file("samurai__native", path)
+    except BaseException:
+        return None
+
+
 if __name__ in sys.modules:
     sys.modules.setdefault("samurai__loader", sys.modules[__name__])
