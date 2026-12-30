@@ -921,6 +921,8 @@ def menue():
     """Laufende oder beendete Partie (oder Startbild, Editor) -> Hauptmenue, angehalten. Angehalten, damit ein folgendes Laden
     im ersten Takt stehen bleibt (05.10.: ohne Pause setzte die Niederlage-Pruefung gameOver 1). Seit 23.12.2026 ohne eigene
     Zeiten: der Wechsel wird am Zeichen des Spiels erkannt (until_screen)."""
+    global _LAST_LOBBY_MAP
+    _LAST_LOBBY_MAP = None
     vorher = zustand()
     if not vorher.get("antwortet"):
         raise Fehler(vorher["text"])
@@ -1170,6 +1172,8 @@ def aufstellen(
     """Lobby wie ein Mensch aufstellen: Hauptmenue -> Eigenes Gefecht, Karte, KIs, Teams, Schilder. Startet NICHT (das macht
     starten mit Daniels Freigabe). Prueft am Ende Karte, Belegung und Teams aus dem Speicher. Seit 23.12.2026 ohne eigene
     Zeiten: den Bildschirmwechsel und die gelesene Karte zeigt das Spiel selbst an (until_screen, MAP_READ)."""
+    global _LAST_LOBBY_MAP
+    _LAST_LOBBY_MAP = None
     ki = [int(x) for x in str(kis).split(",") if x.strip()]
     tm = [int(x) for x in str(teams).split(",") if x.strip()] if teams else []
     pl = [x for x in str(plaetze).split(",") if x.strip()] if plaetze else []
@@ -1368,7 +1372,6 @@ def aufstellen(
         }
         if falsch:
             raise Fehler("Schilder stehen nicht wie verlangt (Spieler: soll, ist): %s" % falsch)
-    global _LAST_LOBBY_MAP
     _LAST_LOBBY_MAP = namen[n]
     active_slots = _lobby_slots(lb["belegung"], len(ki))
     team_values = [lb["teams"][slot] for slot in active_slots if slot < len(lb["teams"])]

@@ -1529,8 +1529,8 @@ local function einzelbefehl(cmd)
     }
     local adr = HANDLER[tostring(cmd.knopf)]
     local nr = tonumber(cmd.nr)
-    if adr == nil or nr == nil then
-      log(WARNING, "KNOPF: unbekannter Handler oder Nummer fehlt: " .. tostring(cmd.knopf))
+    if adr == nil or nr == nil or nr ~= math.floor(nr) then
+      log(WARNING, "KNOPF: unbekannter Handler oder ungueltige Nummer: " .. tostring(cmd.knopf))
       return false
     end
     local vorher = core.readInteger(0x01FE7D1C)
@@ -2955,8 +2955,9 @@ local function einzelbefehl(cmd)
       log(WARNING, "STARTGOLD: Zahl oder Tabelle erwartet.")
       return false
     end
-    if modeIdx == nil or modeIdx < 0 or modeIdx > 2 or balIdx == nil or balIdx < 0 or balIdx > 4 then
-      log(WARNING, "STARTGOLD: ungueltiger Modus oder Ausgleich.")
+    if modeIdx == nil or modeIdx ~= math.floor(modeIdx) or modeIdx < 0 or modeIdx > 2
+       or balIdx == nil or balIdx ~= math.floor(balIdx) or balIdx < 0 or balIdx > 4 then
+      log(WARNING, "STARTGOLD: ungueltiger ganzzahliger Modus (0..2) oder Ausgleich (0..4).")
       return false
     end
     local function validGold(v)
@@ -2967,6 +2968,12 @@ local function einzelbefehl(cmd)
       return false
     end
     if type(sg) == "table" and (sg.fair == true or sg.league == true) then
+      local lobbyMode = core.readInteger(0x01A245A4) or 0
+      if lobbyMode >= 1 and lobbyMode <= 3 and modeIdx ~= (lobbyMode - 1) then
+        log(WARNING, string.format("STARTGOLD abgelehnt: fair/league mode=%d passt nicht zur Lobby-Spielart %d.",
+          modeIdx, lobbyMode))
+        return false
+      end
       if balIdx ~= 2 or hum == nil or comp == nil or hum ~= comp then
         log(WARNING, "STARTGOLD abgelehnt: fair/league verlangt noAdvantage und gleiches human/computer Gold.")
         return false

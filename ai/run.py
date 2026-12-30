@@ -6527,7 +6527,9 @@ class Seats:
         self.press = press  # her quick hand
         self.press_said = None  # what last went wrong with it
         self.fresh, self.clock, self.glancing, self.next_glance = fresh, clock, False, {}
-        self.castle_until = None  # shared cooldown reserving castle work time even if seats drift out of phase
+        self.castle_until = (
+            None  # shared cooldown reserving castle work time even if seats drift out of phase
+        )
         self._team_of = {}  # place -> team id from latest view, for strict per-team glance cadence
         # place -> Player; None: the one that looks for her place. One stands ready from the start: for the place Daniel
         # named, else the one that looks for her place - until a match shows where SamurAI sits

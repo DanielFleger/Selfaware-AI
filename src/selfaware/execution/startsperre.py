@@ -37,31 +37,44 @@ START_KNOPF = (
 )  # S171: Startknopf der Lobby (Ghidra: case 4 "start game")
 
 
+def _is_start_nr(value):
+    """Match Lua `tonumber(cmd.nr) == 4` (e.g. 4, 4.0, '4', '04', '4.0') while rejecting bools."""
+    if value is None or isinstance(value, bool):
+        return False
+    try:
+        num = float(str(value).strip())
+    except (TypeError, ValueError):
+        return False
+    return num == float(START_KNOPF[1])
+
+
+def _item_starts(c):
+    """Return every start command carried by a single dict (a dict with both triggers returns 2)."""
+    if not isinstance(c, dict):
+        return []
+    found = []
+    if "eigenesGefecht" in c and c["eigenesGefecht"] is not None:
+        found.append(("befehl", c))
+    if c.get("knopf") == START_KNOPF[0] and _is_start_nr(c.get("nr")):
+        found.append(("menue", c))
+    return found
+
+
 def _weg(c):
     """'befehl' (eigenesGefecht), 'menue' (Startknopf der Lobby) oder None (kein Start)."""
-    if not isinstance(c, dict):
-        return None
-    if "eigenesGefecht" in c and c["eigenesGefecht"] is not None:
-        return "befehl"
-    if c.get("knopf") == START_KNOPF[0] and str(c.get("nr")) == str(START_KNOPF[1]):
-        return "menue"
-    return None
+    starts = _item_starts(c)
+    return starts[0][0] if starts else None
 
 
 def _collect_starts(packet):
     """Return every `(way, cmd_dict)` start command found in `packet` (top-level and `befehle`)."""
     if not isinstance(packet, dict):
         return []
-    found = []
-    top_way = _weg(packet)
-    if top_way:
-        found.append((top_way, packet))
+    found = _item_starts(packet)
     items = packet.get("befehle")
     if isinstance(items, (list, tuple)):
         for item in items:
-            item_way = _weg(item)
-            if item_way:
-                found.append((item_way, item))
+            found.extend(_item_starts(item))
     return found
 
 

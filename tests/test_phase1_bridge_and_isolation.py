@@ -1423,3 +1423,51 @@ def test_astra_rereview_pr2_start_false_dispatch_map_name_and_unit_2500_bound(
     queued.clear()
     mod.handleCommand(lua.eval("{ player = 2, stance = { einheiten = { 2500 }, stance = 0 } }"))
     assert queued == [] and any("STANCE" in m and "abgelehnt" in m for _, m in counts["logs"])
+
+    # Astra Final Verify P0: button nr=4.0 / "04" and combined eigenesGefecht + start button
+    for nr_val in (4.0, "04", " 4.0 "):
+        pkt, msgs = startsperre.filtern(
+            {"knopf": startsperre.START_KNOPF[0], "nr": nr_val},
+            pfad=str(permit_file),
+            instance="Hillclimb-Vanilla",
+        )
+        assert pkt is None, f"nr={nr_val!r} bypassed startsperre!"
+    combined = {
+        "eigenesGefecht": True,
+        "karte": "Map A",
+        "knopf": startsperre.START_KNOPF[0],
+        "nr": 4,
+    }
+    pkt, msgs = startsperre.filtern(combined, pfad=str(permit_file), instance="Hillclimb-Vanilla")
+    assert pkt is None and any("multiple start commands (2)" in m for m in msgs)
+    assert json.loads(permit_file.read_text(encoding="utf-8"))["remaining"] == 2
+
+    # Lua KNOPF rejects fractional nr (4.5)
+    exposed.clear()
+    mod.handleCommand(lua.eval('{ knopf = "LobbyMenu_LobbyscreenStartButtonClick", nr = 4.5 }'))
+    assert exposed == []
+
+    # Astra Final Verify P1 #2: failed aufstellen() clears _LAST_LOBBY_MAP so stale Map A cannot be reused
+    shc._LAST_LOBBY_MAP = "Map A"
+    with pytest.raises(shc.Fehler):
+        shc.aufstellen("Map B", "", fair=True)
+    assert shc._LAST_LOBBY_MAP is None
+
+    # Astra Final Verify P1 #3: Lua cmd.startGold rejects fractional mode=0.1 and mismatched lobby mode in fair mode
+    mem[0x01A245A4] = 1  # lobby mode = 1 (normal -> idx 0)
+    mem[START_GOLD_NORMAL_HUMAN] = 2000
+    mem[START_GOLD_NORMAL_AI] = 2000
+    counts["logs"].clear()
+    mod.handleCommand(
+        lua.eval("{ startGold = { mode = 0.1, balance = 2, human = 4500, computer = 4500 } }")
+    )
+    assert mem[START_GOLD_NORMAL_HUMAN] == 2000 and mem[START_GOLD_NORMAL_AI] == 2000
+    assert any("ganzzahliger Modus" in m for _, m in counts["logs"])
+
+    counts["logs"].clear()
+    mod.handleCommand(
+        lua.eval(
+            '{ startGold = { mode = "crusader", balance = "noAdvantage", human = 4500, computer = 4500, fair = true } }'
+        )
+    )
+    assert any("passt nicht zur Lobby-Spielart" in m for _, m in counts["logs"])
