@@ -50,12 +50,13 @@ def picture(**more):
 @pytest.fixture
 def play(monkeypatch):
     """Her starter with her opening behind it on the meadow, where the game lets her build 20 tiles from her door; and with
-    something to fear: an army that would cost her 3,000 gold."""
+    something to fear: an army that would cost her 3,000 gold. Around her keep alone there is no room for a ring (assassins_come)."""
     monkeypatch.setattr(ring, "REACH", {ring.SIZE: 20})
     p, said, notes, bridge, _world, _locked = stand_in.seated()
     p.roads, p.home, p.settled, p.feared, p.keep = Ground(), KEEP, True, threat(3000), {}
-    monkeypatch.setattr(p, "threat", lambda _picture: p.feared)
-    monkeypatch.setattr(p, "ring_sites", lambda _seen: [HOUSE])
+    p.no_close_ring = True
+    monkeypatch.setattr(p, "threat", lambda _picture, _small=False: p.feared)
+    monkeypatch.setattr(p, "ring_sites", lambda _seen, _small=False: [HOUSE])
     p.prices, p.buying = {W.STONE: 7, W.WOOD: 1}, {W.STONE: 14, W.WOOD: 4}
 
     class Play:
@@ -190,6 +191,113 @@ def test_after_a_restart_the_ring_is_planned_with_the_gate_her_record_names(play
     assert p.mason.ring.gate == gate and len(play.events("ring_begun")) == 1
 
 
+def assassins_come(play, number=40, **more):
+    """A picture in which so many assassins can come at her lord, and 9,000 gold is at stake with him; the ring around her keep alone
+    has room and comes first."""
+    play.player.no_close_ring = False
+    play.player.feared = threat()._replace(lord=9000.0)
+    his = {1: army.guard.aims.Unseen(number, 0, 200)}
+    lord = {"own_lord": (DOOR, army.FIGHT["health"][army.LORD]), "home_kinds": {}}
+    return dict(crew(), his_assassins=his, teams={2: 1, 1: 2}, stake=9000, **lord, **more)
+
+
+def test_against_assassins_the_ring_around_her_keep_comes_first_and_says_what_is_at_stake(play):
+    s = assassins_come(play)
+    play.look(**s)
+    p = play.player
+    assert p.mason.small
+    p.mason._thread.join()
+    play.look(TICK + mason.EVERY, **s)
+    (event,) = play.events("ring_begun")
+    assert event["small"] == 1 and event["worth"] == 9000
+    (line,) = [
+        line for line in play.lines if "legt einen kleinen Ring um Bergfried und Lord" in line
+    ]
+    assert "9000 Gold, die sie verlieren kann" in line and play.walls()
+    p.recall_ground({"ring_begun": event})
+    assert p.mason.small and p.mason.begun  # and so it is after a restart
+
+
+def test_the_small_ring_is_planned_before_anybody_can_come_and_begun_when_it_is_worth_it(play):
+    s = assassins_come(play, number=0)
+    play.player.feared = threat()  # nobody has raised an assassin yet
+    play.look(**s)
+    p = play.player
+    assert p.mason.small and p.mason.asked
+    p.mason._thread.join()
+    play.look(TICK + mason.EVERY, **s)
+    assert play.orders() == [] and p.mason.takes(ring.tile_of(min(p.mason.ring.line)), 1)
+    p.feared = threat()._replace(lord=9000.0)
+    play.look(TICK + mason.EVERY + mason.MONTH, **s)
+    assert [event["small"] for event in play.events("ring_begun")] == [1]
+
+
+def test_a_house_without_another_place_gets_the_ground_kept_for_a_small_ring_not_begun(
+    play, monkeypatch
+):
+    p, hovel = play.player, run.growth.HOVEL
+    p.no_close_ring = False
+    play.player.feared = threat()  # nothing makes it worth beginning yet
+    play.look(**crew())
+    p.mason._thread.join()
+    play.look(TICK + mason.EVERY, **crew())
+    assert p.mason.small and p.mason.ring and not p.mason.begun
+    on_it = ring.tile_of(min(p.mason.ring.line))
+    free = [on_it]
+
+    def place(_building, _around, _bad, _reach, fits, _known=None):
+        return next((spot for spot in free if fits is None or fits(spot)), None)
+
+    monkeypatch.setattr(p.hands, "place", place)
+    assert p.nearest_place(TICK, hovel)[0] == on_it
+    # with another place she keeps off it
+    beside = next(
+        (x, y)
+        for x in range(KEEP[0] + 60, KEEP[0] + 90)
+        for y in range(KEEP[1], KEEP[1] + 30)
+        if p.allowed(hovel)((x, y))
+    )
+    free.append(beside)
+    assert p.nearest_place(TICK, hovel)[0] == beside
+    # and a ring she has begun gives nothing away
+    free.remove(beside)
+    p.mason.begun = True
+    assert p.nearest_place(TICK, hovel)[0] is None
+
+
+def test_against_an_army_without_assassins_the_ring_around_her_keep_comes_first_too(play):
+    p = play.player
+    p.no_close_ring = False
+    play.look(**crew())
+    p.mason._thread.join()
+    play.look(TICK + mason.EVERY, **crew())
+    assert p.mason.small and [event["small"] for event in play.events("ring_begun")] == [1]
+
+
+def test_with_no_enemy_left_no_ring_is_planned_around_her_keep(play):
+    play.player.no_close_ring, play.player.feared = False, threat()
+    play.look(enemies=[], keeps={2: KEEP})
+    assert not play.player.mason.asked
+
+
+def test_without_room_for_the_small_ring_the_large_one_is_planned(play, monkeypatch):
+    monkeypatch.setattr(mason, "planned_close", lambda *_some: None)
+    s = assassins_come(play)
+    play.look(**s)
+    p = play.player
+    p.mason._thread.join()
+    play.look(TICK + mason.EVERY, **s)
+    assert ["Um Bergfried und Lord allein baut sie keinen Ring" in line for line in play.lines] == [
+        True
+    ]
+    p.feared = threat(3000)
+    play.look(TICK + mason.EVERY + mason.MONTH, **s)
+    assert p.mason.asked and not p.mason.small
+    p.mason._thread.join()
+    play.look(TICK + 2 * mason.EVERY + mason.MONTH, **s)
+    assert [event["small"] for event in play.events("ring_begun")] == [0]
+
+
 # --- what is ordered ---
 
 
@@ -232,7 +340,9 @@ def test_a_plan_is_begun_although_her_town_has_grown_meanwhile(play, monkeypatch
     play.look()
     p = play.player
     p.mason._thread.join()
-    monkeypatch.setattr(p, "ring_sites", lambda _seen: [HOUSE, (*land.spot(14, 14), 4)])
+    monkeypatch.setattr(
+        p, "ring_sites", lambda _seen, _small=False: [HOUSE, (*land.spot(14, 14), 4)]
+    )
     play.look(TICK + mason.EVERY, **crew())
     assert play.orders() and len(play.events("ring_begun")) == 1
 
@@ -244,7 +354,9 @@ def test_a_plan_she_could_not_begin_at_once_is_made_anew_when_her_town_has_outgr
     p = play.player
     first = p.mason.ring
     assert play.orders() == [] and first
-    monkeypatch.setattr(p, "ring_sites", lambda _seen: [HOUSE, (*land.spot(14, 14), 4)])
+    monkeypatch.setattr(
+        p, "ring_sites", lambda _seen, _small=False: [HOUSE, (*land.spot(14, 14), 4)]
+    )
     monkeypatch.setitem(p.__dict__, "ring_tick", None)
     play.look(TICK + mason.EVERY, **crew())
     assert play.orders() == [] and p.mason.planning() or p.mason._found is not first
@@ -561,6 +673,23 @@ def test_what_her_castle_has_to_fear_is_the_price_of_the_men_she_lacks(monkeypat
         1.5,
         0.0,
         0.0,
+        0.0,
     )
+    # the ring around her keep alone keeps off who comes for her lord, assassins and armies - he falls only once -, but nobody
+    # from her houses; and of the gold for men only what she has can lie ready
+    told = []
+    monkeypatch.setattr(army.guard, "at_risk", lambda _picture: 700.0)
+    monkeypatch.setattr(
+        army,
+        "spared_by_ring",
+        lambda s, wall, moat: told.append((s["coming"], wall, moat)) or 500.0,
+    )
+    guard = 2 * price[army.ARAB_SWORDSMAN]
+    rich = dict(seen, stake=1000, means={"income": 1.5, "idle": 0, "gold": 9999})
+    chest = 3 * price[army.ARAB_SWORDSMAN]
+    assert p.threat(rich, True) == (chest, guard, 4000.0, 1.5, 0.0, 0.0, 850.0)
+    assert told == [({75: 1}, mason.HOLDS["wall"], mason.HOLDS["moat"])]
+    rich["means"]["gold"] = 30
+    assert p.threat(rich, True).walkers == 30
     both = dict(seen, enemies=[1, 4], keeps={**seen["keeps"], 4: (1, 1)})
     assert p.threat(both).lasts == pytest.approx(4000 + 2000)

@@ -53,6 +53,17 @@ def test_a_guard_must_not_cost_more_than_he_keeps_for_her():
     assert guard.wanted(picture({3: 12}, stake=12 * guard.COSTS - 1)) is None
 
 
+def test_what_is_at_risk_is_her_all_as_often_as_enough_of_them_come():
+    # with eight archers he falls to six: of ten who can come that is so for six, seven, eight, nine and ten of them
+    assert guard.at_risk(picture({3: 10}, stake=1000)) == 500
+    assert guard.at_risk(picture({3: 5}, stake=1000)) == 0, "five are too few"
+    beside = picture({3: 10}, stake=1000)
+    beside["home_kinds"] = {**beside["home_kinds"], guard.SWORDSMAN: 8}
+    assert guard.at_risk(beside) == 0, "eight swordsmen beside him are enough against ten"
+    assert guard.at_risk(picture({}, stake=1000)) == 0
+    assert guard.at_risk(picture({3: 10}, stake=1000) | {"own_lord": None}) == 0
+
+
 def test_without_anybody_who_sends_assassins_or_without_her_lord_nobody_is_wanted():
     assert guard.wanted(picture({4: 0})) is None
     assert guard.wanted(picture({4: 30}) | {"own_lord": None}) is None

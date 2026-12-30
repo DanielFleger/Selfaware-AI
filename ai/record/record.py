@@ -151,7 +151,7 @@ EVENTS = (
     # her fighters meanwhile - the game runs on while she is at work on a castle
     "ring_begun",  # the ring around her castle (ai/brain/mason.py): she orders the first of it. "gate": its tile, the direction it
     # leads out, 1 when it has a bridge; "line" tiles of wall and "moat" tiles to dig. "worth": what it saves her, "gold": what of
-    # that is left when it is paid, by her reckoning
+    # that is left when it is paid, by her reckoning; "small": 1 for the ring around her keep alone
     "ring_closed",  # nobody gets in any more: it holds an army up for "ticks", and "climbs" is 1 while assassins still get over it
     "ring_open",  # somebody gets in again
     "ring_impossible",  # there is no room for one, or no way for her people out of it
@@ -306,7 +306,7 @@ WORDS = frozenset(
     wheat bread fruit ale flour bows spears crossbows months_left short before
     stockpile granary quarter fields lost goals ticks sent lit spread fall believed gather razed blocks armoury
     huts seconds questions waited fighters parts lists books ground recruits workshops defences market
-    aim choices chance luck health gate line moat climbs lane runs now later wave hunt elsewhere comes men does""".split()
+    aim choices chance luck health gate line moat climbs lane runs now later wave hunt elsewhere comes men does small""".split()
 )
 TEXTS = frozenset(
     """kind language match time_utc written_by commit instance folder name version map wanted answer result
@@ -314,7 +314,7 @@ TEXTS = frozenset(
 )  # the only fields that may hold text; every other field holds numbers, lists or further fields
 FIELDS = {  # what a line of each kind may carry beside its kind
     "header": "format language match time_utc written_by commit game map seed seat tick places".split(),
-    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall believed gather razed blocks armoury huts places seconds questions waited fighters parts aim chance choices luck health gate line moat climbs times lane now later wave hunt elsewhere comes men does".split(),
+    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall believed gather razed blocks armoury huts places seconds questions waited fighters parts aim chance choices luck health gate line moat climbs times lane now later wave hunt elsewhere comes men does small".split(),
     "decision": "tick wanted purpose because around place answer".split(),
     "outcome": "tick order_tick wanted place unit_type number ware result".split(),
     "order": "tick verb mode purpose units around to target building unit_type number level ware because answer aim runs".split(),

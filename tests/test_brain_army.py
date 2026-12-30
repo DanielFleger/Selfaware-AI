@@ -2173,6 +2173,36 @@ def test_the_gold_for_her_defence_is_what_the_swordsmen_against_the_stronger_of_
     assert army.watch_chest(dict(sent, coming={SWORDSMAN: takes})) == 0
 
 
+def besieged(his, gold=0, income=0.0, **more):
+    s = castle(gold=0, archers=army.GUARD_SIZE, melee=0)
+    s.update(home_kinds={ARCHER: army.GUARD_SIZE}, stake=1000, defence_kinds={NEAREST: his})
+    return dict(s, means={"gold": gold, "income": income}, **more)
+
+
+def test_a_ring_spares_her_lord_the_army_she_has_no_men_against_as_far_as_it_gives_her_time():
+    price, his = army.PRICE[SWORDSMAN], {SWORDSMAN: 30}
+    takes = army.battle.needed(his, SWORDSMAN, army.FIGHT, beside={ARCHER: army.GUARD_SIZE})
+    assert takes > 6
+    assert army.spared_by_ring(besieged(his), 100, 10) == 0, "without income time is worth nothing"
+    # a man for every ten ticks: ten stand there more when it has got through the wall and one more behind the moat
+    some = besieged(his, income=price / 10)
+    assert army.spared_by_ring(some, 20, 10) == pytest.approx(1000 * 3 / takes)
+    assert army.spared_by_ring(some, 10 * takes, 0) == pytest.approx(1000), "all of it"
+    assert army.spared_by_ring(besieged(his, gold=takes * price, income=9.0), 100, 10) == 0
+    assert army.spared_by_ring(besieged({}), 100, 10) == 0
+    with_men = dict(some, coming={SWORDSMAN: takes})
+    assert army.spared_by_ring(with_men, 20, 10) == 0
+
+
+def test_a_ring_holds_up_no_archer_and_its_wall_no_army_with_a_siege_engine():
+    price, long = army.PRICE[SWORDSMAN], 10**6
+    archers = besieged({ARCHER: 60}, income=price / 10)
+    assert army.battle.needed({ARCHER: 60}, SWORDSMAN, army.FIGHT, beside=archers["home_kinds"])
+    assert army.spared_by_ring(archers, long, long) == 0, "they shoot over it"
+    with_ram = besieged({SWORDSMAN: 30, 59: 1}, income=price / 10)
+    assert army.spared_by_ring(with_ram, long, 0) == 0 < army.spared_by_ring(with_ram, 0, long)
+
+
 # --- who comes at her: by the course of a band, from her watch (25.12.2026) ---
 
 

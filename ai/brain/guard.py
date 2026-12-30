@@ -79,6 +79,24 @@ def who_can_come(s, enemy):
     return sorted(e for e, he in unseen.items() if he.all > 0 and teams[e] == teams[enemy])
 
 
+def shooters_at_home(s):
+    """The kinds of her shooters at home, one for each."""
+    shoot = [kind for kind in s["home_kinds"] if kind in cover.REACH]
+    return tuple(sorted(kind for kind in shoot for _ in range(s["home_kinds"][kind])))
+
+
+def at_risk(s):
+    """The gold assassins put at risk at her lord as he stands there now: all she has (`s["stake"]`), as often as so many come that he
+    falls. Any number from one to all who can come is as likely as the other, as in wanted()."""
+    lord, (_enemy, number) = s.get("own_lord"), can_come(s)
+    if lord is None or not number:
+        return 0.0
+    needed = takes(s["home_kinds"].get(SWORDSMAN, 0), shooters_at_home(s), max(1, lord[1]))
+    if needed is None:
+        return 0.0
+    return s.get("stake", 0) * max(0, number + 1 - needed) / number
+
+
 def wanted(s):
     """(the enemy they are for, how many assassins can come, how many swordsmen beside her lord make that too few) - or None when
     he needs none. `s["own_lord"]`: the tile her lord stands on and his health; `s["home_kinds"]`: her shooters. `s["stake"]`: the
@@ -87,9 +105,7 @@ def wanted(s):
     lord, (enemy, number) = s.get("own_lord"), can_come(s)
     if lord is None or not number or s.get("stake", math.inf) < number * COSTS:
         return None
-    shoot = [kind for kind in s["home_kinds"] if kind in cover.REACH]
-    shooters = tuple(sorted(kind for kind in shoot for _ in range(s["home_kinds"][kind])))
-    health = max(1, lord[1])
+    shooters, health = shooters_at_home(s), max(1, lord[1])
 
     def enough(men):
         needed = takes(men, shooters, health)

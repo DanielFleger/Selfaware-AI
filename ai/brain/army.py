@@ -99,6 +99,7 @@ escort = _beside("escort")
 guard = _beside("guard")
 lookout = _beside("lookout")
 raid = _beside("raid")
+situation = _beside("situation")
 strike = _beside("strike")
 watch = _beside("watch")
 weave = _beside("weave")
@@ -464,20 +465,53 @@ def watch_need(s):
     their way to her post - and less the assassins of all her places who are out against that enemy ("out": enemy ->
     how many): the gold that lay ready for swordsmen has become these men, and they fight his. Of several enemies the
     one she is most men short against."""
+    worst = (-math.inf, None, 0)
+    for place, his, have in armies(s):
+        takes = battle.needed(his, ARAB_SWORDSMAN, FIGHT, beside=s.get("home_kinds"))
+        worst = max(worst, (takes - have, place, sum(his.values())), key=lambda found: found[0])
+    return max(0, worst[0]), worst[1], worst[2]
+
+
+def armies(s):
+    """The two armies of each enemy she reckons with (watch_need): [(place, {kind: number}, how many of her swordsmen are there
+    against it already)]."""
     at_castle, afield = s.get("defence_kinds") or {}, s.get("field_kinds") or {}
     shown, out = s.get("field_most") or {}, s.get("out") or {}
     have = at_home(s) + s.get("coming", {}).get(ARAB_SWORDSMAN, 0)
-    worst = (-math.inf, None, 0)
+    found = []
     for place in s["enemies"]:
         now = dict(at_castle.get(place, {}))
         for kind, number in afield.get(place, {}).items():
             now[kind] = now.get(kind, 0) + number
-        for his in (now, shown.get(place)):
-            if his:
-                takes = battle.needed(his, ARAB_SWORDSMAN, FIGHT, beside=s.get("home_kinds"))
-                short = takes - have - out.get(place, 0)
-                worst = max(worst, (short, place, sum(his.values())), key=lambda found: found[0])
-    return max(0, worst[0]), worst[1], worst[2]
+        both = (now, shown.get(place))
+        found += [(place, his, have + out.get(place, 0)) for his in both if his]
+    return found
+
+
+def spared_by_ring(s, wall, moat):
+    """The gold a closed ring around her lord keeps an army from: all she has (`s["stake"]`), as often as that army brings her lord
+    down without the ring and not with it. `wall` and `moat`: for how many ticks they hold up who has to walk in (mason.HOLDS).
+    What is held up gives her time: her income (`s["means"]`) pays for more swordsmen meanwhile. Who shoots over it is there at
+    once - shooters, engines that throw -, and with a siege engine among them the wall counts for nothing: how long it stands
+    against one nobody has measured. How large a part of an army comes she does not know: any is as likely as the other
+    (guard.at_risk does the same with assassins), so what counts is for how many of the men it takes she has nobody.
+    Not counted: that her shooters shoot at who stands before the wall."""
+    means, worst = s.get("means") or {}, 0.0
+
+    def nobody_for(his, have, ticks):
+        gold = means.get("gold", 0) + means.get("income", 0) * ticks
+        takes = battle.needed(his, ARAB_SWORDSMAN, FIGHT, beside=s.get("home_kinds"))
+        return takes, max(0, takes - have - int(max(0, gold) / PRICE[ARAB_SWORDSMAN]))
+
+    for _place, his, have in armies(s):
+        takes, open_now = nobody_for(his, have, 0)
+        if not open_now:
+            continue
+        engines = {kind for kind in his if kind in situation.ENGINES}
+        far = {k: n for k, n in his.items() if k in FIGHT["reach"] or situation.ENGINES.get(k)}
+        held = nobody_for(his, have, moat if engines else wall + moat)[1]
+        worst = max(worst, (open_now - max(held, nobody_for(far, have, 0)[1])) / takes)
+    return s.get("stake", 0) * worst
 
 
 def watch_chest(s):

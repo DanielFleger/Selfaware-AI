@@ -534,6 +534,73 @@ def test_before_anything_is_ordered_a_ring_is_planned_anew_when_her_town_has_out
     assert not him.outgrown([inside, outside])
 
 
+def test_what_is_at_stake_with_her_lord_counts_for_as_long_as_the_ring_is_closed():
+    risk = mason.Threat(0, 0, mason.PAYS_BACK, EARNS, lord=1000.0)
+    assert mason.saves(risk) == 1000 and mason.saves(risk, climbers=False) == 0
+    assert mason.saves(risk, after=mason.PAYS_BACK / 4) == 750
+    assert mason.saves(risk, after=mason.PAYS_BACK) == 0
+    soon = risk._replace(
+        lasts=2000
+    )  # the last enemy falls by then: what closes after that is for nothing
+    assert mason.saves(soon, after=1000) == 500 and mason.saves(soon, after=3000) == 0
+    assert mason.saves(risk._replace(lasts=0)) == 0
+
+
+def small_ring(monkeypatch, house):
+    him = mason.Mason()
+    m, _marks = land.board(land.meadow())
+    monkeypatch.setattr(ring, "REACH", {ring.SIZE: 20})
+    him.plan(m, DOOR, [house], land.HER, {land.HER}, [land.spot(30, 58)], (), (), True)
+    him._thread.join()
+    assert him.ready(), him.trouble
+    return m, him
+
+
+def test_the_small_ring_goes_around_her_keep_and_not_across_a_house(monkeypatch):
+    far = (*land.spot(46, 30), 4)
+    _m, him = small_ring(monkeypatch, far)
+    alone = him.ring
+    assert ring.square(far[:2], far[2]).isdisjoint(
+        alone.within | alone.taken
+    )  # a house far off stays outside
+    x, y = ring.tile_of(min(c for c in alone.line if ring.tile_of(c)[0] > DOOR[0]))
+    _m, him = small_ring(monkeypatch, (x, y, 4))  # one where the wall would stand comes inside
+    assert mason.crossed(him.ring, [(x, y, 4)]) == []
+    assert ring.square((x, y), 4) <= him.ring.within
+    assert not him.ring.leaks(him.ring.done) and not him.ring.climbs(him.ring.done)
+
+
+def test_the_small_ring_is_wall_and_moat_in_one_and_due_when_enough_is_at_stake(monkeypatch):
+    m, him = small_ring(monkeypatch, (*land.spot(46, 30), 4))
+    work = due(him, m, fears()._replace(lord=9000.0), more=20)
+    parts = him.missing(m)
+    assert {p for name in ("gate", "low", "second") for p in parts[name]} <= set(work.lay)
+    assert work.men > CREW and work.gain > 0
+    assert due(him, m, fears()._replace(lord=100.0)) == mason.Work(
+        [], {STONE: 0, WOOD: 0}, {STONE: 0, WOOD: 0}, 0, 0.0
+    )
+
+
+def test_the_small_ring_is_due_against_an_army_without_a_single_assassin(monkeypatch):
+    m, him = small_ring(monkeypatch, (*land.spot(46, 30), 4))
+    army = fears()._replace(climbers=0, lord=0.0)
+    saved = due(him, m, army._replace(walkers=10**5, income=1000.0), more=20)
+    assert saved.gain > 0 and saved.men and saved.lay, "the gold that lies ready against it"
+    assert due(him, m, army._replace(walkers=10**5, income=0.0), more=20).gain == 0
+    assert due(him, m, army._replace(walkers=0, lord=9000.0), more=20).gain > 0
+
+
+def test_a_small_ring_not_begun_is_planned_anew_when_a_house_has_come_to_stand_on_its_line(
+    monkeypatch,
+):
+    _m, him = small_ring(monkeypatch, (*land.spot(46, 30), 4))
+    on_it = (*ring.tile_of(min(him.ring.line)), 4)
+    assert him.takes(on_it[:2], 4)  # nothing of it stands yet, and nobody is to build there
+    assert him.outgrown([on_it]) and not him.outgrown([(*land.spot(46, 30), 4)])
+    him.begun = True
+    assert not him.outgrown([on_it])
+
+
 def test_the_ground_of_a_ring_she_has_begun_is_kept_free():
     _m, him = planned()
     on_it = ring.tile_of(min(him.ring.taken))
