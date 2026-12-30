@@ -542,6 +542,7 @@ def solve_fear_upper_envelope(
             "flow_delta_monthly": round(flow_delta_mo, 4),
             "target_balance": target_b,
             "net_transitions": net_trans,
+            "actions_needed": net_trans,
             "removals": removals,
             "additions": additions,
             "C_f": c_f,
@@ -553,10 +554,41 @@ def solve_fear_upper_envelope(
 
     pool = [entry for entry in levels.values() if entry["reachable"]]
     if not pool:
-        pool = list(levels.values())
+        # Fail-closed safe fallback: NEVER return an unreachable optimum when no level is
+        # reachable! Stay at `current_level` with `reachable=False` and `actions_needed=0`.
+        for entry in levels.values():
+            entry["on_upper_envelope"] = False
+            entry["b_interval"] = None
+        fallback = dict(levels[cur_lvl])
+        fallback["reachable"] = False
+        fallback["target_balance"] = cur_b
+        fallback["net_transitions"] = 0
+        fallback["actions_needed"] = 0
+        fallback["removals"] = 0
+        fallback["additions"] = 0
+        fallback["on_upper_envelope"] = False
+        fallback["b_interval"] = None
+        return {
+            "optimal_level": cur_lvl,
+            "reachable": False,
+            "actions_needed": 0,
+            "current_level": cur_lvl,
+            "current_balance": cur_b,
+            "effective_combat_opportunity_gold": eff_b,
+            "rejected_combat_opportunity_gold": rejected_combat,
+            "optimal_entry": fallback,
+            "levels": levels,
+            "upper_envelope": (),
+            "two_endpoint_breakpoint_B": None,
+            "pure_eco_m5_vs_0_flow": None,
+            "pure_eco_m5_vs_all_flow": None,
+        }
 
     # 4. Exact pairwise upper-envelope intervals over B >= 0 (no monotonicity assumed)
     envelope: list[dict] = []
+    for entry in levels.values():
+        entry["on_upper_envelope"] = False
+        entry["b_interval"] = None
     for entry in pool:
         f = entry["level"]
         m_f, e_f = entry["m_f"], entry["E_f"]
@@ -646,6 +678,8 @@ def solve_fear_upper_envelope(
 
     return {
         "optimal_level": best["level"],
+        "reachable": True,
+        "actions_needed": best["net_transitions"],
         "current_level": cur_lvl,
         "current_balance": cur_b,
         "effective_combat_opportunity_gold": eff_b,

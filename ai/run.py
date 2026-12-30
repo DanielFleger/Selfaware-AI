@@ -92,6 +92,30 @@ from selfaware.game.ucp.shared_file import (  # noqa: E402 - after the path to i
     open_shared,
 )
 
+_FAIRNESS_HIDDEN_TRAP_IDS = frozenset((67, 68))
+_FAIRNESS_PRIVATE_PLAYER_KEYS = frozenset(
+    (
+        "gold",
+        "goods",
+        "tax",
+        "tax_level",
+        "rations",
+        "fear",
+        "fear_level",
+        "popularity",
+        "pop_ale",
+        "pop_religion",
+        "pop_fear",
+        "pop_tax",
+        "pop_food",
+        "pop_crowding",
+        "pop_fair",
+        "peasant_clock",
+        "at_fire",
+        "weeks_without_food",
+    )
+)
+
 
 def building_names(say, page=None):
     """The game's German building names by type, from the lexicon (ai/eye/eye_page.py). {} when the game's German
@@ -745,9 +769,10 @@ class Player:
         self.yield_memory_path = yield_memory_path
         self.yield_mem = (
             yield_memory.YieldMemory.load(yield_memory_path)
-            if yield_memory_path
+            if yield_memory_path and os.path.exists(yield_memory_path)
             else yield_memory.YieldMemory()
         )
+        self._yield_mem_base = self._snapshot_yield_mem(self.yield_mem)
         # what she is told a worker of each chain brings before she has a month end of her own: ware -> gold
         self.told_worth = dict(known or {})
         self.engine_config = engine_config
@@ -769,8 +794,11 @@ class Player:
             except Exception:
                 self.fairness_gate = None
             self.wits_cadence_scale = {
-                "novice": 2.0,
+                "casual": 1.5,
                 "standard": 1.0,
+                "tactician": 0.75,
+                "nemesis": 0.5,
+                "novice": 2.0,
                 "veteran": 0.75,
                 "grandmaster": 0.5,
             }.get(self.wits_tier, 1.0)
@@ -1190,13 +1218,65 @@ class Player:
             self.press.weave(self.slot, {})
             self.press.enlist(self.slot, None)
 
+    @staticmethod
+    def _snapshot_yield_mem(mem):
+        """Capture per-cell sufficient statistics snapshot for delta-based concurrent merge."""
+        return {
+            key: (
+                float(cell.weight_sum),
+                float(cell.weighted_yield_sum),
+                int(cell.clean_months),
+                int(cell.rejected_months),
+            )
+            for key, cell in mem._cells.items()
+        }
+
+    def _save_yield_memory_merged(self):
+        """Reload concurrent `yield_memory.json` entries from disk, merge only this seat's
+        newly observed sufficient statistics, and persist atomically via temp file + `os.replace()`."""
+        if self.frozen or not self.yield_memory_path or self.yield_mem.cell_count() == 0:
+            return
+        deltas = {}
+        for key, cell in self.yield_mem._cells.items():
+            base_w, base_wy, base_clean, base_rej = self._yield_mem_base.get(key, (0.0, 0.0, 0, 0))
+            dw = float(cell.weight_sum) - base_w
+            dwy = float(cell.weighted_yield_sum) - base_wy
+            dclean = int(cell.clean_months) - base_clean
+            drej = int(cell.rejected_months) - base_rej
+            if dw != 0.0 or dwy != 0.0 or dclean != 0 or drej != 0:
+                deltas[key] = (dw, dwy, dclean, drej)
+        with _YIELD_MEM_LOCK:
+            file_exists = os.path.exists(self.yield_memory_path)
+            if not deltas and file_exists:
+                return
+            merged = yield_memory.YieldMemory.load(self.yield_memory_path, k0=self.yield_mem.k0)
+            if merged.cell_count() == 0:
+                merged.bucket_width = self.yield_mem.bucket_width
+            if deltas:
+                for key, (dw, dwy, dclean, drej) in deltas.items():
+                    target = merged._cells.setdefault(key, yield_memory.YieldCell())
+                    target.weight_sum = max(0.0, target.weight_sum + dw)
+                    target.weighted_yield_sum = max(0.0, target.weighted_yield_sum + dwy)
+                    target.clean_months = max(0, target.clean_months + dclean)
+                    target.rejected_months = max(0, target.rejected_months + drej)
+            else:
+                for key, cell in self.yield_mem._cells.items():
+                    target = merged._cells.setdefault(key, yield_memory.YieldCell())
+                    target.weight_sum = float(cell.weight_sum)
+                    target.weighted_yield_sum = float(cell.weighted_yield_sum)
+                    target.clean_months = int(cell.clean_months)
+                    target.rejected_months = int(cell.rejected_months)
+            merged.save(self.yield_memory_path)
+            self.yield_mem = merged
+            self._yield_mem_base = self._snapshot_yield_mem(merged)
+
     def closing(self, reason="game_closed"):
         """The game or starter has ended: write the closing line of the match record and close snapshots."""
         if self.last is not None:
             self.note("event", self.last["tick"], name=reason)
-        if self.yield_memory_path and self.yield_mem.cell_count() > 0:
+        if not self.frozen and self.yield_memory_path and self.yield_mem.cell_count() > 0:
             try:
-                self.yield_mem.save(self.yield_memory_path)
+                self._save_yield_memory_merged()
             except OSError:
                 pass
         if self.journal is not None:
@@ -1220,42 +1300,40 @@ class Player:
         own_slot = self.slot if self.slot is not None else self.fixed_slot
         if own_slot is None:
             return view
-        friendly_slots = {own_slot, *(getattr(self, "_allies", ()) or ())}
+        raw_players = view.get("players")
+        view_allies = None
+        if isinstance(raw_players, list):
+            by_slot = {p["slot"]: p for p in raw_players if isinstance(p, dict) and "slot" in p}
+            her = by_slot.get(own_slot)
+            if her is not None and "team" in her:
+                her_team = her.get("team")
+                view_allies = tuple(
+                    p["slot"]
+                    for p in by_slot.values()
+                    if p["slot"] != own_slot
+                    and her_team is not None
+                    and her_team > 0
+                    and p.get("team") == her_team
+                )
+        friendly_slots = {
+            own_slot,
+            *(view_allies if view_allies is not None else (getattr(self, "_allies", ()) or ())),
+        }
         filtered = dict(view)
         raw_buildings = view.get("buildings")
         if isinstance(raw_buildings, dict):
-            hidden_ids = {67, 68}
+            hidden_ids = _FAIRNESS_HIDDEN_TRAP_IDS
             clean_b = {}
             for key, count in raw_buildings.items():
                 parts = str(key).split(":")
                 if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
-                    owner_slot, btype = int(parts[0]), int(parts[1])
-                    if owner_slot not in friendly_slots and btype in hidden_ids:
+                    btype = int(parts[1])
+                    if btype in hidden_ids and int(parts[0]) not in friendly_slots:
                         continue
                 clean_b[key] = count
             filtered["buildings"] = clean_b
-        raw_players = view.get("players")
         if isinstance(raw_players, list):
-            private_keys = {
-                "gold",
-                "goods",
-                "tax",
-                "tax_level",
-                "rations",
-                "fear",
-                "fear_level",
-                "popularity",
-                "pop_ale",
-                "pop_religion",
-                "pop_fear",
-                "pop_tax",
-                "pop_food",
-                "pop_crowding",
-                "pop_fair",
-                "peasant_clock",
-                "at_fire",
-                "weeks_without_food",
-            }
+            private_keys = _FAIRNESS_PRIVATE_PLAYER_KEYS
             clean_p = []
             for p in raw_players:
                 if isinstance(p, dict) and p.get("slot") != own_slot:
@@ -1278,9 +1356,9 @@ class Player:
         if own_slot is None:
             return buildings
         friendly_slots = {own_slot, *(getattr(self, "_allies", ()) or ())}
-        hidden_ids = {67, 68}
+        hidden_ids = _FAIRNESS_HIDDEN_TRAP_IDS
         if isinstance(buildings, dict) and "columns" in buildings and "rows" in buildings:
-            columns = list(buildings["columns"])
+            columns = buildings["columns"]
             owner_idx = (
                 columns.index("owner")
                 if "owner" in columns
@@ -1293,22 +1371,30 @@ class Player:
             )
             if owner_idx is None or type_idx is None:
                 return buildings
+            orig_rows = buildings["rows"]
+            # Fast-path: short-circuit on type_idx first (99%+ rows are non-traps); zero dict/column
+            # allocation when no enemy traps are present in the snapshot.
             rows = [
                 row
-                for row in buildings["rows"]
-                if not (row[owner_idx] not in friendly_slots and row[type_idx] in hidden_ids)
+                for row in orig_rows
+                if not (row[type_idx] in hidden_ids and row[owner_idx] not in friendly_slots)
             ]
-            return {"columns": columns, "rows": rows}
+            if len(rows) == len(orig_rows):
+                return buildings
+            return {"columns": list(columns), "rows": rows}
         if isinstance(buildings, list):
-            return [
+            filtered = [
                 b
                 for b in buildings
                 if not (
                     isinstance(b, dict)
-                    and b.get("owner") not in friendly_slots
                     and b.get("type") in hidden_ids
+                    and b.get("owner") not in friendly_slots
                 )
             ]
+            if len(filtered) == len(buildings):
+                return buildings
+            return filtered
         return buildings
 
     def enforce_fairness_seen(self, seen):
@@ -1367,11 +1453,15 @@ class Player:
             return None
         players = {p["slot"]: p for p in view.get("players") or ()}
         her = players.get(self.slot)
+        her_team = her.get("team") if her is not None else None
         self._allies = (
             tuple(
                 p["slot"]
                 for p in players.values()
-                if p["slot"] != self.slot and p.get("team") == her.get("team")
+                if p["slot"] != self.slot
+                and her_team is not None
+                and her_team > 0
+                and p.get("team") == her_team
             )
             if her is not None
             else ()
@@ -3379,16 +3469,17 @@ class Player:
                     pieces += more
                 gold = works.worth(1, income, crew, wood * wood_price + iron_used * iron_price)
                 self.sums.setdefault(ware, []).append(gold)
-                self.yield_mem.observe(
-                    self.rules,
-                    ware,
-                    self._estimate_chain_distance(ware),
-                    gold,
-                    workers=crew,
-                    fear_level=int(picture.get("fear_level", 0) or 0),
-                    raided=raided_month,
-                    storage_blocked=bool(self.no_room),
-                )
+                if not self.frozen:
+                    self.yield_mem.observe(
+                        self.rules,
+                        ware,
+                        self._estimate_chain_distance(ware),
+                        gold,
+                        workers=crew,
+                        fear_level=int(picture.get("fear_level", 0) or 0),
+                        raided=raided_month,
+                        storage_blocked=bool(self.no_room),
+                    )
                 name = active_names[ware]
                 worth[name], people[name], made[name] = round(gold, 1), crew, pieces
         if worth:
@@ -8287,7 +8378,7 @@ class Seats:
                     for bucket in (team_front_map, self.fronts)
                     for other, front in bucket.items()
                     if other == place
-                    or (my_team is not None and self._team_of.get(other) == my_team)
+                    or (my_team is not None and my_team > 0 and self._team_of.get(other) == my_team)
                 )
                 factor = IN_A_STORM if storms else 1
                 if factor < share:
@@ -8431,7 +8522,9 @@ def allies(view):
         p["slot"]: p["team"] for p in view.get("players") or [] if "team" in p and p["slot"] in held
     }
     return {
-        place: sorted(p for p in teams if p != place and teams[p] == team)
+        place: sorted(
+            p for p in teams if p != place and team is not None and team > 0 and teams[p] == team
+        )
         for place, team in teams.items()
     }
 
@@ -8564,6 +8657,7 @@ def refresh_eye(bridge):
 # one at a time: a question to the game, whichever of her two threads asks it, and a line for Daniel - while a question is on its way what
 # the command channel prints goes into its log (main, send)
 SAYING = threading.Lock()
+_YIELD_MEM_LOCK = threading.Lock()
 
 
 def say(text):
@@ -8972,7 +9066,7 @@ def main(argv):
                 frozen=frozen,
                 profile=profile_path if place in seat_profiles else None,
                 probe_rules=True,
-                yield_memory_path=None if frozen else os.path.join(MATCHES, "yield_memory.json"),
+                yield_memory_path=os.path.join(match_dir, "yield_memory.json"),
                 engine_config=engine_config,
             )
 

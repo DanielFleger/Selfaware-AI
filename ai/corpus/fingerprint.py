@@ -89,7 +89,13 @@ def balance_fingerprint(rules: LiveRuleset) -> str:
             (int(att), sorted((int(d), int(v)) for d, v in row.items()))
             for att, row in rules.unit_melee_vs.items()
         ),
-        "flags": [rules.global_skirmish_bonus, rules.iron_double_pickup, rules.leather_per_cow],
+        "flags": [
+            rules.global_skirmish_bonus,
+            rules.iron_double_pickup,
+            rules.leather_per_cow,
+            bool(rules.siege_half_ammo),
+        ],
+        "siege_half_ammo": bool(rules.siege_half_ammo),
     }
     raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()[:16]

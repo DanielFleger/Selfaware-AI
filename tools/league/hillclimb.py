@@ -70,6 +70,7 @@ from tools.league.ratings import (
     compute_balanced_slice_fitness,
     filter_complete_parent_blocks,
     fit_mode_separated_mle_cis,
+    is_live_provenance,
     paired_difference_bootstrap_ci,
 )
 from tools.league.report import (
@@ -654,6 +655,7 @@ def evaluate_stage2_promotion(
        diversity floor is satisfied across ALL champion pairs (ZERO pairs below
        `inter_jsd_hard = 0.14`).
     """
+    raw_holdout: list[MatchOutcome] = []
     seen_match_ids: set[str] = set()
     unique_holdout: list[MatchOutcome] = []
     non_holdout_excluded = 0
@@ -662,11 +664,28 @@ def evaluate_stage2_promotion(
         if o.split != "holdout":
             non_holdout_excluded += 1
             continue
+        raw_holdout.append(o)
         if o.match_id in seen_match_ids:
             duplicate_match_ids_excluded += 1
             continue
         seen_match_ids.add(o.match_id)
         unique_holdout.append(o)
+
+    # When `simulated=False`, NEVER allow simulated/synthetic/non-live outcomes to pass as LIVE!
+    simulated_outcomes_rejected = 0
+    non_live_outcomes_rejected = 0
+    provenance_ok = True
+    if not simulated:
+        for o in raw_holdout:
+            if o.is_simulated_or_synthetic:
+                simulated_outcomes_rejected += 1
+            elif not is_live_provenance(o):
+                non_live_outcomes_rejected += 1
+        provenance_ok = (
+            len(raw_holdout) > 0
+            and simulated_outcomes_rejected == 0
+            and non_live_outcomes_rejected == 0
+        )
 
     valid_matches = sum(
         1
@@ -709,6 +728,11 @@ def evaluate_stage2_promotion(
     diversity_ok = len(names) >= 2 and len(jsd_violations) == 0
 
     rejection_reasons: list[str] = []
+    if not provenance_ok:
+        rejection_reasons.append(
+            f"live_provenance_required (simulated={simulated_outcomes_rejected}, "
+            f"non_live={non_live_outcomes_rejected}, total_holdout={len(raw_holdout)})"
+        )
     if not matches_ok:
         rejection_reasons.append(f"valid_holdout_matches={valid_matches} < {min_matches}")
     if not floor_ok:
@@ -724,10 +748,15 @@ def evaluate_stage2_promotion(
     if not diversity_ok:
         rejection_reasons.append(f"inter_jsd_hard_violations={jsd_violations}")
 
-    promoted = matches_ok and floor_ok and incumbent_ok and diversity_ok
+    promoted = provenance_ok and matches_ok and floor_ok and incumbent_ok and diversity_ok
     return {
         "mode": SIMULATED_MODE_LABEL if simulated else "LIVE",
         "simulated": bool(simulated),
+        "simulated_smoke_passed": bool(promoted) if simulated else False,
+        "competitive_promoted": False,
+        "provenance_ok": provenance_ok,
+        "simulated_outcomes_rejected": simulated_outcomes_rejected,
+        "non_live_outcomes_rejected": non_live_outcomes_rejected,
         "lead_champion": candidate_id,
         "incumbent_id": incumbent_id,
         "holdout_matches_for_lead": valid_matches,
@@ -759,7 +788,7 @@ def evaluate_competitive_promotion(
     holdout_outcomes: Sequence[MatchOutcome],
     champion_fingerprints: Mapping[str, StrategyFingerprint],
     min_parent_blocks: int = 40,
-    min_blocks_per_cell: int = 1,
+    min_blocks_per_cell: int = 2,
     required_cells: Sequence[tuple[str, int, str]] | None = None,
     min_balance_floor: float = DEFAULT_MIN_BALANCE_FLOOR,
     max_mode_regression: float = -0.03,
@@ -767,59 +796,74 @@ def evaluate_competitive_promotion(
     n_resamples: int = 400,
     seed: int = 20260226,
     primary_mode: str | None = None,
+    require_mirrored_2v2: bool = True,
+    require_three_order_ffa4: bool = True,
+    expected_schedule: Sequence[MatchSpec] | Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Enforce Doctrine Section 10.2 competitive promotion gate with ZERO synthetic loopholes.
 
     Hard requirements for `promoted=True`:
-    1. Real-match provenance ONLY: every holdout outcome MUST carry `provenance='live'`
-       and `simulated != True`. ANY synthetic/simulated/untagged outcome HARD-REJECTS!
-    2. Complete matched parent blocks: crashes/hangs/invalids/incomplete subblocks exclude
+    1. Real-match provenance ONLY: EVERY raw holdout outcome MUST carry explicit
+       `provenance='live'` with neither `simulated` nor `synthetic` truthy. ANY
+       synthetic/simulated/untagged outcome OR ANY duplicate `match_id` HARD-REJECTS!
+    2. Complete matched parent blocks: crashes/hangs/invalids/incomplete subblocks or
+       truncated parent blocks (`1v1 != 2`, `2v2 < 4` mirrored, `ffa4 < 12` 3-order) exclude
        their entire parent block; requires `>= min_parent_blocks` complete matched blocks.
-    3. Equal-weighted 24-slice coverage & per-balance floors: all required
-       `(balance, start_gold, mode)` cells present with `>= min_blocks_per_cell` blocks
-       (`coverage_ok=True`) AND BOTH Vanilla and Ascension balanced means `>= min_balance_floor`.
+    3. Equal-weighted 24-slice coverage & per-balance floors: BOTH `candidate` AND
+       `incumbent` matched-pair coverage present in EVERY required `(balance, start_gold, mode)`
+       cell with `>= min_blocks_per_cell` (default 2) complete blocks AND in EVERY required
+       mode (`1v1`, `2v2`, `ffa4`), AND BOTH Vanilla and Ascension balanced means
+       `>= min_balance_floor`.
     4. Paired-difference bootstrap one-sided 95% lower bounds on whole matched parent blocks:
        `ΔF_low > 0.0`, `Δrating_low > 0.0` (and primary-mode `Δrating_low > 0.0` if specified),
        and NO mode lower bound `< max_mode_regression` (default `-0.03`).
     5. Inter-personality JSD diversity gate: `>= 2` champion fingerprints and ZERO pairs
        below `inter_jsd_hard = 0.14`.
     """
-    seen_match_ids: set[str] = set()
-    unique_holdout: list[MatchOutcome] = []
+    raw_holdout: list[MatchOutcome] = []
     non_holdout_excluded = 0
-    duplicate_match_ids_excluded = 0
     for o in holdout_outcomes:
         if o.split != "holdout":
             non_holdout_excluded += 1
             continue
-        if o.match_id in seen_match_ids:
-            duplicate_match_ids_excluded += 1
-            continue
-        seen_match_ids.add(o.match_id)
-        unique_holdout.append(o)
+        raw_holdout.append(o)
 
-    # 1. Hard real-match provenance gate (synthetic / simulated / unknown -> HARD REJECT)
+    # 1. Hard real-match provenance & duplicate match_id check across ALL raw holdout rows
+    #    BEFORE any deduplication so an appended simulated duplicate NEVER passes!
     simulated_outcomes_rejected = 0
     non_live_outcomes_rejected = 0
-    live_outcomes: list[MatchOutcome] = []
-    for o in unique_holdout:
-        if o.metadata.get("simulated") is True or o.provenance == "simulated":
+    raw_by_mid: dict[str, list[MatchOutcome]] = defaultdict(list)
+    for o in raw_holdout:
+        raw_by_mid[o.match_id].append(o)
+        if o.is_simulated_or_synthetic:
             simulated_outcomes_rejected += 1
-            continue
-        if not o.is_live_provenance:
+        elif not is_live_provenance(o):
             non_live_outcomes_rejected += 1
-            continue
-        live_outcomes.append(o)
+
+    duplicate_match_ids = sorted(mid for mid, grp in raw_by_mid.items() if len(grp) > 1)
+    duplicate_match_ids_excluded = sum(len(grp) - 1 for grp in raw_by_mid.values() if len(grp) > 1)
+    no_duplicate_match_ids_ok = len(duplicate_match_ids) == 0
 
     provenance_ok = (
-        len(unique_holdout) > 0
+        len(raw_holdout) > 0
         and simulated_outcomes_rejected == 0
         and non_live_outcomes_rejected == 0
     )
 
+    # Exclude non-live rows AND any match_id with conflicting duplicates so tainted
+    # parent blocks are strictly excluded from complete_blocks too.
+    dup_mid_set = set(duplicate_match_ids)
+    live_outcomes = [
+        o for o in raw_holdout if is_live_provenance(o) and o.match_id not in dup_mid_set
+    ]
+
     # 2. Complete matched parent blocks (only from verified live outcomes!)
     complete_blocks, excluded_tainted_blocks = filter_complete_parent_blocks(
-        live_outcomes, require_complete_blocks=True
+        live_outcomes,
+        require_complete_blocks=True,
+        require_mirrored_2v2=require_mirrored_2v2,
+        require_three_order_ffa4=require_three_order_ffa4,
+        expected_schedule=expected_schedule,
     )
     complete_live_outcomes = [o for pid in sorted(complete_blocks) for o in complete_blocks[pid]]
 
@@ -828,23 +872,57 @@ def evaluate_competitive_promotion(
         if required_cells is None
         else tuple((str(b), int(g), str(m)) for b, g, m in required_cells)
     )
+    required_modes = tuple(sorted({m for _b, _g, m in req_cells}))
+    min_per_cell = max(1, int(min_blocks_per_cell))
 
-    # 3. Equal-weighted 24-slice fitness, coverage, and per-balance floors
+    # 3. Equal-weighted 24-slice fitness, candidate + incumbent + matched-pair cell/mode coverage
     cand_slice = compute_balanced_slice_fitness(
         complete_live_outcomes,
         candidate_id,
         required_cells=req_cells,
-        min_blocks_per_cell=min_blocks_per_cell,
+        min_blocks_per_cell=min_per_cell,
         require_complete_blocks=True,
+        require_mirrored_2v2=require_mirrored_2v2,
+        require_three_order_ffa4=require_three_order_ffa4,
+        expected_schedule=expected_schedule,
     )
     inc_slice = compute_balanced_slice_fitness(
         complete_live_outcomes,
         incumbent_id,
         required_cells=req_cells,
-        min_blocks_per_cell=min_blocks_per_cell,
+        min_blocks_per_cell=min_per_cell,
         require_complete_blocks=True,
+        require_mirrored_2v2=require_mirrored_2v2,
+        require_three_order_ffa4=require_three_order_ffa4,
+        expected_schedule=expected_schedule,
     )
-    coverage_ok = cand_slice.coverage_ok
+
+    matched_cell_counts: dict[tuple[str, int, str], int] = defaultdict(int)
+    matched_mode_counts: dict[str, int] = defaultdict(int)
+    for items in complete_blocks.values():
+        has_cand = any(
+            o.is_scoreable and any(candidate_id in team for team in o.teams) for o in items
+        )
+        has_inc = any(
+            o.is_scoreable and any(incumbent_id in team for team in o.teams) for o in items
+        )
+        if not (has_cand and has_inc):
+            continue
+        for cell in {(o.balance, int(o.start_gold), o.mode) for o in items}:
+            matched_cell_counts[cell] += 1
+        for m in {o.mode for o in items}:
+            matched_mode_counts[m] += 1
+
+    matched_missing_cells = tuple(c for c in req_cells if matched_cell_counts.get(c, 0) == 0)
+    matched_underexposed_cells = tuple(
+        c for c in req_cells if matched_cell_counts.get(c, 0) < min_per_cell
+    )
+    candidate_coverage_ok = cand_slice.coverage_ok
+    matched_cell_coverage_ok = (len(matched_missing_cells) == 0) and (
+        len(matched_underexposed_cells) == 0
+    )
+    incumbent_coverage_ok = inc_slice.coverage_ok and matched_cell_coverage_ok
+
     floor_ok, floor_msg = check_balance_floor(
         cand_slice.vanilla_mean, cand_slice.ascension_mean, min_floor=min_balance_floor
     )
@@ -858,19 +936,37 @@ def evaluate_competitive_promotion(
         seed=seed,
         required_cells=req_cells,
         require_complete_blocks=True,
+        require_mirrored_2v2=require_mirrored_2v2,
+        require_three_order_ffa4=require_three_order_ffa4,
+        expected_schedule=expected_schedule,
     )
     matched_parent_blocks = paired_ci.n_parent_blocks
     blocks_ok = matched_parent_blocks >= int(min_parent_blocks)
     delta_fitness_ok = paired_ci.delta_fitness_low_95 > 0.0
     delta_rating_ok = paired_ci.delta_rating_low_95 > 0.0
 
+    missing_matched_modes = tuple(
+        m
+        for m in required_modes
+        if matched_mode_counts.get(m, 0) == 0 or m not in paired_ci.mode_delta_score_low_95
+    )
+    matched_mode_coverage_ok = (len(required_modes) > 0) and (len(missing_matched_modes) == 0)
+    coverage_ok = (
+        candidate_coverage_ok
+        and incumbent_coverage_ok
+        and matched_cell_coverage_ok
+        and matched_mode_coverage_ok
+    )
+
     mode_regressions = [
         f"{m} ({lo:.4f} < {max_mode_regression:.4f})"
         for m, lo in sorted(paired_ci.mode_delta_score_low_95.items())
         if lo < max_mode_regression
     ]
-    mode_regression_ok = (len(paired_ci.mode_delta_score_low_95) > 0) and (
-        len(mode_regressions) == 0
+    mode_regression_ok = (
+        matched_mode_coverage_ok
+        and (len(paired_ci.mode_delta_score_low_95) > 0)
+        and (len(mode_regressions) == 0)
     )
 
     primary_mode_rating_low: float | None = None
@@ -884,6 +980,9 @@ def evaluate_competitive_promotion(
             seed=seed + 17,
             mode_filter=primary_mode,
             require_complete_blocks=True,
+            require_mirrored_2v2=require_mirrored_2v2,
+            require_three_order_ffa4=require_three_order_ffa4,
+            expected_schedule=expected_schedule,
         )
         primary_mode_rating_low = pm_ci.delta_rating_low_95
         primary_mode_ok = pm_ci.n_parent_blocks > 0 and pm_ci.delta_rating_low_95 > 0.0
@@ -909,21 +1008,50 @@ def evaluate_competitive_promotion(
                     jsd_violations.append(f"{a} vs {b} ({d:.4f} < {inter_jsd_hard:.2f})")
     diversity_ok = len(names) >= 2 and len(jsd_violations) == 0
 
+    union_missing_cells = tuple(
+        sorted(
+            set(cand_slice.missing_cells)
+            | set(inc_slice.missing_cells)
+            | set(matched_missing_cells)
+        )
+    )
+    union_underexposed_cells = tuple(
+        sorted(
+            set(cand_slice.underexposed_cells)
+            | set(inc_slice.underexposed_cells)
+            | set(matched_underexposed_cells)
+        )
+    )
+
     rejection_reasons: list[str] = []
     if not provenance_ok:
         rejection_reasons.append(
             f"live_provenance_required (simulated={simulated_outcomes_rejected}, "
-            f"non_live={non_live_outcomes_rejected}, total_holdout={len(unique_holdout)})"
+            f"non_live={non_live_outcomes_rejected}, total_holdout={len(raw_holdout)})"
+        )
+    if not no_duplicate_match_ids_ok:
+        rejection_reasons.append(
+            f"duplicate_match_ids_detected (count={duplicate_match_ids_excluded}, "
+            f"ids={duplicate_match_ids[:5]})"
         )
     if not blocks_ok:
         rejection_reasons.append(
             f"matched_parent_blocks={matched_parent_blocks} < {min_parent_blocks}"
         )
-    if not coverage_ok:
+    if not candidate_coverage_ok:
         rejection_reasons.append(
-            f"incomplete_slice_coverage (missing={len(cand_slice.missing_cells)}, "
+            f"incomplete_candidate_slice_coverage (missing={len(cand_slice.missing_cells)}, "
             f"underexposed={len(cand_slice.underexposed_cells)})"
         )
+    if not incumbent_coverage_ok:
+        rejection_reasons.append(
+            f"incomplete_incumbent_or_matched_coverage "
+            f"(inc_missing={len(inc_slice.missing_cells)}, "
+            f"matched_missing={len(matched_missing_cells)}, "
+            f"matched_underexposed={len(matched_underexposed_cells)})"
+        )
+    if not matched_mode_coverage_ok:
+        rejection_reasons.append(f"missing_matched_modes={list(missing_matched_modes)}")
     if not floor_ok:
         rejection_reasons.append(floor_msg)
     if not delta_fitness_ok:
@@ -943,8 +1071,11 @@ def evaluate_competitive_promotion(
 
     promoted = (
         provenance_ok
+        and no_duplicate_match_ids_ok
         and blocks_ok
         and coverage_ok
+        and incumbent_coverage_ok
+        and matched_mode_coverage_ok
         and floor_ok
         and delta_fitness_ok
         and delta_rating_ok
@@ -955,20 +1086,33 @@ def evaluate_competitive_promotion(
     return {
         "mode": "LIVE_COMPETITIVE",
         "simulated": False,
+        "competitive_promoted": promoted,
         "lead_champion": candidate_id,
         "incumbent_id": incumbent_id,
         "provenance_ok": provenance_ok,
+        "no_duplicate_match_ids_ok": no_duplicate_match_ids_ok,
         "simulated_outcomes_rejected": simulated_outcomes_rejected,
         "non_live_outcomes_rejected": non_live_outcomes_rejected,
         "non_holdout_excluded": non_holdout_excluded,
         "duplicate_match_ids_excluded": duplicate_match_ids_excluded,
+        "duplicate_match_ids": tuple(duplicate_match_ids),
         "excluded_tainted_blocks": excluded_tainted_blocks,
         "matched_parent_blocks": matched_parent_blocks,
         "required_min_parent_blocks": int(min_parent_blocks),
+        "required_min_blocks_per_cell": min_per_cell,
         "blocks_ok": blocks_ok,
         "coverage_ok": coverage_ok,
-        "missing_cells": cand_slice.missing_cells,
-        "underexposed_cells": cand_slice.underexposed_cells,
+        "candidate_coverage_ok": candidate_coverage_ok,
+        "incumbent_coverage_ok": incumbent_coverage_ok,
+        "matched_cell_coverage_ok": matched_cell_coverage_ok,
+        "matched_mode_coverage_ok": matched_mode_coverage_ok,
+        "missing_cells": union_missing_cells,
+        "underexposed_cells": union_underexposed_cells,
+        "incumbent_missing_cells": inc_slice.missing_cells,
+        "incumbent_underexposed_cells": inc_slice.underexposed_cells,
+        "matched_missing_cells": matched_missing_cells,
+        "matched_underexposed_cells": matched_underexposed_cells,
+        "missing_matched_modes": missing_matched_modes,
         "candidate_vanilla_mean": cand_slice.vanilla_mean,
         "candidate_ascension_mean": cand_slice.ascension_mean,
         "candidate_balanced_fitness": cand_slice.fitness,
@@ -1288,6 +1432,8 @@ def run_qd_hillclimb(
                 {
                     "mode": SIMULATED_MODE_LABEL,
                     "simulated": True,
+                    "simulated_smoke_passed": bool(promotion_summary["simulated_smoke_passed"]),
+                    "competitive_promoted": False,
                     "promotion_summary": promotion_summary,
                     "mle_elo": {
                         aid: {

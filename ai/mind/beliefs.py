@@ -42,6 +42,7 @@ DEFAULT_POSTURE_PRIOR: Mapping[str, float] = MappingProxyType(
 # mathematically invariant to polling cadence (e.g. cadence 4 vs cadence 80).
 BELIEF_REF_STEP_TICKS = 40.0
 POSTURE_EVIDENCE_GAIN = 2.5
+EARLY_MATCH_CUTOFF_TICKS = 4800
 
 # Map SHC unit runtime IDs -> canonical 6-role taxonomy.
 UNIT_TO_ROLE: Mapping[int, str] = MappingProxyType(
@@ -191,6 +192,57 @@ class OpponentBeliefSnapshot:
     seen_event_count: int = 0
     duplicate_frames_dropped: int = 0
     out_of_order_frames_dropped: int = 0
+    future_events_dropped: int = 0
+
+
+def _compute_posture_target(
+    *,
+    approaching_count: int,
+    field_count: int,
+    raider_count: int,
+    eco_building_count: int,
+    fort_building_count: int,
+    home_defenders: int,
+    siege_count: int,
+    heavy_count: int,
+    ranged_count: int,
+    early_match: bool,
+) -> tuple[dict[str, float], list[str]]:
+    """Compute target state log-odds for a fixed cue set in early (`<= 4800`) or late regime."""
+    likelihoods: dict[str, float] = {p: 1.0 for p in POSTURES}
+    notes: list[str] = []
+
+    if approaching_count >= 4 or (early_match and field_count >= 5):
+        likelihoods["rush"] *= 2.8 if early_match else 1.8
+        likelihoods["raid"] *= 1.9
+        likelihoods["eco_boom"] *= 0.45
+        likelihoods["turtle"] *= 0.4
+        notes.append(f"field_pressure={field_count},approaching={approaching_count}")
+
+    if raider_count >= 2:
+        likelihoods["raid"] *= 2.6
+        likelihoods["rush"] *= 1.4
+        likelihoods["turtle"] *= 0.55
+        notes.append(f"raiders={raider_count}")
+
+    if eco_building_count >= 6 and field_count <= 3:
+        likelihoods["eco_boom"] *= 2.5
+        likelihoods["rush"] *= 0.45
+        notes.append(f"eco_buildings={eco_building_count}")
+
+    if fort_building_count >= 3 or (home_defenders >= 8 and field_count <= 2):
+        likelihoods["turtle"] *= 2.5
+        likelihoods["rush"] *= 0.45
+        likelihoods["raid"] *= 0.65
+        notes.append(f"forts={fort_building_count},home_def={home_defenders}")
+
+    if siege_count >= 2 or (siege_count >= 1 and (heavy_count + ranged_count) >= 6):
+        likelihoods["siege_mass"] *= 3.1
+        likelihoods["raid"] *= 0.6
+        notes.append(f"siege={siege_count},heavy={heavy_count}")
+
+    target = {p: POSTURE_EVIDENCE_GAIN * math.log(max(1e-6, likelihoods[p])) for p in POSTURES}
+    return target, notes
 
 
 class OpponentBelief:
@@ -205,6 +257,7 @@ class OpponentBelief:
         forget_ticks: int = 2400,
         turn_rate: float = 0.04,
         role_prior_strength: float = 1.5,
+        reset_on_rewind: bool = False,
     ) -> None:
         self.observer = int(observer)
         self.enemy_slot = int(enemy_slot)
@@ -212,6 +265,7 @@ class OpponentBelief:
         self.forget_ticks = max(200, int(forget_ticks))
         self.turn_rate = max(0.0, min(0.35, float(turn_rate)))
         self.role_prior_strength = max(0.1, float(role_prior_strength))
+        self.reset_on_rewind = bool(reset_on_rewind)
 
         # Continuous-time decay rates guaranteeing exact semigroup invariance across cadences
         self._k_posture: float = (
@@ -224,7 +278,8 @@ class OpponentBelief:
         self._initialized = False
         self._state_log_odds: dict[str, float] = {p: 0.0 for p in POSTURES}
         self._event_log_odds: dict[str, float] = {p: 0.0 for p in POSTURES}
-        self._prev_state_target: dict[str, float] | None = None
+        self._prev_state_target_early: dict[str, float] | None = None
+        self._prev_state_target_late: dict[str, float] | None = None
         self._posture_probs: dict[str, float] = dict(DEFAULT_POSTURE_PRIOR)
         self._role_counts: dict[str, float] = {r: self.role_prior_strength for r in ROLE_NAMES}
         self._event_role_counts: dict[str, float] = {r: 0.0 for r in ROLE_NAMES}
@@ -243,6 +298,7 @@ class OpponentBelief:
         self._censored_ticks: int = 0
         self._duplicate_frames_dropped: int = 0
         self._out_of_order_frames_dropped: int = 0
+        self._future_events_dropped: int = 0
 
     def reset(self, load_epoch: int) -> None:
         self.load_epoch = int(load_epoch)
@@ -250,7 +306,8 @@ class OpponentBelief:
         self._initialized = False
         self._state_log_odds = {p: 0.0 for p in POSTURES}
         self._event_log_odds = {p: 0.0 for p in POSTURES}
-        self._prev_state_target = None
+        self._prev_state_target_early = None
+        self._prev_state_target_late = None
         self._posture_probs = dict(DEFAULT_POSTURE_PRIOR)
         self._role_counts = {r: self.role_prior_strength for r in ROLE_NAMES}
         self._event_role_counts = {r: 0.0 for r in ROLE_NAMES}
@@ -263,6 +320,7 @@ class OpponentBelief:
         self._censored_ticks = 0
         self._duplicate_frames_dropped = 0
         self._out_of_order_frames_dropped = 0
+        self._future_events_dropped = 0
 
     def _refresh_posture_probs(self) -> None:
         combined = {p: self._state_log_odds[p] + self._event_log_odds[p] for p in POSTURES}
@@ -275,14 +333,23 @@ class OpponentBelief:
         events: Sequence[ObservationEvent],
         current_tick: int,
         notes: list[str],
-    ) -> None:
+    ) -> int:
+        applied = 0
+        cur_t = int(current_tick)
         for ev in events:
             if ev.enemy_slot != self.enemy_slot:
+                continue
+            ev_t = int(ev.tick)
+            # Fail-closed: NEVER apply events timestamped in the future (or negative ticks)
+            # and never poison `_seen_event_ids` with rejected future IDs.
+            if ev_t > cur_t or ev_t < 0:
+                self._future_events_dropped += 1
                 continue
             if ev.event_id in self._seen_event_ids:
                 continue
             self._seen_event_ids.add(ev.event_id)
-            age_ticks = max(0, int(current_tick) - int(ev.tick))
+            applied += 1
+            age_ticks = cur_t - ev_t
             ev_posture_decay = math.exp(-self._k_posture * float(age_ticks))
             ev_role_decay = math.exp(-self._k_role * float(age_ticks))
             weight = max(0.0, float(ev.weight))
@@ -302,6 +369,7 @@ class OpponentBelief:
                 self._remembered_breaches.add((int(ev.breach_tile[0]), int(ev.breach_tile[1])))
             if ev.note:
                 notes.append(f"event:{ev.event_id}={ev.note}")
+        return applied
 
     def record_visibility_gap(
         self,
@@ -363,6 +431,7 @@ class OpponentBelief:
         breach_tiles: tuple[tuple[int, int], ...] = (),
         events: Sequence[ObservationEvent] = (),
         missing_ticks: int = 0,
+        reset_on_rewind: bool | None = None,
     ) -> OpponentBeliefSnapshot:
         """Apply one canonical `(observer, epoch, enemy, tick)` L0 observation step."""
         if not isinstance(seat_view, SeatView):
@@ -375,19 +444,34 @@ class OpponentBelief:
             self.reset(seat_view.load_epoch)
 
         tick = int(seat_view.tick)
-        # Canonical frame check: cleanly drop duplicate (`tick == last_tick`) and out-of-order
-        # (`tick < last_tick`) frames within the same epoch without corrupting state.
-        if self._initialized and tick <= self._last_tick:
-            if tick < self._last_tick:
-                self._out_of_order_frames_dropped += 1
+        eff_reset_on_rewind = (
+            self.reset_on_rewind if reset_on_rewind is None else bool(reset_on_rewind)
+        )
+        # Canonical frame check: cleanly handle rewind (`tick < last_tick`) and duplicate
+        # (`tick == last_tick`) frames without corrupting state. Duplicate-tick distinct
+        # one-time `event_id`s are still accepted while duplicate state frames are dropped.
+        if self._initialized and tick < self._last_tick:
+            if eff_reset_on_rewind:
+                self.reset(seat_view.load_epoch)
             else:
-                self._duplicate_frames_dropped += 1
+                self._out_of_order_frames_dropped += 1
+                return self.snapshot()
+        elif self._initialized and tick == self._last_tick:
+            self._duplicate_frames_dropped += 1
+            if events:
+                ev_notes: list[str] = []
+                applied = self._apply_one_time_events(events, tick, ev_notes)
+                if applied > 0:
+                    self._refresh_posture_probs()
+                    if ev_notes:
+                        self._evidence_notes = [*self._evidence_notes, *ev_notes][-8:]
             return self.snapshot()
 
         if missing_ticks > 0:
             self.record_visibility_gap(missing_ticks)
 
-        dt = max(0, tick - self._last_tick)
+        prev_tick = self._last_tick
+        dt = max(0, tick - prev_tick)
         eff_dt = float(dt) if dt > 0 else (BELIEF_REF_STEP_TICKS if not self._initialized else 0.0)
 
         enemy_seat: VisibleForeignSeat | None = seat_view.enemies.get(self.enemy_slot)
@@ -433,45 +517,38 @@ class OpponentBelief:
         heavy_count = role_obs["heavy_melee"]
         ranged_count = role_obs["ranged_dps"]
 
-        # 2. Compute persistent-state posture target log-odds from current visible cues
-        likelihoods: dict[str, float] = {p: 1.0 for p in POSTURES}
-        early_match = tick <= 4800
+        # 2. Compute persistent-state posture targets for BOTH early (<= 4800) and late (> 4800)
+        # regimes so the continuous-time ODE integral over `[prev_tick, tick]` splits analytically
+        # at `EARLY_MATCH_CUTOFF_TICKS = 4800` with exact semigroup invariance across any cadence.
+        curr_target_early, notes_early = _compute_posture_target(
+            approaching_count=approaching_count,
+            field_count=field_count,
+            raider_count=raider_count,
+            eco_building_count=eco_building_count,
+            fort_building_count=fort_building_count,
+            home_defenders=home_defenders,
+            siege_count=siege_count,
+            heavy_count=heavy_count,
+            ranged_count=ranged_count,
+            early_match=True,
+        )
+        curr_target_late, notes_late = _compute_posture_target(
+            approaching_count=approaching_count,
+            field_count=field_count,
+            raider_count=raider_count,
+            eco_building_count=eco_building_count,
+            fort_building_count=fort_building_count,
+            home_defenders=home_defenders,
+            siege_count=siege_count,
+            heavy_count=heavy_count,
+            ranged_count=ranged_count,
+            early_match=False,
+        )
+        notes.extend(notes_early if tick <= EARLY_MATCH_CUTOFF_TICKS else notes_late)
 
-        if approaching_count >= 4 or (early_match and field_count >= 5):
-            likelihoods["rush"] *= 2.8 if early_match else 1.8
-            likelihoods["raid"] *= 1.9
-            likelihoods["eco_boom"] *= 0.45
-            likelihoods["turtle"] *= 0.4
-            notes.append(f"field_pressure={field_count},approaching={approaching_count}")
-
-        if raider_count >= 2:
-            likelihoods["raid"] *= 2.6
-            likelihoods["rush"] *= 1.4
-            likelihoods["turtle"] *= 0.55
-            notes.append(f"raiders={raider_count}")
-
-        if eco_building_count >= 6 and field_count <= 3:
-            likelihoods["eco_boom"] *= 2.5
-            likelihoods["rush"] *= 0.45
-            notes.append(f"eco_buildings={eco_building_count}")
-
-        if fort_building_count >= 3 or (home_defenders >= 8 and field_count <= 2):
-            likelihoods["turtle"] *= 2.5
-            likelihoods["rush"] *= 0.45
-            likelihoods["raid"] *= 0.65
-            notes.append(f"forts={fort_building_count},home_def={home_defenders}")
-
-        if siege_count >= 2 or (siege_count >= 1 and (heavy_count + ranged_count) >= 6):
-            likelihoods["siege_mass"] *= 3.1
-            likelihoods["raid"] *= 0.6
-            notes.append(f"siege={siege_count},heavy={heavy_count}")
-
-        curr_state_target = {
-            p: POSTURE_EVIDENCE_GAIN * math.log(max(1e-6, likelihoods[p])) for p in POSTURES
-        }
-
-        # 3. Persistent-state semigroup update: apply PREVIOUS observed value over elapsed `eff_dt`,
-        # then install the new sample (eliminates coarse-cadence phase bias!).
+        # 3. Persistent-state exact continuous-time semigroup integral over `[t0, t1]`:
+        # apply PREVIOUS observed cues over elapsed interval, splitting analytically at
+        # `EARLY_MATCH_CUTOFF_TICKS` so 4-tick vs 80-tick (or unaligned) cadences agree to < 1e-14.
         if eff_dt > 0.0:
             role_keep = math.exp(-self._k_role * eff_dt)
             role_alpha = 1.0 - role_keep
@@ -487,20 +564,46 @@ class OpponentBelief:
                 self._event_role_counts[r] *= role_keep
 
             posture_keep = math.exp(-self._k_posture * eff_dt)
-            posture_alpha = 1.0 - posture_keep
-            applied_state = (
-                self._prev_state_target
-                if (self._initialized and self._prev_state_target is not None)
-                else curr_state_target
+            applied_early = (
+                self._prev_state_target_early
+                if (self._initialized and self._prev_state_target_early is not None)
+                else curr_target_early
             )
+            applied_late = (
+                self._prev_state_target_late
+                if (self._initialized and self._prev_state_target_late is not None)
+                else curr_target_late
+            )
+            if dt > 0:
+                t0 = float(prev_tick)
+                t1 = float(tick)
+            else:
+                # First observation at tick == 0 integrates purely in early regime over `eff_dt`.
+                t0 = 0.0
+                t1 = eff_dt
+            cutoff = float(EARLY_MATCH_CUTOFF_TICKS)
+            if t1 <= cutoff:
+                alpha_early = 1.0 - posture_keep
+                alpha_late = 0.0
+            elif t0 >= cutoff:
+                alpha_early = 0.0
+                alpha_late = 1.0 - posture_keep
+            else:
+                keep_after_cutoff = math.exp(-self._k_posture * (t1 - cutoff))
+                alpha_early = keep_after_cutoff - posture_keep
+                alpha_late = 1.0 - keep_after_cutoff
+
             for p in POSTURES:
                 self._state_log_odds[p] = (
-                    posture_keep * self._state_log_odds[p] + posture_alpha * applied_state[p]
+                    posture_keep * self._state_log_odds[p]
+                    + alpha_early * applied_early[p]
+                    + alpha_late * applied_late[p]
                 )
                 self._event_log_odds[p] *= posture_keep
 
         self._prev_role_target = curr_role_target
-        self._prev_state_target = curr_state_target
+        self._prev_state_target_early = curr_target_early
+        self._prev_state_target_late = curr_target_late
         self._last_tick = tick
         self._initialized = True
 
@@ -565,15 +668,23 @@ class OpponentBelief:
             seen_event_count=len(self._seen_event_ids),
             duplicate_frames_dropped=self._duplicate_frames_dropped,
             out_of_order_frames_dropped=self._out_of_order_frames_dropped,
+            future_events_dropped=self._future_events_dropped,
         )
 
 
 class SeatBeliefTracker:
     """Seat-isolated manager holding independent `OpponentBelief` instances per enemy slot."""
 
-    def __init__(self, observer: int, *, load_epoch: int = 0) -> None:
+    def __init__(
+        self,
+        observer: int,
+        *,
+        load_epoch: int = 0,
+        reset_on_rewind: bool = False,
+    ) -> None:
         self.observer = int(observer)
         self._load_epoch = int(load_epoch)
+        self.reset_on_rewind = bool(reset_on_rewind)
         self._by_enemy: dict[int, OpponentBelief] = {}
 
     @property
@@ -591,14 +702,21 @@ class SeatBeliefTracker:
         enemy_slot: int | None = None,
         current_tick: int | None = None,
     ) -> Mapping[int, OpponentBeliefSnapshot]:
-        """Apply a censored visibility gap to one enemy or all tracked enemies."""
+        """Apply a censored visibility gap to one enemy or all tracked enemies.
+
+        When `enemy_slot` is specified for an unknown/untracked slot, returns an empty
+        mapping WITHOUT mutating any other tracked enemy.
+        """
+        if enemy_slot is not None:
+            slot_i = int(enemy_slot)
+            belief = self._by_enemy.get(slot_i)
+            if belief is None:
+                return MappingProxyType({})
+            return MappingProxyType(
+                {slot_i: belief.record_visibility_gap(missing_ticks, current_tick=current_tick)}
+            )
         snapshots: dict[int, OpponentBeliefSnapshot] = {}
-        targets = (
-            [int(enemy_slot)]
-            if enemy_slot is not None and int(enemy_slot) in self._by_enemy
-            else sorted(self._by_enemy)
-        )
-        for slot in targets:
+        for slot in sorted(self._by_enemy):
             snapshots[slot] = self._by_enemy[slot].record_visibility_gap(
                 missing_ticks, current_tick=current_tick
             )
@@ -611,6 +729,7 @@ class SeatBeliefTracker:
         breaches_by_enemy: Mapping[int, tuple[tuple[int, int], ...]] | None = None,
         events: Sequence[ObservationEvent] = (),
         missing_ticks: int = 0,
+        reset_on_rewind: bool | None = None,
     ) -> Mapping[int, OpponentBeliefSnapshot]:
         """Update beliefs for every enemy present in `seat_view`."""
         if not isinstance(seat_view, SeatView):
@@ -622,11 +741,25 @@ class SeatBeliefTracker:
         if seat_view.load_epoch != self._load_epoch:
             self.reset(seat_view.load_epoch)
 
+        eff_reset_on_rewind = (
+            self.reset_on_rewind if reset_on_rewind is None else bool(reset_on_rewind)
+        )
+        tick = int(seat_view.tick)
+        if eff_reset_on_rewind and any(
+            b._initialized and tick < b._last_tick for b in self._by_enemy.values()
+        ):
+            self.reset(seat_view.load_epoch)
+
         snapshots: dict[int, OpponentBeliefSnapshot] = {}
         for slot in sorted(seat_view.enemies):
             belief = self._by_enemy.get(slot)
             if belief is None:
-                belief = OpponentBelief(self.observer, slot, load_epoch=self._load_epoch)
+                belief = OpponentBelief(
+                    self.observer,
+                    slot,
+                    load_epoch=self._load_epoch,
+                    reset_on_rewind=self.reset_on_rewind,
+                )
                 self._by_enemy[slot] = belief
             breaches = () if breaches_by_enemy is None else breaches_by_enemy.get(slot, ())
             slot_events = tuple(ev for ev in events if ev.enemy_slot == slot)
@@ -635,6 +768,7 @@ class SeatBeliefTracker:
                 breach_tiles=breaches,
                 events=slot_events,
                 missing_ticks=missing_ticks,
+                reset_on_rewind=eff_reset_on_rewind,
             )
         return MappingProxyType(snapshots)
 

@@ -19,6 +19,7 @@ import json
 import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from operator import attrgetter
 from types import MappingProxyType
 from typing import Any
 
@@ -48,6 +49,10 @@ _UNSET_FAIRNESS: Any = object()
 
 # Unit states corresponding to active combat (matching ai/brain/situation.py FIGHTING).
 FIGHTING_STATES: frozenset[int] = frozenset({106, 107})
+# OpenSHC `UnitState_Tunneler` underground states (UpdateTunneler.cpp / UpdateTunnel.cpp):
+# UST_WORKING_3 (3 = tunneling underground), UST_WAITING_4 (4 = collapsing tunnel under target),
+# UST_WORKING_9 (9 = going underground).
+TUNNELER_UNDERGROUND_STATES: frozenset[int] = frozenset({3, 4, 9})
 STANDING_STATE = 1
 RALLYING_STATE = 105
 AT_EASE_STATES: frozenset[int] = frozenset({1, 2, RALLYING_STATE})
@@ -82,6 +87,28 @@ def _owned_counts(table: Any, slot: int) -> dict[int, int]:
     return out
 
 
+def _bucket_owned_counts(table: Any) -> dict[int, dict[int, int]]:
+    """Bucket `"owner:kind" -> count` tables by owner in a single O(N) pass."""
+    if not isinstance(table, Mapping):
+        return {}
+    buckets: dict[int, dict[int, int]] = {}
+    for key, count in table.items():
+        if not isinstance(key, str) or ":" not in key:
+            continue
+        owner_s, kind_s = key.split(":", 1)
+        owner = int(owner_s)
+        slot_map = buckets.get(owner)
+        if slot_map is None:
+            slot_map = {}
+            buckets[owner] = slot_map
+        slot_map[int(kind_s)] = int(count)
+    return buckets
+
+
+_BY_NR = attrgetter("nr")
+_AT_FIRE_OR_KEEP_STATES: frozenset[int] = AT_THE_FIRE_STATES | AT_THE_KEEP_STATES
+
+
 def _freeze_dict(data: Mapping[Any, Any]) -> Mapping[Any, Any]:
     out: dict[Any, Any] = {}
     for k, v in data.items():
@@ -94,7 +121,7 @@ def _freeze_dict(data: Mapping[Any, Any]) -> Mapping[Any, Any]:
     return MappingProxyType(out)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class OwnEconomyView:
     """Everything the owning player sees about their own castle & economy."""
 
@@ -120,7 +147,7 @@ class OwnEconomyView:
     buildings: Mapping[int, int]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class OwnUnitView:
     """Full owner-visible snapshot of one of our own units."""
 
@@ -138,7 +165,7 @@ class OwnUnitView:
     unsent: bool
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class VisibleForeignUnit:
     """Structurally filtered view of a non-owned unit.
 
@@ -158,7 +185,7 @@ class VisibleForeignUnit:
     lord_health: int | None = None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class VisibleForeignSeat:
     """Structurally filtered view of another player's seat.
 
@@ -176,7 +203,7 @@ class VisibleForeignSeat:
     computer_rules_allowed: bool
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class VisibleHazard:
     """A map hazard visible to the seat (only triggered foreign traps enter L0)."""
 
@@ -187,7 +214,7 @@ class VisibleHazard:
     triggered: bool
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class SeatView:
     """Immutable L0 observation snapshot for a single seat `me`."""
 
@@ -300,11 +327,47 @@ class SeatView:
         )
 
 
+def _are_allies(
+    own_slot: int,
+    own_team: int | None,
+    other_slot: int,
+    other_team: int | None,
+) -> bool:
+    """Return True iff two distinct seats share a positive team ID (`team == 0` is FFA/solo)."""
+    return (
+        other_slot != own_slot
+        and own_team is not None
+        and other_team is not None
+        and own_team > 0
+        and other_team == own_team
+    )
+
+
 def _is_unit_fighting(raw_unit: Mapping[str, Any]) -> bool:
     if raw_unit.get("is_fighting") is True:
         return True
     state = raw_unit.get("state")
     if isinstance(state, int) and state in FIGHTING_STATES:
+        return True
+    return False
+
+
+def _is_tunneler_underground(raw_unit: Mapping[str, Any]) -> bool:
+    """Return True when a raw tunneler unit snapshot indicates underground/unrevealed tunneling."""
+    if (
+        raw_unit.get("underground") is True
+        or raw_unit.get("is_underground") is True
+        or raw_unit.get("digging_underground") is True
+        or raw_unit.get("tunneler_underground") is True
+    ):
+        return True
+    if (
+        raw_unit.get("tunneler_finished_digging") == 2
+        or raw_unit.get("tunnelerFinishedDigging") == 2
+    ):
+        return True
+    state = raw_unit.get("state")
+    if isinstance(state, int) and state in TUNNELER_UNDERGROUND_STATES:
         return True
     return False
 
@@ -341,6 +404,12 @@ def _unit_visible_to_seat(
     if not is_enemy:
         return True
     unit_type = int(raw_unit["type"])
+    if unit_type == facts.TUNNELER:
+        if not fairness.forbid_hidden_opponent_state:
+            return True
+        if _is_tunneler_underground(raw_unit):
+            return raw_unit.get("revealed") is True or _is_unit_fighting(raw_unit)
+        return True
     if unit_type != facts.ASSASSIN:
         return True
     if not fairness.enforce_assassin_sight_rule:
@@ -489,43 +558,68 @@ def build_seat_view(
     goods_by_rt = MappingProxyType(
         {ware_idx: int(pieces) for ware_idx, pieces in enumerate(raw_goods, start=1)}
     )
-    own_buildings = MappingProxyType(_owned_counts(raw_view.get("buildings"), me))
+    buildings_by_owner = _bucket_owned_counts(raw_view.get("buildings"))
+    own_buildings = MappingProxyType(buildings_by_owner.get(me, {}))
     own_unit_counts = _owned_counts(raw_view.get("units"), me)
 
-    units_list = tuple(raw_units or ())
     own_units_list: list[OwnUnitView] = []
+    foreign_raw: list[tuple[int, Mapping[str, Any]]] = []
     own_lord: OwnUnitView | None = None
     own_soldier_tiles: list[tuple[int, int]] = []
     waiting_peasants = 0
     busy_peasants = 0
 
-    for u in units_list:
+    health_table = facts.HEALTH
+    peasant_type = facts.PEASANT
+    lord_type = facts.LORD
+    soldier_types = SOLDIER_TYPES
+    fighting_states = FIGHTING_STATES
+    at_ease_states = AT_EASE_STATES
+    at_fire_states = AT_THE_FIRE_STATES
+    at_fire_or_keep = _AT_FIRE_OR_KEEP_STATES
+
+    for u in raw_units or ():
         owner = int(u["owner"])
         if owner != me:
+            if owner in players_by_slot:
+                foreign_raw.append((owner, u))
             continue
         nr = int(u["nr"])
         unit_type = int(u["type"])
         x = int(u["x"])
         y = int(u["y"])
         state = int(u.get("state", STANDING_STATE))
-        walk_x = int(u.get("walk_x", u["goes"][0] if "goes" in u else x))
-        walk_y = int(u.get("walk_y", u["goes"][1] if "goes" in u else y))
+        raw_goes = u.get("goes")
+        walk_x = (
+            int(u["walk_x"]) if "walk_x" in u else (int(raw_goes[0]) if raw_goes is not None else x)
+        )
+        walk_y = (
+            int(u["walk_y"]) if "walk_y" in u else (int(raw_goes[1]) if raw_goes is not None else y)
+        )
         goes = (walk_x, walk_y)
-        health = int(u.get("health", facts.HEALTH.get(unit_type, 100)))
-        melee_target = u.get("melee_target", u.get("fights"))
+        health = int(u.get("health", health_table.get(unit_type, 100)))
+        melee_target = u.get("melee_target")
+        if melee_target is None:
+            melee_target = u.get("fights")
         fights = int(melee_target) if state == 106 and melee_target is not None else None
-        there = goes == (x, y)
-        idle = bool(u.get("idle", there and state not in FIGHTING_STATES))
-        at_ease = bool(u.get("at_ease", state in AT_EASE_STATES))
-        unsent = bool(u.get("unsent", state == RALLYING_STATE))
+        idle_raw = u.get("idle")
+        idle = (
+            (walk_x == x and walk_y == y and state not in fighting_states)
+            if idle_raw is None
+            else bool(idle_raw)
+        )
+        at_ease_raw = u.get("at_ease")
+        at_ease = (state in at_ease_states) if at_ease_raw is None else bool(at_ease_raw)
+        unsent_raw = u.get("unsent")
+        unsent = (state == RALLYING_STATE) if unsent_raw is None else bool(unsent_raw)
 
-        if unit_type == facts.PEASANT:
-            if u.get("waits") or state in AT_THE_FIRE_STATES:
+        if unit_type == peasant_type:
+            if u.get("waits") or state in at_fire_states:
                 waiting_peasants += 1
-            elif u.get("busy") or state not in (AT_THE_FIRE_STATES | AT_THE_KEEP_STATES):
+            elif u.get("busy") or state not in at_fire_or_keep:
                 busy_peasants += 1
 
-        if unit_type in SOLDIER_TYPES:
+        if unit_type in soldier_types:
             own_soldier_tiles.append((x, y))
 
         view_unit = OwnUnitView(
@@ -543,7 +637,7 @@ def build_seat_view(
             unsent=unsent,
         )
         own_units_list.append(view_unit)
-        if unit_type == facts.LORD:
+        if unit_type == lord_type:
             own_lord = view_unit
 
     own_economy = OwnEconomyView(
@@ -565,7 +659,7 @@ def build_seat_view(
         tax_level=int(her.get("tax_level", 3)),
         rations=int(her.get("rations", 2)),
         fear_factor=int(her.get("fear_factor", 0)),
-        idle_peasants=int(own_unit_counts.get(facts.PEASANT, 0)),
+        idle_peasants=int(own_unit_counts.get(peasant_type, 0)),
         waiting_peasants=waiting_peasants,
         busy_peasants=busy_peasants,
         buildings=own_buildings,
@@ -583,7 +677,8 @@ def build_seat_view(
             continue
         p_row = players_by_slot[slot]
         slot_kinds[slot] = _infer_seat_kind(p_row, seat_kinds, slot)
-        if int(p_row["team"]) == my_team:
+        other_team = int(p_row["team"])
+        if _are_allies(me, my_team, slot, other_team):
             ally_slots.add(slot)
         else:
             enemy_slots.add(slot)
@@ -592,36 +687,41 @@ def build_seat_view(
     foreign_units_list: list[VisibleForeignUnit] = []
     foreign_lord_health: dict[int, int] = {}
     foreign_lord_tile: dict[int, tuple[int, int]] = {}
-    for u in units_list:
-        owner = int(u["owner"])
-        if owner == me or owner not in players_by_slot:
-            continue
-        is_enemy = owner in enemy_slots
-        if not _unit_visible_to_seat(
-            u,
-            is_enemy=is_enemy,
-            own_soldier_tiles=own_soldier_tiles,
-            fairness=profile,
+    assassin_type = facts.ASSASSIN
+    tunneler_type = facts.TUNNELER
+    allow_enemy_lord_hp = profile.allow_enemy_lord_health
+    for owner, u in foreign_raw:
+        unit_type = int(u["type"])
+        if (
+            (unit_type == assassin_type or unit_type == tunneler_type)
+            and owner in enemy_slots
+            and not _unit_visible_to_seat(
+                u,
+                is_enemy=True,
+                own_soldier_tiles=own_soldier_tiles,
+                fairness=profile,
+            )
         ):
             continue
-        unit_type = int(u["type"])
-        pos = (int(u["x"]), int(u["y"]))
+        fx = int(u["x"])
+        fy = int(u["y"])
         lord_hp: int | None = None
-        if unit_type == facts.LORD:
-            foreign_lord_tile[owner] = pos
-            if profile.allow_enemy_lord_health and "health" in u:
+        if unit_type == lord_type:
+            foreign_lord_tile[owner] = (fx, fy)
+            if allow_enemy_lord_hp and "health" in u:
                 lord_hp = int(u["health"])
                 foreign_lord_health[owner] = lord_hp
-            vis_unit_hp = max(0, lord_hp) if lord_hp is not None else 0
+            vis_unit_hp = lord_hp if (lord_hp is not None and lord_hp > 0) else 0
         else:
-            vis_unit_hp = max(0, int(u.get("health", facts.HEALTH.get(unit_type, 0))))
+            raw_hp = int(u.get("health", health_table.get(unit_type, 0)))
+            vis_unit_hp = raw_hp if raw_hp > 0 else 0
         foreign_units_list.append(
             VisibleForeignUnit(
                 nr=int(u["nr"]),
                 owner=owner,
                 unit_type=unit_type,
-                x=pos[0],
-                y=pos[1],
+                x=fx,
+                y=fy,
                 is_fighting=_is_unit_fighting(u),
                 health=vis_unit_hp,
                 lord_health=lord_hp,
@@ -660,7 +760,7 @@ def build_seat_view(
         if slot not in players_by_slot:
             continue
         p_row = players_by_slot[slot]
-        b_counts = _owned_counts(raw_view.get("buildings"), slot)
+        b_counts = dict(buildings_by_owner.get(slot, ()))
         if slot in enemy_slots:
             for trap_bt in HIDDEN_TRAP_BUILDING_TYPES:
                 b_counts.pop(trap_bt, None)
@@ -700,6 +800,9 @@ def build_seat_view(
         {int(slot): (int(pos[0]), int(pos[1])) for slot, pos in keeps.items()}
     )
 
+    own_units_list.sort(key=_BY_NR)
+    foreign_units_list.sort(key=_BY_NR)
+
     return SeatView(
         me=me,
         tick=tick,
@@ -708,11 +811,11 @@ def build_seat_view(
         fairness=profile,
         home=frozen_keeps.get(me),
         own_economy=own_economy,
-        own_units=tuple(sorted(own_units_list, key=lambda u: u.nr)),
+        own_units=tuple(own_units_list),
         own_lord=own_lord,
         allies=MappingProxyType(allies_map),
         enemies=MappingProxyType(enemies_map),
-        visible_foreign_units=tuple(sorted(foreign_units_list, key=lambda u: u.nr)),
+        visible_foreign_units=tuple(foreign_units_list),
         visible_hazards=tuple(
             sorted(visible_hazards_list, key=lambda h: (h.owner, h.kind, h.x, h.y))
         ),

@@ -1893,10 +1893,10 @@ def run_ab_benchmarks(reps: int = 5, world=None):
                     assert (
                         list(py_res._topo) == list(nat_res._topo) == list(out_topo[: t_len.value])
                     ), name
-                    for c in py_ord:
-                        assert py_res.costs[c] == nat_res.costs[c] == out_costs[c], name
-                        raw_bef = None if out_before[c] < 0 else out_before[c]
-                        assert py_res.before[c] == nat_res.before[c] == raw_bef, name
+                    # Compare EVERY cell (reachable AND unreachable!) for both costs and parents
+                    assert list(py_res.costs) == list(nat_res.costs) == list(out_costs), name
+                    raw_before_full = [None if v < 0 else v for v in out_before]
+                    assert list(py_res.before) == list(nat_res.before) == raw_before_full, name
                 elif name.startswith("ways.Ways.reachable"):
                     assert raw_rc == 0
                     raw_set = {g for g, f in zip(reach_goals, r_out, strict=True) if f}
@@ -1905,16 +1905,58 @@ def run_ab_benchmarks(reps: int = 5, world=None):
                     assert py_res == nat_res and raw_rc == len(py_res), name
                     raw_cells = list(rf_cells[:raw_rc])
                     assert raw_cells == list(py_res) == list(nat_res), name
-                    raw_map = {c: rf_dp1[c] - 1 for c in raw_cells}
-                    assert raw_map == dict(py_res), name
+                    # Compare ALL cells in rf_dp1 (verifying every unreachable cell is 0!)
+                    raw_full = {c: d - 1 for c, d in enumerate(rf_dp1) if d != 0}
+                    assert raw_full == dict(py_res) == dict(nat_res), name
                 elif name.startswith("ring.path"):
                     assert py_res == nat_res == list(rp_out[:raw_rc]), name
                 elif name.startswith("ring.loose"):
-                    assert raw_rc > 0 and py_res._link == nat_res._link == ml_out, name
+                    expected_late = sum(
+                        1
+                        for c, lies in enumerate(m_merl.logic)
+                        if (lies & ways.MERLON) and not ring.odd(c)
+                    )
+                    assert raw_rc == expected_late and py_res._link == nat_res._link == ml_out, name
                 elif name.startswith("breach.Breach._cheapest"):
                     assert py_res == nat_res and raw_rc > 0, name
+                    raw_path = list(rp_out[:raw_rc])
+                    # Verify FULL raw path (start cell, every land/water step, goal cell) against
+                    # Python Breach._cheapest reference path AND moats!
+                    os.environ["SAMURAI_DISABLE_NATIVE"] = "1"
+                    doors_b = [ways.tile_of(c) for c in b_obj.doors]
+
+                    def _b_step(cell):
+                        ticks = breach.PACE + (
+                            breach.STROKES * breach.STROKE if cell in b_obj.wet else 0
+                        )
+                        return ticks * (breach.PRICE + b_obj.fire(cell))
+
+                    import operator
+
+                    shut_b = cover.barred(bytearray(ways.CELLS), b_obj.gates)
+                    free_b = bytearray(map(operator.not_, b_obj.falls))
+                    for c in b_obj.wet:
+                        free_b[c] = 0
+                    for c in b_obj.gates:
+                        free_b[c] = 0
+                    begun_b = cover.flood(
+                        b_obj.link,
+                        b_obj.start,
+                        free_b,
+                        breach.PACE * breach.PRICE,
+                        _b_step,
+                        goals=[doors_b],
+                        shut=shut_b,
+                    )
+                    tree_b = cover.grow(
+                        b_obj.link, {}, _b_step, [doors_b], shut=shut_b, begun=begun_b
+                    )
+                    met_b = [(tree_b.cost(d), d) for d in doors_b if tree_b.cost(d) is not None]
+                    py_path = list(map(ways.cell, tree_b.way(min(met_b)[1]))) if met_b else []
+                    os.environ["SAMURAI_DISABLE_NATIVE"] = "0"
+                    assert raw_path == py_path, name
                     raw_moats, water = [], []
-                    for c in [*rp_out[:raw_rc], None]:
+                    for c in [*raw_path, None]:
                         if c in b_obj.wet:
                             water.append(c)
                         elif water:

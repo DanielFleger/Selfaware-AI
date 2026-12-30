@@ -801,6 +801,7 @@ def opening_plan(
         "peasant_ramp_ready": (
             not wood_deadlock
             and have.get(GRANARY, 0) >= 1
+            and food_built >= 1
             and (keep_housing + have.get(HOVEL, 0) * hovel_housing) >= 26
         ),
     }

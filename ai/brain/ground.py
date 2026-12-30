@@ -171,12 +171,22 @@ def iron_load(rules=None, fear=0, skirmish=True):
     )
 
 
-def quarry_oxen_needed(dist, rules=None, fear=0, skirmish=True):
-    """Dynamic integer ox tethers needed per quarry at `dist` (`3-4` Ascension F0 vs `2-3` Vanilla at dist 30)."""
-    return max(
-        1,
-        math.ceil(_PHYS.quarry_ox_ratio(dist, VANILLA if rules is None else rules, fear, skirmish)),
-    )
+def quarry_oxen_needed(dist, rules=None, fear=0, skirmish=True, *, quarries=1):
+    """Dynamic integer ox tethers needed for a quarry cluster (`ceil(n_quarries * demand)`).
+
+    Grounded in `UpdateQuarryWorker.cpp` 8-raw-block dispatch demand (`~1.196` ox/quarry at
+    `d=30` in both Vanilla and Ascension -> 5 quarries need `ceil(5 * 1.196) = 6`, not `10`).
+    """
+    active = VANILLA if rules is None else rules
+    if isinstance(dist, (list, tuple)):
+        if not dist:
+            return 0
+        total = sum(_PHYS.quarry_ox_ratio(d, active, fear, skirmish) for d in dist)
+        return max(1, math.ceil(total))
+    n_quarries = int(quarries)
+    if n_quarries <= 0:
+        return 0
+    return max(1, math.ceil(n_quarries * _PHYS.quarry_ox_ratio(dist, active, fear, skirmish)))
 
 
 def wood(tiles, rules=None, fear=0):
@@ -201,6 +211,8 @@ def iron(tiles, rules=None, fear=0):
 
 def oxen(tiles, rules=None, fear=0, skirmish=True):
     """The ox tethers a quarry needs to have all of its stone fetched (unified with `works.py`)."""
+    if rules is None and fear == 0 and skirmish:
+        return STONE_A_MONTH * (OX_REST + OX_TILE * tiles) / (OX_LOAD * MONTH_TICKS)
     return _PHYS.quarry_ox_ratio(tiles, VANILLA if rules is None else rules, fear, skirmish)
 
 

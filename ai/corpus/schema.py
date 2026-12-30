@@ -530,6 +530,7 @@ class LiveRuleset:
     global_skirmish_bonus: bool = True
     iron_double_pickup: bool = False
     leather_per_cow: int = 3
+    siege_half_ammo: bool = False
     # RenderingDefinedData tables (OpenSHC RenderingDefinedData.hpp:170-176)
     # StartGoldPerFairnessLevel[3][5][2] and NoRushTicks[5]
     start_gold_table: tuple[tuple[tuple[int, int], ...], ...] = ()
@@ -989,6 +990,7 @@ def vanilla_ruleset() -> LiveRuleset:
         global_skirmish_bonus=True,
         iron_double_pickup=False,
         leather_per_cow=3,
+        siege_half_ammo=False,
         start_gold_table=(
             ((8000, 2000), (4000, 2000), (2000, 2000), (2000, 4000), (2000, 8000)),
             ((8000, 2000), (4000, 2000), (2000, 2000), (2000, 4000), (2000, 8000)),
@@ -1469,6 +1471,9 @@ def combat_rules_from_ruleset(
             and "reduce_height_advantage" in rebalancer_cfg
         ):
             rha_req = bool(rebalancer_cfg["reduce_height_advantage"])
+
+    if half_siege_ammo is None:
+        half_siege_ammo = bool(rules.siege_half_ammo)
 
     if half_siege_ammo:
         siege_init = 10

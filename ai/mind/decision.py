@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
@@ -47,6 +47,83 @@ CAMPFIRE_CAPACITY = 24
 # Hard lord critical HP threshold (Doctrine Section 6.3). Falling below this immediately
 # triggers home-crisis survival preemption independent of portfolio `min_phase_dwell_ticks`.
 LORD_CRITICAL_HP_FRAC = 0.35
+
+# Strictly combat-capable Stronghold Crusader unit types derived from `ai/facts.py`
+# (NEVER civilians like woodcutters, farmers, bakers, peasants, or ox drivers).
+SIEGE_UNIT_TYPES: frozenset[int] = frozenset(facts.ENGINE_BUILDING_REACH.keys())
+COMBAT_UNIT_TYPES: frozenset[int] = frozenset(
+    (*facts.MELEE_UNITS, *facts.RANGED_UNITS, *facts.RAIDERS, *SIEGE_UNIT_TYPES)
+)
+
+# Minimum hostile-to-defense combat power ratio required for imminent keep threats to
+# force home-crisis preemption when defenders are present (Opus P1: prevents a single
+# 1-HP slave against 40 healthy defenders from forcing emergency home defense).
+HOME_CRISIS_POWER_RATIO = 0.25
+OVERWHELMING_ASSAULT_POWER_RATIO = 1.50
+
+# Canonical operational fallback directives wired from `strategy-author.v1` `fallback`.
+FALLBACK_DIRECTIVES: Mapping[str, Mapping[str, Any]] = MappingProxyType(
+    {
+        "deny_replacements": MappingProxyType(
+            {
+                "preferred_strategy": "mil.raid_race",
+                "preferred_role": "fire_raider",
+                "economy_action": "consolidate_treasury",
+                "castle_action": "build_front_wall",
+                "team_priority": "join_ally_strike",
+                "description": "Harass enemy recruitment and resource lines when primary offensive stalls.",
+            }
+        ),
+        "stabilize_economy": MappingProxyType(
+            {
+                "preferred_strategy": "eco.growth_first",
+                "preferred_role": "ranged_dps",
+                "economy_action": "fallback_stabilize_economy",
+                "castle_action": "build_granary_ring",
+                "team_priority": "coordinate_passive",
+                "description": "Restore popularity, food, and wood buffers before re-engaging.",
+            }
+        ),
+        "fortify_keep": MappingProxyType(
+            {
+                "preferred_strategy": "mil.turtle_then_strike",
+                "preferred_role": "ranged_dps",
+                "economy_action": "consolidate_treasury",
+                "castle_action": "build_and_man_tower",
+                "team_priority": "defend_ally",
+                "description": "Harden keep towers, moat, and garrison when stalled or pressured.",
+            }
+        ),
+        "counter_raid": MappingProxyType(
+            {
+                "preferred_strategy": "mil.raid_race",
+                "preferred_role": "mobile_skirmish",
+                "economy_action": "bank_gold_for_mercs",
+                "castle_action": "build_front_wall",
+                "team_priority": "join_ally_strike",
+                "description": "Launch fast mobile counter-raids against exposed enemy wings.",
+            }
+        ),
+        "support_ally": MappingProxyType(
+            {
+                "preferred_strategy": "mil.turtle_then_strike",
+                "preferred_role": "heavy_melee",
+                "economy_action": "consolidate_treasury",
+                "castle_action": "build_granary_ring",
+                "team_priority": "defend_ally",
+                "description": "Prioritize ally defense relief, tribute, and joint strikes.",
+            }
+        ),
+    }
+)
+
+
+def _unit_combat_power(unit_type: int, health: int) -> float:
+    """Health-fraction weighted combat power for genuine combat units (0.0 for civilians/dead)."""
+    if unit_type not in COMBAT_UNIT_TYPES or health <= 0:
+        return 0.0
+    max_hp = float(facts.HEALTH.get(unit_type, 10000))
+    return min(1.0, float(health) / max(1.0, max_hp))
 
 
 @dataclass(frozen=True)
@@ -283,11 +360,22 @@ class DecisionContext:
     telemetry_enabled: bool = True
     balance_auto_probe: bool = True
     context_provenance: str = "ESTIMATE"
+    instance_id: int | None = None
+    session_id: str | None = None
+    fallback_preference: str | None = None
 
     def __post_init__(self) -> None:
         if self.context_provenance not in ("ESTIMATE", "UNKNOWN"):
             raise ValueError(
                 "DecisionContext holds supplemental estimates and must carry 'ESTIMATE' or 'UNKNOWN' provenance"
+            )
+        if (
+            self.fallback_preference is not None
+            and self.fallback_preference not in FALLBACK_DIRECTIVES
+        ):
+            raise ValueError(
+                f"Unknown fallback_preference={self.fallback_preference!r}; "
+                f"expected one of {tuple(FALLBACK_DIRECTIVES.keys())}"
             )
 
     @classmethod
@@ -304,7 +392,7 @@ class DecisionContext:
         return cls(**kwargs)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class GateTrace:
     """Structured audit entry for a single decision gate."""
 
@@ -315,7 +403,7 @@ class GateTrace:
     inputs: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ScoredIntent:
     """Top chosen action and score in one decision domain."""
 
@@ -326,7 +414,7 @@ class ScoredIntent:
     gates: tuple[GateTrace, ...]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class DecisionBundle:
     """Complete auditable output of one Mind evaluation step."""
 
@@ -345,6 +433,124 @@ class DecisionBundle:
     castle_intent: ScoredIntent
     team_intent: ScoredIntent
     audit_trace: tuple[GateTrace, ...]
+    instance_id: int | None = None
+    session_id: str | None = None
+
+    @property
+    def seat_slot(self) -> int:
+        """Authoritative seat slot on which this DecisionBundle was evaluated."""
+        return self.me
+
+    def validate_for_commit(
+        self,
+        snapshot: Any,
+        ledger: Any | None = None,
+        *,
+        max_age_ticks: int = 50,
+        expected_seat: int | None = None,
+        expected_load_epoch: int | None = None,
+        expected_instance_id: int | None = None,
+        expected_session_id: str | None = None,
+    ) -> tuple[bool, tuple[str, ...]]:
+        """Validate authoritative `(seat_slot, load_epoch, tick, instance_id, session_id)` identity."""
+        reasons: list[str] = []
+        snap_session = getattr(snapshot, "session", None)
+        snap_tick_raw = getattr(snapshot, "tick", None)
+        if snap_session is None:
+            reasons.append("snapshot missing authoritative session")
+        if snap_tick_raw is None or isinstance(snap_tick_raw, bool):
+            reasons.append("snapshot missing authoritative tick")
+
+        ledger_session = getattr(ledger, "session", None) if ledger is not None else None
+        if ledger is not None and ledger_session is None:
+            reasons.append("ledger missing authoritative session")
+        if (
+            snap_session is not None
+            and ledger_session is not None
+            and snap_session != ledger_session
+        ):
+            reasons.append(f"snapshot session {snap_session} != ledger session {ledger_session}")
+
+        if snap_session is not None:
+            snap_seat = int(snap_session.player)
+            snap_epoch = str(snap_session.epoch)
+            snap_instance = int(snap_session.instance)
+            if self.seat_slot != snap_seat:
+                reasons.append(f"seat mismatch: bundle.seat_slot={self.seat_slot} != {snap_seat}")
+            if str(self.load_epoch) != snap_epoch:
+                reasons.append(
+                    f"epoch mismatch: bundle.load_epoch={self.load_epoch} != {snap_epoch}"
+                )
+            if self.instance_id is not None and self.instance_id != snap_instance:
+                reasons.append(
+                    f"instance mismatch: bundle.instance_id={self.instance_id} != {snap_instance}"
+                )
+            if expected_instance_id is not None and snap_instance != int(expected_instance_id):
+                reasons.append(
+                    f"expected instance mismatch: snapshot.instance={snap_instance} != {expected_instance_id}"
+                )
+
+        if ledger_session is not None:
+            ledger_seat = int(ledger_session.player)
+            ledger_epoch = str(ledger_session.epoch)
+            ledger_instance = int(ledger_session.instance)
+            if self.seat_slot != ledger_seat:
+                reasons.append(
+                    f"ledger seat mismatch: bundle.seat_slot={self.seat_slot} != {ledger_seat}"
+                )
+            if str(self.load_epoch) != ledger_epoch:
+                reasons.append(
+                    f"ledger epoch mismatch: bundle.load_epoch={self.load_epoch} != {ledger_epoch}"
+                )
+            if self.instance_id is not None and self.instance_id != ledger_instance:
+                reasons.append(
+                    f"ledger instance mismatch: bundle.instance_id={self.instance_id} != {ledger_instance}"
+                )
+
+        if expected_seat is not None and self.seat_slot != int(expected_seat):
+            reasons.append(
+                f"expected seat mismatch: bundle.seat_slot={self.seat_slot} != {expected_seat}"
+            )
+        if expected_load_epoch is not None and self.load_epoch != int(expected_load_epoch):
+            reasons.append(
+                f"expected epoch mismatch: bundle.load_epoch={self.load_epoch} != {expected_load_epoch}"
+            )
+        if (
+            expected_instance_id is not None
+            and self.instance_id is not None
+            and self.instance_id != int(expected_instance_id)
+        ):
+            reasons.append(
+                f"expected instance mismatch: bundle.instance_id={self.instance_id} != {expected_instance_id}"
+            )
+        if expected_session_id is not None and self.session_id != expected_session_id:
+            reasons.append(
+                f"session_id mismatch: bundle.session_id={self.session_id!r} != {expected_session_id!r}"
+            )
+        snap_session_id = getattr(snapshot, "session_id", None)
+        if (
+            self.session_id is not None
+            and snap_session_id is not None
+            and self.session_id != snap_session_id
+        ):
+            reasons.append(
+                f"snapshot session_id mismatch: bundle.session_id={self.session_id!r} != {snap_session_id!r}"
+            )
+
+        if snap_tick_raw is not None and not isinstance(snap_tick_raw, bool):
+            current_tick = int(snap_tick_raw)
+            eff_max_age = max(0, int(max_age_ticks))
+            if self.tick > current_tick:
+                reasons.append(
+                    f"future bundle tick: bundle.tick={self.tick} > current_tick={current_tick}"
+                )
+            elif (current_tick - self.tick) > eff_max_age:
+                reasons.append(
+                    f"stale bundle tick: age={current_tick - self.tick} > max_age_ticks={eff_max_age} "
+                    f"(bundle.tick={self.tick}, current_tick={current_tick})"
+                )
+
+        return (len(reasons) == 0, tuple(reasons))
 
     def signature(self) -> dict[str, Any]:
         """Canonical deterministic decision summary across all 5 domains."""
@@ -416,8 +622,8 @@ class DecisionBundle:
             },
             "team": {
                 "action": self.team_intent.action,
-                "tribute_gold": self.team_intent.params["tribute_gold"],
-                "joint_target": self.team_intent.params["joint_target"],
+                "tribute_gold": self.team_intent.params.get("tribute_gold", 0),
+                "joint_target": self.team_intent.params.get("joint_target"),
             },
         }
 
@@ -426,9 +632,22 @@ class DecisionBundle:
         snapshot: Any,
         *,
         valid_horizon_ticks: int = 50,
+        max_age_ticks: int | None = None,
     ) -> tuple[Any, ...]:
         """Translate scored domain decisions into canonical `selfaware.domain.models.Intent` objects."""
         from selfaware.domain.models import Command, Intent, Resources
+
+        eff_max_age = (
+            max(0, int(valid_horizon_ticks))
+            if max_age_ticks is None
+            else max(0, int(max_age_ticks))
+        )
+        ok, reasons = self.validate_for_commit(snapshot, max_age_ticks=eff_max_age)
+        if not ok:
+            raise ValueError(
+                "Cannot convert mismatched/stale DecisionBundle to domain intents: "
+                + "; ".join(reasons)
+            )
 
         def _sanitize_arg(value: Any) -> Any:
             if value is None or isinstance(value, (str, int, bool)):
@@ -449,7 +668,7 @@ class DecisionBundle:
             self.team_intent,
         )
         intents = []
-        valid_until = max(0, int(snapshot.tick) + max(1, int(valid_horizon_ticks)))
+        valid_until = max(0, int(self.tick) + max(1, int(valid_horizon_ticks)))
         for idx, item in enumerate(scored):
             cmd = Command(
                 name=f"{item.domain}.{item.action}",
@@ -474,6 +693,31 @@ class DecisionBundle:
         return tuple(intents)
 
 
+def _concept_threat_cost_gold(deps: Mapping[str, Any], _t: int) -> float:
+    return int(deps["home_threat_count"].value or 0) * 65.0
+
+
+def _concept_net_pressure_score(deps: Mapping[str, Any], _t: int) -> float:
+    posture = deps["enemy_posture_summary"].value or {}
+    return (
+        min(1.0, (deps["home_threat_count"].value or 0) / 10.0) * 0.6
+        + float(posture.get("rush", 0.2)) * 0.25
+        + float(posture.get("raid", 0.2)) * 0.15
+    )
+
+
+def _concept_eco_slack_score(deps: Mapping[str, Any], _t: int) -> float:
+    return (
+        max(
+            0.0,
+            float(deps["own_gold"].value or 0) - float(deps["threat_cost_gold"].value or 0),
+        )
+        / 600.0
+        + min(1.0, float(deps["own_wood"].value or 0) / 80.0) * 0.3
+        + min(1.0, float(deps["own_food"].value or 0) / 60.0) * 0.3
+    )
+
+
 class MindState:
     """Per-seat stateful memory holding ConceptStore, Beliefs, and active portfolio ace."""
 
@@ -488,45 +732,34 @@ class MindState:
         self._register_concepts()
 
     def _register_concepts(self) -> None:
-        self.store.register_input("own_gold", kind="PROVEN")
-        self.store.register_input("own_wood", kind="PROVEN")
-        self.store.register_input("own_food", kind="PROVEN")
-        self.store.register_input("own_popularity", kind="PROVEN")
-        self.store.register_input("own_idle_peasants", kind="PROVEN")
-        self.store.register_input("home_threat_count", kind="PROVEN")
-        self.store.register_input("enemy_posture_summary", kind="ESTIMATE")
-        self.store.register_input("enemy_role_summary", kind="ESTIMATE")
-        self.store.register_input("f8_intel_available", kind="PROVEN")
-        self.store.register_input("f10_rng_available", kind="PROVEN")
+        store = self.store
+        store.register_input("own_gold", kind="PROVEN")
+        store.register_input("own_wood", kind="PROVEN")
+        store.register_input("own_food", kind="PROVEN")
+        store.register_input("own_popularity", kind="PROVEN")
+        store.register_input("own_idle_peasants", kind="PROVEN")
+        store.register_input("home_threat_count", kind="PROVEN")
+        store.register_input("enemy_posture_summary", kind="ESTIMATE")
+        store.register_input("enemy_role_summary", kind="ESTIMATE")
+        store.register_input("f8_intel_available", kind="PROVEN")
+        store.register_input("f10_rng_available", kind="PROVEN")
 
-        self.store.register_concept(
+        store.register_concept(
             "threat_cost_gold",
             ("home_threat_count",),
-            lambda deps, _t: int(deps["home_threat_count"].value or 0) * 65.0,
+            _concept_threat_cost_gold,
             kind="PROVEN",
         )
-        self.store.register_concept(
+        store.register_concept(
             "net_pressure_score",
             ("home_threat_count", "enemy_posture_summary"),
-            lambda deps, _t: (
-                min(1.0, (deps["home_threat_count"].value or 0) / 10.0) * 0.6
-                + float((deps["enemy_posture_summary"].value or {}).get("rush", 0.2)) * 0.25
-                + float((deps["enemy_posture_summary"].value or {}).get("raid", 0.2)) * 0.15
-            ),
+            _concept_net_pressure_score,
             kind="ESTIMATE",
         )
-        self.store.register_concept(
+        store.register_concept(
             "eco_slack_score",
             ("own_gold", "own_wood", "own_food", "threat_cost_gold"),
-            lambda deps, _t: (
-                max(
-                    0.0,
-                    float(deps["own_gold"].value or 0) - float(deps["threat_cost_gold"].value or 0),
-                )
-                / 600.0
-                + min(1.0, float(deps["own_wood"].value or 0) / 80.0) * 0.3
-                + min(1.0, float(deps["own_food"].value or 0) / 60.0) * 0.3
-            ),
+            _concept_eco_slack_score,
             kind="PROVEN",
         )
 
@@ -547,8 +780,23 @@ class MindEngine:
         pack: AIPackV2,
         *,
         engine_config: EngineBridgeConfig | str | os.PathLike[str] | None = None,
+        operation_policy: Mapping[str, Any] | None = None,
+        fallback_preference: str | None = None,
     ) -> None:
         self.pack = pack
+        self.operation_policy: Mapping[str, Any] | None = operation_policy
+        resolved_fallback = fallback_preference
+        if resolved_fallback is None and operation_policy is not None:
+            raw_fb = operation_policy.get("fallback")
+            if raw_fb is not None:
+                resolved_fallback = str(raw_fb)
+        if resolved_fallback is not None and resolved_fallback not in FALLBACK_DIRECTIVES:
+            raise ValueError(
+                f"Unknown fallback_preference={resolved_fallback!r}; "
+                f"expected one of {tuple(FALLBACK_DIRECTIVES.keys())}"
+            )
+        self.fallback_preference: str | None = resolved_fallback
+
         cfg = (
             load_engine_config(engine_config)
             if isinstance(engine_config, (str, os.PathLike))
@@ -578,13 +826,48 @@ class MindEngine:
         ledger: Any,
         *,
         valid_horizon_ticks: int = 50,
+        max_age_ticks: int | None = None,
+        expected_seat: int | None = None,
+        expected_load_epoch: int | None = None,
+        expected_instance_id: int | None = None,
+        expected_session_id: str | None = None,
+        strict: bool = False,
     ) -> tuple[Any, ...]:
         """Register affordable intents from `bundle` into an existing `ActionLedger`.
 
-        Respects `ledger.reserved` resources so already-committed gold/wood cannot be
-        double-spent across domains.
+        Fail-closed validates `(seat_slot, load_epoch, tick, instance_id, session_id)`
+        against `snapshot` and `ledger` BEFORE registering any intent. Any mismatch or
+        expired/future tick registers ZERO intents into `ledger` (returning `()`, or
+        raising `ValueError` when `strict=True`). Also respects `ledger.reserved`
+        resources so already-committed gold/wood cannot be double-spent across domains.
         """
-        intents = bundle.to_domain_intents(snapshot, valid_horizon_ticks=valid_horizon_ticks)
+        eff_max_age = (
+            max(0, int(valid_horizon_ticks))
+            if max_age_ticks is None
+            else max(0, int(max_age_ticks))
+        )
+        ok, reasons = bundle.validate_for_commit(
+            snapshot,
+            ledger,
+            max_age_ticks=eff_max_age,
+            expected_seat=expected_seat,
+            expected_load_epoch=expected_load_epoch,
+            expected_instance_id=expected_instance_id,
+            expected_session_id=expected_session_id,
+        )
+        if not ok:
+            if strict:
+                raise ValueError(
+                    "Rejected stale/mismatched DecisionBundle in commit_to_ledger: "
+                    + "; ".join(reasons)
+                )
+            return ()
+
+        intents = bundle.to_domain_intents(
+            snapshot,
+            valid_horizon_ticks=valid_horizon_ticks,
+            max_age_ticks=eff_max_age,
+        )
         registered = []
         for intent in intents:
             available = snapshot.resources.available_after(ledger.reserved)
@@ -641,47 +924,93 @@ class MindEngine:
             for r in agg_roles:
                 agg_roles[r] = 1.0 / len(agg_roles)
 
-        # Count home threats and imminent keep attackers strictly from visible enemy units
+        # Single-pass unit statistics over `own_units` and `visible_foreign_units`
+        # (replaces 6 redundant loops and 4 `visible_enemy_units()` tuple allocations).
+        home = seat_view.home
+        home_x = home[0] if home is not None else 0
+        home_y = home[1] if home is not None else 0
+        threat_rad = facts.THREAT_RADIUS
+        lord_home_rad = facts.LORD_AT_HOME
+        combat_types = COMBAT_UNIT_TYPES
+        lord_type = facts.LORD
+        fighting_states = FIGHTING_STATES
+        power_fn = _unit_combat_power
+
         home_threats = 0
         imminent_keep_threats = 0
         enemy_home_threat_hp = 0
         own_home_defense_hp = 0
-        if seat_view.home is not None:
-            for u in seat_view.visible_enemy_units():
-                dist_home = _chebyshev((u.x, u.y), seat_view.home)
-                if dist_home <= facts.THREAT_RADIUS:
-                    home_threats += 1
-                    if u.unit_type not in (facts.PEASANT, facts.LORD):
-                        enemy_home_threat_hp += max(1, u.health)
-                        if dist_home <= facts.LORD_AT_HOME:
-                            imminent_keep_threats += 1
-            for own_u in seat_view.own_units:
-                if (
-                    own_u.unit_type not in (facts.PEASANT, facts.LORD)
-                    and own_u.health > 0
-                    and _chebyshev((own_u.x, own_u.y), seat_view.home) <= facts.THREAT_RADIUS
-                ):
-                    own_home_defense_hp += max(1, own_u.health)
+        home_defenders = 0
+        hostile_threat_power = 0.0
+        home_defense_power = 0.0
+        active_fighting = False
+        own_combat_hp = 0
+        ready_combat_units = 0
+        enemy_combat_hp = 0
+
+        for own_u in seat_view.own_units:
+            hp = own_u.health
+            if hp <= 0:
+                continue
+            ut = own_u.unit_type
+            is_combat = ut in combat_types
+            if is_combat:
+                ready_combat_units += 1
+                own_combat_hp += hp
+                if home is not None:
+                    dx = own_u.x - home_x
+                    if dx < 0:
+                        dx = -dx
+                    dy = own_u.y - home_y
+                    if dy < 0:
+                        dy = -dy
+                    if (dx if dx >= dy else dy) <= threat_rad:
+                        home_defenders += 1
+                        own_home_defense_hp += hp
+                        home_defense_power += power_fn(ut, hp)
+            if not active_fighting and (is_combat or ut == lord_type):
+                if own_u.fights is not None or own_u.state in fighting_states:
+                    active_fighting = True
+
+        enemy_slots = seat_view.enemies
+        ally_slots = seat_view.allies
+        has_allies = bool(ally_slots)
+        enemy_units_list: list[Any] = []
+        ally_units_list: list[Any] = []
+        for fu in seat_view.visible_foreign_units:
+            owner = fu.owner
+            if owner in enemy_slots:
+                if has_allies:
+                    enemy_units_list.append(fu)
+                hp = fu.health
+                if hp <= 0:
+                    continue
+                ut = fu.unit_type
+                is_combat = ut in combat_types
+                if is_combat:
+                    enemy_combat_hp += hp
+                    if home is not None:
+                        dx = fu.x - home_x
+                        if dx < 0:
+                            dx = -dx
+                        dy = fu.y - home_y
+                        if dy < 0:
+                            dy = -dy
+                        dist_home = dx if dx >= dy else dy
+                        if dist_home <= threat_rad:
+                            home_threats += 1
+                            enemy_home_threat_hp += hp
+                            hostile_threat_power += power_fn(ut, hp)
+                            if dist_home <= lord_home_rad:
+                                imminent_keep_threats += 1
+                if not active_fighting and fu.is_fighting and (is_combat or ut == lord_type):
+                    active_fighting = True
+            elif has_allies and owner in ally_slots:
+                ally_units_list.append(fu)
 
         lord_hp = seat_view.own_lord.health if seat_view.own_lord is not None else ctx.lord_max_hp
         lord_hp_frac = lord_hp / float(max(1, ctx.lord_max_hp))
 
-        # Derive combat-engagement state strictly from L0 SeatView (zero bypass!)
-        active_fighting = any(
-            u.fights is not None or u.state in FIGHTING_STATES for u in seat_view.own_units
-        ) or any(fu.is_fighting for fu in seat_view.visible_enemy_units())
-
-        # Derive estimated battle win probability & uncertainty strictly from L0 SeatView + beliefs
-        own_combat_hp = sum(
-            max(1, u.health)
-            for u in seat_view.own_units
-            if u.unit_type not in (facts.PEASANT, facts.LORD)
-        )
-        enemy_combat_hp = sum(
-            max(1, fu.health)
-            for fu in seat_view.visible_enemy_units()
-            if fu.unit_type not in (facts.PEASANT, facts.LORD)
-        )
         l0_win_prob = (own_combat_hp + 300.0) / float(own_combat_hp + enemy_combat_hp + 600.0)
         if eff_f8:
             # F8 computer-AI wave timing advantage strictly against eligible shc_ai seats
@@ -750,20 +1079,47 @@ class MindEngine:
             ),
         ]
 
-        # 1. Portfolio / Ace switching with immediate home-crisis survival preemption + dwell
+        active_fallback = ctx.fallback_preference or self.fallback_preference
+        if active_fallback is not None:
+            fb_dir = FALLBACK_DIRECTIVES[active_fallback]
+            audit.append(
+                GateTrace(
+                    gate_name="fallback.preference",
+                    passed=True,
+                    reason=f"fallback={active_fallback}, preferred_strategy={fb_dir['preferred_strategy']}",
+                    provenance_kind="PROVEN",
+                    inputs={
+                        "fallback": active_fallback,
+                        "preferred_strategy": fb_dir["preferred_strategy"],
+                        "preferred_role": fb_dir["preferred_role"],
+                    },
+                )
+            )
+
+        # 1. Portfolio / Ace switching with realistic home-crisis survival preemption + dwell.
+        # Triggers ONLY on explicit override, critical lord HP (< 0.35), or genuine hostile
+        # combat threat that is undefended or meets power ratio >= 0.25 at keep (or >= 1.50
+        # overwhelming assault within THREAT_RADIUS). A single 1-HP slave against 40 healthy
+        # defenders has ratio ~0.0002 << 0.25 and NEVER triggers crisis preemption.
         home_crisis_reasons: list[str] = []
-        if lord_hp_frac < LORD_CRITICAL_HP_FRAC:
-            home_crisis_reasons.append("lord_hp_critical")
-        if imminent_keep_threats > 0:
-            home_crisis_reasons.append("imminent_keep_threat")
-        if (
-            home_threats >= 4
-            and enemy_home_threat_hp > max(1, own_home_defense_hp) * 2
-            and eco.gold < float(threat_cost_cv.value)
-        ):
-            home_crisis_reasons.append("overwhelming_home_assault")
         if ctx.home_crisis_override:
             home_crisis_reasons.append("explicit_crisis_override")
+        if lord_hp_frac < LORD_CRITICAL_HP_FRAC:
+            home_crisis_reasons.append("lord_hp_critical")
+        if imminent_keep_threats > 0 and (
+            home_defenders == 0
+            or hostile_threat_power >= HOME_CRISIS_POWER_RATIO * home_defense_power
+        ):
+            home_crisis_reasons.append("imminent_keep_threat")
+        if home_threats >= 4 and (
+            home_defenders == 0
+            or hostile_threat_power >= OVERWHELMING_ASSAULT_POWER_RATIO * home_defense_power
+            or (
+                enemy_home_threat_hp > max(1, own_home_defense_hp) * 2
+                and eco.gold < float(threat_cost_cv.value)
+            )
+        ):
+            home_crisis_reasons.append("overwhelming_home_assault")
         home_crisis = bool(home_crisis_reasons)
 
         portfolio_intent, switched = self._score_portfolio(
@@ -778,7 +1134,11 @@ class MindEngine:
             home_crisis_reasons=tuple(home_crisis_reasons),
             lord_hp_frac=lord_hp_frac,
             imminent_keep_threats=imminent_keep_threats,
+            hostile_threat_power=hostile_threat_power,
+            home_defense_power=home_defense_power,
+            home_defenders=home_defenders,
             ctx_provenance=ctx.context_provenance,
+            fallback_pref=active_fallback,
         )
         audit.extend(portfolio_intent.gates)
 
@@ -791,6 +1151,7 @@ class MindEngine:
             float(pressure_cv.value),
             st.active_strategy,
             active_fighting=active_fighting,
+            fallback_pref=active_fallback,
         )
         audit.extend(economy_intent.gates)
 
@@ -807,16 +1168,40 @@ class MindEngine:
             l0_win_prob=l0_win_prob,
             l0_uncertainty=l0_uncertainty,
             home_crisis=home_crisis,
+            fallback_pref=active_fallback,
+            ready_combat_units=ready_combat_units,
         )
         audit.extend(military_intent.gates)
 
         # 4. Castle domain
-        castle_intent = self._score_castle(seat_view, ctx, home_threats, agg_posture)
+        castle_intent = self._score_castle(
+            seat_view,
+            ctx,
+            home_threats,
+            agg_posture,
+            fallback_pref=active_fallback,
+        )
         audit.extend(castle_intent.gates)
 
         # 5. Team domain
-        team_intent = self._score_team(seat_view, ctx, float(threat_cost_cv.value))
+        team_intent = self._score_team(
+            seat_view,
+            ctx,
+            float(threat_cost_cv.value),
+            fallback_pref=active_fallback,
+            enemy_units=enemy_units_list if has_allies else None,
+            ally_units=ally_units_list if has_allies else None,
+        )
         audit.extend(team_intent.gates)
+
+        resolved_instance_id = (
+            ctx.instance_id
+            if ctx.instance_id is not None
+            else getattr(seat_view, "instance_id", None)
+        )
+        resolved_session_id = (
+            ctx.session_id if ctx.session_id is not None else getattr(seat_view, "session_id", None)
+        )
 
         return DecisionBundle(
             tick=tick,
@@ -834,6 +1219,8 @@ class MindEngine:
             castle_intent=castle_intent,
             team_intent=team_intent,
             audit_trace=tuple(audit),
+            instance_id=resolved_instance_id,
+            session_id=resolved_session_id,
         )
 
     def _score_portfolio(
@@ -850,7 +1237,11 @@ class MindEngine:
         home_crisis_reasons: tuple[str, ...] = (),
         lord_hp_frac: float = 1.0,
         imminent_keep_threats: int = 0,
+        hostile_threat_power: float = 0.0,
+        home_defense_power: float = 0.0,
+        home_defenders: int = 0,
         ctx_provenance: str = "ESTIMATE",
+        fallback_pref: str | None = None,
     ) -> tuple[ScoredIntent, bool]:
         port = self.pack.portfolio
         # Situational utility of each strategy (0..1.5)
@@ -872,11 +1263,20 @@ class MindEngine:
         }
         # Primary strategy carries an explicit identity prior bonus
         strat_fit[port.primary_strategy] += 0.22
+        if fallback_pref is not None:
+            fb_strat = FALLBACK_DIRECTIVES[fallback_pref]["preferred_strategy"]
+            if fb_strat in strat_fit:
+                strat_fit[fb_strat] += 0.08
 
         ace_scores: dict[str, tuple[float, str]] = {}
+        strategy_scores: dict[str, float] = {}
         for ace in port.aces:
             score = strat_fit.get(ace.strategy, 0.5) * ace.weight
-            ace_scores[ace.id] = (round(score, 4), ace.strategy)
+            r_score = round(score, 4)
+            ace_scores[ace.id] = (r_score, ace.strategy)
+            prev_s = strategy_scores.get(ace.strategy)
+            if prev_s is None or r_score > prev_s:
+                strategy_scores[ace.strategy] = r_score
 
         active_id = st.active_ace if st.active_ace in ace_scores else port.aces[0].id
         active_score, active_strat = ace_scores[active_id]
@@ -937,6 +1337,10 @@ class MindEngine:
                     "lord_hp_frac": round(lord_hp_frac, 4),
                     "lord_critical_threshold": LORD_CRITICAL_HP_FRAC,
                     "imminent_keep_threats": imminent_keep_threats,
+                    "hostile_combat_near_home": home_threats,
+                    "home_defenders": home_defenders,
+                    "hostile_threat_power": round(hostile_threat_power, 6),
+                    "home_defense_power": round(home_defense_power, 6),
                     "dwell_bypassed": home_crisis and not dwell_ok,
                 },
             ),
@@ -983,8 +1387,11 @@ class MindEngine:
                     "active_strategy": chosen_strat,
                     "active_ace": chosen_id,
                     "switched": switched,
+                    "dwell_passed": dwell_ok,
+                    "strategy_scores": MappingProxyType(strategy_scores),
                     "home_crisis_preempted": home_crisis,
                     "home_crisis_reasons": home_crisis_reasons,
+                    "fallback_preference": fallback_pref,
                     "f8_rules_active": eff_f8,
                     "f10_rng_active": eff_f10,
                     "lookahead_depth": self.wits.lookahead_depth,
@@ -1004,6 +1411,7 @@ class MindEngine:
         active_strategy: str,
         *,
         active_fighting: bool = False,
+        fallback_pref: str | None = None,
     ) -> ScoredIntent:
         econ_cfg = self.pack.economy
         eco = seat_view.own_economy
@@ -1150,10 +1558,30 @@ class MindEngine:
         )
 
         # 8. Weapon workshops vs mercenary economy orientation
-        use_weapon_workshops = econ_cfg.weapon_prod_vs_merc_bias >= 0.50 and self.pack.has_ability(
-            "eco.weapon_chain"
-        )
+        has_weapon_chain = self.pack.has_ability("eco.weapon_chain")
+        use_weapon_workshops = econ_cfg.weapon_prod_vs_merc_bias >= 0.50 and has_weapon_chain
         supply_mode = "weapon_workshops" if use_weapon_workshops else "mercenary_gold"
+
+        eco_bonus = 0.15 if active_strategy == "eco.growth_first" else 0.0
+        depth_bonus = 0.05 * self.wits.eco_chain_depth
+        workshop_score = (
+            (
+                0.85
+                + 0.35 * econ_cfg.weapon_prod_vs_merc_bias
+                + eco_bonus
+                + depth_bonus
+                + horizon_yield_bonus
+            )
+            if has_weapon_chain
+            else 0.0
+        )
+        merc_score = (
+            0.85
+            + 0.35 * (1.0 - econ_cfg.weapon_prod_vs_merc_bias)
+            + eco_bonus
+            + depth_bonus
+            + horizon_yield_bonus
+        )
 
         # Select primary economy action by priority & score
         candidates: list[tuple[str, float]] = []
@@ -1166,30 +1594,12 @@ class MindEngine:
         if not wood_ok:
             candidates.append(("expand_woodcutters", 1.15))
         if payback_ok and wood_ok:
-            eco_bonus = 0.15 if active_strategy == "eco.growth_first" else 0.0
-            depth_bonus = 0.05 * self.wits.eco_chain_depth
             if use_weapon_workshops:
-                candidates.append(
-                    (
-                        "build_weapon_workshops",
-                        0.85
-                        + 0.35 * econ_cfg.weapon_prod_vs_merc_bias
-                        + eco_bonus
-                        + depth_bonus
-                        + horizon_yield_bonus,
-                    )
-                )
+                candidates.append(("build_weapon_workshops", workshop_score))
             else:
-                candidates.append(
-                    (
-                        "bank_gold_for_mercs",
-                        0.85
-                        + 0.35 * (1.0 - econ_cfg.weapon_prod_vs_merc_bias)
-                        + eco_bonus
-                        + depth_bonus
-                        + horizon_yield_bonus,
-                    )
-                )
+                candidates.append(("bank_gold_for_mercs", merc_score))
+        elif fallback_pref == "stabilize_economy":
+            candidates.append(("fallback_stabilize_economy", 0.95))
         else:
             candidates.append(("consolidate_treasury", 0.72))
 
@@ -1220,6 +1630,12 @@ class MindEngine:
                     "wood_reserve_met": wood_ok,
                     "food_reserve_met": not food_low,
                     "eco_chain_depth": self.wits.eco_chain_depth,
+                    "option_scores": MappingProxyType(
+                        {
+                            "build_weapon_workshops": round(workshop_score, 4),
+                            "bank_gold_for_mercs": round(merc_score, 4),
+                        }
+                    ),
                 }
             ),
             gates=tuple(gates),
@@ -1239,6 +1655,8 @@ class MindEngine:
         l0_win_prob: float = 0.55,
         l0_uncertainty: float = 0.30,
         home_crisis: bool = False,
+        fallback_pref: str | None = None,
+        ready_combat_units: int | None = None,
     ) -> ScoredIntent:
         mil = self.pack.military
         eco = seat_view.own_economy
@@ -1260,6 +1678,8 @@ class MindEngine:
                 for e_role in ROLE_NAMES
             )
             blended = (1.0 - eff_counter_w) * aff[role] + eff_counter_w * (aff[role] * counter_ev)
+            if fallback_pref == "counter_raid" and role == "mobile_skirmish":
+                blended += 0.15
             role_scores[role] = round(blended, 4)
         primary_role = max(ROLE_NAMES, key=lambda r: (role_scores[r], -ROLE_NAMES.index(r)))
 
@@ -1276,12 +1696,12 @@ class MindEngine:
             )
         )
 
-        # 3a. Deployment readiness: ALREADY-READY combat troops can launch even with 0 idle peasants!
-        ready_combat_units = sum(
-            1
-            for u in seat_view.own_units
-            if u.unit_type not in (facts.PEASANT, facts.LORD) and u.health > 0
-        )
+        # 3a. Deployment readiness: ONLY genuine combat units (`COMBAT_UNIT_TYPES`) with health > 0!
+        # Already-ready combat troops can launch even with 0 idle peasants; civilians NEVER count.
+        if ready_combat_units is None:
+            ready_combat_units = sum(
+                1 for u in seat_view.own_units if u.unit_type in COMBAT_UNIT_TYPES and u.health > 0
+            )
         min_wave = max(1, int(ctx.min_ready_wave_units))
         deployment_ready = ready_combat_units >= min_wave
         gates.append(
@@ -1400,6 +1820,9 @@ class MindEngine:
         elif recruit_reserve_met:
             action = f"recruit_and_mass:{primary_role}"
             score = 0.88 + 0.15 * role_scores[primary_role]
+        elif fallback_pref is not None:
+            action = f"fallback_{fallback_pref}:{primary_role}"
+            score = 0.74 + 0.10 * agg_posture.get("turtle", 0.2)
         else:
             action = f"hold_and_prepare:{primary_role}"
             score = 0.70 + 0.10 * agg_posture.get("turtle", 0.2)
@@ -1438,6 +1861,8 @@ class MindEngine:
         ctx: DecisionContext,
         home_threats: int,
         agg_posture: Mapping[str, float],
+        *,
+        fallback_pref: str | None = None,
     ) -> ScoredIntent:
         castle = self.pack.castle
         gates: list[GateTrace] = []
@@ -1481,8 +1906,11 @@ class MindEngine:
         granary_score = (
             (0.95 if ctx.granary_exposed else 0.45) * castle.granary_ring_priority * threat_mult
         )
-        moat_score = ctx.moat_base_roi * castle.moat_roi_multiplier
-        tower_score = ctx.tower_base_value * castle.tower_investment_bias * threat_mult
+        fort_fb_bonus = 0.25 if fallback_pref == "fortify_keep" else 0.0
+        moat_score = ctx.moat_base_roi * castle.moat_roi_multiplier + fort_fb_bonus
+        tower_score = (
+            ctx.tower_base_value * castle.tower_investment_bias * threat_mult + fort_fb_bonus
+        )
         enclose_score = (
             ctx.wall_base_value * (1.25 if phase_wants_advance else 0.40)
             if enclose_allowed
@@ -1521,6 +1949,10 @@ class MindEngine:
         seat_view: SeatView,
         ctx: DecisionContext,
         threat_cost_gold: float,
+        *,
+        fallback_pref: str | None = None,
+        enemy_units: Sequence[Any] | None = None,
+        ally_units: Sequence[Any] | None = None,
     ) -> ScoredIntent:
         team = self.pack.team
         eco = seat_view.own_economy
@@ -1540,19 +1972,21 @@ class MindEngine:
                 domain="team",
                 action="solo_no_ally",
                 score=0.0,
-                params=MappingProxyType({"tribute_gold": 0}),
+                params=MappingProxyType({"tribute_gold": 0, "joint_target": None}),
                 gates=tuple(gates),
             )
 
-        # 1. Ally defense relief (derived strictly from L0 SeatView visible threats near ally keep)
+        # 1. Ally defense relief (strictly combat enemy units visible near ally keep)
         ally_threat_units = 0
         ally_lord_injured = False
-        enemy_units = seat_view.visible_enemy_units()
+        if enemy_units is None:
+            enemy_units = seat_view.visible_enemy_units()
         for ally_seat in seat_view.allies.values():
             if ally_seat.keep is not None:
                 for eu in enemy_units:
                     if (
-                        eu.unit_type not in (facts.PEASANT, facts.LORD)
+                        eu.unit_type in COMBAT_UNIT_TYPES
+                        and eu.health > 0
                         and _chebyshev((eu.x, eu.y), ally_seat.keep) <= facts.THREAT_RADIUS * 2
                     ):
                         ally_threat_units += 1
@@ -1563,7 +1997,11 @@ class MindEngine:
         ally_threat_strength = min(
             1.5, ally_threat_units / 3.0 + (0.45 if ally_lord_injured else 0.0)
         )
-        defend_score = ally_threat_strength * team.ally_defense_priority
+        support_fb_def = 0.35 if fallback_pref == "support_ally" else 0.0
+        support_fb_trib = 0.25 if fallback_pref == "support_ally" else 0.0
+        defend_score = ally_threat_strength * team.ally_defense_priority + (
+            support_fb_def if ally_threat_strength > 0.0 else 0.0
+        )
 
         # 2. Surplus tribute share (strictly from public ally request signal or visible poverty, NEVER hidden ally gold!)
         surplus_gold = max(0.0, eco.gold - max(250.0, threat_cost_gold))
@@ -1575,20 +2013,21 @@ class MindEngine:
             ctx.ally_tribute_requested or ally_visibly_struggling
         ) and tribute_gold >= 50
         tribute_score = (
-            min(1.8, (tribute_gold / 250.0) * (1.0 + team.tribute_surplus_share))
+            min(1.8, (tribute_gold / 250.0) * (1.0 + team.tribute_surplus_share) + support_fb_trib)
             if tribute_wanted
             else 0.0
         )
 
-        # 3. Joint strike with ally (derived strictly from visible ally units engaging/approaching an enemy)
+        # 3. Joint strike with ally (strictly visible combat ally units engaging/approaching an enemy)
         ally_attacking_enemy: int | None = None
-        ally_units = seat_view.visible_ally_units()
+        if ally_units is None:
+            ally_units = seat_view.visible_ally_units()
         for enemy_slot in sorted(seat_view.enemies):
             enemy_seat = seat_view.enemies[enemy_slot]
             if enemy_seat.keep is None:
                 continue
             for au in ally_units:
-                if au.unit_type in (facts.PEASANT, facts.LORD):
+                if au.unit_type not in COMBAT_UNIT_TYPES or au.health <= 0:
                     continue
                 if (
                     au.is_fighting

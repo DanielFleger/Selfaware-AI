@@ -403,22 +403,24 @@ def quarry_ox_ratio(
     fear_level: int = 0,
     skirmish: bool = True,
 ) -> float:
-    """Exact ox tethers required per quarry at distance `dist` to haul full output.
+    """Exact ox tethers required per quarry at distance `dist` to haul full raw stone output.
 
-    Shared single source of truth between `ground.py` (`ground.oxen` / `Worth.of`) and
-    `works.py` (`works.quarry_oxen_needed`):
-      - Vanilla (`ox_load = 12`): ~0.69 at dist 20, ~0.80 at dist 30 (1 ox), ~1.01 at dist 50 (2 oxen)
-      - Ascension (`skirmishBonus = False`, `ox_load = 8`): ~1.20 at dist 30 (2 oxen)
+    Grounded in `OpenSHC/Map/Units/UpdateQuarryWorker.cpp`: each ox dispatch triggers on
+    8 raw cut stone blocks (`buildings[workplace].resources[RT_STONE] >= 8`) BEFORE
+    `ComputeGoodsProduced` applies skirmish/fear delivery multipliers. Thus dispatch demand
+    is `~1.196` ox/quarry at `d = 30` in BOTH Vanilla and Ascension, while the delivery
+    multiplier belongs on stockpile stone output (`quarry_delivered_stone_per_month`).
     """
-    d = max(0.0, float(dist))
-    load = effective_delivery(rules, RT_STONE, fear_level, skirmish)
-    if load <= 0:
-        return 2.0
-    trip_ticks = OX_LOAD_BASE_TICKS + OX_TILE_TICKS * d
-    if fear_level > 0:
-        trip_ticks /= fear_throughput_multiplier(rules, RT_STONE, fear_level, skirmish)
-    ox_stone_per_month = load * MONTH_TICKS / trip_ticks
-    return quarry_stone_output(rules, fear_level, skirmish) / ox_stone_per_month
+    raw_rate = quarry_stone_output(rules, fear_level, skirmish)
+    return quarry_ox_dispatch_demand(
+        raw_rate,
+        dist,
+        raw_per_ox=8,
+        month_ticks=MONTH_TICKS,
+        fear_level=fear_level,
+        rules=rules,
+        skirmish=skirmish,
+    )
 
 
 def mill_mutex_flour_cap(
@@ -515,15 +517,13 @@ def worker_cycle_prior(
         return max(0.0, (pieces_mine * scale * sell) / 2.0)
 
     if ware == RT_STONE:
-        # 3 quarry masons + oxen required at `dist` (unified with ground.py & works.py)
+        # 3 quarry masons + raw-block dispatch oxen at `dist`; skirmish/fear delivery
+        # multiplier scales delivered stockpile stone output.
         oxen_req = quarry_ox_ratio(d, rules, fear_level, skirmish)
-        ox_load = effective_delivery(rules, RT_STONE, fear_level, skirmish)
-        trip_ticks = OX_LOAD_BASE_TICKS + OX_TILE_TICKS * d
-        if fear_level > 0:
-            trip_ticks /= fear_throughput_multiplier(rules, RT_STONE, fear_level, skirmish)
-        ox_per_month = ox_load * MONTH_TICKS / trip_ticks
         cut_month = quarry_stone_output(rules, fear_level, skirmish)
-        stone_month = min(cut_month, oxen_req * ox_per_month)
+        stone_month = quarry_delivered_stone_per_month(
+            cut_month, rules, fear_level, skirmish, raw_per_ox=8
+        )
         workers = 3.0 + oxen_req
         return max(0.0, (stone_month * sell) / workers)
 

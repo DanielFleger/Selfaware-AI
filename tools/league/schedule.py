@@ -350,18 +350,39 @@ def generate_ffa4_three_order_latin_squares(
     return specs
 
 
-def validate_parent_block_fairness(matches: Sequence[MatchSpec]) -> tuple[bool, tuple[str, ...]]:
+EXPECTED_PARENT_BLOCK_SIZE: dict[str, int] = {
+    "1v1": 2,
+    "2v2": 4,
+    "ffa4": 12,
+}
+
+
+def validate_parent_block_fairness(
+    matches: Sequence[MatchSpec],
+    *,
+    require_mirrored_2v2: bool = True,
+    require_three_order_ffa4: bool = True,
+) -> tuple[bool, tuple[str, ...]]:
     """Validate complete matched parent blocks (1v1 swaps, 4-game 2v2 mirrored, 12-game FFA4).
 
-    Verifies exact scheduled membership, corner coverage, and opposite-corner rival
-    balance — never just record counts.
+    Enforces exact expected parent block sizes (`1v1: 2`, `2v2: 4` mirrored, `ffa4: 12` 3-order),
+    unique `match_id`s, exact scheduled membership, corner coverage, and opposite-corner rival
+    balance — never accepting truncated 2-game 2v2 or 4-game FFA4 parents when strict parent
+    fairness is required.
     """
     ok_sub, sub_errors = validate_schedule_fairness(matches)
     errors = list(sub_errors)
 
+    seen_match_ids: set[str] = set()
+    dup_match_ids: set[str] = set()
     by_parent: dict[str, list[MatchSpec]] = defaultdict(list)
     for m in matches:
+        if m.match_id in seen_match_ids:
+            dup_match_ids.add(m.match_id)
+        seen_match_ids.add(m.match_id)
         by_parent[m.effective_parent_block_id].append(m)
+    if dup_match_ids:
+        errors.append(f"Duplicate match_ids in parent blocks: {sorted(dup_match_ids)}")
 
     for pid, pblock in by_parent.items():
         modes = {m.mode for m in pblock}
@@ -374,52 +395,84 @@ def validate_parent_block_fairness(matches: Sequence[MatchSpec]) -> tuple[bool, 
         if len({(m.balance, m.start_gold, m.map_name, m.split) for m in pblock}) != 1:
             errors.append(f"Parent block {pid} mixes balance/gold/map/split across sibling matches")
 
-        if mode == "2v2" and len(pblock) == 4:
-            # Verify all 4 corners covered once per seat when all 4 agents are distinct,
-            # and verify both original and mirrored within-team corner orderings exist.
-            corner_counts: dict[str, dict[int, int]] = defaultdict(lambda: defaultdict(int))
-            team_orderings: set[tuple[tuple[str, str], tuple[str, str]]] = set()
-            for m in pblock:
-                by_c = {s.corner: s.agent_id for s in m.seats}
-                for c, aid in by_c.items():
-                    corner_counts[aid][c] += 1
-                team_orderings.add(((by_c[0], by_c[1]), (by_c[2], by_c[3])))
-            if len(corner_counts) == 4:
-                for aid, cmap in corner_counts.items():
-                    if {c: cmap[c] for c in range(4)} != {0: 1, 1: 1, 2: 1, 3: 1}:
-                        errors.append(
-                            f"2v2 mirrored parent block {pid}: agent '{aid}' corners={dict(cmap)}"
-                        )
-                if len(team_orderings) != 4:
+        if mode == "1v1":
+            expected_size = EXPECTED_PARENT_BLOCK_SIZE["1v1"]
+            if len(pblock) != expected_size:
+                errors.append(
+                    f"1v1 parent block {pid} has {len(pblock)} matches (expected {expected_size})"
+                )
+        elif mode == "2v2":
+            expected_size = EXPECTED_PARENT_BLOCK_SIZE["2v2"] if require_mirrored_2v2 else 2
+            if len(pblock) != expected_size:
+                errors.append(
+                    f"2v2 parent block {pid} has {len(pblock)} matches (expected {expected_size})"
+                )
+                continue
+            if len(pblock) == 4:
+                if len({m.block_id for m in pblock}) != 2:
                     errors.append(
-                        f"2v2 mirrored parent block {pid}: expected 4 distinct seatings, got {len(team_orderings)}"
+                        f"2v2 mirrored parent block {pid}: expected 2 swap subblocks, "
+                        f"got {len({m.block_id for m in pblock})}"
                     )
-        elif mode == "ffa4" and len(pblock) == 12:
-            corner_counts = defaultdict(lambda: defaultdict(int))
-            opposite_pair_counts: dict[tuple[str, str], int] = defaultdict(int)
-            for m in pblock:
-                by_c = {s.corner: s.agent_id for s in m.seats}
-                for c, aid in by_c.items():
-                    corner_counts[aid][c] += 1
-                for c0, c2 in ((0, 2), (1, 3)):
-                    pair = (by_c[c0], by_c[c2])
-                    canon = (pair[0], pair[1]) if pair[0] < pair[1] else (pair[1], pair[0])
-                    opposite_pair_counts[canon] += 1
-            if len(corner_counts) != 4:
-                errors.append(f"FFA4 3-order parent block {pid}: expected 4 agents")
-            else:
-                for aid, cmap in corner_counts.items():
-                    if {c: cmap[c] for c in range(4)} != {0: 3, 1: 3, 2: 3, 3: 3}:
+                # Verify all 4 corners covered once per seat when all 4 agents are distinct,
+                # and verify both original and mirrored within-team corner orderings exist.
+                corner_counts: dict[str, dict[int, int]] = defaultdict(lambda: defaultdict(int))
+                team_orderings: set[tuple[tuple[str, str], tuple[str, str]]] = set()
+                for m in pblock:
+                    by_c = {s.corner: s.agent_id for s in m.seats}
+                    for c, aid in by_c.items():
+                        corner_counts[aid][c] += 1
+                    team_orderings.add(((by_c[0], by_c[1]), (by_c[2], by_c[3])))
+                if len(corner_counts) == 4:
+                    for aid, cmap in corner_counts.items():
+                        if {c: cmap[c] for c in range(4)} != {0: 1, 1: 1, 2: 1, 3: 1}:
+                            errors.append(
+                                f"2v2 mirrored parent block {pid}: agent '{aid}' corners={dict(cmap)}"
+                            )
+                    if len(team_orderings) != 4:
                         errors.append(
-                            f"FFA4 3-order parent block {pid}: agent '{aid}' corners={dict(cmap)}"
+                            f"2v2 mirrored parent block {pid}: expected 4 distinct seatings, got {len(team_orderings)}"
                         )
-                if len(opposite_pair_counts) != 6 or any(
-                    cnt != 4 for cnt in opposite_pair_counts.values()
-                ):
+        elif mode == "ffa4":
+            expected_size = EXPECTED_PARENT_BLOCK_SIZE["ffa4"] if require_three_order_ffa4 else 4
+            if len(pblock) != expected_size:
+                errors.append(
+                    f"FFA4 parent block {pid} has {len(pblock)} matches (expected {expected_size})"
+                )
+                continue
+            if len(pblock) == 12:
+                if len({m.block_id for m in pblock}) != 3:
                     errors.append(
-                        f"FFA4 3-order parent block {pid}: unbalanced opposite pairs "
-                        f"{dict(opposite_pair_counts)}"
+                        f"FFA4 3-order parent block {pid}: expected 3 order subblocks, "
+                        f"got {len({m.block_id for m in pblock})}"
                     )
+                corner_counts = defaultdict(lambda: defaultdict(int))
+                opposite_pair_counts: dict[tuple[str, str], int] = defaultdict(int)
+                for m in pblock:
+                    by_c = {s.corner: s.agent_id for s in m.seats}
+                    for c, aid in by_c.items():
+                        corner_counts[aid][c] += 1
+                    for c0, c2 in ((0, 2), (1, 3)):
+                        pair = (by_c[c0], by_c[c2])
+                        canon = (pair[0], pair[1]) if pair[0] < pair[1] else (pair[1], pair[0])
+                        opposite_pair_counts[canon] += 1
+                if len(corner_counts) != 4:
+                    errors.append(f"FFA4 3-order parent block {pid}: expected 4 agents")
+                else:
+                    for aid, cmap in corner_counts.items():
+                        if {c: cmap[c] for c in range(4)} != {0: 3, 1: 3, 2: 3, 3: 3}:
+                            errors.append(
+                                f"FFA4 3-order parent block {pid}: agent '{aid}' corners={dict(cmap)}"
+                            )
+                    if len(opposite_pair_counts) != 6 or any(
+                        cnt != 4 for cnt in opposite_pair_counts.values()
+                    ):
+                        errors.append(
+                            f"FFA4 3-order parent block {pid}: unbalanced opposite pairs "
+                            f"{dict(opposite_pair_counts)}"
+                        )
+        else:
+            errors.append(f"Parent block {pid} has unsupported mode: {mode}")
 
     return (ok_sub and not errors), tuple(errors)
 

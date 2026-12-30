@@ -28,6 +28,7 @@ OLD_UNITS = (
     "nr besitzer typ x y leben zustand zielart zieleinheit zieluid zielgebaeude ziel zielx ziely laufx laufy "
     "auswahlvon auswahlmarke gruppe gruppenuid ladung arbeitsplatz erreichbar nahziel nahangreifer"
 )
+RECORD_UNITS = OLD_UNITS + " munition"
 OLD_BUILDINGS = "nr besitzer typ x y leben uid erreichbar vorrat grenze verbund ware feuer"
 
 
@@ -287,7 +288,7 @@ def test_the_rounds_of_a_record_come_under_the_names_the_reckoning_uses(data):
         and by_number[2]["typ"] == LORD
         and by_number[2]["leben"] == 100000
     )
-    assert set(by_number[1]) == set(OLD_UNITS.split()) and (buildings, intents) == ({}, {})
+    assert set(by_number[1]) == set(RECORD_UNITS.split()) and (buildings, intents) == ({}, {})
 
 
 def test_the_rating_of_a_record_is_reckoned_again_when_its_snapshots_have_grown(data):

@@ -274,10 +274,25 @@ def iron_load(rules=None, fear=0, skirmish=True):
     return _PHYS.effective_delivery(VANILLA if rules is None else rules, IRON, fear, skirmish)
 
 
-def quarry_oxen_needed(dist, rules=None, fear=0, skirmish=True):
-    """Integer ox tethers required per quarry at distance `dist` (`3-4` at dist 30 in Ascension F0 vs `2-3` Vanilla)."""
-    ratio = _PHYS.quarry_ox_ratio(dist, VANILLA if rules is None else rules, fear, skirmish)
-    return max(1, math.ceil(ratio))
+def quarry_oxen_needed(dist, rules=None, fear=0, skirmish=True, *, quarries=1):
+    """Integer ox tethers required for a quarry cluster (`ceil(sum(demand_i))`).
+
+    Computes `ceil(n_quarries * demand_per_quarry)` across the whole cluster rather than
+    rounding per quarry before multiplying (e.g. 5 quarries at `d=30` need `ceil(5 * 1.196) = 6`
+    tethers, NOT `5 * 2 = 10`). `dist` may be a scalar distance (with `quarries=n`) or a
+    sequence of per-quarry distances.
+    """
+    active = VANILLA if rules is None else rules
+    if isinstance(dist, (list, tuple)):
+        if not dist:
+            return 0
+        total = sum(_PHYS.quarry_ox_ratio(d, active, fear, skirmish) for d in dist)
+        return max(1, math.ceil(total))
+    n_quarries = int(quarries)
+    if n_quarries <= 0:
+        return 0
+    ratio = _PHYS.quarry_ox_ratio(dist, active, fear, skirmish)
+    return max(1, math.ceil(n_quarries * ratio))
 
 
 def bread_next_stage(
@@ -393,12 +408,14 @@ def stage(product, have, goods, rising=(), *, rules=None, dist=None, fear=0):
     for code in reversed(stages[1:]):
         work = table[code]
         if "serves" in work:
-            per = (
-                quarry_oxen_needed(dist, rules=rules, fear=fear)
-                if (rules is not None and dist is not None and code == OX_TETHER)
-                else work["per"]
-            )
-            if have.get(code, 0) < per * have.get(work["serves"], 0):
+            n_served = have.get(work["serves"], 0)
+            if n_served <= 0:
+                continue
+            if rules is not None and dist is not None and code == OX_TETHER:
+                needed = quarry_oxen_needed(dist, rules=rules, fear=fear, quarries=n_served)
+            else:
+                needed = work["per"] * n_served
+            if have.get(code, 0) < needed:
                 return code
             continue
         source = work.get("from")

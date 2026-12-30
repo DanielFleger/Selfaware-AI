@@ -18,9 +18,9 @@ spec.loader.exec_module(tables)
 
 UNIT_HEAD = (
     "nr besitzer typ x y leben zustand zielart zieleinheit zieluid zielgebaeude ziel zielx ziely laufx laufy "
-    "auswahlvon auswahlmarke gruppe gruppenuid ladung arbeitsplatz erreichbar nahziel nahangreifer"
+    "auswahlvon auswahlmarke gruppe gruppenuid ladung arbeitsplatz erreichbar nahziel nahangreifer munition"
 )
-UNIT_ROW = "1 0 47 85 135 20000 205 3 0 0 0 0 0 0 85 135 0 0 1 2130 0 0 -1 0 0"
+UNIT_ROW = "1 0 47 85 135 20000 205 3 0 0 0 0 0 0 85 135 0 0 1 2130 0 0 -1 0 0 0"
 BUILDING_HEAD = "nr besitzer typ x y leben uid erreichbar vorrat grenze verbund ware feuer ex ey"
 BUILDING_ROWS = (
     "1 1 41 336 186 0 3826 1 0 0 0 0 0 339 193",

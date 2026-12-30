@@ -829,16 +829,85 @@ def solve_household_4week(
     else:
         floor_pop = PEOPLE_STAY_FROM * HUNDREDTHS
 
+    # Precompute loop invariants once across all `(ration, tax)` pairs (exact OpenSHC integer parity)
+    ration_pop = active.food.ration_pop
+    max_r = len(ration_pop) - 1
+    ration_share = active.food.ration_share
+    food_per_person = active.food.per_person
+    food_clock = active.food.food_clock
+    variety_pop = active.food.variety_pop
+    max_v = len(variety_pop) - 1
+    ftypes = int(food_types_eaten)
+    tax_pop = active.tax.pop_weekly
+    max_t = len(tax_pop) - 1
+    tax_gold_x100 = active.tax.gold_x100
+    max_tg = len(tax_gold_x100) - 1
+    is_vanilla_tax = neutral == 3 and tax_gold_x100 == VANILLA.tax.gold_x100
+
+    inns_clamped = max(0, int(working_inns))
+    base_inv = (
+        _PHYS.crowding_penalty_weekly(active, int(crowding))
+        + (400 if fair else 0)
+        + _PHYS.religion_popularity_weekly(
+            active,
+            max(0, min(100, int(blessed_pct))),
+            bool(has_church),
+            bool(has_cathedral),
+        )
+        + active.fear.pop_weekly[max(0, min(len(active.fear.pop_weekly) - 1, int(fear_level) + 5))]
+        + int(visible_event_delta)
+    )
+    ale_cache: dict[int, int] = {}
+    ale_pop_fn = _PHYS.ale_popularity_weekly
+
+    inflow_w = max(0.0, float(food_inflow_per_week))
+    food_price_f = float(food_unit_price)
+    arrival_val_f = float(arrival_value_gold)
+    init_inc = max(0, int(income_acc))
+    init_bribe = max(0, int(bribe_acc))
+    init_food = max(0.0, float(food_available))
+    init_clk = max(0, min(3999, int(peasant_clock)))
+    if housing_free is not None:
+        init_free_room: int | None = max(0, int(housing_free))
+    elif not growing or require_steady:
+        init_free_room = 0
+    else:
+        init_free_room = None
+    settle_week_flags = tuple((phase + w) % 4 == 3 for w in range(n_weeks))
+
+    # Precompute tax-level lookup tuples once across all ration choices
+    tax_specs = []
+    for t in tax_choices:
+        t_clamped = max(0, min(max_t, t))
+        tp_pos = tax_pop[t_clamped]
+        tp_zero = tax_pop[neutral] if t_clamped < neutral else tp_pos
+        if tax_gold_x100:
+            t_glvl = max(0, min(max_tg, int(t)))
+            t_rate = abs(int(tax_gold_x100[t_glvl]))
+        else:
+            t_glvl = neutral
+            t_rate = 0
+        tax_specs.append((t, tp_pos, tp_zero, t_glvl, t_rate))
+
     candidates: list[dict] = []
     for r in ration_choices:
-        r_idx = max(0, min(len(active.food.ration_pop) - 1, int(r)))
-        eaten_week = eaten_a_month(pop_n, r_idx, percent, rules=active) / 4.0
-        for t in tax_choices:
+        r_idx = max(0, min(max_r, int(r)))
+        num, den = ration_share[r_idx]
+        food_num = food_per_person * percent * num * MONTH_TICKS
+        food_den = 100 * den * food_clock
+        var_bonus = variety_pop[min(max_v, ftypes - 2)] if (r_idx > 0 and ftypes >= 2) else 0
+        food_pop_has = ration_pop[r_idx] + var_bonus
+        food_pop_none = ration_pop[0]
+        food_pop_zero_has = ration_pop[-1] + var_bonus
+        food_pop_zero_none = ration_pop[-1]
+
+        for t, tp_pos, tp_zero, t_glvl, t_rate in tax_specs:
+            sim_pop_n = pop_n
             sim_pop = start_pop
             sim_gold = start_gold
-            sim_inc = max(0, int(income_acc))
-            sim_bribe = max(0, int(bribe_acc))
-            food_stock = max(0.0, float(food_available))
+            sim_inc = init_inc
+            sim_bribe = init_bribe
+            food_stock = init_food
             total_eaten = 0.0
             outage_weeks = 0
             bribe_clamped_weeks = 0
@@ -846,27 +915,42 @@ def solve_household_4week(
             weekly_pops: list[int] = []
             weekly_deltas: list[int] = []
             weekly_steps: list[int] = []
-            clk = max(0, min(3999, int(peasant_clock)))
+            weekly_populations: list[int] = []
+            clk = init_clk
             arrivals = 0
-            free_room = None if housing_free is None else max(0, int(housing_free))
+            despawns = 0
+            free_room = init_free_room
 
             for w in range(n_weeks):
-                # 1. Food flow & consumption during week w
-                food_stock += max(0.0, float(food_inflow_per_week))
-                if r_idx > 0 and eaten_week > 0.0:
-                    consumed = min(food_stock, eaten_week)
-                    food_stock -= consumed
-                    total_eaten += consumed
+                weekly_populations.append(sim_pop_n)
+                # 1. Food flow & consumption during week w (using current updated population!)
+                food_stock += inflow_w
+                if r_idx > 0 and sim_pop_n > 0 and food_num > 0:
+                    eaten_week = (sim_pop_n * food_num / food_den) / 4.0
+                    if eaten_week > 0.0:
+                        consumed = food_stock if food_stock < eaten_week else eaten_week
+                        food_stock -= consumed
+                        total_eaten += consumed
                 has_food = food_stock > 1e-9
                 if not has_food:
                     outage_weeks += 1
 
                 # 2. updateTaxing() runs BEFORE updatePopularity() in processSingleTimeTick.cpp
-                di, db = _PHYS.weekly_tax_accumulator_delta(t, pop_n, sim_gold, rules=active)
-                sim_inc += di
-                sim_bribe += db
-                if (phase + w) % 4 == 3:
-                    sim_gold, _ = _PHYS.settle_monthly_tax(sim_gold, sim_inc, sim_bribe)
+                if sim_pop_n > 0 and tax_gold_x100:
+                    if t_glvl > neutral:
+                        if is_vanilla_tax:
+                            sim_inc += ((t_glvl - 1) * sim_pop_n) // 2
+                        else:
+                            sim_inc += (t_rate * sim_pop_n) // 40
+                    elif t_glvl < neutral and sim_gold > 0:
+                        if is_vanilla_tax:
+                            sim_bribe += ((5 - t_glvl) * sim_pop_n) // 2
+                        else:
+                            sim_bribe += (t_rate * sim_pop_n) // 40
+                if settle_week_flags[w]:
+                    sim_gold = sim_gold + (sim_inc // 10) - (sim_bribe // 10)
+                    if sim_gold < 0:
+                        sim_gold = 0
                     sim_inc = 0
                     sim_bribe = 0
 
@@ -874,63 +958,73 @@ def solve_household_4week(
                 if t < neutral and sim_gold <= 0:
                     bribe_clamped_weeks += 1
 
-                if pop_n <= 3 and sim_pop < 5000:
+                if sim_pop_n <= 3 and sim_pop < 5000:
                     # OpenSHC updatePopularity.cpp:42-46 low-population rescue reset
                     low_pop_reset_hit = True
                     new_pop = 7500
                     dp = new_pop - sim_pop
                 else:
-                    eff_types = int(food_types_eaten) if (has_food and r_idx > 0) else 0
-                    bd = _PHYS.weekly_popularity_breakdown(
-                        active,
-                        rations=r_idx,
-                        food_types_eaten=eff_types,
-                        has_food=has_food,
-                        population=pop_n,
-                        crowding=int(crowding),
-                        tax_level=t,
-                        gold=sim_gold,
-                        fear_level=int(fear_level),
-                        ale_inns=max(0, int(working_inns)),
-                        blessed_pct=max(0, min(100, int(blessed_pct))),
-                        has_church=bool(has_church),
-                        has_cathedral=bool(has_cathedral),
-                        fair=bool(fair),
-                    )
-                    dp = sum(bd.values()) + int(visible_event_delta)
-                    new_pop = max(0, min(10000, sim_pop + dp))
+                    if sim_pop_n <= 0:
+                        food_delta = food_pop_zero_has if has_food else food_pop_zero_none
+                    elif has_food:
+                        food_delta = food_pop_has
+                    else:
+                        food_delta = food_pop_none
+                    tax_delta = tp_pos if sim_gold > 0 else tp_zero
+                    ale_delta = ale_cache.get(sim_pop_n)
+                    if ale_delta is None:
+                        ale_delta = ale_pop_fn(active, inns_clamped, sim_pop_n)
+                        ale_cache[sim_pop_n] = ale_delta
+                    dp = base_inv + food_delta + tax_delta + ale_delta
+                    new_pop = sim_pop + dp
+                    if new_pop < 0:
+                        new_pop = 0
+                    elif new_pop > 10000:
+                        new_pop = 10000
 
                 sim_pop = new_pop
                 weekly_pops.append(sim_pop)
                 weekly_deltas.append(dp)
 
                 # 4. processPeasantSpawnAndDespawnCycle()
-                band = max(0, min(max_band, sim_pop // 500))
+                band = sim_pop // 500
+                if band < 0:
+                    band = 0
+                elif band > max_band:
+                    band = max_band
                 step = pgr[band]
                 weekly_steps.append(step)
                 if step > 0 and (free_room is None or free_room > 0):
                     prog = clk + step * WEEK_TICKS
                     gained = prog // 4000
                     if free_room is not None:
-                        gained = min(gained, free_room)
+                        if gained > free_room:
+                            gained = free_room
                         free_room -= gained
                     arrivals += gained
-                    clk = prog % 4000
+                    sim_pop_n += gained
+                    clk = prog % 4000 if (free_room is None or free_room > 0) else 0
+                elif step < 0 and sim_pop_n > 0:
+                    prog = clk + step * WEEK_TICKS
+                    if prog < 0:
+                        lost = -(prog // 4000)
+                        if lost > sim_pop_n:
+                            lost = sim_pop_n
+                        despawns += lost
+                        sim_pop_n -= lost
+                        if free_room is not None:
+                            free_room += lost
+                        clk = prog % 4000 if sim_pop_n > 0 else 0
+                    else:
+                        clk = prog
 
             min_pop_seen = min(weekly_pops)
             min_delta_seen = min(weekly_deltas)
             cash_delta = sim_gold - start_gold
-            net_value = (
-                cash_delta
-                - total_eaten * float(food_unit_price)
-                + arrivals * float(arrival_value_gold)
-            )
+            net_pop_change = arrivals - despawns
+            net_value = cash_delta - total_eaten * food_price_f + net_pop_change * arrival_val_f
             next_step = weekly_steps[0]
-            ticks_next = (
-                math.ceil((4000 - max(0, min(3999, int(peasant_clock)))) / next_step)
-                if next_step > 0
-                else None
-            )
+            ticks_next = math.ceil((4000 - init_clk) / next_step) if next_step > 0 else None
 
             # Feasibility check (never plan to collapse into the <=3 pop reset exception)
             if low_pop_reset_hit and start_pop >= 5000:
@@ -954,6 +1048,8 @@ def solve_household_4week(
                     "min_weekly_delta": min_delta_seen,
                     "weekly_pops": tuple(weekly_pops),
                     "weekly_deltas": tuple(weekly_deltas),
+                    "weekly_populations": tuple(weekly_populations),
+                    "end_population": sim_pop_n,
                     "final_gold": sim_gold,
                     "cash_delta": cash_delta,
                     "pending_income_acc": sim_inc,
@@ -967,6 +1063,8 @@ def solve_household_4week(
                     "final_arrival_step": weekly_steps[-1],
                     "ticks_to_next_arrival": ticks_next,
                     "projected_arrivals": arrivals,
+                    "projected_despawns": despawns,
+                    "net_population_change": net_pop_change,
                     "net_value": round(net_value, 4),
                 }
             )

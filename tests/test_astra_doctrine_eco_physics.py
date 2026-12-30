@@ -13,9 +13,9 @@ from types import MappingProxyType
 
 import pytest
 
-from ai.brain import economy, fear, growth
+from ai.brain import economy, fear, ground, growth, works
+from ai.corpus import balance_fingerprint, probe
 from ai.corpus import openshc_physics as phys
-from ai.corpus import probe
 from ai.corpus.schema import (
     BT_BATTERINGRAM,
     BT_CATAPULT,
@@ -663,9 +663,24 @@ def test_quarry_ox_dispatch_demand_raw_vs_delivered_and_cluster_ceil():
     assert phys.quarry_cluster_oxen_required([(3.2, 30.0), (3.2, 30.0), (3.2, 30.0)]) == 4
     assert phys.quarry_cluster_oxen_required([]) == 0
 
-    # Backward compatibility: legacy quarry_ox_ratio unchanged
-    assert phys.quarry_ox_ratio(30.0, VANILLA) == pytest.approx(3.2 * 2392 / (12.0 * 800.0))
+    # UpdateQuarryWorker raw-8-block fix: quarry_ox_ratio returns 1.196 for BOTH V & A!
+    assert phys.quarry_ox_ratio(30.0, VANILLA) == pytest.approx(1.196)
     assert phys.quarry_ox_ratio(30.0, asc) == pytest.approx(1.196)
+
+    # Cluster rounding in works.py & ground.py: 5 identical Ascension quarries at d=30 need
+    # ceil(5 * 1.196) = 6 tethers, NOT 5 * 2 = 10!
+    assert works.quarry_oxen_needed(30.0, asc, quarries=5) == 6
+    assert works.quarry_oxen_needed(30.0, VANILLA, quarries=5) == 6
+    assert ground.quarry_oxen_needed(30.0, asc, quarries=5) == 6
+    assert works.quarry_oxen_needed([30.0] * 5, asc) == 6
+    assert (
+        works.stage(works.STONE, {works.QUARRY: 5, works.OX_TETHER: 5}, {}, rules=asc, dist=30.0)
+        == works.OX_TETHER
+    )
+    assert (
+        works.stage(works.STONE, {works.QUARRY: 5, works.OX_TETHER: 6}, {}, rules=asc, dist=30.0)
+        == works.QUARRY
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -910,3 +925,195 @@ def test_lethal_lord_assault_check_exact_section_63_numbers():
     assert dist_7["kill_probability"] < 0.90
     assert dist_8["commit"] is True
     assert dist_8["min_attackers_for_confidence"] == 8
+
+
+# ---------------------------------------------------------------------------
+# 6. PR #7 Astra & Opus P1/P2 Regressions (Half-Ammo FP, Opening, Fear, 4-Week Pop)
+# ---------------------------------------------------------------------------
+
+
+def test_siege_half_ammo_in_live_ruleset_and_balance_fingerprint():
+    """Astra P1: LiveRuleset carries siege_half_ammo and toggling it changes balance_fingerprint."""
+    asc, _, _ = _load_ascension_pair()
+
+    assert VANILLA.siege_half_ammo is False
+    assert asc.siege_half_ammo is True
+
+    # Toggling siege_half_ammo ALWAYS changes balance_fingerprint
+    van_half = replace(VANILLA, siege_half_ammo=True)
+    asc_full = replace(asc, siege_half_ammo=False)
+    assert balance_fingerprint(van_half) != balance_fingerprint(VANILLA)
+    assert balance_fingerprint(asc_full) != balance_fingerprint(asc)
+    assert van_half.balance_fingerprint != VANILLA.balance_fingerprint
+    assert van_half.is_modded is True
+
+    # from_rebalancer_json populates siege_half_ammo from both siege.enable_half_siege_ammo & enable_half_ammo
+    from_nested = probe.from_rebalancer_json(
+        {"siege": {"enable_half_siege_ammo": True}}, base=VANILLA, name="nested_half"
+    )
+    from_alias = probe.from_rebalancer_json(
+        {"enable_half_ammo": True}, base=VANILLA, name="alias_half"
+    )
+    assert from_nested.siege_half_ammo is True
+    assert from_alias.siege_half_ammo is True
+    assert balance_fingerprint(from_nested) == balance_fingerprint(from_alias)
+    assert balance_fingerprint(from_nested) != balance_fingerprint(VANILLA)
+
+    # combat_rules_from_ruleset inherits siege_half_ammo automatically without needing rebalancer_cfg
+    comb_from_rules = combat_rules_from_ruleset(asc)
+    assert (comb_from_rules.siege_ammo_initial, comb_from_rules.siege_ammo_refill) == (10, 10)
+    comb_van = combat_rules_from_ruleset(VANILLA)
+    assert (comb_van.siege_ammo_initial, comb_van.siege_ammo_refill) == (20, 20)
+
+
+def test_opening_plan_zero_food_buildings_sets_peasant_ramp_ready_false():
+    """Astra P1: Ascension 0g/50w/50s building 0 food buildings MUST set peasant_ramp_ready=False."""
+    asc, _, _ = _load_ascension_pair()
+    plan = growth.opening_plan(
+        asc,
+        start_gold=0,
+        start_goods={"wood": 50, "stone": 50, "bread": 40},
+    )
+    food_built = sum(plan["counts"].get(c, 0) for c, _ in growth._FOOD_CHAINS)
+    assert food_built == 0
+    assert plan["wood_deadlock"] is False
+    assert plan["peasant_ramp_ready"] is False
+
+
+def test_fear_upper_envelope_empty_reachable_set_returns_safe_fallback():
+    """Astra P1: Empty reachable fear set NEVER returns an unreachable optimum."""
+    # Case 1: Explicit empty reachable_levels=()
+    res_empty = fear.solve_fear_upper_envelope(
+        population=60,
+        current_balance=-20,  # level -5
+        affected_neutral_flow_gold_per_month=250.0,
+        eligible_combat_opportunity_gold=5000.0,
+        baseline_non_fear_pop_weekly=200,
+        rules=VANILLA,
+        reachable_levels=(),
+    )
+    assert res_empty["optimal_level"] == -5
+    assert res_empty["current_level"] == -5
+    assert res_empty["reachable"] is False
+    assert res_empty["actions_needed"] == 0
+    assert res_empty["optimal_entry"]["reachable"] is False
+    assert res_empty["optimal_entry"]["actions_needed"] == 0
+    assert res_empty["optimal_entry"]["net_transitions"] == 0
+    assert res_empty["upper_envelope"] == ()
+
+    # Case 2: All 11 levels fail popularity floor (baseline=-1000, required_pop_delta=0)
+    res_infeasible = fear.solve_fear_upper_envelope(
+        population=60,
+        current_balance=8,  # level +2 (divisor=4)
+        affected_neutral_flow_gold_per_month=300.0,
+        eligible_combat_opportunity_gold=10000.0,
+        baseline_non_fear_pop_weekly=-1000,
+        rules=VANILLA,
+        required_pop_delta=0,
+    )
+    assert res_infeasible["optimal_level"] == 2
+    assert res_infeasible["current_level"] == 2
+    assert res_infeasible["reachable"] is False
+    assert res_infeasible["actions_needed"] == 0
+    assert res_infeasible["optimal_entry"]["reachable"] is False
+    assert res_infeasible["optimal_entry"]["actions_needed"] == 0
+    assert res_infeasible["upper_envelope"] == ()
+
+
+def test_household_4week_updates_population_across_weeks_for_arrivals_and_despawns():
+    """Opus P2: solve_household_4week updates population across weeks for arrivals & despawns."""
+    asc, _, _ = _load_ascension_pair()
+
+    # 1. Arrivals across 4 weeks increase later-week food consumption and tax income
+    sol_fixed = economy.solve_household_4week(
+        population=20,
+        current_pop=10000,
+        gold=100,
+        food_available=100.0,
+        working_inns=1,  # covers 30 -> +200 ale across 20..28
+        blessed_pct=0,
+        fear_level=0,
+        rules=VANILLA,
+        allowed_rations=(2,),
+        housing_free=0,
+        require_steady=True,
+        growing=True,
+    )
+    sol_growing = economy.solve_household_4week(
+        population=20,
+        current_pop=10000,
+        gold=100,
+        food_available=100.0,
+        working_inns=1,
+        blessed_pct=0,
+        fear_level=0,
+        rules=VANILLA,
+        allowed_rations=(2,),
+        housing_free=10,
+        require_steady=True,
+        growing=True,
+    )
+    assert sol_fixed["projected_arrivals"] == 0
+    assert sol_fixed["end_population"] == 20
+    assert sol_growing["projected_arrivals"] == 8  # 2 per week at step=40
+    assert sol_growing["end_population"] == 28
+    assert sol_growing["weekly_populations"] == (20, 22, 24, 26)
+    # Food consumed rises from 4 * 0.8 = 3.20 to 0.8 + 0.88 + 0.96 + 1.04 = 3.68
+    assert sol_fixed["food_consumed"] == pytest.approx(3.2, abs=1e-4)
+    assert sol_growing["food_consumed"] == pytest.approx(3.68, abs=1e-4)
+    # Tax settled at level 7 rises from (60*4)//10 = 24 to (60+66+72+78)//10 = 27!
+    assert sol_fixed["tax_level"] == 7 and sol_fixed["cash_delta"] == 24
+    assert sol_growing["tax_level"] == 7 and sol_growing["cash_delta"] == 27
+    assert sol_growing["cash_delta"] > sol_fixed["cash_delta"]
+
+    # Default growing=True with housing_free=None also updates population across weeks
+    sol_unbounded = economy.solve_household_4week(
+        population=20,
+        current_pop=10000,
+        gold=100,
+        food_available=100.0,
+        working_inns=1,
+        blessed_pct=0,
+        fear_level=0,
+        rules=VANILLA,
+        allowed_rations=(2,),
+        growing=True,
+    )
+    assert sol_unbounded["end_population"] == 28
+    assert sol_unbounded["weekly_populations"] == (20, 22, 24, 26)
+    assert sol_unbounded["food_consumed"] == pytest.approx(3.68, abs=1e-4)
+
+    # 2. Negative arrival steps (pop < 5000) cleanly simulate despawns without going below 0
+    sol_despawn = economy.solve_household_4week(
+        population=20,
+        current_pop=1000,
+        gold=0,
+        food_available=0.0,
+        working_inns=0,
+        blessed_pct=0,
+        fear_level=0,
+        rules=asc,
+        allowed_rations=(0,),
+        peasant_clock=2000,
+        growing=False,
+    )
+    assert sol_despawn["next_arrival_step"] < 0
+    assert sol_despawn["projected_despawns"] >= 4
+    assert 0 <= sol_despawn["end_population"] < 20
+    assert sol_despawn["net_population_change"] == -sol_despawn["projected_despawns"]
+
+    # Despawns clamp cleanly at 0 population even when starting with very few peasants
+    sol_floor = economy.solve_household_4week(
+        population=1,
+        current_pop=400,
+        gold=0,
+        food_available=0.0,
+        working_inns=0,
+        blessed_pct=0,
+        fear_level=0,
+        rules=asc,
+        allowed_rations=(0,),
+        peasant_clock=0,
+        growing=False,
+    )
+    assert sol_floor["end_population"] >= 0

@@ -37,12 +37,39 @@ DEFAULT_ANCHOR_RATING = 1500.0
 DEFAULT_MIN_BALANCE_FLOOR = 0.40
 DEFAULT_PL_L2_REG = 0.02
 
-# Expected matches per complete fairness block by mode (paired corner swaps / Latin square).
+# Expected matches per complete fairness subblock by mode (paired corner swaps / Latin square).
 EXPECTED_BLOCK_SIZE: Mapping[str, int] = {
     "1v1": 2,
     "2v2": 2,
     "ffa4": 4,
 }
+
+# Expected matches per complete competitive parent block by mode
+# (1v1 corner swap = 2, 2v2 mirrored = 4, FFA4 3-order = 12).
+EXPECTED_PARENT_BLOCK_SIZE: Mapping[str, int] = {
+    "1v1": 2,
+    "2v2": 4,
+    "ffa4": 12,
+}
+
+
+def _is_truthy(val: Any) -> bool:
+    """Fail-closed truthiness check for `simulated` / `synthetic` provenance flags.
+
+    Rejects `True`, `1`, non-zero numeric values (including `NaN`), `"true"`, `"yes"`,
+    `"1"`, and any non-falsy string/object so spoofed truthy values NEVER bypass live gates.
+    """
+    if val is None:
+        return False
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (int, float)):
+        return True if math.isnan(val) else val != 0
+    if isinstance(val, str):
+        low = val.strip().lower()
+        return low not in ("", "0", "false", "no", "n", "off", "none", "null")
+    return bool(val)
+
 
 # Canonical 24-cell evaluation grid: 2 balances x 4 start golds x 3 modes.
 DEFAULT_SLICE_BALANCES: tuple[str, ...] = ("vanilla", "ascension")
@@ -94,10 +121,24 @@ class MatchOutcome:
         return self.block_id
 
     @property
+    def is_simulated_or_synthetic(self) -> bool:
+        """True if ANY truthy `simulated`/`synthetic` flag or simulated/synthetic provenance is present."""
+        if _is_truthy(self.metadata.get("simulated")):
+            return True
+        if _is_truthy(self.metadata.get("synthetic")):
+            return True
+        raw = self.metadata.get("provenance")
+        if isinstance(raw, str) and raw.strip().lower() in ("simulated", "synthetic"):
+            return True
+        return False
+
+    @property
     def provenance(self) -> str:
-        """Fail-closed provenance classification (`live`, `simulated`, or `unknown`)."""
-        if self.metadata.get("simulated") is True:
+        """Fail-closed provenance classification (`live`, `simulated`, `synthetic`, or `unknown`)."""
+        if _is_truthy(self.metadata.get("simulated")):
             return "simulated"
+        if _is_truthy(self.metadata.get("synthetic")):
+            return "synthetic"
         raw = self.metadata.get("provenance")
         if isinstance(raw, str) and raw.strip():
             return raw.strip().lower()
@@ -105,8 +146,14 @@ class MatchOutcome:
 
     @property
     def is_live_provenance(self) -> bool:
-        """True ONLY when explicitly tagged `provenance='live'` and NOT simulated."""
-        return self.provenance == "live" and self.metadata.get("simulated") is not True
+        """True ONLY when explicitly tagged `provenance='live'` with neither `simulated` nor `synthetic` truthy."""
+        raw = self.metadata.get("provenance")
+        explicit_live = isinstance(raw, str) and raw.strip().lower() == "live"
+        return (
+            explicit_live
+            and not _is_truthy(self.metadata.get("simulated"))
+            and not _is_truthy(self.metadata.get("synthetic"))
+        )
 
     @property
     def is_scoreable(self) -> bool:
@@ -954,48 +1001,128 @@ def _agent_outcome_score(outcome: MatchOutcome, agent_id: str) -> float | None:
     return None
 
 
+def is_live_provenance(outcome: MatchOutcome) -> bool:
+    """Fail-closed provenance check: explicit `provenance == 'live'` and neither `simulated` nor `synthetic` truthy."""
+    return outcome.is_live_provenance
+
+
+def _expected_match_ids_by_parent(
+    expected_schedule: Sequence[Any] | Mapping[str, Any] | None,
+) -> dict[str, frozenset[str]] | None:
+    if expected_schedule is None:
+        return None
+    if isinstance(expected_schedule, Mapping):
+        return {
+            str(pid): frozenset(str(mid) for mid in mids) for pid, mids in expected_schedule.items()
+        }
+    grouped: dict[str, set[str]] = defaultdict(set)
+    for item in expected_schedule:
+        pid = getattr(item, "effective_parent_block_id", None)
+        if not pid:
+            pid = getattr(item, "parent_block_id", "") or getattr(item, "block_id", "")
+        mid = str(item.match_id)
+        grouped[str(pid)].add(mid)
+    return {pid: frozenset(mids) for pid, mids in grouped.items()}
+
+
 def filter_complete_parent_blocks(
     outcomes: Sequence[MatchOutcome],
     *,
     mode_filter: str | None = None,
     require_complete_blocks: bool = True,
+    require_mirrored_2v2: bool = True,
+    require_three_order_ffa4: bool = True,
+    expected_schedule: Sequence[Any] | Mapping[str, Any] | None = None,
 ) -> tuple[dict[str, list[MatchOutcome]], int]:
-    """Group unique `match_id` outcomes by `effective_parent_block_id` and exclude tainted blocks.
+    """Group outcomes by `effective_parent_block_id` and exclude tainted/incomplete parent blocks.
 
-    If ANY match inside a parent block is unhealthy (`crash`, `hang`, `invalid`) or any
-    subblock (`block_id`) has fewer matches than `EXPECTED_BLOCK_SIZE[mode]`, the ENTIRE
-    parent block is excluded so seat/opposite-corner symmetry is never violated.
+    Fail-closed invariants:
+    1. Duplicate `match_id`s are detected BEFORE filtering and taint/exclude every parent block
+       referenced by any conflicting copy (preventing simulated duplicates from sneaking past).
+    2. Any unhealthy outcome (`crash`, `hang`, `invalid`) or mixed mode inside a parent block
+       excludes the ENTIRE parent block.
+    3. When `require_complete_blocks=True`, enforces exact subblock sizes (`1v1: 2`, `2v2: 2`,
+       `ffa4: 4`) AND complete parent-block sizes (`1v1: >=2` multiple of 2, `2v2: >=4` multiple
+       of 4 with `>=2` subblocks when `require_mirrored_2v2=True`, `ffa4: >=12` multiple of 12
+       with `>=3` subblocks when `require_three_order_ffa4=True`).
+    4. When `expected_schedule` is passed, requires exact scheduled `match_id` set equality for
+       every parent block.
     """
-    seen_ids: set[str] = set()
-    by_parent: dict[str, list[MatchOutcome]] = defaultdict(list)
+    expected_by_parent = _expected_match_ids_by_parent(expected_schedule)
+
+    by_mid: dict[str, list[MatchOutcome]] = defaultdict(list)
     for o in outcomes:
         if mode_filter is not None and o.mode != mode_filter:
             continue
-        if o.match_id in seen_ids:
+        by_mid[o.match_id].append(o)
+
+    tainted_pids: set[str] = set()
+    by_parent: dict[str, list[MatchOutcome]] = defaultdict(list)
+    for group in by_mid.values():
+        if len(group) > 1:
+            for dup_o in group:
+                tainted_pids.add(dup_o.effective_parent_block_id)
             continue
-        seen_ids.add(o.match_id)
+        o = group[0]
         by_parent[o.effective_parent_block_id].append(o)
 
     complete: dict[str, list[MatchOutcome]] = {}
-    excluded = 0
+    excluded = len(tainted_pids - set(by_parent))
     for pid, items in by_parent.items():
-        if not all(o.is_scoreable for o in items):
+        if pid in tainted_pids:
             excluded += 1
             continue
+        if not items or not all(o.is_scoreable for o in items):
+            excluded += 1
+            continue
+        modes = {o.mode for o in items}
+        if len(modes) != 1:
+            excluded += 1
+            continue
+        mode = next(iter(modes))
+
+        if expected_by_parent is not None:
+            exp_ids = expected_by_parent.get(pid)
+            if exp_ids is None or frozenset(o.match_id for o in items) != exp_ids:
+                excluded += 1
+                continue
+
         if require_complete_blocks:
             subblocks: dict[str, list[MatchOutcome]] = defaultdict(list)
             for o in items:
                 subblocks[o.block_id].append(o)
-            sub_ok = True
-            for sub_items in subblocks.values():
-                mode = sub_items[0].mode
-                expected = EXPECTED_BLOCK_SIZE.get(mode, 2)
-                if len(sub_items) < expected:
-                    sub_ok = False
-                    break
-            if not sub_ok:
+            expected_sub = EXPECTED_BLOCK_SIZE.get(mode, 2)
+            if any(len(sub_items) != expected_sub for sub_items in subblocks.values()):
                 excluded += 1
                 continue
+            if mode == "1v1":
+                if len(items) < 2 or len(items) % 2 != 0:
+                    excluded += 1
+                    continue
+            elif mode == "2v2":
+                min_parent = 4 if require_mirrored_2v2 else 2
+                min_subs = 2 if require_mirrored_2v2 else 1
+                if (
+                    len(items) < min_parent
+                    or len(items) % min_parent != 0
+                    or len(subblocks) < min_subs
+                ):
+                    excluded += 1
+                    continue
+            elif mode == "ffa4":
+                min_parent = 12 if require_three_order_ffa4 else 4
+                min_subs = 3 if require_three_order_ffa4 else 1
+                if (
+                    len(items) < min_parent
+                    or len(items) % min_parent != 0
+                    or len(subblocks) < min_subs
+                ):
+                    excluded += 1
+                    continue
+            else:
+                if len(items) < 2:
+                    excluded += 1
+                    continue
         complete[pid] = items
     return complete, excluded
 
@@ -1121,6 +1248,9 @@ def compute_balanced_slice_fitness(
     required_cells: Sequence[tuple[str, int, str]] | None = None,
     min_blocks_per_cell: int = 1,
     require_complete_blocks: bool = True,
+    require_mirrored_2v2: bool = True,
+    require_three_order_ffa4: bool = True,
+    expected_schedule: Sequence[Any] | Mapping[str, Any] | None = None,
 ) -> BalancedSliceFitness:
     """Compute equal-weighted `(balance, start_gold, mode)` slice fitness.
 
@@ -1132,6 +1262,9 @@ def compute_balanced_slice_fitness(
     parent_blocks, _excluded = filter_complete_parent_blocks(
         outcomes,
         require_complete_blocks=require_complete_blocks,
+        require_mirrored_2v2=require_mirrored_2v2,
+        require_three_order_ffa4=require_three_order_ffa4,
+        expected_schedule=expected_schedule,
     )
     return _balanced_slice_fitness_from_parent_blocks(
         parent_blocks,
@@ -1175,6 +1308,9 @@ def paired_difference_bootstrap_ci(
     mode_filter: str | None = None,
     required_cells: Sequence[tuple[str, int, str]] | None = None,
     require_complete_blocks: bool = True,
+    require_mirrored_2v2: bool = True,
+    require_three_order_ffa4: bool = True,
+    expected_schedule: Sequence[Any] | Mapping[str, Any] | None = None,
 ) -> PairedDifferenceCI:
     """Bootstrap whole complete matched parent blocks and compute one-sided 95% lower bounds
     directly on `Δscore`, `Δrating`, and `ΔF` (candidate minus incumbent).
@@ -1187,6 +1323,9 @@ def paired_difference_bootstrap_ci(
         outcomes,
         mode_filter=mode_filter,
         require_complete_blocks=require_complete_blocks,
+        require_mirrored_2v2=require_mirrored_2v2,
+        require_three_order_ffa4=require_three_order_ffa4,
+        expected_schedule=expected_schedule,
     )
 
     # Identify complete parent blocks containing BOTH candidate_id and incumbent_id

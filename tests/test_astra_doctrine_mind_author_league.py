@@ -40,6 +40,8 @@ from ai.mind.beliefs import (
 )
 from ai.mind.decision import (
     CAMPFIRE_CAPACITY,
+    COMBAT_UNIT_TYPES,
+    FALLBACK_DIRECTIVES,
     LORD_CRITICAL_HP_FRAC,
     DecisionContext,
     MindEngine,
@@ -47,6 +49,7 @@ from ai.mind.decision import (
 from ai.mind.profile import load_all_personalities, validate_pack
 from ai.mind.store import ConceptStore, StaleIdentityError, StoreIdentity
 from ai.observe.seat_view import FairnessGate, build_seat_view
+from selfaware.execution.ledger import ActionLedger
 from tools.league.diversity import StrategyFingerprint
 from tools.league.hillclimb import evaluate_competitive_promotion
 from tools.league.ratings import (
@@ -729,30 +732,59 @@ def _make_full_24_cell_live_panel(
                         )
                     )
             else:  # ffa4
-                # 4-game Latin square (or 12-game 3-order) under shared parent_block_id
-                for rot in range(4):
-                    if flavor == "cand_win":
-                        ranks = (1, 3, 2, 4)
-                    elif flavor == "inc_win":
-                        ranks = (3, 1, 2, 4)
-                    else:
-                        ranks = (1, 3, 2, 4) if rot % 2 == 0 else (3, 1, 2, 4)
-                    outcomes.append(
-                        MatchOutcome(
-                            f"{pid}:r{rot}",
-                            f"{pid}:ord0",
-                            "ffa4",
-                            bal,
-                            gold,
-                            "Flood plains of Jordan.map",
-                            "holdout",
-                            (("Cand",), ("Inc",), ("Wolf-Vanilla",), ("Saladin-Vanilla",)),
-                            ranks,
-                            26000,
-                            metadata=meta,
-                            parent_block_id=pid,
+                # Complete 12-game 3-order FFA4 parent block (ABCD, ACBD, ABDC x 4 rotations)
+                base_players = ("Cand", "Inc", "Wolf-Vanilla", "Saladin-Vanilla")
+                for ord_idx, perm in enumerate(((0, 1, 2, 3), (0, 2, 1, 3), (0, 1, 3, 2))):
+                    ordered = tuple(base_players[i] for i in perm)
+                    for rot in range(4):
+                        seats_order = tuple(ordered[(c + rot) % 4] for c in range(4))
+                        teams = tuple((agent,) for agent in seats_order)
+                        if flavor == "cand_win":
+                            rank_by_agent = {
+                                "Cand": 1,
+                                "Wolf-Vanilla": 2,
+                                "Inc": 3,
+                                "Saladin-Vanilla": 4,
+                            }
+                        elif flavor == "inc_win":
+                            rank_by_agent = {
+                                "Inc": 1,
+                                "Wolf-Vanilla": 2,
+                                "Cand": 3,
+                                "Saladin-Vanilla": 4,
+                            }
+                        else:
+                            if (ord_idx * 4 + rot) % 2 == 0:
+                                rank_by_agent = {
+                                    "Cand": 1,
+                                    "Wolf-Vanilla": 2,
+                                    "Inc": 3,
+                                    "Saladin-Vanilla": 4,
+                                }
+                            else:
+                                rank_by_agent = {
+                                    "Inc": 1,
+                                    "Wolf-Vanilla": 2,
+                                    "Cand": 3,
+                                    "Saladin-Vanilla": 4,
+                                }
+                        ranks = tuple(rank_by_agent[agent] for agent in seats_order)
+                        outcomes.append(
+                            MatchOutcome(
+                                f"{pid}:o{ord_idx}:r{rot}",
+                                f"{pid}:ord{ord_idx}",
+                                "ffa4",
+                                bal,
+                                gold,
+                                "Flood plains of Jordan.map",
+                                "holdout",
+                                teams,
+                                ranks,
+                                26000,
+                                metadata=meta,
+                                parent_block_id=pid,
+                            )
                         )
-                    )
             block_seq += 1
     return outcomes
 
@@ -1641,3 +1673,667 @@ def test_order13_concept_store_session_epoch_identity_guard_and_reset():
     assert store.seat == 2
     assert store.observer_slot == 2
     assert store.stats()["identity"] == (2, "match_beta", 1, 2)
+
+
+# ---------------------------------------------------------------------------
+# PR #7 Hardening Regressions (Astra P0/P1/P2 & Opus P0/P1/P2)
+# ---------------------------------------------------------------------------
+
+
+def _build_seat_view_for(
+    *,
+    me: int,
+    tick: int,
+    load_epoch: int,
+    gold: int = 1200,
+    own_units: list[dict[str, Any]] | None = None,
+    enemy_units: list[dict[str, Any]] | None = None,
+) -> Any:
+    goods = [0] * 24
+    goods[facts.EYE_GOODS_INDEX["GOLD"]] = gold
+    goods[facts.EYE_GOODS_INDEX["WOOD"]] = 90
+    goods[facts.EYE_GOODS_INDEX["STONE"]] = 40
+    goods[facts.EYE_GOODS_INDEX["FRUIT"]] = 100
+    other = 2 if me == 1 else 1
+    raw_view = {
+        "tick": tick,
+        "players": [
+            {
+                "slot": me,
+                "team": 1,
+                "seat_kind": "samurai",
+                "popularity": 8200,
+                "population": 40,
+                "housing": 48,
+                "tax_level": 4,
+                "rations": 2,
+                "goods": goods,
+            },
+            {"slot": other, "team": 2, "seat_kind": "human", "goods": [0] * 24},
+        ],
+        "units": {f"{me}:{facts.PEASANT}": 12, f"{me}:{facts.LORD}": 1, f"{other}:{facts.LORD}": 1},
+        "buildings": {f"{me}:8": 1, f"{me}:19": 1, f"{me}:26": 1, f"{other}:8": 1},
+    }
+    keeps = {me: (100, 100), other: (280, 280)}
+    raw_units: list[dict[str, Any]] = [
+        {"nr": 1, "owner": me, "type": facts.LORD, "x": 100, "y": 100, "health": 150000},
+        {"nr": 2, "owner": other, "type": facts.LORD, "x": 280, "y": 280, "health": 150000},
+    ]
+    if own_units is not None:
+        raw_units.extend(own_units)
+    else:
+        raw_units.append(
+            {"nr": 10, "owner": me, "type": facts.SWORDSMAN, "x": 108, "y": 100, "health": 25000}
+        )
+    if enemy_units is not None:
+        raw_units.extend(enemy_units)
+    else:
+        raw_units.append(
+            {"nr": 50, "owner": other, "type": facts.ARCHER, "x": 265, "y": 265, "health": 10000}
+        )
+    return build_seat_view(
+        raw_view,
+        raw_units,
+        keeps,
+        me,
+        fairness="fair_human_strict",
+        load_epoch=load_epoch,
+    )
+
+
+def test_pr7_commit_to_ledger_strict_identity_and_tick_validation():
+    """Astra P0 #3: `commit_to_ledger` rejects cross-seat, cross-epoch, stale, future, and
+    wrong-instance/session bundles with ZERO intents registered into the ledger."""
+    pack = load_all_personalities()["sovereign"]
+    engine = MindEngine(pack)
+
+    # Evaluate authoritative bundle on (seat=1, epoch=1, tick=100, instance_id=1, session_id="s1")
+    sv_origin = _build_seat_view_for(me=1, tick=100, load_epoch=1)
+    bundle = engine.evaluate(
+        sv_origin,
+        context=DecisionContext(instance_id=1, session_id="s1"),
+    )
+    assert bundle.seat_slot == 1
+    assert bundle.me == 1
+    assert bundle.load_epoch == 1
+    assert bundle.tick == 100
+    assert bundle.instance_id == 1
+    assert bundle.session_id == "s1"
+
+    # 1. Astra's exact probe: (seat=1, epoch=1, tick=100) presented to (seat=2, epoch=3, tick=900)
+    sv_other = _build_seat_view_for(me=2, tick=900, load_epoch=3)
+    snap_other = sv_other.to_domain_snapshot(instance=1)
+    ledger_other = ActionLedger(snap_other.session)
+    registered = engine.commit_to_ledger(bundle, snap_other, ledger_other)
+    assert registered == ()
+    assert len(ledger_other.records) == 0
+
+    with pytest.raises(ValueError, match="Rejected stale/mismatched DecisionBundle"):
+        engine.commit_to_ledger(bundle, snap_other, ledger_other, strict=True)
+    assert len(ledger_other.records) == 0
+
+    # 2. Wrong seat ONLY: (seat=1, epoch=1, tick=100) -> (seat=2, epoch=1, tick=100)
+    snap_wrong_seat = _build_seat_view_for(me=2, tick=100, load_epoch=1).to_domain_snapshot(
+        instance=1
+    )
+    ledger_wrong_seat = ActionLedger(snap_wrong_seat.session)
+    assert engine.commit_to_ledger(bundle, snap_wrong_seat, ledger_wrong_seat) == ()
+    assert len(ledger_wrong_seat.records) == 0
+
+    # 3. Wrong epoch ONLY: (seat=1, epoch=1, tick=100) -> (seat=1, epoch=2, tick=100)
+    snap_wrong_epoch = _build_seat_view_for(me=1, tick=100, load_epoch=2).to_domain_snapshot(
+        instance=1
+    )
+    ledger_wrong_epoch = ActionLedger(snap_wrong_epoch.session)
+    assert engine.commit_to_ledger(bundle, snap_wrong_epoch, ledger_wrong_epoch) == ()
+    assert len(ledger_wrong_epoch.records) == 0
+
+    # 4. Stale tick ONLY: tick=100 presented at tick=200 (> default max_age_ticks=50)
+    snap_stale = _build_seat_view_for(me=1, tick=200, load_epoch=1).to_domain_snapshot(instance=1)
+    ledger_stale = ActionLedger(snap_stale.session)
+    assert engine.commit_to_ledger(bundle, snap_stale, ledger_stale) == ()
+    assert len(ledger_stale.records) == 0
+
+    # 5. Future tick / rewind: bundle.tick=100 presented at snapshot.tick=80 (< 100)
+    snap_rewind = _build_seat_view_for(me=1, tick=80, load_epoch=1).to_domain_snapshot(instance=1)
+    ledger_rewind = ActionLedger(snap_rewind.session)
+    assert engine.commit_to_ledger(bundle, snap_rewind, ledger_rewind) == ()
+    assert len(ledger_rewind.records) == 0
+
+    # 6. Wrong instance_id and wrong expected_session_id
+    snap_wrong_inst = _build_seat_view_for(me=1, tick=100, load_epoch=1).to_domain_snapshot(
+        instance=2
+    )
+    ledger_wrong_inst = ActionLedger(snap_wrong_inst.session)
+    assert engine.commit_to_ledger(bundle, snap_wrong_inst, ledger_wrong_inst) == ()
+    assert len(ledger_wrong_inst.records) == 0
+
+    snap_match = _build_seat_view_for(me=1, tick=120, load_epoch=1).to_domain_snapshot(instance=1)
+    ledger_match = ActionLedger(snap_match.session)
+    assert (
+        engine.commit_to_ledger(
+            bundle, snap_match, ledger_match, expected_session_id="other_session"
+        )
+        == ()
+    )
+    assert len(ledger_match.records) == 0
+
+    # 7. Valid matching identity within max_age_ticks (age=20 <= 50) registers all 5 intents!
+    committed = engine.commit_to_ledger(
+        bundle,
+        snap_match,
+        ledger_match,
+        expected_seat=1,
+        expected_load_epoch=1,
+        expected_instance_id=1,
+        expected_session_id="s1",
+    )
+    assert len(committed) == 5
+    assert len(ledger_match.records) == 5
+
+
+def test_pr7_combat_unit_filtering_home_crisis_power_ratio_and_solo_signature():
+    """Astra P0 #4, Opus P1 & Astra P2: Civilians never strike or trigger crisis; 1 1-HP slave
+    vs 40 defenders never forces emergency defense; 15 raiders preempt dwell; solo signature works."""
+    ut_woodcutter = 3
+    ut_baker = 7
+    ut_farmer = 10
+    assert ut_woodcutter not in COMBAT_UNIT_TYPES
+    assert ut_baker not in COMBAT_UNIT_TYPES
+    assert ut_farmer not in COMBAT_UNIT_TYPES
+    assert facts.PEASANT not in COMBAT_UNIT_TYPES
+    assert facts.LORD not in COMBAT_UNIT_TYPES
+    assert facts.SWORDSMAN in COMBAT_UNIT_TYPES
+    assert facts.SLAVE in COMBAT_UNIT_TYPES
+    assert facts.CATAPULT in COMBAT_UNIT_TYPES
+
+    eco_pack = load_all_personalities()["eco_boomer"]
+    raider_pack = load_all_personalities()["assassin_raider"]
+
+    # 1. 1 own woodcutter + 0 soldiers MUST NEVER launch a strike!
+    sv_woodcutter_own = _build_seat_view_for(
+        me=1,
+        tick=2000,
+        load_epoch=1,
+        gold=2000,
+        own_units=[
+            {"nr": 10, "owner": 1, "type": ut_woodcutter, "x": 105, "y": 100, "health": 10000},
+            {"nr": 11, "owner": 1, "type": ut_baker, "x": 106, "y": 100, "health": 10000},
+        ],
+        enemy_units=[],
+    )
+    b_own_civ = MindEngine(raider_pack).evaluate(sv_woodcutter_own)
+    assert b_own_civ.military_intent.params["ready_combat_units"] == 0
+    assert b_own_civ.military_intent.params["deployment_ready"] is False
+    assert not b_own_civ.military_intent.action.startswith(
+        ("focused_strike:", "multi_front_strike:")
+    )
+
+    # 2. 1 (or 6!) enemy woodcutters right next to our keep with 0 defenders NEVER trigger crisis!
+    sv_woodcutter_enemy = _build_seat_view_for(
+        me=1,
+        tick=1050,
+        load_epoch=1,
+        gold=1500,
+        own_units=[],
+        enemy_units=[
+            {
+                "nr": 60 + i,
+                "owner": 2,
+                "type": ut_woodcutter,
+                "x": 102 + i,
+                "y": 100,
+                "health": 10000,
+            }
+            for i in range(6)
+        ],
+    )
+    eng_eco = MindEngine(eco_pack)
+    st_civ = eng_eco.new_state(1, load_epoch=1)
+    st_civ.last_switch_tick = 1000
+    b_enemy_civ = eng_eco.evaluate(sv_woodcutter_enemy, st_civ)
+    assert b_enemy_civ.portfolio_intent.params["home_crisis_preempted"] is False
+    assert b_enemy_civ.military_intent.action != "emergency_home_defense"
+    assert b_enemy_civ.military_intent.params["lord_order"] == "lord_hold_keep"
+
+    # 3. Opus P1: 1 single 1-HP slave at keep against 40 healthy defenders MUST NOT force crisis!
+    for defender_hp in (25000, 500):
+        forty_defenders = [
+            {
+                "nr": 10 + i,
+                "owner": 1,
+                "type": facts.SWORDSMAN,
+                "x": 104 + (i % 8),
+                "y": 100 + (i // 8),
+                "health": defender_hp,
+            }
+            for i in range(40)
+        ]
+        one_1hp_slave = [
+            {
+                "nr": 99,
+                "owner": 2,
+                "type": facts.SLAVE,
+                "x": 102,
+                "y": 100,
+                "health": 1,
+                "state": 106,
+            }
+        ]
+        sv_1hp = _build_seat_view_for(
+            me=1,
+            tick=1050,
+            load_epoch=1,
+            gold=1500,
+            own_units=forty_defenders,
+            enemy_units=one_1hp_slave,
+        )
+        st_1hp = eng_eco.new_state(1, load_epoch=1)
+        st_1hp.last_switch_tick = 1000
+        b_1hp = eng_eco.evaluate(sv_1hp, st_1hp)
+        assert b_1hp.portfolio_intent.params["home_crisis_preempted"] is False, defender_hp
+        assert b_1hp.military_intent.action != "emergency_home_defense", defender_hp
+        assert b_1hp.active_strategy == "eco.growth_first", defender_hp
+
+    # 4. Opus P1 positive counter-check: 15 real raiders vs 0 or 10 defenders DOES preempt dwell!
+    for n_defenders in (0, 10):
+        defenders = [
+            {
+                "nr": 10 + i,
+                "owner": 1,
+                "type": facts.SWORDSMAN,
+                "x": 108 + (i % 5),
+                "y": 100 + (i // 5),
+                "health": 25000,
+            }
+            for i in range(n_defenders)
+        ]
+        fifteen_raiders = [
+            {
+                "nr": 100 + i,
+                "owner": 2,
+                "type": facts.SLAVE,
+                "x": 104 + (i % 5),
+                "y": 100 + (i // 5),
+                "health": 6000,
+                "state": 106,
+            }
+            for i in range(15)
+        ]
+        sv_raid = _build_seat_view_for(
+            me=1,
+            tick=1050,
+            load_epoch=1,
+            gold=1500,
+            own_units=defenders,
+            enemy_units=fifteen_raiders,
+        )
+        st_raid = eng_eco.new_state(1, load_epoch=1)
+        st_raid.last_switch_tick = 1000  # elapsed = 50 << 2600 dwell!
+        b_raid = eng_eco.evaluate(sv_raid, st_raid)
+        assert b_raid.portfolio_intent.params["home_crisis_preempted"] is True, n_defenders
+        assert b_raid.active_strategy == "mil.turtle_then_strike", n_defenders
+        assert b_raid.military_intent.action == "emergency_home_defense", n_defenders
+
+    # 5. Astra P2: Solo behavioral signature MUST NOT raise KeyError: 'joint_target'
+    solo_sig = b_own_civ.decision_actions_signature()
+    assert solo_sig["team"]["action"] == "solo_no_ally"
+    assert solo_sig["team"]["joint_target"] is None
+    assert solo_sig["team"]["tribute_gold"] == 0
+
+
+def test_pr7_beliefs_cadence_4800_future_events_gap_isolation_and_rewind():
+    """Astra P1 & Opus P2: Exact cadence invariance across tick 4800 (4 vs 80 vs 73 ticks < 1e-9),
+    future event rejection, unknown-enemy gap isolation, duplicate-tick events & tick rewind."""
+
+    def _make_field_pressure_sv(
+        tick: int,
+        *,
+        load_epoch: int = 1,
+        extra_enemy_slot: int | None = None,
+        eco_mode: bool = False,
+    ) -> Any:
+        players = [
+            {"slot": 1, "team": 1, "goods": [0] * 24},
+            {"slot": 2, "team": 2, "goods": [0] * 24},
+        ]
+        keeps = {1: (100, 100), 2: (280, 280)}
+        buildings = {"1:8": 1, "2:8": 1}
+        raw_units = [
+            {"nr": 1, "owner": 1, "type": facts.LORD, "x": 100, "y": 100, "health": 150000},
+            {"nr": 2, "owner": 2, "type": facts.LORD, "x": 280, "y": 280, "health": 150000},
+        ]
+        if eco_mode:
+            buildings[f"2:{facts.APPLE_FARM_TYPE}"] = 8
+            buildings[f"2:{facts.HUT_TYPE}"] = 6
+        else:
+            # 6 enemy field units (far from enemy keep AND > 2*THREAT_RADIUS from our keep) ->
+            # field_count=6 >= 5, approaching_count=0 < 4 -> DIRECTLY exercises the tick-4800
+            # early_match cutoff!
+            for i in range(6):
+                raw_units.append(
+                    {
+                        "nr": 30 + i,
+                        "owner": 2,
+                        "type": facts.SWORDSMAN,
+                        "x": 200 + i,
+                        "y": 200,
+                        "health": 20000,
+                    }
+                )
+        if extra_enemy_slot is not None:
+            players.append({"slot": extra_enemy_slot, "team": 3, "goods": [0] * 24})
+            keeps[extra_enemy_slot] = (320, 100)
+            buildings[f"{extra_enemy_slot}:8"] = 1
+            raw_units.append(
+                {
+                    "nr": 3,
+                    "owner": extra_enemy_slot,
+                    "type": facts.LORD,
+                    "x": 320,
+                    "y": 100,
+                    "health": 150000,
+                }
+            )
+            raw_units.append(
+                {
+                    "nr": 80,
+                    "owner": extra_enemy_slot,
+                    "type": facts.ARCHER,
+                    "x": 310,
+                    "y": 100,
+                    "health": 10000,
+                }
+            )
+        raw_view = {
+            "tick": tick,
+            "players": players,
+            "units": {f"1:{facts.LORD}": 1, f"2:{facts.LORD}": 1},
+            "buildings": buildings,
+        }
+        return build_seat_view(
+            raw_view,
+            raw_units,
+            keeps,
+            1,
+            fairness="fair_human_strict",
+            load_epoch=load_epoch,
+        )
+
+    # 1. Cadence invariance across tick 4800: 4-tick vs 80-tick at tick 4880, 5600, and 6000!
+    t_4 = SeatBeliefTracker(observer=1, load_epoch=1)
+    t_80 = SeatBeliefTracker(observer=1, load_epoch=1)
+    t_73 = SeatBeliefTracker(observer=1, load_epoch=1)
+
+    for tick in range(4, 6001, 4):
+        sv_t = _make_field_pressure_sv(tick)
+        t_4.observe(sv_t)
+        if tick % 80 == 0:
+            t_80.observe(sv_t)
+        if tick in (4880, 5600, 6000):
+            b4 = t_4.get(2)
+            b80 = t_80.get(2)
+            assert b4 is not None and b80 is not None
+            for p in POSTURES:
+                assert abs(b4.posture_probs[p] - b80.posture_probs[p]) < 1e-9, (
+                    f"tick={tick}, posture={p}: {b4.posture_probs[p]} vs {b80.posture_probs[p]}"
+                )
+            for r in ROLE_NAMES:
+                assert abs(b4.role_comp[r] - b80.role_comp[r]) < 1e-9, (tick, r)
+
+    # Unaligned 73-tick cadence crossing tick 4800 (4745 -> 4818 -> ... -> 6000) agrees to < 1e-9!
+    ticks_73 = [*range(73, 6000, 73), 6000]
+    for tk in ticks_73:
+        t_73.observe(_make_field_pressure_sv(tk))
+    b4_end = t_4.get(2)
+    b73_end = t_73.get(2)
+    assert b4_end is not None and b73_end is not None
+    for p in POSTURES:
+        assert abs(b4_end.posture_probs[p] - b73_end.posture_probs[p]) < 1e-9, p
+
+    # 2. Future timestamped event rejection (`ev.tick > current_tick`)
+    tracker = SeatBeliefTracker(observer=1, load_epoch=1)
+    tracker_ref = SeatBeliefTracker(observer=1, load_epoch=1)
+    sv_400 = _make_field_pressure_sv(400, extra_enemy_slot=3)
+    tracker.observe(sv_400)
+    tracker_ref.observe(sv_400)
+    future_ev = ObservationEvent(
+        event_id="future_siege_1200",
+        enemy_slot=2,
+        tick=1200,
+        posture_likelihoods={"siege_mass": 5.0, "rush": 0.2},
+        weight=1.5,
+        role_delta={"siege_breach": 6.0},
+        hazard=(150, 150, "killing_pit"),
+        note="from_the_future",
+    )
+    sv_440 = _make_field_pressure_sv(440, extra_enemy_slot=3)
+    snap_440 = tracker.observe(sv_440, events=(future_ev,))[2]
+    snap_440_ref = tracker_ref.observe(sv_440)[2]
+    assert snap_440.future_events_dropped == 1
+    assert snap_440.seen_event_count == 0
+    assert snap_440.remembered_hazards == {}
+    assert snap_440.posture_probs == snap_440_ref.posture_probs
+    assert snap_440.role_comp == snap_440_ref.role_comp
+    # Delivering the same event legitimately once current_tick >= 1200 succeeds cleanly!
+    snap_1200 = tracker.observe(
+        _make_field_pressure_sv(1200, extra_enemy_slot=3), events=(future_ev,)
+    )[2]
+    assert snap_1200.seen_event_count == 1
+    assert snap_1200.remembered_hazards == {(150, 150): "killing_pit"}
+
+    # 3. Unknown/untracked enemy_slot in record_visibility_gap MUST NOT mutate any tracked enemy!
+    before_2 = tracker.get(2)
+    before_3 = tracker.get(3)
+    assert before_2 is not None and before_3 is not None
+    unknown_gap_result = tracker.record_visibility_gap(1200, enemy_slot=99)
+    assert dict(unknown_gap_result) == {}
+    assert tracker.get(2) == before_2
+    assert tracker.get(3) == before_3
+    assert tracker.get(2).censored_ticks == 0  # type: ignore[union-attr]
+    assert tracker.get(3).censored_ticks == 0  # type: ignore[union-attr]
+
+    # 4. Duplicate-tick distinct new event_id accepted while duplicate state frame is rejected!
+    dup_ev = ObservationEvent(
+        event_id="same_tick_breach_1200",
+        enemy_slot=2,
+        tick=1200,
+        posture_likelihoods={"siege_mass": 3.0},
+        weight=1.0,
+        breach_tile=(112, 108),
+        note="breach_on_same_tick",
+    )
+    snap_dup = tracker.observe(
+        _make_field_pressure_sv(1200, extra_enemy_slot=3, eco_mode=True),
+        events=(dup_ev,),
+    )[2]
+    assert snap_dup.duplicate_frames_dropped == 1
+    assert snap_dup.seen_event_count == 2
+    assert snap_dup.remembered_breaches == ((112, 108),)
+    # Re-sending the SAME event_id on the same tick does not double-count
+    snap_dup2 = tracker.observe(
+        _make_field_pressure_sv(1200, extra_enemy_slot=3, eco_mode=True),
+        events=(dup_ev,),
+    )[2]
+    assert snap_dup2.duplicate_frames_dropped == 2
+    assert snap_dup2.seen_event_count == 2
+
+    # 5. New-match tick rewind with `reset_on_rewind=True` resets cleanly within the same epoch!
+    rewind_tracker = SeatBeliefTracker(observer=1, load_epoch=1, reset_on_rewind=True)
+    rewind_tracker.observe(
+        _make_field_pressure_sv(2400, extra_enemy_slot=3),
+        events=(
+            ObservationEvent(
+                event_id="old_match_ev",
+                enemy_slot=2,
+                tick=2000,
+                hazard=(140, 140, "killing_pit"),
+            ),
+        ),
+    )
+    assert rewind_tracker.get(2) is not None and rewind_tracker.get(2).seen_event_count == 1  # type: ignore[union-attr]
+    assert rewind_tracker.get(3) is not None
+    # New match rewinds tick back to 200 (without enemy slot 3!)
+    rewound_snaps = rewind_tracker.observe(_make_field_pressure_sv(200, extra_enemy_slot=None))
+    assert set(rewound_snaps.keys()) == {2}
+    assert rewind_tracker.get(3) is None
+    assert rewound_snaps[2].tick == 200
+    assert rewound_snaps[2].seen_event_count == 0
+    assert rewound_snaps[2].remembered_hazards == {}
+
+
+def test_pr7_author_negative_stubbed_jacobian_override_sync_fallback_and_validation(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Opus P0 #4, Opus P1 & Opus P2:
+    1. NEGATIVE Jacobian test: stubbed MindEngine.evaluate ignoring pack -> passed=False!
+    2. Override-policy sync: v2 overrides update operation_policy & fingerprint cleanly!
+    3. Wired fallback: different fallbacks alter MindEngine.evaluate() decisions!
+    4. Huge ints (10**400) & mixed-type dict keys raise AuthorValidationError cleanly!
+    """
+    # 1a. NEGATIVE JACOBIAN TEST (constant fixed bundle ignoring pack!)
+    sov_pack = load_all_personalities()["sovereign"]
+    real_evaluate = MindEngine.evaluate
+    sv_fixed = _build_seat_view_for(me=1, tick=1600, load_epoch=1)
+    fixed_bundle = real_evaluate(MindEngine(sov_pack), sv_fixed)
+
+    monkeypatch.setattr(
+        MindEngine,
+        "evaluate",
+        lambda self, seat_view, state=None, *, context=None: fixed_bundle,
+    )
+    neg_const = compute_orthogonality_jacobian("sovereign", delta=10.0)
+    assert neg_const.all_axes_active is False
+    assert neg_const.passed is False
+    assert all(delta == 0.0 for delta in neg_const.diagonal_deltas.values())
+
+    # 1b. NEGATIVE JACOBIAN TEST (always evaluating fixed sovereign pack, ignoring self.pack!)
+    fixed_sov_engine = MindEngine(sov_pack)
+    monkeypatch.setattr(
+        MindEngine,
+        "evaluate",
+        lambda self, seat_view, state=None, *, context=None: real_evaluate(
+            fixed_sov_engine, seat_view, state, context=context
+        ),
+    )
+    neg_fixed_pack = compute_orthogonality_jacobian("assassin_raider", delta=10.0)
+    assert neg_fixed_pack.all_axes_active is False
+    assert neg_fixed_pack.passed is False
+    assert all(delta == 0.0 for delta in neg_fixed_pack.diagonal_deltas.values())
+
+    # Restore real MindEngine.evaluate before continuing
+    monkeypatch.undo()
+
+    # 2. Override -> operation_policy synchronization (Opus P1)
+    base_spec: dict[str, Any] = {
+        "schema": AUTHOR_SCHEMA_VERSION,
+        "template": "assassin_raider",
+        "name": "Override Sync Probe",
+        "axes": {
+            "tempo": 80,
+            "investment": 30,
+            "supply": 20,
+            "recovery": 40,
+            "mobility": 70,
+            "breach": 20,
+            "fortification": 30,
+            "commitment": 100,  # would yield downside_quantile=0.55 without override
+            "fronts": 80,
+            "support": 20,
+        },
+        "fallback": "deny_replacements",
+    }
+    res_base = compile_author_spec(base_spec)
+    assert res_base.pack_v2.military.risk_quantile == pytest.approx(0.55, abs=1e-4)
+    assert res_base.operation_policy["downside_risk_quantile"] == pytest.approx(0.55, abs=1e-6)
+    assert res_base.operation_policy["commitment"]["discretionary_downside_quantile"] == (
+        pytest.approx(0.55, abs=1e-6)
+    )
+
+    overridden = copy.deepcopy(base_spec)
+    overridden["overrides"] = {
+        "military.risk_quantile": 0.90,
+        "economy.weapon_prod_vs_merc_bias": 0.95,
+        "team.tribute_surplus_share": 0.55,
+        "portfolio.min_phase_dwell_ticks": 2600,
+        "military.multi_front_split_bias": 0.10,
+    }
+    res_ov = compile_author_spec(overridden)
+    pol_ov = res_ov.operation_policy
+    assert res_ov.pack_v2.military.risk_quantile == pytest.approx(0.90, abs=1e-6)
+    assert pol_ov["downside_risk_quantile"] == pytest.approx(0.90, abs=1e-6)
+    assert pol_ov["commitment"]["discretionary_downside_quantile"] == pytest.approx(0.90, abs=1e-6)
+    assert pol_ov["supply"]["local_procurement_preference"] == pytest.approx(
+        -0.15 + 0.30 * 0.95, abs=1e-6
+    )
+    assert pol_ov["support"]["discretionary_surplus_donation_cap"] == pytest.approx(0.55, abs=1e-6)
+    assert pol_ov["tempo"]["first_window_pressure"] == pytest.approx(0.5, abs=1e-4)
+    assert pol_ov["fronts"]["extra_front_value_threshold"] == pytest.approx(0.225, abs=1e-6)
+    assert res_ov.policy_fingerprint != res_base.policy_fingerprint
+
+    # 3. Wired `fallback` actually alters MindEngine decisions (NOT a dead label!)
+    compiled_by_fb = {
+        fb: compile_author_spec({**base_spec, "fallback": fb}) for fb in FALLBACK_DIRECTIVES
+    }
+    for fb, comp in compiled_by_fb.items():
+        assert comp.operation_policy["fallback"] == fb
+        assert comp.operation_policy["fallback_directive"]["preferred_strategy"] in (
+            "eco.growth_first",
+            "mil.raid_race",
+            "mil.turtle_then_strike",
+        )
+
+    # Stalled scenario: blocked payback (30m > 7m), 0 ready combat troops, 0 idle peasants
+    sv_stalled = _build_seat_view_for(
+        me=1,
+        tick=2000,
+        load_epoch=1,
+        gold=1200,
+        own_units=[],
+        enemy_units=[
+            {"nr": 50, "owner": 2, "type": facts.SWORDSMAN, "x": 260, "y": 260, "health": 25000}
+        ],
+    )
+    ctx_stalled = DecisionContext(candidate_eco_payback_months=30.0)
+    b_stab = MindEngine(
+        compiled_by_fb["stabilize_economy"].pack_v2,
+        operation_policy=compiled_by_fb["stabilize_economy"].operation_policy,
+    ).evaluate(sv_stalled, context=ctx_stalled)
+    b_fort = MindEngine(
+        compiled_by_fb["fortify_keep"].pack_v2,
+        operation_policy=compiled_by_fb["fortify_keep"].operation_policy,
+    ).evaluate(sv_stalled, context=ctx_stalled)
+    b_raid = MindEngine(
+        compiled_by_fb["counter_raid"].pack_v2,
+        operation_policy=compiled_by_fb["counter_raid"].operation_policy,
+    ).evaluate(sv_stalled, context=ctx_stalled)
+
+    assert b_stab.economy_intent.action == "fallback_stabilize_economy"
+    assert b_fort.economy_intent.action == "consolidate_treasury"
+    assert b_fort.military_intent.action.startswith("fallback_fortify_keep:")
+    assert b_raid.military_intent.action.startswith("fallback_counter_raid:")
+    assert (
+        b_fort.castle_intent.params["option_scores"]["build_and_man_tower"]
+        > b_stab.castle_intent.params["option_scores"]["build_and_man_tower"]
+    )
+    assert (
+        b_raid.military_intent.params["role_scores"]["mobile_skirmish"]
+        > b_fort.military_intent.params["role_scores"]["mobile_skirmish"]
+    )
+    assert b_stab.portfolio_intent.params["fallback_preference"] == "stabilize_economy"
+    assert any(g.gate_name == "fallback.preference" for g in b_stab.audit_trace)
+
+    # 4. Huge ints (`10**400` -> OverflowError) & mixed-type dict keys (-> TypeError) raise
+    # `AuthorValidationError` cleanly!
+    overflow_and_type_cases: list[Any] = [
+        {**base_spec, "axes": {**base_spec["axes"], "tempo": 10**400}},
+        {**base_spec, "axes": {**base_spec["axes"], "supply": -(10**400)}},
+        {**base_spec, "overrides": {"economy.pop_buffer": 10**400}},
+        {**base_spec, "overrides": {"military.risk_quantile": 10**400}},
+        {1: "bad_int_key", **base_spec},
+        {**base_spec, "axes": {1: 50, **base_spec["axes"]}},
+        {**base_spec, "overrides": {1: True, "economy.pop_buffer": 60}},
+    ]
+    for malformed in overflow_and_type_cases:
+        with pytest.raises(AuthorValidationError):
+            compile_author_spec(malformed)

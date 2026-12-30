@@ -240,6 +240,7 @@ DEFAULT_HOOK_SITES: Mapping[str, int] = MappingProxyType(
         "fear_resting": 0x00549B47,  # resting_factor_addr: uint8 resting_factor + 0F B7 86
         "iron_double_pickup": 0x00566136,  # iron_wait_addr: vanilla 33 C9 vs rebalancer 83 B8
         "leather_per_cow": 0x00559FC5,  # leather_per_cow_address: 53 6A <n> 6A <n> 6A 05 52 50
+        "siege_half_ammo": 0x0053E5DC,  # siege_initial_ammo_addr-9: 74 0E 66 C7 86 76 09 00 00 <u16 ammo>
         # Resource production hooks (rebalancer-1.1.9 resource_production_offset_map)
         "res_wood": 0x0054D1E4,  # woodcutter_func: sb@+1, bd@+10
         "res_stone": 0x00550FC1,  # quarry_grunt_func: sb@+1, bd@+3
@@ -279,6 +280,7 @@ EXPECTED_VANILLA_HOOK_PREFIXES: Mapping[str, bytes] = MappingProxyType(
         "fear_resting": bytes.fromhex("01 0F B7 86 56 88 38 01"),
         "iron_double_pickup": bytes.fromhex("33 C9 39 88 6C 86 F9 00 0F 94 C1"),
         "leather_per_cow": bytes.fromhex("53 6A 03 6A 03 6A 05 52 50"),
+        "siege_half_ammo": bytes.fromhex("74 0E 66 C7 86 76 09 00 00 14 00"),
         "res_wood": bytes.fromhex("6A 01 66 89 BE 82 88 38 01 6A 0C"),
         "res_stone": bytes.fromhex("6A 01 6A 08 55"),
         "res_iron": bytes.fromhex("6A 01 8D 80 6C 86 F9 00 6A 01"),
@@ -317,6 +319,7 @@ HOOK_SITE_WORDS: Mapping[str, int] = MappingProxyType(
         "fear_resting": 2,
         "iron_double_pickup": 4,
         "leather_per_cow": 4,
+        "siege_half_ammo": 4,
         "res_wood": 4,
         "res_stone": 4,
         "res_iron": 4,
@@ -923,6 +926,9 @@ def decode_ram_snapshot(
     iron_double, iron_ok = _decode_iron_double_pickup(ram, sites, base.iron_double_pickup)
     if not iron_ok:
         failed_core.append("iron_double_pickup")
+    siege_half, siege_half_ok = _decode_siege_half_ammo(ram, sites, base.siege_half_ammo)
+    if not siege_half_ok:
+        failed_core.append("siege_half_ammo")
 
     r_deliv, r_bonus, leather_per_cow, failed_res = _decode_resource_delivery_hooks(
         ram, sites, base.resource_delivery, base.resource_skirmish_bonus, base.leather_per_cow
@@ -960,6 +966,7 @@ def decode_ram_snapshot(
         unit_gold_cost=MappingProxyType(u_gold),
         iron_double_pickup=iron_double,
         leather_per_cow=leather_per_cow,
+        siege_half_ammo=siege_half,
         start_gold_table=start_gold_table,
         no_rush_ticks_table=no_rush_table,
         start_resources=MappingProxyType(start_res),
@@ -1378,6 +1385,25 @@ def _decode_iron_double_pickup(
     return default, False
 
 
+def _decode_siege_half_ammo(
+    ram: Mapping[int, bytes], sites: Mapping[str, int], default: bool
+) -> tuple[bool, bool]:
+    """Decode `rebalancer-1.1.9` `siege_initial_ammo_addr` (20 vanilla vs 10 half-ammo)."""
+    addr = sites.get("siege_half_ammo")
+    if addr is None:
+        return default, False
+    code = _read_bytes(ram, addr, 12)
+    if code is None:
+        return default, False
+    if code[:9] == b"\x74\x0e\x66\xc7\x86\x76\x09\x00\x00":
+        (ammo,) = struct.unpack_from("<H", code, 9)
+        if ammo == 10:
+            return True, True
+        if ammo == 20:
+            return False, True
+    return default, False
+
+
 def _decode_resource_delivery_hooks(
     ram: Mapping[int, bytes],
     sites: Mapping[str, int],
@@ -1760,6 +1786,18 @@ def from_rebalancer_json(
             if "penalties" in ccfg:
                 crowd_pen = tuple(int(x) for x in ccfg["penalties"])
 
+    siege_half_ammo = base.siege_half_ammo
+    if isinstance(cfg_dict.get("siege"), Mapping):
+        scfg = cfg_dict["siege"]
+        if "enable_half_siege_ammo" in scfg:
+            siege_half_ammo = bool(scfg["enable_half_siege_ammo"])
+        elif "enable_half_ammo" in scfg:
+            siege_half_ammo = bool(scfg["enable_half_ammo"])
+    if "enable_half_siege_ammo" in cfg_dict:
+        siege_half_ammo = bool(cfg_dict["enable_half_siege_ammo"])
+    elif "enable_half_ammo" in cfg_dict:
+        siege_half_ammo = bool(cfg_dict["enable_half_ammo"])
+
     return replace(
         base,
         name=name,
@@ -1789,6 +1827,7 @@ def from_rebalancer_json(
         unit_melee_vs=MappingProxyType({k: MappingProxyType(v) for k, v in u_melee_vs.items()}),
         iron_double_pickup=bool(cfg_dict.get("enable_iron_double_pickup", base.iron_double_pickup)),
         leather_per_cow=int(cfg_dict.get("leather_per_cow", base.leather_per_cow)),
+        siege_half_ammo=siege_half_ammo,
     )
 
 

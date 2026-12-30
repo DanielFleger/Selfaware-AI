@@ -367,8 +367,9 @@ def _build_ascension_ram(player_slot: int = 1) -> dict[int, bytes]:
     ram[fear_cov_stub] = b"\x85\xc9\x74\x01\x49\xc1\xf9\x04\x41" + b"\x90" * 15
     ram[sites["fear_resting"]] = b"\x02\x0f\xb7\x86\x56\x88\x38\x01"
 
-    # 10. Double iron pickup patch (83 B8)
+    # 10. Double iron pickup patch (83 B8) & Siege half-ammo patch (10 instead of 20)
     ram[sites["iron_double_pickup"]] = b"\x83\xb8\x38\x01\x00\x00\x01\x0f\x9e\xc1\x90" + b"\x90" * 5
+    ram[sites["siege_half_ammo"]] = bytes.fromhex("74 0E 66 C7 86 76 09 00 00 0A 00") + b"\x90" * 5
 
     # 11. Ascension resource delivery & skirmishBonus patches (stone=8/False, iron=2/False, cheese=4/True, leather=2/True)
     stone_buf = bytearray(ram[sites["res_stone"]])
@@ -584,6 +585,7 @@ def test_probe_live_ascension_rebalancer_trampoline_ram_fixture():
     assert probed.fear.coverage_minus_one is True
     assert probed.fear.resting_factor == 2
     assert probed.iron_double_pickup is True
+    assert probed.siege_half_ammo is True
     # P0 #4: resource baseDelivery & skirmishBonus decoded directly from RAM match Ascension!
     assert effective_delivery(probed, schema.RT_STONE, 0) == pytest.approx(8.0)
     assert effective_delivery(probed, schema.RT_IRON, 0) == pytest.approx(2.0)
@@ -927,12 +929,24 @@ def test_works_and_ground_16_chains_oxen_and_mill_mutex():
 
     van_ox = works.quarry_oxen_needed(30, VANILLA, 0)
     asc_ox = works.quarry_oxen_needed(30, asc, 0)
-    assert van_ox == ground.quarry_oxen_needed(30, VANILLA, 0) == 1
+    # UpdateQuarryWorker checks 8 raw cut blocks before skirmish/fear delivery scaling ->
+    # ~1.196 ox/quarry at d=30 in BOTH Vanilla and Ascension (2 oxen for 1 quarry, 6 for 5!).
+    assert van_ox == ground.quarry_oxen_needed(30, VANILLA, 0) == 2
     assert asc_ox == ground.quarry_oxen_needed(30, asc, 0) == 2
-    assert asc_ox > van_ox
+    assert works.quarry_oxen_needed(30, asc, 0, quarries=5) == 6
+    assert ground.quarry_oxen_needed(30, asc, 0, quarries=5) == 6
+    assert (
+        works.stage(works.STONE, {works.QUARRY: 5, works.OX_TETHER: 5}, {}, rules=asc, dist=30)
+        == works.OX_TETHER
+    )
+    assert (
+        works.stage(works.STONE, {works.QUARRY: 5, works.OX_TETHER: 6}, {}, rules=asc, dist=30)
+        == works.QUARRY
+    )
     assert ground.oxen(30, asc, 0) == pytest.approx(quarry_ox_ratio(30, asc, 0))
     assert ground.oxen(30, VANILLA, 0) == pytest.approx(quarry_ox_ratio(30, VANILLA, 0))
-    assert quarry_ox_ratio(30, asc, 0) > quarry_ox_ratio(30, VANILLA, 0)
+    assert quarry_ox_ratio(30, asc, 0) == pytest.approx(1.196)
+    assert quarry_ox_ratio(30, VANILLA, 0) == pytest.approx(1.196)
 
     # P1 #1: Mill throughput (UpdateMiller.cpp:336) deposits 1 flour/cycle; negative fear does NOT scale it!
     cap_f0 = mill_mutex_flour_cap(VANILLA, fear_level=0, mill_to_stockpile=6.0)
@@ -1121,6 +1135,7 @@ def test_probe_balance_through_real_hands_and_shc_senden(monkeypatch):
     assert probed.tax.neutral_level == 2
     assert probed.building_cost(schema.BT_BLACKSMITH) == (20, 6, 2, 0, 0)
     assert probed.iron_double_pickup is True
+    assert probed.siege_half_ammo is True
     assert probed.is_modded is True
     assert player._is_non_vanilla() is True
     assert len(player.active_chains()) == 16
@@ -1732,7 +1747,14 @@ def test_0k_ascension_tight_wood_never_deadlocks():
         assert plan["counts"].get(growth.MARKET, 0) >= 1
         assert plan["counts"].get(growth.HUT, 0) >= 1
         assert plan["counts"].get(growth.GRANARY, 0) >= 1
-        assert plan["peasant_ramp_ready"] is True
+        food_built = sum(plan["counts"].get(c, 0) for c, _ in growth._FOOD_CHAINS)
+        if tight_wood == 50:
+            # 0g/50w/50s spends all 50 wood on 6 huts + granary + 3 hovels -> 0 food buildings -> NOT ramp-ready!
+            assert food_built == 0
+            assert plan["peasant_ramp_ready"] is False
+        else:
+            assert food_built >= 1
+            assert plan["peasant_ramp_ready"] is True
 
 
 # ---------------------------------------------------------------------------

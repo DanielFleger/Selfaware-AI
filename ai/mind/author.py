@@ -29,12 +29,14 @@ import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import lru_cache
 from types import MappingProxyType
 from typing import Any
 
 from ai import facts
 from ai.mind.decision import (
     CAMPFIRE_CAPACITY,
+    FALLBACK_DIRECTIVES,
     LORD_CRITICAL_HP_FRAC,
     DecisionContext,
     EngineBridgeConfig,
@@ -44,6 +46,7 @@ from ai.mind.profile import (
     CASTLE_PHASES,
     LEAF_SPECS_BY_PATH,
     AIPackV2,
+    PackValidationError,
     check_pack_fairness_conflicts,
     load_all_personalities,
     set_pack_leaf,
@@ -112,6 +115,24 @@ class AuthorValidationError(ValueError):
         super().__init__("Invalid strategy-author.v1 spec:\n  - " + "\n  - ".join(self.errors))
 
 
+def _safe_sort_keys(keys: Any) -> list[Any]:
+    """Deterministically sort arbitrary untrusted dict keys without raising `TypeError`."""
+    return sorted(keys, key=lambda k: (type(k).__name__, repr(k)))
+
+
+def _safe_to_float(val: Any) -> tuple[float | None, str | None]:
+    """Convert numeric input to finite float without leaking `OverflowError`/`TypeError`."""
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        return None, f"must be a number, got {type(val).__name__}"
+    try:
+        fv = float(val)
+    except (OverflowError, TypeError, ValueError) as exc:
+        return None, f"numeric conversion failed ({type(exc).__name__}: {exc})"
+    if not math.isfinite(fv):
+        return None, f"value {fv!r} must be finite"
+    return fv, None
+
+
 def _canonical_fingerprint(payload: Mapping[str, Any]) -> str:
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
@@ -176,9 +197,18 @@ class AuthorSpec:
         """Strictly parse and fail-closed validate a JSON dict against `strategy-author.v1`."""
         if not isinstance(raw, Mapping):
             raise AuthorValidationError(["Author spec root must be a JSON object"])
-        keys = frozenset(raw.keys())
-        missing = sorted(_AUTHOR_REQUIRED_KEYS - keys)
-        extra = sorted(keys - _AUTHOR_ALLOWED_KEYS)
+        raw_keys = list(raw.keys())
+        non_str = [k for k in raw_keys if not isinstance(k, str)]
+        if non_str:
+            raise AuthorValidationError(
+                [
+                    "Author spec root keys must be strings; got non-string keys: "
+                    f"{_safe_sort_keys(non_str)}"
+                ]
+            )
+        keys = frozenset(raw_keys)
+        missing = _safe_sort_keys(_AUTHOR_REQUIRED_KEYS - keys)
+        extra = _safe_sort_keys(keys - _AUTHOR_ALLOWED_KEYS)
         if missing or extra:
             errs: list[str] = []
             if missing:
@@ -242,9 +272,15 @@ def _validate_author_fields(
     if not isinstance(axes, Mapping):
         errors.append("axes must be a mapping of all 10 authoring sliders (0..100)")
     else:
-        axis_keys = frozenset(axes.keys())
-        missing_axes = sorted(_AXES_REQUIRED_KEYS - axis_keys)
-        extra_axes = sorted(axis_keys - _AXES_REQUIRED_KEYS)
+        raw_axis_keys = list(axes.keys())
+        non_str_axes = [k for k in raw_axis_keys if not isinstance(k, str)]
+        if non_str_axes:
+            errors.append(
+                f"axes keys must be strings; got non-string keys: {_safe_sort_keys(non_str_axes)}"
+            )
+        axis_keys = frozenset(k for k in raw_axis_keys if isinstance(k, str))
+        missing_axes = _safe_sort_keys(_AXES_REQUIRED_KEYS - axis_keys)
+        extra_axes = _safe_sort_keys(axis_keys - _AXES_REQUIRED_KEYS)
         if missing_axes:
             errors.append(f"axes missing required sliders: {missing_axes}")
         if extra_axes:
@@ -253,21 +289,28 @@ def _validate_author_fields(
             if k not in axes:
                 continue
             v = axes[k]
-            if isinstance(v, bool) or not isinstance(v, (int, float)):
-                errors.append(f"axes.{k} must be a number in [0, 100], got {type(v).__name__}")
+            fv, err_msg = _safe_to_float(v)
+            if err_msg is not None or fv is None:
+                errors.append(f"axes.{k} {err_msg} (expected number in [0, 100])")
                 continue
-            fv = float(v)
-            if not math.isfinite(fv) or not (0.0 <= fv <= 100.0):
+            if not (0.0 <= fv <= 100.0):
                 errors.append(f"axes.{k}={fv} out of valid range [0, 100]")
 
     if not isinstance(overrides, Mapping):
         errors.append("overrides must be a mapping")
     else:
-        for path in sorted(overrides.keys()):
+        for path in _safe_sort_keys(overrides.keys()):
             if not isinstance(path, str) or path not in LEAF_SPECS_BY_PATH:
                 errors.append(
                     f"overrides.{path!r} is not a recognized ai-pack.v2 leaf path (rejected fail-closed)"
                 )
+                continue
+            val = overrides[path]
+            spec = LEAF_SPECS_BY_PATH[path]
+            if spec.kind in ("int", "float"):
+                fv, err_msg = _safe_to_float(val)
+                if err_msg is not None or fv is None:
+                    errors.append(f"overrides.{path} {err_msg}")
     return errors
 
 
@@ -443,17 +486,114 @@ def _compile_v2_and_policy(
     raw["team"]["tribute_surplus_share"] = round(donation_cap, 4)
     raw["team"]["joint_strike_bias"] = round(ally_relief_weight, 4)
 
-    # Apply any explicitly validated v2 overrides last
-    for path, val in spec.overrides.items():
-        raw = set_pack_leaf(raw, path, _unfreeze(val))
+    # Apply any explicitly validated v2 overrides last and validate strictly fail-closed
+    try:
+        for path, val in spec.overrides.items():
+            raw = set_pack_leaf(raw, path, _unfreeze(val))
+        pack_v2 = validate_pack(raw)
+    except (PackValidationError, OverflowError, TypeError, ValueError, KeyError, IndexError) as exc:
+        raise AuthorValidationError([f"Invalid override/pack value: {exc}"]) from exc
 
-    # Validate v2 strictly + check fairness conflicts fail-closed!
-    pack_v2 = validate_pack(raw)
     conflicts = check_pack_fairness_conflicts(pack_v2)
     if conflicts:
         raise AuthorValidationError(
             [f"Fairness conflict after compilation: {c}" for c in conflicts]
         )
+
+    # Synchronize `operation_policy` with any explicitly overridden v2 leaves so policy
+    # semantics NEVER drift out of sync with `pack_v2` (Opus P1).
+    ov_keys = frozenset(spec.overrides.keys())
+    first_window_pressure = round(u["tempo"], 4)
+    if "portfolio.min_phase_dwell_ticks" in ov_keys:
+        u_tempo_eff = max(
+            0.0, min(1.0, (4800.0 - float(pack_v2.portfolio.min_phase_dwell_ticks)) / 4400.0)
+        )
+        harassment_delay_penalty = round(0.25 * u_tempo_eff, 6)
+        first_window_pressure = round(u_tempo_eff, 4)
+
+    if ov_keys & {"economy.payback_max_months", "economy.growth_horizon_ticks"}:
+        eff_horizon_months = min(
+            float(pack_v2.economy.payback_max_months),
+            pack_v2.economy.growth_horizon_ticks / float(facts.MONTH_TICKS),
+        )
+
+    if "economy.weapon_prod_vs_merc_bias" in ov_keys:
+        local_procurement_pref = round(
+            -0.15 + 0.30 * float(pack_v2.economy.weapon_prod_vs_merc_bias), 6
+        )
+
+    if ov_keys & {
+        "economy.wood_reserve_months",
+        "economy.food_reserve_units",
+        "economy.pop_buffer",
+        "military.spare_peasant_raid_floor",
+    }:
+        rec_terms = (
+            max(0.0, min(1.0, (float(pack_v2.economy.wood_reserve_months) - 0.25) / 2.75)),
+            max(0.0, min(1.0, (float(pack_v2.economy.food_reserve_units) - 10.0) / 110.0)),
+            max(0.0, min(1.0, (float(pack_v2.economy.pop_buffer) - 50.0) / 45.0)),
+            max(
+                0.0,
+                min(
+                    1.0,
+                    (float(min(pack_v2.military.spare_peasant_raid_floor, CAMPFIRE_CAPACITY)) - 6.0)
+                    / float(CAMPFIRE_CAPACITY - 6),
+                ),
+            ),
+        )
+        reserve_quantile = round(0.50 + 0.45 * (sum(rec_terms) / float(len(rec_terms))), 6)
+
+    if "military.role_affinity.mobile_skirmish" in ov_keys:
+        u_mob_eff = max(
+            0.0, min(1.0, (float(pack_v2.military.role_affinity.mobile_skirmish) - 0.30) / 1.70)
+        )
+        maneuver_bid_share = round(0.25 * u_mob_eff, 6)
+
+    if ov_keys & {"military.role_affinity.siege_breach", "military.role_affinity.stealth_strike"}:
+        u_breach_eff = max(
+            0.0,
+            min(
+                1.0,
+                0.5
+                * (
+                    (float(pack_v2.military.role_affinity.siege_breach) - 0.30) / 1.70
+                    + (2.00 - float(pack_v2.military.role_affinity.stealth_strike)) / 1.70
+                ),
+            ),
+        )
+        demolition_bias = round(-0.20 + 0.40 * u_breach_eff, 6)
+        bypass_bias = round(-demolition_bias, 6)
+
+    if ov_keys & {
+        "castle.tower_investment_bias",
+        "castle.moat_roi_multiplier",
+        "castle.granary_ring_priority",
+        "castle.enclose_perimeter_max_tiles",
+    }:
+        fort_terms = (
+            max(0.0, min(1.0, float(pack_v2.castle.tower_investment_bias) / 2.0)),
+            max(0.0, min(1.0, (float(pack_v2.castle.moat_roi_multiplier) - 0.20) / 2.30)),
+            max(0.0, min(1.0, float(pack_v2.castle.granary_ring_priority) / 1.50)),
+            max(
+                0.0,
+                min(1.0, (float(pack_v2.castle.enclose_perimeter_max_tiles) - 80.0) / 280.0),
+            ),
+        )
+        fixed_defense_bias = round(-0.20 + 0.40 * (sum(fort_terms) / float(len(fort_terms))), 6)
+
+    if "military.risk_quantile" in ov_keys:
+        downside_quantile = round(float(pack_v2.military.risk_quantile), 6)
+
+    if "military.multi_front_split_bias" in ov_keys:
+        extra_front_threshold = round(
+            0.25 * (1.0 - float(pack_v2.military.multi_front_split_bias)), 6
+        )
+
+    if "team.ally_defense_priority" in ov_keys:
+        ally_relief_weight = round(float(pack_v2.team.ally_defense_priority), 6)
+
+    if "team.tribute_surplus_share" in ov_keys:
+        donation_cap = round(float(pack_v2.team.tribute_surplus_share), 6)
 
     operation_policy: dict[str, Any] = {
         "schema": OPERATION_POLICY_SCHEMA_VERSION,
@@ -461,10 +601,13 @@ def _compile_v2_and_policy(
         "template": spec.template,
         "pack_id": pack_v2.id,
         "fallback": spec.fallback,
+        "fallback_directive": dict(FALLBACK_DIRECTIVES[spec.fallback]),
+        "downside_risk_quantile": downside_quantile,
+        "overrides_applied": {k: _unfreeze(spec.overrides[k]) for k in sorted(ov_keys)},
         "axes": {k: float(spec.axes[k]) for k in AUTHOR_AXES},
         "tempo": {
             "harassment_delay_penalty_per_cycle": harassment_delay_penalty,
-            "first_window_pressure": round(u["tempo"], 4),
+            "first_window_pressure": first_window_pressure,
         },
         "investment": {
             "effective_horizon_months": round(eff_horizon_months, 6),
@@ -730,7 +873,7 @@ def _generate_scenario_traces(
     pack_v2: AIPackV2,
     policy: Mapping[str, Any],
 ) -> tuple[ScenarioTrace, ...]:
-    engine = MindEngine(pack_v2, engine_config=_eval_config())
+    engine = MindEngine(pack_v2, engine_config=_eval_config(), operation_policy=policy)
 
     # 1. 0k low-cash opening
     sv0, ctx0 = _scenario_0k_opening_inputs()
@@ -865,125 +1008,515 @@ def compile_author_spec(
 # ---------------------------------------------------------------------------
 
 
-def _measure_10_descriptors(
-    pack_v2: AIPackV2,
-    policy: Mapping[str, Any],
-) -> dict[str, float]:
-    """Measure all 10 Section 9.2 behavioral descriptors on matched reachable opportunities.
+def _fronts_eval_config() -> EngineBridgeConfig:
+    """High-cap Wits config isolating `multi_front_split_bias` across open front counts."""
+    return EngineBridgeConfig(
+        enabled=True,
+        fairness_profile="fair_human_strict",
+        wits_tier="nemesis",
+        multitask_squad_cap=16,
+        telemetry_enabled=False,
+        balance_auto_probe=False,
+    )
 
-    Every descriptor combines real `MindEngine.evaluate(...)` decisions on strict L0
-    `SeatView` fixtures with the compiled `operation_policy` control thresholds, isolating
-    each axis's intended behavioral channel cleanly.
-    """
-    cfg = _eval_config()
-    engine = MindEngine(pack_v2, engine_config=cfg)
-    sv0, _ctx0 = _scenario_0k_opening_inputs()
+
+def _make_probe_sv(
+    *,
+    tick: int = 2400,
+    gold: int = 900,
+    wood: int = 200,
+    food: int = 200,
+    popularity: int = 7600,
+    idle_peasants: int = 16,
+    own_lord_hp: int = 150000,
+    own_units_extra: Sequence[Mapping[str, Any]] = (),
+    enemy_units_extra: Sequence[Mapping[str, Any]] = (),
+    own_buildings: Mapping[int, int] | None = None,
+    enemy_buildings: Mapping[int, int] | None = None,
+    include_ally: bool = False,
+    ally_units_extra: Sequence[Mapping[str, Any]] = (),
+    ally_lord_hp: int = 150000,
+    ally_buildings: Mapping[int, int] | None = None,
+) -> Any:
+    goods = [0] * 24
+    goods[facts.EYE_GOODS_INDEX["GOLD"]] = gold
+    goods[facts.EYE_GOODS_INDEX["WOOD"]] = wood
+    goods[facts.EYE_GOODS_INDEX["STONE"]] = 50
+    goods[facts.EYE_GOODS_INDEX["FRUIT"]] = food
+
+    players: list[dict[str, Any]] = [
+        {
+            "slot": 1,
+            "team": 1,
+            "seat_kind": "samurai",
+            "popularity": popularity,
+            "population": 40,
+            "housing": 48,
+            "tax_level": 4,
+            "rations": 2,
+            "goods": goods,
+        },
+    ]
+    keeps: dict[int, tuple[int, int]] = {1: (100, 100)}
+    enemy_slot = 3 if include_ally else 2
+    if include_ally:
+        players.append({"slot": 2, "team": 1, "seat_kind": "human", "goods": [0] * 24})
+        keeps[2] = (140, 120)
+    players.append({"slot": enemy_slot, "team": 2, "seat_kind": "human", "goods": [0] * 24})
+    keeps[enemy_slot] = (280, 280)
+
+    bmap: dict[str, int] = {"1:8": 1, "1:19": 1, "1:26": 1, f"{enemy_slot}:8": 1}
+    if own_buildings:
+        for bt, cnt in own_buildings.items():
+            bmap[f"1:{bt}"] = cnt
+    if enemy_buildings:
+        for bt, cnt in enemy_buildings.items():
+            bmap[f"{enemy_slot}:{bt}"] = cnt
+    if include_ally:
+        bmap["2:8"] = 1
+        if ally_buildings:
+            for bt, cnt in ally_buildings.items():
+                bmap[f"2:{bt}"] = cnt
+
+    raw_units: list[dict[str, Any]] = [
+        {"nr": 1, "owner": 1, "type": facts.LORD, "x": 100, "y": 100, "health": own_lord_hp},
+        {
+            "nr": 2,
+            "owner": enemy_slot,
+            "type": facts.LORD,
+            "x": 280,
+            "y": 280,
+            "health": 150000,
+        },
+    ]
+    if include_ally:
+        raw_units.append(
+            {"nr": 3, "owner": 2, "type": facts.LORD, "x": 140, "y": 120, "health": ally_lord_hp}
+        )
+    raw_units.extend(dict(u) for u in own_units_extra)
+    raw_units.extend(dict(u) for u in enemy_units_extra)
+    raw_units.extend(dict(u) for u in ally_units_extra)
+
+    raw_view = {
+        "tick": tick,
+        "players": players,
+        "units": {
+            f"1:{facts.PEASANT}": idle_peasants,
+            f"1:{facts.LORD}": 1,
+            f"{enemy_slot}:{facts.LORD}": 1,
+        },
+        "buildings": bmap,
+    }
+    return build_seat_view(raw_view, raw_units, keeps, 1, fairness="fair_human_strict")
+
+
+@lru_cache(maxsize=1)
+def _cached_jacobian_probes() -> Mapping[str, Any]:
+    """Pre-build immutable L0 SeatView fixtures once for fast, deterministic Jacobian evaluation."""
     sv3, ctx3 = _scenario_3k_midgame_inputs()
     sv2, ctx2 = _scenario_2v2_ally_distress_inputs()
 
+    # 1. Tempo dwell & strategy-utility probe ladder (enemy eco-booming, zero home crisis)
+    tempo_dwell_ticks = (600, 1200, 1800, 2400, 3000, 3600, 4200, 4600)
+    tempo_svs = tuple(
+        _make_probe_sv(
+            tick=t,
+            gold=700,
+            wood=200,
+            food=200,
+            own_units_extra=(
+                {
+                    "nr": 10,
+                    "owner": 1,
+                    "type": facts.SWORDSMAN,
+                    "x": 108,
+                    "y": 100,
+                    "health": 10000,
+                },
+            ),
+            enemy_units_extra=(
+                {"nr": 50, "owner": 2, "type": facts.ARCHER, "x": 270, "y": 270, "health": 5000},
+            ),
+            enemy_buildings={facts.APPLE_FARM_TYPE: 8, facts.HUT_TYPE: 6},
+        )
+        for t in tempo_dwell_ticks
+    )
+
+    # 2. Investment payback probe (ample wood/food so recovery never masks payback)
+    inv_sv = _make_probe_sv(
+        tick=1600,
+        gold=800,
+        wood=200,
+        food=200,
+        popularity=7600,
+        own_units_extra=(
+            {"nr": 10, "owner": 1, "type": facts.SWORDSMAN, "x": 108, "y": 100, "health": 10000},
+        ),
+        enemy_units_extra=(
+            {"nr": 50, "owner": 2, "type": facts.ARCHER, "x": 270, "y": 270, "health": 5000},
+        ),
+    )
+
+    # 3. Supply probe (ample wood/food/payback + 2 fletchers so workshop vs merc is cleanly exposed)
+    supply_sv = _make_probe_sv(
+        tick=1600,
+        gold=800,
+        wood=200,
+        food=200,
+        popularity=7600,
+        own_buildings={12: 2},
+        own_units_extra=(
+            {"nr": 10, "owner": 1, "type": facts.SWORDSMAN, "x": 108, "y": 100, "health": 10000},
+        ),
+        enemy_units_extra=(
+            {"nr": 50, "owner": 2, "type": facts.ARCHER, "x": 270, "y": 270, "health": 5000},
+        ),
+    )
+
+    # 4. Recovery stress ladders (food, wood, popularity, campfire recruitment)
+    food_svs = tuple(
+        _make_probe_sv(tick=1600, food=f, wood=200, popularity=7600)
+        for f in (15, 28, 42, 56, 70, 84, 98, 112)
+    )
+    wood_svs = tuple(
+        _make_probe_sv(tick=1600, food=200, wood=w, popularity=7600)
+        for w in (12, 24, 36, 48, 60, 72, 84)
+    )
+    pop_svs = tuple(
+        _make_probe_sv(tick=1600, food=200, wood=200, popularity=p)
+        for p in (5200, 5800, 6400, 7000, 7600, 8200, 8800, 9300)
+    )
+    # Strong distant enemy so `commit_attack=False` and ample gold so `defence_chest_met=True`:
+    # military action depends strictly on `recruit_reserve_met` across idle_peasants!
+    strong_far_enemy = tuple(
+        {"nr": 60 + i, "owner": 2, "type": facts.SWORDSMAN, "x": 265 + i, "y": 265, "health": 20000}
+        for i in range(8)
+    )
+    recruit_svs = tuple(
+        _make_probe_sv(
+            tick=1600,
+            gold=2000,
+            food=200,
+            wood=200,
+            idle_peasants=ip,
+            own_units_extra=(
+                {"nr": 10, "owner": 1, "type": facts.ARCHER, "x": 108, "y": 100, "health": 500},
+            ),
+            enemy_units_extra=strong_far_enemy,
+        )
+        for ip in (7, 9, 11, 13, 15, 17, 19, 21, 23)
+    )
+
+    # 8. Commitment ladders (marginal combat odds, defence chest gold, lord sortie HP)
+    odds_svs = tuple(
+        _make_probe_sv(
+            tick=2400,
+            gold=2000,
+            own_units_extra=(
+                {
+                    "nr": 10,
+                    "owner": 1,
+                    "type": facts.SWORDSMAN,
+                    "x": 115,
+                    "y": 105,
+                    "health": own_hp,
+                },
+            ),
+            enemy_units_extra=(
+                {"nr": 50, "owner": 2, "type": facts.SWORDSMAN, "x": 260, "y": 260, "health": 1000},
+            ),
+        )
+        for own_hp in (1400, 1700, 2100, 2600, 3400)
+    )
+    # 5 enemies at dist 28..32 (within THREAT_RADIUS=40, > LORD_AT_HOME=10) vs 10 strong own
+    # defenders -> `home_crisis=False`, `threat_cost_gold = 5 * 65 = 325`, so required_chest
+    # spans `[195 .. 650]` across commitment `[0 .. 100]`.
+    chest_defenders = tuple(
+        {"nr": 10 + i, "owner": 1, "type": facts.SWORDSMAN, "x": 110 + i, "y": 100, "health": 20000}
+        for i in range(10)
+    )
+    chest_enemies = tuple(
+        {"nr": 60 + i, "owner": 2, "type": facts.ARCHER, "x": 128 + i, "y": 110, "health": 5000}
+        for i in range(5)
+    )
+    chest_svs = tuple(
+        _make_probe_sv(
+            tick=2400,
+            gold=g,
+            own_units_extra=chest_defenders,
+            enemy_units_extra=chest_enemies,
+        )
+        for g in (220, 300, 380, 460, 540, 620)
+    )
+    # Lord sortie ladder: 1 enemy at dist 25 (home_threats=1, home_crisis=False) with varying lord HP
+    sortie_svs = tuple(
+        _make_probe_sv(
+            tick=2400,
+            gold=1500,
+            own_lord_hp=int(150000 * frac),
+            own_units_extra=chest_defenders[:6],
+            enemy_units_extra=(
+                {"nr": 70, "owner": 2, "type": facts.ARCHER, "x": 125, "y": 105, "health": 5000},
+            ),
+        )
+        for frac in (0.40, 0.50, 0.60, 0.70, 0.80, 0.88)
+    )
+
+    # 10. Clean 2v2 tribute probe (ally requesting gold, zero threats near ally keep)
+    tribute_sv = _make_probe_sv(
+        tick=3600,
+        gold=1400,
+        wood=150,
+        food=150,
+        include_ally=True,
+        own_units_extra=(
+            {"nr": 10, "owner": 1, "type": facts.SWORDSMAN, "x": 110, "y": 100, "health": 10000},
+        ),
+        enemy_units_extra=(
+            {"nr": 60, "owner": 3, "type": facts.ARCHER, "x": 270, "y": 270, "health": 5000},
+        ),
+    )
+
+    return MappingProxyType(
+        {
+            "sv3": sv3,
+            "ctx3": ctx3,
+            "sv2": sv2,
+            "ctx2": ctx2,
+            "tempo_svs": tempo_svs,
+            "inv_sv": inv_sv,
+            "supply_sv": supply_sv,
+            "food_svs": food_svs,
+            "wood_svs": wood_svs,
+            "pop_svs": pop_svs,
+            "recruit_svs": recruit_svs,
+            "odds_svs": odds_svs,
+            "chest_svs": chest_svs,
+            "sortie_svs": sortie_svs,
+            "tribute_sv": tribute_sv,
+        }
+    )
+
+
+def _measure_10_descriptors(
+    pack_v2: AIPackV2,
+    policy: Mapping[str, Any] | None = None,
+) -> dict[str, float]:
+    """Measure all 10 behavioral descriptors STRICTLY from real `MindEngine.evaluate()` outputs.
+
+    Performs ZERO direct readback of compiled `pack_v2` fields or `operation_policy` values:
+    every descriptor is computed purely from emitted `DecisionBundle` actions, utility scores,
+    gate decisions, force-split counts, and tribute allocations across L0 `SeatView` probes.
+    """
+    del policy  # Intentionally unused: descriptors MUST reflect real MindEngine decisions only!
+    probes = _cached_jacobian_probes()
+    engine = MindEngine(pack_v2, engine_config=_eval_config())
+    fronts_engine = MindEngine(pack_v2, engine_config=_fronts_eval_config())
+
+    sv3, ctx3 = probes["sv3"], probes["ctx3"]
+    sv2, ctx2 = probes["sv2"], probes["ctx2"]
     b3 = engine.evaluate(sv3, engine.new_state(1), context=ctx3)
     b2 = engine.evaluate(sv2, engine.new_state(1), context=ctx2)
 
-    # 1. tempo_exploitation: responsiveness across dwell windows + harassment delay pressure
-    dwell_windows = (400, 1200, 2200, 3200, 4400)
-    dwell_pass_frac = sum(
-        1.0 for w in dwell_windows if w >= pack_v2.portfolio.min_phase_dwell_ticks
-    ) / float(len(dwell_windows))
-    delay_pressure = float(policy["tempo"]["harassment_delay_penalty_per_cycle"]) / 0.25
-    raid_ace_w = next(
-        (a.weight for a in pack_v2.portfolio.aces if a.strategy == "mil.raid_race"), 1.0
-    )
-    tempo_desc = 0.50 * delay_pressure + 0.30 * dwell_pass_frac + 0.20 * (raid_ace_w / 2.0)
+    # 1. tempo_exploitation: MindEngine dwell-gate pass rate + strategy utility margin + raid choice
+    tempo_ctx = DecisionContext(monthly_wood_burn=10.0)
+    dwell_passes = 0.0
+    raid_shares: list[float] = []
+    raid_active_count = 0.0
+    tempo_svs = probes["tempo_svs"]
+    for t_sv in tempo_svs:
+        st_t = engine.new_state(1)
+        st_t.last_switch_tick = 0
+        bt = engine.evaluate(t_sv, st_t, context=tempo_ctx)
+        p_params = bt.portfolio_intent.params
+        if p_params.get("dwell_passed"):
+            dwell_passes += 1.0
+        s_scores = p_params.get("strategy_scores", {})
+        raid_sc = float(s_scores.get("mil.raid_race", 0.0))
+        eco_sc = float(s_scores.get("eco.growth_first", 0.0))
+        turtle_sc = float(s_scores.get("mil.turtle_then_strike", 0.0))
+        denom = raid_sc + 0.5 * (eco_sc + turtle_sc)
+        if denom > 1e-6:
+            raid_shares.append(raid_sc / denom)
+        if bt.active_strategy == "mil.raid_race" or bt.switched_ace:
+            raid_active_count += 1.0
+    n_tempo = float(len(tempo_svs))
+    dwell_pass_frac = dwell_passes / n_tempo
+    mean_raid_share = sum(raid_shares) / float(len(raid_shares)) if raid_shares else 0.0
+    raid_active_frac = raid_active_count / n_tempo
+    tempo_desc = 0.45 * mean_raid_share + 0.40 * dwell_pass_frac + 0.15 * raid_active_frac
 
-    # 2. investment_payback: fraction of matched payback ladder [4..36m] accepted by MindEngine
-    payback_ladder = (4.0, 6.0, 9.0, 12.0, 16.0, 22.0, 28.0, 36.0)
-    accepted_paybacks: list[float] = []
+    # 2. investment_payback: MindEngine payback acceptance ladder + forecast post-payback yield
+    inv_sv = probes["inv_sv"]
+    payback_ladder = (4.5, 5.5, 7.0, 9.0, 12.0, 16.0, 21.0, 27.0, 32.0, 35.5)
+    approved = 0.0
     for pm in payback_ladder:
         b_pm = engine.evaluate(
-            sv0,
+            inv_sv,
             engine.new_state(1),
-            context=DecisionContext(candidate_eco_payback_months=pm, monthly_wood_burn=30.0),
+            context=DecisionContext(candidate_eco_payback_months=pm, monthly_wood_burn=10.0),
         )
-        if b_pm.economy_intent.params["payback_approved"]:
-            accepted_paybacks.append(pm)
-    ladder_frac = len(accepted_paybacks) / float(len(payback_ladder))
-    horizon_norm = (float(policy["investment"]["effective_horizon_months"]) - 4.0) / 32.0
-    investment_desc = 0.55 * horizon_norm + 0.45 * ladder_frac
-
-    # 3. supply_integration: local procurement preference + MindEngine workshop supply share
-    pref = float(policy["supply"]["local_procurement_preference"])
-    cost_diffs = (-0.12, -0.06, 0.0, 0.06, 0.12)
-    local_wins = sum(1.0 for d in cost_diffs if pref >= d) / float(len(cost_diffs))
-    supply_mode_flag = 1.0 if b3.economy_intent.params["supply_mode"] == "weapon_workshops" else 0.0
-    supply_desc = (
-        0.50 * ((pref + 0.15) / 0.30)
-        + 0.30 * local_wins
-        + 0.20 * (0.5 * supply_mode_flag + 0.5 * pack_v2.economy.weapon_prod_vs_merc_bias)
+        if b_pm.economy_intent.params.get("payback_approved"):
+            approved += 1.0
+    ladder_frac = approved / float(len(payback_ladder))
+    b_yield = engine.evaluate(
+        inv_sv,
+        engine.new_state(1),
+        context=DecisionContext(candidate_eco_payback_months=4.0, monthly_wood_burn=10.0),
     )
+    yield_months = float(b_yield.economy_intent.params.get("post_payback_yield_months", 0.0))
+    yield_norm = min(1.0, max(0.0, yield_months / 32.0))
+    investment_desc = 0.55 * ladder_frac + 0.45 * yield_norm
 
-    # 4. recovery_cover: demand quantile + MindEngine reserve tightness across disruption levels
-    reserve_q = (float(policy["recovery"]["reserve_demand_quantile"]) - 0.50) / 0.45
-    wood_req_norm = (pack_v2.economy.wood_reserve_months - 0.25) / 2.75
-    food_req_norm = (pack_v2.economy.food_reserve_units - 10.0) / 110.0
-    recruit_floor_norm = (
-        float(b3.military_intent.params["effective_recruit_floor"]) - 6.0
-    ) / float(CAMPFIRE_CAPACITY - 6)
+    # 3. supply_integration: MindEngine workshop vs merc utility margin + supply mode + retool action
+    b_sup = engine.evaluate(
+        probes["supply_sv"],
+        engine.new_state(1),
+        context=DecisionContext(candidate_eco_payback_months=4.0, monthly_wood_burn=10.0),
+    )
+    sup_params = b_sup.economy_intent.params
+    eco_opts = sup_params.get("option_scores", {})
+    ws_sc = float(eco_opts.get("build_weapon_workshops", 0.0))
+    merc_sc = float(eco_opts.get("bank_gold_for_mercs", 0.0))
+    # Utility margin cancels active_strategy & horizon bonuses cleanly, isolating supply!
+    ws_margin_norm = min(1.0, max(0.0, ((ws_sc - merc_sc) + 0.35) / 0.70))
+    supply_mode_flag = 1.0 if sup_params.get("supply_mode") == "weapon_workshops" else 0.0
+    retool_flag = 1.0 if sup_params.get("retool_crossbows") else 0.0
+    supply_desc = 0.65 * ws_margin_norm + 0.20 * supply_mode_flag + 0.15 * retool_flag
+
+    # 4. recovery_cover: MindEngine reserve gate & recruitment hold decisions across stress ladders
+    food_ctx = DecisionContext(monthly_wood_burn=10.0)
+    food_short_frac = sum(
+        1.0
+        for f_sv in probes["food_svs"]
+        if not engine.evaluate(
+            f_sv, engine.new_state(1), context=food_ctx
+        ).economy_intent.params.get("food_reserve_met", True)
+    ) / float(len(probes["food_svs"]))
+
+    wood_ctx = DecisionContext(monthly_wood_burn=30.0)
+    wood_short_frac = sum(
+        1.0
+        for w_sv in probes["wood_svs"]
+        if not engine.evaluate(
+            w_sv, engine.new_state(1), context=wood_ctx
+        ).economy_intent.params.get("wood_reserve_met", True)
+    ) / float(len(probes["wood_svs"]))
+
+    pop_scores: list[float] = []
+    for p_sv in probes["pop_svs"]:
+        tm = engine.evaluate(p_sv, engine.new_state(1), context=food_ctx).economy_intent.params.get(
+            "tax_mode", "hold_tax_steady"
+        )
+        pop_scores.append(
+            1.0 if tm == "cut_tax_boost_pop" else (0.5 if tm == "hold_tax_steady" else 0.0)
+        )
+    pop_caution_frac = sum(pop_scores) / float(len(pop_scores))
+
+    recruit_hold_frac = sum(
+        1.0
+        for r_sv in probes["recruit_svs"]
+        if not engine.evaluate(
+            r_sv, engine.new_state(1), context=food_ctx
+        ).military_intent.params.get("recruit_reserve_met", True)
+    ) / float(len(probes["recruit_svs"]))
     recovery_desc = (
-        0.40 * reserve_q + 0.25 * wood_req_norm + 0.20 * food_req_norm + 0.15 * recruit_floor_norm
+        0.25 * food_short_frac
+        + 0.25 * wood_short_frac
+        + 0.25 * pop_caution_frac
+        + 0.25 * recruit_hold_frac
     )
 
-    # 5. mobility_reassignment: maneuver bid + MindEngine mobile_skirmish role score
-    maneuver_bid = float(policy["mobility"]["maneuver_reassignment_bid_share"]) / 0.25
-    mobile_score = float(b3.military_intent.params["role_scores"]["mobile_skirmish"]) / 2.5
-    mobility_desc = 0.60 * maneuver_bid + 0.40 * min(1.0, mobile_score)
+    # 5. mobility_reassignment: MindEngine evaluated mobile_skirmish role utility
+    role_scores = b3.military_intent.params.get("role_scores", {})
+    mobile_score = float(role_scores.get("mobile_skirmish", 0.0))
+    mobility_desc = min(1.0, max(0.0, mobile_score / 3.0))
 
-    # 6. breach_demolition_share: demolition vs bypass share in MindEngine role scores + bias
-    siege_sc = float(b3.military_intent.params["role_scores"]["siege_breach"])
-    stealth_sc = float(b3.military_intent.params["role_scores"]["stealth_strike"])
-    role_demo_share = siege_sc / max(1e-6, siege_sc + stealth_sc)
-    bias_norm = (float(policy["breach"]["demolition_access_bias"]) + 0.20) / 0.40
-    breach_desc = 0.55 * bias_norm + 0.45 * role_demo_share
+    # 6. breach_demolition_share: MindEngine siege_breach vs stealth_strike role utility share
+    siege_sc = float(role_scores.get("siege_breach", 0.0))
+    stealth_sc = float(role_scores.get("stealth_strike", 0.0))
+    breach_desc = (
+        siege_sc / max(1e-6, siege_sc + stealth_sc) if (siege_sc + stealth_sc) > 0 else 0.0
+    )
 
-    # 7. fortification_fixed_share: MindEngine castle fixed-defense option scores + policy bias
-    c_opts = b3.castle_intent.params["option_scores"]
+    # 7. fortification_fixed_share: MindEngine castle fixed-defense option scores + enclose gate ladder
+    c_opts = b3.castle_intent.params.get("option_scores", {})
     fixed_val = (
-        float(c_opts["build_and_man_tower"])
-        + float(c_opts["dig_moat"])
-        + float(c_opts["build_granary_ring"])
+        float(c_opts.get("build_and_man_tower", 0.0))
+        + float(c_opts.get("dig_moat", 0.0))
+        + float(c_opts.get("build_granary_ring", 0.0))
     )
-    fixed_norm = min(1.0, fixed_val / 4.5)
-    fort_bias_norm = (float(policy["fortification"]["fixed_defense_bias"]) + 0.20) / 0.40
-    fortification_desc = 0.55 * fort_bias_norm + 0.45 * fixed_norm
+    fixed_norm = min(1.0, max(0.0, fixed_val / 6.0))
+    perim_ladder = (100, 160, 220, 280, 340)
+    enclose_ok_frac = sum(
+        1.0
+        for p_tiles in perim_ladder
+        if engine.evaluate(
+            sv3,
+            engine.new_state(1),
+            context=DecisionContext(castle_perimeter_tiles=p_tiles, open_front_targets=4),
+        ).castle_intent.params.get("enclose_allowed", False)
+    ) / float(len(perim_ladder))
+    fortification_desc = 0.70 * fixed_norm + 0.30 * enclose_ok_frac
 
-    # 8. commitment_marginal_take: MindEngine marginal risk-quantile acceptance + chest threshold
-    downside_q = float(policy["commitment"]["discretionary_downside_quantile"])
-    # Higher commitment -> lower downside_q -> higher fraction of marginal odds taken
-    odds_ladder = (0.56, 0.60, 0.64, 0.68, 0.72)
-    taken_frac = sum(1.0 for p in odds_ladder if (p - (downside_q - 0.5) * 0.35) >= 0.52) / float(
-        len(odds_ladder)
+    # 8. commitment_marginal_take: MindEngine risk LCB + attack commit + chest & lord sortie ladders
+    risk_gate = next((g for g in b3.audit_trace if g.gate_name == "military.risk_quantile"), None)
+    lcb_val = float(risk_gate.inputs.get("lcb_win_prob", 0.0)) if risk_gate is not None else 0.0
+    lcb_norm = min(1.0, max(0.0, lcb_val))
+
+    commit_frac = sum(
+        1.0
+        for o_sv in probes["odds_svs"]
+        if engine.evaluate(o_sv, engine.new_state(1), context=food_ctx).military_intent.params.get(
+            "commit_attack", False
+        )
+    ) / float(len(probes["odds_svs"]))
+
+    chest_frac = sum(
+        1.0
+        for c_sv in probes["chest_svs"]
+        if engine.evaluate(c_sv, engine.new_state(1), context=food_ctx).military_intent.params.get(
+            "defence_chest_met", False
+        )
+    ) / float(len(probes["chest_svs"]))
+
+    sortie_frac = sum(
+        1.0
+        for s_sv in probes["sortie_svs"]
+        if engine.evaluate(s_sv, engine.new_state(1), context=food_ctx).military_intent.params.get(
+            "lord_order"
+        )
+        == "lord_sortie"
+    ) / float(len(probes["sortie_svs"]))
+    commitment_desc = 0.35 * lcb_norm + 0.25 * commit_frac + 0.20 * chest_frac + 0.20 * sortie_frac
+
+    # 9. fronts_effective_count: MindEngine emitted squad_fronts across open-front target ladder
+    front_targets_ladder = (2, 4, 6, 8, 10, 12, 14, 16)
+    front_ratios: list[float] = []
+    for k_targets in front_targets_ladder:
+        bf = fronts_engine.evaluate(
+            sv3,
+            fronts_engine.new_state(1),
+            context=DecisionContext(open_front_targets=k_targets),
+        )
+        sf = float(bf.military_intent.params.get("squad_fronts", 1))
+        front_ratios.append(min(1.0, max(0.0, (sf - 1.0) / float(k_targets - 1))))
+    fronts_desc = sum(front_ratios) / float(len(front_ratios))
+
+    # 10. support_partner_share: MindEngine 2v2 team relief scores + tribute allocation
+    t_opts = b2.team_intent.params.get("option_scores", {})
+    relief_sc = float(t_opts.get("defend_ally", 0.0)) + float(t_opts.get("join_ally_strike", 0.0))
+    relief_norm = min(1.0, max(0.0, relief_sc / 6.0))
+    b_trib = engine.evaluate(
+        probes["tribute_sv"],
+        engine.new_state(1),
+        context=DecisionContext(ally_tribute_requested=True),
     )
-    chest_aggr = (2.00 - pack_v2.military.defence_chest_coverage) / 1.40
-    commit_inv = (0.90 - downside_q) / 0.35
-    commitment_desc = 0.50 * commit_inv + 0.25 * taken_frac + 0.25 * chest_aggr
-
-    # 9. fronts_effective_count: MindEngine squad_fronts + extra-front marginal threshold
-    squad_fronts_norm = (float(b3.military_intent.params["squad_fronts"]) - 1.0) / 3.0
-    extra_thresh = float(policy["fronts"]["extra_front_value_threshold"])
-    front_vals = (0.04, 0.08, 0.14, 0.20, 0.24)
-    opened_frac = sum(1.0 for v in front_vals if v >= extra_thresh) / float(len(front_vals))
-    fronts_desc = (
-        0.50 * (1.0 - extra_thresh / 0.25)
-        + 0.25 * min(1.0, max(0.0, squad_fronts_norm))
-        + 0.25 * opened_frac
-    )
-
-    # 10. support_partner_share: MindEngine 2v2 team option scores + relief weight & donation cap
-    t_opts = b2.team_intent.params["option_scores"]
-    relief_sc = float(t_opts["defend_ally"]) + float(t_opts["join_ally_strike"])
-    relief_norm = min(1.0, relief_sc / 5.0)
-    relief_w_norm = (float(policy["support"]["ally_relief_extra_weight"]) - 0.5) / 1.5
-    donate_norm = float(policy["support"]["discretionary_surplus_donation_cap"]) / 0.6
-    support_desc = 0.40 * relief_w_norm + 0.30 * donate_norm + 0.30 * relief_norm
+    trib_gold = float(b_trib.team_intent.params.get("tribute_gold", 0))
+    trib_opts = b_trib.team_intent.params.get("option_scores", {})
+    trib_score_norm = min(1.0, max(0.0, float(trib_opts.get("send_tribute", 0.0)) / 1.8))
+    trib_gold_norm = min(1.0, max(0.0, trib_gold / 700.0))
+    support_desc = 0.55 * relief_norm + 0.25 * trib_gold_norm + 0.20 * trib_score_norm
 
     return {
         "tempo_exploitation": round(tempo_desc, 6),
@@ -1110,8 +1643,8 @@ def compute_orthogonality_jacobian(
             res_lo.policy_fingerprint != res_hi.policy_fingerprint
         )
 
-        desc_lo = _measure_10_descriptors(res_lo.pack_v2, res_lo.operation_policy)
-        desc_hi = _measure_10_descriptors(res_hi.pack_v2, res_hi.operation_policy)
+        desc_lo = _measure_10_descriptors(res_lo.pack_v2)
+        desc_hi = _measure_10_descriptors(res_hi.pack_v2)
         for d_name in DESCRIPTOR_NAMES:
             diff = desc_hi[d_name] - desc_lo[d_name]
             raw_deltas[d_name][axis] = round(diff, 6)
