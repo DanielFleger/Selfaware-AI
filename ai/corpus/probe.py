@@ -170,7 +170,9 @@ KNOWN_LAYOUTS: frozenset[str] = frozenset({LAYOUT_SHC_141_HD})
 ADDR_BUILDING_COSTS = 0x01124CF4  # DAT_BuildingsState::buildingCosts[110] (5 * int32 each)
 WORDS_BUILDING_COSTS = 110 * 5
 
-ADDR_POPULATION_PROVIDED = 0x005BA438  # BuildingDefinedData::BuildingNumberOfPopulationProvided[110]
+ADDR_POPULATION_PROVIDED = (
+    0x005BA438  # BuildingDefinedData::BuildingNumberOfPopulationProvided[110]
+)
 WORDS_POPULATION_PROVIDED = 110
 
 ADDR_EMPLOYEE_COUNT = 0x005B8B58  # BuildingDefinedData::EmployeeCountPerBuildingType[110]

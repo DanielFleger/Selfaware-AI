@@ -19,7 +19,8 @@ Every formula is grounded directly in `OpenSHC/src/OpenSHC/`:
 
 from __future__ import annotations
 
-from typing import Mapping
+import math
+from typing import Iterable, Mapping
 
 from ai.corpus.schema import (
     RT_ALE,
@@ -42,8 +43,18 @@ from ai.corpus.schema import (
     RT_SWORD,
     RT_WHEAT,
     RT_WOOD,
+    SIEGE_UNIT_TYPES,
+    UT_A_ARCHER,
+    UT_A_HARCHER,
+    UT_A_SLINGER,
+    UT_E_ARCHER,
+    UT_E_XBOW,
+    UT_LORD,
     VANILLA,
+    VANILLA_COMBAT,
+    CombatRules,
     LiveRuleset,
+    combat_rules_from_ruleset,
 )
 
 # Calendar constants matching OpenSHC processSingleTimeTick (0x0045CA20)
@@ -450,35 +461,47 @@ def worker_cycle_prior(
     sell = rules.sell_unit_price(ware)
     if sell <= 0:
         return 0.0
-    scale = 1.0 if fear_level <= 0 else fear_throughput_multiplier(rules, ware, fear_level, skirmish)
+    scale = (
+        1.0 if fear_level <= 0 else fear_throughput_multiplier(rules, ware, fear_level, skirmish)
+    )
 
     if ware == RT_WOOD:
-        pieces = effective_delivery(rules, RT_WOOD, fear_level, skirmish) * MONTH_TICKS / (
-            WOOD_WORK_TICKS + WOOD_TILE_TICKS * d
+        pieces = (
+            effective_delivery(rules, RT_WOOD, fear_level, skirmish)
+            * MONTH_TICKS
+            / (WOOD_WORK_TICKS + WOOD_TILE_TICKS * d)
         )
         return max(0.0, pieces * scale * sell)
 
     if ware == RT_APPLE:
-        pieces = effective_delivery(rules, RT_APPLE, fear_level, skirmish) * MONTH_TICKS / (
-            APPLE_WORK_TICKS + APPLE_TILE_TICKS * d
+        pieces = (
+            effective_delivery(rules, RT_APPLE, fear_level, skirmish)
+            * MONTH_TICKS
+            / (APPLE_WORK_TICKS + APPLE_TILE_TICKS * d)
         )
         return max(0.0, pieces * scale * sell)
 
     if ware == RT_CHEESE:
-        pieces = effective_delivery(rules, RT_CHEESE, fear_level, skirmish) * MONTH_TICKS / (
-            DAIRY_WORK_TICKS + DAIRY_TILE_TICKS * d
+        pieces = (
+            effective_delivery(rules, RT_CHEESE, fear_level, skirmish)
+            * MONTH_TICKS
+            / (DAIRY_WORK_TICKS + DAIRY_TILE_TICKS * d)
         )
         return max(0.0, pieces * scale * sell)
 
     if ware == RT_MEAT:
-        pieces = effective_delivery(rules, RT_MEAT, fear_level, skirmish) * MONTH_TICKS / (
-            HUNTER_WORK_TICKS + HUNTER_TILE_TICKS * d
+        pieces = (
+            effective_delivery(rules, RT_MEAT, fear_level, skirmish)
+            * MONTH_TICKS
+            / (HUNTER_WORK_TICKS + HUNTER_TILE_TICKS * d)
         )
         return max(0.0, pieces * scale * sell)
 
     if ware == RT_PITCH:
-        pieces = effective_delivery(rules, RT_PITCH, fear_level, skirmish) * MONTH_TICKS / (
-            PITCH_WORK_TICKS + PITCH_TILE_TICKS * d
+        pieces = (
+            effective_delivery(rules, RT_PITCH, fear_level, skirmish)
+            * MONTH_TICKS
+            / (PITCH_WORK_TICKS + PITCH_TILE_TICKS * d)
         )
         return max(0.0, pieces * scale * sell)
 
@@ -506,8 +529,10 @@ def worker_cycle_prior(
 
     if ware == RT_BREAD:
         # Balanced wheat -> mill (mutex) -> bakery flow
-        wheat_out = effective_delivery(rules, RT_WHEAT, fear_level, skirmish) * MONTH_TICKS / (
-            WHEAT_WORK_TICKS + WHEAT_TILE_TICKS * d
+        wheat_out = (
+            effective_delivery(rules, RT_WHEAT, fear_level, skirmish)
+            * MONTH_TICKS
+            / (WHEAT_WORK_TICKS + WHEAT_TILE_TICKS * d)
         )
         mill_out = mill_mutex_flour_cap(rules, fear_level, min(d, 10.0), skirmish)
         bread_per_flour = effective_delivery(rules, RT_BREAD, fear_level, skirmish)
@@ -523,8 +548,10 @@ def worker_cycle_prior(
         return max(0.0, bread_per_worker * sell)
 
     if ware == RT_ALE:
-        hops_out = effective_delivery(rules, RT_HOPS, fear_level, skirmish) * MONTH_TICKS / (
-            HOPS_WORK_TICKS + HOPS_TILE_TICKS * d
+        hops_out = (
+            effective_delivery(rules, RT_HOPS, fear_level, skirmish)
+            * MONTH_TICKS
+            / (HOPS_WORK_TICKS + HOPS_TILE_TICKS * d)
         )
         brew_cycles = MONTH_TICKS / (BREWER_WORK_TICKS + BREWER_TILE_TICKS * min(d, 10.0))
         ale_per_hop = effective_delivery(rules, RT_ALE, fear_level, skirmish)
@@ -601,3 +628,520 @@ def _resolve_chain_ware(chain: int | str) -> int:
     if key in _CHAIN_NAME_TO_WARE:
         return _CHAIN_NAME_TO_WARE[key]
     raise KeyError(f"Unknown economy chain: {chain!r}")
+
+
+# --- Exact OpenSHC Market Law (getSellResourceAmount.cpp & getSalesPrice.cpp) ---
+
+
+def sell_batch_amount(stock: int) -> int:
+    """Exact OpenSHC `getSellResourceAmount` (0x00458940) sale batch size from current stock.
+
+    Returns `0` if `stock <= 0`, `stock` if `< 5`, `5` if `< 50`, `10` if `< 100`,
+    `20` if `< 200`, `50` if `>= 200`.
+    """
+    s = int(stock)
+    if s <= 0:
+        return 0
+    if s < 5:
+        return s
+    if s < 50:
+        return 5
+    if s < 100:
+        return 10
+    if s < 200:
+        return 20
+    return 50
+
+
+def sell_batch_revenue(
+    rules: LiveRuleset | None,
+    ware: int,
+    stock: int,
+) -> tuple[int, int]:
+    """Exact OpenSHC `getSalesPrice` (0x0045B7F0): `(qty_sold, (sell_table_5 // 5) * qty_sold)`."""
+    active = VANILLA if rules is None else rules
+    qty = sell_batch_amount(stock)
+    if qty <= 0:
+        return 0, 0
+    sell_table_5 = int(active.resource_sell.get(ware, 0))
+    if sell_table_5 <= 0:
+        return 0, 0
+    return qty, (sell_table_5 // 5) * qty
+
+
+# --- Exact Integer Tax & Bribe Accumulator Settlement (updateTaxing.cpp) ---
+
+
+def weekly_tax_accumulator_delta(
+    tax_level: int,
+    population: int,
+    gold: int,
+    rules: LiveRuleset | None = None,
+) -> tuple[int, int]:
+    """Exact OpenSHC weekly `(income_acc_delta, bribe_acc_delta)` before month-end `// 10`.
+
+    Matches `calculateTaxIncomeForPlayer.cpp` (0x00459080),
+    `calculateTaxBribeExpenseForPlayer.cpp` (0x00459140), and `rebalancer-1.1.9`
+    `install_gold_tax` (`((abs(gold_x100[t]) * P) // 5) >> 3 == (abs(gold_x100[t]) * P) // 40`).
+    For Vanilla (`neutral=3`, `gold_x100[t] = 20 * (t - 1)` above neutral / `20 * (5 - t)` below),
+    this is identically `(t - 1) * P // 2` for `t > 3` and `(5 - t) * P // 2` for `t < 3`
+    when `gold > 0` (`0` when `gold <= 0`).
+    """
+    active = VANILLA if rules is None else rules
+    pop = max(0, int(population))
+    if pop <= 0 or not active.tax.gold_x100:
+        return 0, 0
+    lvl = max(0, min(len(active.tax.gold_x100) - 1, int(tax_level)))
+    neutral = active.tax.neutral_level
+    if lvl == neutral:
+        return 0, 0
+
+    is_vanilla_tax = neutral == 3 and active.tax.gold_x100 == VANILLA.tax.gold_x100
+    if lvl > neutral:
+        if is_vanilla_tax:
+            return ((lvl - 1) * pop) // 2, 0
+        rate = abs(int(active.tax.gold_x100[lvl]))
+        return (rate * pop) // 40, 0
+
+    # Bribe branch (lvl < neutral): zero gold clamps bribe accumulator delta to 0
+    if int(gold) <= 0:
+        return 0, 0
+    if is_vanilla_tax:
+        return 0, ((5 - lvl) * pop) // 2
+    rate = abs(int(active.tax.gold_x100[lvl]))
+    return 0, (rate * pop) // 40
+
+
+def settle_monthly_tax(gold: int, income_acc: int, bribe_acc: int) -> tuple[int, int]:
+    """Exact OpenSHC `updateTaxing.cpp` month-end settlement (`income // 10 - bribe // 10`, clamped >= 0).
+
+    Returns `(new_gold, net_cash_delta)`.
+    """
+    old_gold = int(gold)
+    income_gold = max(0, int(income_acc)) // 10
+    bribe_gold = max(0, int(bribe_acc)) // 10
+    new_gold = max(0, old_gold + income_gold - bribe_gold)
+    return new_gold, new_gold - old_gold
+
+
+def exact_monthly_tax_gold(
+    tax_level: int,
+    population: int,
+    gold: int = 100,
+    rules: LiveRuleset | None = None,
+    weeks: int = 4,
+) -> int:
+    """Exact integer gold settled after `weeks` (default 4) at fixed `(tax_level, population)`."""
+    inc_acc = 0
+    bribe_acc = 0
+    for _ in range(max(0, int(weeks))):
+        di, db = weekly_tax_accumulator_delta(tax_level, population, gold, rules=rules)
+        inc_acc += di
+        bribe_acc += db
+    _, net_delta = settle_monthly_tax(gold, inc_acc, bribe_acc)
+    return net_delta
+
+
+# --- Raw-vs-Delivered Quarry Ox Dispatch Demand (UpdateQuarryWorker.cpp) ---
+
+
+def quarry_ox_dispatch_demand(
+    raw_blocks_per_month: float,
+    distance_tiles: float,
+    *,
+    raw_per_ox: int = 8,
+    month_ticks: int = MONTH_TICKS,
+    fear_level: int = 0,
+    rules: LiveRuleset = VANILLA,
+    skirmish: bool = True,
+) -> float:
+    """Exact ox tether dispatch demand per quarry using raw blocks cut before delivery scaling.
+
+    `OpenSHC/Map/Units/UpdateQuarryWorker.cpp` checks `buildings[workplace].resources[RT_STONE] < 8`
+    before calling `ComputeGoodsProduced(ox, 8, TRUE)` on dispatch. Therefore at equal raw
+    cutting rates (e.g. `3.2` raw blocks/month at `d = 30`), dispatch demand is
+    `raw_blocks_per_month * (1432 + 32 * d) / (raw_per_ox * month_ticks) = 1.196` ox/quarry
+    in BOTH Vanilla and Ascension, while the delivery multiplier belongs on stock output.
+    """
+    raw = max(0.0, float(raw_blocks_per_month))
+    d = max(0.0, float(distance_tiles))
+    per_ox = max(1, int(raw_per_ox))
+    m_ticks = max(1, int(month_ticks))
+    trip_ticks = OX_LOAD_BASE_TICKS + OX_TILE_TICKS * d
+    if fear_level > 0:
+        trip_ticks /= fear_throughput_multiplier(rules, RT_STONE, fear_level, skirmish)
+    return raw * trip_ticks / (per_ox * m_ticks)
+
+
+def quarry_delivered_stone_per_month(
+    raw_blocks_per_month: float,
+    rules: LiveRuleset = VANILLA,
+    fear_level: int = 0,
+    skirmish: bool = True,
+    *,
+    raw_per_ox: int = 8,
+) -> float:
+    """Delivered stone per month at the stockpile after `ComputeGoodsProduced` dispatch scaling."""
+    raw = max(0.0, float(raw_blocks_per_month))
+    per_ox = max(1, int(raw_per_ox))
+    dispatches = raw / per_ox
+    return dispatches * effective_delivery(rules, RT_STONE, fear_level, skirmish)
+
+
+def quarry_cluster_oxen_required(
+    quarries: Iterable[tuple[float, float]],
+    *,
+    raw_per_ox: int = 8,
+    month_ticks: int = MONTH_TICKS,
+    fear_level: int = 0,
+    rules: LiveRuleset = VANILLA,
+    skirmish: bool = True,
+) -> int:
+    """Minimum executable integer oxen for a quarry cluster: `ceil(sum(demand_i))`."""
+    total = sum(
+        quarry_ox_dispatch_demand(
+            raw_rate,
+            dist,
+            raw_per_ox=raw_per_ox,
+            month_ticks=month_ticks,
+            fear_level=fear_level,
+            rules=rules,
+            skirmish=skirmish,
+        )
+        for raw_rate, dist in quarries
+    )
+    return 0 if total <= 0.0 else math.ceil(total)
+
+
+# --- Exact Combat Damage, Binomial Kill Probability, Height/Scatter & Lethal Lord Check ---
+
+_ARROW_SHOOTERS: frozenset[int] = frozenset({UT_E_ARCHER, UT_A_ARCHER, UT_A_HARCHER})
+_BOLT_SHOOTERS: frozenset[int] = frozenset({UT_E_XBOW})
+_SLING_SHOOTERS: frozenset[int] = frozenset({UT_A_SLINGER})
+
+
+def _resolve_combat_rules(rules: CombatRules | LiveRuleset | None) -> CombatRules:
+    if rules is None:
+        return VANILLA_COMBAT
+    if isinstance(rules, CombatRules):
+        return rules
+    return combat_rules_from_ruleset(rules)
+
+
+def effective_hit_damage(
+    rules: CombatRules | LiveRuleset | None,
+    attacker: int | str,
+    victim: int,
+    *,
+    fear_level: int = 0,
+) -> int | None:
+    """Exact single-hit integer damage after OpenSHC fear and siege-victim halving.
+
+    Returns `None` if base damage is unknown (distinct from explicit `0`).
+    `attacker` may be a `UnitType` ID or projectile kind (`"arrow"`, `"bolt"`, `"sling"`).
+    """
+    combat = _resolve_combat_rules(rules)
+    is_projectile = False
+    is_lord_melee = False
+    base_dmg: int | None = None
+
+    if isinstance(attacker, str):
+        kind = attacker.strip().lower()
+        if kind in ("arrow", "bow", "archer"):
+            base_dmg = combat.arrow_damage_to(victim)
+            is_projectile = True
+        elif kind in ("bolt", "xbow", "crossbow"):
+            base_dmg = combat.bolt_damage_to(victim)
+            is_projectile = True
+        elif kind in ("sling", "stone", "slinger"):
+            base_dmg = combat.sling_damage_to(victim)
+            is_projectile = True
+        else:
+            raise ValueError(f"Unknown projectile attacker kind: {attacker!r}")
+    else:
+        att_id = int(attacker)
+        if att_id in _ARROW_SHOOTERS:
+            base_dmg = combat.arrow_damage_to(victim)
+            is_projectile = True
+        elif att_id in _BOLT_SHOOTERS:
+            base_dmg = combat.bolt_damage_to(victim)
+            is_projectile = True
+        elif att_id in _SLING_SHOOTERS:
+            base_dmg = combat.sling_damage_to(victim)
+            is_projectile = True
+        else:
+            base_dmg = combat.melee_damage(att_id, victim)
+            is_lord_melee = att_id == UT_LORD
+
+    if base_dmg is None:
+        return None
+    if base_dmg <= 0:
+        return 0
+
+    if is_lord_melee:
+        dmg = int(base_dmg)
+    else:
+        idx = max(0, min(len(combat.fear_combat_pct) - 1, int(fear_level) + 5))
+        pct = combat.fear_combat_pct[idx]
+        dmg = (int(base_dmg) * pct) // 100
+
+    if is_projectile and victim in SIEGE_UNIT_TYPES:
+        dmg //= 2
+    return dmg
+
+
+def combat_shots_to_kill(
+    rules: CombatRules | LiveRuleset | None,
+    attacker: int | str,
+    victim: int,
+    *,
+    fear_level: int = 0,
+) -> int | None:
+    """Exact ground, equal-height connecting hits required to kill `victim`.
+
+    Reproduces Astra Section 4.3:
+      - V horse archer: 8 arrows / 2 bolts
+      - A horse archer: 10 arrows / 3 bolts (2 bolts at +5, 3 at -5)
+      - V Euro sword: 167 arrows / 12 bolts
+      - A Euro sword: 223 arrows / 14 bolts
+    Returns `None` when HP or damage is unknown or effective damage is 0.
+    """
+    combat = _resolve_combat_rules(rules)
+    hp = combat.health_of(victim)
+    if hp is None:
+        return None
+    if hp <= 0:
+        return 0
+    dmg = effective_hit_damage(combat, attacker, victim, fear_level=fear_level)
+    if dmg is None or dmg <= 0:
+        return None
+    return (hp + dmg - 1) // dmg
+
+
+def binomial_kill_probability(n_shots: int, p_hit: float, hits_needed: int) -> float:
+    """Exact upper binomial tail `Pr[Binomial(n_shots, p_hit) >= hits_needed]` (Section 5.1).
+
+    Example: `binomial_kill_probability(3, 0.8, 2) == 0.896`,
+    `binomial_kill_probability(4, 0.8, 2) == 0.9728`.
+    """
+    n = int(n_shots)
+    k = int(hits_needed)
+    p = max(0.0, min(1.0, float(p_hit)))
+    if k <= 0:
+        return 1.0
+    if n < k or p <= 0.0:
+        return 0.0
+    if p >= 1.0:
+        return 1.0
+    q = 1.0 - p
+    total = 0.0
+    if n <= 500:
+        for i in range(k, n + 1):
+            total += math.comb(n, i) * (p**i) * (q ** (n - i))
+    else:
+        log_p = math.log(p)
+        log_q = math.log(q)
+        log_n_fact = math.lgamma(n + 1)
+        for i in range(k, n + 1):
+            log_term = (
+                log_n_fact
+                - math.lgamma(i + 1)
+                - math.lgamma(n - i + 1)
+                + i * log_p
+                + (n - i) * log_q
+            )
+            total += math.exp(log_term)
+    return min(1.0, max(0.0, total))
+
+
+def shots_needed_for_kill_confidence(
+    p_hit: float,
+    hits_needed: int,
+    required_confidence: float = 0.90,
+    max_shots: int = 500,
+) -> int | None:
+    """Smallest integer shot count `n` achieving `binomial_kill_probability(n, p_hit, hits_needed) >= required_confidence`."""
+    k = int(hits_needed)
+    if k <= 0:
+        return 0
+    p = max(0.0, min(1.0, float(p_hit)))
+    if p <= 0.0:
+        return None
+    req = max(0.0, min(1.0, float(required_confidence)))
+    for n in range(k, max(k, int(max_shots)) + 1):
+        if binomial_kill_probability(n, p, k) >= req - 1e-12:
+            return n
+    return None
+
+
+def projectile_scatter_and_height_damage(
+    h: int,
+    starting_height: int,
+    target_z: int,
+    projectile_kind: str,
+    victim_is_oil_engineer: bool = False,
+    victim_is_siege: bool = False,
+    *,
+    base_damage: int | None = None,
+) -> dict:
+    """Exact OpenSHC `prepareProjectileTarget.cpp` scatter & `processEntityDamageToUnit.cpp` height damage.
+
+    Reproduces Astra Section 5.2 refutation boundaries:
+      - `h = 75` -> scatter 75/300 (0.25) vs `h = 76` -> scatter 114/300 (0.38); `h = 90` -> 135/300
+      - `target_z - starting_height == 30` -> no uphill reduction (`div = 1`) vs `31` -> `div = 3`
+        (or `2` for `ballista`, `20` for oil-carrying engineer)
+      - Verified siege-engine victims halve ordinary projectile damage (`siege_victim_divisor = 2`).
+    """
+    hi = int(h)
+    kind = projectile_kind.strip().lower()
+    is_siege_proj = kind in (
+        "catapult",
+        "trebuchet",
+        "treb",
+        "mangonel",
+        "ballista",
+        "tower_ballista",
+        "et_ballista",
+        "fire_ballista",
+        "fireballista",
+        "fballista",
+    )
+
+    # 1. Exact prepareProjectileTarget.cpp scatter numerator over 300
+    if hi < 0:
+        if kind in ("catapult", "ballista", "tower_ballista", "et_ballista"):
+            scatter_num = 20
+        elif kind in ("trebuchet", "treb"):
+            scatter_num = 50
+        elif kind == "mangonel":
+            scatter_num = 60
+        elif kind in ("fire_ballista", "fireballista", "fballista"):
+            scatter_num = 10
+        else:
+            scatter_num = 0
+    else:
+        if kind in ("fire_ballista", "fireballista", "fballista"):
+            scatter_num = 0
+        else:
+            s = hi + (hi // 2 if hi > 75 else 0)
+            if kind in ("catapult", "ballista", "tower_ballista", "et_ballista"):
+                s += 40
+            elif kind in ("trebuchet", "treb"):
+                s += 60
+            elif kind == "mangonel":
+                s += 70
+            scatter_num = min(280, max(0, s))
+
+    # 2. Exact processEntityDamageToUnit.cpp siege-victim halving & separate uphill height check
+    siege_div = 2 if (victim_is_siege and not is_siege_proj) else 1
+    height_gap = int(target_z) - int(starting_height)
+    uphill_triggered = int(starting_height) < int(target_z) - 30
+    if uphill_triggered:
+        if victim_is_oil_engineer:
+            height_div = 20
+        elif kind in ("ballista", "tower_ballista", "et_ballista"):
+            height_div = 2
+        else:
+            height_div = 3
+    else:
+        height_div = 1
+
+    total_div = siege_div * height_div
+    result = {
+        "h": hi,
+        "projectile_kind": kind,
+        "scatter_numerator": scatter_num,
+        "scatter_denominator": 300,
+        "scatter_probability": scatter_num / 300.0,
+        "height_gap": height_gap,
+        "uphill_penalty_triggered": uphill_triggered,
+        "siege_victim_divisor": siege_div,
+        "height_damage_divisor": height_div,
+        "total_damage_divisor": total_div,
+        "damage_multiplier": 1.0 / total_div,
+    }
+    if base_damage is not None:
+        result["effective_damage"] = (int(base_damage) // siege_div) // height_div
+    return result
+
+
+def lethal_lord_assault_check(
+    lord_hp: int,
+    attacker_count: int,
+    contact_ticks: int,
+    damage_per_tick: int,
+    *,
+    fear_level: int = 0,
+    required_confidence: float = 0.90,
+    rules: CombatRules | LiveRuleset | None = None,
+    attacker_is_lord: bool = False,
+    survival_prob: float = 1.0,
+    plausible_recovery_hp: int = 0,
+    home_survives_prob: float = 1.0,
+) -> dict:
+    """Falsifiable lethal lord assault test grounded in OpenSHC & Astra Section 6.3.
+
+    Reproduces:
+      - 24,000 HP, 60 ticks, V assassin (80/tick, f=0) -> min 5 (4 at +5)
+      - 24,000 HP, 60 ticks, A assassin (100/tick, f=0) -> min 4 (3 at +5 with Ascension rules)
+      - 24,000 HP, 45 ticks, V assassin (80/tick, f=0) -> min 7
+    Uses exact binomial survivor tail `Pr[Binomial(n, survival_prob) >= min_needed]`
+    rather than optimistic mean division when `survival_prob < 1.0`.
+    """
+    combat = _resolve_combat_rules(rules)
+    target_hp = max(0, int(lord_hp)) + max(0, int(plausible_recovery_hp))
+    ticks = max(0, int(contact_ticks))
+    n_att = max(0, int(attacker_count))
+
+    if attacker_is_lord:
+        eff_dpt = max(0, int(damage_per_tick))
+    else:
+        idx = max(0, min(len(combat.fear_combat_pct) - 1, int(fear_level) + 5))
+        pct = combat.fear_combat_pct[idx]
+        eff_dpt = (max(0, int(damage_per_tick)) * pct) // 100
+
+    dmg_per_att = eff_dpt * ticks
+    total_all = n_att * dmg_per_att
+    if target_hp <= 0:
+        min_needed: int | None = 0
+    elif dmg_per_att <= 0:
+        min_needed = None
+    else:
+        min_needed = (target_hp + dmg_per_att - 1) // dmg_per_att
+
+    req_conf = max(0.0, min(1.0, float(required_confidence)))
+    home_p = max(0.0, min(1.0, float(home_survives_prob)))
+    surv_p = max(0.0, min(1.0, float(survival_prob)))
+
+    if min_needed is None:
+        kill_prob = 0.0
+        min_for_conf: int | None = None
+    else:
+        kill_prob = binomial_kill_probability(n_att, surv_p, min_needed)
+        # Required conditional kill probability given home_survives_prob
+        cond_req = req_conf / home_p if home_p > 0.0 else 2.0
+        min_for_conf = (
+            shots_needed_for_kill_confidence(surv_p, min_needed, cond_req)
+            if cond_req <= 1.0
+            else None
+        )
+
+    joint_prob = kill_prob * home_p
+    commit = min_needed is not None and joint_prob >= req_conf - 1e-12
+
+    return {
+        "lord_hp": target_hp,
+        "attacker_count": n_att,
+        "contact_ticks": ticks,
+        "effective_damage_per_tick": eff_dpt,
+        "damage_per_attacker": dmg_per_att,
+        "total_damage_if_all_survive": total_all,
+        "min_attackers_needed": min_needed,
+        "min_attackers_for_confidence": min_for_conf,
+        "slack_attackers": None if min_needed is None else n_att - min_needed,
+        "slack_damage": total_all - target_hp,
+        "kill_probability": kill_prob,
+        "joint_success_probability": joint_prob,
+        "required_confidence": req_conf,
+        "commit": commit,
+    }

@@ -378,8 +378,7 @@ def staffed(product, have, workers, rules=None):
     chains, table = chains_for(rules), ALL_WORKS
     stages = chains.get(product, ALL_CHAINS[product])
     return sum(
-        min(have.get(code, 0) * table[code]["crew"], at_work(code, workers))
-        for code in stages
+        min(have.get(code, 0) * table[code]["crew"], at_work(code, workers)) for code in stages
     )
 
 

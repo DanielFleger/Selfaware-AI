@@ -44,6 +44,17 @@ EXPECTED_BLOCK_SIZE: Mapping[str, int] = {
     "ffa4": 4,
 }
 
+# Canonical 24-cell evaluation grid: 2 balances x 4 start golds x 3 modes.
+DEFAULT_SLICE_BALANCES: tuple[str, ...] = ("vanilla", "ascension")
+DEFAULT_SLICE_GOLD_TIERS: tuple[int, ...] = (0, 2000, 3000, 10000)
+DEFAULT_SLICE_MODES: tuple[str, ...] = ("1v1", "2v2", "ffa4")
+DEFAULT_24_SLICE_CELLS: tuple[tuple[str, int, str], ...] = tuple(
+    (b, g, m)
+    for b in DEFAULT_SLICE_BALANCES
+    for g in DEFAULT_SLICE_GOLD_TIERS
+    for m in DEFAULT_SLICE_MODES
+)
+
 
 @dataclass(frozen=True)
 class MatchOutcome:
@@ -70,6 +81,32 @@ class MatchOutcome:
     status: str = "completed"  # completed | draw | tick_cap | stalemate | hang | crash | invalid
     action_counts: Mapping[str, int] = field(default_factory=dict)
     metadata: Mapping[str, Any] = field(default_factory=dict)
+    parent_block_id: str | None = None
+
+    @property
+    def effective_parent_block_id(self) -> str:
+        """Parent block identifier grouping mirrored/rotated subblocks and matched replacements."""
+        if self.parent_block_id:
+            return self.parent_block_id
+        meta_pid = self.metadata.get("parent_block_id")
+        if isinstance(meta_pid, str) and meta_pid:
+            return meta_pid
+        return self.block_id
+
+    @property
+    def provenance(self) -> str:
+        """Fail-closed provenance classification (`live`, `simulated`, or `unknown`)."""
+        if self.metadata.get("simulated") is True:
+            return "simulated"
+        raw = self.metadata.get("provenance")
+        if isinstance(raw, str) and raw.strip():
+            return raw.strip().lower()
+        return "unknown"
+
+    @property
+    def is_live_provenance(self) -> bool:
+        """True ONLY when explicitly tagged `provenance='live'` and NOT simulated."""
+        return self.provenance == "live" and self.metadata.get("simulated") is not True
 
     @property
     def is_scoreable(self) -> bool:
@@ -896,3 +933,499 @@ def fit_mode_separated_mle_cis(
         )
         for label, m_filter, offset in modes
     }
+
+
+# ---------------------------------------------------------------------------
+# Matched Parent-Block Filtering, Equal-Weighted 24-Slice Fitness & Paired-Difference CI
+# ---------------------------------------------------------------------------
+
+
+def _agent_outcome_score(outcome: MatchOutcome, agent_id: str) -> float | None:
+    """Normalized `[0.0, 1.0]` placement score for `agent_id` in one scoreable match."""
+    if not outcome.is_scoreable:
+        return None
+    ranks = outcome.effective_ranks
+    k = len(outcome.teams)
+    for team, rk in zip(outcome.teams, ranks, strict=True):
+        if agent_id in team:
+            tied = sum(1 for r in ranks if r == rk)
+            worse = sum(1 for r in ranks if r > rk)
+            return (worse + 0.5 * (tied - 1)) / max(1.0, float(k - 1))
+    return None
+
+
+def filter_complete_parent_blocks(
+    outcomes: Sequence[MatchOutcome],
+    *,
+    mode_filter: str | None = None,
+    require_complete_blocks: bool = True,
+) -> tuple[dict[str, list[MatchOutcome]], int]:
+    """Group unique `match_id` outcomes by `effective_parent_block_id` and exclude tainted blocks.
+
+    If ANY match inside a parent block is unhealthy (`crash`, `hang`, `invalid`) or any
+    subblock (`block_id`) has fewer matches than `EXPECTED_BLOCK_SIZE[mode]`, the ENTIRE
+    parent block is excluded so seat/opposite-corner symmetry is never violated.
+    """
+    seen_ids: set[str] = set()
+    by_parent: dict[str, list[MatchOutcome]] = defaultdict(list)
+    for o in outcomes:
+        if mode_filter is not None and o.mode != mode_filter:
+            continue
+        if o.match_id in seen_ids:
+            continue
+        seen_ids.add(o.match_id)
+        by_parent[o.effective_parent_block_id].append(o)
+
+    complete: dict[str, list[MatchOutcome]] = {}
+    excluded = 0
+    for pid, items in by_parent.items():
+        if not all(o.is_scoreable for o in items):
+            excluded += 1
+            continue
+        if require_complete_blocks:
+            subblocks: dict[str, list[MatchOutcome]] = defaultdict(list)
+            for o in items:
+                subblocks[o.block_id].append(o)
+            sub_ok = True
+            for sub_items in subblocks.values():
+                mode = sub_items[0].mode
+                expected = EXPECTED_BLOCK_SIZE.get(mode, 2)
+                if len(sub_items) < expected:
+                    sub_ok = False
+                    break
+            if not sub_ok:
+                excluded += 1
+                continue
+        complete[pid] = items
+    return complete, excluded
+
+
+@dataclass(frozen=True)
+class BalancedSliceFitness:
+    """Equal-weighted `(balance, start_gold, mode)` fitness with explicit cell-coverage check."""
+
+    agent_id: str
+    fitness: float
+    vanilla_mean: float
+    ascension_mean: float
+    min_slice_score: float
+    cell_scores: Mapping[tuple[str, int, str], float]
+    cell_block_counts: Mapping[tuple[str, int, str], int]
+    cell_match_counts: Mapping[tuple[str, int, str], int]
+    mode_means: Mapping[str, float]
+    missing_cells: tuple[tuple[str, int, str], ...]
+    underexposed_cells: tuple[tuple[str, int, str], ...]
+    coverage_ok: bool
+    min_blocks_per_cell: int
+
+
+def _balanced_slice_fitness_from_parent_blocks(
+    parent_blocks: Mapping[str, Sequence[MatchOutcome]],
+    agent_id: str,
+    *,
+    required_cells: Sequence[tuple[str, int, str]] | None = None,
+    min_blocks_per_cell: int = 1,
+    block_multipliers: Mapping[str, int] | None = None,
+) -> BalancedSliceFitness:
+    req_cells = tuple(
+        (str(b), int(g), str(m))
+        for b, g, m in (DEFAULT_24_SLICE_CELLS if required_cells is None else required_cells)
+    )
+    cell_block_weighted_sum: dict[tuple[str, int, str], float] = defaultdict(float)
+    cell_block_weight_total: dict[tuple[str, int, str], int] = defaultdict(int)
+    cell_match_counts: dict[tuple[str, int, str], int] = defaultdict(int)
+
+    for pid, items in parent_blocks.items():
+        mult = 1 if block_multipliers is None else int(block_multipliers.get(pid, 0))
+        if mult <= 0:
+            continue
+        # Within one parent block, aggregate per (balance, start_gold, mode) cell first so
+        # a 12-game FFA4 parent block counts as 1 block, never 6x a 2-game 1v1 pair!
+        per_cell_scores: dict[tuple[str, int, str], list[float]] = defaultdict(list)
+        for o in items:
+            sc = _agent_outcome_score(o, agent_id)
+            if sc is None:
+                continue
+            per_cell_scores[(o.balance, int(o.start_gold), o.mode)].append(sc)
+        for cell, scores in per_cell_scores.items():
+            block_mean = sum(scores) / float(len(scores))
+            cell_block_weighted_sum[cell] += block_mean * mult
+            cell_block_weight_total[cell] += mult
+            cell_match_counts[cell] += len(scores) * mult
+
+    cell_scores: dict[tuple[str, int, str], float] = {
+        cell: cell_block_weighted_sum[cell] / float(cell_block_weight_total[cell])
+        for cell in sorted(cell_block_weight_total)
+        if cell_block_weight_total[cell] > 0
+    }
+    missing_cells = tuple(c for c in req_cells if c not in cell_scores)
+    underexposed_cells = tuple(
+        c for c in req_cells if cell_block_weight_total.get(c, 0) < max(1, int(min_blocks_per_cell))
+    )
+    coverage_ok = (len(missing_cells) == 0) and (len(underexposed_cells) == 0)
+
+    # Equal-weight every observed cell within each balance & mode!
+    # Missing cells are NEVER silently ignored as automatic success.
+    req_set = set(req_cells)
+    active_cells = [c for c in req_cells if c in cell_scores] if req_cells else sorted(cell_scores)
+    if not req_cells:
+        extra_cells = active_cells
+    else:
+        extra_cells = [c for c in sorted(cell_scores) if c not in req_set]
+    eval_cells = active_cells if active_cells else extra_cells
+
+    v_vals = [cell_scores[c] for c in eval_cells if c[0] == "vanilla"]
+    a_vals = [cell_scores[c] for c in eval_cells if c[0] == "ascension"]
+    v_mean = (sum(v_vals) / float(len(v_vals))) if v_vals else 0.0
+    a_mean = (sum(a_vals) / float(len(a_vals))) if a_vals else 0.0
+
+    mode_means: dict[str, float] = {}
+    for mode in sorted({c[2] for c in eval_cells}):
+        m_vals = [cell_scores[c] for c in eval_cells if c[2] == mode]
+        if m_vals:
+            mode_means[mode] = round(sum(m_vals) / float(len(m_vals)), 6)
+
+    if missing_cells:
+        # Missing required cells denote insufficient evidence, never automatic success.
+        min_slice = 0.0
+        slice_list = [0.0, *(cell_scores[c] for c in eval_cells)]
+    elif eval_cells:
+        min_slice = min(cell_scores[c] for c in eval_cells)
+        slice_list = [cell_scores[c] for c in eval_cells]
+    else:
+        min_slice = 0.0
+        slice_list = [0.0]
+
+    fit = balance_agnostic_fitness(v_mean, a_mean, slice_list)
+    return BalancedSliceFitness(
+        agent_id=agent_id,
+        fitness=round(fit, 6),
+        vanilla_mean=round(v_mean, 6),
+        ascension_mean=round(a_mean, 6),
+        min_slice_score=round(min_slice, 6),
+        cell_scores={c: round(v, 6) for c, v in cell_scores.items()},
+        cell_block_counts=dict(cell_block_weight_total),
+        cell_match_counts=dict(cell_match_counts),
+        mode_means=mode_means,
+        missing_cells=missing_cells,
+        underexposed_cells=underexposed_cells,
+        coverage_ok=coverage_ok,
+        min_blocks_per_cell=max(1, int(min_blocks_per_cell)),
+    )
+
+
+def compute_balanced_slice_fitness(
+    outcomes: Sequence[MatchOutcome],
+    agent_id: str,
+    *,
+    required_cells: Sequence[tuple[str, int, str]] | None = None,
+    min_blocks_per_cell: int = 1,
+    require_complete_blocks: bool = True,
+) -> BalancedSliceFitness:
+    """Compute equal-weighted `(balance, start_gold, mode)` slice fitness.
+
+    Averages outcomes within each complete parent block first, then equal-weights all
+    `(balance, start_gold, mode)` cells so 4- or 12-game FFA blocks NEVER outweigh
+    2-game 1v1 pairs. Any missing or underexposed required cell sets `coverage_ok=False`
+    and `min_slice_score=0.0` (insufficient evidence, never automatic success).
+    """
+    parent_blocks, _excluded = filter_complete_parent_blocks(
+        outcomes,
+        require_complete_blocks=require_complete_blocks,
+    )
+    return _balanced_slice_fitness_from_parent_blocks(
+        parent_blocks,
+        agent_id,
+        required_cells=required_cells,
+        min_blocks_per_cell=min_blocks_per_cell,
+    )
+
+
+@dataclass(frozen=True)
+class PairedDifferenceCI:
+    """Paired parent-block bootstrap one-sided 95% lower bounds directly on `candidate - incumbent`."""
+
+    candidate_id: str
+    incumbent_id: str
+    n_parent_blocks: int
+    n_resamples: int
+    delta_score_point: float
+    delta_score_low_95: float
+    delta_score_high_95: float
+    delta_rating_point: float
+    delta_rating_low_95: float
+    delta_rating_high_95: float
+    delta_fitness_point: float
+    delta_fitness_low_95: float
+    delta_fitness_high_95: float
+    mode_delta_score_point: Mapping[str, float]
+    mode_delta_score_low_95: Mapping[str, float]
+    excluded_blocks: int
+
+
+def paired_difference_bootstrap_ci(
+    outcomes: Sequence[MatchOutcome],
+    candidate_id: str,
+    incumbent_id: str,
+    *,
+    n_resamples: int = 400,
+    seed: int = 0,
+    scale: float = 400.0,
+    l2_reg: float = DEFAULT_PL_L2_REG,
+    mode_filter: str | None = None,
+    required_cells: Sequence[tuple[str, int, str]] | None = None,
+    require_complete_blocks: bool = True,
+) -> PairedDifferenceCI:
+    """Bootstrap whole complete matched parent blocks and compute one-sided 95% lower bounds
+    directly on `Δscore`, `Δrating`, and `ΔF` (candidate minus incumbent).
+
+    Preserves seat, teammate, map, and shared-seed correlation inside each parent block
+    and refits Plackett-Luce ratings on every resample instead of comparing one player's
+    lower bound against the other's point estimate.
+    """
+    parent_blocks, excluded_blocks = filter_complete_parent_blocks(
+        outcomes,
+        mode_filter=mode_filter,
+        require_complete_blocks=require_complete_blocks,
+    )
+
+    # Identify complete parent blocks containing BOTH candidate_id and incumbent_id
+    # (either head-to-head or matched against common opponents under the same parent_block_id).
+    matched_pids: list[str] = []
+    block_cand_score: dict[str, float] = {}
+    block_inc_score: dict[str, float] = {}
+    block_mode: dict[str, str] = {}
+    block_stratum_fine: dict[str, tuple[str, str, int]] = {}
+    block_stratum_coarse: dict[str, tuple[str, str]] = {}
+
+    for pid in sorted(parent_blocks):
+        items = parent_blocks[pid]
+        c_scores = [s for o in items if (s := _agent_outcome_score(o, candidate_id)) is not None]
+        i_scores = [s for o in items if (s := _agent_outcome_score(o, incumbent_id)) is not None]
+        if not c_scores or not i_scores:
+            continue
+        matched_pids.append(pid)
+        block_cand_score[pid] = sum(c_scores) / float(len(c_scores))
+        block_inc_score[pid] = sum(i_scores) / float(len(i_scores))
+        first = items[0]
+        block_mode[pid] = first.mode
+        block_stratum_fine[pid] = (first.mode, first.balance, int(first.start_gold))
+        block_stratum_coarse[pid] = (first.mode, first.balance)
+
+    n_matched = len(matched_pids)
+    if n_matched == 0:
+        return PairedDifferenceCI(
+            candidate_id=candidate_id,
+            incumbent_id=incumbent_id,
+            n_parent_blocks=0,
+            n_resamples=n_resamples,
+            delta_score_point=0.0,
+            delta_score_low_95=-1.0,
+            delta_score_high_95=1.0,
+            delta_rating_point=0.0,
+            delta_rating_low_95=-400.0,
+            delta_rating_high_95=400.0,
+            delta_fitness_point=0.0,
+            delta_fitness_low_95=-1.0,
+            delta_fitness_high_95=1.0,
+            mode_delta_score_point={},
+            mode_delta_score_low_95={},
+            excluded_blocks=excluded_blocks,
+        )
+
+    matched_blocks_map = {pid: parent_blocks[pid] for pid in matched_pids}
+    all_pids = sorted(parent_blocks)
+    all_valid = [o for pid in all_pids for o in parent_blocks[pid]]
+    agents = sorted({a for o in all_valid for team in o.teams for a in team})
+    idx_of = {a: i for i, a in enumerate(agents)}
+    n_agents = len(agents)
+    cand_idx = idx_of[candidate_id]
+    inc_idx = idx_of[incumbent_id]
+    elo_factor = scale / math.log(10.0)
+
+    # Full-sample exact Hunter MM point estimate for Δrating
+    full_agg = _encode_outcome_stages(all_valid, idx_of)
+    full_items = [(k[0], k[1], w) for k, w in full_agg.items()]
+    point_theta = _solve_pl_theta(n_agents, full_items, l2_reg=l2_reg, max_iter=300, tol=1e-9)
+    fisher_diag = _pl_fisher_diag(n_agents, full_items, point_theta, l2_reg)
+    delta_rating_point = elo_factor * (point_theta[cand_idx] - point_theta[inc_idx])
+
+    # Equal-weighted point estimates for Δscore (across observed cells) and ΔF
+    observed_cells = tuple(
+        sorted(
+            {
+                (o.balance, int(o.start_gold), o.mode)
+                for pid in matched_pids
+                for o in parent_blocks[pid]
+            }
+        )
+    )
+    eval_req_cells = observed_cells if required_cells is None else tuple(required_cells)
+    cand_fit_pt = _balanced_slice_fitness_from_parent_blocks(
+        matched_blocks_map, candidate_id, required_cells=eval_req_cells
+    )
+    inc_fit_pt = _balanced_slice_fitness_from_parent_blocks(
+        matched_blocks_map, incumbent_id, required_cells=eval_req_cells
+    )
+    delta_fitness_point = cand_fit_pt.fitness - inc_fit_pt.fitness
+
+    def _equal_weighted_delta_score(
+        cand_sf: BalancedSliceFitness,
+        inc_sf: BalancedSliceFitness,
+        multipliers: Mapping[str, int],
+    ) -> tuple[float, dict[str, float]]:
+        common_cells = sorted(set(cand_sf.cell_scores) & set(inc_sf.cell_scores))
+        if common_cells:
+            cell_diffs = [cand_sf.cell_scores[c] - inc_sf.cell_scores[c] for c in common_cells]
+            overall_d = sum(cell_diffs) / float(len(cell_diffs))
+            by_m: dict[str, list[float]] = defaultdict(list)
+            for c in common_cells:
+                by_m[c[2]].append(cand_sf.cell_scores[c] - inc_sf.cell_scores[c])
+            mode_d = {m: sum(vs) / float(len(vs)) for m, vs in by_m.items()}
+            return overall_d, mode_d
+        # Fallback if cells differ: weight matched parent blocks directly
+        w_sum = 0.0
+        w_tot = 0
+        by_m_sum: dict[str, float] = defaultdict(float)
+        by_m_tot: dict[str, int] = defaultdict(int)
+        for pid, mult in multipliers.items():
+            if mult <= 0 or pid not in block_cand_score:
+                continue
+            d = block_cand_score[pid] - block_inc_score[pid]
+            w_sum += d * mult
+            w_tot += mult
+            m = block_mode[pid]
+            by_m_sum[m] += d * mult
+            by_m_tot[m] += mult
+        return (
+            w_sum / max(1, w_tot),
+            {m: by_m_sum[m] / max(1, by_m_tot[m]) for m in sorted(by_m_tot)},
+        )
+
+    unit_mults = {pid: 1 for pid in matched_pids}
+    delta_score_point, mode_delta_point = _equal_weighted_delta_score(
+        cand_fit_pt, inc_fit_pt, unit_mults
+    )
+
+    # Pre-encode PL stages per parent block ONCE
+    stages_by_pid: dict[str, list[tuple[tuple[int, ...], tuple[tuple[int, ...], ...], float]]] = {}
+    for pid in all_pids:
+        b_agg = _encode_outcome_stages(parent_blocks[pid], idx_of)
+        stages_by_pid[pid] = [(k[0], k[1], w) for k, w in b_agg.items()]
+
+    # Choose stratification preserving variance (avoid 1-block strata that freeze all resamples!)
+    fine_strata: dict[tuple[str, str, int], list[str]] = defaultdict(list)
+    coarse_strata: dict[tuple[str, str], list[str]] = defaultdict(list)
+    for pid in matched_pids:
+        fine_strata[block_stratum_fine[pid]].append(pid)
+        coarse_strata[block_stratum_coarse[pid]].append(pid)
+
+    if all(len(v) >= 2 for v in fine_strata.values()):
+        strata_groups = [fine_strata[k] for k in sorted(fine_strata)]
+    elif all(len(v) >= 2 for v in coarse_strata.values()):
+        strata_groups = [coarse_strata[k] for k in sorted(coarse_strata)]
+    else:
+        strata_groups = [list(matched_pids)]
+
+    # Background non-matched complete blocks (if any, e.g. anchor calibration games)
+    bg_pids = [pid for pid in all_pids if pid not in matched_blocks_map]
+
+    rng = random.Random(seed)
+    score_samples: list[float] = []
+    rating_samples: list[float] = []
+    fitness_samples: list[float] = []
+    mode_samples: dict[str, list[float]] = {m: [] for m in mode_delta_point}
+
+    for _ in range(max(1, int(n_resamples))):
+        mults: dict[str, int] = defaultdict(int)
+        for grp in strata_groups:
+            g_len = len(grp)
+            for _j in range(g_len):
+                mults[grp[rng.randrange(g_len)]] += 1
+        if bg_pids:
+            bg_len = len(bg_pids)
+            for _j in range(bg_len):
+                mults[bg_pids[rng.randrange(bg_len)]] += 1
+
+        # Refit Plackett-Luce on the resampled parent blocks
+        boot_agg: dict[tuple[tuple[int, ...], tuple[tuple[int, ...], ...]], float] = defaultdict(
+            float
+        )
+        for pid, mult in mults.items():
+            f_mult = float(mult)
+            for win_team, pool, w in stages_by_pid[pid]:
+                boot_agg[(win_team, pool)] += w * f_mult
+        boot_items = [(k[0], k[1], w) for k, w in boot_agg.items()]
+        b_theta = _solve_pl_theta(
+            n_agents, boot_items, init_theta=point_theta, l2_reg=l2_reg, max_iter=60, tol=1e-4
+        )
+        rating_samples.append(elo_factor * (b_theta[cand_idx] - b_theta[inc_idx]))
+
+        # Recompute Δscore and ΔF on the exact same resampled matched parent blocks
+        c_sf = _balanced_slice_fitness_from_parent_blocks(
+            matched_blocks_map,
+            candidate_id,
+            required_cells=eval_req_cells,
+            block_multipliers=mults,
+        )
+        i_sf = _balanced_slice_fitness_from_parent_blocks(
+            matched_blocks_map,
+            incumbent_id,
+            required_cells=eval_req_cells,
+            block_multipliers=mults,
+        )
+        fitness_samples.append(c_sf.fitness - i_sf.fitness)
+        d_sc, m_sc = _equal_weighted_delta_score(c_sf, i_sf, mults)
+        score_samples.append(d_sc)
+        for m in mode_samples:
+            if m in m_sc:
+                mode_samples[m].append(m_sc[m])
+
+    def _one_sided_bounds(
+        vals: list[float], point_val: float, fallback_se: float
+    ) -> tuple[float, float]:
+        sv = sorted(vals)
+        lo_i = max(0, int(math.floor(0.05 * (len(sv) - 1))))
+        hi_i = min(len(sv) - 1, int(math.ceil(0.95 * (len(sv) - 1))))
+        lo_v = sv[lo_i]
+        hi_v = sv[hi_i]
+        if (hi_v - lo_v) < 1e-6:
+            # Degenerate unanimous sample: apply conservative normal/Fisher one-sided floor
+            half = 1.645 * fallback_se
+            lo_v = point_val - half
+            hi_v = point_val + half
+        return lo_v, hi_v
+
+    se_score = 0.5 / math.sqrt(max(1, n_matched))
+    se_rating = elo_factor * math.sqrt(
+        1.0 / max(1e-4, fisher_diag[cand_idx]) + 1.0 / max(1e-4, fisher_diag[inc_idx])
+    )
+    ds_lo, ds_hi = _one_sided_bounds(score_samples, delta_score_point, se_score)
+    dr_lo, dr_hi = _one_sided_bounds(rating_samples, delta_rating_point, se_rating)
+    df_lo, df_hi = _one_sided_bounds(fitness_samples, delta_fitness_point, se_score)
+
+    mode_low_95: dict[str, float] = {}
+    for m, m_vals in sorted(mode_samples.items()):
+        m_blocks = sum(1 for pid in matched_pids if block_mode[pid] == m)
+        m_se = 0.5 / math.sqrt(max(1, m_blocks))
+        mlo, _mhi = _one_sided_bounds(m_vals or [mode_delta_point[m]], mode_delta_point[m], m_se)
+        mode_low_95[m] = round(mlo, 6)
+
+    return PairedDifferenceCI(
+        candidate_id=candidate_id,
+        incumbent_id=incumbent_id,
+        n_parent_blocks=n_matched,
+        n_resamples=max(1, int(n_resamples)),
+        delta_score_point=round(delta_score_point, 6),
+        delta_score_low_95=round(ds_lo, 6),
+        delta_score_high_95=round(ds_hi, 6),
+        delta_rating_point=round(delta_rating_point, 2),
+        delta_rating_low_95=round(dr_lo, 2),
+        delta_rating_high_95=round(dr_hi, 2),
+        delta_fitness_point=round(delta_fitness_point, 6),
+        delta_fitness_low_95=round(df_lo, 6),
+        delta_fitness_high_95=round(df_hi, 6),
+        mode_delta_score_point={m: round(v, 6) for m, v in sorted(mode_delta_point.items())},
+        mode_delta_score_low_95=mode_low_95,
+        excluded_blocks=excluded_blocks,
+    )

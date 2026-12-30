@@ -59,6 +59,7 @@ from tools.league.diversity import (
     select_intra_lineage_archive,
 )
 from tools.league.ratings import (
+    DEFAULT_24_SLICE_CELLS,
     DEFAULT_ANCHOR_AGENT,
     DEFAULT_MIN_BALANCE_FLOOR,
     MatchOutcome,
@@ -66,7 +67,10 @@ from tools.league.ratings import (
     RatingCI,
     balance_agnostic_fitness,
     check_balance_floor,
+    compute_balanced_slice_fitness,
+    filter_complete_parent_blocks,
     fit_mode_separated_mle_cis,
+    paired_difference_bootstrap_ci,
 )
 from tools.league.report import (
     SIMULATED_MODE_LABEL,
@@ -740,6 +744,252 @@ def evaluate_stage2_promotion(
         "elo_ci_beats_incumbent": elo_ci_beats_incumbent,
         "lead_balance_floor": floor_msg,
         "floor_ok": floor_ok,
+        "min_inter_personality_jsd": round(min_pair_jsd, 4),
+        "jsd_violations": jsd_violations,
+        "diversity_ok": diversity_ok,
+        "rejection_reasons": rejection_reasons,
+        "promoted": promoted,
+    }
+
+
+def evaluate_competitive_promotion(
+    *,
+    candidate_id: str,
+    incumbent_id: str,
+    holdout_outcomes: Sequence[MatchOutcome],
+    champion_fingerprints: Mapping[str, StrategyFingerprint],
+    min_parent_blocks: int = 40,
+    min_blocks_per_cell: int = 1,
+    required_cells: Sequence[tuple[str, int, str]] | None = None,
+    min_balance_floor: float = DEFAULT_MIN_BALANCE_FLOOR,
+    max_mode_regression: float = -0.03,
+    inter_jsd_hard: float = INTER_JSD_HARD,
+    n_resamples: int = 400,
+    seed: int = 20260226,
+    primary_mode: str | None = None,
+) -> dict[str, Any]:
+    """Enforce Doctrine Section 10.2 competitive promotion gate with ZERO synthetic loopholes.
+
+    Hard requirements for `promoted=True`:
+    1. Real-match provenance ONLY: every holdout outcome MUST carry `provenance='live'`
+       and `simulated != True`. ANY synthetic/simulated/untagged outcome HARD-REJECTS!
+    2. Complete matched parent blocks: crashes/hangs/invalids/incomplete subblocks exclude
+       their entire parent block; requires `>= min_parent_blocks` complete matched blocks.
+    3. Equal-weighted 24-slice coverage & per-balance floors: all required
+       `(balance, start_gold, mode)` cells present with `>= min_blocks_per_cell` blocks
+       (`coverage_ok=True`) AND BOTH Vanilla and Ascension balanced means `>= min_balance_floor`.
+    4. Paired-difference bootstrap one-sided 95% lower bounds on whole matched parent blocks:
+       `ΔF_low > 0.0`, `Δrating_low > 0.0` (and primary-mode `Δrating_low > 0.0` if specified),
+       and NO mode lower bound `< max_mode_regression` (default `-0.03`).
+    5. Inter-personality JSD diversity gate: `>= 2` champion fingerprints and ZERO pairs
+       below `inter_jsd_hard = 0.14`.
+    """
+    seen_match_ids: set[str] = set()
+    unique_holdout: list[MatchOutcome] = []
+    non_holdout_excluded = 0
+    duplicate_match_ids_excluded = 0
+    for o in holdout_outcomes:
+        if o.split != "holdout":
+            non_holdout_excluded += 1
+            continue
+        if o.match_id in seen_match_ids:
+            duplicate_match_ids_excluded += 1
+            continue
+        seen_match_ids.add(o.match_id)
+        unique_holdout.append(o)
+
+    # 1. Hard real-match provenance gate (synthetic / simulated / unknown -> HARD REJECT)
+    simulated_outcomes_rejected = 0
+    non_live_outcomes_rejected = 0
+    live_outcomes: list[MatchOutcome] = []
+    for o in unique_holdout:
+        if o.metadata.get("simulated") is True or o.provenance == "simulated":
+            simulated_outcomes_rejected += 1
+            continue
+        if not o.is_live_provenance:
+            non_live_outcomes_rejected += 1
+            continue
+        live_outcomes.append(o)
+
+    provenance_ok = (
+        len(unique_holdout) > 0
+        and simulated_outcomes_rejected == 0
+        and non_live_outcomes_rejected == 0
+    )
+
+    # 2. Complete matched parent blocks (only from verified live outcomes!)
+    complete_blocks, excluded_tainted_blocks = filter_complete_parent_blocks(
+        live_outcomes, require_complete_blocks=True
+    )
+    complete_live_outcomes = [o for pid in sorted(complete_blocks) for o in complete_blocks[pid]]
+
+    req_cells = (
+        DEFAULT_24_SLICE_CELLS
+        if required_cells is None
+        else tuple((str(b), int(g), str(m)) for b, g, m in required_cells)
+    )
+
+    # 3. Equal-weighted 24-slice fitness, coverage, and per-balance floors
+    cand_slice = compute_balanced_slice_fitness(
+        complete_live_outcomes,
+        candidate_id,
+        required_cells=req_cells,
+        min_blocks_per_cell=min_blocks_per_cell,
+        require_complete_blocks=True,
+    )
+    inc_slice = compute_balanced_slice_fitness(
+        complete_live_outcomes,
+        incumbent_id,
+        required_cells=req_cells,
+        min_blocks_per_cell=min_blocks_per_cell,
+        require_complete_blocks=True,
+    )
+    coverage_ok = cand_slice.coverage_ok
+    floor_ok, floor_msg = check_balance_floor(
+        cand_slice.vanilla_mean, cand_slice.ascension_mean, min_floor=min_balance_floor
+    )
+
+    # 4. Paired-difference bootstrap CI directly on candidate - incumbent
+    paired_ci = paired_difference_bootstrap_ci(
+        complete_live_outcomes,
+        candidate_id,
+        incumbent_id,
+        n_resamples=n_resamples,
+        seed=seed,
+        required_cells=req_cells,
+        require_complete_blocks=True,
+    )
+    matched_parent_blocks = paired_ci.n_parent_blocks
+    blocks_ok = matched_parent_blocks >= int(min_parent_blocks)
+    delta_fitness_ok = paired_ci.delta_fitness_low_95 > 0.0
+    delta_rating_ok = paired_ci.delta_rating_low_95 > 0.0
+
+    mode_regressions = [
+        f"{m} ({lo:.4f} < {max_mode_regression:.4f})"
+        for m, lo in sorted(paired_ci.mode_delta_score_low_95.items())
+        if lo < max_mode_regression
+    ]
+    mode_regression_ok = (len(paired_ci.mode_delta_score_low_95) > 0) and (
+        len(mode_regressions) == 0
+    )
+
+    primary_mode_rating_low: float | None = None
+    primary_mode_ok = True
+    if primary_mode is not None:
+        pm_ci = paired_difference_bootstrap_ci(
+            complete_live_outcomes,
+            candidate_id,
+            incumbent_id,
+            n_resamples=n_resamples,
+            seed=seed + 17,
+            mode_filter=primary_mode,
+            require_complete_blocks=True,
+        )
+        primary_mode_rating_low = pm_ci.delta_rating_low_95
+        primary_mode_ok = pm_ci.n_parent_blocks > 0 and pm_ci.delta_rating_low_95 > 0.0
+
+    # 5. Inter-personality JSD diversity gate
+    names = sorted(champion_fingerprints.keys())
+    jsd_violations: list[str] = []
+    if len(names) < 2:
+        min_pair_jsd = 0.0
+        jsd_violations.append(
+            f"insufficient_champion_fingerprints ({len(names)} < 2 required for inter-JSD gate)"
+        )
+    else:
+        mat = jsd_matrix(champion_fingerprints)
+        min_pair_jsd = 1.0
+        for i in range(len(names)):
+            for j in range(i + 1, len(names)):
+                a, b = names[i], names[j]
+                d = mat[a][b].composite
+                if d < min_pair_jsd:
+                    min_pair_jsd = d
+                if d < inter_jsd_hard:
+                    jsd_violations.append(f"{a} vs {b} ({d:.4f} < {inter_jsd_hard:.2f})")
+    diversity_ok = len(names) >= 2 and len(jsd_violations) == 0
+
+    rejection_reasons: list[str] = []
+    if not provenance_ok:
+        rejection_reasons.append(
+            f"live_provenance_required (simulated={simulated_outcomes_rejected}, "
+            f"non_live={non_live_outcomes_rejected}, total_holdout={len(unique_holdout)})"
+        )
+    if not blocks_ok:
+        rejection_reasons.append(
+            f"matched_parent_blocks={matched_parent_blocks} < {min_parent_blocks}"
+        )
+    if not coverage_ok:
+        rejection_reasons.append(
+            f"incomplete_slice_coverage (missing={len(cand_slice.missing_cells)}, "
+            f"underexposed={len(cand_slice.underexposed_cells)})"
+        )
+    if not floor_ok:
+        rejection_reasons.append(floor_msg)
+    if not delta_fitness_ok:
+        rejection_reasons.append(
+            f"delta_fitness_low_95={paired_ci.delta_fitness_low_95:.4f} <= 0.0"
+        )
+    if not delta_rating_ok:
+        rejection_reasons.append(f"delta_rating_low_95={paired_ci.delta_rating_low_95:.2f} <= 0.0")
+    if not primary_mode_ok:
+        rejection_reasons.append(
+            f"primary_mode({primary_mode})_delta_rating_low_95={primary_mode_rating_low} <= 0.0"
+        )
+    if not mode_regression_ok:
+        rejection_reasons.append(f"mode_regression_violations={mode_regressions}")
+    if not diversity_ok:
+        rejection_reasons.append(f"inter_jsd_hard_violations={jsd_violations}")
+
+    promoted = (
+        provenance_ok
+        and blocks_ok
+        and coverage_ok
+        and floor_ok
+        and delta_fitness_ok
+        and delta_rating_ok
+        and primary_mode_ok
+        and mode_regression_ok
+        and diversity_ok
+    )
+    return {
+        "mode": "LIVE_COMPETITIVE",
+        "simulated": False,
+        "lead_champion": candidate_id,
+        "incumbent_id": incumbent_id,
+        "provenance_ok": provenance_ok,
+        "simulated_outcomes_rejected": simulated_outcomes_rejected,
+        "non_live_outcomes_rejected": non_live_outcomes_rejected,
+        "non_holdout_excluded": non_holdout_excluded,
+        "duplicate_match_ids_excluded": duplicate_match_ids_excluded,
+        "excluded_tainted_blocks": excluded_tainted_blocks,
+        "matched_parent_blocks": matched_parent_blocks,
+        "required_min_parent_blocks": int(min_parent_blocks),
+        "blocks_ok": blocks_ok,
+        "coverage_ok": coverage_ok,
+        "missing_cells": cand_slice.missing_cells,
+        "underexposed_cells": cand_slice.underexposed_cells,
+        "candidate_vanilla_mean": cand_slice.vanilla_mean,
+        "candidate_ascension_mean": cand_slice.ascension_mean,
+        "candidate_balanced_fitness": cand_slice.fitness,
+        "incumbent_balanced_fitness": inc_slice.fitness,
+        "lead_balance_floor": floor_msg,
+        "floor_ok": floor_ok,
+        "delta_score_point": paired_ci.delta_score_point,
+        "delta_score_low_95": paired_ci.delta_score_low_95,
+        "delta_fitness_point": paired_ci.delta_fitness_point,
+        "delta_fitness_low_95": paired_ci.delta_fitness_low_95,
+        "delta_fitness_ok": delta_fitness_ok,
+        "delta_rating_point": paired_ci.delta_rating_point,
+        "delta_rating_low_95": paired_ci.delta_rating_low_95,
+        "delta_rating_ok": delta_rating_ok,
+        "primary_mode": primary_mode,
+        "primary_mode_rating_low_95": primary_mode_rating_low,
+        "primary_mode_ok": primary_mode_ok,
+        "mode_delta_score_point": dict(paired_ci.mode_delta_score_point),
+        "mode_delta_score_low_95": dict(paired_ci.mode_delta_score_low_95),
+        "mode_regressions": mode_regressions,
+        "mode_regression_ok": mode_regression_ok,
         "min_inter_personality_jsd": round(min_pair_jsd, 4),
         "jsd_violations": jsd_violations,
         "diversity_ok": diversity_ok,

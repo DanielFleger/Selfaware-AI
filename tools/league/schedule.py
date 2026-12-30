@@ -49,6 +49,11 @@ class MatchSpec:
     seats: tuple[SeatAssignment, ...]
     ausgleich: int = 3  # 3 == noAdvantage
     freeze_learning: bool = True
+    parent_block_id: str = ""
+
+    @property
+    def effective_parent_block_id(self) -> str:
+        return self.parent_block_id or self.block_id
 
     def agents(self) -> tuple[str, ...]:
         return tuple(s.agent_id for s in self.seats)
@@ -176,6 +181,61 @@ def generate_2v2_paired_swaps(
     return specs
 
 
+def generate_2v2_mirrored_blocks(
+    team_matchups: Sequence[tuple[tuple[str, str], tuple[str, str]]],
+    *,
+    maps: Sequence[str] = SELECTION_MAPS_4P,
+    gold_tiers: Sequence[int] = GOLD_TIERS,
+    balances: Sequence[str] = BALANCES,
+    split: str = "selection",
+    block_prefix: str = "2v2m",
+) -> list[MatchSpec]:
+    """Generate complete 4-game 2v2 mirrored parent blocks.
+
+    Combines the standard 2-game team-side swap (`(a1, a2) vs (b1, b2)` and
+    `(b1, b2) vs (a1, a2)`) with the mirrored within-team seating (`(a2, a1) vs
+    (b2, b1)` and `(b2, b1) vs (a2, a1)`) under one shared `parent_block_id` and
+    shared `seed`, guaranteeing every player starts in all 4 corners `{0, 1, 2, 3}`
+    once while preserving 2-game corner-swap subblocks (`:sub0`, `:sub1`).
+    """
+    specs: list[MatchSpec] = []
+    block_idx = 0
+    for balance in balances:
+        for gold in gold_tiers:
+            for map_name in maps:
+                for (a1, a2), (b1, b2) in team_matchups:
+                    parent_block_id = f"{block_prefix}:{split}:{balance}:{gold}:{block_idx:04d}"
+                    seed = _deterministic_seed(split, block_idx + 15_000, balance, gold)
+                    seatings: tuple[tuple[str, str, tuple[str, str], tuple[str, str]], ...] = (
+                        (f"{parent_block_id}:sub0", "m0", (a1, a2), (b1, b2)),
+                        (f"{parent_block_id}:sub0", "m1", (b1, b2), (a1, a2)),
+                        (f"{parent_block_id}:sub1", "m2", (a2, a1), (b2, b1)),
+                        (f"{parent_block_id}:sub1", "m3", (b2, b1), (a2, a1)),
+                    )
+                    for sub_bid, m_tag, (t1_c0, t1_c1), (t2_c2, t2_c3) in seatings:
+                        specs.append(
+                            MatchSpec(
+                                match_id=f"{parent_block_id}:{m_tag}",
+                                block_id=sub_bid,
+                                parent_block_id=parent_block_id,
+                                mode="2v2",
+                                balance=balance,
+                                start_gold=int(gold),
+                                map_name=map_name,
+                                split=split,
+                                seed=seed,
+                                seats=(
+                                    SeatAssignment(slot=1, team=1, agent_id=t1_c0, corner=0),
+                                    SeatAssignment(slot=2, team=1, agent_id=t1_c1, corner=1),
+                                    SeatAssignment(slot=3, team=2, agent_id=t2_c2, corner=2),
+                                    SeatAssignment(slot=4, team=2, agent_id=t2_c3, corner=3),
+                                ),
+                            )
+                        )
+                    block_idx += 1
+    return specs
+
+
 def generate_ffa4_latin_squares(
     quartets: Sequence[tuple[str, str, str, str]],
     *,
@@ -221,6 +281,147 @@ def generate_ffa4_latin_squares(
                         )
                     block_idx += 1
     return specs
+
+
+# Three canonical base orders so every unordered pair of the 4 players occupies
+# opposite corners `(0, 2)` / `(1, 3)` equally often across the 12-game parent block.
+FFA4_THREE_ORDER_PERMS: tuple[tuple[int, int, int, int], ...] = (
+    (0, 1, 2, 3),  # ABCD -> opposites {A,C}, {B,D}
+    (0, 2, 1, 3),  # ACBD -> opposites {A,B}, {C,D}
+    (0, 1, 3, 2),  # ABDC -> opposites {A,D}, {B,C}
+)
+
+
+def generate_ffa4_three_order_latin_squares(
+    quartets: Sequence[tuple[str, str, str, str]],
+    *,
+    maps: Sequence[str] = SELECTION_MAPS_4P,
+    gold_tiers: Sequence[int] = GOLD_TIERS,
+    balances: Sequence[str] = BALANCES,
+    split: str = "selection",
+    block_prefix: str = "ffa4_3ord",
+) -> list[MatchSpec]:
+    """Generate complete 12-game 3-order FFA4 parent blocks (`ABCD`, `ACBD`, `ABDC` x 4 rotations).
+
+    A single 4-match cyclic rotation equalizes starting corners but freezes the
+    opposite-corner rival pairing. Running all three base orders x 4 cyclic
+    rotations under one shared `parent_block_id` and `seed` ensures every player
+    occupies every corner `{0, 1, 2, 3}` 3 times AND every unordered rival pair
+    is opposite-corner in exactly 4 of the 12 games (adjacent in 8 of 12).
+    """
+    specs: list[MatchSpec] = []
+    block_idx = 0
+    for balance in balances:
+        for gold in gold_tiers:
+            for map_name in maps:
+                for players in quartets:
+                    if len(players) != 4 or len(set(players)) != 4:
+                        raise ValueError(f"FFA4 quartet must contain 4 distinct agents: {players}")
+                    parent_block_id = f"{block_prefix}:{split}:{balance}:{gold}:{block_idx:04d}"
+                    seed = _deterministic_seed(split, block_idx + 25_000, balance, gold)
+                    for ord_idx, perm in enumerate(FFA4_THREE_ORDER_PERMS):
+                        ordered = tuple(players[i] for i in perm)
+                        sub_bid = f"{parent_block_id}:ord{ord_idx}"
+                        for rot in range(4):
+                            seats = tuple(
+                                SeatAssignment(
+                                    slot=corner + 1,
+                                    team=corner + 1,
+                                    agent_id=ordered[(corner + rot) % 4],
+                                    corner=corner,
+                                )
+                                for corner in range(4)
+                            )
+                            specs.append(
+                                MatchSpec(
+                                    match_id=f"{parent_block_id}:o{ord_idx}:r{rot}",
+                                    block_id=sub_bid,
+                                    parent_block_id=parent_block_id,
+                                    mode="ffa4",
+                                    balance=balance,
+                                    start_gold=int(gold),
+                                    map_name=map_name,
+                                    split=split,
+                                    seed=seed,
+                                    seats=seats,
+                                )
+                            )
+                    block_idx += 1
+    return specs
+
+
+def validate_parent_block_fairness(matches: Sequence[MatchSpec]) -> tuple[bool, tuple[str, ...]]:
+    """Validate complete matched parent blocks (1v1 swaps, 4-game 2v2 mirrored, 12-game FFA4).
+
+    Verifies exact scheduled membership, corner coverage, and opposite-corner rival
+    balance — never just record counts.
+    """
+    ok_sub, sub_errors = validate_schedule_fairness(matches)
+    errors = list(sub_errors)
+
+    by_parent: dict[str, list[MatchSpec]] = defaultdict(list)
+    for m in matches:
+        by_parent[m.effective_parent_block_id].append(m)
+
+    for pid, pblock in by_parent.items():
+        modes = {m.mode for m in pblock}
+        if len(modes) != 1:
+            errors.append(f"Parent block {pid} mixes modes: {modes}")
+            continue
+        mode = next(iter(modes))
+        if len({m.seed for m in pblock}) != 1:
+            errors.append(f"Parent block {pid} has mismatched seeds across sibling matches")
+        if len({(m.balance, m.start_gold, m.map_name, m.split) for m in pblock}) != 1:
+            errors.append(f"Parent block {pid} mixes balance/gold/map/split across sibling matches")
+
+        if mode == "2v2" and len(pblock) == 4:
+            # Verify all 4 corners covered once per seat when all 4 agents are distinct,
+            # and verify both original and mirrored within-team corner orderings exist.
+            corner_counts: dict[str, dict[int, int]] = defaultdict(lambda: defaultdict(int))
+            team_orderings: set[tuple[tuple[str, str], tuple[str, str]]] = set()
+            for m in pblock:
+                by_c = {s.corner: s.agent_id for s in m.seats}
+                for c, aid in by_c.items():
+                    corner_counts[aid][c] += 1
+                team_orderings.add(((by_c[0], by_c[1]), (by_c[2], by_c[3])))
+            if len(corner_counts) == 4:
+                for aid, cmap in corner_counts.items():
+                    if {c: cmap[c] for c in range(4)} != {0: 1, 1: 1, 2: 1, 3: 1}:
+                        errors.append(
+                            f"2v2 mirrored parent block {pid}: agent '{aid}' corners={dict(cmap)}"
+                        )
+                if len(team_orderings) != 4:
+                    errors.append(
+                        f"2v2 mirrored parent block {pid}: expected 4 distinct seatings, got {len(team_orderings)}"
+                    )
+        elif mode == "ffa4" and len(pblock) == 12:
+            corner_counts = defaultdict(lambda: defaultdict(int))
+            opposite_pair_counts: dict[tuple[str, str], int] = defaultdict(int)
+            for m in pblock:
+                by_c = {s.corner: s.agent_id for s in m.seats}
+                for c, aid in by_c.items():
+                    corner_counts[aid][c] += 1
+                for c0, c2 in ((0, 2), (1, 3)):
+                    pair = (by_c[c0], by_c[c2])
+                    canon = (pair[0], pair[1]) if pair[0] < pair[1] else (pair[1], pair[0])
+                    opposite_pair_counts[canon] += 1
+            if len(corner_counts) != 4:
+                errors.append(f"FFA4 3-order parent block {pid}: expected 4 agents")
+            else:
+                for aid, cmap in corner_counts.items():
+                    if {c: cmap[c] for c in range(4)} != {0: 3, 1: 3, 2: 3, 3: 3}:
+                        errors.append(
+                            f"FFA4 3-order parent block {pid}: agent '{aid}' corners={dict(cmap)}"
+                        )
+                if len(opposite_pair_counts) != 6 or any(
+                    cnt != 4 for cnt in opposite_pair_counts.values()
+                ):
+                    errors.append(
+                        f"FFA4 3-order parent block {pid}: unbalanced opposite pairs "
+                        f"{dict(opposite_pair_counts)}"
+                    )
+
+    return (ok_sub and not errors), tuple(errors)
 
 
 def generate_league_schedule(

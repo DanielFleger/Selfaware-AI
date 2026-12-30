@@ -249,9 +249,7 @@ class UnitTaxonomy:
             return float(self.rules.unit_arrow_damage.get(uid, base_arrow.get(uid, 2000)))
 
         def xbow_dmg_on(uid: int) -> float:
-            return float(
-                self.rules.unit_xbow_damage.get(uid, DEFAULT_XBOW_DAMAGE.get(uid, 8000))
-            )
+            return float(self.rules.unit_xbow_damage.get(uid, DEFAULT_XBOW_DAMAGE.get(uid, 8000)))
 
         def stone_dmg_on(uid: int) -> float:
             return float(self.rules.unit_stone_damage.get(uid, 2000))
@@ -321,19 +319,17 @@ class UnitTaxonomy:
                 / len(SWARM_TARGETS)
                 * (1.0 + rng / 50.0)
             )
-            as_melee = (
-                sum((melee_dmg(uid, t) * 40.0) / hp_of(t) for t in SWARM_TARGETS)
-                / len(SWARM_TARGETS)
+            as_melee = sum((melee_dmg(uid, t) * 40.0) / hp_of(t) for t in SWARM_TARGETS) / len(
+                SWARM_TARGETS
             )
             raw_anti_swarm[uid] = max(as_ranged, as_melee) / cost
 
             # Ranged DPS: range-weighted projectile efficiency per cost
             if rng > 0 and uid in RANGED_CADENCE:
-                avg_hit = (
-                    sum(ranged_damage_vs(uid, t) for t in (*HEAVY_TARGETS, *SWARM_TARGETS))
-                    / (len(HEAVY_TARGETS) + len(SWARM_TARGETS))
-                )
-                raw_ranged[uid] = (avg_hit * (rng ** 0.5)) / cost
+                avg_hit = sum(
+                    ranged_damage_vs(uid, t) for t in (*HEAVY_TARGETS, *SWARM_TARGETS)
+                ) / (len(HEAVY_TARGETS) + len(SWARM_TARGETS))
+                raw_ranged[uid] = (avg_hit * (rng**0.5)) / cost
             else:
                 raw_ranged[uid] = 0.0
 
@@ -341,7 +337,7 @@ class UnitTaxonomy:
             shots_arrow = hp / max(50.0, arrow_dmg_on(uid))
             shots_xbow = hp / max(200.0, xbow_dmg_on(uid))
             melee_hits = hp / max(20.0, melee_dmg(UT_E_SWORD, uid) * 10.0)
-            raw_tank[uid] = ((shots_arrow * 0.4 + shots_xbow * 0.35 + melee_hits * 0.25)) / cost
+            raw_tank[uid] = (shots_arrow * 0.4 + shots_xbow * 0.35 + melee_hits * 0.25) / cost
 
             # Stealth strike: scales directly with assassin burst/HP and inversely with cost
             if uid == UT_A_ASSASSIN:
@@ -428,7 +424,9 @@ class UnitTaxonomy:
             vec = self._vectors[uid]
             score = getattr(vec, role) - latency_penalty * vec.logistic_latency
             scored.append((uid, round(score, 6)))
-        return sorted(scored, key=lambda item: (-item[1], self._vectors[item[0]].effective_cost, item[0]))
+        return sorted(
+            scored, key=lambda item: (-item[1], self._vectors[item[0]].effective_cost, item[0])
+        )
 
     def rank_weighted(
         self,
@@ -452,7 +450,9 @@ class UnitTaxonomy:
             vec = self._vectors[uid]
             score = sum(getattr(vec, k) * w for k, w in weights.items())
             scored.append((uid, round(score, 6)))
-        return sorted(scored, key=lambda item: (-item[1], self._vectors[item[0]].effective_cost, item[0]))
+        return sorted(
+            scored, key=lambda item: (-item[1], self._vectors[item[0]].effective_cost, item[0])
+        )
 
     def top_pick(
         self,

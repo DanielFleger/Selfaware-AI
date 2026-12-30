@@ -999,3 +999,504 @@ def vanilla_ruleset() -> LiveRuleset:
 
 
 VANILLA: LiveRuleset = vanilla_ruleset()
+
+
+# --- Provenance-Tagged CombatRules (Astra Doctrine Sections 1.3, 4.3, 5.2, 6.2, 6.3) ---
+
+# Siege unit types halved by ordinary projectiles (OpenSHC processEntityDamageToUnit.cpp:144-164)
+SIEGE_UNIT_TYPES: frozenset[int] = frozenset(
+    {
+        UT_S_CATAPULT,
+        UT_S_TREBUCHET,
+        UT_S_MANGONEL,
+        UT_S_TOWER,
+        UT_S_BATTERINGRAM,
+        UT_S_SHIELD,
+        UT_S_BALLISTA,
+        UT_S_FBALLISTA,
+    }
+)
+
+# Exact OpenSHC getRequiredEngineerCountForSiegeBuilding.cpp (0x00410200)
+SIEGE_ENGINEER_CREW: Mapping[int, int] = MappingProxyType(
+    {
+        BT_FIREBALLISTA: 2,
+        BT_CATAPULT: 2,
+        BT_TREBUCHET: 3,
+        BT_BATTERINGRAM: 4,
+        BT_SIEGETOWER: 4,
+        BT_SHIELD: 1,
+    }
+)
+
+SIEGE_UNIT_TO_BUILDING: Mapping[int, int] = MappingProxyType(
+    {
+        UT_S_CATAPULT: BT_CATAPULT,
+        UT_S_TREBUCHET: BT_TREBUCHET,
+        UT_S_MANGONEL: BT_MANGONEL,
+        UT_S_TOWER: BT_SIEGETOWER,
+        UT_S_BATTERINGRAM: BT_BATTERINGRAM,
+        UT_S_SHIELD: BT_SHIELD,
+        UT_S_BALLISTA: BT_BALLISTA,
+        UT_S_FBALLISTA: BT_FIREBALLISTA,
+    }
+)
+
+# Base shot cycles in game ticks (shc-lexicon army_rules.json)
+BASE_UNIT_SHOT_CYCLES: Mapping[int, int] = MappingProxyType(
+    {
+        UT_E_ARCHER: 129,
+        UT_E_XBOW: 228,
+        UT_A_ARCHER: 90,
+        UT_A_HARCHER: 78,
+        UT_A_SLINGER: 57,
+    }
+)
+
+# Base nominal ranges in tiles (OpenSHC acquireShootTarget.cpp / unit_ranges.json)
+VANILLA_NOMINAL_RANGES: Mapping[int, int] = MappingProxyType(
+    {
+        UT_E_ARCHER: 54,
+        UT_E_XBOW: 54,
+        UT_A_ARCHER: 54,
+        UT_A_HARCHER: 54,
+        UT_A_SLINGER: 22,
+        UT_A_FIRETHROWER: 11,
+        UT_S_CATAPULT: 75,
+        UT_S_TREBUCHET: 85,
+        UT_S_MANGONEL: 70,
+        UT_S_BALLISTA: 85,
+        UT_S_FBALLISTA: 54,
+    }
+)
+
+# Base Vanilla 1.41 siege stone primary/collateral building damage priors (Section 6.2)
+VANILLA_SIEGE_BUILDING_DAMAGE: Mapping[int, tuple[int, int]] = MappingProxyType(
+    {
+        BT_CATAPULT: (20, 10),
+        BT_TREBUCHET: (60, 30),
+    }
+)
+
+
+@dataclass(frozen=True)
+class CombatRules:
+    """Immutable, provenance-tagged Stronghold Crusader combat & siege ruleset.
+
+    Explicitly distinguishes unknown values (`None` or absent mapping key) from
+    explicit `0` so missing probe/config entries never masquerade as harmless units
+    or free lethality.
+    """
+
+    name: str
+    provenance: str
+    field_provenance: Mapping[str, str]
+    unit_health: Mapping[int, int | None]
+    unit_arrow_damage: Mapping[int, int | None]
+    unit_bolt_damage: Mapping[int, int | None]
+    unit_sling_damage: Mapping[int, int | None]
+    unit_base_melee: Mapping[int, int | None]
+    unit_melee_vs: Mapping[int, Mapping[int, int | None]]
+    unit_shot_cycle_ticks: Mapping[int, int | None]
+    unit_nominal_range: Mapping[int, int | None]
+    siege_engineer_crew: Mapping[int, int] = field(default_factory=lambda: SIEGE_ENGINEER_CREW)
+    siege_ammo_initial: int = 20
+    siege_ammo_refill: int = 20
+    siege_refill_stone_cost: int = 10
+    siege_building_damage: Mapping[int, tuple[int, int]] = field(
+        default_factory=lambda: VANILLA_SIEGE_BUILDING_DAMAGE
+    )
+    fear_combat_pct: tuple[int, ...] = (75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 125)
+    # Verified in rebalancer-1.1.9/init.lua:2049: reduce_height_advantage is gated to SHC Extreme!
+    reduce_height_advantage_requested: bool = False
+    reduce_height_advantage_extreme_only: bool = True
+    is_extreme_edition: bool = False
+
+    @property
+    def height_advantage_reduced(self) -> bool:
+        """True only when height-advantage reduction is actually active on this binary."""
+        if not self.reduce_height_advantage_requested:
+            return False
+        if self.reduce_height_advantage_extreme_only and not self.is_extreme_edition:
+            return False
+        return True
+
+    def health_of(self, unit_type: int) -> int | None:
+        """Base HP for `unit_type`, or `None` when unknown (`0` preserved if explicit)."""
+        return self.unit_health.get(unit_type)
+
+    def arrow_damage_to(self, victim_type: int) -> int | None:
+        """Base arrow damage taken by `victim_type`, or `None` when unknown."""
+        return self.unit_arrow_damage.get(victim_type)
+
+    def bolt_damage_to(self, victim_type: int) -> int | None:
+        """Base crossbow bolt damage taken by `victim_type`, or `None` when unknown."""
+        return self.unit_bolt_damage.get(victim_type)
+
+    def sling_damage_to(self, victim_type: int) -> int | None:
+        """Base sling stone damage taken by `victim_type`, or `None` when unknown."""
+        return self.unit_sling_damage.get(victim_type)
+
+    def melee_damage(self, attacker_type: int, victim_type: int) -> int | None:
+        """Melee damage per contact tick for `(attacker_type, victim_type)`, preserving explicit overrides & `0`."""
+        row = self.unit_melee_vs.get(attacker_type)
+        if row is not None and victim_type in row:
+            return row[victim_type]
+        return self.unit_base_melee.get(attacker_type)
+
+    def range_of(self, unit_type: int) -> int | None:
+        """Nominal projectile range in tiles for `unit_type`, or `None` when unknown."""
+        return self.unit_nominal_range.get(unit_type)
+
+    def shot_cycle_of(self, unit_type: int) -> int | None:
+        """Shot cycle duration in game ticks for `unit_type`, or `None` when unknown."""
+        return self.unit_shot_cycle_ticks.get(unit_type)
+
+    def required_siege_crew(self, building_or_unit_type: int) -> int | None:
+        """Field engineer crew count from `getRequiredEngineerCountForSiegeBuilding.cpp`."""
+        if building_or_unit_type in self.siege_engineer_crew:
+            return self.siege_engineer_crew[building_or_unit_type]
+        mapped_bt = SIEGE_UNIT_TO_BUILDING.get(building_or_unit_type)
+        if mapped_bt is not None and mapped_bt in self.siege_engineer_crew:
+            return self.siege_engineer_crew[mapped_bt]
+        return None
+
+
+def vanilla_combat_rules() -> CombatRules:
+    """Authoritative Vanilla 1.41 combat & siege tables verified against OpenSHC & `units.json`."""
+    return CombatRules(
+        name="vanilla_1.41_combat",
+        provenance="openshc_141_base",
+        field_provenance=MappingProxyType(
+            {
+                "unit_health": "openshc_141_base",
+                "unit_arrow_damage": "openshc_141_base",
+                "unit_bolt_damage": "openshc_141_base",
+                "unit_sling_damage": "openshc_141_base",
+                "unit_base_melee": "openshc_141_base",
+                "unit_melee_vs": "openshc_141_base",
+                "unit_shot_cycle_ticks": "shc_lexicon_army_rules",
+                "unit_nominal_range": "openshc_141_base",
+                "siege_engineer_crew": "openshc_141_base",
+                "siege_ammo": "openshc_141_base",
+                "fear_combat_pct": "openshc_141_base",
+            }
+        ),
+        unit_health=MappingProxyType(
+            {
+                UT_PEASANT: 2500,
+                UT_WOODCUTTER: 10000,
+                UT_TUNNELER: 10000,
+                UT_E_ARCHER: 10000,
+                UT_E_XBOW: 15000,
+                UT_E_SPEAR: 10000,
+                UT_E_PIKE: 50000,
+                UT_E_MACE: 15000,
+                UT_E_SWORD: 25000,
+                UT_E_KNIGHT: 20000,
+                UT_E_LADDER: 5000,
+                UT_E_ENGINEER: 5000,
+                UT_E_MONK: 15000,
+                UT_S_CATAPULT: 10000,
+                UT_S_TREBUCHET: 12000,
+                UT_S_MANGONEL: 10000,
+                UT_LORD: 150000,
+                UT_S_TOWER: 240000,
+                UT_S_BATTERINGRAM: 150000,
+                UT_S_SHIELD: 10000,
+                UT_S_BALLISTA: 10000,
+                UT_A_ARCHER: 12000,
+                UT_A_SLAVE: 6000,
+                UT_A_SLINGER: 9000,
+                UT_A_ASSASSIN: 15000,
+                UT_A_HARCHER: 10000,
+                UT_A_SWORDSMAN: 20000,
+                UT_A_FIRETHROWER: 7000,
+                UT_S_FBALLISTA: 10000,
+            }
+        ),
+        unit_arrow_damage=MappingProxyType(
+            {
+                UT_PEASANT: 15000,
+                UT_WOODCUTTER: 15000,
+                UT_TUNNELER: 5000,
+                UT_E_ARCHER: 2000,
+                UT_E_XBOW: 1500,
+                UT_E_SPEAR: 3500,
+                UT_E_PIKE: 1000,
+                UT_E_MACE: 1000,
+                UT_E_SWORD: 150,
+                UT_E_KNIGHT: 150,
+                UT_E_LADDER: 1000,
+                UT_E_ENGINEER: 2000,
+                UT_E_MONK: 4000,
+                UT_S_CATAPULT: 300,
+                UT_S_TREBUCHET: 200,
+                UT_S_MANGONEL: 1200,
+                UT_LORD: 100,
+                UT_S_TOWER: 3000,
+                UT_S_BATTERINGRAM: 3000,
+                UT_S_SHIELD: 50,
+                UT_S_BALLISTA: 2000,
+                UT_A_ARCHER: 2000,
+                UT_A_SLAVE: 7000,
+                UT_A_SLINGER: 4000,
+                UT_A_ASSASSIN: 1500,
+                UT_A_HARCHER: 1250,
+                UT_A_SWORDSMAN: 300,
+                UT_A_FIRETHROWER: 1250,
+                UT_S_FBALLISTA: 500,
+            }
+        ),
+        unit_bolt_damage=MappingProxyType(
+            {
+                UT_PEASANT: 15000,
+                UT_WOODCUTTER: 15000,
+                UT_TUNNELER: 15000,
+                UT_E_ARCHER: 15000,
+                UT_E_XBOW: 5000,
+                UT_E_SPEAR: 15000,
+                UT_E_PIKE: 3000,
+                UT_E_MACE: 5000,
+                UT_E_SWORD: 2200,
+                UT_E_KNIGHT: 2500,
+                UT_E_LADDER: 2500,
+                UT_E_ENGINEER: 10000,
+                UT_E_MONK: 7000,
+                UT_S_CATAPULT: 1500,
+                UT_S_TREBUCHET: 1000,
+                UT_S_MANGONEL: 3000,
+                UT_LORD: 150,
+                UT_S_TOWER: 8000,
+                UT_S_BATTERINGRAM: 8000,
+                UT_S_SHIELD: 150,
+                UT_S_BALLISTA: 3000,
+                UT_A_ARCHER: 10000,
+                UT_A_SLAVE: 6000,
+                UT_A_SLINGER: 8000,
+                UT_A_ASSASSIN: 8000,
+                UT_A_HARCHER: 8000,
+                UT_A_SWORDSMAN: 8000,
+                UT_A_FIRETHROWER: 8000,
+                UT_S_FBALLISTA: 500,
+            }
+        ),
+        unit_sling_damage=MappingProxyType(
+            {
+                UT_PEASANT: 5000,
+                UT_WOODCUTTER: 5000,
+                UT_TUNNELER: 5000,
+                UT_E_ARCHER: 1000,
+                UT_E_XBOW: 750,
+                UT_E_SPEAR: 1800,
+                UT_E_PIKE: 500,
+                UT_E_MACE: 500,
+                UT_E_SWORD: 150,
+                UT_E_KNIGHT: 150,
+                UT_E_LADDER: 2500,
+                UT_E_ENGINEER: 2000,
+                UT_E_MONK: 500,
+                UT_S_CATAPULT: 200,
+                UT_S_TREBUCHET: 150,
+                UT_S_MANGONEL: 1000,
+                UT_LORD: 100,
+                UT_S_TOWER: 2000,
+                UT_S_BATTERINGRAM: 2000,
+                UT_S_SHIELD: 10,
+                UT_S_BALLISTA: 1000,
+                UT_A_ARCHER: 500,
+                UT_A_SLAVE: 4000,
+                UT_A_SLINGER: 3000,
+                UT_A_ASSASSIN: 500,
+                UT_A_HARCHER: 500,
+                UT_A_SWORDSMAN: 200,
+                UT_A_FIRETHROWER: 400,
+                UT_S_FBALLISTA: 100,
+            }
+        ),
+        unit_base_melee=MappingProxyType(
+            {
+                UT_PEASANT: 2,
+                UT_WOODCUTTER: 20,
+                UT_TUNNELER: 25,
+                UT_E_ARCHER: 10,
+                UT_E_XBOW: 10,
+                UT_E_SPEAR: 20,
+                UT_E_PIKE: 20,
+                UT_E_MACE: 75,
+                UT_E_SWORD: 100,
+                UT_E_KNIGHT: 80,
+                UT_E_LADDER: 2,
+                UT_E_ENGINEER: 2,
+                UT_E_MONK: 50,
+                UT_LORD: 150,
+                UT_A_ARCHER: 10,
+                UT_A_SLAVE: 10,
+                UT_A_SLINGER: 20,
+                UT_A_ASSASSIN: 80,
+                UT_A_HARCHER: 20,
+                UT_A_SWORDSMAN: 100,
+                UT_A_FIRETHROWER: 15,
+            }
+        ),
+        unit_melee_vs=MappingProxyType(
+            {
+                UT_E_MACE: MappingProxyType({UT_E_SWORD: 25, UT_E_KNIGHT: 25, UT_LORD: 75}),
+                UT_E_SWORD: MappingProxyType({UT_E_SWORD: 50, UT_E_KNIGHT: 50, UT_LORD: 100}),
+                UT_E_KNIGHT: MappingProxyType(
+                    {UT_E_SWORD: 50, UT_E_KNIGHT: 50, UT_LORD: 80, UT_S_TREBUCHET: 30}
+                ),
+                UT_A_ASSASSIN: MappingProxyType(
+                    {
+                        UT_LORD: 80,
+                        UT_E_SWORD: 80,
+                        UT_E_KNIGHT: 80,
+                        UT_A_SLAVE: 250,
+                        UT_A_SLINGER: 250,
+                        UT_S_TREBUCHET: 2,
+                    }
+                ),
+                UT_A_SWORDSMAN: MappingProxyType(
+                    {
+                        UT_E_SWORD: 50,
+                        UT_E_KNIGHT: 50,
+                        UT_LORD: 100,
+                        UT_A_SLAVE: 200,
+                        UT_A_SLINGER: 150,
+                    }
+                ),
+            }
+        ),
+        unit_shot_cycle_ticks=BASE_UNIT_SHOT_CYCLES,
+        unit_nominal_range=VANILLA_NOMINAL_RANGES,
+        siege_engineer_crew=SIEGE_ENGINEER_CREW,
+        siege_ammo_initial=20,
+        siege_ammo_refill=20,
+        siege_refill_stone_cost=10,
+        siege_building_damage=VANILLA_SIEGE_BUILDING_DAMAGE,
+        fear_combat_pct=VANILLA.fear.combat_pct,
+        reduce_height_advantage_requested=False,
+        reduce_height_advantage_extreme_only=True,
+        is_extreme_edition=False,
+    )
+
+
+VANILLA_COMBAT: CombatRules = vanilla_combat_rules()
+
+
+def combat_rules_from_ruleset(
+    rules: LiveRuleset,
+    *,
+    base: CombatRules = VANILLA_COMBAT,
+    rebalancer_cfg: Mapping | None = None,
+    half_siege_ammo: bool | None = None,
+    reduce_height_advantage_requested: bool | None = None,
+    is_extreme_edition: bool = False,
+    provenance: str = "ruleset_overlay",
+) -> CombatRules:
+    """Build provenance-tagged `CombatRules` by overlaying `LiveRuleset` (+ optional rebalancer cfg) onto `base`.
+
+    Preserves explicit `meleeDamageVs` exceptions above `baseMeleeDamage` per `rebalancer-1.1.9`,
+    keeps `reduce_height_advantage_extreme_only=True`, and respects `enable_half_siege_ammo`.
+    """
+    u_hp: dict[int, int | None] = dict(base.unit_health)
+    u_arr: dict[int, int | None] = dict(base.unit_arrow_damage)
+    u_bolt: dict[int, int | None] = dict(base.unit_bolt_damage)
+    u_sling: dict[int, int | None] = dict(base.unit_sling_damage)
+    u_base_m: dict[int, int | None] = dict(base.unit_base_melee)
+    u_melee_vs: dict[int, dict[int, int | None]] = {
+        k: dict(v) for k, v in base.unit_melee_vs.items()
+    }
+    u_range: dict[int, int | None] = dict(base.unit_nominal_range)
+    field_prov = dict(base.field_provenance)
+
+    if rules.unit_health:
+        u_hp.update(rules.unit_health)
+        field_prov["unit_health"] = provenance
+    if rules.unit_arrow_damage:
+        u_arr.update(rules.unit_arrow_damage)
+        field_prov["unit_arrow_damage"] = provenance
+    if rules.unit_xbow_damage:
+        u_bolt.update(rules.unit_xbow_damage)
+        field_prov["unit_bolt_damage"] = provenance
+    if rules.unit_stone_damage:
+        u_sling.update(rules.unit_stone_damage)
+        field_prov["unit_sling_damage"] = provenance
+    if rules.unit_base_melee:
+        for att, dmg in rules.unit_base_melee.items():
+            u_base_m[att] = dmg
+            # Rebalancer baseMeleeDamage overwrites the base row before explicit meleeDamageVs!
+            u_melee_vs[att] = {}
+        field_prov["unit_base_melee"] = provenance
+    if rules.unit_melee_vs:
+        for att, row in rules.unit_melee_vs.items():
+            u_melee_vs.setdefault(att, {}).update(row)
+        field_prov["unit_melee_vs"] = provenance
+    if rules.unit_range:
+        u_range.update(rules.unit_range)
+        field_prov["unit_nominal_range"] = provenance
+
+    siege_init = base.siege_ammo_initial
+    siege_refill = base.siege_ammo_refill
+    siege_bldg = dict(base.siege_building_damage)
+    rha_req = (
+        base.reduce_height_advantage_requested
+        if reduce_height_advantage_requested is None
+        else bool(reduce_height_advantage_requested)
+    )
+
+    if isinstance(rebalancer_cfg, Mapping):
+        siege_sec = rebalancer_cfg.get("siege")
+        if isinstance(siege_sec, Mapping):
+            if half_siege_ammo is None and "enable_half_siege_ammo" in siege_sec:
+                half_siege_ammo = bool(siege_sec["enable_half_siege_ammo"])
+            if "catapultRockDamage" in siege_sec or "catapultRockCollateralDamage" in siege_sec:
+                c_p, c_c = siege_bldg.get(BT_CATAPULT, (20, 10))
+                siege_bldg[BT_CATAPULT] = (
+                    int(siege_sec.get("catapultRockDamage", c_p)),
+                    int(siege_sec.get("catapultRockCollateralDamage", c_c)),
+                )
+            if "trebuchetRockDamage" in siege_sec or "trebuchetRockCollateralPenalty" in siege_sec:
+                t_p, t_c = siege_bldg.get(BT_TREBUCHET, (60, 30))
+                new_p = int(siege_sec.get("trebuchetRockDamage", t_p))
+                if "trebuchetRockCollateralPenalty" in siege_sec:
+                    new_c = max(0, new_p + int(siege_sec["trebuchetRockCollateralPenalty"]))
+                else:
+                    new_c = t_c
+                siege_bldg[BT_TREBUCHET] = (new_p, new_c)
+        if (
+            reduce_height_advantage_requested is None
+            and "reduce_height_advantage" in rebalancer_cfg
+        ):
+            rha_req = bool(rebalancer_cfg["reduce_height_advantage"])
+
+    if half_siege_ammo:
+        siege_init = 10
+        siege_refill = 10
+        field_prov["siege_ammo"] = provenance
+
+    if rules.fear.combat_pct != base.fear_combat_pct:
+        field_prov["fear_combat_pct"] = provenance
+
+    return CombatRules(
+        name=f"{rules.name}_combat",
+        provenance=provenance,
+        field_provenance=MappingProxyType(field_prov),
+        unit_health=MappingProxyType(u_hp),
+        unit_arrow_damage=MappingProxyType(u_arr),
+        unit_bolt_damage=MappingProxyType(u_bolt),
+        unit_sling_damage=MappingProxyType(u_sling),
+        unit_base_melee=MappingProxyType(u_base_m),
+        unit_melee_vs=MappingProxyType({k: MappingProxyType(v) for k, v in u_melee_vs.items()}),
+        unit_shot_cycle_ticks=base.unit_shot_cycle_ticks,
+        unit_nominal_range=MappingProxyType(u_range),
+        siege_engineer_crew=base.siege_engineer_crew,
+        siege_ammo_initial=siege_init,
+        siege_ammo_refill=siege_refill,
+        siege_refill_stone_cost=base.siege_refill_stone_cost,
+        siege_building_damage=MappingProxyType(siege_bldg),
+        fear_combat_pct=rules.fear.combat_pct,
+        reduce_height_advantage_requested=rha_req,
+        reduce_height_advantage_extreme_only=True,
+        is_extreme_edition=bool(is_extreme_edition),
+    )

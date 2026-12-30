@@ -16,6 +16,7 @@ beyond her dearest building.
 """
 
 import importlib.util
+import math
 import os
 import sys
 
@@ -751,3 +752,272 @@ def tax_level(s, growing=True, rules=None):
     if level < low_tax and after_a_week >= PEOPLE_STAY_FROM:
         level = low_tax
     return level
+
+
+def solve_household_4week(
+    population: int,
+    current_pop: int,
+    gold: int,
+    food_available: float,
+    working_inns: int,
+    blessed_pct: int,
+    fear_level: int,
+    rules=None,
+    *,
+    food_types_eaten: int = 1,
+    crowding: int = 100,
+    has_church: bool = False,
+    has_cathedral: bool = False,
+    fair: bool = False,
+    visible_event_delta: int = 0,
+    food_inflow_per_week: float = 0.0,
+    food_unit_price: float = 0.0,
+    percent: int = HELD_FOOD_PERCENT,
+    week_in_month: int = 0,
+    income_acc: int = 0,
+    bribe_acc: int = 0,
+    growing: bool = True,
+    housing_free: int | None = None,
+    peasant_clock: int = 0,
+    arrival_value_gold: float = 0.0,
+    min_end_pop: int | None = None,
+    require_steady: bool = False,
+    allow_bribes: bool = True,
+    allowed_rations: tuple[int, ...] | None = None,
+    weeks: int = 4,
+) -> dict:
+    """Simultaneous 4-week OpenSHC household solver in exact integer hundredths (Section 3.1).
+
+    Enumerates all feasible `(ration, tax_level)` tuples over `weeks` (default 4) weekly
+    boundaries following `OpenSHC/Game/GameStateStructures/processSingleTimeTick.cpp` order:
+      1. Food withdrawal during the week (detecting granary outage prior to sample)
+      2. `updateTaxing()` weekly accumulator + month-change integer settlement (`acc // 10`)
+      3. `updatePopularity()` in integer hundredths (`0..10000`) using post-taxing cash
+         (enforcing zero-gold bribe clamp, no-food / zero-pop branches, crowding, ale,
+         religion, variety, fear, and visible events)
+      4. `processPeasantSpawnAndDespawnCycle()` lookup `peasant_clock_skirmish[clamp(pop//500, 0, 20)]`
+
+    Does not assume monotone tax tables. When no tuple meets the popularity floor, maximizes
+    minimum popularity over the recovery horizon, then survival liquidity.
+    """
+    active = VANILLA if rules is None else rules
+    pop_n = max(0, int(population))
+    start_pop = max(0, min(10000, int(current_pop)))
+    start_gold = max(0, int(gold))
+    n_weeks = max(1, int(weeks))
+    phase = int(week_in_month) % 4
+    neutral = active.tax.neutral_level
+    top_arrivals_pop = active.top_arrivals_popularity() * HUNDREDTHS
+    pgr = active.peasant_clock_skirmish
+    max_band = len(pgr) - 1
+
+    ration_choices = (
+        tuple(allowed_rations)
+        if allowed_rations is not None
+        else tuple(range(len(active.food.ration_pop)))
+    )
+    tax_choices = tuple(
+        t for t in range(len(active.tax.pop_weekly)) if allow_bribes or t >= neutral
+    )
+
+    if min_end_pop is not None:
+        floor_pop = max(0, min(10000, int(min_end_pop)))
+    elif growing:
+        floor_pop = (
+            top_arrivals_pop if start_pop >= top_arrivals_pop else min(top_arrivals_pop, start_pop)
+        )
+    else:
+        floor_pop = PEOPLE_STAY_FROM * HUNDREDTHS
+
+    candidates: list[dict] = []
+    for r in ration_choices:
+        r_idx = max(0, min(len(active.food.ration_pop) - 1, int(r)))
+        eaten_week = eaten_a_month(pop_n, r_idx, percent, rules=active) / 4.0
+        for t in tax_choices:
+            sim_pop = start_pop
+            sim_gold = start_gold
+            sim_inc = max(0, int(income_acc))
+            sim_bribe = max(0, int(bribe_acc))
+            food_stock = max(0.0, float(food_available))
+            total_eaten = 0.0
+            outage_weeks = 0
+            bribe_clamped_weeks = 0
+            low_pop_reset_hit = False
+            weekly_pops: list[int] = []
+            weekly_deltas: list[int] = []
+            weekly_steps: list[int] = []
+            clk = max(0, min(3999, int(peasant_clock)))
+            arrivals = 0
+            free_room = None if housing_free is None else max(0, int(housing_free))
+
+            for w in range(n_weeks):
+                # 1. Food flow & consumption during week w
+                food_stock += max(0.0, float(food_inflow_per_week))
+                if r_idx > 0 and eaten_week > 0.0:
+                    consumed = min(food_stock, eaten_week)
+                    food_stock -= consumed
+                    total_eaten += consumed
+                has_food = food_stock > 1e-9
+                if not has_food:
+                    outage_weeks += 1
+
+                # 2. updateTaxing() runs BEFORE updatePopularity() in processSingleTimeTick.cpp
+                di, db = _PHYS.weekly_tax_accumulator_delta(t, pop_n, sim_gold, rules=active)
+                sim_inc += di
+                sim_bribe += db
+                if (phase + w) % 4 == 3:
+                    sim_gold, _ = _PHYS.settle_monthly_tax(sim_gold, sim_inc, sim_bribe)
+                    sim_inc = 0
+                    sim_bribe = 0
+
+                # 3. updatePopularity() in integer hundredths with post-taxing cash
+                if t < neutral and sim_gold <= 0:
+                    bribe_clamped_weeks += 1
+
+                if pop_n <= 3 and sim_pop < 5000:
+                    # OpenSHC updatePopularity.cpp:42-46 low-population rescue reset
+                    low_pop_reset_hit = True
+                    new_pop = 7500
+                    dp = new_pop - sim_pop
+                else:
+                    eff_types = int(food_types_eaten) if (has_food and r_idx > 0) else 0
+                    bd = _PHYS.weekly_popularity_breakdown(
+                        active,
+                        rations=r_idx,
+                        food_types_eaten=eff_types,
+                        has_food=has_food,
+                        population=pop_n,
+                        crowding=int(crowding),
+                        tax_level=t,
+                        gold=sim_gold,
+                        fear_level=int(fear_level),
+                        ale_inns=max(0, int(working_inns)),
+                        blessed_pct=max(0, min(100, int(blessed_pct))),
+                        has_church=bool(has_church),
+                        has_cathedral=bool(has_cathedral),
+                        fair=bool(fair),
+                    )
+                    dp = sum(bd.values()) + int(visible_event_delta)
+                    new_pop = max(0, min(10000, sim_pop + dp))
+
+                sim_pop = new_pop
+                weekly_pops.append(sim_pop)
+                weekly_deltas.append(dp)
+
+                # 4. processPeasantSpawnAndDespawnCycle()
+                band = max(0, min(max_band, sim_pop // 500))
+                step = pgr[band]
+                weekly_steps.append(step)
+                if step > 0 and (free_room is None or free_room > 0):
+                    prog = clk + step * WEEK_TICKS
+                    gained = prog // 4000
+                    if free_room is not None:
+                        gained = min(gained, free_room)
+                        free_room -= gained
+                    arrivals += gained
+                    clk = prog % 4000
+
+            min_pop_seen = min(weekly_pops)
+            min_delta_seen = min(weekly_deltas)
+            cash_delta = sim_gold - start_gold
+            net_value = (
+                cash_delta
+                - total_eaten * float(food_unit_price)
+                + arrivals * float(arrival_value_gold)
+            )
+            next_step = weekly_steps[0]
+            ticks_next = (
+                math.ceil((4000 - max(0, min(3999, int(peasant_clock)))) / next_step)
+                if next_step > 0
+                else None
+            )
+
+            # Feasibility check (never plan to collapse into the <=3 pop reset exception)
+            if low_pop_reset_hit and start_pop >= 5000:
+                is_feasible = False
+            elif require_steady:
+                is_feasible = min_delta_seen >= 0 and min_pop_seen >= floor_pop
+            elif min_end_pop is not None:
+                is_feasible = min_pop_seen >= floor_pop and sim_pop >= floor_pop
+            elif growing and start_pop < top_arrivals_pop:
+                is_feasible = sim_pop > start_pop and min_pop_seen >= min(start_pop, floor_pop)
+            else:
+                is_feasible = min_pop_seen >= floor_pop
+
+            candidates.append(
+                {
+                    "rations": r_idx,
+                    "tax_level": t,
+                    "feasible": is_feasible,
+                    "end_pop": sim_pop,
+                    "min_pop": min_pop_seen,
+                    "min_weekly_delta": min_delta_seen,
+                    "weekly_pops": tuple(weekly_pops),
+                    "weekly_deltas": tuple(weekly_deltas),
+                    "final_gold": sim_gold,
+                    "cash_delta": cash_delta,
+                    "pending_income_acc": sim_inc,
+                    "pending_bribe_acc": sim_bribe,
+                    "food_consumed": round(total_eaten, 4),
+                    "food_remaining": round(food_stock, 4),
+                    "food_outage_weeks": outage_weeks,
+                    "bribe_clamped_weeks": bribe_clamped_weeks,
+                    "low_pop_reset_hit": low_pop_reset_hit,
+                    "next_arrival_step": next_step,
+                    "final_arrival_step": weekly_steps[-1],
+                    "ticks_to_next_arrival": ticks_next,
+                    "projected_arrivals": arrivals,
+                    "net_value": round(net_value, 4),
+                }
+            )
+
+    feasible = [c for c in candidates if c["feasible"]]
+    climbing = (
+        growing and start_pop < top_arrivals_pop and min_end_pop is None and not require_steady
+    )
+    if feasible:
+        if climbing:
+            feasible.sort(
+                key=lambda c: (
+                    c["end_pop"] >= top_arrivals_pop,
+                    c["end_pop"],
+                    c["net_value"],
+                    c["bribe_clamped_weeks"] == 0,
+                    c["min_pop"],
+                    -c["food_consumed"],
+                ),
+                reverse=True,
+            )
+        else:
+            feasible.sort(
+                key=lambda c: (
+                    c["net_value"],
+                    c["bribe_clamped_weeks"] == 0,
+                    c["end_pop"],
+                    c["min_pop"],
+                    -c["food_consumed"],
+                    c["tax_level"],
+                ),
+                reverse=True,
+            )
+        best = feasible[0]
+    else:
+        # Recovery fallback (Section 3.1): maximize min popularity over recovery horizon, then liquidity
+        candidates.sort(
+            key=lambda c: (
+                c["min_pop"],
+                c["end_pop"],
+                c["final_gold"],
+                c["bribe_clamped_weeks"] == 0,
+                c["rations"],
+            ),
+            reverse=True,
+        )
+        best = candidates[0]
+
+    return {
+        **best,
+        "candidates_evaluated": len(candidates),
+        "feasible_count": len(feasible),
+        "candidates": tuple(feasible if feasible else candidates),
+    }

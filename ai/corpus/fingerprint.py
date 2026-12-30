@@ -73,7 +73,9 @@ def balance_fingerprint(rules: LiveRuleset) -> str:
         "buy": sorted((int(k), int(v)) for k, v in rules.resource_buy.items()),
         "sell": sorted((int(k), int(v)) for k, v in rules.resource_sell.items()),
         "delivery": sorted((int(k), int(v)) for k, v in rules.resource_delivery.items()),
-        "skirmish_bonus": sorted((int(k), bool(v)) for k, v in rules.resource_skirmish_bonus.items()),
+        "skirmish_bonus": sorted(
+            (int(k), bool(v)) for k, v in rules.resource_skirmish_bonus.items()
+        ),
         "units": sorted((int(k), int(v)) for k, v in rules.unit_gold_cost.items()),
         "unit_health": sorted((int(k), int(v)) for k, v in rules.unit_health.items()),
         "unit_arrow": sorted((int(k), int(v)) for k, v in rules.unit_arrow_damage.items()),

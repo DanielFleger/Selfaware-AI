@@ -88,7 +88,9 @@ IRON_REST, IRON_TILE = (
     160,
     32,
 )  # source: laufzeit_je_art.txt - 163 rounds: the carrier's own round, 158 ticks without the way and 16 a tile there and back
-STONE_A_MONTH = _PHYS.QUARRY_STONE_PER_MONTH  # unified with openshc_physics.QUARRY_STONE_PER_MONTH (3.2)
+STONE_A_MONTH = (
+    _PHYS.QUARRY_STONE_PER_MONTH
+)  # unified with openshc_physics.QUARRY_STONE_PER_MONTH (3.2)
 OX_LOAD = 12  # source: shc-lexicon worker_states/helper_4_quarry_ox_iron.md - pieces of stone an ox carries
 OX_REST = (
     8 * (40 + 64) + 600

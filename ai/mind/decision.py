@@ -40,6 +40,14 @@ from ai.observe.seat_view import FIGHTING_STATES, SeatView
 
 DEFAULT_ENGINE_CONFIG_PATH = Path("ucp") / "villagestudio" / "selfaware_engine_config.json"
 
+# Stronghold Crusader campfire peasant seat limit (`determinePeasantSitPosition.cpp` &
+# `popularity_rules.json`). Future recruitment reserves cannot exceed attainable camp slots.
+CAMPFIRE_CAPACITY = 24
+
+# Hard lord critical HP threshold (Doctrine Section 6.3). Falling below this immediately
+# triggers home-crisis survival preemption independent of portfolio `min_phase_dwell_ticks`.
+LORD_CRITICAL_HP_FRAC = 0.35
+
 
 @dataclass(frozen=True)
 class EngineBridgeConfig:
@@ -168,6 +176,7 @@ def load_engine_config(
         source_path=str(cfg_path),
     )
 
+
 # Counter matrix: counter_table[own_role][enemy_role] -> effectiveness multiplier.
 # Grounded in ai/catalog/tactics.json (`mil.counter_pick`) and OpenSHC damage tables.
 ROLE_COUNTER_MATRIX: Mapping[str, Mapping[str, float]] = MappingProxyType(
@@ -267,6 +276,10 @@ class DecisionContext:
     open_front_targets: int = 2
     lord_max_hp: int = 150000
     ally_tribute_requested: bool = False
+    critical_job_vacancies: int = 0
+    promised_recruits: int = 0
+    min_ready_wave_units: int = 1
+    home_crisis_override: bool = False
     telemetry_enabled: bool = True
     balance_auto_probe: bool = True
     context_provenance: str = "ESTIMATE"
@@ -628,12 +641,30 @@ class MindEngine:
             for r in agg_roles:
                 agg_roles[r] = 1.0 / len(agg_roles)
 
-        # Count home threats strictly from visible enemy units
+        # Count home threats and imminent keep attackers strictly from visible enemy units
         home_threats = 0
+        imminent_keep_threats = 0
+        enemy_home_threat_hp = 0
+        own_home_defense_hp = 0
         if seat_view.home is not None:
             for u in seat_view.visible_enemy_units():
-                if _chebyshev((u.x, u.y), seat_view.home) <= facts.THREAT_RADIUS:
+                dist_home = _chebyshev((u.x, u.y), seat_view.home)
+                if dist_home <= facts.THREAT_RADIUS:
                     home_threats += 1
+                    if u.unit_type not in (facts.PEASANT, facts.LORD):
+                        enemy_home_threat_hp += max(1, u.health)
+                        if dist_home <= facts.LORD_AT_HOME:
+                            imminent_keep_threats += 1
+            for own_u in seat_view.own_units:
+                if (
+                    own_u.unit_type not in (facts.PEASANT, facts.LORD)
+                    and own_u.health > 0
+                    and _chebyshev((own_u.x, own_u.y), seat_view.home) <= facts.THREAT_RADIUS
+                ):
+                    own_home_defense_hp += max(1, own_u.health)
+
+        lord_hp = seat_view.own_lord.health if seat_view.own_lord is not None else ctx.lord_max_hp
+        lord_hp_frac = lord_hp / float(max(1, ctx.lord_max_hp))
 
         # Derive combat-engagement state strictly from L0 SeatView (zero bypass!)
         active_fighting = any(
@@ -719,9 +750,35 @@ class MindEngine:
             ),
         ]
 
-        # 1. Portfolio / Ace switching with hysteresis & dwell
+        # 1. Portfolio / Ace switching with immediate home-crisis survival preemption + dwell
+        home_crisis_reasons: list[str] = []
+        if lord_hp_frac < LORD_CRITICAL_HP_FRAC:
+            home_crisis_reasons.append("lord_hp_critical")
+        if imminent_keep_threats > 0:
+            home_crisis_reasons.append("imminent_keep_threat")
+        if (
+            home_threats >= 4
+            and enemy_home_threat_hp > max(1, own_home_defense_hp) * 2
+            and eco.gold < float(threat_cost_cv.value)
+        ):
+            home_crisis_reasons.append("overwhelming_home_assault")
+        if ctx.home_crisis_override:
+            home_crisis_reasons.append("explicit_crisis_override")
+        home_crisis = bool(home_crisis_reasons)
+
         portfolio_intent, switched = self._score_portfolio(
-            st, tick, agg_posture, home_threats, float(eco_slack_cv.value), eff_f8, eff_f10
+            st,
+            tick,
+            agg_posture,
+            home_threats,
+            float(eco_slack_cv.value),
+            eff_f8,
+            eff_f10,
+            home_crisis=home_crisis,
+            home_crisis_reasons=tuple(home_crisis_reasons),
+            lord_hp_frac=lord_hp_frac,
+            imminent_keep_threats=imminent_keep_threats,
+            ctx_provenance=ctx.context_provenance,
         )
         audit.extend(portfolio_intent.gates)
 
@@ -749,6 +806,7 @@ class MindEngine:
             eff_f10,
             l0_win_prob=l0_win_prob,
             l0_uncertainty=l0_uncertainty,
+            home_crisis=home_crisis,
         )
         audit.extend(military_intent.gates)
 
@@ -787,6 +845,12 @@ class MindEngine:
         eco_slack: float,
         eff_f8: bool,
         eff_f10: bool,
+        *,
+        home_crisis: bool = False,
+        home_crisis_reasons: tuple[str, ...] = (),
+        lord_hp_frac: float = 1.0,
+        imminent_keep_threats: int = 0,
+        ctx_provenance: str = "ESTIMATE",
     ) -> tuple[ScoredIntent, bool]:
         port = self.pack.portfolio
         # Situational utility of each strategy (0..1.5)
@@ -828,7 +892,22 @@ class MindEngine:
         chosen_id = active_id
         chosen_strat = active_strat
         chosen_score = active_score
-        if best_id != active_id and dwell_ok and hyst_ok:
+        if home_crisis:
+            # Home-crisis survival preemption bypasses portfolio dwell and hysteresis immediately.
+            defensive_aces = [a for a in port.aces if a.strategy == "mil.turtle_then_strike"]
+            if defensive_aces:
+                def_ace = max(defensive_aces, key=lambda a: (a.weight, a.id == active_id))
+                chosen_id = def_ace.id
+                chosen_score = max(ace_scores[def_ace.id][0], 1.80)
+            else:
+                chosen_id = active_id
+                chosen_score = max(active_score, 1.80)
+            chosen_strat = "mil.turtle_then_strike"
+            switched = (chosen_id != active_id) or (chosen_strat != active_strat)
+            st.active_ace = chosen_id
+            st.active_strategy = chosen_strat
+            st.last_switch_tick = tick
+        elif best_id != active_id and dwell_ok and hyst_ok:
             switched = True
             chosen_id = best_id
             chosen_strat = best_strat
@@ -840,17 +919,44 @@ class MindEngine:
             st.active_ace = active_id
             st.active_strategy = active_strat
 
+        crisis_prov = (
+            ctx_provenance if home_crisis_reasons == ("explicit_crisis_override",) else "PROVEN"
+        )
         gates = (
             GateTrace(
+                gate_name="portfolio.home_crisis_preemption",
+                passed=home_crisis,
+                reason=(
+                    f"preempted={home_crisis}, reasons={list(home_crisis_reasons)}, "
+                    f"lord_hp_frac={lord_hp_frac:.2f}, imminent_keep_threats={imminent_keep_threats}"
+                ),
+                provenance_kind=crisis_prov,
+                inputs={
+                    "home_crisis": home_crisis,
+                    "reasons": home_crisis_reasons,
+                    "lord_hp_frac": round(lord_hp_frac, 4),
+                    "lord_critical_threshold": LORD_CRITICAL_HP_FRAC,
+                    "imminent_keep_threats": imminent_keep_threats,
+                    "dwell_bypassed": home_crisis and not dwell_ok,
+                },
+            ),
+            GateTrace(
                 gate_name="portfolio.dwell",
-                passed=dwell_ok,
-                reason=f"elapsed={dwell_elapsed} vs min_dwell={port.min_phase_dwell_ticks}",
+                passed=dwell_ok or home_crisis,
+                reason=(
+                    f"elapsed={dwell_elapsed} vs min_dwell={port.min_phase_dwell_ticks}"
+                    + (" (preempted by home crisis)" if (home_crisis and not dwell_ok) else "")
+                ),
                 provenance_kind="PROVEN",
-                inputs={"elapsed": dwell_elapsed, "min_dwell": port.min_phase_dwell_ticks},
+                inputs={
+                    "elapsed": dwell_elapsed,
+                    "min_dwell": port.min_phase_dwell_ticks,
+                    "preempted_by_crisis": home_crisis and not dwell_ok,
+                },
             ),
             GateTrace(
                 gate_name="portfolio.hysteresis",
-                passed=hyst_ok,
+                passed=hyst_ok or home_crisis,
                 reason=f"margin={margin:.3f} vs hysteresis={port.switch_hysteresis:.3f}",
                 provenance_kind="ESTIMATE",
                 inputs={
@@ -861,9 +967,15 @@ class MindEngine:
                 },
             ),
         )
+        if home_crisis:
+            action = f"preempt_home_crisis:{chosen_id}"
+        elif switched:
+            action = f"switch_ace:{chosen_id}"
+        else:
+            action = f"hold_ace:{chosen_id}"
         intent = ScoredIntent(
             domain="portfolio",
-            action=f"switch_ace:{chosen_id}" if switched else f"hold_ace:{chosen_id}",
+            action=action,
             score=round(chosen_score, 4),
             params=MappingProxyType(
                 {
@@ -871,6 +983,8 @@ class MindEngine:
                     "active_strategy": chosen_strat,
                     "active_ace": chosen_id,
                     "switched": switched,
+                    "home_crisis_preempted": home_crisis,
+                    "home_crisis_reasons": home_crisis_reasons,
                     "f8_rules_active": eff_f8,
                     "f10_rng_active": eff_f10,
                     "lookahead_depth": self.wits.lookahead_depth,
@@ -991,25 +1105,46 @@ class MindEngine:
             )
         )
 
-        # 7. Growth horizon & payback gate (uses estimated candidate payback)
+        # 7. Growth horizon & payback gate: expose effective payback AND separate forecast depth
+        # so `payback_max_months` vs `growth_horizon_ticks / 800` never silently mask each other.
         horizon_months = econ_cfg.growth_horizon_ticks / float(facts.MONTH_TICKS)
-        payback_ok = (
-            ctx.candidate_eco_payback_months <= econ_cfg.payback_max_months
-            and ctx.candidate_eco_payback_months <= horizon_months
+        effective_payback_months = round(min(float(econ_cfg.payback_max_months), horizon_months), 4)
+        payback_cap_ok = ctx.candidate_eco_payback_months <= econ_cfg.payback_max_months
+        horizon_covers_payback = ctx.candidate_eco_payback_months <= horizon_months
+        payback_ok = ctx.candidate_eco_payback_months <= effective_payback_months
+        if horizon_months < float(econ_cfg.payback_max_months):
+            payback_binding_axis = "growth_horizon_ticks"
+        elif float(econ_cfg.payback_max_months) < horizon_months:
+            payback_binding_axis = "payback_max_months"
+        else:
+            payback_binding_axis = "equal"
+        payback_masked = abs(float(econ_cfg.payback_max_months) - horizon_months) > 1e-6
+        post_payback_yield_months = round(
+            max(0.0, horizon_months - ctx.candidate_eco_payback_months), 4
         )
+        # Scale across full 48-month v2 horizon range so forecast depth never saturates early
+        horizon_yield_bonus = min(0.12, post_payback_yield_months / 400.0)
         gates.append(
             GateTrace(
                 gate_name="economy.payback_horizon",
                 passed=payback_ok,
                 reason=(
                     f"payback={ctx.candidate_eco_payback_months}m <= "
-                    f"min(max={econ_cfg.payback_max_months}m, horizon={horizon_months:.1f}m)"
+                    f"effective={effective_payback_months:.2f}m "
+                    f"(max={econ_cfg.payback_max_months}m, horizon={horizon_months:.2f}m, "
+                    f"binding={payback_binding_axis})"
                 ),
                 provenance_kind=ctx_prov,
                 inputs={
                     "payback_months": ctx.candidate_eco_payback_months,
                     "payback_max_months": econ_cfg.payback_max_months,
                     "horizon_months": round(horizon_months, 2),
+                    "effective_payback_months": effective_payback_months,
+                    "payback_cap_ok": payback_cap_ok,
+                    "horizon_covers_payback": horizon_covers_payback,
+                    "binding_axis": payback_binding_axis,
+                    "masked": payback_masked,
+                    "post_payback_yield_months": post_payback_yield_months,
                 },
             )
         )
@@ -1037,7 +1172,11 @@ class MindEngine:
                 candidates.append(
                     (
                         "build_weapon_workshops",
-                        0.85 + 0.35 * econ_cfg.weapon_prod_vs_merc_bias + eco_bonus + depth_bonus,
+                        0.85
+                        + 0.35 * econ_cfg.weapon_prod_vs_merc_bias
+                        + eco_bonus
+                        + depth_bonus
+                        + horizon_yield_bonus,
                     )
                 )
             else:
@@ -1047,7 +1186,8 @@ class MindEngine:
                         0.85
                         + 0.35 * (1.0 - econ_cfg.weapon_prod_vs_merc_bias)
                         + eco_bonus
-                        + depth_bonus,
+                        + depth_bonus
+                        + horizon_yield_bonus,
                     )
                 )
         else:
@@ -1069,6 +1209,14 @@ class MindEngine:
                     "retool_crossbows": can_retool,
                     "relocate_stockpile": can_relocate,
                     "payback_approved": payback_ok,
+                    "effective_payback_months": effective_payback_months,
+                    "payback_max_months": econ_cfg.payback_max_months,
+                    "horizon_months": round(horizon_months, 2),
+                    "payback_cap_ok": payback_cap_ok,
+                    "horizon_covers_payback": horizon_covers_payback,
+                    "payback_binding_axis": payback_binding_axis,
+                    "payback_masked": payback_masked,
+                    "post_payback_yield_months": post_payback_yield_months,
                     "wood_reserve_met": wood_ok,
                     "food_reserve_met": not food_low,
                     "eco_chain_depth": self.wits.eco_chain_depth,
@@ -1090,6 +1238,7 @@ class MindEngine:
         *,
         l0_win_prob: float = 0.55,
         l0_uncertainty: float = 0.30,
+        home_crisis: bool = False,
     ) -> ScoredIntent:
         mil = self.pack.military
         eco = seat_view.own_economy
@@ -1127,17 +1276,59 @@ class MindEngine:
             )
         )
 
-        # 3. Spare peasant raid floor gate
-        raid_peasants_ok = eco.idle_peasants >= mil.spare_peasant_raid_floor
+        # 3a. Deployment readiness: ALREADY-READY combat troops can launch even with 0 idle peasants!
+        ready_combat_units = sum(
+            1
+            for u in seat_view.own_units
+            if u.unit_type not in (facts.PEASANT, facts.LORD) and u.health > 0
+        )
+        min_wave = max(1, int(ctx.min_ready_wave_units))
+        deployment_ready = ready_combat_units >= min_wave
+        gates.append(
+            GateTrace(
+                gate_name="military.deployment_readiness",
+                passed=deployment_ready,
+                reason=(
+                    f"ready_combat_units={ready_combat_units} >= min={min_wave} "
+                    f"(idle_peasants={eco.idle_peasants} never locks ready wave)"
+                ),
+                provenance_kind="PROVEN",
+                inputs={
+                    "ready_combat_units": ready_combat_units,
+                    "min_ready_wave_units": min_wave,
+                    "idle_peasants": eco.idle_peasants,
+                },
+            )
+        )
+
+        # 3b. Future recruitment reserve: strictly capped at attainable campfire capacity (<= 24)
+        # and adjusted for critical job vacancies & promised recruits.
+        effective_recruit_floor = min(mil.spare_peasant_raid_floor, CAMPFIRE_CAPACITY)
+        recruit_reserve_fraction = round(effective_recruit_floor / float(CAMPFIRE_CAPACITY), 4)
+        free_people_for_recruit = max(
+            0,
+            eco.idle_peasants
+            - max(0, int(ctx.critical_job_vacancies))
+            - max(0, int(ctx.promised_recruits)),
+        )
+        recruit_reserve_met = free_people_for_recruit >= effective_recruit_floor
         gates.append(
             GateTrace(
                 gate_name="military.spare_peasant_raid_floor",
-                passed=raid_peasants_ok,
-                reason=f"idle_peasants={eco.idle_peasants} vs floor={mil.spare_peasant_raid_floor}",
+                passed=recruit_reserve_met,
+                reason=(
+                    f"free_people={free_people_for_recruit} vs "
+                    f"effective_floor={effective_recruit_floor} "
+                    f"(raw={mil.spare_peasant_raid_floor}, camp_cap={CAMPFIRE_CAPACITY})"
+                ),
                 provenance_kind="PROVEN",
                 inputs={
                     "idle_peasants": eco.idle_peasants,
+                    "free_people_for_recruit": free_people_for_recruit,
                     "floor": mil.spare_peasant_raid_floor,
+                    "effective_recruit_floor": effective_recruit_floor,
+                    "campfire_capacity": CAMPFIRE_CAPACITY,
+                    "recruit_reserve_fraction": recruit_reserve_fraction,
                 },
             )
         )
@@ -1169,38 +1360,44 @@ class MindEngine:
         raw_fronts = 1 + round(mil.multi_front_split_bias * max(0, ctx.open_front_targets - 1))
         squad_fronts = max(1, min(self.wits.multitask_squad_cap, raw_fronts))
 
-        # 6. Lord sortie HP fraction gate
+        # 6. Lord sortie HP fraction gate (respects hard 0.35 critical floor AND authored minimum)
         lord_hp = seat_view.own_lord.health if seat_view.own_lord is not None else ctx.lord_max_hp
         lord_hp_frac = lord_hp / float(max(1, ctx.lord_max_hp))
-        lord_sortie_ok = home_threats > 0 and lord_hp_frac >= mil.lord_sortie_min_hp_frac
+        effective_lord_min = max(LORD_CRITICAL_HP_FRAC, mil.lord_sortie_min_hp_frac)
+        lord_sortie_ok = home_threats > 0 and lord_hp_frac >= effective_lord_min
         lord_order = "lord_sortie" if lord_sortie_ok else "lord_hold_keep"
         gates.append(
             GateTrace(
                 gate_name="military.lord_sortie",
                 passed=lord_sortie_ok,
-                reason=f"hp_frac={lord_hp_frac:.2f} vs min={mil.lord_sortie_min_hp_frac:.2f}",
+                reason=(
+                    f"hp_frac={lord_hp_frac:.2f} vs min={effective_lord_min:.2f} "
+                    f"(authored={mil.lord_sortie_min_hp_frac:.2f}, hard_floor={LORD_CRITICAL_HP_FRAC:.2f})"
+                ),
                 provenance_kind="PROVEN",
                 inputs={
                     "lord_hp_frac": round(lord_hp_frac, 3),
                     "min_hp_frac": mil.lord_sortie_min_hp_frac,
+                    "effective_min_hp_frac": effective_lord_min,
                 },
             )
         )
 
         # Choose top military intent
-        if home_threats >= 4 and not chest_covered:
+        if home_crisis or (home_threats >= 4 and not chest_covered):
             action = "emergency_home_defense"
-            score = 1.45
+            score = 1.65 if home_crisis else 1.45
         elif not chest_covered:
             action = "build_defence_chest"
             score = 1.05
-        elif commit_attack_ok and raid_peasants_ok:
+        elif commit_attack_ok and deployment_ready:
+            # Ready wave launches regardless of idle campfire peasant count (never deadlocked!).
             if squad_fronts >= 2:
                 action = f"multi_front_strike:{primary_role}"
             else:
                 action = f"focused_strike:{primary_role}"
             score = 1.10 + 0.20 * lcb_win_prob
-        elif raid_peasants_ok:
+        elif recruit_reserve_met:
             action = f"recruit_and_mass:{primary_role}"
             score = 0.88 + 0.15 * role_scores[primary_role]
         else:
@@ -1218,8 +1415,16 @@ class MindEngine:
                     "squad_fronts": squad_fronts,
                     "commit_attack": commit_attack_ok,
                     "defence_chest_met": chest_covered,
-                    "raid_peasants_ready": raid_peasants_ok,
+                    "deployment_ready": deployment_ready,
+                    "ready_combat_units": ready_combat_units,
+                    "raid_peasants_ready": recruit_reserve_met,
+                    "recruit_reserve_met": recruit_reserve_met,
+                    "effective_recruit_floor": effective_recruit_floor,
+                    "campfire_capacity": CAMPFIRE_CAPACITY,
+                    "free_people_for_recruit": free_people_for_recruit,
+                    "recruit_reserve_fraction": recruit_reserve_fraction,
                     "lord_order": lord_order,
+                    "home_crisis_active": home_crisis,
                     "f8_wave_read": eff_f8,
                     "f10_shot_foresight": eff_f10,
                 }
@@ -1351,9 +1556,8 @@ class MindEngine:
                         and _chebyshev((eu.x, eu.y), ally_seat.keep) <= facts.THREAT_RADIUS * 2
                     ):
                         ally_threat_units += 1
-            if (
-                ally_seat.lord_health is not None
-                and ally_seat.lord_health < int(0.75 * ctx.lord_max_hp)
+            if ally_seat.lord_health is not None and ally_seat.lord_health < int(
+                0.75 * ctx.lord_max_hp
             ):
                 ally_lord_injured = True
         ally_threat_strength = min(
@@ -1367,7 +1571,9 @@ class MindEngine:
         ally_visibly_struggling = any(
             len(a.visible_buildings) <= 1 for a in seat_view.allies.values()
         )
-        tribute_wanted = (ctx.ally_tribute_requested or ally_visibly_struggling) and tribute_gold >= 50
+        tribute_wanted = (
+            ctx.ally_tribute_requested or ally_visibly_struggling
+        ) and tribute_gold >= 50
         tribute_score = (
             min(1.8, (tribute_gold / 250.0) * (1.0 + team.tribute_surplus_share))
             if tribute_wanted

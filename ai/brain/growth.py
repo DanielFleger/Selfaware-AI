@@ -87,6 +87,7 @@ def _facts():
 _FACTS = _facts()
 works = _beside("works")
 
+
 def _corpus():
     """Load ai.corpus once as singleton package even when growth.py is loaded standalone."""
     module = sys.modules.get("ai.corpus")
@@ -481,33 +482,41 @@ def opening_plan(
         return cur_gold >= spent, spent, lots * _LOT
 
     def liquidate_for_gold(gold_needed, min_stone_keep=15):
-        """Sell surplus stone (and iron if needed) at Market on low-gold starts."""
+        """Sell surplus stone (and iron if needed) at Market via exact OpenSHC sale batches."""
         nonlocal gold
         if gold >= gold_needed or not have.get(MARKET):
             return
         for ware, min_keep in ((_SCHEMA.RT_STONE, min_stone_keep), (_SCHEMA.RT_IRON, 0)):
-            sell_p = active.sell_unit_price(ware)
-            if sell_p <= 0:
-                continue
-            avail = max(0, stock.get(ware, 0) - min_keep)
-            lots = avail // _LOT
-            while lots > 0 and gold < gold_needed:
-                stock[ware] -= _LOT
-                gold += _LOT * sell_p
-                lots -= 1
+            while gold < gold_needed:
+                cur = stock.get(ware, 0)
+                if cur <= min_keep:
+                    break
+                qty = _PHYS.sell_batch_amount(cur)
+                if qty <= 0 or cur - qty < min_keep:
+                    break
+                sold_qty, rev = _PHYS.sell_batch_revenue(active, ware, cur)
+                if sold_qty <= 0 or rev <= 0:
+                    break
+                stock[ware] = cur - sold_qty
+                gold += rev
 
     def liquidatable_gold(min_stone_keep=15):
-        """Extra gold realizable immediately by selling surplus stone/iron at Market."""
+        """Extra gold realizable immediately by selling surplus stone/iron via exact OpenSHC batches."""
         if not have.get(MARKET):
             return 0.0
-        extra = 0.0
+        extra = 0
         for ware, min_keep in ((_SCHEMA.RT_STONE, min_stone_keep), (_SCHEMA.RT_IRON, 0)):
-            sell_p = active.sell_unit_price(ware)
-            if sell_p <= 0:
-                continue
-            avail = max(0, stock.get(ware, 0) - min_keep)
-            extra += (avail // _LOT) * _LOT * sell_p
-        return extra
+            sim_stock = stock.get(ware, 0)
+            while sim_stock > min_keep:
+                qty = _PHYS.sell_batch_amount(sim_stock)
+                if qty <= 0 or sim_stock - qty < min_keep:
+                    break
+                sold_qty, rev = _PHYS.sell_batch_revenue(active, ware, sim_stock)
+                if sold_qty <= 0 or rev <= 0:
+                    break
+                sim_stock -= sold_qty
+                extra += rev
+        return float(extra)
 
     def try_place(code, purpose, score=0.0, allow_buy=True, reserve_wood_for_hut=True):
         """Attempt to fund and append `code` to `steps`; guarantees zero wood deadlocks."""
@@ -786,6 +795,7 @@ def opening_plan(
         "buy_variety_foods": buy_variety_foods,
         "wood_deadlock": wood_deadlock,
         "final_wood": stock.get(_SCHEMA.RT_WOOD, 0),
+        "final_stone": stock.get(_SCHEMA.RT_STONE, 0),
         "final_gold": round(gold, 2),
         "housing": keep_housing + have.get(HOVEL, 0) * hovel_housing,
         "peasant_ramp_ready": (
