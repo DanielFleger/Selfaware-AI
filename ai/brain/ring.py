@@ -971,6 +971,10 @@ class Ring:
         """The tiles around this one that are dug, or among these."""
         return [n for n in (c + off for off in OFF) if m.logic[n] & ways.MOAT or n in more]
 
+    def marked(self, m):
+        """The cells of its moat that are marked and not dug yet."""
+        return {c for c in self.strip if m.logic[c] & PLANNED and digs(m, c)}
+
     def orders(self, m, idle, busy=()):
         """The orders to dig for those who have nothing to do: {the tile to name: [who]}. `idle`: {who: the tile he is
         on}, only who stands about (state 1 or 2): one who digs or is between two tiles (124, 0) blocks his tile when
@@ -979,7 +983,7 @@ class Ring:
         the same tile, and nobody stands idle because he wants one he finds no way to: one on which a tree has grown
         since - the game takes no mark back under it -, or an island, dug all around: to that he is sent by the bank of
         its water. Whoever is not named is not needed any more: at most CROWD dig at a tile, the nearest ones."""
-        marks = {c for c in self.strip if m.logic[c] & PLANNED and digs(m, c)}
+        marks = self.marked(m)
         most = CROWD * len(marks) - len(busy)
         if most <= 0:
             return {}

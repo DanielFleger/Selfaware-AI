@@ -127,6 +127,11 @@ CHECKED = 3  # source: own choice SAI 26.12.2026 - so many tiles beside a house 
 DRAWN = 4  # source: own choice SAI 26.12.2026 - whom his shooters see in so many steps from now on, they are busy with
 FIGHTS = 4  # source: own choice SAI 26.12.2026 - so many steps a man stands where he fights
 SAME = 3  # source: own choice SAI 26.12.2026 - who stand so near to each other share one reckoning of the ways
+# So many of them stand on one tile before a storm. After 40 tiles who had set off from a tile with one or two others was 5.5 tiles behind
+# the first on average, from one with nine others or more 28.3; of these only 11 troops, two of them far behind: their middle is 15.0
+# (belege/2026-12-30_partie-verbuendet, stapel_oder_einzeln.txt). Where there is no room beside the tile more stand on one
+ABREAST = 3  # source: measured 30.12.2026 in the 14 latest matches, see above
+FROM_IT = 4  # source: own choice SAI 30.12.2026 - so near to the last tile out of sight are the others they stand on
 GROUPS = 3  # source: own choice SAI 26.12.2026 - so many such reckonings at one look
 # So many tiles such a reckoning looks at, a castle and what lies around it: 0.15 seconds. source: own choice SAI 26.12.2026
 FIELD = 12000
@@ -745,15 +750,21 @@ class Strikes:
         would bring at one of her open workplaces, too - at his lord that is taken off already (aims.holds_up). A lord counts by what he
         can still do her harm with (aims.presses): one who raises nobody any more can wait while her castle grows. Until 30.12.2026 he came
         first whenever he fell sooner so: in a match of that day 38 assassins were raised by tick 8,000, and her first inn stood at tick
-        15,837. `s["means"]`: the gold her castle has a use for ("wants"), how many workplaces are "open", and the gold all of them
-        together would bring in a tick ("jobs")."""
+        15,837. And his worth is spread over the time the lords of her recorded matches still stood from this tick on ("stands"), when
+        she reckons with less: at tick 500 of match 20261230T142528Z she reckoned that a Wolf falls within 1,989 ticks of setting off, he
+        fell after tick 15,000, and until then all her gold went into 55 assassins and none into an inn. What gold brings in her
+        castle is what her next building brings, when she knows it ("back"). `s["means"]`: the gold her castle has a use for ("wants"),
+        how many workplaces are "open", and the gold all of them together would bring in a tick ("jobs")."""
         plan, means = self.plan(s), s.get("means") or {}
         if not plan or not plan.men:
             return False
         missing = plan.men - round(strength(self._near(s), s.get("health", {})))
-        costs = assassin.COSTS * aims.YIELDS if means.get("wants") else 0.0
+        yields = max(aims.YIELDS, 1 / aims.back(s) if means.get("back") else 0.0)
+        costs = assassin.COSTS * yields if means.get("wants") else 0.0
         if plan.more.what == "lord":
-            return plan.gain * aims.presses(s, plan.more.enemy) > missing * costs
+            takes = max(1.0, plan.more.work + plan.more.waits)
+            gain = plan.gain * takes / max(takes, means.get("stands") or 0.0)
+            return gain * aims.presses(s, plan.more.enemy) > missing * costs
         if means.get("open"):
             costs += means.get("jobs", 0.0) / means["open"]
         return plan.gain > missing * costs
@@ -1016,9 +1027,14 @@ class Strikes:
         Whoever comes to those who are at his lord already goes in with them."""
         first = {}
         for squad in sorted(self.squads, key=lambda squad: squad.storm is None):
-            if not squad.inside or (squad.storm and squad.enemy in first):
+            key = squad.enemy, False
+            if not squad.inside or (squad.storm and key in first):
                 continue
-            other = first.setdefault(squad.enemy, squad)
+            # A hunt has its own gathering deadline. Joining it to the house
+            # wave would bar everyone else from thinking until the hunt ends.
+            if squad.hunts and squad.prey and not (key in first and first[key].storm):
+                key = squad.enemy, True
+            other = first.setdefault(key, squad)
             if other is not squad:
                 other.units += squad.units
                 if squad.prey:
@@ -1039,6 +1055,12 @@ class Strikes:
         alive, tick, positions = set(s["army"]["melee"]), s["tick"], s["positions"]
         for squad in self.squads:
             left = [nr for nr in squad.units if nr in alive]
+            if squad.wave in ("works", "gathers") and not squad.hunts:
+                assigned = [nr for nr in squad.units if self.goal.get(nr, (None,))[0] == "house"]
+                if assigned and not alive.intersection(assigned):
+                    # The last attacker fell. Compare the remaining targets
+                    # with the whole free force before assigning individuals.
+                    squad.wave, squad.next = None, tick
             self.tally["lost"] += len(squad.units) - len(left)
             squad.units = left
             if squad.storm and not left:
@@ -1106,7 +1128,9 @@ class Strikes:
     @staticmethod
     def _waits_there(s, camp):
         """The order of those who wait where a lord has fallen: all of them at one tile where nobody sees them."""
-        camp.at = tuple(s["scene"]().out(camp.at, PRICE)[-1])
+        scene = s["scene"]()
+        if not scene.hidden(camp.at):  # who waits unseen stays where he is: they do not walk about before every soldier of his
+            camp.at = tuple(scene.out(camp.at, PRICE)[-1])
         return sorted(camp.units), "move", camp.at, "strike_holds", camp.enemy
 
     # --- how soon his lord has fallen, from here ---
@@ -1652,7 +1676,8 @@ class Strikes:
         around, his = (keep, max(FIELD_ROUND, apart(root, keep) + THERE)), {}
         if free and not squad.wave:
             found = self._prey(s, scene, enemy)
-            his = {nr: tile for nr, tile in found.items() if nr not in self.shot_at}
+            pursued = self.shot_at.union(*(other.prey for other in self.squads))
+            his = {nr: tile for nr, tile in found.items() if nr not in pursued}
             wanted += [scene.strikes_at(tile) for tile in his.values()]
         tree = scene.tree(root, PRICE, wanted, within=around) if not squad.wave else None
         wave_ = (
@@ -2094,11 +2119,16 @@ class Strikes:
         razing = {nr: self.goal[nr][1] for nr in men if nr in self.razes and nr in self.goal}
         walks = {}
         sides = self._own_sides(s, squad, scene, way, last, lefts)
+        waits, spots = {}, {}
+        for nr in men:
+            waits.setdefault(tuple(sides[nr][0][sides[nr][1]] if nr in sides else way[last]), []).append(nr)
+        for tile, those in waits.items():
+            spots.update(self._spots(s, scene, tile, those))
         for nr in men:
             if nr in sides:
                 his, at = sides[nr]
                 walks[nr], longest = at, max(longest, at)
-                to_it = scene.stations(his[: at + 1], PRICE) or [his[at]]
+                to_it = [*(scene.stations(his[: at + 1], PRICE) or [his[at]])[:-1], spots[nr]]
                 self._send(nr, ("lord", press.lord), to_it, his[at:], his[at:][::-1])
                 self.entry[nr] = [list(self._in(scene, his[at:], 1)), len(his) - at, None]
                 continue
@@ -2106,7 +2136,7 @@ class Strikes:
             walks[nr], longest = far, max(longest, far)
             if tiles[0] not in known:
                 known[tiles[0]] = scene.stations(tiles, PRICE) or [way[last]]
-            stations = [*stations, *known[tiles[0]]]
+            stations = [*stations, *known[tiles[0]][:-1], spots[nr]]
             self._send(nr, ("lord", press.lord), stations, way[last:], way[last:][::-1])
             self.entry[nr] = [list(within), len(way) - last, None]
         for nr, house in razing.items():  # whoever has time until the last of them is there goes on with his house
@@ -2117,6 +2147,33 @@ class Strikes:
         squad.prey, squad.hunts = set(), False
         squad.limit = s["tick"] + int(1.5 * max(longest * PACE, press.meets)) + RESTS
         self.storms.append((squad.enemy, how, sorted(men), press))
+
+    @staticmethod
+    def _spots(s, scene, tile, men):
+        """{man: the tile where he waits for the others}: ABREAST of them on the last tile out of sight, the others on tiles beside it
+        where it costs no more to stand. READ in the game's code (0x0052F260): of men on one tile each sets off later than the one
+        before him. On 30.12.2026 41 men stood on one tile and came to a lord over 376 ticks, one after the other (match
+        20261230T142528Z); she had reckoned with a troop 10 tiles long (storm.LONG)."""
+        link, most, found, todo = scene.map.link, scene.harm(tile), {tile: 0}, [tile]
+        seen = not scene.hidden(tile)
+        for here in todo:
+            if len(found) * ABREAST >= len(men):
+                break
+            for d, (dx, dy) in enumerate(weave.ways.STEPS):
+                other = here[0] + dx, here[1] + dy
+                if other in found or not link[weave.ways.cell(here)] >> d & 1 or apart(other, tile) > FROM_IT:
+                    continue
+                if scene.harm(other) <= most and (seen or scene.hidden(other)):
+                    found[other] = 0
+                    todo.append(other)
+        spots, at = {}, s["positions"]
+        found = dict.fromkeys(todo[: math.ceil(len(men) / ABREAST)], 0)
+        room = max(ABREAST, math.ceil(len(men) / max(1, len(found))))
+        for nr in sorted(men, key=lambda nr: (apart(at[nr], tile), nr)):
+            free = [spot for spot, there in found.items() if there < room]
+            spots[nr] = min(free, key=lambda spot: apart(spot, at[nr]))
+            found[spots[nr]] += 1
+        return spots
 
     def _own_sides(self, s, squad, scene, way, last, lefts):
         """{man: (his own way in to the lord, the number of its tile where he waits)} for each whom it costs more health and time to
@@ -2578,7 +2635,7 @@ class Strikes:
                 last = max((n for n, step in enumerate(way) if scene.hidden(step)), default=None)
                 if last is not None:
                     return way[last:][::-1]
-        return scene.out(tile, PRICE)
+        return scene.out(tile, PRICE, waits=False)
 
     def _before(self, s, scene, nr):
         """The shooters who see this man at each step from now on, as far as his goal goes and out of there again."""

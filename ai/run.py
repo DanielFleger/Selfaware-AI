@@ -900,6 +900,10 @@ class Player:
         self.outside = False
         self.last = view
         self.met[view.get("seed")] = view["tick"]
+        if view.get("dodge_failed"):
+            self.once(
+                "Takt %d: Das Ausweichen vor Pfeilen im Spiel bricht mit einem Fehler ab." % view["tick"]
+            )
         if self.leaving:
             self.let_go(view)
         if self.stopped or self.watching:
@@ -1771,6 +1775,7 @@ class Player:
             "arrivals": army.ticks_per_peasant(picture["popularity"]),
             "back": self.back,
             "wants": self.castle_gold,
+            "stands": mason.stands(view["tick"]),
         }
 
     def goods_worth(self, goods):
@@ -2869,6 +2874,9 @@ class Player:
             lambda men: men * army.PRICE[army.SLAVE] + army.strike.aims.holds_up(picture, men),
         )
         self.ring_work = work
+        if not builder.begun and not work.lay:  # so that a match without a ring tells what it was worth to her
+            worth = round(mason.saves(threat))
+            self.note("event", tick, name="ring_waits", small=int(builder.small), worth=worth, men=crew + more)
         if work.lay or work.men:
             self.lay_ring(tick, picture, m, work, has, threat)
 
@@ -3581,7 +3589,7 @@ class Player:
                 self.lord_goes(tick, order, picture)
             else:
                 self.announce(tick, order, picture, back_on_guard)
-        self.hand_on(tick, orders, picture["positions"])
+        self.hand_on(tick, self.off_the_moat(orders, picture), picture["positions"])
         self.press_on(tick)
 
     def press_on(self, tick):
@@ -4188,10 +4196,10 @@ class Player:
         )
         one = sent == 1
         if why == "strike_house":
-            return "Takt %d: %d Meuchelmörder %s bei Platz %d ab: %s." % (
+            return "Takt %d: %d Meuchelmörder %s bei Platz %d abzureißen: %s." % (
                 tick,
                 sent,
-                "reißt" if one else "reißen",
+                "beginnt" if one else "beginnen",
                 enemy,
                 HOUSES[picture["houses"][order["building"]].kind],
             )
@@ -4216,6 +4224,49 @@ class Player:
         self.lord_line = reason
         health = round(100 * picture["lord_unit"]["health"] / army.FIGHT["health"][army.LORD])
         self.say(LORD_LINES[reason] % {"tick": tick, "place": place, "health": health})
+
+    def off_the_moat(self, orders, picture):
+        """The same orders, with nobody sent to a tile where her moat is marked, and one more for each who stands on such a tile and can
+        not dig it: one tile aside. The game lets nobody dig where one of them stands (army.FILLS_MOATS). An assassin who was told
+        to wait on the last tile of the moat around her granary stood there for 12,800 ticks, and it was never dug: four
+        slaves were sent to it again and again (match 20261230T142528Z, tick 1,093 to 13,909)."""
+        m = self.roads.map
+        rings = [part for part in (self.water and self.water.works.ring, self.mason.ring) if part]
+        marks = {c for part in rings for c in part.marked(m)} if m is not None else set()
+        if not marks:
+            return orders
+        cell = mason.ring.cell
+
+        def aside(tile):
+            for far in range(1, 1 + max(len(part.strip) for part in rings)):
+                free = [
+                    (tile[0] + x, tile[1] + y)
+                    for x in range(-far, far + 1)
+                    for y in range(-far, far + 1)
+                    if max(abs(x), abs(y)) == far
+                ]
+                free = [one for one in free if m.link[cell(one)] and cell(one) not in marks]
+                if free:
+                    return free[0]
+            return tile
+
+        told, found = set(), []
+        for order in orders:
+            told.update(order["units"])
+            to = army.AIM[order["verb"]]
+            if order["verb"] in ("move", "guard") and cell(tuple(order[to])) in marks:
+                order = {**order, to: aside(tuple(order[to]))}
+            found.append(order)
+        for nr in sorted(set(picture["idle"]) - told):
+            here, kind = picture["positions"].get(nr), picture["kinds"].get(nr)
+            if here is None or kind is None or kind in army.FILLS_MOATS or kind == army.LORD:
+                continue
+            if cell(tuple(here)) in marks:
+                order = self.council._order(
+                    picture, "dig", "move", aside(tuple(here)), "clears_moat", self.slot
+                )
+                found.append({**order, "units": [nr]})
+        return found
 
     def hand_on(self, tick, orders, positions):
         """The orders of her council to the game, all in one go (hands.order), and into the record with what became of each. An

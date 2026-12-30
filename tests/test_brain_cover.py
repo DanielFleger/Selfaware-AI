@@ -602,11 +602,23 @@ def test_a_tree_ends_when_its_goals_are_met_or_after_so_many_tiles():
     assert set(near.reached()) >= {(203, 200), MIDDLE}
 
 
-def test_out_of_sight_is_where_nobody_sees_her_men():
+def test_where_there_is_no_cover_they_wait_far_from_every_shooter():
     here = scene(land(), shooters=[MIDDLE])
     way = here.out((212, 200), 1)
-    assert way[0] == (212, 200) and here.hidden(way[-1]) and not here.hidden(way[-2])
+    assert way[0] == (212, 200) and here.hidden(way[-1])
+    off = [ways.apart(tile, MIDDLE) for tile in way]
+    assert off[-1] == cover.FAR_OFF and max(off[:-1]) < cover.FAR_OFF
     assert here.out((240, 200), 1) == [(240, 200)]
+
+
+def test_where_there_is_no_way_so_far_off_they_wait_out_of_sight():
+    rocks = {(233, y) for y in range(TOP, TOP + SIDE)}
+    rocks |= {(x, y) for x in range(200, 234) for y in (190, 210)} | {
+        (199, y) for y in range(190, 211)
+    }
+    here = scene(land(rocks=rocks), shooters=[MIDDLE])
+    way = here.out((212, 200), 1)
+    assert here.hidden(way[-1]) and not here.hidden(way[-2])
 
 
 def lit(houses, burning, flames=(), **more):

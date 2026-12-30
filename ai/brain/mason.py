@@ -133,6 +133,12 @@ def stood(tick):
     return statistics.median_low(left) if left else None
 
 
+def stands(tick):
+    """The same for those of them who fell in the end; 0 when none of them stood that long."""
+    left = [fell - tick for fell in FELL if tick < fell < math.inf]
+    return statistics.median_low(left) if left else 0.0
+
+
 def lasts(looked_at, enemies, tick):
     """The ticks until the last of these enemies has fallen, as her own strikes reckon it: one lord after the other, and as many
     storms at each as his chance to live through one asks for. Endless when she knows no way to one of them. `looked_at`: the best

@@ -59,6 +59,7 @@ Jedes Feld des Spielzustands bekommt genau eine Marke:
 
 - **erlaubt:**
   - eigene Daten, auch eigene innere Zähler (F8),
+  - der Punkt, an dem ein sichtbares Geschoss landet, aus seiner Flugbahn gerechnet (Daniel 30.12.2026); an wen der Schütze zielt, bleibt verboten,
   - alles, was auf dem Bildschirm sichtbar ist (Position, Art, Leben, Zustand und Animation fremder Einheiten (F9) und Gebäude, Gelände, sichtbare Geschosse),
   - die Waren in jedem Vorratslager, bei Verbündeten auch in Kornspeicher und Waffenkammer (F4),
   - Weg- und Begehbarkeits-Ebenen (F11),

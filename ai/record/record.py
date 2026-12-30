@@ -152,6 +152,8 @@ EVENTS = (
     "ring_begun",  # the ring around her castle (ai/brain/mason.py): she orders the first of it. "gate": its tile, the direction it
     # leads out, 1 when it has a bridge; "line" tiles of wall and "moat" tiles to dig. "worth": what it saves her, "gold": what of
     # that is left when it is paid, by her reckoning; "small": 1 for the ring around her keep alone
+    "ring_waits",  # she has a plan for a ring and does not begin it: "worth": the gold it would save her if it stood at once, "men":
+    # how many could dig it, "small": as above
     "ring_closed",  # nobody gets in any more: it holds an army up for "ticks", and "climbs" is 1 while assassins still get over it
     "ring_open",  # somebody gets in again
     "ring_impossible",  # there is no room for one, or no way for her people out of it
@@ -250,6 +252,7 @@ REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS,
     "raid_covers",
     "raid_pays",
     "digs_moat",
+    "clears_moat",
     "threat_at_home",
     "raid_at_home",
     "unseen_at_home",

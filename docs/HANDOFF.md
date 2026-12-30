@@ -23,29 +23,22 @@ her own economy grows. A lord who raises nobody any more can wait. No "only if" 
 
 Each in a git worktree and on a branch of its own, `wip/codex-<issue>`, cut from `main`. Do not merge into `main`; SAI reads and merges.
 
-### First of all: why the strike of the match 20261230T121929Z failed (C0, issue #420)
+### First of all: the same match again (issue #420)
 
-Codex leads from here and also hands reading and counting work to Pi. Nothing of C0 is built yet; main holds no half-done work.
-Measured in the record of that match (scripts wodurch.py, posten.py, sturm3.py in the evidence folder 2026-12-30_partie-probe):
+C0a to C0d are built (survival at each house, a table for Nizar, hunts kept apart, the storm decision measured), and on 30.12.2026 SAI added:
 
-- The enemy's mercenary post NEVER fell. One single assassin was sent at it (order at tick 2,287), struck one blow (300 to 230 health) and
-  died of arrows. Her line "reisst bei Platz 2 ab" only means that somebody begins.
-- No order at the post followed until tick 2,865. Then she sent 25 men at his lord (chance 0.58). He had 30 soldiers, and 46 when they
-  arrived, for the post went on recruiting. 24 of her 27 fell.
-- From tick 850 to 1,529 she gave that strike a chance of 1.0 and put her gold into it man by man.
+- **Moat** (#384): whoever cannot dig and stands on a marked tile goes one tile aside, and nobody is sent there (`ai/run.py`, `off_the_moat`). In the
+  match 20261230T142528Z a waiting assassin kept the last tile of the granary's moat undug from tick 1,093 to 13,909.
+- **Ring** (#384): an army with nobody who can fill in a moat first has to raise one, and he has to walk here (`army.spared_by_ring`).
+- **Storm**: at most three stand on a tile before it where there is room; who waits without cover does so 39 tiles from every shooter (`strike.ABREAST`,
+  `cover.FAR_OFF`).
+- **Gold**: a storm's worth is spread over the time lords really stood in recorded matches (`strike.first`, `mason.stands`), so her castle comes first
+  more often while many men are missing.
+- **Stepping aside** from a projectile in flight, inside the game (`ai/eye/eye.lua`, `sidestep`); off in a match over the network.
 
-Tasks, in this order, each with tests:
-
-- **C0a - `ai/brain/wave.py`, `played()`** (read in the code, not yet tried): whether a house falls is reckoned with the health of ALL men who wait
-  there, not of those who go to that house. So one man at the post seems to live. Reckon loss and survival for each house from its own men;
-  `_waves()` must then weigh a further man by the better chance, too, not only by the fire he saves. See also MEN and LEAST in `aims.py`.
-- **C0b - `ai/brain/aims.py`, `growth()`**: for a lord without a table (Nizar, a human) it only prolongs the growth she saw, so nothing at the start
-  and nothing after a pause. Add Nizar to `ai/catalog/garrisons.json` from recorded matches (never from the game's own files, FAIRNESS.md F5);
-  for a human start from the mean of the known lords (`garrison.at`).
-- **C0c - `ai/brain/strike.py`, `_think()`**: why did nobody go at the post between tick 2,407 and 2,865? Cause not known yet.
-- **C0d**: at tick 2,865 the wave stood at 82.0 and the storm at 35.4, and she stormed: the wave is multiplied by one minus the chance of the
-  storm. With a true chance this may settle itself; measure before changing it.
-- **Then the same match again**, after asking the owner. Look at: tick at which the post is GONE from the building list, men lost, ring, first inn.
+None of this has been seen in the game yet. **Next: the same match against Nizar, after asking the owner.** Look at: the tick at which his post is GONE,
+whether the moat closes, ring begun or `ring_waits`, the first inn, how far apart they arrive at the lord, `dodged` and `dodge_failed` in the view, losses.
+Open: `ai/brain/choice.py` (#416, benefit per gold across all recruits) is on the local branch `wip/2026-12-30-raid-und-wirtschaft`, nothing calls it yet.
 
 No rules of the form "only if": benefits are compared. More weight on recruiting buildings and the granary, two men where one is too few,
 no masses of assassins, and an economy that grows while the enemy cannot rebuild.
@@ -60,13 +53,13 @@ Pi only reads and counts. Every result is checked against the source by a script
 
 - **C1, issue #418 - done by SAI on 30.12.2026, nothing left for Codex.** `run.Player.his_assassins` counts, for every enemy alike, the
   assassins her soldiers have seen, less those she saw fall. The tables "assassins" and "assassins_at_once" are gone: no player sees that.
-- **C2, issue #416 - recruit by benefit.** A new module `ai/brain/choice.py` without any input or output: given the purposes with their worth and
+- **C2, issue #416 - recruit by benefit** (the module is built, wiring it into `army.py` is open). A new module `ai/brain/choice.py` without any input or output: given the purposes with their worth and
   the kinds she can recruit with price and strength (`ai/catalog/*.json`, `battle.py`), which man next brings most for his gold. All kinds
   for all purposes. Not wired into `army.py` yet. Done when: tests cover European and Arabian kinds, shooters, and "nobody is worth it".
-- **C3, issue #414 - siege engines.** The hands exist (`ai/hands`), the reckoning of the place exists. Missing: when an engine is worth its gold against a
+- **C3, issue #414 - siege engines** (the reckoning is built in `aims.py`, but nothing hands it places yet: `s["siege"]` is never set). The hands exist (`ai/hands`), the reckoning of the place exists. Missing: when an engine is worth its gold against a
   recruiting building behind walls. Reckon it as an `aims.Aim`, so that it stands beside houses and lord and the best rate wins. Done
   when: a test with a walled-in post chooses the engine and one with an open post chooses men.
-- **C4 - records of the trial.** `selfaware run partie_lernen` for the matches 20261230T113659Z and 20261230T114333Z. Do not add
+- **C4 - records of the trial** (done, with the two later matches of that day). `selfaware run partie_lernen` for the matches 20261230T113659Z and 20261230T114333Z. Do not add
   `data/research/matches/` as a whole: it is untracked on purpose until SAI has decided what goes into the public repo.
 
 ## Orders for Pi (already in its sandbox)

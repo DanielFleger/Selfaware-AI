@@ -16,7 +16,6 @@ Inhalt (alles gemessen, nichts geschaetzt):
   - letzter Tick und Truppen am Ende (wer gewonnen hat, steht in "anmerkung" - aus dem Protokoll noch nicht abgelesen)
 Aufruf: uv run python -m selfaware.learning.partie_lernen <konsole.txt> <lage.jsonl.gz> [gegner=Daniel] [anmerkung="..."]"""
 
-from selfaware import workspace as _workspace
 import gzip
 import json
 import os
@@ -25,6 +24,8 @@ import subprocess
 import sys
 import time
 from collections import Counter
+
+from selfaware import workspace as _workspace
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 D = os.path.join(_workspace.DATA)
@@ -94,9 +95,87 @@ def gold(konsole, lage, stamp):
     return {"zeilen": zeilen, "datei": "data/research/lernen/gold_%s.txt" % stamp, "fehler": r.stderr[-300:] if r.returncode else None}
 
 
+def match_lernen(path):
+    """selfaware run partie_lernen match_*.jsonl.gz (one file, its snapshot parts beside it).
+
+    Only numbers and the UTC stamp leave the record. The last snapshot can be
+    one tick later than the final event. Leaving a match does not imply victory.
+    """
+    from datetime import datetime
+    from pathlib import Path
+
+    from selfaware.telemetry.wertung import record_module
+
+    rec = record_module()
+    with gzip.open(path, "rt", encoding="utf-8") as stream:
+        lines = [json.loads(line) for line in stream]
+    if not lines or lines[0]["kind"] != "header" or lines[-1].get("name") not in (
+        "match_left", "game_closed"
+    ):
+        raise ValueError("Expected a finished match")
+    stamp = datetime.strptime(lines[0]["time_utc"], "%Y-%m-%dT%H:%M:%SZ").strftime("%Y%m%dT%H%M%SZ")
+    recruits, samples, next_tick = Counter(), [], 0
+    last = None
+
+    def troops(snapshot):
+        table = snapshot["units"]
+        owner, kind, health = map(table["columns"].index, ("owner", "type", "health"))
+        counts = {}
+        for row in table["rows"]:
+            if row[owner] > 0 and row[health] > 0 and row[kind] in KAMPF:
+                counts.setdefault(row[owner], Counter())[row[kind]] += 1
+        return {"t": snapshot["tick"], "je_spieler": counts}
+
+    for part, until in rec.standing(lines):
+        for line in part["lines"]:
+            if until is not None and line.get("tick", 0) > until:
+                continue
+            if line["kind"] == "outcome" and line["result"] == "recruited":
+                recruits[int(line["unit_type"])] += int(line["number"])
+        # Read strictly. The live reader tolerates a broken gzip tail while a writer is active.
+        with gzip.open(rec.snapshot_path(path, part["number"]), "rt", encoding="utf-8") as stream:
+            for line in stream:
+                snap = json.loads(line)
+                tick = snap["tick"]
+                if until is not None and tick > until:
+                    continue
+                last = snap
+                if tick >= next_tick:
+                    samples.append(troops(snap))
+                    next_tick = (tick // FENSTER + 1) * FENSTER
+    if not last or last["tick"] < lines[-1]["tick"]:
+        raise ValueError("Missing final snapshot")
+    if samples[-1]["t"] != last["tick"]:
+        samples.append(troops(last))
+    summary = {
+        "partie": stamp,
+        "lenker_spieler": int(rec.her_place(lines)),
+        "letzter_tick": last["tick"],
+        "anwerbungen": sum(recruits.values()),
+        "angeworben_je_typ": recruits,
+        "truppen_ende": samples[-1]["je_spieler"],
+    }
+    folder = Path(AUS)
+    folder.mkdir(parents=True, exist_ok=True)
+    report = folder / f"partie_{stamp}.json"
+    report.write_text(json.dumps(dict(summary, truppen=samples), indent=1) + "\n", encoding="utf-8")
+    # Keep the archived partien.jsonl covered by docs/relocations.json intact.
+    index = folder / "match_partien.jsonl"
+    entries = {}
+    if index.exists():
+        for line in index.read_text(encoding="utf-8").splitlines():
+            entry = json.loads(line)
+            entries[entry["partie"]] = entry
+    entries[stamp] = summary
+    index.write_text("".join(json.dumps(entries[key]) + "\n" for key in sorted(entries)), encoding="utf-8")
+    print(f"PARTIE {stamp} bis Tick {last['tick']}, {sum(recruits.values())} angeworben")
+
+
 def main():
     pos = [a for a in sys.argv[1:] if "=" not in a]
     arg = dict(a.split("=", 1) for a in sys.argv[1:] if "=" in a)
+    if len(pos) == 1 and os.path.basename(pos[0]).startswith("match_"):
+        return match_lernen(pos[0])
     if len(pos) < 2:
         raise SystemExit(__doc__)
     konsole, lage = pos[0], pos[1]

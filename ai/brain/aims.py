@@ -53,6 +53,7 @@ def _beside(name):
 
 
 assassin = _beside("assassin")
+emplacement = _beside("emplacement")
 garrison = _beside("garrison")
 raid = _beside("raid")
 sappers = _beside("sappers")
@@ -145,11 +146,32 @@ LEAST = 2  # source: the same (LEAST)
 SEEN_FOR = 2
 
 
+class Siege(typing.NamedTuple):
+    """A feasible shot plan from a free tent tile. The caller supplies total ticks
+    (approach, construction and fire through destruction), and any additional
+    gold for ammunition and protection. Tent updates alone are not game ticks.
+    """
+
+    kind: int
+    place: tuple
+    target: int
+    reach: int
+    cost: float
+    work: float
+
+    @classmethod
+    def from_site(cls, engines, kind, place, target, work, extra=0):
+        engine = engines.KINDS[kind]
+        if not engine.stones or work <= 0 or extra < 0:
+            raise ValueError("Expected a stone thrower, positive work and nonnegative costs")
+        return cls(kind, place, target, engine.reach, engines.price(kind) + extra, work)
+
+
 class Aim(typing.NamedTuple):
     """Something her men could do next."""
 
     enemy: int
-    what: str  # "lord" or "houses"
+    what: str  # "lord", "houses" or "siege"
     men: int  # with how many
     gold: float  # what it brings on average, less what it costs; his lord: what he is worth, for its share of the time it takes (over)
     work: float  # the ticks from setting off until it is done
@@ -158,6 +180,7 @@ class Aim(typing.NamedTuple):
     waits: float = 0.0  # the ticks until she has so many
     slaves: int = 0  # so many slaves go with them, who open his castle first (sappers.py)
     every: int = 0  # with so many of all her places at the same time (joint.py), 0 when these go by themselves
+    siege: Siege | None = None
 
     @property
     def rate(self):
@@ -706,7 +729,7 @@ class Aims:
         hand = {
             kind: number
             for kind, number in by_kind.items()
-            if kind in FIGHT["health"] and kind not in assassin.SHOOTERS
+            if kind in FIGHT["health"] and kind not in assassin.SHOOTERS and kind not in (ASSASSIN, LORD)
         }
         most = garrison.KINDS.get((s.get("rulers") or {}).get(enemy), SPEARMAN)
         kind = max(hand, key=lambda kind: (hand[kind], kind), default=most)
@@ -744,12 +767,16 @@ class Aims:
     def growth(self, s, enemy, then):
         """(how many more who fight hand to hand stand at his castle at the tick `then`, so many times the shooters who stand there
         now). The castle of a computer lord grows as those of the same lord did in earlier matches (garrison.py; `s["rulers"]` says who
-        he is). Of whom she knows nothing, a human player: in the next WATCHED ticks his gets half of what it got in the last,
+        he is). For an unknown opponent start from the mean of the recorded castles. With observed growth instead,
+        in the next WATCHED ticks his gets half of what it got in the last,
         then half of that, and so on. For all but the Snakes that rule stood in until 27.12.2026: in the first 2,000 ticks, when a
         Saladin goes from nobody to thirty, she asked for 20 men, then for 66 and then for 16 again, and in between she raised
         nobody (team probe 41, ticks 1,000 to 2,000)."""
         now, kinds = s["tick"], (s.get("defence_kinds") or {}).get(enemy, {})
-        fight = {kind: n for kind, n in kinds.items() if kind in FIGHT["health"] and kind != LORD}
+        fight = {
+            kind: n for kind, n in kinds.items()
+            if kind in FIGHT["health"] and kind not in (LORD, ASSASSIN)
+        }
         shoot = sum(n for kind, n in fight.items() if kind in assassin.SHOOTERS)
         here = sum(fight.values()) - shoot, shoot
         looks = self.looks.setdefault(enemy, [])
@@ -762,7 +789,10 @@ class Aims:
             more = [garrison.comes(lord, kind, now, then) for kind in (False, True)]
         else:
             comes = 1 - 0.5 ** (max(0, then - now) / WATCHED)
-            more = [max(0, has - had) * comes for has, had in zip(here, looks[0][1:], strict=True)]
+            more = [
+                (has - had) * comes if has > had else garrison.comes(lord, ranged, now, then)
+                for ranged, has, had in zip((False, True), here, looks[0][1:], strict=True)
+            ]
         return more[0], 1 + more[1] / max(1, shoot)
 
     @staticmethod
@@ -883,15 +913,29 @@ class Aims:
             return []
         scene, houses, gone = s["scene"](), s.get("houses") or {}, self.stopped(s, enemy)
         offers, part = {}, felt(s, enemy)
+        marches = []
+        compare = any(
+            shot.target in houses and houses[shot.target].owner == enemy
+            for shot in s.get("siege", ())
+        )
         for nr, house in houses.items():
             if house.owner != enemy or house.kind == raid.CAMP or house.burns:
                 continue
-            marks = [scene.marks(tile) for _, tile in sorted(scene.sides(house))[:MEN]]
+            tiles = sorted(scene.sides(house))[:MEN]
+            if compare:
+                # When comparing with artillery, include the climb to the actual buildings.
+                route = scene.march(start, [tile for _, tile in tiles], s["keeps"][enemy]) if tiles else None
+                if not route:
+                    continue
+                marches.append(len(route) - 1)
+            marks = [scene.marks(tile) for _, tile in tiles]
             sides = [([at] * SEEN_FOR, at) for at in marks]
             blows = assassin.blows_for(house)
             one = wave.Offer(house.felt(part).razed, blows, sides, same=part * house.same)
             offers[nr] = one.after(part * gone)
         walk, found = apart(start, s["keeps"][enemy]) * self.pace(s, start) * assassin.WINDING, []
+        if marches:
+            walk = min(marches) * self.pace(s, start)
         alone = course(offers, helpers, scene.fire)
         for men in counts:
             waits = wait(s, men - have)
@@ -933,6 +977,15 @@ class Aims:
                 costs += rent(aim.men, aim.work, aim.slaves, within)
             gold = aim.gold * to_have - costs
             found.append(aim._replace(gold=gold, lost=aim.lost * to_have))
+        # Engineers are paid in the offer, never counted as available assassins.
+        for shot in s.get("siege", ()):
+            house = (s.get("houses") or {}).get(shot.target)
+            if not house or house.owner != enemy or house.burns or house.kind not in raid.TRAINS:
+                continue
+            middle = tuple(x + house.side // 2 for x in house.corner)
+            if emplacement.covers(*middle, shot.reach, shot.place):
+                gold = house.razed * still * stands - shot.cost
+                found.append(Aim(enemy, "siege", 0, gold, shot.work, siege=shot))
         found = [aim for aim in found if aim.gold > 0]
         return found
 
@@ -962,6 +1015,9 @@ class Aims:
                 for other in (
                     aim for place, those in found.items() if place != enemy for aim in those
                 ):
+                    if one.siege or other.siege:
+                        # The same engineers and gold cannot be promised twice. Keep each quoted duration.
+                        continue
                     slaves = one.slaves + other.slaves - spades
                     waits = wait(s, one.men + other.men - have, slaves)
                     later = other._replace(waits=waits)

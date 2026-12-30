@@ -970,6 +970,27 @@ def box(west):
     return Ground((150, 140), (279, 269), walls)
 
 
+def test_siege_competes_with_the_march_to_the_same_post():
+    engines = load("../hands/engines")
+    post = house(7, 8, (245, 196))  # source: raid.TRAINS, mercenary post
+    kind = 40  # source: hands/engines.py, trebuchet
+    work = 1800  # source: synthetic duration for the comparison, not measured
+    shot = aims.Siege.from_site(engines, kind, (180, 200), post.number, work)
+    s = picture(houses=[post], siege=[shot], unreachable={900})
+    council = aims.Aims()
+    assert council.choose(s, 6).now.what == "houses"
+    s["scene"] = box(12).looks(s)
+    best = council.choose(s, 6).now
+    assert best.siege == shot and best.gold == post.razed - engines.price(kind)
+    assert best.rate == max(a.rate for a in council.looked_at)
+    for bad in (
+        shot._replace(place=(150, 140)),
+        shot._replace(cost=post.razed),
+        shot._replace(work=work * 10),
+    ):
+        assert council.choose(dict(s, siege=[bad]), 6).now.what == "houses"
+
+
 def test_they_gather_where_no_wall_ends_right_before_his_lord():
     s = picture()
     s["scene"] = box(3).looks(s)
@@ -1150,11 +1171,18 @@ def test_the_castle_of_a_lord_she_knows_grows_as_those_of_her_matches_did():
     assert reckoning.growth(dict(s, tick=6000), HIS, 6000) == (0, 1), "she is there already"
 
 
+def test_recorded_castle_grows_during_the_approach_even_after_a_pause():
+    s = picture(foes=guard(24, ARCHER), tick=2865, rulers={HIS: 13})
+    assert aims.Aims().growth(s, HIS, 3750) == (12, 28 / 24)
+    assert garrison.at(13, False, 750) == 0  # no hidden assassins in the forecast
+
+
 def test_any_other_castle_gets_half_of_what_it_got_in_the_last_two_months_and_then_half_of_that():
     foes = guard(4, SWORDSMAN, first=600) | guard(9, ARCHER, first=700)
     s, reckoning = picture(foes=foes, tick=2000, rulers={}), aims.Aims()
-    # nothing is known of it at the first look
-    assert reckoning.growth(s, HIS, 6000) == (0, 1)
+    expected = garrison.comes(None, False, 2000, 6000), 1 + garrison.comes(None, True, 2000, 6000) / 9
+    assert reckoning.growth(s, HIS, 6000) == expected
+    assert expected[0] > 0 and expected[1] > 1
     # four more who fight and three more who shoot, at once or in all of that time
     grown = dict(s, defence_kinds={HIS: {SWORDSMAN: 8, ARCHER: 12}})
     for tick in (2100, 2000 + aims.WATCHED):
@@ -1165,10 +1193,11 @@ def test_any_other_castle_gets_half_of_what_it_got_in_the_last_two_months_and_th
     assert len(reckoning.looks[HIS]) == 3, "one look a tick, however often she asks"
     # what came longer ago than that says nothing any more
     later = dict(grown, tick=2101 + 2 * aims.WATCHED)
-    assert reckoning.growth(later, HIS, 9000) == (0, 1)
+    fallback = garrison.comes(None, False, later["tick"], 9000)
+    assert reckoning.growth(later, HIS, 9000) == (fallback, 1)
     # and whom she has killed there does not count the other way
     fewer = dict(later, tick=later["tick"] + 100, defence_kinds={HIS: {ARCHER: 9}})
-    assert reckoning.growth(fewer, HIS, 9000) == (0, 1)
+    assert reckoning.growth(fewer, HIS, 9000) == (garrison.comes(None, False, fewer["tick"], 9000), 1)
 
 
 def test_what_has_come_to_a_castle_since_she_looked_there_last_counts_however_long_ago_that_was():

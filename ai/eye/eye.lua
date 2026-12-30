@@ -3,7 +3,8 @@
 Runs inside the game as part of the villagestudio bridge: logik.lua calls tick() every game tick, and every game tick this file
 (Daniel 21.12.2026: "Jeden takt") writes ucp/villagestudio/eye.json with what a player of the game state can be read: per player gold, goods, popularity with its
 parts, population, housing, peasant clock, taxes, rations, fear factor, army; and every unit and building counted by owner and
-type. It reads memory - with one exception, the seats SamurAI holds or held (keep_seats below, Daniel 24.12.2026: "ja im auge").
+type. It reads memory - with two exceptions: the seats SamurAI holds or held (keep_seats below, Daniel 24.12.2026: "ja im auge"),
+and the step aside of her men before an arrow (sidestep below, 30.12.2026).
 
 Each view also carries the mark of the match (seed): the game's random start value, which the lobby's start button sets
 from the clock (game code 00442640) and which a saved game keeps. Measured 24.12.2026 in two matches and four saves: the
@@ -51,7 +52,31 @@ local P = {
 }
 local GOODS = 1232  -- # source: types.json PlayerData currentResources int[25] at +1232 (logik.lua SD_WAREN 0x4D0)
 
+-- What flies and who may step aside from it (sidestep)
+local ENTITY_COUNT = 0x02350304 -- # source: symbols.json DAT_EntityState 0x02350300, maxEntityCount after totalEntityCount
+local ENTITIES    = 0x02350314  -- # source: DAT_EntityState + 20, entityArray; the first record is never used (getting one begins at 1)
+local ENTITY_SIZE = 232         -- # source: types.json Entity length 232
+local MOST_FLYING = 2999        -- # source: entityArray has 3000 records, the first one unused
+local ROWS        = 0x02337300  -- # source: the game's table of rows 0x023372F8 (ai/hands/install.py), 12 bytes each, addXgetTile at +8
+local LOGIC       = 0x01BF8368  -- # source: symbols.json SEC_LogicalTileMap1, int per tile
+local LINKS       = 0x01E1E4F8  -- # source: DAT_TileMapState 0x01A93208 + 0x38B2F0 PathLinkageLayer, a bit for each of the eight steps from a tile
+local SHUT        = 0x40000530  -- # source: Logic1.hpp border 16 and 32, wall or gatehouse 256, building 1024, moat 0x40000000
+local SET_GOAL    = 0x0053D3D0  -- # source: setDestinationForUnit, logik.lua ADR_SETDEST: (UNITS_STATE, unit, x, y, 0)
+local NO_CLIMBING = 0x012BB94C  -- # source: DAT_PathFindingState 0x012BB8C8 + 0x84 climbIsIllegal, for the next call of SET_GOAL only
+local GAME_MODE   = 0x0191DD80  -- # source: symbols.json DAT_CurrentGameMode; GameMode.hpp
+local ALONE       = { [0] = true, [99] = true }  -- source: GameMode.hpp - every mode but a match over the network
+-- arrows, bolts, stones and what slingers and fire throwers throw. source: EntityType.hpp
+local FLIES = { [1] = true, [2] = true, [3] = true, [4] = true, [7] = true, [20] = true, [24] = true, [25] = true, [33] = true, [34] = true,
+  [35] = true, [36] = true, [37] = true }
+-- who steps aside, and for whom it is true he shoots himself: he goes on shooting where he stands and steps aside on the way. source: UnitType.hpp
+local STEPS_ASIDE = { [22] = true, [23] = true, [24] = false, [25] = false, [26] = false, [27] = false, [28] = false, [37] = false,
+  [70] = true, [71] = false, [72] = true, [73] = false, [74] = true, [75] = false, [76] = true }
+local STEPS = { { 0, -1 }, { 1, -1 }, { 1, 0 }, { 1, 1 }, { 0, 1 }, { -1, 1 }, { -1, 0 }, { -1, -1 } }  -- source: ai/brain/ways.py STEPS, the bits of LINKS
+
 local lastTick, lastView = -1, -1
+local hers = {}  -- the places a running starter's order names (keep_seats)
+local dodge_failed = 0  -- how often sidestep broke off with an error; every view shows it
+local dodged = 0  -- how often one of her men has stepped aside (sidestep) since the game started; every view shows it
 local kept = 0  -- how often the eye has put a human entry back since the game started; every view shows it
 -- what the eye costs the game, by os.clock in the game itself: all of a view, and of that the reading alone
 local cost = { n = 0, last = 0, max = 0, sum = 0, read = 0 }
@@ -128,8 +153,8 @@ local function snapshot(tick)
   if units < 0 or units > 2500 then units = 0 end
   local buildings = int(BUILDING_COUNT)
   if buildings < 0 or buildings > 2000 then buildings = 0 end
-  return ('"tick":%d,"view":%d,"map":"%s","seed":%d,"max_units":%d,"building_slots":%d,"seats_kept":%d,'
-    .. '"players":[%s],"units":%s,"buildings":%s'):format(tick, int(VIEW), map_name(), int(SEED), units, buildings, kept,
+  return ('"tick":%d,"view":%d,"map":"%s","seed":%d,"max_units":%d,"building_slots":%d,"seats_kept":%d,"dodged":%d,"dodge_failed":%d,'
+    .. '"players":[%s],"units":%s,"buildings":%s'):format(tick, int(VIEW), map_name(), int(SEED), units, buildings, kept, dodged, dodge_failed,
       table.concat(players, ","),
       -- logicalState at +0x8C, 0 = free slot; unitType after it, owner at +0x96
       counted(UNITS, UNIT_SIZE, units, 0x8C, "<I2I2xxxxxxI2", 12),
@@ -197,9 +222,10 @@ local function keep_seats()
       break
     end
   end
+  hers = {}
   if not look then return end
   local text = order() or ""
-  local named_by_her = {}  -- the computer places a running starter's order names
+  local named_by_her = hers  -- the computer places a running starter's order names
   for place, kind in text:gmatch("([%*%d]+):([%*%d]+)") do
     local named, wanted = tonumber(place), tonumber(kind)
     local first, last = named, named
@@ -227,6 +253,155 @@ local function keep_seats()
     if ai and not named_by_her[sp] and int(kind) == 0 and (entry == -1 or entry == 1) then
       core.writeInteger(kind, ai + 1)
       if entry == 1 then core.writeInteger(FULL_ID + sp * 4, -1) end
+    end
+  end
+end
+
+-- Her men step aside from what flies at them (30.12.2026, Daniel's wish). From the moment an arrow has left its shooter everybody who watches sees where
+-- it comes down. Until then they turned at every other tile, whether anybody shot or not, and never while they stood.
+-- Reckoned with the flight as checked against 1,284 arrows (shc-lexicon, streuung_20261104/flug_modell.py): an arrow needs 24
+-- ticks for 16 tiles and 36 for 24; a man needs 8 to 16 ticks for a tile. Her brain hears of an arrow too late, so it is done here.
+-- Only what a player sees too is asked: where it flies, not at whom its shooter aims.
+-- A man goes one tile out of the line of flight and then on to where he was going. The game reads a new goal between two
+-- steps only; one it gets before the fourth of the eight parts of a step is reckoned from the tile he has left, and he walks beside his way
+-- (READ, processUnitMove, teleportUnitToUnitXAndY). So he hears it late in the step he is in, and loses nothing by it.
+-- Not in a match over the network: what is told here only this computer hears, and the two games would drift apart.
+-- Who has an order to attack, dig or climb goes on with it, and so does whoever stands on a wall.
+local flying = {}    -- the number of a projectile in the game's list -> the number it was born with
+local aside = {}     -- her unit -> what it steps aside from, and where it goes on to
+local set_goal = nil
+
+local function tile_number(x, y) return int(ROWS + y * 12) + x end
+
+local function man(nr)
+  local at = UNITS + nr * UNIT_SIZE
+  local m = {}
+  m.state, m.kind, m.owner, m.uid = unpack("<I2I2xxxxxxI2I4", core.readString(at + 0x8C, 16))
+  if m.state == 0 or m.state == 12 then return nil end
+  m.x, m.y, m.tile = unpack("<i2i2xxxxxxxxxxxxi4", core.readString(at + 0xC4, 20))
+  m.to_x, m.to_y, m.walks, m.step = unpack("<i2i2xxxxxxi2i2", core.readString(at + 0xEC, 14))
+  m.climbs, m.dying = unpack("<i2xxxxxxxxxxi2", core.readString(at + 0x294, 14))
+  m.faces = unpack("<i2", core.readString(at + 0x2B4, 2))
+  m.hidden = unpack("<i2", core.readString(at + 0x358, 2))
+  m.told = unpack("<i2", core.readString(at + 0x39C, 2))
+  if m.climbs ~= 0 or m.dying ~= 0 or m.hidden ~= 0 or m.told ~= 0 then return nil end
+  -- 2 he walks, 0 he stands; 5 somebody has stopped him on his way and he fights: until that is over the goal in his record is the
+  -- one he will walk on to, and nobody may put another in its place (READ, saveUnitStateBeforeInterruption, resumeMovementAfterInterruption)
+  m.fights = m.walks == 5
+  if m.walks ~= 0 and m.walks ~= 2 and not m.fights then return nil end
+  m.walks = m.walks == 2
+  return m
+end
+
+-- how far a tile lies from the line on which this flies, in tiles
+local function off_line(shot, x, y)
+  local dx, dy = shot.tx - shot.x, shot.ty - shot.y
+  local long = math.sqrt(dx * dx + dy * dy)
+  if long == 0 then return math.max(math.abs(x - shot.tx), math.abs(y - shot.ty)) end
+  return math.abs(dx * (y - shot.y) - dy * (x - shot.x)) / long
+end
+
+local function apart(x, y, shot) return math.max(math.abs(x - shot.tx), math.abs(y - shot.ty)) end
+
+-- whether this comes down where he is, or where he will be when he walks on: shooters aim ahead of him
+local function meets(shot, m)
+  if not m.walks then return apart(m.x, m.y, shot) <= 1 and off_line(shot, m.x, m.y) < 0.75 end
+  local step = STEPS[m.faces + 1]
+  if not step then return false end
+  for n = 0, 6 do
+    if apart(m.x + n * step[1], m.y + n * step[2], shot) <= 1 then return true end
+  end
+  return false
+end
+
+-- the tile beside him that lies out of the line of flight, of these the one nearest to where he goes; nil where there is none
+local function beside(m, shot)
+  local here = tile_number(m.x, m.y)
+  if here ~= m.tile or int(LOGIC + here * 4) & SHUT ~= 0 then return nil end
+  local links, best, least = core.readString(LINKS + here, 1):byte() or 0, nil, nil
+  for d, step in ipairs(STEPS) do
+    if links >> (d - 1) & 1 == 1 then
+      local x, y = m.x + step[1], m.y + step[2]
+      local off = off_line(shot, x, y)
+      if off >= 0.9 and int(LOGIC + tile_number(x, y) * 4) & SHUT == 0 then
+        local far = m.walks and math.max(math.abs(m.to_x - x), math.abs(m.to_y - y)) or 0
+        if best == nil or far - off / 10 < least then best, least = { x, y }, far - off / 10 end
+      end
+    end
+  end
+  return best
+end
+
+local function go(nr, x, y)
+  set_goal = set_goal or core.exposeCode(SET_GOAL, 5, 1)
+  local taken = set_goal(UNITS_STATE, nr, x, y, 0)
+  core.writeInteger(NO_CLIMBING, 0)  -- the game does so itself on every way out of it that was read
+  return taken
+end
+
+local function sidestep()
+  if int(VIEW) ~= MATCH or not ALONE[int(GAME_MODE)] or next(hers) == nil then
+    flying, aside = {}, {}
+    return
+  end
+  local many = math.max(0, math.min(int(ENTITY_COUNT), MOST_FLYING))
+  local list = many > 0 and core.readString(ENTITIES + ENTITY_SIZE, many * ENTITY_SIZE) or ""
+  local teams, new, now = nil, {}, {}
+  for i = 1, many do
+    local at = (i - 1) * ENTITY_SIZE + 1
+    local state, kind = unpack("<I2I2", list, at + 0x28)
+    if state ~= 0 and state ~= 3 and FLIES[kind] then
+      local owner, uid = unpack("<I2xxI4", list, at + 0x2C)
+      now[i] = uid
+      if flying[i] ~= uid then
+        teams = teams or places(TEAMS)
+        local x, y, tx, ty = unpack("<i2i2xxi2i2", list, at + 0x38)
+        new[#new + 1] = { nr = i, uid = uid, team = teams[owner + 1], x = x / 8 - 0.5, y = y / 8 - 0.5, tx = tx // 8, ty = ty // 8 }
+      end
+    end
+  end
+  flying = now
+  if #new > 0 then
+    local units = int(UNITS_STATE)
+    if units < 0 or units > 2500 then units = 0 end
+    for nr = 1, units do
+      local kind, owner = unpack("<I2xxxxxxI2", core.readString(UNITS + nr * UNIT_SIZE + 0x8E, 10))
+      if hers[owner] and STEPS_ASIDE[kind] ~= nil and not aside[nr] then
+        local m = man(nr)
+        if m and not m.fights and (m.walks or not STEPS_ASIDE[kind]) then
+          for _, shot in ipairs(new) do
+            if shot.team ~= teams[owner + 1] and meets(shot, m) then
+              aside[nr] = { uid = m.uid, shot = shot }
+              break
+            end
+          end
+        end
+      end
+    end
+  end
+  for nr, his in pairs(aside) do
+    local m = man(nr)
+    local settled = m and not m.fights and (not m.walks or (m.step >= 4 and m.tile == tile_number(m.x, m.y)))
+    if not m or m.uid ~= his.uid then
+      aside[nr] = nil
+    elseif not his.to then
+      if flying[his.shot.nr] ~= his.shot.uid then
+        aside[nr] = nil  -- it has come down
+      elseif settled then
+        his.to = beside(m, his.shot)
+        if his.to then
+          his.on = m.walks and { m.to_x, m.to_y } or nil
+          core.writeInteger(NO_CLIMBING, 1)
+          go(nr, his.to[1], his.to[2])
+          dodged = dodged + 1
+        end
+        if not his.on then aside[nr] = nil end
+      end
+    elseif m.walks and (m.to_x ~= his.to[1] or m.to_y ~= his.to[2]) then
+      aside[nr] = nil  -- he has heard another order
+    elseif settled and (not m.walks or (m.x == his.to[1] and m.y == his.to[2])) then
+      go(nr, his.on[1], his.on[2])
+      aside[nr] = nil
     end
   end
 end
@@ -259,9 +434,15 @@ local function write(text)
   return true
 end
 
+local lastStep = -1
+
 function M.tick()
   pcall(keep_seats)  -- first, and at every call: also while tick and screen stand
   local t, v = int(TICK), int(VIEW)
+  if t ~= lastStep then
+    lastStep = t
+    if not pcall(sidestep) then dodge_failed = dodge_failed + 1 end
+  end
   -- every game tick, and whenever the screen changes while the tick stands: after a saved game was loaded, the one view
   -- of that tick still said "main menu" and no other followed while the game was held (measured 23.12.2026, shc pruefe)
   if t == lastTick and v == lastView then return end

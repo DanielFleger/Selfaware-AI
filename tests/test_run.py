@@ -5310,8 +5310,8 @@ def test_when_all_of_a_wave_are_there_they_tear_down_and_each_house_is_said_once
         (2100, 46, 1),
         (2100, 47, 1),
     ]
-    assert sorted(text for text in said if "ab: " in text) == [
-        "Takt 2100: 1 Meuchelmörder reißt bei Platz 1 ab: %s." % name
+    assert sorted(text for text in said if "abzureißen: " in text) == [
+        "Takt 2100: 1 Meuchelmörder beginnt bei Platz 1 abzureißen: %s." % name
         for name in ("Hütte", "Kornspeicher", "Markt")
     ]
 

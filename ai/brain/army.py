@@ -193,6 +193,7 @@ REASONS = (
     "raid_covers",  # each of them on the way to a house of his own, where his shooters hit him least
     "raid_pays",  # at the house: lighting it costs him more than the slaves who fall for it are worth
     "digs_moat",  # her slaves at the moat of her ring (mason.py), while no raid waits for them
+    "clears_moat",  # whoever keeps a marked tile of it from being dug by standing on it: one tile aside (run.py, off_the_moat)
     "threat_at_home",  # an enemy fighter stands at her keep
     "raid_at_home",  # fighters of an enemy are at her buildings away from her keep
     "unseen_at_home",  # somebody whom nobody sees tears her buildings down: assassins (_hunt)
@@ -490,10 +491,18 @@ def armies(s):
     return found
 
 
+# Who can fill in a moat: archers, spearmen, pikemen, macemen, engineers and slaves. source: READ 30.12.2026 in the game's code, the
+# order to fill a moat (UIT_FILL_MOAT) is known to Update... of these six kinds only. And only they do not keep a marked tile from being
+# dug by standing on it (READ, findNearestFriendlyMoatTileForDigging 0x005111D0, SomeUnitStatMatrix4).
+FILLS_MOATS = frozenset({22, 24, 25, 26, 30, 71})  # source: UnitType.hpp, the numbers of these six
+
+
 def spared_by_ring(s, wall, moat):
     """The gold a closed ring around her lord keeps an army from: all she has (`s["stake"]`), as often as that army brings her lord
     down without the ring and not with it. `wall` and `moat`: for how many ticks they hold up who has to walk in (mason.HOLDS).
-    What is held up gives her time: her income (`s["means"]`) pays for more swordsmen meanwhile. Who shoots over it is there at
+    What is held up gives her time: her income (`s["means"]`) pays for more swordsmen meanwhile. An army with nobody in it who
+    can fill in a moat (FILLS_MOATS) has to wait until its lord has raised one and that one has walked here from his keep. Who shoots
+    over it is there at
     once - shooters, engines that throw -, and with a siege engine among them the wall counts for nothing: how long it stands
     against one nobody has measured. How large a part of an army comes she does not know: any is as likely as the other
     (guard.at_risk does the same with assassins), so what counts is for how many of the men it takes she has nobody.
@@ -505,13 +514,17 @@ def spared_by_ring(s, wall, moat):
         takes = battle.needed(his, ARAB_SWORDSMAN, FIGHT, beside=s.get("home_kinds"))
         return takes, max(0, takes - have - int(max(0, gold) / PRICE[ARAB_SWORDSMAN]))
 
-    for _place, his, have in armies(s):
+    for place, his, have in armies(s):
         takes, open_now = nobody_for(his, have, 0)
         if not open_now:
             continue
         engines = {kind for kind in his if kind in situation.ENGINES}
         far = {k: n for k, n in his.items() if k in FIGHT["reach"] or situation.ENGINES.get(k)}
-        held = nobody_for(his, have, moat if engines else wall + moat)[1]
+        holds = moat if engines else wall + moat
+        if moat and not FILLS_MOATS & set(his) and place in s["keeps"]:
+            # first he has to raise somebody who can: from his keep to hers that one has to walk
+            holds += distance(s["keeps"][place], s["home"]) * raid.SLAVE_PACE
+        held = nobody_for(his, have, holds)[1]
         worst = max(worst, (open_now - max(held, nobody_for(far, have, 0)[1])) / takes)
     return s.get("stake", 0) * worst
 

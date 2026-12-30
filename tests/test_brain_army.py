@@ -860,7 +860,8 @@ def behind_slaves():
 
 def test_every_order_tells_its_reason_and_the_numbers_it_rests_on():
     told = [order["because"] for order in every_kind_of_order()]
-    assert {because.pop("reason") for because in told} == set(army.REASONS)
+    # one of them her starter gives (run.py, off_the_moat)
+    assert {because.pop("reason") for because in told} == set(army.REASONS) - {"clears_moat"}
     assert all(type(number) is int for because in told for number in because.values())
 
 
@@ -2187,7 +2188,7 @@ def besieged(his, gold=0, income=0.0, **more):
 
 
 def test_a_ring_spares_her_lord_the_army_she_has_no_men_against_as_far_as_it_gives_her_time():
-    price, his = army.PRICE[SWORDSMAN], {SWORDSMAN: 30}
+    price, his = army.PRICE[SWORDSMAN], {SPEARMAN: 60}
     takes = army.battle.needed(his, SWORDSMAN, army.FIGHT, beside={ARCHER: army.GUARD_SIZE})
     assert takes > 6
     assert army.spared_by_ring(besieged(his), 100, 10) == 0, "without income time is worth nothing"
@@ -2199,6 +2200,23 @@ def test_a_ring_spares_her_lord_the_army_she_has_no_men_against_as_far_as_it_giv
     assert army.spared_by_ring(besieged({}), 100, 10) == 0
     with_men = dict(some, coming={SWORDSMAN: takes})
     assert army.spared_by_ring(with_men, 20, 10) == 0
+
+
+def test_an_army_with_nobody_who_fills_in_a_moat_waits_for_one_from_his_castle():
+    """source: the order UIT_FILL_MOAT in the game's code - swordsmen, crossbowmen and all mercenaries but the slaves do not know it"""
+    none, one = {SWORDSMAN: 30}, {SWORDSMAN: 30, SLAVE: 1}
+    s = besieged(none, income=0.1)
+    his, walk = s["keeps"][NEAREST], 0
+    walk = army.distance(his, s["home"]) * army.raid.SLAVE_PACE
+    assert walk > 0
+    takes = army.battle.needed(none, SWORDSMAN, army.FIGHT, beside={ARCHER: army.GUARD_SIZE})
+    # his way here gives her time as if the wall held so much longer
+    pays = army.PRICE[SWORDSMAN] / walk * 1.01  # one swordsman more in that time
+    s = besieged(none, income=pays)
+    assert army.spared_by_ring(s, 0, 1) == pytest.approx(1000 / takes)
+    assert army.spared_by_ring(s, 1, 0) == 0, "a wall alone they tear down"
+    assert army.spared_by_ring(besieged(one, income=pays), 0, 1) == 0
+    assert army.spared_by_ring(besieged(none), 0, 1) == 0, "without income time is worth nothing"
 
 
 def test_a_ring_holds_up_no_archer_and_its_wall_no_army_with_a_siege_engine():
@@ -3370,6 +3388,9 @@ def test_her_assassins_wait_out_of_sight_while_her_shooters_shoot_theirs_down(mo
 
     # by themselves they hunt the three; whom her shooters see to they leave to these
     three = range(961, 964)
+    # With the health of only the men at this house the original offer no longer pays.
+    assert does({}, three) == "wait"
+    monkeypatch.setitem(army.raid.WORTH, 19, 300)  # source: synthetic profitable granary for the escort comparison
     assert does({}) == "hunt" and does({}, three) == "wave"
     assert does({NEAREST: (10.0, 1000.0)}, three) == "covered"
     assert does({4: (10.0, 1000.0)}, three) == "wave"  # that is at another castle

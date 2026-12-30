@@ -119,6 +119,9 @@ MORE = 1.2  # source: own choice SAI 26.12.2026, not measured - Daniel's to deci
 # next may cost so many times what the planned one costs
 ROUND_IT = 10  # source: own choice SAI 26.12.2026 - when the first side of the last house is met, a tree goes on for so many
 # tiles: another side of it may be the one that is covered
+FAR_OFF = 39  # source: measured 30.12.2026 in the 14 latest matches (belege/2026-12-30_partie-verbuendet, warten_ferne.txt)
+# An assassin who stood 27 to 38 tiles from the nearest shooter lost 0.20 to 0.76 health in a tick, at 39 to 47 tiles 0.00 to 0.02: his
+# soldiers walk about, and one of them comes near enough to see him. Whoever finds no cover waits so far from every shooter.
 # So near to the corner of a gate of his her men find it shut. It shuts for an enemy nearer than 25 tiles to that corner, at most 110
 # ticks after he has come so near, and in these they walk 7 tiles. source: the game's code, 0x004224F0 (every 50 ticks) and
 # 0x00532BA0 (whom it looks at, every 40 or 60); seen 27.12.2026 (belege/2026-12-26_burgring/ergebnisse/r8_im_spiel_6.txt)
@@ -802,22 +805,28 @@ class Scene:
         end = next((n for n, tile in enumerate(rest) if tile in beside), len(rest) - 1)
         return tiles[:at] + rest[: end + 1]
 
-    def out(self, start, price):
+    def out(self, start, price, waits=True):
         """The way out of their sight on which her men lose least, as tiles; only the start when they are out of it. Where hardly farther
-        off (ROUND_IT) house, wall or hill stand between them and every shooter, it leads there (covered)."""
+        off (ROUND_IT) house, wall or hill stand between them and every shooter, it leads there (covered), else until every shooter
+        is FAR_OFF. Until 30.12.2026 it ended on the first tile out of sight: five men stood 28 tiles from his crossbowmen, one of
+        these came nearer, and they went back two or three tiles at a time under fire (match 20261230T142528Z, tick 3,867).
+        `waits`: whether somebody is to wait there; else it ends out of sight, for what it costs to get away."""
         start = self.map.footing(tuple(start), start, ASSASSIN)
         first, link, harm, gates = ways.cell(start), self.map.link, self._harm, self.gates
         costs, before, line = {first: 0.0}, {first: None}, [(0.0, first)]
-        unseen, most = None, math.inf
+        unseen, far, near, most = None, None, math.inf, math.inf
         while line:
             cost, cell = heappop(line)
-            if cost > most:
+            if cost > most or (far is not None and cost > near):
                 break
             if not self.level[cell]:
-                if not self.who[cell]:
+                if not self.who[cell] and cost <= near:
                     return way_to(cell, before)
                 if unseen is None:
-                    unseen, most = cell, cost + ROUND_IT * PACE * price
+                    unseen, near = cell, cost + ROUND_IT * PACE * price
+                    most = cost + FAR_OFF * PACE * price if waits else near
+                if waits and far is None and self._far_off(cell):
+                    far = cell
             for off in STEPS[link[cell]]:
                 there = cell + off
                 if there in gates:
@@ -826,7 +835,13 @@ class Scene:
                 if new < costs.get(there, math.inf):
                     costs[there], before[there] = new, cell
                     heappush(line, (new, there))
-        return [start] if unseen is None else way_to(unseen, before)
+        end = unseen if far is None else far
+        return [start] if end is None else way_to(end, before)
+
+    def _far_off(self, cell):
+        """Whether no shooter is nearer than FAR_OFF tiles."""
+        x, y = cell % WIDE, cell // WIDE
+        return all(max(abs(at % WIDE - x), abs(at // WIDE - y)) >= FAR_OFF for _, at, _ in self.shooters)
 
     def seen_by_all(self):
         """The same danger for somebody who is no assassin: him everybody sees who has a free line to him."""
