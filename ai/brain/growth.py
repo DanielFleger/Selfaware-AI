@@ -147,7 +147,10 @@ def staff(view, slot, types):
     }
     # every kind of unit that works at one of her workplaces: an iron mine has two kinds (works.py, "helper")
     kinds = {
-        work[key] for work in works.WORKS.values() for key in ("worker", "helper") if key in work
+        work[key]
+        for work in works.ALL_WORKS.values()
+        for key in ("worker", "helper")
+        if key in work
     } | {work["worker"] for work in works.SERVICES.values()}
     return have, {kind: units.get("%d:%d" % (slot, kind), 0) for kind in kinds}
 
@@ -479,12 +482,12 @@ def opening_plan(
         spent = lots * _LOT * unit_p
         return cur_gold >= spent, spent, lots * _LOT
 
-    def liquidate_for_gold(gold_needed):
-        """Sell surplus stone (keeping 15 for chapel/barracks) at Market on 0k starts if needed."""
+    def liquidate_for_gold(gold_needed, min_stone_keep=15):
+        """Sell surplus stone (and iron if needed) at Market on low-gold starts."""
         nonlocal gold
         if gold >= gold_needed or not have.get(MARKET):
             return
-        for ware, min_keep in ((_SCHEMA.RT_STONE, 15), (_SCHEMA.RT_IRON, 0)):
+        for ware, min_keep in ((_SCHEMA.RT_STONE, min_stone_keep), (_SCHEMA.RT_IRON, 0)):
             sell_p = active.sell_unit_price(ware)
             if sell_p <= 0:
                 continue
@@ -495,6 +498,19 @@ def opening_plan(
                 gold += _LOT * sell_p
                 lots -= 1
 
+    def liquidatable_gold(min_stone_keep=15):
+        """Extra gold realizable immediately by selling surplus stone/iron at Market."""
+        if not have.get(MARKET):
+            return 0.0
+        extra = 0.0
+        for ware, min_keep in ((_SCHEMA.RT_STONE, min_stone_keep), (_SCHEMA.RT_IRON, 0)):
+            sell_p = active.sell_unit_price(ware)
+            if sell_p <= 0:
+                continue
+            avail = max(0, stock.get(ware, 0) - min_keep)
+            extra += (avail // _LOT) * _LOT * sell_p
+        return extra
+
     def try_place(code, purpose, score=0.0, allow_buy=True, reserve_wood_for_hut=True):
         """Attempt to fund and append `code` to `steps`; guarantees zero wood deadlocks."""
         nonlocal gold
@@ -503,13 +519,41 @@ def opening_plan(
         if reserve_wood_for_hut and code != HUT and have.get(HUT, 0) == 0 and w > 0:
             rem_wood = stock.get(_SCHEMA.RT_WOOD, 0) - w
             wood_buy_lot = active.buy_unit_price(_SCHEMA.RT_WOOD) * _LOT
-            can_buy_wood = bool(have.get(MARKET)) and wood_buy_lot > 0 and gold >= g + wood_buy_lot
+            can_buy_wood = (
+                bool(have.get(MARKET))
+                and wood_buy_lot > 0
+                and (gold + liquidatable_gold(min_stone_keep=0)) >= g + wood_buy_lot
+            )
             if rem_wood < hut_wood and not can_buy_wood:
                 return False
 
-        # On 0k starts, liquidate surplus stone at market if building needs cash gold
-        if g > gold and have.get(MARKET):
-            liquidate_for_gold(g)
+        # Compute total cash required: direct gold cost + market purchases for missing materials
+        buy_needed = 0.0
+        for ware, req in (
+            (_SCHEMA.RT_WOOD, w),
+            (_SCHEMA.RT_STONE, st),
+            (_SCHEMA.RT_IRON, ir),
+            (_SCHEMA.RT_PITCH, pi),
+        ):
+            short = req - stock.get(ware, 0)
+            if short > 0:
+                if not allow_buy or not have.get(MARKET):
+                    return False
+                unit_p = active.buy_unit_price(ware)
+                if unit_p <= 0:
+                    return False
+                buy_needed += -(-short // _LOT) * _LOT * unit_p
+
+        total_gold_needed = float(g) + buy_needed
+        # On low-gold starts (e.g., 0g with free Market + 50 stone), liquidate surplus stone
+        # to cover both direct gold costs and bootstrap material purchases (wood for hut/granary!).
+        if total_gold_needed > gold and have.get(MARKET):
+            # Survival bootstrap (0 huts or 0 granaries) may sell down to 0 stone if required;
+            # otherwise preserve 15 stone for barracks/chapel.
+            essential = (code == HUT and have.get(HUT, 0) == 0) or (
+                code == GRANARY and have.get(GRANARY, 0) == 0
+            )
+            liquidate_for_gold(total_gold_needed, min_stone_keep=0 if essential else 15)
         if g > gold:
             return False
 
@@ -565,9 +609,15 @@ def opening_plan(
             if stock.get(_SCHEMA.RT_WOOD, 0) >= hut_wood + active.building_cost(GRANARY)[0]:
                 try_place(HUT, "wood", score=50.0, allow_buy=False, reserve_wood_for_hut=False)
         if have.get(HUT, 0) == 0:
-            try_place(HUT, "wood", score=50.0, allow_buy=False, reserve_wood_for_hut=False)
+            try_place(
+                HUT,
+                "wood",
+                score=50.0,
+                allow_buy=bool(have.get(MARKET)),
+                reserve_wood_for_hut=False,
+            )
 
-    try_place(GRANARY, "food_store", score=90.0, allow_buy=False)
+    try_place(GRANARY, "food_store", score=90.0, allow_buy=bool(have.get(MARKET)))
     if not have.get(MARKET):
         try_place(MARKET, "selling", score=85.0, allow_buy=False)
     # If we still have 0 huts (e.g. very tight wood), build at least 1 hut now!
@@ -577,7 +627,15 @@ def opening_plan(
     # Phase 2: Housing + Woodcutter foundation scaled by lambda(K, t)
     target_hovels = 6 if start_gold >= 8000 else (4 if start_gold >= 1500 else 3)
     target_huts = 10 if start_gold >= 1500 else 6
-    allow_market_buy = start_gold >= 500
+    # On 0g + ultra-low wood with a free Market & stone (e.g., Ascension 0g/0-4w/50s),
+    # allow selling surplus stone to buy bootstrap wood for hovels, huts, and food.
+    low_wood_bootstrap = (
+        start_gold < 500
+        and bool(have.get(MARKET))
+        and stock.get(_SCHEMA.RT_WOOD, 0) < active.building_cost(HOVEL)[0] * target_hovels
+        and liquidatable_gold(min_stone_keep=15) > 0.0
+    )
+    allow_market_buy = start_gold >= 500 or low_wood_bootstrap
 
     # On 10k start: build initial hovels & immediate comfort building for Tick-1 pop=100 ramp!
     for _ in range(target_hovels):

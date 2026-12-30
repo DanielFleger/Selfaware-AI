@@ -80,6 +80,7 @@ from ai.corpus.schema import (
     BT_PITCHRIG,
     BT_POLETURNER,
     BT_QUARRY,
+    BT_QUARRYSTOCKPILE,
     BT_RACKFLOGGING,
     BT_SHIELD,
     BT_SHRINE,
@@ -216,24 +217,82 @@ WORDS_BARRACKS_UNIT_COST = 7
 ADDR_NON_EURO_UNIT_COST = 0x00AB913C  # TroopDefinedData::NonEuroUnitCost[11]
 WORDS_NON_EURO_UNIT_COST = 11
 
-# --- OpenSHC Function / Rebalancer-1.1.9 Hook Sites (SHC 1.41 HD 3BB0A8C1) ---
-# Grounded in OpenSHC function VAs and rebalancer-1.1.9/init.lua SITES.
+# --- Verified OpenSHC / Rebalancer-1.1.9 Hook Sites (SHC 1.41 HD 3BB0A8C1) ---
+# Every VA is AOB-verified directly against Stronghold Crusader.exe (3BB0A8C1) and
+# rebalancer-1.1.9/init.lua SITES + resource_production_offset_map.
 DEFAULT_HOOK_SITES: Mapping[str, int] = MappingProxyType(
     {
-        "tax_gold": 0x00459080,  # calculateTaxIncomeForPlayer (0xE8 -> custom_tax_addr)
-        "tax_neutral": 0x0045BF60,  # updateTaxing neutral level cmp eax, imm8 (83 F8 <lvl>)
-        "tax_pop": 0x0045BA30,  # updatePopularity tax block (actual_effect_addr)
-        "food_pop": 0x0045B930,  # updatePopularity food_addr_3 (ration + variety immediates)
-        "food_clock": 0x00458B20,  # processFoodConsumption food_point_addr (int32 15000)
-        "beer_pop": 0x0045BC20,  # updatePopularity beer_addr_3 (step bytes or 0xE9 scaling_code)
-        "beer_coverage": 0x00458E20,  # computeAleCoverage (+19 -> coverage_per_inn * 100)
-        "beer_flagons": 0x0041C920,  # flagon_mul_addr (+13 -> uint16 flagons_per_barrel)
-        "religion_pop": 0x0045BB20,  # updatePopularity religion_addr_3 (or 0xE9 scaling_code)
-        "fear_pop": 0x0045BC90,  # updatePopularity ff_addr_1 (vanilla imul or 0xE9 table)
-        "fear_prod": 0x00458EC0,  # updateFearFactorProductivity (11 productivity immediates)
-        "fear_combat": 0x005311F0,  # computeDamageFearFactorBonus (vanilla or 31 C9 E9 table)
-        "fear_coverage": 0x0040B370,  # recomputeAllFearFactors ff_coverage_addr (vanilla or 0xE9)
-        "iron_double_pickup": 0x005660D0,  # UpdateMinerIronFetcher iron_wait_addr (33 C9 vs 83 B8)
+        "tax_gold": 0x00459080,  # tax_addr: calculateTaxIncomeForPlayer
+        "tax_neutral": 0x0045BF7D,  # neutral_level_addr_1: 83 F8 <neutral>
+        "tax_pop": 0x0045BA2B,  # actual_effect_addr: 83 F8 <neutral> ... 8B 80 <pop_table_addr>
+        "food_pop": 0x0045B935,  # food_addr_3: B9 <r0> ... r1-1@+32, r4@+50, r3@+60, v2..v4@+84/+94/+104
+        "food_clock": 0x00458BBE,  # food_point_addr: int32 15000 (98 3A 00 00)
+        "beer_pop": 0x0045BBC6,  # beer_addr_3: 83 F8 19 ... or E9 <scaling_code>
+        "beer_coverage": 0x00458E34,  # beer_coverage_addr: +17 -> 69 C0 <coverage_per_inn * 100>
+        "beer_flagons": 0x0054134A,  # flagon_mul_addr: +6 -> 66 81 ... +13 -> uint16 flagons
+        "religion_pop": 0x0045BB30,  # religion_addr_1: 83 F8 18 ... or 50 E9 <scaling>, church@+64, cath@+76
+        "fear_pop": 0x0045BC1D,  # ff_addr_3: 8B 84 3E 74 2E 03 00 (+7: vanilla 83 F8 01 or E9 -> table)
+        "fear_prod": 0x00458ECD,  # productivity_addr: C7 01 <150> ... 11 productivity immediates
+        "fear_combat": 0x00531200,  # combat_bonus_memory_addr: vanilla 83 C0 14 or 31 C9 E9 -> table
+        "fear_coverage": 0x0040B41E,  # ff_coverage_addr: vanilla C1 F9 04 83 C1 01 or E9 -> shift
+        "fear_resting": 0x00549B47,  # resting_factor_addr: uint8 resting_factor + 0F B7 86
+        "iron_double_pickup": 0x00566136,  # iron_wait_addr: vanilla 33 C9 vs rebalancer 83 B8
+        "leather_per_cow": 0x00559FC5,  # leather_per_cow_address: 53 6A <n> 6A <n> 6A 05 52 50
+        # Resource production hooks (rebalancer-1.1.9 resource_production_offset_map)
+        "res_wood": 0x0054D1E4,  # woodcutter_func: sb@+1, bd@+10
+        "res_stone": 0x00550FC1,  # quarry_grunt_func: sb@+1, bd@+3
+        "res_iron": 0x00566305,  # ironminer_func: sb@+1, bd@+9
+        "res_pitch": 0x00551D74,  # pitchman_func: sb@+1, bd@+10
+        "res_meat": 0x0055027E,  # hunter_func: sb@+1, bd@+10
+        "res_fruit": 0x0055416E,  # apple_farmer_func: sb@+1, bd@+3
+        "res_cheese": 0x0055491A,  # dairy_farmer_func: sb@+1, bd@+10
+        "res_hops": 0x005536C1,  # hops_farmer_func: sb@+1, bd@+5
+        "res_bread": 0x00555F5A,  # baker_func: vanilla 53..6A 08 or E9..6A <sb> 6A <bd>
+        "res_wheat": 0x00552B45,  # wheatfarmer_func: vanilla 53..6A 02 or E9..6A <sb> 6A <bd>
+        "res_ale": 0x00556CC9,  # brewer_func: vanilla 55..55 or E9..6A <sb> 6A <bd>
+        "res_leather": 0x0055A10E,  # tanner_func: vanilla 53 53 50 or E9..6A <sb> 6A <bd> 50
+        "res_armor": 0x0055924F,  # armourer_func: vanilla 55..55 or E9..6A <sb> 6A <bd>
+        "res_fletcher": 0x0054DE74,  # fletcher_func: vanilla 55 55 or E9 -> custom_fletcher_code
+        "res_poleturner": 0x005577D5,  # poleturner_func: vanilla 55..55 or E9 -> custom_poleturner_code
+        "res_blacksmith": 0x00558424,  # blacksmith_func: vanilla 55 55 or E9 -> custom_blacksmith_code
+    }
+)
+
+# Exact original Vanilla SHC 1.41 HD (3BB0A8C1) x86 byte prefixes at each verified hook site.
+EXPECTED_VANILLA_HOOK_PREFIXES: Mapping[str, bytes] = MappingProxyType(
+    {
+        "tax_gold": bytes.fromhex("8B 44 24 08 83 C0 FF 0F AF 44 24 0C"),
+        "tax_neutral": bytes.fromhex("83 F8 03 7D 12"),
+        "tax_pop": bytes.fromhex("83 F8 03 7D 0E 85 ED 7F 0A B8 19 00 00 00 E9 86"),
+        "food_pop": bytes.fromhex("B9 38 FF FF FF EB 3F"),
+        "food_clock": bytes.fromhex("98 3A 00 00 99 F7 F9"),
+        "beer_pop": bytes.fromhex("83 F8 19 89 84 3E E4 2F 03 00 7D 04"),
+        "beer_coverage": bytes.fromhex("7F 05 33 C0 C2 04 00 8B 89 C0 2E 03 00"),
+        "beer_flagons": bytes.fromhex("69 C0 2C 03 00 00 66 81 80 E4 87 F9 00 A0 00"),
+        "religion_pop": bytes.fromhex("83 F8 18 7F 04 33 C9 EB 2C"),
+        "fear_pop": bytes.fromhex("8B 84 3E 74 2E 03 00 83 F8 01 7C 09 6B C0 19"),
+        "fear_prod": bytes.fromhex("C7 01 96 00 00 00 EB 7A 83 F8 FC 7F 08 C7 01 8C"),
+        "fear_combat": bytes.fromhex("83 C0 14 0F AF 44 24 04 8D 0C 80"),
+        "fear_coverage": bytes.fromhex("C1 F9 04 83 C1 01 2B 46 F8"),
+        "fear_resting": bytes.fromhex("01 0F B7 86 56 88 38 01"),
+        "iron_double_pickup": bytes.fromhex("33 C9 39 88 6C 86 F9 00 0F 94 C1"),
+        "leather_per_cow": bytes.fromhex("53 6A 03 6A 03 6A 05 52 50"),
+        "res_wood": bytes.fromhex("6A 01 66 89 BE 82 88 38 01 6A 0C"),
+        "res_stone": bytes.fromhex("6A 01 6A 08 55"),
+        "res_iron": bytes.fromhex("6A 01 8D 80 6C 86 F9 00 6A 01"),
+        "res_pitch": bytes.fromhex("6A 01 66 89 AE 82 88 38 01 6A 01"),
+        "res_meat": bytes.fromhex("6A 01 66 89 BE 82 88 38 01 6A 06"),
+        "res_fruit": bytes.fromhex("6A 01 6A 03 50"),
+        "res_cheese": bytes.fromhex("6A 01 66 89 BE 82 88 38 01 6A 03"),
+        "res_hops": bytes.fromhex("6A 01 74 04 6A 02 EB 02 6A 01"),
+        "res_bread": bytes.fromhex("53 C6 86 7B 88 38 01 FE 6A 08"),
+        "res_wheat": bytes.fromhex("53 66 89 BE 82 88 38 01 6A 02"),
+        "res_ale": bytes.fromhex("55 C6 86 7B 88 38 01 FE 55"),
+        "res_leather": bytes.fromhex("53 53 50 66 89 AE 14 88 38 01"),
+        "res_armor": bytes.fromhex("55 C6 86 7B 88 38 01 FE 55 66 C7 86 0E 88 38 01"),
+        "res_fletcher": bytes.fromhex("55 55 66 89 9E 14 88 38 01 50"),
+        "res_poleturner": bytes.fromhex("55 C6 86 7B 88 38 01 FE 55"),
+        "res_blacksmith": bytes.fromhex("55 55 66 89 9E 14 88 38 01 50"),
     }
 )
 
@@ -253,8 +312,45 @@ HOOK_SITE_WORDS: Mapping[str, int] = MappingProxyType(
         "fear_prod": 36,
         "fear_combat": 8,
         "fear_coverage": 6,
+        "fear_resting": 2,
         "iron_double_pickup": 4,
+        "leather_per_cow": 4,
+        "res_wood": 4,
+        "res_stone": 4,
+        "res_iron": 4,
+        "res_pitch": 4,
+        "res_meat": 4,
+        "res_fruit": 4,
+        "res_cheese": 4,
+        "res_hops": 4,
+        "res_bread": 4,
+        "res_wheat": 4,
+        "res_ale": 4,
+        "res_leather": 4,
+        "res_armor": 4,
+        "res_fletcher": 4,
+        "res_poleturner": 4,
+        "res_blacksmith": 4,
     }
+)
+
+# Direct resource production hook layouts: (site_key, resource_id, skirmish_off, delivery_off)
+DIRECT_RESOURCE_HOOKS: tuple[tuple[str, int, int, int], ...] = (
+    ("res_wood", RT_WOOD, 1, 10),
+    ("res_stone", RT_STONE, 1, 3),
+    ("res_iron", RT_IRON, 1, 9),
+    ("res_pitch", RT_PITCH, 1, 10),
+    ("res_meat", RT_MEAT, 1, 10),
+    ("res_fruit", RT_APPLE, 1, 3),
+    ("res_cheese", RT_CHEESE, 1, 10),
+    ("res_hops", RT_HOPS, 1, 5),
+)
+
+# Dual-weapon workshop trampoline sites: (site_key, ware_primary, ware_secondary)
+DUAL_WEAPON_HOOKS: tuple[tuple[str, int, int], ...] = (
+    ("res_fletcher", RT_BOW, RT_CROSSBOW),
+    ("res_poleturner", RT_SPEAR, RT_PIKE),
+    ("res_blacksmith", RT_MACE, RT_SWORD),
 )
 
 # Barracks unit order in TroopDefinedData::BarracksUnitCost[7]
@@ -303,6 +399,7 @@ REBALANCER_BUILDING_IDS: Mapping[str, int] = MappingProxyType(
         "Brewery": BT_BREWERY,
         "Granary": BT_GRANARY,
         "Quarry": BT_QUARRY,
+        "Quarrypile": BT_QUARRYSTOCKPILE,
         "Inn": BT_INN,
         "Apothecary": BT_APOTHECARY,
         "Engineers guild": BT_ENGINEERSGUILD,
@@ -659,6 +756,15 @@ def build_followup_probe(
             target = resolve_trampoline(code, cov_addr, 0)
             want(target, 6)
 
+    # 7. Dual-weapon workshop delivery trampolines (0xE9 -> custom_*_code)
+    for key, _w1, _w2 in DUAL_WEAPON_HOOKS:
+        w_addr = sites.get(key)
+        if w_addr is not None:
+            code = _read_bytes(ram, w_addr, 12)
+            if code is not None:
+                target = resolve_trampoline(code, w_addr, 0)
+                want(target, 24)
+
     return [{"peek": addr, "worte": words} for addr, words in sorted(needed.items())]
 
 
@@ -673,15 +779,19 @@ def decode_ram_snapshot(
     """Decode a probed RAM snapshot (static tables + rebalancer trampolines) into a `LiveRuleset`.
 
     Unknown executable layouts return `base` safely with all probe capabilities disabled.
+    Every table and hook decode reports exact success/failure in `capabilities` so empty or
+    failed reads never claim verified capabilities.
     """
-    caps = capabilities_for_layout(layout_id)
     if layout_id not in KNOWN_LAYOUTS:
-        return replace(base, name=name, layout_id=layout_id, capabilities=caps)
+        return replace(
+            base, name=name, layout_id=layout_id, capabilities=ProbeCapabilities.disabled()
+        )
     sites = DEFAULT_HOOK_SITES if hook_sites is None else hook_sites
 
     # --- 1. Building costs [110 x 5 int32] ---
     b_costs = dict(base.building_costs)
     raw = _read_bytes(ram, ADDR_BUILDING_COSTS, WORDS_BUILDING_COSTS * 4)
+    got_building_costs = raw is not None
     if raw is not None:
         vals = struct.unpack_from(f"<{WORDS_BUILDING_COSTS}i", raw)
         for bid in range(1, 110):
@@ -722,27 +832,28 @@ def decode_ram_snapshot(
     # --- 5. Market buy/sell prices: RenderingDefinedData (26 buy, 25 sell) + mapAndTime (25 pairs) ---
     r_buy = dict(base.resource_buy)
     r_sell = dict(base.resource_sell)
-    raw = _read_bytes(ram, ADDR_RENDERING_BUY_PRICES, WORDS_RENDERING_BUY_PRICES * 4)
-    if raw is not None:
-        vals = struct.unpack_from(f"<{WORDS_RENDERING_BUY_PRICES}i", raw)
+    raw_rbuy = _read_bytes(ram, ADDR_RENDERING_BUY_PRICES, WORDS_RENDERING_BUY_PRICES * 4)
+    if raw_rbuy is not None:
+        vals = struct.unpack_from(f"<{WORDS_RENDERING_BUY_PRICES}i", raw_rbuy)
         for rid in range(1, min(25, len(vals))):
             if vals[rid] > 0:
                 r_buy[rid] = vals[rid]
-    raw = _read_bytes(ram, ADDR_RENDERING_SALE_PRICES, WORDS_RENDERING_SALE_PRICES * 4)
-    if raw is not None:
-        vals = struct.unpack_from(f"<{WORDS_RENDERING_SALE_PRICES}i", raw)
+    raw_rsell = _read_bytes(ram, ADDR_RENDERING_SALE_PRICES, WORDS_RENDERING_SALE_PRICES * 4)
+    if raw_rsell is not None:
+        vals = struct.unpack_from(f"<{WORDS_RENDERING_SALE_PRICES}i", raw_rsell)
         for rid in range(1, min(25, len(vals))):
             if vals[rid] > 0:
                 r_sell[rid] = vals[rid]
-    raw = _read_bytes(ram, ADDR_BUY_SELL_PRICES, WORDS_BUY_SELL_PRICES * 4)
-    if raw is not None:
-        vals = struct.unpack_from(f"<{WORDS_BUY_SELL_PRICES}i", raw)
+    raw_bs = _read_bytes(ram, ADDR_BUY_SELL_PRICES, WORDS_BUY_SELL_PRICES * 4)
+    if raw_bs is not None:
+        vals = struct.unpack_from(f"<{WORDS_BUY_SELL_PRICES}i", raw_bs)
         for rid in range(1, 25):
             bp, sp = vals[rid * 2], vals[rid * 2 + 1]
             if bp > 0:
                 r_buy[rid] = bp
             if sp > 0:
                 r_sell[rid] = sp
+    got_market_prices = raw_bs is not None or (raw_rbuy is not None and raw_rsell is not None)
 
     # --- 5b. RenderingDefinedData StartGoldPerFairnessLevel[3][5][2] & NoRushTicks[5] ---
     start_gold_table = base.start_gold_table
@@ -754,15 +865,17 @@ def decode_ram_snapshot(
             for i in range(3)
         )
     no_rush_table = base.no_rush_ticks_table
-    raw = _read_bytes(ram, ADDR_RENDERING_NO_RUSH, WORDS_RENDERING_NO_RUSH * 4)
-    if raw is not None:
-        no_rush_table = struct.unpack_from(f"<{WORDS_RENDERING_NO_RUSH}i", raw)
+    raw_nrt = _read_bytes(ram, ADDR_RENDERING_NO_RUSH, WORDS_RENDERING_NO_RUSH * 4)
+    got_no_rush_table = raw_nrt is not None
+    if raw_nrt is not None:
+        no_rush_table = struct.unpack_from(f"<{WORDS_RENDERING_NO_RUSH}i", raw_nrt)
 
     # --- 6. Start resources & skirmish no-rush ticks ---
     start_res = dict(base.start_resources)
-    raw = _read_bytes(ram, start_resources_address(player_slot), WORDS_START_RESOURCES * 4)
-    if raw is not None:
-        vals = struct.unpack_from(f"<{WORDS_START_RESOURCES}i", raw)
+    raw_sr = _read_bytes(ram, start_resources_address(player_slot), WORDS_START_RESOURCES * 4)
+    got_start_resources = raw_sr is not None
+    if raw_sr is not None:
+        vals = struct.unpack_from(f"<{WORDS_START_RESOURCES}i", raw_sr)
         start_res = {rid: vals[rid] for rid in range(1, 25) if vals[rid] != 0}
 
     no_rush = base.skirmish_no_rush_ticks
@@ -772,32 +885,58 @@ def decode_ram_snapshot(
 
     # --- 7. Peasant spawn clock skirmish [21 int32] ---
     pgr = base.peasant_clock_skirmish
-    raw = _read_bytes(ram, ADDR_PEASANT_CLOCK_SKIRMISH, WORDS_PEASANT_CLOCK_SKIRMISH * 4)
-    if raw is not None:
-        pgr = struct.unpack_from(f"<{WORDS_PEASANT_CLOCK_SKIRMISH}i", raw)
+    raw_pgr = _read_bytes(ram, ADDR_PEASANT_CLOCK_SKIRMISH, WORDS_PEASANT_CLOCK_SKIRMISH * 4)
+    got_peasant_clock = raw_pgr is not None
+    if raw_pgr is not None:
+        pgr = struct.unpack_from(f"<{WORDS_PEASANT_CLOCK_SKIRMISH}i", raw_pgr)
 
     # --- 8. Unit recruitment gold costs (Barracks[7] + NonEuro[11]) ---
     u_gold = dict(base.unit_gold_cost)
-    raw = _read_bytes(ram, ADDR_BARRACKS_UNIT_COST, WORDS_BARRACKS_UNIT_COST * 4)
-    if raw is not None:
-        vals = struct.unpack_from(f"<{WORDS_BARRACKS_UNIT_COST}I", raw)
+    raw_eu = _read_bytes(ram, ADDR_BARRACKS_UNIT_COST, WORDS_BARRACKS_UNIT_COST * 4)
+    if raw_eu is not None:
+        vals = struct.unpack_from(f"<{WORDS_BARRACKS_UNIT_COST}I", raw_eu)
         for uid, cost in zip(BARRACKS_UNIT_IDS, vals, strict=True):
             if cost > 0:
                 u_gold[uid] = int(cost)
-    raw = _read_bytes(ram, ADDR_NON_EURO_UNIT_COST, WORDS_NON_EURO_UNIT_COST * 4)
-    if raw is not None:
-        vals = struct.unpack_from(f"<{WORDS_NON_EURO_UNIT_COST}i", raw)
+    raw_ar = _read_bytes(ram, ADDR_NON_EURO_UNIT_COST, WORDS_NON_EURO_UNIT_COST * 4)
+    if raw_ar is not None:
+        vals = struct.unpack_from(f"<{WORDS_NON_EURO_UNIT_COST}i", raw_ar)
         for uid, cost in zip(NON_EURO_UNIT_IDS, vals[: len(NON_EURO_UNIT_IDS)], strict=True):
             if cost > 0:
                 u_gold[uid] = int(cost)
+    got_unit_costs = raw_eu is not None and raw_ar is not None
 
-    # --- 9. Trampoline-aware Rebalancer Hooks ---
-    tax = _decode_tax_hooks(ram, sites, base.tax)
-    food = _decode_food_hooks(ram, sites, base.food)
-    ale = _decode_beer_hooks(ram, sites, base.ale)
-    religion = _decode_religion_hooks(ram, sites, base.religion)
-    fear = _decode_fear_hooks(ram, sites, base.fear)
-    iron_double = _decode_iron_double_pickup(ram, sites, base.iron_double_pickup)
+    # --- 9. Trampoline-aware Rebalancer Hooks & Resource Delivery Sites ---
+    failed_core: list[str] = []
+    tax, tax_failed = _decode_tax_hooks(ram, sites, base.tax)
+    failed_core.extend(tax_failed)
+    food, food_failed = _decode_food_hooks(ram, sites, base.food)
+    failed_core.extend(food_failed)
+    ale, beer_failed = _decode_beer_hooks(ram, sites, base.ale)
+    failed_core.extend(beer_failed)
+    religion, rel_failed = _decode_religion_hooks(ram, sites, base.religion)
+    failed_core.extend(rel_failed)
+    fear, fear_failed = _decode_fear_hooks(ram, sites, base.fear)
+    failed_core.extend(fear_failed)
+    iron_double, iron_ok = _decode_iron_double_pickup(ram, sites, base.iron_double_pickup)
+    if not iron_ok:
+        failed_core.append("iron_double_pickup")
+
+    r_deliv, r_bonus, leather_per_cow, failed_res = _decode_resource_delivery_hooks(
+        ram, sites, base.resource_delivery, base.resource_skirmish_bonus, base.leather_per_cow
+    )
+
+    caps = ProbeCapabilities(
+        building_costs=got_building_costs,
+        market_prices=got_market_prices,
+        unit_costs=got_unit_costs,
+        peasant_clock=got_peasant_clock,
+        trampoline_hooks=len(failed_core) == 0,
+        start_resources=got_start_resources,
+        no_rush_table=got_no_rush_table,
+        resource_delivery=len(failed_res) == 0,
+        failed_hooks=tuple(failed_core + failed_res),
+    )
 
     return replace(
         base,
@@ -814,8 +953,11 @@ def decode_ram_snapshot(
         storage_limits=MappingProxyType(storage),
         resource_buy=MappingProxyType(r_buy),
         resource_sell=MappingProxyType(r_sell),
+        resource_delivery=MappingProxyType(r_deliv),
+        resource_skirmish_bonus=MappingProxyType(r_bonus),
         unit_gold_cost=MappingProxyType(u_gold),
         iron_double_pickup=iron_double,
+        leather_per_cow=leather_per_cow,
         start_gold_table=start_gold_table,
         no_rush_ticks_table=no_rush_table,
         start_resources=MappingProxyType(start_res),
@@ -825,22 +967,32 @@ def decode_ram_snapshot(
     )
 
 
-def _decode_tax_hooks(ram: Mapping[int, bytes], sites: Mapping[str, int], base: TaxRule) -> TaxRule:
+def _decode_tax_hooks(
+    ram: Mapping[int, bytes], sites: Mapping[str, int], base: TaxRule
+) -> tuple[TaxRule, list[str]]:
     neutral = base.neutral_level
     gold_x100 = base.gold_x100
     pop_weekly = base.pop_weekly
+    failed: list[str] = []
 
-    # Neutral level immediate: 83 F8 <neutral>
+    # Neutral level immediate at neutral_level_addr_1 (0x0045BF7D): 83 F8 <neutral>
     n_addr = sites.get("tax_neutral")
+    n_ok = False
     if n_addr is not None:
         code = _read_bytes(ram, n_addr, 8)
         if code is not None and len(code) >= 3 and code[0] == 0x83 and code[1] == 0xF8:
             cand = code[2]
             if 0 <= cand <= 11:
                 neutral = cand
+                n_ok = True
+    if not n_ok:
+        failed.append("tax_neutral")
 
-    # Gold tax trampoline: E8 <rel32> -> custom_tax_addr -> 66 8B 04 45 <u32 tax_table_addr>
+    # Gold tax trampoline at tax_addr (0x00459080):
+    # Vanilla: 8B 44 24 08 (mov eax, [esp+8])
+    # Rebalancer: E8 <rel32> -> custom_tax_addr -> 66 8B 04 45 <u32 tax_table_addr>
     t_addr = sites.get("tax_gold")
+    t_ok = False
     if t_addr is not None:
         code = _read_bytes(ram, t_addr, 16)
         if code is not None:
@@ -859,72 +1011,100 @@ def _decode_tax_hooks(ram: Mapping[int, bytes], sites: Mapping[str, int], base: 
                                 -abs(v) if idx < neutral else abs(v)
                                 for idx, v in enumerate(raw_vals)
                             )
+                            t_ok = True
+            elif code[:4] == b"\x8b\x44\x24\x08":
+                t_ok = True
+    if not t_ok:
+        failed.append("tax_gold")
 
-    # Tax popularity table: 83 F8 <neutral> ... 8B 80 <u32 pop_table_addr>
+    # Tax popularity table at actual_effect_addr (0x0045BA2B):
+    # Vanilla: 83 F8 03 7D 0E ...
+    # Rebalancer: 83 F8 <neutral> 7D 06 ... 8B 80 <u32 pop_table_addr>
     p_addr = sites.get("tax_pop")
+    p_ok = False
     if p_addr is not None:
         code = _read_bytes(ram, p_addr, 32)
-        if code is not None:
-            if len(code) >= 3 and code[0] == 0x83 and code[1] == 0xF8 and code[2] <= 11:
+        if code is not None and len(code) >= 5 and code[0] == 0x83 and code[1] == 0xF8:
+            if code[2] <= 11:
                 neutral = code[2]
             tbl_addr = _find_imm32_after(code, b"\x8b\x80")
             if tbl_addr is not None:
                 tbl_raw = _read_bytes(ram, tbl_addr, 48)
                 if tbl_raw is not None:
                     pop_weekly = struct.unpack_from("<12i", tbl_raw)
+                    p_ok = True
+            elif code[3] == 0x7D and code[4] == 0x0E:
+                p_ok = True
+    if not p_ok:
+        failed.append("tax_pop")
 
-    return TaxRule(neutral_level=neutral, pop_weekly=pop_weekly, gold_x100=gold_x100)
+    return TaxRule(neutral_level=neutral, pop_weekly=pop_weekly, gold_x100=gold_x100), failed
 
 
 def _decode_food_hooks(
     ram: Mapping[int, bytes], sites: Mapping[str, int], base: FoodRule
-) -> FoodRule:
+) -> tuple[FoodRule, list[str]]:
     ration_pop = base.ration_pop
     variety_pop = base.variety_pop
     food_clock = base.food_clock
+    failed: list[str] = []
 
     f_addr = sites.get("food_pop")
+    f_ok = False
     if f_addr is not None:
         code = _read_bytes(ram, f_addr, 112)
         if code is not None and code[0] == 0xB9:
-            # Matches rebalancer-1.1.9 food_addr_3 layout:
-            # +1: r0 (int32), +32: r1-1 (int8), +60: r3 (int32), +50: r4 (int32)
+            # Matches verified rebalancer-1.1.9 food_addr_3 (0x0045B935) layout:
+            # +1: r0 (int32), +32: r1-1 (int8), +50: r4 (int32), +60: r3 (int32)
             # +84: v2 (int8), +94: v3 (int8), +104: v4 (int8)
             (r0,) = struct.unpack_from("<i", code, 1)
             (r1_m1,) = struct.unpack_from("<b", code, 32)
             (r4,) = struct.unpack_from("<i", code, 50)
             (r3,) = struct.unpack_from("<i", code, 60)
-            if -500 <= r0 <= 0 and -500 <= r1_m1 + 1 <= 0 and 0 <= r3 <= 500 and 0 <= r4 <= 500:
-                ration_pop = (r0, r1_m1 + 1, 0, r3, r4)
             v2, v3, v4 = (
                 struct.unpack_from("<b", code, 84)[0],
                 struct.unpack_from("<b", code, 94)[0],
                 struct.unpack_from("<b", code, 104)[0],
             )
-            if 0 <= v2 <= v3 <= v4 <= 250 and v4 > 0:
+            r_ok = -500 <= r0 <= 0 and -500 <= r1_m1 + 1 <= 0 and 0 <= r3 <= 500 and 0 <= r4 <= 500
+            v_ok = 0 <= v2 <= v3 <= v4 <= 250 and v4 > 0
+            if r_ok and v_ok:
+                ration_pop = (r0, r1_m1 + 1, 0, r3, r4)
                 variety_pop = (v2, v3, v4)
+                f_ok = True
+    if not f_ok:
+        failed.append("food_pop")
 
     c_addr = sites.get("food_clock")
+    c_ok = False
     if c_addr is not None:
         raw = _read_bytes(ram, c_addr, 4)
         if raw is not None:
             (val,) = struct.unpack_from("<i", raw)
             if 1000 <= val <= 100000:
                 food_clock = val
+                c_ok = True
+    if not c_ok:
+        failed.append("food_clock")
 
-    return replace(base, ration_pop=ration_pop, variety_pop=variety_pop, food_clock=food_clock)
+    return (
+        replace(base, ration_pop=ration_pop, variety_pop=variety_pop, food_clock=food_clock),
+        failed,
+    )
 
 
 def _decode_beer_hooks(
     ram: Mapping[int, bytes], sites: Mapping[str, int], base: AleRule
-) -> AleRule:
+) -> tuple[AleRule, list[str]]:
     thresholds = base.thresholds
     bonuses = base.bonuses
     multipliers = base.multipliers
     coverage = base.coverage_per_inn
     flagons = base.flagons_per_barrel
+    failed: list[str] = []
 
     b_addr = sites.get("beer_pop")
+    b_ok = False
     if b_addr is not None:
         code = _read_bytes(ram, b_addr, 64)
         if code is not None:
@@ -935,49 +1115,71 @@ def _decode_beer_hooks(
                     parsed = _parse_scaling_code(stub)
                     if parsed is not None:
                         thresholds, multipliers = parsed
+                        b_ok = True
             elif code[0] == 0x83 and code[1] == 0xF8:
-                # Direct vanilla / patched thresholds at beer_addr_3 (+2, +18, +30, +44)
+                # Direct vanilla / patched thresholds at beer_addr_3 (0x0045BBC6):
+                # thresholds @ +2, +18, +30, +44; bonuses @ +22 (u8), +34 (u8), +53 (i8 diff), +56 (u8)
                 t1, t2, t3, t4 = code[2], code[18], code[30], code[44]
                 if 0 < t1 <= t2 <= t3 <= t4 <= 100:
                     thresholds = (t1, t2, t3, t4)
                     multipliers = None
+                    b1, b2, b4 = code[22], code[34], code[56]
+                    b3 = b4 + struct.unpack_from("<b", code, 53)[0]
+                    if 0 <= b1 <= b2 <= b3 <= b4 <= 255 and b4 > 0:
+                        bonuses = (b1, b2, b3, b4)
+                    b_ok = True
+    if not b_ok:
+        failed.append("beer_pop")
 
     cov_addr = sites.get("beer_coverage")
+    cov_ok = False
     if cov_addr is not None:
         code = _read_bytes(ram, cov_addr, 24)
         if code is not None and code[17] == 0x69 and code[18] == 0xC0:
             (val,) = struct.unpack_from("<i", code, 19)
             if 500 <= val <= 20000:
                 coverage = val
+                cov_ok = True
+    if not cov_ok:
+        failed.append("beer_coverage")
 
     flg_addr = sites.get("beer_flagons")
+    flg_ok = False
     if flg_addr is not None:
         code = _read_bytes(ram, flg_addr, 16)
         if code is not None and code[6] == 0x66 and code[7] == 0x81:
             (val,) = struct.unpack_from("<H", code, 13)
             if 10 <= val <= 2000:
                 flagons = val
+                flg_ok = True
+    if not flg_ok:
+        failed.append("beer_flagons")
 
-    return replace(
-        base,
-        thresholds=thresholds,
-        bonuses=bonuses,
-        multipliers=multipliers,
-        coverage_per_inn=coverage,
-        flagons_per_barrel=flagons,
+    return (
+        replace(
+            base,
+            thresholds=thresholds,
+            bonuses=bonuses,
+            multipliers=multipliers,
+            coverage_per_inn=coverage,
+            flagons_per_barrel=flagons,
+        ),
+        failed,
     )
 
 
 def _decode_religion_hooks(
     ram: Mapping[int, bytes], sites: Mapping[str, int], base: ReligionRule
-) -> ReligionRule:
+) -> tuple[ReligionRule, list[str]]:
     thresholds = base.thresholds
     bonuses = base.bonuses
     multipliers = base.multipliers
     church_b = base.church_bonus
     cath_b = base.cathedral_bonus
+    failed: list[str] = []
 
     r_addr = sites.get("religion_pop")
+    r_ok = False
     if r_addr is not None:
         code = _read_bytes(ram, r_addr, 84)
         if code is not None:
@@ -988,42 +1190,58 @@ def _decode_religion_hooks(
                     parsed = _parse_scaling_code(stub)
                     if parsed is not None:
                         thresholds, multipliers = parsed
+                        r_ok = True
             elif code[0] == 0x83 and code[1] == 0xF8:
-                # Direct religion_addr_3 thresholds (stored as t - 1 at +2, +11, +23, +37)
+                # Direct religion_addr_1 (0x0045BB30) thresholds (vanilla 24,49,74,94 -> +1)
                 t1, t2, t3, t4 = code[2] + 1, code[11] + 1, code[23] + 1, code[37] + 1
-                if 0 < t1 <= t2 <= t3 <= t4 <= 100:
+                if 0 < t1 <= t2 <= t3 <= t4 <= 101:
                     thresholds = (t1, t2, t3, t4)
                     multipliers = None
-            if len(code) >= 80:
-                # Church & cathedral bonus bytes at +66 and +78 in religion_addr_3
-                cb = struct.unpack_from("<b", code, 66)[0]
-                cab = struct.unpack_from("<b", code, 78)[0]
+                    b1 = struct.unpack_from("<i", code, 15)[0]
+                    b2 = struct.unpack_from("<i", code, 27)[0]
+                    b4 = struct.unpack_from("<i", code, 49)[0]
+                    b3 = b4 + struct.unpack_from("<b", code, 46)[0]
+                    if 0 <= b1 <= b2 <= b3 <= b4 <= 500 and b4 > 0:
+                        bonuses = (b1, b2, b3, b4)
+                    r_ok = True
+            if r_ok and len(code) >= 77:
+                # Church & cathedral bonus bytes at +64 and +76 in religion_addr_1 (0x0045BB30)
+                cb = struct.unpack_from("<b", code, 64)[0]
+                cab = struct.unpack_from("<b", code, 76)[0]
                 if 0 < cb <= 125:
                     church_b = cb
                 if 0 < cab <= 125:
                     cath_b = cab
+    if not r_ok:
+        failed.append("religion_pop")
 
-    return replace(
-        base,
-        thresholds=thresholds,
-        bonuses=bonuses,
-        multipliers=multipliers,
-        church_bonus=church_b,
-        cathedral_bonus=cath_b,
+    return (
+        replace(
+            base,
+            thresholds=thresholds,
+            bonuses=bonuses,
+            multipliers=multipliers,
+            church_bonus=church_b,
+            cathedral_bonus=cath_b,
+        ),
+        failed,
     )
 
 
 def _decode_fear_hooks(
     ram: Mapping[int, bytes], sites: Mapping[str, int], base: FearRule
-) -> FearRule:
+) -> tuple[FearRule, list[str]]:
     pop_weekly = base.pop_weekly
     productivity = base.productivity
     combat_pct = base.combat_pct
     cov_shift = base.coverage_shift
     cov_minus_one = base.coverage_minus_one
+    resting = base.resting_factor
+    failed: list[str] = []
 
-    # 1. Fear popularity table trampoline
+    # 1. Fear popularity table at ff_addr_3 (0x0045BC1D)
     ff_addr = sites.get("fear_pop")
+    ff_ok = False
     if ff_addr is not None:
         code = _read_bytes(ram, ff_addr, 32)
         if code is not None:
@@ -1036,9 +1254,27 @@ def _decode_fear_hooks(
                         tbl = _read_bytes(ram, mid - 20, 44)
                         if tbl is not None:
                             pop_weekly = struct.unpack_from("<11i", tbl)
+                            ff_ok = True
+            elif (
+                len(code) >= 29
+                and code[:7] == b"\x8b\x84\x3e\x74\x2e\x03\x00"
+                and code[7:10] == b"\x83\xf8\x01"
+            ):
+                good = struct.unpack_from("<b", code, 14)[0]
+                bad = struct.unpack_from("<b", code, 28)[0]
+                if 0 <= good <= 125 and 0 <= bad <= 125:
+                    pop_weekly = (
+                        tuple(-k * bad for k in range(5, 0, -1))
+                        + (0,)
+                        + tuple(k * good for k in range(1, 6))
+                    )
+                    ff_ok = True
+    if not ff_ok:
+        failed.append("fear_pop")
 
-    # 2. Fear productivity immediates (updateFearFactorProductivity)
+    # 2. Fear productivity immediates at productivity_addr (0x00458ECD)
     prod_addr = sites.get("fear_prod")
+    prod_ok = False
     if prod_addr is not None:
         code = _read_bytes(ram, prod_addr, 132)
         if code is not None and code[0] == 0xC7 and code[1] == 0x01:
@@ -1049,9 +1285,13 @@ def _decode_fear_hooks(
             vals.extend([p11 + p10_diff, p11])
             if all(10 <= v <= 300 for v in vals):
                 productivity = tuple(vals)
+                prod_ok = True
+    if not prod_ok:
+        failed.append("fear_prod")
 
-    # 3. Fear combat bonus trampoline (31 C9 E9 -> 8A 88 <damage_table_addr + 5>)
+    # 3. Fear combat bonus at combat_bonus_memory_addr (0x00531200)
     fc_addr = sites.get("fear_combat")
+    fc_ok = False
     if fc_addr is not None:
         code = _read_bytes(ram, fc_addr, 16)
         if code is not None:
@@ -1066,9 +1306,15 @@ def _decode_fear_hooks(
                             vals = tuple(tbl)
                             if all(20 <= v <= 250 for v in vals):
                                 combat_pct = vals
+                                fc_ok = True
+            elif code[:3] == b"\x83\xc0\x14":
+                fc_ok = True
+    if not fc_ok:
+        failed.append("fear_combat")
 
-    # 4. Fear coverage shift (vanilla C1 F9 04 83 C1 01 vs 0xE9 -> 85 C9 74 01 49 C1 F9 <shift> 41)
+    # 4. Fear coverage shift at ff_coverage_addr (0x0040B41E)
     cov_addr = sites.get("fear_coverage")
+    cov_ok = False
     if cov_addr is not None:
         code = _read_bytes(ram, cov_addr, 12)
         if code is not None:
@@ -1080,34 +1326,181 @@ def _decode_fear_hooks(
                     if idx >= 0 and idx + 2 < len(stub):
                         cov_shift = stub[idx + 2]
                         cov_minus_one = True
-            elif code[:3] == b"\xc1\xf9\x04":
+                        cov_ok = True
+            elif code[:6] == b"\xc1\xf9\x04\x83\xc1\x01":
                 cov_shift = 4
                 cov_minus_one = False
+                cov_ok = True
+    if not cov_ok:
+        failed.append("fear_coverage")
 
-    return replace(
-        base,
-        pop_weekly=pop_weekly,
-        productivity=productivity,
-        combat_pct=combat_pct,
-        coverage_shift=cov_shift,
-        coverage_minus_one=cov_minus_one,
+    # 5. Fear resting factor at resting_factor_addr (0x00549B47)
+    rest_addr = sites.get("fear_resting")
+    rest_ok = False
+    if rest_addr is not None:
+        code = _read_bytes(ram, rest_addr, 8)
+        if code is not None and len(code) >= 4 and code[1:4] == b"\x0f\xb7\x86":
+            if 1 <= code[0] <= 20:
+                resting = code[0]
+                rest_ok = True
+    if not rest_ok:
+        failed.append("fear_resting")
+
+    return (
+        replace(
+            base,
+            pop_weekly=pop_weekly,
+            productivity=productivity,
+            combat_pct=combat_pct,
+            coverage_shift=cov_shift,
+            coverage_minus_one=cov_minus_one,
+            resting_factor=resting,
+        ),
+        failed,
     )
 
 
 def _decode_iron_double_pickup(
     ram: Mapping[int, bytes], sites: Mapping[str, int], default: bool
-) -> bool:
+) -> tuple[bool, bool]:
     addr = sites.get("iron_double_pickup")
     if addr is None:
-        return default
+        return default, False
     code = _read_bytes(ram, addr, 8)
     if code is None:
-        return default
+        return default, False
     if code[:2] == b"\x83\xb8":  # rebalancer-1.1.9: cmp dword ptr [eax + base + 0x138], 1
-        return True
+        return True, True
     if code[:2] == b"\x33\xc9":  # vanilla: xor ecx, ecx
-        return False
-    return default
+        return False, True
+    return default, False
+
+
+def _decode_resource_delivery_hooks(
+    ram: Mapping[int, bytes],
+    sites: Mapping[str, int],
+    base_deliv: Mapping[int, int],
+    base_bonus: Mapping[int, bool],
+    base_leather_per_cow: int,
+) -> tuple[dict[int, int], dict[int, bool], int, list[str]]:
+    """Decode resource `baseDelivery`, `skirmishBonus`, and `leather_per_cow` from verified hook sites."""
+    deliv = dict(base_deliv)
+    bonus = dict(base_bonus)
+    leather_per_cow = base_leather_per_cow
+    failed: list[str] = []
+
+    # 1. Direct in-place sites (push <sb>; ...; push <bd>)
+    for site_key, rid, sb_off, bd_off in DIRECT_RESOURCE_HOOKS:
+        addr = sites.get(site_key)
+        ok = False
+        if addr is not None:
+            code = _read_bytes(ram, addr, max(sb_off, bd_off) + 2)
+            if (
+                code is not None
+                and code[sb_off - 1] == 0x6A
+                and code[bd_off - 1] == 0x6A
+                and code[sb_off] in (0, 1)
+                and 1 <= code[bd_off] <= 127
+            ):
+                bonus[rid] = bool(code[sb_off])
+                deliv[rid] = int(code[bd_off])
+                ok = True
+        if not ok:
+            failed.append(site_key)
+
+    # 2. In-place insertCode sites: Bread (baker_func) & Wheat (wheatfarmer_func)
+    for site_key, rid in (("res_bread", RT_BREAD), ("res_wheat", RT_WHEAT)):
+        addr = sites.get(site_key)
+        ok = False
+        if addr is not None:
+            code = _read_bytes(ram, addr, 12)
+            if code is not None:
+                if code[0] == 0xE9 and code[6] == 0x6A and code[8] == 0x6A:
+                    if code[7] in (0, 1) and 1 <= code[9] <= 127:
+                        bonus[rid] = bool(code[7])
+                        deliv[rid] = int(code[9])
+                        ok = True
+                elif code[0] == 0x53 and code[8] == 0x6A and 1 <= code[9] <= 127:
+                    bonus[rid] = False
+                    deliv[rid] = int(code[9])
+                    ok = True
+        if not ok:
+            failed.append(site_key)
+
+    # 3. In-place insertCode sites: Beer (brewer), Leather (tanner), Armor (armourer)
+    for site_key, rid, vanilla_first in (
+        ("res_ale", RT_ALE, 0x55),
+        ("res_leather", RT_LEATHERARMOR, 0x53),
+        ("res_armor", RT_IRONARMOR, 0x55),
+    ):
+        addr = sites.get(site_key)
+        ok = False
+        if addr is not None:
+            code = _read_bytes(ram, addr, 12)
+            if code is not None:
+                if code[0] == 0xE9 and code[5] == 0x6A and code[7] == 0x6A:
+                    if code[6] in (0, 1) and 1 <= code[8] <= 127:
+                        bonus[rid] = bool(code[6])
+                        deliv[rid] = int(code[8])
+                        ok = True
+                elif code[0] == vanilla_first:
+                    bonus[rid] = True
+                    deliv[rid] = 1
+                    ok = True
+        if not ok:
+            failed.append(site_key)
+
+    # 4. Dual-weapon trampoline sites (Fletcher: Bow/Xbow, Poleturner: Spear/Pike, Blacksmith: Mace/Sword)
+    for site_key, ware1, ware2 in DUAL_WEAPON_HOOKS:
+        addr = sites.get(site_key)
+        ok = False
+        if addr is not None:
+            code = _read_bytes(ram, addr, 12)
+            if code is not None:
+                target = resolve_trampoline(code, addr, 0)
+                if target is not None:
+                    stub = _read_bytes(ram, target, 96)
+                    if stub is not None:
+                        # Pattern: pop eax; jne +6; push <sb1>; push <bd1>; jmp +4; push <sb2>; push <bd2>
+                        idx = stub.find(b"\x58\x75\x06\x6a")
+                        if (
+                            idx >= 0
+                            and idx + 13 <= len(stub)
+                            and stub[idx + 5] == 0x6A
+                            and stub[idx + 7 : idx + 10] == b"\xeb\x04\x6a"
+                            and stub[idx + 11] == 0x6A
+                        ):
+                            sb1, bd1 = stub[idx + 4], stub[idx + 6]
+                            sb2, bd2 = stub[idx + 10], stub[idx + 12]
+                            if (
+                                sb1 in (0, 1)
+                                and sb2 in (0, 1)
+                                and 1 <= bd1 <= 127
+                                and 1 <= bd2 <= 127
+                            ):
+                                bonus[ware1], deliv[ware1] = bool(sb1), int(bd1)
+                                bonus[ware2], deliv[ware2] = bool(sb2), int(bd2)
+                                ok = True
+                elif code[0] == 0x55:
+                    bonus[ware1], deliv[ware1] = True, 1
+                    bonus[ware2], deliv[ware2] = True, 1
+                    ok = True
+        if not ok:
+            failed.append(site_key)
+
+    # 5. leather_per_cow_address (0x00559FC5): 53 6A <n> 6A <n> 6A 05 52 50
+    lpc_addr = sites.get("leather_per_cow")
+    lpc_ok = False
+    if lpc_addr is not None:
+        code = _read_bytes(ram, lpc_addr, 12)
+        if code is not None and code[0] == 0x53 and code[1] == 0x6A and code[3] == 0x6A:
+            if 0 <= code[2] <= 127:
+                leather_per_cow = int(code[2])
+                lpc_ok = True
+    if not lpc_ok:
+        failed.append("leather_per_cow")
+
+    return deliv, bonus, leather_per_cow, failed
 
 
 def probe_live(

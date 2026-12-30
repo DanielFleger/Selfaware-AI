@@ -88,7 +88,7 @@ IRON_REST, IRON_TILE = (
     160,
     32,
 )  # source: laufzeit_je_art.txt - 163 rounds: the carrier's own round, 158 ticks without the way and 16 a tile there and back
-STONE_A_MONTH = 3.2  # source: belege/2026-12-25_lexikon-armee/steinbruch_grenze_heute.txt - pieces a quarry breaks in a month
+STONE_A_MONTH = _PHYS.QUARRY_STONE_PER_MONTH  # unified with openshc_physics.QUARRY_STONE_PER_MONTH (3.2)
 OX_LOAD = 12  # source: shc-lexicon worker_states/helper_4_quarry_ox_iron.md - pieces of stone an ox carries
 OX_REST = (
     8 * (40 + 64) + 600
@@ -197,10 +197,9 @@ def iron(tiles, rules=None, fear=0):
     return load * MONTH_TICKS / max(dig, IRON_REST + IRON_TILE * tiles)
 
 
-def oxen(tiles, rules=None, fear=0):
-    """The ox tethers a quarry needs to have all of its stone fetched."""
-    load = ox_load(rules, fear)
-    return STONE_A_MONTH * (OX_REST + OX_TILE * tiles) / (load * MONTH_TICKS)
+def oxen(tiles, rules=None, fear=0, skirmish=True):
+    """The ox tethers a quarry needs to have all of its stone fetched (unified with `works.py`)."""
+    return _PHYS.quarry_ox_ratio(tiles, VANILLA if rules is None else rules, fear, skirmish)
 
 
 def apples(tiles, rules=None, fear=0):
@@ -336,7 +335,10 @@ class Worth:
             sum(n * iron(side(middle, at), self.rules, self.fear) for at, n in self.ore)
             / MINE_TILES
         )
-        quarry = STONE_A_MONTH * self.prices["stone"]
+        quarry = (
+            _PHYS.quarry_stone_output(VANILLA if self.rules is None else self.rules, self.fear)
+            * self.prices["stone"]
+        )
         stones = sum(
             n * max(0, quarry - self.worker * oxen(side(middle, at), self.rules, self.fear))
             for at, n in self.stone

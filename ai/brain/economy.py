@@ -209,9 +209,23 @@ PURPOSE = {
     growth.HUT: "wood",  # wood is what she builds with
     growth.GRANARY: "food_store",  # food has nowhere to go without it
     growth.APPLE_FARM: "food",  # food for her people - and with it popularity, and with that tax
+    works.DAIRY_FARM: "food",
+    works.HUNTER: "food",
+    works.WHEAT_FARM: "food",
+    works.MILL: "food",
+    works.BAKERY: "food",
     growth.HOVEL: "room",  # more people can come
     POST: "recruiting",  # the only building she needs to recruit
     works.ARMOURY: "weapon_store",  # the weapons her workshops make lie there until she sells them
+    works.FLETCHER: "income",
+    works.POLETURNER: "income",
+    works.BLACKSMITH: "income",
+    works.ARMOURER: "income",
+    works.TANNER: "income",
+    works.QUARRY: "income",
+    works.OX_TETHER: "income",
+    works.IRON_MINE: "income",
+    works.PITCH_RIG: "income",
     MARKET: "selling",  # what she has no use for becomes gold
     INN: "popularity",  # ale for her people: popularity that carries the tax
     works.HOP_FARM: "popularity",  # built for her inns when a barrel of her own costs less than one she buys
@@ -220,13 +234,22 @@ PURPOSE = {
     WELL: "fire_watch",  # its fire watch is the only one who puts a burning building out
     PILE: "goods_store",  # another block of her stockpile: each of its parts holds one kind of ware
 }  # what each building of her plan is for (Daniel 24.12.2026: no expense without a purpose)
-GOODS_OF = {growth.HUT: WOOD_WARE, growth.APPLE_FARM: FRUIT_WARE}  # the ware a workplace brings
+for _bid in (*_CORPUS.schema.BAD_FEAR_BUILDINGS, *_CORPUS.schema.GOOD_FEAR_BUILDINGS):
+    _bcode = _CORPUS.schema.BUILDING_CODE_BY_ID.get(_bid)
+    if _bcode:
+        PURPOSE.setdefault(_bcode, "popularity")
+GOODS_OF = {
+    growth.HUT: WOOD_WARE,
+    growth.APPLE_FARM: FRUIT_WARE,
+    works.DAIRY_FARM: works.CHEESE,
+    works.HUNTER: works.MEAT,
+}  # the ware a workplace brings
 
 
 def purpose(code, selling=()):
     """What she builds this building for. A workplace whose ware she already sells at her market is built for the
     gold it brings ("income"): she has enough of the ware itself."""
-    return "income" if GOODS_OF.get(code) in selling else PURPOSE[code]
+    return "income" if GOODS_OF.get(code) in selling else PURPOSE.get(code, "income")
 
 
 def numbers(view, me, types):

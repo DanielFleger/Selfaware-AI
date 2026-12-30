@@ -70,8 +70,10 @@ IRON_DIG_TICKS = 1695.0
 IRON_CARRIER_BASE_TICKS = 160.0
 IRON_TILE_TICKS = 32.0
 
-# Quarry & Ox Tether physics (OpenSHC UpdateQuarry.cpp + UpdateQuarryWorker.cpp)
-QUARRY_STONE_PER_MONTH = 9.0  # skirmish stone blocks/month cut into pile
+# Quarry & Ox Tether physics (OpenSHC UpdateQuarry.cpp + UpdateQuarryWorker.cpp):
+# UpdateQuarry animation cycle (~250 ticks/block in skirmish) -> 800 / 250 = 3.2 blocks/month
+# (matches ground.STONE_A_MONTH = 3.2 measured in steinbruch_grenze_heute.txt).
+QUARRY_STONE_PER_MONTH = 3.2
 OX_LOAD_BASE_TICKS = 8 * (40 + 64) + 600  # 1432 ticks: 8 loads + tether rest
 OX_TILE_TICKS = 32.0  # 16 ticks/tile each way
 
@@ -124,8 +126,12 @@ def effective_delivery(
     Negative fear boosts productivity above 100% (extra fractional goods carried in
     `productivityMod100`). Positive fear lowers work frequency (more breaks) but never
     reduces `ComputeGoodsProduced` below 100% per completed trip.
+    Exception: `UpdateMiller.cpp:336` deposits a hardcoded `1` `RT_FLOUR` per cycle
+    without scaling by negative fear or skirmish bonus.
     """
     base_d = rules.resource_delivery.get(ware, 1)
+    if ware == RT_FLOUR:
+        return float(base_d)
     idx = max(0, min(len(rules.fear.productivity) - 1, fear_level + 5))
     prod = max(100, rules.fear.productivity[idx])
     if skirmish and rules.global_skirmish_bonus and rules.resource_skirmish_bonus.get(ware, False):
@@ -363,6 +369,23 @@ def fear_combat_multiplier(rules: LiveRuleset, fear_level: int) -> float:
     return rules.fear.combat_pct[idx] / 100.0
 
 
+def quarry_stone_output(
+    rules: LiveRuleset = VANILLA,
+    fear_level: int = 0,
+    skirmish: bool = True,
+) -> float:
+    """Stone output per quarry per 800-tick game month shared by `ground.py` and `works.py`.
+
+    `UpdateQuarry.cpp` cuts at a fixed animation cadence (`QUARRY_STONE_PER_MONTH = 3.2`
+    blocks/month) unaffected by negative fear; positive fear adds worker resting breaks.
+    """
+    if fear_level <= 0:
+        return QUARRY_STONE_PER_MONTH
+    return QUARRY_STONE_PER_MONTH * fear_throughput_multiplier(
+        rules, RT_STONE, fear_level, skirmish
+    )
+
+
 def quarry_ox_ratio(
     dist: float,
     rules: LiveRuleset = VANILLA,
@@ -371,9 +394,10 @@ def quarry_ox_ratio(
 ) -> float:
     """Exact ox tethers required per quarry at distance `dist` to haul full output.
 
-    At `dist = 30`, F0:
-      - Vanilla (`ox_load = 12`): ~2.24 oxen (2-3 oxen per quarry)
-      - Ascension (`skirmishBonus = False`, `ox_load = 8`): ~3.36 oxen (3-4 oxen per quarry)
+    Shared single source of truth between `ground.py` (`ground.oxen` / `Worth.of`) and
+    `works.py` (`works.quarry_oxen_needed`):
+      - Vanilla (`ox_load = 12`): ~0.69 at dist 20, ~0.80 at dist 30 (1 ox), ~1.01 at dist 50 (2 oxen)
+      - Ascension (`skirmishBonus = False`, `ox_load = 8`): ~1.20 at dist 30 (2 oxen)
     """
     d = max(0.0, float(dist))
     load = effective_delivery(rules, RT_STONE, fear_level, skirmish)
@@ -383,7 +407,7 @@ def quarry_ox_ratio(
     if fear_level > 0:
         trip_ticks /= fear_throughput_multiplier(rules, RT_STONE, fear_level, skirmish)
     ox_stone_per_month = load * MONTH_TICKS / trip_ticks
-    return QUARRY_STONE_PER_MONTH / ox_stone_per_month
+    return quarry_stone_output(rules, fear_level, skirmish) / ox_stone_per_month
 
 
 def mill_mutex_flour_cap(
@@ -394,12 +418,12 @@ def mill_mutex_flour_cap(
 ) -> float:
     """Maximum flour per month one Mill can produce under OpenSHC's single-grinder mutex.
 
-    From `UpdateMill.cpp` (0x00416F80) & `UpdateMiller.cpp` (0x00554CC0):
+    From `UpdateMill.cpp` (0x00416F80) & `UpdateMiller.cpp:336` (0x00554CC0):
     Only one miller may occupy the mill (`unitID != 0 || killingPitField != 0`), setting
-    `outpostRelatedUnk4 = 300` while `UpdateMill` ticks every 2nd tick. Thus a single mill
-    has a hard serial grinding ceiling even with 3 assigned millers.
+    `outpostRelatedUnk4 = 300` while `UpdateMill` ticks every 2nd tick, and the miller
+    always deposits a hardcoded `1` `RT_FLOUR` per cycle (never multiplied by negative fear).
     """
-    delivery = effective_delivery(rules, RT_FLOUR, fear_level, skirmish)
+    delivery = 1.0
     # Serial mutex bottleneck vs 3 pipelined millers walking to stockpile
     serial_cycle = MILL_MUTEX_GRIND_TICKS + MILL_HANDOFF_TICKS
     walker_cycle = (serial_cycle + 2.0 * max(1.0, mill_to_stockpile) * MILLER_TILE_TICKS) / 3.0
@@ -468,12 +492,15 @@ def worker_cycle_prior(
         return max(0.0, (pieces_mine * scale * sell) / 2.0)
 
     if ware == RT_STONE:
-        # 3 quarry masons + oxen required at `dist`
+        # 3 quarry masons + oxen required at `dist` (unified with ground.py & works.py)
         oxen_req = quarry_ox_ratio(d, rules, fear_level, skirmish)
         ox_load = effective_delivery(rules, RT_STONE, fear_level, skirmish)
         trip_ticks = OX_LOAD_BASE_TICKS + OX_TILE_TICKS * d
+        if fear_level > 0:
+            trip_ticks /= fear_throughput_multiplier(rules, RT_STONE, fear_level, skirmish)
         ox_per_month = ox_load * MONTH_TICKS / trip_ticks
-        stone_month = min(QUARRY_STONE_PER_MONTH, oxen_req * ox_per_month) * scale
+        cut_month = quarry_stone_output(rules, fear_level, skirmish)
+        stone_month = min(cut_month, oxen_req * ox_per_month)
         workers = 3.0 + oxen_req
         return max(0.0, (stone_month * sell) / workers)
 

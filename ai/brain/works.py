@@ -352,6 +352,10 @@ def waiting(have, workers, rules=None):
         code: have.get(code, 0) * work["crew"] - at_work(code, workers)
         for code, work in table.items()
     }
+    if rules is None:
+        for code, work in EXTENDED_WORKS.items():
+            if have.get(code, 0) > 0:
+                found[code] = have[code] * work["crew"] - at_work(code, workers)
     for code, work in SERVICES.items():
         found[code] = have.get(code, 0) * work["crew"] - workers.get(work["worker"], 0)
     return {code: number for code, number in found.items() if number > 0}

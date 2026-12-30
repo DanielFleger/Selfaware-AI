@@ -374,6 +374,8 @@ class ProbeCapabilities:
     trampoline_hooks: bool = True
     start_resources: bool = True
     no_rush_table: bool = True
+    resource_delivery: bool = True
+    failed_hooks: tuple[str, ...] = ()
 
     @classmethod
     def disabled(cls) -> "ProbeCapabilities":
@@ -385,6 +387,8 @@ class ProbeCapabilities:
             trampoline_hooks=False,
             start_resources=False,
             no_rush_table=False,
+            resource_delivery=False,
+            failed_hooks=(),
         )
 
 
@@ -608,12 +612,12 @@ def vanilla_ruleset() -> LiveRuleset:
                 BT_STOCKPILE: (0, 0, 0, 0, 0),
                 BT_ARMORY: (5, 0, 0, 0, 0),
                 BT_FLETCHER: (20, 0, 0, 0, 100),
-                BT_BLACKSMITH: (20, 0, 0, 0, 100),
+                BT_BLACKSMITH: (20, 0, 0, 0, 200),
                 BT_POLETURNER: (10, 0, 0, 0, 100),
                 BT_ARMOURER: (20, 0, 0, 0, 100),
                 BT_TANNER: (10, 0, 0, 0, 100),
                 BT_BAKERY: (10, 0, 0, 0, 0),
-                BT_BREWERY: (10, 0, 0, 0, 100),
+                BT_BREWERY: (10, 0, 0, 0, 0),
                 BT_GRANARY: (5, 0, 0, 0, 0),
                 BT_QUARRY: (20, 0, 0, 0, 0),
                 BT_INN: (20, 0, 0, 0, 100),
@@ -636,9 +640,9 @@ def vanilla_ruleset() -> LiveRuleset:
                 BT_GATEHOUSESMALL: (0, 10, 0, 0, 0),
                 BT_DRAWBRIDGE: (10, 0, 0, 0, 0),
                 BT_GALLOWS: (0, 0, 0, 0, 50),
-                BT_STOCKS: (0, 0, 0, 0, 50),
-                BT_WITCHHOIST: (0, 0, 0, 0, 100),
-                BT_MAYPOLE: (0, 0, 0, 0, 30),
+                BT_STOCKS: (0, 0, 0, 0, 45),
+                BT_WITCHHOIST: (0, 0, 0, 0, 40),
+                BT_MAYPOLE: (0, 0, 0, 0, 25),
                 BT_GARDEN: (0, 0, 0, 0, 30),
                 BT_KILLINGPIT: (6, 0, 0, 0, 0),
                 BT_WATERPOT: (0, 0, 0, 0, 60),
@@ -647,28 +651,28 @@ def vanilla_ruleset() -> LiveRuleset:
                 BT_TOWER3: (0, 15, 0, 0, 0),
                 BT_TOWER4: (0, 35, 0, 0, 0),
                 BT_TOWER5: (0, 40, 0, 0, 0),
-                BT_CESSPIT: (0, 0, 0, 0, 20),
-                BT_BURNINGSTAKE: (0, 0, 0, 0, 50),
+                BT_CESSPIT: (0, 0, 0, 0, 40),
+                BT_BURNINGSTAKE: (0, 0, 0, 0, 45),
                 BT_GIBBET: (0, 0, 0, 0, 50),
-                BT_DUNGEON: (0, 0, 0, 0, 150),
-                BT_STRETCHINGRACK: (0, 0, 0, 0, 50),
+                BT_DUNGEON: (0, 0, 0, 0, 40),
+                BT_STRETCHINGRACK: (0, 0, 0, 0, 45),
                 BT_RACKFLOGGING: (0, 0, 0, 0, 50),
-                BT_CHOPPINGBLOCK: (0, 0, 0, 0, 50),
-                BT_DUNKINGSTOOL: (0, 0, 0, 0, 100),
+                BT_CHOPPINGBLOCK: (0, 0, 0, 0, 45),
+                BT_DUNKINGSTOOL: (0, 0, 0, 0, 40),
                 BT_DOGCAGE: (10, 0, 0, 0, 100),
-                BT_STATUE: (0, 0, 0, 0, 60),
-                BT_SHRINE: (0, 0, 0, 0, 60),
-                BT_DANCINGBEAR: (0, 0, 0, 0, 40),
+                BT_STATUE: (0, 0, 0, 0, 30),
+                BT_SHRINE: (0, 0, 0, 0, 30),
+                BT_DANCINGBEAR: (0, 0, 0, 0, 20),
             }
         ),
         building_housing=MappingProxyType(
             {
                 BT_HOVEL: 8,
-                BT_MANORHOUSE: 10,
+                BT_MANORHOUSE: 8,
                 BT_STONEKEEP: 10,
-                BT_STRONGHOLD: 10,
-                BT_KEEPFOUR: 10,
-                BT_KEEPFIVE: 10,
+                BT_STRONGHOLD: 12,
+                BT_KEEPFOUR: 14,
+                BT_KEEPFIVE: 16,
             }
         ),
         building_employees=MappingProxyType(

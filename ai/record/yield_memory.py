@@ -93,6 +93,27 @@ class YieldCell:
         )
 
 
+def _chain_fear_scale(
+    rules,
+    ware: int,
+    dist: float,
+    fear_level: int,
+    skirmish: bool,
+) -> float:
+    """Exact chain-specific fear ratio `prior(fear) / prior(0)` for consistent normalization.
+
+    Avoids bias on chains with nonlinear fear response (stone quarry cap + ox load, mill
+    mutex without negative-fear scaling, fixed-input workshops).
+    """
+    if fear_level == 0:
+        return 1.0
+    p0 = _PHYS.worker_cycle_prior(ware, dist, rules, fear_level=0, skirmish=skirmish)
+    pf = _PHYS.worker_cycle_prior(ware, dist, rules, fear_level=fear_level, skirmish=skirmish)
+    if p0 > 0.0 and pf >= 0.0:
+        return pf / p0
+    return _PHYS.fear_throughput_multiplier(rules, ware, fear_level, skirmish=skirmish)
+
+
 class YieldMemory:
     """Empirical-Bayes worker yield store isolated by `(physics_fp, balance_fp, chain, dist_bucket)`."""
 
@@ -164,7 +185,7 @@ class YieldMemory:
             return False
 
         ware = key[2]
-        scale = _PHYS.fear_throughput_multiplier(active, ware, fear_level, skirmish=skirmish)
+        scale = _chain_fear_scale(active, ware, dist, fear_level, skirmish)
         normalized = observed_yield / max(0.1, scale)
         weight = float(workers)
         cell.weight_sum += weight
@@ -183,20 +204,22 @@ class YieldMemory:
     ) -> float:
         """Empirical-Bayes posterior yield (gold / worker / month) scaled to `fear_level`.
 
-        Formula (at neutral fear F0):
-            posterior_f0 = (k0 * prior_f0 + sum(w_i * y_norm_i)) / (k0 + sum(w_i))
-        Then scaled by `fear_throughput_multiplier(rules, ware, fear_level)`.
+        With zero observations returns the exact OpenSHC physics `prior()` directly so
+        `abs(estimate - prior) < 1e-9` holds for every chain and fear level. With
+        observations, shrinks toward `prior_f0` at neutral fear F0 and scales via the
+        exact chain fear ratio `_chain_fear_scale`.
         """
         active = VANILLA if rules is None else rules
         key = self.key_for(active, chain, dist)
         ware = key[2]
-        prior_f0 = _PHYS.worker_cycle_prior(ware, dist, active, fear_level=0, skirmish=skirmish)
         cell = self._cells.get(key)
         if cell is None or cell.weight_sum <= 0.0:
-            est_f0 = prior_f0
-        else:
-            est_f0 = (self.k0 * prior_f0 + cell.weighted_yield_sum) / (self.k0 + cell.weight_sum)
-        scale = _PHYS.fear_throughput_multiplier(active, ware, fear_level, skirmish=skirmish)
+            return _PHYS.worker_cycle_prior(
+                ware, dist, active, fear_level=fear_level, skirmish=skirmish
+            )
+        prior_f0 = _PHYS.worker_cycle_prior(ware, dist, active, fear_level=0, skirmish=skirmish)
+        est_f0 = (self.k0 * prior_f0 + cell.weighted_yield_sum) / (self.k0 + cell.weight_sum)
+        scale = _chain_fear_scale(active, ware, dist, fear_level, skirmish)
         return est_f0 * scale
 
     def cell(self, rules, chain: int | str, dist: float) -> YieldCell | None:
