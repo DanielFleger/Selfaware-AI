@@ -38,6 +38,7 @@ import importlib.util
 import math
 import os
 import pickle
+import statistics
 import subprocess
 import sys
 import threading
@@ -79,6 +80,34 @@ NEAR = 15  # source: the same notes - the game takes no wall with an enemy so ne
 EVERY = 400  # source: own choice SAI 27.12.2026, not measured - Daniel's to decide
 MONTH = 800  # source: shc-lexicon popularity_rules.json, calendar - as often she looks at a ring that is closed, or not worth it yet
 ON_FOOT = 24  # source: ai/brain/ways.py - a spearman: somebody who walks and climbs nothing
+# The ticks at which the lords fell in her recorded matches of 28. to 30.12.2026, one in each, and those who never did in one of 19,000
+# ticks and more. source: belege/2026-12-30_partie-probe/wann_faellt_er.txt, "won" and "end"
+FELL = (
+    3969,
+    4093,
+    4116,
+    5482,
+    7843,
+    8235,
+    8727,
+    9447,
+    10432,
+    12196,
+    12499,
+    13578,
+    14089,
+    15721,
+    15846,
+    16327,
+    17341,
+    20287,
+    21755,
+)  # source: the same file
+FELL += (
+    (math.inf,) * 4
+)  # source: the same file - 20261228T213548Z, 20261229T124730Z, 20261229T124934Z, 20261229T234126Z
+# What the ring around her keep takes before it is planned.
+SMALL_STONE = 40  # source: belege/2026-12-30_kleiner-ring/klein_wann_2_1000.txt - 39.2 pieces of stone on Green Haven
 # So many tiles lie between her keep and the small ring at least. 3 and 5 give the same line on Green Haven (klein_trocken.txt).
 CLOSE = 3  # source: own choice SAI 30.12.2026
 
@@ -97,16 +126,27 @@ it is worth to buy for them, both {"stone": pieces, "wood": pieces}; `men`: how 
 `gain`: the gold all of it brings beyond what it costs."""
 
 
-def lasts(looked_at, enemies):
+def stood(tick):
+    """How many ticks the lords who still stood at this tick of a recorded match stood after it, the middle one (FELL). None when
+    none of them stood that long."""
+    left = [fell - tick for fell in FELL if fell > tick]
+    return statistics.median_low(left) if left else None
+
+
+def lasts(looked_at, enemies, tick):
     """The ticks until the last of these enemies has fallen, as her own strikes reckon it: one lord after the other, and as many
     storms at each as his chance to live through one asks for. Endless when she knows no way to one of them. `looked_at`: the best
     she can do against each of them, and what those who are out already do (aims.Aims, looked_at and under_way): where these
-    bring him down for sure nobody else adds anything, and that is not the same as no way."""
+    bring him down for sure nobody else adds anything, and that is not the same as no way. And no less than the lords of her
+    recorded matches stood from this `tick` on (stood): before tick 3,000 her storms said 2,000 ticks and it took them 10,800, and
+    with an enemy about to fall no ring was ever worth its slaves."""
+    if not enemies:
+        return 0.0
     total = 0.0
     for enemy in enemies:
         storms = [a for a in looked_at if a.enemy == enemy and a.what == "lord" and a.chance > 0]
         total += min(((a.waits + a.work) / a.chance for a in storms), default=math.inf)
-    return total
+    return max(total, stood(tick) or 0.0)
 
 
 def rent(gold, ticks):
@@ -312,10 +352,10 @@ class Mason:
         parts = beside, beside | self.ring.first, self.ring.strip
         return tuple({c for c in part if ring.digs(m, c)} for part in parts)
 
-    def choose(self, m, threat, has, sells, buys, crew=0, more=0, slave=0):
+    def choose(self, m, threat, has, sells, buys, crew=0, more=0, costs=lambda men: 0.0):
         """The Work that is worth it now. `threat`: Threat; `has`: her stone and her wood; `sells` and `buys`: what the market pays for
         a piece and what it asks, None for a ware it does not sell; `crew`: how many dig already or have nothing better to do,
-        `more`: how many could come to them, and `slave`: what each of those costs."""
+        `more`: how many could come to them, and `costs`: what it costs her that so many come."""
         parts, (beside, row, water) = self.missing(m), self.undug(m)
         gate = parts["gate"] + parts["bridge"]
         works = {
@@ -344,7 +384,7 @@ class Mason:
                 """What it saves her when so many dig, less what those who come to them cost."""
                 after = DIG * dig / max(1, n)
                 more_of_it = spared({*there, name}, after) - spared(there, after)
-                return more_of_it - slave * max(0, n - crew)
+                return more_of_it - costs(max(0, n - crew))
 
             diggers = 0
             if dig:

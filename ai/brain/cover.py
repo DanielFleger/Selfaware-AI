@@ -523,6 +523,16 @@ class Scene:
         """Whether nobody sees an assassin there, and nobody is about to."""
         return not self.level[ways.cell(tile)]
 
+    def covered(self, tile):
+        """Whether an assassin can wait there: nobody sees him, and no shooter has a free line to him, however far off he stands. Those who
+        waited 22 to 28 tiles from the nearest shooter lost 12,000 to 28,060 health in each of three matches of 30.12.2026: a soldier
+        walks up, sees them, and then all who have a line shoot (belege/2026-12-30_partie-probe, wo_getroffen_*.txt)."""
+        return not self.level[ways.cell(tile)] and not self.shot(tile)
+
+    def shot(self, tile):
+        """Whether a shooter of theirs has a free line to it."""
+        return bool(self.who[ways.cell(tile)])
+
     def quiet(self, tile):
         """Whether an assassin who waits there fares hardly worse than out of sight: nobody is within 23 tiles of it. Who stood 28 to 30
         tiles from the nearest of his soldiers lost 0.48 health a tick when none had been nearer in the 800 ticks before, 0.65 when
@@ -793,14 +803,21 @@ class Scene:
         return tiles[:at] + rest[: end + 1]
 
     def out(self, start, price):
-        """The way out of their sight on which her men lose least, as tiles; only the start when they are out of it."""
+        """The way out of their sight on which her men lose least, as tiles; only the start when they are out of it. Where hardly farther
+        off (ROUND_IT) house, wall or hill stand between them and every shooter, it leads there (covered)."""
         start = self.map.footing(tuple(start), start, ASSASSIN)
         first, link, harm, gates = ways.cell(start), self.map.link, self._harm, self.gates
         costs, before, line = {first: 0.0}, {first: None}, [(0.0, first)]
+        unseen, most = None, math.inf
         while line:
             cost, cell = heappop(line)
+            if cost > most:
+                break
             if not self.level[cell]:
-                return way_to(cell, before)
+                if not self.who[cell]:
+                    return way_to(cell, before)
+                if unseen is None:
+                    unseen, most = cell, cost + ROUND_IT * PACE * price
             for off in STEPS[link[cell]]:
                 there = cell + off
                 if there in gates:
@@ -809,7 +826,7 @@ class Scene:
                 if new < costs.get(there, math.inf):
                     costs[there], before[there] = new, cell
                     heappush(line, (new, there))
-        return [start]
+        return [start] if unseen is None else way_to(unseen, before)
 
     def seen_by_all(self):
         """The same danger for somebody who is no assassin: him everybody sees who has a free line to him."""

@@ -40,7 +40,12 @@ def threat(walkers=0, climbers=0, lasts=math.inf, income=10.0):
 
 def picture(**more):
     """What her starter knows of her castle at this view, as far as the ring asks for it."""
-    s = {"blind": False, "means": {"income": 1.0, "idle": 0}, "enemies": [1], "allies": []}
+    s = {
+        "blind": False,
+        "means": {"income": 1.0, "idle": 0, "fire": 0},
+        "enemies": [1],
+        "allies": [],
+    }
     s.update(keeps={2: KEEP, 1: HIS_KEEP}, hostile={}, stone=200, wood=50, gold=0, tick=3000)
     s.update(goods={W.STONE: 200}, buildings={run.economy.MARKET_TYPE: 1}, positions={})
     s.update(army={"melee": [], "ranged": [], "raiders": []}, home=KEEP)
@@ -143,7 +148,7 @@ def test_her_ring_is_planned_beside_her_looks_and_begun_at_a_later_one(play):
     walls = mason.takes(p.ring_work.lay)[STONE]
     ((_, laid, _), (_, marked, _)) = play.orders()
     assert play.orders() == [("lay", laid, "queued"), ("mark", marked, "queued")]
-    assert laid == len(p.ring_work.lay) and marked > 0 and p.ring_work.men == 8
+    assert laid == len(p.ring_work.lay) and marked > 0 and p.ring_work.men > 8
     gate = p.mason.ring.gate
     builds = [c["baue"] for c in play.sent if "baue" in c]
     corners = [corner for _type, _kind, corner in gate.buildings()]
@@ -156,7 +161,7 @@ def test_her_ring_is_planned_beside_her_looks_and_begun_at_a_later_one(play):
     (line,) = [line for line in play.lines if "legt einen Ring um ihre Burg" in line]
     assert "das Tor mit Zugbrücke bei (%d,%d)" % gate.front in line
     assert "Männer für 3000 Gold gegen ein Heer" in line
-    assert ("%.1f" % walls).replace(".", ",") + " Stein und 8 Sklaven" in line
+    assert ("%.1f" % walls).replace(".", ",") + " Stein und %d Sklaven" % p.ring_work.men in line
 
 
 def test_a_plan_that_comes_to_nothing_is_told_once_and_she_plays_on(play, monkeypatch):
@@ -354,6 +359,9 @@ def test_a_plan_she_could_not_begin_at_once_is_made_anew_when_her_town_has_outgr
     p = play.player
     first = p.mason.ring
     assert play.orders() == [] and first
+    assert (
+        p.ring_work.lay and p.ring_work.men == 0
+    )  # and nobody digs before its first part is paid for
     monkeypatch.setattr(
         p, "ring_sites", lambda _seen, _small=False: [HOUSE, (*land.spot(14, 14), 4)]
     )
@@ -569,10 +577,28 @@ def test_what_holds_an_army_up_frees_the_gold_she_earns_meanwhile():
         patch.undo()
 
 
+def test_the_stone_of_her_start_is_kept_for_the_ring_around_her_keep():
+    p, _said, _notes, bridge, world, _locked = stand_in.seated()
+    more = {"buildings": stand_in.MARKET, "wares": {W.STONE: 45}}
+    p.close_ring = lambda _picture: True
+    p.step(stand_in.scene(3, world, **more))
+    assert bridge.sales() == []
+    p.close_ring = lambda _picture: False  # there is no room for one, or no enemy
+    p.step(stand_in.scene(4, world, **more))
+    assert bridge.sales() == [W.STONE]
+
+
+def test_the_ring_around_her_keep_does_not_wait_for_her_opening(play):
+    s = assassins_come(play)
+    play.player.settled = False
+    play.look(**s)
+    assert play.player.mason.small and play.player.mason.asked
+
+
 def test_the_stone_for_her_ring_is_not_sold():
     p, _said, notes, bridge, world, _locked = stand_in.seated()
     p.ring_work = mason.Work([], {STONE: 32.25, WOOD: 10}, {STONE: 0, WOOD: 0}, 0, 90.0)
-    p.ring_tick = 3
+    p.ring_tick, p.no_close_ring = 3, True
     more = {"buildings": stand_in.MARKET}
     p.step(stand_in.scene(3, world, wares={W.STONE: 40}, **more))
     assert bridge.sales() == []  # with 33 kept seven are left, and eight belong to her granary
@@ -598,7 +624,7 @@ def test_her_slaves_hear_where_to_dig_and_it_goes_into_the_record(play):
     play.begun(**crew(3))
     p = play.player
     moat = p.moat()
-    assert (moat.men, moat.kept) == (p.ring_work.men, p.raid_size) and moat.men == 3
+    assert (moat.men, moat.kept) == (p.ring_work.men, p.raid_size) and moat.men > 3
     at = {nr: (DOOR[0], DOOR[1] + n) for n, nr in enumerate((700, 701, 702))}
     told = moat.spades(at, [])
     marked = {c for c in p.mason.ring.strip if p.roads.map.logic[c] & ring.PLANNED}
@@ -615,16 +641,24 @@ def test_her_slaves_hear_where_to_dig_and_it_goes_into_the_record(play):
 
 
 @pytest.mark.parametrize(
-    "idle, come",
-    [(army.SPARE - 1, 0), (army.SPARE, run.COMERS), (army.SPARE + 4, run.COMERS + 4)],
+    "fire, come",
+    [(0, run.COMERS), (3, run.COMERS + 3), (army.SPARE + 4, run.COMERS + army.SPARE + 4)],
 )
-def test_a_full_fire_sends_people_to_dig_as_fast_as_new_ones_come(idle, come, play, monkeypatch):
+def test_everybody_at_her_fire_and_whom_a_month_brings_can_dig(fire, come, play, monkeypatch):
     p, asked = play.player, []
     choose = p.mason.choose
     monkeypatch.setattr(p.mason, "choose", lambda *told: asked.append(told[6]) or choose(*told))
-    play.begun(means={"income": 1.0, "idle": idle}, **crew(3))
+    play.begun(means={"income": 1.0, "idle": 0, "fire": fire}, **crew(3))
     assert asked == [come]
-    assert p.ring_work.men > 3 if come else p.ring_work.men == 3
+    assert p.ring_work.men > 3
+
+
+def test_people_whose_work_brings_more_than_the_ring_do_not_dig(play):
+    p = play.player
+    # each who digs keeps all her workplaces waiting for as long as it takes until the next one comes
+    dear = {"income": 1.0, "idle": 0, "fire": 9, "arrivals": 50, "jobs": 10.0}
+    play.begun(means=dear, **crew(3))
+    assert p.ring_work.men == 3
 
 
 def test_without_work_at_the_ring_there_is_nothing_to_dig(play):
@@ -642,7 +676,7 @@ def test_she_raises_the_slaves_the_moat_is_worth():
     p.ring_tick = 3
     guard = stand_in.archers(army.GUARD_SIZE)
     more = {"gold": 1000, "buildings": dict(stand_in.AFTER_OPENING), "workers": stand_in.STAFF}
-    p.step(stand_in.scene(3, world, guard, peasants=army.SPARE, **more))
+    p.step(stand_in.scene(3, world, guard, peasants=army.WAVE, **more))
     (need,) = [need for need in p.open_needs if need["purpose"] == "moat"]
     assert (need["unit_type"], need["size"], need["missing"]) == (army.SLAVE, 9, 9)
     assert [c["werbe"]["typ"] for c in bridge.sent if "werbe" in c] == [army.SLAVE] * army.WAVE
@@ -655,6 +689,7 @@ def test_she_raises_the_slaves_the_moat_is_worth():
 def test_what_her_castle_has_to_fear_is_the_price_of_the_men_she_lacks(monkeypatch):
     p, *_rest = stand_in.seated()
     monkeypatch.setattr(army, "watch_need", lambda s: (4 - s["coming"].get(75, 0), 1, 9))
+    monkeypatch.setattr(mason, "FELL", ())
     monkeypatch.setattr(army.guard, "can_come", lambda _picture: (1, 11))
     p.coming = {75: 1}
     p.open_needs = [{"purpose": "lord_guard", "unit_type": army.ARAB_SWORDSMAN, "missing": 2}]

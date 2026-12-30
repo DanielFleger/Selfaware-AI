@@ -740,21 +740,23 @@ class Strikes:
         return (plan.more.enemy, plan.men, plan.more.what) if plan and plan.men else None
 
     def first(self, s):
-        """Whether the men who are missing for what is worth waiting for come before her castle: for a lord, when he has fallen sooner so
-        than when all her gold goes into her castle first (aims.castle_first); for his houses, when each of them brings more for a
-        tick than the peasant he was would bring at one of her open workplaces. `s["means"]`: how many of these are "open", and the
-        gold all of them together would bring in a tick ("jobs")."""
+        """Whether the men who are missing for what is worth waiting for come before her castle: when each of them brings more for a tick
+        than his price would bring there (aims.YIELDS), as long as her castle has a use for gold, and at his houses than the peasant he was
+        would bring at one of her open workplaces, too - at his lord that is taken off already (aims.holds_up). A lord counts by what he
+        can still do her harm with (aims.presses): one who raises nobody any more can wait while her castle grows. Until 30.12.2026 he came
+        first whenever he fell sooner so: in a match of that day 57 assassins were raised by tick 8,000, and her first inn stood at tick
+        15,837. `s["means"]`: the gold her castle has a use for ("wants"), how many workplaces are "open", and the gold all of them
+        together would bring in a tick ("jobs")."""
         plan, means = self.plan(s), s.get("means") or {}
         if not plan or not plan.men:
             return False
         missing = plan.men - round(strength(self._near(s), s.get("health", {})))
-        aim = plan.more
-        if aim and aim.what == "lord" and aim.chance > 0 and means and missing > 0:
-            goes = (1 - aim.chance) / aim.chance  # so many more of them on average than the one
-            later, richer = aims.castle_first(means, missing)
-            men_first = aim.waits + goes * aims.again([means], aim.lost)
-            return men_first <= max(aim.waits, later) + goes * aims.again([richer], aim.lost)
-        return plan.gain * means.get("open", 0) > missing * means.get("jobs", 0.0)
+        costs = assassin.COSTS * aims.YIELDS if means.get("wants") else 0.0
+        if plan.more.what == "lord":
+            return plan.gain * aims.presses(s, plan.more.enemy) > missing * costs
+        if means.get("open"):
+            costs += means.get("jobs", 0.0) / means["open"]
+        return plan.gain > missing * costs
 
     def wants_slaves(self, s):
         """(enemy, how many slaves she wants to have at home, to open his castle, how many stand there), None when none is missing."""
@@ -1402,7 +1404,9 @@ class Strikes:
         self.chosen[enemy] = tick
         men, starts = self._comers(s, enemy, units, every)
         found = self.aims.meeting(s, enemy, starts, men)
-        return found if found and apart(found, lord) < apart(tile, lord) - aims.SAME else tile
+        nearer = found and apart(found, lord) < apart(tile, lord) - aims.SAME
+        # and nobody goes on waiting where a shooter has got a line to him since
+        return found if nearer or (found and not s["scene"]().covered(tile)) else tile
 
     def _comers(self, s, enemy, units, every):
         """(How many go at this lord, the tiles from where they come): these, her other squads out against him, those of her other places
@@ -1733,7 +1737,7 @@ class Strikes:
             if what == "house" and number in houses:
                 at.setdefault(number, []).append(self._until(nr, s["positions"][nr]))
         return sum(
-            houses[number].worth / max(1, felled(arrivals, blows_for(houses[number]))[0])
+            houses[number].razed / max(1, felled(arrivals, blows_for(houses[number]))[0])
             for number, arrivals in at.items()
         )
 
@@ -2378,7 +2382,7 @@ class Strikes:
             ]
             far = [roads[number, at][1] * PACE for at in range(len(best))]
             house = houses[number]
-            offers[number] = wave.Offer(house.worth, blows, lines, far, house.same).after(gone)
+            offers[number] = wave.Offer(house.razed, blows, lines, far, house.same).after(gone)
         health = sum(s.get("health", {}).get(nr, FULL) for nr in men)
         found = wave.plan(offers, len(men), health, scene.fire, assassin.steps, GOLD, LEAST)
         return Wave(*found, roads)
@@ -2527,7 +2531,7 @@ class Strikes:
             hurt = sum(map(scene.fire, line[: len(line) - len(leave)])) * wave.STEP
             lives = min(1.0, s.get("health", {}).get(nr, FULL) / max(hurt * share, 1.0))
             costs = fire.more(line) - fire.more(home[first])
-            gold = houses[number].worth * brought[-1] / blows[number] * lives - GOLD * costs
+            gold = houses[number].razed * brought[-1] / blows[number] * lives - GOLD * costs
             return gold / (falls + 1)
 
         rates, given = {pair: brings(*pair) for pair in ways}, 0
@@ -2635,7 +2639,7 @@ class Strikes:
             if not way or stays:
                 if stays:
                     self.stays[nr] = meets
-                if what == "out" and (scene.hidden(here) or nr not in s["idle"]):
+                if what == "out" and (nr not in s["idle"] or len(hides) < 2):
                     continue
                 way = hides
             self._send(nr, ("out", way[-1]), scene.stations(way, PRICE) or [way[-1]], way)
@@ -2712,6 +2716,7 @@ class Strikes:
                 for nr in squad.units
                 if apart(positions[nr], tile) <= HELP
                 and not (self.goal.get(nr, ("",))[0] == "foe" and self.goal[nr][1] in at_him)
+                and not (foe not in at_him and self._lets_him_come(s, squad, foe, positions[nr]))
                 # who has come to his lord strikes at him, whoever strikes at them
                 and tuple(positions[nr]) not in at_lord
             ]
@@ -2721,6 +2726,16 @@ class Strikes:
                 at_him.setdefault(foe, []).append(nr)
         if prey and squad.wave == "works":
             self._after_them(s, squad, prey, at_him)
+
+    @staticmethod
+    def _lets_him_come(s, squad, foe, here):
+        """Whether he waits in cover for this man of theirs instead of going out to him: he stands where their shooters have a line to,
+        her man where none has. What her men lost before the storm they lost mostly in such fights before his walls, 72,920 to 77,380
+        health in each of three matches of 30.12.2026 (belege/2026-12-30_partie-probe, wo_getroffen_*.txt). A shooter does not come."""
+        if squad.storm or foe in squad.prey or s["hostile_kinds"][foe] in SHOOTERS:
+            return False
+        there, scene = s["hostile"][foe], s["scene"]()
+        return scene.shot(there) and not scene.shot(tuple(here)) and apart(here, there) > STRIKES
 
     def _after_them(self, s, squad, prey, at_him):
         """Whose man has fallen goes at the next one of those they hunt: at the one with fewest of them at him, the nearest of these."""

@@ -388,21 +388,23 @@ def needs(s):
     _, missing, kind, place = max(wanted, default=(0, 0, None, 0))
     if missing > 0:
         need("defence", kind, missing + mine[kind], missing, -place)
+    # what a wave of slaves more would bring (raid.Raids.offer), and how many wait for it at her keep already
+    offer, slaves = s.get("raid"), s.get("raiders_waiting", 0) + coming.get(SLAVE, 0)
+    # those who wait for a raid dig meanwhile, but when it sets out they are gone. How many are worth it the ring itself has reckoned,
+    # with what it costs that they leave her fire (mason.choose). They come before the swordsmen beside her lord: once it is closed
+    # he needs none, and all of them together cost what one or two of these do
+    crew, dig = s.get("diggers", 0) + (0 if offer else slaves), s.get("moat_men", 0)
+    if crew < dig:
+        need("moat", SLAVE, dig, dig - crew, ring=True)
     beside_him = s.get("lord_guard")  # guard.wanted
     if beside_him:
         enemy, _, men = beside_him
         have = len(swordsmen_at_home(s)) + coming.get(ARAB_SWORDSMAN, 0)
         if have < men:
             need("lord_guard", ARAB_SWORDSMAN, men, men - have, enemy)
-    # what a wave of slaves more would bring (raid.Raids.offer), how many assassins the next strike takes
-    # (strike.Strikes.offer), and who waits for each of them at her keep already
-    offer, slaves = s.get("raid"), s.get("raiders_waiting", 0) + coming.get(SLAVE, 0)
     if offer and slaves < offer[2] and s["idle_peasants"] >= SPARE:
         need("raid", SLAVE, offer[2], offer[2] - slaves, offer[0])
-    # those who wait for a raid dig meanwhile, but when it sets out they are gone
-    crew, dig = s.get("diggers", 0) + (0 if offer else slaves), s.get("moat_men", 0)
-    if crew < dig and s["idle_peasants"] >= SPARE:
-        need("moat", SLAVE, dig, dig - crew)
+    # how many assassins the next strike takes (strike.Strikes.offer), and who waits for it
     strikes, ready = s.get("strike"), s.get("strikers_waiting", 0) + coming.get(ASSASSIN, 0)
     # The moat around her granary (ditch.py) takes whom her strikes cannot have now: when nobody is missing for them, when there is no
     # gold for another assassin, or when more than enough people sit at her fire. Who digs there raids afterwards
@@ -543,20 +545,31 @@ def at_hand(s, fire, open_jobs):
     return fire if alarm else fire - open_jobs
 
 
+def kept_from(s, need):
+    """The gold these men may not have: what her castle has a use for now (`s["castle_gold"]`), when they are for a strike and it brings
+    more there (`s["strike_first"]`, strike.Strikes.first)."""
+    waits = need["purpose"] in ("strike", "escort") and not s.get("strike_first")
+    return GOLD_RESERVE + (s.get("castle_gold", 0) if waits else 0)
+
+
+def may_take(s, need):
+    """How many of the peasants at her fire she can have for this need: those no work waits for (at_hand). For a strike
+    `s["strike_peasants"]` and for the ring around her keep `s["ring_peasants"]`: who reckoned these men counted what it costs that
+    they come before the workplaces that are open."""
+    key = "strike_peasants" if need["purpose"] == "strike" else need.get("ring") and "ring_peasants"
+    return max(s["idle_peasants"], s.get(key, s["idle_peasants"]))
+
+
 def recruit(s):
     """(unit type, how many, the need they are for) or None. Only for her most urgent open need: gold and peasants are
     not spent on a later one while it waits, and with no need open nobody is recruited. Whom of the peasants at her
-    fire she can take, at_hand says: a need that is open comes before a new workplace. `s["strike_peasants"]`: those she can
-    have for a strike - all of them when its men come before the workplaces that are open (strike.py, first)."""
+    fire she can take, may_take says: a need that is open comes before a new workplace."""
     if not s["buildings"].get(POST_TYPE):
         return None
     for need in needs(s):
         kind = need["unit_type"]
-        affordable = (s["gold"] - GOLD_RESERVE) // PRICE[kind]
-        free = s["idle_peasants"]
-        if need["purpose"] == "strike":
-            free = max(free, s.get("strike_peasants", free))
-        number = min(WAVE, need["missing"], affordable, free)
+        affordable = (s["gold"] - kept_from(s, need)) // PRICE[kind]
+        number = min(WAVE, need["missing"], affordable, may_take(s, need))
         return (kind, number, need) if number > 0 else None
     return None
 
@@ -567,10 +580,7 @@ def levy(s, fire):
     if not s["buildings"].get(POST_TYPE):
         return None
     for need in needs(s):
-        free = s["idle_peasants"]
-        if need["purpose"] == "strike":
-            free = max(free, s.get("strike_peasants", free))
-        return need["unit_type"], need["missing"], max(0, fire - free), need
+        return need["unit_type"], need["missing"], max(0, fire - may_take(s, need)), need
     return None
 
 

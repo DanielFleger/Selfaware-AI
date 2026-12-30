@@ -113,10 +113,8 @@ FELT = 0.25
 # The least gold for a tick a place of hers takes in once it has been built up. source: the same folder,
 # was_die_burg_zurueckbringt.txt (27.12.2026): of 28 seats in the team probes 44 to 59 the poorest took in 559 gold from tick 4,000 to 12,000
 POOR = 0.07
-# What gold brings that goes into her castle instead of into men: nothing for so many ticks, and from then on so much of it in each
-# tick. source: belege/2026-12-26_raubzug/was_die_burg_zurueckbringt.txt (27.12.2026), 28 seats in the team probes 44 to 59: of each piece of
-# gold more until tick 4,000 there had come back 0.17 (give or take 0.13) by tick 8,000 and 0.76 (0.35) by tick 12,000
-RIPENS, YIELDS = 4800, 0.00015
+# What each piece of gold brings in a tick that goes into her castle instead of into men, from 4,800 ticks on
+YIELDS = 0.00015  # source: belege/2026-12-26_raubzug/was_die_burg_zurueckbringt.txt (27.12.2026), 28 seats in the team probes 44 to 59
 PLANS = 800  # source: own choice SAI 26.12.2026 - a game month: after it the way to a lord is looked for anew
 # The health a tick is worth to each of those who go at a lord: fifteen men who bring 5,000 gold in 4,000 ticks miss 0.083 gold each
 # for a tick they come later, and a man of 60 gold has 15,000. source: own choice SAI 27.12.2026, reckoned - Daniel's to decide
@@ -286,20 +284,22 @@ def over(means, waits, work, chance, lost):
     return waits + (work + again(means, lost)) / chance if chance > 0 else math.inf
 
 
-def castle_first(means, more):
-    """(in how many ticks she has so many men more when all the gold she has goes into her castle first, and the means she has by
-    then): what that brings comes late (RIPENS, YIELDS)."""
-    comes = means["income"] + means.get("jobs", 0.0)
-    later = dict(means, income=means["income"] + means["gold"] * YIELDS, gold=0)
-    costs = more * assassin.COSTS
-    if comes * RIPENS >= costs:
-        by_gold = costs / comes
-    else:
-        richer = comes + means["gold"] * YIELDS
-        by_gold = RIPENS + (costs - comes * RIPENS) / richer if richer > 0 else math.inf
-    men = more - means["fire"]
-    by_men = 0.0 if men <= 0 else men * means["arrivals"] if means["arrivals"] else math.inf
-    return max(by_gold, by_men), later
+def presses(s, enemy):
+    """What part of his lord's worth (prize) this enemy can still do her harm with: his soldiers, and those who will come to him as long
+    as something stands where he raises them (raid.TRAINS). Whoever raises nobody any more has time to fall: then her gold brings more in
+    her castle than in men who end the match a few months sooner (the owner's word of 30.12.2026; strike.Strikes.first)."""
+    his = sum(
+        SOLDIER.get(kind, 0) * number
+        for where in ("defence_kinds", "field_kinds")
+        for kind, number in (s.get(where) or {}).get(enemy, {}).items()
+    )
+    houses = (s.get("houses") or {}).values()
+    his += sum(
+        raid.TRAINS[kind]
+        for kind in {house.kind for house in houses if house.owner == enemy} & set(raid.TRAINS)
+    )
+    whole = prize(s, enemy)
+    return min(1.0, his / whole) if whole > 0 else 0.0
 
 
 def felt(s, enemy):
@@ -892,7 +892,7 @@ class Aims:
             marks = [scene.marks(tile) for _, tile in sorted(scene.sides(house))[:MEN]]
             sides = [([at] * SEEN_FOR, at) for at in marks]
             blows = assassin.blows_for(house)
-            one = wave.Offer(part * house.worth, blows, sides, same=part * house.same)
+            one = wave.Offer(house.felt(part).razed, blows, sides, same=part * house.same)
             offers[nr] = one.after(part * gone)
         walk, found = apart(start, s["keeps"][enemy]) * self.pace(s, start) * assassin.WINDING, []
         alone = course(offers, helpers, scene.fire)
@@ -936,7 +936,8 @@ class Aims:
                 costs += rent(aim.men, aim.work, aim.slaves, within)
             gold = aim.gold * to_have - costs
             found.append(aim._replace(gold=gold, lost=aim.lost * to_have))
-        return [aim for aim in found if aim.gold > 0]
+        found = [aim for aim in found if aim.gold > 0]
+        return found
 
     def choose(self, s, have, out=None):
         """The Plan for her men at home: which aim, or which two at once, bring most for a tick. `out`: {enemy: Others}, who is

@@ -165,11 +165,18 @@ def test_she_recruits_slaves_for_the_moat_before_the_men_for_her_next_strike():
     # those a raid waits for are gone when it sets out: they are not counted for the moat
     raids = dict(s, raid=(NEAREST, 90.0, 9))
     assert [(n["purpose"], n["missing"]) for n in army.needs(raids)][:2] == [
-        ("raid", 4),
         ("moat", 10),
+        ("raid", 4),
     ]
-    few = dict(s, idle_peasants=army.SPARE - 1)  # her workplaces wait for her peasants
-    assert [need["purpose"] for need in army.needs(few)] == ["strike"]
+    # her workplaces wait for her peasants: the ring has reckoned what that costs (mason.choose)
+    few = dict(s, idle_peasants=0, gold=1000, buildings={army.POST_TYPE: 1})
+    assert [need["purpose"] for need in army.needs(few)] == ["moat", "strike"]
+    assert army.recruit(few) is None
+    assert army.recruit(dict(few, ring_peasants=3))[:2] == (SLAVE, 3)
+    assert army.levy(dict(few, ring_peasants=3), 4)[:3] == (SLAVE, 5, 1)
+    # and before the swordsmen beside her lord: a closed ring makes these needless
+    guarded = dict(s, lord_guard=(NEAREST, 9, 4))
+    assert [need["purpose"] for need in army.needs(guarded)][:2] == ["moat", "lord_guard"]
     assert [n["purpose"] for n in army.needs(dict(s, moat_men=7))] == ["strike"]
 
 
@@ -3338,7 +3345,10 @@ def test_her_shooters_stay_when_nobody_shoots_there_or_it_does_not_pay_or_somebo
     assert council.escort.out == set()
 
 
-def test_her_assassins_wait_out_of_sight_while_her_shooters_shoot_theirs_down():
+def test_her_assassins_wait_out_of_sight_while_her_shooters_shoot_theirs_down(monkeypatch):
+    # a castle where nothing is worth more than the three archers
+    monkeypatch.setattr(army.raid, "WHOLE", frozenset())
+
     def does(covered, shot_at=()):
         council = striking()
         council.strikes.covered, council.strikes.shot_at = covered, set(shot_at)

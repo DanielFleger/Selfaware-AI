@@ -5223,6 +5223,7 @@ def test_what_she_has_for_the_men_of_a_strike():
     guard, more = archers(run.army.GUARD_SIZE - 2), {"popularity": 100, **settled()}
     p.muster = lambda view, picture: None  # nobody is recruited, and what is open stays open
     p.pays = lambda tick, gold: None  # and what she builds here is another test's
+    p.castle_wants = lambda *_: 0  # nor has her castle a use for gold here
     p.lead = lambda view, picture: seen.append(picture["means"])
     # her first look, 60 gold more, 100 less, 140 more: at a look she knows what came in until the one before
     for tick, gold in ((3, 900), (103, 960), (203, 860), (303, 1000), (403, 900)):
@@ -5369,7 +5370,11 @@ def test_her_lines_about_guards_about_cover_and_about_nothing_left_to_do():
     [
         (GONE, (3, 2), 0),  # the Snake takes none along
         (GONE, (6, 5), 5),  # Saladin at most five
-        (GONE, (14, 13), 12),  # Nizar as many as she has raised herself: he may take 40
+        (
+            GONE,
+            (14, 13),
+            4,
+        ),  # Nizar as many as he has had at once, however many she has raised herself
         (1, (0, 0), 12),  # a human
         (1, HERS, 2),  # another SamurAI: no more than she has had at once
     ],
@@ -6333,6 +6338,7 @@ def test_a_farm_keeps_off_stone_and_iron_ore():
 
 def test_iron_and_stone_she_has_no_use_for_are_sold_and_a_sale_takes_more_from_a_big_stock():
     p, said, notes, bridge, world, locked = seated()
+    p.no_close_ring = True  # else the stone for the ring around her keep stays (next test)
     stock = {W.IRON: 7, W.STONE: 60, W.BOWS: 4}
     p.step(scene(3, world, buildings=MARKET, wares=stock))
     assert sorted(bridge.sales()) == [W.STONE, W.IRON]
@@ -6542,6 +6548,7 @@ def test_gold_of_men_she_waits_for_buys_wood_only_for_what_brings_it_back_until_
     stands = dict(MARKET, **{"2:3": 1, "2:19": 1, "2:32": 1})
     castle = {"buildings": stands, "workers": {"2:3": 1, "2:13": 1}, "food": 500, **LATER}
     waits_for(p, 4)
+    p.council.strikes.first = lambda _s: True  # they bring more than her castle would
     # 50 gold beyond her reserve: not one of the four, but the wood of a farm
     guard, gold = archers(run.army.GUARD_SIZE), run.army.GOLD_RESERVE + 50
     p.income = lambda: income
@@ -7018,8 +7025,12 @@ def test_a_view_without_the_lists_frees_none_of_the_gold_that_lies_ready_for_her
         {"purpose": "keep_guard", "unit_type": ARCHER, "missing": 3},
         {"purpose": "strike", "unit_type": run.army.ASSASSIN, "missing": 4},
     ]
+    p.strike_first = True
     assert p.gold_to_spare(seen, men=False) == free - 3 * price[ARCHER]
     assert p.gold_to_spare(seen) == free - 3 * price[ARCHER] - 4 * price[run.army.ASSASSIN]
+    # and when her castle makes more of it, a strike holds back none (strike.Strikes.first)
+    p.strike_first = False
+    assert p.gold_to_spare(seen) == free - 3 * price[ARCHER]
 
 
 def test_a_chain_with_people_in_it_that_brings_nothing_for_her_last_months_is_worth_nothing():
@@ -7239,6 +7250,7 @@ def test_gold_for_wood_has_to_be_back_within_a_year_and_that_of_her_men_until_th
     year = run.economy.PAYBACK_MONTHS
     means = {"gold": 1000, "income": 0.5, "fire": 1, "arrivals": 200}
     assert p.months_left({"means": means}, beside=False) == year, "she waits for nobody"
+    p.strike_first = True
     p.open_needs = [{"purpose": "strike", "unit_type": run.army.ASSASSIN, "missing": 5}]
     assert p.months_left({"means": means}) == year, "it is not theirs"
     assert p.months_left({"means": means}, beside=False) == 4 * 200 / MONTH
@@ -7290,7 +7302,7 @@ def test_a_workplace_that_costs_gold_may_have_that_of_men_who_come_later_than_it
     price, whole = p.price[turner]["gold"], p.price_of(turner)
     means = {"gold": 0, "income": 0.1, "fire": 9, "arrivals": 50}
     seen = dict(FAR, gold=price + 30, blind=True, means=means)
-    p.chest_seen = 0
+    p.chest_seen, p.strike_first = 0, True
     p.open_needs = []
     assert p.affords(turner, ware, seen) and p.affords(turner, ware, seen, 30)
     assert not p.affords(turner, ware, seen, 31)
@@ -7316,6 +7328,7 @@ def after_a_raid(gold, wood=2):
     picture = run.situation.read(seen, [], {2: HOME, 1: OTHER}, 2)
     picture["means"] = {"gold": gold, "income": 0.0, "fire": 22, "arrivals": 50}
     p.open_needs = [{"purpose": "strike", "unit_type": run.army.ASSASSIN, "missing": 12}]
+    p.strike_first = True
     return p, picture, run.economy.counted(picture, seen, 2, p.types)
 
 
@@ -7330,6 +7343,22 @@ def test_while_her_fighters_hold_back_gold_her_castle_has_a_use_for_it_says_how_
     for gold, wood in ((5000, 2), (250, 60), (0, 2)):
         p, picture, s = after_a_raid(gold, wood)
         assert p.held_up(picture, s, 9) is None, (gold, wood)
+
+
+def test_what_her_castle_has_a_use_for_goes_there_before_men_who_bring_less():
+    p, picture, s = after_a_raid(250)
+    before = p.inns_due, p.well_at, p.elsewhere
+    wants = p.castle_wants(picture, s, 9)
+    assert wants > 0 and (p.inns_due, p.well_at, p.elsewhere) == before  # it was only a plan
+    strike, guard = {"purpose": "strike"}, {"purpose": "keep_guard"}
+    kept = run.army.GOLD_RESERVE
+    for first, need, holds in ((False, strike, wants), (True, strike, 0), (False, guard, 0)):
+        reckoned = {"castle_gold": wants, "strike_first": first}
+        assert run.army.kept_from(reckoned, need) == kept + holds
+    # the next inn that pays, and its first ale, are among it
+    p.inns_due, inn = 1, {"gold": 100, "wood": 20}
+    p.price = {**p.price, run.economy.INN: inn}
+    assert p.castle_wants(picture, s, 9) >= wants + inn["gold"]
 
 
 def test_a_building_brings_what_her_people_brought_before_the_raiders_came():

@@ -206,6 +206,9 @@ def test_they_set_off_for_what_brings_most_all_of_them_when_there_is_nothing_els
     assert strikes.decide(picture(range(101, 109), tick=LATE + 30)) and strikes.sent == []
 
 
+TRAINER = house(77, POST, (236, 196))
+
+
 @pytest.mark.parametrize(
     ("jobs", "first"),
     [(4.0, True), (12.0, False)],  # twenty workplaces bring 0.2 or 0.6 gold a tick each
@@ -213,31 +216,24 @@ def test_they_set_off_for_what_brings_most_all_of_them_when_there_is_nothing_els
 def test_men_come_before_open_workplaces_when_each_of_them_brings_more(jobs, first):
     # eight are there, four are missing, and with them it is 2 gold a tick more: 0.5 for each of the four
     strikes, _ = planned(aims.Plan(None, goes_for("houses", 12), 12, 2.0))
-    s = picture(range(101, 109), means={"open": 20, "jobs": jobs})
+    s = picture(range(101, 109), means={"open": 20, "jobs": jobs, "wants": 500})
     assert strikes.first(s) == first
 
 
 @pytest.mark.parametrize(
-    ("chance", "gold", "first"),
+    ("soldiers", "houses", "wants", "first"),
     [
-        (
-            0.8,
-            1200,
-            True,
-        ),  # her gold is enough for the twenty who are missing: he falls long before her castle pays back
-        (0.8, 0, True),  # she has none that could go into her castle
-        (
-            0.1,
-            1200,
-            False,
-        ),  # he takes ten goes: with a richer castle the men for them are there sooner
+        (30, [TRAINER], 900, True),  # he grows with every month she leaves him
+        (4, [], 900, False),  # he raises nobody any more, and her inns bring more than his end
+        (4, [], 0, True),  # her castle has no use for the gold: then he falls
     ],
 )
-def test_men_for_a_lord_come_before_her_castle_when_he_has_fallen_sooner_so(chance, gold, first):
-    means = {"gold": gold, "income": 0.2, "jobs": 0.1, "open": 20, "fire": 20}
-    s = picture(range(101, 109), means=means | {"arrivals": 50.0})
-    storm = goes_for("lord", 28)._replace(chance=chance, lost=20.0, waits=aims.wait(s, 20))
-    strikes, _ = planned(aims.Plan(None, storm, 28, 0.1))
+def test_a_lord_who_raises_nobody_any_more_waits_while_her_castle_grows(
+    soldiers, houses, wants, first
+):
+    strikes, _ = planned(aims.Plan(None, goes_for("lord", 28), 28, 1.0))  # twenty are missing
+    foes = {700 + n: (SPEARMAN, LORD_AT) for n in range(soldiers)}
+    s = picture(range(101, 109), foes, houses=houses, means={"wants": wants}, stake=4000)
     assert strikes.first(s) == first
 
 
@@ -872,7 +868,7 @@ def test_each_of_them_gets_a_house_of_his_own_and_sneaks_to_his_last_tile_out_of
         assert strikes.back[nr] == strikes.tiles[nr][::-1]
     ((enemy, going, count, gain),) = strikes.waves
     assert (enemy, going, count) == (HIS, sorted(men), {1: 1, 2: 1, 3: 1, 4: 1, 6: 1})
-    assert 0 < gain <= sum(h.worth for h in CASTLE if h.kind != raid.CAMP)
+    assert 0 < gain <= sum(h.razed for h in CASTLE if h.kind != raid.CAMP)
 
 
 def test_of_a_wave_everybody_goes_to_the_tile_nearest_to_him():
@@ -3035,6 +3031,8 @@ def test_two_places_go_at_one_lord_together_whom_neither_would_go_at_alone():
                 keeps = {place: at, HIS: KEEP, OTHER: FAR}
                 s = picture(men, foes, tick=tick, me=place, home=at, keeps=keeps, **more)
                 s.update(strike.heard(fronts, place))
+                # what trained his soldiers is down: from then on they wait for more men
+                s["houses"] = {nr: h for nr, h in s["houses"].items() if h.kind not in raid.TRAINS}
                 strikes.offer(s)  # whom she raises is asked before anybody is there (army.py)
                 if tick >= LATE:
                     strikes.decide(s)
@@ -3172,6 +3170,25 @@ def test_whoever_comes_close_is_met_by_as_many_as_it_takes_and_the_others_go_on(
     fight = {nr for nr, (what, _aim) in strikes.goal.items() if what == "foe"}
     same = {nr: goal for nr, goal in before.items() if nr not in fight and goal[0] == "house"}
     assert {nr: strikes.goal[nr] for nr in same} == same
+
+
+@pytest.mark.parametrize(
+    ("shot", "kind", "far", "waits"),
+    [
+        ("his", SPEARMAN, strike.CLOSE, True),  # he comes to them, out of his archers' line
+        ("both", SPEARMAN, strike.CLOSE, False),  # her man is under fire where he stands, too
+        ("none", SPEARMAN, strike.CLOSE, False),
+        ("his", SPEARMAN, strike.STRIKES, False),  # he is there
+        ("his", ARCHER, strike.CLOSE, False),  # a shooter does not come
+    ],
+)
+def test_who_stands_in_cover_lets_a_soldier_come_out_of_his_archers_line(shot, kind, far, waits):
+    men, foes = ring(8, OUT), comes(far, kind=kind)
+    under = {"his": {foes[500][1]}, "both": {foes[500][1], OUT}, "none": set()}[shot]
+    s = picture(men, foes=foes)
+    s["scene"]().shot = under.__contains__
+    orders = squad_at_work(men).decide(s)
+    assert (("attack", 500) not in told(orders)) is waits
 
 
 def test_who_is_not_close_yet_is_nobodys_business():

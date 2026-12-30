@@ -47,7 +47,7 @@ def fears(walkers=0, climbers=0, lasts=math.inf, income=EARNS):
 
 
 def due(him, m, threat, has=RICH, buys=BUYS, crew=CREW, more=0):
-    return him.choose(m, threat, has, SELLS, buys, crew, more, SLAVE)
+    return him.choose(m, threat, has, SELLS, buys, crew, more, lambda men: men * SLAVE)
 
 
 def kinds(parts):
@@ -89,17 +89,33 @@ def aim(enemy, work, chance=1.0, waits=0.0, what="lord"):
     return aims.Aim(enemy, what, 10, 500.0, work, chance=chance, waits=waits)
 
 
-def test_the_last_enemy_has_fallen_when_one_lord_after_the_other_has():
+def test_the_last_enemy_has_fallen_when_one_lord_after_the_other_has(monkeypatch):
+    monkeypatch.setattr(mason, "FELL", ())
     looked = [aim(4, 2000.0), aim(4, 900.0, waits=300.0), aim(5, 1000.0, chance=0.5)]
     # at place 4 the faster way, at place 5 two storms
-    assert mason.lasts(looked, [4, 5]) == pytest.approx(1200 + 2000)
-    assert mason.lasts(looked, [4]) == pytest.approx(1200)
-    assert mason.lasts(looked, []) == 0
+    assert mason.lasts(looked, [4, 5], 0) == pytest.approx(1200 + 2000)
+    assert mason.lasts(looked, [4], 0) == pytest.approx(1200)
+    assert mason.lasts(looked, [], 0) == 0
+
+
+def test_no_enemy_is_reckoned_to_fall_sooner_than_the_lords_of_her_recorded_matches_did():
+    looked = [aim(4, 2000.0)]
+    says = [mason.lasts(looked, [4], tick) for tick in (0, 3000, 12000)]
+    assert says == [mason.stood(tick) for tick in (0, 3000, 12000)]
+    assert (
+        says[0] > says[1] > says[2] > 2000
+    )  # the longer a match has gone on, the sooner it is over
+    assert mason.lasts([aim(4, 40000.0)], [4], 0) == 40000
+    assert mason.lasts([], [], 0) == 0  # nobody is left
+
+
+def test_who_still_stands_when_the_last_lord_of_her_matches_had_fallen_may_stand_for_ever():
+    assert mason.stood(max(fell for fell in mason.FELL if fell < math.inf)) == math.inf
 
 
 def test_an_enemy_whose_lord_she_cannot_kill_stands_for_ever():
     looked = [aim(4, 2000.0), aim(5, 900.0, what="houses"), aim(5, 900.0, chance=0.0)]
-    assert mason.lasts(looked, [4, 5]) == math.inf
+    assert mason.lasts(looked, [4, 5], 0) == math.inf
 
 
 def test_what_comes_first_keeps_its_stone_and_what_costs_nothing_is_always_there():

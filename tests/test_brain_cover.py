@@ -688,8 +688,14 @@ def test_the_way_out_is_the_one_that_costs_least():
     for start in ((200, 200), (190, 205), (210, 190)):
         way, tree = here.out(start, 2), here.tree(start, 2)
         assert not rocks & set(way) and all(map(ways.apart, way, way[1:]))
-        least = min(tree.cost(tile) for tile in tree.reached() if here.hidden(tile))
-        assert here.costs(way, 2) == pytest.approx(least)
+        least, covered = (
+            min(tree.cost(tile) for tile in tree.reached() if fits(tile))
+            for fits in (here.hidden, here.covered)
+        )
+        # behind a house, when that is hardly farther: there no shooter has a line to them either
+        near = covered <= least + cover.ROUND_IT * cover.PACE * 2
+        assert here.costs(way, 2) == pytest.approx(covered if near else least)
+        assert here.covered(way[-1]) == near
 
 
 def test_who_cannot_get_out_of_their_sight_stays():

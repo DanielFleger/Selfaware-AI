@@ -199,6 +199,14 @@ WORTH = {
 # Barracks, armoury and market keep the same soldiers from coming, his archers and spearmen: so much of their worth is that, and
 # when more than one of them falls it counts once, at the most of them. source: the measurement above
 RECRUITS = {9: 290, 11: 200, 26: 115}
+# What a post or barracks is worth to who goes at the houses themselves: the soldiers who came to a computer lord through it for each tick
+# it stood, at what they cost him, for the time in which a man of hers has to bring back his price (aims.PAYS_BACK). While they were
+# gone one soldier came in 308,750 ticks, and hardly any lord built them anew: whoever has none raises nobody any more, whatever gold he has.
+# Measured on his soldiers, so nothing is taken off for what he feels (felt). Until 30.12.2026 a post was 90 gold, 22 of them felt: she went at
+# the lord first, and Nizar had raised 35 to 38 men by the time his post fell
+TRAINS = {8: 1097, 9: 2378}  # source: belege/2026-12-30_partie-probe/lager_wert.txt
+# A granary counts at its whole worth, too, whatever a computer lord feels of his other houses: all his food burns with it
+WHOLE = {19}  # source: the owner's word of 30.12.2026, more weight for it than until then; not measured
 # What a burning house takes with it besides, in gold: whoever stands near. In 17 matches 216 houses of Snakes burnt, and within 8
 # tiles of them 236 peasants and 85 soldiers fell at whom nobody struck; farther off hardly any does. source:
 # belege/2026-12-26_raubzug/feuer_an_soldaten.txt and verbrannte_haeuser.txt. The soldiers at what they had cost him are 12 gold a
@@ -235,6 +243,13 @@ class House:
     @property
     def worth(self):
         return self.part * WORTH.get(self.kind, 0)
+
+    @property
+    def razed(self):
+        """What it is worth to tear it down: for what trains his soldiers those who do not come any more (TRAINS), and all of a
+        granary (WHOLE)."""
+        whole = WORTH[self.kind] if self.kind in WHOLE else 0
+        return max(self.worth, whole, TRAINS.get(self.kind, 0))
 
     @property
     def same(self):
