@@ -782,20 +782,20 @@ class Player:
         self.fairness_gate = None
         self.wits_cadence_scale = 1.0
         if engine_config is not None and getattr(engine_config, "enabled", False):
-            self.fairness_profile = engine_config.fairness_profile or "fair_vs_shc_ai"
+            self.fairness_profile = engine_config.fairness_profile or "fair_human_strict"
             self.wits_tier = engine_config.wits_tier or "standard"
             self.telemetry_enabled = bool(engine_config.telemetry_enabled)
             self.balance_auto_probe = bool(engine_config.balance_auto_probe)
+            if not self.balance_auto_probe:
+                self._probe_rules = False
             if not self.telemetry_enabled:
                 snapshot_ticks = None
             elif snapshot_ticks is None and engine_config.snapshot_interval_ticks is not None:
                 snapshot_ticks = engine_config.snapshot_interval_ticks
-            try:
+            if self.fairness_profile != "godmode_dev":
                 from ai.observe.seat_view import FairnessGate
 
                 self.fairness_gate = FairnessGate(profile=self.fairness_profile)
-            except Exception:
-                self.fairness_gate = None
             self.wits_cadence_scale = {
                 "casual": 1.5,
                 "standard": 1.0,
@@ -806,7 +806,12 @@ class Player:
                 "grandmaster": 0.5,
             }.get(self.wits_tier, 1.0)
         else:
-            self.fairness_profile = "samurai_daniel_legacy"
+            # Fail-closed default: enforce strict fairness filtering (traps 67/68, private enemy
+            # eco, underground tunnelers) even when no bridge engine_config JSON is present.
+            from ai.observe.seat_view import FairnessGate
+
+            self.fairness_profile = "fair_human_strict"
+            self.fairness_gate = FairnessGate(profile=self.fairness_profile)
             self.wits_tier = "standard"
             self.telemetry_enabled = True
             self.balance_auto_probe = True
@@ -910,7 +915,7 @@ class Player:
             return hands.read_back(lines)
 
         try:
-            probed = corpus.probe_live(_peek_ram, player_slot=self.slot, base=self.rules)
+            probed = corpus.probe_live(_peek_ram, player_slot=self.slot, base=corpus.VANILLA)
         except (hands.NoAnswer, hands.NotStamped):
             return self.rules
         self._rules_probed = True
@@ -1114,7 +1119,10 @@ class Player:
         self.food_brought, self.gold_left, self.inns_due, self.own_ale = None, None, 0, False
         self.awaited = {}
         self.fear_plan, self.variety_target, self.opening_strategy = None, None, None
+        self._fortress_terrain_cache = None
         if self._probe_rules and not self._explicit_rules:
+            self._set_rules(corpus.VANILLA)
+            self._sync_types_for_rules()
             self._rules_probed = False
         # her apple farms (eco.seasoning): the first farm of the group she is planting; what she last found - (week
         # and number of farms, may she plant, does that begin a group) -; and what she last said about it
@@ -1234,39 +1242,57 @@ class Player:
             for key, cell in mem._cells.items()
         }
 
-    def _acquire_yield_memory_file_lock(self, timeout=5.0, stale_after=15.0):
-        """Acquire a cross-process atomic lockfile alongside `yield_memory_path`."""
+    def _open_yield_memory_file_lock(self):
+        """Acquire an OS kernel exclusive file lock alongside `yield_memory_path`.
+
+        Uses blocking OS locks (`msvcrt.locking` on Windows, `fcntl.flock` on POSIX) so there
+        is zero busy-waiting / `time.sleep`, instant handoff under contention, and guaranteed
+        kernel lock release if a process terminates unexpectedly.
+        """
         lock_path = f"{self.yield_memory_path}.lock"
         lock_dir = os.path.dirname(os.path.abspath(lock_path))
         if lock_dir:
             os.makedirs(lock_dir, exist_ok=True)
-        deadline = time.monotonic() + timeout
-        while True:
-            try:
-                fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_RDWR)
-                try:
-                    os.write(fd, f"{os.getpid()}\n".encode("ascii"))
-                finally:
-                    os.close(fd)
-                return lock_path
-            except FileExistsError:
-                try:
-                    age = time.time() - os.path.getmtime(lock_path)
-                    if age > stale_after:
-                        os.unlink(lock_path)
-                        continue
-                except OSError:
-                    pass
-                if time.monotonic() >= deadline:
-                    raise TimeoutError(
-                        f"Timed out acquiring yield memory lock: {lock_path}"
-                    ) from None
-                time.sleep(0.01)
+        fh = open(lock_path, "a+b")
+        try:
+            fh.seek(0)
+            if os.name == "nt":
+                import msvcrt
+
+                if os.path.getsize(lock_path) == 0:
+                    fh.write(b"\x00")
+                    fh.flush()
+                    fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            return fh
+        except Exception:
+            fh.close()
+            raise
+
+    @staticmethod
+    def _close_yield_memory_file_lock(fh):
+        """Release and close an OS kernel lock handle acquired by `_open_yield_memory_file_lock`."""
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        finally:
+            fh.close()
 
     def _save_yield_memory_merged(self):
         """Reload concurrent `yield_memory.json` entries from disk, merge only this seat's
         newly observed sufficient statistics, and persist atomically via temp file + `os.replace()`
-        under BOTH an in-process thread lock and a cross-process atomic lockfile."""
+        under BOTH an in-process thread lock and an OS kernel file lock."""
         if self.frozen or not self.yield_memory_path or self.yield_mem.cell_count() == 0:
             return
         deltas = {}
@@ -1279,7 +1305,7 @@ class Player:
             if dw != 0.0 or dwy != 0.0 or dclean != 0 or drej != 0:
                 deltas[key] = (dw, dwy, dclean, drej)
         with _YIELD_MEM_LOCK:
-            lock_path = self._acquire_yield_memory_file_lock()
+            lock_fh = self._open_yield_memory_file_lock()
             try:
                 file_exists = os.path.exists(self.yield_memory_path)
                 if not deltas and file_exists:
@@ -1305,10 +1331,7 @@ class Player:
                 self.yield_mem = merged
                 self._yield_mem_base = self._snapshot_yield_mem(merged)
             finally:
-                try:
-                    os.unlink(lock_path)
-                except OSError:
-                    pass
+                self._close_yield_memory_file_lock(lock_fh)
 
     def closing(self, reason="game_closed"):
         """The game or starter has ended: write the closing line of the match record and close snapshots."""
@@ -1330,7 +1353,11 @@ class Player:
         if gate is None or not isinstance(view, dict):
             return view
         profile = getattr(self, "fairness_profile", "")
-        if profile == "fair_human_strict":
+        if (
+            profile == "fair_human_strict"
+            and getattr(self, "engine_config", None) is not None
+            and view.get("view") == MATCH_VIEW
+        ):
             self.once(
                 "Fairness profile 'fair_human_strict': trap & private-economy filtering enforced; "
                 "camera-frustum fog requires L0 SeatView camera coordinates (not emitted by eye.json)."
@@ -2847,26 +2874,46 @@ class Player:
         road_map = getattr(self.roads, "map", None)
         home = picture.get("home")
         if road_map is not None and home is not None:
-            hx, hy = home
-            span = army.HOME_RADIUS + 20
-            x0, x1 = max(0, hx - span), min(hands.MAP_TILES - 1, hx + span)
-            y0, y1 = max(0, hy - span), min(hands.MAP_TILES - 1, hy + span)
-            stair_tiles = []
-            for y in range(y0, y1 + 1):
-                for x in range(x0, x1 + 1):
-                    if not fortress.on_map((x, y)):
-                        continue
-                    flags = road_map.logic[roads.ways.cell((x, y))]
-                    if flags & roads.ways.WALL:
-                        wall_tiles.add((x, y))
-                        if flags & roads.ways.MERLON:
-                            crenellated.add((x, y))
-                    if flags & roads.ways.STAIRS:
-                        stair_tiles.append((x, y))
-            for st in stair_tiles:
-                for nb in fortress.orthogonal_neighbors(st):
-                    if nb in wall_tiles:
-                        stair_anchors.add(nb)
+            map_rev = getattr(road_map, "_rev", None)
+            cache = getattr(self, "_fortress_terrain_cache", None)
+            cache_key = (id(road_map), map_rev, home)
+            if cache is not None and map_rev is not None and cache[0] == cache_key:
+                wall_tiles, stair_anchors, crenellated, walls_sorted = cache[1]
+            else:
+                hx, hy = home
+                span = army.HOME_RADIUS + 20
+                x0, x1 = max(0, hx - span), min(hands.MAP_TILES - 1, hx + span)
+                y0, y1 = max(0, hy - span), min(hands.MAP_TILES - 1, hy + span)
+                stair_tiles = []
+                logic = road_map.logic
+                wall_bit = roads.ways.WALL
+                merlon_bit = roads.ways.MERLON
+                stairs_bit = roads.ways.STAIRS
+                cell_fn = roads.ways.cell
+                on_map_fn = fortress.on_map
+                for y in range(y0, y1 + 1):
+                    for x in range(x0, x1 + 1):
+                        if not on_map_fn((x, y)):
+                            continue
+                        flags = logic[cell_fn((x, y))]
+                        if flags & wall_bit:
+                            wall_tiles.add((x, y))
+                            if flags & merlon_bit:
+                                crenellated.add((x, y))
+                        if flags & stairs_bit:
+                            stair_tiles.append((x, y))
+                for st in stair_tiles:
+                    for nb in fortress.orthogonal_neighbors(st):
+                        if nb in wall_tiles:
+                            stair_anchors.add(nb)
+                walls_sorted = sorted(wall_tiles)
+                if map_rev is not None:
+                    self._fortress_terrain_cache = (
+                        cache_key,
+                        (wall_tiles, stair_anchors, crenellated, walls_sorted),
+                    )
+        else:
+            walls_sorted = []
         towers = []
         for tower in raw_towers:
             val = fortress.validate_attached_tower(
@@ -2880,7 +2927,7 @@ class Player:
             towers.append(dict(tower, attached=bool(val.attached)))
         picture["fortress_gates"] = gates
         picture["fortress_towers"] = towers
-        picture["fortress_walls"] = sorted(wall_tiles)
+        picture["fortress_walls"] = list(walls_sorted)
 
     def _maybe_send_tribute(self, tick, picture):
         """Send F3 allied-only tribute for explicit requests or visibly distressed teammates."""
@@ -9218,7 +9265,11 @@ def main(argv):
                 ring_plans=mason.aside,
                 frozen=frozen,
                 profile=profile_path if place in seat_profiles else None,
-                probe_rules=True,
+                probe_rules=(
+                    bool(engine_config.balance_auto_probe)
+                    if (engine_config is not None and getattr(engine_config, "enabled", False))
+                    else True
+                ),
                 yield_memory_path=os.path.join(match_dir, "yield_memory.json"),
                 engine_config=engine_config,
             )

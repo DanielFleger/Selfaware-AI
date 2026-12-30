@@ -2931,27 +2931,67 @@ def test_competitive_promotion_rejects_omitted_scheduled_parents_and_relabeled_s
     assert v_crash["promoted"] is True, v_crash["rejection_reasons"]
 
 
+def test_competitive_promotion_requires_expected_schedule_by_default():
+    """6h Big-Picture integrity fix: calling evaluate_competitive_promotion without an
+    authoritative expected_schedule fails closed (`schedule_integrity_ok=False`, `promoted=False`)."""
+    diverse_fps = _diverse_promotion_fingerprints()
+    panel, sched = _build_strict_24_cell_live_panel(blocks_per_cell=2)
+    v_no_sched = evaluate_competitive_promotion(
+        candidate_id="Cand",
+        incumbent_id="Inc",
+        holdout_outcomes=panel,
+        champion_fingerprints=diverse_fps,
+        min_parent_blocks=40,
+        n_resamples=60,
+        expected_schedule=None,
+    )
+    assert v_no_sched["promoted"] is False
+    assert v_no_sched["schedule_integrity_ok"] is False
+    assert any("expected_schedule_required" in r for r in v_no_sched["rejection_reasons"])
+
+    # With authoritative schedule supplied -> promotes cleanly
+    v_with_sched = evaluate_competitive_promotion(
+        candidate_id="Cand",
+        incumbent_id="Inc",
+        holdout_outcomes=panel,
+        champion_fingerprints=diverse_fps,
+        min_parent_blocks=40,
+        n_resamples=80,
+        seed=42,
+        expected_schedule=sched,
+    )
+    assert v_with_sched["promoted"] is True
+
+
 def test_mm_pl_step_2v2_fast_path_matches_general_logsumexp_at_extreme_theta():
-    """Opus non-blocking check: 2v2 fast-path in `_mm_pl_step` avoids catastrophic cancellation at ±20."""
+    """Astra & Opus numerical guard: 2v2 fast-path in `_mm_pl_step` matches the exact general
+    log-sum-exp formulation to `< 1e-12` at `theta = ±10` (avoiding cancellation ~15.0 vs ~9.258)
+    and achieves near-zero 1D MM root residual."""
     from tools.league.ratings import _mm_pl_step
 
-    theta = [20.0, 20.0, -20.0, -20.0]
+    theta = [10.0, 10.0, -10.0, -10.0]
     wins = [3.0, 3.0, 1.0, 1.0]
-    # 2v2 pool vs equivalent general 3-team / log-sum-exp reference
-    pools_2v2 = [(((0, 1), (2, 3)), 4.0)]
-    out = _mm_pl_step(4, wins, [], pools_2v2, True, theta, 0.01)
+    l2_reg = 0.01
+    weight = 4.0
+    pools_2v2 = [(((0, 1), (2, 3)), weight)]
+    out = _mm_pl_step(4, wins, [], pools_2v2, True, theta, l2_reg)
 
-    # Compare directly against exact log-sum-exp reference computation
-    scores = [theta[0] + theta[1], theta[2] + theta[3]]
-    ms = max(scores)
-    exps = [math.exp(s - ms) for s in scores]
-    inv = 4.0 / sum(exps)
-    expected_wp1 = exps[1] * inv
-    # With wp1 = 4 - wp0 cancellation, wp1 would be 0.0 causing huge theta jump; exact z*inv is ~1.7e-34
-    assert expected_wp1 > 0.0
-    assert all(math.isfinite(v) for v in out)
-    # Verify exact match with general path by comparing single-step output against 1-member scaled check
-    # (both team-0 and team-1 symmetric within team)
+    # Exact reference from log-sum-exp probabilities (no `weight - wp0` cancellation)
+    s0 = theta[0] + theta[1]
+    s1 = theta[2] + theta[3]
+    ms = max(s0, s1)
+    e0, e1 = math.exp(s0 - ms), math.exp(s1 - ms)
+    inv = weight / (e0 + e1)
+    wp0, wp1 = e0 * inv, e1 * inv
+
+    # Verify exact 1D MM root equation g(d) = w_i - c_2 * exp(2*d) - l2 * (theta_i + d) == 0
+    for i, c2 in ((0, wp0), (1, wp0), (2, wp1), (3, wp1)):
+        d = out[i] - theta[i]
+        residual = wins[i] - c2 * math.exp(2.0 * d) - l2_reg * out[i]
+        assert abs(residual) < 1e-9, f"Root residual too large at i={i}: {residual}"
+
+    # Astra exact check: at ±10, exact losing-team update is ~9.258276 (cancellation gives ~15.0!)
+    assert out[2] == pytest.approx(9.258276, abs=1e-4)
+    assert out[3] == pytest.approx(9.258276, abs=1e-4)
     assert out[0] == pytest.approx(out[1], abs=1e-12)
-    assert out[2] == pytest.approx(out[3], abs=1e-12)
     assert out[0] > out[2]

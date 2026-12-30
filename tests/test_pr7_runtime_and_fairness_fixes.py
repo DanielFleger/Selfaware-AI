@@ -864,9 +864,9 @@ def test_seat_view_explicit_none_idle_and_at_ease_match_false_parity():
 
 
 def test_cross_process_yield_memory_file_lock_merges_without_lost_updates(tmp_path):
-    """Astra P1 + Opus P2: two independent OS processes reading the same baseline merge cleanly."""
+    """Astra P1 + Opus P2: two independent OS processes reading the same baseline merge cleanly
+    via OS kernel file locking (zero `time.sleep` busy-waits)."""
     import subprocess
-    import time
 
     from ai import run as ai_run
 
@@ -875,34 +875,39 @@ def test_cross_process_yield_memory_file_lock_merges_without_lost_updates(tmp_pa
     seed.observe(ai_run.corpus.VANILLA, ai_run.works.WOOD, 10.0, 10.0, workers=1.0)
     seed.save(str(ym_path))
 
-    ready_a = tmp_path / "ready_a"
-    ready_b = tmp_path / "ready_b"
-    go_flag = tmp_path / "go"
-
     worker_code = (
-        "import os, sys, time\n"
+        "import sys\n"
         "from ai import run as ai_run\n"
-        "ym_path, ready_p, go_p, val = sys.argv[1], sys.argv[2], sys.argv[3], float(sys.argv[4])\n"
+        "ym_path, val = sys.argv[1], float(sys.argv[2])\n"
         "p = ai_run.Player(send=lambda _c: [], table=ai_run.building_table(), "
         "read_file=lambda _n: '', say=lambda _m: None, slot=2, yield_memory_path=ym_path)\n"
-        "open(ready_p, 'w').close()\n"
-        "while not os.path.exists(go_p): time.sleep(0.01)\n"
+        "sys.stdout.write('READY\\n'); sys.stdout.flush()\n"
+        "sys.stdin.readline()\n"
         "p.yield_mem.observe(ai_run.corpus.VANILLA, ai_run.works.WOOD, 10.0, val, workers=1.0)\n"
         "p.closing('done')\n"
     )
     proc_a = subprocess.Popen(
-        [sys.executable, "-c", worker_code, str(ym_path), str(ready_a), str(go_flag), "10.0"],
+        [sys.executable, "-c", worker_code, str(ym_path), "10.0"],
         cwd=str(REPO),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
     )
     proc_b = subprocess.Popen(
-        [sys.executable, "-c", worker_code, str(ym_path), str(ready_b), str(go_flag), "15.0"],
+        [sys.executable, "-c", worker_code, str(ym_path), "15.0"],
         cwd=str(REPO),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
     )
-    deadline = time.monotonic() + 8.0
-    while not (ready_a.exists() and ready_b.exists()):
-        assert time.monotonic() < deadline
-        time.sleep(0.02)
-    go_flag.write_text("go", encoding="utf-8")
+    assert proc_a.stdout is not None and proc_b.stdout is not None
+    assert proc_a.stdin is not None and proc_b.stdin is not None
+    assert proc_a.stdout.readline().strip() == "READY"
+    assert proc_b.stdout.readline().strip() == "READY"
+    proc_a.stdin.write("go\n")
+    proc_a.stdin.flush()
+    proc_b.stdin.write("go\n")
+    proc_b.stdin.flush()
     assert proc_a.wait(timeout=8.0) == 0
     assert proc_b.wait(timeout=8.0) == 0
 
@@ -910,3 +915,58 @@ def test_cross_process_yield_memory_file_lock_merges_without_lost_updates(tmp_pa
     cell = next(iter(merged._cells.values()))
     assert cell.clean_months == 3
     assert cell.weighted_yield_sum == pytest.approx(35.0)
+
+
+def test_fail_closed_fairness_default_and_probe_isolation_reset():
+    """6h Big-Picture fixes: Player defaults to fail-closed `fair_human_strict`, honors
+    `balance_auto_probe=False`, and resets probed rules back to Vanilla on new match."""
+    from ai import run as ai_run
+
+    table = ai_run.building_table()
+
+    # 1. Default Player (engine_config=None) fails closed with strict FairnessGate active
+    p_default = ai_run.Player(
+        send=lambda _c: [], table=table, read_file=lambda _n: "", say=lambda _m: None, slot=2
+    )
+    assert p_default.fairness_profile == "fair_human_strict"
+    assert p_default.fairness_gate is not None
+    raw_view = {
+        "buildings": {"1:67": 4, "1:68": 3, "2:67": 2},
+        "players": [{"slot": 1, "team": 0, "gold": 9999}, {"slot": 2, "team": 0, "gold": 500}],
+    }
+    clean = p_default.enforce_fairness_view(raw_view)
+    assert "1:67" not in clean["buildings"] and "1:68" not in clean["buildings"]
+    assert clean["buildings"]["2:67"] == 2
+    assert "gold" not in clean["players"][0]
+
+    # 2. balance_auto_probe=False disables probing even if probe_rules=True was passed
+    cfg_no_probe = EngineBridgeConfig(
+        enabled=True, fairness_profile="fair_human_strict", balance_auto_probe=False
+    )
+    p_no_probe = ai_run.Player(
+        send=lambda _c: [],
+        table=table,
+        read_file=lambda _n: "",
+        say=lambda _m: None,
+        slot=2,
+        probe_rules=True,
+        engine_config=cfg_no_probe,
+    )
+    assert p_no_probe._probe_rules is False
+
+    # 3. reset() clears stale probed rules back to Vanilla before the next match probes
+    p_probe = ai_run.Player(
+        send=lambda _c: [],
+        table=table,
+        read_file=lambda _n: "",
+        say=lambda _m: None,
+        slot=2,
+        probe_rules=True,
+    )
+    asc = ai_run.corpus.from_rebalancer_json({"siege": {"enable_half_siege_ammo": True}})
+    p_probe._set_rules(asc)
+    p_probe._rules_probed = True
+    assert p_probe._is_non_vanilla() is True
+    p_probe.new_match()
+    assert p_probe.rules is ai_run.corpus.VANILLA
+    assert p_probe._rules_probed is False

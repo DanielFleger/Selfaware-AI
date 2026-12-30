@@ -671,21 +671,24 @@ def verify_tick1_resources(
 
     if len(observed_goods) >= 2:
         present_slots = [s for s, g in observed_goods.items() if g is not None]
-        if present_slots:
-            if len(present_slots) != len(observed_goods):
-                missing_goods_slots = [s for s, g in observed_goods.items() if g is None]
-                errors.append(
-                    f"Asymmetric Tick-1 starting goods: missing goods on seats {missing_goods_slots}"
-                )
-            else:
-                ref_slot = present_slots[0]
-                ref_goods = observed_goods[ref_slot]
-                for other_slot in present_slots[1:]:
-                    if observed_goods[other_slot] != ref_goods:
-                        errors.append(
-                            f"Asymmetric Tick-1 starting goods: seat {other_slot} "
-                            f"({observed_goods[other_slot]}) != seat {ref_slot} ({ref_goods})"
-                        )
+        if not present_slots:
+            errors.append(
+                f"Missing Tick-1 starting goods across all active seats: {sorted(observed_goods)}"
+            )
+        elif len(present_slots) != len(observed_goods):
+            missing_goods_slots = [s for s, g in observed_goods.items() if g is None]
+            errors.append(
+                f"Asymmetric Tick-1 starting goods: missing goods on seats {missing_goods_slots}"
+            )
+        else:
+            ref_slot = present_slots[0]
+            ref_goods = observed_goods[ref_slot]
+            for other_slot in present_slots[1:]:
+                if observed_goods[other_slot] != ref_goods:
+                    errors.append(
+                        f"Asymmetric Tick-1 starting goods: seat {other_slot} "
+                        f"({observed_goods[other_slot]}) != seat {ref_slot} ({ref_goods})"
+                    )
 
     return Tick1AssertionResult(
         ok=not errors,

@@ -1042,6 +1042,9 @@ def test_order15_competitive_promotion_gate_enforces_live_provenance_coverage_an
         provenance="live",
         simulated=False,
     )
+    live_sched: dict[str, set[str]] = {}
+    for o in live_panel:
+        live_sched.setdefault(o.effective_parent_block_id, set()).add(o.match_id)
     verdict_live = evaluate_competitive_promotion(
         candidate_id="Cand",
         incumbent_id="Inc",
@@ -1052,6 +1055,7 @@ def test_order15_competitive_promotion_gate_enforces_live_provenance_coverage_an
         n_resamples=200,
         seed=42,
         primary_mode="1v1",
+        expected_schedule=live_sched,
     )
     assert verdict_live["promoted"] is True, verdict_live["rejection_reasons"]
     assert verdict_live["provenance_ok"] is True

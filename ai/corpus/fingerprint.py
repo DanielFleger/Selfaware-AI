@@ -12,8 +12,32 @@ from __future__ import annotations
 
 import hashlib
 import json
+import weakref
 
 from ai.corpus.schema import LiveRuleset
+
+_BALANCE_FP_CACHE: dict[int, tuple[weakref.ref[LiveRuleset], str]] = {}
+_PHYSICS_FP_CACHE: dict[int, tuple[weakref.ref[LiveRuleset], str]] = {}
+
+
+def _cache_get(
+    cache: dict[int, tuple[weakref.ref[LiveRuleset], str]], rules: LiveRuleset
+) -> str | None:
+    entry = cache.get(id(rules))
+    if entry is not None and entry[0]() is rules:
+        return entry[1]
+    return None
+
+
+def _cache_put(
+    cache: dict[int, tuple[weakref.ref[LiveRuleset], str]], rules: LiveRuleset, digest: str
+) -> None:
+    key = id(rules)
+    try:
+        ref = weakref.ref(rules, lambda _r, k=key, c=cache: c.pop(k, None))
+    except TypeError:
+        return
+    cache[key] = (ref, digest)
 
 
 def balance_fingerprint(rules: LiveRuleset) -> str:
@@ -23,6 +47,9 @@ def balance_fingerprint(rules: LiveRuleset) -> str:
     `skirmish_no_rush_ticks`) and host/install details so Vanilla Steam and Vanilla GOG
     produce the exact same 16-hex digest.
     """
+    cached = _cache_get(_BALANCE_FP_CACHE, rules)
+    if cached is not None:
+        return cached
     payload = {
         "tax": [
             rules.tax.neutral_level,
@@ -98,11 +125,16 @@ def balance_fingerprint(rules: LiveRuleset) -> str:
         "siege_half_ammo": bool(rules.siege_half_ammo),
     }
     raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()[:16]
+    digest = hashlib.sha256(raw).hexdigest()[:16]
+    _cache_put(_BALANCE_FP_CACHE, rules, digest)
+    return digest
 
 
 def physics_fingerprint(rules: LiveRuleset) -> str:
     """Deterministic 16-hex SHA-256 of underlying worker-cycle & game-clock physics."""
+    cached = _cache_get(_PHYSICS_FP_CACHE, rules)
+    if cached is not None:
+        return cached
     payload = {
         "iron_double_pickup": rules.iron_double_pickup,
         "global_skirmish_bonus": rules.global_skirmish_bonus,
@@ -114,7 +146,9 @@ def physics_fingerprint(rules: LiveRuleset) -> str:
         "fear_resting_factor": rules.fear.resting_factor,
     }
     raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()[:16]
+    digest = hashlib.sha256(raw).hexdigest()[:16]
+    _cache_put(_PHYSICS_FP_CACHE, rules, digest)
+    return digest
 
 
 def layout_fingerprint(

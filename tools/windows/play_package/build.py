@@ -83,6 +83,15 @@ def contents(game):
         if name:
             with open(os.path.join(REPO, name), "rb") as file:
                 files["Selfaware-AI/" + name] = file.read()
+    # Include compiled Rust native acceleration libraries (x64 & x86) when present in the checkout
+    for rel_dll in (
+        "crates/samurai-core/target/release/samurai_core.dll",
+        "crates/samurai-core/target/i686-pc-windows-msvc/release/samurai_core.dll",
+    ):
+        dll_path = os.path.join(REPO, *rel_dll.split("/"))
+        if os.path.isfile(dll_path):
+            with open(dll_path, "rb") as file:
+                files["Selfaware-AI/" + rel_dll] = file.read()
     # her program tells an own checkout of the project by these two files (selfaware/workspace.py)
     assert {"Selfaware-AI/" + name for name in SINGLE} <= set(files)
     table = read(os.path.dirname(REPO), "VillageStudio", "lib", "gebaeude.json")

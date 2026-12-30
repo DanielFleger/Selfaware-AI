@@ -799,6 +799,7 @@ def evaluate_competitive_promotion(
     require_mirrored_2v2: bool = True,
     require_three_order_ffa4: bool = True,
     expected_schedule: Sequence[MatchSpec] | Mapping[str, Any] | None = None,
+    require_schedule: bool = True,
 ) -> dict[str, Any]:
     """Enforce Doctrine Section 10.2 competitive promotion gate with ZERO synthetic loopholes.
 
@@ -869,7 +870,8 @@ def evaluate_competitive_promotion(
         )
     )
     excluded_tainted_blocks = crash_excluded_blocks + corrupted_blocks
-    schedule_integrity_ok = corrupted_blocks == 0
+    schedule_supplied_ok = (expected_schedule is not None) or (not require_schedule)
+    schedule_integrity_ok = schedule_supplied_ok and (corrupted_blocks == 0)
     complete_live_outcomes = [o for pid in sorted(complete_blocks) for o in complete_blocks[pid]]
 
     req_cells = (
@@ -1053,9 +1055,14 @@ def evaluate_competitive_promotion(
             f"ids={duplicate_match_ids[:5]})"
         )
     if not schedule_integrity_ok:
-        rejection_reasons.append(
-            f"corrupted_or_truncated_parent_blocks={corrupted_blocks} (must be 0)"
-        )
+        if not schedule_supplied_ok:
+            rejection_reasons.append(
+                "expected_schedule_required (competitive promotion requires authoritative schedule)"
+            )
+        else:
+            rejection_reasons.append(
+                f"corrupted_or_truncated_parent_blocks={corrupted_blocks} (must be 0)"
+            )
     if not blocks_ok:
         rejection_reasons.append(
             f"matched_parent_blocks={matched_parent_blocks} < {min_parent_blocks}"
