@@ -122,6 +122,11 @@ WARE_RT = MappingProxyType(
         "BOWS": 17,
         "CROSSBOWS": 18,
         "SPEARS": 19,
+        "PIKES": 20,
+        "MACES": 21,
+        "SWORDS": 22,
+        "LEATHER": 23,
+        "IRON_ARMOR": 24,
         "FOOD": (10, 11, 12, 13),
     }
 )
@@ -144,6 +149,11 @@ EYE_GOODS_INDEX = MappingProxyType(
         "BOWS": 16,
         "CROSSBOWS": 17,
         "SPEARS": 18,
+        "PIKES": 19,
+        "MACES": 20,
+        "SWORDS": 21,
+        "LEATHER": 22,
+        "IRON_ARMOR": 23,
         "FOOD": (9, 10, 11, 12),
     }
 )
