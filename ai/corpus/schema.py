@@ -1,0 +1,853 @@
+"""Immutable OpenSHC-grounded balance schema for Stronghold Crusader 1.41 & UCP3 mods.
+
+100% Python stdlib-only. Every ID, cost, delivery, threshold, and table matches
+OpenSHC (`src/OpenSHC/`) and UCP3 `rebalancer-1.1.9` (`constants.lua` / `init.lua`).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import Mapping
+
+_EMPTY_MAP: Mapping = MappingProxyType({})
+
+
+def _empty_map() -> Mapping:
+    return _EMPTY_MAP
+
+# --- OpenSHC BuildingType IDs (OpenSHC/Map/Buildings/BuildingType.hpp) ---
+BT_NONE = 0
+BT_HOVEL = 1
+BT_HOUSE = 2
+BT_WOODCUTTERSHUT = 3
+BT_OXTETHER = 4
+BT_IRONMINE = 5
+BT_PITCHRIG = 6
+BT_HUNTERSHUT = 7
+BT_MERCENARYPOST = 8
+BT_BARRACKS = 9
+BT_STOCKPILE = 10
+BT_ARMORY = 11
+BT_FLETCHER = 12
+BT_BLACKSMITH = 13
+BT_POLETURNER = 14
+BT_ARMOURER = 15
+BT_TANNER = 16
+BT_BAKERY = 17
+BT_BREWERY = 18
+BT_GRANARY = 19
+BT_QUARRY = 20
+BT_QUARRYSTOCKPILE = 21
+BT_INN = 22
+BT_APOTHECARY = 23
+BT_ENGINEERSGUILD = 24
+BT_TUNNELERSGUILD = 25
+BT_MARKETPLACE = 26
+BT_WELL = 27
+BT_OILSMELTER = 28
+BT_SIEGETENT = 29
+BT_WHEATFARM = 30
+BT_HOPFARM = 31
+BT_APPLEFARM = 32
+BT_DAIRYFARM = 33
+BT_MILL = 34
+BT_STABLES = 35
+BT_CHAPEL = 36
+BT_CHURCH = 37
+BT_CATHEDRAL = 38
+BT_MANORHOUSE = 40
+BT_STONEKEEP = 41
+BT_STRONGHOLD = 42
+BT_KEEPFOUR = 43
+BT_KEEPFIVE = 44
+BT_GATEHOUSELARGE = 45
+BT_GATEHOUSESMALL = 46
+BT_DRAWBRIDGE = 49
+BT_FIREBALLISTA = 54
+BT_GALLOWS = 62
+BT_STOCKS = 63
+BT_WITCHHOIST = 64
+BT_MAYPOLE = 65
+BT_GARDEN = 66
+BT_KILLINGPIT = 67
+BT_PITCHDITCH = 68
+BT_WATERPOT = 70
+BT_TOWER1 = 74
+BT_TOWER2 = 75
+BT_TOWER3 = 76
+BT_TOWER4 = 77
+BT_TOWER5 = 78
+BT_CATAPULT = 80
+BT_TREBUCHET = 81
+BT_BATTERINGRAM = 82
+BT_SIEGETOWER = 83
+BT_SHIELD = 84
+BT_MANGONEL = 86
+BT_BALLISTA = 87
+BT_CESSPIT = 91
+BT_BURNINGSTAKE = 92
+BT_GIBBET = 93
+BT_DUNGEON = 94
+BT_STRETCHINGRACK = 95
+BT_RACKFLOGGING = 96
+BT_CHOPPINGBLOCK = 97
+BT_DUNKINGSTOOL = 98
+BT_DOGCAGE = 99
+BT_STATUE = 100
+BT_SHRINE = 101
+BT_BEEHIVE = 102
+BT_DANCINGBEAR = 103
+BT_POND = 104
+BT_BEARCAVE = 105
+
+# --- OpenSHC ResourceType IDs (OpenSHC/Game/Resources/ResourceType.hpp) ---
+RT_LOGS = 1
+RT_WOOD = 2
+RT_HOPS = 3
+RT_STONE = 4
+RT_PARTIALSTONE = 5
+RT_IRON = 6
+RT_PITCH = 7
+RT_PARTIALPITCH = 8
+RT_WHEAT = 9
+RT_BREAD = 10
+RT_CHEESE = 11
+RT_MEAT = 12
+RT_APPLE = 13
+RT_ALE = 14
+RT_GOLD = 15
+RT_FLOUR = 16
+RT_BOW = 17
+RT_CROSSBOW = 18
+RT_SPEAR = 19
+RT_PIKE = 20
+RT_MACE = 21
+RT_SWORD = 22
+RT_LEATHERARMOR = 23
+RT_IRONARMOR = 24
+
+# --- OpenSHC UnitType IDs (OpenSHC/Map/Units/UnitType.hpp) ---
+UT_PEASANT = 1
+UT_WOODCUTTER = 3
+UT_FLETCHER = 4
+UT_TUNNELER = 5
+UT_HUNTER = 6
+UT_QUARRYMASON = 7
+UT_QUARRYWORKER = 8
+UT_QUARRYOX = 9
+UT_PITCHMAN = 10
+UT_WHEATFARMER = 11
+UT_HOPSFARMER = 12
+UT_APPLEFARMER = 13
+UT_DAIRYFARMER = 14
+UT_MILLER = 15
+UT_BAKER = 16
+UT_BREWER = 17
+UT_POLETURNER = 18
+UT_SMITH = 19
+UT_ARMORER = 20
+UT_TANNER = 21
+UT_E_ARCHER = 22
+UT_E_XBOW = 23
+UT_E_SPEAR = 24
+UT_E_PIKE = 25
+UT_E_MACE = 26
+UT_E_SWORD = 27
+UT_E_KNIGHT = 28
+UT_E_LADDER = 29
+UT_E_ENGINEER = 30
+UT_MINER = 31
+UT_TRANSPORTMINER = 32
+UT_PRIEST = 33
+UT_HEALER = 34
+UT_DRUNK = 35
+UT_INNKEEPER = 36
+UT_E_MONK = 37
+UT_S_CATAPULT = 39
+UT_S_TREBUCHET = 40
+UT_S_MANGONEL = 41
+UT_FIREFIGHTER = 53
+UT_LORD = 55
+UT_S_TOWER = 58
+UT_S_BATTERINGRAM = 59
+UT_S_SHIELD = 60
+UT_S_BALLISTA = 61
+UT_A_ARCHER = 70
+UT_A_SLAVE = 71
+UT_A_SLINGER = 72
+UT_A_ASSASSIN = 73
+UT_A_HARCHER = 74
+UT_A_SWORDSMAN = 75
+UT_A_FIRETHROWER = 76
+UT_S_FBALLISTA = 77
+
+# Fear factor building groups from OpenSHC recomputeAllFearFactors.cpp (0x0040B260)
+BAD_FEAR_BUILDINGS: tuple[int, ...] = (
+    BT_GALLOWS,
+    BT_STOCKS,
+    BT_WITCHHOIST,
+    BT_CESSPIT,
+    BT_BURNINGSTAKE,
+    BT_GIBBET,
+    BT_DUNGEON,
+    BT_STRETCHINGRACK,
+    BT_RACKFLOGGING,
+    BT_CHOPPINGBLOCK,
+    BT_DUNKINGSTOOL,
+)
+GOOD_FEAR_BUILDINGS: tuple[int, ...] = (
+    BT_MAYPOLE,
+    BT_GARDEN,
+    BT_STATUE,
+    BT_SHRINE,
+    BT_DANCINGBEAR,
+)
+
+BUILDING_CODE_BY_ID: Mapping[int, str] = MappingProxyType(
+    {
+        BT_HOVEL: "BT_HOVEL",
+        BT_HOUSE: "BT_HOUSE",
+        BT_WOODCUTTERSHUT: "BT_WOODCUTTERSHUT",
+        BT_OXTETHER: "BT_OXTETHER",
+        BT_IRONMINE: "BT_IRONMINE",
+        BT_PITCHRIG: "BT_PITCHRIG",
+        BT_HUNTERSHUT: "BT_HUNTERSHUT",
+        BT_MERCENARYPOST: "BT_MERCENARYPOST",
+        BT_BARRACKS: "BT_BARRACKS",
+        BT_STOCKPILE: "BT_STOCKPILE",
+        BT_ARMORY: "BT_ARMORY",
+        BT_FLETCHER: "BT_FLETCHER",
+        BT_BLACKSMITH: "BT_BLACKSMITH",
+        BT_POLETURNER: "BT_POLETURNER",
+        BT_ARMOURER: "BT_ARMOURER",
+        BT_TANNER: "BT_TANNER",
+        BT_BAKERY: "BT_BAKERY",
+        BT_BREWERY: "BT_BREWERY",
+        BT_GRANARY: "BT_GRANARY",
+        BT_QUARRY: "BT_QUARRY",
+        BT_INN: "BT_INN",
+        BT_APOTHECARY: "BT_APOTHECARY",
+        BT_ENGINEERSGUILD: "BT_ENGINEERSGUILD",
+        BT_TUNNELERSGUILD: "BT_TUNNELERSGUILD",
+        BT_MARKETPLACE: "BT_MARKETPLACE",
+        BT_WELL: "BT_WELL",
+        BT_OILSMELTER: "BT_OILSMELTER",
+        BT_WHEATFARM: "BT_WHEATFARM",
+        BT_HOPFARM: "BT_HOPFARM",
+        BT_APPLEFARM: "BT_APPLEFARM",
+        BT_DAIRYFARM: "BT_DAIRYFARM",
+        BT_MILL: "BT_MILL",
+        BT_STABLES: "BT_STABLES",
+        BT_CHAPEL: "BT_CHAPEL",
+        BT_CHURCH: "BT_CHURCH",
+        BT_CATHEDRAL: "BT_CATHEDRAL",
+        BT_MANORHOUSE: "BT_MANORHOUSE",
+        BT_STONEKEEP: "BT_STONEKEEP",
+        BT_STRONGHOLD: "BT_STRONGHOLD",
+        BT_GATEHOUSELARGE: "BT_GATEHOUSELARGE",
+        BT_GATEHOUSESMALL: "BT_GATEHOUSESMALL",
+        BT_DRAWBRIDGE: "BT_DRAWBRIDGE",
+        BT_GALLOWS: "BT_GALLOWS",
+        BT_STOCKS: "BT_STOCKS",
+        BT_WITCHHOIST: "BT_WITCHHOIST",
+        BT_MAYPOLE: "BT_MAYPOLE",
+        BT_GARDEN: "BT_GARDEN",
+        BT_KILLINGPIT: "BT_KILLINGPIT",
+        BT_WATERPOT: "BT_WATERPOT",
+        BT_TOWER1: "BT_TOWER1",
+        BT_TOWER2: "BT_TOWER2",
+        BT_TOWER3: "BT_TOWER3",
+        BT_TOWER4: "BT_TOWER4",
+        BT_TOWER5: "BT_TOWER5",
+        BT_CESSPIT: "BT_CESSPIT",
+        BT_BURNINGSTAKE: "BT_BURNINGSTAKE",
+        BT_GIBBET: "BT_GIBBET",
+        BT_DUNGEON: "BT_DUNGEON",
+        BT_STRETCHINGRACK: "BT_STRETCHINGRACK",
+        BT_RACKFLOGGING: "BT_RACKFLOGGING",
+        BT_CHOPPINGBLOCK: "BT_CHOPPINGBLOCK",
+        BT_DUNKINGSTOOL: "BT_DUNKINGSTOOL",
+        BT_DOGCAGE: "BT_DOGCAGE",
+        BT_STATUE: "BT_STATUE",
+        BT_SHRINE: "BT_SHRINE",
+        BT_DANCINGBEAR: "BT_DANCINGBEAR",
+    }
+)
+BUILDING_ID_BY_CODE: Mapping[str, int] = MappingProxyType(
+    {code: bid for bid, code in BUILDING_CODE_BY_ID.items()}
+)
+
+
+@dataclass(frozen=True)
+class TaxRule:
+    """Taxation curve across all 12 slider positions (0..11)."""
+
+    neutral_level: int
+    pop_weekly: tuple[int, ...]  # hundredths of popularity per week (e.g. +25 = +0.25)
+    gold_x100: tuple[int, ...]  # signed gold*100 per peasant/month (negative = bribe)
+
+    @property
+    def low_tax_level(self) -> int:
+        """First positive tax step directly above neutral_level."""
+        return min(len(self.pop_weekly) - 1, self.neutral_level + 1)
+
+
+@dataclass(frozen=True)
+class FoodRule:
+    """Ration popularity steps, variety bonuses, and food clock mechanics."""
+
+    ration_pop: tuple[int, ...]  # 5 levels: none, half, normal, extra, double
+    variety_pop: tuple[int, ...]  # 3 levels: 2, 3, 4 food types eaten
+    food_clock: int = 15000
+    per_person: int = 3
+    ai_percent: int = 60
+    held_percent: int = 100
+    ration_share: tuple[tuple[int, int], ...] = ((0, 1), (1, 2), (1, 1), (3, 2), (2, 1))
+
+
+@dataclass(frozen=True)
+class FearRule:
+    """Fear factor popularity, industrial productivity, combat bonus, and object coverage."""
+
+    pop_weekly: tuple[int, ...]  # 11 levels: -5..+5 indexed 0..10
+    productivity: tuple[int, ...]  # % productivity (e.g. 150..-50 Vanilla, 180..60 Ascension)
+    combat_pct: tuple[int, ...]  # % melee/damage multiplier (75..125 Vanilla, 80..140 Ascension)
+    coverage_shift: int = 4  # shift by 4 -> 16 peasants per object step
+    coverage_minus_one: bool = False  # Vanilla: (pop>>4)+1; rebalancer: ((pop-1)>>shift)+1
+    resting_factor: int = 1  # worker break scaling at positive fear
+
+
+@dataclass(frozen=True)
+class AleRule:
+    """Inn ale coverage, popularity tiers / piecewise multipliers, and barrel consumption."""
+
+    thresholds: tuple[int, ...]  # 4 coverage % thresholds
+    bonuses: tuple[int, ...]  # step bonuses in hundredths/week (used when multipliers is None)
+    multipliers: tuple[int, ...] | None = None  # rebalancer discrete_scaling_code slopes
+    coverage_per_inn: int = 3000  # Vanilla 3000 = 30 peasants per inn at 100%
+    flagons_per_barrel: int = 160  # Vanilla 160, Ascension 120
+    flagon_cap: int = 400
+    ale_rate: int = 36  # ticks per flagon poured
+
+
+@dataclass(frozen=True)
+class ReligionRule:
+    """Priest blessing coverage, church/cathedral flat bonuses, and bless duration."""
+
+    thresholds: tuple[int, ...]  # 4 coverage % thresholds
+    bonuses: tuple[int, ...]  # step bonuses in hundredths/week (used when multipliers is None)
+    multipliers: tuple[int, ...] | None = None  # rebalancer discrete_scaling_code slopes
+    church_bonus: int = 25
+    cathedral_bonus: int = 50
+    bless_duration_ticks: int = 8000  # OpenSHC UpdatePriest.cpp: blessedAmount = 8000
+    priest_speed_level: int = 0
+
+
+@dataclass(frozen=True)
+class UnitRoleVector:
+    """Balance-agnostic normalized [0..1] combat & logistics capability vector for one unit."""
+
+    unit_type: int
+    name: str
+    gold_cost: int
+    effective_cost: float
+    anti_armor: float
+    anti_swarm: float
+    ranged_dps: float
+    tank_bulk: float
+    stealth_strike: float
+    fire_raider: float
+    siege_breach: float
+    mobility: float
+    logistic_latency: float
+
+
+@dataclass(frozen=True)
+class ProbeCapabilities:
+    """Capabilities verified safe for the active executable memory layout."""
+
+    building_costs: bool = True
+    market_prices: bool = True
+    unit_costs: bool = True
+    peasant_clock: bool = True
+    trampoline_hooks: bool = True
+    start_resources: bool = True
+    no_rush_table: bool = True
+
+    @classmethod
+    def disabled(cls) -> "ProbeCapabilities":
+        return cls(
+            building_costs=False,
+            market_prices=False,
+            unit_costs=False,
+            peasant_clock=False,
+            trampoline_hooks=False,
+            start_resources=False,
+            no_rush_table=False,
+        )
+
+
+@dataclass(frozen=True)
+class LiveRuleset:
+    """Immutable Stronghold Crusader economic, popularity, and combat ruleset snapshot."""
+
+    name: str
+    tax: TaxRule
+    food: FoodRule
+    fear: FearRule
+    ale: AleRule
+    religion: ReligionRule
+    peasant_clock_skirmish: tuple[int, ...]
+    crowding_thresholds: tuple[int, ...]
+    crowding_penalties: tuple[int, ...]
+    building_costs: Mapping[int, tuple[int, int, int, int, int]]
+    building_housing: Mapping[int, int]
+    building_employees: Mapping[int, int]
+    storage_limits: Mapping[int, int]
+    resource_buy: Mapping[int, int]
+    resource_sell: Mapping[int, int]
+    resource_delivery: Mapping[int, int]
+    resource_skirmish_bonus: Mapping[int, bool]
+    unit_gold_cost: Mapping[int, int]
+    unit_health: Mapping[int, int] = field(default_factory=_empty_map)
+    unit_arrow_damage: Mapping[int, int] = field(default_factory=_empty_map)
+    unit_xbow_damage: Mapping[int, int] = field(default_factory=_empty_map)
+    unit_stone_damage: Mapping[int, int] = field(default_factory=_empty_map)
+    unit_speed_level: Mapping[int, int] = field(default_factory=_empty_map)
+    unit_range: Mapping[int, int] = field(default_factory=_empty_map)
+    unit_building_damage: Mapping[int, int] = field(default_factory=_empty_map)
+    unit_base_melee: Mapping[int, int] = field(default_factory=_empty_map)
+    unit_melee_vs: Mapping[int, Mapping[int, int]] = field(default_factory=_empty_map)
+    global_skirmish_bonus: bool = True
+    iron_double_pickup: bool = False
+    leather_per_cow: int = 3
+    # RenderingDefinedData tables (OpenSHC RenderingDefinedData.hpp:170-176)
+    # StartGoldPerFairnessLevel[3][5][2] and NoRushTicks[5]
+    start_gold_table: tuple[tuple[tuple[int, int], ...], ...] = ()
+    no_rush_ticks_table: tuple[int, ...] = (0, 6000, 12000, 18000, 24000)
+    # Match-session & executable-layout metadata (EXCLUDED from balance_fingerprint!)
+    start_resources: Mapping[int, int] = field(default_factory=_empty_map)
+    skirmish_no_rush_ticks: int = 0
+    layout_id: str = "shc_141_hd_3bb0a8c1"
+    capabilities: ProbeCapabilities = field(default_factory=ProbeCapabilities)
+
+    # --- Convenience flat properties matching openshc_facts.balance.Ruleset ---
+    @property
+    def tax_neutral_level(self) -> int:
+        return self.tax.neutral_level
+
+    @property
+    def tax_pop_weekly(self) -> tuple[int, ...]:
+        return self.tax.pop_weekly
+
+    @property
+    def tax_gold_x100(self) -> tuple[int, ...]:
+        return self.tax.gold_x100
+
+    @property
+    def food_ration_pop(self) -> tuple[int, ...]:
+        return self.food.ration_pop
+
+    @property
+    def food_variety_pop(self) -> tuple[int, ...]:
+        return self.food.variety_pop
+
+    @property
+    def food_clock(self) -> int:
+        return self.food.food_clock
+
+    @property
+    def fear_pop_weekly(self) -> tuple[int, ...]:
+        return self.fear.pop_weekly
+
+    @property
+    def fear_productivity(self) -> tuple[int, ...]:
+        return self.fear.productivity
+
+    @property
+    def fear_combat_pct(self) -> tuple[int, ...]:
+        return self.fear.combat_pct
+
+    @property
+    def fear_coverage_shift(self) -> int:
+        return self.fear.coverage_shift
+
+    @property
+    def beer_thresholds(self) -> tuple[int, ...]:
+        return self.ale.thresholds
+
+    @property
+    def beer_bonuses(self) -> tuple[int, ...]:
+        return self.ale.bonuses
+
+    @property
+    def beer_coverage_per_inn(self) -> int:
+        return self.ale.coverage_per_inn
+
+    @property
+    def beer_flagons_per_barrel(self) -> int:
+        return self.ale.flagons_per_barrel
+
+    @property
+    def religion_thresholds(self) -> tuple[int, ...]:
+        return self.religion.thresholds
+
+    @property
+    def religion_bonuses(self) -> tuple[int, ...]:
+        return self.religion.bonuses
+
+    @property
+    def church_bonus(self) -> int:
+        return self.religion.church_bonus
+
+    @property
+    def cathedral_bonus(self) -> int:
+        return self.religion.cathedral_bonus
+
+    def buy_unit_price(self, ware: int) -> float:
+        """Market buy price per single unit of `ware` (table stores price per 5 pieces)."""
+        return self.resource_buy.get(ware, 0) / 5.0
+
+    def sell_unit_price(self, ware: int) -> float:
+        """Market sell price per single unit of `ware` (table stores price per 5 pieces)."""
+        return self.resource_sell.get(ware, 0) / 5.0
+
+    def building_cost(self, building: int | str) -> tuple[int, int, int, int, int]:
+        """(wood, stone, iron, pitch, gold) for a building ID or BT_* code."""
+        bid = BUILDING_ID_BY_CODE[building] if isinstance(building, str) else building
+        return self.building_costs.get(bid, (0, 0, 0, 0, 0))
+
+    def top_arrivals_popularity(self) -> int:
+        """Lowest popularity (0..100) at which skirmish peasant arrival speed hits its maximum."""
+        if not self.peasant_clock_skirmish:
+            return 95
+        peak = max(self.peasant_clock_skirmish)
+        for idx, val in enumerate(self.peasant_clock_skirmish):
+            if val == peak:
+                return idx * 5
+        return 95
+
+
+def vanilla_ruleset() -> LiveRuleset:
+    """Authoritative Vanilla Stronghold Crusader 1.41 HD ruleset verified against OpenSHC."""
+    return LiveRuleset(
+        name="vanilla_1.41",
+        tax=TaxRule(
+            neutral_level=3,
+            pop_weekly=(175, 125, 75, 25, -50, -100, -150, -200, -300, -400, -500, -600),
+            gold_x100=(-100, -80, -60, 0, 60, 80, 100, 120, 140, 160, 180, 200),
+        ),
+        food=FoodRule(
+            ration_pop=(-200, -100, 0, 100, 200),
+            variety_pop=(25, 50, 75),
+            food_clock=15000,
+        ),
+        fear=FearRule(
+            pop_weekly=(-125, -100, -75, -50, -25, 0, 25, 50, 75, 100, 125),
+            productivity=(150, 140, 130, 120, 110, 100, 90, 80, 70, 60, 50),
+            combat_pct=(75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 125),
+            coverage_shift=4,
+            coverage_minus_one=False,
+            resting_factor=1,
+        ),
+        ale=AleRule(
+            thresholds=(25, 50, 75, 100),
+            bonuses=(50, 100, 150, 200),
+            multipliers=None,
+            coverage_per_inn=3000,
+            flagons_per_barrel=160,
+            flagon_cap=400,
+            ale_rate=36,
+        ),
+        religion=ReligionRule(
+            thresholds=(25, 50, 75, 95),
+            bonuses=(50, 100, 150, 200),
+            multipliers=None,
+            church_bonus=25,
+            cathedral_bonus=50,
+            bless_duration_ticks=8000,
+            priest_speed_level=0,
+        ),
+        peasant_clock_skirmish=(
+            -8,
+            -6,
+            -5,
+            -4,
+            -3,
+            -3,
+            -2,
+            -2,
+            -1,
+            -1,
+            10,
+            12,
+            14,
+            16,
+            20,
+            24,
+            28,
+            32,
+            36,
+            40,
+            40,
+        ),
+        crowding_thresholds=(100, 120, 140, 160, 180),
+        crowding_penalties=(0, -50, -100, -150, -200, -250),
+        building_costs=MappingProxyType(
+            {
+                BT_HOVEL: (6, 0, 0, 0, 0),
+                BT_HOUSE: (6, 0, 0, 0, 0),
+                BT_WOODCUTTERSHUT: (3, 0, 0, 0, 0),
+                BT_OXTETHER: (5, 0, 0, 0, 0),
+                BT_IRONMINE: (20, 0, 0, 0, 0),
+                BT_PITCHRIG: (20, 0, 0, 0, 0),
+                BT_HUNTERSHUT: (5, 0, 0, 0, 0),
+                BT_MERCENARYPOST: (10, 0, 0, 0, 0),
+                BT_BARRACKS: (0, 15, 0, 0, 0),
+                BT_STOCKPILE: (0, 0, 0, 0, 0),
+                BT_ARMORY: (5, 0, 0, 0, 0),
+                BT_FLETCHER: (20, 0, 0, 0, 100),
+                BT_BLACKSMITH: (20, 0, 0, 0, 100),
+                BT_POLETURNER: (10, 0, 0, 0, 100),
+                BT_ARMOURER: (20, 0, 0, 0, 100),
+                BT_TANNER: (10, 0, 0, 0, 100),
+                BT_BAKERY: (10, 0, 0, 0, 0),
+                BT_BREWERY: (10, 0, 0, 0, 100),
+                BT_GRANARY: (5, 0, 0, 0, 0),
+                BT_QUARRY: (20, 0, 0, 0, 0),
+                BT_INN: (20, 0, 0, 0, 100),
+                BT_APOTHECARY: (20, 0, 0, 0, 150),
+                BT_ENGINEERSGUILD: (10, 0, 0, 0, 100),
+                BT_TUNNELERSGUILD: (10, 0, 0, 0, 100),
+                BT_MARKETPLACE: (5, 0, 0, 0, 0),
+                BT_WELL: (0, 0, 0, 0, 30),
+                BT_OILSMELTER: (0, 0, 10, 0, 100),
+                BT_WHEATFARM: (15, 0, 0, 0, 0),
+                BT_HOPFARM: (15, 0, 0, 0, 0),
+                BT_APPLEFARM: (5, 0, 0, 0, 0),
+                BT_DAIRYFARM: (10, 0, 0, 0, 0),
+                BT_MILL: (20, 0, 0, 0, 0),
+                BT_STABLES: (20, 0, 0, 0, 400),
+                BT_CHAPEL: (0, 0, 0, 0, 250),
+                BT_CHURCH: (0, 0, 0, 0, 500),
+                BT_CATHEDRAL: (0, 0, 0, 0, 1000),
+                BT_GATEHOUSELARGE: (0, 20, 0, 0, 0),
+                BT_GATEHOUSESMALL: (0, 10, 0, 0, 0),
+                BT_DRAWBRIDGE: (10, 0, 0, 0, 0),
+                BT_GALLOWS: (0, 0, 0, 0, 50),
+                BT_STOCKS: (0, 0, 0, 0, 50),
+                BT_WITCHHOIST: (0, 0, 0, 0, 100),
+                BT_MAYPOLE: (0, 0, 0, 0, 30),
+                BT_GARDEN: (0, 0, 0, 0, 30),
+                BT_KILLINGPIT: (6, 0, 0, 0, 0),
+                BT_WATERPOT: (0, 0, 0, 0, 60),
+                BT_TOWER1: (0, 10, 0, 0, 0),
+                BT_TOWER2: (0, 10, 0, 0, 0),
+                BT_TOWER3: (0, 15, 0, 0, 0),
+                BT_TOWER4: (0, 35, 0, 0, 0),
+                BT_TOWER5: (0, 40, 0, 0, 0),
+                BT_CESSPIT: (0, 0, 0, 0, 20),
+                BT_BURNINGSTAKE: (0, 0, 0, 0, 50),
+                BT_GIBBET: (0, 0, 0, 0, 50),
+                BT_DUNGEON: (0, 0, 0, 0, 150),
+                BT_STRETCHINGRACK: (0, 0, 0, 0, 50),
+                BT_RACKFLOGGING: (0, 0, 0, 0, 50),
+                BT_CHOPPINGBLOCK: (0, 0, 0, 0, 50),
+                BT_DUNKINGSTOOL: (0, 0, 0, 0, 100),
+                BT_DOGCAGE: (10, 0, 0, 0, 100),
+                BT_STATUE: (0, 0, 0, 0, 60),
+                BT_SHRINE: (0, 0, 0, 0, 60),
+                BT_DANCINGBEAR: (0, 0, 0, 0, 40),
+            }
+        ),
+        building_housing=MappingProxyType(
+            {
+                BT_HOVEL: 8,
+                BT_MANORHOUSE: 10,
+                BT_STONEKEEP: 10,
+                BT_STRONGHOLD: 10,
+                BT_KEEPFOUR: 10,
+                BT_KEEPFIVE: 10,
+            }
+        ),
+        building_employees=MappingProxyType(
+            {
+                BT_WOODCUTTERSHUT: 1,
+                BT_OXTETHER: 1,
+                BT_IRONMINE: 2,
+                BT_PITCHRIG: 1,
+                BT_HUNTERSHUT: 1,
+                BT_FLETCHER: 1,
+                BT_BLACKSMITH: 1,
+                BT_POLETURNER: 1,
+                BT_ARMOURER: 1,
+                BT_TANNER: 1,
+                BT_BAKERY: 1,
+                BT_BREWERY: 1,
+                BT_QUARRY: 3,
+                BT_INN: 1,
+                BT_APOTHECARY: 1,
+                BT_WELL: 1,
+                BT_OILSMELTER: 1,
+                BT_WHEATFARM: 1,
+                BT_HOPFARM: 1,
+                BT_APPLEFARM: 1,
+                BT_DAIRYFARM: 1,
+                BT_MILL: 3,
+                BT_CHAPEL: 1,
+                BT_CHURCH: 1,
+                BT_CATHEDRAL: 1,
+            }
+        ),
+        storage_limits=MappingProxyType(
+            {
+                RT_WOOD: 48,
+                RT_HOPS: 16,
+                RT_STONE: 48,
+                RT_IRON: 48,
+                RT_PITCH: 16,
+                RT_WHEAT: 32,
+                RT_BREAD: 250,
+                RT_CHEESE: 250,
+                RT_MEAT: 250,
+                RT_APPLE: 250,
+                RT_ALE: 16,
+                RT_FLOUR: 32,
+                RT_BOW: 50,
+                RT_CROSSBOW: 50,
+                RT_SPEAR: 50,
+                RT_PIKE: 50,
+                RT_MACE: 50,
+                RT_SWORD: 50,
+                RT_LEATHERARMOR: 50,
+                RT_IRONARMOR: 50,
+            }
+        ),
+        # Verified byte-for-byte against rebalancer-1.1.9 AOB signatures & SHC 1.41 DAT_Buy/SalesPricePerResource
+        resource_buy=MappingProxyType(
+            {
+                RT_WOOD: 20,
+                RT_HOPS: 75,
+                RT_STONE: 70,
+                RT_IRON: 225,
+                RT_PITCH: 100,
+                RT_WHEAT: 115,
+                RT_BREAD: 40,
+                RT_CHEESE: 40,
+                RT_MEAT: 40,
+                RT_APPLE: 40,
+                RT_ALE: 100,
+                RT_FLOUR: 160,
+                RT_BOW: 155,
+                RT_CROSSBOW: 290,
+                RT_SPEAR: 100,
+                RT_PIKE: 180,
+                RT_MACE: 290,
+                RT_SWORD: 290,
+                RT_LEATHERARMOR: 125,
+                RT_IRONARMOR: 290,
+            }
+        ),
+        resource_sell=MappingProxyType(
+            {
+                RT_WOOD: 5,
+                RT_HOPS: 40,
+                RT_STONE: 35,
+                RT_IRON: 115,
+                RT_PITCH: 50,
+                RT_WHEAT: 40,
+                RT_BREAD: 20,
+                RT_CHEESE: 20,
+                RT_MEAT: 20,
+                RT_APPLE: 20,
+                RT_ALE: 50,
+                RT_FLOUR: 50,
+                RT_BOW: 75,
+                RT_CROSSBOW: 150,
+                RT_SPEAR: 50,
+                RT_PIKE: 90,
+                RT_MACE: 150,
+                RT_SWORD: 150,
+                RT_LEATHERARMOR: 60,
+                RT_IRONARMOR: 150,
+            }
+        ),
+        # Verified directly against every ComputeGoodsProduced() call in OpenSHC/Map/Units/*.cpp
+        resource_delivery=MappingProxyType(
+            {
+                RT_WOOD: 12,
+                RT_HOPS: 2,
+                RT_STONE: 8,
+                RT_IRON: 1,
+                RT_PITCH: 1,
+                RT_WHEAT: 2,
+                RT_BREAD: 8,
+                RT_CHEESE: 3,
+                RT_MEAT: 6,
+                RT_APPLE: 3,
+                RT_ALE: 1,
+                RT_FLOUR: 1,
+                RT_BOW: 1,
+                RT_CROSSBOW: 1,
+                RT_SPEAR: 1,
+                RT_PIKE: 1,
+                RT_MACE: 1,
+                RT_SWORD: 1,
+                RT_LEATHERARMOR: 1,
+                RT_IRONARMOR: 1,
+            }
+        ),
+        resource_skirmish_bonus=MappingProxyType(
+            {
+                RT_WOOD: True,
+                RT_HOPS: True,
+                RT_STONE: True,
+                RT_IRON: True,
+                RT_PITCH: True,
+                RT_WHEAT: False,
+                RT_BREAD: False,
+                RT_CHEESE: True,
+                RT_MEAT: True,
+                RT_APPLE: True,
+                RT_ALE: True,
+                RT_FLOUR: False,
+                RT_BOW: True,
+                RT_CROSSBOW: True,
+                RT_SPEAR: True,
+                RT_PIKE: True,
+                RT_MACE: True,
+                RT_SWORD: True,
+                RT_LEATHERARMOR: True,
+                RT_IRONARMOR: True,
+            }
+        ),
+        unit_gold_cost=MappingProxyType(
+            {
+                UT_E_ARCHER: 12,
+                UT_E_XBOW: 20,
+                UT_E_SPEAR: 8,
+                UT_E_PIKE: 20,
+                UT_E_MACE: 20,
+                UT_E_SWORD: 40,
+                UT_E_KNIGHT: 40,
+                UT_E_LADDER: 4,
+                UT_E_ENGINEER: 30,
+                UT_TUNNELER: 30,
+                UT_E_MONK: 10,
+                UT_A_ARCHER: 75,
+                UT_A_SLAVE: 5,
+                UT_A_SLINGER: 12,
+                UT_A_ASSASSIN: 60,
+                UT_A_HARCHER: 80,
+                UT_A_SWORDSMAN: 80,
+                UT_A_FIRETHROWER: 100,
+            }
+        ),
+        global_skirmish_bonus=True,
+        iron_double_pickup=False,
+        leather_per_cow=3,
+    )
+
+
+VANILLA: LiveRuleset = vanilla_ruleset()

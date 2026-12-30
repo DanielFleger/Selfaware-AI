@@ -50,6 +50,25 @@ def _facts():
 
 
 _FACTS = _facts()
+
+
+def _corpus():
+    """Load ai.corpus once as singleton package even when ground.py is loaded standalone."""
+    module = sys.modules.get("ai.corpus")
+    if module is not None:
+        return module
+    root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    import ai.corpus as corpus
+
+    return corpus
+
+
+_CORPUS = _corpus()
+_PHYS = _CORPUS.openshc_physics
+_SCHEMA = _CORPUS.schema
+VANILLA = _SCHEMA.VANILLA
 MONTH_TICKS = _FACTS.MONTH_TICKS  # source: ai/facts.py - a week has 200 ticks, a month 4 weeks
 STOCKPILE_SIDE = 5  # source: VillageStudio/lib/gebaeude.json, "b" of the entry with mapper 52
 FARM_SIDE = 10  # source: the same file, "b" of the entry with mapper 72 (the apple farm)
@@ -90,7 +109,9 @@ APPLES_NEAR, APPLES_TILE, APPLES_FAR = (
 HUTS = 10  # source: Daniel 25.12.2026 (not sparing with woodcutters, a good ten) - so many trees nearest to a place count for it
 FARMS = 15  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: so many farms count for a granary's place.
 # Her granary fed 5 to 34 farms in his matches of that day, and the first ones bring apples for the longest time
-SEARCH = _FACTS.THREAT_RADIUS  # source: ai/facts.py THREAT_RADIUS - no store of hers farther from her keep: whoever comes
+SEARCH = (
+    _FACTS.THREAT_RADIUS
+)  # source: ai/facts.py THREAT_RADIUS - no store of hers farther from her keep: whoever comes
 # within these 40 tiles her defence answers, a store beyond them would stand alone
 MAPPED = 60  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: so far around her keep she has the
 # game name every free place, for her stores and the farms at them. 121 x 121 tiles; on 06.10.2026 the game answered
@@ -130,24 +151,66 @@ def side(a, b):
     return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
 
 
-def wood(tiles):
+def ox_load(rules=None, fear=0, skirmish=True):
+    """Dynamic stone load hauled per ox trip (`12.0` Vanilla F0, `8.0` Ascension F0)."""
+    if rules is None and fear == 0 and skirmish:
+        return float(OX_LOAD)
+    return _PHYS.effective_delivery(
+        VANILLA if rules is None else rules, _SCHEMA.RT_STONE, fear, skirmish
+    )
+
+
+def iron_load(rules=None, fear=0, skirmish=True):
+    """Dynamic iron load hauled per iron fetcher trip (`1.5` Vanilla F0, `2.0` Ascension F0)."""
+    if rules is None and fear == 0 and skirmish:
+        return float(IRON_LOAD)
+    return _PHYS.effective_delivery(
+        VANILLA if rules is None else rules, _SCHEMA.RT_IRON, fear, skirmish
+    )
+
+
+def quarry_oxen_needed(dist, rules=None, fear=0, skirmish=True):
+    """Dynamic integer ox tethers needed per quarry at `dist` (`3-4` Ascension F0 vs `2-3` Vanilla at dist 30)."""
+    return max(
+        1,
+        math.ceil(_PHYS.quarry_ox_ratio(dist, VANILLA if rules is None else rules, fear, skirmish)),
+    )
+
+
+def wood(tiles, rules=None, fear=0):
     """Pieces of wood a woodcutter brings in a month from so many tiles away."""
-    return WOOD_LOAD * MONTH_TICKS / (WOOD_ROUND + WOOD_TILE * tiles)
+    load = (
+        WOOD_LOAD
+        if rules is None and fear == 0
+        else _PHYS.effective_delivery(VANILLA if rules is None else rules, _SCHEMA.RT_WOOD, fear)
+    )
+    return load * MONTH_TICKS / (WOOD_ROUND + WOOD_TILE * tiles)
 
 
-def iron(tiles):
+def iron(tiles, rules=None, fear=0):
     """Pieces of iron a mine brings in a month: no more than it digs, however short the way."""
-    return IRON_LOAD * MONTH_TICKS / max(IRON_ROUND, IRON_REST + IRON_TILE * tiles)
+    if rules is None and fear == 0:
+        return IRON_LOAD * MONTH_TICKS / max(IRON_ROUND, IRON_REST + IRON_TILE * tiles)
+    active = VANILLA if rules is None else rules
+    load = iron_load(active, fear)
+    dig = 2 * IRON_ROUND if active.iron_double_pickup else IRON_ROUND
+    return load * MONTH_TICKS / max(dig, IRON_REST + IRON_TILE * tiles)
 
 
-def oxen(tiles):
+def oxen(tiles, rules=None, fear=0):
     """The ox tethers a quarry needs to have all of its stone fetched."""
-    return STONE_A_MONTH * (OX_REST + OX_TILE * tiles) / (OX_LOAD * MONTH_TICKS)
+    load = ox_load(rules, fear)
+    return STONE_A_MONTH * (OX_REST + OX_TILE * tiles) / (load * MONTH_TICKS)
 
 
-def apples(tiles):
+def apples(tiles, rules=None, fear=0):
     """Pieces of fruit an apple farmer brings in a month from so many tiles away."""
-    return max(APPLES_FAR, APPLES_NEAR - APPLES_TILE * tiles)
+    base = max(APPLES_FAR, APPLES_NEAR - APPLES_TILE * tiles)
+    if rules is None and fear == 0:
+        return base
+    active = VANILLA if rules is None else rules
+    scale = _PHYS.effective_delivery(active, _SCHEMA.RT_APPLE, fear) / 4.5
+    return base * scale
 
 
 class Land:
@@ -257,21 +320,26 @@ def unreached(tile, home, archers):
 class Worth:
     """The gold a month a stockpile brings, for the trees, the ore and the prices of one match."""
 
-    def __init__(self, trees, stone, ore, prices, worker):
+    def __init__(self, trees, stone, ore, prices, worker, rules=None, fear=0):
         """`prices`: the gold a piece of "wood", "stone", "iron" and "fruit" is worth to her; `worker`: the gold a month
         one of her people brings elsewhere - what an ox tether costs her."""
         self.trees, self.stone, self.ore = list(trees), _cells(stone), _cells(ore)
         self.prices, self.worker = prices, worker
+        self.rules, self.fear = rules, fear
 
     def of(self, corner):
         """(gold a month, that of the wood, of the iron, of the stone) for a stockpile with this corner."""
         middle = (corner[0] + STOCKPILE_SIDE // 2, corner[1] + STOCKPILE_SIDE // 2)
         ways = heapq.nsmallest(HUTS, (side(middle, tree) for tree in self.trees))
-        from_trees = sum(map(wood, ways)) * self.prices["wood"]
-        mines = sum(n * iron(side(middle, at)) for at, n in self.ore) / MINE_TILES
+        from_trees = sum(wood(w, self.rules, self.fear) for w in ways) * self.prices["wood"]
+        mines = (
+            sum(n * iron(side(middle, at), self.rules, self.fear) for at, n in self.ore)
+            / MINE_TILES
+        )
         quarry = STONE_A_MONTH * self.prices["stone"]
         stones = sum(
-            n * max(0, quarry - self.worker * oxen(side(middle, at))) for at, n in self.stone
+            n * max(0, quarry - self.worker * oxen(side(middle, at), self.rules, self.fear))
+            for at, n in self.stone
         )
         parts = (from_trees, mines * self.prices["iron"], stones / QUARRY_TILES)
         return (sum(parts),) + parts

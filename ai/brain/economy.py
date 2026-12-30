@@ -62,6 +62,24 @@ _FACTS = _facts()
 growth = _beside("growth")
 works = growth.works
 
+
+def _corpus():
+    """Load ai.corpus once as singleton package even when economy.py is loaded standalone."""
+    module = sys.modules.get("ai.corpus")
+    if module is not None:
+        return module
+    root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    import ai.corpus as corpus
+
+    return corpus
+
+
+_CORPUS = _corpus()
+_PHYS = _CORPUS.openshc_physics
+VANILLA = _CORPUS.schema.VANILLA
+
 POST, MARKET = growth.POST, growth.MARKET
 POST_TYPE = _FACTS.POST_TYPE  # source: ai/facts.py / gebaeude.json ("laufzeit" of mapper 86)
 MARKET_TYPE = _FACTS.MARKET_TYPE  # source: ai/facts.py / gebaeude.json ("laufzeit" of mapper 77)
@@ -81,6 +99,21 @@ SOLD_WHOLE = (
     works.SPEARS,
     works.ALE,
 )  # wares she has no use for herself: every lot of them is for sale
+SOLD_WHOLE_EXTENDED = SOLD_WHOLE + (
+    _FACTS.WARE_RT["PITCH"],
+    _FACTS.WARE_RT["PIKES"],
+    _FACTS.WARE_RT["MACES"],
+    _FACTS.WARE_RT["SWORDS"],
+    _FACTS.WARE_RT["LEATHER"],
+    _FACTS.WARE_RT["IRON_ARMOR"],
+)  # full export catalog including Ascension / European workshops & pitch
+
+
+def export_wares(rules=None):
+    """Wares eligible for full lot-by-lot export (classic SOLD_WHOLE for rules=None, extended when rules given)."""
+    return SOLD_WHOLE if rules is None else SOLD_WHOLE_EXTENDED
+
+
 WOOD_WARE, FRUIT_WARE = (
     _FACTS.WARE_RT["WOOD"],
     _FACTS.WARE_RT["FRUIT"],
@@ -237,7 +270,43 @@ def lot(stock):
     return stock
 
 
-def surplus(s, cost, built_with=None, keep=None):
+def wood_buffer(
+    built_with,
+    cost,
+    *,
+    wood_buy_price=0.0,
+    wood_sell_price=0.0,
+    pending_wood=0,
+    rules=None,
+):
+    """Wood stock to retain before selling surplus wood (guards against 1g-sell / 4g-buy churn).
+
+    When `wood_buy_price` and `wood_sell_price` (or `rules`) indicate a market spread, adds a
+    churn-prevention margin proportional to `buy / sell` so she never dumps wood she will soon
+    repurchase at 3-4x the price.
+    """
+    base_keep = max(built_with or 0, max(cost.values(), default=0), int(pending_wood or 0))
+    if rules is not None and not wood_buy_price and not wood_sell_price:
+        wood_buy_price = rules.buy_unit_price(WOOD_WARE)
+        wood_sell_price = rules.sell_unit_price(WOOD_WARE)
+    if wood_buy_price > 0 and wood_sell_price > 0 and wood_buy_price > wood_sell_price:
+        spread = wood_buy_price / wood_sell_price
+        # Hold extra buffer scaled by spread (e.g., 4/1 -> +1.5x max building cost, at least +20 wood)
+        guard = max(20, int(round(max(cost.values(), default=10) * (spread - 1.0) * 0.5)))
+        return base_keep + guard
+    return base_keep
+
+
+def surplus(
+    s,
+    cost,
+    built_with=None,
+    keep=None,
+    *,
+    rules=None,
+    wood_guard=False,
+    pending_wood=0,
+):
     """What she can sell a lot of right now: [(ware, her stock of it, what she keeps)]. Food beyond FOOD_KEPT pieces
     (Daniel 25.12.2026: a granary the enemy tears down loses no costly food, and the gold is a cushion; a ration
     level is carried by what her farms bring in a month, not by a stock - household). Wood beyond the most she has
@@ -261,54 +330,80 @@ def surplus(s, cost, built_with=None, keep=None):
     if stock >= LOT and s["food"] - lot(stock) >= kept:
         found.append((kind, stock, kept))
     if built_with is not None:
-        kept = max(built_with, max(cost.values()))
+        if wood_guard or rules is not None:
+            kept = wood_buffer(built_with, cost, pending_wood=pending_wood, rules=rules or VANILLA)
+        else:
+            kept = max(built_with, max(cost.values()))
         if s["wood"] - lot(s["wood"]) >= kept:
             found.append((WOOD_WARE, s["wood"], kept))
-    for ware in SOLD_WHOLE:
+    for ware in export_wares(rules):
         stock, kept = goods.get(ware, 0), keep.get(ware, 0)
         if stock >= LOT and stock - lot(stock) >= kept:
             found.append((ware, stock, kept))
     return found
 
 
-def eaten_a_month(population, level, percent=HELD_FOOD_PERCENT):
+def eaten_a_month(population, level, percent=HELD_FOOD_PERCENT, rules=None):
     """Units of food that many people eat in a game month at a ration level (the game's food clock). `percent`: 100
     is what a human's people eat, and by the game's code the people of a place she holds (HELD_FOOD_PERCENT); a
     computer player's people eat AI_FOOD_PERCENT of that."""
-    num, den = RATION_SHARE[level]
-    return population * FOOD_PER_PERSON * percent * num * MONTH_TICKS / (100 * den * FOOD_CLOCK)
+    if rules is None:
+        num, den = RATION_SHARE[level]
+        return population * FOOD_PER_PERSON * percent * num * MONTH_TICKS / (100 * den * FOOD_CLOCK)
+    num, den = rules.food.ration_share[level]
+    return (
+        population
+        * rules.food.per_person
+        * percent
+        * num
+        * MONTH_TICKS
+        / (100 * den * rules.food.food_clock)
+    )
 
 
-def ale_gain(inns, population):
+def ale_gain(inns, population, rules=None):
     """What so many working inns add to her popularity, in hundredths a week (the game's steps by coverage)."""
+    if rules is not None:
+        return _PHYS.ale_popularity_weekly(rules, inns, population)
     if population <= 0:
         return 0
     covered = min(100, inns * INN_COVERS * 100 // population)
     return next((gain for share, gain in ALE_STEPS if covered >= share), 0)
 
 
-def tax_gold(level, population):
+def tax_gold(level, population, rules=None):
     """The gold a month a tax level brings (the game's own rule); nothing at the levels without a tax."""
+    if rules is not None:
+        return _PHYS.tax_gold_income(rules, level, population)
     return (level - 1) * population * TAX_GOLD if level > NO_TAX else 0
 
 
-def carried(s, rations, ale):
+def carried(s, rations, ale, rules=None):
     """Her weekly gain in popularity before the tax, in points, at another ration level and with another gain from
     her inns: what the eye shows now, less what her rations and her inns give now, plus what they would give then.
     What her food gives beyond the ration level itself - the game's bonus for several kinds eaten - stays; without
     rations the game gives none. With an empty granary the game's part for food is the same at every level."""
+    ration_change = RATION_CHANGE if rules is None else rules.food.ration_pop
     food = s["food_part"]
     rest = s["weekly_change_without_tax"] - food - s.get("ale", 0)
     if s["food"] <= 0:
         return rest + food + ale
-    bonus = food - RATION_CHANGE[s["rations"]] / HUNDREDTHS
+    bonus = food - ration_change[s["rations"]] / HUNDREDTHS
     if rations == 0:
         bonus = min(bonus, 0)
-    return rest + RATION_CHANGE[rations] / HUNDREDTHS + bonus + ale
+    return rest + ration_change[rations] / HUNDREDTHS + bonus + ale
 
 
 def household(
-    s, growing, food_price, ale=None, made=None, percent=HELD_FOOD_PERCENT, buy=0, gold=0
+    s,
+    growing,
+    food_price,
+    ale=None,
+    made=None,
+    percent=HELD_FOOD_PERCENT,
+    buy=0,
+    gold=0,
+    rules=None,
 ):
     """(rations, tax, gold, by): the ration level and the tax level that leave most gold a game month, that gold -
     the tax her popularity then carries (tax_level) less the food her people then eat, at what the market pays for a
@@ -333,14 +428,17 @@ def household(
     double rations and tax level 7 (-0.08 gold a head and month), with ale for all normal rations and tax level 7
     (+0.56) - Daniel 25.12.2026 names that one as the best for gold. The table:
     Documents/DD-Berichte/SAI/SAI_2026-12-25_plan-bier-beliebtheit.html."""
+    ration_change = RATION_CHANGE if rules is None else rules.food.ration_pop
+    tax_change = TAX_CHANGE if rules is None else rules.tax.pop_weekly
+    top_arrivals = TOP_ARRIVALS_FROM if rules is None else rules.top_arrivals_popularity()
     now, people = s["rations"], s["population"]
     ale = s.get("ale", 0) if ale is None else ale
     if made is None:
         levels = {max(now, NORMAL): 0}
     else:
         levels = {}  # level -> the pieces she has to buy for a month of it
-        for level in range(len(RATION_CHANGE)):
-            eaten = eaten_a_month(people, level, percent)
+        for level in range(len(ration_change)):
+            eaten = eaten_a_month(people, level, percent, rules=rules)
             lacking = max(0, eaten - made)
             if not lacking or (level <= now and s["food"] >= eaten):
                 levels[level] = 0
@@ -349,13 +447,13 @@ def household(
                 levels[level] = lacking
     found = []
     for level, bought in levels.items():
-        spare = carried(s, level, ale)
-        tax = tax_level(dict(s, weekly_change_without_tax=spare), growing)
-        own = eaten_a_month(people, level, percent) - bought
-        left = tax_gold(tax, people) - own * food_price - bought * buy
-        found.append((level, tax, left, spare + TAX_CHANGE[tax] / HUNDREDTHS))
+        spare = carried(s, level, ale, rules=rules)
+        tax = tax_level(dict(s, weekly_change_without_tax=spare), growing, rules=rules)
+        own = eaten_a_month(people, level, percent, rules=rules) - bought
+        left = tax_gold(tax, people, rules=rules) - own * food_price - bought * buy
+        found.append((level, tax, left, spare + tax_change[tax] / HUNDREDTHS))
     holding = [entry for entry in found if entry[3] >= 0]
-    climbing = growing and s["popularity"] < TOP_ARRIVALS_FROM
+    climbing = growing and s["popularity"] < top_arrivals
     if climbing or not holding:
         level, tax, left = max(found, key=lambda entry: (entry[3], entry[0]))[:3]
         return level, tax, left, "popularity"
@@ -366,8 +464,10 @@ def household(
     return level, tax, left, "gold"
 
 
-def drunk_a_month():
+def drunk_a_month(rules=None):
     """The barrels of ale one inn pours in a game month (the game's rate: a flagon every ALE_RATE ticks)."""
+    if rules is not None:
+        return MONTH_TICKS / (rules.ale.flagons_per_barrel * rules.ale.ale_rate)
     return MONTH_TICKS / (FLAGONS * ALE_RATE)
 
 
@@ -383,6 +483,7 @@ def inns_that_pay(
     months=PAYBACK_MONTHS,
     buy=0,
     gold=0,
+    rules=None,
 ):
     """How many inns more pay now; 0 when none does. With them her household (the best rations and tax her
     popularity then carries) leaves more gold a month than now - after what their innkeepers would bring elsewhere
@@ -396,16 +497,179 @@ def inns_that_pay(
     built no hop farm. And the price of an inn was left out: for 100 people four inns cost 720 gold and brought 22
     gold a month (the sixth checker's T7); in Daniel's match of that noon she built her first inn with 14 people."""
     people = s["population"]
-    full = -(-people // INN_COVERS)
+    covers = INN_COVERS if rules is None else max(1, rules.ale.coverage_per_inn // 100)
+    full = -(-people // covers)
 
     def left(number):
-        gain = ale_gain(number, people) / HUNDREDTHS
-        month = household(s, growing, food_price, ale=gain, made=made, buy=buy, gold=gold)[2]
-        running = number * (worker + drunk_a_month() * barrel)
+        gain = ale_gain(number, people, rules=rules) / HUNDREDTHS
+        month = household(
+            s, growing, food_price, ale=gain, made=made, buy=buy, gold=gold, rules=rules
+        )[2]
+        running = number * (worker + drunk_a_month(rules=rules) * barrel)
         return month - running - (number - inns) * price / months
 
     best = max(range(inns, full + 1), key=lambda number: (left(number), -number), default=inns)
     return best - inns
+
+
+def chapels_that_pay(
+    s,
+    chapels,
+    growing,
+    food_price,
+    worker,
+    made=None,
+    price=None,
+    months=PAYBACK_MONTHS,
+    buy=0,
+    gold=0,
+    rules=None,
+    *,
+    has_church=False,
+    has_cathedral=False,
+    has_inn=False,
+    avg_walk_tiles=10.0,
+):
+    """How many additional chapels pay now by OpenSHC Religion ROI (`UpdatePriest.cpp` 8000-tick bless).
+
+    Evaluates 0..max_chapels priests against worker opportunity cost + amortized chapel build cost
+    (defaults to `rules.building_cost(BT_CHAPEL)` at opportunity material value when `price is None`).
+    """
+    active = VANILLA if rules is None else rules
+    people = s["population"]
+    if people <= 0:
+        return 0
+    if price is None:
+        w, st, ir, pi, g = active.building_cost(_CORPUS.schema.BT_CHAPEL)
+
+        def _mat_val(ware):
+            sp = active.sell_unit_price(ware)
+            return sp if sp > 0 else active.buy_unit_price(ware)
+
+        price = (
+            g
+            + w * _mat_val(_CORPUS.schema.RT_WOOD)
+            + st * _mat_val(_CORPUS.schema.RT_STONE)
+            + ir * _mat_val(_CORPUS.schema.RT_IRON)
+            + pi * _mat_val(_CORPUS.schema.RT_PITCH)
+        )
+    now_rel = s.get("religion", 0.0)
+    # Cap sweep once 100% blessed coverage is reached
+    max_extra = min(10, max(1, -(-people // 15)))
+    cap = chapels + max_extra
+
+    def left(number):
+        pct = _PHYS.priest_blessed_pct(
+            number, people, active, avg_walk_tiles=avg_walk_tiles, has_inn=has_inn
+        )
+        rel_pts = (
+            _PHYS.religion_popularity_weekly(active, pct, has_church, has_cathedral) / HUNDREDTHS
+        )
+        adjusted = dict(
+            s,
+            religion=rel_pts,
+            weekly_change_without_tax=s["weekly_change_without_tax"] - now_rel + rel_pts,
+        )
+        month = household(
+            adjusted, growing, food_price, made=made, buy=buy, gold=gold, rules=active
+        )[2]
+        running = number * worker
+        return month - running - (number - chapels) * price / max(1.0, months)
+
+    best = max(range(chapels, cap + 1), key=lambda n: (left(n), -n), default=chapels)
+    return best - chapels
+
+
+def variety_plan(
+    s,
+    growing,
+    food_price,
+    buying,
+    made=None,
+    gold=0,
+    rules=None,
+    food_stocks=None,
+    percent=HELD_FOOD_PERCENT,
+):
+    """Evaluate buying 5-piece lots of missing food types to capture OpenSHC variety bonuses.
+
+    OpenSHC `updatePopularity.cpp` awards `variety_pop[types_eaten - 2]` (+25/+50/+75 Vanilla,
+    +25/+75/+125 Ascension) whenever 2, 3, or 4 distinct food types are in the granary and
+    rations > 0. Returns a plan dict naming which missing food wares pay to keep stocked.
+    """
+    active = VANILLA if rules is None else rules
+    goods = food_stocks if food_stocks is not None else (s.get("goods") or {})
+    present = [ware for ware in works.FOOD if goods.get(ware, 0) > 0]
+    missing = [ware for ware in works.FOOD if goods.get(ware, 0) <= 0 and buying.get(ware, 0) > 0]
+    missing.sort(key=lambda ware: (buying[ware], ware))
+
+    cur_types = len(present)
+    cur_var_pts = (
+        active.food.variety_pop[min(len(active.food.variety_pop) - 1, cur_types - 2)] / HUNDREDTHS
+        if cur_types >= 2
+        else 0.0
+    )
+
+    def _net_for(extra_wares):
+        total_types = cur_types + len(extra_wares)
+        new_var_pts = (
+            active.food.variety_pop[min(len(active.food.variety_pop) - 1, total_types - 2)]
+            / HUNDREDTHS
+            if total_types >= 2
+            else 0.0
+        )
+        delta_var = new_var_pts - cur_var_pts
+        adjusted = dict(
+            s,
+            food_part=s["food_part"] + delta_var,
+            weekly_change_without_tax=s["weekly_change_without_tax"] + delta_var,
+        )
+        upfront = sum(LOT * buying[ware] for ware in extra_wares)
+        if gold and upfront > gold:
+            return float("-inf"), upfront, new_var_pts
+        # Granary eats round-robin across all `total_types` stocked foods, so the true
+        # marginal cost per unit eaten is the exact blended average across own + bought foods.
+        blended_price = (
+            (cur_types * food_price + sum(buying[ware] for ware in extra_wares)) / total_types
+            if total_types > 0
+            else food_price
+        )
+        # Bought lots top up granary supply for the extra types, so raise effective monthly
+        # food availability proportionally when evaluating candidate ration levels.
+        eff_made = (
+            made * (total_types / max(1, cur_types))
+            if (made is not None and extra_wares and cur_types > 0)
+            else made
+        )
+        rations, _tax, hh_gold, _by = household(
+            adjusted, growing, blended_price, made=eff_made, percent=percent, rules=active
+        )
+        if rations <= 0 and extra_wares:
+            return float("-inf"), upfront, new_var_pts
+        return hh_gold, upfront, new_var_pts
+
+    base_net, _, _ = _net_for(())
+    best_wares: tuple[int, ...] = ()
+    best_net = base_net
+    best_bonus = cur_var_pts
+    best_upfront = 0.0
+    for k in range(1, len(missing) + 1):
+        cand = tuple(missing[:k])
+        cand_net, upfront, bonus = _net_for(cand)
+        if cand_net > best_net + 1e-6:
+            best_net = cand_net
+            best_wares = cand
+            best_bonus = bonus
+            best_upfront = upfront
+
+    return {
+        "wares_to_buy": best_wares,
+        "current_types": cur_types,
+        "target_types": cur_types + len(best_wares),
+        "monthly_net_gain": round(best_net - base_net, 4),
+        "upfront_gold": round(best_upfront, 2),
+        "bonus_weekly": round(best_bonus, 4),
+    }
 
 
 def brews(value, sale, buy, worker, monthly, chain):
@@ -432,7 +696,7 @@ def cheapest_food(buying):
     return min(priced, key=lambda ware: (buying[ware], -ware), default=None)
 
 
-def tax_level(s, growing=True):
+def tax_level(s, growing=True, rules=None):
     """The tax level. She never pays her people gold (the levels below NO_TAX).
     While her castle grows (`growing`: people can still come, or more of them lived there at the end of the last month
     than at its start): the highest level her other gains in popularity pay for - and no tax at all while her
@@ -444,16 +708,20 @@ def tax_level(s, growing=True):
     without other gains left her without any gold after her start gold was spent (team probe 5, the checker's
     reading); low taxes whenever her houses were full flipped the tax with every new hovel, 13 orders in 6000 ticks
     (team probe 8)."""
+    no_tax = NO_TAX if rules is None else rules.tax.neutral_level
+    low_tax = LOW_TAX if rules is None else rules.tax.low_tax_level
+    tax_change = TAX_CHANGE if rules is None else rules.tax.pop_weekly
+    top_arrivals = TOP_ARRIVALS_FROM if rules is None else rules.top_arrivals_popularity()
     spare = s["weekly_change_without_tax"]
     held = [
         level
-        for level, change in enumerate(TAX_CHANGE)
-        if level >= NO_TAX and spare + change / HUNDREDTHS >= 0
+        for level, change in enumerate(tax_change)
+        if level >= no_tax and spare + change / HUNDREDTHS >= 0
     ]
-    level = max(held, default=NO_TAX)
+    level = max(held, default=no_tax)
     if growing:
-        return level if s["popularity"] >= TOP_ARRIVALS_FROM else NO_TAX
-    after_a_week = s["popularity"] + spare + TAX_CHANGE[LOW_TAX] / HUNDREDTHS
-    if level < LOW_TAX and after_a_week >= PEOPLE_STAY_FROM:
-        level = LOW_TAX
+        return level if s["popularity"] >= top_arrivals else no_tax
+    after_a_week = s["popularity"] + spare + tax_change[low_tax] / HUNDREDTHS
+    if level < low_tax and after_a_week >= PEOPLE_STAY_FROM:
+        level = low_tax
     return level

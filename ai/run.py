@@ -4886,7 +4886,7 @@ class Player:
                 continue
             if not self.affords(code, ware, picture) or price["stone"] > picture["stone"]:
                 continue
-            if price["iron"] or price["pitch"]:
+            if not self.can_cover_materials(picture, price):
                 continue
             # a carrier is asked for only while a workplace it serves has too few: every one of them is wanted
             new = not have.get(code) or "serves" in works.WORKS[code]
@@ -4948,10 +4948,45 @@ class Player:
         """What a piece of wood costs her at the market."""
         return (self.buying or {}).get(works.WOOD) or self.prices.get(works.WOOD, 0)
 
+    def can_cover_materials(self, picture, price):
+        """Whether `iron` and `pitch` building costs are covered by stock or buyable at market with spare gold."""
+        iron_need = price.get("iron", 0)
+        pitch_need = price.get("pitch", 0)
+        if not iron_need and not pitch_need:
+            return True
+        goods = picture.get("goods") or {}
+        short_iron = max(0, iron_need - goods.get(works.IRON, 0))
+        short_pitch = max(0, pitch_need - goods.get(works.PITCH, 0))
+        if not short_iron and not short_pitch:
+            return True
+        if not picture.get("buildings", {}).get(economy.MARKET_TYPE):
+            return False
+        buying = self.buying or {}
+        shut = getattr(self, "shut", None) or {}
+        month = picture.get("tick", 0) // economy.MONTH_TICKS
+        buy_cost = 0.0
+        for ware, short in ((works.IRON, short_iron), (works.PITCH, short_pitch)):
+            if not short:
+                continue
+            unit_price = buying.get(ware)
+            if not unit_price or shut.get(ware) == month:
+                return False
+            lots = -(-short // economy.LOT)
+            buy_cost += lots * economy.LOT * unit_price
+        return buy_cost + price.get("gold", 0) <= self.gold_to_spare(picture)
+
     def price_of(self, code):
-        """What a building costs in gold, its wood at what the market takes for it."""
+        """What a building costs in gold, its wood/stone/iron/pitch at what the market takes for them."""
         price = self.price[code]
-        return price["gold"] + price["wood"] * self.wood_price()
+        buying = self.buying or {}
+        prices = self.prices or {}
+        total = price["gold"] + price["wood"] * self.wood_price()
+        for key, ware in (("stone", works.STONE), ("iron", works.IRON), ("pitch", works.PITCH)):
+            qty = price.get(key, 0)
+            if qty:
+                unit = buying.get(ware) or prices.get(ware, 0)
+                total += qty * unit
+        return total
 
     def growth_gold(self, picture):
         """The gold a workshop leaves alone: what the people cost who come to her within a game month - a place in a house and a
@@ -6171,6 +6206,12 @@ class Player:
             ("gold", price["gold"]),
         ):
             picture[part] = max(0, picture[part] - spent)
+        if price.get("iron") or price.get("pitch"):
+            goods = dict(picture.get("goods") or {})
+            for key, ware in (("iron", works.IRON), ("pitch", works.PITCH)):
+                if price.get(key):
+                    goods[ware] = max(0, goods.get(ware, 0) - price[key])
+            picture["goods"] = goods
         return dict(growth.counted_in(s, code), wood=picture["wood"])
 
     def build(self, view, picture):

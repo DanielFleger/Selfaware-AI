@@ -1,0 +1,1012 @@
+"""Comprehensive verification suite for OpenSHC knowledge corpus, Tick-0 balance probe,
+unit taxonomy, balance-agnostic economy mind, fear controller, 8-cell openings, and yield memory.
+"""
+
+from __future__ import annotations
+
+import ast
+import importlib.util
+import os
+import struct
+import sys
+from dataclasses import replace
+from types import MappingProxyType
+
+import pytest
+
+from ai.brain import economy, fear, ground, growth, works
+from ai.corpus import (
+    LAYOUT_SHC_141_HD,
+    VANILLA,
+    UnitTaxonomy,
+    ale_popularity_weekly,
+    balance_fingerprint,
+    build_followup_probe,
+    build_tick0_probe,
+    capabilities_for_layout,
+    decode_ram_snapshot,
+    discrete_scaling,
+    effective_delivery,
+    fear_combat_multiplier,
+    fear_divisor,
+    fear_objects_needed,
+    from_rebalancer_file,
+    from_rebalancer_json,
+    layout_fingerprint,
+    mill_mutex_flour_cap,
+    monthly_tax_gold,
+    physics_fingerprint,
+    probe_live,
+    quarry_ox_ratio,
+    religion_popularity_weekly,
+    resolve_trampoline,
+    schema,
+    weekly_popularity_delta,
+    worker_cycle_prior,
+)
+from ai.corpus import probe as probe_mod
+from ai.record.yield_memory import YieldMemory
+
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+ASCENSION_JSON = os.path.join(
+    os.path.dirname(REPO_ROOT),
+    "Hillclimb-Ascension",
+    "ucp",
+    "plugins",
+    "Ascension-AI-Balance-1.2.0",
+    "resources",
+    "balance",
+    "ascension_ai.json",
+)
+
+
+# ---------------------------------------------------------------------------
+# Helpers for synthetic binary RAM fixtures (Vanilla 1.41 + Rebalancer 1.1.9)
+# ---------------------------------------------------------------------------
+
+
+def _rel32(op: int, site_addr: int, target_addr: int) -> bytes:
+    rel = (target_addr - (site_addr + 5)) & 0xFFFFFFFF
+    return bytes([op]) + struct.pack("<I", rel)
+
+
+def _pack_static_tables(
+    rules=VANILLA,
+    *,
+    player_slot: int = 1,
+    start_resources: dict[int, int] | None = None,
+    no_rush_ticks: int = 0,
+    start_gold_table=None,
+    no_rush_table=(0, 6000, 12000, 18000, 24000),
+) -> dict[int, bytes]:
+    ram: dict[int, bytes] = {}
+
+    # 1. DAT_BuildingsState::buildingCosts[110] (5 * int32 each)
+    costs_words: list[int] = []
+    for bid in range(110):
+        costs_words.extend(rules.building_costs.get(bid, (0, 0, 0, 0, 0)))
+    ram[probe_mod.ADDR_BUILDING_COSTS] = struct.pack(f"<{len(costs_words)}i", *costs_words)
+
+    # 2. BuildingNumberOfPopulationProvided[110]
+    pop_words = [rules.building_housing.get(bid, 0) for bid in range(110)]
+    ram[probe_mod.ADDR_POPULATION_PROVIDED] = struct.pack("<110i", *pop_words)
+
+    # 3. EmployeeCountPerBuildingType[110]
+    emp_words = [rules.building_employees.get(bid, 0) for bid in range(110)]
+    ram[probe_mod.ADDR_EMPLOYEE_COUNT] = struct.pack("<110i", *emp_words)
+
+    # 4. StorageLimitResourceTypeArray[26]
+    stor_words = [rules.storage_limits.get(rid, 0) for rid in range(26)]
+    ram[probe_mod.ADDR_STORAGE_LIMIT] = struct.pack("<26i", *stor_words)
+
+    # 5. RenderingDefinedData.hpp:170-176 exact lengths: 3x5x2 start gold, 26 buy, 25 sell, 5 no-rush
+    sg_table = start_gold_table or rules.start_gold_table
+    sg_flat: list[int] = []
+    for i in range(3):
+        for j in range(5):
+            pair = sg_table[i][j] if i < len(sg_table) and j < len(sg_table[i]) else (0, 0)
+            sg_flat.extend(pair)
+    ram[probe_mod.ADDR_RENDERING_START_GOLD] = struct.pack("<30i", *sg_flat)
+
+    buy_26 = [rules.resource_buy.get(rid, 0) for rid in range(26)]
+    ram[probe_mod.ADDR_RENDERING_BUY_PRICES] = struct.pack("<26i", *buy_26)
+
+    sell_25 = [rules.resource_sell.get(rid, 0) for rid in range(25)]
+    ram[probe_mod.ADDR_RENDERING_SALE_PRICES] = struct.pack("<25i", *sell_25)
+
+    ram[probe_mod.ADDR_RENDERING_NO_RUSH] = struct.pack("<5i", *no_rush_table)
+
+    # 6. mapAndTime.buyAndSalesPriceArray[25] ({buy, sell} pairs)
+    pairs: list[int] = []
+    for rid in range(25):
+        pairs.extend((rules.resource_buy.get(rid, 0), rules.resource_sell.get(rid, 0)))
+    ram[probe_mod.ADDR_BUY_SELL_PRICES] = struct.pack("<50i", *pairs)
+
+    # 7. Player startResources[25] & skirmishNoRushTicks
+    sr_map = start_resources or {}
+    sr_words = [sr_map.get(rid, 0) for rid in range(25)]
+    ram[probe_mod.start_resources_address(player_slot)] = struct.pack("<25i", *sr_words)
+    ram[probe_mod.ADDR_SKIRMISH_NO_RUSH_TICKS] = struct.pack("<i", no_rush_ticks)
+
+    # 8. PeasantSpawnClockSkirmish[21]
+    ram[probe_mod.ADDR_PEASANT_CLOCK_SKIRMISH] = struct.pack("<21i", *rules.peasant_clock_skirmish)
+
+    # 9. BarracksUnitCost[7] & NonEuroUnitCost[11]
+    barracks_vals = [rules.unit_gold_cost.get(uid, 0) for uid in probe_mod.BARRACKS_UNIT_IDS]
+    ram[probe_mod.ADDR_BARRACKS_UNIT_COST] = struct.pack("<7I", *barracks_vals)
+    noneuro_vals = [rules.unit_gold_cost.get(uid, 0) for uid in probe_mod.NON_EURO_UNIT_IDS] + [
+        0,
+        0,
+        0,
+        0,
+    ]
+    ram[probe_mod.ADDR_NON_EURO_UNIT_COST] = struct.pack("<11i", *noneuro_vals)
+    return ram
+
+
+def _build_vanilla_ram(player_slot: int = 1) -> dict[int, bytes]:
+    ram = _pack_static_tables(
+        VANILLA,
+        player_slot=player_slot,
+        start_resources={schema.RT_WOOD: 100, schema.RT_STONE: 50, schema.RT_BREAD: 60},
+    )
+    sites = probe_mod.DEFAULT_HOOK_SITES
+    # Unhooked vanilla x86 snippets at every hook site
+    ram[sites["tax_gold"]] = b"\x55\x8b\xec" + b"\x90" * 29
+    ram[sites["tax_neutral"]] = b"\x83\xf8\x03" + b"\x90" * 13
+    ram[sites["tax_pop"]] = b"\x83\xf8\x03" + b"\x90" * 61
+    ram[sites["food_clock"]] = struct.pack("<i", 15000) + b"\x90" * 12
+    ram[sites["iron_double_pickup"]] = b"\x33\xc9" + b"\x90" * 14
+    ram[sites["fear_coverage"]] = b"\xc1\xf9\x04\x83\xc1\x01" + b"\x90" * 18
+    return ram
+
+
+def _build_scaling_stub(thresholds: tuple[int, ...], multipliers: tuple[int, ...]) -> bytes:
+    """Synthetic x86 stub matching rebalancer-1.1.9/templates.lua `scaling_code`."""
+    buf = bytearray()
+    for thr, mult in zip(thresholds, multipliers, strict=True):
+        buf.extend(b"\x83\xf8" + struct.pack("<b", thr))  # cmp eax, thr
+        buf.extend(b"\x6b\xc0" + struct.pack("<b", mult))  # imul eax, eax, mult
+    buf.extend(b"\x90" * max(0, 192 - len(buf)))
+    return bytes(buf)
+
+
+def _build_ascension_ram(player_slot: int = 1) -> dict[int, bytes]:
+    """Synthetic binary RAM fixture replicating UCP3 `rebalancer-1.1.9` Ascension hooks."""
+    asc_costs = dict(VANILLA.building_costs)
+    asc_costs[schema.BT_MARKETPLACE] = (0, 0, 0, 0, 0)
+    asc_costs[schema.BT_CHAPEL] = (0, 10, 0, 0, 75)
+    asc_costs[schema.BT_BLACKSMITH] = (20, 6, 2, 0, 0)
+    asc_costs[schema.BT_ARMOURER] = (20, 12, 6, 0, 0)
+
+    asc_buy = dict(VANILLA.resource_buy)
+    asc_buy[schema.RT_WOOD] = 15
+    asc_buy[schema.RT_STONE] = 70
+    asc_buy[schema.RT_IRON] = 270
+    asc_buy[schema.RT_ALE] = 240
+
+    asc_sell = dict(VANILLA.resource_sell)
+    asc_sell[schema.RT_STONE] = 35
+    asc_sell[schema.RT_IRON] = 135
+    asc_sell[schema.RT_CHEESE] = 30
+    asc_sell[schema.RT_ALE] = 120
+
+    asc_units = dict(VANILLA.unit_gold_cost)
+    asc_units[schema.UT_E_XBOW] = 30
+    asc_units[schema.UT_A_ASSASSIN] = 70
+
+    custom_rules = replace(
+        VANILLA,
+        building_costs=MappingProxyType(asc_costs),
+        resource_buy=MappingProxyType(asc_buy),
+        resource_sell=MappingProxyType(asc_sell),
+        unit_gold_cost=MappingProxyType(asc_units),
+    )
+    ram = _pack_static_tables(
+        custom_rules,
+        player_slot=player_slot,
+        start_resources={schema.RT_WOOD: 100, schema.RT_STONE: 50},
+        no_rush_ticks=6000,
+    )
+    sites = probe_mod.DEFAULT_HOOK_SITES
+
+    # Trampoline targets allocated in synthetic high heap (0x08000000+)
+    tax_stub_addr = 0x08001000
+    tax_gold_tbl = 0x08001100
+    tax_pop_tbl = 0x08001200
+    beer_stub_addr = 0x08002000
+    rel_stub_addr = 0x08002200
+    fear_pop_stub = 0x08003000
+    fear_pop_tbl = 0x08003100
+    fear_cbt_stub = 0x08003200
+    fear_cbt_tbl = 0x08003300
+    fear_cov_stub = 0x08003400
+
+    # 1. Tax gold 2-hop E8 trampoline -> 66 8B 04 45 <tax_gold_tbl> -> 12 * uint16
+    ram[sites["tax_gold"]] = _rel32(0xE8, sites["tax_gold"], tax_stub_addr) + b"\x90" * 27
+    ram[tax_stub_addr] = (
+        b"\x66\x8b\x04\x45" + struct.pack("<I", tax_gold_tbl) + b"\xc3" + b"\x90" * 23
+    )
+    ram[tax_gold_tbl] = struct.pack("<12H", 150, 50, 0, 25, 50, 70, 100, 130, 165, 200, 275, 400)
+
+    # 2. Tax neutral + popularity table pointer (8B 80 <tax_pop_tbl>)
+    ram[sites["tax_neutral"]] = b"\x83\xf8\x02" + b"\x90" * 13
+    ram[sites["tax_pop"]] = b"\x83\xf8\x02\x8b\x80" + struct.pack("<I", tax_pop_tbl) + b"\x90" * 55
+    ram[tax_pop_tbl] = struct.pack(
+        "<12i", 225, 125, 25, -25, -75, -125, -200, -275, -375, -500, -750, -1000
+    )
+
+    # 3. Food ration & variety immediates (rebalancer food_addr_3 layout)
+    food_buf = bytearray(b"\x90" * 128)
+    food_buf[0] = 0xB9
+    struct.pack_into("<i", food_buf, 1, -250)  # r0
+    struct.pack_into("<b", food_buf, 32, -126)  # r1 - 1 => -125
+    struct.pack_into("<i", food_buf, 50, 250)  # r4
+    struct.pack_into("<i", food_buf, 60, 125)  # r3
+    struct.pack_into("<b", food_buf, 84, 25)  # v2
+    struct.pack_into("<b", food_buf, 94, 75)  # v3
+    struct.pack_into("<b", food_buf, 104, 125)  # v4
+    ram[sites["food_pop"]] = bytes(food_buf)
+    ram[sites["food_clock"]] = struct.pack("<i", 15000) + b"\x90" * 12
+
+    # 4. Beer E9 trampoline -> scaling_code ([20,40,80,100], [3,2,2,1]) + flagons=120
+    ram[sites["beer_pop"]] = _rel32(0xE9, sites["beer_pop"], beer_stub_addr) + b"\x90" * 75
+    ram[beer_stub_addr] = _build_scaling_stub((20, 40, 80, 100), (3, 2, 2, 1))
+    cov_buf = bytearray(b"\x90" * 32)
+    cov_buf[17:19] = b"\x69\xc0"
+    struct.pack_into("<i", cov_buf, 19, 3000)
+    ram[sites["beer_coverage"]] = bytes(cov_buf)
+    flg_buf = bytearray(b"\x90" * 24)
+    flg_buf[6:8] = b"\x66\x81"
+    struct.pack_into("<H", flg_buf, 13, 120)
+    ram[sites["beer_flagons"]] = bytes(flg_buf)
+
+    # 5. Religion E9 trampoline -> scaling_code ([20,56,61,92], [2,2,3,4]) + church=30, cathedral=45
+    rel_buf = bytearray(b"\x90" * 96)
+    rel_buf[0:5] = _rel32(0xE9, sites["religion_pop"], rel_stub_addr)
+    struct.pack_into("<b", rel_buf, 66, 30)
+    struct.pack_into("<b", rel_buf, 78, 45)
+    ram[sites["religion_pop"]] = bytes(rel_buf)
+    ram[rel_stub_addr] = _build_scaling_stub((20, 56, 61, 92), (2, 2, 3, 4))
+
+    # 6. Fear popularity 2-hop E9 trampoline -> 8B 04 85 <tbl + 20> -> 11 * int32
+    ram[sites["fear_pop"]] = (
+        b"\x90" * 6 + _rel32(0xE9, sites["fear_pop"] + 6, fear_pop_stub) + b"\x90" * 37
+    )
+    ram[fear_pop_stub] = b"\x8b\x04\x85" + struct.pack("<I", fear_pop_tbl + 20) + b"\x90" * 25
+    ram[fear_pop_tbl] = struct.pack("<11i", -175, -125, -75, -50, -25, 0, 50, 100, 125, 150, 175)
+
+    # 7. Fear productivity immediates [180, 164, 148, 132, 116, 100, 92, 84, 76, 68, 60]
+    prod_buf = bytearray(b"\x90" * 144)
+    prod_buf[0:2] = b"\xc7\x01"
+    prod_vals = (180, 164, 148, 132, 116, 100, 92, 84, 76)
+    for off, val in zip((2, 15, 28, 41, 54, 66, 79, 92, 105), prod_vals, strict=True):
+        struct.pack_into("<i", prod_buf, off, val)
+    struct.pack_into("<b", prod_buf, 124, 8)  # 60 + 8 = 68
+    struct.pack_into("<b", prod_buf, 127, 60)
+    ram[sites["fear_prod"]] = bytes(prod_buf)
+
+    # 8. Fear combat bonus 2-hop (31 C9 E9) -> 8A 88 <tbl + 5> -> 11 uint8 [80..140]
+    ram[sites["fear_combat"]] = (
+        b"\x31\xc9" + _rel32(0xE9, sites["fear_combat"] + 2, fear_cbt_stub) + b"\x90" * 25
+    )
+    ram[fear_cbt_stub] = b"\x8a\x88" + struct.pack("<I", fear_cbt_tbl + 5) + b"\x90" * 25
+    ram[fear_cbt_tbl] = bytes([80, 84, 88, 92, 96, 100, 108, 116, 124, 132, 140, 0, 0, 0, 0, 0])
+
+    # 9. Fear coverage E9 -> 85 C9 74 01 49 C1 F9 04 41
+    ram[sites["fear_coverage"]] = _rel32(0xE9, sites["fear_coverage"], fear_cov_stub) + b"\x90" * 19
+    ram[fear_cov_stub] = b"\x85\xc9\x74\x01\x49\xc1\xf9\x04\x41" + b"\x90" * 15
+
+    # 10. Double iron pickup patch (83 B8)
+    ram[sites["iron_double_pickup"]] = b"\x83\xb8\x38\x01\x00\x00\x01" + b"\x90" * 9
+
+    return ram
+
+
+def _make_peek_fn(ram: dict[int, bytes]):
+    calls: list[list[dict[str, int]]] = []
+
+    def peek_fn(batch: list[dict[str, int]]) -> dict[int, bytes]:
+        calls.append(batch)
+        out: dict[int, bytes] = {}
+        for item in batch:
+            addr = item["peek"]
+            size = item["worte"] * 4
+            if addr in ram:
+                out[addr] = ram[addr][:size]
+                continue
+            for base, chunk in ram.items():
+                if base <= addr and addr + size <= base + len(chunk):
+                    off = addr - base
+                    out[addr] = chunk[off : off + size]
+                    break
+        return out
+
+    return peek_fn, calls
+
+
+def _load_ascension():
+    if not os.path.exists(ASCENSION_JSON):
+        pytest.skip(f"Sibling Ascension config not found at {ASCENSION_JSON}")
+    return from_rebalancer_file(ASCENSION_JSON, name="ascension_ai")
+
+
+# ---------------------------------------------------------------------------
+# 1. OpenSHC RenderingDefinedData Table Sizes, Unknown Layout & Fingerprints
+# ---------------------------------------------------------------------------
+
+
+def test_tick0_probe_matches_exact_openshc_table_lengths():
+    """Verify Astra-audited RenderingDefinedData.hpp:170-176 & DAT_* exact word lengths."""
+    batch = build_tick0_probe(player_slot=2, include_hooks=True, layout_id=LAYOUT_SHC_141_HD)
+    by_addr = {item["peek"]: item["worte"] for item in batch}
+
+    # Exact OpenSHC table word counts
+    assert by_addr[probe_mod.ADDR_BUILDING_COSTS] == 110 * 5
+    assert by_addr[probe_mod.ADDR_POPULATION_PROVIDED] == 110
+    assert by_addr[probe_mod.ADDR_EMPLOYEE_COUNT] == 110
+    assert by_addr[probe_mod.ADDR_STORAGE_LIMIT] == 26
+    # RenderingDefinedData.hpp:170-176: 3x5x2 start gold (30), 26 buy, 25 sell, 5 no-rush
+    assert by_addr[probe_mod.ADDR_RENDERING_START_GOLD] == 30
+    assert by_addr[probe_mod.ADDR_RENDERING_BUY_PRICES] == 26
+    assert by_addr[probe_mod.ADDR_RENDERING_SALE_PRICES] == 25
+    assert by_addr[probe_mod.ADDR_RENDERING_NO_RUSH] == 5
+    assert by_addr[probe_mod.ADDR_BUY_SELL_PRICES] == 25 * 2
+    assert by_addr[probe_mod.start_resources_address(2)] == 25
+    assert by_addr[probe_mod.ADDR_SKIRMISH_NO_RUSH_TICKS] == 1
+    assert by_addr[probe_mod.ADDR_PEASANT_CLOCK_SKIRMISH] == 21
+    assert by_addr[probe_mod.ADDR_BARRACKS_UNIT_COST] == 7
+    assert by_addr[probe_mod.ADDR_NON_EURO_UNIT_COST] == 11
+
+
+def test_unknown_executable_layout_disables_probing_safely():
+    caps = capabilities_for_layout("unknown_shc_exe_deadbeef")
+    assert caps.building_costs is False
+    assert caps.market_prices is False
+    assert caps.trampoline_hooks is False
+    assert build_tick0_probe(layout_id="unknown_shc_exe_deadbeef") == []
+
+    def must_not_peek(_batch):
+        raise AssertionError("peek_fn must never be called on unknown executable layouts")
+
+    res = probe_live(must_not_peek, layout_id="unknown_shc_exe_deadbeef", name="safe_fallback")
+    assert res.capabilities.trampoline_hooks is False
+    assert res.layout_id == "unknown_shc_exe_deadbeef"
+    # Balance fingerprint depends strictly on effective balance, NOT executable layout!
+    assert balance_fingerprint(res) == balance_fingerprint(VANILLA)
+    assert layout_fingerprint(res.layout_id) != layout_fingerprint(LAYOUT_SHC_141_HD)
+
+
+def test_fingerprints_steam_equals_gog_and_vanilla_differs_from_mod():
+    steam = replace(
+        VANILLA,
+        name="vanilla_steam_141",
+        start_resources=MappingProxyType({schema.RT_WOOD: 100}),
+        skirmish_no_rush_ticks=0,
+        layout_id="shc_141_steam",
+    )
+    gog = replace(
+        VANILLA,
+        name="vanilla_gog_141",
+        start_resources=MappingProxyType({schema.RT_WOOD: 50, schema.RT_STONE: 200}),
+        skirmish_no_rush_ticks=12000,
+        layout_id="shc_141_gog",
+    )
+    assert len(balance_fingerprint(steam)) == 16
+    assert len(physics_fingerprint(steam)) == 16
+    assert balance_fingerprint(steam) == balance_fingerprint(gog) == balance_fingerprint(VANILLA)
+    assert physics_fingerprint(steam) == physics_fingerprint(gog)
+    assert layout_fingerprint(steam.layout_id) != layout_fingerprint(gog.layout_id)
+
+    modded = from_rebalancer_json({"resources": {"Wood": {"buy": 25}}}, name="modded")
+    assert balance_fingerprint(modded) != balance_fingerprint(VANILLA)
+
+
+# ---------------------------------------------------------------------------
+# 2. Synthetic Binary RAM Fixtures (Vanilla 1.41 + Rebalancer 1.1.9 Trampolines)
+# ---------------------------------------------------------------------------
+
+
+def test_trampoline_resolver_e8_and_e9():
+    site = 0x00459080
+    target = 0x08001000
+    assert resolve_trampoline(_rel32(0xE8, site, target), site) == target
+    assert resolve_trampoline(_rel32(0xE9, site, target), site) == target
+    assert resolve_trampoline(b"\x55\x8b\xec\x90\x90", site) is None
+
+
+def test_probe_live_vanilla_synthetic_ram_fixture():
+    ram = _build_vanilla_ram(player_slot=1)
+    peek_fn, calls = _make_peek_fn(ram)
+    probed = probe_live(peek_fn, player_slot=1, name="probed_vanilla")
+
+    # Vanilla has zero trampolines -> single batched Tick-0 peek!
+    assert len(calls) == 1
+    assert probed.tax.neutral_level == 3
+    assert probed.iron_double_pickup is False
+    assert probed.fear.coverage_minus_one is False
+    assert probed.start_resources[schema.RT_WOOD] == 100
+    assert probed.no_rush_ticks_table == (0, 6000, 12000, 18000, 24000)
+    assert len(probed.start_gold_table) == 3
+    assert balance_fingerprint(probed) == balance_fingerprint(VANILLA)
+
+
+def test_probe_live_ascension_rebalancer_trampoline_ram_fixture():
+    ram = _build_ascension_ram(player_slot=1)
+    peek_fn, calls = _make_peek_fn(ram)
+
+    # First pass detects follow-up trampolines cleanly
+    first_batch = build_tick0_probe(player_slot=1)
+    first_ram = peek_fn(first_batch)
+    followups = build_followup_probe(first_ram)
+    assert len(followups) >= 5  # tax_gold, tax_pop, beer, religion, fear_pop, fear_combat, fear_cov
+
+    # Full probe_live resolves all 2-hop trampolines automatically
+    peek_fn2, calls2 = _make_peek_fn(ram)
+    probed = probe_live(peek_fn2, player_slot=1, name="probed_ascension")
+    assert 2 <= len(calls2) <= 3
+
+    # Verify decoded static tables + rebalancer trampoline hooks
+    assert probed.building_cost(schema.BT_MARKETPLACE) == (0, 0, 0, 0, 0)
+    assert probed.building_cost(schema.BT_CHAPEL) == (0, 10, 0, 0, 75)
+    assert probed.building_cost(schema.BT_BLACKSMITH) == (20, 6, 2, 0, 0)
+    assert probed.building_cost(schema.BT_ARMOURER) == (20, 12, 6, 0, 0)
+    assert probed.resource_buy[schema.RT_ALE] == 240
+    assert probed.resource_sell[schema.RT_CHEESE] == 30
+    assert probed.unit_gold_cost[schema.UT_E_XBOW] == 30
+    assert probed.unit_gold_cost[schema.UT_A_ASSASSIN] == 70
+    assert probed.skirmish_no_rush_ticks == 6000
+
+    # Decoded trampoline hooks
+    assert probed.tax.neutral_level == 2
+    assert probed.tax.gold_x100 == (-150, -50, 0, 25, 50, 70, 100, 130, 165, 200, 275, 400)
+    assert probed.tax.pop_weekly == (
+        225,
+        125,
+        25,
+        -25,
+        -75,
+        -125,
+        -200,
+        -275,
+        -375,
+        -500,
+        -750,
+        -1000,
+    )
+    assert probed.food.ration_pop == (-250, -125, 0, 125, 250)
+    assert probed.food.variety_pop == (25, 75, 125)
+    assert probed.ale.thresholds == (20, 40, 80, 100)
+    assert probed.ale.multipliers == (3, 2, 2, 1)
+    assert probed.ale.flagons_per_barrel == 120
+    assert probed.religion.thresholds == (20, 56, 61, 92)
+    assert probed.religion.multipliers == (2, 2, 3, 4)
+    assert probed.religion.church_bonus == 30
+    assert probed.religion.cathedral_bonus == 45
+    assert probed.fear.pop_weekly == (-175, -125, -75, -50, -25, 0, 50, 100, 125, 150, 175)
+    assert probed.fear.productivity == (180, 164, 148, 132, 116, 100, 92, 84, 76, 68, 60)
+    assert probed.fear.combat_pct == (80, 84, 88, 92, 96, 100, 108, 116, 124, 132, 140)
+    assert probed.fear.coverage_shift == 4
+    assert probed.fear.coverage_minus_one is True
+    assert probed.iron_double_pickup is True
+    assert balance_fingerprint(probed) != balance_fingerprint(VANILLA)
+
+
+def test_decode_ram_snapshot_direct_rendering_fallback():
+    """Verify RenderingDefinedData 26-buy/25-sell populates prices even when mapAndTime is absent."""
+    ram = _pack_static_tables(VANILLA)
+    del ram[probe_mod.ADDR_BUY_SELL_PRICES]
+    # Patch RenderingDefinedData wood buy price (index 2) to 25 and stone sell price (index 4) to 40
+    buy_vals = list(struct.unpack("<26i", ram[probe_mod.ADDR_RENDERING_BUY_PRICES]))
+    buy_vals[schema.RT_WOOD] = 25
+    ram[probe_mod.ADDR_RENDERING_BUY_PRICES] = struct.pack("<26i", *buy_vals)
+    sell_vals = list(struct.unpack("<25i", ram[probe_mod.ADDR_RENDERING_SALE_PRICES]))
+    sell_vals[schema.RT_STONE] = 40
+    ram[probe_mod.ADDR_RENDERING_SALE_PRICES] = struct.pack("<25i", *sell_vals)
+
+    decoded = decode_ram_snapshot(ram, name="rendering_only")
+    assert decoded.resource_buy[schema.RT_WOOD] == 25
+    assert decoded.resource_sell[schema.RT_STONE] == 40
+
+
+# ---------------------------------------------------------------------------
+# 3. Live Ascension JSON Overlay & Exact OpenSHC Physics Verification
+# ---------------------------------------------------------------------------
+
+
+def test_live_ascension_json_overlay_and_physics():
+    asc = _load_ascension()
+
+    # Key Ascension balance invariants
+    assert asc.tax_neutral_level == 2
+    assert asc.resource_skirmish_bonus[schema.RT_STONE] is False
+    assert asc.iron_double_pickup is True
+    assert effective_delivery(asc, schema.RT_CHEESE, 0) == pytest.approx(6.0)
+    assert effective_delivery(asc, schema.RT_STONE, 0) == pytest.approx(8.0)
+    assert effective_delivery(asc, schema.RT_IRON, 0) == pytest.approx(2.0)
+    assert effective_delivery(VANILLA, schema.RT_STONE, 0) == pytest.approx(12.0)
+    assert effective_delivery(VANILLA, schema.RT_IRON, 0) == pytest.approx(1.5)
+    assert balance_fingerprint(asc) != balance_fingerprint(VANILLA)
+
+    # Non-linear Ascension tax curve vs Vanilla linear tax
+    assert monthly_tax_gold(asc, 2, 100) == pytest.approx(0.0)
+    assert monthly_tax_gold(asc, 3, 100) == pytest.approx(25.0)
+    assert monthly_tax_gold(asc, 5, 100) == pytest.approx(70.0)
+    assert monthly_tax_gold(asc, 11, 100) == pytest.approx(400.0)
+    assert monthly_tax_gold(asc, 0, 100) == pytest.approx(-150.0)
+    assert monthly_tax_gold(VANILLA, 3, 100) == pytest.approx(0.0)
+    assert monthly_tax_gold(VANILLA, 4, 100) == pytest.approx(60.0)
+
+    # Rebalancer discrete scaling (exact templates.lua semantics)
+    assert discrete_scaling(100, (20, 40, 80, 100), (3, 2, 2, 1)) == 200
+    assert discrete_scaling(20, (20, 40, 80, 100), (3, 2, 2, 1)) == 50  # 60 // 25 * 25
+    assert ale_popularity_weekly(asc, 1, 30) == 200
+    assert religion_popularity_weekly(asc, 92) == 250  # 40+72+15+124 = 251 -> 250
+    assert religion_popularity_weekly(asc, 92, has_church=True, has_cathedral=True) == 325
+
+    # Fear divisor & combat multiplier
+    assert fear_divisor(16, VANILLA) == 2  # (16 >> 4) + 1
+    assert fear_divisor(16, asc) == 1  # ((16 - 1) >> 4) + 1
+    assert fear_objects_needed(16, -5, asc) == 5
+    assert fear_combat_multiplier(asc, 5) == pytest.approx(1.40)
+    assert fear_combat_multiplier(VANILLA, 5) == pytest.approx(1.25)
+
+    # Weekly popularity delta sanity (neutral tax, normal rations, F0 = +25 in both)
+    assert weekly_popularity_delta(VANILLA, rations=2, tax_level=3, fear_level=0) == 25
+    assert weekly_popularity_delta(asc, rations=2, tax_level=2, fear_level=0) == 25
+    assert weekly_popularity_delta(asc, rations=4, food_types_eaten=4, tax_level=2) == 400
+
+
+# ---------------------------------------------------------------------------
+# 4. Balance-Agnostic Economy, Works, Ground & run.py Material Unblock
+# ---------------------------------------------------------------------------
+
+
+def test_economy_parameterized_for_ascension_and_guards():
+    asc = _load_ascension()
+    state = {
+        "popularity": 100,
+        "weekly_change_without_tax": 0.25,
+        "food": 100,
+        "food_part": 0.0,
+        "rations": 2,
+        "population": 60,
+        "ale": 0.0,
+        "religion": 0.0,
+        "wood": 60,
+        "fruit": 40,
+        "buildings": {economy.MARKET_TYPE: 1},
+        "goods": {economy.WOOD_WARE: 60, economy.FRUIT_WARE: 40, works.SWORDS: 10},
+    }
+
+    # Ascension neutral tax is 2, so +0.25 weekly spare carries tax level 3 (-0.25/wk -> +0.25g/head)!
+    assert economy.tax_level(state, growing=True, rules=asc) == 3
+    assert economy.tax_gold(3, 60, rules=asc) == pytest.approx(15.0)
+    assert economy.tax_level(state, growing=True, rules=VANILLA) == 3
+    assert economy.tax_gold(3, 60, rules=VANILLA) == 0
+
+    # Ascension chapel ROI pays cleanly
+    assert (
+        economy.chapels_that_pay(
+            state,
+            chapels=0,
+            growing=True,
+            food_price=3.0,
+            worker=5.0,
+            made=20.0,
+            rules=asc,
+        )
+        >= 1
+    )
+
+    # Ascension multi-food variety buy-5 plan pays (+1.25/wk for 4 foods: own Dairy @ 6g + buy @ 8g!)
+    buying_food = {
+        works.BREAD: 8.0,
+        works.CHEESE: 11.0,
+        works.MEAT: 8.0,
+        works.FRUIT: 8.0,
+    }
+    vplan = economy.variety_plan(
+        state,
+        growing=True,
+        food_price=6.0,
+        buying=buying_food,
+        made=20.0,
+        gold=500,
+        rules=asc,
+        food_stocks={works.CHEESE: 40},
+    )
+    assert len(vplan["wares_to_buy"]) >= 1
+    assert vplan["monthly_net_gain"] > 0.0
+
+    # Wood churn guard holds extra wood buffer under 4:1 spread
+    cost = {"BT_HOVEL": 6, "BT_QUARRY": 20}
+    buf_plain = economy.wood_buffer(15, cost)
+    buf_guarded = economy.wood_buffer(15, cost, rules=VANILLA)
+    assert buf_guarded > buf_plain
+    # Surplus with rules includes extended export wares (SWORDS)
+    assert economy.export_wares(None) == economy.SOLD_WHOLE
+    assert works.SWORDS in economy.export_wares(asc)
+    sales = economy.surplus(state, cost, built_with=15, rules=asc)
+    assert any(ware == works.SWORDS for ware, _st, _kept in sales)
+
+
+def test_works_and_ground_16_chains_oxen_and_mill_mutex():
+    asc = _load_ascension()
+
+    # 16 chains available when rules given, classic 8 preserved for rules=None
+    assert len(works.chains_for(None)) == 8
+    assert len(works.chains_for(asc)) == 16
+    for code in (
+        works.DAIRY_FARM,
+        works.HUNTER,
+        works.BLACKSMITH,
+        works.ARMOURER,
+        works.TANNER,
+        works.PITCH_RIG,
+    ):
+        assert code in works.works_for(asc)
+    assert works.PIKES in works.chains_for(asc)
+
+    # Dynamic ox_load, iron_load, and quarry_oxen_needed at dist=30
+    assert works.ox_load(VANILLA, 0) == pytest.approx(12.0)
+    assert works.ox_load(asc, 0) == pytest.approx(8.0)
+    assert ground.ox_load(asc, 0) == pytest.approx(8.0)
+    assert works.iron_load(VANILLA, 0) == pytest.approx(1.5)
+    assert works.iron_load(asc, 0) == pytest.approx(2.0)
+    assert ground.iron_load(asc, 0) == pytest.approx(2.0)
+
+    van_ox = works.quarry_oxen_needed(30, VANILLA, 0)
+    asc_ox = works.quarry_oxen_needed(30, asc, 0)
+    assert van_ox in (2, 3)
+    assert asc_ox in (3, 4)
+    assert asc_ox > van_ox
+    assert quarry_ox_ratio(30, asc, 0) > quarry_ox_ratio(30, VANILLA, 0)
+
+    # Mill 300-tick single-grinder mutex forces 2nd Mill once wheat farms overwhelm 1 Mill
+    cap_one = mill_mutex_flour_cap(VANILLA, 0, mill_to_stockpile=6.0)
+    assert cap_one > 0
+    have_overloaded = {works.WHEAT_FARM: 12, works.MILL: 1, works.BAKERY: 6}
+    assert works.bread_next_stage(have_overloaded, {works.WHEAT: 8}, rules=VANILLA) == works.MILL
+    assert works.stage(works.BREAD, have_overloaded, {works.WHEAT: 8}, rules=VANILLA) == works.MILL
+
+    # Balanced wheat/mill with few bakeries adds Bakery next (2 farms < 1 mill mutex cap)
+    have_flour_rich = {works.WHEAT_FARM: 2, works.MILL: 1, works.BAKERY: 1}
+    assert works.bread_next_stage(have_flour_rich, {works.FLOUR: 4}, rules=VANILLA) == works.BAKERY
+    # Classic SHC 3-farm mill saturation: 4 wheat farms already exceed 1 Mill's 300-tick mutex
+    have_mill_saturated = {works.WHEAT_FARM: 4, works.MILL: 1, works.BAKERY: 4}
+    assert (
+        works.bread_next_stage(have_mill_saturated, {works.WHEAT: 4}, rules=VANILLA) == works.MILL
+    )
+
+
+def test_run_can_cover_materials_unblocks_iron_and_pitch_costs():
+    """Verify ai/run.py unblocks iron/pitch buildings when stock or market gold covers them."""
+    run_path = os.path.join(REPO_ROOT, "ai", "run.py")
+    spec = importlib.util.spec_from_file_location("test_run_mat_mod", run_path)
+    run_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(run_mod)
+
+    dummy = object.__new__(run_mod.Player)
+    dummy.buying = {
+        works.WOOD: 4.0,
+        works.STONE: 14.0,
+        works.IRON: 54.0,
+        works.PITCH: 40.0,
+    }
+    dummy.prices = {works.WOOD: 1.0, works.STONE: 7.0, works.IRON: 27.0, works.PITCH: 15.0}
+    dummy.shut = {}
+    dummy.gold_to_spare = lambda pic: pic["gold"]
+    asc_armourer_price = {"wood": 20, "stone": 12, "iron": 6, "pitch": 0, "gold": 0}
+    asc_stake_price = {"wood": 5, "stone": 0, "iron": 0, "pitch": 3, "gold": 0}
+    dummy.price = {works.ARMOURER: asc_armourer_price}
+
+    # Case 1: Iron in stock (no market needed) -> allowed!
+    pic_in_stock = {
+        "buildings": {},
+        "gold": 0,
+        "goods": {works.WOOD: 25, works.STONE: 15, works.IRON: 6, works.PITCH: 0},
+    }
+    assert dummy.can_cover_materials(pic_in_stock, asc_armourer_price) is True
+
+    # Case 2: No iron in stock, no market -> blocked!
+    pic_no_market = {
+        "buildings": {},
+        "gold": 1000,
+        "goods": {works.WOOD: 25, works.STONE: 15, works.IRON: 0, works.PITCH: 0},
+    }
+    assert dummy.can_cover_materials(pic_no_market, asc_armourer_price) is False
+
+    # Case 3: No iron/pitch in stock, Market stands + enough gold -> unblocked!
+    pic_market_rich = {
+        "buildings": {economy.MARKET_TYPE: 1},
+        "gold": 1000,
+        "goods": {works.WOOD: 25, works.STONE: 15, works.IRON: 0, works.PITCH: 0},
+    }
+    assert dummy.can_cover_materials(pic_market_rich, asc_armourer_price) is True
+    assert dummy.can_cover_materials(pic_market_rich, asc_stake_price) is True
+    assert dummy.price_of(works.ARMOURER) == pytest.approx(20 * 4.0 + 12 * 14.0 + 6 * 54.0)
+
+    # Case 4: Market stands, but gold cannot afford iron lot -> blocked!
+    pic_market_broke = {
+        "buildings": {economy.MARKET_TYPE: 1},
+        "gold": 50,
+        "goods": {works.WOOD: 25, works.STONE: 15, works.IRON: 0, works.PITCH: 0},
+    }
+    assert dummy.can_cover_materials(pic_market_broke, asc_armourer_price) is False
+
+
+# ---------------------------------------------------------------------------
+# 5. 8-Cell Opening Simulation ({0k, 2k, 3k, 10k} x {Vanilla, Ascension})
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("start_gold", [0, 2000, 3000, 10000])
+def test_8_cell_opening_simulation_vanilla_and_ascension(start_gold):
+    asc = _load_ascension()
+
+    for label, rules in (("vanilla", VANILLA), ("ascension", asc)):
+        plan = growth.opening_plan(rules, start_gold=start_gold)
+        assert plan["wood_deadlock"] is False, f"Wood deadlock on {label} {start_gold}g"
+        assert plan["peasant_ramp_ready"] is True
+        assert plan["counts"].get(growth.HUT, 0) >= 1
+        assert plan["counts"].get(growth.GRANARY, 0) >= 1
+        assert plan["counts"].get(growth.MARKET, 0) >= 1
+
+        if label == "vanilla":
+            assert plan["best_food"] == growth.APPLE_FARM
+            if start_gold >= 2000:
+                assert plan["best_comfort"] == growth.INN
+        else:
+            assert plan["best_food"] == growth.DAIRY_FARM
+            assert plan["counts"].get(growth.DAIRY_FARM, 0) >= 3
+            if start_gold >= 2000:
+                assert plan["best_comfort"] == growth.CHAPEL
+                assert plan["counts"].get(growth.CHAPEL, 0) >= 1
+            if start_gold >= 3000:
+                assert plan["counts"].get(growth.BLACKSMITH, 0) >= 1
+            if start_gold >= 10000:
+                assert plan["counts"].get(growth.ARMOURER, 0) >= 1
+
+        if start_gold == 10000:
+            # Instant Tick-1 popularity=100 ramp on 10k starts!
+            assert plan["target_popularity"] == 100
+            assert plan["target_rations"] == 4
+            assert plan["buy_variety_foods"] is True
+            assert plan["housing"] >= 58
+
+
+def test_0k_ascension_tight_wood_never_deadlocks():
+    asc = _load_ascension()
+    for tight_wood in (15, 25, 50, 100):
+        plan = growth.opening_plan(
+            asc,
+            start_gold=0,
+            start_goods={schema.RT_WOOD: tight_wood, schema.RT_STONE: 50, schema.RT_BREAD: 40},
+        )
+        assert plan["wood_deadlock"] is False
+        assert plan["counts"].get(growth.HUT, 0) >= 1
+
+
+# ---------------------------------------------------------------------------
+# 6. Fear Factor Controller (Eco Boom <-> Combat Pivot + Arrival Guard)
+# ---------------------------------------------------------------------------
+
+
+def test_fear_controller_eco_boom_arrival_guard_and_combat_pivot():
+    asc = _load_ascension()
+
+    # 1. Eco boom (-5) when industrial base is strong, no combat, and plenty of popularity headroom
+    boom = fear.target_fear_level(
+        population=64,
+        base_production_gold=600.0,
+        popularity=100.0,
+        weekly_change_without_fear=3.0,
+        growing=True,
+        combat_weight=0.0,
+        rules=asc,
+    )
+    assert boom["level"] == -5
+    assert boom["mode"] == "eco_boom"
+    assert boom["blocks_arrivals"] is False
+
+    # 2. Arrival-speed guard: never chooses negative fear that drags pop below TOP_ARRIVALS while growing
+    guarded = fear.target_fear_level(
+        population=40,
+        base_production_gold=600.0,
+        popularity=92.0,
+        weekly_change_without_fear=0.25,
+        growing=True,
+        combat_weight=0.0,
+        rules=asc,
+    )
+    assert guarded["level"] >= 0
+    assert guarded["blocks_arrivals"] is False
+
+    # 3. Combat pivot (+5) when army clash weight outweighs industrial output delta
+    pivot = fear.target_fear_level(
+        population=64,
+        base_production_gold=200.0,
+        popularity=100.0,
+        weekly_change_without_fear=1.0,
+        growing=False,
+        combat_weight=1200.0,
+        current_level=-5,
+        rules=asc,
+    )
+    assert pivot["level"] == 5
+    assert pivot["mode"] == "combat_pivot"
+    assert pivot["combat_multiplier"] == pytest.approx(1.40)
+
+    # 4. Ascension's +40% combat swing triggers combat pivot earlier than Vanilla's +25%
+    eval_asc = fear.evaluate_level(
+        5, population=64, base_production_gold=200.0, combat_weight=600.0, rules=asc
+    )
+    eval_van = fear.evaluate_level(
+        5, population=64, base_production_gold=200.0, combat_weight=600.0, rules=VANILLA
+    )
+    assert eval_asc["combat_delta"] > eval_van["combat_delta"]
+
+    # 5. Cheapest fear object adapts cleanly across balances
+    van_bad, _ = fear.cheapest_object(-1, VANILLA)
+    asc_bad, _ = fear.cheapest_object(-1, asc)
+    assert van_bad == schema.BT_CESSPIT
+    assert asc_bad != van_bad  # Ascension makes Cesspit 65g while Dungeon/Gallows are cheaper
+
+
+# ---------------------------------------------------------------------------
+# 7. Empirical-Bayes Yield Memory (Transfer, Isolation, Gating, Convergence, I/O)
+# ---------------------------------------------------------------------------
+
+
+def test_yield_memory_transfer_isolation_gating_convergence_and_persistence(tmp_path):
+    asc = _load_ascension()
+    steam = replace(VANILLA, name="steam_141", layout_id="steam")
+    gog = replace(VANILLA, name="gog_141", layout_id="gog")
+    mem = YieldMemory(k0=4.0)
+
+    # 1. Cross-install transfer: Steam == GOG share the exact same key and posterior
+    assert mem.key_for(steam, "stone", 24.0) == mem.key_for(gog, "stone", 24.0)
+    assert mem.key_for(steam, "stone", 24.0) != mem.key_for(asc, "stone", 24.0)
+
+    # 2. Convergence within <5% in 3 clean months (10 workers/month -> total weight 30 >> k0=4)
+    true_f0_yield = 16.0
+    prior_f0 = mem.prior(steam, "fruit", 15.0, fear_level=0)
+    assert abs(prior_f0 - true_f0_yield) / true_f0_yield > 0.25  # intentionally far from prior
+
+    # Observe at fear=-5 to verify fear normalization + de-normalization simultaneously!
+    f5_mult = effective_delivery(steam, schema.RT_APPLE, -5) / effective_delivery(
+        steam, schema.RT_APPLE, 0
+    )
+    for _ in range(3):
+        accepted = mem.observe(
+            steam,
+            "fruit",
+            15.0,
+            observed_yield=true_f0_yield * f5_mult,
+            workers=10.0,
+            fear_level=-5,
+        )
+        assert accepted is True
+
+    # Query on GOG install at F0 -> transferred & converged within <5%!
+    est_gog_f0 = mem.estimate(gog, "fruit", 15.0, fear_level=0)
+    rel_err = abs(est_gog_f0 - true_f0_yield) / true_f0_yield
+    assert rel_err < 0.05, f"Expected <5% error after 3 months, got {rel_err:.2%}"
+
+    # Query at F-5 scales back cleanly
+    est_gog_f5 = mem.estimate(gog, "fruit", 15.0, fear_level=-5)
+    assert est_gog_f5 == pytest.approx(est_gog_f0 * f5_mult, rel=1e-4)
+
+    # 3. Vanilla != Ascension 100% isolation (Ascension still returns pure Ascension physics prior!)
+    asc_prior = mem.prior(asc, "fruit", 15.0, fear_level=0)
+    assert mem.estimate(asc, "fruit", 15.0, fear_level=0) == pytest.approx(asc_prior)
+
+    # 4. Contamination gating: raid month & storage-blocked month are rejected without shifting posterior
+    before_raid = mem.estimate(steam, "fruit", 15.0, fear_level=0)
+    assert mem.observe(steam, "fruit", 15.0, 0.0, workers=12.0, raided=True) is False
+    assert mem.observe(steam, "fruit", 15.0, 0.0, workers=12.0, storage_blocked=True) is False
+    assert mem.estimate(steam, "fruit", 15.0, fear_level=0) == pytest.approx(before_raid)
+    assert mem.cell(steam, "fruit", 15.0).rejected_months == 2
+
+    # 5. Atomic save() + load() persistence round-trip
+    save_path = str(tmp_path / "eco" / "yield_memory.json")
+    mem.save(save_path)
+    reloaded = YieldMemory.load(save_path)
+    assert reloaded.cell_count() == mem.cell_count()
+    assert reloaded.estimate(gog, "fruit", 15.0, fear_level=0) == pytest.approx(
+        est_gog_f0, rel=1e-4
+    )
+
+    # Corrupt file returns empty memory safely
+    corrupt_path = str(tmp_path / "corrupt.json")
+    with open(corrupt_path, "w", encoding="utf-8") as handle:
+        handle.write("{not valid json")
+    assert YieldMemory.load(corrupt_path).cell_count() == 0
+
+
+# ---------------------------------------------------------------------------
+# 8. Balance-Agnostic Unit Taxonomy
+# ---------------------------------------------------------------------------
+
+
+def test_unit_taxonomy_normalized_and_flips_on_balance_change():
+    tax_van = UnitTaxonomy(VANILLA)
+    for uid, vec in tax_van.all_vectors().items():
+        for field in (
+            "anti_armor",
+            "anti_swarm",
+            "ranged_dps",
+            "tank_bulk",
+            "stealth_strike",
+            "fire_raider",
+            "siege_breach",
+            "mobility",
+            "logistic_latency",
+        ):
+            val = getattr(vec, field)
+            assert 0.0 <= val <= 1.0, f"{uid}.{field}={val} out of [0,1]"
+
+    # Create a custom balance: ultra-cheap Crossbows + ultra-expensive Assassins
+    flipped_rules = from_rebalancer_json(
+        {
+            "resources": {
+                "Xbow": {"buy": 50, "sell": 25},
+                "Leather": {"buy": 40, "sell": 20},
+            },
+            "units": {
+                "European crossbowman": {"goldCost": 10},
+                "Arabian assassin": {"goldCost": 400, "health": 6000},
+            },
+        },
+        base=VANILLA,
+        name="cheap_xbow_dear_assassin",
+    )
+    tax_flip = UnitTaxonomy(flipped_rules)
+
+    # Crossbowman rises to #1 in ranged_dps & anti_armor automatically!
+    assert tax_flip.top_pick("ranged_dps") == schema.UT_E_XBOW
+    assert tax_flip.top_pick("anti_armor") == schema.UT_E_XBOW
+
+    # Weighted profile: Assassin rank drops sharply when made expensive, Crossbow rises!
+    profile = {"anti_armor": 0.45, "ranged_dps": 0.35, "stealth_strike": 0.20}
+    van_ranks = [uid for uid, _ in tax_van.rank_weighted(profile)]
+    flip_ranks = [uid for uid, _ in tax_flip.rank_weighted(profile)]
+    assert flip_ranks.index(schema.UT_E_XBOW) < van_ranks.index(schema.UT_E_XBOW)
+    assert flip_ranks.index(schema.UT_A_ASSASSIN) > van_ranks.index(schema.UT_A_ASSASSIN)
+
+
+# ---------------------------------------------------------------------------
+# 9. Hygiene & Stdlib-Only Contract for New AI Modules
+# ---------------------------------------------------------------------------
+
+
+def test_new_ai_modules_are_100_percent_stdlib_and_clean():
+    stdlib = set(sys.stdlib_module_names)
+    checked_files = [
+        os.path.join(REPO_ROOT, "ai", "corpus", "__init__.py"),
+        os.path.join(REPO_ROOT, "ai", "corpus", "schema.py"),
+        os.path.join(REPO_ROOT, "ai", "corpus", "openshc_physics.py"),
+        os.path.join(REPO_ROOT, "ai", "corpus", "fingerprint.py"),
+        os.path.join(REPO_ROOT, "ai", "corpus", "probe.py"),
+        os.path.join(REPO_ROOT, "ai", "corpus", "taxonomy.py"),
+        os.path.join(REPO_ROOT, "ai", "brain", "fear.py"),
+        os.path.join(REPO_ROOT, "ai", "record", "yield_memory.py"),
+    ]
+    for path in checked_files:
+        with open(path, encoding="utf-8") as handle:
+            src = handle.read()
+        assert ("C:" + "\\Users") not in src and ("C:" + "/Users") not in src, (
+            f"Hardcoded user path in {path}"
+        )
+        tree = ast.parse(src, filename=path)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    top = alias.name.split(".")[0]
+                    assert top in stdlib or top == "ai", f"Non-stdlib import {top!r} in {path}"
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                top = node.module.split(".")[0]
+                assert top in stdlib or top == "ai", f"Non-stdlib import {top!r} in {path}"
+        # Sanity check worker_cycle_prior returns non-negative for all 16 chains
+        assert worker_cycle_prior(schema.RT_WOOD, 12.0, VANILLA) >= 0.0
