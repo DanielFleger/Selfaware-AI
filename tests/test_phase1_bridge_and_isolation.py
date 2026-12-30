@@ -1442,13 +1442,21 @@ def test_astra_rereview_pr2_start_false_dispatch_map_name_and_unit_2500_bound(
     assert pkt is None and any("multiple start commands (2)" in m for m in msgs)
     assert json.loads(permit_file.read_text(encoding="utf-8"))["remaining"] == 2
 
-    # Lua KNOPF rejects fractional nr (4.5) and hex/hex-float strings ("0x4", "0x1p2")
-    for bad_lua_nr in ("4.5", '"0x4"', '"0x1p2"'):
+    # Lua KNOPF rejects fractional nr (4.5), hex/hex-float strings, and 64-bit decimal overflow ("18446744073709551620")
+    for bad_lua_nr in ("4.5", '"0x4"', '"0x1p2"', '"18446744073709551620"', "2147483648"):
         exposed.clear()
         mod.handleCommand(
             lua.eval(f'{{ knopf = "LobbyMenu_LobbyscreenStartButtonClick", nr = {bad_lua_nr} }}')
         )
-        assert exposed == [], f"Lua KNOPF dispatched non-decimal nr={bad_lua_nr}"
+        assert exposed == [], f"Lua KNOPF dispatched invalid/overflow nr={bad_lua_nr}"
+
+    # Very large Python ints must not raise OverflowError in startsperre
+    pkt_huge, _ = startsperre.filtern(
+        {"knopf": startsperre.START_KNOPF[0], "nr": 10**400},
+        pfad=str(permit_file),
+        instance="Hillclimb-Vanilla",
+    )
+    assert pkt_huge is not None
 
     # Astra Final Verify P1 #2: failed aufstellen() clears _LAST_LOBBY_MAP so stale Map A cannot be reused
     shc._LAST_LOBBY_MAP = "Map A"

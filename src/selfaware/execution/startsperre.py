@@ -38,18 +38,20 @@ START_KNOPF = (
 
 
 def _is_start_nr(value):
-    """Match any numeric representation of START_KNOPF[1] (decimal, float, hex/hex-float) while rejecting bools."""
+    """Match any numeric representation of START_KNOPF[1] (decimal, float, hex/hex-float) without OverflowError."""
     if value is None or isinstance(value, bool):
         return False
-    if isinstance(value, (int, float)):
-        return float(value) == float(START_KNOPF[1])
+    if isinstance(value, int):
+        return value == START_KNOPF[1]
+    if isinstance(value, float):
+        return value == float(START_KNOPF[1])
     if isinstance(value, str):
         s = value.strip()
         if not s:
             return False
-        for parser in (float, lambda x: float(int(x, 0)), float.fromhex):
+        for parser in (lambda x: int(x, 0), float, float.fromhex):
             try:
-                if parser(s) == float(START_KNOPF[1]):
+                if parser(s) == START_KNOPF[1]:
                     return True
             except (TypeError, ValueError, OverflowError):
                 continue

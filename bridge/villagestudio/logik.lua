@@ -1531,14 +1531,18 @@ local function einzelbefehl(cmd)
     local rawNr = cmd.nr
     local nr = nil
     if type(rawNr) == "number" then
-      if rawNr == math.floor(rawNr) and rawNr == rawNr and math.abs(rawNr) < 2147483648 then
-        nr = rawNr
-      end
+      nr = rawNr
     elseif type(rawNr) == "string" and rawNr:match("^%s*[+-]?%d+%s*$") then
-      nr = tonumber(rawNr, 10)
+      local digits = rawNr:match("%d+"):gsub("^0+", "")
+      if #digits <= 10 then
+        nr = tonumber(rawNr)
+      end
+    end
+    if nr ~= nil and (nr ~= math.floor(nr) or nr ~= nr or nr < -2147483648 or nr > 2147483647) then
+      nr = nil
     end
     if adr == nil or nr == nil then
-      log(WARNING, "KNOPF: unbekannter Handler oder ungueltige dezimale Ganzzahl-Nummer: " .. tostring(cmd.knopf))
+      log(WARNING, "KNOPF: unbekannter Handler oder ungueltige 32-Bit-Ganzzahl-Nummer: " .. tostring(cmd.knopf))
       return false
     end
     local vorher = core.readInteger(0x01FE7D1C)
