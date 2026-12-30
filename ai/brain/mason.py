@@ -20,7 +20,11 @@ tick, no number of houses and no word in a file decides it.
                       stands, whether she has seen his men or not. And the ring around everything closes too late: 169 and 362 tiles of moat, against 100 and 101 around her keep alone (Green Haven, tick 1,000,
                       DD-Berichte/SAI/belege/2026-12-30_kleiner-ring/klein_dicht.txt). So the first ring goes around her keep and the
                       houses that stand in its way, no more. It saves her the guard of her lord, the gold that lies ready
-                      against an army, and what is at stake with him, not the houses outside. Wall and moat are one work there.
+                      against an army, and what is at stake with him, not the houses outside. Whoever sits at her fire is inside:
+                      in the match she lost to a human player on 29.12.2026 assassins killed 204 of her workers, none of them more
+                      than 11 tiles from her lord (DD-Berichte/SAI/belege/2026-12-30_sieben-wege/wo_gefallen.txt). It has to be begun
+                      before anybody comes: with an enemy within 15 tiles the game takes no mark, and a hidden assassin is seen
+                      at 20. So it is weighed against what she will have by then (at_stake), and its moat needs no low wall.
 
 The low wall stands the moment it is ordered, and stops only who walks. The moat takes long, and stops everybody. Each is due by
 itself, as long as it saves more than it costs. The gate and its drawbridge belong to both: without a gate they shut her own
@@ -63,6 +67,10 @@ STONE, WOOD = "stone", "wood"
 WISH = 60  # source: own choice SAI 27.12.2026, not measured - Daniel's to decide
 DIG = 670  # source: session WEG, 26.12.2026, trial 4 in the game - the ticks one man digs at a tile of moat, his ways between them in
 # it: 56 people had 1,139 tiles after 13,563 ticks
+# At a moat as short as the one around her keep it goes faster: the middle one of 25 moats around her granary, and who was raised for
+# it came to his first tile so many ticks later. Not seen at a ring yet.
+DIG_SMALL = 366  # source: DD-Berichte/SAI/belege/2026-12-30_sieben-wege/graben_tempo.txt
+COMES = 424  # source: the same file
 # For how many ticks each of them holds an army up. The wall: ten swordsmen had a hole in a low one after 2,800 and 3,000 ticks
 # (source: session WEG, 26.12.2026, trials 3 and 4 in the game). The moat: four strokes of 48 ticks make a tile land again, and with
 # four men at each its three rows hold them for 150 to 200 ticks, their steps in it (source: session WEG, 27.12.2026, read in the
@@ -107,18 +115,34 @@ FELL += (
     (math.inf,) * 4
 )  # source: the same file - 20261228T213548Z, 20261229T124730Z, 20261229T124934Z, 20261229T234126Z
 # What the ring around her keep takes before it is planned.
-SMALL_STONE = 40  # source: belege/2026-12-30_kleiner-ring/klein_wann_2_1000.txt - 39.2 pieces of stone on Green Haven
+SMALL_STONE = 13  # source: belege/2026-12-30_sieben-wege/ring_anfang_vorher.txt - the gate and the walls no moat replaces, Green Haven
+# What she had in houses and fighters at these ticks of her recorded matches, in gold, the middle one: what an enemy who comes later
+# finds. Her workers are not in it, as they are not in what she has today (Player.stake). Until 30.12.2026 a ring was weighed against
+# what she has today, so at the start of a match it never paid. The first row rests on 7 matches, the last on 5, the others on 8 to 33.
+GREW = (
+    (0, 525),
+    (2000, 3940),
+    (4000, 4920),
+    (6000, 5192),
+    (8000, 7058),
+    (10000, 8500),
+    (12000, 9360),
+    (14000, 10895),
+    (16000, 12575),
+    (18000, 13915),
+    (20000, 16010),
+)  # source: belege/2026-12-30_sieben-wege/besitz_ohne_arbeiter.txt, 36 matches of 24. to 30.12.2026
 # So many tiles lie between her keep and the small ring at least. 3 and 5 give the same line on Green Haven (klein_trocken.txt).
 CLOSE = 3  # source: own choice SAI 30.12.2026
 
 Threat = namedtuple(
-    "Threat", "walkers climbers lasts income burnt torn lord", defaults=(0.0, 0.0, 0.0)
+    "Threat", "walkers climbers lasts income burnt torn lord tick", defaults=(0.0, 0.0, 0.0, None)
 )
 Threat.__doc__ = """What her castle has to fear, in gold. `walkers`: the price of the swordsmen she lacks against the army that takes
 most of hers; `climbers`: that of those her lord lacks, and of the assassins who can come; `lasts`: the ticks until she reckons that
 the last enemy has fallen (lasts); `income`: the gold that comes in for a tick; `burnt` and `torn`: the gold in houses a ring goes
 around that raids cost her for a tick, by fire and by hand; `lord`: what is at stake with her lord, as far as a ring keeps
-those off who can bring him down."""
+those off who can bring him down; `tick`: the tick it is now, None when what is at stake is not to grow (grows)."""
 
 Work = namedtuple("Work", "lay keep lack men gain")
 Work.__doc__ = """What is worth doing now. `lay`: the parts in the order she lays them; `keep`: what she does not sell for them, and `lack`: what
@@ -160,6 +184,27 @@ def rent(gold, ticks):
     return gold * min(max(0.0, ticks), PAYS_BACK) / PAYS_BACK
 
 
+def had(tick):
+    """What she had at this tick of a recorded match (GREW), between two of its rows on the straight line."""
+    for (low, less), (high, more) in zip(GREW, GREW[1:], strict=False):
+        if tick <= high:
+            return less + (more - less) * (max(tick, low) - low) / (high - low)
+    return GREW[-1][1]
+
+
+def at_stake(threat, start, end):
+    """What is at stake with her lord on the average between these two ticks from now on: what is there today, and what comes to it
+    until then. That her lord falls once without a ring is taken as certain here: she is to have one from the start of every match (the
+    order of 30.12.2026), not as often as her records would say - in 36 matches he fell once, and there he had his men around him. And
+    what the diggers would have brought at work is counted as it is today, not as it would have grown (aims.work_lost)."""
+    if threat.tick is None or not threat.lord:
+        return threat.lord
+    looks = max(1, math.ceil((end - start) / MONTH))
+    each = (end - start) / looks
+    then = (had(threat.tick + start + each * (n + 1 / 2)) for n in range(looks))
+    return threat.lord + sum(then) / looks - had(threat.tick)
+
+
 def saves(threat, walkers=True, climbers=True, after=0):
     """The gold a ring saves her that holds up who comes on foot, who climbs, or both, from so many ticks on: the men she need not
     have at home, and what raids cost her in houses. Slaves come on foot; who tears a house down by hand may have come over a wall."""
@@ -168,7 +213,7 @@ def saves(threat, walkers=True, climbers=True, after=0):
     men = (threat.walkers if walkers else 0) + (threat.climbers if climbers else 0)
     houses = (threat.burnt if walkers or climbers else 0) + (threat.torn if climbers else 0)
     # they come at any time until the last enemy has fallen: whoever closes her ring in the middle of it is spared half of that
-    lord = threat.lord * max(0.0, left) / whole if climbers and whole > 0 else 0.0
+    lord = at_stake(threat, after, whole) * left / whole if climbers and left > 0 else 0.0
     return rent(men, left) + houses * max(0.0, left) + lord
 
 
@@ -302,6 +347,10 @@ class Mason:
         tiles = [ring.tile_of(c) for c in self.ring.taken]
         return [(min(at) - 2, max(at) + 2) for at in zip(*tiles, strict=True)]
 
+    def planned(self):
+        """Whether a plan has just been finished that nobody has looked at yet."""
+        return self._thread is not None and not self._thread.is_alive()
+
     def planning(self):
         """Whether the plan is still being made."""
         return self._thread is not None and self._thread.is_alive()
@@ -358,6 +407,17 @@ class Mason:
         parts = beside, beside | self.ring.first, self.ring.strip
         return tuple({c for c in part if ring.digs(m, c)} for part in parts)
 
+    def dug(self, tiles, men, new=0):
+        """After how many ticks so many men have dug so many tiles, when so many of them are raised for it and have to come first."""
+        if not self.small:
+            return DIG * tiles / max(1, men)
+        return (DIG_SMALL * tiles + COMES * max(0, new)) / max(1, men) if tiles else 0.0
+
+    def at_first(self, m):
+        """The parts without which no moat closes the ring: the gate, its bridge and the walls where nobody can dig."""
+        parts = self.missing(m)
+        return parts["gate"] + parts["bridge"] + parts["back"] + parts["second"]
+
     def choose(self, m, threat, has, sells, buys, crew=0, more=0, costs=lambda men: 0.0):
         """The Work that is worth it now. `threat`: Threat; `has`: her stone and her wood; `sells` and `buys`: what the market pays for
         a piece and what it asks, None for a ware it does not sell; `crew`: how many dig already or have nothing better to do,
@@ -368,17 +428,13 @@ class Mason:
             "wall": (gate + parts["low"] + parts["back"], len(beside)),
             "moat": (gate + parts["back"] + parts["second"], len(row)),
         }  # what there is to lay, and how many tiles to dig before it is closed
-        # nobody climbs a moat, and who has to walk in is held up by the wall before it
-        if self.small:
-            works = {"moat": (gate + parts["low"] + parts["back"] + parts["second"], len(row))}
         there = {name for name, (due, dig) in works.items() if not due and not dig}
         lay, keep, lack = [], {STONE: 0, WOOD: 0}, {STONE: 0, WOOD: 0}
         men, gold = 0, 0.0
 
         def spared(names, after):
             """What these save her from so many ticks on (saves): against an army as far as they hold it up."""
-            up = HOLDS if self.small and names else names  # the small ring is wall and moat in one
-            holds = min(threat.walkers, threat.income * sum(HOLDS[name] for name in up))
+            holds = min(threat.walkers, threat.income * sum(HOLDS[name] for name in names))
             return saves(threat._replace(walkers=holds), bool(names), "moat" in names, after)
 
         def weigh(name):
@@ -388,7 +444,7 @@ class Mason:
 
             def brings(n):
                 """What it saves her when so many dig, less what those who come to them cost."""
-                after = DIG * dig / max(1, n)
+                after = self.dug(dig, n, n - crew)
                 more_of_it = spared({*there, name}, after) - spared(there, after)
                 return more_of_it - costs(max(0, n - crew))
 
@@ -457,10 +513,11 @@ class Mason:
 
     # ---- the moat
 
-    def strokes(self, m, men):
+    def strokes(self, m, men, near=lambda tile: False):
         """The strokes of the moat brush that are due now, [(tile, 0 to mark or 1 to take back)], for so many who dig. They are put
         onto the map as if the game had taken them, so that somebody can be sent there at once; its next reading tells. A tile
-        that bears no mark then, REFUSED times, is left out: the game takes no moat there."""
+        that bears no mark then, REFUSED times, is left out: the game takes no moat there. While an enemy is `near` a tile it takes none
+        either, and that says nothing about the ground."""
         for c in self.stroked:
             missed = ring.digs(m, c) and not m.logic[c] & ring.PLANNED
             self.bare[c] = self.bare.get(c, 0) + 1 if missed else 0
@@ -474,6 +531,7 @@ class Mason:
         self.stroked = {c for c in self.ring.strip & marked if ring.digs(m, c)}
         for c in self.stroked:
             m.logic[c] |= ring.PLANNED
+        self.stroked = {c for c in self.stroked if not near(ring.tile_of(c))}
         self.begun = self.begun or bool(found)
         return found
 

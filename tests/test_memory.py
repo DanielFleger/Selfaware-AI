@@ -197,6 +197,13 @@ def test_what_was_good_against_what_is_told_by_where_it_happened(tmp_path):
         1,
     )
     assert pairs[ARCHER, ASSASSIN, "defence"]["took"] == price(ASSASSIN)
+    # a worker is missed until another one comes, not for good
+    rider = dict(match, kills=[[FOE, RIDER, ME, 0, "home", 3, 3]], match="other", mark="other")
+    workers = memory.counters([rider])[RIDER, 0, "attack"]
+    assert (
+        workers["took"] == pytest.approx(3 * memory.takings.FALLS)
+        and memory.takings.FALLS < memory.WORKER
+    )
 
 
 def test_where_she_fell_back_and_what_cost_her_most(tmp_path):

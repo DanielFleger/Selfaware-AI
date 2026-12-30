@@ -5381,11 +5381,60 @@ def test_at_the_end_of_a_month_she_reckons_up_what_her_strikes_have_come_to():
     worth = run.raid.WORTH[19]
     assert (
         "Takt 2400: Ihre Meuchelmörder bisher: 6 zogen los, 1 sind gefallen. 1 Gebäude haben sie abgerissen. Das hat "
-        "die Gegner rund %d Gold gekostet." % worth
+        "die Gegner rund %d Gold gekostet. Neben ihnen fielen 0 Arbeiter und 0 Kämpfer." % worth
     ) in said
     first, note = [event for event in notes.of("event") if event["name"] == "strikes"]
     assert (first["sent"], first["lost"], first["razed"], first["worth"]) == (6, 0, [], 0)
     assert (note["sent"], note["lost"], note["razed"], note["worth"]) == (6, 1, [[19, 1]], worth)
+    ((enemy, took, lost, ticks),) = note["book"]
+    assert enemy == 1 and note["killed"] == [0, 0]
+    assert 0 < took <= run.raid.House(1, 1, 19, AT_HIS_GRANARY).razed and 0 < lost <= 60 and ticks > 0
+
+
+def test_she_raises_mounted_archers_and_has_a_name_for_everybody_she_can_raise():
+    assert set(run.RECRUITS) >= set(run.army.PRICE)
+    p, said, notes, bridge, world, locked = seated()
+    p.council.wants_riders = lambda _s, _have: (1, 3, True)
+    p.step(scene(3, world, archers(ARCHERS_HOME), peasants=2, gold=1000, buildings=dict(AFTER_OPENING), workers=STAFF))
+    assert [sent["werbe"]["typ"] for sent in bridge.sent if "werbe" in sent] == [74, 74]
+    assert sum("2 berittene Bogenschützen" in line for line in said) == 1
+    # the gold of those for whom no peasant is there yet works until one is
+    p.open_needs = [{"purpose": "harry", "missing": 9, "unit_type": 74}]
+    rich = {"blind": True, "gold": 5000}
+    kept = p.gold_to_spare(dict(rich, idle_peasants=0)) - p.gold_to_spare(dict(rich, idle_peasants=2))
+    assert kept == 2 * run.army.PRICE[74]
+
+
+def test_her_mounted_archers_ride_out_she_says_so_once_and_reckons_up_at_the_end_of_a_month():
+    p, said, notes, bridge, world, locked = seated()
+    field = (OTHER[0] - 80, OTHER[1])
+    mounted = [(71 + i, 2, 74, *HOME) for i in range(4)]
+    farmers = [(900 + i, 1, 13, field[0] + i, field[1]) for i in range(6)]
+    real = p.council.riders.decide
+    p.council.riders.decide = lambda s, *more: real(dict(s, ground=list), *more)
+    p.step(scene(2000, world, monks(1) + mounted + farmers))
+    tile = p.council.riders.plan.spot.tile
+    there = [(nr, 2, 74, *tile) for nr, *_ in mounted]
+    lines = [line for line in said if "berittene Bogenschützen reiten nach (%d,%d)" % tile in line]
+    assert len(lines) == 1 and "auf 6 Leute von Platz 1" in lines[0]
+    p.step(scene(2030, world, monks(1) + there + farmers))
+    shot = {o["target"] for o in orders(notes, "attack") if o["because"]["reason"] == "harries"}
+    assert len(shot) == 4 and shot <= {nr for nr, *_ in farmers}
+    left = [one for one in farmers if one[0] != min(shot)]
+    p.step(scene(2060, world, monks(1) + there[:3] + left))
+    p.step(scene(2400, world, monks(1) + there[:3] + left))
+    (note,) = [event for event in notes.of("event") if event["name"] == "riders"]
+    assert (note["killed"], note["lost"]) == ([1, 0], 1) and note["book"][0][0] == 1
+    assert sum("berittenen Bogenschützen bisher: Sie haben 1 Arbeiter" in line for line in said) == 1
+
+
+def test_a_worker_who_falls_beside_her_assassins_is_in_their_book():
+    p, said, notes, bridge, world, locked = seated()
+    there = before_his_castle(p, world)
+    farmer = [(900, 1, 13, there[0][3], there[0][4])]
+    p.step(scene(2000, world, monks(1) + there + farmer))
+    p.step(scene(2100, world, monks(1) + there))
+    assert p.council.strikes.takings.killed == {"workers": 1, "soldiers": 0}
 
 
 def test_her_lines_about_guards_about_cover_and_about_nothing_left_to_do():

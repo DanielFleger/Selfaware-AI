@@ -11,7 +11,8 @@ enough. Over 39 matches workers vanished 31 times as often with a shooter within
 within all of it (DD-Berichte/SAI/belege/2026-12-30_richtig-rechnen/reach.txt). What was only near is kept apart from what was aimed.
 
 What a loss is worth: a soldier his gold and weapons (units.py), a house what raid.WORTH says he can no longer do without it, a worker
-what he would have brought until his house has paid for itself. And each loss is told as part of all that place had: whoever has more can
+what he would have brought until his house has paid for itself, where it is held against all a place has; to who killed him he counts as
+long as he was missed, for another one comes (takings.FALLS). And each loss is told as part of all that place had: whoever has more can
 afford more.
 
     py -3.11 ai/record/memory.py <match_....jsonl.gz>     this record (it may hold several matches)
@@ -43,12 +44,11 @@ def _load(folder, name):
 
 
 record, units, raid = _load("record", "record"), _load("brain", "units"), _load("brain", "raid")
+takings = _load("brain", "takings")
 
 PEASANT = 1  # source: shc-lexicon units.json, UT_PEASANT
 LORD = 55  # source: shc-lexicon units.json, UT_LORD
-WORKERS = frozenset(
-    {1, 3, 4, *range(6, 9), *range(10, 22), *range(31, 37)}
-)  # source: shc-lexicon enum_einheiten.txt, UnitType
+WORKERS = takings.WORKERS
 WORKER = (
     12.8 * 15
 )  # source: ai/catalog/worths.json (an apple farmer brings 12.8 gold a month) times ai/brain/economy.py PAYBACK_MONTHS
@@ -535,7 +535,7 @@ def counters(matches):
     stood at their own ("defence") or in the open ("field"). Kind 0 are workers. "sure": how many of kills and fell were aimed at."""
 
     def worth(kind):
-        return WORKER if kind == 0 else units.price(kind) if kind in units.UNITS else 0
+        return takings.FALLS if kind == 0 else units.price(kind) if kind in units.UNITS else 0
 
     found = collections.defaultdict(
         lambda: {"took": 0.0, "lost": 0.0, "kills": 0.0, "fell": 0.0, "sure": 0.0, "matches": set()}

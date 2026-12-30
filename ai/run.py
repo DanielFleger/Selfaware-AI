@@ -400,6 +400,7 @@ RECRUITS = {  # her lines name them in German; the numbers are the game's unit t
     army.ARAB_SWORDSMAN: "arabische Schwertkämpfer",
     army.SLAVE: "Sklaven",
     army.ASSASSIN: "Meuchelmörder",
+    army.riders.RIDER: "berittene Bogenschützen",
 }
 FOES = {  # what one enemy fighter is called in her lines
     22: "Bogenschütze",
@@ -444,6 +445,7 @@ PURPOSE_TEXT = {  # what a purpose is called in her lines (ai/record/record.py P
     "lord_guard": "Wache neben ihrem Lord, denn Platz %d kann Meuchelmörder schicken",
     "escort": "Schützen, die beim Angriff auf Gebäude von Platz %d mitgehen",
     "raid": "Raubzug gegen Platz %d",
+    "harry": "berittene Bogenschützen gegen die Arbeiter von Platz %d",
     "moat": "einen Graben an ihrer Burg ausheben",
     "strike": "Schlag gegen Platz %d",
     "wood": "Holz zum Bauen",
@@ -724,6 +726,7 @@ class Player:
             None  # (game month, what her raids had come to) of her last line about them
         )
         self.strikes_told = None  # the same for her strikes
+        self.riders_told = 0, (0, 0, 0)  # and for her mounted archers
         # (tick, gold) of everything her gold rose by from one view to the next in the last game month, and her gold then
         # for her income: (tick, what her gold and her goods are worth) at her looks of the last game month, and (tick, gold) she has
         # paid in that time for men, wood, stone and buildings
@@ -1874,8 +1877,8 @@ class Player:
         with self.part("defences"):
             self.fortify(view, picture, built)
             self.settled = self.settled or not self.opening
-            self.granary_moat(view, picture)
             self.rampart(view, picture, seen)
+            self.granary_moat(view, picture)
         with self.part("market"):
             self.provide(view, picture)
             self.supply(view, picture)
@@ -2718,6 +2721,7 @@ class Player:
                 lasts=lasts,
                 income=picture["means"]["income"],
                 lord=stake if enemies else 0,
+                tick=picture["tick"],
             )
         # what raids have cost her of late goes on like that; her ring does not go around her huts and quarries (ring_sites)
         outside, lately = (
@@ -2738,9 +2742,11 @@ class Player:
         )
 
     def moat(self):
-        """What her slaves find to dig (army.Moat), None when there is nothing: at her granary first, then at her ring."""
+        """What her slaves find to dig (army.Moat), None when there is nothing: at the ring around her keep first, then at her granary,
+        then at the ring around everything."""
         water, work = self.water, self.ring_work
-        if water is not None and water.men and self.roads.map is not None:
+        keep_first = work and work.men and self.mason.small
+        if water is not None and water.men and self.roads.map is not None and not keep_first:
             # they dig before they raid
             return army.Moat(
                 water.men,
@@ -2751,7 +2757,7 @@ class Player:
             return None
         return army.Moat(
             work.men,
-            self.raid_size,
+            0 if keep_first else self.raid_size,  # no raid takes her diggers off the ring around her lord
             lambda idle, busy: self.mason.spades(self.roads.lay(), idle, busy) if idle else {},
         )
 
@@ -2766,6 +2772,9 @@ class Player:
         if self.roads.map is None or self.ring_asked:
             return
         water = self.water
+        # the ring around her keep comes first: her lord and everybody at her fire are inside it, and whoever digs takes the nearest mark
+        if water is None and self.mason.small and (self.mason.planning() or self.ring_work and self.ring_work.men):
+            return
         if water is None and self.council.raids.waits(self.council.without_diggers(picture)):
             return
         if water is None or water.granary != granary:
@@ -2826,7 +2835,7 @@ class Player:
             return
         busy = self.ring_work and self.ring_work.men or builder.asked and not builder.ring
         every = mason.EVERY if busy or self.ring_work and self.ring_work.lay else mason.MONTH
-        if self.ring_tick is not None and 0 <= tick - self.ring_tick < every:
+        if self.ring_tick is not None and 0 <= tick - self.ring_tick < every and not builder.planned():
             return
         self.ring_tick, self.ring_work = tick, None
         # the ring around her keep alone comes first: it is closed long before the other. Its ground is kept free from now on - later
@@ -2855,12 +2864,14 @@ class Player:
         m = self.ring_ground(tick)
         if m is None:
             return
-        self.ring_stone = math.ceil(builder.ring.price(m)[0])
+        first = builder.at_first(m) if builder.small else builder.ring.parts(m)
+        self.ring_stone = math.ceil(mason.takes(first)[mason.STONE])
         self.ring_stands(tick, builder.shut, builder.holds, builder.look(tick, m))
         stone = max(0, picture["stone"] - self.keep.get(works.STONE, 0))
         has = {mason.STONE: stone, mason.WOOD: picture["wood"]}
+        kept = 0 if builder.small else self.raid_size  # no raid takes her diggers off the ring around her lord
         crew = len(self.council.diggers) + max(
-            0, self.council.raids.waits(self.council.without_diggers(picture)) - self.raid_size
+            0, self.council.raids.waits(self.council.without_diggers(picture)) - kept
         )
         # everybody at her fire can dig. What that costs her in work left undone stands against it (aims, work_lost). Those who come
         # later are asked when they are there: counted in, they made the ring of tick 664 pay while 14 workplaces were open, and the
@@ -3000,10 +3011,16 @@ class Player:
             return any(army.distance(at, tile) <= mason.NEAR for at in enemies)
 
         parts = builder.orders(work, has, near)
-        if not builder.begun:
-            # not one part of it is paid for: nobody digs yet for a ring that may still be planned anew
+        # what is missing can be on its way only when she has a market
+        market = picture["buildings"].get(economy.MARKET_TYPE)
+        comes = all(
+            work.keep[ware] <= has[ware] + (work.lack[ware] if market else 0) for ware in work.keep
+        )
+        if not builder.begun and not (builder.small and comes):
+            # not one part of it is paid for: nobody digs yet for a ring that may still be planned anew. Around her keep they do as soon
+            # as what is missing for the gate is on its way: her stone lies in the store some 400 ticks after the start only
             work = self.ring_work = work._replace(men=0)
-        strokes = builder.strokes(m, work.men)
+        strokes = builder.strokes(m, work.men, near)
         price = mason.takes(work.lay)
         if first and builder.begun:
             gate = builder.ring.gate
@@ -3021,16 +3038,16 @@ class Player:
             )
             if builder.small:
                 self.say(
-                    "Takt %d: legt einen kleinen Ring um Bergfried und Lord: %d Felder niedrige Mauer, dahinter %d Felder Graben, "
-                    "das Tor%s bei (%d,%d). Zweck: Weder Meuchelmörder noch ein Heer sollen an ihren Lord kommen. So wie er "
-                    "jetzt dasteht, sind das im Schnitt %d Gold, die sie verlieren kann. %s Stein und %d Sklaven zum Graben."
+                    "Takt %d: legt einen kleinen Ring um Bergfried, Lord und Lagerfeuer: %d Felder Graben, das Tor%s bei (%d,%d)%s. "
+                    "Zweck: Weder Meuchelmörder noch ein Heer sollen an ihren Lord und ihre Bauern kommen. Fällt ihr Lord, "
+                    "verliert sie bis dahin im Schnitt %d Gold. %s Stein und %d Sklaven zum Graben."
                     % (
                         tick,
-                        line,
                         water,
                         " mit Zugbrücke" if gate.bridge else "",
                         *gate.front,
-                        round(threat.lord),
+                        ", davor %d Felder niedrige Mauer" % line if set(builder.missing(m)["low"]) & set(work.lay) else "",
+                        round(mason.at_stake(threat, 0, min(threat.lasts, mason.PAYS_BACK))),
                         ("%.1f" % price[mason.STONE]).replace(".", ","),
                         work.men,
                     )
@@ -3092,7 +3109,7 @@ class Player:
         lacks = work.lack[mason.STONE]
         spare = picture["gold"] - army.GOLD_RESERVE
         # but not the swordsmen beside her lord: once her ring is closed he needs none
-        spare -= self.price_of_men("defence", "raid", "escort")
+        spare -= self.price_of_men("defence", "raid", "escort", "harry")
         plan = self.council.strikes.planned
         strike = plan[2].more if plan and plan[2] and plan[2].men else None
         if strike and strike.gold / (strike.men * army.PRICE[army.ASSASSIN]) > work.gain / max(
@@ -3430,6 +3447,7 @@ class Player:
         reckoned["ring_peasants"] = fire
         reckoned["opening"] = strikes.wants_slaves(latest)
         reckoned["escort"] = self.council.wants_shooters(latest)
+        reckoned["harry"] = self.council.wants_riders(latest, reckoned["units"].get(army.riders.RIDER, 0))
         rested = self.council.without_diggers(latest)
         reckoned["raiders_waiting"] = self.council.raids.waits(rested)
         reckoned["diggers"] = len(self.council.diggers)
@@ -3677,6 +3695,7 @@ class Player:
                 "Deckung: Was er neu baut, reißen sie ab." % (tick, enemy, over[enemy])
             )
         self.over_at = set(over)
+        self.rides(tick)
         month, tally = tick // economy.MONTH_TICKS, strikes.tally
         now = (tally["sent"], tally["lost"], sum(tally["razed"].values()))
         if self.strikes_told is None:
@@ -3687,9 +3706,11 @@ class Player:
         if not changed:
             return
         worth = sum(raid.WORTH.get(kind, 0) * number for kind, number in tally["razed"].items())
+        takings, killed = strikes.takings, strikes.takings.killed
         self.say(
             "Takt %d: Ihre Meuchelmörder bisher: %d zogen los, %d sind gefallen. %d Gebäude haben sie abgerissen. Das hat "
-            "die Gegner rund %d Gold gekostet." % (tick, *now, worth)
+            "die Gegner rund %d Gold gekostet. Neben ihnen fielen %d Arbeiter und %d Kämpfer."
+            % (tick, *now, worth, killed["workers"], killed["soldiers"])
         )
         self.note(
             "event",
@@ -3699,7 +3720,38 @@ class Player:
             lost=tally["lost"],
             razed=sorted(map(list, tally["razed"].items())),
             worth=worth,
+            killed=[killed["workers"], killed["soldiers"]],
+            book=self.books_of(takings),
         )
+
+    def rides(self, tick):
+        """Once a month what her mounted archers have come to, when that has changed."""
+        band, month = self.council.riders, tick // economy.MONTH_TICKS
+        killed = band.takings.killed
+        now = killed["workers"], killed["soldiers"], band.fallen
+        if month == self.riders_told[0] or now == self.riders_told[1]:
+            return
+        self.riders_told = month, now
+        self.say(
+            "Takt %d: Ihre berittenen Bogenschützen bisher: Sie haben %d Arbeiter und %d Kämpfer erschossen, %d von ihnen sind "
+            "gefallen." % (tick, *now)
+        )
+        self.note(
+            "event",
+            tick,
+            name="riders",
+            killed=list(now[:2]),
+            lost=band.fallen,
+            book=self.books_of(band.takings),
+        )
+
+    @staticmethod
+    def books_of(takings):
+        """For each enemy: what her men took and lost there and for how many ticks they were there, as far as it still counts."""
+        return [
+            [enemy, round(book.took), round(book.lost), round(book.ticks)]
+            for enemy, book in sorted(takings.books.items())
+        ]
 
     def thought(self, tick, enemy, thought):
         """What she weighed for her assassins before his castle (ai/brain/strike.py, Thought), for the record only. In team probe 65
@@ -4056,6 +4108,15 @@ class Player:
                 self.say(
                     "Takt %d: %d Schützen gehen mit gegen Platz %d: Sie schießen seine Schützen neben den Gebäuden ab, bevor "
                     "ihre Meuchelmörder dort hineingehen." % (tick, len(self.council.escort.out), because["place"])
+                )
+            return
+        if because["reason"] == "harries":
+            spot = self.council.riders.plan and self.council.riders.plan.spot
+            if spot and self.once_for("harry", (because["place"], spot.tile)):
+                self.say(
+                    "Takt %d: %d berittene Bogenschützen reiten nach (%d,%d) und schießen von dort auf %d Leute von Platz %d. "
+                    "Kommt ein Kämpfer nahe, reiten sie weiter."
+                    % (tick, len(self.council.riders.out), *spot.tile, len(spot.prey), because["place"])
                 )
             return
         if because["reason"] == "rings_home":
@@ -5577,6 +5638,9 @@ class Player:
         Until enough peasants are there for them that gold may work (pays_back). `chest`: the same for what lies ready for her defence: until an army can be here."""
         strike = ["escort", "strike"] if men and self.strike_first else []
         wanted = self.price_of_men("raid", *strike)
+        # of her riders those for whom a peasant is there: the gold of the others works until one is
+        riding = army.PRICE[army.riders.RIDER] * picture.get("idle_peasants", 0)
+        wanted += min(self.price_of_men("harry"), riding)
         if not picture["blind"]:
             # at a view without the lists the chest of her last view with them holds (the third checker's P17: at
             # such a view the gold for her fighters was free, and she bought wood with it)

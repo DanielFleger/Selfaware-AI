@@ -267,6 +267,12 @@ def test_while_work_brings_more_than_a_storm_those_who_are_there_raid_in_small_p
     # four more bring 0.6 gold a tick there, and 0.2 at work
     assert (plan.now, plan.more, plan.men) == (few, more, 6)
     assert strikes.offer(s) == (HIS, 6, "houses") and strikes.first(s)
+    # but not where those before them fell for nothing (takings.py)
+    book = strikes.takings.book(HIS)
+    book.ticks, book.lost = 4 * aims.PAYS_BACK, 600
+    book.hoped = strikes.plan(s).more.gold / strikes.plan(s).more.work / 6 * book.ticks
+    assert strikes.plan(s).more.what == "lord"
+    del strikes.takings.books[HIS]
     s["means"]["jobs"] = 14.0
     plan = strikes.plan(s)
     assert (plan.now, plan.more.what) == (few, "lord") and not strikes.first(s)

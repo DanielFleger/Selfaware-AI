@@ -586,11 +586,14 @@ def test_the_small_ring_goes_around_her_keep_and_not_across_a_house(monkeypatch)
     assert not him.ring.leaks(him.ring.done) and not him.ring.climbs(him.ring.done)
 
 
-def test_the_small_ring_is_wall_and_moat_in_one_and_due_when_enough_is_at_stake(monkeypatch):
+def test_the_moat_of_the_small_ring_needs_no_low_wall_and_is_due_when_enough_is_at_stake(
+    monkeypatch,
+):
     m, him = small_ring(monkeypatch, (*land.spot(46, 30), 4))
     work = due(him, m, fears()._replace(lord=9000.0), more=20)
-    parts = him.missing(m)
-    assert {p for name in ("gate", "low", "second") for p in parts[name]} <= set(work.lay)
+    first = him.at_first(m)
+    assert set(first) == set(work.lay) and {"gate", "bridge"} <= kinds(first)
+    assert him.missing(m)["low"] and set(him.missing(m)["low"]).isdisjoint(work.lay)
     assert work.men > CREW and work.gain > 0
     assert due(him, m, fears()._replace(lord=100.0)) == mason.Work(
         [], {STONE: 0, WOOD: 0}, {STONE: 0, WOOD: 0}, 0, 0.0
@@ -604,6 +607,34 @@ def test_the_small_ring_is_due_against_an_army_without_a_single_assassin(monkeyp
     assert saved.gain > 0 and saved.men and saved.lay, "the gold that lies ready against it"
     assert due(him, m, army._replace(walkers=10**5, income=0.0), more=20).gain == 0
     assert due(him, m, army._replace(walkers=0, lord=9000.0), more=20).gain > 0
+
+
+def test_a_ring_is_weighed_against_what_she_will_have_when_somebody_comes(monkeypatch):
+    m, him = small_ring(monkeypatch, (*land.spot(46, 30), 4))
+    today = fears()._replace(climbers=0, lord=100.0)
+    assert not due(him, m, today, more=20).lay
+    early = today._replace(tick=0)
+    assert due(him, m, early, more=20).lay
+    assert mason.had(-5) == mason.GREW[0][1] and mason.had(10**6) == mason.GREW[-1][1]
+    (low, less), (high, more) = mason.GREW[1:3]
+    assert mason.had((low + high) / 2) == (less + more) / 2
+    # what is there today counts in full, and what comes to it from the middle of the time on
+    half = mason.MONTH / 2
+    assert mason.at_stake(early, 0, mason.MONTH) == pytest.approx(
+        100 + mason.had(half) - mason.had(0)
+    )
+    # the later the ring is closed, the less it saves
+    saved = [mason.saves(early, after=after) for after in (0, mason.PAYS_BACK / 2, mason.PAYS_BACK)]
+    assert saved[0] > saved[1] > saved[2] == 0
+
+
+def test_the_moat_around_her_keep_is_dug_as_fast_as_the_one_around_her_granary(monkeypatch):
+    _m, him = small_ring(monkeypatch, (*land.spot(46, 30), 4))
+    assert him.dug(10, 5) == 10 * mason.DIG_SMALL / 5
+    assert him.dug(10, 5, 5) == him.dug(10, 5) + mason.COMES  # all of them have to come first
+    assert him.dug(0, 5, 5) == 0
+    him.small = False
+    assert him.dug(10, 5, 5) == 10 * mason.DIG / 5
 
 
 def test_a_small_ring_not_begun_is_planned_anew_when_a_house_has_come_to_stand_on_its_line(
@@ -624,3 +655,16 @@ def test_the_ground_of_a_ring_she_has_begun_is_kept_free():
     him.begun = True
     assert him.takes(on_it, 1) and not him.takes(land.spot(28, 25), 4)
     assert not mason.Mason(("gate", 0, True)).takes(on_it, 1)  # begun, but not planned again yet
+
+
+def test_while_an_enemy_stands_near_a_tile_without_a_mark_says_nothing_about_the_ground(
+    monkeypatch,
+):
+    for near, stays in ((lambda _tile: True, True), (lambda _tile: False, False)):
+        m, him = small_ring(monkeypatch, (*land.spot(46, 30), 4))
+        whole = set(him.ring.strip)
+        for _look in range(3 * mason.REFUSED):
+            him.strokes(m, 14, near)
+            for c in whole:  # the game has taken none of them
+                m.logic[c] &= ~ring.PLANNED
+        assert (him.ring.strip == whole) == stays

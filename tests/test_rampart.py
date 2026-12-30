@@ -144,9 +144,7 @@ def test_her_ring_is_planned_beside_her_looks_and_begun_at_a_later_one(play):
     p = play.player
     assert p.mason.asked and play.orders() == []
     p.mason._thread.join()
-    play.look(TICK + mason.EVERY - 1)
-    assert play.orders() == []  # she looks at it only so often
-    play.look(TICK + mason.EVERY, **crew())
+    play.look(TICK + 1, **crew())  # as soon as it is planned
     walls = mason.takes(p.ring_work.lay)[STONE]
     ((_, laid, _), (_, marked, _)) = play.orders()
     assert play.orders() == [("lay", laid, "queued"), ("mark", marked, "queued")]
@@ -164,6 +162,19 @@ def test_her_ring_is_planned_beside_her_looks_and_begun_at_a_later_one(play):
     assert "das Tor mit Zugbrücke bei (%d,%d)" % gate.front in line
     assert "Männer für 3000 Gold gegen ein Heer" in line
     assert ("%.1f" % walls).replace(".", ",") + " Stein und %d Sklaven" % p.ring_work.men in line
+
+
+def test_a_ring_not_worth_it_yet_is_looked_at_only_so_often(play):
+    play.look()
+    p = play.player
+    p.mason._thread.join()
+    enough, p.feared = p.feared, threat()
+    play.look(TICK + 1, **crew())
+    p.feared = enough
+    play.look(TICK + mason.EVERY, **crew())
+    assert play.orders() == []
+    play.look(TICK + 1 + mason.MONTH, **crew())
+    assert play.orders()
 
 
 def test_a_plan_that_comes_to_nothing_is_told_once_and_she_plays_on(play, monkeypatch):
@@ -208,6 +219,32 @@ def assassins_come(play, number=40, **more):
     return dict(crew(), his_assassins=his, teams={2: 1, 1: 2}, stake=9000, **lord, **more)
 
 
+@pytest.mark.parametrize("market", [1, 0])
+def test_nobody_digs_for_a_gate_whose_stone_she_can_not_buy(play, market):
+    stands = {run.economy.MARKET_TYPE: 1} if market else {}
+    s = assassins_come(play, stone=0, wood=50, gold=1000, goods={W.STONE: 0}, buildings=stands)
+    play.look(**s)
+    p = play.player
+    p.mason._thread.join()
+    p.buying = {W.STONE: 14, W.WOOD: 4}
+    for n in range(3):
+        play.look(TICK + 1 + n * mason.EVERY, **s)
+    assert (bool(p.ring_work.men), p.mason.begun) == (bool(market), bool(market))
+
+
+def test_she_does_not_give_a_tile_of_her_moat_up_while_an_enemy_stands_there(play):
+    s = assassins_come(play)
+    play.look(**s)
+    p = play.player
+    p.mason._thread.join()
+    asked, real = [], p.mason.strokes
+    p.mason.strokes = lambda m, men, near: asked.append(near) or real(m, men, near)
+    there = land.spot(30, 30)
+    play.look(TICK + mason.EVERY, **dict(s, hostile={900: there}))
+    (near,) = asked
+    assert near(there) and not near((there[0] + mason.NEAR + 1, there[1]))
+
+
 def test_against_assassins_the_ring_around_her_keep_comes_first_and_says_what_is_at_stake(play):
     s = assassins_come(play)
     play.look(**s)
@@ -218,11 +255,52 @@ def test_against_assassins_the_ring_around_her_keep_comes_first_and_says_what_is
     (event,) = play.events("ring_begun")
     assert event["small"] == 1 and event["worth"] == 9000
     (line,) = [
-        line for line in play.lines if "legt einen kleinen Ring um Bergfried und Lord" in line
+        line
+        for line in play.lines
+        if "legt einen kleinen Ring um Bergfried, Lord und Lagerfeuer" in line
     ]
-    assert "9000 Gold, die sie verlieren kann" in line and play.walls()
+    assert (
+        "Fällt ihr Lord, verliert sie bis dahin im Schnitt 9000 Gold" in line
+        and "niedrige Mauer" not in line
+    )
+    # the moat first: against assassins no low wall is worth its stone, and her diggers hear of the ring, not of a raid
+    assert ("lay", len(p.ring_work.lay), "queued") in play.orders() and play.orders("mark")
+    p.raid_size = 5
+    assert (p.moat().men, p.moat().kept) == (p.ring_work.men, 0) and p.ring_work.men >= 8
     p.recall_ground({"ring_begun": event})
     assert p.mason.small and p.mason.begun  # and so it is after a restart
+
+
+def test_around_her_keep_they_dig_while_the_stone_for_the_gate_is_on_its_way(play):
+    s = assassins_come(play, stone=0, wood=50, gold=1000)
+    play.look(**s)
+    p = play.player
+    p.mason._thread.join()
+    p.buying = {}  # nobody sells her stone: without a gate no ring
+    play.look(TICK + 1, **s)
+    assert play.orders() == [] and not p.mason.begun
+    p.buying = {W.STONE: 14, W.WOOD: 4}
+    play.look(TICK + 1 + mason.MONTH, **s)
+    assert p.ring_work.lack[STONE] >= ring.GATE_STONE
+    assert play.orders("mark") and p.mason.begun and p.moat().men == p.ring_work.men > 0
+
+
+def test_the_ring_around_her_keep_is_dug_before_the_moat_of_her_granary(play):
+    p = play.player
+    p.stores = [land.spot(20, 26)]
+    s = dict(
+        assassins_come(play), **crew(0)
+    )  # no slave waits for a raid: he would keep her from the granary's moat as well
+    play.look(**s)
+    p.granary_moat({"tick": TICK}, picture(**s))
+    assert p.water is None  # her plan is still being made
+    p.mason._thread.join()
+    play.look(TICK + 1, **s)
+    p.granary_moat({"tick": TICK + 1}, picture(**s))
+    assert p.ring_work.men and p.water is None
+    p.ring_work = p.ring_work._replace(men=0)  # it is dug
+    p.granary_moat({"tick": TICK + 2}, picture(**s))
+    assert p.water is not None
 
 
 def test_the_small_ring_is_planned_before_anybody_can_come_and_begun_when_it_is_worth_it(play):
@@ -234,6 +312,12 @@ def test_the_small_ring_is_planned_before_anybody_can_come_and_begun_when_it_is_
     p.mason._thread.join()
     play.look(TICK + mason.EVERY, **s)
     assert play.orders() == [] and p.mason.takes(ring.tile_of(min(p.mason.ring.line)), 1)
+    # she keeps the stone for what the moat cannot do without, not for the low wall
+    first, whole = (
+        mason.takes(parts)[STONE]
+        for parts in (p.mason.at_first(p.roads.map), p.mason.ring.parts(p.roads.map))
+    )
+    assert first <= p.ring_stone < first + 1 < whole
     p.feared = threat()._replace(lord=9000.0)
     play.look(TICK + mason.EVERY + mason.MONTH, **s)
     assert [event["small"] for event in play.events("ring_begun")] == [1]
@@ -581,7 +665,7 @@ def test_what_holds_an_army_up_frees_the_gold_she_earns_meanwhile():
 
 def test_the_stone_of_her_start_is_kept_for_the_ring_around_her_keep():
     p, _said, _notes, bridge, world, _locked = stand_in.seated()
-    more = {"buildings": stand_in.MARKET, "wares": {W.STONE: 45}}
+    more = {"buildings": stand_in.MARKET, "wares": {W.STONE: 20}}
     p.close_ring = lambda _picture: True
     p.step(stand_in.scene(3, world, **more))
     assert bridge.sales() == []
@@ -712,6 +796,7 @@ def test_what_her_castle_has_to_fear_is_the_price_of_the_men_she_lacks(monkeypat
         0.0,
         0.0,
         0.0,
+        None,
     )
     # The ring around her keep alone keeps off who comes for her lord, and with him all she has is lost: it is at stake as long as
     # an enemy stands, whatever he has today - a Nizar with 29 archers made it worth nothing at 15 looks (match 20261230T154958Z).
@@ -719,7 +804,7 @@ def test_what_her_castle_has_to_fear_is_the_price_of_the_men_she_lacks(monkeypat
     guard = 2 * price[army.ARAB_SWORDSMAN]
     rich = dict(seen, stake=1000, means={"income": 1.5, "idle": 0, "gold": 9999})
     chest = 3 * price[army.ARAB_SWORDSMAN]
-    assert p.threat(rich, True) == (chest, guard, 4000.0, 1.5, 0.0, 0.0, 1000)
+    assert p.threat(rich, True) == (chest, guard, 4000.0, 1.5, 0.0, 0.0, 1000, 3000)
     assert p.threat(dict(rich, enemies=[3]), True).lord == 0, "he has no keep any more"
     rich["means"]["gold"] = 30
     assert p.threat(rich, True).walkers == 30

@@ -141,7 +141,9 @@ EVENTS = (
     # "hunt" of his soldiers, or "elsewhere". Of the storm now: the "chance", the "fall" and the "ticks", None when there is
     # no way in, and as many "men" would go in, with those of her other places. "does": what she did then (DOES)
     "strikes",  # what her strikes have come to since the match began: "sent" assassins set off, "lost" fell; "razed": the
-    # houses they felled, [building type, number] each, together "worth" so much gold
+    # houses they felled, [building type, number] each, together "worth" so much gold; "killed": [workers, soldiers] who fell beside
+    # them. "book": what counts of that for the next man, for each enemy [place, gold they took, gold they lost, ticks they were there]
+    "riders",  # what her mounted archers have come to: "killed" [workers, soldiers], "lost" of them, and the "book" as for her strikes
     "halted",  # these "units" were in the middle of something when she had another order for them: she stopped them first, and it took so
     # many "ticks" until they stood (ai/hands/hands.py, Hands.halt)
     "pressed",  # her quick hand (ai/hands/hands.py, Press): since her last look these "units" were held up on their way and heard
@@ -218,6 +220,7 @@ PURPOSES = (  # what a recruit, a building or an order for her castle is for (Da
     "defence",  # recruits: melee units, as many fighters as her strongest enemy "against" has
     "lord_guard",  # recruits: swordsmen beside her lord, so that the assassins the place "against" can have are too few
     "escort",  # recruits: archers who go along with her assassins and shoot his down (ai/brain/escort.py)
+    "harry",  # recruits: mounted archers who shoot the workers of the place "against" and ride off (ai/brain/riders.py)
     "raid",  # recruits: slaves who go in squads and light the houses of the place "against" (ai/brain/raid.py)
     "strike",  # recruits: assassins who go together at the lord or the houses of the place "against" (ai/brain/strike.py), and
     # slaves who open his castle for them (ai/brain/sappers.py)
@@ -246,6 +249,7 @@ REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS,
     "gather_for_strike",
     "watches_farms",
     "covers_strike",
+    "harries",
     "rings_home",
     "sets_out",
     "raid_gathers",
@@ -310,7 +314,7 @@ WORDS = frozenset(
     stockpile granary quarter fields lost goals ticks sent lit spread fall believed gather razed blocks armoury
     huts seconds questions waited fighters parts lists books ground recruits workshops defences market
     aim choices chance luck health gate line moat climbs lane runs now later wave hunt elsewhere comes men does small
-    weighs work houses lord""".split()
+    weighs work houses lord killed book""".split()
 )
 TEXTS = frozenset(
     """kind language match time_utc written_by commit instance folder name version map wanted answer result
@@ -318,7 +322,7 @@ TEXTS = frozenset(
 )  # the only fields that may hold text; every other field holds numbers, lists or further fields
 FIELDS = {  # what a line of each kind may carry beside its kind
     "header": "format language match time_utc written_by commit game map seed seat tick places".split(),
-    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall believed gather razed blocks armoury huts places seconds questions waited fighters parts aim chance choices luck health gate line moat climbs times lane now later wave hunt elsewhere comes men does small weighs".split(),
+    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall believed gather razed blocks armoury huts places seconds questions waited fighters parts aim chance choices luck health gate line moat climbs times lane now later wave hunt elsewhere comes men does small weighs killed book".split(),
     "decision": "tick wanted purpose because around place answer".split(),
     "outcome": "tick order_tick wanted place unit_type number ware result".split(),
     "order": "tick verb mode purpose units around to target building unit_type number level ware because answer aim runs".split(),

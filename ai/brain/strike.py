@@ -72,6 +72,7 @@ hunt = _beside("hunt")
 joint = _beside("joint")
 march = _beside("march")
 raid = _beside("raid")
+takings = _beside("takings")
 wave = _beside("wave")
 weave = _beside("weave")
 assassin = aims.assassin
@@ -498,6 +499,7 @@ class Strikes:
         self.storms = []
         # since the start of the match: assassins who set off, who fell, the houses they felled by kind, and the lords
         self.tally = {"sent": 0, "lost": 0, "razed": {}, "lords": 0}
+        self.takings = takings.Takings()  # and what those bring who are at an enemy
 
     @property
     def out(self):
@@ -747,13 +749,13 @@ class Strikes:
     # --- what a peasant is worth where: attack, raid or work (the defence of her keep comes before all of them, army.needs) ---
 
     @staticmethod
-    def _works(s):
-        """The gold for a tick a peasant brings who stays one: at one of her open workplaces, and with what his price as an assassin
+    def _works(s, price=assassin.COSTS):
+        """The gold for a tick a peasant brings who stays one: at one of her open workplaces, and with what his price (as an assassin)
         brings back in her castle - as fast as her next building does ("pays", "back"), YIELDS at least."""
         means = s.get("means") or {}
         fast = [1 / means["pays"]] if means.get("pays") else []
         fast += [1 / aims.back(s)] if means.get("back") else []
-        costs = assassin.COSTS * max([aims.YIELDS, *fast]) if means.get("wants") else 0.0
+        costs = price * max([aims.YIELDS, *fast]) if means.get("wants") else 0.0
         return costs + (means.get("jobs", 0.0) / means["open"] if means.get("open") else 0.0)
 
     @staticmethod
@@ -778,7 +780,8 @@ class Strikes:
             takes = max(1.0, plan.more.work + plan.more.waits)
             stands = (s.get("means") or {}).get("stands") or 0.0
             gain *= takes / max(takes, stands) * aims.presses(s, plan.more.enemy)
-        return gain / missing
+            return gain / missing
+        return self.takings.paid(plan.more.enemy, gain / missing)
 
     def first(self, s):
         """Whether the next peasant is to fight: when he brings more for a tick so (_fights) than at work (_works). It is weighed anew for
@@ -807,18 +810,21 @@ class Strikes:
 
     def _small(self, s, plan):
         """Her plan while the men for a lord come only so: those who are there go at the houses where he raises and feeds his men, in small
-        parties one after the other, and as many more are raised for that as bring more there than at work."""
+        parties one after the other, and as many more are raised for that as bring more there than at work - by what those who were there
+        have really brought, the longer they were there the more (takings.py)."""
         if not self._long(s, plan) or plan.now and plan.now.what == "lord":
             return plan
         have, works = round(strength(self._near(s), s.get("health", {}))), self._works(s)
         raids = [aim for aim in self.aims.offered if aim.what == "houses" and not aim.slaves]
         now = max((a for a in raids if a.men <= have), key=lambda a: a.rate, default=None)
         has = now.rate if now else 0.0
-        left = {
-            aim: aim.rate + self._charged(s, aim, aim.men - have) - has - (aim.men - have) * works
-            for aim in raids
-            if aim.men > have
-        }
+
+        def left_over(aim):
+            missing = aim.men - have
+            each = (aim.rate + self._charged(s, aim, missing) - has) / missing
+            return missing * (self.takings.paid(aim.enemy, each) - works)
+
+        left = {aim: left_over(aim) for aim in raids if aim.men > have}
         more = max(left, key=left.get, default=None)
         if more and left[more] > 0:
             return aims.Plan(now, more, more.men, more.rate - has, 0, more.rate)
@@ -1119,10 +1125,15 @@ class Strikes:
                     # with the whole free force before assigning individuals.
                     squad.wave, squad.next = None, tick
             self.tally["lost"] += len(squad.units) - len(left)
+            if not squad.storm:
+                self.takings.lost(squad.enemy, (len(squad.units) - len(left)) * assassin.COSTS)
             squad.units = left
             if squad.storm and not left:
                 self._ends(s, squad, "fails")
         self.squads = [squad for squad in self.squads if squad.units]
+        there = {nr: squad.enemy for squad in self.squads if not squad.storm for nr in squad.units}
+        hopes = {nr: self._hoped(s, squad.aim) for squad in self.squads for nr in squad.units}
+        self.takings.look(tick, there, positions, s.get("people") or {}, s["keeps"], hopes=hopes)
         for enemy in set(self.aims.meetings) - {squad.enemy for squad in self.squads}:
             del self.aims.meetings[enemy]
         for camp in self.camps:
@@ -1141,6 +1152,7 @@ class Strikes:
                 if beside and was.owner in s["keeps"]:
                     # by their blows: one of them stood at it, and it has not gone with his lord
                     self.tally["razed"][was.kind] = self.tally["razed"].get(was.kind, 0) + 1
+                    self.takings.took(was.owner, was.felt(aims.felt(s, was.owner)).razed)
             if gone or now.burns:
                 self._free(men)
         out = self.out
@@ -1156,6 +1168,13 @@ class Strikes:
             elif what == "foe" and tick - since >= STUCK:
                 self.avoided[self.goal[nr]] = tick + AVOIDED
                 self._free([nr])
+
+    @staticmethod
+    def _hoped(s, aim):
+        """The gold for a tick that was reckoned for each of the men who went at houses, before their price (Aims.offers)."""
+        if aim is None or aim.what != "houses" or not aim.men:
+            return 0.0
+        return aim.gold / max(1.0, aim.work) / aim.men + aims.rent(1, 1, within=aims.back(s))
 
     def _in_vain(self, nr, number, tick):
         """He stands before a house and gets no blow in: another side of it, or another house. After three of them nobody goes

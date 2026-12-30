@@ -400,6 +400,10 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
         "hostile": {u["nr"]: spot(u) for u in hostile},
         # ... and what kind of fighter he is
         "hostile_kinds": {u["nr"]: u["type"] for u in hostile},
+        # everybody of her enemies, workers too: whose he is, what he is and his tile (takings.py)
+        "people": {
+            u["nr"]: (u["owner"], u["type"], spot(u)) for u in units or () if u["owner"] in enemies
+        },
         # enemy place -> the tile his lord stands at
         "lord_tiles": {
             u["owner"]: spot(u) for u in seen if u["type"] == LORD and u["owner"] in enemies

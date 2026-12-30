@@ -820,6 +820,8 @@ def every_kind_of_order():
     yield from army.Council().decide(ringed())
     # and those who go along with a strike at houses
     yield from covering()[1]
+    # her mounted archers at an enemy's workers
+    yield from harrying()[1]
     # and those who open the castle of an enemy for her assassins
     yield from behind_slaves()[1]
 
@@ -3406,6 +3408,46 @@ def covering(bowman=ARCHER, at=(225, 185), extra=(), council=None, near=22, **mo
     hers = [unit(901 + n, HERS, ARCHER, at) for n in range(8)]
     seen = picture((), others=assassins(at=there) + theirs + hers + list(extra), ranged=(), **more)
     return council, council.decide(dict(with_houses(seen, HIS_GRANARY), ground=list))
+
+
+def harrying(**more):
+    """(her council, its orders): four mounted archers of hers at home, and six farmers of an enemy who stand away from his keep."""
+    council, field = army.Council(), off(KEEPS[NEAREST], 70)
+    mounted = [unit(901 + n, HERS, army.riders.RIDER, HOME) for n in range(4)]
+    farmers = [unit(981 + n, NEAREST, 13, (field[0] + n, field[1])) for n in range(6)]
+    seen = picture((), others=mounted + farmers, ranged=(), **more)
+    return council, council.decide(dict(seen, ground=list))
+
+
+def test_her_mounted_archers_ride_at_the_farmers_of_an_enemy_and_get_no_other_order():
+    council, orders = harrying()
+    assert council.trouble == []
+    (order,) = [o for o in orders if set(o["units"]) & {901, 902, 903, 904}]
+    assert (order["mode"], order["verb"], order["because"]["reason"]) == ("strike", "move", "harries")
+    assert order["because"]["place"] == NEAREST and council.riders.out == set(order["units"]) == {901, 902, 903, 904}
+
+
+def test_her_riders_who_are_out_are_not_offered_to_the_strike():
+    council, orders = harrying()
+    offered = []
+    council.escort.decide = lambda _s, _squads, _prey, men, _holds: offered.append(set(men)) or []
+    field = off(KEEPS[NEAREST], 70)
+    mounted = [unit(901 + n, HERS, army.riders.RIDER, HOME) for n in range(4)]
+    farmers = [unit(981 + n, NEAREST, 13, (field[0] + n, field[1])) for n in range(6)]
+    council.decide(dict(picture((), others=mounted + farmers, ranged=()), ground=list))
+    assert council.riders.out and offered == [set()]
+
+
+def test_nobody_leads_her_riders_home_while_they_are_out():
+    for out in (True, False):
+        council, field = army.Council(), off(KEEPS[NEAREST], 70)
+        council._way_home = lambda _scene, _kind, _here, goal, *_: (goal, [goal], ())
+        mounted = [unit(901 + n, HERS, army.riders.RIDER, off(HOME, 60)) for n in range(4)]
+        farmers = [unit(981 + n, NEAREST, 13, (field[0] + n, field[1])) for n in range(6 if out else 0)]
+        seen = picture((), others=mounted + farmers, ranged=())
+        council.decide(dict(seen, ground=list, scene=lambda: None))
+        assert council.trouble == [] and bool(council.riders.out) == out
+        assert set(council.led) == (set() if out else {901, 902, 903, 904})
 
 
 def test_her_shooters_go_along_with_a_strike_at_the_archer_beside_the_house():
