@@ -3310,7 +3310,15 @@ class Player:
         if not allies or picture.get("blind") or self.hands is None or self.slot is None:
             return
         pic_with_prices = dict(picture, unit_prices=self._live_unit_prices())
-        reserve = max(600, army.watch_chest(pic_with_prices) + 400)
+        ally_prio = (
+            float(self.mind_pack.team.ally_defense_priority)
+            if self.mind_pack is not None and getattr(self.mind_pack, "team", None) is not None
+            else 1.0
+        )
+        if ally_prio >= 1.2:
+            reserve = max(300, army.watch_chest(pic_with_prices) + 150)
+        else:
+            reserve = max(600, army.watch_chest(pic_with_prices) + 400)
         remaining_gold = max(0, int(picture.get("gold", 0)) - getattr(self, "_tick_spent", 0))
         surplus = remaining_gold - reserve
         if surplus < 100:
