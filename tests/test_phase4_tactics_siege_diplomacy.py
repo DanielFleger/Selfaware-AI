@@ -5209,3 +5209,567 @@ def test_wave4_priority3_live_siege_production_pipeline_end_to_end(tmp_path):
         pic_ca,
     )
     assert rec_sf and rec_sf[0][0] == facts.ARAB_ARCHER
+
+
+# ---------------------------------------------------------------------------
+# Wave 5: Ballista Occupancy Fix, Live Engineer Construction/Manning & Sight/Lead Siege Wiring
+# ---------------------------------------------------------------------------
+
+
+def test_wave5_tower_ballista_occupancy_blocks_duplicate_mounts_across_ticks():
+    """Wave 5: Tower Ballista occupancy checks live own UT_S_BALLISTA (61) / UT_S_MANGONEL (41)
+    within Chebyshev distance <= 4 of the tower plus >= 400-tick spawn cooldown, emitting ZERO
+    duplicate `siege_tent()` calls across repeated ticks."""
+    from types import SimpleNamespace
+
+    run = _loader.load_file("samurai_run", str(ROOT / "ai" / "run.py"))
+    sf_pack_path = ROOT / "ai" / "personalities" / "siege_fortress" / "ai.json"
+    real_table = run.building_table()
+
+    siege_tent_calls: list[tuple[int, tuple[int, int], int | None]] = []
+
+    class _SpyHands:
+        tick = 3000
+
+        def siege_tent(self, unit_type, tile, height=None, tower=None):
+            siege_tent_calls.append((unit_type, tuple(tile), tower))
+            return True
+
+        def recruit(self, _kind, _num):
+            return 0
+
+        def build(self, _spec, _place):
+            return False
+
+        def place(self, *_a, **_kw):
+            return None
+
+    p = run.Player(
+        lambda _c: [],
+        real_table,
+        lambda _f: "",
+        lambda _m: None,
+        slot=2,
+        order_ticks=120,
+        profile=str(sf_pack_path),
+    )
+    p.slot = 2
+    p.home = (180, 180)
+    p.hands = _SpyHands()
+    p._engineer_recruit_tick = 3000
+
+    mind_siege = SimpleNamespace(
+        military_intent=SimpleNamespace(
+            action="launch_strike",
+            params={"primary_role": "siege_breach", "commit_attack": True},
+        ),
+        castle_intent=SimpleNamespace(action="build_and_man_tower", params={}),
+        team_intent=SimpleNamespace(action="coordinate_passive", params={}),
+    )
+
+    def _pic(tick):
+        return {
+            "tick": tick,
+            "blind": False,
+            "home": (180, 180),
+            "keeps": {1: (260, 180), 2: (180, 180)},
+            "enemies": [1],
+            "allies": [],
+            "gold": 2000,
+            "wood": 80,
+            "stone": 80,
+            "idle_peasants": 0,
+            "buildings": {facts.POST_TYPE: 1, facts.ENGINEERS_GUILD_TYPE: 1},
+            "units": {facts.LORD: 1, facts.ENGINEER: 6},
+            "goods": {15: 2000},
+            "hostile": {},
+            "fortress_towers": [
+                {
+                    "id": 21,
+                    "tile": (195, 180),
+                    "type": facts.TOWER_SQUARE_TYPE,
+                    "attached": True,
+                    "state": 2,
+                    "observed_height": 192,
+                }
+            ],
+            "enemy_fortifications": {1: 12.0},
+        }
+
+    base_view = {
+        "view": facts.MATCH_VIEW,
+        "tick": 3000,
+        "players": [{"slot": 2, "team": 1, "population": 24, "housing": 32, "goods": [0] * 24}],
+        "buildings": {"2:8": 1, "2:24": 1},
+        "units": {"2:30": 6},
+    }
+
+    # 1. Tick 3000: unoccupied tower 21 mounts ONE Tower Ballista (UT=61)
+    p.manage_siege_production(
+        3000,
+        base_view,
+        _pic(3000),
+        mind_siege,
+        seen={
+            "units": {"columns": ["number", "owner", "type", "x", "y", "state"], "rows": []},
+            "buildings": {"columns": ["number", "owner", "type", "x", "y"], "rows": []},
+        },
+    )
+    assert len(siege_tent_calls) == 1
+    assert siege_tent_calls[0] == (facts.BALLISTA, (195, 180), 21)
+
+    # 2. Ticks 3100, 3250, 3350 (< 400-tick cooldown, before Ballista shows up): ZERO duplicates!
+    for t in (3100, 3250, 3350):
+        p.hands.tick = t
+        p.manage_siege_production(
+            t,
+            dict(base_view, tick=t),
+            _pic(t),
+            mind_siege,
+            seen={
+                "units": {"columns": ["number", "owner", "type", "x", "y", "state"], "rows": []},
+                "buildings": {"columns": ["number", "owner", "type", "x", "y"], "rows": []},
+            },
+        )
+    assert len(siege_tent_calls) == 1
+
+    # 3. Past cooldown (ticks 3500, 4000, 5000): live own UT_S_BALLISTA (61) exists near tower
+    #    (at (198, 183) — Chebyshev dist 3 from (195, 180), on tower footprint) -> ZERO duplicates!
+    seen_occupied = {
+        "units": {
+            "columns": ["number", "owner", "type", "x", "y", "state"],
+            "rows": [
+                [401, 2, facts.BALLISTA, 198, 183, 6],
+            ],
+        },
+        "buildings": {"columns": ["number", "owner", "type", "x", "y"], "rows": []},
+    }
+    for t in (3500, 4000, 5000):
+        p.hands.tick = t
+        p.manage_siege_production(
+            t, dict(base_view, tick=t), _pic(t), mind_siege, seen=seen_occupied
+        )
+    assert len(siege_tent_calls) == 1
+
+    # 4. Also verify UT_S_MANGONEL (41) marks tower occupied, while enemy/far ballistas do NOT!
+    assert (
+        p._tower_has_mounted_engine(
+            {"id": 21, "tile": (195, 180), "type": facts.TOWER_SQUARE_TYPE},
+            {
+                "units": {
+                    "columns": ["number", "owner", "type", "x", "y"],
+                    "rows": [[402, 2, facts.MANGONEL, 192, 182]],
+                }
+            },
+        )
+        is True
+    )
+    assert (
+        p._tower_has_mounted_engine(
+            {"id": 21, "tile": (195, 180), "type": facts.TOWER_SQUARE_TYPE},
+            {
+                "units": {
+                    "columns": ["number", "owner", "type", "x", "y"],
+                    "rows": [
+                        [403, 1, facts.BALLISTA, 195, 180],  # enemy ballista
+                        [404, 2, facts.BALLISTA, 215, 215],  # far own ballista
+                    ],
+                }
+            },
+        )
+        is False
+    )
+
+
+def test_wave5_engineer_construct_siege_tent_and_man_ballista_without_spam(tmp_path):
+    """Wave 5: `manage_siege_production()` dispatches `construct_siege` (art=15) for own
+    BT_CATAPULT (80) tents AND `man_siege` (art=16) for unmanned UT_S_BALLISTA (61) units
+    using distinct idle Engineers without double-booking or spamming, and passes `record.check()`."""
+    import datetime
+    from types import SimpleNamespace
+
+    run = _loader.load_file("samurai_run", str(ROOT / "ai" / "run.py"))
+    record = _loader.load_file("samurai_record", str(ROOT / "ai" / "record" / "record.py"))
+    sf_pack_path = ROOT / "ai" / "personalities" / "siege_fortress" / "ai.json"
+    real_table = run.building_table()
+
+    construct_calls: list[tuple[list[int], int]] = []
+    man_calls: list[tuple[list[int], int]] = []
+    said: list[str] = []
+
+    class _EngHands:
+        tick = 4000
+
+        def construct_siege(self, unit_ids, building_id):
+            construct_calls.append((list(unit_ids), int(building_id)))
+            return True
+
+        def man_siege(self, unit_ids, engine_unit_id):
+            man_calls.append((list(unit_ids), int(engine_unit_id)))
+            return True
+
+        def siege_tent(self, *_a, **_kw):
+            return False
+
+        def recruit(self, *_a, **_kw):
+            return 0
+
+        def build(self, *_a, **_kw):
+            return False
+
+        def place(self, *_a, **_kw):
+            return None
+
+    jdir = tmp_path / "eng_journal"
+    journal = record.Journal(
+        str(jdir),
+        {"instance": "test", "folder": "c:/game", "exe_bytes": 8383664, "extensions": []},
+        lambda: datetime.datetime(2026, 12, 31, 5, 0, 0, tzinfo=datetime.timezone.utc),
+        lambda: "eng-uid-001",
+        lambda _m: None,
+        "abcdef2",
+        seat=2,
+    )
+    journal.enter(
+        {
+            "map": "GreenHaven",
+            "seed": 99,
+            "tick": 4000,
+            "players": [{"slot": 2, "team": 1, "population": 24, "housing": 32}],
+            "buildings": {"2:41": 1},
+            "units": {"2:30": 6},
+        },
+        [{"place": 2, "ai_type": 0, "current_ai": 16, "population": 24, "housing": 32}],
+    )
+
+    p = run.Player(
+        lambda _c: [],
+        real_table,
+        lambda _f: "",
+        said.append,
+        slot=2,
+        journal=journal,
+        profile=str(sf_pack_path),
+    )
+    p.slot = 2
+    p.home = (180, 180)
+    p.hands = _EngHands()
+    p._engineer_recruit_tick = 4000
+
+    mind_siege = SimpleNamespace(
+        military_intent=SimpleNamespace(
+            action="launch_strike",
+            params={"primary_role": "siege_breach", "commit_attack": True},
+        ),
+        castle_intent=SimpleNamespace(action="build_and_man_tower", params={}),
+        team_intent=SimpleNamespace(action="coordinate_passive", params={}),
+    )
+
+    # 6 idle engineers at guild (170,180), 1 Catapult Tent #700 (BT=80) at (196,184),
+    # 1 unmanned Tower Ballista #800 (UT=61, state=6) at (195,180)
+    seen = {
+        "units": {
+            "columns": [
+                "number",
+                "owner",
+                "type",
+                "x",
+                "y",
+                "state",
+                "target_kind",
+                "target_unit",
+                "target_building",
+            ],
+            "rows": [
+                [301, 2, facts.ENGINEER, 170, 180, 1, 0, 0, 0],
+                [302, 2, facts.ENGINEER, 171, 180, 1, 0, 0, 0],
+                [303, 2, facts.ENGINEER, 172, 180, 1, 0, 0, 0],
+                [304, 2, facts.ENGINEER, 173, 180, 1, 0, 0, 0],
+                [305, 2, facts.ENGINEER, 174, 180, 1, 0, 0, 0],
+                [306, 2, facts.ENGINEER, 175, 180, 1, 0, 0, 0],
+                [800, 2, facts.BALLISTA, 195, 180, 6, 0, 0, 0],
+            ],
+        },
+        "buildings": {
+            "columns": ["number", "owner", "type", "x", "y", "health"],
+            "rows": [
+                [700, 2, run.corpus.schema.BT_CATAPULT, 196, 184, 500],
+            ],
+        },
+    }
+    pic = {
+        "tick": 4000,
+        "blind": False,
+        "home": (180, 180),
+        "keeps": {1: (260, 180), 2: (180, 180)},
+        "enemies": [1],
+        "allies": [],
+        "gold": 200,  # too low for new tent/ballista so Step E runs in isolation
+        "wood": 20,
+        "stone": 20,
+        "idle_peasants": 0,
+        "buildings": {
+            facts.POST_TYPE: 1,
+            facts.ENGINEERS_GUILD_TYPE: 1,
+            run.corpus.schema.BT_CATAPULT: 1,
+        },
+        "units": {facts.LORD: 1, facts.ENGINEER: 6, facts.BALLISTA: 1},
+        "goods": {15: 200},
+        "hostile": {},
+        "fortress_towers": [],
+        "enemy_fortifications": {1: 12.0},
+    }
+    view = {
+        "view": facts.MATCH_VIEW,
+        "tick": 4000,
+        "players": [{"slot": 2, "team": 1, "population": 24, "housing": 32, "goods": [0] * 24}],
+        "buildings": {"2:8": 1, "2:24": 1, "2:80": 1},
+        "units": {"2:30": 6, "2:61": 1},
+    }
+
+    acts = p.manage_siege_production(4000, view, dict(pic), mind_siege, seen=seen)
+    assert "construct_siege" in acts and "man_siege" in acts
+    assert len(construct_calls) == 1 and construct_calls[0][1] == 700
+    assert len(construct_calls[0][0]) == 2
+    assert len(man_calls) == 1 and man_calls[0][1] == 800
+    assert len(man_calls[0][0]) == 2
+    # Distinct engineer pairs (zero double-booking!)
+    assert set(construct_calls[0][0]).isdisjoint(set(man_calls[0][0]))
+    assert any("Katapult-Belagerungszelt 700" in line for line in said)
+    assert any("Turmballiste 800" in line for line in said)
+
+    # Repeated ticks (4050, 4150, 4250) MUST NOT spam already-assigned pairs!
+    for t in (4050, 4150, 4250):
+        acts_rep = p.manage_siege_production(
+            t, dict(view, tick=t), dict(pic, tick=t), mind_siege, seen=seen
+        )
+        assert "construct_siege" not in acts_rep
+        assert "man_siege" not in acts_rep
+    assert len(construct_calls) == 1 and len(man_calls) == 1
+
+    # Once 2 engineers stand within distance <= 2 of Ballista #800, even after > 600 ticks -> NO re-man!
+    seen_manned = {
+        "units": {
+            "columns": [
+                "number",
+                "owner",
+                "type",
+                "x",
+                "y",
+                "state",
+                "target_kind",
+                "target_unit",
+                "target_building",
+            ],
+            "rows": [
+                [301, 2, facts.ENGINEER, 170, 180, 1, 0, 0, 0],
+                [302, 2, facts.ENGINEER, 171, 180, 1, 0, 0, 0],
+                [303, 2, facts.ENGINEER, 195, 180, 5, 0, 0, 0],  # manning Ballista #800!
+                [304, 2, facts.ENGINEER, 196, 180, 5, 0, 0, 0],  # manning Ballista #800!
+                [800, 2, facts.BALLISTA, 195, 180, 8, 0, 0, 0],  # manned & aiming!
+            ],
+        },
+        "buildings": {"columns": ["number", "owner", "type", "x", "y", "health"], "rows": []},
+    }
+    p.manage_siege_production(
+        4800, dict(view, tick=4800), dict(pic, tick=4800), mind_siege, seen=seen_manned
+    )
+    assert len(man_calls) == 1
+
+    # Verify strict journal validation on all recorded construct_siege / man_siege orders!
+    journal.close()
+    files = list(jdir.rglob("*.jsonl*"))
+    assert len(files) == 1
+    for row in record.read(str(files[0])):
+        record.check(row)
+
+    # Also verify raw `hands.send` fallback when `construct_siege` / `man_siege` aren't on `hands`!
+    raw_sent: list[dict] = []
+
+    class _RawSendHands:
+        tick = 5000
+
+        def send(self, cmds):
+            raw_sent.extend(cmds)
+            return ["ANGRIFF eingereiht Tick 5000: 2 Einheiten, Schlange 1"] * len(cmds)
+
+        def stamped(self, lines):
+            return " ".join(lines)
+
+    p_raw = run.Player(
+        lambda _c: [], real_table, lambda _f: "", lambda _m: None, slot=2, profile=str(sf_pack_path)
+    )
+    p_raw.slot = 2
+    p_raw.home = (180, 180)
+    p_raw.hands = _RawSendHands()
+    p_raw._engineer_recruit_tick = 5000
+    acts_raw = p_raw.manage_siege_production(
+        5000, dict(view, tick=5000), dict(pic, tick=5000), mind_siege, seen=seen
+    )
+    assert "construct_siege" in acts_raw and "man_siege" in acts_raw
+    assert any(c.get("angriff", {}).get("zelt") == 700 for c in raw_sent)
+    assert any(c.get("angriff", {}).get("besetzen") == 800 for c in raw_sent)
+
+    # Verify `sight()` populates `own_mobile_siege` (excluding stationary Ballista 61 & Trader 42)
+    # and `enemy_fortifications` (public Gatehouses 45/46 & Towers 74..78, NEVER hidden traps 67/68),
+    # and `hand_on()` dispatches `raze` building attacks as `angriff.gebaeude`!
+    p_sight = run.Player(lambda _c: [], real_table, lambda _f: "", lambda _m: None, slot=2)
+    p_sight.slot = 2
+    p_sight.home = (100, 100)
+    p_sight.castles = {2: (100, 100), 3: (260, 260)}
+    dispatched_orders: list[list[tuple]] = []
+
+    class _OrderSpy:
+        stopped = None
+
+        def ground(self, _read, _lo, _hi):
+            raise hands.NoAnswer("wegkarte")
+
+        def order(self, batch):
+            dispatched_orders.append(list(batch))
+            return [hands.Told("queued", None, 1) for _ in batch]
+
+    p_sight.hands = _OrderSpy()
+    view_s = {
+        "view": facts.MATCH_VIEW,
+        "tick": 5200,
+        "seed": 77,
+        "map": "GreenHaven",
+        "players": [
+            {
+                "slot": 2,
+                "team": 1,
+                "human_entry": 1,
+                "current_ai": 0,
+                "ai_type": 0,
+                "goods": [0] * 24,
+                "popularity": 5000,
+                "pop_food": 0,
+                "pop_crowding": 0,
+                "pop_fear": 0,
+                "pop_ale": 0,
+                "pop_religion": 0,
+                "pop_fair": 0,
+                "population": 20,
+                "housing": 32,
+                "tax_level": 3,
+                "rations": 2,
+            },
+            {
+                "slot": 3,
+                "team": 2,
+                "human_entry": -1,
+                "current_ai": 8,
+                "ai_type": 9,
+                "goods": [0] * 24,
+                "popularity": 5000,
+                "pop_food": 0,
+                "pop_crowding": 0,
+                "pop_fear": 0,
+                "pop_ale": 0,
+                "pop_religion": 0,
+                "pop_fair": 0,
+                "population": 20,
+                "housing": 32,
+                "tax_level": 3,
+                "rations": 2,
+            },
+        ],
+        "buildings": {"2:41": 1, "2:8": 1, "3:41": 1, "3:45": 1, "3:78": 1, "3:67": 2},
+        "units": {"2:55": 1, "2:39": 2, "2:59": 1, "2:61": 1, "3:55": 1},
+    }
+    seen_s = {
+        "tick": 5200,
+        "units": {
+            "columns": [
+                "number",
+                "owner",
+                "type",
+                "x",
+                "y",
+                "health",
+                "state",
+                "walk_x",
+                "walk_y",
+                "melee_target",
+            ],
+            "rows": [
+                [1, 2, facts.LORD, 100, 100, 150000, 1, 100, 100, 0],
+                [2, 3, facts.LORD, 260, 260, 150000, 1, 260, 260, 0],
+                [401, 2, facts.CATAPULT, 140, 140, 10000, 0, 140, 140, 0],
+                [402, 2, facts.CATAPULT, 142, 140, 10000, 6, 142, 140, 0],  # unmanned -> excluded!
+                [403, 2, facts.BATTERING_RAM, 144, 140, 150000, 1, 144, 140, 0],
+                [
+                    404,
+                    2,
+                    facts.BALLISTA,
+                    110,
+                    110,
+                    10000,
+                    0,
+                    110,
+                    110,
+                    0,
+                ],  # stationary -> excluded!
+                [405, 2, 42, 112, 110, 5000, 1, 112, 110, 0],  # UT_TRADER=42 -> excluded!
+            ],
+        },
+        "buildings": {
+            "columns": ["number", "owner", "type", "x", "y", "health", "uid"],
+            "rows": [
+                [10, 2, 41, 100, 100, 5000, 1],
+                [20, 3, 41, 260, 260, 5000, 2],
+                [501, 3, facts.GATEHOUSE_LARGE_TYPE, 248, 250, 2000, 3],
+                [502, 3, facts.TOWER_ROUND_TYPE, 252, 246, 2000, 4],
+                [
+                    503,
+                    3,
+                    facts.KILLING_PIT,
+                    245,
+                    245,
+                    100,
+                    5,
+                ],  # hidden trap 67 -> MUST be excluded!
+                [
+                    504,
+                    3,
+                    facts.PITCH_DITCH,
+                    246,
+                    245,
+                    100,
+                    6,
+                ],  # hidden trap 68 -> MUST be excluded!
+            ],
+        },
+    }
+    pic_s = p_sight.sight(view_s, seen_s)
+    assert pic_s["own_mobile_siege"] == [401, 403]
+    assert pic_s["positions"][401] == (140, 140)
+    assert pic_s["positions"][403] == (144, 140)
+    assert 404 not in pic_s["own_mobile_siege"] and 405 not in pic_s["own_mobile_siege"]
+    enemy_forts_3 = pic_s["enemy_fortifications"][3]
+    assert {f["nr"] for f in enemy_forts_3} == {501, 502}
+    assert all(f["type"] not in (67, 68) for f in enemy_forts_3)
+
+    # Verify hand_on() dispatches `raze` building attack orders cleanly to `hands.order(..., "building", ...)`
+    p_sight.hand_on(
+        5200,
+        [
+            {
+                "mode": "strike",
+                "verb": "raze",
+                "building": 502,
+                "units": [401],
+                "because": {"reason": "campaign_assault", "tick": 5200, "place": 3},
+            },
+            {
+                "mode": "strike",
+                "verb": "raze",
+                "building": 501,
+                "units": [101, 102],
+                "because": {"reason": "campaign_assault", "tick": 5200, "place": 3},
+            },
+        ],
+        {401: (140, 140), 101: (240, 250), 102: (241, 250)},
+    )
+    assert dispatched_orders == [[([401], "building", 502), ([101, 102], "building", 501)]]

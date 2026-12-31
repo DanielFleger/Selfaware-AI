@@ -246,7 +246,14 @@ HER_COMPUTER = (
     SAMURAI - 1
 )  # source: measured 24.12.2026 - the Rat read aiType 2 and computer player (currentAI) 1; hers by the same rule
 # what an order for her units goes at, for hands.order; the verbs not named here are walks to a tile
-WHAT = {"attack": "unit", "burn": "building", "raze": "building", "dig": "dig", "fill": "fill"}
+WHAT = {
+    "attack": "unit",
+    "attack_building": "building",
+    "burn": "building",
+    "raze": "building",
+    "dig": "dig",
+    "fill": "fill",
+}
 # the parts of her council in which something may go wrong (army.Council._part)
 PARTS = {
     "strike": "Schlag",
@@ -1234,8 +1241,11 @@ class Player:
         self._siege_costs_cache = {}
         self._guild_asked, self._guild_bad = None, set()
         self._tower_engines_asked = {}
+        self._tower_ballista_ordered = self._tower_engines_asked
         self._siege_tents_asked, self._siege_bad = [], set()
         self._engineer_recruit_tick = None
+        self._engineer_assigned = {}
+        self._engine_manned_assigned = {}
         self.water = None  # the moat around her granary (ditch.Ditch)
         # enemy -> the kinds of the largest army he has had in the field in this match (army.watch_chest)
         self.field_most = {}
@@ -1919,12 +1929,21 @@ class Player:
         mine = situation.owned(view["units"], self.slot)
         if any(
             mine.get(kind)
-            for kind in (*situation.MELEE, *situation.RANGED, *situation.SIEGE_RELOADABLE)
+            for kind in (
+                *situation.MELEE,
+                *situation.RANGED,
+                *situation.SIEGE_RELOADABLE,
+                siege.facts.BATTERING_RAM,
+                siege.facts.BALLISTA,
+                siege.facts.MANGONEL,
+                siege.facts.ENGINEER,
+            )
         ):
             return True
         b = situation.owned(view["buildings"], self.slot)
         return bool(
             b.get(army.POST_TYPE)
+            or b.get(siege.facts.ENGINEERS_GUILD_TYPE)
             or (b.get(siege.facts.BARRACKS_TYPE) and b.get(siege.facts.ARMOURY_TYPE))
         )
 
@@ -2841,6 +2860,8 @@ class Player:
             picture["doors"] = layout.doors_of(listed, self.slot)
             picture["struck_lately"] = [tile for _tick, tile in self.struck_at]
             self._extract_fortifications(picture, listed)
+        if safe_units is not None:
+            self._extract_own_siege(picture, safe_units)
         picture["posted"] = self.council.afield()
         # what the slaves and assassins of her other places on her side go at counts in her plans: no house is gone for twice
         # (Daniel's critique of 25.12.2026)
@@ -3433,8 +3454,232 @@ class Player:
             self._maybe_send_tribute(view["tick"], picture)
         return built
 
+    @staticmethod
+    def _fortification_score(val):
+        """Scalar fortification weight from either a numeric score or a list of fortification dicts."""
+        if isinstance(val, (int, float)):
+            return float(val)
+        if isinstance(val, (list, tuple)):
+            total = 0.0
+            for item in val:
+                if isinstance(item, dict):
+                    btype = int(item.get("type", 0))
+                    total += float(situation.FORTIFICATION_WEIGHTS.get(btype, 6.0))
+                elif isinstance(item, (int, float)):
+                    total += float(item)
+            return total
+        return 0.0
+
+    @staticmethod
+    def _iter_unit_rows(units_table):
+        """Yield normalized living unit dicts from bridge `{columns, rows}` or list-of-dicts tables."""
+        death_states = (111, 112, 113, 114, 115, 116)
+        if isinstance(units_table, dict) and "columns" in units_table and "rows" in units_table:
+            cols = units_table.get("columns") or ()
+
+            def _col(*names):
+                for name in names:
+                    if name in cols:
+                        return cols.index(name)
+                return None
+
+            i_nr = _col("number", "nr")
+            i_own = _col("owner", "besitzer", "herr")
+            i_typ = _col("type", "typ", "art")
+            i_x = _col("x")
+            i_y = _col("y")
+            if None in (i_own, i_typ, i_x, i_y):
+                return
+            i_hp = _col("health", "leben", "hp")
+            i_st = _col("state", "zustand")
+            i_dead = _col("dying", "tot")
+            i_tk = _col("target_kind", "zielart")
+            i_tu = _col("target_unit", "zieleinheit")
+            i_tb = _col("target_building", "zielgebaeude")
+            for idx, row in enumerate(units_table.get("rows") or ()):
+                if i_dead is not None and row[i_dead]:
+                    continue
+                st = row[i_st] if i_st is not None else None
+                if st in death_states:
+                    continue
+                hp = row[i_hp] if i_hp is not None else None
+                if hp is not None and hp <= 0:
+                    continue
+                yield {
+                    "nr": int(row[i_nr]) if i_nr is not None else idx,
+                    "owner": int(row[i_own]),
+                    "type": int(row[i_typ]),
+                    "x": int(row[i_x]),
+                    "y": int(row[i_y]),
+                    "hp": int(hp) if hp is not None else None,
+                    "state": int(st) if st is not None else None,
+                    "target_kind": int(row[i_tk]) if i_tk is not None else None,
+                    "target_unit": int(row[i_tu]) if i_tu is not None else None,
+                    "target_building": int(row[i_tb]) if i_tb is not None else None,
+                }
+            return
+        if isinstance(units_table, list):
+            for idx, row in enumerate(units_table):
+                if not isinstance(row, dict):
+                    continue
+                if row.get("dying") or row.get("tot"):
+                    continue
+                st = row.get("state", row.get("zustand"))
+                if st in death_states:
+                    continue
+                hp = row.get("health", row.get("leben", row.get("hp")))
+                if hp is not None and hp <= 0:
+                    continue
+                owner = row.get("owner", row.get("besitzer"))
+                utype = row.get("type", row.get("typ"))
+                ux = row.get("x")
+                uy = row.get("y")
+                if None in (owner, utype, ux, uy):
+                    continue
+                yield {
+                    "nr": int(row.get("nr", row.get("number", idx))),
+                    "owner": int(owner),
+                    "type": int(utype),
+                    "x": int(ux),
+                    "y": int(uy),
+                    "hp": int(hp) if hp is not None else None,
+                    "state": int(st) if st is not None else None,
+                    "target_kind": (
+                        int(row["target_kind"])
+                        if row.get("target_kind") is not None
+                        else (int(row["zielart"]) if row.get("zielart") is not None else None)
+                    ),
+                    "target_unit": (
+                        int(row["target_unit"])
+                        if row.get("target_unit") is not None
+                        else (
+                            int(row["zieleinheit"]) if row.get("zieleinheit") is not None else None
+                        )
+                    ),
+                    "target_building": (
+                        int(row["target_building"])
+                        if row.get("target_building") is not None
+                        else (
+                            int(row["zielgebaeude"])
+                            if row.get("zielgebaeude") is not None
+                            else None
+                        )
+                    ),
+                }
+
+    @staticmethod
+    def _iter_building_rows(buildings_table):
+        """Yield normalized active building dicts from bridge `{columns, rows}` or list-of-dicts tables."""
+        if (
+            isinstance(buildings_table, dict)
+            and "columns" in buildings_table
+            and "rows" in buildings_table
+        ):
+            cols = buildings_table.get("columns") or ()
+
+            def _col(*names):
+                for name in names:
+                    if name in cols:
+                        return cols.index(name)
+                return None
+
+            i_nr = _col("number", "nr")
+            i_own = _col("owner", "besitzer")
+            i_typ = _col("type", "typ")
+            i_x = _col("x")
+            i_y = _col("y")
+            if None in (i_nr, i_own, i_typ, i_x, i_y):
+                return
+            i_hp = _col("health", "leben", "hp")
+            i_st = _col("state", "zustand")
+            i_uid = _col("uid")
+            for row in buildings_table.get("rows") or ():
+                if i_st is not None and row[i_st] == 3:
+                    continue
+                hp = row[i_hp] if i_hp is not None else None
+                if hp is not None and hp < 0:
+                    continue
+                yield {
+                    "nr": int(row[i_nr]),
+                    "owner": int(row[i_own]),
+                    "type": int(row[i_typ]),
+                    "x": int(row[i_x]),
+                    "y": int(row[i_y]),
+                    "hp": int(hp) if hp is not None else 0,
+                    "uid": int(row[i_uid]) if i_uid is not None else 0,
+                    "state": int(row[i_st]) if i_st is not None else None,
+                }
+            return
+        if isinstance(buildings_table, list):
+            for row in buildings_table:
+                if not isinstance(row, dict):
+                    continue
+                if row.get("state", row.get("zustand")) == 3:
+                    continue
+                hp = row.get("health", row.get("leben", row.get("hp")))
+                if hp is not None and hp < 0:
+                    continue
+                nr = row.get("nr", row.get("number"))
+                owner = row.get("owner", row.get("besitzer"))
+                btype = row.get("type", row.get("typ"))
+                bx = row.get("x")
+                by = row.get("y")
+                if None in (nr, owner, btype, bx, by):
+                    continue
+                yield {
+                    "nr": int(nr),
+                    "owner": int(owner),
+                    "type": int(btype),
+                    "x": int(bx),
+                    "y": int(by),
+                    "hp": int(hp) if hp is not None else 0,
+                    "uid": int(row.get("uid", 0)),
+                    "state": row.get("state", row.get("zustand")),
+                }
+
+    def _extract_own_siege(self, picture, units_table):
+        """Populate `picture['own_mobile_siege']`, `mobile_siege_kinds`, and `own_tower_engines`."""
+        mobile_types = (
+            siege.facts.CATAPULT,
+            siege.facts.TREBUCHET,
+            siege.facts.BATTERING_RAM,
+        )
+        tower_engine_types = (siege.facts.BALLISTA, siege.facts.MANGONEL)
+        mobile_ids = []
+        mobile_kinds = {}
+        tower_engines = []
+        positions = picture.get("positions")
+        if positions is None:
+            positions = {}
+            picture["positions"] = positions
+        for unit in self._iter_unit_rows(units_table):
+            if unit["owner"] != self.slot:
+                continue
+            utype = unit["type"]
+            if utype in mobile_types:
+                # OpenSHC UpdateCatapult/UpdateBallista: state 6 (US_FIRE_WEAPONUnk) == unmanned
+                if unit["state"] == 6:
+                    continue
+                nr = unit["nr"]
+                mobile_ids.append(nr)
+                mobile_kinds[nr] = utype
+                positions[nr] = (unit["x"], unit["y"])
+            elif utype in tower_engine_types:
+                tower_engines.append(
+                    {
+                        "nr": unit["nr"],
+                        "type": utype,
+                        "x": unit["x"],
+                        "y": unit["y"],
+                        "state": unit["state"],
+                    }
+                )
+        picture["own_mobile_siege"] = sorted(mobile_ids)
+        picture["mobile_siege_kinds"] = mobile_kinds
+        picture["own_tower_engines"] = tower_engines
+
     def _extract_fortifications(self, picture, listed):
-        """Derive own gatehouses, walls, and verified attached towers from live building/road tables."""
+        """Derive own gatehouses/towers AND visible enemy gatehouses/towers from live tables."""
         cols = listed.get("columns") or ()
         if not all(name in cols for name in ("number", "owner", "type", "x", "y")):
             return
@@ -3446,12 +3691,35 @@ class Player:
             cols.index("y"),
         )
         i_uid = cols.index("uid") if "uid" in cols else None
+        i_hp = cols.index("health") if "health" in cols else None
+        i_st = cols.index("state") if "state" in cols else None
+        # OpenSHC visible stone/wood gatehouses (45, 46, 47, 48) and towers (74..78); never traps 67/68!
+        enemy_fort_types = frozenset((*fortress.facts.GATES, 47, 48, *fortress.facts.TOWERS))
+        enemy_slots = set(picture.get("enemies") or ())
+        enemy_forts = {slot: [] for slot in enemy_slots}
         gates = []
         raw_towers = []
         for row in listed.get("rows") or ():
-            if row[i_own] != self.slot:
+            if i_st is not None and row[i_st] == 3:
                 continue
+            hp = int(row[i_hp]) if i_hp is not None else 0
+            owner = row[i_own]
             btype = row[i_typ]
+            if owner in enemy_slots and btype in enemy_fort_types:
+                if i_hp is not None and hp < 0:
+                    continue
+                enemy_forts[owner].append(
+                    {
+                        "nr": int(row[i_nr]),
+                        "type": int(btype),
+                        "x": int(row[i_x]),
+                        "y": int(row[i_y]),
+                        "hp": hp,
+                    }
+                )
+                continue
+            if owner != self.slot:
+                continue
             entry = {
                 "id": row[i_nr],
                 "tile": (row[i_x], row[i_y]),
@@ -3464,6 +3732,12 @@ class Player:
             elif btype in fortress.GARRISONABLE_TOWERS:
                 entry["garrison_tile"] = fortress.walkable_roof_tile(entry["tile"], btype)
                 raw_towers.append(entry)
+        prev_forts = picture.get("enemy_fortifications")
+        if isinstance(prev_forts, dict):
+            picture["enemy_fortification_scores"] = {
+                slot: self._fortification_score(val) for slot, val in prev_forts.items()
+            }
+        picture["enemy_fortifications"] = enemy_forts
         gate_tiles = set()
         for gate in gates:
             gate_tiles.update(fortress.building_footprint(gate["tile"], gate["type"]))
@@ -5053,6 +5327,21 @@ class Player:
             return True
         if buildings.get(siege.facts.ENGINEERS_GUILD_TYPE, 0) >= 1:
             return True
+        units = picture.get("units") or {}
+        if int(units.get(siege.facts.ENGINEER, 0)) >= 2 and (
+            any(
+                int(buildings.get(bt, 0)) >= 1
+                for bt in (
+                    corpus.schema.BT_CATAPULT,
+                    corpus.schema.BT_TREBUCHET,
+                    corpus.schema.BT_BATTERINGRAM,
+                )
+            )
+            or any(
+                int(units.get(ut, 0)) >= 1 for ut in (siege.facts.BALLISTA, siege.facts.MANGONEL)
+            )
+        ):
+            return True
         fort_towers = picture.get("fortress_towers") or ()
         mountable = (siege.facts.TOWER_SQUARE_TYPE, siege.facts.TOWER_ROUND_TYPE)
         if (
@@ -5067,7 +5356,7 @@ class Player:
             return True
         enemy_forts = picture.get("enemy_fortifications") or {}
         if (
-            any(float(v) >= 6.0 for v in enemy_forts.values())
+            any(self._fortification_score(v) >= 6.0 for v in enemy_forts.values())
             and int(picture.get("gold", 0)) >= 500
             and int(picture.get("wood", 0)) >= 20
         ):
@@ -5075,36 +5364,69 @@ class Player:
         return False
 
     def _tower_has_mounted_engine(self, tower, seen, picture=None):
-        """True when `tower` already reports a mounted engine or has an own Ballista/Mangonel on its footprint."""
+        """True when `tower` already reports a mounted engine or has an own Ballista/Mangonel nearby."""
         if int(tower.get("engine_type", 0)) != 0:
             return True
-        fp = fortress.building_footprint(tuple(tower["tile"]), int(tower["type"]))
-        if seen and isinstance(seen.get("units"), dict):
-            u_tbl = seen["units"]
-            cols = u_tbl.get("columns") or ()
-            if all(k in cols for k in ("owner", "type", "x", "y")):
-                i_o, i_t, i_x, i_y = (
-                    cols.index("owner"),
-                    cols.index("type"),
-                    cols.index("x"),
-                    cols.index("y"),
-                )
-                for row in u_tbl.get("rows") or ():
-                    if (
-                        row[i_o] == self.slot
-                        and row[i_t] in (siege.facts.BALLISTA, siege.facts.MANGONEL)
-                        and (row[i_x], row[i_y]) in fp
-                    ):
-                        return True
+        tx, ty = int(tower["tile"][0]), int(tower["tile"][1])
+        ttype = int(tower.get("type", siege.facts.TOWER_SQUARE_TYPE))
+        size = fortress.facts.BUILDING_SIDE.get(ttype, 6)
+        fp = fortress.building_footprint((tx, ty), ttype)
+        center = (tx + size // 2, ty + size // 2)
+
+        def _occupies(ux, uy):
+            pt = (int(ux), int(uy))
+            return pt in fp or army.distance(pt, (tx, ty)) <= 4 or army.distance(pt, center) <= 4
+
+        engine_types = (siege.facts.BALLISTA, siege.facts.MANGONEL)
+        if seen and seen.get("units") is not None:
+            for unit in self._iter_unit_rows(seen["units"]):
+                if (
+                    unit["owner"] == self.slot
+                    and unit["type"] in engine_types
+                    and _occupies(unit["x"], unit["y"])
+                ):
+                    return True
         if picture:
+            for eng in picture.get("own_tower_engines") or ():
+                if eng.get("type") in engine_types and _occupies(eng["x"], eng["y"]):
+                    return True
             positions = picture.get("positions") or {}
             kinds = picture.get("kinds") or {}
             for nr, pos in positions.items():
-                if (
-                    kinds.get(nr) in (siege.facts.BALLISTA, siege.facts.MANGONEL)
-                    and tuple(pos) in fp
-                ):
+                if kinds.get(nr) in engine_types and _occupies(pos[0], pos[1]):
                     return True
+        return False
+
+    def _dispatch_construct_siege(self, eng_ids, tent_nr):
+        """Order own engineers to construct a siege tent (`art=15`, `zelt`)."""
+        if hasattr(self.hands, "construct_siege"):
+            return bool(self.hands.construct_siege(list(eng_ids), int(tent_nr)))
+        if hasattr(self.hands, "send"):
+            cmd = {
+                "player": self.slot,
+                "angriff": {"einheiten": [int(e) for e in eng_ids], "zelt": int(tent_nr)},
+            }
+            lines = self.hands.send([cmd])
+            text = self.hands.stamped(lines) if hasattr(self.hands, "stamped") else " ".join(lines)
+            if not hands.QUEUED.search(text):
+                raise hands.NoAnswer("ANGRIFF")
+            return True
+        return False
+
+    def _dispatch_man_siege(self, eng_ids, engine_nr):
+        """Order own engineers to man an unmanned siege engine (`art=16`, `besetzen`)."""
+        if hasattr(self.hands, "man_siege"):
+            return bool(self.hands.man_siege(list(eng_ids), int(engine_nr)))
+        if hasattr(self.hands, "send"):
+            cmd = {
+                "player": self.slot,
+                "angriff": {"einheiten": [int(e) for e in eng_ids], "besetzen": int(engine_nr)},
+            }
+            lines = self.hands.send([cmd])
+            text = self.hands.stamped(lines) if hasattr(self.hands, "stamped") else " ".join(lines)
+            if not hands.QUEUED.search(text):
+                raise hands.NoAnswer("ANGRIFF")
+            return True
         return False
 
     def _observed_tower_height(self, tower):
@@ -5294,16 +5616,69 @@ class Player:
             and (t.get("state") is None or int(t["state"]) == 2)
             and not self._tower_has_mounted_engine(t, seen, picture)
         ]
-        # Expire stale pending tower-engine orders past order_ticks
-        if self.order_ticks is not None:
-            for tid, asked_t in list(self._tower_engines_asked.items()):
-                if tick < asked_t or tick - asked_t > max(self.order_ticks, 400):
-                    del self._tower_engines_asked[tid]
+        # Expire pending tower-engine mount orders after >= 400 ticks while spawning
+        tower_cooldown = max(400, self.order_ticks or 400)
+        for tid, asked_t in list(self._tower_engines_asked.items()):
+            if tick < asked_t or tick - asked_t >= tower_cooldown:
+                del self._tower_engines_asked[tid]
         free_towers = [
             t for t in fort_towers if int(t.get("id", 0)) not in self._tower_engines_asked
         ]
+        # Inspect live siege tents, tower ballistas/mangonels, and engineers from `seen`
+        tent_types = (
+            corpus.schema.BT_CATAPULT,
+            corpus.schema.BT_TREBUCHET,
+            corpus.schema.BT_BATTERINGRAM,
+        )
+        tower_engine_types = (siege.facts.BALLISTA, siege.facts.MANGONEL)
+        live_engineers = []
+        live_tower_engines = []
+        live_tents = []
+        if seen:
+            if seen.get("units") is not None:
+                for unit in self._iter_unit_rows(seen["units"]):
+                    if unit["owner"] != self.slot:
+                        continue
+                    if unit["type"] == siege.facts.ENGINEER:
+                        live_engineers.append(unit)
+                    elif unit["type"] in tower_engine_types:
+                        live_tower_engines.append(unit)
+            if seen.get("buildings") is not None:
+                for bldg in self._iter_building_rows(seen["buildings"]):
+                    if bldg["owner"] == self.slot and bldg["type"] in tent_types:
+                        live_tents.append(bldg)
+
+        busy_eng_states = (5, 109, 110)
+        busy_engineers = sum(
+            1
+            for e in live_engineers
+            if e["state"] in busy_eng_states or e["target_kind"] in (15, 16)
+        )
+        unbuilt_tents = (
+            len(live_tents)
+            if (seen and seen.get("buildings") is not None)
+            else (
+                int(buildings.get(corpus.schema.BT_CATAPULT, 0))
+                + int(buildings.get(corpus.schema.BT_TREBUCHET, 0))
+                + int(buildings.get(corpus.schema.BT_BATTERINGRAM, 0))
+            )
+        )
+        unmanned_ballistas = 0
+        for eng_u in live_tower_engines:
+            if eng_u["state"] is not None and eng_u["state"] not in (0, 6, 7):
+                continue
+            nearby_cnt = sum(
+                1
+                for e in live_engineers
+                if army.distance((e["x"], e["y"]), (eng_u["x"], eng_u["y"])) <= 2
+            )
+            if nearby_cnt < int(siege.ENGINEER_CREW.get(eng_u["type"], 2)):
+                unmanned_ballistas += 1
+
         target_field_engines = 3 if siege_aff >= 1.0 else 2
-        target_engineers = min(6, max(4, 2 * len(free_towers) + 2 * min(2, target_field_engines)))
+        needed_now = 2 + 2 * (unbuilt_tents + unmanned_ballistas)
+        planned_crew = 2 * len(free_towers) + 2 * min(2, target_field_engines)
+        target_engineers = min(8, max(4, busy_engineers + max(needed_now, planned_crew)))
 
         free_peasants = max(0, int(picture.get("idle_peasants", 0)) - getattr(self, "mustered", 0))
         if (
@@ -5468,7 +5843,10 @@ class Player:
         want_field = (
             siege_aff >= 0.45
             or primary_role == "siege_breach"
-            or any(float(v) >= 6.0 for v in (picture.get("enemy_fortifications") or {}).values())
+            or any(
+                self._fortification_score(v) >= 6.0
+                for v in (picture.get("enemy_fortifications") or {}).values()
+            )
         )
         # Prune finished/expired in-flight field siege tent placements (~320-600 ticks to finish)
         tent_ttl = max(600, self.order_ticks or 600)
@@ -5563,6 +5941,201 @@ class Player:
                         actions.append("catapult_tent")
                     else:
                         self._siege_bad.add(place)
+
+        if self.stopped or not seen:
+            return actions
+
+        # --- Step E: Assign Idle Engineers to Build Siege Tents (`art=15`) & Man Tower Engines (`art=16`) ---
+        eng_by_id = {e["nr"]: e for e in live_engineers}
+        tents_by_id = {t["nr"]: t for t in live_tents}
+        engines_by_id = {u["nr"]: u for u in live_tower_engines}
+
+        # Prune stale engineer & ballista-manning assignments (dead engineer, finished tent, TTL)
+        for eid, (kind, target_id, assigned_tick) in list(self._engineer_assigned.items()):
+            if eid not in eng_by_id or tick < assigned_tick:
+                del self._engineer_assigned[eid]
+                continue
+            if kind == "tent":
+                if target_id not in tents_by_id or tick - assigned_tick >= 350:
+                    del self._engineer_assigned[eid]
+            elif kind == "engine":
+                if target_id not in engines_by_id or tick - assigned_tick >= 600:
+                    del self._engineer_assigned[eid]
+        for engine_id, (crew_ids, assigned_tick) in list(self._engine_manned_assigned.items()):
+            if (
+                engine_id not in engines_by_id
+                or tick < assigned_tick
+                or tick - assigned_tick >= 600
+                or not any(cid in eng_by_id for cid in crew_ids)
+            ):
+                del self._engine_manned_assigned[engine_id]
+
+        # Engineers standing on already-crewed tower engines (<=2 tiles) stay put
+        crewed_engine_engineers = set()
+        for eng_u in live_tower_engines:
+            crew_req = int(siege.ENGINEER_CREW.get(eng_u["type"], 2))
+            nearby = [
+                e["nr"]
+                for e in live_engineers
+                if army.distance((e["x"], e["y"]), (eng_u["x"], eng_u["y"])) <= 2
+            ]
+            if len(nearby) >= crew_req:
+                crewed_engine_engineers.update(nearby[:crew_req])
+
+        idle_engineers = [
+            e
+            for e in live_engineers
+            if e["nr"] not in self._engineer_assigned
+            and e["nr"] not in crewed_engine_engineers
+            and e["state"] not in busy_eng_states
+            and e["target_kind"] not in (15, 16)
+        ]
+
+        # Priority E1: Build Catapult / Trebuchet / Battering Ram Siege Tents (`BT=80, 81, 82`)
+        tent_labels = {
+            corpus.schema.BT_CATAPULT: "Katapult-Belagerungszelt",
+            corpus.schema.BT_TREBUCHET: "Tribock-Belagerungszelt",
+            corpus.schema.BT_BATTERINGRAM: "Rammbock-Belagerungszelt",
+        }
+        for tent in sorted(live_tents, key=lambda b: b["nr"]):
+            tent_nr = tent["nr"]
+            crew_req = int(corpus.schema.SIEGE_ENGINEER_CREW.get(tent["type"], 2))
+            already = {
+                eid
+                for eid, (kind, tid, _t) in self._engineer_assigned.items()
+                if kind == "tent" and tid == tent_nr
+            } | {
+                e["nr"]
+                for e in live_engineers
+                if e["target_kind"] == 15 and e["target_building"] == tent_nr
+            }
+            need = crew_req - len(already)
+            if need <= 0 or len(idle_engineers) < need:
+                continue
+            idle_engineers.sort(
+                key=lambda e, pt=(tent["x"], tent["y"]): (
+                    army.distance((e["x"], e["y"]), pt),
+                    e["nr"],
+                )
+            )
+            chosen = idle_engineers[:need]
+            eng_ids = [e["nr"] for e in chosen]
+            try:
+                taken = self._dispatch_construct_siege(eng_ids, tent_nr)
+            except hands.NotStamped:
+                self.halt(tick, "Der Befehl für Ingenieure am Belagerungszelt")
+                self.note(
+                    "order",
+                    tick,
+                    verb="move",
+                    purpose="siege",
+                    units=list(eng_ids),
+                    building=int(tent_nr),
+                    answer="not_stamped",
+                )
+                return actions
+            except hands.NoAnswer:
+                taken = False
+            else:
+                self.note(
+                    "order",
+                    tick,
+                    verb="move",
+                    purpose="siege",
+                    units=list(eng_ids),
+                    building=int(tent_nr),
+                    answer="queued" if taken else "refused",
+                )
+            if taken:
+                for eid in eng_ids:
+                    self._engineer_assigned[eid] = ("tent", tent_nr, tick)
+                chosen_set = set(eng_ids)
+                idle_engineers = [e for e in idle_engineers if e["nr"] not in chosen_set]
+                label = tent_labels.get(tent["type"], "Belagerungszelt")
+                self.say(
+                    "Takt %d: schickt %d Ingenieure zum %s %d bei (%d,%d)."
+                    % (tick, len(eng_ids), label, tent_nr, tent["x"], tent["y"])
+                )
+                actions.append("construct_siege")
+
+        # Priority E2: Man Tower Ballistas (`UT=61`) & Tower Mangonels (`UT=41`)
+        for eng_u in sorted(live_tower_engines, key=lambda u: u["nr"]):
+            engine_nr = eng_u["nr"]
+            if eng_u["state"] is not None and eng_u["state"] not in (0, 6, 7):
+                continue
+            crew_req = int(siege.ENGINEER_CREW.get(eng_u["type"], 2))
+            nearby = [
+                e["nr"]
+                for e in live_engineers
+                if army.distance((e["x"], e["y"]), (eng_u["x"], eng_u["y"])) <= 2
+            ]
+            if len(nearby) >= crew_req:
+                continue
+            tracked_entry = self._engine_manned_assigned.get(engine_nr)
+            already = (
+                (set(tracked_entry[0]) if tracked_entry is not None else set())
+                | {
+                    eid
+                    for eid, (kind, tid, _t) in self._engineer_assigned.items()
+                    if kind == "engine" and tid == engine_nr
+                }
+                | {
+                    e["nr"]
+                    for e in live_engineers
+                    if e["target_kind"] == 16 and e["target_unit"] == engine_nr
+                }
+            )
+            already &= set(eng_by_id)
+            need = crew_req - len(already)
+            if need <= 0 or len(idle_engineers) < need:
+                continue
+            idle_engineers.sort(
+                key=lambda e, pt=(eng_u["x"], eng_u["y"]): (
+                    army.distance((e["x"], e["y"]), pt),
+                    e["nr"],
+                )
+            )
+            chosen = idle_engineers[:need]
+            eng_ids = [e["nr"] for e in chosen]
+            try:
+                taken = self._dispatch_man_siege(eng_ids, engine_nr)
+            except hands.NotStamped:
+                self.halt(tick, "Der Befehl zum Besetzen einer Turmballiste")
+                self.note(
+                    "order",
+                    tick,
+                    verb="move",
+                    purpose="siege",
+                    units=list(eng_ids),
+                    target=int(engine_nr),
+                    answer="not_stamped",
+                )
+                return actions
+            except hands.NoAnswer:
+                taken = False
+            else:
+                self.note(
+                    "order",
+                    tick,
+                    verb="move",
+                    purpose="siege",
+                    units=list(eng_ids),
+                    target=int(engine_nr),
+                    answer="queued" if taken else "refused",
+                )
+            if taken:
+                for eid in eng_ids:
+                    self._engineer_assigned[eid] = ("engine", engine_nr, tick)
+                self._engine_manned_assigned[engine_nr] = (sorted(already | set(eng_ids)), tick)
+                chosen_set = set(eng_ids)
+                idle_engineers = [e for e in idle_engineers if e["nr"] not in chosen_set]
+                label = "Turmballiste" if eng_u["type"] == siege.facts.BALLISTA else "Turmmange"
+                self.say(
+                    "Takt %d: schickt %d Ingenieure zur %s %d bei (%d,%d)."
+                    % (tick, len(eng_ids), label, engine_nr, eng_u["x"], eng_u["y"])
+                )
+                actions.append("man_siege")
+
         return actions
 
     @staticmethod

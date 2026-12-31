@@ -141,6 +141,11 @@ SNAP_FIELDS = (
     "tribe",
     "hp",
 )
+SNAP_EXTRA_FIELDS = ("strikes_at", "who")
+SNAP_EXTENDED_FIELDS = SNAP_FIELDS + SNAP_EXTRA_FIELDS
+# Minimum unit count in Press before automatically switching from per-unit PEEK to batched SNAP
+# (live v6 1v3 profiling: 100 units sent 400-500 PEEKs -> 3.21s stall; SNAP cuts to 1 command/seat).
+SNAP_THRESHOLD = 12
 SNAP_LINE = re.compile(r"\bSNAP(?:\s+(.*))?$")
 START_GOLD_LINE = re.compile(
     r"STARTGOLD mode=(\d+) balance=(\d+): human (\d+)->(\d+), computer (\d+)->(\d+)"
@@ -430,9 +435,16 @@ def read_back(lines):
     }
 
 
-def parse_unit_snap(lines):
-    """Parse batched `SNAP id,owner,type,dying,state,x,y,gx,gy,walks,sent_at,tribe,hp;...` bridge
-    output into `{unit_id: {field: int}}`. Foreign units arrive fairness-masked (`gx=gy=sent_at=tribe=-1`)."""
+def parse_unit_snap(lines, *, extended=False):
+    """Parse batched `SNAP id,owner,type,dying,state,x,y,gx,gy,walks,sent_at,tribe,hp[,strikes_at[,who]];...`
+    bridge output into `{unit_id: {field: int}}`.
+
+    Backwards-compatible with both legacy 13-field and extended 14/15-field `SNAP` lines.
+    By default (`extended=False`) returns the canonical 13 `SNAP_FIELDS` keys; pass
+    `extended=True` to also include trailing `strikes_at` / `who` fields whenever emitted.
+    Foreign units arrive fairness-masked (`gx=gy=sent_at=tribe=strikes_at=who=-1`)."""
+    base_len = len(SNAP_FIELDS)
+    max_len = len(SNAP_EXTENDED_FIELDS)
     found = {}
     for line in lines:
         m = SNAP_LINE.search(line)
@@ -446,10 +458,11 @@ def parse_unit_snap(lines):
             if not item:
                 continue
             parts = item.split(",")
-            if len(parts) != len(SNAP_FIELDS):
+            if len(parts) < base_len:
                 continue
-            values = [int(part) for part in parts]
-            row = dict(zip(SNAP_FIELDS, values, strict=True))
+            values = [int(part) for part in parts[:max_len]]
+            fields = SNAP_EXTENDED_FIELDS[: len(values)] if extended else SNAP_FIELDS
+            row = dict(zip(fields, values[: len(fields)], strict=True))
             found[row["id"]] = row
     return found
 
@@ -1013,14 +1026,39 @@ class Hands:
             raise NoAnswer("STARTGOLD")
         return parsed
 
-    def unit_snap(self, units):
+    def construct_siege(self, units, building_id):
+        """Order engineers to construct an own siege tent (`UIT_CONSTRUCT_SIEGE_EQUIPMENT = 15`)
+        via `cmd.angriff` with `zelt` (OpenSHC `placeSiegeTentAtAttackAngle.cpp:46-48`).
+        Returns True when queued by the bridge (`eingereiht`/`angenommen` and not `abgelehnt`)."""
+        unit_ids = [int(nr) for nr in units]
+        if not unit_ids:
+            return False
+        order = {"player": self.slot, "angriff": {"einheiten": unit_ids, "zelt": int(building_id)}}
+        text = self.stamped(self.ask(order, "ANGRIFF"))
+        return ("eingereiht" in text or "angenommen" in text) and "abgelehnt" not in text
+
+    def man_siege(self, units, engine_unit_id):
+        """Order engineers to man an own siege engine (`UIT_MAN_SIEGE_EQUIPMENT = 16`)
+        via `cmd.angriff` with `besetzen` (OpenSHC `UpdateBallista.cpp:197`, `UpdateCatapult.cpp:214`).
+        Returns True when queued by the bridge (`eingereiht`/`angenommen` and not `abgelehnt`)."""
+        unit_ids = [int(nr) for nr in units]
+        if not unit_ids:
+            return False
+        order = {
+            "player": self.slot,
+            "angriff": {"einheiten": unit_ids, "besetzen": int(engine_unit_id)},
+        }
+        text = self.stamped(self.ask(order, "ANGRIFF"))
+        return ("eingereiht" in text or "angenommen" in text) and "abgelehnt" not in text
+
+    def unit_snap(self, units, *, extended=False):
         """Fetch compact batched state for `units` in ONE bridge round-trip (`cmd.snap`),
         fairness-filtered by the bridge (never exposing foreign destinations or hidden assassins)."""
         unit_ids = [int(nr) for nr in units]
         if not unit_ids:
             return {}
         lines = self.ask({"player": self.slot, "snap": unit_ids}, "SNAP")
-        return parse_unit_snap(lines)
+        return parse_unit_snap(lines, extended=extended)
 
     def buy(self, ware, lots=1):
         """Buy lots (of five pieces each) of a ware at her market, one command each in one go, like so many clicks. How
@@ -1393,6 +1431,15 @@ class _DispatchGuard:
             self._press._drained.notify_all()
 
 
+class _SnapRead:
+    """Per-seat parsed `SNAP` unit rows keyed by `place -> {unit_id: row}`."""
+
+    __slots__ = ("by_place",)
+
+    def __init__(self, by_place):
+        self.by_place = by_place
+
+
 class Press:
     """Her quick hand: it keeps her men going while her brain thinks, and raises whoever comes to her fire meanwhile (raise_men).
 
@@ -1406,8 +1453,17 @@ class Press:
     every few ticks; it decides nothing else. It runs beside the brain in a thread of its own (work); `send` must let one
     question through at a time."""
 
-    def __init__(self, send):
+    def __init__(self, send, *, use_snap=None):
         self.send = send
+        self.use_snap = (
+            use_snap  # None: auto when len(men) >= SNAP_THRESHOLD; True: always; False: PEEK only
+        )
+        self._snap_supported = (
+            None  # None: unknown, True: verified, False: legacy bridge without SNAP
+        )
+        self._snap_has_strikes = (
+            None  # None: unknown, True: >=14-field SNAP, False: legacy 13-field SNAP
+        )
         self.out = {}  # place -> {number of a man: Goal}; her brain puts a whole new table there at every look
         self.held = {}  # number -> (place, Goal): who was held up at the last look
         self.heard = {}  # number -> the tick at which he last heard his order again
@@ -1686,6 +1742,103 @@ class Press:
         if told:
             self._held_up(tick, *told)
 
+    def _should_use_snap(self, unit_count, *, need_strikes=False):
+        if unit_count <= 0 or self.use_snap is False or self._snap_supported is False:
+            return False
+        if need_strikes and self._snap_has_strikes is False:
+            return False
+        if self.use_snap is True:
+            return True
+        return unit_count >= SNAP_THRESHOLD
+
+    @staticmethod
+    def _group_by_place(men):
+        """Group `{unit_id: (place, ...)}` into sorted `[(place, [sorted_unit_ids])]` (never mixing seats)."""
+        by_place = {}
+        for nr, info in men.items():
+            by_place.setdefault(info[0], []).append(nr)
+        return [(place, sorted(ids)) for place, ids in sorted(by_place.items())]
+
+    @staticmethod
+    def _snap_commands(grouped):
+        return [{"player": place, "snap": ids} for place, ids in grouped]
+
+    @staticmethod
+    def _again_peek_cmds(men):
+        peek_go = []
+        for nr, (_place, goal) in men.items():
+            at = UNITS + nr * UNIT_SIZE
+            peek_go.append({"peek": at + WHO, "worte": 3})
+            peek_go += [{"peek": at + field, "worte": 1} for field in (DYING, STATE, STRIKES_AT)]
+            if goal.to is not None:
+                peek_go.append({"peek": at + PLACE, "worte": 1})
+        return peek_go
+
+    @staticmethod
+    def _tile_peek_cmds(men):
+        go = []
+        for nr in men:
+            at = UNITS + nr * UNIT_SIZE
+            go += [{"peek": at + WHO, "worte": 3}, {"peek": at + TILE, "worte": 2}]
+            go += [{"peek": at + field, "worte": 1} for field in (DYING, STATE, WALKS)]
+        return go
+
+    def _parse_snap_response(self, lines, grouped, *, need_strikes=False):
+        snap_lines = [line for line in lines if SNAP_LINE.search(line)]
+        if len(snap_lines) == len(grouped):
+            snap_by_place = {
+                place: parse_unit_snap([line], extended=True)
+                for (place, _ids), line in zip(grouped, snap_lines, strict=True)
+            }
+            if need_strikes:
+                own_rows = [
+                    row
+                    for place, rows in snap_by_place.items()
+                    for row in rows.values()
+                    if row["owner"] == place
+                ]
+                if own_rows and any("strikes_at" not in row for row in own_rows):
+                    self._snap_supported = True
+                    self._snap_has_strikes = False
+                    return "fallback_peek", None
+                if own_rows:
+                    self._snap_has_strikes = True
+            self._snap_supported = True
+            return "ok", snap_by_place
+        if len(snap_lines) == 0 and self._snap_supported is None:
+            return "fallback_peek", None
+        raise NoAnswer("SNAP")
+
+    def _read_unit_tiles(self, men, epoch):
+        """Fetch `(WHO, OWNER, KIND, DYING, STATE, WALKS, x, y, gx, gy)` for `men` via batched
+        per-seat `SNAP` (when active) or legacy `PEEK`. Returns `_SnapRead`, `PEEK` dict, or None if cancelled."""
+        if self._should_use_snap(len(men)):
+            grouped = self._group_by_place(men)
+            raw_lines = self._send_guarded(self._snap_commands(grouped), epoch)
+            if raw_lines is None:
+                return None
+            status, snap_by_place = self._parse_snap_response(raw_lines, grouped)
+            if status == "ok":
+                return _SnapRead(snap_by_place)
+            peek_go = self._tile_peek_cmds(men)
+            peek_lines = self._send_guarded(peek_go, epoch)
+            if peek_lines is None:
+                return None
+            read = read_back(peek_lines)
+            if any(one["peek"] not in read for one in peek_go):
+                raise NoAnswer("PEEK")
+            if self._snap_supported is None:
+                self._snap_supported = False
+            return read
+        go = self._tile_peek_cmds(men)
+        raw_lines = self._send_guarded(go, epoch)
+        if raw_lines is None:
+            return None
+        read = read_back(raw_lines)
+        if any(one["peek"] not in read for one in go):
+            raise NoAnswer("PEEK")
+        return read
+
     def _again(self, tick):
         """(who is out, the ticks since the last look, what the game shows of them) after that one question; None when nobody is out."""
         rewound = self.looked is not None and tick < self.looked
@@ -1715,12 +1868,12 @@ class Press:
                 if goal.own_lord:
                     order[OWN_LORD] = True
                 go.append({"player": place, "angriff": order})
-        for nr, (_place, goal) in men.items():
-            at = UNITS + nr * UNIT_SIZE
-            go.append({"peek": at + WHO, "worte": 3})
-            go += [{"peek": at + field, "worte": 1} for field in (DYING, STATE, STRIKES_AT)]
-            if goal.to is not None:
-                go.append({"peek": at + PLACE, "worte": 1})
+        use_snap = self._should_use_snap(len(men), need_strikes=True)
+        grouped = self._group_by_place(men) if use_snap else ()
+        if use_snap:
+            go += self._snap_commands(grouped)
+        else:
+            go += self._again_peek_cmds(men)
         if not go:
             return None
         lines = self._send_guarded(go, epoch)
@@ -1735,22 +1888,53 @@ class Press:
                 count = self.again.setdefault(place, {})
                 for nr in units:
                     self.heard[nr], count[nr] = tick, count.get(nr, 0) + 1
-        return men, since, read_back(lines)
+        if not use_snap:
+            return men, since, read_back(lines)
+        status, snap_by_place = self._parse_snap_response(lines, grouped, need_strikes=True)
+        if status == "ok":
+            return men, since, _SnapRead(snap_by_place)
+        # Fallback to PEEK without re-sending already-queued `angriff` orders
+        peek_go = self._again_peek_cmds(men)
+        peek_lines = self._send_guarded(peek_go, epoch)
+        if peek_lines is None:
+            return None
+        with self._state:
+            if self.epoch != epoch:
+                return None
+        read = read_back(peek_lines)
+        if self._snap_supported is None and all(one["peek"] in read for one in peek_go):
+            self._snap_supported = False
+        return men, since, read
 
     def _held_up(self, tick, men, since, read):
         """Who of these is held up now, and who strikes the one he was sent at."""
         before, self.at_work, held_now = self.at_work, {}, {}
+        is_snap = isinstance(read, _SnapRead)
         for nr, (place, goal) in men.items():
-            at = UNITS + nr * UNIT_SIZE
-            fields = (WHO, DYING, STATE, STRIKES_AT) + ((PLACE,) if goal.to is not None else ())
-            if any(at + field not in read for field in fields):
-                raise NoAnswer("PEEK")
-            hers = short(read, at + WHO) and short(read, at + WHO, OWNER - WHO) == place
-            if not hers or short(read, at + DYING):
-                continue
-            state, foe = short(read, at + STATE), short(read, at + STRIKES_AT)
+            if is_snap:
+                row = read.by_place.get(place, {}).get(nr)
+                if row is None:
+                    continue
+                hers = row.get("who", 1) > 0 and row["owner"] == place
+                if not hers or row["dying"]:
+                    continue
+                state, foe = row["state"], row["strikes_at"]
+                here = (row["x"], row["y"]) if goal.to is not None else None
+            else:
+                at = UNITS + nr * UNIT_SIZE
+                fields = (WHO, DYING, STATE, STRIKES_AT) + ((PLACE,) if goal.to is not None else ())
+                if any(at + field not in read for field in fields):
+                    raise NoAnswer("PEEK")
+                hers = short(read, at + WHO) and short(read, at + WHO, OWNER - WHO) == place
+                if not hers or short(read, at + DYING):
+                    continue
+                state, foe = short(read, at + STATE), short(read, at + STRIKES_AT)
+                here = (
+                    [short(read, at + PLACE, byte) // EIGHTHS for byte in (0, 2)]
+                    if goal.to is not None
+                    else None
+                )
             if goal.to is not None and nr not in self.heard:
-                here = [short(read, at + PLACE, byte) // EIGHTHS for byte in (0, 2)]
                 if state != RALLIES or distance(here, goal.to) <= AT_HIM:
                     held_now[nr] = place, goal
                 continue
@@ -1791,34 +1975,40 @@ class Press:
         self.kinds = {nr: kind for nr, kind in self.kinds.items() if nr in men}
         if not men:
             return
-        go = []
-        for nr in men:
-            at = UNITS + nr * UNIT_SIZE
-            go += [{"peek": at + WHO, "worte": 3}, {"peek": at + TILE, "worte": 2}]
-            go += [{"peek": at + field, "worte": 1} for field in (DYING, STATE, WALKS)]
-        raw_lines = self._send_guarded(go, epoch)
-        if raw_lines is None:
+        read = self._read_unit_tiles(men, epoch)
+        if read is None:
             return
-        read, back = read_back(raw_lines), {}
-        if any(one["peek"] not in read for one in go):
-            raise NoAnswer("PEEK")
+        is_snap = isinstance(read, _SnapRead)
+        back = {}
         for nr, (place, tile) in men.items():
-            at = UNITS + nr * UNIT_SIZE
-            hers = short(read, at + WHO) and short(read, at + WHO, OWNER - WHO) == place
-            if not hers or short(read, at + DYING) or short(read, at + WALKS):
-                continue
-            kind = short(read, at + WHO, KIND - WHO)
+            if is_snap:
+                row = read.by_place.get(place, {}).get(nr)
+                if row is None:
+                    continue
+                hers = row.get("who", 1) > 0 and row["owner"] == place
+                if not hers or row["dying"] or row["walks"]:
+                    continue
+                kind = row["type"]
+                here, goes = (row["x"], row["y"]), (row["gx"], row["gy"])
+                state = row["state"]
+            else:
+                at = UNITS + nr * UNIT_SIZE
+                hers = short(read, at + WHO) and short(read, at + WHO, OWNER - WHO) == place
+                if not hers or short(read, at + DYING) or short(read, at + WALKS):
+                    continue
+                kind = short(read, at + WHO, KIND - WHO)
+                x, y, *gxy = (short(read, at + TILE, byte) for byte in (0, 2, 4, 6))
+                here, goes = (x, y), tuple(gxy)
+                state = short(read, at + STATE)
             if self.kinds.setdefault(nr, kind) != kind:
                 continue  # that one has fallen, and his number has gone to another one of hers
-            x, y, *goes = (short(read, at + TILE, byte) for byte in (0, 2, 4, 6))
-            here = x, y
-            if here == tile or short(read, at + STATE) not in FREE:
+            if here == tile or state not in FREE:
                 continue
             stood, looks = before.get(nr, (None, 0))
             looks = looks + 1 if stood == here else 1
             self.astray[nr] = here, looks
             # at the first of these looks, the second, the fourth, the eighth
-            if looks & (looks - 1) == 0 and (looks > 1 or tuple(goes) != tile):
+            if looks & (looks - 1) == 0 and (looks > 1 or goes != tile):
                 back.setdefault((place, tile), []).append(nr)
         with self.sending:  # nobody whom her brain is just giving another order
             with self._state:
@@ -1966,7 +2156,7 @@ class Press:
         Whoever is at blows on his way out is taken out of it, as often as somebody holds him up (Hands.broken_off): called back from
         right before a lord on 29.12.2026, 14 men came to blows only then, heard nothing more, and stood there until most of them had
         fallen (belege/2026-12-29_partie-zickzack, am_lord_zurueckgerufen.txt)."""
-        self.wove, go, fights = tick, [], set()
+        self.wove, fights = tick, set()
         with self.sending:
             with self._state:
                 epoch = self.epoch
@@ -1982,25 +2172,34 @@ class Press:
             for nr, one in self.turned.items()
             if nr in men and men[nr][1] == one[0] and nr not in anew
         }
-        for nr in men:
-            at = UNITS + nr * UNIT_SIZE
-            go += [{"peek": at + WHO, "worte": 3}, {"peek": at + TILE, "worte": 2}]
-            go += [{"peek": at + field, "worte": 1} for field in (DYING, STATE, WALKS)]
-        if not go:
+        if not men:
             return
-        raw_lines = self._send_guarded(go, epoch)
-        if raw_lines is None:
+        read = self._read_unit_tiles(men, epoch)
+        if read is None:
             return
-        read, next_ones = read_back(raw_lines), {}
-        if any(one["peek"] not in read for one in go):
-            raise NoAnswer("PEEK")
+        is_snap = isinstance(read, _SnapRead)
+        next_ones = {}
         for nr, (place, tiles) in men.items():
-            at = UNITS + nr * UNIT_SIZE
-            hers = short(read, at + WHO) and short(read, at + WHO, OWNER - WHO) == place
-            held = short(read, at + STATE) == FIGHTS
-            if not hers or short(read, at + DYING) or not (held or short(read, at + STATE) in FREE):
+            if is_snap:
+                row = read.by_place.get(place, {}).get(nr)
+                if row is None:
+                    continue
+                hers = row.get("who", 1) > 0 and row["owner"] == place
+                dying = row["dying"]
+                state = row["state"]
+                walks = row["walks"]
+                here, goes = (row["x"], row["y"]), (row["gx"], row["gy"])
+            else:
+                at = UNITS + nr * UNIT_SIZE
+                hers = short(read, at + WHO) and short(read, at + WHO, OWNER - WHO) == place
+                dying = short(read, at + DYING)
+                state = short(read, at + STATE)
+                walks = short(read, at + WALKS)
+                x, y, *gxy = (short(read, at + TILE, byte) for byte in (0, 2, 4, 6))
+                here, goes = (x, y), tuple(gxy)
+            held = state == FIGHTS
+            if not hers or dying or not (held or state in FREE):
                 continue
-            x, y, *goes = (short(read, at + TILE, byte) for byte in (0, 2, 4, 6))
             told = self.turned.get(nr, (tiles, None))[1]
             if held:
                 fights.add(nr)
@@ -2008,10 +2207,10 @@ class Press:
             if told is None:
                 # He may be on his way for long: her brain has sent him straight on, and that order leads him past his turns. Until
                 # 29.12.2026 he was waited for at the turn told last, and turned no more (ucp3_2324.log, tick 2353)
-                told = min(range(len(tiles)), key=lambda n: (distance((x, y), tiles[n]), -n))
-                told += distance((x, y), tiles[told]) <= 1
-            elif told and distance((x, y), tiles[told - 1]) > 1:
-                if short(read, at + WALKS) or tuple(goes) == tiles[told - 1]:
+                told = min(range(len(tiles)), key=lambda n: (distance(here, tiles[n]), -n))
+                told += distance(here, tiles[told]) <= 1
+            elif told and distance(here, tiles[told - 1]) > 1:
+                if walks or goes == tiles[told - 1]:
                     continue  # he is on his way to it
                 told -= 1
             if told < len(tiles):

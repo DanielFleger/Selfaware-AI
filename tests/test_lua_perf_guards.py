@@ -1636,3 +1636,263 @@ def test_logik_b4_atomic_swap_preserves_valid_destination_on_failed_rename(tmp_p
     assert dst.read_text(encoding="utf-8").startswith("tick 93\n")
     assert not (folder / "abzug" / "lagebild.txt.tmp").exists()
     assert not (folder / "abzug" / "lagebild.txt.bak").exists()
+
+
+# ---------------------------------------------------------------------------
+# 5. Wave 5: Engineer siege tent (a.zelt, art=15), siege engine manning
+#    (a.besetzen, art=16), and extended own-only SNAP fields (strikes_at, who)
+# ---------------------------------------------------------------------------
+
+
+def test_logik_angriff_zelt_construct_siege_validates_own_building_and_dispatches_art15(
+    tmp_path, monkeypatch
+):
+    """Wave 5: `a.zelt` validates own active building in 1..MAX_BUILDING_ID, queues command 16 +
+    command 36 (`GCT_DISBAND_AND_ATTACK_UNITS`) with `(gruppe, 15, building_id, building_uid, 0)`,
+    and rejects foreign/inactive/destroyed/out-of-bounds buildings while restoring selection."""
+    param_base = 0x0191D768 + 0x7A850
+    mem: dict[int, int] = {
+        TICK: 400,
+        PAUSE: 0,
+        SLOT_ICH: 2,
+        UNITS_STATE: 200,
+        UNITS_STATE + 0x20: 1,  # human selection active -> must be restored!
+        AUSWAHL_BITS: 0x00000004,  # unit 2 selected by human
+    }
+    # Engineers 10 & 11 owned by seat 2, alive
+    for nr in (10, 11):
+        u = UNITS + nr * UNIT_SIZE
+        mem[u + 0x8C] = 2
+        mem[u + 0x96] = 2
+        mem[u + 672] = 0
+
+    # Building 50: own active siege tent (BLS_INITIAL=1, owner=2, uid=7777)
+    b50 = GEBAEUDE + 50 * BUILDING_SIZE
+    mem[b50 + 0xE4] = 1
+    mem[b50 + 0xEA] = 2
+    mem[b50 + 0xEC] = 7777
+    # Building 51: foreign active building (owner=3)
+    b51 = GEBAEUDE + 51 * BUILDING_SIZE
+    mem[b51 + 0xE4] = 2
+    mem[b51 + 0xEA] = 3
+    mem[b51 + 0xEC] = 7778
+    # Building 52: inactive slot (state=0, owner=2)
+    b52 = GEBAEUDE + 52 * BUILDING_SIZE
+    mem[b52 + 0xE4] = 0
+    mem[b52 + 0xEA] = 2
+    # Building 53: destroyed/removing building (BLS_REMOVE=3, owner=2)
+    b53 = GEBAEUDE + 53 * BUILDING_SIZE
+    mem[b53 + 0xE4] = 3
+    mem[b53 + 0xEA] = 2
+
+    queued: list[tuple[int, list[int]]] = []
+
+    def expose(addr, argc, cc):
+        if addr == 0x00489100:
+
+            def queue_cmd(this, nr):
+                params = [mem.get(param_base + i * 4, 0) for i in range(5)]
+                queued.append((nr, params))
+                return 0
+
+            return queue_cmd
+        return lambda *a: 0
+
+    lua, mod, counts, _ = load_logik_strict(tmp_path, monkeypatch, mem, expose_fn=expose)
+
+    # 1. Queue two zelt orders for same units -> angriffArt("zelt") coalesces older one
+    mod.handleCommand(lua.eval("{ player = 2, angriff = { einheiten = {10, 11}, zelt = 51 } }"))
+    mod.handleCommand(lua.eval("{ player = 2, angriff = { einheiten = {10, 11}, zelt = 50 } }"))
+    assert any("1 aeltere Befehle fuer dieselben Einheiten ersetzt" in m for _, m in counts["logs"])
+
+    # Execute queued valid order -> command 16 (select tribe 1249) + command 36 (art=15, 50, 7777, 0)
+    mod.everyTick()
+    assert queued == [
+        (16, [1249, 0, 0, 0, 0]),
+        (36, [1249, 15, 50, 7777, 0]),
+    ]
+    assert mem[AUSWAHL_BITS] == 0x00000004, "human selection must be restored after dispatch"
+
+    # Simulate game applying command 16 (tribe assignment -> +728 = 1249) so angriffWarten clears
+    for nr in (10, 11):
+        mem[UNITS + nr * UNIT_SIZE + 728] = 1249
+
+    # 2. Invalid targets: foreign, inactive, destroyed, and out-of-bounds/non-integer
+    for bad_id in (51, 52, 53, 0, -5, 2000, 1.5):
+        queued.clear()
+        counts["logs"].clear()
+        mem[TICK] += 1
+        mod.handleCommand(
+            lua.eval(f"{{ player = 2, angriff = {{ einheiten = {{10, 11}}, zelt = {bad_id} }} }}")
+        )
+        mod.everyTick()
+        assert queued == [], f"invalid zelt={bad_id} must NOT queue any game command"
+        assert any("ANGRIFF abgelehnt: Zelt-Gebaeude" in m for _, m in counts["logs"]), (
+            f"expected refusal log for zelt={bad_id}, got {counts['logs']}"
+        )
+        assert mem[AUSWAHL_BITS] == 0x00000004, (
+            f"human selection must be restored after rejecting zelt={bad_id}"
+        )
+
+
+def test_logik_angriff_besetzen_man_siege_validates_own_living_unit_and_dispatches_art16(
+    tmp_path, monkeypatch
+):
+    """Wave 5: `a.besetzen` validates own active living unit in 1..MAX_UNIT_ID, queues command 16 +
+    command 36 (`GCT_DISBAND_AND_ATTACK_UNITS`) with `(gruppe, 16, unit_id, unit_uid, 0)`, and
+    rejects foreign/dying/inactive/out-of-bounds units while restoring selection."""
+    param_base = 0x0191D768 + 0x7A850
+    mem: dict[int, int] = {
+        TICK: 500,
+        PAUSE: 0,
+        SLOT_ICH: 2,
+        UNITS_STATE: 200,
+        UNITS_STATE + 0x20: 1,
+        AUSWAHL_BITS: 0x00000008,  # unit 3 selected by human
+    }
+    for nr in (10, 11):
+        u = UNITS + nr * UNIT_SIZE
+        mem[u + 0x8C] = 2
+        mem[u + 0x96] = 2
+        mem[u + 672] = 0
+
+    # Unit 80: own active living catapult (owner=2, uid=8888)
+    u80 = UNITS + 80 * UNIT_SIZE
+    mem[u80 + 0x8C] = 2
+    mem[u80 + 0x96] = 2
+    mem[u80 + 672] = 0
+    mem[u80 + 0x98] = 8888
+    # Unit 81: foreign active living catapult (owner=3)
+    u81 = UNITS + 81 * UNIT_SIZE
+    mem[u81 + 0x8C] = 2
+    mem[u81 + 0x96] = 3
+    mem[u81 + 672] = 0
+    mem[u81 + 0x98] = 8889
+    # Unit 82: own dying catapult (dying=1)
+    u82 = UNITS + 82 * UNIT_SIZE
+    mem[u82 + 0x8C] = 2
+    mem[u82 + 0x96] = 2
+    mem[u82 + 672] = 1
+    mem[u82 + 0x98] = 8890
+    # Unit 83: inactive unit slot (+0x8C=0)
+    u83 = UNITS + 83 * UNIT_SIZE
+    mem[u83 + 0x8C] = 0
+    mem[u83 + 0x96] = 2
+    mem[u83 + 672] = 0
+
+    queued: list[tuple[int, list[int]]] = []
+
+    def expose(addr, argc, cc):
+        if addr == 0x00489100:
+
+            def queue_cmd(this, nr):
+                params = [mem.get(param_base + i * 4, 0) for i in range(5)]
+                queued.append((nr, params))
+                return 0
+
+            return queue_cmd
+        return lambda *a: 0
+
+    lua, mod, counts, _ = load_logik_strict(tmp_path, monkeypatch, mem, expose_fn=expose)
+
+    # 1. Queue two besetzen orders -> angriffArt("besetzen") coalesces older one
+    mod.handleCommand(lua.eval("{ player = 2, angriff = { einheiten = {10, 11}, besetzen = 81 } }"))
+    mod.handleCommand(lua.eval("{ player = 2, angriff = { einheiten = {10, 11}, besetzen = 80 } }"))
+    assert any("1 aeltere Befehle fuer dieselben Einheiten ersetzt" in m for _, m in counts["logs"])
+
+    mod.everyTick()
+    assert queued == [
+        (16, [1249, 0, 0, 0, 0]),
+        (36, [1249, 16, 80, 8888, 0]),
+    ]
+    assert mem[AUSWAHL_BITS] == 0x00000008, "human selection must be restored after dispatch"
+
+    # Simulate game applying command 16 (tribe assignment -> +728 = 1249) so angriffWarten clears
+    for nr in (10, 11):
+        mem[UNITS + nr * UNIT_SIZE + 728] = 1249
+
+    # 2. Invalid targets: foreign, dying, inactive, out-of-bounds/non-integer
+    for bad_id in (81, 82, 83, 0, -1, 2500, 3.25):
+        queued.clear()
+        counts["logs"].clear()
+        mem[TICK] += 1
+        mod.handleCommand(
+            lua.eval(
+                f"{{ player = 2, angriff = {{ einheiten = {{10, 11}}, besetzen = {bad_id} }} }}"
+            )
+        )
+        mod.everyTick()
+        assert queued == [], f"invalid besetzen={bad_id} must NOT queue any game command"
+        assert any("ANGRIFF abgelehnt: Besetzen-Einheit" in m for _, m in counts["logs"]), (
+            f"expected refusal log for besetzen={bad_id}, got {counts['logs']}"
+        )
+        assert mem[AUSWAHL_BITS] == 0x00000008, (
+            f"human selection must be restored after rejecting besetzen={bad_id}"
+        )
+
+
+def test_logik_snap_emits_strikes_at_and_who_own_only_and_masks_foreign(tmp_path, monkeypatch):
+    """Wave 5: `cmd.snap` appends own-only `strikes_at` (+830) and `who` (+0x8C), strictly masking
+    both to `-1` for ANY `owner ~= ich` (including allies!), omitting inactive units, and remaining
+    100% backwards-compatible with 13-, 14-, and 15-field `parse_unit_snap` parsing."""
+    from ai.hands import hands
+
+    mem: dict[int, int] = {
+        TICK: 600,
+        SLOT_ICH: 2,
+        UNITS_STATE: 50,
+        TEAMS + 2 * 4: 1,
+        TEAMS + 3 * 4: 1,  # ally of seat 2!
+        TEAMS + 4 * 4: 2,  # enemy of seat 2!
+    }
+
+    def put(uid, owner, utype, *, who=2, dying=0, state=106, x=150, y=150, strikes_at=0):
+        u = UNITS + uid * UNIT_SIZE
+        mem[u + 0x8C] = who
+        mem[u + 0x96] = owner
+        mem[u + 0x8E] = utype
+        mem[u + 672] = dying
+        mem[u + 704] = state
+        mem[u + 0xC4] = x
+        mem[u + 0xC6] = y
+        mem[u + 0xC8] = 190
+        mem[u + 0xCA] = 195
+        mem[u + 246] = 1
+        mem[u + 924] = 4
+        mem[u + 728] = 12
+        mem[u + 968] = 12000
+        mem[u + 830] = strikes_at
+
+    put(10, owner=2, utype=73, who=2, strikes_at=113)
+    put(20, owner=3, utype=75, who=2, strikes_at=222)  # ally -> MUST still mask to -1!
+    put(30, owner=4, utype=75, who=2, strikes_at=333)  # enemy -> MUST mask to -1!
+    put(40, owner=2, utype=73, who=0, strikes_at=113)  # inactive -> MUST be omitted!
+
+    lua, mod, counts, _ = load_logik_strict(tmp_path, monkeypatch, mem)
+    mod.handleCommand(lua.eval("{ player = 2, snap = {10, 20, 30, 40} }"))
+
+    snap_lines = [msg for _, msg in counts["logs"] if msg.startswith("SNAP ")]
+    assert len(snap_lines) == 1
+    records = [item.split(",") for item in snap_lines[0][5:].split(";")]
+    assert len(records) == 3
+    assert all(len(rec) == 15 for rec in records)
+
+    # Default parse_unit_snap keeps exact 13-key backwards-compatibility
+    compat = hands.parse_unit_snap(snap_lines)
+    assert set(compat.keys()) == {10, 20, 30}
+    assert set(compat[10].keys()) == set(hands.SNAP_FIELDS)
+
+    # Extended parse_unit_snap exposes strikes_at & who (own-only, -1 for ally & enemy)
+    ext = hands.parse_unit_snap(snap_lines, extended=True)
+    assert ext[10]["strikes_at"] == 113 and ext[10]["who"] == 2
+    assert ext[20]["strikes_at"] == -1 and ext[20]["who"] == -1
+    assert ext[30]["strikes_at"] == -1 and ext[30]["who"] == -1
+    assert 40 not in ext
+
+    # Backwards-compat with legacy 13-field and 14-field SNAP lines
+    legacy13 = ["SNAP 10,2,73,0,2,120,130,210,220,1,4,15,12000"]
+    assert set(hands.parse_unit_snap(legacy13).keys()) == {10}
+    assert "strikes_at" not in hands.parse_unit_snap(legacy13, extended=True)[10]
+    line14 = ["SNAP 10,2,73,0,2,120,130,210,220,1,4,15,12000,77"]
+    assert hands.parse_unit_snap(line14, extended=True)[10]["strikes_at"] == 77
+    assert "who" not in hands.parse_unit_snap(line14, extended=True)[10]

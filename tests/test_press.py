@@ -1667,3 +1667,333 @@ def test_press_wire_concurrent_reset_epoch_stress_no_deadlock_no_stale_leak(monk
     assert dispatched_count[0] > 0
     assert hand._in_flight == 0 and hand._in_flight_by_epoch_tid == {}
     assert not line.busy and line.riders == []
+
+
+# --- Wave 5: Press SNAP batching (99.5% PEEK reduction) + Hands engineer siege commands ---
+
+
+class SnapGame(Game):
+    """Bridge mock matching `logik.lua` `cmd.snap` (15-field own-only, fairness-masked `-1` for
+    `owner ~= player`, inactive units omitted) alongside full legacy `peek` support."""
+
+    def __init__(self, *, snap_fields=15, drop_snap=False, **units):
+        super().__init__(**units)
+        self.snap_fields = snap_fields
+        self.drop_snap = drop_snap
+
+    def answer(self, command):
+        if "snap" in command:
+            if self.drop_snap:
+                return "[villagestudio]: QUITTUNG 1"
+            ich = command.get("player", 1)
+            parts = []
+            for nr in command["snap"]:
+                place, state, foe, falls = self.units.get(nr, [0, 0, 0, 0])
+                if not place:
+                    continue  # inactive slot (who == 0) omitted just like logik.lua
+                utype = self.kinds.get(nr, 73)
+                ux, uy = self.at.get(nr, (0, 0))
+                walks = 2 if nr in self.moving else 0
+                if place == ich:
+                    gx, gy = self.goes.get(nr, (0, 0))
+                    sent_at, tribe, strikes_at, who_val = 4, 1, foe, 2
+                else:
+                    gx = gy = sent_at = tribe = strikes_at = who_val = -1
+                vals = [
+                    nr,
+                    place,
+                    utype,
+                    falls,
+                    state,
+                    ux,
+                    uy,
+                    gx,
+                    gy,
+                    walks,
+                    sent_at,
+                    tribe,
+                    12000,
+                    strikes_at,
+                    who_val,
+                ][: self.snap_fields]
+                parts.append(",".join(str(v) for v in vals))
+            return "[villagestudio]: SNAP " + ";".join(parts)
+        return super().answer(command)
+
+
+def test_press_again_batches_large_army_into_one_snap_per_seat_with_exact_parity():
+    """Wave 5: A 40-unit multi-seat army auto-switches to 1 `snap` per seat (ZERO `PEEK`s!) with
+    exact behavioral parity against legacy `PEEK` (`held`, `at_work`, `blows`, `told`, `NotStamped`,
+    and epoch cancellation)."""
+
+    # Seat 2: 24 units; Seat 3: 16 units (total 40 >= SNAP_THRESHOLD=12)
+    def build_world(cls):
+        spec = {}
+        for nr in range(10, 18):
+            spec[f"u{nr}"] = (2, FIGHTS, OTHER)  # held up fighting OTHER
+        for nr in range(18, 22):
+            spec[f"u{nr}"] = (2, FIGHTS, LORD)  # actively striking LORD (at_work -> blows!)
+        for nr in range(22, 26):
+            spec[f"u{nr}"] = (2, WALKS, 0)  # walking freely
+        spec["u26"] = (2, FIGHTS, OTHER)  # DEFENDS (past=False) -> stays on OTHER
+        spec["u27"] = (2, FIGHTS, 0)  # DEFENDS (past=False), foe fell -> retargets LORD
+        spec["u28"] = (2, hands.RALLIES, 0)  # RUNS_AT_LORD, near -> triggers
+        spec["u29"] = (2, hands.RALLIES, 0)  # RUNS_AT_LORD, far -> waits
+        spec["u30"] = (2, FIGHTS, OTHER, 1)  # dying -> ignored
+        spec["u31"] = (4, FIGHTS, OTHER)  # foreign-reused slot -> ignored
+        # u32, u33 omitted from spec -> inactive/dead slots (who == 0) -> ignored
+        for nr in range(40, 50):
+            spec[f"u{nr}"] = (3, FIGHTS, OTHER)  # seat 3 held up
+        for nr in range(50, 56):
+            spec[f"u{nr}"] = (3, FIGHTS, LORD)  # seat 3 striking LORD
+        g = cls(**spec)
+        g.at[28] = (STANDS[0], STANDS[1] + hands.AT_HIM)
+        g.at[29] = (STANDS[0] - hands.AT_HIM - 3, STANDS[1])
+        return g
+
+    def goals_for_world():
+        p2 = {
+            **dict.fromkeys(range(10, 26), AT_LORD),
+            26: DEFENDS,
+            27: DEFENDS,
+            28: RUNS_AT_LORD,
+            29: RUNS_AT_LORD,
+            30: AT_LORD,
+            31: AT_LORD,
+            32: AT_LORD,
+            33: AT_LORD,
+        }
+        p3 = dict.fromkeys(range(40, 56), AT_LORD)
+        return p2, p3
+
+    snap_game = build_world(SnapGame)
+    peek_game = build_world(Game)
+    p2_goals, p3_goals = goals_for_world()
+
+    snap_hand = hands.Press(snap_game)  # default auto mode switches at >= 12 units
+    peek_hand = hands.Press(peek_game, use_snap=False)
+    for h in (snap_hand, peek_hand):
+        h.send_out(2, p2_goals)
+        h.send_out(3, p3_goals)
+
+    # Tick 100 (first look) + Tick 100+SOON (re-orders + blows) + Tick 100+2*SOON
+    for tick in (100, 100 + SOON, 100 + 2 * SOON):
+        snap_hand.turn(tick)
+        peek_hand.turn(tick)
+
+    # Zero PEEKs on snap_hand; exactly 2 SNAP commands (1 per seat) per look vs 162 PEEKs per look!
+    snap_peeks = [c for q in snap_game.questions for c in q if "peek" in c]
+    snap_cmds = [[c for c in q if "snap" in c] for q in snap_game.questions]
+    peek_cmds_first = [c for c in peek_game.questions[0] if "peek" in c]
+    assert snap_peeks == []
+    assert len(peek_cmds_first) >= 160
+    assert all(len(sc) == 2 and [c["player"] for c in sc] == [2, 3] for sc in snap_cmds)
+    # Never mix seat 2 and seat 3 unit IDs in one snap command
+    assert set(snap_cmds[0][0]["snap"]) == set(p2_goals.keys())
+    assert set(snap_cmds[0][1]["snap"]) == set(p3_goals.keys())
+
+    # Exact behavioral parity between SNAP and PEEK
+    assert snap_game.told == peek_game.told
+    assert snap_hand.held == peek_hand.held
+    assert snap_hand.at_work == peek_hand.at_work
+    assert snap_hand.struck(2) == peek_hand.struck(2)
+    assert snap_hand.struck(3) == peek_hand.struck(3)
+    assert snap_hand.told(2) == peek_hand.told(2)
+    assert snap_hand.told(3) == peek_hand.told(3)
+
+    # NotStamped on a SNAP response latches unstamped and aborts immediately
+    snap_game.says = [f"[villagestudio]: ABSENDER: Eintrag 5 - Befehl 36 {hands.UNSTAMPED}"]
+    with pytest.raises(hands.NotStamped):
+        snap_hand.turn(100 + 3 * SOON)
+    assert snap_hand.unstamped is not None and hands.UNSTAMPED in snap_hand.unstamped
+
+    # Epoch cancellation drops stale SNAP look cleanly (mid-flight epoch bump during SNAP!)
+    cancel_game = build_world(SnapGame)
+    cancel_hand = hands.Press(cancel_game, use_snap=True)
+    cancel_hand.send_out(2, p2_goals)
+    real_call = cancel_game.__call__
+
+    def cancel_on_snap(cmds):
+        res = real_call(cmds)
+        with cancel_hand._state:
+            cancel_hand._reset_epoch_locked()
+        return res
+
+    cancel_hand.send = cancel_on_snap
+    cancel_hand.turn(100)
+    assert cancel_hand.epoch == 1
+    assert cancel_hand.held == {} and cancel_hand.at_work == {}
+
+
+def test_press_keep_together_and_lead_out_batch_large_groups_into_one_snap_per_seat():
+    """Wave 5: `keep_together()` and `lead_out()` batch large unit groups into 1 `snap` per seat
+    with exact parity (`astray`, `kinds`, backoff `1, 2, 4, 8`, weave turns, and melee break-off)."""
+
+    def make_stay_game(cls):
+        spec = {
+            **{f"u{nr}": (2, AT_EASE) for nr in range(10, 20)},
+            "u20": (2, FIGHTS, OTHER),
+            "u21": (4, AT_EASE),  # foreign-reused
+            "u22": (2, AT_EASE, 0, 1),  # dying
+            "u23": (2, hands.RALLIES),
+            **{f"u{nr}": (3, AT_EASE) for nr in range(30, 36)},
+        }
+        g = cls(**spec)
+        stand_about(g, *range(11, 24), at=BESIDE)
+        stand_about(g, 10, at=TOGETHER)
+        g.goes[11] = TOGETHER  # heading there already -> waits until 2nd look
+        g.moving = {12}  # mid-step -> skipped
+        stand_about(g, *range(30, 36), at=(61, 60))
+        return g
+
+    snap_game = make_stay_game(SnapGame)
+    peek_game = make_stay_game(Game)
+    p2_stays = dict.fromkeys([*range(10, 24), 99], TOGETHER)  # 99 is dead/omitted
+    p3_stays = dict.fromkeys(range(30, 36), (60, 60))
+
+    snap_hand = hands.Press(snap_game)
+    peek_hand = hands.Press(peek_game, use_snap=False)
+    for h in (snap_hand, peek_hand):
+        h.stay(2, p2_stays)
+        h.stay(3, p3_stays)
+
+    # Run 4 consecutive looks to verify backoff (1, 2, 4) & kind-change guard
+    for step in range(4):
+        if step == 2:
+            snap_game.kinds[13] = 1
+            peek_game.kinds[13] = 1
+        snap_hand.keep_together(500 + step * hands.ASIDE)
+        peek_hand.keep_together(500 + step * hands.ASIDE)
+
+    assert [c for q in snap_game.questions for c in q if "peek" in c] == []
+    snap_look_batches = [
+        [c for c in q if "snap" in c] for q in snap_game.questions if any("snap" in c for c in q)
+    ]
+    assert len(snap_look_batches) == 4
+    assert all(len(b) == 2 and [c["player"] for c in b] == [2, 3] for b in snap_look_batches)
+    assert sent_back(snap_game) == sent_back(peek_game)
+    assert snap_hand.astray == peek_hand.astray
+    assert snap_hand.kinds == peek_hand.kinds
+
+    # lead_out with 14 units batches into 1 SNAP (0 PEEKs) and preserves melee AS_A_CLICK break-off
+    turns = ((52, 52), (54, 50), (56, 52))
+    w_snap_game = SnapGame(**{f"u{nr}": (2, AT_EASE) for nr in range(10, 24)})
+    w_peek_game = Game(**{f"u{nr}": (2, AT_EASE) for nr in range(10, 24)})
+    for g in (w_snap_game, w_peek_game):
+        g.at = dict.fromkeys(range(10, 24), (50, 50))
+        g.goes = dict(g.at)
+        g.units[10][1] = hands.FIGHTS  # unit 10 held in melee -> gets AS_A_CLICK disengage!
+
+    w_snap = hands.Press(w_snap_game)
+    w_peek = hands.Press(w_peek_game, use_snap=False)
+    for h in (w_snap, w_peek):
+        h.weave(2, dict.fromkeys(range(10, 24), turns))
+        h.lead_out(200)
+
+    assert [c for q in w_snap_game.questions for c in q if "peek" in c] == []
+    assert sum(1 for q in w_snap_game.questions for c in q if "snap" in c) == 1
+    snap_orders = [c["angriff"] for q in w_snap_game.questions for c in q if "angriff" in c]
+    peek_orders = [c["angriff"] for q in w_peek_game.questions for c in q if "angriff" in c]
+    assert snap_orders == peek_orders
+    assert snap_orders[0][hands.AS_A_CLICK] is True and snap_orders[0]["einheiten"] == [10]
+
+
+def test_press_snap_graceful_fallback_on_legacy_bridge_and_13_field_snap():
+    """Wave 5: Automatic fallback when bridge lacks `cmd.snap` (never double-sending `angriff`
+    orders!), when bridge emits legacy 13-field `SNAP`, and `NoAnswer('SNAP')` on verified drop."""
+    many = list(range(10, 24))  # 14 units >= SNAP_THRESHOLD
+
+    # 1. Legacy bridge without cmd.snap (regular Game mock): falls back once, latches False, never re-sends angriff
+    legacy = Game(**{f"u{nr}": (2, FIGHTS, OTHER) for nr in many})
+    hand = hands.Press(legacy)
+    hand.send_out(2, dict.fromkeys(many, AT_LORD))
+    hand.held = {
+        10: (2, AT_LORD)
+    }  # pre-existing held order that goes in the same batch as SNAP probe
+    hand.turn(100)
+    assert hand._snap_supported is False
+    # `angriff` for unit 10 went out EXACTLY ONCE (not duplicated during PEEK fallback!)
+    assert legacy.told == [(2, [10], LORD)]
+    assert set(hand.held.keys()) == set(many) - {10}
+
+    # Next turn goes straight to PEEK (0 snap commands sent)
+    legacy.questions.clear()
+    hand.turn(100 + SOON)
+    assert not any("snap" in c for q in legacy.questions for c in q)
+
+    # 2. Legacy 13-field SNAP bridge (missing strikes_at): keep_together uses SNAP; _again falls back to PEEK
+    g13 = SnapGame(snap_fields=13, **{f"u{nr}": (2, AT_EASE) for nr in many})
+    stand_about(g13, *many, at=BESIDE)
+    h13 = hands.Press(g13)
+    h13.stay(2, dict.fromkeys(many, TOGETHER))
+    h13.keep_together(500)
+    assert h13._snap_supported is True
+    assert not any("peek" in c for q in g13.questions for c in q)
+    assert sent_back(g13) == [(2, many, TOGETHER)]
+
+    for nr in many:
+        g13.units[nr] = [2, FIGHTS, OTHER, 0]
+    g13.questions.clear()
+    h13.send_out(2, dict.fromkeys(many, AT_LORD))
+    h13.turn(600)
+    assert h13._snap_has_strikes is False
+    assert set(h13.held.keys()) == set(many)
+    g13.questions.clear()
+    h13.turn(600 + SOON)
+    assert not any("snap" in c for q in g13.questions for c in q)
+
+    # 3. Verified SNAP bridge that later drops its SNAP line raises NoAnswer("SNAP")
+    flaky = SnapGame(**{f"u{nr}": (2, FIGHTS, OTHER) for nr in many})
+    hf = hands.Press(flaky)
+    hf.send_out(2, dict.fromkeys(many, AT_LORD))
+    hf.turn(100)
+    assert hf._snap_supported is True
+    flaky.drop_snap = True
+    with pytest.raises(hands.NoAnswer, match="SNAP"):
+        hf.turn(100 + SOON)
+
+
+def test_hands_construct_siege_and_man_siege_command_formatting_and_receipts():
+    """Wave 5: `Hands.construct_siege` and `Hands.man_siege` send exact `zelt`/`besetzen`
+    `cmd.angriff` payloads, enforce stamp checks, and handle queued/refused/no-answer/empty cases."""
+    sent = []
+    reply = ["[villagestudio]: ANGRIFF eingereiht Tick 42: 2 Einheiten, Schlange 1"]
+    h = hands.Hands(lambda cmds: sent.extend(cmds) or list(reply), 2)
+
+    assert h.construct_siege([10, 11], 50) is True
+    assert sent[-1] == {"player": 2, "angriff": {"einheiten": [10, 11], "zelt": 50}}
+    assert h.tick == 42
+
+    reply[:] = ["[villagestudio]: ANGRIFF Tick 43: 2 Einheiten angenommen"]
+    assert h.man_siege((12, 13), 80) is True
+    assert sent[-1] == {"player": 2, "angriff": {"einheiten": [12, 13], "besetzen": 80}}
+    assert h.tick == 43
+
+    # Empty unit lists send nothing and return False
+    sent_len = len(sent)
+    assert h.construct_siege([], 50) is False
+    assert h.man_siege([], 80) is False
+    assert len(sent) == sent_len
+
+    # Refusals return False
+    reply[:] = ["[villagestudio]: ANGRIFF abgelehnt: Zelt-Gebaeude 50 ungueltig/fremd"]
+    assert h.construct_siege([10], 50) is False
+    reply[:] = ["[villagestudio]: ANGRIFF abgelehnt: Besetzen-Einheit 80 ungueltig/fremd/sterbend"]
+    assert h.man_siege([10], 80) is False
+
+    # Unstamped commands raise NotStamped
+    reply[:] = [
+        "[villagestudio]: ABSENDER: Eintrag 5 passt nicht - Befehl 36 nicht gestempelt",
+        "[villagestudio]: ANGRIFF eingereiht Tick 44: 1 Einheiten, Schlange 1",
+    ]
+    with pytest.raises(hands.NotStamped):
+        h.construct_siege([10], 50)
+    with pytest.raises(hands.NotStamped):
+        h.man_siege([10], 80)
+
+    # Missing ANGRIFF line raises NoAnswer
+    reply[:] = ["[villagestudio]: QUITTUNG 1"]
+    with pytest.raises(hands.NoAnswer):
+        h.construct_siege([10], 50)
+    with pytest.raises(hands.NoAnswer):
+        h.man_siege([10], 80)

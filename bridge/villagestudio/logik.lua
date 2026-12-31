@@ -2960,6 +2960,8 @@ local function einzelbefehl(cmd)
           return x.wieKlick and "lauf_klick" or "lauf_direkt"
         elseif x.ziel ~= nil then return "ziel"
         elseif x.gebaeude ~= nil then return "gebaeude"
+        elseif x.zelt ~= nil then return "zelt"
+        elseif x.besetzen ~= nil then return "besetzen"
         elseif type(x.graben) == "table" then return "graben"
         elseif type(x.zuschuetten) == "table" then return "zuschuetten"
         elseif type(x.mauer) == "table" then return "mauer"
@@ -3130,6 +3132,47 @@ local function einzelbefehl(cmd)
     elseif a.gebaeude then
       art, zielNr = 9, tonumber(a.gebaeude)
       zielUid = core.readInteger(GEBAEUDE + zielNr * G_SCHRITT + 0xEC) or 0
+    elseif a.zelt then
+      local bNr = tonumber(a.zelt)
+      if bNr == nil or bNr ~= math.floor(bNr) or bNr < 1 or bNr > MAX_BUILDING_ID then
+        log(INFO, string.format("ANGRIFF abgelehnt: Zelt-Gebaeude %s ausserhalb 1..%d", tostring(a.zelt), MAX_BUILDING_ID))
+        angriffReserve.vergeben[gruppe] = nil
+        auswahlZurueck()
+        return true
+      end
+      local b = GEBAEUDE + bNr * G_SCHRITT
+      local bZustand = core.readSmallInteger(b + G_ZUSTAND) or 0
+      local bBesitzer = core.readSmallInteger(b + G_BESITZER) or -1
+      if bZustand == 0 or bZustand == 3 or bBesitzer ~= ich then
+        log(INFO, string.format("ANGRIFF abgelehnt: Zelt-Gebaeude %d ungueltig/fremd (Zustand %d, Besitzer %d, ich %d)",
+          bNr, bZustand, bBesitzer, ich))
+        angriffReserve.vergeben[gruppe] = nil
+        auswahlZurueck()
+        return true
+      end
+      art, zielNr = 15, bNr
+      zielUid = core.readInteger(b + 0xEC) or 0
+    elseif a.besetzen then
+      local eNr = tonumber(a.besetzen)
+      if eNr == nil or eNr ~= math.floor(eNr) or eNr < 1 or eNr > MAX_UNIT_ID then
+        log(INFO, string.format("ANGRIFF abgelehnt: Besetzen-Einheit %s ausserhalb 1..%d", tostring(a.besetzen), MAX_UNIT_ID))
+        angriffReserve.vergeben[gruppe] = nil
+        auswahlZurueck()
+        return true
+      end
+      local eu = 0x0138854C + eNr * 1168
+      local eZustand = core.readSmallInteger(eu + 0x8C) or 0
+      local eStirbt = core.readSmallInteger(eu + 672) or 0
+      local eBesitzer = core.readSmallInteger(eu + 0x96) or -1
+      if eZustand == 0 or eStirbt ~= 0 or eBesitzer ~= ich then
+        log(INFO, string.format("ANGRIFF abgelehnt: Besetzen-Einheit %d ungueltig/fremd/sterbend (Zustand %d, stirbt %d, Besitzer %d, ich %d)",
+          eNr, eZustand, eStirbt, eBesitzer, ich))
+        angriffReserve.vergeben[gruppe] = nil
+        auswahlZurueck()
+        return true
+      end
+      art, zielNr = 16, eNr
+      zielUid = core.readInteger(eu + 0x98) or 0
     elseif type(a.graben) == "table" then
 
 
@@ -3368,7 +3411,8 @@ local function einzelbefehl(cmd)
       local nr = tonumber(rawId) or 0
       if nr >= 1 and nr <= MAX_UNIT_ID and nr == math.floor(nr) then
         local u = 0x0138854C + nr * 1168
-        if (readWord(u + 0x8C) or 0) ~= 0 then
+        local who = readWord(u + 0x8C) or 0
+        if who ~= 0 then
           local owner = readWord(u + 0x96) or 0
           local utype = readWord(u + 0x8E) or 0
           local ux = readWord(u + 0xC4) or 0
@@ -3398,15 +3442,17 @@ local function einzelbefehl(cmd)
             local state = readWord(u + 704) or 0
             local walks = readWord(u + 246) or 0
             local hp = readInt(u + 968) or 0
-            local gx, gy, sentAt, tribe = -1, -1, -1, -1
+            local gx, gy, sentAt, tribe, strikesAt, whoVal = -1, -1, -1, -1, -1, -1
             if owner == ich then
               gx = readWord(u + 0xC8) or 0
               gy = readWord(u + 0xCA) or 0
               sentAt = readWord(u + 924) or 0
               tribe = readWord(u + 728) or 0
+              strikesAt = readWord(u + 830) or 0
+              whoVal = who
             end
-            parts[#parts + 1] = sfmt("%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
-              nr, owner, utype, dying, state, ux, uy, gx, gy, walks, sentAt, tribe, hp)
+            parts[#parts + 1] = sfmt("%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
+              nr, owner, utype, dying, state, ux, uy, gx, gy, walks, sentAt, tribe, hp, strikesAt, whoVal)
           end
         end
       end

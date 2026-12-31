@@ -4213,3 +4213,202 @@ def test_wave4_fight_for_rules_live_speed_pace_propagation():
     duck_fight = army.fight_for_rules(duck_rules)
     assert duck_fight["pace"][23] == pytest.approx(40.0)
     assert army.FIGHT == snap
+
+
+# --- Wave 5: Rolling Catapult Bombardment, Gatehouse Breaching & 1v3 Decisive Wave Sizing ---
+
+
+def test_wave5_campaign_mobile_siege_bombards_fortifications_never_lord():
+    """Wave 5: `Council._campaign()` assigns mobile Catapults (39), Trebuchets (40), and
+    Battering Rams (59) to bombard enemy Gatehouses/Towers (`raze` / building order) and
+    NEVER wastes siege boulders shooting `enemy_lord` (OpenSHC 50 dmg rule)."""
+    wolf_forts = [
+        {"nr": 601, "type": 45, "x": 198, "y": 324, "hp": 2000},  # BT_GATEHOUSELARGE
+        {"nr": 602, "type": 78, "x": 205, "y": 322, "hp": 2000},  # BT_TOWER5 (Round Tower)
+    ]
+    s = _campaign_picture(
+        tick=6000,
+        melee_count=20,
+        xbow_count=10,
+        ha_count=8,
+        defence={2: 45, 3: 14},
+        hostile={999: (200, 340)},
+        hostile_kinds={999: army.LORD},
+        enemy_lords={3: 999},
+        enemy_fortifications={3: wolf_forts},
+        own_mobile_siege=[501, 502, 503],
+        mobile_siege_kinds={501: 39, 502: 40, 503: 59},
+    )
+    # Include mobile siege positions + non-mobile unit (61 Ballista, 42 Trader) that MUST be ignored!
+    s["positions"].update(
+        {501: (160, 290), 502: (162, 290), 503: (164, 290), 504: (65, 192), 505: (66, 192)}
+    )
+    s["kinds"].update({504: 61, 505: 42})
+
+    c = army.Council()
+    orders = c.decide(s)
+    art_orders = [o for o in orders if set(o["units"]) & {501, 502}]
+    ram_orders = [o for o in orders if 503 in o["units"]]
+    assert art_orders and art_orders[0]["verb"] == "raze"
+    assert art_orders[0]["building"] in {601, 602}
+    assert set(art_orders[0]["units"]) == {501, 502}
+    assert ram_orders and ram_orders[0]["verb"] == "raze"
+    assert ram_orders[0]["building"] == 601  # Battering Ram prioritizes Gatehouse!
+    # Stationary Tower Ballista (61) and Trader (42) NEVER drafted into mobile siege!
+    ordered_ids = {nr for o in orders for nr in o["units"]}
+    assert 504 not in ordered_ids and 505 not in ordered_ids
+
+    # Once ALL fortifications & enemy houses are gone (ONLY enemy_lord 999 remains),
+    # Catapults & Rams MUST NOT attack enemy_lord (50 dmg vs 150,000 HP)!
+    s_no_forts = dict(
+        s,
+        tick=6500,
+        enemy_fortifications={3: []},
+        houses={},
+    )
+    orders_after = c.decide(s_no_forts)
+    siege_after = [o for o in orders_after if set(o["units"]) & {501, 502, 503}]
+    assert siege_after
+    assert all(o.get("target") != 999 and o["verb"] != "attack" for o in siege_after)
+
+
+def test_wave5_campaign_closed_castle_gatehouse_breach_then_lord_storm():
+    """Wave 5: When `enemy_lord` is unreachable behind an intact Gatehouse (45/46), `push_melee`
+    smashes the Gatehouse (`raze` building order) while `push_ranged` suppresses wall Crossbowmen;
+    once the Gatehouse falls, `Council` immediately clears stale `out_of_reach` and storms `enemy_lord`!"""
+    wolf_forts = [
+        {"nr": 701, "type": 45, "x": 198, "y": 324, "hp": 2000},  # BT_GATEHOUSELARGE
+        {"nr": 702, "type": 78, "x": 208, "y": 324, "hp": 2000},  # BT_TOWER5
+    ]
+    c = army.Council()
+    # Mark Wolf's Lord #999 as unreachable behind his closed castle walls!
+    c.out_of_reach[999] = (200, 340)
+
+    s_walled = _campaign_picture(
+        tick=7000,
+        melee_count=24,
+        xbow_count=12,
+        ha_count=8,
+        teams={1: 1, 2: 2, 3: 2},
+        defence={2: 45, 3: 16},
+        hostile={
+            901: (206, 324),  # Wolf Crossbowman on Round Tower
+            902: (199, 325),  # Wolf Crossbowman on Gatehouse
+            999: (200, 340),  # Wolf Lord inside closed walls
+        },
+        hostile_kinds={901: 23, 902: 23, 999: army.LORD},
+        enemy_lords={3: 999},
+        enemy_fortifications={3: wolf_forts},
+    )
+    # Position army outside Wolf's castle (dist ~22 <= 45)
+    s_walled["positions"] = {nr: (196, 318) for nr in s_walled["positions"]}
+
+    orders_breach = c.decide(s_walled)
+    assault_breach = [o for o in orders_breach if o["because"]["reason"] == "campaign_assault"]
+    melee_breach = [o for o in assault_breach if any(nr < 200 for nr in o["units"])]
+    ranged_breach = [o for o in assault_breach if any(nr >= 200 for nr in o["units"])]
+    assert c._campaign_state.phase == "breach"
+    assert melee_breach and melee_breach[0]["verb"] == "raze"
+    assert melee_breach[0]["building"] == 701  # Smash Gatehouse, NOT unreachable Lord 999!
+    assert ranged_breach and ranged_breach[0]["verb"] == "attack"
+    assert ranged_breach[0]["target"] in {901, 902}  # Suppress wall Crossbowmen!
+
+    # Gatehouse #701 falls (Tower #702 still stands; Lord #999 still hasn't moved off (200,340))!
+    # Council clears stale out_of_reach on gate breach and drives ALL melee onto enemy_lord #999!
+    s_breached = dict(
+        s_walled,
+        tick=7400,
+        defence={2: 45, 3: 4},
+        hostile={999: (200, 340)},
+        hostile_kinds={999: army.LORD},
+        enemy_fortifications={3: [wolf_forts[1]]},  # Gatehouse 701 destroyed, only Tower 702 left!
+    )
+    orders_storm = c.decide(s_breached)
+    assault_storm = [o for o in orders_storm if o["because"]["reason"] == "campaign_assault"]
+    melee_storm = [o for o in assault_storm if any(nr < 200 for nr in o["units"])]
+    ranged_storm = [o for o in assault_storm if any(nr >= 200 for nr in o["units"])]
+    assert 999 not in c.out_of_reach
+    assert c._campaign_state.phase in ("storm", "finish")
+    assert melee_storm and melee_storm[0]["verb"] == "attack" and melee_storm[0]["target"] == 999
+    assert ranged_storm and ranged_storm[0]["verb"] == "attack" and ranged_storm[0]["target"] == 999
+
+    # Fallback: NO Gatehouse exists, enemy_lord STILL in out_of_reach behind a Tower -> smash Tower!
+    c_tower = army.Council()
+    c_tower.out_of_reach[999] = (200, 340)
+    s_tower_only = dict(
+        s_walled,
+        tick=7600,
+        enemy_fortifications={3: [wolf_forts[1]]},
+    )
+    orders_tw = c_tower.decide(s_tower_only)
+    melee_tw = [
+        o
+        for o in orders_tw
+        if o["because"]["reason"] == "campaign_assault" and any(nr < 200 for nr in o["units"])
+    ]
+    assert melee_tw and melee_tw[0]["verb"] == "raze" and melee_tw[0]["building"] == 702
+
+
+def test_wave5_1v3_coalition_decisive_wave_sizing_against_three_wolfs():
+    """Wave 5: In 1v3 against 3 Wolfs of 35 defenders each, a 70-melee + 20-ranged army caps
+    home reserves (<=14 melee, <=16 ranged), checks strictly the targeted Wolf's 35 defenders
+    (NOT 105 summed!), and commits a decisive >=50-unit campaign against the nearest/weakest Wolf."""
+    keeps_1v3 = {
+        1: (63, 192),
+        2: (330, 60),  # far Wolf
+        3: (180, 290),  # nearest Wolf (distance 117)
+        4: (330, 340),  # far Wolf
+    }
+    s_1v3 = _campaign_picture(
+        tick=12000,
+        melee_count=70,
+        xbow_count=12,
+        ha_count=8,
+        enemies=[2, 3, 4],
+        allies=[],
+        teams={1: 1, 2: 2, 3: 2, 4: 2},
+        keeps=keeps_1v3,
+        defence={2: 35, 3: 35, 4: 35},  # 35 defenders each (105 total across coalition)
+        own_mobile_siege=[601, 602],
+        mobile_siege_kinds={601: 39, 602: 39},
+    )
+    s_1v3["positions"].update({601: (70, 192), 602: (72, 192)})
+
+    c = army.Council()
+    orders = c.decide(s_1v3)
+    assert c._campaign_state.target == 3  # nearest among equal-defense Wolfs!
+    assert len(c._campaign_state.unit_ids) >= 50
+    # 70 melee -> home_melee_keep = min(14, 70 // 5) = 14 -> 56 melee committed!
+    # 20 ranged -> home_ranged_keep = min(16, max(8, 20 // 4)) = 8 -> 12 ranged committed!
+    assert len(c._campaign_state.unit_ids) == 68
+    assert any(o["because"]["reason"] == "campaign_assault" for o in orders)
+
+    # Verify siege support lowers launch threshold from 1.15x (40) to 0.95x (33) vs 35 defenders!
+    # 36 melee + 12 ranged -> 10 home melee keep (min(14, 36//5=7)) -> 29 spare melee + 4 spare ranged = 33
+    # Add 2 more melee (38 melee + 12 ranged -> 31 spare melee + 4 spare ranged = 35 push units):
+    # 35 >= int(35 * 0.95)=33 (LAUNCHES with catapults!), 35 < int(35 * 1.15)=40 (WAITS without catapults!)
+    s_no_siege = _campaign_picture(
+        tick=12500,
+        melee_count=38,
+        xbow_count=12,
+        ha_count=0,
+        enemies=[2, 3, 4],
+        allies=[],
+        teams={1: 1, 2: 2, 3: 2, 4: 2},
+        keeps=keeps_1v3,
+        defence={2: 35, 3: 35, 4: 35},
+    )
+    c_no = army.Council()
+    c_no.decide(s_no_siege)
+    assert not c_no._campaign_state.unit_ids  # 35 < 40 without siege -> waits!
+
+    s_with_siege = dict(
+        s_no_siege,
+        own_mobile_siege=[601, 602],
+        mobile_siege_kinds={601: 39, 602: 39},
+        positions={**s_no_siege["positions"], 601: (70, 192), 602: (72, 192)},
+    )
+    c_yes = army.Council()
+    c_yes.decide(s_with_siege)
+    assert c_yes._campaign_state.target == 3
+    assert len(c_yes._campaign_state.unit_ids) == 35  # 35 >= 33 with siege -> launches!
