@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import random
 import subprocess
@@ -17,9 +18,10 @@ from pathlib import Path
 
 import pytest
 
-from ai import facts
+from ai import corpus, facts
 from ai import run as run_mod
-from ai.brain import army, economy, growth, siege, strike, works
+from ai.brain import army, economy, growth, siege, situation, strike, works
+from ai.hands import hands, wire
 from ai.mind.decision import DecisionBundle, MindEngine, ScoredIntent
 from ai.mind.profile import load_all_personalities, validate_pack
 from tools import creator
@@ -821,8 +823,16 @@ def test_creator_cli_end_to_end_scaffold_compile_validate_and_simulate(tmp_path,
     assert creator.main(["simulate-switches", str(pack_path), "--json"]) == 0
     sim_report = json.loads(capsys.readouterr().out)
     assert sim_report["pack_id"] == "iron_wolf"
-    assert len(sim_report["scenarios"]) == 6
+    assert len(sim_report["scenarios"]) == 7
     assert len(sim_report["distinct_aces_activated"]) >= 2
+    by_scen = {row["scenario"]: row for row in sim_report["scenarios"]}
+    assert by_scen["neutral"]["dwell_passed"] is True
+    assert by_scen["neutral"]["active_strategy"] == compiled_pack.portfolio.primary_strategy
+    assert by_scen["post_crisis_recovery"]["dwell_passed"] is True
+    assert (
+        by_scen["post_crisis_recovery"]["active_strategy"]
+        == compiled_pack.portfolio.primary_strategy
+    )
 
     # 6. Fail-closed rejection on bad JSON
     bad_path = tmp_path / "broken.json"
@@ -844,4 +854,597 @@ def test_creator_cli_end_to_end_scaffold_compile_validate_and_simulate(tmp_path,
     )
     assert proc.returncode == 0, proc.stderr
     assert "Distinct aces reached:" in proc.stdout
+    assert "post_crisis_recovery" in proc.stdout
     assert "Sovereign" in proc.stdout
+
+
+# ---------------------------------------------------------------------------
+# 6. Wave 7.1B Review Finding Regressions (Opus P1/P2 + Astra P0/P1/P2)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("pop", [44, 46, 48])
+def test_zero_hut_collapse_preempts_real_next_of_opening_hovel_and_never_builds_hopfarm(pop):
+    """Opus P1-1: At pop 44/46/48 with 48 housing, REAL `next_of_opening()` returns `BT_HOVEL`
+    (6 wood), making `opening=True`. Collapse recovery MUST preempt hovel/opening/hopfarm, buy
+    emergency wood even while `self.opening` is True, wait when wood < hut_wood, and rebuild
+    `BT_WOODCUTTERSHUT` once wood >= 5."""
+    sov_path = REPO / "ai" / "personalities" / "sovereign" / "ai.json"
+    p = _make_player(profile=str(sov_path), slot=2)
+    p.settled = True
+    p._seen_huts = True
+    p.cost[growth.HOVEL] = 6
+    p.cost[growth.HUT] = 5
+    p.cost[works.HOP_FARM] = 5
+    p.price[growth.HOVEL] = {"gold": 0, "wood": 6, "stone": 0, "iron": 0, "pitch": 0}
+    p.price[works.HOP_FARM] = {"gold": 0, "wood": 5, "stone": 0, "iron": 0, "pitch": 0}
+    p.price[growth.HUT] = {"gold": 0, "wood": 5, "stone": 0, "iron": 0, "pitch": 0}
+    p.trees = [(185, 185)]
+
+    s_base = {
+        "wood": 5,
+        "population": pop,
+        "housing": 48,
+        "peasants": 18,
+        "open_jobs": 0,
+        "have": {
+            growth.GRANARY: 1,
+            growth.MARKET: 1,
+            growth.POST: 1,
+            growth.HOVEL: 5,
+            growth.APPLE_FARM: 4,
+            growth.HUT: 0,
+        },
+        "workers": {},
+    }
+    # Confirm REAL `next_of_opening()` genuinely returns BT_HOVEL at pop 44/46/48 vs 48 housing!
+    assert p.next_of_opening(s_base, 11680) == growth.HOVEL
+
+    pic = {
+        "tick": 11680,
+        "blind": True,
+        "gold": 4,
+        "wood": 5,
+        "stone": 0,
+        "food": 30,
+        "population": pop,
+        "housing": 48,
+        "goods": {works.WOOD: 5, works.FRUIT: 30},
+        "buildings": {
+            economy.MARKET_TYPE: 1,
+            p.types[growth.GRANARY]: 1,
+            p.types[growth.HUT]: 0,
+        },
+        "enemies": [1],
+    }
+    p.choice = lambda *_a, **_kw: (works.HOP_FARM, works.HOPS, "worth", 12.0)
+    p.comforts = lambda *_a, **_kw: economy.INN
+
+    # With 5 wood: MUST choose BT_WOODCUTTERSHUT, NEVER BT_HOPFARM or BT_HOVEL!
+    code, chosen, _begins = p.wish(pic, s_base, 11680)
+    assert code == growth.HUT
+    assert chosen is None
+
+    # With 3 wood (< 5) and a cheap 2-wood workplace: MUST return None rather than spending wood!
+    p.cost[works.HOP_FARM] = 2
+    code_wait, chosen_wait, _ = p.wish(dict(pic, wood=3), dict(s_base, wood=3), 11680)
+    assert code_wait is None and chosen_wait is None
+
+    # In shopping() with 0 wood & spare gold: BT_WOODCUTTERSHUT is strictly FIRST in wanted!
+    p.cost[works.HOP_FARM] = 5
+    pic_buy = dict(pic, gold=500, wood=0, goods={works.WOOD: 0, works.FRUIT: 30})
+    wanted, lots = p.shopping(pic_buy, dict(s_base, wood=0), 11680)
+    assert wanted and wanted[0][0] == growth.HUT
+    assert lots >= 1
+
+    # In build_and_move() with self.opening=True (due to HOVEL) and chest_seen=1200 (negative spare):
+    # MUST still trigger emergency wood buy!
+    bought: list[tuple[int, int]] = []
+
+    class _BuyHands:
+        tick = 11680
+
+        def buy(self, ware, lots=1):
+            bought.append((ware, lots))
+            return lots
+
+    p.hands = _BuyHands()
+    p.opening = True
+    p.chest_seen = 1200
+    p.build = lambda *_a, **_kw: []
+    pic_low = dict(pic, gold=24, wood=0, goods={works.WOOD: 0, works.FRUIT: 30})
+    p.build_and_move({"tick": 11680}, pic_low)
+    assert (works.WOOD, 1) in bought
+
+
+def test_woodcutter_collapse_stone_survival_fallback_and_fresh_spare_in_supply():
+    """Opus P2 #4 + P2 #7:
+    - With 12 stone (protected by an active catapult) and 0 other goods at 4 gold, collapse
+      liquidation runs its survival fallback pass and sells stone so the castle rebuilds a hut.
+    - `supply()` recomputes `spare` AFTER emergency wood purchase so downstream ale/variety buys
+      never double-count gold already spent on wood."""
+    sov_path = REPO / "ai" / "personalities" / "sovereign" / "ai.json"
+    p = _make_player(profile=str(sov_path), slot=2)
+    p.settled = True
+    p._seen_huts = True
+    p.siege_tracker.sync([{"nr": 901, "type": siege.facts.CATAPULT, "stone_ammo": 10}])
+
+    sold: list[int] = []
+    bought: list[tuple[int, int]] = []
+
+    class _Hands:
+        tick = 11600
+
+        def sell(self, ware):
+            sold.append(ware)
+            return True
+
+        def buy(self, ware, lots=1):
+            bought.append((ware, lots))
+            return lots
+
+    p.hands = _Hands()
+
+    # Case 1 (Opus P2 #4): ONLY 12 stone (12 - 5 = 7 < keep_stone=10) + 0 other goods + 4 gold
+    pic_stone_only = {
+        "tick": 11600,
+        "blind": True,
+        "gold": 4,
+        "wood": 0,
+        "stone": 12,
+        "food": 25,
+        "population": 40,
+        "popularity": 75,
+        "tax_level": 3,
+        "rations": 2,
+        "food_part": 0.0,
+        "ale": 0.0,
+        "weekly_change_without_tax": 0.0,
+        "goods": {works.WOOD: 0, works.STONE: 12, works.FRUIT: 25},
+        "buildings": {
+            economy.MARKET_TYPE: 1,
+            p.types[growth.GRANARY]: 1,
+            p.types[growth.HUT]: 0,
+            p.types[growth.APPLE_FARM]: 2,
+        },
+        "enemies": [1],
+    }
+    p.trade({"tick": 11600}, pic_stone_only)
+    assert sold == [works.STONE], "must fall back to selling siege stone when no other goods exist"
+
+    # Case 2 (Opus P2 #7): supply() buys 1 lot of wood (20g) from 160g gold leaving 140g;
+    # with GOLD_RESERVE=100, post-wood spare is 40g (< 1 lot of ale at 100g = 5 * 20g).
+    # Stale pre-wood spare would have been 60g (enough for 1 lot of ale at 50g = 5 * 10g)!
+    p2 = _make_player(profile=str(sov_path), slot=2)
+    p2.settled = True
+    p2._seen_huts = True
+    p2.buying[works.ALE] = 10  # 1 lot = 50g
+    p2.price[economy.INN] = {"gold": 0, "wood": 20, "stone": 0, "iron": 0, "pitch": 0}
+    p2.inns_due = 1
+    p2.slots = [(works.ALE, 0, 10, (180, 180))]
+    bought.clear()
+    p2.hands = _Hands()
+
+    # Gold = GOLD_RESERVE + 60g = 160g:
+    # - Pre-wood spare = 60g (>= 50g ale lot -> stale spare would buy ale!)
+    # - Emergency wood buy spends 20g -> gold drops to 140g -> fresh spare = 40g (< 50g -> NO ale!)
+    gold_start = army.GOLD_RESERVE + 60
+    pic_sup = {
+        "tick": 11640,
+        "blind": True,
+        "gold": gold_start,
+        "wood": 0,
+        "stone": 0,
+        "food": 40,
+        "population": 20,
+        "rations": 2,
+        "goods": {works.WOOD: 0, works.ALE: 0, works.FRUIT: 40},
+        "buildings": {
+            economy.MARKET_TYPE: 1,
+            p2.types[growth.GRANARY]: 1,
+            p2.types[economy.INN]: 1,
+            p2.types[growth.HUT]: 0,
+        },
+        "enemies": [],
+    }
+    p2.supply({"tick": 11640}, pic_sup)
+    assert (works.WOOD, 1) in bought
+    assert not any(ware == works.ALE for ware, _ in bought), (
+        f"stale spare double-spent emergency wood gold on ale: {bought}"
+    )
+
+
+def test_campaign_harass_enabled_meaningfully_gated_by_strategy_and_pack():
+    """Opus P2 #3: `campaign_harass_enabled` is explicitly False under `mil.turtle_then_strike`
+    and under `eco.growth_first` for low-mobile_skirmish packs with < 12 ranged, while True under
+    `mil.raid_race`."""
+    eco_path = REPO / "ai" / "personalities" / "eco_boomer" / "ai.json"
+    sov_path = REPO / "ai" / "personalities" / "sovereign" / "ai.json"
+
+    def _run_lead(profile_path, active_strategy, ranged_count):
+        p = _make_player(profile=str(profile_path), slot=2)
+        seen: list[dict] = []
+        p.council.decide = lambda pic: seen.append(dict(pic)) or []
+        p.council.trouble = []
+        p.council.raids.claims = lambda: {}
+        p.council.strikes.claims = lambda: {}
+        p.council.strikes.front = lambda _pic: None
+        p.mind_decision = _fake_bundle(active_strategy=active_strategy, mil_action="launch_strike")
+        pic = {
+            "tick": 2500,
+            "blind": False,
+            "home": (180, 180),
+            "keeps": {1: (280, 180), 2: (180, 180)},
+            "enemies": [1],
+            "allies": [],
+            "gold": 1000,
+            "wood": 60,
+            "stone": 30,
+            "food": 60,
+            "positions": {},
+            "hostile": {},
+            "threats": {},
+            "army": {"melee": [], "ranged": list(range(1, ranged_count + 1)), "raiders": []},
+        }
+        p.lead({"tick": 2500}, pic)
+        return seen[-1]
+
+    assert _run_lead(sov_path, "mil.raid_race", 4)["campaign_harass_enabled"] is True
+    assert _run_lead(sov_path, "mil.turtle_then_strike", 20)["campaign_harass_enabled"] is False
+    assert _run_lead(eco_path, "eco.growth_first", 8)["campaign_harass_enabled"] is False
+    assert _run_lead(eco_path, "eco.growth_first", 14).get("campaign_harass_enabled", True) is True
+    # Sovereign has high mobile_skirmish share (> 0.25), so eco.growth_first keeps skirmishing
+    assert _run_lead(sov_path, "eco.growth_first", 6).get("campaign_harass_enabled", True) is True
+
+
+def test_mind_identity_preservation_and_post_crisis_calm_recovery_for_all_five_packs():
+    """Opus P1-2 & P2 #1:
+    - All 5 packs keep their signature primary strategy in neutral AND ordinary mid-game castles.
+    - All 5 packs (especially Sovereign hyst=0.16 and EcoBoomer hyst=0.30) exit post-crisis
+      turtle cleanly back to their primary ace after 1 dwell in calm neutral state.
+    - `tools/creator.py` verifies post-dwell neutral AND post-crisis recovery for all 5 packs."""
+    packs = load_all_personalities()
+    uniform = dict.fromkeys(("rush", "raid", "eco_boom", "turtle", "siege_mass"), 0.20)
+    midgame_castle = {
+        "rush": 0.03,
+        "raid": 0.16,
+        "eco_boom": 0.45,
+        "turtle": 0.30,
+        "siege_mass": 0.06,
+    }
+
+    for pid, pack in packs.items():
+        engine = MindEngine(pack)
+        primary_ace = next(
+            a.id for a in pack.portfolio.aces if a.strategy == pack.portfolio.primary_strategy
+        )
+
+        # 1. Ordinary mid-game castle (typical real-match posture + eco_slack=1.85) holds primary!
+        st_mid = engine.new_state(1)
+        st_mid.last_switch_tick = 0
+        it_mid, _ = engine._score_portfolio(
+            st_mid, 5000, midgame_castle, 0, 1.85, False, False, l0_win_prob=0.65
+        )
+        assert it_mid.params["active_strategy"] == pack.portfolio.primary_strategy, pid
+
+        # 2. Post-crisis calm recovery: crisis -> turtle -> 1 dwell later in calm -> primary ace!
+        st = engine.new_state(1)
+        it_crisis, _ = engine._score_portfolio(
+            st, 200, uniform, 5, 0.3, False, False, l0_win_prob=0.25, home_crisis=True
+        )
+        assert it_crisis.params["active_strategy"] == "mil.turtle_then_strike", pid
+        it_calm, _ = engine._score_portfolio(
+            st,
+            200 + pack.portfolio.min_phase_dwell_ticks + 10,
+            uniform,
+            0,
+            0.5,
+            False,
+            False,
+            l0_win_prob=0.5,
+            home_crisis=False,
+        )
+        assert it_calm.params["active_ace"] == primary_ace, (
+            f"{pid} stuck in post-crisis turtle: {it_calm.params}"
+        )
+        assert it_calm.params["active_strategy"] == pack.portfolio.primary_strategy, pid
+
+        # 3. creator.simulate_pack_switches verifies post-dwell neutral, recovery & 3/3 aces!
+        rep = creator.simulate_pack_switches(pack)
+        assert len(rep["distinct_aces_activated"]) == 3, f"{pid}: {rep['distinct_aces_activated']}"
+        by_s = {r["scenario"]: r for r in rep["scenarios"]}
+        assert by_s["neutral"]["dwell_passed"] is True
+        assert by_s["neutral"]["active_strategy"] == pack.portfolio.primary_strategy
+        assert by_s["post_crisis_recovery"]["dwell_passed"] is True
+        assert by_s["post_crisis_recovery"]["active_strategy"] == pack.portfolio.primary_strategy
+
+
+def test_watched_preserves_wire_line_and_wrapped_attributes():
+    """Astra P0 #3: `Player.watched()` attaches `_wire_line` and `__wrapped__` so transport
+    helpers can deterministically recover the live `wire.Line`."""
+    line = wire.Line(lambda _cmds: ["OK"])
+    p = run_mod.Player(line.ask, _minimal_table(), lambda _f: "", lambda _m: None, slot=2)
+    assert getattr(p.send, "_wire_line", None) is line
+    assert getattr(p.send, "__wrapped__", None) == line.ask
+
+    # Double-wrapping still exposes the underlying wire.Line!
+    wrapped_again = p.watched(p.send)
+    assert getattr(wrapped_again, "_wire_line", None) is line
+    assert getattr(wrapped_again, "__wrapped__", None) is p.send
+
+    # Plain callable gets _wire_line=None and __wrapped__=fn
+    plain = lambda _cmds: []  # noqa: E731
+    w_plain = p.watched(plain)
+    assert getattr(w_plain, "_wire_line", "sentinel") is None
+    assert getattr(w_plain, "__wrapped__", None) is plain
+
+
+def test_live_uid_propagation_clears_stale_siege_reload_reservation_end_to_end():
+    """Astra P1 #4: UID change `5001 -> 9999` on the SAME unit `nr` flowing through
+    `situation.units_seen -> situation.read -> Player._extract_own_siege -> Player.lead()`
+    immediately clears the stale reload reservation without leaking hidden enemy assassin UIDs."""
+    p = _make_player(slot=2)
+    reloaded: list[int] = []
+
+    class _Hands:
+        tick = 4000
+
+        def reload_siege(self, target_id, by_tribe=False):
+            reloaded.append(target_id)
+            return True
+
+    p.hands = _Hands()
+    p.council.decide = lambda _pic: []
+    p.council.trouble = []
+    p.council.raids.claims = lambda: {}
+    p.council.strikes.claims = lambda: {}
+    p.council.strikes.front = lambda _pic: None
+
+    keeps = {1: (280, 180), 2: (180, 180)}
+
+    def _raw_view(tick: int, stone: int):
+        goods = [0] * 24
+        goods[facts.EYE_GOODS_INDEX["STONE"]] = stone
+        goods[facts.EYE_GOODS_INDEX["GOLD"]] = 500
+        goods[facts.EYE_GOODS_INDEX["WOOD"]] = 50
+        return {
+            "tick": tick,
+            "players": [
+                {"slot": 1, "team": 1, "goods": [0] * 24},
+                {
+                    "slot": 2,
+                    "team": 2,
+                    "popularity": 7500,
+                    "population": 20,
+                    "housing": 32,
+                    "tax_level": 3,
+                    "rations": 2,
+                    "pop_food": 0,
+                    "pop_crowding": 0,
+                    "pop_fear": 0,
+                    "pop_ale": 0,
+                    "pop_religion": 0,
+                    "pop_fair": 0,
+                    "goods": goods,
+                },
+            ],
+            "units": {},
+            "buildings": {"2:26": 1},
+        }
+
+    cols = [
+        "number",
+        "owner",
+        "type",
+        "x",
+        "y",
+        "state",
+        "walk_x",
+        "walk_y",
+        "health",
+        "melee_target",
+        "stone_ammo",
+        "uid",
+    ]
+    # Include a far-away hidden enemy assassin (nr=999, uid=7777) to verify no UID fairness leak!
+    table_1 = {
+        "columns": cols,
+        "rows": [
+            [1, 2, facts.LORD, 180, 180, 1, 180, 180, 150000, 0, -1, 1001],
+            [629, 2, siege.facts.CATAPULT, 200, 180, 1, 200, 180, 10000, 0, 2, 5001],
+            [999, 1, facts.ASSASSIN, 275, 180, 2, 275, 180, 10000, 0, -1, 7777],
+        ],
+    }
+    v1 = _raw_view(4000, stone=12)
+    u1 = situation.units_seen(table_1, me=2)
+    assert any(u["nr"] == 629 and u.get("uid") == 5001 for u in u1)
+    pic1 = situation.read(v1, u1, keeps, me=2)
+    assert pic1["unit_uids"].get(629) == 5001
+    assert 999 not in pic1["unit_uids"], "hidden enemy assassin UID must never leak into unit_uids"
+    p._extract_own_siege(pic1, table_1)
+    assert pic1["siege_engines"][0]["uid"] == 5001
+
+    # Queue reload for catapult 629 (uid=5001) -> pending_reloads[629] == 2
+    p.lead(v1, pic1)
+    assert reloaded == [629]
+    assert 629 in p.siege_tracker.pending_reloads
+    assert p.siege_tracker.engine_uids[629] == 5001
+
+    # Next tick: slot 629 reused by a NEW catapult with uid=9999 (German 'kennung' alias too!),
+    # same ammo=2, stone=2 (< 10 so no fresh reload is dispatched): old pending MUST clear!
+    cols_de = [*cols[:-1], "kennung"]
+    table_2 = {
+        "columns": cols_de,
+        "rows": [
+            [1, 2, facts.LORD, 180, 180, 1, 180, 180, 150000, 0, -1, 1001],
+            [629, 2, siege.facts.CATAPULT, 200, 180, 1, 200, 180, 10000, 0, 2, 9999],
+        ],
+    }
+    v2 = _raw_view(4040, stone=2)
+    u2 = situation.units_seen(table_2, me=2)
+    pic2 = situation.read(v2, u2, keeps, me=2)
+    p._extract_own_siege(pic2, table_2)
+    assert pic2["siege_engines"][0]["uid"] == 9999
+
+    p.lead(v2, pic2)
+    assert 629 not in p.siege_tracker.pending_reloads
+    assert p.siege_tracker.engine_uids[629] == 9999
+
+
+def test_siege_sync_before_hand_on_reserved_stone_deficit_and_ascension_half_ammo():
+    """Astra P1 #5 + P2 #1:
+    - `hand_on()` raising `hands.NoAnswer` STILL observes `ammo 2 -> 12` and clears pending!
+    - Stock 16 with 10 reserved (engine A pending) + second empty engine B triggers 4-stone deficit!
+    - Ascension `siege_half_ammo=True` produces `boulders_added=10` (Vanilla produces `20`)."""
+    p = _make_player(slot=2)
+    reloaded: list[int] = []
+
+    class _Hands:
+        tick = 5000
+
+        def reload_siege(self, target_id, by_tribe=False):
+            reloaded.append(target_id)
+            return True
+
+    p.hands = _Hands()
+    p.council.decide = lambda _pic: []
+    p.council.trouble = []
+    p.council.raids.claims = lambda: {}
+    p.council.strikes.claims = lambda: {}
+    p.council.strikes.front = lambda _pic: None
+
+    def _pic(tick: int, stone: int, engines: list[dict]):
+        return {
+            "tick": tick,
+            "blind": False,
+            "home": (180, 180),
+            "keeps": {1: (280, 180), 2: (180, 180)},
+            "enemies": [1],
+            "allies": [],
+            "gold": 600,
+            "wood": 40,
+            "stone": stone,
+            "food": 60,
+            "positions": {},
+            "hostile": {},
+            "threats": {},
+            "army": {"melee": [], "ranged": [], "raiders": []},
+            "siege_engines": engines,
+        }
+
+    # 1. Queue reload on engine 629 at ammo=2
+    p.lead(
+        {"tick": 5000},
+        _pic(5000, stone=12, engines=[{"nr": 629, "type": siege.facts.CATAPULT, "stone_ammo": 2}]),
+    )
+    assert 629 in p.siege_tracker.pending_reloads
+
+    # 2. Next tick: `hand_on()` raises `hands.NoAnswer`, yet ammo 2 -> 12 MUST STILL be observed!
+    def _boom(*_a, **_kw):
+        raise hands.NoAnswer("unrelated move timeout")
+
+    p.hand_on = _boom
+    with pytest.raises(hands.NoAnswer):
+        p.lead(
+            {"tick": 5040},
+            _pic(
+                5040,
+                stone=2,
+                engines=[{"nr": 629, "type": siege.facts.CATAPULT, "stone_ammo": 12}],
+            ),
+        )
+    assert 629 not in p.siege_tracker.pending_reloads
+    assert p.siege_tracker.ammo[629] == 12
+
+    # 3. Stock 16 with 10 reserved for pending engine A (629) + empty engine B (630) -> deficit 4!
+    p.siege_tracker.sync(
+        [
+            {"nr": 629, "type": siege.facts.CATAPULT, "stone_ammo": 2},
+            {"nr": 630, "type": siege.facts.CATAPULT, "stone_ammo": 0},
+        ],
+        tick=5080,
+    )
+    p.siege_tracker.reserve_reload(629, tick=5080)
+    assert p.siege_tracker.pending_stone_reserved == 10
+    pic_two = _pic(
+        5080,
+        stone=16,
+        engines=[
+            {"nr": 629, "type": siege.facts.CATAPULT, "stone_ammo": 2},
+            {"nr": 630, "type": siege.facts.CATAPULT, "stone_ammo": 0},
+        ],
+    )
+    assert p._siege_reload_stone_deficit(pic_two) == 4
+
+    # 4. Ascension `siege_half_ammo=True` emits `boulders_added=10` (Vanilla emits `20`)!
+    p_asc = _make_player(slot=2)
+    p_asc.hands = _Hands()
+    p_asc.rules = dataclasses.replace(corpus.VANILLA, siege_half_ammo=True)
+    orders_asc = p_asc.reload_siege_engines(
+        5100,
+        _pic(
+            5100,
+            stone=15,
+            engines=[{"nr": 701, "type": siege.facts.CATAPULT, "stone_ammo": 0, "tribe": 5}],
+        ),
+    )
+    assert len(orders_asc) == 1
+    assert orders_asc[0].boulders_added == 10
+
+    orders_asc_tribe = p_asc.reload_siege_engines(
+        5120,
+        _pic(
+            5120,
+            stone=25,
+            engines=[{"nr": 702, "type": siege.facts.CATAPULT, "stone_ammo": 0, "tribe": 7}],
+        ),
+        prefer_tribe_mode=True,
+    )
+    assert len(orders_asc_tribe) == 1
+    assert orders_asc_tribe[0].boulders_added == 10
+
+    p_van = _make_player(slot=2)
+    p_van.hands = _Hands()
+    orders_van = p_van.reload_siege_engines(
+        5100,
+        _pic(5100, stone=15, engines=[{"nr": 703, "type": siege.facts.CATAPULT, "stone_ammo": 0}]),
+    )
+    assert len(orders_van) == 1
+    assert orders_van[0].boulders_added == 20
+
+
+@pytest.mark.parametrize(
+    "slow_means",
+    [
+        {"gold": 0, "income": 0.02, "fire": 10, "arrivals": 80.0},  # 3,000 ticks/man by gold
+        {"gold": 0, "income": 0.001, "fire": 10, "arrivals": 80.0},  # 60,000 ticks/man by gold
+        {"gold": 2000, "income": 1.0, "fire": 0, "arrivals": 3000.0},  # 3,000 ticks/man by fire
+        {"gold": 2000, "income": 1.0, "fire": 0, "arrivals": 550.0},  # 1,650 total > 1,500 cap
+    ],
+)
+def test_strike_reinforcement_batch_wait_cap_releases_waiting_men_when_slow(slow_means):
+    """Opus P2 #2: 1-3 waiting reinforcements NEVER sit idle for 6,000 ticks when recruit wait
+    exceeds the finite batching cap (per_man > 600 or total fill_wait > 1500), while fast
+    recruitment (arrivals=80-150) continues to batch cleanly."""
+    strikes = strike.Strikes()
+    plan = strike.aims.Plan(
+        None,
+        strike.aims.Aim(4, "lord", 12, 500.0, 1000.0, waits=strike.SURVEY),
+        12,
+        0.5,
+    )
+    strikes.aims.choose = lambda *_a: plan
+    fast_means = {"gold": 2000, "income": 1.0, "fire": 0, "arrivals": 120.0}
+
+    first = list(range(101, 107))
+    orders1 = strikes.decide(_strike_picture(first, tick=20000, means=fast_means))
+    assert orders1 and strikes.out == set(first)
+    marching = dict.fromkeys(first, (185, 200))
+
+    # Fast recruitment (120 ticks/man -> fill_wait=360 <= 1500): holds 1 waiting man for batch!
+    strikes.decide(_strike_picture(marching | {201: (160, 200)}, tick=20040, means=fast_means))
+    assert 201 not in strikes.out
+
+    # Slow recruitment (exceeds 600 ticks/man or 1500 total cap): releases waiting man cleanly!
+    strikes.decide(_strike_picture(marching | {201: (160, 200)}, tick=20080, means=slow_means))
+    assert 201 in strikes.out

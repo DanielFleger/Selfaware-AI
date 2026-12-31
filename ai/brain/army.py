@@ -558,7 +558,7 @@ _DEFENSE_REASSIGN_DWELL = (
     120  # ticks to damp non-urgent guard_home <-> rings_home <-> raid_at_home oscillation
 )
 _DEFENSE_NONURGENT = frozenset({"guard_home", "rings_home", "raid_at_home"})
-_LEAD_HOME_MAX_NEW = 16  # per-look budget for new safe-ground _lead_home route searches
+_LEAD_HOME_MAX_NEW_GOALS = 6  # per-look budget for new distinct safe-ground _lead_home destinations
 _SIEGE_STALL_LOOKS = (
     3  # consecutive looks within <= 2 tiles of origin before rotating standoff waypoint
 )
@@ -1185,6 +1185,9 @@ class Council:
         self.post = None  # the tile her lord stood on when they were told where to stand
         # man of hers who is led home around what would hit him -> (the tile he was sent to, the tiles of his way, those on which he turns) (_lead_home)
         self.led = {}
+        self._pending_lead_home = (
+            set()
+        )  # units deferred by distinct-goal budget in _lead_home; reconsidered next look
         self.lord_out = False  # whether her lord has been sent down from his keep (_lord)
         self.lord_nr = None  # unit number of her own lord when sent to fight (_lord)
         self.held = False  # whether everybody is needed at her keep (_lord_in_danger)
@@ -1243,6 +1246,7 @@ class Council:
         self.by_lord.clear()
         self.post = None
         self.led.clear()
+        self._pending_lead_home.clear()
         self.lord_out = False
         self.lord_nr = None
         self.held = False
@@ -1292,9 +1296,48 @@ class Council:
         return max(4.0, raw_reach - 3.0)
 
     @staticmethod
-    def _snap_walkable_tile(s, tile, toward, ref_pos, max_dist):
-        """Snap `tile` to a walkable tile staying strictly within `max_dist` of `ref_pos`."""
+    def _current_unit_uids(s):
+        """Return `{unit_nr: uid}` combining `s["unit_uids"]` with `s["siege_engines"]` `uid` fields."""
+        uids = {}
+        for eng in s.get("siege_engines") or ():
+            if isinstance(eng, collections.abc.Mapping):
+                enr = eng.get("nr")
+                euid = eng.get("uid")
+                if enr is not None and euid is not None:
+                    uids[enr] = euid
+        raw_uids = s.get("unit_uids")
+        if isinstance(raw_uids, collections.abc.Mapping):
+            for nr, uid in raw_uids.items():
+                if uid is not None:
+                    uids[nr] = uid
+        return uids
+
+    @staticmethod
+    def _snap_walkable_tile(s, tile, toward, ref_pos, max_dist, *, origin=None, kind=None):
+        """Snap `tile` to a walkable tile staying strictly within `max_dist` of `ref_pos`.
+
+        When `origin` (or `toward`) is known and `s["road"]` provides `.way`, validates that
+        `road.way(kind, origin, cand)` returns a valid path (not `None`), returning `None`
+        when `tile` (e.g. inside a closed 5x5 rock block) is unreachable so callers can rotate
+        to another angle or candidate tile.
+        """
         road = s.get("road")
+        check_origin = origin if origin is not None else toward
+        way_fn = getattr(road, "way", None) if road is not None else None
+        way_kind = kind if kind is not None else ARAB_ARCHER
+        orig_int = (
+            (round(check_origin[0]), round(check_origin[1])) if check_origin is not None else None
+        )
+
+        def _reachable(cand):
+            if not callable(way_fn) or orig_int is None:
+                return True
+            cand_int = (round(cand[0]), round(cand[1]))
+            try:
+                return way_fn(way_kind, orig_int, cand_int) is not None
+            except Exception:
+                return True
+
         if road is not None and hasattr(road, "footing"):
             try:
                 snapped = road.footing(tile, toward)
@@ -1303,6 +1346,7 @@ class Council:
             if (
                 snapped is not None
                 and math.hypot(snapped[0] - ref_pos[0], snapped[1] - ref_pos[1]) <= max_dist
+                and _reachable(snapped)
             ):
                 return tuple(snapped)
         ground_fn = s.get("ground")
@@ -1313,8 +1357,12 @@ class Council:
                 snapped_list = None
             if snapped_list and snapped_list[0] is not None:
                 cand_tile = tuple(snapped_list[0])
-                if math.hypot(cand_tile[0] - ref_pos[0], cand_tile[1] - ref_pos[1]) <= max_dist:
+                if math.hypot(
+                    cand_tile[0] - ref_pos[0], cand_tile[1] - ref_pos[1]
+                ) <= max_dist and _reachable(cand_tile):
                     return cand_tile
+        if not _reachable(tile):
+            return None
         return tile
 
     def _split_ranged_attack(
@@ -1324,7 +1372,9 @@ class Council:
         shooters (`move` to a walkable standoff tile inside `eff_reach * 0.80` of `target_pos`).
 
         Guarantees ZERO human-controlled shooters ever receive an out-of-range `attack` order
-        that OpenSHC `acquireShootTarget.cpp:104-110` silently drops into IDLE.
+        that OpenSHC `acquireShootTarget.cpp:104-110` silently drops into IDLE, and reuses
+        an existing valid standoff waypoint when the target shifted <= 4 tiles so chasing
+        shooters do not churn move orders every look.
         """
         if not units:
             return []
@@ -1381,13 +1431,71 @@ class Council:
                 max(6, min(393, round(tx + dx * scale))),
                 max(6, min(393, round(ty + dy * scale))),
             )
-            if snap_fn is not None:
-                wp = snap_fn(raw_wp, origin, target_pos, float(bucket_reach))
-            else:
-                wp = self._snap_walkable_tile(s, raw_wp, origin, target_pos, float(bucket_reach))
-            if math.hypot(wp[0] - tx, wp[1] - ty) > float(bucket_reach):
+            sample_kind = kinds.get(group[0], ARAB_ARCHER)
+            base_angle = math.atan2(origin[1] - ty, origin[0] - tx)
+            wp = None
+            for deg in (0, 30, -30, 60, -60, 90, -90, 120, -120):
+                if deg == 0:
+                    cand_raw = raw_wp
+                else:
+                    ang = base_angle + math.radians(deg)
+                    cand_raw = (
+                        max(6, min(393, round(tx + standoff_dist * math.cos(ang)))),
+                        max(6, min(393, round(ty + standoff_dist * math.sin(ang)))),
+                    )
+                if snap_fn is not None:
+                    try:
+                        cand = snap_fn(
+                            cand_raw,
+                            origin,
+                            target_pos,
+                            float(bucket_reach),
+                            origin=origin,
+                            kind=sample_kind,
+                        )
+                    except TypeError:
+                        cand = snap_fn(cand_raw, origin, target_pos, float(bucket_reach))
+                else:
+                    cand = self._snap_walkable_tile(
+                        s,
+                        cand_raw,
+                        origin,
+                        target_pos,
+                        float(bucket_reach),
+                        origin=origin,
+                        kind=sample_kind,
+                    )
+                if cand is not None and math.hypot(cand[0] - tx, cand[1] - ty) <= float(
+                    bucket_reach
+                ):
+                    wp = cand
+                    break
+            if wp is None:
                 wp = raw_wp
-            result.append((group, self._order(s, mode, "move", wp, reason, place)))
+            # Hysteresis (Opus P2 #5): reuse an existing valid standoff waypoint when the target
+            # shifted only slightly so chasing shooters do not churn move orders every look.
+            reused_by_wp: dict[tuple[int, int], list[int]] = {}
+            fresh_group: list[int] = []
+            max_reuse_reach = float(bucket_reach) * 0.90
+            for nr in group:
+                prev = self.given.get(nr)
+                if (
+                    prev is not None
+                    and prev[0] == "move"
+                    and isinstance(prev[1], (tuple, list))
+                    and len(prev[1]) == 2
+                ):
+                    pg = (int(prev[1][0]), int(prev[1][1]))
+                    if math.hypot(pg[0] - tx, pg[1] - ty) <= max_reuse_reach and (
+                        distance(pg, wp) <= 4
+                    ):
+                        reused_by_wp.setdefault(pg, []).append(nr)
+                        continue
+                fresh_group.append(nr)
+            for pg, sub in sorted(reused_by_wp.items()):
+                result.append((sub, self._order(s, mode, "move", pg, reason, place)))
+            if fresh_group:
+                result.append((fresh_group, self._order(s, mode, "move", wp, reason, place)))
         return result
 
     def _fight(self, s=None):
@@ -1433,7 +1541,7 @@ class Council:
         # Evict stale state for any unit slot whose kind or entity UID changed (UID reuse, e.g. Slave -> Catapult)
         cur_kinds = s.get("kinds") or {}
         cur_ms_kinds = s.get("mobile_siege_kinds") or {}
-        cur_uids = s.get("unit_uids") or {}
+        cur_uids = self._current_unit_uids(s)
         reused = set()
         for nr in mine_set:
             new_kind = cur_ms_kinds.get(nr, cur_kinds.get(nr))
@@ -1453,11 +1561,13 @@ class Council:
             self._unit_uids.pop(dead, None)
             self._siege_watchdog.pop(dead, None)
             self._def_role_state.pop(dead, None)
+            self._pending_lead_home.discard(dead)
         for nr in reused:
             self.given.pop(nr, None)
             self.stood.pop(nr, None)
             self.told.pop(nr, None)
             self.led.pop(nr, None)
+            self._pending_lead_home.discard(nr)
             self._siege_watchdog.pop(nr, None)
             self._def_role_state.pop(nr, None)
             self.marks.pop(nr, None)
@@ -1933,12 +2043,15 @@ class Council:
         stuck_siege = self._siege_stuck_now
         scene_obj = None
         pending_new = []
+        active_candidates = set()
+        reconsider = set(news) | self._pending_lead_home
         for nr, (verb, goal) in self.given.items():
             here = s["positions"].get(nr)
             if verb not in ("guard", "move") or nr in busy or nr in stuck_siege or here is None:
                 continue
             if distance(here, goal) <= ARRIVED:
                 continue
+            active_candidates.add(nr)
             way = known[nr] if nr in known and known[nr][0] == goal else None
             if scene_obj is None:
                 scene_obj = scene()
@@ -1947,25 +2060,33 @@ class Council:
                 near = min(range(len(way[1])), key=lambda n: distance(way[1][n], here_t))
                 if not any(map(scene_obj.burns, way[1][near:])):
                     self.led[nr] = way
+                    self._pending_lead_home.discard(nr)
                     continue
             kind = s["kinds"].get(nr)
             danger = scene_obj if kind == ASSASSIN else scene_obj.seen_by_all()
             fire = scene_obj.fire_near(here_t, strike.THERE)
             in_harm = bool(fire or danger.harm(here_t))
-            if not (way or in_harm or nr in news):
+            is_new = nr in reconsider
+            if not (way or in_harm or is_new):
                 continue
-            pending_new.append(
-                (0 if in_harm else 1, nr, kind, here_t, goal, way, nr in news, in_harm)
-            )
-        # Prioritize units actually in fire/arrow harm first; bound new safe-ground searches per look.
+            pending_new.append((0 if in_harm else 1, nr, kind, here_t, goal, way, is_new, in_harm))
+        # Drop any pending unit that is no longer moving/guarding or has arrived
+        self._pending_lead_home.intersection_update(active_candidates)
+        # Prioritize units actually in fire/arrow harm first; bound new *distinct destination*
+        # searches per look (`_LEAD_HOME_MAX_NEW_GOALS`) while allowing unlimited units sharing an
+        # already-computed reverse tree on the same look (<0.05 ms/unit). Any overflow unit stays
+        # queued in `self._pending_lead_home` so ZERO units are ever permanently dropped!
         pending_new.sort(key=lambda item: (item[0], item[1]))
-        safe_searches = 0
+        searched_goals = set()
         for _prio, nr, kind, here_t, goal, way, is_new, in_harm in pending_new:
-            if not in_harm and safe_searches >= _LEAD_HOME_MAX_NEW:
-                continue
-            if not in_harm:
-                safe_searches += 1
+            goal_key = (tuple(goal), kind == ASSASSIN)
+            if not in_harm and goal_key not in searched_goals:
+                if len(searched_goals) >= _LEAD_HOME_MAX_NEW_GOALS:
+                    self._pending_lead_home.add(nr)
+                    continue
+            searched_goals.add(goal_key)
             computed = self._way_home(scene_obj, kind, here_t, goal, nr, way, is_new)
+            self._pending_lead_home.discard(nr)
             if computed:
                 self.led[nr] = computed
         return []
@@ -1980,10 +2101,12 @@ class Council:
                 return way
         danger = scene if kind == ASSASSIN else scene.seen_by_all()
         fire = scene.fire_near(here, strike.THERE)
-        if not (way or fire or new or danger.harm(here)):
+        in_harm = bool(way or fire or danger.harm(here))
+        if not (in_harm or new):
             return None
         # Fast guard: check the game's straight way BEFORE running expensive scene.home() Dijkstra!
-        if not (way or fire or danger.harm(here)):
+        game = None
+        if not in_harm:
             game = scene.way(kind, here, tuple(goal))
             if game is not None and not any(map(danger.harm, game.tiles)):
                 return None
@@ -1991,9 +2114,11 @@ class Council:
         if len(tiles) < 2:
             return None
         has_harm = any(map(danger.harm, tiles))
-        if not (way or fire or danger.harm(here)) and not has_harm:
+        # When `game` was unavailable and the computed route itself has no harm, no guidance is needed;
+        # when `game` WAS dangerous, NEVER discard a safe detour `tiles`!
+        if not in_harm and game is None and not has_harm:
             return None
-        # Skip expensive heading-sensitive weave search on completely safe routes!
+        # Skip expensive heading-sensitive weave search on completely safe detour routes!
         turns = weave.corners(danger, tiles, 1 if nr % 2 else -1) if has_harm else ()
         return goal, tiles, tuple(turns or scene.stations(tiles, strike.PRICE, strike.cover.STAGE))
 
@@ -3150,29 +3275,10 @@ class Council:
             y = max(6, min(393, round(dest[1] + dy * scale)))
             return (x, y)
 
-        def _snap_walkable(tile, toward, ref_pos, max_dist):
-            road = s.get("road")
-            if road is not None and hasattr(road, "footing"):
-                try:
-                    snapped = road.footing(tile, toward)
-                except Exception:
-                    snapped = None
-                if (
-                    snapped is not None
-                    and math.hypot(snapped[0] - ref_pos[0], snapped[1] - ref_pos[1]) <= max_dist
-                ):
-                    return tuple(snapped)
-            ground_fn = s.get("ground")
-            if callable(ground_fn):
-                try:
-                    snapped_list = ground_fn([tile])
-                except Exception:
-                    snapped_list = None
-                if snapped_list and snapped_list[0] is not None:
-                    cand_tile = tuple(snapped_list[0])
-                    if math.hypot(cand_tile[0] - ref_pos[0], cand_tile[1] - ref_pos[1]) <= max_dist:
-                        return cand_tile
-            return tile
+        def _snap_walkable(tile, toward, ref_pos, max_dist, *, origin=None, kind=None):
+            return self._snap_walkable_tile(
+                s, tile, toward, ref_pos, max_dist, origin=origin, kind=kind
+            )
 
         def _siege_in_support_range(cand):
             if not mobile_siege or cand not in keeps:
@@ -3570,24 +3676,26 @@ class Council:
                 and getattr(house, "kind", None) != raid.CAMP
             ]
             if artillery:
-                unit_uids = s.get("unit_uids") or {}
+                unit_uids = self._current_unit_uids(s)
                 wp_cap = max(15.0, float(fire_range - 2))
+                road_obj = s.get("road")
+                road_way_fn = getattr(road_obj, "way", None) if road_obj is not None else None
+
+                def _fort_priority(f, origin_pt):
+                    return (
+                        distance((f["x"], f["y"]), origin_pt)
+                        - (
+                            6
+                            if f["type"] in _FORT_GATEHOUSES
+                            else (4 if f["type"] in (77, 78) else 0)
+                        ),
+                        f["nr"],
+                    )
 
                 def _pick_art_target(origin_pt, escalated_set):
                     avail_forts = [f for f in all_forts if f["nr"] not in escalated_set]
                     if avail_forts:
-                        ft = min(
-                            avail_forts,
-                            key=lambda f: (
-                                distance((f["x"], f["y"]), origin_pt)
-                                - (
-                                    6
-                                    if f["type"] in _FORT_GATEHOUSES
-                                    else (4 if f["type"] in (77, 78) else 0)
-                                ),
-                                f["nr"],
-                            ),
-                        )
+                        ft = min(avail_forts, key=lambda f: _fort_priority(f, origin_pt))
                         return ft["nr"], (ft["x"], ft["y"])
                     avail_houses = [
                         (b_nr, bh) for b_nr, bh in target_houses if b_nr not in escalated_set
@@ -3600,7 +3708,9 @@ class Council:
                         return b_nr, tuple(b_house.corner)
                     return None, None
 
-                def _pick_rotated_wp(origin_pt, target_pt, failed_wps, cached_wp=None):
+                def _pick_rotated_wp(
+                    origin_pt, target_pt, failed_wps, cached_wp=None, *, eng_kind=39
+                ):
                     bx, by = target_pt
                     if (
                         cached_wp is not None
@@ -3612,7 +3722,21 @@ class Council:
                         and math.hypot(cached_wp[0] - origin_pt[0], cached_wp[1] - origin_pt[1])
                         > 2.0
                     ):
-                        return cached_wp
+                        cached_ok = True
+                        if callable(road_way_fn):
+                            try:
+                                cached_ok = (
+                                    road_way_fn(
+                                        eng_kind,
+                                        (round(origin_pt[0]), round(origin_pt[1])),
+                                        (round(cached_wp[0]), round(cached_wp[1])),
+                                    )
+                                    is not None
+                                )
+                            except Exception:
+                                cached_ok = True
+                        if cached_ok:
+                            return cached_wp
                     base_angle = math.atan2(origin_pt[1] - by, origin_pt[0] - bx)
                     for deg in _SIEGE_ROTATION_DEGREES:
                         if deg == 0 and not failed_wps:
@@ -3623,7 +3747,16 @@ class Council:
                                 max(6, min(393, round(bx + siege_standoff * math.cos(ang)))),
                                 max(6, min(393, round(by + siege_standoff * math.sin(ang)))),
                             )
-                        cand = _snap_walkable(raw_cand, origin_pt, target_pt, wp_cap)
+                        cand = _snap_walkable(
+                            raw_cand,
+                            origin_pt,
+                            target_pt,
+                            wp_cap,
+                            origin=origin_pt,
+                            kind=eng_kind,
+                        )
+                        if cand is None:
+                            continue
                         dist_t = math.hypot(cand[0] - bx, cand[1] - by)
                         if not (15.0 <= dist_t <= wp_cap):
                             continue
@@ -3661,8 +3794,44 @@ class Council:
                             "attempts": 0,
                             "failed_wps": [],
                             "escalated_targets": set(),
+                            "escalated_pos": None,
                         }
                         self._siege_watchdog[nr] = wd
+
+                    # Clear stale escalations & failed waypoints once the engine has moved >= 8 tiles
+                    # away from the position where escalation occurred!
+                    esc_pos = wd.get("escalated_pos")
+                    if (
+                        pos is not None
+                        and esc_pos is not None
+                        and (wd["escalated_targets"] or wd["failed_wps"])
+                        and math.hypot(pos[0] - esc_pos[0], pos[1] - esc_pos[1]) >= 8.0
+                    ):
+                        wd["escalated_targets"].clear()
+                        wd["failed_wps"] = []
+                        wd["escalated_pos"] = None
+
+                    # BEFORE filtering escalated_targets, check if the engine is ALREADY within
+                    # `fire_range` of ANY standing enemy fortification (including escalated ones!).
+                    if pos is not None and all_forts:
+                        in_range_forts = [
+                            f
+                            for f in all_forts
+                            if math.hypot(pos[0] - f["x"], pos[1] - f["y"]) <= fire_range
+                        ]
+                        if in_range_forts:
+                            best_fort = min(in_range_forts, key=lambda f: _fort_priority(f, pos))
+                            t_nr = best_fort["nr"]
+                            wd["escalated_targets"].discard(t_nr)
+                            if not wd["escalated_targets"]:
+                                wd["escalated_pos"] = None
+                            wd["target_nr"] = t_nr
+                            wd["waypoint"] = None
+                            wd["origin"] = pos
+                            wd["first_tick"] = tick
+                            wd["attempts"] = 0
+                            in_range_by_target.setdefault(t_nr, []).append(nr)
+                            continue
 
                     origin_pt = pos if pos is not None else home
                     t_nr, t_pos = _pick_art_target(origin_pt, wd["escalated_targets"])
@@ -3715,6 +3884,7 @@ class Council:
                                 wd["origin"] = pos
                                 if len(wd["failed_wps"]) >= _SIEGE_MAX_FAILED_WPS:
                                     wd["escalated_targets"].add(t_nr)
+                                    wd["escalated_pos"] = pos
                                     wd["failed_wps"] = []
                                     esc = {
                                         "unit": nr,
@@ -3749,7 +3919,7 @@ class Council:
                             else None
                         )
                         chosen_wp = _pick_rotated_wp(
-                            origin_pt, t_pos, wd["failed_wps"], cached_wp=cached_wp
+                            origin_pt, t_pos, wd["failed_wps"], cached_wp=cached_wp, eng_kind=kind
                         )
                         if chosen_wp is not None:
                             wd["waypoint"] = chosen_wp
@@ -3760,6 +3930,7 @@ class Council:
                             st.siege_waypoint = chosen_wp
                             break
                         wd["escalated_targets"].add(t_nr)
+                        wd["escalated_pos"] = origin_pt
                         wd["failed_wps"] = []
                         esc = {
                             "unit": nr,
@@ -3903,9 +4074,15 @@ class Council:
                                 escort_wp = primary_wp
                             else:
                                 escort_wp = _standoff(primary_wp, oor_center, 8.0)
-                            escort_wp = _snap_walkable(
-                                escort_wp, oor_center, primary_wp, max(dist_to_wp, 12.0)
+                            snapped_escort = _snap_walkable(
+                                escort_wp,
+                                oor_center,
+                                primary_wp,
+                                max(dist_to_wp, 12.0),
+                                origin=oor_center,
                             )
+                            if snapped_escort is not None:
+                                escort_wp = snapped_escort
                             orders.append(
                                 (
                                     escort_ids,

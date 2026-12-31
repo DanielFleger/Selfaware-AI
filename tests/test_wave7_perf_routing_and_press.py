@@ -882,6 +882,7 @@ def test_hands_halt_dispatch_anchored_deadline_exits_within_budget_when_sent_at_
     ticks = iter([5000, 5005, 10])
     bridge_rw = _SnapAndPeekBridge(
         {30: {"owner": 2, "sent_at": hands.AT_A_UNIT, "walks": 2, "state": 101}},
+        start_tick=5000,
         support_snap=False,
     )
     orig = bridge_rw.__call__
@@ -896,6 +897,58 @@ def test_hands_halt_dispatch_anchored_deadline_exits_within_budget_when_sent_at_
     h_rw.halt([30])
     assert h_rw.stopped == ([30], 0)
     assert len(bridge_rw.questions) == 1 + 3
+
+    # Case D (Astra P1 #2): dispatch at tick 1000, first poll at tick 1060 ->
+    # MUST exit immediately on the first poll reporting actual elapsed 60 (NOT poll to 1100!)
+    bridge_lag = _SnapAndPeekBridge(
+        {30: {"owner": 2, "sent_at": hands.AT_A_UNIT, "walks": 2, "state": 101}},
+        start_tick=1000,
+        tick_step=10,
+        support_snap=False,
+    )
+    orig_lag = bridge_lag.__call__
+
+    def lag_to_1060(cmds):
+        if any(c.get("peek") == hands.GAME_TICK for c in cmds) and bridge_lag.tick == 1000:
+            bridge_lag.tick = 1060
+        return orig_lag(cmds)
+
+    h_lag = hands.Hands(lag_to_1060, 2)
+    h_lag.halt([30])
+    assert len(bridge_lag.questions) == 2  # 1 dispatch + 1 poll ONLY!
+    assert h_lag.stopped == ([30], 60)
+
+    # Explicit dispatch_tick kwarg also anchors cleanly even when first poll lags to 1060
+    bridge_lag2 = _SnapAndPeekBridge(
+        {30: {"owner": 2, "sent_at": hands.AT_A_UNIT, "walks": 2, "state": 101}},
+        start_tick=1060,
+        tick_step=10,
+        support_snap=False,
+    )
+    h_lag2 = hands.Hands(bridge_lag2, 2)
+    h_lag2.halt([30], dispatch_tick=1000)
+    assert len(bridge_lag2.questions) == 2
+    assert h_lag2.stopped == ([30], 60)
+
+    # Partial lag (dispatch@1000, polls@1025, 1035, 1045) exits at 1045 with elapsed == 45!
+    poll_ticks = iter([1025, 1035, 1045, 1055, 1065])
+    bridge_part = _SnapAndPeekBridge(
+        {30: {"owner": 2, "sent_at": hands.AT_A_UNIT, "walks": 2, "state": 101}},
+        start_tick=1000,
+        tick_step=0,
+        support_snap=False,
+    )
+    orig_part = bridge_part.__call__
+
+    def partial_lag(cmds):
+        if any(c.get("peek") == hands.GAME_TICK for c in cmds):
+            bridge_part.tick = next(poll_ticks)
+        return orig_part(cmds)
+
+    h_part = hands.Hands(partial_lag, 2)
+    h_part.halt([30])
+    assert len(bridge_part.questions) == 1 + 3
+    assert h_part.stopped == ([30], 45)
 
 
 def test_hands_halt_and_in_the_middle_use_snap_and_share_wire_line_capability():
@@ -966,6 +1019,73 @@ def test_hands_halt_and_in_the_middle_use_snap_and_share_wire_line_capability():
     assert h_leg2._snap_supported is False
 
 
+@pytest.mark.parametrize("attach_attr", [False, True])
+def test_hands_recovers_wire_line_through_watched_wrapper_and_uses_snap_on_6_unit_halt(
+    attach_attr,
+):
+    """Astra P0 #3 regression: `run.py:883` wraps `wire.Line.ask` in a `watched()` closure.
+    `_shared_line()` MUST recover `wire.Line` through BOTH plain closures and `_wire_line`
+    attributes (plus nested/cyclic wrappers) so `Press` SNAP detection propagates immediately
+    to `Hands`: a 6-unit halt issues SNAPs and <= 6 `GAME_TICK` PEEKs (0 unit PEEKs!)."""
+    units = {
+        nr: {"owner": 2, "sent_at": hands.AT_A_UNIT, "walks": 2, "state": 101, "strikes_at": 0}
+        for nr in range(10, 16)
+    }
+    bridge = _SnapAndPeekBridge(units, start_tick=1000, tick_step=10)
+    line = wire.Line(bridge)
+    pr = hands.Press(line.ride)
+
+    # Production-shaped Player.watched(send) closure capturing `self` + `send`
+    class _FakePlayer:
+        def __init__(self, raw_send):
+            self.stopped = False
+            self.send = self.watched(raw_send)
+
+        def watched(self, send):
+            def sent(commands):
+                if self.stopped:
+                    raise hands.NotStamped("halted")
+                return send(commands)
+
+            if attach_attr:
+                sent._wire_line = line
+            return sent
+
+    # Also wrap once more in an outer closure (like lordschutz) to exercise multi-level unwrapping!
+    player = _FakePlayer(line.ask)
+
+    def outer_guard(cmds):
+        return player.send(cmds)
+
+    assert hands._shared_line(player.send) is line
+    assert hands._shared_line(outer_guard) is line
+
+    # Cycle-safety check: self-referential closure terminates cleanly with None
+    box: list = []
+
+    def cyclic(cmds):
+        return box[0](cmds)
+
+    box.append(cyclic)
+    assert hands._shared_line(cyclic) is None
+
+    # Press verifies SNAP on 5 units -> Hands behind watched() IMMEDIATELY inherits SNAP!
+    pr.send_out(2, dict.fromkeys(range(10, 15), hands.Goal("unit", 113, True)))
+    pr.turn(100)
+    assert pr._snap_supported is True
+
+    bridge.questions.clear()
+    h = hands.Hands(outer_guard, 2)
+    h.halt(list(range(10, 16)))
+
+    snap_count = bridge.count_cmds("snap")
+    all_peeks = [c["peek"] for q in bridge.questions for c in q if "peek" in c]
+    unit_peeks = [addr for addr in all_peeks if addr != hands.GAME_TICK]
+    assert snap_count >= 1
+    assert unit_peeks == [], f"Expected 0 unit PEEKs, got {len(unit_peeks)}"
+    assert len(all_peeks) <= 6, f"Expected <= 6 GAME_TICK PEEKs, got {len(all_peeks)}"
+
+
 # ---------------------------------------------------------------------------
 # 5. Press.lead_out bounded waypoint retry (Catapult 297 regression)
 # ---------------------------------------------------------------------------
@@ -1027,8 +1147,14 @@ def test_press_lead_out_bounds_retries_on_stuck_catapult_and_resets_on_move_or_n
     assert 297 in hand.stuck_weaves[2]
     assert 298 in hand.weaves[2] and 298 not in hand.stuck_weaves.get(2, set())
 
-    # Giving a new weave clears stuck_weaves[2] and resets retry budget
+    # Astra P0 #4: Republishing the IDENTICAL weave keeps 297 suppressed in stuck_weaves[2]
     hand.weave(2, {297: ((219, 194), (225, 194))})
+    assert 297 in hand.stuck_weaves[2]
+    assert 297 not in hand.weaves[2]
+
+    # Giving a genuinely DIFFERENT weave clears stuck_weaves[2] and resets retry budget
+    turns_new = ((221, 200), (225, 200))
+    hand.weave(2, {297: turns_new})
     assert 297 not in hand.stuck_weaves[2]
     assert 297 in hand.weaves[2]
 
@@ -1040,7 +1166,7 @@ def test_press_lead_out_bounds_retries_on_stuck_catapult_and_resets_on_move_or_n
         hand.lead_out(400 + step * 4)
     assert hand._waypoint_retries[297][2] == 4
     # Unchanged refresh preserves retry count
-    hand.weave(2, {297: ((219, 194), (225, 194))})
+    hand.weave(2, {297: turns_new})
     assert hand._waypoint_retries[297][2] == 4
 
     # Unit actually moves > 1 tile away -> resets counter to 1!
@@ -1050,17 +1176,83 @@ def test_press_lead_out_bounds_retries_on_stuck_catapult_and_resets_on_move_or_n
     assert hand._waypoint_retries[297][2] == 1
     assert 297 in hand.weaves[2] and 297 not in hand.stuck_weaves[2]
 
-    # Tick rewind resets retries & stuck_weaves cleanly
+    # Tick rewind resets retries, stuck_weaves, and _stuck_weave_sigs cleanly
     for step in range(7):
         hand.lead_out(430 + step * 4)
     assert 297 in hand.stuck_weaves[2]
+    assert 297 in hand._stuck_weave_sigs
     hand.lead_out(50)  # rewind!
-    assert hand.stuck_weaves == {} and hand._waypoint_retries == {}
+    assert hand.stuck_weaves == {} and hand._waypoint_retries == {} and hand._stuck_weave_sigs == {}
 
-    # reset_epoch() also clears stuck_weaves & retries cleanly
+    # reset_epoch() also clears stuck_weaves, retries, and _stuck_weave_sigs cleanly
     hand.weave(2, {297: ((219, 194),)})
     for step in range(7):
         hand.lead_out(60 + step * 4)
     assert 297 in hand.stuck_weaves[2]
+    assert 297 in hand._stuck_weave_sigs
     hand.reset_epoch()
-    assert hand.stuck_weaves == {} and hand._waypoint_retries == {}
+    assert hand.stuck_weaves == {} and hand._waypoint_retries == {} and hand._stuck_weave_sigs == {}
+
+
+@pytest.mark.parametrize("use_snap", [False, True])
+def test_press_weave_unchanged_refresh_does_not_restart_retries_astra_p0_4(use_snap):
+    """Astra P0 #4 exact probe: stationary Catapult 297 polled 40 times with identical
+    `Press.weave()` refresh every 8 polls under BOTH SNAP and PEEK emits strictly 6 moves
+    (NOT 30!), and publishing a DIFFERENT waypoint (or calling `let_be`) immediately resumes."""
+    units = {
+        297: {
+            "owner": 2,
+            "type": 39,
+            "state": hands.FREE[1],
+            "at": (217, 196),
+            "goes": (217, 196),
+            "walks": 0,
+        },
+    }
+    bridge = _SnapAndPeekBridge(units, support_snap=use_snap)
+    hand = hands.Press(bridge, use_snap=use_snap)
+    same_turns = ((219, 194), (225, 194))
+    hand.weave(2, {297: same_turns})
+
+    moves = 0
+    for poll in range(40):
+        if poll > 0 and poll % 8 == 0:
+            # Simulates run.py:9172 republishing the exact same unchanged weave every brain look!
+            hand.weave(2, {297: same_turns})
+        q_before = len(bridge.questions)
+        hand.lead_out(100 + poll * 4)
+        for q in bridge.questions[q_before:]:
+            for c in q:
+                if "angriff" in c and 297 in c["angriff"].get("einheiten", ()):
+                    moves += 1
+
+    assert moves == hands.MAX_WAYPOINT_RETRIES == 6
+    assert 297 not in hand.weaves[2]
+    assert 297 in hand.stuck_weaves[2]
+    assert hand._stuck_weave_sigs[297] == same_turns
+
+    # Publishing a genuinely DIFFERENT waypoint immediately resumes!
+    new_turns = ((222, 202), (228, 202))
+    hand.weave(2, {297: new_turns})
+    assert 297 in hand.weaves[2]
+    assert 297 not in hand.stuck_weaves[2]
+    assert 297 not in hand._stuck_weave_sigs
+
+    q_before = len(bridge.questions)
+    hand.lead_out(400)
+    resumed_moves = [
+        tuple(c["angriff"]["lauf"])
+        for q in bridge.questions[q_before:]
+        for c in q
+        if "angriff" in c and 297 in c["angriff"].get("einheiten", ())
+    ]
+    assert resumed_moves == [(222, 202)]
+
+    # Drop again, then verify `let_be()` clears suppression cleanly
+    for step in range(7):
+        hand.lead_out(410 + step * 4)
+    assert 297 in hand.stuck_weaves[2] and 297 in hand._stuck_weave_sigs
+    hand.let_be(2, {297})
+    assert 297 not in hand.stuck_weaves[2] and 297 not in hand._stuck_weave_sigs
+    hand.weave(2, {297: new_turns})
+    assert 297 in hand.weaves[2]

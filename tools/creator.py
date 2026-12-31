@@ -210,8 +210,9 @@ def _make_switch_sv(
 
 
 def simulate_pack_switches(pack: AIPackV2) -> dict[str, Any]:
-    """Run an offline MindEngine posture sweep across 6 canonical match regimes."""
-    dwell = max(400, int(pack.portfolio.min_phase_dwell_ticks))
+    """Run an offline MindEngine posture sweep across canonical match regimes + crisis recovery."""
+    raw_dwell = int(pack.portfolio.min_phase_dwell_ticks)
+    dwell = max(400, raw_dwell)
     # Run multiple belief steps after dwell expires so Bayesian posture beliefs converge cleanly.
     step_ticks = (dwell + 200, dwell + 600, dwell + 1000)
 
@@ -223,30 +224,49 @@ def simulate_pack_switches(pack: AIPackV2) -> dict[str, Any]:
             for i in range(count)
         ]
 
-    scenarios: list[tuple[str, dict[str, Any]]] = [
-        (
-            "neutral",
+    neutral_spec: dict[str, Any] = {
+        "ticks": (raw_dwell + 100,),
+        "gold": 500,
+        "wood": 80,
+        "food": 80,
+        "own_units": _own_army(4, facts.ARCHER, 5000),
+        "enemy_units": [
             {
-                "ticks": (40,),
-                "gold": 500,
-                "wood": 80,
-                "food": 80,
-                "own_units": _own_army(4, facts.ARCHER, 5000),
-                "enemy_units": [
-                    {
-                        "nr": 50 + i,
-                        "owner": 2,
-                        "type": facts.ARCHER,
-                        "x": 270 + i,
-                        "y": 270,
-                        "health": 5000,
-                    }
-                    for i in range(4)
-                ],
-                "enemy_buildings": {},
-                "own_lord_hp": 150000,
-            },
-        ),
+                "nr": 50 + i,
+                "owner": 2,
+                "type": facts.ARCHER,
+                "x": 270 + i,
+                "y": 270,
+                "health": 5000,
+            }
+            for i in range(4)
+        ],
+        "enemy_buildings": {},
+        "own_lord_hp": 150000,
+    }
+    crisis_spec: dict[str, Any] = {
+        "ticks": (200,),
+        "gold": 300,
+        "wood": 30,
+        "food": 40,
+        "own_units": _own_army(2, facts.ARCHER, 4000),
+        "enemy_units": [
+            {
+                "nr": 120 + i,
+                "owner": 2,
+                "type": facts.SWORDSMAN,
+                "x": 104 + (i % 3),
+                "y": 103 + (i // 3),
+                "health": 18000,
+            }
+            for i in range(8)
+        ],
+        "enemy_buildings": {},
+        "own_lord_hp": 40000,
+    }
+
+    scenarios: list[tuple[str, dict[str, Any]]] = [
+        ("neutral", neutral_spec),
         (
             "rush",
             {
@@ -338,27 +358,15 @@ def simulate_pack_switches(pack: AIPackV2) -> dict[str, Any]:
                 "own_lord_hp": 150000,
             },
         ),
+        ("home_crisis", crisis_spec),
         (
-            "home_crisis",
+            "post_crisis_recovery",
             {
-                "ticks": (200,),
-                "gold": 300,
-                "wood": 30,
-                "food": 40,
-                "own_units": _own_army(2, facts.ARCHER, 4000),
-                "enemy_units": [
-                    {
-                        "nr": 120 + i,
-                        "owner": 2,
-                        "type": facts.SWORDSMAN,
-                        "x": 104 + (i % 3),
-                        "y": 103 + (i // 3),
-                        "health": 18000,
-                    }
-                    for i in range(8)
-                ],
-                "enemy_buildings": {},
-                "own_lord_hp": 40000,
+                "phases": (
+                    (200, crisis_spec),
+                    (240, neutral_spec),
+                    (200 + raw_dwell + 100, neutral_spec),
+                ),
             },
         ),
     ]
@@ -380,16 +388,17 @@ def simulate_pack_switches(pack: AIPackV2) -> dict[str, Any]:
         st.last_switch_tick = 0
         bundle = None
         switched_any = False
-        for t in spec["ticks"]:
+        steps = spec["phases"] if "phases" in spec else tuple((t, spec) for t in spec["ticks"])
+        for t, step_spec in steps:
             sv = _make_switch_sv(
                 tick=t,
-                gold=spec["gold"],
-                wood=spec["wood"],
-                food=spec["food"],
-                own_units=spec["own_units"],
-                enemy_units=spec["enemy_units"],
-                enemy_buildings=spec["enemy_buildings"],
-                own_lord_hp=spec["own_lord_hp"],
+                gold=step_spec["gold"],
+                wood=step_spec["wood"],
+                food=step_spec["food"],
+                own_units=step_spec["own_units"],
+                enemy_units=step_spec["enemy_units"],
+                enemy_buildings=step_spec["enemy_buildings"],
+                own_lord_hp=step_spec["own_lord_hp"],
                 fairness=pack.fairness_profile,
             )
             bundle = engine.evaluate(sv, st, context=DecisionContext(monthly_wood_burn=20.0))
@@ -407,6 +416,7 @@ def simulate_pack_switches(pack: AIPackV2) -> dict[str, Any]:
                 "active_ace": bundle.active_ace,
                 "active_strategy": bundle.active_strategy,
                 "switched_ace": switched_any,
+                "dwell_passed": bool(bundle.portfolio_intent.params.get("dwell_passed", False)),
                 "portfolio_action": bundle.portfolio_intent.action,
                 "margin": hyst_gate.inputs.get("margin") if hyst_gate is not None else 0.0,
                 "strategy_scores": dict(bundle.portfolio_intent.params.get("strategy_scores", {})),
@@ -513,15 +523,15 @@ def _cmd_simulate_switches(args: argparse.Namespace) -> int:
         f"[primary={report['primary_strategy']}]"
     )
     print(
-        f"{'Scenario':<14} {'Active Ace':<20} {'Active Strategy':<24} {'Switched':<9} {'Margin':>7}"
+        f"{'Scenario':<21} {'Active Ace':<20} {'Active Strategy':<24} {'Switched':<9} {'Margin':>7}"
     )
-    print("-" * 78)
+    print("-" * 85)
     for row in report["scenarios"]:
         print(
-            f"{row['scenario']:<14} {row['active_ace']:<20} {row['active_strategy']:<24} "
+            f"{row['scenario']:<21} {row['active_ace']:<20} {row['active_strategy']:<24} "
             f"{str(row['switched_ace']):<9} {float(row['margin']):>7.3f}"
         )
-    print("-" * 78)
+    print("-" * 85)
     print(
         f"Distinct aces reached: {len(report['distinct_aces_activated'])}/"
         f"{len(report['defined_aces'])} ({', '.join(report['distinct_aces_activated'])})"

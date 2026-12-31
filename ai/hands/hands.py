@@ -153,16 +153,51 @@ SNAP_LINE = re.compile(r"\bSNAP(?:\s+(.*))?$")
 _LINE_SNAP_SUPPORTED = weakref.WeakKeyDictionary()
 
 
-def _shared_line(send):
-    """Return the underlying `wire.Line` instance when `send` is its bound `ask`/`ride` method."""
-    owner = getattr(send, "__self__", None)
-    if (
-        owner is not None
-        and type(owner).__name__ == "Line"
-        and callable(getattr(owner, "ask", None))
-        and callable(getattr(owner, "ride", None))
-    ):
-        return owner
+def _is_wire_line(obj):
+    """True when `obj` is a `wire.Line` (or compatible transport carrying `_line_snap_key` or `ask`/`ride`)."""
+    if obj is None:
+        return False
+    if hasattr(obj, "_line_snap_key"):
+        return True
+    return callable(getattr(obj, "ask", None)) and callable(getattr(obj, "ride", None))
+
+
+def _shared_line(send, *, _max_depth=6):
+    """Return the underlying `wire.Line` instance for `send`, unwrapping explicit attributes
+    (`_wire_line`, `__self__`, `__wrapped__`, `func`, callable `.send`) and `__closure__` cells
+    up to depth 6 with cycle protection."""
+    if send is None:
+        return None
+    seen = set()
+    queue = [(send, 0)]
+    head = 0
+    while head < len(queue):
+        obj, depth = queue[head]
+        head += 1
+        if obj is None or isinstance(obj, (int, float, str, bytes, bool)):
+            continue
+        oid = id(obj)
+        if oid in seen:
+            continue
+        seen.add(oid)
+        if _is_wire_line(obj):
+            return obj
+        if depth >= _max_depth:
+            continue
+        next_depth = depth + 1
+        for attr in ("_wire_line", "__self__", "__wrapped__", "func", "send"):
+            target = getattr(obj, attr, None)
+            if target is not None and id(target) not in seen:
+                queue.append((target, next_depth))
+        closure = getattr(obj, "__closure__", None)
+        if closure:
+            for cell in closure:
+                try:
+                    val = cell.cell_contents
+                except ValueError:
+                    continue
+                if val is not None and id(val) not in seen:
+                    queue.append((val, next_depth))
     return None
 
 
@@ -685,7 +720,10 @@ class Hands:
         if supported is not None:
             line = _shared_line(self.send)
             if line is not None:
-                _LINE_SNAP_SUPPORTED[line] = supported
+                try:
+                    _LINE_SNAP_SUPPORTED[line] = supported
+                except TypeError:
+                    pass
 
     def _should_use_snap(self, unit_count):
         if unit_count <= 0 or self.use_snap is False or self._snap_supported is False:
@@ -695,7 +733,10 @@ class Hands:
         known = self._snap_supported
         line = _shared_line(self.send)
         if known is None and line is not None:
-            known = _LINE_SNAP_SUPPORTED.get(line)
+            try:
+                known = _LINE_SNAP_SUPPORTED.get(line)
+            except TypeError:
+                known = None
         if known is True:
             return unit_count >= SNAP_THRESHOLD
         if known is False:
@@ -1300,19 +1341,36 @@ class Hands:
             numbers += [number] * len(parts)
         return numbers, commands
 
-    def halt(self, units):
+    def halt(self, units, *, dispatch_tick=None):
         """These stop, and she waits until each of them stands: the game ends the step he is in first. That takes about as many ticks as
         he needs for a tile. The order is the bridge's "angriff" with "halt" (the game's UIT_STOP, 0x00527C80): they are a group
         of their own from then on, without a target. How many ticks that took.
-        The deadline is anchored at dispatch (`begun`) and bounded by `HALT_MAX_TICKS` / `QUESTIONS`
+        The deadline is anchored at actual dispatch (`begun`) and bounded by `HALT_MAX_TICKS` / `QUESTIONS`
         even if a unit stays stuck with `SENT_AT == AT_A_UNIT`."""
         unit_list = list(units)
         order = {"player": self.slot, "angriff": {"einheiten": unit_list, "halt": True}}
-        if not QUEUED.search(self.stamped(self.send([order]))):
+        reply_lines = self.send([order])
+        text = self.stamped(reply_lines)
+        if not QUEUED.search(text):
             raise NoAnswer("ANGRIFF")
-        begun = stopped = (
-            None  # the tick of the first look, and the one at which all of them had heard it
-        )
+        # Anchor deadline at actual dispatch tick:
+        # 1. Explicit `dispatch_tick` kwarg (always authoritative)
+        # 2. `GAME_TICK` PEEK if returned alongside the dispatch reply
+        # 3. `NAMED_TICK` from the bridge's `ANGRIFF eingereiht Tick <T>:` dispatch reply
+        #    (guarding against legacy test stubs hardcoding dummy `Tick 9` while GAME_TICK starts at 1000)
+        begun = None
+        reply_tick = None
+        if dispatch_tick is not None:
+            begun = int(dispatch_tick)
+        else:
+            dispatch_read = read_back(reply_lines)
+            if GAME_TICK in dispatch_read:
+                begun = int.from_bytes(dispatch_read[GAME_TICK], "little")
+            else:
+                named = NAMED_TICK.findall(text)
+                if named:
+                    reply_tick = int(named[-1])
+        stopped = None  # the tick at which all of them had heard it
         tick = 0
         for _ in range(QUESTIONS):
             looked = None
@@ -1325,7 +1383,11 @@ class Hands:
                     self._note_snap_supported(False)
             else:
                 tick, found = looked
-            begun = tick if begun is None else begun
+            if begun is None:
+                if reply_tick is not None and not (reply_tick < 50 and tick - reply_tick >= 500):
+                    begun = reply_tick
+                else:
+                    begun = tick
             if tick < begun or tick - begun >= HALT_MAX_TICKS:
                 break
             there = [his for his in found.values() if his[WHO] and not his[DYING]]
@@ -1608,6 +1670,9 @@ class Press:
         self.turned = {}  # number -> (these tiles, how many of them he has been sent to)
         self._waypoint_retries = {}  # number -> (target_tile, anchor_here, attempts)
         self.stuck_weaves = {}  # place -> set of unit IDs dropped after MAX_WAYPOINT_RETRIES
+        self._stuck_weave_sigs: dict[
+            int, tuple[tuple[int, int], ...]
+        ] = {}  # number -> dropped weave tile tuple suppressed against identical refreshes
         self._snap_cache = None  # _SnapCache for current (epoch, tick)
         self._prefetch_snap = None  # (epoch, tick, {place: set(unit_ids)}) from work()
         self.anew = (
@@ -1699,6 +1764,7 @@ class Press:
         self.turned.clear()
         self._waypoint_retries.clear()
         self.stuck_weaves.clear()
+        self._stuck_weave_sigs.clear()
         self._snap_cache = None
         self._prefetch_snap = None
         self.anew.clear()
@@ -1802,16 +1868,34 @@ class Press:
                 if tick is not None and (self._view_tick is None or tick > self._view_tick):
                     self._view_tick = tick
                 prev_weaves = self.weaves.get(place, {})
-                new_weaves = {nr: tuple(map(tuple, tiles)) for nr, tiles in turns.items()}
+                raw_weaves = {nr: tuple(map(tuple, tiles)) for nr, tiles in turns.items()}
                 stuck = self.stuck_weaves.get(place)
                 for nr in prev_weaves:
-                    if nr not in new_weaves:
+                    if nr not in raw_weaves:
                         self._waypoint_retries.pop(nr, None)
-                for nr, tiles in new_weaves.items():
-                    if prev_weaves.get(nr) != tiles:
+                if stuck is not None:
+                    for nr in list(stuck):
+                        if nr not in raw_weaves:
+                            stuck.discard(nr)
+                            self._stuck_weave_sigs.pop(nr, None)
+                new_weaves = {}
+                for nr, tiles in raw_weaves.items():
+                    stuck_sig = self._stuck_weave_sigs.get(nr)
+                    if stuck_sig is not None:
+                        if tiles == stuck_sig:
+                            # Identical weave republished after MAX_WAYPOINT_RETRIES drop:
+                            # keep suppressed instead of restarting waypoint retries!
+                            self.stuck_weaves.setdefault(place, set()).add(nr)
+                            continue
+                        self._stuck_weave_sigs.pop(nr, None)
+                        if stuck is not None:
+                            stuck.discard(nr)
+                        self._waypoint_retries.pop(nr, None)
+                    elif prev_weaves.get(nr) != tiles:
                         self._waypoint_retries.pop(nr, None)
                         if stuck is not None:
                             stuck.discard(nr)
+                    new_weaves[nr] = tiles
                 self.weaves[place] = new_weaves
                 self._wake_locked()
                 return True
@@ -1831,6 +1915,7 @@ class Press:
                 stuck = self.stuck_weaves.get(place)
                 for nr in units:
                     self._waypoint_retries.pop(nr, None)
+                    self._stuck_weave_sigs.pop(nr, None)
                     if stuck is not None:
                         stuck.discard(nr)
                 goals = self.out.get(place, {})
@@ -1899,7 +1984,10 @@ class Press:
         if supported is not None:
             line = _shared_line(self.send)
             if line is not None:
-                _LINE_SNAP_SUPPORTED[line] = supported
+                try:
+                    _LINE_SNAP_SUPPORTED[line] = supported
+                except TypeError:
+                    pass
 
     def _should_use_snap(self, unit_count, *, need_strikes=False):
         if unit_count <= 0 or self.use_snap is False or self._snap_supported is False:
@@ -1912,7 +2000,10 @@ class Press:
         if known is None:
             line = _shared_line(self.send)
             if line is not None:
-                known = _LINE_SNAP_SUPPORTED.get(line)
+                try:
+                    known = _LINE_SNAP_SUPPORTED.get(line)
+                except TypeError:
+                    known = None
         if known is True:
             return unit_count >= SNAP_THRESHOLD
         if known is False:
@@ -2441,6 +2532,7 @@ class Press:
                 if rewound:
                     self._waypoint_retries.clear()
                     self.stuck_weaves.clear()
+                    self._stuck_weave_sigs.clear()
                     self._snap_cache = None
                 anew, self.anew = self.anew, set()
                 men = {
@@ -2528,6 +2620,7 @@ class Press:
                         if place_weaves is not None and place_weaves.get(nr) == tiles:
                             place_weaves.pop(nr, None)
                             self.stuck_weaves.setdefault(place, set()).add(nr)
+                            self._stuck_weave_sigs[nr] = tuple(tiles)
                             self.turned.pop(nr, None)
                             self._waypoint_retries.pop(nr, None)
                     self._wake_locked()

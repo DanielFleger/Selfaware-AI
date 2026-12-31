@@ -1933,19 +1933,33 @@ def _decode_unit_ranges(
     sites: Mapping[str, int],
     base_range: Mapping[int, int],
 ) -> tuple[dict[int, int], bool, list[str]]:
-    """Decode live unit projectile ranges from `EntityTypeArrayForProjectileRange[38]` + `range_split`."""
+    """Decode live unit projectile ranges from `EntityTypeArrayForProjectileRange[38]` + `range_split`.
+
+    Validates that core projectile entries (bows >= 10, catapult >= 10, xbow >= 10,
+    slinger > 0, firethrower > 0) are strictly positive before accepting the table as live RAM,
+    rejecting all-zero or corrupt reads and falling back cleanly to `base_range`.
+    """
     u_range = dict(base_range)
     failed: list[str] = []
 
     raw_tbl = _read_bytes(ram, ADDR_PROJECTILE_RANGES, WORDS_PROJECTILE_RANGES * 4)
-    got_table = raw_tbl is not None
+    got_table = False
     if raw_tbl is not None:
         vals = struct.unpack_from(f"<{WORDS_PROJECTILE_RANGES}i", raw_tbl)
-        for et_idx, uids in ENTITY_RANGE_INDEX_TO_UNIT_IDS.items():
-            val = vals[et_idx]
-            if 1 <= val <= 250:
-                for uid in uids:
-                    u_range[uid] = int(val)
+        core_min = {
+            1: 10,  # ET_ARROW_AND_DEFAULT (bows: archer/arabbow/harcher)
+            2: 10,  # ET_CATAPULT
+            7: 10,  # ET_CROSSBOWARROW
+            33: 1,  # ET_SLINGER
+            34: 1,  # ET_FIRETHROWER
+        }
+        if all(min_v <= vals[et_idx] <= 250 for et_idx, min_v in core_min.items()):
+            got_table = True
+            for et_idx, uids in ENTITY_RANGE_INDEX_TO_UNIT_IDS.items():
+                val = vals[et_idx]
+                if 1 <= val <= 250:
+                    for uid in uids:
+                        u_range[uid] = int(val)
 
     rs_addr = sites.get("range_split")
     rs_ok = False
@@ -1957,7 +1971,7 @@ def _decode_unit_ranges(
                 stub = _read_bytes(ram, target, 96)
                 if stub is not None:
                     parsed = _parse_range_split_stub(stub)
-                    if parsed is not None:
+                    if parsed is not None and all(10 <= rng <= 250 for rng in parsed.values()):
                         u_range.update(parsed)
                         rs_ok = True
             elif code[:7] == b"\x8b\x04\x85\x58\x63\x5b\x00":
@@ -1965,7 +1979,9 @@ def _decode_unit_ranges(
     if not rs_ok:
         failed.append("range_split")
 
-    return u_range, (got_table and rs_ok), failed
+    if not (got_table and rs_ok):
+        return dict(base_range), False, failed
+    return u_range, True, failed
 
 
 def _decode_siege_half_ammo(

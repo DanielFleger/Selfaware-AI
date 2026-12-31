@@ -19,6 +19,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from ai import _loader
 from ai.brain import army, siege
 from ai.corpus import probe as probe_mod
 from ai.corpus.fingerprint import balance_fingerprint
@@ -52,6 +53,10 @@ from tools.league import live_batch
 from tools.league.ratings import MatchOutcome
 from tools.ucp_series import build_series as build_series_fn
 from tools.ucp_series import validate_series as validate_series_fn
+
+_BRAIN_DIR = Path(__file__).resolve().parent.parent / "ai" / "brain"
+_ways_mod = _loader.load_file("samurai_ways", str(_BRAIN_DIR / "ways.py"))
+_cover_mod = _loader.load_file("samurai_cover", str(_BRAIN_DIR / "cover.py"))
 
 
 def _ascension_rules():
@@ -359,7 +364,8 @@ def test_wave7b_fast_lead_home_guard_and_defensive_hysteresis():
     assert safe_scene.way_calls == 1
     assert safe_scene.home_calls == 0
 
-    # 2. Straight way under fire, detour route safe: home() called, weave.corners() skipped (no harm on detour)!
+    # 2. Straight way under fire, detour route safe: home() called, safe detour RETURNED (NEVER discarded!),
+    #    and weave.corners() skipped (no harm on detour)!
     detour_scene = CountingScene(harm_straight=True, harm_home=False)
     orig_corners = army.weave.corners
     weave_calls = []
@@ -375,45 +381,71 @@ def test_wave7b_fast_lead_home_guard_and_defensive_hysteresis():
         res_detour = army.Council._way_home(detour_scene, 70, (10, 10), (30, 10), 201, None, True)
         assert detour_scene.way_calls == 1
         assert detour_scene.home_calls == 1
-        assert res_detour is None  # detour tiles have no harm and unit not in harm
+        assert res_detour is not None  # Astra P0 #1: safe detour around hazard MUST be returned!
+        assert res_detour[0] == (30, 10)
+        assert res_detour[1] == [(10, 10), (12, 10), (30, 10)]
+        assert res_detour[2] == ((30, 10),)
         assert weave_calls == []
     finally:
         army.weave.corners = orig_corners
 
-    # 3. _lead_home bounds safe-ground new searches per look while prioritizing units in active harm!
-    c_bound = army.Council()
-    many_units = list(range(301, 341))  # 40 units (> _LEAD_HOME_MAX_NEW=16)
-    harm_unit = 339
-    c_bound.given = {nr: ("move", (100, 100)) for nr in many_units}
-    positions = {nr: (50, 50) for nr in many_units}
-    positions[harm_unit] = (55, 55)
+    # 3. _lead_home bounds new DISTINCT destinations per look (`_LEAD_HOME_MAX_NEW_GOALS=6`),
+    #    processes 20+ units sharing destinations on look 1, and defers overflow distinct goals
+    #    to `_pending_lead_home` so ZERO units are permanently dropped!
+    c_shared = army.Council()
+    shared_units = list(range(301, 325))  # 24 units sharing 2 destinations!
+    c_shared.given = {nr: ("move", (100, 100) if nr < 313 else (120, 120)) for nr in shared_units}
+    shared_pos = {nr: (50, 50) for nr in shared_units}
 
-    class BoundScene(CountingScene):
+    class DangerousWayScene(CountingScene):
         def harm(self, tile):
-            return 25.0 if tile == (55, 55) else 0.0
+            return 25.0 if tile == (15, 10) else 0.0
 
         def way(self, _kind, here, goal):
             self.way_calls += 1
-            return SimpleNamespace(tiles=[here, (60, 60), goal])
+            return SimpleNamespace(tiles=[here, (15, 10), goal])
 
         def home(self, here, goal, _price, _at):
             self.home_calls += 1
-            return [here, (60, 60), goal]
+            return [here, (12, 10), goal]
 
-    bscene = BoundScene(harm_straight=False, harm_home=False)
-    s_bound = {
-        "positions": positions,
-        "kinds": dict.fromkeys(many_units, 70),
-        "scene": lambda: bscene,
+    s_shared_scene = DangerousWayScene(harm_straight=True, harm_home=False)
+    s_shared = {
+        "positions": shared_pos,
+        "kinds": dict.fromkeys(shared_units, 70),
+        "scene": lambda: s_shared_scene,
     }
-    orig_corners = army.weave.corners
-    army.weave.corners = lambda *_a, **_k: []
-    try:
-        c_bound._lead_home(s_bound, set(many_units))
-    finally:
-        army.weave.corners = orig_corners
-    assert harm_unit in c_bound.led  # unit in active harm ALWAYS routed!
-    assert bscene.way_calls <= army._LEAD_HOME_MAX_NEW  # safe searches strictly bounded!
+    c_shared._lead_home(s_shared, set(shared_units))
+    # All 24 units share 2 destinations (<= 6 distinct-goal cap) -> ALL 24 routed on look 1!
+    assert set(c_shared.led) == set(shared_units)
+    assert c_shared._pending_lead_home == set()
+
+    # Now test 10 units with 10 DISTINCT destinations (> _LEAD_HOME_MAX_NEW_GOALS=6) + 1 in active harm!
+    c_distinct = army.Council()
+    dist_units = list(range(401, 411))  # 10 safe units with 10 distinct goals
+    harm_unit = 499
+    c_distinct.given = {
+        **{nr: ("move", (100 + (nr - 401) * 10, 100)) for nr in dist_units},
+        harm_unit: ("move", (250, 100)),
+    }
+    dist_pos = {nr: (50, 50) for nr in dist_units}
+    dist_pos[harm_unit] = (15, 10)  # in active harm!
+    d_scene = DangerousWayScene(harm_straight=True, harm_home=False)
+    s_dist = {
+        "positions": dist_pos,
+        "kinds": {**dict.fromkeys(dist_units, 70), harm_unit: 70},
+        "scene": lambda: d_scene,
+    }
+    # Look 1: harm_unit + 5 distinct safe goals (total 6 distinct goals) routed; 5 overflow queued in _pending_lead_home
+    c_distinct._lead_home(s_dist, set(dist_units) | {harm_unit})
+    assert harm_unit in c_distinct.led
+    assert len(c_distinct.led) == army._LEAD_HOME_MAX_NEW_GOALS
+    assert len(c_distinct._pending_lead_home) == len(dist_units) + 1 - army._LEAD_HOME_MAX_NEW_GOALS
+
+    # Look 2 with empty `news=set()`: ALL remaining deferred units are processed -> ZERO permanently dropped!
+    c_distinct._lead_home(s_dist, set())
+    assert set(c_distinct.led) == set(dist_units) | {harm_unit}
+    assert c_distinct._pending_lead_home == set()
 
     # 4. Defensive reassignment hysteresis: rapid _comes flicker damps rings_home re-entry,
     #    while safety pull-back & urgent threat_at_home respond with ZERO delay!
@@ -572,6 +604,222 @@ def test_wave7b_catapult_297_livelock_uid_reuse_waypoint_rotation_and_escalation
     assert c._campaign_state.last_siege_escalation is not None
     assert c._campaign_state.last_siege_escalation["unit"] == 297
     assert c._campaign_state.last_siege_escalation["target_nr"] == 701
+
+    # Astra P1 #3a: Even though fort 701 is in `escalated_targets`, if Catapult 297 is ALREADY
+    # within `fire_range` (49) of fort 701 (e.g. at (235, 215), dist=36.1 <= 49), it MUST
+    # immediately `raze` 701 and clear 701 from `escalated_targets`!
+    o_in_range = c.decide(_cat_pic(t + 50, pos=(235, 215)))
+    raze_orders = [o for o in o_in_range if 297 in o["units"] and o["verb"] == "raze"]
+    assert raze_orders and raze_orders[0]["building"] == 701
+    assert 701 not in c._siege_watchdog[297]["escalated_targets"]
+
+    # Astra P1 #3b: Escalate 701 again at (217, 196), then move >= 8 tiles away to (207, 196)
+    # (still out of fire_range=49 from both 701 & 702) -> MUST clear escalated_targets & failed_wps!
+    wd = c._siege_watchdog[297]
+    wd["escalated_targets"].add(701)
+    wd["escalated_pos"] = (217, 196)
+    wd["failed_wps"] = [(220, 200)]
+    c.decide(_cat_pic(t + 100, pos=(207, 196)))
+    assert wd["escalated_targets"] == set()
+    assert wd["failed_wps"] == []
+    assert wd["escalated_pos"] is None
+
+    # Astra P1 #3c: UID reuse via `siege_engines` `uid` (even without `unit_uids`) resets watchdog!
+    wd["escalated_targets"].add(701)
+    pic_se_uid = _cat_pic(t + 150, pos=(207, 196))
+    pic_se_uid.pop("unit_uids", None)
+    pic_se_uid["siege_engines"] = [
+        {"nr": 297, "type": UT_S_CATAPULT, "stone_ammo": 10, "uid": 7777}
+    ]
+    c.decide(pic_se_uid)
+    assert c._siege_watchdog[297]["uid"] == 7777
+    assert c._siege_watchdog[297]["escalated_targets"] == set()
+
+
+def _build_open_ways(x0: int, y0: int, x1: int, y1: int, *, rocks=frozenset(), burning_houses=()):
+    road = _ways_mod.Ways()
+    logic, height, link = road.logic, road.height, road.link
+    for y in range(y0, y1 + 1):
+        first, last = _ways_mod.row(y)
+        lo, hi = max(first, x0), min(last, x1)
+        if lo > hi:
+            continue
+        base = (y + 2) * _ways_mod.WIDE + 2
+        for x in range(lo, hi + 1):
+            c = base + x
+            if (x, y) in rocks:
+                logic[c] = _ways_mod.ROCK
+                height[c] = 8
+            else:
+                logic[c] = 0x8000
+                height[c] = 8
+    for y in range(y0, y1 + 1):
+        first, last = _ways_mod.row(y)
+        lo, hi = max(first, x0), min(last, x1)
+        if lo > hi:
+            continue
+        base = (y + 2) * _ways_mod.WIDE + 2
+        for x in range(lo, hi + 1):
+            c = base + x
+            if logic[c] != 0x8000:
+                continue
+            bits = 0
+            for d, off in enumerate(_ways_mod.OFF):
+                if logic[c + off] == 0x8000:
+                    bits |= 1 << d
+            link[c] = bits
+    if burning_houses:
+        road.build(
+            {
+                "columns": ["number", "type", "x", "y", "owner", "fire"],
+                "rows": [
+                    [nr, kind, corner[0], corner[1], owner, 500]
+                    for nr, owner, kind, corner in burning_houses
+                ],
+            }
+        )
+    road.tick = 1000
+    road._rev += 1
+    return road
+
+
+def test_wave71_astra_p0_1_way_home_preserves_safe_detours_around_fire_and_archer():
+    """Astra P0 #1 exact reproductions on real `Ways` + `cover.Scene`:
+    1. `(150, 200) -> (250, 200)` with burning house at `(200, 201)` (game harm > 0, detour harm == 0)
+       -> `_way_home` MUST return the safe detour (NOT `None`) without calling `weave.corners`!
+    2. `(150, 200) -> (250, 200)` with enemy archer at `(200, 245)` (game harm > 0, detour harm == 0)
+       -> `_way_home` MUST return the safe detour (NOT `None`) without calling `weave.corners`!"""
+    orig_corners = army.weave.corners
+    weave_calls = []
+
+    def _spy_corners(*args, **kwargs):
+        weave_calls.append(args)
+        return orig_corners(*args, **kwargs)
+
+    # Reproduction 1: Burning house at (200, 201)
+    road_fire = _build_open_ways(130, 130, 270, 270, burning_houses=[(10, 4, 1, (200, 201))])
+    sc_fire = _cover_mod.Scene(_cover_mod.Lines(road_fire), {}, {}, [], [(150, 200)], team={2})
+    danger_fire = sc_fire.seen_by_all()
+    game_fire = sc_fire.way(70, (150, 200), (250, 200))
+    assert game_fire is not None
+    assert sum(danger_fire.harm(t) for t in game_fire.tiles) > 0.0
+
+    army.weave.corners = _spy_corners
+    try:
+        res_fire = army.Council._way_home(sc_fire, 70, (150, 200), (250, 200), 201, None, True)
+    finally:
+        army.weave.corners = orig_corners
+    assert res_fire is not None, "Safe detour around burning house MUST NOT be discarded!"
+    goal_f, tiles_f, turns_f = res_fire
+    assert goal_f == (250, 200)
+    assert sum(danger_fire.harm(t) for t in tiles_f) == 0.0
+    assert len(turns_f) >= 1
+    assert weave_calls == []
+
+    # Reproduction 2: Enemy archer at (200, 245)
+    road_arc = _build_open_ways(130, 130, 270, 270)
+    sc_arc = _cover_mod.Scene(
+        _cover_mod.Lines(road_arc),
+        {901: (200, 245)},
+        {901: UT_E_ARCHER},
+        [(200, 245)],
+        [(150, 200)],
+        team={2},
+    )
+    danger_arc = sc_arc.seen_by_all()
+    game_arc = sc_arc.way(70, (150, 200), (250, 200))
+    assert game_arc is not None
+    assert sum(danger_arc.harm(t) for t in game_arc.tiles) > 0.0
+
+    weave_calls.clear()
+    army.weave.corners = _spy_corners
+    try:
+        res_arc = army.Council._way_home(sc_arc, 70, (150, 200), (250, 200), 201, None, True)
+    finally:
+        army.weave.corners = orig_corners
+    assert res_arc is not None, "Safe detour around enemy archer MUST NOT be discarded!"
+    goal_a, tiles_a, turns_a = res_arc
+    assert goal_a == (250, 200)
+    assert sum(danger_arc.harm(t) for t in tiles_a) == 0.0
+    assert len(turns_a) >= 1
+    assert weave_calls == []
+
+
+def test_wave71_astra_p2_3_snap_walkable_rejects_closed_5x5_rock_block():
+    """Astra P2 #3: `_snap_walkable_tile` validates `road.way(kind, origin, cand)` so a waypoint
+    inside a closed 5x5 rock block is rejected (`None`) and catapults/shooters rotate to a
+    genuinely reachable tile!"""
+    # Target fort at (260, 200); catapult at (160, 200); Ascension fire_range=49, siege_standoff=39
+    # -> deg=0 raw standoff is (221, 200). Put a solid 5x5 rock block centered at (221, 200)!
+    rocks = {(x, y) for x in range(219, 224) for y in range(198, 203)}
+    road = _build_open_ways(140, 140, 280, 260, rocks=rocks)
+    asc = _ascension_rules()
+
+    s_snap = {"road": road}
+    assert (
+        army.Council._snap_walkable_tile(
+            s_snap, (221, 200), (160, 200), (260, 200), 47.0, origin=(160, 200), kind=UT_S_CATAPULT
+        )
+        is None
+    )
+
+    c = army.Council(rules=asc)
+    s = _base_picture(
+        tick=8000,
+        rules=asc,
+        home=(150, 200),
+        enemy_keep=(270, 200),
+        melee_pos={nr: (160, 200) for nr in range(101, 117)},
+        ranged_pos={nr: (160, 200) for nr in range(201, 219)},
+        siege_pos={592: (160, 200)},
+        siege_kinds={592: UT_S_CATAPULT},
+        enemy_forts=[{"nr": 701, "type": 77, "x": 260, "y": 200, "hp": 2000}],
+        road=road,
+    )
+    orders = c.decide(s)
+    cat_moves = [o["to"] for o in orders if 592 in o["units"] and o["verb"] == "move"]
+    assert cat_moves
+    wp = cat_moves[0]
+    assert wp not in rocks
+    assert road.way(UT_S_CATAPULT, (160, 200), wp) is not None
+    assert math.hypot(wp[0] - 260, wp[1] - 200) <= 47.0
+
+
+def test_wave71_opus_p2_5_split_ranged_attack_hysteresis_prevents_chase_churn():
+    """Opus P2 #5: Out-of-range shooters chasing a target oscillating 1-2 tiles per look over
+    60 looks reuse their valid `self.given` move waypoint instead of churning 58-59 orders!"""
+    asc = _ascension_rules()
+    c = army.Council(rules=asc)
+    ranged_ids = list(range(201, 219))
+    move_orders_issued = 0
+    for look in range(60):
+        # Target oscillates 1-2 tiles around (200, 340) while shooters approach from (130, 270)
+        tx = 200 + (look % 3) - 1
+        ty = 340 + ((look // 2) % 2)
+        s = _base_picture(
+            tick=12000 + look * 40,
+            rules=asc,
+            melee_pos={nr: (195, 335) for nr in range(101, 117)},
+            ranged_pos={nr: (130, 270) for nr in ranged_ids},
+            ranged_kinds=dict.fromkeys(ranged_ids, UT_E_XBOW),
+            hostile={999: (tx, ty), 950: (tx, ty)},
+            hostile_kinds={999: army.LORD, 950: UT_E_ARCHER},
+            lord_hp=90000,
+            idle=[],  # actively walking toward standoff waypoint!
+            goes={
+                nr: c.given[nr][1]
+                for nr in ranged_ids
+                if nr in c.given and c.given[nr][0] == "move"
+            },
+        )
+        orders = c.decide(s)
+        _assert_zero_out_of_range_shooter_attacks(orders, s, c)
+        for o in orders:
+            if o["verb"] == "move" and any(nr in ranged_ids for nr in o["units"]):
+                move_orders_issued += 1
+    assert move_orders_issued <= 3, (
+        f"Expected <= 3 move orders across 60 looks, got {move_orders_issued}"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -753,6 +1001,101 @@ def test_wave7b_per_engine_verify_siege_catches_629_starved_and_297_stalled(tmp_
     assert m["metrics"]["ammo_starved_engines"] == ["629:uid302"]
 
 
+def test_wave71_verify_siege_catches_post_travel_stationary_stall_297g2(tmp_path):
+    """Astra P1 #1 exact fixture: Catapult 297#g2 moves 30 tiles from spawn to (217, 196),
+    then sits stationary at (217, 196) for 109 consecutive snapshots with 10 ammo and 0 spent,
+    alongside healthy 592 and ammo-fixed 629 -> MUST flag 297#g2 as `movement_failed=True`
+    with `max_stationary_streak == 109`, include it in `stalled_engines`, and FAIL acceptance!"""
+    u_cols = ["number", "owner", "type", "x", "y", "health", "state", "stone_ammo"]
+    b_cols = ["number", "owner", "type", "x", "y", "health", "uid"]
+
+    def _write_gz(path: Path, rows: list[dict]) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with gzip.open(path, "wt", encoding="utf-8") as handle:
+            for r in rows:
+                handle.write(json.dumps(r) + "\n")
+
+    root = tmp_path / "w71_297g2"
+    mdir = root / "match_records"
+    _write_gz(mdir / "asc_297g2.jsonl.gz", [{"kind": "header", "match": "w71-297g2", "seat": 1}])
+
+    snaps = [
+        # Snapshot 0: slot 297 starts as Slave (gen 0) then Swordsman (gen 1) -> Catapult is 297#g2!
+        {
+            "kind": "snapshot",
+            "tick": 500,
+            "units": {
+                "columns": u_cols,
+                "rows": [
+                    [297, 1, 71, 60, 190, 6000, 1, 0],
+                    [11, 1, UT_S_BALLISTA, 70, 195, 10000, 2, 0],
+                ],
+            },
+            "buildings": {"columns": b_cols, "rows": [[50, 2, 77, 250, 220, 2000, 5001]]},
+        },
+        {
+            "kind": "snapshot",
+            "tick": 700,
+            "units": {
+                "columns": u_cols,
+                "rows": [
+                    [297, 1, 75, 65, 190, 20000, 1, 0],
+                    [11, 1, UT_S_BALLISTA, 70, 195, 10000, 2, 0],
+                ],
+            },
+            "buildings": {"columns": b_cols, "rows": [[50, 2, 77, 250, 220, 2000, 5001]]},
+        },
+    ]
+
+    # 10 snapshots of travel (30 tiles: x=187 -> x=217) followed by 109 stationary snapshots at (217, 196)!
+    total_cat_snaps = 10 + 109
+    for i in range(total_cat_snaps):
+        tick = 1000 + i * 50
+        # 297#g2 travels 3 tiles/snap for i=0..9 (187->214), then freezes at (217, 196) for 109 snaps (i=10..118)!
+        x297 = 187 + i * 3 if i < 10 else 217
+        # 592 healthy: travels 30 tiles and fires + reloads cleanly (never sits at 0 ammo >= 10 snaps)
+        x592 = 100 + min(30, i * 5)
+        ammo592 = 10 - (i % 9)  # 10..2 cyclically (reloads back to 10)
+        # 629 ammo-fixed: travels 25 tiles, fires & reloads cleanly!
+        x629 = 100 + min(25, i * 5)
+        ammo629 = 10 - ((i + 3) % 9)
+        fort_hp = max(100, 2000 - i * 15)
+        snaps.append(
+            {
+                "kind": "snapshot",
+                "tick": tick,
+                "units": {
+                    "columns": u_cols,
+                    "rows": [
+                        [592, 1, UT_S_CATAPULT, x592, 180, 20000, 2, ammo592],
+                        [629, 1, UT_S_CATAPULT, x629, 185, 20000, 2, ammo629],
+                        [297, 1, UT_S_CATAPULT, x297, 196, 20000, 1, 10],
+                        [11, 1, UT_S_BALLISTA, 70, 195, 10000, 2, 0],
+                    ],
+                },
+                "buildings": {"columns": b_cols, "rows": [[50, 2, 77, 250, 220, fort_hp, 5001]]},
+            }
+        )
+
+    _write_gz(mdir / "asc_297g2.snapshots-1.jsonl.gz", snaps)
+    (root / "ai_run_SiegeFortress.log").write_text("Takt 100: Alles ruhig.\n", encoding="utf-8")
+
+    rep = live_batch.verify_siege_acceptance(mdir)
+    m = rep["matches"]["w71-297g2"]
+    pe = m["metrics"]["per_engine"]
+
+    assert pe["592"]["movement_failed"] is False and pe["592"]["ammo_starved"] is False
+    assert pe["629"]["movement_failed"] is False and pe["629"]["ammo_starved"] is False
+    assert pe["297#g2"]["max_displacement"] == 30
+    assert pe["297#g2"]["ammo_spent"] == 0
+    assert pe["297#g2"]["max_stationary_streak"] == 109
+    assert pe["297#g2"]["movement_failed"] is True
+    assert m["metrics"]["stalled_engines"] == ["297#g2"]
+    assert m["metrics"]["ammo_starved_engines"] == []
+    assert m["all_siege_checks_passed"] is False
+    assert rep["passed"] is False
+
+
 # ---------------------------------------------------------------------------
 # 6. Live RAM `unit_range` Decode, Resource 8 Alignment, Custom Pack, Cap-Margin & UCP3 Deep Verify
 # ---------------------------------------------------------------------------
@@ -845,6 +1188,40 @@ def test_wave7b_live_ram_unit_range_decode_and_resource8_alignment():
     }
     assert probed_asc.is_modded is True
     assert balance_fingerprint(probed_asc) != VANILLA.balance_fingerprint
+
+    # Astra P2 #2: All-zero projectile range table MUST be rejected (even if range_split looks valid!),
+    # leaving `capabilities.unit_ranges=False`, provenance `"openshc_141_base"`, and Vanilla defaults!
+    zero_tbl = [0] * WORDS_PROJECTILE_RANGES
+    ram_zero = {
+        ADDR_PROJECTILE_RANGES: struct.pack(f"<{WORDS_PROJECTILE_RANGES}i", *zero_tbl),
+        DEFAULT_HOOK_SITES["range_split"]: EXPECTED_VANILLA_HOOK_PREFIXES["range_split"]
+        + b"\x90"
+        * (HOOK_SITE_WORDS["range_split"] * 4 - len(EXPECTED_VANILLA_HOOK_PREFIXES["range_split"])),
+    }
+    probed_zero = probe_live(
+        lambda batch: {c["peek"]: ram_zero[c["peek"]] for c in batch if c["peek"] in ram_zero}
+    )
+    assert probed_zero.capabilities.unit_ranges is False
+    assert probed_zero.field_provenance["unit_range"] == "openshc_141_base"
+    assert probed_zero.unit_range == VANILLA.unit_range
+
+    # Also reject all-zero table paired with Ascension range_split trampoline (no mixed half-corrupt RAM!)
+    ram_zero_tramp = {
+        ADDR_PROJECTILE_RANGES: struct.pack(f"<{WORDS_PROJECTILE_RANGES}i", *zero_tbl),
+        DEFAULT_HOOK_SITES["range_split"]: _rel32(
+            0xE9, DEFAULT_HOOK_SITES["range_split"], stub_addr
+        )
+        + b"\x90" * 11,
+        stub_addr: _range_split_stub(40, 40, 40),
+    }
+    probed_zero_tramp = probe_live(
+        lambda batch: {
+            c["peek"]: ram_zero_tramp[c["peek"]] for c in batch if c["peek"] in ram_zero_tramp
+        }
+    )
+    assert probed_zero_tramp.capabilities.unit_ranges is False
+    assert probed_zero_tramp.field_provenance["unit_range"] == "openshc_141_base"
+    assert probed_zero_tramp.unit_range == VANILLA.unit_range
 
 
 def test_wave7b_custom_pack_scheduling_non_elo_cap_margin_and_custom_plugin_deep_verify(tmp_path):

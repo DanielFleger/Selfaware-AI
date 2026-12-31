@@ -1931,6 +1931,7 @@ def _evaluate_single_match_siege(
     min_ballista_persist_ticks: int,
     ammo_starvation_snapshots: int = 10,
     movement_stall_snapshots: int = 10,
+    stationary_stall_snapshots: int = 20,
 ) -> dict[str, Any]:
     """Evaluate aggregate AND strict per-engine siege criteria strictly WITHIN one single match.
 
@@ -2043,6 +2044,9 @@ def _evaluate_single_match_siege(
                                 "cur_zero_streak": 0,
                                 "max_zero_streak_after_fire": 0,
                                 "stationary_snapshots": 0,
+                                "stationary_tile": None,
+                                "cur_stationary_streak": 0,
+                                "max_stationary_streak": 0,
                             }
                             engines_state[eng_key] = est
                         est["last_tick"] = tick
@@ -2054,10 +2058,12 @@ def _evaluate_single_match_siege(
                             est["max_displacement"] = disp
                         if disp <= 2:
                             est["stationary_snapshots"] += 1
+                        ammo_delta = 0
                         if i_ammo is not None and r[i_ammo] is not None:
                             ammo = max(0, int(r[i_ammo]))
                             prev_a = est["prev_ammo"]
                             if prev_a is not None:
+                                ammo_delta = ammo - prev_a
                                 if ammo < prev_a:
                                     est["ammo_spent"] += prev_a - ammo
                                 elif ammo > prev_a:
@@ -2073,6 +2079,20 @@ def _evaluate_single_match_siege(
                                     est["max_zero_streak_after_fire"] = est["cur_zero_streak"]
                             else:
                                 est["cur_zero_streak"] = 0
+                        # Track consecutive stationary streak (even after initial displacement from spawn!)
+                        st_tile = est["stationary_tile"]
+                        if st_tile is None:
+                            est["stationary_tile"] = (ux, uy)
+                            est["cur_stationary_streak"] = 1
+                        elif (
+                            max(abs(ux - st_tile[0]), abs(uy - st_tile[1])) <= 1 and ammo_delta == 0
+                        ):
+                            est["cur_stationary_streak"] += 1
+                        else:
+                            est["stationary_tile"] = (ux, uy)
+                            est["cur_stationary_streak"] = 1
+                        if est["cur_stationary_streak"] > est["max_stationary_streak"]:
+                            est["max_stationary_streak"] = est["cur_stationary_streak"]
                     elif utype == UT_S_BALLISTA:
                         st = int(r[i_st])
                         if key not in bal_first_tick:
@@ -2138,11 +2158,17 @@ def _evaluate_single_match_siege(
             cat_disps.append(est["max_displacement"])
         total_ammo_spent += est["ammo_spent"]
         # OpenSHC ground truth: Trebuchets (40) are immobile; only Catapults (39) can fail movement!
+        # Catch BOTH never-left-spawn stalls AND post-travel stationary stalls (e.g. 297#g2).
         movement_failed = bool(
             is_cat
-            and est["snapshots_alive"] >= int(movement_stall_snapshots)
-            and est["max_displacement"] < int(min_catapult_displacement)
             and est["ammo_spent"] == 0
+            and (
+                (
+                    est["snapshots_alive"] >= int(movement_stall_snapshots)
+                    and est["max_displacement"] < int(min_catapult_displacement)
+                )
+                or est["max_stationary_streak"] >= int(stationary_stall_snapshots)
+            )
         )
         ammo_starved = bool(est["max_zero_streak_after_fire"] >= int(ammo_starvation_snapshots))
         if movement_failed:
@@ -2165,6 +2191,7 @@ def _evaluate_single_match_siege(
             "max_consecutive_zero_ammo": est["max_zero_streak_after_fire"],
             "ammo_starved": ammo_starved,
             "stationary_snapshots": est["stationary_snapshots"],
+            "max_stationary_streak": est["max_stationary_streak"],
             "movement_failed": movement_failed,
         }
 

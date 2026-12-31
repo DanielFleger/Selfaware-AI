@@ -929,8 +929,8 @@ class Strikes:
                 self.spades = self._spades(s)[: plan.slaves]
             return
         # Batch reinforcements behind an already-dispatched squad instead of trickling 1-2 assassins
-        # across the map whenever more recruits can still be raised (`s["means"]`) and no active
-        # squad is storming the enemy lord right now.
+        # across the map whenever more recruits can still be raised (`s["means"]`) within a finite
+        # wait cap and no active squad is storming the enemy lord right now.
         if plan.now is None and have < plan.men:
             out_for_enemy = sum(len(sq.units) for sq in self.squads if sq.enemy == aim.enemy)
             if follows or out_for_enemy > 0:
@@ -938,9 +938,13 @@ class Strikes:
                 active_storm = any(
                     sq.enemy == aim.enemy and sq.storm is not None for sq in self.squads
                 ) or (aim.enemy in (s.get("stormed") or ()))
-                can_fill = bool(s.get("means")) and aims.wait(s, batch - have) < math.inf
-                if have < batch and not active_storm and can_fill:
-                    return
+                if have < batch and not active_storm:
+                    missing_for_batch = max(1, batch - have)
+                    fill_wait = aims.wait(s, missing_for_batch) if s.get("means") else math.inf
+                    per_man_wait = fill_wait / missing_for_batch
+                    can_fill = fill_wait <= 1500.0 and per_man_wait <= 600.0
+                    if can_fill:
+                        return
         # who is there beyond those it takes waits for the next aim - or comes along when there is none
         go = near
         if plan.now is None or plan.more:

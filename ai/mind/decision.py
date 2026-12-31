@@ -1537,56 +1537,71 @@ class MindEngine:
         fallback_pref: str | None = None,
     ) -> tuple[ScoredIntent, bool]:
         port = self.pack.portfolio
-        # Center opponent posture probabilities around uniform prior (0.20) so a calm/neutral
-        # opening preserves every personality's signature primary ace while strong enemy posture,
-        # economic slack, army-ratio, and home-threat signals carry enough dynamic range to clear
-        # `switch_hysteresis` once `min_phase_dwell_ticks` has elapsed.
-        dp_rush = float(agg_posture.get("rush", 0.20)) - 0.20
-        dp_raid = float(agg_posture.get("raid", 0.20)) - 0.20
-        dp_boom = float(agg_posture.get("eco_boom", 0.20)) - 0.20
-        dp_turtle = float(agg_posture.get("turtle", 0.20)) - 0.20
-        dp_siege = float(agg_posture.get("siege_mass", 0.20)) - 0.20
-        eco_centered = max(0.0, min(1.0, float(eco_slack))) - 0.50
-        army_adv = max(-0.50, min(0.50, float(l0_win_prob) - 0.50))
-        threat_sig = min(5, max(0, int(home_threats))) / 5.0
+        # Measure positive posture excess above neutral/ordinary-castle baselines so calm starts
+        # and typical mid-game castles preserve every pack's signature identity, while genuine
+        # tactical/economic extremes carry strong swing to clear `switch_hysteresis` once dwell
+        # elapses.
+        ex_rush = max(0.0, float(agg_posture.get("rush", 0.20)) - 0.30)
+        ex_raid = max(0.0, float(agg_posture.get("raid", 0.20)) - 0.35)
+        ex_boom = max(0.0, float(agg_posture.get("eco_boom", 0.20)) - 0.44)
+        ex_turtle = max(0.0, float(agg_posture.get("turtle", 0.20)) - 0.42)
+        ex_siege = max(0.0, float(agg_posture.get("siege_mass", 0.20)) - 0.30)
+
+        # Center eco slack at neutral (0.50 -> 0.0) without saturating normal mid-game gold
+        # (~1.2..1.9) into a permanent unprovoked eco-strategy bias.
+        eco_val = float(eco_slack)
+        eco_high = max(0.0, min(1.0, (eco_val - 0.85) / 2.25))
+        eco_low = max(0.0, min(1.0, (0.30 - eco_val) / 0.30))
+
+        win_p = max(0.0, min(1.0, float(l0_win_prob)))
+        army_strong = max(0.0, win_p - 0.60)
+        army_weak = max(0.0, 0.40 - win_p)
+        threat_sig = min(4, max(0, int(home_threats) - 1)) / 4.0
+        calm = max(0.0, 1.0 - threat_sig)
 
         strat_fit = {
             "eco.growth_first": max(
                 0.25,
-                1.00
-                + 0.95 * dp_turtle
-                + 0.75 * dp_boom
-                + 0.40 * eco_centered
-                - 0.70 * dp_rush
-                - 0.45 * dp_siege
-                - 0.40 * threat_sig
-                - 0.25 * max(0.0, -army_adv),
+                0.80
+                + 3.00 * ex_turtle
+                + 0.16 * eco_high * calm
+                - 0.12 * eco_low
+                - 1.00 * ex_rush
+                - 0.80 * ex_siege
+                - 0.16 * ex_raid
+                - 0.35 * threat_sig
+                - 0.90 * army_strong
+                - 0.40 * army_weak,
             ),
             "mil.raid_race": max(
                 0.25,
-                1.00
-                + 0.95 * dp_boom
-                + 0.80 * dp_raid
-                + 0.55 * army_adv
-                + (0.12 if eff_f8 else 0.0)
-                - 0.65 * dp_turtle
-                - 0.45 * dp_rush
-                - 0.35 * threat_sig,
+                0.80
+                + 3.15 * ex_boom
+                + 0.15 * ex_raid
+                + 1.55 * army_strong * calm
+                + (0.10 if eff_f8 else 0.0)
+                - 1.25 * ex_turtle
+                - 0.85 * ex_rush
+                - 0.70 * ex_siege
+                - 0.35 * threat_sig
+                - 0.75 * army_weak,
             ),
             "mil.turtle_then_strike": max(
                 0.25,
-                1.00
-                + 1.05 * dp_rush
-                + 0.90 * dp_siege
+                0.80
+                + 1.85 * ex_rush
+                + 1.75 * ex_siege
+                + 0.18 * ex_raid
                 + 0.65 * threat_sig
-                + 0.50 * max(0.0, -army_adv)
-                - 0.55 * dp_boom
-                - 0.35 * dp_turtle,
+                + 1.15 * army_weak
+                - 1.10 * ex_boom * calm
+                - 1.20 * ex_turtle * calm
+                - 0.50 * army_strong * calm,
             ),
         }
-        # Modest identity prior bonus preserves primary strategy on neutral starts without
-        # drowning out real tactical/economic evidence when postures shift.
-        strat_fit[port.primary_strategy] += 0.09
+        # Strong identity prior ensures every pack holds its signature strategy in neutral/normal
+        # play AND clears `switch_hysteresis` cleanly when exiting post-crisis turtle after 1 dwell.
+        strat_fit[port.primary_strategy] += 0.25
         if fallback_pref is not None:
             fb_strat = FALLBACK_DIRECTIVES[fallback_pref]["preferred_strategy"]
             if fb_strat in strat_fit:
@@ -1595,10 +1610,10 @@ class MindEngine:
         ace_scores: dict[str, tuple[float, str]] = {}
         strategy_scores: dict[str, float] = {}
         for ace in port.aces:
-            # Compressed monotonic weight prior (`0.75 + 0.15 * weight` -> 0.765..1.050 across
-            # schema range 0.1..2.0) keeps personality ordering & smooth knob sensitivity while
-            # preventing heavy primary weights from permanently locking out secondary aces.
-            weight_prior = 0.75 + 0.15 * float(ace.weight)
+            # Monotonic weight prior (`0.50 + 0.35 * weight` -> 0.535..1.200 across schema 0.1..2.0)
+            # preserves crisp inter-pack divergence (e.g. SamurAI vs Sovereign, Quartermaster vs
+            # SiegeFortress) while allowing genuine tactical/economic extremes to switch aces.
+            weight_prior = 0.50 + 0.35 * float(ace.weight)
             score = strat_fit.get(ace.strategy, 0.5) * weight_prior
             r_score = round(score, 4)
             ace_scores[ace.id] = (r_score, ace.strategy)

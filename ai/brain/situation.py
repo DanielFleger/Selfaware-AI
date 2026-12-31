@@ -272,9 +272,16 @@ def units_seen(table, me=None):
     own = None if me is None else [columns.index(name) for name in own]
     group_col = columns.index("group") if "group" in columns else None
     ammo_col = columns.index("stone_ammo") if "stone_ammo" in columns else None
+    uid_col = (
+        columns.index("uid")
+        if "uid" in columns
+        else (columns.index("kennung") if "kennung" in columns else None)
+    )
     seen = []
     for row in table["rows"]:
         unit = dict(zip(("nr", "owner", "type", "x", "y"), (row[i] for i in at), strict=True))
+        if uid_col is not None and row[uid_col] is not None:
+            unit["uid"] = int(row[uid_col])
         if own and unit["owner"] == me:
             state, walk_x, walk_y, unit["health"], foe = (row[i] for i in own)
             unit["goes"] = walk_x, walk_y
@@ -353,6 +360,11 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
     hostile = [
         u for u in seen if u["owner"] in enemies and is_threat(u, keeps) and shows(u, soldiers)
     ]
+    visible_nrs = {
+        u["nr"]
+        for u in seen
+        if u["owner"] not in enemies or u["type"] != ASSASSIN or shows(u, soldiers)
+    }
     threats = {place: near(keeps[place], hostile) for place in [me] + allies if place in keeps}
     her_units = owned(view["units"], me)
     goods = her["goods"]
@@ -673,12 +685,18 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
                 "type": u["type"],
                 "x": u["x"],
                 "y": u["y"],
+                **({"uid": int(u["uid"])} if u.get("uid") is not None else {}),
                 **({"stone_ammo": u["stone_ammo"]} if "stone_ammo" in u else {}),
                 **({"tribe": u["tribe"]} if "tribe" in u else {}),
             }
             for u in own
             if u["type"] in SIEGE_RELOADABLE
         ],
+        "unit_uids": {
+            u["nr"]: int(u["uid"])
+            for u in (units or ())
+            if u.get("uid") is not None and u["nr"] in visible_nrs
+        },
         # Publicly visible fortification & economy indices per enemy (F12: visible buildings on the map)
         "enemy_fortifications": {
             place: float(
