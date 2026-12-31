@@ -2467,3 +2467,79 @@ def test_logik_wave6_3_deferred_fifo_preserves_wire_break_and_rider_order(tmp_pa
     assert any("AUFGESCHOBEN verworfen" in m for m in abort_msgs), abort_msgs
     assert any(m == "QUITTUNG 1003" for m in abort_msgs), abort_msgs
     assert any(m == "QUITTUNG 1004" for m in abort_msgs), abort_msgs
+
+
+def test_logik_wave6_4_lagebild_logs_seat_and_all_cancellations_bypass_deferred_queue(
+    tmp_path, monkeypatch
+):
+    """Wave 6.4 (Opus P1 + Astra P2):
+    1. `cmd.lagebild` logs `LAGEBILD Tick <t>: Spieler <ich>, ...` with the exact requesting seat
+       (`fuer` / `ich`) so multi-seat telemetry tracks per-seat look frequency and p95.
+    2. ALL bridge cancellation commands (`hauptmenue`, `laden`, `eigenerPlatz`, `menue ~= 14`,
+       `eigenesGefecht`) execute immediately and discard pending `aufgeschoben` entries rather
+       than queuing behind them."""
+    mem: dict[int, int] = {
+        TICK: 700,
+        VIEW: MATCH,
+        PAUSE: 0,
+        SLOT_ICH: 1,
+        UNITS_STATE: 5,
+    }
+    dispatched: list[tuple[int, int]] = []
+
+    def expose(addr, argc, cc):
+        if addr == 0x00489100:
+
+            def queue_cmd(this, nr):
+                dispatched.append((mem.get(SLOT_ICH, -1), nr))
+                return 0
+
+            return queue_cmd
+        return lambda *a: 0
+
+    lua, mod, counts, _ = load_logik_strict(tmp_path, monkeypatch, mem, expose_fn=expose)
+
+    # 1. Per-seat LAGEBILD logging
+    counts["logs"].clear()
+    mod.handleCommand(lua.eval("{ lagebild = true, fuer = 2, von = {200, 200} }"))
+    mod.handleCommand(lua.eval("{ lagebild = true, fuer = 3, von = {200, 200} }"))
+    lb_lines = [m for _, m in counts["logs"] if m.startswith("LAGEBILD Tick 700:")]
+    assert any("LAGEBILD Tick 700: Spieler 2," in m for m in lb_lines), lb_lines
+    assert any("LAGEBILD Tick 700: Spieler 3," in m for m in lb_lines), lb_lines
+
+    # 2. Every cancellation command discards pending aufgeschoben IMMEDIATELY without running them
+    for idx, cancel_lua in enumerate(
+        (
+            "{ id = 2100, hauptmenue = 2 }",
+            "{ id = 2101, laden = 1 }",
+            "{ id = 2102, eigenerPlatz = 1 }",
+            "{ id = 2103, menue = 1 }",
+        )
+    ):
+        dispatched.clear()
+        counts["logs"].clear()
+        mem[TICK] = 710 + idx * 5
+        # Seat 2 grabs platzFest
+        mod.handleCommand(lua.eval("{ player = 2, spielbefehl = { nr = 38, werte = {0, 2} } }"))
+        dispatched.clear()
+        counts["logs"].clear()
+        # Queue 3 deferred Seat 3 commands
+        mod.handleCommand(
+            lua.eval(
+                f"{{ id = {2000 + idx}, befehle = {{ "
+                "{ player = 3, spielbefehl = { nr = 38, werte = {0, 2} } }, "
+                "{ player = 3, spielbefehl = { nr = 38, werte = {0, 2} } }, "
+                "{ player = 3, spielbefehl = { nr = 38, werte = {0, 2} } } "
+                "} }"
+            )
+        )
+        assert dispatched == []
+        # Send cancellation command: MUST discard pending commands immediately!
+        mod.handleCommand(lua.eval(cancel_lua))
+        msgs = [m for _, m in counts["logs"]]
+        assert any("AUFGESCHOBEN verworfen" in m for m in msgs), (cancel_lua, msgs)
+        assert any(m == f"QUITTUNG {2000 + idx}" for m in msgs), (cancel_lua, msgs)
+        # Advancing ticks MUST execute zero discarded Seat 3 commands!
+        mem[TICK] += 1
+        mod.everyTick()
+        assert dispatched == [], (cancel_lua, dispatched)

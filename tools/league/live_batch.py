@@ -103,6 +103,8 @@ ALL_TERMINATIONS: frozenset[str] = frozenset(
 )
 
 DEFAULT_MAX_P95_TICKS = 150.0
+DEFAULT_MAX_LOOK_GAP_TICKS = 2500.0
+DEFAULT_MAX_BLIND_SHARE = 0.50
 DEFAULT_LEAGUE_MAX_MATCHES = 16
 DEFAULT_GRACEFUL_STOP_TIMEOUT_S = 20.0
 WINDOW_POLL_INTERVAL_S = 0.05
@@ -369,32 +371,41 @@ def _seats_text_covers_schedule(
     scheduled_ai_ids: Sequence[int] | None = None,
     scheduled_slot_ai_pairs: Sequence[tuple[int, int]] | None = None,
 ) -> tuple[bool, tuple[str, ...]]:
-    """Verify `seats.txt` content is non-empty and covers all scheduled bot seats/AI IDs."""
+    """Verify `seats.txt` matches `ai/eye/eye.lua:416` grammar and covers all scheduled seats.
+
+    `eye.lua` parses `([*%d]+):([*%d]+)` and ONLY activates a seat for:
+    - `*:N` (all seats with AI id `1 <= N <= 16`)
+    - `S:*` (seat `1 <= S <= 8` with any AI id)
+    - `S:N` (seat `1 <= S <= 8` with AI id `1 <= N <= 16`)
+    Bare `*` and `*:*` are ignored by `eye.lua` (leaving seats at `human_entry=-1`) and MUST be rejected.
+    """
     cleaned = seats_text.strip()
     if not cleaned:
         return False, ("seats_txt_empty",)
 
-    wildcard_all = False
     covered_any_ai_slots: set[int] = set()
     covered_any_slot_ais: set[int] = set()
     covered_pairs: set[tuple[int, int]] = set()
     valid_tokens = 0
 
     for tok in cleaned.split():
-        if tok in ("*", "*:*"):
-            wildcard_all = True
-            valid_tokens += 1
+        if ":" not in tok:
             continue
-        if ":" in tok:
-            place_s, kind_s = tok.split(":", 1)
-            if place_s == "*" and kind_s.isdigit():
-                covered_any_slot_ais.add(int(kind_s))
+        place_s, kind_s = tok.split(":", 1)
+        if place_s == "*" and kind_s.isdigit():
+            ai_val = int(kind_s)
+            if 1 <= ai_val <= 16:
+                covered_any_slot_ais.add(ai_val)
                 valid_tokens += 1
-            elif place_s.isdigit() and kind_s == "*":
-                covered_any_ai_slots.add(int(place_s))
+        elif place_s.isdigit() and kind_s == "*":
+            slot_val = int(place_s)
+            if 1 <= slot_val <= 8:
+                covered_any_ai_slots.add(slot_val)
                 valid_tokens += 1
-            elif place_s.isdigit() and kind_s.isdigit():
-                covered_pairs.add((int(place_s), int(kind_s)))
+        elif place_s.isdigit() and kind_s.isdigit():
+            slot_val, ai_val = int(place_s), int(kind_s)
+            if 1 <= slot_val <= 8 and 1 <= ai_val <= 16:
+                covered_pairs.add((slot_val, ai_val))
                 valid_tokens += 1
 
     if valid_tokens == 0:
@@ -415,8 +426,7 @@ def _seats_text_covers_schedule(
     if pairs is not None:
         for slot, ai_id in pairs:
             if not (
-                wildcard_all
-                or slot in covered_any_ai_slots
+                slot in covered_any_ai_slots
                 or ai_id in covered_any_slot_ais
                 or (slot, ai_id) in covered_pairs
             ):
@@ -424,19 +434,11 @@ def _seats_text_covers_schedule(
     else:
         if scheduled_slots is not None:
             for slot in [int(s) for s in scheduled_slots]:
-                if not (
-                    wildcard_all
-                    or slot in covered_any_ai_slots
-                    or any(s == slot for s, _ in covered_pairs)
-                ):
+                if not (slot in covered_any_ai_slots or any(s == slot for s, _ in covered_pairs)):
                     errors.append(f"seats_txt_uncovered_slot:{slot}")
         if scheduled_ai_ids is not None:
             for ai_id in [int(a) for a in scheduled_ai_ids]:
-                if not (
-                    wildcard_all
-                    or ai_id in covered_any_slot_ais
-                    or any(a == ai_id for _, a in covered_pairs)
-                ):
+                if not (ai_id in covered_any_slot_ais or any(a == ai_id for _, a in covered_pairs)):
                     errors.append(f"seats_txt_uncovered_ai:{ai_id}")
 
     return not errors, tuple(errors)
@@ -900,18 +902,62 @@ def _extract_float(mapping: Mapping[str, Any], *keys: str) -> float | None:
     return None
 
 
+def compute_ledger_row_digest(row: Mapping[str, Any]) -> str:
+    """Deterministic SHA-256 binding immutable outcome, rank, identity, and artifact digests."""
+    payload = {
+        "match_id": row.get("match_id"),
+        "block_id": row.get("block_id"),
+        "parent_block_id": row.get("parent_block_id"),
+        "mode": row.get("mode"),
+        "balance_mode": row.get("balance_mode"),
+        "map": row.get("map"),
+        "split": row.get("split"),
+        "gold": row.get("gold"),
+        "seed": row.get("seed"),
+        "termination": row.get("termination"),
+        "status": row.get("status"),
+        "game_over": row.get("game_over"),
+        "final_tick": row.get("final_tick"),
+        "teams": row.get("teams"),
+        "ranks": row.get("ranks"),
+        "seat_signature": row.get("seat_signature"),
+        "corner_signature": row.get("corner_signature"),
+        "observation_digest": row.get("observation_digest"),
+        "tick1_observation_digest": row.get("tick1_observation_digest"),
+        "artifact_digest": row.get("artifact_digest"),
+        "attempt_uid": row.get("attempt_uid"),
+        "ausgleich": row.get("ausgleich"),
+        "freeze_learning": row.get("freeze_learning"),
+    }
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
 def evaluate_match_quality(
     match_id: str,
     metrics: Mapping[str, Any] | None,
     *,
     max_p95_ticks: float = DEFAULT_MAX_P95_TICKS,
+    max_look_gap_ticks: float | None = DEFAULT_MAX_LOOK_GAP_TICKS,
+    max_blind_share: float | None = DEFAULT_MAX_BLIND_SHARE,
     min_looks: int | None = None,
     require_p95: bool = False,
+    require_strict_governance: bool = False,
 ) -> list[str]:
     """Return list of quality/latency governance violation reasons for one match (empty = clean)."""
     if not metrics:
+        if require_strict_governance:
+            return [
+                "missing_p95",
+                "ai_not_entered",
+                "controller_not_ready",
+                "seat_ownership_failed",
+                "missing_look_count",
+            ]
         return ["missing_p95"] if require_p95 else []
     reasons: list[str] = []
+    if metrics.get("duplicate_match_id") is True:
+        reasons.append("duplicate_match_id")
     ai_errs = _extract_nonneg_int(metrics, "ai_errors", "new_ai_run_errors", "ai_run_error_count")
     ucp_errs = _extract_nonneg_int(
         metrics, "ucp_errors", "new_ucp3_err_fatl", "ucp3_err_fatl_count"
@@ -927,12 +973,20 @@ def evaluate_match_quality(
     if "ai_entered" in metrics and metrics["ai_entered"] is not None:
         if metrics["ai_entered"] is not True:
             reasons.append("ai_not_entered")
+    elif require_strict_governance:
+        reasons.append("ai_not_entered")
+
     if "controller_ready" in metrics and metrics["controller_ready"] is not None:
         if metrics["controller_ready"] is not True:
             reasons.append("controller_not_ready")
+    elif require_strict_governance:
+        reasons.append("controller_not_ready")
+
     if "seat_ownership_ok" in metrics and metrics["seat_ownership_ok"] is not None:
         if metrics["seat_ownership_ok"] is not True:
             reasons.append("seat_ownership_failed")
+    elif require_strict_governance:
+        reasons.append("seat_ownership_failed")
 
     final_tick: int | None = None
     for tk in ("final_tick", "terminal_tick", "duration_ticks"):
@@ -945,12 +999,14 @@ def evaluate_match_quality(
         if min_looks is not None
         else (3 if (final_tick is not None and final_tick >= 600) else 1)
     )
-    if "look_count" in metrics:
+    if "look_count" in metrics and metrics["look_count"] is not None:
         raw_lc = metrics["look_count"]
         if isinstance(raw_lc, bool) or not isinstance(raw_lc, int):
             reasons.append(f"insufficient_looks={raw_lc!r}<{effective_min_looks}")
         elif raw_lc < effective_min_looks:
             reasons.append(f"insufficient_looks={raw_lc}<{effective_min_looks}")
+    elif require_strict_governance or ("look_count" in metrics and metrics["look_count"] is None):
+        reasons.append("missing_look_count")
 
     if "p95_ticks_per_look" in metrics:
         raw_p95 = metrics["p95_ticks_per_look"]
@@ -968,8 +1024,66 @@ def evaluate_match_quality(
                 reasons.append("missing_p95")
             elif p95 > float(max_p95_ticks):
                 reasons.append(f"p95_ticks_per_look={p95:.1f}>{float(max_p95_ticks):.1f}")
-    elif require_p95:
+    elif require_p95 or require_strict_governance:
         reasons.append("missing_p95")
+
+    per_seat_entered = metrics.get("per_seat_ai_entered")
+    if isinstance(per_seat_entered, Mapping):
+        for s_key, entered_val in sorted(per_seat_entered.items()):
+            if entered_val is not True:
+                reasons.append(f"seat_{s_key}_not_entered")
+
+    per_seat_looks = metrics.get("per_seat_looks")
+    if isinstance(per_seat_looks, Mapping):
+        for s_key, lc_val in sorted(per_seat_looks.items()):
+            if isinstance(lc_val, bool) or not isinstance(lc_val, int):
+                reasons.append(f"seat_{s_key}_insufficient_looks={lc_val!r}<{effective_min_looks}")
+            elif lc_val < effective_min_looks:
+                reasons.append(f"seat_{s_key}_insufficient_looks={lc_val}<{effective_min_looks}")
+
+    per_seat_p95 = metrics.get("per_seat_p95")
+    if isinstance(per_seat_p95, Mapping):
+        for s_key, p_val in sorted(per_seat_p95.items()):
+            if p_val is None:
+                reasons.append(f"seat_{s_key}_missing_p95")
+            elif (
+                isinstance(p_val, bool)
+                or not isinstance(p_val, (int, float))
+                or not math.isfinite(float(p_val))
+                or float(p_val) <= 0.0
+            ):
+                reasons.append(f"seat_{s_key}_invalid_p95={p_val!r}")
+            elif float(p_val) > float(max_p95_ticks):
+                reasons.append(f"seat_{s_key}_p95={float(p_val):.1f}>{float(max_p95_ticks):.1f}")
+
+    if max_look_gap_ticks is not None and "max_look_gap_ticks" in metrics:
+        raw_gap = metrics["max_look_gap_ticks"]
+        if raw_gap is None:
+            reasons.append("missing_max_look_gap")
+        elif (
+            isinstance(raw_gap, bool)
+            or not isinstance(raw_gap, (int, float))
+            or not math.isfinite(float(raw_gap))
+        ):
+            reasons.append(f"invalid_max_look_gap={raw_gap!r}")
+        elif float(raw_gap) > float(max_look_gap_ticks):
+            reasons.append(
+                f"max_look_gap_ticks={float(raw_gap):.1f}>{float(max_look_gap_ticks):.1f}"
+            )
+
+    if max_blind_share is not None and "max_blind_share" in metrics:
+        raw_bs = metrics["max_blind_share"]
+        if raw_bs is None:
+            reasons.append("missing_blind_share")
+        elif (
+            isinstance(raw_bs, bool)
+            or not isinstance(raw_bs, (int, float))
+            or not math.isfinite(float(raw_bs))
+        ):
+            reasons.append(f"invalid_blind_share={raw_bs!r}")
+        elif float(raw_bs) > float(max_blind_share):
+            reasons.append(f"blind_share={float(raw_bs):.3f}>{float(max_blind_share):.3f}")
+
     return reasons
 
 
@@ -979,8 +1093,11 @@ def compute_governed_ratings(
     expected_schedule: Sequence[Any] | Mapping[str, Any] | None = None,
     quality_by_match_id: Mapping[str, Mapping[str, Any]] | None = None,
     max_p95_ticks: float = DEFAULT_MAX_P95_TICKS,
+    max_look_gap_ticks: float | None = DEFAULT_MAX_LOOK_GAP_TICKS,
+    max_blind_share: float | None = DEFAULT_MAX_BLIND_SHARE,
     min_looks: int | None = None,
     require_p95: bool = False,
+    require_strict_governance: bool = False,
     anchor_agent: str = DEFAULT_ANCHOR_AGENT,
     anchor_rating: float = DEFAULT_ANCHOR_RATING,
     n_resamples: int = 1000,
@@ -993,17 +1110,26 @@ def compute_governed_ratings(
 
     Enforces ALL governance gates BEFORE fitting Plackett-Luce:
     1. Flags matches with `ai_errors > 0`, `ucp_errors > 0`, `halt_count > 0`, unattached
-       controller / missing seat ownership / missing looks / `p95 is None`, or
-       `p95_ticks_per_look > max_p95_ticks` and excludes their entire parent block from
-       competitive ratings.
-    2. Runs `filter_complete_parent_blocks_detailed` (with `expected_schedule` validation when
+       controller / missing seat ownership / missing looks / `p95 is None`, per-seat latency
+       or gap/blind-share violations, or `p95_ticks_per_look > max_p95_ticks` and excludes
+       their entire parent block from competitive ratings.
+    2. Rejects duplicate `tick1_observation_digest` across distinct `match_id`s and duplicate
+       `match_id` ledger corruption as `status="invalid"` (`corrupted_blocks`).
+    3. Runs `filter_complete_parent_blocks_detailed` (with `expected_schedule` validation when
        supplied) so incomplete, crashed, replayed, or schedule-mismatched blocks NEVER enter MLE.
-    3. Fits `fit_mle_plackett_luce` + `paired_block_bootstrap_ci` ONLY on complete governed blocks.
+    4. Fits `fit_mle_plackett_luce` + `paired_block_bootstrap_ci` ONLY on complete governed blocks.
     """
     flagged_matches: dict[str, list[str]] = {}
     flagged_parent_ids: set[str] = set()
     governed_outcomes: list[MatchOutcome] = []
     termination_counts: dict[str, int] = defaultdict(int)
+
+    t1_digest_mids: dict[str, set[str]] = defaultdict(set)
+    for outcome in outcomes:
+        t1_d = outcome.metadata.get("tick1_observation_digest")
+        if isinstance(t1_d, str) and t1_d.strip():
+            t1_digest_mids[t1_d.strip()].add(outcome.match_id)
+    dup_t1_digests = {d for d, mids in t1_digest_mids.items() if len(mids) > 1}
 
     for outcome in outcomes:
         term = str(outcome.metadata.get("termination", "")).strip().lower()
@@ -1022,12 +1148,35 @@ def compute_governed_ratings(
         merged_metrics.update(outcome.metadata)
         if quality_by_match_id and outcome.match_id in quality_by_match_id:
             merged_metrics.update(quality_by_match_id[outcome.match_id])
+
+        t1_d = outcome.metadata.get("tick1_observation_digest")
+        if isinstance(t1_d, str) and t1_d.strip() in dup_t1_digests:
+            new_meta = dict(outcome.metadata)
+            new_meta["unverified"] = True
+            new_meta["failure_reason"] = "duplicate_tick1_observation_digest"
+            flagged_matches[outcome.match_id] = ["duplicate_tick1_observation_digest"]
+            flagged_parent_ids.add(outcome.effective_parent_block_id)
+            governed_outcomes.append(replace(outcome, status="invalid", metadata=new_meta))
+            continue
+
+        if merged_metrics.get("duplicate_match_id") is True:
+            new_meta = dict(outcome.metadata)
+            new_meta["unverified"] = True
+            new_meta["failure_reason"] = "duplicate_match_id_in_ledger"
+            flagged_matches[outcome.match_id] = ["duplicate_match_id"]
+            flagged_parent_ids.add(outcome.effective_parent_block_id)
+            governed_outcomes.append(replace(outcome, status="invalid", metadata=new_meta))
+            continue
+
         q_reasons = evaluate_match_quality(
             outcome.match_id,
             merged_metrics,
             max_p95_ticks=max_p95_ticks,
+            max_look_gap_ticks=max_look_gap_ticks,
+            max_blind_share=max_blind_share,
             min_looks=min_looks,
             require_p95=require_p95,
+            require_strict_governance=require_strict_governance,
         )
         if q_reasons:
             flagged_matches[outcome.match_id] = q_reasons
@@ -1229,7 +1378,7 @@ def _evaluate_single_match_siege(
 
     cat_first_pos: dict[tuple[int, int], tuple[int, int]] = {}
     cat_max_disp: dict[tuple[int, int], int] = {}
-    cat_max_ammo: dict[tuple[int, int], int] = {}
+    cat_prev_ammo: dict[tuple[int, int], int] = {}
     cat_ammo_spent: dict[tuple[int, int], int] = {}
 
     bal_first_tick: dict[tuple[int, int], int] = {}
@@ -1276,14 +1425,11 @@ def _evaluate_single_match_siege(
                                 cat_max_disp[key] = disp
                         if i_ammo is not None:
                             ammo = int(r[i_ammo])
-                            prev_max = cat_max_ammo.get(key, ammo)
-                            if ammo > prev_max:
-                                cat_max_ammo[key] = ammo
-                            else:
-                                cat_max_ammo[key] = prev_max
-                                spent = prev_max - ammo
-                                if spent > cat_ammo_spent.get(key, 0):
-                                    cat_ammo_spent[key] = spent
+                            if key in cat_prev_ammo and ammo < cat_prev_ammo[key]:
+                                cat_ammo_spent[key] = cat_ammo_spent.get(key, 0) + (
+                                    cat_prev_ammo[key] - ammo
+                                )
+                            cat_prev_ammo[key] = ammo
                     elif utype == UT_S_BALLISTA:
                         st = int(r[i_st])
                         if key not in bal_first_tick:
@@ -1536,11 +1682,30 @@ def verify_siege_acceptance(
     if outcomes is None:
         found_out: set[Path] = set()
         for d in search_dirs:
-            for name in ("gauntlet_outcomes.jsonl", "outcomes.jsonl"):
-                p = d / name
-                if p.is_file():
-                    found_out.add(p.resolve())
+            p_plain = d / "outcomes.jsonl"
+            if p_plain.is_file():
+                found_out.add(p_plain.resolve())
+            for p_glob in d.glob("*_outcomes.jsonl"):
+                if p_glob.is_file():
+                    found_out.add(p_glob.resolve())
         discovered_outcome_files = sorted(found_out)
+
+    _recognized_outcome_keys = frozenset(
+        {
+            "match_id",
+            "ai_errors",
+            "new_ai_run_errors",
+            "ai_run_error_count",
+            "ucp_errors",
+            "new_ucp3_err_fatl",
+            "ucp3_err_fatl_count",
+            "halt_count",
+            "new_ai_halts",
+            "ai_halt_count",
+            "status",
+            "termination",
+        }
+    )
 
     ai_errors = 0
     ucp_errors = 0
@@ -1550,6 +1715,8 @@ def verify_siege_acceptance(
 
     if outcomes is not None:
         for rec in outcomes:
+            if not isinstance(rec, Mapping) or not (set(rec.keys()) & _recognized_outcome_keys):
+                continue
             error_evidence_sources += 1
             ai_errors += _extract_nonneg_int(
                 rec, "ai_errors", "new_ai_run_errors", "ai_run_error_count"
@@ -1560,13 +1727,14 @@ def verify_siege_acceptance(
             halt_count += _extract_nonneg_int(rec, "halt_count", "new_ai_halts", "ai_halt_count")
     else:
         for out_path in discovered_outcome_files:
-            evidence_files.append(str(out_path))
             try:
                 lines = out_path.read_text(encoding="utf-8", errors="replace").splitlines()
             except OSError:
                 ai_errors += 1
                 error_evidence_sources += 1
+                evidence_files.append(str(out_path))
                 continue
+            file_had_evidence = False
             for raw_line in lines:
                 stripped = raw_line.strip()
                 if not stripped:
@@ -1576,9 +1744,11 @@ def verify_siege_acceptance(
                 except ValueError:
                     ai_errors += 1
                     error_evidence_sources += 1
+                    file_had_evidence = True
                     continue
-                if isinstance(rec, Mapping):
+                if isinstance(rec, Mapping) and (set(rec.keys()) & _recognized_outcome_keys):
                     error_evidence_sources += 1
+                    file_had_evidence = True
                     ai_errors += _extract_nonneg_int(
                         rec, "ai_errors", "new_ai_run_errors", "ai_run_error_count"
                     )
@@ -1588,22 +1758,31 @@ def verify_siege_acceptance(
                     halt_count += _extract_nonneg_int(
                         rec, "halt_count", "new_ai_halts", "ai_halt_count"
                     )
+            if file_had_evidence:
+                evidence_files.append(str(out_path))
 
     for lp in resolved_ai_logs:
         if lp.is_file():
+            txt = lp.read_text(encoding="utf-8", errors="replace")
+            if not txt.strip():
+                continue
             error_evidence_sources += 1
             evidence_files.append(str(lp))
-            txt = lp.read_text(encoding="utf-8", errors="replace")
             e_cnt, h_cnt = count_ai_log_errors_and_halts(txt)
             ai_errors += e_cnt
             halt_count += h_cnt
 
     for lp in resolved_ucp_logs:
         if lp.is_file():
+            txt = lp.read_text(encoding="utf-8", errors="replace")
+            if not txt.strip():
+                continue
             error_evidence_sources += 1
             evidence_files.append(str(lp))
-            txt = lp.read_text(encoding="utf-8", errors="replace")
-            ucp_errors += sum(1 for line in txt.splitlines() if "ERR|" in line or "FATL|" in line)
+            raw_ucp = sum(1 for line in txt.splitlines() if "ERR|" in line or "FATL|" in line)
+            pat_errs, pat_halts = count_ai_log_errors_and_halts(txt)
+            ucp_errors += raw_ucp + pat_errs
+            halt_count += pat_halts
 
     checks = {
         "catapult_displaced": cat_displaced_ok,
@@ -1616,7 +1795,9 @@ def verify_siege_acceptance(
         ),
     }
     return {
-        "passed": all(checks.values()),
+        "passed": bool(
+            single_match_all_ok and checks["zero_truncated_archives"] and checks["zero_errors"]
+        ),
         "checks": checks,
         "single_match_all_siege_passed": single_match_all_ok,
         "matches": matches_report,
@@ -1920,7 +2101,8 @@ def run_live_league_batch(
         prev_ucp_errs = 0
         prev_ai_errs = 0
         prev_ai_halts = 0
-        lb_re = re.compile(r"LAGEBILD Tick (\d+)")
+        lb_re = re.compile(r"LAGEBILD Tick (\d+)(?::\s*Spieler (\d+))?")
+        persisted_rows: list[dict[str, Any]] = []
 
         for spec in schedule:
             if is_past_deadline(deadline):
@@ -2023,7 +2205,9 @@ def run_live_league_batch(
             elimination_ticks: dict[int, int] = {}
             cost_max = 0
             cost_samples: list[int] = []
-            look_gaps: list[int] = []
+            look_gaps_by_slot: dict[int, list[int]] = {s: [] for s in seats}
+            prev_lb_tick_by_slot: dict[int, int] = {}
+            ai_entered_by_slot: dict[int, bool] = {s: False for s in seats}
             governor = TempoGovernor(
                 initial_speed=min(tempo, 120 if len(kis) >= 4 else 180),
                 min_speed=40,
@@ -2034,7 +2218,6 @@ def run_live_league_batch(
             tempo_set = False
             last_tempo_send = 0.0
             log_offset = log_path.stat().st_size if log_path.is_file() else 0
-            prev_lb_tick: int | None = None
             ai_entered = False
             start_wall = time.monotonic()
             process_crashed = False
@@ -2070,15 +2253,26 @@ def run_live_league_batch(
                                 log_offset = sz
                                 for m_lb in lb_re.finditer(chunk):
                                     lb_tick = int(m_lb.group(1))
-                                    if not ai_entered and lb_tick <= t <= lb_tick + 250:
-                                        ai_entered = True
+                                    if m_lb.group(2) is not None:
+                                        lb_slot: int | None = int(m_lb.group(2))
+                                    elif len(seats) == 1:
+                                        lb_slot = seats[0]
+                                    else:
+                                        lb_slot = None
+                                    if lb_slot is None or lb_slot not in look_gaps_by_slot:
+                                        continue
                                     if (
-                                        ai_entered
-                                        and prev_lb_tick is not None
-                                        and lb_tick > prev_lb_tick
+                                        not ai_entered_by_slot[lb_slot]
+                                        and lb_tick <= t <= lb_tick + 250
                                     ):
-                                        gap = lb_tick - prev_lb_tick
-                                        look_gaps.append(gap)
+                                        ai_entered_by_slot[lb_slot] = True
+                                    if (
+                                        ai_entered_by_slot[lb_slot]
+                                        and lb_slot in prev_lb_tick_by_slot
+                                        and lb_tick > prev_lb_tick_by_slot[lb_slot]
+                                    ):
+                                        gap = lb_tick - prev_lb_tick_by_slot[lb_slot]
+                                        look_gaps_by_slot[lb_slot].append(gap)
                                         desired = governor.observe(gap)
                                         if (
                                             tempo_set
@@ -2091,8 +2285,11 @@ def run_live_league_batch(
                                                 last_tempo_send = time.monotonic()
                                             except Exception:
                                                 pass
-                                    if ai_entered:
-                                        prev_lb_tick = lb_tick
+                                    if ai_entered_by_slot[lb_slot]:
+                                        prev_lb_tick_by_slot[lb_slot] = lb_tick
+                                ai_entered = bool(seats) and all(
+                                    ai_entered_by_slot[s] for s in seats
+                                )
                         except OSError:
                             pass
                     if not tempo_set and ai_entered and t >= 4:
@@ -2193,9 +2390,44 @@ def run_live_league_batch(
             new_ai_halts = max(0, total_ai_halts - prev_ai_halts)
             prev_ai_errs = total_ai_errs
             prev_ai_halts = total_ai_halts
-            look_count = len(look_gaps)
-            p95_gap: float | None = round(percentile_p95(look_gaps), 1) if look_gaps else None
             final_tick_val = int(last_snap.get("tick", 0)) if last_snap else 0
+
+            ai_entered = bool(seats) and all(ai_entered_by_slot[s] for s in seats)
+            per_seat_ai_entered = {str(s): bool(ai_entered_by_slot[s]) for s in seats}
+            per_seat_looks = {str(s): len(look_gaps_by_slot[s]) for s in seats}
+            per_seat_p95: dict[str, float | None] = {}
+            per_seat_max_gap: dict[str, int | None] = {}
+            per_seat_blind_share: dict[str, float] = {}
+            for s in seats:
+                gaps_s = look_gaps_by_slot[s]
+                seat_end_tick = min(final_tick_val, elimination_ticks.get(s, final_tick_val))
+                if gaps_s:
+                    per_seat_p95[str(s)] = round(percentile_p95(gaps_s), 1)
+                    last_seen_s = prev_lb_tick_by_slot.get(s, 0)
+                    trailing_s = max(0, seat_end_tick - last_seen_s)
+                    all_gaps_s = [*gaps_s, trailing_s] if trailing_s > 0 else list(gaps_s)
+                    per_seat_max_gap[str(s)] = int(max(all_gaps_s))
+                    blind_ticks_s = sum(g for g in all_gaps_s if g > max_p95_ticks)
+                    per_seat_blind_share[str(s)] = round(blind_ticks_s / max(1, seat_end_tick), 4)
+                else:
+                    per_seat_p95[str(s)] = None
+                    per_seat_max_gap[str(s)] = None
+                    per_seat_blind_share[str(s)] = 1.0
+
+            look_count = min(per_seat_looks.values()) if per_seat_looks else 0
+            p95_gap: float | None = (
+                None
+                if (not per_seat_p95 or any(v is None for v in per_seat_p95.values()))
+                else max(float(v) for v in per_seat_p95.values() if v is not None)
+            )
+            max_look_gap_val: int | None = (
+                None
+                if (not per_seat_max_gap or any(v is None for v in per_seat_max_gap.values()))
+                else max(int(v) for v in per_seat_max_gap.values() if v is not None)
+            )
+            max_blind_share_val: float = (
+                max(per_seat_blind_share.values()) if per_seat_blind_share else 1.0
+            )
 
             quality_by_match_id[spec.match_id] = {
                 "ai_errors": new_ai_errs,
@@ -2206,6 +2438,12 @@ def run_live_league_batch(
                 "ai_entered": bool(ai_entered),
                 "controller_ready": bool(controller_ready),
                 "seat_ownership_ok": bool(seat_ownership_ok),
+                "per_seat_ai_entered": per_seat_ai_entered,
+                "per_seat_looks": per_seat_looks,
+                "per_seat_p95": per_seat_p95,
+                "per_seat_max_gap": per_seat_max_gap,
+                "max_look_gap_ticks": max_look_gap_val,
+                "max_blind_share": max_blind_share_val,
                 "final_tick": final_tick_val,
             }
 
@@ -2360,6 +2598,12 @@ def run_live_league_batch(
                 "final_tempo": applied_tempo,
                 "p95_ticks_per_look": p95_gap,
                 "look_count": look_count,
+                "per_seat_ai_entered": per_seat_ai_entered,
+                "per_seat_looks": per_seat_looks,
+                "per_seat_p95": per_seat_p95,
+                "per_seat_max_gap": per_seat_max_gap,
+                "max_look_gap_ticks": max_look_gap_val,
+                "max_blind_share": max_blind_share_val,
                 "ai_entered": bool(ai_entered),
                 "controller_ready": bool(controller_ready),
                 "seat_ownership_ok": bool(seat_ownership_ok),
@@ -2372,6 +2616,7 @@ def run_live_league_batch(
                 "provenance_audit_errors": provenance_audit_errors,
                 "tick1_ok": tick1_ok_val,
                 "unverified": row_unverified,
+                "synthetic": False,
                 "observation_digest": out_meta.get("observation_digest"),
                 "tick1_observation_digest": out_meta.get("tick1_observation_digest"),
                 "artifact_digest": out_meta.get("artifact_digest"),
@@ -2401,6 +2646,8 @@ def run_live_league_batch(
                 "teams": [list(t) for t in outcome.teams],
                 "ranks": list(outcome.ranks),
             }
+            row["row_digest"] = compute_ledger_row_digest(row)
+            persisted_rows.append(row)
             with ledger_path.open("a", encoding="utf-8") as fp:
                 fp.write(json.dumps(row) + "\n")
 
@@ -2414,12 +2661,59 @@ def run_live_league_batch(
                 quality_by_match_id=quality_by_match_id,
                 max_p95_ticks=max_p95_ticks,
                 require_p95=True,
+                require_strict_governance=True,
                 anchor_agent="SamurAI",
                 require_three_order_ffa4=not compact_ffa4,
             )
             governed["balance_mode"] = balance_mode
             governed["stopped_for_deadline"] = stopped_for_deadline
             ratings_path.write_text(json.dumps(governed, indent=2), encoding="utf-8")
+
+        # Astra P1 #5: Stop ai_proc and collect shutdown-phase errors/halts BEFORE finalizing ratings!
+        if ai_proc is not None:
+            graceful_stop_ai(ai_proc, stop_file, timeout_s=DEFAULT_GRACEFUL_STOP_TIMEOUT_S)
+            ai_proc = None
+        if ai_log_fp is not None:
+            try:
+                ai_log_fp.flush()
+            except Exception:
+                pass
+        if persisted_rows and launched_specs:
+            post_ai_txt = (
+                ai_log_path.read_text(encoding="utf-8", errors="replace")
+                if ai_log_path.is_file()
+                else ""
+            )
+            post_total_ai_errs, post_total_ai_halts = count_ai_log_errors_and_halts(post_ai_txt)
+            post_ai_errs = max(0, post_total_ai_errs - prev_ai_errs)
+            post_ai_halts = max(0, post_total_ai_halts - prev_ai_halts)
+            post_ucp_txt = (
+                log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
+            )
+            post_ucp_total = sum(
+                1 for ln in post_ucp_txt.splitlines() if "ERR|" in ln or "FATL|" in ln
+            )
+            post_ucp_errs = max(0, post_ucp_total - prev_ucp_errs)
+            if post_ai_errs > 0 or post_ai_halts > 0 or post_ucp_errs > 0:
+                last_mid = launched_specs[-1].match_id
+                last_q = dict(quality_by_match_id.get(last_mid, {}))
+                last_q["ai_errors"] = int(last_q.get("ai_errors", 0)) + post_ai_errs
+                last_q["halt_count"] = int(last_q.get("halt_count", 0)) + post_ai_halts
+                last_q["ucp_errors"] = int(last_q.get("ucp_errors", 0)) + post_ucp_errs
+                quality_by_match_id[last_mid] = last_q
+                last_row = persisted_rows[-1]
+                last_row["new_ai_run_errors"] = (
+                    int(last_row.get("new_ai_run_errors", 0)) + post_ai_errs
+                )
+                last_row["halt_count"] = int(last_row.get("halt_count", 0)) + post_ai_halts
+                last_row["new_ai_halts"] = int(last_row.get("new_ai_halts", 0)) + post_ai_halts
+                last_row["new_ucp3_err_fatl"] = (
+                    int(last_row.get("new_ucp3_err_fatl", 0)) + post_ucp_errs
+                )
+                ledger_path.write_text(
+                    "".join(json.dumps(r) + "\n" for r in persisted_rows),
+                    encoding="utf-8",
+                )
 
         started_parents = {s.effective_parent_block_id for s in launched_specs}
         started_schedule = [s for s in schedule if s.effective_parent_block_id in started_parents]
@@ -2429,6 +2723,7 @@ def run_live_league_batch(
             quality_by_match_id=quality_by_match_id,
             max_p95_ticks=max_p95_ticks,
             require_p95=True,
+            require_strict_governance=True,
             anchor_agent="SamurAI",
             require_three_order_ffa4=not compact_ffa4,
         )
@@ -2997,16 +3292,22 @@ def _load_outcomes_from_jsonl(
     """Fail-closed deserialization of persisted `outcomes.jsonl` ledger rows.
 
     NEVER fabricates `provenance="live"`. Restores all provenance, digest, identity, seat,
-    and telemetry metadata, and forces any unverified / failed-audit / missing-digest
-    scoreable row to `status="invalid"` + `metadata["unverified"]=True`.
+    and telemetry metadata, and forces any unverified / failed-audit / missing-governance /
+    tampered-outcome / duplicate-match-id / duplicate-tick1-digest scoreable row to
+    `status="invalid"` + `metadata["unverified"]=True`.
     """
     outcomes: list[MatchOutcome] = []
     quality: dict[str, dict[str, Any]] = {}
+    outcome_idx_by_mid: dict[str, int] = {}
+    seen_mids: set[str] = set()
+
     for line in ledger_path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line:
             continue
         row = json.loads(line)
+        if not isinstance(row, Mapping) or "match_id" not in row:
+            continue
         mid = str(row["match_id"])
         ai_errs = row.get("new_ai_run_errors", row.get("ai_errors", 0))
         ucp_errs = row.get("new_ucp3_err_fatl", row.get("ucp_errors", 0))
@@ -3018,34 +3319,139 @@ def _load_outcomes_from_jsonl(
             "p95_ticks_per_look": row.get("p95_ticks_per_look"),
             "final_tick": row.get("final_tick"),
         }
-        for opt_key in ("look_count", "ai_entered", "controller_ready", "seat_ownership_ok"):
+        for opt_key in (
+            "look_count",
+            "ai_entered",
+            "controller_ready",
+            "seat_ownership_ok",
+            "per_seat_ai_entered",
+            "per_seat_looks",
+            "per_seat_p95",
+            "per_seat_max_gap",
+            "max_look_gap_ticks",
+            "max_blind_share",
+        ):
             if opt_key in row:
                 q_entry[opt_key] = row[opt_key]
-        quality[mid] = q_entry
 
-        teams = tuple(tuple(str(a) for a in t) for t in row.get("teams", ()))
-        ranks = tuple(int(r) for r in row.get("ranks", ()))
-        if not teams or len(teams) != len(ranks):
+        # Astra P0 #2: NEVER let a duplicate/malformed row overwrite earlier quality evidence!
+        if mid in seen_mids:
+            prev_q = dict(quality.get(mid, {}))
+            prev_q["duplicate_match_id"] = True
+            prev_q["ai_errors"] = max(
+                _extract_nonneg_int(prev_q, "ai_errors"),
+                _extract_nonneg_int(q_entry, "ai_errors"),
+            )
+            prev_q["ucp_errors"] = max(
+                _extract_nonneg_int(prev_q, "ucp_errors"),
+                _extract_nonneg_int(q_entry, "ucp_errors"),
+            )
+            prev_q["halt_count"] = max(
+                _extract_nonneg_int(prev_q, "halt_count"),
+                _extract_nonneg_int(q_entry, "halt_count"),
+            )
+            prev_p95 = _extract_float(prev_q, "p95_ticks_per_look")
+            new_p95 = _extract_float(q_entry, "p95_ticks_per_look")
+            if prev_p95 is None or new_p95 is None:
+                prev_q["p95_ticks_per_look"] = None
+            else:
+                prev_q["p95_ticks_per_look"] = max(prev_p95, new_p95)
+            quality[mid] = prev_q
+            if mid in outcome_idx_by_mid:
+                idx = outcome_idx_by_mid[mid]
+                old_out = outcomes[idx]
+                dup_meta = dict(old_out.metadata)
+                dup_meta["unverified"] = True
+                dup_meta["duplicate_match_id"] = True
+                dup_meta["failure_reason"] = "duplicate_match_id_in_ledger"
+                outcomes[idx] = replace(old_out, status="invalid", metadata=dup_meta)
             continue
 
+        seen_mids.add(mid)
+        quality[mid] = q_entry
+
+        raw_teams = row.get("teams")
+        raw_ranks = row.get("ranks")
+        if (
+            not isinstance(raw_teams, (list, tuple))
+            or not isinstance(raw_ranks, (list, tuple))
+            or not raw_teams
+            or len(raw_teams) != len(raw_ranks)
+        ):
+            continue
+        teams = tuple(tuple(str(a) for a in t) for t in raw_teams)
+        if any(isinstance(r, bool) or not isinstance(r, int) for r in raw_ranks):
+            continue
+        ranks = tuple(int(r) for r in raw_ranks)
+
         raw_status = str(row.get("status", TERMINATION_CRASH))
+        raw_term = str(row.get("termination", "")).strip().lower()
+        raw_go = row.get("game_over")
         raw_prov = row.get("provenance")
         prov_is_live = isinstance(raw_prov, str) and raw_prov.strip().lower() == "live"
         prov_audit_ok = row.get("provenance_audit_ok") is True
         tick1_ok = row.get("tick1_ok") is True
-        explicit_unverified = _row_is_truthy(row.get("unverified")) or (
-            "verified" in row and row["verified"] is not True
+        explicit_unverified = (
+            _row_is_truthy(row.get("unverified"))
+            or _row_is_truthy(row.get("synthetic"))
+            or ("verified" in row and row["verified"] is not True)
         )
-        seat_own_failed = "seat_ownership_ok" in row and row["seat_ownership_ok"] is not True
-        ctrl_failed = "controller_ready" in row and row["controller_ready"] is not True
+        # Astra P0 #1 & Opus P1 #3: Missing mandatory governance fields MUST fail closed!
+        seat_own_ok = row.get("seat_ownership_ok") is True
+        ctrl_ok = row.get("controller_ready") is True
+        ai_ent_ok = row.get("ai_entered") is True
+        freeze_ok = row.get("freeze_learning") is True
+        raw_lc = row.get("look_count")
+        look_count_ok = isinstance(raw_lc, int) and not isinstance(raw_lc, bool)
 
         obs_digest = row.get("observation_digest")
+        t1_obs_digest = row.get("tick1_observation_digest")
         art_digest = row.get("artifact_digest")
         att_uid = row.get("attempt_uid")
         has_obs_digest = isinstance(obs_digest, str) and bool(obs_digest.strip())
+        has_t1_digest = isinstance(t1_obs_digest, str) and bool(t1_obs_digest.strip())
         has_art_digest = isinstance(art_digest, str) and bool(art_digest.strip())
         has_att_uid = isinstance(att_uid, str) and bool(att_uid.strip())
-        missing_required_digests = not (has_obs_digest and has_art_digest and has_att_uid)
+        distinct_t1_obs = (
+            has_obs_digest and has_t1_digest and obs_digest.strip() != t1_obs_digest.strip()
+        )
+        missing_required_digests = not (
+            has_obs_digest and has_t1_digest and distinct_t1_obs and has_art_digest and has_att_uid
+        )
+
+        # Astra P0 #3: Cross-field status / termination / game_over / ranks consistency & row_digest
+        outcome_tampered = False
+        go_is_true = (isinstance(raw_go, bool) and raw_go is True) or (
+            isinstance(raw_go, int) and not isinstance(raw_go, bool) and raw_go == 1
+        )
+        go_is_false = (isinstance(raw_go, bool) and raw_go is False) or (
+            isinstance(raw_go, int) and not isinstance(raw_go, bool) and raw_go == 0
+        )
+        if raw_status == "completed":
+            if raw_term != TERMINATION_COMPLETED or not go_is_true:
+                outcome_tampered = True
+            elif len(ranks) >= 2 and len(set(ranks)) < 2:
+                outcome_tampered = True
+        elif raw_status == "tick_cap" or raw_term == TERMINATION_TICK_CAP:
+            if raw_status != "tick_cap" or raw_term != TERMINATION_TICK_CAP or not go_is_false:
+                outcome_tampered = True
+            elif not all(r == 1 for r in ranks):
+                outcome_tampered = True
+        elif raw_status in ("draw", "stalemate"):
+            if raw_term in (TERMINATION_WALL_TIMEOUT, TERMINATION_CRASH, "invalid"):
+                outcome_tampered = True
+        if raw_term in (TERMINATION_WALL_TIMEOUT, TERMINATION_CRASH, "invalid") and raw_status in (
+            "completed",
+            "tick_cap",
+            "draw",
+            "stalemate",
+        ):
+            outcome_tampered = True
+
+        if "row_digest" in row:
+            raw_rd = row["row_digest"]
+            if not isinstance(raw_rd, str) or raw_rd != compute_ledger_row_digest(row):
+                outcome_tampered = True
 
         meta: dict[str, Any] = {
             "termination": row.get("termination", raw_status),
@@ -3069,11 +3475,19 @@ def _load_outcomes_from_jsonl(
             "controller_ready",
             "seat_ownership_ok",
             "look_count",
+            "per_seat_ai_entered",
+            "per_seat_looks",
+            "per_seat_p95",
+            "per_seat_max_gap",
+            "max_look_gap_ticks",
+            "max_blind_share",
             "provenance_audit_ok",
             "provenance_audit_errors",
             "tick1_ok",
             "ausgleich",
             "freeze_learning",
+            "game_over",
+            "row_digest",
         ):
             if copy_key in row and row[copy_key] is not None:
                 meta[copy_key] = row[copy_key]
@@ -3099,19 +3513,26 @@ def _load_outcomes_from_jsonl(
             or not prov_audit_ok
             or not tick1_ok
             or explicit_unverified
-            or seat_own_failed
-            or ctrl_failed
+            or not seat_own_ok
+            or not ctrl_ok
+            or not ai_ent_ok
+            or not freeze_ok
+            or not look_count_ok
+            or outcome_tampered
         )
         if raw_status in ("completed", "tick_cap", "draw", "stalemate") and (
             integrity_failed or missing_required_digests
         ):
             status = "invalid"
             meta["unverified"] = True
+            if outcome_tampered:
+                meta["failure_reason"] = "ledger_outcome_tampered"
         else:
             status = raw_status
-            if explicit_unverified or not prov_is_live or seat_own_failed:
+            if explicit_unverified or not prov_is_live or not seat_own_ok or outcome_tampered:
                 meta["unverified"] = True
 
+        outcome_idx_by_mid[mid] = len(outcomes)
         outcomes.append(
             MatchOutcome(
                 match_id=mid,
@@ -3129,6 +3550,22 @@ def _load_outcomes_from_jsonl(
                 metadata=meta,
             )
         )
+
+    # Reject duplicate tick1_observation_digest across distinct match_ids
+    t1_to_indices: dict[str, list[int]] = defaultdict(list)
+    for idx, out in enumerate(outcomes):
+        t1_d = out.metadata.get("tick1_observation_digest")
+        if isinstance(t1_d, str) and t1_d.strip():
+            t1_to_indices[t1_d.strip()].append(idx)
+    for indices in t1_to_indices.values():
+        if len(indices) > 1:
+            for idx in indices:
+                old_out = outcomes[idx]
+                dup_meta = dict(old_out.metadata)
+                dup_meta["unverified"] = True
+                dup_meta["failure_reason"] = "duplicate_tick1_observation_digest"
+                outcomes[idx] = replace(old_out, status="invalid", metadata=dup_meta)
+
     return outcomes, quality
 
 
@@ -3235,6 +3672,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             quality_by_match_id=quality,
             max_p95_ticks=args.max_p95_ticks,
             require_p95=True,
+            require_strict_governance=True,
             anchor_agent=args.anchor,
             n_resamples=args.resamples,
         )

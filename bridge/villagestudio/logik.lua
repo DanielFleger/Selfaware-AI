@@ -2818,8 +2818,8 @@ local function einzelbefehl(cmd)
       end
     end
     if not schreibeDateiAtomar(abzugPfad("feuer.txt", cmd.player), outF) then return false end
-    log(INFO, sfmt("LAGEBILD Tick %d: %d Einheiten, %d Gebaeude, %d Bodenfeuer -> abzug/lagebild.txt, gebaeude.txt, feuer.txt",
-      tick(), n, ng, nf))
+    log(INFO, sfmt("LAGEBILD Tick %d: Spieler %d, %d Einheiten, %d Gebaeude, %d Bodenfeuer -> abzug/lagebild.txt, gebaeude.txt, feuer.txt",
+      tick(), ich, n, ng, nf))
     return true
   end
 
@@ -4990,6 +4990,9 @@ local function istAbbruchBefehl(cmd)
   if type(cmd) ~= "table" then return false end
   if cmd.eigenesGefecht ~= nil then return true end
   if cmd.menue ~= nil and tonumber(cmd.menue) ~= 14 then return true end
+  if cmd.hauptmenue ~= nil then return true end
+  if cmd.laden ~= nil then return true end
+  if cmd.eigenerPlatz ~= nil then return true end
   return false
 end
 

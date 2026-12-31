@@ -511,6 +511,7 @@ class Tick1AssertionResult:
     observed_teams: Mapping[int, int] = field(default_factory=dict)
     observed_ai_types: Mapping[int, int] = field(default_factory=dict)
     observed_corners: Mapping[int, int] = field(default_factory=dict)
+    observed_human_entries: Mapping[int, int] = field(default_factory=dict)
     snapshot_digest: str | None = None
     observation_snapshot_digest: str | None = None
 
@@ -1256,6 +1257,7 @@ def verify_tick1_resources(
     observed_teams: dict[int, int] = {}
     observed_ai_types: dict[int, int] = {}
     observed_corners: dict[int, int] = {}
+    observed_human_entries: dict[int, int] = {}
 
     raw_top_corners = tick1_snapshot.get("corners")
     top_corners: dict[int, int] = {}
@@ -1309,6 +1311,14 @@ def verify_tick1_resources(
 
         if "current_ai" in p and _is_strict_int(p["current_ai"]):
             observed_ai_types[slot] = int(p["current_ai"])
+        if "human_entry" in p:
+            raw_he = p["human_entry"]
+            if not _is_strict_int(raw_he):
+                errors.append(f"Seat {slot} Tick-1 invalid human_entry={raw_he!r}")
+            else:
+                observed_human_entries[slot] = int(raw_he)
+                if int(raw_he) == -1:
+                    errors.append(f"Seat {slot} Tick-1 controlled by native AI (human_entry=-1)")
         if ai_map is not None and slot in ai_map and ai_map[slot] is not None:
             want_ai = int(ai_map[slot])
             if "current_ai" not in p or not _is_strict_int(p["current_ai"]):
@@ -1395,6 +1405,7 @@ def verify_tick1_resources(
         observed_teams=observed_teams,
         observed_ai_types=observed_ai_types,
         observed_corners=observed_corners,
+        observed_human_entries=observed_human_entries,
         snapshot_digest=snapshot_digest,
         observation_snapshot_digest=observation_snapshot_digest,
     )
@@ -1836,7 +1847,15 @@ def match_outcome_from_live_artifacts(
     obs_gold = getattr(tick1_result, "observed_gold", None) or {}
     if not isinstance(obs_gold, Mapping) or not obs_gold:
         return _invalid_outcome("invalid", "empty_tick1_observed_gold")
+    obs_he = getattr(tick1_result, "observed_human_entries", None) or {}
     for s in seats:
+        if int(s.slot) in obs_he:
+            he_val = obs_he[int(s.slot)]
+            if not _is_strict_int(he_val) or int(he_val) == -1:
+                return _invalid_outcome(
+                    "invalid",
+                    f"tick1_scheduled_seat_native_ai_slot_{s.slot}:{he_val!r}",
+                )
         got_g = obs_gold.get(int(s.slot))
         if not _is_strict_int(got_g) or int(got_g) != int(spec.start_gold):
             return _invalid_outcome(
@@ -1983,6 +2002,13 @@ def match_outcome_from_live_artifacts(
                 return _invalid_outcome(
                     "invalid",
                     f"terminal_ai_type_mismatch_slot_{slot}:{raw_ai!r}!={sorted(allowed_ais)}",
+                )
+        if "human_entry" in row:
+            raw_he = row["human_entry"]
+            if not _is_strict_int(raw_he) or int(raw_he) == -1:
+                return _invalid_outcome(
+                    "invalid",
+                    f"terminal_scheduled_seat_native_ai_slot_{slot}:{raw_he!r}",
                 )
         if "alive" not in row:
             return _invalid_outcome("invalid", f"missing_alive_slot_{slot}")
