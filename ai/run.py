@@ -8050,7 +8050,15 @@ class Player:
             )
             if gap > 0:
                 return int(-(-gap // economy.LOT))
-        return 1 if picture["food"] <= 0 else 0
+        if picture["food"] <= 0:
+            if picture["population"] >= 35 and picture.get("gold", 0) >= 200:
+                weeks = economy.MONTH_TICKS // economy.WEEK_TICKS
+                week_need = (
+                    economy.eaten_a_month(picture["population"], level, rules=self.rules) / weeks
+                )
+                return max(1, min(6, int(-(-week_need // economy.LOT))))
+            return 1
+        return 0
 
     def arrived(self, tick, goods):
         """Her purchases that have not shown in her store yet: one that shows now has arrived; one whose time is
