@@ -474,6 +474,7 @@ class Scene:
             self._fight(tile, LORD_STRIKES, LORDS_REACH)
         self._aim(hostile, kinds, around)
         self.area_heat = self.heat.copy()
+        self.area_legs = {}
         for nr, shooter, kind in self.shooters:
             if kind != FIRE_THROWER:
                 continue
@@ -603,6 +604,22 @@ class Scene:
         not a prediction of the time or position of the next impact.
         """
         return self.area_heat.get(ways.cell(tile), 0.0)
+
+    def area_cost(self, start, goal, *, attack=False):
+        """Per-person area-fire exposure for the actual move or attack leg, cached for this view."""
+        start, goal = tuple(start), tuple(goal)
+        key = start, goal, attack
+        if key not in self.area_legs:
+            way = self.led(start, goal) if attack else self.way(ASSASSIN, start, goal)
+            self.area_legs[key] = (
+                sum(
+                    self.area_fire(tile) * (until - since)
+                    for tile, since, until in zip(way.tiles, way.when, way.when[1:], strict=False)
+                )
+                if way is not None
+                else math.inf
+            )
+        return self.area_legs[key]
 
     def fire_near(self, tile, far):
         """Whether something burns no farther than so many tiles from this one."""

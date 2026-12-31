@@ -1464,10 +1464,14 @@ class Strikes:
         if what == "foe" and not way:
             return "attack", aim, "strike_guards"
         while len(way) > 1 and (apart(here, way[0]) <= self.ahead or self._past(nr, here, way[0])):
+            if what == "lord" and self._fire_shortcut(s, here, way[0], way[1]):
+                break
             del way[0]
         if nr in self.entry:
             stations, _, start = self.entry[nr]
             near = len(way) == 1 and apart(here, way[0]) <= self.ahead
+            if near and stations and self._fire_shortcut(s, here, way[0], stations[0]):
+                near = False
             if start is None or s["tick"] < start or not near:
                 return "move", way[0], "strike_waits" if near else "strike_covers"
             way = self.path[nr] = stations
@@ -1487,6 +1491,10 @@ class Strikes:
             # was raised runs, and he does so until he hears the order to strike: her quick hand gives it to him before the lord
             # (hands.Press). Over a wall no order to walk leads him
             stands = s["lord_tiles"].get(squad.enemy)
+            if stands and way and here != way[0] and s.get("scene") is not None:
+                scene = s["scene"]()
+                if scene.area_heat and scene.area_cost(here, stands, attack=True) > scene.area_cost(here, way[0]):
+                    return "move", way[0], "strike_lord"
             runs = nr in s.get("unsent", ()) and storm_ and not storm_.over
             if runs and stands and apart(here, stands) > STRUCK_FROM:
                 self.charges[nr] = tuple(stands)
@@ -1501,6 +1509,21 @@ class Strikes:
                 return "move", way[0], "strike_covers"
             self.razes.add(nr)
         return "raze", aim, "strike_house"
+
+    @staticmethod
+    def _fire_shortcut(s, here, station, onward):
+        """Whether issuing the next move from here would take more fire than reaching the station first."""
+        if here == station or s.get("scene") is None:
+            return False
+        scene = s["scene"]()
+        if not scene.area_heat:
+            return False
+        direct = scene.area_cost(here, onward)
+        if not direct:
+            return False
+        return direct > (
+            scene.area_cost(here, station) + scene.area_cost(station, onward)
+        )
 
     def _past(self, nr, here, station):
         """Whether one who turns on his way (_weave) has gone by this station of it: he does not come over its tile."""
