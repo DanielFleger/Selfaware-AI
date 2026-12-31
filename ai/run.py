@@ -5554,6 +5554,14 @@ class Player:
         )
         # Non-stealth personality packs (Sovereign, SiegeFortress, EcoBoomer, Quartermaster) steer
         # offensive strike recruitment to their doctrinal primary_role rather than defaulting to assassins.
+        pack_top_role = ""
+        if self.mind_pack is not None:
+            mil_spec = getattr(self.mind_pack, "military", None)
+            ra = getattr(mil_spec, "role_affinity", None)
+            if ra is not None and hasattr(ra, "as_mapping"):
+                rmap = ra.as_mapping()
+                if rmap:
+                    pack_top_role = max(rmap.items(), key=lambda kv: kv[1])[0]
         mind_role_override = (
             mind_bundle is not None
             and self.mind_pack is not None
@@ -5562,10 +5570,7 @@ class Player:
             and wanted[0] == army.ASSASSIN
             and mind_primary_role in _MIND_ROLE_TO_MERC_UNIT
             and mind_primary_role != "stealth_strike"
-            and (
-                not self.mind_pack.military.preferred_roles
-                or self.mind_pack.military.preferred_roles[0] != "stealth_strike"
-            )
+            and pack_top_role != "stealth_strike"
             and mil_action not in ("defend_home", "emergency_home_defense")
         )
         coalition_override = (
@@ -5856,9 +5861,8 @@ class Player:
                 mind_extras["campaign_harass_enabled"] = False
             elif self.mind_pack is not None:
                 commit_attack = bool(mil.params.get("commit_attack", False))
-                mass_thr = max(
-                    8, int(getattr(self.mind_pack.military, "strike_mass_threshold", 18))
-                )
+                risk_q = float(getattr(self.mind_pack.military, "risk_quantile", 0.5))
+                mass_thr = max(10, int(round(12 + 12 * (1.0 - max(0.0, min(1.0, risk_q))))))
                 if mil.action == "launch_strike" or commit_attack:
                     mind_extras["campaign_min_army"] = mass_thr
                 elif _is_mind_hold(mil.action):

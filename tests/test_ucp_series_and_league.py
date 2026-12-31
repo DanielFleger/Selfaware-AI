@@ -3294,5 +3294,26 @@ def test_p0_4_adversarial_outcome_validation_provenance_alive_tick1_timeout_and_
         n_resamples=60,
         expected_schedule=sched,
     )
+    # Live eye.lua emits `alive=0` while `game_over=0` (OpenSHC checkSkirmishGameDefeat.cpp:53),
+    # with `lord_killed_by=0` indicating each surviving lord -> MUST resolve to 'tick_cap'!
+    live_running_zero_alive = _eye(s_1v1, alive_by_slot={1: 0, 2: 0}, game_over=0)
+    for prow in live_running_zero_alive["players"]:
+        prow["lord_killed_by"] = 0
+    out_live_cap = match_outcome_from_live_artifacts(
+        s_1v1, _live_t1(s_1v1), live_running_zero_alive, timed_out=True
+    )
+    assert out_live_cap.status == "tick_cap" and out_live_cap.ranks == (1, 1)
+
+    # All lords killed (`lord_killed_by != 0`) at timeout STILL fails closed to 'invalid'!
+    all_lords_dead = _eye(s_1v1, alive_by_slot={1: 0, 2: 0}, game_over=0)
+    for prow in all_lords_dead["players"]:
+        prow["lord_killed_by"] = 99
+    assert (
+        match_outcome_from_live_artifacts(
+            s_1v1, _live_t1(s_1v1), all_lords_dead, timed_out=True
+        ).status
+        == "invalid"
+    )
+
     assert v_bad_seed["promoted"] is False
     assert v_bad_seed["schedule_integrity_ok"] is False

@@ -3825,3 +3825,124 @@ def test_wave2_bastion_real_journal_notstamped_fairness_and_runtime_fixes(tmp_pa
     prices_asc = p_asc._live_unit_prices()
     assert facts.CROSSBOWMAN in prices_asc and prices_asc[facts.CROSSBOWMAN] == 30
     assert p_asc._combat_unit_count({facts.PEASANT: 80, facts.LORD: 1, facts.CROSSBOWMAN: 5}) == 5
+
+    # --- 7. Real AIPackV2 (`SiegeFortress`) in raise_men() & lead(): zero AttributeError + role override ---
+    from ai.mind.decision import MindEngine
+
+    sf_pack_path = ROOT / "packs" / "siege_fortress" / "ai.json"
+    if sf_pack_path.is_file():
+        p_sf = run.Player(
+            lambda _c: [], table, lambda _f: "", lambda _m: None, slot=2, profile=str(sf_pack_path)
+        )
+        assert p_sf.mind_pack is not None and isinstance(p_sf.mind_engine, MindEngine)
+        # Validate direct attribute access on real MilitarySpec.role_affinity (never nonexistent preferred_roles!)
+        rmap = p_sf.mind_pack.military.role_affinity.as_mapping()
+        assert max(rmap.items(), key=lambda kv: kv[1])[0] != "stealth_strike"
+        # Exercise raise_men() with a strike need + real AIPackV2 + MindDecision
+        p_sf.slot = 2
+        sent_recruits = []
+
+        class _RecruitHands:
+            tick = 2000
+
+            def recruit(self, kind, number):
+                sent_recruits.append((kind, number))
+                return number
+
+        p_sf.hands = _RecruitHands()
+        p_sf.council.strikes.offer = lambda _pic: (1, 12, "lord")
+        p_sf.council.strikes.waits = lambda _pic: []
+        p_sf.council.strikes.first = lambda _pic: True
+        p_sf.council.strikes.wants_slaves = lambda _pic: False
+        p_sf.council.strikes.claims = lambda: {}
+        p_sf.council.wants_shooters = lambda _pic: 0
+        p_sf.council.raids.waits = lambda _pic: []
+        p_sf.council.raids.offer = lambda _pic: None
+        p_sf.mind_decision = SimpleNamespace(
+            military_intent=SimpleNamespace(
+                action="launch_strike",
+                params={
+                    "primary_role": "ranged_dps",
+                    "defence_chest_met": True,
+                    "commit_attack": True,
+                },
+            ),
+            castle_intent=SimpleNamespace(action="build_and_man_tower", params={}),
+            team_intent=SimpleNamespace(action="coordinate_passive", params={}),
+        )
+        pic_sf = {
+            "tick": 2000,
+            "blind": False,
+            "home": (180, 180),
+            "keeps": {1: (260, 180), 2: (180, 180)},
+            "enemies": [1],
+            "allies": [],
+            "gold": 4000,
+            "stone": 40,
+            "wood": 80,
+            "food": 60,
+            "population": 24,
+            "housing": 32,
+            "idle_peasants": 8,
+            "waiting_peasants": 0,
+            "busy_peasants": 0,
+            "units": {facts.PEASANT: 8, facts.LORD: 1},
+            "buildings": {facts.POST_TYPE: 1},
+            "goods": {15: 4000},
+            "army": {"melee": [], "ranged": [], "raiders": [], "assassins": []},
+            "positions": {},
+            "kinds": {},
+            "hostile": {},
+            "hostile_kinds": {},
+            "threats": {},
+            "guards": {},
+            "claimed": {},
+            "houses": {},
+            "health": {},
+            "field_most": {},
+            "his_assassins": {},
+            "lord_guard": None,
+            "moat": None,
+            "means": {"income": 100.0},
+            "fills": False,
+            "spades": 0,
+            "ditch": 0,
+            "moat_men": 0,
+            "raiders_waiting": 0,
+            "diggers": 0,
+            "escort": 0,
+            "opening": False,
+            "strike": None,
+            "strikers_waiting": 0,
+            "strike_peasants": 8,
+            "raid": None,
+            "lord_tiles": {},
+            "lords_health": {},
+            "lords_full": {},
+            "rulers": {},
+            "out": {},
+            "stake": {},
+            "approaching": {},
+            "approaching_kinds": {},
+            "defence_kinds": {},
+            "field_kinds": {},
+            "struck": {},
+        }
+        view_sf = {
+            "view": facts.MATCH_VIEW,
+            "tick": 2000,
+            "players": [
+                {
+                    "slot": 2,
+                    "team": 1,
+                    "population": 24,
+                    "housing": 32,
+                    "goods": [0] * 24,
+                }
+            ],
+            "buildings": {"2:8": 1},
+            "units": {"2:1": 8},
+        }
+        p_sf.pictured = pic_sf
+        p_sf.raise_men(view_sf, pic_sf)
+        assert sent_recruits and sent_recruits[0][0] == facts.ARAB_ARCHER

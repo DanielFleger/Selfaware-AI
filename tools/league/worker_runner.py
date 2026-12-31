@@ -1364,7 +1364,21 @@ def match_outcome_from_live_artifacts(
         1 for grp in team_groups if any(alive_by_slot[int(s.slot)] == 1 for s in grp)
     )
     if norm_go is False and is_timeout_cap:
-        if alive_team_count == 0:
+        # OpenSHC checkSkirmishGameDefeat.cpp:53,124 zeroes `playerIsAlive[slot]` while
+        # `game_over == 0` and only populates winning-team flags once `game_over == 1`.
+        # At a non-terminal tick cap / wall timeout, check `lord_killed_by == 0` when emitted
+        # by live eye.lua, falling back to `alive_by_slot` for fixtures without `lord_killed_by`.
+        def _seat_active_at_cap(slot: int) -> bool:
+            row = players_by_slot[slot]
+            raw_lk = row.get("lord_killed_by")
+            if _is_strict_int(raw_lk):
+                return int(raw_lk) == 0
+            return alive_by_slot[slot] == 1
+
+        active_team_count = sum(
+            1 for grp in team_groups if any(_seat_active_at_cap(int(s.slot)) for s in grp)
+        )
+        if active_team_count == 0:
             return _invalid_outcome("invalid", "no_alive_team_at_tick_cap")
         timeout_meta = dict(base_meta)
         timeout_meta["timed_out"] = bool(timed_out)
