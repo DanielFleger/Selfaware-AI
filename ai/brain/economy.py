@@ -461,6 +461,14 @@ def household(
     top_arrivals = TOP_ARRIVALS_FROM if rules is None else rules.top_arrivals_popularity()
     now, people = s["rations"], s["population"]
     ale = s.get("ale", 0) if ale is None else ale
+    # OpenSHC `updatePopularity.cpp` only auto-resets popularity when `pop <= 3`; a raided castle
+    # pinned at `pop = 4..24` with `popularity < 50` and `normal rations (0/wk)` stalls forever
+    # unless bought EXTRA/DOUBLE rations (+4/+8/wk) pull popularity back above 50 so peasants return.
+    sub50_recovery = (
+        s["popularity"] < PEOPLE_STAY_FROM
+        and 0 < people <= 24
+        and (s["food"] <= 0 or carried(s, NORMAL, ale, rules=rules) <= 0)
+    )
     if made is None:
         levels = {max(now, NORMAL): 0}
     else:
@@ -470,12 +478,16 @@ def household(
             lacking = max(0, eaten - made)
             if not lacking or (level <= now and s["food"] >= eaten):
                 levels[level] = 0
-            elif buy and level <= NORMAL and lacking * buy <= gold:
-                # she buys up to normal rations, never beyond: buying is for the gap
+            elif buy and lacking * buy <= gold and (level <= NORMAL or sub50_recovery):
+                # she buys up to normal rations, or extra/double to escape a sub-50 population stall
                 levels[level] = lacking
     found = []
     for level, bought in levels.items():
-        spare = carried(s, level, ale, rules=rules)
+        if sub50_recovery and s["food"] <= 0 and bought > 0 and level > 0:
+            rest = s["weekly_change_without_tax"] - s["food_part"] - s.get("ale", 0)
+            spare = rest + ration_change[level] / HUNDREDTHS + ale
+        else:
+            spare = carried(s, level, ale, rules=rules)
         tax = tax_level(dict(s, weekly_change_without_tax=spare), growing, rules=rules)
         own = eaten_a_month(people, level, percent, rules=rules) - bought
         left = tax_gold(tax, people, rules=rules) - own * food_price - bought * buy

@@ -518,3 +518,39 @@ def test_no_rations_are_open_whatever_her_books_say_her_farms_brought():
     level, tax, gold, by = economy.household(s, True, APPLE, made=-5)
     assert level == 0
     assert economy.inns_that_pay(s, 0, True, APPLE, 5.0, 20.0, made=-5) >= 0
+
+
+def test_sub50_small_castle_buys_extra_or_double_rations_to_escape_pop4_stall():
+    # OpenSHC only auto-resets popularity when pop <= 3; at pop=4 with popularity=25 and zero farm harvest,
+    # normal rations give 0/wk so popularity never reaches 50 unless bought extra/double rations lift it.
+    stalled_empty = dict(
+        household_of(economy.NORMAL, popularity=25.0, people=4),
+        food=0,
+        food_part=-2.0,
+        weekly_change_without_tax=-2.0,
+    )
+    level, tax, _, by = economy.household(stalled_empty, True, APPLE, made=0.0, buy=8.0, gold=120.0)
+    assert level == economy.DOUBLE
+    assert tax == economy.NO_TAX
+    assert by == "popularity"
+
+    # Also when 5 apples sit in the granary at normal rations (0/wk net) while popularity < 50
+    stalled_fed = dict(
+        household_of(economy.NORMAL, popularity=25.0, people=4),
+        food=5,
+        food_part=0.0,
+        weekly_change_without_tax=0.0,
+    )
+    level2, tax2, _, _ = economy.household(stalled_fed, True, APPLE, made=0.0, buy=8.0, gold=120.0)
+    assert level2 == economy.DOUBLE
+    assert tax2 == economy.NO_TAX
+
+    # Above 50 popularity, normal buying cap (<= NORMAL) stays intact
+    healthy = dict(
+        household_of(economy.NORMAL, popularity=60.0, people=4),
+        food=5,
+        food_part=0.0,
+        weekly_change_without_tax=0.0,
+    )
+    level3, _, _, _ = economy.household(healthy, True, APPLE, made=0.0, buy=8.0, gold=120.0)
+    assert level3 <= economy.NORMAL
