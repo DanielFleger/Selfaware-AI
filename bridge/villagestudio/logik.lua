@@ -100,6 +100,9 @@ local SNAP_SOLDIER_TYPES = {
   [75] = true, [76] = true,
 }
 local ASSASSIN_SEEN_TILES = 20
+local SNAP_TUNNELER_TYPE = 5
+local SNAP_TUNNELER_UNDERGROUND_STATES = { [3] = true, [4] = true, [9] = true }
+local TOWER_DEFAULT_CENTER_OFFSET = { [76] = 2, [77] = 2, [78] = 3 }
 
 local START_GOLD_BASE = 0x00616680
 local _startGoldBase = nil
@@ -1010,15 +1013,33 @@ local function le32(x)
   return { x & 0xFF, (x >> 8) & 0xFF, (x >> 16) & 0xFF, (x >> 24) & 0xFF }
 end
 
+local ABSENDER_STUB_PRAEFIX = {
+  0x8B, 0x04, 0x95, 0x10, 0x8E, 0xB3, 0x00,
+  0x53,
+  0x8B, 0x9C, 0x31, 0x80, 0xC6, 0x03, 0x00,
+  0x53,
+  0x81, 0xE3, 0x00, 0xFF, 0xFF, 0xFF,
+  0x81, 0xFB,
+  ABSENDER_KENNUNG & 0xFF,
+  (ABSENDER_KENNUNG >> 8) & 0xFF,
+  (ABSENDER_KENNUNG >> 16) & 0xFF,
+  (ABSENDER_KENNUNG >> 24) & 0xFF,
+}
+
 local function absenderAktiv()
   if core.readByte(ABSENDER_STELLE) ~= 0xE8 then return false end
+  local r = core.readInteger(ABSENDER_STELLE + 1)
+  if r == nil then return false end
+  local ziel = (ABSENDER_STELLE + 5 + r) % 0x100000000
   if ABSENDER_ZUSTAND.code ~= nil then
-    local r = core.readInteger(ABSENDER_STELLE + 1)
-    if r == nil then return false end
-    return ((ABSENDER_STELLE + 5 + r) % 0x100000000) == (ABSENDER_ZUSTAND.code % 0x100000000)
+    return ziel == (ABSENDER_ZUSTAND.code % 0x100000000)
   end
   for i = 5, 8 do
     if core.readByte(ABSENDER_STELLE + i) ~= 0x90 then return false end
+  end
+  if ziel < 0x10000 then return false end
+  for i, v in ipairs(ABSENDER_STUB_PRAEFIX) do
+    if core.readByte(ziel + i - 1) ~= v then return false end
   end
   return true
 end
@@ -1291,28 +1312,57 @@ local function schreibeDateiAtomar(pfad, teile)
     return false, cerr
   end
   if not kannSwap then return true end
+  local function dateiExistiert(p)
+    local h = io.open(p, "rb")
+    if h then
+      h:close()
+      return true
+    end
+    return false
+  end
   local bak = pfad .. ".bak"
+  local bakHasOriginal = (not dateiExistiert(pfad)) and dateiExistiert(bak)
   local renErr = nil
   for _ = 1, 3 do
     local ok, rerr = os.rename(ziel, pfad)
-    if ok then return true end
+    if ok then
+      if bakHasOriginal and type(os.remove) == "function" then pcall(os.remove, bak) end
+      return true
+    end
     renErr = rerr
-    if type(os.remove) == "function" then pcall(os.remove, bak) end
-    local bakOk, bakErr = os.rename(pfad, bak)
-    if bakOk then
-      local ok2, rerr2 = os.rename(ziel, pfad)
-      if ok2 then
+    if not bakHasOriginal then
+      if (not dateiExistiert(pfad)) and dateiExistiert(bak) then
+        bakHasOriginal = true
+      else
         if type(os.remove) == "function" then pcall(os.remove, bak) end
-        return true
+        local bakOk, bakErr = os.rename(pfad, bak)
+        if bakOk then
+          bakHasOriginal = true
+          local ok2, rerr2 = os.rename(ziel, pfad)
+          if ok2 then
+            bakHasOriginal = false
+            if type(os.remove) == "function" then pcall(os.remove, bak) end
+            return true
+          end
+          renErr = rerr2 or renErr
+          local restOk, restErr = os.rename(bak, pfad)
+          if restOk then
+            bakHasOriginal = false
+          else
+            log(WARNING, string.format("DATEI: Ruecksicherung fehlgeschlagen (%s -> %s): %s",
+              tostring(bak), tostring(pfad), tostring(restErr)))
+          end
+        else
+          renErr = rerr or bakErr
+        end
       end
-      local restOk, restErr = os.rename(bak, pfad)
-      if not restOk then
-        log(WARNING, string.format("DATEI: Ruecksicherung fehlgeschlagen (%s -> %s): %s",
-          tostring(bak), tostring(pfad), tostring(restErr)))
-      end
-      renErr = rerr2 or renErr
-    else
-      renErr = rerr or bakErr
+    end
+  end
+  if bakHasOriginal then
+    local restOk, restErr = os.rename(bak, pfad)
+    if not restOk then
+      log(WARNING, string.format("DATEI: Ruecksicherung fehlgeschlagen (%s -> %s, Backup erhalten): %s",
+        tostring(bak), tostring(pfad), tostring(restErr)))
     end
   end
   if type(os.remove) == "function" then pcall(os.remove, ziel) end
@@ -3418,21 +3468,30 @@ local function einzelbefehl(cmd)
           local ux = readWord(u + 0xC4) or 0
           local uy = readWord(u + 0xC6) or 0
           local visible = true
-          if owner ~= ich and utype == 73 then
+          if owner ~= ich and (utype == 73 or utype == SNAP_TUNNELER_TYPE) then
             local hisTeam = (owner >= 1 and owner <= 8) and (readInt(0x0117D548 + owner * 4) or 0) or 0
             local allied = myTeam > 0 and hisTeam == myTeam
             if not allied then
-              -- OpenSHC updateUnits.cpp:367 tracks +0x438 to ANY enemy (FFA leak).
-              -- Match ai/brain/situation.py:shows() 1:1: visible only within 20 tiles
-              -- (Chebyshev) of requesting seat `ich`'s own living soldiers (MELEE+RANGED+LORD).
-              loadOwnSoldiers()
-              visible = false
-              for si = 1, ownSoldierCount do
-                local dx = mabs(ux - ownSoldiersX[si])
-                local dy = mabs(uy - ownSoldiersY[si])
-                if dx <= ASSASSIN_SEEN_TILES and dy <= ASSASSIN_SEEN_TILES then
-                  visible = true
-                  break
+              if utype == 73 then
+                -- OpenSHC updateUnits.cpp:367 tracks +0x438 to ANY enemy (FFA leak).
+                -- Match ai/brain/situation.py:shows() 1:1: visible only within 20 tiles
+                -- (Chebyshev) of requesting seat `ich`'s own living soldiers (MELEE+RANGED+LORD).
+                loadOwnSoldiers()
+                visible = false
+                for si = 1, ownSoldierCount do
+                  local dx = mabs(ux - ownSoldiersX[si])
+                  local dy = mabs(uy - ownSoldiersY[si])
+                  if dx <= ASSASSIN_SEEN_TILES and dy <= ASSASSIN_SEEN_TILES then
+                    visible = true
+                    break
+                  end
+                end
+              else
+                -- OpenSHC UnitType.hpp: UT_TUNNELER = 5; UpdateTunneler.cpp / seat_view.py:
+                -- underground states {3, 4, 9} are hidden from non-allied opponents.
+                local ustate = readWord(u + 704) or 0
+                if SNAP_TUNNELER_UNDERGROUND_STATES[ustate] then
+                  visible = false
                 end
               end
             end
@@ -3721,8 +3780,31 @@ local function einzelbefehl(cmd)
           towerNr, tTyp, to, ich, tz, eng))
         return true
       end
-      if tx == nil and s.microX == nil then tx = core.readSmallInteger(tb + 0x102) end
-      if ty == nil and s.microY == nil then ty = core.readSmallInteger(tb + 0x104) end
+      if tx == nil and s.microX == nil and ty == nil and s.microY == nil then
+        local bx = core.readSmallInteger(tb + 0x102)
+        local by = core.readSmallInteger(tb + 0x104)
+        tx, ty = bx, by
+        if bx ~= nil and by ~= nil then
+          local side = core.readInteger(tb + 0x10C) or 0
+          local off
+          if side >= 2 and side <= 16 then
+            off = side // 2
+          else
+            off = TOWER_DEFAULT_CENTER_OFFSET[tTyp] or 0
+          end
+          if off > 0 and aufKarte(bx + off, by + off) then
+            local rBase = core.readInteger(0x023372F8 + (by + off) * 12 + 8) or 0
+            local cIdx = rBase + (bx + off)
+            if cIdx >= 0 and cIdx < KACHELGRENZE
+               and (core.readSmallInteger(0x01C95BB8 + cIdx * 2) or 0) == towerNr then
+              tx, ty = bx + off, by + off
+            end
+          end
+        end
+      else
+        if tx == nil and s.microX == nil then tx = core.readSmallInteger(tb + 0x102) end
+        if ty == nil and s.microY == nil then ty = core.readSmallInteger(tb + 0x104) end
+      end
     end
     local mx = (s.microX ~= nil) and tonumber(s.microX) or ((tx ~= nil and tx == math.floor(tx)) and (tx * 8) or nil)
     local my = (s.microY ~= nil) and tonumber(s.microY) or ((ty ~= nil and ty == math.floor(ty)) and (ty * 8) or nil)

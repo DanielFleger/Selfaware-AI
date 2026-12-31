@@ -1481,8 +1481,10 @@ def test_logik_b2_absender_aktiv_validates_target_address_and_reload(tmp_path, m
     (folder / "abzug").mkdir(parents=True, exist_ok=True)
     monkeypatch.chdir(tmp_path)
 
-    def _run_logik_with_bytes(init_bytes: list[int]):
+    def _run_logik_with_bytes(init_bytes: list[int], extra_mem: dict[int, int] | None = None):
         byte_mem = {stelle + i: b for i, b in enumerate(init_bytes)}
+        if extra_mem:
+            byte_mem.update(extra_mem)
         logs: list[tuple[int, str]] = []
         lua = lupa.LuaRuntime(unpack_returned_tuples=True)
 
@@ -1501,6 +1503,11 @@ def test_logik_b2_absender_aktiv_validates_target_address_and_reload(tmp_path, m
             for idx in range(1, len(tbl) + 1):
                 byte_mem[a + idx - 1] = tbl[idx]
 
+        def allocate_code(tbl):
+            for idx in range(1, len(tbl) + 1):
+                byte_mem[code_addr + idx - 1] = tbl[idx]
+            return code_addr
+
         core = lua.eval("{}")
         core.readByte = read_byte
         core.readInteger = read_int
@@ -1509,7 +1516,7 @@ def test_logik_b2_absender_aktiv_validates_target_address_and_reload(tmp_path, m
         core.writeSmallInteger = lambda a, v: None
         core.writeByte = lambda a, v: byte_mem.__setitem__(a, v & 0xFF)
         core.writeCode = write_code
-        core.allocateCode = lambda tbl: code_addr
+        core.allocateCode = allocate_code
         core.allocate = lambda n: sicher_addr
         core.exposeCode = lambda a, argc, cc: lambda *args: 0
 
@@ -1534,6 +1541,7 @@ def test_logik_b2_absender_aktiv_validates_target_address_and_reload(tmp_path, m
     logs.clear()
     mod.handleCommand(lua.eval("{ absender = 'status' }"))
     assert any("ABSENDER status: ok - eingebaut" in m for _, m in logs), logs
+    installed_stub = {addr: val for addr, val in byte_mem.items() if addr >= code_addr}
 
     # 2. Foreign mod overwrites 0x00489387 with a CALL (0xE8) to a DIFFERENT address -> NOT aktiv!
     foreign_rel = (0x31111111 - (stelle + 5)) & 0xFFFFFFFF
@@ -1544,7 +1552,7 @@ def test_logik_b2_absender_aktiv_validates_target_address_and_reload(tmp_path, m
     mod.handleCommand(lua.eval("{ absender = 'status' }"))
     assert any("ABSENDER status: ok - nicht eingebaut" in m for _, m in logs), logs
 
-    # 3. Lua reload with our patch (0xE8 + rel32 + 4 NOPs) already present -> recognized as eingebaut
+    # 3. Lua reload with our patch (0xE8 + rel32 + 4 NOPs) AND our real stub prefix at code_addr -> recognized
     own_rel = (code_addr - (stelle + 5)) & 0xFFFFFFFF
     preinstalled = [
         0xE8,
@@ -1557,13 +1565,20 @@ def test_logik_b2_absender_aktiv_validates_target_address_and_reload(tmp_path, m
         0x90,
         0x90,
     ]
-    _, _, _, logs_reload = _run_logik_with_bytes(preinstalled)
+    _, _, _, logs_reload = _run_logik_with_bytes(preinstalled, extra_mem=installed_stub)
     assert any("ABSENDER beim Laden: schon eingebaut" in m for _, m in logs_reload), logs_reload
 
     # 4. Pre-existing foreign 0xE8 WITHOUT our 4 trailing NOPs -> NOT treated as our patch!
     foreign_no_nops = [0xE8, 0x11, 0x22, 0x33, 0x44, 0x89, 0xEC, 0x5D, 0xC3]
     _, _, _, logs_foreign = _run_logik_with_bytes(foreign_no_nops)
     assert any("unerwartetes Byte" in m for _, m in logs_foreign), logs_foreign
+
+    # 5. Wave 6 Astra P1: Pre-existing hijacked 0xE8 + rel32 + 4 NOPs whose target does NOT contain
+    #    our ABSENDER stub prefix -> MUST be rejected (NOT treated as schon eingebaut)!
+    hijacked_stub = {code_addr + i: 0xCC for i in range(40)}
+    _, _, _, logs_hijacked = _run_logik_with_bytes(preinstalled, extra_mem=hijacked_stub)
+    assert not any("schon eingebaut" in m for _, m in logs_hijacked), logs_hijacked
+    assert any("unerwartetes Byte" in m for _, m in logs_hijacked), logs_hijacked
 
 
 def test_logik_b4_atomic_swap_preserves_valid_destination_on_failed_rename(tmp_path, monkeypatch):
@@ -1896,3 +1911,241 @@ def test_logik_snap_emits_strikes_at_and_who_own_only_and_masks_foreign(tmp_path
     line14 = ["SNAP 10,2,73,0,2,120,130,210,220,1,4,15,12000,77"]
     assert hands.parse_unit_snap(line14, extended=True)[10]["strikes_at"] == 77
     assert "who" not in hands.parse_unit_snap(line14, extended=True)[10]
+
+
+# ---------------------------------------------------------------------------
+# 6. Wave 6: SNAP underground tunneler hiding, .bak preservation on failed
+#    rollback, and Tower Ballista walkable roof-center default
+# ---------------------------------------------------------------------------
+
+
+def test_logik_wave6_snap_hides_foreign_underground_tunnelers_only(tmp_path, monkeypatch):
+    """Wave 6 Astra P1 Fairness: `cmd.snap` hides non-allied underground tunnelers (UT_TUNNELER=5,
+    states {3, 4, 9}) including FFA (team=0), while keeping own, allied, and surface enemy tunnelers visible."""
+    from ai.hands import hands
+
+    mem: dict[int, int] = {
+        TICK: 650,
+        SLOT_ICH: 2,
+        UNITS_STATE: 60,
+        TEAMS + 2 * 4: 1,  # requester: team 1
+        TEAMS + 3 * 4: 1,  # ally: team 1
+        TEAMS + 4 * 4: 2,  # enemy: team 2
+        TEAMS + 5 * 4: 0,  # FFA opponent: team 0
+    }
+
+    def put_tunneler(uid: int, owner: int, state: int) -> None:
+        u = UNITS + uid * UNIT_SIZE
+        mem[u + 0x8C] = 2
+        mem[u + 0x96] = owner
+        mem[u + 0x8E] = 5  # UT_TUNNELER
+        mem[u + 672] = 0
+        mem[u + 704] = state
+        mem[u + 0xC4] = 160
+        mem[u + 0xC6] = 160
+        mem[u + 968] = 10000
+
+    # Enemy underground states 3, 4, 9 -> MUST BE HIDDEN!
+    put_tunneler(10, owner=4, state=3)
+    put_tunneler(11, owner=4, state=4)
+    put_tunneler(12, owner=4, state=9)
+    # FFA (team 0) underground tunneler -> MUST BE HIDDEN!
+    put_tunneler(13, owner=5, state=3)
+    # Enemy surface tunnelers (states 1, 101, 106) -> VISIBLE!
+    put_tunneler(14, owner=4, state=1)
+    put_tunneler(15, owner=4, state=101)
+    put_tunneler(16, owner=4, state=106)
+    # Allied underground tunnelers (states 3, 4, 9) -> VISIBLE!
+    put_tunneler(17, owner=3, state=3)
+    put_tunneler(18, owner=3, state=4)
+    put_tunneler(19, owner=3, state=9)
+    # Own underground tunneler (state 3) -> VISIBLE!
+    put_tunneler(20, owner=2, state=3)
+
+    lua, mod, counts, _ = load_logik_strict(tmp_path, monkeypatch, mem)
+    ids_lua = "{" + ",".join(str(i) for i in range(10, 21)) + "}"
+    mod.handleCommand(lua.eval(f"{{ player = 2, snap = {ids_lua} }}"))
+
+    snap_lines = [msg for _, msg in counts["logs"] if msg.startswith("SNAP ")]
+    assert len(snap_lines) == 1
+    parsed = hands.parse_unit_snap(snap_lines, extended=True)
+    for hidden_id in (10, 11, 12, 13):
+        assert hidden_id not in parsed, f"underground foreign tunneler {hidden_id} leaked in SNAP"
+    for visible_id in (14, 15, 16, 17, 18, 19, 20):
+        assert visible_id in parsed, f"expected tunneler {visible_id} to be visible in SNAP"
+
+    # Also verify FFA requester (myTeam == 0) hides team-0 opponent underground tunnelers!
+    mem[TEAMS + 2 * 4] = 0
+    counts["logs"].clear()
+    mod.handleCommand(lua.eval("{ player = 2, snap = {13, 20} }"))
+    snap_ffa = [msg for _, msg in counts["logs"] if msg.startswith("SNAP ")]
+    parsed_ffa = hands.parse_unit_snap(snap_ffa, extended=True)
+    assert 13 not in parsed_ffa and 20 in parsed_ffa
+
+
+def test_logik_wave6_atomic_swap_preserves_bak_on_failed_rollback(tmp_path, monkeypatch):
+    """Wave 6 Astra P1: If `pfad -> .bak` succeeds, `.tmp -> pfad` fails, AND rollback `.bak -> pfad`
+    fails, subsequent retries MUST NEVER delete `.bak` via `os.remove(bak)`! `.bak` survives on disk
+    with the original content if all retries fail, and is removed ONLY after `.tmp -> pfad` succeeds."""
+    mem: dict[int, int] = {
+        TICK: 100,
+        VIEW: MATCH,
+        SLOT_ICH: 1,
+        UNITS_STATE: 1,
+        BUILDING_COUNT: 1,
+        0x02350304: 1,
+    }
+    populate_row_table(mem)
+    lua, mod, counts, folder = load_logik_strict(tmp_path, monkeypatch, mem)
+
+    mod.handleCommand(lua.eval("{ lagebild = true, fuer = 1, von = {200, 200} }"))
+    dst = folder / "abzug" / "lagebild.txt"
+    bak = folder / "abzug" / "lagebild.txt.bak"
+    original_content = dst.read_text(encoding="utf-8")
+    assert original_content.startswith("tick 100\n")
+
+    # 1. Persistent failure of BOTH `.tmp -> pfad` AND rollback `.bak -> pfad`:
+    #    `.bak` MUST NEVER be removed and MUST still contain exact original_content!
+    mem[TICK] = 101
+    lua.execute(
+        """
+        _orig_rename = os.rename
+        _orig_remove = os.remove
+        _bak_removes = 0
+        os.remove = function(p)
+          if type(p) == "string" and p:find("lagebild.txt.bak", 1, true) then
+            _bak_removes = _bak_removes + 1
+          end
+          return _orig_remove(p)
+        end
+        os.rename = function(src, target)
+          if type(src) == "string" and src:find("lagebild.txt.tmp", 1, true)
+             and type(target) == "string" and target:find("lagebild.txt", 1, true) then
+            return nil, "Tmp locked", 32
+          end
+          if type(src) == "string" and src:find("lagebild.txt.bak", 1, true)
+             and type(target) == "string" and target:find("lagebild.txt", 1, true) then
+            return nil, "Rollback locked", 32
+          end
+          return _orig_rename(src, target)
+        end
+        """
+    )
+    counts["logs"].clear()
+    mod.handleCommand(lua.eval("{ lagebild = true, fuer = 1, von = {200, 200} }"))
+    lua.execute("os.rename = _orig_rename; os.remove = _orig_remove")
+    assert bak.is_file(), "sole surviving .bak backup must remain intact on failed rollback!"
+    assert bak.read_text(encoding="utf-8") == original_content
+    assert not (folder / "abzug" / "lagebild.txt.tmp").exists()
+    # os.remove(bak) was called at most once BEFORE pfad->bak moved the original (never after!)
+    assert lua.globals()._bak_removes <= 1
+
+    # 2. Next call while `pfad` is missing and `.bak` holds the surviving original:
+    #    if `.tmp -> pfad` STILL fails, `.bak` MUST STILL survive; once `.tmp -> pfad` succeeds,
+    #    `.bak` is cleaned up AFTER `pfad` is safely in place!
+    mem[TICK] = 102
+    lua.execute(
+        """
+        _orig_rename = os.rename
+        _tmp_attempts = 0
+        os.rename = function(src, target)
+          if type(src) == "string" and src:find("lagebild.txt.tmp", 1, true)
+             and type(target) == "string" and target:find("lagebild.txt", 1, true) then
+            _tmp_attempts = _tmp_attempts + 1
+            if _tmp_attempts == 1 then
+              return nil, "Transient lock", 32
+            end
+          end
+          return _orig_rename(src, target)
+        end
+        """
+    )
+    mod.handleCommand(lua.eval("{ lagebild = true, fuer = 1, von = {200, 200} }"))
+    lua.execute("os.rename = _orig_rename")
+    assert dst.is_file() and dst.read_text(encoding="utf-8").startswith("tick 102\n")
+    assert not bak.exists()
+
+
+def test_logik_wave6_siege_tent_defaults_to_walkable_roof_center(tmp_path, monkeypatch):
+    """Wave 6: `cmd.siegeTent` with `tower` and omitted `x/y` offsets from the unwalkable NW
+    parapet corner `(bx, by)` to the interior walkable roof center `(bx + side//2, by + side//2)`
+    when `BuildingLayer` at that center tile belongs to the tower, falling back cleanly to `(bx, by)`
+    otherwise, and keeping explicit `x/y` untouched."""
+    param_base = 0x0191D768 + 0x7A850
+    building_layer = 0x01C95BB8
+    height_layer = 0x01D32C38
+
+    mem: dict[int, int] = {
+        TICK: 700,
+        SLOT_ICH: 2,
+        # Tower 40: BT_TOWER4 (77, side=5 -> +2 -> (202, 202))
+        GEBAEUDE + 40 * 0x32C + 0xE4: 2,
+        GEBAEUDE + 40 * 0x32C + 0xE6: 77,
+        GEBAEUDE + 40 * 0x32C + 0xEA: 2,
+        GEBAEUDE + 40 * 0x32C + 0x102: 200,
+        GEBAEUDE + 40 * 0x32C + 0x104: 200,
+        GEBAEUDE + 40 * 0x32C + 0x10C: 5,
+        GEBAEUDE + 40 * 0x32C + 0x2A9: 0,
+        # Tower 41: BT_TOWER5 (78, side=0 fallback -> +3 -> (213, 213))
+        GEBAEUDE + 41 * 0x32C + 0xE4: 2,
+        GEBAEUDE + 41 * 0x32C + 0xE6: 78,
+        GEBAEUDE + 41 * 0x32C + 0xEA: 2,
+        GEBAEUDE + 41 * 0x32C + 0x102: 210,
+        GEBAEUDE + 41 * 0x32C + 0x104: 210,
+        GEBAEUDE + 41 * 0x32C + 0x10C: 0,
+        GEBAEUDE + 41 * 0x32C + 0x2A9: 0,
+        # Tower 42: BT_TOWER4 (77) with ONLY NW corner populated -> falls back to (220, 220)
+        GEBAEUDE + 42 * 0x32C + 0xE4: 2,
+        GEBAEUDE + 42 * 0x32C + 0xE6: 77,
+        GEBAEUDE + 42 * 0x32C + 0xEA: 2,
+        GEBAEUDE + 42 * 0x32C + 0x102: 220,
+        GEBAEUDE + 42 * 0x32C + 0x104: 220,
+        GEBAEUDE + 42 * 0x32C + 0x10C: 5,
+        GEBAEUDE + 42 * 0x32C + 0x2A9: 0,
+    }
+    populate_row_table(mem)
+    for dx in range(5):
+        for dy in range(5):
+            idx40 = tile_index(mem, 200 + dx, 200 + dy)
+            mem[building_layer + idx40 * 2] = 40
+            mem[height_layer + idx40] = 16
+    for dx in range(6):
+        for dy in range(6):
+            idx41 = tile_index(mem, 210 + dx, 210 + dy)
+            mem[building_layer + idx41 * 2] = 41
+            mem[height_layer + idx41] = 20
+    idx42 = tile_index(mem, 220, 220)
+    mem[building_layer + idx42 * 2] = 42
+    mem[height_layer + idx42] = 12
+
+    queued: list[tuple[int, list[int]]] = []
+
+    def expose(addr, argc, cc):
+        if addr == 0x00489100:
+
+            def queue_cmd(this, nr):
+                params = [mem.get(param_base + i * 4, 0) for i in range(4)]
+                queued.append((nr, params))
+                return 0
+
+            return queue_cmd
+        return lambda *a: 0
+
+    lua, mod, _, _ = load_logik_strict(tmp_path, monkeypatch, mem, expose_fn=expose)
+    # 1. Tower 40 (5x5, full footprint) -> center (202, 202) => micro (1616, 1616)
+    mod.handleCommand(lua.eval("{ player = 2, siegeTent = { typ = 'ballista', tower = 40 } }"))
+    # 2. Tower 41 (BT_TOWER5, side=0 -> default +3) -> center (213, 213) => micro (1704, 1704)
+    mod.handleCommand(lua.eval("{ player = 2, siegeTent = { typ = 'ballista', tower = 41 } }"))
+    # 3. Tower 42 (only NW corner populated on BuildingLayer) -> fallback (220, 220) => micro (1760, 1760)
+    mod.handleCommand(lua.eval("{ player = 2, siegeTent = { typ = 'ballista', tower = 42 } }"))
+    # 4. Explicit x/y on Tower 40 -> honored verbatim (201, 203) => micro (1608, 1624)
+    mod.handleCommand(
+        lua.eval("{ player = 2, siegeTent = { typ = 'ballista', tower = 40, x = 201, y = 203 } }")
+    )
+
+    assert queued == [
+        (42, [202 * 8, 202 * 8, 16, 61]),
+        (42, [213 * 8, 213 * 8, 20, 61]),
+        (42, [220 * 8, 220 * 8, 12, 61]),
+        (42, [201 * 8, 203 * 8, 16, 61]),
+    ]

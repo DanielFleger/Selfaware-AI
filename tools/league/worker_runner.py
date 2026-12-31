@@ -552,6 +552,30 @@ def _canonicalize_for_digest(value: Any) -> Any:
     return repr(value)
 
 
+_OBSERVATION_WRAPPER_KEYS: frozenset[str] = frozenset({"match_id", "match_uid", "attempt_uid"})
+_OBSERVATION_TELEMETRY_KEYS: frozenset[str] = frozenset(
+    {
+        "cost",
+        "seats_kept",
+        "wall_time",
+        "wall_time_s",
+        "wall_seconds",
+        "elapsed_s",
+        "look_ms",
+        "timestamp",
+        "written_at",
+        "mtime",
+        "pid",
+        "p50_ticks_per_look",
+        "p95_ticks_per_look",
+        "max_look_s",
+        "tempo_adjustments",
+        "final_tempo",
+        "look_samples",
+    }
+)
+
+
 def _strip_match_wrapper_keys(payload: Mapping[str, Any]) -> dict[str, Any]:
     """Copy a snapshot mapping excluding outer `match_id` / `match_uid` routing labels."""
     return {str(k): v for k, v in payload.items() if str(k) not in ("match_id", "match_uid")}
@@ -559,11 +583,82 @@ def _strip_match_wrapper_keys(payload: Mapping[str, Any]) -> dict[str, Any]:
 
 def _strip_routing_wrapper_keys(payload: Mapping[str, Any]) -> dict[str, Any]:
     """Copy a snapshot mapping excluding outer `match_id` / `match_uid` / `attempt_uid` routing labels."""
-    return {
-        str(k): v
-        for k, v in payload.items()
-        if str(k) not in ("match_id", "match_uid", "attempt_uid")
-    }
+    return {str(k): v for k, v in payload.items() if str(k) not in _OBSERVATION_WRAPPER_KEYS}
+
+
+def _strip_observation_telemetry(value: Any) -> Any:
+    """Recursively strip non-gameplay timing/measurement telemetry keys from observation structures."""
+    if isinstance(value, Mapping):
+        return {
+            str(k): _strip_observation_telemetry(v)
+            for k, v in sorted(value.items(), key=lambda kv: str(kv[0]))
+            if str(k) not in _OBSERVATION_TELEMETRY_KEYS
+        }
+    if isinstance(value, (list, tuple)):
+        return [_strip_observation_telemetry(v) for v in value]
+    return value
+
+
+def _canonicalize_players_for_digest(raw_players: Any) -> Any:
+    """Normalize `players` (list of dicts or slot-keyed dict) into a slot-sorted, telemetry-free list."""
+    if isinstance(raw_players, (list, tuple)):
+        cleaned = [_strip_observation_telemetry(row) for row in raw_players]
+        if all(isinstance(row, Mapping) for row in cleaned):
+
+            def _row_sort_key(row: Mapping[str, Any]) -> tuple[int, int, str]:
+                raw_slot = row.get("slot")
+                canon = json.dumps(
+                    _canonicalize_for_digest(row), sort_keys=True, separators=(",", ":")
+                )
+                if _is_strict_int(raw_slot):
+                    return (0, int(raw_slot), canon)
+                return (1, 0, canon)
+
+            return sorted(cleaned, key=_row_sort_key)
+        return cleaned
+    if isinstance(raw_players, Mapping):
+        entries: list[tuple[int, dict[str, Any]]] = []
+        all_slot_mappings = True
+        for k, v in raw_players.items():
+            if isinstance(k, bool) or not isinstance(v, Mapping):
+                all_slot_mappings = False
+                break
+            try:
+                slot_int = int(k)
+            except (TypeError, ValueError):
+                all_slot_mappings = False
+                break
+            cleaned_row = _strip_observation_telemetry(v)
+            if "slot" not in cleaned_row:
+                cleaned_row = {"slot": slot_int, **cleaned_row}
+            entries.append((slot_int, cleaned_row))
+        if all_slot_mappings:
+            entries.sort(
+                key=lambda pair: (
+                    pair[0],
+                    json.dumps(
+                        _canonicalize_for_digest(pair[1]), sort_keys=True, separators=(",", ":")
+                    ),
+                )
+            )
+            return [row for _slot, row in entries]
+        return _strip_observation_telemetry(raw_players)
+    return _strip_observation_telemetry(raw_players)
+
+
+def _canonical_observation_for_digest(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """Build a slot-normalized, telemetry-free canonical gameplay observation for replay digesting."""
+    excluded = _OBSERVATION_WRAPPER_KEYS | _OBSERVATION_TELEMETRY_KEYS
+    out: dict[str, Any] = {}
+    for k, v in payload.items():
+        ks = str(k)
+        if ks in excluded:
+            continue
+        if ks == "players":
+            out[ks] = _canonicalize_players_for_digest(v)
+        else:
+            out[ks] = _strip_observation_telemetry(v)
+    return out
 
 
 def _compute_sha256_digest(obj: Any) -> str:
@@ -608,12 +703,13 @@ def _compute_live_observation_digest(
     tick1_result: Any,
     terminal_eye: Mapping[str, Any],
 ) -> str:
-    """Deterministic content digest over Tick-1 + terminal game observations ONLY.
+    """Deterministic content digest over slot-normalized, telemetry-free gameplay observations ONLY.
 
-    Excludes `elimination_ticks` and outer routing labels (`match_id`, `match_uid`,
-    `attempt_uid`) so replaying identical Tick-1 + terminal observations with different
-    `elimination_ticks` (e.g. `None` vs `{}`) or relabeled routing IDs produces an
-    identical `observation_digest`.
+    Excludes `elimination_ticks`, outer routing labels (`match_id`, `match_uid`, `attempt_uid`),
+    and pure measurement/bridge telemetry (`cost`, `seats_kept`, `wall_time`, `timestamp`, etc.),
+    and canonically sorts `players` by `slot` so replaying identical gameplay observations with
+    reordered `players`, mutated `cost.last`, relabeled routing IDs, or different `elimination_ticks`
+    produces an identical `observation_digest`.
     """
     t1_obs_digest = getattr(tick1_result, "observation_snapshot_digest", None)
     if t1_obs_digest is None and getattr(tick1_result, "attempt_uid", None) is None:
@@ -633,7 +729,7 @@ def _compute_live_observation_digest(
     return _compute_sha256_digest(
         {
             "tick1": t1_payload,
-            "terminal_eye": _strip_routing_wrapper_keys(terminal_eye),
+            "terminal_eye": _canonical_observation_for_digest(terminal_eye),
         }
     )
 
@@ -1206,7 +1302,7 @@ def verify_tick1_resources(
 
     snapshot_digest = _compute_sha256_digest(_strip_match_wrapper_keys(tick1_snapshot))
     observation_snapshot_digest = _compute_sha256_digest(
-        _strip_routing_wrapper_keys(tick1_snapshot)
+        _canonical_observation_for_digest(tick1_snapshot)
     )
 
     return Tick1AssertionResult(
@@ -1886,9 +1982,12 @@ def match_outcome_from_live_artifacts(
             extra_meta={"timed_out": True, "tick_cap_reached": False},
         )
 
-    # OpenSHC checkSkirmishGameDefeat.cpp:114-125:
-    # Reject ANY extra active/winning unscheduled slots (or malformed alive/winning_team flags)
-    # on BOTH `tick_cap` (`game_over == 0`) AND normal completion (`game_over == 1`).
+    # OpenSHC checkSkirmishGameDefeat.cpp:71,114-125:
+    # Active participation is `(human_entry != -1) || (current_ai != 0)`, in addition to
+    # `alive != 0 || winning_team != 0 || lord_killed_by != 0`. Reject ANY active/winning
+    # unscheduled slot (or malformed participation flags) on BOTH `tick_cap` (`game_over == 0`)
+    # AND normal completion (`game_over == 1`). Unused selbstspiel slots (`human_entry=-1`,
+    # `current_ai=0`, `alive=0`, `winning_team=0`, `lord_killed_by=0`) pass cleanly.
     scheduled_slots = {int(s.slot) for s in seats}
     for extra_slot, extra_row in players_by_slot.items():
         if extra_slot in scheduled_slots:
@@ -1916,10 +2015,42 @@ def match_outcome_from_live_artifacts(
                 "invalid",
                 f"invalid_unscheduled_winning_team_slot_{extra_slot}:{raw_extra_wt!r}",
             )
-        if extra_alive != 0 or extra_wt != 0:
+        raw_extra_lk = extra_row.get("lord_killed_by", 0)
+        if raw_extra_lk is None:
+            extra_lk = 0
+        elif _is_strict_int(raw_extra_lk) and int(raw_extra_lk) >= 0:
+            extra_lk = int(raw_extra_lk)
+        else:
             return _invalid_outcome(
                 "invalid",
-                f"unexpected_active_winning_slot_{extra_slot}:alive={extra_alive},winning_team={extra_wt}",
+                f"invalid_unscheduled_lord_killed_by_slot_{extra_slot}:{raw_extra_lk!r}",
+            )
+        raw_extra_he = extra_row.get("human_entry")
+        if raw_extra_he is None:
+            extra_he = -1
+        elif _is_strict_int(raw_extra_he):
+            extra_he = int(raw_extra_he)
+        else:
+            return _invalid_outcome(
+                "invalid",
+                f"invalid_unscheduled_human_entry_slot_{extra_slot}:{raw_extra_he!r}",
+            )
+        raw_extra_ai = extra_row.get("current_ai")
+        if raw_extra_ai is None:
+            extra_ai = 0
+        elif _is_strict_int(raw_extra_ai):
+            extra_ai = int(raw_extra_ai)
+        else:
+            return _invalid_outcome(
+                "invalid",
+                f"invalid_unscheduled_current_ai_slot_{extra_slot}:{raw_extra_ai!r}",
+            )
+        if extra_alive != 0 or extra_wt != 0 or extra_lk != 0 or extra_he != -1 or extra_ai != 0:
+            return _invalid_outcome(
+                "invalid",
+                f"unexpected_active_unscheduled_slot_{extra_slot}:"
+                f"alive={extra_alive},winning_team={extra_wt},"
+                f"lord_killed_by={extra_lk},human_entry={extra_he},current_ai={extra_ai}",
             )
 
     if norm_go is False and is_tick_cap:

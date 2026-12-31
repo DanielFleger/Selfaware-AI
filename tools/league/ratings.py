@@ -900,19 +900,34 @@ def paired_block_bootstrap_ci(
     l2_reg: float = DEFAULT_PL_L2_REG,
     mode_filter: str | None = None,
     require_complete_blocks: bool = True,
+    group_by_parent_block: bool = False,
+    require_mirrored_2v2: bool = True,
+    require_three_order_ffa4: bool = True,
+    expected_schedule: Sequence[Any] | Mapping[str, Any] | None = None,
 ) -> dict[str, RatingCI]:
-    """Paired-block bootstrap 95% CIs resampling WHOLE complete `block_id`s.
+    """Paired-block bootstrap 95% CIs resampling WHOLE complete `block_id`s (or
+    `effective_parent_block_id`s when `group_by_parent_block=True`).
 
     Excludes incomplete/crashed swap blocks so corner asymmetry never biases CIs.
     Pre-aggregates per-block stages and warm-starts each resample from the full-sample
     Hunter MM `theta`. Applies a Laplace Fisher-information floor if a non-anchor agent
     has a degenerate unanimous record (e.g. 4-0) so CIs never collapse to zero width.
     """
-    by_block, _excluded = _filter_complete_blocks(
-        outcomes,
-        mode_filter=mode_filter,
-        require_complete_blocks=require_complete_blocks,
-    )
+    if group_by_parent_block:
+        by_block, _crash_ex, _corr_ex = filter_complete_parent_blocks_detailed(
+            outcomes,
+            mode_filter=mode_filter,
+            require_complete_blocks=require_complete_blocks,
+            require_mirrored_2v2=require_mirrored_2v2,
+            require_three_order_ffa4=require_three_order_ffa4,
+            expected_schedule=expected_schedule,
+        )
+    else:
+        by_block, _excluded = _filter_complete_blocks(
+            outcomes,
+            mode_filter=mode_filter,
+            require_complete_blocks=require_complete_blocks,
+        )
     if not by_block:
         return {}
 

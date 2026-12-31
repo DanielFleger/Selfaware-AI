@@ -226,6 +226,12 @@ WORDS_BARRACKS_UNIT_COST = 7
 ADDR_NON_EURO_UNIT_COST = 0x00AB913C  # TroopDefinedData::NonEuroUnitCost[11]
 WORDS_NON_EURO_UNIT_COST = 11
 
+# OpenSHC UnitsState::nonEuroRecruit (0x0052EC10): rebalancer-1.1.9 patches Engineer,
+# Ladderman, Tunneler, and Monk recruitment gold costs directly as `mov ebp, imm32` (0xBD)
+# immediates inside this function rather than into NonEuroUnitCost[11].
+ADDR_NON_EURO_RECRUIT_CODE = 0x0052EC10
+WORDS_NON_EURO_RECRUIT_CODE = 21  # 84 bytes (+0..+83)
+
 # OpenSHC DAT_UnitPropertiesDefinedData (0x00B4DF4C, UnitPropertiesDefinedData.hpp:31-40)
 ADDR_UNIT_PROPERTIES = 0x00B4DF4C
 ADDR_UNIT_SPEED = 0x00B4E5A0  # UNIT_MOVEMENT_SPEED_ARRAY[80] (+0x0654)
@@ -914,6 +920,7 @@ def build_tick0_probe(
         {"peek": ADDR_PEASANT_CLOCK_SKIRMISH, "worte": WORDS_PEASANT_CLOCK_SKIRMISH},
         {"peek": ADDR_BARRACKS_UNIT_COST, "worte": WORDS_BARRACKS_UNIT_COST},
         {"peek": ADDR_NON_EURO_UNIT_COST, "worte": WORDS_NON_EURO_UNIT_COST},
+        {"peek": ADDR_NON_EURO_RECRUIT_CODE, "worte": WORDS_NON_EURO_RECRUIT_CODE},
         {"peek": ADDR_UNIT_SPEED, "worte": WORDS_UNIT_SPEED},
         {"peek": ADDR_UNIT_HEALTH, "worte": WORDS_UNIT_HEALTH},
         {"peek": ADDR_UNIT_ARROW_DAMAGE, "worte": WORDS_UNIT_ARROW_DAMAGE},
@@ -1231,6 +1238,28 @@ def decode_ram_snapshot(
         for uid, cost in zip(NON_EURO_UNIT_IDS, vals[: len(NON_EURO_UNIT_IDS)], strict=True):
             if cost > 0:
                 u_gold[uid] = int(cost)
+    # Rebalancer-1.1.9 patches Engineer, Ladderman, Tunneler, and Monk gold costs directly into
+    # UnitsState::nonEuroRecruit (0x0052EC10) instead of NonEuroUnitCost[11].
+    raw_ne_code = _read_bytes(ram, ADDR_NON_EURO_RECRUIT_CODE, WORDS_NON_EURO_RECRUIT_CODE * 4)
+    if raw_ne_code is not None and raw_ne_code[:6] == b"\x8b\x44\x24\x04\x83\xf8":
+        if (
+            raw_ne_code[6] == 0x46
+            and raw_ne_code[41] == 0xBD
+            and raw_ne_code[53] == 0xBD
+            and raw_ne_code[65] == 0xBD
+            and raw_ne_code[77] == 0xBD
+        ):
+            for uid, off in (
+                (UT_E_ENGINEER, 42),
+                (UT_E_LADDER, 54),
+                (UT_TUNNELER, 66),
+                (UT_E_MONK, 78),
+            ):
+                (cost,) = struct.unpack_from("<I", raw_ne_code, off)
+                if 1 <= cost <= 10000:
+                    u_gold[uid] = int(cost)
+        elif raw_ne_code[6] == 0x1E:
+            pass  # Unpatched Vanilla 1.41: preserve exact Vanilla defaults
     got_unit_costs = raw_eu is not None and raw_ar is not None
 
     # --- 8b. Unit combat tables from DAT_UnitPropertiesDefinedData (0x00B4DF4C) ---

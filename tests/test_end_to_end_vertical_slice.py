@@ -1457,3 +1457,213 @@ def test_astra_and_opus_788c621_adversarial_probes(tmp_path):
     )
     ok_fb, errs_fb = check_bridge_capabilities(fake_bridge)
     assert not ok_fb and len(errs_fb) >= 5
+
+
+# ---------------------------------------------------------------------------
+# 9. Wave 6: Graceful `--stop-file` Shutdown & Snapshot Gzip Trailer Integrity
+# ---------------------------------------------------------------------------
+
+
+def test_wave6_graceful_stop_file_shutdown_closes_journal_and_snapshot_gzip_cleanly(
+    tmp_path, monkeypatch
+):
+    """Creating `--stop-file` cleanly exits `ai/run.py:main()` with rc=0, runs `finally`,
+    and closes BOTH main journal `.jsonl.gz` AND `.snapshots-1.jsonl.gz` with valid gzip EOF
+    trailers (zero `EOFError` on `gzip.open(...).read()`). Also verifies `Player.leave()` closes
+    open snapshot streams cleanly."""
+    import gzip
+
+    from selfaware.game.ucp import shc
+
+    assert AI_RUN.parse_stop_file(["--stop-file", "C:/tmp/stop.flag"]) == "C:/tmp/stop.flag"
+    assert AI_RUN.parse_stop_file(["--stop-file=C:/tmp/stop.flag"]) == "C:/tmp/stop.flag"
+    assert AI_RUN.parse_stop_file(["--slot", "2"]) is None
+    with pytest.raises(ValueError, match="--stop-file"):
+        AI_RUN.parse_stop_file(["--stop-file"])
+
+    bridge_dir = tmp_path / "ucp" / "villagestudio"
+    (bridge_dir / "abzug").mkdir(parents=True)
+    match_dir = tmp_path / "matches"
+    stop_file = tmp_path / "stop.flag"
+
+    view1, _seen1 = _make_recorded_match_state(tick=100, gold=500)
+    for p_row in view1["players"]:
+        p_row.setdefault("ai_type", 0)
+    snap_units = {
+        "columns": ["number", "owner", "type", "x", "y", "health", "state"],
+        "rows": [[1, 2, facts.LORD, 102, 102, 150000, 1]],
+    }
+    snap_buildings = {
+        "columns": ["number", "owner", "type", "x", "y", "health", "fire"],
+        "rows": [[1, 2, facts.KEEPS[0], 100, 100, 1000, 0]],
+    }
+    look_calls = {"n": 0}
+    woke_calls = {"n": 0}
+    said: list[str] = []
+
+    class _FakeKernel:
+        @staticmethod
+        def FindFirstChangeNotificationW(_folder, _subtree, _what):
+            return "change-handle"
+
+        @staticmethod
+        def FindNextChangeNotification(_handle):
+            return True
+
+        @staticmethod
+        def FindCloseChangeNotification(_handle):
+            return True
+
+        @staticmethod
+        def CloseHandle(_handle):
+            return True
+
+        @staticmethod
+        def WaitForSingleObject(_handle, _how_long):
+            return AI_RUN.WAIT_TIMEOUT
+
+    class _FakeUser:
+        @staticmethod
+        def MsgWaitForMultipleObjects(_count, _handles, _wait_all, _how_long, _wake_mask):
+            woke_calls["n"] += 1
+            if woke_calls["n"] == 1:
+                return 0  # bridge folder changed -> process tick 100
+            # Create stop_file before timeout cycle so loop exits via --stop-file!
+            stop_file.write_text("stop\n", encoding="utf-8")
+            return AI_RUN.WAIT_TIMEOUT
+
+    class _Handles(list):
+        def __mul__(self, _count):
+            return lambda *h: list(h)
+
+    class _FakeCheck:
+        k32, u32, H = _FakeKernel, _FakeUser, _Handles()
+        FILE_NOTIFY = INFINITE = 0
+        BAD_HANDLE = object()
+
+        @staticmethod
+        def folder():
+            return str(tmp_path)
+
+        @staticmethod
+        def game_process(_base):
+            return (4242, "proc-handle")
+
+    class _FakeChannel:
+        OUT = None
+
+        @staticmethod
+        def freigeben():
+            pass
+
+    class _RecordingPlayer(AI_RUN.Player):
+        def step(self, view):
+            if self.journal is not None and self.journal.record is None:
+                self.journal.enter(view, self.places(view))
+            self.last = view
+            self.note(
+                "snapshot",
+                view["tick"],
+                all_knowing=True,
+                units=snap_units,
+                buildings=snap_buildings,
+            )
+
+    def _fake_look(_self):
+        look_calls["n"] += 1
+        if look_calls["n"] == 1:
+            return None, None  # initial stale check
+        return view1, 123456789
+
+    real_table = AI_RUN.building_table()
+    monkeypatch.setattr(AI_RUN, "COMMAND_LOG", str(tmp_path / "commands.txt"))
+    monkeypatch.setattr(AI_RUN, "load", lambda name, *_p: _FakeCheck)
+    monkeypatch.setattr(AI_RUN, "game_trouble", lambda _b: [])
+    monkeypatch.setattr(AI_RUN, "fills_moats", lambda _b: False)
+    monkeypatch.setattr(AI_RUN, "say", said.append)
+    monkeypatch.setattr(AI_RUN, "only_one", lambda _name: "lock-handle")
+    monkeypatch.setattr(AI_RUN, "building_table", lambda: real_table)
+    monkeypatch.setattr(AI_RUN, "building_names", lambda _s: {})
+    monkeypatch.setattr(AI_RUN.Eye, "look", _fake_look)
+    monkeypatch.setattr(AI_RUN, "Player", _RecordingPlayer)
+    monkeypatch.setattr(
+        AI_RUN,
+        "game_description",
+        lambda base: {"instance": "test", "folder": base, "exe_bytes": 1, "extensions": []},
+    )
+    monkeypatch.setattr(AI_RUN, "commit", lambda: "70f8139")
+    monkeypatch.setattr(AI_RUN, "hold_seats", lambda *_a, **_kw: ["held-fd"])
+    monkeypatch.setattr(AI_RUN, "release_seats", lambda held, _b: held.clear())
+    monkeypatch.setattr(AI_RUN.atexit, "register", lambda *_a: None)
+    monkeypatch.setattr(shc, "starter_lock_name", lambda: "SamurAI-stop-test")
+    monkeypatch.setattr(shc, "share_channel", lambda: _FakeChannel)
+    monkeypatch.setattr(shc, "empty_command_file", lambda: None)
+
+    rc = AI_RUN.main(
+        [
+            "--attach",
+            "--slot",
+            "2",
+            "--match-dir",
+            str(match_dir),
+            "--snapshot-ticks",
+            "1",
+            "--stop-file",
+            str(stop_file),
+        ]
+    )
+    assert rc == 0
+    assert not any("Das ging nicht" in line for line in said), said
+    assert any("Stopp-Datei erkannt" in line for line in said)
+
+    gz_files = sorted(match_dir.glob("*.jsonl.gz"))
+    main_files = [f for f in gz_files if ".snapshots-" not in f.name]
+    snap_files = [f for f in gz_files if ".snapshots-" in f.name]
+    assert len(main_files) == 1
+    assert len(snap_files) == 1
+
+    # Strict raw gzip read (would raise EOFError if GzipFile trailer was never closed!)
+    main_raw = gzip.open(main_files[0], "rt", encoding="ascii").read()
+    snap_raw = gzip.open(snap_files[0], "rt", encoding="ascii").read()
+    main_rows = [json.loads(line) for line in main_raw.splitlines() if line.strip()]
+    snap_rows = [json.loads(line) for line in snap_raw.splitlines() if line.strip()]
+    assert main_rows[0]["kind"] == "header"
+    assert main_rows[-1]["kind"] == "event" and main_rows[-1]["name"] == "game_closed"
+    assert len(snap_rows) == 1 and snap_rows[0]["kind"] == "snapshot"
+    assert snap_rows[0]["tick"] == 100
+
+    # Also verify Player.leave() flushes & closes open snapshot gzip trailer cleanly!
+    import datetime
+
+    leave_dir = tmp_path / "leave_matches"
+    leave_journal = AI_RUN.record.Journal(
+        str(leave_dir),
+        {"instance": "test", "folder": str(tmp_path), "exe_bytes": 1, "extensions": []},
+        lambda: datetime.datetime(2026, 12, 31, 12, 0, 0, tzinfo=datetime.timezone.utc),
+        lambda: "leave-uid-001",
+        lambda _m: None,
+        "70f8139",
+        seat=2,
+    )
+    p_leave = AI_RUN.Player(
+        lambda _c: [],
+        real_table,
+        lambda _n: "",
+        lambda _m: None,
+        slot=2,
+        journal=leave_journal,
+    )
+    leave_journal.enter(view1, p_leave.places(view1))
+    p_leave.last = view1
+    p_leave.note(
+        "snapshot",
+        100,
+        all_knowing=True,
+        units=snap_units,
+        buildings=snap_buildings,
+    )
+    p_leave.leave()
+    leave_snaps = list(leave_dir.glob("*.snapshots-*.jsonl.gz"))
+    assert len(leave_snaps) == 1
+    leave_snap_raw = gzip.open(leave_snaps[0], "rt", encoding="ascii").read()
+    assert json.loads(leave_snap_raw.strip())["tick"] == 100

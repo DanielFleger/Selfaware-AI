@@ -1740,7 +1740,8 @@ class Press:
         with self.sending:  # nobody whom her brain is just giving another order (let_be)
             told = self._again(tick)
         if told:
-            self._held_up(tick, *told)
+            men, since, read, epoch = told
+            self._held_up(tick, men, since, read, epoch=epoch)
 
     def _should_use_snap(self, unit_count, *, need_strikes=False):
         if unit_count <= 0 or self.use_snap is False or self._snap_supported is False:
@@ -1889,10 +1890,10 @@ class Press:
                 for nr in units:
                     self.heard[nr], count[nr] = tick, count.get(nr, 0) + 1
         if not use_snap:
-            return men, since, read_back(lines)
+            return men, since, read_back(lines), epoch
         status, snap_by_place = self._parse_snap_response(lines, grouped, need_strikes=True)
         if status == "ok":
-            return men, since, _SnapRead(snap_by_place)
+            return men, since, _SnapRead(snap_by_place), epoch
         # Fallback to PEEK without re-sending already-queued `angriff` orders
         peek_go = self._again_peek_cmds(men)
         peek_lines = self._send_guarded(peek_go, epoch)
@@ -1904,11 +1905,15 @@ class Press:
         read = read_back(peek_lines)
         if self._snap_supported is None and all(one["peek"] in read for one in peek_go):
             self._snap_supported = False
-        return men, since, read
+        return men, since, read, epoch
 
-    def _held_up(self, tick, men, since, read):
+    def _held_up(self, tick, men, since, read, epoch=None):
         """Who of these is held up now, and who strikes the one he was sent at."""
-        before, self.at_work, held_now = self.at_work, {}, {}
+        with self._state:
+            if epoch is not None and self.epoch != epoch:
+                return
+            heard = dict(self.heard)
+        at_work_now, held_now = {}, {}
         is_snap = isinstance(read, _SnapRead)
         for nr, (place, goal) in men.items():
             if is_snap:
@@ -1934,7 +1939,7 @@ class Press:
                     if goal.to is not None
                     else None
                 )
-            if goal.to is not None and nr not in self.heard:
+            if goal.to is not None and nr not in heard:
                 if state != RALLIES or distance(here, goal.to) <= AT_HIM:
                     held_now[nr] = place, goal
                 continue
@@ -1942,14 +1947,17 @@ class Press:
                 continue
             at_work = goal.what == "unit" and foe == goal.number
             if at_work:
-                self.at_work[nr] = place, foe
-            if at_work or (foe and not goal.past) or tick - self.heard.get(nr, -EVERY) < EVERY:
+                at_work_now[nr] = place, foe
+            if at_work or (foe and not goal.past) or tick - heard.get(nr, -EVERY) < EVERY:
                 continue
             held_now[nr] = place, goal
-        if held_now:
-            with self._state:
+        with self._state:
+            if epoch is not None and self.epoch != epoch:
+                return
+            before, self.at_work = self.at_work, at_work_now
+            if held_now:
                 self.held.update(held_now)
-        self._count_blows(before, since)
+            self._count_blows(before, since)
 
     def keep_together(self, tick):
         """Whoever stands on another tile than the one he is to share with others hears the order to walk there again.

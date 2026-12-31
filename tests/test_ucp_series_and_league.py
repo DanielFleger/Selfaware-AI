@@ -4189,3 +4189,728 @@ def test_wave4_astra_p0_4_observation_digest_direct_outcome_verification_and_tic
         tick_cap_reached=True,
     )
     assert out_spec_full.status == "tick_cap" and out_spec_full.ranks == (1, 1)
+
+
+def test_wave6_astra_p0_unscheduled_participants_and_canonical_observation_digest():
+    """Wave 6 Astra P0-1 & P0-2 regression suite:
+    1. P0-1: Unscheduled slot with active AI (`human_entry=-1, current_ai=4, alive=0`) OR active
+       human (`human_entry=1, current_ai=0, alive=0`) OR `lord_killed_by != 0` OR malformed bool
+       fields is rejected as `status='invalid'` on BOTH `tick_cap` (`game_over=0`) AND `game_over=1`,
+       while a clean `selbstspiel` match (`slots [2, 3]`) with unused slots `1, 4..8`
+       (`human_entry=-1, current_ai=0, alive=0, winning_team=0, lord_killed_by=0`) PASSES!
+    2. P0-2: Reordering `players` rows OR mutating timing/bridge telemetry (`cost.last`, `cost.max`,
+       `seats_kept`, `wall_time`, `timestamp`, `pid`) produces the EXACT SAME `observation_digest`,
+       so identical-observation replay detection catches it every time."""
+    from tools.league.ratings import filter_complete_parent_blocks_detailed
+    from tools.league.schedule import MatchSpec, SeatAssignment
+    from tools.league.worker_runner import (
+        derive_logik_saat,
+        match_outcome_from_live_artifacts,
+    )
+
+    def _eye_24_goods(gold: int = 2000) -> list[int]:
+        g = [0] * 24
+        g[1], g[3], g[9], g[14] = 80, 40, 20, gold
+        return g
+
+    # Realistic selbstspiel 1v1 on slots [2, 3] (slot 1 is unused!)
+    pid = "selbstspiel:1v1:vanilla:2000:000"
+    spec_leg0 = MatchSpec(
+        match_id=f"{pid}:m0",
+        block_id=pid,
+        parent_block_id=pid,
+        mode="1v1",
+        balance="vanilla",
+        start_gold=2000,
+        map_name="Green Haven.map",
+        split="selection",
+        seed=51001,
+        seats=(
+            SeatAssignment(slot=2, team=1, agent_id="SamurAI", corner=0),
+            SeatAssignment(slot=3, team=2, agent_id="Sovereign", corner=1),
+        ),
+    )
+
+    def _selbstspiel_t1(spec, *, reverse_players=False, cost_last=400):
+        players = [
+            {
+                "slot": 1,
+                "team": 0,
+                "human_entry": -1,
+                "current_ai": 0,
+                "goods": _eye_24_goods(0),
+            },
+            {
+                "slot": 2,
+                "team": 1,
+                "corner": 0,
+                "human_entry": 1,
+                "current_ai": 16 if spec.seats[0].agent_id == "SamurAI" else 8,
+                "goods": _eye_24_goods(2000),
+            },
+            {
+                "slot": 3,
+                "team": 2,
+                "corner": 1,
+                "human_entry": 1,
+                "current_ai": 8 if spec.seats[1].agent_id == "Sovereign" else 16,
+                "goods": _eye_24_goods(2000),
+            },
+        ]
+        if reverse_players:
+            players = list(reversed(players))
+        return {
+            "tick": 1,
+            "map": "Green Haven",
+            "seed": derive_logik_saat(spec.seed)["partie"],
+            "ausgleich": 3,
+            "freeze_learning": True,
+            "cost": {"n": 2, "last": cost_last, "max": cost_last, "sum": cost_last},
+            "view": 14,
+            "seats_kept": 2,
+            "players": players,
+        }
+
+    def _selbstspiel_term(
+        spec,
+        *,
+        tick: int = 24000,
+        game_over: int = 0,
+        slot1_override: dict[str, object] | None = None,
+        extra_slot4: dict[str, object] | None = None,
+        reverse_players: bool = False,
+        cost_last: int = 500,
+        extra_top: dict[str, object] | None = None,
+    ) -> dict[str, object]:
+        unused = {
+            "slot": 1,
+            "team": 0,
+            "human_entry": -1,
+            "current_ai": 0,
+            "alive": 0,
+            "winning_team": 0,
+            "lord_killed_by": 0,
+        }
+        if slot1_override:
+            unused.update(slot1_override)
+        players: list[dict[str, object]] = [
+            unused,
+            {
+                "slot": 2,
+                "team": 1,
+                "human_entry": 1,
+                "current_ai": 16 if spec.seats[0].agent_id == "SamurAI" else 8,
+                "alive": 1 if game_over else 0,
+                "winning_team": 1 if game_over else 0,
+                "lord_killed_by": 0,
+                "troops_killed": 42,
+            },
+            {
+                "slot": 3,
+                "team": 2,
+                "human_entry": 1,
+                "current_ai": 8 if spec.seats[1].agent_id == "Sovereign" else 16,
+                "alive": 0,
+                "winning_team": 0,
+                "lord_killed_by": 2 if game_over else 0,
+                "troops_killed": 19,
+            },
+        ]
+        if extra_slot4 is not None:
+            players.append(extra_slot4)
+        for s_idle in range(5, 9):
+            players.append(
+                {
+                    "slot": s_idle,
+                    "team": 0,
+                    "human_entry": -1,
+                    "current_ai": 0,
+                    "alive": 0,
+                    "winning_team": 0,
+                    "lord_killed_by": 0,
+                }
+            )
+        if reverse_players:
+            players = list(reversed(players))
+        payload: dict[str, object] = {
+            "tick": tick,
+            "map": "Green Haven",
+            "seed": derive_logik_saat(spec.seed)["partie"],
+            "game_over": game_over,
+            "cost": {"n": 2400, "last": cost_last, "max": cost_last + 100, "sum": 120000},
+            "view": 14,
+            "seats_kept": 2,
+            "players": players,
+        }
+        if extra_top:
+            payload.update(extra_top)
+        return payload
+
+    t1_res = verify_tick1_resources(
+        _selbstspiel_t1(spec_leg0),
+        expected_gold=2000,
+        active_slots=[2, 3],
+        expected_seed=spec_leg0.seed,
+    )
+    assert t1_res.ok is True, t1_res.errors
+
+    # --- Astra P0-1: Clean selbstspiel (unused slot 1: human_entry=-1, current_ai=0) PASSES! ---
+    ok_cap = match_outcome_from_live_artifacts(
+        spec_leg0,
+        t1_res,
+        _selbstspiel_term(spec_leg0, tick=24000, game_over=0),
+        tick_cap_reached=True,
+        expected_tick_cap=24000,
+    )
+    assert ok_cap.status == "tick_cap" and ok_cap.is_scoreable is True
+
+    ok_done = match_outcome_from_live_artifacts(
+        spec_leg0,
+        t1_res,
+        _selbstspiel_term(spec_leg0, tick=14000, game_over=1),
+    )
+    assert ok_done.status == "completed" and ok_done.is_scoreable is True
+
+    # --- Astra P0-1: Extra active AI / human / killed / malformed unscheduled slots FAIL CLOSED! ---
+    bad_unscheduled_cases = [
+        # Astra exact probe 1: unscheduled AI (current_ai=4) with alive=0, winning_team=0, lord_killed_by=0
+        {
+            "slot": 4,
+            "team": 3,
+            "human_entry": -1,
+            "current_ai": 4,
+            "alive": 0,
+            "winning_team": 0,
+            "lord_killed_by": 0,
+        },
+        # Astra exact probe 2: unscheduled human (human_entry=1, current_ai=0)
+        {
+            "slot": 4,
+            "team": 0,
+            "human_entry": 1,
+            "current_ai": 0,
+            "alive": 0,
+            "winning_team": 0,
+            "lord_killed_by": 0,
+        },
+        # Unscheduled slot that had a lord killed during the match
+        {
+            "slot": 4,
+            "team": 0,
+            "human_entry": -1,
+            "current_ai": 0,
+            "alive": 0,
+            "winning_team": 0,
+            "lord_killed_by": 2,
+        },
+        # Malformed bool values for human_entry / current_ai
+        {
+            "slot": 4,
+            "team": 0,
+            "human_entry": True,
+            "current_ai": 0,
+            "alive": 0,
+            "winning_team": 0,
+        },
+        {
+            "slot": 4,
+            "team": 0,
+            "human_entry": -1,
+            "current_ai": False,
+            "alive": 0,
+            "winning_team": 0,
+        },
+    ]
+    for bad_slot in bad_unscheduled_cases:
+        out_cap_bad = match_outcome_from_live_artifacts(
+            spec_leg0,
+            t1_res,
+            _selbstspiel_term(spec_leg0, tick=24000, game_over=0, extra_slot4=bad_slot),
+            tick_cap_reached=True,
+            expected_tick_cap=24000,
+        )
+        assert out_cap_bad.status == "invalid" and out_cap_bad.is_scoreable is False, bad_slot
+
+        out_done_bad = match_outcome_from_live_artifacts(
+            spec_leg0,
+            t1_res,
+            _selbstspiel_term(spec_leg0, tick=14000, game_over=1, extra_slot4=bad_slot),
+        )
+        assert out_done_bad.status == "invalid" and out_done_bad.is_scoreable is False, bad_slot
+
+    # Slot 1 active human in a selbstspiel match -> ALSO rejected!
+    out_slot1_human = match_outcome_from_live_artifacts(
+        spec_leg0,
+        t1_res,
+        _selbstspiel_term(spec_leg0, tick=24000, game_over=0, slot1_override={"human_entry": 1}),
+        tick_cap_reached=True,
+        expected_tick_cap=24000,
+    )
+    assert out_slot1_human.status == "invalid" and out_slot1_human.is_scoreable is False
+
+    # --- Astra P0-2: Reordered `players` + mutated `cost.last` / telemetry => IDENTICAL observation_digest! ---
+    # Use generic agents on legs 0 & 1 so AI-type binding doesn't mask observation_digest check
+    g_pair = generate_1v1_paired_swaps(
+        [("Cand", "Inc")],
+        maps=("Green Haven.map",),
+        gold_tiers=(2000,),
+        balances=("vanilla",),
+        split="holdout",
+    )
+    g0, g1 = g_pair[0], g_pair[1]
+    t1_orig = verify_tick1_resources(
+        {
+            "tick": 1,
+            "map": "Green Haven",
+            "seed": derive_logik_saat(g0.seed)["partie"],
+            "ausgleich": 3,
+            "freeze_learning": True,
+            "cost": {"n": 1, "last": 111, "max": 222, "sum": 111},
+            "view": 14,
+            "seats_kept": 0,
+            "players": [
+                {"slot": 1, "team": 1, "goods": _eye_24_goods(2000)},
+                {"slot": 2, "team": 2, "goods": _eye_24_goods(2000)},
+            ],
+        },
+        expected_gold=2000,
+        active_slots=[1, 2],
+        expected_seed=g0.seed,
+    )
+    t1_permuted = verify_tick1_resources(
+        {
+            "tick": 1,
+            "map": "Green Haven",
+            "seed": derive_logik_saat(g1.seed)["partie"],
+            "ausgleich": 3,
+            "freeze_learning": True,
+            "cost": {"n": 9, "last": 9999, "max": 9999, "sum": 99999},
+            "view": 14,
+            "seats_kept": 5,
+            "wall_time": 12.34,
+            "timestamp": "2026-12-31T12:00:00Z",
+            "players": [
+                {"slot": 2, "team": 2, "goods": _eye_24_goods(2000), "look_ms": 18.2},
+                {"slot": 1, "team": 1, "goods": _eye_24_goods(2000), "look_ms": 11.4},
+            ],
+        },
+        expected_gold=2000,
+        active_slots=[1, 2],
+        expected_seed=g1.seed,
+    )
+    assert t1_orig.observation_snapshot_digest == t1_permuted.observation_snapshot_digest
+
+    term_orig = {
+        "tick": 12000,
+        "map": "Green Haven",
+        "seed": derive_logik_saat(g0.seed)["partie"],
+        "game_over": 1,
+        "cost": {"n": 1200, "last": 150, "max": 900, "sum": 180000},
+        "view": 14,
+        "seats_kept": 0,
+        "players": [
+            {"slot": 1, "team": 1, "alive": 1, "winning_team": 1, "troops_killed": 55},
+            {"slot": 2, "team": 2, "alive": 0, "winning_team": 0, "troops_killed": 12},
+        ],
+    }
+    term_permuted = {
+        "tick": 12000,
+        "map": "Green Haven",
+        "seed": derive_logik_saat(g1.seed)["partie"],
+        "game_over": 1,
+        "cost": {"n": 1200, "last": 7777, "max": 8888, "sum": 999999},
+        "view": 14,
+        "seats_kept": 3,
+        "elapsed_s": 99.5,
+        "pid": 12345,
+        "p95_ticks_per_look": 61.2,
+        "players": [
+            {"slot": 2, "team": 2, "alive": 0, "winning_team": 0, "troops_killed": 12},
+            {"slot": 1, "team": 1, "alive": 1, "winning_team": 1, "troops_killed": 55},
+        ],
+    }
+    out_orig = match_outcome_from_live_artifacts(g0, t1_orig, term_orig)
+    out_permuted = match_outcome_from_live_artifacts(g1, t1_permuted, term_permuted)
+    assert out_orig.status == "completed" and out_permuted.status == "completed"
+    # Even though raw artifact_digest differs, canonical observation_digest is BIT-FOR-BIT IDENTICAL!
+    assert out_orig.metadata["artifact_digest"] != out_permuted.metadata["artifact_digest"]
+    assert out_orig.metadata["observation_digest"] == out_permuted.metadata["observation_digest"]
+
+    # Replay detector MUST reject the pair as corrupted!
+    comp_p02, crash_p02, corr_p02 = filter_complete_parent_blocks_detailed(
+        [out_orig, out_permuted], expected_schedule=g_pair
+    )
+    assert comp_p02 == {} and crash_p02 == 0 and corr_p02 == 1
+
+    # Genuinely different gameplay state (different tick) -> DIFFERENT observation_digest!
+    term_distinct = {**term_permuted, "tick": 12500}
+    out_distinct = match_outcome_from_live_artifacts(g1, t1_permuted, term_distinct)
+    assert out_orig.metadata["observation_digest"] != out_distinct.metadata["observation_digest"]
+
+
+def test_wave6_live_batch_governance_provenance_seeds_shutdown_and_siege_acceptance(tmp_path):
+    """Wave 6 Opus P0-B, P1-4, P1-5: End-to-end tests for committed `tools.league.live_batch`:
+    permit read-only verification, `--until-local`, distinct per-leg seeds, honest observed-vs-expected
+    provenance, termination classification, governed complete-block Plackett-Luce ratings with quality/
+    latency exclusion, graceful stop-file shutdown, and live siege acceptance verifier."""
+    import datetime
+    import gzip
+    import subprocess
+
+    from tools.league import live_batch
+    from tools.league.ratings import filter_complete_parent_blocks_detailed
+    from tools.league.schedule import validate_schedule_fairness
+
+    # 1. Permit verification is strictly READ-ONLY (never creates or modifies partie_freigabe.json!)
+    missing_permit = tmp_path / "partie_freigabe.json"
+    with pytest.raises(RuntimeError, match="Missing external start permit"):
+        live_batch.verify_existing_permit(missing_permit)
+    assert not missing_permit.exists()
+
+    consumed = tmp_path / "consumed.json"
+    consumed.write_text(json.dumps({"remaining": 5, "verbraucht": True}), encoding="utf-8")
+    with pytest.raises(RuntimeError, match="verbraucht=True"):
+        live_batch.verify_existing_permit(consumed)
+
+    empty = tmp_path / "empty.json"
+    empty.write_text(json.dumps({"remaining": 0, "verbraucht": False}), encoding="utf-8")
+    with pytest.raises(RuntimeError, match="no remaining starts"):
+        live_batch.verify_existing_permit(empty)
+
+    valid_permit = tmp_path / "valid.json"
+    valid_raw = json.dumps({"remaining": 3, "verbraucht": False})
+    valid_permit.write_text(valid_raw, encoding="utf-8")
+    parsed_permit = live_batch.verify_existing_permit(valid_permit)
+    assert parsed_permit["remaining"] == 3
+    assert valid_permit.read_text(encoding="utf-8") == valid_raw  # untouched!
+
+    # 2. `--until-local HH:MM` deadline parsing & boundary check
+    ref_now = datetime.datetime(2026, 12, 31, 15, 30, 0)
+    dl_future = live_batch.parse_local_deadline("15:40", now=ref_now)
+    dl_past = live_batch.parse_local_deadline("15:20", now=ref_now)
+    assert live_batch.is_past_deadline(dl_future, now=ref_now) is False
+    assert (
+        live_batch.is_past_deadline(dl_future, now=datetime.datetime(2026, 12, 31, 15, 40, 0))
+        is True
+    )
+    assert live_batch.is_past_deadline(dl_past, now=ref_now) is True
+    with pytest.raises(ValueError, match="Invalid --until-local"):
+        live_batch.parse_local_deadline("25:99", now=ref_now)
+
+    # 3. Distinct per-leg seeds across ALL mirrored legs + valid complete-block fairness!
+    sched = live_batch.build_league_schedule("vanilla", modes=("1v1", "2v2", "ffa4"))
+    ok_fair, fair_errs = validate_schedule_fairness(sched)
+    assert ok_fair is True, fair_errs
+    by_parent: dict[str, list[int]] = {}
+    sched_outcomes: list[MatchOutcome] = []
+    for idx, sp in enumerate(sched):
+        by_parent.setdefault(sp.effective_parent_block_id, []).append(sp.seed)
+        if sp.mode == "2v2":
+            teams = (
+                (sp.seats[0].agent_id, sp.seats[1].agent_id),
+                (sp.seats[2].agent_id, sp.seats[3].agent_id),
+            )
+            ranks = (1, 2)
+        elif sp.mode == "ffa4":
+            teams = tuple((s.agent_id,) for s in sp.seats)
+            ranks = (1, 2, 3, 4)
+        else:
+            teams = ((sp.seats[0].agent_id,), (sp.seats[1].agent_id,))
+            ranks = (1, 2)
+        sched_outcomes.append(
+            MatchOutcome(
+                match_id=sp.match_id,
+                block_id=sp.block_id,
+                parent_block_id=sp.effective_parent_block_id,
+                mode=sp.mode,
+                balance=sp.balance,
+                start_gold=sp.start_gold,
+                map_name=sp.map_name,
+                split=sp.split,
+                teams=teams,
+                ranks=ranks,
+                duration_ticks=15000,
+                status="completed",
+                metadata={
+                    "provenance": "live",
+                    "seed": sp.seed,
+                    "artifact_digest": f"s-art-{idx:04d}",
+                    "observation_digest": f"s-obs-{idx:04d}",
+                },
+            )
+        )
+    for pid, seeds in by_parent.items():
+        assert len(seeds) == len(set(seeds)), f"Reused seed across legs in {pid}: {seeds}"
+    comp_sched, crash_sched, corr_sched = filter_complete_parent_blocks_detailed(
+        sched_outcomes, expected_schedule=sched
+    )
+    assert len(comp_sched) == len(by_parent) and crash_sched == 0 and corr_sched == 0
+
+    # 4. Honest observed-vs-expected provenance (NEVER overwrites observed fields!)
+    raw_eye_bad = {
+        "tick": 1,
+        "seed": 12345,
+        "match_uid": "wrong-match",
+        "attempt_uid": "wrong-attempt",
+        "ausgleich": 1,
+    }
+    audit = live_batch.audit_observed_provenance(
+        raw_eye_bad,
+        expected_match_uid="expected-match",
+        expected_attempt_uid="expected-attempt",
+        expected_ausgleich=3,
+        expected_seed=99999,
+    )
+    assert audit.ok is False
+    assert any("observed_match_uid_mismatch" in e for e in audit.errors)
+    assert any("observed_attempt_uid_mismatch" in e for e in audit.errors)
+    assert any("observed_ausgleich_mismatch" in e for e in audit.errors)
+    assert any("observed_seed_mismatch" in e for e in audit.errors)
+
+    honest = live_batch.build_honest_artifact_snapshot(
+        raw_eye_bad,
+        observed_ausgleich=3,
+        observed_match_uid="expected-match",
+        observed_attempt_uid="expected-attempt",
+    )
+    # Observed values MUST NEVER be overwritten!
+    assert honest["match_uid"] == "wrong-match"
+    assert honest["attempt_uid"] == "wrong-attempt"
+    assert honest["ausgleich"] == 1
+
+    # 5. Termination classification on BOTH League and Gauntlet
+    assert (
+        live_batch.classify_termination(
+            terminal_eye={"tick": 12000, "game_over": 1}, max_ticks=24000
+        )
+        == live_batch.TERMINATION_COMPLETED
+    )
+    assert (
+        live_batch.classify_termination(
+            terminal_eye={"tick": 24000, "game_over": 0}, max_ticks=24000
+        )
+        == live_batch.TERMINATION_TICK_CAP
+    )
+    assert (
+        live_batch.classify_termination(
+            terminal_eye={"tick": 11000, "game_over": 0}, max_ticks=24000, wall_timed_out=True
+        )
+        == live_batch.TERMINATION_WALL_TIMEOUT
+    )
+    assert (
+        live_batch.classify_termination(
+            terminal_eye={"tick": 12000, "game_over": 1}, max_ticks=24000, process_crashed=True
+        )
+        == live_batch.TERMINATION_CRASH
+    )
+    assert (
+        live_batch.classify_termination(
+            terminal_eye={"tick": 12000, "game_over": 1}, max_ticks=24000, observation_invalid=True
+        )
+        == live_batch.TERMINATION_CRASH
+    )
+
+    # 6. Governed Complete-Block Plackett-Luce Ratings + Quality/Latency Exclusion
+    specs_1v1 = live_batch.build_league_schedule("vanilla", modes=("1v1",))[
+        :8
+    ]  # 4 complete 1v1 pairs
+    outcomes_gov: list[MatchOutcome] = []
+    quality_map: dict[str, dict[str, object]] = {}
+    for idx, sp in enumerate(specs_1v1):
+        pid = sp.effective_parent_block_id
+        # Block 0 (idx 0,1): clean completed SamurAI wins
+        # Block 1 (idx 2,3): 1 completed + 1 tick_cap draw -> valid complete block!
+        # Block 2 (idx 4,5): leg 1 has high latency p95=210 > 150 -> ENTIRE block excluded!
+        # Block 3 (idx 6,7): leg 1 has ai_errors=1 -> ENTIRE block excluded!
+        if idx == 3:
+            status, ranks = "tick_cap", (1, 1)
+        else:
+            status = "completed"
+            ranks = (1, 2) if sp.seats[0].agent_id == "SamurAI" else (2, 1)
+            if "SamurAI" not in (sp.seats[0].agent_id, sp.seats[1].agent_id):
+                ranks = (1, 2) if sp.seats[0].agent_id == "EcoBoomer" else (2, 1)
+        teams = ((sp.seats[0].agent_id,), (sp.seats[1].agent_id,))
+        outcomes_gov.append(
+            MatchOutcome(
+                match_id=sp.match_id,
+                block_id=sp.block_id,
+                parent_block_id=pid,
+                mode="1v1",
+                balance=sp.balance,
+                start_gold=sp.start_gold,
+                map_name=sp.map_name,
+                split=sp.split,
+                teams=teams,
+                ranks=ranks,
+                duration_ticks=24000 if status == "tick_cap" else 14000,
+                status=status,
+                metadata={
+                    "provenance": "live",
+                    "seed": sp.seed,
+                    "artifact_digest": f"art-{idx:02d}",
+                    "observation_digest": f"obs-{idx:02d}",
+                },
+            )
+        )
+        quality_map[sp.match_id] = {
+            "ai_errors": 1 if idx == 7 else 0,
+            "ucp_errors": 0,
+            "p95_ticks_per_look": 210.0 if idx == 5 else 65.0,
+        }
+
+    gov = live_batch.compute_governed_ratings(
+        outcomes_gov,
+        expected_schedule=specs_1v1,
+        quality_by_match_id=quality_map,
+        max_p95_ticks=150.0,
+        anchor_agent="SamurAI",
+        n_resamples=100,
+    )
+    assert gov["complete_blocks"] == 2
+    assert gov["quality_excluded_blocks"] == 2
+    assert gov["crash_excluded_blocks"] == 2
+    assert gov["corrupted_blocks"] == 0
+    assert gov["excluded_blocks"] == 2
+    assert gov["draw_rate"] == pytest.approx(0.25)  # 1 tick_cap out of 4 complete matches
+    assert gov["completed_rate"] == pytest.approx(0.75)
+    assert set(gov["flagged_matches"].keys()) == {specs_1v1[5].match_id, specs_1v1[7].match_id}
+    assert "SamurAI" in gov["ratings"] and "Sovereign" in gov["ratings"]
+    # SiegeFortress only appeared in quality-excluded blocks 2 & 3 -> MUST NOT appear in ratings!
+    assert "SiegeFortress" not in gov["ratings"]
+    for _ag, rec in gov["ratings"].items():
+        assert rec["ci_low"] <= rec["rating"] <= rec["ci_high"]
+
+    # 7. Graceful AI shutdown creates stop-file, waits cleanly, and only terminates on timeout
+    stop_flag = tmp_path / "stop_ai.flag"
+
+    class FakeGracefulProc:
+        def __init__(self):
+            self.exited = False
+            self.terminated = False
+
+        def poll(self):
+            return 0 if self.exited else None
+
+        def wait(self, timeout=None):
+            assert stop_flag.is_file(), "stop-file must exist before waiting!"
+            self.exited = True
+            return 0
+
+        def terminate(self):
+            self.terminated = True
+
+        def kill(self):
+            self.terminated = True
+
+    fp = FakeGracefulProc()
+    assert live_batch.graceful_stop_ai(fp, stop_flag, timeout_s=2.0) == "graceful"
+    assert fp.terminated is False and not stop_flag.exists()
+
+    class FakeHungProc:
+        def __init__(self):
+            self.terminated = False
+            self.wait_calls = 0
+
+        def poll(self):
+            return None if not self.terminated else -15
+
+        def wait(self, timeout=None):
+            self.wait_calls += 1
+            if self.wait_calls == 1:
+                raise subprocess.TimeoutExpired(cmd="ai/run.py", timeout=timeout or 1.0)
+            return -15
+
+        def terminate(self):
+            self.terminated = True
+
+        def kill(self):
+            self.terminated = True
+
+    hp = FakeHungProc()
+    assert live_batch.graceful_stop_ai(hp, stop_flag, timeout_s=0.1) == "terminated"
+    assert hp.terminated is True and not stop_flag.exists()
+
+    # 8. Live Siege Acceptance Verifier (`verify_siege_acceptance`)
+    siege_dir = tmp_path / "siege_records"
+    siege_dir.mkdir()
+    u_cols = ["number", "owner", "type", "x", "y", "health", "state", "stone_ammo"]
+    b_cols = ["number", "owner", "type", "x", "y", "health", "uid"]
+
+    def _write_gz(path: Path, rows: list[dict[str, object]]) -> None:
+        with gzip.open(path, "wt", encoding="utf-8") as handle:
+            for r in rows:
+                handle.write(json.dumps(r) + "\n")
+
+    _write_gz(siege_dir / "match_demo.jsonl.gz", [{"kind": "header", "seat": 2, "tick": 1}])
+    _write_gz(
+        siege_dir / "match_demo.snapshots-1.jsonl.gz",
+        [
+            {
+                "kind": "snapshot",
+                "tick": 1000,
+                "units": {
+                    "columns": u_cols,
+                    "rows": [
+                        [10, 2, 39, 100, 100, 10000, 1, 20],  # Catapult at (100,100), ammo=20
+                        [11, 2, 61, 105, 105, 10000, 6, 0],  # Tower Ballista unmanned (state=6)
+                    ],
+                },
+                "buildings": {
+                    "columns": b_cols,
+                    "rows": [
+                        [50, 3, 77, 140, 140, 1200, 5001],  # Enemy BT_TOWER4 full HP
+                    ],
+                },
+            },
+            {
+                "kind": "snapshot",
+                "tick": 2500,  # Ballista persisted 1500 > 1200 ticks!
+                "units": {
+                    "columns": u_cols,
+                    "rows": [
+                        [
+                            10,
+                            2,
+                            39,
+                            120,
+                            118,
+                            10000,
+                            2,
+                            14,
+                        ],  # Catapult moved 20 tiles, spent 6 ammo
+                        [11, 2, 61, 105, 105, 10000, 2, 0],  # Tower Ballista manned (state=2 != 6)
+                    ],
+                },
+                "buildings": {
+                    "columns": b_cols,
+                    "rows": [
+                        [50, 3, 77, 140, 140, 450, 5001],  # Enemy BT_TOWER4 damaged!
+                    ],
+                },
+            },
+        ],
+    )
+    rep_ok = live_batch.verify_siege_acceptance(
+        siege_dir, outcomes=[{"new_ai_run_errors": 0, "new_ucp3_err_fatl": 0}]
+    )
+    assert rep_ok["passed"] is True, rep_ok
+    assert rep_ok["metrics"]["max_catapult_displacement"] == 20
+    assert rep_ok["metrics"]["total_catapult_ammo_spent"] == 6
+    assert rep_ok["metrics"]["fortifications_damaged"] == 1
+    assert rep_ok["metrics"]["max_ballista_persist_ticks"] == 1500
+
+    # Truncated `.jsonl.gz` archive fails criterion (e)!
+    bad_gz = siege_dir / "truncated.snapshots-2.jsonl.gz"
+    good_bytes = (siege_dir / "match_demo.snapshots-1.jsonl.gz").read_bytes()
+    bad_gz.write_bytes(good_bytes[: max(10, len(good_bytes) // 2)])
+    rep_trunc = live_batch.verify_siege_acceptance(siege_dir)
+    assert rep_trunc["passed"] is False
+    assert rep_trunc["checks"]["zero_truncated_archives"] is False
+    bad_gz.unlink()
+
+    # Non-zero AI/UCP error fails criterion (f)!
+    rep_err = live_batch.verify_siege_acceptance(
+        siege_dir, outcomes=[{"new_ai_run_errors": 1, "new_ucp3_err_fatl": 0}]
+    )
+    assert rep_err["passed"] is False
+    assert rep_err["checks"]["zero_errors"] is False

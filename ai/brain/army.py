@@ -1094,6 +1094,9 @@ class CampaignState:
     last_recall_reason: str | None = None
     mode: str = "assault"  # "assault" | "harass"
     known_gatehouses: set[int] = dataclasses.field(default_factory=set)
+    lord_finish_lock: int | None = None
+    siege_target_nr: int | None = None
+    siege_waypoint: tuple[int, int] | None = None
 
 
 class _Goal(tuple):
@@ -2560,6 +2563,9 @@ class Council:
         st.rally_point = None
         st.last_recall_reason = reason
         st.known_gatehouses.clear()
+        st.lord_finish_lock = None
+        st.siege_target_nr = None
+        st.siege_waypoint = None
         self._campaign_aborted_pic = self.pictures
         self._campaign_last_count = 0
         self.campaign_out = set()
@@ -2762,18 +2768,75 @@ class Council:
         garrisoned = set(s.get("garrisoned_units") or ())
         table = self._fight(s)
         mobile_siege = [nr for nr in self._mobile_siege_units(s) if nr not in garrisoned]
-        has_siege = bool(mobile_siege)
 
         def _siege_kind(nr):
             return ms_kinds.get(nr, kinds.get(nr, 39))
+
+        # Effective Catapult/Artillery firing range safely inside OpenSHC cap
+        # (`UpdateCatapult.cpp:476`: 75 tiles Vanilla, 57 tiles Ascension rebalancer).
+        raw_cat_range = s.get("catapult_range")
+        if raw_cat_range is None:
+            rules_obj = s.get("rules")
+            if rules_obj is not None:
+                unit_rng = getattr(rules_obj, "unit_range", None) or getattr(
+                    rules_obj, "unit_nominal_range", None
+                )
+                if isinstance(unit_rng, collections.abc.Mapping) and 39 in unit_rng:
+                    raw_cat_range = unit_rng[39]
+        cat_max = int(raw_cat_range) if raw_cat_range is not None and int(raw_cat_range) > 0 else 75
+        fire_range = min(65, max(35, cat_max - 8))
+        siege_standoff = max(28, fire_range - 10)
 
         def _standoff(origin, dest, tiles_back):
             dx, dy = origin[0] - dest[0], origin[1] - dest[1]
             dist = math.hypot(dx, dy) or 1.0
             scale = min(1.0, tiles_back / dist)
-            x = max(4, min(395, round(dest[0] + dx * scale)))
-            y = max(4, min(395, round(dest[1] + dy * scale)))
+            x = max(6, min(393, round(dest[0] + dx * scale)))
+            y = max(6, min(393, round(dest[1] + dy * scale)))
             return (x, y)
+
+        def _snap_walkable(tile, toward, ref_pos, max_dist):
+            road = s.get("road")
+            if road is not None and hasattr(road, "footing"):
+                try:
+                    snapped = road.footing(tile, toward)
+                except Exception:
+                    snapped = None
+                if (
+                    snapped is not None
+                    and math.hypot(snapped[0] - ref_pos[0], snapped[1] - ref_pos[1]) <= max_dist
+                ):
+                    return tuple(snapped)
+            ground_fn = s.get("ground")
+            if callable(ground_fn):
+                try:
+                    snapped_list = ground_fn([tile])
+                except Exception:
+                    snapped_list = None
+                if snapped_list and snapped_list[0] is not None:
+                    cand_tile = tuple(snapped_list[0])
+                    if math.hypot(cand_tile[0] - ref_pos[0], cand_tile[1] - ref_pos[1]) <= max_dist:
+                        return cand_tile
+            return tile
+
+        def _siege_in_support_range(cand):
+            if not mobile_siege or cand not in keeps:
+                return False
+            c_keep = keeps[cand]
+            _, _, c_forts = _target_fortifications(s, cand)
+            cand_pts = [c_keep, *((f["x"], f["y"]) for f in c_forts)]
+            art_support_cap = fire_range + 20
+            for nr in mobile_siege:
+                pos = positions.get(nr)
+                if pos is None:
+                    continue
+                eng_dist = min(math.hypot(pos[0] - tx, pos[1] - ty) for tx, ty in cand_pts)
+                kind = _siege_kind(nr)
+                if kind in _MOBILE_SIEGE_ARTILLERY and eng_dist <= art_support_cap:
+                    return True
+                if kind in _MOBILE_SIEGE_RAM and eng_dist <= 55:
+                    return True
+            return False
 
         min_start_total, min_continue_total, min_start_melee, _ = self._campaign_thresholds(s)
 
@@ -2840,8 +2903,8 @@ class Council:
             else []
         )
 
-        def _required_strength(his_def_count):
-            if has_siege:
+        def _required_strength(cand, his_def_count):
+            if _siege_in_support_range(cand):
                 return max(min_start_total, int(his_def_count * 0.95))
             return max(min_start_total, int(his_def_count * 1.15))
 
@@ -2861,6 +2924,9 @@ class Council:
                 st.best_dist = distance(cur_center, keeps[target])
                 st.last_progress_tick = tick
                 st.known_gatehouses.clear()
+                st.lord_finish_lock = None
+                st.siege_target_nr = None
+                st.siege_waypoint = None
                 cur_dist_target = st.best_dist
 
             # Batch reinforcements: NEVER trickle 1-by-1 once campaign has left assembly!
@@ -2869,7 +2935,7 @@ class Council:
             if st.mode == "harass" and assault_enabled:
                 # Upgrade active harass to full assault once combined force meets assault threshold
                 his_def_chk = int(defence_map.get(target, 0))
-                req_str = _required_strength(his_def_chk)
+                req_str = _required_strength(target, his_def_chk)
                 comb_m = len(committed_melee) + len(spare_melee)
                 comb_r = len(committed_ranged) + len(spare_ranged)
                 comb_tot = comb_m + comb_r
@@ -2916,7 +2982,7 @@ class Council:
                 for cand in ordered_targets:
                     # Strictly the targeted enemy's defense count (never summed across 1v3 coalitions!)
                     cand_def = int(defence_map.get(cand, 0))
-                    req_str = _required_strength(cand_def)
+                    req_str = _required_strength(cand, cand_def)
                     melee_ready = len(spare_melee) >= min_start_melee and push_total >= req_str
                     ranged_heavy_ready = (
                         len(spare_ranged) >= max(10, min_start_total) and push_total >= req_str
@@ -2972,6 +3038,12 @@ class Council:
         enemy_keep = keeps[target]
         his_def = int(defence_map.get(target, 0))
         enemy_lord = (s.get("enemy_lords") or {}).get(target)
+        lords_hp = s.get("lords_health") or {}
+        full_lord = float(table["health"][LORD])
+        lord_hp = lords_hp.get(target)
+        lord_hp_ratio = float(lord_hp) / max(1.0, full_lord) if lord_hp is not None else 1.0
+        enemy_lord_alive = enemy_lord is not None and (lord_hp is None or float(lord_hp) > 0.0)
+        lord_pos = hostile.get(enemy_lord) or (s.get("lord_tiles") or {}).get(target) or enemy_keep
         self.campaign_out = set(st.unit_ids)
         self._campaign_target = target
 
@@ -2990,27 +3062,48 @@ class Council:
             if enemy_lord is not None:
                 self.out_of_reach.pop(enemy_lord, None)
         st.known_gatehouses = gate_ids
-        lord_unreachable = enemy_lord is None or enemy_lord in self.out_of_reach
+        lord_unreachable = (not enemy_lord_alive) or (enemy_lord in self.out_of_reach)
+        if lord_unreachable or st.lord_finish_lock != enemy_lord:
+            st.lord_finish_lock = None
+
         min_melee_dist = (
             min(distance(positions[nr], enemy_keep) for nr in active_melee)
             if active_melee
             else math.inf
         )
+        min_melee_lord_dist = (
+            min(distance(positions[nr], lord_pos) for nr in active_melee)
+            if active_melee
+            else math.inf
+        )
+        fights = s.get("fights") or {}
+        lord_under_melee = enemy_lord_alive and any(
+            fights.get(nr) == enemy_lord for nr in active_melee
+        )
+        lord_wounded = (
+            enemy_lord_alive
+            and lord_hp is not None
+            and (lord_hp_ratio < 0.90 or float(lord_hp) < 140_000.0)
+        )
         melee_stalled = min_melee_dist <= 45 and (tick - st.last_progress_tick) > 250
-        needs_breach = bool(all_forts) and (
-            lord_unreachable or (min_melee_dist <= 45 and (bool(gatehouses) or melee_stalled))
+        melee_on_lord = not lord_unreachable and (
+            lord_under_melee or min_melee_lord_dist <= 14 or st.lord_finish_lock == enemy_lord
+        )
+        needs_breach = (
+            bool(all_forts)
+            and not melee_on_lord
+            and (lord_unreachable or (min_melee_dist <= 45 and (bool(gatehouses) or melee_stalled)))
         )
 
         near_defenders = [
             nr
             for nr, pt in hostile.items()
-            if nr != enemy_lord and nr not in self.out_of_reach and distance(pt, enemy_keep) <= 28
+            if nr != enemy_lord
+            and nr not in self.out_of_reach
+            and (distance(pt, enemy_keep) <= 28 or distance(pt, lord_pos) <= 22)
         ]
 
         # Update CampaignState phase & rally_point
-        lords_hp = s.get("lords_health") or {}
-        full_lord = table["health"][LORD]
-        lord_hp_ratio = lords_hp.get(target, full_lord) / max(1.0, float(full_lord))
         blocking_near = [nr for nr in near_defenders if distance(hostile[nr], force_center) <= 14]
         if needs_breach and (min_melee_dist <= 45 or dist_target <= 45 or lord_unreachable):
             st.phase = "breach"
@@ -3021,7 +3114,7 @@ class Council:
             and (lord_hp_ratio < 0.75 or his_def <= 6 or not near_defenders)
         ):
             st.phase = "finish"
-            st.rally_point = enemy_keep
+            st.rally_point = lord_pos
         elif dist_target <= 35 and not lord_unreachable and (his_def <= 12 or not blocking_near):
             st.phase = "storm"
             st.rally_point = enemy_keep
@@ -3037,6 +3130,32 @@ class Council:
         else:
             st.phase = "march"
             st.rally_point = _standoff(home, enemy_keep, 32)
+
+        # Persistent Melee Lord-Finish Lock: once the campaign is finishing a live, reachable
+        # enemy Lord (phase=="finish", wounded Lord in assault range, Lord actively struck by
+        # melee, or melee within <=14 tiles), lock ALL committed melee onto enemy_lord so nearby
+        # crossbowmen/archers/screen defenders can NEVER peel them off!
+        if (
+            st.mode == "assault"
+            and active_melee
+            and not lord_unreachable
+            and not needs_breach
+            and (
+                st.lord_finish_lock == enemy_lord
+                or st.phase == "finish"
+                or lord_under_melee
+                or min_melee_lord_dist <= 14
+                or (lord_wounded and min_melee_lord_dist <= 35)
+            )
+        ):
+            st.lord_finish_lock = enemy_lord
+            st.phase = "finish"
+            st.rally_point = lord_pos
+        lord_finish_lock = (
+            st.lord_finish_lock is not None
+            and st.lord_finish_lock == enemy_lord
+            and not lord_unreachable
+        )
 
         if st.mode == "harass":
             if not active_ranged:
@@ -3072,8 +3191,15 @@ class Council:
         orders = []
 
         # --- Mobile Siege Engine Orders (Catapult 39, Trebuchet 40, Battering Ram 59) ---
-        # OpenSHC ground truth: siege projectiles deal only 50 damage to UT_LORD (150,000 HP),
-        # so mobile siege ALWAYS targets enemy Towers/Gatehouses/Buildings and NEVER the Lord!
+        # OpenSHC ground truth:
+        # 1. Siege projectiles deal only 50 damage to UT_LORD (150,000 HP), so mobile siege
+        #    ALWAYS targets enemy Towers/Gatehouses/Buildings and NEVER the Lord!
+        # 2. UpdateCatapult.cpp:476 & UpdateTrebuchet.cpp:365 silently reject UIT_ATTACK_BUILDING
+        #    (`raze`) beyond firing range (75 Vanilla / 57 Ascension) WITHOUT driving closer!
+        #    Split artillery into `in_range` (<= fire_range -> `raze`) and `out_of_range`
+        #    (> fire_range -> `move` toward firing range with an escort slice!).
+        # 3. UpdateBatteringRam.cpp walks to the building on `raze`, so Rams keep direct `raze`.
+        escort_assigned: set[int] = set()
         if mobile_siege:
             artillery = [nr for nr in mobile_siege if _siege_kind(nr) in _MOBILE_SIEGE_ARTILLERY]
             rams = [nr for nr in mobile_siege if _siege_kind(nr) in _MOBILE_SIEGE_RAM]
@@ -3086,6 +3212,8 @@ class Council:
             if artillery:
                 art_loc = [nr for nr in artillery if nr in positions]
                 art_center = centre(art_loc, positions) if art_loc else home
+                art_target_nr = None
+                art_target_pos = None
                 if all_forts:
                     fort_target = min(
                         all_forts,
@@ -3099,27 +3227,185 @@ class Council:
                             f["nr"],
                         ),
                     )
-                    orders.append(
-                        (
-                            artillery,
-                            self._order(
-                                s, "strike", "raze", fort_target["nr"], "campaign_assault", target
-                            ),
-                        )
-                    )
+                    art_target_nr = fort_target["nr"]
+                    art_target_pos = (fort_target["x"], fort_target["y"])
                 elif target_houses:
-                    b_nr, _ = min(
+                    b_nr, b_house = min(
                         target_houses,
                         key=lambda item: (distance(item[1].corner, enemy_keep), item[0]),
                     )
-                    orders.append(
-                        (
-                            artillery,
-                            self._order(s, "strike", "raze", b_nr, "campaign_assault", target),
+                    art_target_nr = b_nr
+                    art_target_pos = tuple(b_house.corner)
+
+                if art_target_nr is not None and art_target_pos is not None:
+                    bx, by = art_target_pos
+                    in_range = [
+                        nr
+                        for nr in artillery
+                        if nr in positions
+                        and math.hypot(positions[nr][0] - bx, positions[nr][1] - by) <= fire_range
+                    ]
+                    out_of_range = [nr for nr in artillery if nr not in in_range]
+                    if in_range:
+                        orders.append(
+                            (
+                                in_range,
+                                self._order(
+                                    s, "strike", "raze", art_target_nr, "campaign_assault", target
+                                ),
+                            )
                         )
-                    )
+                    if out_of_range:
+                        oor_loc = [nr for nr in out_of_range if nr in positions]
+                        oor_center = centre(oor_loc, positions) if oor_loc else home
+                        wp_cap = max(15.0, float(fire_range - 2))
+                        if (
+                            st.siege_target_nr == art_target_nr
+                            and st.siege_waypoint is not None
+                            and 15.0
+                            <= math.hypot(st.siege_waypoint[0] - bx, st.siege_waypoint[1] - by)
+                            <= wp_cap
+                        ):
+                            approach_wp = st.siege_waypoint
+                        else:
+                            raw_wp = _standoff(oor_center, art_target_pos, siege_standoff)
+                            approach_wp = _snap_walkable(raw_wp, oor_center, art_target_pos, wp_cap)
+                            st.siege_target_nr = art_target_nr
+                            st.siege_waypoint = approach_wp
+                        orders.append(
+                            (
+                                out_of_range,
+                                self._order(
+                                    s, "strike", "move", approach_wp, "campaign_assault", target
+                                ),
+                            )
+                        )
+                        # Route a 4-8 fighter escort slice beside rolling artillery without
+                        # starving home defense reserves or breaking a Lord-finish lock.
+                        escort_need = min(8, max(4, 2 * len(out_of_range)))
+                        extra_spare_r = [
+                            nr
+                            for nr in spare_ranged
+                            if nr not in st.unit_ids
+                            and nr in positions
+                            and distance(positions[nr], oor_center) <= 75
+                        ]
+                        extra_spare_m = [
+                            nr
+                            for nr in spare_melee
+                            if nr not in st.unit_ids
+                            and nr in positions
+                            and distance(positions[nr], oor_center) <= 75
+                        ]
+                        escort_ranged_cand = sorted(
+                            (
+                                nr
+                                for nr in active_ranged
+                                if distance(positions[nr], enemy_keep) > 45
+                                and distance(positions[nr], oor_center) <= 75
+                            ),
+                            key=lambda nr: (distance(positions[nr], oor_center), nr),
+                        )
+                        escort_melee_cand = (
+                            []
+                            if lord_finish_lock
+                            else sorted(
+                                (
+                                    nr
+                                    for nr in active_melee
+                                    if distance(positions[nr], enemy_keep) > 45
+                                    and distance(positions[nr], oor_center) <= 75
+                                ),
+                                key=lambda nr: (distance(positions[nr], oor_center), nr),
+                            )
+                        )
+                        picked = []
+                        for pool in (extra_spare_r, extra_spare_m):
+                            for nr in pool:
+                                if len(picked) >= escort_need:
+                                    break
+                                picked.append(nr)
+                        rem = escort_need - len(picked)
+                        if rem > 0:
+                            wave_avail = len(active_ranged) + len(active_melee)
+                            take_wave = min(rem, max(0, wave_avail - 4))
+                            r_quota = (take_wave + 1) // 2
+                            chosen_r = escort_ranged_cand[:r_quota]
+                            chosen_m = escort_melee_cand[: max(0, take_wave - len(chosen_r))]
+                            leftover = take_wave - len(chosen_r) - len(chosen_m)
+                            if leftover > 0:
+                                chosen_r += escort_ranged_cand[
+                                    len(chosen_r) : len(chosen_r) + leftover
+                                ]
+                                leftover = take_wave - len(chosen_r) - len(chosen_m)
+                            if leftover > 0:
+                                chosen_m += escort_melee_cand[
+                                    len(chosen_m) : len(chosen_m) + leftover
+                                ]
+                            picked.extend(chosen_r)
+                            picked.extend(chosen_m)
+                        if picked:
+                            escort_ids = sorted(dict.fromkeys(picked))
+                            escort_assigned.update(escort_ids)
+                            st.unit_ids.update(escort_ids)
+                            self.campaign_out.update(escort_ids)
+                            eng_threats = [
+                                nr
+                                for nr, pt in hostile.items()
+                                if nr != enemy_lord
+                                and nr not in self.out_of_reach
+                                and distance(pt, oor_center) <= 28
+                            ]
+                            if eng_threats:
+                                e_target = min(
+                                    eng_threats,
+                                    key=lambda nr: (distance(hostile[nr], oor_center), nr),
+                                )
+                                orders.append(
+                                    (
+                                        escort_ids,
+                                        self._order(
+                                            s,
+                                            "strike",
+                                            "attack",
+                                            e_target,
+                                            "campaign_assault",
+                                            target,
+                                        ),
+                                    )
+                                )
+                            else:
+                                dist_to_wp = math.hypot(
+                                    approach_wp[0] - oor_center[0],
+                                    approach_wp[1] - oor_center[1],
+                                )
+                                if dist_to_wp <= 12.0:
+                                    escort_wp = approach_wp
+                                else:
+                                    escort_wp = _standoff(approach_wp, oor_center, 8.0)
+                                escort_wp = _snap_walkable(
+                                    escort_wp, oor_center, approach_wp, max(dist_to_wp, 12.0)
+                                )
+                                orders.append(
+                                    (
+                                        escort_ids,
+                                        self._order(
+                                            s,
+                                            "strike",
+                                            "move",
+                                            escort_wp,
+                                            "campaign_assault",
+                                            target,
+                                        ),
+                                    )
+                                )
+                    else:
+                        st.siege_target_nr = None
+                        st.siege_waypoint = None
                 else:
-                    standoff = _standoff(home, enemy_keep, 32)
+                    st.siege_target_nr = None
+                    st.siege_waypoint = None
+                    standoff = _standoff(home, enemy_keep, siege_standoff)
                     orders.append(
                         (
                             artillery,
@@ -3163,6 +3449,10 @@ class Council:
                         )
                     )
 
+        if escort_assigned:
+            active_ranged = [nr for nr in active_ranged if nr not in escort_assigned]
+            active_melee = [nr for nr in active_melee if nr not in escort_assigned]
+
         if active_ranged:
             r_center = centre(active_ranged, positions)
             r_dist = distance(r_center, enemy_keep)
@@ -3178,7 +3468,66 @@ class Council:
             any_in_range = [
                 nr for nr in near_defenders if distance(hostile[nr], r_center) <= r_reach
             ]
-            if needs_breach:
+            if lord_finish_lock:
+                # While melee stay locked on enemy_lord, ranged clears nearby threatening defenders
+                # (crossbowmen/archers/siege first); once defenders are cleared, focus-fire Lord!
+                if priority_in_range:
+                    r_target = min(
+                        priority_in_range,
+                        key=lambda nr: (distance(hostile[nr], r_center), nr),
+                    )
+                    orders.append(
+                        (
+                            active_ranged,
+                            self._order(
+                                s, "strike", "attack", r_target, "campaign_assault", target
+                            ),
+                        )
+                    )
+                elif any_in_range:
+                    r_target = min(
+                        any_in_range,
+                        key=lambda nr: (
+                            0 if hostile_kinds.get(nr) in siege_and_ranged else 1,
+                            distance(hostile[nr], r_center),
+                            nr,
+                        ),
+                    )
+                    orders.append(
+                        (
+                            active_ranged,
+                            self._order(
+                                s, "strike", "attack", r_target, "campaign_assault", target
+                            ),
+                        )
+                    )
+                elif near_defenders:
+                    r_target = min(
+                        near_defenders,
+                        key=lambda nr: (
+                            0 if hostile_kinds.get(nr) in siege_and_ranged else 1,
+                            distance(hostile[nr], r_center),
+                            nr,
+                        ),
+                    )
+                    orders.append(
+                        (
+                            active_ranged,
+                            self._order(
+                                s, "strike", "attack", r_target, "campaign_assault", target
+                            ),
+                        )
+                    )
+                else:
+                    orders.append(
+                        (
+                            active_ranged,
+                            self._order(
+                                s, "strike", "attack", enemy_lord, "campaign_assault", target
+                            ),
+                        )
+                    )
+            elif needs_breach:
                 # Cover breaching melee by suppressing wall/tower crossbowmen & archers first!
                 if priority_in_range:
                     r_target = min(
@@ -3329,7 +3678,16 @@ class Council:
             m_center = centre(active_melee, positions)
             m_dist = distance(m_center, enemy_keep)
             close_def = [nr for nr in near_defenders if distance(hostile[nr], m_center) <= 14]
-            if needs_breach:
+            if lord_finish_lock:
+                # Persistent Melee Lord-Finish Lock: committed melee stay 100% locked onto
+                # enemy_lord — NEVER peel onto nearby crossbowmen, archers, or screen defenders!
+                orders.append(
+                    (
+                        active_melee,
+                        self._order(s, "strike", "attack", enemy_lord, "campaign_assault", target),
+                    )
+                )
+            elif needs_breach:
                 # Breach nearest enemy Gatehouse first (falling back to nearest Tower) instead of
                 # stalling outside closed stone walls trying to attack an unreachable Lord!
                 breach_pool = gatehouses or towers or all_forts

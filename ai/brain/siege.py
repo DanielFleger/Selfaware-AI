@@ -162,11 +162,20 @@ def plan_tower_ballistas(
             break
         # ClickPlaceSiegeTent.cpp / placeTower.cpp expect ground terrain height (e.g. 8), not
         # structure height (192); recomputeUnitStandingHeight sets buildingHeight automatically.
+        # OpenSHC placeTower.cpp:36-44 marks NW parapet corner (0, 0) as L_BUILDING
+        # (PathConnectionLayer == 0), causing updateUnits to auto-despawn any unit there after
+        # 1,000 ticks (state 110 US_DISAPPEAR); always place on an interior walkable roof tile!
         base_h = int(tower.get("terrain_height", tower.get("height", 8)))
+        tower_type = int(tower.get("type", facts.TOWER_SQUARE_TYPE))
+        if tower.get("mount_tile") is not None:
+            raw_mount = tower["mount_tile"]
+            mount_tile = (int(raw_mount[0]), int(raw_mount[1]))
+        else:
+            mount_tile = fortress.walkable_roof_tile(tuple(tower["tile"]), tower_type)
         orders.append(
             TowerBallistaOrder(
                 tower_id=int(tower["id"]),
-                tile=tuple(tower["tile"]),
+                tile=mount_tile,
                 height=base_h,
                 unit_type=facts.BALLISTA,
                 command_code=facts.GCT_SIEGE_TENT,

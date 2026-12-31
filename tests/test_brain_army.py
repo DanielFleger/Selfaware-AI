@@ -4383,10 +4383,8 @@ def test_wave5_1v3_coalition_decisive_wave_sizing_against_three_wolfs():
     assert len(c._campaign_state.unit_ids) == 68
     assert any(o["because"]["reason"] == "campaign_assault" for o in orders)
 
-    # Verify siege support lowers launch threshold from 1.15x (40) to 0.95x (33) vs 35 defenders!
-    # 36 melee + 12 ranged -> 10 home melee keep (min(14, 36//5=7)) -> 29 spare melee + 4 spare ranged = 33
-    # Add 2 more melee (38 melee + 12 ranged -> 31 spare melee + 4 spare ranged = 35 push units):
-    # 35 >= int(35 * 0.95)=33 (LAUNCHES with catapults!), 35 < int(35 * 1.15)=40 (WAITS without catapults!)
+    # Verify siege support lowers launch threshold from 1.15x (40) to 0.95x (33) vs 35 defenders
+    # ONLY when mobile siege is actually in support range (NEVER when parked far away at home!).
     s_no_siege = _campaign_picture(
         tick=12500,
         melee_count=38,
@@ -4402,13 +4400,387 @@ def test_wave5_1v3_coalition_decisive_wave_sizing_against_three_wolfs():
     c_no.decide(s_no_siege)
     assert not c_no._campaign_state.unit_ids  # 35 < 40 without siege -> waits!
 
-    s_with_siege = dict(
+    # Catapults parked 147 tiles away at home (70, 192) -> NO 0.95x discount -> still waits!
+    s_parked_siege = dict(
         s_no_siege,
         own_mobile_siege=[601, 602],
         mobile_siege_kinds={601: 39, 602: 39},
         positions={**s_no_siege["positions"], 601: (70, 192), 602: (72, 192)},
     )
+    c_parked = army.Council()
+    c_parked.decide(s_parked_siege)
+    assert not c_parked._campaign_state.unit_ids
+
+    # Catapults staged within support range of keep 3 (180, 290) -> 0.95x discount -> launches!
+    s_inrange_siege = dict(
+        s_no_siege,
+        own_mobile_siege=[601, 602],
+        mobile_siege_kinds={601: 39, 602: 39},
+        positions={**s_no_siege["positions"], 601: (145, 250), 602: (147, 250)},
+    )
     c_yes = army.Council()
-    c_yes.decide(s_with_siege)
+    c_yes.decide(s_inrange_siege)
     assert c_yes._campaign_state.target == 3
-    assert len(c_yes._campaign_state.unit_ids) == 35  # 35 >= 33 with siege -> launches!
+    assert len(c_yes._campaign_state.unit_ids) == 35  # 35 >= 33 with siege in range -> launches!
+
+
+# --- Wave 6: Catapult Range-Move, Honest 0.95x Discount, Melee Lord-Finish Lock & Roof Tile ---
+
+
+def test_wave6_melee_lord_finish_lock_no_peel_and_clean_release():
+    """Astra P1 (match 2a300829 probe): 26 melee attacking a 3,465-HP Wolf Lord (#53) with a
+    crossbowman (#538) standing right beside them MUST keep ALL melee locked onto Wolf Lord #53
+    (zero peel!), while ranged engages crossbowman #538; releases cleanly when Lord dies or
+    becomes unreachable."""
+    c = army.Council()
+    wolf_keep = (200, 340)
+    # Even with an intact far-side Gatehouse standing, melee ALREADY striking a reachable Lord
+    # MUST NOT peel off to raze a gatehouse or chase crossbowman #538!
+    far_gate = [{"nr": 880, "type": 45, "x": 220, "y": 355, "hp": 2000}]
+    s_finish = _campaign_picture(
+        tick=9776,
+        melee_count=32,  # 32 melee -> 26+ committed after home keep reserve
+        xbow_count=16,
+        ha_count=6,
+        defence={2: 45, 3: 10},
+        hostile={
+            53: wolf_keep,  # Wolf Lord #53 at 3,465 / 225,000 HP
+            538: (197, 336),  # Nearby Wolf Crossbowman right next to our melee push!
+        },
+        hostile_kinds={53: army.LORD, 538: 23},
+        enemy_lords={3: 53},
+        lords_health={3: 3465},
+        enemy_fortifications={3: far_gate},
+    )
+    # Place all melee and ranged right outside Wolf's keep engaging Lord #53
+    s_finish["positions"] = {
+        **{nr: (198, 337) for nr in s_finish["army"]["melee"]},
+        **{nr: (190, 326) for nr in s_finish["army"]["ranged"]},
+    }
+    s_finish["fights"] = {101: 53, 102: 53}
+
+    orders = c.decide(s_finish)
+    assault_orders = [o for o in orders if o["because"]["reason"] == "campaign_assault"]
+    melee_ids_set = set(s_finish["army"]["melee"])
+    ranged_ids_set = set(s_finish["army"]["ranged"])
+    melee_orders = [o for o in assault_orders if set(o["units"]) & melee_ids_set]
+    ranged_orders = [o for o in assault_orders if set(o["units"]) & ranged_ids_set]
+
+    assert c._campaign_state.phase == "finish"
+    assert c._campaign_state.lord_finish_lock == 53
+    assert melee_orders and len(melee_orders) == 1
+    assert melee_orders[0]["verb"] == "attack"
+    assert melee_orders[0]["target"] == 53  # ALL committed melee locked on Wolf Lord #53!
+    assert len(melee_orders[0]["units"]) >= 24
+    # Ranged handles threatening crossbowman #538 while melee finishes the Lord!
+    assert ranged_orders and ranged_orders[0]["verb"] == "attack"
+    assert ranged_orders[0]["target"] == 538
+
+    # Persistence: even if Wolf Lord steps 16 tiles away (melee advancing to chase him) and a
+    # second crossbowman appears right beside our melee, committed melee stay locked onto #53!
+    s_chase = dict(
+        s_finish,
+        tick=9810,
+        hostile={53: (212, 344), 538: (199, 337), 539: (200, 338)},
+        hostile_kinds={53: army.LORD, 538: 23, 539: 23},
+        positions={
+            **{nr: (196, 338) for nr in s_finish["army"]["melee"]},  # dist 16 > 14, actively moving
+            **{nr: (190, 326) for nr in s_finish["army"]["ranged"]},
+        },
+        idle=[],
+        fights={},
+    )
+    c.decide(s_chase)
+    assert c._campaign_state.lord_finish_lock == 53
+    committed_melee = [nr for nr in c._campaign_state.unit_ids if nr in melee_ids_set]
+    assert all(c.given.get(nr) == ("attack", 53) for nr in committed_melee)
+
+    # Once crossbowmen are cleared (only Lord #53 remains), ranged also focus-fires Lord #53!
+    s_def_cleared = dict(
+        s_finish,
+        tick=9840,
+        defence={2: 45, 3: 1},
+        hostile={53: wolf_keep},
+        hostile_kinds={53: army.LORD},
+        idle=[],
+    )
+    orders_cleared = c.decide(s_def_cleared)
+    ranged_cleared = [
+        o
+        for o in orders_cleared
+        if o["because"]["reason"] == "campaign_assault" and (set(o["units"]) & ranged_ids_set)
+    ]
+    assert c._campaign_state.lord_finish_lock == 53
+    assert ranged_cleared and ranged_cleared[0]["verb"] == "attack"
+    assert ranged_cleared[0]["target"] == 53
+
+    # Release Case 1: Wolf Lord #53 becomes genuinely unreachable (wall/gate closed -> out_of_reach)
+    # Lock releases immediately and melee pivots to breaching Gatehouse #880!
+    c.out_of_reach[53] = wolf_keep
+    s_unreachable = dict(
+        s_finish,
+        tick=9880,
+        idle=[],
+        fights={},
+    )
+    orders_unreach = c.decide(s_unreachable)
+    melee_unreach = [
+        o
+        for o in orders_unreach
+        if o["because"]["reason"] == "campaign_assault" and (set(o["units"]) & melee_ids_set)
+    ]
+    assert c._campaign_state.lord_finish_lock is None
+    assert melee_unreach and melee_unreach[0]["verb"] == "raze"
+    assert melee_unreach[0]["building"] == 880
+
+    # Release Case 2: Re-lock and then Wolf Lord #53 dies (HP <= 0 / removed from keeps)
+    c.out_of_reach.pop(53, None)
+    c.decide(dict(s_finish, tick=9920, idle=[]))
+    assert c._campaign_state.lord_finish_lock == 53
+
+    # Lord dead (target 3 eliminated from keeps/enemies): lock clears & campaign aborts cleanly!
+    s_dead = dict(
+        s_finish,
+        tick=9960,
+        enemies=[2],
+        keeps={1: (63, 192), 2: (330, 60)},
+        enemy_lords={},
+        lords_health={},
+        hostile={},
+        hostile_kinds={},
+        fights={},
+    )
+    c.decide(s_dead)
+    assert c._campaign_state.lord_finish_lock is None
+    assert c._campaign_state.last_recall_reason == "target_eliminated"
+
+
+def test_wave6_catapult_227_tile_range_move_escort_and_ascension_cap():
+    """Opus P0-A probe: Catapult at (72, 201) targeting Gatehouse at (299, 194) (227 tiles away)
+    MUST emit `move` toward firing range (NOT `raze`!) with an escort slice, keep Rams on direct
+    `raze`, and switch to `raze` once inside effective range (<= 65 Vanilla / <= 49 Ascension 57)."""
+    keeps = {1: (63, 192), 3: (305, 194)}
+    gate = [{"nr": 801, "type": 45, "x": 299, "y": 194, "hp": 2000}]
+    s_far = _campaign_picture(
+        tick=6000,
+        melee_count=20,
+        xbow_count=14,
+        ha_count=6,
+        enemies=[3],
+        keeps=keeps,
+        defence={3: 10},
+        hostile={999: (305, 194)},
+        hostile_kinds={999: army.LORD},
+        enemy_lords={3: 999},
+        enemy_fortifications={3: gate},
+        own_mobile_siege=[701, 702],
+        mobile_siege_kinds={701: 39, 702: 59},  # 701 Catapult, 702 Battering Ram
+    )
+    s_far["positions"].update({701: (72, 201), 702: (74, 201)})
+
+    c = army.Council()
+    orders_far = c.decide(s_far)
+    cat_ord_far = [o for o in orders_far if 701 in o["units"]]
+    ram_ord_far = [o for o in orders_far if 702 in o["units"]]
+    # 1. At 227 tiles: Catapult MUST emit `move` (NOT `raze`!), destination inside <= 65 tiles!
+    assert cat_ord_far and cat_ord_far[0]["verb"] == "move"
+    wp = cat_ord_far[0]["to"]
+    assert 25.0 <= math.hypot(wp[0] - 299, wp[1] - 194) <= 65.0
+    # 2. Battering Ram walks on `raze` in OpenSHC UpdateBatteringRam.cpp -> direct `raze`!
+    assert ram_ord_far and ram_ord_far[0]["verb"] == "raze" and ram_ord_far[0]["building"] == 801
+    # 3. Escort slice (4-8 fighters) routed near the rolling catapult (NOT at enemy keep)!
+    escort_orders = [
+        o
+        for o in orders_far
+        if o["because"]["reason"] == "campaign_assault"
+        and o["verb"] == "move"
+        and 701 not in o["units"]
+        and math.hypot(o["to"][0] - 72, o["to"][1] - 201) <= 20.0
+    ]
+    assert escort_orders
+    escort_count = sum(len(o["units"]) for o in escort_orders)
+    assert 4 <= escort_count <= 8
+
+    # 4. Waypoint stability while rolling: nudging catapult slightly off-axis keeps same `approach_wp`!
+    s_mid = dict(
+        s_far,
+        tick=6200,
+        positions={**s_far["positions"], 701: (150, 205), 702: (152, 204)},
+    )
+    c.decide(s_mid)
+    assert c._campaign_state.siege_waypoint == wp
+
+    # 5. Once Catapult moves inside Vanilla firing range (dist 63 <= 65): emits `raze` on #801!
+    s_in_vanilla = dict(
+        s_far,
+        tick=6500,
+        positions={**s_far["positions"], 701: (236, 194), 702: (240, 194)},
+    )
+    orders_in = c.decide(s_in_vanilla)
+    cat_ord_in = [o for o in orders_in if 701 in o["units"]]
+    assert cat_ord_in and cat_ord_in[0]["verb"] == "raze" and cat_ord_in[0]["building"] == 801
+
+    # 6. Ascension `catapult_range = 57` -> effective `fire_range = 49`:
+    #    At dist 57 ((242, 194) -> (299, 194)), Catapult MUST still `move` closer (<= 49)!
+    c_asc = army.Council()
+    s_asc_57 = dict(
+        s_far,
+        tick=7000,
+        catapult_range=57,
+        positions={**s_far["positions"], 701: (242, 194), 702: (245, 194)},
+    )
+    orders_asc_far = c_asc.decide(s_asc_57)
+    cat_asc_far = [o for o in orders_asc_far if 701 in o["units"]]
+    assert cat_asc_far and cat_asc_far[0]["verb"] == "move"
+    asc_wp = cat_asc_far[0]["to"]
+    assert math.hypot(asc_wp[0] - 299, asc_wp[1] - 194) <= 49.0
+
+    #    Once moved to dist 47 ((252, 194) -> (299, 194)) <= 49: emits `raze` on #801!
+    s_asc_in = dict(
+        s_asc_57,
+        tick=7100,
+        positions={**s_asc_57["positions"], 701: (252, 194), 702: (255, 194)},
+    )
+    orders_asc_in = c_asc.decide(s_asc_in)
+    cat_asc_in = [o for o in orders_asc_in if 701 in o["units"]]
+    assert cat_asc_in and cat_asc_in[0]["verb"] == "raze" and cat_asc_in[0]["building"] == 801
+
+
+def test_wave6_parked_catapult_no_095x_discount_until_in_range():
+    """Opus P0-A probe: A Catapult or Ram parked 227 tiles away at home MUST NOT reduce the
+    1.15x launch ratio to 0.95x; an engine actually in support range DOES apply 0.95x."""
+    keeps = {1: (63, 192), 3: (299, 194)}
+    # 38 melee + 12 ranged -> 31 spare melee + 4 spare ranged = 35 push units vs 35 defenders:
+    # 1.15x requires int(35 * 1.15) = 40 (35 < 40 -> WAITS!)
+    # 0.95x requires int(35 * 0.95) = 33 (35 >= 33 -> LAUNCHES!)
+    base = _campaign_picture(
+        tick=12000,
+        melee_count=38,
+        xbow_count=12,
+        ha_count=0,
+        enemies=[3],
+        keeps=keeps,
+        defence={3: 35},
+    )
+
+    # 1. Catapult parked 227 tiles away at (72, 201) -> NO 0.95x discount -> waits!
+    s_far_cat = dict(
+        base,
+        own_mobile_siege=[701],
+        mobile_siege_kinds={701: 39},
+        positions={**base["positions"], 701: (72, 201)},
+    )
+    c_far = army.Council()
+    assert c_far.decide(s_far_cat) is not None
+    assert not c_far._campaign_state.unit_ids
+
+    # 2. Ram parked 227 tiles away at (72, 201) -> NO 0.95x discount -> waits!
+    s_far_ram = dict(
+        base,
+        own_mobile_siege=[702],
+        mobile_siege_kinds={702: 59},
+        positions={**base["positions"], 702: (72, 201)},
+    )
+    c_ram_far = army.Council()
+    c_ram_far.decide(s_far_ram)
+    assert not c_ram_far._campaign_state.unit_ids
+
+    # 3. Catapult moved into support range at (235, 194) (64 <= 65 + 20 = 85) -> 0.95x -> launches!
+    s_near_cat = dict(
+        base,
+        own_mobile_siege=[701],
+        mobile_siege_kinds={701: 39},
+        positions={**base["positions"], 701: (235, 194)},
+    )
+    c_near = army.Council()
+    orders_near = c_near.decide(s_near_cat)
+    assert c_near._campaign_state.target == 3
+    assert len(c_near._campaign_state.unit_ids) == 35
+    assert any(o["because"]["reason"] == "campaign_assault" for o in orders_near)
+
+    # 4. Ascension `catapult_range = 57` (fire_range=49 -> support cap 69):
+    #    Dist 75 (> 69) does NOT trigger 0.95x; dist 64 (<= 69) DOES trigger 0.95x!
+    s_asc_out = dict(
+        base,
+        catapult_range=57,
+        own_mobile_siege=[701],
+        mobile_siege_kinds={701: 39},
+        positions={**base["positions"], 701: (224, 194)},  # dist 75 > 69
+    )
+    c_asc_out = army.Council()
+    c_asc_out.decide(s_asc_out)
+    assert not c_asc_out._campaign_state.unit_ids
+
+    s_asc_in = dict(
+        s_asc_out,
+        positions={**base["positions"], 701: (235, 194)},  # dist 64 <= 69
+    )
+    c_asc_in = army.Council()
+    c_asc_in.decide(s_asc_in)
+    assert c_asc_in._campaign_state.target == 3
+    assert len(c_asc_in._campaign_state.unit_ids) == 35
+
+
+def test_wave6_tower_ballista_walkable_roof_tile_avoids_nw_parapet_corner():
+    """Opus P1-2 (OpenSHC placeTower.cpp:36-44): `plan_tower_ballistas` MUST mount on interior
+    walkable roof tile `(tx + side // 2, ty + side // 2)`, NEVER the NW corner `(tx, ty)` which
+    has `PathConnectionLayer == 0` and auto-despawns Ballistas after 1,000 ticks."""
+    siege = army._beside("siege")
+    fortress = army.fortress
+    facts = siege.facts
+
+    towers = [
+        {
+            "id": 10,
+            "tile": (200, 190),
+            "type": facts.TOWER_SQUARE_TYPE,  # BT_TOWER4 = 77 (6x6)
+            "attached": True,
+            "engine_type": 0,
+        },
+        {
+            "id": 11,
+            "tile": (210, 180),
+            "type": facts.TOWER_ROUND_TYPE,  # BT_TOWER5 = 78 (6x6)
+            "attached": True,
+            "engine_type": 0,
+        },
+        {
+            "id": 12,
+            "tile": (190, 200),
+            "type": facts.TOWER_DEFENSE_TYPE,  # BT_TOWER3 = 76 (5x5)
+            "attached": True,
+            "engine_type": 0,
+        },
+        {
+            "id": 13,
+            "tile": (220, 170),
+            "mount_tile": (222, 172),  # explicit mount_tile override respected!
+            "type": facts.TOWER_SQUARE_TYPE,
+            "attached": True,
+            "engine_type": 0,
+        },
+    ]
+    orders = siege.plan_tower_ballistas(towers, gold=400, threat_origin=(200, 120), max_new=4)
+    by_id = {o.tower_id: o for o in orders}
+    assert set(by_id) == {10, 11, 12, 13}
+
+    # BT_TOWER4 (77, 6x6): (200 + 3, 190 + 3) == (203, 193), NOT NW corner (200, 190)!
+    assert by_id[10].tile == (203, 193)
+    assert by_id[10].tile != (200, 190)
+    # BT_TOWER5 (78, 6x6): (210 + 3, 180 + 3) == (213, 183), NOT NW corner (210, 180)!
+    assert by_id[11].tile == (213, 183)
+    assert by_id[11].tile != (210, 180)
+    # BT_TOWER3 (76, 5x5): (190 + 2, 200 + 2) == (192, 202), NOT NW corner (190, 200)!
+    assert by_id[12].tile == (192, 202)
+    assert by_id[12].tile != (190, 200)
+    # Explicit mount_tile respected
+    assert by_id[13].tile == (222, 172)
+
+    # Every default mount_tile lies inside building_footprint and outside blocked parapet corners
+    for tower in towers[:3]:
+        corner = tuple(tower["tile"])
+        ttype = tower["type"]
+        tile = by_id[tower["id"]].tile
+        assert tile in fortress.building_footprint(corner, ttype)
+        rel = (tile[0] - corner[0], tile[1] - corner[1])
+        assert rel not in fortress.tower_corner_offsets(ttype)

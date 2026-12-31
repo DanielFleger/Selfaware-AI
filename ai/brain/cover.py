@@ -756,9 +756,12 @@ class Scene:
     def shoot(self, marks):
         """The shooters with these marks(), as tree() wants those who are `drawn`."""
         drawn = 0
+        bits = self.aim.bits
         for at, (nr, _, _) in enumerate(self.shooters):
             if marks >> at * len(FAR) & (1 << len(FAR)) - 1:
-                drawn |= 1 << self.aim.bits[nr][0]
+                entry = bits.get(nr)
+                if entry is not None:
+                    drawn |= 1 << entry[0]
         return drawn
 
     def shows(self, tile):
@@ -771,7 +774,9 @@ class Scene:
         if self.posts is None:
             bits = self.aim.bits
             self.posts = [
-                (bits[nr][0], nr, kind, *ways.tile_of(cell)) for nr, cell, kind in self.shooters
+                (bits[nr][0], nr, kind, *ways.tile_of(cell))
+                for nr, cell, kind in self.shooters
+                if nr in bits
             ]
         who, (x, y) = self.who[ways.cell(tile)], tile
         return {
@@ -1219,10 +1224,15 @@ class Plain:
             "d", bytes(8 * CELLS)
         )  # cell -> how many of a squad fall there in 1,000 ticks
         safe = self.safe = bytearray(b"\x01") * CELLS  # 1 where falls == 0.0
+        bits, last = scene.aim.bits, scene.aim.last
         for nr, cell, kind in scene.shooters:
+            bit_entry = bits.get(nr)
+            last_entry = last.get(nr)
+            if bit_entry is None or last_entry is None or last_entry[1] not in scene.lines.views:
+                continue
             steps = tuple((end, more * rate) for end, rate in rates[kind])
-            self.eyes[scene.aim.bits[nr][0]] = ways.tile_of(cell), steps
-            split = scene.lines.rings(scene.aim.last[nr][1], tuple(end for end, _ in steps))
+            self.eyes[bit_entry[0]] = ways.tile_of(cell), steps
+            split = scene.lines.rings(last_entry[1], tuple(end for end, _ in steps))
             for (_, rate), cells in zip(steps, split, strict=True):
                 if rate:
                     for c in cells:

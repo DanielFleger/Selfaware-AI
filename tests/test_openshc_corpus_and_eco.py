@@ -142,6 +142,8 @@ def _pack_static_tables(
         0,
     ]
     ram[probe_mod.ADDR_NON_EURO_UNIT_COST] = struct.pack("<11i", *noneuro_vals)
+    # 9b. Unpatched Vanilla UnitsState::nonEuroRecruit (0x0052EC10, 21 words = 84 bytes, +6 == 0x1E)
+    ram[probe_mod.ADDR_NON_EURO_RECRUIT_CODE] = b"\x8b\x44\x24\x04\x83\xf8\x1e" + b"\x90" * 77
     return ram
 
 
@@ -449,6 +451,7 @@ def test_tick0_probe_matches_exact_openshc_table_lengths():
     assert by_addr[probe_mod.ADDR_PEASANT_CLOCK_SKIRMISH] == 21
     assert by_addr[probe_mod.ADDR_BARRACKS_UNIT_COST] == 7
     assert by_addr[probe_mod.ADDR_NON_EURO_UNIT_COST] == 11
+    assert by_addr[probe_mod.ADDR_NON_EURO_RECRUIT_CODE] == 21
     # OpenSHC DAT_UnitPropertiesDefinedData (0x00B4DF4C) live combat tables
     assert by_addr[probe_mod.ADDR_UNIT_SPEED] == 80
     assert by_addr[probe_mod.ADDR_UNIT_HEALTH] == 80
@@ -699,6 +702,11 @@ def test_hook_sites_verified_against_vanilla_shc_binary_and_prefixes():
     ram_from_exe[probe_mod.ADDR_NON_EURO_UNIT_COST] = read_va(
         probe_mod.ADDR_NON_EURO_UNIT_COST, 11 * 4
     )
+    ne_code = read_va(
+        probe_mod.ADDR_NON_EURO_RECRUIT_CODE, probe_mod.WORDS_NON_EURO_RECRUIT_CODE * 4
+    )
+    assert ne_code[:7] == b"\x8b\x44\x24\x04\x83\xf8\x1e"
+    ram_from_exe[probe_mod.ADDR_NON_EURO_RECRUIT_CODE] = ne_code
     ram_from_exe[probe_mod.ADDR_UNIT_SPEED] = read_va(probe_mod.ADDR_UNIT_SPEED, 80 * 4)
     ram_from_exe[probe_mod.ADDR_UNIT_HEALTH] = read_va(probe_mod.ADDR_UNIT_HEALTH, 80 * 4)
     ram_from_exe[probe_mod.ADDR_UNIT_ARROW_DAMAGE] = read_va(
@@ -2926,3 +2934,65 @@ def test_probe_live_decodes_live_combat_stats_into_fight_for_rules():
     assert live_fight["shots"][23][schema.UT_A_SWORDSMAN] == pytest.approx(3200 / 8000.0, abs=1e-4)
     assert live_fight["shots"][72][schema.UT_A_SWORDSMAN] == pytest.approx(210 / 500.0, abs=1e-4)
     assert army.swordsmen_against({27: 10}, fight=live_fight) < army.swordsmen_against({27: 10})
+
+
+def _build_rebalancer_non_euro_recruit_code(
+    *,
+    engineer: int = 100,
+    ladderman: int = 4,
+    tunneler: int = 30,
+    monk: int = 10,
+) -> bytes:
+    """Synthetic `0x0052EC10` code buffer matching `rebalancer-1.1.9` `install_recruitment_costs()`."""
+    buf = bytearray(b"\x90" * (probe_mod.WORDS_NON_EURO_RECRUIT_CODE * 4))
+    buf[0:7] = b"\x8b\x44\x24\x04\x83\xf8\x46"  # mov eax,[esp+4]; cmp eax, 70
+    for off, cost in ((41, engineer), (53, ladderman), (65, tunneler), (77, monk)):
+        buf[off] = 0xBD  # mov ebp, imm32
+        struct.pack_into("<I", buf, off + 1, cost)
+    return bytes(buf)
+
+
+def test_probe_non_euro_recruit_code_ascension_engineer_100g_and_vanilla_parity():
+    """Wave 6 Opus P1-1: Tick-0 live RAM probe decodes `rebalancer-1.1.9` in-code gold costs at
+    `0x0052EC10` (`UT_E_ENGINEER=100` in Ascension) while preserving bit-for-bit Vanilla parity."""
+    # 1. Unpatched Vanilla 0x0052EC10 (+6 == 0x1E) -> exact Vanilla defaults & is_modded=False
+    van_ram = _build_vanilla_ram(player_slot=1)
+    van_peek, van_calls = _make_peek_fn(van_ram)
+    van_probed = probe_live(van_peek, player_slot=1, name="vanilla_ne_code")
+    assert len(van_calls) == 1
+    assert van_probed.is_modded is False
+    assert van_probed.balance_fingerprint == VANILLA.balance_fingerprint
+    assert van_probed.unit_gold_cost[schema.UT_E_ENGINEER] == 30
+    assert van_probed.unit_gold_cost[schema.UT_E_LADDER] == 4
+    assert van_probed.unit_gold_cost[schema.UT_TUNNELER] == 30
+    assert van_probed.unit_gold_cost[schema.UT_E_MONK] == 10
+
+    # 2. Ascension-patched 0x0052EC10 (+6 == 0x46, 0xBD immediates) -> Engineer=100g decoded!
+    asc_code_ram = dict(van_ram)
+    asc_code_ram[probe_mod.ADDR_NON_EURO_RECRUIT_CODE] = _build_rebalancer_non_euro_recruit_code(
+        engineer=100, ladderman=8, tunneler=45, monk=20
+    )
+    asc_peek, asc_calls = _make_peek_fn(asc_code_ram)
+    asc_probed = probe_live(asc_peek, player_slot=1, name="ascension_ne_code")
+    assert len(asc_calls) == 1  # zero extra round-trips!
+    assert asc_probed.is_modded is True
+    assert asc_probed.unit_gold_cost[schema.UT_E_ENGINEER] == 100
+    assert asc_probed.unit_gold_cost[schema.UT_E_LADDER] == 8
+    assert asc_probed.unit_gold_cost[schema.UT_TUNNELER] == 45
+    assert asc_probed.unit_gold_cost[schema.UT_E_MONK] == 20
+
+    # 3. Corrupted prologue or out-of-range cost safely preserves Vanilla defaults
+    bad_ram = dict(van_ram)
+    bad_ram[probe_mod.ADDR_NON_EURO_RECRUIT_CODE] = b"\xcc" * 84
+    bad_probed = decode_ram_snapshot(bad_ram, player_slot=1, name="bad_ne_code")
+    assert bad_probed.unit_gold_cost[schema.UT_E_ENGINEER] == 30
+
+    oob_ram = dict(van_ram)
+    oob_ram[probe_mod.ADDR_NON_EURO_RECRUIT_CODE] = _build_rebalancer_non_euro_recruit_code(
+        engineer=0, ladderman=50000, tunneler=35, monk=15
+    )
+    oob_probed = decode_ram_snapshot(oob_ram, player_slot=1, name="oob_ne_code")
+    assert oob_probed.unit_gold_cost[schema.UT_E_ENGINEER] == 30
+    assert oob_probed.unit_gold_cost[schema.UT_E_LADDER] == 4
+    assert oob_probed.unit_gold_cost[schema.UT_TUNNELER] == 35
+    assert oob_probed.unit_gold_cost[schema.UT_E_MONK] == 15

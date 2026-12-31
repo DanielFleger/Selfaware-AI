@@ -65,6 +65,7 @@ import atexit
 import collections
 import contextlib
 import ctypes
+import dataclasses
 import datetime
 import importlib.util
 import inspect
@@ -72,6 +73,7 @@ import io
 import json
 import math
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -1242,8 +1244,16 @@ class Player:
         self._guild_asked, self._guild_bad = None, set()
         self._tower_engines_asked = {}
         self._tower_ballista_ordered = self._tower_engines_asked
+        self._tower_mount_pending = {}
+        self._tower_mount_failures = {}
+        self._tower_mount_losses = {}
+        self._tower_mount_cooldown_until = {}
+        self._tower_was_occupied = set()
         self._siege_tents_asked, self._siege_bad = [], set()
         self._engineer_recruit_tick = None
+        self._engineer_pending = None
+        self._engineer_fail_streak = 0
+        self._engineer_backoff_until = None
         self._engineer_assigned = {}
         self._engine_manned_assigned = {}
         self.water = None  # the moat around her granary (ditch.Ditch)
@@ -1424,12 +1434,41 @@ class Player:
         """Her place as this view shows it, or None."""
         return ([p for p in view["players"] if p["slot"] == self.slot] or [None])[0]
 
+    def _close_journal(self):
+        """Explicitly flush and close any open snapshot gzip stream and record handle."""
+        journal = getattr(self, "journal", None)
+        if journal is None:
+            return
+        stream = getattr(journal, "stream", None)
+        stream_file = getattr(stream, "file", None)
+        if stream_file is not None:
+            try:
+                stream_file.flush()
+            except OSError:
+                pass
+        rec = getattr(journal, "record", None)
+        if rec is not None and hasattr(rec, "close"):
+            try:
+                rec.close()
+            except OSError:
+                pass
+        try:
+            journal.close()
+        except OSError:
+            pass
+
     def leave(self):
         """The game left the match she was in (a menu, a load, the end) - or her place is no longer hers to play."""
-        if self.last is not None and not self.outside:
-            self.note("event", self.last["tick"], name="match_left")
-        self.outside = True
-        self.unclaim()
+        had_match = self.last is not None
+        try:
+            if had_match and not self.outside:
+                self.note("event", self.last["tick"], name="match_left")
+        finally:
+            self.outside = True
+            self.unclaim()
+            stream = getattr(getattr(self, "journal", None), "stream", None)
+            if had_match or getattr(stream, "file", None) is not None:
+                self._close_journal()
 
     def unclaim(self):
         """Her place gives the buildings its slaves went at free: it has left the match, lost its keep, or begins a
@@ -1554,15 +1593,17 @@ class Player:
 
     def closing(self, reason="game_closed"):
         """The game or starter has ended: write the closing line of the match record and close snapshots."""
-        if self.last is not None:
-            self.note("event", self.last["tick"], name=reason)
-        if not self.frozen and self.yield_memory_path and self.yield_mem.cell_count() > 0:
-            try:
-                self._save_yield_memory_merged()
-            except OSError:
-                pass
-        if self.journal is not None:
-            self.journal.close()
+        try:
+            if self.last is not None:
+                event_name = reason if reason in record.EVENTS else "game_closed"
+                self.note("event", self.last["tick"], name=event_name)
+            if not self.frozen and self.yield_memory_path and self.yield_mem.cell_count() > 0:
+                try:
+                    self._save_yield_memory_merged()
+                except OSError:
+                    pass
+        finally:
+            self._close_journal()
 
     def enforce_fairness_view(self, view):
         """Enforce active `engine_config.fairness_profile` directly on live `eye.json` views:
@@ -2912,6 +2953,11 @@ class Player:
             picture["teams"] = teams_full
         picture["ready_combat_units"] = self._combat_unit_count(picture.get("units"))
         picture["critical_job_vacancies"] = self._critical_job_vacancies(view)
+        if (
+            getattr(self, "rules", None) is not None
+            and siege.facts.CATAPULT in self.rules.unit_range
+        ):
+            picture["catapult_range"] = int(self.rules.unit_range[siege.facts.CATAPULT])
         self.survey(view, picture, seen)
         self._evaluate_mind(view, picture, visible)
         return picture
@@ -5304,6 +5350,8 @@ class Player:
 
     def _wants_siege_production(self, picture, mind_bundle):
         """True when this seat should build Engineers' Guild, Engineers, Tower Ballistae, and Field Catapults."""
+        if getattr(self, "mind_pack", None) is not None and mind_bundle is None:
+            return False
         if (
             self.stopped
             or self.hands is None
@@ -5429,18 +5477,42 @@ class Player:
             return True
         return False
 
-    def _observed_tower_height(self, tower):
+    @staticmethod
+    def _is_tower_engine_unmanned(eng_u, live_engineers, busy_eng_states=(5, 109, 110)):
+        """OpenSHC `UpdateBallista.cpp:47-54,108-255` & `UpdateMangonel.cpp:47-54,128-265`:
+        An unmanned Tower Ballista (`UT=61`) or Mangonel (`UT=41`) sits in `state == 6`
+        (`US_FIRE_WEAPONUnk` = waiting for 2 engineers with `UIT_MAN_SIEGE_EQUIPMENT=16`).
+        Any other living non-disappearing state (`0, 1, 2, 4, 7, 8, ...`) is already manned;
+        `state == 110` (`US_DISAPPEAR`) is despawning and must not be manned."""
+        st = eng_u.get("state")
+        if st is not None:
+            return int(st) == 6
+        crew_req = int(siege.ENGINEER_CREW.get(eng_u["type"], 2))
+        busy_nearby = sum(
+            1
+            for e in live_engineers
+            if (e.get("state") in busy_eng_states or e.get("target_kind") == 16)
+            and army.distance((e["x"], e["y"]), (eng_u["x"], eng_u["y"])) <= 2
+        )
+        return busy_nearby < crew_req
+
+    def _observed_tower_height(self, tower, tile=None):
         """Observed height for `hands.siege_tent()` matching `logik.lua:beobachteteTurmHoehe`, or None to auto-read."""
         for key in ("observed_height", "height", "terrain_height"):
             if tower.get(key) is not None:
                 return int(tower[key])
         road_map = getattr(self.roads, "map", None)
         if road_map is not None and hasattr(road_map, "height"):
-            tile = tuple(tower["tile"])
-            if fortress.on_map(tile):
-                h_val = int(road_map.height[roads.ways.cell(tile)])
-                if h_val > 0:
-                    return h_val
+            candidates = []
+            if tile is not None:
+                candidates.append(tuple(tile))
+            if tower.get("tile") is not None:
+                candidates.append(tuple(tower["tile"]))
+            for cand in candidates:
+                if fortress.on_map(cand):
+                    h_val = int(road_map.height[roads.ways.cell(cand)])
+                    if h_val > 0:
+                        return h_val
         return None
 
     def _find_siege_site(
@@ -5496,6 +5568,8 @@ class Player:
                 size 3x3, crew 2) in open ground near rally/front via command 28 (`hands.build`).
         """
         actions = []
+        if getattr(self, "mind_pack", None) is not None and mind_bundle is None:
+            return actions
         if not self._wants_siege_production(picture, mind_bundle):
             return actions
         buildings = picture.get("buildings") or {}
@@ -5599,6 +5673,38 @@ class Player:
 
         # --- Step B: Recruit Engineers (`UT_E_ENGINEER = 30`) ---
         own_engineers = int(units.get(siege.facts.ENGINEER, 0))
+        # Confirm pending engineer recruitment from snapshots; clear phantom reservations & back off on silent failure
+        if self._engineer_pending is not None:
+            ord_tick, base_eng, req_eng = self._engineer_pending
+            if own_engineers > base_eng:
+                self._engineer_pending = None
+                self._engineer_fail_streak = 0
+                self._engineer_backoff_until = None
+                arrived = own_engineers - base_eng
+                rem_coming = max(0, int(self.coming.get(siege.facts.ENGINEER, 0)) - arrived)
+                if rem_coming:
+                    self.coming[siege.facts.ENGINEER] = rem_coming
+                else:
+                    self.coming.pop(siege.facts.ENGINEER, None)
+            elif tick < ord_tick:
+                self._engineer_pending = None
+                self._engineer_backoff_until = None
+            elif tick - ord_tick >= 80:
+                self._engineer_pending = None
+                rem_coming = max(0, int(self.coming.get(siege.facts.ENGINEER, 0)) - req_eng)
+                if rem_coming:
+                    self.coming[siege.facts.ENGINEER] = rem_coming
+                else:
+                    self.coming.pop(siege.facts.ENGINEER, None)
+                self.mustered = max(0, getattr(self, "mustered", 0) - req_eng)
+                self._engineer_fail_streak += 1
+                backoff = min(1200, 80 * (2 ** min(4, self._engineer_fail_streak)))
+                self._engineer_backoff_until = (tick, tick + backoff)
+        if self._engineer_backoff_until is not None:
+            bo_set, bo_until = self._engineer_backoff_until
+            if tick < bo_set or tick >= bo_until:
+                self._engineer_backoff_until = None
+
         coming_engineers = int(self.coming.get(siege.facts.ENGINEER, 0))
         total_engineers = own_engineers + coming_engineers
         siege_aff = self._siege_affinity()
@@ -5608,13 +5714,62 @@ class Player:
             else ""
         )
         mountable_types = (siege.facts.TOWER_SQUARE_TYPE, siege.facts.TOWER_ROUND_TYPE)
-        fort_towers = [
+        all_mountable_towers = [
             t
             for t in (picture.get("fortress_towers") or ())
             if t.get("attached") is True
             and int(t.get("type", 0)) in mountable_types
             and (t.get("state") is None or int(t["state"]) == 2)
-            and not self._tower_has_mounted_engine(t, seen, picture)
+        ]
+        total_tower_engines = int(units.get(siege.facts.BALLISTA, 0)) + int(
+            units.get(siege.facts.MANGONEL, 0)
+        )
+        has_seen_units = bool(seen and seen.get("units") is not None)
+        tower_occupied_map = {
+            int(t.get("id", 0)): self._tower_has_mounted_engine(t, seen, picture)
+            for t in all_mountable_towers
+        }
+        # Reconcile per-tower Ballista mount confirmations, silent failures (>=120 ticks), and repeated losses (>=2)
+        for tid, occupied in tower_occupied_map.items():
+            if occupied:
+                self._tower_mount_pending.pop(tid, None)
+                self._tower_was_occupied.add(tid)
+                continue
+            if tid in self._tower_was_occupied:
+                self._tower_was_occupied.discard(tid)
+                losses = self._tower_mount_losses.get(tid, 0) + 1
+                self._tower_mount_losses[tid] = losses
+                if losses >= 2:
+                    fails = self._tower_mount_failures.get(tid, 0) + 1
+                    self._tower_mount_failures[tid] = fails
+                    backoff = min(3000, 600 * (2 ** (fails - 1)))
+                    self._tower_mount_cooldown_until[tid] = (tick, tick + backoff)
+        for tid, (ord_tick, base_cnt) in list(self._tower_mount_pending.items()):
+            if tick < ord_tick:
+                del self._tower_mount_pending[tid]
+                continue
+            if tower_occupied_map.get(tid, False):
+                del self._tower_mount_pending[tid]
+                self._tower_was_occupied.add(tid)
+                continue
+            if not has_seen_units and total_tower_engines > base_cnt:
+                del self._tower_mount_pending[tid]
+                self._tower_was_occupied.add(tid)
+                continue
+            if tick - ord_tick >= 120:
+                del self._tower_mount_pending[tid]
+                fails = self._tower_mount_failures.get(tid, 0) + 1
+                self._tower_mount_failures[tid] = fails
+                backoff = min(3000, 600 * (2 ** (fails - 1)))
+                self._tower_mount_cooldown_until[tid] = (tick, tick + backoff)
+        for tid, (bo_set, bo_until) in list(self._tower_mount_cooldown_until.items()):
+            if tick < bo_set or tick >= bo_until:
+                del self._tower_mount_cooldown_until[tid]
+
+        fort_towers = [
+            t
+            for t in all_mountable_towers
+            if not tower_occupied_map.get(int(t.get("id", 0)), False)
         ]
         # Expire pending tower-engine mount orders after >= 400 ticks while spawning
         tower_cooldown = max(400, self.order_ticks or 400)
@@ -5622,7 +5777,11 @@ class Player:
             if tick < asked_t or tick - asked_t >= tower_cooldown:
                 del self._tower_engines_asked[tid]
         free_towers = [
-            t for t in fort_towers if int(t.get("id", 0)) not in self._tower_engines_asked
+            t
+            for t in fort_towers
+            if int(t.get("id", 0)) not in self._tower_engines_asked
+            and int(t.get("id", 0)) not in self._tower_mount_pending
+            and int(t.get("id", 0)) not in self._tower_mount_cooldown_until
         ]
         # Inspect live siege tents, tower ballistas/mangonels, and engineers from `seen`
         tent_types = (
@@ -5663,17 +5822,11 @@ class Player:
                 + int(buildings.get(corpus.schema.BT_BATTERINGRAM, 0))
             )
         )
-        unmanned_ballistas = 0
-        for eng_u in live_tower_engines:
-            if eng_u["state"] is not None and eng_u["state"] not in (0, 6, 7):
-                continue
-            nearby_cnt = sum(
-                1
-                for e in live_engineers
-                if army.distance((e["x"], e["y"]), (eng_u["x"], eng_u["y"])) <= 2
-            )
-            if nearby_cnt < int(siege.ENGINEER_CREW.get(eng_u["type"], 2)):
-                unmanned_ballistas += 1
+        unmanned_ballistas = sum(
+            1
+            for eng_u in live_tower_engines
+            if self._is_tower_engine_unmanned(eng_u, live_engineers, busy_eng_states)
+        )
 
         target_field_engines = 3 if siege_aff >= 1.0 else 2
         needed_now = 2 + 2 * (unbuilt_tents + unmanned_ballistas)
@@ -5697,9 +5850,13 @@ class Player:
                 pass
         eng_cost = self._unit_gold_price(siege.facts.ENGINEER)
         eng_cooldown_ok = (
-            self._engineer_recruit_tick is None
-            or tick < self._engineer_recruit_tick
-            or tick - self._engineer_recruit_tick >= 40
+            self._engineer_pending is None
+            and self._engineer_backoff_until is None
+            and (
+                self._engineer_recruit_tick is None
+                or tick < self._engineer_recruit_tick
+                or tick - self._engineer_recruit_tick >= 40
+            )
         )
         if (
             total_engineers < target_engineers
@@ -5746,6 +5903,7 @@ class Player:
                     )
                     self.mustered = getattr(self, "mustered", 0) + taken
                     self._engineer_recruit_tick = tick
+                    self._engineer_pending = (tick, own_engineers, taken)
                     self.say(
                         "Takt %d: wirbt %d Ingenieure in der Ingenieursgilde an (%d Gold)."
                         % (tick, taken, spent)
@@ -5784,7 +5942,7 @@ class Player:
                         (t for t in free_towers if int(t["id"]) == order.tower_id),
                         free_towers[0],
                     )
-                    obs_h = self._observed_tower_height(src_tower)
+                    obs_h = self._observed_tower_height(src_tower, tile=order.tile)
                     decision = {
                         "wanted": "BT_BALLISTA",
                         "purpose": "siege",
@@ -5805,7 +5963,7 @@ class Player:
                         return actions
                     except hands.NoAnswer:
                         self.note("decision", tick, answer="no_answer", **decision)
-                        taken = False
+                        taken = None
                     else:
                         self.note(
                             "decision",
@@ -5815,6 +5973,7 @@ class Player:
                         )
                     if taken:
                         self._tower_engines_asked[order.tower_id] = self.given(tick)
+                        self._tower_mount_pending[order.tower_id] = (tick, total_tower_engines)
                         self._deduct_materials(
                             picture,
                             wood=ballista_cost["wood"],
@@ -5834,6 +5993,11 @@ class Player:
                             )
                         )
                         actions.append("tower_ballista")
+                    elif taken is False:
+                        fails = self._tower_mount_failures.get(order.tower_id, 0) + 1
+                        self._tower_mount_failures[order.tower_id] = fails
+                        backoff = min(3000, 600 * (2 ** (fails - 1)))
+                        self._tower_mount_cooldown_until[order.tower_id] = (tick, tick + backoff)
 
         if self.stopped:
             return actions
@@ -5950,7 +6114,7 @@ class Player:
         tents_by_id = {t["nr"]: t for t in live_tents}
         engines_by_id = {u["nr"]: u for u in live_tower_engines}
 
-        # Prune stale engineer & ballista-manning assignments (dead engineer, finished tent, TTL)
+        # Prune stale engineer & ballista-manning assignments (dead engineer, finished tent, already manned, TTL)
         for eid, (kind, target_id, assigned_tick) in list(self._engineer_assigned.items()):
             if eid not in eng_by_id or tick < assigned_tick:
                 del self._engineer_assigned[eid]
@@ -5959,7 +6123,13 @@ class Player:
                 if target_id not in tents_by_id or tick - assigned_tick >= 350:
                     del self._engineer_assigned[eid]
             elif kind == "engine":
-                if target_id not in engines_by_id or tick - assigned_tick >= 600:
+                if (
+                    target_id not in engines_by_id
+                    or tick - assigned_tick >= 600
+                    or not self._is_tower_engine_unmanned(
+                        engines_by_id[target_id], live_engineers, busy_eng_states
+                    )
+                ):
                     del self._engineer_assigned[eid]
         for engine_id, (crew_ids, assigned_tick) in list(self._engine_manned_assigned.items()):
             if (
@@ -5967,26 +6137,18 @@ class Player:
                 or tick < assigned_tick
                 or tick - assigned_tick >= 600
                 or not any(cid in eng_by_id for cid in crew_ids)
+                or not self._is_tower_engine_unmanned(
+                    engines_by_id[engine_id], live_engineers, busy_eng_states
+                )
             ):
                 del self._engine_manned_assigned[engine_id]
 
-        # Engineers standing on already-crewed tower engines (<=2 tiles) stay put
-        crewed_engine_engineers = set()
-        for eng_u in live_tower_engines:
-            crew_req = int(siege.ENGINEER_CREW.get(eng_u["type"], 2))
-            nearby = [
-                e["nr"]
-                for e in live_engineers
-                if army.distance((e["x"], e["y"]), (eng_u["x"], eng_u["y"])) <= 2
-            ]
-            if len(nearby) >= crew_req:
-                crewed_engine_engineers.update(nearby[:crew_req])
-
+        # Exclude only genuinely busy/manning (`state in (5, 109, 110)`), dispatched (`target_kind in (15, 16)`),
+        # or already-assigned engineers — NEVER idle engineers purely by proximity!
         idle_engineers = [
             e
             for e in live_engineers
             if e["nr"] not in self._engineer_assigned
-            and e["nr"] not in crewed_engine_engineers
             and e["state"] not in busy_eng_states
             and e["target_kind"] not in (15, 16)
         ]
@@ -6061,16 +6223,9 @@ class Player:
         # Priority E2: Man Tower Ballistas (`UT=61`) & Tower Mangonels (`UT=41`)
         for eng_u in sorted(live_tower_engines, key=lambda u: u["nr"]):
             engine_nr = eng_u["nr"]
-            if eng_u["state"] is not None and eng_u["state"] not in (0, 6, 7):
+            if not self._is_tower_engine_unmanned(eng_u, live_engineers, busy_eng_states):
                 continue
             crew_req = int(siege.ENGINEER_CREW.get(eng_u["type"], 2))
-            nearby = [
-                e["nr"]
-                for e in live_engineers
-                if army.distance((e["x"], e["y"]), (eng_u["x"], eng_u["y"])) <= 2
-            ]
-            if len(nearby) >= crew_req:
-                continue
             tracked_entry = self._engine_manned_assigned.get(engine_nr)
             already = (
                 (set(tracked_entry[0]) if tracked_entry is not None else set())
@@ -7411,6 +7566,12 @@ class Player:
                 jt = team_int.params.get("joint_target")
                 if jt is not None:
                     mind_extras["joint_target"] = int(jt)
+        if (
+            "catapult_range" not in picture
+            and getattr(self, "rules", None) is not None
+            and siege.facts.CATAPULT in self.rules.unit_range
+        ):
+            mind_extras["catapult_range"] = int(self.rules.unit_range[siege.facts.CATAPULT])
         picture = dict(
             picture,
             campaign_enabled=True,
@@ -7488,7 +7649,7 @@ class Player:
             sig = tuple((o.role, o.building_id, o.destination, o.unit_ids) for o in planned)
             if sig and sig != self.last_garrison_sig:
                 try:
-                    dispatched = self.garrison_fortifications(
+                    self.garrison_fortifications(
                         tick,
                         garrison_pic,
                         gatehouses=fort_gates,
@@ -7506,7 +7667,7 @@ class Player:
                         for b in (*fort_gates, *fort_towers)
                         if "id" in b and "tile" in b and "type" in b
                     }
-                    for g_order in dispatched:
+                    for g_order in self.garrison_orders:
                         dest = tuple(g_order.destination)
                         fp = fort_footprints.get(g_order.building_id, ())
                         for nr in g_order.unit_ids:
@@ -8091,85 +8252,116 @@ class Player:
             min_gate_guards=min_gate_guards,
             assassin_threat=assassin_threat,
         )
-        self.garrison_orders = orders
+        if not dispatch:
+            return orders
         self._last_garrison_walk_ok = True
-        if dispatch and self.hands is not None and orders:
-            positions = picture.get("positions") or {}
-            fort_footprints = {
-                b["id"]: frozenset(fortress.building_footprint(b["tile"], b["type"]))
-                for b in (*gatehouses, *towers)
-                if "id" in b and "tile" in b and "type" in b
-            }
-            walks = []
-            moving_pairs = []
-            for order in orders:
-                try:
-                    self.hands.stance(order.unit_ids, order.stance)
-                except hands.NotStamped:
-                    self.halt(tick, "Der Haltungsbefehl")
-                    self._last_garrison_walk_ok = False
-                    return orders
-                dest = tuple(order.destination)
-                fp = fort_footprints.get(order.building_id, ())
-                need_walk = [
-                    nr
-                    for nr in order.unit_ids
-                    if nr not in positions
-                    or (army.distance(positions[nr], dest) > 2 and tuple(positions[nr]) not in fp)
-                ]
-                if need_walk:
-                    walks.append((need_walk, "walk", dest))
-                    moving_pairs.append((need_walk, dest))
-            if walks:
-                try:
-                    walk_answers = self.hands.order(walks)
-                except hands.NotStamped:
-                    self.halt(tick, "Der Besatzungsbefehl")
-                    self._last_garrison_walk_ok = False
-                    return orders
-                if not walk_answers:
-                    self._last_garrison_walk_ok = False
-                elif isinstance(walk_answers, (list, tuple)):
-                    all_ok = len(walk_answers) == len(moving_pairs)
-                    for i, (unit_ids, dest) in enumerate(moving_pairs):
-                        if i >= len(walk_answers):
-                            all_ok = False
-                            continue
-                        res = walk_answers[i]
-                        if isinstance(res, hands.Told) or hasattr(res, "answer"):
-                            ok = getattr(res, "answer", None) == "queued"
-                            raw_dest = getattr(res, "spot", None)
-                            if raw_dest is None:
-                                raw_dest = getattr(res, "to", None)
-                            if raw_dest is None:
-                                raw_dest = getattr(res, "tile", None)
-                            actual_dest = tuple(raw_dest) if raw_dest is not None else dest
-                        else:
-                            ok = False
-                            actual_dest = dest
-                        if ok:
-                            for nr in unit_ids:
-                                self._garrison_targets[nr] = (actual_dest, tick)
-                        else:
-                            all_ok = False
-                    self._last_garrison_walk_ok = all_ok
-                elif (
-                    isinstance(walk_answers, hands.Told) or hasattr(walk_answers, "answer")
-                ) and len(moving_pairs) == 1:
-                    ok = getattr(walk_answers, "answer", None) == "queued"
-                    self._last_garrison_walk_ok = ok
-                    if ok:
-                        raw_dest = getattr(walk_answers, "spot", None)
+        if self.hands is None or not orders:
+            self.garrison_orders = []
+            if self.hands is None and orders:
+                self._last_garrison_walk_ok = False
+            return orders
+        positions = picture.get("positions") or {}
+        fort_footprints = {
+            b["id"]: frozenset(fortress.building_footprint(b["tile"], b["type"]))
+            for b in (*gatehouses, *towers)
+            if "id" in b and "tile" in b and "type" in b
+        }
+        walks = []
+        moving_pairs = []
+        confirmed_by_order = {}
+        for order_idx, order in enumerate(orders):
+            try:
+                self.hands.stance(order.unit_ids, order.stance)
+            except hands.NotStamped:
+                self.halt(tick, "Der Haltungsbefehl")
+                self._last_garrison_walk_ok = False
+                self.garrison_orders = []
+                return orders
+            dest = tuple(order.destination)
+            fp = fort_footprints.get(order.building_id, ())
+            need_walk = [
+                nr
+                for nr in order.unit_ids
+                if nr not in positions
+                or (army.distance(positions[nr], dest) > 2 and tuple(positions[nr]) not in fp)
+            ]
+            need_walk_set = set(need_walk)
+            confirmed_by_order[order_idx] = [nr for nr in order.unit_ids if nr not in need_walk_set]
+            if need_walk:
+                walks.append((need_walk, "walk", dest))
+                moving_pairs.append((order_idx, need_walk, dest))
+
+        def _commit_confirmed():
+            confirmed_orders = []
+            for idx, ord_obj in enumerate(orders):
+                conf_set = set(confirmed_by_order.get(idx, ()))
+                if not conf_set:
+                    continue
+                conf_ids = tuple(nr for nr in ord_obj.unit_ids if nr in conf_set)
+                if conf_ids == ord_obj.unit_ids:
+                    confirmed_orders.append(ord_obj)
+                else:
+                    confirmed_orders.append(dataclasses.replace(ord_obj, unit_ids=conf_ids))
+            self.garrison_orders = confirmed_orders
+
+        if walks:
+            try:
+                walk_answers = self.hands.order(walks)
+            except hands.NotStamped:
+                self.halt(tick, "Der Besatzungsbefehl")
+                self._last_garrison_walk_ok = False
+                _commit_confirmed()
+                return orders
+            except hands.NoAnswer:
+                self._last_garrison_walk_ok = False
+                _commit_confirmed()
+                raise
+            if not walk_answers:
+                self._last_garrison_walk_ok = False
+            elif isinstance(walk_answers, (list, tuple)):
+                all_ok = len(walk_answers) == len(moving_pairs)
+                for i, (order_idx, unit_ids, dest) in enumerate(moving_pairs):
+                    if i >= len(walk_answers):
+                        all_ok = False
+                        continue
+                    res = walk_answers[i]
+                    if isinstance(res, hands.Told) or hasattr(res, "answer"):
+                        ok = getattr(res, "answer", None) == "queued"
+                        raw_dest = getattr(res, "spot", None)
                         if raw_dest is None:
-                            raw_dest = getattr(walk_answers, "to", None)
+                            raw_dest = getattr(res, "to", None)
                         if raw_dest is None:
-                            raw_dest = getattr(walk_answers, "tile", None)
-                        unit_ids, dest = moving_pairs[0]
+                            raw_dest = getattr(res, "tile", None)
                         actual_dest = tuple(raw_dest) if raw_dest is not None else dest
+                    else:
+                        ok = False
+                        actual_dest = dest
+                    if ok:
                         for nr in unit_ids:
                             self._garrison_targets[nr] = (actual_dest, tick)
-                else:
-                    self._last_garrison_walk_ok = False
+                        confirmed_by_order[order_idx].extend(unit_ids)
+                    else:
+                        all_ok = False
+                self._last_garrison_walk_ok = all_ok
+            elif (isinstance(walk_answers, hands.Told) or hasattr(walk_answers, "answer")) and len(
+                moving_pairs
+            ) == 1:
+                ok = getattr(walk_answers, "answer", None) == "queued"
+                self._last_garrison_walk_ok = ok
+                if ok:
+                    raw_dest = getattr(walk_answers, "spot", None)
+                    if raw_dest is None:
+                        raw_dest = getattr(walk_answers, "to", None)
+                    if raw_dest is None:
+                        raw_dest = getattr(walk_answers, "tile", None)
+                    order_idx, unit_ids, dest = moving_pairs[0]
+                    actual_dest = tuple(raw_dest) if raw_dest is not None else dest
+                    for nr in unit_ids:
+                        self._garrison_targets[nr] = (actual_dest, tick)
+                    confirmed_by_order[order_idx].extend(unit_ids)
+            else:
+                self._last_garrison_walk_ok = False
+        _commit_confirmed()
         return orders
 
     def focus_fire_ranged(self, tick, picture, enemies=None, dispatch=True):
@@ -9248,7 +9440,7 @@ class Player:
     def ordered_at(self, code):
         """Where the buildings of this kind will stand that she has ordered and the list of this view does not show
         yet - without a list, all of them the eye has not confirmed."""
-        listed = (self.corners or {}).get(self.types[code], ())
+        listed = (self.corners or {}).get(self.types.get(code), ())
         return [o["place"] for o in self.orders if o["code"] == code and o["place"] not in listed]
 
     def choice(self, picture, s, without=(), own=None):
@@ -11839,15 +12031,35 @@ class Seats:
             line += " " + "; ".join(parts) + "."
         self.say(line)
 
+    def leave(self):
+        for player in list(self.players.values()):
+            try:
+                player.leave()
+            except Exception:
+                journal = getattr(player, "journal", None)
+                if journal is not None:
+                    try:
+                        journal.close()
+                    except Exception:
+                        pass
+
     def closing(self, reason="game_closed"):
-        for player in self.players.values():
-            if reason == "game_closed":
-                player.closing()
-            else:
-                try:
-                    player.closing(reason=reason)
-                except TypeError:
+        for player in list(self.players.values()):
+            try:
+                if reason == "game_closed":
                     player.closing()
+                else:
+                    try:
+                        player.closing(reason=reason)
+                    except TypeError:
+                        player.closing()
+            except Exception:
+                journal = getattr(player, "journal", None)
+                if journal is not None:
+                    try:
+                        journal.close()
+                    except Exception:
+                        pass
 
 
 def allies(view):
@@ -11870,6 +12082,7 @@ def allies(view):
 
 
 A_SECOND = 1000  # milliseconds
+STOP_POLL_MS = 250  # bounded wait slice so --stop-file / stop signals flush gzip archives cleanly
 WAIT_OBJECT_0 = (
     0  # source: WinBase.h WAIT_OBJECT_0 - what a wait answers for a process that has ended
 )
@@ -12290,6 +12503,21 @@ def parse_seat_profiles(argv):
     return profiles
 
 
+def parse_stop_file(argv):
+    """Parse optional `--stop-file PATH` (or `--stop-file=PATH`) graceful shutdown flag."""
+    for at, word in enumerate(argv):
+        if word == "--stop-file":
+            if at + 1 >= len(argv) or not argv[at + 1]:
+                raise ValueError("--stop-file expects a file path")
+            return argv[at + 1]
+        if word.startswith("--stop-file="):
+            path = word.split("=", 1)[1]
+            if not path:
+                raise ValueError("--stop-file expects a file path")
+            return path
+    return None
+
+
 def main(argv):
     since = int(
         time.time()
@@ -12312,6 +12540,7 @@ def main(argv):
     frozen = "--frozen" in argv
     match_uid = argv[argv.index("--match-id") + 1] if "--match-id" in argv else None
     stop_on_gameover = "--stop-on-gameover" in argv
+    stop_file = parse_stop_file(argv)
     seat_profiles = parse_seat_profiles(argv)
     match_dir = argv[argv.index("--match-dir") + 1] if "--match-dir" in argv else MATCHES
     if "--snapshot-ticks" in argv:
@@ -12331,6 +12560,24 @@ def main(argv):
     held, proc, lists, channel, press, player = [], None, None, None, None, None
     change, beside, quick_thread = None, None, None
     closed_player, released_seats = False, False
+    stop_requested = {"flag": False, "signal": None}
+    prev_signals = []
+    if threading.current_thread() is threading.main_thread():
+
+        def _on_stop_signal(signum, _frame):
+            stop_requested["flag"] = True
+            stop_requested["signal"] = signum
+
+        for sig_name in ("SIGINT", "SIGTERM", "SIGBREAK"):
+            sig = getattr(signal, sig_name, None)
+            if sig is None:
+                continue
+            try:
+                prev = signal.getsignal(sig)
+                signal.signal(sig, _on_stop_signal)
+                prev_signals.append((sig, prev))
+            except (OSError, ValueError):
+                pass
     try:
         say("SamurAI startet (Spielordner %s)." % base)
         unfit = game_trouble(bridge)
@@ -12525,8 +12772,20 @@ def main(argv):
             )
         else:
             say("SamurAI wartet auf ein Gefecht und spielt dort Platz %d." % slot)
+
+        def _stop_reason():
+            if stop_file and os.path.exists(stop_file):
+                return "Stopp-Datei erkannt (%s)" % stop_file
+            if stop_requested["flag"]:
+                return "Stoppsignal empfangen (%s)" % stop_requested["signal"]
+            return None
+
         trouble = None
         while True:
+            stop_msg = _stop_reason()
+            if stop_msg is not None:
+                say("%s. SamurAI hört sauber auf." % stop_msg)
+                break
             if not proc:
                 pid, proc = check.game_process(base)
                 running["process"] = proc
@@ -12534,9 +12793,14 @@ def main(argv):
                     say("Das Spiel läuft (Prozess %d)." % pid)
             handles = [change] + ([proc] if proc else [])
             arr = (check.H * len(handles))(*handles)
-            woke = u32.MsgWaitForMultipleObjects(
-                len(handles), arr, False, check.INFINITE, NO_MESSAGES
-            )
+            wait_ms = STOP_POLL_MS if (stop_file or prev_signals) else check.INFINITE
+            woke = u32.MsgWaitForMultipleObjects(len(handles), arr, False, wait_ms, NO_MESSAGES)
+            stop_msg = _stop_reason()
+            if stop_msg is not None:
+                say("%s. SamurAI hört sauber auf." % stop_msg)
+                break
+            if woke == WAIT_TIMEOUT:
+                continue
             if woke == WAIT_FAILED:
                 say(
                     "Warten auf das Spiel ist fehlgeschlagen (Fehler %d)."
@@ -12574,6 +12838,10 @@ def main(argv):
                         % (view.get("tick"), text)
                     )
                     _log_traceback(traceback.format_exc())
+            stop_msg = _stop_reason()
+            if stop_msg is not None:
+                say("%s. SamurAI hört sauber auf." % stop_msg)
+                break
             if stop_on_gameover and view.get("game_over"):
                 press.close()
                 player.closing()
@@ -12582,7 +12850,13 @@ def main(argv):
                 released_seats = True
                 say("Partie beendet (game_over). SamurAI hört auf.")
                 return 0
+        return 0
     finally:
+        for sig, prev in prev_signals:
+            try:
+                signal.signal(sig, prev)
+            except (OSError, ValueError):
+                pass
         if press is not None:
             press.close()
         if quick_thread is not None and quick_thread.is_alive():

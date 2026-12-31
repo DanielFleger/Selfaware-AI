@@ -1997,3 +1997,54 @@ def test_hands_construct_siege_and_man_siege_command_formatting_and_receipts():
         h.construct_siege([10], 50)
     with pytest.raises(hands.NoAnswer):
         h.man_siege([10], 80)
+
+
+def test_press_held_up_epoch_race_discards_stale_response():
+    """Wave 6 Astra P1: If `reset_epoch()` runs after `_again()` returns (or concurrently while
+    `_held_up()` parses a PEEK/SNAP response before acquiring `self._state`), `_held_up()` MUST
+    verify `self.epoch == epoch` inside `with self._state:` and discard stale entries so neither
+    `self.held`, `self.at_work`, nor `self.blows` is polluted across a match/load boundary."""
+    # 1. Stale epoch passed directly to _held_up after reset_epoch() (PEEK and SNAP paths)
+    for use_snap, cls in ((False, Game), (True, SnapGame)):
+        game = cls(u10=(2, FIGHTS, OTHER), u11=(2, FIGHTS, LORD))
+        hand = hands.Press(game, use_snap=use_snap)
+        hand.send_out(2, {10: AT_LORD, 11: AT_LORD})
+        with hand.sending:
+            told = hand._again(100)
+        assert told is not None
+        men, since, read, epoch = told
+        assert epoch == 0
+
+        # Match/save boundary happens between _again() returning and _held_up() writing self.held
+        hand.reset_epoch()
+        assert hand.epoch == 1
+
+        # Calling _held_up with the stale epoch MUST discard everything cleanly
+        hand._held_up(100, men, since, read, epoch=epoch)
+        assert hand.held == {}
+        assert hand.at_work == {}
+        assert hand.struck(2) == {}
+
+        # Next turn emits zero stale attack orders
+        game.questions.clear()
+        hand.turn(100 + SOON)
+        assert game.told == []
+
+    # 2. Race DURING _held_up() right before acquiring `with self._state:` to update `self.held`
+    game2 = SnapGame(u10=(2, FIGHTS, OTHER), u11=(2, FIGHTS, LORD))
+    hand2 = hands.Press(game2, use_snap=True)
+    hand2.send_out(2, {10: AT_LORD, 11: AT_LORD})
+
+    orig_held_up = hand2._held_up
+
+    def racing_held_up(tick, men, since, read, epoch=None):
+        # Simulate another thread resetting epoch right as _held_up runs!
+        hand2.reset_epoch()
+        return orig_held_up(tick, men, since, read, epoch=epoch)
+
+    hand2._held_up = racing_held_up
+    hand2.turn(100)
+    assert hand2.epoch == 1
+    assert hand2.held == {}
+    assert hand2.at_work == {}
+    assert hand2.struck(2) == {}
