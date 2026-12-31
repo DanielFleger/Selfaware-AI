@@ -1,6 +1,6 @@
 """Replay a foot approach on a frozen recorded castle, using the strike's live order logic.
 
-This measures moves and fire in an isolated scenario. It does not run the game,
+This measures moves and garrison pressure in an isolated scenario. It does not run the game,
 simulate its economy, or predict combat against the castle as a whole.
 """
 
@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import stage  # imported as a script, as in fates.py
 
 strike = stage._load("brain", "strike")
+combat_model = stage._load("record", "replay_combat")
 cover, ways = stage.roads.cover, stage.ways
 ASSASSIN, FULL = strike.ASSASSIN, strike.FULL  # source: ai/brain/assassin.py
 THROW_PERIOD = 143  # source: project handoff, nominal throw interval for this replay
@@ -39,6 +40,19 @@ class Walker:
     goal: tuple | None = None
     track: list = field(default_factory=list)
     orders: list = field(default_factory=list)
+    damage_by: dict = field(default_factory=dict)
+    fatal_hit: tuple | None = None
+
+    def hit(self, tick, cause, source, loss):
+        used = min(self.health, loss)
+        if not used:
+            return
+        by = self.damage_by.setdefault(cause, {})
+        by[source] = by.get(source, 0) + used
+        self.health -= used
+        if not self.health:
+            self.died = tick
+            self.fatal_hit = cause, source
 
 
 @dataclass(frozen=True)
@@ -63,8 +77,8 @@ class Throws:
         self.pending = {}
         self.until = {}
         self.throwers = [
-            (ways.tile_of(cell), None)
-            for _, cell, kind in scene.shooters
+            (nr, ways.tile_of(cell), None)
+            for nr, cell, kind in scene.shooters
             if kind == cover.FIRE_THROWER
         ]
         self.sight = {}
@@ -82,8 +96,10 @@ class Throws:
         if ways.on_map(ground) and not self.map.logic[cell] & cover.FIREPROOF:
             self.pending.setdefault(when, []).append(ground)
 
-    def advance(self, tick, targets):
-        for index, (start, next_throw) in enumerate(self.throwers):
+    def advance(self, tick, targets, guards=None):
+        for index, (nr, start, next_throw) in enumerate(self.throwers):
+            if guards is not None and nr in guards and not guards[nr].health:
+                continue
             if next_throw is not None and tick < next_throw:
                 continue
             tile = min(
@@ -94,9 +110,9 @@ class Throws:
             if tile is None:
                 continue
             if next_throw is None and self.timing.phase:
-                self.throwers[index] = (start, tick + self.timing.phase)
+                self.throwers[index] = (nr, start, tick + self.timing.phase)
                 continue
-            self.throwers[index] = (start, tick + THROW_PERIOD)
+            self.throwers[index] = (nr, start, tick + THROW_PERIOD)
             landing = tick + self.timing.flight
             self.launches.append((tick, start, tile, landing))
             self._ignite(landing, tile)
@@ -129,7 +145,9 @@ def plan(scene, start, goal, center, men):
     return tiles
 
 
-def replay(scene, route, *, men=MEN, health=FULL, look=LOOK, gap=0, timing=None, limit):
+def replay(
+    scene, route, *, men=MEN, health=FULL, look=LOOK, gap=0, timing=None, combat=None, limit
+):
     """Run the actual strike order function; the map's timed path implements each resulting order."""
     start, target = route[0], route[-1]
     controller = strike.Strikes()
@@ -143,6 +161,7 @@ def replay(scene, route, *, men=MEN, health=FULL, look=LOOK, gap=0, timing=None,
         controller._send(nr, ("lord", target_id), stations, route)
 
     flames = Throws(scene, timing or FireTiming())
+    fire = combat is None or combat.mode == "all"
 
     def scene_at():
         return scene
@@ -161,11 +180,19 @@ def replay(scene, route, *, men=MEN, health=FULL, look=LOOK, gap=0, timing=None,
         if not active:
             break
 
-        flames.advance(tick, {walker.tile for walker in active.values()})
+        if fire:
+            flames.advance(
+                tick,
+                {walker.tile for walker in active.values()},
+                combat.guards if combat else None,
+            )
+        hits = combat.damage(active) if combat else {}
         for nr, walker in list(active.items()):
-            walker.health = max(0, walker.health - flames.damage(walker.tile, tick))
-            if walker.health == 0:
-                walker.died = tick
+            for cause, source, loss in hits.get(nr, ()):
+                walker.hit(tick, cause, source, loss)
+            if fire:
+                walker.hit(tick, "ground_fire", None, flames.damage(walker.tile, tick))
+            if walker.died is not None:
                 del active[nr]
 
         if tick % look:
@@ -205,10 +232,16 @@ def replay(scene, route, *, men=MEN, health=FULL, look=LOOK, gap=0, timing=None,
                 "arrived": walker.arrived,
                 "died": walker.died,
                 "health": walker.health,
-                "cause": "ground_fire" if walker.died is not None else None,
+                "cause": walker.fatal_hit[0] if walker.fatal_hit else None,
+                "fatal_source": walker.fatal_hit[1] if walker.fatal_hit else None,
+                "damage_by": walker.damage_by,
             }
             for nr, walker in walkers.items()
         },
+        "defender_damage": dict(combat.losses) if combat else {},
+        "defender_dead": [nr for nr, man in combat.guards.items() if not man.health]
+        if combat
+        else [],
     }
 
 
@@ -229,15 +262,24 @@ def main():
     parser.add_argument("--look", type=int, default=LOOK)
     parser.add_argument("--gap", type=int, default=0)
     parser.add_argument("--phase", type=int, default=0)
+    parser.add_argument("--combat", choices=combat_model.MODES, default="fire")
+    parser.add_argument(
+        "--arrow-phase",
+        type=float,
+        default=0.0,
+        help="Fraction of the first hit charged at contact",
+    )
     parser.add_argument("--lifetime", type=int, default=FireTiming.lifetime)
     parser.add_argument("--limit", type=int, required=True)
     args = parser.parse_args()
     if (
         min(args.men, args.health, args.look, args.lifetime, args.limit) <= 0
         or min(args.gap, args.phase) < 0
+        or not 0 <= args.arrow_phase < 1
     ):
         parser.error(
-            "Men, health, look, lifetime and limit must be positive; gap and phase must be nonnegative."
+            "Men, health, look, lifetime and limit must be positive. Gap and phase must be nonnegative. "
+            "Arrow phase must be in [0, 1)."
         )
     reader = gzip.open if args.track.endswith(".gz") else open
     with reader(args.track, "rt", encoding="ascii") as source:
@@ -249,6 +291,10 @@ def main():
         route = plan(scene, args.start, args.goal, args.center, args.men)
     except ValueError as error:
         parser.error(str(error))
+    combat = None
+    if args.combat != "fire":
+        defenders = combat_model.garrison(track, args.tick, args.team)
+        combat = combat_model.ApproachCombat(scene, defenders, args.combat, args.arrow_phase)
     print(
         json.dumps(
             replay(
@@ -259,6 +305,7 @@ def main():
                 look=args.look,
                 gap=args.gap,
                 timing=FireTiming(phase=args.phase, lifetime=args.lifetime),
+                combat=combat,
                 limit=args.limit,
             )
         )

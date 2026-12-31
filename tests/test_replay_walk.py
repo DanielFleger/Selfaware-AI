@@ -10,6 +10,9 @@ replay = load("replay_walk")
 ASSASSIN, THROWER = 73, 76  # source: shc-lexicon units.json
 START, BEND, GOAL = (188, 206), (192, 210), (212, 206)  # source: synthetic meadow
 NUMBER, LORD, ENEMY = 1, 2, 3  # source: synthetic order IDs
+ARCHER, SWORDSMAN = 70, 75  # source: shc-lexicon units.json
+POST, IN_REACH = (200, 202), (200, 206)  # source: synthetic meadow, stationary defenders
+ONE_HIT = 1500  # source: shc-lexicon units.json, arrow damage against an assassin
 
 
 def test_replay_follows_orders_and_fire_can_kill_everyone_on_a_tile():
@@ -55,3 +58,56 @@ def test_attack_waits_for_a_walk_to_a_safer_approach_tile():
     assert policy._step(view, NUMBER, squad)[:2] == ("move", BEND)
     view["positions"][NUMBER] = BEND
     assert policy._step(view, NUMBER, squad)[:2] == ("attack", LORD)
+
+
+def test_arrow_damage_requires_sight_and_names_the_shooter(monkeypatch):
+    now = scene(land())
+    combat = replay.combat_model
+    defenders = {NUMBER: combat.Defender(ARCHER, POST, replay.FULL)}
+    route = [START, GOAL]
+
+    def run():
+        model = combat.ApproachCombat(now, defenders, "arrows", arrow_phase=0.95)
+        return replay.replay(now, route, men=1, health=ONE_HIT, combat=model, limit=2000)
+
+    open_field = run()
+    assert open_field["dead"] == 1
+    assert open_field["units"][0]["fatal_source"] == NUMBER
+    assert open_field["units"][0]["damage_by"] == {"projectile": {NUMBER: ONE_HIT}}
+    monkeypatch.setattr(now.lines, "open", lambda *_: False)
+    covered = run()
+    assert covered["arrived"] == 1 and covered["dead"] == 0
+
+
+def test_melee_reaches_one_unit_and_defenders_take_damage():
+    now = scene(land())
+    combat = replay.combat_model
+    defenders = {NUMBER: combat.Defender(SWORDSMAN, IN_REACH, replay.FULL)}
+    model = combat.ApproachCombat(now, defenders, "melee", arrow_phase=0)
+    direct = replay.replay(now, [START, GOAL], men=1, health=ONE_HIT, combat=model, limit=2000)
+    assert direct["dead"] == 1
+    assert direct["units"][0]["cause"] == "melee"
+    assert direct["units"][0]["fatal_source"] == NUMBER
+    assert direct["defender_damage"][NUMBER] > 0
+
+    model = combat.ApproachCombat(now, defenders, "melee", arrow_phase=0)
+    assert model.damage({NUMBER: SimpleNamespace(tile=START)}) == {}
+    assert model.guards[NUMBER].health == replay.FULL
+
+
+def test_fallen_defender_stops_striking():
+    now = scene(land())
+    combat = replay.combat_model
+    defenders = {NUMBER: combat.Defender(SWORDSMAN, IN_REACH, 1)}
+    model = combat.ApproachCombat(now, defenders, "melee", arrow_phase=0)
+    passing = {NUMBER: SimpleNamespace(tile=IN_REACH)}
+    assert model.damage(passing)[NUMBER][0][:2] == ("melee", NUMBER)
+    assert model.guards[NUMBER].health == 0
+    assert model.damage(passing) == {}
+
+
+def test_spotting_range_uses_the_games_diagonal_distance():
+    spots = replay.combat_model.ApproachCombat._spots
+    near, diagonal = (220, 202), (220, 222)  # source: 20 tiles straight or diagonally from POST
+    assert spots(POST, near)
+    assert not spots(POST, diagonal)
