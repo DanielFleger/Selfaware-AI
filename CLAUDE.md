@@ -26,6 +26,10 @@ Read [AGENTS.md](AGENTS.md), [docs/HANDOFF.md](docs/HANDOFF.md), and
 [docs/ORGANIZATION.md](docs/ORGANIZATION.md). Direct user instructions determine
 the active task; register that task before changing focus.
 
+## Abnahme vor Start und Abschluss
+
+Die gemeinsame [Abnahmeregel](docs/ABNAHME.md) gilt auch nach Sitzungswechseln. Den bestehenden Sollstand und die Belege lesen, bevor weitergearbeitet oder ein Ergebnis berichtet wird.
+
 ## Tests
 
 One file:  `py -3.11 -m pytest -q -p no:cacheprovider tests/test_<name>.py`
