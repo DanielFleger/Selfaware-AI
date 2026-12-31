@@ -2209,3 +2209,113 @@ def test_logik_wave6_catapult_raze_sets_aggressive_stance_70(tmp_path, monkeypat
         )
     )
     assert [nr for nr, _ in queued] == [16, 36]
+
+
+def test_logik_wave6_2_atomic_swap_preserves_bak_when_bak_open_fails(tmp_path, monkeypatch):
+    """Wave 6.2 Astra P1: When destination was moved to `.bak` and rollback failed, a subsequent
+    retry where `io.open(bak, 'rb')` transiently fails (cannot prove absence!) while
+    `os.remove(bak)` WOULD succeed MUST NEVER call `os.remove(bak)` — `.bak` MUST survive on disk
+    until `os.rename(ziel, pfad)` actually succeeds."""
+    mem: dict[int, int] = {
+        TICK: 200,
+        VIEW: MATCH,
+        SLOT_ICH: 1,
+        UNITS_STATE: 1,
+        BUILDING_COUNT: 1,
+        0x02350304: 1,
+    }
+    populate_row_table(mem)
+    lua, mod, counts, folder = load_logik_strict(tmp_path, monkeypatch, mem)
+
+    mod.handleCommand(lua.eval("{ lagebild = true, fuer = 1, von = {200, 200} }"))
+    dst = folder / "abzug" / "lagebild.txt"
+    bak = folder / "abzug" / "lagebild.txt.bak"
+    original_content = dst.read_text(encoding="utf-8")
+    assert original_content.startswith("tick 200\n")
+
+    # Step 1: Replacement `.tmp -> pfad` fails AND rollback `.bak -> pfad` fails ->
+    # `pfad` is moved to `.bak`, leaving `.bak` as the sole surviving copy on disk.
+    mem[TICK] = 201
+    lua.execute(
+        """
+        _orig_rename = os.rename
+        os.rename = function(src, target)
+          if type(src) == "string" and src:find("lagebild.txt.tmp", 1, true)
+             and type(target) == "string" and target:find("lagebild.txt", 1, true) then
+            return nil, "Tmp locked", 32
+          end
+          if type(src) == "string" and src:find("lagebild.txt.bak", 1, true)
+             and type(target) == "string" and target:find("lagebild.txt", 1, true) then
+            return nil, "Rollback locked", 32
+          end
+          return _orig_rename(src, target)
+        end
+        """
+    )
+    mod.handleCommand(lua.eval("{ lagebild = true, fuer = 1, von = {200, 200} }"))
+    lua.execute("os.rename = _orig_rename")
+    assert not dst.exists()
+    assert bak.is_file() and bak.read_text(encoding="utf-8") == original_content
+
+    # Step 2 (Astra's exact probe): On retry, `io.open(bak, "rb")` returns `nil` (transient read
+    # failure / lock!), `os.remove(bak)` WOULD succeed if called, and renames still fail.
+    # `os.remove(bak)` MUST NOT be called and `.bak` MUST survive intact on disk!
+    mem[TICK] = 202
+    lua.execute(
+        """
+        _orig_open = io.open
+        _orig_rename = os.rename
+        _orig_remove = os.remove
+        _bak_remove_calls = 0
+        io.open = function(p, mode)
+          if type(p) == "string" and p:find("lagebild.txt.bak", 1, true) then
+            return nil, "Transient read lock", 13
+          end
+          return _orig_open(p, mode)
+        end
+        os.remove = function(p)
+          if type(p) == "string" and p:find("lagebild.txt.bak", 1, true) then
+            _bak_remove_calls = _bak_remove_calls + 1
+          end
+          return _orig_remove(p)
+        end
+        os.rename = function(src, target)
+          if type(src) == "string" and src:find("lagebild.txt.tmp", 1, true)
+             and type(target) == "string" and target:find("lagebild.txt", 1, true) then
+            return nil, "Tmp locked", 32
+          end
+          if type(src) == "string" and src:find("lagebild.txt.bak", 1, true)
+             and type(target) == "string" and target:find("lagebild.txt", 1, true) then
+            return nil, "Rollback locked", 32
+          end
+          return _orig_rename(src, target)
+        end
+        """
+    )
+    mod.handleCommand(lua.eval("{ lagebild = true, fuer = 1, von = {200, 200} }"))
+    lua.execute("io.open = _orig_open; os.rename = _orig_rename; os.remove = _orig_remove")
+    assert lua.globals()._bak_remove_calls == 0, (
+        "os.remove(bak) MUST NEVER be called when pfad is absent and io.open(bak) fails!"
+    )
+    assert bak.is_file(), ".bak must survive on disk when io.open(bak) fails transiently!"
+    assert bak.read_text(encoding="utf-8") == original_content
+    assert not (folder / "abzug" / "lagebild.txt.tmp").exists()
+
+    # Step 3: Once `.tmp -> pfad` succeeds (even while `io.open(bak, "rb")` still returns nil),
+    # `pfad` has the new tick 203 content and `.bak` is cleaned up ONLY AFTER replacement succeeds!
+    mem[TICK] = 203
+    lua.execute(
+        """
+        _orig_open = io.open
+        io.open = function(p, mode)
+          if type(p) == "string" and p:find("lagebild.txt.bak", 1, true) then
+            return nil, "Transient read lock", 13
+          end
+          return _orig_open(p, mode)
+        end
+        """
+    )
+    mod.handleCommand(lua.eval("{ lagebild = true, fuer = 1, von = {200, 200} }"))
+    lua.execute("io.open = _orig_open")
+    assert dst.is_file() and dst.read_text(encoding="utf-8").startswith("tick 203\n")
+    assert not bak.exists()

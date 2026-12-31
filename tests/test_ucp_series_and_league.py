@@ -4914,3 +4914,914 @@ def test_wave6_live_batch_governance_provenance_seeds_shutdown_and_siege_accepta
     )
     assert rep_err["passed"] is False
     assert rep_err["checks"]["zero_errors"] is False
+
+
+def test_wave62_tick1_unscheduled_active_participants_rejected():
+    """Wave 6.2 Fix 1: `verify_tick1_resources` enforces the exact same unscheduled active
+    participant rejection as `match_outcome_from_live_artifacts` when `active_slots` is given,
+    while allowing idle `selbstspiel` unused slots (`human_entry=-1, current_ai=0, alive=0`)."""
+    from tools.league.schedule import MatchSpec, SeatAssignment
+    from tools.league.worker_runner import derive_logik_saat, match_outcome_from_live_artifacts
+
+    def _eye_24_goods(gold: int = 2000) -> list[int]:
+        g = [0] * 24
+        g[1], g[3], g[9], g[14] = 80, 40, 20, gold
+        return g
+
+    pid = "w62:t1unsched:1v1:vanilla:2000:000"
+    spec = MatchSpec(
+        match_id=f"{pid}:m0",
+        block_id=pid,
+        parent_block_id=pid,
+        mode="1v1",
+        balance="vanilla",
+        start_gold=2000,
+        map_name="Green Haven.map",
+        split="selection",
+        seed=62001,
+        seats=(
+            SeatAssignment(slot=2, team=1, agent_id="SamurAI", corner=0),
+            SeatAssignment(slot=3, team=2, agent_id="Sovereign", corner=1),
+        ),
+    )
+
+    def _t1_with_extra(extra_slot_row: dict[str, object] | None = None, slot1_override=None):
+        idle_s1: dict[str, object] = {
+            "slot": 1,
+            "team": 0,
+            "human_entry": -1,
+            "current_ai": 0,
+            "alive": 0,
+            "winning_team": 0,
+            "lord_killed_by": 0,
+            "goods": _eye_24_goods(0),
+        }
+        if slot1_override:
+            idle_s1.update(slot1_override)
+        players: list[dict[str, object]] = [
+            idle_s1,
+            {
+                "slot": 2,
+                "team": 1,
+                "corner": 0,
+                "human_entry": 1,
+                "current_ai": 16,
+                "goods": _eye_24_goods(2000),
+            },
+            {
+                "slot": 3,
+                "team": 2,
+                "corner": 1,
+                "human_entry": 1,
+                "current_ai": 8,
+                "goods": _eye_24_goods(2000),
+            },
+        ]
+        if extra_slot_row is not None:
+            players.append(extra_slot_row)
+        return {
+            "tick": 1,
+            "map": "Green Haven",
+            "seed": derive_logik_saat(spec.seed)["partie"],
+            "ausgleich": 3,
+            "freeze_learning": True,
+            "cost": {"n": 2, "last": 300, "max": 300, "sum": 300},
+            "view": 14,
+            "seats_kept": 2,
+            "players": players,
+        }
+
+    # Clean selbstspiel Tick-1 (unused slot 1 idle) PASSES!
+    clean_t1 = verify_tick1_resources(
+        _t1_with_extra(),
+        expected_gold=2000,
+        active_slots=[2, 3],
+        expected_seed=spec.seed,
+    )
+    assert clean_t1.ok is True, clean_t1.errors
+
+    # Extra active participant present ONLY at Tick 1 MUST FAIL CLOSED!
+    bad_rows: list[dict[str, object]] = [
+        {"slot": 4, "team": 3, "human_entry": -1, "current_ai": 4, "alive": 0, "winning_team": 0},
+        {"slot": 4, "team": 0, "human_entry": 1, "current_ai": 0, "alive": 0, "winning_team": 0},
+        {"slot": 4, "team": 0, "human_entry": -1, "current_ai": 0, "alive": 1, "winning_team": 0},
+        {"slot": 4, "team": 0, "human_entry": -1, "current_ai": 0, "alive": 0, "winning_team": 1},
+        {"slot": 4, "team": 0, "human_entry": -1, "current_ai": 0, "lord_killed_by": 2},
+        {"slot": 4, "team": 0, "human_entry": True, "current_ai": 0},
+        {"slot": 4, "team": 0, "human_entry": -1, "current_ai": False},
+        {"slot": 4, "team": 0, "alive": 2},
+        {"slot": 4, "team": 0, "lord_killed_by": -1},
+    ]
+    clean_term = {
+        "tick": 12000,
+        "map": "Green Haven",
+        "seed": derive_logik_saat(spec.seed)["partie"],
+        "game_over": 1,
+        "cost": {"n": 1000, "last": 300, "max": 400, "sum": 30000},
+        "view": 14,
+        "seats_kept": 2,
+        "players": [
+            {
+                "slot": 1,
+                "team": 0,
+                "human_entry": -1,
+                "current_ai": 0,
+                "alive": 0,
+                "winning_team": 0,
+                "lord_killed_by": 0,
+            },
+            {
+                "slot": 2,
+                "team": 1,
+                "human_entry": 1,
+                "current_ai": 16,
+                "alive": 1,
+                "winning_team": 1,
+                "lord_killed_by": 0,
+            },
+            {
+                "slot": 3,
+                "team": 2,
+                "human_entry": 1,
+                "current_ai": 8,
+                "alive": 0,
+                "winning_team": 0,
+                "lord_killed_by": 2,
+            },
+        ],
+    }
+    for bad in bad_rows:
+        res_bad = verify_tick1_resources(
+            _t1_with_extra(bad),
+            expected_gold=2000,
+            active_slots=[2, 3],
+            expected_seed=spec.seed,
+        )
+        assert res_bad.ok is False, bad
+        out = match_outcome_from_live_artifacts(spec, res_bad, clean_term)
+        assert out.status == "crash" and out.is_scoreable is False, bad
+
+    # Active human on unscheduled slot 1 at Tick 1 MUST FAIL CLOSED!
+    res_s1_human = verify_tick1_resources(
+        _t1_with_extra(slot1_override={"human_entry": 1}),
+        expected_gold=2000,
+        active_slots=[2, 3],
+        expected_seed=spec.seed,
+    )
+    assert res_s1_human.ok is False
+    assert any("unexpected_active_unscheduled_slot_1" in e for e in res_s1_human.errors)
+
+
+def test_wave62_seat_ownership_controller_readiness_and_mocked_league_batch(tmp_path, monkeypatch):
+    """Wave 6.2 Fix 2: Seat ownership (`human_entry != -1`), controller readiness (`seats.txt` +
+    `selfaware_engine_config.json` + live `ai_proc`), `p95=None` + `look_count` telemetry,
+    CLI default `--max-matches 16`, and end-to-end mocked `run_live_league_batch` verification."""
+    import subprocess as sp_mod
+    import sys as sys_mod
+    import time as time_mod
+    from types import ModuleType
+
+    from tools.league import live_batch
+
+    # 1. verify_league_seat_ownership direct checks
+    ok_own, errs_own = live_batch.verify_league_seat_ownership(
+        {
+            "players": [
+                {"slot": 1, "human_entry": -1},  # unscheduled unused slot -> ignored
+                {"slot": 2, "human_entry": 1},
+                {"slot": 3, "human_entry": 1},
+            ]
+        },
+        [2, 3],
+    )
+    assert ok_own is True and errs_own == ()
+
+    for bad_snap in (
+        {"players": [{"slot": 2, "human_entry": -1}, {"slot": 3, "human_entry": 1}]},
+        {"players": [{"slot": 2, "human_entry": 1}, {"slot": 3, "human_entry": -1}]},
+        {"players": [{"slot": 2, "human_entry": True}, {"slot": 3, "human_entry": 1}]},
+        {"players": [{"slot": 2, "human_entry": "1"}, {"slot": 3, "human_entry": 1}]},
+        {"players": [{"slot": 2}, {"slot": 3, "human_entry": 1}]},
+        {"players": [{"slot": 2, "human_entry": 1}]},  # missing slot 3
+    ):
+        ok_b, errs_b = live_batch.verify_league_seat_ownership(bad_snap, [2, 3])
+        assert ok_b is False and errs_b, bad_snap
+
+    # audit_observed_provenance enforces seat ownership when require_human_controlled_slots set
+    aud_native = live_batch.audit_observed_provenance(
+        {"tick": 1, "players": [{"slot": 2, "human_entry": -1}, {"slot": 3, "human_entry": -1}]},
+        require_human_controlled_slots=[2, 3],
+    )
+    assert aud_native.ok is False and aud_native.seat_ownership_ok is False
+    assert any("seat_ownership_native_ai_slot:2" in e for e in aud_native.errors)
+
+    # 2. verify_controller_readiness direct checks
+    bridge_chk = tmp_path / "bridge_chk"
+    bridge_chk.mkdir()
+
+    class _AliveProc:
+        def __init__(self, rc=None):
+            self._rc = rc
+
+        def poll(self):
+            return self._rc
+
+    # Missing seats.txt & engine config -> fail closed
+    r_ok, r_errs = live_batch.verify_controller_readiness(
+        bridge_chk, ai_proc=_AliveProc(None), scheduled_slots=[2, 3], scheduled_ai_ids=[16, 8]
+    )
+    assert r_ok is False
+    assert "missing_seats_txt" in r_errs and "missing_engine_config" in r_errs
+
+    # Only *:16 in seats.txt does NOT cover Sovereign (ai_id=8)!
+    (bridge_chk / "seats.txt").write_text("*:16\n", encoding="ascii")
+    (bridge_chk / "selfaware_engine_config.json").write_text(
+        json.dumps({"fairness_mode": "fair_vs_shc_ai"}), encoding="utf-8"
+    )
+    r_partial, r_partial_errs = live_batch.verify_controller_readiness(
+        bridge_chk, ai_proc=_AliveProc(None), scheduled_slots=[2, 3], scheduled_ai_ids=[16, 8]
+    )
+    assert r_partial is False
+    assert any("seats_txt_uncovered_seat:slot=3,ai=8" in e for e in r_partial_errs)
+
+    # Full AI coverage (*:8 *:16) or explicit slot coverage (2:* 3:*) passes when ai_proc alive
+    (bridge_chk / "seats.txt").write_text("*:8 *:16\n", encoding="ascii")
+    r_full, r_full_errs = live_batch.verify_controller_readiness(
+        bridge_chk, ai_proc=_AliveProc(None), scheduled_slots=[2, 3], scheduled_ai_ids=[16, 8]
+    )
+    assert r_full is True and r_full_errs == ()
+
+    # Dead ai_proc fails closed even with valid seats.txt & engine config!
+    r_dead, r_dead_errs = live_batch.verify_controller_readiness(
+        bridge_chk, ai_proc=_AliveProc(1), scheduled_slots=[2, 3], scheduled_ai_ids=[16, 8]
+    )
+    assert r_dead is False and any("ai_process_not_running" in e for e in r_dead_errs)
+
+    # 3. Default --max-matches on league CLI is 16 (8 complete 2-leg 1v1 blocks)
+    assert live_batch.DEFAULT_LEAGUE_MAX_MATCHES == 16
+
+    # 4. End-to-end mocked run_live_league_batch reproducing Astra P0 scenarios + clean happy path
+    def _eye_24_goods(gold: int = 2000) -> list[int]:
+        g = [0] * 24
+        g[1], g[3], g[9], g[14] = 80, 40, 20, gold
+        return g
+
+    def _run_mocked_batch(
+        case_name: str,
+        *,
+        create_seats_and_cfg: bool,
+        human_entry_val: int,
+        emit_lagebild_looks: bool,
+    ) -> tuple[dict[str, object], Path]:
+        case_root = tmp_path / case_name
+        inst_dir = case_root / "inst"
+        bridge_dir = inst_dir / "ucp" / "villagestudio"
+        bridge_dir.mkdir(parents=True)
+        out_dir = case_root / "out"
+        permit = case_root / "permit.json"
+        permit.write_text(json.dumps({"remaining": 5, "verbraucht": False}), encoding="utf-8")
+
+        match_state: dict[str, object] = {"snaps": [], "idx": 0}
+
+        class _FakeChannel:
+            def freigeben(self):
+                pass
+
+        fake_shc = ModuleType("selfaware.game.ucp.shc")
+        fake_shc.HAUPTMENUE = 1
+        fake_shc.LOBBY = 2
+        fake_shc.share_channel = lambda: _FakeChannel()
+        fake_shc.zustand = lambda: {"ansicht": 1}
+        fake_shc.menue = lambda: None
+        fake_shc.until_screen = lambda _scr: None
+        fake_shc.lesen = lambda _addrs: {live_batch.ADDR_AUSGLEICH: 3}
+
+        def _fake_senden(cmds):
+            for cmd in cmds:
+                if isinstance(cmd, dict) and cmd.get("eigenesGefecht"):
+                    partie_seed = int(cmd["saat"]["partie"])
+                    kis = list(cmd["kis"])
+                    teams = list(cmd["teams"])
+                    # Leg-distinct ticks so observation_digest differs cleanly between legs
+                    leg_no = int(match_state.get("leg_no", 0))
+                    match_state["leg_no"] = leg_no + 1
+                    term_tick = 12000 + leg_no * 500
+                    t1_snap = {
+                        "tick": 1,
+                        "view": 14,
+                        "map": "Green Haven",
+                        "seed": partie_seed,
+                        "game_over": 0,
+                        "cost": {"n": 2, "last": 200, "max": 250, "sum": 400},
+                        "seats_kept": 2 if human_entry_val != -1 else 0,
+                        "players": [
+                            {
+                                "slot": 1,
+                                "team": 0,
+                                "human_entry": -1,
+                                "current_ai": 0,
+                                "alive": 0,
+                                "winning_team": 0,
+                                "lord_killed_by": 0,
+                                "goods": _eye_24_goods(0),
+                            },
+                            {
+                                "slot": 2,
+                                "team": teams[0],
+                                "corner": 0,
+                                "human_entry": human_entry_val,
+                                "current_ai": kis[0],
+                                "goods": _eye_24_goods(2000),
+                            },
+                            {
+                                "slot": 3,
+                                "team": teams[1],
+                                "corner": 1,
+                                "human_entry": human_entry_val,
+                                "current_ai": kis[1],
+                                "goods": _eye_24_goods(2000),
+                            },
+                        ],
+                    }
+                    term_snap = {
+                        "tick": term_tick,
+                        "view": 14,
+                        "map": "Green Haven",
+                        "seed": partie_seed,
+                        "game_over": 1,
+                        "cost": {"n": 500, "last": 210, "max": 350, "sum": 90000},
+                        "seats_kept": 2 if human_entry_val != -1 else 0,
+                        "players": [
+                            {
+                                "slot": 1,
+                                "team": 0,
+                                "human_entry": -1,
+                                "current_ai": 0,
+                                "alive": 0,
+                                "winning_team": 0,
+                                "lord_killed_by": 0,
+                            },
+                            {
+                                "slot": 2,
+                                "team": teams[0],
+                                "human_entry": human_entry_val,
+                                "current_ai": kis[0],
+                                "alive": 1 if leg_no == 0 else 0,
+                                "winning_team": 1 if leg_no == 0 else 0,
+                                "lord_killed_by": 0 if leg_no == 0 else 3,
+                                "troops_killed": 40 + leg_no * 5,
+                            },
+                            {
+                                "slot": 3,
+                                "team": teams[1],
+                                "human_entry": human_entry_val,
+                                "current_ai": kis[1],
+                                "alive": 0 if leg_no == 0 else 1,
+                                "winning_team": 0 if leg_no == 0 else 1,
+                                "lord_killed_by": 2 if leg_no == 0 else 0,
+                                "troops_killed": 15 + leg_no * 7,
+                            },
+                        ],
+                    }
+                    match_state["snaps"] = [t1_snap, term_snap]
+                    match_state["idx"] = 0
+                    match_state["looks_written"] = False
+                    (bridge_dir / "eye.json").write_text(json.dumps(t1_snap), encoding="utf-8")
+
+        fake_shc.senden = _fake_senden
+
+        class _FakeProc:
+            def __init__(self, pid: int):
+                self.pid = pid
+                self._rc: int | None = None
+
+            def poll(self):
+                return self._rc
+
+            def wait(self, timeout=None):
+                self._rc = 0
+                return 0
+
+            def terminate(self):
+                self._rc = 0
+
+            def kill(self):
+                self._rc = -9
+
+        def _fake_popen(cmd, **_kwargs):
+            cmd_str = " ".join(str(x) for x in cmd)
+            if "Stronghold Crusader.exe" in cmd_str:
+                (inst_dir / "ucp3.log").write_text(
+                    "villagestudio aktiv\nApplied AI Options\n", encoding="utf-8"
+                )
+                if create_seats_and_cfg:
+                    (bridge_dir / "selfaware_engine_config.json").write_text(
+                        json.dumps({"fairness_mode": "fair_vs_shc_ai", "personalities": {}}),
+                        encoding="utf-8",
+                    )
+                return _FakeProc(1001)
+            if create_seats_and_cfg:
+                (bridge_dir / "seats.txt").write_text("*:4 *:5 *:8 *:12 *:16\n", encoding="ascii")
+            return _FakeProc(1002)
+
+        orig_read_eye = live_batch._read_eye_safe
+
+        def _step_read_eye(path: Path):
+            snaps = match_state.get("snaps") or []
+            idx = int(match_state.get("idx", 0))
+            if snaps and idx < len(snaps):
+                if emit_lagebild_looks and not match_state.get("looks_written"):
+                    match_state["looks_written"] = True
+                    with (inst_dir / "ucp3.log").open("a", encoding="utf-8") as lf:
+                        lf.write(
+                            "LAGEBILD Tick 1\n"
+                            "LAGEBILD Tick 41\n"
+                            "LAGEBILD Tick 81\n"
+                            "LAGEBILD Tick 121\n"
+                            "LAGEBILD Tick 161\n"
+                        )
+                match_state["idx"] = idx + 1
+                return snaps[idx]
+            return orig_read_eye(path)
+
+        with monkeypatch.context() as mp:
+            mp.setattr(live_batch, "_resolve_instance_dir", lambda _i: (inst_dir, "vanilla"))
+            mp.setattr(live_batch, "_place_pid_window_async", lambda *_a, **_k: None)
+            mp.setattr(live_batch, "_read_eye_safe", _step_read_eye)
+            mp.setattr(sp_mod, "Popen", _fake_popen)
+            mp.setattr(time_mod, "sleep", lambda _s: None)
+            pkg_ucp = sys_mod.modules.get("selfaware.game.ucp")
+            mp.setitem(sys_mod.modules, "selfaware.game.ucp.shc", fake_shc)
+            if pkg_ucp is not None:
+                mp.setattr(pkg_ucp, "shc", fake_shc, raising=False)
+            summary = live_batch.run_live_league_batch(
+                instance="hillclimb-vanilla",
+                out_dir=out_dir,
+                modes=("1v1",),
+                max_matches=2,
+                max_ticks=24000,
+                permit_path=permit,
+            )
+        return summary, out_dir / "outcomes.jsonl"
+
+    # (a) Astra P0-1a: missing seats.txt & engine config -> ZERO scoreable outcomes!
+    sum_no_ctrl, led_no_ctrl = _run_mocked_batch(
+        "no_ctrl", create_seats_and_cfg=False, human_entry_val=-1, emit_lagebild_looks=False
+    )
+    assert sum_no_ctrl["complete_blocks"] == 0 and sum_no_ctrl["ratings"] == {}
+    rows_no_ctrl = [
+        json.loads(ln) for ln in led_no_ctrl.read_text(encoding="utf-8").splitlines() if ln.strip()
+    ]
+    assert len(rows_no_ctrl) == 2
+    assert all(r["controller_ready"] is False for r in rows_no_ctrl)
+    assert all(r["termination"] == "crash" and r["status"] == "crash" for r in rows_no_ctrl)
+    assert all(r["p95_ticks_per_look"] is None and r["look_count"] == 0 for r in rows_no_ctrl)
+    out_nc, qual_nc = live_batch._load_outcomes_from_jsonl(led_no_ctrl)
+    re_nc = live_batch.compute_governed_ratings(
+        out_nc, quality_by_match_id=qual_nc, require_p95=True, anchor_agent="SamurAI"
+    )
+    assert re_nc["complete_blocks"] == 0 and re_nc["ratings"] == {}
+
+    # (b) Astra P0-1b: controller ready, but native AI (human_entry=-1) on scheduled seats -> REJECTED!
+    sum_native, led_native = _run_mocked_batch(
+        "native_ai", create_seats_and_cfg=True, human_entry_val=-1, emit_lagebild_looks=True
+    )
+    assert sum_native["complete_blocks"] == 0 and sum_native["corrupted_blocks"] == 1
+    rows_native = [
+        json.loads(ln) for ln in led_native.read_text(encoding="utf-8").splitlines() if ln.strip()
+    ]
+    assert all(r["seat_ownership_ok"] is False for r in rows_native)
+    assert all(r["provenance_audit_ok"] is False for r in rows_native)
+    assert all(r["termination"] == "crash" and r["status"] == "invalid" for r in rows_native)
+    out_nat, qual_nat = live_batch._load_outcomes_from_jsonl(led_native)
+    re_nat = live_batch.compute_governed_ratings(
+        out_nat, quality_by_match_id=qual_nat, require_p95=True, anchor_agent="SamurAI"
+    )
+    assert re_nat["complete_blocks"] == 0 and re_nat["corrupted_blocks"] == 1
+
+    # (c) Zero AI activity (no LAGEBILD looks -> p95=None, look_count=0, ai_entered=False) -> EXCLUDED!
+    sum_no_looks, led_no_looks = _run_mocked_batch(
+        "no_looks", create_seats_and_cfg=True, human_entry_val=1, emit_lagebild_looks=False
+    )
+    assert sum_no_looks["complete_blocks"] == 0 and sum_no_looks["quality_excluded_blocks"] == 1
+    rows_nl = [
+        json.loads(ln) for ln in led_no_looks.read_text(encoding="utf-8").splitlines() if ln.strip()
+    ]
+    assert all(
+        r["p95_ticks_per_look"] is None and r["look_count"] == 0 and r["ai_entered"] is False
+        for r in rows_nl
+    )
+    out_nl, qual_nl = live_batch._load_outcomes_from_jsonl(led_no_looks)
+    re_nl = live_batch.compute_governed_ratings(
+        out_nl, quality_by_match_id=qual_nl, require_p95=True, anchor_agent="SamurAI"
+    )
+    assert re_nl["complete_blocks"] == 0 and re_nl["quality_excluded_blocks"] == 1
+
+    # (d) Clean governed 2-leg block passes BOTH in-memory AND after ledger reload!
+    sum_clean, led_clean = _run_mocked_batch(
+        "clean_live", create_seats_and_cfg=True, human_entry_val=1, emit_lagebild_looks=True
+    )
+    assert sum_clean["complete_blocks"] == 1
+    assert sum_clean["corrupted_blocks"] == 0 and sum_clean["quality_excluded_blocks"] == 0
+    assert "SamurAI" in sum_clean["ratings"] and "Sovereign" in sum_clean["ratings"]
+    out_cl, qual_cl = live_batch._load_outcomes_from_jsonl(led_clean)
+    re_cl = live_batch.compute_governed_ratings(
+        out_cl, quality_by_match_id=qual_cl, require_p95=True, anchor_agent="SamurAI"
+    )
+    assert re_cl["complete_blocks"] == 1
+    assert re_cl["ratings"] == sum_clean["ratings"]
+
+
+def test_wave62_quality_gate_and_ai_log_errors_halts():
+    """Wave 6.2 Fix 3 (Opus Blocker #2 + Astra P1): Expanded error/HALT log detection and
+    fail-closed quality gate rejecting `p95=None`, `p95=0.0`, `look_count=0`, `HALT`,
+    `ai_entered=False`, `controller_ready=False`, and `ging nicht` / `IndexError`."""
+    from tools.league import live_batch
+
+    # 1. Expanded AI log error & HALT detector
+    sample_log = "\n".join(
+        [
+            "Takt 100: Sie baut nicht, weil Holz fehlt.",  # normal German line -> 0
+            "Takt 200: Ihr Bergfried hält stand.",  # normal German line -> 0
+            "Takt 1200: Ihr Raubzug ging nicht (IndexError: list index out of range).",  # error!
+            "Das ging nicht beim Bau.",  # error!
+            "Traceback (most recent call last):",  # error!
+            "KeyError: 0",  # error!
+            "Takt 1500: HALT. Ein Befehl ging ohne SamurAIs Absender ins Spiel.",  # halt!
+            "HALT aus der Aufzeichnung: stop.",  # halt!
+            "AI hält an wegen not_stamped",  # halt!
+        ]
+    )
+    errs, halts = live_batch.count_ai_log_errors_and_halts(sample_log)
+    assert errs == 4
+    assert halts == 3
+
+    clean_errs, clean_halts = live_batch.count_ai_log_errors_and_halts(
+        "Takt 50: Alles ruhig.\nTakt 100: Sie baut nicht.\n"
+    )
+    assert clean_errs == 0 and clean_halts == 0
+
+    # 2. Fail-closed evaluate_match_quality checks
+    assert "missing_p95" in live_batch.evaluate_match_quality("m1", {"p95_ticks_per_look": None})
+    assert "missing_p95" in live_batch.evaluate_match_quality(
+        "m1", {"p95_ticks_per_look": 0.0, "look_count": 0}
+    )
+    assert any(
+        "insufficient_looks" in r
+        for r in live_batch.evaluate_match_quality(
+            "m1", {"p95_ticks_per_look": 0.0, "look_count": 0}
+        )
+    )
+    assert any(
+        "insufficient_looks=2<3" in r
+        for r in live_batch.evaluate_match_quality(
+            "m1", {"p95_ticks_per_look": 40.0, "look_count": 2, "final_tick": 1200}
+        )
+    )
+    assert (
+        live_batch.evaluate_match_quality(
+            "m1", {"p95_ticks_per_look": 40.0, "look_count": 3, "final_tick": 1200}
+        )
+        == []
+    )
+    assert (
+        live_batch.evaluate_match_quality(
+            "m1", {"p95_ticks_per_look": 40.0, "look_count": 1, "final_tick": 300}
+        )
+        == []
+    )
+    assert "halt_count=1" in live_batch.evaluate_match_quality(
+        "m1", {"p95_ticks_per_look": 40.0, "halt_count": 1}
+    )
+    assert "ai_not_entered" in live_batch.evaluate_match_quality(
+        "m1", {"p95_ticks_per_look": 40.0, "ai_entered": False}
+    )
+    assert "controller_not_ready" in live_batch.evaluate_match_quality(
+        "m1", {"p95_ticks_per_look": 40.0, "controller_ready": False}
+    )
+    assert "missing_p95" in live_batch.evaluate_match_quality("m1", {}, require_p95=True)
+
+
+def test_wave62_ledger_roundtrip_provenance_and_replay_integrity(tmp_path):
+    """Wave 6.2 Fix 4 (Astra P0 #2): Persisted `outcomes.jsonl` -> `_load_outcomes_from_jsonl` ->
+    `compute_governed_ratings` rejects duplicate-observation blocks, failed `provenance_audit_ok`,
+    failed `tick1_ok`, missing digests/`attempt_uid`, native-AI ownership, and non-live provenance
+    identically to in-memory, while accepting clean complete governed blocks."""
+    from tools.league import live_batch
+
+    specs = live_batch.build_league_schedule("vanilla", modes=("1v1",))[:2]
+
+    def _clean_row(sp, idx: int, **overrides) -> dict[str, object]:
+        row: dict[str, object] = {
+            "match_id": sp.match_id,
+            "block_id": sp.block_id,
+            "parent_block_id": sp.effective_parent_block_id,
+            "mode": sp.mode,
+            "balance_mode": sp.balance,
+            "map": sp.map_name,
+            "split": sp.split,
+            "gold": sp.start_gold,
+            "seed": sp.seed,
+            "final_tick": 12000 + idx * 400,
+            "termination": "completed",
+            "status": "completed",
+            "teams": [[sp.seats[0].agent_id], [sp.seats[1].agent_id]],
+            "ranks": [1, 2] if idx == 0 else [2, 1],
+            "provenance": "live",
+            "provenance_audit_ok": True,
+            "provenance_audit_errors": [],
+            "tick1_ok": True,
+            "unverified": False,
+            "observation_digest": f"obs-digest-{idx:04d}",
+            "tick1_observation_digest": f"t1-obs-digest-{idx:04d}",
+            "artifact_digest": f"art-digest-{idx:04d}",
+            "match_uid": sp.match_id,
+            "attempt_uid": f"{sp.match_id}:att{idx}",
+            "roster_signature": [sp.seats[0].agent_id, sp.seats[1].agent_id],
+            "seat_assignments": [
+                {"slot": s.slot, "corner": s.corner, "team": s.team, "agent_id": s.agent_id}
+                for s in sp.seats
+            ],
+            "ai_entered": True,
+            "controller_ready": True,
+            "seat_ownership_ok": True,
+            "look_count": 12,
+            "p95_ticks_per_look": 42.0,
+            "halt_count": 0,
+            "new_ai_run_errors": 0,
+            "new_ucp3_err_fatl": 0,
+        }
+        row.update(overrides)
+        return row
+
+    def _rate_rows(name: str, rows: list[dict[str, object]]) -> dict[str, object]:
+        p = tmp_path / f"{name}.jsonl"
+        p.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+        outs, qual = live_batch._load_outcomes_from_jsonl(p)
+        return live_batch.compute_governed_ratings(
+            outs,
+            expected_schedule=specs,
+            quality_by_match_id=qual,
+            require_p95=True,
+            anchor_agent="SamurAI",
+            n_resamples=50,
+        )
+
+    # 1. Clean complete governed block passes after ledger reload!
+    clean_gov = _rate_rows("clean", [_clean_row(specs[0], 0), _clean_row(specs[1], 1)])
+    assert clean_gov["complete_blocks"] == 1
+    assert clean_gov["corrupted_blocks"] == 0
+    assert "SamurAI" in clean_gov["ratings"] and "Sovereign" in clean_gov["ratings"]
+
+    # 2. Astra P0-2: duplicate `observation_digest` across legs REJECTED after ledger reload!
+    dup_gov = _rate_rows(
+        "dup_obs",
+        [
+            _clean_row(specs[0], 0, observation_digest="deadbeef" * 8),
+            _clean_row(specs[1], 1, observation_digest="deadbeef" * 8),
+        ],
+    )
+    assert dup_gov["complete_blocks"] == 0 and dup_gov["corrupted_blocks"] == 1
+
+    # 3. Every integrity/provenance/ownership tampering case MUST FAIL CLOSED on reload!
+    bad_variants = [
+        ("missing_prov", {"provenance": None}),
+        ("sim_prov", {"provenance": "simulated"}),
+        ("audit_false", {"provenance_audit_ok": False}),
+        ("tick1_false", {"tick1_ok": False}),
+        ("unverified_true", {"unverified": True}),
+        ("native_owner", {"seat_ownership_ok": False}),
+        ("ctrl_false", {"controller_ready": False}),
+        ("no_obs_digest", {"observation_digest": ""}),
+        ("no_art_digest", {"artifact_digest": None}),
+        ("no_attempt_uid", {"attempt_uid": ""}),
+    ]
+    for tag, bad_override in bad_variants:
+        for base_status in ("completed", "tick_cap"):
+            gov = _rate_rows(
+                f"bad_{tag}_{base_status}",
+                [
+                    _clean_row(specs[0], 0, status=base_status, **bad_override),
+                    _clean_row(specs[1], 1),
+                ],
+            )
+            assert gov["complete_blocks"] == 0 and gov["corrupted_blocks"] == 1, (
+                tag,
+                base_status,
+                gov,
+            )
+
+
+def test_wave62_siege_acceptance_partitioned_seat_and_mandatory_log_evidence(tmp_path):
+    """Wave 6.2 Fix 5 (Astra P1 + Opus Issue): `verify_siege_acceptance` strictly partitions by
+    match identity (no cross-match stitching!), never credits enemy Wolf catapults when `--seat`
+    is omitted, auto-discovers sibling AI/UCP logs & ledgers, and fails closed when zero error
+    evidence exists."""
+    import gzip
+
+    from tools.league import live_batch
+
+    u_cols = ["number", "owner", "type", "x", "y", "health", "state", "stone_ammo"]
+    b_cols = ["number", "owner", "type", "x", "y", "health", "uid"]
+
+    def _write_gz(path: Path, rows: list[dict[str, object]]) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with gzip.open(path, "wt", encoding="utf-8") as handle:
+            for r in rows:
+                handle.write(json.dumps(r) + "\n")
+
+    # 1. Astra P1: Combining two separate single-snapshot matches MUST NOT stitch metrics!
+    stitch_root = tmp_path / "stitch_case"
+    stitch_dir = stitch_root / "match_records"
+    _write_gz(stitch_dir / "match_a.jsonl.gz", [{"kind": "header", "match": "uid-a", "seat": 1}])
+    _write_gz(
+        stitch_dir / "match_a.snapshots-1.jsonl.gz",
+        [
+            {
+                "kind": "snapshot",
+                "tick": 1000,
+                "units": {
+                    "columns": u_cols,
+                    "rows": [
+                        [10, 1, 39, 100, 100, 10000, 1, 20],
+                        [11, 1, 61, 105, 105, 10000, 6, 0],
+                    ],
+                },
+                "buildings": {
+                    "columns": b_cols,
+                    "rows": [[50, 2, 77, 140, 140, 1200, 5001]],
+                },
+            }
+        ],
+    )
+    _write_gz(stitch_dir / "match_b.jsonl.gz", [{"kind": "header", "match": "uid-b", "seat": 1}])
+    _write_gz(
+        stitch_dir / "match_b.snapshots-1.jsonl.gz",
+        [
+            {
+                "kind": "snapshot",
+                "tick": 3500,
+                "units": {
+                    "columns": u_cols,
+                    "rows": [
+                        [10, 1, 39, 271, 100, 10000, 2, 11],
+                        [11, 1, 61, 105, 105, 10000, 2, 0],
+                    ],
+                },
+                "buildings": {
+                    "columns": b_cols,
+                    "rows": [[50, 2, 77, 140, 140, 400, 5001]],
+                },
+            }
+        ],
+    )
+    (stitch_root / "ai_run_clean.log").write_text("Takt 100: Alles gut.\n", encoding="utf-8")
+    rep_stitch = live_batch.verify_siege_acceptance(stitch_dir)
+    assert rep_stitch["passed"] is False
+    assert rep_stitch["checks"]["catapult_displaced"] is False
+    assert rep_stitch["checks"]["catapult_spent_ammo"] is False
+    assert rep_stitch["checks"]["enemy_fortification_damaged"] is False
+    assert rep_stitch["checks"]["tower_ballista_manned_and_persisted"] is False
+    assert rep_stitch["metrics"]["max_catapult_displacement"] == 0
+    assert rep_stitch["metrics"]["total_catapult_ammo_spent"] == 0
+    assert rep_stitch["metrics"]["max_ballista_persist_ticks"] == 0
+    assert set(rep_stitch["matches"].keys()) == {"uid-a", "uid-b"}
+
+    # 2. Never credit enemy Wolf catapults when --seat is omitted (infer from header["seat"])!
+    wolf_root = tmp_path / "wolf_case"
+    wolf_dir = wolf_root / "match_records"
+    _write_gz(wolf_dir / "gauntlet_1.jsonl.gz", [{"kind": "header", "match": "g-1", "seat": 1}])
+    _write_gz(
+        wolf_dir / "gauntlet_1.snapshots-1.jsonl.gz",
+        [
+            {
+                "kind": "snapshot",
+                "tick": 1000,
+                "units": {
+                    "columns": u_cols,
+                    "rows": [[99, 2, 39, 50, 50, 10000, 1, 20]],  # Enemy Wolf catapult (owner=2)!
+                },
+                "buildings": {"columns": b_cols, "rows": []},
+            },
+            {
+                "kind": "snapshot",
+                "tick": 2500,
+                "units": {
+                    "columns": u_cols,
+                    "rows": [[99, 2, 39, 95, 50, 10000, 2, 10]],  # Enemy Wolf moved 45 & fired 10!
+                },
+                "buildings": {"columns": b_cols, "rows": []},
+            },
+        ],
+    )
+    (wolf_root / "ai_run_SamurAI.log").write_text("Takt 100: Alles ruhig.\n", encoding="utf-8")
+    rep_wolf = live_batch.verify_siege_acceptance(wolf_dir)
+    assert rep_wolf["checks"]["catapult_displaced"] is False
+    assert rep_wolf["checks"]["catapult_spent_ammo"] is False
+    assert rep_wolf["metrics"]["max_catapult_displacement"] == 0
+    assert rep_wolf["metrics"]["total_catapult_ammo_spent"] == 0
+
+    # Missing header seat + seat=None fails closed (does not credit any catapults!)
+    noseat_root = tmp_path / "noseat_case"
+    noseat_dir = noseat_root / "match_records"
+    _write_gz(
+        noseat_dir / "orphan.snapshots-1.jsonl.gz",
+        [
+            {
+                "kind": "snapshot",
+                "tick": 1000,
+                "units": {"columns": u_cols, "rows": [[99, 2, 39, 50, 50, 10000, 1, 20]]},
+                "buildings": {"columns": b_cols, "rows": []},
+            },
+            {
+                "kind": "snapshot",
+                "tick": 2500,
+                "units": {"columns": u_cols, "rows": [[99, 2, 39, 95, 50, 10000, 2, 10]]},
+                "buildings": {"columns": b_cols, "rows": []},
+            },
+        ],
+    )
+    (noseat_root / "ai_run.log").write_text("ok\n", encoding="utf-8")
+    rep_noseat = live_batch.verify_siege_acceptance(noseat_dir)
+    assert rep_noseat["passed"] is False
+    assert rep_noseat["matches"]["orphan"]["seat_resolved"] is False
+    assert rep_noseat["checks"]["catapult_displaced"] is False
+
+    # 3. Auto-discovered sibling logs & mandatory error evidence (fail closed when no logs exist!)
+    def _write_clean_single_match(root: Path) -> Path:
+        mdir = root / "match_records"
+        _write_gz(mdir / "m_ok.jsonl.gz", [{"kind": "header", "match": "ok-1", "seat": 1}])
+        _write_gz(
+            mdir / "m_ok.snapshots-1.jsonl.gz",
+            [
+                {
+                    "kind": "snapshot",
+                    "tick": 1000,
+                    "units": {
+                        "columns": u_cols,
+                        "rows": [
+                            [10, 1, 39, 100, 100, 10000, 1, 20],
+                            [11, 1, 61, 105, 105, 10000, 6, 0],
+                        ],
+                    },
+                    "buildings": {
+                        "columns": b_cols,
+                        "rows": [[50, 2, 77, 140, 140, 1200, 5001]],
+                    },
+                },
+                {
+                    "kind": "snapshot",
+                    "tick": 2600,
+                    "units": {
+                        "columns": u_cols,
+                        "rows": [
+                            [10, 1, 39, 125, 110, 10000, 2, 14],
+                            [11, 1, 61, 105, 105, 10000, 2, 0],
+                        ],
+                    },
+                    "buildings": {
+                        "columns": b_cols,
+                        "rows": [[50, 2, 77, 140, 140, 500, 5001]],
+                    },
+                },
+            ],
+        )
+        return mdir
+
+    # (a) Zero log/outcome error evidence -> zero_errors MUST be False!
+    no_ev_dir = _write_clean_single_match(tmp_path / "no_evidence_case")
+    rep_no_ev = live_batch.verify_siege_acceptance(no_ev_dir)
+    assert rep_no_ev["passed"] is False
+    assert rep_no_ev["checks"]["zero_errors"] is False
+    assert rep_no_ev["metrics"]["error_evidence_sources"] == 0
+
+    # (b) Auto-discovered sibling log with "Ihr Raubzug ging nicht (IndexError...)" -> caught!
+    err_root = tmp_path / "sibling_err_case"
+    err_dir = _write_clean_single_match(err_root)
+    (err_root / "ai_run_SamurAI.log").write_text(
+        "Takt 1400: Ihr Raubzug ging nicht (IndexError: list index out of range).\n",
+        encoding="utf-8",
+    )
+    rep_sib_err = live_batch.verify_siege_acceptance(err_dir)
+    assert rep_sib_err["passed"] is False
+    assert rep_sib_err["checks"]["zero_errors"] is False
+    assert rep_sib_err["metrics"]["ai_errors"] == 1
+
+    # (c) Auto-discovered sibling log with "KeyError: 0" -> caught!
+    key_root = tmp_path / "sibling_keyerr_case"
+    key_dir = _write_clean_single_match(key_root)
+    (key_root / "ai_run_persistent.log").write_text("KeyError: 0\n", encoding="utf-8")
+    rep_key_err = live_batch.verify_siege_acceptance(key_dir)
+    assert rep_key_err["passed"] is False
+    assert rep_key_err["checks"]["zero_errors"] is False
+    assert rep_key_err["metrics"]["ai_errors"] == 1
+
+    # (d) Auto-discovered clean sibling logs -> PASSES!
+    ok_root = tmp_path / "sibling_clean_case"
+    ok_dir = _write_clean_single_match(ok_root)
+    (ok_root / "ai_run_SamurAI.log").write_text("Takt 100: Alles ruhig.\n", encoding="utf-8")
+    (ok_root / "ucp3.log").write_text("INF|villagestudio aktiv\n", encoding="utf-8")
+    rep_clean = live_batch.verify_siege_acceptance(ok_dir)
+    assert rep_clean["passed"] is True, rep_clean
+    assert rep_clean["checks"]["zero_errors"] is True
+    assert rep_clean["metrics"]["error_evidence_sources"] == 2

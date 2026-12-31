@@ -969,6 +969,68 @@ def _normalize_slot_goods(
     return None, None, f"malformed goods container: {type(raw_goods).__name__}"
 
 
+def _validate_unscheduled_player_row(extra_slot: int, extra_row: Mapping[str, Any]) -> str | None:
+    """Validate an unscheduled player row against OpenSHC active-participant rules.
+
+    OpenSHC `checkSkirmishGameDefeat.cpp:71,114-125`:
+    Active participation is `(human_entry != -1) || (current_ai != 0)`, in addition to
+    `alive != 0 || winning_team != 0 || lord_killed_by != 0`. Returns an error string if
+    any flag is malformed or indicates an active participant, or `None` if cleanly idle
+    (e.g. unused selbstspiel slot `human_entry=-1, current_ai=0, alive=0, winning_team=0, lord_killed_by=0`).
+    """
+    raw_extra_alive = extra_row.get("alive", 0)
+    if raw_extra_alive is None:
+        extra_alive = 0
+    elif isinstance(raw_extra_alive, bool):
+        extra_alive = 1 if raw_extra_alive else 0
+    elif _is_strict_int(raw_extra_alive) and int(raw_extra_alive) in (0, 1):
+        extra_alive = int(raw_extra_alive)
+    else:
+        return f"invalid_unscheduled_alive_slot_{extra_slot}:{raw_extra_alive!r}"
+
+    raw_extra_wt = extra_row.get("winning_team", 0)
+    if raw_extra_wt is None:
+        extra_wt = 0
+    elif isinstance(raw_extra_wt, bool):
+        extra_wt = 1 if raw_extra_wt else 0
+    elif _is_strict_int(raw_extra_wt) and int(raw_extra_wt) in (0, 1):
+        extra_wt = int(raw_extra_wt)
+    else:
+        return f"invalid_unscheduled_winning_team_slot_{extra_slot}:{raw_extra_wt!r}"
+
+    raw_extra_lk = extra_row.get("lord_killed_by", 0)
+    if raw_extra_lk is None:
+        extra_lk = 0
+    elif _is_strict_int(raw_extra_lk) and int(raw_extra_lk) >= 0:
+        extra_lk = int(raw_extra_lk)
+    else:
+        return f"invalid_unscheduled_lord_killed_by_slot_{extra_slot}:{raw_extra_lk!r}"
+
+    raw_extra_he = extra_row.get("human_entry")
+    if raw_extra_he is None:
+        extra_he = -1
+    elif _is_strict_int(raw_extra_he):
+        extra_he = int(raw_extra_he)
+    else:
+        return f"invalid_unscheduled_human_entry_slot_{extra_slot}:{raw_extra_he!r}"
+
+    raw_extra_ai = extra_row.get("current_ai")
+    if raw_extra_ai is None:
+        extra_ai = 0
+    elif _is_strict_int(raw_extra_ai):
+        extra_ai = int(raw_extra_ai)
+    else:
+        return f"invalid_unscheduled_current_ai_slot_{extra_slot}:{raw_extra_ai!r}"
+
+    if extra_alive != 0 or extra_wt != 0 or extra_lk != 0 or extra_he != -1 or extra_ai != 0:
+        return (
+            f"unexpected_active_unscheduled_slot_{extra_slot}:"
+            f"alive={extra_alive},winning_team={extra_wt},"
+            f"lord_killed_by={extra_lk},human_entry={extra_he},current_ai={extra_ai}"
+        )
+    return None
+
+
 def _resolve_slot_expectations(
     raw: Mapping[int, Any] | Sequence[Any] | None,
     slots: Sequence[int],
@@ -1175,6 +1237,15 @@ def verify_tick1_resources(
     slots = list(active_slots) if active_slots is not None else sorted(by_slot.keys())
     if not slots:
         errors.append("Tick-1 snapshot has no active player slots")
+
+    if active_slots is not None:
+        scheduled_slot_set = {int(s) for s in slots}
+        for extra_slot, extra_row in sorted(by_slot.items()):
+            if extra_slot in scheduled_slot_set:
+                continue
+            unsched_err = _validate_unscheduled_player_row(extra_slot, extra_row)
+            if unsched_err is not None:
+                errors.append(f"Tick-1 {unsched_err}")
 
     team_map = _resolve_slot_expectations(expected_teams, slots, "expected_teams", errors)
     ai_map = _resolve_slot_expectations(expected_ai_types, slots, "expected_ai_types", errors)
@@ -1992,66 +2063,9 @@ def match_outcome_from_live_artifacts(
     for extra_slot, extra_row in players_by_slot.items():
         if extra_slot in scheduled_slots:
             continue
-        raw_extra_alive = extra_row.get("alive", 0)
-        if raw_extra_alive is None:
-            extra_alive = 0
-        elif isinstance(raw_extra_alive, bool):
-            extra_alive = 1 if raw_extra_alive else 0
-        elif _is_strict_int(raw_extra_alive) and int(raw_extra_alive) in (0, 1):
-            extra_alive = int(raw_extra_alive)
-        else:
-            return _invalid_outcome(
-                "invalid", f"invalid_unscheduled_alive_slot_{extra_slot}:{raw_extra_alive!r}"
-            )
-        raw_extra_wt = extra_row.get("winning_team", 0)
-        if raw_extra_wt is None:
-            extra_wt = 0
-        elif isinstance(raw_extra_wt, bool):
-            extra_wt = 1 if raw_extra_wt else 0
-        elif _is_strict_int(raw_extra_wt) and int(raw_extra_wt) in (0, 1):
-            extra_wt = int(raw_extra_wt)
-        else:
-            return _invalid_outcome(
-                "invalid",
-                f"invalid_unscheduled_winning_team_slot_{extra_slot}:{raw_extra_wt!r}",
-            )
-        raw_extra_lk = extra_row.get("lord_killed_by", 0)
-        if raw_extra_lk is None:
-            extra_lk = 0
-        elif _is_strict_int(raw_extra_lk) and int(raw_extra_lk) >= 0:
-            extra_lk = int(raw_extra_lk)
-        else:
-            return _invalid_outcome(
-                "invalid",
-                f"invalid_unscheduled_lord_killed_by_slot_{extra_slot}:{raw_extra_lk!r}",
-            )
-        raw_extra_he = extra_row.get("human_entry")
-        if raw_extra_he is None:
-            extra_he = -1
-        elif _is_strict_int(raw_extra_he):
-            extra_he = int(raw_extra_he)
-        else:
-            return _invalid_outcome(
-                "invalid",
-                f"invalid_unscheduled_human_entry_slot_{extra_slot}:{raw_extra_he!r}",
-            )
-        raw_extra_ai = extra_row.get("current_ai")
-        if raw_extra_ai is None:
-            extra_ai = 0
-        elif _is_strict_int(raw_extra_ai):
-            extra_ai = int(raw_extra_ai)
-        else:
-            return _invalid_outcome(
-                "invalid",
-                f"invalid_unscheduled_current_ai_slot_{extra_slot}:{raw_extra_ai!r}",
-            )
-        if extra_alive != 0 or extra_wt != 0 or extra_lk != 0 or extra_he != -1 or extra_ai != 0:
-            return _invalid_outcome(
-                "invalid",
-                f"unexpected_active_unscheduled_slot_{extra_slot}:"
-                f"alive={extra_alive},winning_team={extra_wt},"
-                f"lord_killed_by={extra_lk},human_entry={extra_he},current_ai={extra_ai}",
-            )
+        unsched_err = _validate_unscheduled_player_row(extra_slot, extra_row)
+        if unsched_err is not None:
+            return _invalid_outcome("invalid", unsched_err)
 
     if norm_go is False and is_tick_cap:
         if duration_ticks <= TICK1_MAX_TICK:

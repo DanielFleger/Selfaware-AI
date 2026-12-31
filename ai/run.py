@@ -5491,10 +5491,42 @@ class Player:
         busy_nearby = sum(
             1
             for e in live_engineers
-            if (e.get("state") in busy_eng_states or e.get("target_kind") == 16)
+            if (
+                e.get("state") in busy_eng_states
+                or (e.get("target_kind") == 16 and e.get("state") == 101)
+            )
             and army.distance((e["x"], e["y"]), (eng_u["x"], eng_u["y"])) <= 2
         )
         return busy_nearby < crew_req
+
+    @staticmethod
+    def _engineer_is_busy_siege(eng, busy_eng_states=(5, 109, 110)):
+        """OpenSHC `UpdateEngineer.cpp` & `UnitState.hpp`:
+        An engineer is genuinely occupied on siege work only while actively building/manning
+        (`state in (5, 109, 110)`) OR actively walking (`state == 101`, `US_MOVE_TO_DESTINATION`)
+        with `target_kind in (15, 16)`. Engineers that aborted back to `state == 105` (`US_RALLYING`)
+        or idle (`0`/`1`) keep stale `target_kind == 15/16` in RAM and MUST NOT be treated as busy."""
+        st = eng.get("state")
+        if st in busy_eng_states:
+            return True
+        return st == 101 and eng.get("target_kind") in (15, 16)
+
+    @staticmethod
+    def _engineer_active_on_siege(eng, kind_code, target_id, busy_eng_states=(5, 109, 110)):
+        """Whether `eng` is actively walking (`state == 101`) or actively building/manning
+        (`state in busy_eng_states`) the given siege tent (`kind_code=15`) or siege engine
+        (`kind_code=16`). Never treats stale `target_kind` on idle/rallying (`105`/`0`/`1`)
+        engineers as already on the way."""
+        if eng.get("target_kind") != kind_code:
+            return False
+        st = eng.get("state")
+        if st != 101 and st not in busy_eng_states:
+            return False
+        if kind_code == 15:
+            return eng.get("target_building") == target_id
+        if kind_code == 16:
+            return eng.get("target_unit") == target_id
+        return False
 
     def _observed_tower_height(self, tower, tile=None):
         """Observed height for `hands.siege_tent()` matching `logik.lua:beobachteteTurmHoehe`, or None to auto-read."""
@@ -5809,9 +5841,7 @@ class Player:
 
         busy_eng_states = (5, 109, 110)
         busy_engineers = sum(
-            1
-            for e in live_engineers
-            if e["state"] in busy_eng_states or e["target_kind"] in (15, 16)
+            1 for e in live_engineers if self._engineer_is_busy_siege(e, busy_eng_states)
         )
         unbuilt_tents = (
             len(live_tents)
@@ -6177,10 +6207,16 @@ class Player:
         tents_by_id = {t["nr"]: t for t in live_tents}
         engines_by_id = {u["nr"]: u for u in live_tower_engines}
 
-        # Prune stale engineer & ballista-manning assignments (dead engineer, finished tent, already manned, TTL)
+        # Prune stale engineer & ballista-manning assignments (dead engineer, finished tent, already manned,
+        # aborted back to US_RALLYING=105 past start grace, or TTL)
+        stalled_eng_ids = set()
         for eid, (kind, target_id, assigned_tick) in list(self._engineer_assigned.items()):
             if eid not in eng_by_id or tick < assigned_tick:
                 del self._engineer_assigned[eid]
+                continue
+            if eng_by_id[eid].get("state") == 105 and tick - assigned_tick >= 60:
+                del self._engineer_assigned[eid]
+                stalled_eng_ids.add(eid)
                 continue
             if kind == "tent":
                 if target_id not in tents_by_id or tick - assigned_tick >= 350:
@@ -6199,21 +6235,43 @@ class Player:
                 engine_id not in engines_by_id
                 or tick < assigned_tick
                 or tick - assigned_tick >= 600
-                or not any(cid in eng_by_id for cid in crew_ids)
                 or not self._is_tower_engine_unmanned(
                     engines_by_id[engine_id], live_engineers, busy_eng_states
                 )
             ):
                 del self._engine_manned_assigned[engine_id]
+                continue
+            active_crew = [
+                cid
+                for cid in crew_ids
+                if cid in eng_by_id
+                and cid not in stalled_eng_ids
+                and not (eng_by_id[cid].get("state") == 105 and tick - assigned_tick >= 60)
+                and (
+                    (
+                        cid in self._engineer_assigned
+                        and self._engineer_assigned[cid][0] == "engine"
+                        and self._engineer_assigned[cid][1] == engine_id
+                    )
+                    or self._engineer_active_on_siege(
+                        eng_by_id[cid], 16, engine_id, busy_eng_states
+                    )
+                    or eng_by_id[cid].get("state") in busy_eng_states
+                )
+            ]
+            if not active_crew:
+                del self._engine_manned_assigned[engine_id]
+            elif len(active_crew) != len(crew_ids):
+                self._engine_manned_assigned[engine_id] = (active_crew, assigned_tick)
 
-        # Exclude only genuinely busy/manning (`state in (5, 109, 110)`), dispatched (`target_kind in (15, 16)`),
-        # or already-assigned engineers — NEVER idle engineers purely by proximity!
+        # Exclude only genuinely busy/manning (`state in (5, 109, 110)`), actively walking (`state == 101`
+        # with `target_kind in (15, 16)`), or active non-stalled assignments — NEVER idle/rallying (`state == 105`)
+        # engineers carrying stale `target_kind in (15, 16)`!
         idle_engineers = [
             e
             for e in live_engineers
             if e["nr"] not in self._engineer_assigned
-            and e["state"] not in busy_eng_states
-            and e["target_kind"] not in (15, 16)
+            and not self._engineer_is_busy_siege(e, busy_eng_states)
         ]
 
         # Priority E1: Build Catapult / Trebuchet / Battering Ram Siege Tents (`BT=80, 81, 82`)
@@ -6232,7 +6290,7 @@ class Player:
             } | {
                 e["nr"]
                 for e in live_engineers
-                if e["target_kind"] == 15 and e["target_building"] == tent_nr
+                if self._engineer_active_on_siege(e, 15, tent_nr, busy_eng_states)
             }
             need = crew_req - len(already)
             if need <= 0 or len(idle_engineers) < need:
@@ -6300,7 +6358,7 @@ class Player:
                 | {
                     e["nr"]
                     for e in live_engineers
-                    if e["target_kind"] == 16 and e["target_unit"] == engine_nr
+                    if self._engineer_active_on_siege(e, 16, engine_nr, busy_eng_states)
                 }
             )
             already &= set(eng_by_id)
@@ -7592,6 +7650,101 @@ class Player:
                 % (tick, doubt["number"], RECRUITS[kind])
             )
 
+    def _reconcile_garrison_state(self, tick, picture):
+        """Reconcile `garrison_orders` and `_garrison_targets` against live standing own
+        fortifications, live own units, and transit timers so destroyed fortifications or
+        expired/dead assignments immediately release soldiers back to field combat."""
+        is_blind = bool(picture.get("blind"))
+        positions = picture.get("positions") or {}
+
+        if self._garrison_targets:
+            stale_targets = [
+                nr
+                for nr, (_dest, since) in self._garrison_targets.items()
+                if tick < since
+                or (tick - since) >= economy.MONTH_TICKS
+                or (not is_blind and nr not in positions)
+            ]
+            for nr in stale_targets:
+                del self._garrison_targets[nr]
+
+        if is_blind:
+            return
+
+        fort_gates = picture.get("fortress_gates") or []
+        fort_towers = picture.get("fortress_towers") or []
+        attached_towers = [t for t in fort_towers if t.get("attached") is True]
+        has_any_fort = bool(fort_gates or attached_towers)
+
+        if not has_any_fort:
+            if self.garrison_orders or self.last_garrison_sig is not None or self._garrison_targets:
+                self.garrison_orders = []
+                self.last_garrison_sig = None
+                self._garrison_targets.clear()
+            return
+
+        live_gate_ids = {b["id"] for b in fort_gates if b.get("id") is not None}
+        live_tower_ids = {b["id"] for b in attached_towers if b.get("id") is not None}
+        live_fort_ids = live_gate_ids | live_tower_ids
+        fort_footprints = {
+            b["id"]: frozenset(fortress.building_footprint(b["tile"], b["type"]))
+            for b in (*fort_gates, *attached_towers)
+            if b.get("id") is not None and "tile" in b and "type" in b
+        }
+        army_block = picture.get("army") or {}
+        live_units = (
+            set(positions)
+            | set(army_block.get("ranged") or ())
+            | set(army_block.get("melee") or ())
+        )
+
+        kept_orders = []
+        dropped_units = set()
+        changed = False
+        for g_order in self.garrison_orders or ():
+            bid = g_order.building_id
+            if g_order.role == "gatehouse_guard":
+                fort_alive = bid in live_gate_ids
+            elif g_order.role == "tower_garrison":
+                fort_alive = bid in live_tower_ids
+            elif bid is not None:
+                fort_alive = bid in live_fort_ids
+            else:
+                fort_alive = has_any_fort
+            if not fort_alive:
+                dropped_units.update(g_order.unit_ids)
+                changed = True
+                continue
+            dest = tuple(g_order.destination)
+            fp = fort_footprints.get(bid, ())
+            kept_ids = []
+            for nr in g_order.unit_ids:
+                if nr not in live_units:
+                    dropped_units.add(nr)
+                    changed = True
+                    continue
+                pos = positions.get(nr)
+                on_site = pos is not None and (army.distance(pos, dest) <= 2 or tuple(pos) in fp)
+                if nr in self._garrison_targets or on_site:
+                    kept_ids.append(nr)
+                else:
+                    dropped_units.add(nr)
+                    changed = True
+            if kept_ids:
+                kept_tuple = tuple(kept_ids)
+                if kept_tuple == g_order.unit_ids:
+                    kept_orders.append(g_order)
+                else:
+                    kept_orders.append(dataclasses.replace(g_order, unit_ids=kept_tuple))
+            else:
+                changed = True
+
+        if changed:
+            self.garrison_orders = kept_orders
+            self.last_garrison_sig = None
+            for nr in dropped_units:
+                self._garrison_targets.pop(nr, None)
+
     def lead(self, view, picture):
         """Her fighters: what her council decides for this picture (ai/brain/army.py), handed to the game in one go. An
         order goes out once; one that could not be handed over is taken back, so that the next picture brings it
@@ -7600,6 +7753,7 @@ class Player:
             return
         tick = view["tick"]
         self.led, self.pictured = tick, picture
+        self._reconcile_garrison_state(tick, picture)
         mind_dec = self.mind_decision
         garrisoned_ids = frozenset(
             nr for g_order in (self.garrison_orders or ()) for nr in g_order.unit_ids
@@ -8295,7 +8449,15 @@ class Player:
         dispatch=True,
     ):
         """Assign stand-ground gatehouse & attached-tower garrisons via `fortress.plan_garrison_assignments`."""
-        if self.stopped or picture.get("home") is None:
+        if self.stopped:
+            return []
+        has_attached_tower = any(t.get("attached") is True for t in towers)
+        if picture.get("home") is None or (not gatehouses and not has_attached_tower):
+            if dispatch:
+                self.garrison_orders = []
+                self.last_garrison_sig = None
+                self._garrison_targets.clear()
+                self._last_garrison_walk_ok = True
             return []
         home = tuple(picture["home"])
         keeps = picture.get("keeps") or {}
@@ -8320,6 +8482,8 @@ class Player:
         self._last_garrison_walk_ok = True
         if self.hands is None or not orders:
             self.garrison_orders = []
+            self.last_garrison_sig = None
+            self._garrison_targets.clear()
             if self.hands is None and orders:
                 self._last_garrison_walk_ok = False
             return orders
@@ -8366,6 +8530,10 @@ class Player:
                 else:
                     confirmed_orders.append(dataclasses.replace(ord_obj, unit_ids=conf_ids))
             self.garrison_orders = confirmed_orders
+            confirmed_units = {nr for ord_obj in confirmed_orders for nr in ord_obj.unit_ids}
+            for nr in list(self._garrison_targets):
+                if nr not in confirmed_units:
+                    del self._garrison_targets[nr]
 
         if walks:
             try:

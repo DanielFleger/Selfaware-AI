@@ -5806,6 +5806,23 @@ def test_wave6_astra_p1_garrison_orders_match_confirmed_receipts_and_combat_avai
         for idx, name in enumerate((*run.PLAN, *run.COMFORTS, *run.SAFETY, *run.STORES))
     }
 
+    g_gates = [
+        {
+            "id": 10,
+            "tile": (190, 180),
+            "type": facts.GATEHOUSE_SMALL_TYPE,
+            "garrison_tile": (192, 182),
+        }
+    ]
+    g_towers = [
+        {
+            "id": 20,
+            "tile": (195, 180),
+            "type": facts.TOWER_ROUND_TYPE,
+            "attached": True,
+            "garrison_tile": (197, 182),
+        }
+    ]
     g_pic = {
         "me": 2,
         "tick": 700,
@@ -5826,26 +5843,9 @@ def test_wave6_astra_p1_garrison_orders_match_confirmed_receipts_and_combat_avai
         "hostile_kinds": {},
         "threats": {},
         "guards": {},
-        "fortress_gates": [],
-        "fortress_towers": [],
+        "fortress_gates": g_gates,
+        "fortress_towers": g_towers,
     }
-    g_gates = [
-        {
-            "id": 10,
-            "tile": (190, 180),
-            "type": facts.GATEHOUSE_SMALL_TYPE,
-            "garrison_tile": (192, 182),
-        }
-    ]
-    g_towers = [
-        {
-            "id": 20,
-            "tile": (195, 180),
-            "type": facts.TOWER_ROUND_TYPE,
-            "attached": True,
-            "garrison_tile": (197, 182),
-        }
-    ]
     view = {"tick": 700}
 
     class _ScriptedHands:
@@ -6586,3 +6586,353 @@ def test_wave6_ascension_catapult_buys_missing_stone_at_market():
     assert "buy_catapult_stone" in acts
     assert bought_calls == [(run.works.STONE, 2)]
     assert pic["gold"] == 2500 - 10 * 14
+
+
+def test_wave6_2_stale_engineer_target_kind_15_16_deadlock_recovery():
+    """Wave 6.2 Opus Blocker #1 + Astra P1 (`OpenSHC UpdateEngineer.cpp` / `UnitState.hpp`):
+    - Engineers that aborted back to `state == 105` (`US_RALLYING`) while retaining stale
+      `target_kind == 15` or `16` MUST NOT deadlock `idle_engineers` or `already`!
+    - Within the 60-tick start grace period, newly assigned `state == 105` engineers are NOT
+      double-dispatched; once `tick - assigned_tick >= 60`, stalled `state == 105` assignments
+      are pruned immediately from BOTH `_engineer_assigned` and `_engine_manned_assigned`!
+    - Actively walking (`state == 101`) engineers with `target_kind in (15, 16)` remain busy
+      and counted in `already`.
+    - Astra exact probe: 2 stalled engineers (`state=105, target_kind=16`) + 2 idle engineers
+      (`state=1`) cleanly emit replacement `man_siege` AND `construct_siege` orders."""
+    from types import SimpleNamespace
+
+    run = _loader.load_file("samurai_run", str(ROOT / "ai" / "run.py"))
+    sf_pack_path = ROOT / "ai" / "personalities" / "siege_fortress" / "ai.json"
+    real_table = run.building_table()
+
+    man_calls: list[tuple[list[int], int]] = []
+    construct_calls: list[tuple[list[int], int]] = []
+
+    class _SpyHands:
+        tick = 4000
+
+        def man_siege(self, unit_ids, engine_unit_id):
+            man_calls.append((list(unit_ids), int(engine_unit_id)))
+            return True
+
+        def construct_siege(self, unit_ids, building_id):
+            construct_calls.append((list(unit_ids), int(building_id)))
+            return True
+
+        def siege_tent(self, *_a, **_kw):
+            return False
+
+        def recruit(self, *_a, **_kw):
+            return 0
+
+        def build(self, *_a, **_kw):
+            return False
+
+        def place(self, *_a, **_kw):
+            return None
+
+    mind_siege = SimpleNamespace(
+        military_intent=SimpleNamespace(
+            action="launch_strike",
+            params={"primary_role": "siege_breach", "commit_attack": True},
+        ),
+        castle_intent=SimpleNamespace(action="build_and_man_tower", params={}),
+        team_intent=SimpleNamespace(action="coordinate_passive", params={}),
+    )
+    cols = [
+        "number",
+        "owner",
+        "type",
+        "x",
+        "y",
+        "state",
+        "target_kind",
+        "target_unit",
+        "target_building",
+    ]
+    base_pic = {
+        "tick": 4000,
+        "blind": False,
+        "home": (180, 180),
+        "keeps": {1: (260, 180), 2: (180, 180)},
+        "enemies": [1],
+        "allies": [],
+        "gold": 200,
+        "wood": 20,
+        "stone": 20,
+        "idle_peasants": 0,
+        "buildings": {facts.POST_TYPE: 1, facts.ENGINEERS_GUILD_TYPE: 1},
+        "units": {facts.LORD: 1, facts.ENGINEER: 2, facts.BALLISTA: 1},
+        "goods": {15: 200},
+        "hostile": {},
+        "fortress_towers": [],
+        "enemy_fortifications": {1: 12.0},
+    }
+    base_view = {
+        "view": facts.MATCH_VIEW,
+        "tick": 4000,
+        "players": [{"slot": 2, "team": 1, "population": 24, "housing": 32, "goods": [0] * 24}],
+        "buildings": {"2:8": 1, "2:24": 1},
+        "units": {"2:30": 2, "2:61": 1},
+    }
+
+    # --- 1. Opus staggered-arrival deadlock & immediate >= 60 tick pruning ---
+    p = run.Player(
+        lambda _c: [], real_table, lambda _f: "", lambda _m: None, slot=2, profile=str(sf_pack_path)
+    )
+    p.slot = 2
+    p.home = (180, 180)
+    p.hands = _SpyHands()
+    p._engineer_recruit_tick = 4000
+
+    # Two engineers sitting in state=105 (US_RALLYING) with stale target_kind=16 pointing at Ballista #800
+    seen_stalled = {
+        "units": {
+            "columns": cols,
+            "rows": [
+                [301, 2, facts.ENGINEER, 178, 180, 105, 16, 800, 0],
+                [302, 2, facts.ENGINEER, 179, 180, 105, 16, 800, 0],
+                [800, 2, facts.BALLISTA, 195, 180, 6, 0, 0, 0],  # unmanned!
+            ],
+        },
+        "buildings": {"columns": ["number", "owner", "type", "x", "y", "health"], "rows": []},
+    }
+    # Fresh dispatch (simulates post-expiry stale state=105 + target_kind=16): MUST dispatch immediately!
+    acts0 = p.manage_siege_production(
+        4000, base_view, dict(base_pic), mind_siege, seen=seen_stalled
+    )
+    assert "man_siege" in acts0
+    assert man_calls == [([302, 301], 800)]
+
+    # Within 60-tick start grace (tick 4030): MUST NOT double-spam while order is in flight!
+    acts_grace = p.manage_siege_production(
+        4030, dict(base_view, tick=4030), dict(base_pic, tick=4030), mind_siege, seen=seen_stalled
+    )
+    assert "man_siege" not in acts_grace
+    assert len(man_calls) == 1
+
+    # At tick 4065 (>= 60 ticks later), still in state=105 -> stalled assignments pruned immediately and retried!
+    acts_retry = p.manage_siege_production(
+        4065, dict(base_view, tick=4065), dict(base_pic, tick=4065), mind_siege, seen=seen_stalled
+    )
+    assert "man_siege" in acts_retry
+    assert man_calls == [([302, 301], 800), ([302, 301], 800)]
+
+    # Actively walking (state=101, target_kind=16) after assignment expiry -> MUST count as active (no spam!)
+    p._engineer_assigned.clear()
+    p._engine_manned_assigned.clear()
+    seen_walking = {
+        "units": {
+            "columns": cols,
+            "rows": [
+                [301, 2, facts.ENGINEER, 185, 180, 101, 16, 800, 0],
+                [302, 2, facts.ENGINEER, 186, 180, 101, 16, 800, 0],
+                [800, 2, facts.BALLISTA, 195, 180, 6, 0, 0, 0],
+            ],
+        },
+        "buildings": {"columns": ["number", "owner", "type", "x", "y", "health"], "rows": []},
+    }
+    acts_walk = p.manage_siege_production(
+        4700, dict(base_view, tick=4700), dict(base_pic, tick=4700), mind_siege, seen=seen_walking
+    )
+    assert "man_siege" not in acts_walk
+    assert len(man_calls) == 2
+
+    # Once Ballista #800 is manned (state=0) OR a Catapult Tent #700 needs builders,
+    # stalled engineers with stale target_kind=16 (and stale target_kind=15) ARE free to build Tent #700!
+    seen_tent = {
+        "units": {
+            "columns": cols,
+            "rows": [
+                [301, 2, facts.ENGINEER, 178, 180, 105, 16, 800, 0],
+                [302, 2, facts.ENGINEER, 179, 180, 105, 15, 0, 700],
+                [800, 2, facts.BALLISTA, 195, 180, 0, 0, 0, 0],  # already manned!
+            ],
+        },
+        "buildings": {
+            "columns": ["number", "owner", "type", "x", "y", "health"],
+            "rows": [[700, 2, run.corpus.schema.BT_CATAPULT, 196, 184, 500]],
+        },
+    }
+    acts_tent = p.manage_siege_production(
+        4750, dict(base_view, tick=4750), dict(base_pic, tick=4750), mind_siege, seen=seen_tent
+    )
+    assert "construct_siege" in acts_tent
+    assert construct_calls == [([302, 301], 700)] or construct_calls == [([301, 302], 700)]
+
+    # --- 2. Astra exact probe: 2 stalled (state=105, target_kind=16) + 2 idle (state=1) ---
+    man_calls.clear()
+    construct_calls.clear()
+    p2 = run.Player(
+        lambda _c: [], real_table, lambda _f: "", lambda _m: None, slot=2, profile=str(sf_pack_path)
+    )
+    p2.slot = 2
+    p2.home = (180, 180)
+    p2.hands = _SpyHands()
+    p2._engineer_recruit_tick = 5000
+    seen_astra = {
+        "units": {
+            "columns": cols,
+            "rows": [
+                [301, 2, facts.ENGINEER, 175, 180, 105, 16, 800, 0],  # stalled at keep
+                [302, 2, facts.ENGINEER, 176, 180, 105, 16, 800, 0],  # stalled at keep
+                [303, 2, facts.ENGINEER, 193, 180, 1, 0, 0, 0],  # idle near Ballista
+                [304, 2, facts.ENGINEER, 194, 180, 1, 0, 0, 0],  # idle near Ballista
+                [800, 2, facts.BALLISTA, 195, 180, 6, 0, 0, 0],  # unmanned Ballista
+            ],
+        },
+        "buildings": {
+            "columns": ["number", "owner", "type", "x", "y", "health"],
+            "rows": [[701, 2, run.corpus.schema.BT_CATAPULT, 178, 182, 500]],
+        },
+    }
+    pic_astra = dict(
+        base_pic, tick=5000, units={facts.LORD: 1, facts.ENGINEER: 4, facts.BALLISTA: 1}
+    )
+    view_astra = dict(base_view, tick=5000, units={"2:30": 4, "2:61": 1})
+    acts_astra = p2.manage_siege_production(
+        5000, view_astra, pic_astra, mind_siege, seen=seen_astra
+    )
+    assert "construct_siege" in acts_astra
+    assert "man_siege" in acts_astra
+    assert (
+        len(construct_calls) == 1
+        and construct_calls[0][1] == 701
+        and len(construct_calls[0][0]) == 2
+    )
+    assert len(man_calls) == 1 and man_calls[0][1] == 800 and len(man_calls[0][0]) == 2
+    assert set(construct_calls[0][0]).isdisjoint(set(man_calls[0][0]))
+
+
+def test_wave6_2_garrison_orders_cleared_when_fortifications_destroyed():
+    """Wave 6.2 Astra P1: Destroying garrisoned fortifications MUST immediately clear stale
+    `garrison_orders` and `_garrison_targets` so previously garrisoned soldiers (101, 102, 201)
+    are released back to combat in `lead()`, while intact occupied fortifications retain them."""
+    run = _loader.load_file("samurai_run", str(ROOT / "ai" / "run.py"))
+    hands_mod = _loader.load_file("samurai_hands", str(ROOT / "ai" / "hands" / "hands.py"))
+    table = {
+        name: {"mapper": 50 + idx, "b": 4, "laufzeit": idx + 1}
+        for idx, name in enumerate((*run.PLAN, *run.COMFORTS, *run.SAFETY, *run.STORES))
+    }
+
+    g_gates = [
+        {
+            "id": 10,
+            "tile": (190, 180),
+            "type": facts.GATEHOUSE_SMALL_TYPE,
+            "garrison_tile": (192, 182),
+        }
+    ]
+    g_towers = [
+        {
+            "id": 20,
+            "tile": (195, 180),
+            "type": facts.TOWER_ROUND_TYPE,
+            "attached": True,
+            "garrison_tile": (197, 182),
+        }
+    ]
+
+    def make_pic(tick, gates, towers, positions=None):
+        pos = (
+            {101: (180, 180), 102: (180, 180), 201: (180, 180), 202: (180, 180)}
+            if positions is None
+            else dict(positions)
+        )
+        return {
+            "me": 2,
+            "tick": tick,
+            "blind": False,
+            "home": (180, 180),
+            "keeps": {1: (260, 180), 2: (180, 180)},
+            "enemies": [1],
+            "allies": [],
+            "army": {"ranged": [101, 102], "melee": [201, 202], "raiders": []},
+            "positions": pos,
+            "kinds": {
+                101: facts.ARAB_ARCHER,
+                102: facts.ARAB_ARCHER,
+                201: facts.ARAB_SWORDSMAN,
+                202: facts.ARAB_SWORDSMAN,
+            },
+            "hostile": {},
+            "hostile_kinds": {},
+            "threats": {},
+            "guards": {},
+            "fortress_gates": list(gates),
+            "fortress_towers": list(towers),
+        }
+
+    class _OkHands:
+        stopped = None
+
+        def stance(self, units, st):
+            return True
+
+        def order(self, walks):
+            return [hands_mod.Told("queued", dest) for _u, _v, dest in walks]
+
+    # 1. Astra's exact probe: garrison 101, 102, 201 on both forts at tick 700, then destroy both forts!
+    p = run.Player(lambda _c: [], table, lambda _f: "", lambda _m: None, slot=2)
+    p.slot = 2
+    p.hands = _OkHands()
+    captured: list[dict] = []
+    p.council.decide = lambda pic: (captured.append(pic), [])[1]
+
+    pic_700 = make_pic(700, g_gates, g_towers)
+    p.garrison_fortifications(
+        700, pic_700, gatehouses=g_gates, towers=g_towers, assassin_threat=False, dispatch=True
+    )
+    assert {nr for o in p.garrison_orders for nr in o.unit_ids} == {101, 102, 201}
+    assert set(p._garrison_targets) == {101, 102, 201}
+
+    # While both fortifications stand and soldiers arrive on site (tick 750), _garrison_targets empties
+    # upon arrival, but standing fortifications KEEP 101/102/201 garrisoned on their posts!
+    arrived_pos = {101: (197, 182), 102: (197, 182), 201: (192, 182), 202: (180, 180)}
+    p.lead({"tick": 750}, make_pic(750, g_gates, g_towers, arrived_pos))
+    assert p._garrison_targets == {}
+    assert {nr for o in p.garrison_orders for nr in o.unit_ids} == {101, 102, 201}
+    assert captured[-1]["garrisoned_units"] == frozenset({101, 102, 201})
+
+    # Partial destruction (Tower #20 destroyed, Gatehouse #10 still standing):
+    # 101 & 102 are freed immediately while 201 remains garrisoned on Gatehouse #10!
+    p.lead({"tick": 800}, make_pic(800, g_gates, [], arrived_pos))
+    assert captured[-1]["garrisoned_units"] == frozenset({201})
+
+    # Full destruction at tick 1,700 (both fortifications destroyed -> Astra's exact tick 1,700 probe!):
+    p.lead({"tick": 1700}, make_pic(1700, [], [], arrived_pos))
+    assert p._garrison_targets == {}
+    assert p.garrison_orders == []
+    assert p.last_garrison_sig is None
+    assert captured[-1]["garrisoned_units"] == frozenset()
+
+    # 2. Immediate destruction BEFORE MONTH_TICKS expiry (tick 720 while still marching):
+    p2 = run.Player(lambda _c: [], table, lambda _f: "", lambda _m: None, slot=2)
+    p2.slot = 2
+    p2.hands = _OkHands()
+    captured2: list[dict] = []
+    p2.council.decide = lambda pic: (captured2.append(pic), [])[1]
+    p2.garrison_fortifications(
+        700, pic_700, gatehouses=g_gates, towers=g_towers, assassin_threat=False, dispatch=True
+    )
+    assert set(p2._garrison_targets) == {101, 102, 201}
+    p2.lead({"tick": 720}, make_pic(720, [], []))
+    assert p2._garrison_targets == {}
+    assert p2.garrison_orders == []
+    assert captured2[-1]["garrisoned_units"] == frozenset()
+
+    # 3. Direct garrison_fortifications(..., gatehouses=[], towers=[], dispatch=True) also clears state!
+    p3 = run.Player(lambda _c: [], table, lambda _f: "", lambda _m: None, slot=2)
+    p3.slot = 2
+    p3.hands = _OkHands()
+    p3.garrison_fortifications(
+        700, pic_700, gatehouses=g_gates, towers=g_towers, assassin_threat=False, dispatch=True
+    )
+    assert p3.garrison_orders and p3._garrison_targets
+    res = p3.garrison_fortifications(
+        730, make_pic(730, [], []), gatehouses=[], towers=[], dispatch=True
+    )
+    assert res == []
+    assert p3.garrison_orders == []
+    assert p3._garrison_targets == {}
+    assert p3.last_garrison_sig is None

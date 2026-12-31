@@ -1321,22 +1321,30 @@ local function schreibeDateiAtomar(pfad, teile)
     return false
   end
   local bak = pfad .. ".bak"
-  local bakHasOriginal = (not dateiExistiert(pfad)) and dateiExistiert(bak)
+  local pfadDa = dateiExistiert(pfad)
+  local bakHasOriginal = (not pfadDa) and dateiExistiert(bak)
   local renErr = nil
   for _ = 1, 3 do
     local ok, rerr = os.rename(ziel, pfad)
     if ok then
-      if bakHasOriginal and type(os.remove) == "function" then pcall(os.remove, bak) end
+      if (bakHasOriginal or not pfadDa) and type(os.remove) == "function" then
+        pcall(os.remove, bak)
+      end
       return true
     end
     renErr = rerr
     if not bakHasOriginal then
-      if (not dateiExistiert(pfad)) and dateiExistiert(bak) then
-        bakHasOriginal = true
+      if not dateiExistiert(pfad) then
+        pfadDa = false
+        if dateiExistiert(bak) then bakHasOriginal = true end
       else
-        if type(os.remove) == "function" then pcall(os.remove, bak) end
         local bakOk, bakErr = os.rename(pfad, bak)
+        if not bakOk and dateiExistiert(pfad) and type(os.remove) == "function" then
+          pcall(os.remove, bak)
+          bakOk, bakErr = os.rename(pfad, bak)
+        end
         if bakOk then
+          pfadDa = false
           bakHasOriginal = true
           local ok2, rerr2 = os.rename(ziel, pfad)
           if ok2 then
@@ -1347,6 +1355,7 @@ local function schreibeDateiAtomar(pfad, teile)
           renErr = rerr2 or renErr
           local restOk, restErr = os.rename(bak, pfad)
           if restOk then
+            pfadDa = true
             bakHasOriginal = false
           else
             log(WARNING, string.format("DATEI: Ruecksicherung fehlgeschlagen (%s -> %s): %s",
@@ -1358,9 +1367,9 @@ local function schreibeDateiAtomar(pfad, teile)
       end
     end
   end
-  if bakHasOriginal then
+  if bakHasOriginal or not pfadDa then
     local restOk, restErr = os.rename(bak, pfad)
-    if not restOk then
+    if not restOk and bakHasOriginal then
       log(WARNING, string.format("DATEI: Ruecksicherung fehlgeschlagen (%s -> %s, Backup erhalten): %s",
         tostring(bak), tostring(pfad), tostring(restErr)))
     end
