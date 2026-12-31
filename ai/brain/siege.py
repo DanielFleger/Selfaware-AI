@@ -286,6 +286,7 @@ def plan_siege_reloads(
     stone_stock: int,
     reload_threshold: int = 4,
     prefer_tribe_mode: bool = False,
+    boulders_added: int = facts.SIEGE_RELOAD_BOULDERS,
 ) -> list[SiegeReloadOrder]:
     """Queue boulder reloads (`GCT_UNKNOWN_86 = 86`) for low-ammo Catapults & Trebuchets.
 
@@ -308,6 +309,7 @@ def plan_siege_reloads(
     orders: list[SiegeReloadOrder] = []
     remaining_stone = int(stone_stock)
     seen_tribes: set[int] = set()
+    refill_boulders = max(1, int(boulders_added))
 
     for engine in needing:
         if remaining_stone < facts.SIEGE_RELOAD_STONE:
@@ -317,52 +319,107 @@ def plan_siege_reloads(
             if tribe_id in seen_tribes:
                 continue
             seen_tribes.add(tribe_id)
-            orders.append(SiegeReloadOrder(target_id=tribe_id, by_tribe=True))
+            orders.append(
+                SiegeReloadOrder(target_id=tribe_id, by_tribe=True, boulders_added=refill_boulders)
+            )
         else:
-            orders.append(SiegeReloadOrder(target_id=int(engine["nr"]), by_tribe=False))
+            orders.append(
+                SiegeReloadOrder(
+                    target_id=int(engine["nr"]), by_tribe=False, boulders_added=refill_boulders
+                )
+            )
         remaining_stone -= facts.SIEGE_RELOAD_STONE
     return orders
 
 
 class SiegeAmmoTracker:
-    """Stateful tracker for own Catapult/Trebuchet stone ammunition and reload queueing."""
+    """Stateful tracker for own Catapult/Trebuchet stone ammunition and reload queueing.
 
-    def __init__(self, reload_threshold: int = 4) -> None:
+    Handles:
+    - Unconditional ammo sync (`sync(engines, tick=...)`), clearing pending reservations as
+      soon as observed ammo increases (works for Vanilla `+20` and Ascension `+10`).
+    - Stale reservation expiry (`reload_timeout_ticks`, default `400` ticks) so an
+      unacknowledged or dropped reload order never deadlocks an engine at `0` ammo forever.
+    - Unit slot UID & type reuse detection (`engine_uids`, `engine_types`) so a recycled
+      slot resets its `ammo`, `pending_reloads`, and `pending_since` cleanly.
+    """
+
+    def __init__(self, reload_threshold: int = 4, reload_timeout_ticks: int = 400) -> None:
         self.reload_threshold = reload_threshold
+        self.reload_timeout_ticks: int = max(1, int(reload_timeout_ticks))
         self.ammo: dict[int, int] = {}
         self.engine_types: dict[int, int] = {}
+        self.engine_uids: dict[int, int | None] = {}
         self.pending_reloads: dict[int, int] = {}  # unit_id -> ammo level when reload was queued
+        self.pending_since: dict[int, int] = {}  # unit_id -> dispatch tick of pending reload
 
     @property
     def pending_stone_reserved(self) -> int:
         """Total stone committed to in-flight reload commands not yet observed by `sync()`."""
         return len(self.pending_reloads) * facts.SIEGE_RELOAD_STONE
 
-    def sync(self, engines: list[dict]) -> None:
-        """Update tracked engine IDs, sync observed `stone_ammo`, and clear observed/dead pending reloads."""
+    def sync(self, engines: list[dict], *, tick: int | None = None) -> None:
+        """Update tracked engine IDs, sync observed `stone_ammo`, reset reused slots, and expire stale reloads."""
         live: set[int] = set()
+        now_tick = int(tick) if tick is not None else None
         for eng in engines:
             utype = int(eng["type"])
             if utype not in facts.SIEGE_RELOADABLE:
                 continue
             uid = int(eng["nr"])
+            raw_entity_uid = eng.get("uid")
+            entity_uid = int(raw_entity_uid) if raw_entity_uid is not None else None
             live.add(uid)
+
+            # Reset slot state immediately on UID or type reuse (e.g. recycled slot from dead engine/unit)
+            if uid in self.engine_types:
+                prev_type = self.engine_types[uid]
+                prev_entity_uid = self.engine_uids.get(uid)
+                uid_reused = (
+                    prev_entity_uid is not None
+                    and entity_uid is not None
+                    and prev_entity_uid != entity_uid
+                )
+                if prev_type != utype or uid_reused:
+                    self.ammo.pop(uid, None)
+                    self.pending_reloads.pop(uid, None)
+                    self.pending_since.pop(uid, None)
+
             self.engine_types[uid] = utype
+            self.engine_uids[uid] = entity_uid
+
             if "stone_ammo" in eng and eng["stone_ammo"] is not None:
                 obs = max(0, int(eng["stone_ammo"]))
                 self.ammo[uid] = obs
                 if uid in self.pending_reloads and obs > self.pending_reloads[uid]:
                     del self.pending_reloads[uid]
+                    self.pending_since.pop(uid, None)
             elif uid not in self.ammo:
                 self.ammo[uid] = DEFAULT_INITIAL_BOULDERS
+
+            if uid in self.pending_reloads and now_tick is not None:
+                if uid not in self.pending_since:
+                    self.pending_since[uid] = now_tick
+                else:
+                    since = self.pending_since[uid]
+                    if now_tick < since or (now_tick - since) >= self.reload_timeout_ticks:
+                        del self.pending_reloads[uid]
+                        self.pending_since.pop(uid, None)
+
         for dead in list(self.ammo):
             if dead not in live:
                 del self.ammo[dead]
                 self.engine_types.pop(dead, None)
+                self.engine_uids.pop(dead, None)
                 self.pending_reloads.pop(dead, None)
+                self.pending_since.pop(dead, None)
         for stale in list(self.pending_reloads):
             if stale not in live:
                 del self.pending_reloads[stale]
+                self.pending_since.pop(stale, None)
+        for stale_t in list(self.pending_since):
+            if stale_t not in self.pending_reloads:
+                del self.pending_since[stale_t]
 
     def record_shot(self, unit_id: int, shots: int = 1) -> int:
         if unit_id not in self.engine_types:
@@ -372,40 +429,74 @@ class SiegeAmmoTracker:
         self.ammo[unit_id] = updated
         return updated
 
-    def reserve_reload(self, unit_id: int) -> bool:
-        """Reserve 10 stone for an in-flight reload on a live tracked engine until observed."""
+    def reserve_reload(self, unit_id: int, *, tick: int | None = None) -> bool:
+        """Reserve 10 stone for an in-flight reload on a live tracked engine until observed or expired."""
         if unit_id not in self.engine_types:
             return False
         self.pending_reloads[unit_id] = self.ammo.get(unit_id, 0)
+        if tick is not None:
+            self.pending_since[unit_id] = int(tick)
+        else:
+            self.pending_since.pop(unit_id, None)
         return True
 
     def cancel_pending(self, unit_id: int) -> None:
         """Release a pending reload reservation (e.g. if the command failed or timed out)."""
         self.pending_reloads.pop(unit_id, None)
+        self.pending_since.pop(unit_id, None)
 
-    def confirm_reload(self, unit_id: int) -> int:
-        """Confirm reload for a live tracked engine; safely ignore stale IDs removed by `sync()`."""
+    def confirm_reload(self, unit_id: int, *, boulders: int | None = None) -> int:
+        """Confirm reload for a live tracked engine (supports Vanilla +20 and Ascension +10)."""
         self.pending_reloads.pop(unit_id, None)
+        self.pending_since.pop(unit_id, None)
         if unit_id not in self.engine_types:
             return 0
-        updated = self.ammo.get(unit_id, 0) + facts.SIEGE_RELOAD_BOULDERS
+        added = facts.SIEGE_RELOAD_BOULDERS if boulders is None else max(0, int(boulders))
+        updated = self.ammo.get(unit_id, 0) + added
         self.ammo[unit_id] = updated
         return updated
 
-    def plan_reloads(self, stone_stock: int, reserve: bool = False) -> list[SiegeReloadOrder]:
+    def needs_stone_procurement(self, stone_stock: int) -> bool:
+        """True when a live non-pending tracked engine is at/below reload_threshold and stone < 10."""
+        effective_stone = max(0, int(stone_stock) - self.pending_stone_reserved)
+        if effective_stone >= facts.SIEGE_RELOAD_STONE:
+            return False
+        return any(
+            uid in self.engine_types
+            and uid not in self.pending_reloads
+            and ammo <= self.reload_threshold
+            for uid, ammo in self.ammo.items()
+        )
+
+    def plan_reloads(
+        self,
+        stone_stock: int,
+        reserve: bool = False,
+        *,
+        tick: int | None = None,
+        boulders_per_reload: int | None = None,
+    ) -> list[SiegeReloadOrder]:
         effective_stone = max(0, int(stone_stock) - self.pending_stone_reserved)
         engines = [
             {"nr": uid, "type": self.engine_types[uid], "stone_ammo": ammo}
             for uid, ammo in self.ammo.items()
             if uid in self.engine_types and uid not in self.pending_reloads
         ]
+        added = (
+            facts.SIEGE_RELOAD_BOULDERS
+            if boulders_per_reload is None
+            else max(1, int(boulders_per_reload))
+        )
         orders = plan_siege_reloads(
-            engines, effective_stone, reload_threshold=self.reload_threshold
+            engines,
+            effective_stone,
+            reload_threshold=self.reload_threshold,
+            boulders_added=added,
         )
         if reserve:
             for order in orders:
                 if not order.by_tribe:
-                    self.reserve_reload(order.target_id)
+                    self.reserve_reload(order.target_id, tick=tick)
         return orders
 
 

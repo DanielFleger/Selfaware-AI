@@ -1420,6 +1420,7 @@ class MindEngine:
             float(eco_slack_cv.value),
             eff_f8,
             eff_f10,
+            l0_win_prob=l0_win_prob,
             home_crisis=home_crisis,
             home_crisis_reasons=tuple(home_crisis_reasons),
             lord_hp_frac=lord_hp_frac,
@@ -1524,6 +1525,7 @@ class MindEngine:
         eff_f8: bool,
         eff_f10: bool,
         *,
+        l0_win_prob: float = 0.5,
         home_crisis: bool = False,
         home_crisis_reasons: tuple[str, ...] = (),
         lord_hp_frac: float = 1.0,
@@ -1535,25 +1537,56 @@ class MindEngine:
         fallback_pref: str | None = None,
     ) -> tuple[ScoredIntent, bool]:
         port = self.pack.portfolio
-        # Situational utility of each strategy (0..1.5)
+        # Center opponent posture probabilities around uniform prior (0.20) so a calm/neutral
+        # opening preserves every personality's signature primary ace while strong enemy posture,
+        # economic slack, army-ratio, and home-threat signals carry enough dynamic range to clear
+        # `switch_hysteresis` once `min_phase_dwell_ticks` has elapsed.
+        dp_rush = float(agg_posture.get("rush", 0.20)) - 0.20
+        dp_raid = float(agg_posture.get("raid", 0.20)) - 0.20
+        dp_boom = float(agg_posture.get("eco_boom", 0.20)) - 0.20
+        dp_turtle = float(agg_posture.get("turtle", 0.20)) - 0.20
+        dp_siege = float(agg_posture.get("siege_mass", 0.20)) - 0.20
+        eco_centered = max(0.0, min(1.0, float(eco_slack))) - 0.50
+        army_adv = max(-0.50, min(0.50, float(l0_win_prob) - 0.50))
+        threat_sig = min(5, max(0, int(home_threats))) / 5.0
+
         strat_fit = {
-            "eco.growth_first": 0.65
-            + 0.45 * agg_posture["eco_boom"]
-            + 0.30 * agg_posture["turtle"]
-            + 0.15 * min(1.0, eco_slack)
-            - 0.35 * agg_posture["rush"],
-            "mil.raid_race": 0.60
-            + 0.50 * agg_posture["eco_boom"]
-            + 0.35 * agg_posture["raid"]
-            + (0.12 if eff_f8 else 0.0)
-            - 0.25 * agg_posture["turtle"],
-            "mil.turtle_then_strike": 0.58
-            + 0.55 * agg_posture["rush"]
-            + 0.35 * agg_posture["siege_mass"]
-            + 0.08 * min(5, home_threats),
+            "eco.growth_first": max(
+                0.25,
+                1.00
+                + 0.95 * dp_turtle
+                + 0.75 * dp_boom
+                + 0.40 * eco_centered
+                - 0.70 * dp_rush
+                - 0.45 * dp_siege
+                - 0.40 * threat_sig
+                - 0.25 * max(0.0, -army_adv),
+            ),
+            "mil.raid_race": max(
+                0.25,
+                1.00
+                + 0.95 * dp_boom
+                + 0.80 * dp_raid
+                + 0.55 * army_adv
+                + (0.12 if eff_f8 else 0.0)
+                - 0.65 * dp_turtle
+                - 0.45 * dp_rush
+                - 0.35 * threat_sig,
+            ),
+            "mil.turtle_then_strike": max(
+                0.25,
+                1.00
+                + 1.05 * dp_rush
+                + 0.90 * dp_siege
+                + 0.65 * threat_sig
+                + 0.50 * max(0.0, -army_adv)
+                - 0.55 * dp_boom
+                - 0.35 * dp_turtle,
+            ),
         }
-        # Primary strategy carries an explicit identity prior bonus
-        strat_fit[port.primary_strategy] += 0.22
+        # Modest identity prior bonus preserves primary strategy on neutral starts without
+        # drowning out real tactical/economic evidence when postures shift.
+        strat_fit[port.primary_strategy] += 0.09
         if fallback_pref is not None:
             fb_strat = FALLBACK_DIRECTIVES[fallback_pref]["preferred_strategy"]
             if fb_strat in strat_fit:
@@ -1562,7 +1595,11 @@ class MindEngine:
         ace_scores: dict[str, tuple[float, str]] = {}
         strategy_scores: dict[str, float] = {}
         for ace in port.aces:
-            score = strat_fit.get(ace.strategy, 0.5) * ace.weight
+            # Compressed monotonic weight prior (`0.75 + 0.15 * weight` -> 0.765..1.050 across
+            # schema range 0.1..2.0) keeps personality ordering & smooth knob sensitivity while
+            # preventing heavy primary weights from permanently locking out secondary aces.
+            weight_prior = 0.75 + 0.15 * float(ace.weight)
+            score = strat_fit.get(ace.strategy, 0.5) * weight_prior
             r_score = round(score, 4)
             ace_scores[ace.id] = (r_score, ace.strategy)
             prev_s = strategy_scores.get(ace.strategy)

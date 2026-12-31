@@ -1560,11 +1560,21 @@ def test_an_assassin_who_stands_idle_before_his_house_hears_his_order_again():
 
 
 def test_who_shoots_from_where_he_stands_has_heard_his_order_and_so_has_who_guards():
-    council, s = army.Council(), dict(picture(), idle=ARCHERS, goes=dict.fromkeys(ARCHERS, STAGE))
+    council = army.Council()
+    s = dict(
+        picture(),
+        idle=ARCHERS,
+        goes=dict.fromkeys(ARCHERS, STAGE),
+        hostile={701: off(HOME, 25), 702: off(HOME, 90)},
+    )
     council.told = dict.fromkeys(ARCHERS + [101], [0, None, 0])
     council.pictures = 9
     archer = ARCHERS[0]
+    # In-range shooter standing idle is actively shooting (not lost); moving shooter going wrong way IS lost
     assert not council._lost(s, archer, "attack", 701) and council._lost(s, archer, "move", HOME)
+    # Wave 7B (OpenSHC acquireShootTarget.cpp:104-110): idle shooter with out-of-range or absent target IS lost!
+    assert council._lost(s, archer, "attack", 702)
+    assert council._lost(s, archer, "attack", 703)
     assert not council._lost(s, archer, "guard", HOME)
     assert council._lost(dict(s, idle=[101]), 101, "attack", 701)
     # who has just been told, or never, has not lost anything
@@ -3641,7 +3651,9 @@ def test_campaign_openshc_unit_taxonomy_garrison_exclusion_and_mind_gating():
     forbidden = {1, 3, 42, 43, 44, 45, 46, 47, 51, 55, 62, 67, 68, 69, 71, 73}
     assert all_campaign_types.isdisjoint(forbidden)
 
-    # Exposed Catapult (39) is prioritized over closer Trader (42), Deer (44), Lion (45), Caged Dog (67)
+    # Exposed Catapult (39) is prioritized over closer Trader (42), Deer (44), Lion (45), Caged Dog (67):
+    # (a) Out-of-range horse archers MUST issue `move` into weapon range (OpenSHC acquireShootTarget.cpp:104-110
+    #     silently idles human shooters on out-of-range `attack`!), targeting catapult 920's standoff tile.
     s_harass = _campaign_picture(
         melee_count=4,
         xbow_count=8,
@@ -3660,7 +3672,21 @@ def test_campaign_openshc_unit_taxonomy_garrison_exclusion_and_mind_gating():
         o for o in c_harass.decide(s_harass) if o["because"]["reason"] == "campaign_harass"
     ]
     assert harass_orders
-    assert harass_orders[0]["verb"] == "attack" and harass_orders[0]["target"] == 920
+    assert harass_orders[0]["verb"] == "move"
+    wp = harass_orders[0]["to"]
+    assert math.hypot(wp[0] - 185, wp[1] - 305) <= 51.0
+
+    # (b) Once inside weapon range of catapult 920, horse archers issue `attack` prioritizing 920
+    #     over closer wildlife/civilians 910..913!
+    in_range_pos = dict(s_harass["positions"])
+    for nr in range(301, 309):
+        in_range_pos[nr] = (165, 285)
+    s_harass_close = dict(s_harass, positions=in_range_pos, tick=12200)
+    harass_close_orders = [
+        o for o in c_harass.decide(s_harass_close) if o["because"]["reason"] == "campaign_harass"
+    ]
+    assert harass_close_orders
+    assert harass_close_orders[0]["verb"] == "attack" and harass_close_orders[0]["target"] == 920
 
     # Garrison exclusion: stationed tower Crossbowmen (201..208) & gatehouse Swordsmen (101..104)
     # are NEVER drafted into campaigns or pulled off their towers by decide()!

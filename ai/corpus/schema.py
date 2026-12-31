@@ -479,6 +479,7 @@ class ProbeCapabilities:
     start_resources: bool = True
     no_rush_table: bool = True
     resource_delivery: bool = True
+    unit_ranges: bool = True
     failed_hooks: tuple[str, ...] = ()
 
     @classmethod
@@ -492,6 +493,7 @@ class ProbeCapabilities:
             start_resources=False,
             no_rush_table=False,
             resource_delivery=False,
+            unit_ranges=False,
             failed_hooks=(),
         )
 
@@ -540,6 +542,7 @@ class LiveRuleset:
     skirmish_no_rush_ticks: int = 0
     layout_id: str = "shc_141_hd_3bb0a8c1"
     capabilities: ProbeCapabilities = field(default_factory=ProbeCapabilities)
+    field_provenance: Mapping[str, str] = field(default_factory=_empty_map)
 
     # --- Convenience flat properties matching openshc_facts.balance.Ruleset ---
     @property
@@ -650,6 +653,25 @@ class LiveRuleset:
             if val == peak:
                 return idx * 5
         return 95
+
+
+# Base nominal ranges in tiles verified directly against pinned SHC 1.41 HD EXE (3BB0A8C1)
+# DAT_EntityDefinedData::EntityTypeArrayForProjectileRange[38] @ 0x005B6358 & acquireShootTarget.cpp.
+VANILLA_NOMINAL_RANGES: Mapping[int, int] = MappingProxyType(
+    {
+        UT_E_ARCHER: 54,
+        UT_E_XBOW: 54,
+        UT_A_ARCHER: 54,
+        UT_A_HARCHER: 54,
+        UT_A_SLINGER: 22,
+        UT_A_FIRETHROWER: 11,
+        UT_S_CATAPULT: 75,
+        UT_S_TREBUCHET: 85,
+        UT_S_MANGONEL: 70,
+        UT_S_BALLISTA: 85,
+        UT_S_FBALLISTA: 54,
+    }
+)
 
 
 def vanilla_ruleset() -> LiveRuleset:
@@ -865,7 +887,9 @@ def vanilla_ruleset() -> LiveRuleset:
                 RT_IRONARMOR: 50,
             }
         ),
-        # Verified byte-for-byte against rebalancer-1.1.9 AOB signatures & SHC 1.41 DAT_Buy/SalesPricePerResource
+        # Verified byte-for-byte against SHC 1.41 HD (3BB0A8C1) DAT_Buy/SalesPricePerResource
+        # and OpenSHC-Tools-AI/python/openshc_facts/balance.py (excludes internal Blank2 /
+        # RT_PARTIALPITCH=8, which is non-tradeable in market UI and untouched by rebalancer).
         resource_buy=MappingProxyType(
             {
                 RT_WOOD: 20,
@@ -873,7 +897,6 @@ def vanilla_ruleset() -> LiveRuleset:
                 RT_STONE: 70,
                 RT_IRON: 225,
                 RT_PITCH: 100,
-                RT_PARTIALPITCH: 100,
                 RT_WHEAT: 115,
                 RT_BREAD: 40,
                 RT_CHEESE: 40,
@@ -898,7 +921,6 @@ def vanilla_ruleset() -> LiveRuleset:
                 RT_STONE: 35,
                 RT_IRON: 115,
                 RT_PITCH: 50,
-                RT_PARTIALPITCH: 50,
                 RT_WHEAT: 40,
                 RT_BREAD: 20,
                 RT_CHEESE: 20,
@@ -987,6 +1009,7 @@ def vanilla_ruleset() -> LiveRuleset:
                 UT_A_FIRETHROWER: 100,
             }
         ),
+        unit_range=VANILLA_NOMINAL_RANGES,
         global_skirmish_bonus=True,
         iron_double_pickup=False,
         leather_per_cow=3,
@@ -997,6 +1020,7 @@ def vanilla_ruleset() -> LiveRuleset:
             ((40000, 3000), (20000, 7000), (10000, 10000), (7000, 20000), (3000, 40000)),
         ),
         no_rush_ticks_table=(0, 12000, 24000, 48000, 72000),
+        field_provenance=MappingProxyType({"unit_range": "openshc_141_base"}),
     )
 
 
@@ -1052,23 +1076,6 @@ BASE_UNIT_SHOT_CYCLES: Mapping[int, int] = MappingProxyType(
         UT_A_ARCHER: 90,
         UT_A_HARCHER: 78,
         UT_A_SLINGER: 57,
-    }
-)
-
-# Base nominal ranges in tiles (OpenSHC acquireShootTarget.cpp / unit_ranges.json)
-VANILLA_NOMINAL_RANGES: Mapping[int, int] = MappingProxyType(
-    {
-        UT_E_ARCHER: 54,
-        UT_E_XBOW: 54,
-        UT_A_ARCHER: 54,
-        UT_A_HARCHER: 54,
-        UT_A_SLINGER: 22,
-        UT_A_FIRETHROWER: 11,
-        UT_S_CATAPULT: 75,
-        UT_S_TREBUCHET: 85,
-        UT_S_MANGONEL: 70,
-        UT_S_BALLISTA: 85,
-        UT_S_FBALLISTA: 54,
     }
 )
 
@@ -1435,8 +1442,17 @@ def combat_rules_from_ruleset(
             u_melee_vs.setdefault(att, {}).update(row)
         field_prov["unit_melee_vs"] = provenance
     if rules.unit_range:
+        range_changed = any(u_range.get(k) != v for k, v in rules.unit_range.items())
         u_range.update(rules.unit_range)
-        field_prov["unit_nominal_range"] = provenance
+        src_range_prov = rules.field_provenance.get("unit_range")
+        if src_range_prov == "live_ram":
+            field_prov["unit_nominal_range"] = "live_ram"
+        elif range_changed:
+            field_prov["unit_nominal_range"] = (
+                src_range_prov
+                if (src_range_prov and provenance == "ruleset_overlay")
+                else provenance
+            )
 
     siege_init = base.siege_ammo_initial
     siege_refill = base.siege_ammo_refill

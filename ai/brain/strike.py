@@ -928,6 +928,19 @@ class Strikes:
             if plan.slaves and have >= plan.men:
                 self.spades = self._spades(s)[: plan.slaves]
             return
+        # Batch reinforcements behind an already-dispatched squad instead of trickling 1-2 assassins
+        # across the map whenever more recruits can still be raised (`s["means"]`) and no active
+        # squad is storming the enemy lord right now.
+        if plan.now is None and have < plan.men:
+            out_for_enemy = sum(len(sq.units) for sq in self.squads if sq.enemy == aim.enemy)
+            if follows or out_for_enemy > 0:
+                batch = min(plan.men, max(3, min(5, (plan.men + 2) // 3)))
+                active_storm = any(
+                    sq.enemy == aim.enemy and sq.storm is not None for sq in self.squads
+                ) or (aim.enemy in (s.get("stormed") or ()))
+                can_fill = bool(s.get("means")) and aims.wait(s, batch - have) < math.inf
+                if have < batch and not active_storm and can_fill:
+                    return
         # who is there beyond those it takes waits for the next aim - or comes along when there is none
         go = near
         if plan.now is None or plan.more:
@@ -1230,9 +1243,56 @@ class Strikes:
         until = begins + ticks + aims.again(self._means(s), fallen)
         return until + (1 - chance) * self._anew(s, enemy) if chance < 1 else until
 
+    @staticmethod
+    def _min_storm_odds(s):
+        """Risk-scaled minimum Lord-kill win probability floor for committing a storm.
+
+        `risk_quantile` in `s` is clamped to `[0.0, 1.0]` (0.2 cautious -> 0.50,
+        0.5 balanced -> 0.425, 0.8 aggressive -> 0.35), preventing 8%-18% suicide storms.
+        """
+        try:
+            risk_q = float(s.get("risk_quantile", 0.5))
+        except (TypeError, ValueError):
+            risk_q = 0.5
+        if not math.isfinite(risk_q):
+            risk_q = 0.5
+        risk_q = max(0.0, min(1.0, risk_q))
+        return 0.55 - 0.25 * risk_q
+
+    def _enemy_lord_critical(self, s, enemy):
+        """True when enemy lord is observed (or wounded) below 25% of full HP."""
+        full_hp = float(self.aims.full(s, enemy) or FIGHT["health"][LORD])
+        if full_hp <= 0:
+            return False
+        lords_hp = s.get("lords_health") or {}
+        if enemy in lords_hp and lords_hp[enemy] is not None:
+            return (float(lords_hp[enemy]) / full_hp) < 0.25
+        wounds = float(self.aims.wounds.get(enemy, 0.0))
+        if wounds > 0.0:
+            return (max(0.0, full_hp - wounds) / full_hp) < 0.25
+        return False
+
+    def _storm_odds_ok(self, s, enemy, chance, *, called=False):
+        """Enforce risk-scaled minimum storm win probability with narrow desperate overrides."""
+        if called:
+            return True
+        if chance >= self._min_storm_odds(s):
+            return True
+        if chance > 0.0 and self._enemy_lord_critical(s, enemy):
+            return True
+        if chance >= 0.30:
+            en_route = any(sq.enemy == enemy and not sq.inside for sq in self.squads)
+            external_coming = bool((s.get("comes") or {}).get(enemy))
+            can_raise = bool(s.get("means")) and aims.wait(s, 1) < math.inf
+            if not en_route and not external_coming and not can_raise:
+                return True
+        return False
+
     def _pays(self, s, enemy, reckoned, troop, begins=0.0, kept=None):
         """Whether he falls sooner when these go at him than when they are kept for a stronger storm. `kept`: when only so many of them can
         be: the men of another place have gone in already."""
+        if not self._storm_odds_ok(s, enemy, reckoned[1], called=(kept is not None)):
+            return False
         men = sum(left for _, left in (troop if kept is None else kept)) / FULL
         # To keep them is never worse than to begin anew without them. _anew alone does not know that: with these men there it asks for
         # a stronger storm, and where she has reckoned none, or only a far one, to lose them seemed sooner than to keep them. In a
@@ -1745,7 +1805,13 @@ class Strikes:
         # at the enemy castle (>= WAIT ticks) with strong Lord-kill probability (>= 70%) and a
         # profitable storm now, do not let marginal/distant future recruits stall the storm forever.
         eff_then = then
-        if (
+        imminent_reinf = any(t <= 300 and n >= 2 for t, n in comes)
+        if press and not squad.called and imminent_reinf and press.reckoned[1] < 0.85 and now > 0:
+            # Prefer gathering nearby assassins arriving within 300 ticks before committing a
+            # non-certain storm.
+            eff_then = max(eff_then, now * 1.15)
+            then = max(then, now * 1.15)
+        elif (
             press
             and now > 0
             and press.reckoned[1] >= 0.70

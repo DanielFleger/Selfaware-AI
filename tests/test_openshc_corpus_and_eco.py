@@ -144,6 +144,15 @@ def _pack_static_tables(
     ram[probe_mod.ADDR_NON_EURO_UNIT_COST] = struct.pack("<11i", *noneuro_vals)
     # 9b. Unpatched Vanilla UnitsState::nonEuroRecruit (0x0052EC10, 21 words = 84 bytes, +6 == 0x1E)
     ram[probe_mod.ADDR_NON_EURO_RECRUIT_CODE] = b"\x8b\x44\x24\x04\x83\xf8\x1e" + b"\x90" * 77
+    # 10. EntityTypeArrayForProjectileRange[38] (0x005B6358)
+    proj_ranges = [0] * probe_mod.WORDS_PROJECTILE_RANGES
+    for et_idx, uids in probe_mod.ENTITY_RANGE_INDEX_TO_UNIT_IDS.items():
+        proj_ranges[et_idx] = rules.unit_range.get(
+            uids[0], schema.VANILLA_NOMINAL_RANGES.get(uids[0], 0)
+        )
+    ram[probe_mod.ADDR_PROJECTILE_RANGES] = struct.pack(
+        f"<{probe_mod.WORDS_PROJECTILE_RANGES}i", *proj_ranges
+    )
     return ram
 
 
@@ -230,6 +239,25 @@ def _build_scaling_stub(thresholds: tuple[int, ...], multipliers: tuple[int, ...
     return bytes(buf)
 
 
+def _build_range_split_stub(
+    archer_range: int, arabbow_range: int, horse_archer_range: int
+) -> bytes:
+    """Synthetic x86 stub matching rebalancer-1.1.9/templates.lua `range_split_asm1`."""
+    buf = bytearray(b"\x50\x0f\xbf\x84\x37\xa2\x06\x00\x00")
+    for uid, rng in (
+        (schema.UT_E_ARCHER, archer_range),
+        (schema.UT_A_ARCHER, arabbow_range),
+        (schema.UT_A_HARCHER, horse_archer_range),
+    ):
+        buf.extend(b"\x83\xf8" + bytes([uid]))  # cmp eax, uid
+        buf.extend(b"\x75\x07")  # jne +7
+        buf.extend(b"\xb8" + struct.pack("<i", rng))  # mov eax, rng
+        buf.extend(b"\xeb\x10")  # jmp done
+    buf.extend(b"\x58\x8b\x04\x85" + struct.pack("<I", probe_mod.ADDR_PROJECTILE_RANGES))
+    buf.extend(b"\x90" * max(0, 96 - len(buf)))
+    return bytes(buf)
+
+
 def _build_ascension_ram(player_slot: int = 1) -> dict[int, bytes]:
     """Synthetic binary RAM fixture replicating UCP3 `rebalancer-1.1.9` Ascension hooks."""
     asc_costs = dict(VANILLA.building_costs)
@@ -284,6 +312,7 @@ def _build_ascension_ram(player_slot: int = 1) -> dict[int, bytes]:
     fear_cbt_tbl = 0x08003300
     fear_cov_stub = 0x08003400
     tanner_stub = 0x08003600
+    range_split_stub = 0x08003800
 
     # 1. Tax gold 2-hop E8 trampoline -> 66 8B 04 45 <tax_gold_tbl> -> 12 * uint16
     ram[sites["tax_gold"]] = _rel32(0xE8, sites["tax_gold"], tax_stub_addr) + b"\x90" * 27
@@ -372,6 +401,25 @@ def _build_ascension_ram(player_slot: int = 1) -> dict[int, bytes]:
     # 10. Double iron pickup patch (83 B8) & Siege half-ammo patch (10 instead of 20)
     ram[sites["iron_double_pickup"]] = b"\x83\xb8\x38\x01\x00\x00\x01\x0f\x9e\xc1\x90" + b"\x90" * 5
     ram[sites["siege_half_ammo"]] = bytes.fromhex("74 0E 66 C7 86 76 09 00 00 0A 00") + b"\x90" * 5
+    # 10b. Ascension unit projectile ranges (table writes + range_split trampoline for bows 22/70/74)
+    asc_proj = list(
+        struct.unpack(
+            f"<{probe_mod.WORDS_PROJECTILE_RANGES}i", ram[probe_mod.ADDR_PROJECTILE_RANGES]
+        )
+    )
+    asc_proj[2] = 57  # catapult_range
+    asc_proj[3] = 68  # treb_range
+    asc_proj[4] = 54  # mangonel_range
+    asc_proj[7] = 40  # xbow_range
+    asc_proj[20] = 68  # towerbal_range
+    asc_proj[33] = 18  # slinger_range
+    asc_proj[34] = 11  # firethrower_range
+    asc_proj[37] = 39  # fbal_range
+    ram[probe_mod.ADDR_PROJECTILE_RANGES] = struct.pack(
+        f"<{probe_mod.WORDS_PROJECTILE_RANGES}i", *asc_proj
+    )
+    ram[sites["range_split"]] = _rel32(0xE9, sites["range_split"], range_split_stub) + b"\x90" * 11
+    ram[range_split_stub] = _build_range_split_stub(40, 40, 40)
 
     # 11. Ascension resource delivery & skirmishBonus patches (stone=8/False, iron=2/False, cheese=4/True, leather=2/True)
     stone_buf = bytearray(ram[sites["res_stone"]])
@@ -458,6 +506,7 @@ def test_tick0_probe_matches_exact_openshc_table_lengths():
     assert by_addr[probe_mod.ADDR_UNIT_ARROW_DAMAGE] == 80
     assert by_addr[probe_mod.ADDR_UNIT_STONE_DAMAGE] == 80
     assert by_addr[probe_mod.ADDR_UNIT_XBOW_DAMAGE] == 80
+    assert by_addr[probe_mod.ADDR_PROJECTILE_RANGES] == 38
     for uid in probe_mod.COMBAT_MELEE_ATTACKER_IDS:
         assert by_addr[probe_mod.unit_melee_row_address(uid)] == 80
 
@@ -716,6 +765,9 @@ def test_hook_sites_verified_against_vanilla_shc_binary_and_prefixes():
         probe_mod.ADDR_UNIT_STONE_DAMAGE, 80 * 4
     )
     ram_from_exe[probe_mod.ADDR_UNIT_XBOW_DAMAGE] = read_va(probe_mod.ADDR_UNIT_XBOW_DAMAGE, 80 * 4)
+    ram_from_exe[probe_mod.ADDR_PROJECTILE_RANGES] = read_va(
+        probe_mod.ADDR_PROJECTILE_RANGES, probe_mod.WORDS_PROJECTILE_RANGES * 4
+    )
     for uid in probe_mod.COMBAT_MELEE_ATTACKER_IDS:
         row_va = probe_mod.unit_melee_row_address(uid)
         ram_from_exe[row_va] = read_va(row_va, 80 * 4)
@@ -734,7 +786,11 @@ def test_hook_sites_verified_against_vanilla_shc_binary_and_prefixes():
     assert decoded.capabilities.start_resources is True
     assert decoded.capabilities.no_rush_table is True
     assert decoded.capabilities.resource_delivery is True
+    assert decoded.capabilities.unit_ranges is True
     assert decoded.capabilities.failed_hooks == ()
+    assert decoded.field_provenance.get("unit_range") == "live_ram"
+    assert decoded.unit_range[schema.UT_S_CATAPULT] == 75
+    assert decoded.unit_range[schema.UT_E_ARCHER] == 54
     assert decoded.building_cost(schema.BT_BLACKSMITH) == (20, 0, 0, 0, 200)
     assert decoded.building_cost(schema.BT_BREWERY) == (10, 0, 0, 0, 0)
     assert decoded.building_cost(schema.BT_CESSPIT) == (0, 0, 0, 0, 40)
@@ -745,7 +801,7 @@ def test_hook_sites_verified_against_vanilla_shc_binary_and_prefixes():
     assert decoded.balance_fingerprint == VANILLA.balance_fingerprint
     assert balance_fingerprint(decoded) == balance_fingerprint(VANILLA)
     assert decoded.is_modded is False
-    assert replace(decoded, name=VANILLA.name) == VANILLA
+    assert replace(decoded, name=VANILLA.name, field_provenance=VANILLA.field_provenance) == VANILLA
     assert len(works.chains_for(decoded)) == 8
     assert len(works.works_for(decoded)) == len(works.WORKS)
     assert economy.export_wares(decoded) == economy.SOLD_WHOLE
@@ -2735,17 +2791,31 @@ def test_council_campaign_assault_and_horse_archer_harass_with_home_garrison():
     assert not c.campaign_out
 
     # Mode 2: Horse Archer harassment when melee is below assault threshold but >=6 free Horse Archers exist
+    # (a) Out-of-range horse archers MUST issue `move` into weapon range (OpenSHC acquireShootTarget.cpp:104-110
+    #     idles human shooters on out-of-range `attack`!)
     c2 = army.Council()
     s_harass = dict(
         s,
         army={"melee": melee_ids[:4], "ranged": xbow_ids + ha_ids, "raiders": []},
         hostile={910: (190, 310)},
-        hostile_kinds={910: 40},  # exposed catapult 32 tiles from keep 3
+        hostile_kinds={910: 40},  # exposed trebuchet/catapult 32 tiles from keep 3
     )
     orders_h = c2.decide(s_harass)
     harass_orders = [o for o in orders_h if o["because"]["reason"] == "campaign_harass"]
     assert harass_orders
-    assert harass_orders[0]["verb"] == "attack" and harass_orders[0]["target"] == 910
+    assert harass_orders[0]["verb"] == "move"
+    h_wp = harass_orders[0]["to"]
+    assert ((h_wp[0] - 190) ** 2 + (h_wp[1] - 310) ** 2) ** 0.5 <= 51.0
+
+    # (b) Once horse archers advance inside weapon range of 910, they issue `attack` targeting 910!
+    close_pos = dict(positions)
+    for nr in ha_ids:
+        close_pos[nr] = (170, 290)
+    s_harass_close = dict(s_harass, positions=close_pos, tick=12200)
+    orders_h_close = c2.decide(s_harass_close)
+    harass_close_orders = [o for o in orders_h_close if o["because"]["reason"] == "campaign_harass"]
+    assert harass_close_orders
+    assert harass_close_orders[0]["verb"] == "attack" and harass_close_orders[0]["target"] == 910
 
 
 def test_shopping_fear_building_no_266x_dancing_bear_loop():

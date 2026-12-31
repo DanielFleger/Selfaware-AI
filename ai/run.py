@@ -1127,6 +1127,8 @@ class Player:
         # her buildings by type, from the list of this view (None without it); whether her opening is still under way
         self.orders, self.corners, self.opening = [], None, False
         self.settled = False  # whether it has stood once: a hovel may be due again at any look
+        self._seen_huts = False
+        self._last_mind_gold_floor = army.GOLD_RESERVE
         # corner tile of each building of hers at her last look -> (its type, whether it burned); what raids have cost her since the
         # match began: [(tick, the building's type, whether it burned)]
         self.stood, self.raided = {}, []
@@ -4219,6 +4221,10 @@ class Player:
         and in 5 of 20 on place 3 (the tenth checker's V3). So she builds with what lies there, looks into the store
         again, and tears it down in the same view once that wood is used."""
         built = self.build(view, picture)
+        if not self.stopped and not self.opening:
+            collapsed, info = self._is_woodcutter_collapsed(picture)
+            if collapsed and info["needs_wood_buy"]:
+                self._recover_woodcutter_collapse(view, picture, allow_sell=False, allow_buy=True)
         for _round in range(ROUNDS):
             if self.move is None or self.move["torn"] is not None:
                 break
@@ -6845,12 +6851,21 @@ class Player:
             if food_producers == 0:
                 for fw in works.FOOD:
                     kept_wares[fw] = max(kept_wares.get(fw, 0), int(goods.get(fw, 0)))
-        if not short and picture.get("enemies"):
-            # Keep boulder-reload stone reserve (10 stone per active Catapult/Trebuchet)
-            live_siege = picture.get("siege_engines") or ()
-            if live_siege:
-                reload_stone = len(live_siege) * siege.facts.SIEGE_RELOAD_STONE
+        tracker = getattr(self, "siege_tracker", None)
+        tracked_engines = tracker.engine_types if tracker is not None else {}
+        if not short and (picture.get("enemies") or tracked_engines):
+            # Keep boulder-reload stone reserve (10 stone per active Catapult/Trebuchet),
+            # including engines tracked across low-stone / blind observations.
+            live_siege = [
+                e
+                for e in (picture.get("siege_engines") or ())
+                if int(e.get("type", 0)) in siege.facts.SIEGE_RELOADABLE
+            ]
+            active_reloadable = max(len(live_siege), len(tracked_engines))
+            if active_reloadable > 0 or self._siege_reload_stone_deficit(picture) > 0:
+                reload_stone = max(1, active_reloadable) * siege.facts.SIEGE_RELOAD_STONE
                 kept_wares[works.STONE] = max(kept_wares.get(works.STONE, 0), ring + reload_stone)
+        if not short and picture.get("enemies"):
             # Reserve stone for BT_BARRACKS once past 0k food bootstrap (gold>=150 or a workshop stands)
             # so she never dumps stone right before placing Barracks, without starving 0k Ascension starts.
             standing_shops = sum(
@@ -6921,6 +6936,11 @@ class Player:
                 "Takt %d: Auf sie kommt ein Heer zu, und ihr Gold reicht nicht für die Abwehr (es fehlen %d "
                 "Kämpfer). Sie verkauft, was im Lager liegt." % (tick, short[0]["missing"])
             )
+        if not short:
+            if self._recover_woodcutter_collapse(view, picture, allow_sell=True, allow_buy=False):
+                return
+            if self.stopped:
+                return
         for ware, stock, kept in economy.surplus(
             picture, self.cost, built_with, kept_wares, rules=self._eco_rules()
         ):
@@ -7105,6 +7125,7 @@ class Player:
                     have=have,
                     standing_combat=standing_combat,
                     n_enemies=n_enemies,
+                    open_jobs=s["open_jobs"],
                 )
             else:
                 # Fail-closed when a declarative Mind pack is bound but Mind has not evaluated yet:
@@ -7237,7 +7258,12 @@ class Player:
         live_cost = self._unit_gold_price(kind)
         unit_cost = army.PRICE[kind] if live_cost is None else live_cost
         if quick:
-            price, keeps = unit_cost, army.GOLD_RESERVE
+            mind_floor = (
+                getattr(self, "_last_mind_gold_floor", army.GOLD_RESERVE)
+                if (self.mind_pack is not None and need.get("purpose") == "recruiting")
+                else army.GOLD_RESERVE
+            )
+            price, keeps = unit_cost, max(army.GOLD_RESERVE, int(mind_floor))
             told = order, what_for
             levy_obj = hands.Levy(kind, number, price, *leaves, keeps, raised, told)
             if hasattr(quick, "epoch"):
@@ -7333,6 +7359,302 @@ class Player:
             total += float(cnt) * float(price)
         return total
 
+    def _woodcutter_hut_specs(self, picture):
+        """Return `(standing_huts, pending_huts, hut_wood, hut_gold)` from live rules & picture."""
+        buildings = picture.get("buildings") or {}
+        types_map = getattr(self, "types", None) or {}
+        hut_type = types_map.get(growth.HUT, siege.facts.HUT_TYPE)
+        standing_huts = int(buildings.get(hut_type, 0))
+        if standing_huts > 0:
+            self._seen_huts = True
+        pending_huts = (
+            len(self.ordered_at(growth.HUT))
+            if (hasattr(self, "ordered_at") and getattr(self, "orders", None) is not None)
+            else 0
+        )
+        rules_obj = getattr(self, "rules", None) or corpus.VANILLA
+        default_w, _, _, _, default_g = rules_obj.building_cost(siege.facts.HUT_TYPE)
+        cost_map = getattr(self, "cost", None) or {}
+        price_map = getattr(self, "price", None) or {}
+        hut_wood = int(cost_map.get(growth.HUT, default_w))
+        hut_gold = int((price_map.get(growth.HUT) or {}).get("gold", default_g))
+        return standing_huts, pending_huts, max(1, hut_wood), max(0, hut_gold)
+
+    def _is_woodcutter_collapsed(self, picture):
+        """Detect post-opening zero-woodcutter collapse and compute live recovery wood/gold cost."""
+        standing_huts, pending_huts, hut_wood, hut_gold = self._woodcutter_hut_specs(picture)
+        wood = int(picture.get("wood", 0))
+        gold = int(picture.get("gold", 0))
+        tick = int(picture.get("tick", 0) or 0)
+        wood_price = (self.buying or {}).get(works.WOOD) or 0
+        wood_short = max(0, hut_wood - wood)
+        wood_lots = math.ceil(wood_short / economy.LOT) if wood_short > 0 else 0
+        recovery_gold = int(wood_lots * economy.LOT * wood_price + hut_gold)
+        past_bootstrap = bool(
+            getattr(self, "settled", False)
+            or not getattr(self, "opening", True)
+            or getattr(self, "_seen_huts", False)
+            or tick >= economy.MONTH_TICKS
+        )
+        collapsed = past_bootstrap and standing_huts == 0 and pending_huts == 0
+        info = {
+            "standing_huts": standing_huts,
+            "pending_huts": pending_huts,
+            "hut_wood": hut_wood,
+            "hut_gold": hut_gold,
+            "wood": wood,
+            "wood_price": wood_price,
+            "wood_short": wood_short,
+            "wood_lots": wood_lots,
+            "recovery_gold": recovery_gold,
+            "needs_liquidation": bool(
+                collapsed and wood_short > 0 and wood_price > 0 and gold < recovery_gold
+            ),
+            "needs_wood_buy": bool(
+                collapsed and wood_short > 0 and wood_price > 0 and gold >= recovery_gold
+            ),
+        }
+        return collapsed, info
+
+    def _eco_seed_reserve(
+        self,
+        picture,
+        mind_bundle,
+        *,
+        standing_combat=0,
+        open_jobs=0,
+        idle_peasants=0,
+    ):
+        """Gold reserved for payback economy buildings & woodcutter collapse recovery.
+
+        Only engages when live economy/market context exists (`self.buying[WOOD]` + economy
+        structures/costs) so synthetic bare military unit tests never regress, and returns 0
+        during emergency home defense.
+        """
+        if mind_bundle is not None:
+            mil_action = getattr(getattr(mind_bundle, "military_intent", None), "action", "")
+            if mil_action in ("defend_home", "emergency_home_defense"):
+                return 0
+        buying = self.buying or {}
+        wood_price = buying.get(works.WOOD) or 0
+        buildings = picture.get("buildings") or {}
+        has_market = bool(buildings.get(economy.MARKET_TYPE))
+        has_eco_context = bool(
+            wood_price > 0 and (has_market or buildings.get(siege.facts.GRANARY_TYPE) or self.cost)
+        )
+        if not has_eco_context:
+            return 0
+
+        standing_huts, pending_huts, hut_wood, hut_gold = self._woodcutter_hut_specs(picture)
+        huts = standing_huts + pending_huts
+        wood = int(picture.get("wood", 0))
+        active_strategy = (
+            str(getattr(mind_bundle, "active_strategy", "") or "")
+            if mind_bundle is not None
+            else ""
+        )
+
+        # Tier A: woodcutter survival & zero-hut collapse protection
+        tier_a = 0
+        if huts == 0:
+            # Reserve enough seed capital for 2 huts (wood buy + gold cost) so recovery never
+            # stalls or gets drained by discretionary non-emergency troops.
+            wood_def_2 = max(hut_wood, 2 * hut_wood - wood)
+            lots_2 = math.ceil(wood_def_2 / economy.LOT)
+            tier_a = int(round(lots_2 * economy.LOT * wood_price + 2 * hut_gold))
+            tier_a = max(
+                tier_a,
+                int(round(math.ceil(hut_wood / economy.LOT) * economy.LOT * wood_price + hut_gold)),
+            )
+        elif huts < 3 and wood < hut_wood:
+            deficit = hut_wood - wood
+            lots = math.ceil(deficit / economy.LOT)
+            tier_a = int(round(lots * economy.LOT * wood_price + hut_gold))
+
+        # Tier B: idle peasant surplus with < 2 open jobs -> reserve seed capital for 1-2 payback
+        # economy buildings (woodcutters / farms / workshops), scaled cleanly by active_strategy.
+        tier_b = 0
+        if idle_peasants >= 4 and open_jobs < 2 and standing_combat >= 6:
+            farm_code = growth.APPLE_FARM if growth.APPLE_FARM in self.cost else growth.HUT
+            farm_wood = int(self.cost.get(farm_code, 5))
+            farm_gold = int((self.price.get(farm_code) or {}).get("gold", 0))
+            shop_code = works.FLETCHER if works.FLETCHER in self.cost else farm_code
+            shop_wood = int(self.cost.get(shop_code, 20))
+            shop_gold = int((self.price.get(shop_code) or {}).get("gold", 100))
+            n_shops = 2 if (idle_peasants >= 10 and open_jobs == 0) else 1
+            wood_deficit = max(0, (farm_wood + n_shops * shop_wood) - wood)
+            wood_buy_cost = math.ceil(wood_deficit / economy.LOT) * economy.LOT * wood_price
+            raw_eco_cost = float(wood_buy_cost + farm_gold + n_shops * shop_gold)
+            if active_strategy == "eco.growth_first":
+                strat_mult, strat_cap = 1.35, 450
+            elif active_strategy == "mil.raid_race":
+                strat_mult, strat_cap = (0.65, 240) if huts >= 3 else (0.95, 320)
+            elif active_strategy == "mil.turtle_then_strike":
+                strat_mult, strat_cap = 1.00, 360
+            else:
+                strat_mult, strat_cap = 1.00, 360
+            surplus_scale = 1.0 if idle_peasants >= 10 else 0.75
+            tier_b = min(strat_cap, int(round(raw_eco_cost * strat_mult * surplus_scale)))
+
+        return max(tier_a, tier_b)
+
+    def _recover_woodcutter_collapse(self, view, picture, *, allow_sell=True, allow_buy=True):
+        """Recover from zero-woodcutter collapse by liquidating safe surplus goods and buying
+        wood to rebuild a woodcutter hut (even when normal `gold_to_spare` is negative)."""
+        if self.stopped or self.hands is None:
+            return False
+        collapsed, info = self._is_woodcutter_collapsed(picture)
+        if not collapsed or info["wood_short"] <= 0 or info["wood_price"] <= 0:
+            return False
+        buildings = picture.get("buildings") or {}
+        if not buildings.get(economy.MARKET_TYPE):
+            return False
+        tick = int(view.get("tick", picture.get("tick", 0)))
+        month = tick // economy.MONTH_TICKS
+        acted = False
+
+        # Step 1: Liquidate non-essential stockpile surplus in safe priority order ONLY until we
+        # can afford buying the wood lot(s) + hut gold cost.
+        if allow_sell and info["needs_liquidation"]:
+            goods = dict(picture.get("goods") or {})
+            ring = math.ceil(self.ring_work.keep[mason.STONE]) if self.ring_work else 0
+            live_siege = [
+                e
+                for e in (picture.get("siege_engines") or ())
+                if int(e.get("type", 0)) in siege.facts.SIEGE_RELOADABLE
+            ]
+            tracker_obj = getattr(self, "siege_tracker", None)
+            tracked_cnt = len(tracker_obj.engine_types) if tracker_obj is not None else 0
+            active_siege = max(len(live_siege), tracked_cnt)
+            keep_stone = max(
+                int((getattr(self, "keep", None) or {}).get(works.STONE, 0)),
+                ring + active_siege * siege.facts.SIEGE_RELOAD_STONE,
+            )
+            liquidation_order = (
+                works.PITCH,
+                works.IRON,
+                works.ALE,
+                works.HOPS,
+                works.FLOUR,
+                works.WHEAT,
+                works.STONE,
+                works.BOWS,
+                works.SPEARS,
+                works.MACES,
+                works.PIKES,
+                works.CROSSBOWS,
+                works.SWORDS,
+                works.LEATHER,
+                works.IRON_ARMOR,
+            )
+            gold_now = float(picture.get("gold", 0))
+            target_gold = float(info["recovery_gold"])
+            est_raised = 0.0
+            for ware in liquidation_order:
+                if gold_now + est_raised >= target_gold:
+                    break
+                stock = int(corpus.schema.goods_get(goods, ware, 0))
+                if stock <= 0 or self.sold.get(ware) == stock:
+                    continue
+                pieces = economy.lot(stock)
+                if pieces <= 0:
+                    continue
+                if ware == works.STONE and (stock - pieces) < keep_stone:
+                    continue
+                because = {
+                    "stock": stock,
+                    "kept": keep_stone if ware == works.STONE else 0,
+                    "gold": int(gold_now),
+                }
+                order = {
+                    "verb": "sell",
+                    "ware": ware,
+                    "number": pieces,
+                    "because": because,
+                    "purpose": "wood",
+                }
+                try:
+                    taken = self.hands.sell(ware)
+                except hands.NotStamped:
+                    self.note("order", tick, answer="not_stamped", **order)
+                    self.halt(tick, "Ein Verkauf am Markt")
+                    return acted
+                self.note("order", tick, answer="queued" if taken else "refused", **order)
+                if not taken:
+                    continue
+                acted = True
+                self.sold[ware] = stock
+                self.sales[ware] = self.sales.get(ware, 0) + pieces
+                sell_unit = (self.prices or {}).get(ware) or self.rules.sell_unit_price(ware) or 1
+                est_raised += pieces * float(sell_unit)
+                if self.once_for("wood_collapse_sell", (ware, month)):
+                    w_name = WARES.get(ware, (str(ware), str(ware)))[1]
+                    self.say(
+                        "Takt %d: Notverkauf von %d %s am Markt (keine Holzfällerhütte, %d Gold) "
+                        "für den Wiederaufbau der Holzwirtschaft."
+                        % (tick, pieces, w_name, int(gold_now))
+                    )
+
+        # Step 2: Buy the minimum wood lot(s) needed to rebuild a woodcutter hut as soon as gold
+        # covers it (even when regular `gold_to_spare` is blocked by reserve/chest floors).
+        if (
+            allow_buy
+            and info["needs_wood_buy"]
+            and works.WOOD not in self.awaited
+            and self.shut.get(works.WOOD) != month
+        ):
+            wood_price = info["wood_price"]
+            gold_avail = max(0, int(picture.get("gold", 0)) - info["hut_gold"])
+            lots = min(info["wood_lots"], int(gold_avail // (wood_price * economy.LOT)))
+            room = (
+                layout.room(self.slots, works.WOOD, WOOD_IN_A_PART)
+                if self.slots is not None
+                else None
+            )
+            if room is not None:
+                lots = min(lots, room // economy.LOT)
+            if lots > 0:
+                stock_before = int(picture.get("wood", 0))
+                because = {
+                    "short": info["wood_short"],
+                    "gold": int(picture.get("gold", 0)),
+                    "stock": stock_before,
+                }
+                order = {
+                    "verb": "buy",
+                    "ware": works.WOOD,
+                    "because": because,
+                    "purpose": "wood",
+                }
+                try:
+                    bought = self.hands.buy(works.WOOD, lots)
+                except hands.NotStamped:
+                    self.note("order", tick, answer="not_stamped", number=0, **order)
+                    self.halt(tick, "Ein Kauf am Markt")
+                    return acted
+                pieces = bought * economy.LOT
+                self.note(
+                    "order",
+                    tick,
+                    answer="queued" if bought else "refused",
+                    number=pieces,
+                    **order,
+                )
+                if not bought:
+                    self.shut[works.WOOD] = month
+                else:
+                    acted = True
+                    self.awaited[works.WOOD] = (stock_before, tick, pieces)
+                    self.bought_at = (stock_before + self.held_back, self.given(tick), pieces)
+                    self.bought[works.WOOD] = self.bought.get(works.WOOD, 0) + pieces
+                    self.pays(tick, pieces * wood_price, deducted=True)
+                    self._deduct_materials(picture, gold=pieces * wood_price)
+                    self.say(
+                        "Takt %d: Notkauf von %d Holz am Markt (%g Gold das Stück) für eine neue "
+                        "Holzfällerhütte." % (tick, pieces, wood_price)
+                    )
+        return acted
+
     def _allocate_mind_force_plan(
         self,
         *,
@@ -7349,6 +7671,7 @@ class Player:
         have,
         standing_combat,
         n_enemies,
+        open_jobs=0,
     ):
         """Single fail-closed Mind ForcePlan allocator (replaces legacy `mind_role_override` & 55/45 clones).
 
@@ -7363,8 +7686,10 @@ class Player:
         """
         mil = mind_bundle.military_intent
         mil_action = mil.action
+        active_strategy = str(getattr(mind_bundle, "active_strategy", "") or "")
         wanted_purpose = wanted[-1].get("purpose") if wanted is not None else None
         is_emergency = mil_action in ("defend_home", "emergency_home_defense")
+        self._last_mind_gold_floor = army.GOLD_RESERVE
 
         # 1. Immediate defensive/survival needs always retain priority (except during Mind emergency)
         if wanted is not None and wanted_purpose in ("keep_guard", "defence", "lord_guard", "moat"):
@@ -7449,6 +7774,10 @@ class Player:
         standing_defense_value = self._standing_defense_value(have, live_prices, live_fight)
         net_deficit = max(0.0, raw_threat_chest - standing_defense_value)
         cov = float(getattr(mil_spec, "defence_chest_coverage", 1.0)) if mil_spec else 1.0
+        if active_strategy == "mil.turtle_then_strike":
+            cov *= 1.15
+        elif active_strategy == "mil.raid_race":
+            cov *= 0.90
         if is_emergency:
             chest_floor = army.GOLD_RESERVE
         elif standing_combat >= 6:
@@ -7460,6 +7789,20 @@ class Player:
             )
         if n_enemies >= 2 and standing_combat < min(120, 30 * n_enemies):
             chest_floor = min(chest_floor, 1000)
+
+        eco_reserve = (
+            0
+            if is_emergency
+            else self._eco_seed_reserve(
+                picture,
+                mind_bundle,
+                standing_combat=standing_combat,
+                open_jobs=open_jobs,
+                idle_peasants=free,
+            )
+        )
+        total_floor = chest_floor + eco_reserve
+        self._last_mind_gold_floor = army.GOLD_RESERVE if is_emergency else total_floor
 
         # Separate "may launch" from "may recruit": NEVER deadlock recruitment when not in an
         # uncovered `build_defence_chest` posture, or when standing defenders already cover threats.
@@ -7563,11 +7906,27 @@ class Player:
         unit_price = live_prices.get(pref_kind)
         if unit_price is None:
             return _refuse(target_role, "missing_price")
-        avail_gold = max(0, gold - chest_floor)
+        # Never spend the last recovery gold on discretionary non-emergency troops during
+        # zero-woodcutter collapse when economy context is live!
+        if not is_emergency and eco_reserve > 0:
+            collapsed_now, col_info = self._is_woodcutter_collapsed(picture)
+            if (
+                collapsed_now
+                and col_info["wood_short"] > 0
+                and gold < (total_floor + max(unit_price, col_info["recovery_gold"]))
+            ):
+                return _refuse(target_role, "eco_collapse_recovery")
+        avail_after_chest = max(0, gold - chest_floor)
+        if unit_price > 0 and avail_after_chest < unit_price:
+            return _refuse(target_role, "defence_chest_reserve")
+        avail_gold = max(0, gold - total_floor)
         affordable_cnt = peasant_pool if unit_price <= 0 else avail_gold // unit_price
         count = min(peasant_pool, affordable_cnt, army.WAVE, headroom)
         if count < 1:
-            return _refuse(target_role, "defence_chest_reserve")
+            return _refuse(
+                target_role,
+                "eco_seed_reserve" if eco_reserve > 0 else "defence_chest_reserve",
+            )
 
         team_int = getattr(mind_bundle, "team_intent", None)
         jt = team_int.params.get("joint_target") if team_int is not None else None
@@ -7761,15 +8120,39 @@ class Player:
         mind_extras = {}
         if mind_dec is not None:
             mil = mind_dec.military_intent
+            active_strategy = str(getattr(mind_dec, "active_strategy", "") or "")
             emergency = mil.action in ("defend_home", "emergency_home_defense")
             mind_extras["mind_emergency_defense"] = emergency
+            mind_extras["active_strategy"] = active_strategy
             if emergency:
                 mind_extras["campaign_assault_enabled"] = False
                 mind_extras["campaign_harass_enabled"] = False
             elif self.mind_pack is not None:
                 commit_attack = bool(mil.params.get("commit_attack", False))
-                risk_q = float(getattr(self.mind_pack.military, "risk_quantile", 0.5))
-                mass_thr = max(10, int(round(12 + 12 * (1.0 - max(0.0, min(1.0, risk_q))))))
+                # AIPackV2.military.risk_quantile is downside conservatism (0.25 aggressive ..
+                # 0.90 cautious). Convert to strike.py risk appetite (0.0 cautious .. 1.0
+                # aggressive) and nudge by active_strategy.
+                pack_risk_q = max(
+                    0.0, min(1.0, float(getattr(self.mind_pack.military, "risk_quantile", 0.5)))
+                )
+                strat_risk_nudge = (
+                    0.08
+                    if active_strategy == "mil.raid_race"
+                    else (-0.08 if active_strategy == "mil.turtle_then_strike" else 0.0)
+                )
+                mind_extras["risk_quantile"] = max(
+                    0.0, min(1.0, (1.0 - pack_risk_q) + strat_risk_nudge)
+                )
+                strat_mass_delta = (
+                    -2
+                    if active_strategy == "mil.raid_race"
+                    else (
+                        2
+                        if active_strategy == "eco.growth_first"
+                        else (4 if active_strategy == "mil.turtle_then_strike" else 0)
+                    )
+                )
+                mass_thr = max(10, int(round(12 + 12 * pack_risk_q)) + strat_mass_delta)
                 if (
                     mil.action == "launch_strike"
                     or mil.action.startswith(("focused_strike:", "multi_front_strike:"))
@@ -7778,6 +8161,8 @@ class Player:
                     mind_extras["campaign_min_army"] = mass_thr
                 elif _is_mind_hold(mil.action):
                     mind_extras["campaign_min_army"] = max(mass_thr + 6, 20)
+                if active_strategy == "mil.raid_race":
+                    mind_extras["campaign_harass_enabled"] = True
             team_int = getattr(mind_dec, "team_intent", None)
             if team_int is not None:
                 jt = team_int.params.get("joint_target")
@@ -7829,9 +8214,10 @@ class Player:
                 self.announce(tick, order, picture, back_on_guard)
         normal_orders = self._dispatch_weave_orders(tick, picture, orders)
         self.hand_on(tick, normal_orders, picture["positions"])
-        if (
+        siege_tr = getattr(self, "siege_tracker", None)
+        if not picture.get("blind") and (
             picture.get("siege_engines")
-            and picture.get("stone", 0) >= siege.facts.SIEGE_RELOAD_STONE
+            or (siege_tr is not None and (siege_tr.ammo or siege_tr.pending_reloads))
         ):
             try:
                 self.reload_siege_engines(tick, picture)
@@ -8397,13 +8783,75 @@ class Player:
             )
         return taken, gate
 
+    def _sync_siege_tracker(self, own_engines, *, tick=None):
+        """Sync `self.siege_tracker` with optional `tick` kwarg (compatible across Wave 7B)."""
+        if tick is not None and _accepts_kwarg(self.siege_tracker.sync, "tick"):
+            try:
+                self.siege_tracker.sync(own_engines, tick=tick)
+                return
+            except TypeError:
+                pass
+        self.siege_tracker.sync(own_engines)
+
+    def _reserve_siege_reload(self, unit_id, *, tick=None):
+        """Reserve an in-flight siege reload with optional `tick` kwarg."""
+        if tick is not None and _accepts_kwarg(self.siege_tracker.reserve_reload, "tick"):
+            try:
+                return self.siege_tracker.reserve_reload(unit_id, tick=tick)
+            except TypeError:
+                pass
+        return self.siege_tracker.reserve_reload(unit_id)
+
+    def _siege_reload_stone_deficit(self, picture):
+        """Return stone needed (up to `SIEGE_RELOAD_STONE - stone`) when an active non-pending
+        reloadable siege engine is at or below reload threshold and stone < 10."""
+        stone = int(picture.get("stone", 0))
+        if stone >= siege.facts.SIEGE_RELOAD_STONE:
+            return 0
+        tracker = getattr(self, "siege_tracker", None)
+        if tracker is not None:
+            helper = getattr(tracker, "needs_stone_procurement", None)
+            if callable(helper):
+                try:
+                    res = helper(stone)
+                    if isinstance(res, bool):
+                        return max(0, siege.facts.SIEGE_RELOAD_STONE - stone) if res else 0
+                    if isinstance(res, (int, float)):
+                        return max(0, int(res))
+                except TypeError:
+                    pass
+        threshold = int(getattr(tracker, "reload_threshold", 4)) if tracker is not None else 4
+        pending_map = tracker.pending_reloads if tracker is not None else {}
+        needing = False
+        if tracker is not None and tracker.ammo:
+            for uid, ammo in tracker.ammo.items():
+                if uid in tracker.engine_types and uid not in pending_map and ammo <= threshold:
+                    needing = True
+                    break
+        else:
+            for eng in picture.get("siege_engines") or ():
+                if (
+                    int(eng.get("type", 0)) in siege.facts.SIEGE_RELOADABLE
+                    and int(eng.get("nr", -1)) not in pending_map
+                    and int(eng.get("stone_ammo", 0)) <= threshold
+                ):
+                    needing = True
+                    break
+        return max(0, siege.facts.SIEGE_RELOAD_STONE - stone) if needing else 0
+
     def reload_siege_engines(self, tick, picture, engines=None, prefer_tribe_mode=False):
-        """Track ammo and issue `GCT_UNKNOWN_86` boulder reloads via `siege` + `hands.reload_siege`."""
-        if self.stopped or self.hands is None:
+        """Track ammo unconditionally on non-blind views and issue `GCT_UNKNOWN_86` boulder
+        reloads via `siege` + `hands.reload_siege` when stone stock allows."""
+        if self.stopped:
             return []
         own_engines = list(engines if engines is not None else (picture.get("siege_engines") or ()))
-        self.siege_tracker.sync(own_engines)
+        if engines is not None or not picture.get("blind"):
+            self._sync_siege_tracker(own_engines, tick=tick)
+        if self.hands is None:
+            return []
         stone = int(picture.get("stone", 0))
+        if stone < siege.facts.SIEGE_RELOAD_STONE:
+            return []
         if prefer_tribe_mode:
             effective_stone = max(0, stone - self.siege_tracker.pending_stone_reserved)
             orders = siege.plan_siege_reloads(
@@ -8423,7 +8871,7 @@ class Player:
                 return queued
             if ok:
                 if not order.by_tribe:
-                    self.siege_tracker.reserve_reload(order.target_id)
+                    self._reserve_siege_reload(order.target_id, tick=tick)
                 queued.append(order)
                 self.note(
                     "order",
@@ -10695,6 +11143,9 @@ class Player:
         month = tick // economy.MONTH_TICKS
         goods, spare = picture["goods"], self.gold_to_spare(picture)
         self.arrived(tick, goods)
+        self._recover_woodcutter_collapse(view, picture, allow_sell=False, allow_buy=True)
+        if self.stopped:
+            return
         wanted = []  # (ware, purpose, lots, her inns)
         lots, kind = self.food_lots(picture), economy.cheapest_food(self.buying)
         # only for a granary the eye's picture shows. One that has come to stand within this view (look_again) reads as
@@ -10741,6 +11192,22 @@ class Player:
             and not army.battle.outmatched_at_home(picture, (), army.FIGHT)
         ):
             wanted.append((works.LEATHER, "recruiting", 1, 0))
+        siege_stone_short = self._siege_reload_stone_deficit(picture)
+        if (
+            siege_stone_short > 0
+            and self.buying.get(works.STONE)
+            and (picture["gold"] - army.GOLD_RESERVE) >= self.buying[works.STONE] * economy.LOT
+        ):
+            stone_lots = math.ceil(siege_stone_short / economy.LOT)
+            room_stone = (
+                layout.room(self.slots, works.STONE, STONE_IN_A_PART)
+                if self.slots is not None
+                else None
+            )
+            if room_stone is not None:
+                stone_lots = min(stone_lots, room_stone // economy.LOT)
+            if stone_lots > 0:
+                wanted.append((works.STONE, "siege", stone_lots, 0))
         for ware, purpose, lots, standing in wanted:
             price = self.buying.get(ware)
             stock = corpus.schema.goods_get(goods, ware, 0)
@@ -10795,6 +11262,12 @@ class Player:
             if ware == works.LEATHER:
                 self.say(
                     "Takt %d: kauft %d Lederrüstung am Markt (%g Gold das Stück) für ihre Armbrustschützen."
+                    % (tick, pieces, price)
+                )
+                continue
+            if ware == works.STONE:
+                self.say(
+                    "Takt %d: kauft %d Stein am Markt (%g Gold das Stück) zum Nachladen ihrer Belagerungsmaschinen."
                     % (tick, pieces, price)
                 )
                 continue
@@ -11109,6 +11582,23 @@ class Player:
             comfort = self.comforts(picture, s, work is None)
         if pile and self.pile_due():
             return STOCKPILE, None, False
+        # Zero-woodcutter collapse recovery: once opening is done, immediately prioritize
+        # rebuilding a woodcutter hut before comforts, wells, or secondary workplaces when
+        # she actually lost her huts (`_seen_huts`) or is past month 1 with low wood.
+        if (
+            not opening
+            and s["have"].get(growth.HUT, 0) == 0
+            and growth.HUT not in self.passed_over()
+            and growth.HUT in self.cost
+            and (
+                getattr(self, "_seen_huts", False)
+                or (tick >= economy.MONTH_TICKS and s["wood"] < max(20, 4 * self.cost[growth.HUT]))
+            )
+            and s["peasants"] > s.get("open_jobs", 0)
+            and s["wood"] >= self.cost[growth.HUT]
+            and (self.price.get(growth.HUT) or {}).get("gold", 0) <= picture.get("gold", 0)
+        ):
+            return growth.HUT, None, False
         if comfort is not None:
             if economy.next_build(picture, s, self.cost, self.no_place, comfort) == comfort:
                 return comfort, None, False

@@ -27,6 +27,7 @@ import inspect
 import re
 import threading
 import typing
+import weakref
 
 # A computer place becomes hers by TWO writes: its human entry to 1 and its AI type to 0. The computer player the lobby
 # put there (currentAI) stays named. What each field does, measured in vanilla on 24.12.2026:
@@ -143,10 +144,28 @@ SNAP_FIELDS = (
 )
 SNAP_EXTRA_FIELDS = ("strikes_at", "who")
 SNAP_EXTENDED_FIELDS = SNAP_FIELDS + SNAP_EXTRA_FIELDS
-# Minimum unit count in Press before automatically switching from per-unit PEEK to batched SNAP
-# (live v6 1v3 profiling: 100 units sent 400-500 PEEKs -> 3.21s stall; SNAP cuts to 1 command/seat).
-SNAP_THRESHOLD = 12
+# Minimum unit count to use batched SNAP once the bridge is verified SNAP-capable (or use_snap=True),
+# and auto-probe threshold for unverified bridges before latching SNAP support.
+SNAP_THRESHOLD = 1
+SNAP_PROBE_THRESHOLD = 5
+MAX_WAYPOINT_RETRIES = 6
 SNAP_LINE = re.compile(r"\bSNAP(?:\s+(.*))?$")
+_LINE_SNAP_SUPPORTED = weakref.WeakKeyDictionary()
+
+
+def _shared_line(send):
+    """Return the underlying `wire.Line` instance when `send` is its bound `ask`/`ride` method."""
+    owner = getattr(send, "__self__", None)
+    if (
+        owner is not None
+        and type(owner).__name__ == "Line"
+        and callable(getattr(owner, "ask", None))
+        and callable(getattr(owner, "ride", None))
+    ):
+        return owner
+    return None
+
+
 START_GOLD_LINE = re.compile(
     r"STARTGOLD mode=(\d+) balance=(\d+): human (\d+)->(\d+), computer (\d+)->(\d+)"
 )
@@ -230,9 +249,11 @@ HANGS = (126, 127, 128, 129)
 # So many ticks the longest step of a man of hers takes: after them everybody who has been told to stop stands. source: measured
 # 26.12.2026 - an assassin 16, an Arab swordsman 31 to 32 for a tile
 LONGEST_STEP = 32
-# So many questions at most she asks whether they stand: while the match is held nobody ends his step. source: own choice SAI
-# 27.12.2026 - three times as many as a stop took at the slowest speed she plays at, one question a picture of the game
-QUESTIONS = 150
+# Hard dispatch-anchored tick ceiling for Hands.halt(): never wait past this many ticks from dispatch even if SENT_AT == AT_A_UNIT
+# never clears (Wave 7A: eliminates 150-poll / 245-tick halt stalls observed in 6h live audit).
+HALT_MAX_TICKS = LONGEST_STEP + 8
+# So many questions at most she asks whether they stand: bounded to HALT_MAX_TICKS even while the match is paused.
+QUESTIONS = HALT_MAX_TICKS
 MATCH_VIEW = 14  # source: ai/run.py MATCH_VIEW - the screen of a running match
 EVERY = 8  # source: measured 27.12.2026 (belege/2026-12-27_klicken) - ticks after which a man who is held up hears his order again
 # So near to his aim a man who runs to it hears the order to strike it. From that order on he walks, 16 ticks for a tile instead of
@@ -651,11 +672,39 @@ def count(view, slot, building_type):
 class Hands:
     """Commands for one place. `send` takes a list of bridge commands and returns the bridge's lines."""
 
-    def __init__(self, send, slot):
+    def __init__(self, send, slot, *, use_snap=None):
         self.send = send
         self.slot = slot
+        self.use_snap = use_snap
+        self._snap_supported = None
         self.tick = None  # the tick at which the game took her last order, as far as the bridge named one (stamped)
         self.stopped = None  # (the men she stopped before their last orders, how many ticks that took), None when nobody
+
+    def _note_snap_supported(self, supported):
+        self._snap_supported = supported
+        if supported is not None:
+            line = _shared_line(self.send)
+            if line is not None:
+                _LINE_SNAP_SUPPORTED[line] = supported
+
+    def _should_use_snap(self, unit_count):
+        if unit_count <= 0 or self.use_snap is False or self._snap_supported is False:
+            return False
+        if self.use_snap is True:
+            return unit_count >= SNAP_THRESHOLD
+        known = self._snap_supported
+        line = _shared_line(self.send)
+        if known is None and line is not None:
+            known = _LINE_SNAP_SUPPORTED.get(line)
+        if known is True:
+            return unit_count >= SNAP_THRESHOLD
+        if known is False:
+            return False
+        # Auto-probe unverified live `wire.Line` transports at >= SNAP_PROBE_THRESHOLD without
+        # surprising standalone legacy mock bridges that only recognize `hands.COMMANDS`.
+        if line is not None:
+            return unit_count >= SNAP_PROBE_THRESHOLD
+        return False
 
     def ask(self, command, word):
         """Send one command and return the answer; NoAnswer when no line of the answer holds `word`."""
@@ -1058,6 +1107,7 @@ class Hands:
         if not unit_ids:
             return {}
         lines = self.ask({"player": self.slot, "snap": unit_ids}, "SNAP")
+        self._note_snap_supported(True)
         return parse_unit_snap(lines, extended=extended)
 
     def buy(self, ware, lots=1):
@@ -1164,6 +1214,45 @@ class Hands:
         found = {nr: {field: short(read, at[nr, field]) for field in fields} for nr in units}
         return int.from_bytes(read[GAME_TICK], "little"), found
 
+    def _look_via_snap(self, units, *, with_tick=False):
+        """Read `(SENT_AT, WALKS, STATE, WHO, DYING)` for `units` via one `SNAP` (plus `GAME_TICK`
+        PEEK when `with_tick=True`). Returns `(tick, found)` on success, `None` when an unverified
+        bridge does not answer `SNAP` (triggering transparent PEEK fallback), or raises `NoAnswer`."""
+        unit_ids = [int(nr) for nr in units]
+        cmds = ([{"peek": GAME_TICK, "worte": 1}] if with_tick else []) + [
+            {"player": self.slot, "snap": unit_ids}
+        ]
+        lines = self.send(cmds)
+        if any(UNSTAMPED in line for line in lines):
+            raise NotStamped(" ".join(lines))
+        tick = 0
+        if with_tick:
+            read = read_back(lines)
+            if GAME_TICK not in read:
+                raise NoAnswer("PEEK")
+            tick = int.from_bytes(read[GAME_TICK], "little")
+        snap_lines = [line for line in lines if SNAP_LINE.search(line)]
+        if not snap_lines:
+            if self._snap_supported is None:
+                return None
+            raise NoAnswer("SNAP")
+        self._note_snap_supported(True)
+        parsed = parse_unit_snap(snap_lines, extended=True)
+        found = {}
+        for nr in unit_ids:
+            row = parsed.get(nr)
+            if row is not None and row["owner"] == self.slot:
+                found[nr] = {
+                    SENT_AT: row["sent_at"],
+                    WALKS: row["walks"],
+                    STATE: row["state"],
+                    WHO: row.get("who", 1),
+                    DYING: row["dying"],
+                }
+            else:
+                found[nr] = {SENT_AT: 0, WALKS: 0, STATE: 0, WHO: 0, DYING: 0}
+        return tick, found
+
     def in_the_middle(self, orders):
         """Whom of these an order finds in the middle of something, so that he has to stop first (order): who is to walk and has a unit of
         an enemy as his target, and who is to storm and walks. Not whoever hangs on a wall, for he hears nothing, nor a recruit who
@@ -1172,7 +1261,17 @@ class Hands:
         self.at_blows = set()
         if not asked:
             return []
-        _, found = self.look(sorted(asked), (SENT_AT, WALKS, STATE))
+        ordered = sorted(asked)
+        found = None
+        tried_snap = self._should_use_snap(len(ordered))
+        if tried_snap:
+            snapped = self._look_via_snap(ordered, with_tick=False)
+            if snapped is not None:
+                _, found = snapped
+        if found is None:
+            _, found = self.look(ordered, (SENT_AT, WALKS, STATE))
+            if tried_snap and self._snap_supported is None:
+                self._note_snap_supported(False)
         self.at_blows = {nr for nr, his in found.items() if his[STATE] == FIGHTS}
         return [
             nr
@@ -1204,16 +1303,31 @@ class Hands:
     def halt(self, units):
         """These stop, and she waits until each of them stands: the game ends the step he is in first. That takes about as many ticks as
         he needs for a tile. The order is the bridge's "angriff" with "halt" (the game's UIT_STOP, 0x00527C80): they are a group
-        of their own from then on, without a target. How many ticks that took."""
-        order = {"player": self.slot, "angriff": {"einheiten": list(units), "halt": True}}
+        of their own from then on, without a target. How many ticks that took.
+        The deadline is anchored at dispatch (`begun`) and bounded by `HALT_MAX_TICKS` / `QUESTIONS`
+        even if a unit stays stuck with `SENT_AT == AT_A_UNIT`."""
+        unit_list = list(units)
+        order = {"player": self.slot, "angriff": {"einheiten": unit_list, "halt": True}}
         if not QUEUED.search(self.stamped(self.send([order]))):
             raise NoAnswer("ANGRIFF")
         begun = stopped = (
             None  # the tick of the first look, and the one at which all of them had heard it
         )
+        tick = 0
         for _ in range(QUESTIONS):
-            tick, found = self.look(units, (SENT_AT, WALKS, STATE, WHO, DYING))
+            looked = None
+            tried_snap = self._should_use_snap(len(unit_list))
+            if tried_snap:
+                looked = self._look_via_snap(unit_list, with_tick=True)
+            if looked is None:
+                tick, found = self.look(unit_list, (SENT_AT, WALKS, STATE, WHO, DYING))
+                if tried_snap and self._snap_supported is None:
+                    self._note_snap_supported(False)
+            else:
+                tick, found = looked
             begun = tick if begun is None else begun
+            if tick < begun or tick - begun >= HALT_MAX_TICKS:
+                break
             there = [his for his in found.values() if his[WHO] and not his[DYING]]
             if any(his[SENT_AT] == AT_A_UNIT for his in there):
                 continue
@@ -1222,7 +1336,7 @@ class Hands:
             walks = any(his[WALKS] and his[STATE] not in (FIGHTS, *HANGS) for his in there)
             if not walks or tick < stopped or tick - stopped >= LONGEST_STEP:
                 break
-        self.stopped = list(units), max(0, tick - begun)
+        self.stopped = unit_list, max(0, tick - begun) if begun is not None else 0
 
     def order(self, orders):
         """Her orders for units, all in one list: [(units, what, aim)] - what is "walk" or "run" to a tile, attack a "unit", "storm" - go at
@@ -1440,6 +1554,19 @@ class _SnapRead:
         self.by_place = by_place
 
 
+class _SnapCache:
+    """Per-(epoch, tick) owner-filtered SNAP cache reused across same-tick Press passes."""
+
+    __slots__ = ("epoch", "tick", "by_place", "requested", "has_strikes")
+
+    def __init__(self, epoch, tick, by_place, requested, has_strikes):
+        self.epoch = epoch
+        self.tick = tick
+        self.by_place = by_place
+        self.requested = requested
+        self.has_strikes = has_strikes
+
+
 class Press:
     """Her quick hand: it keeps her men going while her brain thinks, and raises whoever comes to her fire meanwhile (raise_men).
 
@@ -1479,6 +1606,10 @@ class Press:
         # place -> {number: the tiles on which he turns on his way out of fire}; her brain puts a new table there at every look
         self.weaves = {}
         self.turned = {}  # number -> (these tiles, how many of them he has been sent to)
+        self._waypoint_retries = {}  # number -> (target_tile, anchor_here, attempts)
+        self.stuck_weaves = {}  # place -> set of unit IDs dropped after MAX_WAYPOINT_RETRIES
+        self._snap_cache = None  # _SnapCache for current (epoch, tick)
+        self._prefetch_snap = None  # (epoch, tick, {place: set(unit_ids)}) from work()
         self.anew = (
             set()
         )  # whom her brain has sent somewhere since then: he goes on at the turn nearest to him
@@ -1566,6 +1697,10 @@ class Press:
         self.stays.clear()
         self.weaves.clear()
         self.turned.clear()
+        self._waypoint_retries.clear()
+        self.stuck_weaves.clear()
+        self._snap_cache = None
+        self._prefetch_snap = None
         self.anew.clear()
         self.astray.clear()
         self.kinds.clear()
@@ -1666,7 +1801,18 @@ class Press:
                     return False
                 if tick is not None and (self._view_tick is None or tick > self._view_tick):
                     self._view_tick = tick
-                self.weaves[place] = {nr: tuple(map(tuple, tiles)) for nr, tiles in turns.items()}
+                prev_weaves = self.weaves.get(place, {})
+                new_weaves = {nr: tuple(map(tuple, tiles)) for nr, tiles in turns.items()}
+                stuck = self.stuck_weaves.get(place)
+                for nr in prev_weaves:
+                    if nr not in new_weaves:
+                        self._waypoint_retries.pop(nr, None)
+                for nr, tiles in new_weaves.items():
+                    if prev_weaves.get(nr) != tiles:
+                        self._waypoint_retries.pop(nr, None)
+                        if stuck is not None:
+                            stuck.discard(nr)
+                self.weaves[place] = new_weaves
                 self._wake_locked()
                 return True
 
@@ -1682,6 +1828,11 @@ class Press:
                 turns = self.weaves.get(place, {})
                 self.weaves[place] = {nr: tiles for nr, tiles in turns.items() if nr not in units}
                 self.anew.update(nr for nr in units if nr in turns)
+                stuck = self.stuck_weaves.get(place)
+                for nr in units:
+                    self._waypoint_retries.pop(nr, None)
+                    if stuck is not None:
+                        stuck.discard(nr)
                 goals = self.out.get(place, {})
                 self.out[place] = {nr: goal for nr, goal in goals.items() if nr not in units}
                 self._wake_locked()
@@ -1743,14 +1894,92 @@ class Press:
             men, since, read, epoch = told
             self._held_up(tick, men, since, read, epoch=epoch)
 
+    def _note_snap_supported(self, supported):
+        self._snap_supported = supported
+        if supported is not None:
+            line = _shared_line(self.send)
+            if line is not None:
+                _LINE_SNAP_SUPPORTED[line] = supported
+
     def _should_use_snap(self, unit_count, *, need_strikes=False):
         if unit_count <= 0 or self.use_snap is False or self._snap_supported is False:
             return False
         if need_strikes and self._snap_has_strikes is False:
             return False
         if self.use_snap is True:
-            return True
-        return unit_count >= SNAP_THRESHOLD
+            return unit_count >= SNAP_THRESHOLD
+        known = self._snap_supported
+        if known is None:
+            line = _shared_line(self.send)
+            if line is not None:
+                known = _LINE_SNAP_SUPPORTED.get(line)
+        if known is True:
+            return unit_count >= SNAP_THRESHOLD
+        if known is False:
+            return False
+        return unit_count >= SNAP_PROBE_THRESHOLD
+
+    def _merge_prefetch(self, grouped, epoch, tick):
+        """Merge same-(epoch, tick) per-seat prefetch unit IDs into `grouped` (never mixing seats)."""
+        pf = self._prefetch_snap
+        if tick is None or pf is None or pf[0] != epoch or pf[1] != tick:
+            return grouped
+        merged = {place: set(ids) for place, ids in grouped}
+        for place, extra_ids in pf[2].items():
+            if extra_ids:
+                merged.setdefault(place, set()).update(extra_ids)
+        return [(place, sorted(ids)) for place, ids in sorted(merged.items())]
+
+    def _cache_missing(self, grouped, epoch, tick, *, need_strikes=False):
+        """Return `(cached_read_or_None, missing_grouped)` against the per-(epoch, tick) SNAP cache."""
+        if tick is None:
+            return None, grouped
+        cache = self._snap_cache
+        if (
+            cache is None
+            or cache.epoch != epoch
+            or cache.tick != tick
+            or (need_strikes and not cache.has_strikes)
+        ):
+            return None, grouped
+        missing = []
+        for place, ids in grouped:
+            seen = cache.requested.get(place)
+            if not seen:
+                missing.append((place, ids))
+            else:
+                miss = [nr for nr in ids if nr not in seen]
+                if miss:
+                    missing.append((place, miss))
+        if not missing:
+            return _SnapRead({p: dict(rows) for p, rows in cache.by_place.items()}), []
+        return None, missing
+
+    def _store_snap_cache(self, epoch, tick, grouped, snap_by_place, *, has_strikes):
+        """Merge newly fetched per-seat SNAP rows into `_snap_cache` if `epoch` is still current."""
+        with self._state:
+            if self.epoch != epoch:
+                return None
+            if tick is None:
+                return _SnapRead(snap_by_place)
+            cache = self._snap_cache
+            if (
+                cache is None
+                or cache.epoch != epoch
+                or cache.tick != tick
+                or (has_strikes and not cache.has_strikes)
+            ):
+                by_place = {place: dict(rows) for place, rows in snap_by_place.items()}
+                requested = {place: set(ids) for place, ids in grouped}
+                cache = _SnapCache(epoch, tick, by_place, requested, has_strikes)
+                self._snap_cache = cache
+            else:
+                for place, ids in grouped:
+                    cache.requested.setdefault(place, set()).update(ids)
+                    cache.by_place.setdefault(place, {}).update(snap_by_place.get(place, {}))
+                if not has_strikes:
+                    cache.has_strikes = False
+            return _SnapRead({p: dict(rows) for p, rows in cache.by_place.items()})
 
     @staticmethod
     def _group_by_place(men):
@@ -1791,36 +2020,48 @@ class Press:
                 place: parse_unit_snap([line], extended=True)
                 for (place, _ids), line in zip(grouped, snap_lines, strict=True)
             }
-            if need_strikes:
-                own_rows = [
-                    row
-                    for place, rows in snap_by_place.items()
-                    for row in rows.values()
-                    if row["owner"] == place
-                ]
-                if own_rows and any("strikes_at" not in row for row in own_rows):
-                    self._snap_supported = True
+            own_rows = [
+                row
+                for place, rows in snap_by_place.items()
+                for row in rows.values()
+                if row["owner"] == place
+            ]
+            has_strikes = False
+            if own_rows:
+                if any("strikes_at" not in row for row in own_rows):
+                    self._note_snap_supported(True)
                     self._snap_has_strikes = False
-                    return "fallback_peek", None
-                if own_rows:
+                    if need_strikes:
+                        return "fallback_peek", snap_by_place, False
+                else:
                     self._snap_has_strikes = True
-            self._snap_supported = True
-            return "ok", snap_by_place
+                    has_strikes = True
+            elif self._snap_has_strikes is True:
+                has_strikes = True
+            self._note_snap_supported(True)
+            return "ok", snap_by_place, has_strikes
         if len(snap_lines) == 0 and self._snap_supported is None:
-            return "fallback_peek", None
+            return "fallback_peek", None, False
         raise NoAnswer("SNAP")
 
-    def _read_unit_tiles(self, men, epoch):
+    def _read_unit_tiles(self, men, epoch, tick=None):
         """Fetch `(WHO, OWNER, KIND, DYING, STATE, WALKS, x, y, gx, gy)` for `men` via batched
-        per-seat `SNAP` (when active) or legacy `PEEK`. Returns `_SnapRead`, `PEEK` dict, or None if cancelled."""
-        if self._should_use_snap(len(men)):
-            grouped = self._group_by_place(men)
-            raw_lines = self._send_guarded(self._snap_commands(grouped), epoch)
+        per-seat `SNAP` (reusing same-`(epoch, tick)` `_snap_cache` when available) or legacy `PEEK`.
+        Returns `_SnapRead`, `PEEK` dict, or None if cancelled."""
+        grouped = self._merge_prefetch(self._group_by_place(men), epoch, tick)
+        total_units = sum(len(ids) for _, ids in grouped)
+        if self._should_use_snap(total_units):
+            cached, missing = self._cache_missing(grouped, epoch, tick, need_strikes=False)
+            if cached is not None:
+                return cached
+            raw_lines = self._send_guarded(self._snap_commands(missing), epoch)
             if raw_lines is None:
                 return None
-            status, snap_by_place = self._parse_snap_response(raw_lines, grouped)
+            status, snap_by_place, has_strikes = self._parse_snap_response(raw_lines, missing)
             if status == "ok":
-                return _SnapRead(snap_by_place)
+                return self._store_snap_cache(
+                    epoch, tick, missing, snap_by_place, has_strikes=has_strikes
+                )
             peek_go = self._tile_peek_cmds(men)
             peek_lines = self._send_guarded(peek_go, epoch)
             if peek_lines is None:
@@ -1829,7 +2070,7 @@ class Press:
             if any(one["peek"] not in read for one in peek_go):
                 raise NoAnswer("PEEK")
             if self._snap_supported is None:
-                self._snap_supported = False
+                self._note_snap_supported(False)
             return read
         go = self._tile_peek_cmds(men)
         raw_lines = self._send_guarded(go, epoch)
@@ -1853,6 +2094,7 @@ class Press:
                 self.held.clear()
                 self.heard.clear()
                 self.at_work.clear()
+                self._snap_cache = None
             men = {
                 nr: (place, goal) for place, goals in self.out.items() for nr, goal in goals.items()
             }
@@ -1869,13 +2111,25 @@ class Press:
                 if goal.own_lord:
                     order[OWN_LORD] = True
                 go.append({"player": place, "angriff": order})
-        use_snap = self._should_use_snap(len(men), need_strikes=True)
-        grouped = self._group_by_place(men) if use_snap else ()
+        if not men and not go:
+            return None
+        base_grouped = self._group_by_place(men)
+        snap_grouped = self._merge_prefetch(base_grouped, epoch, tick) if men else ()
+        snap_count = sum(len(ids) for _, ids in snap_grouped)
+        use_snap = self._should_use_snap(snap_count, need_strikes=True)
+        cached_snap = None
+        missing_snap = ()
         if use_snap:
-            go += self._snap_commands(grouped)
+            cached_snap, missing_snap = self._cache_missing(
+                snap_grouped, epoch, tick, need_strikes=True
+            )
+            if missing_snap:
+                go += self._snap_commands(missing_snap)
         else:
             go += self._again_peek_cmds(men)
         if not go:
+            if cached_snap is not None:
+                return men, since, cached_snap, epoch
             return None
         lines = self._send_guarded(go, epoch)
         if lines is None:
@@ -1891,9 +2145,21 @@ class Press:
                     self.heard[nr], count[nr] = tick, count.get(nr, 0) + 1
         if not use_snap:
             return men, since, read_back(lines), epoch
-        status, snap_by_place = self._parse_snap_response(lines, grouped, need_strikes=True)
+        if cached_snap is not None:
+            return men, since, cached_snap, epoch
+        status, snap_by_place, has_strikes = self._parse_snap_response(
+            lines, missing_snap, need_strikes=True
+        )
         if status == "ok":
-            return men, since, _SnapRead(snap_by_place), epoch
+            merged_read = self._store_snap_cache(
+                epoch, tick, missing_snap, snap_by_place, has_strikes=has_strikes
+            )
+            if merged_read is None:
+                return None
+            return men, since, merged_read, epoch
+        if snap_by_place is not None:
+            # 13-field SNAP still valid for keep_together/lead_out at this tick (no strikes_at).
+            self._store_snap_cache(epoch, tick, missing_snap, snap_by_place, has_strikes=False)
         # Fallback to PEEK without re-sending already-queued `angriff` orders
         peek_go = self._again_peek_cmds(men)
         peek_lines = self._send_guarded(peek_go, epoch)
@@ -1904,7 +2170,7 @@ class Press:
                 return None
         read = read_back(peek_lines)
         if self._snap_supported is None and all(one["peek"] in read for one in peek_go):
-            self._snap_supported = False
+            self._note_snap_supported(False)
         return men, since, read, epoch
 
     def _held_up(self, tick, men, since, read, epoch=None):
@@ -1983,7 +2249,7 @@ class Press:
         self.kinds = {nr: kind for nr, kind in self.kinds.items() if nr in men}
         if not men:
             return
-        read = self._read_unit_tiles(men, epoch)
+        read = self._read_unit_tiles(men, epoch, tick)
         if read is None:
             return
         is_snap = isinstance(read, _SnapRead)
@@ -2163,11 +2429,19 @@ class Press:
         he stands: so no more orders go out than there are turns.
         Whoever is at blows on his way out is taken out of it, as often as somebody holds him up (Hands.broken_off): called back from
         right before a lord on 29.12.2026, 14 men came to blows only then, heard nothing more, and stood there until most of them had
-        fallen (belege/2026-12-29_partie-zickzack, am_lord_zurueckgerufen.txt)."""
+        fallen (belege/2026-12-29_partie-zickzack, am_lord_zurueckgerufen.txt).
+        A stationary unit whose waypoint is reissued `MAX_WAYPOINT_RETRIES` times without moving
+        (`distance(here, last_here) <= 1`) is dropped from `self.weaves[place]` and recorded in
+        `self.stuck_weaves[place]` so Press stops spamming duplicate move commands."""
+        rewound = self.wove is not None and tick < self.wove
         self.wove, fights = tick, set()
         with self.sending:
             with self._state:
                 epoch = self.epoch
+                if rewound:
+                    self._waypoint_retries.clear()
+                    self.stuck_weaves.clear()
+                    self._snap_cache = None
                 anew, self.anew = self.anew, set()
                 men = {
                     nr: (place, tiles)
@@ -2180,13 +2454,17 @@ class Press:
             for nr, one in self.turned.items()
             if nr in men and men[nr][1] == one[0] and nr not in anew
         }
+        self._waypoint_retries = {
+            nr: rec for nr, rec in self._waypoint_retries.items() if nr in men and nr not in anew
+        }
         if not men:
             return
-        read = self._read_unit_tiles(men, epoch)
+        read = self._read_unit_tiles(men, epoch, tick)
         if read is None:
             return
         is_snap = isinstance(read, _SnapRead)
         next_ones = {}
+        stuck_now = []  # [(place, nr, tiles)]
         for nr, (place, tiles) in men.items():
             if is_snap:
                 row = read.by_place.get(place, {}).get(nr)
@@ -2208,6 +2486,10 @@ class Press:
             held = state == FIGHTS
             if not hers or dying or not (held or state in FREE):
                 continue
+            prev_retry = self._waypoint_retries.get(nr)
+            if prev_retry is not None and distance(here, prev_retry[1]) > 1:
+                self._waypoint_retries.pop(nr, None)
+                prev_retry = None
             told = self.turned.get(nr, (tiles, None))[1]
             if held:
                 fights.add(nr)
@@ -2222,12 +2504,33 @@ class Press:
                     continue  # he is on his way to it
                 told -= 1
             if told < len(tiles):
+                target = tiles[told]
+                if (
+                    prev_retry is not None
+                    and prev_retry[0] == target
+                    and distance(here, prev_retry[1]) <= 1
+                ):
+                    if prev_retry[2] >= MAX_WAYPOINT_RETRIES:
+                        stuck_now.append((place, nr, tiles))
+                        continue
+                    self._waypoint_retries[nr] = (target, prev_retry[1], prev_retry[2] + 1)
+                else:
+                    self._waypoint_retries[nr] = (target, here, 1)
                 self.turned[nr] = tiles, told + 1
-                next_ones.setdefault((place, tiles[told]), []).append(nr)
+                next_ones.setdefault((place, target), []).append(nr)
         with self.sending:  # nobody whom her brain is just giving another order
             with self._state:
                 if self.epoch != epoch:
                     return
+                if stuck_now:
+                    for place, nr, tiles in stuck_now:
+                        place_weaves = self.weaves.get(place)
+                        if place_weaves is not None and place_weaves.get(nr) == tiles:
+                            place_weaves.pop(nr, None)
+                            self.stuck_weaves.setdefault(place, set()).add(nr)
+                            self.turned.pop(nr, None)
+                            self._waypoint_retries.pop(nr, None)
+                    self._wake_locked()
                 go = []
                 for (place, tile), units in next_ones.items():
                     still = [nr for nr in units if nr in self.weaves.get(place, {})]
@@ -2297,18 +2600,43 @@ class Press:
                 if not self._sync_view(view):
                     continue
                 try:
-                    tick = self.due(view)
-                    if tick is not None:
-                        self.turn(tick)
-                    tick = self.counts(view)
-                    if tick is not None:
-                        self.raise_men(tick, view)
-                    tick = self.parts(view)
-                    if tick is not None:
-                        self.keep_together(tick)
-                    tick = self.bends(view)
-                    if tick is not None:
-                        self.lead_out(tick)
+                    due_tick = self.due(view)
+                    counts_tick = self.counts(view)
+                    parts_tick = self.parts(view)
+                    bends_tick = self.bends(view)
+                    due_passes = sum(t is not None for t in (due_tick, parts_tick, bends_tick))
+                    if due_passes >= 2:
+                        view_tick = view["tick"]
+                        with self._state:
+                            ep = self.epoch
+                            by_place = {}
+                            if due_tick is not None:
+                                for place, goals in self.out.items():
+                                    if goals:
+                                        by_place.setdefault(place, set()).update(goals)
+                            if parts_tick is not None:
+                                for place, stays in self.stays.items():
+                                    if stays:
+                                        by_place.setdefault(place, set()).update(stays)
+                            if bends_tick is not None:
+                                for place, weaves in self.weaves.items():
+                                    for nr, tiles in weaves.items():
+                                        if tiles:
+                                            by_place.setdefault(place, set()).add(nr)
+                            self._prefetch_snap = (ep, view_tick, by_place) if by_place else None
+                    else:
+                        self._prefetch_snap = None
+                    try:
+                        if due_tick is not None:
+                            self.turn(due_tick)
+                        if counts_tick is not None:
+                            self.raise_men(counts_tick, view)
+                        if parts_tick is not None:
+                            self.keep_together(parts_tick)
+                        if bends_tick is not None:
+                            self.lead_out(bends_tick)
+                    finally:
+                        self._prefetch_snap = None
                 except NotStamped as error:
                     with self._state:
                         self.unstamped = str(error)
@@ -2319,6 +2647,10 @@ class Press:
                             self.trouble = "%s: %s" % (type(error).__name__, error)
                             self.out, self.held, self.levies = {}, {}, {}
                             self.stays, self.weaves = {}, {}
+                            self._waypoint_retries.clear()
+                            self.stuck_weaves.clear()
+                            self._snap_cache = None
+                            self._prefetch_snap = None
                             self.somebody.clear()
         finally:
             self.works = False

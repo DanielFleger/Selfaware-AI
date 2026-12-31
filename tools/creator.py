@@ -1,0 +1,589 @@
+#!/usr/bin/env python3
+"""Standalone Strategy Authoring CLI (`strategy-author.v1` -> `ai-pack.v2`).
+
+Provides four offline subcommands for creating, validating, compiling, and
+testing declarative Stronghold Crusader AI personalities:
+  - `scaffold`: generate a starter `strategy-author.v1` JSON from an archetype
+  - `compile`: compile `strategy-author.v1` -> schema-validated `ai-pack.v2`
+  - `validate`: strictly validate either `strategy-author.v1` or `ai-pack.v2`
+  - `simulate-switches`: run an offline MindEngine posture sweep reporting
+    active aces/strategies across neutral, rush, boom, turtle, siege, and
+    home-crisis scenarios
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from ai import facts  # noqa: E402
+from ai.mind.author import (  # noqa: E402
+    AUTHOR_AXES,
+    AUTHOR_SCHEMA_VERSION,
+    AuthorSpec,
+    AuthorValidationError,
+    _slugify_pack_id,
+    compile_author_spec,
+    default_axes_for_template,
+)
+from ai.mind.decision import (  # noqa: E402
+    DecisionContext,
+    EngineBridgeConfig,
+    MindEngine,
+)
+from ai.mind.profile import (  # noqa: E402
+    AIPackV2,
+    PackValidationError,
+    check_pack_fairness_conflicts,
+    validate_pack,
+)
+from ai.observe.seat_view import build_seat_view  # noqa: E402
+
+ARCHETYPE_PRESETS: Mapping[str, Mapping[str, Any]] = {
+    "rush": {
+        "template": "assassin_raider",
+        "fallback": "deny_replacements",
+        "axis_overrides": {"tempo": 88.0, "commitment": 82.0, "fronts": 85.0},
+    },
+    "boom": {
+        "template": "eco_boomer",
+        "fallback": "stabilize_economy",
+        "axis_overrides": {"tempo": 25.0, "investment": 88.0, "supply": 82.0},
+    },
+    "siege": {
+        "template": "siege_fortress",
+        "fallback": "fortify_keep",
+        "axis_overrides": {"breach": 92.0, "fortification": 80.0, "commitment": 35.0},
+    },
+    "turtle": {
+        "template": "siege_fortress",
+        "fallback": "fortify_keep",
+        "axis_overrides": {
+            "tempo": 15.0,
+            "recovery": 88.0,
+            "fortification": 95.0,
+            "commitment": 20.0,
+        },
+    },
+    "team": {
+        "template": "quartermaster",
+        "fallback": "support_ally",
+        "axis_overrides": {"support": 92.0, "recovery": 78.0, "investment": 62.0},
+    },
+}
+
+
+def build_scaffold_spec(name: str, archetype: str = "rush") -> dict[str, Any]:
+    """Create a validated `strategy-author.v1` JSON dict for the requested archetype."""
+    if archetype not in ARCHETYPE_PRESETS:
+        raise ValueError(
+            f"Unknown archetype {archetype!r}; choose from {sorted(ARCHETYPE_PRESETS)}"
+        )
+    preset = ARCHETYPE_PRESETS[archetype]
+    template = str(preset["template"])
+    axes = default_axes_for_template(template)
+    for k, v in preset.get("axis_overrides", {}).items():
+        if k in AUTHOR_AXES:
+            axes[k] = float(v)
+    raw: dict[str, Any] = {
+        "schema": AUTHOR_SCHEMA_VERSION,
+        "id": _slugify_pack_id(name, template),
+        "name": name.strip(),
+        "template": template,
+        "axes": {k: round(float(axes[k]), 2) for k in AUTHOR_AXES},
+        "fallback": str(preset["fallback"]),
+    }
+    # Fail-closed verification that the generated scaffold is 100% schema-valid.
+    AuthorSpec.from_dict(raw)
+    return raw
+
+
+def _load_json_file(path: Path) -> Any:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ValueError(f"Could not read {path}: {exc}") from exc
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Invalid JSON in {path}: {exc}") from exc
+
+
+def validate_json_data(raw: Any) -> tuple[str, AIPackV2, list[str]]:
+    """Validate either `strategy-author.v1` or `ai-pack.v2` data.
+
+    Returns `(format_label, validated_pack_v2, errors)`.
+    """
+    if not isinstance(raw, Mapping):
+        return "unknown", None, ["Root JSON value must be an object"]  # type: ignore[return-value]
+    if raw.get("schema") == AUTHOR_SCHEMA_VERSION:
+        try:
+            spec = AuthorSpec.from_dict(raw)
+            compiled = compile_author_spec(spec)
+            pack = validate_pack(compiled.pack_v2.to_dict())
+            conflicts = list(check_pack_fairness_conflicts(pack))
+            return AUTHOR_SCHEMA_VERSION, pack, conflicts
+        except (AuthorValidationError, PackValidationError) as exc:
+            return AUTHOR_SCHEMA_VERSION, None, list(exc.errors)  # type: ignore[return-value]
+    if raw.get("schema_version") == 2:
+        try:
+            pack = validate_pack(raw)
+            conflicts = list(check_pack_fairness_conflicts(pack))
+            return "ai-pack.v2", pack, conflicts
+        except PackValidationError as exc:
+            return "ai-pack.v2", None, list(exc.errors)  # type: ignore[return-value]
+    return (
+        "unknown",
+        None,  # type: ignore[return-value]
+        [
+            "Unrecognized schema: expected either "
+            f"'schema': {AUTHOR_SCHEMA_VERSION!r} or 'schema_version': 2"
+        ],
+    )
+
+
+def _make_switch_sv(
+    *,
+    tick: int,
+    gold: int,
+    wood: int,
+    food: int,
+    own_units: Sequence[Mapping[str, Any]],
+    enemy_units: Sequence[Mapping[str, Any]],
+    enemy_buildings: Mapping[int, int] | None = None,
+    own_lord_hp: int = 150000,
+    fairness: str = "fair_human_strict",
+) -> Any:
+    goods = [0] * 24
+    goods[facts.EYE_GOODS_INDEX["GOLD"]] = gold
+    goods[facts.EYE_GOODS_INDEX["WOOD"]] = wood
+    goods[facts.EYE_GOODS_INDEX["STONE"]] = 60
+    goods[facts.EYE_GOODS_INDEX["FRUIT"]] = food
+    bmap: dict[str, int] = {
+        "1:8": 1,
+        "1:19": 1,
+        "1:26": 1,
+        "2:8": 1,
+    }
+    for bt, cnt in (enemy_buildings or {}).items():
+        bmap[f"2:{bt}"] = int(cnt)
+    raw_units: list[dict[str, Any]] = [
+        {"nr": 1, "owner": 1, "type": facts.LORD, "x": 100, "y": 100, "health": own_lord_hp},
+        {"nr": 2, "owner": 2, "type": facts.LORD, "x": 280, "y": 280, "health": 150000},
+    ]
+    raw_units.extend(dict(u) for u in own_units)
+    raw_units.extend(dict(u) for u in enemy_units)
+    raw_view = {
+        "tick": tick,
+        "players": [
+            {
+                "slot": 1,
+                "team": 1,
+                "seat_kind": "samurai",
+                "popularity": 8000,
+                "population": 40,
+                "housing": 48,
+                "tax_level": 4,
+                "rations": 2,
+                "goods": goods,
+            },
+            {"slot": 2, "team": 2, "seat_kind": "human", "goods": [0] * 24},
+        ],
+        "units": {f"1:{facts.PEASANT}": 14, f"1:{facts.LORD}": 1, f"2:{facts.LORD}": 1},
+        "buildings": bmap,
+    }
+    return build_seat_view(
+        raw_view,
+        raw_units,
+        {1: (100, 100), 2: (280, 280)},
+        1,
+        fairness=fairness,
+    )
+
+
+def simulate_pack_switches(pack: AIPackV2) -> dict[str, Any]:
+    """Run an offline MindEngine posture sweep across 6 canonical match regimes."""
+    dwell = max(400, int(pack.portfolio.min_phase_dwell_ticks))
+    # Run multiple belief steps after dwell expires so Bayesian posture beliefs converge cleanly.
+    step_ticks = (dwell + 200, dwell + 600, dwell + 1000)
+
+    def _own_army(
+        count: int, utype: int = facts.SWORDSMAN, hp: int = 12000
+    ) -> list[dict[str, Any]]:
+        return [
+            {"nr": 10 + i, "owner": 1, "type": utype, "x": 115 + (i % 6), "y": 102, "health": hp}
+            for i in range(count)
+        ]
+
+    scenarios: list[tuple[str, dict[str, Any]]] = [
+        (
+            "neutral",
+            {
+                "ticks": (40,),
+                "gold": 500,
+                "wood": 80,
+                "food": 80,
+                "own_units": _own_army(4, facts.ARCHER, 5000),
+                "enemy_units": [
+                    {
+                        "nr": 50 + i,
+                        "owner": 2,
+                        "type": facts.ARCHER,
+                        "x": 270 + i,
+                        "y": 270,
+                        "health": 5000,
+                    }
+                    for i in range(4)
+                ],
+                "enemy_buildings": {},
+                "own_lord_hp": 150000,
+            },
+        ),
+        (
+            "rush",
+            {
+                "ticks": (dwell + 100, dwell + 300, dwell + 500),
+                "gold": 350,
+                "wood": 40,
+                "food": 60,
+                "own_units": _own_army(4, facts.ARCHER, 5000),
+                "enemy_units": [
+                    {
+                        "nr": 60 + i,
+                        "owner": 2,
+                        "type": facts.MACEMAN,
+                        "x": 122 + (i % 4),
+                        "y": 112 + (i // 4),
+                        "health": 12000,
+                    }
+                    for i in range(10)
+                ],
+                "enemy_buildings": {},
+                "own_lord_hp": 150000,
+            },
+        ),
+        (
+            "boom",
+            {
+                "ticks": step_ticks,
+                "gold": 1200,
+                "wood": 150,
+                "food": 120,
+                "own_units": _own_army(18, facts.HORSE_ARCHER, 12000),
+                "enemy_units": [
+                    {"nr": 70, "owner": 2, "type": facts.ARCHER, "x": 276, "y": 276, "health": 4000}
+                ],
+                "enemy_buildings": {
+                    facts.APPLE_FARM_TYPE: 10,
+                    facts.HUT_TYPE: 8,
+                    12: 6,
+                },
+                "own_lord_hp": 150000,
+            },
+        ),
+        (
+            "turtle",
+            {
+                "ticks": step_ticks,
+                "gold": 1800,
+                "wood": 220,
+                "food": 200,
+                "own_units": _own_army(6, facts.ARCHER, 6000),
+                "enemy_units": [
+                    {
+                        "nr": 80 + i,
+                        "owner": 2,
+                        "type": facts.CROSSBOWMAN,
+                        "x": 275 + (i % 4),
+                        "y": 275 + (i // 4),
+                        "health": 8000,
+                    }
+                    for i in range(12)
+                ],
+                "enemy_buildings": {
+                    facts.TOWER_SQUARE_TYPE: 5,
+                    facts.TOWER_ROUND_TYPE: 3,
+                },
+                "own_lord_hp": 150000,
+            },
+        ),
+        (
+            "siege",
+            {
+                "ticks": step_ticks,
+                "gold": 400,
+                "wood": 45,
+                "food": 60,
+                "own_units": _own_army(5, facts.ARCHER, 5000),
+                "enemy_units": [
+                    {
+                        "nr": 90 + i,
+                        "owner": 2,
+                        "type": facts.CATAPULT if i < 4 else facts.SWORDSMAN,
+                        "x": 132 + (i % 5),
+                        "y": 118 + (i // 5),
+                        "health": 15000,
+                    }
+                    for i in range(14)
+                ],
+                "enemy_buildings": {},
+                "own_lord_hp": 150000,
+            },
+        ),
+        (
+            "home_crisis",
+            {
+                "ticks": (200,),
+                "gold": 300,
+                "wood": 30,
+                "food": 40,
+                "own_units": _own_army(2, facts.ARCHER, 4000),
+                "enemy_units": [
+                    {
+                        "nr": 120 + i,
+                        "owner": 2,
+                        "type": facts.SWORDSMAN,
+                        "x": 104 + (i % 3),
+                        "y": 103 + (i // 3),
+                        "health": 18000,
+                    }
+                    for i in range(8)
+                ],
+                "enemy_buildings": {},
+                "own_lord_hp": 40000,
+            },
+        ),
+    ]
+
+    cfg = EngineBridgeConfig(
+        enabled=True,
+        fairness_profile=pack.fairness_profile,
+        wits_tier=pack.difficulty,
+        telemetry_enabled=False,
+        balance_auto_probe=False,
+    )
+    engine = MindEngine(pack, engine_config=cfg)
+    results: list[dict[str, Any]] = []
+    seen_aces: set[str] = set()
+    seen_strategies: set[str] = set()
+
+    for label, spec in scenarios:
+        st = engine.new_state(1)
+        st.last_switch_tick = 0
+        bundle = None
+        switched_any = False
+        for t in spec["ticks"]:
+            sv = _make_switch_sv(
+                tick=t,
+                gold=spec["gold"],
+                wood=spec["wood"],
+                food=spec["food"],
+                own_units=spec["own_units"],
+                enemy_units=spec["enemy_units"],
+                enemy_buildings=spec["enemy_buildings"],
+                own_lord_hp=spec["own_lord_hp"],
+                fairness=pack.fairness_profile,
+            )
+            bundle = engine.evaluate(sv, st, context=DecisionContext(monthly_wood_burn=20.0))
+            switched_any = switched_any or bool(bundle.switched_ace)
+        assert bundle is not None
+        seen_aces.add(bundle.active_ace)
+        seen_strategies.add(bundle.active_strategy)
+        hyst_gate = next(
+            (g for g in bundle.portfolio_intent.gates if g.gate_name == "portfolio.hysteresis"),
+            None,
+        )
+        results.append(
+            {
+                "scenario": label,
+                "active_ace": bundle.active_ace,
+                "active_strategy": bundle.active_strategy,
+                "switched_ace": switched_any,
+                "portfolio_action": bundle.portfolio_intent.action,
+                "margin": hyst_gate.inputs.get("margin") if hyst_gate is not None else 0.0,
+                "strategy_scores": dict(bundle.portfolio_intent.params.get("strategy_scores", {})),
+            }
+        )
+
+    return {
+        "pack_id": pack.id,
+        "pack_name": pack.name,
+        "primary_strategy": pack.portfolio.primary_strategy,
+        "defined_aces": [a.id for a in pack.portfolio.aces],
+        "distinct_aces_activated": sorted(seen_aces),
+        "distinct_strategies_activated": sorted(seen_strategies),
+        "switch_count": sum(1 for r in results if r["switched_ace"]),
+        "scenarios": results,
+    }
+
+
+def _cmd_scaffold(args: argparse.Namespace) -> int:
+    spec = build_scaffold_spec(args.name, args.archetype)
+    out_path = Path(args.out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
+    print(
+        f"PASS scaffold: wrote {AUTHOR_SCHEMA_VERSION} ({args.archetype}, template={spec['template']}) "
+        f"-> {out_path}"
+    )
+    return 0
+
+
+def _cmd_compile(args: argparse.Namespace) -> int:
+    raw = _load_json_file(Path(args.author_json))
+    try:
+        res = compile_author_spec(raw)
+        pack_dict = res.pack_v2.to_dict()
+        validated = validate_pack(pack_dict)
+        conflicts = check_pack_fairness_conflicts(validated)
+    except (AuthorValidationError, PackValidationError) as exc:
+        print(f"FAIL compile: {exc}", file=sys.stderr)
+        return 1
+    if conflicts:
+        print("FAIL compile: fairness conflicts:\n  - " + "\n  - ".join(conflicts), file=sys.stderr)
+        return 1
+
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(pack_dict, indent=2) + "\n", encoding="utf-8")
+    if args.policy_out:
+        pol_path = Path(args.policy_out)
+        pol_path.parent.mkdir(parents=True, exist_ok=True)
+        pol_path.write_text(
+            json.dumps(dict(res.operation_policy), indent=2, default=dict) + "\n",
+            encoding="utf-8",
+        )
+    print(
+        f"PASS compile: {validated.id} ({validated.name}) -> {out_path} "
+        f"[primary={validated.portfolio.primary_strategy}, fp={res.pack_fingerprint[:12]}, "
+        f"traces={len(res.scenario_traces)}]"
+    )
+    return 0
+
+
+def _cmd_validate(args: argparse.Namespace) -> int:
+    path = Path(args.json_path)
+    try:
+        raw = _load_json_file(path)
+    except ValueError as exc:
+        print(f"FAIL validate: {exc}", file=sys.stderr)
+        return 1
+    fmt, pack, errors = validate_json_data(raw)
+    if errors or pack is None:
+        print(f"FAIL validate ({fmt}) {path}:", file=sys.stderr)
+        for err in errors:
+            print(f"  - {err}", file=sys.stderr)
+        return 1
+    aces = ", ".join(f"{a.id}:{a.strategy}({a.weight:.2f})" for a in pack.portfolio.aces)
+    print(
+        f"PASS validate ({fmt}): id={pack.id}, name={pack.name!r}, "
+        f"fairness={pack.fairness_profile}, primary={pack.portfolio.primary_strategy}, "
+        f"aces=[{aces}]"
+    )
+    return 0
+
+
+def _cmd_simulate_switches(args: argparse.Namespace) -> int:
+    path = Path(args.pack_json)
+    try:
+        raw = _load_json_file(path)
+    except ValueError as exc:
+        print(f"FAIL simulate-switches: {exc}", file=sys.stderr)
+        return 1
+    fmt, pack, errors = validate_json_data(raw)
+    if errors or pack is None:
+        print(f"FAIL simulate-switches ({fmt}) {path}:", file=sys.stderr)
+        for err in errors:
+            print(f"  - {err}", file=sys.stderr)
+        return 1
+    report = simulate_pack_switches(pack)
+    if args.json:
+        print(json.dumps(report, indent=2))
+        return 0
+    print(
+        f"Switch Simulation: {report['pack_name']} ({report['pack_id']}) "
+        f"[primary={report['primary_strategy']}]"
+    )
+    print(
+        f"{'Scenario':<14} {'Active Ace':<20} {'Active Strategy':<24} {'Switched':<9} {'Margin':>7}"
+    )
+    print("-" * 78)
+    for row in report["scenarios"]:
+        print(
+            f"{row['scenario']:<14} {row['active_ace']:<20} {row['active_strategy']:<24} "
+            f"{str(row['switched_ace']):<9} {float(row['margin']):>7.3f}"
+        )
+    print("-" * 78)
+    print(
+        f"Distinct aces reached: {len(report['distinct_aces_activated'])}/"
+        f"{len(report['defined_aces'])} ({', '.join(report['distinct_aces_activated'])})"
+    )
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="creator",
+        description="Stronghold Crusader AI Strategy Author CLI (strategy-author.v1 / ai-pack.v2).",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_scaf = sub.add_parser("scaffold", help="Generate a starter strategy-author.v1 JSON file.")
+    p_scaf.add_argument("out_path", help="Destination path for the author JSON file.")
+    p_scaf.add_argument("--name", required=True, help="Human-readable AI personality name.")
+    p_scaf.add_argument(
+        "--archetype",
+        choices=tuple(ARCHETYPE_PRESETS.keys()),
+        default="rush",
+        help="Starter archetype preset (default: rush).",
+    )
+    p_scaf.set_defaults(func=_cmd_scaffold)
+
+    p_comp = sub.add_parser("compile", help="Compile strategy-author.v1 into ai-pack.v2 JSON.")
+    p_comp.add_argument("author_json", help="Input strategy-author.v1 JSON path.")
+    p_comp.add_argument("--out", required=True, help="Output ai-pack.v2 JSON path.")
+    p_comp.add_argument(
+        "--policy-out",
+        default=None,
+        help="Optional output path for the compiled operation policy JSON.",
+    )
+    p_comp.set_defaults(func=_cmd_compile)
+
+    p_val = sub.add_parser("validate", help="Validate strategy-author.v1 or ai-pack.v2 JSON.")
+    p_val.add_argument("json_path", help="Path to JSON file to validate.")
+    p_val.set_defaults(func=_cmd_validate)
+
+    p_sim = sub.add_parser(
+        "simulate-switches",
+        help="Run an offline posture sweep through MindEngine and report ace switches.",
+    )
+    p_sim.add_argument("pack_json", help="Path to ai-pack.v2 or strategy-author.v1 JSON.")
+    p_sim.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit machine-readable JSON output.",
+    )
+    p_sim.set_defaults(func=_cmd_simulate_switches)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return int(args.func(args))
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

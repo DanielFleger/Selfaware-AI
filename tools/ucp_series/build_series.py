@@ -1457,10 +1457,27 @@ def validate_series(output_dir: Path | str) -> ValidationReport:
     if FAMILY_NAME not in families:
         errors.append(f"Missing required family '{FAMILY_NAME}'")
 
-    # Independent composability & aiSwapper 1.5.0 resource check for all 5 personality plugins:
-    # must NOT belong to the mutually exclusive difficulty family and must target distinct lobby slots.
+    # Independent composability & aiSwapper 1.5.0 deep resource validation for ALL personality
+    # plugins (the 5 built-ins PLUS any custom personality plugins packaged via --extra-pack /
+    # build_custom_personality_plugin): must NOT belong to the mutually exclusive difficulty family
+    # and must target distinct lobby slots with valid meta.json, character.json, lines.json,
+    # aiv/mapping.json, ai.json v2, and consistent config.yml bindings.
+    non_personality_exts = {
+        "selfaware-engine",
+        "Selfaware-AI-Core",
+        *(n for n, _, _ in DIFFICULTY_PLUGINS),
+    }
+    personality_names = [pname for pname, _, _ in PERSONALITY_PLUGINS]
+    for ext_name, (_ext_dir, ext_def) in sorted(defs_by_name.items()):
+        if (
+            ext_def.get("type") == "plugin"
+            and ext_name not in non_personality_exts
+            and ext_name not in personality_names
+        ):
+            personality_names.append(ext_name)
+
     seen_slots: dict[str, str] = {}
-    for pname, _, _ in PERSONALITY_PLUGINS:
+    for pname in personality_names:
         entry = defs_by_name.get(pname)
         if entry is None:
             continue
@@ -1555,13 +1572,41 @@ def validate_series(output_dir: Path | str) -> ValidationReport:
 
         ai_json_path = ai_res_dir / "ai.json"
         if ai_json_path.is_file():
-            pack = validate_pack(json.loads(ai_json_path.read_text(encoding="utf-8")))
-            prev = seen_slots.get(pack.lobby_slot)
-            if prev is not None and prev != pname:
-                errors.append(
-                    f"Personality lobby_slot collision on '{pack.lobby_slot}': {prev} vs {pname}"
-                )
-            seen_slots[pack.lobby_slot] = pname
+            try:
+                pack = validate_pack(json.loads(ai_json_path.read_text(encoding="utf-8")))
+            except Exception as exc:
+                errors.append(f"{pname}/ai.json: invalid ai-pack.v2: {exc}")
+                pack = None
+            if pack is not None:
+                prev = seen_slots.get(pack.lobby_slot)
+                if prev is not None and prev != pname:
+                    errors.append(
+                        f"Personality lobby_slot collision on '{pack.lobby_slot}': {prev} vs {pname}"
+                    )
+                seen_slots[pack.lobby_slot] = pname
+                cfg_path = pdir / "config.yml"
+                if cfg_path.is_file():
+                    try:
+                        cfg_data = parse_yaml(cfg_path.read_text(encoding="utf-8"))
+                        mods = (
+                            (cfg_data.get("config-sparse") or {}).get("modules") or {}
+                            if isinstance(cfg_data, dict)
+                            else {}
+                        )
+                        sw_ai = ((mods.get("aiSwapper") or {}).get("config") or {}).get("ai") or {}
+                        eng_p = ((mods.get("selfaware-engine") or {}).get("config") or {}).get(
+                            "personalities"
+                        ) or {}
+                        if pack.lobby_slot not in sw_ai:
+                            errors.append(
+                                f"{pname}/config.yml: aiSwapper missing lobby_slot '{pack.lobby_slot}'"
+                            )
+                        if pack.lobby_slot not in eng_p:
+                            errors.append(
+                                f"{pname}/config.yml: selfaware-engine missing lobby_slot '{pack.lobby_slot}'"
+                            )
+                    except YamlParseError:
+                        pass  # Already recorded in YAML parse check above
 
     # Validate selfaware-engine/init.lua exists and exports required API
     engine_entry = defs_by_name.get("selfaware-engine")

@@ -55,9 +55,13 @@ from ai.corpus.schema import (
     BT_TOWER4,
     BT_TOWER5,
     BT_WOODGATE1,
+    UT_LORD,
     UT_S_BALLISTA,
     UT_S_CATAPULT,
+    UT_S_TREBUCHET,
+    VANILLA,
 )
+from ai.mind.profile import validate_pack
 from tools.league.ratings import (
     DEFAULT_ANCHOR_AGENT,
     DEFAULT_ANCHOR_RATING,
@@ -173,6 +177,285 @@ PACK_PATHS: Mapping[str, Path] = {
     "Sovereign": REPO_ROOT / "ai" / "personalities" / "sovereign" / "ai.json",
     "Quartermaster": REPO_ROOT / "ai" / "personalities" / "quartermaster" / "ai.json",
 }
+
+
+def resolve_pack_path(personality_or_path: str | Path) -> tuple[str, Path]:
+    """Resolve either a built-in personality name (`PACK_PATHS`) or an explicit `ai-pack.v2` JSON path.
+
+    Validates explicit pack files fail-closed via `ai.mind.profile.validate_pack` so any valid
+    custom declarative `ai-pack.v2` pack can be scheduled cleanly alongside the 5 built-ins.
+    """
+    raw = str(personality_or_path).strip()
+    if not raw:
+        raise ValueError("Empty personality name or ai-pack.v2 path")
+    if raw in PACK_PATHS:
+        return raw, PACK_PATHS[raw]
+    low = raw.lower()
+    for name, built_in_path in PACK_PATHS.items():
+        if name.lower() == low:
+            return name, built_in_path
+    cand = Path(personality_or_path)
+    if not cand.is_file():
+        raise ValueError(
+            f"Unknown personality {personality_or_path!r} (not in {sorted(PACK_PATHS)} "
+            f"and file does not exist)"
+        )
+    try:
+        payload = json.loads(cand.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Unreadable ai-pack.v2 file {cand}: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise ValueError(f"ai-pack.v2 file {cand} must contain a JSON object")
+    pack = validate_pack(payload)
+    label = str(pack.name or pack.id or cand.stem).strip() or cand.stem
+    return label, cand.resolve()
+
+
+_CAP_MARGIN_UNIT_VALUES: Mapping[int, float] = {
+    **{int(uid): float(cost) for uid, cost in VANILLA.unit_gold_cost.items()},
+    22: 43.0,  # UT_E_ARCHER (12g + bow)
+    23: 78.0,  # UT_E_XBOW (20g + xbow + leather)
+    24: 28.0,  # UT_E_SPEAR (8g + spear)
+    25: 114.0,  # UT_E_PIKE (20g + pike + armor)
+    26: 103.0,  # UT_E_MACE (20g + mace + leather)
+    27: 156.0,  # UT_E_SWORD (40g + sword + armor)
+    28: 196.0,  # UT_E_KNIGHT (40g + sword + armor + horse)
+    39: 150.0,  # UT_S_CATAPULT
+    40: 150.0,  # UT_S_TREBUCHET
+    41: 50.0,  # UT_S_MANGONEL
+    58: 150.0,  # UT_S_TOWER
+    59: 150.0,  # UT_S_BATTERINGRAM
+    60: 25.0,  # UT_S_SHIELD
+    61: 50.0,  # UT_S_BALLISTA
+    77: 150.0,  # UT_S_FBALLISTA
+}
+_CAP_MARGIN_COMBAT_UNITS: frozenset[int] = frozenset(
+    {
+        5,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        37,
+        39,
+        40,
+        41,
+        58,
+        59,
+        60,
+        61,
+        70,
+        71,
+        72,
+        73,
+        74,
+        75,
+        76,
+        77,
+    }
+)
+
+
+def compute_cap_margin_diagnostics(
+    terminal_snap: Mapping[str, Any] | None,
+    seat_assignments: Sequence[Mapping[str, Any]] | Sequence[int],
+) -> dict[str, Any]:
+    """Compute purely diagnostic non-Elo margin metrics for tick-cap draws.
+
+    NEVER alters official match ranks or Plackett-Luce Elo (official tick-cap ranks remain draw).
+    """
+    seats: list[int] = []
+    label_by_seat: dict[int, str] = {}
+    team_by_seat: dict[int, int] = {}
+    for item in seat_assignments:
+        if isinstance(item, Mapping) and "slot" in item:
+            sl = int(item["slot"])
+            seats.append(sl)
+            label_by_seat[sl] = str(item.get("agent_id", f"seat_{sl}"))
+            team_by_seat[sl] = int(item.get("team", sl))
+        else:
+            sl = int(item)
+            seats.append(sl)
+            label_by_seat[sl] = f"seat_{sl}"
+            team_by_seat[sl] = sl
+    seats = sorted(dict.fromkeys(seats))
+
+    lord_hp_by_seat: dict[str, int] = {}
+    army_value_by_seat: dict[str, float] = {}
+    economy_score_by_seat: dict[str, float] = {}
+
+    if not isinstance(terminal_snap, Mapping) or not seats:
+        return {
+            "non_elo_diagnostic": True,
+            "lord_hp_by_seat": lord_hp_by_seat,
+            "army_value_by_seat": army_value_by_seat,
+            "economy_score_by_seat": economy_score_by_seat,
+            "diagnostic_leader": None,
+            "diagnostic_margin": 0.0,
+        }
+
+    players_by_slot: dict[int, Mapping[str, Any]] = {}
+    raw_players = terminal_snap.get("players")
+    if isinstance(raw_players, (list, tuple)):
+        for row in raw_players:
+            if isinstance(row, Mapping) and isinstance(row.get("slot"), int):
+                players_by_slot[int(row["slot"])] = row
+    elif isinstance(raw_players, Mapping):
+        for k, v in raw_players.items():
+            if isinstance(v, Mapping):
+                try:
+                    players_by_slot[int(k)] = v
+                except (TypeError, ValueError):
+                    pass
+
+    # Extract army value & exact lord HP from units (supports compact eye.lua dict & tabular rows)
+    unit_val_acc: dict[int, float] = {sl: 0.0 for sl in seats}
+    saw_unit_data = False
+    lord_hp_from_units: dict[int, int] = {}
+    raw_units = terminal_snap.get("units")
+    if isinstance(raw_units, Mapping):
+        if "columns" in raw_units and "rows" in raw_units:
+            cols = raw_units.get("columns") or []
+            rows = raw_units.get("rows") or []
+            idx = {str(c): i for i, c in enumerate(cols)}
+            if "owner" in idx and "type" in idx:
+                saw_unit_data = True
+                i_own, i_typ = idx["owner"], idx["type"]
+                i_hp = idx.get("health")
+                for r in rows:
+                    own = int(r[i_own])
+                    if own not in unit_val_acc:
+                        continue
+                    utype = int(r[i_typ])
+                    if utype == UT_LORD and i_hp is not None:
+                        lord_hp_from_units[own] = max(0, int(r[i_hp]))
+                    elif utype in _CAP_MARGIN_COMBAT_UNITS:
+                        unit_val_acc[own] += _CAP_MARGIN_UNIT_VALUES.get(utype, 50.0)
+        else:
+            for k, raw_cnt in raw_units.items():
+                if not isinstance(k, str) or ":" not in k:
+                    continue
+                s_own, s_typ = k.split(":", 1)
+                if not (s_own.isdigit() and s_typ.isdigit()):
+                    continue
+                own, utype = int(s_own), int(s_typ)
+                if own not in unit_val_acc:
+                    continue
+                saw_unit_data = True
+                if utype in _CAP_MARGIN_COMBAT_UNITS:
+                    unit_val_acc[own] += int(raw_cnt) * _CAP_MARGIN_UNIT_VALUES.get(utype, 50.0)
+
+    bldg_count_by_seat: dict[int, int] = {sl: 0 for sl in seats}
+    raw_bldgs = terminal_snap.get("buildings")
+    if isinstance(raw_bldgs, Mapping):
+        if "columns" in raw_bldgs and "rows" in raw_bldgs:
+            cols = raw_bldgs.get("columns") or []
+            rows = raw_bldgs.get("rows") or []
+            idx = {str(c): i for i, c in enumerate(cols)}
+            if "owner" in idx:
+                i_own = idx["owner"]
+                for r in rows:
+                    own = int(r[i_own])
+                    if own in bldg_count_by_seat:
+                        bldg_count_by_seat[own] += 1
+        else:
+            for k, raw_cnt in raw_bldgs.items():
+                if not isinstance(k, str) or ":" not in k:
+                    continue
+                s_own = k.split(":", 1)[0]
+                if s_own.isdigit():
+                    own = int(s_own)
+                    if own in bldg_count_by_seat:
+                        bldg_count_by_seat[own] += int(raw_cnt)
+
+    team_scores: dict[int, float] = defaultdict(float)
+    team_labels: dict[int, list[str]] = defaultdict(list)
+    for sl in seats:
+        prow = players_by_slot.get(sl, {})
+        dead = int(prow.get("lord_killed_by", 0)) != 0
+        if sl in lord_hp_from_units:
+            hp = 0 if dead else lord_hp_from_units[sl]
+        elif isinstance(prow.get("lord_hp"), int) and not isinstance(prow.get("lord_hp"), bool):
+            hp = 0 if dead else max(0, int(prow["lord_hp"]))
+        elif isinstance(prow.get("lord_health"), int) and not isinstance(
+            prow.get("lord_health"), bool
+        ):
+            hp = 0 if dead else max(0, int(prow["lord_health"]))
+        else:
+            hp = 0 if dead else (150000 if int(prow.get("alive", 1)) != 0 else 0)
+        lord_hp_by_seat[str(sl)] = int(hp)
+
+        if saw_unit_data:
+            army_val = round(unit_val_acc[sl], 2)
+        else:
+            army_val = round(float(prow.get("army", 0)) * 50.0, 2)
+        army_value_by_seat[str(sl)] = army_val
+
+        gold = 0.0
+        goods_val = 0.0
+        raw_goods = prow.get("goods")
+        if isinstance(raw_goods, (list, tuple)) and len(raw_goods) >= 15:
+            gold = float(raw_goods[14])  # 1-based RT_GOLD=15 -> 0-based index 14 in eye.lua goods[]
+            for g_idx, qty in enumerate(raw_goods, 1):
+                if g_idx == 15:
+                    continue
+                sell_5 = VANILLA.resource_sell.get(g_idx, 0)
+                if sell_5 > 0 and int(qty) > 0:
+                    goods_val += int(qty) * (sell_5 / 5.0)
+        elif isinstance(prow.get("gold"), (int, float)) and not isinstance(prow.get("gold"), bool):
+            gold = float(prow["gold"])
+        pop = float(prow.get("population", 0))
+        housing = float(prow.get("housing", 0))
+        popularity = float(prow.get("popularity", 50))
+        eco_score = round(
+            gold
+            + goods_val
+            + pop * 15.0
+            + housing * 5.0
+            + max(0.0, popularity) * 2.0
+            + bldg_count_by_seat[sl] * 25.0,
+            2,
+        )
+        economy_score_by_seat[str(sl)] = eco_score
+
+        seat_composite = (
+            (0.0 if dead else 10000.0) + (hp / 150000.0) * 5000.0 + army_val + (eco_score * 0.5)
+        )
+        t_id = team_by_seat[sl]
+        team_scores[t_id] += seat_composite
+        team_labels[t_id].append(label_by_seat[sl])
+
+    ranked_teams = sorted(
+        (
+            (round(score, 2), "+".join(team_labels[t_id]), t_id)
+            for t_id, score in team_scores.items()
+        ),
+        key=lambda item: (-item[0], item[1]),
+    )
+    if len(ranked_teams) >= 2:
+        margin = round(ranked_teams[0][0] - ranked_teams[1][0], 2)
+        leader = ranked_teams[0][1] if margin > 0.0 else None
+    elif len(ranked_teams) == 1:
+        margin = 0.0
+        leader = ranked_teams[0][1]
+    else:
+        margin = 0.0
+        leader = None
+
+    return {
+        "non_elo_diagnostic": True,
+        "lord_hp_by_seat": lord_hp_by_seat,
+        "army_value_by_seat": army_value_by_seat,
+        "economy_score_by_seat": economy_score_by_seat,
+        "diagnostic_leader": leader,
+        "diagnostic_margin": margin,
+    }
+
 
 GAUNTLET_CORNER_ORDERS: Mapping[int, tuple[int, ...]] = {
     4: (1, 2, 3, 4),
@@ -788,10 +1071,16 @@ def build_gauntlet_schedule(
     base_seed: int | None = None,
     map_name: str = "Green Haven.map",
     stages: Sequence[str] | None = None,
+    pack: str | Path | None = None,
 ) -> list[dict[str, Any]]:
-    """Build graduated 1v3..1v7 Vanilla-Retraced allied gauntlet schedule with distinct per-leg seeds."""
+    """Build graduated 1v3..1v7 Vanilla-Retraced allied gauntlet schedule with distinct per-leg seeds.
+
+    When `pack` is supplied (either a built-in personality name or a path to any valid `ai-pack.v2`
+    JSON file), schedules every selected gauntlet stage using that resolved pack cleanly.
+    """
     bal = str(balance_mode).strip().lower()
     seed_root = int(base_seed) if base_seed is not None else (71000 if bal == "vanilla" else 81000)
+    resolved_override = resolve_pack_path(pack) if pack is not None else None
     raw_stages = [
         ("S1_1v3_Diverse_2k", "SamurAI", 2000, [6, 2, 3]),
         ("S1_1v3_HeavyTrio_3k", "SamurAI", 3000, [5, 8, 9]),
@@ -814,6 +1103,9 @@ def build_gauntlet_schedule(
     for idx, (tag, personality, gold, enemy_kis) in enumerate(raw_stages, 1):
         if prefixes and not tag.startswith(prefixes):
             continue
+        eff_personality, eff_pack_path = (
+            resolved_override if resolved_override is not None else resolve_pack_path(personality)
+        )
         parent_id = f"gauntlet:{bal}:{tag}"
         total = 1 + len(enemy_kis)
         out.append(
@@ -821,8 +1113,8 @@ def build_gauntlet_schedule(
                 "match_id": f"{bal}_{tag}_m{idx:02d}",
                 "parent_block_id": parent_id,
                 "tag": tag,
-                "personality": personality,
-                "pack_path": str(PACK_PATHS[personality]),
+                "personality": eff_personality,
+                "pack_path": str(eff_pack_path),
                 "map": map_name,
                 "gold": gold,
                 "enemy_kis": list(enemy_kis),
@@ -1637,20 +1929,34 @@ def _evaluate_single_match_siege(
     match_seat: int | None,
     min_catapult_displacement: int,
     min_ballista_persist_ticks: int,
+    ammo_starvation_snapshots: int = 10,
+    movement_stall_snapshots: int = 10,
 ) -> dict[str, Any]:
-    """Evaluate the 4 gameplay siege criteria strictly WITHIN one single match."""
+    """Evaluate aggregate AND strict per-engine siege criteria strictly WITHIN one single match.
+
+    Tracks EVERY own Catapult (`UT_S_CATAPULT=39`) and Trebuchet (`UT_S_TREBUCHET=40`)
+    individually (splitting reused unit slots on `uid` or type change) so a healthy engine
+    can NEVER mask a stalled engine (`movement_failed`) or an ammo-starved engine (`ammo_starved`).
+    """
     ordered = sorted(snapshots, key=lambda item: item[0])
     if match_seat is None:
+        empty_any = {
+            "catapult_displaced": False,
+            "catapult_spent_ammo": False,
+            "enemy_fortification_damaged": False,
+            "tower_ballista_manned_and_persisted": False,
+        }
         return {
             "seat": None,
             "seat_resolved": False,
             "snapshot_count": len(ordered),
             "checks": {
-                "catapult_displaced": False,
-                "catapult_spent_ammo": False,
-                "enemy_fortification_damaged": False,
-                "tower_ballista_manned_and_persisted": False,
+                **empty_any,
+                "no_stalled_engines": True,
+                "no_ammo_starved_engines": True,
             },
+            "any_engine_checks": empty_any,
+            "per_engine_all_passed": False,
             "metrics": {
                 "max_catapult_displacement": 0,
                 "total_catapult_ammo_spent": 0,
@@ -1658,14 +1964,17 @@ def _evaluate_single_match_siege(
                 "fortifications_destroyed": 0,
                 "max_ballista_persist_ticks": 0,
                 "ballista_manned_observed": False,
+                "per_engine": {},
+                "stalled_engines": [],
+                "ammo_starved_engines": [],
             },
             "all_siege_checks_passed": False,
         }
 
-    cat_first_pos: dict[tuple[int, int], tuple[int, int]] = {}
-    cat_max_disp: dict[tuple[int, int], int] = {}
-    cat_prev_ammo: dict[tuple[int, int], int] = {}
-    cat_ammo_spent: dict[tuple[int, int], int] = {}
+    # Per-engine tracking for own Catapults (39) & Trebuchets (40) with UID/type reuse separation
+    last_type_by_nr: dict[int, int] = {}
+    gen_by_nr: dict[int, int] = {}
+    engines_state: dict[str, dict[str, Any]] = {}
 
     bal_first_tick: dict[tuple[int, int], int] = {}
     bal_last_tick: dict[tuple[int, int], int] = {}
@@ -1692,30 +2001,78 @@ def _evaluate_single_match_siege(
                 i_y = idx["y"]
                 i_st = idx["state"]
                 i_ammo = idx.get("stone_ammo")
+                i_uid = idx.get("uid")
                 for r in rows:
                     owner = int(r[i_own])
                     if owner != match_seat:
                         continue
                     utype = int(r[i_typ])
                     nr = int(r[i_nr])
+                    prev_type = last_type_by_nr.get(nr)
+                    if prev_type is not None and prev_type != utype:
+                        gen_by_nr[nr] = gen_by_nr.get(nr, 0) + 1
+                    last_type_by_nr[nr] = utype
+
                     key = (owner, nr)
-                    if utype == UT_S_CATAPULT:
+                    if utype in (UT_S_CATAPULT, UT_S_TREBUCHET):
                         ux, uy = int(r[i_x]), int(r[i_y])
-                        if key not in cat_first_pos:
-                            cat_first_pos[key] = (ux, uy)
-                            cat_max_disp[key] = 0
+                        raw_uid = (
+                            int(r[i_uid]) if (i_uid is not None and r[i_uid] is not None) else None
+                        )
+                        if raw_uid is not None and raw_uid > 0:
+                            eng_key = f"{nr}:uid{raw_uid}"
                         else:
-                            x0, y0 = cat_first_pos[key]
-                            disp = max(abs(ux - x0), abs(uy - y0))
-                            if disp > cat_max_disp[key]:
-                                cat_max_disp[key] = disp
-                        if i_ammo is not None:
-                            ammo = int(r[i_ammo])
-                            if key in cat_prev_ammo and ammo < cat_prev_ammo[key]:
-                                cat_ammo_spent[key] = cat_ammo_spent.get(key, 0) + (
-                                    cat_prev_ammo[key] - ammo
-                                )
-                            cat_prev_ammo[key] = ammo
+                            gen = gen_by_nr.get(nr, 0)
+                            eng_key = f"{nr}" if gen == 0 else f"{nr}#g{gen}"
+                        est = engines_state.get(eng_key)
+                        if est is None:
+                            est = {
+                                "nr": nr,
+                                "uid": raw_uid,
+                                "type": utype,
+                                "first_tick": tick,
+                                "last_tick": tick,
+                                "snapshots_alive": 0,
+                                "first_pos": (ux, uy),
+                                "last_pos": (ux, uy),
+                                "max_displacement": 0,
+                                "prev_ammo": None,
+                                "ammo_spent": 0,
+                                "reloads_observed": 0,
+                                "zero_ammo_snapshots": 0,
+                                "cur_zero_streak": 0,
+                                "max_zero_streak_after_fire": 0,
+                                "stationary_snapshots": 0,
+                            }
+                            engines_state[eng_key] = est
+                        est["last_tick"] = tick
+                        est["snapshots_alive"] += 1
+                        est["last_pos"] = (ux, uy)
+                        x0, y0 = est["first_pos"]
+                        disp = max(abs(ux - x0), abs(uy - y0))
+                        if disp > est["max_displacement"]:
+                            est["max_displacement"] = disp
+                        if disp <= 2:
+                            est["stationary_snapshots"] += 1
+                        if i_ammo is not None and r[i_ammo] is not None:
+                            ammo = max(0, int(r[i_ammo]))
+                            prev_a = est["prev_ammo"]
+                            if prev_a is not None:
+                                if ammo < prev_a:
+                                    est["ammo_spent"] += prev_a - ammo
+                                elif ammo > prev_a:
+                                    est["reloads_observed"] += 1
+                            est["prev_ammo"] = ammo
+                            if ammo == 0:
+                                est["zero_ammo_snapshots"] += 1
+                                est["cur_zero_streak"] += 1
+                                if (
+                                    est["ammo_spent"] > 0
+                                    and est["cur_zero_streak"] > est["max_zero_streak_after_fire"]
+                                ):
+                                    est["max_zero_streak_after_fire"] = est["cur_zero_streak"]
+                            else:
+                                est["cur_zero_streak"] = 0
                     elif utype == UT_S_BALLISTA:
                         st = int(r[i_st])
                         if key not in bal_first_tick:
@@ -1768,8 +2125,50 @@ def _evaluate_single_match_siege(
         if last_match_tick > 0 and last_seen < last_match_tick:
             forts_destroyed += 1
 
-    max_cat_disp = max(cat_max_disp.values(), default=0)
-    total_ammo_spent = sum(cat_ammo_spent.values())
+    per_engine_report: dict[str, dict[str, Any]] = {}
+    stalled_engines: list[str] = []
+    ammo_starved_engines: list[str] = []
+    cat_disps: list[int] = []
+    total_ammo_spent = 0
+
+    for eng_key in sorted(engines_state):
+        est = engines_state[eng_key]
+        is_cat = est["type"] == UT_S_CATAPULT
+        if is_cat:
+            cat_disps.append(est["max_displacement"])
+        total_ammo_spent += est["ammo_spent"]
+        # OpenSHC ground truth: Trebuchets (40) are immobile; only Catapults (39) can fail movement!
+        movement_failed = bool(
+            is_cat
+            and est["snapshots_alive"] >= int(movement_stall_snapshots)
+            and est["max_displacement"] < int(min_catapult_displacement)
+            and est["ammo_spent"] == 0
+        )
+        ammo_starved = bool(est["max_zero_streak_after_fire"] >= int(ammo_starvation_snapshots))
+        if movement_failed:
+            stalled_engines.append(eng_key)
+        if ammo_starved:
+            ammo_starved_engines.append(eng_key)
+        per_engine_report[eng_key] = {
+            "nr": est["nr"],
+            "uid": est["uid"],
+            "type": est["type"],
+            "first_tick": est["first_tick"],
+            "last_tick": est["last_tick"],
+            "snapshots_alive": est["snapshots_alive"],
+            "first_pos": list(est["first_pos"]),
+            "last_pos": list(est["last_pos"]),
+            "max_displacement": est["max_displacement"],
+            "ammo_spent": est["ammo_spent"],
+            "reloads_observed": est["reloads_observed"],
+            "zero_ammo_snapshots": est["zero_ammo_snapshots"],
+            "max_consecutive_zero_ammo": est["max_zero_streak_after_fire"],
+            "ammo_starved": ammo_starved,
+            "stationary_snapshots": est["stationary_snapshots"],
+            "movement_failed": movement_failed,
+        }
+
+    max_cat_disp = max(cat_disps, default=0)
     max_bal_persist = 0
     bal_manned_and_persisted = False
     bal_manned_any = any(bal_manned.values())
@@ -1780,17 +2179,27 @@ def _evaluate_single_match_siege(
         if persist > int(min_ballista_persist_ticks) and bal_manned.get(key, False):
             bal_manned_and_persisted = True
 
-    m_checks = {
+    any_engine_checks = {
         "catapult_displaced": max_cat_disp >= int(min_catapult_displacement),
         "catapult_spent_ammo": total_ammo_spent > 0,
         "enemy_fortification_damaged": (forts_damaged > 0 or forts_destroyed > 0),
         "tower_ballista_manned_and_persisted": bal_manned_and_persisted,
+    }
+    no_stalled = len(stalled_engines) == 0
+    no_starved = len(ammo_starved_engines) == 0
+    per_engine_all_passed = bool(no_stalled and no_starved and len(per_engine_report) > 0)
+    m_checks = {
+        **any_engine_checks,
+        "no_stalled_engines": no_stalled,
+        "no_ammo_starved_engines": no_starved,
     }
     return {
         "seat": match_seat,
         "seat_resolved": True,
         "snapshot_count": len(ordered),
         "checks": m_checks,
+        "any_engine_checks": any_engine_checks,
+        "per_engine_all_passed": per_engine_all_passed,
         "metrics": {
             "max_catapult_displacement": max_cat_disp,
             "total_catapult_ammo_spent": total_ammo_spent,
@@ -1798,6 +2207,9 @@ def _evaluate_single_match_siege(
             "fortifications_destroyed": forts_destroyed,
             "max_ballista_persist_ticks": max_bal_persist,
             "ballista_manned_observed": bal_manned_any,
+            "per_engine": per_engine_report,
+            "stalled_engines": stalled_engines,
+            "ammo_starved_engines": ammo_starved_engines,
         },
         "all_siege_checks_passed": all(m_checks.values()),
     }
@@ -1926,7 +2338,22 @@ def verify_siege_acceptance(
     bal_ok = any(
         m["checks"]["tower_ballista_manned_and_persisted"] for m in matches_report.values()
     )
+    all_stalled_engines = [
+        f"{mid}:{ek}"
+        for mid, m in sorted(matches_report.items())
+        for ek in m["metrics"].get("stalled_engines", ())
+    ]
+    all_starved_engines = [
+        f"{mid}:{ek}"
+        for mid, m in sorted(matches_report.items())
+        for ek in m["metrics"].get("ammo_starved_engines", ())
+    ]
+    no_stalled_ok = len(all_stalled_engines) == 0
+    no_starved_ok = len(all_starved_engines) == 0
     single_match_all_ok = any(m["all_siege_checks_passed"] for m in matches_report.values())
+    per_engine_all_ok = bool(
+        matches_report and no_stalled_ok and no_starved_ok and single_match_all_ok
+    )
 
     max_cat_disp = max(
         (m["metrics"]["max_catapult_displacement"] for m in matches_report.values()), default=0
@@ -2087,6 +2514,8 @@ def verify_siege_acceptance(
         "catapult_spent_ammo": cat_ammo_ok,
         "enemy_fortification_damaged": fort_damaged_ok,
         "tower_ballista_manned_and_persisted": bal_ok,
+        "no_stalled_engines": no_stalled_ok,
+        "no_ammo_starved_engines": no_starved_ok,
         "zero_truncated_archives": len(truncated_archives) == 0 and len(archives) > 0,
         "zero_errors": (
             error_evidence_sources > 0 and ai_errors == 0 and ucp_errors == 0 and halt_count == 0
@@ -2094,9 +2523,20 @@ def verify_siege_acceptance(
     }
     return {
         "passed": bool(
-            single_match_all_ok and checks["zero_truncated_archives"] and checks["zero_errors"]
+            single_match_all_ok
+            and no_stalled_ok
+            and no_starved_ok
+            and checks["zero_truncated_archives"]
+            and checks["zero_errors"]
         ),
         "checks": checks,
+        "any_engine_checks": {
+            "catapult_displaced": cat_displaced_ok,
+            "catapult_spent_ammo": cat_ammo_ok,
+            "enemy_fortification_damaged": fort_damaged_ok,
+            "tower_ballista_manned_and_persisted": bal_ok,
+        },
+        "per_engine_all_passed": per_engine_all_ok,
         "single_match_all_siege_passed": single_match_all_ok,
         "matches": matches_report,
         "metrics": {
@@ -2106,6 +2546,8 @@ def verify_siege_acceptance(
             "fortifications_destroyed": forts_destroyed,
             "max_ballista_persist_ticks": max_bal_persist,
             "ballista_manned_observed": bal_manned_any,
+            "stalled_engines": all_stalled_engines,
+            "ammo_starved_engines": all_starved_engines,
             "matches_evaluated": len(matches_report),
             "archives_checked": len(archives),
             "truncated_archives": truncated_archives,
@@ -2900,6 +3342,16 @@ def run_live_league_batch(
                 or not seat_ownership_ok
                 or not controller_ready
             )
+            cap_margin = (
+                compute_cap_margin_diagnostics(last_snap, seat_assignments_payload)
+                if (termination == TERMINATION_TICK_CAP and last_snap is not None)
+                else None
+            )
+            if cap_margin is not None:
+                outcome = replace(
+                    outcome, metadata={**dict(outcome.metadata), "cap_margin": cap_margin}
+                )
+                outcomes[-1] = outcome
             row = {
                 "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"),
                 "instance": instance,
@@ -2968,6 +3420,7 @@ def run_live_league_batch(
                 "status": outcome.status,
                 "teams": [list(t) for t in outcome.teams],
                 "ranks": list(outcome.ranks),
+                "cap_margin": cap_margin,
             }
             row["row_digest"] = compute_ledger_row_digest(row)
             persisted_rows.append(row)
@@ -3097,6 +3550,7 @@ def run_live_gauntlet_batch(
     out_dir: Path,
     vs_path: Path | None = None,
     stages: Sequence[str] | None = None,
+    pack: str | Path | None = None,
     max_matches: int = 15,
     max_ticks: int = 24000,
     match_timeout_s: float = 0.0,
@@ -3132,7 +3586,7 @@ def run_live_gauntlet_batch(
 
     from selfaware.game.ucp import shc
 
-    schedule = build_gauntlet_schedule(balance_mode, base_seed=base_seed, stages=stages)[
+    schedule = build_gauntlet_schedule(balance_mode, base_seed=base_seed, stages=stages, pack=pack)[
         :max_matches
     ]
 
@@ -3173,7 +3627,8 @@ def run_live_gauntlet_batch(
 
     def ensure_ai(personality: str, pack_path: str) -> Path:
         nonlocal ai_proc, ai_log_fp, active_personality
-        ai_log_path = out_dir / f"ai_run_{personality}.log"
+        safe_tag = re.sub(r"[^A-Za-z0-9._-]+", "_", str(personality)).strip("_") or "custom"
+        ai_log_path = out_dir / f"ai_run_{safe_tag}.log"
         if ai_proc is not None and ai_proc.poll() is None and active_personality == personality:
             return ai_log_path
         stop_ai()
@@ -3834,6 +4289,7 @@ def _load_outcomes_from_jsonl(
             "freeze_learning",
             "game_over",
             "row_digest",
+            "cap_margin",
         ):
             if copy_key in row and row[copy_key] is not None:
                 meta[copy_key] = row[copy_key]
@@ -3948,6 +4404,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_gauntlet.add_argument("--out-dir", required=True, type=Path)
     p_gauntlet.add_argument("--vs-path", type=Path, default=None)
     p_gauntlet.add_argument("--stages", default="")
+    p_gauntlet.add_argument(
+        "--pack",
+        default=None,
+        help="Optional personality name or explicit ai-pack.v2 JSON path for all gauntlet stages",
+    )
     p_gauntlet.add_argument("--max-matches", type=int, default=15)
     p_gauntlet.add_argument("--max-ticks", type=int, default=24000)
     p_gauntlet.add_argument("--match-timeout-s", type=float, default=0.0)
@@ -4001,6 +4462,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             out_dir=args.out_dir,
             vs_path=args.vs_path,
             stages=stages or None,
+            pack=args.pack,
             max_matches=args.max_matches,
             max_ticks=args.max_ticks,
             match_timeout_s=args.match_timeout_s,

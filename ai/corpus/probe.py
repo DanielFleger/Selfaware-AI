@@ -247,6 +247,31 @@ WORDS_UNIT_XBOW_DAMAGE = 80
 ADDR_UNIT_MELEE_DAMAGE = 0x00B4EE60  # MELEE_DAMAGE[80][80] (+0x0F14)
 WORDS_UNIT_MELEE_ROW = 80
 
+# OpenSHC DAT_EntityDefinedData::EntityTypeArrayForProjectileRange[38] (0x005B6358).
+# Rebalancer-1.1.9 writes xbow/catapult/treb/mangonel/towerbal/slinger/firethrower/fbal
+# directly into this table, and splits bow units (22/70/74) via the trampoline at
+# `range_split_addr1` (`0x0054B201` in `UnitsState::acquireShootTarget`).
+ADDR_PROJECTILE_RANGES = 0x005B6358
+WORDS_PROJECTILE_RANGES = 38
+
+ENTITY_RANGE_INDEX_TO_UNIT_IDS: Mapping[int, tuple[int, ...]] = MappingProxyType(
+    {
+        1: (UT_E_ARCHER, UT_A_ARCHER, UT_A_HARCHER),  # ET_ARROW_AND_DEFAULT (54 Vanilla)
+        2: (UT_S_CATAPULT,),  # ET_CATAPULT (75 Vanilla, 57 Ascension)
+        3: (UT_S_TREBUCHET,),  # ET_TREBUCHET (85 Vanilla, 68 Ascension)
+        4: (UT_S_MANGONEL,),  # ET_MANGONEL (70 Vanilla, 54 Ascension)
+        7: (UT_E_XBOW,),  # ET_CROSSBOWARROW (54 Vanilla, 40 Ascension)
+        20: (UT_S_BALLISTA,),  # ET_BALLISTA (85 Vanilla, 68 Ascension)
+        33: (UT_A_SLINGER,),  # ET_SLINGER (22 Vanilla, 18 Ascension)
+        34: (UT_A_FIRETHROWER,),  # ET_FIRETHROWER (11 Vanilla, 11 Ascension)
+        37: (UT_S_FBALLISTA,),  # ET_FIREBALLISTA (54 Vanilla, 39 Ascension)
+    }
+)
+
+# Exact 20 tradeable market resources (aligned with OpenSHC-Tools-AI/python/openshc_facts/balance.py,
+# excluding internal non-tradeable slots RT_LOGS=1, RT_PARTIALSTONE=5, RT_PARTIALPITCH=8, RT_GOLD=15).
+TRADEABLE_MARKET_RESOURCE_IDS: frozenset[int] = frozenset(VANILLA.resource_buy.keys())
+
 # Combat, siege, and utility unit types tracked by live combat probing (all 28 REBALANCER_UNIT_IDS)
 COMBAT_UNIT_IDS: tuple[int, ...] = (
     UT_TUNNELER,
@@ -555,6 +580,7 @@ DEFAULT_HOOK_SITES: Mapping[str, int] = MappingProxyType(
         "iron_double_pickup": 0x00566136,  # iron_wait_addr: vanilla 33 C9 vs rebalancer 83 B8
         "leather_per_cow": 0x00559FC5,  # leather_per_cow_address: 53 6A <n> 6A <n> 6A 05 52 50
         "siege_half_ammo": 0x0053E5DC,  # siege_initial_ammo_addr-9: 74 0E 66 C7 86 76 09 00 00 <u16 ammo>
+        "range_split": 0x0054B201,  # range_split_addr1: vanilla 8B 04 85 58 63 5B 00 or E9 -> range_split_asm1
         # Resource production hooks (rebalancer-1.1.9 resource_production_offset_map)
         "res_wood": 0x0054D1E4,  # woodcutter_func: sb@+1, bd@+10
         "res_stone": 0x00550FC1,  # quarry_grunt_func: sb@+1, bd@+3
@@ -595,6 +621,7 @@ EXPECTED_VANILLA_HOOK_PREFIXES: Mapping[str, bytes] = MappingProxyType(
         "iron_double_pickup": bytes.fromhex("33 C9 39 88 6C 86 F9 00 0F 94 C1"),
         "leather_per_cow": bytes.fromhex("53 6A 03 6A 03 6A 05 52 50"),
         "siege_half_ammo": bytes.fromhex("74 0E 66 C7 86 76 09 00 00 14 00"),
+        "range_split": bytes.fromhex("8B 04 85 58 63 5B 00 0F AF C0"),
         "res_wood": bytes.fromhex("6A 01 66 89 BE 82 88 38 01 6A 0C"),
         "res_stone": bytes.fromhex("6A 01 6A 08 55"),
         "res_iron": bytes.fromhex("6A 01 8D 80 6C 86 F9 00 6A 01"),
@@ -634,6 +661,7 @@ HOOK_SITE_WORDS: Mapping[str, int] = MappingProxyType(
         "iron_double_pickup": 4,
         "leather_per_cow": 4,
         "siege_half_ammo": 4,
+        "range_split": 4,
         "res_wood": 4,
         "res_stone": 4,
         "res_iron": 4,
@@ -926,6 +954,7 @@ def build_tick0_probe(
         {"peek": ADDR_UNIT_ARROW_DAMAGE, "worte": WORDS_UNIT_ARROW_DAMAGE},
         {"peek": ADDR_UNIT_STONE_DAMAGE, "worte": WORDS_UNIT_STONE_DAMAGE},
         {"peek": ADDR_UNIT_XBOW_DAMAGE, "worte": WORDS_UNIT_XBOW_DAMAGE},
+        {"peek": ADDR_PROJECTILE_RANGES, "worte": WORDS_PROJECTILE_RANGES},
         *(
             {"peek": unit_melee_row_address(uid), "worte": WORDS_UNIT_MELEE_ROW}
             for uid in COMBAT_MELEE_ATTACKER_IDS
@@ -1099,6 +1128,14 @@ def build_followup_probe(
                 target = resolve_trampoline(code, w_addr, 0)
                 want(target, 24)
 
+    # 8. Bow-unit range split trampoline (range_split_addr1 @ 0x0054B201: E9 -> range_split_asm1)
+    rs_addr = sites.get("range_split")
+    if rs_addr is not None:
+        code = _read_bytes(ram, rs_addr, 12)
+        if code is not None:
+            target = resolve_trampoline(code, rs_addr, 0)
+            want(target, 24)
+
     return [{"peek": addr, "worte": words} for addr, words in sorted(needed.items())]
 
 
@@ -1170,18 +1207,20 @@ def decode_ram_snapshot(
     if raw_rbuy is not None:
         vals = struct.unpack_from(f"<{WORDS_RENDERING_BUY_PRICES}i", raw_rbuy)
         for rid in range(1, min(25, len(vals))):
-            if vals[rid] > 0:
+            if rid in TRADEABLE_MARKET_RESOURCE_IDS and vals[rid] > 0:
                 r_buy[rid] = vals[rid]
     raw_rsell = _read_bytes(ram, ADDR_RENDERING_SALE_PRICES, WORDS_RENDERING_SALE_PRICES * 4)
     if raw_rsell is not None:
         vals = struct.unpack_from(f"<{WORDS_RENDERING_SALE_PRICES}i", raw_rsell)
         for rid in range(1, min(25, len(vals))):
-            if vals[rid] > 0:
+            if rid in TRADEABLE_MARKET_RESOURCE_IDS and vals[rid] > 0:
                 r_sell[rid] = vals[rid]
     raw_bs = _read_bytes(ram, ADDR_BUY_SELL_PRICES, WORDS_BUY_SELL_PRICES * 4)
     if raw_bs is not None:
         vals = struct.unpack_from(f"<{WORDS_BUY_SELL_PRICES}i", raw_bs)
         for rid in range(1, 25):
+            if rid not in TRADEABLE_MARKET_RESOURCE_IDS:
+                continue
             bp, sp = vals[rid * 2], vals[rid * 2 + 1]
             if bp > 0:
                 r_buy[rid] = bp
@@ -1373,6 +1412,8 @@ def decode_ram_snapshot(
     siege_half, siege_half_ok = _decode_siege_half_ammo(ram, sites, base.siege_half_ammo)
     if not siege_half_ok:
         failed_core.append("siege_half_ammo")
+    u_range, got_unit_ranges, range_failed = _decode_unit_ranges(ram, sites, base.unit_range)
+    failed_core.extend(range_failed)
 
     r_deliv, r_bonus, leather_per_cow, failed_res = _decode_resource_delivery_hooks(
         ram, sites, base.resource_delivery, base.resource_skirmish_bonus, base.leather_per_cow
@@ -1387,8 +1428,15 @@ def decode_ram_snapshot(
         start_resources=got_start_resources,
         no_rush_table=got_no_rush_table,
         resource_delivery=len(failed_res) == 0,
+        unit_ranges=got_unit_ranges,
         failed_hooks=tuple(failed_core + failed_res),
     )
+
+    field_prov = dict(base.field_provenance)
+    if got_unit_ranges:
+        field_prov["unit_range"] = "live_ram"
+    elif "unit_range" not in field_prov:
+        field_prov["unit_range"] = "openshc_141_base"
 
     return replace(
         base,
@@ -1413,6 +1461,7 @@ def decode_ram_snapshot(
         unit_xbow_damage=MappingProxyType(u_xbow),
         unit_stone_damage=MappingProxyType(u_stone),
         unit_speed_level=MappingProxyType(u_speed),
+        unit_range=MappingProxyType(u_range),
         unit_base_melee=MappingProxyType(u_melee),
         unit_melee_vs=MappingProxyType({k: MappingProxyType(v) for k, v in u_melee_vs.items()}),
         iron_double_pickup=iron_double,
@@ -1424,6 +1473,7 @@ def decode_ram_snapshot(
         skirmish_no_rush_ticks=no_rush,
         layout_id=layout_id,
         capabilities=caps,
+        field_provenance=MappingProxyType(field_prov),
     )
 
 
@@ -1836,6 +1886,88 @@ def _decode_iron_double_pickup(
     return default, False
 
 
+def _parse_range_split_stub(stub: bytes) -> dict[int, int] | None:
+    """Decode `rebalancer-1.1.9` `range_split_asm1` trampoline stub for bow unit ranges.
+
+    Matches `cmp eax, <uid>` (`83 F8 <u8>` or `3D <u32>`) for `UT_E_ARCHER (0x16)`,
+    `UT_A_ARCHER (0x46)`, and `UT_A_HARCHER (0x4A)` followed by `jne` (`75 xx` or
+    `0F 85 xxxx`) and `mov eax, <range>` (`B8 <u32>`).
+    """
+    want_uids = (UT_E_ARCHER, UT_A_ARCHER, UT_A_HARCHER)
+    found: dict[int, int] = {}
+    i = 0
+    n = len(stub)
+    while i < n and len(found) < len(want_uids):
+        uid: int | None = None
+        after_cmp = i
+        if i + 3 <= n and stub[i] == 0x83 and stub[i + 1] == 0xF8:
+            uid = stub[i + 2]
+            after_cmp = i + 3
+        elif i + 5 <= n and stub[i] == 0x3D:
+            (cand_uid,) = struct.unpack_from("<I", stub, i + 1)
+            uid = int(cand_uid)
+            after_cmp = i + 5
+        if uid in want_uids and uid not in found:
+            j = after_cmp
+            if j + 2 <= n and stub[j] == 0x75:
+                j += 2
+            elif j + 6 <= n and stub[j] == 0x0F and stub[j + 1] == 0x85:
+                j += 6
+            else:
+                i += 1
+                continue
+            if j + 5 <= n and stub[j] == 0xB8:
+                (rng,) = struct.unpack_from("<i", stub, j + 1)
+                if 1 <= rng <= 250:
+                    found[uid] = int(rng)
+                    i = j + 5
+                    continue
+        i += 1
+    if len(found) == len(want_uids):
+        return found
+    return None
+
+
+def _decode_unit_ranges(
+    ram: Mapping[int, bytes],
+    sites: Mapping[str, int],
+    base_range: Mapping[int, int],
+) -> tuple[dict[int, int], bool, list[str]]:
+    """Decode live unit projectile ranges from `EntityTypeArrayForProjectileRange[38]` + `range_split`."""
+    u_range = dict(base_range)
+    failed: list[str] = []
+
+    raw_tbl = _read_bytes(ram, ADDR_PROJECTILE_RANGES, WORDS_PROJECTILE_RANGES * 4)
+    got_table = raw_tbl is not None
+    if raw_tbl is not None:
+        vals = struct.unpack_from(f"<{WORDS_PROJECTILE_RANGES}i", raw_tbl)
+        for et_idx, uids in ENTITY_RANGE_INDEX_TO_UNIT_IDS.items():
+            val = vals[et_idx]
+            if 1 <= val <= 250:
+                for uid in uids:
+                    u_range[uid] = int(val)
+
+    rs_addr = sites.get("range_split")
+    rs_ok = False
+    if rs_addr is not None:
+        code = _read_bytes(ram, rs_addr, 12)
+        if code is not None:
+            target = resolve_trampoline(code, rs_addr, 0)
+            if target is not None:
+                stub = _read_bytes(ram, target, 96)
+                if stub is not None:
+                    parsed = _parse_range_split_stub(stub)
+                    if parsed is not None:
+                        u_range.update(parsed)
+                        rs_ok = True
+            elif code[:7] == b"\x8b\x04\x85\x58\x63\x5b\x00":
+                rs_ok = True
+    if not rs_ok:
+        failed.append("range_split")
+
+    return u_range, (got_table and rs_ok), failed
+
+
 def _decode_siege_half_ammo(
     ram: Mapping[int, bytes], sites: Mapping[str, int], default: bool
 ) -> tuple[bool, bool]:
@@ -2096,11 +2228,16 @@ def from_rebalancer_json(
                     row[def_id] = int(dmg)
 
     u_range = dict(base.unit_range)
+    field_prov = dict(base.field_provenance)
     if isinstance(cfg_dict.get("ranges"), Mapping):
+        range_applied = False
         for rkey, rval in cfg_dict["ranges"].items():
             uid = RANGE_KEY_TO_UNIT_ID.get(rkey)
             if uid is not None:
                 u_range[uid] = int(rval)
+                range_applied = True
+        if range_applied:
+            field_prov["unit_range"] = "rebalancer_json"
 
     # Taxation
     tax_neutral = base.tax.neutral_level
@@ -2279,6 +2416,7 @@ def from_rebalancer_json(
         iron_double_pickup=bool(cfg_dict.get("enable_iron_double_pickup", base.iron_double_pickup)),
         leather_per_cow=int(cfg_dict.get("leather_per_cow", base.leather_per_cow)),
         siege_half_ammo=siege_half_ammo,
+        field_provenance=MappingProxyType(field_prov),
     )
 
 

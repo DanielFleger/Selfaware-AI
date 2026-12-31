@@ -148,6 +148,23 @@ TAKES_MAX = 16384  # cap for Aim.takes cache
 FILL = {lvl: memoryview(bytes((lvl,)) * WIDE) for lvl in range(256)}
 _ZERO_TO_ONE = bytes((1, *([0] * 255)))
 _NONZERO_TO_ONE = bytes((0, *([1] * 255)))
+_ALL_SEEN_LEVEL = bytes((len(SEEN),)) * CELLS  # level=4 -> SURELY[4] == 1.0 (SeenByAll)
+_REV_BIT_TRANS = tuple(
+    bytes((1 << ((d + 4) & 7)) if (b >> d) & 1 else 0 for b in range(256)) for d in range(8)
+)
+_HOME_TREES_MAX = 8
+
+
+def _reverse_link(link):
+    """Transposed link table where edge v->u exists iff edge u->v exists in `link`."""
+    acc = 0
+    for d, off in enumerate(ways.OFF):
+        plane = link.translate(_REV_BIT_TRANS[d])
+        if off > 0:
+            acc |= int.from_bytes(plane[:-off], "little") << (8 * off)
+        else:
+            acc |= int.from_bytes(plane[-off:], "little")
+    return bytearray(acc.to_bytes(CELLS, "little"))
 
 
 def fan(reach):
@@ -187,7 +204,18 @@ class Lines:
         self.split = {}  # view -> (ends, its cells by how far they are from the shooter): rings()
         self.climbs = None  # over(back=False)
         self._climbs_cache = {}  # back -> (road_rev, list of over-wall bits)
+        self._rev_link_cache = None  # (link_bytes, rev_link_bytearray)
         self.laid(range(CELLS))
+
+    def reverse_link(self):
+        """Transposed `self.map.link` (v->u iff u->v in `self.map.link`), byte-exact cached."""
+        link = self.map.link
+        cached = self._rev_link_cache
+        if cached is not None and cached[0] == link:
+            return cached[1]
+        rev = _reverse_link(link)
+        self._rev_link_cache = (bytes(link), rev)
+        return rev
 
     def over(self, back=False):
         """For each cell the steps besides those on foot by which an assassin gets over walls (ways.steep), as bits."""
@@ -426,6 +454,7 @@ class Aim:
         self._takes_tenths = array("i", bytes(4 * CELLS))
         self._takes_exact = True
         self._takes_snap = dict(TAKES)
+        self._rev = 0
 
     @staticmethod
     def _tenths(kind):
@@ -455,6 +484,7 @@ class Aim:
             if new_t10 is None:
                 exact = False
         self._takes_exact = exact
+        self._rev += 1
 
     def set(self, now):
         """These are the shooters now: {unit: (the cells he has a free line to, his kind)}."""
@@ -474,8 +504,10 @@ class Aim:
             if t10 is not None and not (use_native_tt and _native.aim_add_tenths(tt, cells, -t10)):
                 for cell in cells:
                     tt[cell] -= t10
+        added = False
         for nr, (cells, kind) in now.items():
             if nr not in self.bits:
+                added = True
                 bit = self.free.pop() if self.free else len(self.bits)
                 t10 = self._tenths(kind)
                 self.bits[nr] = bit, cells, kind, t10
@@ -492,6 +524,8 @@ class Aim:
         )
         if gone:
             self.takes = {0: 0.0}  # their bits may stand for others now
+        if gone or added:
+            self._rev += 1
 
     def hits(self, who):
         """What these shooters, given as bits, take off a man in their line in a tick."""
@@ -579,6 +613,8 @@ class Scene:
         self.heat = heat(self.map)
         self.beside = {}  # house number -> sides()
         self.exact = {}  # tile -> exactly()
+        self._home_trees = OrderedDict()  # (goal_cell, price, mode, use_native) -> reverse tree
+        self._home_py_seen = {}  # (goal_cell, price, mode) -> call count without native
         self._see([*hostile.values(), *lords])
         for nr, tile in hostile.items():
             if kinds.get(nr) not in REACH:
@@ -1082,14 +1118,20 @@ class Scene:
         """The same danger for somebody who is no assassin: him everybody sees who has a free line to him."""
         return SeenByAll(self)
 
-    def home(self, start, goal, price, harm=None):
-        """The way on foot from one tile to another on which somebody loses least, as tiles; [] when none leads there. `harm`: what he
-        loses in a tick on a cell, an assassin's when left out; `price`: the health a tick is worth to him. It looks towards the
-        goal first, so that a way across the whole map takes hundredths of a second."""
-        harm, start = harm or self._harm, tuple(start)
-        goal = self.map.footing(tuple(goal), start)
-        start = self.map.footing(start, goal)
-        first, last, link, gates = ways.cell(start), ways.cell(goal), self.map.link, self.gates
+    def _home_mode(self, harm):
+        """Classify `harm` for shared reverse route tree caching: 'assassin', 'all', or None (custom)."""
+        if harm is None or harm == self._harm:
+            return "assassin"
+        if (
+            getattr(harm, "__func__", None) is SeenByAll.at
+            and isinstance(getattr(harm, "__self__", None), SeenByAll)
+            and harm.__self__.scene is self
+        ):
+            return "all"
+        return None
+
+    def _home_astar(self, start, goal, first, last, price, harm):
+        link, gates = self.map.link, self.gates
         costs, before, done, step = {first: 0.0}, {first: None}, set(), PACE * price
         line = [(step * ways.apart(start, goal), first)]
         while line:
@@ -1108,6 +1150,172 @@ class Scene:
                     costs[there], before[there] = new, cell
                     heappush(line, (new + step * ways.apart(ways.tile_of(there), goal), there))
         return []
+
+    def _home_tree_valid(self, entry, mode, rev_link):
+        (
+            _costs,
+            _before,
+            _done,
+            cached_rev_link,
+            aim_rev,
+            cached_gates,
+            cached_heat,
+            cached_fights,
+            cached_level,
+        ) = entry
+        if cached_rev_link is not rev_link or aim_rev != self.aim._rev:
+            return False
+        if cached_gates != self.gates or cached_heat != self.heat or cached_fights != self.fights:
+            return False
+        if mode == "assassin" and cached_level != self.level:
+            return False
+        return True
+
+    def _build_home_tree(self, last, price, mode, use_native, rev_link):
+        if use_native:
+            level = self.level if mode == "assassin" else _ALL_SEEN_LEVEL
+            use_flood = mode == "assassin"
+            res = _native.cover_scene_tree(
+                rev_link,
+                level,
+                self.aim._takes_tenths,
+                self.fights,
+                self.heat,
+                None,
+                last,
+                price,
+                (),
+                math.inf,
+                None,
+                self.gates,
+                0.0,
+                1.0,
+                0.0,
+                False,
+                use_flood,
+            )
+            if res is not None:
+                costs_mv, before_view, done, _order, _topo = res
+                return costs_mv, before_view, done
+        shut = barred(bytes(CELLS), self.gates)
+        if mode == "assassin":
+            harm_fn = self._harm
+
+            def step(cell):
+                return PACE * (price + harm_fn(cell))
+
+            free = self.level.translate(_ZERO_TO_ONE)
+            for c in self.gates:
+                free[c] = 0
+            for c in self.fights:
+                free[c] = 0
+            for c in self.heat:
+                free[c] = 0
+            begun = flood(rev_link, last, free, PACE * price, step, shut=shut)
+            tree = grow(rev_link, {}, step, shut=shut, begun=begun)
+        else:
+            who, hits, fights, heat_map = self.who, self.hits, self.fights, self.heat
+
+            def step(cell):
+                return PACE * (
+                    price + hits(who[cell]) + fights.get(cell, 0.0) + heat_map.get(cell, 0.0)
+                )
+
+            if self.aim._takes_exact:
+                free = bytearray(b"\x01") * CELLS
+                for entry in self.aim.bits.values():
+                    for c in entry[1]:
+                        free[c] = 0
+                for c in self.gates:
+                    free[c] = 0
+                for c in fights:
+                    free[c] = 0
+                for c in heat_map:
+                    free[c] = 0
+                begun = flood(rev_link, last, free, PACE * price, step, shut=shut)
+                tree = grow(rev_link, {}, step, shut=shut, begun=begun)
+            else:
+                tree = grow(rev_link, {last: 0.0}, step, shut=shut)
+        return tree.costs, tree.before, tree.done
+
+    def _extract_home_way(self, costs, before, done, first, last, start):
+        if first == last:
+            return [start]
+        if done[first] == 1:
+            return _walk_forward(first, before)
+        if first in self.gates:
+            best_v = None
+            best_cost = math.inf
+            gates = self.gates
+            for off in STEPS[self.map.link[first]]:
+                there = first + off
+                if there in gates or done[there] != 1:
+                    continue
+                cost = costs[there]
+                if cost < best_cost:
+                    best_cost = cost
+                    best_v = there
+            if best_v is not None:
+                return [start, *_walk_forward(best_v, before)]
+        return []
+
+    def home(self, start, goal, price, harm=None):
+        """The way on foot from one tile to another on which somebody loses least, as tiles; [] when none leads there. `harm`: what he
+        loses in a tick on a cell, an assassin's when left out; `price`: the health a tick is worth to him. Shared reverse route trees
+        (native when available) are cached per `(goal, price, mode)` so many units returning to the same goal reuse one search."""
+        start = tuple(start)
+        goal = self.map.footing(tuple(goal), start)
+        start = self.map.footing(start, goal)
+        first, last = ways.cell(start), ways.cell(goal)
+        if not (0 <= first < CELLS and 0 <= last < CELLS):
+            return []
+        if first == last:
+            return [start]
+        if last in self.gates:
+            return []
+        mode = self._home_mode(harm)
+        if mode is None or not math.isfinite(price) or price < 0.0:
+            return self._home_astar(start, goal, first, last, price, harm or self._harm)
+        self.aim._sync_takes()
+        use_native = bool(_native is not None and _native.enabled() and self.aim._takes_exact)
+        price_f = float(price)
+        if not use_native:
+            py_key = (last, price_f, mode)
+            hits = self._home_py_seen.get(py_key, 0) + 1
+            self._home_py_seen[py_key] = hits
+            if hits == 1:
+                return self._home_astar(
+                    start,
+                    goal,
+                    first,
+                    last,
+                    price,
+                    self._harm if mode == "assassin" else harm,
+                )
+        rev_link = self.lines.reverse_link()
+        cache_key = (last, price_f, mode, use_native)
+        entry = self._home_trees.get(cache_key)
+        if entry is not None and self._home_tree_valid(entry, mode, rev_link):
+            self._home_trees.move_to_end(cache_key)
+            costs, before, done = entry[0], entry[1], entry[2]
+        else:
+            costs, before, done = self._build_home_tree(last, price_f, mode, use_native, rev_link)
+            snap_level = bytes(self.level) if mode == "assassin" else None
+            self._home_trees[cache_key] = (
+                costs,
+                before,
+                done,
+                rev_link,
+                self.aim._rev,
+                frozenset(self.gates),
+                dict(self.heat),
+                dict(self.fights),
+                snap_level,
+            )
+            self._home_trees.move_to_end(cache_key)
+            if len(self._home_trees) > _HOME_TREES_MAX:
+                self._home_trees.popitem(last=False)
+        return self._extract_home_way(costs, before, done, first, last, start)
 
     def to_go(self, goal, climbs=False, far=math.inf):
         """A Tree whose cost() is the number of tiles somebody has still to go from a tile to this one, by the ways her men have.
@@ -1629,6 +1837,21 @@ def way_to(cell, before):
         found.append(ways.tile_of(cell))
         cell = before[cell]
     return found[::-1]
+
+
+def _walk_forward(cell, before):
+    """Follow parent pointers in a reverse tree from `cell` to the root (`goal`), yielding forward tiles."""
+    found = []
+    if _native is not None and isinstance(before, _native.BeforeView):
+        arr = before._mv
+        while cell >= 0:
+            found.append(ways.tile_of(cell))
+            cell = arr[cell]
+        return found
+    while cell is not None:
+        found.append(ways.tile_of(cell))
+        cell = before[cell]
+    return found
 
 
 class Tree:
