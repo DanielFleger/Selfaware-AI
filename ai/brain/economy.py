@@ -478,8 +478,16 @@ def household(
             lacking = max(0, eaten - made)
             if not lacking or (level <= now and s["food"] >= eaten):
                 levels[level] = 0
-            elif buy and lacking * buy <= gold and (level <= NORMAL or sub50_recovery):
-                # she buys up to normal rations, or extra/double to escape a sub-50 population stall
+            elif buy and (
+                (level <= NORMAL and lacking * buy <= gold)
+                or (
+                    sub50_recovery
+                    and level > NORMAL
+                    and math.ceil(lacking / LOT) * LOT * buy <= gold
+                )
+            ):
+                # she buys up to normal rations, or discrete 5-piece market lots (`ProcessBuyOrSell.cpp:17`)
+                # of extra/double rations to escape a sub-50 population stall
                 levels[level] = lacking
     found = []
     for level, bought in levels.items():

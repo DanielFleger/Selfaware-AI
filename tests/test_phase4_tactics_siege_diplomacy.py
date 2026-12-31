@@ -2462,13 +2462,17 @@ def test_production_e2e_real_situation_read_without_test_flags(tmp_path, monkeyp
     focus_cmds = [c["angriff"] for c in flat_cmds if c.get("angriff", {}).get("ziel") == 801]
     assert focus_cmds
     focus_units = {nr for cmd in focus_cmds for nr in cmd["einheiten"]}
+    fortress_mod = _loader.load_file("samurai_fortress", str(ROOT / "ai" / "brain" / "fortress.py"))
+    expected_roof = list(fortress_mod.walkable_roof_tile((194, 265), facts.TOWER_ROUND_TYPE))
+    assert expected_roof == [197, 268]
     tower_walking = {
         nr
         for c in flat_cmds
-        if c.get("angriff", {}).get("lauf") == [194, 265]
+        if c.get("angriff", {}).get("lauf") == expected_roof
         for nr in c["angriff"]["einheiten"]
     }
     assert tower_walking
+    assert not any(c.get("angriff", {}).get("lauf") == [194, 265] for c in flat_cmds)
     assert focus_units.isdisjoint(tower_walking)
     # 5. Anti-projectile weave invoked automatically for relief march crossing crossbowman #802's arc!
     assert player.last_weave_plan is not None and len(player.last_weave_plan.waypoints) >= 2
@@ -3368,3 +3372,456 @@ def test_player_bastion_end_to_end_gatehouse_tower_and_garrison():
     player.bastion({"tick": 5400}, pic_asc)
     assert any("baue" in c and c["baue"]["mapper"] == 113 for batch in sent for c in batch)
     assert pic_asc["stone"] == 0
+
+
+def test_plan_bastion_site_benchmark_blocked_corners_and_garrison_overrides():
+    """P1-Perf & P1-#1 & P0-2:
+    1. `plan_bastion_site()` on a flat 400x400 map runs in < 50 ms (integral-image O(W^2)).
+    2. OpenSHC `placeTower.cpp:36-44` marks the 4 corner tiles of a 6x6 tower `L_BUILDING`
+       (indices 0, 5, 30, 35); corner-only contact MUST be rejected by `validate_attached_tower`.
+    3. `walkable_roof_tile()` returns an interior walkable roof tile, and `plan_garrison_assignments`
+       supports explicit `assassin_threat` override + optional `garrison_tile` without breaking `tile`.
+    """
+    import time
+
+    home = (200, 200)
+    threat = (260, 205)
+    blocked = {(200 + dx, 200 + dy) for dx in range(-2, 9) for dy in range(-2, 9)}
+
+    # 1. Flat 400x400 map benchmark (both plain and with realistic tile-scanning `can_place`)
+    t0 = time.perf_counter()
+    step_plain = fortress.plan_bastion_site(home=home, threat_origin=threat, blocked=blocked)
+    plain_ms = (time.perf_counter() - t0) * 1000.0
+    assert step_plain is not None and step_plain.kind == "gatehouse"
+    assert step_plain.paired_tower_corner is not None
+    assert plain_ms < 50.0, f"plan_bastion_site (plain) took {plain_ms:.2f} ms (limit 50 ms)"
+
+    def flat_can_place(corner, size):
+        gx, gy = corner
+        for dy in range(size):
+            for dx in range(size):
+                if not fortress.on_map((gx + dx, gy + dy)) or (gx + dx, gy + dy) in blocked:
+                    return False
+        return True
+
+    t1 = time.perf_counter()
+    step_cb = fortress.plan_bastion_site(
+        home=home, threat_origin=threat, blocked=blocked, can_place=flat_can_place
+    )
+    cb_ms = (time.perf_counter() - t1) * 1000.0
+    assert step_cb == step_plain
+    assert cb_ms < 50.0, f"plan_bastion_site (with can_place) took {cb_ms:.2f} ms (limit 50 ms)"
+
+    # 2. OpenSHC `placeTower.cpp:36` blocked parapet corners `(0,0), (5,0), (0,5), (5,5)`
+    assert fortress.tower_corner_offsets(facts.TOWER_SQUARE_TYPE) == frozenset(
+        {(0, 0), (5, 0), (0, 5), (5, 5)}
+    )
+    gate_fp = fortress.building_footprint(
+        (200, 200), facts.GATEHOUSE_SMALL_TYPE
+    )  # x=200..204, y=200..204
+    # Every corner-only placement touching the 5x5 gatehouse ONLY via one of the 4 blocked corners:
+    for bad_tower_corner in ((205, 195), (205, 204), (194, 195), (194, 204)):
+        res = fortress.validate_attached_tower(
+            bad_tower_corner,
+            facts.TOWER_SQUARE_TYPE,
+            wall_tiles=frozenset(),
+            gatehouse_tiles=gate_fp,
+        )
+        assert res.valid is False and res.attached is False
+        assert res.reason == "corner_only_contact"
+
+    # Single climbable wall tile touching ONLY NW corner (0,0) of tower (200, 200) -> rejected!
+    res_wall_corner = fortress.validate_attached_tower(
+        (200, 200),
+        facts.TOWER_SQUARE_TYPE,
+        wall_tiles={(199, 200)},
+        stair_anchors={(199, 200)},
+    )
+    assert res_wall_corner.valid is False and res_wall_corner.reason == "corner_only_contact"
+
+    # Shifting 1 tile so gatehouse touches non-corner edge offset `(0, 4)` -> accepted!
+    res_edge = fortress.validate_attached_tower(
+        (205, 196),
+        facts.TOWER_SQUARE_TYPE,
+        wall_tiles=frozenset(),
+        gatehouse_tiles=gate_fp,
+    )
+    assert (
+        res_edge.valid is True
+        and res_edge.attached is True
+        and res_edge.support_kind == "gatehouse"
+    )
+
+    # 3. `walkable_roof_tile()` & `plan_garrison_assignments()` overrides
+    gate_roof = fortress.walkable_roof_tile((200, 200), facts.GATEHOUSE_SMALL_TYPE)
+    tower_roof = fortress.walkable_roof_tile((205, 196), facts.TOWER_SQUARE_TYPE)
+    assert gate_roof == (202, 202)
+    assert tower_roof == (208, 199)
+    assert (tower_roof[0] - 205, tower_roof[1] - 196) not in fortress.tower_corner_offsets(
+        facts.TOWER_SQUARE_TYPE
+    )
+
+    # Explicit `assassin_threat=False` overrides `enemy_lords=(5,)` (fair_human_strict!)
+    orders_no_assassin = fortress.plan_garrison_assignments(
+        ranged_units=[101, 102],
+        melee_units=[201, 202, 203],
+        gatehouses=[{"id": 10, "tile": (200, 200), "garrison_tile": gate_roof}],
+        towers=[
+            {
+                "id": 20,
+                "tile": (205, 196),
+                "garrison_tile": tower_roof,
+                "type": facts.TOWER_SQUARE_TYPE,
+                "attached": True,
+            }
+        ],
+        keep_tile=(190, 210),
+        threat_origin=(260, 205),
+        enemy_lords=(5,),  # Saladin — MUST be ignored when assassin_threat=False!
+        assassin_threat=False,
+    )
+    gate_o = next(o for o in orders_no_assassin if o.role == "gatehouse_guard")
+    tower_o = next(o for o in orders_no_assassin if o.role == "tower_garrison")
+    assert gate_o.unit_ids == (201,)  # quota 1, NOT 2!
+    assert gate_o.destination == gate_roof
+    assert tower_o.destination == tower_roof
+
+    # Explicit `assassin_threat=True` sets quota 2 even when `enemy_lords=()`
+    orders_seen_assassin = fortress.plan_garrison_assignments(
+        ranged_units=[101],
+        melee_units=[201, 202, 203],
+        gatehouses=[{"id": 10, "tile": (200, 200)}],
+        towers=[],
+        keep_tile=(190, 210),
+        threat_origin=(260, 205),
+        enemy_lords=(),
+        assassin_threat=True,
+    )
+    assert orders_seen_assassin[0].unit_ids == (201, 202)
+    assert orders_seen_assassin[0].destination == (200, 200)  # default `tile` preserved!
+
+
+def test_wave2_bastion_real_journal_notstamped_fairness_and_runtime_fixes(tmp_path):
+    """Comprehensive Wave 2 verification of P0-1, P0-2, P0-5, P1-Perf, P1-#2, P1-#5/#6 & Mind wiring."""
+    import datetime
+    from types import SimpleNamespace
+
+    run = _loader.load_file("samurai_run", str(ROOT / "ai" / "run.py"))
+    record = _loader.load_file("samurai_record", str(ROOT / "ai" / "record" / "record.py"))
+    hands_mod = _loader.load_file("samurai_hands", str(ROOT / "ai" / "hands" / "hands.py"))
+    roads_mod = _loader.load_file("samurai_roads", str(ROOT / "ai" / "brain" / "roads.py"))
+    works_mod = _loader.load_file("samurai_works", str(ROOT / "ai" / "brain" / "works.py"))
+
+    table = {
+        name: {"mapper": 50 + idx, "b": 4, "laufzeit": idx + 1}
+        for idx, name in enumerate((*run.PLAN, *run.COMFORTS, *run.SAFETY, *run.STORES))
+    }
+    game_meta = {
+        "instance": "vanilla",
+        "folder": "c:/game",
+        "exe_bytes": 8383664,
+        "extensions": [],
+    }
+
+    def now_fn():
+        return datetime.datetime(2026, 12, 31, 3, 0, 0, tzinfo=datetime.timezone.utc)
+
+    uid_counter = iter(f"uid{i:04d}" for i in range(1, 50))
+
+    def id_fn():
+        return next(uid_counter)
+
+    # --- 1. P0-1: Real record.Journal in Player.bastion() + NotStamped halt on BOTH build & buy ---
+    jdir = tmp_path / "bastion_journals"
+    journal = record.Journal(
+        str(jdir), game_meta, now_fn, id_fn, lambda _m: None, "abcdef1", seat=2
+    )
+    fake_view = {
+        "view": facts.MATCH_VIEW,
+        "tick": 1000,
+        "seed": 7777,
+        "map": "Green Haven",
+        "players": [
+            {
+                "slot": 1,
+                "team": 2,
+                "ai_type": 2,
+                "current_ai": 1,
+                "human_entry": -1,
+                "population": 8,
+                "housing": 16,
+            },
+            {
+                "slot": 2,
+                "team": 1,
+                "ai_type": 0,
+                "current_ai": 16,
+                "human_entry": 1,
+                "population": 12,
+                "housing": 24,
+            },
+        ],
+        "buildings": {"1:41": 1, "2:41": 1},
+    }
+    journal.enter(
+        fake_view,
+        [
+            {"place": 1, "ai_type": 2, "current_ai": 1, "population": 0, "housing": 0},
+            {"place": 2, "ai_type": 0, "current_ai": 16, "population": 12, "housing": 24},
+        ],
+    )
+
+    p = run.Player(lambda _c: [], table, lambda _f: "", lambda _m: None, slot=2, journal=journal)
+    p.slot = 2
+    p.settled = True
+    p.buying = {works_mod.STONE: 14}
+    p.slots = None
+    flat_map = SimpleNamespace(
+        logic=[0] * (400 * 400),
+        number=[0] * (400 * 400),
+        height=[8] * (400 * 400),
+    )
+    p.roads = roads_mod.Roads()
+    p.roads.map = flat_map
+
+    class _StubHands:
+        def __init__(self, *, build_exc=None, buy_exc=None, build_ret=True, buy_ret=2):
+            self.tick = 5000
+            self.build_exc = build_exc
+            self.buy_exc = buy_exc
+            self.build_ret = build_ret
+            self.buy_ret = buy_ret
+            self.built = []
+            self.bought = []
+
+        def build(self, spec, corner):
+            if self.build_exc is not None:
+                raise self.build_exc
+            self.built.append((spec, corner))
+            return self.build_ret
+
+        def buy(self, ware, lots):
+            if self.buy_exc is not None:
+                raise self.buy_exc
+            self.bought.append((ware, lots))
+            return self.buy_ret
+
+    p.hands = _StubHands()
+    pic_bastion = {
+        "tick": 5000,
+        "blind": False,
+        "home": (180, 180),
+        "keeps": {1: (260, 180), 2: (180, 180)},
+        "enemies": [1],
+        "buildings": {facts.BARRACKS_TYPE: 1, facts.MARKET_TYPE: 1},
+        "stone": 50,
+        "gold": 2500,
+        "goods": {works_mod.STONE: 50, 15: 2500},
+        "fortress_gates": [],
+        "fortress_towers": [],
+        "fortress_walls": [],
+    }
+    p.bastion({"tick": 5000}, pic_bastion)
+    assert p._bastion_asked is not None and p._bastion_asked[0] == "gatehouse"
+    assert pic_bastion["stone"] < 50
+    journal.close()
+    # Every line written to real record.Journal must pass strict record.check()!
+    jfiles = list(jdir.rglob("*.jsonl*"))
+    assert len(jfiles) == 1
+    lines = record.read(str(jfiles[0]))
+    assert any(
+        ln.get("kind") == "decision" and ln.get("wanted") == "BT_SMALL_GATEHOUSE" for ln in lines
+    )
+    for ln in lines:
+        record.check(ln)
+
+    # NotStamped on Bastion build MUST halt unconditionally
+    p_halt_b = run.Player(lambda _c: [], table, lambda _f: "", lambda _m: None, slot=2)
+    p_halt_b.slot = 2
+    p_halt_b.settled = True
+    p_halt_b.roads = roads_mod.Roads()
+    p_halt_b.roads.map = flat_map
+    p_halt_b.hands = _StubHands(build_exc=hands_mod.NotStamped("unstamped"))
+    p_halt_b.bastion(
+        {"tick": 5000}, dict(pic_bastion, stone=50, goods={works_mod.STONE: 50, 15: 2500})
+    )
+    assert p_halt_b.stopped is True
+
+    # NotStamped on Bastion stone buy MUST halt unconditionally (never swallowed!)
+    p_halt_buy = run.Player(lambda _c: [], table, lambda _f: "", lambda _m: None, slot=2)
+    p_halt_buy.slot = 2
+    p_halt_buy.settled = True
+    p_halt_buy.buying = {works_mod.STONE: 14}
+    p_halt_buy.mind_pack = SimpleNamespace(castle=SimpleNamespace(tower_investment_bias=1.2))
+    p_halt_buy.roads = roads_mod.Roads()
+    p_halt_buy.roads.map = flat_map
+    p_halt_buy.hands = _StubHands(buy_exc=hands_mod.NotStamped("unstamped"))
+    p_halt_buy.bastion(
+        {"tick": 5000}, dict(pic_bastion, stone=0, goods={works_mod.STONE: 0, 15: 2500})
+    )
+    assert p_halt_buy.stopped is True
+
+    # Bastion stone buy deducts gold ONCE (never double-debited via _tick_spent!)
+    p_buy_ok = run.Player(lambda _c: [], table, lambda _f: "", lambda _m: None, slot=2)
+    p_buy_ok.slot = 2
+    p_buy_ok.settled = True
+    p_buy_ok.buying = {works_mod.STONE: 14}
+    p_buy_ok.mind_pack = SimpleNamespace(castle=SimpleNamespace(tower_investment_bias=1.2))
+    p_buy_ok.roads = roads_mod.Roads()
+    p_buy_ok.roads.map = flat_map
+    p_buy_ok.hands = _StubHands(buy_ret=2)
+    pic_buy = dict(pic_bastion, stone=0, gold=2500, goods={works_mod.STONE: 0, 15: 2500})
+    p_buy_ok._tick_spent = 0
+    p_buy_ok.bastion({"tick": 5000}, pic_buy)
+    assert pic_buy["gold"] == 2500 - 10 * 14
+    assert p_buy_ok._tick_spent == 0  # already deducted from picture["gold"]!
+
+    # --- 2. P0-2: Strict L0 projection allowlist + hidden unit counts + fair garrison ---
+    p_fair = run.Player(lambda _c: [], table, lambda _f: "", lambda _m: None, slot=2)
+    p_fair.slot = 2
+    raw_v = {
+        "view": facts.MATCH_VIEW,
+        "tick": 100,
+        "players": [
+            {
+                "slot": 1,
+                "team": 2,
+                "ai_type": 6,
+                "current_ai": 5,
+                "human_entry": -1,
+                "alive": 1,
+                "gold": 9999,
+                "goods": [99] * 24,
+                "pending_start_gold": 5000,
+                "pending_start_wood": 100,
+                "pending_start_stone": 50,
+                "pending_start_bread": 40,
+                "last_month_tax": 320,
+                "population": 45,
+                "housing": 60,
+                "army": 30,
+            },
+            {
+                "slot": 2,
+                "team": 1,
+                "ai_type": 0,
+                "current_ai": 16,
+                "human_entry": 1,
+                "alive": 1,
+                "gold": 1200,
+                "goods": [0] * 24,
+                "pending_start_gold": 800,
+                "population": 12,
+                "housing": 24,
+            },
+        ],
+        "buildings": {"1:67": 5, "1:68": 4, "1:41": 1, "2:67": 2},
+        "units": {"1:73": 12, "1:5": 4, "1:70": 8, "2:73": 3},
+    }
+    clean_v = p_fair.enforce_fairness_view(raw_v)
+    enemy_p = next(x for x in clean_v["players"] if x["slot"] == 1)
+    for forbidden in (
+        "gold",
+        "goods",
+        "pending_start_gold",
+        "pending_start_wood",
+        "pending_start_stone",
+        "pending_start_bread",
+        "last_month_tax",
+        "population",
+        "housing",
+        "army",
+    ):
+        assert forbidden not in enemy_p
+    assert "1:73" not in clean_v["units"] and "1:5" not in clean_v["units"]
+    assert clean_v["units"]["1:70"] == 8 and clean_v["units"]["2:73"] == 3
+
+    # --- 3. P0-5: Frozen Player.enter() isolates mirrored same-seed journals ---
+    jdir_f = tmp_path / "frozen_journals"
+    jf = record.Journal(str(jdir_f), game_meta, now_fn, id_fn, lambda _m: None, "abcdef1", seat=2)
+    pf = run.Player(
+        lambda _c: [], table, lambda _f: "", lambda _m: None, slot=2, journal=jf, frozen=True
+    )
+    pf.enter(fake_view, loaded=False)
+    uid1 = pf._active_match_uid
+    pf.enter(fake_view, loaded=False)
+    uid2 = pf._active_match_uid
+    jf.close()
+    assert uid1 and uid2 and uid1 != uid2
+    frozen_files = sorted(jdir_f.rglob("*.jsonl*"))
+    assert len(frozen_files) == 2
+    headers = [record.read(str(f))[0] for f in frozen_files]
+    assert {h["match_uid"] for h in headers} == {uid1, uid2}
+    assert all(h["frozen_runtime"] is True for h in headers)
+
+    # --- 4. P1-Perf: Seats.places() caches configured_ai_ids ---
+    calls = {"n": 0}
+
+    class _CfgSpy:
+        source_path = "spy.json"
+        personalities = ()
+
+        def configured_ai_ids(self, repo_root=None):
+            calls["n"] += 1
+            return {4, 5, 8, 12, 16}
+
+    seats_tbl = run.Seats(
+        lambda place, how, speak: run.Player(
+            lambda _c: [], table, lambda _f: "", speak, slot=place
+        ),
+        lambda _m: None,
+        engine_config=_CfgSpy(),
+    )
+    for _ in range(25):
+        assert seats_tbl.places(fake_view) == [2]
+    assert calls["n"] == 1
+
+    # --- 5. P1-#2: Refused garrison walk does NOT cache last_garrison_sig ---
+    class _RefuseWalkHands:
+        def stance(self, units, st):
+            return True
+
+        def order(self, orders):
+            return [False for _ in orders]
+
+    p_gar = run.Player(lambda _c: [], table, lambda _f: "", lambda _m: None, slot=2)
+    p_gar.slot = 2
+    p_gar.hands = _RefuseWalkHands()
+    g_pic = {
+        "home": (180, 180),
+        "keeps": {1: (260, 180), 2: (180, 180)},
+        "enemies": [1],
+        "army": {"ranged": [101], "melee": [201, 202]},
+        "positions": {101: (180, 180), 201: (180, 180), 202: (180, 180)},
+    }
+    p_gar.garrison_fortifications(
+        500,
+        g_pic,
+        gatehouses=[
+            {
+                "id": 10,
+                "tile": (190, 180),
+                "type": facts.GATEHOUSE_SMALL_TYPE,
+                "garrison_tile": (192, 182),
+            }
+        ],
+        towers=[],
+        assassin_threat=False,
+        dispatch=True,
+    )
+    assert p_gar._last_garrison_walk_ok is False
+    assert p_gar._garrison_targets == {}
+
+    # --- 6. P1-#5/#6 + Ascension 0k food protection ---
+    from dataclasses import replace
+
+    asc_rules = replace(
+        run.corpus.VANILLA,
+        unit_gold_cost={**run.corpus.VANILLA.unit_gold_cost, facts.CROSSBOWMAN: 30},
+    )
+    p_asc = run.Player(
+        lambda _c: [], table, lambda _f: "", lambda _m: None, slot=2, rules=asc_rules
+    )
+    prices_asc = p_asc._live_unit_prices()
+    assert facts.CROSSBOWMAN in prices_asc and prices_asc[facts.CROSSBOWMAN] == 30
+    assert p_asc._combat_unit_count({facts.PEASANT: 80, facts.LORD: 1, facts.CROSSBOWMAN: 5}) == 5

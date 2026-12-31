@@ -529,6 +529,7 @@ class DecisionContext:
     open_front_targets: int = 2
     lord_max_hp: int = 150000
     ally_tribute_requested: bool = False
+    ally_under_attack: bool = False
     critical_job_vacancies: int = 0
     promised_recruits: int = 0
     min_ready_wave_units: int = 1
@@ -2175,8 +2176,10 @@ class MindEngine:
         # 1. Ally defense relief (strictly combat enemy units visible near ally keep)
         ally_threat_units = 0
         ally_lord_injured = False
+        ally_lord_hp_ratio = 1.0
         if enemy_units is None:
             enemy_units = seat_view.visible_enemy_units()
+        max_lord_hp = float(max(1, ctx.lord_max_hp))
         for ally_seat in seat_view.allies.values():
             if ally_seat.keep is not None:
                 for eu in enemy_units:
@@ -2186,10 +2189,11 @@ class MindEngine:
                         and _chebyshev((eu.x, eu.y), ally_seat.keep) <= facts.THREAT_RADIUS * 2
                     ):
                         ally_threat_units += 1
-            if ally_seat.lord_health is not None and ally_seat.lord_health < int(
-                0.75 * ctx.lord_max_hp
-            ):
-                ally_lord_injured = True
+            if ally_seat.lord_health is not None:
+                hp_ratio = float(ally_seat.lord_health) / max_lord_hp
+                ally_lord_hp_ratio = min(ally_lord_hp_ratio, hp_ratio)
+                if hp_ratio < 0.75:
+                    ally_lord_injured = True
         ally_threat_strength = min(
             1.5, ally_threat_units / 3.0 + (0.45 if ally_lord_injured else 0.0)
         )
@@ -2199,20 +2203,42 @@ class MindEngine:
             support_fb_def if ally_threat_strength > 0.0 else 0.0
         )
 
-        # 2. Surplus tribute share (strictly from public ally request signal or visible poverty, NEVER hidden ally gold!)
+        # 2. Surplus tribute share (strictly from public distress signals, NEVER hidden ally gold!)
+        # Triggers whenever an ally is visibly distressed (active attack, enemy threat near keep,
+        # wounded lord < 75% HP, depleted buildings <= 1, or explicit public tribute request)
+        # AND our seat holds genuine gold surplus (`own_gold >= 300`, `tribute_gold >= 50`).
         surplus_gold = max(0.0, eco.gold - max(250.0, threat_cost_gold))
         tribute_gold = int(round(surplus_gold * team.tribute_surplus_share))
         ally_visibly_struggling = any(
             len(a.visible_buildings) <= 1 for a in seat_view.allies.values()
         )
-        tribute_wanted = (
-            ctx.ally_tribute_requested or ally_visibly_struggling
-        ) and tribute_gold >= 50
-        tribute_score = (
-            min(1.8, (tribute_gold / 250.0) * (1.0 + team.tribute_surplus_share) + support_fb_trib)
-            if tribute_wanted
-            else 0.0
+        ally_distressed = (
+            ctx.ally_tribute_requested
+            or ctx.ally_under_attack
+            or ally_threat_units > 0
+            or ally_lord_injured
+            or ally_visibly_struggling
         )
+        ally_distress_urgency = ally_threat_strength
+        if ctx.ally_under_attack:
+            ally_distress_urgency = max(ally_distress_urgency, 0.75)
+        if ally_visibly_struggling:
+            ally_distress_urgency = max(ally_distress_urgency, 0.65)
+        if ctx.ally_tribute_requested:
+            ally_distress_urgency = max(ally_distress_urgency, 0.60)
+        tribute_wanted = ally_distressed and eco.gold >= 300 and tribute_gold >= 50
+        if tribute_wanted:
+            base_tribute = (tribute_gold / 250.0) * (0.65 + team.tribute_surplus_share)
+            tribute_score = min(
+                3.5,
+                base_tribute * (0.55 + 0.35 * team.ally_defense_priority)
+                + ally_distress_urgency
+                * team.ally_defense_priority
+                * (1.25 * team.tribute_surplus_share)
+                + support_fb_trib,
+            )
+        else:
+            tribute_score = 0.0
 
         # 3. Joint strike with ally (strictly visible combat ally units engaging/approaching an enemy)
         ally_attacking_enemy: int | None = None
@@ -2253,6 +2279,8 @@ class MindEngine:
                     "surplus_gold": surplus_gold,
                     "tribute_gold": tribute_gold,
                     "ally_tribute_requested": ctx.ally_tribute_requested,
+                    "ally_under_attack": ctx.ally_under_attack or ally_threat_units > 0,
+                    "ally_lord_hp_ratio": round(ally_lord_hp_ratio, 4),
                     "ally_threat_strength": round(ally_threat_strength, 3),
                 },
             )

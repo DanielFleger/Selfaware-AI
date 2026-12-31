@@ -2,14 +2,14 @@
 
 ## 1. Fortification Specs (Vanilla 1.41 vs. Ascension 1.2.0)
 
-| Structure (`BuildingType`) | Size | Height | Stone Cost (V / A) | HP (V / A) | Mounted Engine? | Tunneler-Vulnerable? |
+| Structure (`BuildingType`) | Size | Height (`getBuildingHeightForBuildingID.cpp`) | Stone Cost (V / A) | HP (V / A) | Mounted Engine? | Tunneler-Vulnerable? |
 |---|---|---:|---:|---:|---|---|
-| **Lookout Tower** (`74`) | 3×3 | 304 (highest!) | 10 / 12 | 250 / 500 | No | **Yes** |
-| **Perimeter Turret** (`75`) | 4×4 | 156 | 10 / 6 | 1,000 / 2,000 | No | **Yes** |
-| **Defense Turret** (`76`) | 5×5 | 188 | 15 / 12 | 1,200 / 2,000 | No | **Yes** |
+| **Lookout Tower** (`74`) | 3×3 | 296 (highest!) | 10 / 12 | 250 / 500 | No | **Yes** |
+| **Perimeter Turret** (`75`) | 4×4 | 148 | 10 / 6 | 1,000 / 2,000 | No | **Yes** |
+| **Defense Turret** (`76`) | 5×5 | 180 | 15 / 12 | 1,200 / 2,000 | No | **Yes** |
 | **Square Tower** (`77`) | 6×6 | 192 | 35 / 25 | 1,600 / 2,000 | **Yes (1 max)** | **No (immune!)** |
 | **Round Tower** (`78`) | 6×6 | 192 | 40 / 40 | 2,000 / 3,600 | **Yes (1 max)** | **No (immune!)** |
-| **Small Stone Gatehouse** (`46`) | 5×5 | 136 | 10 / 10 | 1,000 / 1,500 | No | No (undermined via walls) |
+| **Small Stone Gatehouse** (`46`) | 5×5 | 128 | 10 / 10 | 1,000 / 1,500 | No | No (undermined via walls) |
 | **Large Stone Gatehouse** (`45`) | 7×7 | 128 | 20 / 18 | 2,000 / 3,000 | No | No |
 | **Drawbridge** (`49`) | 5×5 | — | 10 wood | 100 / 100 | No | Bridges a moat |
 | **High Stone Wall** (`M_MAPPER_WALL=25`) | 1×1 | 98 | 1 stone/tile | Wall HP | No | **Yes** |

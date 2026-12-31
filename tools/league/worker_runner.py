@@ -48,6 +48,7 @@ __all__ = [
 
 MAX_START_GOLD = 1_000_000
 EYE_GOLD_GOODS_INDEX = 14
+TICK1_MAX_TICK = 20
 
 # Canonical 1-based Stronghold Crusader `currentAIArray` character IDs (1..16).
 SHC_AI_CHARACTER_IDS: Mapping[str, int] = MappingProxyType(
@@ -540,13 +541,24 @@ def seed_matches_spec(observed_seed: Any, spec_seed: int) -> bool:
 
 
 def _has_live_eye_envelope(payload: Mapping[str, Any]) -> bool:
-    """True when `payload` carries the genuine `ai/eye/eye.lua` snapshot envelope (`cost`, `view`, `seats_kept`)."""
+    """True when `payload` carries the genuine `ai/eye/eye.lua` snapshot envelope (`cost`, `view`, `seats_kept`)
+    and has NO simulated, synthetic, malformed, unverified, or non-live provenance markers."""
+    prov_norm, is_sim, is_syn, malformed = _extract_provenance_flags(payload)
+    if is_sim or is_syn or malformed:
+        return False
+    if prov_norm is not None and prov_norm != "live":
+        return False
+    if _is_truthy_flag(payload.get("unverified")) or payload.get("verified") is False:
+        return False
     cost = payload.get("cost")
     return (
         isinstance(cost, Mapping)
         and _is_strict_int(cost.get("n"))
+        and int(cost["n"]) >= 0
         and _is_strict_int(payload.get("view"))
+        and int(payload["view"]) > 0
         and _is_strict_int(payload.get("seats_kept"))
+        and int(payload["seats_kept"]) >= 0
     )
 
 
@@ -668,17 +680,32 @@ def verify_tick1_resources(
         errors.append(
             f"Tick-1 snapshot has malformed provenance: {tick1_snapshot.get('provenance')!r}"
         )
-    if prov_norm is None and not is_sim and not is_syn and _has_live_eye_envelope(tick1_snapshot):
+    explicitly_unverified = (
+        _is_truthy_flag(tick1_snapshot.get("unverified")) or tick1_snapshot.get("verified") is False
+    )
+    if explicitly_unverified and prov_norm == "live":
+        prov_norm = "unverified"
+    if (
+        prov_norm is None
+        and not is_sim
+        and not is_syn
+        and not explicitly_unverified
+        and _has_live_eye_envelope(tick1_snapshot)
+    ):
         prov_norm = "live"
 
     raw_tick = tick1_snapshot.get("tick")
     if not _is_strict_int(raw_tick):
-        errors.append(f"Expected strict integer Tick-1 tick in 1..20, got {raw_tick!r}")
+        errors.append(
+            f"Expected strict integer Tick-1 tick in 1..{TICK1_MAX_TICK}, got {raw_tick!r}"
+        )
         tick = -1
     else:
         tick = int(raw_tick)
-        if tick < 1 or tick > 20:
-            errors.append(f"Expected Tick-1 snapshot (tick in 1..20), got tick={tick}")
+        if tick < 1 or tick > TICK1_MAX_TICK:
+            errors.append(
+                f"Expected Tick-1 snapshot (tick in 1..{TICK1_MAX_TICK}), got tick={tick}"
+            )
 
     obs_ausgleich: int | None = None
     if "ausgleich" not in tick1_snapshot or tick1_snapshot["ausgleich"] is None:
@@ -1067,16 +1094,22 @@ def match_outcome_from_live_artifacts(
     *,
     elimination_ticks: Mapping[int, int] | None = None,
     require_game_over: bool = True,
+    timed_out: bool = False,
+    tick_cap_reached: bool = False,
 ) -> Any:
     """Convert real live match artifacts (`MatchSpec` + Tick-1 audit + terminal `eye.json`)
     into a fail-closed `MatchOutcome`.
 
     - Preserves canonical corner-ordered `teams` (sorted by `seat.corner` to match
       `ratings.py` schedule verification regardless of `spec.seats` permutation).
-    - NEVER launders synthetic/simulated inputs into `live` provenance.
-    - Strictly correlates Tick-1 (`1 <= tick <= 25`, observed gold == `spec.start_gold` for
-      every scheduled seat) and terminal snapshot (`tick > tick1.tick`, strict boolean
-      `game_over is True`, matching `map`/`seed`/`team` when present, zero duplicate slots).
+    - NEVER launders synthetic/simulated/unverified inputs into `live` provenance (requires
+      verified live provenance on BOTH Tick-1 and terminal artifacts).
+    - Strictly correlates Tick-1 (`1 <= tick <= 20`, observed gold == `spec.start_gold` for
+      every scheduled seat) and terminal snapshot (`tick > tick1.tick`, strict `game_over`
+      in `{0, 1, False, True}`, strict `alive` in `{0, 1, False, True}`, exactly one winning
+      team for `status == "completed"`, matching `map`/`seed`/`team`, zero duplicate slots).
+    - Distinguishes genuine `tick_cap` / timeout (`game_over == 0` with `timed_out=True` or
+      `tick_cap_reached=True`) from unexpected crashes (`status == "crash"`).
     - Uses `elimination_ticks` (recorded during play) when available so 4p FFA losers retain
       exact elimination order even after OpenSHC overwrites `alive` flags at game over.
     """
@@ -1113,19 +1146,33 @@ def match_outcome_from_live_artifacts(
     t1_prov_malformed = t1_prov_raw is not None and t1_prov is None
     t1_sim = _is_truthy_flag(getattr(tick1_result, "simulated", False)) or t1_prov == "simulated"
     t1_syn = _is_truthy_flag(getattr(tick1_result, "synthetic", False)) or t1_prov == "synthetic"
+    t1_unverified = (
+        _is_truthy_flag(getattr(tick1_result, "unverified", False))
+        or getattr(tick1_result, "verified", None) is False
+    )
 
     term_prov, term_sim, term_syn, term_prov_malformed = _extract_provenance_flags(terminal_eye)
+    term_unverified = (
+        _is_truthy_flag(terminal_eye.get("unverified")) or terminal_eye.get("verified") is False
+    )
     is_sim = t1_sim or term_sim
     is_syn = t1_syn or term_syn
     contradictory_prov = t1_prov is not None and term_prov is not None and t1_prov != term_prov
-    has_verified_live_origin = (
-        not is_sim
-        and not is_syn
+    t1_is_live = (
+        t1_prov == "live"
+        and not t1_sim
+        and not t1_syn
         and not t1_prov_malformed
-        and not term_prov_malformed
-        and not contradictory_prov
-        and (term_prov == "live" or t1_prov == "live" or _has_live_eye_envelope(terminal_eye))
+        and not t1_unverified
     )
+    term_is_live = (
+        (term_prov == "live" or (term_prov is None and _has_live_eye_envelope(terminal_eye)))
+        and not term_sim
+        and not term_syn
+        and not term_prov_malformed
+        and not term_unverified
+    )
+    has_verified_live_origin = t1_is_live and term_is_live and not contradictory_prov
     if is_sim:
         eff_prov = "simulated"
     elif is_syn:
@@ -1135,7 +1182,8 @@ def match_outcome_from_live_artifacts(
     elif has_verified_live_origin:
         eff_prov = "live"
     else:
-        eff_prov = term_prov or t1_prov or "unknown"
+        non_live = [p for p in (term_prov, t1_prov) if p is not None and p != "live"]
+        eff_prov = non_live[0] if non_live else "unknown"
 
     raw_tick = terminal_eye.get("tick")
     duration_ticks = 0
@@ -1192,7 +1240,7 @@ def match_outcome_from_live_artifacts(
     if tick1_result.ok is not True:
         return _invalid_outcome("invalid", f"nonboolean_tick1_ok:{tick1_result.ok!r}")
     t1_tick = getattr(tick1_result, "tick", None)
-    if not _is_strict_int(t1_tick) or not (1 <= int(t1_tick) <= 25):
+    if not _is_strict_int(t1_tick) or not (1 <= int(t1_tick) <= TICK1_MAX_TICK):
         return _invalid_outcome("invalid", f"invalid_tick1_tick:{t1_tick!r}")
     obs_gold = getattr(tick1_result, "observed_gold", None) or {}
     if not isinstance(obs_gold, Mapping) or not obs_gold:
@@ -1227,7 +1275,8 @@ def match_outcome_from_live_artifacts(
     norm_go = normalize_eye_game_over(terminal_eye.get("game_over"))
     if norm_go is None:
         return _invalid_outcome("invalid", f"malformed_game_over:{terminal_eye.get('game_over')!r}")
-    if require_game_over and norm_go is not True:
+    is_timeout_cap = bool(timed_out or tick_cap_reached)
+    if require_game_over and norm_go is not True and not is_timeout_cap:
         return _invalid_outcome("crash", f"nonterminal_game_over:{terminal_eye.get('game_over')!r}")
 
     eye_map = terminal_eye.get("map")
@@ -1254,6 +1303,9 @@ def match_outcome_from_live_artifacts(
             return _invalid_outcome("invalid", f"duplicate_terminal_slot:{raw_slot}")
         players_by_slot[int(raw_slot)] = row
 
+    alive_by_slot: dict[int, int] = {}
+    lord_hp_by_slot: dict[int, int] = {}
+    score_by_slot: dict[int, int] = {}
     for s in seats:
         slot = int(s.slot)
         if slot not in players_by_slot:
@@ -1267,8 +1319,29 @@ def match_outcome_from_live_artifacts(
             return _invalid_outcome(
                 "invalid", f"team_mismatch_slot_{slot}:{row['team']!r}!={s.team}"
             )
-        if "alive" not in row and "lord_hp" not in row:
-            return _invalid_outcome("invalid", f"empty_terminal_seat_state:{slot}")
+        if "alive" not in row:
+            return _invalid_outcome("invalid", f"missing_alive_slot_{slot}")
+        raw_alive = row["alive"]
+        if isinstance(raw_alive, bool):
+            alive_by_slot[slot] = 1 if raw_alive else 0
+        elif _is_strict_int(raw_alive) and int(raw_alive) in (0, 1):
+            alive_by_slot[slot] = int(raw_alive)
+        else:
+            return _invalid_outcome("invalid", f"invalid_alive_slot_{slot}:{raw_alive!r}")
+        raw_hp = row.get("lord_hp")
+        if raw_hp is None:
+            lord_hp_by_slot[slot] = 0
+        elif _is_strict_int(raw_hp) and int(raw_hp) >= 0:
+            lord_hp_by_slot[slot] = int(raw_hp)
+        else:
+            return _invalid_outcome("invalid", f"invalid_lord_hp_slot_{slot}:{raw_hp!r}")
+        raw_score = row.get("score") if "score" in row else row.get("gold")
+        if raw_score is None:
+            score_by_slot[slot] = 0
+        elif _is_strict_int(raw_score):
+            score_by_slot[slot] = int(raw_score)
+        else:
+            return _invalid_outcome("invalid", f"invalid_score_slot_{slot}:{raw_score!r}")
         raw_et = row.get("eliminated_tick")
         if raw_et is not None and (
             not _is_strict_int(raw_et) or not (0 <= int(raw_et) <= duration_ticks)
@@ -1287,16 +1360,39 @@ def match_outcome_from_live_artifacts(
                 )
             elim_map[int(k)] = int(v)
 
+    alive_team_count = sum(
+        1 for grp in team_groups if any(alive_by_slot[int(s.slot)] == 1 for s in grp)
+    )
+    if norm_go is False and is_timeout_cap:
+        if alive_team_count == 0:
+            return _invalid_outcome("invalid", "no_alive_team_at_tick_cap")
+        timeout_meta = dict(base_meta)
+        timeout_meta["timed_out"] = bool(timed_out)
+        timeout_meta["tick_cap_reached"] = bool(tick_cap_reached)
+        return MatchOutcome(
+            match_id=str(spec.match_id),
+            block_id=str(spec.block_id),
+            mode=mode,
+            balance=str(spec.balance),
+            start_gold=int(spec.start_gold),
+            map_name=str(spec.map_name),
+            split=str(spec.split),
+            teams=teams,
+            ranks=tuple(1 for _ in teams),
+            duration_ticks=duration_ticks,
+            status="tick_cap",
+            metadata=timeout_meta,
+            parent_block_id=parent_bid,
+        )
+
+    # OpenSHC checkSkirmishGameDefeat.cpp:114-125: ordinary completed skirmish has exactly 1 winning team.
+    if alive_team_count != 1:
+        return _invalid_outcome("invalid", f"expected_single_winning_team_got:{alive_team_count}")
+
     def _seat_score(slot: int) -> tuple[int, int, int, int]:
         row = players_by_slot[slot]
-        raw_alive = row.get("alive")
-        if isinstance(raw_alive, bool):
-            alive = 1 if raw_alive else 0
-        elif _is_strict_int(raw_alive) and int(raw_alive) in (0, 1):
-            alive = int(raw_alive)
-        else:
-            alive = 1 if int(row.get("lord_hp", 0) or 0) > 0 else 0
-        lord_hp = int(row.get("lord_hp", 0) or 0)
+        alive = alive_by_slot[slot]
+        lord_hp = lord_hp_by_slot[slot]
         if alive:
             elim_tick = duration_ticks
         elif slot in elim_map:
@@ -1304,8 +1400,7 @@ def match_outcome_from_live_artifacts(
         else:
             raw_et = row.get("eliminated_tick", 0)
             elim_tick = int(raw_et) if _is_strict_int(raw_et) else 0
-        score = int(row.get("score", row.get("gold", 0)) or 0)
-        return (alive, elim_tick, lord_hp, score)
+        return (alive, elim_tick, lord_hp, score_by_slot[slot])
 
     group_scores = [
         (

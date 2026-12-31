@@ -46,8 +46,8 @@ All equations below are verified against `OpenSHC` 1.41 HD (`3BB0A8C1`) and `Asc
 - **Ascension increments:** `[-40,-20,-10,-8,-6,-5,-4,-3,-2,-1 | +5,+8,+12,+16,+20,+24,+28,+32,+36,+40,+40]` (steeper penalties below 50, slower at 50–64).
 
 ## 3. Food Consumption & Ale Economics
-- **Food Consumption (`processFoodConsumption` @ `0x00458AD0`):**
-  - `foodClockSpeed = pop * 3` (Human) vs **`pop * 180 / 100` (Skirmish AI = 60% of human!)**.
+- **Food Consumption (`processFoodConsumption` @ `0x00458AD0` — derived from `shc-lexicon` / binary analysis; pinned OpenSHC declares the symbol without the full function body):**
+  - `foodClockSpeed = pop * 3` (Human) vs **`pop * 180 / 100` (Skirmish AI = 60% of human, per `shc-lexicon` / binary analysis of `0x00458AD0`)**.
   - Multipliers: None `0`, Half `/2`, Normal `×1`, Extra `×3/2`, Double `×2`.
   - Consumes 1 food when `foodClock > 15000` (rotating Bread -> Cheese -> Meat -> Apples).
   - Human Normal monthly burn = `800 * 3 * P / 15000 = 0.16 * P` food/month (e.g., 60 pop = **9.6 food/month**).
@@ -88,3 +88,4 @@ All equations below are verified against `OpenSHC` 1.41 HD (`3BB0A8C1`) and `Asc
 2. **Buy Batches (`ProcessBuyOrSell.cpp`):** Always **5** units. Fails silently if stockpile/granary/armory has no free tile!
 3. **Demolition Refund:** `floor(cost * 50 / 100)` per resource; lost if storage is full.
 4. **Stockpile Relocation Trick:** Spend initial wood before demolishing an empty Stockpile (`0` cost) to relocate closer to wood/stone/iron; demolishing a non-empty Stockpile **destroys all stored goods**!
+5. **Allied Tribute / Goods Transfer (`GCT_SEND_PLAYER_TO_PLAYER_REQUEST = 113`, `SendPlayerToPlayerRequestOrResponse.cpp`):** `Param0 = 2` dispatches `ProcessAllyGoodsRequest(receiver, resourceType, amount, sender)`. `RT_GOLD (15)` transfers directly (clamped to sender's gold); physical goods invoke `processResourceGain` / `processResourceLoss` so overflow above the receiver's free storage is lost silently. The engine handler does not check team membership — callers/bridges must enforce ally-only checks (Fairness F3) and verify receiver storage capacity before sending.

@@ -71,7 +71,7 @@ local GOODS = 1232  -- # source: types.json PlayerData currentResources int[25] 
 -- exposing pending_start_* lets Tick-1 checks and opening solvers see true starting gold/wood/stone/bread immediately.
 local P_PENDING_START_WOOD  = 1140  -- 0x46C + RT_WOOD(2)*4
 local P_PENDING_START_STONE = 1148  -- 0x46C + RT_STONE(4)*4
-local P_PENDING_START_BREAD = 1176  -- 0x46C + RT_BREAD(11)*4
+local P_PENDING_START_BREAD = 1172  -- 0x46C + RT_BREAD(10)*4 (OpenSHC ResourceType.hpp: RT_BREAD=10, RT_CHEESE=11)
 local P_PENDING_START_GOLD  = 1192  -- 0x46C + RT_GOLD(15)*4
 local SEAT_PROBE_EVERY = 50  -- periodic re-probe interval in ticks (~1s) to detect starter exit/crash when seat memory is unchanged
 local SEAT_PROBE_SECONDS = 2.0  -- wall-clock fallback so paused games still detect starter exit/crash
@@ -79,8 +79,9 @@ local SEAT_PROBE_SECONDS = 2.0  -- wall-clock fallback so paused games still det
 local sfmt, tconcat, schar, mfloor = string.format, table.concat, string.char, math.floor
 
 local lastTick, lastView, lastGameOver = -1, -1, -1
+local costSeed, costLastTick = nil, -1
 local kept = 0  -- how often the eye has put a human entry back since the game started; every view shows it
-local cost = { n = 0, last = 0, max = 0, sum = 0 }  -- os.clock per write that was swapped in, measured in the game itself
+local cost = { n = 0, last = 0, max = 0, sum = 0 }  -- per-match os.clock latency per write that was swapped in
 
 -- Cached seat memory signature for zero-syscall keep_seats() fast path
 local seatAi    = { 0, 0, 0, 0, 0, 0, 0, 0 }
@@ -139,7 +140,7 @@ local function read_map_json()
   return '"' .. tconcat(mapParts, "", 1, m) .. '"'
 end
 
-local function snapshot_json(tick, view, gameOver)
+local function snapshot_json(tick, view, gameOver, seed)
   local readInt = core.readInteger
   local readWord = core.readSmallInteger
 
@@ -153,7 +154,7 @@ local function snapshot_json(tick, view, gameOver)
     bldKeyCount = 0
   end
 
-  local seed = readInt(SEED) or 0
+  if seed == nil then seed = readInt(SEED) or 0 end
   if not mapCacheValid or seed ~= cachedMapSeed or view ~= cachedMapView or tick < lastTick or lastTick < 0 then
     cachedMapJson = read_map_json()
     cachedMapSeed = seed
@@ -458,9 +459,18 @@ function M.tick()
   -- every game tick, whenever the screen changes while the tick stands, and whenever game_over flips
   -- (checkSkirmishGameDefeat can flip gameOver 0 -> 1 at unchanged tick and view)
   if t == lastTick and view == lastView and gameOver == lastGameOver then return end
+  -- Reset per-match latency stats whenever match seed changes or tick rewinds so cost.max
+  -- reflects the current match rather than keeping an old spike across subsequent matches.
+  local seed = int(SEED)
+  if costSeed ~= nil and (seed ~= costSeed or t < costLastTick) then
+    cost.n, cost.last, cost.max, cost.sum = 0, 0, 0, 0
+    costSeed, costLastTick = seed, t
+  elseif costSeed == nil then
+    costSeed, costLastTick = seed, t
+  end
   local clock = type(os) == "table" and os.clock or nil
   local t0 = clock and clock() or 0
-  local ok, encoded = pcall(snapshot_json, t, view, gameOver)
+  local ok, encoded = pcall(snapshot_json, t, view, gameOver, seed)
   if not ok then return end
   -- write to a side file and swap it in, so the page never reads half a file; without os.rename write directly
   local swap = type(os) == "table" and os.rename ~= nil
@@ -481,8 +491,10 @@ function M.tick()
     end
   end
   lastTick, lastView, lastGameOver = t, view, gameOver
+  costSeed, costLastTick = seed, t
   if clock then  -- cost of this write in microseconds, shown with the next one
     local us = mfloor((clock() - t0) * 1000000)
+    if us < 0 then us = 0 end
     cost.n = cost.n + 1; cost.last = us; cost.sum = cost.sum + us
     if us > cost.max then cost.max = us end
   end

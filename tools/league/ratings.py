@@ -1093,6 +1093,16 @@ def _outcome_matches_spec(outcome: MatchOutcome, spec: Any) -> bool:
     if exp_teams is not None and outcome.teams != exp_teams:
         return False
     meta = outcome.metadata
+    spec_seed = getattr(spec, "seed", None)
+    if spec_seed is not None and "seed" in meta and meta["seed"] is not None:
+        raw_seed = meta["seed"]
+        if (
+            isinstance(raw_seed, bool)
+            or not isinstance(raw_seed, int)
+            or isinstance(spec_seed, bool)
+            or raw_seed != int(spec_seed)
+        ):
+            return False
     if "ausgleich" in meta and meta["ausgleich"] is not None:
         exp_aus = getattr(spec, "ausgleich", 3)
         if isinstance(meta["ausgleich"], bool) or int(meta["ausgleich"]) != int(exp_aus):

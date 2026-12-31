@@ -3495,3 +3495,289 @@ def test_her_lord_goes_back_when_it_tips_and_when_nobody_is_left():
 
 def test_her_lord_does_not_go_to_other_castles():
     assert of_her_lord(army.Council().decide(her_lord([THE_LORD], his=1))) == []
+
+
+# --- Astra P1-#3, P1-#4 & Opus #4: Defense lock, OpenSHC taxonomy, garrison exclusion & live FIGHT overlay ---
+
+
+def _campaign_picture(
+    *,
+    melee_count=16,
+    xbow_count=10,
+    ha_count=8,
+    defence=None,
+    hostile=None,
+    hostile_kinds=None,
+    **overrides,
+):
+    melee_ids = list(range(101, 101 + melee_count))
+    xbow_ids = list(range(201, 201 + xbow_count))
+    ha_ids = list(range(301, 301 + ha_count))
+    positions = {
+        **{nr: (60, 190) for nr in melee_ids},
+        **{nr: (62, 192) for nr in xbow_ids},
+        **{nr: (64, 194) for nr in ha_ids},
+    }
+    kinds = {
+        **{nr: army.ARAB_SWORDSMAN for nr in melee_ids},
+        **{nr: 23 for nr in xbow_ids},
+        **{nr: 74 for nr in ha_ids},
+    }
+    s = {
+        "tick": 12000,
+        "me": 1,
+        "blind": False,
+        "campaign_enabled": True,
+        "home": (63, 192),
+        "enemies": [2, 3],
+        "allies": [],
+        "keeps": {1: (63, 192), 2: (330, 60), 3: (200, 340)},
+        "defence": defence if defence is not None else {2: 45, 3: 10},
+        "army": {"melee": melee_ids, "ranged": xbow_ids + ha_ids, "raiders": []},
+        "positions": positions,
+        "kinds": kinds,
+        "hostile": hostile if hostile is not None else {901: (202, 338), 902: (205, 335)},
+        "hostile_kinds": hostile_kinds if hostile_kinds is not None else {901: 23, 902: 27},
+        "enemy_lords": {3: 999},
+        "threats": {},
+        "approaching": {},
+        "approaching_kinds": {},
+        "bands": [],
+        "idle": melee_ids + xbow_ids + ha_ids,
+        "goes": {},
+        "at_ease": set(),
+        "strolls": set(),
+        "fights": {},
+        "unsent": [],
+        "recruits": [],
+        "health": {nr: 20000 for nr in melee_ids},
+        "lord_unit": None,
+        "lord_guard": None,
+        "home_kinds": {23: xbow_count, 74: ha_count},
+        "houses": None,
+        "estate": (),
+        "shooters": [],
+        "foes": [],
+        "claimed": {},
+        "guards": {},
+        "guard_kinds": {},
+        "allies_at_kinds": {},
+        "defence_kinds": {2: {}, 3: {}},
+        "field_kinds": {2: {}, 3: {}},
+    }
+    s.update(overrides)
+    return s
+
+
+def test_campaign_defense_lock_suppress_offense_and_emergency_locks():
+    """Astra P1 #3: `_campaign()` MUST emit zero orders whenever `suppress_offense`,
+    `emergency_defense`, `hold_offense`, or a sandwich lock is active."""
+    base = _campaign_picture()
+    rest_melee = base["army"]["melee"]
+    rest_ranged = base["army"]["ranged"]
+
+    # Sanity baseline: unlocked campaign launches assault
+    c_open = army.Council()
+    assert c_open._campaign(base, rest_melee, rest_ranged)
+    assert c_open.campaign_out
+
+    # 1. Diplomacy SandwichAssessment with suppress_offense=True (actual field name, NOT `.locked`!)
+    sandwich_lock = army.diplomacy.SandwichAssessment(
+        sandwiched=True,
+        castle_first_lock=True,
+        suppress_offense=True,
+        active_neighbors=(2, 3),
+        defense_budget_ratio=0.75,
+        reason="sandwiched_by_2_neighbors_lock_castle_first",
+    )
+    c_sw = army.Council()
+    c_sw.sandwich = sandwich_lock
+    assert c_sw._campaign(base, rest_melee, rest_ranged) == []
+    assert c_sw.campaign_out == set()
+    assert c_sw._campaign_target is None
+
+    # 2. Full Council.decide() when two neighbors are actively approaching (triggers evaluate_ffa sandwich)
+    s_pinched = _campaign_picture(approaching={2: 10, 3: 10})
+    c_pinched = army.Council()
+    orders_pinched = c_pinched.decide(s_pinched)
+    assert c_pinched.sandwich is not None and c_pinched.sandwich.suppress_offense is True
+    assert not [
+        o
+        for o in orders_pinched
+        if o["because"]["reason"] in ("campaign_assault", "campaign_harass")
+    ]
+    assert c_pinched.campaign_out == set()
+
+    # 3. Direct state locks: suppress_offense, emergency_defense, hold_offense, defense_lock
+    for lock_kwargs in (
+        {"suppress_offense": True},
+        {"emergency_defense": True},
+        {"hold_offense": True},
+        {"mind_emergency_defense": True},
+        {"defense_lock": sandwich_lock},
+        {"defense_lock": {"suppress_offense": True}},
+    ):
+        c_locked = army.Council()
+        s_locked = _campaign_picture(**lock_kwargs)
+        assert c_locked._campaign(s_locked, rest_melee, rest_ranged) == [], lock_kwargs
+        assert c_locked.campaign_out == set(), lock_kwargs
+
+
+def test_campaign_openshc_unit_taxonomy_garrison_exclusion_and_mind_gating():
+    """Astra P1 #4: Verified OpenSHC unit IDs (zero Trader/Deer/Lion/Dog), strict garrison
+    exclusion (never pull tower Crossbowmen), and Mind campaign gating knobs."""
+    # Exact verified OpenSHC UnitType.hpp combat & siege taxonomy
+    assert army._CAMPAIGN_SIEGE == frozenset({39, 40, 41, 58, 59, 60, 61, 77})
+    assert army._CAMPAIGN_RANGED == frozenset({22, 23, 70, 72, 74, 76})
+    assert army._CAMPAIGN_MELEE == frozenset({24, 25, 26, 27, 28, 37, 75})
+    all_campaign_types = army._CAMPAIGN_SIEGE | army._CAMPAIGN_RANGED | army._CAMPAIGN_MELEE
+    assert len(all_campaign_types) == (
+        len(army._CAMPAIGN_SIEGE) + len(army._CAMPAIGN_RANGED) + len(army._CAMPAIGN_MELEE)
+    )
+    # Zero wildlife, traders, animals, peasants, assassins, or slaves!
+    forbidden = {1, 3, 42, 43, 44, 45, 46, 47, 51, 55, 62, 67, 68, 69, 71, 73}
+    assert all_campaign_types.isdisjoint(forbidden)
+
+    # Exposed Catapult (39) is prioritized over closer Trader (42), Deer (44), Lion (45), Caged Dog (67)
+    s_harass = _campaign_picture(
+        melee_count=4,
+        xbow_count=8,
+        ha_count=8,
+        hostile={
+            910: (190, 315),  # closer wildlife/civilian
+            911: (192, 315),
+            912: (194, 315),
+            913: (196, 315),
+            920: (185, 305),  # real Catapult (UT_S_CATAPULT = 39)
+        },
+        hostile_kinds={910: 42, 911: 44, 912: 45, 913: 67, 920: 39},
+    )
+    c_harass = army.Council()
+    harass_orders = [
+        o for o in c_harass.decide(s_harass) if o["because"]["reason"] == "campaign_harass"
+    ]
+    assert harass_orders
+    assert harass_orders[0]["verb"] == "attack" and harass_orders[0]["target"] == 920
+
+    # Garrison exclusion: stationed tower Crossbowmen (201..208) & gatehouse Swordsmen (101..104)
+    # are NEVER drafted into campaigns or pulled off their towers by decide()!
+    tower_xbows = set(range(201, 209))
+    gate_swords = set(range(101, 105))
+    garrisoned = tower_xbows | gate_swords
+    s_garr = _campaign_picture(garrisoned_units=garrisoned)
+    c_garr = army.Council()
+    orders_garr = c_garr.decide(s_garr)
+    assert c_garr.campaign_out, "Excess ungarrisoned units should still launch campaign"
+    assert c_garr.campaign_out.isdisjoint(garrisoned)
+    ordered_units = {nr for o in orders_garr for nr in o["units"]}
+    assert ordered_units.isdisjoint(garrisoned)
+
+    # Garrison exclusion in Horse-Archer harass mode too (garrisoned HA never drafted!)
+    garrisoned_ha = {301, 302}
+    s_ha_garr = _campaign_picture(
+        melee_count=4,
+        xbow_count=8,
+        ha_count=8,
+        garrisoned_units=tower_xbows | garrisoned_ha,
+    )
+    c_ha_garr = army.Council()
+    ha_orders = c_ha_garr.decide(s_ha_garr)
+    assert c_ha_garr.campaign_out == set(range(303, 309))
+    assert {nr for o in ha_orders for nr in o["units"]}.isdisjoint(tower_xbows | garrisoned_ha)
+
+    # Mind gating: campaign_min_army, campaign_assault_enabled, campaign_harass_enabled
+    s_high_min = _campaign_picture(campaign_min_army=30)
+    c_min = army.Council()
+    assert not [o for o in c_min.decide(s_high_min) if o["because"]["reason"] == "campaign_assault"]
+
+    s_no_assault = _campaign_picture(campaign_assault_enabled=False, campaign_harass_enabled=True)
+    c_na = army.Council()
+    na_orders = c_na.decide(s_no_assault)
+    assert not [o for o in na_orders if o["because"]["reason"] == "campaign_assault"]
+    assert [o for o in na_orders if o["because"]["reason"] == "campaign_harass"]
+
+    s_no_harass = _campaign_picture(
+        melee_count=4,
+        campaign_assault_enabled=False,
+        campaign_harass_enabled=False,
+    )
+    c_nh = army.Council()
+    assert not [
+        o
+        for o in c_nh.decide(s_no_harass)
+        if o["because"]["reason"] in ("campaign_assault", "campaign_harass")
+    ]
+
+
+def test_fight_for_rules_ascension_overlay_pure_cached_and_council_wiring():
+    """Opus Priority #4: `fight_for_rules(ascension_rules)` reflects Ascension Arab Swordsman
+    42,000 HP vs Vanilla 20,000 HP without mutating global `FIGHT`."""
+    import copy
+
+    from ai.corpus.probe import from_rebalancer_json
+    from ai.corpus.schema import VANILLA, VANILLA_COMBAT, combat_rules_from_ruleset
+
+    global_snapshot = copy.deepcopy(army.FIGHT)
+
+    # None & Vanilla return global FIGHT unchanged
+    assert army.fight_for_rules(None) is army.FIGHT
+    assert army.fight_for_rules(VANILLA) is army.FIGHT
+    assert army.fight_for_rules(VANILLA_COMBAT) is army.FIGHT
+
+    # Economic-only mod with zero combat changes also returns global FIGHT
+    eco_only = from_rebalancer_json({"resources": {"Wood": {"buy": 25}}}, name="eco_only")
+    assert army.fight_for_rules(eco_only) is army.FIGHT
+
+    # Ascension 1.2.0 unit stat overlay (Arab Swordsman: 42,000 HP, 400 arrow, 3,200 xbow, 140 melee)
+    asc_rules = from_rebalancer_json(
+        {
+            "units": {
+                "Arabian swordsman": {
+                    "goldCost": 140,
+                    "health": 42000,
+                    "arrowDamage": 400,
+                    "xbowDamage": 3200,
+                    "stoneDamage": 210,
+                    "baseMeleeDamage": 140,
+                }
+            },
+            "ranges": {
+                "archer_range": 40,
+                "xbow_range": 40,
+                "arabbow_range": 40,
+                "horse_archer_range": 40,
+            },
+        },
+        name="ascension_120_test",
+    )
+    asc_fight = army.fight_for_rules(asc_rules)
+    assert asc_fight is not army.FIGHT
+    assert army.fight_for_rules(asc_rules) is asc_fight  # cached identity for battle.FOUGHT!
+
+    assert asc_fight["health"][75] == 42000
+    assert army.FIGHT["health"][75] == 20000
+    assert asc_fight["melee"][75][27] == 140
+    assert army.FIGHT["melee"][75][27] == 50
+    assert asc_fight["shots"][22][75] == pytest.approx(400 / 1500.0, abs=1e-4)
+    assert asc_fight["shots"][23][75] == pytest.approx(3200 / 8000.0, abs=1e-4)
+    assert asc_fight["reach"][23] == 40 and army.FIGHT["reach"][23] == 54
+
+    # CombatRules derived from Ascension ruleset overlays identically
+    asc_combat = combat_rules_from_ruleset(asc_rules)
+    asc_combat_fight = army.fight_for_rules(asc_combat)
+    assert asc_combat_fight["health"][75] == 42000
+    assert asc_combat_fight["melee"][75][27] == 140
+    assert asc_combat_fight["shots"][23][75] == pytest.approx(3200 / 8000.0, abs=1e-4)
+
+    # Battle & army entrypoints respect optional `fight` / `rules`
+    vanilla_needed = army.swordsmen_against({27: 10})
+    asc_needed = army.swordsmen_against({27: 10}, fight=asc_fight)
+    assert asc_needed < vanilla_needed
+
+    c_asc = army.Council(rules=asc_rules)
+    assert c_asc._fight() is asc_fight
+    assert c_asc._fight({"rules": VANILLA}) is army.FIGHT
+    assert army.Council(fight=asc_fight)._fight() is asc_fight
+
+    # Global FIGHT table was NEVER mutated!
+    assert army.FIGHT == global_snapshot

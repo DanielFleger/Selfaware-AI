@@ -2360,3 +2360,151 @@ def test_pr7_author_negative_stubbed_jacobian_override_sync_fallback_and_validat
     for malformed in overflow_and_type_cases:
         with pytest.raises(AuthorValidationError):
             compile_author_spec(malformed)
+
+
+def test_opus2_quartermaster_emits_send_tribute_when_ally_under_attack_normal_buildings():
+    """Opus #2: `MindEngine._score_team()` MUST emit `send_tribute` for `Quartermaster`
+    when an ally with normal buildings (>1) is under active attack or wounded and we have
+    surplus gold (>= 300g), without relying on unreachable `<= 1` buildings or manual request."""
+
+    def _build_2v2_view(
+        *,
+        own_gold: int = 1200,
+        ally_lord_hp: int = 150000,
+        ally_attackers: int = 4,
+        ally_buildings: dict[str, int] | None = None,
+    ) -> Any:
+        goods = [0] * 24
+        goods[facts.EYE_GOODS_INDEX["GOLD"]] = own_gold
+        goods[facts.EYE_GOODS_INDEX["WOOD"]] = 90
+        goods[facts.EYE_GOODS_INDEX["STONE"]] = 40
+        goods[facts.EYE_GOODS_INDEX["FRUIT"]] = 100
+        bmap: dict[str, int] = {
+            "1:8": 1,
+            "1:19": 1,
+            "1:26": 1,
+            "3:8": 1,
+            **(
+                ally_buildings
+                if ally_buildings is not None
+                else {
+                    "2:8": 1,  # Mercenary Post
+                    "2:9": 1,  # Barracks
+                    "2:19": 1,  # Granary
+                    "2:26": 1,  # Market
+                    f"2:{facts.APPLE_FARM_TYPE}": 2,  # 2 Apple Farms -> 6 total visible buildings (>1!)
+                }
+            ),
+        }
+        raw_view = {
+            "tick": 3200,
+            "players": [
+                {
+                    "slot": 1,
+                    "team": 1,
+                    "seat_kind": "samurai",
+                    "popularity": 8200,
+                    "population": 45,
+                    "housing": 56,
+                    "tax_level": 4,
+                    "rations": 2,
+                    "goods": goods,
+                },
+                {"slot": 2, "team": 1, "seat_kind": "human", "goods": [0] * 24},
+                {"slot": 3, "team": 2, "seat_kind": "human", "goods": [0] * 24},
+            ],
+            "units": {
+                f"1:{facts.PEASANT}": 14,
+                f"1:{facts.LORD}": 1,
+                f"2:{facts.LORD}": 1,
+                f"3:{facts.LORD}": 1,
+            },
+            "buildings": bmap,
+        }
+        raw_units: list[dict[str, Any]] = [
+            {"nr": 1, "owner": 1, "type": facts.LORD, "x": 100, "y": 100, "health": 150000},
+            {"nr": 2, "owner": 2, "type": facts.LORD, "x": 140, "y": 120, "health": ally_lord_hp},
+            {"nr": 3, "owner": 3, "type": facts.LORD, "x": 280, "y": 280, "health": 150000},
+            *[
+                {
+                    "nr": 10 + i,
+                    "owner": 1,
+                    "type": facts.SWORDSMAN,
+                    "x": 108 + i,
+                    "y": 100,
+                    "health": 25000,
+                }
+                for i in range(6)
+            ],
+            *[
+                {
+                    "nr": 70 + i,
+                    "owner": 3,
+                    "type": facts.ARAB_SWORDSMAN,
+                    "x": 145 + i,
+                    "y": 122,
+                    "health": 20000,
+                    "state": 106,
+                }
+                for i in range(ally_attackers)
+            ],
+        ]
+        return build_seat_view(
+            raw_view,
+            raw_units,
+            {1: (100, 100), 2: (140, 120), 3: (280, 280)},
+            1,
+            fairness="fair_human_strict",
+        )
+
+    packs = load_all_personalities()
+    qm_engine = MindEngine(packs["quartermaster"])
+
+    # 1. Active attack near ally keep with normal building count (6 visible buildings > 1)
+    #    and ally_tribute_requested=False -> Quartermaster MUST emit `send_tribute`!
+    sv_attack = _build_2v2_view(own_gold=1200, ally_lord_hp=150000, ally_attackers=4)
+    assert len(sv_attack.allies[2].visible_buildings) > 1
+    b_qm = qm_engine.evaluate(sv_attack, context=DecisionContext(ally_tribute_requested=False))
+    assert b_qm.team_intent.action == "send_tribute"
+    assert b_qm.team_intent.params["tribute_gold"] >= 500
+    trib_gate = next(g for g in b_qm.team_intent.gates if g.gate_name == "team.tribute_surplus")
+    assert trib_gate.passed is True
+    assert trib_gate.inputs["ally_under_attack"] is True
+
+    # 2. Wounded ally lord (< 75% HP) with >1 buildings & 0 adjacent attackers -> still tributes!
+    sv_wounded = _build_2v2_view(own_gold=1000, ally_lord_hp=100000, ally_attackers=0)
+    b_wounded = qm_engine.evaluate(
+        sv_wounded, context=DecisionContext(ally_tribute_requested=False)
+    )
+    assert b_wounded.team_intent.action == "send_tribute"
+    assert b_wounded.team_intent.params["tribute_gold"] >= 400
+
+    # 3. Explicit `ctx.ally_under_attack=True` with >1 buildings & surplus -> still tributes!
+    sv_calm_base = _build_2v2_view(own_gold=1000, ally_lord_hp=150000, ally_attackers=0)
+    b_ctx_atk = qm_engine.evaluate(
+        sv_calm_base,
+        context=DecisionContext(ally_tribute_requested=False, ally_under_attack=True),
+    )
+    assert b_ctx_atk.team_intent.action == "send_tribute"
+    assert b_ctx_atk.team_intent.params["tribute_gold"] >= 400
+
+    # 4. Counter-checks: low gold (< 300g) or calm unattacked ally -> NO tribute!
+    sv_low_gold = _build_2v2_view(own_gold=250, ally_lord_hp=100000, ally_attackers=4)
+    b_low_gold = qm_engine.evaluate(sv_low_gold, context=DecisionContext())
+    assert b_low_gold.team_intent.action == "defend_ally"
+    assert b_low_gold.team_intent.params["tribute_gold"] == 0
+
+    b_calm = qm_engine.evaluate(sv_calm_base, context=DecisionContext())
+    assert b_calm.team_intent.action == "coordinate_passive"
+    assert b_calm.team_intent.params["tribute_gold"] == 0
+
+    # 5. Non-support packs stay strictly below Quartermaster and do NOT spam tribute
+    qm_trib_score = b_qm.team_intent.params["option_scores"]["send_tribute"]
+    for non_support_id in ("sovereign", "eco_boomer", "siege_fortress", "assassin_raider"):
+        b_other = MindEngine(packs[non_support_id]).evaluate(
+            sv_attack, context=DecisionContext(ally_tribute_requested=False)
+        )
+        assert b_other.team_intent.action != "send_tribute", non_support_id
+        assert b_other.team_intent.params["option_scores"]["send_tribute"] < qm_trib_score * 0.25, (
+            non_support_id
+        )

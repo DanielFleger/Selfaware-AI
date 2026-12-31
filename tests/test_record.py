@@ -1269,3 +1269,145 @@ def test_phase4_tactical_order_verbs_and_fields_write_cleanly_to_real_journal(tm
         "reload_siege",
         "send_goods",
     ]
+
+
+# --- P0-5: unique match_uid attempt identity & frozen_runtime header metadata ---
+
+
+def test_mirrored_same_seed_matches_with_distinct_match_uid_never_cross_contaminate(tmp_path):
+    """P0-5 regression: mirrored/corner-swapped matches sharing (seed, instance, map, seat)
+    but carrying distinct `match_uid` values NEVER resume each other's journal."""
+    t1 = WHEN
+    t2 = WHEN + datetime.timedelta(seconds=5)
+    j1 = record.Journal(
+        str(tmp_path),
+        GAME,
+        lambda: t1,
+        lambda: "aaaa11110000",
+        print,
+        seat=2,
+        match_uid="blk-42-mirror-A",
+        frozen_runtime=True,
+    )
+    j1.enter(VIEW, PLACES)
+    j1.note("event", tick=10, name="place_taken", place=2)
+    j1.close()
+
+    head1 = record.header(j1.record.path)
+    assert head1["match_uid"] == "blk-42-mirror-A"
+    assert head1["frozen_runtime"] is True
+
+    # Mirrored match on the EXACT same (seed, instance, map, seat) with a distinct match_uid
+    j2 = record.Journal(
+        str(tmp_path),
+        GAME,
+        lambda: t2,
+        lambda: "bbbb22220000",
+        print,
+        seat=2,
+        match_uid="blk-42-mirror-B",
+        frozen_runtime=False,
+    )
+    assert j2.find(SEED, "Close Encounters") is None
+    j2.enter(VIEW, PLACES)
+    j2.note("event", tick=20, name="place_taken", place=2)
+    j2.close()
+
+    assert j1.record.path != j2.record.path
+    head2 = record.header(j2.record.path)
+    assert head2["match_uid"] == "blk-42-mirror-B"
+    assert head2["frozen_runtime"] is False
+
+    # Each match_uid resolves exclusively to its own journal (even when both share seed/map/seat)
+    found_a = record.Journal(
+        str(tmp_path), GAME, lambda: t2, lambda: "cccc00000000", print, seat=2
+    ).find(SEED, "Close Encounters", match_uid="blk-42-mirror-A")
+    found_b = record.Journal(
+        str(tmp_path), GAME, lambda: t2, lambda: "dddd00000000", print, seat=2
+    ).find(SEED, "Close Encounters", match_uid="blk-42-mirror-B")
+    assert found_a is not None and found_a[0] == j1.record.path
+    assert found_b is not None and found_b[0] == j2.record.path
+    assert [line["tick"] for line in found_a[1]] == [1, 10]
+    assert [line["tick"] for line in found_b[1]] == [1, 20]
+
+    # Same match_uid can still cleanly resume its own journal
+    resumer = record.Journal(
+        str(tmp_path),
+        GAME,
+        lambda: t2,
+        lambda: "eeee00000000",
+        print,
+        seat=2,
+        match_uid="blk-42-mirror-A",
+    )
+    path_a, lines_a = resumer.find(SEED, "Close Encounters")
+    resumer.resume(path_a, lines_a, tick=30, parent=1)
+    resumer.close()
+    assert any(line.get("name") == "resumed" for line in record.read(path_a))
+    assert not any(line.get("name") == "resumed" for line in record.read(j2.record.path))
+
+
+def test_match_uid_never_resumes_missing_or_mismatched_journal_on_find_open_or_resume(tmp_path):
+    """A Journal with match_uid NEVER resumes a legacy record lacking match_uid (or having a
+    different match_uid), and a legacy Journal (match_uid=None) NEVER hijacks a UID-tagged record."""
+    legacy = seat_journal(tmp_path, 2, "1111aaaa0000")
+    legacy.enter(VIEW, PLACES)
+    legacy.note("event", tick=5, name="place_taken", place=2)
+    legacy.close()
+    legacy_path = legacy.record.path
+    legacy_lines = record.read(legacy_path)
+    assert "match_uid" not in legacy_lines[0]
+    assert "frozen_runtime" not in legacy_lines[0]
+
+    uid_journal = record.Journal(
+        str(tmp_path),
+        GAME,
+        lambda: WHEN + datetime.timedelta(seconds=5),
+        lambda: "2222bbbb0000",
+        print,
+        seat=2,
+        match_uid="attempt-1",
+    )
+    assert uid_journal.find(SEED, "Close Encounters") is None
+    with pytest.raises(ValueError, match="match_uid"):
+        uid_journal.open(legacy_path, 2)
+    with pytest.raises(ValueError, match="match_uid"):
+        uid_journal.resume(legacy_path, legacy_lines, tick=10, parent=1)
+
+    uid_journal.enter(VIEW, PLACES)
+    uid_journal.close()
+    uid_path = uid_journal.record.path
+    uid_lines = record.read(uid_path)
+
+    # Mismatched match_uid cannot open or resume attempt-1
+    other_uid = record.Journal(
+        str(tmp_path),
+        GAME,
+        lambda: WHEN,
+        lambda: "3333cccc0000",
+        print,
+        seat=2,
+        match_uid="attempt-2",
+    )
+    with pytest.raises(ValueError, match="match_uid"):
+        other_uid.open(uid_path, 2)
+    with pytest.raises(ValueError, match="match_uid"):
+        other_uid.resume(uid_path, uid_lines, tick=15, parent=1)
+
+    # Legacy find (match_uid=None) skips the UID-tagged record and finds ONLY the legacy record
+    legacy_found = seat_journal(tmp_path, 2).find(SEED, "Close Encounters")
+    assert legacy_found is not None and legacy_found[0] == legacy_path
+
+
+def test_header_validates_match_uid_and_frozen_runtime_types(tmp_path):
+    r = record.Record(str(tmp_path / "m.jsonl.gz"))
+    with pytest.raises(ValueError, match="match_uid"):
+        r.line("header", tick=1, match_uid="   ")
+    with pytest.raises(ValueError, match="holds no text"):
+        r.line("header", tick=1, frozen_runtime="true")
+    with pytest.raises(ValueError, match="frozen_runtime"):
+        r.line("header", tick=1, frozen_runtime=1)
+    r.line("header", tick=1, match_uid="uid-ok", frozen_runtime=True)
+    assert record.read(r.path) == [
+        {"kind": "header", "tick": 1, "match_uid": "uid-ok", "frozen_runtime": True}
+    ]

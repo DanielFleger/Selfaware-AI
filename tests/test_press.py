@@ -888,7 +888,7 @@ def test_while_its_loop_runs_her_brain_leaves_the_raising_to_it_and_writes_down_
     p.step(stand_in.scene(4, world, stand_in.monks(6), buildings=stand_in.HIS_POST))
     picture = p.pictured
     picture["buildings"] = {**picture["buildings"], run.army.POST_TYPE: 1}
-    wants = lambda s: [dict(needs, missing=7 - s["coming"].get(ASSASSIN, 0))]  # noqa: E731
+    wants = lambda s, **_kw: [dict(needs, missing=7 - s["coming"].get(ASSASSIN, 0))]  # noqa: E731
     monkeypatch.setattr(run.army, "needs", wants)
     p.raise_men({**raises, "tick": 5}, picture)
     told = p.press.levies[2]
@@ -913,7 +913,7 @@ def test_while_its_loop_runs_her_brain_leaves_the_raising_to_it_and_writes_down_
     p.raise_men({**raises, "tick": 60}, dict(picture, busy_peasants=1))
     assert p.coming == {ASSASSIN: 1} and p.press.levies[2].number == 6
     # with no need open nobody is raised, and nobody when her place is given up
-    wants = lambda s: []  # noqa: E731
+    wants = lambda s, **_kw: []  # noqa: E731
     monkeypatch.setattr(run.army, "needs", wants)
     p.raise_men({**raises, "tick": 80}, picture)
     assert p.press.levies == {2: None}
@@ -996,3 +996,178 @@ def test_who_is_held_up_on_his_way_out_is_taken_out_of_the_fight_each_time():
             {"einheiten": [10], "lauf": list(turns[2]), hands.AS_A_CLICK: True},
             {"einheiten": [10], "lauf": list(turns[2])},
         ]
+
+
+# --- P0-3: wire.Line in-lock epoch guard prevents stale epoch-0 recruitment in epoch 1 ---
+
+
+def _wait_for_riders(line, count):
+    with line.free:
+        for _ in range(5000):
+            if len(line.riders) >= count:
+                return
+            line.free.wait(0.001)
+    raise AssertionError(f"timed out waiting for {count} rider(s) in wire.Line.riders")
+
+
+def test_press_raise_men_epoch_race_wire_busy_solo_dispatch_emits_zero_werbe(monkeypatch):
+    """P0-3 regression (solo ride path): if wire.Line is busy when epoch-0 raise_men queues werbe
+    orders and reset_epoch() runs before the wire frees, ZERO werbe commands reach transport."""
+    from ai.hands import wire
+
+    monkeypatch.setattr(wire, "COMPANY", 0)
+    fires = Fires(p2=[3, 1000])
+    brain_in_transport = threading.Event()
+    release_brain = threading.Event()
+    sent_batches = []
+
+    def transport(commands):
+        sent_batches.append(list(commands))
+        if any("brain_hold" in c for c in commands):
+            brain_in_transport.set()
+            assert release_brain.wait(timeout=5.0)
+            return ["[villagestudio]: BRAIN OK"]
+        return fires(commands)
+
+    line = wire.Line(transport)
+    werbe_ready = threading.Event()
+    wire_held = threading.Event()
+
+    def synced_ride(commands, guard=None):
+        if any("werbe" in c for c in commands):
+            werbe_ready.set()
+            assert wire_held.wait(timeout=5.0)
+        return line.ride(commands, guard=guard)
+
+    hand = hands.Press(synced_ride)
+    hand.enlist(2, levy(3))
+
+    press_errors = []
+
+    def run_raise():
+        try:
+            hand.raise_men(100 + hands.COUNTS)
+        except BaseException as exc:
+            press_errors.append(exc)
+
+    t_press = threading.Thread(target=run_raise, daemon=True)
+    t_press.start()
+    assert werbe_ready.wait(timeout=5.0)
+
+    # Hold wire.Line genuinely busy on another thread before raise_men's werbe rider enters ride()
+    brain_res = []
+    t_brain = threading.Thread(
+        target=lambda: brain_res.append(line.ask([{"brain_hold": 1}])), daemon=True
+    )
+    t_brain.start()
+    assert brain_in_transport.wait(timeout=5.0)
+
+    # Allow raise_men to enter line.ride() while wire is busy, and wait until queued in line.riders
+    wire_held.set()
+    _wait_for_riders(line, 1)
+
+    # Epoch transition (0 -> 1) while the stale epoch-0 werbe rider is waiting for the wire lock!
+    hand.reset_epoch()
+    assert hand.epoch == 1
+
+    # Release wire -> rider acquires wire lock, evaluates guard inside lock, aborts cleanly
+    release_brain.set()
+    t_brain.join(timeout=5.0)
+    t_press.join(timeout=5.0)
+    assert not t_brain.is_alive() and not t_press.is_alive()
+    assert not press_errors
+    assert brain_res == [["[villagestudio]: BRAIN OK"]]
+    assert fires.raised == []
+    assert not any("werbe" in c for batch in sent_batches for c in batch)
+    assert hand.calls == {}
+
+
+def test_press_raise_men_epoch_race_wire_piggyback_on_epoch1_ask_emits_zero_werbe(monkeypatch):
+    """P0-3 regression (piggyback path): an epoch-1 brain ask() draining line.riders MUST also
+    evaluate each rider's guard inside the wire lock and drop stale epoch-0 werbe commands."""
+    from ai.hands import wire
+
+    monkeypatch.setattr(wire, "COMPANY", 30)
+    fires = Fires(p2=[3, 1000])
+    brain_in_transport = threading.Event()
+    release_brain = threading.Event()
+    sent_batches = []
+
+    def transport(commands):
+        sent_batches.append(list(commands))
+        if any("brain_hold" in c for c in commands):
+            brain_in_transport.set()
+            assert release_brain.wait(timeout=5.0)
+            return ["[villagestudio]: BRAIN HOLD OK"]
+        if any("brain_epoch1" in c for c in commands):
+            return ["[villagestudio]: BRAIN EPOCH1 OK"]
+        return fires(commands)
+
+    line = wire.Line(transport)
+    werbe_ready = threading.Event()
+    wire_held = threading.Event()
+
+    def synced_ride(commands, guard=None):
+        if any("werbe" in c for c in commands):
+            werbe_ready.set()
+            assert wire_held.wait(timeout=5.0)
+        return line.ride(commands, guard=guard)
+
+    hand = hands.Press(synced_ride)
+    hand.enlist(2, levy(3))
+
+    press_errors = []
+
+    def run_raise():
+        try:
+            hand.raise_men(100 + hands.COUNTS)
+        except BaseException as exc:
+            press_errors.append(exc)
+
+    t_press = threading.Thread(target=run_raise, daemon=True)
+    t_press.start()
+    assert werbe_ready.wait(timeout=5.0)
+
+    t_brain = threading.Thread(target=lambda: line.ask([{"brain_hold": 1}]), daemon=True)
+    t_brain.start()
+    assert brain_in_transport.wait(timeout=5.0)
+
+    wire_held.set()
+    _wait_for_riders(line, 1)
+
+    hand.reset_epoch()
+    release_brain.set()
+    t_brain.join(timeout=5.0)
+
+    # Immediately dispatch epoch-1 brain ask() while the stale rider waits for COMPANY
+    ans = line.ask([{"brain_epoch1": 1}])
+    t_press.join(timeout=5.0)
+    assert not t_press.is_alive()
+    assert not press_errors
+    assert ans == ["[villagestudio]: BRAIN EPOCH1 OK"]
+    assert fires.raised == []
+    assert not any("werbe" in c for batch in sent_batches for c in batch)
+
+
+def test_wire_line_ride_guard_backward_compat_and_direct_press_binding():
+    """Direct hands.Press(line.ride) passes epoch guard automatically while preserving full
+    backward compatibility for callers of line.ride(commands) without guard."""
+    from ai.hands import wire
+
+    fires = Fires(p2=[2, 1000])
+    line = wire.Line(fires)
+    hand = hands.Press(line.ride)
+    assert hand._can_guard(line.ride) is True
+
+    # Normal uncontended recruitment through real Press(line.ride) still works cleanly
+    hand.enlist(2, levy(2))
+    hand.raise_men(100 + hands.COUNTS)
+    assert fires.raised == [(2, ASSASSIN), (2, ASSASSIN)]
+
+    # Backward-compatible line.ride(commands) without guard & explicit guard=False / guard=True
+    dispatched = []
+    simple = wire.Line(lambda cmds: dispatched.append(cmds) or ["OK"])
+    assert simple.ride([{"peek": 1, "worte": 1}]) == ["OK"]
+    assert simple.ride([{"peek": 2, "worte": 1}], guard=lambda: False) is None
+    assert simple.ride([{"peek": 3, "worte": 1}], guard=lambda: True) == ["OK"]
+    assert dispatched == [[{"peek": 1, "worte": 1}], [{"peek": 3, "worte": 1}]]

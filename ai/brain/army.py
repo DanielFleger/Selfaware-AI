@@ -77,6 +77,7 @@ A council belongs to one match as it stands. After a load or in a new match a ne
 
 import bisect
 import collections
+import collections.abc
 import functools
 import importlib.util
 import math
@@ -116,9 +117,282 @@ watch = _beside("watch")
 weave = _beside("weave")
 FIGHT = battle.numbers()  # the game's own table of health and melee damage (ai/catalog/fight.json)
 
+# Vanilla 1.41 projectile baselines against UT_A_ASSASSIN (73), matching ai/catalog/fight.json
+# (`shots[by][vic] = damage_to(vic) / baseline`, paired with volley.py RATES).
+_VANILLA_ARROW_BASELINE = 1500.0
+_VANILLA_BOLT_BASELINE = 8000.0
+_VANILLA_STONE_BASELINE = 500.0
+_ARROW_SHOOTERS = (22, 70, 74)
+_BOLT_SHOOTERS = (23,)
+_STONE_SHOOTERS = (72,)
+_VANILLA_BASE_MELEE = {
+    1: 2,
+    3: 20,
+    5: 25,
+    22: 10,
+    23: 10,
+    24: 20,
+    25: 20,
+    26: 75,
+    27: 100,
+    28: 80,
+    29: 2,
+    30: 2,
+    37: 50,
+    55: 150,
+    70: 10,
+    71: 10,
+    72: 20,
+    73: 80,
+    74: 20,
+    75: 100,
+    76: 15,
+}
+_FIGHT_RULES_CACHE = collections.OrderedDict()
+_FIGHT_RULES_CACHE_MAX = 64
+
+
+def _extract_unit_combat_maps(rules):
+    """Extract normalized unit combat override mappings from LiveRuleset, CombatRules, or duck-typed rules."""
+    health = dict(getattr(rules, "unit_health", None) or getattr(rules, "unit_hp", None) or {})
+    arrow = dict(
+        getattr(rules, "unit_arrow_damage", None) or getattr(rules, "arrow_damage", None) or {}
+    )
+    bolt = dict(
+        getattr(rules, "unit_xbow_damage", None)
+        or getattr(rules, "unit_bolt_damage", None)
+        or getattr(rules, "bolt_damage", None)
+        or {}
+    )
+    stone = dict(
+        getattr(rules, "unit_stone_damage", None)
+        or getattr(rules, "unit_sling_damage", None)
+        or getattr(rules, "stone_damage", None)
+        or {}
+    )
+    base_melee = dict(
+        getattr(rules, "unit_base_melee", None) or getattr(rules, "melee_damage", None) or {}
+    )
+    raw_melee_vs = getattr(rules, "unit_melee_vs", None) or {}
+    melee_vs = {int(att): dict(row) for att, row in raw_melee_vs.items() if row}
+    unit_range = dict(
+        getattr(rules, "unit_range", None) or getattr(rules, "unit_nominal_range", None) or {}
+    )
+
+    units_map = getattr(rules, "units", None)
+    if isinstance(units_map, collections.abc.Mapping):
+        for raw_uid, spec in units_map.items():
+            try:
+                uid = int(raw_uid)
+            except (TypeError, ValueError):
+                continue
+            get = (
+                spec.get
+                if isinstance(spec, collections.abc.Mapping)
+                else lambda k, d=None, obj=spec: getattr(obj, k, d)
+            )
+            hp_val = get("health") if get("health") is not None else get("hp")
+            if hp_val is not None and uid not in health:
+                health[uid] = hp_val
+            arr_val = get("arrow_damage") if get("arrow_damage") is not None else get("arrowDamage")
+            if arr_val is not None and uid not in arrow:
+                arrow[uid] = arr_val
+            bolt_val = (
+                get("bolt_damage")
+                if get("bolt_damage") is not None
+                else (get("xbow_damage") if get("xbow_damage") is not None else get("xbowDamage"))
+            )
+            if bolt_val is not None and uid not in bolt:
+                bolt[uid] = bolt_val
+            stone_val = (
+                get("stone_damage")
+                if get("stone_damage") is not None
+                else (
+                    get("sling_damage") if get("sling_damage") is not None else get("stoneDamage")
+                )
+            )
+            if stone_val is not None and uid not in stone:
+                stone[uid] = stone_val
+            melee_val = (
+                get("base_melee")
+                if get("base_melee") is not None
+                else (
+                    get("melee_damage")
+                    if get("melee_damage") is not None
+                    else get("baseMeleeDamage")
+                )
+            )
+            if melee_val is not None and uid not in base_melee:
+                base_melee[uid] = melee_val
+            m_vs = get("melee_vs") or get("meleeDamageVs")
+            if isinstance(m_vs, collections.abc.Mapping) and uid not in melee_vs:
+                melee_vs[uid] = {int(k): v for k, v in m_vs.items() if v is not None}
+            rng_val = get("range") if get("range") is not None else get("nominal_range")
+            if rng_val is not None and uid not in unit_range:
+                unit_range[uid] = rng_val
+
+    def _clean(mapping):
+        return tuple(sorted((int(k), int(v)) for k, v in mapping.items() if v is not None))
+
+    clean_melee_vs = tuple(
+        sorted(
+            (int(att), tuple(sorted((int(d), int(v)) for d, v in row.items() if v is not None)))
+            for att, row in melee_vs.items()
+            if row
+        )
+    )
+    return (
+        _clean(health),
+        _clean(arrow),
+        _clean(bolt),
+        _clean(stone),
+        _clean(base_melee),
+        clean_melee_vs,
+        _clean(unit_range),
+    )
+
+
+def fight_for_rules(rules):
+    """Return a cached `FIGHT`-compatible combat table for `rules`, never mutating global `FIGHT`.
+
+    Returns global `FIGHT` directly when `rules is None`, Vanilla (`is_modded is False` or
+    `provenance == "openshc_141_base"`), or when `rules` carries no combat stat overrides.
+    For modded rulesets (e.g. UCP3 Ascension 1.2.0), returns a stable cached dict (same `id()`
+    for `battle.FOUGHT` cache hits) overlaying live unit HP, melee, projectile, and range values.
+    """
+    if rules is None:
+        return FIGHT
+    if getattr(rules, "is_modded", None) is False:
+        return FIGHT
+    if getattr(rules, "provenance", None) == "openshc_141_base":
+        return FIGHT
+
+    is_combat_rules = hasattr(rules, "unit_bolt_damage") or hasattr(rules, "unit_sling_damage")
+    extracted = _extract_unit_combat_maps(rules)
+    health_t, arrow_t, bolt_t, stone_t, base_melee_t, melee_vs_t, range_t = extracted
+    if not any(extracted):
+        return FIGHT
+
+    cache_key = (id(FIGHT), is_combat_rules, extracted)
+    cached = _FIGHT_RULES_CACHE.get(cache_key)
+    if cached is not None:
+        _FIGHT_RULES_CACHE.move_to_end(cache_key)
+        return cached
+
+    health = dict(FIGHT["health"])
+    for uid, hp in health_t:
+        health[uid] = hp
+
+    melee = {att: dict(row) for att, row in FIGHT["melee"].items()}
+    for uid in health:
+        melee.setdefault(uid, {})
+    for row in melee.values():
+        for uid in health:
+            row.setdefault(uid, 0)
+
+    for att, dmg in base_melee_t:
+        if is_combat_rules and att in FIGHT["melee"] and dmg == _VANILLA_BASE_MELEE.get(att):
+            continue
+        row = melee.setdefault(att, {})
+        for vic in health:
+            row[vic] = dmg
+
+    for att, vs_items in melee_vs_t:
+        row = melee.setdefault(att, {vic: 0 for vic in health})
+        for vic, dmg in vs_items:
+            row[vic] = dmg
+
+    shots = {shooter: dict(row) for shooter, row in FIGHT["shots"].items()}
+    for vic, dmg in arrow_t:
+        scaled = round(dmg / _VANILLA_ARROW_BASELINE, 4)
+        for shooter in _ARROW_SHOOTERS:
+            if shooter in shots:
+                shots[shooter][vic] = scaled
+    for vic, dmg in bolt_t:
+        scaled = round(dmg / _VANILLA_BOLT_BASELINE, 4)
+        for shooter in _BOLT_SHOOTERS:
+            if shooter in shots:
+                shots[shooter][vic] = scaled
+    for vic, dmg in stone_t:
+        scaled = round(dmg / _VANILLA_STONE_BASELINE, 4)
+        for shooter in _STONE_SHOOTERS:
+            if shooter in shots:
+                shots[shooter][vic] = scaled
+
+    reach = dict(FIGHT["reach"])
+    for shooter, rng in range_t:
+        if shooter in reach:
+            reach[shooter] = rng
+
+    table = {
+        "health": health,
+        "melee": melee,
+        "shots": shots,
+        "reach": reach,
+        "pace": dict(FIGHT["pace"]),
+        "lords": dict(FIGHT["lords"]),
+        "assassins": dict(FIGHT["assassins"]),
+    }
+
+    while len(_FIGHT_RULES_CACHE) >= _FIGHT_RULES_CACHE_MAX:
+        _FIGHT_RULES_CACHE.popitem(last=False)
+    _FIGHT_RULES_CACHE[cache_key] = table
+    return table
+
+
+def _resolve_fight(s=None, fight=None):
+    """Resolve the active combat table: explicit `fight` > `s["fight"]` > `s["rules"]` > `FIGHT`."""
+    if fight is not None:
+        return fight
+    if s is not None:
+        if s.get("fight") is not None:
+            return s["fight"]
+        if s.get("rules") is not None:
+            return fight_for_rules(s["rules"])
+    return FIGHT
+
+
 POST_TYPE = 8  # source: VillageStudio/lib/gebaeude.json, "laufzeit" of BT_MERCENARYPOST
 ARAB_ARCHER, ARAB_SWORDSMAN, SLAVE = 70, 75, 71  # source: altbestand 2, the unit table
+HORSE_ARCHER = 74  # source: OpenSHC UnitType.hpp UT_A_HARCHER (74)
 ASSASSIN = strike.ASSASSIN
+
+# Verified OpenSHC UnitType IDs (OpenSHC/Map/Units/UnitType.hpp & ai/facts.py).
+# Strictly combat & siege units — ZERO civilians, traders, wildlife, or animals.
+_CAMPAIGN_MELEE = frozenset(
+    {
+        24,  # UT_E_SPEAR
+        25,  # UT_E_PIKE
+        26,  # UT_E_MACE
+        27,  # UT_E_SWORD
+        28,  # UT_E_KNIGHT
+        37,  # UT_E_MONK
+        75,  # UT_A_SWORDSMAN
+    }
+)
+_CAMPAIGN_RANGED = frozenset(
+    {
+        22,  # UT_E_ARCHER
+        23,  # UT_E_XBOW
+        70,  # UT_A_ARCHER
+        72,  # UT_A_SLINGER
+        74,  # UT_A_HARCHER
+        76,  # UT_A_FIRETHROWER
+    }
+)
+_CAMPAIGN_SIEGE = frozenset(
+    {
+        39,  # UT_S_CATAPULT
+        40,  # UT_S_TREBUCHET
+        41,  # UT_S_MANGONEL
+        58,  # UT_S_TOWER
+        59,  # UT_S_BATTERINGRAM
+        60,  # UT_S_SHIELD
+        61,  # UT_S_BALLISTA
+        77,  # UT_S_FBALLISTA
+    }
+)
+_CAMPAIGN_PRIORITY_TARGETS = _CAMPAIGN_RANGED | _CAMPAIGN_SIEGE
 PRICE = {
     ARAB_ARCHER: 75,
     ARAB_SWORDSMAN: 80,
@@ -260,17 +534,18 @@ def here(s, nr):
     return nr in s.get("posted", ()) or distance(s["positions"][nr], s["home"]) <= HOME_RADIUS
 
 
-def fewest(s, free, his, far=None):
+def fewest(s, free, his, far=None, fight=None):
     """As many of `free`, in that order, as lose least against these fighters of his, and of those the fewest: of the plans in
     which the aim falls the one with the fewest losses of her own (Daniel 24.11.2026) - counted in what the fallen have cost
     her (aims.SOLDIER). None when no squad wins; a fight nobody of hers outlives is not won.
     Not in it: what her men would bring elsewhere meanwhile. On 29.12.2026 that was in it for a few hours, as the same rent
     for every man, and the checker of that day found that it decided next to nothing and, where it did, let a man fall to
     spare three others the way."""
+    table = _resolve_fight(s, fight)
     kinds, best, least = s["kinds"], None, math.inf
     for number in range(1, len(free) + 1):
         mine = collections.Counter(kinds.get(nr) for nr in free[:number])
-        left, theirs = battle.fight(mine, his, FIGHT, far)
+        left, theirs = battle.fight(mine, his, table, far)
         if theirs or not left:
             continue
         fallen = sum(
@@ -315,7 +590,7 @@ def _winning(his, beside, kind):
     return battle.needed(dict(his), kind, FIGHT, beside=dict(beside))
 
 
-def cheapest(his, beside, least, gold, peasants):
+def cheapest(his, beside, least, gold, peasants, fight=None):
     """(whom she raises against these fighters, how many): of all kinds she can have at the post those who win beside `beside`, `least`
     of them at any rate, for the smallest part of what she has. A man takes gold and a peasant, and what she has less of counts: by
     gold alone it would be slaves every time, and nobody would be left to work. What each kind is good for the reckoning of a fight
@@ -324,9 +599,14 @@ def cheapest(his, beside, least, gold, peasants):
     def told(kinds):
         return tuple(sorted((kind, n) for kind, n in kinds.items() if n > 0))
 
+    table = FIGHT if fight is None else fight
     his, beside, found = told(his), told(beside), []
     for kind, price in PRICE.items():
-        number = max(0, least, _winning(his, beside, kind))
+        if table is FIGHT:
+            needed_count = _winning(his, beside, kind)
+        else:
+            needed_count = battle.needed(dict(his), kind, table, beside=dict(beside))
+        number = max(0, least, needed_count)
         part = max(number * price / max(1, gold), number / max(1, peasants))
         found.append((number >= battle.MOST, part, number * price, kind, number))
     *_, kind, number = min(found)
@@ -345,7 +625,7 @@ def there(s):
     return found + collections.Counter(coming)
 
 
-def needs(s):
+def needs(s, fight=None):
     """What she needs fighters for, the most urgent first: [{"purpose", "unit_type", "missing", "size", "against"}], and for a
     strike "what" - his "lord", his "houses" or, for the slaves who open his castle, his "moat". `s` is the picture with the
     recruits the game took already counted as there: her archers in "units", her swordsmen, assassins and slaves on their way
@@ -355,6 +635,7 @@ def needs(s):
     in the field is reckoned on its own - the one that takes most of hers decides, not the one with most heads (P10).
     Her keep comes before her raids and her strikes: the peasants at her fire go to her defence first. Team probe 38
     (25.12.2026): while 24 swordsmen came at her she recruited 14 slaves, with 1 to 18 peasants free."""
+    table = _resolve_fight(s, fight)
     found = []
 
     def need(purpose, kind, size, missing, against=None, **more):
@@ -363,7 +644,7 @@ def needs(s):
 
     coming = s.get("coming", {})
     mine = there(s)
-    ranged = sum(n for kind, n in mine.items() if kind in FIGHT["shots"])
+    ranged = sum(n for kind, n in mine.items() if kind in table["shots"])
     guard = mine.total() - ranged
     # enemy -> kinds of those at her houses who are not on their way to her keep: her shooters there do not reach them. They are
     # reckoned on their own, and of those who come at her (situation: "comes") the others are left
@@ -378,7 +659,7 @@ def needs(s):
     heads_of = s.get("approaching", s.get("field", {}))
     nobody = collections.Counter()
     against = []  # (enemy, his kinds, who of hers fights them, how many more of hers at least)
-    front = collections.Counter({kind: n for kind, n in mine.items() if kind not in FIGHT["shots"]})
+    front = collections.Counter({kind: n for kind, n in mine.items() if kind not in table["shots"]})
     unseen = hunted(s)
     for place in s["enemies"]:
         away = out.get(place, nobody)
@@ -400,7 +681,7 @@ def needs(s):
             wanted.append((least * PRICE[ARAB_SWORDSMAN], least, ARAB_SWORDSMAN, -place))
         elif kinds:
             has = s.get("gold", 0) - GOLD_RESERVE, s.get("idle_peasants", 0)
-            kind, number = cheapest(kinds, beside, least, *has)
+            kind, number = cheapest(kinds, beside, least, *has, fight=table)
             wanted.append((number * PRICE[kind], number, kind, -place))
     _, missing, kind, place = max(wanted, default=(0, 0, None, 0))
     if missing > 0:
@@ -461,19 +742,22 @@ def _swordsmen(kinds):
     return battle.needed(dict(kinds), ARAB_SWORDSMAN, FIGHT)
 
 
-def swordsmen_against(kinds):
+def swordsmen_against(kinds, fight=None):
     """The fewest of her swordsmen that win against these fighters on open ground (battle.needed), remembered: her
     starter asks at every view for armies that have hardly changed."""
-    return _swordsmen(tuple(sorted((kinds or {}).items())))
+    table = FIGHT if fight is None else fight
+    if table is FIGHT:
+        return _swordsmen(tuple(sorted((kinds or {}).items())))
+    return battle.needed(dict(kinds or {}), ARAB_SWORDSMAN, table)
 
 
-def harder(one, other):
+def harder(one, other, fight=None):
     """Whether the first army takes more of her swordsmen than the second. Heads do not tell: after 20 swordsmen, 21
     archers were "the largest army", and the gold for her defence fell from 1360 to 320 (the seventh checker's U7)."""
-    return swordsmen_against(one) > swordsmen_against(other)
+    return swordsmen_against(one, fight=fight) > swordsmen_against(other, fight=fight)
 
 
-def watch_need(s):
+def watch_need(s, fight=None):
     """(the swordsmen she would be short of if the army she reckons with came at her now, the enemy whose army that
     is, how many fighters it has) - or (0, None, 0). She reckons with the stronger of two armies of each enemy:
     everything he has now, at his castle and in the field, and the largest army he has had in the field in this
@@ -482,6 +766,7 @@ def watch_need(s):
     their way to her post - and less the assassins of all her places who are out against that enemy ("out": enemy ->
     how many): the gold that lay ready for swordsmen has become these men, and they fight his. Of several enemies the
     one she is most men short against."""
+    table = _resolve_fight(s, fight)
     at_castle, afield = s.get("defence_kinds") or {}, s.get("field_kinds") or {}
     shown, out = s.get("field_most") or {}, s.get("out") or {}
     have = at_home(s) + s.get("coming", {}).get(ARAB_SWORDSMAN, 0)
@@ -492,13 +777,13 @@ def watch_need(s):
             now[kind] = now.get(kind, 0) + number
         for his in (now, shown.get(place)):
             if his:
-                takes = battle.needed(his, ARAB_SWORDSMAN, FIGHT, beside=s.get("home_kinds"))
+                takes = battle.needed(his, ARAB_SWORDSMAN, table, beside=s.get("home_kinds"))
                 short = takes - have - out.get(place, 0)
                 worst = max(worst, (short, place, sum(his.values())), key=lambda found: found[0])
     return max(0, worst[0]), worst[1], worst[2]
 
 
-def watch_chest(s):
+def watch_chest(s, fight=None):
     """The gold she keeps for her defence: the price of the swordsmen watch_need names. She does not recruit them
     before an army comes (needs): recruits show 32 to 64 ticks after the order, and an army walks for thousands of
     ticks - until then the peasants work, and the gold lies ready (Daniel keeps such a cushion in his own play, he said
@@ -514,7 +799,9 @@ def watch_chest(s):
     I had taken the rule before it for one that locks half of her start gold, on an estimate; measured it is the
     numbers above.
     Not measured in the game: whether the time an army takes is always enough."""
-    return watch_need(s)[0] * s.get("unit_prices", {}).get(ARAB_SWORDSMAN, PRICE[ARAB_SWORDSMAN])
+    return watch_need(s, fight=fight)[0] * s.get("unit_prices", {}).get(
+        ARAB_SWORDSMAN, PRICE[ARAB_SWORDSMAN]
+    )
 
 
 def at_hand(s, fire, open_jobs):
@@ -527,7 +814,7 @@ def at_hand(s, fire, open_jobs):
     return fire if alarm else fire - open_jobs
 
 
-def recruit(s):
+def recruit(s, fight=None):
     """(unit type, how many, the need they are for) or None. Only for her most urgent open need: gold and peasants are
     not spent on a later one while it waits, and with no need open nobody is recruited. Whom of the peasants at her
     fire she can take, at_hand says: a need that is open comes before a new workplace. `s["strike_peasants"]`: those she can
@@ -535,7 +822,7 @@ def recruit(s):
     if not s["buildings"].get(POST_TYPE):
         return None
     prices = s.get("unit_prices") or {}
-    for need in needs(s):
+    for need in needs(s, fight=fight):
         kind = need["unit_type"]
         unit_price = prices[kind] if kind in prices and prices[kind] is not None else PRICE[kind]
         free = s["idle_peasants"]
@@ -550,12 +837,12 @@ def recruit(s):
     return None
 
 
-def levy(s, fire):
+def levy(s, fire, fight=None):
     """(unit type, how many, how many of the `fire` peasants at her fire the open workplaces get, the need they are for): what
     recruit() goes by, for a hand that raises whoever comes to her fire until she looks again (hands.Press). None: nobody."""
     if not s["buildings"].get(POST_TYPE):
         return None
-    for need in needs(s):
+    for need in needs(s, fight=fight):
         free = s["idle_peasants"]
         if need["purpose"] == "strike":
             free = max(free, s.get("strike_peasants", free))
@@ -635,7 +922,10 @@ class Council:
     carries the "mode" of the thing it belongs to, and `mode` names the most urgent of them. `learnt`: what the storms of
     her earlier matches cost against what she had reckoned (aims.Aims.learn), one list for the councils of all her places."""
 
-    def __init__(self, learnt=None):
+    def __init__(self, learnt=None, fight=None, rules=None):
+        self.fight = (
+            fight if fight is not None else (fight_for_rules(rules) if rules is not None else None)
+        )
         self.mode = "guard"
         self.playing = {"guard"}  # everything her fighters do at this picture (MODES)
         self.given = {}  # unit -> (verb, where or whom) of its last order
@@ -690,6 +980,15 @@ class Council:
             None  # enemy slot currently targeted by an active combined-arms push
         )
         self.trouble = []  # what went wrong in a part of her army at this picture: [(which part, what)] (_part)
+
+    def _fight(self, s=None):
+        """Return active combat table for this picture (`s["fight"]` > `s["rules"]` > `self.fight` > `FIGHT`)."""
+        if s is not None:
+            if s.get("fight") is not None:
+                return s["fight"]
+            if s.get("rules") is not None:
+                return fight_for_rules(s["rules"])
+        return self.fight if self.fight is not None else FIGHT
 
     def _part(self, name, decide, s):
         """What her strikes or her raids decide. A part in which something goes wrong gives no orders at this picture, and her
@@ -758,14 +1057,19 @@ class Council:
             whom = s["lord_guard"][0]
             plan.append((by_lord, self._order(s, "guard", "move", self.post, "guards_lord", whom)))
         rest = [nr for nr in rest if nr not in self.by_lord]
+        garrisoned = set(s.get("garrisoned_units") or ())
         on_keep = [nr for nr in ranged if nr not in used]
-        plan += self._part("strike", lambda seen: self._cover(seen, on_keep), s)
+        cover_pool = [nr for nr in on_keep if nr not in garrisoned]
+        plan += self._part("strike", lambda seen: self._cover(seen, cover_pool), s)
         on_keep = [nr for nr in on_keep if nr not in self.escort.out]
         camp_plan = self._part("campaign", lambda seen: self._campaign(seen, rest, on_keep), s)
         if camp_plan:
             plan += camp_plan
             rest = [nr for nr in rest if nr not in self.campaign_out]
             on_keep = [nr for nr in on_keep if nr not in self.campaign_out]
+        if garrisoned:
+            rest = [nr for nr in rest if nr not in garrisoned]
+            on_keep = [nr for nr in on_keep if nr not in garrisoned]
         plan.append((rest, self._order(s, "guard", "guard", gather, "guard_home", s["me"])))
         for tile, men in self._pairs(self._ring(s, on_keep)):
             plan.append((men, self._order(s, "guard", "move", tile, "rings_home", s["me"])))
@@ -813,10 +1117,11 @@ class Council:
         nr, at = lord["nr"], (lord["x"], lord["y"])
         there = {unit["nr"]: unit for unit in self._targets(s["threats"].get(s["me"], ()))}
         taken = {order["target"] for units, order in plan if units and order["verb"] == "attack"}
+        table = self._fight(s)
         foes = [
             foe
             for foe, unit in there.items()
-            if unit["type"] in FIGHT["health"] and (unit["type"] == LORD or foe not in taken)
+            if unit["type"] in table["health"] and (unit["type"] == LORD or foe not in taken)
         ]
         if foes and self._lord_wins(s, lord, at):
             before = self.given.get(nr, ("", None))[1]
@@ -845,18 +1150,19 @@ class Council:
     def _lord_wins(self, s, lord, at):
         """Whether her lord stays above the dynamic Lord-HP-scaled safety threshold (`fortress.lord_may_engage`)
         after fighting alone against all threats at her keep, even in the worst case (`aims.LUCK[-1]`)."""
+        table = self._fight(s)
         his, tiles, health = self._at_her_keep(s), s.get("hostile", {}), lord["health"]
         far = min((distance(tiles[foe], at) for foe in his if foe in tiles), default=None)
         owners = {unit["nr"]: unit["owner"] for unit in s["threats"].get(s["me"], ())}
-        known, full = s.get("lords_health", {}), FIGHT["health"][LORD]
+        known, full = s.get("lords_health", {}), table["health"][LORD]
         lords = [known.get(owners.get(foe), full) for foe, kind in his.items() if kind == LORD]
-        left = battle.lord_left(health, collections.Counter(his.values()), FIGHT, far, lords)
+        left = battle.lord_left(health, collections.Counter(his.values()), table, far, lords)
         active_enemies = max(
             1,
             len({u["owner"] for u in s["threats"].get(s["me"], ())})
             or len([e for e in s.get("enemies", ()) if e in s.get("keeps", {})]),
         )
-        under_ranged = any(kind in FIGHT["shots"] for kind in his.values())
+        under_ranged = any(kind in table["shots"] for kind in his.values())
         decision = fortress.lord_may_engage(
             current_hp=int(health),
             max_hp=int(full),
@@ -891,8 +1197,9 @@ class Council:
             self.sandwich = None
             return [], None
 
+        table = self._fight(s)
         tick = int(s.get("tick", 0))
-        full_lord = FIGHT["health"][LORD]
+        full_lord = table["health"][LORD]
         lords_hp = s.get("lords_health") or {}
         defence = s.get("defence") or {}
         defence_kinds = s.get("defence_kinds") or {}
@@ -918,7 +1225,7 @@ class Council:
                 ranged_def = sum(
                     cnt * (3.0 if k in (41, 61) else 0.75)
                     for k, cnt in def_k.items()
-                    if k in FIGHT["shots"] or k in (41, 61)
+                    if k in table["shots"] or k in (41, 61)
                 )
                 fort_score = float(enemy_forts.get(slot, 0.0)) + ranged_def
             lord_hp = int(meta.get("lord_hp", lords_hp.get(slot, full_lord)))
@@ -1032,7 +1339,7 @@ class Council:
             else:
                 ally_def[slot] = float(guards.get(slot, 0))
 
-        full_lord = FIGHT["health"][LORD]
+        full_lord = self._fight(s)["health"][LORD]
         lords_hp = s.get("lords_health") or {}
         ally_lord_ratio = {slot: lords_hp[slot] / full_lord for slot in allies if slot in lords_hp}
 
@@ -1409,7 +1716,7 @@ class Council:
         tile, enemy, number = found or (before["tile"], before["enemy"], 0)
         free = [nr for nr in melee if nr not in taken and nr not in out and here(s, nr)]
         free.sort(key=lambda nr: (distance(positions[nr], tile), nr))
-        squad = self._enough(s, out, free, {ASSASSIN: number})
+        squad = self._enough(s, out, free, {ASSASSIN: number}, fight=self._fight(s))
         if not squad:
             return []
         self.hunt = {"units": squad, "tile": tile, "enemy": enemy}
@@ -1464,6 +1771,7 @@ class Council:
         out = {nr for outing in before for nr in outing["units"]}
         out |= set((self.hunt or {}).get("units", ()))
         free = [nr for nr in men if nr not in taken and (nr in out or here(s, nr))]
+        table = self._fight(s)
         plan, gone = [], []
         for band in found:
             joined = self._joined(s, band)
@@ -1472,7 +1780,7 @@ class Council:
             marching = {
                 place: his
                 for place, his in marching.items()
-                if battle.outmatched_at_home(dict(s, approaching_kinds={place: his}), men, FIGHT)
+                if battle.outmatched_at_home(dict(s, approaching_kinds={place: his}), men, table)
             }
             theirs = [outing for outing in before if {*outing["band"]} & {*band["units"]}]
             at_it = {nr for outing in theirs for nr in outing["units"]}
@@ -1484,8 +1792,10 @@ class Council:
                 (distance(positions[nr], at) for nr in first for at in band["tiles"].values()),
                 default=None,
             )
-            squad = self._enough(s, stay, near, joined, band["heads_for"] == s["me"], far)
-            if not squad or any(not harder(joined, his) for his in marching.values()):
+            squad = self._enough(
+                s, stay, near, joined, band["heads_for"] == s["me"], far, fight=table
+            )
+            if not squad or any(not harder(joined, his, fight=table) for his in marching.values()):
                 continue
             more = [nr for nr in [*stay, *near] if nr not in squad]
             each = sorted([*squad, *more[: max(0, len(band["tiles"]) - len(squad))]])
@@ -1494,7 +1804,7 @@ class Council:
                 (
                     one
                     for one in (each, squad)
-                    if not battle.outmatched_at_home(still, [*gone, *one], FIGHT)
+                    if not battle.outmatched_at_home(still, [*gone, *one], table)
                 ),
                 None,
             )
@@ -1553,20 +1863,21 @@ class Council:
         )
 
     @staticmethod
-    def _enough(s, men, free, his, unhurt=False, far=None):
+    def _enough(s, men, free, his, unhurt=False, far=None, fight=None):
         """`men` and as many of `free`, in that order, as win against these fighters of his by the reckoning of a fight - with
         `unhurt`: as win and lose nobody hand to hand. What his shooters take from them on their way does not count there: they shoot
         at those who wait at home as well, and a few crossbowmen kept 53 of her men at home (replay of a match of 29.12.2026). None
         when not even all of them do."""
-        if not battle.fight({}, his, FIGHT)[1]:
+        table = _resolve_fight(s, fight)
+        if not battle.fight({}, his, table)[1]:
             return sorted(men)  # nobody who fights
 
         def do(number):
             squad = [*men, *free[:number]]
             mine = collections.Counter(s["kinds"].get(nr) for nr in squad)
-            if not battle.wins(mine, his, FIGHT, far):
+            if not battle.wins(mine, his, table, far):
                 return False
-            return not unhurt or sum(battle.fight(mine, his, FIGHT, 0)[0].values()) >= len(squad)
+            return not unhurt or sum(battle.fight(mine, his, table, 0)[0].values()) >= len(squad)
 
         number = bisect.bisect_left(range(len(free) + 1), True, key=do)
         return sorted([*men, *free[:number]]) if number <= len(free) else None
@@ -1590,7 +1901,9 @@ class Council:
         new tile at every picture walks and never shoots. They go out for a band beyond their reach from her keep,
         and once out they stay out until it is SALLY_MARGIN inside that reach.
         Not seen in the game."""
-        reach, ranged, home = s.get("reach", 0), s["army"]["ranged"], s["home"]
+        garrisoned = set(s.get("garrisoned_units") or ())
+        reach, home = s.get("reach", 0), s["home"]
+        ranged = [nr for nr in s["army"]["ranged"] if nr not in garrisoned]
         centre = band["centre"]
         far = math.dist(centre, home)
         stays_out = SALLY_MARGIN if self.sally is not None else 0
@@ -1662,7 +1975,8 @@ class Council:
         order = sorted(there, key=lambda nr: (distance(there[nr], home), nr))
         mine = set(guard)
         before = {nr: foe for nr, foe in self.marks.items() if nr in mine and foe in there}
-        takes = {foe: max(1, swordsmen_against({kind[foe]: 1})) for foe in order}
+        table = self._fight(s)
+        takes = {foe: max(1, swordsmen_against({kind[foe]: 1}, fight=table)) for foe in order}
         at = {foe: [nr for nr, his in before.items() if his == foe] for foe in order}
         # whoever has as many of her men as he takes keeps them; everybody else deals anew
         at = {foe: men if len(men) >= takes[foe] else [] for foe, men in at.items()}
@@ -1732,14 +2046,15 @@ class Council:
             lord_hp = s["lord_unit"]["health"]
         elif s.get("own_lord") and len(s["own_lord"]) >= 2:
             lord_hp = s["own_lord"][1]
-        full = FIGHT["health"][LORD]
+        table = self._fight(s)
+        full = table["health"][LORD]
         if lord_hp is not None and 0 < lord_hp < full and theirs:
             active_enemies = max(1, len({u["owner"] for u in s["threats"].get(s["me"], ())}))
-            under_ranged = any(kind in FIGHT["shots"] for kind in theirs)
+            under_ranged = any(kind in table["shots"] for kind in theirs)
             if lord_hp / full < fortress.CRITICAL_LORD_HP_RATIO:
                 return True
             if not near:
-                left = battle.lord_left(lord_hp, theirs, FIGHT, far)
+                left = battle.lord_left(lord_hp, theirs, table, far)
                 if (
                     left <= 0
                     or not fortress.lord_may_engage(
@@ -1752,7 +2067,7 @@ class Council:
                     ).allowed
                 ):
                     return True
-        return battle.falls(staying, theirs, FIGHT, far)
+        return battle.falls(staying, theirs, table, far)
 
     @staticmethod
     def _at_her_keep(s):
@@ -1786,7 +2101,7 @@ class Council:
 
             men = sorted(free, key=first) + sorted(guards, key=first)
             far = distance(positions[men[0]], there[foe]) if men else None
-            squad = fewest(s, men, {kind[foe]: 1}, far)
+            squad = fewest(s, men, {kind[foe]: 1}, far, fight=self._fight(s))
             if squad is None:
                 return []
             free = [nr for nr in free if nr not in squad]
@@ -1808,6 +2123,7 @@ class Council:
         keep beside his own fighters there, his lord among them (battle.needed). Until 25.12.2026 heads were
         counted against heads - in Daniel's match of that noon ten enemies stood at his keep beside nine of his own,
         and each of her places sent one of 45. Without the kinds of the units: heads, as before."""
+        table = self._fight(s)
         melee, positions, home = s["army"]["melee"], s["positions"], s["home"]
         beside_him = s.get("guard_kinds", {})
 
@@ -1819,7 +2135,7 @@ class Council:
                 his[foe["type"]] = his.get(foe["type"], 0) + 1
             keep = s["keeps"][place]
             far = min(distance((foe["x"], foe["y"]), keep) for foe in found)
-            return battle.needed(his, ARAB_SWORDSMAN, FIGHT, beside=beside_him[place], far=far)
+            return battle.needed(his, ARAB_SWORDSMAN, table, beside=beside_him[place], far=far)
 
         short = {place: lacking(place, found) for place, found in threats.items()}
         short = {place: number for place, number in short.items() if number > 0}
@@ -1829,7 +2145,7 @@ class Council:
             # or outnumbering an ally when we have spare mobile defenders beyond keep defense.
             # Skip allies whose battle.needed at their keep already proved they hold their own
             # against all threats (unless their lord is wounded or an outside band is approaching).
-            full_lord = FIGHT["health"][LORD]
+            full_lord = table["health"][LORD]
             lords_hp = s.get("lords_health") or {}
             bands = s.get("bands") or ()
             for plan in relief_plans:
@@ -1845,7 +2161,7 @@ class Council:
                 going = [nr for nr in plan.unit_ids if nr not in taken]
                 if not going:
                     continue
-                if battle.outmatched_at_home(s, going, FIGHT):
+                if battle.outmatched_at_home(s, going, table):
                     continue
                 helped = self.helpers["goal"][1] if self.helpers else None
                 if helped != ally:
@@ -1907,21 +2223,56 @@ class Council:
         slaves = [nr for nr in s["army"]["raiders"] if nr not in self.diggers]
         return self.raids.at_home(dict(s, army=dict(s["army"], raiders=slaves)))
 
+    def _defense_lock_active(self, s):
+        """Return True when any home-defense, sandwich, or Mind offense-suppression lock is active."""
+        if (
+            self.held
+            or s.get("mind_emergency_defense")
+            or s.get("emergency_defense")
+            or s.get("hold_offense")
+            or s.get("suppress_offense")
+            or s.get("held_at_home")
+        ):
+            return True
+        for lock_obj in (self.sandwich, s.get("sandwich"), s.get("defense_lock")):
+            if lock_obj is None:
+                continue
+            if isinstance(lock_obj, dict):
+                if (
+                    lock_obj.get("suppress_offense")
+                    or lock_obj.get("castle_first_lock")
+                    or lock_obj.get("emergency_defense")
+                    or lock_obj.get("hold_offense")
+                    or lock_obj.get("locked")
+                ):
+                    return True
+            elif (
+                getattr(lock_obj, "suppress_offense", False)
+                or getattr(lock_obj, "castle_first_lock", False)
+                or getattr(lock_obj, "emergency_defense", False)
+                or getattr(lock_obj, "hold_offense", False)
+                or getattr(lock_obj, "locked", False)
+            ):
+                return True
+        return False
+
     def _campaign(self, s, rest_melee, rest_ranged):
         """Combined-arms frontline offensive push and Horse-Archer economy harassment.
 
-        Leaves a home defense garrison (keep ranged + keep melee) untouched; commits excess
-        Swordsmen/Knights/Crossbowmen/Horse Archers methodically against the weakest/closest
-        enemy lord (or FFA top target) instead of letting non-Assassin armies sit idle at home.
+        Leaves a home defense garrison (keep ranged + keep melee + explicit `garrisoned_units`)
+        untouched; commits excess frontline melee and ranged units methodically against the
+        weakest/closest enemy lord (or FFA top target) instead of letting non-Assassin armies
+        sit idle at home. Honors defense/sandwich `suppress_offense` locks and Mind campaign knobs.
         """
         self.campaign_out = set()
+        assault_enabled = bool(s.get("campaign_assault_enabled", True))
+        harass_enabled = bool(s.get("campaign_harass_enabled", True))
         if (
             not s.get("campaign_enabled")
-            or self.held
-            or s.get("mind_emergency_defense")
+            or (not assault_enabled and not harass_enabled)
+            or self._defense_lock_active(s)
             or self._comes(s)
-            or s["me"] in s["threats"]
-            or (self.sandwich is not None and getattr(self.sandwich, "locked", False))
+            or bool((s.get("threats") or {}).get(s["me"]))
         ):
             self._campaign_target = None
             return []
@@ -1946,20 +2297,34 @@ class Council:
         positions = s.get("positions") or {}
         kinds = s.get("kinds") or {}
 
-        # Always keep a home defense garrison at the Keep/Towers.
+        garrisoned = set(s.get("garrisoned_units") or ())
+        garrisoned_melee = sum(1 for nr in rest_melee if nr in garrisoned)
+        garrisoned_ranged = sum(1 for nr in rest_ranged if nr in garrisoned)
+
+        # Always keep a home defense garrison at the Keep/Towers and NEVER pull garrisoned units.
         home_melee_keep = max(4, len(rest_melee) // 4)
         home_ranged_keep = max(8, len(rest_ranged) // 3)
-        front_melee = [nr for nr in rest_melee if kinds.get(nr) != ASSASSIN and nr in positions]
+        extra_melee_keep = max(0, home_melee_keep - garrisoned_melee)
+        extra_ranged_keep = max(0, home_ranged_keep - garrisoned_ranged)
+
+        front_melee = [
+            nr
+            for nr in rest_melee
+            if nr not in garrisoned and nr in positions and kinds.get(nr) in _CAMPAIGN_MELEE
+        ]
         front_melee.sort(key=lambda nr: (-distance(positions[nr], home), nr))
         push_melee = (
-            front_melee[: max(0, len(front_melee) - home_melee_keep)]
-            if len(front_melee) > home_melee_keep
+            front_melee[: max(0, len(front_melee) - extra_melee_keep)]
+            if len(front_melee) > extra_melee_keep
             else []
         )
 
         # Horse Archers (74) prefer mobile offensive roles; static ranged guard home first.
-        HORSE_ARCHER = 74
-        avail_ranged = [nr for nr in rest_ranged if nr in positions]
+        avail_ranged = [
+            nr
+            for nr in rest_ranged
+            if nr not in garrisoned and nr in positions and kinds.get(nr) in _CAMPAIGN_RANGED
+        ]
         avail_ranged.sort(
             key=lambda nr: (
                 0 if kinds.get(nr) == HORSE_ARCHER else 1,
@@ -1968,14 +2333,14 @@ class Council:
             )
         )
         push_ranged = (
-            avail_ranged[: max(0, len(avail_ranged) - home_ranged_keep)]
-            if len(avail_ranged) > home_ranged_keep
+            avail_ranged[: max(0, len(avail_ranged) - extra_ranged_keep)]
+            if len(avail_ranged) > extra_ranged_keep
             else []
         )
 
         hostile = s.get("hostile") or {}
         hostile_kinds = s.get("hostile_kinds") or {}
-        siege_and_ranged = {22, 23, 40, 41, 42, 43, 44, 45, 67, 70, 74, 76}
+        siege_and_ranged = _CAMPAIGN_PRIORITY_TARGETS
 
         def _standoff(origin, dest, tiles_back):
             dx, dy = origin[0] - dest[0], origin[1] - dest[1]
@@ -1985,15 +2350,31 @@ class Council:
             y = max(4, min(395, round(dest[1] + dy * scale)))
             return (x, y)
 
+        min_army = s.get("campaign_min_army")
+        if min_army is None:
+            min_start_total = 18
+            min_continue_total = 12
+            min_start_melee = 8
+            min_continue_melee = 5
+        else:
+            min_start_total = max(1, int(min_army))
+            min_continue_total = max(1, int(round(min_start_total * 2 / 3)))
+            min_start_melee = min(8, max(1, min_start_total // 2)) if min_start_total < 18 else 8
+            min_continue_melee = (
+                min(5, max(1, min_continue_total // 2)) if min_continue_total < 12 else 5
+            )
+
         push_total = len(push_melee) + len(push_ranged)
         continuing = (
             self._campaign_target == target
-            and len(push_melee) >= 5
-            and push_total >= max(12, int(his_def * 0.85))
+            and len(push_melee) >= min_continue_melee
+            and push_total >= max(min_continue_total, int(his_def * 0.85))
         )
-        starting = len(push_melee) >= 8 and push_total >= max(18, int(his_def * 1.15))
+        starting = len(push_melee) >= min_start_melee and push_total >= max(
+            min_start_total, int(his_def * 1.15)
+        )
 
-        if continuing or starting:
+        if assault_enabled and (continuing or starting):
             self._campaign_target = target
             orders = []
             near_defenders = [
@@ -2070,10 +2451,12 @@ class Council:
             return orders
 
         self._campaign_target = None
+        if not harass_enabled:
+            return []
         # Mode 2: Mobile Horse-Archer economy & siege harassment (>=6 Horse Archers with >=6 home shooters left)
         harchers = [nr for nr in avail_ranged if kinds.get(nr) == HORSE_ARCHER]
-        other_ranged = len(avail_ranged) - len(harchers)
-        spare_ha = harchers[: max(0, len(avail_ranged) - max(6, home_ranged_keep))]
+        other_ranged = (len(avail_ranged) - len(harchers)) + garrisoned_ranged
+        spare_ha = harchers[: max(0, len(avail_ranged) - max(6, extra_ranged_keep))]
         if len(spare_ha) < 6 and other_ranged >= 6 and len(harchers) >= 6:
             spare_ha = harchers
         if len(spare_ha) >= 6:
@@ -2140,6 +2523,8 @@ class Council:
                 found[enemy] = strikes._prey(s, scene(), enemy)
             return found[enemy]
 
+        table = self._fight(s)
+
         def holds(units):
             home_kinds = collections.Counter(s.get("home_kinds"))
             home_kinds -= collections.Counter(
@@ -2147,7 +2532,7 @@ class Council:
                 for nr in units
                 if distance(s["positions"][nr], s["home"]) <= HOME_RADIUS
             )
-            return not battle.outmatched_at_home(dict(s, home_kinds=home_kinds), (), FIGHT)
+            return not battle.outmatched_at_home(dict(s, home_kinds=home_kinds), (), table)
 
         busy = scene is None or self.held or self._comes(s) or s["me"] in s["threats"]
         told = self.escort.decide(s, [] if busy else strikes.squads, prey, men, holds)

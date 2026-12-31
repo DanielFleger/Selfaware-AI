@@ -2995,3 +2995,304 @@ def test_mm_pl_step_2v2_fast_path_matches_general_logsumexp_at_extreme_theta():
     assert out[3] == pytest.approx(9.258276, abs=1e-4)
     assert out[0] == pytest.approx(out[1], abs=1e-12)
     assert out[0] > out[2]
+
+
+def test_p0_4_adversarial_outcome_validation_provenance_alive_tick1_timeout_and_seed():
+    """Astra P0-4 fail-closed regression suite covering all production outcome mutations:
+    1. Provenance never launders unverified / synthetic / simulated envelopes into 'live'.
+    2. Malformed `alive` values (strings, None, 2, missing) fail closed as 'invalid'.
+    3. Completed skirmishes (`status == 'completed'`) require EXACTLY one winning team.
+    4. `match_outcome_from_live_artifacts` enforces the strict `1 <= tick <= 20` Tick-1 window.
+    5. Genuine `tick_cap` / timeout (`game_over == 0` + `timed_out=True` / `tick_cap_reached=True`)
+       yields `status == 'tick_cap'` while unexpected `game_over == 0` still yields `'crash'`.
+    6. `ratings._outcome_matches_spec` rejects mismatched or malformed scheduled `seed` metadata.
+    """
+    from tools.league.ratings import _outcome_matches_spec
+    from tools.league.worker_runner import (
+        Tick1AssertionResult,
+        _has_live_eye_envelope,
+        match_outcome_from_live_artifacts,
+    )
+
+    s_1v1 = generate_1v1_paired_swaps(
+        [("Cand", "Inc")],
+        maps=("Green Haven.map",),
+        gold_tiers=(3000,),
+        balances=("vanilla",),
+        split="holdout",
+    )[0]
+    s_2v2 = generate_2v2_mirrored_blocks(
+        [(("Cand", "AllyA"), ("Inc", "AllyB"))],
+        maps=("Drawn and Quartered.map",),
+        gold_tiers=(3000,),
+        balances=("vanilla",),
+        split="holdout",
+    )[0]
+    s_ffa = generate_ffa4_three_order_latin_squares(
+        [("Cand", "Inc", "Wolf-Vanilla", "Saladin-Vanilla")],
+        maps=("Drawn and Quartered.map",),
+        gold_tiers=(3000,),
+        balances=("vanilla",),
+        split="holdout",
+    )[0]
+
+    def _live_t1(spec, *, tick: int = 1, provenance: object = "live", **extra):
+        return Tick1AssertionResult(
+            ok=True,
+            tick=tick,
+            errors=(),
+            observed_gold={int(s.slot): int(spec.start_gold) for s in spec.seats},
+            provenance=provenance,
+            map_name=spec.map_name,
+            seed=spec.seed,
+            ausgleich=3,
+            freeze_learning=True,
+            **extra,
+        )
+
+    def _eye(
+        spec,
+        *,
+        alive_by_slot: dict[int, object] | None = None,
+        game_over: object = 1,
+        provenance: object = "live",
+        include_envelope: bool = False,
+        extra: dict[str, object] | None = None,
+    ) -> dict[str, object]:
+        players = []
+        for idx, s in enumerate(spec.seats):
+            row: dict[str, object] = {
+                "slot": s.slot,
+                "team": s.team,
+                "lord_hp": 150000 if idx == 0 else 0,
+            }
+            if alive_by_slot is not None:
+                if s.slot in alive_by_slot:
+                    row["alive"] = alive_by_slot[s.slot]
+            else:
+                row["alive"] = 1 if (s.team == spec.seats[0].team) else 0
+            players.append(row)
+        payload: dict[str, object] = {
+            "tick": 9000,
+            "map": spec.map_name,
+            "seed": spec.seed,
+            "game_over": game_over,
+            "players": players,
+        }
+        if provenance is not None:
+            payload["provenance"] = provenance
+        if include_envelope:
+            payload["cost"] = {"n": 12, "last": 0.001, "max": 0.002, "sum": 0.01}
+            payload["view"] = 14
+            payload["seats_kept"] = 0
+        if extra:
+            payload.update(extra)
+        return payload
+
+    # --- 1. Provenance fail-closed (never assign 'live' to unverified/synthetic envelopes) ---
+    base_envelope = {
+        "tick": 1,
+        "ausgleich": 3,
+        "freeze_learning": True,
+        "cost": {"n": 5},
+        "view": 14,
+        "seats_kept": 0,
+        "players": {
+            1: {"gold": 3000, "goods": {"wood": 100}},
+            2: {"gold": 3000, "goods": {"wood": 100}},
+        },
+    }
+    assert _has_live_eye_envelope(base_envelope) is True
+    for bad_env_flags in (
+        {"simulated": True},
+        {"synthetic": True},
+        {"provenance": "unverified"},
+        {"provenance": "unknown"},
+        {"unverified": True},
+        {"verified": False},
+    ):
+        spoofed = {**base_envelope, **bad_env_flags}
+        assert _has_live_eye_envelope(spoofed) is False, f"Envelope accepted {bad_env_flags}"
+        t1_chk = verify_tick1_resources(spoofed, expected_gold=3000)
+        assert t1_chk.provenance != "live", f"verify_tick1_resources laundered {bad_env_flags}"
+
+    # Unverified Tick-1 (provenance=None) paired with live/envelope terminal_eye MUST stay non-live!
+    out_unverified_t1 = match_outcome_from_live_artifacts(
+        s_1v1,
+        _live_t1(s_1v1, provenance=None),
+        _eye(s_1v1, provenance="live", include_envelope=True),
+    )
+    assert out_unverified_t1.provenance != "live"
+    assert out_unverified_t1.is_live_provenance is False
+
+    # Live Tick-1 paired with unverified terminal_eye (no provenance AND no eye envelope) -> non-live!
+    out_unverified_term = match_outcome_from_live_artifacts(
+        s_1v1,
+        _live_t1(s_1v1, provenance="live"),
+        _eye(s_1v1, provenance=None, include_envelope=False),
+    )
+    assert out_unverified_term.provenance != "live"
+    assert out_unverified_term.is_live_provenance is False
+
+    # Terminal eye explicitly marked unverified=True or verified=False -> non-live even with 'live'!
+    for bad_term_flags in ({"unverified": True}, {"verified": False}):
+        out_unv = match_outcome_from_live_artifacts(
+            s_1v1,
+            _live_t1(s_1v1, provenance="live"),
+            _eye(s_1v1, provenance="live", include_envelope=True, extra=bad_term_flags),
+        )
+        assert out_unv.is_live_provenance is False
+
+    # Genuine eye.lua envelope on BOTH Tick-1 and terminal passes cleanly as 'live'
+    real_t1 = verify_tick1_resources(base_envelope, expected_gold=3000, active_slots=[1, 2])
+    assert real_t1.ok and real_t1.provenance == "live"
+    real_out = match_outcome_from_live_artifacts(
+        s_1v1, real_t1, _eye(s_1v1, provenance=None, include_envelope=True)
+    )
+    assert real_out.status == "completed" and real_out.is_live_provenance is True
+
+    # --- 2. Strict `alive` validation (0/1/bool only; malformed -> 'invalid') ---
+    for bad_alive in ("1", "true", "yes", None, 2, -1, 1.0):
+        out_bad_alive = match_outcome_from_live_artifacts(
+            s_1v1,
+            _live_t1(s_1v1),
+            _eye(s_1v1, alive_by_slot={1: bad_alive, 2: 0}),
+        )
+        assert out_bad_alive.status == "invalid", f"Accepted malformed alive={bad_alive!r}"
+
+    # Missing 'alive' key entirely -> 'invalid' (even when lord_hp is present)
+    out_missing_alive = match_outcome_from_live_artifacts(
+        s_1v1,
+        _live_t1(s_1v1),
+        _eye(s_1v1, alive_by_slot={2: 0}),
+    )
+    assert out_missing_alive.status == "invalid"
+
+    # Strict bools True/False accepted cleanly
+    out_bool_alive = match_outcome_from_live_artifacts(
+        s_1v1,
+        _live_t1(s_1v1),
+        _eye(s_1v1, alive_by_slot={1: True, 2: False}),
+    )
+    assert out_bool_alive.status == "completed" and out_bool_alive.ranks == (1, 2)
+
+    # --- 3. Exactly ONE winning team required for ordinary completed skirmishes ---
+    # 0 winning teams (both dead) -> invalid
+    assert (
+        match_outcome_from_live_artifacts(
+            s_1v1, _live_t1(s_1v1), _eye(s_1v1, alive_by_slot={1: 0, 2: 0})
+        ).status
+        == "invalid"
+    )
+    # 2 winning teams in 1v1 (both alive with game_over=1) -> invalid
+    assert (
+        match_outcome_from_live_artifacts(
+            s_1v1, _live_t1(s_1v1), _eye(s_1v1, alive_by_slot={1: 1, 2: 1})
+        ).status
+        == "invalid"
+    )
+    # 2 winning teams in 2v2 -> invalid; 1 winning team -> completed
+    assert (
+        match_outcome_from_live_artifacts(
+            s_2v2, _live_t1(s_2v2), _eye(s_2v2, alive_by_slot={1: 1, 2: 0, 3: 1, 4: 0})
+        ).status
+        == "invalid"
+    )
+    assert (
+        match_outcome_from_live_artifacts(
+            s_2v2, _live_t1(s_2v2), _eye(s_2v2, alive_by_slot={1: 1, 2: 1, 3: 0, 4: 0})
+        ).status
+        == "completed"
+    )
+    # 2 surviving seats in 4p FFA -> invalid
+    assert (
+        match_outcome_from_live_artifacts(
+            s_ffa, _live_t1(s_ffa), _eye(s_ffa, alive_by_slot={1: 1, 2: 1, 3: 0, 4: 0})
+        ).status
+        == "invalid"
+    )
+
+    # --- 4. Strict 1 <= tick <= 20 Tick-1 window inside match_outcome_from_live_artifacts ---
+    assert (
+        match_outcome_from_live_artifacts(s_1v1, _live_t1(s_1v1, tick=25), _eye(s_1v1)).status
+        == "invalid"
+    )
+    assert (
+        match_outcome_from_live_artifacts(s_1v1, _live_t1(s_1v1, tick=21), _eye(s_1v1)).status
+        == "invalid"
+    )
+    assert (
+        match_outcome_from_live_artifacts(s_1v1, _live_t1(s_1v1, tick=20), _eye(s_1v1)).status
+        == "completed"
+    )
+
+    # --- 5. Distinguish genuine tick_cap/timeout from crash ---
+    both_alive_running = _eye(s_1v1, alive_by_slot={1: 1, 2: 1}, game_over=0)
+    # Default (neither flag set) -> crash (backward-compatible fail-closed default)
+    out_crash = match_outcome_from_live_artifacts(s_1v1, _live_t1(s_1v1), both_alive_running)
+    assert out_crash.status == "crash"
+    # Runner sets timed_out=True -> tick_cap draw
+    out_to = match_outcome_from_live_artifacts(
+        s_1v1, _live_t1(s_1v1), both_alive_running, timed_out=True
+    )
+    assert out_to.status == "tick_cap"
+    assert out_to.ranks == (1, 1) and out_to.effective_ranks == (1, 1) and out_to.is_scoreable
+    # Runner sets tick_cap_reached=True -> tick_cap draw
+    out_cap = match_outcome_from_live_artifacts(
+        s_1v1, _live_t1(s_1v1), both_alive_running, tick_cap_reached=True
+    )
+    assert out_cap.status == "tick_cap" and out_cap.ranks == (1, 1)
+    # Timeout with all dead (0 alive teams) or malformed alive STILL fails closed to 'invalid'!
+    assert (
+        match_outcome_from_live_artifacts(
+            s_1v1,
+            _live_t1(s_1v1),
+            _eye(s_1v1, alive_by_slot={1: 0, 2: 0}, game_over=0),
+            timed_out=True,
+        ).status
+        == "invalid"
+    )
+
+    # --- 6. ratings._outcome_matches_spec verifies scheduled seed when present on both ---
+    good_outcome = match_outcome_from_live_artifacts(s_1v1, _live_t1(s_1v1), _eye(s_1v1))
+    assert good_outcome.metadata["seed"] == s_1v1.seed
+    assert _outcome_matches_spec(good_outcome, s_1v1) is True
+
+    wrong_seed_outcome = MatchOutcome(
+        **{
+            **good_outcome.__dict__,
+            "metadata": {**dict(good_outcome.metadata), "seed": s_1v1.seed + 1},
+        }
+    )
+    assert _outcome_matches_spec(wrong_seed_outcome, s_1v1) is False
+
+    bool_seed_outcome = MatchOutcome(
+        **{**good_outcome.__dict__, "metadata": {**dict(good_outcome.metadata), "seed": True}}
+    )
+    assert _outcome_matches_spec(bool_seed_outcome, s_1v1) is False
+
+    # End-to-end promotion gate rejects a single tampered seed in an otherwise valid 24-cell panel
+    diverse_fps = _diverse_promotion_fingerprints()
+    panel, sched = _build_strict_24_cell_live_panel(blocks_per_cell=2)
+    tampered_panel = [
+        MatchOutcome(
+            **{
+                **o.__dict__,
+                "metadata": {**dict(o.metadata), "seed": sched[0].seed + 777},
+            }
+        )
+        if i == 0
+        else o
+        for i, o in enumerate(panel)
+    ]
+    v_bad_seed = evaluate_competitive_promotion(
+        candidate_id="Cand",
+        incumbent_id="Inc",
+        holdout_outcomes=tampered_panel,
+        champion_fingerprints=diverse_fps,
+        min_parent_blocks=40,
+        n_resamples=60,
+        expected_schedule=sched,
+    )
+    assert v_bad_seed["promoted"] is False
+    assert v_bad_seed["schedule_integrity_ok"] is False

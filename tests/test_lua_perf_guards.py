@@ -1019,10 +1019,11 @@ def test_eye_lua_exposes_live_kill_matrix_and_pending_start_resources(tmp_path, 
         # Seat 2 has 0 in matrix -> falls back to PlayerData.troopsKilled (+8756)
         p2_base + 8756: 4,
         # Seat 1 pending start resources still inside Keep at Tick 3
-        p1_base + 1140: 99,  # RT_WOOD
-        p1_base + 1148: 50,  # RT_STONE
-        p1_base + 1176: 60,  # RT_BREAD
-        p1_base + 1192: 2900,  # RT_GOLD
+        p1_base + 1140: 99,  # RT_WOOD (2): 0x46C + 2*4
+        p1_base + 1148: 50,  # RT_STONE (4): 0x46C + 4*4
+        p1_base + 1172: 48,  # RT_BREAD (10): 0x46C + 10*4
+        p1_base + 1176: 3,  # RT_CHEESE (11): 0x46C + 11*4 (must NOT be read as bread!)
+        p1_base + 1192: 2900,  # RT_GOLD (15): 0x46C + 15*4
     }
     core = lua.eval("{}")
     core.readInteger = core.readSmallInteger = core.readByte = lambda a: mem.get(a, 0)
@@ -1038,5 +1039,80 @@ def test_eye_lua_exposes_live_kill_matrix_and_pending_start_resources(tmp_path, 
     assert by_slot[2]["troops_killed"] == 4
     assert by_slot[1]["pending_start_wood"] == 99
     assert by_slot[1]["pending_start_stone"] == 50
-    assert by_slot[1]["pending_start_bread"] == 60
+    assert by_slot[1]["pending_start_bread"] == 48
     assert by_slot[1]["pending_start_gold"] == 2900
+
+
+def test_eye_lua_resets_cost_max_on_seed_change_and_tick_rewind(tmp_path, monkeypatch):
+    """P1-#7: eye.lua must reset per-match cost.max when match seed changes or tick rewinds,
+    so a latency spike in an earlier match does not persist forever across subsequent matches."""
+    folder = tmp_path / "ucp" / "villagestudio"
+    folder.mkdir(parents=True, exist_ok=True)
+    monkeypatch.chdir(tmp_path)
+
+    mem: dict[int, int] = {VIEW: MATCH, TICK: 10, SEED: 1001}
+    lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+    core = lua.eval("{}")
+    core.readInteger = core.readSmallInteger = core.readByte = lambda a: mem.get(a, 0)
+    core.writeInteger = lambda a, v: mem.__setitem__(a, v)
+
+    # Deterministic mock os.clock so each tick() measures a controlled latency in microseconds
+    clock_state = {"now": 1.0, "step": 0.080}  # 80,000 us spike on first write
+    call_parity = {"odd": False}
+
+    def fake_clock():
+        if call_parity["odd"]:
+            clock_state["now"] += clock_state["step"]
+        call_parity["odd"] = not call_parity["odd"]
+        return clock_state["now"]
+
+    fake_os = lua.eval(
+        "function(clk) return { clock = clk, rename = os.rename, remove = os.remove } end"
+    )(fake_clock)
+    env = make_strict_env(lua, {"core": core, "os": fake_os})
+    mod = lua.eval("function(s, e) return assert(load(s, 'eye.lua', 't', e))() end")(
+        EYE_LUA.read_text(encoding="utf-8"), env
+    )
+
+    def read_cost():
+        return json.loads((folder / "eye.json").read_text(encoding="utf-8"))["cost"]
+
+    # Match 1 (seed 1001): tick 10 spikes at 80,000 us, tick 11 & 12 run at 200 us -> max stays 80,000
+    mod.tick()
+    clock_state["step"] = 0.0002
+    mem[TICK] = 11
+    mod.tick()
+    assert 79999 <= read_cost()["max"] <= 80000
+    mem[TICK] = 12
+    mod.tick()
+    assert 79999 <= read_cost()["max"] <= 80000
+
+    # Match 2 (seed changes 1001 -> 2002): cost.max resets BEFORE serializing first tick of Match 2!
+    clock_state["step"] = 0.0003
+    mem[SEED] = 2002
+    mem[TICK] = 13
+    mod.tick()
+    assert read_cost()["max"] == 0
+    clock_state["step"] = 0.0001
+    mem[TICK] = 14
+    mod.tick()
+    assert 299 <= read_cost()["max"] <= 300
+
+    # Inject a 50,000 us spike on tick 15, verify tick 16 reports ~50,000
+    clock_state["step"] = 0.050
+    mem[TICK] = 15
+    mod.tick()
+    clock_state["step"] = 0.0002
+    mem[TICK] = 16
+    mod.tick()
+    assert 49999 <= read_cost()["max"] <= 50000
+
+    # Match 3 (same seed 2002, tick rewinds 16 -> 1): cost.max MUST reset cleanly!
+    clock_state["step"] = 0.00025
+    mem[TICK] = 1
+    mod.tick()
+    assert read_cost()["max"] == 0
+    clock_state["step"] = 0.0001
+    mem[TICK] = 2
+    mod.tick()
+    assert 249 <= read_cost()["max"] <= 250

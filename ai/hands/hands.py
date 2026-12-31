@@ -23,6 +23,7 @@ Her units (measured 24.12.2026 in vanilla, DD-Berichte/SAI/belege/2026-12-24_tea
 The functions that read the bridge's lines are plain text work and are tested without the game (tests/test_hands.py).
 """
 
+import inspect
 import re
 import threading
 import typing
@@ -1397,6 +1398,33 @@ class Press:
         self._view_tick = None  # last match tick observed by work() or published by brain
         self._view_kept = None  # cumulative seats_kept counter last observed by work()
 
+    @staticmethod
+    def _can_guard(send):
+        if getattr(send, "_supports_guard", False):
+            return True
+        try:
+            params = inspect.signature(send).parameters
+        except (TypeError, ValueError):
+            return False
+        return "guard" in params or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+        )
+
+    def _send_guarded(self, commands, epoch):
+        """Send `commands` only while `self.epoch == epoch`. When `self.send` accepts `guard=`
+        (such as `wire.Line.ride`), the epoch check runs inside the transport lock right before
+        actual dispatch. Returns `None` if cancelled by an epoch change."""
+
+        def _epoch_ok():
+            with self._state:
+                return self.epoch == epoch
+
+        if self._can_guard(self.send):
+            return self.send(commands, guard=_epoch_ok)
+        if not _epoch_ok():
+            return None
+        return self.send(commands)
+
     def _reset_epoch_locked(self):
         """Drop all pending match-scoped orders/state under `self._state` and bump `self.epoch`."""
         self.epoch += 1
@@ -1607,10 +1635,9 @@ class Press:
                 go.append({"peek": at + PLACE, "worte": 1})
         if not go:
             return None
-        with self._state:
-            if self.epoch != epoch:
-                return None
-        lines = self.send(go)
+        lines = self._send_guarded(go, epoch)
+        if lines is None:
+            return None
         if any(UNSTAMPED in line for line in lines):
             raise NotStamped(" ".join(lines))
         with self._state:
@@ -1667,6 +1694,7 @@ class Press:
         set off, and hears it only when he has not moved since the last look. Who does not get there hears it less and less often."""
         self.kept, before, self.astray = tick, self.astray, {}
         with self._state:
+            epoch = self.epoch
             men = {
                 nr: (place, tuple(tile))
                 for place, tiles in self.stays.items()
@@ -1680,7 +1708,10 @@ class Press:
             at = UNITS + nr * UNIT_SIZE
             go += [{"peek": at + WHO, "worte": 3}, {"peek": at + TILE, "worte": 2}]
             go += [{"peek": at + field, "worte": 1} for field in (DYING, STATE, WALKS)]
-        read, back = read_back(self.send(go)), {}
+        raw_lines = self._send_guarded(go, epoch)
+        if raw_lines is None:
+            return
+        read, back = read_back(raw_lines), {}
         if any(one["peek"] not in read for one in go):
             raise NoAnswer("PEEK")
         for nr, (place, tile) in men.items():
@@ -1703,6 +1734,8 @@ class Press:
                 back.setdefault((place, tile), []).append(nr)
         with self.sending:  # nobody whom her brain is just giving another order
             with self._state:
+                if self.epoch != epoch:
+                    return
                 go = []
                 for (place, tile), units in back.items():
                     still = [
@@ -1711,7 +1744,9 @@ class Press:
                     if still:
                         order = {"einheiten": still, "lauf": list(tile)}
                         go.append({"player": place, "angriff": order})
-            lines = self.send([{"laufDirekt": True}, *go]) if go else []
+            lines = self._send_guarded([{"laufDirekt": True}, *go], epoch) if go else []
+        if lines is None:
+            return
         if any(UNSTAMPED in line for line in lines):
             raise NotStamped(" ".join(lines))
 
@@ -1768,9 +1803,12 @@ class Press:
         for place in places:
             record = PLACES + place * PLACE_SIZE
             go += [{"peek": record + field, "worte": 1} for field in (AT_FIRE, GOLD)]
+        raw_lines = self._send_guarded(go, epoch)
+        if raw_lines is None:
+            return
         read = {
             int(address, 16): peeked(words)[0]
-            for line in self.send(go)
+            for line in raw_lines
             for address, words in PEEKED.findall(line)
         }
         if len(read) < len(go):
@@ -1811,10 +1849,9 @@ class Press:
                     order = {"player": place, "werbe": {"typ": levy.kind, "gebaeude": 0}}
                     orders += [dict(order) for _ in range(number)]
         if orders:
-            with self._state:
-                if self.epoch != epoch:
-                    return
-            lines = self.send(orders)
+            lines = self._send_guarded(orders, epoch)
+            if lines is None:
+                return
             if any(UNSTAMPED in line for line in lines):
                 raise NotStamped(" ".join(lines))
 
@@ -1844,6 +1881,7 @@ class Press:
         self.wove, go, fights = tick, [], set()
         with self.sending:
             with self._state:
+                epoch = self.epoch
                 anew, self.anew = self.anew, set()
                 men = {
                     nr: (place, tiles)
@@ -1862,7 +1900,10 @@ class Press:
             go += [{"peek": at + field, "worte": 1} for field in (DYING, STATE, WALKS)]
         if not go:
             return
-        read, next_ones = read_back(self.send(go)), {}
+        raw_lines = self._send_guarded(go, epoch)
+        if raw_lines is None:
+            return
+        read, next_ones = read_back(raw_lines), {}
         if any(one["peek"] not in read for one in go):
             raise NoAnswer("PEEK")
         for nr, (place, tiles) in men.items():
@@ -1890,6 +1931,8 @@ class Press:
                 next_ones.setdefault((place, tiles[told]), []).append(nr)
         with self.sending:  # nobody whom her brain is just giving another order
             with self._state:
+                if self.epoch != epoch:
+                    return
                 go = []
                 for (place, tile), units in next_ones.items():
                     still = [nr for nr in units if nr in self.weaves.get(place, {})]
@@ -1900,7 +1943,9 @@ class Press:
                             away = {**order, "einheiten": held, AS_A_CLICK: True}
                             go.append({"player": place, "angriff": away})
                         go.append({"player": place, "angriff": order})
-            lines = self.send([{"laufDirekt": True}, *go]) if go else []
+            lines = self._send_guarded([{"laufDirekt": True}, *go], epoch) if go else []
+        if lines is None:
+            return
         if any(UNSTAMPED in line for line in lines):
             raise NotStamped(" ".join(lines))
 

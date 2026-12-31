@@ -21,9 +21,10 @@ COMPANY = 0.005
 class Rider:
     """What somebody wants to ask along with the next question: the commands, and what became of them."""
 
-    def __init__(self, commands):
+    def __init__(self, commands, guard=None):
         self.commands, self.lines, self.error = commands, [], None
-        self.taken = self.over = False
+        self.guard = guard
+        self.taken = self.over = self.cancelled = False
 
 
 def parted(lines, number):
@@ -49,20 +50,42 @@ class Line:
         """Her brain's way: as soon as the line is free, and whoever waits for company goes along."""
         with self.free:
             self.free.wait_for(lambda: not self.busy)
-            self.busy, riders, self.riders = True, self.riders, []
-            for rider in riders:
+            queued, self.riders = self.riders, []
+            riders = []
+            woke = False
+            for rider in queued:
+                if rider.guard is not None:
+                    try:
+                        allowed = bool(rider.guard())
+                    except BaseException as error:
+                        rider.error = error
+                        rider.taken = rider.over = True
+                        woke = True
+                        continue
+                    if not allowed:
+                        rider.taken = rider.cancelled = rider.over = True
+                        woke = True
+                        continue
                 rider.taken = True
+                riders.append(rider)
+            self.busy = True
+            if woke:
+                self.free.notify_all()
         return self._sent(commands, riders)
 
-    def ride(self, commands):
+    def ride(self, commands, guard=None):
         """Her quick hand's way: at once when the line is free. When it is busy, along with the next question of her brain - or by
-        itself, when none comes within COMPANY seconds after the running one."""
-        rider = Rider(commands)
+        itself, when none comes within COMPANY seconds after the running one.
+        When `guard` is given, it is evaluated inside the line lock immediately before dispatch; if it returns False, nothing is
+        dispatched and None is returned."""
+        rider = Rider(commands, guard=guard)
         with self.free:
             if self.busy:
                 self.riders.append(rider)
                 while not rider.taken:
                     self.free.wait_for(lambda: rider.taken or not self.busy)
+                    if rider.taken:
+                        break
                     self.free.wait_for(lambda: rider.taken, COMPANY)
                     if not self.busy:
                         break
@@ -70,10 +93,16 @@ class Line:
                     self.free.wait_for(lambda: rider.over)
                     if rider.error is not None:
                         raise rider.error
+                    if rider.cancelled:
+                        return None
                     return rider.lines
                 self.riders.remove(rider)
+            if guard is not None and not guard():
+                return None
             self.busy = True
         return self._sent(commands, [])
+
+    ride._supports_guard = True
 
     def quiet(self, work):
         """Does `work` while nobody asks anything."""

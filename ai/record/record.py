@@ -332,15 +332,15 @@ WORDS = frozenset(
     fear_target supply_mode retool_crossbows relocate_stockpile payback_approved wood_reserve_met
     food_reserve_met primary_role squad_fronts commit_attack defence_chest_met raid_peasants_ready
     lord_order phase_advance_wanted enclose_allowed tribute_gold joint_target
-    waypoints rally_start_step by_tribe amount""".split()
+    waypoints rally_start_step by_tribe amount match_uid frozen_runtime""".split()
 )
 TEXTS = frozenset(
-    """kind language match time_utc written_by commit instance folder name version map wanted answer result
+    """kind language match match_uid time_utc written_by commit instance folder name version map wanted answer result
     how columns verb mode reason purpose chain why aim does
     active_strategy active_ace portfolio_action action tax_mode supply_mode primary_role lord_order""".split()
 )  # the only fields that may hold text; every other field holds numbers, lists or further fields
 FIELDS = {  # what a line of each kind may carry beside its kind
-    "header": "format language match time_utc written_by commit game map seed seat tick places".split(),
+    "header": "format language match match_uid frozen_runtime time_utc written_by commit game map seed seat tick places".split(),
     "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall believed gather razed blocks armoury huts places seconds questions waited fighters parts aim chance choices luck health gate line moat climbs times lane now later wave hunt elsewhere comes men does".split(),
     "decision": "tick wanted purpose because around place answer".split(),
     "outcome": "tick order_tick wanted place unit_type number ware result".split(),
@@ -400,6 +400,12 @@ def check(line):
             raise ValueError("%r is no %s of a record's %s" % (line.get(field), field, kind))
     if "how" in line and line["how"] not in HOWS:
         raise ValueError("%r is no way she comes to a place (HOWS)" % (line["how"],))
+    if "match_uid" in line and line["match_uid"] is not None:
+        if not isinstance(line["match_uid"], str) or not line["match_uid"].strip():
+            raise ValueError("%r is no match_uid of a record" % (line["match_uid"],))
+    if "frozen_runtime" in line and line["frozen_runtime"] is not None:
+        if not isinstance(line["frozen_runtime"], bool):
+            raise ValueError("%r is no boolean for frozen_runtime" % (line["frozen_runtime"],))
     if "does" in line and line["does"] not in DOES:
         raise ValueError("%r is nothing her men do before his castle (DOES)" % (line["does"],))
     if "mode" in line and line["mode"] not in MODES:
@@ -706,19 +712,35 @@ class Journal:
     from the statistics (her line and this behaviour: Daniel's yes to the plan of 24.12.2026). A name that is not listed
     is a mistake in her own code and is not caught here."""
 
-    def __init__(self, folder, game, now, new_id, say, commit=None, seat=None):
+    def __init__(
+        self,
+        folder,
+        game,
+        now,
+        new_id,
+        say,
+        commit=None,
+        seat=None,
+        match_uid=None,
+        frozen_runtime=None,
+    ):
         self.folder, self.game, self.now, self.new_id = folder, game, now, new_id
         self.say, self.commit, self.seat = say, commit, seat
+        self.match_uid = match_uid
+        self.frozen_runtime = frozen_runtime
         self.record = self.stream = None
 
-    def find(self, seed, map_name=None):
+    def find(self, seed, map_name=None, match_uid=None):
         """(path, lines) of the newest record of this game for the match with this mark, or None. A record that names
         another map is not this match's, whatever its mark (a match started without the lobby's start button keeps the
         mark of the game run); a map that is not named on one side - it is empty after a load in a fresh game run -
         decides nothing. A journal that keeps the record of one place (seat) takes no record of another place: one
-        whose header names another seat, or - records from before 24.12.2026 name none - in which she held another."""
+        whose header names another seat, or - records from before 24.12.2026 name none - in which she held another.
+        When `match_uid` is provided (on the Journal or call), ONLY a record whose header carries the exact same
+        `match_uid` is returned (never a record with a different or missing `match_uid`)."""
         if seed is None:
             return None
+        uid = self.match_uid if match_uid is None else match_uid
         try:
             names = sorted(os.listdir(self.folder), reverse=True)
         except OSError:
@@ -734,6 +756,11 @@ class Journal:
                 continue
             if map_name and head.get("map") and head["map"] != map_name:
                 continue
+            if uid is not None:
+                if head.get("match_uid") != uid:
+                    continue
+            elif head.get("match_uid") is not None:
+                continue
             lines = read(path)
             if self.seat is not None:
                 theirs = head.get("seat") if head.get("seat") is not None else her_place(lines)
@@ -742,13 +769,18 @@ class Journal:
             return path, lines
         return None
 
-    def enter(self, view, places):
+    def enter(self, view, places, match_uid=None, frozen_runtime=None):
         """A new record for the match this view belongs to, with its header."""
         ident = self.new_id()
         now = self.now()
-        self.open(new_path(self.folder, self.game["instance"], now, ident), 1)
-        self.note(
-            "header",
+        uid = self.match_uid if match_uid is None else match_uid
+        if uid is None and isinstance(view, dict):
+            uid = view.get("match_uid")
+        frz = self.frozen_runtime if frozen_runtime is None else frozen_runtime
+        if frz is None and isinstance(view, dict):
+            frz = view.get("frozen_runtime")
+        self.open(new_path(self.folder, self.game["instance"], now, ident), 1, match_uid=uid)
+        header_fields = dict(
             format=FORMAT,
             language="en",
             match=ident,
@@ -762,19 +794,46 @@ class Journal:
             tick=view["tick"],
             places=places,
         )
+        if uid is not None:
+            header_fields["match_uid"] = uid
+        if frz is not None:
+            header_fields["frozen_runtime"] = frz
+        self.note("header", **header_fields)
 
-    def resume(self, path, lines, tick, parent):
+    def resume(self, path, lines, tick, parent, match_uid=None):
         """Go on in the record of a match she has come back into: its next part begins. The parts are counted, the first
         is 1; `parent` is the number of the part this one grows out of (coming_back), written down with it."""
+        uid = self.match_uid if match_uid is None else match_uid
+        if uid is not None:
+            head = (
+                lines[0]
+                if lines and isinstance(lines[0], dict) and lines[0].get("kind") == "header"
+                else header(path)
+            )
+            if not head or head.get("match_uid") != uid:
+                raise ValueError(
+                    "refusing to resume record %r: header match_uid %r != %r"
+                    % (path, head.get("match_uid") if head else None, uid)
+                )
         segment = max(
             2 + len([line for line in lines if line.get("name") == "resumed"]),
             max((p for p, _ in snapshot_files(path)), default=0) + 1,
         )
-        self.open(path, segment)
+        self.open(path, segment, match_uid=uid)
         self.note("event", tick=tick, name="resumed", segment=segment, parent=parent)
 
-    def open(self, path, part):
-        """From here her lines go into the record at `path`, and her snapshots into the file of this part next to it."""
+    def open(self, path, part, match_uid=None):
+        """From here her lines go into the record at `path`, and her snapshots into the file of this part next to it.
+        When `match_uid` is active and `path` already exists on disk, refuses to open a record whose header does not
+        carry the exact same `match_uid`."""
+        uid = self.match_uid if match_uid is None else match_uid
+        if uid is not None and os.path.exists(path):
+            head = header(path)
+            if not head or head.get("match_uid") != uid:
+                raise ValueError(
+                    "refusing to open record %r: header match_uid %r != %r"
+                    % (path, head.get("match_uid") if head else None, uid)
+                )
         self.close()
         self.record, self.stream = Record(path), Stream(snapshot_path(path, part))
 

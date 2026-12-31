@@ -142,6 +142,47 @@ def building_footprint(corner: tuple[int, int], building_type: int) -> frozenset
     return frozenset((x0 + dx, y0 + dy) for dx in range(side) for dy in range(side))
 
 
+def tower_corner_offsets(building_type: int) -> frozenset[tuple[int, int]]:
+    """Blocked parapet corner offsets marked `L_BUILDING` by OpenSHC `placeTower.cpp:36-44`.
+
+    On a `side x side` tower (`side >= 3`, e.g. 6x6 `BT_TOWER4`/`BT_TOWER5`), the 4 corner
+    offsets `(0, 0), (side - 1, 0), (0, side - 1), (side - 1, side - 1)` (indices `0, 5, 30, 35`
+    for 6x6) are non-walkable parapet tiles (`L_BUILDING`), NOT walkable entrance tiles.
+    """
+    side = facts.BUILDING_SIDE.get(building_type, 3)
+    if side < 3:
+        return frozenset()
+    hi = side - 1
+    return frozenset(((0, 0), (hi, 0), (0, hi), (hi, hi)))
+
+
+def walkable_roof_tile(corner: tuple[int, int], building_type: int) -> tuple[int, int]:
+    """Return an interior walkable roof tile `(x + side // 2, y + side // 2)`.
+
+    Avoids the NW parapet corner `(x, y)` marked `L_BUILDING` in OpenSHC `placeTower.cpp:36-44`,
+    matching walkable interior roof coordinates (`UpdateTower4.cpp:41-44`,
+    `UpdateGateHouseSmall.cpp:25-29`).
+    """
+    side = facts.BUILDING_SIDE.get(building_type, 3)
+    return (corner[0] + side // 2, corner[1] + side // 2)
+
+
+def _tower_entrance_border(
+    corner: tuple[int, int],
+    tower_type: int,
+    fp: frozenset[tuple[int, int]],
+) -> frozenset[tuple[int, int]]:
+    """External orthogonal neighbors bordering walkable non-corner edge tiles of a tower."""
+    x0, y0 = corner
+    blocked_corners = frozenset((x0 + dx, y0 + dy) for dx, dy in tower_corner_offsets(tower_type))
+    border: set[tuple[int, int]] = set()
+    for tile in fp - blocked_corners:
+        for nb in orthogonal_neighbors(tile):
+            if nb not in fp:
+                border.add(nb)
+    return frozenset(border)
+
+
 def perimeter_tiles(footprint: frozenset[tuple[int, int]]) -> frozenset[tuple[int, int]]:
     """All orthogonal perimeter tiles immediately bordering `footprint`."""
     border = set()
@@ -397,11 +438,14 @@ def validate_attached_tower(
     if fp & (obst | walls | gates):
         return TowerValidation(False, False, "footprint_blocked", corner, tower_type, footprint=fp)
 
-    border = perimeter_tiles(fp)
+    full_border = perimeter_tiles(fp)
+    entrance_border = _tower_entrance_border(corner, tower_type, fp)
     climbable = connected_climbable_walls(walls, gates, stair_anchors, crenels)
 
-    # Check direct gatehouse attachment first (always climbable unless crenellated)
-    gate_contacts = sorted(t for t in border if t in gates and t not in crenels)
+    # Check direct gatehouse attachment first (always climbable unless crenellated).
+    # Contact MUST reach a walkable non-corner edge tile (`placeTower.cpp:36-44` marks the 4
+    # tower corner offsets `L_BUILDING`, NOT walkable entrance tiles).
+    gate_contacts = sorted(t for t in entrance_border if t in gates and t not in crenels)
     if gate_contacts:
         return TowerValidation(
             True,
@@ -415,7 +459,7 @@ def validate_attached_tower(
         )
 
     # Check stair/gate-connected non-crenellated wall attachment
-    wall_contacts = sorted(t for t in border if t in climbable)
+    wall_contacts = sorted(t for t in entrance_border if t in climbable)
     if wall_contacts:
         return TowerValidation(
             True,
@@ -429,16 +473,20 @@ def validate_attached_tower(
         )
 
     # Distinguish diagnostic failure reasons cleanly
-    any_wall_touch = border & (walls | gates)
-    if not any_wall_touch:
-        return TowerValidation(False, False, "unattached_tower", corner, tower_type, footprint=fp)
-    if any_wall_touch <= crenels:
+    any_entrance_touch = entrance_border & (walls | gates)
+    if any_entrance_touch:
+        if any_entrance_touch <= crenels:
+            return TowerValidation(
+                False, False, "crenellation_blocks_door", corner, tower_type, footprint=fp
+            )
         return TowerValidation(
-            False, False, "crenellation_blocks_door", corner, tower_type, footprint=fp
+            False, False, "wall_has_no_climb_access", corner, tower_type, footprint=fp
         )
-    return TowerValidation(
-        False, False, "wall_has_no_climb_access", corner, tower_type, footprint=fp
-    )
+    if full_border & (walls | gates):
+        return TowerValidation(
+            False, False, "corner_only_contact", corner, tower_type, footprint=fp
+        )
+    return TowerValidation(False, False, "unattached_tower", corner, tower_type, footprint=fp)
 
 
 def plan_attached_tower(
@@ -457,16 +505,15 @@ def plan_attached_tower(
     if not supports:
         return None
 
+    edge_lo = 1 if side >= 3 else 0
+    edge_hi = side - 2 if side >= 3 else side - 1
     candidate_corners: set[tuple[int, int]] = set()
     for sx, sy in supports:
-        for dx in range(-side, 2):
-            for dy in range(-side, 2):
-                # Must lie adjacent to (sx, sy) without overlapping it
-                if -side < dx <= 0 and -side < dy <= 0:
-                    continue
-                if dx in (-side, 1) and dy in (-side, 1):
-                    continue  # corner-only touch is not orthogonal adjacency
-                candidate_corners.add((sx + dx, sy + dy))
+        for off in range(edge_lo, edge_hi + 1):
+            candidate_corners.add((sx + 1, sy - off))
+            candidate_corners.add((sx - side, sy - off))
+            candidate_corners.add((sx - off, sy + 1))
+            candidate_corners.add((sx - off, sy - side))
 
     valid_sites: list[TowerValidation] = []
     for corner in sorted(candidate_corners):
@@ -536,15 +583,17 @@ def _attached_tower_sites_for(
     if not supports:
         return []
 
+    edge_lo = 1 if side >= 3 else 0
+    edge_hi = side - 2 if side >= 3 else side - 1
     candidate_corners: set[tuple[int, int]] = set()
     for sx, sy in supports:
-        for dx in range(-side, 2):
-            for dy in range(-side, 2):
-                if -side < dx <= 0 and -side < dy <= 0:
-                    continue
-                if dx in (-side, 1) and dy in (-side, 1):
-                    continue
-                corner = (sx + dx, sy + dy)
+        for off in range(edge_lo, edge_hi + 1):
+            for corner in (
+                (sx + 1, sy - off),
+                (sx - side, sy - off),
+                (sx - off, sy + 1),
+                (sx - off, sy - side),
+            ):
                 if corner not in bad_corners:
                     candidate_corners.add(corner)
 
@@ -643,18 +692,105 @@ def plan_bastion_site(
 
     # Step 1: place a 5x5 Small Stone Gatehouse facing `threat_origin` WITH guaranteed room for
     # an orthogonally-attached 6x6 `BT_TOWER4` right next to it.
+    if max_dist < 0 or min_dist > max_dist:
+        return None
+
     gate_side = facts.BUILDING_SIDE[facts.GATEHOUSE_SMALL_TYPE]
+    tower_side = facts.BUILDING_SIDE[facts.TOWER_SQUARE_TYPE]
+    g_half = gate_side // 2
+    t_half = tower_side // 2
     vx = threat_origin[0] - home[0]
     vy = threat_origin[1] - home[1]
     mapper, variation = GATE_SMALL_EW if abs(vx) >= abs(vy) else GATE_SMALL_NS
 
     hx, hy = home
     keep_center = (hx + 3, hy + 3)
+
+    # Precompute a 2D prefix sum (integral image) of invalid tiles ONCE across the search window
+    # [hx - max_dist - tower_side .. hx + max_dist + gate_side + tower_side - 1] so every 5x5
+    # gatehouse and 6x6 tower footprint check runs in O(1) without allocating sets per corner.
+    x_lo = hx - max_dist - tower_side
+    y_lo = hy - max_dist - tower_side
+    x_hi = hx + max_dist + gate_side + tower_side - 1
+    y_hi = hy + max_dist + gate_side + tower_side - 1
+    width = x_hi - x_lo + 1
+    height = y_hi - y_lo + 1
+    blocked_all = obst | walls | gate_tiles
+    psum = [[0] * (width + 1) for _ in range(height + 1)]
+    half_map = MAP_TILES // 2
+    for iy in range(height):
+        y = y_lo + iy
+        row = psum[iy + 1]
+        prev_row = psum[iy]
+        if 0 <= y < MAP_TILES:
+            first_x = half_map - 1 - y if y < half_map else y - half_map
+            last_x = MAP_TILES - first_x
+        else:
+            first_x = MAP_TILES
+            last_x = -1
+        row_sum = 0
+        for ix in range(width):
+            x = x_lo + ix
+            if not (first_x <= x < last_x) or (x, y) in blocked_all:
+                row_sum += 1
+            row[ix + 1] = prev_row[ix + 1] + row_sum
+
+    def rect_clear(rx: int, ry: int, side: int) -> bool:
+        ix0 = rx - x_lo
+        iy0 = ry - y_lo
+        ix1 = ix0 + side
+        iy1 = iy0 + side
+        return psum[iy1][ix1] - psum[iy0][ix1] - psum[iy1][ix0] + psum[iy0][ix0] == 0
+
+    tower_placeable_cache: dict[tuple[int, int], bool] = {}
+
+    def is_tower_placeable(tx: int, ty: int) -> bool:
+        key = (tx, ty)
+        cached = tower_placeable_cache.get(key)
+        if cached is not None:
+            return cached
+        ok = (
+            key not in bad
+            and rect_clear(tx, ty, tower_side)
+            and (can_place is None or bool(can_place(key, tower_side)))
+        )
+        tower_placeable_cache[key] = ok
+        return ok
+
+    # Precompute the 32 direct non-corner orthogonal offsets (dtx, dty) of a 6x6 tower touching a
+    # 5x5 gatehouse (`placeTower.cpp:36-44` excludes the 4 parapet corners of the tower).
+    t_edge_lo = 1 if tower_side >= 3 else 0
+    t_edge_hi = tower_side - 2 if tower_side >= 3 else tower_side - 1
+    d_lo = -t_edge_hi
+    d_hi = gate_side - 1 - t_edge_lo
+    tower_rel_offsets: list[tuple[int, int, tuple[tuple[int, int], ...]]] = []
+    for d in range(d_lo, d_hi + 1):
+        ov_lo = max(0, d + t_edge_lo)
+        ov_hi = min(gate_side - 1, d + t_edge_hi)
+        tower_rel_offsets.append(
+            (gate_side, d, tuple((gate_side - 1, cy) for cy in range(ov_lo, ov_hi + 1)))
+        )
+        tower_rel_offsets.append((-tower_side, d, tuple((0, cy) for cy in range(ov_lo, ov_hi + 1))))
+        tower_rel_offsets.append(
+            (d, gate_side, tuple((cx, gate_side - 1) for cx in range(ov_lo, ov_hi + 1)))
+        )
+        tower_rel_offsets.append((d, -tower_side, tuple((cx, 0) for cx in range(ov_lo, ov_hi + 1))))
+
+    max_shift = max(
+        max(abs(dtx + t_half - g_half), abs(dty + t_half - g_half))
+        for dtx, dty, _ in tower_rel_offsets
+    )
+    tx_threat, ty_threat = threat_origin
     best_choice: tuple[tuple[int, int, tuple[int, int]], BastionStep] | None = None
 
-    # Scan candidate corners in a forward cone toward threat_origin (coarse step=2 first, then 1)
+    # Scan candidate corners in a forward cone toward threat_origin (coarse step=2 first, then 1).
+    # Sorting gatehouse candidates by distance to threat_origin enables exact L_inf lower-bound
+    # pruning (`dist_threat - max_shift > best_dist`) so flat maps finish in <5 ms.
     for step in (2, 1):
+        gate_candidates: list[tuple[int, int, tuple[int, int]]] = []
         for gy in range(hy - max_dist, hy + max_dist + 1, step):
+            cy = gy + g_half
+            dy_keep = cy - keep_center[1]
             for gx in range(hx - max_dist, hx + max_dist + 1, step):
                 if (
                     step == 1
@@ -662,47 +798,44 @@ def plan_bastion_site(
                     and (gy - (hy - max_dist)) % 2 == 0
                 ):
                     continue
-                corner = (gx, gy)
-                if corner in bad:
-                    continue
-                center = (gx + gate_side // 2, gy + gate_side // 2)
-                dist_home = chessboard(center, keep_center)
+                cx = gx + g_half
+                dx_keep = cx - keep_center[0]
+                dist_home = max(abs(dx_keep), abs(dy_keep))
                 if dist_home < min_dist or dist_home > max_dist:
                     continue
                 # Bias to forward hemisphere toward threat_origin when threat != home
-                if (vx != 0 or vy != 0) and (
-                    (center[0] - keep_center[0]) * vx + (center[1] - keep_center[1]) * vy < 0
+                if (vx != 0 or vy != 0) and (dx_keep * vx + dy_keep * vy < 0):
+                    continue
+                corner = (gx, gy)
+                if corner in bad or not rect_clear(gx, gy, gate_side):
+                    continue
+                dist_threat = max(abs(cx - tx_threat), abs(cy - ty_threat))
+                gate_candidates.append((dist_threat, abs(dist_home - 14), corner))
+
+        gate_candidates.sort()
+        for dist_threat, home_pen, corner in gate_candidates:
+            if best_choice is not None and dist_threat - max_shift > best_choice[0][0]:
+                break
+            if can_place is not None and not can_place(corner, gate_side):
+                continue
+            gx, gy = corner
+            best_tower_key: tuple[int, tuple[int, int]] | None = None
+            for dtx, dty, contacts in tower_rel_offsets:
+                tx = gx + dtx
+                ty = gy + dty
+                t_dist = max(abs(tx + t_half - tx_threat), abs(ty + t_half - ty_threat))
+                if best_tower_key is not None and (t_dist, (tx, ty)) >= best_tower_key:
+                    continue
+                if best_choice is not None and (t_dist, home_pen, corner) >= best_choice[0]:
+                    continue
+                if crenels and not any(
+                    (gx + ccx, gy + ccy) not in crenels for ccx, ccy in contacts
                 ):
                     continue
-                fp = building_footprint(corner, facts.GATEHOUSE_SMALL_TYPE)
-                if not all(on_map(t) for t in fp):
-                    continue
-                if fp & (obst | walls | gate_tiles):
-                    continue
-                if can_place is not None and not can_place(corner, gate_side):
-                    continue
-                # Verify an attached 6x6 Square Tower actually fits against this gatehouse!
-                paired = _attached_tower_sites_for(
-                    facts.TOWER_SQUARE_TYPE,
-                    walls,
-                    gate_tiles | fp,
-                    stairs,
-                    threat_origin,
-                    crenellated=crenels,
-                    blocked=obst,
-                    bad_corners=bad,
-                    can_place=can_place,
-                )
-                if not paired:
-                    continue
-                best_tower = paired[0]
-                t_side = facts.BUILDING_SIDE[facts.TOWER_SQUARE_TYPE]
-                t_center = (best_tower.corner[0] + t_side // 2, best_tower.corner[1] + t_side // 2)
-                rank = (
-                    chessboard(t_center, threat_origin),
-                    abs(dist_home - 14),
-                    corner,
-                )
+                if is_tower_placeable(tx, ty):
+                    best_tower_key = (t_dist, (tx, ty))
+            if best_tower_key is not None:
+                rank = (best_tower_key[0], home_pen, corner)
                 if best_choice is None or rank < best_choice[0]:
                     best_choice = (
                         rank,
@@ -713,7 +846,7 @@ def plan_bastion_site(
                             size=gate_side,
                             variation=variation,
                             corner=corner,
-                            paired_tower_corner=best_tower.corner,
+                            paired_tower_corner=best_tower_key[1],
                         ),
                     )
         if best_choice is not None:
@@ -760,6 +893,7 @@ def plan_garrison_assignments(
     enemy_lords: tuple[int, ...] | list[int] = (),
     min_gate_guards: int | None = None,
     per_tower_cap: int = 8,
+    assassin_threat: bool | None = None,
 ) -> list[GarrisonOrder]:
     """Assign stand-ground garrison defenders (`GCT_UNIT_STANCE = 70`, `USE_STAND_GROUND = 0`).
 
@@ -772,14 +906,23 @@ def plan_garrison_assignments(
        ranged defenders (`attached` must be True if specified; unattached towers are skipped!).
     3. **Climbable Walls**: remaining ranged units split across wall positions facing `threat_origin`.
     4. **Keep Roof**: any remaining ranged defenders stand ground on `keep_tile`.
+
+    When `assassin_threat` is explicitly provided (`True`/`False`), it is used directly instead
+    of inspecting `enemy_lords` against `facts.ASSASSINS` (supporting `fair_human_strict` mode).
+    When a gatehouse/tower entry supplies `"garrison_tile"`, that walkable interior roof tile is
+    used as the order destination; otherwise `"tile"` is preserved for backwards compatibility.
     """
     orders: list[GarrisonOrder] = []
     free_melee = list(melee_units)
     free_ranged = list(ranged_units)
 
-    assassin_threat = any(lord in facts.ASSASSINS for lord in enemy_lords)
+    has_assassin_threat = (
+        any(lord in facts.ASSASSINS for lord in enemy_lords)
+        if assassin_threat is None
+        else bool(assassin_threat)
+    )
     gate_quota = (
-        (2 if assassin_threat else 1) if min_gate_guards is None else max(1, min_gate_guards)
+        (2 if has_assassin_threat else 1) if min_gate_guards is None else max(1, min_gate_guards)
     )
 
     # 1. Anti-Assassin Gatehouse Guard (strictly mandatory on every gatehouse, round-robin!)
@@ -787,7 +930,10 @@ def plan_garrison_assignments(
     # preventing an undefended secondary gatehouse from flipping to a lone assassin.
     ordered_gates = sorted(
         gatehouses,
-        key=lambda g: (chessboard(tuple(g["tile"]), threat_origin), g.get("id", 0)),
+        key=lambda g: (
+            chessboard(tuple(g.get("garrison_tile") or g["tile"]), threat_origin),
+            g.get("id", 0),
+        ),
     )
     gate_picks: list[list[int]] = [[] for _ in ordered_gates]
     for _round in range(gate_quota):
@@ -801,7 +947,7 @@ def plan_garrison_assignments(
             orders.append(
                 GarrisonOrder(
                     unit_ids=tuple(picked),
-                    destination=tuple(gate["tile"]),
+                    destination=tuple(gate.get("garrison_tile") or gate["tile"]),
                     role="gatehouse_guard",
                     building_id=gate.get("id"),
                     stance=facts.USE_STAND_GROUND,
@@ -815,7 +961,7 @@ def plan_garrison_assignments(
     climbable_towers.sort(
         key=lambda t: (
             -facts.STRUCTURE_HEIGHT.get(t.get("type", facts.TOWER_SQUARE_TYPE), 180),
-            chessboard(tuple(t["tile"]), threat_origin),
+            chessboard(tuple(t.get("garrison_tile") or t["tile"]), threat_origin),
             t.get("id", 0),
         )
     )
@@ -829,7 +975,7 @@ def plan_garrison_assignments(
             orders.append(
                 GarrisonOrder(
                     unit_ids=tuple(chunk),
-                    destination=tuple(tower["tile"]),
+                    destination=tuple(tower.get("garrison_tile") or tower["tile"]),
                     role="tower_garrison",
                     building_id=tower.get("id"),
                     stance=facts.USE_STAND_GROUND,

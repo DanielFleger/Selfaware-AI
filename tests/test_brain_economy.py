@@ -554,3 +554,57 @@ def test_sub50_small_castle_buys_extra_or_double_rations_to_escape_pop4_stall():
     )
     level3, _, _, _ = economy.household(healthy, True, APPLE, made=0.0, buy=8.0, gold=120.0)
     assert level3 <= economy.NORMAL
+
+
+def test_sub50_recovery_requires_discrete_5_piece_market_lot_affordability():
+    # OpenSHC `ProcessBuyOrSell.cpp:17` buys in discrete 5-unit lots (`LOT = 5`).
+    # At pop=4, DOUBLE rations need 1.28 apples/mo (fractional cost 10.24g at buy=8), but 1 market
+    # lot of 5 apples actually costs 40g -> gold=15 MUST NOT select unaffordable EXTRA/DOUBLE rations,
+    # while gold=40 (1 full lot affordable) DOES select DOUBLE rations.
+    stalled_empty = dict(
+        household_of(economy.NORMAL, popularity=36.0, people=4),
+        food=0,
+        food_part=-2.0,
+        weekly_change_without_tax=-2.0,
+    )
+    level_poor, _, _, _ = economy.household(
+        stalled_empty, True, APPLE, made=0.0, buy=8.0, gold=15.0
+    )
+    assert level_poor <= economy.NORMAL
+
+    level_lot, tax_lot, _, by_lot = economy.household(
+        stalled_empty, True, APPLE, made=0.0, buy=8.0, gold=40.0
+    )
+    assert level_lot == economy.DOUBLE
+    assert tax_lot == economy.NO_TAX
+    assert by_lot == "popularity"
+
+    # Same lot affordability guard when granary holds 5 apples (0/wk net at NORMAL)
+    stalled_fed = dict(
+        household_of(economy.NORMAL, popularity=36.0, people=4),
+        food=5,
+        food_part=0.0,
+        weekly_change_without_tax=0.0,
+    )
+    level_fed_poor, _, _, _ = economy.household(
+        stalled_fed, True, APPLE, made=0.0, buy=8.0, gold=15.0
+    )
+    assert level_fed_poor == economy.NORMAL
+
+    level_fed_lot, _, _, _ = economy.household(
+        stalled_fed, True, APPLE, made=0.0, buy=8.0, gold=40.0
+    )
+    assert level_fed_lot == economy.DOUBLE
+
+    # Multi-lot boundary at pop=20: EXTRA needs 4.8 apples (1 lot = 40g), DOUBLE needs 6.4 (2 lots = 80g)
+    stalled_20 = dict(
+        household_of(economy.NORMAL, popularity=36.0, people=20),
+        food=0,
+        food_part=-2.0,
+        weekly_change_without_tax=-2.0,
+    )
+    assert economy.household(stalled_20, True, APPLE, made=0.0, buy=8.0, gold=40.0)[0] == 3
+    assert (
+        economy.household(stalled_20, True, APPLE, made=0.0, buy=8.0, gold=80.0)[0]
+        == economy.DOUBLE
+    )
