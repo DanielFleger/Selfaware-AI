@@ -4986,6 +4986,13 @@ local function merkeErledigt(id)
   erledigt[id] = true
 end
 
+local function istAbbruchBefehl(cmd)
+  if type(cmd) ~= "table" then return false end
+  if cmd.eigenesGefecht ~= nil then return true end
+  if cmd.menue ~= nil and tonumber(cmd.menue) ~= 14 then return true end
+  return false
+end
+
 local function handleCommand(cmd)
   if type(cmd) ~= "table" then return end
   local liste = cmd
@@ -5001,8 +5008,10 @@ local function handleCommand(cmd)
     else
       local gut, err
       local istAufgeschoben = false
-      if type(c) == "table" and c.player ~= nil and platzFest ~= nil and tonumber(c.player) ~= platzFest.sp
-         and istSpielbefehl(c) then
+      local konflikt = type(c) == "table" and c.player ~= nil and platzFest ~= nil
+        and tonumber(c.player) ~= platzFest.sp and istSpielbefehl(c)
+      local folgeWartet = not istAbbruchBefehl(c) and (aufgeschobenNeu > 0 or #aufgeschoben > 0)
+      if konflikt or folgeWartet then
         if paket == nil then
           paket = { id = cmd.id, pending = 0, quittiert = false }
           table.insert(aufgeschobeneQuittungen, paket)
@@ -5011,8 +5020,10 @@ local function handleCommand(cmd)
         aufgeschobenNeu = aufgeschobenNeu + 1
         aufgeschobenTakt = tick()
         table.insert(aufgeschoben, { cmd = c, paket = paket })
-        log(INFO, string.format("SPIELER %s: Befehl aufgeschoben (Platz haelt Spieler %d bis zum naechsten Takt)",
-          tostring(c.player), platzFest.sp))
+        if konflikt then
+          log(INFO, string.format("SPIELER %s: Befehl aufgeschoben (Platz haelt Spieler %d bis zum naechsten Takt)",
+            tostring(c.player), platzFest.sp))
+        end
         istAufgeschoben = true
         gut, err = true, true
       elseif type(c) == "table" and c.player ~= nil and c.eigenerPlatz == nil and c.eigenesGefecht == nil then
@@ -5632,15 +5643,24 @@ local function platzTick()
   aufgeschobenTakt = t
   local liste = aufgeschoben
   aufgeschoben = {}
+  local blockiert = false
   for _, eintrag in ipairs(liste) do
     local c = eintrag.cmd
-    if platzFest ~= nil and tonumber(c.player) ~= platzFest.sp then
+    local konflikt = type(c) == "table" and c.player ~= nil and platzFest ~= nil
+      and tonumber(c.player) ~= platzFest.sp and istSpielbefehl(c)
+    if blockiert or konflikt then
+      blockiert = true
       table.insert(aufgeschoben, eintrag)
     else
       if type(c) == "table" and c.id ~= nil and erledigt[c.id] then
         quittungFortschritt(eintrag.paket)
       else
-        local gut, err = pcall(alsSpieler, c.player, einzelbefehl, c)
+        local gut, err
+        if type(c) == "table" and c.player ~= nil and c.eigenerPlatz == nil and c.eigenesGefecht == nil then
+          gut, err = pcall(alsSpieler, c.player, einzelbefehl, c)
+        else
+          gut, err = pcall(einzelbefehl, c)
+        end
         if not gut then log(WARNING, "logik (aufgeschoben): " .. tostring(err)) end
         if type(c) == "table" and c.id ~= nil then merkeErledigt(c.id) end
         quittungFortschritt(eintrag.paket)

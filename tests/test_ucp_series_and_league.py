@@ -5825,3 +5825,20 @@ def test_wave62_siege_acceptance_partitioned_seat_and_mandatory_log_evidence(tmp
     assert rep_clean["passed"] is True, rep_clean
     assert rep_clean["checks"]["zero_errors"] is True
     assert rep_clean["metrics"]["error_evidence_sources"] == 2
+
+
+def test_wave6_3_live_batch_graceful_stop_timeout_and_pre_menu_order():
+    """Wave 6.3: `live_batch` uses >= 20s graceful stop timeout and signals `ai_proc` to close
+    its gzip streams BEFORE `shc.menue()` tears down the live game bridge."""
+    import inspect
+
+    from tools.league import live_batch
+
+    assert live_batch.DEFAULT_GRACEFUL_STOP_TIMEOUT_S >= 20.0
+    league_src = inspect.getsource(live_batch.run_live_league_batch)
+    league_fin = league_src[league_src.rindex("finally:") :]
+    assert league_fin.index("graceful_stop_ai(") < league_fin.index("shc.menue()")
+
+    gauntlet_src = inspect.getsource(live_batch.run_live_gauntlet_batch)
+    gauntlet_fin = gauntlet_src[gauntlet_src.rindex("finally:") :]
+    assert gauntlet_fin.index("stop_ai()") < gauntlet_fin.index("shc.menue()")

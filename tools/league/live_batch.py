@@ -104,7 +104,7 @@ ALL_TERMINATIONS: frozenset[str] = frozenset(
 
 DEFAULT_MAX_P95_TICKS = 150.0
 DEFAULT_LEAGUE_MAX_MATCHES = 16
-DEFAULT_GRACEFUL_STOP_TIMEOUT_S = 8.0
+DEFAULT_GRACEFUL_STOP_TIMEOUT_S = 20.0
 WINDOW_POLL_INTERVAL_S = 0.05
 LOG_POLL_INTERVAL_S = 0.25
 SEAT_POLL_INTERVAL_S = 0.1
@@ -2437,14 +2437,14 @@ def run_live_league_batch(
         ratings_path.write_text(json.dumps(governed, indent=2), encoding="utf-8")
         return governed
     finally:
+        if ai_proc is not None:
+            graceful_stop_ai(ai_proc, stop_file, timeout_s=DEFAULT_GRACEFUL_STOP_TIMEOUT_S)
         if game_proc and game_proc.poll() is None:
             try:
                 shc.menue()
                 time.sleep(MENU_SETTLE_SHORT_S)
             except Exception:
                 pass
-        if ai_proc is not None:
-            graceful_stop_ai(ai_proc, stop_file, timeout_s=DEFAULT_GRACEFUL_STOP_TIMEOUT_S)
         if channel is not None:
             try:
                 channel.freigeben()
@@ -2948,13 +2948,13 @@ def run_live_gauntlet_batch(
             "stopped_for_deadline": stopped_for_deadline,
         }
     finally:
+        stop_ai()
         if game_proc and game_proc.poll() is None:
             try:
                 shc.menue()
                 time.sleep(MENU_SETTLE_SHORT_S)
             except Exception:
                 pass
-        stop_ai()
         if channel is not None:
             try:
                 channel.freigeben()

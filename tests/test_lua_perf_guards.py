@@ -2319,3 +2319,151 @@ def test_logik_wave6_2_atomic_swap_preserves_bak_when_bak_open_fails(tmp_path, m
     lua.execute("io.open = _orig_open")
     assert dst.is_file() and dst.read_text(encoding="utf-8").startswith("tick 203\n")
     assert not bak.exists()
+
+
+def test_logik_wave6_3_deferred_fifo_preserves_wire_break_and_rider_order(tmp_path, monkeypatch):
+    """Wave 6.3 live multi-seat regression:
+    When `platzFest` holds another seat (e.g. seat 3) and a piggybacked `wire.Line` batch arrives
+    with `[Seat2 spielbefehl, BREAK (PEEK 0x00400000), SNAP Seat2, SNAP Seat3]`, ALL trailing
+    commands in that batch MUST defer in strict FIFO order behind Seat 2's `spielbefehl`!
+    Previously, `PEEK 0x00400000` and `SNAP` executed immediately on tick T while `SPIELBEFEHL`
+    logged on tick T+1, causing `wire.parted()` to misroute Seat 2's `SPIELBEFEHL` receipt into
+    the rider's slice and raise `NoAnswer("SPIELBEFEHL")`!
+    Also verifies:
+    1. Multi-seat alternating batches (`[Seat2 spielbefehl, BREAK, Seat3 spielbefehl, BREAK, SNAP]`)
+       preserve exact 3-part `wire.parted()` alignment across two ticks before emitting `QUITTUNG`.
+    2. Abort/menu-exit commands (`menue ~= 14` / `eigenesGefecht`) still execute immediately and
+       cancel pending `aufgeschoben` entries rather than waiting behind stale commands."""
+    from ai.hands import wire
+
+    mem: dict[int, int] = {
+        TICK: 1150,
+        VIEW: MATCH,
+        PAUSE: 0,
+        SLOT_ICH: 1,
+        0x00400000: 0x00905A4D,  # MZ header returned by wire.BREAK
+        UNITS_STATE: 20,
+    }
+    # Put one unit for seat 2 (id 10) and seat 3 (id 11) so SNAP logs clean lines
+    for uid, owner in ((10, 2), (11, 3)):
+        u = UNITS + uid * UNIT_SIZE
+        mem[u + 0x8C] = owner
+        mem[u + 0x96] = owner
+        mem[u + 0x8E] = 71
+        mem[u + 672] = 0
+        mem[u + 704] = 101
+        mem[u + 0xC4] = 100 + uid
+        mem[u + 0xC6] = 100 + uid
+        mem[u + 968] = 6000
+
+    dispatched: list[tuple[int, int]] = []
+
+    def expose(addr, argc, cc):
+        if addr == 0x00489100:
+
+            def queue_cmd(this, nr):
+                dispatched.append((mem.get(SLOT_ICH, -1), nr))
+                return 0
+
+            return queue_cmd
+        return lambda *a: 0
+
+    lua, mod, counts, _ = load_logik_strict(tmp_path, monkeypatch, mem, expose_fn=expose)
+
+    # 1. Seat 3 acquires platzFest on tick 1150
+    counts["logs"].clear()
+    mod.handleCommand(
+        lua.eval("{ id = 1000, player = 3, spielbefehl = { nr = 38, werte = {1, 6} } }")
+    )
+    assert any(m == "QUITTUNG 1000" for _, m in counts["logs"])
+    assert mem[SLOT_ICH] == 3
+
+    # 2. Piggybacked wire.Line batch: Seat 2 buy + wire.BREAK + Press SNAP rider
+    counts["logs"].clear()
+    mod.handleCommand(
+        lua.eval(
+            "{ id = 1001, befehle = { "
+            "{ player = 2, spielbefehl = { nr = 38, werte = {0, 2} } }, "
+            "{ peek = 0x00400000, worte = 1 }, "
+            "{ player = 2, snap = {10} }, "
+            "{ player = 3, snap = {11} } "
+            "} }"
+        )
+    )
+    tick0_msgs = [m for _, m in counts["logs"]]
+    assert any("SPIELER 2: Befehl aufgeschoben" in m for m in tick0_msgs)
+    assert not any("PEEK 0x00400000" in m for m in tick0_msgs), (
+        f"wire.BREAK must NOT run before deferred SPIELBEFEHL: {tick0_msgs}"
+    )
+    assert not any(m.startswith("SNAP ") for m in tick0_msgs), (
+        f"Rider SNAP must NOT run before deferred SPIELBEFEHL: {tick0_msgs}"
+    )
+    assert not any(m == "QUITTUNG 1001" for m in tick0_msgs)
+
+    # Next tick: platzFest clears -> Seat 2 SPIELBEFEHL runs FIRST, then BREAK, then SNAP, then QUITTUNG!
+    mem[TICK] = 1151
+    mod.everyTick()
+    all_msgs = [m for _, m in counts["logs"]]
+    assert any(m == "QUITTUNG 1001" for m in all_msgs), all_msgs
+    parts = wire.parted(all_msgs, 2)
+    assert any(
+        "SPIELBEFEHL Tick 1151: Nr 38 Werte [0,2] - abgesetzt=true" in m for m in parts[0]
+    ), f"Seat 2 SPIELBEFEHL MUST land in part 0 before wire.BREAK! parts={parts}"
+    assert not any(m.startswith("SNAP ") for m in parts[0]), parts
+    assert sum(1 for m in parts[1] if m.startswith("SNAP ")) == 2, parts
+    assert not any("SPIELBEFEHL" in m for m in parts[1]), parts
+    # SLOT_ICH remains cleanly at 2 (platzFest.sp) after read-only SNAP for seat 3 restored alt=2
+    assert mem[SLOT_ICH] == 2
+
+    # 3. Multi-seat 2-tick alternating batch while platzFest holds seat 2:
+    #    [Seat 3 spielbefehl, BREAK, Seat 2 spielbefehl, BREAK, SNAP]
+    counts["logs"].clear()
+    mod.handleCommand(
+        lua.eval(
+            "{ id = 1002, befehle = { "
+            "{ player = 3, spielbefehl = { nr = 38, werte = {1, 6} } }, "
+            "{ peek = 0x00400000, worte = 1 }, "
+            "{ player = 2, spielbefehl = { nr = 38, werte = {0, 2} } }, "
+            "{ peek = 0x00400000, worte = 1 }, "
+            "{ player = 2, snap = {10} } "
+            "} }"
+        )
+    )
+    assert not any("PEEK 0x00400000" in m for _, m in counts["logs"])
+    assert not any(m == "QUITTUNG 1002" for _, m in counts["logs"])
+
+    # Tick 1152: Seat 3 SPIELBEFEHL + first BREAK run; Seat 2 SPIELBEFEHL + second BREAK + SNAP wait!
+    mem[TICK] = 1152
+    mod.everyTick()
+    msgs_1152 = [m for _, m in counts["logs"]]
+    assert any("SPIELBEFEHL Tick 1152: Nr 38 Werte [1,6]" in m for m in msgs_1152)
+    assert sum(1 for m in msgs_1152 if "PEEK 0x00400000" in m) == 1, msgs_1152
+    assert not any(m.startswith("SNAP ") for m in msgs_1152), msgs_1152
+    assert not any(m == "QUITTUNG 1002" for m in msgs_1152), msgs_1152
+
+    # Tick 1153: Seat 2 SPIELBEFEHL + second BREAK + SNAP + QUITTUNG 1002 complete in exact order!
+    mem[TICK] = 1153
+    mod.everyTick()
+    msgs_1153 = [m for _, m in counts["logs"]]
+    assert any(m == "QUITTUNG 1002" for m in msgs_1153), msgs_1153
+    parts3 = wire.parted(msgs_1153, 3)
+    assert any("SPIELBEFEHL Tick 1152: Nr 38 Werte [1,6]" in m for m in parts3[0]), parts3
+    assert any("SPIELBEFEHL Tick 1153: Nr 38 Werte [0,2]" in m for m in parts3[1]), parts3
+    assert any(m.startswith("SNAP ") for m in parts3[2]), parts3
+
+    # 4. Abort/menu-exit command executes immediately even when aufgeschoben is non-empty!
+    counts["logs"].clear()
+    mod.handleCommand(
+        lua.eval(
+            "{ id = 1003, befehle = { "
+            "{ player = 3, spielbefehl = { nr = 38, werte = {0, 2} } }, "
+            "{ peek = 0x00400000, worte = 1 } "
+            "} }"
+        )
+    )
+    assert not any(m == "QUITTUNG 1003" for _, m in counts["logs"])
+    mod.handleCommand(lua.eval("{ id = 1004, menue = 1 }"))
+    abort_msgs = [m for _, m in counts["logs"]]
+    assert any("AUFGESCHOBEN verworfen" in m for m in abort_msgs), abort_msgs
+    assert any(m == "QUITTUNG 1003" for m in abort_msgs), abort_msgs
+    assert any(m == "QUITTUNG 1004" for m in abort_msgs), abort_msgs
