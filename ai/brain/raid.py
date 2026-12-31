@@ -444,12 +444,21 @@ class Fear:
             return 0
         spare = SPARED * lost[-1]
         before = itertools.takewhile(lambda number: lost[number] <= spare, range(len(tiles)))
-        free = [number for number in before if not self.falls[ways.cell(tiles[number])]]
+        free = [
+            number for number in before if number > 0 and not self.falls[ways.cell(tiles[number])]
+        ]
         others = {tuple(start) for start in starts} - {tuple(tiles[0])}
 
         def comes(start, number):
-            way = self._way(start, self.stations(tiles[: number + 1], len(tiles))[0])
-            return not way or self.plain.lost(way.tiles, SLAVE_PACE)[-1] <= lost[number]
+            stops = self.stations(tiles[: number + 1], len(tiles))
+            if not stops:
+                return False
+            way = self._way(start, stops[0])
+            return (
+                not way
+                or not way.tiles
+                or self.plain.lost(way.tiles, SLAVE_PACE)[-1] <= lost[number]
+            )
 
         there = (n for n in reversed(free) if all(comes(start, n) for start in others))
         return next(there, 0)

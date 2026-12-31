@@ -1572,6 +1572,7 @@ def test_lifecycle_5_conditions_tempo_governor_job_object_and_tick1_loop():
         return {
             "tick": 1,
             "map": payload["karte"],
+            "seed": payload["seed"],
             "balance_mode": payload["balance_mode"],
             "ausgleich": payload["ausgleich"],
             "freeze_learning": payload["freeze_learning"],
@@ -1833,6 +1834,7 @@ def test_prepare_match_executes_real_logik_lua_in_lupa_sandbox():
         return {
             "tick": 1,
             "map": _read_cstr(kart_name_addr),
+            "seed": _read_int(0x01A279C4),
             "balance_mode": cmd["balance_mode"],
             "ausgleich": _read_int(ausgleich_addr),
             "freeze_learning": cmd["freeze_learning"],
@@ -2193,6 +2195,7 @@ def _build_strict_24_cell_live_panel(
         for b_rep in range(blocks_per_cell):
             pid = f"strict:{bal}:{gold}:{mode}:{b_rep}:{block_seq:04d}"
             seed = 900_000 + block_seq * 97
+            block_meta = {**live_meta, "seed": seed}
             flavor = "split" if (block_seq % 7 == 0 and b_rep == 1) else "cand_win"
             if mode == "1v1":
                 r0, r1 = ((1, 2), (2, 1)) if flavor == "cand_win" else ((1, 2), (1, 2))
@@ -2230,7 +2233,7 @@ def _build_strict_24_cell_live_panel(
                             teams,
                             ranks,
                             20000,
-                            metadata=live_meta,
+                            metadata=block_meta,
                             parent_block_id=pid,
                         )
                     )
@@ -2277,7 +2280,7 @@ def _build_strict_24_cell_live_panel(
                                 teams,
                                 ranks,
                                 22000,
-                                metadata=live_meta,
+                                metadata=block_meta,
                                 parent_block_id=pid,
                             )
                         )
@@ -2340,7 +2343,7 @@ def _build_strict_24_cell_live_panel(
                                 teams,
                                 ranks,
                                 26000,
-                                metadata=live_meta,
+                                metadata=block_meta,
                                 parent_block_id=pid,
                             )
                         )
@@ -3092,6 +3095,7 @@ def test_p0_4_adversarial_outcome_validation_provenance_alive_tick1_timeout_and_
     # --- 1. Provenance fail-closed (never assign 'live' to unverified/synthetic envelopes) ---
     base_envelope = {
         "tick": 1,
+        "seed": s_1v1.seed,
         "ausgleich": 3,
         "freeze_learning": True,
         "cost": {"n": 5},
@@ -3226,34 +3230,38 @@ def test_p0_4_adversarial_outcome_validation_provenance_alive_tick1_timeout_and_
         == "completed"
     )
 
-    # --- 5. Distinguish genuine tick_cap/timeout from crash ---
+    # --- 5. Distinguish deterministic tick_cap from wall-clock timeout & crash (Opus P0-4) ---
     both_alive_running = _eye(s_1v1, alive_by_slot={1: 1, 2: 1}, game_over=0)
     # Default (neither flag set) -> crash (backward-compatible fail-closed default)
     out_crash = match_outcome_from_live_artifacts(s_1v1, _live_t1(s_1v1), both_alive_running)
     assert out_crash.status == "crash"
-    # Runner sets timed_out=True -> tick_cap draw
-    out_to = match_outcome_from_live_artifacts(
+    # Wall-clock timed_out=True WITHOUT tick_cap_reached=True MUST NOT become a draw!
+    out_wall_to = match_outcome_from_live_artifacts(
         s_1v1, _live_t1(s_1v1), both_alive_running, timed_out=True
     )
-    assert out_to.status == "tick_cap"
-    assert out_to.ranks == (1, 1) and out_to.effective_ranks == (1, 1) and out_to.is_scoreable
-    # Runner sets tick_cap_reached=True -> tick_cap draw
+    assert out_wall_to.status == "crash"
+    assert out_wall_to.metadata["failure_reason"] == "wall_timeout"
+    assert out_wall_to.metadata["timed_out"] is True
+    assert out_wall_to.metadata["tick_cap_reached"] is False
+    assert out_wall_to.is_scoreable is False
+    # Deterministic tick_cap_reached=True -> tick_cap draw
     out_cap = match_outcome_from_live_artifacts(
         s_1v1, _live_t1(s_1v1), both_alive_running, tick_cap_reached=True
     )
-    assert out_cap.status == "tick_cap" and out_cap.ranks == (1, 1)
-    # Timeout with all dead (0 alive teams) or malformed alive STILL fails closed to 'invalid'!
+    assert out_cap.status == "tick_cap"
+    assert out_cap.ranks == (1, 1) and out_cap.effective_ranks == (1, 1) and out_cap.is_scoreable
+    # Tick cap with all dead (0 alive teams) or malformed alive STILL fails closed to 'invalid'!
     assert (
         match_outcome_from_live_artifacts(
             s_1v1,
             _live_t1(s_1v1),
             _eye(s_1v1, alive_by_slot={1: 0, 2: 0}, game_over=0),
-            timed_out=True,
+            tick_cap_reached=True,
         ).status
         == "invalid"
     )
 
-    # --- 6. ratings._outcome_matches_spec verifies scheduled seed when present on both ---
+    # --- 6. ratings._outcome_matches_spec verifies mandatory scheduled seed ---
     good_outcome = match_outcome_from_live_artifacts(s_1v1, _live_t1(s_1v1), _eye(s_1v1))
     assert good_outcome.metadata["seed"] == s_1v1.seed
     assert _outcome_matches_spec(good_outcome, s_1v1) is True
@@ -3295,25 +3303,583 @@ def test_p0_4_adversarial_outcome_validation_provenance_alive_tick1_timeout_and_
         expected_schedule=sched,
     )
     # Live eye.lua emits `alive=0` while `game_over=0` (OpenSHC checkSkirmishGameDefeat.cpp:53),
-    # with `lord_killed_by=0` indicating each surviving lord -> MUST resolve to 'tick_cap'!
+    # with `lord_killed_by=0` indicating each surviving lord -> tick_cap_reached=True MUST resolve to 'tick_cap'!
     live_running_zero_alive = _eye(s_1v1, alive_by_slot={1: 0, 2: 0}, game_over=0)
     for prow in live_running_zero_alive["players"]:
         prow["lord_killed_by"] = 0
     out_live_cap = match_outcome_from_live_artifacts(
-        s_1v1, _live_t1(s_1v1), live_running_zero_alive, timed_out=True
+        s_1v1, _live_t1(s_1v1), live_running_zero_alive, tick_cap_reached=True
     )
     assert out_live_cap.status == "tick_cap" and out_live_cap.ranks == (1, 1)
+    # Same live eye.lua snapshot under wall-clock timed_out=True ONLY -> 'crash' (wall_timeout), NOT draw!
+    out_live_wall = match_outcome_from_live_artifacts(
+        s_1v1, _live_t1(s_1v1), live_running_zero_alive, timed_out=True
+    )
+    assert out_live_wall.status == "crash"
+    assert out_live_wall.metadata["failure_reason"] == "wall_timeout"
+    assert out_live_wall.is_scoreable is False
 
-    # All lords killed (`lord_killed_by != 0`) at timeout STILL fails closed to 'invalid'!
+    # All lords killed (`lord_killed_by != 0`) at tick cap STILL fails closed to 'invalid'!
     all_lords_dead = _eye(s_1v1, alive_by_slot={1: 0, 2: 0}, game_over=0)
     for prow in all_lords_dead["players"]:
         prow["lord_killed_by"] = 99
     assert (
         match_outcome_from_live_artifacts(
-            s_1v1, _live_t1(s_1v1), all_lords_dead, timed_out=True
+            s_1v1, _live_t1(s_1v1), all_lords_dead, tick_cap_reached=True
         ).status
         == "invalid"
     )
 
     assert v_bad_seed["promoted"] is False
     assert v_bad_seed["schedule_integrity_ok"] is False
+
+
+def test_astra_and_opus_p0_4_adversarial_mutations_all_fail_closed():
+    """Comprehensive adversarial regression suite reproducing EVERY Astra P0-4 & Opus P0-4 bypass:
+    1. Strict `verified` boolean check (`verified=0`, `False`, `""`, `"false"`, `None`, `1`) on Tick-1 & terminal.
+    2. Mandatory valid Tick-1 `seed` in BOTH `verify_tick1_resources` and `match_outcome_from_live_artifacts`.
+    3. Symmetric effective starting goods (`wood`, `stone`, `bread` incl. `pending_start_*`; e.g. 500 asymmetric
+       `pending_start_bread` rejected; bool/negative/None `pending_start_*` rejected).
+    4. Complete 2v2 winning-team flags (`alive=[1, 0, 0, 0]` rejected) and zero unexpected active unscheduled
+       winning slots (`slot=6 alive=1` or `winning_team=1` rejected) at `game_over == 1`.
+    5. Artifact identity binding (`match_id`/`match_uid`/`attempt_uid`, `observed_ai_types`, `observed_corners`,
+       `observed_teams`, `roster_signature`, `corner_signature`, `terminal_tick`, `artifact_digest`).
+    6. Mandatory non-null strict-int `seed` in `ratings._outcome_matches_spec` & promotion gate.
+    7. Identical replayed Tick-1 + terminal artifact across reversed 1v1 legs rejected via `artifact_digest`
+       in `filter_complete_parent_blocks_detailed` & `evaluate_competitive_promotion`.
+    8. Wall-clock `timed_out=True` (without `tick_cap_reached`) fails as `crash`/`wall_timeout` while
+       `tick_cap_reached=True` yields a `tick_cap` draw (for both `alive=1` and `alive=0, lord_killed_by=0`).
+    """
+    from types import SimpleNamespace
+
+    from tools.league.ratings import _outcome_matches_spec, filter_complete_parent_blocks_detailed
+    from tools.league.worker_runner import (
+        Tick1AssertionResult,
+        _has_live_eye_envelope,
+        derive_logik_saat,
+        match_outcome_from_live_artifacts,
+    )
+
+    pair_1v1 = generate_1v1_paired_swaps(
+        [("assassin_raider", "Wolf-Vanilla")],
+        maps=("Green Haven.map",),
+        gold_tiers=(3000,),
+        balances=("vanilla",),
+        split="holdout",
+    )
+    leg0, leg1 = pair_1v1[0], pair_1v1[1]
+    s_2v2 = generate_2v2_mirrored_blocks(
+        [(("assassin_raider", "eco_boomer"), ("Wolf-Vanilla", "Saladin-Vanilla"))],
+        maps=("Drawn and Quartered.map",),
+        gold_tiers=(3000,),
+        balances=("vanilla",),
+        split="holdout",
+    )[0]
+
+    def _eye_24_goods(
+        *, wood: int = 80, stone: int = 40, bread: int = 20, gold: int = 3000
+    ) -> list[int]:
+        g = [0] * 24
+        g[1] = wood
+        g[3] = stone
+        g[9] = bread
+        g[14] = gold
+        return g
+
+    def _t1_snap(spec, *, extra: dict[str, object] | None = None, player_overrides=None):
+        players = []
+        for s in spec.seats:
+            row: dict[str, object] = {
+                "slot": s.slot,
+                "team": s.team,
+                "corner": s.corner,
+                "goods": _eye_24_goods(gold=spec.start_gold),
+                "pending_start_wood": 0,
+                "pending_start_stone": 0,
+                "pending_start_bread": 0,
+                "pending_start_gold": 0,
+            }
+            if player_overrides and s.slot in player_overrides:
+                row.update(player_overrides[s.slot])
+            players.append(row)
+        snap: dict[str, object] = {
+            "tick": 1,
+            "map": spec.map_name,
+            "seed": derive_logik_saat(spec.seed)["partie"],
+            "ausgleich": 3,
+            "freeze_learning": True,
+            "cost": {"n": 4, "last": 1, "max": 2, "sum": 4},
+            "view": 14,
+            "seats_kept": 0,
+            "players": players,
+        }
+        if extra:
+            snap.update(extra)
+        return snap
+
+    def _term_eye(
+        spec,
+        *,
+        alive_by_slot: dict[int, object] | None = None,
+        game_over: object = 1,
+        extra_players: list[dict[str, object]] | None = None,
+        extra: dict[str, object] | None = None,
+    ) -> dict[str, object]:
+        players: list[dict[str, object]] = []
+        for s in spec.seats:
+            is_win = s.team == spec.seats[0].team
+            a_val = (
+                alive_by_slot[s.slot]
+                if (alive_by_slot and s.slot in alive_by_slot)
+                else (1 if is_win else 0)
+            )
+            row: dict[str, object] = {
+                "slot": s.slot,
+                "team": s.team,
+                "alive": a_val,
+                "lord_hp": 150000 if a_val == 1 else 0,
+            }
+            players.append(row)
+        if extra_players:
+            players.extend(extra_players)
+        payload: dict[str, object] = {
+            "tick": 9500,
+            "map": spec.map_name,
+            "seed": derive_logik_saat(spec.seed)["partie"],
+            "game_over": game_over,
+            "cost": {"n": 950, "last": 1, "max": 3, "sum": 950},
+            "view": 14,
+            "seats_kept": 0,
+            "players": players,
+        }
+        if extra:
+            payload.update(extra)
+        return payload
+
+    # --- 1. Strict `verified` boolean check (reject 0, False, "", "false", "0", None, 1) ---
+    valid_t1_res = verify_tick1_resources(
+        _t1_snap(leg0),
+        expected_gold=leg0.start_gold,
+        active_slots=[s.slot for s in leg0.seats],
+        expected_seed=leg0.seed,
+    )
+    assert (
+        valid_t1_res.ok is True
+        and valid_t1_res.provenance == "live"
+        and valid_t1_res.verified is True
+    )
+
+    for bad_verified in (0, False, 0.0, "", "false", "0", None, 1):
+        snap_bad_v = _t1_snap(leg0, extra={"verified": bad_verified})
+        assert _has_live_eye_envelope(snap_bad_v) is False, bad_verified
+        t1_bad_v = verify_tick1_resources(
+            snap_bad_v, expected_gold=leg0.start_gold, active_slots=[1, 2], expected_seed=leg0.seed
+        )
+        assert t1_bad_v.ok is False and t1_bad_v.verified is False and t1_bad_v.provenance != "live"
+
+        # Direct Tick1AssertionResult with verified=0 / non-True -> fails closed!
+        t1_obj_bad = Tick1AssertionResult(
+            ok=True,
+            tick=1,
+            errors=(),
+            observed_gold={1: 3000, 2: 3000},
+            provenance="live",
+            map_name=leg0.map_name,
+            seed=leg0.seed,
+            ausgleich=3,
+            freeze_learning=True,
+            verified=bad_verified,  # type: ignore[arg-type]
+        )
+        out_t1_bad_v = match_outcome_from_live_artifacts(leg0, t1_obj_bad, _term_eye(leg0))
+        assert out_t1_bad_v.status == "invalid", bad_verified
+        assert out_t1_bad_v.is_live_provenance is False, bad_verified
+
+        # Duck-typed Tick-1 object (SimpleNamespace) with verified=0 / non-True -> fails closed!
+        t1_ns_bad = SimpleNamespace(
+            ok=True,
+            tick=1,
+            observed_gold={1: 3000, 2: 3000},
+            provenance="live",
+            map_name=leg0.map_name,
+            seed=leg0.seed,
+            ausgleich=3,
+            freeze_learning=True,
+            verified=bad_verified,
+        )
+        out_ns_bad_v = match_outcome_from_live_artifacts(
+            leg0,
+            t1_ns_bad,
+            _term_eye(leg0),  # type: ignore[arg-type]
+        )
+        assert out_ns_bad_v.status == "invalid", bad_verified
+        assert out_ns_bad_v.is_live_provenance is False, bad_verified
+
+        # Terminal eye with verified=0 / non-True -> fails closed even with live envelope!
+        term_bad_v = _term_eye(leg0, extra={"provenance": "live", "verified": bad_verified})
+        assert _has_live_eye_envelope(term_bad_v) is False, bad_verified
+        out_term_bad_v = match_outcome_from_live_artifacts(leg0, valid_t1_res, term_bad_v)
+        assert out_term_bad_v.status == "invalid", bad_verified
+        assert out_term_bad_v.is_live_provenance is False, bad_verified
+
+    # Explicit strict verified=True passes cleanly!
+    out_strict_true_v = match_outcome_from_live_artifacts(
+        leg0,
+        verify_tick1_resources(
+            _t1_snap(leg0, extra={"verified": True}),
+            expected_gold=3000,
+            active_slots=[1, 2],
+            expected_seed=leg0.seed,
+        ),
+        _term_eye(leg0, extra={"verified": True}),
+    )
+    assert out_strict_true_v.status == "completed" and out_strict_true_v.is_live_provenance is True
+
+    # --- 2. Mandatory valid Tick-1 `seed` (reject missing, None, bool, str, float, mismatch) ---
+    snap_no_seed = _t1_snap(leg0)
+    del snap_no_seed["seed"]
+    res_no_seed = verify_tick1_resources(snap_no_seed, expected_gold=3000, active_slots=[1, 2])
+    assert res_no_seed.ok is False and any("seed" in e for e in res_no_seed.errors)
+
+    for bad_seed in (None, True, False, "12345", 123.5, leg0.seed + 1):
+        snap_bad_seed = _t1_snap(leg0, extra={"seed": bad_seed})
+        res_bad_seed = verify_tick1_resources(
+            snap_bad_seed, expected_gold=3000, active_slots=[1, 2], expected_seed=leg0.seed
+        )
+        assert res_bad_seed.ok is False, f"verify_tick1_resources accepted seed={bad_seed!r}"
+        # Even if caller crafts ok=True Tick1AssertionResult with missing/bad seed -> rejected!
+        t1_bad_seed = Tick1AssertionResult(
+            ok=True,
+            tick=1,
+            errors=(),
+            observed_gold={1: 3000, 2: 3000},
+            provenance="live",
+            map_name=leg0.map_name,
+            seed=bad_seed,  # type: ignore[arg-type]
+            ausgleich=3,
+            freeze_learning=True,
+        )
+        out_bad_t1_seed = match_outcome_from_live_artifacts(leg0, t1_bad_seed, _term_eye(leg0))
+        assert out_bad_t1_seed.status == "invalid", f"Accepted Tick-1 seed={bad_seed!r}"
+
+    # --- 3. Symmetric starting goods incl. `pending_start_*` (reject 500 asymmetric pending bread!) ---
+    asym_bread_list = verify_tick1_resources(
+        _t1_snap(
+            leg0, player_overrides={1: {"pending_start_bread": 500}, 2: {"pending_start_bread": 0}}
+        ),
+        expected_gold=3000,
+        active_slots=[1, 2],
+        expected_seed=leg0.seed,
+    )
+    assert asym_bread_list.ok is False
+    assert any("bread" in e.lower() for e in asym_bread_list.errors)
+
+    asym_wood_list = verify_tick1_resources(
+        _t1_snap(
+            leg0, player_overrides={1: {"pending_start_wood": 120}, 2: {"pending_start_wood": 0}}
+        ),
+        expected_gold=3000,
+        active_slots=[1, 2],
+        expected_seed=leg0.seed,
+    )
+    assert asym_wood_list.ok is False and any("wood" in e.lower() for e in asym_wood_list.errors)
+
+    asym_stone_list = verify_tick1_resources(
+        _t1_snap(
+            leg0, player_overrides={1: {"pending_start_stone": 90}, 2: {"pending_start_stone": 0}}
+        ),
+        expected_gold=3000,
+        active_slots=[1, 2],
+        expected_seed=leg0.seed,
+    )
+    assert asym_stone_list.ok is False and any("stone" in e.lower() for e in asym_stone_list.errors)
+
+    # Also catches asymmetric pending_start_bread on dict-shaped goods!
+    asym_bread_dict = verify_tick1_resources(
+        {
+            "tick": 1,
+            "seed": leg0.seed,
+            "ausgleich": 3,
+            "freeze_learning": True,
+            "players": {
+                1: {"gold": 3000, "goods": {"wood": 80, "stone": 40}, "pending_start_bread": 500},
+                2: {"gold": 3000, "goods": {"wood": 80, "stone": 40}, "pending_start_bread": 0},
+            },
+        },
+        expected_gold=3000,
+        active_slots=[1, 2],
+    )
+    assert asym_bread_dict.ok is False and any("bread" in e.lower() for e in asym_bread_dict.errors)
+
+    # Symmetric dripped totals pass (seat 1: wood 60 + pending 20 == 80; seat 2: wood 80 + pending 0 == 80)
+    sym_drip = verify_tick1_resources(
+        _t1_snap(
+            leg0,
+            player_overrides={
+                1: {
+                    "goods": _eye_24_goods(wood=60, stone=30, bread=10, gold=2900),
+                    "pending_start_wood": 20,
+                    "pending_start_stone": 10,
+                    "pending_start_bread": 10,
+                    "pending_start_gold": 100,
+                },
+                2: {
+                    "goods": _eye_24_goods(wood=80, stone=40, bread=20, gold=3000),
+                    "pending_start_wood": 0,
+                    "pending_start_stone": 0,
+                    "pending_start_bread": 0,
+                    "pending_start_gold": 0,
+                },
+            },
+        ),
+        expected_gold=3000,
+        active_slots=[1, 2],
+        expected_seed=leg0.seed,
+    )
+    assert sym_drip.ok is True, sym_drip.errors
+
+    # Non-int, bool, negative, or None `pending_start_*` values fail closed!
+    for field_name in (
+        "pending_start_wood",
+        "pending_start_stone",
+        "pending_start_bread",
+        "pending_start_gold",
+    ):
+        for bad_pending in (True, False, -1, -50, 1.5, "10", None):
+            bad_p_res = verify_tick1_resources(
+                _t1_snap(leg0, player_overrides={1: {field_name: bad_pending}}),
+                expected_gold=3000,
+                active_slots=[1, 2],
+                expected_seed=leg0.seed,
+            )
+            assert bad_p_res.ok is False, f"Accepted {field_name}={bad_pending!r}"
+
+    # --- 4. Complete 2v2 winning-team flags & no unexpected active unscheduled winning slots ---
+    t1_2v2 = verify_tick1_resources(
+        _t1_snap(s_2v2), expected_gold=3000, active_slots=[1, 2, 3, 4], expected_seed=s_2v2.seed
+    )
+    assert t1_2v2.ok is True
+    # Partial winning-team flags in 2v2 (`alive=[1, 0, 0, 0]` and `[0, 1, 0, 0]`) -> 'invalid'!
+    for partial_flags in ({1: 1, 2: 0, 3: 0, 4: 0}, {1: 0, 2: 1, 3: 0, 4: 0}):
+        out_partial = match_outcome_from_live_artifacts(
+            s_2v2, t1_2v2, _term_eye(s_2v2, alive_by_slot=partial_flags)
+        )
+        assert out_partial.status == "invalid", partial_flags
+        assert "partial_winning_team_flags" in out_partial.metadata["failure_reason"]
+
+    # Inconsistent winning_team vs alive on scheduled seat -> 'invalid'!
+    inconsistent_wt_eye = _term_eye(s_2v2, alive_by_slot={1: 1, 2: 1, 3: 0, 4: 0})
+    inconsistent_wt_eye["players"][1]["winning_team"] = 0
+    assert match_outcome_from_live_artifacts(s_2v2, t1_2v2, inconsistent_wt_eye).status == "invalid"
+
+    # Unexpected extra active winning slot (`slot=6 alive=1` or `winning_team=1`) -> 'invalid'!
+    for bad_extra in (
+        {"slot": 6, "team": 0, "alive": 1, "winning_team": 0},
+        {"slot": 6, "team": 0, "alive": True, "winning_team": 0},
+        {"slot": 6, "team": 0, "alive": 0, "winning_team": 1},
+        {"slot": 6, "team": 0, "alive": 2, "winning_team": 0},
+    ):
+        out_extra = match_outcome_from_live_artifacts(
+            leg0, valid_t1_res, _term_eye(leg0, extra_players=[bad_extra])
+        )
+        assert out_extra.status == "invalid", bad_extra
+
+    # Realistic eye.lua 8-slot payload (unscheduled slots 3..8 with alive=0, winning_team=0) PASSES!
+    idle_unscheduled = [
+        {"slot": s_idx, "team": 0, "alive": 0, "winning_team": 0, "lord_hp": 0}
+        for s_idx in range(3, 9)
+    ]
+    out_8slot = match_outcome_from_live_artifacts(
+        leg0, valid_t1_res, _term_eye(leg0, extra_players=idle_unscheduled)
+    )
+    assert out_8slot.status == "completed" and out_8slot.is_live_provenance is True
+
+    # --- 5. Artifact identity binding (`match_id`, `match_uid`, `attempt_uid`, `observed_*`) ---
+    bound_t1 = verify_tick1_resources(
+        _t1_snap(
+            leg0,
+            extra={"match_id": leg0.match_id, "match_uid": leg0.match_id, "attempt_uid": "att-001"},
+            player_overrides={1: {"current_ai": 0}, 2: {"current_ai": 4}},
+        ),
+        expected_gold=3000,
+        active_slots=[1, 2],
+        expected_seed=leg0.seed,
+        expected_match_id=leg0.match_id,
+    )
+    assert bound_t1.ok is True
+    assert bound_t1.observed_teams == {1: 1, 2: 2}
+    assert bound_t1.observed_ai_types == {1: 0, 2: 4}
+    assert bound_t1.observed_corners == {1: 0, 2: 1}
+    bound_term = _term_eye(
+        leg0,
+        extra={"match_id": leg0.match_id, "match_uid": leg0.match_id, "attempt_uid": "att-001"},
+    )
+    out_bound = match_outcome_from_live_artifacts(leg0, bound_t1, bound_term)
+    assert out_bound.status == "completed"
+    assert out_bound.metadata["match_uid"] == leg0.match_id
+    assert out_bound.metadata["attempt_uid"] == "att-001"
+    assert out_bound.metadata["roster_signature"] == ("assassin_raider", "Wolf-Vanilla")
+    assert out_bound.metadata["corner_signature"] == ((1, 0), (2, 1))
+    assert out_bound.metadata["observed_teams"] == {1: 1, 2: 2}
+    assert out_bound.metadata["terminal_tick"] == 9500
+    assert (
+        isinstance(out_bound.metadata["artifact_digest"], str)
+        and len(out_bound.metadata["artifact_digest"]) == 64
+    )
+
+    # Mismatched match_id / match_uid on Tick-1 or terminal -> 'invalid'!
+    assert match_outcome_from_live_artifacts(leg1, bound_t1, _term_eye(leg1)).status == "invalid"
+    assert (
+        match_outcome_from_live_artifacts(
+            leg0, valid_t1_res, _term_eye(leg0, extra={"match_id": leg1.match_id})
+        ).status
+        == "invalid"
+    )
+    assert (
+        match_outcome_from_live_artifacts(
+            leg0, valid_t1_res, _term_eye(leg0, extra={"match_uid": leg1.match_id})
+        ).status
+        == "invalid"
+    )
+    # Conflicting attempt_uid between Tick-1 and terminal -> 'invalid'!
+    assert (
+        match_outcome_from_live_artifacts(
+            leg0, bound_t1, _term_eye(leg0, extra={"attempt_uid": "att-999"})
+        ).status
+        == "invalid"
+    )
+
+    # Replaying Leg 0's observed_ai_types ({1: 0, 2: 4} = assassin_raider vs Wolf) onto reversed Leg 1
+    # (slot 1 = Wolf-Vanilla, slot 2 = assassin_raider) -> 'invalid'!
+    t1_leg0_ais = verify_tick1_resources(
+        _t1_snap(leg0, player_overrides={1: {"current_ai": 0}, 2: {"current_ai": 4}}),
+        expected_gold=3000,
+        active_slots=[1, 2],
+        expected_seed=leg0.seed,
+    )
+    assert t1_leg0_ais.ok is True
+    assert (
+        match_outcome_from_live_artifacts(leg0, t1_leg0_ais, _term_eye(leg0)).status == "completed"
+    )
+    out_swapped_ai = match_outcome_from_live_artifacts(leg1, t1_leg0_ais, _term_eye(leg1))
+    assert out_swapped_ai.status == "invalid"
+    assert "tick1_ai_type_mismatch" in out_swapped_ai.metadata["failure_reason"]
+
+    # Mismatched observed_corners or observed_teams on Tick-1 -> 'invalid'!
+    t1_wrong_corner = verify_tick1_resources(
+        _t1_snap(leg0, player_overrides={1: {"corner": 1}, 2: {"corner": 0}}),
+        expected_gold=3000,
+        active_slots=[1, 2],
+        expected_seed=leg0.seed,
+    )
+    assert (
+        match_outcome_from_live_artifacts(leg0, t1_wrong_corner, _term_eye(leg0)).status
+        == "invalid"
+    )
+    t1_wrong_team = verify_tick1_resources(
+        _t1_snap(leg0, player_overrides={1: {"team": 2}, 2: {"team": 1}}),
+        expected_gold=3000,
+        active_slots=[1, 2],
+        expected_seed=leg0.seed,
+    )
+    assert (
+        match_outcome_from_live_artifacts(leg0, t1_wrong_team, _term_eye(leg0)).status == "invalid"
+    )
+
+    # --- 6. Absent / None `seed` in outcome.metadata rejected by _outcome_matches_spec & promotion gate ---
+    meta_no_seed = {k: v for k, v in out_bound.metadata.items() if k != "seed"}
+    out_no_seed = MatchOutcome(**{**out_bound.__dict__, "metadata": meta_no_seed})
+    out_none_seed = MatchOutcome(
+        **{**out_bound.__dict__, "metadata": {**dict(out_bound.metadata), "seed": None}}
+    )
+    assert _outcome_matches_spec(out_no_seed, leg0) is False
+    assert _outcome_matches_spec(out_none_seed, leg0) is False
+
+    diverse_fps = _diverse_promotion_fingerprints()
+    panel, sched = _build_strict_24_cell_live_panel(blocks_per_cell=2)
+    for bad_seed_meta_fn in (
+        lambda m: {k: v for k, v in m.items() if k != "seed"},
+        lambda m: {**m, "seed": None},
+    ):
+        panel_missing_seed = [
+            MatchOutcome(**{**o.__dict__, "metadata": bad_seed_meta_fn(dict(o.metadata))})
+            if i == 0
+            else o
+            for i, o in enumerate(panel)
+        ]
+        verdict_no_seed = evaluate_competitive_promotion(
+            candidate_id="Cand",
+            incumbent_id="Inc",
+            holdout_outcomes=panel_missing_seed,
+            champion_fingerprints=diverse_fps,
+            min_parent_blocks=40,
+            n_resamples=60,
+            expected_schedule=sched,
+        )
+        assert verdict_no_seed["promoted"] is False
+        assert verdict_no_seed["schedule_integrity_ok"] is False
+
+    # --- 7. Identical replayed Tick-1 + terminal artifact across reversed 1v1 legs rejected! ---
+    generic_pair = generate_1v1_paired_swaps(
+        [("Cand", "Inc")],
+        maps=("Green Haven.map",),
+        gold_tiers=(3000,),
+        balances=("vanilla",),
+        split="holdout",
+    )
+    g_leg0, g_leg1 = generic_pair[0], generic_pair[1]
+    shared_t1 = verify_tick1_resources(
+        _t1_snap(g_leg0), expected_gold=3000, active_slots=[1, 2], expected_seed=g_leg0.seed
+    )
+    shared_term = _term_eye(g_leg0, alive_by_slot={1: 1, 2: 0})
+    # Replay verbatim (and even after rewriting outer match_id to match each leg!)
+    replayed_0 = match_outcome_from_live_artifacts(
+        g_leg0, shared_t1, {**shared_term, "match_id": g_leg0.match_id}
+    )
+    replayed_1 = match_outcome_from_live_artifacts(
+        g_leg1, shared_t1, {**shared_term, "match_id": g_leg1.match_id}
+    )
+    assert replayed_0.status == "completed" and replayed_1.status == "completed"
+    assert replayed_0.metadata["artifact_digest"] == replayed_1.metadata["artifact_digest"]
+
+    complete_rep, crash_rep, corrupted_rep = filter_complete_parent_blocks_detailed(
+        [replayed_0, replayed_1], expected_schedule=generic_pair
+    )
+    assert complete_rep == {}
+    assert crash_rep == 0
+    assert corrupted_rep == 1
+
+    # End-to-end promotion gate rejects a 24-cell panel where ONE 1v1 pair shares an artifact_digest!
+    first_1v1_pid = next(o.effective_parent_block_id for o in panel if o.mode == "1v1")
+    replayed_digest_panel = [
+        MatchOutcome(
+            **{
+                **o.__dict__,
+                "metadata": {**dict(o.metadata), "artifact_digest": "deadbeef" * 8},
+            }
+        )
+        if o.effective_parent_block_id == first_1v1_pid
+        else o
+        for o in panel
+    ]
+    v_replayed = evaluate_competitive_promotion(
+        candidate_id="Cand",
+        incumbent_id="Inc",
+        holdout_outcomes=replayed_digest_panel,
+        champion_fingerprints=diverse_fps,
+        min_parent_blocks=40,
+        n_resamples=60,
+        expected_schedule=sched,
+    )
+    assert v_replayed["promoted"] is False
+    assert v_replayed["schedule_integrity_ok"] is False
+    assert v_replayed["corrupted_blocks"] >= 1
+
+    # Distinct artifacts across the two reversed legs pass cleanly!
+    distinct_term_1 = _term_eye(g_leg1, alive_by_slot={1: 0, 2: 1}, extra={"tick": 9800})
+    clean_0 = match_outcome_from_live_artifacts(g_leg0, shared_t1, shared_term)
+    clean_1 = match_outcome_from_live_artifacts(g_leg1, shared_t1, distinct_term_1)
+    assert clean_0.metadata["artifact_digest"] != clean_1.metadata["artifact_digest"]
+    complete_ok, crash_ok, corrupted_ok = filter_complete_parent_blocks_detailed(
+        [clean_0, clean_1], expected_schedule=generic_pair
+    )
+    assert len(complete_ok) == 1 and crash_ok == 0 and corrupted_ok == 0

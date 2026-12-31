@@ -865,10 +865,18 @@ def test_its_loop_raises_her_men_too_and_says_when_it_cannot():
     hand.somebody.clear = hand.close  # it would sleep now
     hand.work(views(shows(5), hand=hand))
     assert "PEEK" in hand.trouble and not hand.levies and not game.raised
-    # without her stamp it would be somebody else's gold
+    # without her stamp on PEEK it aborts before raising (Astra P0-1)
     game = Fires(p2=[1, 1000])
     game.says = [hands.UNSTAMPED]
     hand = hands.Press(game)
+    hand.enlist(2, levy())
+    hand.work(views(shows(5), shows(60), hand=hand))
+    assert hand.unstamped and len(game.raised) == 0
+    # without her stamp on WERBE it stops after that batch and never raises again
+    game = Fires(p2=[1, 1000])
+    hand = hands.Press(
+        lambda cmds: game(cmds) + ([hands.UNSTAMPED] if any("werbe" in c for c in cmds) else [])
+    )
     hand.enlist(2, levy())
     hand.work(views(shows(5), shows(60), hand=hand))
     assert hand.unstamped and len(game.raised) == 1
@@ -1171,3 +1179,491 @@ def test_wire_line_ride_guard_backward_compat_and_direct_press_binding():
     assert simple.ride([{"peek": 2, "worte": 1}], guard=lambda: False) is None
     assert simple.ride([{"peek": 3, "worte": 1}], guard=lambda: True) == ["OK"]
     assert dispatched == [[{"peek": 1, "worte": 1}], [{"peek": 3, "worte": 1}]]
+
+
+# --- Astra P0-1: Unstamped PEEK response in Press.raise_men() ---
+
+
+def test_press_raise_men_unstamped_peek_sets_unstamped_and_dispatches_zero_werbe():
+    """Astra P0-1 regression: if ANY `_send_guarded` response (specifically PEEK in `raise_men()`)
+    contains `UNSTAMPED`, immediately record `hand.unstamped`, abort `raise_men()`, and dispatch
+    ZERO `werbe` commands — both on direct calls and inside `Press.work()` through `wire.Line`."""
+    from ai.hands import wire
+
+    # 1. Direct raise_men() call
+    fires = Fires(p2=[4, 1000])
+    fires.says = [f"[villagestudio]: ABSENDER: Eintrag 5 - Befehl 36 {hands.UNSTAMPED}"]
+    hand = hands.Press(fires)
+    hand.enlist(2, levy(4))
+
+    with pytest.raises(hands.NotStamped):
+        hand.raise_men(100 + hands.COUNTS)
+
+    assert hand.unstamped is not None and hands.UNSTAMPED in hand.unstamped
+    assert fires.raised == []
+    assert hand.calls == {}
+    assert hand._in_flight == 0
+
+    # Once `hand.unstamped` is latched, any further guarded dispatch is immediately refused fail-closed.
+    questions_before = len(fires.questions)
+    hand.raise_men(200 + hands.COUNTS)
+    assert len(fires.questions) == questions_before
+    assert fires.raised == []
+
+    # 2. Through Press.work() + real wire.Line.ride transport
+    fires_wire = Fires(p2=[3, 1000])
+    fires_wire.says = [f"[villagestudio]: ABSENDER: Eintrag 2 - Befehl 36 {hands.UNSTAMPED}"]
+    line = wire.Line(fires_wire)
+    hand_wire = hands.Press(line.ride)
+    hand_wire.enlist(2, levy(3))
+    hand_wire.work(views(shows(100), shows(100 + hands.COUNTS), hand=hand_wire))
+
+    assert hand_wire.unstamped is not None and hands.UNSTAMPED in hand_wire.unstamped
+    assert not hand_wire.works
+    assert fires_wire.raised == []
+    assert hand_wire.calls == {}
+    assert hand_wire._in_flight == 0
+    assert not line.busy
+
+
+# --- Astra P0-3: Atomic enter/exit guard fence between guard() approval and _sent() ---
+
+
+def test_press_reset_epoch_waits_for_solo_ride_paused_after_guard_before_sent():
+    """Astra P0-3 deterministic barrier test (solo `ride()`): if `wire.Line.ride()` pauses AFTER
+    `guard.enter()` returns True and BEFORE `_sent()` calls transport, `Press.reset_epoch()` MUST
+    wait for the in-flight epoch-0 dispatch to finish before returning, so ZERO epoch-0 commands
+    ever hit transport after `reset_epoch()` returns."""
+    from ai.hands import wire
+
+    fires = Fires(p2=[3, 1000])
+    epoch_fence_completed = threading.Event()
+    paused_after_guard = threading.Event()
+    allow_sent = threading.Event()
+    transport_log = []
+    log_lock = threading.Lock()
+
+    def transport(commands):
+        with log_lock:
+            transport_log.append((epoch_fence_completed.is_set(), list(commands)))
+        return fires(commands)
+
+    line = wire.Line(transport)
+    real_sent = line._sent
+
+    def paused_sent(commands, riders, solo_exit=None):
+        if any("werbe" in c for c in commands):
+            paused_after_guard.set()
+            assert allow_sent.wait(timeout=5.0)
+        return real_sent(commands, riders, solo_exit=solo_exit)
+
+    line._sent = paused_sent
+    hand = hands.Press(line.ride)
+    hand.enlist(2, levy(3))
+
+    press_errors = []
+
+    def run_raise():
+        try:
+            hand.raise_men(100 + hands.COUNTS)
+        except BaseException as exc:
+            press_errors.append(exc)
+
+    t_press = threading.Thread(target=run_raise, daemon=True)
+    t_press.start()
+    assert paused_after_guard.wait(timeout=5.0)
+    assert hand._in_flight == 1
+
+    # Invoke reset_epoch() from another thread while solo ride is paused between guard and _sent
+    reset_errors = []
+
+    def run_reset():
+        try:
+            hand.reset_epoch()
+            epoch_fence_completed.set()
+        except BaseException as exc:
+            reset_errors.append(exc)
+
+    t_reset = threading.Thread(target=run_reset, daemon=True)
+    t_reset.start()
+
+    # Wait deterministically until reset_epoch() has bumped hand.epoch -> 1 and is draining
+    for _ in range(5000):
+        with hand._state:
+            if hand.epoch == 1:
+                break
+        threading.Event().wait(0.001)
+    assert hand.epoch == 1
+
+    # reset_epoch() MUST still be waiting (cannot return while epoch-0 solo ride is in-flight)
+    t_reset.join(timeout=0.05)
+    assert t_reset.is_alive() and not epoch_fence_completed.is_set()
+
+    # Queue an additional stale epoch-0 command on another thread while draining; once wire frees,
+    # its guard.enter() sees epoch == 1 != 0 and cancels cleanly without hitting transport.
+    stale_res = []
+    stale_errors = []
+    t_stale = threading.Thread(
+        target=lambda: _capture_errors(
+            stale_errors,
+            lambda: stale_res.append(
+                hand._send_guarded([{"player": 2, "werbe": {"typ": ASSASSIN, "gebaeude": 0}}], 0)
+            ),
+        ),
+        daemon=True,
+    )
+    t_stale.start()
+    _wait_for_riders(line, 1)
+
+    # Release paused solo _sent() -> finishes transport BEFORE reset_epoch() returns
+    allow_sent.set()
+    t_press.join(timeout=5.0)
+    t_reset.join(timeout=5.0)
+    t_stale.join(timeout=5.0)
+
+    assert not t_press.is_alive() and not t_reset.is_alive() and not t_stale.is_alive()
+    assert not press_errors and not reset_errors and not stale_errors
+    assert stale_res == [None]
+    assert epoch_fence_completed.is_set()
+    assert hand._in_flight == 0 and hand._in_flight_by_epoch_tid == {}
+    assert not line.busy
+
+    # ZERO epoch-0 commands hit transport after reset_epoch() returned!
+    werbe_batches = [
+        (after_reset, cmds)
+        for after_reset, cmds in transport_log
+        if any("werbe" in c for c in cmds)
+    ]
+    assert len(werbe_batches) == 1
+    assert werbe_batches[0][0] is False
+
+
+def test_press_reset_epoch_waits_for_ask_piggyback_paused_after_guard_before_sent(monkeypatch):
+    """Astra P0-3 deterministic barrier test (`ask()` piggyback): if `wire.Line.ask()` approves a
+    piggybacked epoch-0 `werbe` rider via `guard.enter()` inside `Line.free` and pauses BEFORE
+    `_sent()`, `Press.reset_epoch()` MUST wait until `_sent()` completes and `exit()` runs, so
+    ZERO epoch-0 commands ever hit transport after `reset_epoch()` returns."""
+    from ai.hands import wire
+
+    monkeypatch.setattr(wire, "COMPANY", 30)
+    fires = Fires(p2=[3, 1000])
+    brain_in_transport = threading.Event()
+    release_brain_hold = threading.Event()
+    werbe_ready = threading.Event()
+    wire_held = threading.Event()
+    paused_after_guard = threading.Event()
+    allow_sent = threading.Event()
+    epoch_fence_completed = threading.Event()
+    transport_log = []
+    log_lock = threading.Lock()
+
+    def transport(commands):
+        with log_lock:
+            transport_log.append((epoch_fence_completed.is_set(), list(commands)))
+        if any("brain_hold" in c for c in commands):
+            brain_in_transport.set()
+            assert release_brain_hold.wait(timeout=5.0)
+            return ["[villagestudio]: BRAIN HOLD OK"]
+        if any("brain_piggy" in c for c in commands):
+            # Split around wire.BREAK and answer both brain_piggy and the piggybacked werbe orders
+            out = ["[villagestudio]: BRAIN PIGGY OK"]
+            werbe_cmds = [c for c in commands if "werbe" in c]
+            if werbe_cmds:
+                out.append(f"[villagestudio]: {wire.BROKEN}: 00905A4D")
+                out.extend(fires(werbe_cmds))
+            return out
+        return fires(commands)
+
+    line = wire.Line(transport)
+    real_sent = line._sent
+
+    def paused_sent(commands, riders, solo_exit=None):
+        if riders and any("werbe" in c for r in riders for c in r.commands):
+            paused_after_guard.set()
+            assert allow_sent.wait(timeout=5.0)
+        return real_sent(commands, riders, solo_exit=solo_exit)
+
+    line._sent = paused_sent
+
+    def synced_ride(commands, guard=None):
+        if any("werbe" in c for c in commands):
+            werbe_ready.set()
+            assert wire_held.wait(timeout=5.0)
+        return line.ride(commands, guard=guard)
+
+    hand = hands.Press(synced_ride)
+    hand.enlist(2, levy(3))
+
+    press_errors = []
+    t_press = threading.Thread(
+        target=lambda: _capture_errors(press_errors, hand.raise_men, 100 + hands.COUNTS),
+        daemon=True,
+    )
+    t_press.start()
+    assert werbe_ready.wait(timeout=5.0)
+
+    # Hold wire.Line busy so raise_men's werbe queues into line.riders
+    t_hold = threading.Thread(target=lambda: line.ask([{"brain_hold": 1}]), daemon=True)
+    t_hold.start()
+    assert brain_in_transport.wait(timeout=5.0)
+
+    wire_held.set()
+    _wait_for_riders(line, 1)
+
+    # Release initial hold and immediately launch piggybacking ask() on its own thread
+    release_brain_hold.set()
+    t_hold.join(timeout=5.0)
+
+    piggy_res = []
+    piggy_errors = []
+    t_piggy = threading.Thread(
+        target=lambda: _capture_errors(
+            piggy_errors, lambda: piggy_res.append(line.ask([{"brain_piggy": 1}]))
+        ),
+        daemon=True,
+    )
+    t_piggy.start()
+    assert paused_after_guard.wait(timeout=5.0)
+    assert hand._in_flight == 1
+
+    # Now call reset_epoch() on another thread -> MUST block until piggyback finishes
+    reset_errors = []
+    t_reset = threading.Thread(
+        target=lambda: _capture_errors(
+            reset_errors, lambda: (hand.reset_epoch(), epoch_fence_completed.set())
+        ),
+        daemon=True,
+    )
+    t_reset.start()
+
+    for _ in range(5000):
+        with hand._state:
+            if hand.epoch == 1:
+                break
+        threading.Event().wait(0.001)
+    assert hand.epoch == 1
+
+    t_reset.join(timeout=0.05)
+    assert t_reset.is_alive() and not epoch_fence_completed.is_set()
+
+    # Release paused piggyback _sent()
+    allow_sent.set()
+    t_piggy.join(timeout=5.0)
+    t_press.join(timeout=5.0)
+    t_reset.join(timeout=5.0)
+
+    assert not t_piggy.is_alive() and not t_press.is_alive() and not t_reset.is_alive()
+    assert not press_errors and not piggy_errors and not reset_errors
+    assert piggy_res == [["[villagestudio]: BRAIN PIGGY OK"]]
+    assert epoch_fence_completed.is_set()
+    assert hand._in_flight == 0 and hand._in_flight_by_epoch_tid == {}
+    assert not line.busy
+
+    # ZERO epoch-0 werbe commands hit transport after reset_epoch() returned!
+    werbe_batches = [
+        (after_reset, cmds)
+        for after_reset, cmds in transport_log
+        if any("werbe" in c for c in cmds)
+    ]
+    assert len(werbe_batches) == 1
+    assert werbe_batches[0][0] is False
+
+
+def _capture_errors(bucket, fn, *args, **kwargs):
+    try:
+        fn(*args, **kwargs)
+    except BaseException as exc:
+        bucket.append(exc)
+
+
+def test_wire_guard_tuple_and_object_protocols_and_callback_reset_epoch_no_deadlock(monkeypatch):
+    """Verify wire.Line supports `(enter, exit)` 2-tuples and `enter`/`exit` objects on both solo
+    and piggyback paths (including transport exceptions), and verify calling `Press.reset_epoch()`
+    from inside a transport callback on the same thread never self-deadlocks."""
+    from ai.hands import wire
+
+    events = []
+    fail_next = [False]
+
+    def send(cmds):
+        events.append(("send", list(cmds)))
+        if fail_next[0]:
+            fail_next[0] = False
+            raise RuntimeError("transport boom")
+        out = []
+        for c in cmds:
+            if c == wire.BREAK:
+                out.append(wire.BROKEN)
+            else:
+                out.append("OK")
+        return out
+
+    line = wire.Line(send)
+
+    # 1. 2-tuple (enter, exit) returning False -> neither send nor exit runs
+    assert (
+        line.ride(
+            [{"x": 1}],
+            guard=(
+                lambda: events.append("enter_false") or False,
+                lambda: events.append("exit_bad"),
+            ),
+        )
+        is None
+    )
+    assert events == ["enter_false"]
+    assert not line.busy
+
+    # 2. 2-tuple (enter, exit) returning True when send raises -> exit STILL runs & line recovers
+    events.clear()
+    fail_next[0] = True
+    with pytest.raises(RuntimeError, match="transport boom"):
+        line.ride(
+            [{"x": 2}],
+            guard=(lambda: events.append("enter_ok") or True, lambda: events.append("exit_ok")),
+        )
+    assert events == ["enter_ok", ("send", [{"x": 2}]), "exit_ok"]
+    assert not line.busy
+
+    # 3. Object with enter()/exit() on piggyback path when send raises -> exit STILL runs
+    monkeypatch.setattr(wire, "COMPANY", 30)
+    events.clear()
+    hold_entered = threading.Event()
+    hold_release = threading.Event()
+
+    def send_piggy(cmds):
+        if any("hold" in c for c in cmds):
+            hold_entered.set()
+            assert hold_release.wait(timeout=5.0)
+            return ["HOLD"]
+        events.append(("send_piggy", len(cmds)))
+        raise RuntimeError("piggy boom")
+
+    class ObjGuard:
+        def enter(self):
+            events.append("obj_enter")
+            return True
+
+        def exit(self):
+            events.append("obj_exit")
+
+    line2 = wire.Line(send_piggy)
+    t_hold = threading.Thread(target=lambda: line2.ask([{"hold": 1}]), daemon=True)
+    t_hold.start()
+    assert hold_entered.wait(timeout=5.0)
+
+    ride_errs = []
+    t_ride = threading.Thread(
+        target=lambda: _capture_errors(ride_errs, line2.ride, [{"y": 1}], guard=ObjGuard()),
+        daemon=True,
+    )
+    t_ride.start()
+    _wait_for_riders(line2, 1)
+    hold_release.set()
+    t_hold.join(timeout=5.0)
+
+    with pytest.raises(RuntimeError, match="piggy boom"):
+        line2.ask([{"brain": 1}])
+    t_ride.join(timeout=5.0)
+    assert not t_ride.is_alive()
+    assert len(ride_errs) == 1 and isinstance(ride_errs[0], RuntimeError)
+    assert events == ["obj_enter", ("send_piggy", 3), "obj_exit"]
+    assert not line2.busy
+
+    # 4. Calling Press.reset_epoch() from inside transport callback on same thread never deadlocks
+    hand_box = []
+
+    def self_reset_transport(cmds):
+        hand_box[0].reset_epoch()
+        return ["OK"]
+
+    line3 = wire.Line(self_reset_transport)
+    hand = hands.Press(line3.ride)
+    hand_box.append(hand)
+    assert hand._send_guarded([{"cmd": 1}], 0) == ["OK"]
+    assert hand.epoch == 1
+    assert hand._in_flight == 0 and hand._in_flight_by_epoch_tid == {}
+
+
+def test_press_wire_concurrent_reset_epoch_stress_no_deadlock_no_stale_leak(monkeypatch):
+    """Astra P0-3 concurrent stress probe: heavy concurrent solo `ride()`, piggyback `ask()`, and
+    repeated `Press.reset_epoch()` transitions must NEVER deadlock and NEVER let a prior-epoch
+    command hit transport after `reset_epoch()` returns."""
+    from ai.hands import wire
+
+    monkeypatch.setattr(wire, "COMPANY", 0.001)
+    stop = threading.Event()
+    fence_lock = threading.Lock()
+    completed_epoch = [0]
+    violations = []
+    dispatched_count = [0]
+    errors = []
+
+    def transport(commands):
+        with fence_lock:
+            cur_completed = completed_epoch[0]
+            for cmd in commands:
+                ep = cmd.get("epoch_tag")
+                if ep is not None:
+                    dispatched_count[0] += 1
+                    if ep < cur_completed:
+                        violations.append((ep, cur_completed))
+        out = []
+        for cmd in commands:
+            if cmd == wire.BREAK:
+                out.append(wire.BROKEN)
+            else:
+                out.append("OK")
+        return out
+
+    line = wire.Line(transport)
+    hand = hands.Press(line.ride)
+
+    def press_worker():
+        try:
+            while not stop.is_set():
+                with hand._state:
+                    ep = hand.epoch
+                hand._send_guarded([{"epoch_tag": ep, "werbe": 1}], ep)
+        except BaseException as exc:
+            errors.append(exc)
+
+    def brain_worker():
+        try:
+            i = 0
+            while not stop.is_set():
+                i += 1
+                line.ask([{"brain_ask": i}])
+        except BaseException as exc:
+            errors.append(exc)
+
+    def reset_worker():
+        try:
+            for _ in range(60):
+                hand.reset_epoch()
+                with fence_lock:
+                    completed_epoch[0] = hand.epoch
+                threading.Event().wait(0.001)
+        except BaseException as exc:
+            errors.append(exc)
+        finally:
+            stop.set()
+
+    threads = [
+        threading.Thread(target=press_worker, daemon=True),
+        threading.Thread(target=press_worker, daemon=True),
+        threading.Thread(target=brain_worker, daemon=True),
+        threading.Thread(target=reset_worker, daemon=True),
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=10.0)
+        assert not t.is_alive(), "Deadlock detected in concurrent Press/wire.Line stress probe!"
+
+    assert not errors
+    assert not violations, f"Stale-epoch commands hit transport after reset_epoch(): {violations}"
+    assert hand.epoch == 60
+    assert dispatched_count[0] > 0
+    assert hand._in_flight == 0 and hand._in_flight_by_epoch_tid == {}
+    assert not line.busy and line.riders == []

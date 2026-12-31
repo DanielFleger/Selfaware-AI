@@ -1071,7 +1071,10 @@ class Player:
 
         try:
             probed = corpus.probe_live(_peek_ram, player_slot=self.slot, base=corpus.VANILLA)
-        except (hands.NoAnswer, hands.NotStamped):
+        except hands.NotStamped:
+            self.halt(view.get("tick", 0), "Das Prüfen der Spielwerte")
+            return self.rules
+        except hands.NoAnswer:
             return self.rules
         self._rules_probed = True
         if probed.capabilities.building_costs or probed.capabilities.trampoline_hooks:
@@ -2072,8 +2075,13 @@ class Player:
             return True
         return hands.seat(self.her(view) or {}) in ("computer", "orphan")
 
-    def _resolve_match_uid(self, loaded):
-        """Resolve per-match-attempt journal UID so mirrored same-seed runs never cross-contaminate."""
+    def _resolve_match_uid(self, loaded, *, tick=None):
+        """Resolve per-match-attempt journal UID so mirrored same-seed runs never cross-contaminate.
+
+        In `--frozen` competitive mode without an explicit static UID, leaving to a menu/lobby
+        (`self.outside`) or restarting at tick <= 20 ALWAYS rotates to a fresh attempt UID so a
+        restarted match with the same `(seed, map)` never reopens a prior journal or inherits a halt.
+        """
         if self.match_uid is not None:
             self._active_match_uid = self.match_uid
             return self._active_match_uid
@@ -2087,7 +2095,13 @@ class Player:
             except OSError:
                 pass
         if self.frozen:
-            if not loaded or self._active_match_uid is None:
+            fresh_restart = (
+                not loaded
+                or self.outside
+                or self._active_match_uid is None
+                or (tick is not None and tick <= 20)
+            )
+            if fresh_restart:
                 self._active_match_uid = "frozen-%s" % new_id()
             return self._active_match_uid
         self._active_match_uid = None
@@ -2104,15 +2118,15 @@ class Player:
         before = self.met.get(seed)
         if loaded:
             self._load_epoch += 1
-        attempt_uid = self._resolve_match_uid(loaded)
+        attempt_uid = self._resolve_match_uid(loaded, tick=tick)
         self.new_match()
         self.say("Gefecht auf der Karte „%s“ (Takt %d)." % (view.get("map"), tick))
         if self.journal is not None:
-            find_kw = (
-                {"match_uid": attempt_uid}
-                if attempt_uid is not None and _accepts_kwarg(self.journal.find, "match_uid")
-                else {}
-            )
+            find_kw = {}
+            if attempt_uid is not None and _accepts_kwarg(self.journal.find, "match_uid"):
+                find_kw["match_uid"] = attempt_uid
+            if _accepts_kwarg(self.journal.find, "frozen_runtime"):
+                find_kw["frozen_runtime"] = bool(self.frozen)
             found = self.journal.find(seed, view.get("map"), **find_kw)
         else:
             found = None
@@ -2129,11 +2143,11 @@ class Player:
                 )
         if found:
             self.came, self.memory = ("loaded" if went_back or loaded else "resumed"), memory
-            resume_kw = (
-                {"match_uid": attempt_uid}
-                if attempt_uid is not None and _accepts_kwarg(self.journal.resume, "match_uid")
-                else {}
-            )
+            resume_kw = {}
+            if attempt_uid is not None and _accepts_kwarg(self.journal.resume, "match_uid"):
+                resume_kw["match_uid"] = attempt_uid
+            if _accepts_kwarg(self.journal.resume, "frozen_runtime"):
+                resume_kw["frozen_runtime"] = bool(self.frozen)
             self.journal.resume(path, lines, tick, parent, **resume_kw)
             if halted:
                 self.stopped = True
@@ -5303,11 +5317,11 @@ class Player:
                     works.DAIRY_FARM,
                     works.WHEAT_FARM,
                     works.BAKERY,
-                    "BT_HUNTER_POST",
+                    works.HUNTER,
                 )
                 if c in self.types
             )
-            if food_producers == 0 and picture.get("food", 0) < 40:
+            if food_producers == 0:
                 for fw in works.FOOD:
                     kept_wares[fw] = max(kept_wares.get(fw, 0), int(goods.get(fw, 0)))
         if not short and picture.get("enemies"):
@@ -5509,74 +5523,79 @@ class Player:
         live_fight = self._live_fight()
         self.raid_size = reckoned["raid"][2] if reckoned.get("raid") else 0
         self.open_needs = army.needs(reckoned, fight=live_fight)
+        euro_mustered = 0
         if self._maybe_recruit_euro(tick, picture, free):
+            if self.stopped:
+                if quick:
+                    if hasattr(quick, "epoch"):
+                        quick.enlist(self.slot, None, epoch=self._press_epoch)
+                    else:
+                        quick.enlist(self.slot, None)
+                return
             if not quick:
                 return
-            spent_men = getattr(self, "mustered", 0)
+            euro_mustered = getattr(self, "mustered", 0)
             spent_gold = getattr(self, "_euro_last_spent", 0)
-            free = max(0, free - spent_men)
-            fire = max(0, fire - spent_men)
+            free = max(0, free - euro_mustered)
+            fire = max(0, fire - euro_mustered)
             gold = max(0, gold - spent_gold)
             reckoned["idle_peasants"] = free
             reckoned["gold"] = gold
             reckoned["strike_peasants"] = fire if strikes.first(strike_pic) else free
-            if free <= 0:
+            if free <= 0 and reckoned["strike_peasants"] <= 0:
+                if hasattr(quick, "epoch"):
+                    quick.enlist(self.slot, None, epoch=self._press_epoch)
+                else:
+                    quick.enlist(self.slot, None)
                 return
+        if self.stopped:
+            if quick:
+                if hasattr(quick, "epoch"):
+                    quick.enlist(self.slot, None, epoch=self._press_epoch)
+                else:
+                    quick.enlist(self.slot, None)
+            return
         wanted = (
             army.levy(reckoned, fire, fight=live_fight)
             if quick
             else army.recruit(reckoned, fight=live_fight)
         )
         n_enemies = max(1, len(picture.get("enemies") or ()))
-        standing_combat = (
-            self._combat_unit_count(have) + sum(self.coming.values()) + getattr(self, "mustered", 0)
-        )
-        frontline_units = (
-            have.get(siege.facts.HORSE_ARCHER, 0)
-            + have.get(army.ARAB_ARCHER, 0)
-            + have.get(siege.facts.CROSSBOWMAN, 0)
-            + have.get(siege.facts.ARCHER, 0)
-            + have.get(army.ARAB_SWORDSMAN, 0)
-            + have.get(siege.facts.SWORDSMAN, 0)
-            + have.get(siege.facts.KNIGHT, 0)
-            + have.get(siege.facts.MACEMAN, 0)
-            + have.get(siege.facts.PIKEMAN, 0)
-            + self.coming.get(siege.facts.HORSE_ARCHER, 0)
-            + self.coming.get(army.ARAB_ARCHER, 0)
-            + self.coming.get(army.ARAB_SWORDSMAN, 0)
-        )
+        standing_combat = self._combat_unit_count(have) + sum(self.coming.values()) + euro_mustered
         wanted_purpose = wanted[-1].get("purpose") if wanted is not None else None
-        mil_action = mind_bundle.military_intent.action if mind_bundle is not None else None
-        mind_primary_role = (
-            str(mind_bundle.military_intent.params.get("primary_role", ""))
-            if mind_bundle is not None
-            else ""
-        )
-        # Non-stealth personality packs (Sovereign, SiegeFortress, EcoBoomer, Quartermaster) steer
-        # offensive strike recruitment to their doctrinal primary_role rather than defaulting to assassins.
-        pack_top_role = ""
-        if self.mind_pack is not None:
-            mil_spec = getattr(self.mind_pack, "military", None)
-            ra = getattr(mil_spec, "role_affinity", None)
-            if ra is not None and hasattr(ra, "as_mapping"):
-                rmap = ra.as_mapping()
-                if rmap:
-                    pack_top_role = max(rmap.items(), key=lambda kv: kv[1])[0]
-        mind_role_override = (
-            mind_bundle is not None
-            and self.mind_pack is not None
-            and wanted_purpose == "strike"
-            and wanted is not None
-            and wanted[0] == army.ASSASSIN
-            and mind_primary_role in _MIND_ROLE_TO_MERC_UNIT
-            and mind_primary_role != "stealth_strike"
-            and pack_top_role != "stealth_strike"
-            and mil_action not in ("defend_home", "emergency_home_defense")
-        )
-        coalition_override = (
-            n_enemies >= 2
-            and free >= 2
-            and (
+        if self.mind_pack is not None and mind_bundle is not None:
+            wanted = self._allocate_mind_force_plan(
+                tick=tick,
+                picture=picture,
+                reckoned=reckoned,
+                mind_bundle=mind_bundle,
+                live_fight=live_fight,
+                wanted=wanted,
+                quick=bool(quick),
+                free=free,
+                fire=fire,
+                gold=gold,
+                have=have,
+                standing_combat=standing_combat,
+                n_enemies=n_enemies,
+            )
+        elif n_enemies >= 2 and picture["buildings"].get(army.POST_TYPE) and free >= 1:
+            # Legacy packless 1vMany fallback when no declarative Mind pack is bound
+            frontline_units = (
+                have.get(siege.facts.HORSE_ARCHER, 0)
+                + have.get(army.ARAB_ARCHER, 0)
+                + have.get(siege.facts.CROSSBOWMAN, 0)
+                + have.get(siege.facts.ARCHER, 0)
+                + have.get(army.ARAB_SWORDSMAN, 0)
+                + have.get(siege.facts.SWORDSMAN, 0)
+                + have.get(siege.facts.KNIGHT, 0)
+                + have.get(siege.facts.MACEMAN, 0)
+                + have.get(siege.facts.PIKEMAN, 0)
+                + self.coming.get(siege.facts.HORSE_ARCHER, 0)
+                + self.coming.get(army.ARAB_ARCHER, 0)
+                + self.coming.get(army.ARAB_SWORDSMAN, 0)
+            )
+            coalition_override = free >= 2 and (
                 (
                     wanted_purpose in ("raid", "strike")
                     and frontline_units < min(45, 15 * n_enemies)
@@ -5593,96 +5612,34 @@ class Player:
                     and gold >= 1500
                 )
             )
-            and mil_action not in ("defend_home", "emergency_home_defense")
-            and (not _is_mind_hold(mil_action) or gold >= 1500)
-        )
-        if (
-            (wanted is None or coalition_override or mind_role_override)
-            and (mind_bundle is not None or n_enemies >= 2)
-            and picture["buildings"].get(army.POST_TYPE)
-            and free >= 1
-        ):
-            mil = mind_bundle.military_intent if mind_bundle is not None else None
-            is_emergency = mil is not None and mil.action in (
-                "defend_home",
-                "emergency_home_defense",
-            )
-            can_mass = (
-                mil is not None
-                and mil.action != "build_defence_chest"
-                and (
-                    not _is_mind_hold(mil.action)
-                    or bool(mil.params.get("defence_chest_met", False))
-                )
-                and bool(mil.params.get("defence_chest_met", False))
-            )
             army_cap = min(220, max(_MIND_FALLBACK_ARMY_CAP, 36 * n_enemies))
             headroom = max(0, army_cap - standing_combat)
-            cov = self.mind_pack.military.defence_chest_coverage if self.mind_pack else 1.0
-            chest_floor = (
-                army.GOLD_RESERVE
-                if is_emergency
-                else max(
-                    army.GOLD_RESERVE,
-                    int(
-                        round(cov * max(150.0, float(army.watch_chest(reckoned, fight=live_fight))))
-                    ),
-                )
+            chest_floor = max(
+                army.GOLD_RESERVE,
+                int(round(max(150.0, float(army.watch_chest(reckoned, fight=live_fight))))),
             )
-            # OpenSHC campfire caps instant emergency levy at 24 peasants (~1000g);
-            # never hoard 3000g unspent in 1vMany while standing combat army is small.
-            if n_enemies >= 2 and standing_combat < min(120, 30 * n_enemies):
+            if standing_combat < min(120, 30 * n_enemies):
                 chest_floor = min(chest_floor, 1000)
             if coalition_override and frontline_units < min(24, 8 * n_enemies):
                 chest_floor = min(chest_floor, 240)
-            coalition_surplus = (
-                n_enemies >= 2
-                and not is_emergency
-                and (
-                    (gold - chest_floor) >= 240
-                    or (coalition_override and (gold - chest_floor) >= 80)
-                )
-                and (mil is None or not _is_mind_hold(mil.action) or gold >= 1500)
+            coalition_surplus = (gold - chest_floor) >= 240 or (
+                coalition_override and (gold - chest_floor) >= 80
             )
-            if (
-                is_emergency or can_mass or coalition_surplus or mind_role_override
-            ) and headroom >= 1:
-                if is_emergency:
-                    # Emergency home defense buys proven castle defenders, not stealth raiders
-                    sw_price = self._unit_gold_price(army.ARAB_SWORDSMAN)
+            if (wanted is None or coalition_override) and coalition_surplus and headroom >= 1:
+                cur_ranged = (
+                    have.get(siege.facts.HORSE_ARCHER, 0)
+                    + have.get(army.ARAB_ARCHER, 0)
+                    + have.get(siege.facts.CROSSBOWMAN, 0)
+                )
+                cur_melee = have.get(army.ARAB_SWORDSMAN, 0) + have.get(siege.facts.SWORDSMAN, 0)
+                if cur_ranged <= int(cur_melee * 1.25):
                     pref_kind = (
-                        army.ARAB_SWORDSMAN
-                        if (
-                            sw_price is not None
-                            and (sw_price <= 0 or (gold - army.GOLD_RESERVE) >= sw_price)
-                        )
+                        siege.facts.HORSE_ARCHER
+                        if self._unit_gold_price(siege.facts.HORSE_ARCHER) is not None
                         else army.ARAB_ARCHER
                     )
-                elif (
-                    coalition_surplus
-                    and not mind_role_override
-                    and (not can_mass or coalition_override)
-                ):
-                    # Balanced 1vMany coalition force: ~55% ranged/horse archers + ~45% heavy melee
-                    cur_ranged = (
-                        have.get(siege.facts.HORSE_ARCHER, 0)
-                        + have.get(army.ARAB_ARCHER, 0)
-                        + have.get(siege.facts.CROSSBOWMAN, 0)
-                    )
-                    cur_melee = have.get(army.ARAB_SWORDSMAN, 0) + have.get(
-                        siege.facts.SWORDSMAN, 0
-                    )
-                    if cur_ranged <= int(cur_melee * 1.25):
-                        pref_kind = (
-                            siege.facts.HORSE_ARCHER
-                            if self._unit_gold_price(siege.facts.HORSE_ARCHER) is not None
-                            else army.ARAB_ARCHER
-                        )
-                    else:
-                        pref_kind = army.ARAB_SWORDSMAN
                 else:
-                    pref_role = str(mil.params.get("primary_role", "ranged_dps"))
-                    pref_kind = _MIND_ROLE_TO_MERC_UNIT.get(pref_role, army.ARAB_ARCHER)
+                    pref_kind = army.ARAB_SWORDSMAN
                 unit_price = self._unit_gold_price(pref_kind)
                 if unit_price is not None:
                     avail_gold = max(0, gold - chest_floor)
@@ -5702,7 +5659,7 @@ class Player:
                             if quick
                             else (pref_kind, count, need)
                         )
-        if wanted is None:
+        if wanted is None or self.stopped:
             if quick:
                 if hasattr(quick, "epoch"):
                     quick.enlist(self.slot, None, epoch=self._press_epoch)
@@ -5743,14 +5700,15 @@ class Player:
             # the peasants it raises now are no workplace's (only when accepted for current epoch)
             if enlisted is not False:
                 avail_quick = number if price <= 0 else max(0, (gold - keeps) // price)
-                self.mustered = max(0, min(number, fire - leaves[0], avail_quick))
-                self._tick_spent = getattr(self, "_tick_spent", 0) + self.mustered * price
+                quick_mustered = max(0, min(number, fire - leaves[0], avail_quick))
+                self.mustered = euro_mustered + quick_mustered
+                self._tick_spent = getattr(self, "_tick_spent", 0) + quick_mustered * price
             return
         try:
             taken = self.hands.recruit(kind, number)
         except hands.NotStamped:
-            self.note("order", tick, answer="not_stamped", **order)
             self.halt(tick, "Der Befehl zum Anwerben")
+            self.note("order", tick, answer="not_stamped", **order)
             return
         self.note("order", tick, answer="queued" if taken else "refused", **order)
         if not taken:
@@ -5769,8 +5727,253 @@ class Player:
             "fire": fire,
             "price": unit_cost,
         }
-        self.mustered = taken
+        self.mustered = euro_mustered + taken
         self.raises(tick, taken, kind, what_for, because)
+
+    def _resolve_role_merc_unit(self, role, live_prices, live_fight):
+        """Balance-agnostic resolver mapping an abstract Mind combat role to best available Mercenary Post unit."""
+        role_candidates = {
+            "stealth_strike": (army.ASSASSIN,),
+            "fire_raider": (army.SLAVE,),
+            "mobile_skirmish": (siege.facts.HORSE_ARCHER,),
+            "ranged_dps": (army.ARAB_ARCHER, siege.facts.HORSE_ARCHER),
+            "heavy_melee": (army.ARAB_SWORDSMAN,),
+            "siege_breach": (army.ARAB_SWORDSMAN, siege.facts.HORSE_ARCHER, army.ARAB_ARCHER),
+        }
+        cands = role_candidates.get(role, (army.ARAB_ARCHER,))
+        health_tbl = live_fight.get("health") or army.FIGHT["health"]
+        best_kind = None
+        best_score = -1.0
+        for idx, kind in enumerate(cands):
+            price = live_prices.get(kind)
+            if price is None:
+                continue
+            hp = float(health_tbl.get(kind, 10000))
+            eff = (hp / max(10.0, float(price))) * (1.15 if idx == 0 else 1.0)
+            if eff > best_score:
+                best_score = eff
+                best_kind = kind
+        if best_kind is None and role == "mobile_skirmish" and army.ARAB_ARCHER in live_prices:
+            return army.ARAB_ARCHER
+        return best_kind
+
+    def _allocate_mind_force_plan(
+        self,
+        *,
+        tick,
+        picture,
+        reckoned,
+        mind_bundle,
+        live_fight,
+        wanted,
+        quick,
+        free,
+        fire,
+        gold,
+        have,
+        standing_combat,
+        n_enemies,
+    ):
+        """Single fail-closed Mind ForcePlan allocator (replaces legacy `mind_role_override` & 55/45 clones).
+
+        - Preserves immediate home-defense needs (`keep_guard`, `defence`, `lord_guard`, `moat`).
+        - Uses ONE peasant pool (`strike_peasants` when strike/commit is requested, closing Gate A)
+          and ONE reserve floor (`reserve_gold`), failing closed (`None` + refusal note) instead of
+          silently falling back to legacy Assassins for non-stealth personalities (closing Gate B).
+        - Selects the role with the largest share deficit against `pack.military.role_affinity`
+          boosted by `mind_bundle.military_intent.params["primary_role"]` so every personality
+          diverges cleanly across 1v1, 2v2, and FFA.
+        """
+        mil = mind_bundle.military_intent
+        mil_action = mil.action
+        wanted_purpose = wanted[-1].get("purpose") if wanted is not None else None
+        is_emergency = mil_action in ("defend_home", "emergency_home_defense")
+
+        # 1. Immediate defensive/survival needs always retain priority (except during Mind emergency)
+        if wanted is not None and wanted_purpose in ("keep_guard", "defence", "lord_guard", "moat"):
+            return wanted
+
+        # 2. Compute normalized target role shares from pack affinity + live Mind primary_role
+        mil_spec = getattr(self.mind_pack, "military", None)
+        ra = getattr(mil_spec, "role_affinity", None)
+        raw_shares = dict(ra.as_mapping()) if (ra is not None and hasattr(ra, "as_mapping")) else {}
+        primary_role = str(mil.params.get("primary_role", "") or "")
+        if primary_role:
+            raw_shares[primary_role] = raw_shares.get(primary_role, 0.0) + 1.0
+        total_w = sum(max(0.0, float(v)) for v in raw_shares.values())
+        role_shares = (
+            {k: max(0.0, float(v)) / total_w for k, v in raw_shares.items()}
+            if total_w > 0.0
+            else {"ranged_dps": 1.0}
+        )
+        pack_base_top = (
+            max(ra.as_mapping().items(), key=lambda kv: kv[1])[0]
+            if (ra is not None and hasattr(ra, "as_mapping") and ra.as_mapping())
+            else primary_role
+        )
+        is_stealth_pack = pack_base_top == "stealth_strike"
+
+        # Stealth-primary packs (e.g. SamurAI) keep native stealth strike/raid planning when present
+        if is_stealth_pack and wanted is not None:
+            return wanted
+
+        # Non-stealth packs NEVER fall through to legacy stealth Assassin strike orders!
+        # Preserve fire-raider slave raids ONLY when pack affinity actually values fire_raider.
+        if (
+            wanted is not None
+            and wanted_purpose == "raid"
+            and (
+                float(ra.as_mapping().get("fire_raider", 0.0)) >= 0.35
+                if (ra is not None and hasattr(ra, "as_mapping"))
+                else False
+            )
+            and not is_emergency
+        ):
+            return wanted
+
+        def _refuse(role_name, reason):
+            self.last_mind_force_refusal = {
+                "tick": tick,
+                "role": role_name,
+                "reason": reason,
+                "gold": gold,
+                "free": free,
+            }
+            month = tick // economy.MONTH_TICKS
+            if self.once_for("mind_force_refusal", (role_name, reason, month)):
+                self.say(
+                    "Takt %d: Mind-Kraftplan (%s) zurückgestellt (%s; Gold %d, freie Bauern %d)."
+                    % (tick, role_name, reason, gold, free)
+                )
+            return None
+
+        if not picture["buildings"].get(army.POST_TYPE):
+            return _refuse(primary_role or pack_base_top, "no_merc_post")
+
+        # 3. Single unified peasant pool (closes Gate A: strike/commit uses strike_peasants, not just free!)
+        is_strike_replacement = wanted is not None and wanted_purpose == "strike"
+        want_offensive = (
+            is_strike_replacement
+            or mil_action == "launch_strike"
+            or bool(mil.params.get("commit_attack", False))
+        )
+        peasant_pool = (
+            max(free, int(reckoned.get("strike_peasants", free)))
+            if (want_offensive or is_emergency)
+            else free
+        )
+        if peasant_pool < 1:
+            return _refuse(primary_role or pack_base_top, "no_peasants")
+
+        # 4. Single unified army cap & defence chest reserve floor (closes Gate B fail-closed!)
+        # Separate "may launch" from "may recruit": `hold_and_prepare` still recruits while defence_chest_met!
+        can_mass = mil_action != "build_defence_chest" and bool(
+            mil.params.get("defence_chest_met", False)
+        )
+        if not (is_emergency or can_mass or is_strike_replacement):
+            return _refuse(primary_role or pack_base_top, f"posture:{mil_action}")
+
+        # Bounded fallback massing caps at 36 * n_enemies; active strike replacements scale up to 96 * n_enemies.
+        army_cap = min(220, max(_MIND_FALLBACK_ARMY_CAP, 36 * n_enemies))
+        if is_strike_replacement:
+            army_cap = min(220, max(army_cap, 96 * n_enemies))
+        headroom = max(0, army_cap - standing_combat)
+        if headroom < 1:
+            return _refuse(primary_role or pack_base_top, "army_cap_reached")
+
+        cov = float(getattr(mil_spec, "defence_chest_coverage", 1.0)) if mil_spec else 1.0
+        chest_floor = (
+            army.GOLD_RESERVE
+            if is_emergency
+            else max(
+                army.GOLD_RESERVE,
+                int(round(cov * max(150.0, float(army.watch_chest(reckoned, fight=live_fight))))),
+            )
+        )
+        if n_enemies >= 2 and standing_combat < min(120, 30 * n_enemies):
+            chest_floor = min(chest_floor, 1000)
+
+        # 5. Choose target role by largest composition deficit (or defender role in emergency)
+        if is_emergency:
+            live_prices = reckoned.get("unit_prices") or self._live_unit_prices()
+            sw_price = live_prices.get(army.ARAB_SWORDSMAN)
+            target_role = (
+                "heavy_melee"
+                if (
+                    sw_price is not None
+                    and (sw_price <= 0 or (gold - army.GOLD_RESERVE) >= sw_price)
+                )
+                else "ranged_dps"
+            )
+        else:
+            role_unit_counts = {
+                "stealth_strike": have.get(army.ASSASSIN, 0) + self.coming.get(army.ASSASSIN, 0),
+                "fire_raider": have.get(army.SLAVE, 0) + self.coming.get(army.SLAVE, 0),
+                "mobile_skirmish": have.get(siege.facts.HORSE_ARCHER, 0)
+                + self.coming.get(siege.facts.HORSE_ARCHER, 0),
+                "ranged_dps": have.get(army.ARAB_ARCHER, 0)
+                + have.get(siege.facts.CROSSBOWMAN, 0)
+                + have.get(siege.facts.ARCHER, 0)
+                + self.coming.get(army.ARAB_ARCHER, 0),
+                "heavy_melee": have.get(army.ARAB_SWORDSMAN, 0)
+                + have.get(siege.facts.SWORDSMAN, 0)
+                + have.get(siege.facts.KNIGHT, 0)
+                + have.get(siege.facts.MACEMAN, 0)
+                + have.get(siege.facts.PIKEMAN, 0)
+                + self.coming.get(army.ARAB_SWORDSMAN, 0),
+                "siege_breach": have.get(army.ARAB_SWORDSMAN, 0)
+                + have.get(siege.facts.SWORDSMAN, 0)
+                + self.coming.get(army.ARAB_SWORDSMAN, 0),
+            }
+            # Early army (< 16 combat units): honor Mind's dynamic counter-pick `primary_role` directly
+            # so every personality establishes its signature opener; once >= 16 units, balance full role_shares.
+            if (
+                not is_strike_replacement
+                and standing_combat < 16
+                and primary_role
+                and (is_stealth_pack or primary_role != "stealth_strike")
+            ):
+                target_role = primary_role
+            else:
+                denom = max(1, sum(role_unit_counts.values()))
+                # Non-stealth packs exclude stealth_strike from deficit recruitment
+                eligible_roles = [
+                    r
+                    for r, w in role_shares.items()
+                    if w > 0.0 and (is_stealth_pack or r != "stealth_strike")
+                ] or [primary_role or "ranged_dps"]
+                target_role = max(
+                    eligible_roles,
+                    key=lambda r: (
+                        role_shares.get(r, 0.0) - (role_unit_counts.get(r, 0) / denom),
+                        1.0 if r == primary_role else 0.0,
+                        role_shares.get(r, 0.0),
+                    ),
+                )
+
+        live_prices = reckoned.get("unit_prices") or self._live_unit_prices()
+        pref_kind = self._resolve_role_merc_unit(target_role, live_prices, live_fight)
+        if pref_kind is None:
+            return _refuse(target_role, "no_trainable_unit")
+        unit_price = live_prices.get(pref_kind)
+        if unit_price is None:
+            return _refuse(target_role, "missing_price")
+        avail_gold = max(0, gold - chest_floor)
+        affordable_cnt = peasant_pool if unit_price <= 0 else avail_gold // unit_price
+        count = min(peasant_pool, affordable_cnt, army.WAVE, headroom)
+        if count < 1:
+            return _refuse(target_role, "defence_chest_reserve")
+
+        target_enemy = next(iter(picture.get("enemies") or ()), 0)
+        need = {
+            "purpose": "recruiting",
+            "unit_type": pref_kind,
+            "missing": count,
+            "size": have.get(pref_kind, 0) + count,
+            "against": target_enemy,
+        }
+        leaves = max(0, fire - peasant_pool)
+        return (pref_kind, count, leaves, need) if quick else (pref_kind, count, need)
 
     def raises(self, tick, number, kind, what_for, because):
         """Her line for Daniel about men she raises."""
@@ -6587,15 +6790,29 @@ class Player:
                     moving_pairs
                 ):
                     all_ok = True
-                    for (unit_ids, dest), ok in zip(moving_pairs, walk_answers, strict=True):
+                    for (unit_ids, dest), res in zip(moving_pairs, walk_answers, strict=True):
+                        if hasattr(res, "answer"):
+                            ok = res.answer == "queued"
+                            raw_dest = getattr(res, "spot", None)
+                            if raw_dest is None:
+                                raw_dest = getattr(res, "to", None)
+                            if raw_dest is None:
+                                raw_dest = getattr(res, "tile", None)
+                            actual_dest = tuple(raw_dest) if raw_dest is not None else dest
+                        else:
+                            ok = bool(res)
+                            actual_dest = dest
                         if ok:
                             for nr in unit_ids:
-                                self._garrison_targets[nr] = (dest, tick)
+                                self._garrison_targets[nr] = (actual_dest, tick)
                         else:
                             all_ok = False
                     self._last_garrison_walk_ok = all_ok
                 else:
-                    ok_all = bool(walk_answers) if walk_answers is not None else True
+                    if hasattr(walk_answers, "answer"):
+                        ok_all = walk_answers.answer == "queued"
+                    else:
+                        ok_all = bool(walk_answers) if walk_answers is not None else True
                     self._last_garrison_walk_ok = ok_all
                     if ok_all:
                         for unit_ids, dest in moving_pairs:

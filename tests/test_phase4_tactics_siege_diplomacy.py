@@ -3776,17 +3776,17 @@ def test_wave2_bastion_real_journal_notstamped_fairness_and_runtime_fixes(tmp_pa
         assert seats_tbl.places(fake_view) == [2]
     assert calls["n"] == 1
 
-    # --- 5. P1-#2: Refused garrison walk does NOT cache last_garrison_sig ---
-    class _RefuseWalkHands:
+    # --- 5. Astra P1: Structured hands.Told garrison receipts (`no_way`/`refused`/redirected `queued`) ---
+    class _ToldWalkHands:
+        def __init__(self, reply):
+            self.reply = reply
+
         def stance(self, units, st):
             return True
 
         def order(self, orders):
-            return [False for _ in orders]
+            return [self.reply for _ in orders]
 
-    p_gar = run.Player(lambda _c: [], table, lambda _f: "", lambda _m: None, slot=2)
-    p_gar.slot = 2
-    p_gar.hands = _RefuseWalkHands()
     g_pic = {
         "home": (180, 180),
         "keeps": {1: (260, 180), 2: (180, 180)},
@@ -3794,25 +3794,34 @@ def test_wave2_bastion_real_journal_notstamped_fairness_and_runtime_fixes(tmp_pa
         "army": {"ranged": [101], "melee": [201, 202]},
         "positions": {101: (180, 180), 201: (180, 180), 202: (180, 180)},
     }
-    p_gar.garrison_fortifications(
-        500,
-        g_pic,
-        gatehouses=[
-            {
-                "id": 10,
-                "tile": (190, 180),
-                "type": facts.GATEHOUSE_SMALL_TYPE,
-                "garrison_tile": (192, 182),
-            }
-        ],
-        towers=[],
-        assassin_threat=False,
-        dispatch=True,
-    )
-    assert p_gar._last_garrison_walk_ok is False
-    assert p_gar._garrison_targets == {}
+    g_gates = [
+        {
+            "id": 10,
+            "tile": (190, 180),
+            "type": facts.GATEHOUSE_SMALL_TYPE,
+            "garrison_tile": (192, 182),
+        }
+    ]
+    for bad_answer in ("no_way", "refused"):
+        p_gar = run.Player(lambda _c: [], table, lambda _f: "", lambda _m: None, slot=2)
+        p_gar.slot = 2
+        p_gar.hands = _ToldWalkHands(hands_mod.Told(bad_answer, (192, 182)))
+        p_gar.garrison_fortifications(
+            500, g_pic, gatehouses=g_gates, towers=[], assassin_threat=False, dispatch=True
+        )
+        assert p_gar._last_garrison_walk_ok is False
+        assert p_gar._garrison_targets == {}
 
-    # --- 6. P1-#5/#6 + Ascension 0k food protection ---
+    p_gar_redir = run.Player(lambda _c: [], table, lambda _f: "", lambda _m: None, slot=2)
+    p_gar_redir.slot = 2
+    p_gar_redir.hands = _ToldWalkHands(hands_mod.Told("queued", (193, 183)))
+    p_gar_redir.garrison_fortifications(
+        500, g_pic, gatehouses=g_gates, towers=[], assassin_threat=False, dispatch=True
+    )
+    assert p_gar_redir._last_garrison_walk_ok is True
+    assert p_gar_redir._garrison_targets[201] == ((193, 183), 500)
+
+    # --- 6. P1-#5/#6 + Ascension 0k food protection (`BT_HUNTERSHUT` & full starter food) ---
     from dataclasses import replace
 
     asc_rules = replace(
@@ -3826,19 +3835,58 @@ def test_wave2_bastion_real_journal_notstamped_fairness_and_runtime_fixes(tmp_pa
     assert facts.CROSSBOWMAN in prices_asc and prices_asc[facts.CROSSBOWMAN] == 30
     assert p_asc._combat_unit_count({facts.PEASANT: 80, facts.LORD: 1, facts.CROSSBOWMAN: 5}) == 5
 
-    # --- 7. Real AIPackV2 (`SiegeFortress`) in raise_men() & lead(): zero AttributeError + role override ---
+    # Starter food (48 bread > 40) MUST NOT be sold when 0 food producers stand (Opus P0-5)
+    sold_wares = []
+
+    class _SellSpyHands:
+        def sell(self, ware):
+            sold_wares.append(ware)
+            return True
+
+    p_food = run.Player(lambda _c: [], table, lambda _f: "", lambda _m: None, slot=2)
+    p_food.slot = 2
+    p_food.hands = _SellSpyHands()
+    p_food.cost = {code: 5 for code in p_food.types}
+    p_food.wood_most = 20
+    p_food.price = {
+        code: {"gold": 0, "wood": 5, "stone": 0, "iron": 0, "pitch": 0} for code in p_food.types
+    }
+    pic_food = {
+        "tick": 200,
+        "gold": 0,
+        "wood": 20,
+        "stone": 0,
+        "food": 48,
+        "population": 10,
+        "rations": 2,
+        "goods": {works_mod.WOOD: 20, works_mod.BREAD: 48},
+        "buildings": {facts.MARKET_TYPE: 1},
+        "enemies": [1],
+        "hostile": {},
+        "threats": {},
+        "army": {"melee": [], "ranged": [], "raiders": [], "assassins": []},
+    }
+    p_food.trade({"tick": 200}, pic_food)
+    assert works_mod.BREAD not in sold_wares
+
+    # --- 7. Real AIPackV2 (`ai/personalities/siege_fortress/ai.json`) ForcePlan Gate A & Gate B ---
     from ai.mind.decision import MindEngine
 
-    sf_pack_path = ROOT / "packs" / "siege_fortress" / "ai.json"
-    if sf_pack_path.is_file():
+    sf_pack_path = ROOT / "ai" / "personalities" / "siege_fortress" / "ai.json"
+    assert sf_pack_path.is_file(), f"Missing real personality pack: {sf_pack_path}"
+
+    real_table = run.building_table()
+
+    def _make_sf_case(*, fire_peasants: int, open_jobs: int, gold: int, enemy_field=None):
         p_sf = run.Player(
-            lambda _c: [], table, lambda _f: "", lambda _m: None, slot=2, profile=str(sf_pack_path)
+            lambda _c: [],
+            real_table,
+            lambda _f: "",
+            lambda _m: None,
+            slot=2,
+            profile=str(sf_pack_path),
         )
         assert p_sf.mind_pack is not None and isinstance(p_sf.mind_engine, MindEngine)
-        # Validate direct attribute access on real MilitarySpec.role_affinity (never nonexistent preferred_roles!)
-        rmap = p_sf.mind_pack.military.role_affinity.as_mapping()
-        assert max(rmap.items(), key=lambda kv: kv[1])[0] != "stealth_strike"
-        # Exercise raise_men() with a strike need + real AIPackV2 + MindDecision
         p_sf.slot = 2
         sent_recruits = []
 
@@ -3856,13 +3904,13 @@ def test_wave2_bastion_real_journal_notstamped_fairness_and_runtime_fixes(tmp_pa
         p_sf.council.strikes.wants_slaves = lambda _pic: False
         p_sf.council.strikes.claims = lambda: {}
         p_sf.council.wants_shooters = lambda _pic: 0
-        p_sf.council.raids.waits = lambda _pic: []
+        p_sf.council.raids.waits = lambda _pic: 0
         p_sf.council.raids.offer = lambda _pic: None
         p_sf.mind_decision = SimpleNamespace(
             military_intent=SimpleNamespace(
                 action="launch_strike",
                 params={
-                    "primary_role": "ranged_dps",
+                    "primary_role": "siege_breach",
                     "defence_chest_met": True,
                     "commit_attack": True,
                 },
@@ -3870,6 +3918,7 @@ def test_wave2_bastion_real_journal_notstamped_fairness_and_runtime_fixes(tmp_pa
             castle_intent=SimpleNamespace(action="build_and_man_tower", params={}),
             team_intent=SimpleNamespace(action="coordinate_passive", params={}),
         )
+        hut_type = p_sf.types[run.growth.HUT]
         pic_sf = {
             "tick": 2000,
             "blind": False,
@@ -3877,21 +3926,26 @@ def test_wave2_bastion_real_journal_notstamped_fairness_and_runtime_fixes(tmp_pa
             "keeps": {1: (260, 180), 2: (180, 180)},
             "enemies": [1],
             "allies": [],
-            "gold": 4000,
+            "gold": gold,
             "stone": 40,
             "wood": 80,
             "food": 60,
             "population": 24,
             "housing": 32,
-            "idle_peasants": 8,
-            "waiting_peasants": 0,
+            "idle_peasants": fire_peasants,
+            "waiting_peasants": fire_peasants,
             "busy_peasants": 0,
-            "units": {facts.PEASANT: 8, facts.LORD: 1},
-            "buildings": {facts.POST_TYPE: 1},
-            "goods": {15: 4000},
-            "army": {"melee": [], "ranged": [], "raiders": [], "assassins": []},
-            "positions": {},
-            "kinds": {},
+            "units": {facts.PEASANT: fire_peasants, facts.LORD: 1, facts.ARAB_ARCHER: 6},
+            "buildings": {facts.POST_TYPE: 1, hut_type: open_jobs},
+            "goods": {15: gold},
+            "army": {
+                "melee": [],
+                "ranged": [11, 12, 13, 14, 15, 16],
+                "raiders": [],
+                "assassins": [],
+            },
+            "positions": {i: (180, 180) for i in range(11, 17)},
+            "kinds": {i: facts.ARAB_ARCHER for i in range(11, 17)},
             "hostile": {},
             "hostile_kinds": {},
             "threats": {},
@@ -3899,7 +3953,7 @@ def test_wave2_bastion_real_journal_notstamped_fairness_and_runtime_fixes(tmp_pa
             "claimed": {},
             "houses": {},
             "health": {},
-            "field_most": {},
+            "field_most": {1: dict(enemy_field)} if enemy_field else {},
             "his_assassins": {},
             "lord_guard": None,
             "moat": None,
@@ -3914,7 +3968,7 @@ def test_wave2_bastion_real_journal_notstamped_fairness_and_runtime_fixes(tmp_pa
             "opening": False,
             "strike": None,
             "strikers_waiting": 0,
-            "strike_peasants": 8,
+            "strike_peasants": fire_peasants,
             "raid": None,
             "lord_tiles": {},
             "lords_health": {},
@@ -3940,9 +3994,245 @@ def test_wave2_bastion_real_journal_notstamped_fairness_and_runtime_fixes(tmp_pa
                     "goods": [0] * 24,
                 }
             ],
-            "buildings": {"2:8": 1},
-            "units": {"2:1": 8},
+            "buildings": {"2:8": 1, f"2:{hut_type}": open_jobs},
+            "units": {"2:1": fire_peasants},
         }
         p_sf.pictured = pic_sf
         p_sf.raise_men(view_sf, pic_sf)
-        assert sent_recruits and sent_recruits[0][0] == facts.ARAB_ARCHER
+        return p_sf, sent_recruits
+
+    # Normal case: 6 peasants, 0 open jobs, 9600g -> doctrinal unit (ZERO assassins)
+    _, rec_normal = _make_sf_case(fire_peasants=6, open_jobs=0, gold=9600)
+    assert rec_normal and all(k != facts.ASSASSIN for k, _ in rec_normal)
+
+    # Gate A (Opus P0-1): 2 peasants at fire, 16 open jobs (free=0!), 7729g -> doctrinal unit, ZERO assassins!
+    _, rec_gate_a = _make_sf_case(fire_peasants=2, open_jobs=16, gold=7729)
+    assert rec_gate_a and all(k != facts.ASSASSIN for k, _ in rec_gate_a)
+
+    # Gate B (Opus P0-1): 7 peasants, 1358g, high chest reserve -> FAILS CLOSED (0 recruited, ZERO assassins!)
+    p_gate_b, rec_gate_b = _make_sf_case(
+        fire_peasants=7,
+        open_jobs=0,
+        gold=1358,
+        enemy_field={facts.ARAB_SWORDSMAN: 30},
+    )
+    assert rec_gate_b == []
+    assert getattr(p_gate_b, "last_mind_force_refusal", {}).get("reason") == "defence_chest_reserve"
+
+    # --- 8. Astra P0-1: NotStamped in probe_balance & recruit_euro halts with zero subsequent recruits ---
+    class _UnstampedPeekHands:
+        def send(self, _cmds):
+            raise hands_mod.NotStamped("unstamped peek")
+
+    p_probe = run.Player(
+        lambda _c: [], table, lambda _f: "", lambda _m: None, slot=2, probe_rules=True
+    )
+    p_probe.slot = 2
+    p_probe.hands = _UnstampedPeekHands()
+    p_probe.probe_balance({"tick": 1})
+    assert p_probe.stopped is True
+
+    # recruit_euro NotStamped inside raise_men MUST halt and emit ZERO fallback Arabian Archers or quick levies
+    class _EuroUnstampedHands:
+        tick = 2000
+
+        def __init__(self):
+            self.calls = []
+
+        def recruit(self, kind, number):
+            self.calls.append((kind, number))
+            raise hands_mod.NotStamped("unstamped euro")
+
+    class _QuickSpy:
+        works = True
+        epoch = 1
+
+        def __init__(self):
+            self.enlisted = []
+
+        def recruits(self, _slot):
+            return [], 0
+
+        def send_out(self, _slot, _goals):
+            return None
+
+        def stay(self, _slot, _stays):
+            return None
+
+        def weave(self, _slot, _weaves):
+            return None
+
+        def enlist(self, slot, levy, epoch=None, tick=None):
+            self.enlisted.append((slot, levy, epoch))
+            return True
+
+    p_euro_halt = run.Player(lambda _c: [], real_table, lambda _f: "", lambda _m: None, slot=2)
+    p_euro_halt.slot = 2
+    p_euro_halt.hands = _EuroUnstampedHands()
+    q_spy = _QuickSpy()
+    p_euro_halt.press = q_spy
+    p_euro_halt._press_epoch = 1
+    pic_euro = {
+        "tick": 2000,
+        "blind": False,
+        "home": (180, 180),
+        "keeps": {1: (260, 180), 2: (180, 180)},
+        "enemies": [1],
+        "allies": [],
+        "gold": 2000,
+        "stone": 0,
+        "wood": 0,
+        "food": 50,
+        "population": 16,
+        "housing": 24,
+        "idle_peasants": 6,
+        "waiting_peasants": 6,
+        "busy_peasants": 0,
+        "units": {facts.PEASANT: 6, facts.LORD: 1},
+        "buildings": {facts.POST_TYPE: 1, facts.BARRACKS_TYPE: 1, facts.ARMOURY_TYPE: 1},
+        "goods": {15: 2000, works_mod.CROSSBOWS: 5, works_mod.LEATHER: 5},
+        "army": {"melee": [], "ranged": [], "raiders": [], "assassins": []},
+        "positions": {},
+        "kinds": {},
+        "hostile": {},
+        "hostile_kinds": {},
+        "threats": {},
+        "guards": {},
+        "claimed": {},
+        "houses": {},
+        "health": {},
+        "field_most": {},
+        "his_assassins": {},
+        "lord_guard": None,
+        "moat": None,
+        "means": {"income": 100.0},
+        "fills": False,
+        "spades": 0,
+        "ditch": 0,
+        "moat_men": 0,
+        "raiders_waiting": 0,
+        "diggers": 0,
+        "escort": 0,
+        "opening": False,
+        "strike": None,
+        "strikers_waiting": 0,
+        "strike_peasants": 6,
+        "raid": None,
+        "lord_tiles": {},
+        "lords_health": {},
+        "lords_full": {},
+        "rulers": {},
+        "out": {},
+        "stake": {},
+        "approaching": {},
+        "approaching_kinds": {},
+        "defence_kinds": {},
+        "field_kinds": {},
+        "struck": {},
+    }
+    view_euro = {
+        "view": facts.MATCH_VIEW,
+        "tick": 2000,
+        "players": [{"slot": 2, "team": 1, "population": 16, "housing": 24, "goods": [0] * 24}],
+        "buildings": {"2:8": 1, "2:9": 1, "2:11": 1},
+        "units": {"2:1": 6},
+    }
+    p_euro_halt.pictured = pic_euro
+    p_euro_halt.raise_men(view_euro, pic_euro)
+    assert p_euro_halt.stopped is True
+    assert len(p_euro_halt.hands.calls) == 1  # ZERO subsequent Arab Archer recruit!
+    assert all(levy is None for _, levy, _ in q_spy.enlisted)  # ZERO reinstated quick levy!
+
+    # --- 9. Astra P1: Euro + quick `mustered` accumulates (2 + 5 == 7) & clears stale levy on exhaustion ---
+    class _EuroOkHands:
+        tick = 2000
+
+        def recruit(self, kind, number):
+            return min(2, number)
+
+    p_acc = run.Player(lambda _c: [], real_table, lambda _f: "", lambda _m: None, slot=2)
+    p_acc.slot = 2
+    p_acc.hands = _EuroOkHands()
+    q_acc = _QuickSpy()
+    p_acc.press = q_acc
+    p_acc._press_epoch = 1
+    p_acc.council.strikes.offer = lambda _pic: (1, 12, "lord")
+    p_acc.council.strikes.waits = lambda _pic: []
+    p_acc.council.strikes.first = lambda _pic: True
+    p_acc.council.strikes.wants_slaves = lambda _pic: False
+    p_acc.council.strikes.claims = lambda: {}
+    p_acc.council.wants_shooters = lambda _pic: 0
+    p_acc.council.raids.waits = lambda _pic: 0
+    p_acc.council.raids.offer = lambda _pic: None
+    p_acc.pictured = dict(pic_euro, goods={15: 2000, works_mod.CROSSBOWS: 2, works_mod.LEATHER: 2})
+    p_acc.raise_men(
+        dict(view_euro, units={"2:1": 7}),
+        dict(
+            pic_euro,
+            idle_peasants=7,
+            waiting_peasants=7,
+            strike_peasants=7,
+            units={facts.PEASANT: 7, facts.LORD: 1},
+            goods={15: 2000, works_mod.CROSSBOWS: 2, works_mod.LEATHER: 2},
+        ),
+    )
+    assert p_acc.mustered == 7  # 2 Euro + 5 quick!
+
+    # Exhausting both free peasants via Euro clears any stale levy on quick hand
+    p_exh = run.Player(lambda _c: [], real_table, lambda _f: "", lambda _m: None, slot=2)
+    p_exh.slot = 2
+    p_exh.hands = _EuroOkHands()
+    q_exh = _QuickSpy()
+    p_exh.press = q_exh
+    p_exh._press_epoch = 1
+    p_exh.pictured = dict(pic_euro, idle_peasants=2, waiting_peasants=2, strike_peasants=2)
+    p_exh.raise_men(
+        dict(view_euro, units={"2:1": 2}),
+        dict(
+            pic_euro,
+            idle_peasants=2,
+            waiting_peasants=2,
+            strike_peasants=2,
+            units={facts.PEASANT: 2, facts.LORD: 1},
+        ),
+    )
+    assert q_exh.enlisted and q_exh.enlisted[-1][1] is None
+
+    # --- 10. Astra P0-5: Frozen leave + same-seed tick-1 restart rotates UID & does NOT inherit halt ---
+    jdir_r = tmp_path / "frozen_restart_journals"
+    jr = record.Journal(str(jdir_r), game_meta, now_fn, id_fn, lambda _m: None, "abcdef1", seat=2)
+    pr = run.Player(
+        lambda _c: [], table, lambda _f: "", lambda _m: None, slot=2, journal=jr, frozen=True
+    )
+    v_run = dict(fake_view, tick=500)
+    try:
+        pr.step(v_run)
+    except hands_mod.NoAnswer:
+        pass
+    assert pr.last is not None and pr.last["tick"] == 500 and pr.last["seed"] == fake_view["seed"]
+    uid_first = pr._active_match_uid
+    pr.halt(500, "test halt")
+    assert pr.stopped is True
+    # Leave match to lobby/menu, then start a fresh match with SAME (seed, map) at tick 1
+    pr.step(dict(fake_view, view=3, tick=505))
+    assert pr.outside is True
+    try:
+        pr.step(dict(fake_view, tick=1))
+    except hands_mod.NoAnswer:
+        pass
+    uid_second = pr._active_match_uid
+    jr.close()
+    assert uid_first and uid_second and uid_first != uid_second
+    assert pr.stopped is False  # MUST NOT inherit halt from previous match!
+    assert len(list(jdir_r.rglob("*.jsonl*"))) == 2
+
+    # --- 11. Astra Raid IndexError (`ai/brain/raid.py:440`) regression ---
+    raid_mod = _loader.load_file("samurai_raid", str(ROOT / "ai" / "brain" / "raid.py"))
+    ways_mod = _loader.load_file("samurai_ways", str(ROOT / "ai" / "brain" / "ways.py"))
+    fear_obj = object.__new__(raid_mod.Fear)
+    fear_obj.falls = [0] * (400 * 400)
+    fear_obj.falls[ways_mod.cell((101, 100))] = 100
+    fear_obj.plain = SimpleNamespace(lost=lambda tiles, _pace: [0.0, 1.0][: len(tiles)])
+    fear_obj._way = lambda _a, _b: SimpleNamespace(tiles=[(100, 100), (101, 100)])
+    fear_obj.stations = lambda tiles, _stage: [] if len(tiles) <= 1 else [tiles[-1]]
+    assert fear_obj.meet(([(100, 100), (101, 100)], [0, 12]), starts=[(100, 100), (100, 101)]) == 0

@@ -1094,29 +1094,69 @@ def _outcome_matches_spec(outcome: MatchOutcome, spec: Any) -> bool:
         return False
     meta = outcome.metadata
     spec_seed = getattr(spec, "seed", None)
-    if spec_seed is not None and "seed" in meta and meta["seed"] is not None:
+    if spec_seed is not None:
+        if isinstance(spec_seed, bool) or not isinstance(spec_seed, int):
+            return False
+        if "seed" not in meta:
+            return False
         raw_seed = meta["seed"]
         if (
             isinstance(raw_seed, bool)
             or not isinstance(raw_seed, int)
-            or isinstance(spec_seed, bool)
             or raw_seed != int(spec_seed)
         ):
             return False
     if "ausgleich" in meta and meta["ausgleich"] is not None:
         exp_aus = getattr(spec, "ausgleich", 3)
-        if isinstance(meta["ausgleich"], bool) or int(meta["ausgleich"]) != int(exp_aus):
+        raw_aus = meta["ausgleich"]
+        if isinstance(raw_aus, bool) or not isinstance(raw_aus, int) or raw_aus != int(exp_aus):
             return False
     if "freeze_learning" in meta and meta["freeze_learning"] is not None:
         exp_frz = bool(getattr(spec, "freeze_learning", True))
         if meta["freeze_learning"] is not exp_frz:
             return False
+    if "match_uid" in meta and meta["match_uid"] is not None:
+        if not isinstance(meta["match_uid"], str) or meta["match_uid"] != str(spec.match_id):
+            return False
+    exp_sig = _spec_seat_signature(spec)
     if "seat_signature" in meta and meta["seat_signature"] is not None:
-        exp_sig = _spec_seat_signature(spec)
         if exp_sig is not None:
-            got_sig = tuple(tuple(row) for row in meta["seat_signature"])
+            try:
+                got_sig = tuple(tuple(row) for row in meta["seat_signature"])
+            except TypeError:
+                return False
             if got_sig != exp_sig:
                 return False
+    if "roster_signature" in meta and meta["roster_signature"] is not None:
+        if exp_sig is not None:
+            exp_roster = tuple(row[3] for row in exp_sig)
+            try:
+                got_roster = tuple(meta["roster_signature"])
+            except TypeError:
+                return False
+            if got_roster != exp_roster:
+                return False
+    if "corner_signature" in meta and meta["corner_signature"] is not None:
+        if exp_sig is not None:
+            exp_corners = tuple((row[0], row[1]) for row in exp_sig)
+            try:
+                got_corners = tuple(tuple(pair) for pair in meta["corner_signature"])
+            except TypeError:
+                return False
+            if got_corners != exp_corners:
+                return False
+    if "observed_teams" in meta and meta["observed_teams"] is not None:
+        if exp_sig is not None:
+            raw_obs_teams = meta["observed_teams"]
+            if not isinstance(raw_obs_teams, Mapping):
+                return False
+            exp_teams_map = {row[0]: row[2] for row in exp_sig}
+            if len(raw_obs_teams) != len(exp_teams_map):
+                return False
+            for slot, want_team in exp_teams_map.items():
+                got_t = raw_obs_teams.get(slot)
+                if isinstance(got_t, bool) or not isinstance(got_t, int) or got_t != want_team:
+                    return False
     return True
 
 
@@ -1320,6 +1360,27 @@ def filter_complete_parent_blocks_detailed(
             continue
         o = group[0]
         by_parent[o.effective_parent_block_id].append(o)
+
+    # Reject identical replayed Tick-1 + terminal artifacts (`artifact_digest` or `attempt_uid`)
+    # reused across distinct `match_id`s in the same panel (e.g. replayed reversed 1v1 legs).
+    by_artifact_digest: dict[str, list[MatchOutcome]] = defaultdict(list)
+    by_attempt_uid: dict[str, list[MatchOutcome]] = defaultdict(list)
+    for items in by_parent.values():
+        for o in items:
+            raw_dig = o.metadata.get("artifact_digest")
+            if isinstance(raw_dig, str) and raw_dig.strip():
+                by_artifact_digest[raw_dig.strip()].append(o)
+            raw_att = o.metadata.get("attempt_uid")
+            if isinstance(raw_att, str) and raw_att.strip():
+                by_attempt_uid[raw_att.strip()].append(o)
+    for dup_group in by_artifact_digest.values():
+        if len({o.match_id for o in dup_group}) > 1:
+            for dup_o in dup_group:
+                tainted_pids.add(dup_o.effective_parent_block_id)
+    for dup_group in by_attempt_uid.values():
+        if len({o.match_id for o in dup_group}) > 1:
+            for dup_o in dup_group:
+                tainted_pids.add(dup_o.effective_parent_block_id)
 
     complete: dict[str, list[MatchOutcome]] = {}
     crash_excluded = 0

@@ -1344,6 +1344,55 @@ class Raised(typing.NamedTuple):
     missing: int
 
 
+class _DispatchGuard:
+    """Atomic enter/exit transport guard bound to a single `Press` epoch.
+
+    - `wire.Line` invokes `enter()` inside `Line.free` immediately before dispatch and ALWAYS
+      invokes `exit()` in a `finally:` block right after `_sent()` completes (both solo `ride()`
+      and `ask()` piggyback drain), preserving strict lock ordering `Line.free -> Press._state`
+      with NO locks held during transport `send()`.
+    - Also callable (`__call__`) as a pure read-only check for legacy custom `send(..., guard=...)`
+      wrappers that invoke `guard()` directly without the enter/exit protocol.
+    """
+
+    def __init__(self, press, epoch):
+        self._press = press
+        self._epoch = epoch
+        self._entered_tid = None
+
+    def __call__(self):
+        with self._press._state:
+            return self._press.epoch == self._epoch and not self._press.unstamped
+
+    def enter(self):
+        tid = threading.get_ident()
+        with self._press._state:
+            if self._press.epoch != self._epoch or self._press.unstamped:
+                return False
+            self._press._in_flight += 1
+            key = (self._epoch, tid)
+            self._press._in_flight_by_epoch_tid[key] = (
+                self._press._in_flight_by_epoch_tid.get(key, 0) + 1
+            )
+            self._entered_tid = tid
+            return True
+
+    def exit(self):
+        tid = self._entered_tid
+        if tid is None:
+            return
+        self._entered_tid = None
+        with self._press._state:
+            self._press._in_flight = max(0, self._press._in_flight - 1)
+            key = (self._epoch, tid)
+            left = self._press._in_flight_by_epoch_tid.get(key, 0) - 1
+            if left > 0:
+                self._press._in_flight_by_epoch_tid[key] = left
+            else:
+                self._press._in_flight_by_epoch_tid.pop(key, None)
+            self._press._drained.notify_all()
+
+
 class Press:
     """Her quick hand: it keeps her men going while her brain thinks, and raises whoever comes to her fire meanwhile (raise_men).
 
@@ -1394,9 +1443,25 @@ class Press:
             threading.Lock(),
         )  # the tick of the last count; for raised and total
         self.epoch = 0  # monotonic match/load epoch; incremented on reset_epoch() or tick rewind
+        self._drained = threading.Condition(self._state)
+        self._in_flight = 0
+        self._in_flight_by_epoch_tid = {}  # (epoch, tid) -> active in-flight transport dispatches
         self._view_sig = None  # (seed, map) last observed by work()
         self._view_tick = None  # last match tick observed by work() or published by brain
         self._view_kept = None  # cumulative seats_kept counter last observed by work()
+
+    def _in_flight_other_threads(self, before_epoch=None):
+        """Active in-flight dispatches owned by other threads (optionally restricted to epochs
+        strictly before `before_epoch`). Caller must hold `self._state`."""
+        me = threading.get_ident()
+        total = 0
+        for (ep, tid), cnt in self._in_flight_by_epoch_tid.items():
+            if tid == me:
+                continue
+            if before_epoch is not None and ep >= before_epoch:
+                continue
+            total += cnt
+        return total
 
     @staticmethod
     def _can_guard(send):
@@ -1411,19 +1476,31 @@ class Press:
         )
 
     def _send_guarded(self, commands, epoch):
-        """Send `commands` only while `self.epoch == epoch`. When `self.send` accepts `guard=`
-        (such as `wire.Line.ride`), the epoch check runs inside the transport lock right before
-        actual dispatch. Returns `None` if cancelled by an epoch change."""
+        """Send `commands` only while `self.epoch == epoch` and not `self.unstamped`.
 
-        def _epoch_ok():
-            with self._state:
-                return self.epoch == epoch
-
+        When `self.send` accepts `guard=` (such as `wire.Line.ride`), passes an enter/exit
+        `_DispatchGuard` so epoch validation and in-flight registration happen atomically inside
+        the transport lock right before dispatch and `exit()` runs in `finally:` right after
+        `_sent()` completes. Immediately records `self.unstamped` and raises `NotStamped` if ANY
+        transport response (including PEEK) contains `UNSTAMPED`. Returns `None` if cancelled."""
+        guard = _DispatchGuard(self, epoch)
         if self._can_guard(self.send):
-            return self.send(commands, guard=_epoch_ok)
-        if not _epoch_ok():
+            lines = self.send(commands, guard=guard)
+        else:
+            if not guard.enter():
+                return None
+            try:
+                lines = self.send(commands)
+            finally:
+                guard.exit()
+        if lines is None:
             return None
-        return self.send(commands)
+        if any(UNSTAMPED in line for line in lines):
+            message = " ".join(lines)
+            with self._state:
+                self.unstamped = message
+            raise NotStamped(message)
+        return lines
 
     def _reset_epoch_locked(self):
         """Drop all pending match-scoped orders/state under `self._state` and bump `self.epoch`."""
@@ -1450,13 +1527,19 @@ class Press:
         self.somebody.clear()
 
     def reset_epoch(self):
-        """Atomically fence and discard all pending quick-hand work when a match or save changes."""
+        """Atomically fence and discard all pending quick-hand work when a match or save changes.
+        Waits until every in-flight prior-epoch transport dispatch on other threads completes before
+        returning, guaranteeing ZERO stale-epoch commands hit transport after `reset_epoch()`."""
         with self.sending:
             with self._state:
                 self._reset_epoch_locked()
                 self._view_sig = None
                 self._view_tick = None
                 self._view_kept = None
+                target_epoch = self.epoch
+        with self._state:
+            while self._in_flight_other_threads(before_epoch=target_epoch) > 0:
+                self._drained.wait()
 
     def _sync_view(self, view):
         """Detect match/save-load boundaries in `work()` before emitting any quick-hand command.
@@ -1472,11 +1555,16 @@ class Press:
                 or (self._view_kept is not None and kept != self._view_kept)
                 or (self._view_tick is not None and tick is not None and tick < self._view_tick)
             )
+            target_epoch = None
             if changed:
                 self._reset_epoch_locked()
+                target_epoch = self.epoch
             self._view_sig = sig
             self._view_tick = tick
             self._view_kept = kept
+            if target_epoch is not None:
+                while self._in_flight_other_threads(before_epoch=target_epoch) > 0:
+                    self._drained.wait()
         return not changed
 
     def send_out(self, place, goals, epoch=None, tick=None):

@@ -1116,3 +1116,155 @@ def test_eye_lua_resets_cost_max_on_seed_change_and_tick_rewind(tmp_path, monkey
     mem[TICK] = 2
     mod.tick()
     assert 249 <= read_cost()["max"] <= 250
+
+
+def test_eye_lua_refreshes_snapshot_and_resets_cost_on_seed_only_change(tmp_path, monkeypatch):
+    """Astra P2: A seed-only change at identical (tick, view, game_over) MUST immediately
+    refresh eye.json (and map cache) and reset per-match cost stats instead of early-returning."""
+    folder = tmp_path / "ucp" / "villagestudio"
+    folder.mkdir(parents=True, exist_ok=True)
+    monkeypatch.chdir(tmp_path)
+
+    mem: dict[int, int] = {VIEW: MATCH, TICK: 100, GAME_OVER: 0, SEED: 1111}
+    for i, b in enumerate(b"Map Alpha\0"):
+        mem[MAP_NAME + i] = b
+
+    lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+    core = lua.eval("{}")
+    core.readInteger = core.readSmallInteger = core.readByte = lambda a: mem.get(a, 0)
+    core.writeInteger = lambda a, v: mem.__setitem__(a, v)
+
+    clock_state = {"now": 1.0, "step": 0.080}
+    call_parity = {"odd": False}
+
+    def fake_clock():
+        if call_parity["odd"]:
+            clock_state["now"] += clock_state["step"]
+        call_parity["odd"] = not call_parity["odd"]
+        return clock_state["now"]
+
+    fake_os = lua.eval(
+        "function(clk) return { clock = clk, rename = os.rename, remove = os.remove } end"
+    )(fake_clock)
+    env = make_strict_env(lua, {"core": core, "os": fake_os})
+    mod = lua.eval("function(s, e) return assert(load(s, 'eye.lua', 't', e))() end")(
+        EYE_LUA.read_text(encoding="utf-8"), env
+    )
+
+    def read_snap():
+        return json.loads((folder / "eye.json").read_text(encoding="utf-8"))
+
+    # Match 1: spike 80,000 us on tick 100, then tick 101 persists cost.max ~ 80,000
+    mod.tick()
+    clock_state["step"] = 0.0002
+    mem[TICK] = 101
+    mod.tick()
+    snap1 = read_snap()
+    assert snap1["seed"] == 1111
+    assert snap1["map"] == "Map Alpha"
+    assert 79999 <= snap1["cost"]["max"] <= 80000
+    assert snap1["cost"]["n"] == 1
+
+    # Seed-only change at IDENTICAL (tick=101, view=MATCH, game_over=0)
+    for i, b in enumerate(b"Map Beta\0\0"):
+        mem[MAP_NAME + i] = b
+    mem[SEED] = 2222
+    clock_state["step"] = 0.0003
+    mod.tick()
+
+    snap2 = read_snap()
+    assert snap2["tick"] == 101
+    assert snap2["view"] == MATCH
+    assert snap2["game_over"] == 0
+    assert snap2["seed"] == 2222
+    assert snap2["map"] == "Map Beta"
+    assert snap2["cost"] == {"n": 0, "last": 0, "max": 0, "sum": 0}
+
+    # Next tick records only Match 2's 300 us write, not Match 1's 80,000 us spike
+    mem[TICK] = 102
+    clock_state["step"] = 0.0001
+    mod.tick()
+    snap3 = read_snap()
+    assert snap3["seed"] == 2222
+    assert 299 <= snap3["cost"]["max"] <= 300
+    assert snap3["cost"]["n"] == 1
+
+
+def test_logik_atomic_dump_write_handles_io_open_failure_without_nil_deref(tmp_path, monkeypatch):
+    """Astra Live Smoking Gun: failed io.open during lagebild MUST NOT dereference nil,
+    MUST log the OS error cleanly at WARNING, MUST NOT emit a false LAGEBILD success line,
+    and successful dumps MUST write atomically leaving zero leftover .tmp files."""
+    mem: dict[int, int] = {
+        TICK: 88,
+        SLOT_ICH: 1,
+        UNITS_STATE: 2,
+        BUILDING_COUNT: 2,
+        0x02350304: 1,
+    }
+    populate_row_table(mem)
+    u = UNITS + 1 * 1168
+    mem[u + 0x8C] = 2
+    mem[u + 0x8E] = 22
+    mem[u + 0x96] = 1
+    mem[u + 0xB6] = 200 * 8
+    mem[u + 0xB8] = 200 * 8
+
+    lua, mod, counts, folder = load_logik_strict(tmp_path, monkeypatch, mem)
+
+    # 1. Simulate Windows EACCES (nil, "Permission denied", 13) on lagebild.txt(.tmp)
+    lua.execute(
+        """
+        _orig_io_open = io.open
+        _fail_lagebild = true
+        io.open = function(path, mode)
+          if _fail_lagebild and type(path) == "string" and path:find("lagebild.txt", 1, true) then
+            return nil, "Permission denied", 13
+          end
+          return _orig_io_open(path, mode)
+        end
+        """
+    )
+    counts["logs"].clear()
+    mod.handleCommand(lua.eval("{ lagebild = true, fuer = 1, von = {200, 200} }"))
+
+    warn_msgs = [msg for lvl, msg in counts["logs"] if lvl == 2]
+    info_msgs = [msg for lvl, msg in counts["logs"] if lvl == 1]
+    assert any("Permission denied" in msg for msg in warn_msgs), (
+        f"expected OS error in WARNING logs, got: {counts['logs']}"
+    )
+    assert not any("attempt to index" in msg or "nil value" in msg for _, msg in counts["logs"]), (
+        f"nil dereference must never happen: {counts['logs']}"
+    )
+    assert not any("LAGEBILD" in msg for msg in info_msgs + warn_msgs), (
+        f"failed lagebild must not emit LAGEBILD answer keyword: {counts['logs']}"
+    )
+
+    # 2. Restore io.open -> atomic dump succeeds and leaves zero leftover .tmp files
+    lua.execute("_fail_lagebild = false; io.open = _orig_io_open")
+    counts["logs"].clear()
+    mod.handleCommand(lua.eval("{ lagebild = true, fuer = 1, von = {200, 200} }"))
+    assert any("LAGEBILD Tick 88:" in msg for lvl, msg in counts["logs"] if lvl == 1)
+    assert (folder / "abzug" / "lagebild.txt").is_file()
+    assert (folder / "abzug" / "gebaeude.txt").is_file()
+    assert (folder / "abzug" / "feuer.txt").is_file()
+    assert not list((folder / "abzug").glob("*.tmp"))
+
+    # 3. Simulated persistent os.rename failure cleans up .tmp and logs exact OS error
+    lua.execute(
+        """
+        _orig_os_rename = os.rename
+        os.rename = function(src, dst)
+          if type(dst) == "string" and dst:find("lagebild.txt", 1, true) then
+            return nil, "Sharing violation", 32
+          end
+          return _orig_os_rename(src, dst)
+        end
+        """
+    )
+    counts["logs"].clear()
+    mod.handleCommand(lua.eval("{ lagebild = true, fuer = 1, von = {200, 200} }"))
+    lua.execute("os.rename = _orig_os_rename")
+    warn_msgs2 = [msg for lvl, msg in counts["logs"] if lvl == 2]
+    assert any("Sharing violation" in msg for msg in warn_msgs2), counts["logs"]
+    assert not any("LAGEBILD" in msg for _, msg in counts["logs"]), counts["logs"]
+    assert not (folder / "abzug" / "lagebild.txt.tmp").exists()

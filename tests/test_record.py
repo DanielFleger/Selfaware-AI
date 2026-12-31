@@ -1411,3 +1411,233 @@ def test_header_validates_match_uid_and_frozen_runtime_types(tmp_path):
     assert record.read(r.path) == [
         {"kind": "header", "tick": 1, "match_uid": "uid-ok", "frozen_runtime": True}
     ]
+
+
+def test_frozen_runtime_mismatch_refuses_cross_reopen_even_with_identical_match_uid(tmp_path):
+    """Astra P0-5 regression: when `match_uid` is used and `frozen_runtime` is specified (on the
+    Journal or passed to `find`/`open`/`resume`), a `frozen_runtime=True` caller NEVER matches or
+    reopens a `frozen_runtime=False` or missing-flag journal (and vice versa) even with identical
+    `match_uid`."""
+    shared_uid = "same-uid-42"
+    t1 = WHEN
+    t2 = WHEN + datetime.timedelta(seconds=5)
+
+    # 1. Directory with ONLY a frozen_runtime=True journal
+    dir_true = tmp_path / "only_true"
+    j_true = record.Journal(
+        str(dir_true),
+        GAME,
+        lambda: t1,
+        lambda: "1111aaaa0000",
+        print,
+        seat=2,
+        match_uid=shared_uid,
+        frozen_runtime=True,
+    )
+    j_true.enter(VIEW, PLACES)
+    j_true.note("event", tick=10, name="place_taken", place=2)
+    j_true.close()
+    true_path = j_true.record.path
+    true_lines = record.read(true_path)
+
+    # frozen_runtime=False on Journal refuses find/open/resume
+    j_false_caller = record.Journal(
+        str(dir_true),
+        GAME,
+        lambda: t2,
+        lambda: "2222bbbb0000",
+        print,
+        seat=2,
+        match_uid=shared_uid,
+        frozen_runtime=False,
+    )
+    assert j_false_caller.find(SEED, "Close Encounters") is None
+    with pytest.raises(ValueError, match="frozen_runtime"):
+        j_false_caller.open(true_path, 2)
+    with pytest.raises(ValueError, match="frozen_runtime"):
+        j_false_caller.resume(true_path, true_lines, tick=20, parent=1)
+
+    # Call-level frozen_runtime=False kwarg also refuses find/open/resume
+    j_neutral = record.Journal(
+        str(dir_true), GAME, lambda: t2, lambda: "3333cccc0000", print, seat=2
+    )
+    assert (
+        j_neutral.find(SEED, "Close Encounters", match_uid=shared_uid, frozen_runtime=False) is None
+    )
+    with pytest.raises(ValueError, match="frozen_runtime"):
+        j_neutral.open(true_path, 2, match_uid=shared_uid, frozen_runtime=False)
+    with pytest.raises(ValueError, match="frozen_runtime"):
+        j_neutral.resume(
+            true_path, true_lines, tick=20, parent=1, match_uid=shared_uid, frozen_runtime=False
+        )
+
+    # Matching frozen_runtime=True caller finds and resumes cleanly
+    j_true_again = record.Journal(
+        str(dir_true),
+        GAME,
+        lambda: t2,
+        lambda: "4444dddd0000",
+        print,
+        seat=2,
+        match_uid=shared_uid,
+        frozen_runtime=True,
+    )
+    found_true = j_true_again.find(SEED, "Close Encounters")
+    assert found_true is not None and found_true[0] == true_path
+    j_true_again.resume(found_true[0], found_true[1], tick=25, parent=1)
+    j_true_again.close()
+
+    # 2. Directory with ONLY a frozen_runtime=False journal
+    dir_false = tmp_path / "only_false"
+    j_false = record.Journal(
+        str(dir_false),
+        GAME,
+        lambda: t1,
+        lambda: "5555eeee0000",
+        print,
+        seat=2,
+        match_uid=shared_uid,
+        frozen_runtime=False,
+    )
+    j_false.enter(VIEW, PLACES)
+    j_false.note("event", tick=12, name="place_taken", place=2)
+    j_false.close()
+    false_path = j_false.record.path
+    false_lines = record.read(false_path)
+
+    # frozen_runtime=True on Journal refuses find/open/resume
+    j_true_caller = record.Journal(
+        str(dir_false),
+        GAME,
+        lambda: t2,
+        lambda: "6666ffff0000",
+        print,
+        seat=2,
+        match_uid=shared_uid,
+        frozen_runtime=True,
+    )
+    assert j_true_caller.find(SEED, "Close Encounters") is None
+    with pytest.raises(ValueError, match="frozen_runtime"):
+        j_true_caller.open(false_path, 2)
+    with pytest.raises(ValueError, match="frozen_runtime"):
+        j_true_caller.resume(false_path, false_lines, tick=30, parent=1)
+
+    # Call-level frozen_runtime=True kwarg also refuses find/open/resume
+    j_neutral_f = record.Journal(
+        str(dir_false), GAME, lambda: t2, lambda: "777700001111", print, seat=2
+    )
+    assert (
+        j_neutral_f.find(SEED, "Close Encounters", match_uid=shared_uid, frozen_runtime=True)
+        is None
+    )
+    with pytest.raises(ValueError, match="frozen_runtime"):
+        j_neutral_f.open(false_path, 2, match_uid=shared_uid, frozen_runtime=True)
+    with pytest.raises(ValueError, match="frozen_runtime"):
+        j_neutral_f.resume(
+            false_path, false_lines, tick=30, parent=1, match_uid=shared_uid, frozen_runtime=True
+        )
+
+    # Matching frozen_runtime=False caller finds and resumes cleanly
+    j_false_again = record.Journal(
+        str(dir_false),
+        GAME,
+        lambda: t2,
+        lambda: "888811112222",
+        print,
+        seat=2,
+        match_uid=shared_uid,
+        frozen_runtime=False,
+    )
+    found_false = j_false_again.find(SEED, "Close Encounters")
+    assert found_false is not None and found_false[0] == false_path
+    j_false_again.resume(found_false[0], found_false[1], tick=35, parent=1)
+    j_false_again.close()
+
+    # 3. Journal with identical match_uid but MISSING frozen_runtime in header: refused by BOTH True & False
+    dir_missing = tmp_path / "only_missing"
+    j_missing = record.Journal(
+        str(dir_missing),
+        GAME,
+        lambda: t1,
+        lambda: "9999aaaa0000",
+        print,
+        seat=2,
+        match_uid=shared_uid,
+        frozen_runtime=None,
+    )
+    j_missing.enter(VIEW, PLACES)
+    j_missing.close()
+    missing_path = j_missing.record.path
+    missing_lines = record.read(missing_path)
+    assert "frozen_runtime" not in missing_lines[0]
+
+    for frz_flag in (True, False):
+        caller = record.Journal(
+            str(dir_missing),
+            GAME,
+            lambda: t2,
+            lambda: "aaaa99990000",
+            print,
+            seat=2,
+            match_uid=shared_uid,
+            frozen_runtime=frz_flag,
+        )
+        assert caller.find(SEED, "Close Encounters") is None
+        with pytest.raises(ValueError, match="frozen_runtime"):
+            caller.open(missing_path, 2)
+        with pytest.raises(ValueError, match="frozen_runtime"):
+            caller.resume(missing_path, missing_lines, tick=40, parent=1)
+
+    # 4. Combined directory holding BOTH frozen_runtime=True and frozen_runtime=False with same match_uid
+    dir_both = tmp_path / "combined"
+    jf = record.Journal(
+        str(dir_both),
+        GAME,
+        lambda: t1,
+        lambda: "aaaa00001111",
+        print,
+        seat=2,
+        match_uid=shared_uid,
+        frozen_runtime=True,
+    )
+    jf.enter(VIEW, PLACES)
+    jf.note("event", tick=15, name="place_taken", place=2)
+    jf.close()
+
+    jl = record.Journal(
+        str(dir_both),
+        GAME,
+        lambda: t2,
+        lambda: "bbbb00002222",
+        print,
+        seat=2,
+        match_uid=shared_uid,
+        frozen_runtime=False,
+    )
+    assert jl.find(SEED, "Close Encounters") is None
+    jl.enter(VIEW, PLACES)
+    jl.note("event", tick=25, name="place_taken", place=2)
+    jl.close()
+
+    res_true = record.Journal(
+        str(dir_both),
+        GAME,
+        lambda: t2,
+        lambda: "cccc00003333",
+        print,
+        seat=2,
+        match_uid=shared_uid,
+        frozen_runtime=True,
+    ).find(SEED, "Close Encounters")
+    res_false = record.Journal(
+        str(dir_both),
+        GAME,
+        lambda: t2,
+        lambda: "dddd00004444",
+        print,
+        seat=2,
+        match_uid=shared_uid,
+        frozen_runtime=False,
+    ).find(SEED, "Close Encounters")
+    assert res_true is not None and res_true[0] == jf.record.path
+    assert res_false is not None and res_false[0] == jl.record.path

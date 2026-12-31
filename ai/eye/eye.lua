@@ -78,7 +78,7 @@ local SEAT_PROBE_SECONDS = 2.0  -- wall-clock fallback so paused games still det
 
 local sfmt, tconcat, schar, mfloor = string.format, table.concat, string.char, math.floor
 
-local lastTick, lastView, lastGameOver = -1, -1, -1
+local lastTick, lastView, lastGameOver, lastSeed = -1, -1, -1, nil
 local costSeed, costLastTick = nil, -1
 local kept = 0  -- how often the eye has put a human entry back since the game started; every view shows it
 local cost = { n = 0, last = 0, max = 0, sum = 0 }  -- per-match os.clock latency per write that was swapped in
@@ -455,13 +455,14 @@ function M.tick()
   local t = int(TICK)
   local view = int(VIEW)
   local gameOver = int(GAME_OVER)
+  local seed = int(SEED)
   pcall(keep_seats, t, view)  -- first, and at every call: also while tick and screen stand
-  -- every game tick, whenever the screen changes while the tick stands, and whenever game_over flips
-  -- (checkSkirmishGameDefeat can flip gameOver 0 -> 1 at unchanged tick and view)
-  if t == lastTick and view == lastView and gameOver == lastGameOver then return end
+  -- every game tick, whenever the screen changes while the tick stands, whenever game_over flips
+  -- (checkSkirmishGameDefeat can flip gameOver 0 -> 1 at unchanged tick and view), and whenever
+  -- the match seed changes (e.g. a new match starting at identical tick/view/game_over)
+  if t == lastTick and view == lastView and gameOver == lastGameOver and seed == lastSeed then return end
   -- Reset per-match latency stats whenever match seed changes or tick rewinds so cost.max
   -- reflects the current match rather than keeping an old spike across subsequent matches.
-  local seed = int(SEED)
   if costSeed ~= nil and (seed ~= costSeed or t < costLastTick) then
     cost.n, cost.last, cost.max, cost.sum = 0, 0, 0, 0
     costSeed, costLastTick = seed, t
@@ -485,12 +486,12 @@ function M.tick()
     -- over). The view is then NOT counted as written, and neither is the one before it: the next call writes,
     -- whatever tick and screen it finds - also when that is the first call of the next match at the same tick.
     if not (called and renamed) then
-      lastTick, lastView, lastGameOver = -1, -1, -1
+      lastTick, lastView, lastGameOver, lastSeed = -1, -1, -1, nil
       mapCacheValid = false
       return
     end
   end
-  lastTick, lastView, lastGameOver = t, view, gameOver
+  lastTick, lastView, lastGameOver, lastSeed = t, view, gameOver, seed
   costSeed, costLastTick = seed, t
   if clock then  -- cost of this write in microseconds, shown with the next one
     local us = mfloor((clock() - t0) * 1000000)

@@ -2939,7 +2939,10 @@ def test_what_goes_wrong_in_a_strike_or_a_raid_costs_her_no_other_order(part, na
     getattr(council, part).decide = broken
     seen = with_houses(picture(others=[*assassins(off(KEEPS[NEAREST], 30)), raider(701)]))
     orders = council.decide(seen)
-    assert council.trouble == [(name, "KeyError: %d" % NEAREST)]
+    assert len(council.trouble) == 1
+    assert council.trouble[0][0] == name
+    assert council.trouble[0][1].startswith("KeyError (test_brain_army.py:")
+    assert council.trouble[0][1].endswith(f"): {NEAREST}")
     assert [o["verb"] for o in orders if o["mode"] == "defend"] == ["attack"]
     assert not [o for o in orders if o["mode"] == name]
     # it is over with the next picture that goes well
@@ -3781,3 +3784,54 @@ def test_fight_for_rules_ascension_overlay_pure_cached_and_council_wiring():
 
     # Global FIGHT table was NEVER mutated!
     assert army.FIGHT == global_snapshot
+
+
+def test_suppress_offense_blocks_6_slave_raid_strikes_and_part_logs_crash_site():
+    """Astra P1: `suppress_offense=True` (and defense locks) MUST block raids AND strikes
+    AND campaign in `Council.decide()`, and `Council._part()` MUST log concise file:line."""
+    # Baseline: unlocked 6-slave raid fixture DOES dispatch a raid
+    raid_pic = with_houses(picture(others=slaves()), HIS_GRANARY, HIS_MARKET)
+    unlocked_council, unlocked_orders = set_off(picture(others=slaves()), HIS_GRANARY, HIS_MARKET)
+    assert on_raid(unlocked_orders), "baseline 6-slave raid fixture must dispatch when unlocked"
+    assert unlocked_council.raids.goals
+
+    # With suppress_offense=True (and every equivalent offense-lock knob), 6 slaves MUST NOT raid!
+    for lock_kwargs in (
+        {"suppress_offense": True},
+        {"hold_offense": True},
+        {"emergency_defense": True},
+        {"mind_emergency_defense": True},
+        {"defense_lock": {"suppress_offense": True}},
+    ):
+        c_locked = army.Council()
+        raid_called = []
+        orig_raid = c_locked._raid
+        c_locked._raid = lambda seen, _orig=orig_raid, _log=raid_called: (
+            _log.append(True) or _orig(seen)
+        )
+        strike_called = []
+        orig_strike = c_locked._strike
+        c_locked._strike = lambda seen, _orig=orig_strike, _log=strike_called: (
+            _log.append(True) or _orig(seen)
+        )
+        orders_locked = []
+        for tick in range(EARLY, EARLY + 400, 40):
+            seen_locked = dict(raid_pic, tick=tick, **lock_kwargs)
+            orders_locked.extend(c_locked.decide(seen_locked))
+        assert on_raid(orders_locked) == [], lock_kwargs
+        assert raid_called == [], lock_kwargs
+        assert strike_called == [], lock_kwargs
+        assert not c_locked.raids.goals, lock_kwargs
+
+    # Council._part preserves exact concise crash site `(filename:lineno)` in self.trouble
+    c_err = army.Council()
+
+    def _boom(_seen):
+        return [][0]
+
+    assert c_err._part("raid", _boom, raid_pic) == []
+    assert len(c_err.trouble) == 1
+    part_name, detail = c_err.trouble[0]
+    assert part_name == "raid"
+    assert detail.startswith("IndexError (test_brain_army.py:")
+    assert detail.endswith("): list index out of range")

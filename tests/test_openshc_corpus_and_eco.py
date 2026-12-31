@@ -449,6 +449,14 @@ def test_tick0_probe_matches_exact_openshc_table_lengths():
     assert by_addr[probe_mod.ADDR_PEASANT_CLOCK_SKIRMISH] == 21
     assert by_addr[probe_mod.ADDR_BARRACKS_UNIT_COST] == 7
     assert by_addr[probe_mod.ADDR_NON_EURO_UNIT_COST] == 11
+    # OpenSHC DAT_UnitPropertiesDefinedData (0x00B4DF4C) live combat tables
+    assert by_addr[probe_mod.ADDR_UNIT_SPEED] == 80
+    assert by_addr[probe_mod.ADDR_UNIT_HEALTH] == 80
+    assert by_addr[probe_mod.ADDR_UNIT_ARROW_DAMAGE] == 80
+    assert by_addr[probe_mod.ADDR_UNIT_STONE_DAMAGE] == 80
+    assert by_addr[probe_mod.ADDR_UNIT_XBOW_DAMAGE] == 80
+    for uid in probe_mod.COMBAT_MELEE_ATTACKER_IDS:
+        assert by_addr[probe_mod.unit_melee_row_address(uid)] == 80
 
 
 def test_unknown_executable_layout_disables_probing_safely():
@@ -691,6 +699,18 @@ def test_hook_sites_verified_against_vanilla_shc_binary_and_prefixes():
     ram_from_exe[probe_mod.ADDR_NON_EURO_UNIT_COST] = read_va(
         probe_mod.ADDR_NON_EURO_UNIT_COST, 11 * 4
     )
+    ram_from_exe[probe_mod.ADDR_UNIT_SPEED] = read_va(probe_mod.ADDR_UNIT_SPEED, 80 * 4)
+    ram_from_exe[probe_mod.ADDR_UNIT_HEALTH] = read_va(probe_mod.ADDR_UNIT_HEALTH, 80 * 4)
+    ram_from_exe[probe_mod.ADDR_UNIT_ARROW_DAMAGE] = read_va(
+        probe_mod.ADDR_UNIT_ARROW_DAMAGE, 80 * 4
+    )
+    ram_from_exe[probe_mod.ADDR_UNIT_STONE_DAMAGE] = read_va(
+        probe_mod.ADDR_UNIT_STONE_DAMAGE, 80 * 4
+    )
+    ram_from_exe[probe_mod.ADDR_UNIT_XBOW_DAMAGE] = read_va(probe_mod.ADDR_UNIT_XBOW_DAMAGE, 80 * 4)
+    for uid in probe_mod.COMBAT_MELEE_ATTACKER_IDS:
+        row_va = probe_mod.unit_melee_row_address(uid)
+        ram_from_exe[row_va] = read_va(row_va, 80 * 4)
     ram_from_exe[probe_mod.ADDR_RENDERING_NO_RUSH] = read_va(
         probe_mod.ADDR_RENDERING_NO_RUSH, 5 * 4
     )
@@ -2795,3 +2815,114 @@ def test_shopping_fear_building_no_266x_dancing_bear_loop():
     assert p.comforts(dict(pic, _planned_fear_objs=1), s, idle=True) is None
     p.orders = [{"code": "BT_DANCINGBEAR", "place": (60, 190)}]
     assert p.comforts(pic, s, idle=True) is None
+
+
+def test_probe_live_decodes_live_combat_stats_into_fight_for_rules():
+    """Astra P1: `probe_live()` decodes live unit HP, arrow/xbow/stone, speed, and melee tables
+    from `DAT_UnitPropertiesDefinedData` (0x00B4DF4C) into `LiveRuleset` -> `army.fight_for_rules()`."""
+    from ai.brain import army
+
+    def _pack_vanilla_combat_tables() -> dict[int, bytes]:
+        out: dict[int, bytes] = {}
+        hp = [0] * 80
+        arr = [0] * 80
+        stn = [0] * 80
+        xbow = [0] * 80
+        spd = [0] * 80
+        for uid in probe_mod.COMBAT_UNIT_IDS:
+            hp[uid] = probe_mod._VANILLA_UNIT_HEALTH[uid]
+            arr[uid] = probe_mod._VANILLA_UNIT_ARROW_DAMAGE[uid]
+            stn[uid] = probe_mod._VANILLA_UNIT_STONE_DAMAGE[uid]
+            xbow[uid] = probe_mod._VANILLA_UNIT_XBOW_DAMAGE[uid]
+            spd[uid] = probe_mod._VANILLA_UNIT_SPEED[uid]
+        out[probe_mod.ADDR_UNIT_HEALTH] = struct.pack("<80i", *hp)
+        out[probe_mod.ADDR_UNIT_ARROW_DAMAGE] = struct.pack("<80i", *arr)
+        out[probe_mod.ADDR_UNIT_STONE_DAMAGE] = struct.pack("<80i", *stn)
+        out[probe_mod.ADDR_UNIT_XBOW_DAMAGE] = struct.pack("<80i", *xbow)
+        out[probe_mod.ADDR_UNIT_SPEED] = struct.pack("<80i", *spd)
+        for att in probe_mod.COMBAT_MELEE_ATTACKER_IDS:
+            van_base, van_exc = probe_mod._VANILLA_UNIT_MELEE[att]
+            row = [van_base] * 80
+            for vic, dmg in van_exc.items():
+                row[vic] = dmg
+            out[probe_mod.unit_melee_row_address(att)] = struct.pack("<80i", *row)
+        return out
+
+    # 1. Pure Vanilla combat RAM stays bit-for-bit Vanilla (is_modded=False -> returns global FIGHT)
+    ram_van = _build_vanilla_ram(player_slot=1)
+    ram_van.update(_pack_vanilla_combat_tables())
+    peek_van, calls_van = _make_peek_fn(ram_van)
+    probed_van = probe_live(peek_van, player_slot=1, name="probed_vanilla_combat")
+    assert len(calls_van) == 1
+    assert probed_van.is_modded is False
+    assert army.fight_for_rules(probed_van) is army.FIGHT
+
+    # 2. Modded live combat tables (Ascension-like Arab Swordsman + custom Spearman anti-Knight mod)
+    ram_mod = dict(ram_van)
+    hp = list(struct.unpack("<80i", ram_mod[probe_mod.ADDR_UNIT_HEALTH]))
+    hp[schema.UT_A_SWORDSMAN] = 42000
+    hp[schema.UT_E_SPEAR] = 18000
+    ram_mod[probe_mod.ADDR_UNIT_HEALTH] = struct.pack("<80i", *hp)
+
+    arr = list(struct.unpack("<80i", ram_mod[probe_mod.ADDR_UNIT_ARROW_DAMAGE]))
+    arr[schema.UT_A_SWORDSMAN] = 400
+    ram_mod[probe_mod.ADDR_UNIT_ARROW_DAMAGE] = struct.pack("<80i", *arr)
+
+    xbow = list(struct.unpack("<80i", ram_mod[probe_mod.ADDR_UNIT_XBOW_DAMAGE]))
+    xbow[schema.UT_A_SWORDSMAN] = 3200
+    ram_mod[probe_mod.ADDR_UNIT_XBOW_DAMAGE] = struct.pack("<80i", *xbow)
+
+    stn = list(struct.unpack("<80i", ram_mod[probe_mod.ADDR_UNIT_STONE_DAMAGE]))
+    stn[schema.UT_A_SWORDSMAN] = 210
+    ram_mod[probe_mod.ADDR_UNIT_STONE_DAMAGE] = struct.pack("<80i", *stn)
+
+    spd = list(struct.unpack("<80i", ram_mod[probe_mod.ADDR_UNIT_SPEED]))
+    spd[schema.UT_E_SWORD] = 3
+    ram_mod[probe_mod.ADDR_UNIT_SPEED] = struct.pack("<80i", *spd)
+
+    # Arab Swordsman (75): base melee 140, vs Euro Swordsman (27) = 70, vs Knight (28) = 70, vs Slave (71) = 280
+    asword_row = [140] * 80
+    asword_row[schema.UT_E_SWORD] = 70
+    asword_row[schema.UT_E_KNIGHT] = 70
+    asword_row[schema.UT_A_SLAVE] = 280
+    asword_row[schema.UT_S_TREBUCHET] = 40
+    ram_mod[probe_mod.unit_melee_row_address(schema.UT_A_SWORDSMAN)] = struct.pack(
+        "<80i", *asword_row
+    )
+
+    # Spearman (24): base unchanged (20), only specific meleeDamageVs Knight (28) buffed to 65
+    spear_row = list(
+        struct.unpack("<80i", ram_mod[probe_mod.unit_melee_row_address(schema.UT_E_SPEAR)])
+    )
+    spear_row[schema.UT_E_KNIGHT] = 65
+    ram_mod[probe_mod.unit_melee_row_address(schema.UT_E_SPEAR)] = struct.pack("<80i", *spear_row)
+
+    peek_mod, calls_mod = _make_peek_fn(ram_mod)
+    probed = probe_live(peek_mod, player_slot=1, name="probed_custom_combat")
+    assert len(calls_mod) == 1  # single Tick-0 batch, zero extra round-trips!
+    assert probed.is_modded is True
+    assert probed.unit_health[schema.UT_A_SWORDSMAN] == 42000
+    assert probed.unit_health[schema.UT_E_SPEAR] == 18000
+    assert probed.unit_arrow_damage[schema.UT_A_SWORDSMAN] == 400
+    assert probed.unit_xbow_damage[schema.UT_A_SWORDSMAN] == 3200
+    assert probed.unit_stone_damage[schema.UT_A_SWORDSMAN] == 210
+    assert probed.unit_speed_level[schema.UT_E_SWORD] == 3
+    assert probed.unit_base_melee[schema.UT_A_SWORDSMAN] == 140
+    assert probed.unit_melee_vs[schema.UT_A_SWORDSMAN][schema.UT_E_SWORD] == 70
+    assert probed.unit_melee_vs[schema.UT_A_SWORDSMAN][schema.UT_A_SLAVE] == 280
+    assert schema.UT_E_SPEAR not in probed.unit_base_melee
+    assert probed.unit_melee_vs[schema.UT_E_SPEAR] == {schema.UT_E_KNIGHT: 65}
+
+    live_fight = army.fight_for_rules(probed)
+    assert live_fight is not army.FIGHT
+    assert live_fight["health"][schema.UT_A_SWORDSMAN] == 42000
+    assert live_fight["health"][schema.UT_E_SPEAR] == 18000
+    assert live_fight["melee"][schema.UT_A_SWORDSMAN][schema.UT_A_SWORDSMAN] == 140
+    assert live_fight["melee"][schema.UT_A_SWORDSMAN][schema.UT_E_SWORD] == 70
+    assert live_fight["melee"][schema.UT_A_SWORDSMAN][schema.UT_A_SLAVE] == 280
+    assert live_fight["melee"][schema.UT_E_SPEAR][schema.UT_E_KNIGHT] == 65
+    assert live_fight["melee"][schema.UT_E_SPEAR][schema.UT_E_ARCHER] == 20
+    assert live_fight["shots"][22][schema.UT_A_SWORDSMAN] == pytest.approx(400 / 1500.0, abs=1e-4)
+    assert live_fight["shots"][23][schema.UT_A_SWORDSMAN] == pytest.approx(3200 / 8000.0, abs=1e-4)
+    assert live_fight["shots"][72][schema.UT_A_SWORDSMAN] == pytest.approx(210 / 500.0, abs=1e-4)
+    assert army.swordsmen_against({27: 10}, fight=live_fight) < army.swordsmen_against({27: 10})

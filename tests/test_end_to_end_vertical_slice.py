@@ -525,6 +525,7 @@ def test_live_match_artifacts_to_competitive_promotion_and_bridge_capability_gat
             "map": spec.map_name,
             "seed": seed_val,
             "game_over": game_over,
+            "attempt_uid": f"attempt:{spec.match_id}",
             "players": players,
         }
         if provenance is not None:

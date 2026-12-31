@@ -675,7 +675,7 @@ def build_seat_view(
         is_enemy = (
             True
             if p_row is None
-            else not _are_allies(me, my_team, owner, int(p_row.get("team", 0)))
+            else not _are_allies(me, my_team, owner, int(p_row.get("team") or 0))
         )
         ut = int(u["type"])
         if (
@@ -701,7 +701,7 @@ def build_seat_view(
         if slot not in players_by_slot:
             continue
         p_row = players_by_slot[slot]
-        other_team = int(p_row["team"])
+        other_team = int(p_row.get("team") or 0)
         is_ally = _are_allies(me, my_team, slot, other_team)
         b_map = buildings_by_owner.get(slot)
         if b_map:
@@ -740,8 +740,9 @@ def build_seat_view(
     for owner, u in foreign_raw:
         unit_type = int(u["type"])
         if (
-            (unit_type == assassin_type or unit_type == tunneler_type)
-            and owner in enemy_slots
+            owner != me
+            and owner not in ally_slots
+            and (unit_type == assassin_type or unit_type == tunneler_type)
             and not _unit_visible_to_seat(
                 u,
                 is_enemy=True,

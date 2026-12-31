@@ -730,17 +730,43 @@ class Journal:
         self.frozen_runtime = frozen_runtime
         self.record = self.stream = None
 
-    def find(self, seed, map_name=None, match_uid=None):
+    @staticmethod
+    def _frozen_runtime_matches(head, uid, frz):
+        """Enforce `frozen_runtime` isolation between frozen and non-frozen match records.
+
+        - `frz is None`: caller did not specify `frozen_runtime` -> no constraint.
+        - `uid is not None`: exact boolean match required (`True` matches only `True`, `False`
+          matches only `False`; missing/`None` matches neither).
+        - `uid is None`: `frz=True` still requires `head.get("frozen_runtime") is True`; `frz=False`
+          refuses `head.get("frozen_runtime") is True` while permitting legacy pre-UID records.
+        """
+        if frz is None:
+            return True
+        if not isinstance(frz, bool):
+            raise ValueError("%r is no boolean for frozen_runtime" % (frz,))
+        head_frz = head.get("frozen_runtime") if head else None
+        if uid is not None:
+            return isinstance(head_frz, bool) and head_frz is frz
+        if frz is True:
+            return head_frz is True
+        return head_frz is not True
+
+    def find(self, seed, map_name=None, match_uid=None, frozen_runtime=None):
         """(path, lines) of the newest record of this game for the match with this mark, or None. A record that names
         another map is not this match's, whatever its mark (a match started without the lobby's start button keeps the
         mark of the game run); a map that is not named on one side - it is empty after a load in a fresh game run -
         decides nothing. A journal that keeps the record of one place (seat) takes no record of another place: one
         whose header names another seat, or - records from before 24.12.2026 name none - in which she held another.
         When `match_uid` is provided (on the Journal or call), ONLY a record whose header carries the exact same
-        `match_uid` is returned (never a record with a different or missing `match_uid`)."""
+        `match_uid` is returned (never a record with a different or missing `match_uid`). When `frozen_runtime` is
+        also specified, a `frozen_runtime=True` caller NEVER matches a `frozen_runtime=False`/missing record (and
+        vice versa) even when `match_uid` is identical."""
         if seed is None:
             return None
         uid = self.match_uid if match_uid is None else match_uid
+        frz = self.frozen_runtime if frozen_runtime is None else frozen_runtime
+        if frz is not None and not isinstance(frz, bool):
+            raise ValueError("%r is no boolean for frozen_runtime" % (frz,))
         try:
             names = sorted(os.listdir(self.folder), reverse=True)
         except OSError:
@@ -761,6 +787,8 @@ class Journal:
                     continue
             elif head.get("match_uid") is not None:
                 continue
+            if not self._frozen_runtime_matches(head, uid, frz):
+                continue
             lines = read(path)
             if self.seat is not None:
                 theirs = head.get("seat") if head.get("seat") is not None else her_place(lines)
@@ -779,7 +807,12 @@ class Journal:
         frz = self.frozen_runtime if frozen_runtime is None else frozen_runtime
         if frz is None and isinstance(view, dict):
             frz = view.get("frozen_runtime")
-        self.open(new_path(self.folder, self.game["instance"], now, ident), 1, match_uid=uid)
+        self.open(
+            new_path(self.folder, self.game["instance"], now, ident),
+            1,
+            match_uid=uid,
+            frozen_runtime=frz,
+        )
         header_fields = dict(
             format=FORMAT,
             language="en",
@@ -800,39 +833,55 @@ class Journal:
             header_fields["frozen_runtime"] = frz
         self.note("header", **header_fields)
 
-    def resume(self, path, lines, tick, parent, match_uid=None):
+    def resume(self, path, lines, tick, parent, match_uid=None, frozen_runtime=None):
         """Go on in the record of a match she has come back into: its next part begins. The parts are counted, the first
         is 1; `parent` is the number of the part this one grows out of (coming_back), written down with it."""
         uid = self.match_uid if match_uid is None else match_uid
-        if uid is not None:
+        frz = self.frozen_runtime if frozen_runtime is None else frozen_runtime
+        if frz is not None and not isinstance(frz, bool):
+            raise ValueError("%r is no boolean for frozen_runtime" % (frz,))
+        if uid is not None or frz is not None:
             head = (
                 lines[0]
                 if lines and isinstance(lines[0], dict) and lines[0].get("kind") == "header"
                 else header(path)
             )
-            if not head or head.get("match_uid") != uid:
+            if uid is not None and (not head or head.get("match_uid") != uid):
                 raise ValueError(
                     "refusing to resume record %r: header match_uid %r != %r"
                     % (path, head.get("match_uid") if head else None, uid)
+                )
+            if not self._frozen_runtime_matches(head, uid, frz):
+                raise ValueError(
+                    "refusing to resume record %r: header frozen_runtime %r != %r"
+                    % (path, head.get("frozen_runtime") if head else None, frz)
                 )
         segment = max(
             2 + len([line for line in lines if line.get("name") == "resumed"]),
             max((p for p, _ in snapshot_files(path)), default=0) + 1,
         )
-        self.open(path, segment, match_uid=uid)
+        self.open(path, segment, match_uid=uid, frozen_runtime=frz)
         self.note("event", tick=tick, name="resumed", segment=segment, parent=parent)
 
-    def open(self, path, part, match_uid=None):
+    def open(self, path, part, match_uid=None, frozen_runtime=None):
         """From here her lines go into the record at `path`, and her snapshots into the file of this part next to it.
-        When `match_uid` is active and `path` already exists on disk, refuses to open a record whose header does not
-        carry the exact same `match_uid`."""
+        When `match_uid` and/or `frozen_runtime` is active and `path` already exists on disk, refuses to open a record
+        whose header does not match."""
         uid = self.match_uid if match_uid is None else match_uid
-        if uid is not None and os.path.exists(path):
+        frz = self.frozen_runtime if frozen_runtime is None else frozen_runtime
+        if frz is not None and not isinstance(frz, bool):
+            raise ValueError("%r is no boolean for frozen_runtime" % (frz,))
+        if (uid is not None or frz is not None) and os.path.exists(path):
             head = header(path)
-            if not head or head.get("match_uid") != uid:
+            if uid is not None and (not head or head.get("match_uid") != uid):
                 raise ValueError(
                     "refusing to open record %r: header match_uid %r != %r"
                     % (path, head.get("match_uid") if head else None, uid)
+                )
+            if not self._frozen_runtime_matches(head, uid, frz):
+                raise ValueError(
+                    "refusing to open record %r: header frozen_runtime %r != %r"
+                    % (path, head.get("frozen_runtime") if head else None, frz)
                 )
         self.close()
         self.record, self.stream = Record(path), Stream(snapshot_path(path, part))

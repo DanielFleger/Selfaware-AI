@@ -970,3 +970,130 @@ def test_fail_closed_fairness_default_and_probe_isolation_reset():
     p_probe.new_match()
     assert p_probe.rules is ai_run.corpus.VANILLA
     assert p_probe._rules_probed is False
+
+
+def test_seat_view_hides_distant_assassin_and_underground_tunneler_for_slot_absent_from_enemy_slots():
+    """Astra P0-2 regression: an enemy slot with no public presence (no keep/buildings/pop, so
+    absent from `enemy_slots`) or absent from `players`/`keeps` altogether MUST still have its
+    distant assassins (>20 tiles, not fighting) and underground tunnelers (states {3, 4, 9}, not
+    revealed/fighting) stripped fail-closed from `visible_foreign_units`."""
+    raw_view = {
+        "tick": 1500,
+        "players": [
+            {
+                "slot": 1,
+                "team": 0,
+                "goods": [0] * 24,
+                "popularity": 5000,
+                "population": 10,
+                "housing": 16,
+            },
+            # Slot 3: empty/inactive player row with NO keep, NO buildings, NO pop/ai_type -> NOT in enemy_slots!
+            {"slot": 3, "team": 0, "goods": [0] * 24},
+        ],
+        "buildings": {"1:41": 1},
+        "units": {"1:21": 1},
+    }
+    keeps = {1: (100, 100)}  # neither slot 3 nor slot 4 has a keep
+    raw_units = [
+        # Own lord + soldier at (100, 100)
+        {"nr": 1, "owner": 1, "type": facts.LORD, "x": 100, "y": 100, "health": 50000, "state": 1},
+        {
+            "nr": 2,
+            "owner": 1,
+            "type": facts.SWORDSMAN,
+            "x": 101,
+            "y": 100,
+            "health": 10000,
+            "state": 1,
+        },
+        # Slot 3 (absent from enemy_slots!): distant assassin (>20 tiles, not fighting) -> MUST BE HIDDEN
+        {
+            "nr": 301,
+            "owner": 3,
+            "type": facts.ASSASSIN,
+            "x": 200,
+            "y": 200,
+            "health": 10000,
+            "state": 1,
+        },
+        # Slot 3 (absent from enemy_slots!): underground tunnelers in states 3, 4, 9 right beside keep -> ALL HIDDEN
+        {
+            "nr": 302,
+            "owner": 3,
+            "type": facts.TUNNELER,
+            "x": 102,
+            "y": 100,
+            "health": 10000,
+            "state": 3,
+        },
+        {
+            "nr": 303,
+            "owner": 3,
+            "type": facts.TUNNELER,
+            "x": 103,
+            "y": 100,
+            "health": 10000,
+            "state": 4,
+        },
+        {
+            "nr": 304,
+            "owner": 3,
+            "type": facts.TUNNELER,
+            "x": 104,
+            "y": 100,
+            "health": 10000,
+            "state": 9,
+        },
+        # Slot 4 (absent from players AND keeps): distant assassin + underground tunneler -> ALL HIDDEN
+        {
+            "nr": 401,
+            "owner": 4,
+            "type": facts.ASSASSIN,
+            "x": 220,
+            "y": 220,
+            "health": 10000,
+            "state": 1,
+        },
+        {
+            "nr": 402,
+            "owner": 4,
+            "type": facts.TUNNELER,
+            "x": 105,
+            "y": 100,
+            "health": 10000,
+            "state": 3,
+        },
+    ]
+
+    sv = build_seat_view(raw_view, raw_units, keeps, me=1, fairness="fair_human_strict")
+    assert 3 not in sv.enemies and 4 not in sv.enemies
+    assert dict(sv.allies) == {}
+    assert sv.visible_foreign_units == ()
+
+    snap = sv.to_domain_snapshot()
+    assert {e.ref.uid for e in snap.entities} == {1, 2}
+
+    # Counter-check 1: adding a near/revealed assassin (<=20 tiles) for slot 3 reveals ONLY that unit
+    near_assassin = {
+        "nr": 305,
+        "owner": 3,
+        "type": facts.ASSASSIN,
+        "x": 110,
+        "y": 100,
+        "health": 10000,
+        "state": 1,
+    }
+    sv_partial = build_seat_view(
+        raw_view, [*raw_units, near_assassin], keeps, me=1, fairness="fair_human_strict"
+    )
+    assert [u.nr for u in sv_partial.visible_foreign_units] == [305]
+
+    # Counter-check 2: genuine positive-team ally (slot 3, team == 1 == me's team) still sees allied stealth units
+    ally_view = dict(
+        raw_view,
+        players=[dict(p, team=1) for p in raw_view["players"]],
+    )
+    sv_ally = build_seat_view(ally_view, raw_units, keeps, me=1, fairness="fair_human_strict")
+    assert 3 in sv_ally.allies
+    assert {u.nr for u in sv_ally.visible_foreign_units} == {301, 302, 303, 304}

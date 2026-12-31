@@ -700,9 +700,9 @@ local function bildSchreiben(wunsch)
     end
     log(INFO, "BILD: erste acht Pixel " .. table.concat(probe, " "))
 
-    local f = io.open(ziel, "wb")
+    local f, err = io.open(ziel, "wb")
     if not f then
-      log(WARNING, "BILD: Datei nicht schreibbar: " .. ziel)
+      log(WARNING, string.format("BILD: Datei nicht schreibbar (%s): %s", tostring(ziel), tostring(err)))
       return false
     end
 
@@ -1210,6 +1210,46 @@ local function abzugPfad(name)
   local ich = core.readInteger(SLOT_ICH) or 1
   if ich == 1 or ich < 1 or ich > 8 then return "ucp/villagestudio/abzug/" .. name end
   return string.format("ucp/villagestudio/abzug_sp%d/%s", ich, name)
+end
+
+local function schreibeDateiAtomar(pfad, teile)
+  local text = type(teile) == "table" and (table.concat(teile, "\n") .. "\n") or tostring(teile or "")
+  local kannSwap = type(os) == "table" and type(os.rename) == "function"
+  local ziel = kannSwap and (pfad .. ".tmp") or pfad
+  local f, err = io.open(ziel, "wb")
+  if not f then
+    log(WARNING, string.format("DATEI: oeffnen fehlgeschlagen (%s): %s", tostring(ziel), tostring(err)))
+    return false, err
+  end
+  local wok, werr = f:write(text)
+  local cok, cerr = f:close()
+  if not wok then
+    if kannSwap and type(os.remove) == "function" then pcall(os.remove, ziel) end
+    log(WARNING, string.format("DATEI: schreiben fehlgeschlagen (%s): %s", tostring(ziel), tostring(werr)))
+    return false, werr
+  end
+  if not cok then
+    if kannSwap and type(os.remove) == "function" then pcall(os.remove, ziel) end
+    log(WARNING, string.format("DATEI: schliessen fehlgeschlagen (%s): %s", tostring(ziel), tostring(cerr)))
+    return false, cerr
+  end
+  if not kannSwap then return true end
+  local renErr = nil
+  for _ = 1, 3 do
+    local ok, rerr = os.rename(ziel, pfad)
+    if ok then return true end
+    renErr = rerr
+    if type(os.remove) == "function" then
+      local _, rmErr = os.remove(pfad)
+      local ok2, rerr2 = os.rename(ziel, pfad)
+      if ok2 then return true end
+      renErr = rerr2 or rmErr or renErr
+    end
+  end
+  if type(os.remove) == "function" then pcall(os.remove, ziel) end
+  log(WARNING, string.format("DATEI: ersetzen fehlgeschlagen (%s -> %s): %s",
+    tostring(ziel), tostring(pfad), tostring(renErr)))
+  return false, renErr
 end
 
 local function istSpielbefehl(c)
@@ -2414,9 +2454,7 @@ local function einzelbefehl(cmd)
     local p = cmd.platzkarte
     local sp, m, g = tonumber(p.spieler) or 1, tonumber(p.mapper), tonumber(p.groesse)
     local x0, y0, x1, y1 = tonumber(p.x0), tonumber(p.y0), tonumber(p.x1), tonumber(p.y1)
-    local NL = string.char(10)
     local zeichen = "0123456789abcdefghijklmnopqrstuvwxyz"
-    local f = io.open(abzugPfad("platzkarte.txt"), "w")
     local outP = { string.format("mapper=%d groesse=%d x0=%d y0=%d x1=%d y1=%d", m, g, x0, y0, x1, y1) }
     local gut, alle = 0, 0
     for y = y0, y1 do
@@ -2436,8 +2474,7 @@ local function einzelbefehl(cmd)
       end
       outP[#outP + 1] = table.concat(zeile)
     end
-    f:write(table.concat(outP, NL) .. NL)
-    f:close()
+    if not schreibeDateiAtomar(abzugPfad("platzkarte.txt"), outP) then return false end
     log(INFO, string.format("PLATZKARTE Mapper %d Groesse %d (%d,%d)-(%d,%d): %d von %d gehen -> abzug/platzkarte.txt",
       m, g, x0, y0, x1, y1, gut, alle))
     return true
@@ -2452,11 +2489,9 @@ local function einzelbefehl(cmd)
   if cmd.rohstoffkarte ~= nil and type(cmd.rohstoffkarte) == "table" then
     local g = cmd.rohstoffkarte
     local x0, y0, x1, y1 = tonumber(g.x0) or 0, tonumber(g.y0) or 0, tonumber(g.x1) or 399, tonumber(g.y1) or 399
-    local NL = string.char(10)
     local n = {}
     if g.nurBaeume ~= true then
       local readInt, readWord, readByte = core.readInteger, core.readSmallInteger, core.readByte
-      local f = io.open(abzugPfad("rohstoffe.txt"), "w")
       local outR = { string.format("x0=%d y0=%d x1=%d y1=%d", x0, y0, x1, y1) }
       for y = y0, y1 do
         local zeile = {}
@@ -2483,12 +2518,10 @@ local function einzelbefehl(cmd)
         end
         outR[#outR + 1] = table.concat(zeile)
       end
-      f:write(table.concat(outR, NL) .. NL)
-      f:close()
+      if not schreibeDateiAtomar(abzugPfad("rohstoffe.txt"), outR) then return false end
     end
     local LS = 0x00F2CC38
     local anzahl = core.readInteger(LS + 16) or 0
-    local fb = io.open(abzugPfad("baeume.txt"), "w")
     local outB = { "nr art zustand x y stufe rest voll groesse" }
     local lebend = 0
     local readInt, readWord, sfmt = core.readInteger, core.readSmallInteger, string.format
@@ -2502,8 +2535,7 @@ local function einzelbefehl(cmd)
           readWord(t + 120) or -1, readWord(t + 122) or -1, readWord(t + 108) or -1)
       end
     end
-    fb:write(table.concat(outB, NL) .. NL)
-    fb:close()
+    if not schreibeDateiAtomar(abzugPfad("baeume.txt"), outB) then return false end
     local teile = {}
     for c, z in pairs(n) do teile[#teile + 1] = c .. "=" .. z end
     log(INFO, string.format("ROHSTOFFKARTE (%d,%d)-(%d,%d): %s; Baeume %d von maxTreeCount %d -> abzug/rohstoffe.txt, baeume.txt",
@@ -2518,10 +2550,9 @@ local function einzelbefehl(cmd)
 
 
   if cmd.lagebild ~= nil then
-    local NL = string.char(10)
     local E = 0x0138854C
     local readInt, readWord = core.readInteger, core.readSmallInteger
-    local sfmt, tconcat = string.format, table.concat
+    local sfmt = string.format
     local WEGNETZ = 0x01DF70D8
     _kannHin = _kannHin or core.exposeCode(0x004A5320, 5, 1)
     local function feld(x, y) return (readInt(0x023372F8 + y * 12 + 8) or 0) + x end
@@ -2559,7 +2590,6 @@ local function einzelbefehl(cmd)
       return false
     end
 
-    local f = io.open(abzugPfad("lagebild.txt"), "w")
     local outL = {
       sfmt("tick %d", tick()),
       "nr besitzer typ x y leben zustand zielart zieleinheit zieluid zielgebaeude ziel zielx ziely laufx laufy auswahlvon auswahlmarke gruppe gruppenuid ladung arbeitsplatz erreichbar nahziel nahangreifer munition",
@@ -2593,10 +2623,8 @@ local function einzelbefehl(cmd)
           readWord(u + 830) or -1, readWord(u + 942) or -1, munE)
       end
     end
-    f:write(tconcat(outL, NL) .. NL)
-    f:close()
+    if not schreibeDateiAtomar(abzugPfad("lagebild.txt"), outL) then return false end
 
-    local fg = io.open(abzugPfad("gebaeude.txt"), "w")
     local outG = { "nr besitzer typ x y leben uid erreichbar vorrat grenze verbund ware feuer ex ey" }
     local ng, anzG = 0, gebaeudeAnzahl() or 0
     for i = 1, anzG - 1 do
@@ -2625,42 +2653,37 @@ local function einzelbefehl(cmd)
           readWord(b + 0x112) or -1, readWord(b + 0x114) or -1)
       end
     end
-    fg:write(tconcat(outG, NL) .. NL)
-    fg:close()
+    if not schreibeDateiAtomar(abzugPfad("gebaeude.txt"), outG) then return false end
 
-    local ff = io.open(abzugPfad("feuer.txt"), "w")
     local nf = 0
-    if ff then
-      local outF = { "x y" }
-      local anzE = readInt(0x02350304) or 0
-      if anzE > 3000 then anzE = 3000 end
-      for i = 1, anzE - 1 do
-        local e = 0x02350300 + i * 0xE8
-        if (readWord(e + 0x3C) or 0) == 2 and (readWord(e + 0x3E) or 0) == 9 then
-          local k = readInt(e + 0x60) or -1
-          if k >= 0 and k < 80400 then
-            local lo, hi = 0, 399
-            while lo <= hi do
-              local mid = (lo + hi) // 2
-              local start = readInt(0x023372F8 + mid * 12 + 4) or 0
-              local ende = mid < 399 and (readInt(0x023372F8 + (mid + 1) * 12 + 4) or 80400) or 80400
-              if k < start then
-                hi = mid - 1
-              elseif k >= ende then
-                lo = mid + 1
-              else
-                local x0 = readInt(0x023372F8 + mid * 12) or 0
-                outF[#outF + 1] = sfmt("%d %d", x0 + k - start, mid)
-                nf = nf + 1
-                break
-              end
+    local outF = { "x y" }
+    local anzE = readInt(0x02350304) or 0
+    if anzE > 3000 then anzE = 3000 end
+    for i = 1, anzE - 1 do
+      local e = 0x02350300 + i * 0xE8
+      if (readWord(e + 0x3C) or 0) == 2 and (readWord(e + 0x3E) or 0) == 9 then
+        local k = readInt(e + 0x60) or -1
+        if k >= 0 and k < 80400 then
+          local lo, hi = 0, 399
+          while lo <= hi do
+            local mid = (lo + hi) // 2
+            local start = readInt(0x023372F8 + mid * 12 + 4) or 0
+            local ende = mid < 399 and (readInt(0x023372F8 + (mid + 1) * 12 + 4) or 80400) or 80400
+            if k < start then
+              hi = mid - 1
+            elseif k >= ende then
+              lo = mid + 1
+            else
+              local x0 = readInt(0x023372F8 + mid * 12) or 0
+              outF[#outF + 1] = sfmt("%d %d", x0 + k - start, mid)
+              nf = nf + 1
+              break
             end
           end
         end
       end
-      ff:write(tconcat(outF, NL) .. NL)
-      ff:close()
     end
+    if not schreibeDateiAtomar(abzugPfad("feuer.txt"), outF) then return false end
     log(INFO, sfmt("LAGEBILD Tick %d: %d Einheiten, %d Gebaeude, %d Bodenfeuer -> abzug/lagebild.txt, gebaeude.txt, feuer.txt",
       tick(), n, ng, nf))
     return true
@@ -2677,10 +2700,8 @@ local function einzelbefehl(cmd)
     local g = cmd.wegkarte
     local x0, y0 = tonumber(g.x0) or 0, tonumber(g.y0) or 0
     local x1, y1 = tonumber(g.x1) or 399, tonumber(g.y1) or 399
-    local NL = string.char(10)
     local readInt, readWord, readByte = core.readInteger, core.readSmallInteger, core.readByte
     local sfmt, tconcat = string.format, table.concat
-    local f = io.open(abzugPfad("wegkarte.txt"), "w")
     local outW = { sfmt("tick %d x0=%d y0=%d x1=%d y1=%d", tick(), x0, y0, x1, y1) }
     local n, offen = 0, 0
     for y = y0, y1 do
@@ -2704,8 +2725,7 @@ local function einzelbefehl(cmd)
       end
       outW[#outW + 1] = tconcat(zeile, " ")
     end
-    f:write(tconcat(outW, NL) .. NL)
-    f:close()
+    if not schreibeDateiAtomar(abzugPfad("wegkarte.txt"), outW) then return false end
     log(INFO, sfmt("WEGKARTE Tick %d (%d,%d)-(%d,%d): %d Felder, %d mit Weg -> abzug/wegkarte.txt", tick(),
       x0, y0, x1, y1, n, offen))
     return true
@@ -2719,9 +2739,8 @@ local function einzelbefehl(cmd)
   if cmd.gruenland ~= nil and type(cmd.gruenland) == "table" then
     local g = cmd.gruenland
     local x0, y0, x1, y1 = tonumber(g.x0), tonumber(g.y0), tonumber(g.x1), tonumber(g.y1)
-    local f = io.open(abzugPfad("gruenland.txt"), "w")
     local n = { G = 0, s = 0, ["#"] = 0, x = 0, ["."] = 0 }
-    f:write(string.format("x0=%d y0=%d x1=%d y1=%d\n", x0, y0, x1, y1))
+    local outGr = { string.format("x0=%d y0=%d x1=%d y1=%d", x0, y0, x1, y1) }
     for y = y0, y1 do
       local zeile = {}
       local basis = core.readInteger(0x023372F8 + y * 12 + 8) or 0
@@ -2737,9 +2756,9 @@ local function einzelbefehl(cmd)
         n[c] = n[c] + 1
         zeile[#zeile + 1] = c
       end
-      f:write(table.concat(zeile) .. "\n")
+      outGr[#outGr + 1] = table.concat(zeile)
     end
-    f:close()
+    if not schreibeDateiAtomar(abzugPfad("gruenland.txt"), outGr) then return false end
     log(INFO, string.format("GRUENLAND (%d,%d)-(%d,%d): G=%d s=%d #=%d x=%d .=%d -> abzug/gruenland.txt",
       x0, y0, x1, y1, n.G, n.s, n["#"], n.x, n["."]))
     return true
@@ -4636,9 +4655,9 @@ local function einzelbefehl(cmd)
     local summe = 0
     for _, b in ipairs(bereiche) do
       local pfad = abzugPfad(string.format("%s_t%d_%s.bin", name, t, b[1]))
-      local f = io.open(pfad, "wb")
+      local f, err = io.open(pfad, "wb")
       if not f then
-        log(WARNING, "ABZUG: nicht schreibbar: " .. pfad)
+        log(WARNING, string.format("ABZUG: nicht schreibbar (%s): %s", tostring(pfad), tostring(err)))
         return false
       end
       for start = 0, b[3] - 1, 4096 do
@@ -5329,13 +5348,11 @@ local function tickProtokollTick()
       math.floor((core.readSmallInteger(b + 0xB6) or 0) / 8), math.floor((core.readSmallInteger(b + 0xB8) or 0) / 8))
   end
   if t >= tickLog.bis then
-    local f = io.open(tickLog.datei, "wb")
-    if f then
-      f:write("tick nr logisch state animzyklus animframe angegriffen ziel zielart suche leben countdown402 f418 x y\n")
-      f:write(table.concat(tickLog.zeilen, "\n"))
-      f:close()
+    local kopf = "tick nr logisch state animzyklus animframe angegriffen ziel zielart suche leben countdown402 f418 x y\n"
+    local text = kopf .. table.concat(tickLog.zeilen, "\n")
+    if schreibeDateiAtomar(tickLog.datei, text) then
+      log(INFO, string.format("TICKPROTOKOLL fertig: %d Zeilen -> %s", #tickLog.zeilen, tickLog.datei))
     end
-    log(INFO, string.format("TICKPROTOKOLL fertig: %d Zeilen -> %s", #tickLog.zeilen, tickLog.datei))
     tickLog = nil
   end
 end

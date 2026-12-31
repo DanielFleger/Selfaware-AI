@@ -997,7 +997,16 @@ class Council:
         try:
             return decide(s)
         except Exception as error:  # whatever it is: it must not cost her the defence
-            self.trouble.append((name, "%s: %s" % (type(error).__name__, error)))
+            tb = error.__traceback__
+            while tb is not None and tb.tb_next is not None:
+                tb = tb.tb_next
+            if tb is not None:
+                fname = os.path.basename(tb.tb_frame.f_code.co_filename)
+                lineno = tb.tb_lineno
+                msg = f"{type(error).__name__} ({fname}:{lineno}): {error}"
+            else:
+                msg = f"{type(error).__name__}: {error}"
+            self.trouble.append((name, msg))
             return []
 
     def decide(self, s):
@@ -1020,7 +1029,7 @@ class Council:
         s = dict(s, posted=self.afield())
         # whether everybody is needed at her keep: her strikes wait for that, and for no less (strike.py, _set_off)
         self._beside_lord(s)
-        emergency_veto = bool(s.get("mind_emergency_defense"))
+        emergency_veto = bool(s.get("mind_emergency_defense") or s.get("emergency_defense"))
         self.held = emergency_veto or (s["me"] in s["threats"] and self._lord_in_danger(s))
         if len(s.get("enemies", ())) >= 2:
             self.evaluate_ffa(s)
@@ -1028,7 +1037,8 @@ class Council:
             self.ffa_ranking = []
             self.ffa_target = None
             self.sandwich = None
-        striking = [] if emergency_veto else self._part("strike", self._strike, s)
+        offense_locked = self._defense_lock_active(s, include_held=False)
+        striking = [] if offense_locked else self._part("strike", self._strike, s)
         out = self.strikes.out
         if out:
             # who is on a strike has nothing to do with what follows: her defence and her guard at home
@@ -1076,7 +1086,7 @@ class Council:
         on_keep = [nr for nr in on_keep if nr not in self.ring]
         plan.append((on_keep, self._order(s, "guard", "guard", s["home"], "guard_home", s["me"])))
         digging = self._part("moat", self._dig, s)
-        raiding = [] if emergency_veto else self._part("raid", self._raid, self.without_diggers(s))
+        raiding = [] if offense_locked else self._part("raid", self._raid, self.without_diggers(s))
         plan += striking + raiding + digging
         self.playing = {order["mode"] for units, order in plan if units} or {"guard"}
         self.mode = min(self.playing, key=RANK.index)
@@ -2223,10 +2233,10 @@ class Council:
         slaves = [nr for nr in s["army"]["raiders"] if nr not in self.diggers]
         return self.raids.at_home(dict(s, army=dict(s["army"], raiders=slaves)))
 
-    def _defense_lock_active(self, s):
+    def _defense_lock_active(self, s, include_held=True):
         """Return True when any home-defense, sandwich, or Mind offense-suppression lock is active."""
         if (
-            self.held
+            (include_held and self.held)
             or s.get("mind_emergency_defense")
             or s.get("emergency_defense")
             or s.get("hold_offense")
@@ -2534,7 +2544,12 @@ class Council:
             )
             return not battle.outmatched_at_home(dict(s, home_kinds=home_kinds), (), table)
 
-        busy = scene is None or self.held or self._comes(s) or s["me"] in s["threats"]
+        busy = (
+            scene is None
+            or self._defense_lock_active(s)
+            or self._comes(s)
+            or s["me"] in s["threats"]
+        )
         told = self.escort.decide(s, [] if busy else strikes.squads, prey, men, holds)
         strikes.covered, strikes.shot_at = self.escort.covers, self.escort.shoots_at
         return [

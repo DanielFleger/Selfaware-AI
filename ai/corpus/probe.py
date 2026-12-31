@@ -15,12 +15,19 @@ All addresses are grounded directly in `OpenSHC/src/OpenSHC/` (target SHC 1.41 H
   - `DAT_TroopDefinedData::PeasantSpawnClockSkirmish[21]` `0x00AB8EC8` (21 words)
   - `DAT_TroopDefinedData::BarracksUnitCost[7]`           `0x00AB9114` (7 words)
   - `DAT_TroopDefinedData::NonEuroUnitCost[11]`           `0x00AB913C` (11 words)
+  - `DAT_UnitPropertiesDefinedData::UNIT_MOVEMENT_SPEED_ARRAY[80]` `0x00B4E5A0` (80 words)
+  - `DAT_UnitPropertiesDefinedData::BASE_HP[80]`          `0x00B4E960` (80 words)
+  - `DAT_UnitPropertiesDefinedData::ARROW_DAMAGE[80]`     `0x00B4EAA0` (80 words)
+  - `DAT_UnitPropertiesDefinedData::STONE_DAMAGE[80]`     `0x00B4EBE0` (80 words)
+  - `DAT_UnitPropertiesDefinedData::BOLT_DAMAGE[80]`      `0x00B4ED20` (80 words)
+  - `DAT_UnitPropertiesDefinedData::MELEE_DAMAGE[80][80]` `0x00B4EE60` (80 words / attacker row)
 
 100% Python stdlib-only.
 """
 
 from __future__ import annotations
 
+import collections
 import json
 import struct
 from dataclasses import replace
@@ -218,6 +225,307 @@ WORDS_BARRACKS_UNIT_COST = 7
 
 ADDR_NON_EURO_UNIT_COST = 0x00AB913C  # TroopDefinedData::NonEuroUnitCost[11]
 WORDS_NON_EURO_UNIT_COST = 11
+
+# OpenSHC DAT_UnitPropertiesDefinedData (0x00B4DF4C, UnitPropertiesDefinedData.hpp:31-40)
+ADDR_UNIT_PROPERTIES = 0x00B4DF4C
+ADDR_UNIT_SPEED = 0x00B4E5A0  # UNIT_MOVEMENT_SPEED_ARRAY[80] (+0x0654)
+WORDS_UNIT_SPEED = 80
+ADDR_UNIT_HEALTH = 0x00B4E960  # BASE_HP[80] (+0x0A14)
+WORDS_UNIT_HEALTH = 80
+ADDR_UNIT_ARROW_DAMAGE = 0x00B4EAA0  # ARROW_DAMAGE[80] (+0x0B54)
+WORDS_UNIT_ARROW_DAMAGE = 80
+ADDR_UNIT_STONE_DAMAGE = 0x00B4EBE0  # STONE_DAMAGE[80] (+0x0C94)
+WORDS_UNIT_STONE_DAMAGE = 80
+ADDR_UNIT_XBOW_DAMAGE = 0x00B4ED20  # BOLT_DAMAGE[80] (+0x0DD4)
+WORDS_UNIT_XBOW_DAMAGE = 80
+ADDR_UNIT_MELEE_DAMAGE = 0x00B4EE60  # MELEE_DAMAGE[80][80] (+0x0F14)
+WORDS_UNIT_MELEE_ROW = 80
+
+# Combat, siege, and utility unit types tracked by live combat probing (all 28 REBALANCER_UNIT_IDS)
+COMBAT_UNIT_IDS: tuple[int, ...] = (
+    UT_TUNNELER,
+    UT_E_ARCHER,
+    UT_E_XBOW,
+    UT_E_SPEAR,
+    UT_E_PIKE,
+    UT_E_MACE,
+    UT_E_SWORD,
+    UT_E_KNIGHT,
+    UT_E_LADDER,
+    UT_E_ENGINEER,
+    UT_PRIEST,
+    UT_E_MONK,
+    UT_S_CATAPULT,
+    UT_S_TREBUCHET,
+    UT_S_MANGONEL,
+    UT_LORD,
+    UT_S_TOWER,
+    UT_S_BATTERINGRAM,
+    UT_S_SHIELD,
+    UT_S_BALLISTA,
+    UT_A_ARCHER,
+    UT_A_SLAVE,
+    UT_A_SLINGER,
+    UT_A_ASSASSIN,
+    UT_A_HARCHER,
+    UT_A_SWORDSMAN,
+    UT_A_FIRETHROWER,
+    UT_S_FBALLISTA,
+)
+COMBAT_MELEE_ATTACKER_IDS: tuple[int, ...] = (
+    UT_TUNNELER,
+    UT_E_ARCHER,
+    UT_E_XBOW,
+    UT_E_SPEAR,
+    UT_E_PIKE,
+    UT_E_MACE,
+    UT_E_SWORD,
+    UT_E_KNIGHT,
+    UT_E_LADDER,
+    UT_E_ENGINEER,
+    UT_E_MONK,
+    UT_LORD,
+    UT_A_ARCHER,
+    UT_A_SLAVE,
+    UT_A_SLINGER,
+    UT_A_ASSASSIN,
+    UT_A_HARCHER,
+    UT_A_SWORDSMAN,
+    UT_A_FIRETHROWER,
+)
+_MELEE_MODE_DEFENDERS: tuple[int, ...] = (
+    UT_E_ARCHER,
+    UT_E_XBOW,
+    UT_E_SPEAR,
+    UT_E_PIKE,
+    UT_E_MACE,
+    UT_E_SWORD,
+    UT_E_KNIGHT,
+    UT_E_MONK,
+    UT_LORD,
+    UT_A_ARCHER,
+    UT_A_SLAVE,
+    UT_A_SLINGER,
+    UT_A_ASSASSIN,
+    UT_A_HARCHER,
+    UT_A_SWORDSMAN,
+    UT_A_FIRETHROWER,
+)
+
+# Exact Vanilla SHC 1.41 HD (3BB0A8C1) unit combat baselines read from DAT_UnitPropertiesDefinedData.
+# Only RAM entries diverging from these exact Vanilla values are recorded as overrides on LiveRuleset,
+# preserving bit-for-bit Vanilla fingerprint parity while surfacing every modded combat change live.
+_VANILLA_UNIT_SPEED: Mapping[int, int] = MappingProxyType(
+    {
+        5: 1,
+        22: 1,
+        23: 2,
+        24: 1,
+        25: 2,
+        26: 1,
+        27: 4,
+        28: 1,
+        29: 1,
+        30: 1,
+        33: 2,
+        37: 2,
+        39: 6,
+        40: 1,
+        41: 1,
+        55: 2,
+        58: 3,
+        59: 3,
+        60: 1,
+        61: 1,
+        70: 1,
+        71: 1,
+        72: 1,
+        73: 1,
+        74: 1,
+        75: 3,
+        76: 2,
+        77: 5,
+    }
+)
+_VANILLA_UNIT_HEALTH: Mapping[int, int] = MappingProxyType(
+    {
+        5: 10000,
+        22: 10000,
+        23: 15000,
+        24: 10000,
+        25: 50000,
+        26: 15000,
+        27: 25000,
+        28: 20000,
+        29: 5000,
+        30: 5000,
+        33: 2500,
+        37: 15000,
+        39: 10000,
+        40: 12000,
+        41: 10000,
+        55: 150000,
+        58: 240000,
+        59: 150000,
+        60: 10000,
+        61: 10000,
+        70: 12000,
+        71: 6000,
+        72: 9000,
+        73: 15000,
+        74: 10000,
+        75: 20000,
+        76: 7000,
+        77: 10000,
+    }
+)
+_VANILLA_UNIT_ARROW_DAMAGE: Mapping[int, int] = MappingProxyType(
+    {
+        5: 5000,
+        22: 2000,
+        23: 1500,
+        24: 3500,
+        25: 1000,
+        26: 1000,
+        27: 150,
+        28: 150,
+        29: 1000,
+        30: 2000,
+        33: 15000,
+        37: 4000,
+        39: 300,
+        40: 200,
+        41: 1200,
+        55: 100,
+        58: 3000,
+        59: 3000,
+        60: 50,
+        61: 2000,
+        70: 2000,
+        71: 7000,
+        72: 4000,
+        73: 1500,
+        74: 1250,
+        75: 300,
+        76: 1250,
+        77: 500,
+    }
+)
+_VANILLA_UNIT_STONE_DAMAGE: Mapping[int, int] = MappingProxyType(
+    {
+        5: 5000,
+        22: 1000,
+        23: 750,
+        24: 1800,
+        25: 500,
+        26: 500,
+        27: 150,
+        28: 150,
+        29: 2500,
+        30: 2000,
+        33: 5000,
+        37: 500,
+        39: 200,
+        40: 150,
+        41: 1000,
+        55: 100,
+        58: 2000,
+        59: 2000,
+        60: 10,
+        61: 1000,
+        70: 500,
+        71: 4000,
+        72: 3000,
+        73: 500,
+        74: 500,
+        75: 200,
+        76: 400,
+        77: 100,
+    }
+)
+_VANILLA_UNIT_XBOW_DAMAGE: Mapping[int, int] = MappingProxyType(
+    {
+        5: 15000,
+        22: 15000,
+        23: 5000,
+        24: 15000,
+        25: 3000,
+        26: 5000,
+        27: 2200,
+        28: 2500,
+        29: 2500,
+        30: 10000,
+        33: 15000,
+        37: 7000,
+        39: 1500,
+        40: 1000,
+        41: 1500,
+        55: 150,
+        58: 8000,
+        59: 8000,
+        60: 150,
+        61: 3000,
+        70: 10000,
+        71: 6000,
+        72: 8000,
+        73: 8000,
+        74: 8000,
+        75: 8000,
+        76: 8000,
+        77: 500,
+    }
+)
+# Exact Vanilla 1.41 MELEE_DAMAGE[att][def] stored as (modal_damage, {def: exception_damage})
+_VANILLA_UNIT_MELEE: Mapping[int, tuple[int, Mapping[int, int]]] = MappingProxyType(
+    {
+        5: (25, MappingProxyType({71: 40, 72: 30})),
+        22: (10, MappingProxyType({40: 2, 71: 20, 72: 20})),
+        23: (10, MappingProxyType({40: 2, 71: 20, 72: 20})),
+        24: (20, MappingProxyType({29: 100, 40: 6, 71: 40, 72: 30})),
+        25: (20, MappingProxyType({29: 100, 40: 12, 71: 40, 72: 40})),
+        26: (75, MappingProxyType({27: 25, 28: 25, 40: 20, 71: 150, 72: 120})),
+        27: (100, MappingProxyType({27: 50, 28: 50, 40: 40, 71: 200, 72: 150})),
+        28: (80, MappingProxyType({27: 50, 28: 50, 40: 30, 71: 160, 72: 120})),
+        29: (2, MappingProxyType({})),
+        30: (2, MappingProxyType({})),
+        37: (50, MappingProxyType({71: 80, 72: 80})),
+        55: (150, MappingProxyType({71: 200, 72: 200})),
+        70: (
+            15,
+            MappingProxyType(
+                {
+                    5: 10,
+                    29: 10,
+                    30: 10,
+                    33: 10,
+                    37: 10,
+                    39: 10,
+                    40: 2,
+                    41: 10,
+                    55: 10,
+                    58: 10,
+                    59: 10,
+                    60: 10,
+                    61: 10,
+                    70: 20,
+                    71: 30,
+                    72: 30,
+                    73: 20,
+                    74: 20,
+                    75: 20,
+                    76: 20,
+                    77: 20,
+                }
+            ),
+        ),
+        71: (10, MappingProxyType({40: 2, 71: 20, 72: 20})),
+        72: (20, MappingProxyType({40: 2, 71: 25, 72: 25})),
+        73: (80, MappingProxyType({40: 2, 71: 250, 72: 250})),
+        74: (20, MappingProxyType({40: 2, 71: 25, 72: 25})),
+        75: (100, MappingProxyType({27: 50, 28: 50, 40: 40, 71: 200, 72: 150})),
+        76: (15, MappingProxyType({40: 2, 71: 25})),
+    }
+)
 
 # --- Verified OpenSHC / Rebalancer-1.1.9 Hook Sites (SHC 1.41 HD 3BB0A8C1) ---
 # Every VA is AOB-verified directly against Stronghold Crusader.exe (3BB0A8C1) and
@@ -555,6 +863,11 @@ def start_resources_address(player_slot: int) -> int:
     return ADDR_PLAYERS + player_slot * PLAYER_SIZE + OFF_START_RESOURCES
 
 
+def unit_melee_row_address(attacker_unit_type: int) -> int:
+    """Virtual address of `DAT_UnitPropertiesDefinedData::MELEE_DAMAGE[attacker_unit_type][80]`."""
+    return ADDR_UNIT_MELEE_DAMAGE + attacker_unit_type * WORDS_UNIT_MELEE_ROW * 4
+
+
 def capabilities_for_layout(layout_id: str) -> ProbeCapabilities:
     """Return verified RAM probe capabilities for `layout_id`; unknown layouts disable probing."""
     if layout_id in KNOWN_LAYOUTS:
@@ -601,6 +914,15 @@ def build_tick0_probe(
         {"peek": ADDR_PEASANT_CLOCK_SKIRMISH, "worte": WORDS_PEASANT_CLOCK_SKIRMISH},
         {"peek": ADDR_BARRACKS_UNIT_COST, "worte": WORDS_BARRACKS_UNIT_COST},
         {"peek": ADDR_NON_EURO_UNIT_COST, "worte": WORDS_NON_EURO_UNIT_COST},
+        {"peek": ADDR_UNIT_SPEED, "worte": WORDS_UNIT_SPEED},
+        {"peek": ADDR_UNIT_HEALTH, "worte": WORDS_UNIT_HEALTH},
+        {"peek": ADDR_UNIT_ARROW_DAMAGE, "worte": WORDS_UNIT_ARROW_DAMAGE},
+        {"peek": ADDR_UNIT_STONE_DAMAGE, "worte": WORDS_UNIT_STONE_DAMAGE},
+        {"peek": ADDR_UNIT_XBOW_DAMAGE, "worte": WORDS_UNIT_XBOW_DAMAGE},
+        *(
+            {"peek": unit_melee_row_address(uid), "worte": WORDS_UNIT_MELEE_ROW}
+            for uid in COMBAT_MELEE_ATTACKER_IDS
+        ),
     ]
     if include_hooks and caps.trampoline_hooks:
         sites = DEFAULT_HOOK_SITES if hook_sites is None else hook_sites
@@ -911,6 +1233,99 @@ def decode_ram_snapshot(
                 u_gold[uid] = int(cost)
     got_unit_costs = raw_eu is not None and raw_ar is not None
 
+    # --- 8b. Unit combat tables from DAT_UnitPropertiesDefinedData (0x00B4DF4C) ---
+    u_hp = dict(base.unit_health)
+    raw_hp = _read_bytes(ram, ADDR_UNIT_HEALTH, WORDS_UNIT_HEALTH * 4)
+    if raw_hp is not None:
+        vals = struct.unpack_from(f"<{WORDS_UNIT_HEALTH}i", raw_hp)
+        for uid in COMBAT_UNIT_IDS:
+            val = vals[uid]
+            if val > 0:
+                if val != _VANILLA_UNIT_HEALTH[uid]:
+                    u_hp[uid] = val
+                else:
+                    u_hp.pop(uid, None)
+
+    u_arr = dict(base.unit_arrow_damage)
+    raw_arr = _read_bytes(ram, ADDR_UNIT_ARROW_DAMAGE, WORDS_UNIT_ARROW_DAMAGE * 4)
+    if raw_arr is not None:
+        vals = struct.unpack_from(f"<{WORDS_UNIT_ARROW_DAMAGE}i", raw_arr)
+        for uid in COMBAT_UNIT_IDS:
+            val = vals[uid]
+            if 0 <= val <= 1_000_000:
+                if val != _VANILLA_UNIT_ARROW_DAMAGE[uid]:
+                    u_arr[uid] = val
+                else:
+                    u_arr.pop(uid, None)
+
+    u_stone = dict(base.unit_stone_damage)
+    raw_stn = _read_bytes(ram, ADDR_UNIT_STONE_DAMAGE, WORDS_UNIT_STONE_DAMAGE * 4)
+    if raw_stn is not None:
+        vals = struct.unpack_from(f"<{WORDS_UNIT_STONE_DAMAGE}i", raw_stn)
+        for uid in COMBAT_UNIT_IDS:
+            val = vals[uid]
+            if 0 <= val <= 1_000_000:
+                if val != _VANILLA_UNIT_STONE_DAMAGE[uid]:
+                    u_stone[uid] = val
+                else:
+                    u_stone.pop(uid, None)
+
+    u_xbow = dict(base.unit_xbow_damage)
+    raw_xbow = _read_bytes(ram, ADDR_UNIT_XBOW_DAMAGE, WORDS_UNIT_XBOW_DAMAGE * 4)
+    if raw_xbow is not None:
+        vals = struct.unpack_from(f"<{WORDS_UNIT_XBOW_DAMAGE}i", raw_xbow)
+        for uid in COMBAT_UNIT_IDS:
+            val = vals[uid]
+            if 0 <= val <= 1_000_000:
+                if val != _VANILLA_UNIT_XBOW_DAMAGE[uid]:
+                    u_xbow[uid] = val
+                else:
+                    u_xbow.pop(uid, None)
+
+    u_speed = dict(base.unit_speed_level)
+    raw_spd = _read_bytes(ram, ADDR_UNIT_SPEED, WORDS_UNIT_SPEED * 4)
+    if raw_spd is not None:
+        vals = struct.unpack_from(f"<{WORDS_UNIT_SPEED}i", raw_spd)
+        for uid in COMBAT_UNIT_IDS:
+            val = vals[uid]
+            if 0 <= val <= 100:
+                if val != _VANILLA_UNIT_SPEED[uid]:
+                    u_speed[uid] = val
+                else:
+                    u_speed.pop(uid, None)
+
+    u_melee = dict(base.unit_base_melee)
+    u_melee_vs: dict[int, dict[int, int]] = {k: dict(v) for k, v in base.unit_melee_vs.items()}
+    for att in COMBAT_MELEE_ATTACKER_IDS:
+        raw_row = _read_bytes(ram, unit_melee_row_address(att), WORDS_UNIT_MELEE_ROW * 4)
+        if raw_row is None:
+            continue
+        row_vals = struct.unpack_from(f"<{WORDS_UNIT_MELEE_ROW}i", raw_row)
+        van_base, van_exc = _VANILLA_UNIT_MELEE[att]
+        if all(row_vals[vic] == van_exc.get(vic, van_base) for vic in COMBAT_UNIT_IDS):
+            u_melee.pop(att, None)
+            u_melee_vs.pop(att, None)
+            continue
+        counts = collections.Counter(row_vals[vic] for vic in _MELEE_MODE_DEFENDERS)
+        mode_val = max(
+            counts.keys(),
+            key=lambda v: (counts[v], v == row_vals[UT_E_ARCHER], -v),
+        )
+        if mode_val != van_base:
+            u_melee[att] = mode_val
+            vs_row = {vic: row_vals[vic] for vic in COMBAT_UNIT_IDS if row_vals[vic] != mode_val}
+        else:
+            u_melee.pop(att, None)
+            vs_row = {
+                vic: row_vals[vic]
+                for vic in COMBAT_UNIT_IDS
+                if row_vals[vic] != van_exc.get(vic, van_base)
+            }
+        if vs_row:
+            u_melee_vs[att] = vs_row
+        else:
+            u_melee_vs.pop(att, None)
+
     # --- 9. Trampoline-aware Rebalancer Hooks & Resource Delivery Sites ---
     failed_core: list[str] = []
     tax, tax_failed = _decode_tax_hooks(ram, sites, base.tax)
@@ -964,6 +1379,13 @@ def decode_ram_snapshot(
         resource_delivery=MappingProxyType(r_deliv),
         resource_skirmish_bonus=MappingProxyType(r_bonus),
         unit_gold_cost=MappingProxyType(u_gold),
+        unit_health=MappingProxyType(u_hp),
+        unit_arrow_damage=MappingProxyType(u_arr),
+        unit_xbow_damage=MappingProxyType(u_xbow),
+        unit_stone_damage=MappingProxyType(u_stone),
+        unit_speed_level=MappingProxyType(u_speed),
+        unit_base_melee=MappingProxyType(u_melee),
+        unit_melee_vs=MappingProxyType({k: MappingProxyType(v) for k, v in u_melee_vs.items()}),
         iron_double_pickup=iron_double,
         leather_per_cow=leather_per_cow,
         siege_half_ammo=siege_half,

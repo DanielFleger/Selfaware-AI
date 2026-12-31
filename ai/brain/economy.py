@@ -352,7 +352,7 @@ def surplus(
         return []
     goods = s.get("goods") or {FRUIT_WARE: s["fruit"], WOOD_WARE: s["wood"]}
     keep, found = keep or {}, []
-    kept = FOOD_KEPT
+    kept = max(FOOD_KEPT, sum(keep.get(w, 0) for w in works.FOOD))
     kind = max(works.FOOD, key=lambda ware: (goods.get(ware, 0), ware))
     stock = goods.get(kind, 0)
     if stock >= LOT and s["food"] - lot(stock) >= kept:
@@ -478,16 +478,13 @@ def household(
             lacking = max(0, eaten - made)
             if not lacking or (level <= now and s["food"] >= eaten):
                 levels[level] = 0
-            elif buy and (
-                (level <= NORMAL and lacking * buy <= gold)
-                or (
-                    sub50_recovery
-                    and level > NORMAL
-                    and math.ceil(lacking / LOT) * LOT * buy <= gold
-                )
+            elif (
+                buy
+                and (level <= NORMAL or sub50_recovery)
+                and math.ceil(lacking / LOT) * LOT * buy <= gold
             ):
-                # she buys up to normal rations, or discrete 5-piece market lots (`ProcessBuyOrSell.cpp:17`)
-                # of extra/double rations to escape a sub-50 population stall
+                # OpenSHC `ProcessBuyOrSell.cpp:16-23` buys in discrete 5-piece market lots (`LOT = 5`)
+                # for every purchased ration level (up to normal rations, or extra/double during sub-50 stall recovery)
                 levels[level] = lacking
     found = []
     for level, bought in levels.items():

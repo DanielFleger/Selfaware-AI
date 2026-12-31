@@ -608,3 +608,34 @@ def test_sub50_recovery_requires_discrete_5_piece_market_lot_affordability():
         economy.household(stalled_20, True, APPLE, made=0.0, buy=8.0, gold=80.0)[0]
         == economy.DOUBLE
     )
+
+
+def test_household_enforces_whole_lot_affordability_for_normal_and_half_rations():
+    """Astra P1: OpenSHC ProcessBuyOrSell.cpp:16-23 buys in whole 5-piece lots (LOT = 5)
+    for EVERY purchased ration level, including NORMAL (level == 2) and HALF (level == 1)."""
+    # Exact Astra fixture: population=4, food=0, popularity=36, gold=15, buy=8
+    # 1 lot costs 5 * 8 = 40g > 15g -> NORMAL (and HALF/EXTRA/DOUBLE) MUST NOT be selected!
+    stalled = dict(
+        household_of(economy.NORMAL, popularity=36.0, people=4),
+        food=0,
+        food_part=-2.0,
+        weekly_change_without_tax=-2.0,
+    )
+    level_15, _, _, _ = economy.household(stalled, True, APPLE, made=0.0, buy=8.0, gold=15.0)
+    assert level_15 == 0
+    level_39, _, _, _ = economy.household(stalled, True, APPLE, made=0.0, buy=8.0, gold=39.0)
+    assert level_39 == 0
+
+    # Non-sub50 castle (popularity=80) also requires 1 whole lot (40g) before buying NORMAL rations
+    healthy_empty = dict(
+        household_of(economy.NORMAL, popularity=80.0, people=4),
+        food=0,
+        food_part=-2.0,
+        weekly_change_without_tax=-2.0,
+    )
+    assert economy.household(healthy_empty, True, APPLE, made=0.0, buy=8.0, gold=15.0)[0] == 0
+    assert economy.household(healthy_empty, True, APPLE, made=0.0, buy=8.0, gold=39.0)[0] == 0
+    assert (
+        economy.household(healthy_empty, True, APPLE, made=0.0, buy=8.0, gold=40.0)[0]
+        == economy.NORMAL
+    )
