@@ -140,6 +140,7 @@ shops = load("samurai_shops", "ai", "brain", "shops.py")
 watch = situation.watch
 record = load("samurai_record", "ai", "record", "record.py")
 taught = load("samurai_memory", "ai", "record", "memory.py")
+track = load("samurai_track", "ai", "record", "track.py")
 
 MATCHES = os.path.join(
     REPO, "data", "research", "matches"
@@ -507,6 +508,7 @@ class Player:
     `since` is the second, by this computer's clock, from which she has been watching: a match that began later she has
     seen from its start (the game marks a match with the second it was started, the view's "seed").
     `snapshot_ticks` is how many ticks lie between two lists of every unit and building in the record; None: no list.
+    `tail` gives what the eye has written down since the last time of what everybody on the map did (track.Tail), for the record.
     `release` takes back the order her starter gave the eye in the game (which seat to keep hers); she calls it when
     she finds that she cannot play in this game.
     `slot` is the place she is to play and `how` the way it came to her: "told" (Daniel named it) or "shown" (the game
@@ -530,6 +532,7 @@ class Player:
         journal=None,
         since=None,
         snapshot_ticks=None,
+        tail=None,
         release=None,
         how="told",
         lock=None,
@@ -574,7 +577,7 @@ class Player:
         self.experience, self.game_key = experience, game_key
         # what she is told a worker of each chain brings before she has a month end of her own: ware -> gold
         self.told_worth = dict(known or {})
-        self.snapshot_ticks = snapshot_ticks
+        self.snapshot_ticks, self.tail = snapshot_ticks, tail
         self.release = release or (lambda: None)
         self.lock = lock or (lambda tick, units, place: None)
         self.names = names or {}
@@ -844,6 +847,15 @@ class Player:
         if self.journal is not None:
             self.journal.note(kind, tick=tick, **fields)
 
+    def write_track(self):
+        """Beside the record: what the eye has written down since the last time of what everybody on the map did (ai/eye/eye.lua, track).
+        It holds what no player sees; nothing of it is for her play. An eye without a track may have left a file of an earlier game."""
+        if self.journal is None or self.tail is None or "track_failed" not in self.last:
+            return
+        text = self.tail.since(self.last.get("seed"))
+        if text:
+            self.note("track", self.last["tick"], text=text)
+
     def places(self, view):
         """The places that hold a keep, as the record's header names them."""
         held = set()
@@ -873,6 +885,7 @@ class Player:
     def leave(self):
         """The game left the match she was in (a menu, a load, the end) - or her place is no longer hers to play."""
         if self.last is not None and not self.outside:
+            self.write_track()
             self.note("event", self.last["tick"], name="match_left")
         self.outside = True
         self.unclaim()
@@ -897,6 +910,8 @@ class Player:
     def closing(self):
         """The game has ended: the last line of the record of the match she was in, and the end of its snapshots."""
         if self.last is not None:
+            if not self.outside:
+                self.write_track()
             self.note("event", self.last["tick"], name="game_closed")
         if self.journal is not None:
             self.journal.close()
@@ -927,9 +942,9 @@ class Player:
         self.last = view
         self.met[view.get("seed")] = view["tick"]
         if view.get("dodge_failed"):
-            self.once(
-                "Takt %d: Das Ausweichen vor Pfeilen im Spiel bricht mit einem Fehler ab." % view["tick"]
-            )
+            self.once("Das Ausweichen vor Pfeilen im Spiel bricht mit einem Fehler ab.")
+        if view.get("track_failed"):
+            self.once("Die Spur aller Einheiten im Spiel bricht mit einem Fehler ab.")
         if self.leaving:
             self.let_go(view)
         if self.stopped or self.watching:
@@ -1031,7 +1046,7 @@ class Player:
         return {"tick": taken, "units": units, "buildings": buildings, "flames": flames}
 
     def snapshot(self, seen):
-        """Beside the record: the lists she has just had, when a snapshot is due. They hold what no player sees."""
+        """Beside the record: the lists she has just had, when a snapshot is due, and the track up to here. They hold what no player sees."""
         if seen and seen["due"]:
             self.note(
                 "snapshot",
@@ -1040,6 +1055,7 @@ class Player:
                 units=seen["units"],
                 buildings=seen["buildings"],
             )
+            self.write_track()
 
     def came_in(self, view):
         """True when this view is her first of a match - or of the match as a load left it."""
@@ -7155,6 +7171,7 @@ def main(argv):
             journal=journals[-1],
             since=since,
             snapshot_ticks=getattr(limits, "SNAPSHOT_TICKS", None),
+            tail=track.Tail(os.path.join(bridge, "track.txt")),
             release=lambda: drop_seat(
                 held, bridge, [p for p in player.players if p not in (None, place)]
             ),

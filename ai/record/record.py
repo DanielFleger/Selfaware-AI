@@ -19,6 +19,8 @@ A line has a "kind":
   snapshot  every unit and every building of the map at one tick, as two tables with English column names
             (ai/record/tables.py). It is marked "all_knowing": it holds what no player sees - the other castles'
             stores, every unit's target (Daniel 04.11.2026: she may use only what a human can see).
+  track     what everybody on the map did since the line before, tick by tick, as the eye in the game wrote it down: "text"
+            (ai/eye/eye.lua lists its lines, ai/record/track.py puts the match together again). As all-knowing as a snapshot
 
 Snapshots do not stand in the record itself but in files of their own next to it (snapshot_path): she takes one at
 every tick she sees (Daniel 24.12.2026: "jeden takt, später wenn man merkt dass es keinen mehrgewinn bietet auch
@@ -79,7 +81,8 @@ ENDING = ".jsonl.gz"  # of a record's file name
 LEVEL = 6
 SNAPSHOTS = ".snapshots-%d.jsonl.gz"  # of a file with snapshots: the record's name with this ending and the part's number
 
-KINDS = ("header", "event", "decision", "outcome", "order", "month", "snapshot")
+KINDS = ("header", "event", "decision", "outcome", "order", "month", "snapshot", "track")
+BESIDE = ("snapshot", "track")  # these stand in the file of the snapshots, not in the record itself
 EVENTS = (
     "place_taking",  # she writes the human entry of a computer place
     "place_taken",  # the eye shows the place as hers
@@ -322,11 +325,11 @@ WORDS = frozenset(
     stockpile granary quarter fields lost goals ticks sent lit spread fall believed gather razed blocks armoury
     huts seconds questions waited fighters parts lists books ground recruits workshops defences market
     aim choices chance luck health gate line moat climbs lane runs now later wave hunt elsewhere comes men does small
-    weighs work houses lord killed book""".split()
+    weighs work houses lord killed book text""".split()
 )
 TEXTS = frozenset(
     """kind language match time_utc written_by commit instance folder name version map wanted answer result
-    how columns verb mode reason purpose chain why aim does""".split()
+    how columns verb mode reason purpose chain why aim does text""".split()
 )  # the only fields that may hold text; every other field holds numbers, lists or further fields
 FIELDS = {  # what a line of each kind may carry beside its kind
     "header": "format language match time_utc written_by commit game map seed seat tick places".split(),
@@ -336,6 +339,7 @@ FIELDS = {  # what a line of each kind may carry beside its kind
     "order": "tick verb mode purpose units around to target building unit_type number level ware because answer aim runs".split(),
     "month": "tick index made people worth".split(),
     "snapshot": "tick all_knowing units buildings".split(),
+    "track": "tick text".split(),
 }
 CODE_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")  # a name of the game's own code, like BT_GRANARY
 HER_EXTENSION = "Selfaware-AI"
@@ -485,8 +489,8 @@ class Stream:
     def __init__(self, path):
         self.path, self.file, self.begun = path, None, False
 
-    def line(self, **fields):
-        line = dict(kind="snapshot", **fields)
+    def line(self, kind="snapshot", **fields):
+        line = dict(kind=kind, **fields)
         check(line)
         if self.file is None:
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
@@ -711,8 +715,18 @@ def snapshots(path, lines):
         if part["number"] not in files:
             continue
         for snapshot in each(files[part["number"]]):
-            if up_to is None or snapshot["tick"] <= up_to:
+            if snapshot.get("kind", "snapshot") == "snapshot" and (up_to is None or snapshot["tick"] <= up_to):
                 yield snapshot
+
+
+def tracks(path, lines):
+    """The pieces of the track of the match as it stands now, in order, for track.Track: `lines` are the lines of the record at `path`.
+    A part that was left for a loaded game comes whole; the track begins anew at the tick of the load and drops what was later."""
+    files = dict(snapshot_files(path))
+    for part, _ in standing(lines):
+        for line in each(files[part["number"]]) if part["number"] in files else ():
+            if line.get("kind") == "track":
+                yield line["text"]
 
 
 def her_place(lines):
@@ -819,8 +833,8 @@ class Journal:
         if self.record is None:
             return
         try:
-            if kind == "snapshot":
-                self.stream.line(**fields)
+            if kind in BESIDE:
+                self.stream.line(kind, **fields)
             else:
                 self.record.line(kind, **fields)
         except OSError as error:
