@@ -1185,9 +1185,7 @@ class Council:
         self.post = None  # the tile her lord stood on when they were told where to stand
         # man of hers who is led home around what would hit him -> (the tile he was sent to, the tiles of his way, those on which he turns) (_lead_home)
         self.led = {}
-        self._pending_lead_home = (
-            set()
-        )  # units deferred by distinct-goal budget in _lead_home; reconsidered next look
+        self._pending_lead_home = {}  # unit -> defer age for distinct-goal budget in _lead_home (fair starvation-free scheduling)
         self.lord_out = False  # whether her lord has been sent down from his keep (_lord)
         self.lord_nr = None  # unit number of her own lord when sent to fight (_lord)
         self.held = False  # whether everybody is needed at her keep (_lord_in_danger)
@@ -1561,13 +1559,13 @@ class Council:
             self._unit_uids.pop(dead, None)
             self._siege_watchdog.pop(dead, None)
             self._def_role_state.pop(dead, None)
-            self._pending_lead_home.discard(dead)
+            self._pending_lead_home.pop(dead, None)
         for nr in reused:
             self.given.pop(nr, None)
             self.stood.pop(nr, None)
             self.told.pop(nr, None)
             self.led.pop(nr, None)
-            self._pending_lead_home.discard(nr)
+            self._pending_lead_home.pop(nr, None)
             self._siege_watchdog.pop(nr, None)
             self._def_role_state.pop(nr, None)
             self.marks.pop(nr, None)
@@ -2044,7 +2042,7 @@ class Council:
         scene_obj = None
         pending_new = []
         active_candidates = set()
-        reconsider = set(news) | self._pending_lead_home
+        reconsider = set(news) | set(self._pending_lead_home)
         for nr, (verb, goal) in self.given.items():
             here = s["positions"].get(nr)
             if verb not in ("guard", "move") or nr in busy or nr in stuck_siege or here is None:
@@ -2060,7 +2058,7 @@ class Council:
                 near = min(range(len(way[1])), key=lambda n: distance(way[1][n], here_t))
                 if not any(map(scene_obj.burns, way[1][near:])):
                     self.led[nr] = way
-                    self._pending_lead_home.discard(nr)
+                    self._pending_lead_home.pop(nr, None)
                     continue
             kind = s["kinds"].get(nr)
             danger = scene_obj if kind == ASSASSIN else scene_obj.seen_by_all()
@@ -2069,24 +2067,32 @@ class Council:
             is_new = nr in reconsider
             if not (way or in_harm or is_new):
                 continue
-            pending_new.append((0 if in_harm else 1, nr, kind, here_t, goal, way, is_new, in_harm))
+            defer_age = self._pending_lead_home.get(nr, 0)
+            pending_new.append(
+                (0 if in_harm else 1, -defer_age, nr, kind, here_t, goal, way, is_new, in_harm)
+            )
         # Drop any pending unit that is no longer moving/guarding or has arrived
-        self._pending_lead_home.intersection_update(active_candidates)
-        # Prioritize units actually in fire/arrow harm first; bound new *distinct destination*
-        # searches per look (`_LEAD_HOME_MAX_NEW_GOALS`) while allowing unlimited units sharing an
-        # already-computed reverse tree on the same look (<0.05 ms/unit). Any overflow unit stays
-        # queued in `self._pending_lead_home` so ZERO units are ever permanently dropped!
-        pending_new.sort(key=lambda item: (item[0], item[1]))
+        for stale in list(self._pending_lead_home):
+            if stale not in active_candidates:
+                del self._pending_lead_home[stale]
+        # Prioritize units actually in fire/arrow harm first, then longest-deferred units
+        # (strict aging prevents lower-numbered burning-bottleneck units from starving higher-ID
+        # deferred units across looks), bounding new *distinct destination* searches per look
+        # (`_LEAD_HOME_MAX_NEW_GOALS`) while letting unlimited units share an already-computed
+        # reverse tree on the same look (<0.05 ms/unit).
+        pending_new.sort(key=lambda item: (item[0], item[1], item[2]))
         searched_goals = set()
-        for _prio, nr, kind, here_t, goal, way, is_new, in_harm in pending_new:
+        for _prio, _neg_age, nr, kind, here_t, goal, way, is_new, in_harm in pending_new:
             goal_key = (tuple(goal), kind == ASSASSIN)
             if not in_harm and goal_key not in searched_goals:
                 if len(searched_goals) >= _LEAD_HOME_MAX_NEW_GOALS:
-                    self._pending_lead_home.add(nr)
+                    self._pending_lead_home[nr] = self._pending_lead_home.get(nr, 0) + 1
+                    if way:
+                        self.led[nr] = way
                     continue
             searched_goals.add(goal_key)
             computed = self._way_home(scene_obj, kind, here_t, goal, nr, way, is_new)
-            self._pending_lead_home.discard(nr)
+            self._pending_lead_home.pop(nr, None)
             if computed:
                 self.led[nr] = computed
         return []

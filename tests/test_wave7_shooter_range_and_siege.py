@@ -418,7 +418,7 @@ def test_wave7b_fast_lead_home_guard_and_defensive_hysteresis():
     c_shared._lead_home(s_shared, set(shared_units))
     # All 24 units share 2 destinations (<= 6 distinct-goal cap) -> ALL 24 routed on look 1!
     assert set(c_shared.led) == set(shared_units)
-    assert c_shared._pending_lead_home == set()
+    assert not c_shared._pending_lead_home
 
     # Now test 10 units with 10 DISTINCT destinations (> _LEAD_HOME_MAX_NEW_GOALS=6) + 1 in active harm!
     c_distinct = army.Council()
@@ -445,7 +445,7 @@ def test_wave7b_fast_lead_home_guard_and_defensive_hysteresis():
     # Look 2 with empty `news=set()`: ALL remaining deferred units are processed -> ZERO permanently dropped!
     c_distinct._lead_home(s_dist, set())
     assert set(c_distinct.led) == set(dist_units) | {harm_unit}
-    assert c_distinct._pending_lead_home == set()
+    assert not c_distinct._pending_lead_home
 
     # 4. Defensive reassignment hysteresis: rapid _comes flicker damps rings_home re-entry,
     #    while safety pull-back & urgent threat_at_home respond with ZERO delay!
@@ -1369,3 +1369,89 @@ def test_wave7b_custom_pack_scheduling_non_elo_cap_margin_and_custom_plugin_deep
     rep_collision = validate_series_fn(series_out)
     assert rep_collision.ok is False
     assert any("lobby_slot collision" in err for err in rep_collision.errors)
+
+
+def test_wave72_lead_home_aging_prevents_burning_bottleneck_starvation(monkeypatch):
+    """Astra P0 (2e720be): 7 distinct destinations where units 1-6 cross a burning bottleneck
+    (unavoidable harm 67 on every look) and unit 7 has direct harm 234 with an available zero-harm
+    detour. Across consecutive looks with empty `news`, unit 7 MUST be routed on look 2 instead of
+    starving for 40 looks."""
+    monkeypatch.setattr(army.weave, "corners", lambda _d, tiles, _side: [tiles[-1]])
+
+    class _FakeGameWay:
+        def __init__(self, tiles):
+            self.tiles = tiles
+
+    class _BottleneckScene:
+        at = None
+
+        def __init__(self):
+            self.routed_units = []
+
+        def seen_by_all(self):
+            return self
+
+        def fire_near(self, _pt, _r):
+            return False
+
+        def burns(self, tile):
+            # Bottleneck tiles (200, 100..105) stay burning across every look
+            return tile[0] == 200 and 100 <= tile[1] <= 105
+
+        def harm(self, tile):
+            if self.burns(tile):
+                return 67.0
+            if tile == (200, 200):
+                return 234.0
+            return 0.0
+
+        def way(self, _kind, start, goal):
+            if start[1] == 200:
+                return _FakeGameWay([start, (200, 200), goal])
+            return _FakeGameWay([start, (200, start[1]), goal])
+
+        def home(self, start, goal, _price, _harm=None):
+            if start[1] == 200:
+                # Unit 7 gets a clean zero-harm detour
+                return [start, (200, 210), goal]
+            # Units 1-6 cross the unavoidable burning bottleneck
+            return [start, (200, start[1]), goal]
+
+        def stations(self, tiles, _price, _stage):
+            return [tiles[-1]]
+
+    c = army.Council()
+    scene_obj = _BottleneckScene()
+    positions = {}
+    kinds = {}
+    for idx in range(1, 7):
+        y = 99 + idx  # 100..105
+        positions[idx] = (150, y)
+        kinds[idx] = 24
+        c.given[idx] = ("move", (250, y))
+    positions[7] = (150, 200)
+    kinds[7] = 24
+    c.given[7] = ("move", (250, 200))
+
+    s = {
+        "positions": positions,
+        "kinds": kinds,
+        "scene": lambda: scene_obj,
+    }
+
+    # Look 1: news has all 7 units; units 1-6 take the 6 distinct-goal slots, unit 7 defers (age=1).
+    c._lead_home(s, set(range(1, 8)))
+    assert 7 not in c.led
+    assert c._pending_lead_home.get(7) == 1
+
+    # Look 2 (empty news!): aging puts unit 7 FIRST -> unit 7 MUST get its zero-harm detour!
+    c._lead_home(s, set())
+    assert 7 in c.led
+    assert c.led[7][1] == [(150, 200), (200, 210), (250, 200)]
+    assert 7 not in c._pending_lead_home
+
+    # Subsequent looks keep unit 7 on its clean detour and rotate units 1-6 fairly without starvation.
+    for _ in range(5):
+        c._lead_home(s, set())
+        assert 7 in c.led
+        assert set(c.led).issuperset(set(range(1, 8)))

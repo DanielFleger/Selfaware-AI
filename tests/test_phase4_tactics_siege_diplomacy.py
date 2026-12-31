@@ -2529,20 +2529,22 @@ def test_lua_lagebild_exports_own_stone_ammo_only_and_triggers_reload(tmp_path, 
 
     raw_text = (folder / "abzug_sp2" / "lagebild.txt").read_text(encoding="utf-8")
     lines = raw_text.splitlines()
-    assert lines[1].split()[-1] == "munition"
+    assert lines[1].split()[-2:] == ["munition", "uid"]
     parsed_tick, parsed_table = tables.table(raw_text, tables.UNIT_COLUMNS)
     assert parsed_tick == 900
     assert "stone_ammo" in parsed_table["columns"]
+    assert "uid" in parsed_table["columns"]
 
     seen_units = {u["nr"]: u for u in situation.units_seen(parsed_table, me=2)}
     assert seen_units[50]["stone_ammo"] == 1
     assert seen_units[52]["stone_ammo"] == 16
     assert "stone_ammo" not in seen_units[51]
 
-    # Backward compatibility: legacy lagebild text without `munition` still parses cleanly
-    legacy_text = "\n".join([lines[0]] + [" ".join(line.split()[:-1]) for line in lines[1:]])
+    # Backward compatibility: legacy lagebild text without `munition` / `uid` still parses cleanly
+    legacy_text = "\n".join([lines[0]] + [" ".join(line.split()[:-2]) for line in lines[1:]])
     _, legacy_table = tables.table(legacy_text, tables.UNIT_COLUMNS)
     assert "stone_ammo" not in legacy_table["columns"]
+    assert "uid" not in legacy_table["columns"]
 
     # Feed parsed real table directly into Player.reload_siege_engines via situation.read()
     sent: list[list[dict]] = []

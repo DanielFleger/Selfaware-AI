@@ -1448,3 +1448,188 @@ def test_strike_reinforcement_batch_wait_cap_releases_waiting_men_when_slow(slow
     # Slow recruitment (exceeds 600 ticks/man or 1500 total cap): releases waiting man cleanly!
     strikes.decide(_strike_picture(marching | {201: (160, 200)}, tick=20080, means=slow_means))
     assert 201 in strikes.out
+
+
+def test_wave72_live_unit_uid_end_to_end_tables_lists_and_fairness_masking():
+    """Astra P1 (2e720be):
+    1. `bridge/villagestudio/logik.lua` emits `uid` (Unit + 0x98, OpenSHC Unit.hpp:96) masked to -1
+       for foreign units, and `ai/record/tables.py` accepts `"uid"` in `UNIT_COLUMNS`.
+    2. Through real `Player.lists()` -> `situation.units_seen` -> `situation.read` -> `_extract_own_siege`
+       -> `lead()`, replacing catapult slot 629 from uid=5001 to uid=9999 clears pending reload and
+       frees all 10 reserved stone.
+    3. Direct `situation.read()` NEVER exposes foreign/hidden assassin UID 7777 even when enemy keep
+       is absent, and shared `MatchCache` neutralizes unit `uid` (-1) while keeping building `uid`."""
+    from ai.brain import situation
+    from ai.record import tables as record_tables
+
+    lua_src = (REPO / "bridge" / "villagestudio" / "logik.lua").read_text(encoding="utf-8")
+    assert "munition uid" in lua_src
+    assert "readInt(u + 0x98)" in lua_src
+    assert record_tables.UNIT_COLUMNS.get("uid") == "uid"
+
+    header = " ".join(record_tables.UNIT_COLUMNS.keys())
+    b_header = " ".join(record_tables.BUILDING_COLUMNS.keys())
+
+    def _unit_row(nr, owner, utype, x, y, hp, state, ammo, uid):
+        vals = [
+            nr,
+            owner,
+            utype,
+            x,
+            y,
+            hp,
+            state,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            x,
+            y,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            -1,
+            0,
+            0,
+            ammo,
+            uid,
+        ]
+        return " ".join(str(v) for v in vals)
+
+    lagebild_t1 = "\n".join(
+        [
+            "tick 4000",
+            header,
+            _unit_row(1, 2, facts.LORD, 180, 180, 150000, 1, -1, 1001),
+            _unit_row(629, 2, siege.facts.CATAPULT, 200, 180, 10000, 1, 2, 5001),
+            _unit_row(999, 1, facts.ASSASSIN, 275, 180, 10000, 2, -1, -1),
+        ]
+    )
+    lagebild_t2 = "\n".join(
+        [
+            "tick 4040",
+            header,
+            _unit_row(1, 2, facts.LORD, 180, 180, 150000, 1, -1, 1001),
+            _unit_row(629, 2, siege.facts.CATAPULT, 200, 180, 10000, 1, 2, 9999),
+            _unit_row(999, 1, facts.ASSASSIN, 275, 180, 10000, 2, -1, -1),
+        ]
+    )
+    gebaeude_txt = "\n".join(
+        [
+            b_header,
+            "10 2 1 180 180 5000 4242 1 0 0 0 0 0 180 180",
+        ]
+    )
+
+    state = {"units_txt": lagebild_t1}
+    reloaded: list[int] = []
+
+    class _ProdHands:
+        tick = 4000
+
+        def everything(self, _read_file, _home):
+            return state["units_txt"], gebaeude_txt
+
+        def reload_siege(self, target_id, by_tribe=False):
+            reloaded.append(target_id)
+            return True
+
+    cache = run_mod.MatchCache()
+    p = _make_player(slot=2)
+    p.match_cache = cache
+    p.hands = _ProdHands()
+    p.read_file = lambda _name: ""
+    p.council.decide = lambda _pic: []
+    p.council.trouble = []
+    p.council.raids.claims = lambda: {}
+    p.council.strikes.claims = lambda: {}
+    p.council.strikes.front = lambda _pic: None
+
+    seen1 = p.lists(4000)
+    assert "uid" in seen1["units"]["columns"]
+    u1 = situation.units_seen(seen1["units"], me=2)
+
+    def _eye_view(tick: int, stone: int):
+        goods = [0] * 24
+        goods[facts.EYE_GOODS_INDEX["STONE"]] = stone
+        goods[facts.EYE_GOODS_INDEX["GOLD"]] = 500
+        goods[facts.EYE_GOODS_INDEX["WOOD"]] = 50
+        return {
+            "view": facts.MATCH_VIEW,
+            "tick": tick,
+            "players": [
+                {"slot": 1, "team": 1, "goods": [0] * 24},
+                {
+                    "slot": 2,
+                    "team": 2,
+                    "popularity": 7500,
+                    "population": 20,
+                    "housing": 32,
+                    "tax_level": 3,
+                    "rations": 2,
+                    "pop_food": 0,
+                    "pop_crowding": 0,
+                    "pop_fear": 0,
+                    "pop_ale": 0,
+                    "pop_religion": 0,
+                    "pop_fair": 0,
+                    "goods": goods,
+                },
+            ],
+            "buildings": {"2:26": 1},
+            "units": {},
+        }
+
+    view1 = _eye_view(4000, stone=12)
+    pic1 = situation.read(view1, u1, {2: (180, 180)}, me=2)
+    p._extract_own_siege(pic1, seen1["units"])
+    assert pic1["unit_uids"].get(629) == 5001
+    assert 999 not in pic1["unit_uids"]
+    assert pic1["siege_engines"][0]["uid"] == 5001
+
+    # Queue reload -> reserves 10 stone for uid=5001
+    p.lead(view1, pic1)
+    assert reloaded == [629]
+    assert p.siege_tracker.pending_reloads == {629: 2}
+    assert p.siege_tracker.pending_stone_reserved == 10
+
+    # Multi-seat cache sharing neutralizes unit `uid` (-1) for Seat 3 without wiping building `uid`!
+    p3 = _make_player(slot=3)
+    p3.match_cache = cache
+    p3.hands = _ProdHands()
+    p3.read_file = lambda _name: ""
+    seen3 = p3.lists(4000)
+    u3_cols = seen3["units"]["columns"]
+    u3_uid_idx = u3_cols.index("uid")
+    assert all(r[u3_uid_idx] == -1 for r in seen3["units"]["rows"])
+    b3_cols = seen3["buildings"]["columns"]
+    assert seen3["buildings"]["rows"][0][b3_cols.index("uid")] == 4242
+
+    # Direct situation.read() with synthetic enemy assassin UID 7777 & absent enemy keep MUST NOT leak!
+    direct_units = [
+        {"nr": 1, "owner": 2, "type": facts.LORD, "x": 180, "y": 180, "uid": 1001},
+        {"nr": 999, "owner": 1, "type": facts.ASSASSIN, "x": 275, "y": 180, "uid": 7777},
+    ]
+    pic_direct = situation.read(view1, direct_units, {2: (180, 180)}, me=2)
+    assert pic_direct["unit_uids"] == {1: 1001}
+    assert 999 not in pic_direct["unit_uids"]
+
+    # Tick 4040: slot 629 replaced with new catapult uid=9999 (stone=2 < 10) -> reservation cleared!
+    state["units_txt"] = lagebild_t2
+    seen2 = p.lists(4040)
+    u2 = situation.units_seen(seen2["units"], me=2)
+    view2 = _eye_view(4040, stone=2)
+    pic2 = situation.read(view2, u2, {2: (180, 180)}, me=2)
+    p._extract_own_siege(pic2, seen2["units"])
+    assert pic2["siege_engines"][0]["uid"] == 9999
+
+    p.lead(view2, pic2)
+    assert p.siege_tracker.pending_reloads == {}
+    assert p.siege_tracker.pending_stone_reserved == 0
+    assert p.siege_tracker.engine_uids[629] == 9999

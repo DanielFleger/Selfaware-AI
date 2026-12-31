@@ -2040,11 +2040,13 @@ class Player:
         return dict(seen, due=due, view_tick=tick), None
 
     @staticmethod
-    def _neutralize_reachable(table):
+    def _neutralize_reachable(table, *, mask_uid=False):
         """Return a shallow copy of a bridge table with observer-dependent columns (`reachable`,
-        `stone_ammo`) reset to -1 (unknown) so another seat's masked view never leaks."""
+        `stone_ammo`, and `uid` on unit tables) reset to -1 (unknown) so another seat's masked
+        view never leaks."""
         columns = table.get("columns") or []
-        idxs = [columns.index(c) for c in ("reachable", "stone_ammo") if c in columns]
+        masked = ("reachable", "stone_ammo", "uid") if mask_uid else ("reachable", "stone_ammo")
+        idxs = [columns.index(c) for c in masked if c in columns]
         if not idxs:
             return table
         rows = []
@@ -2084,7 +2086,7 @@ class Player:
                 if not self._has_own_reloadable_siege(cached_seen.get("units"), self.slot):
                     return {
                         **cached_seen,
-                        "units": self._neutralize_reachable(cached_seen["units"]),
+                        "units": self._neutralize_reachable(cached_seen["units"], mask_uid=True),
                         "buildings": self._neutralize_reachable(cached_seen["buildings"]),
                     }
         units, buildings = self.hands.everything(self.read_file, self.home)
@@ -3573,6 +3575,7 @@ class Player:
                 if hp is not None and hp <= 0:
                     continue
                 raw_uid = row[i_uid] if i_uid is not None else None
+                uid_val = int(raw_uid) if (raw_uid is not None and int(raw_uid) > 0) else None
                 yield {
                     "nr": int(row[i_nr]) if i_nr is not None else idx,
                     "owner": int(row[i_own]),
@@ -3581,7 +3584,7 @@ class Player:
                     "y": int(row[i_y]),
                     "hp": int(hp) if hp is not None else None,
                     "state": int(st) if st is not None else None,
-                    "uid": int(raw_uid) if raw_uid is not None else None,
+                    "uid": uid_val,
                     "target_kind": int(row[i_tk]) if i_tk is not None else None,
                     "target_unit": int(row[i_tu]) if i_tu is not None else None,
                     "target_building": int(row[i_tb]) if i_tb is not None else None,
@@ -3606,6 +3609,7 @@ class Player:
                 if None in (owner, utype, ux, uy):
                     continue
                 raw_uid = row.get("uid", row.get("kennung"))
+                uid_val = int(raw_uid) if (raw_uid is not None and int(raw_uid) > 0) else None
                 yield {
                     "nr": int(row.get("nr", row.get("number", idx))),
                     "owner": int(owner),
@@ -3614,7 +3618,7 @@ class Player:
                     "y": int(uy),
                     "hp": int(hp) if hp is not None else None,
                     "state": int(st) if st is not None else None,
-                    "uid": int(raw_uid) if raw_uid is not None else None,
+                    "uid": uid_val,
                     "target_kind": (
                         int(row["target_kind"])
                         if row.get("target_kind") is not None
@@ -3727,7 +3731,7 @@ class Player:
         for unit in self._iter_unit_rows(units_table):
             if unit["owner"] != self.slot:
                 continue
-            if unit.get("uid") is not None:
+            if unit.get("uid") is not None and int(unit["uid"]) > 0:
                 own_uids[unit["nr"]] = int(unit["uid"])
             utype = unit["type"]
             if utype in mobile_types:
