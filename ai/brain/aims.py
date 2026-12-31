@@ -61,6 +61,7 @@ storm = _beside("storm")
 units = _beside("units")
 wave = _beside("wave")
 ways = _beside("ways")
+FIRE_THROWER = 76  # source: shc-lexicon units.json, UT_A_FIRETHROWER
 ASSASSIN, LORD, FULL, GOLD = assassin.ASSASSIN, assassin.LORD, assassin.FULL, assassin.GOLD
 FIGHT = assassin.FIGHT
 
@@ -781,7 +782,14 @@ class Aims:
         what his shooters take off which groups on it): the same for every number of men and every tick she reckons with."""
 
         def look():
-            each = [(scene.sees(tile), scene.shows(tile), scene.burns(tile)) for tile in entry]
+            each = [
+                (
+                    {nr: shot for nr, shot in scene.sees(tile).items() if shot[0] != FIRE_THROWER},
+                    scene.shows(tile),
+                    scene.area_fire(tile),
+                )
+                for tile in entry
+            ]
             return *(list(part) for part in zip(*each, strict=True)), {}
 
         return self.once(scene, ("entry", *entry), look)

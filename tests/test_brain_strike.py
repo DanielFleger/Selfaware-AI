@@ -5065,7 +5065,7 @@ def test_nobody_gathers_for_another_way_in_the_fire_he_stands_in():
     scene, goes = s["scene"](), []
     for flames in (0.0, cover.FLAME):
         squad.storm = press
-        scene.burns = lambda _tile, flames=flames: flames
+        scene.area_fire = lambda _tile, flames=flames: flames
         goes.append(strikes._regather(s, squad, scene, list(men), "costs"))
     assert goes == [True, False]
 

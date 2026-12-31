@@ -2272,7 +2272,7 @@ class Strikes:
         # Nobody waits for the others in a fire. The way begins where they stand, and where no tile further on will do they gather
         # there: on 30.12.2026 32 men in the burning pitch behind his wall, 100 health a tick for each of them
         # (belege/2026-12-30_partie-raubzug, schuss_oder_feuer.txt)
-        if scene.burns(again.way[again.last]):
+        if scene.area_fire(again.way[again.last]):
             return False
         if not self._pays(s, enemy, again.reckoned, again.men, again.meets, again.all[0]):
             return False
