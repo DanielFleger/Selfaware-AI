@@ -482,6 +482,7 @@ def test_live_match_artifacts_to_competitive_promotion_and_bridge_capability_gat
             seed=spec.seed,
             ausgleich=getattr(spec, "ausgleich", 3),
             freeze_learning=getattr(spec, "freeze_learning", True),
+            observed_human_entries={int(s.slot): 1 for s in spec.seats},
         )
 
     bad_tick1 = Tick1AssertionResult(
@@ -514,6 +515,7 @@ def test_live_match_artifacts_to_competitive_promotion_and_bridge_capability_gat
                 {
                     "slot": s.slot,
                     "team": s.team,
+                    "human_entry": 1,
                     "alive": 1 if is_win else 0,
                     "lord_hp": 150000 if is_win else 0,
                     "eliminated_tick": end_tick if is_win else 4000 + idx * 100,

@@ -1063,6 +1063,7 @@ def verify_tick1_resources(
     expected_balance_mode: str | None = None,
     expected_seed: int | None = None,
     expected_match_id: str | None = None,
+    require_human_entry: bool = False,
 ) -> Tick1AssertionResult:
     """Assert Tick-1 fair start: symmetric gold & goods (including `pending_start_*` wood,
     stone, bread, gold) across all active seats, strict integer `seed`, `ausgleich == 3`,
@@ -1319,6 +1320,8 @@ def verify_tick1_resources(
                 observed_human_entries[slot] = int(raw_he)
                 if int(raw_he) == -1:
                     errors.append(f"Seat {slot} Tick-1 controlled by native AI (human_entry=-1)")
+        elif require_human_entry:
+            errors.append(f"Seat {slot} Tick-1 missing required human_entry")
         if ai_map is not None and slot in ai_map and ai_map[slot] is not None:
             want_ai = int(ai_map[slot])
             if "current_ai" not in p or not _is_strict_int(p["current_ai"]):
@@ -1624,6 +1627,7 @@ def match_outcome_from_live_artifacts(
     timed_out: bool = False,
     tick_cap_reached: bool = False,
     expected_tick_cap: int | None = None,
+    require_human_entry: bool = False,
 ) -> Any:
     """Convert real live match artifacts (`MatchSpec` + Tick-1 audit + terminal `eye.json`)
     into a fail-closed `MatchOutcome`.
@@ -1856,6 +1860,11 @@ def match_outcome_from_live_artifacts(
                     "invalid",
                     f"tick1_scheduled_seat_native_ai_slot_{s.slot}:{he_val!r}",
                 )
+        elif require_human_entry:
+            return _invalid_outcome(
+                "invalid",
+                f"tick1_missing_human_entry_slot_{s.slot}",
+            )
         got_g = obs_gold.get(int(s.slot))
         if not _is_strict_int(got_g) or int(got_g) != int(spec.start_gold):
             return _invalid_outcome(
@@ -2010,6 +2019,11 @@ def match_outcome_from_live_artifacts(
                     "invalid",
                     f"terminal_scheduled_seat_native_ai_slot_{slot}:{raw_he!r}",
                 )
+        elif require_human_entry:
+            return _invalid_outcome(
+                "invalid",
+                f"terminal_missing_human_entry_slot_{slot}",
+            )
         if "alive" not in row:
             return _invalid_outcome("invalid", f"missing_alive_slot_{slot}")
         raw_alive = row["alive"]
@@ -2266,6 +2280,7 @@ def evaluate_live_promotion_batch(
                     terminal_eye,
                     elimination_ticks=elim_ticks,
                     require_game_over=True,
+                    require_human_entry=True,
                 )
             )
             continue
@@ -2276,6 +2291,7 @@ def evaluate_live_promotion_batch(
                 terminal_eye,
                 elimination_ticks=elim_ticks,
                 require_game_over=True,
+                require_human_entry=True,
             )
         )
     outcomes = tuple(outcomes_list)

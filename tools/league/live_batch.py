@@ -116,7 +116,8 @@ MENU_SETTLE_MEDIUM_S = 1.5
 MENU_SETTLE_LONG_S = 2.0
 
 _AI_ERROR_RE = re.compile(
-    r"(?:das\s+ging\s+nicht|ging\s+nicht|\btraceback\b|\b[a-z0-9_]*error\s*:|\bexception\s*:)",
+    r"(?:das\s+ging\s+nicht|ging\s+nicht|\btraceback\b|\b[a-z0-9_]*error\s*:|\bexception\s*:|"
+    r"\b(?:key|index|value|type|attribute|runtime|name|zerodivision|assertion|os|io|memory|recursion)error\b)",
     re.IGNORECASE,
 )
 _AI_HALT_RE = re.compile(r"(?:\bHALT\b|(?i:hält\s+an|haelt\s+an|not_stamped))")
@@ -884,13 +885,36 @@ def classify_termination(
 # ---------------------------------------------------------------------------
 
 
-def _extract_nonneg_int(mapping: Mapping[str, Any], *keys: str) -> int:
+def _extract_nonneg_int_max(mapping: Mapping[str, Any], *keys: str) -> tuple[bool, int, bool]:
+    """Return `(found, max_nonneg_val, malformed)` across ALL present alias keys.
+
+    Never lets a clean alias (`new_ai_run_errors=0`) hide a dirty alias (`ai_errors=7`).
+    """
+    found = False
+    best = 0
+    malformed = False
     for key in keys:
-        if key in mapping and mapping[key] is not None:
+        if key in mapping:
+            found = True
             raw = mapping[key]
-            if not isinstance(raw, bool) and isinstance(raw, (int, float)):
-                return max(0, int(raw))
-    return 0
+            if (
+                raw is None
+                or isinstance(raw, bool)
+                or not isinstance(raw, (int, float))
+                or not math.isfinite(float(raw))
+                or float(raw) < 0
+            ):
+                malformed = True
+            else:
+                val = int(raw)
+                if val > best:
+                    best = val
+    return found, best, malformed
+
+
+def _extract_nonneg_int(mapping: Mapping[str, Any], *keys: str) -> int:
+    _found, best, _bad = _extract_nonneg_int_max(mapping, *keys)
+    return best
 
 
 def _extract_float(mapping: Mapping[str, Any], *keys: str) -> float | None:
@@ -958,17 +982,35 @@ def evaluate_match_quality(
     reasons: list[str] = []
     if metrics.get("duplicate_match_id") is True:
         reasons.append("duplicate_match_id")
-    ai_errs = _extract_nonneg_int(metrics, "ai_errors", "new_ai_run_errors", "ai_run_error_count")
-    ucp_errs = _extract_nonneg_int(
+    ai_found, ai_errs, ai_bad = _extract_nonneg_int_max(
+        metrics, "ai_errors", "new_ai_run_errors", "ai_run_error_count"
+    )
+    ucp_found, ucp_errs, ucp_bad = _extract_nonneg_int_max(
         metrics, "ucp_errors", "new_ucp3_err_fatl", "ucp3_err_fatl_count"
     )
-    halt_cnt = _extract_nonneg_int(metrics, "halt_count", "new_ai_halts", "ai_halt_count")
-    if ai_errs > 0:
+    halt_found, halt_cnt, halt_bad = _extract_nonneg_int_max(
+        metrics, "halt_count", "new_ai_halts", "ai_halt_count"
+    )
+    if ai_bad:
+        reasons.append("invalid_ai_errors")
+    elif ai_errs > 0:
         reasons.append(f"ai_errors={ai_errs}")
-    if ucp_errs > 0:
+    elif require_strict_governance and not ai_found:
+        reasons.append("missing_ai_errors")
+
+    if ucp_bad:
+        reasons.append("invalid_ucp_errors")
+    elif ucp_errs > 0:
         reasons.append(f"ucp_errors={ucp_errs}")
-    if halt_cnt > 0:
+    elif require_strict_governance and not ucp_found:
+        reasons.append("missing_ucp_errors")
+
+    if halt_bad:
+        reasons.append("invalid_halt_count")
+    elif halt_cnt > 0:
         reasons.append(f"halt_count={halt_cnt}")
+    elif require_strict_governance and not halt_found:
+        reasons.append("missing_halt_count")
 
     if "ai_entered" in metrics and metrics["ai_entered"] is not None:
         if metrics["ai_entered"] is not True:
@@ -1027,22 +1069,55 @@ def evaluate_match_quality(
     elif require_p95 or require_strict_governance:
         reasons.append("missing_p95")
 
+    expected_slot_keys: list[str] = []
+    raw_seat_asgn = metrics.get("seat_assignments")
+    if isinstance(raw_seat_asgn, (list, tuple)):
+        for item in raw_seat_asgn:
+            if (
+                isinstance(item, Mapping)
+                and isinstance(item.get("slot"), int)
+                and not isinstance(item.get("slot"), bool)
+            ):
+                expected_slot_keys.append(str(int(item["slot"])))
+    if not expected_slot_keys:
+        raw_seat_sig = metrics.get("seat_signature")
+        if isinstance(raw_seat_sig, (list, tuple)):
+            for item in raw_seat_sig:
+                if (
+                    isinstance(item, (list, tuple))
+                    and item
+                    and isinstance(item[0], int)
+                    and not isinstance(item[0], bool)
+                ):
+                    expected_slot_keys.append(str(int(item[0])))
+    expected_slot_keys = sorted(set(expected_slot_keys))
+
     per_seat_entered = metrics.get("per_seat_ai_entered")
-    if isinstance(per_seat_entered, Mapping):
+    if isinstance(per_seat_entered, Mapping) and per_seat_entered:
         for s_key, entered_val in sorted(per_seat_entered.items()):
             if entered_val is not True:
                 reasons.append(f"seat_{s_key}_not_entered")
+        for exp_s in expected_slot_keys:
+            if exp_s not in per_seat_entered:
+                reasons.append(f"missing_seat_{exp_s}_ai_entered")
+    elif require_strict_governance:
+        reasons.append("missing_per_seat_ai_entered")
 
     per_seat_looks = metrics.get("per_seat_looks")
-    if isinstance(per_seat_looks, Mapping):
+    if isinstance(per_seat_looks, Mapping) and per_seat_looks:
         for s_key, lc_val in sorted(per_seat_looks.items()):
             if isinstance(lc_val, bool) or not isinstance(lc_val, int):
                 reasons.append(f"seat_{s_key}_insufficient_looks={lc_val!r}<{effective_min_looks}")
             elif lc_val < effective_min_looks:
                 reasons.append(f"seat_{s_key}_insufficient_looks={lc_val}<{effective_min_looks}")
+        for exp_s in expected_slot_keys:
+            if exp_s not in per_seat_looks:
+                reasons.append(f"missing_seat_{exp_s}_looks")
+    elif require_strict_governance:
+        reasons.append("missing_per_seat_looks")
 
     per_seat_p95 = metrics.get("per_seat_p95")
-    if isinstance(per_seat_p95, Mapping):
+    if isinstance(per_seat_p95, Mapping) and per_seat_p95:
         for s_key, p_val in sorted(per_seat_p95.items()):
             if p_val is None:
                 reasons.append(f"seat_{s_key}_missing_p95")
@@ -1055,34 +1130,69 @@ def evaluate_match_quality(
                 reasons.append(f"seat_{s_key}_invalid_p95={p_val!r}")
             elif float(p_val) > float(max_p95_ticks):
                 reasons.append(f"seat_{s_key}_p95={float(p_val):.1f}>{float(max_p95_ticks):.1f}")
+        for exp_s in expected_slot_keys:
+            if exp_s not in per_seat_p95:
+                reasons.append(f"missing_seat_{exp_s}_p95")
+    elif require_strict_governance:
+        reasons.append("missing_per_seat_p95")
 
-    if max_look_gap_ticks is not None and "max_look_gap_ticks" in metrics:
-        raw_gap = metrics["max_look_gap_ticks"]
-        if raw_gap is None:
+    per_seat_max_gap = metrics.get("per_seat_max_gap")
+    if isinstance(per_seat_max_gap, Mapping) and per_seat_max_gap:
+        for s_key, g_val in sorted(per_seat_max_gap.items()):
+            if g_val is None:
+                reasons.append(f"seat_{s_key}_missing_max_gap")
+            elif (
+                isinstance(g_val, bool)
+                or not isinstance(g_val, (int, float))
+                or not math.isfinite(float(g_val))
+                or float(g_val) < 0.0
+            ):
+                reasons.append(f"seat_{s_key}_invalid_max_gap={g_val!r}")
+            elif max_look_gap_ticks is not None and float(g_val) > float(max_look_gap_ticks):
+                reasons.append(
+                    f"seat_{s_key}_max_gap={float(g_val):.1f}>{float(max_look_gap_ticks):.1f}"
+                )
+        for exp_s in expected_slot_keys:
+            if exp_s not in per_seat_max_gap:
+                reasons.append(f"missing_seat_{exp_s}_max_gap")
+    elif require_strict_governance:
+        reasons.append("missing_per_seat_max_gap")
+
+    if max_look_gap_ticks is not None:
+        if "max_look_gap_ticks" in metrics:
+            raw_gap = metrics["max_look_gap_ticks"]
+            if raw_gap is None:
+                reasons.append("missing_max_look_gap")
+            elif (
+                isinstance(raw_gap, bool)
+                or not isinstance(raw_gap, (int, float))
+                or not math.isfinite(float(raw_gap))
+                or float(raw_gap) < 0.0
+            ):
+                reasons.append(f"invalid_max_look_gap={raw_gap!r}")
+            elif float(raw_gap) > float(max_look_gap_ticks):
+                reasons.append(
+                    f"max_look_gap_ticks={float(raw_gap):.1f}>{float(max_look_gap_ticks):.1f}"
+                )
+        elif require_strict_governance:
             reasons.append("missing_max_look_gap")
-        elif (
-            isinstance(raw_gap, bool)
-            or not isinstance(raw_gap, (int, float))
-            or not math.isfinite(float(raw_gap))
-        ):
-            reasons.append(f"invalid_max_look_gap={raw_gap!r}")
-        elif float(raw_gap) > float(max_look_gap_ticks):
-            reasons.append(
-                f"max_look_gap_ticks={float(raw_gap):.1f}>{float(max_look_gap_ticks):.1f}"
-            )
 
-    if max_blind_share is not None and "max_blind_share" in metrics:
-        raw_bs = metrics["max_blind_share"]
-        if raw_bs is None:
+    if max_blind_share is not None:
+        if "max_blind_share" in metrics:
+            raw_bs = metrics["max_blind_share"]
+            if raw_bs is None:
+                reasons.append("missing_blind_share")
+            elif (
+                isinstance(raw_bs, bool)
+                or not isinstance(raw_bs, (int, float))
+                or not math.isfinite(float(raw_bs))
+                or float(raw_bs) < 0.0
+            ):
+                reasons.append(f"invalid_blind_share={raw_bs!r}")
+            elif float(raw_bs) > float(max_blind_share):
+                reasons.append(f"blind_share={float(raw_bs):.3f}>{float(max_blind_share):.3f}")
+        elif require_strict_governance:
             reasons.append("missing_blind_share")
-        elif (
-            isinstance(raw_bs, bool)
-            or not isinstance(raw_bs, (int, float))
-            or not math.isfinite(float(raw_bs))
-        ):
-            reasons.append(f"invalid_blind_share={raw_bs!r}")
-        elif float(raw_bs) > float(max_blind_share):
-            reasons.append(f"blind_share={float(raw_bs):.3f}>{float(max_blind_share):.3f}")
 
     return reasons
 
@@ -1167,6 +1277,32 @@ def compute_governed_ratings(
             flagged_parent_ids.add(outcome.effective_parent_block_id)
             governed_outcomes.append(replace(outcome, status="invalid", metadata=new_meta))
             continue
+
+        # Astra P0 #2: Strict governance ALWAYS requires verified live provenance (rejects
+        # synthetic, simulated, unknown provenance, and unfrozen outcomes in memory AND reload!)
+        if require_strict_governance and outcome.status in (
+            "completed",
+            "tick_cap",
+            "draw",
+            "stalemate",
+        ):
+            non_live_reason: str | None = None
+            if not outcome.is_live_provenance:
+                non_live_reason = f"non_live_provenance:{outcome.provenance!r}"
+            elif _row_is_truthy(merged_metrics.get("simulated")):
+                non_live_reason = "simulated_outcome"
+            elif _row_is_truthy(merged_metrics.get("synthetic")):
+                non_live_reason = "synthetic_outcome"
+            elif merged_metrics.get("freeze_learning") is not True:
+                non_live_reason = "unfrozen_learning"
+            if non_live_reason is not None:
+                new_meta = dict(outcome.metadata)
+                new_meta["unverified"] = True
+                new_meta["failure_reason"] = non_live_reason
+                flagged_matches[outcome.match_id] = [non_live_reason]
+                flagged_parent_ids.add(outcome.effective_parent_block_id)
+                governed_outcomes.append(replace(outcome, status="invalid", metadata=new_meta))
+                continue
 
         q_reasons = evaluate_match_quality(
             outcome.match_id,
@@ -1586,6 +1722,13 @@ def verify_siege_acceptance(
         except ValueError:
             stem_label = f"{parent_dir.as_posix()}/{stem}"
 
+        if len(grp["match_ids"]) > 1:
+            truncated_archives.extend(
+                f"{p} (conflicting_match_headers:{sorted(grp['match_ids'])})"
+                for p in grp["archives"]
+            )
+            continue
+
         if len(grp["match_ids"]) == 1:
             base_mid = next(iter(grp["match_ids"]))
             if len(grp["seats"]) == 1:
@@ -1692,7 +1835,6 @@ def verify_siege_acceptance(
 
     _recognized_outcome_keys = frozenset(
         {
-            "match_id",
             "ai_errors",
             "new_ai_run_errors",
             "ai_run_error_count",
@@ -1702,8 +1844,6 @@ def verify_siege_acceptance(
             "halt_count",
             "new_ai_halts",
             "ai_halt_count",
-            "status",
-            "termination",
         }
     )
 
@@ -2099,9 +2239,15 @@ def run_live_league_batch(
             time.sleep(LOG_POLL_INTERVAL_S)
 
         prev_ucp_errs = 0
+        prev_ucp_halts = 0
         prev_ai_errs = 0
         prev_ai_halts = 0
         lb_re = re.compile(r"LAGEBILD Tick (\d+)(?::\s*Spieler (\d+))?")
+        prior_ledger_lines = (
+            ledger_path.read_text(encoding="utf-8").splitlines(keepends=True)
+            if ledger_path.is_file()
+            else []
+        )
         persisted_rows: list[dict[str, Any]] = []
 
         for spec in schedule:
@@ -2206,6 +2352,7 @@ def run_live_league_batch(
             cost_max = 0
             cost_samples: list[int] = []
             look_gaps_by_slot: dict[int, list[int]] = {s: [] for s in seats}
+            first_lb_tick_by_slot: dict[int, int] = {}
             prev_lb_tick_by_slot: dict[int, int] = {}
             ai_entered_by_slot: dict[int, bool] = {s: False for s in seats}
             governor = TempoGovernor(
@@ -2286,6 +2433,8 @@ def run_live_league_batch(
                                             except Exception:
                                                 pass
                                     if ai_entered_by_slot[lb_slot]:
+                                        if lb_slot not in first_lb_tick_by_slot:
+                                            first_lb_tick_by_slot[lb_slot] = lb_tick
                                         prev_lb_tick_by_slot[lb_slot] = lb_tick
                                 ai_entered = bool(seats) and all(
                                     ai_entered_by_slot[s] for s in seats
@@ -2376,9 +2525,13 @@ def run_live_league_batch(
             log_txt = (
                 log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
             )
-            ucp_errs = [ln for ln in log_txt.splitlines() if "ERR|" in ln or "FATL|" in ln]
-            new_ucp_errs = max(0, len(ucp_errs) - prev_ucp_errs)
-            prev_ucp_errs = len(ucp_errs)
+            ucp_raw_errs = sum(1 for ln in log_txt.splitlines() if "ERR|" in ln or "FATL|" in ln)
+            ucp_pat_errs, ucp_pat_halts = count_ai_log_errors_and_halts(log_txt)
+            total_ucp_errs = ucp_raw_errs + ucp_pat_errs
+            new_ucp_errs = max(0, total_ucp_errs - prev_ucp_errs)
+            new_ucp_halts = max(0, ucp_pat_halts - prev_ucp_halts)
+            prev_ucp_errs = total_ucp_errs
+            prev_ucp_halts = ucp_pat_halts
             ai_log_fp.flush()
             ai_txt = (
                 ai_log_path.read_text(encoding="utf-8", errors="replace")
@@ -2387,7 +2540,7 @@ def run_live_league_batch(
             )
             total_ai_errs, total_ai_halts = count_ai_log_errors_and_halts(ai_txt)
             new_ai_errs = max(0, total_ai_errs - prev_ai_errs)
-            new_ai_halts = max(0, total_ai_halts - prev_ai_halts)
+            new_ai_halts = max(0, total_ai_halts - prev_ai_halts) + new_ucp_halts
             prev_ai_errs = total_ai_errs
             prev_ai_halts = total_ai_halts
             final_tick_val = int(last_snap.get("tick", 0)) if last_snap else 0
@@ -2403,9 +2556,15 @@ def run_live_league_batch(
                 seat_end_tick = min(final_tick_val, elimination_ticks.get(s, final_tick_val))
                 if gaps_s:
                     per_seat_p95[str(s)] = round(percentile_p95(gaps_s), 1)
+                    first_seen_s = first_lb_tick_by_slot.get(s, seat_end_tick)
+                    initial_gap_s = max(0, first_seen_s - 1)
                     last_seen_s = prev_lb_tick_by_slot.get(s, 0)
                     trailing_s = max(0, seat_end_tick - last_seen_s)
-                    all_gaps_s = [*gaps_s, trailing_s] if trailing_s > 0 else list(gaps_s)
+                    all_gaps_s = list(gaps_s)
+                    if initial_gap_s > 0:
+                        all_gaps_s.append(initial_gap_s)
+                    if trailing_s > 0:
+                        all_gaps_s.append(trailing_s)
                     per_seat_max_gap[str(s)] = int(max(all_gaps_s))
                     blind_ticks_s = sum(g for g in all_gaps_s if g > max_p95_ticks)
                     per_seat_blind_share[str(s)] = round(blind_ticks_s / max(1, seat_end_tick), 4)
@@ -2470,6 +2629,7 @@ def run_live_league_batch(
                     expected_seed=spec.seed,
                     expected_balance_mode=balance_mode,
                     expected_match_id=spec.match_id,
+                    require_human_entry=True,
                 )
                 honest_term = build_honest_artifact_snapshot(
                     last_snap,
@@ -2486,6 +2646,7 @@ def run_live_league_batch(
                     tick_cap_reached=(termination == TERMINATION_TICK_CAP),
                     timed_out=(termination == TERMINATION_WALL_TIMEOUT),
                     expected_tick_cap=max_ticks,
+                    require_human_entry=True,
                 )
                 extra_meta: dict[str, Any] = {
                     **dict(outcome.metadata),
@@ -2690,28 +2851,32 @@ def run_live_league_batch(
             post_ucp_txt = (
                 log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
             )
-            post_ucp_total = sum(
+            post_ucp_raw = sum(
                 1 for ln in post_ucp_txt.splitlines() if "ERR|" in ln or "FATL|" in ln
             )
-            post_ucp_errs = max(0, post_ucp_total - prev_ucp_errs)
-            if post_ai_errs > 0 or post_ai_halts > 0 or post_ucp_errs > 0:
+            post_ucp_pat_errs, post_ucp_pat_halts = count_ai_log_errors_and_halts(post_ucp_txt)
+            post_ucp_errs = max(0, (post_ucp_raw + post_ucp_pat_errs) - prev_ucp_errs)
+            post_ucp_halts = max(0, post_ucp_pat_halts - prev_ucp_halts)
+            post_total_halts = post_ai_halts + post_ucp_halts
+            if post_ai_errs > 0 or post_total_halts > 0 or post_ucp_errs > 0:
                 last_mid = launched_specs[-1].match_id
                 last_q = dict(quality_by_match_id.get(last_mid, {}))
                 last_q["ai_errors"] = int(last_q.get("ai_errors", 0)) + post_ai_errs
-                last_q["halt_count"] = int(last_q.get("halt_count", 0)) + post_ai_halts
+                last_q["halt_count"] = int(last_q.get("halt_count", 0)) + post_total_halts
                 last_q["ucp_errors"] = int(last_q.get("ucp_errors", 0)) + post_ucp_errs
                 quality_by_match_id[last_mid] = last_q
                 last_row = persisted_rows[-1]
                 last_row["new_ai_run_errors"] = (
                     int(last_row.get("new_ai_run_errors", 0)) + post_ai_errs
                 )
-                last_row["halt_count"] = int(last_row.get("halt_count", 0)) + post_ai_halts
-                last_row["new_ai_halts"] = int(last_row.get("new_ai_halts", 0)) + post_ai_halts
+                last_row["halt_count"] = int(last_row.get("halt_count", 0)) + post_total_halts
+                last_row["new_ai_halts"] = int(last_row.get("new_ai_halts", 0)) + post_total_halts
                 last_row["new_ucp3_err_fatl"] = (
                     int(last_row.get("new_ucp3_err_fatl", 0)) + post_ucp_errs
                 )
                 ledger_path.write_text(
-                    "".join(json.dumps(r) + "\n" for r in persisted_rows),
+                    "".join(prior_ledger_lines)
+                    + "".join(json.dumps(r) + "\n" for r in persisted_rows),
                     encoding="utf-8",
                 )
 
@@ -3309,21 +3474,32 @@ def _load_outcomes_from_jsonl(
         if not isinstance(row, Mapping) or "match_id" not in row:
             continue
         mid = str(row["match_id"])
-        ai_errs = row.get("new_ai_run_errors", row.get("ai_errors", 0))
-        ucp_errs = row.get("new_ucp3_err_fatl", row.get("ucp_errors", 0))
-        halt_cnt = row.get("halt_count", row.get("new_ai_halts", 0))
+        ai_found, ai_errs, ai_bad = _extract_nonneg_int_max(
+            row, "new_ai_run_errors", "ai_errors", "ai_run_error_count"
+        )
+        ucp_found, ucp_errs, ucp_bad = _extract_nonneg_int_max(
+            row, "new_ucp3_err_fatl", "ucp_errors", "ucp3_err_fatl_count"
+        )
+        halt_found, halt_cnt, halt_bad = _extract_nonneg_int_max(
+            row, "halt_count", "new_ai_halts", "ai_halt_count"
+        )
         q_entry: dict[str, Any] = {
-            "ai_errors": ai_errs,
-            "ucp_errors": ucp_errs,
-            "halt_count": halt_cnt,
             "p95_ticks_per_look": row.get("p95_ticks_per_look"),
             "final_tick": row.get("final_tick"),
         }
+        if ai_found:
+            q_entry["ai_errors"] = None if ai_bad else ai_errs
+        if ucp_found:
+            q_entry["ucp_errors"] = None if ucp_bad else ucp_errs
+        if halt_found:
+            q_entry["halt_count"] = None if halt_bad else halt_cnt
         for opt_key in (
             "look_count",
             "ai_entered",
             "controller_ready",
             "seat_ownership_ok",
+            "seat_assignments",
+            "seat_signature",
             "per_seat_ai_entered",
             "per_seat_looks",
             "per_seat_p95",
@@ -3394,6 +3570,7 @@ def _load_outcomes_from_jsonl(
         explicit_unverified = (
             _row_is_truthy(row.get("unverified"))
             or _row_is_truthy(row.get("synthetic"))
+            or _row_is_truthy(row.get("simulated"))
             or ("verified" in row and row["verified"] is not True)
         )
         # Astra P0 #1 & Opus P1 #3: Missing mandatory governance fields MUST fail closed!
@@ -3448,19 +3625,26 @@ def _load_outcomes_from_jsonl(
         ):
             outcome_tampered = True
 
-        if "row_digest" in row:
-            raw_rd = row["row_digest"]
-            if not isinstance(raw_rd, str) or raw_rd != compute_ledger_row_digest(row):
-                outcome_tampered = True
+        # Astra P0 #1: row_digest is MANDATORY (never optional!)
+        raw_rd = row.get("row_digest")
+        if not isinstance(raw_rd, str) or raw_rd != compute_ledger_row_digest(row):
+            outcome_tampered = True
 
         meta: dict[str, Any] = {
             "termination": row.get("termination", raw_status),
             "seed": row.get("seed"),
-            "ai_errors": ai_errs,
-            "ucp_errors": ucp_errs,
-            "halt_count": halt_cnt,
             "p95_ticks_per_look": row.get("p95_ticks_per_look"),
         }
+        if ai_found:
+            meta["ai_errors"] = None if ai_bad else ai_errs
+        if ucp_found:
+            meta["ucp_errors"] = None if ucp_bad else ucp_errs
+        if halt_found:
+            meta["halt_count"] = None if halt_bad else halt_cnt
+        if _row_is_truthy(row.get("simulated")):
+            meta["simulated"] = True
+        if _row_is_truthy(row.get("synthetic")):
+            meta["synthetic"] = True
         if raw_prov is not None:
             meta["provenance"] = raw_prov
         for copy_key in (

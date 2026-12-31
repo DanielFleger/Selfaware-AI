@@ -5552,11 +5552,18 @@ def test_wave62_ledger_roundtrip_provenance_and_replay_integrity(tmp_path):
             "seat_ownership_ok": True,
             "look_count": 12,
             "p95_ticks_per_look": 42.0,
+            "max_look_gap_ticks": 400,
+            "max_blind_share": 0.05,
+            "per_seat_ai_entered": {str(s.slot): True for s in sp.seats},
+            "per_seat_looks": {str(s.slot): 12 for s in sp.seats},
+            "per_seat_p95": {str(s.slot): 42.0 for s in sp.seats},
+            "per_seat_max_gap": {str(s.slot): 400 for s in sp.seats},
             "halt_count": 0,
             "new_ai_run_errors": 0,
             "new_ucp3_err_fatl": 0,
         }
         row.update(overrides)
+        row.setdefault("row_digest", live_batch.compute_ledger_row_digest(row))
         return row
 
     def _rate_rows(name: str, rows: list[dict[str, object]]) -> dict[str, object]:
@@ -5947,6 +5954,7 @@ def test_wave64_astra_and_opus_full_governance_hardening(tmp_path, monkeypatch):
             "per_seat_ai_entered": {"2": True, "3": True},
             "per_seat_looks": {"2": 300, "3": 310},
             "per_seat_p95": {"2": 75.0, "3": 78.0},
+            "per_seat_max_gap": {"2": 500, "3": 600},
             "halt_count": 0,
             "new_ai_run_errors": 0,
             "new_ucp3_err_fatl": 0,
@@ -6478,3 +6486,642 @@ def test_wave64_astra_and_opus_full_governance_hardening(tmp_path, monkeypatch):
         n_resamples=30,
     )
     assert sd_reloaded["complete_blocks"] == 0 and sd_reloaded["quality_excluded_blocks"] == 1
+
+
+def test_wave65_astra_final_governance_signoff(tmp_path, monkeypatch):
+    """Wave 6.5 regression suite closing EVERY Astra P0/P1/P2 & Opus P2 finding on 9b5b93c:
+    - P0 #1: Missing `row_digest` ALWAYS fails closed (deleting digest + forging win rejected!).
+    - P0 #2: In-memory `compute_governed_ratings(..., require_strict_governance=True)` rejects
+      synthetic/simulated/unknown provenance; adding `simulated=True` to ledger fails reload!
+    - P1 #3 (Opus P2-1): Initial blindness before first `LAGEBILD` (seat 3 first looking at
+      tick 23,000 of 24,000) is included in `per_seat_max_gap` & `max_blind_share` and rejected!
+    - P1 #4 (Opus P2-2): Removing seat 3 from ANY per-seat map, deleting all seat maps,
+      hiding a 7,000-tick seat gap behind a clean aggregate, omitting error counts, or supplying
+      conflicting error aliases (`ai_errors=7` + `new_ai_run_errors=0`) ALL fail closed!
+    - P1 #5: Shutdown UCP scanning catches unprefixed `Traceback`/`KeyError`/`HALT` AND preserves
+      pre-existing ledger rows in a reused `--out-dir`!
+    - P1 #6: `evaluate_live_promotion_batch` rejects omitting `human_entry` at Tick 1 or terminal!
+    - P2 #7: Conflicting `header["match"]` under one stem, bare `{"match_id":"x"}` without error
+      counters, and bare `KeyError`/`IndexError` without colon are ALL caught!"""
+    import gzip
+    import subprocess as sp_mod
+    import sys as sys_mod
+    import time as time_mod
+    from types import ModuleType
+
+    from tools.league import live_batch
+    from tools.league.ratings import MatchOutcome
+    from tools.league.worker_runner import (
+        Tick1AssertionResult,
+        evaluate_live_promotion_batch,
+        match_outcome_from_live_artifacts,
+        verify_tick1_resources,
+    )
+
+    specs = live_batch.build_league_schedule("vanilla", modes=("1v1",))[:2]
+
+    def _clean_row(sp, idx: int) -> dict[str, object]:
+        row: dict[str, object] = {
+            "match_id": sp.match_id,
+            "block_id": sp.block_id,
+            "parent_block_id": sp.effective_parent_block_id,
+            "mode": sp.mode,
+            "balance_mode": sp.balance,
+            "map": sp.map_name,
+            "split": sp.split,
+            "gold": sp.start_gold,
+            "seed": sp.seed,
+            "final_tick": 24000,
+            "game_over": 0,
+            "termination": "tick_cap",
+            "status": "tick_cap",
+            "teams": [[sp.seats[0].agent_id], [sp.seats[1].agent_id]],
+            "ranks": [1, 1],
+            "provenance": "live",
+            "provenance_audit_ok": True,
+            "provenance_audit_errors": [],
+            "tick1_ok": True,
+            "unverified": False,
+            "synthetic": False,
+            "freeze_learning": True,
+            "ausgleich": 3,
+            "observation_digest": f"obs-w65-{idx:04d}",
+            "tick1_observation_digest": f"t1-w65-{idx:04d}",
+            "artifact_digest": f"art-w65-{idx:04d}",
+            "match_uid": sp.match_id,
+            "attempt_uid": f"{sp.match_id}:w65{idx}",
+            "roster_signature": [sp.seats[0].agent_id, sp.seats[1].agent_id],
+            "seat_signature": [[s.slot, s.corner, s.team, s.agent_id] for s in sp.seats],
+            "corner_signature": [[s.slot, s.corner] for s in sp.seats],
+            "seat_assignments": [
+                {"slot": s.slot, "corner": s.corner, "team": s.team, "agent_id": s.agent_id}
+                for s in sp.seats
+            ],
+            "ai_entered": True,
+            "controller_ready": True,
+            "seat_ownership_ok": True,
+            "look_count": 300,
+            "p95_ticks_per_look": 78.0,
+            "max_look_gap_ticks": 600,
+            "max_blind_share": 0.08,
+            "per_seat_ai_entered": {"2": True, "3": True},
+            "per_seat_looks": {"2": 300, "3": 310},
+            "per_seat_p95": {"2": 75.0, "3": 78.0},
+            "per_seat_max_gap": {"2": 500, "3": 600},
+            "halt_count": 0,
+            "new_ai_run_errors": 0,
+            "new_ucp3_err_fatl": 0,
+        }
+        row["row_digest"] = live_batch.compute_ledger_row_digest(row)
+        return row
+
+    def _rate(name: str, rows: list[dict[str, object]]) -> dict[str, object]:
+        p = tmp_path / f"w65_{name}.jsonl"
+        p.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+        outs, qual = live_batch._load_outcomes_from_jsonl(p)
+        return live_batch.compute_governed_ratings(
+            outs,
+            expected_schedule=specs,
+            quality_by_match_id=qual,
+            require_p95=True,
+            require_strict_governance=True,
+            anchor_agent="SamurAI",
+            n_resamples=30,
+        )
+
+    assert _rate("base", [_clean_row(specs[0], 0), _clean_row(specs[1], 1)])["complete_blocks"] == 1
+
+    # --- P0 #1: Deleting row_digest + forging win fails closed ---
+    r_forged = _clean_row(specs[0], 0)
+    r_forged.update(
+        {"status": "completed", "termination": "completed", "game_over": 1, "ranks": [1, 2]}
+    )
+    r_forged.pop("row_digest")
+    g_forged = _rate("forged_no_digest", [r_forged, _clean_row(specs[1], 1)])
+    assert g_forged["complete_blocks"] == 0 and g_forged["corrupted_blocks"] == 1
+
+    # --- P0 #2: simulated=True on ledger fails reload; in-memory non-live provenance fails strict ---
+    r_sim = _clean_row(specs[0], 0)
+    r_sim["simulated"] = True
+    g_sim = _rate("sim_flag", [r_sim, _clean_row(specs[1], 1)])
+    assert g_sim["complete_blocks"] == 0 and g_sim["corrupted_blocks"] == 1
+
+    for bad_prov, bad_extra in (
+        ("synthetic", {}),
+        ("simulated", {}),
+        ("unknown", {}),
+        ("live", {"simulated": True}),
+        ("live", {"synthetic": True}),
+        ("live", {"freeze_learning": False}),
+    ):
+        outs_mem = []
+        quals_mem = {}
+        for idx, sp in enumerate(specs):
+            r = _clean_row(sp, idx)
+            meta = {
+                "provenance": bad_prov if idx == 0 else "live",
+                "freeze_learning": True,
+                "observation_digest": r["observation_digest"],
+                "tick1_observation_digest": r["tick1_observation_digest"],
+                "artifact_digest": r["artifact_digest"],
+                "attempt_uid": r["attempt_uid"],
+                "seat_assignments": r["seat_assignments"],
+                "ai_entered": True,
+                "controller_ready": True,
+                "seat_ownership_ok": True,
+                "look_count": 300,
+                "p95_ticks_per_look": 78.0,
+                "max_look_gap_ticks": 600,
+                "max_blind_share": 0.08,
+                "per_seat_ai_entered": r["per_seat_ai_entered"],
+                "per_seat_looks": r["per_seat_looks"],
+                "per_seat_p95": r["per_seat_p95"],
+                "per_seat_max_gap": r["per_seat_max_gap"],
+                "ai_errors": 0,
+                "ucp_errors": 0,
+                "halt_count": 0,
+            }
+            if idx == 0:
+                meta.update(bad_extra)
+            outs_mem.append(
+                MatchOutcome(
+                    match_id=sp.match_id,
+                    block_id=sp.block_id,
+                    parent_block_id=sp.effective_parent_block_id,
+                    mode=sp.mode,
+                    balance=sp.balance,
+                    start_gold=sp.start_gold,
+                    map_name=sp.map_name,
+                    split=sp.split,
+                    teams=tuple((s.agent_id,) for s in sp.seats),
+                    ranks=(1, 1),
+                    duration_ticks=24000,
+                    status="tick_cap",
+                    metadata=meta,
+                )
+            )
+            quals_mem[sp.match_id] = meta
+        g_mem = live_batch.compute_governed_ratings(
+            outs_mem,
+            expected_schedule=specs,
+            quality_by_match_id=quals_mem,
+            require_p95=True,
+            require_strict_governance=True,
+            anchor_agent="SamurAI",
+            n_resamples=30,
+        )
+        assert g_mem["complete_blocks"] == 0 and g_mem["corrupted_blocks"] == 1, (
+            bad_prov,
+            bad_extra,
+            g_mem,
+        )
+
+    # --- P1 #4 (Opus P2-2): Per-seat completeness, hidden per-seat gap, missing/conflicting errors ---
+    for seat_map_key in (
+        "per_seat_ai_entered",
+        "per_seat_looks",
+        "per_seat_p95",
+        "per_seat_max_gap",
+    ):
+        r_drop_s3 = _clean_row(specs[0], 0)
+        d_map = dict(r_drop_s3[seat_map_key])  # type: ignore[arg-type]
+        d_map.pop("3")
+        r_drop_s3[seat_map_key] = d_map
+        g_ds3 = _rate(f"drop_s3_{seat_map_key}", [r_drop_s3, _clean_row(specs[1], 1)])
+        assert g_ds3["complete_blocks"] == 0, (seat_map_key, g_ds3)
+
+    r_no_maps = _clean_row(specs[0], 0)
+    for k in (
+        "per_seat_ai_entered",
+        "per_seat_looks",
+        "per_seat_p95",
+        "per_seat_max_gap",
+        "max_look_gap_ticks",
+        "max_blind_share",
+    ):
+        r_no_maps.pop(k)
+    assert _rate("no_maps", [r_no_maps, _clean_row(specs[1], 1)])["complete_blocks"] == 0
+
+    r_hidden_gap = _clean_row(specs[0], 0)
+    r_hidden_gap["per_seat_max_gap"] = {"2": 500, "3": 7000}
+    r_hidden_gap["max_look_gap_ticks"] = 500
+    assert _rate("hidden_gap", [r_hidden_gap, _clean_row(specs[1], 1)])["complete_blocks"] == 0
+
+    # Conflicting aliases: ai_errors=7 alongside new_ai_run_errors=0 MUST fail!
+    r_alias = _clean_row(specs[0], 0)
+    r_alias["ai_errors"] = 7
+    r_alias["new_ai_run_errors"] = 0
+    g_alias = _rate("conflict_alias", [r_alias, _clean_row(specs[1], 1)])
+    assert g_alias["complete_blocks"] == 0
+    assert any("ai_errors=7" in x for v in g_alias["flagged_matches"].values() for x in v)
+
+    # Missing error counters fail closed!
+    for err_k in ("new_ai_run_errors", "new_ucp3_err_fatl", "halt_count"):
+        r_noerr = _clean_row(specs[0], 0)
+        r_noerr.pop(err_k)
+        assert _rate(f"no_{err_k}", [r_noerr, _clean_row(specs[1], 1)])["complete_blocks"] == 0
+
+    # --- P1 #6: evaluate_live_promotion_batch rejects omitted human_entry at either endpoint ---
+    sp0 = specs[0]
+    g24 = [0] * 24
+    g24[0] = sp0.start_gold
+    t1_no_he = {
+        "tick": 1,
+        "map": sp0.map_name,
+        "seed": sp0.seed,
+        "ausgleich": 3,
+        "balance_mode": sp0.balance,
+        "freeze_learning": True,
+        "provenance": "live",
+        "match_id": sp0.match_id,
+        "match_uid": sp0.match_id,
+        "attempt_uid": "att-nohe-0",
+        "players": [
+            {"slot": 2, "team": 1, "corner": 0, "gold": sp0.start_gold, "goods": list(g24)},
+            {"slot": 3, "team": 2, "corner": 1, "gold": sp0.start_gold, "goods": list(g24)},
+        ],
+    }
+    res_no_he = verify_tick1_resources(
+        t1_no_he,
+        expected_gold=sp0.start_gold,
+        active_slots=[2, 3],
+        expected_teams={2: 1, 3: 2},
+        expected_map=sp0.map_name,
+        expected_seed=sp0.seed,
+        require_human_entry=True,
+    )
+    assert res_no_he.ok is False and any(
+        "missing required human_entry" in e for e in res_no_he.errors
+    )
+
+    t1_missing_map = Tick1AssertionResult(
+        ok=True,
+        tick=1,
+        errors=(),
+        observed_gold={2: sp0.start_gold, 3: sp0.start_gold},
+        provenance="live",
+        map_name=sp0.map_name,
+        seed=sp0.seed,
+        ausgleich=3,
+        freeze_learning=True,
+    )
+    term_no_he = {
+        "tick": 14000,
+        "game_over": 1,
+        "map": sp0.map_name,
+        "seed": sp0.seed,
+        "provenance": "live",
+        "match_id": sp0.match_id,
+        "match_uid": sp0.match_id,
+        "attempt_uid": "att-nohe-0",
+        "players": [
+            {"slot": 2, "team": 1, "alive": 1, "winning_team": 1},
+            {"slot": 3, "team": 2, "alive": 0, "winning_team": 0},
+        ],
+    }
+    outs_p, dec_p = evaluate_live_promotion_batch(
+        candidate_id="Sovereign",
+        incumbent_id="SamurAI",
+        live_records=[(sp0, t1_missing_map, term_no_he)],
+        expected_schedule=[sp0],
+    )
+    assert outs_p[0].status == "invalid"
+    assert "missing_human_entry" in outs_p[0].metadata["failure_reason"]
+    assert dec_p["promoted"] is False
+
+    # Also rejecting terminal-only missing human_entry when Tick-1 had human_entry=1
+    t1_with_he = Tick1AssertionResult(
+        ok=True,
+        tick=1,
+        errors=(),
+        observed_gold={2: sp0.start_gold, 3: sp0.start_gold},
+        observed_human_entries={2: 1, 3: 1},
+        provenance="live",
+        map_name=sp0.map_name,
+        seed=sp0.seed,
+        ausgleich=3,
+        freeze_learning=True,
+    )
+    out_term_no_he = match_outcome_from_live_artifacts(
+        sp0, t1_with_he, term_no_he, require_game_over=True, require_human_entry=True
+    )
+    assert out_term_no_he.status == "invalid"
+    assert "terminal_missing_human_entry_slot_2" in out_term_no_he.metadata["failure_reason"]
+
+    # --- P1 #3 (initial blindness) + P1 #5 (shutdown UCP unprefixed error & reused out-dir) ---
+    inst_dir = tmp_path / "inst_w65"
+    bridge_dir = inst_dir / "ucp" / "villagestudio"
+    bridge_dir.mkdir(parents=True)
+    out_dir = tmp_path / "out_w65"
+    out_dir.mkdir()
+    # Pre-seed 2 prior ledger lines to verify shutdown rewrite NEVER deletes them!
+    prior_rows = [
+        {"match_id": "prior:0", "note": "keep_me"},
+        {"match_id": "prior:1", "note": "keep_me"},
+    ]
+    (out_dir / "outcomes.jsonl").write_text(
+        "".join(json.dumps(r) + "\n" for r in prior_rows), encoding="utf-8"
+    )
+    permit = tmp_path / "permit_w65.json"
+    permit.write_text(
+        json.dumps(
+            {
+                "verbraucht": False,
+                "remaining": 10,
+                "instanzen": ["hillclimb-vanilla"],
+                "karten": ["Green Haven"],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def _run_mock(sub_out: Path, *, late_seat3: bool, ucp_shutdown_err: bool):
+        match_state: dict[str, object] = {"idx": 0, "snaps": []}
+
+        class _Chan:
+            def freigeben(self):
+                pass
+
+        fshc = ModuleType("selfaware.game.ucp.shc")
+        fshc.HAUPTMENUE = 1
+        fshc.LOBBY = 2
+        fshc.share_channel = lambda *a, **k: _Chan()
+        fshc.zustand = lambda: {"ansicht": 1}
+        fshc.menue = lambda: None
+        fshc.until_screen = lambda _s: None
+
+        def _senden(cmds):
+            for c in cmds:
+                if isinstance(c, dict) and c.get("eigenesGefecht"):
+                    seed_p = int(c["saat"]["partie"])
+                    kis_c = c["kis"]
+                    teams_c = c["teams"]
+                    match_state["idx"] = 0
+                    match_state["snaps"] = [
+                        {
+                            "view": 14,
+                            "tick": 1,
+                            "seed": seed_p,
+                            "map": "Green Haven",
+                            "game_over": 0,
+                            "players": [
+                                {"slot": 1, "human_entry": -1, "current_ai": 0, "alive": 0},
+                                {
+                                    "slot": 2,
+                                    "team": teams_c[0],
+                                    "corner": 0,
+                                    "gold": 2000,
+                                    "goods": list(g24),
+                                    "current_ai": kis_c[0],
+                                    "human_entry": 1,
+                                    "alive": 1,
+                                    "lord_killed_by": 0,
+                                },
+                                {
+                                    "slot": 3,
+                                    "team": teams_c[1],
+                                    "corner": 1,
+                                    "gold": 2000,
+                                    "goods": list(g24),
+                                    "current_ai": kis_c[1],
+                                    "human_entry": 1,
+                                    "alive": 1,
+                                    "lord_killed_by": 0,
+                                },
+                            ],
+                        },
+                        {
+                            "view": 14,
+                            "tick": 23000,
+                            "seed": seed_p,
+                            "map": "Green Haven",
+                            "game_over": 0,
+                            "players": [
+                                {"slot": 1, "human_entry": -1, "current_ai": 0, "alive": 0},
+                                {
+                                    "slot": 2,
+                                    "team": teams_c[0],
+                                    "corner": 0,
+                                    "gold": 2000,
+                                    "goods": list(g24),
+                                    "current_ai": kis_c[0],
+                                    "human_entry": 1,
+                                    "alive": 1,
+                                    "lord_killed_by": 0,
+                                },
+                                {
+                                    "slot": 3,
+                                    "team": teams_c[1],
+                                    "corner": 1,
+                                    "gold": 2000,
+                                    "goods": list(g24),
+                                    "current_ai": kis_c[1],
+                                    "human_entry": 1,
+                                    "alive": 1,
+                                    "lord_killed_by": 0,
+                                },
+                            ],
+                        },
+                        {
+                            "view": 14,
+                            "tick": 24000,
+                            "seed": seed_p,
+                            "map": "Green Haven",
+                            "game_over": 0,
+                            "players": [
+                                {"slot": 1, "human_entry": -1, "current_ai": 0, "alive": 0},
+                                {
+                                    "slot": 2,
+                                    "team": teams_c[0],
+                                    "corner": 0,
+                                    "gold": 2000,
+                                    "goods": list(g24),
+                                    "current_ai": kis_c[0],
+                                    "human_entry": 1,
+                                    "alive": 1,
+                                    "lord_killed_by": 0,
+                                },
+                                {
+                                    "slot": 3,
+                                    "team": teams_c[1],
+                                    "corner": 1,
+                                    "gold": 2000,
+                                    "goods": list(g24),
+                                    "current_ai": kis_c[1],
+                                    "human_entry": 1,
+                                    "alive": 1,
+                                    "lord_killed_by": 0,
+                                },
+                            ],
+                        },
+                    ]
+                if isinstance(c, dict) and c.get("peek") == 0x0191DE94:
+                    return ["PEEK 0x0191DE94: 00000003"]
+            return ["OK"]
+
+        fshc.senden = _senden
+
+        class _Proc:
+            def __init__(self, pid):
+                self.pid = pid
+
+            def poll(self):
+                return None
+
+            def terminate(self):
+                pass
+
+            def wait(self, timeout=None):
+                return 0
+
+            def kill(self):
+                pass
+
+        def _popen(cmd, **kw):
+            if any("Stronghold Crusader.exe" in str(x) for x in cmd):
+                (inst_dir / "ucp3.log").write_text(
+                    "villagestudio aktiv\nApplied AI Options\n", encoding="utf-8"
+                )
+                (bridge_dir / "selfaware_engine_config.json").write_text(
+                    json.dumps({"fairness_mode": "fair_vs_shc_ai"}), encoding="utf-8"
+                )
+                return _Proc(3001)
+            (bridge_dir / "seats.txt").write_text("*:8 *:16\n", encoding="ascii")
+            return _Proc(3002)
+
+        def _eye(path: Path):
+            snaps = match_state.get("snaps") or []
+            idx = int(match_state.get("idx", 0))
+            if snaps and idx < len(snaps):
+                if idx == 0:
+                    lines = [
+                        f"LAGEBILD Tick {tv}: Spieler 2, 10 Einheiten\n"
+                        for tv in range(1, 23000, 100)
+                    ]
+                    if not late_seat3:
+                        lines += [
+                            f"LAGEBILD Tick {tv}: Spieler 3, 10 Einheiten\n"
+                            for tv in range(1, 23000, 100)
+                        ]
+                    with (inst_dir / "ucp3.log").open("a", encoding="utf-8") as lf:
+                        lf.writelines(lines)
+                elif idx == 1:
+                    lines = [
+                        f"LAGEBILD Tick {tv}: Spieler 2, 10 Einheiten\n"
+                        for tv in range(23000, 24001, 100)
+                    ]
+                    lines += [
+                        f"LAGEBILD Tick {tv}: Spieler 3, 10 Einheiten\n"
+                        for tv in range(23000, 24001, 100)
+                    ]
+                    with (inst_dir / "ucp3.log").open("a", encoding="utf-8") as lf:
+                        lf.writelines(lines)
+                match_state["idx"] = idx + 1
+                return snaps[idx]
+            return None
+
+        def _stop_hook(proc, sf, *, timeout_s=20.0):
+            if ucp_shutdown_err:
+                with (inst_dir / "ucp3.log").open("a", encoding="utf-8") as lf:
+                    lf.write("KeyError\n")
+            return "graceful"
+
+        with monkeypatch.context() as mp:
+            mp.setattr(live_batch, "_resolve_instance_dir", lambda _i: (inst_dir, "vanilla"))
+            mp.setattr(live_batch, "_place_pid_window_async", lambda *_a, **_k: None)
+            mp.setattr(live_batch, "_read_eye_safe", _eye)
+            mp.setattr(live_batch, "graceful_stop_ai", _stop_hook)
+            mp.setattr(sp_mod, "Popen", _popen)
+            mp.setattr(time_mod, "sleep", lambda _s: None)
+            pkg_ucp = sys_mod.modules.get("selfaware.game.ucp")
+            mp.setitem(sys_mod.modules, "selfaware.game.ucp.shc", fshc)
+            if pkg_ucp is not None:
+                mp.setattr(pkg_ucp, "shc", fshc, raising=False)
+            return live_batch.run_live_league_batch(
+                instance="hillclimb-vanilla",
+                out_dir=sub_out,
+                modes=("1v1",),
+                max_matches=2,
+                max_ticks=24000,
+                permit_path=permit,
+            )
+
+    # P1 #3: Seat 3 first looking at tick 23,000 of 24,000 -> rejected live AND on reload!
+    late_dir = tmp_path / "out_late_s3"
+    sum_late = _run_mock(late_dir, late_seat3=True, ucp_shutdown_err=False)
+    assert sum_late["complete_blocks"] == 0, sum_late
+    late_rows = [
+        json.loads(ln)
+        for ln in (late_dir / "outcomes.jsonl").read_text(encoding="utf-8").splitlines()
+        if ln.strip()
+    ]
+    assert late_rows[0]["per_seat_max_gap"]["3"] >= 22999
+    assert late_rows[0]["max_blind_share"] > 0.9
+
+    # P1 #5: Unprefixed KeyError in ucp3.log during shutdown caught AND 2 prior rows preserved (4 total)!
+    sum_sd = _run_mock(out_dir, late_seat3=False, ucp_shutdown_err=True)
+    assert sum_sd["complete_blocks"] == 0, sum_sd
+    assert any(
+        "ucp_errors=" in r for reasons in sum_sd["flagged_matches"].values() for r in reasons
+    )
+    all_lines = [
+        ln
+        for ln in (out_dir / "outcomes.jsonl").read_text(encoding="utf-8").splitlines()
+        if ln.strip()
+    ]
+    assert len(all_lines) == 4, f"Prior 2 rows must be preserved, got {len(all_lines)}"
+
+    # --- P2 #7: Bare KeyError/IndexError, unrelated match_id row, conflicting headers under 1 stem ---
+    assert live_batch.count_ai_log_errors_and_halts("KeyError\nIndexError\n") == (2, 0)
+
+    c_root = tmp_path / "conflict_stem"
+    c_dir = c_root / "match_records"
+    c_dir.mkdir(parents=True)
+    u_cols = ["number", "owner", "type", "x", "y", "health", "state", "stone_ammo"]
+    b_cols = ["number", "owner", "type", "x", "y", "health", "uid"]
+    with gzip.open(c_dir / "same.jsonl.gz", "wt", encoding="utf-8") as gz:
+        gz.write(json.dumps({"kind": "header", "match": "m-A", "seat": 1}) + "\n")
+        gz.write(json.dumps({"kind": "header", "match": "m-B", "seat": 1}) + "\n")
+    with gzip.open(c_dir / "same.snapshots-1.jsonl.gz", "wt", encoding="utf-8") as gz:
+        gz.write(
+            json.dumps(
+                {
+                    "kind": "snapshot",
+                    "tick": 1000,
+                    "units": {
+                        "columns": u_cols,
+                        "rows": [
+                            [10, 1, 39, 100, 100, 10000, 1, 10],
+                            [11, 1, 61, 105, 105, 10000, 2, 0],
+                        ],
+                    },
+                    "buildings": {"columns": b_cols, "rows": [[50, 2, 77, 140, 140, 1200, 5001]]},
+                }
+            )
+            + "\n"
+        )
+        gz.write(
+            json.dumps(
+                {
+                    "kind": "snapshot",
+                    "tick": 2500,
+                    "units": {
+                        "columns": u_cols,
+                        "rows": [
+                            [10, 1, 39, 130, 100, 10000, 2, 4],
+                            [11, 1, 61, 105, 105, 10000, 2, 0],
+                        ],
+                    },
+                    "buildings": {"columns": b_cols, "rows": [[50, 2, 77, 140, 140, 600, 5001]]},
+                }
+            )
+            + "\n"
+        )
+    (c_root / "outcomes.jsonl").write_text(
+        json.dumps({"match_id": "unrelated"}) + "\n", encoding="utf-8"
+    )
+    rep_c = live_batch.verify_siege_acceptance(c_dir)
+    assert rep_c["passed"] is False
+    assert rep_c["checks"]["zero_truncated_archives"] is False
+    assert rep_c["metrics"]["error_evidence_sources"] == 0
+    assert rep_c["checks"]["zero_errors"] is False
