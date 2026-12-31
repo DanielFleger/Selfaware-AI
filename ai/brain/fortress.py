@@ -102,6 +102,10 @@ SQUARE_AND_ROUND_TOWERS = (
     facts.TOWER_SQUARE_TYPE,
     facts.TOWER_ROUND_TYPE,
 )
+# OpenSHC `placeGatehouseSmall.cpp:47` (`variation == 80` E-W vs `81` N-S) & `VillageStudio/lib/gebaeude.json`
+GATE_SMALL_NS = (144, 0x51)  # M_MAPPER_GATE_STONE1A, 5x5, N-S passage
+GATE_SMALL_EW = (145, 0x50)  # M_MAPPER_GATE_STONE1B, 5x5, E-W passage
+TOWER_SQUARE_MAPPER = 113  # M_MAPPER_TOWER4 (`BT_TOWER4`, 6x6, height 192, immune to Tunnelers)
 CRITICAL_LORD_HP_RATIO = 0.35
 BASE_LORD_SAFETY_RATIO = 0.50
 MAX_LORD_SAFETY_RATIO = 0.85
@@ -487,6 +491,235 @@ def plan_attached_tower(
         return (chessboard(center, threat_origin), gate_bonus, site.corner)
 
     return min(valid_sites, key=score)
+
+
+@dataclasses.dataclass(frozen=True)
+class BastionStep:
+    """Next OpenSHC-verified defensive fortress placement (`BT_GATEHOUSESMALL` -> attached `BT_TOWER4`).
+
+    Grounded in OpenSHC:
+    - `placeGatehouseSmall.cpp:47-53`: creates climb data (`createClimbData(4, ...)`) and sets
+      `L_WALL_OR_GATEHOUSE` across its 5x5 footprint (`variation = 0x50` E-W or `0x51` N-S).
+    - `placeTower.cpp:17-57` & `computeBuildingEntranceFlagsForOrientations.cpp:44-53`:
+      `BT_TOWER4` (`mapper = 113`, 6x6, height 192, Tunneler-immune) NEVER creates climb data and
+      gains roof entrance flags (`field_0x280`) ONLY when orthogonally adjacent to a non-crenellated
+      `L_WALL_OR_GATEHOUSE` tile (gatehouse or stair-connected wall).
+    """
+
+    kind: str  # "gatehouse" or "tower"
+    building_type: int
+    mapper: int
+    size: int
+    variation: int
+    corner: tuple[int, int]
+    access_tile: tuple[int, int] | None = None
+    support_kind: str | None = None
+    paired_tower_corner: tuple[int, int] | None = None
+
+
+def _attached_tower_sites_for(
+    tower_type: int,
+    wall_tiles: frozenset[tuple[int, int]],
+    gate_tiles: frozenset[tuple[int, int]],
+    stair_anchors: frozenset[tuple[int, int]],
+    threat_origin: tuple[int, int],
+    *,
+    crenellated: frozenset[tuple[int, int]] = frozenset(),
+    blocked: frozenset[tuple[int, int]] = frozenset(),
+    bad_corners: frozenset[tuple[int, int]] = frozenset(),
+    can_place=None,
+) -> list[TowerValidation]:
+    """Return all valid attached tower placements ordered best-first toward `threat_origin`."""
+    side = facts.BUILDING_SIDE.get(tower_type, 6)
+    climbable = connected_climbable_walls(wall_tiles, gate_tiles, stair_anchors, crenellated)
+    supports = climbable | (gate_tiles - crenellated)
+    if not supports:
+        return []
+
+    candidate_corners: set[tuple[int, int]] = set()
+    for sx, sy in supports:
+        for dx in range(-side, 2):
+            for dy in range(-side, 2):
+                if -side < dx <= 0 and -side < dy <= 0:
+                    continue
+                if dx in (-side, 1) and dy in (-side, 1):
+                    continue
+                corner = (sx + dx, sy + dy)
+                if corner not in bad_corners:
+                    candidate_corners.add(corner)
+
+    valid_sites: list[TowerValidation] = []
+    for corner in sorted(candidate_corners):
+        if can_place is not None and not can_place(corner, side):
+            continue
+        res = validate_attached_tower(
+            corner,
+            tower_type,
+            wall_tiles,
+            gate_tiles,
+            stair_anchors,
+            crenellated=crenellated,
+            blocked=blocked,
+        )
+        if res.valid and res.attached:
+            valid_sites.append(res)
+
+    valid_sites.sort(
+        key=lambda site: (
+            chessboard((site.corner[0] + side // 2, site.corner[1] + side // 2), threat_origin),
+            0 if site.support_kind == "gatehouse" else 1,
+            site.corner,
+        )
+    )
+    return valid_sites
+
+
+def plan_bastion_site(
+    home: tuple[int, int],
+    threat_origin: tuple[int, int],
+    existing_gates: list[dict] | tuple[dict, ...] = (),
+    existing_towers: list[dict] | tuple[dict, ...] = (),
+    wall_tiles: set[tuple[int, int]] | frozenset[tuple[int, int]] = frozenset(),
+    stair_anchors: set[tuple[int, int]] | frozenset[tuple[int, int]] = frozenset(),
+    crenellated: set[tuple[int, int]] | frozenset[tuple[int, int]] = frozenset(),
+    blocked: set[tuple[int, int]] | frozenset[tuple[int, int]] = frozenset(),
+    bad_corners: set[tuple[int, int]] | frozenset[tuple[int, int]] = frozenset(),
+    can_place=None,
+    min_dist: int = 9,
+    max_dist: int = 24,
+) -> BastionStep | None:
+    """Plan the next step of a Compact Citadel Bastion (`BT_GATEHOUSESMALL` + attached `BT_TOWER4`).
+
+    - Returns `None` if an attached `BT_TOWER4` or `BT_TOWER5` already stands.
+    - If a gatehouse or climbable wall already stands, returns the best attached `BT_TOWER4` site.
+    - Otherwise picks a 5x5 `BT_GATEHOUSESMALL` corner between `home` and `threat_origin` that is
+      guaranteed to admit an orthogonally-attached 6x6 `BT_TOWER4` right beside it!
+    """
+    high_towers = (facts.TOWER_SQUARE_TYPE, facts.TOWER_ROUND_TYPE)
+    if any(t.get("attached") is True and t.get("type") in high_towers for t in existing_towers):
+        return None
+
+    walls = frozenset(wall_tiles)
+    stairs = frozenset(stair_anchors)
+    crenels = frozenset(crenellated)
+    obst = frozenset(blocked)
+    bad = frozenset(bad_corners)
+
+    gate_tiles_set: set[tuple[int, int]] = set()
+    for gate in existing_gates:
+        gtype = int(gate.get("type", facts.GATEHOUSE_SMALL_TYPE))
+        gate_tiles_set.update(building_footprint(tuple(gate["tile"]), gtype))
+    gate_tiles = frozenset(gate_tiles_set)
+
+    # Step 2: if a gatehouse or climbable wall already exists, attach the Height-192 Square Tower!
+    tower_sites = _attached_tower_sites_for(
+        facts.TOWER_SQUARE_TYPE,
+        walls,
+        gate_tiles,
+        stairs,
+        threat_origin,
+        crenellated=crenels,
+        blocked=obst,
+        bad_corners=bad,
+        can_place=can_place,
+    )
+    if tower_sites:
+        best = tower_sites[0]
+        return BastionStep(
+            kind="tower",
+            building_type=facts.TOWER_SQUARE_TYPE,
+            mapper=TOWER_SQUARE_MAPPER,
+            size=facts.BUILDING_SIDE[facts.TOWER_SQUARE_TYPE],
+            variation=0,
+            corner=best.corner,
+            access_tile=best.access_tile,
+            support_kind=best.support_kind,
+        )
+
+    # If a gatehouse already exists but no attached tower fits next to it, still allow a new anchor
+    # gatehouse only when we don't already have 2+ gatehouses cluttering the keep yard.
+    if len(existing_gates) >= 2:
+        return None
+
+    # Step 1: place a 5x5 Small Stone Gatehouse facing `threat_origin` WITH guaranteed room for
+    # an orthogonally-attached 6x6 `BT_TOWER4` right next to it.
+    gate_side = facts.BUILDING_SIDE[facts.GATEHOUSE_SMALL_TYPE]
+    vx = threat_origin[0] - home[0]
+    vy = threat_origin[1] - home[1]
+    mapper, variation = GATE_SMALL_EW if abs(vx) >= abs(vy) else GATE_SMALL_NS
+
+    hx, hy = home
+    keep_center = (hx + 3, hy + 3)
+    best_choice: tuple[tuple[int, int, tuple[int, int]], BastionStep] | None = None
+
+    # Scan candidate corners in a forward cone toward threat_origin (coarse step=2 first, then 1)
+    for step in (2, 1):
+        for gy in range(hy - max_dist, hy + max_dist + 1, step):
+            for gx in range(hx - max_dist, hx + max_dist + 1, step):
+                if (
+                    step == 1
+                    and (gx - (hx - max_dist)) % 2 == 0
+                    and (gy - (hy - max_dist)) % 2 == 0
+                ):
+                    continue
+                corner = (gx, gy)
+                if corner in bad:
+                    continue
+                center = (gx + gate_side // 2, gy + gate_side // 2)
+                dist_home = chessboard(center, keep_center)
+                if dist_home < min_dist or dist_home > max_dist:
+                    continue
+                # Bias to forward hemisphere toward threat_origin when threat != home
+                if (vx != 0 or vy != 0) and (
+                    (center[0] - keep_center[0]) * vx + (center[1] - keep_center[1]) * vy < 0
+                ):
+                    continue
+                fp = building_footprint(corner, facts.GATEHOUSE_SMALL_TYPE)
+                if not all(on_map(t) for t in fp):
+                    continue
+                if fp & (obst | walls | gate_tiles):
+                    continue
+                if can_place is not None and not can_place(corner, gate_side):
+                    continue
+                # Verify an attached 6x6 Square Tower actually fits against this gatehouse!
+                paired = _attached_tower_sites_for(
+                    facts.TOWER_SQUARE_TYPE,
+                    walls,
+                    gate_tiles | fp,
+                    stairs,
+                    threat_origin,
+                    crenellated=crenels,
+                    blocked=obst,
+                    bad_corners=bad,
+                    can_place=can_place,
+                )
+                if not paired:
+                    continue
+                best_tower = paired[0]
+                t_side = facts.BUILDING_SIDE[facts.TOWER_SQUARE_TYPE]
+                t_center = (best_tower.corner[0] + t_side // 2, best_tower.corner[1] + t_side // 2)
+                rank = (
+                    chessboard(t_center, threat_origin),
+                    abs(dist_home - 14),
+                    corner,
+                )
+                if best_choice is None or rank < best_choice[0]:
+                    best_choice = (
+                        rank,
+                        BastionStep(
+                            kind="gatehouse",
+                            building_type=facts.GATEHOUSE_SMALL_TYPE,
+                            mapper=mapper,
+                            size=gate_side,
+                            variation=variation,
+                            corner=corner,
+                            paired_tower_corner=best_tower.corner,
+                        ),
+                    )
+        if best_choice is not None:
+            break
+
+    return best_choice[1] if best_choice is not None else None
 
 
 # ---------------------------------------------------------------------------

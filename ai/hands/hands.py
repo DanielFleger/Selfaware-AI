@@ -808,7 +808,7 @@ class Hands:
                     "x": place[0],
                     "y": place[1],
                     "groesse": building["b"],
-                    "richtung": 0,
+                    "richtung": int(building.get("richtung", 0)),
                 },
             }
             for building, place in sites

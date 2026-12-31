@@ -1177,6 +1177,7 @@ class Player:
         # worth doing now (mason.Work), and how many slaves at home her next raid waits for
         self.mason = mason.Mason(reckon=self.ring_plans)
         self.ring_tick, self.ring_work, self.raid_size = None, None, 0
+        self._bastion_tick, self._bastion_asked, self._bastion_bad = None, None, set()
         self.water = None  # the moat around her granary (ditch.Ditch)
         # enemy -> the kinds of the largest army he has had in the field in this match (army.watch_chest)
         self.field_most = {}
@@ -3198,6 +3199,7 @@ class Player:
             self.settled = self.settled or not self.opening
             self.granary_moat(view, picture)
             self.rampart(view, picture, seen)
+            self.bastion(view, picture)
         with self.part("market"):
             self.provide(view, picture)
             self.supply(view, picture)
@@ -4446,6 +4448,213 @@ class Player:
         if work.lay or work.men:
             self.lay_ring(tick, picture, m, work, has, threat)
 
+    def _bastion_stone_costs(self):
+        """Live balance-agnostic stone costs for Small Stone Gatehouse (46) + Square Tower (77)."""
+        gate_cost = self.rules.building_cost(fortress.facts.GATEHOUSE_SMALL_TYPE)
+        tower_cost = self.rules.building_cost(fortress.facts.TOWER_SQUARE_TYPE)
+        gate_stone = int(gate_cost[1]) if gate_cost and gate_cost[1] > 0 else 10
+        tower_stone = int(tower_cost[1]) if tower_cost and tower_cost[1] > 0 else 35
+        return gate_stone, tower_stone
+
+    def _wants_bastion(self, picture):
+        """True when this seat should invest stone in a Gatehouse + attached Height-192 Square Tower."""
+        if (
+            self.stopped
+            or picture.get("blind")
+            or not self.settled
+            or not picture.get("enemies")
+            or picture.get("home") is None
+        ):
+            return False
+        fort_towers = picture.get("fortress_towers") or ()
+        high_types = (fortress.facts.TOWER_SQUARE_TYPE, fortress.facts.TOWER_ROUND_TYPE)
+        if any(t.get("attached") is True and t.get("type") in high_types for t in fort_towers):
+            return False
+        castle_intent = (
+            self.mind_decision.castle_intent.action
+            if self.mind_decision is not None and self.mind_decision.castle_intent is not None
+            else None
+        )
+        tower_bias = (
+            float(self.mind_pack.castle.tower_investment_bias)
+            if self.mind_pack is not None and getattr(self.mind_pack, "castle", None) is not None
+            else 0.8
+        )
+        if castle_intent == "build_and_man_tower" or tower_bias >= 1.0:
+            return True
+        if tower_bias < 0.25:
+            return False
+        if len(picture["enemies"]) >= 2:
+            return True
+        gate_stone, tower_stone = self._bastion_stone_costs()
+        return picture.get("tick", 0) >= 4800 and (
+            len(self.quarries) >= 1 or picture.get("stone", 0) >= gate_stone + tower_stone
+        )
+
+    def _bastion_can_place(self, road_map, corner, size, blocked_tiles, enemy_keeps):
+        """Pure in-memory OpenSHC terrain & obstacle check for a bastion building (`NO_HOUSE`, `UNEVEN`)."""
+        gx, gy = corner
+        refused = mason.ring.NO_HOUSE | mason.ring.ways.TREE | mason.ring.STONE | mason.ring.IRON
+        heights = []
+        logic = road_map.logic
+        number = road_map.number
+        height = road_map.height
+        cell_fn = roads.ways.cell
+        for dy in range(size):
+            for dx in range(size):
+                tile = (gx + dx, gy + dy)
+                if not fortress.on_map(tile) or tile in blocked_tiles:
+                    return False
+                c = cell_fn(tile)
+                if number[c] or (logic[c] & refused):
+                    return False
+                heights.append(height[c])
+        if max(heights) - min(heights) > mason.ring.UNEVEN:
+            return False
+        center = (gx + size // 2, gy + size // 2)
+        if any(fortress.chessboard(center, ek) <= mason.ring.OPPONENT + size for ek in enemy_keeps):
+            return False
+        return True
+
+    def bastion(self, view, picture):
+        """Place a Compact Citadel Bastion (`BT_GATEHOUSESMALL` + orthogonally-attached Height-192
+        `BT_TOWER4`) facing the nearest enemy keep, honoring live stone costs and Mind tower bias.
+
+        Once placed, `_extract_fortifications()` + `Player.lead()` automatically garrison the
+        Gatehouse with stand-ground guards and the attached Square Tower with elevated Crossbowmen/Archers!
+        """
+        tick = view["tick"]
+        if not self._wants_bastion(picture) or self.hands is None or self.roads.map is None:
+            return
+        fort_gates = picture.get("fortress_gates") or ()
+        fort_towers = picture.get("fortress_towers") or ()
+        # Resolve any in-flight bastion placement order first
+        if self._bastion_asked is not None:
+            asked_kind, asked_corner, asked_tick = self._bastion_asked
+            arrived = (
+                any(tuple(g["tile"]) == asked_corner for g in fort_gates)
+                if asked_kind == "gatehouse"
+                else any(tuple(t["tile"]) == asked_corner for t in fort_towers)
+            )
+            if arrived:
+                self._bastion_asked = None
+                self._bastion_tick = None
+            elif self.order_ticks is None or tick - asked_tick <= self.order_ticks:
+                return
+            else:
+                self._bastion_bad.add(asked_corner)
+                self._bastion_asked = None
+        if self._bastion_tick is not None and 0 <= tick - self._bastion_tick < mason.EVERY:
+            return
+        gate_stone, tower_stone = self._bastion_stone_costs()
+        # Reserve Barracks stone first so bastion never delays BT_BARRACKS!
+        min_needed = tower_stone if fort_gates else gate_stone
+        if not picture["buildings"].get(siege.facts.BARRACKS_TYPE):
+            barracks_cost = self.rules.building_cost(siege.facts.BARRACKS_TYPE)
+            barracks_stone = int(barracks_cost[1]) if barracks_cost and barracks_cost[1] > 0 else 15
+            if picture["stone"] < barracks_stone + min_needed:
+                return
+        if picture["stone"] < min_needed:
+            return
+        self._bastion_tick = tick
+        home = tuple(picture["home"])
+        keeps = picture.get("keeps") or {}
+        enemy_keeps = [tuple(keeps[e]) for e in picture.get("enemies", ()) if e in keeps]
+        threat_origin = (
+            min(enemy_keeps, key=lambda t: army.distance(home, t)) if enemy_keeps else home
+        )
+        # Keep the keep yard (7x7 + 2-tile doorway margin) and all currently built/reserved tiles clear
+        blocked_tiles = set()
+        for dx in range(-2, 9):
+            for dy in range(-2, 9):
+                blocked_tiles.add((home[0] + dx, home[1] + dy))
+        for bx, by, bside in self.built or ():
+            for dx in range(bside):
+                for dy in range(bside):
+                    blocked_tiles.add((bx + dx, by + dy))
+        wall_tiles = set(picture.get("fortress_walls") or ())
+        road_map = self.roads.map
+        stair_anchors = set()
+        crenellated = set()
+        if wall_tiles:
+            logic = road_map.logic
+            merlon_bit = roads.ways.MERLON
+            stairs_bit = roads.ways.STAIRS
+            cell_fn = roads.ways.cell
+            for wt in wall_tiles:
+                if logic[cell_fn(wt)] & merlon_bit:
+                    crenellated.add(wt)
+                for nb in fortress.orthogonal_neighbors(wt):
+                    if fortress.on_map(nb) and (logic[cell_fn(nb)] & stairs_bit):
+                        stair_anchors.add(wt)
+        step = fortress.plan_bastion_site(
+            home=home,
+            threat_origin=threat_origin,
+            existing_gates=fort_gates,
+            existing_towers=fort_towers,
+            wall_tiles=wall_tiles,
+            stair_anchors=stair_anchors,
+            crenellated=crenellated,
+            blocked=blocked_tiles,
+            bad_corners=self._bastion_bad,
+            can_place=lambda corner, size: self._bastion_can_place(
+                road_map, corner, size, blocked_tiles, enemy_keeps
+            ),
+        )
+        if step is None:
+            return
+        needed_stone = tower_stone if step.kind == "tower" else gate_stone
+        if picture["stone"] < needed_stone:
+            return
+        spec = {"mapper": step.mapper, "b": step.size, "richtung": step.variation}
+        order = {
+            "verb": "build",
+            "purpose": "castle",
+            "building": step.kind,
+            "at": list(step.corner),
+            "because": {"stone": picture["stone"], "need": needed_stone},
+        }
+        try:
+            taken = self.hands.build(spec, step.corner)
+        except hands.NotStamped:
+            self.note("order", tick, answer="not_stamped", **order)
+            self.halt(tick, "Der Befehl für ihre Bastion")
+            return
+        except hands.NoAnswer:
+            self.note("order", tick, answer="no_answer", **order)
+            return
+        self.note("order", tick, answer="queued" if taken else "refused", **order)
+        if taken:
+            self._bastion_asked = (step.kind, step.corner, self.given(tick))
+            self._deduct_materials(picture, stone=needed_stone)
+            if step.kind == "gatehouse":
+                self.say(
+                    "Takt %d: baut ein kleines Torhaus bei (%d,%d) (%d Stein) als Aufgang für ihren "
+                    "eckigen Turm bei (%d,%d)."
+                    % (
+                        tick,
+                        step.corner[0],
+                        step.corner[1],
+                        needed_stone,
+                        step.paired_tower_corner[0] if step.paired_tower_corner else step.corner[0],
+                        step.paired_tower_corner[1] if step.paired_tower_corner else step.corner[1],
+                    )
+                )
+            else:
+                self.say(
+                    "Takt %d: baut einen eckigen Turm (Höhe 192, angeschlossen an %s) bei (%d,%d) "
+                    "(%d Stein). Zweck: erhöhte Schussposition mit dreifachem Höhenvorteil."
+                    % (
+                        tick,
+                        "Torhaus" if step.support_kind == "gatehouse" else "Mauer",
+                        step.corner[0],
+                        step.corner[1],
+                        needed_stone,
+                    )
+                )
+        else:
+            self._bastion_bad.add(step.corner)
+
     @staticmethod
     def ring_prices(table):
         """What the market pays, or asks, for the stone and the wood of her ring."""
@@ -4873,6 +5082,16 @@ class Player:
                 if barracks_stone > 0:
                     kept_wares[works.STONE] = max(
                         kept_wares.get(works.STONE, 0), ring + barracks_stone
+                    )
+            if picture["buildings"].get(siege.facts.BARRACKS_TYPE) and self._wants_bastion(picture):
+                gate_stone, tower_stone = self._bastion_stone_costs()
+                has_gate = bool(picture.get("fortress_gates"))
+                bastion_stone = tower_stone if has_gate else (gate_stone + tower_stone)
+                if len(self.quarries) >= 1 or (
+                    picture["stone"] >= gate_stone and picture["gold"] >= 300
+                ):
+                    kept_wares[works.STONE] = max(
+                        kept_wares.get(works.STONE, 0), ring + bastion_stone
                     )
             # On non-vanilla balances (e.g. Ascension) where Blacksmith costs 0 gold + stone/iron,
             # preserve starter iron/stone once past 0k bootstrap until weapon workshops are established.

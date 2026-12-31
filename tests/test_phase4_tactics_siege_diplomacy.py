@@ -3130,3 +3130,241 @@ def test_focus_fire_does_not_overwrite_newly_assigned_tower_garrison():
         and set(c["angriff"]["einheiten"]) == {202, 203, 207}
         for c in flat3
     )
+
+
+def test_plan_bastion_site_places_gatehouse_then_attached_square_tower():
+    """OpenSHC Compact Citadel Bastion: places self-climbable `BT_GATEHOUSESMALL` first with
+    guaranteed adjacent room, then attaches a Height-192 `BT_TOWER4` (`mapper=113`) orthogonally."""
+    home = (200, 200)
+    threat = (260, 205)  # East-facing threat -> E-W passage gatehouse (145, 0x50)
+    blocked = {(200 + dx, 200 + dy) for dx in range(-2, 9) for dy in range(-2, 9)}
+
+    # Step 1: no gatehouse yet -> plans Small Stone Gatehouse with paired attached Square Tower room
+    step1 = fortress.plan_bastion_site(
+        home=home,
+        threat_origin=threat,
+        existing_gates=[],
+        existing_towers=[],
+        blocked=blocked,
+    )
+    assert step1 is not None
+    assert step1.kind == "gatehouse"
+    assert step1.building_type == facts.GATEHOUSE_SMALL_TYPE
+    assert step1.mapper == 145 and step1.variation == 0x50 and step1.size == 5
+    assert step1.paired_tower_corner is not None
+
+    gate_fp = fortress.building_footprint(step1.corner, facts.GATEHOUSE_SMALL_TYPE)
+    assert gate_fp.isdisjoint(blocked)
+    val_paired = fortress.validate_attached_tower(
+        step1.paired_tower_corner,
+        facts.TOWER_SQUARE_TYPE,
+        wall_tiles=frozenset(),
+        gatehouse_tiles=gate_fp,
+        blocked=blocked,
+    )
+    assert val_paired.valid and val_paired.attached and val_paired.support_kind == "gatehouse"
+
+    # Unattached existing tower MUST NOT satisfy the bastion invariant!
+    step_unattached = fortress.plan_bastion_site(
+        home=home,
+        threat_origin=threat,
+        existing_gates=[],
+        existing_towers=[
+            {"id": 9, "tile": (230, 230), "type": facts.TOWER_SQUARE_TYPE, "attached": False}
+        ],
+        blocked=blocked,
+    )
+    assert step_unattached is not None and step_unattached.kind == "gatehouse"
+
+    # Step 2: gatehouse now stands -> plans orthogonally attached Height-192 Square Tower
+    gates_now = [{"id": 10, "tile": step1.corner, "type": facts.GATEHOUSE_SMALL_TYPE}]
+    step2 = fortress.plan_bastion_site(
+        home=home,
+        threat_origin=threat,
+        existing_gates=gates_now,
+        existing_towers=[],
+        blocked=blocked,
+    )
+    assert step2 is not None
+    assert step2.kind == "tower"
+    assert step2.building_type == facts.TOWER_SQUARE_TYPE
+    assert step2.mapper == 113 and step2.variation == 0 and step2.size == 6
+    assert step2.support_kind == "gatehouse"
+    val_step2 = fortress.validate_attached_tower(
+        step2.corner,
+        facts.TOWER_SQUARE_TYPE,
+        wall_tiles=frozenset(),
+        gatehouse_tiles=gate_fp,
+        blocked=blocked,
+    )
+    assert val_step2.valid and val_step2.attached
+
+    # Step 3: attached Square Tower now stands -> bastion complete (no redundant placement!)
+    towers_now = [
+        {"id": 20, "tile": step2.corner, "type": facts.TOWER_SQUARE_TYPE, "attached": True}
+    ]
+    assert (
+        fortress.plan_bastion_site(
+            home=home,
+            threat_origin=threat,
+            existing_gates=gates_now,
+            existing_towers=towers_now,
+            blocked=blocked,
+        )
+        is None
+    )
+
+
+def test_player_bastion_end_to_end_gatehouse_tower_and_garrison():
+    """Live `Player.bastion()` honors Barracks stone priority, balance-agnostic Ascension/Vanilla
+    stone costs, OpenSHC variation `0x50`/`0x51`, attached `BT_TOWER4`, and automatic garrison."""
+    import dataclasses
+    from types import SimpleNamespace
+
+    run = _loader.load_file("samurai_run", str(ROOT / "ai" / "run.py"))
+    sent: list[list[dict]] = []
+
+    def fake_send(cmds):
+        sent.append(cmds)
+        out = []
+        for c in cmds:
+            if "baue" in c:
+                out.append("BAUE Tick 5000: abgesetzt=true")
+            elif "stance" in c:
+                out.append("STANCE Tick 5000: Haltung 0 fuer 1 Trupp(s) [1] - abgesetzt=true")
+            elif "wegtest" in c:
+                out.append(f"WEGTEST {c['wegtest']['nr']}: 1")
+            elif "peek" in c:
+                out.append(f"PEEK 0x{c['peek']:08X}: 00000000")
+            elif "laufDirekt" in c:
+                out.append("LAUFDIREKT: true")
+            elif "angriff" in c:
+                out.append("ANGRIFF eingereiht Tick 5000: 3 Einheiten, Schlange 1")
+            else:
+                out.append("OK")
+        return out
+
+    table = {
+        name: {"mapper": 50 + idx, "b": 4, "laufzeit": idx + 1}
+        for idx, name in enumerate((*run.PLAN, *run.COMFORTS, *run.SAFETY, *run.STORES))
+    }
+    player = run.Player(fake_send, table, lambda _f: "", lambda _m: None, slot=2)
+    player.slot = 2
+    player.hands = hands.Hands(fake_send, 2)
+    player.settled = True
+    player.order_ticks = 80
+    player.quarries = [(190, 190)]
+
+    # Minimal clean flat Ways-compatible map (400x400, zero obstacles, flat height 8)
+    cells = run.roads.ways.CELLS
+    player.roads.map = SimpleNamespace(
+        logic=[0] * cells,
+        number=[0] * cells,
+        height=[8] * cells,
+    )
+
+    def make_pic(tick, stone, buildings, gates=(), towers=()):
+        return {
+            "tick": tick,
+            "blind": False,
+            "home": (200, 200),
+            "keeps": {2: (200, 200), 3: (260, 205), 4: (200, 265)},
+            "enemies": [3, 4],
+            "allies": [],
+            "stone": stone,
+            "wood": 80,
+            "gold": 600,
+            "goods": {run.works.STONE: stone, run.works.WOOD: 80},
+            "buildings": dict(buildings),
+            "fortress_gates": list(gates),
+            "fortress_towers": list(towers),
+            "fortress_walls": [],
+            "army": {"melee": [101, 102], "ranged": [201, 202, 203], "raiders": []},
+            "positions": {
+                101: (202, 205),
+                102: (203, 205),
+                201: (204, 205),
+                202: (204, 206),
+                203: (205, 205),
+            },
+            "kinds": {
+                101: facts.ARAB_SWORDSMAN,
+                102: facts.ARAB_SWORDSMAN,
+                201: facts.CROSSBOWMAN,
+                202: facts.CROSSBOWMAN,
+                203: facts.CROSSBOWMAN,
+            },
+            "hostile": {},
+        }
+
+    # 1. Without Barracks and only 15 stone -> MUST reserve stone for Barracks, emit zero bastion BAUE!
+    pic_no_barracks = make_pic(5000, stone=15, buildings={})
+    player.bastion({"tick": 5000}, pic_no_barracks)
+    assert sent == []
+
+    # 2. With Barracks + 45 stone (Vanilla: 10 gate + 35 tower) -> queues Gatehouse first (`richtung=0x50`)!
+    pic1 = make_pic(5000, stone=45, buildings={facts.BARRACKS_TYPE: 1})
+    player.bastion({"tick": 5000}, pic1)
+    flat1 = [c for batch in sent for c in batch]
+    gate_cmds = [c["baue"] for c in flat1 if "baue" in c]
+    assert len(gate_cmds) == 1
+    assert gate_cmds[0]["mapper"] == 145
+    assert gate_cmds[0]["groesse"] == 5
+    assert gate_cmds[0]["richtung"] == 0x50
+    assert pic1["stone"] == 35  # 45 - 10 deducted immediately
+    gate_corner = (gate_cmds[0]["x"], gate_cmds[0]["y"])
+
+    # 3. Once Gatehouse stands in `fortress_gates`, `bastion()` attaches Height-192 `BT_TOWER4`!
+    sent.clear()
+    gates_standing = [{"id": 10, "tile": gate_corner, "type": facts.GATEHOUSE_SMALL_TYPE}]
+    pic2 = make_pic(5050, stone=35, buildings={facts.BARRACKS_TYPE: 1}, gates=gates_standing)
+    player.bastion({"tick": 5050}, pic2)
+    flat2 = [c for batch in sent for c in batch]
+    tower_cmds = [c["baue"] for c in flat2 if "baue" in c]
+    assert len(tower_cmds) == 1
+    assert tower_cmds[0]["mapper"] == 113
+    assert tower_cmds[0]["groesse"] == 6
+    assert tower_cmds[0]["richtung"] == 0
+    assert pic2["stone"] == 0  # 35 - 35 deducted immediately
+    tower_corner = (tower_cmds[0]["x"], tower_cmds[0]["y"])
+
+    # Verify OpenSHC attachment invariant on placed coordinates!
+    val = fortress.validate_attached_tower(
+        tower_corner,
+        facts.TOWER_SQUARE_TYPE,
+        wall_tiles=frozenset(),
+        gatehouse_tiles=fortress.building_footprint(gate_corner, facts.GATEHOUSE_SMALL_TYPE),
+    )
+    assert val.valid and val.attached and val.support_kind == "gatehouse"
+
+    # 4. Once both stand, `garrison_fortifications()` automatically garrisons Gatehouse + Square Tower!
+    sent.clear()
+    towers_standing = [
+        {"id": 20, "tile": tower_corner, "type": facts.TOWER_SQUARE_TYPE, "attached": True}
+    ]
+    pic3 = make_pic(
+        5100,
+        stone=50,
+        buildings={facts.BARRACKS_TYPE: 1},
+        gates=gates_standing,
+        towers=towers_standing,
+    )
+    orders = player.garrison_fortifications(
+        5100, pic3, gatehouses=gates_standing, towers=towers_standing, dispatch=True
+    )
+    assert any(o.role == "gatehouse_guard" and o.building_id == 10 for o in orders)
+    assert any(o.role == "tower_garrison" and o.building_id == 20 for o in orders)
+
+    # 5. Balance-agnostic Ascension stone cost (25 stone for BT_TOWER4 instead of 35!)
+    asc_costs = dict(player.rules.building_costs)
+    asc_costs[facts.TOWER_SQUARE_TYPE] = (0, 25, 0, 0, 0)
+    asc_rules = dataclasses.replace(player.rules, building_costs=asc_costs)
+    player._set_rules(asc_rules)
+    assert player._bastion_stone_costs() == (10, 25)
+    player._bastion_asked = None
+    player._bastion_tick = None
+    sent.clear()
+    pic_asc = make_pic(5400, stone=25, buildings={facts.BARRACKS_TYPE: 1}, gates=gates_standing)
+    player.bastion({"tick": 5400}, pic_asc)
+    assert any("baue" in c and c["baue"]["mapper"] == 113 for batch in sent for c in batch)
+    assert pic_asc["stone"] == 0
