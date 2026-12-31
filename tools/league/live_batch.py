@@ -1070,6 +1070,21 @@ def evaluate_match_quality(
         reasons.append("missing_p95")
 
     expected_slot_keys: list[str] = []
+    raw_exp_slots = metrics.get("expected_slots")
+    if isinstance(raw_exp_slots, (list, tuple, set)):
+        for item in raw_exp_slots:
+            if isinstance(item, int) and not isinstance(item, bool):
+                expected_slot_keys.append(str(int(item)))
+    raw_seat_sig = metrics.get("seat_signature")
+    if isinstance(raw_seat_sig, (list, tuple)):
+        for item in raw_seat_sig:
+            if (
+                isinstance(item, (list, tuple))
+                and item
+                and isinstance(item[0], int)
+                and not isinstance(item[0], bool)
+            ):
+                expected_slot_keys.append(str(int(item[0])))
     raw_seat_asgn = metrics.get("seat_assignments")
     if isinstance(raw_seat_asgn, (list, tuple)):
         for item in raw_seat_asgn:
@@ -1079,17 +1094,6 @@ def evaluate_match_quality(
                 and not isinstance(item.get("slot"), bool)
             ):
                 expected_slot_keys.append(str(int(item["slot"])))
-    if not expected_slot_keys:
-        raw_seat_sig = metrics.get("seat_signature")
-        if isinstance(raw_seat_sig, (list, tuple)):
-            for item in raw_seat_sig:
-                if (
-                    isinstance(item, (list, tuple))
-                    and item
-                    and isinstance(item[0], int)
-                    and not isinstance(item[0], bool)
-                ):
-                    expected_slot_keys.append(str(int(item[0])))
     expected_slot_keys = sorted(set(expected_slot_keys))
 
     per_seat_entered = metrics.get("per_seat_ai_entered")
@@ -1197,6 +1201,135 @@ def evaluate_match_quality(
     return reasons
 
 
+def _merge_metrics_worst_case(
+    base: Mapping[str, Any],
+    supplement: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """Monotonically merge outcome metadata with supplemental quality metrics.
+
+    NEVER lets clean supplemental entries overwrite dirty outcome counters, unfrozen flags,
+    false governance booleans, higher latency/gap values, or lower look counts.
+    """
+    merged = dict(base)
+    if not supplement:
+        return merged
+
+    for k, v in supplement.items():
+        if k not in merged:
+            merged[k] = v
+
+    # Error / halt counter groups: preserve worst (max or malformed) across BOTH sources
+    for canon_key, aliases in (
+        ("ai_errors", ("ai_errors", "new_ai_run_errors", "ai_run_error_count")),
+        ("ucp_errors", ("ucp_errors", "new_ucp3_err_fatl", "ucp3_err_fatl_count")),
+        ("halt_count", ("halt_count", "new_ai_halts", "ai_halt_count")),
+    ):
+        b_found, b_val, b_bad = _extract_nonneg_int_max(base, *aliases)
+        s_found, s_val, s_bad = _extract_nonneg_int_max(supplement, *aliases)
+        if b_found or s_found:
+            for ak in aliases:
+                merged.pop(ak, None)
+            if b_bad or s_bad:
+                merged[canon_key] = None
+            else:
+                merged[canon_key] = max(b_val if b_found else 0, s_val if s_found else 0)
+
+    # Required-True booleans: False / non-True in EITHER source wins
+    for bool_key in ("freeze_learning", "ai_entered", "controller_ready", "seat_ownership_ok"):
+        in_b = bool_key in base
+        in_s = bool_key in supplement
+        if in_b and in_s:
+            merged[bool_key] = (
+                base[bool_key] if base[bool_key] is not True else supplement[bool_key]
+            )
+        elif in_b:
+            merged[bool_key] = base[bool_key]
+        elif in_s:
+            merged[bool_key] = supplement[bool_key]
+
+    # Fail-if-True flags: truthy in EITHER source wins
+    for flag_key in ("simulated", "synthetic", "unverified", "duplicate_match_id"):
+        if _row_is_truthy(base.get(flag_key)) or _row_is_truthy(supplement.get(flag_key)):
+            merged[flag_key] = True
+
+    # Latency / gap / blind-share upper-bounded metrics: max (or invalid/None) wins
+    for max_key in ("p95_ticks_per_look", "max_look_gap_ticks", "max_blind_share"):
+        if max_key in base and max_key in supplement:
+            bv, sv = base[max_key], supplement[max_key]
+            b_ok = (
+                not isinstance(bv, bool)
+                and isinstance(bv, (int, float))
+                and math.isfinite(float(bv))
+            )
+            s_ok = (
+                not isinstance(sv, bool)
+                and isinstance(sv, (int, float))
+                and math.isfinite(float(sv))
+            )
+            if not b_ok:
+                merged[max_key] = bv
+            elif not s_ok:
+                merged[max_key] = sv
+            else:
+                merged[max_key] = max(float(bv), float(sv))
+
+    # Look count lower-bounded metric: min (or invalid/None) wins
+    if "look_count" in base and "look_count" in supplement:
+        bv, sv = base["look_count"], supplement["look_count"]
+        b_ok = isinstance(bv, int) and not isinstance(bv, bool)
+        s_ok = isinstance(sv, int) and not isinstance(sv, bool)
+        if not b_ok:
+            merged["look_count"] = bv
+        elif not s_ok:
+            merged["look_count"] = sv
+        else:
+            merged["look_count"] = min(bv, sv)
+
+    # Per-seat maps: union keys and preserve worst value per seat
+    for map_key, mode in (
+        ("per_seat_ai_entered", "and"),
+        ("per_seat_looks", "min"),
+        ("per_seat_p95", "max"),
+        ("per_seat_max_gap", "max"),
+    ):
+        bm = base.get(map_key)
+        sm = supplement.get(map_key)
+        if isinstance(bm, Mapping) and isinstance(sm, Mapping):
+            out_m: dict[str, Any] = {}
+            for sk in set(bm.keys()) | set(sm.keys()):
+                if sk in bm and sk not in sm:
+                    out_m[sk] = bm[sk]
+                elif sk in sm and sk not in bm:
+                    out_m[sk] = sm[sk]
+                else:
+                    bv, sv = bm[sk], sm[sk]
+                    if mode == "and":
+                        out_m[sk] = bv if bv is not True else sv
+                    elif mode == "min":
+                        b_ok = isinstance(bv, int) and not isinstance(bv, bool)
+                        s_ok = isinstance(sv, int) and not isinstance(sv, bool)
+                        out_m[sk] = min(bv, sv) if (b_ok and s_ok) else (bv if not b_ok else sv)
+                    else:
+                        b_ok = (
+                            not isinstance(bv, bool)
+                            and isinstance(bv, (int, float))
+                            and math.isfinite(float(bv))
+                        )
+                        s_ok = (
+                            not isinstance(sv, bool)
+                            and isinstance(sv, (int, float))
+                            and math.isfinite(float(sv))
+                        )
+                        out_m[sk] = (
+                            max(float(bv), float(sv))
+                            if (b_ok and s_ok)
+                            else (bv if not b_ok else sv)
+                        )
+            merged[map_key] = out_m
+
+    return merged
+
+
 def compute_governed_ratings(
     outcomes: Sequence[MatchOutcome],
     *,
@@ -1234,6 +1367,19 @@ def compute_governed_ratings(
     governed_outcomes: list[MatchOutcome] = []
     termination_counts: dict[str, int] = defaultdict(int)
 
+    sched_slots_by_mid: dict[str, list[int]] = {}
+    if expected_schedule is not None:
+        sched_items = (
+            expected_schedule.values()
+            if isinstance(expected_schedule, Mapping)
+            else expected_schedule
+        )
+        for sp in sched_items:
+            sp_mid = getattr(sp, "match_id", None)
+            sp_seats = getattr(sp, "seats", None)
+            if sp_mid is not None and sp_seats:
+                sched_slots_by_mid[str(sp_mid)] = [int(s.slot) for s in sp_seats]
+
     t1_digest_mids: dict[str, set[str]] = defaultdict(set)
     for outcome in outcomes:
         t1_d = outcome.metadata.get("tick1_observation_digest")
@@ -1254,10 +1400,14 @@ def compute_governed_ratings(
         else:
             termination_counts[TERMINATION_CRASH] += 1
 
-        merged_metrics: dict[str, Any] = {"duration_ticks": outcome.duration_ticks}
-        merged_metrics.update(outcome.metadata)
-        if quality_by_match_id and outcome.match_id in quality_by_match_id:
-            merged_metrics.update(quality_by_match_id[outcome.match_id])
+        base_metrics: dict[str, Any] = {"duration_ticks": outcome.duration_ticks}
+        base_metrics.update(outcome.metadata)
+        supp_metrics = (
+            quality_by_match_id.get(outcome.match_id) if quality_by_match_id is not None else None
+        )
+        merged_metrics = _merge_metrics_worst_case(base_metrics, supp_metrics)
+        if outcome.match_id in sched_slots_by_mid:
+            merged_metrics["expected_slots"] = sched_slots_by_mid[outcome.match_id]
 
         t1_d = outcome.metadata.get("tick1_observation_digest")
         if isinstance(t1_d, str) and t1_d.strip() in dup_t1_digests:
@@ -1853,18 +2003,36 @@ def verify_siege_acceptance(
     error_evidence_sources = 0
     evidence_files: list[str] = []
 
+    def _consume_outcome_evidence_row(rec: Mapping[str, Any]) -> bool:
+        nonlocal ai_errors, ucp_errors, halt_count, error_evidence_sources
+        if not (set(rec.keys()) & _recognized_outcome_keys):
+            return False
+        af, av, ab = _extract_nonneg_int_max(
+            rec, "ai_errors", "new_ai_run_errors", "ai_run_error_count"
+        )
+        uf, uv, ub = _extract_nonneg_int_max(
+            rec, "ucp_errors", "new_ucp3_err_fatl", "ucp3_err_fatl_count"
+        )
+        hf, hv, hb = _extract_nonneg_int_max(rec, "halt_count", "new_ai_halts", "ai_halt_count")
+        if ab or ub or hb:
+            # Explicit null/malformed error counter MUST fail closed (never counts as clean!)
+            ai_errors += 1 if ab else av
+            ucp_errors += 1 if ub else uv
+            halt_count += 1 if hb else hv
+            error_evidence_sources += 1
+            return True
+        if not (af or uf or hf):
+            return False
+        error_evidence_sources += 1
+        ai_errors += av
+        ucp_errors += uv
+        halt_count += hv
+        return True
+
     if outcomes is not None:
         for rec in outcomes:
-            if not isinstance(rec, Mapping) or not (set(rec.keys()) & _recognized_outcome_keys):
-                continue
-            error_evidence_sources += 1
-            ai_errors += _extract_nonneg_int(
-                rec, "ai_errors", "new_ai_run_errors", "ai_run_error_count"
-            )
-            ucp_errors += _extract_nonneg_int(
-                rec, "ucp_errors", "new_ucp3_err_fatl", "ucp3_err_fatl_count"
-            )
-            halt_count += _extract_nonneg_int(rec, "halt_count", "new_ai_halts", "ai_halt_count")
+            if isinstance(rec, Mapping):
+                _consume_outcome_evidence_row(rec)
     else:
         for out_path in discovered_outcome_files:
             try:
@@ -1886,18 +2054,8 @@ def verify_siege_acceptance(
                     error_evidence_sources += 1
                     file_had_evidence = True
                     continue
-                if isinstance(rec, Mapping) and (set(rec.keys()) & _recognized_outcome_keys):
-                    error_evidence_sources += 1
+                if isinstance(rec, Mapping) and _consume_outcome_evidence_row(rec):
                     file_had_evidence = True
-                    ai_errors += _extract_nonneg_int(
-                        rec, "ai_errors", "new_ai_run_errors", "ai_run_error_count"
-                    )
-                    ucp_errors += _extract_nonneg_int(
-                        rec, "ucp_errors", "new_ucp3_err_fatl", "ucp3_err_fatl_count"
-                    )
-                    halt_count += _extract_nonneg_int(
-                        rec, "halt_count", "new_ai_halts", "ai_halt_count"
-                    )
             if file_had_evidence:
                 evidence_files.append(str(out_path))
 
@@ -2248,6 +2406,10 @@ def run_live_league_batch(
             if ledger_path.is_file()
             else []
         )
+        if prior_ledger_lines and not prior_ledger_lines[-1].endswith("\n"):
+            prior_ledger_lines[-1] = prior_ledger_lines[-1] + "\n"
+            with ledger_path.open("a", encoding="utf-8") as fp:
+                fp.write("\n")
         persisted_rows: list[dict[str, Any]] = []
 
         for spec in schedule:

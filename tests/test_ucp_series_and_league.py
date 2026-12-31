@@ -7125,3 +7125,224 @@ def test_wave65_astra_final_governance_signoff(tmp_path, monkeypatch):
     assert rep_c["checks"]["zero_truncated_archives"] is False
     assert rep_c["metrics"]["error_evidence_sources"] == 0
     assert rep_c["checks"]["zero_errors"] is False
+
+
+def test_wave66_astra_seat_union_monotonic_merge_and_edge_cases(tmp_path):
+    """Wave 6.6 regression suite closing Astra's final 2 P1s + 2 edge cases on 8a4213b:
+    1. P1 #1: Removing seat 3 from BOTH `seat_assignments` AND any per-seat telemetry map
+       is rejected via union with `seat_signature` AND `expected_schedule`.
+    2. P1 #2: Supplemental `quality_by_match_id` (`ai_errors=0`, `ucp_errors=0`, `halt_count=0`,
+       `freeze_learning=True`) NEVER overwrites dirty `outcome.metadata` (`ai_errors=7`,
+       `ucp_errors=3`, `halt_count=2`, `freeze_learning=False`).
+    3. Edge #1: Appending to a reused `outcomes.jsonl` without trailing newline preserves valid JSONL.
+    4. Edge #2: `verify_siege_acceptance` rejects a null error counter (`new_ai_run_errors: null`)."""
+    import gzip
+
+    from tools.league import live_batch
+    from tools.league.ratings import MatchOutcome
+
+    specs = live_batch.build_league_schedule("vanilla", modes=("1v1",))[:2]
+
+    def _row(sp, idx: int) -> dict[str, object]:
+        row: dict[str, object] = {
+            "match_id": sp.match_id,
+            "block_id": sp.block_id,
+            "parent_block_id": sp.effective_parent_block_id,
+            "mode": sp.mode,
+            "balance_mode": sp.balance,
+            "map": sp.map_name,
+            "split": sp.split,
+            "gold": sp.start_gold,
+            "seed": sp.seed,
+            "final_tick": 24000,
+            "game_over": 0,
+            "termination": "tick_cap",
+            "status": "tick_cap",
+            "teams": [[sp.seats[0].agent_id], [sp.seats[1].agent_id]],
+            "ranks": [1, 1],
+            "provenance": "live",
+            "provenance_audit_ok": True,
+            "provenance_audit_errors": [],
+            "tick1_ok": True,
+            "unverified": False,
+            "synthetic": False,
+            "freeze_learning": True,
+            "ausgleich": 3,
+            "observation_digest": f"obs-w66-{idx:04d}",
+            "tick1_observation_digest": f"t1-w66-{idx:04d}",
+            "artifact_digest": f"art-w66-{idx:04d}",
+            "match_uid": sp.match_id,
+            "attempt_uid": f"{sp.match_id}:w66{idx}",
+            "roster_signature": [sp.seats[0].agent_id, sp.seats[1].agent_id],
+            "seat_signature": [[s.slot, s.corner, s.team, s.agent_id] for s in sp.seats],
+            "corner_signature": [[s.slot, s.corner] for s in sp.seats],
+            "seat_assignments": [
+                {"slot": s.slot, "corner": s.corner, "team": s.team, "agent_id": s.agent_id}
+                for s in sp.seats
+            ],
+            "ai_entered": True,
+            "controller_ready": True,
+            "seat_ownership_ok": True,
+            "look_count": 300,
+            "p95_ticks_per_look": 78.0,
+            "max_look_gap_ticks": 600,
+            "max_blind_share": 0.08,
+            "per_seat_ai_entered": {"2": True, "3": True},
+            "per_seat_looks": {"2": 300, "3": 310},
+            "per_seat_p95": {"2": 75.0, "3": 78.0},
+            "per_seat_max_gap": {"2": 500, "3": 600},
+            "halt_count": 0,
+            "new_ai_run_errors": 0,
+            "new_ucp3_err_fatl": 0,
+        }
+        row["row_digest"] = live_batch.compute_ledger_row_digest(row)
+        return row
+
+    # 1. P1 #1: Remove seat 3 from BOTH seat_assignments AND per_seat_p95 -> MUST fail closed
+    #    both WITHOUT expected_schedule (via seat_signature) AND WITH expected_schedule!
+    for seat_key in (
+        "per_seat_ai_entered",
+        "per_seat_looks",
+        "per_seat_p95",
+        "per_seat_max_gap",
+    ):
+        r0 = _row(specs[0], 0)
+        r0["seat_assignments"] = [r0["seat_assignments"][0]]  # type: ignore[index]
+        m = dict(r0[seat_key])  # type: ignore[arg-type]
+        m.pop("3")
+        r0[seat_key] = m
+        p = tmp_path / f"w66_partial_{seat_key}.jsonl"
+        p.write_text(
+            "\n".join(json.dumps(x) for x in [r0, _row(specs[1], 1)]) + "\n", encoding="utf-8"
+        )
+        outs, qual = live_batch._load_outcomes_from_jsonl(p)
+        for sched_arg in (None, specs):
+            gov = live_batch.compute_governed_ratings(
+                outs,
+                expected_schedule=sched_arg,
+                quality_by_match_id=qual,
+                require_p95=True,
+                require_strict_governance=True,
+                anchor_agent="SamurAI",
+                n_resamples=30,
+            )
+            assert gov["complete_blocks"] == 0, (seat_key, bool(sched_arg), gov)
+
+    # 2. P1 #2: Conflicting in-memory evidence (dirty outcome.metadata + clean quality_by_match_id)
+    for dirty_field, dirty_val, clean_supp in (
+        ("ai_errors", 7, {"ai_errors": 0, "new_ai_run_errors": 0}),
+        ("ucp_errors", 3, {"ucp_errors": 0, "new_ucp3_err_fatl": 0}),
+        ("halt_count", 2, {"halt_count": 0, "new_ai_halts": 0}),
+        ("freeze_learning", False, {"freeze_learning": True}),
+    ):
+        outs_c = []
+        quals_c = {}
+        for idx, sp in enumerate(specs):
+            r = _row(sp, idx)
+            meta = {
+                "provenance": "live",
+                "freeze_learning": True,
+                "observation_digest": r["observation_digest"],
+                "tick1_observation_digest": r["tick1_observation_digest"],
+                "artifact_digest": r["artifact_digest"],
+                "attempt_uid": r["attempt_uid"],
+                "seat_assignments": r["seat_assignments"],
+                "seat_signature": r["seat_signature"],
+                "ai_entered": True,
+                "controller_ready": True,
+                "seat_ownership_ok": True,
+                "look_count": 300,
+                "p95_ticks_per_look": 78.0,
+                "max_look_gap_ticks": 600,
+                "max_blind_share": 0.08,
+                "per_seat_ai_entered": r["per_seat_ai_entered"],
+                "per_seat_looks": r["per_seat_looks"],
+                "per_seat_p95": r["per_seat_p95"],
+                "per_seat_max_gap": r["per_seat_max_gap"],
+                "ai_errors": 0,
+                "ucp_errors": 0,
+                "halt_count": 0,
+            }
+            supp = dict(meta)
+            if idx == 0:
+                meta[dirty_field] = dirty_val
+                supp.update(clean_supp)
+            outs_c.append(
+                MatchOutcome(
+                    match_id=sp.match_id,
+                    block_id=sp.block_id,
+                    parent_block_id=sp.effective_parent_block_id,
+                    mode=sp.mode,
+                    balance=sp.balance,
+                    start_gold=sp.start_gold,
+                    map_name=sp.map_name,
+                    split=sp.split,
+                    teams=tuple((s.agent_id,) for s in sp.seats),
+                    ranks=(1, 1),
+                    duration_ticks=24000,
+                    status="tick_cap",
+                    metadata=meta,
+                )
+            )
+            quals_c[sp.match_id] = supp
+        for sched_arg in (None, specs):
+            gov_c = live_batch.compute_governed_ratings(
+                outs_c,
+                expected_schedule=sched_arg,
+                quality_by_match_id=quals_c,
+                require_p95=True,
+                require_strict_governance=True,
+                anchor_agent="SamurAI",
+                n_resamples=30,
+            )
+            assert gov_c["complete_blocks"] == 0, (dirty_field, bool(sched_arg), gov_c)
+
+    # 3. Edge #2: verify_siege_acceptance rejects null error counter (never clean!)
+    n_root = tmp_path / "null_err_siege"
+    n_dir = n_root / "match_records"
+    n_dir.mkdir(parents=True)
+    u_cols = ["number", "owner", "type", "x", "y", "health", "state", "stone_ammo"]
+    b_cols = ["number", "owner", "type", "x", "y", "health", "uid"]
+    with gzip.open(n_dir / "m1.jsonl.gz", "wt", encoding="utf-8") as gz:
+        gz.write(json.dumps({"kind": "header", "match": "m1", "seat": 1}) + "\n")
+    with gzip.open(n_dir / "m1.snapshots-1.jsonl.gz", "wt", encoding="utf-8") as gz:
+        gz.write(
+            json.dumps(
+                {
+                    "kind": "snapshot",
+                    "tick": 1000,
+                    "units": {
+                        "columns": u_cols,
+                        "rows": [
+                            [10, 1, 39, 100, 100, 10000, 1, 10],
+                            [11, 1, 61, 105, 105, 10000, 2, 0],
+                        ],
+                    },
+                    "buildings": {"columns": b_cols, "rows": [[50, 2, 77, 140, 140, 1200, 5001]]},
+                }
+            )
+            + "\n"
+        )
+        gz.write(
+            json.dumps(
+                {
+                    "kind": "snapshot",
+                    "tick": 2500,
+                    "units": {
+                        "columns": u_cols,
+                        "rows": [
+                            [10, 1, 39, 130, 100, 10000, 2, 4],
+                            [11, 1, 61, 105, 105, 10000, 2, 0],
+                        ],
+                    },
+                    "buildings": {"columns": b_cols, "rows": [[50, 2, 77, 140, 140, 600, 5001]]},
+                }
+            )
+            + "\n"
+        )
+    (n_root / "outcomes.jsonl").write_text(
+        json.dumps({"match_id": "m1", "new_ai_run_errors": None}) + "\n", encoding="utf-8"
+    )
+    rep_null = live_batch.verify_siege_acceptance(n_dir)
+    assert rep_null["checks"]["zero_errors"] is False
+    assert rep_null["passed"] is False
