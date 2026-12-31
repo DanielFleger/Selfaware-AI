@@ -161,6 +161,7 @@ PARTS = {
     "riders": "Ritt der berittenen Bogenschützen",
     "host": "Heer",
     "lord": "Lord",
+    "book": "Auftragsbuch",
 }
 LORD_LINES = {
     "lord_fights": (
@@ -489,6 +490,11 @@ LOG = os.path.join(LOGS or os.path.expanduser("~/Documents/DD-Berichte/SAI"), LO
 COMMAND_LOG = LOG.replace("_lauf.txt", "_befehle.txt")
 
 
+def rounded(value, digits=None):
+    """For the record: None stays None."""
+    return None if value is None else round(value, digits)
+
+
 def building_table():
     """{code name: {"mapper", "b", "laufzeit", ...}} from VillageStudio's building table."""
     path = os.path.join(os.path.dirname(REPO), "VillageStudio", "lib", "gebaeude.json")
@@ -777,6 +783,7 @@ class Player:
         # building) -; what her council played first of all at her last view; the tick of her last line about her guard
         self.council = army.Council(self.learnt)
         self.said_of, self.top, self.guard_said = {}, None, None
+        self.idle = set()  # who of hers is in no part of her plan, as she has said it (book_out)
         self.lord_line = None  # what she said last about her own lord (lord_goes)
         self.mustered = (
             0  # the recruits she asked for at this view: their peasants are no workplace's
@@ -3644,6 +3651,7 @@ class Player:
         self.strikes_out(tick, picture)
         self.raids_out(tick)
         self.host_out(tick, picture)
+        self.book_out(tick, picture)
         # what her fighters no longer do she has no word about any more: the next raid or threat is said again
         self.said_of = {m: at for m, at in self.said_of.items() if m in self.council.playing}
         back_on_guard = self.council.mode == "guard" and self.top != "guard"
@@ -3656,6 +3664,47 @@ class Player:
                 self.announce(tick, order, picture, back_on_guard)
         self.hand_on(tick, self.off_the_moat(orders, picture), picture["positions"])
         self.press_on(tick)
+
+    def book_out(self, tick, picture):
+        """What each of her fighters is at from now on and why, by which way, and what ways she has looked at for them (ai/brain/book.py):
+        into the file beside the record. Of those who are in no part of her plan she says so, once for each of them."""
+        book = self.council.book
+        for units, intent, way, costs, ticks in book.changes:
+            self.note(
+                "intent",
+                tick,
+                units=units,
+                mode=intent.mode,
+                because={"reason": intent.reason, "place": intent.place},
+                goal=dict([intent.goal]),
+                then=[dict([goal]) for goal in intent.then],
+                way=way,
+                costs=rounded(costs),
+                ticks=rounded(ticks),
+            )
+        for units, place, ways, best in book.weighed:
+            looked = [
+                {
+                    "goal": dict([one.goal]),
+                    "way": army.book.turns(one.tiles),
+                    "falls": rounded(one.falls, 2),
+                    "ticks": rounded(one.ticks),
+                    "chance": rounded(one.chance, 2),
+                    "counts": rounded(one.counts, 3),
+                }
+                for one in ways
+            ]
+            self.note("ways", tick, units=units, place=place, best=best, ways=looked)
+        new = [nr for nr in book.idle if nr not in self.idle]
+        self.idle = set(book.idle)
+        if new:
+            self.note("intent", tick, units=new, idle=True)
+            kinds = collections.Counter(picture["kinds"].get(nr) for nr in new)
+            names = ", ".join(
+                "%d %s" % (n, RECRUITS.get(kind) or FOES.get(kind, "andere"))
+                for kind, n in sorted(kinds.items(), key=str)
+            )
+            self.say("Takt %d: Diese Einheiten haben keinen Auftrag und keinen Grund: %s." % (tick, names))
 
     def press_on(self, tick):
         """Until her next look her quick hand keeps those going who are out for something (hands.Press): it learns here who that is

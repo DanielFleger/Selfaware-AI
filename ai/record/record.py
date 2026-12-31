@@ -21,6 +21,13 @@ A line has a "kind":
             stores, every unit's target (Daniel 04.11.2026: she may use only what a human can see).
   track     what everybody on the map did since the line before, tick by tick, as the eye in the game wrote it down: "text"
             (ai/eye/eye.lua lists its lines, ai/record/track.py puts the match together again). As all-knowing as a snapshot
+  intent    what some of her fighters are at from this tick on (ai/brain/book.py): the way she plays with them and why, their "goal",
+            what comes after it ("then"), the "way" there - its turns or its stations - and what she reckons with on it: the health it
+            "costs" one of them and the "ticks" he walks. Everybody is in one of these lines until the next one that names him.
+            "idle": these are in no part of her plan and have no reason to be where they are
+  ways      the ways she looked at for some of them at this tick, each with its "goal", how many of them it "falls", in how many
+            "ticks" it is done, with what "chance", and the number by which she held them against each other ("counts"); "best":
+            which of them that was
 
 Snapshots do not stand in the record itself but in files of their own next to it (snapshot_path): she takes one at
 every tick she sees (Daniel 24.12.2026: "jeden takt, später wenn man merkt dass es keinen mehrgewinn bietet auch
@@ -81,8 +88,8 @@ ENDING = ".jsonl.gz"  # of a record's file name
 LEVEL = 6
 SNAPSHOTS = ".snapshots-%d.jsonl.gz"  # of a file with snapshots: the record's name with this ending and the part's number
 
-KINDS = ("header", "event", "decision", "outcome", "order", "month", "snapshot", "track")
-BESIDE = ("snapshot", "track")  # these stand in the file of the snapshots, not in the record itself
+KINDS = ("header", "event", "decision", "outcome", "order", "month", "snapshot", "track", "intent", "ways")
+BESIDE = ("snapshot", "track", "intent", "ways")  # these stand in the file of the snapshots, not in the record itself
 EVENTS = (
     "place_taking",  # she writes the human entry of a computer place
     "place_taken",  # the eye shows the place as hers
@@ -325,7 +332,7 @@ WORDS = frozenset(
     stockpile granary quarter fields lost goals ticks sent lit spread fall believed gather razed blocks armoury
     huts seconds questions waited fighters parts lists books ground recruits workshops defences market
     aim choices chance luck health gate line moat climbs lane runs now later wave hunt elsewhere comes men does small
-    weighs work houses lord killed book text""".split()
+    weighs work houses lord killed book text goal then way ways falls counts best idle""".split()
 )
 TEXTS = frozenset(
     """kind language match time_utc written_by commit instance folder name version map wanted answer result
@@ -340,6 +347,8 @@ FIELDS = {  # what a line of each kind may carry beside its kind
     "month": "tick index made people worth".split(),
     "snapshot": "tick all_knowing units buildings".split(),
     "track": "tick text".split(),
+    "intent": "tick units mode because goal then way costs ticks idle".split(),
+    "ways": "tick units place ways best".split(),
 }
 CODE_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")  # a name of the game's own code, like BT_GRANARY
 HER_EXTENSION = "Selfaware-AI"
@@ -401,6 +410,8 @@ def check(line):
     # bfehle und alle ausgaben"): what she decides to build names it, and so does every order - an order to her
     # fighters by its reason
     reasoned = "reason" in (line.get("because") or {})
+    if kind == "intent" and not reasoned and line.get("idle") is not True:
+        raise ValueError("what her fighters are at is not written down without a reason")
     if (kind == "decision" or (kind == "order" and not reasoned)) and "purpose" not in line:
         raise ValueError("a record's %s without a purpose is not written down" % kind)
     if "aim" in line and line["aim"] not in AIMS:
@@ -707,26 +718,26 @@ def coming_back(lines, tick, loaded=False, seen_to=None):
     return (parent["number"] if parent else None), memory, went_back
 
 
-def snapshots(path, lines):
-    """The snapshots of the match as it stands now, in order, one after the other (they are not held in memory):
-    `lines` are the lines of the record at `path`."""
+def beside(path, lines, *kinds, whole=False):
+    """The lines of these kinds that stand beside the record at `path` (BESIDE), of the match as it stands now, in order and one after the
+    other (they are not held in memory): `lines` are the lines of the record itself. `whole`: a part that was left for a loaded game comes
+    whole and not only up to the tick of the load."""
     files = dict(snapshot_files(path))
     for part, up_to in standing(lines):
-        if part["number"] not in files:
-            continue
-        for snapshot in each(files[part["number"]]):
-            if snapshot.get("kind", "snapshot") == "snapshot" and (up_to is None or snapshot["tick"] <= up_to):
-                yield snapshot
+        for line in each(files[part["number"]]) if part["number"] in files else ():
+            if line.get("kind", "snapshot") in kinds and (whole or up_to is None or line["tick"] <= up_to):
+                yield line
+
+
+def snapshots(path, lines):
+    """The snapshots of the match as it stands now (beside)."""
+    return beside(path, lines, "snapshot")
 
 
 def tracks(path, lines):
-    """The pieces of the track of the match as it stands now, in order, for track.Track: `lines` are the lines of the record at `path`.
-    A part that was left for a loaded game comes whole; the track begins anew at the tick of the load and drops what was later."""
-    files = dict(snapshot_files(path))
-    for part, _ in standing(lines):
-        for line in each(files[part["number"]]) if part["number"] in files else ():
-            if line.get("kind") == "track":
-                yield line["text"]
+    """The pieces of the track of the match as it stands now, for track.Track: it begins anew at the tick of a load and drops what was later
+    by itself."""
+    return (line["text"] for line in beside(path, lines, "track", whole=True))
 
 
 def her_place(lines):

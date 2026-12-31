@@ -70,6 +70,7 @@ def _beside(name):
     return module
 
 
+book = _beside("book")
 cover = _beside("cover")
 garrison = _beside("garrison")
 march = _beside("march")
@@ -659,11 +660,12 @@ class Wave:
         ]
 
 
-def plans(sizes, roads, targets, fear, burning=(), sent=None):
+def plans(sizes, roads, targets, fear, burning=(), sent=None, looked=None):
     """(size, the best a squad of so many slaves can do now or None without a house to go to), one size after the other. Its
     score is below zero when it costs her more than it brings. `roads`:
     {house number: (tiles, when)} from where it stands, of the houses it can get to; `targets`: {number: House} of the
-    ones that do not burn; `burning`: the ones that do; `sent`: {house number: chance} of those other slaves go at."""
+    ones that do not burn; `burning`: the ones that do; `sent`: {house number: chance} of those other slaves go at. `looked`: a list that
+    gets every plan that was made, the ones that are not the best, too."""
     there = {nr: house for nr, house in targets.items() if nr in roads}
     if not there:
         yield from ((size, None) for size in sizes)
@@ -688,6 +690,8 @@ def plans(sizes, roads, targets, fear, burning=(), sent=None):
                 road = others.pop(first, roads[first])
                 waves[first] = road, others, Wave(fear, first, road, others)
             one = _together(number, first, there[first].owner, *waves[first], fires)
+            if looked is not None:
+                looked.append(one)
             if best is None or one.score > best.score:
                 best = one
         yield number, best
@@ -819,6 +823,7 @@ class Raids:
         self.known = set()  # the slaves of the picture before
         # the squads that set off at this picture: [(units, Plan, {house: kind} of its goals, the tile where they gather)]
         self.sent = []
+        self.weighed = []  # the houses she looked at for a squad at this picture, each with the way there (book.Weighed)
         self.offered = None  # (the tick, what a wave would bring now: (enemy, gold for each slave, size), or None)
         self.survey = None  # the reckoning of the next one while it is under way (_survey)
         self.running = []  # [(slaves, gold)] of the raids that are not over yet: who set off, and what their plan promised
@@ -872,7 +877,7 @@ class Raids:
         slaves, tick = s["army"]["raiders"], s["tick"]
         gap_ = tick - self.looked if self.looked is not None else 0
         self.ahead = min(AHEAD_AT_MOST, max(AHEAD, math.ceil(gap_ / SLAVE_PACE) + 1))
-        self.sent, self.looked = [], tick
+        self.sent, self.weighed, self.looked = [], [], tick
         self.tally["lost"] += len(self.known - set(slaves))
         self.known = set(slaves)
         if self.seen is None:
@@ -1124,11 +1129,11 @@ class Raids:
             nr not in self.planned or tick - self.planned[nr] >= AGAIN for nr in self._loose(squad)
         )
 
-    def _plans(self, s, sizes, start, sent, against=None):
+    def _plans(self, s, sizes, start, sent, against=None, looked=None):
         """((size, the best plan for so many slaves from this tile, or None) one by one, what they lose on their ways: a Fear),
         beside what is sent already (claims). `against`: the enemy they go at already; they turn to another one only when
         no house of his can be reached any more. Else two squads of her places changed enemies on the way as the houses of
-        both went up, and crossed each other's ways."""
+        both went up, and crossed each other's ways. `looked`: as for plans()."""
         houses, tick = s["houses"], s["tick"]
         burning = [house for house in houses.values() if house.burns]
         targets = {
@@ -1162,7 +1167,7 @@ class Raids:
                 # who is in his castle already needs no way around the whole map
                 far = max(apart(house.corner, start) for house in asked.values()) + BEYOND
                 roads = fear.roads(start, asked, far) or fear.roads(start, asked)
-        return plans(sizes, roads, targets, fear, burning, everybody), fear
+        return plans(sizes, roads, targets, fear, burning, everybody, looked), fear
 
     def _send(self, s, squad, sets_off, goes_in=None):
         """A plan for the loose ones of this squad: each of them his house and his way there. When the way leads out of fire for a
@@ -1177,8 +1182,11 @@ class Raids:
             self.planned[nr] = tick
         start = positions[middle_of(movers, positions)]
         enemy = against[0] if against else goes_in
-        found, fear = self._plans(s, (len(movers),), start, self.claims(), enemy)
+        looked = []
+        found, fear = self._plans(s, (len(movers),), start, self.claims(), enemy, looked)
         _size, found = next(found)
+        if looked:
+            self.weighed.append(self._weighed(movers, looked, found))
         if found is not None and found.score <= 0:
             stays = not sets_off and not goes_in
             if not stays or found.score < -self._way_home(s, fear, start, len(movers)):
@@ -1223,6 +1231,23 @@ class Raids:
             self.out.update(movers)
             self.running.append((set(movers), found.gold))
             self.since = None
+
+    @staticmethod
+    def _weighed(movers, looked, found):
+        """These Plans for the book: at which house they begin, and the way there."""
+        ways_ = [
+            book.Way(
+                (book.BUILDING, one.first),
+                one.roads[one.first][0],
+                one.lost,
+                one.ticks,
+                one.chances.get(one.first),
+                one.score,
+            )
+            for one in looked
+        ]
+        best = next((n for n, one in enumerate(looked) if one is found), None)
+        return book.Weighed(sorted(movers), looked[0].owner, ways_, best)
 
     def _way_home(self, s, fear, start, number):
         """What it costs her to call so many slaves home from this tile: those who are hit on the way."""

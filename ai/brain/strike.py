@@ -69,6 +69,7 @@ def _beside(name):
 
 aims = _beside("aims")
 battle = _beside("battle")
+book = _beside("book")
 hunt = _beside("hunt")
 joint = _beside("joint")
 march = _beside("march")
@@ -456,6 +457,7 @@ class Strikes:
         self.goal = {}
         self.path = {}  # assassin -> the stations left of the way there; the last one is where he will stand
         self.tiles = {}  # assassin -> the tiles of his way there
+        self.there = {}  # assassin who waits for the others -> the tiles of his way to where he waits, for the book
         self.back = {}  # assassin with a house -> the tiles of the way out of sight from there
         self.charges = {}  # assassin who runs to a lord and has not heard the order to strike him yet -> the tile that one stands on
         self.entry = {}  # assassin who waits for a wave -> [the stations from his last hidden tile on, tiles, when he goes]
@@ -505,6 +507,7 @@ class Strikes:
         self.covered = {}  # enemy -> (in how many ticks, the gold that saves) her shooters have shot his down there (escort.py)
         self.shot_at = set()  # his soldiers whom her shooters see to: her assassins do not hunt these
         self.thoughts = []  # what she weighed at this picture before a castle: (enemy, Thought)
+        self.weighed = []  # the ways she looked at at this picture, whatever she took (book.Weighed)
         # what became of storms at this picture: (enemy, "begins", "breaks_off", "wins" or "fails", units, their Press)
         self.storms = []
         # since the start of the match: assassins who set off, who fell, the houses they felled by kind, and the lords
@@ -887,7 +890,7 @@ class Strikes:
         """What happened at the picture before has been said. Also when she decides nothing at this one: at every view without the
         list of units the end of a storm was said and learnt once more (the thirteenth checker, 27.12.2026)."""
         self.sent, self.waves, self.hunts, self.storms, self.thoughts = [], [], [], [], []
-        self.freed, self.lanes = [], []
+        self.freed, self.lanes, self.weighed = [], [], []
         self.thinks = False
 
     def _next_to_think(self, squad):
@@ -1367,6 +1370,7 @@ class Strikes:
                 self.goal,
                 self.path,
                 self.tiles,
+                self.there,
                 self.back,
                 self.entry,
                 self.still,
@@ -1376,10 +1380,11 @@ class Strikes:
                 his.pop(nr, None)
             self.razes.discard(nr)
 
-    def _send(self, nr, goal, path=(), tiles=(), back=()):
-        """He goes at this from now on: over these stations, that is over these tiles, and out of sight over those."""
+    def _send(self, nr, goal, path=(), tiles=(), back=(), there=()):
+        """He goes at this from now on: over these stations, that is over these tiles, and out of sight over those. `there`: the tiles to
+        where he waits for the others first."""
         self._free([nr])
-        self.goal[nr] = goal
+        self.goal[nr], self.there[nr] = goal, list(there)
         self.path[nr], self.tiles[nr], self.back[nr] = list(path), list(tiles), list(back)
 
     def _houses(self, s, enemy):
@@ -1526,14 +1531,27 @@ class Strikes:
         else:
             if tick < self.nowhere.get(now, 0):
                 return None
-            men, starts = self._comers(s, enemy, units, every)
-            tile = self.aims.meeting(s, enemy, starts, men)
+            tile = self._gathering(s, enemy, units, every)
             self.chosen[enemy] = tick
         known.pop(enemy, None)
         if tile:
             known[enemy] = tile
         else:
             self.nowhere[now] = tick + PLANS
+        return tile
+
+    def _gathering(self, s, enemy, units, every):
+        """The best tile for all who come to gather on (aims.Aims.meeting), None without one. The tiles it looked at, each with the way
+        in from there, go into the book."""
+        men, starts = self._comers(s, enemy, units, every)
+        tile = self.aims.meeting(s, enemy, starts, men)
+        looked = [
+            self._way(s["scene"](), (book.TO, tuple(at)), entry, -costs, men)
+            for at, entry, costs in self.aims.spots
+        ]
+        if looked:
+            best = next((n for n, way in enumerate(looked) if way.goal[1] == tile), None)
+            self.weighed.append(book.Weighed(sorted(units), enemy, looked, best))
         return tile
 
     def _nearer(self, s, enemy, units, every, tile, own):
@@ -1544,8 +1562,7 @@ class Strikes:
         if tile != own or tick < self.chosen.setdefault(enemy, tick) + PLANS:
             return tile
         self.chosen[enemy] = tick
-        men, starts = self._comers(s, enemy, units, every)
-        found = self.aims.meeting(s, enemy, starts, men)
+        found = self._gathering(s, enemy, units, every)
         nearer = found and apart(found, lord) < apart(tile, lord) - aims.SAME
         # and nobody goes on waiting where a shooter has got a line to him since
         return found if nearer or (found and not s["scene"]().covered(tile)) else tile
@@ -1943,12 +1960,18 @@ class Strikes:
         health = [s.get("health", {}).get(nr, FULL) for nr in men]
         lord, best = self._lord(s, squad.enemy), (0.0, None)
         found = hunt.hunts(scene, tree, lord, his, s["hostile_kinds"], health, self.aims.luck)
+        looked = []
         for one in found[:HUNTS]:
             rate = one.gain / one.ticks
             if press:
                 rate = max(rate, self._later(s, squad, one, press, men, one.falls))
             if rate > best[0]:
                 best = rate, one
+            goal = book.TARGET, one.at[0]
+            looked.append(book.Way(goal, one.way, one.lost / FULL, one.ticks, None, rate))
+        if looked:
+            at = next((n for n, one in enumerate(found) if one is best[1]), None)
+            self.weighed.append(book.Weighed(sorted(men), squad.enemy, looked, at))
         return best
 
     def _go_hunting(self, s, squad, scene, tree, found, men):
@@ -1965,7 +1988,7 @@ class Strikes:
             there = through(tree, tuple(s["positions"][nr]), way[: last + 1])
             longest = max(longest, len(there))
             goal, to_it = ("foe", found.at[at % len(found.at)]), scene.stations(there, PRICE)
-            self._send(nr, goal, to_it or [way[last]], way[last:], way[last:][::-1])
+            self._send(nr, goal, to_it or [way[last]], way[last:], way[last:][::-1], there)
             self.entry[nr] = [list(stations), len(way) - last, None]
         self.hunts.append((squad.enemy, sorted(party), found))
         self._apart(squad, party)
@@ -2040,7 +2063,7 @@ class Strikes:
                 if ends:
                     way = tree.way(min(ends, key=lambda tile: (tree.cost(tile), tile)))
                     found.append(self._from_near(s, squad, scene, tree, unit, lord, men, way, 0))
-            return max(found, key=lambda press: press.brings)
+            return self._best_way(squad, men, found)
         entry = at_him.entry if at_him and apart(at_him.entry[-1], lord) <= aims.MOVED else []
         wanted = [beside, *([tile] for tile in sorted(near)), *([tile] for tile in entry[:1])]
         found = []
@@ -2060,7 +2083,25 @@ class Strikes:
                 found.append(self._from_near(s, squad, scene, tree, unit, lord, men, *one))
         if anew and found:
             found += self._other_ways(s, squad, scene, root, found, men)
-        return max(found, key=lambda press: press.brings, default=None)
+        return self._best_way(squad, men, found)
+
+    def _best_way(self, squad, men, found):
+        """Of these storms (Press) the one that brings most for its time, None of none. All of them go into the book."""
+        best = max(found, key=lambda press: press.brings, default=None)
+        if found:
+            looked = [
+                book.Way((book.TARGET, press.lord), press.way, falls, ticks, chance, press.brings)
+                for press in found
+                for _, chance, falls, ticks in [press.reckoned]
+            ]
+            self.weighed.append(book.Weighed(sorted(men), squad.enemy, looked, found.index(best)))
+        return best
+
+    @staticmethod
+    def _way(scene, goal, tiles, counts, men=1):
+        """A way of so many of her men, for the book (book.Way)."""
+        falls = scene.costs(tiles, 0.0, men) / FULL
+        return book.Way(goal, tiles, falls, PACE * (len(tiles) - 1), None, counts)
 
     def _other_ways(self, s, squad, scene, root, known, men):
         """The same storm (`known`: one Press or more) through each of the other entrances to his castle, reckoned as a whole."""
@@ -2275,7 +2316,7 @@ class Strikes:
         if how == "begins" and alone:
             root = tuple(s["positions"][raid.middle_of(men, s["positions"])])
             others = self._other_ways(s, squad, scene, root, [press], men)
-            press = max([press, *others], key=lambda one: one.brings)
+            press = self._best_way(squad, men, [press, *others]) if others else press
         begins = how == "begins"
         way, last, tree, longest = press.way, press.last, press.tree, 0
         last = self._safe(s, scene, way, last, men) if begins else last
@@ -2297,15 +2338,15 @@ class Strikes:
                 his, at = sides[nr]
                 walks[nr], longest = at, max(longest, at)
                 to_it = [*(scene.stations(his[: at + 1], PRICE) or [his[at]])[:-1], spots[nr]]
-                self._send(nr, ("lord", press.lord), to_it, his[at:], his[at:][::-1])
+                self._send(nr, ("lord", press.lord), to_it, his[at:], his[at:][::-1], his[: at + 1])
                 self.entry[nr] = [list(self._in(scene, his[at:], 1)), len(his) - at, None]
                 continue
             stations, tiles, far = lefts[nr]
             walks[nr], longest = far, max(longest, far)
             if tiles[0] not in known:
                 known[tiles[0]] = scene.stations(tiles, PRICE) or [way[last]]
-            stations = [*stations, *known[tiles[0]][:-1], spots[nr]]
-            self._send(nr, ("lord", press.lord), stations, way[last:], way[last:][::-1])
+            there, stations = [*stations, *tiles], [*stations, *known[tiles[0]][:-1], spots[nr]]
+            self._send(nr, ("lord", press.lord), stations, way[last:], way[last:][::-1], there)
             self.entry[nr] = [list(within), len(way) - last, None]
         for nr, house in razing.items():  # whoever has time until the last of them is there goes on with his house
             if walks[nr] < longest:
@@ -2366,7 +2407,7 @@ class Strikes:
         here = {nr: tile for nr, tile in here.items() if apart(tile, way[last]) > THERE}
         if not here:
             return own
-        keep, found = s["keeps"][squad.enemy], {}
+        keep, found, those = s["keeps"][squad.enemy], {}, {}
         around = keep, max(FIELD_ROUND, *(apart(tile, keep) for tile in here.values())) + THERE
         tree = scene.tree(way[-1], PRICE, [[tile] for tile in sorted(set(here.values()))], within=around)
         for nr, tile in here.items():
@@ -2377,8 +2418,19 @@ class Strikes:
                 at = max((n for n, step in enumerate(his) if scene.hidden(step)), default=0)
                 found[tile] = his, self._draws_up(s, squad, scene, his, at)
             his, at = found[tile]
-            if costs(lefts[nr][1], way[last:]) > costs(his[: at + 1], his[at:]) + ALIKE:
+            both = costs(lefts[nr][1], way[last:]), costs(his[: at + 1], his[at:])
+            if both[0] > both[1] + ALIKE:
                 own[nr] = his, at
+            those.setdefault(tile, ([], both))[0].append(nr)
+        goal = book.TO, tuple(way[-1])
+        for tile, (men, both) in those.items():
+            tiles = [*lefts[men[0]][1], *way[last + 1 :]], found[tile][0]
+            looked = [
+                self._way(scene, goal, his, -cost) for his, cost in zip(tiles, both, strict=True)
+            ]
+            self.weighed.append(
+                book.Weighed(sorted(men), squad.enemy, looked, int(men[0] in own))
+            )
         return own
 
     def _door(self, s, scene, way, men, enemy):
@@ -2570,7 +2622,7 @@ class Strikes:
             if len(way) < 2:
                 continue
             self.entry[nr][1] += len(way) - 1  # so much longer is his way in now
-            self.path[nr] = scene.stations(way, PRICE) or [way[-1]]
+            self.path[nr], self.there[nr] = scene.stations(way, PRICE) or [way[-1]], way
             found = True
         return found
 
@@ -2666,10 +2718,13 @@ class Strikes:
                 scene.stations(there, PRICE) or [way[last]],
                 way[last:],
                 way[last:][::-1],
+                there,
             )
             self.house[number] = houses[number]
             stations = scene.stations(way[last:], PRICE) or [way[-1]]
             self.entry[man] = [stations, len(way) - last, None]
+            looked = [self._way(scene, (book.BUILDING, number), way_, None) for (nr, _), (way_, _) in ways.items() if nr == number]
+            self.weighed.append(book.Weighed([man], squad.enemy, looked, at))
         self.waves.append((squad.enemy, sorted(going), found.count, found.gain))
         squad.wave, squad.tree, squad.poor, squad.hunts = "gathers", tree, False, False
         squad.rate = found.gain / found.ticks
@@ -2799,6 +2854,12 @@ class Strikes:
             nr, number = max(rates, key=lambda pair: (rates[pair], pair))
             if rates[nr, number] <= 0:
                 break
+            his = sorted(((rate, pair) for pair, rate in rates.items() if pair[0] == nr), reverse=True)
+            looked = [
+                self._way(scene, (book.BUILDING, pair[1]), ways[pair][1], rate)
+                for rate, pair in his[: book.BEST]
+            ]
+            self.weighed.append(book.Weighed([nr], squad.enemy, looked, 0))
             ticks, way, back, (marks, at), leave, _ = ways[nr, number]
             falls, _ = felled([*coming.get(number, ()), ticks], blows[number])
             fire.add(marks + [at] * steps_of(falls - ticks) + leave)
@@ -2890,12 +2951,25 @@ class Strikes:
         if not rests:
             return
         scene, back = s["scene"](), self._ways_back(s, squad, [nr for nr, _ in rests])
+        ways_ = {}  # the tile where some of them stand -> (the way to the others, the way out of sight, whether they take that one, who)
         for nr, what in rests:
             here = tuple(s["positions"][nr])
-            way = back.way(here)[::-1] if back and back.cost(here) is not None else None
-            hides = scene.out(here, PRICE)
-            far = way and apart(here, meets) > THERE  # who is with them already goes onto their tile
-            stays = far and self._in_all(s, scene, squad, way) > self._in_all(s, scene, squad, hides) + ALIKE
+            if here not in ways_:
+                way = back.way(here)[::-1] if back and back.cost(here) is not None else None
+                hides = scene.out(here, PRICE)
+                far = way and apart(here, meets) > THERE  # who is with them already goes onto their tile
+                both = [self._in_all(s, scene, squad, tiles) for tiles in (way, hides)] if far else ()
+                stays = bool(far) and both[0] > both[1] + ALIKE
+                ways_[here] = way, hides, stays, []
+                if far:
+                    looked = [
+                        self._way(scene, (book.TO, tuple(tiles[-1])), tiles, -cost)
+                        for tiles, cost in zip((way, hides), both, strict=True)
+                    ]
+                    those = ways_[here][-1]
+                    self.weighed.append(book.Weighed(those, squad.enemy, looked, int(stays)))
+            way, hides, stays, those = ways_[here]
+            those.append(nr)
             if not way or stays:
                 if stays:
                     self.stays[nr] = meets

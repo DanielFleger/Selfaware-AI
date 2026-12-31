@@ -473,6 +473,7 @@ class Aims:
         self.looks = {}
         self.bare = {}  # enemy -> until when no wave at his houses is thought worth it from afar: on the spot none was
         self.meetings = {}  # enemy -> the tile on which all of hers gather who go at his lord (meeting)
+        self.spots = []  # the tiles meeting() has looked at last: [(tile, the way in from there, what it costs)]
         # enemy -> the health her own men have taken off his lord. It does not come back: in the game's code only a power of
         # Crusader Extreme gives health back (0x004A36B0, called at 0x00459E40), and in 34 records no wounded soldier got
         # better (belege/2026-12-26_raubzug/wer_heilt.txt). So a storm that fails helps the next one
@@ -672,6 +673,7 @@ class Aims:
         trees = [most, *(self._from(scene, at) for at in starts[1:] if most.cost(at) is not None)]
         beside = [tile for tile in scene.strikes_at(lord) if trees[0].cost(tile) is not None]
         end = min(beside, key=lambda tile: (trees[0].cost(tile), tile), default=None)
+        self.spots = []
         for tile in gatherings(scene, trees, lord, end, men):
             if any(apart(tile, other) <= MOVED for other in tried):
                 continue
@@ -680,6 +682,7 @@ class Aims:
             if entry:
                 walk = max(tree.cost(tile) for tree in trees)
                 costs = men * walk + scene.costs(entry, HURRY * men, men)
+                self.spots.append((tile, entry, costs))
                 if costs < least - men * SAME * assassin.PACE * HURRY:
                     least, best = costs, tile
             if len(tried) == TRIES:

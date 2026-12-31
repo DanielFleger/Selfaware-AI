@@ -5024,6 +5024,47 @@ def test_a_wave_of_her_assassins_is_said_and_noted_once_with_its_houses_and_what
     assert p.board[2] == {45: 1.0, 46: 1.0, 47: 1.0}
 
 
+def test_what_each_of_her_fighters_is_at_and_every_way_she_looked_at_go_beside_the_record():
+    p, said, notes, bridge, world, locked = seated()
+    there = before_his_castle(p, world)
+    p.step(scene(2000, world, monks(1) + there))
+    known = {}
+    for line in notes.of("intent"):
+        known.update((nr, line) for nr in line["units"])
+    assert set(known) == {unit[0] for unit in monks(1) + there}, "nobody is left out"
+    assert all(line["because"]["reason"] and line["goal"] for line in known.values())
+    wave = [line for line in known.values() if line["because"]["reason"] == "strike_covers"]
+    # where he waits until all are there, then his house, then back to the others - and the way tile by tile, only its turns
+    assert sorted(line["then"][0]["building"] for line in wave) == [45, 46, 47]
+    assert all(len(line["way"]) > 1 and line["way"][-1] == line["goal"]["to"] for line in wave)
+    assert all(line["ticks"] > 0 and line["costs"] == 0 for line in wave), "out of sight"
+    looked = [line for line in notes.of("ways") if set(line["units"]) & {line["units"][0] for line in wave}]
+    assert looked and all(line["ways"][0]["way"] and "falls" in line["ways"][0] for line in looked)
+    assert not [line for line in said if "keinen Auftrag" in line]
+    many = len(notes.of("intent"))
+    p.step(scene(2001, world, monks(1) + there))
+    assert len(notes.of("intent")) == many, "nothing is said twice"
+
+
+def test_fighters_who_are_in_no_part_of_her_plan_are_named_once():
+    p, said, notes, bridge, world, locked = seated()
+    real = p.council.book.look
+
+    def without_the_monks(council, s, plan, men):
+        found = real(council, s, plan, men)
+        p.council.book.idle = [nr for nr in men if s["kinds"][nr] == 37]
+        return found
+
+    p.council.book.look = without_the_monks
+    for tick in (3, 40):
+        p.step(scene(tick, world, monks(2)))
+    line = "Diese Einheiten haben keinen Auftrag und keinen Grund: 2 "
+    assert len([text for text in said if text.startswith("Takt 3: " + line)]) == 1
+    assert not [text for text in said if text.startswith("Takt 40: Diese Einheiten")]
+    (noted,) = [entry for entry in notes.of("intent") if entry.get("idle")]
+    assert (noted["tick"], len(noted["units"])) == (3, 2)
+
+
 def test_a_hunt_for_soldiers_who_stand_away_is_said_and_noted_once():
     p, said, notes, bridge, world, locked = seated()
     there = before_his_castle(p, world)

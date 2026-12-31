@@ -93,6 +93,7 @@ def _beside(name):
 
 
 battle = _beside("battle")
+book = _beside("book")
 escort = _beside("escort")
 riders = _beside("riders")
 host = _beside("host")
@@ -756,6 +757,8 @@ class Council:
         # man of hers who is led home around what would hit him -> (the tile he was sent to, the tiles of his way, those on which he turns) (_lead_home)
         self.led = {}
         self.lord_out = False  # whether her lord has been sent down from his keep (_lord)
+        self.book = book.Book(FIGHT["pace"], ASSASSIN)  # what each of them is at and why, by which way (book.py)
+        self.weighed = []  # the ways home she looked at at this picture (book.Weighed)
         self.trouble = []  # what went wrong in a part of her army at this picture: [(which part, what)] (_part)
 
     def _part(self, name, decide, s):
@@ -771,6 +774,7 @@ class Council:
     def decide(self, s):
         """The new orders for this picture. Without the list of units she changes nothing and forgets nothing."""
         self.strikes.told()
+        self.book.told()
         if s["blind"] or s["home"] is None:
             return []
         melee, ranged, raiders = (s["army"][part] for part in ("melee", "ranged", "raiders"))
@@ -784,7 +788,7 @@ class Council:
         self.pictures += 1
         self._bury(melee)
         self._weed(s)
-        self.trouble = []
+        self.trouble, everyone = [], [nr for nr in mine if nr in s["positions"]]
         s = dict(s, posted=self.afield())
         # whether everybody is needed at her keep: her strikes wait for that, and for no less (strike.py, _set_off)
         self._beside_lord(s)
@@ -843,7 +847,8 @@ class Council:
             idle = [*s["idle"], lord["nr"]] if lord.get("idle") else s["idle"]
             tiles = {**s["positions"], lord["nr"]: (lord["x"], lord["y"])}
             s = dict(s, positions=tiles, idle=idle)
-        for units, order in self._sent_out(s, plan) + hers:
+        whole = self._sent_out(s, plan) + hers
+        for units, order in whole:
             aim = (order["verb"], order[AIM[order["verb"]]])
             new = [nr for nr in units if self.given.get(nr) != aim or self._stalled(s, nr, aim)]
             if not new:
@@ -858,6 +863,7 @@ class Council:
             orders.append(dict(order, units=new))
         news = {nr for order in orders for nr in order["units"]}
         self._part("way home", lambda seen: self._lead_home(seen, news), everybody)
+        self._part("book", lambda seen: self.book.look(self, seen, whole, everyone), s)
         return orders
 
     def _lord(self, s, plan):
@@ -915,7 +921,7 @@ class Council:
         it: her slaves went straight back from every raid. And the game finds a way around the fires once, when it hears the
         order: of the men sent home from a fallen lord some walked into ground that had caught fire since, and two stood at blows
         in it for 250 ticks (belege/2026-12-30_partie-umkehren, im_feuer_wer.txt). `news`: who has got a new order at this look."""
-        known, self.led, scene = self.led, {}, s.get("scene")
+        known, self.led, self.weighed, scene = self.led, {}, [], s.get("scene")
         busy = self.strikes.out | set(self.raids.goals) | set(self.escort.out) | self.riders.out | self.host.out
         for nr, (verb, goal) in self.given.items():
             here = s["positions"].get(nr)
@@ -925,15 +931,19 @@ class Council:
                 continue
             way = known[nr] if nr in known and known[nr][0] == goal else None
             if scene is not None:
-                way = self._way_home(scene(), s["kinds"].get(nr), tuple(here), goal, nr, way, nr in news)
+                looked = []
+                way = self._way_home(scene(), s["kinds"].get(nr), tuple(here), goal, nr, way, nr in news, looked)
+                if looked:
+                    self.weighed.append(book.Weighed([nr], s["me"], looked, 0 if way else 1))
             if way:
                 self.led[nr] = way
         return []
 
     @staticmethod
-    def _way_home(scene, kind, here, goal, nr, way, new):
+    def _way_home(scene, kind, here, goal, nr, way, new, looked):
         """(`goal`, the tiles of his way there, those on which he turns) for this man, None when he needs nobody to lead him. `way`: the
-        one he is led on already. He keeps it until it burns somewhere ahead of him."""
+        one he is led on already. He keeps it until it burns somewhere ahead of him. `looked`: a list that gets this way and the game's
+        own one, when the two were held against each other."""
         if way:
             near = min(range(len(way[1])), key=lambda n: distance(way[1][n], here))
             if not any(map(scene.burns, way[1][near:])):
@@ -947,6 +957,10 @@ class Council:
             return None
         if not (way or fire or danger.harm(here)):
             game = scene.way(kind, here, tuple(goal))
+            pace, full, to = FIGHT["pace"][kind], FIGHT["health"][kind], (book.TO, tuple(goal))
+            for those in (tiles, game.tiles) if game else (tiles,):
+                harm, ticks = pace * sum(map(danger.harm, those[1:])), pace * (len(those) - 1)
+                looked.append(book.Way(to, those, harm / full, ticks, None, -harm - strike.PRICE * ticks))
             if not any(map(danger.harm, game.tiles if game else tiles)):
                 return None
         turns = weave.corners(danger, tiles, 1 if nr % 2 else -1)
