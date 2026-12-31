@@ -4464,12 +4464,12 @@ class Player:
         tower_stone = int(tower_cost[1]) if tower_cost and tower_cost[1] > 0 else 35
         return gate_stone, tower_stone
 
-    def _wants_bastion(self, picture):
+    def _wants_bastion(self, picture, *, require_settled=True):
         """True when this seat should invest stone in a Gatehouse + attached Height-192 Square Tower."""
         if (
             self.stopped
             or picture.get("blind")
-            or not self.settled
+            or (require_settled and not self.settled)
             or not picture.get("enemies")
             or picture.get("home") is None
         ):
@@ -4557,12 +4557,67 @@ class Player:
         gate_stone, tower_stone = self._bastion_stone_costs()
         # Reserve Barracks stone first so bastion never delays BT_BARRACKS!
         min_needed = tower_stone if fort_gates else gate_stone
+        barracks_reserve = 0
         if not picture["buildings"].get(siege.facts.BARRACKS_TYPE):
             barracks_cost = self.rules.building_cost(siege.facts.BARRACKS_TYPE)
-            barracks_stone = int(barracks_cost[1]) if barracks_cost and barracks_cost[1] > 0 else 15
-            if picture["stone"] < barracks_stone + min_needed:
-                return
-        if picture["stone"] < min_needed:
+            barracks_reserve = (
+                int(barracks_cost[1]) if barracks_cost and barracks_cost[1] > 0 else 15
+            )
+        total_needed = barracks_reserve + min_needed
+        if picture["stone"] < total_needed:
+            # High-fortification personalities (e.g. SiegeFortress) with ample gold buy the missing
+            # stone lots at the Market so the Height-192 Bastion goes up right after the opening.
+            tower_bias = (
+                float(self.mind_pack.castle.tower_investment_bias)
+                if self.mind_pack is not None
+                and getattr(self.mind_pack, "castle", None) is not None
+                else 0.8
+            )
+            stone_price = (self.buying or {}).get(works.STONE)
+            market = picture["buildings"].get(economy.MARKET_TYPE)
+            if (
+                tower_bias >= 1.0
+                and stone_price
+                and market
+                and works.STONE not in self.awaited
+                and self.shut.get(works.STONE) != tick // economy.MONTH_TICKS
+            ):
+                spare = (
+                    picture["gold"]
+                    - army.GOLD_RESERVE
+                    - self.price_of_men("keep_guard", "defence", "lord_guard")
+                )
+                lacks = total_needed - picture["stone"]
+                lots = (
+                    min(
+                        math.ceil(lacks / economy.LOT),
+                        int((spare - 400) // (stone_price * economy.LOT)),
+                    )
+                    if spare >= 800
+                    else 0
+                )
+                room = layout.room(self.slots, works.STONE, STONE_IN_A_PART)
+                if room is not None:
+                    lots = min(lots, room // economy.LOT)
+                if lots > 0:
+                    try:
+                        bought = self.hands.buy(works.STONE, lots)
+                    except (hands.NotStamped, hands.NoAnswer):
+                        bought = 0
+                    if bought:
+                        pieces = bought * economy.LOT
+                        self.pays(tick, pieces * stone_price)
+                        self.awaited[works.STONE] = (
+                            picture["goods"].get(works.STONE, 0),
+                            tick,
+                            pieces,
+                        )
+                        self.bought[works.STONE] = self.bought.get(works.STONE, 0) + pieces
+                        self._deduct_materials(picture, gold=pieces * stone_price)
+                        self.say(
+                            "Takt %d: kauft %d Stein am Markt (%g Gold das Stück) für ihre Bastion."
+                            % (tick, pieces, stone_price)
+                        )
             return
         self._bastion_tick = tick
         home = tuple(picture["home"])
@@ -5091,15 +5146,23 @@ class Player:
                     kept_wares[works.STONE] = max(
                         kept_wares.get(works.STONE, 0), ring + barracks_stone
                     )
-            if picture["buildings"].get(siege.facts.BARRACKS_TYPE) and self._wants_bastion(picture):
+            if self._wants_bastion(picture, require_settled=False):
                 gate_stone, tower_stone = self._bastion_stone_costs()
                 has_gate = bool(picture.get("fortress_gates"))
+                has_barracks = bool(picture["buildings"].get(siege.facts.BARRACKS_TYPE))
+                b_stone = (
+                    0 if has_barracks else (self.price.get(economy.BARRACKS) or {}).get("stone", 15)
+                )
                 bastion_stone = tower_stone if has_gate else (gate_stone + tower_stone)
-                if len(self.quarries) >= 1 or (
-                    picture["stone"] >= gate_stone and picture["gold"] >= 300
+                if picture["gold"] >= 800 or (
+                    has_barracks
+                    and (
+                        len(self.quarries) >= 1
+                        or (picture["stone"] >= gate_stone and picture["gold"] >= 300)
+                    )
                 ):
                     kept_wares[works.STONE] = max(
-                        kept_wares.get(works.STONE, 0), ring + bastion_stone
+                        kept_wares.get(works.STONE, 0), ring + b_stone + bastion_stone
                     )
             # On non-vanilla balances (e.g. Ascension) where Blacksmith costs 0 gold + stone/iron,
             # preserve starter iron/stone once past 0k bootstrap until weapon workshops are established.
