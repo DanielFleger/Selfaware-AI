@@ -6509,3 +6509,80 @@ def test_wave6_opus_p1_tower_ballista_roof_height_and_backoff_plus_catapult_rang
     pic_without_key.pop("catapult_range", None)
     p_rng.lead(view_r, pic_without_key)
     assert seen_in_lead and seen_in_lead[-1]["catapult_range"] == 60
+
+
+def test_wave6_ascension_catapult_buys_missing_stone_at_market():
+    """Wave 6.1: Under Ascension (`BT_CATAPULT` costs 10 stone + 150 gold), when `have_stone < 10`
+    and the player has a marketplace + sufficient spare gold, Step D buys the missing stone."""
+    from types import SimpleNamespace
+
+    run = _loader.load_file("samurai_run", str(ROOT / "ai" / "run.py"))
+    sf_pack_path = ROOT / "ai" / "personalities" / "siege_fortress" / "ai.json"
+    real_table = run.building_table()
+
+    bought_calls: list[tuple[int, int]] = []
+
+    class _MarketSpy:
+        def buy(self, ware, lots):
+            bought_calls.append((ware, lots))
+            return lots
+
+        def recruit(self, *_a, **_kw):
+            return 0
+
+        def siege_tent(self, *_a, **_kw):
+            return False
+
+        def build(self, *_a, **_kw):
+            return False
+
+        def place(self, *_a, **_kw):
+            return None
+
+    p = run.Player(
+        lambda _c: [], real_table, lambda _f: "", lambda _m: None, slot=2, profile=str(sf_pack_path)
+    )
+    p.slot = 2
+    p.home = (180, 180)
+    p.hands = _MarketSpy()
+    p.buying = {run.works.STONE: 14}
+    p.prices = {run.works.STONE: 7}
+    p._siege_building_cost = lambda btype: (
+        {"wood": 0, "stone": 10, "iron": 0, "pitch": 0, "gold": 150}
+        if btype == run.corpus.schema.BT_CATAPULT
+        else {"wood": 0, "stone": 0, "iron": 0, "pitch": 0, "gold": 80}
+    )
+
+    mind_siege = SimpleNamespace(
+        military_intent=SimpleNamespace(
+            action="launch_strike",
+            params={"primary_role": "siege_breach", "commit_attack": True},
+        ),
+        castle_intent=SimpleNamespace(action="build_and_man_tower", params={}),
+        team_intent=SimpleNamespace(action="coordinate_passive", params={}),
+    )
+    pic = {
+        "tick": 5000,
+        "blind": False,
+        "home": (180, 180),
+        "keeps": {1: (280, 180), 2: (180, 180)},
+        "enemies": [1],
+        "allies": [],
+        "gold": 2500,
+        "wood": 80,
+        "stone": 0,
+        "goods": {run.works.STONE: 0},
+        "idle_peasants": 6,
+        "buildings": {
+            facts.POST_TYPE: 1,
+            facts.ENGINEERS_GUILD_TYPE: 1,
+            run.economy.MARKET_TYPE: 1,
+        },
+        "units": {facts.ENGINEER: 4},
+        "fortress_towers": [],
+        "enemy_fortifications": {1: {facts.TOWER_SQUARE_TYPE: 2}},
+    }
+    acts = p.manage_siege_production(5000, {"tick": 5000, "players": []}, pic, mind_siege, seen={})
+    assert "buy_catapult_stone" in acts
+    assert bought_calls == [(run.works.STONE, 2)]
+    assert pic["gold"] == 2500 - 10 * 14

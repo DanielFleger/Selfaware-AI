@@ -2149,3 +2149,63 @@ def test_logik_wave6_siege_tent_defaults_to_walkable_roof_center(tmp_path, monke
         (42, [220 * 8, 220 * 8, 12, 61]),
         (42, [201 * 8, 203 * 8, 16, 61]),
     ]
+
+
+def test_logik_wave6_catapult_raze_sets_aggressive_stance_70(tmp_path, monkeypatch):
+    """Wave 6.1: `cmd.angriff` with `gebaeude` (`art=9`) on Catapult (39) / Trebuchet (40)
+    queues normal Game Command 70 (`Aggressive` stance = 2) on the newly created tribe so
+    `improved-siegeengines` `templates.humanSiege` invokes `acquireShootTarget` and fires."""
+    unit_base = 0x0138854C
+    stride = 1168
+    param_base = 0x0191D768 + 0x7A850
+
+    mem: dict[int, int] = {
+        TICK: 500,
+        VIEW: MATCH,
+        SLOT_ICH: 1,
+        UNITS_STATE: 1,
+        BUILDING_COUNT: 120,
+    }
+    # Catapult #10 owned by seat 1 (type=39) and Swordsman #11 owned by seat 1 (type=26)
+    for nr, utype in ((10, 39), (11, 26)):
+        u = unit_base + nr * stride
+        mem[u + 0x8C] = 1
+        mem[u + 0x8E] = utype
+        mem[u + 0x96] = 1
+        mem[u + 672] = 0
+    # Enemy Gatehouse #55 with uid=98765
+    mem[GEBAEUDE + 55 * 0x32C + 0xEC] = 98765
+
+    queued: list[tuple[int, list[int]]] = []
+
+    def expose(addr, argc, cc):
+        if addr == 0x00489100:
+
+            def queue_cmd(this, nr):
+                params = [mem.get(param_base + i * 4, 0) for i in range(4)]
+                queued.append((nr, params))
+                return 0
+
+            return queue_cmd
+        return lambda *a: 0
+
+    lua, mod, _, _ = load_logik_strict(tmp_path, monkeypatch, mem, expose_fn=expose)
+    # 1. Catapult raze -> queues Selection (16), GiveTribeInstruction (36, art=9), and Aggressive Stance (70, st=2)
+    mod.handleCommand(
+        lua.eval(
+            "{ player = 1, ausSchlange = true, angriff = { einheiten = {10}, gebaeude = 55 } }"
+        )
+    )
+    assert [nr for nr, _ in queued] == [16, 36, 70]
+    grp = queued[0][1][0]
+    assert queued[1][1][:4] == [grp, 9, 55, 98765]
+    assert queued[2][1][:2] == [grp, 2]
+
+    # 2. Swordsman raze -> does NOT emit extra Command 70 unless `haltung` explicitly specified
+    queued.clear()
+    mod.handleCommand(
+        lua.eval(
+            "{ player = 1, ausSchlange = true, angriff = { einheiten = {11}, gebaeude = 55 } }"
+        )
+    )
+    assert [nr for nr, _ in queued] == [16, 36]

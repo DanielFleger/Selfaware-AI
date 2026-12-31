@@ -3339,9 +3339,26 @@ local function einzelbefehl(cmd)
     else
       ok2 = befehlAbsetzen(36, { gruppe, art, zielNr, zielUid, 0 })
     end
+    local gewuenschteHaltung = nil
+    if a.haltung ~= nil then
+      local st = type(a.haltung) == "number" and a.haltung or STANCE_NAMES[tostring(a.haltung):lower()]
+      if st == 0 or st == 1 or st == 2 then gewuenschteHaltung = st end
+    elseif art == 9 then
+      for _, gnr in ipairs(gewaehlt) do
+        local gt = core.readSmallInteger(0x0138854C + gnr * 1168 + 0x8E) or 0
+        if gt == 39 or gt == 40 or gt == 77 then
+          gewuenschteHaltung = 2
+          break
+        end
+      end
+    end
+    if gewuenschteHaltung ~= nil then
+      befehlAbsetzen(70, { gruppe, gewuenschteHaltung })
+    end
     angriffWarten = { gruppe = gruppe, einheiten = gewaehlt, tick = tick(), _als = ich }
-    log(INFO, string.format("ANGRIFF Tick %d: %d Einheiten, Gruppe %d, Art %d, Ziel %d (uid %d) - Auswahl=%s Befehl=%s",
-      tick(), n, gruppe, art, zielNr, zielUid, tostring(ok1), tostring(ok2)))
+    log(INFO, string.format("ANGRIFF Tick %d: %d Einheiten, Gruppe %d, Art %d, Ziel %d (uid %d) - Auswahl=%s Befehl=%s%s",
+      tick(), n, gruppe, art, zielNr, zielUid, tostring(ok1), tostring(ok2),
+      gewuenschteHaltung ~= nil and (" Haltung=" .. tostring(gewuenschteHaltung)) or ""))
     return true
   end
 

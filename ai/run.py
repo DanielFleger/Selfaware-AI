@@ -6043,6 +6043,69 @@ class Player:
             have_gold = int(picture.get("gold", 0))
             have_stone = int(picture.get("stone", 0))
             have_wood = int(picture.get("wood", 0))
+            stone_price = (self.buying or {}).get(works.STONE)
+            if (
+                cat_cost["stone"] > have_stone
+                and have_wood >= cat_cost["wood"]
+                and stone_price
+                and stone_price > 0
+                and buildings.get(economy.MARKET_TYPE)
+                and self.shut.get(works.STONE) != tick // economy.MONTH_TICKS
+                and works.STONE not in self.awaited
+                and hasattr(self.hands, "buy")
+            ):
+                lacks_stone = cat_cost["stone"] - have_stone
+                lots = math.ceil(lacks_stone / economy.LOT)
+                buy_gold = lots * economy.LOT * stone_price
+                room = layout.room(self.slots, works.STONE, STONE_IN_A_PART)
+                if room is not None:
+                    lots = min(lots, room // economy.LOT)
+                if lots > 0 and (have_gold - army.GOLD_RESERVE) >= (cat_cost["gold"] + buy_gold):
+                    buy_order = {
+                        "verb": "buy",
+                        "ware": works.STONE,
+                        "because": {
+                            "stock": have_stone,
+                            "gold": have_gold,
+                            "short": lacks_stone,
+                        },
+                        "purpose": "siege",
+                    }
+                    try:
+                        bought = self.hands.buy(works.STONE, lots)
+                    except hands.NotStamped:
+                        self.halt(tick, "Ein Steinkauf am Markt für ein Katapult")
+                        self.note("order", tick, answer="not_stamped", number=0, **buy_order)
+                        return actions
+                    except hands.NoAnswer:
+                        bought = 0
+                    else:
+                        pieces = bought * economy.LOT
+                        self.note(
+                            "order",
+                            tick,
+                            answer="queued" if bought else "refused",
+                            number=pieces,
+                            **buy_order,
+                        )
+                        if bought:
+                            spent_buy = pieces * stone_price
+                            self.pays(tick, spent_buy, deducted=True)
+                            self.awaited[works.STONE] = (
+                                (picture.get("goods") or {}).get(works.STONE, have_stone),
+                                tick,
+                                pieces,
+                            )
+                            self.bought[works.STONE] = self.bought.get(works.STONE, 0) + pieces
+                            self._deduct_materials(picture, gold=spent_buy)
+                            self.say(
+                                "Takt %d: kauft %d Stein am Markt (%g Gold das Stück) für ein Katapult."
+                                % (tick, pieces, stone_price)
+                            )
+                            actions.append("buy_catapult_stone")
+                            have_gold = int(picture.get("gold", 0))
+                        else:
+                            self.shut[works.STONE] = tick // economy.MONTH_TICKS
             if (
                 (have_gold - army.GOLD_RESERVE) >= cat_cost["gold"]
                 and have_stone >= cat_cost["stone"]
