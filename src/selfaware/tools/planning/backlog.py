@@ -13,7 +13,9 @@ Punkte mit hoechstem impact value". Das Repo kommt aus dem Git-Remote origin, ni
 
 Aufruf (aus Selfaware-AI):
   uv run selfaware run backlog neu --titel "..." --kategorie Kampf --unter Lord --herkunft "Daniel ..." [--notiz ...] [--wo a,b]
-  uv run selfaware run backlog stand <#n|B-n> <offen|in_arbeit|zurueckgestellt|gebaut|verworfen> [--notiz ...] [--commit abc1234]
+  uv run selfaware run backlog stand <#n|B-n> <offen|in_arbeit|zurueckgestellt|gebaut|verworfen> [--notiz ...] [--commit abc1234] [--abnahme DATEI]
+  uv run selfaware run backlog abnahme-soll 420
+  uv run selfaware run backlog abnahme-pruefen 420 --commit abc1234 --abnahme DATEI
   uv run selfaware run backlog fokus      (Fokus, Impact: hoch, in Arbeit - vor jedem Schritt und jedem Bericht)
   uv run selfaware run backlog liste [offen|alle]
   uv run selfaware run backlog pruefen    (Commits seit dem Umzug ohne #n oder B-n; Rueckgabe 1 bei Befund)
@@ -29,6 +31,7 @@ import subprocess
 import sys
 
 from selfaware import workspace
+from selfaware.tools.planning import acceptance
 
 KATEGORIEN = os.path.join(workspace.ROOT, "docs", "backlog", "kategorien.json")
 STAENDE = ("offen", "in_arbeit", "zurueckgestellt", "gebaut", "verworfen")
@@ -130,10 +133,13 @@ def neu(titel, kategorie, unter, herkunft, notiz="", wo=()):
     )
 
 
-def stand(nr, status, notiz="", commit=""):
+def stand(nr, status, notiz="", commit="", acceptance_path=None):
     if status not in STAENDE:
         raise SystemExit("Stand %r unbekannt - %s" % (status, ", ".join(STAENDE)))
     i = finde(nr)
+    criteria_blob = ""
+    if status == "gebaut":
+        commit, criteria_blob = acceptance.check(git, i["number"], commit, acceptance_path)
     pfad = "repos/%s/issues/%d" % (repo(), i["number"])
     etiketten = [e["name"] if isinstance(e, dict) else e for e in i.get("labels", [])]
     ohne = [e for e in etiketten if e not in (IN_ARBEIT, ZURUECK)]
@@ -144,7 +150,14 @@ def stand(nr, status, notiz="", commit=""):
         else {"state": "open"}
     )
     text = " ".join(
-        t for t in (("Stand: " + status), ("Commit " + commit) if commit else "", notiz) if t
+        t
+        for t in (
+            "Stand: " + status,
+            f"Commit {commit}" if commit else "",
+            f"Abnahme zum Soll {criteria_blob} bestanden." if criteria_blob else "",
+            notiz,
+        )
+        if t
     )
     GH("POST", pfad + "/comments", {"body": text})
     return GH("PATCH", pfad, dict(zustand, labels=neu_et))
@@ -189,6 +202,13 @@ def main() -> int:
     s.add_argument("status")
     s.add_argument("--notiz", default="")
     s.add_argument("--commit", default="")
+    s.add_argument("--abnahme")
+    requirements = sub.add_parser("abnahme-soll")
+    requirements.add_argument("nummer", type=int)
+    check = sub.add_parser("abnahme-pruefen")
+    check.add_argument("nummer", type=int)
+    check.add_argument("--commit", required=True)
+    check.add_argument("--abnahme", required=True)
     sub.add_parser("fokus")
     li = sub.add_parser("liste")
     li.add_argument("welche", nargs="?", default="offen")
@@ -200,8 +220,20 @@ def main() -> int:
         )
         print("#%d angelegt: %s  %s" % (i["number"], i["title"], i.get("html_url", "")))
     elif a.was == "stand":
-        i = stand(a.nr, a.status, a.notiz, a.commit)
+        i = stand(a.nr, a.status, a.notiz, a.commit, a.abnahme)
         print("#%d jetzt %s (%s)" % (i["number"], a.status, i.get("state")))
+    elif a.was == "abnahme-soll":
+        blob, stages = acceptance.requirements(git, a.nummer)
+        print(
+            json.dumps(
+                {"issue": a.nummer, "soll_blob": blob, "etappen": stages},
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    elif a.was == "abnahme-pruefen":
+        commit, blob = acceptance.check(git, a.nummer, a.commit, a.abnahme)
+        print(f"Abnahme #{a.nummer} bestanden (Commit {commit}, Soll {blob}).")
     elif a.was == "fokus":
         for etikett, liste in fokus():
             print(

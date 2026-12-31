@@ -1,0 +1,44 @@
+{
+  "etappen": {
+    "grundlage": {
+      "einheitenstatus": {
+        "ziel": "Für jede eingesetzte eigene Einheit sind Auftrag, Ziel, Route, Zustand, Ergebnis und gegebenenfalls Todeszeitpunkt mit belegter Ursache oder ausdrücklich offener Zuordnung nachvollziehbar."
+      },
+      "wegvergleich": {
+        "ziel": "Verluste werden einzeln mit erreichbaren Alternativen verglichen. Belege zeigen Deckung, Treffer, Gegner und die Folgen einer anderen Route im vergleichbaren Spielzustand."
+      }
+    },
+    "dynamischer_einsatz": {
+      "routen_und_deckung": {
+        "ziel": "Raids und Angriffe reagieren auf sichtbare Verteidiger, Feuer und gesperrte Wege. Die Einheiten nutzen Deckung und wählen bei Bedarf Umweg, neuen Auftrag oder Rückzug."
+      },
+      "vermiedene_verluste": {
+        "ziel": "Mindestens 90 Prozent der Verluste des vergleichbaren Ausgangslaufs werden bei gleichwertiger oder besserer Wirkung vermieden. Derselbe Ausgangslauf bestimmt den Nenner. Später eingetroffene Ersatztruppen zählen nicht als gerettet.",
+        "minimum": 90
+      },
+      "gegner_klein_halten": {
+        "ziel": "Raids und Kampftruppen stören tatsächlich Rekrutierung und Wirtschaft. Zielwirkung, Dauer, eigene Kosten und Verluste belegen gute Tauschgeschäfte statt Angriffen ohne Ertrag."
+      },
+      "verteidigung_und_ausmarsch": {
+        "ziel": "Eigene Wirtschaftswege werden verteidigt, bewegliche Einheiten bleiben für sinnvolle Aufgaben verfügbar, und ein vorgesehenes Angriffsheer rückt gemeinsam zu erreichbaren Zielen aus."
+      }
+    },
+    "wirtschaft": {
+      "fruehes_wachstum": {
+        "ziel": "Wenn Angriffe keinen unmittelbaren Vorteil versprechen, fließen Arbeitskräfte und Gold nachweislich in frühes Bevölkerungs- und Produktionswachstum. Zeitreihen zu Bevölkerung, Produktion und Anwerbung zeigen die Priorität vor großen Angriffswellen."
+      },
+      "vollstaendige_ketten": {
+        "ziel": "Die ausgebauten Wirtschaftsketten funktionieren vom Material und Transport über besetzte Arbeitsplätze bis zur Verwendung oder zum Verkauf. Die Beobachtung zeigt Durchsatz und Wirkung über mehrere Spielmonate."
+      },
+      "bier_beliebtheit": {
+        "ziel": "Die Versorgung trägt tatsächlich und dauerhaft mindestens +8 Beliebtheit allein durch Bier. Der Messwert wird direkt als Beliebtheitspunkte im Spiel erfasst, getrennt von Nahrung, Steuern und anderen Quellen.",
+        "minimum": 8
+      }
+    },
+    "verbleibende_verluste": {
+      "nachpruefung": {
+        "ziel": "Die übrigen Verluste werden auf vermeidbare Fälle geprüft. Wo ein sicherer, gleich wirksamer Weg belegt ist, wird er gewählt. Bewusst akzeptierte Verluste brauchen einen nachgewiesenen taktischen Nutzen."
+      }
+    }
+  }
+}
