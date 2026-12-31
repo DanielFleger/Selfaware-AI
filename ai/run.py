@@ -9617,6 +9617,9 @@ class Seats:
             None  # shared cooldown reserving castle work time even if seats drift out of phase
         )
         self._team_of = {}  # place -> team id from latest view, for strict per-team glance cadence
+        self._next_seat = (
+            None  # round-robin cursor so interrupted fresh() checks never starve trailing seats
+        )
         # place -> Player; None: the one that looks for her place. One stands ready from the start: for the place Daniel
         # named, else the one that looks for her place - until a match shows where SamurAI sits
         self.players = {}
@@ -9813,6 +9816,7 @@ class Seats:
             self.team_fronts.clear()
             self.next_glance.clear()
             self.castle_until = None
+            self._next_seat = None
             if self.press is not None and hasattr(self.press, "reset_epoch"):
                 self.press.reset_epoch()
             prev_rev = getattr(self.roads, "rev", None)
@@ -9829,7 +9833,11 @@ class Seats:
                 self.seat(place, how)
             self._bind_team(view, place)
         self.name_places(view, wanted)
-        for turn, place in enumerate(wanted):
+        order = list(wanted)
+        if self._next_seat in order:
+            idx = order.index(self._next_seat)
+            order = order[idx:] + order[:idx]
+        for turn, place in enumerate(order):
             if turn and self.fresh:
                 # the game has run on while she was at work for the place before
                 now = self.fresh()
@@ -9839,8 +9847,9 @@ class Seats:
                     or now.get("tick", 0) < view.get("tick", 0)
                     or now.get("seats_kept") != view.get("seats_kept")
                 ):
-                    break  # what has become of the match her next view tells
+                    break  # resume from `place` on the next step instead of starving trailing seats
                 view = now
+            self._next_seat = order[(turn + 1) % len(order)] if order else None
             try:
                 self.players[place].step(view)
                 self.trouble.pop(place, None)
