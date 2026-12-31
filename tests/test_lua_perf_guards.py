@@ -1268,3 +1268,371 @@ def test_logik_atomic_dump_write_handles_io_open_failure_without_nil_deref(tmp_p
     assert any("Sharing violation" in msg for msg in warn_msgs2), counts["logs"]
     assert not any("LAGEBILD" in msg for _, msg in counts["logs"]), counts["logs"]
     assert not (folder / "abzug" / "lagebild.txt.tmp").exists()
+
+
+def test_logik_b1_abzug_pfad_separates_dump_folder_from_borrowed_platz_fest(tmp_path, monkeypatch):
+    """Wave 4 B1: When `platzFest` borrows `SLOT_ICH = 2..5` (e.g. protocol-1.1.10 hooked
+    0x489387 so absenderAktiv() is false), dump commands with `cmd.player == nil` MUST still
+    write into `ucp/villagestudio/abzug/` (using `platzFest.alt = 1`), NEVER nonexistent
+    `abzug_sp2..5/`, while explicit `cmd.player = 2` (SHC_SPIELER=2) preserves `abzug_sp2/`."""
+    mem: dict[int, int] = {
+        TICK: 120,
+        VIEW: MATCH,
+        PAUSE: 0,
+        SLOT_ICH: 1,
+        UNITS_STATE: 2,
+        BUILDING_COUNT: 2,
+        0x02350304: 1,
+        LS_TREES + 16: 0,
+    }
+    populate_row_table(mem)
+    u = UNITS + 1 * 1168
+    mem[u + 0x8C] = 2
+    mem[u + 0x8E] = 22
+    mem[u + 0x96] = 2
+    mem[u + 0xB6] = 200 * 8
+    mem[u + 0xB8] = 200 * 8
+
+    lua, mod, counts, folder = load_logik_strict(tmp_path, monkeypatch, mem)
+    # Intentionally do NOT create abzug_sp2..abzug_sp8!
+    assert not (folder / "abzug_sp2").exists()
+    assert not (folder / "abzug_sp3").exists()
+
+    # Trigger `platzFest` for player 2 (absenderAktiv() is false -> SLOT_ICH held at 2, alt=1)
+    mod.handleCommand(lua.eval("{ id = 10, player = 2, werbe = { typ = 70, gebaeude = 0 } }"))
+    assert mem[SLOT_ICH] == 2
+
+    # Issue all dump commands with cmd.player == nil (even with cmd.fuer = 2 perspective!)
+    counts["logs"].clear()
+    mod.handleCommand(lua.eval("{ id = 11, lagebild = true, fuer = 2, von = {200, 200} }"))
+    mod.handleCommand(lua.eval("{ id = 12, wegkarte = { x0 = 0, y0 = 0, x1 = 3, y1 = 3 } }"))
+    mod.handleCommand(lua.eval("{ id = 13, rohstoffkarte = { x0 = 0, y0 = 0, x1 = 3, y1 = 3 } }"))
+    mod.handleCommand(
+        lua.eval(
+            "{ id = 14, platzkarte = { spieler = 2, mapper = 10, groesse = 3, x0 = 0, y0 = 0, x1 = 3, y1 = 3 } }"
+        )
+    )
+    mod.handleCommand(lua.eval("{ id = 15, gruenland = { x0 = 0, y0 = 0, x1 = 3, y1 = 3 } }"))
+
+    # All dumps succeeded into `abzug/` with zero errors even though `SLOT_ICH == 2`!
+    warn_msgs = [msg for lvl, msg in counts["logs"] if lvl == 2]
+    assert warn_msgs == [], f"unexpected warnings during borrowed-slot dumps: {warn_msgs}"
+    for fname in (
+        "lagebild.txt",
+        "gebaeude.txt",
+        "feuer.txt",
+        "wegkarte.txt",
+        "rohstoffe.txt",
+        "baeume.txt",
+        "platzkarte.txt",
+        "gruenland.txt",
+    ):
+        assert (folder / "abzug" / fname).is_file(), f"missing dump in abzug/: {fname}"
+    assert not (folder / "abzug_sp2").exists()
+    # Verify `fuer = 2` observation perspective was preserved (unit 1 owned by seat 2 -> own ammo >= 0, reach = -1)
+    u_row = (folder / "abzug" / "lagebild.txt").read_text(encoding="utf-8").splitlines()[2].split()
+    assert int(u_row[1]) == 2 and int(u_row[22]) == -1 and int(u_row[25]) == 0
+
+    # Multi-process SHC_SPIELER=2 explicit cmd.player=2 STILL writes to abzug_sp2/
+    (folder / "abzug_sp2").mkdir(parents=True, exist_ok=True)
+    mod.handleCommand(
+        lua.eval("{ id = 16, player = 2, wegkarte = { x0 = 0, y0 = 0, x1 = 2, y1 = 2 } }")
+    )
+    assert (folder / "abzug_sp2" / "wegkarte.txt").is_file()
+
+
+def test_logik_b2_deferred_aufgeschoben_quittung_and_match_exit_cancellation(tmp_path, monkeypatch):
+    """Wave 4 B2:
+    1. Deferred `aufgeschoben` commands withhold `QUITTUNG <cmd.id>` and `erledigt[c.id]`
+       until ALL deferred commands in that packet have actually executed!
+    2. Multi-player deferred packets span multiple ticks and emit `QUITTUNG` only after
+       the LAST deferred command runs.
+    3. On match exit (`VIEW != 14` / `menuTick` / `eigenesGefecht` / tick rewind), remaining
+       stale deferred commands are cancelled cleanly (WARNING logged, never executed, SLOT_ICH
+       restored) AND pending `QUITTUNG <id>` is emitted so Python callers never hang!"""
+    mem: dict[int, int] = {
+        TICK: 300,
+        VIEW: MATCH,
+        PAUSE: 0,
+        SLOT_ICH: 1,
+    }
+    dispatched: list[tuple[int, int]] = []
+
+    def expose(addr, argc, cc):
+        if addr == 0x00489100:
+
+            def queue_cmd(this, nr):
+                dispatched.append((mem.get(SLOT_ICH, -1), nr))
+                return 0
+
+            return queue_cmd
+        return lambda *a: 0
+
+    lua, mod, counts, _ = load_logik_strict(tmp_path, monkeypatch, mem, expose_fn=expose)
+
+    # 1. Single deferred command: player 2 acquires platzFest, then player 3 baue is deferred
+    counts["logs"].clear()
+    mod.handleCommand(lua.eval("{ id = 100, player = 2, werbe = { typ = 70, gebaeude = 0 } }"))
+    assert any(m == "QUITTUNG 100" for _, m in counts["logs"])
+    assert mem[SLOT_ICH] == 2
+
+    counts["logs"].clear()
+    mod.handleCommand(
+        lua.eval(
+            "{ id = 200, befehle = { { id = 201, player = 3, baue = { mapper = 10, x = 200, y = 200, groesse = 3, drehung = 0 } } } }"
+        )
+    )
+    info_now = [m for _, m in counts["logs"]]
+    assert any("aufgeschoben" in m for m in info_now)
+    assert not any("QUITTUNG 200" in m for m in info_now), (
+        f"QUITTUNG must NOT fire before deferred BAUE runs: {info_now}"
+    )
+    assert not any("BAUE Tick" in m for m in info_now)
+
+    # Next tick: platzFest (sp=2) clears, deferred BAUE (sp=3) executes FIRST, then QUITTUNG 200!
+    mem[TICK] = 301
+    mod.everyTick()
+    after_t1 = [m for _, m in counts["logs"]]
+    baue_idx = next((i for i, m in enumerate(after_t1) if m.startswith("BAUE Tick")), None)
+    q200_idx = next((i for i, m in enumerate(after_t1) if m == "QUITTUNG 200"), None)
+    assert baue_idx is not None and q200_idx is not None and baue_idx < q200_idx, after_t1
+    assert (3, 28) in dispatched  # command 28 = baue executed under SLOT_ICH=3
+
+    # Re-sending already-executed c.id=201 is now deduplicated properly
+    counts["logs"].clear()
+    mod.handleCommand(
+        lua.eval(
+            "{ id = 202, befehle = { { id = 201, player = 3, werbe = { typ = 70, gebaeude = 0 } } } }"
+        )
+    )
+    assert any("1 schon erledigt" in m for _, m in counts["logs"])
+    assert any(m == "QUITTUNG 202" for _, m in counts["logs"])
+
+    # 2. Multi-player deferred packet (player 4 + player 5 while platzFest holds player 3):
+    #    QUITTUNG 300 must wait until BOTH player 4 (tick 302) AND player 5 (tick 303) run!
+    counts["logs"].clear()
+    mod.handleCommand(
+        lua.eval(
+            "{ id = 300, befehle = { "
+            "{ id = 301, player = 4, werbe = { typ = 70, gebaeude = 0 } }, "
+            "{ id = 302, player = 5, werbe = { typ = 71, gebaeude = 0 } } } }"
+        )
+    )
+    assert not any("QUITTUNG 300" in m for _, m in counts["logs"])
+
+    mem[TICK] = 302
+    mod.everyTick()
+    assert any("WERBE Tick 302: Typ 70" in m for _, m in counts["logs"])
+    assert not any("QUITTUNG 300" in m for _, m in counts["logs"]), (
+        "QUITTUNG 300 must wait until second deferred command (player 5) executes!"
+    )
+
+    mem[TICK] = 303
+    mod.everyTick()
+    msgs_303 = [m for _, m in counts["logs"]]
+    w71_idx = next((i for i, m in enumerate(msgs_303) if "WERBE Tick 303: Typ 71" in m), None)
+    q300_idx = next((i for i, m in enumerate(msgs_303) if m == "QUITTUNG 300"), None)
+    assert w71_idx is not None and q300_idx is not None and w71_idx < q300_idx, msgs_303
+
+    # 3. Match exit (screen != 14 / HAUPTMENUE=41): cancels stale deferred command & emits QUITTUNG!
+    dispatched.clear()
+    counts["logs"].clear()
+    mod.handleCommand(
+        lua.eval(
+            "{ id = 400, befehle = { { id = 401, player = 2, werbe = { typ = 72, gebaeude = 0 } } } }"
+        )
+    )
+    assert not any("QUITTUNG 400" in m for _, m in counts["logs"])
+    mem[VIEW] = 41  # HAUPTMENUE
+    mod.menuTick()
+    assert dispatched == [], "cancelled deferred command must NEVER execute after leaving match"
+    assert mem[SLOT_ICH] == 1, "SLOT_ICH must be restored to platzFest.alt on cancellation"
+    assert any(lvl == 2 and "AUFGESCHOBEN verworfen" in m for lvl, m in counts["logs"])
+    assert any(m == "QUITTUNG 400" for _, m in counts["logs"])
+
+    # 4. Tick rewind also cancels stale deferred commands & emits pending QUITTUNG!
+    mem[VIEW] = MATCH
+    mem[TICK] = 500
+    mod.handleCommand(lua.eval("{ id = 500, player = 2, werbe = { typ = 70, gebaeude = 0 } }"))
+    counts["logs"].clear()
+    dispatched.clear()
+    mod.handleCommand(
+        lua.eval(
+            "{ id = 501, befehle = { { id = 502, player = 3, werbe = { typ = 73, gebaeude = 0 } } } }"
+        )
+    )
+    mem[TICK] = 2  # new match tick rewind
+    mod.everyTick()
+    assert dispatched == []
+    assert mem[SLOT_ICH] == 1
+    assert any(lvl == 2 and "AUFGESCHOBEN verworfen" in m for lvl, m in counts["logs"])
+    assert any(m == "QUITTUNG 501" for _, m in counts["logs"])
+
+
+def test_logik_b2_absender_aktiv_validates_target_address_and_reload(tmp_path, monkeypatch):
+    """Wave 4 B2: `absenderAktiv()` verifies our trampoline address when `ABSENDER_ZUSTAND.code`
+    is set (rejecting foreign 0xE8 CALL hooks) while still supporting pre-installed reload."""
+    stelle = 0x00489387
+    code_addr = 0x30000000
+    sicher_addr = 0x20000000
+    original = [0x8B, 0x04, 0x95, 0x10, 0x8E, 0xB3, 0x00, 0xFF, 0xD0]
+
+    folder = tmp_path / "ucp" / "villagestudio"
+    (folder / "abzug").mkdir(parents=True, exist_ok=True)
+    monkeypatch.chdir(tmp_path)
+
+    def _run_logik_with_bytes(init_bytes: list[int]):
+        byte_mem = {stelle + i: b for i, b in enumerate(init_bytes)}
+        logs: list[tuple[int, str]] = []
+        lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+
+        def read_byte(a):
+            return byte_mem.get(a, 0)
+
+        def read_int(a):
+            return (
+                byte_mem.get(a, 0)
+                | (byte_mem.get(a + 1, 0) << 8)
+                | (byte_mem.get(a + 2, 0) << 16)
+                | (byte_mem.get(a + 3, 0) << 24)
+            )
+
+        def write_code(a, tbl):
+            for idx in range(1, len(tbl) + 1):
+                byte_mem[a + idx - 1] = tbl[idx]
+
+        core = lua.eval("{}")
+        core.readByte = read_byte
+        core.readInteger = read_int
+        core.readSmallInteger = read_byte
+        core.writeInteger = lambda a, v: None
+        core.writeSmallInteger = lambda a, v: None
+        core.writeByte = lambda a, v: byte_mem.__setitem__(a, v & 0xFF)
+        core.writeCode = write_code
+        core.allocateCode = lambda tbl: code_addr
+        core.allocate = lambda n: sicher_addr
+        core.exposeCode = lambda a, argc, cc: lambda *args: 0
+
+        env = make_strict_env(
+            lua,
+            {
+                "core": core,
+                "INFO": 1,
+                "WARNING": 2,
+                "log": lambda lvl, msg: logs.append((lvl, msg)),
+            },
+        )
+        src = LOGIK_LUA_REPO.read_text(encoding="utf-8")
+        mod = lua.eval("function(s, e) return assert(load(s, 'logik.lua', 't', e))({}) end")(
+            src, env
+        )
+        return lua, mod, byte_mem, logs
+
+    # 1. Clean original bytes -> absenderEinbauen installs CALL to code_addr + 4 NOPs
+    lua, mod, byte_mem, logs = _run_logik_with_bytes(original)
+    assert any("ABSENDER beim Laden: eingebaut" in m for _, m in logs), logs
+    logs.clear()
+    mod.handleCommand(lua.eval("{ absender = 'status' }"))
+    assert any("ABSENDER status: ok - eingebaut" in m for _, m in logs), logs
+
+    # 2. Foreign mod overwrites 0x00489387 with a CALL (0xE8) to a DIFFERENT address -> NOT aktiv!
+    foreign_rel = (0x31111111 - (stelle + 5)) & 0xFFFFFFFF
+    byte_mem[stelle] = 0xE8
+    for shift_i in range(4):
+        byte_mem[stelle + 1 + shift_i] = (foreign_rel >> (8 * shift_i)) & 0xFF
+    logs.clear()
+    mod.handleCommand(lua.eval("{ absender = 'status' }"))
+    assert any("ABSENDER status: ok - nicht eingebaut" in m for _, m in logs), logs
+
+    # 3. Lua reload with our patch (0xE8 + rel32 + 4 NOPs) already present -> recognized as eingebaut
+    own_rel = (code_addr - (stelle + 5)) & 0xFFFFFFFF
+    preinstalled = [
+        0xE8,
+        own_rel & 0xFF,
+        (own_rel >> 8) & 0xFF,
+        (own_rel >> 16) & 0xFF,
+        (own_rel >> 24) & 0xFF,
+        0x90,
+        0x90,
+        0x90,
+        0x90,
+    ]
+    _, _, _, logs_reload = _run_logik_with_bytes(preinstalled)
+    assert any("ABSENDER beim Laden: schon eingebaut" in m for _, m in logs_reload), logs_reload
+
+    # 4. Pre-existing foreign 0xE8 WITHOUT our 4 trailing NOPs -> NOT treated as our patch!
+    foreign_no_nops = [0xE8, 0x11, 0x22, 0x33, 0x44, 0x89, 0xEC, 0x5D, 0xC3]
+    _, _, _, logs_foreign = _run_logik_with_bytes(foreign_no_nops)
+    assert any("unerwartetes Byte" in m for _, m in logs_foreign), logs_foreign
+
+
+def test_logik_b4_atomic_swap_preserves_valid_destination_on_failed_rename(tmp_path, monkeypatch):
+    """Wave 4 B4: `schreibeDateiAtomar` uses a `.bak` swap and NEVER deletes a valid destination
+    file if replacement fails (both when moving `pfad -> .bak` fails AND when `tmp -> pfad`
+    fails after moving `pfad -> .bak`, restoring `.bak -> pfad` cleanly)."""
+    mem: dict[int, int] = {
+        TICK: 90,
+        VIEW: MATCH,
+        SLOT_ICH: 1,
+        UNITS_STATE: 1,
+        BUILDING_COUNT: 1,
+        0x02350304: 1,
+    }
+    populate_row_table(mem)
+    lua, mod, counts, folder = load_logik_strict(tmp_path, monkeypatch, mem)
+
+    # First write succeeds -> valid baseline `lagebild.txt`
+    mod.handleCommand(lua.eval("{ lagebild = true, fuer = 1, von = {200, 200} }"))
+    dst = folder / "abzug" / "lagebild.txt"
+    original_content = dst.read_text(encoding="utf-8")
+    assert original_content.startswith("tick 90\n")
+
+    # Failure mode 1: destination cannot be swapped (`pfad -> .bak` also fails) -> original intact!
+    mem[TICK] = 91
+    lua.execute(
+        """
+        _orig_rename = os.rename
+        os.rename = function(src, target)
+          if type(target) == "string" and target:find("lagebild.txt", 1, true) then
+            return nil, "Sharing violation", 32
+          end
+          return _orig_rename(src, target)
+        end
+        """
+    )
+    counts["logs"].clear()
+    mod.handleCommand(lua.eval("{ lagebild = true, fuer = 1, von = {200, 200} }"))
+    lua.execute("os.rename = _orig_rename")
+    assert dst.is_file(), "valid destination must NEVER be deleted on failed swap"
+    assert dst.read_text(encoding="utf-8") == original_content
+    assert not (folder / "abzug" / "lagebild.txt.tmp").exists()
+    assert not (folder / "abzug" / "lagebild.txt.bak").exists()
+
+    # Failure mode 2: `pfad -> .bak` SUCCEEDS, then `.tmp -> pfad` FAILS -> MUST restore `.bak -> pfad`!
+    mem[TICK] = 92
+    lua.execute(
+        """
+        _orig_rename = os.rename
+        os.rename = function(src, target)
+          if type(src) == "string" and src:sub(-4) == ".tmp" and target:find("lagebild.txt", 1, true) then
+            return nil, "Locked tmp", 32
+          end
+          return _orig_rename(src, target)
+        end
+        """
+    )
+    counts["logs"].clear()
+    mod.handleCommand(lua.eval("{ lagebild = true, fuer = 1, von = {200, 200} }"))
+    lua.execute("os.rename = _orig_rename")
+    assert dst.is_file(), "valid destination must be restored from .bak when tmp->dst fails"
+    assert dst.read_text(encoding="utf-8") == original_content
+    assert not (folder / "abzug" / "lagebild.txt.tmp").exists()
+    assert not (folder / "abzug" / "lagebild.txt.bak").exists()
+    assert any(lvl == 2 and "Locked tmp" in m for lvl, m in counts["logs"])
+
+    # Subsequent healthy write overwrites cleanly via `.bak` swap leaving zero leftover files
+    mem[TICK] = 93
+    mod.handleCommand(lua.eval("{ lagebild = true, fuer = 1, von = {200, 200} }"))
+    assert dst.read_text(encoding="utf-8").startswith("tick 93\n")
+    assert not (folder / "abzug" / "lagebild.txt.tmp").exists()
+    assert not (folder / "abzug" / "lagebild.txt.bak").exists()

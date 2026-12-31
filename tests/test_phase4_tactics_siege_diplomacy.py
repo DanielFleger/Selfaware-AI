@@ -4236,3 +4236,976 @@ def test_wave2_bastion_real_journal_notstamped_fairness_and_runtime_fixes(tmp_pa
     fear_obj._way = lambda _a, _b: SimpleNamespace(tiles=[(100, 100), (101, 100)])
     fear_obj.stations = lambda tiles, _stage: [] if len(tiles) <= 1 else [tiles[-1]]
     assert fear_obj.meet(([(100, 100), (101, 100)], [0, 12]), starts=[(100, 100), (100, 101)]) == 0
+
+
+# ---------------------------------------------------------------------------
+# 11. Wave 4 Subagent 3 Regressions: Halt Safety, Fail-Closed Mind Pack,
+#     Strict Garrison Receipts, Deficit Military Budget & Live Siege Pipeline
+# ---------------------------------------------------------------------------
+
+
+def test_wave4_astra_p0_1_halt_after_probe_balance_not_stamped_and_transport_fence():
+    """Astra P0-1: `probe_balance()` hitting `NotStamped` inside `supplied()` halts IMMEDIATELY,
+    returns `False` with ZERO follow-up `rohstoffkarte`/`costs`/`prices` queries, refuses entry
+    into `play()`/`work()`/`fortify()`/`bastion()`/`build()`, and fences `watched()` transport."""
+    run = _loader.load_file("samurai_run", str(ROOT / "ai" / "run.py"))
+    hands_mod = _loader.load_file("samurai_hands", str(ROOT / "ai" / "hands" / "hands.py"))
+    real_table = run.building_table()
+
+    raw_calls: list[list[dict]] = []
+
+    def raw_send(cmds):
+        raw_calls.append(list(cmds))
+        # First probe_balance peek triggers bridge UNSTAMPED warning!
+        return [f"PEEK 0x00100000: 00000000 {hands_mod.UNSTAMPED}"]
+
+    p = run.Player(
+        raw_send,
+        real_table,
+        lambda _f: "",
+        lambda _m: None,
+        slot=2,
+        probe_rules=True,
+    )
+    p.slot = 2
+    p.home = (180, 180)
+    p.hands = hands_mod.Hands(p.send, 2)
+
+    view = {
+        "view": facts.MATCH_VIEW,
+        "tick": 10,
+        "seed": 123,
+        "map": "GreenHaven",
+        "players": [
+            {
+                "slot": 2,
+                "team": 1,
+                "population": 12,
+                "housing": 24,
+                "goods": [0] * 24,
+                "human_entry": 1,
+                "current_ai": 0,
+                "ai_type": 0,
+            }
+        ],
+        "buildings": {"2:41": 1},
+        "units": {"2:1": 6},
+    }
+
+    assert p.supplied(view) is False
+    assert p.stopped is True
+    # ONLY the single probe_balance peek batch went out — ZERO rohstoffkarte / costs / prices!
+    assert len(raw_calls) == 1
+    assert all("peek" in cmd for cmd in raw_calls[0])
+    assert not any(
+        k in cmd
+        for batch in raw_calls
+        for cmd in batch
+        for k in ("rohstoffkarte", "baukosten", "baue", "werbe")
+    )
+
+    # Post-halt entry guards refuse play/work/fortify/bastion/build/siege with ZERO commands!
+    pic = {
+        "tick": 10,
+        "blind": False,
+        "home": (180, 180),
+        "keeps": {1: (260, 180), 2: (180, 180)},
+        "enemies": [1],
+        "allies": [],
+        "gold": 2000,
+        "wood": 200,
+        "stone": 100,
+        "buildings": {facts.POST_TYPE: 1},
+        "units": {facts.PEASANT: 6, facts.LORD: 1},
+        "goods": {15: 2000},
+        "army": {"melee": [], "ranged": [], "raiders": [], "assassins": []},
+        "positions": {},
+        "kinds": {},
+        "hostile": {},
+        "hostile_kinds": {},
+        "threats": {},
+    }
+    assert p.play(view, None) is None
+    assert p.work(view, pic, None) is None
+    p.fortify(view, pic, False)
+    p.bastion(view, pic)
+    assert p.build(view, pic) == []
+    assert p.manage_siege_production(10, view, pic, None) == []
+    assert len(raw_calls) == 1
+
+    # Direct post-halt send through watched() transport MUST raise NotStamped WITHOUT calling raw_send!
+    with pytest.raises(hands_mod.NotStamped):
+        p.hands.send([{"peek": 0x00100000}])
+    assert len(raw_calls) == 1
+
+
+def test_wave4_opus_p0_1_bound_mind_pack_fail_closed_when_mind_bundle_none():
+    """Opus P0-1 gap: Bound non-stealth `SiegeFortress` with `mind_decision=None` MUST fail closed
+    (ZERO legacy Assassin strike recruitment), while still allowing genuine survival defense."""
+    run = _loader.load_file("samurai_run", str(ROOT / "ai" / "run.py"))
+    sf_pack_path = ROOT / "ai" / "personalities" / "siege_fortress" / "ai.json"
+    real_table = run.building_table()
+
+    recruited: list[tuple[int, int]] = []
+
+    class _RecruitSpy:
+        tick = 1500
+
+        def recruit(self, kind, number):
+            recruited.append((kind, number))
+            return number
+
+    p = run.Player(
+        lambda _c: [],
+        real_table,
+        lambda _f: "",
+        lambda _m: None,
+        slot=2,
+        profile=str(sf_pack_path),
+    )
+    assert p.mind_pack is not None and p.mind_decision is None
+    p.slot = 2
+    p.hands = _RecruitSpy()
+    p.council.strikes.offer = lambda _pic: (1, 12, "lord")
+    p.council.strikes.waits = lambda _pic: []
+    p.council.strikes.first = lambda _pic: True
+    p.council.strikes.wants_slaves = lambda _pic: False
+    p.council.strikes.claims = lambda: {}
+    p.council.wants_shooters = lambda _pic: 0
+    p.council.raids.waits = lambda _pic: 0
+    p.council.raids.offer = lambda _pic: None
+
+    base_pic = {
+        "tick": 1500,
+        "blind": False,
+        "home": (180, 180),
+        "keeps": {1: (260, 180), 2: (180, 180)},
+        "enemies": [1],
+        "allies": [],
+        "gold": 2500,
+        "stone": 40,
+        "wood": 80,
+        "food": 60,
+        "population": 20,
+        "housing": 32,
+        "idle_peasants": 8,
+        "waiting_peasants": 8,
+        "busy_peasants": 0,
+        "units": {facts.PEASANT: 8, facts.LORD: 1, facts.ARAB_ARCHER: 6},
+        "buildings": {facts.POST_TYPE: 1},
+        "goods": {15: 2500},
+        "army": {
+            "melee": [],
+            "ranged": [11, 12, 13, 14, 15, 16],
+            "raiders": [],
+            "assassins": [],
+        },
+        "positions": {i: (180, 180) for i in range(11, 17)},
+        "kinds": {i: facts.ARAB_ARCHER for i in range(11, 17)},
+        "hostile": {},
+        "hostile_kinds": {},
+        "threats": {},
+        "guards": {},
+        "claimed": {},
+        "houses": {},
+        "health": {},
+        "field_most": {},
+        "his_assassins": {},
+        "lord_guard": None,
+        "moat": None,
+        "means": {"income": 100.0},
+        "fills": False,
+        "spades": 0,
+        "ditch": 0,
+        "moat_men": 0,
+        "raiders_waiting": 0,
+        "diggers": 0,
+        "escort": 0,
+        "opening": False,
+        "strike": None,
+        "strikers_waiting": 0,
+        "strike_peasants": 8,
+        "raid": None,
+        "lord_tiles": {},
+        "lords_health": {},
+        "lords_full": {},
+        "rulers": {},
+        "out": {},
+        "stake": {},
+        "approaching": {},
+        "approaching_kinds": {},
+        "defence_kinds": {},
+        "field_kinds": {},
+        "struck": {},
+    }
+    view = {
+        "view": facts.MATCH_VIEW,
+        "tick": 1500,
+        "players": [{"slot": 2, "team": 1, "population": 20, "housing": 32, "goods": [0] * 24}],
+        "buildings": {"2:8": 1},
+        "units": {"2:1": 8},
+    }
+
+    # Case 1: Only legacy strike open while mind_decision is None -> MUST fail closed (NO Assassins!)
+    p.pictured = base_pic
+    p.raise_men(view, base_pic)
+    assert recruited == []
+    assert p.last_mind_force_refusal["reason"] == "mind_bundle_missing"
+
+    # Case 2: Genuine survival home-defence threat while mind_decision is None -> STILL recruits defense!
+    def_pic = dict(
+        base_pic,
+        me=2,
+        units={facts.PEASANT: 8, facts.LORD: 1},
+        army={"melee": [], "ranged": [], "raiders": [], "assassins": []},
+        positions={},
+        kinds={},
+        approaching={1: 6},
+        approaching_kinds={1: {facts.ARAB_SWORDSMAN: 6}},
+        threats={
+            2: [
+                {"nr": 900 + i, "owner": 1, "type": facts.ARAB_SWORDSMAN, "x": 182, "y": 180}
+                for i in range(6)
+            ]
+        },
+        hostile={900 + i: (182, 180) for i in range(6)},
+        hostile_kinds={900 + i: facts.ARAB_SWORDSMAN for i in range(6)},
+    )
+    p.pictured = def_pic
+    p.raise_men(view, def_pic)
+    assert recruited and all(k != facts.ASSASSIN for k, _ in recruited)
+
+
+def test_wave4_astra_p1_garrison_none_and_truncated_results_never_cache_unconfirmed():
+    """Astra P1: `garrison_fortifications()` with `None`, empty, or truncated `results` (e.g.
+    1 refused or 1 queued for 2 walk orders) MUST NEVER cache unconfirmed assignments."""
+    run = _loader.load_file("samurai_run", str(ROOT / "ai" / "run.py"))
+    hands_mod = _loader.load_file("samurai_hands", str(ROOT / "ai" / "hands" / "hands.py"))
+    table = {
+        name: {"mapper": 50 + idx, "b": 4, "laufzeit": idx + 1}
+        for idx, name in enumerate((*run.PLAN, *run.COMFORTS, *run.SAFETY, *run.STORES))
+    }
+
+    g_pic = {
+        "home": (180, 180),
+        "keeps": {1: (260, 180), 2: (180, 180)},
+        "enemies": [1],
+        "army": {"ranged": [101, 102], "melee": [201, 202]},
+        "positions": {101: (180, 180), 102: (180, 180), 201: (180, 180), 202: (180, 180)},
+    }
+    g_gates = [
+        {
+            "id": 10,
+            "tile": (190, 180),
+            "type": facts.GATEHOUSE_SMALL_TYPE,
+            "garrison_tile": (192, 182),
+        }
+    ]
+    g_towers = [
+        {
+            "id": 20,
+            "tile": (195, 180),
+            "type": facts.TOWER_ROUND_TYPE,
+            "attached": True,
+            "garrison_tile": (197, 182),
+        }
+    ]
+
+    class _ScriptedOrderHands:
+        def __init__(self, reply):
+            self.reply = reply
+            self.seen_walks = []
+
+        def stance(self, units, st):
+            return True
+
+        def order(self, orders):
+            self.seen_walks.append(list(orders))
+            return self.reply
+
+    # Cases A, B, C: None, empty [], and truncated [Told("refused")] for 2 orders -> ZERO cached!
+    for reply in (None, [], [hands_mod.Told("refused", (192, 182))]):
+        p = run.Player(lambda _c: [], table, lambda _f: "", lambda _m: None, slot=2)
+        p.slot = 2
+        spy = _ScriptedOrderHands(reply)
+        p.hands = spy
+        orders = p.garrison_fortifications(
+            600, g_pic, gatehouses=g_gates, towers=g_towers, assassin_threat=False, dispatch=True
+        )
+        assert len(orders) == 2 and len(spy.seen_walks[0]) == 2
+        assert p._last_garrison_walk_ok is False
+        assert p._garrison_targets == {}
+
+    # Case D: Truncated partial [Told("queued", (192, 182))] for 2 orders -> ONLY index 0 cached!
+    p_part = run.Player(lambda _c: [], table, lambda _f: "", lambda _m: None, slot=2)
+    p_part.slot = 2
+    spy_part = _ScriptedOrderHands([hands_mod.Told("queued", (192, 182))])
+    p_part.hands = spy_part
+    orders_part = p_part.garrison_fortifications(
+        600, g_pic, gatehouses=g_gates, towers=g_towers, assassin_threat=False, dispatch=True
+    )
+    assert len(orders_part) == 2
+    assert p_part._last_garrison_walk_ok is False
+    order0_units = set(orders_part[0].unit_ids)
+    order1_units = set(orders_part[1].unit_ids)
+    assert set(p_part._garrison_targets.keys()) == order0_units
+    assert not (set(p_part._garrison_targets.keys()) & order1_units)
+
+    # Case E: Complete confirmed [Told("queued"), Told("queued")] -> ALL cached & walk_ok == True!
+    p_ok = run.Player(lambda _c: [], table, lambda _f: "", lambda _m: None, slot=2)
+    p_ok.slot = 2
+    p_ok.hands = _ScriptedOrderHands(
+        [hands_mod.Told("queued", (192, 182)), hands_mod.Told("queued", (197, 182))]
+    )
+    orders_ok = p_ok.garrison_fortifications(
+        600, g_pic, gatehouses=g_gates, towers=g_towers, assassin_threat=False, dispatch=True
+    )
+    assert p_ok._last_garrison_walk_ok is True
+    assert set(p_ok._garrison_targets.keys()) == {nr for o in orders_ok for nr in o.unit_ids}
+
+
+def test_wave4_priority2_deficit_military_budget_context_and_joint_target():
+    """Priority 2: Deficit-based military budget credits live standing combat defenders (excluding
+    civilians/lord), unblocks Ascension EcoBoomer (561g, 24 peasants, tick 17713), raises 1v3 cap,
+    populates real `critical_job_vacancies`/`ready_combat_units`/`teams`, and wires `joint_target`."""
+    from types import SimpleNamespace
+
+    run = _loader.load_file("samurai_run", str(ROOT / "ai" / "run.py"))
+    eco_pack = ROOT / "ai" / "personalities" / "eco_boomer" / "ai.json"
+    real_table = run.building_table()
+
+    sent_recruits: list[tuple[int, int]] = []
+
+    class _RecruitSpy:
+        tick = 17713
+
+        def recruit(self, kind, number):
+            sent_recruits.append((kind, number))
+            return number
+
+    p = run.Player(
+        lambda _c: [],
+        real_table,
+        lambda _f: "",
+        lambda _m: None,
+        slot=2,
+        profile=str(eco_pack),
+    )
+    p.slot = 2
+    p.hands = _RecruitSpy()
+    p.council.strikes.offer = lambda _pic: None
+    p.council.strikes.waits = lambda _pic: []
+    p.council.strikes.first = lambda _pic: False
+    p.council.strikes.wants_slaves = lambda _pic: False
+    p.council.strikes.claims = lambda: {}
+    p.council.wants_shooters = lambda _pic: 0
+    p.council.raids.waits = lambda _pic: 0
+    p.council.raids.offer = lambda _pic: None
+
+    # Verify civilians (PEASANT) & LORD contribute ZERO to standing_defense_value!
+    live_prices = p._live_unit_prices()
+    assert (
+        p._standing_defense_value({facts.PEASANT: 80, facts.LORD: 1}, live_prices, p._live_fight())
+        == 0.0
+    )
+    assert (
+        p._standing_defense_value({facts.ARAB_ARCHER: 12}, live_prices, p._live_fight()) >= 12 * 75
+    )
+
+    # Exact v5 Ascension EcoBoomer scenario: tick 17713, gold=561, 24 free peasants,
+    # historical enemy peak of 10 Arab Swordsmen (~800g) COVERED by 12 standing Arab Archers (900g)!
+    p.mind_decision = SimpleNamespace(
+        military_intent=SimpleNamespace(
+            action="build_defence_chest",
+            params={
+                "primary_role": "ranged_dps",
+                "defence_chest_met": False,
+                "commit_attack": False,
+            },
+        ),
+        castle_intent=SimpleNamespace(action="expand_economy", params={}),
+        team_intent=SimpleNamespace(action="coordinate_joint_target", params={"joint_target": 3}),
+    )
+    pic_v5 = {
+        "tick": 17713,
+        "blind": False,
+        "home": (180, 180),
+        "keeps": {1: (260, 180), 2: (180, 180)},
+        "enemies": [1],
+        "allies": [],
+        "gold": 561,
+        "stone": 30,
+        "wood": 80,
+        "food": 90,
+        "population": 40,
+        "housing": 60,
+        "idle_peasants": 24,
+        "waiting_peasants": 24,
+        "busy_peasants": 0,
+        "units": {facts.PEASANT: 24, facts.LORD: 1, facts.ARAB_ARCHER: 12},
+        "buildings": {facts.POST_TYPE: 1},
+        "goods": {15: 561},
+        "army": {
+            "melee": [],
+            "ranged": list(range(101, 113)),
+            "raiders": [],
+            "assassins": [],
+        },
+        "positions": {i: (180, 180) for i in range(101, 113)},
+        "kinds": {i: facts.ARAB_ARCHER for i in range(101, 113)},
+        "hostile": {},
+        "hostile_kinds": {},
+        "threats": {},
+        "guards": {},
+        "claimed": {},
+        "houses": {},
+        "health": {},
+        "field_most": {1: {facts.ARAB_SWORDSMAN: 10}},
+        "his_assassins": {},
+        "lord_guard": None,
+        "moat": None,
+        "means": {"income": 120.0},
+        "fills": False,
+        "spades": 0,
+        "ditch": 0,
+        "moat_men": 0,
+        "raiders_waiting": 0,
+        "diggers": 0,
+        "escort": 0,
+        "opening": False,
+        "strike": None,
+        "strikers_waiting": 0,
+        "strike_peasants": 24,
+        "raid": None,
+        "lord_tiles": {},
+        "lords_health": {},
+        "lords_full": {},
+        "rulers": {},
+        "out": {},
+        "stake": {},
+        "approaching": {},
+        "approaching_kinds": {},
+        "defence_kinds": {},
+        "field_kinds": {},
+        "struck": {},
+    }
+    view_v5 = {
+        "view": facts.MATCH_VIEW,
+        "tick": 17713,
+        "players": [{"slot": 2, "team": 1, "population": 40, "housing": 60, "goods": [0] * 24}],
+        "buildings": {"2:8": 1},
+        "units": {"2:1": 24},
+    }
+    p.pictured = pic_v5
+    p.raise_men(view_v5, pic_v5)
+    assert sent_recruits, (
+        "EcoBoomer (561g, 24 peasants, covered defense) MUST recruit instead of refusing!"
+    )
+    assert sent_recruits[0][0] == facts.ARAB_ARCHER
+
+    # Raised 1v3 coalition cap: 50 standing archers in 1v3 MUST NOT stall at legacy 36 cap!
+    sent_recruits.clear()
+    pic_1v3 = dict(
+        pic_v5,
+        enemies=[1, 3, 4],
+        keeps={1: (260, 180), 2: (180, 180), 3: (260, 260), 4: (180, 260)},
+        gold=5000,
+        units={facts.PEASANT: 24, facts.LORD: 1, facts.ARAB_ARCHER: 50},
+        field_most={},
+    )
+    p.mind_decision = SimpleNamespace(
+        military_intent=SimpleNamespace(
+            action="launch_strike",
+            params={"primary_role": "ranged_dps", "defence_chest_met": True, "commit_attack": True},
+        ),
+        castle_intent=SimpleNamespace(action="expand_economy", params={}),
+        team_intent=SimpleNamespace(action="coordinate_joint_target", params={"joint_target": 3}),
+    )
+    p.pictured = pic_1v3
+    p.asked = None
+    p.raise_men(view_v5, pic_1v3)
+    assert sent_recruits and sent_recruits[0][1] >= 1
+
+    # Verify sight() populates real `critical_job_vacancies`, `ready_combat_units`, and full `teams`
+    # (including `self.slot`), and `_build_mind_context()` forwards `critical_job_vacancies`!
+    hut_bt = p.types[run.growth.HUT]
+    apple_bt = p.types[run.growth.APPLE_FARM]
+    view_ctx = {
+        "view": facts.MATCH_VIEW,
+        "tick": 1800,
+        "seed": 7,
+        "map": "GreenHaven",
+        "players": [
+            {
+                "slot": 1,
+                "team": 1,
+                "human_entry": 1,
+                "current_ai": 0,
+                "ai_type": 0,
+                "goods": [0] * 24,
+                "popularity": 5000,
+                "pop_food": 0,
+                "pop_crowding": 0,
+                "pop_fear": 0,
+                "pop_ale": 0,
+                "pop_religion": 0,
+                "pop_fair": 0,
+                "population": 16,
+                "housing": 24,
+                "tax_level": 3,
+                "rations": 2,
+            },
+            {
+                "slot": 2,
+                "team": 1,
+                "human_entry": 1,
+                "current_ai": 0,
+                "ai_type": 0,
+                "goods": [0] * 24,
+                "popularity": 5000,
+                "pop_food": 0,
+                "pop_crowding": 0,
+                "pop_fear": 0,
+                "pop_ale": 0,
+                "pop_religion": 0,
+                "pop_fair": 0,
+                "population": 16,
+                "housing": 24,
+                "tax_level": 3,
+                "rations": 2,
+            },
+            {
+                "slot": 3,
+                "team": 2,
+                "human_entry": 1,
+                "current_ai": 0,
+                "ai_type": 0,
+                "goods": [0] * 24,
+                "popularity": 5000,
+                "pop_food": 0,
+                "pop_crowding": 0,
+                "pop_fear": 0,
+                "pop_ale": 0,
+                "pop_religion": 0,
+                "pop_fair": 0,
+                "population": 16,
+                "housing": 24,
+                "tax_level": 3,
+                "rations": 2,
+            },
+        ],
+        # 2 woodcutters + 2 apple farms built, 0 workers staffed -> 4 critical job vacancies!
+        "buildings": {
+            "1:41": 1,
+            "2:41": 1,
+            "3:41": 1,
+            f"2:{hut_bt}": 2,
+            f"2:{apple_bt}": 2,
+            "2:8": 1,
+        },
+        "units": {"2:1": 6, f"2:{facts.LORD}": 1, f"2:{facts.ARAB_ARCHER}": 7},
+    }
+    p.castles = {1: (120, 180), 2: (180, 180), 3: (260, 180)}
+    p.home = (180, 180)
+    pic_ctx = p.sight(view_ctx, None)
+    assert pic_ctx["teams"][2] == 1 and pic_ctx["teams"][1] == 1 and pic_ctx["teams"][3] == 2
+    assert pic_ctx["ready_combat_units"] == 7
+    assert pic_ctx["critical_job_vacancies"] == 4
+    ctx = p._build_mind_context(pic_ctx, view=view_ctx)
+    assert ctx.critical_job_vacancies == 4
+
+    # Verify lead() wires `Mind.team_intent.joint_target` -> `picture["joint_target"]` for Council!
+    seen_pics = []
+    orig_decide = p.council.decide
+    p.council.decide = lambda pic: (seen_pics.append(pic), [])[1]
+    try:
+        p.mind_decision = SimpleNamespace(
+            military_intent=SimpleNamespace(action="launch_strike", params={"commit_attack": True}),
+            castle_intent=SimpleNamespace(action="expand_economy", params={}),
+            team_intent=SimpleNamespace(
+                action="coordinate_joint_target", params={"joint_target": 3}
+            ),
+        )
+        p.lead(view_ctx, pic_ctx)
+    finally:
+        p.council.decide = orig_decide
+    assert seen_pics and seen_pics[-1].get("joint_target") == 3
+
+
+def test_wave4_priority3_live_siege_production_pipeline_end_to_end(tmp_path):
+    """Priority 3: Real `manage_siege_production()` pipeline builds Engineers' Guild (BT=24, mapper 88)
+    -> recruits Engineers (UT=30) -> mounts Tower Ballista (UT=61, command 42 via `hands.siege_tent()`)
+    -> places Field Catapult Siege Tent (mapper 190, BT=80, 3x3 via command 28), with balance-agnostic
+    costs, strict `record.check()` journal validation, stone reload reserve, and combined-arms plan."""
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    run = _loader.load_file("samurai_run", str(ROOT / "ai" / "run.py"))
+    hands_mod = _loader.load_file("samurai_hands", str(ROOT / "ai" / "hands" / "hands.py"))
+    record = _loader.load_file("samurai_record", str(ROOT / "ai" / "record" / "record.py"))
+    works_mod = _loader.load_file("samurai_works", str(ROOT / "ai" / "brain" / "works.py"))
+
+    sf_pack_path = ROOT / "ai" / "personalities" / "siege_fortress" / "ai.json"
+    real_table = run.building_table()
+
+    # Use Ascension-like balance costs: (wood, stone, iron, pitch, gold)
+    # Engineers' Guild 10w+50g, Engineer 100g, Ballista 80g, Catapult 10s+150g
+    asc_rules = replace(
+        run.corpus.VANILLA,
+        building_costs={
+            **run.corpus.VANILLA.building_costs,
+            facts.ENGINEERS_GUILD_TYPE: (10, 0, 0, 0, 50),
+            facts.BALLISTA_BUILDING_TYPE: (0, 0, 0, 0, 80),
+            run.corpus.schema.BT_CATAPULT: (0, 10, 0, 0, 150),
+        },
+        unit_gold_cost={
+            **run.corpus.VANILLA.unit_gold_cost,
+            facts.ENGINEER: 100,
+        },
+    )
+
+    sent_cmds: list[dict] = []
+
+    def fake_send(cmds):
+        out = []
+        for cmd in cmds:
+            sent_cmds.append(cmd)
+            if "platzsuche" in cmd:
+                ps = cmd["platzsuche"]
+                if ps["mapper"] == 88:  # Engineers' Guild 5x5
+                    out.append("PLATZSUCHE um (180,180) geprueft: (162,180) (156,180)")
+                elif ps["mapper"] == facts.M_MAPPER_CATAPULT:  # Catapult tent 3x3
+                    out.append("PLATZSUCHE um (196,180) geprueft: (196,184) (200,184)")
+                else:
+                    out.append("PLATZSUCHE um (180,180) geprueft: (170,170)")
+            elif "baue" in cmd:
+                out.append("BAUE Tick 2500: abgesetzt=true")
+            elif "werbe" in cmd:
+                out.append("WERBE Tick 2500: Typ 30 in Gebaeude 0 - abgesetzt=true")
+            elif "siegeTent" in cmd:
+                out.append("SIEGETENT Tick 2500: abgesetzt=true")
+            elif "reloadSiege" in cmd:
+                out.append("RELOADSIEGE Tick 2500: abgesetzt=true")
+        return out
+
+    import datetime
+
+    jdir = tmp_path / "siege_journal"
+    journal = record.Journal(
+        str(jdir),
+        {"instance": "test", "folder": "c:/game", "exe_bytes": 8383664, "extensions": []},
+        lambda: datetime.datetime(2026, 12, 31, 4, 0, 0, tzinfo=datetime.timezone.utc),
+        lambda: "siege-uid-001",
+        lambda _m: None,
+        "abcdef1",
+        seat=2,
+    )
+    journal.enter(
+        {
+            "map": "GreenHaven",
+            "seed": 42,
+            "tick": 2500,
+            "players": [{"slot": 2, "team": 1, "population": 24, "housing": 32}],
+            "buildings": {"2:41": 1},
+            "units": {"2:1": 8},
+        },
+        [{"place": 2, "ai_type": 0, "current_ai": 16, "population": 24, "housing": 32}],
+    )
+    p = run.Player(
+        fake_send,
+        real_table,
+        lambda _f: "",
+        lambda _m: None,
+        slot=2,
+        journal=journal,
+        profile=str(sf_pack_path),
+        rules=asc_rules,
+    )
+    p.slot = 2
+    p.home = (180, 180)
+    p.quarter_at = (176, 180)
+    p.hands = hands_mod.Hands(p.send, 2)
+
+    mind_siege = SimpleNamespace(
+        military_intent=SimpleNamespace(
+            action="launch_strike",
+            params={
+                "primary_role": "siege_breach",
+                "defence_chest_met": True,
+                "commit_attack": True,
+            },
+        ),
+        castle_intent=SimpleNamespace(action="build_and_man_tower", params={}),
+        team_intent=SimpleNamespace(action="coordinate_passive", params={}),
+    )
+
+    base_view = {
+        "view": facts.MATCH_VIEW,
+        "tick": 2500,
+        "players": [{"slot": 2, "team": 1, "population": 24, "housing": 32, "goods": [0] * 24}],
+        "buildings": {"2:8": 1},
+        "units": {"2:1": 8},
+    }
+
+    # --- Step A: No Engineers' Guild -> builds BT_ENGINEERSGUILD (24, mapper 88, 5x5) using Ascension 50g cost! ---
+    pic_a = {
+        "tick": 2500,
+        "blind": False,
+        "home": (180, 180),
+        "keeps": {1: (260, 180), 2: (180, 180)},
+        "enemies": [1],
+        "allies": [],
+        "gold": 65,  # Affordable under Ascension (50g + 10 reserve), would FAIL under Vanilla 100g!
+        "wood": 25,
+        "stone": 30,
+        "idle_peasants": 8,
+        "buildings": {facts.POST_TYPE: 1},
+        "units": {facts.PEASANT: 8, facts.LORD: 1},
+        "goods": {works_mod.WOOD: 25, works_mod.STONE: 30, 15: 65},
+        "hostile": {},
+        "fortress_towers": [],
+        "enemy_fortifications": {1: 12.0},
+    }
+    act_a = p.manage_siege_production(2500, base_view, pic_a, mind_siege)
+    assert act_a == ["engineers_guild"]
+    baue_a = [c["baue"] for c in sent_cmds if "baue" in c]
+    assert len(baue_a) == 1
+    assert (
+        baue_a[0]["mapper"] == 88
+        and baue_a[0]["groesse"] == 5
+        and (baue_a[0]["x"], baue_a[0]["y"]) == (162, 180)
+    )
+    assert pic_a["gold"] == 15 and pic_a["wood"] == 15  # deducted Ascension 50g + 10w!
+
+    # --- Step B: Engineers' Guild stands -> recruits Engineers (UT_E_ENGINEER = 30) ---
+    sent_cmds.clear()
+    pic_b = dict(
+        pic_a,
+        tick=2600,
+        gold=500,
+        wood=40,
+        stone=40,
+        buildings={facts.POST_TYPE: 1, facts.ENGINEERS_GUILD_TYPE: 1},
+        units={facts.PEASANT: 8, facts.LORD: 1},
+    )
+    act_b = p.manage_siege_production(2600, dict(base_view, tick=2600), pic_b, mind_siege)
+    assert "recruit_engineers" in act_b
+    werbe_b = [c["werbe"] for c in sent_cmds if "werbe" in c]
+    assert werbe_b == [{"typ": facts.ENGINEER, "gebaeude": 0}] * 2
+    assert pic_b["gold"] == 300  # 2 * 100g Ascension cost deducted!
+
+    # --- Step C & D: Engineers ready -> mounts Tower Ballista (UT_S_BALLISTA = 61, cmd 42)
+    #     on active unoccupied attached Square Tower AND places Field Catapult Tent (mapper 190, cmd 28)! ---
+    sent_cmds.clear()
+    p.coming.clear()
+    p._engineer_recruit_tick = 2600  # cooldown active so Step B does not interfere
+    pic_cd = dict(
+        pic_b,
+        tick=2700,
+        gold=800,
+        stone=40,
+        units={facts.PEASANT: 8, facts.LORD: 1, facts.ENGINEER: 6},
+        fortress_towers=[
+            # Unattached tower -> MUST be skipped!
+            {
+                "id": 19,
+                "tile": (205, 180),
+                "type": facts.TOWER_SQUARE_TYPE,
+                "attached": False,
+                "state": 2,
+                "observed_height": 192,
+            },
+            # Already occupied tower -> MUST be skipped!
+            {
+                "id": 20,
+                "tile": (200, 180),
+                "type": facts.TOWER_SQUARE_TYPE,
+                "attached": True,
+                "state": 2,
+                "engine_type": facts.BALLISTA,
+                "observed_height": 192,
+            },
+            # Active, attached, unoccupied Square Tower -> MUST receive Tower Ballista!
+            {
+                "id": 21,
+                "tile": (195, 180),
+                "type": facts.TOWER_SQUARE_TYPE,
+                "attached": True,
+                "state": 2,
+                "observed_height": 192,
+            },
+        ],
+    )
+    act_cd = p.manage_siege_production(2700, dict(base_view, tick=2700), pic_cd, mind_siege)
+    assert "tower_ballista" in act_cd and "catapult_tent" in act_cd
+
+    siege_tents = [c["siegeTent"] for c in sent_cmds if "siegeTent" in c]
+    assert siege_tents == [{"typ": facts.BALLISTA, "x": 195, "y": 180, "height": 192, "tower": 21}]
+    assert facts.BALLISTA == 61  # OpenSHC UT_S_BALLISTA (NOT 39 which is Catapult!)
+
+    cat_builds = [c["baue"] for c in sent_cmds if "baue" in c]
+    assert len(cat_builds) == 1
+    assert cat_builds[0]["mapper"] == facts.M_MAPPER_CATAPULT == 190
+    assert cat_builds[0]["groesse"] == 3
+    assert (cat_builds[0]["x"], cat_builds[0]["y"]) == (196, 184)
+
+    # Every emitted journal record MUST pass strict `record.check()` schema validation!
+    journal.close()
+    files = list(jdir.rglob("*.jsonl*"))
+    assert len(files) == 1
+    entries = record.read(str(files[0]))
+    for row in entries:
+        record.check(row)
+
+    # Verify trade() preserves boulder reload stone (10 stone per active siege engine)
+    sold_wares: list[int] = []
+
+    class _SellSpy:
+        def sell(self, ware):
+            sold_wares.append(ware)
+            return True
+
+    p_tr = run.Player(lambda _c: [], real_table, lambda _f: "", lambda _m: None, slot=2)
+    p_tr.slot = 2
+    p_tr.hands = _SellSpy()
+    p_tr.cost = {code: 5 for code in p_tr.types}
+    p_tr.wood_most = 20
+    p_tr.price = {
+        code: {"gold": 0, "wood": 5, "stone": 0, "iron": 0, "pitch": 0} for code in p_tr.types
+    }
+    pic_tr = {
+        "tick": 3000,
+        "gold": 500,
+        "wood": 20,
+        "stone": 20,
+        "food": 40,
+        "population": 16,
+        "rations": 2,
+        "goods": {works_mod.WOOD: 20, works_mod.STONE: 20, works_mod.BREAD: 40},
+        "buildings": {
+            facts.MARKET_TYPE: 1,
+            facts.BARRACKS_TYPE: 1,
+            p_tr.types[run.growth.APPLE_FARM]: 2,
+        },
+        "enemies": [1],
+        "hostile": {},
+        "threats": {},
+        "army": {"melee": [], "ranged": [], "raiders": [], "assassins": []},
+        "siege_engines": [
+            {"nr": 50, "type": facts.CATAPULT, "stone_ammo": 3},
+            {"nr": 51, "type": facts.CATAPULT, "stone_ammo": 18},
+        ],
+    }
+    p_tr.trade({"tick": 3000}, pic_tr)
+    assert works_mod.STONE not in sold_wares
+
+    # Verify SiegeFortress combined-arms force plan does NOT double-count Arab Swordsmen as siege_breach!
+    rec_sf: list[tuple[int, int]] = []
+
+    class _SfHands:
+        tick = 3100
+
+        def recruit(self, kind, number):
+            rec_sf.append((kind, number))
+            return number
+
+    p_sf = run.Player(
+        lambda _c: [], real_table, lambda _f: "", lambda _m: None, slot=2, profile=str(sf_pack_path)
+    )
+    p_sf.slot = 2
+    p_sf.hands = _SfHands()
+    p_sf.council.strikes.offer = lambda _pic: None
+    p_sf.council.strikes.waits = lambda _pic: []
+    p_sf.council.strikes.first = lambda _pic: False
+    p_sf.council.strikes.wants_slaves = lambda _pic: False
+    p_sf.council.strikes.claims = lambda: {}
+    p_sf.council.wants_shooters = lambda _pic: 0
+    p_sf.council.raids.waits = lambda _pic: 0
+    p_sf.council.raids.offer = lambda _pic: None
+    p_sf.mind_decision = mind_siege
+    pic_ca = {
+        "tick": 3100,
+        "blind": False,
+        "home": (180, 180),
+        "keeps": {1: (260, 180), 2: (180, 180)},
+        "enemies": [1],
+        "allies": [],
+        "gold": 4000,
+        "stone": 40,
+        "wood": 80,
+        "food": 80,
+        "population": 30,
+        "housing": 40,
+        "idle_peasants": 8,
+        "waiting_peasants": 8,
+        "busy_peasants": 0,
+        # 12 Arab Swordsmen + 2 Catapults, but ONLY 2 Arab Archers -> needs ranged cover (NOT more swordsmen!)
+        "units": {
+            facts.PEASANT: 8,
+            facts.LORD: 1,
+            facts.ARAB_SWORDSMAN: 12,
+            facts.ARAB_ARCHER: 2,
+            facts.CATAPULT: 2,
+        },
+        "buildings": {facts.POST_TYPE: 1},
+        "goods": {15: 4000},
+        "army": {
+            "melee": list(range(201, 213)),
+            "ranged": [101, 102],
+            "raiders": [],
+            "assassins": [],
+        },
+        "positions": {i: (180, 180) for i in (*range(201, 213), 101, 102)},
+        "kinds": {
+            **{i: facts.ARAB_SWORDSMAN for i in range(201, 213)},
+            101: facts.ARAB_ARCHER,
+            102: facts.ARAB_ARCHER,
+        },
+        "hostile": {},
+        "hostile_kinds": {},
+        "threats": {},
+        "guards": {},
+        "claimed": {},
+        "houses": {},
+        "health": {},
+        "field_most": {},
+        "his_assassins": {},
+        "lord_guard": None,
+        "moat": None,
+        "means": {"income": 150.0},
+        "fills": False,
+        "spades": 0,
+        "ditch": 0,
+        "moat_men": 0,
+        "raiders_waiting": 0,
+        "diggers": 0,
+        "escort": 0,
+        "opening": False,
+        "strike": None,
+        "strikers_waiting": 0,
+        "strike_peasants": 8,
+        "raid": None,
+        "lord_tiles": {},
+        "lords_health": {},
+        "lords_full": {},
+        "rulers": {},
+        "out": {},
+        "stake": {},
+        "approaching": {},
+        "approaching_kinds": {},
+        "defence_kinds": {},
+        "field_kinds": {},
+        "struck": {},
+    }
+    p_sf.pictured = pic_ca
+    p_sf.raise_men(
+        {
+            "view": facts.MATCH_VIEW,
+            "tick": 3100,
+            "players": [{"slot": 2, "team": 1, "population": 30, "housing": 40, "goods": [0] * 24}],
+            "buildings": {"2:8": 1},
+            "units": {"2:1": 8},
+        },
+        pic_ca,
+    )
+    assert rec_sf and rec_sf[0][0] == facts.ARAB_ARCHER

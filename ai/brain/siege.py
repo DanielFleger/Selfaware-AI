@@ -427,50 +427,96 @@ def plan_siege_force(
     has_gatehouse: bool = True,
     costs: dict[int, int] | None = None,
 ) -> SiegeForcePlan:
-    """Plan a combined siege package (Trebuchet/Catapult + Ram + Portable Shields)."""
+    """Plan a combined siege package (Trebuchet/Catapult + Ram + Portable Shields).
+
+    Always allocates engineers & gold to the minimum viable breaching engine(s)
+    (Trebuchet / Catapult / Battering Ram) FIRST before spending engineers on
+    optional Portable Shields so limited engineer pools (e.g. 3 engineers) never
+    produce 3 shields and 0 breachers.
+    """
     price = {**DEFAULT_SIEGE_COSTS, **(costs or {})}
     rem_gold = max(0, int(gold))
     rem_eng = max(0, int(engineers_available))
     cats = trebs = rams = shields = 0
 
-    # 1. Portable shields first when facing heavy ranged fire (cheap 5g, absorbs arrow volleys)
-    wanted_shields = min(8, max(2, target_ranged // 5)) if target_ranged > 0 else 0
-    while shields < wanted_shields and rem_gold >= price[facts.PORTABLE_SHIELD] and rem_eng >= 1:
-        shields += 1
-        rem_gold -= price[facts.PORTABLE_SHIELD]
-        rem_eng -= 1
-
-    # 2. Trebuchets for long-range tower demolition (85 reach outranges 54-tile archers!)
     wanted_trebs = min(3, max(1 if target_towers > 0 else 0, target_towers))
-    while (
-        trebs < wanted_trebs
-        and rem_gold >= price[facts.TREBUCHET]
-        and rem_eng >= ENGINEER_CREW[facts.TREBUCHET]
-    ):
-        trebs += 1
-        rem_gold -= price[facts.TREBUCHET]
-        rem_eng -= ENGINEER_CREW[facts.TREBUCHET]
-
-    # 3. Catapults for mobile wall breaching
     wanted_cats = min(4, max(1 if target_walls > 0 else 0, (target_walls + 19) // 20))
-    while (
-        cats < wanted_cats
-        and rem_gold >= price[facts.CATAPULT]
-        and rem_eng >= ENGINEER_CREW[facts.CATAPULT]
-    ):
-        cats += 1
-        rem_gold -= price[facts.CATAPULT]
-        rem_eng -= ENGINEER_CREW[facts.CATAPULT]
+    wants_ram = has_gatehouse or target_towers >= 2
+    wanted_shields = min(8, max(2, target_ranged // 5)) if target_ranged > 0 else 0
+    needs_breach = target_towers > 0 or target_walls > 0 or has_gatehouse
 
-    # 4. Battering Ram when breaching a gatehouse or heavy tower
-    if (
-        (has_gatehouse or target_towers >= 2)
-        and rem_gold >= price[facts.BATTERING_RAM]
-        and rem_eng >= ENGINEER_CREW[facts.BATTERING_RAM]
-    ):
-        rams += 1
-        rem_gold -= price[facts.BATTERING_RAM]
-        rem_eng -= ENGINEER_CREW[facts.BATTERING_RAM]
+    def _buy_treb() -> bool:
+        nonlocal trebs, rem_gold, rem_eng
+        if rem_gold >= price[facts.TREBUCHET] and rem_eng >= ENGINEER_CREW[facts.TREBUCHET]:
+            trebs += 1
+            rem_gold -= price[facts.TREBUCHET]
+            rem_eng -= ENGINEER_CREW[facts.TREBUCHET]
+            return True
+        return False
+
+    def _buy_cat() -> bool:
+        nonlocal cats, rem_gold, rem_eng
+        if rem_gold >= price[facts.CATAPULT] and rem_eng >= ENGINEER_CREW[facts.CATAPULT]:
+            cats += 1
+            rem_gold -= price[facts.CATAPULT]
+            rem_eng -= ENGINEER_CREW[facts.CATAPULT]
+            return True
+        return False
+
+    def _buy_ram() -> bool:
+        nonlocal rams, rem_gold, rem_eng
+        if rem_gold >= price[facts.BATTERING_RAM] and rem_eng >= ENGINEER_CREW[facts.BATTERING_RAM]:
+            rams += 1
+            rem_gold -= price[facts.BATTERING_RAM]
+            rem_eng -= ENGINEER_CREW[facts.BATTERING_RAM]
+            return True
+        return False
+
+    def _buy_shield() -> bool:
+        nonlocal shields, rem_gold, rem_eng
+        if (
+            rem_gold >= price[facts.PORTABLE_SHIELD]
+            and rem_eng >= ENGINEER_CREW[facts.PORTABLE_SHIELD]
+        ):
+            shields += 1
+            rem_gold -= price[facts.PORTABLE_SHIELD]
+            rem_eng -= ENGINEER_CREW[facts.PORTABLE_SHIELD]
+            return True
+        return False
+
+    # 1. Minimum viable breaching engine FIRST before any optional Portable Shields
+    if needs_breach:
+        if target_towers > 0:
+            if not _buy_treb():
+                _buy_cat()
+        elif target_walls > 0:
+            _buy_cat()
+        elif has_gatehouse:
+            if not _buy_ram():
+                _buy_cat()
+
+        # Secondary wall breacher if towers took a trebuchet and walls also need breaching
+        if target_walls > 0 and cats == 0:
+            _buy_cat()
+
+    # 2. Core Portable Shield screen (up to 2) once minimum breaching capability is secured
+    core_shields = min(2, wanted_shields)
+    while shields < core_shields and _buy_shield():
+        pass
+
+    # 3. Scale up remaining breaching engines (Trebuchets -> Catapults -> Battering Ram)
+    while trebs < wanted_trebs and _buy_treb():
+        pass
+
+    while cats < wanted_cats and _buy_cat():
+        pass
+
+    if wants_ram and rams == 0:
+        _buy_ram()
+
+    # 4. Spend surplus engineers/gold on additional optional Portable Shields
+    while shields < wanted_shields and _buy_shield():
+        pass
 
     used_eng = (
         shields * ENGINEER_CREW[facts.PORTABLE_SHIELD]

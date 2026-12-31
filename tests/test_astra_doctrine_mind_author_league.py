@@ -2508,3 +2508,172 @@ def test_opus2_quartermaster_emits_send_tribute_when_ally_under_attack_normal_bu
         assert b_other.team_intent.params["option_scores"]["send_tribute"] < qm_trib_score * 0.25, (
             non_support_id
         )
+
+
+# ---------------------------------------------------------------------------
+# Wave 4: Deficit-Based Defence Chest Non-Deadlock & Siege Package Planner
+# ---------------------------------------------------------------------------
+
+
+def test_wave4_deficit_defence_chest_eliminates_armed_deadlock_and_preserves_monotonicity():
+    """Wave 4 P2: Standing defenders cover home threats (no armed build_defence_chest deadlock),
+    already-funded armies launch when commit_attack_ok, and fragile (<6) seats stay monotonic."""
+    packs = load_all_personalities()
+
+    # 1. Ascension Sovereign 0k / SiegeFortress 10k scenario: 24 healthy standing Swordsmen at home,
+    #    only 40 gold left (spent on army!), 3 nearby threats -> standing defense covers threats!
+    near_enemies = [
+        {
+            "nr": 90 + i,
+            "owner": 2,
+            "type": facts.ARAB_ARCHER,
+            "x": 128 + i,
+            "y": 108,
+            "health": 8000,
+        }
+        for i in range(3)
+    ]
+    sv_armed_broke = _build_l0_view(
+        tick=4500,
+        gold=40,
+        idle_peasants=0,
+        own_combat_count=24,
+        own_unit_hp=25000,
+        enemy_units=near_enemies,
+    )
+    for pid in ("sovereign", "siege_fortress", "eco_boomer"):
+        b = MindEngine(packs[pid]).evaluate(sv_armed_broke)
+        mil = b.military_intent
+        assert mil.params["standing_home_defense_gold"] >= 24 * 75.0
+        assert mil.params["uncovered_threat_gold"] == 0.0
+        assert mil.params["required_chest"] == 0.0
+        assert mil.params["defence_chest_met"] is True
+        assert mil.action != "build_defence_chest", f"{pid} deadlocked in build_defence_chest!"
+        assert mil.action.startswith(("focused_strike:", "multi_front_strike:")), pid
+
+    # 2. Already-funded army (>= 8 combat units) far from home (standing_home_defense_gold=0),
+    #    low gold, commit_attack=True, not home_crisis (1 minor threat) -> launches instead of chest!
+    goods = [0] * 24
+    goods[facts.EYE_GOODS_INDEX["GOLD"]] = 10
+    goods[facts.EYE_GOODS_INDEX["WOOD"]] = 60
+    goods[facts.EYE_GOODS_INDEX["FRUIT"]] = 60
+    far_units = [
+        {"nr": 1, "owner": 1, "type": facts.LORD, "x": 100, "y": 100, "health": 150000},
+        {"nr": 2, "owner": 2, "type": facts.LORD, "x": 280, "y": 280, "health": 150000},
+        *[
+            {
+                "nr": 10 + i,
+                "owner": 1,
+                "type": facts.SWORDSMAN,
+                "x": 240 + i,
+                "y": 240,
+                "health": 25000,
+            }
+            for i in range(12)
+        ],
+        {"nr": 80, "owner": 2, "type": facts.SLAVE, "x": 130, "y": 105, "health": 6000},
+    ]
+    sv_far_army = build_seat_view(
+        {
+            "tick": 5200,
+            "players": [
+                {
+                    "slot": 1,
+                    "team": 1,
+                    "seat_kind": "samurai",
+                    "popularity": 8000,
+                    "population": 40,
+                    "housing": 48,
+                    "tax_level": 4,
+                    "rations": 2,
+                    "goods": goods,
+                },
+                {"slot": 2, "team": 2, "seat_kind": "human", "goods": [0] * 24},
+            ],
+            "units": {f"1:{facts.PEASANT}": 0, f"1:{facts.LORD}": 1, f"2:{facts.LORD}": 1},
+            "buildings": {"1:8": 1, "1:19": 1, "2:8": 1},
+        },
+        far_units,
+        {1: (100, 100), 2: (280, 280)},
+        1,
+        fairness="fair_human_strict",
+    )
+    b_far = MindEngine(packs["sovereign"]).evaluate(sv_far_army)
+    assert b_far.military_intent.params["commit_attack"] is True
+    assert b_far.military_intent.params["home_crisis_active"] is False
+    assert b_far.military_intent.action.startswith(("focused_strike:", "multi_front_strike:"))
+
+    # 3. Early fragile state (< 6 combat units): keeps 150g baseline floor & clean monotonicity!
+    sv_fragile = _build_l0_view(
+        tick=600, gold=180, idle_peasants=8, own_combat_count=2, own_unit_hp=10000
+    )
+    raw_lo = copy.deepcopy(packs["sovereign"].to_dict())
+    raw_hi = copy.deepcopy(packs["sovereign"].to_dict())
+    raw_lo["military"]["defence_chest_coverage"] = 0.6
+    raw_hi["military"]["defence_chest_coverage"] = 1.8
+    b_lo = MindEngine(validate_pack(raw_lo)).evaluate(sv_fragile)
+    b_hi = MindEngine(validate_pack(raw_hi)).evaluate(sv_fragile)
+    assert b_lo.military_intent.params["required_chest"] == pytest.approx(90.0)
+    assert b_hi.military_intent.params["required_chest"] == pytest.approx(270.0)
+    assert b_lo.military_intent.params["defence_chest_met"] is True
+    assert b_hi.military_intent.params["defence_chest_met"] is False
+
+
+def test_wave4_siege_package_planner_allocates_breacher_before_portable_shields():
+    """Wave 4 P3: Reproduces Astra's 3-engineer bug — MUST allocate breacher FIRST before shields."""
+    from ai.brain import siege
+
+    # Exact Astra reproduction: 3 engineers available against towers + walls + ranged!
+    # Previously spent all 3 engineers on 3 Portable Shields leaving 0 breaching engines.
+    plan_3_towers = siege.plan_siege_force(
+        target_towers=2,
+        target_walls=20,
+        target_ranged=20,
+        gold=500,
+        stone=20,
+        engineers_available=3,
+    )
+    assert plan_3_towers.trebuchets == 1
+    assert plan_3_towers.portable_shields == 0
+    assert plan_3_towers.engineers_needed == 3
+
+    # 3 engineers against walls only -> 1 Catapult (2 eng) FIRST + 1 Shield (1 eng) with leftover!
+    plan_3_walls = siege.plan_siege_force(
+        target_towers=0,
+        target_walls=20,
+        target_ranged=20,
+        gold=500,
+        stone=20,
+        engineers_available=3,
+    )
+    assert plan_3_walls.catapults == 1
+    assert plan_3_walls.portable_shields == 1
+    assert plan_3_walls.engineers_needed == 3
+
+    # 4 engineers against gatehouse only -> 1 Battering Ram (4 eng) FIRST!
+    plan_4_gate = siege.plan_siege_force(
+        target_towers=0,
+        target_walls=0,
+        target_ranged=15,
+        gold=500,
+        stone=20,
+        engineers_available=4,
+        has_gatehouse=True,
+    )
+    assert plan_4_gate.battering_rams == 1
+    assert plan_4_gate.portable_shields == 0
+
+    # Abundant engineers (16) -> balanced combined-arms siege package + shield screen!
+    plan_full = siege.plan_siege_force(
+        target_towers=2,
+        target_walls=25,
+        target_ranged=20,
+        gold=1500,
+        stone=50,
+        engineers_available=16,
+    )
+    assert plan_full.trebuchets >= 1
+    assert plan_full.catapults >= 1
+    assert plan_full.battering_rams == 1
+    assert plan_full.portable_shields >= 2
+    assert plan_full.engineers_needed <= 16

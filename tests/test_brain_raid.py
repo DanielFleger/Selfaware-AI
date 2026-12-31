@@ -1589,3 +1589,12 @@ def test_who_has_waited_long_goes_on_a_raid_that_is_not_worth_recruiting_for_but
     assert not sets_off(little, raid.PATIENCE - 1)
     assert sets_off(little, raid.PATIENCE)
     assert not sets_off(0, raid.PATIENCE), "for nothing nobody goes"
+
+
+def test_fear_meet_returns_zero_on_empty_road_without_index_error():
+    """Wave 4 Astra P1: Fear.meet() must return 0 cleanly when road or road[0] is empty."""
+    danger = fear(around(2))
+    assert danger.meet(([], [])) == 0
+    assert danger.meet(([],)) == 0
+    assert danger.meet(()) == 0
+    assert danger.meet(None) == 0

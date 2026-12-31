@@ -975,6 +975,8 @@ local SPIELBEFEHL_ART = {
 }
 local platzFest = nil
 local aufgeschoben = {}
+local aufgeschobeneQuittungen = {}
+local aufgeschobenTakt = nil
 local abgesetzt = false
 local PLATZ_TAKTE = 1
 local heimPlatz = nil
@@ -1009,7 +1011,16 @@ local function le32(x)
 end
 
 local function absenderAktiv()
-  return core.readByte(ABSENDER_STELLE) == 0xE8
+  if core.readByte(ABSENDER_STELLE) ~= 0xE8 then return false end
+  if ABSENDER_ZUSTAND.code ~= nil then
+    local r = core.readInteger(ABSENDER_STELLE + 1)
+    if r == nil then return false end
+    return ((ABSENDER_STELLE + 5 + r) % 0x100000000) == (ABSENDER_ZUSTAND.code % 0x100000000)
+  end
+  for i = 5, 8 do
+    if core.readByte(ABSENDER_STELLE + i) ~= 0x90 then return false end
+  end
+  return true
 end
 
 local function absenderEinbauen()
@@ -1206,10 +1217,56 @@ end
 
 
 
-local function abzugPfad(name)
-  local ich = core.readInteger(SLOT_ICH) or 1
-  if ich == 1 or ich < 1 or ich > 8 then return "ucp/villagestudio/abzug/" .. name end
-  return string.format("ucp/villagestudio/abzug_sp%d/%s", ich, name)
+local function abzugPfad(name, cmdPlayer)
+  local sp
+  if cmdPlayer ~= nil then
+    sp = tonumber(cmdPlayer) or 1
+  elseif platzFest ~= nil then
+    sp = tonumber(platzFest.alt) or 1
+  else
+    sp = core.readInteger(SLOT_ICH) or 1
+  end
+  if sp == 1 or sp < 1 or sp > 8 then return "ucp/villagestudio/abzug/" .. name end
+  return string.format("ucp/villagestudio/abzug_sp%d/%s", sp, name)
+end
+
+local function quittungFortschritt(paket)
+  if paket == nil then return end
+  paket.pending = (paket.pending or 1) - 1
+  if paket.pending <= 0 and not paket.quittiert then
+    paket.quittiert = true
+    if paket.id ~= nil then
+      log(INFO, "QUITTUNG " .. tostring(paket.id))
+    end
+    for i = #aufgeschobeneQuittungen, 1, -1 do
+      if aufgeschobeneQuittungen[i] == paket then
+        table.remove(aufgeschobeneQuittungen, i)
+        break
+      end
+    end
+  end
+end
+
+local function verwerfeAufgeschoben(grund)
+  if platzFest ~= nil then
+    core.writeInteger(SLOT_ICH, platzFest.alt)
+    platzFest = nil
+  end
+  local nCmd = #aufgeschoben
+  local qListe = aufgeschobeneQuittungen
+  aufgeschoben = {}
+  aufgeschobeneQuittungen = {}
+  aufgeschobenTakt = nil
+  if nCmd > 0 then
+    log(WARNING, string.format("AUFGESCHOBEN verworfen (%s): %d ausstehende Befehle abgebrochen.",
+      tostring(grund or "Abbruch"), nCmd))
+  end
+  for _, paket in ipairs(qListe) do
+    if not paket.quittiert and paket.id ~= nil then
+      paket.quittiert = true
+      log(INFO, "QUITTUNG " .. tostring(paket.id))
+    end
+  end
 end
 
 local function schreibeDateiAtomar(pfad, teile)
@@ -1234,16 +1291,28 @@ local function schreibeDateiAtomar(pfad, teile)
     return false, cerr
   end
   if not kannSwap then return true end
+  local bak = pfad .. ".bak"
   local renErr = nil
   for _ = 1, 3 do
     local ok, rerr = os.rename(ziel, pfad)
     if ok then return true end
     renErr = rerr
-    if type(os.remove) == "function" then
-      local _, rmErr = os.remove(pfad)
+    if type(os.remove) == "function" then pcall(os.remove, bak) end
+    local bakOk, bakErr = os.rename(pfad, bak)
+    if bakOk then
       local ok2, rerr2 = os.rename(ziel, pfad)
-      if ok2 then return true end
-      renErr = rerr2 or rmErr or renErr
+      if ok2 then
+        if type(os.remove) == "function" then pcall(os.remove, bak) end
+        return true
+      end
+      local restOk, restErr = os.rename(bak, pfad)
+      if not restOk then
+        log(WARNING, string.format("DATEI: Ruecksicherung fehlgeschlagen (%s -> %s): %s",
+          tostring(bak), tostring(pfad), tostring(restErr)))
+      end
+      renErr = rerr2 or renErr
+    else
+      renErr = rerr or bakErr
     end
   end
   if type(os.remove) == "function" then pcall(os.remove, ziel) end
@@ -1415,6 +1484,7 @@ local function einzelbefehl(cmd)
   if cmd.menue ~= nil then
     local ziel = tonumber(cmd.menue)
     if ziel == nil then log(WARNING, "MENUE: Nummer fehlt.") return false end
+    if ziel ~= 14 then verwerfeAufgeschoben("menue->" .. tostring(ziel)) end
     local GC = 0x01FE7D10
     log(INFO, string.format("MENUE: aktuell %s, Ziel %d, Wechselfrist %s",
       tostring(core.readInteger(GC + 0x0C)), ziel, tostring(core.readInteger(GC + 0x04))))
@@ -1776,6 +1846,7 @@ local function einzelbefehl(cmd)
       log(WARNING, "HAUPTMENUE: Nummer fehlt.")
       return false
     end
+    verwerfeAufgeschoben("hauptmenue")
     local vorher = core.readInteger(0x01FE7D1C)
     local ok, err = pcall(function()
       core.exposeCode(0x004251A0, 1, 0)(nr)
@@ -1852,6 +1923,7 @@ local function einzelbefehl(cmd)
       log(WARNING, "LADEN: Nummer fehlt.")
       return false
     end
+    verwerfeAufgeschoben("laden")
     local ok, err = pcall(function()
       core.exposeCode(0x004943B0, 1, 0)(nr)
     end)
@@ -2356,6 +2428,9 @@ local function einzelbefehl(cmd)
 
 
   if cmd.eigenerPlatz ~= nil then
+    if platzFest ~= nil or #aufgeschoben > 0 or #aufgeschobeneQuittungen > 0 then
+      verwerfeAufgeschoben("eigenerPlatz")
+    end
     local sp = tonumber(cmd.eigenerPlatz) or 1
     local alt = core.readInteger(0x0191D768 + 0x109E74)
     core.writeInteger(0x0191D768 + 0x109E74, sp)
@@ -2474,7 +2549,7 @@ local function einzelbefehl(cmd)
       end
       outP[#outP + 1] = table.concat(zeile)
     end
-    if not schreibeDateiAtomar(abzugPfad("platzkarte.txt"), outP) then return false end
+    if not schreibeDateiAtomar(abzugPfad("platzkarte.txt", cmd.player), outP) then return false end
     log(INFO, string.format("PLATZKARTE Mapper %d Groesse %d (%d,%d)-(%d,%d): %d von %d gehen -> abzug/platzkarte.txt",
       m, g, x0, y0, x1, y1, gut, alle))
     return true
@@ -2518,7 +2593,7 @@ local function einzelbefehl(cmd)
         end
         outR[#outR + 1] = table.concat(zeile)
       end
-      if not schreibeDateiAtomar(abzugPfad("rohstoffe.txt"), outR) then return false end
+      if not schreibeDateiAtomar(abzugPfad("rohstoffe.txt", cmd.player), outR) then return false end
     end
     local LS = 0x00F2CC38
     local anzahl = core.readInteger(LS + 16) or 0
@@ -2535,7 +2610,7 @@ local function einzelbefehl(cmd)
           readWord(t + 120) or -1, readWord(t + 122) or -1, readWord(t + 108) or -1)
       end
     end
-    if not schreibeDateiAtomar(abzugPfad("baeume.txt"), outB) then return false end
+    if not schreibeDateiAtomar(abzugPfad("baeume.txt", cmd.player), outB) then return false end
     local teile = {}
     for c, z in pairs(n) do teile[#teile + 1] = c .. "=" .. z end
     log(INFO, string.format("ROHSTOFFKARTE (%d,%d)-(%d,%d): %s; Baeume %d von maxTreeCount %d -> abzug/rohstoffe.txt, baeume.txt",
@@ -2623,7 +2698,7 @@ local function einzelbefehl(cmd)
           readWord(u + 830) or -1, readWord(u + 942) or -1, munE)
       end
     end
-    if not schreibeDateiAtomar(abzugPfad("lagebild.txt"), outL) then return false end
+    if not schreibeDateiAtomar(abzugPfad("lagebild.txt", cmd.player), outL) then return false end
 
     local outG = { "nr besitzer typ x y leben uid erreichbar vorrat grenze verbund ware feuer ex ey" }
     local ng, anzG = 0, gebaeudeAnzahl() or 0
@@ -2653,7 +2728,7 @@ local function einzelbefehl(cmd)
           readWord(b + 0x112) or -1, readWord(b + 0x114) or -1)
       end
     end
-    if not schreibeDateiAtomar(abzugPfad("gebaeude.txt"), outG) then return false end
+    if not schreibeDateiAtomar(abzugPfad("gebaeude.txt", cmd.player), outG) then return false end
 
     local nf = 0
     local outF = { "x y" }
@@ -2683,7 +2758,7 @@ local function einzelbefehl(cmd)
         end
       end
     end
-    if not schreibeDateiAtomar(abzugPfad("feuer.txt"), outF) then return false end
+    if not schreibeDateiAtomar(abzugPfad("feuer.txt", cmd.player), outF) then return false end
     log(INFO, sfmt("LAGEBILD Tick %d: %d Einheiten, %d Gebaeude, %d Bodenfeuer -> abzug/lagebild.txt, gebaeude.txt, feuer.txt",
       tick(), n, ng, nf))
     return true
@@ -2725,7 +2800,7 @@ local function einzelbefehl(cmd)
       end
       outW[#outW + 1] = tconcat(zeile, " ")
     end
-    if not schreibeDateiAtomar(abzugPfad("wegkarte.txt"), outW) then return false end
+    if not schreibeDateiAtomar(abzugPfad("wegkarte.txt", cmd.player), outW) then return false end
     log(INFO, sfmt("WEGKARTE Tick %d (%d,%d)-(%d,%d): %d Felder, %d mit Weg -> abzug/wegkarte.txt", tick(),
       x0, y0, x1, y1, n, offen))
     return true
@@ -2758,7 +2833,7 @@ local function einzelbefehl(cmd)
       end
       outGr[#outGr + 1] = table.concat(zeile)
     end
-    if not schreibeDateiAtomar(abzugPfad("gruenland.txt"), outGr) then return false end
+    if not schreibeDateiAtomar(abzugPfad("gruenland.txt", cmd.player), outGr) then return false end
     log(INFO, string.format("GRUENLAND (%d,%d)-(%d,%d): G=%d s=%d #=%d x=%d .=%d -> abzug/gruenland.txt",
       x0, y0, x1, y1, n.G, n.s, n["#"], n.x, n["."]))
     return true
@@ -4411,6 +4486,7 @@ local function einzelbefehl(cmd)
       log(WARNING, string.format("GEFECHT abgelehnt: fair/league verlangt ausgleich=3 (noAdvantage), bekommen %d", ausgleich))
       return false
     end
+    verwerfeAufgeschoben("eigenesGefecht")
     local GSS  = 0x0191D768
     local CORE = 0x01FE7D10
 
@@ -4654,7 +4730,7 @@ local function einzelbefehl(cmd)
     local lies, char, concat = core.readInteger, string.char, table.concat
     local summe = 0
     for _, b in ipairs(bereiche) do
-      local pfad = abzugPfad(string.format("%s_t%d_%s.bin", name, t, b[1]))
+      local pfad = abzugPfad(string.format("%s_t%d_%s.bin", name, t, b[1]), cmd.player)
       local f, err = io.open(pfad, "wb")
       if not f then
         log(WARNING, string.format("ABZUG: nicht schreibbar (%s): %s", tostring(pfad), tostring(err)))
@@ -4762,29 +4838,41 @@ local function handleCommand(cmd)
   if type(cmd.befehle) == "table" then liste = cmd.befehle
   elseif cmd[1] == nil then liste = { cmd } end
 
-  local ok, fehler, uebersprungen = 0, 0, 0
+  local paket = nil
+  local ok, fehler, uebersprungen, aufgeschobenNeu = 0, 0, 0, 0
   for i = 1, #liste do
     local c = liste[i]
     if type(c) == "table" and c.id ~= nil and erledigt[c.id] then
       uebersprungen = uebersprungen + 1
     else
       local gut, err
+      local istAufgeschoben = false
       if type(c) == "table" and c.player ~= nil and platzFest ~= nil and tonumber(c.player) ~= platzFest.sp
          and istSpielbefehl(c) then
-        table.insert(aufgeschoben, c)
+        if paket == nil then
+          paket = { id = cmd.id, pending = 0, quittiert = false }
+          table.insert(aufgeschobeneQuittungen, paket)
+        end
+        paket.pending = paket.pending + 1
+        aufgeschobenNeu = aufgeschobenNeu + 1
+        aufgeschobenTakt = tick()
+        table.insert(aufgeschoben, { cmd = c, paket = paket })
         log(INFO, string.format("SPIELER %s: Befehl aufgeschoben (Platz haelt Spieler %d bis zum naechsten Takt)",
           tostring(c.player), platzFest.sp))
+        istAufgeschoben = true
         gut, err = true, true
       elseif type(c) == "table" and c.player ~= nil and c.eigenerPlatz == nil and c.eigenesGefecht == nil then
         gut, err = pcall(alsSpieler, c.player, einzelbefehl, c)
       else
         gut, err = pcall(einzelbefehl, c)
       end
-      if gut and err then ok = ok + 1 else
-        fehler = fehler + 1
-        if not gut then log(WARNING, "logik: " .. tostring(err)) end
+      if not istAufgeschoben then
+        if gut and err then ok = ok + 1 else
+          fehler = fehler + 1
+          if not gut then log(WARNING, "logik: " .. tostring(err)) end
+        end
+        if type(c) == "table" and c.id ~= nil then merkeErledigt(c.id) end
       end
-      if type(c) == "table" and c.id ~= nil then merkeErledigt(c.id) end
     end
   end
   if ok + fehler > 1 or uebersprungen > 0 then
@@ -4792,8 +4880,9 @@ local function handleCommand(cmd)
       ok, ok + fehler, uebersprungen))
   end
 
-
-  if cmd.id ~= nil then log(INFO, "QUITTUNG " .. tostring(cmd.id)) end
+  if aufgeschobenNeu == 0 and cmd.id ~= nil then
+    log(INFO, "QUITTUNG " .. tostring(cmd.id))
+  end
 end
 
 
@@ -5359,23 +5448,52 @@ end
 
 
 local function platzTick()
+  if platzFest == nil and #aufgeschoben == 0 and #aufgeschobeneQuittungen == 0 then
+    aufgeschobenTakt = nil
+    return
+  end
+  local ansicht = core.readInteger(0x01FE7D1C)
+  if ansicht ~= nil and ansicht ~= 0 and ansicht ~= 14 then
+    verwerfeAufgeschoben("Fenster " .. tostring(ansicht))
+    return
+  end
+  local t = tick()
+  if aufgeschobenTakt ~= nil and t < aufgeschobenTakt then
+    verwerfeAufgeschoben(string.format("neue Partie (Tick %d nach %d)", t, aufgeschobenTakt))
+    return
+  end
   if platzFest ~= nil then
     platzFest.rest = (platzFest.rest or 1) - 1
     if platzFest.rest > 0 then return end
     core.writeInteger(SLOT_ICH, platzFest.alt)
     platzFest = nil
   end
-  if #aufgeschoben == 0 then return end
+  if #aufgeschoben == 0 then
+    if #aufgeschobeneQuittungen > 0 then
+      verwerfeAufgeschoben("leere Warteschlange")
+    end
+    aufgeschobenTakt = nil
+    return
+  end
+  aufgeschobenTakt = t
   local liste = aufgeschoben
   aufgeschoben = {}
-  for _, c in ipairs(liste) do
+  for _, eintrag in ipairs(liste) do
+    local c = eintrag.cmd
     if platzFest ~= nil and tonumber(c.player) ~= platzFest.sp then
-      table.insert(aufgeschoben, c)
+      table.insert(aufgeschoben, eintrag)
     else
-      local gut, err = pcall(alsSpieler, c.player, einzelbefehl, c)
-      if not gut then log(WARNING, "logik (aufgeschoben): " .. tostring(err)) end
+      if type(c) == "table" and c.id ~= nil and erledigt[c.id] then
+        quittungFortschritt(eintrag.paket)
+      else
+        local gut, err = pcall(alsSpieler, c.player, einzelbefehl, c)
+        if not gut then log(WARNING, "logik (aufgeschoben): " .. tostring(err)) end
+        if type(c) == "table" and c.id ~= nil then merkeErledigt(c.id) end
+        quittungFortschritt(eintrag.paket)
+      end
     end
   end
+  if #aufgeschoben == 0 then aufgeschobenTakt = nil end
 end
 
 
@@ -5434,6 +5552,12 @@ end
 
 
 local function menuTick()
+  if platzFest ~= nil or #aufgeschoben > 0 or #aufgeschobeneQuittungen > 0 then
+    local ansicht = core.readInteger(0x01FE7D1C)
+    if ansicht ~= 14 then
+      pcall(verwerfeAufgeschoben, "Menue " .. tostring(ansicht))
+    end
+  end
   pcall(fensterWachtTick)
   pcall(ketteTick)
 end

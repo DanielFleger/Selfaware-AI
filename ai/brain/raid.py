@@ -438,9 +438,11 @@ class Fear:
         is to be hit more on his own way there than on the road: who comes from another side may walk along the edge of the fire.
         Until 30.12.2026 the tiles around the place had to be free of fire instead: against one castle they waited 29 tiles
         farther off than they had to, in the open and not behind his wall (belege/2026-12-30_sklaven-deckung)."""
+        if not road or not road[0]:
+            return 0
         tiles = road[0]
         lost = self.plain.lost(tiles, SLAVE_PACE)
-        if not lost[-1]:
+        if not lost or not lost[-1]:
             return 0
         spare = SPARED * lost[-1]
         before = itertools.takewhile(lambda number: lost[number] <= spare, range(len(tiles)))

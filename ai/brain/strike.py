@@ -983,6 +983,20 @@ class Strikes:
         # 29.12.2026 her men waited at her keep in a whole match because this looked at the plan's own field
         times = [ticks for ticks in (plan.more.waits, aims.wait(s, plan.men - have)) if ticks > 0]
         ahead = ahead and bool(times) and min(times) < math.inf
+        if ahead:
+            out_for_enemy = sum(
+                len(squad.units) for squad in self.squads if squad.enemy == plan.more.enemy
+            )
+            # Never send a lone 1-man assassin ahead when no main body is already out against that enemy
+            if have < 2 and out_for_enemy < 4:
+                ahead = False
+            # Wait for recruits already walking out of the Mercenary Post (`coming`) so waves depart together
+            elif (s.get("coming") or {}).get(ASSASSIN, 0) > 0:
+                ahead = False
+            # If we can STILL recruit another assassin immediately (gold + campfire peasant ready right now),
+            # finish assembling the current batch at home instead of trickling 1-by-1 into death!
+            elif s.get("means") and aims.wait(s, 1) == 0.0:
+                ahead = False
         return plan.more if there or ahead else None
 
     def _break_camps(self, s, plan, aim):
@@ -1697,12 +1711,28 @@ class Strikes:
             root = tuple(positions[other])
             press = thought.press = self._storm(s, squad, scene, root, around, unit, lord, men)
         kept = press.men[: press.hers] if press and squad.called else None
-        pays = press and self._pays(s, enemy, press.reckoned, press.men, press.meets, kept)
-        pays = pays and (squad.called or self._again(s, enemy, unit, press.men))
+        again_ok = bool(press) and (squad.called or self._again(s, enemy, unit, press.men))
+        pays = bool(press) and self._pays(s, enemy, press.reckoned, press.men, press.meets, kept)
+        pays = pays and again_ok
         if squad.called and pays:
             thought.does = "storm"
             self._go_at_him(s, squad, scene, press, men)
             return
+        comes = self._coming(s, squad)
+        near_reinf = any(t <= 400 and n >= 2 for t, n in comes)
+        # Break high-gold 1.25x infinite-waiting paralysis: if an assembled force (>= 10 men) has
+        # waited at the castle (>= WAIT ticks) with >= 75% Lord-kill odds, beats starting anew,
+        # and no reinforcements are arriving imminently, allow the storm to commit.
+        if (
+            not pays
+            and again_ok
+            and press.reckoned[1] >= 0.75
+            and len(men) >= 10
+            and tick - squad.since >= WAIT
+            and not near_reinf
+            and self._over(s, enemy, press.reckoned, press.men, press.meets) < self._anew(s, enemy)
+        ):
+            pays = True
         now = press.brings if pays else 0.0
         then = self._later(s, squad, wave_, press, men) if press else 0.0
         by_wave = wave_.gain / wave_.ticks if wave_.count else 0.0
@@ -1710,11 +1740,25 @@ class Strikes:
             self._hunt(s, squad, scene, tree, his, press, free) if his else (0.0, None)
         )
         thought.now, thought.later, thought.wave, thought.hunt = now, then, by_wave, at_them
-        thought.comes = self._coming(s, squad)
+        thought.comes = comes
+        # Decisive storm commit: when an assembled assassin force (>= 10 men) has already waited
+        # at the enemy castle (>= WAIT ticks) with strong Lord-kill probability (>= 70%) and a
+        # profitable storm now, do not let marginal/distant future recruits stall the storm forever.
+        eff_then = then
+        if (
+            press
+            and now > 0
+            and press.reckoned[1] >= 0.70
+            and len(men) >= 10
+            and tick - squad.since >= WAIT
+            and not near_reinf
+            and then <= now * 1.25
+        ):
+            eff_then = 0.0
         # his houses fall with him: what they bring by themselves lets him wait only as far as he may live on
         lives = 1 - press.reckoned[1] if press else 1.0
         if squad.wave:  # they go on with that, or all of them go at his lord
-            if now > max(then, lives * self._at_work(s, squad, houses)):
+            if now > max(eff_then, lives * self._at_work(s, squad, houses)):
                 thought.does = "storm"
                 self._go_at_him(s, squad, scene, press, men)
             return
@@ -1734,7 +1778,7 @@ class Strikes:
             # they come back only for more than this
             self.found[enemy] = tick, max(1, round(strength(leave, s.get("health", {})))), best
             self._turn(s, squad, leave, away)
-        elif now > 0 and now >= max(then, lives * by_wave, at_them):
+        elif now > 0 and now >= max(eff_then, lives * by_wave, at_them):
             thought.does = "storm"
             self._go_at_him(s, squad, scene, press, men)
         elif hunted and at_them > max(then, by_wave):
@@ -1777,9 +1821,19 @@ class Strikes:
         coming = self.on_the_way_to(enemy, s["positions"], health, s["tick"], but=squad)
         coming += (s.get("comes") or {}).get(enemy, ())
         plan = self.planned[2] if self.planned else None
-        if plan and plan.more and plan.more.enemy == enemy:
-            walk = apart(s["home"], s["keeps"][enemy]) * WALK
-            coming.append((plan.more.waits + walk, plan.men))
+        if (
+            plan
+            and plan.more
+            and plan.more.enemy == enemy
+            and plan.men > 0
+            and s["tick"] - self.planned[0] <= PLANS
+        ):
+            waits = plan.more.waits
+            if s.get("means"):
+                waits = max(waits, aims.wait(s, plan.men))
+            if waits < math.inf:
+                walk = apart(s["home"], s["keeps"][enemy]) * WALK
+                coming.append((waits + walk, plan.men))
         return coming
 
     def _later(self, s, squad, wave_, press, men, but=()):

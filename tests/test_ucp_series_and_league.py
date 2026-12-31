@@ -3883,3 +3883,309 @@ def test_astra_and_opus_p0_4_adversarial_mutations_all_fail_closed():
         [clean_0, clean_1], expected_schedule=generic_pair
     )
     assert len(complete_ok) == 1 and crash_ok == 0 and corrupted_ok == 0
+
+
+def test_wave4_astra_p0_4_observation_digest_direct_outcome_verification_and_tick_cap_bounds():
+    """Wave 4 Astra P0-4 regression suite:
+    1. Identical Tick-1 + terminal observations with `elimination_ticks=None` on leg A vs `{}`
+       on leg B (or relabeled `attempt_uid`) share `observation_digest` and are REJECTED as
+       a replay (`corrupted >= 1`, `schedule_integrity_ok=False`, `promoted=False`).
+    2. Independently constructed `MatchOutcome` with `verified=0` / `False` / `""` / `"true"` /
+       `None` / `1` OR `unverified=True` / `1` / `"yes"` fails closed (`is_live_provenance=False`,
+       `is_scoreable=False`, rejected by `filter_complete_parent_blocks_detailed` &
+       `evaluate_competitive_promotion`).
+    3. Strict `bool` enforcement for `tick_cap_reached` and `timed_out` (strings like `"false"`
+       and ints `1`/`0` rejected as `status="invalid"`).
+    4. At `tick_cap_reached=True` (`game_over == 0`), extra active unscheduled slots (`alive=1`
+       or `winning_team=1`), premature ticks (`<= TICK1_MAX_TICK`), and ticks below
+       `expected_tick_cap` / `spec.max_ticks` are all rejected as `status="invalid"`, while
+       valid synthetic (`tick=100`, no cap) and exact cap ticks (`tick=96000`) pass."""
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from tools.league.ratings import filter_complete_parent_blocks_detailed
+    from tools.league.worker_runner import (
+        derive_logik_saat,
+        match_outcome_from_live_artifacts,
+    )
+
+    generic_pair = generate_1v1_paired_swaps(
+        [("Cand", "Inc")],
+        maps=("Green Haven.map",),
+        gold_tiers=(3000,),
+        balances=("vanilla",),
+        split="holdout",
+    )
+    leg0, leg1 = generic_pair[0], generic_pair[1]
+
+    def _eye_24_goods(gold: int = 3000) -> list[int]:
+        g = [0] * 24
+        g[1], g[3], g[9], g[14] = 80, 40, 20, gold
+        return g
+
+    def _t1_snap(spec, *, extra: dict[str, object] | None = None):
+        snap: dict[str, object] = {
+            "tick": 1,
+            "map": spec.map_name,
+            "seed": derive_logik_saat(spec.seed)["partie"],
+            "ausgleich": 3,
+            "freeze_learning": True,
+            "cost": {"n": 4, "last": 1, "max": 2, "sum": 4},
+            "view": 14,
+            "seats_kept": 0,
+            "players": [
+                {
+                    "slot": s.slot,
+                    "team": s.team,
+                    "corner": s.corner,
+                    "goods": _eye_24_goods(spec.start_gold),
+                }
+                for s in spec.seats
+            ],
+        }
+        if extra:
+            snap.update(extra)
+        return snap
+
+    def _term_eye(
+        spec,
+        *,
+        tick: int = 9500,
+        game_over: object = 1,
+        alive_by_slot: dict[int, object] | None = None,
+        extra_players: list[dict[str, object]] | None = None,
+        extra: dict[str, object] | None = None,
+    ) -> dict[str, object]:
+        players = []
+        for s in spec.seats:
+            a_val = (
+                alive_by_slot[s.slot]
+                if (alive_by_slot and s.slot in alive_by_slot)
+                else (1 if s.slot == 1 else 0)
+            )
+            players.append(
+                {"slot": s.slot, "team": s.team, "alive": a_val, "lord_hp": 150000 if a_val else 0}
+            )
+        if extra_players:
+            players.extend(extra_players)
+        payload: dict[str, object] = {
+            "tick": tick,
+            "map": spec.map_name,
+            "seed": derive_logik_saat(spec.seed)["partie"],
+            "game_over": game_over,
+            "cost": {"n": 950, "last": 1, "max": 3, "sum": 950},
+            "view": 14,
+            "seats_kept": 0,
+            "players": players,
+        }
+        if extra:
+            payload.update(extra)
+        return payload
+
+    # --- 1. Replay bypass via elimination_ticks=None vs {} and attempt_uid relabeling ---
+    t1_leg0 = verify_tick1_resources(
+        _t1_snap(leg0, extra={"attempt_uid": "att-A"}),
+        expected_gold=3000,
+        active_slots=[1, 2],
+        expected_seed=leg0.seed,
+    )
+    t1_leg1 = verify_tick1_resources(
+        _t1_snap(leg1, extra={"attempt_uid": "att-B"}),
+        expected_gold=3000,
+        active_slots=[1, 2],
+        expected_seed=leg1.seed,
+    )
+    shared_term = _term_eye(leg0, alive_by_slot={1: 1, 2: 0})
+
+    rep_none = match_outcome_from_live_artifacts(
+        leg0,
+        t1_leg0,
+        {**shared_term, "match_id": leg0.match_id, "attempt_uid": "att-A"},
+        elimination_ticks=None,
+    )
+    rep_empty = match_outcome_from_live_artifacts(
+        leg1,
+        t1_leg1,
+        {**shared_term, "match_id": leg1.match_id, "attempt_uid": "att-B"},
+        elimination_ticks={},
+    )
+    assert rep_none.status == "completed" and rep_empty.status == "completed"
+    # Even though artifact_digest differs (None vs {} and att-A vs att-B), observation_digest MATCHES!
+    assert rep_none.metadata["artifact_digest"] != rep_empty.metadata["artifact_digest"]
+    assert rep_none.metadata["observation_digest"] == rep_empty.metadata["observation_digest"]
+    comp_rep, crash_rep, corr_rep = filter_complete_parent_blocks_detailed(
+        [rep_none, rep_empty], expected_schedule=generic_pair
+    )
+    assert comp_rep == {} and crash_rep == 0 and corr_rep == 1
+
+    # End-to-end promotion gate rejects duplicate `observation_digest` even with distinct `artifact_digest`!
+    diverse_fps = _diverse_promotion_fingerprints()
+    panel, sched = _build_strict_24_cell_live_panel(blocks_per_cell=2)
+    first_1v1_pid = next(o.effective_parent_block_id for o in panel if o.mode == "1v1")
+    replayed_obs_panel = [
+        MatchOutcome(
+            **{
+                **o.__dict__,
+                "metadata": {
+                    **dict(o.metadata),
+                    "artifact_digest": f"unique-art-{idx:04d}",
+                    "observation_digest": "cafebabe" * 8,
+                },
+            }
+        )
+        if o.effective_parent_block_id == first_1v1_pid
+        else o
+        for idx, o in enumerate(panel)
+    ]
+    v_obs_rep = evaluate_competitive_promotion(
+        candidate_id="Cand",
+        incumbent_id="Inc",
+        holdout_outcomes=replayed_obs_panel,
+        champion_fingerprints=diverse_fps,
+        min_parent_blocks=40,
+        n_resamples=60,
+        expected_schedule=sched,
+    )
+    assert v_obs_rep["promoted"] is False
+    assert v_obs_rep["schedule_integrity_ok"] is False
+    assert v_obs_rep["corrupted_blocks"] >= 1
+
+    # --- 2. Independently constructed MatchOutcome with unverified/non-True verified fails closed ---
+    base_live = panel[0]
+    for bad_meta in (
+        {"verified": 0},
+        {"verified": False},
+        {"verified": ""},
+        {"verified": "true"},
+        {"verified": "false"},
+        {"verified": None},
+        {"verified": 1},
+        {"unverified": True},
+        {"unverified": 1},
+        {"unverified": "yes"},
+        {"unverified": "true"},
+    ):
+        tampered = replace(base_live, metadata={**dict(base_live.metadata), **bad_meta})
+        assert tampered.is_unverified is True, bad_meta
+        assert tampered.is_live_provenance is False, bad_meta
+        assert tampered.is_scoreable is False, bad_meta
+        assert tampered.provenance == "unverified", bad_meta
+
+        # filter_complete_parent_blocks_detailed rejects as corrupted (never crash_excluded)
+        pid_items = [
+            tampered if o.match_id == base_live.match_id else o
+            for o in panel
+            if o.effective_parent_block_id == base_live.effective_parent_block_id
+        ]
+        c_blk, cr_blk, co_blk = filter_complete_parent_blocks_detailed(pid_items)
+        assert c_blk == {} and cr_blk == 0 and co_blk == 1, bad_meta
+
+    # Full competitive promotion rejects a panel with ONE independently unverified MatchOutcome
+    tampered_panel = [
+        replace(o, metadata={**dict(o.metadata), "verified": 0}) if i == 0 else o
+        for i, o in enumerate(panel)
+    ]
+    v_unv = evaluate_competitive_promotion(
+        candidate_id="Cand",
+        incumbent_id="Inc",
+        holdout_outcomes=tampered_panel,
+        champion_fingerprints=diverse_fps,
+        min_parent_blocks=40,
+        n_resamples=60,
+        expected_schedule=sched,
+    )
+    assert v_unv["promoted"] is False
+    assert v_unv["provenance_ok"] is False
+
+    # Explicit strict verified=True and unverified=False remains live and scoreable
+    strict_ok = replace(
+        base_live, metadata={**dict(base_live.metadata), "verified": True, "unverified": False}
+    )
+    assert strict_ok.is_unverified is False
+    assert strict_ok.is_live_provenance is True
+    assert strict_ok.is_scoreable is True
+
+    # --- 3. Strict bool enforcement for tick_cap_reached and timed_out ---
+    running_eye = _term_eye(leg0, tick=9500, game_over=0, alive_by_slot={1: 1, 2: 1})
+    for bad_bool in ("false", "true", "0", 1, 0, None, []):
+        out_bad_cap = match_outcome_from_live_artifacts(
+            leg0,
+            t1_leg0,
+            running_eye,
+            tick_cap_reached=bad_bool,  # type: ignore[arg-type]
+        )
+        assert out_bad_cap.status == "invalid", bad_bool
+        assert "nonboolean_tick_cap_reached" in out_bad_cap.metadata["failure_reason"]
+
+        out_bad_to = match_outcome_from_live_artifacts(
+            leg0,
+            t1_leg0,
+            running_eye,
+            timed_out=bad_bool,  # type: ignore[arg-type]
+        )
+        assert out_bad_to.status == "invalid", bad_bool
+        assert "nonboolean_timed_out" in out_bad_to.metadata["failure_reason"]
+
+    # --- 4. tick_cap_reached=True checks: unscheduled active slots & tick bounds ---
+    for bad_extra in (
+        {"slot": 6, "team": 0, "alive": 1, "winning_team": 0},
+        {"slot": 6, "team": 0, "alive": 0, "winning_team": 1},
+        {"slot": 6, "team": 0, "alive": 2, "winning_team": 0},
+    ):
+        out_extra_cap = match_outcome_from_live_artifacts(
+            leg0,
+            t1_leg0,
+            _term_eye(
+                leg0, tick=9500, game_over=0, alive_by_slot={1: 1, 2: 1}, extra_players=[bad_extra]
+            ),
+            tick_cap_reached=True,
+        )
+        assert out_extra_cap.status == "invalid", bad_extra
+
+    # Premature tick (<= TICK1_MAX_TICK=20) cannot pass as tick_cap draw
+    out_early_cap = match_outcome_from_live_artifacts(
+        leg0,
+        t1_leg0,
+        _term_eye(leg0, tick=15, game_over=0, alive_by_slot={1: 1, 2: 1}),
+        tick_cap_reached=True,
+    )
+    assert out_early_cap.status == "invalid"
+    assert "tick_cap_too_early" in out_early_cap.metadata["failure_reason"]
+
+    # Small synthetic tick_cap (tick=100, no explicit cap) still succeeds
+    out_synth_cap = match_outcome_from_live_artifacts(
+        leg0,
+        t1_leg0,
+        _term_eye(leg0, tick=100, game_over=0, alive_by_slot={1: 1, 2: 1}),
+        tick_cap_reached=True,
+    )
+    assert out_synth_cap.status == "tick_cap" and out_synth_cap.ranks == (1, 1)
+
+    # Explicit expected_tick_cap or spec.max_ticks enforces duration_ticks >= cap
+    out_short_cap = match_outcome_from_live_artifacts(
+        leg0,
+        t1_leg0,
+        _term_eye(leg0, tick=9500, game_over=0, alive_by_slot={1: 1, 2: 1}),
+        tick_cap_reached=True,
+        expected_tick_cap=96_000,
+    )
+    assert out_short_cap.status == "invalid"
+    assert "tick_cap_not_reached" in out_short_cap.metadata["failure_reason"]
+
+    spec_with_max = SimpleNamespace(**{**leg0.__dict__, "max_ticks": 96_000})
+    out_spec_short = match_outcome_from_live_artifacts(
+        spec_with_max,
+        t1_leg0,
+        _term_eye(leg0, tick=9500, game_over=0, alive_by_slot={1: 1, 2: 1}),
+        tick_cap_reached=True,
+    )
+    assert out_spec_short.status == "invalid"
+    assert "tick_cap_not_reached" in out_spec_short.metadata["failure_reason"]
+
+    out_spec_full = match_outcome_from_live_artifacts(
+        spec_with_max,
+        t1_leg0,
+        _term_eye(leg0, tick=96_000, game_over=0, alive_by_slot={1: 1, 2: 1}),
+        tick_cap_reached=True,
+    )
+    assert out_spec_full.status == "tick_cap" and out_spec_full.ranks == (1, 1)

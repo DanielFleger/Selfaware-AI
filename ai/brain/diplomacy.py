@@ -531,6 +531,9 @@ class FfaOpponentState:
     ticks_since_combat: int = 0
     approaching_us: bool = False
     alive: bool = True
+    field_threat: float = 0.0  # visible field fighters genuinely pressuring our territory
+    pressure_dist: float | None = None  # nearest enemy field force distance to our keep
+    has_spatial_telemetry: bool = False  # True when caller populated field_threat/pressure_dist
 
 
 @dataclasses.dataclass(frozen=True)
@@ -629,23 +632,37 @@ def evaluate_ffa_sandwich(
     opponents: list[FfaOpponentState],
     active_combat_window: int = 1600,
     neighbor_radius: float = 220.0,
+    min_field_pressure: float = 5.0,
+    pressure_radius: float = 110.0,
 ) -> SandwichAssessment:
     """Activate castle-first defensive lock when pinched by two or more active neighbors.
 
-    A neighbor counts as actively threatening us if alive, within `neighbor_radius`, and either
-    `approaching_us=True` OR visibly fielding an army (`visible_army >= 8`) with recent activity
-    (`ticks_since_combat <= active_combat_window`).
+    Requires genuine approaching/hostile threats moving toward our keep or real multi-front
+    field pressure near our castle/territory — never triggers merely because two neighbors
+    each have 1-2 idle units standing in the field or garrisoned at their own keeps.
     """
     pressuring: list[FfaOpponentState] = []
     for opp in opponents:
         if not opp.alive:
             continue
         d = _dist(my_keep, opp.keep)
-        is_active = opp.approaching_us or (
-            d <= neighbor_radius
-            and opp.visible_army >= 8.0
-            and opp.ticks_since_combat <= active_combat_window
-        )
+        if opp.approaching_us:
+            # Ignore a lone stray approaching raider (< 3 units) unless backed by real force
+            is_active = opp.visible_army >= 3.0 or opp.field_threat >= 3.0
+        elif opp.has_spatial_telemetry or opp.pressure_dist is not None or opp.field_threat > 0.0:
+            # Spatial field telemetry present: require genuine pressuring field army near our side!
+            near_us = opp.pressure_dist is not None and opp.pressure_dist <= pressure_radius
+            is_active = (
+                opp.field_threat >= min_field_pressure
+                and near_us
+                and opp.ticks_since_combat <= active_combat_window
+            )
+        else:
+            is_active = (
+                d <= neighbor_radius
+                and opp.visible_army >= 8.0
+                and opp.ticks_since_combat <= active_combat_window
+            )
         if is_active:
             pressuring.append(opp)
 

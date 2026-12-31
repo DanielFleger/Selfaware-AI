@@ -512,6 +512,7 @@ class Tick1AssertionResult:
     observed_ai_types: Mapping[int, int] = field(default_factory=dict)
     observed_corners: Mapping[int, int] = field(default_factory=dict)
     snapshot_digest: str | None = None
+    observation_snapshot_digest: str | None = None
 
 
 def _is_strict_int(val: Any) -> bool:
@@ -556,6 +557,15 @@ def _strip_match_wrapper_keys(payload: Mapping[str, Any]) -> dict[str, Any]:
     return {str(k): v for k, v in payload.items() if str(k) not in ("match_id", "match_uid")}
 
 
+def _strip_routing_wrapper_keys(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """Copy a snapshot mapping excluding outer `match_id` / `match_uid` / `attempt_uid` routing labels."""
+    return {
+        str(k): v
+        for k, v in payload.items()
+        if str(k) not in ("match_id", "match_uid", "attempt_uid")
+    }
+
+
 def _compute_sha256_digest(obj: Any) -> str:
     encoded = json.dumps(
         _canonicalize_for_digest(obj),
@@ -590,6 +600,40 @@ def _compute_live_artifact_digest(
             "tick1": t1_payload,
             "terminal_eye": _strip_match_wrapper_keys(terminal_eye),
             "elimination_ticks": elimination_ticks,
+        }
+    )
+
+
+def _compute_live_observation_digest(
+    tick1_result: Any,
+    terminal_eye: Mapping[str, Any],
+) -> str:
+    """Deterministic content digest over Tick-1 + terminal game observations ONLY.
+
+    Excludes `elimination_ticks` and outer routing labels (`match_id`, `match_uid`,
+    `attempt_uid`) so replaying identical Tick-1 + terminal observations with different
+    `elimination_ticks` (e.g. `None` vs `{}`) or relabeled routing IDs produces an
+    identical `observation_digest`.
+    """
+    t1_obs_digest = getattr(tick1_result, "observation_snapshot_digest", None)
+    if t1_obs_digest is None and getattr(tick1_result, "attempt_uid", None) is None:
+        t1_obs_digest = getattr(tick1_result, "snapshot_digest", None)
+    t1_payload: dict[str, Any] = {
+        "tick": getattr(tick1_result, "tick", None),
+        "observed_gold": getattr(tick1_result, "observed_gold", None),
+        "map_name": getattr(tick1_result, "map_name", None),
+        "seed": getattr(tick1_result, "seed", None),
+        "ausgleich": getattr(tick1_result, "ausgleich", None),
+        "freeze_learning": getattr(tick1_result, "freeze_learning", None),
+        "observed_teams": getattr(tick1_result, "observed_teams", None) or None,
+        "observed_ai_types": getattr(tick1_result, "observed_ai_types", None) or None,
+        "observed_corners": getattr(tick1_result, "observed_corners", None) or None,
+        "observation_snapshot_digest": t1_obs_digest,
+    }
+    return _compute_sha256_digest(
+        {
+            "tick1": t1_payload,
+            "terminal_eye": _strip_routing_wrapper_keys(terminal_eye),
         }
     )
 
@@ -1161,6 +1205,9 @@ def verify_tick1_resources(
                     )
 
     snapshot_digest = _compute_sha256_digest(_strip_match_wrapper_keys(tick1_snapshot))
+    observation_snapshot_digest = _compute_sha256_digest(
+        _strip_routing_wrapper_keys(tick1_snapshot)
+    )
 
     return Tick1AssertionResult(
         ok=not errors,
@@ -1182,6 +1229,7 @@ def verify_tick1_resources(
         observed_ai_types=observed_ai_types,
         observed_corners=observed_corners,
         snapshot_digest=snapshot_digest,
+        observation_snapshot_digest=observation_snapshot_digest,
     )
 
 
@@ -1397,6 +1445,7 @@ def match_outcome_from_live_artifacts(
     require_game_over: bool = True,
     timed_out: bool = False,
     tick_cap_reached: bool = False,
+    expected_tick_cap: int | None = None,
 ) -> Any:
     """Convert real live match artifacts (`MatchSpec` + Tick-1 audit + terminal `eye.json`)
     into a fail-closed `MatchOutcome`.
@@ -1505,6 +1554,7 @@ def match_outcome_from_live_artifacts(
     roster_sig = tuple(str(s.agent_id) for s in seats)
     corner_sig = tuple((int(s.slot), int(getattr(s, "corner", s.slot))) for s in seats)
     artifact_digest = _compute_live_artifact_digest(tick1_result, terminal_eye, elimination_ticks)
+    observation_digest = _compute_live_observation_digest(tick1_result, terminal_eye)
 
     spec_seed_raw = getattr(spec, "seed", None)
     base_meta: dict[str, Any] = {
@@ -1518,6 +1568,7 @@ def match_outcome_from_live_artifacts(
         "corner_signature": corner_sig,
         "terminal_tick": duration_ticks if tick_valid else None,
         "artifact_digest": artifact_digest,
+        "observation_digest": observation_digest,
     }
     t1_aus = getattr(tick1_result, "ausgleich", None)
     if t1_aus is not None:
@@ -1698,14 +1749,19 @@ def match_outcome_from_live_artifacts(
                     )
 
     # 2. Validate terminal snapshot chronology, real eye.lua game_over (True or int 1), map, seed, and seats
+    if not isinstance(tick_cap_reached, bool):
+        return _invalid_outcome("invalid", f"nonboolean_tick_cap_reached:{tick_cap_reached!r}")
+    if not isinstance(timed_out, bool):
+        return _invalid_outcome("invalid", f"nonboolean_timed_out:{timed_out!r}")
+
     if not tick_valid or duration_ticks <= int(t1_tick):
         return _invalid_outcome("invalid", f"invalid_terminal_tick:{raw_tick!r}")
 
     norm_go = normalize_eye_game_over(terminal_eye.get("game_over"))
     if norm_go is None:
         return _invalid_outcome("invalid", f"malformed_game_over:{terminal_eye.get('game_over')!r}")
-    is_tick_cap = bool(tick_cap_reached)
-    is_wall_timeout = bool(timed_out) and not is_tick_cap
+    is_tick_cap = tick_cap_reached
+    is_wall_timeout = timed_out and not is_tick_cap
     if require_game_over and norm_go is not True and not (is_tick_cap or is_wall_timeout):
         return _invalid_outcome("crash", f"nonterminal_game_over:{terminal_eye.get('game_over')!r}")
 
@@ -1830,45 +1886,9 @@ def match_outcome_from_live_artifacts(
             extra_meta={"timed_out": True, "tick_cap_reached": False},
         )
 
-    if norm_go is False and is_tick_cap:
-        # OpenSHC checkSkirmishGameDefeat.cpp:53,124 zeroes `playerIsAlive[slot]` while
-        # `game_over == 0` and only populates winning-team flags once `game_over == 1`.
-        # At a deterministic tick cap, check `lord_killed_by == 0` when emitted by live
-        # eye.lua, falling back to `alive_by_slot` for fixtures without `lord_killed_by`.
-        def _seat_active_at_cap(slot: int) -> bool:
-            row = players_by_slot[slot]
-            raw_lk = row.get("lord_killed_by")
-            if _is_strict_int(raw_lk):
-                return int(raw_lk) == 0
-            return alive_by_slot[slot] == 1
-
-        active_team_count = sum(
-            1 for grp in team_groups if any(_seat_active_at_cap(int(s.slot)) for s in grp)
-        )
-        if active_team_count == 0:
-            return _invalid_outcome("invalid", "no_alive_team_at_tick_cap")
-        timeout_meta = dict(base_meta)
-        timeout_meta["timed_out"] = bool(timed_out)
-        timeout_meta["tick_cap_reached"] = True
-        return MatchOutcome(
-            match_id=str(spec.match_id),
-            block_id=str(spec.block_id),
-            mode=mode,
-            balance=str(spec.balance),
-            start_gold=int(spec.start_gold),
-            map_name=str(spec.map_name),
-            split=str(spec.split),
-            teams=teams,
-            ranks=tuple(1 for _ in teams),
-            duration_ticks=duration_ticks,
-            status="tick_cap",
-            metadata=timeout_meta,
-            parent_block_id=parent_bid,
-        )
-
     # OpenSHC checkSkirmishGameDefeat.cpp:114-125:
-    # At game_over == 1, the engine sets playerIsAlive[p] = (short)won[p] = 1 for EVERY active
-    # member of the single winning team, 0 for EVERY losing seat, and 0 for any unscheduled slot.
+    # Reject ANY extra active/winning unscheduled slots (or malformed alive/winning_team flags)
+    # on BOTH `tick_cap` (`game_over == 0`) AND normal completion (`game_over == 1`).
     scheduled_slots = {int(s.slot) for s in seats}
     for extra_slot, extra_row in players_by_slot.items():
         if extra_slot in scheduled_slots:
@@ -1901,6 +1921,59 @@ def match_outcome_from_live_artifacts(
                 "invalid",
                 f"unexpected_active_winning_slot_{extra_slot}:alive={extra_alive},winning_team={extra_wt}",
             )
+
+    if norm_go is False and is_tick_cap:
+        if duration_ticks <= TICK1_MAX_TICK:
+            return _invalid_outcome(
+                "invalid",
+                f"tick_cap_too_early:{duration_ticks}<={TICK1_MAX_TICK}",
+            )
+        cap_threshold = (
+            expected_tick_cap if expected_tick_cap is not None else getattr(spec, "max_ticks", None)
+        )
+        if cap_threshold is not None:
+            if not _is_strict_int(cap_threshold) or int(cap_threshold) <= int(t1_tick):
+                return _invalid_outcome("invalid", f"invalid_expected_tick_cap:{cap_threshold!r}")
+            if duration_ticks < int(cap_threshold):
+                return _invalid_outcome(
+                    "invalid",
+                    f"tick_cap_not_reached:{duration_ticks}<{int(cap_threshold)}",
+                )
+
+        # OpenSHC checkSkirmishGameDefeat.cpp:53,124 zeroes `playerIsAlive[slot]` while
+        # `game_over == 0` and only populates winning-team flags once `game_over == 1`.
+        # At a deterministic tick cap, check `lord_killed_by == 0` when emitted by live
+        # eye.lua, falling back to `alive_by_slot` for fixtures without `lord_killed_by`.
+        def _seat_active_at_cap(slot: int) -> bool:
+            row = players_by_slot[slot]
+            raw_lk = row.get("lord_killed_by")
+            if _is_strict_int(raw_lk):
+                return int(raw_lk) == 0
+            return alive_by_slot[slot] == 1
+
+        active_team_count = sum(
+            1 for grp in team_groups if any(_seat_active_at_cap(int(s.slot)) for s in grp)
+        )
+        if active_team_count == 0:
+            return _invalid_outcome("invalid", "no_alive_team_at_tick_cap")
+        timeout_meta = dict(base_meta)
+        timeout_meta["timed_out"] = timed_out
+        timeout_meta["tick_cap_reached"] = True
+        return MatchOutcome(
+            match_id=str(spec.match_id),
+            block_id=str(spec.block_id),
+            mode=mode,
+            balance=str(spec.balance),
+            start_gold=int(spec.start_gold),
+            map_name=str(spec.map_name),
+            split=str(spec.split),
+            teams=teams,
+            ranks=tuple(1 for _ in teams),
+            duration_ticks=duration_ticks,
+            status="tick_cap",
+            metadata=timeout_meta,
+            parent_block_id=parent_bid,
+        )
 
     winning_groups = [
         grp for grp in team_groups if any(alive_by_slot[int(s.slot)] == 1 for s in grp)

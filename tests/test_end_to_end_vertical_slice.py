@@ -502,6 +502,7 @@ def test_live_match_artifacts_to_competitive_promotion_and_bridge_capability_gat
     ):
         from tools.league.worker_runner import derive_logik_saat
 
+        end_tick = 9000 + (sum((i + 1) * ord(ch) for i, ch in enumerate(str(spec.match_id))) % 4000)
         players = []
         cand_teams = {s.team for s in spec.seats if s.agent_id == "cand_v2"}
         for idx, s in enumerate(spec.seats):
@@ -515,13 +516,13 @@ def test_live_match_artifacts_to_competitive_promotion_and_bridge_capability_gat
                     "team": s.team,
                     "alive": 1 if is_win else 0,
                     "lord_hp": 150000 if is_win else 0,
-                    "eliminated_tick": 9000 if is_win else 4000 + idx * 100,
+                    "eliminated_tick": end_tick if is_win else 4000 + idx * 100,
                     "score": 10000 if is_win else 1000,
                 }
             )
         seed_val = derive_logik_saat(spec.seed)["partie"] if use_saat_seed else spec.seed
         out = {
-            "tick": 9000,
+            "tick": end_tick,
             "map": spec.map_name,
             "seed": seed_val,
             "game_over": game_over,

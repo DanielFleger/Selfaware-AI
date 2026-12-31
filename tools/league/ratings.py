@@ -133,12 +133,28 @@ class MatchOutcome:
         return False
 
     @property
+    def is_unverified(self) -> bool:
+        """True if `metadata['unverified']` is truthy, `'verified'` is present with any
+        non-True value (e.g. `0`, `False`, `""`, `"true"`, `None`, `1`), or provenance is
+        explicitly `'unverified'`."""
+        if _is_truthy(self.metadata.get("unverified")):
+            return True
+        if "verified" in self.metadata and self.metadata["verified"] is not True:
+            return True
+        raw = self.metadata.get("provenance")
+        if isinstance(raw, str) and raw.strip().lower() == "unverified":
+            return True
+        return False
+
+    @property
     def provenance(self) -> str:
-        """Fail-closed provenance classification (`live`, `simulated`, `synthetic`, or `unknown`)."""
+        """Fail-closed provenance classification (`live`, `simulated`, `synthetic`, `unverified`, or `unknown`)."""
         if _is_truthy(self.metadata.get("simulated")):
             return "simulated"
         if _is_truthy(self.metadata.get("synthetic")):
             return "synthetic"
+        if self.is_unverified:
+            return "unverified"
         raw = self.metadata.get("provenance")
         if isinstance(raw, str) and raw.strip():
             return raw.strip().lower()
@@ -146,20 +162,23 @@ class MatchOutcome:
 
     @property
     def is_live_provenance(self) -> bool:
-        """True ONLY when explicitly tagged `provenance='live'` with neither `simulated` nor `synthetic` truthy."""
+        """True ONLY when explicitly tagged `provenance='live'`, verified (not unverified),
+        with neither `simulated` nor `synthetic` truthy."""
         raw = self.metadata.get("provenance")
         explicit_live = isinstance(raw, str) and raw.strip().lower() == "live"
         return (
             explicit_live
+            and not self.is_unverified
             and not _is_truthy(self.metadata.get("simulated"))
             and not _is_truthy(self.metadata.get("synthetic"))
         )
 
     @property
     def is_scoreable(self) -> bool:
-        """Whether this outcome represents a valid match suitable for skill rating."""
+        """Whether this outcome represents a valid, verified match suitable for skill rating."""
         return (
-            self.status in VALID_COMPLETION_STATUSES
+            not self.is_unverified
+            and self.status in VALID_COMPLETION_STATUSES
             and len(self.teams) == len(self.ranks)
             and len(self.teams) >= 2
         )
@@ -1361,23 +1380,28 @@ def filter_complete_parent_blocks_detailed(
         o = group[0]
         by_parent[o.effective_parent_block_id].append(o)
 
-    # Reject identical replayed Tick-1 + terminal artifacts (`artifact_digest` or `attempt_uid`)
-    # reused across distinct `match_id`s in the same panel (e.g. replayed reversed 1v1 legs).
+    # Reject identical replayed Tick-1 + terminal artifacts (`artifact_digest`,
+    # `observation_digest`, or `attempt_uid`) reused across distinct `match_id`s
+    # in the same panel (e.g. replayed reversed 1v1 legs or `elimination_ticks=None` vs `{}`).
     by_artifact_digest: dict[str, list[MatchOutcome]] = defaultdict(list)
+    by_observation_digest: dict[str, list[MatchOutcome]] = defaultdict(list)
     by_attempt_uid: dict[str, list[MatchOutcome]] = defaultdict(list)
     for items in by_parent.values():
         for o in items:
             raw_dig = o.metadata.get("artifact_digest")
             if isinstance(raw_dig, str) and raw_dig.strip():
                 by_artifact_digest[raw_dig.strip()].append(o)
+            raw_obs = o.metadata.get("observation_digest")
+            if isinstance(raw_obs, str) and raw_obs.strip():
+                by_observation_digest[raw_obs.strip()].append(o)
             raw_att = o.metadata.get("attempt_uid")
             if isinstance(raw_att, str) and raw_att.strip():
                 by_attempt_uid[raw_att.strip()].append(o)
-    for dup_group in by_artifact_digest.values():
-        if len({o.match_id for o in dup_group}) > 1:
-            for dup_o in dup_group:
-                tainted_pids.add(dup_o.effective_parent_block_id)
-    for dup_group in by_attempt_uid.values():
+    for dup_group in (
+        *by_artifact_digest.values(),
+        *by_observation_digest.values(),
+        *by_attempt_uid.values(),
+    ):
         if len({o.match_id for o in dup_group}) > 1:
             for dup_o in dup_group:
                 tainted_pids.add(dup_o.effective_parent_block_id)
@@ -1464,9 +1488,10 @@ def filter_complete_parent_blocks_detailed(
                 corrupted += 1
                 continue
 
-        # Integrity failures (`status == "invalid"`) are NEVER tolerated as runtime crashes:
-        # they unconditionally increment `corrupted` and fail `schedule_integrity_ok`.
-        if any(o.status == "invalid" for o in items):
+        # Integrity failures (`status == "invalid"` or unverified metadata) are NEVER tolerated
+        # as runtime crashes: they unconditionally increment `corrupted` and fail
+        # `schedule_integrity_ok`.
+        if any(o.status == "invalid" or o.is_unverified for o in items):
             corrupted += 1
             continue
 

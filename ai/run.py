@@ -512,6 +512,7 @@ RECRUITS = {  # her lines name them in German; the numbers are the game's unit t
     siege.facts.MACEMAN: "Streitkolbenkämpfer",
     siege.facts.SWORDSMAN: "europäische Schwertkämpfer",
     siege.facts.KNIGHT: "Ritter",
+    siege.facts.ENGINEER: "Ingenieure",
 }
 FOES = {  # what one enemy fighter is called in her lines
     22: "Bogenschütze",
@@ -617,7 +618,8 @@ _MIND_ROLE_TO_MERC_UNIT = {
     "siege_breach": siege.facts.ARAB_SWORDSMAN,
 }
 
-_MIND_FALLBACK_ARMY_CAP = 32
+_MIND_FALLBACK_ARMY_CAP = 64
+ENGINEERS_GUILD = "BT_ENGINEERSGUILD"
 
 
 def _load_mind_pack(profile, engine_config, slot, *, ai_id=None):
@@ -1089,12 +1091,16 @@ class Player:
         24.12.2026). Whatever she had asked: NotStamped."""
 
         def sent(commands):
+            if getattr(self, "stopped", False):
+                raise hands.NotStamped("halted: post-halt command refused")
             began = self.clock()
             if self.at_work and self.between is not None:
                 waited = self.waited
                 self.between()  # raises NotStamped when that stops one of her places: then this is not sent either
                 now, self.waited = self.clock(), waited
                 self.glanced, began = self.glanced + now - began, now
+            if getattr(self, "stopped", False):
+                raise hands.NotStamped("halted: post-halt command refused")
             try:
                 lines = send(commands)
             finally:
@@ -1225,6 +1231,11 @@ class Player:
         self.mason = mason.Mason(reckon=self.ring_plans)
         self.ring_tick, self.ring_work, self.raid_size = None, None, 0
         self._bastion_tick, self._bastion_asked, self._bastion_bad = None, None, set()
+        self._siege_costs_cache = {}
+        self._guild_asked, self._guild_bad = None, set()
+        self._tower_engines_asked = {}
+        self._siege_tents_asked, self._siege_bad = [], set()
+        self._engineer_recruit_tick = None
         self.water = None  # the moat around her granary (ditch.Ditch)
         # enemy -> the kinds of the largest army he has had in the field in this match (army.watch_chest)
         self.field_most = {}
@@ -1862,7 +1873,7 @@ class Player:
         if not (self.fits(view) and self.located(view)):
             return None
         sat = self.sat
-        if not (self.seated(view) and sat and self.supplied(view)):
+        if not (self.seated(view) and sat and self.supplied(view)) or self.stopped:
             return None  # the view that shows the place as hers ends with that: she takes stock and plays from the next
         self.took, self.waited, self.glanced, began = {}, (0, 0.0), 0.0, self.clock()
         try:
@@ -2458,8 +2469,12 @@ class Player:
         asked once per match, when the place is hers. Nothing of it is a guess (Daniel 25.12.2026): the costs and the
         prices are the game's own tables, the trees and the deposits the game's own map."""
         tick = view["tick"]
+        if self.stopped:
+            return False
         if self._probe_rules and not self._rules_probed:
             self.probe_balance(view)
+            if self.stopped:
+                return False
         cache = self.match_cache
         # Fetch deposits first (rohstoffkarte also writes abzug/baeume.txt in the exact same command,
         # avoiding a separate opening tree_list() dump and sharing across all seats on MatchCache).
@@ -2745,6 +2760,8 @@ class Player:
         """Her fighters once more, while she or another place of hers is at work on a castle. `view` is what the eye shows by
         now. Only in the match she plays and only when GLANCE ticks have passed since they were led last: a load, the end of
         the match, her keep lost - all that is for her next look (take)."""
+        if self.stopped:
+            return
         self._ensure_mind_for_view(view)
         view = self.enforce_fairness_view(view)
         if not self.due(view):
@@ -2868,6 +2885,12 @@ class Player:
         picture["moat"] = self.moat()
         picture["means"] = self.means(view, picture)
         picture["fills"], picture["spades"] = self.fills, self.council.spades(picture)
+        if self.slot is not None and "team" in picture:
+            teams_full = dict(picture.get("teams") or {})
+            teams_full[self.slot] = picture["team"]
+            picture["teams"] = teams_full
+        picture["ready_combat_units"] = self._combat_unit_count(picture.get("units"))
+        picture["critical_job_vacancies"] = self._critical_job_vacancies(view)
         self.survey(view, picture, seen)
         self._evaluate_mind(view, picture, visible)
         return picture
@@ -2987,18 +3010,48 @@ class Player:
             return int(army.PRICE[kind])
         if kind == siege.facts.HORSE_ARCHER:
             return 80
+        if kind == siege.facts.ENGINEER:
+            return 30
         return None
 
     def _live_unit_prices(self):
         """Map mercenary and European barracks unit types to live balance-agnostic gold prices."""
         prices = {}
-        for kind in (*army.PRICE.keys(), siege.facts.HORSE_ARCHER, *siege.facts.EURO_UNITS):
+        for kind in (
+            *army.PRICE.keys(),
+            siege.facts.HORSE_ARCHER,
+            siege.facts.ENGINEER,
+            *siege.facts.EURO_UNITS,
+        ):
             val = self._unit_gold_price(kind)
             if val is not None:
                 prices[kind] = val
         return prices
 
-    def _build_mind_context(self, picture):
+    def _critical_job_vacancies(self, view):
+        """Count open vacancies in essential wood/food/stone/fire-watch workplaces from live `view`."""
+        if view is None or self.slot is None:
+            return 0
+        try:
+            have, workers = growth.staff(view, self.slot, self.types)
+            waiting_map = works.waiting(have, workers, rules=self._eco_rules())
+        except (KeyError, TypeError, ValueError):
+            return 0
+        crit_codes = (
+            growth.HUT,
+            growth.APPLE_FARM,
+            works.DAIRY_FARM,
+            works.WHEAT_FARM,
+            works.MILL,
+            works.BAKERY,
+            works.HUNTER,
+            works.QUARRY,
+            works.OX_TETHER,
+            economy.WELL,
+        )
+        return sum(int(waiting_map.get(c, 0)) for c in crit_codes)
+
+    def _build_mind_context(self, picture, view=None):
         """Build a live own-seat / public-signal `DecisionContext` without foreign private fields."""
         from ai.mind.decision import DecisionContext
 
@@ -3020,17 +3073,25 @@ class Player:
             if (self.settled and (has_attached_tower or self.ring_whole))
             else "PROTECT_VITALS"
         )
-        return DecisionContext.from_engine_config(
-            self.engine_config,
-            current_castle_phase=phase,
-            granary_exposed=bool(self.stores and not self.ring_whole),
-            open_front_targets=max(1, len(picture.get("enemies") or ())),
-            lord_max_hp=full_lord,
-            ally_tribute_requested=bool(picture.get("tribute_requests")),
-            ally_under_attack=ally_under_attack,
-            promised_recruits=sum(self.coming.values()) + sum(self.euro_pending.values()),
-            home_crisis_override=home_threat,
+        crit_vac = (
+            int(picture["critical_job_vacancies"])
+            if picture.get("critical_job_vacancies") is not None
+            else self._critical_job_vacancies(view)
         )
+        ctx_kwargs = {
+            "current_castle_phase": phase,
+            "granary_exposed": bool(self.stores and not self.ring_whole),
+            "open_front_targets": max(1, len(picture.get("enemies") or ())),
+            "lord_max_hp": full_lord,
+            "ally_tribute_requested": bool(picture.get("tribute_requests")),
+            "ally_under_attack": ally_under_attack,
+            "critical_job_vacancies": max(0, crit_vac),
+            "promised_recruits": sum(self.coming.values()) + sum(self.euro_pending.values()),
+            "home_crisis_override": home_threat,
+        }
+        if "unit_gold_costs" in getattr(DecisionContext, "__dataclass_fields__", ()):
+            ctx_kwargs["unit_gold_costs"] = self._live_unit_prices()
+        return DecisionContext.from_engine_config(self.engine_config, **ctx_kwargs)
 
     def _evaluate_mind(self, view, picture, visible_units):
         """Run declarative `MindEngine.evaluate()` on an immutable fairness-gated L0 `SeatView`.
@@ -3078,7 +3139,7 @@ class Player:
         )
         if self.mind_state is None or self.mind_state.seat != self.slot:
             self.mind_state = engine.new_state(self.slot, load_epoch=epoch)
-        ctx = self._build_mind_context(picture)
+        ctx = self._build_mind_context(picture, view=view)
         bundle = engine.evaluate(seat_view, self.mind_state, context=ctx)
         self.mind_decision = bundle
         self._mind_last_tick = tick
@@ -3302,6 +3363,8 @@ class Player:
 
     def work(self, view, picture, seen):
         """What this view brings for her castle: her books, her stockpile, whom she recruits, what she builds, her market."""
+        if self.stopped:
+            return None
         # her trees and the places the game has named are asked for once a view (preserving stock_up's
         # verified places into the next view's build when standing buildings did not change)
         tick = view["tick"]
@@ -3336,18 +3399,33 @@ class Player:
             return None  # her old stockpile is torn down and not gone yet: the wood the eye still shows is gone with it
         with self.part("recruits"):
             self.muster(view, picture)
+        if self.stopped:
+            return None
         with self.part("workshops"):
             self.lay_out(view, picture)
+        if self.stopped:
+            return None
         with self.part("building"):
             built = self.build_and_move(view, picture)
-            self.clear_ground(view, picture, seen)
-            self.tools(view, picture)
+            if not self.stopped:
+                self.clear_ground(view, picture, seen)
+            if not self.stopped:
+                self.tools(view, picture)
+        if self.stopped:
+            return built
         with self.part("defences"):
             self.fortify(view, picture, built)
             self.settled = self.settled or not self.opening
-            self.granary_moat(view, picture)
-            self.rampart(view, picture, seen)
-            self.bastion(view, picture)
+            if not self.stopped:
+                self.granary_moat(view, picture)
+            if not self.stopped:
+                self.rampart(view, picture, seen)
+            if not self.stopped:
+                self.bastion(view, picture)
+            if not self.stopped:
+                self.manage_siege_production(tick, view, picture, self.mind_decision, seen=seen)
+        if self.stopped:
+            return built
         with self.part("market"):
             self.provide(view, picture)
             self.supply(view, picture)
@@ -4325,6 +4403,8 @@ class Player:
         one burnt, a new one built) gets its own ring. The third checker's P9, P12 and P18 (25.12.2026): with a drag
         open and her granary moved, every view ended in an error; with the wall whole and her last stone sold, the
         pits never came; and a ring once finished was never looked at again."""
+        if self.stopped:
+            return
         tick = view["tick"]
         size = self.table[growth.GRANARY]["b"]
         month = tick // economy.MONTH_TICKS
@@ -4681,6 +4761,8 @@ class Player:
         Once placed, `_extract_fortifications()` + `Player.lead()` automatically garrison the
         Gatehouse with stand-ground guards and the attached Square Tower with elevated Crossbowmen/Archers!
         """
+        if self.stopped:
+            return
         tick = view["tick"]
         if not self._wants_bastion(picture) or self.hands is None or self.roads.map is None:
             return
@@ -4892,6 +4974,596 @@ class Player:
                 )
         else:
             self._bastion_bad.add(step.corner)
+
+    def _siege_building_cost(self, building_type):
+        """Balance-agnostic resource dict `{wood, stone, iron, pitch, gold}` for a siege building/engine."""
+        code = corpus.schema.BUILDING_CODE_BY_ID.get(building_type)
+        if code and code in self.price:
+            return dict(self.price[code])
+        cached = self._siege_costs_cache.get(building_type)
+        if cached is not None:
+            return dict(cached)
+        cache = self.match_cache
+        if cache is not None and building_type in cache.costs:
+            self._siege_costs_cache[building_type] = dict(cache.costs[building_type])
+            return dict(cache.costs[building_type])
+        if self.hands is not None and hasattr(self.hands, "costs"):
+            try:
+                fetched = self.hands.costs([building_type])
+            except (hands.NoAnswer, AttributeError, TypeError):
+                fetched = {}
+            if isinstance(fetched, dict) and building_type in fetched and fetched[building_type]:
+                cost_d = dict(fetched[building_type])
+                self._siege_costs_cache[building_type] = cost_d
+                if cache is not None:
+                    cache.costs[building_type] = dict(cost_d)
+                return dict(cost_d)
+        if building_type in self.rules.building_costs:
+            raw = self.rules.building_cost(building_type)
+            cost_d = {
+                "wood": int(raw[0]),
+                "stone": int(raw[1]),
+                "iron": int(raw[2]),
+                "pitch": int(raw[3]),
+                "gold": int(raw[4]),
+            }
+            self._siege_costs_cache[building_type] = cost_d
+            return dict(cost_d)
+        fallback_gold = {
+            siege.facts.ENGINEERS_GUILD_TYPE: 100,
+            corpus.schema.BT_CATAPULT: 150,
+            siege.facts.BALLISTA_BUILDING_TYPE: 50,
+            siege.facts.MANGONEL_BUILDING_TYPE: 50,
+        }.get(building_type, 100)
+        fallback_wood = 10 if building_type == siege.facts.ENGINEERS_GUILD_TYPE else 0
+        return {"wood": fallback_wood, "stone": 0, "iron": 0, "pitch": 0, "gold": fallback_gold}
+
+    def _siege_affinity(self):
+        """Pack `siege_breach` affinity weight (0.0 when no Mind pack is bound)."""
+        if self.mind_pack is None:
+            return 0.0
+        mil_spec = getattr(self.mind_pack, "military", None)
+        ra = getattr(mil_spec, "role_affinity", None)
+        if ra is None or not hasattr(ra, "as_mapping"):
+            return 0.0
+        return float(ra.as_mapping().get("siege_breach", 0.0))
+
+    def _wants_siege_production(self, picture, mind_bundle):
+        """True when this seat should build Engineers' Guild, Engineers, Tower Ballistae, and Field Catapults."""
+        if (
+            self.stopped
+            or self.hands is None
+            or picture.get("home") is None
+            or not picture.get("enemies")
+        ):
+            return False
+        buildings = picture.get("buildings") or {}
+        if not buildings.get(army.POST_TYPE):
+            return False
+        if mind_bundle is not None:
+            mil = getattr(mind_bundle, "military_intent", None)
+            if mil is not None and mil.action in ("defend_home", "emergency_home_defense"):
+                return False
+            primary_role = str(
+                (mil.params if mil is not None else {}).get("primary_role", "") or ""
+            )
+        else:
+            primary_role = ""
+        if self._siege_affinity() >= 0.45 or primary_role == "siege_breach":
+            return True
+        if buildings.get(siege.facts.ENGINEERS_GUILD_TYPE, 0) >= 1:
+            return True
+        fort_towers = picture.get("fortress_towers") or ()
+        mountable = (siege.facts.TOWER_SQUARE_TYPE, siege.facts.TOWER_ROUND_TYPE)
+        if (
+            any(
+                t.get("attached") is True
+                and t.get("type") in mountable
+                and int(t.get("engine_type", 0)) == 0
+                for t in fort_towers
+            )
+            and int(picture.get("gold", 0)) >= 300
+        ):
+            return True
+        enemy_forts = picture.get("enemy_fortifications") or {}
+        if (
+            any(float(v) >= 6.0 for v in enemy_forts.values())
+            and int(picture.get("gold", 0)) >= 500
+            and int(picture.get("wood", 0)) >= 20
+        ):
+            return True
+        return False
+
+    def _tower_has_mounted_engine(self, tower, seen, picture=None):
+        """True when `tower` already reports a mounted engine or has an own Ballista/Mangonel on its footprint."""
+        if int(tower.get("engine_type", 0)) != 0:
+            return True
+        fp = fortress.building_footprint(tuple(tower["tile"]), int(tower["type"]))
+        if seen and isinstance(seen.get("units"), dict):
+            u_tbl = seen["units"]
+            cols = u_tbl.get("columns") or ()
+            if all(k in cols for k in ("owner", "type", "x", "y")):
+                i_o, i_t, i_x, i_y = (
+                    cols.index("owner"),
+                    cols.index("type"),
+                    cols.index("x"),
+                    cols.index("y"),
+                )
+                for row in u_tbl.get("rows") or ():
+                    if (
+                        row[i_o] == self.slot
+                        and row[i_t] in (siege.facts.BALLISTA, siege.facts.MANGONEL)
+                        and (row[i_x], row[i_y]) in fp
+                    ):
+                        return True
+        if picture:
+            positions = picture.get("positions") or {}
+            kinds = picture.get("kinds") or {}
+            for nr, pos in positions.items():
+                if (
+                    kinds.get(nr) in (siege.facts.BALLISTA, siege.facts.MANGONEL)
+                    and tuple(pos) in fp
+                ):
+                    return True
+        return False
+
+    def _observed_tower_height(self, tower):
+        """Observed height for `hands.siege_tent()` matching `logik.lua:beobachteteTurmHoehe`, or None to auto-read."""
+        for key in ("observed_height", "height", "terrain_height"):
+            if tower.get(key) is not None:
+                return int(tower[key])
+        road_map = getattr(self.roads, "map", None)
+        if road_map is not None and hasattr(road_map, "height"):
+            tile = tuple(tower["tile"])
+            if fortress.on_map(tile):
+                h_val = int(road_map.height[roads.ways.cell(tile)])
+                if h_val > 0:
+                    return h_val
+        return None
+
+    def _find_siege_site(
+        self, spec, anchor, size, blocked_tiles, enemy_keeps, *, hostile=None, bad=()
+    ):
+        """Find a verified open site for Engineers' Guild (5x5) or Field Catapult Tent (3x3)."""
+        bad_set = set(bad) | set(self.bad)
+        hostile_pts = list((hostile or {}).values())
+
+        def _fits(corner):
+            if not fortress.on_map(corner) or corner in bad_set:
+                return False
+            if hostile_pts and any(army.distance(corner, hp) <= 15 for hp in hostile_pts):
+                return False
+            for dx in range(size):
+                for dy in range(size):
+                    if (corner[0] + dx, corner[1] + dy) in blocked_tiles:
+                        return False
+            return True
+
+        if self.hands is not None and hasattr(self.hands, "place"):
+            try:
+                place = self.hands.place(
+                    spec,
+                    anchor,
+                    bad_set,
+                    min(self.reach, 35),
+                    fits=_fits,
+                    known=self.known_places,
+                )
+            except hands.NoAnswer:
+                place = None
+            if place is not None:
+                return tuple(place)
+
+        road_map = getattr(self.roads, "map", None)
+        if road_map is not None and hasattr(road_map, "logic"):
+            for cand in hands.rings(anchor, 12):
+                if _fits(cand) and self._bastion_can_place(
+                    road_map, cand, size, blocked_tiles, enemy_keeps
+                ):
+                    return cand
+        return None
+
+    def manage_siege_production(self, tick, view, picture, mind_bundle=None, *, seen=None):
+        """Fail-closed live siege production pipeline (OpenSHC verified IDs & commands):
+
+        Step A: Place Engineers' Guild (`BT_ENGINEERSGUILD = 24`, mapper `88`, 5x5) via command 28.
+        Step B: Recruit Engineers (`UT_E_ENGINEER = 30`) via command 31 (`hands.recruit`).
+        Step C: Mount Tower Ballista (`UT_S_BALLISTA = 61`, crew 2) on active unoccupied attached
+                Square/Round Tower (`BT_TOWER4=77`/`BT_TOWER5=78`) via command 42 (`hands.siege_tent`).
+        Step D: Place Field Catapult Siege Tent (`M_MAPPER_CATAPULT = 190`, `BT_CATAPULT = 80`,
+                size 3x3, crew 2) in open ground near rally/front via command 28 (`hands.build`).
+        """
+        actions = []
+        if not self._wants_siege_production(picture, mind_bundle):
+            return actions
+        buildings = picture.get("buildings") or {}
+        units = picture.get("units") or {}
+        home = tuple(picture["home"])
+        keeps = picture.get("keeps") or {}
+        enemy_keeps = [tuple(keeps[e]) for e in picture.get("enemies", ()) if e in keeps]
+        threat_origin = (
+            min(enemy_keeps, key=lambda t: army.distance(home, t)) if enemy_keeps else home
+        )
+
+        # Shared blocked tiles around keep & existing footprints
+        blocked_tiles = set()
+        for dx in range(-1, 8):
+            for dy in range(-1, 8):
+                blocked_tiles.add((home[0] + dx, home[1] + dy))
+        for bx, by, bside in self.built or ():
+            for dx in range(bside):
+                for dy in range(bside):
+                    blocked_tiles.add((bx + dx, by + dy))
+
+        # --- Step A: Engineers' Guild (`BT_ENGINEERSGUILD = 24`, mapper 88, 5x5) ---
+        has_guild = int(buildings.get(siege.facts.ENGINEERS_GUILD_TYPE, 0)) >= 1
+        if has_guild:
+            self._guild_asked = None
+        elif self._guild_asked is not None:
+            asked_place, asked_tick = self._guild_asked
+            if self.order_ticks is not None and tick - asked_tick > self.order_ticks:
+                self._guild_bad.add(asked_place)
+                self._guild_asked = None
+        if not has_guild:
+            if self._guild_asked is not None:
+                return actions
+            try:
+                guild_cost = self._siege_building_cost(siege.facts.ENGINEERS_GUILD_TYPE)
+            except hands.NotStamped:
+                self.halt(tick, "Die Kostenabfrage für die Ingenieursgilde")
+                return actions
+            have_wood = int(picture.get("wood", 0))
+            have_stone = int(picture.get("stone", 0))
+            have_gold = int(picture.get("gold", 0))
+            if (
+                have_wood < guild_cost["wood"]
+                or have_stone < guild_cost["stone"]
+                or (have_gold - army.GOLD_RESERVE) < guild_cost["gold"]
+            ):
+                return actions
+            guild_spec = self.table.get(ENGINEERS_GUILD) or {
+                "mapper": 88,
+                "b": 5,
+                "laufzeit": siege.facts.ENGINEERS_GUILD_TYPE,
+            }
+            around = self.quarter_at or home
+            place = self._find_siege_site(
+                guild_spec,
+                around,
+                int(guild_spec.get("b", 5)),
+                blocked_tiles,
+                enemy_keeps,
+                hostile=picture.get("hostile"),
+                bad=self._guild_bad,
+            )
+            if place is None:
+                return actions
+            decision = {
+                "wanted": ENGINEERS_GUILD,
+                "purpose": "siege",
+                "around": list(around),
+                "place": list(place),
+                "because": {"wood": have_wood, "gold": have_gold},
+            }
+            try:
+                taken = self.hands.build(guild_spec, place)
+            except hands.NotStamped:
+                self.halt(tick, "Der Bauauftrag für die Ingenieursgilde")
+                self.note("decision", tick, answer="not_stamped", **decision)
+                return actions
+            except hands.NoAnswer:
+                self.note("decision", tick, answer="no_answer", **decision)
+                return actions
+            self.note("decision", tick, answer="queued" if taken else "refused", **decision)
+            if taken:
+                self._guild_asked = (place, self.given(tick))
+                self._deduct_materials(
+                    picture,
+                    wood=guild_cost["wood"],
+                    stone=guild_cost["stone"],
+                    gold=guild_cost["gold"],
+                )
+                self.wood_built += guild_cost["wood"]
+                self.pays(tick, guild_cost["gold"], deducted=True)
+                self.say(
+                    "Takt %d: baut eine Ingenieursgilde bei (%d,%d) (%d Holz, %d Gold). "
+                    "Zweck: Ingenieure und Belagerungsgeräte."
+                    % (tick, place[0], place[1], guild_cost["wood"], guild_cost["gold"])
+                )
+                actions.append("engineers_guild")
+            else:
+                self._guild_bad.add(place)
+            return actions
+
+        # --- Step B: Recruit Engineers (`UT_E_ENGINEER = 30`) ---
+        own_engineers = int(units.get(siege.facts.ENGINEER, 0))
+        coming_engineers = int(self.coming.get(siege.facts.ENGINEER, 0))
+        total_engineers = own_engineers + coming_engineers
+        siege_aff = self._siege_affinity()
+        primary_role = (
+            str(mind_bundle.military_intent.params.get("primary_role", "") or "")
+            if (mind_bundle is not None and getattr(mind_bundle, "military_intent", None))
+            else ""
+        )
+        mountable_types = (siege.facts.TOWER_SQUARE_TYPE, siege.facts.TOWER_ROUND_TYPE)
+        fort_towers = [
+            t
+            for t in (picture.get("fortress_towers") or ())
+            if t.get("attached") is True
+            and int(t.get("type", 0)) in mountable_types
+            and (t.get("state") is None or int(t["state"]) == 2)
+            and not self._tower_has_mounted_engine(t, seen, picture)
+        ]
+        # Expire stale pending tower-engine orders past order_ticks
+        if self.order_ticks is not None:
+            for tid, asked_t in list(self._tower_engines_asked.items()):
+                if tick < asked_t or tick - asked_t > max(self.order_ticks, 400):
+                    del self._tower_engines_asked[tid]
+        free_towers = [
+            t for t in fort_towers if int(t.get("id", 0)) not in self._tower_engines_asked
+        ]
+        target_field_engines = 3 if siege_aff >= 1.0 else 2
+        target_engineers = min(6, max(4, 2 * len(free_towers) + 2 * min(2, target_field_engines)))
+
+        free_peasants = max(0, int(picture.get("idle_peasants", 0)) - getattr(self, "mustered", 0))
+        if (
+            view is not None
+            and isinstance(view.get("players"), list)
+            and any(p.get("slot") == self.slot for p in view["players"])
+        ):
+            try:
+                s_cnt = economy.counted(picture, view, self.slot, self.types)
+                free_peasants = max(
+                    0,
+                    army.at_hand(picture, s_cnt["peasants"], s_cnt["open_jobs"])
+                    - getattr(self, "mustered", 0),
+                )
+            except (KeyError, TypeError, ValueError):
+                pass
+        eng_cost = self._unit_gold_price(siege.facts.ENGINEER)
+        eng_cooldown_ok = (
+            self._engineer_recruit_tick is None
+            or tick < self._engineer_recruit_tick
+            or tick - self._engineer_recruit_tick >= 40
+        )
+        if (
+            total_engineers < target_engineers
+            and free_peasants >= 1
+            and eng_cost is not None
+            and eng_cooldown_ok
+        ):
+            avail_gold = max(0, int(picture.get("gold", 0)) - army.GOLD_RESERVE)
+            affordable = free_peasants if eng_cost <= 0 else avail_gold // eng_cost
+            want_eng = min(target_engineers - total_engineers, free_peasants, affordable, 2)
+            if want_eng >= 1:
+                order = {
+                    "verb": "recruit",
+                    "purpose": "siege",
+                    "unit_type": siege.facts.ENGINEER,
+                    "number": want_eng,
+                    "because": {
+                        "gold": int(picture.get("gold", 0)),
+                        "idle_peasants": int(free_peasants),
+                        "have": own_engineers,
+                    },
+                }
+                try:
+                    taken = self.hands.recruit(siege.facts.ENGINEER, want_eng)
+                except hands.NotStamped:
+                    self.halt(tick, "Der Befehl zum Anwerben von Ingenieuren")
+                    self.note("order", tick, answer="not_stamped", **order)
+                    return actions
+                except hands.NoAnswer:
+                    taken = 0
+                else:
+                    self.note(
+                        "order",
+                        tick,
+                        answer="queued" if taken else "refused",
+                        **{**order, "number": taken if taken else want_eng},
+                    )
+                if taken > 0:
+                    spent = taken * eng_cost
+                    self._deduct_materials(picture, gold=spent)
+                    self.pays(tick, spent, deducted=True)
+                    self.coming[siege.facts.ENGINEER] = (
+                        self.coming.get(siege.facts.ENGINEER, 0) + taken
+                    )
+                    self.mustered = getattr(self, "mustered", 0) + taken
+                    self._engineer_recruit_tick = tick
+                    self.say(
+                        "Takt %d: wirbt %d Ingenieure in der Ingenieursgilde an (%d Gold)."
+                        % (tick, taken, spent)
+                    )
+                    actions.append("recruit_engineers")
+
+        if self.stopped:
+            return actions
+
+        # --- Step C: Tower Ballista (`UT_S_BALLISTA = 61`, Command 42 via `hands.siege_tent`) ---
+        ballista_crew = siege.ENGINEER_CREW[siege.facts.BALLISTA]
+        if free_towers and own_engineers >= ballista_crew and hasattr(self.hands, "siege_tent"):
+            try:
+                ballista_cost = self._siege_building_cost(siege.facts.BALLISTA_BUILDING_TYPE)
+            except hands.NotStamped:
+                self.halt(tick, "Die Kostenabfrage für die Turmballiste")
+                return actions
+            have_gold = int(picture.get("gold", 0))
+            have_wood = int(picture.get("wood", 0))
+            have_stone = int(picture.get("stone", 0))
+            if (
+                (have_gold - army.GOLD_RESERVE) >= ballista_cost["gold"]
+                and have_wood >= ballista_cost["wood"]
+                and have_stone >= ballista_cost["stone"]
+            ):
+                planned = siege.plan_tower_ballistas(
+                    free_towers,
+                    gold=max(0, have_gold - army.GOLD_RESERVE),
+                    threat_origin=threat_origin,
+                    ballista_cost=ballista_cost["gold"],
+                    max_new=1,
+                )
+                if planned:
+                    order = planned[0]
+                    src_tower = next(
+                        (t for t in free_towers if int(t["id"]) == order.tower_id),
+                        free_towers[0],
+                    )
+                    obs_h = self._observed_tower_height(src_tower)
+                    decision = {
+                        "wanted": "BT_BALLISTA",
+                        "purpose": "siege",
+                        "around": list(order.tile),
+                        "place": list(order.tile),
+                        "because": {"gold": have_gold},
+                    }
+                    try:
+                        taken = self.hands.siege_tent(
+                            siege.facts.BALLISTA,
+                            order.tile,
+                            height=obs_h,
+                            tower=order.tower_id,
+                        )
+                    except hands.NotStamped:
+                        self.halt(tick, "Der Befehl für eine Turmballiste")
+                        self.note("decision", tick, answer="not_stamped", **decision)
+                        return actions
+                    except hands.NoAnswer:
+                        self.note("decision", tick, answer="no_answer", **decision)
+                        taken = False
+                    else:
+                        self.note(
+                            "decision",
+                            tick,
+                            answer="queued" if taken else "refused",
+                            **decision,
+                        )
+                    if taken:
+                        self._tower_engines_asked[order.tower_id] = self.given(tick)
+                        self._deduct_materials(
+                            picture,
+                            wood=ballista_cost["wood"],
+                            stone=ballista_cost["stone"],
+                            gold=ballista_cost["gold"],
+                        )
+                        self.pays(tick, ballista_cost["gold"], deducted=True)
+                        own_engineers = max(0, own_engineers - ballista_crew)
+                        self.say(
+                            "Takt %d: montiert eine Turmballiste auf Turm %d bei (%d,%d) (%d Gold)."
+                            % (
+                                tick,
+                                order.tower_id,
+                                order.tile[0],
+                                order.tile[1],
+                                ballista_cost["gold"],
+                            )
+                        )
+                        actions.append("tower_ballista")
+
+        if self.stopped:
+            return actions
+
+        # --- Step D: Field Catapult Siege Tent (`M_MAPPER_CATAPULT = 190`, `BT_CATAPULT = 80`, 3x3) ---
+        cat_crew = corpus.schema.SIEGE_ENGINEER_CREW[corpus.schema.BT_CATAPULT]
+        want_field = (
+            siege_aff >= 0.45
+            or primary_role == "siege_breach"
+            or any(float(v) >= 6.0 for v in (picture.get("enemy_fortifications") or {}).values())
+        )
+        # Prune finished/expired in-flight field siege tent placements (~320-600 ticks to finish)
+        tent_ttl = max(600, self.order_ticks or 600)
+        self._siege_tents_asked = [
+            (pt, t_asked)
+            for pt, t_asked in self._siege_tents_asked
+            if tick >= t_asked and tick - t_asked <= tent_ttl
+        ]
+        existing_field = (
+            int(units.get(siege.facts.CATAPULT, 0))
+            + int(units.get(siege.facts.TREBUCHET, 0))
+            + int(units.get(siege.facts.BATTERING_RAM, 0))
+        )
+        standing_tents = (
+            int(buildings.get(corpus.schema.BT_CATAPULT, 0))
+            + int(buildings.get(corpus.schema.BT_TREBUCHET, 0))
+            + int(buildings.get(corpus.schema.BT_BATTERINGRAM, 0))
+        )
+        inflight_field = max(standing_tents, len(self._siege_tents_asked))
+        if (
+            want_field
+            and own_engineers >= cat_crew
+            and (existing_field + inflight_field) < target_field_engines
+        ):
+            try:
+                cat_cost = self._siege_building_cost(corpus.schema.BT_CATAPULT)
+            except hands.NotStamped:
+                self.halt(tick, "Die Kostenabfrage für das Katapult")
+                return actions
+            have_gold = int(picture.get("gold", 0))
+            have_stone = int(picture.get("stone", 0))
+            have_wood = int(picture.get("wood", 0))
+            if (
+                (have_gold - army.GOLD_RESERVE) >= cat_cost["gold"]
+                and have_stone >= cat_cost["stone"]
+                and have_wood >= cat_cost["wood"]
+            ):
+                dx = threat_origin[0] - home[0]
+                dy = threat_origin[1] - home[1]
+                dist = math.hypot(dx, dy) or 1.0
+                step_d = min(18.0, max(10.0, dist * 0.25))
+                rally_tile = (
+                    max(4, min(hands.MAP_TILES - 5, round(home[0] + dx / dist * step_d))),
+                    max(4, min(hands.MAP_TILES - 5, round(home[1] + dy / dist * step_d))),
+                )
+                for tx, ty in (pt for pt, _ in self._siege_tents_asked):
+                    for ox in range(3):
+                        for oy in range(3):
+                            blocked_tiles.add((tx + ox, ty + oy))
+                cat_spec = {"mapper": siege.facts.M_MAPPER_CATAPULT, "b": 3, "richtung": 0}
+                place = self._find_siege_site(
+                    cat_spec,
+                    rally_tile,
+                    3,
+                    blocked_tiles,
+                    enemy_keeps,
+                    hostile=picture.get("hostile"),
+                    bad=self._siege_bad,
+                )
+                if place is not None:
+                    decision = {
+                        "wanted": "BT_CATAPULT",
+                        "purpose": "siege",
+                        "around": list(rally_tile),
+                        "place": list(place),
+                        "because": {"gold": have_gold, "stone": have_stone},
+                    }
+                    try:
+                        taken = self.hands.build(cat_spec, place)
+                    except hands.NotStamped:
+                        self.halt(tick, "Der Bauauftrag für ein Katapult-Belagerungszelt")
+                        self.note("decision", tick, answer="not_stamped", **decision)
+                        return actions
+                    except hands.NoAnswer:
+                        self.note("decision", tick, answer="no_answer", **decision)
+                        return actions
+                    self.note("decision", tick, answer="queued" if taken else "refused", **decision)
+                    if taken:
+                        self._siege_tents_asked.append((place, self.given(tick)))
+                        self._deduct_materials(
+                            picture,
+                            wood=cat_cost["wood"],
+                            stone=cat_cost["stone"],
+                            gold=cat_cost["gold"],
+                        )
+                        self.pays(tick, cat_cost["gold"], deducted=True)
+                        self.say(
+                            "Takt %d: stellt ein Katapult-Belagerungszelt bei (%d,%d) auf "
+                            "(%d Gold, %d Stein)."
+                            % (tick, place[0], place[1], cat_cost["gold"], cat_cost["stone"])
+                        )
+                        actions.append("catapult_tent")
+                    else:
+                        self._siege_bad.add(place)
+        return actions
 
     @staticmethod
     def ring_prices(table):
@@ -5325,6 +5997,11 @@ class Player:
                 for fw in works.FOOD:
                     kept_wares[fw] = max(kept_wares.get(fw, 0), int(goods.get(fw, 0)))
         if not short and picture.get("enemies"):
+            # Keep boulder-reload stone reserve (10 stone per active Catapult/Trebuchet)
+            live_siege = picture.get("siege_engines") or ()
+            if live_siege:
+                reload_stone = len(live_siege) * siege.facts.SIEGE_RELOAD_STONE
+                kept_wares[works.STONE] = max(kept_wares.get(works.STONE, 0), ring + reload_stone)
             # Reserve stone for BT_BARRACKS once past 0k food bootstrap (gold>=150 or a workshop stands)
             # so she never dumps stone right before placing Barracks, without starving 0k Ascension starts.
             standing_shops = sum(
@@ -5563,22 +6240,43 @@ class Player:
         n_enemies = max(1, len(picture.get("enemies") or ()))
         standing_combat = self._combat_unit_count(have) + sum(self.coming.values()) + euro_mustered
         wanted_purpose = wanted[-1].get("purpose") if wanted is not None else None
-        if self.mind_pack is not None and mind_bundle is not None:
-            wanted = self._allocate_mind_force_plan(
-                tick=tick,
-                picture=picture,
-                reckoned=reckoned,
-                mind_bundle=mind_bundle,
-                live_fight=live_fight,
-                wanted=wanted,
-                quick=bool(quick),
-                free=free,
-                fire=fire,
-                gold=gold,
-                have=have,
-                standing_combat=standing_combat,
-                n_enemies=n_enemies,
-            )
+        if self.mind_pack is not None:
+            if mind_bundle is not None:
+                wanted = self._allocate_mind_force_plan(
+                    tick=tick,
+                    picture=picture,
+                    reckoned=reckoned,
+                    mind_bundle=mind_bundle,
+                    live_fight=live_fight,
+                    wanted=wanted,
+                    quick=bool(quick),
+                    free=free,
+                    fire=fire,
+                    gold=gold,
+                    have=have,
+                    standing_combat=standing_combat,
+                    n_enemies=n_enemies,
+                )
+            else:
+                # Fail-closed when a declarative Mind pack is bound but Mind has not evaluated yet:
+                # NEVER fall through to unbound legacy Assassin strikes for non-stealth packs!
+                mil_spec = getattr(self.mind_pack, "military", None)
+                ra = getattr(mil_spec, "role_affinity", None)
+                pack_base_top = (
+                    max(ra.as_mapping().items(), key=lambda kv: kv[1])[0]
+                    if (ra is not None and hasattr(ra, "as_mapping") and ra.as_mapping())
+                    else ""
+                )
+                if pack_base_top != "stealth_strike" and wanted is not None:
+                    if wanted_purpose not in ("keep_guard", "defence", "lord_guard", "moat"):
+                        self.last_mind_force_refusal = {
+                            "tick": tick,
+                            "role": pack_base_top or "unknown",
+                            "reason": "mind_bundle_missing",
+                            "gold": gold,
+                            "free": free,
+                        }
+                        wanted = None
         elif n_enemies >= 2 and picture["buildings"].get(army.POST_TYPE) and free >= 1:
             # Legacy packless 1vMany fallback when no declarative Mind pack is bound
             frontline_units = (
@@ -5612,7 +6310,7 @@ class Player:
                     and gold >= 1500
                 )
             )
-            army_cap = min(220, max(_MIND_FALLBACK_ARMY_CAP, 36 * n_enemies))
+            army_cap = min(240, max(_MIND_FALLBACK_ARMY_CAP, 60 * n_enemies))
             headroom = max(0, army_cap - standing_combat)
             chest_floor = max(
                 army.GOLD_RESERVE,
@@ -5757,6 +6455,35 @@ class Player:
             return army.ARAB_ARCHER
         return best_kind
 
+    def _standing_defense_value(self, have, live_prices, live_fight):
+        """Gold-equivalent combat value of live standing combat units (excluding civilians & lord)."""
+        health_tbl = (live_fight or army.FIGHT).get("health") or army.FIGHT["health"]
+        combat_kinds = frozenset(
+            (
+                *siege.facts.MELEE_UNITS,
+                *siege.facts.RANGED_UNITS,
+                *siege.facts.RAIDERS,
+                *siege.facts.ENGINE_BUILDING_REACH.keys(),
+            )
+        )
+        total = 0.0
+        for u_kind, cnt in (have or {}).items():
+            if cnt <= 0 or u_kind == army.LORD or u_kind not in combat_kinds:
+                continue
+            price = live_prices.get(u_kind)
+            if price is None:
+                price = army.PRICE.get(u_kind)
+            if price is None:
+                hp = float(health_tbl.get(u_kind, 10000))
+                price = max(10.0, 80.0 * (hp / 20000.0))
+            total += float(cnt) * float(price)
+        for u_kind, cnt in (self.coming or {}).items():
+            if cnt <= 0 or u_kind == army.LORD or u_kind not in combat_kinds:
+                continue
+            price = live_prices.get(u_kind) or army.PRICE.get(u_kind) or 60.0
+            total += float(cnt) * float(price)
+        return total
+
     def _allocate_mind_force_plan(
         self,
         *,
@@ -5778,8 +6505,9 @@ class Player:
 
         - Preserves immediate home-defense needs (`keep_guard`, `defence`, `lord_guard`, `moat`).
         - Uses ONE peasant pool (`strike_peasants` when strike/commit is requested, closing Gate A)
-          and ONE reserve floor (`reserve_gold`), failing closed (`None` + refusal note) instead of
-          silently falling back to legacy Assassins for non-stealth personalities (closing Gate B).
+          and ONE deficit-based reserve floor (`chest_floor` net of live standing defenders),
+          failing closed (`None` + refusal note) instead of silently falling back to legacy
+          Assassins for non-stealth personalities (closing Gate B).
         - Selects the role with the largest share deficit against `pack.military.role_affinity`
           boosted by `mind_bundle.military_intent.params["primary_role"]` so every personality
           diverges cleanly across 1v1, 2v2, and FFA.
@@ -5855,6 +6583,7 @@ class Player:
         want_offensive = (
             is_strike_replacement
             or mil_action == "launch_strike"
+            or mil_action.startswith(("focused_strike:", "multi_front_strike:"))
             or bool(mil.params.get("commit_attack", False))
         )
         peasant_pool = (
@@ -5865,37 +6594,74 @@ class Player:
         if peasant_pool < 1:
             return _refuse(primary_role or pack_base_top, "no_peasants")
 
-        # 4. Single unified army cap & defence chest reserve floor (closes Gate B fail-closed!)
-        # Separate "may launch" from "may recruit": `hold_and_prepare` still recruits while defence_chest_met!
-        can_mass = mil_action != "build_defence_chest" and bool(
-            mil.params.get("defence_chest_met", False)
+        # 4. Deficit-based military budget & unified army cap (credits live standing defenders!)
+        live_prices = reckoned.get("unit_prices") or self._live_unit_prices()
+        raw_threat_chest = max(150.0, float(army.watch_chest(reckoned, fight=live_fight)))
+        standing_defense_value = self._standing_defense_value(have, live_prices, live_fight)
+        net_deficit = max(0.0, raw_threat_chest - standing_defense_value)
+        cov = float(getattr(mil_spec, "defence_chest_coverage", 1.0)) if mil_spec else 1.0
+        if is_emergency:
+            chest_floor = army.GOLD_RESERVE
+        elif standing_combat >= 6:
+            chest_floor = max(army.GOLD_RESERVE, int(round(cov * net_deficit)))
+        else:
+            chest_floor = max(
+                army.GOLD_RESERVE,
+                int(round(min(raw_threat_chest, cov * max(150.0, net_deficit)))),
+            )
+        if n_enemies >= 2 and standing_combat < min(120, 30 * n_enemies):
+            chest_floor = min(chest_floor, 1000)
+
+        # Separate "may launch" from "may recruit": NEVER deadlock recruitment when not in an
+        # uncovered `build_defence_chest` posture, or when standing defenders already cover threats.
+        can_mass = (mil_action != "build_defence_chest") or (
+            standing_combat >= 6 and net_deficit <= 0.0
         )
         if not (is_emergency or can_mass or is_strike_replacement):
             return _refuse(primary_role or pack_base_top, f"posture:{mil_action}")
 
-        # Bounded fallback massing caps at 36 * n_enemies; active strike replacements scale up to 96 * n_enemies.
-        army_cap = min(220, max(_MIND_FALLBACK_ARMY_CAP, 36 * n_enemies))
+        # Scale army cap gracefully with active enemy count & strike replacements (1v1/2v2/1v3/FFA).
+        army_cap = min(240, max(_MIND_FALLBACK_ARMY_CAP, 60 * n_enemies))
         if is_strike_replacement:
-            army_cap = min(220, max(army_cap, 96 * n_enemies))
+            army_cap = min(240, max(army_cap, 96 * n_enemies))
         headroom = max(0, army_cap - standing_combat)
         if headroom < 1:
             return _refuse(primary_role or pack_base_top, "army_cap_reached")
 
-        cov = float(getattr(mil_spec, "defence_chest_coverage", 1.0)) if mil_spec else 1.0
-        chest_floor = (
-            army.GOLD_RESERVE
-            if is_emergency
-            else max(
-                army.GOLD_RESERVE,
-                int(round(cov * max(150.0, float(army.watch_chest(reckoned, fight=live_fight))))),
+        # 5. Choose target role by largest composition deficit (or defender role in emergency)
+        siege_engine_count = sum(
+            have.get(k, 0)
+            for k in (
+                siege.facts.CATAPULT,
+                siege.facts.TREBUCHET,
+                siege.facts.BATTERING_RAM,
+                siege.facts.SIEGE_TOWER,
+                siege.facts.BALLISTA,
+                siege.facts.MANGONEL,
+                siege.facts.FIRE_BALLISTA,
             )
         )
-        if n_enemies >= 2 and standing_combat < min(120, 30 * n_enemies):
-            chest_floor = min(chest_floor, 1000)
-
-        # 5. Choose target role by largest composition deficit (or defender role in emergency)
+        role_unit_counts = {
+            "stealth_strike": have.get(army.ASSASSIN, 0) + self.coming.get(army.ASSASSIN, 0),
+            "fire_raider": have.get(army.SLAVE, 0) + self.coming.get(army.SLAVE, 0),
+            "mobile_skirmish": have.get(siege.facts.HORSE_ARCHER, 0)
+            + self.coming.get(siege.facts.HORSE_ARCHER, 0),
+            "ranged_dps": have.get(army.ARAB_ARCHER, 0)
+            + have.get(siege.facts.CROSSBOWMAN, 0)
+            + have.get(siege.facts.ARCHER, 0)
+            + self.coming.get(army.ARAB_ARCHER, 0),
+            "heavy_melee": have.get(army.ARAB_SWORDSMAN, 0)
+            + have.get(siege.facts.SWORDSMAN, 0)
+            + have.get(siege.facts.KNIGHT, 0)
+            + have.get(siege.facts.MACEMAN, 0)
+            + have.get(siege.facts.PIKEMAN, 0)
+            + self.coming.get(army.ARAB_SWORDSMAN, 0),
+            # Track actual siege engines + engineers here rather than double-counting Arab Swordsmen!
+            "siege_breach": siege_engine_count * 3
+            + have.get(siege.facts.ENGINEER, 0)
+            + self.coming.get(siege.facts.ENGINEER, 0),
+        }
         if is_emergency:
-            live_prices = reckoned.get("unit_prices") or self._live_unit_prices()
             sw_price = live_prices.get(army.ARAB_SWORDSMAN)
             target_role = (
                 "heavy_melee"
@@ -5906,25 +6672,6 @@ class Player:
                 else "ranged_dps"
             )
         else:
-            role_unit_counts = {
-                "stealth_strike": have.get(army.ASSASSIN, 0) + self.coming.get(army.ASSASSIN, 0),
-                "fire_raider": have.get(army.SLAVE, 0) + self.coming.get(army.SLAVE, 0),
-                "mobile_skirmish": have.get(siege.facts.HORSE_ARCHER, 0)
-                + self.coming.get(siege.facts.HORSE_ARCHER, 0),
-                "ranged_dps": have.get(army.ARAB_ARCHER, 0)
-                + have.get(siege.facts.CROSSBOWMAN, 0)
-                + have.get(siege.facts.ARCHER, 0)
-                + self.coming.get(army.ARAB_ARCHER, 0),
-                "heavy_melee": have.get(army.ARAB_SWORDSMAN, 0)
-                + have.get(siege.facts.SWORDSMAN, 0)
-                + have.get(siege.facts.KNIGHT, 0)
-                + have.get(siege.facts.MACEMAN, 0)
-                + have.get(siege.facts.PIKEMAN, 0)
-                + self.coming.get(army.ARAB_SWORDSMAN, 0),
-                "siege_breach": have.get(army.ARAB_SWORDSMAN, 0)
-                + have.get(siege.facts.SWORDSMAN, 0)
-                + self.coming.get(army.ARAB_SWORDSMAN, 0),
-            }
             # Early army (< 16 combat units): honor Mind's dynamic counter-pick `primary_role` directly
             # so every personality establishes its signature opener; once >= 16 units, balance full role_shares.
             if (
@@ -5951,8 +6698,17 @@ class Player:
                     ),
                 )
 
-        live_prices = reckoned.get("unit_prices") or self._live_unit_prices()
-        pref_kind = self._resolve_role_merc_unit(target_role, live_prices, live_fight)
+        # Siege engines & engineers are built by `manage_siege_production()`; when Mercenary Post
+        # recruits for `siege_breach`, build a combined-arms escort (ranged cover + swordsmen screen).
+        merc_role = target_role
+        if target_role == "siege_breach":
+            ranged_have = role_unit_counts["ranged_dps"] + role_unit_counts["mobile_skirmish"]
+            melee_have = role_unit_counts["heavy_melee"]
+            merc_role = (
+                "ranged_dps" if ranged_have < max(6, int(melee_have * 0.8)) else "heavy_melee"
+            )
+
+        pref_kind = self._resolve_role_merc_unit(merc_role, live_prices, live_fight)
         if pref_kind is None:
             return _refuse(target_role, "no_trainable_unit")
         unit_price = live_prices.get(pref_kind)
@@ -5964,7 +6720,10 @@ class Player:
         if count < 1:
             return _refuse(target_role, "defence_chest_reserve")
 
-        target_enemy = next(iter(picture.get("enemies") or ()), 0)
+        team_int = getattr(mind_bundle, "team_intent", None)
+        jt = team_int.params.get("joint_target") if team_int is not None else None
+        enemies_list = list(picture.get("enemies") or ())
+        target_enemy = jt if jt in enemies_list else (enemies_list[0] if enemies_list else 0)
         need = {
             "purpose": "recruiting",
             "unit_type": pref_kind,
@@ -6066,10 +6825,19 @@ class Player:
                 commit_attack = bool(mil.params.get("commit_attack", False))
                 risk_q = float(getattr(self.mind_pack.military, "risk_quantile", 0.5))
                 mass_thr = max(10, int(round(12 + 12 * (1.0 - max(0.0, min(1.0, risk_q))))))
-                if mil.action == "launch_strike" or commit_attack:
+                if (
+                    mil.action == "launch_strike"
+                    or mil.action.startswith(("focused_strike:", "multi_front_strike:"))
+                    or commit_attack
+                ):
                     mind_extras["campaign_min_army"] = mass_thr
                 elif _is_mind_hold(mil.action):
                     mind_extras["campaign_min_army"] = max(mass_thr + 6, 20)
+            team_int = getattr(mind_dec, "team_intent", None)
+            if team_int is not None:
+                jt = team_int.params.get("joint_target")
+                if jt is not None:
+                    mind_extras["joint_target"] = int(jt)
         picture = dict(
             picture,
             campaign_enabled=True,
@@ -6373,7 +7141,7 @@ class Player:
             max_want = int(need["missing"])
         else:
             n_enemies = max(1, len(picture.get("enemies") or ()))
-            army_cap = min(220, max(_MIND_FALLBACK_ARMY_CAP, 36 * n_enemies))
+            army_cap = min(240, max(_MIND_FALLBACK_ARMY_CAP, 60 * n_enemies))
             standing = self._combat_unit_count(picture.get("units")) + sum(
                 self.euro_pending.values()
             )
@@ -6786,13 +7554,17 @@ class Player:
                     self.halt(tick, "Der Besatzungsbefehl")
                     self._last_garrison_walk_ok = False
                     return orders
-                if isinstance(walk_answers, (list, tuple)) and len(walk_answers) == len(
-                    moving_pairs
-                ):
-                    all_ok = True
-                    for (unit_ids, dest), res in zip(moving_pairs, walk_answers, strict=True):
-                        if hasattr(res, "answer"):
-                            ok = res.answer == "queued"
+                if not walk_answers:
+                    self._last_garrison_walk_ok = False
+                elif isinstance(walk_answers, (list, tuple)):
+                    all_ok = len(walk_answers) == len(moving_pairs)
+                    for i, (unit_ids, dest) in enumerate(moving_pairs):
+                        if i >= len(walk_answers):
+                            all_ok = False
+                            continue
+                        res = walk_answers[i]
+                        if isinstance(res, hands.Told) or hasattr(res, "answer"):
+                            ok = getattr(res, "answer", None) == "queued"
                             raw_dest = getattr(res, "spot", None)
                             if raw_dest is None:
                                 raw_dest = getattr(res, "to", None)
@@ -6800,7 +7572,7 @@ class Player:
                                 raw_dest = getattr(res, "tile", None)
                             actual_dest = tuple(raw_dest) if raw_dest is not None else dest
                         else:
-                            ok = bool(res)
+                            ok = False
                             actual_dest = dest
                         if ok:
                             for nr in unit_ids:
@@ -6808,16 +7580,23 @@ class Player:
                         else:
                             all_ok = False
                     self._last_garrison_walk_ok = all_ok
+                elif (
+                    isinstance(walk_answers, hands.Told) or hasattr(walk_answers, "answer")
+                ) and len(moving_pairs) == 1:
+                    ok = getattr(walk_answers, "answer", None) == "queued"
+                    self._last_garrison_walk_ok = ok
+                    if ok:
+                        raw_dest = getattr(walk_answers, "spot", None)
+                        if raw_dest is None:
+                            raw_dest = getattr(walk_answers, "to", None)
+                        if raw_dest is None:
+                            raw_dest = getattr(walk_answers, "tile", None)
+                        unit_ids, dest = moving_pairs[0]
+                        actual_dest = tuple(raw_dest) if raw_dest is not None else dest
+                        for nr in unit_ids:
+                            self._garrison_targets[nr] = (actual_dest, tick)
                 else:
-                    if hasattr(walk_answers, "answer"):
-                        ok_all = walk_answers.answer == "queued"
-                    else:
-                        ok_all = bool(walk_answers) if walk_answers is not None else True
-                    self._last_garrison_walk_ok = ok_all
-                    if ok_all:
-                        for unit_ids, dest in moving_pairs:
-                            for nr in unit_ids:
-                                self._garrison_targets[nr] = (dest, tick)
+                    self._last_garrison_walk_ok = False
         return orders
 
     def focus_fire_ranged(self, tick, picture, enemies=None, dispatch=True):
@@ -9837,6 +10616,8 @@ class Player:
         what the next ones lack (stock_up). The code names of what she has ordered.
         Until 25.12.2026 one building at a time, and none before the eye had shown the last: 8 to 16 by tick 1000 in
         Daniel's three matches of that noon, with up to 2000 gold in her store."""
+        if self.stopped:
+            return []
         s = economy.counted(picture, view, self.slot, self.types)
         # a need for fighters that is open comes before a new workplace: the peasants she has just asked the post
         # for are not free (the second checker's P1, team probe 14)

@@ -118,12 +118,94 @@ FALLBACK_DIRECTIVES: Mapping[str, Mapping[str, Any]] = MappingProxyType(
 )
 
 
+# Effective gold replacement value per healthy combat unit (Vanilla 1.41 SHC baseline;
+# live ruleset `unit_gold_costs` overrides any unit when provided on `DecisionContext`).
+_DEFAULT_UNIT_DEFENSE_GOLD: Mapping[int, float] = MappingProxyType(
+    {
+        facts.SLAVE: 5.0,
+        facts.SLINGER: 12.0,
+        facts.SPEARMAN: 18.0,
+        facts.ARCHER: 25.0,
+        facts.MACEMAN: 40.0,
+        facts.PIKEMAN: 55.0,
+        facts.CROSSBOWMAN: 60.0,
+        facts.ASSASSIN: 60.0,
+        facts.ARAB_ARCHER: 75.0,
+        facts.SWORDSMAN: 75.0,
+        facts.ARAB_SWORDSMAN: 80.0,
+        facts.HORSE_ARCHER: 80.0,
+        facts.KNIGHT: 90.0,
+        facts.FIRE_THROWER: 100.0,
+        facts.MONK: 25.0,
+        facts.CATAPULT: 150.0,
+        facts.TREBUCHET: 150.0,
+        facts.BATTERING_RAM: 150.0,
+        facts.SIEGE_TOWER: 150.0,
+        facts.BALLISTA: 50.0,
+        facts.MANGONEL: 50.0,
+        facts.FIRE_BALLISTA: 150.0,
+        facts.PORTABLE_SHIELD: 5.0,
+    }
+)
+
+
 def _unit_combat_power(unit_type: int, health: int) -> float:
     """Health-fraction weighted combat power for genuine combat units (0.0 for civilians/dead)."""
     if unit_type not in COMBAT_UNIT_TYPES or health <= 0:
         return 0.0
     max_hp = float(facts.HEALTH.get(unit_type, 10000))
     return min(1.0, float(health) / max(1.0, max_hp))
+
+
+def _unit_defense_gold_value(
+    unit_type: int,
+    health: int,
+    unit_gold_costs: Mapping[int, int] | None = None,
+) -> float:
+    """Health-weighted gold defense value of one standing combat unit (0.0 for civilians/dead)."""
+    power = _unit_combat_power(unit_type, health)
+    if power <= 0.0:
+        return 0.0
+    base_val = _DEFAULT_UNIT_DEFENSE_GOLD.get(unit_type, 65.0)
+    if unit_gold_costs and unit_type in unit_gold_costs:
+        live_cost = float(unit_gold_costs[unit_type])
+        # European units have weapon/armor value beyond raw barracks gold; keep max of live & base
+        unit_val = live_cost if unit_type >= 70 else max(live_cost, base_val)
+    else:
+        unit_val = base_val
+    return power * unit_val
+
+
+def _standing_home_defense_gold(
+    seat_view: SeatView,
+    unit_gold_costs: Mapping[int, int] | None = None,
+) -> float:
+    """Compute standing home defense gold value from own combat units near home/castle."""
+    home = seat_view.home
+    home_x = home[0] if home is not None else 0
+    home_y = home[1] if home is not None else 0
+    threat_rad = facts.THREAT_RADIUS
+    outer_rad = threat_rad * 2
+    total = 0.0
+    for own_u in seat_view.own_units:
+        val = _unit_defense_gold_value(own_u.unit_type, own_u.health, unit_gold_costs)
+        if val <= 0.0:
+            continue
+        if home is None:
+            total += val
+            continue
+        dx = own_u.x - home_x
+        if dx < 0:
+            dx = -dx
+        dy = own_u.y - home_y
+        if dy < 0:
+            dy = -dy
+        dist_home = dx if dx >= dy else dy
+        if dist_home <= threat_rad:
+            total += val
+        elif dist_home <= outer_rad:
+            total += 0.25 * val
+    return total
 
 
 # Canonical Stronghold Crusader AI character ID -> aiSwapper lobby slot name
@@ -540,6 +622,7 @@ class DecisionContext:
     instance_id: int | None = None
     session_id: str | None = None
     fallback_preference: str | None = None
+    unit_gold_costs: Mapping[int, int] | None = None
 
     def __post_init__(self) -> None:
         if self.context_provenance not in ("ESTIMATE", "UNKNOWN"):
@@ -1133,10 +1216,13 @@ class MindEngine:
         home_defenders = 0
         hostile_threat_power = 0.0
         home_defense_power = 0.0
+        standing_home_defense_gold = 0.0
         active_fighting = False
         own_combat_hp = 0
         ready_combat_units = 0
         enemy_combat_hp = 0
+        outer_rad = threat_rad * 2
+        unit_costs = ctx.unit_gold_costs
 
         for own_u in seat_view.own_units:
             hp = own_u.health
@@ -1147,6 +1233,7 @@ class MindEngine:
             if is_combat:
                 ready_combat_units += 1
                 own_combat_hp += hp
+                u_val = _unit_defense_gold_value(ut, hp, unit_costs)
                 if home is not None:
                     dx = own_u.x - home_x
                     if dx < 0:
@@ -1154,10 +1241,16 @@ class MindEngine:
                     dy = own_u.y - home_y
                     if dy < 0:
                         dy = -dy
-                    if (dx if dx >= dy else dy) <= threat_rad:
+                    dist_home = dx if dx >= dy else dy
+                    if dist_home <= threat_rad:
                         home_defenders += 1
                         own_home_defense_hp += hp
                         home_defense_power += power_fn(ut, hp)
+                        standing_home_defense_gold += u_val
+                    elif dist_home <= outer_rad:
+                        standing_home_defense_gold += 0.25 * u_val
+                else:
+                    standing_home_defense_gold += u_val
             if not active_fighting and (is_combat or ut == lord_type):
                 if own_u.fights is not None or own_u.state in fighting_states:
                     active_fighting = True
@@ -1367,6 +1460,7 @@ class MindEngine:
             home_crisis=home_crisis,
             fallback_pref=active_fallback,
             ready_combat_units=ready_combat_units,
+            standing_home_defense_gold=standing_home_defense_gold,
         )
         audit.extend(military_intent.gates)
 
@@ -1854,6 +1948,7 @@ class MindEngine:
         home_crisis: bool = False,
         fallback_pref: str | None = None,
         ready_combat_units: int | None = None,
+        standing_home_defense_gold: float | None = None,
     ) -> ScoredIntent:
         mil = self.pack.military
         eco = seat_view.own_economy
@@ -1880,25 +1975,48 @@ class MindEngine:
             role_scores[role] = round(blended, 4)
         primary_role = max(ROLE_NAMES, key=lambda r: (role_scores[r], -ROLE_NAMES.index(r)))
 
-        # 2. Defence chest coverage gate
-        required_chest = round(mil.defence_chest_coverage * max(150.0, threat_cost_gold), 2)
+        # 2. Deployment readiness & Deficit-based Defence Chest coverage gate:
+        # Compute ready combat units and standing home defense value FIRST so a fully
+        # armed castle never deadlocks in `build_defence_chest` when its standing garrison
+        # already covers local threats. Early fragile seats (< 6 combat units) keep the
+        # baseline 150g cushion so `defence_chest_coverage` remains sharp and monotonic.
+        if ready_combat_units is None:
+            ready_combat_units = sum(
+                1 for u in seat_view.own_units if u.unit_type in COMBAT_UNIT_TYPES and u.health > 0
+            )
+        if standing_home_defense_gold is None:
+            standing_home_defense_gold = _standing_home_defense_gold(seat_view, ctx.unit_gold_costs)
+        standing_home_defense_gold = round(max(0.0, float(standing_home_defense_gold)), 2)
+        uncovered_threat_gold = round(max(0.0, threat_cost_gold - standing_home_defense_gold), 2)
+        if ready_combat_units < 6:
+            required_chest = round(
+                mil.defence_chest_coverage * max(150.0, uncovered_threat_gold), 2
+            )
+        else:
+            required_chest = round(mil.defence_chest_coverage * uncovered_threat_gold, 2)
         chest_covered = eco.gold >= required_chest
         gates.append(
             GateTrace(
                 gate_name="military.defence_chest",
                 passed=chest_covered,
-                reason=f"gold={eco.gold} vs chest={required_chest}",
+                reason=(
+                    f"gold={eco.gold} vs chest={required_chest} "
+                    f"(threat={threat_cost_gold:.1f}, standing_def={standing_home_defense_gold:.1f}, "
+                    f"uncovered={uncovered_threat_gold:.1f})"
+                ),
                 provenance_kind="PROVEN",
-                inputs={"gold": eco.gold, "required_chest": required_chest},
+                inputs={
+                    "gold": eco.gold,
+                    "required_chest": required_chest,
+                    "threat_cost_gold": round(threat_cost_gold, 2),
+                    "standing_home_defense_gold": standing_home_defense_gold,
+                    "uncovered_threat_gold": uncovered_threat_gold,
+                },
             )
         )
 
         # 3a. Deployment readiness: ONLY genuine combat units (`COMBAT_UNIT_TYPES`) with health > 0!
         # Already-ready combat troops can launch even with 0 idle peasants; civilians NEVER count.
-        if ready_combat_units is None:
-            ready_combat_units = sum(
-                1 for u in seat_view.own_units if u.unit_type in COMBAT_UNIT_TYPES and u.health > 0
-            )
         min_wave = max(1, int(ctx.min_ready_wave_units))
         deployment_ready = ready_combat_units >= min_wave
         gates.append(
@@ -2004,16 +2122,22 @@ class MindEngine:
         if home_crisis or (home_threats >= 4 and not chest_covered):
             action = "emergency_home_defense"
             score = 1.65 if home_crisis else 1.45
-        elif not chest_covered:
-            action = "build_defence_chest"
-            score = 1.05
-        elif commit_attack_ok and deployment_ready:
-            # Ready wave launches regardless of idle campfire peasant count (never deadlocked!).
+        elif (
+            commit_attack_ok
+            and deployment_ready
+            and (chest_covered or ready_combat_units >= max(8, min_wave))
+        ):
+            # Ready wave launches regardless of idle campfire peasant count (never deadlocked!),
+            # and an already-funded army (>= max(8, min_wave) combat units) launches rather than
+            # stalling in `build_defence_chest` when home is not in crisis.
             if squad_fronts >= 2:
                 action = f"multi_front_strike:{primary_role}"
             else:
                 action = f"focused_strike:{primary_role}"
             score = 1.10 + 0.20 * lcb_win_prob
+        elif not chest_covered:
+            action = "build_defence_chest"
+            score = 1.05
         elif recruit_reserve_met:
             action = f"recruit_and_mass:{primary_role}"
             score = 0.88 + 0.15 * role_scores[primary_role]
@@ -2035,6 +2159,9 @@ class MindEngine:
                     "squad_fronts": squad_fronts,
                     "commit_attack": commit_attack_ok,
                     "defence_chest_met": chest_covered,
+                    "required_chest": required_chest,
+                    "standing_home_defense_gold": standing_home_defense_gold,
+                    "uncovered_threat_gold": uncovered_threat_gold,
                     "deployment_ready": deployment_ready,
                     "ready_combat_units": ready_combat_units,
                     "raid_peasants_ready": recruit_reserve_met,
