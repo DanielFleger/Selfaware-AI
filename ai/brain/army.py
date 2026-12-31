@@ -559,6 +559,9 @@ _DEFENSE_REASSIGN_DWELL = (
 )
 _DEFENSE_NONURGENT = frozenset({"guard_home", "rings_home", "raid_at_home"})
 _LEAD_HOME_MAX_NEW_GOALS = 6  # per-look budget for new distinct safe-ground _lead_home destinations
+_LEAD_HOME_MIN_NON_HARM_GOALS = (
+    2  # guaranteed distinct non-harm goals per look so sustained fire_near never starves them
+)
 _SIEGE_STALL_LOOKS = (
     3  # consecutive looks within <= 2 tiles of origin before rotating standoff waypoint
 )
@@ -2082,14 +2085,19 @@ class Council:
         # reverse tree on the same look (<0.05 ms/unit).
         pending_new.sort(key=lambda item: (item[0], item[1], item[2]))
         searched_goals = set()
+        non_harm_new_goals = 0
         for _prio, _neg_age, nr, kind, here_t, goal, way, is_new, in_harm in pending_new:
             goal_key = (tuple(goal), kind == ASSASSIN)
             if not in_harm and goal_key not in searched_goals:
-                if len(searched_goals) >= _LEAD_HOME_MAX_NEW_GOALS:
+                if (
+                    len(searched_goals) >= _LEAD_HOME_MAX_NEW_GOALS
+                    and non_harm_new_goals >= _LEAD_HOME_MIN_NON_HARM_GOALS
+                ):
                     self._pending_lead_home[nr] = self._pending_lead_home.get(nr, 0) + 1
                     if way:
                         self.led[nr] = way
                     continue
+                non_harm_new_goals += 1
             searched_goals.add(goal_key)
             computed = self._way_home(scene_obj, kind, here_t, goal, nr, way, is_new)
             self._pending_lead_home.pop(nr, None)

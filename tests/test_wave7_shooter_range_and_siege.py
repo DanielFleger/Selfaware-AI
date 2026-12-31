@@ -1455,3 +1455,51 @@ def test_wave72_lead_home_aging_prevents_burning_bottleneck_starvation(monkeypat
         c._lead_home(s, set())
         assert 7 in c.led
         assert set(c.led).issuperset(set(range(1, 8)))
+
+    # Astra P0 variation (3eb7fb3): 6 sustained `fire_near=True` burning-bottleneck destinations
+    # MUST NOT starve 1..5 non-harm deferred destinations across priority classes!
+    class _FireNearBottleneckScene(_BottleneckScene):
+        def fire_near(self, pt, _r):
+            # Units 1-6 start near fire; units 7..11 do NOT!
+            return pt[0] == 170
+
+    c2 = army.Council()
+    s2_scene = _FireNearBottleneckScene()
+    pos2 = {}
+    kinds2 = {}
+    for idx in range(1, 7):
+        y = 193 + idx
+        pos2[idx] = (170, y)
+        kinds2[idx] = 24
+        c2.given[idx] = ("move", (250, y))
+    # 5 distinct non-harm destinations (units 7..11) competing against 6 sustained fire_near goals
+    for idx in range(7, 12):
+        y = 200 + (idx - 7) * 5
+        pos2[idx] = (150, y)
+        kinds2[idx] = 24
+        c2.given[idx] = ("move", (250, y))
+
+    # Override burns/harm/way/home for y in 194..199 (bottleneck) and y in 200..220 (detourable)
+    s2_scene.burns = lambda tile: tile[0] == 200 and 194 <= tile[1] <= 199
+    s2_scene.harm = lambda tile: (
+        67.0
+        if (tile[0] == 200 and 194 <= tile[1] <= 199)
+        else (234.0 if (tile[0] == 200 and 200 <= tile[1] <= 220) else 0.0)
+    )
+    s2_scene.way = lambda _k, st, g: _FakeGameWay([st, (200, st[1]), g])
+    s2_scene.home = lambda st, g, _p, _h=None: (
+        [st, (200, st[1] + 25), g] if st[1] >= 200 else [st, (200, st[1]), g]
+    )
+
+    s2 = {"positions": pos2, "kinds": kinds2, "scene": lambda: s2_scene}
+    # Look 1: all 6 fire_near units + 2 guaranteed non-harm units (7, 8) routed immediately!
+    c2._lead_home(s2, set(range(1, 12)))
+    assert {1, 2, 3, 4, 5, 6, 7, 8}.issubset(c2.led)
+    assert set(c2._pending_lead_home) == {9, 10, 11}
+    # Look 2 (empty news): units 9, 10 routed; Look 3: unit 11 routed -> ZERO starvation!
+    c2._lead_home(s2, set())
+    assert {9, 10}.issubset(c2.led)
+    assert set(c2._pending_lead_home) == {11}
+    c2._lead_home(s2, set())
+    assert set(range(1, 12)).issubset(c2.led)
+    assert not c2._pending_lead_home
