@@ -797,19 +797,23 @@ def _check_start_resources_fair_lock(cfg: Mapping[str, Any]) -> list[str]:
     return errors
 
 
-def _discover_maps(install_dir: Path) -> set[str]:
-    found: set[str] = set()
+def _discover_map_paths(install_dir: Path) -> dict[str, Path]:
+    found: dict[str, Path] = {}
     search_dirs = [install_dir / "maps"]
     plugins_dir = install_dir / "ucp" / "plugins"
     if plugins_dir.is_dir():
-        for p in plugins_dir.iterdir():
+        for p in sorted(plugins_dir.iterdir(), key=lambda x: x.name.lower()):
             if p.is_dir() and "vanilla-retraced" in p.name.lower():
                 search_dirs.append(p / "resources" / "maps")
     for d in search_dirs:
         if d.is_dir():
-            for mp in d.glob("*.map"):
-                found.add(mp.name)
+            for mp in sorted(d.glob("*.map"), key=lambda x: x.name.lower()):
+                found.setdefault(mp.name, mp)
     return found
+
+
+def _discover_maps(install_dir: Path) -> set[str]:
+    return set(_discover_map_paths(install_dir).keys())
 
 
 def _is_module_signed(
@@ -861,6 +865,7 @@ def verify_install(
     require_boot_files: bool = True,
     require_modern_bridge: bool = False,
     require_canonical_bridge: bool | None = None,
+    require_canonical_fallback: bool = False,
     competitive_league: bool = False,
     require_equal_start_troops: bool = False,
     repo_root: Path | str | None = None,
@@ -1077,6 +1082,18 @@ def verify_install(
     warnings.extend(bridge_audit.warnings)
     if require_canonical_bridge and bridge_audit.active_drift_errors:
         errors.extend(bridge_audit.active_drift_errors)
+    if require_canonical_fallback:
+        for bf in bridge_audit.files:
+            if not bf.fallback_exists:
+                errors.append(
+                    f"Missing bundled bridge fallback ucp/modules/{BUNDLED_VILLAGESTUDIO_MODULE}/{bf.name}"
+                )
+            elif not bf.fallback_matches_canonical:
+                errors.append(
+                    f"Stale bundled bridge fallback ucp/modules/{BUNDLED_VILLAGESTUDIO_MODULE}/{bf.name} "
+                    f"(fallback sha256={(bf.fallback_sha256 or 'missing')[:12]} != "
+                    f"canonical {(bf.canonical_sha256 or 'missing')[:12]})"
+                )
 
     # 9. Optional competitive equal-start-troops check across personality plugins
     if require_equal_start_troops:
@@ -1109,6 +1126,256 @@ def verify_install(
         ready=is_ready,
         readiness_errors=tuple(readiness_errors_list),
     )
+
+
+BUILTIN_PERSONALITY_IDS: tuple[str, ...] = (
+    "assassin_raider",
+    "eco_boomer",
+    "siege_fortress",
+    "sovereign",
+    "quartermaster",
+)
+
+
+def run_competitive_preflight(
+    install_dir: Path | str,
+    *,
+    balance_mode: str = "vanilla",
+    required_maps: Sequence[str] | None = None,
+    custom_pack_paths: Mapping[str, Path | str] | None = None,
+    expected_map_hashes: Mapping[str, str] | None = None,
+    expected_balance_hashes: Mapping[str, str] | None = None,
+    repo_root: Path | str | None = None,
+    require_canonical_fallback: bool = True,
+    require_equal_start_troops: bool = False,
+) -> dict[str, Any]:
+    """Mandatory fail-closed competitive preflight check (Astra P0 #3).
+
+    Verifies BEFORE any workspace cleanup or game launch:
+    1. Active (`ucp/villagestudio/{logik,eye}.lua`) AND fallback
+       (`ucp/modules/villagestudio-0.1.0/{logik,eye}.lua`) hashes match canonical repo files.
+    2. League config presence (`ucp-config.yml` `config-full`, `league.ausgleich == 3`,
+       `league.freeze_learning is True`, `startResources.noAdvantage` symmetric lock,
+       balance-mode alignment, load-order & boot files).
+    3. Balance files (`rebalancer` JSON in Ascension, absence of Ascension plugin in Vanilla)
+       and optional expected balance hashes.
+    4. Built-in packs (`ai/personalities/*/ai.json` schema-valid + SHA-256 hashes, plus drift
+       check against any installed `ucp/plugins/Selfaware-AI-*/resources/ai/*/ai.json`) and
+       custom packs.
+    5. Required map existence & non-empty SHA-256 hashes (plus optional `expected_map_hashes`).
+
+    Returns a structured report including `ok`, `errors`, `warnings`, independently observed
+    config values (`observed_ausgleich`, `observed_freeze_learning`, `observed_balance_mode`),
+    and `artifact_hashes` to record in every attempt manifest.
+    """
+    from ai.mind.profile import validate_pack
+
+    root = Path(install_dir)
+    canon_root = REPO_ROOT if repo_root is None else Path(repo_root)
+    bal_norm = str(balance_mode).strip().lower()
+    eff_maps = tuple(
+        dict.fromkeys(
+            str(m)
+            for m in (DEFAULT_VANILLA_RETRACED_MAPS if required_maps is None else required_maps)
+        )
+    )
+
+    rep = verify_install(
+        root,
+        balance_mode=bal_norm,
+        required_maps=eff_maps,
+        ausgleich=FAIR_AUSGLEICH_VALUE,
+        require_start_resources=True,
+        require_frozen_learning=True,
+        require_boot_files=True,
+        require_modern_bridge=True,
+        require_canonical_bridge=True,
+        require_canonical_fallback=require_canonical_fallback,
+        competitive_league=True,
+        require_equal_start_troops=require_equal_start_troops,
+        repo_root=canon_root,
+    )
+
+    errors: list[str] = list(rep.errors)
+    warnings: list[str] = list(rep.warnings)
+
+    # Read config hashes and independently observed league/balance config fields
+    ucp_cfg_path = root / "ucp" / "ucp-config.yml"
+    root_cfg_path = root / "ucp-config.yml"
+    cfg_path = ucp_cfg_path if ucp_cfg_path.is_file() else root_cfg_path
+    ucp_config_sha256: str | None = None
+    observed_ausgleich: int | None = None
+    observed_freeze_learning: bool | None = None
+    observed_balance_mode: str | None = None
+    balance_file_hashes: dict[str, str] = {}
+
+    if cfg_path.is_file():
+        cfg_bytes = cfg_path.read_bytes()
+        ucp_config_sha256 = _sha256_bytes(cfg_bytes)
+        try:
+            cfg = parse_yaml(cfg_bytes.decode("utf-8"))
+        except YamlParseError:
+            cfg = {}
+        if isinstance(cfg, Mapping):
+            primary_cfg = cfg.get("config-full") or cfg.get("config-sparse") or {}
+            if isinstance(primary_cfg, Mapping):
+                league_sec = primary_cfg.get("league") or {}
+                if isinstance(league_sec, Mapping):
+                    raw_aus = league_sec.get("ausgleich")
+                    if isinstance(raw_aus, int) and not isinstance(raw_aus, bool):
+                        observed_ausgleich = int(raw_aus)
+                    raw_frz = league_sec.get("freeze_learning")
+                    if isinstance(raw_frz, bool):
+                        observed_freeze_learning = raw_frz
+                    raw_bm = league_sec.get("balance_mode")
+                    if isinstance(raw_bm, str) and raw_bm.strip():
+                        observed_balance_mode = raw_bm.strip().lower()
+                        if observed_balance_mode != bal_norm:
+                            errors.append(
+                                f"League config balance_mode drift: config={observed_balance_mode!r} "
+                                f"!= requested {bal_norm!r}"
+                            )
+                load_order = primary_cfg.get("load-order") or []
+                active_exts = {
+                    str(e.get("extension", "")) for e in load_order if isinstance(e, Mapping)
+                }
+                if bal_norm == "vanilla" and "Ascension-AI-Balance" in active_exts:
+                    errors.append(
+                        "Balance drift: vanilla competitive run has Ascension-AI-Balance active in load-order"
+                    )
+                if observed_balance_mode is None:
+                    observed_balance_mode = (
+                        "ascension" if "Ascension-AI-Balance" in active_exts else "vanilla"
+                    )
+                    if observed_balance_mode != bal_norm:
+                        errors.append(
+                            f"Balance drift: resolved config balance={observed_balance_mode!r} "
+                            f"!= requested {bal_norm!r}"
+                        )
+                modules = primary_cfg.get("modules") or {}
+                rebal_cfg = (modules.get("rebalancer") or {}).get("config") or {}
+                bal_selector = _extract_val(rebal_cfg.get("balance_config_file_selector"))
+                if isinstance(bal_selector, str) and bal_selector.strip():
+                    for jp in sorted(root.glob(bal_selector)):
+                        if jp.is_file():
+                            rel = str(jp.relative_to(root)).replace("\\", "/")
+                            sha = _sha256_bytes(jp.read_bytes())
+                            balance_file_hashes[rel] = sha
+                            if expected_balance_hashes:
+                                want = expected_balance_hashes.get(
+                                    rel
+                                ) or expected_balance_hashes.get(jp.name)
+                                if want is not None and sha != str(want).strip().lower():
+                                    errors.append(
+                                        f"Balance file hash drift for '{rel}': "
+                                        f"{sha[:12]} != expected {str(want)[:12]}"
+                                    )
+                elif expected_balance_hashes and bal_norm == "ascension":
+                    errors.append("Missing rebalancer balance files for expected_balance_hashes")
+
+    # Built-in personality packs validation + SHA-256 + installed plugin drift audit
+    builtin_pack_hashes: dict[str, str] = {}
+    for pid in BUILTIN_PERSONALITY_IDS:
+        p_path = canon_root / "ai" / "personalities" / pid / "ai.json"
+        if not p_path.is_file():
+            errors.append(f"Missing canonical built-in pack: {p_path}")
+            continue
+        raw_bytes = p_path.read_bytes()
+        try:
+            validate_pack(json.loads(raw_bytes.decode("utf-8")))
+        except Exception as exc:
+            errors.append(f"Invalid built-in pack '{pid}': {exc}")
+            continue
+        builtin_pack_hashes[pid] = _sha256_bytes(raw_bytes)
+
+    plugins_dir = root / "ucp" / "plugins"
+    if plugins_dir.is_dir():
+        for ai_json in sorted(plugins_dir.glob("Selfaware-AI-*/resources/ai/*/ai.json")):
+            if not ai_json.is_file():
+                continue
+            try:
+                installed_bytes = ai_json.read_bytes()
+                parsed_p = validate_pack(json.loads(installed_bytes.decode("utf-8")))
+            except Exception as exc:
+                errors.append(f"Invalid installed personality plugin pack {ai_json.name}: {exc}")
+                continue
+            canon_sha = builtin_pack_hashes.get(parsed_p.id)
+            inst_sha = _sha256_bytes(installed_bytes)
+            if canon_sha is not None and inst_sha != canon_sha:
+                errors.append(
+                    f"Installed built-in pack drift for '{parsed_p.id}' ({ai_json}): "
+                    f"{inst_sha[:12]} != canonical {canon_sha[:12]}"
+                )
+
+    custom_pack_hashes: dict[str, str] = {}
+    for label, cpath in sorted((custom_pack_paths or {}).items()):
+        cp = Path(cpath)
+        if not cp.is_file():
+            errors.append(f"Missing custom pack '{label}': {cp}")
+            continue
+        cbytes = cp.read_bytes()
+        try:
+            validate_pack(json.loads(cbytes.decode("utf-8")))
+        except Exception as exc:
+            errors.append(f"Invalid custom pack '{label}' ({cp}): {exc}")
+            continue
+        custom_pack_hashes[str(label)] = _sha256_bytes(cbytes)
+
+    # Map hashes
+    map_paths = _discover_map_paths(root)
+    map_hashes: dict[str, str] = {}
+    for req_map in eff_maps:
+        mp = map_paths.get(req_map)
+        if mp is None or not mp.is_file():
+            # Already reported by verify_install, ensure present if required_maps differed
+            msg = f"Required map missing: '{req_map}'"
+            if not any(req_map in e for e in errors):
+                errors.append(msg)
+            continue
+        m_bytes = mp.read_bytes()
+        if not m_bytes:
+            errors.append(f"Required map is empty: '{req_map}'")
+            continue
+        m_sha = _sha256_bytes(m_bytes)
+        map_hashes[req_map] = m_sha
+        if expected_map_hashes and req_map in expected_map_hashes:
+            want_m = str(expected_map_hashes[req_map]).strip().lower()
+            if m_sha != want_m:
+                errors.append(
+                    f"Map hash drift for '{req_map}': {m_sha[:12]} != expected {want_m[:12]}"
+                )
+
+    bridge_files_by_name = (
+        {bf.name: bf for bf in rep.bridge_audit.files} if rep.bridge_audit is not None else {}
+    )
+    logik_bf = bridge_files_by_name.get("logik.lua")
+    eye_bf = bridge_files_by_name.get("eye.lua")
+
+    artifact_hashes: dict[str, Any] = {
+        "active_logik_sha256": logik_bf.active_sha256 if logik_bf else None,
+        "active_eye_sha256": eye_bf.active_sha256 if eye_bf else None,
+        "fallback_logik_sha256": logik_bf.fallback_sha256 if logik_bf else None,
+        "fallback_eye_sha256": eye_bf.fallback_sha256 if eye_bf else None,
+        "canonical_logik_sha256": logik_bf.canonical_sha256 if logik_bf else None,
+        "canonical_eye_sha256": eye_bf.canonical_sha256 if eye_bf else None,
+        "ucp_config_sha256": ucp_config_sha256,
+        "balance_files": balance_file_hashes,
+        "builtin_packs": builtin_pack_hashes,
+        "custom_packs": custom_pack_hashes,
+        "maps": map_hashes,
+    }
+
+    return {
+        "ok": not errors,
+        "install_dir": str(root),
+        "balance_mode": bal_norm,
+        "errors": tuple(dict.fromkeys(errors)),
+        "warnings": tuple(dict.fromkeys(warnings)),
+        "observed_ausgleich": observed_ausgleich,
+        "observed_freeze_learning": observed_freeze_learning,
+        "observed_balance_mode": observed_balance_mode,
+        "artifact_hashes": artifact_hashes,
+    }
 
 
 # ---------------------------------------------------------------------------

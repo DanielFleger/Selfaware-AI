@@ -624,10 +624,10 @@ def test_league_accepts_custom_pack_builds_fair_blocks_and_wires_seat_profile(
         for sp in specs:
             by_parent.setdefault(sp.effective_parent_block_id, []).append(sp)
         for pid, block_specs in by_parent.items():
-            # Live league legs intentionally receive distinct per-leg seeds
-            assert len({sp.seed for sp in block_specs}) == len(block_specs)
-            same_seed = [dataclasses.replace(sp, seed=1) for sp in block_specs]
-            ok, reason = validate_parent_block_fairness(same_seed, require_three_order_ffa4=False)
+            # Sibling legs in a parent block share the same matched seed with distinct attempt IDs
+            assert len({sp.seed for sp in block_specs}) == 1
+            assert len({sp.attempt_id for sp in block_specs}) == len(block_specs)
+            ok, reason = validate_parent_block_fairness(block_specs, require_three_order_ffa4=False)
             assert ok, f"{mode} block {pid} failed fairness check: {reason}"
 
     # 2. Mocked run_live_league_batch with custom --pack passes --seat-profile and writes code_provenance
@@ -770,7 +770,11 @@ def test_league_accepts_custom_pack_builds_fair_blocks_and_wires_seat_profile(
             )
             return _Proc(4001)
         launched_ai_cmds.append(cmd_list)
-        (bridge_dir / "seats.txt").write_text("*:6 *:16\n", encoding="ascii")
+        manifest_path = bridge_dir / live_batch.SEAT_MANIFEST_FILENAME
+        manifest_doc = json.loads(manifest_path.read_text(encoding="utf-8"))
+        (bridge_dir / "seats.txt").write_text(
+            str(manifest_doc["seats_txt"]) + "\n", encoding="ascii"
+        )
         return _Proc(4002)
 
     def _step_eye(_path: Path):
@@ -792,6 +796,19 @@ def test_league_accepts_custom_pack_builds_fair_blocks_and_wires_seat_profile(
     with monkeypatch.context() as mp:
         mp.setattr(live_batch, "collect_code_provenance", lambda _r=None: clean_prov)
         mp.setattr(live_batch, "_resolve_instance_dir", lambda _i: (inst_dir, "vanilla"))
+        mp.setattr(
+            live_batch,
+            "run_batch_preflight",
+            lambda *_a, **_k: {
+                "ok": True,
+                "errors": (),
+                "warnings": (),
+                "observed_ausgleich": 3,
+                "observed_freeze_learning": True,
+                "observed_balance_mode": "vanilla",
+                "artifact_hashes": {"logik.lua": "mock_hash", "eye.lua": "mock_hash"},
+            },
+        )
         mp.setattr(live_batch, "_place_pid_window_async", lambda *_a, **_k: None)
         mp.setattr(live_batch, "_read_eye_safe", _step_eye)
         mp.setattr(live_batch, "graceful_stop_ai", lambda *_a, **_k: "graceful")

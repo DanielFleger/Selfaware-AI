@@ -151,6 +151,19 @@ def test_p01_league_and_gauntlet_batches_never_leak_require_native_but_pass_to_c
     if "selfaware.game.ucp" in sys.modules:
         monkeypatch.setattr(sys.modules["selfaware.game.ucp"], "shc", fake_shc, raising=False)
     monkeypatch.setattr(live_batch, "_resolve_instance_dir", lambda _i: (inst_dir, "vanilla"))
+    monkeypatch.setattr(
+        live_batch,
+        "run_batch_preflight",
+        lambda *_a, **_k: {
+            "ok": True,
+            "errors": (),
+            "warnings": (),
+            "observed_ausgleich": 3,
+            "observed_freeze_learning": True,
+            "observed_balance_mode": "vanilla",
+            "artifact_hashes": {"logik.lua": "mock_hash", "eye.lua": "mock_hash"},
+        },
+    )
     monkeypatch.setattr(live_batch, "verify_existing_permit", lambda _p: None)
     monkeypatch.setattr(live_batch, "_place_pid_window_async", lambda _pid, _i: None)
     monkeypatch.setattr(live_batch, "MENU_SETTLE_MEDIUM_S", 0.0)

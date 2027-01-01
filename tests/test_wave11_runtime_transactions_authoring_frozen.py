@@ -1,0 +1,1511 @@
+"""Wave 11C Comprehensive End-to-End Runtime Integration Tests.
+
+Covers all 6 Wave 11C runtime deliverables in `ai/run.py` (tested in both native-enabled
+and `SAMURAI_DISABLE_NATIVE=1` modes):
+1. Astra P0 #1 + Opus #1 + Astra P0 #4 + Astra P1 #12:
+   - End-to-end `lead()` -> `announce()` -> dummy Hands with Council-owned multi-front,
+     `riders.Riders` wiring, full `protected_shooters` exclusion from `focus_fire_ranged`
+     (worker-hunt, riders, secondary-front, Lord-focus, siege-escort/explicit targets),
+     exact delta focus-fire dispatch (zero subset recomputation overkill!), zero `KeyError: 'place'`,
+     strict authorization gating, and O(W + E) spatial worker-vs-guard scan.
+2. Opus #2:
+   - `_is_mind_hold` inversion fix: `build_defence_chest`, `recruit_and_mass:*`, `hold_and_*`,
+     `fallback_*`, `defend_home`, `emergency_home_defense` never drop SiegeFortress launch
+     threshold below commit size (`27`/`33`, never `18`).
+3. Astra P0 #5 + Opus Team/Eco/Cap + Opus European Melee + Opus Siege (`emplacement.py` & Crew):
+   - Unified transactional `ResourceLedger` across `supply()`, `lay_ring()`, `buy_stone()`,
+     `bastion()`, `manage_siege_production()`, `build_with()` / `send_off()`;
+   - 80g + 2 lord guards + empty catapult overcommitment blocked;
+   - Refused & partial construction/supply releases & refunds cleanly;
+   - Allied gold tribute (500g) recorded in BOTH `paid` AND `ledger.tribute_spent_gold`;
+   - 10k army cap persists as starting gold is spent on troops;
+   - European melee packs (`heavy_melee`) keep melee preference when `open_needs` is empty;
+   - `emplacement.stands` shooter-aware siege tent positioning, `ENGINE_CREW_REQUIRED` crew counts,
+     and `rules=self.rules` (`siege_half_ammo`) wired into `SiegeAmmoTracker` & `reload_siege_engines`.
+4. Opus #4 (Authoring Honesty):
+   - Pure pack field-driven policy (`_small_ring_policy`, `_ledger_priority_order`, `_wants_sync_storm`):
+     renaming `siege_fortress` -> `custom_fortress_x` yields 100% identical behavior;
+   - `pack.difficulty = "nemesis"` honors nemesis cadence when `engine_config` doesn't override;
+   - `_build_mind_context` computes balance-aware tower/wall/moat values & normalizes `HARASS_AND_BREACH`.
+5. Astra P1 #11 & #12 (Frozen Runtime Reproducibility & Per-Seat Telemetry):
+   - Poisoning unrelated `erfahrung.jsonl` & `yield_memory.json` yields bit-for-bit identical
+     decisions under `frozen=True`; pinned immutable prior matches `(balance_fp, policy_fp)` only;
+   - Multi-seat snapshot reuse & dispatches recorded cleanly in `_seat_telemetry`.
+6. Astra P0 #6 (Custom Seat Acquisition & Authoritative Seat Acquisition Manifest):
+   - `--seat-profile` for `(slot=2, ai=6)` acquires seat 2 without grabbing native seat 3;
+   - Full round-trip `live_batch.build_seat_acquisition_manifest` -> `write_seat_acquisition_manifest`
+     -> `run.parse_seat_manifest_path` / `load_seat_acquisition_manifest` -> slot-scoped `seats.txt`
+     + `Seats.places()` + `pack_path` binding + `freeze_learning`.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+from pathlib import Path
+from types import MappingProxyType, SimpleNamespace
+
+import pytest
+
+from ai import corpus, facts, run
+from ai.brain import army, economy, mason, siege, works
+from ai.hands import hands
+from ai.mind.decision import EngineBridgeConfig, normalize_castle_phase
+from ai.mind.profile import load_all_personalities, validate_pack
+from ai.record import yield_memory
+from tools.league import live_batch
+
+REPO = Path(__file__).resolve().parents[1]
+_PACKS_CACHE = None
+
+
+def _get_pack(pack_id: str, *, fairness_profile: str | None = None):
+    global _PACKS_CACHE
+    if _PACKS_CACHE is None:
+        _PACKS_CACHE = load_all_personalities()
+    pack = _PACKS_CACHE[pack_id]
+    if fairness_profile is not None and pack.fairness_profile != fairness_profile:
+        raw = pack.to_dict()
+        raw["fairness_profile"] = fairness_profile
+        pack = validate_pack(raw)
+    return pack
+
+
+def _ascension_rules():
+    base = corpus.VANILLA
+    return dataclasses.replace(
+        base,
+        name="synthetic_ascension_w11c",
+        building_costs=MappingProxyType(
+            {
+                **dict(base.building_costs),
+                corpus.schema.BT_TOWER4: (0, 25, 0, 0, 0),
+                corpus.schema.BT_GATEHOUSELARGE: (0, 15, 0, 0, 0),
+                corpus.schema.BT_CATAPULT: (0, 10, 0, 0, 150),
+                facts.ENGINEERS_GUILD_TYPE: (10, 0, 0, 0, 50),
+            }
+        ),
+        unit_range=MappingProxyType(
+            {
+                **dict(base.unit_range),
+                facts.ARCHER: 40,
+                facts.CROSSBOWMAN: 40,
+                facts.ARAB_ARCHER: 40,
+                facts.HORSE_ARCHER: 40,
+                facts.CATAPULT: 57,
+                facts.TREBUCHET: 68,
+            }
+        ),
+        unit_gold_cost=MappingProxyType(
+            {
+                **dict(base.unit_gold_cost),
+                facts.ARAB_SWORDSMAN: 100,
+                facts.HORSE_ARCHER: 75,
+                facts.SLAVE: 12,
+                facts.ENGINEER: 60,
+            }
+        ),
+        siege_half_ammo=True,
+    )
+
+
+def _build_table():
+    table = {}
+    for bid, code in corpus.schema.BUILDING_CODE_BY_ID.items():
+        table[code] = {"mapper": bid, "b": 4, "laufzeit": bid, "name": code}
+    for code, side in (
+        ("BT_WOODCUTTERSHUT", 3),
+        ("BT_GRANARY", 4),
+        ("BT_APPLEFARM", 10),
+        ("BT_DAIRYFARM", 10),
+        ("BT_HOVEL", 4),
+        ("BT_MERCENARYPOST", 5),
+        ("BT_MARKETPLACE", 5),
+        ("BT_STOCKPILE", 5),
+        ("BT_BARRACKS", 5),
+        ("BT_ARMORY", 4),
+        ("BT_ENGINEERSGUILD", 5),
+    ):
+        if code in table:
+            table[code]["b"] = side
+    table["fallgrube"] = {"mapper": 67, "b": 1, "laufzeit": 67, "name": "fallgrube"}
+    return table
+
+
+class _RecordingHands:
+    """Deterministic dummy Hands capturing all orders, buys, builds, masonry, reloads, and tribute."""
+
+    def __init__(self, *, buy_behavior=None, build_all_behavior=None, masonry_return=True):
+        self.tick = 4000
+        self.stopped = None
+        self.orders: list[tuple] = []
+        self.buys: list[tuple[int, int]] = []
+        self.builds: list[tuple[dict, tuple[int, int]]] = []
+        self.build_all_calls: list[list] = []
+        self.masonry_calls: list[list] = []
+        self.mark_moat_calls: list[list] = []
+        self.reloads: list[tuple[int, bool]] = []
+        self.tributes: list[tuple[int, int, int]] = []
+        self.recruited: list[tuple[int, int]] = []
+        self.siege_tents: list[tuple] = []
+        self.stances: list[tuple] = []
+        self.construct_calls: list[tuple[list[int], int]] = []
+        self.man_calls: list[tuple[list[int], int]] = []
+        self.weave_calls: list[tuple[list[int], object]] = []
+        self._buy_behavior = buy_behavior
+        self._build_all_behavior = build_all_behavior
+        self._masonry_return = masonry_return
+
+    def order(self, batch):
+        out = []
+        for entry in batch:
+            self.orders.append(entry)
+            _units, what, aim = entry
+            if what in hands.TO_A_TILE:
+                out.append(hands.Told("queued", spot=tuple(aim)))
+            else:
+                out.append(hands.Told("queued", place=1))
+        return out
+
+    def stance(self, unit_ids, stance_val):
+        self.stances.append((list(unit_ids), stance_val))
+        return True
+
+    def buy(self, ware, lots=1):
+        self.buys.append((ware, lots))
+        if callable(self._buy_behavior):
+            return self._buy_behavior(ware, lots)
+        return lots
+
+    def build(self, spec, corner):
+        self.builds.append((spec, tuple(corner)))
+        return True
+
+    def build_all(self, sites):
+        self.build_all_calls.append(list(sites))
+        if callable(self._build_all_behavior):
+            return self._build_all_behavior(sites)
+        return [True] * len(sites)
+
+    def masonry(self, parts):
+        self.masonry_calls.append(list(parts))
+        return self._masonry_return
+
+    def mark_moat(self, strokes):
+        self.mark_moat_calls.append(list(strokes))
+        return len(strokes)
+
+    def reload_siege(self, target_id, by_tribe=False):
+        self.reloads.append((target_id, bool(by_tribe)))
+        return True
+
+    def send_goods(self, receiver_slot, ware, amount, allies=None):
+        self.tributes.append((int(receiver_slot), int(ware), int(amount)))
+        return True
+
+    def recruit(self, unit_type, count):
+        self.recruited.append((int(unit_type), int(count)))
+        return int(count)
+
+    def siege_tent(self, unit_type, tile, height=None, tower=None):
+        self.siege_tents.append((int(unit_type), tuple(tile), height, tower))
+        return True
+
+    def construct_siege(self, eng_ids, tent_nr):
+        self.construct_calls.append((list(eng_ids), int(tent_nr)))
+        return True
+
+    def man_siege(self, eng_ids, engine_nr):
+        self.man_calls.append((list(eng_ids), int(engine_nr)))
+        return True
+
+    def weave_march(self, unit_ids, plan):
+        self.weave_calls.append((list(unit_ids), plan))
+        return True
+
+    def place(self, spec, around, bad, reach, fits=None, known=None):
+        pt = tuple(around)
+        if fits is None or fits(pt):
+            return pt
+        for dx in range(-4, 5):
+            for dy in range(-4, 5):
+                cand = (pt[0] + dx, pt[1] + dy)
+                if cand not in (bad or ()) and (fits is None or fits(cand)):
+                    return cand
+        return None
+
+    def everything(self, _read_file, _home):
+        units = "tick 4000\nnr besitzer typ x y leben zustand\n1 2 74 105 100 10000 0\n"
+        blds = "tick 4000\nnr besitzer typ x y leben\n10 2 41 100 100 10000\n"
+        return units, blds
+
+
+def _make_player(
+    *,
+    slot: int = 2,
+    rules=None,
+    pack=None,
+    pack_id: str | None = None,
+    frozen: bool = False,
+    experience: str | None = None,
+    yield_memory_path: str | None = None,
+    frozen_prior: dict | None = None,
+    engine_config=None,
+    match_cache=None,
+    hands_obj=None,
+):
+    rules = rules or corpus.VANILLA
+    if pack is None and pack_id is not None:
+        pack = _get_pack(pack_id)
+    dh = hands_obj or _RecordingHands()
+    p = run.Player(
+        lambda _cmds: ["OK"],
+        _build_table(),
+        lambda _name: "",
+        lambda _msg: None,
+        slot=slot,
+        rules=rules,
+        probe_rules=False,
+        frozen=frozen,
+        experience=experience,
+        yield_memory_path=yield_memory_path,
+        frozen_prior=frozen_prior,
+        engine_config=engine_config,
+        match_cache=match_cache,
+    )
+    p.slot = slot
+    p.hands = dh
+    p.sat = True
+    p.home = (100, 100)
+    p.piles = [(104, 100)]
+    p.stores = [(96, 100)]
+    p.wood_at = [(104, 100)]
+    p.prices = {w: float(rules.sell_unit_price(w)) for w in range(1, 25)}
+    p.buying = {w: float(rules.buy_unit_price(w)) for w in range(1, 25)}
+    p.types.update(corpus.schema.BUILDING_ID_BY_CODE)
+    for code, bid in p.types.items():
+        if bid in rules.building_costs:
+            w, st, ir, pi, g = rules.building_cost(bid)
+            p.cost[code] = w
+            p.price[code] = {"wood": w, "stone": st, "iron": ir, "pitch": pi, "gold": g}
+    p.settled = True
+    p.opening = False
+    p.corners = {}
+    if pack is not None:
+        p._bind_mind_pack(pack, slot=slot)
+    return p, dh
+
+
+def _lead_picture(
+    p: run.Player,
+    *,
+    tick: int = 4000,
+    melee_ids=(),
+    ranged_ids=(),
+    melee_kind: int = facts.ARAB_SWORDSMAN,
+    ranged_kind: int = facts.HORSE_ARCHER,
+    positions: dict[int, tuple[int, int]] | None = None,
+    kinds: dict[int, int] | None = None,
+    enemies=(3, 4),
+    keeps: dict[int, tuple[int, int]] | None = None,
+    hostile: dict[int, tuple[int, int]] | None = None,
+    hostile_kinds: dict[int, int] | None = None,
+    hostile_health: dict[int, int] | None = None,
+    enemy_workers: dict[int, dict] | None = None,
+    **extra,
+):
+    m_ids = list(melee_ids)
+    r_ids = list(ranged_ids)
+    if keeps is None:
+        keeps = {p.slot: (60, 190), 3: (220, 190), 4: (60, 350)}
+    home = keeps[p.slot]
+    pos_map = {
+        **{nr: (home[0] + 6, home[1]) for nr in m_ids},
+        **{nr: (home[0] + 6, home[1] + 4) for nr in r_ids},
+        **(positions or {}),
+    }
+    kind_map = {
+        **dict.fromkeys(m_ids, melee_kind),
+        **dict.fromkeys(r_ids, ranged_kind),
+        **(kinds or {}),
+    }
+    all_ids = m_ids + r_ids
+    pic = {
+        "me": p.slot,
+        "tick": tick,
+        "blind": False,
+        "home": home,
+        "keeps": dict(keeps),
+        "enemies": list(enemies),
+        "allies": [],
+        "teams": {p.slot: 1, **{e: 0 for e in enemies}},
+        "gold": 2000,
+        "stone": 100,
+        "wood": 100,
+        "food": 80,
+        "popularity": 75.0,
+        "means": {"idle": 8, "income": 0.5, "gold": 2000},
+        "buildings": {army.POST_TYPE: 1, economy.MARKET_TYPE: 1},
+        "units": {melee_kind: len(m_ids), ranged_kind: len(r_ids)},
+        "army": {"melee": m_ids, "ranged": r_ids, "raiders": []},
+        "positions": pos_map,
+        "kinds": kind_map,
+        "home_kinds": {melee_kind: len(m_ids), ranged_kind: len(r_ids)},
+        "defence": {e: 6 for e in enemies},
+        "defence_kinds": {},
+        "field": {},
+        "field_kinds": {},
+        "field_most": {},
+        "threats": {},
+        "approaching": {},
+        "approaching_kinds": {},
+        "bands": [],
+        "hostile": dict(hostile or {}),
+        "hostile_kinds": dict(hostile_kinds or {}),
+        "hostile_health": dict(hostile_health or {}),
+        "enemy_lords": {e: 900 + e for e in enemies},
+        "lord_tiles": {e: keeps[e] for e in enemies},
+        "lords_health": {e: army.FIGHT["health"][army.LORD] for e in enemies},
+        "enemy_fortifications": {},
+        "enemy_workers": dict(enemy_workers or {}),
+        "fights": {},
+        "idle": all_ids,
+        "at_ease": all_ids,
+        "goes": {},
+        "out_of_reach": {},
+        "houses": {},
+        "his_assassins": {},
+        "lord_guard": None,
+        "guards": {p.slot: len(all_ids)},
+        "_obs_tick": tick,
+    }
+    pic.update(extra)
+    return pic
+
+
+# ===========================================================================
+# 1. Focus-Fire Protection, Exact Delta Dispatch, Council Multi-Front & Riders
+# ===========================================================================
+
+
+def test_lead_protects_worker_hunt_riders_secondary_front_and_lord_focus_from_focus_fire():
+    """End-to-end lead() -> announce() -> dummy Hands:
+    - Worker-hunt, rider skirmish, secondary-front, and explicit Lord-focus shooters survive
+      `focus_fire_ranged` even with nearby enemy fighters in range;
+    - ZERO `KeyError: 'place'` in `announce()`/`hand_on()`;
+    - Regular unprotected archers still receive focus-fire cleanly!"""
+    p, dh = _make_player(slot=1, pack_id="sovereign")
+    p.home = (60, 190)
+    # 1) End-to-end Council multi-front (secondary front targeting worker 801) + primary assault
+    p.mind_decision = SimpleNamespace(
+        active_strategy="mil.raid_race",
+        military_intent=SimpleNamespace(
+            action="multi_front_strike:mobile_skirmish",
+            params={"squad_fronts": 2, "commit_attack": True, "primary_role": "mobile_skirmish"},
+        ),
+        team_intent=SimpleNamespace(action="solo_no_ally", params={"joint_target": None}),
+    )
+    melee_ids = list(range(100, 118))
+    ranged_ids = list(range(200, 224))
+    # Place enemy fighter 701 right next to our ranged units so focus_fire_ranged WOULD overwrite
+    # them if they were not protected!
+    pic = _lead_picture(
+        p,
+        tick=4000,
+        melee_ids=melee_ids,
+        ranged_ids=ranged_ids,
+        ranged_kind=facts.HORSE_ARCHER,
+        positions={
+            **{nr: (68, 190) for nr in melee_ids},
+            **{nr: (70, 315) for nr in ranged_ids},
+        },
+        enemies=(3, 4),
+        keeps={1: (60, 190), 3: (220, 190), 4: (60, 350)},
+        defence={3: 4, 4: 6},
+        enemy_workers={801: {"owner": 4, "type": facts.PEASANT, "pos": (80, 330)}},
+        hostile={701: (78, 315), 903: (220, 190)},
+        hostile_kinds={701: facts.ARAB_SWORDSMAN, 903: facts.LORD},
+        hostile_health={701: 1000, 903: 50000},
+    )
+    # Must NOT raise KeyError: 'place' in announce() / hand_on()!
+    p.lead({"tick": 4000}, pic)
+
+    sec_units = set(p.council.secondary_front_units)
+    assert len(sec_units) >= 4
+    assert 4 in p.multi_front_assignments
+    # Secondary-front & explicit-target shooters MUST NOT appear in focus_fire_map!
+    assert sec_units.isdisjoint(p.focus_fire_map.keys())
+    assert set(p.council.explicit_target_units).isdisjoint(p.focus_fire_map.keys())
+    # Verify secondary-front units were NOT overridden by focus-fire onto enemy fighter 701!
+    overridden = [
+        (u_list, tgt)
+        for u_list, what, tgt in dh.orders
+        if what == "unit" and tgt == 701 and (set(u_list) & sec_units)
+    ]
+    assert overridden == [], f"Secondary-front shooters overwritten by focus-fire: {overridden}"
+
+    # 2) Explicit Riders + Lord-focus + Worker-hunt + Siege-escort protection in one lead() pass:
+    p2, dh2 = _make_player(slot=1, rules=corpus.VANILLA)
+    p2.home = (100, 100)
+    # Stub council.decide to emit canonical explicit tactical orders + 1 regular guarding archer (305)
+    # and 1 idle Horse Archer (302) for `self.riders.decide()`!
+    p2.council.decide = lambda _s: [
+        {
+            "mode": "strike",
+            "verb": "attack",
+            "units": [301],
+            "target": 801,
+            "because": {"reason": "campaign_harass", "place": 3, "role": "worker_hunt"},
+        },
+        {
+            "mode": "strike",
+            "verb": "attack",
+            "units": [303],
+            "target": 903,  # Enemy Lord!
+            "because": {"reason": "campaign_assault", "place": 3, "role": "lord_focus"},
+        },
+        {
+            "mode": "strike",
+            "verb": "attack",
+            "units": [304],
+            "target": 702,
+            "because": {"reason": "covers_strike", "place": 3, "role": "siege_escort"},
+        },
+        {
+            "mode": "guard",
+            "verb": "guard",
+            "units": [302, 305],
+            "at": (100, 100),
+            "because": {"reason": "guard_home", "place": 1},
+        },
+    ]
+    pic2 = _lead_picture(
+        p2,
+        tick=4200,
+        ranged_ids=[301, 302, 303, 304, 305],
+        positions={
+            301: (180, 180),
+            302: (165, 200),  # Horse Archer in standoff reach of worker 801 at (180, 200)
+            303: (180, 185),
+            304: (180, 188),
+            305: (178, 182),  # Regular unprotected Arab Archer guarding -> SHOULD focus-fire 701!
+        },
+        kinds={
+            301: facts.ARAB_ARCHER,
+            302: facts.HORSE_ARCHER,
+            303: facts.ARAB_ARCHER,
+            304: facts.ARAB_ARCHER,
+            305: facts.ARAB_ARCHER,
+        },
+        enemies=(3,),
+        keeps={1: (100, 100), 3: (240, 240)},
+        enemy_workers={801: {"owner": 3, "type": facts.PEASANT, "pos": (180, 200)}},
+        hostile={701: (182, 182), 702: (186, 188), 903: (190, 185)},
+        hostile_kinds={
+            701: facts.ARAB_SWORDSMAN,
+            702: facts.ARAB_ARCHER,
+            903: facts.LORD,
+        },
+        hostile_health={701: 1000, 702: 10000, 903: 50000},
+    )
+    p2.lead({"tick": 4200}, pic2)
+
+    # Rider 302 was claimed by self.riders and ordered (attack or kite move) without being hijacked!
+    assert 302 in p2._owned_rider_ids
+    assert 302 in p2.riders.assigned
+    rider_orders = [(u_list, what, tgt) for u_list, what, tgt in dh2.orders if 302 in u_list]
+    assert rider_orders, f"Expected rider 302 order from self.riders, got orders={dh2.orders}"
+    assert not any(what == "unit" and tgt == 701 for _u, what, tgt in rider_orders), (
+        f"Rider 302 was overwritten by focus_fire_ranged onto 701: {rider_orders}"
+    )
+
+    # Protected shooters 301 (worker_hunt), 302 (riders), 303 (lord_focus), 304 (siege_escort)
+    # MUST NOT be in focus_fire_map, while unprotected archer 305 MUST be assigned to 701!
+    for protected_id in (301, 302, 303, 304):
+        assert protected_id not in p2.focus_fire_map
+    assert p2.focus_fire_map.get(305) == 701
+
+    # Reset in new_match() clears self.riders cleanly!
+    p2.new_match()
+    assert p2.riders.plan is None
+    assert p2.riders.assigned == set()
+    assert p2._owned_rider_ids == set()
+
+
+@pytest.mark.parametrize(
+    "mil_action,commit_attack,camp_enabled",
+    [
+        ("hold_and_prepare:mobile_skirmish", False, True),
+        ("build_defence_chest", False, True),
+        ("recruit_and_mass:mobile_skirmish", False, True),
+        ("fallback_fortify_keep:mobile_skirmish", False, True),
+        ("emergency_home_defense", True, True),
+        ("defend_home", True, True),
+        ("multi_front_strike:mobile_skirmish", True, False),
+    ],
+)
+def test_lead_emits_zero_secondary_attacks_when_unauthorized(
+    mil_action, commit_attack, camp_enabled
+):
+    """When commit_attack=False / hold / emergency / campaigns disabled, lead() emits ZERO
+    secondary-front attacks!"""
+    p, _dh = _make_player(slot=1, pack_id="sovereign")
+    p.home = (60, 190)
+    p.mind_decision = SimpleNamespace(
+        active_strategy="mil.raid_race",
+        military_intent=SimpleNamespace(
+            action=mil_action,
+            params={"squad_fronts": 2, "commit_attack": commit_attack},
+        ),
+        team_intent=SimpleNamespace(action="solo_no_ally", params={"joint_target": None}),
+    )
+    pic = _lead_picture(
+        p,
+        tick=4000,
+        melee_ids=list(range(100, 118)),
+        ranged_ids=list(range(200, 224)),
+        ranged_kind=facts.HORSE_ARCHER,
+        enemies=(3, 4),
+        keeps={1: (60, 190), 3: (220, 190), 4: (60, 350)},
+        enemy_workers={801: {"owner": 4, "type": facts.PEASANT, "pos": (80, 330)}},
+        campaign_enabled=camp_enabled,
+    )
+    p.lead({"tick": 4000}, pic)
+    assert p.council.secondary_front_units == frozenset()
+    assert p.multi_front_assignments == {}
+
+
+def test_focus_fire_exact_delta_dispatch_never_double_overkills():
+    """Astra P0 #4: 2 shooters + 2 one-HP targets dispatches {1: 20, 2: 21} cleanly!
+    When shooter 1 already targeted 20 and shooter 2 arrives, delta dispatch sends ONLY
+    {2: 21} directly — NEVER re-running focus_fire on [2] alone (which degenerated into {2: 20})!"""
+    p, dh = _make_player(slot=1, rules=corpus.VANILLA)
+    p.home = (100, 100)
+    p.council.decide = lambda _s: []
+
+    # Tick 1: Only shooter 1 is present -> targets 20 (1 HP)
+    pic1 = _lead_picture(
+        p,
+        tick=4000,
+        ranged_ids=[1],
+        positions={1: (100, 100)},
+        kinds={1: facts.ARAB_ARCHER},
+        enemies=(3,),
+        keeps={1: (100, 100), 3: (250, 250)},
+        hostile={20: (110, 100), 21: (110, 102)},
+        hostile_kinds={20: facts.ARAB_ARCHER, 21: facts.ARAB_ARCHER},
+        hostile_health={20: 1, 21: 1},
+    )
+    p.lead({"tick": 4000}, pic1)
+    assert p._last_focus_fire == {1: 20}
+    assert dh.orders == [([1], "unit", 20)]
+
+    # Tick 2: Shooter 2 arrives while shooter 1 stays on 20 -> global map is {1: 20, 2: 21}.
+    # Delta MUST dispatch ([2], "unit", 21) ONLY — NEVER ([2], "unit", 20) double-overkill!
+    dh.orders.clear()
+    pic2 = _lead_picture(
+        p,
+        tick=4040,
+        ranged_ids=[1, 2],
+        positions={1: (100, 100), 2: (100, 100)},
+        kinds={1: facts.ARAB_ARCHER, 2: facts.ARAB_ARCHER},
+        enemies=(3,),
+        keeps={1: (100, 100), 3: (250, 250)},
+        hostile={20: (110, 100), 21: (110, 102)},
+        hostile_kinds={20: facts.ARAB_ARCHER, 21: facts.ARAB_ARCHER},
+        hostile_health={20: 1, 21: 1},
+    )
+    p.lead({"tick": 4040}, pic2)
+    assert p._last_focus_fire == {1: 20, 2: 21}
+    assert dh.orders == [([2], "unit", 21)], f"Double-overkill regression! Got {dh.orders}"
+
+
+def test_spatial_worker_guard_scan_matches_exact_chebyshev_distance():
+    """Astra P1 #12: Spatial guard grid matches brute-force Chebyshev distance <= 10 exactly."""
+    p, _ = _make_player(slot=1)
+    hostile = {i: (20 + (i * 17) % 300, 20 + (i * 29) % 300) for i in range(1, 150)}
+    hostile_kinds = dict.fromkeys(hostile, facts.ARAB_SWORDSMAN)
+    hostile[999] = (200, 200)  # Enemy worker (NOT a guard!)
+    hostile_kinds[999] = facts.PEASANT
+    workers = {
+        1000 + j: {
+            "owner": 3,
+            "type": facts.PEASANT,
+            "pos": (30 + (j * 23) % 280, 30 + (j * 31) % 280),
+        }
+        for j in range(80)
+    }
+    pic = {
+        "home": (50, 50),
+        "keeps": {1: (50, 50), 3: (350, 350)},
+        "lord_tiles": {3: (350, 350)},
+        "hostile": hostile,
+        "hostile_kinds": hostile_kinds,
+        "enemy_workers": workers,
+    }
+    fast = p._unprotected_workers_for(pic, 3)
+
+    guard_pts = [pt for nr, pt in hostile.items() if hostile_kinds[nr] not in run.takings.WORKERS]
+    brute = sorted(
+        (army.distance(tuple(info["pos"]), (50, 50)), w_nr, tuple(info["pos"]))
+        for w_nr, info in workers.items()
+        if army.distance(tuple(info["pos"]), (350, 350)) > 10
+        and not any(army.distance(tuple(info["pos"]), gp) <= 10 for gp in guard_pts)
+    )
+    assert fast == brute
+
+
+# ===========================================================================
+# 2. Opus #2 — `_is_mind_hold` Inversion Fix
+# ===========================================================================
+
+
+@pytest.mark.parametrize(
+    "action,expected",
+    [
+        ("hold_and_build", True),
+        ("hold_and_prepare:ranged_dps", True),
+        ("hold_and_defend", True),
+        ("build_defence_chest", True),
+        ("recruit_and_mass:ranged_dps", True),
+        ("recruit_and_mass:siege_breach", True),
+        ("defend_home", True),
+        ("emergency_home_defense", True),
+        ("fallback_fortify_keep:ranged_dps", True),
+        ("fallback_stabilize_economy:ranged_dps", True),
+        ("launch_strike", False),
+        ("focused_strike:siege_breach", False),
+        ("multi_front_strike:mobile_skirmish", False),
+    ],
+)
+def test_is_mind_hold_recognizes_all_non_commit_actions(action, expected):
+    assert run._is_mind_hold(action) is expected
+
+
+@pytest.mark.parametrize(
+    "mil_action,commit_flag,expected_min",
+    [
+        ("focused_strike:siege_breach", True, 27),
+        ("launch_strike", True, 27),
+        ("build_defence_chest", False, 33),
+        ("build_defence_chest", True, 33),  # Even when lcb_win_prob passed, chest hold NEVER drops!
+        ("recruit_and_mass:ranged_dps", False, 33),
+        ("recruit_and_mass:ranged_dps", True, 33),
+        ("hold_and_prepare:ranged_dps", False, 33),
+        ("fallback_fortify_keep:ranged_dps", False, 33),
+    ],
+)
+def test_siege_fortress_launch_minimum_never_drops_to_18_on_hold_actions(
+    mil_action, commit_flag, expected_min
+):
+    """Opus #2: Refusing to attack MUST keep SiegeFortress campaign_min_army at 33 (or 27 on
+    commit), NEVER dropping down to default 18!"""
+    p, _ = _make_player(slot=2, pack_id="siege_fortress")
+    seen_pics: list[dict] = []
+    p.council.decide = lambda pic: seen_pics.append(dict(pic)) or []
+    p.mind_decision = SimpleNamespace(
+        active_strategy="mil.turtle_then_strike",
+        military_intent=SimpleNamespace(
+            action=mil_action,
+            params={"commit_attack": commit_flag, "squad_fronts": 1},
+        ),
+        team_intent=SimpleNamespace(action="solo_no_ally", params={"joint_target": None}),
+    )
+    pic = _lead_picture(p, tick=4000, enemies=(1,), keeps={2: (100, 100), 1: (250, 250)})
+    p.lead({"tick": 4000}, pic)
+    assert seen_pics
+    assert seen_pics[0]["campaign_min_army"] == expected_min
+    assert seen_pics[0]["campaign_min_army"] >= 27
+
+
+# ===========================================================================
+# 3. Unified ResourceLedger Transactions, Tribute, 10k Cap, Euro Melee & Siege
+# ===========================================================================
+
+
+def test_supply_respects_ledger_blocks_80g_catapult_overcommit_and_tracks_partial_and_starvation():
+    """Astra P0 #5:
+    - 80g + 2 lord guards (160g) + defense chest (255g) + empty catapult (`gold_to_spare == -335`):
+      `supply()` MUST NOT overspend 110g!
+    - Funded purchase records accepted gold in BOTH `self.ledger` AND `_tick_spent`, refunding
+      unused delta on partial acceptance!
+    - Starvation (`food == 0`) survival exception buys 1 lot up to physical gold & records spend!"""
+    # Case 1: 80g + 2 lord guards + defense chest + empty catapult -> 0 lots queued!
+    p, dh = _make_player(slot=2)
+    p.chest_seen = 255
+    p.open_needs = [
+        {"purpose": "lord_guard", "unit_type": army.ARAB_SWORDSMAN, "missing": 2, "size": 2}
+    ]
+    p.buying[works.STONE] = 11.0  # 2 lots = 10 stone = 110g
+    p.siege_tracker.sync([{"nr": 601, "type": facts.CATAPULT, "stone_ammo": 0}])
+    pic_broke = {
+        "tick": 3000,
+        "blind": True,
+        "gold": 80,
+        "stone": 0,
+        "wood": 20,
+        "food": 40,
+        "population": 24,
+        "rations": economy.NORMAL,
+        "popularity": 75.0,
+        "goods": {works.STONE: 0, works.FRUIT: 40, works.WOOD: 20},
+        "buildings": {economy.MARKET_TYPE: 1, p.types["BT_GRANARY"]: 1},
+        "enemies": [1],
+        "means": {"idle": 4, "income": 0.0},
+    }
+    assert p.gold_to_spare(pic_broke) == pytest.approx(-335.0)
+    p.supply({"tick": 3000, "buildings": {}, "units": {}, "players": []}, pic_broke)
+    assert dh.buys == [], f"Overcommitted with gold_to_spare=-335: {dh.buys}"
+    assert p._tick_spent == 0
+
+    # Case 2: Funded catapult stone purchase with partial acceptance (1 of 2 lots accepted) ->
+    # commits 55g in BOTH ledger and _tick_spent, refunds the 2nd 55g lot cleanly!
+    calls = {"n": 0}
+
+    def _partial_buy(_ware, _lots):
+        calls["n"] += 1
+        return 1 if calls["n"] == 1 else 0
+
+    p2, dh2 = _make_player(slot=2, hands_obj=_RecordingHands(buy_behavior=_partial_buy))
+    p2.chest_seen = 100
+    p2.buying[works.STONE] = 11.0  # 1 lot = 55g, 2 lots = 110g
+    p2.siege_tracker.sync([{"nr": 601, "type": facts.CATAPULT, "stone_ammo": 0}])
+    pic_funded = dict(pic_broke, gold=300)
+    p2.supply({"tick": 3000, "buildings": {}, "units": {}, "players": []}, pic_funded)
+    assert p2._tick_spent == pytest.approx(55.0)
+    assert p2.ledger.unsettled("gold") == pytest.approx(55.0)
+    # Remaining available gold = 300 - 100(chest) - 55(committed) = 145g (2nd lot refunded!)
+    assert p2.ledger.available("gold") == pytest.approx(145.0)
+
+    # Case 3: Starvation (`food == 0`) with 60g physical gold & 255g defense chest -> buys 1 lot (40g)!
+    p3, dh3 = _make_player(slot=2)
+    p3.chest_seen = 255
+    p3.buying[works.FRUIT] = 8.0  # 1 lot = 40g
+    pic_starve = dict(pic_broke, gold=60, food=0, goods={works.FRUIT: 0})
+    view_gran = {
+        "tick": 3000,
+        "buildings": {f"2:{p3.types['BT_GRANARY']}": 1},
+        "units": {},
+        "players": [],
+    }
+    p3.supply(view_gran, pic_starve)
+    assert len(dh3.buys) == 1 and dh3.buys[0][0] in works.FOOD
+    assert p3._tick_spent == pytest.approx(40.0)
+    assert p3.ledger.unsettled("gold") == pytest.approx(40.0)
+
+
+def test_refused_and_partial_building_construction_releases_ledger_and_restores_budget():
+    """Planned construction reserves in `self.ledger`; refused orders release reservation and
+    restore working materials, while partial batch `[True, False]` commits only accepted!"""
+    p, dh = _make_player(
+        slot=2,
+        hands_obj=_RecordingHands(build_all_behavior=lambda sites: [True, False][: len(sites)]),
+    )
+    pic = {
+        "tick": 2000,
+        "gold": 500,
+        "wood": 60,
+        "stone": 40,
+        "goods": {works.WOOD: 60, works.STONE: 40, 15: 500},
+        "buildings": {},
+        "enemies": [],
+        "means": {"idle": 6, "income": 0.0},
+        "blind": True,
+    }
+    p._refresh_resource_ledger(pic, 2000, men=False, chest=False)
+
+    # Simulate 2 planned buildings (each 20 wood, 100 gold) going through send_off with [True, False]
+    tok1 = p.ledger.reserve("economy", gold=100, wood=20, label="build:1")
+    tok2 = p.ledger.reserve("economy", gold=100, wood=20, label="build:2")
+    assert tok1 is not None and tok2 is not None
+    assert p.ledger.available("gold") == pytest.approx(300.0)
+    assert p.ledger.available("wood") == pytest.approx(20.0)
+
+    o1 = {
+        "code": works.FLETCHER,
+        "place": (105, 105),
+        "tick": 2000,
+        "count": 1,
+        "_ledger_token": tok1,
+        "_deducted_cost": (20.0, 0.0, 0.0, 0.0, 100.0),
+    }
+    o2 = {
+        "code": works.FLETCHER,
+        "place": (110, 105),
+        "tick": 2000,
+        "count": 2,
+        "_ledger_token": tok2,
+        "_deducted_cost": (20.0, 0.0, 0.0, 0.0, 100.0),
+    }
+    p.orders.extend([o1, o2])
+    p._deduct_materials(pic, wood=40, gold=200)
+    p.wood_built = 40
+    s_snap = {"wood": 20, "peasants": 6, "open_jobs": 0, "population": 24, "housing": 32}
+
+    built = p.send_off(
+        2000,
+        [(o1, s_snap, (105, 105), None), (o2, s_snap, (110, 105), None)],
+        picture=pic,
+    )
+    assert built == [works.FLETCHER]
+    # Order 2 was refused: its 20 wood and 100 gold were restored to `pic` AND released in ledger!
+    assert pic["wood"] == pytest.approx(40.0)
+    assert pic["gold"] == pytest.approx(400.0)
+    assert p.ledger.reserved("gold") == pytest.approx(0.0)
+    assert p.ledger.reserved("wood") == pytest.approx(0.0)
+    assert o1 in p.orders and o2 not in p.orders
+
+
+def test_tribute_500g_recorded_in_paid_ledger_and_preserves_income():
+    """Opus Team: Sending 500g allied tribute appears in BOTH `p.paid` AND
+    `p.ledger.tribute_spent_gold` (plus `_tick_spent`), keeping monthly income intact!"""
+    p, dh = _make_player(slot=2)
+    p.wealth = [(1000, 1000.0), (1800, 700.0)]  # Earned 200g net after sending 500g tribute!
+    pic = {
+        "tick": 1400,
+        "gold": 1000,
+        "goods": {facts.WARE_RT["GOLD"]: 1000},
+        "teams": {2: 1, 3: 1, 1: 2},
+        "team": 1,
+        "allies": [3],
+    }
+    p._refresh_resource_ledger(pic, 1400, men=False, chest=False)
+    _decs, sent = p.send_allied_tribute(
+        1400,
+        pic,
+        [{"to": 3, "ware": facts.WARE_RT["GOLD"], "amount": 500, "urgency": 2.0}],
+        reserves={facts.WARE_RT["GOLD"]: 200},
+    )
+    assert len(sent) == 1 and sent[0].amount == 500
+    assert (1400, 500) in p.paid
+    assert p.ledger.tribute_spent_gold == pytest.approx(500.0)
+    assert p._tick_spent == 500
+    # Monthly income: (700 - 1000 + 500) / 800 = +0.25 g/tick (NOT 0.0!)
+    assert p.income() == pytest.approx(0.25)
+
+
+def test_ring_bastion_and_siege_honor_defense_chest_and_release_on_refusal():
+    """Ring (`lay_ring`/`buy_stone`), `bastion()`, and `manage_siege_production()` honor
+    `defense_chest_floor` and NEVER deduct materials for refused placements!"""
+    # 1. lay_ring() refused (masonry returns 0) -> deducts ZERO wood/stone, releases reservation!
+    p_ring, dh_ring = _make_player(slot=2, hands_obj=_RecordingHands(masonry_return=0))
+    p_ring.mason.begun = True
+    wall_part = SimpleNamespace(
+        stone=8, wood=0, kind="wall", tiles=[(100 + i, 100) for i in range(8)]
+    )
+    p_ring.mason.orders = lambda _w, _h, _n: [wall_part]
+    p_ring.mason.strokes = lambda _m, _men: []
+    work_obj = SimpleNamespace(
+        lay=[wall_part],
+        men=0,
+        gain=500.0,
+        lack={mason.STONE: 20},
+    )
+    p_ring.chest_seen = 600
+    pic_ring = {
+        "tick": 2200,
+        "blind": True,
+        "gold": 500,  # Below defense chest (600g)!
+        "stone": 40,
+        "wood": 30,
+        "goods": {works.STONE: 40, works.WOOD: 30},
+        "buildings": {economy.MARKET_TYPE: 1},
+        "hostile": {},
+        "enemies": [1],
+        "means": {"idle": 4, "income": 0.0},
+    }
+    p_ring.lay_ring(
+        2200, pic_ring, None, work_obj, {mason.STONE: 40, mason.WOOD: 30}, SimpleNamespace()
+    )
+    assert pic_ring["stone"] == 40 and pic_ring["wood"] == 30
+    assert p_ring.ledger.reserved("stone") == pytest.approx(0.0)
+    # buy_stone() MUST respect defense_chest_floor=600 -> 0 stone bought at 500g!
+    assert dh_ring.buys == []
+
+    # 2. manage_siege_production() respects defense_chest_floor -> refuses 100g Guild when gold=200 & chest=250!
+    p_siege, dh_siege = _make_player(slot=2, pack_id="siege_fortress")
+    p_siege.chest_seen = 250
+    mind_siege = SimpleNamespace(
+        military_intent=SimpleNamespace(
+            action="launch_strike", params={"primary_role": "siege_breach", "commit_attack": True}
+        ),
+        castle_intent=SimpleNamespace(action="build_and_man_tower", params={}),
+        team_intent=SimpleNamespace(action="solo_no_ally", params={}),
+    )
+    pic_siege = {
+        "tick": 2500,
+        "blind": True,
+        "home": (100, 100),
+        "keeps": {2: (100, 100), 1: (250, 100)},
+        "enemies": [1],
+        "gold": 200,  # Below chest_seen=250!
+        "wood": 40,
+        "stone": 40,
+        "idle_peasants": 6,
+        "buildings": {army.POST_TYPE: 1},
+        "units": {facts.PEASANT: 6, facts.LORD: 1},
+        "goods": {works.WOOD: 40, works.STONE: 40},
+        "hostile": {},
+        "fortress_towers": [],
+        "enemy_fortifications": {1: 12.0},
+    }
+    acts = p_siege.manage_siege_production(2500, {"tick": 2500}, pic_siege, mind_siege)
+    assert acts == [] and dh_siege.builds == []
+
+
+def test_10k_army_cap_does_not_shrink_when_start_gold_is_spent():
+    """Opus F: Observing 10k start gold at tick < 400 keeps army cap >= 170 even after
+    spending 6,500g down to 3,500g on troops (NEVER shrinking from 170 to 83/64)!"""
+    p, _ = _make_player(slot=2, pack_id="sovereign")
+    # Simulate opening observation at tick 40 with 10,000 start gold
+    p._ensure_opening_strategy(
+        {
+            "tick": 40,
+            "gold": 10000,
+            "wood": 100,
+            "stone": 50,
+            "goods": {works.WOOD: 100, works.STONE: 50},
+        }
+    )
+    assert p._start_gold_seen == 10000
+
+    cap_start = p._mind_army_cap(n_enemies=1, gold=10000, income_per_tick=0.2)
+    cap_mid = p._mind_army_cap(n_enemies=1, gold=3500, income_per_tick=0.2)
+    cap_low = p._mind_army_cap(n_enemies=1, gold=900, income_per_tick=0.2)
+    assert cap_start >= 170
+    assert cap_mid == cap_start >= 170
+    assert cap_low == cap_start >= 170
+
+
+def test_european_melee_pack_keeps_melee_preference_with_empty_open_needs():
+    """Opus European Melee: With `open_needs=[]`, a `heavy_melee` pack (`quartermaster` or
+    custom heavy melee AI) prefers Swordsmen over Crossbowmen instead of forcing ranged_need=True!"""
+    p, dh = _make_player(slot=2, pack_id="quartermaster")
+    p.open_needs = []
+    p.mind_decision = SimpleNamespace(
+        military_intent=SimpleNamespace(
+            action="recruit_and_mass:heavy_melee",
+            params={"primary_role": "heavy_melee"},
+        )
+    )
+    pic = {
+        "tick": 3000,
+        "gold": 1000,
+        "enemies": [1],
+        "buildings": {facts.BARRACKS_TYPE: 1, facts.ARMOURY_TYPE: 1},
+        "goods": {
+            works.SWORDS: 10,
+            works.IRON_ARMOR: 10,
+            works.CROSSBOWS: 10,
+            works.LEATHER: 10,
+        },
+        "units": {facts.SWORDSMAN: 4, facts.CROSSBOWMAN: 2},
+        "means": {"income": 0.5},
+    }
+    ok = p._maybe_recruit_euro(3000, pic, free=5)
+    assert ok is True
+    assert dh.recruited and dh.recruited[0][0] == facts.SWORDSMAN
+
+
+def test_siege_emplacement_shooter_avoidance_crew_counts_and_half_ammo():
+    """Opus Siege + Astra P1 #10:
+    - `_pick_siege_emplacement` uses `emplacement.stands` to avoid visible enemy shooters;
+    - `manage_siege_production` uses `ENGINE_CREW_REQUIRED` (TREBUCHET=3, BATTERING_RAM=4);
+    - `SiegeAmmoTracker` & `reload_siege_engines` honor `rules.siege_half_ammo` (10 vs 20)."""
+    asc = _ascension_rules()
+    p, dh = _make_player(slot=2, rules=asc, pack_id="siege_fortress")
+    p.home = (100, 100)
+
+    # 1. Emplacement scoring: enemy tower at (200, 100), enemy crossbowmen guarding the direct
+    #    north/center line at (150, 100) -> chosen emplacement MUST stand with 0 enemy shooters!
+    pic_emp = {
+        "enemy_fortifications": {
+            1: [{"nr": 50, "type": facts.TOWER_SQUARE_TYPE, "x": 200, "y": 100}]
+        },
+        "hostile": {
+            701: (155, 100),
+            702: (155, 92),
+        },
+        "hostile_kinds": {
+            701: facts.CROSSBOWMAN,
+            702: facts.CROSSBOWMAN,
+        },
+    }
+    stand_pt = p._pick_siege_emplacement(
+        pic_emp,
+        facts.CATAPULT,
+        home=(100, 100),
+        threat_origin=(210, 100),
+        blocked_tiles=set(),
+        enemy_keeps=[(210, 100)],
+    )
+    # Must be inside live Ascension catapult reach (54 effective) of tower (200, 100)
+    assert ((stand_pt[0] - 200) ** 2 + (stand_pt[1] - 100) ** 2) ** 0.5 <= 55.0
+    # Must sit outside enemy Crossbowman Ascension range (40) of (155, 100) & (155, 92)!
+    assert ((stand_pt[0] - 155) ** 2 + (stand_pt[1] - 100) ** 2) ** 0.5 > 40.0
+
+    # 2. ENGINE_CREW_REQUIRED: Ram tent (BT_BATTERINGRAM) requires 4 engineers, Trebuchet tent 3!
+    mind_siege = SimpleNamespace(
+        military_intent=SimpleNamespace(
+            action="launch_strike", params={"primary_role": "siege_breach", "commit_attack": True}
+        ),
+        castle_intent=SimpleNamespace(action="build_and_man_tower", params={}),
+        team_intent=SimpleNamespace(action="solo_no_ally", params={}),
+    )
+    cols = [
+        "number",
+        "owner",
+        "type",
+        "x",
+        "y",
+        "state",
+        "target_kind",
+        "target_unit",
+        "target_building",
+    ]
+    seen_ram_treb = {
+        "units": {
+            "columns": cols,
+            "rows": [
+                [301, 2, facts.ENGINEER, 102, 100, 0, 0, 0, 0],
+                [302, 2, facts.ENGINEER, 103, 100, 0, 0, 0, 0],
+                [303, 2, facts.ENGINEER, 104, 100, 0, 0, 0, 0],
+                [304, 2, facts.ENGINEER, 105, 100, 0, 0, 0, 0],
+                [305, 2, facts.ENGINEER, 106, 100, 0, 0, 0, 0],
+                [306, 2, facts.ENGINEER, 107, 100, 0, 0, 0, 0],
+                [307, 2, facts.ENGINEER, 108, 100, 0, 0, 0, 0],
+            ],
+        },
+        "buildings": {
+            "columns": ["number", "owner", "type", "x", "y", "health"],
+            "rows": [
+                [501, 2, corpus.schema.BT_TREBUCHET, 110, 100, 100],  # needs 3 engineers!
+                [502, 2, corpus.schema.BT_BATTERINGRAM, 115, 100, 100],  # needs 4 engineers!
+            ],
+        },
+    }
+    pic_crew = {
+        "tick": 3000,
+        "blind": True,
+        "home": (100, 100),
+        "keeps": {2: (100, 100), 1: (250, 100)},
+        "enemies": [1],
+        "gold": 2000,
+        "wood": 80,
+        "stone": 80,
+        "idle_peasants": 0,
+        "buildings": {
+            army.POST_TYPE: 1,
+            facts.ENGINEERS_GUILD_TYPE: 1,
+            corpus.schema.BT_TREBUCHET: 1,
+            corpus.schema.BT_BATTERINGRAM: 1,
+        },
+        "units": {facts.ENGINEER: 7, facts.LORD: 1},
+        "goods": {works.WOOD: 80, works.STONE: 80},
+        "hostile": {},
+        "fortress_towers": [],
+        "enemy_fortifications": {1: 12.0},
+    }
+    p.manage_siege_production(3000, {"tick": 3000}, pic_crew, mind_siege, seen=seen_ram_treb)
+    by_tent = {tent_nr: engs for engs, tent_nr in dh.construct_calls}
+    assert len(by_tent[501]) == siege.ENGINE_CREW_REQUIRED[facts.TREBUCHET] == 3
+    assert len(by_tent[502]) == siege.ENGINE_CREW_REQUIRED[facts.BATTERING_RAM] == 4
+
+    # 3. `rules.siege_half_ammo=True` propagates into SiegeAmmoTracker & reload_siege_engines!
+    assert p.siege_tracker.rules is asc
+    reloaded = p.reload_siege_engines(
+        3100,
+        {"stone": 20, "blind": False},
+        engines=[{"nr": 900, "type": facts.CATAPULT, "stone_ammo": 0}],
+    )
+    assert len(reloaded) == 1
+    assert reloaded[0].boulders_added == 10
+
+    p_van, _ = _make_player(slot=2, rules=corpus.VANILLA)
+    reloaded_van = p_van.reload_siege_engines(
+        3100,
+        {"stone": 20, "blind": False},
+        engines=[{"nr": 900, "type": facts.CATAPULT, "stone_ammo": 0}],
+    )
+    assert len(reloaded_van) == 1
+    assert reloaded_van[0].boulders_added == 20
+
+
+# ===========================================================================
+# 4. Opus #4 — Authoring Honesty (Field-Driven Policy, Difficulty, Context Parity)
+# ===========================================================================
+
+
+def test_authoring_honesty_renaming_pack_produces_identical_behavior_and_difficulty_honored():
+    """Opus #4:
+    - Renaming `siege_fortress` -> `custom_fortress_x` yields 100% identical ring policy,
+      ledger priority ordering, and sync_storm;
+    - Renaming `assassin_raider` -> `custom_shadow_x` preserves `sync_storm=True` & nemesis cadence;
+    - `pack.difficulty = 'nemesis'` honors nemesis cadence (4 ticks, scale 0.5) when `engine_config`
+      does not override `wits_tier`, while explicit `engine_config.wits_tier` still overrides!"""
+    sf_orig = _get_pack("siege_fortress")
+    sf_dict = sf_orig.to_dict()
+    sf_dict["id"] = "custom_fortress_x"
+    sf_dict["name"] = "Custom Fortress X"
+    sf_renamed = validate_pack(sf_dict)
+
+    p_orig, _ = _make_player(slot=2, pack=sf_orig)
+    p_ren, _ = _make_player(slot=2, pack=sf_renamed)
+    pic_ring = {
+        "buildings": {
+            p_orig.types[works.DAIRY_FARM]: 2,
+            army.POST_TYPE: 1,
+        },
+        "allies": [],
+        "threats": {},
+        "approaching": {},
+        "hostile": {},
+    }
+    assert p_orig._small_ring_policy(pic_ring) == p_ren._small_ring_policy(pic_ring) == (True, True)
+    assert p_orig._ledger_priority_order() == p_ren._ledger_priority_order()
+    assert p_orig.ledger.priority_order == p_ren.ledger.priority_order
+    assert p_orig._wants_sync_storm() == p_ren._wants_sync_storm() is False
+
+    # Assassin Raider renamed -> sync_storm=True AND nemesis difficulty honored!
+    ar_orig = _get_pack("assassin_raider")
+    ar_dict = ar_orig.to_dict()
+    ar_dict["id"] = "custom_shadow_x"
+    ar_dict["name"] = "Custom Shadow X"
+    ar_renamed = validate_pack(ar_dict)
+
+    p_ar, _ = _make_player(slot=2, pack=ar_renamed, engine_config=None)
+    assert p_ar._wants_sync_storm() is True
+    assert p_ar.mind_engine.wits.tier == "nemesis"
+    assert p_ar.mind_engine.wits.decision_cadence_ticks == 4
+    assert p_ar.wits_tier == "nemesis"
+    assert p_ar.wits_cadence_scale == pytest.approx(0.5)
+
+    # EngineBridgeConfig without explicit `wits_tier` STILL honors `pack.difficulty = 'nemesis'`!
+    p_ar_cfg, _ = _make_player(
+        slot=2,
+        pack=ar_renamed,
+        engine_config=EngineBridgeConfig(enabled=True, wits_tier=None),
+    )
+    assert p_ar_cfg.mind_engine.wits.tier == "nemesis"
+    assert p_ar_cfg.mind_engine.wits.decision_cadence_ticks == 4
+
+    # Explicit `engine_config.wits_tier='casual'` cleanly overrides pack.difficulty!
+    p_ar_ovr, _ = _make_player(
+        slot=2,
+        pack=ar_renamed,
+        engine_config=EngineBridgeConfig(enabled=True, wits_tier="casual"),
+    )
+    assert p_ar_ovr.mind_engine.wits.tier == "casual"
+    assert p_ar_ovr.mind_engine.wits.decision_cadence_ticks == 80
+    assert p_ar_ovr.wits_cadence_scale == pytest.approx(1.5)
+
+
+def test_build_mind_context_balance_aware_castle_values_and_harass_and_breach_normalization():
+    """`_build_mind_context` passes balance-aware tower/wall/moat values (matching `tools/creator.py`)
+    and normalizes `"HARASS_AND_BREACH"` -> `"ENCLOSE"` so castle progress is never 0%!"""
+    p_van, _ = _make_player(slot=2, rules=corpus.VANILLA, pack_id="siege_fortress")
+    p_asc, _ = _make_player(slot=2, rules=_ascension_rules(), pack_id="siege_fortress")
+    p_van.settled = p_asc.settled = True
+    p_van.ring_whole = p_asc.ring_whole = True
+
+    pic = {
+        "tick": 3200,
+        "home": (100, 100),
+        "enemies": [1],
+        "allies": [],
+        "threats": {},
+        "approaching": {},
+        "lords_health": {},
+        "buildings": {p_van.types["BT_GRANARY"]: 1, p_van.types[works.HUT]: 3},
+        "fortress_towers": [{"id": 1, "attached": True, "type": facts.TOWER_SQUARE_TYPE}],
+        "critical_job_vacancies": 0,
+    }
+    ctx_van = p_van._build_mind_context(pic)
+    ctx_asc = p_asc._build_mind_context(pic)
+
+    # Ascension cuts Tower4 stone 35->25 and GatehouseLarge stone 20->15 -> higher tower & wall value!
+    assert ctx_asc.tower_base_value > ctx_van.tower_base_value
+    assert ctx_asc.wall_base_value > ctx_van.wall_base_value
+    assert ctx_van.moat_base_roi in (0.52, 0.62)
+    # Settled + attached tower + ring_whole previously emitted raw "HARASS_AND_BREACH" (0% progress);
+    # now normalized via `normalize_castle_phase` -> "ENCLOSE"!
+    assert ctx_van.current_castle_phase == normalize_castle_phase("HARASS_AND_BREACH") == "ENCLOSE"
+    assert ctx_asc.current_castle_phase == "ENCLOSE"
+
+
+# ===========================================================================
+# 5. Astra P1 #11 & #12 — Frozen Reproducibility & Per-Seat Telemetry
+# ===========================================================================
+
+
+def test_frozen_reproducibility_ignores_poisoned_experience_and_yield_memory(tmp_path):
+    """Poisoning unrelated `erfahrung.jsonl` and `yield_memory.json` produces bit-for-bit
+    identical `known`, `yield_mem`, and `value()` under `frozen=True`!"""
+    clean_dir = tmp_path / "clean"
+    poison_dir = tmp_path / "poison"
+    clean_dir.mkdir()
+    poison_dir.mkdir()
+
+    asc = _ascension_rules()
+    bal_fp = corpus.balance_fingerprint(asc)
+    rules_key = f"{corpus.physics_fingerprint(asc)}:{bal_fp}"
+
+    # Write heavily poisoned erfahrung.jsonl + yield_memory.json in poison_dir!
+    poison_exp = poison_dir / run.EXPERIENCE
+    poison_exp.write_text(
+        json.dumps(
+            {
+                "game": rules_key,
+                "books": run.BOOKS,
+                "worth": {"wood": 99999.0, "fruit": 1.0, "bows": 88888.0},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    ym = yield_memory.YieldMemory()
+    ym.observe(asc, works.WOOD, 12.0, 77777.0, workers=50.0)
+    poison_ym = poison_dir / "yield_memory.json"
+    ym.save(str(poison_ym))
+
+    p_clean, _ = _make_player(
+        slot=2,
+        rules=asc,
+        pack_id="eco_boomer",
+        frozen=True,
+        experience=str(clean_dir / run.EXPERIENCE),
+        yield_memory_path=str(clean_dir / "yield_memory.json"),
+    )
+    p_poison, _ = _make_player(
+        slot=2,
+        rules=asc,
+        pack_id="eco_boomer",
+        frozen=True,
+        experience=str(poison_exp),
+        yield_memory_path=str(poison_ym),
+    )
+    p_clean.learn(100)
+    p_poison.learn(100)
+
+    # Bit-for-bit identical under frozen=True!
+    assert p_clean.known == p_poison.known == {}
+    assert p_clean.yield_mem.cell_count() == p_poison.yield_mem.cell_count() == 0
+    assert p_clean.value(works.WOOD) == p_poison.value(works.WOOD)
+    assert p_clean.value(works.FRUIT) == p_poison.value(works.FRUIT)
+
+    # Contrast: unfrozen Player DOES load the disk experience & yield memory
+    p_unfrozen, _ = _make_player(
+        slot=2,
+        rules=asc,
+        pack_id="eco_boomer",
+        frozen=False,
+        experience=str(poison_exp),
+        yield_memory_path=str(poison_ym),
+    )
+    p_unfrozen.learn(100)
+    assert p_unfrozen.known[works.WOOD] == pytest.approx(99999.0)
+    assert p_unfrozen.yield_mem.cell_count() > 0
+
+    # Pinned immutable prior matches ONLY when BOTH `(balance_fingerprint, policy_fingerprint)` match!
+    pol_fp = p_clean._policy_fingerprint()
+    p_pinned_ok, _ = _make_player(
+        slot=2,
+        rules=asc,
+        pack_id="eco_boomer",
+        frozen=True,
+        frozen_prior={
+            "balance_fingerprint": bal_fp,
+            "policy_fingerprint": pol_fp,
+            "known": {works.WOOD: 42.5},
+            "months": 3,
+        },
+    )
+    p_pinned_ok.learn(100)
+    assert p_pinned_ok.known[works.WOOD] == pytest.approx(42.5)
+
+    p_pinned_bad, _ = _make_player(
+        slot=2,
+        rules=asc,
+        pack_id="eco_boomer",
+        frozen=True,
+        frozen_prior={
+            "balance_fingerprint": "wrong-balance-fp",
+            "policy_fingerprint": pol_fp,
+            "known": {works.WOOD: 42.5},
+            "months": 3,
+        },
+    )
+    p_pinned_bad.learn(100)
+    assert works.WOOD not in p_pinned_bad.known
+
+
+def test_multiseat_per_seat_telemetry_records_live_reads_cache_hits_and_dispatches():
+    """Astra P1 #12: Multi-seat cached snapshot reuse updates `_seat_telemetry` explicitly
+    instead of leaving a seat looking blind!"""
+    cache = run.MatchCache()
+    p1, _ = _make_player(slot=2, match_cache=cache)
+    p2, _ = _make_player(slot=3, match_cache=cache)
+
+    # Seat 2 reads live at tick 4000 -> live_reads=1, cache_hits=0
+    p1.lists(4000)
+    assert p1._seat_telemetry["live_reads"] == 1
+    assert p1._seat_telemetry["cache_hits"] == 0
+    assert p1._seat_telemetry["last_obs_tick"] == 4000
+    assert p1._seat_telemetry["snapshot_age"] == 0
+
+    # Seat 3 reuses cached snapshot at tick 4000 -> cache_hits=1, live_reads=0, last_obs_tick=4000!
+    p2.lists(4000)
+    assert p2._seat_telemetry["cache_hits"] == 1
+    assert p2._seat_telemetry["live_reads"] == 0
+    assert p2._seat_telemetry["last_obs_tick"] == 4000
+    assert p2._seat_telemetry["snapshot_age"] == 0
+
+    # Decision & dispatch telemetry increments cleanly in lead() + hand_on()
+    p2.council.decide = lambda _s: [
+        {
+            "mode": "strike",
+            "verb": "move",
+            "units": [101],
+            "to": (150, 150),
+            "because": {"reason": "campaign_assault", "place": 1},
+        }
+    ]
+    pic = _lead_picture(
+        p2,
+        tick=4020,
+        melee_ids=[101],
+        enemies=(1,),
+        keeps={3: (100, 100), 1: (250, 250)},
+        _obs_tick=4000,
+    )
+    p2.lead({"tick": 4020}, pic)
+    assert p2._seat_telemetry["last_decision_tick"] == 4020
+    assert p2._seat_telemetry["last_obs_tick"] == 4000
+    assert p2._seat_telemetry["snapshot_age"] == 20
+    assert p2._seat_telemetry["dispatches"] >= 1
+
+
+# ===========================================================================
+# 6. Astra P0 #6 — Custom Seat Acquisition & Authoritative Seat Manifest
+# ===========================================================================
+
+
+def test_custom_seat_profile_acquires_assigned_slot_without_grabbing_native_opponent():
+    """Explicit `--seat-profile 2=custom.json` for `(slot=2, ai=6)` acquires seat 2 cleanly
+    without hijacking unrelated native seat 3 (`ai=6`) and NEVER emits wildcard `*:6`!"""
+    seat_profiles = {2: str(REPO / "ai" / "personalities" / "sovereign" / "ai.json")}
+    order_str = run.seat_order(None, seat_profiles=seat_profiles)
+    assert "2:*" in order_str.split()
+    assert "*:6" not in order_str.split()
+
+    seats = run.Seats(
+        lambda place, how, say: SimpleNamespace(slot=place, how=how, say=say, learnt=[]),
+        lambda _msg: None,
+        seat_profiles=seat_profiles,
+    )
+    view = {
+        "players": [
+            {"slot": 1, "current_ai": 0, "team": 1},
+            {"slot": 2, "current_ai": 6, "team": 2},  # Custom pack scheduled here!
+            {"slot": 3, "current_ai": 6, "team": 3},  # Unrelated native Caliph!
+        ]
+    }
+    assert seats.places(view) == [2]
+
+
+def test_seat_acquisition_manifest_roundtrip_from_live_batch_to_run(tmp_path):
+    """Full Wave 11D -> Wave 11C contract round-trip:
+    `live_batch.build_seat_acquisition_manifest` -> `write_seat_acquisition_manifest`
+    -> `run.parse_seat_manifest_path` (CLI & env var) -> `run.load_seat_acquisition_manifest`
+    -> slot-scoped `seats.txt` + `Seats.places()` + `pack_path` binding + `freeze_learning`!"""
+    custom_pack = tmp_path / "custom_caliph.json"
+    sf_raw = _get_pack("siege_fortress").to_dict()
+    sf_raw["id"] = "custom_caliph_cand"
+    custom_pack.write_text(json.dumps(sf_raw), encoding="utf-8")
+
+    ordered_seats = [
+        live_batch.SeatAssignment(slot=2, corner=0, team=1, agent_id="custom_caliph_cand"),
+        live_batch.SeatAssignment(slot=3, corner=1, team=2, agent_id="samurai"),
+    ]
+    manifest_payload = live_batch.build_seat_acquisition_manifest(
+        match_id="m_roundtrip_01",
+        attempt_uid="m_roundtrip_01:abcd1234",
+        instance="vanilla",
+        balance_mode="vanilla",
+        mode="1v1",
+        ordered_seats=ordered_seats,
+        kis=[6, 16],
+        custom_pack_paths={"custom_caliph_cand": custom_pack},
+        freeze_learning=True,
+    )
+    bridge_dir = tmp_path / "ucp" / "villagestudio"
+    manifest_path = live_batch.write_seat_acquisition_manifest(bridge_dir, manifest_payload)
+
+    # 1. Both CLI `--seat-manifest` and `SELFAWARE_SEAT_MANIFEST` env var parse cleanly
+    assert run.parse_seat_manifest_path(["--seat-manifest", str(manifest_path)], env={}) == str(
+        manifest_path
+    )
+    assert run.parse_seat_manifest_path([], env={run.SEAT_MANIFEST_ENV: str(manifest_path)}) == str(
+        manifest_path
+    )
+
+    # 2. Load & validate manifest schema, slot-scoped seats_txt, pack_paths, freeze_learning
+    loaded = run.load_seat_acquisition_manifest(str(manifest_path))
+    assert loaded["schema"] == "selfaware-seat-manifest.v1"
+    assert loaded["seats_txt"] == "2:6 3:16"
+    assert loaded["freeze_learning"] is True
+    assert loaded["slot_ai_map"] == {2: 6, 3: 16}
+    assert Path(loaded["pack_paths"][2]).resolve() == custom_pack.resolve()
+
+    # 3. `seat_order` writes exact slot-scoped tokens (NEVER wildcard `*:6`!)
+    seats_txt = run.seat_order(None, seat_manifest=loaded)
+    assert seats_txt == "2:6 3:16"
+    assert "*:6" not in seats_txt
+    assert live_batch.seat_tokens_acquire_pair(seats_txt, 2, 6) is True
+    assert live_batch.seat_tokens_acquire_pair(seats_txt, 3, 16) is True
+    assert live_batch.seat_tokens_acquire_pair(seats_txt, 4, 6) is False  # Native slot 4 untouched!
+
+    # 4. `hold_seats` writes exact slot-scoped tokens to `seats.txt`
+    held = run.hold_seats(str(bridge_dir), None, seat_manifest=loaded)
+    try:
+        written_txt = (bridge_dir / run.SEATS).read_text(encoding="ascii")
+        assert written_txt == "2:6 3:16"
+    finally:
+        run.release_seats(held, str(bridge_dir))
+
+    # 5. `Seats.places()` acquires ONLY scheduled `(2, 6)` and `(3, 16)`, NEVER native `(4, 6)`!
+    seats_ctrl = run.Seats(
+        lambda place, how, say: SimpleNamespace(slot=place, how=how, say=say, learnt=[]),
+        lambda _msg: None,
+        seat_manifest=loaded,
+        seat_profiles=loaded["pack_paths"],
+    )
+    view = {
+        "players": [
+            {"slot": 1, "current_ai": 0, "team": 0},
+            {"slot": 2, "current_ai": 6, "team": 1},
+            {"slot": 3, "current_ai": 16, "team": 2},
+            {"slot": 4, "current_ai": 6, "team": 3},  # Unrelated native Caliph -> MUST NOT acquire!
+        ]
+    }
+    assert seats_ctrl.places(view) == [2, 3]
+
+    # 6. Reject invalid schema & reject wildcard tokens in manifest!
+    bad_schema = tmp_path / "bad_schema.json"
+    bad_schema.write_text(json.dumps({"schema": "wrong.v0", "seats": []}), encoding="utf-8")
+    with pytest.raises(ValueError, match="schema"):
+        run.load_seat_acquisition_manifest(str(bad_schema))
+
+    bad_wildcard = tmp_path / "bad_wildcard.json"
+    bad_wildcard.write_text(
+        json.dumps(
+            {
+                "schema": "selfaware-seat-manifest.v1",
+                "seats_txt": "*:6 3:16",
+                "seats": [{"slot": 2, "ai_id": 6}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="slot-scoped"):
+        run.load_seat_acquisition_manifest(str(bad_wildcard))

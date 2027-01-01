@@ -65,6 +65,16 @@ _SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 _SAFE_PLUGIN_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
+DEFAULT_CUSTOM_OUTPUT_DIR = Path("dist") / "custom-plugins"
+
+
+def _validate_semver(version: str) -> str:
+    cleaned = str(version).strip()
+    if not _SEMVER_RE.match(cleaned):
+        raise ValueError(f"Invalid semantic version {version!r}; expected X.Y.Z (e.g. 1.0.0)")
+    return cleaned
+
+
 def _validate_safe_plugin_name(name: str) -> str:
     cleaned = str(name).strip()
     if (
@@ -258,11 +268,14 @@ def _build_lines_json(
     personality_id: str,
     *,
     custom_description: str | None = None,
+    custom_titles: tuple[str, ...] | list[str] | None = None,
+    custom_taunts: tuple[str, ...] | list[str] | None = None,
+    lines_overrides: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
     flavor = PERSONALITY_FLAVOR.get(personality_id)
     if flavor is not None:
-        titles = flavor["titles"]
-        taunts = flavor["taunts"]
+        titles = list(flavor["titles"])
+        taunts = list(flavor["taunts"])
         description = custom_description or flavor["description"]
     else:
         titles = [
@@ -286,7 +299,15 @@ def _build_lines_json(
             or f"Selfaware-AI custom declarative personality pack ({personality_id}). "
             "Empty aiv/mapping.json disables vanilla castles."
         )
-    return {
+    if custom_titles:
+        cleaned_titles = [str(t).strip() for t in custom_titles if str(t).strip()]
+        for idx, t_val in enumerate(cleaned_titles[:8]):
+            titles[idx] = t_val
+    if custom_taunts:
+        cleaned_taunts = [str(t).strip() for t in custom_taunts if str(t).strip()]
+        for idx, t_val in enumerate(cleaned_taunts[:4]):
+            taunts[idx] = t_val
+    lines_dict = {
         "ai_name": ai_dir_name,
         "title_1": titles[0],
         "title_2": titles[1],
@@ -332,6 +353,11 @@ def _build_lines_json(
         "help_sent": "Relief force is en route.",
         "will_attack": "Target locked. Moving out.",
     }
+    if lines_overrides:
+        for k, v in lines_overrides.items():
+            if isinstance(k, str) and isinstance(v, str) and v.strip():
+                lines_dict[k] = v
+    return lines_dict
 
 
 def _build_engine_init_lua() -> str:
@@ -614,6 +640,16 @@ def _build_engine_init_lua() -> str:
         "  local ok, err = writeBridgeFile(M.bridgeConfigPath, M.activeConfig)\n"
         "  M.lastWriteOk = ok\n"
         "  M.lastWriteError = err\n"
+        '  local seatsProbe = io and io.open and io.open("ucp/villagestudio/seats.txt", "r") or nil\n'
+        "  if seatsProbe then\n"
+        "    seatsProbe:close()\n"
+        "    M.runtimeHelperAttached = true\n"
+        "  else\n"
+        "    M.runtimeHelperAttached = false\n"
+        '    logWarning("selfaware-engine: Python Selfaware runtime helper is NOT attached " ..\n'
+        '      "(ucp/villagestudio/seats.txt missing). Start `python ai/run.py --attach` " ..\n'
+        '      "for Selfaware-AI personalities to actively control their seats.")\n'
+        "  end\n"
         "  return deepCopy(M.activeConfig)\n"
         "end\n\n"
         "function M.applyDifficultyPlugin(arg1, arg2, arg3)\n"
@@ -646,6 +682,16 @@ def _build_engine_init_lua() -> str:
         "  local ok, err = writeBridgeFile(M.bridgeConfigPath, M.activeConfig)\n"
         "  M.lastWriteOk = ok\n"
         "  M.lastWriteError = err\n"
+        '  local seatsProbe = io and io.open and io.open("ucp/villagestudio/seats.txt", "r") or nil\n'
+        "  if seatsProbe then\n"
+        "    seatsProbe:close()\n"
+        "    M.runtimeHelperAttached = true\n"
+        "  else\n"
+        "    M.runtimeHelperAttached = false\n"
+        '    logWarning("selfaware-engine: Python Selfaware runtime helper is NOT attached " ..\n'
+        '      "(ucp/villagestudio/seats.txt missing). Start `python ai/run.py --attach` " ..\n'
+        '      "for Selfaware-AI personalities to actively control their seats.")\n'
+        "  end\n"
         "  return deepCopy(M.activeConfig)\n"
         "end\n\n"
         "function M.getConfig()\n"
@@ -972,16 +1018,30 @@ def _write_personality_plugin_from_pack(
     display_name: str,
     pack: Any,
     author: str = AUTHOR,
+    version: str = SERIES_VERSION,
     competitive_equal_troops: bool = False,
     operation_policy: dict[str, Any] | None = None,
+    description: str | None = None,
+    titles: tuple[str, ...] | list[str] | None = None,
+    taunts: tuple[str, ...] | list[str] | None = None,
+    lines_overrides: Mapping[str, str] | None = None,
+    portrait_path: Path | str | None = None,
 ) -> Path:
     safe_name = _validate_safe_plugin_name(name)
+    safe_ver = _validate_semver(version)
+    safe_author = str(author).strip() or AUTHOR
     personality_id = pack.id
     ai_dir_name = _validate_safe_plugin_name(_personality_dir_name(safe_name))
     plugins_dir.mkdir(parents=True, exist_ok=True)
-    plug_dir = _ensure_contained_dir(plugins_dir / f"{safe_name}-{SERIES_VERSION}", plugins_dir)
-    pack_rel_root = f"ucp/plugins/{safe_name}-{SERIES_VERSION}/resources/ai/{ai_dir_name}/"
+    plug_dir = _ensure_contained_dir(plugins_dir / f"{safe_name}-{safe_ver}", plugins_dir)
+    pack_rel_root = f"ucp/plugins/{safe_name}-{safe_ver}/resources/ai/{ai_dir_name}/"
     pack_rel_json = f"{pack_rel_root}ai.json"
+
+    resolved_portrait: Path | None = None
+    if portrait_path is not None:
+        resolved_portrait = Path(portrait_path)
+        if not resolved_portrait.is_file():
+            raise FileNotFoundError(f"Portrait file not found: {resolved_portrait}")
 
     res_ai_root = _ensure_contained_dir(plug_dir / "resources" / "ai", plug_dir)
     if res_ai_root.is_dir():
@@ -990,8 +1050,8 @@ def _write_personality_plugin_from_pack(
     definition = {
         "name": safe_name,
         "display-name": display_name,
-        "version": SERIES_VERSION,
-        "author": author,
+        "version": safe_ver,
+        "author": safe_author,
         "type": "plugin",
         "game": list(SUPPORTED_GAMES),
         "tags": ["ai", "aic", "content"],
@@ -1009,6 +1069,14 @@ def _write_personality_plugin_from_pack(
         "root": pack_rel_root,
         "active": True,
     }
+    slot_swapper_cfg: dict[str, Any] = {
+        "lines": {"contents": {"suggested-value": dict(swapper_entry)}},
+        "aiv": {"contents": {"suggested-value": dict(swapper_entry)}},
+        "startTroops": {"contents": {"suggested-value": dict(swapper_entry)}},
+    }
+    if resolved_portrait is not None:
+        slot_swapper_cfg["portrait"] = {"contents": {"suggested-value": dict(swapper_entry)}}
+
     config = {
         "meta": {"version": "1.0.0"},
         "config-sparse": {
@@ -1016,13 +1084,7 @@ def _write_personality_plugin_from_pack(
                 "aiSwapper": {
                     "config": {
                         "ai": {
-                            pack.lobby_slot: {
-                                "lines": {"contents": {"suggested-value": dict(swapper_entry)}},
-                                "aiv": {"contents": {"suggested-value": dict(swapper_entry)}},
-                                "startTroops": {
-                                    "contents": {"suggested-value": dict(swapper_entry)}
-                                },
-                            }
+                            pack.lobby_slot: slot_swapper_cfg,
                         }
                     }
                 },
@@ -1044,28 +1106,32 @@ def _write_personality_plugin_from_pack(
         },
     }
     flavor = PERSONALITY_FLAVOR.get(personality_id)
-    description = (
-        flavor["description"]
-        if flavor is not None
+    resolved_description = (
+        description.strip()
+        if isinstance(description, str) and description.strip()
         else (
-            f"Selfaware-AI custom personality '{display_name}' ({personality_id}, "
-            f"slot '{pack.lobby_slot}', primary '{pack.portfolio.primary_strategy}'). "
-            "Empty aiv/mapping.json disables vanilla castles."
+            flavor["description"]
+            if flavor is not None
+            else (
+                f"Selfaware-AI custom personality '{display_name}' ({personality_id}, "
+                f"slot '{pack.lobby_slot}', primary '{pack.portfolio.primary_strategy}'). "
+                "Empty aiv/mapping.json disables vanilla castles."
+            )
         )
     )
     meta_json = {
         "name": ai_dir_name,
-        "description": description,
-        "author": author,
+        "description": resolved_description,
+        "author": safe_author,
         "link": "",
-        "version": SERIES_VERSION,
+        "version": safe_ver,
         "defaultLang": "en",
         "supportedLang": ["en"],
         "switched": {
             "aiv": True,
             "startTroops": True,
             "lines": True,
-            "portrait": False,
+            "portrait": resolved_portrait is not None,
             "binks": False,
             "speech": False,
             "aic": False,
@@ -1078,13 +1144,38 @@ def _write_personality_plugin_from_pack(
         base_troops = PERSONALITY_START_TROOPS.get(personality_id, COMPETITIVE_EQUAL_START_TROOPS)
         troops = {k: dict(v) for k, v in base_troops.items()}
     character_json = {"startTroops": troops}
-    lines_json = _build_lines_json(ai_dir_name, personality_id, custom_description=description)
+    lines_json = _build_lines_json(
+        ai_dir_name,
+        personality_id,
+        custom_description=resolved_description,
+        custom_titles=titles,
+        custom_taunts=taunts,
+        lines_overrides=lines_overrides,
+    )
     aiv_mapping_json: dict[str, str] = {}
 
+    runtime_warning_note = (
+        "\n## Runtime Helper Required\n\n"
+        "> **Warning:** This UCP 3.0.8 plugin packages lobby slot metadata, starting troops, "
+        "and declarative `ai.json` v2 strategy configuration (zero Lua code). To let this "
+        "Selfaware-AI personality actively control its seat in Stronghold Crusader, attach the "
+        "Python Selfaware runtime helper (`python ai/run.py --attach`) while playing. If the "
+        "Python runtime helper is not attached, `ucp/villagestudio/seats.txt` will be absent "
+        "and Stronghold Crusader will not run Selfaware-AI decisions for this seat.\n"
+    )
     desc_en = (
         f"# {display_name}\n\n"
-        f"Pure declarative personality pack (`{pack.id}`, slot `{pack.lobby_slot}`, "
-        f"primary strategy `{pack.portfolio.primary_strategy}`, zero Lua code).\n"
+        f"Pure declarative personality pack (`{pack.id}`, v{safe_ver}, by {safe_author}, "
+        f"slot `{pack.lobby_slot}`, primary strategy `{pack.portfolio.primary_strategy}`, "
+        f"zero Lua code).\n" + runtime_warning_note
+    )
+    readme_md = (
+        f"# {display_name} (`{safe_name}` v{safe_ver})\n\n"
+        f"- **Author:** {safe_author}\n"
+        f"- **Pack ID:** `{pack.id}`\n"
+        f"- **Lobby Slot:** `{pack.lobby_slot}`\n"
+        f"- **Primary Strategy:** `{pack.portfolio.primary_strategy}`\n"
+        f"- **Fairness Profile:** `{pack.fairness_profile}`\n" + runtime_warning_note
     )
     ai_res_dir = plug_dir / "resources" / "ai" / ai_dir_name
     _write_text(plug_dir / "definition.yml", dump_yaml(definition))
@@ -1094,12 +1185,17 @@ def _write_personality_plugin_from_pack(
     _write_text(ai_res_dir / "lines.json", json.dumps(lines_json, indent=2) + "\n")
     _write_text(ai_res_dir / "aiv" / "mapping.json", json.dumps(aiv_mapping_json, indent=2) + "\n")
     _write_text(ai_res_dir / "ai.json", json.dumps(pack.to_dict(), indent=2) + "\n")
+    if resolved_portrait is not None:
+        portrait_dest_dir = ai_res_dir / "portrait"
+        portrait_dest_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(resolved_portrait, portrait_dest_dir / resolved_portrait.name)
     if operation_policy is not None:
         _write_text(
             ai_res_dir / "operation_policy.json",
             json.dumps(operation_policy, indent=2, sort_keys=True) + "\n",
         )
     _write_text(plug_dir / "locale" / "description-en.md", desc_en)
+    _write_text(plug_dir / "README.md", readme_md)
     return plug_dir
 
 
@@ -1111,7 +1207,13 @@ def build_custom_personality_plugin(
     display_name: str | None = None,
     lobby_slot: str | None = None,
     author: str = AUTHOR,
+    version: str = SERIES_VERSION,
     competitive_equal_troops: bool = False,
+    description: str | None = None,
+    titles: tuple[str, ...] | list[str] | None = None,
+    taunts: tuple[str, ...] | list[str] | None = None,
+    lines_overrides: Mapping[str, str] | None = None,
+    portrait_path: Path | str | None = None,
 ) -> tuple[Path, Any]:
     """Compile and package ANY human-authored `strategy-author.v1` or `ai-pack.v2` JSON as a UCP 3.0.8 plugin."""
     src = Path(spec_path)
@@ -1124,8 +1226,14 @@ def build_custom_personality_plugin(
         display_name=resolved_display,
         pack=pack,
         author=author,
+        version=version,
         competitive_equal_troops=competitive_equal_troops,
         operation_policy=op_policy,
+        description=description,
+        titles=titles,
+        taunts=taunts,
+        lines_overrides=lines_overrides,
+        portrait_path=portrait_path,
     )
     return plug_dir, pack
 
@@ -1156,6 +1264,8 @@ def build_series(
     repo_root: Path | None = None,
     extra_packs: tuple[Path | str | tuple[Path | str, str | None], ...] = (),
     competitive_equal_troops: bool = False,
+    author: str = AUTHOR,
+    version: str = SERIES_VERSION,
 ) -> BuildResult:
     """Build the UCP 3.0.8 engine + core + difficulty + personality series cleanly into `output_dir`.
 
@@ -1238,6 +1348,8 @@ def build_series(
                 name=pname,
                 display_name=display_name,
                 pack=pack,
+                author=author,
+                version=version,
                 competitive_equal_troops=competitive_equal_troops,
                 operation_policy=op_policy,
             )
@@ -1520,7 +1632,6 @@ def validate_series(output_dir: Path | str) -> ValidationReport:
                     "aiv": True,
                     "startTroops": True,
                     "lines": True,
-                    "portrait": False,
                     "binks": False,
                     "speech": False,
                     "aic": False,
@@ -1530,6 +1641,14 @@ def validate_series(output_dir: Path | str) -> ValidationReport:
                     if sw.get(sw_k) is not sw_v:
                         errors.append(
                             f"{pname}/meta.json: switched.{sw_k}={sw.get(sw_k)!r} != {sw_v!r}"
+                        )
+                if not isinstance(sw.get("portrait"), bool):
+                    errors.append(f"{pname}/meta.json: switched.portrait must be bool")
+                elif sw.get("portrait") is True:
+                    p_dir = ai_res_dir / "portrait"
+                    if not p_dir.is_dir() or not any(p_dir.iterdir()):
+                        errors.append(
+                            f"{pname}/meta.json: switched.portrait=True but portrait/ directory is empty"
                         )
             except Exception as exc:
                 errors.append(f"{pname}/meta.json: parse error: {exc}")
@@ -1628,12 +1747,177 @@ def validate_series(output_dir: Path | str) -> ValidationReport:
     )
 
 
+def validate_single_plugin(plugin_dir: Path | str) -> ValidationReport:
+    """Strictly validate a standalone custom personality plugin directory."""
+    pdir = Path(plugin_dir)
+    errors: list[str] = []
+    if not pdir.is_dir():
+        return ValidationReport(
+            ok=False,
+            extensions_checked=0,
+            errors=(f"Missing plugin directory: {pdir}",),
+            families={},
+        )
+    def_path = pdir / "definition.yml"
+    if not def_path.is_file():
+        return ValidationReport(
+            ok=False,
+            extensions_checked=0,
+            errors=(f"{pdir.name}: missing definition.yml",),
+            families={},
+        )
+    try:
+        pdef = parse_yaml(def_path.read_text(encoding="utf-8"))
+    except YamlParseError as exc:
+        return ValidationReport(
+            ok=False,
+            extensions_checked=1,
+            errors=(f"{pdir.name}/definition.yml: YAML parse error: {exc}",),
+            families={},
+        )
+    if not isinstance(pdef, dict):
+        errors.append(f"{pdir.name}/definition.yml: root must be a mapping")
+        pdef = {}
+    for req_key in ("name", "display-name", "version", "author", "type", "game", "tags", "meta"):
+        if req_key not in pdef:
+            errors.append(f"{pdir.name}/definition.yml: missing key '{req_key}'")
+    if pdef.get("type") != "plugin":
+        errors.append(f"{pdir.name}: expected type='plugin', got {pdef.get('type')!r}")
+    if pdef.get("version") and not _SEMVER_RE.match(str(pdef.get("version"))):
+        errors.append(f"{pdir.name}: invalid semver version {pdef.get('version')!r}")
+    if list(pdir.rglob("*.lua")):
+        errors.append(f"{pdir.name}: custom personality plugin must contain zero Lua files")
+
+    pname = str(pdef.get("name", pdir.name))
+    ai_dir_name = _personality_dir_name(pname)
+    ai_res_dir = pdir / "resources" / "ai" / ai_dir_name
+    for rf in (
+        pdir / "config.yml",
+        ai_res_dir / "meta.json",
+        ai_res_dir / "character.json",
+        ai_res_dir / "lines.json",
+        ai_res_dir / "aiv" / "mapping.json",
+        ai_res_dir / "ai.json",
+        pdir / "README.md",
+    ):
+        if not rf.is_file():
+            errors.append(f"{pname}: missing required file {rf.relative_to(pdir)}")
+
+    if (ai_res_dir / "ai.json").is_file():
+        try:
+            pack = validate_pack(json.loads((ai_res_dir / "ai.json").read_text(encoding="utf-8")))
+        except Exception as exc:
+            errors.append(f"{pname}/ai.json: invalid ai-pack.v2: {exc}")
+            pack = None
+        if pack is not None and (pdir / "config.yml").is_file():
+            try:
+                cfg_data = parse_yaml((pdir / "config.yml").read_text(encoding="utf-8"))
+                mods = (
+                    (cfg_data.get("config-sparse") or {}).get("modules") or {}
+                    if isinstance(cfg_data, dict)
+                    else {}
+                )
+                sw_ai = ((mods.get("aiSwapper") or {}).get("config") or {}).get("ai") or {}
+                eng_p = ((mods.get("selfaware-engine") or {}).get("config") or {}).get(
+                    "personalities"
+                ) or {}
+                if pack.lobby_slot not in sw_ai:
+                    errors.append(f"{pname}/config.yml: aiSwapper missing slot '{pack.lobby_slot}'")
+                if pack.lobby_slot not in eng_p:
+                    errors.append(
+                        f"{pname}/config.yml: selfaware-engine missing slot '{pack.lobby_slot}'"
+                    )
+            except YamlParseError as exc:
+                errors.append(f"{pname}/config.yml: YAML parse error: {exc}")
+
+    if (ai_res_dir / "meta.json").is_file():
+        try:
+            meta = json.loads((ai_res_dir / "meta.json").read_text(encoding="utf-8"))
+            sw = meta.get("switched") or {}
+            if sw.get("portrait") is True:
+                p_sub = ai_res_dir / "portrait"
+                if not p_sub.is_dir() or not any(p_sub.iterdir()):
+                    errors.append(f"{pname}/meta.json: switched.portrait=True but no portrait file")
+        except Exception as exc:
+            errors.append(f"{pname}/meta.json: parse error: {exc}")
+
+    return ValidationReport(
+        ok=not errors,
+        extensions_checked=1,
+        errors=tuple(errors),
+        families={},
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
+    repo_root = Path(__file__).resolve().parents[2]
     parser = argparse.ArgumentParser(description="Build & validate Selfaware-AI UCP 3.0.8 series")
     parser.add_argument(
         "--out",
-        default=str(Path(__file__).resolve().parents[2] / "plugin" / "ucp-series"),
-        help="Output directory for modules/ and plugins/",
+        "--output-dir",
+        dest="output_dir",
+        default=None,
+        help=(
+            "Output directory for modules/ and plugins/ "
+            "(defaults to plugin/ucp-series for full series, or dist/custom-plugins for --single-plugin)"
+        ),
+    )
+    parser.add_argument(
+        "--single-plugin",
+        default=None,
+        help=(
+            "Single-plugin build mode: package ONLY this strategy-author.v1 or ai-pack.v2 JSON "
+            "into <output-dir>/plugins/<Name>-<Version>/ without overwriting the shipped series."
+        ),
+    )
+    parser.add_argument(
+        "--author",
+        default=AUTHOR,
+        help=f"Modder/author name written into definition.yml & meta.json (default: {AUTHOR}).",
+    )
+    parser.add_argument(
+        "--version",
+        default=SERIES_VERSION,
+        help=f"Semantic version X.Y.Z for packaged custom plugin(s) (default: {SERIES_VERSION}).",
+    )
+    parser.add_argument(
+        "--plugin-name",
+        default=None,
+        help="Optional explicit UCP3 plugin folder/extension name (used with --single-plugin).",
+    )
+    parser.add_argument(
+        "--display-name",
+        default=None,
+        help="Optional display name (used with --single-plugin).",
+    )
+    parser.add_argument(
+        "--slot",
+        default=None,
+        help="Optional SHC lobby slot override (used with --single-plugin).",
+    )
+    parser.add_argument(
+        "--description",
+        default=None,
+        help="Optional character description for meta.json & lines.json (used with --single-plugin).",
+    )
+    parser.add_argument(
+        "--title",
+        dest="titles",
+        action="append",
+        default=None,
+        help="Optional character title line (repeatable, up to 8; used with --single-plugin).",
+    )
+    parser.add_argument(
+        "--taunt",
+        dest="taunts",
+        action="append",
+        default=None,
+        help="Optional character taunt line (repeatable, up to 4; used with --single-plugin).",
+    )
+    parser.add_argument(
+        "--portrait",
+        default=None,
+        help="Optional path to a custom portrait asset copied into resources/ai/<Name>/portrait/.",
     )
     parser.add_argument(
         "--extra-pack",
@@ -1649,6 +1933,45 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--validate", action="store_true", help="Run strict post-build validation")
     args = parser.parse_args(argv)
 
+    if args.single_plugin:
+        target_root = (
+            Path(args.output_dir)
+            if args.output_dir is not None
+            else (repo_root / DEFAULT_CUSTOM_OUTPUT_DIR)
+        )
+        plugins_dir = target_root / "plugins"
+        plug_dir, pack = build_custom_personality_plugin(
+            plugins_dir,
+            Path(args.single_plugin),
+            plugin_name=args.plugin_name,
+            display_name=args.display_name,
+            lobby_slot=args.slot,
+            author=args.author,
+            version=args.version,
+            competitive_equal_troops=bool(args.competitive),
+            description=args.description,
+            titles=args.titles,
+            taunts=args.taunts,
+            portrait_path=args.portrait,
+        )
+        print(
+            f"Built single UCP 3.0.8 plugin '{plug_dir.name}' (pack={pack.id}, slot={pack.lobby_slot}, "
+            f"author={args.author}, version={args.version}) into {plug_dir}"
+        )
+        if args.validate:
+            report = validate_single_plugin(plug_dir)
+            if not report.ok:
+                for err in report.errors:
+                    print(f"ERROR: {err}")
+                return 1
+            print(f"Validated single plugin '{plug_dir.name}' cleanly (0 errors).")
+        return 0
+
+    out_dir = (
+        Path(args.output_dir)
+        if args.output_dir is not None
+        else (repo_root / "plugin" / "ucp-series")
+    )
     extra_items: list[tuple[Path, str | None]] = []
     for raw_ep in args.extra_pack:
         if ":" in raw_ep and not Path(raw_ep).exists():
@@ -1661,9 +1984,11 @@ def main(argv: list[str] | None = None) -> int:
             extra_items.append((Path(raw_ep), None))
 
     result = build_series(
-        Path(args.out),
+        out_dir,
         extra_packs=tuple(extra_items),
         competitive_equal_troops=bool(args.competitive),
+        author=args.author,
+        version=args.version,
     )
     print(
         f"Built {result.total_extensions} UCP 3.0.8 extensions "

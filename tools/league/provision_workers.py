@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from tools.league.verify_install import FAIR_AUSGLEICH_VALUE
+from tools.league.verify_install import FAIR_AUSGLEICH_VALUE, REPO_ROOT
 from tools.ucp_series.yaml_codec import dump_yaml, parse_yaml
 
 PRIVATE_ROOT_DIRS: frozenset[str] = frozenset(
@@ -378,6 +378,7 @@ def provision_worker(
     exe_name: str = "Stronghold Crusader.exe",
     allow_unsigned_modules: bool = False,
     dry_run: bool = False,
+    repo_root: Path | str | None = None,
 ) -> WorkerLayout:
     """Provision ONE fully isolated UCP 3.0.8 worker directory under `worker_dir`.
 
@@ -464,11 +465,31 @@ def provision_worker(
                 link_readonly_file(link_file, item, dry_run=dry_run)
                 linked_files.append((link_file, item))
 
-    # Link read-only bridge Lua scripts (if present) into private worker_dir/ucp/villagestudio/
+    # Astra P0 #3: Copy canonical repo `logik.lua` and `eye.lua` directly into private
+    # `worker_dir/ucp/villagestudio/` rather than blindly inheriting stale base-install Lua!
+    canon_root = REPO_ROOT if repo_root is None else Path(repo_root)
+    canonical_bridge_sources: dict[str, Path] = {
+        "logik.lua": canon_root / "bridge" / "villagestudio" / "logik.lua",
+        "eye.lua": canon_root / "ai" / "eye" / "eye.lua",
+    }
+    installed_canonical_lua: set[str] = set()
+    for lua_name, canon_src in canonical_bridge_sources.items():
+        if canon_src.is_file():
+            dest_lua = villagestudio_dir / lua_name
+            if not dry_run:
+                if dest_lua.exists() or dest_lua.is_symlink():
+                    dest_lua.unlink()
+                dest_lua.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(canon_src, dest_lua)
+            linked_files.append((dest_lua, canon_src))
+            installed_canonical_lua.add(lua_name.lower())
+
+    # Link any remaining read-only helper Lua scripts from base_install without overriding
+    # canonical `logik.lua` / `eye.lua`.
     base_vs = base / "ucp" / "villagestudio"
     if base_vs.is_dir():
         for lua_file in sorted(base_vs.glob("*.lua"), key=lambda p: p.name.lower()):
-            if lua_file.is_file():
+            if lua_file.is_file() and lua_file.name.lower() not in installed_canonical_lua:
                 dest_lua = villagestudio_dir / lua_file.name
                 link_readonly_file(dest_lua, lua_file, dry_run=dry_run)
                 linked_files.append((dest_lua, lua_file))
@@ -515,6 +536,7 @@ def provision_workers(
     exe_name: str = "Stronghold Crusader.exe",
     allow_unsigned_modules: bool = False,
     dry_run: bool = False,
+    repo_root: Path | str | None = None,
 ) -> list[WorkerLayout]:
     """Provision `count` isolated UCP 3.0.8 worker folders under `workers_root`."""
     if count < 1:
@@ -544,6 +566,7 @@ def provision_workers(
                 exe_name=exe_name,
                 allow_unsigned_modules=allow_unsigned_modules,
                 dry_run=dry_run,
+                repo_root=repo_root,
             )
         )
     return layouts

@@ -36,6 +36,10 @@ DEFAULT_ANCHOR_AGENT = "Wolf-Vanilla"
 DEFAULT_ANCHOR_RATING = 1500.0
 DEFAULT_MIN_BALANCE_FLOOR = 0.40
 DEFAULT_PL_L2_REG = 0.02
+COMPETITIVE_FAIR_AUSGLEICH = 3
+DEFAULT_MAX_P95_TICKS = 150.0
+DEFAULT_MAX_LOOK_GAP_TICKS = 2500.0
+DEFAULT_MAX_BLIND_SHARE = 0.50
 
 # Expected matches per complete fairness subblock by mode (paired corner swaps / Latin square).
 EXPECTED_BLOCK_SIZE: Mapping[str, int] = {
@@ -1140,14 +1144,26 @@ def _outcome_matches_spec(outcome: MatchOutcome, spec: Any) -> bool:
             or raw_seed != int(spec_seed)
         ):
             return False
+    # Competitive fairness invariants are ALWAYS mandatory even if a spoofed spec overrides them!
+    spec_aus = getattr(spec, "ausgleich", COMPETITIVE_FAIR_AUSGLEICH)
+    if (
+        isinstance(spec_aus, bool)
+        or not isinstance(spec_aus, int)
+        or int(spec_aus) != COMPETITIVE_FAIR_AUSGLEICH
+    ):
+        return False
+    if getattr(spec, "freeze_learning", True) is not True:
+        return False
     if "ausgleich" in meta and meta["ausgleich"] is not None:
-        exp_aus = getattr(spec, "ausgleich", 3)
         raw_aus = meta["ausgleich"]
-        if isinstance(raw_aus, bool) or not isinstance(raw_aus, int) or raw_aus != int(exp_aus):
+        if (
+            isinstance(raw_aus, bool)
+            or not isinstance(raw_aus, int)
+            or raw_aus != COMPETITIVE_FAIR_AUSGLEICH
+        ):
             return False
     if "freeze_learning" in meta and meta["freeze_learning"] is not None:
-        exp_frz = bool(getattr(spec, "freeze_learning", True))
-        if meta["freeze_learning"] is not exp_frz:
+        if meta["freeze_learning"] is not True:
             return False
     if "match_uid" in meta and meta["match_uid"] is not None:
         if not isinstance(meta["match_uid"], str) or meta["match_uid"] != str(spec.match_id):
@@ -1192,6 +1208,884 @@ def _outcome_matches_spec(outcome: MatchOutcome, spec: Any) -> bool:
                 if isinstance(got_t, bool) or not isinstance(got_t, int) or got_t != want_team:
                     return False
     return True
+
+
+# ---------------------------------------------------------------------------
+# Single Authoritative Competitive Eligibility Validator (Astra P0 #2)
+# Shared by `ratings.py`, `hillclimb.py`, and `live_batch.py`.
+# ---------------------------------------------------------------------------
+
+
+def extract_nonneg_int_max(mapping: Mapping[str, Any], *keys: str) -> tuple[bool, int, bool]:
+    """Return `(found, max_nonneg_val, malformed)` across ALL present alias keys.
+
+    Never lets a clean alias (`new_ai_run_errors=0`) hide a dirty alias (`ai_errors=7`).
+    """
+    found = False
+    best = 0
+    malformed = False
+    for key in keys:
+        if key in mapping:
+            found = True
+            raw = mapping[key]
+            if (
+                raw is None
+                or isinstance(raw, bool)
+                or not isinstance(raw, (int, float))
+                or not math.isfinite(float(raw))
+                or float(raw) < 0
+            ):
+                malformed = True
+            else:
+                val = int(raw)
+                if val > best:
+                    best = val
+    return found, best, malformed
+
+
+def merge_metrics_worst_case(
+    base: Mapping[str, Any],
+    supplement: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """Monotonically merge outcome metadata with supplemental quality metrics.
+
+    NEVER lets clean supplemental entries overwrite dirty outcome counters, unfrozen flags,
+    false governance booleans, higher latency/gap values, or lower look counts.
+    """
+    merged = dict(base)
+    if not supplement:
+        return merged
+
+    for k, v in supplement.items():
+        if k not in merged:
+            merged[k] = v
+
+    for canon_key, aliases in (
+        ("ai_errors", ("ai_errors", "new_ai_run_errors", "ai_run_error_count")),
+        ("ucp_errors", ("ucp_errors", "new_ucp3_err_fatl", "ucp3_err_fatl_count")),
+        ("halt_count", ("halt_count", "new_ai_halts", "ai_halt_count", "halts")),
+    ):
+        b_found, b_val, b_bad = extract_nonneg_int_max(base, *aliases)
+        s_found, s_val, s_bad = extract_nonneg_int_max(supplement, *aliases)
+        if b_found or s_found:
+            for ak in aliases:
+                merged.pop(ak, None)
+            if b_bad or s_bad:
+                merged[canon_key] = None
+            else:
+                merged[canon_key] = max(b_val if b_found else 0, s_val if s_found else 0)
+
+    for bool_key in (
+        "freeze_learning",
+        "ai_entered",
+        "controller_ready",
+        "seat_ownership_ok",
+        "tick1_ok",
+        "provenance_audit_ok",
+        "verified",
+    ):
+        in_b = bool_key in base
+        in_s = bool_key in supplement
+        if in_b and in_s:
+            merged[bool_key] = (
+                base[bool_key] if base[bool_key] is not True else supplement[bool_key]
+            )
+        elif in_b:
+            merged[bool_key] = base[bool_key]
+        elif in_s:
+            merged[bool_key] = supplement[bool_key]
+
+    for flag_key in ("simulated", "synthetic", "unverified", "duplicate_match_id"):
+        if _is_truthy(base.get(flag_key)) or _is_truthy(supplement.get(flag_key)):
+            merged[flag_key] = True
+
+    if "missing_observation_evidence" in base or "missing_observation_evidence" in supplement:
+        comb_miss: list[str] = []
+        for src in (
+            base.get("missing_observation_evidence"),
+            supplement.get("missing_observation_evidence"),
+        ):
+            if isinstance(src, (list, tuple, set)):
+                for item in src:
+                    s_item = str(item).strip()
+                    if s_item and s_item not in comb_miss:
+                        comb_miss.append(s_item)
+        if comb_miss:
+            merged["missing_observation_evidence"] = tuple(comb_miss)
+
+    for max_key in ("p95_ticks_per_look", "max_look_gap_ticks", "max_blind_share"):
+        if max_key in base and max_key in supplement:
+            bv, sv = base[max_key], supplement[max_key]
+            b_ok = (
+                not isinstance(bv, bool)
+                and isinstance(bv, (int, float))
+                and math.isfinite(float(bv))
+            )
+            s_ok = (
+                not isinstance(sv, bool)
+                and isinstance(sv, (int, float))
+                and math.isfinite(float(sv))
+            )
+            if not b_ok:
+                merged[max_key] = bv
+            elif not s_ok:
+                merged[max_key] = sv
+            else:
+                merged[max_key] = max(float(bv), float(sv))
+
+    if "look_count" in base and "look_count" in supplement:
+        bv, sv = base["look_count"], supplement["look_count"]
+        b_ok = isinstance(bv, int) and not isinstance(bv, bool)
+        s_ok = isinstance(sv, int) and not isinstance(sv, bool)
+        if not b_ok:
+            merged["look_count"] = bv
+        elif not s_ok:
+            merged["look_count"] = sv
+        else:
+            merged["look_count"] = min(bv, sv)
+
+    for map_key, mode in (
+        ("per_seat_ai_entered", "and"),
+        ("per_seat_looks", "min"),
+        ("per_seat_p95", "max"),
+        ("per_seat_max_gap", "max"),
+    ):
+        bm = base.get(map_key)
+        sm = supplement.get(map_key)
+        if isinstance(bm, Mapping) and isinstance(sm, Mapping):
+            out_m: dict[str, Any] = {}
+            for sk in set(bm.keys()) | set(sm.keys()):
+                if sk in bm and sk not in sm:
+                    out_m[sk] = bm[sk]
+                elif sk in sm and sk not in bm:
+                    out_m[sk] = sm[sk]
+                else:
+                    bv, sv = bm[sk], sm[sk]
+                    if mode == "and":
+                        out_m[sk] = bv if bv is not True else sv
+                    elif mode == "min":
+                        b_ok = isinstance(bv, int) and not isinstance(bv, bool)
+                        s_ok = isinstance(sv, int) and not isinstance(sv, bool)
+                        out_m[sk] = min(bv, sv) if (b_ok and s_ok) else (bv if not b_ok else sv)
+                    else:
+                        b_ok = (
+                            not isinstance(bv, bool)
+                            and isinstance(bv, (int, float))
+                            and math.isfinite(float(bv))
+                        )
+                        s_ok = (
+                            not isinstance(sv, bool)
+                            and isinstance(sv, (int, float))
+                            and math.isfinite(float(sv))
+                        )
+                        out_m[sk] = (
+                            max(float(bv), float(sv))
+                            if (b_ok and s_ok)
+                            else (bv if not b_ok else sv)
+                        )
+            merged[map_key] = out_m
+
+    return merged
+
+
+def _extract_outcome_revision(meta: Mapping[str, Any]) -> tuple[str | None, bool]:
+    """Extract `(revision_hash, is_dirty)` from outcome metadata."""
+    cp = meta.get("code_provenance")
+    if isinstance(cp, Mapping):
+        is_dirty = _is_truthy(cp.get("git_dirty"))
+        for k in ("code_hash", "git_head", "revision"):
+            raw = cp.get(k)
+            if isinstance(raw, str) and raw.strip():
+                return raw.strip(), is_dirty
+        return None, is_dirty
+    for k in ("code_hash", "revision", "git_head"):
+        raw = meta.get(k)
+        if isinstance(raw, str) and raw.strip():
+            return raw.strip(), _is_truthy(meta.get("git_dirty"))
+    return None, _is_truthy(meta.get("git_dirty"))
+
+
+@dataclass(frozen=True)
+class OutcomeEligibilityResult:
+    """Single-outcome competitive eligibility verdict from the shared validator."""
+
+    match_id: str
+    parent_block_id: str
+    eligible: bool
+    reasons: tuple[str, ...]
+    category: str  # "ok" | "crash" | "corrupted" | "quality"
+
+
+@dataclass(frozen=True)
+class PanelEligibilityResult:
+    """Panel-level competitive eligibility verdict shared by ratings, hillclimb & live_batch."""
+
+    ok: bool
+    eligible_outcomes: tuple[MatchOutcome, ...]
+    outcome_results: Mapping[str, OutcomeEligibilityResult]
+    rejected_by_match_id: Mapping[str, tuple[str, ...]]
+    tainted_parent_block_ids: frozenset[str]
+    crash_tainted_parent_block_ids: frozenset[str]
+    corrupted_tainted_parent_block_ids: frozenset[str]
+    rejection_reasons: tuple[str, ...]
+    provenance_ok: bool
+    freeze_learning_ok: bool
+    verification_ok: bool
+    quality_ok: bool
+    revision_consistency_ok: bool
+    attempt_uniqueness_ok: bool
+    no_duplicate_match_ids_ok: bool
+    observed_revisions: tuple[str, ...]
+
+
+def validate_competitive_outcome_eligibility(
+    outcome: MatchOutcome,
+    *,
+    expected_spec: Any = None,
+    quality_metrics: Mapping[str, Any] | None = None,
+    max_p95_ticks: float = DEFAULT_MAX_P95_TICKS,
+    max_look_gap_ticks: float | None = DEFAULT_MAX_LOOK_GAP_TICKS,
+    max_blind_share: float | None = DEFAULT_MAX_BLIND_SHARE,
+    min_looks: int | None = None,
+    require_quality_metrics: bool = True,
+    require_controller_evidence: bool = True,
+    require_per_seat_metrics: bool = False,
+) -> OutcomeEligibilityResult:
+    """Authoritative per-outcome competitive eligibility validator (Astra P0 #2).
+
+    Enforces fail-closed:
+    - Symmetric competitive mode only (rejects asymmetric gauntlet outcomes).
+    - Verified live provenance (never simulated, synthetic, unverified, or untagged).
+    - Independent verification metadata (`tick1_ok is True` and `provenance_audit_ok` / `verified`).
+    - Unconditional `freeze_learning is True` (even if both outcome and `expected_spec` set False!).
+    - Unconditional fair `ausgleich == 3` (`noAdvantage`).
+    - Non-empty, non-stale `attempt_uid` and matching `match_uid`.
+    - Zero `ai_errors`, `ucp_errors`, and `halts` / `halt_count`.
+    - Controller ownership (`controller_ready`, `seat_ownership_ok`, `ai_entered`) and quality metrics
+      (`look_count`, `p95_ticks_per_look`, optional gap/blind-share and per-seat completeness).
+    """
+    pid = outcome.effective_parent_block_id
+    base_metrics: dict[str, Any] = {"duration_ticks": outcome.duration_ticks}
+    base_metrics.update(outcome.metadata)
+    merged = merge_metrics_worst_case(base_metrics, quality_metrics)
+    if expected_spec is not None and getattr(expected_spec, "seats", None):
+        merged["expected_slots"] = [int(s.slot) for s in expected_spec.seats]
+
+    corrupted_reasons: list[str] = []
+    quality_reasons: list[str] = []
+
+    # 0. Asymmetric gauntlet results MUST NEVER enter symmetric Plackett-Luce ratings or promotion
+    if (
+        str(outcome.mode).strip().lower().startswith("gauntlet")
+        or merged.get("rating_eligible") is False
+        or str(merged.get("provenance_scope", "")).strip().lower() == "asymmetric_gauntlet"
+    ):
+        corrupted_reasons.append("asymmetric_gauntlet_not_rating_eligible")
+
+    # 1. Live provenance
+    if (
+        outcome.is_simulated_or_synthetic
+        or _is_truthy(merged.get("simulated"))
+        or _is_truthy(merged.get("synthetic"))
+    ):
+        corrupted_reasons.append("simulated_or_synthetic_outcome")
+    elif not outcome.is_live_provenance:
+        corrupted_reasons.append(f"non_live_provenance:{outcome.provenance!r}")
+
+    if _is_truthy(merged.get("duplicate_match_id")):
+        corrupted_reasons.append("duplicate_match_id")
+
+    # 2. Unconditional freeze_learning == True & fair ausgleich == 3 (even if expected_spec disagrees!)
+    if expected_spec is not None:
+        if getattr(expected_spec, "freeze_learning", True) is not True:
+            corrupted_reasons.append("expected_spec_freeze_learning_not_true")
+        spec_aus = getattr(expected_spec, "ausgleich", COMPETITIVE_FAIR_AUSGLEICH)
+        if (
+            isinstance(spec_aus, bool)
+            or not isinstance(spec_aus, int)
+            or int(spec_aus) != COMPETITIVE_FAIR_AUSGLEICH
+        ):
+            corrupted_reasons.append(f"expected_spec_unfair_ausgleich:{spec_aus!r}")
+
+    if merged.get("freeze_learning") is not True:
+        corrupted_reasons.append(f"freeze_learning_not_true:{merged.get('freeze_learning')!r}")
+
+    raw_aus = merged.get("ausgleich")
+    if (
+        isinstance(raw_aus, bool)
+        or not isinstance(raw_aus, int)
+        or int(raw_aus) != COMPETITIVE_FAIR_AUSGLEICH
+    ):
+        corrupted_reasons.append(f"invalid_or_missing_ausgleich:{raw_aus!r}")
+
+    # 3. Attempt ID & match identity binding
+    raw_att = merged.get("attempt_uid")
+    if not isinstance(raw_att, str) or not raw_att.strip():
+        corrupted_reasons.append("missing_attempt_uid")
+    else:
+        att_clean = raw_att.strip()
+        exp_att = merged.get("expected_attempt_uid")
+        if exp_att is not None and str(exp_att).strip() != att_clean:
+            corrupted_reasons.append(f"stale_attempt_uid:{att_clean!r}!={str(exp_att).strip()!r}")
+        if _is_truthy(merged.get("stale_attempt_uid")):
+            corrupted_reasons.append("stale_attempt_uid")
+
+    raw_muid = merged.get("match_uid")
+    if raw_muid is not None and (
+        not isinstance(raw_muid, str) or raw_muid.strip() != outcome.match_id
+    ):
+        corrupted_reasons.append(f"match_uid_mismatch:{raw_muid!r}!={outcome.match_id!r}")
+
+    # Missing independent observation evidence (coordinator-fabricated without observation)
+    miss_obs = merged.get("missing_observation_evidence")
+    if isinstance(miss_obs, (list, tuple, set)) and len(miss_obs) > 0:
+        corrupted_reasons.append(
+            "missing_observation_evidence:" + ",".join(sorted(str(x) for x in miss_obs))
+        )
+
+    # Genuine runtime crash / hang: exclude entire parent block as crash exclusion when
+    # structural/provenance/freeze invariants are intact; never treat invalid/corrupted as crash!
+    if outcome.status == "invalid" or outcome.is_unverified:
+        corrupted_reasons.append(
+            "outcome_invalid_or_unverified" if outcome.status == "invalid" else "outcome_unverified"
+        )
+    elif outcome.status in ("crash", "hang"):
+        if corrupted_reasons:
+            return OutcomeEligibilityResult(
+                match_id=outcome.match_id,
+                parent_block_id=pid,
+                eligible=False,
+                reasons=tuple(dict.fromkeys(corrupted_reasons)),
+                category="corrupted",
+            )
+        return OutcomeEligibilityResult(
+            match_id=outcome.match_id,
+            parent_block_id=pid,
+            eligible=False,
+            reasons=(f"runtime_{outcome.status}",),
+            category="crash",
+        )
+
+    # 4. Verification metadata required on scoreable competitive outcomes
+    if merged.get("tick1_ok") is not True:
+        corrupted_reasons.append("missing_or_failed_tick1_verification")
+    has_prov_audit = "provenance_audit_ok" in merged
+    has_verified = "verified" in merged
+    if has_prov_audit and merged.get("provenance_audit_ok") is not True:
+        corrupted_reasons.append("provenance_audit_failed")
+    if has_verified and merged.get("verified") is not True:
+        corrupted_reasons.append("verification_flag_not_true")
+    if not (merged.get("provenance_audit_ok") is True or merged.get("verified") is True):
+        corrupted_reasons.append("missing_verification_metadata")
+
+    # 5. Error & halt counters (zero tolerance across ALL alias keys)
+    ai_found, ai_errs, ai_bad = extract_nonneg_int_max(
+        merged, "ai_errors", "new_ai_run_errors", "ai_run_error_count"
+    )
+    ucp_found, ucp_errs, ucp_bad = extract_nonneg_int_max(
+        merged, "ucp_errors", "new_ucp3_err_fatl", "ucp3_err_fatl_count"
+    )
+    halt_found, halt_cnt, halt_bad = extract_nonneg_int_max(
+        merged, "halt_count", "new_ai_halts", "ai_halt_count", "halts"
+    )
+    if ai_bad:
+        quality_reasons.append("invalid_ai_errors")
+    elif ai_errs > 0:
+        quality_reasons.append(f"ai_errors={ai_errs}")
+    elif require_quality_metrics and not ai_found:
+        quality_reasons.append("missing_ai_errors")
+
+    if ucp_bad:
+        quality_reasons.append("invalid_ucp_errors")
+    elif ucp_errs > 0:
+        quality_reasons.append(f"ucp_errors={ucp_errs}")
+    elif require_quality_metrics and not ucp_found:
+        quality_reasons.append("missing_ucp_errors")
+
+    if halt_bad:
+        quality_reasons.append("invalid_halt_count")
+    elif halt_cnt > 0:
+        quality_reasons.append(f"halt_count={halt_cnt}")
+    elif require_quality_metrics and not halt_found:
+        quality_reasons.append("missing_halt_count")
+
+    # 6. Controller ownership & activity evidence
+    if "ai_entered" in merged and merged["ai_entered"] is not None:
+        if merged["ai_entered"] is not True:
+            quality_reasons.append("ai_not_entered")
+    elif require_controller_evidence:
+        quality_reasons.append("ai_not_entered")
+
+    if "controller_ready" in merged and merged["controller_ready"] is not None:
+        if merged["controller_ready"] is not True:
+            quality_reasons.append("controller_not_ready")
+    elif require_controller_evidence:
+        quality_reasons.append("controller_not_ready")
+
+    if "seat_ownership_ok" in merged and merged["seat_ownership_ok"] is not None:
+        if merged["seat_ownership_ok"] is not True:
+            quality_reasons.append("seat_ownership_failed")
+    elif require_controller_evidence:
+        quality_reasons.append("seat_ownership_failed")
+
+    # 7. Look count, p95 latency, gap, blind share & per-seat completeness
+    final_tick: int | None = None
+    for tk in ("final_tick", "terminal_tick", "duration_ticks"):
+        raw_tk = merged.get(tk)
+        if isinstance(raw_tk, int) and not isinstance(raw_tk, bool):
+            final_tick = raw_tk
+            break
+    effective_min_looks = (
+        int(min_looks)
+        if min_looks is not None
+        else (3 if (final_tick is not None and final_tick >= 600) else 1)
+    )
+
+    if "look_count" in merged and merged["look_count"] is not None:
+        raw_lc = merged["look_count"]
+        if isinstance(raw_lc, bool) or not isinstance(raw_lc, int):
+            quality_reasons.append(f"insufficient_looks={raw_lc!r}<{effective_min_looks}")
+        elif raw_lc < effective_min_looks:
+            quality_reasons.append(f"insufficient_looks={raw_lc}<{effective_min_looks}")
+    elif require_quality_metrics or ("look_count" in merged and merged["look_count"] is None):
+        quality_reasons.append("missing_look_count")
+
+    if "p95_ticks_per_look" in merged:
+        raw_p95 = merged["p95_ticks_per_look"]
+        if raw_p95 is None:
+            quality_reasons.append("missing_p95")
+        elif (
+            isinstance(raw_p95, bool)
+            or not isinstance(raw_p95, (int, float))
+            or not math.isfinite(float(raw_p95))
+        ):
+            quality_reasons.append(f"invalid_p95={raw_p95!r}")
+        else:
+            p95 = float(raw_p95)
+            if p95 <= 0.0:
+                quality_reasons.append("missing_p95")
+            elif p95 > float(max_p95_ticks):
+                quality_reasons.append(f"p95_ticks_per_look={p95:.1f}>{float(max_p95_ticks):.1f}")
+    elif require_quality_metrics:
+        quality_reasons.append("missing_p95")
+
+    expected_slot_keys: list[str] = []
+    raw_exp_slots = merged.get("expected_slots")
+    if isinstance(raw_exp_slots, (list, tuple, set)):
+        for item in raw_exp_slots:
+            if isinstance(item, int) and not isinstance(item, bool):
+                expected_slot_keys.append(str(int(item)))
+    raw_seat_sig = merged.get("seat_signature")
+    if isinstance(raw_seat_sig, (list, tuple)):
+        for item in raw_seat_sig:
+            if (
+                isinstance(item, (list, tuple))
+                and item
+                and isinstance(item[0], int)
+                and not isinstance(item[0], bool)
+            ):
+                expected_slot_keys.append(str(int(item[0])))
+    raw_seat_asgn = merged.get("seat_assignments")
+    if isinstance(raw_seat_asgn, (list, tuple)):
+        for item in raw_seat_asgn:
+            if (
+                isinstance(item, Mapping)
+                and isinstance(item.get("slot"), int)
+                and not isinstance(item.get("slot"), bool)
+            ):
+                expected_slot_keys.append(str(int(item["slot"])))
+    expected_slot_keys = sorted(set(expected_slot_keys))
+
+    per_seat_entered = merged.get("per_seat_ai_entered")
+    if isinstance(per_seat_entered, Mapping) and per_seat_entered:
+        for s_key, entered_val in sorted(per_seat_entered.items()):
+            if entered_val is not True:
+                quality_reasons.append(f"seat_{s_key}_not_entered")
+        for exp_s in expected_slot_keys:
+            if exp_s not in per_seat_entered:
+                quality_reasons.append(f"missing_seat_{exp_s}_ai_entered")
+    elif require_per_seat_metrics:
+        quality_reasons.append("missing_per_seat_ai_entered")
+
+    per_seat_looks = merged.get("per_seat_looks")
+    if isinstance(per_seat_looks, Mapping) and per_seat_looks:
+        for s_key, lc_val in sorted(per_seat_looks.items()):
+            if isinstance(lc_val, bool) or not isinstance(lc_val, int):
+                quality_reasons.append(
+                    f"seat_{s_key}_insufficient_looks={lc_val!r}<{effective_min_looks}"
+                )
+            elif lc_val < effective_min_looks:
+                quality_reasons.append(
+                    f"seat_{s_key}_insufficient_looks={lc_val}<{effective_min_looks}"
+                )
+        for exp_s in expected_slot_keys:
+            if exp_s not in per_seat_looks:
+                quality_reasons.append(f"missing_seat_{exp_s}_looks")
+    elif require_per_seat_metrics:
+        quality_reasons.append("missing_per_seat_looks")
+
+    per_seat_p95 = merged.get("per_seat_p95")
+    if isinstance(per_seat_p95, Mapping) and per_seat_p95:
+        for s_key, p_val in sorted(per_seat_p95.items()):
+            if p_val is None:
+                quality_reasons.append(f"seat_{s_key}_missing_p95")
+            elif (
+                isinstance(p_val, bool)
+                or not isinstance(p_val, (int, float))
+                or not math.isfinite(float(p_val))
+                or float(p_val) <= 0.0
+            ):
+                quality_reasons.append(f"seat_{s_key}_invalid_p95={p_val!r}")
+            elif float(p_val) > float(max_p95_ticks):
+                quality_reasons.append(
+                    f"seat_{s_key}_p95={float(p_val):.1f}>{float(max_p95_ticks):.1f}"
+                )
+        for exp_s in expected_slot_keys:
+            if exp_s not in per_seat_p95:
+                quality_reasons.append(f"missing_seat_{exp_s}_p95")
+    elif require_per_seat_metrics:
+        quality_reasons.append("missing_per_seat_p95")
+
+    per_seat_max_gap = merged.get("per_seat_max_gap")
+    if isinstance(per_seat_max_gap, Mapping) and per_seat_max_gap:
+        for s_key, g_val in sorted(per_seat_max_gap.items()):
+            if g_val is None:
+                quality_reasons.append(f"seat_{s_key}_missing_max_gap")
+            elif (
+                isinstance(g_val, bool)
+                or not isinstance(g_val, (int, float))
+                or not math.isfinite(float(g_val))
+                or float(g_val) < 0.0
+            ):
+                quality_reasons.append(f"seat_{s_key}_invalid_max_gap={g_val!r}")
+            elif max_look_gap_ticks is not None and float(g_val) > float(max_look_gap_ticks):
+                quality_reasons.append(
+                    f"seat_{s_key}_max_gap={float(g_val):.1f}>{float(max_look_gap_ticks):.1f}"
+                )
+        for exp_s in expected_slot_keys:
+            if exp_s not in per_seat_max_gap:
+                quality_reasons.append(f"missing_seat_{exp_s}_max_gap")
+    elif require_per_seat_metrics:
+        quality_reasons.append("missing_per_seat_max_gap")
+
+    if max_look_gap_ticks is not None:
+        if "max_look_gap_ticks" in merged:
+            raw_gap = merged["max_look_gap_ticks"]
+            if raw_gap is None:
+                quality_reasons.append("missing_max_look_gap")
+            elif (
+                isinstance(raw_gap, bool)
+                or not isinstance(raw_gap, (int, float))
+                or not math.isfinite(float(raw_gap))
+                or float(raw_gap) < 0.0
+            ):
+                quality_reasons.append(f"invalid_max_look_gap={raw_gap!r}")
+            elif float(raw_gap) > float(max_look_gap_ticks):
+                quality_reasons.append(
+                    f"max_look_gap_ticks={float(raw_gap):.1f}>{float(max_look_gap_ticks):.1f}"
+                )
+        elif require_per_seat_metrics:
+            quality_reasons.append("missing_max_look_gap")
+
+    if max_blind_share is not None:
+        if "max_blind_share" in merged:
+            raw_bs = merged["max_blind_share"]
+            if raw_bs is None:
+                quality_reasons.append("missing_blind_share")
+            elif (
+                isinstance(raw_bs, bool)
+                or not isinstance(raw_bs, (int, float))
+                or not math.isfinite(float(raw_bs))
+                or float(raw_bs) < 0.0
+            ):
+                quality_reasons.append(f"invalid_blind_share={raw_bs!r}")
+            elif float(raw_bs) > float(max_blind_share):
+                quality_reasons.append(
+                    f"blind_share={float(raw_bs):.3f}>{float(max_blind_share):.3f}"
+                )
+        elif require_per_seat_metrics:
+            quality_reasons.append("missing_blind_share")
+
+    all_reasons = tuple(dict.fromkeys([*corrupted_reasons, *quality_reasons]))
+    if corrupted_reasons:
+        return OutcomeEligibilityResult(
+            match_id=outcome.match_id,
+            parent_block_id=pid,
+            eligible=False,
+            reasons=all_reasons,
+            category="corrupted",
+        )
+    if quality_reasons:
+        return OutcomeEligibilityResult(
+            match_id=outcome.match_id,
+            parent_block_id=pid,
+            eligible=False,
+            reasons=all_reasons,
+            category="quality",
+        )
+    return OutcomeEligibilityResult(
+        match_id=outcome.match_id,
+        parent_block_id=pid,
+        eligible=True,
+        reasons=(),
+        category="ok",
+    )
+
+
+def validate_competitive_panel(
+    outcomes: Sequence[MatchOutcome],
+    *,
+    expected_schedule: Sequence[Any] | Mapping[str, Any] | None = None,
+    quality_by_match_id: Mapping[str, Mapping[str, Any]] | None = None,
+    max_p95_ticks: float = DEFAULT_MAX_P95_TICKS,
+    max_look_gap_ticks: float | None = DEFAULT_MAX_LOOK_GAP_TICKS,
+    max_blind_share: float | None = DEFAULT_MAX_BLIND_SHARE,
+    min_looks: int | None = None,
+    require_quality_metrics: bool = True,
+    require_controller_evidence: bool = True,
+    require_per_seat_metrics: bool = False,
+    require_single_revision: bool = True,
+    split_filter: str | None = None,
+) -> PanelEligibilityResult:
+    """Authoritative panel-level competitive eligibility validator (Astra P0 #2).
+
+    Validates EVERY outcome via `validate_competitive_outcome_eligibility`, enforces:
+    - zero duplicate `match_id`s,
+    - unique, non-stale `attempt_uid`s and non-replayed artifact/observation digests,
+    - single clean code revision across the panel (rejecting mixed or dirty revisions),
+    - unconditional parent-block sibling tainting (if ANY sibling fails, the ENTIRE parent
+      block is excluded from `eligible_outcomes`).
+    """
+    filtered = [o for o in outcomes if split_filter is None or o.split == split_filter]
+    _exp_by_pid, specs_by_mid, _check_missing = _expected_schedule_index(
+        expected_schedule, split_filter=split_filter
+    )
+
+    by_mid: dict[str, list[MatchOutcome]] = defaultdict(list)
+    for o in filtered:
+        by_mid[o.match_id].append(o)
+    dup_mids = {mid for mid, grp in by_mid.items() if len(grp) > 1}
+    all_panel_mids = set(by_mid.keys())
+
+    # Cross-outcome attempt_uid / digest replay & stale-prefix detection
+    att_to_mids: dict[str, set[str]] = defaultdict(set)
+    art_to_mids: dict[str, set[str]] = defaultdict(set)
+    obs_to_mids: dict[str, set[str]] = defaultdict(set)
+    t1_to_mids: dict[str, set[str]] = defaultdict(set)
+    revisions_seen: set[str] = set()
+    missing_rev_mids: set[str] = set()
+    dirty_rev_mids: set[str] = set()
+
+    for o in filtered:
+        q_sup = quality_by_match_id.get(o.match_id) if quality_by_match_id else None
+        merged = merge_metrics_worst_case(o.metadata, q_sup)
+        raw_att = merged.get("attempt_uid")
+        if isinstance(raw_att, str) and raw_att.strip():
+            att_to_mids[raw_att.strip()].add(o.match_id)
+        for key, bucket in (
+            ("artifact_digest", art_to_mids),
+            ("observation_digest", obs_to_mids),
+            ("tick1_observation_digest", t1_to_mids),
+        ):
+            raw_d = merged.get(key)
+            if isinstance(raw_d, str) and raw_d.strip():
+                bucket[raw_d.strip()].add(o.match_id)
+        rev, is_dirty = _extract_outcome_revision(merged)
+        if is_dirty:
+            dirty_rev_mids.add(o.match_id)
+        if rev is not None:
+            revisions_seen.add(rev)
+        else:
+            missing_rev_mids.add(o.match_id)
+
+    dup_att_mids = {mid for mids in att_to_mids.values() if len(mids) > 1 for mid in mids}
+    dup_dig_mids = {
+        mid
+        for bucket in (art_to_mids, obs_to_mids, t1_to_mids)
+        for mids in bucket.values()
+        if len(mids) > 1
+        for mid in mids
+    }
+
+    mixed_revisions = require_single_revision and len(revisions_seen) > 1
+    inconsistent_revisions = (
+        require_single_revision and len(revisions_seen) >= 1 and bool(missing_rev_mids)
+    )
+    dirty_revisions = require_single_revision and bool(dirty_rev_mids)
+
+    outcome_results: dict[str, OutcomeEligibilityResult] = {}
+    rejected_by_match_id: dict[str, tuple[str, ...]] = {}
+    crash_tainted_pids: set[str] = set()
+    corrupted_tainted_pids: set[str] = set()
+
+    provenance_ok = len(filtered) > 0
+    freeze_learning_ok = len(filtered) > 0
+    verification_ok = len(filtered) > 0
+    quality_ok = len(filtered) > 0
+    attempt_uniqueness_ok = len(dup_att_mids) == 0
+    no_duplicate_match_ids_ok = len(dup_mids) == 0
+
+    for o in filtered:
+        spec = specs_by_mid.get(o.match_id) if specs_by_mid else None
+        q_sup = quality_by_match_id.get(o.match_id) if quality_by_match_id else None
+        res = validate_competitive_outcome_eligibility(
+            o,
+            expected_spec=spec,
+            quality_metrics=q_sup,
+            max_p95_ticks=max_p95_ticks,
+            max_look_gap_ticks=max_look_gap_ticks,
+            max_blind_share=max_blind_share,
+            min_looks=min_looks,
+            require_quality_metrics=require_quality_metrics,
+            require_controller_evidence=require_controller_evidence,
+            require_per_seat_metrics=require_per_seat_metrics,
+        )
+        extra_reasons: list[str] = list(res.reasons)
+        category = res.category
+
+        if o.match_id in dup_mids:
+            extra_reasons.append("duplicate_match_id")
+            category = "corrupted"
+        if o.match_id in dup_att_mids:
+            extra_reasons.append("duplicate_attempt_uid")
+            category = "corrupted"
+        if o.match_id in dup_dig_mids:
+            extra_reasons.append("replayed_artifact_or_observation_digest")
+            category = "corrupted"
+
+        # Detect stale attempt_uid referencing a different match_id in the same panel
+        raw_att = o.metadata.get("attempt_uid")
+        if isinstance(raw_att, str) and raw_att.strip():
+            att_s = raw_att.strip()
+            if ":" in att_s and o.match_id not in att_s:
+                prefix = att_s.rsplit(":", 1)[0]
+                if prefix in all_panel_mids and prefix != o.match_id:
+                    extra_reasons.append(f"stale_attempt_uid_for_other_match:{prefix}")
+                    attempt_uniqueness_ok = False
+                    category = "corrupted"
+
+        if o.match_id in dirty_rev_mids and require_single_revision:
+            extra_reasons.append("dirty_code_revision")
+            category = "corrupted"
+        if mixed_revisions:
+            extra_reasons.append("mixed_code_revisions")
+            category = "corrupted"
+        elif inconsistent_revisions and o.match_id in missing_rev_mids:
+            extra_reasons.append("inconsistent_missing_code_revision")
+            category = "corrupted"
+
+        dedup_reasons = tuple(dict.fromkeys(extra_reasons))
+        eligible = (category == "ok") and not dedup_reasons
+        final_res = OutcomeEligibilityResult(
+            match_id=o.match_id,
+            parent_block_id=o.effective_parent_block_id,
+            eligible=eligible,
+            reasons=dedup_reasons,
+            category=category,
+        )
+        outcome_results[o.match_id] = final_res
+
+        if not eligible:
+            rejected_by_match_id[o.match_id] = dedup_reasons
+            if category == "crash":
+                crash_tainted_pids.add(o.effective_parent_block_id)
+            else:
+                corrupted_tainted_pids.add(o.effective_parent_block_id)
+
+            for r in dedup_reasons:
+                if "simulated" in r or "non_live_provenance" in r:
+                    provenance_ok = False
+                if "freeze_learning" in r:
+                    freeze_learning_ok = False
+                if (
+                    "verification" in r
+                    or "provenance_audit" in r
+                    or "tick1" in r
+                    or "unverified" in r
+                    or "ausgleich" in r
+                    or "missing_observation_evidence" in r
+                ):
+                    verification_ok = False
+                if "attempt_uid" in r:
+                    attempt_uniqueness_ok = False
+                if (
+                    r.startswith(("ai_errors", "ucp_errors", "halt_count", "missing_ai_errors"))
+                    or r.startswith(("missing_ucp_errors", "missing_halt_count", "invalid_ai_"))
+                    or r.startswith(("invalid_ucp_", "invalid_halt_", "controller_", "seat_"))
+                    or r.startswith(("ai_not_entered", "missing_p95", "invalid_p95", "p95_"))
+                    or r.startswith(("missing_look", "insufficient_looks", "max_look_gap"))
+                    or r.startswith(("blind_share", "missing_blind", "missing_per_seat"))
+                ):
+                    quality_ok = False
+
+    # A parent block tainted by BOTH crash and corruption counts as corrupted!
+    crash_only_pids = frozenset(crash_tainted_pids - corrupted_tainted_pids)
+    corrupted_pids = frozenset(corrupted_tainted_pids)
+    all_tainted_pids = crash_only_pids | corrupted_pids
+
+    # Exclude ALL outcomes belonging to ANY tainted parent block (sibling tainting!)
+    eligible_outcomes = tuple(
+        o
+        for o in filtered
+        if o.effective_parent_block_id not in all_tainted_pids and o.match_id not in dup_mids
+    )
+
+    revision_consistency_ok = not (mixed_revisions or inconsistent_revisions or dirty_revisions)
+
+    panel_reasons: list[str] = []
+    if not filtered:
+        panel_reasons.append("empty_competitive_panel")
+    if not provenance_ok:
+        panel_reasons.append("live_provenance_validation_failed")
+    if not freeze_learning_ok:
+        panel_reasons.append("freeze_learning_must_be_true")
+    if not verification_ok:
+        panel_reasons.append("verification_metadata_failed_or_missing")
+    if not quality_ok:
+        panel_reasons.append("quality_or_controller_gate_failed")
+    if not no_duplicate_match_ids_ok:
+        panel_reasons.append(f"duplicate_match_ids:{sorted(dup_mids)[:5]}")
+    if not attempt_uniqueness_ok:
+        panel_reasons.append("missing_stale_or_duplicate_attempt_uid")
+    if mixed_revisions:
+        panel_reasons.append(f"mixed_code_revisions:{sorted(revisions_seen)}")
+    if inconsistent_revisions:
+        panel_reasons.append("inconsistent_missing_code_revision")
+    if dirty_revisions:
+        panel_reasons.append("dirty_code_revision_rejected")
+    if corrupted_pids:
+        panel_reasons.append(f"corrupted_or_ineligible_parent_blocks:{len(corrupted_pids)}")
+
+    panel_ok = (
+        bool(filtered)
+        and provenance_ok
+        and freeze_learning_ok
+        and verification_ok
+        and quality_ok
+        and revision_consistency_ok
+        and attempt_uniqueness_ok
+        and no_duplicate_match_ids_ok
+        and not corrupted_pids
+    )
+
+    return PanelEligibilityResult(
+        ok=panel_ok,
+        eligible_outcomes=eligible_outcomes,
+        outcome_results=outcome_results,
+        rejected_by_match_id=rejected_by_match_id,
+        tainted_parent_block_ids=all_tainted_pids,
+        crash_tainted_parent_block_ids=crash_only_pids,
+        corrupted_tainted_parent_block_ids=corrupted_pids,
+        rejection_reasons=tuple(dict.fromkeys(panel_reasons)),
+        provenance_ok=provenance_ok,
+        freeze_learning_ok=freeze_learning_ok,
+        verification_ok=verification_ok,
+        quality_ok=quality_ok,
+        revision_consistency_ok=revision_consistency_ok,
+        attempt_uniqueness_ok=attempt_uniqueness_ok,
+        no_duplicate_match_ids_ok=no_duplicate_match_ids_ok,
+        observed_revisions=tuple(sorted(revisions_seen)),
+    )
 
 
 def _expected_schedule_index(

@@ -641,13 +641,36 @@ def _make_full_24_cell_live_panel(
 ) -> list[MatchOutcome]:
     """Construct complete matched parent blocks across all 24 `(balance, start_gold, mode)` cells."""
     outcomes: list[MatchOutcome] = []
-    meta: dict[str, Any] = {}
+    meta: dict[str, Any] = {
+        "freeze_learning": True,
+        "ausgleich": 3,
+        "tick1_ok": True,
+        "provenance_audit_ok": True,
+        "controller_ready": True,
+        "seat_ownership_ok": True,
+        "ai_entered": True,
+        "look_count": 200,
+        "p95_ticks_per_look": 72.0,
+        "max_look_gap_ticks": 450,
+        "max_blind_share": 0.05,
+        "ai_errors": 0,
+        "ucp_errors": 0,
+        "halt_count": 0,
+        "code_provenance": {
+            "git_head": "b" * 40,
+            "git_dirty": False,
+            "code_hash": "b" * 40,
+        },
+    }
     if provenance:
         meta["provenance"] = provenance
     if simulated:
         meta["simulated"] = True
     else:
         meta["simulated"] = False
+
+    def _m(mid: str) -> dict[str, Any]:
+        return {**meta, "attempt_uid": f"att:{mid}"}
 
     omit = omit_cells or set()
     m_over = mode_overrides or {}
@@ -684,7 +707,7 @@ def _make_full_24_cell_live_panel(
                         (("Cand",), ("Inc",)),
                         ranks_pair[0],
                         20000,
-                        metadata=meta,
+                        metadata=_m(f"{pid}:m0"),
                         parent_block_id=pid,
                     )
                 )
@@ -700,7 +723,7 @@ def _make_full_24_cell_live_panel(
                         (("Inc",), ("Cand",)),
                         ranks_pair[1],
                         20000,
-                        metadata=meta,
+                        metadata=_m(f"{pid}:m1"),
                         parent_block_id=pid,
                     )
                 )
@@ -730,7 +753,7 @@ def _make_full_24_cell_live_panel(
                             (ta, tb),
                             ranks_sub[0],
                             22000,
-                            metadata=meta,
+                            metadata=_m(f"{pid}:s{sub_i}m0"),
                             parent_block_id=pid,
                         )
                     )
@@ -746,7 +769,7 @@ def _make_full_24_cell_live_panel(
                             (tb, ta),
                             ranks_sub[1],
                             22000,
-                            metadata=meta,
+                            metadata=_m(f"{pid}:s{sub_i}m1"),
                             parent_block_id=pid,
                         )
                     )
@@ -800,7 +823,7 @@ def _make_full_24_cell_live_panel(
                                 teams,
                                 ranks,
                                 26000,
-                                metadata=meta,
+                                metadata=_m(f"{pid}:o{ord_idx}:r{rot}"),
                                 parent_block_id=pid,
                             )
                         )

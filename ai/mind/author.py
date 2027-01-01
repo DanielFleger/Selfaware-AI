@@ -101,6 +101,38 @@ DESCRIPTOR_NAMES: tuple[str, ...] = (
 
 COLLINEARITY_THRESHOLD = 0.70
 
+# Realistic SHC runtime thresholds for honest dead-knob detection (Opus Authoring #4 & #5).
+_MIN_REAL_CASTLE_PERIMETER = 80
+_TYPICAL_ENCLOSE_PERIMETER_MIN = 110
+_MIN_REALISTIC_MIDGAME_PAYBACK_MONTHS = 5.0
+_MIN_WORKSHOP_PAYBACK_MONTHS = 10.0
+
+# Knobs that are parsed in v2/bridge schemas but do not yet drive a live runtime executor.
+UNIMPLEMENTED_RUNTIME_KNOBS: Mapping[str, str] = MappingProxyType(
+    {
+        "economy.relocate_stockpile": (
+            "relocate_stockpile=True has no live stockpile tear-down/relocation executor in "
+            "ai/run.py (stockpile_move_gain_gold defaults to 0.0 in live play)."
+        ),
+        "lookahead_depth": (
+            "lookahead_depth is recorded in WitsProfile/audit traces only and does not drive "
+            "multi-ply lookahead search in MindEngine or ai/run.py."
+        ),
+    }
+)
+
+# Clean built-in scaffold presets for all 5 shipped templates (`VALID_TEMPLATES`) so untouched
+# scaffolds pass `--strict` validation cleanly with zero dead/shadowed/unimplemented knobs.
+TEMPLATE_FALLBACKS: Mapping[str, str] = MappingProxyType(
+    {
+        "assassin_raider": "deny_replacements",
+        "eco_boomer": "stabilize_economy",
+        "siege_fortress": "fortify_keep",
+        "sovereign": "counter_raid",
+        "quartermaster": "support_ally",
+    }
+)
+
 _AUTHOR_REQUIRED_KEYS = frozenset({"schema", "template", "name", "axes", "fallback"})
 _AUTHOR_ALLOWED_KEYS = _AUTHOR_REQUIRED_KEYS | frozenset({"overrides", "id"})
 _AXES_REQUIRED_KEYS = frozenset(AUTHOR_AXES)
@@ -347,12 +379,20 @@ def default_axes_for_template(template_id: str) -> dict[str, float]:
     def _clamp100(val: float) -> float:
         return round(max(0.0, min(100.0, val)), 2)
 
-    # Inverse projections aligned with Section 9.2 formulas
+    # Inverse projections aligned with Section 9.2 formulas.
+    # Enforce realistic authoring baseline floors so untouched template scaffolds compile cleanly
+    # with zero dead/shadowed knobs (`payback >= 5m`, or `>= 10m` when workshop-biased).
     u_tempo = (4800.0 - float(pack.portfolio.min_phase_dwell_ticks)) / 4400.0
-    eff_payback = min(
+    raw_eff_payback = min(
         float(pack.economy.payback_max_months),
         pack.economy.growth_horizon_ticks / float(facts.MONTH_TICKS),
     )
+    min_author_payback = (
+        _MIN_WORKSHOP_PAYBACK_MONTHS
+        if float(pack.economy.weapon_prod_vs_merc_bias) >= 0.50
+        else _MIN_REALISTIC_MIDGAME_PAYBACK_MONTHS
+    )
+    eff_payback = max(min_author_payback, raw_eff_payback)
     u_investment = math.log(max(4.0, min(36.0, eff_payback)) / 4.0) / math.log(9.0)
     u_supply = float(pack.economy.weapon_prod_vs_merc_bias)
     u_recovery = 0.5 * (
@@ -375,9 +415,12 @@ def default_axes_for_template(template_id: str) -> dict[str, float]:
         + float(pack.team.tribute_surplus_share) / 0.60
     )
 
+    def _clamp100_ceil(val: float) -> float:
+        return round(max(0.0, min(100.0, math.ceil(val * 100.0 - 1e-9) / 100.0)), 2)
+
     return {
         "tempo": _clamp100(100.0 * u_tempo),
-        "investment": _clamp100(100.0 * u_investment),
+        "investment": _clamp100_ceil(100.0 * u_investment),
         "supply": _clamp100(100.0 * u_supply),
         "recovery": _clamp100(100.0 * u_recovery),
         "mobility": _clamp100(100.0 * u_mobility),
@@ -421,12 +464,20 @@ def _compile_v2_and_policy(
         elif ace["strategy"] == "mil.turtle_then_strike":
             ace["weight"] = round(max(0.1, min(2.0, 1.60 - 0.90 * u["tempo"])), 4)
 
-    # Axis 2: Investment (liquid -> long payback): 4 * 9^u months
+    # Axis 2: Investment (liquid -> long payback): 4 * 9^u months.
+    # Align `payback_months` (floor) and `growth_horizon_ticks` (>= payback_months * MONTH_TICKS)
+    # so rounding never causes `growth_horizon_ticks` to silently shadow `payback_max_months`.
     eff_horizon_months = 4.0 * (9.0 ** u["investment"])
-    payback_months = max(4, min(36, int(round(eff_horizon_months))))
-    growth_horizon_ticks = max(2400, min(38400, int(round(eff_horizon_months * facts.MONTH_TICKS))))
+    payback_months = max(4, min(36, int(math.floor(eff_horizon_months + 1e-9))))
+    growth_horizon_ticks = max(
+        payback_months * facts.MONTH_TICKS,
+        max(2400, min(38400, int(round(eff_horizon_months * facts.MONTH_TICKS)))),
+    )
     raw["economy"]["payback_max_months"] = payback_months
     raw["economy"]["growth_horizon_ticks"] = growth_horizon_ticks
+    # Keep unimplemented runtime knob `relocate_stockpile` off by default unless explicitly
+    # requested in `spec.overrides`, so untouched authored scaffolds stay 100% dead-knob clean.
+    raw["economy"]["relocate_stockpile"] = False
 
     # Axis 3: Supply (immediate purchase -> integrate): +-15% local procurement preference
     local_procurement_pref = round(-0.15 + 0.30 * u["supply"], 6)
@@ -980,6 +1031,280 @@ def _generate_scenario_traces(
     )
 
     return (trace0, trace3, trace2)
+
+
+def detect_dead_knobs(
+    pack: AIPackV2,
+    *,
+    engine_config: EngineBridgeConfig | Mapping[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Honest dead-knob & unimplemented-runtime-knob audit for an `AIPackV2` (+ optional bridge config).
+
+    Flags genuinely unused/unimplemented runtime knobs (`economy.relocate_stockpile`,
+    explicit `lookahead_depth`), masked/unreachable thresholds, ability contradictions,
+    and zeroed castle options without mutating the pack.
+    """
+    findings: list[dict[str, Any]] = []
+
+    def _add(knob: str, code: str, value: Any, reason: str) -> None:
+        findings.append(
+            {
+                "knob": knob,
+                "code": code,
+                "severity": "warning",
+                "value": value,
+                "reason": reason,
+            }
+        )
+
+    # 1. Genuinely unimplemented runtime knobs (Opus Authoring #4)
+    if pack.economy.relocate_stockpile:
+        _add(
+            "economy.relocate_stockpile",
+            "unimplemented_runtime_knob",
+            True,
+            UNIMPLEMENTED_RUNTIME_KNOBS["economy.relocate_stockpile"],
+        )
+
+    if engine_config is not None:
+        if isinstance(engine_config, Mapping):
+            raw_ld = engine_config.get("lookahead_depth")
+        else:
+            raw_ld = getattr(engine_config, "lookahead_depth", None)
+        if raw_ld is not None:
+            _add(
+                "lookahead_depth",
+                "unimplemented_runtime_knob",
+                raw_ld,
+                UNIMPLEMENTED_RUNTIME_KNOBS["lookahead_depth"],
+            )
+
+    # 2. Castle enclosure perimeter cap shadowed on real SHC castles
+    perim_max = int(pack.castle.enclose_perimeter_max_tiles)
+    if perim_max <= _MIN_REAL_CASTLE_PERIMETER:
+        _add(
+            "castle.enclose_perimeter_max_tiles",
+            "enclose_perimeter_shadowed",
+            perim_max,
+            (
+                f"enclose_perimeter_max_tiles={perim_max} <= {_MIN_REAL_CASTLE_PERIMETER}: "
+                "real SHC castle rings run ~110-260 tiles, so full enclosure can never activate."
+            ),
+        )
+    elif (
+        pack.castle.target_phase in ("ENCLOSE", "GARRISON", "EXTEND")
+        and perim_max < _TYPICAL_ENCLOSE_PERIMETER_MIN
+    ):
+        _add(
+            "castle.enclose_perimeter_max_tiles",
+            "enclose_phase_contradiction",
+            perim_max,
+            (
+                f"castle.target_phase={pack.castle.target_phase!r} targets enclosure, but "
+                f"enclose_perimeter_max_tiles={perim_max} < {_TYPICAL_ENCLOSE_PERIMETER_MIN} "
+                "tiles will block enclosure on most maps."
+            ),
+        )
+
+    # 3. Economy payback_max_months masked by growth_horizon_ticks or below realistic floors
+    horizon_months = round(pack.economy.growth_horizon_ticks / float(facts.MONTH_TICKS), 2)
+    payback_max = int(pack.economy.payback_max_months)
+    effective_payback = min(float(payback_max), horizon_months)
+    if horizon_months < float(payback_max):
+        _add(
+            "economy.payback_max_months",
+            "payback_masked_by_growth_horizon",
+            payback_max,
+            (
+                f"economy.payback_max_months={payback_max}m is shadowed by "
+                f"economy.growth_horizon_ticks={pack.economy.growth_horizon_ticks} "
+                f"({horizon_months:.2f}m < {payback_max}m)."
+            ),
+        )
+    if effective_payback < _MIN_REALISTIC_MIDGAME_PAYBACK_MONTHS:
+        _add(
+            "economy.payback_max_months",
+            "payback_below_realistic_floor",
+            payback_max,
+            (
+                f"effective payback cap {effective_payback:.2f}m sits below realistic midgame "
+                "expansion floors (~5-15m)."
+            ),
+        )
+    elif (
+        pack.economy.weapon_prod_vs_merc_bias >= 0.50
+        and effective_payback < _MIN_WORKSHOP_PAYBACK_MONTHS
+    ):
+        _add(
+            "economy.weapon_prod_vs_merc_bias",
+            "workshop_bias_starved_by_payback",
+            pack.economy.weapon_prod_vs_merc_bias,
+            (
+                f"weapon_prod_vs_merc_bias={pack.economy.weapon_prod_vs_merc_bias:.2f} prefers "
+                f"weapon workshops, but effective payback cap {effective_payback:.2f}m < "
+                f"{_MIN_WORKSHOP_PAYBACK_MONTHS:.1f}m."
+            ),
+        )
+
+    # 4. Military spare_peasant_raid_floor exceeding SHC campfire capacity (24)
+    raid_floor = int(pack.military.spare_peasant_raid_floor)
+    if raid_floor > CAMPFIRE_CAPACITY:
+        _add(
+            "military.spare_peasant_raid_floor",
+            "raid_floor_exceeds_campfire_cap",
+            raid_floor,
+            (
+                f"spare_peasant_raid_floor={raid_floor} exceeds Stronghold Crusader's campfire "
+                f"capacity of {CAMPFIRE_CAPACITY} idle peasants."
+            ),
+        )
+
+    # 5. Lord sortie HP floor below hard critical survival floor (0.35)
+    lord_min_hp = float(pack.military.lord_sortie_min_hp_frac)
+    if lord_min_hp < LORD_CRITICAL_HP_FRAC:
+        _add(
+            "military.lord_sortie_min_hp_frac",
+            "lord_sortie_below_hard_floor",
+            lord_min_hp,
+            (
+                f"lord_sortie_min_hp_frac={lord_min_hp:.2f} < hard survival floor "
+                f"{LORD_CRITICAL_HP_FRAC:.2f}."
+            ),
+        )
+
+    # 6. Ability vs knob contradictions
+    if pack.economy.retool_fletchers and not pack.has_ability("eco.weapon_chain"):
+        _add(
+            "economy.retool_fletchers",
+            "ability_disabled_knob",
+            True,
+            "retool_fletchers=True cannot activate because ability 'eco.weapon_chain' is disabled.",
+        )
+    if pack.economy.weapon_prod_vs_merc_bias >= 0.50 and not pack.has_ability("eco.weapon_chain"):
+        _add(
+            "economy.weapon_prod_vs_merc_bias",
+            "ability_disabled_knob",
+            pack.economy.weapon_prod_vs_merc_bias,
+            "weapon_prod_vs_merc_bias >= 0.50 cannot select workshops without 'eco.weapon_chain'.",
+        )
+    if pack.economy.relocate_stockpile and not pack.has_ability("ecs.layout_throughput"):
+        _add(
+            "economy.relocate_stockpile",
+            "ability_disabled_knob",
+            True,
+            "relocate_stockpile=True cannot activate without ability 'ecs.layout_throughput'.",
+        )
+    if (
+        pack.economy.fear_factor_eco_target != 0 or pack.economy.fear_factor_combat_target != 0
+    ) and not pack.has_ability("eco.fear_factor_dial"):
+        _add(
+            "economy.fear_factor_eco_target",
+            "ability_disabled_knob",
+            (pack.economy.fear_factor_eco_target, pack.economy.fear_factor_combat_target),
+            "Non-zero fear_factor targets are ignored because 'eco.fear_factor_dial' is disabled.",
+        )
+    if pack.military.role_affinity.stealth_strike > 1.0 and not pack.has_ability("mil.assassins"):
+        _add(
+            "military.role_affinity.stealth_strike",
+            "ability_disabled_knob",
+            pack.military.role_affinity.stealth_strike,
+            "High stealth_strike affinity is zeroed because ability 'mil.assassins' is disabled.",
+        )
+    if pack.military.role_affinity.siege_breach > 1.0 and not pack.has_ability("mil.siege"):
+        _add(
+            "military.role_affinity.siege_breach",
+            "ability_disabled_knob",
+            pack.military.role_affinity.siege_breach,
+            "High siege_breach affinity is zeroed because ability 'mil.siege' is disabled.",
+        )
+
+    # 7. Portfolio switching contradictions
+    if len(pack.portfolio.aces) < 2:
+        _add(
+            "portfolio.switch_hysteresis",
+            "single_ace_no_switch",
+            pack.portfolio.switch_hysteresis,
+            "Portfolio defines only 1 ace, so switch_hysteresis and min_phase_dwell_ticks never switch.",
+        )
+    if not any(a.strategy == pack.portfolio.primary_strategy for a in pack.portfolio.aces):
+        _add(
+            "portfolio.primary_strategy",
+            "primary_strategy_missing_from_aces",
+            pack.portfolio.primary_strategy,
+            f"primary_strategy={pack.portfolio.primary_strategy!r} has no matching ace in portfolio.aces.",
+        )
+
+    # 8. Zeroed castle option weights
+    if pack.castle.tower_investment_bias == 0.0:
+        _add(
+            "castle.tower_investment_bias",
+            "zeroed_castle_option",
+            0.0,
+            "tower_investment_bias=0.0 permanently scores build_and_man_tower at 0.0.",
+        )
+    if pack.castle.granary_ring_priority == 0.0:
+        _add(
+            "castle.granary_ring_priority",
+            "zeroed_castle_option",
+            0.0,
+            "granary_ring_priority=0.0 permanently scores build_granary_ring at 0.0.",
+        )
+
+    return findings
+
+
+def build_template_scaffold(
+    template_id: str,
+    name: str | None = None,
+    *,
+    fallback: str | None = None,
+    fairness_profile: str = "fair_human_strict",
+    axis_overrides: Mapping[str, float] | None = None,
+) -> dict[str, Any]:
+    """Build a clean `strategy-author.v1` scaffold dict for any of the 5 built-in templates."""
+    if template_id not in VALID_TEMPLATES:
+        raise AuthorValidationError(
+            [f"template_id={template_id!r} not in shipped personalities {VALID_TEMPLATES}"]
+        )
+    axes = default_axes_for_template(template_id)
+    if axis_overrides:
+        for k, v in axis_overrides.items():
+            if k in AUTHOR_AXES:
+                axes[k] = float(v)
+    label = (
+        name.strip() if name and name.strip() else f"{template_id.replace('_', ' ').title()} Custom"
+    )
+    chosen_fb = TEMPLATE_FALLBACKS[template_id] if fallback is None else str(fallback)
+    spec_dict: dict[str, Any] = {
+        "schema": AUTHOR_SCHEMA_VERSION,
+        "id": _slugify_pack_id(label, template_id),
+        "name": label,
+        "template": template_id,
+        "axes": {k: round(float(axes[k]), 2) for k in AUTHOR_AXES},
+        "fallback": chosen_fb,
+        "overrides": {"fairness_profile": str(fairness_profile)},
+    }
+    AuthorSpec.from_dict(spec_dict)
+    return spec_dict
+
+
+def validate_author_spec(
+    raw: AuthorSpec | Mapping[str, Any],
+    *,
+    strict: bool = False,
+    engine_config: EngineBridgeConfig | Mapping[str, Any] | None = None,
+) -> tuple[CompiledAuthorResult, list[dict[str, Any]]]:
+    """Compile and validate a `strategy-author.v1` spec, returning `(compiled, dead_knobs)`.
+
+    When `strict=True`, raises `AuthorValidationError` if any dead or unimplemented knob is found.
+    """
+    compiled = compile_author_spec(raw)
+    dead_knobs = detect_dead_knobs(compiled.pack_v2, engine_config=engine_config)
+    if strict and dead_knobs:
+        raise AuthorValidationError(
+            [f"dead-knob [{dk['knob']}] ({dk['code']}): {dk['reason']}" for dk in dead_knobs]
+        )
+    return compiled, dead_knobs
 
 
 def compile_author_spec(

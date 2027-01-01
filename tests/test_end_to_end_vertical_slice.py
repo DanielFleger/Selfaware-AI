@@ -638,12 +638,29 @@ def test_live_match_artifacts_to_competitive_promotion_and_bridge_capability_gat
     live_records = [
         (spec, _ok_tick1(spec), _terminal_eye(spec, cand_wins=True)) for spec in schedule
     ]
+    live_quality = {
+        spec.match_id: {
+            "provenance_audit_ok": True,
+            "controller_ready": True,
+            "seat_ownership_ok": True,
+            "ai_entered": True,
+            "look_count": 200,
+            "p95_ticks_per_look": 72.0,
+            "max_look_gap_ticks": 450,
+            "max_blind_share": 0.05,
+            "ai_errors": 0,
+            "ucp_errors": 0,
+            "halt_count": 0,
+        }
+        for spec in schedule
+    }
     outcomes, decision = evaluate_live_promotion_batch(
         "cand_v2",
         "inc_v1",
         live_records,
         expected_schedule=schedule,
         champion_fingerprints={"cand_v2": fp_cand, "inc_v1": fp_inc},
+        quality_by_match_id=live_quality,
         min_blocks_per_cell=2,
         n_resamples=60,
         seed=42,

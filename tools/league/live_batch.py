@@ -70,16 +70,22 @@ from tools.league.ratings import (
     MatchOutcome,
     filter_complete_parent_blocks_detailed,
     fit_mle_plackett_luce,
+    merge_metrics_worst_case,
     paired_block_bootstrap_ci,
+    validate_competitive_outcome_eligibility,
 )
 from tools.league.schedule import (
+    BALANCES,
     FFA4_THREE_ORDER_PERMS,
     MatchSpec,
     SeatAssignment,
 )
+from tools.league.verify_install import run_competitive_preflight
 from tools.league.worker_runner import (
     FAIR_AUSGLEICH_VALUE,
     TempoGovernor,
+    _extract_slot_gold,
+    _validate_unscheduled_player_row,
     derive_logik_saat,
     match_outcome_from_live_artifacts,
     normalize_eye_game_over,
@@ -114,6 +120,9 @@ DEFAULT_MAX_LOOK_GAP_TICKS = 2500.0
 DEFAULT_MAX_BLIND_SHARE = 0.50
 DEFAULT_LEAGUE_MAX_MATCHES = 16
 DEFAULT_LEAGUE_MAP = "Green Haven.map"
+SEAT_MANIFEST_FILENAME = "seat_acquisition_manifest.json"
+SEAT_MANIFEST_SCHEMA = "selfaware-seat-manifest.v1"
+ATTEMPT_MANIFEST_SCHEMA = "selfaware-attempt-manifest.v1"
 DEFAULT_GRACEFUL_STOP_TIMEOUT_S = 20.0
 WINDOW_POLL_INTERVAL_S = 0.05
 LOG_POLL_INTERVAL_S = 0.25
@@ -973,12 +982,193 @@ def verify_league_seat_ownership(
     return not errors, tuple(errors)
 
 
+def format_authoritative_seats_txt(slot_ai_pairs: Sequence[tuple[int, int]]) -> str:
+    """Render exact slot-scoped `slot:ai_id` tokens for `ai/eye/eye.lua` `seats.txt`.
+
+    Always emits slot-scoped `S:N` entries (e.g. `2:6 3:16`) so custom candidate packs
+    assigned to AI IDs like `6` (Caliph) are acquired cleanly on their scheduled slot ONLY,
+    NEVER hijacking unrelated native opponents sharing the same AI ID on another slot!
+    """
+    unique_pairs = sorted({(int(s), int(a)) for s, a in slot_ai_pairs})
+    for s, a in unique_pairs:
+        if not (1 <= s <= 8 and 1 <= a <= 16):
+            raise ValueError(f"Invalid seat/AI pair for seats.txt: ({s}, {a})")
+    return " ".join(f"{s}:{a}" for s, a in unique_pairs)
+
+
+def seat_tokens_acquire_pair(seats_text: str, slot: int, ai_id: int) -> bool:
+    """Exact Python mirror of `ai/eye/eye.lua:432` `([*%d]+):([*%d]+)` seat acquisition rules.
+
+    Returns True iff `seats_text` causes `eye.lua` to acquire `(slot, ai_id)`.
+    """
+    target_slot = int(slot)
+    target_ai = int(ai_id)
+    if not (1 <= target_slot <= 8 and 1 <= target_ai <= 16):
+        return False
+    for tok in seats_text.strip().split():
+        if ":" not in tok:
+            continue
+        place_s, kind_s = tok.split(":", 1)
+        if place_s == "*" and kind_s.isdigit():
+            if int(kind_s) == target_ai:
+                return True
+        elif place_s.isdigit() and kind_s == "*":
+            if int(place_s) == target_slot:
+                return True
+        elif place_s.isdigit() and kind_s.isdigit():
+            if int(place_s) == target_slot and int(kind_s) == target_ai:
+                return True
+    return False
+
+
+def build_seat_acquisition_manifest(
+    *,
+    match_id: str,
+    attempt_uid: str,
+    instance: str,
+    balance_mode: str,
+    mode: str,
+    ordered_seats: Sequence[SeatAssignment],
+    kis: Sequence[int],
+    custom_pack_paths: Mapping[str, Path | str] | None = None,
+    worker_artifact_hashes: Mapping[str, Any] | None = None,
+    freeze_learning: bool = True,
+) -> dict[str, Any]:
+    """Build the authoritative seat/profile acquisition manifest consumed by Stage 2 (`ai/run.py`).
+
+    Records exact slot-scoped `slot:ai_id` tokens (`seats_txt`) and per-seat pack paths so custom
+    candidates (e.g. `(slot=2, ai=6)`) are acquired without ever grabbing unrelated native opponents.
+    """
+    c_paths = custom_pack_paths or {}
+    seat_entries: list[dict[str, Any]] = []
+    slot_ai_pairs: list[tuple[int, int]] = []
+    custom_ai_ids_used: list[int] = []
+
+    for seat, ai_id in zip(ordered_seats, kis, strict=True):
+        sl = int(seat.slot)
+        ai = int(ai_id)
+        slot_ai_pairs.append((sl, ai))
+        is_custom = seat.agent_id in c_paths
+        if is_custom:
+            custom_ai_ids_used.append(ai)
+            p_path = str(Path(c_paths[seat.agent_id]).resolve())
+        else:
+            builtin_p = PACK_PATHS.get(seat.agent_id)
+            p_path = str(builtin_p.resolve()) if builtin_p is not None else None
+        seat_entries.append(
+            {
+                "slot": sl,
+                "ai_id": ai,
+                "agent_id": str(seat.agent_id),
+                "team": int(seat.team),
+                "corner": int(getattr(seat, "corner", sl - 1)),
+                "is_custom": bool(is_custom),
+                "pack_path": p_path,
+                "seat_token": f"{sl}:{ai}",
+            }
+        )
+
+    seats_txt = format_authoritative_seats_txt(slot_ai_pairs)
+    return {
+        "schema": SEAT_MANIFEST_SCHEMA,
+        "match_id": str(match_id),
+        "attempt_uid": str(attempt_uid),
+        "instance": str(instance),
+        "balance_mode": str(balance_mode),
+        "mode": str(mode),
+        "freeze_learning": bool(freeze_learning),
+        "seats_txt": seats_txt,
+        "custom_ai_ids": sorted(set(custom_ai_ids_used)),
+        "seats": seat_entries,
+        "worker_artifact_hashes": dict(worker_artifact_hashes or {}),
+    }
+
+
+def write_seat_acquisition_manifest(
+    bridge_dir: Path,
+    manifest: Mapping[str, Any],
+) -> Path:
+    """Atomically write `seat_acquisition_manifest.json` into `bridge_dir`."""
+    dest = Path(bridge_dir) / SEAT_MANIFEST_FILENAME
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(f"{dest.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(dict(manifest), indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    tmp.replace(dest)
+    return dest
+
+
+def write_attempt_manifest(
+    out_dir: Path,
+    *,
+    match_id: str,
+    attempt_uid: str,
+    instance: str,
+    balance_mode: str,
+    mode: str,
+    map_name: str,
+    seed: int,
+    start_gold: int,
+    worker_artifact_hashes: Mapping[str, Any],
+    code_provenance: Mapping[str, Any],
+    seat_manifest: Mapping[str, Any] | None = None,
+    observed_preflight: Mapping[str, Any] | None = None,
+) -> Path:
+    """Write a per-attempt provenance manifest recording resolved worker artifact hashes."""
+    attempts_dir = Path(out_dir) / "attempts"
+    attempts_dir.mkdir(parents=True, exist_ok=True)
+    safe_uid = re.sub(r"[^A-Za-z0-9._-]+", "_", str(attempt_uid)).strip("_") or "attempt"
+    dest = attempts_dir / f"{safe_uid}.manifest.json"
+    payload = {
+        "schema": ATTEMPT_MANIFEST_SCHEMA,
+        "match_id": str(match_id),
+        "attempt_uid": str(attempt_uid),
+        "instance": str(instance),
+        "balance_mode": str(balance_mode),
+        "mode": str(mode),
+        "map": str(map_name),
+        "seed": int(seed),
+        "start_gold": int(start_gold),
+        "worker_artifact_hashes": dict(worker_artifact_hashes),
+        "code_provenance": dict(code_provenance),
+        "seat_manifest": dict(seat_manifest) if seat_manifest is not None else None,
+        "observed_preflight": dict(observed_preflight) if observed_preflight is not None else None,
+    }
+    dest.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return dest
+
+
+def run_batch_preflight(
+    inst_dir: Path | str,
+    *,
+    balance_mode: str,
+    required_maps: Sequence[str],
+    custom_pack_paths: Mapping[str, Path | str] | None = None,
+    expected_map_hashes: Mapping[str, str] | None = None,
+    expected_balance_hashes: Mapping[str, str] | None = None,
+    repo_root: Path | str | None = None,
+    require_canonical_fallback: bool = True,
+) -> dict[str, Any]:
+    """Mandatory competitive install preflight executed BEFORE any cleanup or game launch."""
+    return run_competitive_preflight(
+        inst_dir,
+        balance_mode=balance_mode,
+        required_maps=required_maps,
+        custom_pack_paths=custom_pack_paths,
+        expected_map_hashes=expected_map_hashes,
+        expected_balance_hashes=expected_balance_hashes,
+        repo_root=repo_root,
+        require_canonical_fallback=require_canonical_fallback,
+    )
+
+
 def _seats_text_covers_schedule(
     seats_text: str,
     *,
     scheduled_slots: Sequence[int] | None = None,
     scheduled_ai_ids: Sequence[int] | None = None,
     scheduled_slot_ai_pairs: Sequence[tuple[int, int]] | None = None,
+    disallowed_slot_ai_pairs: Sequence[tuple[int, int]] | None = None,
+    reject_custom_wildcards_for_ai_ids: Sequence[int] | None = None,
 ) -> tuple[bool, tuple[str, ...]]:
     """Verify `seats.txt` matches `ai/eye/eye.lua:416` grammar and covers all scheduled seats.
 
@@ -987,6 +1177,7 @@ def _seats_text_covers_schedule(
     - `S:*` (seat `1 <= S <= 8` with any AI id)
     - `S:N` (seat `1 <= S <= 8` with AI id `1 <= N <= 16`)
     Bare `*` and `*:*` are ignored by `eye.lua` (leaving seats at `human_entry=-1`) and MUST be rejected.
+    Also enforces that custom candidate AI IDs do not over-broadly acquire unrelated native opponents.
     """
     cleaned = seats_text.strip()
     if not cleaned:
@@ -1050,6 +1241,18 @@ def _seats_text_covers_schedule(
                 if not (ai_id in covered_any_slot_ais or any(a == ai_id for _, a in covered_pairs)):
                     errors.append(f"seats_txt_uncovered_ai:{ai_id}")
 
+    if reject_custom_wildcards_for_ai_ids:
+        for c_ai in sorted({int(a) for a in reject_custom_wildcards_for_ai_ids}):
+            if c_ai in covered_any_slot_ais:
+                errors.append(f"seats_txt_overbroad_custom_wildcard:*:{c_ai}")
+
+    if disallowed_slot_ai_pairs:
+        for d_slot, d_ai in disallowed_slot_ai_pairs:
+            if seat_tokens_acquire_pair(cleaned, int(d_slot), int(d_ai)):
+                errors.append(
+                    f"seats_txt_acquires_unrelated_seat:slot={int(d_slot)},ai={int(d_ai)}"
+                )
+
     return not errors, tuple(errors)
 
 
@@ -1060,13 +1263,16 @@ def verify_controller_readiness(
     scheduled_slots: Sequence[int] | None = None,
     scheduled_ai_ids: Sequence[int] | None = None,
     scheduled_slot_ai_pairs: Sequence[tuple[int, int]] | None = None,
+    disallowed_slot_ai_pairs: Sequence[tuple[int, int]] | None = None,
+    reject_custom_wildcards_for_ai_ids: Sequence[int] | None = None,
     require_engine_config: bool = True,
 ) -> tuple[bool, tuple[str, ...]]:
     """Fail-closed controller readiness check before launching a live match.
 
     Verifies:
     1. `ai_proc` is still running (`poll() is None`) when supplied,
-    2. `seats.txt` exists, is non-empty, and covers all scheduled seats / bot AI IDs,
+    2. `seats.txt` exists, is non-empty, covers all scheduled seats / bot AI IDs,
+       and does NOT over-broadly acquire unrelated native opponents,
     3. `selfaware_engine_config.json` exists and parses as a non-empty JSON object
        when `require_engine_config=True`.
     """
@@ -1088,6 +1294,8 @@ def verify_controller_readiness(
                 scheduled_slots=scheduled_slots,
                 scheduled_ai_ids=scheduled_ai_ids,
                 scheduled_slot_ai_pairs=scheduled_slot_ai_pairs,
+                disallowed_slot_ai_pairs=disallowed_slot_ai_pairs,
+                reject_custom_wildcards_for_ai_ids=reject_custom_wildcards_for_ai_ids,
             )
             if not ok_seats:
                 errors.extend(seat_errs)
@@ -1208,29 +1416,81 @@ def build_honest_artifact_snapshot(
     raw_eye: Mapping[str, Any],
     *,
     observed_ausgleich: int | None = None,
-    expected_balance_mode: str | None = None,
-    freeze_learning: bool | None = None,
+    observed_balance_mode: str | None = None,
+    observed_freeze_learning: bool | None = None,
     observed_match_uid: str | None = None,
     observed_attempt_uid: str | None = None,
+    expected_balance_mode: str | None = None,
+    freeze_learning: bool | None = None,
+    evidence_sources: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Build an artifact snapshot from `raw_eye` WITHOUT overwriting any observed field.
+    """Build an artifact snapshot from `raw_eye` WITHOUT overwriting observed fields OR
+    silently fabricating missing independent evidence purely from coordinator inputs (Astra P0 #2).
 
-    Only fills fields that `eye.lua` does not emit natively, using actual observed harness
-    readings (`observed_ausgleich` read from RAM `0x01A24A4C`, `observed_match_uid`,
-    `observed_attempt_uid`, `freeze_learning`, `balance_mode`). Existing keys in `raw_eye`
-    (`match_uid`, `attempt_uid`, `ausgleich`, `seed`, `provenance`, etc.) are NEVER overwritten!
+    Existing keys in `raw_eye` (`match_uid`, `attempt_uid`, `ausgleich`, `seed`, `provenance`,
+    `balance_mode`, `freeze_learning`, etc.) are NEVER overwritten.
+    Fields absent from `raw_eye` are populated ONLY from independent observations
+    (`observed_ausgleich` read from RAM `0x01A24A4C`, `observed_balance_mode` and
+    `observed_freeze_learning` read from preflight-verified worker `ucp-config.yml`, and
+    `observed_match_uid` / `observed_attempt_uid` read back from bridge tokens).
+    When only coordinator hints (`expected_balance_mode`, `freeze_learning`) are provided
+    without independent observations, they are explicitly flagged in
+    `missing_observation_evidence` instead of being silently fabricated as observed evidence!
     """
     out = dict(raw_eye)
-    if "ausgleich" not in out and observed_ausgleich is not None:
+    sources: dict[str, str] = dict(evidence_sources or {})
+    missing_obs: list[str] = []
+    coord_only: list[str] = []
+
+    if "ausgleich" in out and out["ausgleich"] is not None:
+        sources.setdefault("ausgleich", "eye")
+    elif observed_ausgleich is not None:
         out["ausgleich"] = int(observed_ausgleich)
-    if "balance_mode" not in out and expected_balance_mode is not None:
-        out["balance_mode"] = str(expected_balance_mode)
-    if "freeze_learning" not in out and freeze_learning is not None:
-        out["freeze_learning"] = bool(freeze_learning)
-    if "match_uid" not in out and observed_match_uid is not None:
+        sources.setdefault("ausgleich", "ram:0x01A24A4C")
+    else:
+        missing_obs.append("ausgleich")
+
+    if "balance_mode" in out and out["balance_mode"] is not None:
+        sources.setdefault("balance_mode", "eye")
+    elif observed_balance_mode is not None:
+        out["balance_mode"] = str(observed_balance_mode)
+        sources.setdefault("balance_mode", "worker_preflight_config")
+    else:
+        missing_obs.append("balance_mode")
+        if expected_balance_mode is not None:
+            coord_only.append("balance_mode")
+
+    if "freeze_learning" in out and out["freeze_learning"] is not None:
+        sources.setdefault("freeze_learning", "eye")
+    elif observed_freeze_learning is not None:
+        out["freeze_learning"] = bool(observed_freeze_learning)
+        sources.setdefault("freeze_learning", "worker_preflight_config")
+    else:
+        missing_obs.append("freeze_learning")
+        if freeze_learning is not None:
+            coord_only.append("freeze_learning")
+
+    if "match_uid" in out and out["match_uid"] is not None:
+        sources.setdefault("match_uid", "eye")
+    elif observed_match_uid is not None:
         out["match_uid"] = str(observed_match_uid)
-    if "attempt_uid" not in out and observed_attempt_uid is not None:
+        sources.setdefault("match_uid", "bridge_token")
+    else:
+        missing_obs.append("match_uid")
+
+    if "attempt_uid" in out and out["attempt_uid"] is not None:
+        sources.setdefault("attempt_uid", "eye")
+    elif observed_attempt_uid is not None:
         out["attempt_uid"] = str(observed_attempt_uid)
+        sources.setdefault("attempt_uid", "bridge_token")
+    else:
+        missing_obs.append("attempt_uid")
+
+    out["evidence_sources"] = sources
+    if missing_obs:
+        out["missing_observation_evidence"] = tuple(dict.fromkeys(missing_obs))
+    if coord_only:
+        out["coordinator_asserted_fields"] = tuple(dict.fromkeys(coord_only))
     return out
 
 
@@ -1337,7 +1597,7 @@ def build_league_schedule(
 
         mirrored_2v2: list[tuple[int, tuple[tuple[str, str], tuple[str, str]]]] = []
         ffa_quartets: list[tuple[int, tuple[str, str, str, str]]] = []
-        for p_idx, pack_name in enumerate(resolved_packs):
+        for _p_idx, pack_name in enumerate(resolved_packs):
             others = [a for a in [*resolved_packs, *builtin_anchors] if a != pack_name]
             distinct_others: list[str] = []
             for cand in others:
@@ -1345,14 +1605,18 @@ def build_league_schedule(
                     distinct_others.append(cand)
             if len(distinct_others) >= 3:
                 o0, o1, o2 = distinct_others[0], distinct_others[1], distinct_others[2]
-                g2 = golds_cycle[p_idx % len(golds_cycle)]
-                mirrored_2v2.append((g2, ((pack_name, o0), (o1, o2))))
-                ffa_quartets.append((g2, (pack_name, o0, o1, o2)))
-                if len(distinct_others) >= 4:
-                    o3 = distinct_others[3]
-                    g2_alt = golds_cycle[(p_idx + 2) % len(golds_cycle)]
-                    mirrored_2v2.append((g2_alt, ((pack_name, o2), (o0, o3))))
-                    ffa_quartets.append((g2_alt, (pack_name, o1, o2, o3)))
+                o3 = distinct_others[3] if len(distinct_others) >= 4 else o0
+                for g_idx, g_tier in enumerate(golds_cycle):
+                    if g_idx % 2 == 0:
+                        mirrored_2v2.append((g_tier, ((pack_name, o0), (o1, o2))))
+                        ffa_quartets.append((g_tier, (pack_name, o0, o1, o2)))
+                    else:
+                        if len(distinct_others) >= 4:
+                            mirrored_2v2.append((g_tier, ((pack_name, o2), (o0, o3))))
+                            ffa_quartets.append((g_tier, (pack_name, o1, o2, o3)))
+                        else:
+                            mirrored_2v2.append((g_tier, ((pack_name, o1), (o0, o2))))
+                            ffa_quartets.append((g_tier, (pack_name, o0, o1, o2)))
     else:
         paired_1v1 = [
             (2000, ("SamurAI", "Sovereign")),
@@ -1379,15 +1643,20 @@ def build_league_schedule(
 
     blocks_by_mode: dict[str, list[list[MatchSpec]]] = {m: [] for m in mode_order}
 
+    def _leg_attempt_id(match_id: str, parent_seed: int, leg_idx: int) -> str:
+        tok = hashlib.sha256(f"{match_id}:{parent_seed}:{leg_idx}".encode()).hexdigest()[:8]
+        return f"{match_id}:{tok}"
+
     if "1v1" in allowed_modes:
         for gold, (a, b) in paired_1v1:
             pid = f"live1v1:{split}:{bal}:g{gold}:{block_idx:03d}"
+            parent_seed = derive_leg_seed(seed_root, pid, 0)
             blk: list[MatchSpec] = []
             for leg_idx, (c0_agent, c1_agent) in enumerate(((a, b), (b, a))):
-                leg_seed = derive_leg_seed(seed_root, pid, leg_idx)
+                mid = f"{pid}:m{leg_idx}"
                 blk.append(
                     MatchSpec(
-                        match_id=f"{pid}:m{leg_idx}",
+                        match_id=mid,
                         block_id=pid,
                         parent_block_id=pid,
                         mode="1v1",
@@ -1395,7 +1664,8 @@ def build_league_schedule(
                         start_gold=gold,
                         map_name=eff_map,
                         split=split,
-                        seed=leg_seed,
+                        seed=parent_seed,
+                        attempt_id=_leg_attempt_id(mid, parent_seed, leg_idx),
                         seats=(
                             SeatAssignment(slot=2, team=1, agent_id=c0_agent, corner=0),
                             SeatAssignment(slot=3, team=2, agent_id=c1_agent, corner=1),
@@ -1410,6 +1680,7 @@ def build_league_schedule(
     if "2v2" in allowed_modes:
         for gold, ((a1, a2), (b1, b2)) in mirrored_2v2:
             pid = f"live2v2:{split}:{bal}:g{gold}:{block_idx:03d}"
+            parent_seed = derive_leg_seed(seed_root, pid, 0)
             seatings = (
                 (f"{pid}:sub0", (a1, a2), (b1, b2)),
                 (f"{pid}:sub0", (b1, b2), (a1, a2)),
@@ -1418,10 +1689,10 @@ def build_league_schedule(
             )
             blk = []
             for leg_idx, (sub_bid, (t1_c0, t1_c1), (t2_c2, t2_c3)) in enumerate(seatings):
-                leg_seed = derive_leg_seed(seed_root, pid, leg_idx)
+                mid = f"{pid}:m{leg_idx}"
                 blk.append(
                     MatchSpec(
-                        match_id=f"{pid}:m{leg_idx}",
+                        match_id=mid,
                         block_id=sub_bid,
                         parent_block_id=pid,
                         mode="2v2",
@@ -1429,7 +1700,8 @@ def build_league_schedule(
                         start_gold=gold,
                         map_name=eff_map,
                         split=split,
-                        seed=leg_seed,
+                        seed=parent_seed,
+                        attempt_id=_leg_attempt_id(mid, parent_seed, leg_idx),
                         seats=(
                             SeatAssignment(slot=2, team=1, agent_id=t1_c0, corner=0),
                             SeatAssignment(slot=3, team=1, agent_id=t1_c1, corner=1),
@@ -1447,6 +1719,7 @@ def build_league_schedule(
         perms = (FFA4_THREE_ORDER_PERMS[0],) if compact_ffa4 else FFA4_THREE_ORDER_PERMS
         for gold, quartet in ffa_quartets:
             pid = f"liveffa4:{split}:{bal}:g{gold}:{block_idx:03d}"
+            parent_seed = derive_leg_seed(seed_root, pid, 0)
             blk = []
             leg_idx = 0
             for ord_idx, perm in enumerate(perms):
@@ -1454,10 +1727,10 @@ def build_league_schedule(
                 sub_bid = f"{pid}:ord{ord_idx}"
                 for rot in range(4):
                     corners = tuple(ordered[(c + rot) % 4] for c in range(4))
-                    leg_seed = derive_leg_seed(seed_root, pid, leg_idx)
+                    mid = f"{pid}:o{ord_idx}:r{rot}"
                     blk.append(
                         MatchSpec(
-                            match_id=f"{pid}:o{ord_idx}:r{rot}",
+                            match_id=mid,
                             block_id=sub_bid,
                             parent_block_id=pid,
                             mode="ffa4",
@@ -1465,7 +1738,8 @@ def build_league_schedule(
                             start_gold=gold,
                             map_name=eff_map,
                             split=split,
-                            seed=leg_seed,
+                            seed=parent_seed,
+                            attempt_id=_leg_attempt_id(mid, parent_seed, leg_idx),
                             seats=tuple(
                                 SeatAssignment(
                                     slot=2 + c, team=1 + c, agent_id=corners[c], corner=c
@@ -1487,6 +1761,34 @@ def build_league_schedule(
             mode_blocks = blocks_by_mode[m]
             if round_idx < len(mode_blocks):
                 specs.extend(mode_blocks[round_idx])
+    return specs
+
+
+def build_unified_24_cell_league_schedule(
+    *,
+    balances: Sequence[str] = BALANCES,
+    modes: Sequence[str] = ("1v1", "2v2", "ffa4"),
+    map_name: str = DEFAULT_LEAGUE_MAP,
+    split: str = "holdout",
+    base_seed: int | None = None,
+    packs: Sequence[str | Path] | None = None,
+) -> list[MatchSpec]:
+    """Build a complete 24-cell (`2 balances x 3 modes x 4 gold tiers`) live schedule with
+    matching sibling seeds per parent block and independent per-leg `attempt_id`s."""
+    specs: list[MatchSpec] = []
+    for b_idx, bal in enumerate(balances):
+        bal_seed = None if base_seed is None else int(base_seed) + b_idx * 100_000
+        specs.extend(
+            build_league_schedule(
+                bal,
+                base_seed=bal_seed,
+                modes=modes,
+                map_name=map_name,
+                split=split,
+                compact_ffa4=False,
+                packs=packs,
+            )
+        )
     return specs
 
 
@@ -1587,6 +1889,314 @@ def build_league_dry_run_report(
         "custom_packs": {k: str(v) for k, v in custom_pack_paths.items()},
         "custom_ai_ids": dict(custom_ai_ids),
         "parent_blocks": parent_blocks,
+    }
+
+
+def verify_gauntlet_match_provenance(
+    tick1_snap: Mapping[str, Any] | None,
+    terminal_snap: Mapping[str, Any] | None,
+    *,
+    expected_match_uid: str,
+    expected_attempt_uid: str,
+    expected_seed: int,
+    expected_map: str,
+    expected_gold: int,
+    expected_enemy_kis: Sequence[int],
+    expected_corners: Sequence[int],
+    expected_balance_mode: str,
+    observed_ausgleich_mem: int | None = None,
+    observed_freeze_learning: bool | None = None,
+    ai_errors: int = 0,
+    ucp_errors: int = 0,
+    halt_count: int = 0,
+    ai_entered: bool = True,
+    controller_ready: bool = True,
+) -> dict[str, Any]:
+    """Fail-closed Vanilla-Retraced 1vMany gauntlet provenance verifier (Astra P1 #8).
+
+    Validates across BOTH Tick-1 and terminal snapshots:
+    1. Every seat's AI identity (slot 1 challenger; slots 2..N exact `expected_enemy_kis`;
+       no active unscheduled seats).
+    2. Team coalition (slot 1 MUST be team 1; every enemy seat MUST be team 2).
+    3. Controller ownership (slot 1 MUST be bot/human `human_entry != -1`; every enemy seat
+       MUST remain native SHC AI `human_entry == -1`).
+    4. Starting resources including pending deliveries (`goods[14]`/`gold` + `pending_start_gold`
+       == `expected_gold` on EVERY active seat, fair `ausgleich == 3`, `freeze_learning is True`).
+    5. Map & spawn geometry (normalized map name, seed match, and verified spawn corners/startliste).
+    6. Zero controller halts/errors and verified AI entry/readiness.
+    """
+    errors: list[str] = []
+    enemy_kis = [int(k) for k in expected_enemy_kis]
+    n_enemies = len(enemy_kis)
+    active_slots = list(range(1, 2 + n_enemies))
+    active_slot_set = set(active_slots)
+    exp_corners = [int(c) for c in expected_corners]
+    if len(exp_corners) != len(active_slots):
+        errors.append(
+            f"gauntlet_expected_corners_len_mismatch:{len(exp_corners)}!={len(active_slots)}"
+        )
+
+    seat_ownership_ok = True
+    team_coalition_ok = True
+    opponent_identity_ok = True
+    starting_resources_ok = True
+    map_and_spawn_ok = True
+    controller_health_ok = True
+    observed_gold: dict[int, int] = {}
+    observed_teams: dict[int, int] = {}
+    observed_ai_types: dict[int, int] = {}
+
+    if not controller_ready:
+        controller_health_ok = False
+        errors.append("gauntlet_controller_not_ready")
+    if not ai_entered:
+        controller_health_ok = False
+        errors.append("gauntlet_ai_not_entered")
+    if int(halt_count) > 0:
+        controller_health_ok = False
+        errors.append(f"gauntlet_controller_halts:{int(halt_count)}")
+    if int(ai_errors) > 0:
+        controller_health_ok = False
+        errors.append(f"gauntlet_ai_errors:{int(ai_errors)}")
+    if int(ucp_errors) > 0:
+        controller_health_ok = False
+        errors.append(f"gauntlet_ucp_errors:{int(ucp_errors)}")
+
+    if observed_freeze_learning is not None and observed_freeze_learning is not True:
+        starting_resources_ok = False
+        errors.append(f"gauntlet_freeze_learning_not_true:{observed_freeze_learning!r}")
+
+    def _index_players(snap: Mapping[str, Any], label: str) -> dict[int, Mapping[str, Any]]:
+        raw_p = snap.get("players")
+        by_sl: dict[int, Mapping[str, Any]] = {}
+        if isinstance(raw_p, (list, tuple)):
+            for row in raw_p:
+                if not isinstance(row, Mapping):
+                    errors.append(f"{label}_malformed_player_row")
+                    continue
+                sl = row.get("slot")
+                if isinstance(sl, bool) or not isinstance(sl, int):
+                    errors.append(f"{label}_invalid_player_slot:{sl!r}")
+                    continue
+                if sl in by_sl:
+                    errors.append(f"{label}_duplicate_slot:{sl}")
+                    continue
+                by_sl[int(sl)] = row
+        elif isinstance(raw_p, Mapping):
+            for k, v in raw_p.items():
+                if not isinstance(v, Mapping):
+                    continue
+                try:
+                    sl_i = int(k)
+                except (TypeError, ValueError):
+                    continue
+                by_sl[sl_i] = v
+        else:
+            errors.append(f"{label}_missing_players")
+        return by_sl
+
+    def _norm_map(m: str) -> str:
+        s = m.strip()
+        return (s[:-4] if s.lower().endswith(".map") else s).lower()
+
+    if tick1_snap is None:
+        errors.append("missing_tick1_snapshot")
+        seat_ownership_ok = False
+        team_coalition_ok = False
+        opponent_identity_ok = False
+        starting_resources_ok = False
+        map_and_spawn_ok = False
+    if terminal_snap is None:
+        errors.append("missing_terminal_snapshot")
+        seat_ownership_ok = False
+        team_coalition_ok = False
+        opponent_identity_ok = False
+        map_and_spawn_ok = False
+
+    for label, snap in (("tick1", tick1_snap), ("terminal", terminal_snap)):
+        if snap is None:
+            continue
+        aud = audit_observed_provenance(
+            snap,
+            expected_match_uid=expected_match_uid,
+            expected_attempt_uid=expected_attempt_uid,
+            expected_ausgleich=FAIR_AUSGLEICH_VALUE,
+            expected_seed=expected_seed,
+            expected_balance_mode=expected_balance_mode,
+            observed_ausgleich_mem=observed_ausgleich_mem,
+            require_human_controlled_slots=[1],
+        )
+        if not aud.ok:
+            for err in aud.errors:
+                errors.append(f"{label}_{err}")
+            if aud.seat_ownership_ok is False:
+                seat_ownership_ok = False
+
+        # Explicit map & seed verification on BOTH snapshots
+        obs_map = snap.get("map") if snap.get("map") is not None else snap.get("karte")
+        if not isinstance(obs_map, str) or not obs_map.strip():
+            map_and_spawn_ok = False
+            errors.append(f"{label}_missing_map")
+        elif _norm_map(obs_map) != _norm_map(expected_map):
+            map_and_spawn_ok = False
+            errors.append(f"{label}_map_mismatch:{obs_map!r}!={expected_map!r}")
+
+        obs_seed = snap.get("seed")
+        if isinstance(obs_seed, bool) or not isinstance(obs_seed, int):
+            map_and_spawn_ok = False
+            errors.append(f"{label}_missing_or_invalid_seed:{obs_seed!r}")
+        elif not seed_matches_spec(obs_seed, int(expected_seed)):
+            map_and_spawn_ok = False
+            errors.append(f"{label}_seed_mismatch:{obs_seed}!={int(expected_seed)}")
+
+        # Fair ausgleich & freeze_learning on Tick-1
+        if label == "tick1":
+            t1_aus = snap.get("ausgleich", observed_ausgleich_mem)
+            if (
+                isinstance(t1_aus, bool)
+                or not isinstance(t1_aus, int)
+                or int(t1_aus) != FAIR_AUSGLEICH_VALUE
+            ):
+                starting_resources_ok = False
+                errors.append(f"tick1_unfair_or_missing_ausgleich:{t1_aus!r}")
+            t1_frz = (
+                snap.get("freeze_learning")
+                if "freeze_learning" in snap
+                else observed_freeze_learning
+            )
+            if t1_frz is not True:
+                starting_resources_ok = False
+                errors.append(f"tick1_freeze_learning_not_true:{t1_frz!r}")
+
+        by_sl = _index_players(snap, label)
+
+        # Unscheduled seats must be inactive
+        for extra_slot, extra_row in sorted(by_sl.items()):
+            if extra_slot in active_slot_set:
+                continue
+            unsched_err = _validate_unscheduled_player_row(extra_slot, extra_row)
+            if unsched_err is not None:
+                opponent_identity_ok = False
+                errors.append(f"{label}_{unsched_err}")
+
+        # Verify slot 1 (human/bot challenger)
+        p1 = by_sl.get(1)
+        if p1 is None:
+            seat_ownership_ok = False
+            team_coalition_ok = False
+            errors.append(f"{label}_missing_human_slot_1")
+        else:
+            p1_he = p1.get("human_entry")
+            if isinstance(p1_he, bool) or not isinstance(p1_he, int) or int(p1_he) == -1:
+                seat_ownership_ok = False
+                errors.append(f"{label}_slot1_not_human_controlled:{p1_he!r}")
+            p1_team = p1.get("team")
+            if isinstance(p1_team, bool) or not isinstance(p1_team, int) or int(p1_team) != 1:
+                team_coalition_ok = False
+                errors.append(f"{label}_slot1_wrong_team:{p1_team!r}!=1")
+            elif label == "tick1":
+                observed_teams[1] = int(p1_team)
+            if label == "tick1":
+                g_val, g_err = _extract_slot_gold(p1)
+                if g_err is not None or g_val is None:
+                    starting_resources_ok = False
+                    errors.append(f"tick1_slot1_gold_invalid:{g_err}")
+                else:
+                    observed_gold[1] = int(g_val)
+                    if int(g_val) != int(expected_gold):
+                        starting_resources_ok = False
+                        errors.append(
+                            f"tick1_slot1_gold_mismatch:{int(g_val)}!={int(expected_gold)}"
+                        )
+
+        # Verify every enemy seat 2..1+n_enemies
+        for idx, want_ai in enumerate(enemy_kis):
+            eslot = 2 + idx
+            erow = by_sl.get(eslot)
+            if erow is None:
+                opponent_identity_ok = False
+                team_coalition_ok = False
+                seat_ownership_ok = False
+                errors.append(f"{label}_missing_opponent_slot:{eslot}")
+                continue
+            e_ai = erow.get("current_ai")
+            if isinstance(e_ai, bool) or not isinstance(e_ai, int) or int(e_ai) != want_ai:
+                opponent_identity_ok = False
+                errors.append(f"{label}_opponent_ai_mismatch_slot_{eslot}:{e_ai!r}!={want_ai}")
+            elif label == "tick1":
+                observed_ai_types[eslot] = int(e_ai)
+            e_he = erow.get("human_entry")
+            if isinstance(e_he, bool) or not isinstance(e_he, int) or int(e_he) != -1:
+                seat_ownership_ok = False
+                errors.append(f"{label}_opponent_slot_{eslot}_not_native_ai:human_entry={e_he!r}")
+            e_team = erow.get("team")
+            if isinstance(e_team, bool) or not isinstance(e_team, int) or int(e_team) != 2:
+                team_coalition_ok = False
+                errors.append(f"{label}_opponent_slot_{eslot}_wrong_team:{e_team!r}!=2")
+            elif label == "tick1":
+                observed_teams[eslot] = int(e_team)
+            if label == "tick1":
+                eg_val, eg_err = _extract_slot_gold(erow)
+                if eg_err is not None or eg_val is None:
+                    starting_resources_ok = False
+                    errors.append(f"tick1_slot{eslot}_gold_invalid:{eg_err}")
+                else:
+                    observed_gold[eslot] = int(eg_val)
+                    if int(eg_val) != int(expected_gold):
+                        starting_resources_ok = False
+                        errors.append(
+                            f"tick1_slot{eslot}_gold_mismatch:{int(eg_val)}!={int(expected_gold)}"
+                        )
+
+        # Spawn geometry verification on Tick-1 (when corner/startliste/keep coords reported)
+        if label == "tick1" and len(exp_corners) == len(active_slots):
+            reported_corners: dict[int, int] = {}
+            for sl in active_slots:
+                row = by_sl.get(sl)
+                if row is not None and "corner" in row and row["corner"] is not None:
+                    rc = row["corner"]
+                    if isinstance(rc, bool) or not isinstance(rc, int):
+                        map_and_spawn_ok = False
+                        errors.append(f"tick1_invalid_corner_slot_{sl}:{rc!r}")
+                    else:
+                        reported_corners[sl] = int(rc)
+            if reported_corners:
+                if len(reported_corners) != len(active_slots):
+                    map_and_spawn_ok = False
+                    errors.append("tick1_partial_corner_geometry")
+                else:
+                    # Support either 1-based (`1..8` matching GAUNTLET_CORNER_ORDERS)
+                    # or 0-based (`0..7` == `c - 1`) corner numbering consistently across all seats.
+                    obs_seq = [reported_corners[sl] for sl in active_slots]
+                    exp_1b = list(exp_corners)
+                    exp_0b = [c - 1 for c in exp_corners]
+                    if obs_seq != exp_1b and obs_seq != exp_0b:
+                        map_and_spawn_ok = False
+                        errors.append(
+                            f"tick1_spawn_geometry_mismatch:observed={obs_seq}!=expected={exp_1b}"
+                        )
+            raw_sl = snap.get("startliste")
+            if raw_sl is not None:
+                want_sl = [246] * 8
+                for s_id, c_1b in zip(active_slots, exp_corners, strict=True):
+                    want_sl[c_1b - 1] = s_id - 1
+                if not isinstance(raw_sl, (list, tuple)) or list(raw_sl) != want_sl:
+                    map_and_spawn_ok = False
+                    errors.append(f"tick1_startliste_mismatch:{raw_sl!r}!={want_sl!r}")
+
+    dedup_errors = tuple(dict.fromkeys(errors))
+    return {
+        "ok": not dedup_errors,
+        "errors": dedup_errors,
+        "seat_ownership_ok": seat_ownership_ok,
+        "team_coalition_ok": team_coalition_ok,
+        "opponent_identity_ok": opponent_identity_ok,
+        "starting_resources_ok": starting_resources_ok,
+        "map_and_spawn_ok": map_and_spawn_ok,
+        "controller_health_ok": controller_health_ok,
+        "observed_gold": observed_gold,
+        "observed_teams": observed_teams,
+        "observed_ai_types": observed_ai_types,
     }
 
 
@@ -2024,129 +2634,8 @@ def _merge_metrics_worst_case(
     base: Mapping[str, Any],
     supplement: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
-    """Monotonically merge outcome metadata with supplemental quality metrics.
-
-    NEVER lets clean supplemental entries overwrite dirty outcome counters, unfrozen flags,
-    false governance booleans, higher latency/gap values, or lower look counts.
-    """
-    merged = dict(base)
-    if not supplement:
-        return merged
-
-    for k, v in supplement.items():
-        if k not in merged:
-            merged[k] = v
-
-    # Error / halt counter groups: preserve worst (max or malformed) across BOTH sources
-    for canon_key, aliases in (
-        ("ai_errors", ("ai_errors", "new_ai_run_errors", "ai_run_error_count")),
-        ("ucp_errors", ("ucp_errors", "new_ucp3_err_fatl", "ucp3_err_fatl_count")),
-        ("halt_count", ("halt_count", "new_ai_halts", "ai_halt_count")),
-    ):
-        b_found, b_val, b_bad = _extract_nonneg_int_max(base, *aliases)
-        s_found, s_val, s_bad = _extract_nonneg_int_max(supplement, *aliases)
-        if b_found or s_found:
-            for ak in aliases:
-                merged.pop(ak, None)
-            if b_bad or s_bad:
-                merged[canon_key] = None
-            else:
-                merged[canon_key] = max(b_val if b_found else 0, s_val if s_found else 0)
-
-    # Required-True booleans: False / non-True in EITHER source wins
-    for bool_key in ("freeze_learning", "ai_entered", "controller_ready", "seat_ownership_ok"):
-        in_b = bool_key in base
-        in_s = bool_key in supplement
-        if in_b and in_s:
-            merged[bool_key] = (
-                base[bool_key] if base[bool_key] is not True else supplement[bool_key]
-            )
-        elif in_b:
-            merged[bool_key] = base[bool_key]
-        elif in_s:
-            merged[bool_key] = supplement[bool_key]
-
-    # Fail-if-True flags: truthy in EITHER source wins
-    for flag_key in ("simulated", "synthetic", "unverified", "duplicate_match_id"):
-        if _row_is_truthy(base.get(flag_key)) or _row_is_truthy(supplement.get(flag_key)):
-            merged[flag_key] = True
-
-    # Latency / gap / blind-share upper-bounded metrics: max (or invalid/None) wins
-    for max_key in ("p95_ticks_per_look", "max_look_gap_ticks", "max_blind_share"):
-        if max_key in base and max_key in supplement:
-            bv, sv = base[max_key], supplement[max_key]
-            b_ok = (
-                not isinstance(bv, bool)
-                and isinstance(bv, (int, float))
-                and math.isfinite(float(bv))
-            )
-            s_ok = (
-                not isinstance(sv, bool)
-                and isinstance(sv, (int, float))
-                and math.isfinite(float(sv))
-            )
-            if not b_ok:
-                merged[max_key] = bv
-            elif not s_ok:
-                merged[max_key] = sv
-            else:
-                merged[max_key] = max(float(bv), float(sv))
-
-    # Look count lower-bounded metric: min (or invalid/None) wins
-    if "look_count" in base and "look_count" in supplement:
-        bv, sv = base["look_count"], supplement["look_count"]
-        b_ok = isinstance(bv, int) and not isinstance(bv, bool)
-        s_ok = isinstance(sv, int) and not isinstance(sv, bool)
-        if not b_ok:
-            merged["look_count"] = bv
-        elif not s_ok:
-            merged["look_count"] = sv
-        else:
-            merged["look_count"] = min(bv, sv)
-
-    # Per-seat maps: union keys and preserve worst value per seat
-    for map_key, mode in (
-        ("per_seat_ai_entered", "and"),
-        ("per_seat_looks", "min"),
-        ("per_seat_p95", "max"),
-        ("per_seat_max_gap", "max"),
-    ):
-        bm = base.get(map_key)
-        sm = supplement.get(map_key)
-        if isinstance(bm, Mapping) and isinstance(sm, Mapping):
-            out_m: dict[str, Any] = {}
-            for sk in set(bm.keys()) | set(sm.keys()):
-                if sk in bm and sk not in sm:
-                    out_m[sk] = bm[sk]
-                elif sk in sm and sk not in bm:
-                    out_m[sk] = sm[sk]
-                else:
-                    bv, sv = bm[sk], sm[sk]
-                    if mode == "and":
-                        out_m[sk] = bv if bv is not True else sv
-                    elif mode == "min":
-                        b_ok = isinstance(bv, int) and not isinstance(bv, bool)
-                        s_ok = isinstance(sv, int) and not isinstance(sv, bool)
-                        out_m[sk] = min(bv, sv) if (b_ok and s_ok) else (bv if not b_ok else sv)
-                    else:
-                        b_ok = (
-                            not isinstance(bv, bool)
-                            and isinstance(bv, (int, float))
-                            and math.isfinite(float(bv))
-                        )
-                        s_ok = (
-                            not isinstance(sv, bool)
-                            and isinstance(sv, (int, float))
-                            and math.isfinite(float(sv))
-                        )
-                        out_m[sk] = (
-                            max(float(bv), float(sv))
-                            if (b_ok and s_ok)
-                            else (bv if not b_ok else sv)
-                        )
-            merged[map_key] = out_m
-
-    return merged
+    """Delegate worst-case monotonic metric merging to the shared validator in `ratings.py`."""
+    return merge_metrics_worst_case(base, supplement)
 
 
 def compute_governed_ratings(
@@ -2170,16 +2659,9 @@ def compute_governed_ratings(
 ) -> dict[str, Any]:
     """Compute governed Plackett-Luce ratings & 95% paired-block bootstrap CIs.
 
-    Enforces ALL governance gates BEFORE fitting Plackett-Luce:
-    1. Flags matches with `ai_errors > 0`, `ucp_errors > 0`, `halt_count > 0`, unattached
-       controller / missing seat ownership / missing looks / `p95 is None`, per-seat latency
-       or gap/blind-share violations, or `p95_ticks_per_look > max_p95_ticks` and excludes
-       their entire parent block from competitive ratings.
-    2. Rejects duplicate `tick1_observation_digest` across distinct `match_id`s and duplicate
-       `match_id` ledger corruption as `status="invalid"` (`corrupted_blocks`).
-    3. Runs `filter_complete_parent_blocks_detailed` (with `expected_schedule` validation when
-       supplied) so incomplete, crashed, replayed, or schedule-mismatched blocks NEVER enter MLE.
-    4. Fits `fit_mle_plackett_luce` + `paired_block_bootstrap_ci` ONLY on complete governed blocks.
+    Uses the single shared competitive eligibility validator in `tools/league/ratings.py`
+    when `require_strict_governance=True` and strictly separates asymmetric gauntlet records
+    from symmetric Plackett-Luce ratings.
     """
     flagged_matches: dict[str, list[str]] = {}
     flagged_parent_ids: set[str] = set()
@@ -2187,6 +2669,7 @@ def compute_governed_ratings(
     termination_counts: dict[str, int] = defaultdict(int)
 
     sched_slots_by_mid: dict[str, list[int]] = {}
+    sched_spec_by_mid: dict[str, Any] = {}
     if expected_schedule is not None:
         sched_items = (
             expected_schedule.values()
@@ -2196,16 +2679,20 @@ def compute_governed_ratings(
         for sp in sched_items:
             sp_mid = getattr(sp, "match_id", None)
             sp_seats = getattr(sp, "seats", None)
+            if sp_mid is not None:
+                sched_spec_by_mid[str(sp_mid)] = sp
             if sp_mid is not None and sp_seats:
                 sched_slots_by_mid[str(sp_mid)] = [int(s.slot) for s in sp_seats]
 
     t1_digest_mids: dict[str, set[str]] = defaultdict(set)
+    asymmetric_gauntlet_excluded = 0
     for outcome in outcomes:
         t1_d = outcome.metadata.get("tick1_observation_digest")
         if isinstance(t1_d, str) and t1_d.strip():
             t1_digest_mids[t1_d.strip()].add(outcome.match_id)
     dup_t1_digests = {d for d, mids in t1_digest_mids.items() if len(mids) > 1}
 
+    asymmetric_gauntlet_excluded = 0
     for outcome in outcomes:
         term = str(outcome.metadata.get("termination", "")).strip().lower()
         if term in ALL_TERMINATIONS:
@@ -2218,6 +2705,22 @@ def compute_governed_ratings(
             termination_counts[TERMINATION_WALL_TIMEOUT] += 1
         else:
             termination_counts[TERMINATION_CRASH] += 1
+
+        # Astra P1 #8: Asymmetric gauntlet results MUST NEVER enter symmetric Plackett-Luce ratings!
+        if (
+            str(outcome.mode).strip().lower().startswith("gauntlet")
+            or outcome.metadata.get("rating_eligible") is False
+            or str(outcome.metadata.get("provenance_scope", "")).strip().lower()
+            == "asymmetric_gauntlet"
+        ):
+            asymmetric_gauntlet_excluded += 1
+            new_meta = dict(outcome.metadata)
+            new_meta["unverified"] = True
+            new_meta["failure_reason"] = "asymmetric_gauntlet_excluded_from_ratings"
+            flagged_matches[outcome.match_id] = ["asymmetric_gauntlet_not_rating_eligible"]
+            flagged_parent_ids.add(outcome.effective_parent_block_id)
+            governed_outcomes.append(replace(outcome, status="invalid", metadata=new_meta))
+            continue
 
         base_metrics: dict[str, Any] = {"duration_ticks": outcome.duration_ticks}
         base_metrics.update(outcome.metadata)
@@ -2247,30 +2750,39 @@ def compute_governed_ratings(
             governed_outcomes.append(replace(outcome, status="invalid", metadata=new_meta))
             continue
 
-        # Astra P0 #2: Strict governance ALWAYS requires verified live provenance (rejects
-        # synthetic, simulated, unknown provenance, and unfrozen outcomes in memory AND reload!)
+        # Astra P0 #2: Shared competitive eligibility validator (`ratings.py`) used uniformly
+        # across `ratings.py`, `hillclimb.py`, and `live_batch.py`!
         if require_strict_governance and outcome.status in (
             "completed",
             "tick_cap",
             "draw",
             "stalemate",
         ):
-            non_live_reason: str | None = None
-            if not outcome.is_live_provenance:
-                non_live_reason = f"non_live_provenance:{outcome.provenance!r}"
-            elif _row_is_truthy(merged_metrics.get("simulated")):
-                non_live_reason = "simulated_outcome"
-            elif _row_is_truthy(merged_metrics.get("synthetic")):
-                non_live_reason = "synthetic_outcome"
-            elif merged_metrics.get("freeze_learning") is not True:
-                non_live_reason = "unfrozen_learning"
-            if non_live_reason is not None:
-                new_meta = dict(outcome.metadata)
-                new_meta["unverified"] = True
-                new_meta["failure_reason"] = non_live_reason
-                flagged_matches[outcome.match_id] = [non_live_reason]
+            elig = validate_competitive_outcome_eligibility(
+                outcome,
+                expected_spec=sched_spec_by_mid.get(outcome.match_id),
+                quality_metrics=supp_metrics,
+                max_p95_ticks=max_p95_ticks,
+                max_look_gap_ticks=max_look_gap_ticks,
+                max_blind_share=max_blind_share,
+                min_looks=min_looks,
+                require_quality_metrics=True,
+                require_controller_evidence=True,
+                require_per_seat_metrics=True,
+            )
+            if not elig.eligible:
+                flagged_matches[outcome.match_id] = list(elig.reasons)
                 flagged_parent_ids.add(outcome.effective_parent_block_id)
-                governed_outcomes.append(replace(outcome, status="invalid", metadata=new_meta))
+                new_meta = dict(outcome.metadata)
+                if elig.category == "corrupted":
+                    new_meta["unverified"] = True
+                    new_meta["failure_reason"] = elig.reasons[0] if elig.reasons else "ineligible"
+                    governed_outcomes.append(replace(outcome, status="invalid", metadata=new_meta))
+                else:
+                    new_meta["quality_flagged"] = True
+                    new_meta["quality_reasons"] = tuple(elig.reasons)
+                    new_meta.setdefault("failure_reason", "quality_gate_failed")
+                    governed_outcomes.append(replace(outcome, status="crash", metadata=new_meta))
                 continue
 
         q_reasons = evaluate_match_quality(
@@ -2348,6 +2860,7 @@ def compute_governed_ratings(
         "corrupted_blocks": corrupted,
         "crash_excluded_blocks": crash_excluded,
         "quality_excluded_blocks": quality_excluded_blocks,
+        "asymmetric_gauntlet_excluded": asymmetric_gauntlet_excluded,
         "complete_matches": n_complete,
         "total_matches": len(outcomes),
         "draw_rate": draw_rate,
@@ -3350,6 +3863,39 @@ def run_live_league_batch(
     if match_timeout_s <= 0.0:
         match_timeout_s = max(360.0, max_ticks / 40.0 + 120.0)
 
+    eff_map = _normalize_map_name(map_name)
+    _resolved_labels, custom_pack_paths, custom_ai_ids = _resolve_league_packs(packs)
+    schedule = select_complete_parent_blocks(
+        build_league_schedule(
+            balance_mode,
+            base_seed=base_seed,
+            modes=modes,
+            map_name=eff_map,
+            compact_ffa4=compact_ffa4,
+            packs=packs,
+        ),
+        max_matches,
+    )
+    required_maps = tuple(dict.fromkeys([eff_map, *(sp.map_name for sp in schedule)]))
+
+    # Astra P0 #3: Mandatory competitive install preflight BEFORE ANY workspace cleanup or launch!
+    preflight = run_batch_preflight(
+        inst_dir,
+        balance_mode=balance_mode,
+        required_maps=required_maps,
+        custom_pack_paths=custom_pack_paths or None,
+        repo_root=repo_root,
+        require_canonical_fallback=True,
+    )
+    if not preflight.get("ok"):
+        raise RuntimeError(
+            "Competitive install preflight failed before cleanup/launch: "
+            + "; ".join(preflight.get("errors") or ("unknown_preflight_failure",))
+        )
+    worker_artifact_hashes = dict(preflight.get("artifact_hashes") or {})
+    observed_preflight_balance = preflight.get("observed_balance_mode")
+    observed_preflight_freeze = preflight.get("observed_freeze_learning")
+
     out_dir.mkdir(parents=True, exist_ok=True)
     with _scoped_live_batch_env(
         instance=instance,
@@ -3367,20 +3913,6 @@ def run_live_league_batch(
         stop_file = bridge / f"stop_ai_league_{os.getpid()}.flag"
 
         from selfaware.game.ucp import shc
-
-        eff_map = _normalize_map_name(map_name)
-        _resolved_labels, custom_pack_paths, custom_ai_ids = _resolve_league_packs(packs)
-        schedule = select_complete_parent_blocks(
-            build_league_schedule(
-                balance_mode,
-                base_seed=base_seed,
-                modes=modes,
-                map_name=eff_map,
-                compact_ffa4=compact_ffa4,
-                packs=packs,
-            ),
-            max_matches,
-        )
 
         for stale in (log_path, err_log, eye_path, cfg_path, bridge / "seats.txt", stop_file):
             if stale.exists():
@@ -3433,17 +3965,21 @@ def run_live_league_batch(
             def _launch_league_ai(
                 seat_profiles: tuple[tuple[int, str], ...],
                 ready_pairs: list[tuple[int, int]],
+                seat_manifest_path: Path | None = None,
+                custom_ais_in_match: Sequence[int] = (),
             ) -> None:
                 nonlocal ai_proc, active_seat_profiles
                 if (
                     ai_proc is not None
                     and ai_proc.poll() is None
                     and active_seat_profiles == seat_profiles
+                    and seat_manifest_path is None
                 ):
                     return
                 if ai_proc is not None:
                     graceful_stop_ai(ai_proc, stop_file, timeout_s=DEFAULT_GRACEFUL_STOP_TIMEOUT_S)
                     ai_proc = None
+                launch_env = dict(ai_env)
                 ai_cmd = [
                     sys.executable,
                     "-u",
@@ -3457,12 +3993,15 @@ def run_live_league_batch(
                     "--match-dir",
                     str(out_dir / "match_records"),
                 ]
+                if seat_manifest_path is not None:
+                    ai_cmd.extend(["--seat-manifest", str(seat_manifest_path)])
+                    launch_env["SELFAWARE_SEAT_MANIFEST"] = str(seat_manifest_path)
                 for sp_slot, sp_path in seat_profiles:
                     ai_cmd.extend(["--seat-profile", f"{sp_slot}={sp_path}"])
                 ai_proc = subprocess.Popen(
                     ai_cmd,
                     cwd=str(REPO_ROOT),
-                    env=ai_env,
+                    env=launch_env,
                     stdout=ai_log_fp,
                     stderr=subprocess.STDOUT,
                 )
@@ -3474,6 +4013,7 @@ def run_live_league_batch(
                         bridge,
                         ai_proc=ai_proc,
                         scheduled_slot_ai_pairs=ready_pairs,
+                        reject_custom_wildcards_for_ai_ids=custom_ais_in_match or None,
                         require_engine_config=True,
                     )
                     if startup_ready:
@@ -3522,13 +4062,35 @@ def run_live_league_batch(
                 corner_seats = sorted(spec.seats, key=lambda s: int(getattr(s, "corner", s.slot)))
                 seats = [int(s.slot) for s in ordered_seats]
                 kis = [_agent_to_ai_id(s.agent_id, custom_ai_ids) for s in ordered_seats]
+                attempt_uid = f"{spec.match_id}:{uuid.uuid4().hex[:8]}"
+                seat_manifest = build_seat_acquisition_manifest(
+                    match_id=spec.match_id,
+                    attempt_uid=attempt_uid,
+                    instance=instance,
+                    balance_mode=balance_mode,
+                    mode=spec.mode,
+                    ordered_seats=ordered_seats,
+                    kis=kis,
+                    custom_pack_paths=custom_pack_paths,
+                    worker_artifact_hashes=worker_artifact_hashes,
+                    freeze_learning=bool(
+                        observed_preflight_freeze if observed_preflight_freeze is not None else True
+                    ),
+                )
+                seat_manifest_path = write_seat_acquisition_manifest(bridge, seat_manifest)
+                match_custom_ais = list(seat_manifest["custom_ai_ids"])
                 if custom_pack_paths:
                     spec_profiles = tuple(
                         (int(s.slot), str(custom_pack_paths[s.agent_id]))
                         for s in ordered_seats
                         if s.agent_id in custom_pack_paths
                     )
-                    _launch_league_ai(spec_profiles, list(zip(seats, kis, strict=True)))
+                    _launch_league_ai(
+                        spec_profiles,
+                        list(zip(seats, kis, strict=True)),
+                        seat_manifest_path=seat_manifest_path,
+                        custom_ais_in_match=match_custom_ais,
+                    )
                 if ai_proc is None or ai_proc.poll() is not None:
                     break
 
@@ -3550,14 +4112,33 @@ def run_live_league_batch(
                     startliste[c_1b - 1] = s_id - 1
                 saat = derive_logik_saat(spec.seed)
                 expected_partie_seed = saat["partie"]
-                attempt_uid = f"{spec.match_id}:{uuid.uuid4().hex[:8]}"
                 (bridge / "match_uid.txt").write_text(attempt_uid, encoding="utf-8")
+                write_attempt_manifest(
+                    out_dir,
+                    match_id=spec.match_id,
+                    attempt_uid=attempt_uid,
+                    instance=instance,
+                    balance_mode=balance_mode,
+                    mode=spec.mode,
+                    map_name=spec.map_name,
+                    seed=spec.seed,
+                    start_gold=spec.start_gold,
+                    worker_artifact_hashes=worker_artifact_hashes,
+                    code_provenance=code_provenance,
+                    seat_manifest=seat_manifest,
+                    observed_preflight={
+                        "observed_ausgleich": preflight.get("observed_ausgleich"),
+                        "observed_freeze_learning": observed_preflight_freeze,
+                        "observed_balance_mode": observed_preflight_balance,
+                    },
+                )
 
                 controller_ready, controller_errors = verify_controller_readiness(
                     bridge,
                     ai_proc=ai_proc,
                     scheduled_slots=seats,
                     scheduled_ai_ids=kis,
+                    reject_custom_wildcards_for_ai_ids=match_custom_ais or None,
                     require_engine_config=True,
                 )
 
@@ -3881,13 +4462,26 @@ def run_live_league_batch(
                 outcome: MatchOutcome | None = None
                 t1_res = None
                 if tick1_snap is not None and last_snap is not None and controller_ready:
+                    # Read back bridge attempt token independently instead of silently fabricating!
+                    obs_bridge_attempt: str | None = None
+                    obs_bridge_match_uid: str | None = None
+                    muid_file = bridge / "match_uid.txt"
+                    if muid_file.is_file():
+                        try:
+                            tok = muid_file.read_text(encoding="utf-8").strip()
+                            if tok:
+                                obs_bridge_attempt = tok
+                                if ":" in tok:
+                                    obs_bridge_match_uid = tok.rsplit(":", 1)[0]
+                        except OSError:
+                            pass
                     honest_t1 = build_honest_artifact_snapshot(
                         tick1_snap,
                         observed_ausgleich=observed_ausgleich_mem,
-                        expected_balance_mode=balance_mode,
-                        freeze_learning=True,
-                        observed_match_uid=spec.match_id,
-                        observed_attempt_uid=attempt_uid,
+                        observed_balance_mode=observed_preflight_balance,
+                        observed_freeze_learning=observed_preflight_freeze,
+                        observed_match_uid=obs_bridge_match_uid,
+                        observed_attempt_uid=obs_bridge_attempt,
                     )
                     t1_res = verify_tick1_resources(
                         honest_t1,
@@ -3906,9 +4500,10 @@ def run_live_league_batch(
                     honest_term = build_honest_artifact_snapshot(
                         last_snap,
                         observed_ausgleich=observed_ausgleich_mem,
-                        expected_balance_mode=balance_mode,
-                        observed_match_uid=spec.match_id,
-                        observed_attempt_uid=attempt_uid,
+                        observed_balance_mode=observed_preflight_balance,
+                        observed_freeze_learning=observed_preflight_freeze,
+                        observed_match_uid=obs_bridge_match_uid,
+                        observed_attempt_uid=obs_bridge_attempt,
                     )
                     outcome = match_outcome_from_live_artifacts(
                         spec,
@@ -3920,11 +4515,32 @@ def run_live_league_batch(
                         expected_tick_cap=max_ticks,
                         require_human_entry=True,
                     )
+                    missing_obs_ev = tuple(
+                        dict.fromkeys(
+                            [
+                                *(honest_t1.get("missing_observation_evidence") or ()),
+                                *(honest_term.get("missing_observation_evidence") or ()),
+                            ]
+                        )
+                    )
+                    if missing_obs_ev:
+                        provenance_audit_ok = False
+                        provenance_audit_errors = list(
+                            dict.fromkeys(
+                                [
+                                    *provenance_audit_errors,
+                                    "missing_observation_evidence:" + ",".join(missing_obs_ev),
+                                ]
+                            )
+                        )
                     extra_meta: dict[str, Any] = {
                         **dict(outcome.metadata),
                         "termination": termination,
                         "provenance_audit_ok": provenance_audit_ok,
                         "provenance_audit_errors": provenance_audit_errors,
+                        "evidence_sources": dict(honest_t1.get("evidence_sources") or {}),
+                        "missing_observation_evidence": missing_obs_ev,
+                        "worker_artifact_hashes": worker_artifact_hashes,
                         "tick1_observation_digest": t1_res.observation_snapshot_digest,
                         "seat_assignments": seat_assignments_payload,
                         "ai_entered": bool(ai_entered),
@@ -4090,6 +4706,11 @@ def run_live_league_batch(
                     "ranks": list(outcome.ranks),
                     "cap_margin": cap_margin,
                     "code_provenance": code_provenance,
+                    "worker_artifact_hashes": worker_artifact_hashes,
+                    "evidence_sources": out_meta.get("evidence_sources"),
+                    "missing_observation_evidence": list(
+                        out_meta.get("missing_observation_evidence") or ()
+                    ),
                 }
                 if custom_pack_paths:
                     row["custom_packs"] = {k: str(v) for k, v in custom_pack_paths.items()}
@@ -4115,6 +4736,7 @@ def run_live_league_batch(
                 governed["balance_mode"] = balance_mode
                 governed["stopped_for_deadline"] = stopped_for_deadline
                 governed["code_provenance"] = code_provenance
+                governed["worker_artifact_hashes"] = worker_artifact_hashes
                 if custom_pack_paths:
                     governed["custom_packs"] = {k: str(v) for k, v in custom_pack_paths.items()}
                 ratings_path.write_text(json.dumps(governed, indent=2), encoding="utf-8")
@@ -4190,6 +4812,7 @@ def run_live_league_batch(
             governed["balance_mode"] = balance_mode
             governed["stopped_for_deadline"] = stopped_for_deadline
             governed["code_provenance"] = code_provenance
+            governed["worker_artifact_hashes"] = worker_artifact_hashes
             if custom_pack_paths:
                 governed["custom_packs"] = {k: str(v) for k, v in custom_pack_paths.items()}
             ratings_path.write_text(json.dumps(governed, indent=2), encoding="utf-8")
@@ -4257,6 +4880,38 @@ def run_live_gauntlet_batch(
     if match_timeout_s <= 0.0:
         match_timeout_s = max(360.0, max_ticks / 40.0 + 120.0)
 
+    eff_map = _normalize_map_name(map_name)
+    schedule = build_gauntlet_schedule(
+        balance_mode,
+        base_seed=base_seed,
+        map_name=eff_map,
+        stages=stages,
+        pack=pack,
+    )[:max_matches]
+    required_maps = tuple(dict.fromkeys([eff_map, *(str(sp["map"]) for sp in schedule)]))
+    custom_g_packs: dict[str, Path] = {}
+    for sp in schedule:
+        pp = Path(sp["pack_path"]).resolve()
+        if pp not in {bp.resolve() for bp in PACK_PATHS.values()}:
+            custom_g_packs[str(sp["personality"])] = pp
+
+    # Astra P0 #3: Mandatory competitive install preflight BEFORE ANY cleanup or game launch!
+    preflight = run_batch_preflight(
+        inst_dir,
+        balance_mode=balance_mode,
+        required_maps=required_maps,
+        custom_pack_paths=custom_g_packs or None,
+        repo_root=repo_root,
+        require_canonical_fallback=True,
+    )
+    if not preflight.get("ok"):
+        raise RuntimeError(
+            "Competitive gauntlet preflight failed before cleanup/launch: "
+            + "; ".join(preflight.get("errors") or ("unknown_preflight_failure",))
+        )
+    worker_artifact_hashes = dict(preflight.get("artifact_hashes") or {})
+    observed_preflight_freeze = preflight.get("observed_freeze_learning")
+
     out_dir.mkdir(parents=True, exist_ok=True)
     with _scoped_live_batch_env(
         instance=instance,
@@ -4272,14 +4927,6 @@ def run_live_gauntlet_batch(
         stop_file = bridge / f"stop_ai_gauntlet_{os.getpid()}.flag"
 
         from selfaware.game.ucp import shc
-
-        schedule = build_gauntlet_schedule(
-            balance_mode,
-            base_seed=base_seed,
-            map_name=_normalize_map_name(map_name),
-            stages=stages,
-            pack=pack,
-        )[:max_matches]
 
         for stale in (log_path, err_log, eye_path, cfg_path, bridge / "seats.txt", stop_file):
             if stale.exists():
@@ -4418,56 +5065,84 @@ def run_live_gauntlet_batch(
                 expected_partie_seed = saat["partie"]
                 attempt_uid = f"{match_id}:{uuid.uuid4().hex[:8]}"
                 (bridge / "match_uid.txt").write_text(attempt_uid, encoding="utf-8")
+                write_attempt_manifest(
+                    out_dir,
+                    match_id=match_id,
+                    attempt_uid=attempt_uid,
+                    instance=instance,
+                    balance_mode=balance_mode,
+                    mode="gauntlet_1vmany",
+                    map_name=str(spec["map"]),
+                    seed=seed,
+                    start_gold=gold,
+                    worker_artifact_hashes=worker_artifact_hashes,
+                    code_provenance=code_provenance,
+                    observed_preflight={
+                        "observed_ausgleich": preflight.get("observed_ausgleich"),
+                        "observed_freeze_learning": observed_preflight_freeze,
+                        "observed_balance_mode": preflight.get("observed_balance_mode"),
+                    },
+                )
+                controller_ready, controller_errors = verify_controller_readiness(
+                    bridge,
+                    ai_proc=ai_proc,
+                    scheduled_slots=[1],
+                    disallowed_slot_ai_pairs=[
+                        (2 + idx, int(ek)) for idx, ek in enumerate(enemy_kis)
+                    ],
+                    require_engine_config=True,
+                )
 
-                channel_failed = False
-                try:
-                    if shc.zustand().get("ansicht") != shc.HAUPTMENUE:
-                        shc.menue()
-                    shc.senden([{"tempo": 40}])
-                    shc.senden([{"kreuzzug": 2}])
-                    shc.until_screen(shc.LOBBY)
-                    shc.senden([{"knopf": "LobbyMenu_SkirmishTypeAndBalance", "nr": 1}])
-                    shc.senden(
-                        [
-                            {
-                                "startGold": {
-                                    "mode": "normal",
-                                    "balance": "noAdvantage",
-                                    "gold": gold,
-                                    "human": gold,
-                                    "computer": gold,
+                channel_failed = not controller_ready
+                if controller_ready:
+                    try:
+                        if shc.zustand().get("ansicht") != shc.HAUPTMENUE:
+                            shc.menue()
+                        shc.senden([{"tempo": 40}])
+                        shc.senden([{"kreuzzug": 2}])
+                        shc.until_screen(shc.LOBBY)
+                        shc.senden([{"knopf": "LobbyMenu_SkirmishTypeAndBalance", "nr": 1}])
+                        shc.senden(
+                            [
+                                {
+                                    "startGold": {
+                                        "mode": "normal",
+                                        "balance": "noAdvantage",
+                                        "gold": gold,
+                                        "human": gold,
+                                        "computer": gold,
+                                        "fair": True,
+                                        "league": True,
+                                    },
+                                    "ausgleich": FAIR_AUSGLEICH_VALUE,
                                     "fair": True,
                                     "league": True,
-                                },
-                                "ausgleich": FAIR_AUSGLEICH_VALUE,
-                                "fair": True,
-                                "league": True,
-                            }
-                        ]
-                    )
-                    shc.senden(
-                        [
-                            {
-                                "eigenesGefecht": True,
-                                "selbstspiel": False,
-                                "karte": str(spec["map"]).removesuffix(".map"),
-                                "menschen": 1,
-                                "gegner": n_enemies,
-                                "ki": enemy_kis[0],
-                                "kis": enemy_kis,
-                                "mensch_teams": teams[:1],
-                                "teams": teams[1:],
-                                "startliste": startliste,
-                                "saat": saat,
-                                "ausgleich": FAIR_AUSGLEICH_VALUE,
-                                "startgueter": 1,
-                                "fair": True,
-                                "league": True,
-                            }
-                        ]
-                    )
-                except Exception:
-                    channel_failed = True
+                                }
+                            ]
+                        )
+                        shc.senden(
+                            [
+                                {
+                                    "eigenesGefecht": True,
+                                    "selbstspiel": False,
+                                    "karte": str(spec["map"]).removesuffix(".map"),
+                                    "menschen": 1,
+                                    "gegner": n_enemies,
+                                    "ki": enemy_kis[0],
+                                    "kis": enemy_kis,
+                                    "mensch_teams": teams[:1],
+                                    "teams": teams[1:],
+                                    "startliste": startliste,
+                                    "saat": saat,
+                                    "ausgleich": FAIR_AUSGLEICH_VALUE,
+                                    "startgueter": 1,
+                                    "fair": True,
+                                    "league": True,
+                                }
+                            ]
+                        )
+                    except Exception:
+                        channel_failed = True
 
                 tick1_snap: dict[str, Any] | None = None
                 last_snap: dict[str, Any] | None = None
@@ -4581,72 +5256,6 @@ def run_live_gauntlet_batch(
                     time.sleep(0.05 if tick1_snap is None else 0.15)
 
                 elapsed = time.monotonic() - start_wall
-                t1_audit = (
-                    audit_observed_provenance(
-                        tick1_snap,
-                        expected_match_uid=match_id,
-                        expected_attempt_uid=attempt_uid,
-                        expected_ausgleich=FAIR_AUSGLEICH_VALUE,
-                        expected_seed=seed,
-                        expected_balance_mode=balance_mode,
-                        observed_ausgleich_mem=observed_ausgleich_mem,
-                        require_human_controlled_slots=[1],
-                    )
-                    if tick1_snap is not None
-                    else ProvenanceAudit(
-                        ok=False, errors=("missing_tick1_snapshot",), seat_ownership_ok=False
-                    )
-                )
-                term_audit = (
-                    audit_observed_provenance(
-                        last_snap,
-                        expected_match_uid=match_id,
-                        expected_attempt_uid=attempt_uid,
-                        expected_ausgleich=FAIR_AUSGLEICH_VALUE,
-                        expected_seed=seed,
-                        expected_balance_mode=balance_mode,
-                        observed_ausgleich_mem=observed_ausgleich_mem,
-                        require_human_controlled_slots=[1],
-                    )
-                    if last_snap is not None
-                    else ProvenanceAudit(
-                        ok=False, errors=("missing_terminal_snapshot",), seat_ownership_ok=False
-                    )
-                )
-                seat_ownership_ok = bool(
-                    t1_audit.seat_ownership_ok is True and term_audit.seat_ownership_ok is True
-                )
-                termination = classify_termination(
-                    terminal_eye=last_snap,
-                    max_ticks=max_ticks,
-                    wall_timed_out=wall_timed_out,
-                    process_crashed=process_crashed,
-                    channel_failed=channel_failed,
-                    observation_invalid=not (t1_audit.ok and term_audit.ok and seat_ownership_ok),
-                )
-
-                p1_won = False
-                enemies_eliminated = 0
-                p1_killed = 0
-                p1_lost = 0
-                result_label = termination.upper()
-                if last_snap is not None:
-                    by_s = {
-                        p["slot"]: p for p in last_snap.get("players", ()) if p.get("slot") in seats
-                    }
-                    p1 = by_s.get(1, {})
-                    p1_killed = int(p1.get("troops_killed", 0))
-                    p1_lost = int(p1.get("troops_lost", 0))
-                    enemies_eliminated = sum(
-                        1 for s in seats[1:] if int(by_s.get(s, {}).get("lord_killed_by", 0)) != 0
-                    )
-                    if termination == TERMINATION_COMPLETED:
-                        p1_won = int(p1.get("winning_team", 0)) == 1 or (
-                            int(p1.get("lord_killed_by", 0)) == 0
-                            and enemies_eliminated == n_enemies
-                        )
-                        result_label = "WIN" if p1_won else "LOSS"
-
                 log_txt = (
                     log_path.read_text(encoding="utf-8", errors="replace")
                     if log_path.is_file()
@@ -4665,6 +5274,62 @@ def run_live_gauntlet_batch(
                     else []
                 )
                 new_ai_errs, new_ai_halts = count_ai_log_errors_and_halts(ai_lines)
+
+                gauntlet_prov = verify_gauntlet_match_provenance(
+                    tick1_snap,
+                    last_snap,
+                    expected_match_uid=match_id,
+                    expected_attempt_uid=attempt_uid,
+                    expected_seed=seed,
+                    expected_map=str(spec["map"]),
+                    expected_gold=gold,
+                    expected_enemy_kis=enemy_kis,
+                    expected_corners=corners,
+                    expected_balance_mode=balance_mode,
+                    observed_ausgleich_mem=observed_ausgleich_mem,
+                    observed_freeze_learning=observed_preflight_freeze,
+                    ai_errors=new_ai_errs,
+                    ucp_errors=new_ucp_errs,
+                    halt_count=new_ai_halts,
+                    ai_entered=bool(ai_entered),
+                    controller_ready=bool(controller_ready),
+                )
+                seat_ownership_ok = bool(gauntlet_prov["seat_ownership_ok"])
+                gauntlet_prov_errors = list(
+                    dict.fromkeys([*controller_errors, *gauntlet_prov["errors"]])
+                )
+                gauntlet_prov_ok = bool(gauntlet_prov["ok"] and controller_ready)
+                termination = classify_termination(
+                    terminal_eye=last_snap,
+                    max_ticks=max_ticks,
+                    wall_timed_out=wall_timed_out,
+                    process_crashed=process_crashed or not controller_ready,
+                    channel_failed=channel_failed,
+                    observation_invalid=not gauntlet_prov_ok,
+                )
+
+                p1_won = False
+                enemies_eliminated = 0
+                p1_killed = 0
+                p1_lost = 0
+                result_label = "INVALID" if not gauntlet_prov_ok else termination.upper()
+                if last_snap is not None:
+                    by_s = {
+                        p["slot"]: p for p in last_snap.get("players", ()) if p.get("slot") in seats
+                    }
+                    p1 = by_s.get(1, {})
+                    p1_killed = int(p1.get("troops_killed", 0))
+                    p1_lost = int(p1.get("troops_lost", 0))
+                    enemies_eliminated = sum(
+                        1 for s in seats[1:] if int(by_s.get(s, {}).get("lord_killed_by", 0)) != 0
+                    )
+                    if termination == TERMINATION_COMPLETED and gauntlet_prov_ok:
+                        p1_won = int(p1.get("winning_team", 0)) == 1 or (
+                            int(p1.get("lord_killed_by", 0)) == 0
+                            and enemies_eliminated == n_enemies
+                        )
+                        result_label = "WIN" if p1_won else "LOSS"
+
                 look_count = len(look_gaps)
                 p95_gap = round(percentile_p95(look_gaps), 1) if look_gaps else None
 
@@ -4672,13 +5337,20 @@ def run_live_gauntlet_batch(
                     "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"),
                     "instance": instance,
                     "balance_mode": balance_mode,
+                    "mode": "gauntlet_1vmany",
+                    "rating_eligible": False,
+                    "provenance_scope": "asymmetric_gauntlet",
                     "match_id": match_id,
+                    "attempt_uid": attempt_uid,
                     "tag": spec["tag"],
                     "personality": personality,
+                    "map": str(spec["map"]),
                     "gold": gold,
                     "seed": seed,
                     "n_enemies": n_enemies,
+                    "enemy_kis": list(enemy_kis),
                     "enemy_names": spec["enemy_names"],
+                    "corners": list(corners),
                     "termination": termination,
                     "result": result_label,
                     "p1_won": p1_won,
@@ -4696,13 +5368,23 @@ def run_live_gauntlet_batch(
                     "p95_ticks_per_look": p95_gap,
                     "look_count": look_count,
                     "ai_entered": bool(ai_entered),
+                    "controller_ready": bool(controller_ready),
                     "seat_ownership_ok": seat_ownership_ok,
                     "new_ucp3_err_fatl": new_ucp_errs,
                     "new_ai_run_errors": new_ai_errs,
                     "halt_count": new_ai_halts,
                     "new_ai_halts": new_ai_halts,
-                    "provenance_audit_ok": t1_audit.ok and term_audit.ok and seat_ownership_ok,
-                    "provenance_audit_errors": list(t1_audit.errors + term_audit.errors),
+                    "provenance_audit_ok": gauntlet_prov_ok,
+                    "provenance_audit_errors": gauntlet_prov_errors,
+                    "gauntlet_provenance": {
+                        "seat_ownership_ok": gauntlet_prov["seat_ownership_ok"],
+                        "team_coalition_ok": gauntlet_prov["team_coalition_ok"],
+                        "opponent_identity_ok": gauntlet_prov["opponent_identity_ok"],
+                        "starting_resources_ok": gauntlet_prov["starting_resources_ok"],
+                        "map_and_spawn_ok": gauntlet_prov["map_and_spawn_ok"],
+                        "controller_health_ok": gauntlet_prov["controller_health_ok"],
+                    },
+                    "worker_artifact_hashes": worker_artifact_hashes,
                     "code_provenance": code_provenance,
                 }
                 rows_written.append(row)
@@ -4714,10 +5396,14 @@ def run_live_gauntlet_batch(
                 term_counts[r["termination"]] += 1
             return {
                 "balance_mode": balance_mode,
+                "mode": "gauntlet_1vmany",
+                "rating_eligible": False,
                 "matches_run": len(rows_written),
+                "verified_matches": sum(1 for r in rows_written if r.get("provenance_audit_ok")),
                 "wins": sum(1 for r in rows_written if r["p1_won"]),
                 "termination_counts": dict(sorted(term_counts.items())),
                 "stopped_for_deadline": stopped_for_deadline,
+                "worker_artifact_hashes": worker_artifact_hashes,
                 "code_provenance": code_provenance,
             }
         finally:
@@ -4859,6 +5545,14 @@ def _load_outcomes_from_jsonl(
         seen_mids.add(mid)
         quality[mid] = q_entry
 
+        # Reject asymmetric gauntlet rows before restoring into rating outcomes
+        if (
+            str(row.get("mode", "")).strip().lower().startswith("gauntlet")
+            or row.get("rating_eligible") is False
+            or str(row.get("provenance_scope", "")).strip().lower() == "asymmetric_gauntlet"
+        ):
+            continue
+
         raw_teams = row.get("teams")
         raw_ranks = row.get("ranks")
         if (
@@ -4987,6 +5681,9 @@ def _load_outcomes_from_jsonl(
             "row_digest",
             "cap_margin",
             "code_provenance",
+            "worker_artifact_hashes",
+            "evidence_sources",
+            "missing_observation_evidence",
         ):
             if copy_key in row and row[copy_key] is not None:
                 meta[copy_key] = row[copy_key]

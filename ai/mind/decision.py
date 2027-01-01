@@ -583,6 +583,36 @@ PHASE_INDEX: Mapping[str, int] = MappingProxyType(
     {phase: idx for idx, phase in enumerate(CASTLE_PHASES)}
 )
 
+# Runtime/campaign phase aliases mapped onto canonical `CASTLE_PHASES` so live runtime labels
+# like `"HARASS_AND_BREACH"` (emitted once settled + tower/closed ring) never fall back to 0%!
+CASTLE_PHASE_ALIASES: Mapping[str, str] = MappingProxyType(
+    {
+        "PROTECT_VITALS": "PROTECT_VITALS",
+        "SECURE_FRONT": "SECURE_FRONT",
+        "HARASS_AND_BREACH": "ENCLOSE",
+        "ENCLOSE": "ENCLOSE",
+        "GARRISON": "GARRISON",
+        "EXTEND": "EXTEND",
+        "FORTIFY_KEEP": "SECURE_FRONT",
+        "BREACH": "ENCLOSE",
+        "EXPAND": "EXTEND",
+    }
+)
+
+# Minimum `team.joint_strike_bias` required to proactively export `joint_target` / choose
+# `join_ally_strike` when the ally is NOT critically threatened (0.85 * 0.65 = 0.5525 > 0.55).
+JOINT_STRIKE_BIAS_THRESHOLD = 0.65
+
+
+def normalize_castle_phase(phase: str | None) -> str:
+    """Normalize runtime/campaign castle phase labels into canonical `CASTLE_PHASES`."""
+    if not phase:
+        return "PROTECT_VITALS"
+    key = str(phase).strip().upper().replace("-", "_").replace(" ", "_")
+    if key in PHASE_INDEX:
+        return key
+    return CASTLE_PHASE_ALIASES.get(key, "PROTECT_VITALS")
+
 
 def _chebyshev(a: tuple[int, int], b: tuple[int, int]) -> int:
     return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
@@ -2269,8 +2299,10 @@ class MindEngine:
         castle = self.pack.castle
         gates: list[GateTrace] = []
 
-        cur_idx = PHASE_INDEX.get(ctx.current_castle_phase, 0)
+        norm_phase = normalize_castle_phase(ctx.current_castle_phase)
+        cur_idx = PHASE_INDEX.get(norm_phase, 0)
         target_idx = PHASE_INDEX.get(castle.target_phase, 0)
+        castle_progress = round(cur_idx / float(max(1, len(CASTLE_PHASES) - 1)), 4)
         # Wits castle planning depth caps non-essential late extensions on lower tiers
         eff_target_idx = min(target_idx, self.wits.castle_planning_depth)
         phase_wants_advance = cur_idx < eff_target_idx
@@ -2278,10 +2310,15 @@ class MindEngine:
             GateTrace(
                 gate_name="castle.target_phase",
                 passed=phase_wants_advance,
-                reason=f"current={ctx.current_castle_phase}({cur_idx}) vs target={castle.target_phase}({eff_target_idx})",
+                reason=(
+                    f"current={ctx.current_castle_phase}->{norm_phase}({cur_idx}) "
+                    f"vs target={castle.target_phase}({eff_target_idx})"
+                ),
                 provenance_kind=ctx.context_provenance,
                 inputs={
                     "current_phase": ctx.current_castle_phase,
+                    "normalized_phase": norm_phase,
+                    "castle_progress": castle_progress,
                     "target_phase": castle.target_phase,
                     "effective_target_idx": eff_target_idx,
                 },
@@ -2340,6 +2377,8 @@ class MindEngine:
             params=MappingProxyType(
                 {
                     "target_phase": castle.target_phase,
+                    "normalized_castle_phase": norm_phase,
+                    "castle_progress": castle_progress,
                     "phase_advance_wanted": phase_wants_advance,
                     "enclose_allowed": enclose_allowed,
                     "castle_planning_depth": self.wits.castle_planning_depth,
@@ -2448,35 +2487,122 @@ class MindEngine:
         else:
             tribute_score = 0.0
 
-        # 3. Joint strike with ally (strictly visible combat ally units engaging/approaching an enemy)
+        # 3. Joint strike with ally (strictly visible combat ally units engaging/approaching an enemy).
+        # Select the enemy slot whose keep/visible combat units are CLOSEST to fighting/advancing
+        # ally units (NEVER defaulting blindly to the lowest-numbered enemy slot!).
         ally_attacking_enemy: int | None = None
         if ally_units is None:
             ally_units = seat_view.visible_ally_units()
-        for enemy_slot in sorted(seat_view.enemies):
-            enemy_seat = seat_view.enemies[enemy_slot]
-            if enemy_seat.keep is None:
-                continue
-            for au in ally_units:
-                if au.unit_type not in COMBAT_UNIT_TYPES or au.health <= 0:
-                    continue
-                if (
-                    au.is_fighting
-                    or _chebyshev((au.x, au.y), enemy_seat.keep) <= facts.THREAT_RADIUS * 2
-                ):
-                    ally_attacking_enemy = enemy_slot
-                    break
-            if ally_attacking_enemy is not None:
-                break
+        enemy_anchors: dict[int, list[tuple[int, int]]] = {}
+        for eslot in sorted(seat_view.enemies):
+            eseat = seat_view.enemies[eslot]
+            pts: list[tuple[int, int]] = []
+            if eseat.keep is not None:
+                pts.append(eseat.keep)
+            for eu in enemy_units:
+                if eu.owner == eslot and eu.unit_type in COMBAT_UNIT_TYPES and eu.health > 0:
+                    pts.append((eu.x, eu.y))
+            if pts:
+                enemy_anchors[eslot] = pts
+
+        living_allies = [
+            au for au in ally_units if au.unit_type in COMBAT_UNIT_TYPES and au.health > 0
+        ]
+        if enemy_anchors and living_allies:
+            fighting_allies = [au for au in living_allies if au.is_fighting]
+            if fighting_allies:
+                votes: dict[int, int] = {}
+                min_dist_by_slot: dict[int, int] = {}
+                for au in fighting_allies:
+                    apos = (au.x, au.y)
+                    best_eslot: int | None = None
+                    best_key: tuple[int, int, int] | None = None
+                    for eslot, pts in enemy_anchors.items():
+                        d_any = min(_chebyshev(apos, pt) for pt in pts)
+                        e_keep = seat_view.enemies[eslot].keep
+                        d_keep = _chebyshev(apos, e_keep) if e_keep is not None else d_any
+                        cand_key = (d_any, d_keep, eslot)
+                        if best_key is None or cand_key < best_key:
+                            best_key = cand_key
+                            best_eslot = eslot
+                    if best_eslot is not None and best_key is not None:
+                        votes[best_eslot] = votes.get(best_eslot, 0) + 1
+                        prev_d = min_dist_by_slot.get(best_eslot)
+                        if prev_d is None or best_key[0] < prev_d:
+                            min_dist_by_slot[best_eslot] = best_key[0]
+                if votes:
+                    ally_attacking_enemy = min(
+                        votes,
+                        key=lambda eslot: (-votes[eslot], min_dist_by_slot[eslot], eslot),
+                    )
+            else:
+                adv_radius = facts.THREAT_RADIUS * 2
+                adv_votes: dict[int, int] = {}
+                adv_min_dist: dict[int, int] = {}
+                for au in living_allies:
+                    apos = (au.x, au.y)
+                    best_eslot = None
+                    best_d = adv_radius + 1
+                    best_keep_d = adv_radius + 1
+                    for eslot, pts in enemy_anchors.items():
+                        e_keep = seat_view.enemies[eslot].keep
+                        d_keep = _chebyshev(apos, e_keep) if e_keep is not None else adv_radius + 1
+                        d_any = min(_chebyshev(apos, pt) for pt in pts)
+                        if d_keep <= adv_radius or d_any <= facts.THREAT_RADIUS:
+                            if best_eslot is None or (d_keep, d_any, eslot) < (
+                                best_keep_d,
+                                best_d,
+                                best_eslot,
+                            ):
+                                best_eslot = eslot
+                                best_d = d_any
+                                best_keep_d = d_keep
+                    if best_eslot is not None:
+                        adv_votes[best_eslot] = adv_votes.get(best_eslot, 0) + 1
+                        prev_d = adv_min_dist.get(best_eslot)
+                        if prev_d is None or best_keep_d < prev_d:
+                            adv_min_dist[best_eslot] = best_keep_d
+                if adv_votes:
+                    ally_attacking_enemy = min(
+                        adv_votes,
+                        key=lambda eslot: (-adv_votes[eslot], adv_min_dist[eslot], eslot),
+                    )
+
+        ally_critically_threatened = bool(ally_lord_hp_ratio < 0.50 or ally_threat_units >= 4)
+        joint_bias_ok = team.joint_strike_bias >= JOINT_STRIKE_BIAS_THRESHOLD
+        joint_authorized = ally_attacking_enemy is not None and (
+            joint_bias_ok or ally_critically_threatened
+        )
         joint_score = 0.85 * team.joint_strike_bias if ally_attacking_enemy is not None else 0.0
+        exported_joint_target = ally_attacking_enemy if joint_authorized else None
 
         options = [
             ("defend_ally", defend_score),
             ("send_tribute", tribute_score),
-            ("join_ally_strike", joint_score),
+            ("join_ally_strike", joint_score if joint_bias_ok else min(0.54, joint_score)),
             ("coordinate_passive", 0.55),
         ]
         action, score = max(options, key=lambda item: (item[1], item[0]))
 
+        gates.append(
+            GateTrace(
+                gate_name="team.joint_strike",
+                passed=joint_authorized,
+                reason=(
+                    f"bias={team.joint_strike_bias:.2f} vs threshold={JOINT_STRIKE_BIAS_THRESHOLD:.2f}, "
+                    f"detected_enemy={ally_attacking_enemy}, exported={exported_joint_target}, "
+                    f"ally_critical={ally_critically_threatened}"
+                ),
+                provenance_kind="PROVEN",
+                inputs={
+                    "joint_strike_bias": round(team.joint_strike_bias, 4),
+                    "joint_strike_threshold": JOINT_STRIKE_BIAS_THRESHOLD,
+                    "detected_target": ally_attacking_enemy,
+                    "exported_joint_target": exported_joint_target,
+                    "ally_critically_threatened": ally_critically_threatened,
+                },
+            )
+        )
         gates.append(
             GateTrace(
                 gate_name="team.tribute_surplus",
@@ -2500,8 +2626,15 @@ class MindEngine:
             params=MappingProxyType(
                 {
                     "tribute_gold": tribute_gold if action == "send_tribute" else 0,
-                    "joint_target": ally_attacking_enemy,
-                    "option_scores": MappingProxyType({k: round(v, 4) for k, v in options}),
+                    "joint_target": exported_joint_target,
+                    "option_scores": MappingProxyType(
+                        {
+                            "defend_ally": round(defend_score, 4),
+                            "send_tribute": round(tribute_score, 4),
+                            "join_ally_strike": round(joint_score, 4),
+                            "coordinate_passive": 0.55,
+                        }
+                    ),
                 }
             ),
             gates=tuple(gates),

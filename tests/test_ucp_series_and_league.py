@@ -2187,7 +2187,30 @@ def _build_strict_24_cell_live_panel(
     2-game 1v1 swaps, 4-game mirrored 2v2, and 12-game 3-order FFA4 Latin squares."""
     from tools.league.schedule import FFA4_THREE_ORDER_PERMS, SeatAssignment
 
-    live_meta = {"provenance": "live", "simulated": False, "synthetic": False}
+    live_meta = {
+        "provenance": "live",
+        "simulated": False,
+        "synthetic": False,
+        "freeze_learning": True,
+        "ausgleich": 3,
+        "tick1_ok": True,
+        "provenance_audit_ok": True,
+        "controller_ready": True,
+        "seat_ownership_ok": True,
+        "ai_entered": True,
+        "look_count": 200,
+        "p95_ticks_per_look": 72.0,
+        "max_look_gap_ticks": 450,
+        "max_blind_share": 0.05,
+        "ai_errors": 0,
+        "ucp_errors": 0,
+        "halt_count": 0,
+        "code_provenance": {
+            "git_head": "a" * 40,
+            "git_dirty": False,
+            "code_hash": "a" * 40,
+        },
+    }
     outcomes: list[MatchOutcome] = []
     schedule: list[MatchSpec] = []
     block_seq = 0
@@ -2233,7 +2256,7 @@ def _build_strict_24_cell_live_panel(
                             teams,
                             ranks,
                             20000,
-                            metadata=block_meta,
+                            metadata={**block_meta, "attempt_uid": f"att:{mid}"},
                             parent_block_id=pid,
                         )
                     )
@@ -2280,7 +2303,7 @@ def _build_strict_24_cell_live_panel(
                                 teams,
                                 ranks,
                                 22000,
-                                metadata=block_meta,
+                                metadata={**block_meta, "attempt_uid": f"att:{mid}"},
                                 parent_block_id=pid,
                             )
                         )
@@ -2343,7 +2366,7 @@ def _build_strict_24_cell_live_panel(
                                 teams,
                                 ranks,
                                 26000,
-                                metadata=block_meta,
+                                metadata={**block_meta, "attempt_uid": f"att:{mid}"},
                                 parent_block_id=pid,
                             )
                         )
@@ -2629,6 +2652,7 @@ def test_competitive_promotion_rejects_missing_incumbent_cells_and_unmatched_mod
                         "block_id": f"{o.block_id}:inc_sep",
                         "parent_block_id": f"{o.effective_parent_block_id}:inc_sep",
                         "teams": inc_teams,
+                        "metadata": {**o.metadata, "attempt_uid": f"att:{o.match_id}:inc_sep"},
                     }
                 )
             )
@@ -2880,6 +2904,7 @@ def test_competitive_promotion_rejects_omitted_scheduled_parents_and_relabeled_s
                 "block_id": f"sel:{o.block_id}",
                 "parent_block_id": f"sel:{o.effective_parent_block_id}",
                 "split": "holdout",
+                "metadata": {**o.metadata, "attempt_uid": f"att:sel:{o.match_id}"},
             }
         )
         for o in sel_panel
@@ -4640,7 +4665,10 @@ def test_wave6_live_batch_governance_provenance_seeds_shutdown_and_siege_accepta
             )
         )
     for pid, seeds in by_parent.items():
-        assert len(seeds) == len(set(seeds)), f"Reused seed across legs in {pid}: {seeds}"
+        assert len(set(seeds)) == 1, f"Mismatched sibling seeds in {pid}: {seeds}"
+    assert len({sp.attempt_id for sp in sched}) == len(sched)
+    ok_pb, pb_errs = validate_parent_block_fairness(sched)
+    assert ok_pb is True, pb_errs
     comp_sched, crash_sched, corr_sched = filter_complete_parent_blocks_detailed(
         sched_outcomes, expected_schedule=sched
     )
@@ -5348,6 +5376,19 @@ def test_wave62_seat_ownership_controller_readiness_and_mocked_league_batch(tmp_
 
         with monkeypatch.context() as mp:
             mp.setattr(live_batch, "_resolve_instance_dir", lambda _i: (inst_dir, "vanilla"))
+            mp.setattr(
+                live_batch,
+                "run_batch_preflight",
+                lambda *_a, **_k: {
+                    "ok": True,
+                    "errors": (),
+                    "warnings": (),
+                    "observed_ausgleich": 3,
+                    "observed_freeze_learning": True,
+                    "observed_balance_mode": "vanilla",
+                    "artifact_hashes": {"logik.lua": "mock_hash", "eye.lua": "mock_hash"},
+                },
+            )
             mp.setattr(live_batch, "_place_pid_window_async", lambda *_a, **_k: None)
             mp.setattr(live_batch, "_read_eye_safe", _step_read_eye)
             mp.setattr(sp_mod, "Popen", _fake_popen)
@@ -6453,6 +6494,19 @@ def test_wave64_astra_and_opus_full_governance_hardening(tmp_path, monkeypatch):
 
     with monkeypatch.context() as mp:
         mp.setattr(live_batch, "_resolve_instance_dir", lambda _i: (inst_dir, "vanilla"))
+        mp.setattr(
+            live_batch,
+            "run_batch_preflight",
+            lambda *_a, **_k: {
+                "ok": True,
+                "errors": (),
+                "warnings": (),
+                "observed_ausgleich": 3,
+                "observed_freeze_learning": True,
+                "observed_balance_mode": "vanilla",
+                "artifact_hashes": {"logik.lua": "mock_hash", "eye.lua": "mock_hash"},
+            },
+        )
         mp.setattr(live_batch, "_place_pid_window_async", lambda *_a, **_k: None)
         mp.setattr(live_batch, "_read_eye_safe", _step_read_eye)
         mp.setattr(live_batch, "graceful_stop_ai", _inject_shutdown_traceback)
@@ -7028,6 +7082,19 @@ def test_wave65_astra_final_governance_signoff(tmp_path, monkeypatch):
 
         with monkeypatch.context() as mp:
             mp.setattr(live_batch, "_resolve_instance_dir", lambda _i: (inst_dir, "vanilla"))
+            mp.setattr(
+                live_batch,
+                "run_batch_preflight",
+                lambda *_a, **_k: {
+                    "ok": True,
+                    "errors": (),
+                    "warnings": (),
+                    "observed_ausgleich": 3,
+                    "observed_freeze_learning": True,
+                    "observed_balance_mode": "vanilla",
+                    "artifact_hashes": {"logik.lua": "mock_hash", "eye.lua": "mock_hash"},
+                },
+            )
             mp.setattr(live_batch, "_place_pid_window_async", lambda *_a, **_k: None)
             mp.setattr(live_batch, "_read_eye_safe", _eye)
             mp.setattr(live_batch, "graceful_stop_ai", _stop_hook)

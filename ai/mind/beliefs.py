@@ -96,7 +96,32 @@ ECO_BUILDING_GOLD_RATE: Mapping[int, float] = MappingProxyType(
     }
 )
 
-FORT_BUILDING_TYPES: frozenset[int] = frozenset((*facts.TOWERS, *facts.GATES, facts.BRIDGE_TYPE))
+FORT_BUILDING_TYPES: frozenset[int] = frozenset(
+    (
+        *facts.TOWERS,
+        *facts.GATES,
+        facts.BRIDGE_TYPE,
+        facts.MANGONEL_BUILDING_TYPE,
+        facts.BALLISTA_BUILDING_TYPE,
+    )
+)
+
+# Fortification structural weights distinguishing heavy stone bunkers (Square/Round towers +
+# tower engines) from basic 1-gatehouse / 1-tower balanced openings.
+FORT_BUILDING_WEIGHTS: Mapping[int, float] = MappingProxyType(
+    {
+        facts.TOWER_LOOKOUT_TYPE: 1.0,
+        facts.TOWER_PERIMETER_TYPE: 1.0,
+        facts.TOWER_DEFENSE_TYPE: 1.5,
+        facts.TOWER_SQUARE_TYPE: 2.0,
+        facts.TOWER_ROUND_TYPE: 2.0,
+        facts.GATEHOUSE_LARGE_TYPE: 1.0,
+        facts.GATEHOUSE_SMALL_TYPE: 1.0,
+        facts.BRIDGE_TYPE: 0.5,
+        facts.MANGONEL_BUILDING_TYPE: 1.5,
+        facts.BALLISTA_BUILDING_TYPE: 1.5,
+    }
+)
 
 
 def _chebyshev(a: tuple[int, int], b: tuple[int, int]) -> int:
@@ -202,13 +227,21 @@ def _compute_posture_target(
     raider_count: int,
     eco_building_count: int,
     fort_building_count: int,
+    fort_index: float = 0.0,
     home_defenders: int,
     siege_count: int,
     heavy_count: int,
     ranged_count: int,
     early_match: bool,
 ) -> tuple[dict[str, float], list[str]]:
-    """Compute target state log-odds for a fixed cue set in early (`<= 4800`) or late regime."""
+    """Compute target state log-odds for a fixed cue set in early (`<= 4800`) or late regime.
+
+    Recalibrated (Opus E) so an ordinary balanced castle garrison (10-20 archers/guards +
+    keep/basic gatehouse or 1-2 towers) keeps `P(turtle)` moderate (< 0.45) and preserves
+    distinct pack strategies, while a genuinely heavy fortification + dense static defender
+    turtle (multiple towers/high fortification index + low afield mobility) strongly raises
+    `P(turtle)`.
+    """
     likelihoods: dict[str, float] = {p: 1.0 for p in POSTURES}
     notes: list[str] = []
 
@@ -230,11 +263,38 @@ def _compute_posture_target(
         likelihoods["rush"] *= 0.45
         notes.append(f"eco_buildings={eco_building_count}")
 
-    if fort_building_count >= 3 or (home_defenders >= 8 and field_count <= 2):
+    eff_fort = fort_index if fort_index > 0.0 else float(fort_building_count)
+    heavy_fort_turtle = field_count <= 2 and (
+        (eff_fort >= 7.0 and (home_defenders >= 10 or eff_fort >= 10.0))
+        or (fort_building_count >= 4 and home_defenders >= 14)
+        or (eff_fort >= 6.0 and home_defenders >= 18)
+    )
+    moderate_fort = field_count <= 2 and (
+        (fort_building_count >= 3 and eff_fort >= 4.0) or (eff_fort >= 4.0 and home_defenders >= 12)
+    )
+    ordinary_garrison = field_count <= 2 and home_defenders >= 10
+
+    if heavy_fort_turtle:
         likelihoods["turtle"] *= 2.5
         likelihoods["rush"] *= 0.45
         likelihoods["raid"] *= 0.65
-        notes.append(f"forts={fort_building_count},home_def={home_defenders}")
+        notes.append(
+            f"heavy_turtle:forts={fort_building_count},idx={eff_fort:.1f},home_def={home_defenders}"
+        )
+    elif moderate_fort:
+        likelihoods["turtle"] *= 1.40
+        likelihoods["rush"] *= 0.78
+        likelihoods["raid"] *= 0.88
+        notes.append(
+            f"mod_fort:forts={fort_building_count},idx={eff_fort:.1f},home_def={home_defenders}"
+        )
+    elif ordinary_garrison:
+        # Normal balanced castle garrison (10-20 guards without a heavy tower bunker):
+        # keeps steady-state P(turtle) ~ 0.35 (< 0.45) so packs never collapse to eco.growth_first.
+        likelihoods["turtle"] *= 1.28
+        likelihoods["rush"] *= 0.82
+        likelihoods["raid"] *= 0.90
+        notes.append(f"garrison:forts={fort_building_count},home_def={home_defenders}")
 
     if siege_count >= 2 or (siege_count >= 1 and (heavy_count + ranged_count) >= 6):
         likelihoods["siege_mass"] *= 3.1
@@ -512,6 +572,11 @@ class OpponentBelief:
         fort_building_count = sum(
             cnt for bt, cnt in vis_buildings.items() if bt in FORT_BUILDING_TYPES
         )
+        fort_index = sum(
+            cnt * FORT_BUILDING_WEIGHTS.get(bt, 1.0)
+            for bt, cnt in vis_buildings.items()
+            if bt in FORT_BUILDING_TYPES
+        )
         siege_count = role_obs["siege_breach"]
         raider_count = role_obs["fire_raider"] + role_obs["stealth_strike"]
         heavy_count = role_obs["heavy_melee"]
@@ -526,6 +591,7 @@ class OpponentBelief:
             raider_count=raider_count,
             eco_building_count=eco_building_count,
             fort_building_count=fort_building_count,
+            fort_index=fort_index,
             home_defenders=home_defenders,
             siege_count=siege_count,
             heavy_count=heavy_count,
@@ -538,6 +604,7 @@ class OpponentBelief:
             raider_count=raider_count,
             eco_building_count=eco_building_count,
             fort_building_count=fort_building_count,
+            fort_index=fort_index,
             home_defenders=home_defenders,
             siege_count=siege_count,
             heavy_count=heavy_count,

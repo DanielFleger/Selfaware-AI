@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import shutil
@@ -803,6 +804,326 @@ def cmd_unit(query: str, corpus_dir: Path, as_json: bool = False) -> int:
     return 0
 
 
+_RANGED_PROJECTILE_CLASS: dict[int, str] = {
+    22: "arrow",  # UT_E_ARCHER
+    70: "arrow",  # UT_A_ARCHER
+    74: "arrow",  # UT_A_HARCHER
+    23: "bolt",  # UT_E_XBOW
+    72: "stone",  # UT_A_SLINGER
+}
+
+_MELEE_KEY_BY_DEFENDER_ID: dict[int, str] = {
+    22: "vs_archer",
+    70: "vs_archer",
+    23: "vs_xbow",
+    25: "vs_pike",
+    27: "vs_sword",
+    75: "vs_sword",
+    55: "vs_lord",
+    71: "vs_slave",
+}
+
+
+def _load_canonical_melee_matrix() -> tuple[tuple[int, ...], ...] | None:
+    """Load exact 80x80 OpenSHC Vanilla melee matrix when available."""
+    openshc_py = DEFAULT_UCP_ROOT / "OpenSHC-Tools-AI" / "python"
+    if openshc_py.is_dir() and str(openshc_py) not in sys.path:
+        sys.path.insert(0, str(openshc_py))
+    try:
+        from openshc_facts._melee_data import VANILLA_MELEE_MATRIX  # type: ignore[import-not-found]
+
+        return VANILLA_MELEE_MATRIX
+    except Exception:
+        pass
+    melee_json = DEFAULT_UCP_ROOT / "OpenSHC-Tools-AI" / "canonical" / "openshc-melee.v1.json"
+    if melee_json.is_file():
+        try:
+            data = json.loads(melee_json.read_text(encoding="utf-8"))
+            mat = data.get("melee_matrix")
+            if isinstance(mat, list) and len(mat) == 80:
+                return tuple(tuple(int(x) for x in row) for row in mat)
+        except Exception:
+            pass
+    return None
+
+
+def _melee_damage_between(
+    attacker: dict[str, Any],
+    defender: dict[str, Any],
+    *,
+    balance: str,
+    vanilla_matrix: tuple[tuple[int, ...], ...] | None,
+) -> int:
+    aid = int(attacker["id"])
+    did = int(defender["id"])
+    if balance == "ascension":
+        asc_a = attacker.get("ascension") or {}
+        if did == 55 and asc_a.get("melee_vs_lord") is not None:
+            return int(asc_a["melee_vs_lord"])
+        if asc_a.get("base_melee_override") is not None:
+            return int(asc_a["base_melee_override"])
+    if (
+        vanilla_matrix is not None
+        and 0 <= aid < len(vanilla_matrix)
+        and 0 <= did < len(vanilla_matrix[aid])
+    ):
+        return int(vanilla_matrix[aid][did])
+    v_melee = (attacker.get("vanilla") or {}).get("melee_damage") or {}
+    key = _MELEE_KEY_BY_DEFENDER_ID.get(did, "vs_archer")
+    return int(v_melee.get(key, v_melee.get("vs_archer", 0) or 0))
+
+
+def _ranged_damage_between(
+    attacker: dict[str, Any],
+    defender: dict[str, Any],
+    *,
+    balance: str,
+) -> tuple[str | None, int | None]:
+    proj = _RANGED_PROJECTILE_CLASS.get(int(attacker["id"]))
+    if proj is None:
+        return None, None
+    def_stats = defender.get(balance) or {}
+    field = {
+        "arrow": "arrow_dmg_taken",
+        "bolt": "bolt_dmg_taken",
+        "stone": "stone_dmg_taken",
+    }[proj]
+    raw = def_stats.get(field)
+    return proj, (int(raw) if isinstance(raw, int) else None)
+
+
+def _compute_unit_comparison(
+    ua: dict[str, Any],
+    ub: dict[str, Any],
+    *,
+    vanilla_matrix: tuple[tuple[int, ...], ...] | None,
+) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "unit_a": {
+            "id": ua["id"],
+            "code_name": ua["code_name"],
+            "name": ua["name"],
+            "recruit_at": ua.get("recruit_at"),
+            "weapons_required": list(ua.get("weapons_required") or []),
+        },
+        "unit_b": {
+            "id": ub["id"],
+            "code_name": ub["code_name"],
+            "name": ub["name"],
+            "recruit_at": ub.get("recruit_at"),
+            "weapons_required": list(ub.get("weapons_required") or []),
+        },
+    }
+
+    for bal in ("vanilla", "ascension"):
+        sa = ua.get(bal) or {}
+        sb = ub.get(bal) or {}
+        cost_a = sa.get("gold_cost")
+        cost_b = sb.get("gold_cost")
+        hp_a = int(sa.get("hp") or 0)
+        hp_b = int(sb.get("hp") or 0)
+        # Shot cycle is identical across balances unless overridden in ascension stats
+        cycle_a = sa.get("shot_cycle_ticks") or (ua.get("vanilla") or {}).get("shot_cycle_ticks")
+        cycle_b = sb.get("shot_cycle_ticks") or (ub.get("vanilla") or {}).get("shot_cycle_ticks")
+        range_a = sa.get("range")
+        range_b = sb.get("range")
+
+        melee_ab = _melee_damage_between(ua, ub, balance=bal, vanilla_matrix=vanilla_matrix)
+        melee_ba = _melee_damage_between(ub, ua, balance=bal, vanilla_matrix=vanilla_matrix)
+        hits_ab = math.ceil(hp_b / melee_ab) if melee_ab > 0 and hp_b > 0 else None
+        hits_ba = math.ceil(hp_a / melee_ba) if melee_ba > 0 and hp_a > 0 else None
+        if hits_ab is not None and hits_ba is not None:
+            melee_winner = (
+                ua["name"] if hits_ab < hits_ba else (ub["name"] if hits_ba < hits_ab else "tie")
+            )
+        else:
+            melee_winner = None
+
+        proj_a, rdmg_ab = _ranged_damage_between(ua, ub, balance=bal)
+        proj_b, rdmg_ba = _ranged_damage_between(ub, ua, balance=bal)
+        shots_ab = math.ceil(hp_b / rdmg_ab) if (rdmg_ab and rdmg_ab > 0 and hp_b > 0) else None
+        shots_ba = math.ceil(hp_a / rdmg_ba) if (rdmg_ba and rdmg_ba > 0 and hp_a > 0) else None
+        ttk_ab = (shots_ab * int(cycle_a)) if (shots_ab is not None and cycle_a) else None
+        ttk_ba = (shots_ba * int(cycle_b)) if (shots_ba is not None and cycle_b) else None
+        # DPS in damage per game-second (40 ticks = 1s at speed 40)
+        dps_ab = (
+            round(rdmg_ab * (40.0 / float(cycle_a)), 2)
+            if (rdmg_ab is not None and cycle_a and int(cycle_a) > 0)
+            else None
+        )
+        dps_ba = (
+            round(rdmg_ba * (40.0 / float(cycle_b)), 2)
+            if (rdmg_ba is not None and cycle_b and int(cycle_b) > 0)
+            else None
+        )
+
+        eff_a = {
+            "gold_cost": cost_a,
+            "hp_per_gold": round(hp_a / float(cost_a), 2) if (cost_a and cost_a > 0) else None,
+            "melee_dmg_vs_b_per_gold": (
+                round(melee_ab / float(cost_a), 3) if (cost_a and cost_a > 0) else None
+            ),
+            "ranged_dps_vs_b": dps_ab,
+            "ranged_dps_vs_b_per_gold": (
+                round(dps_ab / float(cost_a), 3)
+                if (dps_ab is not None and cost_a and cost_a > 0)
+                else None
+            ),
+        }
+        eff_b = {
+            "gold_cost": cost_b,
+            "hp_per_gold": round(hp_b / float(cost_b), 2) if (cost_b and cost_b > 0) else None,
+            "melee_dmg_vs_a_per_gold": (
+                round(melee_ba / float(cost_b), 3) if (cost_b and cost_b > 0) else None
+            ),
+            "ranged_dps_vs_a": dps_ba,
+            "ranged_dps_vs_a_per_gold": (
+                round(dps_ba / float(cost_b), 3)
+                if (dps_ba is not None and cost_b and cost_b > 0)
+                else None
+            ),
+        }
+
+        out[bal] = {
+            "stats": {
+                "unit_a": {
+                    "gold_cost": cost_a,
+                    "hp": hp_a,
+                    "speed_level": sa.get("speed_level"),
+                    "range": range_a,
+                    "shot_cycle_ticks": cycle_a,
+                    "arrow_dmg_taken": sa.get("arrow_dmg_taken"),
+                    "bolt_dmg_taken": sa.get("bolt_dmg_taken"),
+                    "stone_dmg_taken": sa.get("stone_dmg_taken"),
+                    "power_value": sa.get("power_value"),
+                },
+                "unit_b": {
+                    "gold_cost": cost_b,
+                    "hp": hp_b,
+                    "speed_level": sb.get("speed_level"),
+                    "range": range_b,
+                    "shot_cycle_ticks": cycle_b,
+                    "arrow_dmg_taken": sb.get("arrow_dmg_taken"),
+                    "bolt_dmg_taken": sb.get("bolt_dmg_taken"),
+                    "stone_dmg_taken": sb.get("stone_dmg_taken"),
+                    "power_value": sb.get("power_value"),
+                },
+            },
+            "efficiency": {"unit_a": eff_a, "unit_b": eff_b},
+            "matchup": {
+                "melee": {
+                    "a_to_b_dmg": melee_ab,
+                    "a_hits_to_kill_b": hits_ab,
+                    "b_to_a_dmg": melee_ba,
+                    "b_hits_to_kill_a": hits_ba,
+                    "winner": melee_winner,
+                },
+                "ranged": {
+                    "a_projectile": proj_a,
+                    "a_to_b_dmg": rdmg_ab,
+                    "a_shots_to_kill_b": shots_ab,
+                    "a_ttk_ticks": ttk_ab,
+                    "b_projectile": proj_b,
+                    "b_to_a_dmg": rdmg_ba,
+                    "b_shots_to_kill_a": shots_ba,
+                    "b_ttk_ticks": ttk_ba,
+                    "range_delta_a_minus_b": (
+                        int(range_a) - int(range_b)
+                        if (range_a is not None and range_b is not None)
+                        else None
+                    ),
+                },
+            },
+        }
+    return out
+
+
+def cmd_compare(
+    unit_a_query: str,
+    unit_b_query: str,
+    corpus_dir: Path,
+    as_json: bool = False,
+) -> int:
+    idx = _load_json(corpus_dir / "openshc_index.json")
+    units = idx.get("units") or {}
+    ua = _resolve_unit(units, unit_a_query)
+    if not ua:
+        print(f"Unit not found: {unit_a_query!r}. Try `unit list`.", file=sys.stderr)
+        return 1
+    ub = _resolve_unit(units, unit_b_query)
+    if not ub:
+        print(f"Unit not found: {unit_b_query!r}. Try `unit list`.", file=sys.stderr)
+        return 1
+
+    vanilla_matrix = _load_canonical_melee_matrix()
+    comp = _compute_unit_comparison(ua, ub, vanilla_matrix=vanilla_matrix)
+    if as_json:
+        print(json.dumps(comp, indent=2))
+        return 0
+
+    na = f"{ua['name']} ({ua['code_name']}={ua['id']})"
+    nb = f"{ub['name']} ({ub['code_name']}={ub['id']})"
+    print(f"=== UNIT COMPARISON: {na}  vs  {nb} ===")
+    for bal_key, bal_title in (("vanilla", "Vanilla 1.41"), ("ascension", "Ascension 1.2.0")):
+        sec = comp[bal_key]
+        sa = sec["stats"]["unit_a"]
+        sb = sec["stats"]["unit_b"]
+        ea = sec["efficiency"]["unit_a"]
+        eb = sec["efficiency"]["unit_b"]
+        mm = sec["matchup"]["melee"]
+        rm = sec["matchup"]["ranged"]
+        print(f"\n[{bal_title}]")
+        print(f"{'Metric':<26} | {ua['name']:<24} | {ub['name']:<24}")
+        print("-" * 80)
+        rows = [
+            ("Gold Cost", f"{sa['gold_cost']}g", f"{sb['gold_cost']}g"),
+            ("Base HP", str(sa["hp"]), str(sb["hp"])),
+            ("HP / Gold", str(ea["hp_per_gold"]), str(eb["hp_per_gold"])),
+            ("Speed Level (low=fast)", str(sa["speed_level"]), str(sb["speed_level"])),
+            ("Range (tiles)", str(sa["range"]), str(sb["range"])),
+            ("Shot Cycle (ticks)", str(sa["shot_cycle_ticks"]), str(sb["shot_cycle_ticks"])),
+            (
+                "Arrow/Bolt/Stone Taken",
+                f"{sa['arrow_dmg_taken']}/{sa['bolt_dmg_taken']}/{sa['stone_dmg_taken']}",
+                f"{sb['arrow_dmg_taken']}/{sb['bolt_dmg_taken']}/{sb['stone_dmg_taken']}",
+            ),
+            ("Melee Dmg vs Opp", str(mm["a_to_b_dmg"]), str(mm["b_to_a_dmg"])),
+            ("Melee Hits to Kill", str(mm["a_hits_to_kill_b"]), str(mm["b_hits_to_kill_a"])),
+            (
+                "Melee Dmg/Gold vs Opp",
+                str(ea["melee_dmg_vs_b_per_gold"]),
+                str(eb["melee_dmg_vs_a_per_gold"]),
+            ),
+            (
+                "Ranged Dmg vs Opp",
+                f"{rm['a_to_b_dmg']} ({rm['a_projectile']})" if rm["a_projectile"] else "N/A",
+                f"{rm['b_to_a_dmg']} ({rm['b_projectile']})" if rm["b_projectile"] else "N/A",
+            ),
+            (
+                "Ranged Shots / TTK",
+                f"{rm['a_shots_to_kill_b']} ({rm['a_ttk_ticks']}t)"
+                if rm["a_shots_to_kill_b"] is not None
+                else "N/A",
+                f"{rm['b_shots_to_kill_a']} ({rm['b_ttk_ticks']}t)"
+                if rm["b_shots_to_kill_a"] is not None
+                else "N/A",
+            ),
+            (
+                "Ranged DPS / Gold",
+                f"{ea['ranged_dps_vs_b_per_gold']} ({ea['ranged_dps_vs_b']} dps)"
+                if ea["ranged_dps_vs_b"] is not None
+                else "N/A",
+                f"{eb['ranged_dps_vs_a_per_gold']} ({eb['ranged_dps_vs_a']} dps)"
+                if eb["ranged_dps_vs_a"] is not None
+                else "N/A",
+            ),
+        ]
+        for lbl, va, vb in rows:
+            print(f"{lbl:<26} | {va:<24} | {vb:<24}")
+        print(f"Melee Matchup Edge ({bal_title}): {mm['winner']}")
+    return 0
+
+
 def _resolve_building(buildings: dict[str, dict[str, Any]], query: str) -> dict[str, Any] | None:
     q = query.strip()
     if q.isdigit() and q in buildings:
@@ -1179,6 +1500,19 @@ def build_parser() -> argparse.ArgumentParser:
         "name_or_id", nargs="+", help="Unit name, alias, enum, numeric ID, or 'list'"
     )
 
+    s_cmp = sub.add_parser(
+        "compare",
+        help="Side-by-side Vanilla 1.41 vs Ascension 1.2.0 unit stats, cost-efficiency & matchup",
+    )
+    s_cmp.add_argument("unit_a", help="First unit name, alias, enum, or numeric ID")
+    s_cmp.add_argument("unit_b", help="Second unit name, alias, enum, or numeric ID")
+    s_cmp.add_argument(
+        "--json",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Emit machine-readable JSON output",
+    )
+
     s_bldg = sub.add_parser("building", help="Unified Vanilla + Ascension building card")
     s_bldg.add_argument(
         "name_or_id", nargs="+", help="Building name, alias, enum, numeric ID, or 'list'"
@@ -1209,6 +1543,8 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.command == "unit":
         return cmd_unit(" ".join(args.name_or_id), args.corpus_dir, as_json=args.json)
+    if args.command == "compare":
+        return cmd_compare(args.unit_a, args.unit_b, args.corpus_dir, as_json=args.json)
     if args.command == "building":
         return cmd_building(" ".join(args.name_or_id), args.corpus_dir, as_json=args.json)
     if args.command == "mechanic":

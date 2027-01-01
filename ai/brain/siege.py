@@ -26,6 +26,7 @@ import importlib.util
 import math
 import os
 import sys
+from types import MappingProxyType
 
 
 def _load_loader():
@@ -72,17 +73,34 @@ DEFAULT_SIEGE_COSTS = {
     facts.PORTABLE_SHIELD: 5,
     facts.FIRE_BALLISTA: 150,
 }
-ENGINEER_CREW = {
-    facts.CATAPULT: 2,
-    facts.TREBUCHET: 3,
-    facts.BATTERING_RAM: 4,
-    facts.SIEGE_TOWER: 4,
-    facts.PORTABLE_SHIELD: 1,
-    facts.BALLISTA: 2,
-    facts.MANGONEL: 2,
-    facts.FIRE_BALLISTA: 2,
-}
-DEFAULT_INITIAL_BOULDERS = 20  # OpenSHC spawnUnit.cpp:77-89
+# OpenSHC `UnitsState::getRemainingRequiredEngineers` (`0x005334A0`, lines 15-50):
+# exact engineer crew count required to man each siege engine type.
+ENGINE_CREW_REQUIRED = MappingProxyType(
+    {
+        facts.CATAPULT: 2,
+        facts.TREBUCHET: 3,
+        facts.SIEGE_TOWER: 4,
+        facts.BATTERING_RAM: 4,
+        facts.PORTABLE_SHIELD: 1,
+        facts.FIRE_BALLISTA: 2,
+        facts.BALLISTA: 2,
+        facts.MANGONEL: 2,
+    }
+)
+ENGINEER_CREW = dict(ENGINE_CREW_REQUIRED)
+DEFAULT_INITIAL_BOULDERS = 20  # OpenSHC spawnUnit.cpp:77-89 (Vanilla 1.41)
+HALF_AMMO_BOULDERS = 10  # Ascension / rebalancer `siege_half_ammo=True`
+
+
+def default_boulders_for_rules(rules=None, *, siege_half_ammo: bool | None = None) -> int:
+    """Return default initial/reload stone boulders (`10` under `siege_half_ammo`, else `20`)."""
+    half = (
+        bool(siege_half_ammo)
+        if siege_half_ammo is not None
+        else bool(getattr(rules, "siege_half_ammo", False))
+    )
+    return HALF_AMMO_BOULDERS if half else DEFAULT_INITIAL_BOULDERS
+
 
 # Switchable weapon workshops -> pair of 1-based ResourceType IDs
 WORKSHOP_PAIR = {
@@ -286,7 +304,10 @@ def plan_siege_reloads(
     stone_stock: int,
     reload_threshold: int = 4,
     prefer_tribe_mode: bool = False,
-    boulders_added: int = facts.SIEGE_RELOAD_BOULDERS,
+    boulders_added: int | None = None,
+    *,
+    rules=None,
+    siege_half_ammo: bool | None = None,
 ) -> list[SiegeReloadOrder]:
     """Queue boulder reloads (`GCT_UNKNOWN_86 = 86`) for low-ammo Catapults & Trebuchets.
 
@@ -294,6 +315,7 @@ def plan_siege_reloads(
     - Refuses any reload when available stone < 10.
     - Reserves 10 stone per queued engine so multiple engines never double-spend stone.
     - Prioritizes completely empty engines (0 boulders) first.
+    - Respects `rules.siege_half_ammo` (`10` vs `20` boulders) when `boulders_added` is omitted.
     """
     if stone_stock < facts.SIEGE_RELOAD_STONE:
         return []
@@ -309,7 +331,14 @@ def plan_siege_reloads(
     orders: list[SiegeReloadOrder] = []
     remaining_stone = int(stone_stock)
     seen_tribes: set[int] = set()
-    refill_boulders = max(1, int(boulders_added))
+    refill_boulders = max(
+        1,
+        int(
+            default_boulders_for_rules(rules, siege_half_ammo=siege_half_ammo)
+            if boulders_added is None
+            else boulders_added
+        ),
+    )
 
     for engine in needing:
         if remaining_stone < facts.SIEGE_RELOAD_STONE:
@@ -344,22 +373,50 @@ class SiegeAmmoTracker:
       slot resets its `ammo`, `pending_reloads`, and `pending_since` cleanly.
     """
 
-    def __init__(self, reload_threshold: int = 4, reload_timeout_ticks: int = 400) -> None:
+    def __init__(
+        self,
+        reload_threshold: int = 4,
+        reload_timeout_ticks: int = 400,
+        *,
+        rules=None,
+        siege_half_ammo: bool | None = None,
+    ) -> None:
         self.reload_threshold = reload_threshold
         self.reload_timeout_ticks: int = max(1, int(reload_timeout_ticks))
+        self.rules = rules
+        self.siege_half_ammo: bool | None = (
+            None if siege_half_ammo is None else bool(siege_half_ammo)
+        )
         self.ammo: dict[int, int] = {}
         self.engine_types: dict[int, int] = {}
         self.engine_uids: dict[int, int | None] = {}
         self.pending_reloads: dict[int, int] = {}  # unit_id -> ammo level when reload was queued
         self.pending_since: dict[int, int] = {}  # unit_id -> dispatch tick of pending reload
 
+    def _default_boulders(self, *, rules=None, siege_half_ammo: bool | None = None) -> int:
+        eff_half = self.siege_half_ammo if siege_half_ammo is None else bool(siege_half_ammo)
+        eff_rules = self.rules if rules is None else rules
+        return default_boulders_for_rules(eff_rules, siege_half_ammo=eff_half)
+
     @property
     def pending_stone_reserved(self) -> int:
         """Total stone committed to in-flight reload commands not yet observed by `sync()`."""
         return len(self.pending_reloads) * facts.SIEGE_RELOAD_STONE
 
-    def sync(self, engines: list[dict], *, tick: int | None = None) -> None:
+    def sync(
+        self,
+        engines: list[dict],
+        *,
+        tick: int | None = None,
+        rules=None,
+        siege_half_ammo: bool | None = None,
+    ) -> None:
         """Update tracked engine IDs, sync observed `stone_ammo`, reset reused slots, and expire stale reloads."""
+        if rules is not None:
+            self.rules = rules
+        if siege_half_ammo is not None:
+            self.siege_half_ammo = bool(siege_half_ammo)
+        default_stones = self._default_boulders(rules=rules, siege_half_ammo=siege_half_ammo)
         live: set[int] = set()
         now_tick = int(tick) if tick is not None else None
         for eng in engines:
@@ -395,7 +452,7 @@ class SiegeAmmoTracker:
                     del self.pending_reloads[uid]
                     self.pending_since.pop(uid, None)
             elif uid not in self.ammo:
-                self.ammo[uid] = DEFAULT_INITIAL_BOULDERS
+                self.ammo[uid] = default_stones
 
             if uid in self.pending_reloads and now_tick is not None:
                 if uid not in self.pending_since:
@@ -421,10 +478,19 @@ class SiegeAmmoTracker:
             if stale_t not in self.pending_reloads:
                 del self.pending_since[stale_t]
 
-    def record_shot(self, unit_id: int, shots: int = 1) -> int:
+    def record_shot(
+        self,
+        unit_id: int,
+        shots: int = 1,
+        *,
+        rules=None,
+        siege_half_ammo: bool | None = None,
+    ) -> int:
         if unit_id not in self.engine_types:
             return 0
-        cur = self.ammo.get(unit_id, DEFAULT_INITIAL_BOULDERS)
+        cur = self.ammo.get(
+            unit_id, self._default_boulders(rules=rules, siege_half_ammo=siege_half_ammo)
+        )
         updated = max(0, cur - max(0, shots))
         self.ammo[unit_id] = updated
         return updated
@@ -445,13 +511,24 @@ class SiegeAmmoTracker:
         self.pending_reloads.pop(unit_id, None)
         self.pending_since.pop(unit_id, None)
 
-    def confirm_reload(self, unit_id: int, *, boulders: int | None = None) -> int:
+    def confirm_reload(
+        self,
+        unit_id: int,
+        *,
+        boulders: int | None = None,
+        rules=None,
+        siege_half_ammo: bool | None = None,
+    ) -> int:
         """Confirm reload for a live tracked engine (supports Vanilla +20 and Ascension +10)."""
         self.pending_reloads.pop(unit_id, None)
         self.pending_since.pop(unit_id, None)
         if unit_id not in self.engine_types:
             return 0
-        added = facts.SIEGE_RELOAD_BOULDERS if boulders is None else max(0, int(boulders))
+        added = (
+            self._default_boulders(rules=rules, siege_half_ammo=siege_half_ammo)
+            if boulders is None
+            else max(0, int(boulders))
+        )
         updated = self.ammo.get(unit_id, 0) + added
         self.ammo[unit_id] = updated
         return updated
@@ -475,6 +552,8 @@ class SiegeAmmoTracker:
         *,
         tick: int | None = None,
         boulders_per_reload: int | None = None,
+        rules=None,
+        siege_half_ammo: bool | None = None,
     ) -> list[SiegeReloadOrder]:
         effective_stone = max(0, int(stone_stock) - self.pending_stone_reserved)
         engines = [
@@ -483,7 +562,7 @@ class SiegeAmmoTracker:
             if uid in self.engine_types and uid not in self.pending_reloads
         ]
         added = (
-            facts.SIEGE_RELOAD_BOULDERS
+            self._default_boulders(rules=rules, siege_half_ammo=siege_half_ammo)
             if boulders_per_reload is None
             else max(1, int(boulders_per_reload))
         )

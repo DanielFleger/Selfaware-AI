@@ -337,10 +337,10 @@ def test_league_schedule_interleaving_never_starves_modes_or_splits_blocks(tmp_p
         for sp in specs:
             by_pid.setdefault(sp.effective_parent_block_id, []).append(sp)
         for pid, blk in by_pid.items():
-            assert len({sp.seed for sp in blk}) == len(blk), f"duplicate seed in {pid}"
-            same_seed = [dataclasses.replace(sp, seed=1) for sp in blk]
+            assert len({sp.seed for sp in blk}) == 1, f"mismatched sibling seeds in {pid}"
+            assert len({sp.attempt_id for sp in blk}) == len(blk), f"duplicate attempt_id in {pid}"
             ok_p, errs_p = validate_parent_block_fairness(
-                same_seed, require_three_order_ffa4=require_three_order_ffa4
+                blk, require_three_order_ffa4=require_three_order_ffa4
             )
             assert ok_p, f"{pid}: {errs_p}"
 

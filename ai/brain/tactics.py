@@ -1,23 +1,34 @@
 """Tactical Micro Planners: Focus-Fire, Horse-Archer Kiting & Anti-Projectile Zig-Zag Weaving.
 
-Grounded in OpenSHC (SHC 1.41 C++):
-- Focus-fire target selection: maximizes DPS removed per point of remaining enemy HP
-  (`facts.HEALTH`, `facts.MELEE`, `facts.ARROW`, `facts.ENGINES`) and avoids volley overkill.
-- Horse-archer kiting (`UT_A_HARCHER = 74`, range 54): maintains safe standoff outside melee
-  initiation (`<= 2` tiles) and shorter-range counters while staying inside firing range.
+Grounded in OpenSHC (SHC 1.41 C++ & UCP3 Rebalancer / Ascension):
+- Focus-fire target selection consumes live OpenSHC combat tables (`unit_health`,
+  `arrow_damage`, `bolt_damage`, `sling_damage`, `unit_range`, `SIEGE_UNIT_TYPES`
+  half-damage rule from `processEntityDamageToUnit.cpp:235-252`) via a cached immutable
+  `CombatSnapshot` — zero hardcoded Vanilla HP/bolt heuristics and strict L0 fairness
+  when foreign live HP is hidden.
+- O(N) spatial cell-grid focus-fire assignment with compact remaining-HP tracking,
+  zero per-shooter dict copying, single-pass linear argmax, exact deterministic
+  tie-breaking, and optional `protected_shooters` exclusion.
+- Horse-archer kiting (`UT_A_HARCHER = 74`): maintains safe standoff outside melee
+  initiation (`<= 2` tiles) and shorter-range counters while staying inside active
+  firing range (54 Vanilla / 40 Ascension).
 - Anti-Crossbow & Tower-Ballista zig-zag weave (`prepareProjectileTarget.cpp:27-65`,
   `ai/brain/weave.py` `LEG = 2`, native `GCT_UNIT_EXTEND_RALLY_POINT = 71`, `Tribe.hpp:76`
-  max 10 rally points): forces >= 90° alternating turns across enemy bolt trajectories to break
-  the engine's linear lead-prediction `(leadDistance * 133 / 100) / speed`.
+  max 10 rally points): forces >= 90 deg alternating turns across enemy bolt trajectories
+  to break the engine's linear lead-prediction `(leadDistance * 133 / 100) / speed`.
 """
 
 from __future__ import annotations
 
+import collections.abc
 import dataclasses
 import importlib.util
 import math
 import os
 import sys
+import weakref
+from types import MappingProxyType
+from typing import Collection, Mapping
 
 
 def _load_loader():
@@ -40,10 +51,24 @@ def _load_loader():
     return mod
 
 
+def _load_corpus_schema():
+    existing = getattr(facts, "_CORPUS_SCHEMA", None)
+    if existing is not None:
+        return existing
+    mod = sys.modules.get("ai.corpus.schema") or sys.modules.get("samurai_corpus_schema")
+    if mod is not None:
+        return mod
+    path = os.path.abspath(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "corpus", "schema.py")
+    )
+    return _LOADER.load_file("samurai_corpus_schema", path)
+
+
 _LOADER = _load_loader()
 facts = _LOADER.load_facts()
 fortress = _LOADER.beside(__file__, "fortress")
 weave = _LOADER.beside(__file__, "weave")
+_SCHEMA = _load_corpus_schema()
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -80,9 +105,523 @@ ANTI_PROJECTILE_RANGES = {
 }
 DEFAULT_BOLT_WEAVE_LEG = weave.LEG  # 2 tiles per turn (`ai/brain/weave.py`)
 
+# OpenSHC `processEntityDamageToUnit.cpp:144-164, 250-252` siege engine unit types
+# whose non-siege projectile damage (arrows, bolts, sling stones) is halved (`_damage /= 2`).
+_SIEGE_UNIT_TYPES: frozenset[int] = frozenset(_SCHEMA.SIEGE_UNIT_TYPES)
+
+# OpenSHC `processEntityDamageToUnit.cpp:263-280` ET_MANGONEL damage table
+_MANGONEL_DAMAGE: Mapping[int, int] = MappingProxyType(
+    {
+        facts.LORD: 50,
+        facts.PORTABLE_SHIELD: 1500,
+        facts.BALLISTA: 1000,
+        facts.FIRE_BALLISTA: 1000,
+        facts.MANGONEL: 500,
+        facts.CATAPULT: 5000,
+        facts.TREBUCHET: 5000,
+        facts.BATTERING_RAM: 10000,
+        facts.SIEGE_TOWER: 10000,
+    }
+)
+_MANGONEL_DEFAULT_DAMAGE = 30000
+
+# Vanilla 1.41 `ai/catalog/fight.json` shot-scale baselines against UT_A_ASSASSIN (73)
+_VANILLA_ARROW_BASELINE = 1500.0
+_VANILLA_BOLT_BASELINE = 8000.0
+_VANILLA_STONE_BASELINE = 500.0
+_ARROW_SHOOTERS = (facts.ARCHER, facts.ARAB_ARCHER, facts.HORSE_ARCHER)
+_UNIT_TYPE_DIM = 80
+
 
 def _dist(a: tuple[int, int], b: tuple[int, int]) -> float:
     return math.hypot(a[0] - b[0], a[1] - b[1])
+
+
+# ---------------------------------------------------------------------------
+# Immutable OpenSHC Combat Snapshot & Caching (Astra P1 #9)
+# ---------------------------------------------------------------------------
+
+
+@dataclasses.dataclass(frozen=True)
+class CombatSnapshot:
+    """Immutable OpenSHC combat tables resolved once per ruleset/fight combination."""
+
+    unit_health: Mapping[int, int]
+    arrow_damage: Mapping[int, int]
+    bolt_damage: Mapping[int, int]
+    sling_damage: Mapping[int, int]
+    unit_range: Mapping[int, float]
+    threat_dps: Mapping[int, float]
+
+
+def _compute_threat_dps(unit_type: int, melee_max: float) -> float:
+    if unit_type in facts.RANGE:
+        ranged_factor = 1.6 if unit_type in (facts.CROSSBOWMAN, facts.FIRE_THROWER) else 1.25
+        base = max(float(melee_max), 55.0 * ranged_factor)
+    elif unit_type in facts.ENGINES:
+        base = 120.0
+    else:
+        base = float(melee_max)
+    return base * HIGH_PRIORITY_THREATS.get(unit_type, 1.0)
+
+
+def _build_vanilla_base_dicts() -> tuple[
+    dict[int, int],
+    dict[int, int],
+    dict[int, int],
+    dict[int, int],
+    dict[int, float],
+    dict[int, float],
+]:
+    vc = _SCHEMA.VANILLA_COMBAT
+    health: dict[int, int] = {int(k): int(v) for k, v in facts.HEALTH.items()}
+    for k, v in vc.unit_health.items():
+        if v is not None:
+            health[int(k)] = int(v)
+
+    arrow: dict[int, int] = {int(k): int(v) for k, v in facts.ARROW.items()}
+    for k, v in vc.unit_arrow_damage.items():
+        if v is not None:
+            arrow[int(k)] = int(v)
+
+    bolt: dict[int, int] = {int(k): int(v) for k, v in vc.unit_bolt_damage.items() if v is not None}
+    sling: dict[int, int] = {
+        int(k): int(v) for k, v in vc.unit_sling_damage.items() if v is not None
+    }
+
+    ranges: dict[int, float] = {int(k): float(v) for k, v in facts.RANGE.items() if v > 0}
+    for k, eng in facts.ENGINES.items():
+        reach = eng.get("reach", 0)
+        if reach > 0:
+            ranges[int(k)] = float(reach)
+    for k, v in vc.unit_nominal_range.items():
+        if v is not None and v > 0:
+            ranges[int(k)] = float(v)
+
+    melee_max: dict[int, float] = {}
+    for uid, row in facts.MELEE.items():
+        melee_max[int(uid)] = float(max(row.values(), default=10.0)) if row else 10.0
+
+    return health, arrow, bolt, sling, ranges, melee_max
+
+
+(
+    _BASE_HEALTH,
+    _BASE_ARROW,
+    _BASE_BOLT,
+    _BASE_SLING,
+    _BASE_RANGES,
+    _BASE_MELEE_MAX,
+) = _build_vanilla_base_dicts()
+
+
+def _build_threat_dps_map(melee_max: Mapping[int, float]) -> Mapping[int, float]:
+    all_uids = set(melee_max) | set(_BASE_HEALTH) | set(HIGH_PRIORITY_THREATS) | set(facts.RANGE)
+    return MappingProxyType(
+        {uid: _compute_threat_dps(uid, melee_max.get(uid, 10.0)) for uid in all_uids}
+    )
+
+
+_VANILLA_SNAPSHOT = CombatSnapshot(
+    unit_health=MappingProxyType(dict(_BASE_HEALTH)),
+    arrow_damage=MappingProxyType(dict(_BASE_ARROW)),
+    bolt_damage=MappingProxyType(dict(_BASE_BOLT)),
+    sling_damage=MappingProxyType(dict(_BASE_SLING)),
+    unit_range=MappingProxyType(dict(_BASE_RANGES)),
+    threat_dps=_build_threat_dps_map(_BASE_MELEE_MAX),
+)
+
+# Weakref-backed O(1) cache for immutable frozen rulesets (LiveRuleset / CombatRules)
+# when invoked without ad-hoc mutable `fight` or `unit_ranges` overlays.
+_SNAPSHOT_RULES_CACHE: dict[int, tuple[weakref.ref, CombatSnapshot]] = {}
+
+
+def _first_mapping(obj, *names: str) -> Mapping | None:
+    for name in names:
+        val = getattr(obj, name, None)
+        if isinstance(val, collections.abc.Mapping) and val:
+            return val
+    return None
+
+
+def _is_vanilla_rules(rules) -> bool:
+    if rules is None:
+        return True
+    if getattr(rules, "is_modded", None) is False:
+        return True
+    if getattr(rules, "provenance", None) == "openshc_141_base":
+        return True
+    return False
+
+
+def _overlay_int_map(dst: dict[int, int], src: Mapping | None) -> bool:
+    if not src:
+        return False
+    changed = False
+    for k, v in src.items():
+        if v is None:
+            continue
+        try:
+            ki = int(k)
+            vi = int(v)
+        except (TypeError, ValueError):
+            continue
+        if dst.get(ki) != vi:
+            dst[ki] = vi
+            changed = True
+    return changed
+
+
+def _overlay_range_map(dst: dict[int, float], src: Mapping | None) -> bool:
+    if not src:
+        return False
+    changed = False
+    for k, v in src.items():
+        if v is None:
+            continue
+        try:
+            ki = int(k)
+            vf = float(v)
+        except (TypeError, ValueError):
+            continue
+        if vf > 0.0 and dst.get(ki) != vf:
+            dst[ki] = vf
+            changed = True
+    return changed
+
+
+def _extract_duck_units_overrides(
+    rules,
+    health: dict[int, int],
+    arrow: dict[int, int],
+    bolt: dict[int, int],
+    sling: dict[int, int],
+    ranges: dict[int, float],
+    melee_max: dict[int, float],
+) -> bool:
+    units_map = getattr(rules, "units", None)
+    if not isinstance(units_map, collections.abc.Mapping):
+        return False
+    changed = False
+    for raw_uid, spec in units_map.items():
+        try:
+            uid = int(raw_uid)
+        except (TypeError, ValueError):
+            continue
+        get = (
+            spec.get
+            if isinstance(spec, collections.abc.Mapping)
+            else lambda k, d=None, o=spec: getattr(o, k, d)
+        )
+        hp = get("health") if get("health") is not None else get("hp")
+        if hp is not None:
+            health[uid] = int(hp)
+            changed = True
+        arr = get("arrow_damage") if get("arrow_damage") is not None else get("arrowDamage")
+        if arr is not None:
+            arrow[uid] = int(arr)
+            changed = True
+        blt = get("bolt_damage")
+        if blt is None:
+            blt = get("xbow_damage") if get("xbow_damage") is not None else get("xbowDamage")
+        if blt is not None:
+            bolt[uid] = int(blt)
+            changed = True
+        slg = get("sling_damage")
+        if slg is None:
+            slg = get("stone_damage") if get("stone_damage") is not None else get("stoneDamage")
+        if slg is not None:
+            sling[uid] = int(slg)
+            changed = True
+        rng = get("range") if get("range") is not None else get("nominal_range")
+        if rng is not None and float(rng) > 0:
+            ranges[uid] = float(rng)
+            changed = True
+        bm = get("base_melee")
+        if bm is None:
+            bm = get("melee_damage") if get("melee_damage") is not None else get("baseMeleeDamage")
+        if bm is not None:
+            melee_max[uid] = max(melee_max.get(uid, 0.0), float(bm))
+            changed = True
+    return changed
+
+
+def _build_rules_snapshot(rules) -> CombatSnapshot:
+    if _is_vanilla_rules(rules):
+        return _VANILLA_SNAPSHOT
+
+    is_frozen = bool(getattr(getattr(rules, "__dataclass_params__", None), "frozen", False))
+    if is_frozen:
+        rid = id(rules)
+        cached = _SNAPSHOT_RULES_CACHE.get(rid)
+        if cached is not None and cached[0]() is rules:
+            return cached[1]
+
+    health = dict(_BASE_HEALTH)
+    arrow = dict(_BASE_ARROW)
+    bolt = dict(_BASE_BOLT)
+    sling = dict(_BASE_SLING)
+    ranges = dict(_BASE_RANGES)
+    melee_max = dict(_BASE_MELEE_MAX)
+
+    changed = False
+    changed |= _overlay_int_map(health, _first_mapping(rules, "unit_health", "unit_hp", "health"))
+    changed |= _overlay_int_map(arrow, _first_mapping(rules, "unit_arrow_damage", "arrow_damage"))
+    changed |= _overlay_int_map(
+        bolt,
+        _first_mapping(rules, "unit_xbow_damage", "unit_bolt_damage", "bolt_damage", "xbow_damage"),
+    )
+    changed |= _overlay_int_map(
+        sling,
+        _first_mapping(
+            rules, "unit_stone_damage", "unit_sling_damage", "sling_damage", "stone_damage"
+        ),
+    )
+    changed |= _overlay_range_map(
+        ranges, _first_mapping(rules, "unit_range", "unit_nominal_range", "ranges")
+    )
+
+    # Melee threat DPS updates from modded 80x80 matrix or base/vs overrides
+    m_matrix = getattr(rules, "unit_melee_matrix", None)
+    if (
+        isinstance(m_matrix, (tuple, list))
+        and len(m_matrix) >= _UNIT_TYPE_DIM
+        and m_matrix != _SCHEMA.VANILLA_MELEE_MATRIX
+    ):
+        def_ids = tuple(k for k in facts.HEALTH if 0 <= k < _UNIT_TYPE_DIM)
+        for att in facts.MELEE:
+            if 0 <= att < len(m_matrix) and m_matrix[att] != _SCHEMA.VANILLA_MELEE_MATRIX[att]:
+                row = m_matrix[att]
+                melee_max[att] = float(max((row[d] for d in def_ids), default=10))
+                changed = True
+    else:
+        bm_map = _first_mapping(rules, "unit_base_melee", "melee_damage")
+        if bm_map:
+            for k, v in bm_map.items():
+                if v is not None:
+                    melee_max[int(k)] = max(melee_max.get(int(k), 0.0), float(v))
+                    changed = True
+        vs_map = _first_mapping(rules, "unit_melee_vs")
+        if vs_map:
+            for k, row in vs_map.items():
+                if isinstance(row, collections.abc.Mapping) and row:
+                    hi = max((float(v) for v in row.values() if v is not None), default=0.0)
+                    if hi > melee_max.get(int(k), 0.0):
+                        melee_max[int(k)] = hi
+                        changed = True
+
+    changed |= _extract_duck_units_overrides(rules, health, arrow, bolt, sling, ranges, melee_max)
+
+    snap = (
+        _VANILLA_SNAPSHOT
+        if not changed
+        else CombatSnapshot(
+            unit_health=MappingProxyType(health),
+            arrow_damage=MappingProxyType(arrow),
+            bolt_damage=MappingProxyType(bolt),
+            sling_damage=MappingProxyType(sling),
+            unit_range=MappingProxyType(ranges),
+            threat_dps=_build_threat_dps_map(melee_max),
+        )
+    )
+    if is_frozen:
+        rid = id(rules)
+        try:
+            ref = weakref.ref(rules, lambda _r, _id=rid: _SNAPSHOT_RULES_CACHE.pop(_id, None))
+            _SNAPSHOT_RULES_CACHE[rid] = (ref, snap)
+        except TypeError:
+            pass
+    return snap
+
+
+def resolve_combat_snapshot(
+    *,
+    unit_ranges: Mapping[int, float] | None = None,
+    rules=None,
+    fight: Mapping | None = None,
+) -> CombatSnapshot:
+    """Resolve ONE immutable OpenSHC combat snapshot for `(rules, fight, unit_ranges)`.
+
+    Precedence:
+    - Weapon range: `unit_ranges` > `fight["reach"]` > `rules.unit_range` > Vanilla 1.41.
+    - Exact HP / arrow / bolt / sling tables: explicit modded `rules` exact integers >
+      non-Vanilla `fight` overlays > authoritative OpenSHC Vanilla 1.41 (`VANILLA_COMBAT`).
+    """
+    base = _build_rules_snapshot(rules)
+    has_fight = isinstance(fight, collections.abc.Mapping) and bool(fight)
+    has_ur = bool(unit_ranges)
+    if not has_fight and not has_ur:
+        return base
+
+    rules_is_vanilla = _is_vanilla_rules(rules)
+    health = dict(base.unit_health)
+    arrow = dict(base.arrow_damage)
+    bolt = dict(base.bolt_damage)
+    sling = dict(base.sling_damage)
+    ranges = dict(base.unit_range)
+    melee_changed = False
+    melee_max: dict[int, float] | None = None
+    changed = False
+
+    if has_fight:
+        # 1. Range precedence: fight["reach"] overrides rules.unit_range
+        f_reach = fight.get("reach")
+        if isinstance(f_reach, collections.abc.Mapping):
+            changed |= _overlay_range_map(ranges, f_reach)
+
+        # 2. Health overlay from fight when rules did not already set a modded value
+        f_health = fight.get("health")
+        if isinstance(f_health, collections.abc.Mapping):
+            rules_hp = (
+                {}
+                if rules_is_vanilla
+                else (_first_mapping(rules, "unit_health", "unit_hp", "health") or {})
+            )
+            for k, v in f_health.items():
+                if v is None:
+                    continue
+                try:
+                    ki = int(k)
+                    vi = int(v)
+                except (TypeError, ValueError):
+                    continue
+                if ki in rules_hp and rules_hp[ki] is not None:
+                    continue
+                if vi != _BASE_HEALTH.get(ki) and health.get(ki) != vi:
+                    health[ki] = vi
+                    changed = True
+
+        # 3. Projectile damage overlay from fight["shots"] ONLY where scale diverges from Vanilla
+        #    (prevents float-rounding drift on unmodified Vanilla tables like 0.0187*8000=149.6!)
+        f_shots = fight.get("shots")
+        if isinstance(f_shots, collections.abc.Mapping):
+            rules_arr = (
+                {}
+                if rules_is_vanilla
+                else (_first_mapping(rules, "unit_arrow_damage", "arrow_damage") or {})
+            )
+            rules_blt = (
+                {}
+                if rules_is_vanilla
+                else (
+                    _first_mapping(
+                        rules, "unit_xbow_damage", "unit_bolt_damage", "bolt_damage", "xbow_damage"
+                    )
+                    or {}
+                )
+            )
+            rules_slg = (
+                {}
+                if rules_is_vanilla
+                else (
+                    _first_mapping(
+                        rules,
+                        "unit_stone_damage",
+                        "unit_sling_damage",
+                        "sling_damage",
+                        "stone_damage",
+                    )
+                    or {}
+                )
+            )
+
+            for shooter_id in _ARROW_SHOOTERS:
+                row = f_shots.get(shooter_id)
+                if isinstance(row, collections.abc.Mapping):
+                    van_row = facts.SHOTS.get(shooter_id, {})
+                    for k, scale in row.items():
+                        if scale is None:
+                            continue
+                        try:
+                            ki = int(k)
+                            sf = float(scale)
+                        except (TypeError, ValueError):
+                            continue
+                        if ki in rules_arr and rules_arr[ki] is not None:
+                            continue
+                        van_s = van_row.get(ki)
+                        if van_s is not None and abs(sf - float(van_s)) <= 1e-6:
+                            continue
+                        vi = max(0, round(sf * _VANILLA_ARROW_BASELINE))
+                        if arrow.get(ki) != vi:
+                            arrow[ki] = vi
+                            changed = True
+                    break
+
+            xbow_row = f_shots.get(facts.CROSSBOWMAN)
+            if isinstance(xbow_row, collections.abc.Mapping):
+                van_row = facts.SHOTS.get(facts.CROSSBOWMAN, {})
+                for k, scale in xbow_row.items():
+                    if scale is None:
+                        continue
+                    try:
+                        ki = int(k)
+                        sf = float(scale)
+                    except (TypeError, ValueError):
+                        continue
+                    if ki in rules_blt and rules_blt[ki] is not None:
+                        continue
+                    van_s = van_row.get(ki)
+                    if van_s is not None and abs(sf - float(van_s)) <= 1e-6:
+                        continue
+                    vi = max(0, round(sf * _VANILLA_BOLT_BASELINE))
+                    if bolt.get(ki) != vi:
+                        bolt[ki] = vi
+                        changed = True
+
+            sling_row = f_shots.get(facts.SLINGER)
+            if isinstance(sling_row, collections.abc.Mapping):
+                van_row = facts.SHOTS.get(facts.SLINGER, {})
+                for k, scale in sling_row.items():
+                    if scale is None:
+                        continue
+                    try:
+                        ki = int(k)
+                        sf = float(scale)
+                    except (TypeError, ValueError):
+                        continue
+                    if ki in rules_slg and rules_slg[ki] is not None:
+                        continue
+                    van_s = van_row.get(ki)
+                    if van_s is not None and abs(sf - float(van_s)) <= 1e-6:
+                        continue
+                    vi = max(0, round(sf * _VANILLA_STONE_BASELINE))
+                    if sling.get(ki) != vi:
+                        sling[ki] = vi
+                        changed = True
+
+        # 4. Melee overrides from fight when rules is Vanilla
+        f_melee = fight.get("melee")
+        if rules_is_vanilla and isinstance(f_melee, collections.abc.Mapping):
+            for k, row in f_melee.items():
+                if not isinstance(row, collections.abc.Mapping) or not row:
+                    continue
+                try:
+                    ki = int(k)
+                    hi = float(max(row.values()))
+                except (TypeError, ValueError):
+                    continue
+                if hi != _BASE_MELEE_MAX.get(ki):
+                    if melee_max is None:
+                        melee_max = dict(_BASE_MELEE_MAX)
+                    melee_max[ki] = hi
+                    melee_changed = True
+                    changed = True
+
+    if has_ur:
+        changed |= _overlay_range_map(ranges, unit_ranges)
+
+    if not changed:
+        return base
+
+    return CombatSnapshot(
+        unit_health=MappingProxyType(health),
+        arrow_damage=MappingProxyType(arrow),
+        bolt_damage=MappingProxyType(bolt),
+        sling_damage=MappingProxyType(sling),
+        unit_range=MappingProxyType(ranges),
+        threat_dps=_build_threat_dps_map(melee_max) if melee_changed else base.threat_dps,
+    )
 
 
 def _resolve_unit_ranges(
@@ -94,12 +633,14 @@ def _resolve_unit_ranges(
     """Resolve live weapon range overrides with merged precedence:
     `unit_ranges` > `fight["reach"]` > `rules.unit_range` (preserves siege/ballista ranges)."""
     merged: dict[int, float] = {}
-    sources: list[dict] = []
+    sources: list[Mapping] = []
     if rules is not None:
         r_map = getattr(rules, "unit_range", None) or getattr(rules, "unit_nominal_range", None)
         if r_map:
             sources.append(r_map)
-    if isinstance(fight, dict) and isinstance(fight.get("reach"), dict):
+    if isinstance(fight, collections.abc.Mapping) and isinstance(
+        fight.get("reach"), collections.abc.Mapping
+    ):
         sources.append(fight["reach"])
     if unit_ranges:
         sources.append(unit_ranges)
@@ -119,13 +660,13 @@ def _unit_reach(
     unit_type: int,
     *,
     max_range: float | None = None,
-    resolved_ranges: dict[int, float] | None = None,
+    resolved_ranges: Mapping[int, float] | None = None,
     fallback: float = 12.0,
 ) -> float:
     if max_range is not None:
         return float(max_range)
     if resolved_ranges is not None and unit_type in resolved_ranges:
-        return resolved_ranges[unit_type]
+        return float(resolved_ranges[unit_type])
     if unit_type in facts.RANGE:
         return float(facts.RANGE[unit_type])
     if unit_type in facts.ENGINES:
@@ -133,39 +674,74 @@ def _unit_reach(
     return fallback
 
 
-def _unit_threat_dps(unit_type: int) -> float:
-    """Estimate combat danger rate of an enemy unit type from OpenSHC tables."""
-    melee_row = facts.MELEE.get(unit_type, {})
-    melee_dps = max(melee_row.values(), default=10.0) if melee_row else 10.0
-    if unit_type in facts.RANGE:
-        ranged_factor = 1.6 if unit_type in (facts.CROSSBOWMAN, facts.FIRE_THROWER) else 1.25
-        base = max(float(melee_dps), 55.0 * ranged_factor)
-    elif unit_type in facts.ENGINES:
-        base = 120.0
-    else:
-        base = float(melee_dps)
-    return base * HIGH_PRIORITY_THREATS.get(unit_type, 1.0)
+def _unit_threat_dps(unit_type: int, snapshot: CombatSnapshot | None = None) -> float:
+    """Estimate combat danger rate of an enemy unit type from active OpenSHC tables."""
+    snap = _VANILLA_SNAPSHOT if snapshot is None else snapshot
+    cached = snap.threat_dps.get(unit_type)
+    if cached is not None:
+        return cached
+    return _compute_threat_dps(unit_type, 10.0)
 
 
-def _shot_damage_estimate(shooter_type: int, target_type: int) -> float:
-    """Estimate single-shot damage from `shooter_type` onto `target_type`."""
+def _shot_damage_int(shooter_type: int, target_type: int, snap: CombatSnapshot) -> int:
+    """Exact OpenSHC single-shot damage (`processEntityDamageToUnit.cpp:235-317`)."""
     if shooter_type == facts.BALLISTA:
-        return float(facts.BALLISTA_DAMAGE.get(target_type, facts.BALLISTA_DEFAULT_DAMAGE))
+        return int(facts.BALLISTA_DAMAGE.get(target_type, facts.BALLISTA_DEFAULT_DAMAGE))
     if shooter_type == facts.FIRE_BALLISTA:
-        return float(
-            (facts.BALLISTA_DAMAGE.get(target_type, facts.BALLISTA_DEFAULT_DAMAGE) * 2) // 3
-        )
-    base_arrow = float(facts.ARROW.get(target_type, 1500))
-    if shooter_type == facts.CROSSBOWMAN:
-        # Crossbow bolts pierce heavy armor dramatically better than arrows
-        return max(base_arrow * 1.5, 4000.0 if target_type != facts.LORD else 250.0)
+        return int((facts.BALLISTA_DAMAGE.get(target_type, facts.BALLISTA_DEFAULT_DAMAGE) * 2) // 3)
+    if shooter_type in (facts.CATAPULT, facts.TREBUCHET):
+        return 50 if target_type == facts.LORD else 30000
+    if shooter_type == facts.MANGONEL:
+        return int(_MANGONEL_DAMAGE.get(target_type, _MANGONEL_DEFAULT_DAMAGE))
     if shooter_type == facts.FIRE_THROWER:
-        return 6000.0
-    return max(50.0, base_arrow)
+        return 6000
+
+    # Non-siege projectiles (`processEntityDamageToUnit.cpp:235-252`):
+    # ET_ARROW_AND_DEFAULT -> ARROW_DAMAGE, ET_SLINGER -> STONE_DAMAGE, else -> BOLT_DAMAGE
+    if shooter_type == facts.CROSSBOWMAN:
+        raw = snap.bolt_damage.get(target_type)
+        if raw is None:
+            raw = snap.arrow_damage.get(target_type, 1500)
+    elif shooter_type == facts.SLINGER:
+        raw = snap.sling_damage.get(target_type)
+        if raw is None:
+            raw = snap.arrow_damage.get(target_type, 500)
+    else:
+        raw = snap.arrow_damage.get(target_type, 1500)
+
+    dmg = int(raw)
+    if target_type in _SIEGE_UNIT_TYPES:
+        dmg //= 2
+    return max(1, dmg)
+
+
+def shot_damage(
+    shooter_type: int,
+    target_type: int,
+    *,
+    rules=None,
+    fight: Mapping | None = None,
+    snapshot: CombatSnapshot | None = None,
+) -> float:
+    """Single-shot damage from `shooter_type` onto `target_type` under active OpenSHC tables."""
+    snap = snapshot if snapshot is not None else resolve_combat_snapshot(rules=rules, fight=fight)
+    return float(_shot_damage_int(int(shooter_type), int(target_type), snap))
+
+
+def _shot_damage_estimate(
+    shooter_type: int,
+    target_type: int,
+    *,
+    rules=None,
+    fight: Mapping | None = None,
+    snapshot: CombatSnapshot | None = None,
+) -> float:
+    """Backward-compatible wrapper around `shot_damage` using active OpenSHC tables."""
+    return shot_damage(shooter_type, target_type, rules=rules, fight=fight, snapshot=snapshot)
 
 
 # ---------------------------------------------------------------------------
-# 1. Focus-Fire Target Selection & Overkill-Aware Assignment
+# 1. Focus-Fire Target Selection & O(N) Spatial-Grid Overkill-Aware Assignment
 # ---------------------------------------------------------------------------
 
 
@@ -192,34 +768,48 @@ def score_focus_fire_target(
     unit_ranges: dict[int, float] | None = None,
     rules=None,
     fight: dict | None = None,
+    snapshot: CombatSnapshot | None = None,
 ) -> FocusTarget | None:
     """Score a single enemy target for focus-fire (finish wounded + eliminate high-DPS threats)."""
-    resolved = _resolve_unit_ranges(unit_ranges, rules=rules, fight=fight)
-    reach = _unit_reach(shooter_type, max_range=max_range, resolved_ranges=resolved)
-    pos = (int(enemy["x"]), int(enemy["y"]))
-    d = _dist(shooter_tile, pos)
+    snap = (
+        snapshot
+        if snapshot is not None
+        else resolve_combat_snapshot(unit_ranges=unit_ranges, rules=rules, fight=fight)
+    )
+    reach = _unit_reach(shooter_type, max_range=max_range, resolved_ranges=snap.unit_range)
+    ex = int(enemy["x"])
+    ey = int(enemy["y"])
+    dx = shooter_tile[0] - ex
+    dy = shooter_tile[1] - ey
+    d = math.sqrt(dx * dx + dy * dy)
     if d > reach:
         return None
     utype = int(enemy["type"])
-    max_hp = int(enemy.get("max_hp", facts.HEALTH.get(utype, 10000)))
+    max_hp = int(enemy.get("max_hp", snap.unit_health.get(utype, 10000)))
     hp = int(enemy.get("hp", max_hp))
     if hp <= 0:
         return None
 
-    shot_dmg = _shot_damage_estimate(shooter_type, utype)
-    shots = max(1, math.ceil(hp / max(1.0, shot_dmg)))
-    dps = _unit_threat_dps(utype)
+    dmg_i = _shot_damage_int(int(shooter_type), utype, snap)
+    shots = (hp + dmg_i - 1) // dmg_i
+    dps = _unit_threat_dps(utype, snap)
 
     # Strong finish-wounded bonus: removing an almost-dead enemy eliminates 100% of its DPS!
     hp_ratio = min(1.0, hp / max(1, max_hp))
     wound_mult = 1.0 + 2.5 * (1.0 - hp_ratio)
-    proximity_mult = 1.0 + (20.0 / max(4.0, d))
-    keep_mult = 1.0 if own_keep is None else (1.0 + 25.0 / max(5.0, _dist(pos, own_keep)))
+    proximity_mult = 1.0 + (20.0 / (d if d > 4.0 else 4.0))
+    if own_keep is None:
+        keep_mult = 1.0
+    else:
+        kdx = ex - own_keep[0]
+        kdy = ey - own_keep[1]
+        kd = math.sqrt(kdx * kdx + kdy * kdy)
+        keep_mult = 1.0 + (25.0 / (kd if kd > 5.0 else 5.0))
 
     # Vulnerable enemy lord bonus if already below 50% HP
     lord_bonus = 2.0 if (utype == facts.LORD and hp_ratio <= 0.5) else 1.0
 
-    score = (dps * wound_mult * proximity_mult * keep_mult * lord_bonus) / float(shots)
+    score = (((dps * wound_mult) * proximity_mult) * (keep_mult * lord_bonus)) / float(shots)
     return FocusTarget(
         unit_id=int(enemy["nr"]),
         unit_type=utype,
@@ -241,28 +831,46 @@ def select_focus_fire_target(
     unit_ranges: dict[int, float] | None = None,
     rules=None,
     fight: dict | None = None,
+    snapshot: CombatSnapshot | None = None,
 ) -> FocusTarget | None:
-    """Select the single best focus-fire target for a unit."""
-    resolved = _resolve_unit_ranges(unit_ranges, rules=rules, fight=fight)
-    scored = [
-        item
-        for enemy in enemies
-        if (
-            item := score_focus_fire_target(
-                shooter_tile,
-                shooter_type,
-                enemy,
-                own_keep,
-                max_range,
-                unit_ranges=resolved,
-            )
-        )
-        is not None
-    ]
-    if not scored:
+    """Select the single best focus-fire target via O(N) linear argmax (no full sort)."""
+    if not enemies:
         return None
-    scored.sort(key=lambda item: (-item.score, item.remaining_hp, item.distance, item.unit_id))
-    return scored[0]
+    snap = (
+        snapshot
+        if snapshot is not None
+        else resolve_combat_snapshot(unit_ranges=unit_ranges, rules=rules, fight=fight)
+    )
+    best: FocusTarget | None = None
+    for enemy in enemies:
+        item = score_focus_fire_target(
+            shooter_tile,
+            shooter_type,
+            enemy,
+            own_keep,
+            max_range,
+            snapshot=snap,
+        )
+        if item is None:
+            continue
+        if best is None or (
+            item.score > best.score
+            or (
+                item.score == best.score
+                and (
+                    item.remaining_hp < best.remaining_hp
+                    or (
+                        item.remaining_hp == best.remaining_hp
+                        and (
+                            item.distance < best.distance
+                            or (item.distance == best.distance and item.unit_id < best.unit_id)
+                        )
+                    )
+                )
+            )
+        ):
+            best = item
+    return best
 
 
 def assign_focus_fire(
@@ -274,68 +882,476 @@ def assign_focus_fire(
     unit_ranges: dict[int, float] | None = None,
     rules=None,
     fight: dict | None = None,
+    protected_shooters: Collection[int] | None = None,
 ) -> dict[int, int]:
-    """Assign each shooter to an enemy target with strict overkill prevention.
+    """Assign each shooter to an enemy target with O(N) spatial grid & strict overkill prevention.
 
-    Allocates shooters to the highest-priority target until its remaining HP is covered by
-    one lethal volley, then spills excess shooters onto the next-highest uncovered target in range.
-    When `allow_overkill=False` (default), excess shooters are NOT reallocated onto targets that
-    are already lethally covered (preventing wasted volleys onto dead targets). When
-    `allow_overkill=True`, excess shooters spill onto the least-overkilled in-range threat.
+    Allocates shooters (ascending `nr`) to the highest-priority in-range target until its
+    remaining HP is covered by one lethal volley, then spills excess shooters onto the
+    next-highest uncovered target in range.
+    - Resolves one immutable OpenSHC `CombatSnapshot` ONCE per call (live `unit_health`,
+      `arrow_damage`, `bolt_damage`, `sling_damage`, `unit_range`).
+    - Builds a spatial cell grid (`cell = max(1, ceil(max_reach))`) over enemy candidates
+      and inspects only cells within Chebyshev reach of each shooter.
+    - Tracks remaining enemy HP in place (zero per-shooter full-dict copying) and selects
+      targets via a single linear argmax pass (no `sorted()` over enemies).
+    - Skips any shooter whose `nr` is in `protected_shooters` (when provided).
+    - When `allow_overkill=False` (default), excess shooters are NOT reallocated onto targets
+      already lethally covered. When `allow_overkill=True`, excess shooters spill onto the
+      least-overkilled in-range threat.
     """
     if not shooters or not enemies:
         return {}
-    resolved = _resolve_unit_ranges(unit_ranges, rules=rules, fight=fight)
-    initial_hp = {
-        int(e["nr"]): int(e.get("hp", facts.HEALTH.get(int(e["type"]), 10000)))
-        for e in enemies
-        if int(e.get("hp", facts.HEALTH.get(int(e["type"]), 10000))) > 0
-    }
-    remaining_hp = dict(initial_hp)
-    assigned_dmg = dict.fromkeys(initial_hp, 0)
-    by_id = {int(e["nr"]): e for e in enemies if int(e["nr"]) in remaining_hp}
-    assignments: dict[int, int] = {}
 
-    for shooter in sorted(shooters, key=lambda s: int(s["nr"])):
-        sid = int(shooter["nr"])
-        stype = int(shooter["type"])
-        spos = (int(shooter["x"]), int(shooter["y"]))
-        live_candidates = [dict(by_id[eid], hp=hp) for eid, hp in remaining_hp.items() if hp > 0]
-        best = select_focus_fire_target(
-            spos, stype, live_candidates, own_keep=own_keep, unit_ranges=resolved
-        )
-        if best is None and allow_overkill:
-            # Spread backup shots onto the least-overkilled valid in-range threat rather than
-            # piling onto a low-HP target that already received lethal damage.
-            in_range = [
-                item
-                for enemy in by_id.values()
-                if (
-                    item := score_focus_fire_target(
-                        spos, stype, enemy, own_keep=own_keep, unit_ranges=resolved
-                    )
-                )
-                is not None
-            ]
-            if in_range:
-                in_range.sort(
-                    key=lambda item: (
-                        assigned_dmg[item.unit_id] / max(1, initial_hp[item.unit_id]),
-                        -item.score,
-                        item.distance,
-                        item.unit_id,
-                    )
-                )
-                best = in_range[0]
-        if best is None:
+    protected = (
+        frozenset(int(uid) for uid in protected_shooters)
+        if protected_shooters is not None
+        else None
+    )
+
+    # Resolve combat tables ONCE per call.
+    snap = resolve_combat_snapshot(unit_ranges=unit_ranges, rules=rules, fight=fight)
+    snap_ranges = snap.unit_range
+    snap_health = snap.unit_health
+    snap_dps = snap.threat_dps
+
+    # Filter, sort, and resolve shooter metadata once.
+    active_shooters: list[tuple[int, int, int, int, float]] = []
+    max_reach = 0.0
+    shooter_type_order: list[int] = []
+    stype_to_idx: dict[int, int] = {}
+    for s in shooters:
+        sid = int(s["nr"])
+        if protected is not None and sid in protected:
             continue
-        assignments[sid] = best.unit_id
-        if best.unit_id in remaining_hp:
-            dmg = int(_shot_damage_estimate(stype, best.unit_type))
-            assigned_dmg[best.unit_id] += dmg
-            remaining_hp[best.unit_id] = max(0, remaining_hp[best.unit_id] - dmg)
+        stype = int(s["type"])
+        reach = snap_ranges.get(stype)
+        if reach is None:
+            if stype in facts.RANGE:
+                reach = float(facts.RANGE[stype])
+            elif stype in facts.ENGINES:
+                reach = float(facts.ENGINES[stype]["reach"])
+            else:
+                reach = 12.0
+        if reach > max_reach:
+            max_reach = reach
+        if stype not in stype_to_idx:
+            stype_to_idx[stype] = len(shooter_type_order)
+            shooter_type_order.append(stype)
+        active_shooters.append((sid, stype, int(s["x"]), int(s["y"]), reach))
+
+    if not active_shooters:
+        return {}
+    active_shooters.sort(key=lambda item: item[0])
+
+    n_stypes = len(shooter_type_order)
+    # Precompute dense 0..79 integer shot-damage LUT per distinct shooter type present.
+    dmg_luts: list[list[int]] = [
+        [_shot_damage_int(stype, ut, snap) for ut in range(_UNIT_TYPE_DIM)]
+        for stype in shooter_type_order
+    ]
+
+    # Deduplicate enemies by `nr` (preserving last entry to match dict comprehension parity)
+    # and build a 2-level spatial cell grid:
+    # - Coarse grid (`cell = max(1, ceil(max_reach))`): at most 3x3 cells per shooter on sparse maps.
+    # - Fine sub-cells (`fine_cell = 8`) inside each coarse cell with exact tight AABB & per-shooter-type
+    #   maximum base score `(dps_wound * keep_lord) / shots`, enabling exact branch-and-bound cell pruning
+    #   on dense clusters with zero loss of parity!
+    dedup: dict[int, dict] = {}
+    for e in enemies:
+        dedup[int(e["nr"])] = e
+
+    cell = max(1, math.ceil(max_reach))
+    fine_cell = 8
+    sqrt = math.sqrt
+    lord_type = facts.LORD
+    has_keep = own_keep is not None
+    kx = own_keep[0] if has_keep else 0
+    ky = own_keep[1] if has_keep else 0
+
+    # Hot mutable enemy record layout:
+    # [0] eid, [1] ex, [2] ey, [3] utype, [4] hp, [5] dps_wound, [6] keep_lord, [7] eidx
+    # Fine sub-cell record layout:
+    # [0] min_x, [1] min_y, [2] max_x, [3] max_y, [4] max_base_by_si (list[float]), [5] bucket, [6] ckey, [7] fkey
+    coarse_grid: dict[tuple[int, int], list[list]] = {}
+    fine_grid: dict[tuple[int, int], list] = {}
+    all_grid: dict[tuple[int, int], list[tuple]] | None = {} if allow_overkill else None
+
+    # Compact per-enemy static metadata arrays (only touched when an enemy actually takes damage).
+    meta_max_hp: list[int] = []
+    meta_dps: list[float] = []
+    meta_keep_mult: list[float] = []
+    meta_is_lord: list[bool] = []
+    meta_init_hp: list[int] = []
+    assigned_dmg: list[int] = []
+
+    eidx = 0
+    for eid, e in dedup.items():
+        utype = int(e["type"])
+        max_hp = int(e.get("max_hp", snap_health.get(utype, 10000)))
+        hp = int(e.get("hp", max_hp))
+        if hp <= 0:
+            continue
+        ex = int(e["x"])
+        ey = int(e["y"])
+        max_hp_denom = max_hp if max_hp > 1 else 1
+        hp_ratio = hp / max_hp_denom
+        if hp_ratio > 1.0:
+            hp_ratio = 1.0
+        dps = snap_dps.get(utype)
+        if dps is None:
+            dps = _compute_threat_dps(utype, 10.0)
+        dps_wound = dps * (1.0 + 2.5 * (1.0 - hp_ratio))
+        if has_keep:
+            kdx = ex - kx
+            kdy = ey - ky
+            kd = sqrt(kdx * kdx + kdy * kdy)
+            keep_mult = 1.0 + 25.0 / (kd if kd > 5.0 else 5.0)
+        else:
+            keep_mult = 1.0
+        is_lord = utype == lord_type
+        keep_lord = keep_mult * 2.0 if (is_lord and hp_ratio <= 0.5) else keep_mult
+
+        ckey = (ex // cell, ey // cell)
+        fkey = (ex // fine_cell, ey // fine_cell)
+        rec = [eid, ex, ey, utype, hp, dps_wound, keep_lord, eidx]
+        base_num = dps_wound * keep_lord
+
+        fc = fine_grid.get(fkey)
+        if fc is None:
+            max_bases = [0.0] * n_stypes
+            for si in range(n_stypes):
+                lut = dmg_luts[si]
+                dmg = (
+                    lut[utype]
+                    if 0 <= utype < _UNIT_TYPE_DIM
+                    else _shot_damage_int(shooter_type_order[si], utype, snap)
+                )
+                max_bases[si] = base_num / ((hp + dmg - 1) // dmg)
+            fc = [ex, ey, ex, ey, max_bases, [rec], ckey, fkey]
+            fine_grid[fkey] = fc
+            cbucket = coarse_grid.get(ckey)
+            if cbucket is None:
+                coarse_grid[ckey] = [fc]
+            else:
+                cbucket.append(fc)
+        else:
+            if ex < fc[0]:
+                fc[0] = ex
+            elif ex > fc[2]:
+                fc[2] = ex
+            if ey < fc[1]:
+                fc[1] = ey
+            elif ey > fc[3]:
+                fc[3] = ey
+            max_bases = fc[4]
+            for si in range(n_stypes):
+                lut = dmg_luts[si]
+                dmg = (
+                    lut[utype]
+                    if 0 <= utype < _UNIT_TYPE_DIM
+                    else _shot_damage_int(shooter_type_order[si], utype, snap)
+                )
+                bval = base_num / ((hp + dmg - 1) // dmg)
+                if bval > max_bases[si]:
+                    max_bases[si] = bval
+            fc[5].append(rec)
+
+        if all_grid is not None:
+            all_rec = (eid, ex, ey, utype, hp, dps_wound, keep_lord, eidx)
+            abucket = all_grid.get(ckey)
+            if abucket is None:
+                all_grid[ckey] = [all_rec]
+            else:
+                abucket.append(all_rec)
+            meta_init_hp.append(hp if hp > 1 else 1)
+            assigned_dmg.append(0)
+
+        meta_max_hp.append(max_hp_denom)
+        meta_dps.append(dps)
+        meta_keep_mult.append(keep_mult)
+        meta_is_lord.append(is_lord)
+        eidx += 1
+
+    if eidx == 0:
+        return {}
+
+    assignments: dict[int, int] = {}
+    coarse_get = coarse_grid.get
+    fine_get = fine_grid.get
+    all_get = all_grid.get if all_grid is not None else None
+    cell_range = range
+    last_hit_fc: list | None = None
+
+    for sid, stype, sx, sy, reach in active_shooters:
+        if not coarse_grid and not allow_overkill:
+            break
+        si = stype_to_idx[stype]
+        dmg_lut = dmg_luts[si]
+        reach_int = math.ceil(reach)
+        reach_sq_pad = (reach + 1e-9) ** 2
+        cx_min = (sx - reach_int) // cell
+        cx_max = (sx + reach_int) // cell
+        cy_min = (sy - reach_int) // cell
+        cy_max = (sy + reach_int) // cell
+
+        best_score = -1.0
+        best_thresh = -1.0
+        best_hp = 0
+        best_dist = 0.0
+        best_eid = 0
+        best_rec = None
+        best_fc = None
+
+        # Seed `best_score` immediately from the previous damaged target's fine cell and the
+        # shooter's own fine cell so almost all lower-scoring fine sub-cells prune in O(1)!
+        seed1 = last_hit_fc
+        seed2 = fine_get((sx // fine_cell, sy // fine_cell))
+        if seed2 is seed1:
+            seed2 = None
+        for seed_fc in (seed1, seed2):
+            if seed_fc is None:
+                continue
+            dx_m = (
+                seed_fc[0] - sx if sx < seed_fc[0] else (sx - seed_fc[2] if sx > seed_fc[2] else 0)
+            )
+            dy_m = (
+                seed_fc[1] - sy if sy < seed_fc[1] else (sy - seed_fc[3] if sy > seed_fc[3] else 0)
+            )
+            d_min_sq = dx_m * dx_m + dy_m * dy_m
+            if d_min_sq > reach_sq_pad:
+                continue
+            prox_max = 6.0 if d_min_sq <= 16 else (1.0 + 20.0 / sqrt(d_min_sq))
+            if seed_fc[4][si] * prox_max < best_thresh:
+                continue
+            for rec in seed_fc[5]:
+                dx = sx - rec[1]
+                dy = sy - rec[2]
+                d2 = dx * dx + dy * dy
+                if d2 > reach_sq_pad:
+                    continue
+                d = sqrt(d2)
+                if d > reach:
+                    continue
+                hp = rec[4]
+                utype = rec[3]
+                dmg = (
+                    dmg_lut[utype]
+                    if 0 <= utype < _UNIT_TYPE_DIM
+                    else _shot_damage_int(stype, utype, snap)
+                )
+                shots = (hp + dmg - 1) // dmg
+                prox = 1.0 + 20.0 / (d if d > 4.0 else 4.0)
+                score = (rec[5] * prox * rec[6]) / shots
+                if score > best_score or (
+                    score == best_score
+                    and (
+                        hp < best_hp
+                        or (
+                            hp == best_hp
+                            and (d < best_dist or (d == best_dist and rec[0] < best_eid))
+                        )
+                    )
+                ):
+                    best_score = score
+                    best_thresh = score * 0.999999999999
+                    best_hp = hp
+                    best_dist = d
+                    best_eid = rec[0]
+                    best_rec = rec
+                    best_fc = seed_fc
+
+        for cx in cell_range(cx_min, cx_max + 1):
+            for cy in cell_range(cy_min, cy_max + 1):
+                cbucket = coarse_get((cx, cy))
+                if cbucket is None:
+                    continue
+                for fc in cbucket:
+                    if fc is seed1 or fc is seed2:
+                        continue
+                    dx_m = fc[0] - sx if sx < fc[0] else (sx - fc[2] if sx > fc[2] else 0)
+                    dy_m = fc[1] - sy if sy < fc[1] else (sy - fc[3] if sy > fc[3] else 0)
+                    d_min_sq = dx_m * dx_m + dy_m * dy_m
+                    if d_min_sq > reach_sq_pad:
+                        continue
+                    prox_max = 6.0 if d_min_sq <= 16 else (1.0 + 20.0 / sqrt(d_min_sq))
+                    if fc[4][si] * prox_max < best_thresh:
+                        continue
+                    for rec in fc[5]:
+                        dx = sx - rec[1]
+                        dy = sy - rec[2]
+                        d2 = dx * dx + dy * dy
+                        if d2 > reach_sq_pad:
+                            continue
+                        d = sqrt(d2)
+                        if d > reach:
+                            continue
+                        hp = rec[4]
+                        utype = rec[3]
+                        dmg = (
+                            dmg_lut[utype]
+                            if 0 <= utype < _UNIT_TYPE_DIM
+                            else _shot_damage_int(stype, utype, snap)
+                        )
+                        shots = (hp + dmg - 1) // dmg
+                        prox = 1.0 + 20.0 / (d if d > 4.0 else 4.0)
+                        score = (rec[5] * prox * rec[6]) / shots
+                        if score > best_score or (
+                            score == best_score
+                            and (
+                                hp < best_hp
+                                or (
+                                    hp == best_hp
+                                    and (d < best_dist or (d == best_dist and rec[0] < best_eid))
+                                )
+                            )
+                        ):
+                            best_score = score
+                            best_thresh = score * 0.999999999999
+                            best_hp = hp
+                            best_dist = d
+                            best_eid = rec[0]
+                            best_rec = rec
+                            best_fc = fc
+
+        if best_rec is not None:
+            assignments[sid] = best_eid
+            utype = best_rec[3]
+            dmg = (
+                dmg_lut[utype]
+                if 0 <= utype < _UNIT_TYPE_DIM
+                else _shot_damage_int(stype, utype, snap)
+            )
+            idx = best_rec[7]
+            if allow_overkill:
+                assigned_dmg[idx] += dmg
+            new_hp = best_rec[4] - dmg
+            fc_bucket = best_fc[5]
+            if new_hp <= 0:
+                # O(1) swap-pop removal of lethally covered target from fine sub-cell
+                pos = fc_bucket.index(best_rec)
+                last = fc_bucket.pop()
+                if pos < len(fc_bucket):
+                    fc_bucket[pos] = last
+                if not fc_bucket:
+                    del fine_grid[best_fc[7]]
+                    cb = coarse_grid[best_fc[6]]
+                    cpos = cb.index(best_fc)
+                    clast = cb.pop()
+                    if cpos < len(cb):
+                        cb[cpos] = clast
+                    if not cb:
+                        del coarse_grid[best_fc[6]]
+                    if last_hit_fc is best_fc:
+                        last_hit_fc = None
+                else:
+                    # Recompute exact fine-cell max_base per shooter type after removal
+                    new_max = [0.0] * n_stypes
+                    for r in fc_bucket:
+                        r_num = r[5] * r[6]
+                        r_hp = r[4]
+                        r_ut = r[3]
+                        for ksi in range(n_stypes):
+                            klut = dmg_luts[ksi]
+                            kdmg = (
+                                klut[r_ut]
+                                if 0 <= r_ut < _UNIT_TYPE_DIM
+                                else _shot_damage_int(shooter_type_order[ksi], r_ut, snap)
+                            )
+                            bval = r_num / ((r_hp + kdmg - 1) // kdmg)
+                            if bval > new_max[ksi]:
+                                new_max[ksi] = bval
+                    best_fc[4] = new_max
+                    last_hit_fc = best_fc
+            else:
+                best_rec[4] = new_hp
+                hp_ratio = new_hp / meta_max_hp[idx]
+                if hp_ratio > 1.0:
+                    hp_ratio = 1.0
+                new_dps_w = meta_dps[idx] * (1.0 + 2.5 * (1.0 - hp_ratio))
+                best_rec[5] = new_dps_w
+                if meta_is_lord[idx] and hp_ratio <= 0.5:
+                    best_rec[6] = meta_keep_mult[idx] * 2.0
+                r_num = new_dps_w * best_rec[6]
+                max_bases = best_fc[4]
+                for ksi in range(n_stypes):
+                    klut = dmg_luts[ksi]
+                    kdmg = (
+                        klut[utype]
+                        if 0 <= utype < _UNIT_TYPE_DIM
+                        else _shot_damage_int(shooter_type_order[ksi], utype, snap)
+                    )
+                    bval = r_num / ((new_hp + kdmg - 1) // kdmg)
+                    if bval > max_bases[ksi]:
+                        max_bases[ksi] = bval
+                last_hit_fc = best_fc
+            continue
+
+        if allow_overkill and all_get is not None:
+            # Spread backup shots onto the least-overkilled valid in-range threat via linear argmin.
+            best_ok_ratio = math.inf
+            best_ok_score = -1.0
+            best_ok_dist = math.inf
+            best_ok_eid = 0
+            best_ok_idx = -1
+            best_ok_utype = 0
+            for cx in cell_range(cx_min, cx_max + 1):
+                for cy in cell_range(cy_min, cy_max + 1):
+                    abucket = all_get((cx, cy))
+                    if abucket is None:
+                        continue
+                    for arec in abucket:
+                        dx = sx - arec[1]
+                        dy = sy - arec[2]
+                        d2 = dx * dx + dy * dy
+                        if d2 > reach_sq_pad:
+                            continue
+                        d = sqrt(d2)
+                        if d > reach:
+                            continue
+                        a_idx = arec[7]
+                        ratio = assigned_dmg[a_idx] / meta_init_hp[a_idx]
+                        if ratio > best_ok_ratio:
+                            continue
+                        a_utype = arec[3]
+                        dmg = (
+                            dmg_lut[a_utype]
+                            if 0 <= a_utype < _UNIT_TYPE_DIM
+                            else _shot_damage_int(stype, a_utype, snap)
+                        )
+                        shots = (arec[4] + dmg - 1) // dmg
+                        prox = 1.0 + 20.0 / (d if d > 4.0 else 4.0)
+                        score = (arec[5] * prox * arec[6]) / shots
+                        a_eid = arec[0]
+                        if ratio < best_ok_ratio or (
+                            score > best_ok_score
+                            or (
+                                score == best_ok_score
+                                and (
+                                    d < best_ok_dist or (d == best_ok_dist and a_eid < best_ok_eid)
+                                )
+                            )
+                        ):
+                            best_ok_ratio = ratio
+                            best_ok_score = score
+                            best_ok_dist = d
+                            best_ok_eid = a_eid
+                            best_ok_idx = a_idx
+                            best_ok_utype = a_utype
+
+            if best_ok_idx >= 0:
+                assignments[sid] = best_ok_eid
+                dmg = (
+                    dmg_lut[best_ok_utype]
+                    if 0 <= best_ok_utype < _UNIT_TYPE_DIM
+                    else _shot_damage_int(stype, best_ok_utype, snap)
+                )
+                assigned_dmg[best_ok_idx] += dmg
 
     return assignments
+
+
+focus_fire_ranged = assign_focus_fire
 
 
 # ---------------------------------------------------------------------------
@@ -381,6 +1397,7 @@ def horse_archer_kite_step(
     if not enemies:
         return KiteOrder(unit_id, "hold_fire", tuple(unit_pos), None, math.inf)
 
+    snap = resolve_combat_snapshot(unit_ranges=unit_ranges, rules=rules, fight=fight)
     resolved = _resolve_unit_ranges(unit_ranges, rules=rules, fight=fight)
     if max_fire_range is None:
         if resolved is not None and facts.HORSE_ARCHER in resolved:
@@ -394,7 +1411,9 @@ def horse_archer_kite_step(
         eff_optimal = optimal_range
 
     obst = frozenset(blocked)
-    target = select_focus_fire_target(unit_pos, facts.HORSE_ARCHER, enemies, max_range=400.0)
+    target = select_focus_fire_target(
+        unit_pos, facts.HORSE_ARCHER, enemies, max_range=400.0, snapshot=snap
+    )
     target_id = target.unit_id if target is not None else int(enemies[0]["nr"])
 
     # Determine nearest immediate threat (melee / fast close-range killers weigh heavily)
@@ -509,6 +1528,8 @@ def plan_horse_archer_kiting(
                 max_fire_range=max_fire_range,
                 strafe_sign=sign,
                 unit_ranges=resolved,
+                rules=rules,
+                fight=fight,
             )
         )
     return orders
@@ -645,7 +1666,7 @@ def plan_anti_projectile_weave(
     - Detects straight-line segments that enter a firing arc (even when `start` is outside range),
       approaching up to the safe arc boundary before initiating zig-zag weaving.
     - While inside/entering any firing arc, oscillates laterally by `leg_tiles` (default 2) so
-      consecutive headings turn by ~90°, defeating linear lead-prediction.
+      consecutive headings turn by ~90 deg, defeating linear lead-prediction.
     - Accounts for `occupied_rally_slots` (0..10) and initial move slot 0 so total rally count
       never exceeds `MAX_RALLY_POINTS (10)` in `Tribe.hpp:76` (`step = 0..9`).
     """

@@ -206,7 +206,7 @@ ARCHETYPE_PRESETS: Mapping[str, Mapping[str, Any]] = {
         "template": "assassin_raider",
         "fallback": "deny_replacements",
         "default_slot": "caliph",
-        "axis_overrides": {"tempo": 88.0, "commitment": 82.0, "fronts": 85.0},
+        "axis_overrides": {"tempo": 88.0, "investment": 14.0, "commitment": 82.0, "fronts": 85.0},
     },
     "boom": {
         "template": "eco_boomer",
@@ -658,6 +658,8 @@ def detect_dead_knobs(
     pack: AIPackV2,
     *,
     rules: corpus_schema.LiveRuleset | None = None,
+    raw_spec: Mapping[str, Any] | None = None,
+    engine_config: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Inspect a validated `AIPackV2` for dead, shadowed, or contradictory behavioral knobs.
 
@@ -707,11 +709,13 @@ def detect_dead_knobs(
             ),
         )
 
-    # 2. Economy payback_max_months masked by growth_horizon_ticks or below realistic floors
+    # 2. Economy payback_max_months masked by growth_horizon_ticks or below realistic floors.
+    #    Allow <= 0.5m integer-rounding tolerance for continuous author-slider compilation so
+    #    untouched scaffolds pass `--strict` while genuine masking (>= 1m gap) still warns.
     horizon_months = round(pack.economy.growth_horizon_ticks / float(facts.MONTH_TICKS), 2)
     payback_max = int(pack.economy.payback_max_months)
     effective_payback = min(float(payback_max), horizon_months)
-    if horizon_months < float(payback_max):
+    if horizon_months + 0.5 < float(payback_max):
         _add(
             "economy.payback_max_months",
             "payback_masked_by_growth_horizon",
@@ -859,6 +863,35 @@ def detect_dead_knobs(
             0.0,
             "granary_ring_priority=0.0 permanently scores build_granary_ring at 0.0.",
         )
+
+    # 8. Explicitly configured unused/informational runtime knobs (Opus #4/#6)
+    if isinstance(raw_spec, Mapping):
+        overrides_map = raw_spec.get("overrides")
+        if isinstance(overrides_map, Mapping) and "economy.relocate_stockpile" in overrides_map:
+            _add(
+                "economy.relocate_stockpile",
+                "unused_runtime_knob",
+                overrides_map["economy.relocate_stockpile"],
+                (
+                    "overrides['economy.relocate_stockpile'] is currently only evaluated inside "
+                    "offline MindEngine opening gates (tick <= 400) and telemetry; live stockpile "
+                    "relocation in ai/run.py is driven by ground geometry."
+                ),
+            )
+    if isinstance(engine_config, Mapping):
+        raw_ld = engine_config.get("lookahead_depth")
+        if raw_ld is None and isinstance(engine_config.get("difficulty"), Mapping):
+            raw_ld = engine_config["difficulty"].get("lookaheadDepth")
+        if raw_ld is not None:
+            _add(
+                "difficulty.lookahead_depth",
+                "unused_runtime_knob",
+                raw_ld,
+                (
+                    f"lookahead_depth={raw_ld!r} is currently telemetry/metadata-only in MindEngine "
+                    "and does not change runtime tree-search depth."
+                ),
+            )
 
     return findings
 
@@ -1175,6 +1208,7 @@ def simulate_pack_switches(
         "pack_name": pack.name,
         "balance": bal,
         "ruleset_name": rules.name,
+        "balance_fingerprint": corpus.balance_fingerprint(rules),
         "unit_gold_costs": dict(sorted(eff_costs.items())),
         "primary_strategy": pack.portfolio.primary_strategy,
         "defined_aces": [a.id for a in pack.portfolio.aces],
@@ -1672,7 +1706,14 @@ def _cmd_validate(args: argparse.Namespace) -> int:
         if not as_json:
             print(f"WARNING: {slot_warn}", file=sys.stderr)
 
-    dead_knobs = detect_dead_knobs(pack)
+    engine_cfg_data: Mapping[str, Any] | None = None
+    engine_cfg_path = getattr(args, "engine_config", None)
+    if engine_cfg_path:
+        loaded_ec = _load_json_file(Path(engine_cfg_path))
+        if isinstance(loaded_ec, Mapping):
+            engine_cfg_data = loaded_ec
+
+    dead_knobs = detect_dead_knobs(pack, raw_spec=raw, engine_config=engine_cfg_data)
     for dk in dead_knobs:
         warnings.append(f"dead-knob [{dk['knob']}]: {dk['reason']}")
 
@@ -1887,6 +1928,74 @@ def _cmd_simulate_switches(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_package(args: argparse.Namespace) -> int:
+    from tools.ucp_series.build_series import (
+        AUTHOR,
+        DEFAULT_CUSTOM_OUTPUT_DIR,
+        SERIES_VERSION,
+        build_custom_personality_plugin,
+        validate_single_plugin,
+    )
+
+    as_json = bool(getattr(args, "json", False))
+    out_root = (
+        Path(args.output_dir)
+        if getattr(args, "output_dir", None)
+        else (REPO_ROOT / DEFAULT_CUSTOM_OUTPUT_DIR)
+    )
+    if args.slot is not None:
+        _, warn = validate_custom_lobby_slot(args.slot, allow_collision=args.allow_slot_collision)
+        if warn and not as_json:
+            print(f"WARNING: {warn}", file=sys.stderr)
+    try:
+        plug_dir, pack = build_custom_personality_plugin(
+            out_root / "plugins",
+            Path(args.pack_json),
+            plugin_name=args.plugin_name,
+            display_name=args.display_name,
+            lobby_slot=args.slot,
+            author=args.author or AUTHOR,
+            version=args.version or SERIES_VERSION,
+            competitive_equal_troops=bool(args.competitive),
+            description=args.description,
+            titles=args.titles,
+            taunts=args.taunts,
+            portrait_path=args.portrait,
+        )
+        report = validate_single_plugin(plug_dir)
+    except (ValueError, FileNotFoundError, AuthorValidationError, PackValidationError) as exc:
+        if as_json:
+            print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
+        else:
+            print(f"FAIL package: {exc}", file=sys.stderr)
+        return 1
+
+    payload = {
+        "ok": report.ok,
+        "plugin_dir": str(plug_dir),
+        "plugin_name": plug_dir.name,
+        "pack_id": pack.id,
+        "pack_name": pack.name,
+        "lobby_slot": pack.lobby_slot,
+        "author": args.author or AUTHOR,
+        "version": args.version or SERIES_VERSION,
+        "errors": list(report.errors),
+    }
+    if as_json:
+        print(json.dumps(payload, indent=2))
+        return 0 if report.ok else 1
+    if not report.ok:
+        print(f"FAIL package ({plug_dir}):", file=sys.stderr)
+        for err in report.errors:
+            print(f"  - {err}", file=sys.stderr)
+        return 1
+    print(
+        f"PASS package: {plug_dir.name} (id={pack.id}, slot={pack.lobby_slot}, "
+        f"author={payload['author']}, version={payload['version']}) -> {plug_dir}"
+    )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="creator",
@@ -1954,7 +2063,60 @@ def build_parser() -> argparse.ArgumentParser:
         default=False,
         help="Exit non-zero if any dead-knob or slot-collision warnings are detected.",
     )
+    p_val.add_argument(
+        "--engine-config",
+        default=None,
+        help="Optional selfaware_engine_config.json path to audit unused runtime knobs (e.g. lookahead_depth).",
+    )
     p_val.set_defaults(func=_cmd_validate)
+
+    p_pkg = sub.add_parser(
+        "package",
+        help="Package a custom strategy-author.v1 or ai-pack.v2 pack as a standalone UCP 3.0.8 plugin.",
+    )
+    p_pkg.add_argument("pack_json", help="Input strategy-author.v1 or ai-pack.v2 JSON path.")
+    p_pkg.add_argument("--author", default="CustomAuthor", help="Author name for plugin metadata.")
+    p_pkg.add_argument(
+        "--version", default="1.0.0", help="Semantic version X.Y.Z (default: 1.0.0)."
+    )
+    p_pkg.add_argument(
+        "--output-dir",
+        default=None,
+        help="Safe output root directory (default: dist/custom-plugins, never overwrites plugin/ucp-series).",
+    )
+    p_pkg.add_argument("--plugin-name", default=None, help="Optional explicit UCP3 plugin name.")
+    p_pkg.add_argument("--display-name", default=None, help="Optional plugin display name.")
+    p_pkg.add_argument("--slot", default=None, help="Optional SHC lobby slot override.")
+    p_pkg.add_argument(
+        "--allow-slot-collision",
+        action="store_true",
+        default=False,
+        help="Warn instead of failing if --slot collides with a built-in personality slot.",
+    )
+    p_pkg.add_argument("--description", default=None, help="Optional custom character description.")
+    p_pkg.add_argument(
+        "--title",
+        dest="titles",
+        action="append",
+        default=None,
+        help="Custom character title (repeatable).",
+    )
+    p_pkg.add_argument(
+        "--taunt",
+        dest="taunts",
+        action="append",
+        default=None,
+        help="Custom taunt line (repeatable).",
+    )
+    p_pkg.add_argument("--portrait", default=None, help="Optional custom portrait image file path.")
+    p_pkg.add_argument(
+        "--competitive",
+        action="store_true",
+        default=False,
+        help="Use identical competitive startTroops.",
+    )
+    p_pkg.add_argument("--json", action="store_true", default=False, help="Emit JSON output.")
+    p_pkg.set_defaults(func=_cmd_package)
 
     p_sim = sub.add_parser(
         "simulate-switches",

@@ -61,6 +61,9 @@ from tools.league.diversity import (
 from tools.league.ratings import (
     DEFAULT_24_SLICE_CELLS,
     DEFAULT_ANCHOR_AGENT,
+    DEFAULT_MAX_BLIND_SHARE,
+    DEFAULT_MAX_LOOK_GAP_TICKS,
+    DEFAULT_MAX_P95_TICKS,
     DEFAULT_MIN_BALANCE_FLOOR,
     MatchOutcome,
     MultiModeRatings,
@@ -72,6 +75,7 @@ from tools.league.ratings import (
     fit_mode_separated_mle_cis,
     is_live_provenance,
     paired_difference_bootstrap_ci,
+    validate_competitive_panel,
 )
 from tools.league.report import (
     SIMULATED_MODE_LABEL,
@@ -87,8 +91,8 @@ from tools.league.schedule import (
     SELECTION_MAPS_1V1,
     MatchSpec,
     generate_1v1_paired_swaps,
-    generate_2v2_paired_swaps,
-    generate_ffa4_latin_squares,
+    generate_2v2_mirrored_blocks,
+    generate_ffa4_three_order_latin_squares,
 )
 
 EVOLVABLE_SPECS = tuple(spec for spec in SCHEMA_LEAF_SPECS if spec.evolvable)
@@ -801,6 +805,13 @@ def evaluate_competitive_promotion(
     expected_schedule: Sequence[MatchSpec] | Mapping[str, Any] | None = None,
     require_schedule: bool = True,
     max_crash_exclusion_rate: float = 0.05,
+    quality_by_match_id: Mapping[str, Mapping[str, Any]] | None = None,
+    max_p95_ticks: float = DEFAULT_MAX_P95_TICKS,
+    max_look_gap_ticks: float | None = DEFAULT_MAX_LOOK_GAP_TICKS,
+    max_blind_share: float | None = DEFAULT_MAX_BLIND_SHARE,
+    require_quality_metrics: bool = True,
+    require_controller_evidence: bool = True,
+    require_single_revision: bool = True,
 ) -> dict[str, Any]:
     """Enforce Doctrine Section 10.2 competitive promotion gate with ZERO synthetic loopholes.
 
@@ -846,21 +857,46 @@ def evaluate_competitive_promotion(
     duplicate_match_ids_excluded = sum(len(grp) - 1 for grp in raw_by_mid.values() if len(grp) > 1)
     no_duplicate_match_ids_ok = len(duplicate_match_ids) == 0
 
+    # 1b. Single authoritative competitive eligibility validator (Astra P0 #2):
+    #     Enforces verified live provenance, unconditional freeze_learning=True, fair ausgleich==3,
+    #     zero errors/halts, controller & quality evidence, single clean code revision,
+    #     unique non-stale attempt IDs, and parent-block sibling tainting.
+    panel_elig = validate_competitive_panel(
+        raw_holdout,
+        expected_schedule=expected_schedule,
+        quality_by_match_id=quality_by_match_id,
+        max_p95_ticks=max_p95_ticks,
+        max_look_gap_ticks=max_look_gap_ticks,
+        max_blind_share=max_blind_share,
+        require_quality_metrics=require_quality_metrics,
+        require_controller_evidence=require_controller_evidence,
+        require_single_revision=require_single_revision,
+        split_filter="holdout",
+    )
+    eligibility_ok = panel_elig.ok
+
     provenance_ok = (
         len(raw_holdout) > 0
         and simulated_outcomes_rejected == 0
         and non_live_outcomes_rejected == 0
+        and panel_elig.provenance_ok
     )
 
-    # Exclude non-live rows AND any match_id with conflicting duplicates so tainted
-    # parent blocks are strictly excluded from complete_blocks too.
+    # Exclude non-live rows, duplicate match_ids, and any corrupted/quality-failed parent blocks
+    # while keeping genuine runtime crash rows so `filter_complete_parent_blocks_detailed`
+    # classifies them accurately under `crash_excluded_blocks` vs `corrupted_blocks`.
     dup_mid_set = set(duplicate_match_ids)
+    corrupted_elig_pids = panel_elig.corrupted_tainted_parent_block_ids
     live_outcomes = [
-        o for o in raw_holdout if is_live_provenance(o) and o.match_id not in dup_mid_set
+        o
+        for o in raw_holdout
+        if is_live_provenance(o)
+        and o.match_id not in dup_mid_set
+        and o.effective_parent_block_id not in corrupted_elig_pids
     ]
 
-    # 2. Complete matched parent blocks (only from verified live holdout outcomes!)
-    complete_blocks, crash_excluded_blocks, corrupted_blocks = (
+    # 2. Complete matched parent blocks (only from verified eligible live holdout outcomes!)
+    complete_blocks, crash_excluded_blocks, sched_corrupted_blocks = (
         filter_complete_parent_blocks_detailed(
             live_outcomes,
             split_filter="holdout",
@@ -870,6 +906,10 @@ def evaluate_competitive_promotion(
             expected_schedule=expected_schedule,
         )
     )
+    if expected_schedule is not None:
+        corrupted_blocks = max(sched_corrupted_blocks, len(corrupted_elig_pids))
+    else:
+        corrupted_blocks = sched_corrupted_blocks + len(corrupted_elig_pids)
     excluded_tainted_blocks = crash_excluded_blocks + corrupted_blocks
     total_considered_blocks = len(complete_blocks) + excluded_tainted_blocks
     crash_exclusion_rate = (
@@ -879,7 +919,9 @@ def evaluate_competitive_promotion(
     )
     crash_rate_ok = crash_exclusion_rate <= float(max_crash_exclusion_rate)
     schedule_supplied_ok = (expected_schedule is not None) or (not require_schedule)
-    schedule_integrity_ok = schedule_supplied_ok and (corrupted_blocks == 0) and crash_rate_ok
+    schedule_integrity_ok = (
+        schedule_supplied_ok and (corrupted_blocks == 0) and crash_rate_ok and eligibility_ok
+    )
     complete_live_outcomes = [o for pid in sorted(complete_blocks) for o in complete_blocks[pid]]
 
     req_cells = (
@@ -949,6 +991,7 @@ def evaluate_competitive_promotion(
     #    return promptly without burning full bootstrap compute.
     pre_gates_ok = (
         provenance_ok
+        and eligibility_ok
         and no_duplicate_match_ids_ok
         and schedule_integrity_ok
         and candidate_coverage_ok
@@ -1057,6 +1100,10 @@ def evaluate_competitive_promotion(
             f"live_provenance_required (simulated={simulated_outcomes_rejected}, "
             f"non_live={non_live_outcomes_rejected}, total_holdout={len(raw_holdout)})"
         )
+    if not eligibility_ok:
+        for reason in panel_elig.rejection_reasons:
+            if reason not in rejection_reasons:
+                rejection_reasons.append(f"competitive_eligibility:{reason}")
     if not no_duplicate_match_ids_ok:
         rejection_reasons.append(
             f"duplicate_match_ids_detected (count={duplicate_match_ids_excluded}, "
@@ -1115,6 +1162,7 @@ def evaluate_competitive_promotion(
 
     promoted = (
         provenance_ok
+        and eligibility_ok
         and no_duplicate_match_ids_ok
         and schedule_integrity_ok
         and blocks_ok
@@ -1135,6 +1183,14 @@ def evaluate_competitive_promotion(
         "lead_champion": candidate_id,
         "incumbent_id": incumbent_id,
         "provenance_ok": provenance_ok,
+        "eligibility_ok": eligibility_ok,
+        "freeze_learning_ok": panel_elig.freeze_learning_ok,
+        "verification_ok": panel_elig.verification_ok,
+        "quality_ok": panel_elig.quality_ok,
+        "revision_consistency_ok": panel_elig.revision_consistency_ok,
+        "attempt_uniqueness_ok": panel_elig.attempt_uniqueness_ok,
+        "eligibility_rejections": panel_elig.rejection_reasons,
+        "rejected_by_match_id": dict(panel_elig.rejected_by_match_id),
         "no_duplicate_match_ids_ok": no_duplicate_match_ids_ok,
         "schedule_integrity_ok": schedule_integrity_ok,
         "simulated_outcomes_rejected": simulated_outcomes_rejected,
@@ -1188,6 +1244,10 @@ def evaluate_competitive_promotion(
         "rejection_reasons": rejection_reasons,
         "promoted": promoted,
     }
+
+
+evaluate_promotion = evaluate_competitive_promotion
+evaluate_candidate_promotion = evaluate_competitive_promotion
 
 
 def run_qd_hillclimb(
@@ -1387,20 +1447,20 @@ def run_qd_hillclimb(
     )
     if len(p_ids) >= 4:
         holdout_specs.extend(
-            generate_2v2_paired_swaps(
+            generate_2v2_mirrored_blocks(
                 [((p_ids[0], p_ids[1]), (p_ids[2], p_ids[3]))],
                 maps=(HOLDOUT_MAPS_4P[0],),
-                gold_tiers=(0, 3000),
+                gold_tiers=GOLD_TIERS,
                 balances=BALANCES,
                 split="holdout",
                 block_prefix="s2_2v2",
             )
         )
         holdout_specs.extend(
-            generate_ffa4_latin_squares(
+            generate_ffa4_three_order_latin_squares(
                 [(p_ids[0], p_ids[1], p_ids[2], p_ids[3])],
                 maps=(HOLDOUT_MAPS_4P[0],),
-                gold_tiers=(0, 3000),
+                gold_tiers=GOLD_TIERS,
                 balances=BALANCES,
                 split="holdout",
                 block_prefix="s2_ffa4",

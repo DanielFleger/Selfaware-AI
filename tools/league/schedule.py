@@ -14,6 +14,7 @@ Enforces three strict experimental-design invariants:
 
 from __future__ import annotations
 
+import hashlib
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -50,6 +51,7 @@ class MatchSpec:
     ausgleich: int = 3  # 3 == noAdvantage
     freeze_learning: bool = True
     parent_block_id: str = ""
+    attempt_id: str = ""
 
     @property
     def effective_parent_block_id(self) -> str:
@@ -60,9 +62,15 @@ class MatchSpec:
 
 
 def _deterministic_seed(split: str, index: int, balance: str, start_gold: int) -> int:
-    split_base = 100_000 if split == "selection" else 900_000
-    bal_offset = 0 if balance == "vanilla" else 50_000
+    split_base = 100_000 if split == "selection" else 50_000_000
+    bal_offset = 0 if balance == "vanilla" else 10_000_000
     return split_base + bal_offset + int(start_gold) + index * 97
+
+
+def _deterministic_attempt_id(match_id: str, seed: int) -> str:
+    """Derive a deterministic, unique attempt identifier per scheduled leg."""
+    tag = hashlib.sha256(f"attempt:{match_id}:{int(seed)}".encode()).hexdigest()[:8]
+    return f"{match_id}:{tag}"
 
 
 def generate_1v1_paired_swaps(
@@ -84,16 +92,19 @@ def generate_1v1_paired_swaps(
                     block_id = f"{block_prefix}:{split}:{balance}:{gold}:{block_idx:04d}"
                     seed = _deterministic_seed(split, block_idx, balance, gold)
                     # Match 0: A at corner 0, B at corner 1
+                    mid0 = f"{block_id}:m0"
                     specs.append(
                         MatchSpec(
-                            match_id=f"{block_id}:m0",
+                            match_id=mid0,
                             block_id=block_id,
+                            parent_block_id=block_id,
                             mode="1v1",
                             balance=balance,
                             start_gold=int(gold),
                             map_name=map_name,
                             split=split,
                             seed=seed,
+                            attempt_id=_deterministic_attempt_id(mid0, seed),
                             seats=(
                                 SeatAssignment(slot=1, team=1, agent_id=agent_a, corner=0),
                                 SeatAssignment(slot=2, team=2, agent_id=agent_b, corner=1),
@@ -101,16 +112,19 @@ def generate_1v1_paired_swaps(
                         )
                     )
                     # Match 1: B at corner 0, A at corner 1 (paired swap, same seed)
+                    mid1 = f"{block_id}:m1"
                     specs.append(
                         MatchSpec(
-                            match_id=f"{block_id}:m1",
+                            match_id=mid1,
                             block_id=block_id,
+                            parent_block_id=block_id,
                             mode="1v1",
                             balance=balance,
                             start_gold=int(gold),
                             map_name=map_name,
                             split=split,
                             seed=seed,
+                            attempt_id=_deterministic_attempt_id(mid1, seed),
                             seats=(
                                 SeatAssignment(slot=1, team=1, agent_id=agent_b, corner=0),
                                 SeatAssignment(slot=2, team=2, agent_id=agent_a, corner=1),
@@ -213,9 +227,10 @@ def generate_2v2_mirrored_blocks(
                         (f"{parent_block_id}:sub1", "m3", (b2, b1), (a2, a1)),
                     )
                     for sub_bid, m_tag, (t1_c0, t1_c1), (t2_c2, t2_c3) in seatings:
+                        mid = f"{parent_block_id}:{m_tag}"
                         specs.append(
                             MatchSpec(
-                                match_id=f"{parent_block_id}:{m_tag}",
+                                match_id=mid,
                                 block_id=sub_bid,
                                 parent_block_id=parent_block_id,
                                 mode="2v2",
@@ -224,6 +239,7 @@ def generate_2v2_mirrored_blocks(
                                 map_name=map_name,
                                 split=split,
                                 seed=seed,
+                                attempt_id=_deterministic_attempt_id(mid, seed),
                                 seats=(
                                     SeatAssignment(slot=1, team=1, agent_id=t1_c0, corner=0),
                                     SeatAssignment(slot=2, team=1, agent_id=t1_c1, corner=1),
@@ -332,9 +348,10 @@ def generate_ffa4_three_order_latin_squares(
                                 )
                                 for corner in range(4)
                             )
+                            mid = f"{parent_block_id}:o{ord_idx}:r{rot}"
                             specs.append(
                                 MatchSpec(
-                                    match_id=f"{parent_block_id}:o{ord_idx}:r{rot}",
+                                    match_id=mid,
                                     block_id=sub_bid,
                                     parent_block_id=parent_block_id,
                                     mode="ffa4",
@@ -343,6 +360,7 @@ def generate_ffa4_three_order_latin_squares(
                                     map_name=map_name,
                                     split=split,
                                     seed=seed,
+                                    attempt_id=_deterministic_attempt_id(mid, seed),
                                     seats=seats,
                                 )
                             )
@@ -375,14 +393,22 @@ def validate_parent_block_fairness(
 
     seen_match_ids: set[str] = set()
     dup_match_ids: set[str] = set()
+    seen_attempt_ids: set[str] = set()
+    dup_attempt_ids: set[str] = set()
     by_parent: dict[str, list[MatchSpec]] = defaultdict(list)
     for m in matches:
         if m.match_id in seen_match_ids:
             dup_match_ids.add(m.match_id)
         seen_match_ids.add(m.match_id)
+        if m.attempt_id:
+            if m.attempt_id in seen_attempt_ids:
+                dup_attempt_ids.add(m.attempt_id)
+            seen_attempt_ids.add(m.attempt_id)
         by_parent[m.effective_parent_block_id].append(m)
     if dup_match_ids:
         errors.append(f"Duplicate match_ids in parent blocks: {sorted(dup_match_ids)}")
+    if dup_attempt_ids:
+        errors.append(f"Duplicate attempt_ids in parent blocks: {sorted(dup_attempt_ids)}")
 
     for pid, pblock in by_parent.items():
         modes = {m.mode for m in pblock}
@@ -477,6 +503,70 @@ def validate_parent_block_fairness(
     return (ok_sub and not errors), tuple(errors)
 
 
+def _build_full_coverage_4p_groups(
+    agent_list: Sequence[str],
+) -> tuple[list[tuple[tuple[str, str], tuple[str, str]]], list[tuple[str, str, str, str]]]:
+    """Build balanced 2v2 team pairs and 4p FFA quartets covering EVERY entrant for N >= 4."""
+    n = len(agent_list)
+    if n < 4:
+        return [], []
+    if n == 4:
+        q0 = (agent_list[0], agent_list[1], agent_list[2], agent_list[3])
+        return [((q0[0], q0[1]), (q0[2], q0[3]))], [q0]
+    if n == 5:
+        q0 = (agent_list[0], agent_list[1], agent_list[2], agent_list[3])
+        q1 = (agent_list[0], agent_list[2], agent_list[3], agent_list[4])
+        tp0 = ((agent_list[0], agent_list[1]), (agent_list[2], agent_list[3]))
+        tp1 = ((agent_list[0], agent_list[4]), (agent_list[1], agent_list[2]))
+        return [tp0, tp1], [q0, q1]
+    if n == 6:
+        # Every entrant A..F appears in exactly 2 quartets and 2 2v2 team matchups!
+        a0, a1, a2, a3, a4, a5 = agent_list
+        quartets = [
+            (a0, a1, a2, a3),
+            (a0, a1, a4, a5),
+            (a2, a3, a4, a5),
+        ]
+        team_pairs = [
+            ((a0, a1), (a2, a3)),
+            ((a0, a4), (a1, a5)),
+            ((a2, a4), (a3, a5)),
+        ]
+        return team_pairs, quartets
+
+    quartets = []
+    seen_q: set[frozenset[str]] = set()
+    for start in range(0, n, 2):
+        q = (
+            agent_list[start % n],
+            agent_list[(start + 1) % n],
+            agent_list[(start + 2) % n],
+            agent_list[(start + 3) % n],
+        )
+        key = frozenset(q)
+        if len(key) == 4 and key not in seen_q:
+            seen_q.add(key)
+            quartets.append(q)
+    # Guarantee 100% entrant coverage even for odd N >= 7
+    covered = {a for q in quartets for a in q}
+    for idx, agent in enumerate(agent_list):
+        if agent not in covered:
+            q = (
+                agent,
+                agent_list[(idx + 1) % n],
+                agent_list[(idx + 2) % n],
+                agent_list[(idx + 3) % n],
+            )
+            key = frozenset(q)
+            if len(key) == 4 and key not in seen_q:
+                seen_q.add(key)
+                quartets.append(q)
+                covered.update(q)
+
+    team_pairs = [((q[0], q[1]), (q[2], q[3])) for q in quartets]
+    return team_pairs, quartets
+
+
 def generate_league_schedule(
     agents: Sequence[str],
     *,
@@ -485,26 +575,23 @@ def generate_league_schedule(
     gold_tiers: Sequence[int] = GOLD_TIERS,
     balances: Sequence[str] = BALANCES,
 ) -> dict[str, list[MatchSpec]]:
-    """Build disjoint `selection` and `holdout` league schedules across 1v1, 2v2, and 4p FFA."""
-    agent_list = list(agents)
+    """Build disjoint `selection` and `holdout` league schedules across 1v1, 2v2, and 4p FFA.
+
+    Uses strict mirrored parent-block generators (`generate_1v1_paired_swaps`,
+    `generate_2v2_mirrored_blocks`, `generate_ffa4_three_order_latin_squares`) with matching
+    sibling seeds per parent block, independent per-leg `attempt_id`s, full entrant coverage
+    for 4, 5, 6+ candidates, and full `(balance, start_gold, mode)` 24-cell coverage.
+    """
+    agent_list = list(dict.fromkeys(str(a) for a in agents))
     if len(agent_list) < 2:
-        raise ValueError("Need at least 2 agents to build a league schedule")
+        raise ValueError("Need at least 2 distinct agents to build a league schedule")
 
     pairs = [
         (agent_list[i], agent_list[j])
         for i in range(len(agent_list))
         for j in range(i + 1, len(agent_list))
     ]
-    team_pairs: list[tuple[tuple[str, str], tuple[str, str]]] = []
-    quartets: list[tuple[str, str, str, str]] = []
-    if len(agent_list) >= 4:
-        # Build representative 2v2 pairings & 4p FFA quartets
-        team_pairs.append(((agent_list[0], agent_list[1]), (agent_list[2], agent_list[3])))
-        if len(agent_list) >= 5:
-            team_pairs.append(((agent_list[0], agent_list[4]), (agent_list[1], agent_list[2])))
-        quartets.append((agent_list[0], agent_list[1], agent_list[2], agent_list[3]))
-        if len(agent_list) >= 5:
-            quartets.append((agent_list[0], agent_list[2], agent_list[3], agent_list[4]))
+    team_pairs, quartets = _build_full_coverage_4p_groups(agent_list)
 
     selection: list[MatchSpec] = generate_1v1_paired_swaps(
         pairs, maps=SELECTION_MAPS_1V1, gold_tiers=gold_tiers, balances=balances, split="selection"
@@ -515,7 +602,7 @@ def generate_league_schedule(
 
     if include_2v2 and team_pairs:
         selection.extend(
-            generate_2v2_paired_swaps(
+            generate_2v2_mirrored_blocks(
                 team_pairs,
                 maps=SELECTION_MAPS_4P,
                 gold_tiers=gold_tiers,
@@ -524,7 +611,7 @@ def generate_league_schedule(
             )
         )
         holdout.extend(
-            generate_2v2_paired_swaps(
+            generate_2v2_mirrored_blocks(
                 team_pairs,
                 maps=HOLDOUT_MAPS_4P,
                 gold_tiers=gold_tiers,
@@ -535,7 +622,7 @@ def generate_league_schedule(
 
     if include_ffa4 and quartets:
         selection.extend(
-            generate_ffa4_latin_squares(
+            generate_ffa4_three_order_latin_squares(
                 quartets,
                 maps=SELECTION_MAPS_4P,
                 gold_tiers=gold_tiers,
@@ -544,7 +631,7 @@ def generate_league_schedule(
             )
         )
         holdout.extend(
-            generate_ffa4_latin_squares(
+            generate_ffa4_three_order_latin_squares(
                 quartets,
                 maps=HOLDOUT_MAPS_4P,
                 gold_tiers=gold_tiers,

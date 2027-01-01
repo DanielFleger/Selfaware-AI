@@ -523,25 +523,44 @@ def test_frozen_player_reads_prior_yield_memory_without_mutating_or_writing(tmp_
     )
     player.slot = 2
 
-    # 1. Frozen player MUST load prior learned yields read-only!
-    assert player.yield_mem.cell_count() == 1
-    prior_val = player.yield_mem.prior(ai_run.corpus.VANILLA, ai_run.works.WOOD, 15.0)
-    est_val = player.yield_mem.estimate(ai_run.corpus.VANILLA, ai_run.works.WOOD, 15.0)
+    # 1a. Astra P1 #11: Frozen player MUST ignore unpinned mutable disk `yield_memory_path`!
+    assert player.yield_mem.cell_count() == 0
+
+    # 1b. Explicitly pinned immutable `frozen_prior` matching (balance, policy) IS loaded read-only!
+    pinned_player = ai_run.Player(
+        send=lambda _cmds: [],
+        table=table,
+        read_file=lambda _name: "",
+        say=lambda _msg: None,
+        slot=2,
+        frozen=True,
+        yield_memory_path=str(ym_path),
+        frozen_prior={
+            "balance_fingerprint": ai_run.corpus.balance_fingerprint(player.rules),
+            "policy_fingerprint": player._policy_fingerprint(),
+            "yield_memory": YieldMemory.load(str(ym_path)),
+        },
+    )
+    pinned_player.slot = 2
+    assert pinned_player.yield_mem.cell_count() == 1
+    prior_val = pinned_player.yield_mem.prior(ai_run.corpus.VANILLA, ai_run.works.WOOD, 15.0)
+    est_val = pinned_player.yield_mem.estimate(ai_run.corpus.VANILLA, ai_run.works.WOOD, 15.0)
     assert est_val != pytest.approx(prior_val)
-    loaded_snapshot = player.yield_mem.to_dict()
+    loaded_snapshot = pinned_player.yield_mem.to_dict()
 
     # 2. close_month() in frozen mode MUST NOT call yield_mem.observe() or mutate in-memory cells!
-    player.prices = {ai_run.works.FRUIT: 4.0, ai_run.works.WOOD: 1.0}
-    player.buying = {ai_run.works.WOOD: 4.0}
-    player.staff = {**dict.fromkeys(ai_run.works.CHAINS, 0), ai_run.works.FRUIT: 2}
-    player.made = {ai_run.works.FRUIT: 20}
-    player.bought = {}
-    player.month_goods = {}
+    pinned_player.prices = {ai_run.works.FRUIT: 4.0, ai_run.works.WOOD: 1.0}
+    pinned_player.buying = {ai_run.works.WOOD: 4.0}
+    pinned_player.staff = {**dict.fromkeys(ai_run.works.CHAINS, 0), ai_run.works.FRUIT: 2}
+    pinned_player.made = {ai_run.works.FRUIT: 20}
+    pinned_player.bought = {}
+    pinned_player.month_goods = {}
     view, picture = _make_month_close_inputs(ai_run)
-    player.close_month(view, picture, True)
-    assert player.yield_mem.to_dict() == loaded_snapshot
+    pinned_player.close_month(view, picture, True)
+    assert pinned_player.yield_mem.to_dict() == loaded_snapshot
 
     # 3. closing() in frozen mode MUST NOT write or touch yield_memory.json on disk!
+    pinned_player.closing()
     player.closing()
     assert ym_path.read_bytes() == before_bytes
     assert ym_path.stat().st_mtime_ns == before_mtime_ns
@@ -677,7 +696,8 @@ def test_main_scopes_yield_memory_path_to_match_dir_for_both_frozen_and_live(
             argv=["--slot", "2", "--match-dir", expected_dir, *extra_flags],
         )
 
-    assert captured == [(expected_frozen, os.path.join(expected_dir, "yield_memory.json"))]
+    expected_ym_path = None if expected_frozen else os.path.join(expected_dir, "yield_memory.json")
+    assert captured == [(expected_frozen, expected_ym_path)]
 
 
 # ---------------------------------------------------------------------------
