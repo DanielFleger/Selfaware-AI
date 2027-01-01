@@ -996,7 +996,7 @@ def test_small_ring_planned_close_live_costs_fills_moats_and_spared_by_ring(monk
 def test_cover_live_range_safe_covered_shot_and_strike_safe_spots_steps_out():
     # Live range drives Scene.safe() and Scene.out(..., waits=True) — NO hardcoded FAR_OFF=39!
     archer_pos = (250, 200)
-    lines = MEADOW.lines
+    lines = MEADOW.scene(_aims_picture()).lines
     sc_asc = cover.Scene(lines, {1: archer_pos}, {1: 22}, [], [(200, 200)], reach={22: 40})
     sc_mod = cover.Scene(lines, {1: archer_pos}, {1: 22}, [], [(200, 200)], reach={22: 70})
 
@@ -1191,3 +1191,132 @@ def test_takings_book_balance_agnostic_verified_only_and_frozen_neutrality():
     assert snap["telemetry"]["soldier_kills"] == 1
     assert snap["telemetry"]["own_losses"] == 1
     assert snap["enemies"][4]["multiplier"] == 1.0
+
+
+def test_wave10_1_p06_fight_for_rules_matches_full_80x80_matrix_and_overrides():
+    """Astra P0.6: `fight_for_rules(LiveRuleset)` matches ALL emitted cells against Ascension's
+    canonical 80x80 matrix (including `[77][29] == 10`) AND honors matrix-only overrides."""
+    from pathlib import Path
+
+    from ai.corpus.probe import from_rebalancer_file
+
+    asc_path = (
+        Path(__file__).resolve().parents[2]
+        / "Hillclimb-Ascension"
+        / "ucp"
+        / "plugins"
+        / "Ascension-AI-Balance-1.2.0"
+        / "resources"
+        / "balance"
+        / "ascension_ai.json"
+    )
+    if asc_path.is_file():
+        asc = from_rebalancer_file(str(asc_path), name="ascension_1.2.0")
+    else:
+        asc = from_rebalancer_json(
+            {"units": {"Fire ballista": {"baseMeleeDamage": 10}}}, name="asc_synth"
+        )
+    tbl = army.fight_for_rules(asc)
+    mismatches = []
+    for att, row in tbl["melee"].items():
+        if 0 <= att < 80:
+            for vic, val in row.items():
+                if 0 <= vic < 80 and val != asc.unit_melee_matrix[att][vic]:
+                    mismatches.append((att, vic, val, asc.unit_melee_matrix[att][vic]))
+    assert mismatches == [], f"fight_for_rules melee mismatches: {mismatches[:10]}"
+    assert tbl["melee"][77][29] == asc.unit_melee_matrix[77][29]
+
+    # Matrix-only override of [73][22] -> 12345 MUST propagate through fight_for_rules!
+    rows = [list(r) for r in schema.VANILLA_MELEE_MATRIX]
+    rows[73][22] = 12345
+    mod_rules = dataclasses.replace(
+        schema.VANILLA,
+        name="matrix_override_test",
+        unit_melee_matrix=tuple(tuple(r) for r in rows),
+    )
+    tbl_mod = army.fight_for_rules(mod_rules)
+    assert tbl_mod["melee"][73][22] == 12345
+
+
+def test_wave10_1_p14_mason_aside_subprocess_pickles_live_ruleset():
+    """Astra P1.4: Real `Mason(reckon=mason.aside, small=True, rules=ascension)` pickles cleanly
+    across the subprocess boundary without `TypeError: cannot pickle 'mappingproxy' object`."""
+    from types import MappingProxyType
+
+    asc = dataclasses.replace(
+        schema.VANILLA,
+        name="asc_mason_pickle",
+        building_costs=MappingProxyType(
+            {
+                **schema.VANILLA.building_costs,
+                46: (0, 14, 0, 0, 0),
+                49: (12, 0, 0, 0, 0),
+            }
+        ),
+    )
+    m, marks = ring_land.board(ring_land.land(side=45, D=(22, 22)))
+    door = marks["D"]
+    rects = [(door[0] - 3, door[1] - 3, 7, 7)]
+    mas = mason.Mason(reckon=mason.aside, small=True, rules=asc)
+    mas.plan(m, door, rects, 2, {}, {}, set(), rules=asc)
+    if mas._thread is not None:
+        mas._thread.join(timeout=8.0)
+    assert not mas.planning()
+    assert mas.trouble is None, f"mason.aside failed with: {mas.trouble}"
+    assert ring.picklable_rules_costs(asc) == {"gate_stone": 14, "bridge_wood": 12}
+
+
+def test_wave10_1_p15_sync_storm_go_at_him_never_parks_on_unsafe_tile():
+    """Astra P1.5: When `_safe()` returns `None` on an exposed approach under an archer at (250, 200)
+    with range 40, `_go_at_him()` MUST NOT assign soldiers to gather on unsafe tile `(229, 200)`."""
+    from types import SimpleNamespace
+
+    archer_pos = (250, 200)
+    lines = MEADOW.scene(_aims_picture()).lines
+    sc_asc = cover.Scene(lines, {1: archer_pos}, {1: 22}, [], [(200, 200)], reach={22: 40})
+    unsafe_way = [(220 + i, 200) for i in range(15)]  # idx 9 = (229, 200) is 21 tiles from archer!
+    assert sc_asc.safe((229, 200)) is False
+    st = strike.Strikes(sync_storm=True)
+    squad = strike.Squad([101, 102], 4, unsafe_way, 2000)
+    s_mock = {
+        "me": 2,
+        "tick": 2000,
+        "home": (160, 200),
+        "keeps": {2: (160, 200), 4: (252, 200)},
+        "lord_tiles": {4: (252, 200)},
+        "enemies": [4],
+        "positions": {101: (220, 200), 102: (221, 200)},
+        "hostile": {1: archer_pos},
+        "hostile_kinds": {1: 22},
+        "kinds": {101: facts.ASSASSIN, 102: facts.ASSASSIN},
+        "allies": [],
+        "houses": {},
+        "claimed": {},
+        "sync_storm": True,
+        "mates": {},
+        "heard": {},
+        "at_him": {},
+        "scene": lambda: sc_asc,
+    }
+    tree = sc_asc.tree((220, 200), strike.PRICE * 2, [[(229, 200)]], within=((230, 200), 40))
+    press = strike.Press(
+        lord=900,
+        entry=unsafe_way,
+        castle=SimpleNamespace(goal=150000),
+        men=2,
+        reckoned=(4000.0, 0.9, 0.1, 200.0),
+        worth=4000.0,
+        full=2,
+    )
+    press.way = unsafe_way
+    press.last = 9
+    press.tree = tree
+    press.brings = 20.0
+    press.meets = 0
+    assert st._safe(s_mock, sc_asc, unsafe_way, 9, [101, 102]) is None
+    st._go_at_him(s_mock, squad, sc_asc, press, [101, 102], how="begins")
+    for nr in (101, 102):
+        path_tiles = st.path.get(nr)
+        if path_tiles:
+            assert path_tiles[-1] != (229, 200), f"soldier {nr} parked on unsafe (229, 200)!"
+            assert sc_asc.safe(path_tiles[-1]), f"soldier {nr} assigned unsafe {path_tiles[-1]}!"

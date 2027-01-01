@@ -2458,12 +2458,21 @@ class Strikes:
         begins = how == "begins"
         use_sync = self.sync_storm or bool(s.get("sync_storm"))
         way, last, tree, longest = press.way, press.last, press.tree, 0
+        pace = self._pace(s, men)
+        fallback_gather = None
         if begins and use_sync:
             safe_last = self._safe(s, scene, way, last, men)
             if safe_last is not None:
                 last = safe_last
             else:
                 press.unsafe_gather = True
+                # No safe tile on `way[:last+1]`: search outward for a verified safe gathering tile
+                # instead of parking soldiers on an exposed tile under enemy fire!
+                escape = scene.out(way[last], PRICE, waits=True, pace=pace)
+                if escape and scene.safe(escape[-1]):
+                    fallback_gather = tuple(escape[-1])
+                else:
+                    return
         press.door = self._door(s, scene, way, men, squad.enemy)
         within, known = self._in(scene, way[last:], len(men)), {}
         lefts = {nr: self._left(s, squad, tree, nr, way[: last + 1]) for nr in men}
@@ -2474,17 +2483,34 @@ class Strikes:
             updated_sides = {}
             for nr, (his, at) in sides.items():
                 safe_at = self._safe(s, scene, his, at, [nr])
-                updated_sides[nr] = (his, at if safe_at is None else safe_at)
+                if safe_at is not None:
+                    updated_sides[nr] = (his, safe_at)
+                else:
+                    esc_side = scene.out(his[at], PRICE, waits=True, pace=pace)
+                    if esc_side and scene.safe(esc_side[-1]):
+                        prefix = list(esc_side[::-1])
+                        updated_sides[nr] = (prefix + list(his[at + 1 :]), 0)
             sides = updated_sides
         spots = {}
         if use_sync:
             waits = {}
             for nr in men:
-                wait_tile = tuple(sides[nr][0][sides[nr][1]] if nr in sides else way[last])
+                if nr in sides:
+                    wait_tile = tuple(sides[nr][0][sides[nr][1]])
+                elif fallback_gather is not None:
+                    wait_tile = fallback_gather
+                else:
+                    wait_tile = tuple(way[last])
+                if not scene.safe(wait_tile):
+                    esc_t = scene.out(wait_tile, PRICE, waits=True, pace=pace)
+                    if esc_t and scene.safe(esc_t[-1]):
+                        wait_tile = tuple(esc_t[-1])
+                    else:
+                        press.unsafe_gather = True
+                        return
                 waits.setdefault(wait_tile, []).append(nr)
             for tile, those in waits.items():
                 spots.update(self._spots(s, scene, tile, those))
-        pace = self._pace(s, men)
         for nr in men:
             if nr in sides:
                 his, at = sides[nr]
@@ -2499,7 +2525,11 @@ class Strikes:
             if tiles[0] not in known:
                 known[tiles[0]] = scene.stations(tiles, PRICE) or [way[last]]
             if use_sync:
-                stations = [*stations, *known[tiles[0]][:-1], spots[nr]]
+                if fallback_gather is not None:
+                    to_safe = scene.stations([tiles[0], spots[nr]], PRICE) or [spots[nr]]
+                    stations = [*stations, *to_safe[:-1], spots[nr]]
+                else:
+                    stations = [*stations, *known[tiles[0]][:-1], spots[nr]]
             else:
                 stations = [*stations, *known[tiles[0]]]
             self._send(nr, ("lord", press.lord), stations, way[last:], way[last:][::-1])

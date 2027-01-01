@@ -292,6 +292,18 @@ def _extract_unit_combat_maps(rules):
             if row
         )
     )
+    raw_melee_matrix = getattr(rules, "unit_melee_matrix", None)
+    if (
+        isinstance(raw_melee_matrix, (tuple, list))
+        and len(raw_melee_matrix) >= 80
+        and all(isinstance(row, (tuple, list)) and len(row) >= 80 for row in raw_melee_matrix[:80])
+    ):
+        melee_matrix_t = tuple(
+            tuple(int(raw_melee_matrix[att][vic]) for vic in range(80)) for att in range(80)
+        )
+    else:
+        melee_matrix_t = None
+
     return (
         _clean(health),
         _clean(arrow),
@@ -302,6 +314,7 @@ def _extract_unit_combat_maps(rules):
         _clean(unit_range),
         _clean(unit_speed),
         _clean(unit_prices),
+        melee_matrix_t,
     )
 
 
@@ -354,6 +367,7 @@ def fight_for_rules(rules):
         range_t,
         speed_t,
         prices_t,
+        melee_matrix_t,
     ) = extracted
     effective_range_t = tuple(
         (k, v) for k, v in range_t if k in FIGHT["reach"] and FIGHT["reach"][k] != v
@@ -370,6 +384,7 @@ def fight_for_rules(rules):
             effective_range_t,
             speed_t,
             effective_prices_t,
+            melee_matrix_t is not None,
         )
     ):
         return _remember_obj(FIGHT)
@@ -389,43 +404,60 @@ def fight_for_rules(rules):
     melee = {att: dict(row) for att, row in FIGHT["melee"].items()}
     for uid in health:
         melee.setdefault(uid, {})
-    # Never zero-fill newly introduced defenders: populate missing cells with the attacker's
-    # live or Vanilla base melee value (falling back to positive FIGHT baseline if present).
-    for att, row in melee.items():
-        fallback = base_melee_map.get(att, _VANILLA_BASE_MELEE.get(att, 0))
-        if fallback == 0 and att in FIGHT["melee"]:
-            pos = [v for v in FIGHT["melee"][att].values() if v > 0]
-            if pos:
-                fallback = min(pos)
-        for uid in health:
-            if uid not in row:
-                row[uid] = fallback
+    if melee_matrix_t is not None:
+        # Canonical 80x80 melee matrix is authoritative for all emitted attacker/defender pairs
+        # (including newly introduced defenders, non-standard attackers like Fire Ballista 77,
+        # and matrix-only overrides).
+        all_vics = set(health)
+        for row in melee.values():
+            all_vics.update(row)
+        for att in melee:
+            if 0 <= att < len(melee_matrix_t):
+                m_row = melee_matrix_t[att]
+                row = melee[att]
+                for vic in all_vics:
+                    if 0 <= vic < len(m_row):
+                        row[vic] = m_row[vic]
+                    elif vic not in row:
+                        row[vic] = base_melee_map.get(att, _VANILLA_BASE_MELEE.get(att, 0))
+    else:
+        # Never zero-fill newly introduced defenders: populate missing cells with the attacker's
+        # live or Vanilla base melee value (falling back to positive FIGHT baseline if present).
+        for att, row in melee.items():
+            fallback = base_melee_map.get(att, _VANILLA_BASE_MELEE.get(att, 0))
+            if fallback == 0 and att in FIGHT["melee"]:
+                pos = [v for v in FIGHT["melee"][att].values() if v > 0]
+                if pos:
+                    fallback = min(pos)
+            for uid in health:
+                if uid not in row:
+                    row[uid] = fallback
 
-    for att, dmg in base_melee_t:
-        # Preserve Vanilla FIGHT["melee"] per-target specials ONLY when an inherited CombatRules
-        # table carries unmodified Vanilla base melee (`openshc_141_base` provenance or full
-        # inherited base table with active melee_vs exceptions intact). Never skip explicitly
-        # supplied base melee overrides!
-        preserve_vanilla_row = (
-            is_combat_rules
-            and att in FIGHT["melee"]
-            and dmg == _VANILLA_BASE_MELEE.get(att)
-            and (
-                base_melee_is_vanilla_prov
-                or (att in melee_vs_map and len(base_melee_t) >= len(_VANILLA_BASE_MELEE))
+        for att, dmg in base_melee_t:
+            # Preserve Vanilla FIGHT["melee"] per-target specials ONLY when an inherited CombatRules
+            # table carries unmodified Vanilla base melee (`openshc_141_base` provenance or full
+            # inherited base table with active melee_vs exceptions intact). Never skip explicitly
+            # supplied base melee overrides!
+            preserve_vanilla_row = (
+                is_combat_rules
+                and att in FIGHT["melee"]
+                and dmg == _VANILLA_BASE_MELEE.get(att)
+                and (
+                    base_melee_is_vanilla_prov
+                    or (att in melee_vs_map and len(base_melee_t) >= len(_VANILLA_BASE_MELEE))
+                )
             )
-        )
-        if preserve_vanilla_row:
-            continue
-        row = melee.setdefault(att, {})
-        for vic in health:
-            row[vic] = dmg
+            if preserve_vanilla_row:
+                continue
+            row = melee.setdefault(att, {})
+            for vic in health:
+                row[vic] = dmg
 
-    for att, vs_items in melee_vs_t:
-        default_dmg = base_melee_map.get(att, _VANILLA_BASE_MELEE.get(att, 0))
-        row = melee.setdefault(att, {vic: default_dmg for vic in health})
-        for vic, dmg in vs_items:
-            row[vic] = dmg
+        for att, vs_items in melee_vs_t:
+            default_dmg = base_melee_map.get(att, _VANILLA_BASE_MELEE.get(att, 0))
+            row = melee.setdefault(att, {vic: default_dmg for vic in health})
+            for vic, dmg in vs_items:
+                row[vic] = dmg
 
     shots = {shooter: dict(row) for shooter, row in FIGHT["shots"].items()}
     for vic, dmg in arrow_t:

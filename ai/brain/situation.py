@@ -563,6 +563,17 @@ class _VisibleUnits(list):
         self._vis_soldiers = soldiers
         self._vis_grid = grid
 
+    def living(self):
+        """Return a `_VisibleUnits` subset excluding dying units while preserving the cached
+        `_SoldierGrid` (which already excluded dying own soldiers during `visible_units()`)."""
+        return _VisibleUnits(
+            [u for u in self if not u.get("dying")],
+            self._vis_me,
+            self._vis_radius,
+            self._vis_soldiers,
+            self._vis_grid,
+        )
+
 
 def visible_units(view, units, me, *, soldier_grid=None):
     """L0 fairness visibility gate: strips enemy assassins outside `ASSASSIN_SEEN` tiles of `me`'s soldiers

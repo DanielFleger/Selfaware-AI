@@ -402,6 +402,24 @@ def test_p08_logik_exclusive_bounds_and_tausch_building_offset_plus8(tmp_path, m
     snap_lines = [m for _, m in counts["logs"] if m.startswith("SNAP ")]
     assert snap_lines == ["SNAP "], f"exclusive boundary slot 15 leaked sight: {snap_lines}"
 
+    # 4b. Astra P0.8: With maxUnitCount=15, explicit `snap = { 14, 15, 16, 2499 }` MUST return
+    # ONLY slot 14 and reject slots 15, 16, and 2499 even when populated!
+    mem[lua_guards.UNITS_STATE] = 15
+    for idx in (14, 15, 16, 2499):
+        u_addr = lua_guards.UNITS + idx * lua_guards.UNIT_SIZE
+        mem[u_addr + 0x8C] = idx
+        mem[u_addr + 0x8E] = 70  # Arab Archer
+        mem[u_addr + 0x96] = 2  # own seat 2
+        mem[u_addr + 0xC4] = 100 + (idx % 20)
+        mem[u_addr + 0xC6] = 100
+        mem[u_addr + 0x2A0] = 0
+    counts["logs"].clear()
+    mod.handleCommand(lua.eval("{ player = 2, snap = { 14, 15, 16, 2499 } }"))
+    snap_explicit = [m for _, m in counts["logs"] if m.startswith("SNAP ")]
+    assert len(snap_explicit) == 1
+    returned_ids = [int(tok.split(",")[0]) for tok in snap_explicit[0][5:].split(";") if tok]
+    assert returned_ids == [14], f"expected only [14] under maxUnitCount=15, got {returned_ids}"
+
     # 5. `angriff` rejects OOB unit id 2500!
     mem[lua_guards.UNITS_STATE] = 2500
     mem[lua_guards.UNITS + 2500 * lua_guards.UNIT_SIZE + 0x2A0] = 0

@@ -2338,7 +2338,7 @@ def test_layout_throttles_redundant_monthly_bridge_scans():
     p.shop_plan = shops.Plan([], set(), set(), [], None)
     p.shop_plan.ways = {(i, 0): (4, 4) for i in range(shops.WANTED + 2)}
     p._shop_laid_tick = 1600
-    p._shop_laid_sig = (0, 0, 1)
+    p._shop_laid_sig = ((), (), ((51, 168),), (0, 0))
 
     called = []
 

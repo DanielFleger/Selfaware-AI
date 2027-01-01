@@ -285,6 +285,9 @@ def aside(*told):
     in a thread, four seconds of it made one look of hers last eighty and every file of her quick hand 135 ms instead of 3
     (belege/2026-12-25_eroeffnung/probe/probe29_starter.txt, belege/2026-12-27_klicken/gil_wartezeit.txt)."""
     _known()
+    # Sanitize unpicklable `LiveRuleset` (`MappingProxyType` fields) to plain cost dict if passed!
+    if len(told) >= 11 and told[10] is not None:
+        told = (*told[:10], ring.picklable_rules_costs(told[10]), *told[11:])
     tid = threading.get_ident()
     proc = subprocess.Popen(
         [sys.executable, "-X", "utf8", os.path.abspath(__file__)],
@@ -360,7 +363,10 @@ class Mason:
         gen = self._gen
         base_told = (ring.laid(m), door, rects, me, team, foes, trees, self.gate, mates)
         if self.rules is not None:
-            told = (*base_told, self.small, self.rules)
+            wire_rules = (
+                ring.picklable_rules_costs(self.rules) if self.reckon is aside else self.rules
+            )
+            told = (*base_told, self.small, wire_rules)
         elif self.small:
             told = (*base_told, True)
         else:

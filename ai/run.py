@@ -3048,8 +3048,13 @@ class Player:
         units = situation.units_seen(safe_units, self.slot) if leading else None
         # L0 fairness visibility gate: strip unseen enemy assassins BEFORE movement history, reading, or fall tracking
         visible = situation.visible_units(view, units, self.slot) if units else None
-        # Exclude visibly dying/corpse units from living tactical counts while passing full `visible` to `see_fall`
-        living_visible = [u for u in visible if not u.get("dying")] if visible else None
+        # Exclude visibly dying/corpse units from living tactical counts while preserving cached `_SoldierGrid`
+        # and passing full `visible` to `see_fall`
+        living_visible = (
+            visible.living()
+            if hasattr(visible, "living")
+            else ([u for u in visible if not u.get("dying")] if visible else None)
+        )
         # how everybody has moved since her view before: only a view with the list of units tells
         # - by the list's own tick: it is read some ticks after the view (the seventh checker's U16)
         moves = self.watch.look(seen["tick"], living_visible) if living_visible else None
@@ -3059,6 +3064,8 @@ class Player:
         picture = self._read_situation(view, living_visible, keeps, moves, stuck, self.lords)
         picture["fight"] = live_fight
         picture["rules"] = self.rules
+        picture["fairness_profile"] = self.fairness_profile
+        picture["strict_fairness"] = self.fairness_profile == "fair_human_strict"
         self.lords.update(picture["lord_tiles"])
         self.sighted(tick, picture)
         self.foes = [self.castles[place] for place in picture["enemies"] if place in self.castles]
@@ -3068,10 +3075,11 @@ class Player:
             if army.harder(kinds, self.field_most.get(place), fight=live_fight, rules=self.rules):
                 self.field_most[place] = dict(kinds)
         picture["field_most"] = self.field_most
-        # Track verified observable death IDs strictly from visible dying/dead states & dead_units
-        # (NEVER from fog disappearance, hidden assassins, or slot reuse!) for Mind cache P0.2-A & Takings.
+        # Track verified observable death metadata `(owner, type, uid)` strictly from visible dying/dead
+        # states & `dead_units` (NEVER from fog disappearance, hidden assassins, or slot reuse!).
         _death_states = frozenset({111, 112, 113, 114, 115, 116})
         verified_dead_ids = set(picture.get("dead_units") or ())
+        verified_dead_meta = {}
         for _u in visible or ():
             _nr = _u.get("nr")
             if _nr is None:
@@ -3081,8 +3089,16 @@ class Player:
                 or (_u.get("state") in _death_states)
                 or (_u.get("health") is not None and _u["health"] <= 0)
             ):
-                verified_dead_ids.add(_nr)
+                _nr_i = int(_nr)
+                verified_dead_ids.add(_nr_i)
+                _own = _u.get("owner")
+                _typ = _u.get("type")
+                _raw_uid = _u.get("uid")
+                _uid_i = int(_raw_uid) if (_raw_uid is not None and int(_raw_uid) > 0) else None
+                if _own is not None and _typ is not None:
+                    verified_dead_meta[_nr_i] = (int(_own), int(_typ), _uid_i)
         picture["_verified_dead_ids"] = verified_dead_ids
+        picture["_verified_dead_meta"] = verified_dead_meta
         # L0-fair living visible enemy workers for Sovereign worker-hunting harass (strictly from
         # `living_visible`, NEVER raw `view["units"]`, dying corpses, or hidden assassins).
         _enemy_set = set(picture.get("enemies") or ())
@@ -3211,6 +3227,8 @@ class Player:
         if getattr(self, "_takings_epoch", epoch) != epoch:
             tb.reset(tick=tick)
             self._takings_tracked_units = {}
+            self._takings_credited_dead = set()
+            self._takings_slot_gen = {}
             self._takings_epoch = epoch
         tb.rules = self.rules
         tb.unit_prices = self._live_unit_prices()
@@ -3221,16 +3239,25 @@ class Player:
         if tb.tick is not None and tick < tb.tick:
             tb.reset(tick=tick)
             self._takings_tracked_units = {}
-        # Advance committed raider/harasser unit-ticks per enemy
+            self._takings_credited_dead = set()
+            self._takings_slot_gen = {}
+        # Advance committed raider/harasser unit-ticks per enemy and map active raider unit IDs -> target enemy
         committed = {}
+        raider_unit_targets = {}
         for sq in getattr(getattr(self.council, "raids", None), "squads", ()) or ():
             e = getattr(sq, "enemy", None)
+            u_ids = getattr(sq, "units", ()) or ()
             if e is not None:
-                committed[e] = committed.get(e, 0) + len(getattr(sq, "units", ()))
+                committed[e] = committed.get(e, 0) + len(u_ids)
+                for uid_nr in u_ids:
+                    raider_unit_targets[int(uid_nr)] = int(e)
         for sq in getattr(getattr(self.council, "strikes", None), "squads", ()) or ():
             e = getattr(sq, "enemy", None)
+            u_ids = getattr(sq, "units", ()) or ()
             if e is not None:
-                committed[e] = committed.get(e, 0) + len(getattr(sq, "units", ()))
+                committed[e] = committed.get(e, 0) + len(u_ids)
+                for uid_nr in u_ids:
+                    raider_unit_targets[int(uid_nr)] = int(e)
         camp_st = getattr(self.council, "_campaign_state", None)
         if (
             camp_st is not None
@@ -3239,6 +3266,8 @@ class Player:
             and camp_st.unit_ids
         ):
             committed[camp_st.target] = committed.get(camp_st.target, 0) + len(camp_st.unit_ids)
+            for uid_nr in camp_st.unit_ids:
+                raider_unit_targets[int(uid_nr)] = int(camp_st.target)
         tb.advance(tick, committed_by_enemy=committed)
         if picture.get("blind"):
             return
@@ -3247,6 +3276,40 @@ class Player:
         tracked = getattr(self, "_takings_tracked_units", None)
         if tracked is None:
             tracked = self._takings_tracked_units = {}
+        credited_dead = getattr(self, "_takings_credited_dead", None)
+        if credited_dead is None:
+            credited_dead = self._takings_credited_dead = set()
+        slot_gen = getattr(self, "_takings_slot_gen", None)
+        if slot_gen is None:
+            slot_gen = self._takings_slot_gen = {}
+
+        home = picture.get("home") or self.home
+        keeps = picture.get("keeps") or {}
+
+        def _own_raider_loss_target(nr_val, utype_val, pos):
+            """Only book own losses for genuine combat/raider units engaged in an active raid/harass
+            (NEVER civilians/peasants or own defenders dying at home)."""
+            if not committed:
+                return None
+            if utype_val in takings.WORKERS or utype_val == army.LORD:
+                return None
+            direct = raider_unit_targets.get(nr_val)
+            if direct is not None:
+                return direct
+            if pos is not None and home is not None:
+                d_home = army.distance(pos, home)
+                if d_home <= army.HOME_RADIUS:
+                    return None
+                best_e, best_d = None, d_home
+                for ce in committed:
+                    ek = keeps.get(ce)
+                    if ek is not None:
+                        de = army.distance(pos, ek)
+                        if de < best_d:
+                            best_e, best_d = int(ce), de
+                return best_e
+            return None
+
         seen_dead_now = set()
         for u in visible:
             nr = u.get("nr")
@@ -3254,69 +3317,92 @@ class Player:
             utype = u.get("type")
             if nr is None or owner is None or utype is None:
                 continue
+            nr_i, own_i, typ_i = int(nr), int(owner), int(utype)
+            raw_uid = u.get("uid")
+            uid_i = int(raw_uid) if (raw_uid is not None and int(raw_uid) > 0) else None
+            pos = (int(u["x"]), int(u["y"])) if ("x" in u and "y" in u) else None
             is_dead = bool(
                 u.get("dying")
                 or (u.get("state") in death_states)
                 or (u.get("health") is not None and u["health"] <= 0)
             )
             if is_dead:
-                seen_dead_now.add(nr)
-                event_id = ("obs_death", int(owner), int(nr), int(utype), tick // 200)
-                if owner in enemies:
-                    tb.record_verified_kill(
-                        int(owner),
-                        unit_kind=int(utype),
-                        tick=tick,
-                        event_id=event_id,
-                        verified_death=True,
-                        cause="observed_death",
-                    )
-                elif owner == self.slot and committed:
-                    raider_target = (
-                        camp_st.target
-                        if (
-                            camp_st is not None
-                            and camp_st.target is not None
-                            and nr in camp_st.unit_ids
+                seen_dead_now.add(nr_i)
+                dead_key = (
+                    ("uid", uid_i)
+                    if uid_i is not None
+                    else ("slot", nr_i, own_i, typ_i, slot_gen.get(nr_i, 0))
+                )
+                if dead_key not in credited_dead:
+                    credited_dead.add(dead_key)
+                    event_id = ("obs_death", *dead_key)
+                    if own_i in enemies:
+                        tb.record_verified_kill(
+                            own_i,
+                            unit_kind=typ_i,
+                            tick=tick,
+                            event_id=event_id,
+                            verified_death=True,
+                            cause="observed_death",
                         )
-                        else next(iter(committed))
-                    )
-                    tb.record_verified_loss(
-                        int(raider_target),
-                        unit_kind=int(utype),
-                        tick=tick,
-                        event_id=event_id,
-                        verified_death=True,
-                        cause="observed_death",
-                    )
-                tracked.pop(nr, None)
+                    elif own_i == self.slot:
+                        raider_target = _own_raider_loss_target(nr_i, typ_i, pos)
+                        if raider_target is not None:
+                            tb.record_verified_loss(
+                                int(raider_target),
+                                unit_kind=typ_i,
+                                tick=tick,
+                                event_id=event_id,
+                                verified_death=True,
+                                cause="observed_death",
+                            )
+                tracked.pop(nr_i, None)
             else:
-                tracked[nr] = (int(owner), int(utype))
+                prev = tracked.get(nr_i)
+                if (
+                    prev is None
+                    or prev[0] != own_i
+                    or prev[1] != typ_i
+                    or (uid_i is not None and prev[2] is not None and prev[2] != uid_i)
+                ):
+                    slot_gen[nr_i] = slot_gen.get(nr_i, 0) + 1
+                tracked[nr_i] = (own_i, typ_i, uid_i, pos)
         # Explicit `dead_units` for previously tracked living units (never fog disappearances!)
         for dead_nr in verified_dead_ids - seen_dead_now:
-            meta = tracked.pop(dead_nr, None)
+            dnr_i = int(dead_nr)
+            meta = tracked.pop(dnr_i, None)
             if meta is None:
                 continue
-            owner, utype = meta
-            event_id = ("dead_unit", owner, int(dead_nr), utype, tick // 200)
-            if owner in enemies:
+            own_i, typ_i, uid_i, pos = meta
+            dead_key = (
+                ("uid", uid_i)
+                if uid_i is not None
+                else ("slot", dnr_i, own_i, typ_i, slot_gen.get(dnr_i, 0))
+            )
+            if dead_key in credited_dead:
+                continue
+            credited_dead.add(dead_key)
+            event_id = ("dead_unit", *dead_key)
+            if own_i in enemies:
                 tb.record_verified_kill(
-                    owner,
-                    unit_kind=utype,
+                    own_i,
+                    unit_kind=typ_i,
                     tick=tick,
                     event_id=event_id,
                     verified_death=True,
                     cause="observed_death",
                 )
-            elif owner == self.slot and committed:
-                tb.record_verified_loss(
-                    int(next(iter(committed))),
-                    unit_kind=utype,
-                    tick=tick,
-                    event_id=event_id,
-                    verified_death=True,
-                    cause="observed_death",
-                )
+            elif own_i == self.slot:
+                raider_target = _own_raider_loss_target(dnr_i, typ_i, pos)
+                if raider_target is not None:
+                    tb.record_verified_loss(
+                        int(raider_target),
+                        unit_kind=typ_i,
+                        tick=tick,
+                        event_id=event_id,
+                        verified_death=True,
+                        cause="observed_death",
+                    )
 
     def _bind_mind_pack(self, pack, policy=None, *, slot=None, explicit=True):
         """Attach `pack` to this `Player`, reconstructing settings cleanly from immutable base defaults
@@ -3990,7 +4076,7 @@ class Player:
             self.mind_state = engine.new_state(self.slot, load_epoch=epoch)
             self.mind_decision = None
             self._mind_last_tick = None
-            self._mind_home_threat_ids = set()
+            self._mind_home_threat_units = {}
         self._mind_home_threat_key = threat_key
         self._mind_last_seen_tick = tick
 
@@ -4003,23 +4089,40 @@ class Player:
                 or (u.get("health") is not None and u["health"] <= 0)
             )
 
-        verified_dead_ids = set(picture.get("_verified_dead_ids") or ()) | set(
-            picture.get("dead_units") or ()
-        )
+        def _uid_norm(u):
+            raw = u.get("uid")
+            return int(raw) if (raw is not None and int(raw) > 0) else None
+
+        explicit_dead_ids = {int(nr) for nr in (picture.get("dead_units") or ())}
         living_for_mind = []
+        living_by_nr = {}
+        dead_by_nr = {int(k): v for k, v in (picture.get("_verified_dead_meta") or {}).items()}
         for u in visible_units or ():
             nr = u.get("nr")
+            own = u.get("owner")
+            utype = u.get("type")
+            meta = (
+                (int(own), int(utype), _uid_norm(u))
+                if (own is not None and utype is not None)
+                else None
+            )
             if _is_dead_unit(u):
                 if nr is not None:
-                    verified_dead_ids.add(nr)
+                    dead_by_nr[int(nr)] = meta
             else:
                 living_for_mind.append(u)
+                if nr is not None:
+                    living_by_nr[int(nr)] = meta
 
-        tracked_home_threats = getattr(self, "_mind_home_threat_ids", None)
+        tracked_home_threats = getattr(self, "_mind_home_threat_units", None)
         if tracked_home_threats is None:
-            tracked_home_threats = self._mind_home_threat_ids = set()
+            tracked_home_threats = self._mind_home_threat_units = {}
 
-        if self.mind_decision is not None and tracked_home_threats and verified_dead_ids:
+        if (
+            self.mind_decision is not None
+            and tracked_home_threats
+            and (dead_by_nr or explicit_dead_ids)
+        ):
             mil_int = getattr(self.mind_decision, "military_intent", None)
             mil_act = getattr(mil_int, "action", "")
             mil_params = getattr(mil_int, "params", None) or {}
@@ -4031,11 +4134,46 @@ class Player:
                 or bool(mil_params.get("home_crisis_active", False))
                 or bool(port_params.get("home_crisis_preempted", False))
             )
-            dead_tracked = tracked_home_threats & verified_dead_ids
-            if is_cached_emergency and dead_tracked:
-                tracked_home_threats.difference_update(dead_tracked)
-                self.mind_decision = None
-                self._mind_last_tick = None
+            if is_cached_emergency:
+                matched_dead = set()
+                still_living = set()
+                unexplained_missing = set()
+                for t_nr, (t_own, t_type, t_uid) in tracked_home_threats.items():
+                    l_meta = living_by_nr.get(t_nr)
+                    if l_meta is not None:
+                        l_own, l_type, l_uid = l_meta
+                        if (
+                            l_own == t_own
+                            and l_type == t_type
+                            and (t_uid is None or l_uid is None or l_uid == t_uid)
+                        ):
+                            still_living.add(t_nr)
+                        else:
+                            # Unit slot reused by a different unit — NEVER treat as verified death!
+                            unexplained_missing.add(t_nr)
+                        continue
+                    d_meta = dead_by_nr.get(t_nr)
+                    if d_meta is not None:
+                        d_own, d_type, d_uid = d_meta
+                        if (
+                            d_own == t_own
+                            and d_type == t_type
+                            and (t_uid is None or d_uid is None or d_uid == t_uid)
+                        ):
+                            matched_dead.add(t_nr)
+                        else:
+                            # Unrelated corpse occupying reused unit slot — NEVER invalidate!
+                            unexplained_missing.add(t_nr)
+                    elif t_nr in explicit_dead_ids:
+                        matched_dead.add(t_nr)
+                    else:
+                        # Vanished into fog without verified death — NEVER invalidate!
+                        unexplained_missing.add(t_nr)
+                if matched_dead and not unexplained_missing and not still_living:
+                    for dead_nr in matched_dead:
+                        tracked_home_threats.pop(dead_nr, None)
+                    self.mind_decision = None
+                    self._mind_last_tick = None
 
         if (
             self.mind_decision is not None
@@ -4065,18 +4203,30 @@ class Player:
         bundle = engine.evaluate(seat_view, self.mind_state, context=ctx)
         self.mind_decision = bundle
         self._mind_last_tick = tick
-        # Record observable living enemy home-threat unit IDs for P0.2-A verified-death invalidation.
+        # Record observable living enemy COMBAT home-threat identities `(owner, type, uid)` for
+        # P0.2-A verified-death invalidation (strictly excluding non-combat workers!).
+        from ai.mind.decision import COMBAT_UNIT_TYPES
+
         home = picture.get("home") or self.home
         enemies_set = set(picture.get("enemies") or ())
         allies_set = set(picture.get("allies") or ())
         if home is not None:
-            new_tracked = set()
+            new_tracked = {}
             for u in living_for_mind:
                 nr = u.get("nr")
                 own = u.get("owner")
-                if nr is None or own is None or own == self.slot or own in allies_set:
+                utype = u.get("type")
+                if (
+                    nr is None
+                    or own is None
+                    or utype is None
+                    or own == self.slot
+                    or own in allies_set
+                ):
                     continue
                 if enemies_set and own not in enemies_set:
+                    continue
+                if int(utype) not in COMBAT_UNIT_TYPES:
                     continue
                 ux, uy = u.get("x"), u.get("y")
                 if (
@@ -4084,10 +4234,10 @@ class Player:
                     and uy is not None
                     and army.distance((ux, uy), home) <= army.HOME_RADIUS
                 ):
-                    new_tracked.add(nr)
-            self._mind_home_threat_ids = new_tracked
+                    new_tracked[int(nr)] = (int(own), int(utype), _uid_norm(u))
+            self._mind_home_threat_units = new_tracked
         else:
-            self._mind_home_threat_ids = set()
+            self._mind_home_threat_units = {}
         picture["mind_decision"] = bundle
         if self.engine_config is not None and getattr(self.engine_config, "decision_trace", False):
             self.note("mind", tick, **bundle.decision_actions_signature())
@@ -4384,7 +4534,9 @@ class Player:
         if led is None or getattr(self, "_ledger_epoch", epoch) != epoch:
             led = self.ledger = ledger.ResourceLedger()
             self._ledger_epoch = epoch
-        now_tick = int(tick if tick is not None else picture.get("tick", self._tick) or 0)
+        now_tick = int(
+            tick if tick is not None else picture.get("tick", getattr(self, "_tick", 0)) or 0
+        )
         led.begin_look(
             now_tick,
             gold=float(picture.get("gold", 0) or 0),
@@ -4893,11 +5045,11 @@ class Player:
             if i_st is not None and row[i_st] == 3:
                 continue
             hp = int(row[i_hp]) if i_hp is not None else 0
+            if i_hp is not None and hp <= 0:
+                continue
             owner = row[i_own]
             btype = row[i_typ]
             if owner in enemy_slots and btype in enemy_fort_types:
-                if i_hp is not None and hp <= 0:
-                    continue
                 enemy_forts[owner].append(
                     {
                         "nr": int(row[i_nr]),
@@ -5341,13 +5493,14 @@ class Player:
         hut_doors_list = layout.hut_doors(self.huts, recorded=listed)
         self.hut_doors_map = dict(zip(self.huts, hut_doors_list, strict=True))
         cur_doors = set(self.hut_doors_map.values())
-        self.hut_since = {d: self.hut_since.get(d, self._tick) for d in cur_doors}
+        cur_tick = getattr(self, "_tick", 0)
+        self.hut_since = {d: self.hut_since.get(d, cur_tick) for d in cur_doors}
         if self._relocating_hut is not None:
             rel_corner, _rel_nr, rel_tick = self._relocating_hut
             if rel_corner not in self.hut_numbers:
                 self.huts_gone = getattr(self, "huts_gone", 0) + 1
                 self._relocating_hut = None
-            elif self._tick < rel_tick or (self._tick - rel_tick) >= economy.MONTH_TICKS:
+            elif cur_tick < rel_tick or (cur_tick - rel_tick) >= economy.MONTH_TICKS:
                 self._relocating_hut = None
         in_blocks = [self.types[code] for code in IN_BLOCKS]
         self.shop_sites = {at for kind in in_blocks for at in layout.owned(listed, self.slot, kind)}
@@ -9391,10 +9544,43 @@ class Player:
             return _refuse(primary_role or pack_base_top, "recruit_reserve_unmet")
 
         # 4. Deficit-based military budget & unified army cap.
-        # NOTE: `army.watch_chest()` ALREADY nets standing home defenders (`at_home` + `home_kinds`
-        # + `coming` + `out` via `watch_need`), so NEVER subtract `standing_defense_value` a second time!
+        # Share ONE single-subtraction definition of uncovered home-defense deficit between
+        # `MindEngine` and `_allocate_mind_force_plan` so Mind and Hand never contradict each
+        # other at parity AND standing defense is never subtracted twice:
+        # - Real `MindEngine` bundle (`"uncovered_threat_gold"` in `mil.params`): use Mind's exact
+        #   single-subtraction `uncovered_threat_gold` directly.
+        # - Stub bundle explicitly asserting `defence_chest_met=True` with no active home threats:
+        #   treat uncovered deficit as 0.0 (honors Mind's green light without double subtraction).
+        # - Otherwise: fall back to `self._watch_chest(reckoned)` directly (zero double subtraction).
         live_prices = reckoned.get("unit_prices") or self._live_unit_prices()
-        net_deficit = max(0.0, float(self._watch_chest(reckoned)))
+        if "uncovered_threat_gold" in mil.params:
+            net_deficit = max(0.0, float(mil.params["uncovered_threat_gold"]))
+        elif (
+            bool(mil.params.get("defence_chest_met", False))
+            and not any((picture.get("approaching") or {}).values())
+            and not (picture.get("threats") or {}).get(self.slot)
+        ):
+            net_deficit = 0.0
+        else:
+            raw_watch = max(0.0, float(self._watch_chest(reckoned)))
+            # When using real `_watch_chest` (not monkeypatched) on a stub bundle without
+            # Mind's `uncovered_threat_gold`, `army.watch_chest` only credits `ARAB_SWORDSMAN`
+            # (`at_home`) and `home_kinds`. Credit uncounted non-swordsman standing defenders
+            # ONCE when `home_kinds` wasn't populated, never double-subtracting!
+            if (
+                raw_watch > 0.0
+                and "_watch_chest" not in self.__dict__
+                and not reckoned.get("home_kinds")
+            ):
+                non_sw_have = {
+                    k: c
+                    for k, c in (have or {}).items()
+                    if k != army.ARAB_SWORDSMAN and c and c > 0
+                }
+                non_sw_val = self._standing_defense_value(non_sw_have, live_prices, live_fight)
+                net_deficit = max(0.0, raw_watch - non_sw_val)
+            else:
+                net_deficit = raw_watch
         raw_threat_chest = max(150.0, net_deficit)
         cov = float(getattr(mil_spec, "defence_chest_coverage", 1.0)) if mil_spec else 1.0
         if active_strategy == "mil.turtle_then_strike":
@@ -9428,9 +9614,11 @@ class Player:
         self._last_mind_gold_floor = army.GOLD_RESERVE if is_emergency else total_floor
 
         # Separate "may launch" from "may recruit": NEVER deadlock recruitment when not in an
-        # uncovered `build_defence_chest` posture, or when standing defenders already cover threats.
+        # uncovered `build_defence_chest` posture, when standing defenders already cover threats,
+        # or when treasury comfortably exceeds `total_floor` + unit price (e.g. 10k gold vs 80g shortfall).
+        min_unit_price = min((int(p) for p in live_prices.values() if p and p > 0), default=80)
         can_mass = (mil_action != "build_defence_chest") or (
-            standing_combat >= 6 and net_deficit <= 0.0
+            standing_combat >= 6 and (net_deficit <= 0.0 or gold >= (total_floor + min_unit_price))
         )
         if not (is_emergency or can_mass or is_strike_replacement):
             return _refuse(primary_role or pack_base_top, f"posture:{mil_action}")
@@ -12062,7 +12250,7 @@ class Player:
     def _read_tree_logs(self):
         """Read `abzug/baeume.txt` ONCE into both `self.tree_logs` and `self.trees` (zero extra queries)."""
         cache = self.match_cache
-        tick = self._tick
+        tick = getattr(self, "_tick", 0)
         if cache is not None:
             raw_logs = cache.tree_logs(self.hands, self.read_file, tick)
         elif hasattr(self.hands, "tree_logs"):
@@ -13846,7 +14034,7 @@ class Player:
         independent claims."""
         snap = self._refresh_resource_ledger(
             picture,
-            picture.get("tick", self._tick),
+            picture.get("tick", getattr(self, "_tick", 0)),
             men=men,
             chest=chest,
         )

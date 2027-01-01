@@ -3586,10 +3586,11 @@ local function einzelbefehl(cmd)
         end
       end
     end
+    local maxSnapU = einheitObergrenze(readInt(0x01387F38) or 0)
     local parts = {}
     for _, rawId in ipairs(ids) do
       local nr = tonumber(rawId) or 0
-      if nr >= 1 and nr <= MAX_UNIT_ID and nr == math.floor(nr) then
+      if nr >= 1 and nr <= maxSnapU and nr == math.floor(nr) then
         local u = 0x0138854C + nr * 1168
         local who = readWord(u + 0x8C) or 0
         if who ~= 0 then

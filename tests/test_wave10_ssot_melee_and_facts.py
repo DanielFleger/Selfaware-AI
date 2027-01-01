@@ -690,3 +690,42 @@ def test_p06_battle_immutable_table_association_and_live_vs_combat_rules_parity(
     assert battle.fight({UT_A_SWORDSMAN: 10}, {UT_E_SWORD: 10}, VANILLA, 0) != battle.fight(
         {UT_A_SWORDSMAN: 10}, {UT_E_SWORD: 10}, asc_live, 0
     )
+
+
+def test_wave10_1_unified_facts_addresses_match_automated_toolkit_ssot():
+    """Verify Unified `ai/facts.py` memory addresses & player offsets match the automated
+    OpenSHC-Tools-AI `canonical/openshc-facts.v1.json` SSOT with zero drift."""
+    facts_json = (
+        Path(__file__).resolve().parents[2]
+        / "OpenSHC-Tools-AI"
+        / "canonical"
+        / "openshc-facts.v1.json"
+    )
+    if not facts_json.is_file():
+        pytest.skip("OpenSHC-Tools-AI sibling repo not present")
+    data = json.loads(facts_json.read_text(encoding="utf-8"))
+    addrs = data["addresses_shc_3bb0a8c1"]
+    poff = data["player_data_offsets"]
+    assert facts.PLAYERS == int(addrs["GameState_playerDataArray"])
+    assert facts.UNITS_STATE == int(addrs["UnitsState_base"])
+    assert facts.UNITS == int(addrs["UnitsState_unitsArray"])
+    assert facts.BUILDINGS == int(addrs["DAT_BuildingsState"]) + 0x14
+    assert facts.BUILDING_COUNT == int(addrs["DAT_BuildingsState"]) + 0x08
+    assert facts.TICK == int(addrs["MapAndTimeState_totalGameTicksUnk"])
+    assert facts.GAMECORE_MAP_TIME_IN_TICKS == int(addrs["GameCore_mapTimeInTicks"])
+    assert facts.VIEW == int(addrs["currentMenuViewType"])
+    assert facts.FULL_ID == int(addrs["currentPlayerFullIDArray"])
+    assert facts.CURRENT_AI == int(addrs["currentAIArray"])
+    assert facts.TEAMS == int(addrs["GameState_playerTeams"])
+    assert facts.GAME_OVER == int(addrs["GameState_gameOver"])
+    assert facts.PLAYER_ALIVE == int(addrs["GameState_playerIsAlive"])
+    assert facts.SALE_PRICES == int(addrs["RenderingDefinedData_SalesPrices"])
+    assert facts.BUY_PRICES == int(addrs["RenderingDefinedData_BuyPrices"])
+    assert facts.START_GOLD_BASE == int(addrs["RenderingDefinedData_StartGoldTable"])
+    assert facts.AI_TYPE_OFFSET == int(poff["aiType"])
+    assert facts.AT_FIRE_OFFSET == int(poff["peasantsAtCampfire"])
+    assert facts.GOODS_OFFSET == int(poff["currentResources"])
+    assert facts.LAST_MONTH_TAX_OFFSET == int(poff["lastMonthsIncomeTax"])
+    assert facts.LORD_KILLED_BY_OFFSET == int(poff["lordKilledByPlayerID"])
+    assert facts.TROOPS_LOST_OFFSET == int(poff["troopsLost"])
+    assert facts.TROOPS_KILLED_OFFSET == int(poff["troopsKilled"])

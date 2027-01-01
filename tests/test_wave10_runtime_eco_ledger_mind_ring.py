@@ -651,6 +651,12 @@ def test_opus7_12_month_delivered_bounded_caches_directed_bfs_and_position_keyed
                     "popularity": 7500,
                     "tax_level": 3,
                     "rations": 2,
+                    "pop_food": 0,
+                    "pop_crowding": 0,
+                    "pop_ale": 0,
+                    "pop_religion": 0,
+                    "pop_fear": 0,
+                    "pop_fair": 0,
                     "goods": [0] * 24,
                 }
             ],
@@ -1292,6 +1298,12 @@ def test_opus8_peasant_allocation_and_takings_verified_deaths_and_frozen_isolati
                     "popularity": 7500,
                     "tax_level": 3,
                     "rations": 2,
+                    "pop_food": 0,
+                    "pop_crowding": 0,
+                    "pop_ale": 0,
+                    "pop_religion": 0,
+                    "pop_fear": 0,
+                    "pop_fair": 0,
                     "goods": [0] * 24,
                 }
             ],
@@ -1418,3 +1430,491 @@ def test_opus11_sovereign_worker_hunting_harass_strict_l0_fair():
     )
     assert out_guarded[0]["target"] == 701
     assert not out_guarded[0]["because"].get("worker_hunt")
+
+
+# ===========================================================================
+# GROUP 6: Wave 10.1 Astra + Opus Sign-Off Blocker Regressions
+# ===========================================================================
+
+
+def test_wave10_1_opus1_real_mind_parity_recruits_at_561_1k_2k_3k_and_10k_forced():
+    """Opus Blocker #1: Real `MindEngine` + `raise_men` agrees on uncovered defense deficit and
+    recruits cleanly at parity across 561g, 1,000g, 2,000g, 3,000g (Vanilla & Ascension) AND
+    never stalls at 10,000g over an 80g shortfall under forced `build_defence_chest`."""
+    asc = _ascension_rules()
+    cases = [
+        (corpus.VANILLA, "eco_boomer", 561, 12, 10),
+        (corpus.VANILLA, "eco_boomer", 1000, 20, 20),
+        (corpus.VANILLA, "siege_fortress", 2000, 20, 20),
+        (asc, "eco_boomer", 2000, 20, 20),
+        (asc, "siege_fortress", 3000, 20, 20),
+    ]
+    for ruleset, pack_id, gold_val, my_archers, foe_swords in cases:
+        p, dh = _make_player(rules=ruleset, pack_id=pack_id)
+        p.home = (100, 100)
+        p.castles = {2: (100, 100), 1: (250, 250)}
+        p.survey = lambda *_a, **_k: None
+        p.council.strikes.offer = lambda _pic: None
+        p.council.strikes.waits = lambda _pic: []
+        p.council.strikes.first = lambda _pic: False
+        p.council.strikes.wants_slaves = lambda _pic: False
+        p.council.strikes.claims = lambda: {}
+        p.council.wants_shooters = lambda _pic: 0
+        p.council.raids.waits = lambda _pic: 0
+        p.council.raids.offer = lambda _pic: None
+        rows = [
+            [1, 2, facts.LORD, 100, 100, 150000, 1, 100, 100, 0],
+            [2, 1, facts.LORD, 250, 250, 150000, 1, 250, 250, 0],
+        ]
+        for i in range(20):
+            rows.append([20 + i, 2, facts.PEASANT, 101, 101, 5000, 7, 101, 101, 0])
+        for i in range(my_archers):
+            rows.append([100 + i, 2, facts.ARAB_ARCHER, 104, 104, 10000, 1, 104, 104, 0])
+        for i in range(foe_swords):
+            rows.append([300 + i, 1, facts.ARAB_SWORDSMAN, 240, 240, 20000, 1, 240, 240, 0])
+        goods_vec = [0] * 24
+        goods_vec[1] = 80  # wood
+        goods_vec[14] = gold_val  # gold
+        view = {
+            "view": facts.MATCH_VIEW,
+            "tick": 2400,
+            "map": "Green Haven",
+            "seed": 7,
+            "players": [
+                {
+                    "slot": 2,
+                    "team": 1,
+                    "gold": gold_val,
+                    "population": 40,
+                    "housing": 64,
+                    "popularity": 7500,
+                    "food": 80,
+                    "tax_level": 3,
+                    "rations": 2,
+                    "pop_food": 0,
+                    "pop_crowding": 0,
+                    "pop_ale": 0,
+                    "pop_religion": 0,
+                    "pop_fear": 0,
+                    "pop_fair": 0,
+                    "goods": list(goods_vec),
+                },
+                {
+                    "slot": 1,
+                    "team": 2,
+                    "gold": gold_val,
+                    "population": 40,
+                    "housing": 64,
+                    "popularity": 7500,
+                    "food": 80,
+                    "tax_level": 3,
+                    "rations": 2,
+                    "pop_food": 0,
+                    "pop_crowding": 0,
+                    "pop_ale": 0,
+                    "pop_religion": 0,
+                    "pop_fear": 0,
+                    "pop_fair": 0,
+                    "goods": list(goods_vec),
+                },
+            ],
+            "buildings": {
+                f"2:{facts.POST_TYPE}": 1,
+                f"2:{facts.MARKET_TYPE}": 1,
+                f"2:{facts.GRANARY_TYPE}": 1,
+                f"2:{facts.HUT_TYPE}": 4,
+                f"2:{facts.KEEPS[0]}": 1,
+                f"1:{facts.KEEPS[0]}": 1,
+            },
+            "units": {
+                f"2:{facts.PEASANT}": 20,
+                "2:3": 4,
+                f"2:{facts.LORD}": 1,
+                f"2:{facts.ARAB_ARCHER}": my_archers,
+                f"1:{facts.LORD}": 1,
+                f"1:{facts.ARAB_SWORDSMAN}": foe_swords,
+            },
+        }
+        seen = {
+            "tick": 2400,
+            "units": {
+                "columns": [
+                    "number",
+                    "owner",
+                    "type",
+                    "x",
+                    "y",
+                    "health",
+                    "state",
+                    "walk_x",
+                    "walk_y",
+                    "melee_target",
+                ],
+                "rows": rows,
+            },
+            "buildings": {
+                "columns": ["number", "owner", "type", "x", "y"],
+                "rows": [
+                    [10, 2, facts.KEEPS[0], 100, 100],
+                    [11, 1, facts.KEEPS[0], 250, 250],
+                ],
+            },
+        }
+        pic = p.sight(view, seen)
+        p.pictured = pic
+        p.raise_men(view, pic)
+        assert dh.recruited, (
+            f"{ruleset.name}/{pack_id}@{gold_val}g ({my_archers}v{foe_swords}) refused: "
+            f"{getattr(p, 'last_mind_force_refusal', None)}"
+        )
+
+    # Forced `build_defence_chest` at 10,000g over an 80g shortfall MUST still recruit!
+    p_f, _ = _make_player(rules=corpus.VANILLA, pack_id="eco_boomer")
+    pic_f = _base_picture(
+        p_f,
+        gold=10000,
+        units={facts.PEASANT: 16, facts.ARAB_ARCHER: 30},
+        buildings={army.POST_TYPE: 1},
+    )
+    reckoned_f = dict(
+        pic_f, idle_peasants=16, strike_peasants=16, unit_prices=p_f._live_unit_prices()
+    )
+    bundle_f = _mind_bundle(
+        mil_action="build_defence_chest",
+        mil_params={"primary_role": "ranged_dps", "uncovered_threat_gold": 80.0},
+    )
+    res_f = p_f._allocate_mind_force_plan(
+        tick=2400,
+        picture=pic_f,
+        reckoned=reckoned_f,
+        mind_bundle=bundle_f,
+        live_fight=p_f._live_fight(),
+        wanted=None,
+        quick=False,
+        free=16,
+        fire=16,
+        gold=10000,
+        have=pic_f["units"],
+        standing_combat=30,
+        n_enemies=1,
+        open_jobs=0,
+        view={"tick": 2400},
+    )
+    assert res_f is not None
+
+
+def test_wave10_1_takings_single_corpse_across_200_tick_boundary_and_no_home_peasant_loss():
+    """Opus #3 + Astra P0.4: Unchanged corpse visible across tick 1190..1600 (and 5 dying assassins
+    across 1399..1400) counts ONCE, and an own peasant dying at home is NEVER booked as a raid loss."""
+    p, _ = _make_player(rules=corpus.VANILLA, pack_id="sovereign")
+    p.frozen = False
+    p.home = (100, 100)
+    # Active harass squad against enemy 1
+    p.council._campaign_state = SimpleNamespace(
+        mode="harass", target=1, unit_ids=frozenset({501, 502})
+    )
+    pic = _base_picture(p, tick=1190, home=(100, 100), keeps={2: (100, 100), 1: (240, 240)})
+
+    # 1. Single enemy peasant corpse seen across ticks 1190, 1200, 1399, 1400, 1600 -> 1 kill ONLY!
+    corpse_peasant = {
+        "nr": 700,
+        "owner": 1,
+        "type": facts.PEASANT,
+        "x": 235,
+        "y": 235,
+        "state": 111,
+        "health": 0,
+        "dying": True,
+    }
+    for t in (1190, 1200, 1399, 1400, 1600):
+        p._update_takings(t, pic, [corpse_peasant], {700})
+    assert p.takings.telemetry["worker_kills"] == 1
+
+    # 2. Five unchanged dying enemy assassins across ticks 1399 -> 1400 -> 5 kills ONLY (never 10)!
+    dying_assassins = [
+        {
+            "nr": 710 + i,
+            "owner": 1,
+            "type": facts.ASSASSIN,
+            "x": 108,
+            "y": 108,
+            "state": 111,
+            "health": 0,
+            "dying": True,
+        }
+        for i in range(5)
+    ]
+    p._update_takings(1399, pic, dying_assassins, {710 + i for i in range(5)})
+    p._update_takings(1400, pic, dying_assassins, {710 + i for i in range(5)})
+    assert p.takings.telemetry["soldier_kills"] == 5
+
+    # 3. Own peasant dying at home MUST NOT be booked as a raid loss against enemy 1!
+    home_peasant = {
+        "nr": 801,
+        "owner": 2,
+        "type": facts.PEASANT,
+        "x": 102,
+        "y": 102,
+        "state": 111,
+        "health": 0,
+        "dying": True,
+    }
+    p._update_takings(1405, pic, [home_peasant], {801})
+    assert p.takings.telemetry["own_losses"] == 0
+
+    # 4. Actual own raider (nr=501, Horse Archer in harass squad) dying IS booked once!
+    raider_dead = {
+        "nr": 501,
+        "owner": 2,
+        "type": facts.HORSE_ARCHER,
+        "x": 230,
+        "y": 230,
+        "state": 111,
+        "health": 0,
+        "dying": True,
+    }
+    p._update_takings(1410, pic, [raider_dead], {501})
+    p._update_takings(1610, pic, [raider_dead], {501})
+    assert p.takings.telemetry["own_losses"] == 1
+
+
+def test_wave10_1_p02_mind_fog_worker_death_and_slot_reuse_never_clear_emergency():
+    """Astra P0.2: 5 assassins + 1 worker at tick 1200; at 1201 assassins vanish into fog and only
+    the worker dies (or an unrelated corpse occupies a reused slot) -> `emergency_home_defense`
+    MUST stay active under BOTH fairness profiles!"""
+    for fp in ("fair_human_strict", "fair_vs_shc_ai"):
+        pack = dataclasses.replace(get_builtin_pack("sovereign"), fairness_profile=fp)
+        p, _ = _make_player(rules=corpus.VANILLA)
+        p.fairness_profile = fp
+        p._base_fairness_profile = fp
+        p._bind_mind_pack(pack, explicit=True)
+        p.home = (100, 100)
+
+        def _mk_view(t):
+            return {
+                "view": facts.MATCH_VIEW,
+                "tick": t,
+                "players": [
+                    {
+                        "slot": 2,
+                        "team": 1,
+                        "gold": 200,
+                        "population": 16,
+                        "housing": 24,
+                        "popularity": 7500,
+                        "food": 40,
+                        "tax_level": 3,
+                        "rations": 2,
+                        "goods": [0] * 24,
+                    },
+                    {
+                        "slot": 1,
+                        "team": 2,
+                        "gold": 200,
+                        "population": 16,
+                        "housing": 24,
+                        "popularity": 7500,
+                        "food": 40,
+                        "tax_level": 3,
+                        "rations": 2,
+                        "goods": [0] * 24,
+                    },
+                ],
+                "buildings": {},
+                "units": {},
+            }
+
+        own_lord = {
+            "nr": 1,
+            "uid": 1001,
+            "owner": 2,
+            "type": facts.LORD,
+            "x": 100,
+            "y": 100,
+            "health": 150000,
+            "state": 1,
+        }
+        assns_live = [
+            {
+                "nr": 600 + i,
+                "uid": 9000 + i,
+                "owner": 1,
+                "type": facts.ASSASSIN,
+                "x": 103 + i,
+                "y": 103,
+                "health": 10000,
+                "state": 1,
+            }
+            for i in range(5)
+        ]
+        worker_live = {
+            "nr": 650,
+            "uid": 9500,
+            "owner": 1,
+            "type": facts.PEASANT,
+            "x": 106,
+            "y": 106,
+            "health": 5000,
+            "state": 1,
+        }
+        pic0 = _base_picture(p, tick=1200, home=(100, 100), keeps={2: (100, 100), 1: (250, 250)})
+        b0 = p._evaluate_mind(_mk_view(1200), pic0, [own_lord, *assns_live, worker_live])
+        assert b0.military_intent.action == "emergency_home_defense"
+
+        # Case A: 5 assassins vanish into fog while ONLY the worker dies -> MUST stay cached emergency!
+        worker_dead = dict(worker_live, state=111, health=0, dying=True)
+        pic1 = _base_picture(p, tick=1201, home=(100, 100), keeps={2: (100, 100), 1: (250, 250)})
+        b1 = p._evaluate_mind(_mk_view(1201), pic1, [own_lord, worker_dead])
+        assert b1.military_intent.action == "emergency_home_defense"
+
+        # Case B: Unrelated dying workers occupy reused slots 600..604 -> MUST stay cached emergency!
+        reused_dead = [
+            {
+                "nr": 600 + i,
+                "uid": 9900 + i,
+                "owner": 1,
+                "type": facts.PEASANT,
+                "x": 103 + i,
+                "y": 103,
+                "health": 0,
+                "state": 111,
+                "dying": True,
+            }
+            for i in range(5)
+        ]
+        pic2 = _base_picture(p, tick=1202, home=(100, 100), keeps={2: (100, 100), 1: (250, 250)})
+        b2 = p._evaluate_mind(_mk_view(1202), pic2, [own_lord, *reused_dead])
+        assert b2.military_intent.action == "emergency_home_defense"
+
+        # Case C: Exact same 5 assassins (matching owner, type, uid) die -> IMMEDIATELY invalidates!
+        assns_dead = [dict(a, state=111, health=0, dying=True) for a in assns_live]
+        pic3 = _base_picture(p, tick=1203, home=(100, 100), keeps={2: (100, 100), 1: (250, 250)})
+        b3 = p._evaluate_mind(_mk_view(1203), pic3, [own_lord, *assns_dead])
+        assert b3.military_intent.action != "emergency_home_defense"
+
+
+def test_wave10_1_p03_p07_sight_fairness_propagation_single_grid_and_zero_hp_own_gates(monkeypatch):
+    """Astra P0.3, P0.7 & own-gate zero-HP exclusion:
+    1. Real `Player.sight()` propagates `strict_fairness=True` & `fairness_profile`, so changing AI 1
+       to AI 2 yields identical `Aims.growth()` and `felt()`.
+    2. Real `Player.sight()` with 1,024 units constructs `_SoldierGrid` ONCE (not twice!).
+    3. `_extract_fortifications()` excludes zero-HP destroyed OWN gates/towers as well as enemy ones."""
+    from ai.brain import aims as aims_mod
+
+    sit_mod = run.situation
+    p_strict, _ = _make_player(rules=corpus.VANILLA)
+    p_strict.fairness_profile = "fair_human_strict"
+    p_strict.home = (100, 100)
+    p_strict.castles = {2: (100, 100), 1: (250, 250)}
+
+    def _sight_for_ai(ai_id):
+        rows = [[1, 2, facts.LORD, 100, 100, 150000, 1, 100, 100, 0]]
+        for i in range(512):
+            rows.append(
+                [10 + i, 2, facts.ARCHER, 102 + (i % 16), 102 + (i // 16), 8000, 1, 102, 102, 0]
+            )
+        # Put 1 enemy assassin within sight of our archers (110, 102) so BOTH visible_units()
+        # and read() see an enemy assassin, plus 510 hidden distant assassins!
+        rows.append([599, 1, facts.ASSASSIN, 110, 102, 10000, 1, 110, 102, 0])
+        for i in range(510):
+            rows.append(
+                [600 + i, 1, facts.ASSASSIN, 240 + (i % 16), 240 + (i // 16), 10000, 1, 240, 240, 0]
+            )
+        v = {
+            "view": facts.MATCH_VIEW,
+            "tick": 2000,
+            "map": "Green Haven",
+            "seed": 1,
+            "players": [
+                {
+                    "slot": 2,
+                    "team": 1,
+                    "gold": 1000,
+                    "population": 20,
+                    "housing": 32,
+                    "popularity": 7500,
+                    "food": 50,
+                    "tax_level": 3,
+                    "rations": 2,
+                    "pop_food": 0,
+                    "pop_crowding": 0,
+                    "pop_ale": 0,
+                    "pop_religion": 0,
+                    "pop_fear": 0,
+                    "pop_fair": 0,
+                    "goods": [0] * 24,
+                },
+                {
+                    "slot": 1,
+                    "team": 2,
+                    "current_ai": ai_id,
+                    "human_entry": -1,
+                    "gold": 1000,
+                    "population": 20,
+                    "housing": 32,
+                    "popularity": 7500,
+                    "food": 50,
+                    "tax_level": 3,
+                    "rations": 2,
+                    "pop_food": 0,
+                    "pop_crowding": 0,
+                    "pop_ale": 0,
+                    "pop_religion": 0,
+                    "pop_fear": 0,
+                    "pop_fair": 0,
+                    "goods": [0] * 24,
+                },
+            ],
+            "buildings": {f"2:{facts.KEEPS[0]}": 1, f"1:{facts.KEEPS[0]}": 1},
+            "units": {f"2:{facts.LORD}": 1, f"2:{facts.ARCHER}": 512, f"1:{facts.ASSASSIN}": 511},
+        }
+        s = {
+            "tick": 2000,
+            "units": {
+                "columns": [
+                    "number",
+                    "owner",
+                    "type",
+                    "x",
+                    "y",
+                    "health",
+                    "state",
+                    "walk_x",
+                    "walk_y",
+                    "melee_target",
+                ],
+                "rows": rows,
+            },
+            "buildings": {
+                "columns": ["number", "owner", "type", "x", "y", "health", "state"],
+                "rows": [
+                    [10, 2, facts.KEEPS[0], 100, 100, 1000, 1],
+                    [11, 1, facts.KEEPS[0], 250, 250, 1000, 1],
+                    [20, 2, facts.GATEHOUSE_SMALL_TYPE, 110, 100, 0, 1],  # destroyed own gate!
+                    [21, 2, facts.GATEHOUSE_SMALL_TYPE, 115, 100, 500, 1],  # standing own gate!
+                    [22, 1, facts.GATEHOUSE_SMALL_TYPE, 240, 250, 0, 1],  # destroyed enemy gate!
+                ],
+            },
+        }
+        return p_strict.sight(v, s)
+
+    grid_builds = []
+    orig_grid = sit_mod._SoldierGrid
+
+    class _CountingGrid(orig_grid):
+        def __init__(self, *args, **kwargs):
+            grid_builds.append(len(args[0]) if args else 0)
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(sit_mod, "_SoldierGrid", _CountingGrid)
+    pic_ai1 = _sight_for_ai(1)
+    assert len(grid_builds) == 1, f"Expected 1 _SoldierGrid build in sight(), got {grid_builds}"
+    assert pic_ai1["strict_fairness"] is True
+    assert pic_ai1["fairness_profile"] == "fair_human_strict"
+    # Zero-HP destroyed own gate 20 and enemy gate 22 are excluded; standing own gate 21 kept!
+    assert [g["id"] for g in pic_ai1["fortress_gates"]] == [21]
+    assert pic_ai1["enemy_fortifications"][1] == []
+
+    pic_ai2 = _sight_for_ai(2)
+    assert aims_mod.felt(pic_ai1, 1) == aims_mod.felt(pic_ai2, 1)
+    assert aims_mod.Aims().growth(pic_ai1, 1, 8000) == aims_mod.Aims().growth(pic_ai2, 1, 8000)

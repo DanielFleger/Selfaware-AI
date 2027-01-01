@@ -174,6 +174,8 @@ def building_costs_for_rules(rules=None):
     """Return `(gate_stone, bridge_wood)` from live `rules.building_costs`, falling back to Vanilla."""
     if rules is None:
         return GATE_STONE, BRIDGE_WOOD
+    if isinstance(rules, dict) and "gate_stone" in rules and "bridge_wood" in rules:
+        return int(rules["gate_stone"]), int(rules["bridge_wood"])
     b_costs = getattr(rules, "building_costs", None)
     if b_costs is None and isinstance(rules, dict):
         b_costs = rules.get("building_costs")
@@ -195,6 +197,14 @@ def building_costs_for_rules(rules=None):
         )
     )
     return gate_stone, bridge_wood
+
+
+def picklable_rules_costs(rules=None):
+    """Extract a plain picklable `dict[str, int]` of ring building costs for subprocess workers."""
+    if rules is None:
+        return None
+    gate_stone, bridge_wood = building_costs_for_rules(rules)
+    return {"gate_stone": int(gate_stone), "bridge_wood": int(bridge_wood)}
 
 
 WIDTH = 3  # source: Daniel 25.12.2026 - a moat three to four tiles wide
