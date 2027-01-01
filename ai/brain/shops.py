@@ -36,6 +36,8 @@ LANE = 1  # source: Daniel 25.12.2026, of his blocks: a tile apart
 WANTED = 24  # source: Daniel 25.12.2026: about so many weapon buildings he builds
 FAR = 16  # source: reckoned 26.12.2026 with works.by_place - a workshop whose man walks farther to the stockpile than so many
 # tiles does not bring its price back within run.py's DURABLE_MONTHS
+FAR_IDLE = 40  # source: probe 1 of 31.12.2026 - the same reckoning without the price, for gold that lies idle (run.py, idle_gold): at
+# so many tiles a fletcher still brings 3 gold a month, and a woodcutter of hers brought 0.4 when all farm land was in use
 STORES = 8  # so many places nearest to the stockpile are tried for the armoury: the eighth is already farther than a block
 RING = (
     ((2, 4), (1, 4), (0, 4))
@@ -113,14 +115,14 @@ def _to_stockpile(block, steps):
     return [None if at is None else ways[at] + steps[lane[out]] for at in doors]
 
 
-def laid(free, ground, wood, piles, begun=(), wanted=WANTED + 1, others=()):
+def laid(free, ground, wood, piles, begun=(), wanted=WANTED + 1, others=(), far=FAR):
     """The corners of her blocks: the ones `begun`, and new ones until `wanted` places are free in them - the block whose
     men walk least first, a whole one before a part of one. `free`: the corners the game has a place for a workshop at.
     `ground`: the tiles one can walk on. `wood`: the tiles in her stockpile the wood is fetched at. `piles`: [(corner,
     side)] of her stockpile's blocks and of ground that is wanted for another one: a lane stays free around them.
     `others`: tiles from which people go to her stockpile, or by it. A block that would shut one of them off from it is
     none: beside a crossing of eight tiles between her fire and the wood a plan had closed it (the eleventh checker,
-    26.12.2026)."""
+    26.12.2026). `far`: how far from the stockpile a man of hers may work at most."""
     steps = walks([tile for tile in wood if tile in ground], ground)
     others = {tile for tile in others if tile in steps}
     blocks = list(begun)
@@ -134,13 +136,16 @@ def laid(free, ground, wood, piles, begun=(), wanted=WANTED + 1, others=()):
 
     offers = {}
     for block in {(x - dx, y - dy) for x, y in free for dx in (0, SIDE) for dy in (0, SIDE)}:
-        far = [
+        # what costs little to know comes first: with ways of 40 tiles there are 11,000 corners to look at
+        if not apart(block) or all(steps.get(tile, far + 1) > far for tile in around(block, BLOCK)):
+            continue
+        near = [
             way
             for cell, way in zip(cells(block), _to_stockpile(block, steps), strict=True)
-            if cell in free and way is not None and way <= FAR
+            if cell in free and way is not None and way <= far
         ]
-        if far and apart(block):
-            offers[block] = (sum(FAR + 1 - way for way in far), len(far))
+        if near:
+            offers[block] = (sum(far + 1 - way for way in near), len(near))
     while left > 0 and offers:
         best = max(offers, key=lambda block: (offers[block], block))
         gain = offers.pop(best)
@@ -148,7 +153,9 @@ def laid(free, ground, wood, piles, begun=(), wanted=WANTED + 1, others=()):
             continue
         left -= gain[1]
         blocks.append(best)
-        offers = {block: gain for block, gain in offers.items() if apart(block)}
+        offers = {
+            block: gain for block, gain in offers.items() if _gap(block, BLOCK, best, BLOCK) >= LANE
+        }
     return blocks
 
 
@@ -161,16 +168,17 @@ def _shut(others, blocks, free, ground, wood):
 
 def _gap(one, its, other, side):
     """How many tiles lie between two squares; less than 0 when they share one."""
-    return max(max(other[k] - one[k] - its, one[k] - other[k] - side) for k in (0, 1))
+    (x, y), (i, j) = one, other
+    return max(i - x - its, x - i - side, j - y - its, y - j - side)
 
 
 class Plan:
     """Her blocks with the ways of every place in them, once all of them are built.
     `ways`: place -> (tiles from its entrance to the wood in her stockpile, tiles to the armoury's); `store`: the
     armoury's place; `places`: both, the ground nothing else is built on. A place whose man could not walk to the
-    stockpile is none."""
+    stockpile, or would have to walk farther than `far`, is none."""
 
-    def __init__(self, blocks, free, ground, wood, store=None):
+    def __init__(self, blocks, free, ground, wood, store=None, far=FAR):
         self.blocks, self.store, self.ways = list(blocks), None, {}
         fixed = set() if store is None else tiles(store, SIDE)
         places, near = None, [cell for at in self.blocks for cell in cells(at) if cell in free]
@@ -180,7 +188,7 @@ class Plan:
             lanes = ground - fixed - {tile for place in places for tile in tiles(place, SIDE)}
             steps = walks([tile for tile in wood if tile in lanes], lanes)
             doors = {place: door(place, steps) for place in places}
-            near = [place for place in places if doors[place] and steps[doors[place]] <= FAR]
+            near = [place for place in places if doors[place] and steps[doors[place]] <= far]
         if store is None:
             # the armoury makes a round longer for everybody, so it stands near the stockpile itself
             stores = sorted(doors, key=lambda place: (steps[doors[place]], place))[:STORES]
@@ -189,8 +197,10 @@ class Plan:
             doors[store] = door(store, steps)
         best = None
         for place in stores:
-            far = walks([doors[place]], lanes) if doors[place] is not None else {}
-            ways = {p: (steps[at], far[at]) for p, at in doors.items() if p != place and at in far}
+            away = walks([doors[place]], lanes) if doors[place] is not None else {}
+            ways = {
+                p: (steps[at], away[at]) for p, at in doors.items() if p != place and at in away
+            }
             rounds = sum(sum(way) for way in ways.values())
             if best is None or (-len(ways), rounds, place) < best[0]:
                 best = (-len(ways), rounds, place), ways

@@ -248,7 +248,7 @@ def test_every_command_her_hands_send_stands_in_the_list_her_starter_checks():
         return [
             "POKE 0x0191DE18 POKE 0x011654E0 GEBAEUDE: KOSTEN Typ 3: Holz 3->3 PLATZSUCHE geprueft: (1,1) BAUE "
             "abgesetzt=true ROHSTOFFKARTE LAGEBILD WERBE SPIELBEFEHL WEGTEST 7: 1 PEEK WEGKARTE ANGRIFF eingereiht "
-            "Tick 9: 1 Einheiten, Schlange 1 PLATZKARTE ABREISSEN HALTEN Tick 9: 1 Einheiten festgehalten bei (5,5)"
+            "Tick 9: 1 Einheiten, Schlange 1 PLATZKARTE ABREISSEN HALTEN Tick 9: 1 Einheiten festgehalten bei (5,5) AUFLOESEN"
         ] + ["PEEK 0x%08X: 00000000" % c["peek"] for c in commands if c.get("worte") == 1]
 
     h = hands.Hands(send, 2)
@@ -266,6 +266,9 @@ def test_every_command_her_hands_send_stands_in_the_list_her_starter_checks():
     h.walls(lambda name: "tick 1 x0=1 y0=1 x1=1 y1=1\n0:0:0:0:8:0\n", (1, 1), (1, 1))
     h.free_ground(lambda name: "mapper=51 groesse=3 x0=1 y0=1 x1=1 y1=1\n+\n", HUT, 3, (1, 1), 0)
     h.tear_down(80)
+    slave = {hands.WHO: 1, hands.OWNER: 2, hands.KIND: 71, hands.DYING: 0}
+    h.look = lambda units, _fields: (9, dict.fromkeys(units, slave))
+    h.disband([7], 71)
     assert set(sent) == set(hands.COMMANDS)
 
 
@@ -1347,3 +1350,36 @@ def test_who_is_at_blows_gets_away_by_the_games_own_move_command_and_goes_on_the
     sent.clear()
     h.order([([30], "unit", 116)])
     assert [c["angriff"] for c in sent if "angriff" in c] == [{"einheiten": [30], "ziel": 116}]
+
+
+def test_only_who_is_still_her_slave_becomes_a_peasant_again():
+    # a number may have gone to somebody else since she looked: an enemy's man must not hear it, nor one of hers who fights
+    mine = {hands.WHO: 1, hands.OWNER: 2, hands.KIND: 71}
+    men = {
+        30: mine,
+        31: mine | {hands.OWNER: 3},
+        32: mine | {hands.KIND: 73},
+        33: mine | {hands.DYING: 1},
+        34: mine | {hands.WHO: 0},
+    }
+    sent = []
+
+    def send(commands):
+        sent.extend(commands)
+        if "aufloesen" in commands[0]:
+            return lines("AUFLOESEN Tick 10: 1 Einheiten: 30=1")
+        said = ["PEEK 0x%08X: 0000000A" % hands.GAME_TICK]
+        for nr, his in men.items():
+            for field in (hands.WHO, hands.OWNER, hands.KIND, hands.DYING):
+                said.append(
+                    "PEEK 0x%08X: %08X"
+                    % (hands.UNITS + nr * hands.UNIT_SIZE + field, his.get(field, 0))
+                )
+        return lines(*said)
+
+    h = hands.Hands(send, 2)
+    assert h.disband([30, 31, 32, 33, 34], 71) == [30]
+    assert sent[-1] == {"player": 2, "aufloesen": {"nr": [30]}}
+    told = len(sent)
+    assert h.disband([31, 32], 71) == []
+    assert not any("aufloesen" in command for command in sent[told:])

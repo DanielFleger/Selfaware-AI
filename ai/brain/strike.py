@@ -183,9 +183,40 @@ HUNTS = 4
 # Nobody goes in to a fighter who stands so near to his lord: there all of his shooters stand around the keep. source:
 # belege/2026-12-26_raubzug/verlust_nach_ring.txt
 INSIDE = 17
+# His fire throwers, and how many of hers go at each who reaches them while a storm runs. One wins against him with 1,300 of 15,000
+# health lost (battle.py); the second one is there for when the first one burns. source: own choice SAI 01.01.2027, not measured
+BURNER, AT_BURNER = 76, 2
 # Houses and fighters so near to an enemy lord are left alone: he takes 150 health a tick (ai/catalog/fight.json), no other unit so
 # much. source: own choice SAI 26.12.2026, not measured - Daniel's to decide
 LORDS_REACH = 5
+# Who is so near to a lord when his storm is broken off hardly ever comes out again. source: belege/2026-12-31_augen/abbruch.txt, eight storms
+# at Saladin that were broken off that near to him: 395 of the 456 men who stood within twenty tiles of him fell in the next 1,500
+# ticks, and he had lost no health at all. What his fire on the way out costs (storm.Storm.leaving) is far less than that
+CAUGHT = 20
+FALL = 0.87
+# No storm begins with a smaller chance than this. By the gold alone one pays at 0.14, too: a lord is worth that much. source: belege/
+# 2026-12-31_augen/stuermchance.txt, the 25 storms of 18 matches against one Saladin: all six that won had begun at 0.73 and more, and
+# of the seven that had begun below 0.7 none did, for 42 to 103 men reckoned each time
+LIKELY = 0.7
+GUARDED, AROUND, STRONG = aims.GUARDED, aims.AROUND, aims.STRONG
+# READ in the game's code (0x0054A7B0): a fighter of his who stands on "aggressive" goes at whoever is within 25 tiles of him, when he finds a
+# way to him on foot; who stands on "defensive" looks no farther than 5. To draw them out they stand so near to him. source: belege/
+# 2026-12-31_augen/heraus.txt, the 13 times they waited so in matches 24 to 31: at 10 to 15 tiles from him 72 of his 114 swordsmen came
+# out, at 18 to 25 tiles 14 of 211
+LURES = 15
+# He sends them out at hers only while his gates stand open, and these shut before anybody who comes within 25 tiles. READ in the game's code
+# (updateAIPlayerState 0x004D49E0, initializeGatePathfindingForOwner 0x00419A30): on the day an enemy of the machine begins an attack of
+# his own, all his gates open and stay so for 2,500 ticks, whoever stands before them. Everybody sees that day on the map: so many of
+# his fighters (MARCHES) have walked farther than STRIDE tiles from where they stood at his castle SPAN ticks before. source: belege/
+# 2026-12-31_augen/aufbruch_stuerme.txt, 26 storms at one Saladin: of eleven within that time five won, of fifteen others three. In
+# match 20270101T051027Z 33 swordsmen stood still at tick 16,400 with hers 15 tiles away; his gates opened, and at 16,425 they ran
+# Until 01.01.2027 it took 20 of them, and smaller attacks of his went unseen. source: belege/2026-12-31_augen/heraus.txt, his men on the move
+# before each of 14 waits: before the four at which 4 to 27 swordsmen came out to hers near by at most 14, 15, 23 and 24 walked at a
+# time, before one at which nobody did 9. In match 20270101T052757Z at most 12, 12 and 15 walked, and hers waited in vain
+MARCHES = 12
+STRIDE = 8
+SPAN = 200
+OPEN_FOR = 2500
 CASTLE = 40  # source: ai/brain/situation.py THREAT_RADIUS - who stands so near to a keep stands at that castle
 
 REASONS = (
@@ -407,9 +438,12 @@ class Press:
         self.over = False  # whether that way leads over a wall
         self.foot = len(entry)  # how many tiles of it come before the first wall they climb
         self.shut = False  # whether a wall has come across it since: then his whole castle is read again
+        self.lures = False  # whether they stand in the open before his castle to draw his guards out (Strikes._lure)
+        self.held = None  # since when they wait for his guards to come out (Strikes._guarded)
         self.again = 0  # not before this tick do they look for another way once more
         self.turned = 0  # how often they have chosen another way since they set off (Strikes._regather)
         self.turn = None  # and why the last time: "walled", "seen" or "costs"
+        self.barred = None  # where a wall stands before them that was not there: (the tile, "gate" or "wall")
         self.door = None  # what leads them over his walls when the order to attack him does not: Strikes._door()
         self.chance = reckoned[1]  # how likely he falls, as it stands at this look
         self.luck = None  # so many times the losses she had reckoned did it cost, once it is over
@@ -447,6 +481,7 @@ class Strikes:
         # assassin -> ("lord", unit), ("house", number), ("foe", unit) or ("out", tile): what he goes at, or where he waits out
         # of sight
         self.goal = {}
+        self.detours = {}  # who leaves a storm for a fire thrower: his number, and what he was at before (_puts_out)
         self.path = {}  # assassin -> the stations left of the way there; the last one is where he will stand
         self.tiles = {}  # assassin -> the tiles of his way there
         self.back = {}  # assassin with a house -> the tiles of the way out of sight from there
@@ -457,9 +492,12 @@ class Strikes:
         self.weaves = {}
         self.house = {}  # house number -> raid.House as it was when she sent somebody: numbers are given out again
         self.vain = {}  # house number -> the tiles beside it from which somebody got no blow in
+        self.fell = {}  # house number -> (its kind, its corner, how many fell at it or on the way there while it stood)
         self.still = {}  # assassin -> since when he stands with nothing to do
         self.rests = {}  # assassin -> the tick at which he found nothing worth it
         self.avoided = {}  # goal -> until when nobody goes there
+        self.ranks = []  # [(tick, {fighter of an enemy: tile})] of her last looks, SPAN ticks back (_sees_him_march)
+        self.marched = {}  # place -> when she last saw him begin an attack of his own
         self.left_him = {}  # a lord they left because it did not pay -> (how many men that was, how many fighters he had)
         # (enemy, how many castles are gone) -> until when she looks for no tile on which all of hers gather: there was none. With
         # a castle its walls go, and ways lead where none led
@@ -724,7 +762,40 @@ class Strikes:
             plan = joint.plan(aims, self.aims, now, have, there, self.alone)
             self.planned = s["tick"], have, plan
             self.stood = stands
-        return self._small(s, self.planned[2])
+        return self._hold_down(s, self._small(s, self.planned[2]))
+
+    def _hold_down(self, s, plan):
+        """Her plan while men are missing for a lord and everybody waits at her keep: a troop goes at once to his castle and tears down
+        whatever gives him room for new people again, or the market where he buys the wood for it. All of it sets out together, as
+        many as the best of her aims there asks for, and more than have fallen for one of these that stands. What that holds up of
+        his soldiers (raid.hold_up) was lost in the reckoning of what to do meanwhile: there his houses fall with him anyway.
+        Five matches of 01.01.2027 at a Saladin (belege/2026-12-31_augen/huetten_und_zuwachs.txt): without a hovel he got 2.4 fighters
+        in 1,000 ticks, with two of them 15. In match 13 of that day whoever fell of four was replaced one by one: nine of 14 were
+        shot beside the hovel without touching it, and he had 154 fighters at tick 13,500."""
+        if plan is None or plan.now or not plan.more or plan.more.what != "lord" or plan.more.every:
+            return plan
+        enemy = plan.more.enemy
+        if aims.felt(s, enemy) >= 1:  # on a human player nobody has measured what it does
+            return plan
+        fell = [
+            self._fell_at(nr, house)
+            for nr, house in s["houses"].items()
+            if house.owner == enemy and house.holds and not house.burns
+        ]
+        if not fell:
+            return plan
+        have = round(strength(self._near(s), s.get("health", {})))
+        there = sum(len(squad.units) for squad in self.squads if squad.enemy == enemy)
+        few = max(MEN, 1 + max(fell))
+        raids = [
+            aim
+            for aim in self.aims.offered
+            if aim.what == "houses" and aim.enemy == enemy and not aim.slaves and aim.men <= have
+        ]
+        now = max(raids, key=lambda aim: aim.rate, default=None)
+        if now is None or there >= few or few > have:
+            return plan
+        return plan._replace(now=now._replace(men=max(few, now.men)))
 
     def _storms(self, s):
         """Whether men of hers go at a lord: of this place, or of another one."""
@@ -756,7 +827,8 @@ class Strikes:
         fast = [1 / means["pays"]] if means.get("pays") else []
         fast += [1 / aims.back(s)] if means.get("back") else []
         costs = price * max([aims.YIELDS, *fast]) if means.get("wants") else 0.0
-        return costs + (means.get("jobs", 0.0) / means["open"] if means.get("open") else 0.0)
+        jobs = means.get("jobs", 0.0) / means["open"] if means.get("open") else 0.0
+        return costs + max(jobs, means.get("grows") or 0.0)
 
     @staticmethod
     def _charged(s, aim, missing):
@@ -790,7 +862,11 @@ class Strikes:
         came between ticks 254 and 1,414 became an assassin, 24 of them for 1,440 gold. At tick 1,202 she had 5 people, 42 places in her
         houses and 14 empty workplaces, and from tick 4,030 to 6,031 her castle stood still at 67 people
         (belege/2026-12-30_partie-nizar3). `s["means"]`: the gold her castle has a use for ("wants"), how many workplaces are "open", and
-        the gold all of them together would bring in a tick ("jobs")."""
+        the gold all of them together would bring in a tick ("jobs").
+        And what he would bring at a workplace she has yet to put up, while gold for it lies idle ("grows"). Without that a strike fed
+        itself: every peasant became an assassin, so no workplace was built, so work was worth 0.000 gold a tick. With 40,000 gold
+        against a Saladin on 01.01.2027 she had 25 people and 182 fighters at tick 11,200 and had torn down five buildings of his
+        (belege/2026-12-31_augen/saladin1_samurai.txt); without a strike she had 579 people at tick 45,000."""
         plan = self.plan(s)
         return bool(plan and plan.men) and self._fights(s, plan) > self._works(s)
 
@@ -866,6 +942,7 @@ class Strikes:
         self.soon = math.ceil(self.gap / assassin.RUN) + 1
         self.ahead = min(AHEAD_AT_MOST, max(AHEAD, self.soon))
         self.looked = s["tick"]
+        self._sees_him_march(s)
         self._wounded(s)
         self._fell_waiting(s)
         self._look(s)
@@ -1146,8 +1223,12 @@ class Strikes:
             men = [nr for nr, his in self.goal.items() if his == ("house", number)]
             was, now = self.house[number], s["houses"].get(number)
             gone = now is None or (now.kind, now.corner) != (was.kind, was.corner)
+            fallen = sum(nr not in alive for nr in men)
+            if fallen and not gone:
+                self.fell[number] = now.kind, now.corner, self._fell_at(number, now) + fallen
             if gone:
                 self.vain.pop(number, None)
+                self.fell.pop(number, None)
                 beside = any(nr in positions and off(positions[nr], was) <= 2 for nr in men)
                 if beside and was.owner in s["keeps"]:
                     # by their blows: one of them stood at it, and it has not gone with his lord
@@ -1175,6 +1256,13 @@ class Strikes:
         if aim is None or aim.what != "houses" or not aim.men:
             return 0.0
         return aim.gold / max(1.0, aim.work) / aim.men + aims.rent(1, 1, within=aims.back(s))
+
+    def _fell_at(self, number, house):
+        """How many have fallen for this house, and it still stands: so many were not enough, and the next time more of them go
+        together. In match 20270101T022057Z she reckoned with one man for a hovel beside three archers. Four went there between
+        tick 6,761 and 12,598, each of them alone, all four fell, and the hovel stood for 15,250 ticks."""
+        kind, corner, men = self.fell.get(number, (None, None, 0))
+        return men if (kind, corner) == (house.kind, house.corner) else 0
 
     def _in_vain(self, nr, number, tick):
         """He stands before a house and gets no blow in: another side of it, or another house. After three of them nobody goes
@@ -1275,13 +1363,17 @@ class Strikes:
         self.waited = s["tick"], there
         self.worn = {enemy: found for enemy, found in self.worn.items() if enemy in there}
 
-    def _over(self, s, enemy, reckoned, troop, begins=0.0):
+    def _over(self, s, enemy, reckoned, troop, begins=0.0, dear=False):
         """The same when these go at him in so many ticks (`reckoned`: aims.Aims.expect of that): when he does not fall to them she
-        begins anew."""
+        begins anew. `dear`: who falls counts at the last lord, too, for the owner wants as few losses as possible. Only where she
+        chooses between now, later and another way in: a storm that is being won nobody leaves for that. Without it 87 went at the last
+        one with a chance of 0.56 and 69 losses reckoned, while 69 more were on their way (match 20270101T021216Z)."""
         _, chance, lost, ticks = reckoned
         men = sum(left for _, left in troop) / FULL
-        # whoever falls of those to whom he falls is raised anew - when another lord stands
-        fallen = 0.0 if aims.last(s, enemy) else max(0.0, lost - (1 - chance) * men)
+        # whoever falls of those to whom he falls is raised anew - when another lord stands, or when she weighs one storm against another
+        # (`dear`)
+        free = aims.last(s, enemy) and not dear
+        fallen = 0.0 if free else max(0.0, lost - (1 - chance) * men)
         until = begins + ticks + aims.again(self._means(s), fallen)
         return until + (1 - chance) * self._anew(s, enemy) if chance < 1 else until
 
@@ -1383,7 +1475,9 @@ class Strikes:
                 if self.goal.get(nr, ("foe",))[0] == "house" and self.goal[nr][1] not in houses
             ]
         )
-        if not (squad.storm and squad.storm.runs):
+        if squad.storm and squad.storm.runs:
+            self._puts_out(s, squad)
+        else:
             self._meet(s, squad)
         self._gathers(s, squad)
         if not squad.inside:
@@ -1655,7 +1749,7 @@ class Strikes:
         press = self._storm(s, squad, scene, squad.gather, around, unit, lord, men)
         if press is None or not self._pays(s, enemy, press.reckoned, press.men, press.meets):
             return False
-        if not self._again(s, enemy, unit, press.men):
+        if press.reckoned[1] < LIKELY or not self._again(s, enemy, unit, press.men):
             return False
         nothing = Wave({}, 0.0, 0.0, 0.0, {})
         if press.brings < self._later(s, squad, nothing, press, men):
@@ -1770,7 +1864,7 @@ class Strikes:
             press = thought.press = self._storm(s, squad, scene, root, around, unit, lord, men)
         kept = press.men[: press.hers] if press and squad.called else None
         pays = press and self._pays(s, enemy, press.reckoned, press.men, press.meets, kept)
-        pays = pays and (squad.called or self._again(s, enemy, unit, press.men))
+        pays = pays and (squad.called or (press.reckoned[1] >= LIKELY and self._again(s, enemy, unit, press.men)))
         if squad.called and pays:
             thought.does = "storm"
             self._go_at_him(s, squad, scene, press, men)
@@ -1821,7 +1915,10 @@ class Strikes:
         else:
             squad.poor = then <= 0
             if middle in leave:
-                self.aims.bare[enemy] = tick + AVOIDED  # from afar his houses looked worth it
+                # from afar his houses looked worth it. For so many they are not: that tells nothing about more of them. Until
+                # 01.01.2027 it did, and three who were left over there kept 69 at her keep (match 20270101T015335Z)
+                until, men_there = self.aims.bare.get(enemy, (0, 0))
+                self.aims.bare[enemy] = tick + AVOIDED, max(worth, men_there if until > tick else 0)
 
     def _covered(self, enemy, wave_):
         """Whether this wave brings more for its time when it waits until her shooters have shot his down (escort.py). It cannot
@@ -1870,13 +1967,18 @@ class Strikes:
         taken = wave_.gain + GOLD * wave_.lost
         for ticks, number in sorted(coming):
             more += number
-            begins = max(ticks, wave_.ticks)
+            # from where they wait all of them still have to come to where the way in begins, as they would now (_by). Until
+            # 01.01.2027 that was left out here: with 117 men and a chance of 1.0 waiting looked twice as good as going, for 4,000
+            # ticks, while he raised 60 more (belege/2026-12-31_augen/saladin5_samurai.txt)
+            waits = max(ticks, wave_.ticks)
+            begins = waits + press.meets
             castle = self.aims.castle(
                 s, enemy, press.entry, tick + begins, but=but, pace=self._pace(s, men)
             )
-            worn = self._worn(enemy) * begins
+            worn = self._worn(enemy) * waits
             troop = [(at, has - worn) for at, has in left if has > worn] + castle.fresh(round(more))
-            over = self._over(s, enemy, self.aims.expect(castle, troop, 0.0), troop, begins)
+            reckoned = self.aims.expect(castle, troop, 0.0)
+            over = self._over(s, enemy, reckoned, troop, begins, dear=True)
             if over < self._anew(s, enemy):  # else these men would be of no use to her
                 best = max(best, (wave_.gain + press.worth - taken) / over)
         return best
@@ -2074,13 +2176,15 @@ class Strikes:
             to_him, reach = scene.to_go(entry[-1], climbs=over), set(scene.strikes_at(lord))
             far += [-self._gone(entry, to_him, tile, reach) for tile, _ in mates]
         meets = max(far) * pace
-        castle = self.aims.castle(s, enemy, entry, s["tick"] + meets, pace=pace)
+        castle = self.aims.castle(s, enemy, entry, s["tick"] + meets, pace=pace, draws=True)
         troop = [(0, health.get(nr, FULL)) for nr in men] + [(0, left) for _, left in mates]
         worth = aims.prize(s, enemy, self.aims.stopped(s, enemy))
         reckoned = self.aims.expect(castle, troop, worth)
         press = Press(unit, entry, castle, troop, reckoned, worth, self.aims.full(s, enemy))
         press.way, press.last, press.ticks, press.hers = way, last, meets + reckoned[3], len(men)
-        press.brings = worth / max(1.0, self._over(s, enemy, reckoned, troop, meets))
+        press.brings = worth / max(
+            1.0, self._over(s, enemy, reckoned, troop, meets, dear=True)
+        )
         press.tree, press.over, press.far, press.meets = tree, over, to_him, meets
         press.foot = len(scene.ahead(entry))
         return press
@@ -2123,6 +2227,8 @@ class Strikes:
         on_foot = scene.to_go(press.entry[-1], climbs=False)
         behind = [cost for tile in press.entry[ahead:] if (cost := on_foot.cost(tile)) is not None]
         within = max(behind, default=-1)
+        tile = press.entry[min(ahead, len(press.entry) - 1)]
+        press.barred = tile, "gate" if scene.map.kind[weave.ways.cell(tile)] in weave.ways.GATES else "wall"
         costs = {nr: on_foot.cost(tuple(s["positions"][nr])) for nr in squad.units}
         return [nr for nr in squad.units if costs[nr] is None or costs[nr] > within]
 
@@ -2149,6 +2255,7 @@ class Strikes:
             return False
         limit = squad.limit
         again.went, again.turned, again.turn = press.went, press.turned + 1, why
+        again.barred = press.barred if why == "walled" else None
         again.again = s["tick"] + SURVEY
         self._go_at_him(s, squad, scene, again, men, "turns")
         if why == "seen":  # whoever is seen again and again does not go from tile to tile for ever
@@ -2196,14 +2303,14 @@ class Strikes:
         lefts = {nr: self._left(s, squad, tree, nr, way[: last + 1]) for nr in men}
         razing = {nr: self.goal[nr][1] for nr in men if nr in self.razes and nr in self.goal}
         walks = {}
-        sides = self._own_sides(s, squad, scene, way, last, lefts)
+        sides = {} if press.lures else self._own_sides(s, squad, scene, way, last, lefts)
         if begins:
             sides = {nr: (his, self._safe(s, scene, his, at, [nr])) for nr, (his, at) in sides.items()}
         waits, spots = {}, {}
         for nr in men:
             waits.setdefault(tuple(sides[nr][0][sides[nr][1]] if nr in sides else way[last]), []).append(nr)
         for tile, those in waits.items():
-            spots.update(self._spots(s, scene, tile, those))
+            spots.update(self._spots(s, scene, tile, those, way[-1] if press.lures else None))
         for nr in men:
             if nr in sides:
                 his, at = sides[nr]
@@ -2238,23 +2345,31 @@ class Strikes:
         return next((n for n in range(last, -1, -1) if scene.safe(way[n])), last)
 
     @staticmethod
-    def _spots(s, scene, tile, men):
+    def _spots(s, scene, tile, men, before=None):
         """{man: the tile where he waits for the others}: ABREAST of them on the last tile out of sight, the others on tiles beside it
         where it costs no more to stand. READ in the game's code (0x0052F260): of men on one tile each sets off later than the one
         before him. On 30.12.2026 41 men stood on one tile and came to a lord over 376 ticks, one after the other (match
-        20261230T142528Z); she had reckoned with a troop 10 tiles long (storm.LONG)."""
+        20261230T142528Z); she had reckoned with a troop 10 tiles long (storm.LONG).
+        `before`: where his lord stands, when they are to be seen there and draw his guards out: then they stand abreast on any tiles
+        from which these see them (LURES) or no farther off than this one, those where least hits them first. An arrow hits
+        one of them wherever they stand, a flame all on its tile: in match 20270101T061052Z 120 stood on three tiles before his
+        wall, and 82 burnt."""
         link, most, found, todo = scene.map.link, scene.harm(tile), {tile: 0}, [tile]
         seen = not scene.hidden(tile)
         for here in todo:
-            if len(found) * ABREAST >= len(men):
+            if len(found) * ABREAST >= len(men) and before is None:
                 break
             for d, (dx, dy) in enumerate(weave.ways.STEPS):
                 other = here[0] + dx, here[1] + dy
                 if other in found or not link[weave.ways.cell(here)] >> d & 1 or apart(other, tile) > FROM_IT:
                     continue
-                if scene.harm(other) <= most and (seen or scene.hidden(other)):
+                if before or scene.harm(other) <= most and (seen or scene.hidden(other)):
                     found[other] = 0
                     todo.append(other)
+        if before:
+            far = max(LURES, apart(tile, before))
+            near = [here for here in todo if apart(here, before) <= far and not scene.burns(here)]
+            todo = sorted(near, key=lambda here: (scene.harm(here), apart(here, tile))) or [tile]
         spots, at = {}, s["positions"]
         found = dict.fromkeys(todo[: math.ceil(len(men) / ABREAST)], 0)
         room = max(ABREAST, math.ceil(len(men) / max(1, len(found))))
@@ -2395,6 +2510,7 @@ class Strikes:
         theirs = [(self._gone(press.entry, press.far, tile, reach), left) for tile, left in mates]
         troop += theirs
         pace = self._pace(s, squad.units)
+        draws = not (press.runs or beside or squad.called or (others and others.runs))  # else nobody waits for his guards (_lure)
         if not (press.runs or at_once):
             # most of them stand where they go in from: hers on their last tile out of sight, and the men of her other places
             # as near to him as that tile is - two places come at him together, too
@@ -2402,17 +2518,19 @@ class Strikes:
             if come < march.TOGETHER * (len(waits) + len(theirs)):
                 # they wait - but not for a storm that is not worth it even when the last of them is there
                 late = max((-at for at, _ in troop if at < 0), default=0) * pace
-                then = self.aims.castle(s, squad.enemy, press.entry, tick + late, pace=pace)
+                then = self.aims.castle(s, squad.enemy, press.entry, tick + late, pace=pace, draws=draws)
                 all_there = [(max(at, 0), left) for at, left in troop]
                 brings = self.aims.expect(then, all_there, press.worth)
                 if self._over(s, squad.enemy, brings, all_there, late) >= self._anew(s, squad.enemy):
                     self.left_him[unit] = round(sum(left for _, left in troop) / FULL), self._guards(s, squad.enemy)
                     return self._break_off(s, squad, stands=(then, all_there))
                 return None
-        castle = self.aims.castle(s, squad.enemy, press.entry, tick, pace=pace)
+        castle = self.aims.castle(s, squad.enemy, press.entry, tick, pace=pace, draws=draws)
         brings = self.aims.expect(castle, troop, press.worth)
         press.chance = brings[1]
-        if not press.runs and seen and not late:
+        # Who was seen where he waited and has gone to another tile for it is not sent to a third one when he is seen there, too. In match
+        # 20270101T032137Z 112 men turned four times in 1,400 ticks, 34 to 50 tiles from a lord with 65 men, and went home then
+        if not press.runs and seen and not late and press.turn != "seen":
             come = len(there) + sum(at >= -THERE for at, _ in theirs)
             if come < march.TOGETHER * (len(waits) + len(theirs)) and tick >= press.again:
                 press.again = tick + SURVEY
@@ -2424,20 +2542,43 @@ class Strikes:
                     return None
             if come < march.TOGETHER * (len(waits) + len(theirs)) and self._steps_out(s, scene, there):
                 return None
-        leaves = castle.leaving(troop) / FULL
+        leaves = max(castle.leaving(troop), self._caught(s, squad.units, lord)) / FULL
         stay = sum(left for _, left in troop) / FULL - leaves
         # who falls on the way out is raised anew, too - when another lord stands
         gone = 0.0 if aims.last(s, squad.enemy) else leaves
         anew = aims.again(self._means(s), gone) + self._anew(s, squad.enemy, stay)
         # who stands at him already stays while it burns on the way down: there he would lose more than up here
         stays = beside and getattr(castle, "burns", None)
-        if not stays and self._over(s, squad.enemy, brings, troop) >= anew:
+        over = self._over(s, squad.enemy, brings, troop)
+        if not stays and over >= anew:
+            # who cannot get out falls when they leave him, too
+            shut_in = sum(health.get(nr, FULL) for nr in self._shut_in(s, scene, squad.units))
+            if shut_in:
+                free = max(0.0, min(stay, leaves + stay - shut_in / FULL))
+                anew = aims.again(self._means(s), gone) + self._anew(s, squad.enemy, free)
+        if not stays and over >= anew:
             if press.runs and not beside and not press.turned:
                 if self._regather(s, squad, scene, squad.units, "costs"):
                     return None
             self.left_him[unit] = round(sum(left for _, left in troop) / FULL), self._guards(s, squad.enemy)
             return self._break_off(s, squad, stands=(castle, troop))
         if not press.runs:
+            if draws and self._guarded(s, lord):
+                if not press.lures:
+                    # Out here they lose nobody: they wait until he marches off himself. On 01.01.2027 they went, too, while his gates stood
+                    # open because nobody was near. These shut before them: 5 of 106 swordsmen came out at five such times, and
+                    # 121 of 180 at the seven after he had marched off (belege/2026-12-31_augen/heraus.txt, those who stood near him)
+                    if tick - self.marched.get(squad.enemy, -math.inf) >= OPEN_FOR:
+                        return None
+                    return self._lure(s, squad, scene, lord)
+                # When he marches off while they wait all his gates open, and the month begins anew. In match 20270101T055238Z they had
+                # stood before shut gates from tick 12,670 on, these opened at 13,500, and 500 ticks later they left him as 21 came out
+                press.held = tick if press.held is None else max(press.held, self.marched.get(squad.enemy, 0))
+                if tick - press.held < PLANS:
+                    return None
+                press.why = "guarded"
+                self.left_him[unit] = round(sum(left for _, left in troop) / FULL), self._guards(s, squad.enemy)
+                return self._break_off(s, squad, stands=(castle, troop))
             press.runs = True
             press.castle, press.men = castle, troop
             press.hers = len(squad.units)
@@ -2454,13 +2595,88 @@ class Strikes:
         for nr in squad.units:
             if nr in self.entry and self.entry[nr][2] is not None and scene.marks(positions[nr]):
                 self.entry[nr][2] = tick  # nobody waits for his turn under fire
-            if self.goal.get(nr, ("out",))[0] != "lord":
+            if self.goal.get(nr, ("out",))[0] != "lord" and nr not in self.detours:
                 # he has come later, was at one of his fighters or houses when they began, or waited for a wave
                 near = min(apart(positions[nr], tile) for tile in press.entry) <= CLOSE
                 there = [] if near else through(squad.tree, tuple(positions[nr]), press.way)
                 stations = self._in(scene, there, len(squad.units)) if there else []
                 self._send(nr, ("lord", unit), stations, there)
         return None
+
+    def _lure(self, s, squad, scene, lord):
+        """They go on to where his guards see them (LURES), before the first wall on their way, and draw them out there: up on his keep these stand
+        one beside the other, and hers come up to them one behind the other. Where that wall stands farther out they go in from a
+        nearer tile (_within_sight)."""
+        press, positions, men = squad.storm, s["positions"], list(squad.units)
+        way, keep = press.way, s["keeps"][squad.enemy]
+        open_to_him = range(press.last, max(press.last + 1, len(scene.ahead(way))))
+        seen = [n for n in open_to_him if AROUND < apart(way[n], lord) <= LURES]
+        at = min(seen, key=lambda n: (scene.harm(way[n]), n), default=open_to_him[-1])
+        closer = None if seen else self._within_sight(s, squad, scene, lord)
+        if closer:
+            way, at = closer, 0
+        root = tuple(positions[raid.middle_of(men, positions)])
+        around = keep, max(FIELD_ROUND, apart(root, keep) + THERE)
+        near = {tuple(positions[nr]) for nr in men if apart(positions[nr], keep) <= around[1]}
+        wanted = [[way[at]], *([tile] for tile in sorted(near))]
+        tree = scene.tree(root, PRICE * len(men), wanted, within=around, men=len(men))
+        again = self._by(s, squad, scene, tree, press.lord, lord, men, way, at)
+        again.went, again.turned, again.turn, again.lures = press.went, press.turned, "seen", True
+        again.again = s["tick"] + SURVEY
+        self._go_at_him(s, squad, scene, again, men, "lures")
+
+    def _within_sight(self, s, squad, scene, lord):
+        """The way in to his lord from a tile where his guards see them (LURES) and which they reach with his gates shut, that where least
+        hits them: None when there is none. In match 20270101T062540Z 129 waited 25 tiles from him at the foot of his outer wall, and not one of
+        his 21 swordsmen came out."""
+        men, at, keep = list(squad.units), s["positions"], s["keeps"][squad.enemy]
+        root = tuple(at[raid.middle_of(men, at)])
+        tree = scene.tree(root, PRICE * len(men), within=(keep, max(FIELD_ROUND, apart(root, keep) + THERE)), men=len(men))
+        near = [tile for tile in tree.reached() if AROUND < apart(tile, lord) <= LURES and not scene.burns(tile)]
+        near.sort(key=lambda tile: (scene.harm(tile), tree.cost(tile), tile))
+        return next(filter(None, (self.aims.way_in(scene, tile, lord) for tile in near[: aims.TRIES])), None)
+
+    def _sees_him_march(self, s):
+        """Note the day an enemy begins an attack of his own (MARCHES): from then on his gates stand open."""
+        tick, now, kinds = s["tick"], s["hostile"], s["hostile_kinds"]
+        self.ranks.append((tick, dict(now)))
+        while len(self.ranks) > 1 and self.ranks[1][0] <= tick - SPAN:
+            self.ranks.pop(0)
+        since, before = self.ranks[0]
+        if tick - since < SPAN:
+            return
+        gone = [at for nr, at in before.items() if kinds.get(nr) not in STRONG and nr in now and apart(now[nr], at) > STRIDE]
+        for place in s["enemies"]:
+            keep = s["keeps"].get(place)
+            if keep and sum(apart(at, keep) <= CASTLE for at in gone) >= MARCHES:
+                self.marched[place] = tick
+
+    @staticmethod
+    def _guarded(s, lord):
+        """Whether more of his strong fighters stand around his lord than they can beat on the way up to him (GUARDED)."""
+        kinds = s["hostile_kinds"]
+        near = (nr for nr, tile in s["hostile"].items() if kinds.get(nr) in STRONG and apart(tile, lord) <= AROUND)
+        return sum(1 for _ in near) > GUARDED
+
+    @staticmethod
+    def _caught(s, men, lord):
+        """The health that is lost of those who stand so near to his lord that hardly any of them comes out again (CAUGHT)."""
+        positions, health = s["positions"], s.get("health", {})
+        return FALL * sum(health.get(nr, FULL) for nr in men if apart(positions[nr], lord) <= CAUGHT)
+
+    @staticmethod
+    def _shut_in(s, scene, men):
+        """Those of them who are shot at where they stand and find no way out of it: they have climbed over a wall of his. In match
+        20270101T023810Z 99 left a storm inside his castle for 14 who had fallen. They waited there, each on his tile, and in 1,800
+        ticks his archers shot 70 of them."""
+        found, known = [], {}
+        for nr in men:
+            here = tuple(s["positions"][nr])
+            if here not in known:
+                known[here] = bool(scene.marks(here)) and len(scene.out(here, PRICE)) < 2
+            if known[here]:
+                found.append(nr)
+        return found
 
     def _steps_out(self, s, scene, there):
         """Whoever of these is shot at where he waits for the others of a storm goes out of it and waits there: whether anybody can.
@@ -2536,8 +2752,8 @@ class Strikes:
         offers, roads = {}, {}
         gone = aims.felt(s, enemy) * self.aims.stopped(s, enemy)
         for number, tiles in sides.items():
-            blows = blows_for(houses[number])
-            best = self._best(scene, tree, tiles, PRICE, blows * ROUND, MEN)
+            blows, few = blows_for(houses[number]), self._fell_at(number, houses[number]) + 1
+            best = self._best(scene, tree, tiles, PRICE, blows * ROUND, max(MEN, few))
             for at, tile in enumerate(best):
                 way = tree.way(tile)
                 last = max((n for n, step in enumerate(way) if scene.hidden(step)), default=0)
@@ -2548,7 +2764,8 @@ class Strikes:
             ]
             far = [roads[number, at][1] * PACE for at in range(len(best))]
             house = houses[number]
-            offers[number] = wave.Offer(house.razed, blows, lines, far, house.same).after(gone)
+            offer = wave.Offer(house.razed, blows, lines, far, house.same, few)
+            offers[number] = offer.after(gone)
         health = sum(s.get("health", {}).get(nr, FULL) for nr in men)
         found = wave.plan(offers, len(men), health, scene.fire, assassin.steps, GOLD, LEAST)
         return Wave(*found, roads)
@@ -2689,6 +2906,8 @@ class Strikes:
 
         def brings(nr, number):
             """Gold for a tick of this man when he goes at this house, too."""
+            if self._fell_at(number, houses[number]) > len(coming.get(number, ())):
+                return 0.0
             ticks, _, _, (way, at), leave, first = ways[nr, number]
             falls, brought = felled([*coming.get(number, ()), ticks], blows[number])
             if brought[-1] < min(LEAST, blows[number]):
@@ -2795,7 +3014,10 @@ class Strikes:
             rests.append((nr, goal[0]))
         if not rests:
             return
-        scene, back = s["scene"](), self._ways_back(s, squad, [nr for nr, _ in rests])
+        scene = s["scene"]()
+        cornered = set(self._cornered(s, squad, scene, self._shut_in(s, scene, [nr for nr, _ in rests])))
+        rests = [one for one in rests if one[0] not in cornered]
+        back = self._ways_back(s, squad, [nr for nr, _ in rests])
         for nr, what in rests:
             here = tuple(s["positions"][nr])
             way = back.way(here)[::-1] if back and back.cost(here) is not None else None
@@ -2809,6 +3031,38 @@ class Strikes:
                     continue
                 way = hides
             self._send(nr, ("out", way[-1]), scene.stations(way, PRICE) or [way[-1]], way)
+
+    def _cornered(self, s, squad, scene, men):
+        """Those of these men who cannot get out of his castle (_shut_in) and have something to tear down within reach: they fall where
+        they stand if they wait, so each goes at the house that is nearest to him."""
+        if not men:
+            return []
+        houses = self._houses(s, squad.enemy)
+        sides = {
+            nr: [tile for _, tile in scene.sides(house) if tile not in self.vain.get(nr, ())]
+            for nr, house in houses.items()
+        }
+        sides, trees, sent = {nr: tiles for nr, tiles in sides.items() if tiles}, {}, []
+        for nr in men if sides else ():
+            here = tuple(s["positions"][nr])
+            if here not in trees:
+                near = sorted(sides, key=lambda number, at=here: (off(at, houses[number]), number))[:LOOKED_AT]
+                tree = scene.tree(here, PRICE, [sides[number] for number in near], FIELD)
+                ends = [
+                    (tree.cost(tile), number, tile)
+                    for number in near
+                    for tile in sides[number]
+                    if tree.cost(tile) is not None
+                ]
+                trees[here] = (*min(ends)[1:], tree) if ends else None
+            if trees[here] is None:
+                continue
+            number, tile, tree = trees[here]
+            way = tree.way(tile)
+            self._send(nr, ("house", number), scene.stations(way, PRICE) or [way[-1]], way, way[::-1])
+            self.house[number] = houses[number]
+            sent.append(nr)
+        return sent
 
     @staticmethod
     def _in_all(s, scene, squad, tiles):
@@ -2892,6 +3146,43 @@ class Strikes:
                 at_him.setdefault(foe, []).append(nr)
         if prey and squad.wave == "works":
             self._after_them(s, squad, prey, at_him)
+
+    def _puts_out(self, s, squad):
+        """While a storm runs nobody turns on his soldiers - but for a fire thrower who reaches them: the two who are nearest to him go
+        at him, and on to his lord when he has fallen. In match 20270101T013439Z one of them stood outside the wall of a Saladin, seven tiles
+        from where 170 assassins had to climb it one after the other. In 700 ticks 140 of them burned, and he was not even touched
+        (belege/2026-12-31_augen/saladin5_samurai.txt)."""
+        positions, kinds, foes = s["positions"], s["hostile_kinds"], self._foes(s)
+        reach = FIGHT["reach"][BURNER]
+        burners = {
+            foe: tile
+            for foe, tile in foes.items()
+            if kinds[foe] == BURNER and any(apart(tile, positions[nr]) <= reach for nr in squad.units)
+        }
+        at_him = {foe: 0 for foe in burners}
+        for nr, (foe, before) in list(self.detours.items()):
+            if nr in squad.units and foe in burners and self.goal.get(nr) == ("foe", foe):
+                at_him[foe] += 1
+            elif nr in squad.units:
+                del self.detours[nr]
+                if self.goal.get(nr, ("foe", foe)) == ("foe", foe):
+                    self._send(nr, *before)
+        self.detours = {nr: one for nr, one in self.detours.items() if nr in positions}
+        at_lord = set(s["scene"]().strikes_at(self._lord(s, squad.enemy)))
+        for foe, tile in sorted(burners.items()):
+            free = [
+                nr
+                for nr in squad.units
+                if self.goal.get(nr, ("",))[0] == "lord"
+                and nr not in self.entry
+                and tuple(positions[nr]) not in at_lord
+                and apart(positions[nr], tile) <= reach
+            ]
+            free.sort(key=lambda nr, at=tile: (apart(positions[nr], at), nr))
+            for nr in free[: max(0, AT_BURNER - at_him[foe])]:
+                before = self.goal[nr], self.path[nr], self.tiles[nr], self.back[nr]
+                self._send(nr, ("foe", foe))
+                self.detours[nr] = foe, before
 
     @staticmethod
     def _lets_him_come(s, squad, foe, here):

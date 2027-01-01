@@ -89,6 +89,7 @@ NO_CHANGE = (
 # The lobby and the editor by the game's own screen numbers, and the lobby's own marks for the map choice. Measured in
 # vanilla on 23.12.2026: DD-Berichte/SAI/belege/2026-12-23_shc-befehle/messung_zeichen_menues.txt
 LOBBY = 20  # source: measured 23.12.2026 (messung_zeichen_menues.txt), also 15.11.2026 21:29
+LOBBY_FADES = 0x00B960DC  # source: OpenSHC DAT_00b960dc - InitSkirmishLobbyData sets it to -3, MenuView_LobbyMenu_DoEveryFrame to 0 when the lobby has faded in
 EDITOR = 12  # source: the command {"menue": 12} names it; measured 23.12.2026 (same file)
 MAP_SCROLL = (
     0x01A24A64  # source: game code 0x004410D0, measured 23.12.2026: scroll offset of the map list
@@ -1019,6 +1020,18 @@ def lobby():
     }
 
 
+def lobby_ready():
+    """Come back when the lobby takes clicks. While it fades in the game drops what is pressed on game type, gold and players without a
+    word (LOBBY_FADES, below 0 then); the fade runs by itself, so looking again comes to an end. Found on 31.12.2026: type 3 and gold 5
+    pressed at once stayed at 1 and 3 - nobody had asked for anything but the lobby's own 1 and 3 before."""
+    while True:
+        fades = lesen([(LOBBY_FADES, 1)])[LOBBY_FADES][0]
+        if fades == 0:
+            return
+        if fades < 1 << 31:  # above 0: it fades out, a start or a way back is under way
+            raise Fehler("die Lobby wird gerade verlassen, sie nimmt keine Knoepfe an")
+
+
 def aufstellen(karte, kis, teams="", plaetze="", art="1", gold="3", _wieder=False):
     """Lobby wie ein Mensch aufstellen: Hauptmenue -> Eigenes Gefecht, Karte, KIs, Teams, Schilder. Startet NICHT (das macht
     starten mit Daniels Freigabe). Prueft am Ende Karte, Belegung und Teams aus dem Speicher. Seit 23.12.2026 ohne eigene
@@ -1048,6 +1061,7 @@ def aufstellen(karte, kis, teams="", plaetze="", art="1", gold="3", _wieder=Fals
         menue()
     senden([{"kreuzzug": 2}])
     until_screen(LOBBY)
+    lobby_ready()
     namen, kliste = kartenliste()
     try:
         n, roll, zeile = karten_eintrag(namen, karte)

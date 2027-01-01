@@ -119,6 +119,8 @@ LORD_KEEPS = 0.5  # source: Daniel 30.12.2026, asked in the session - so much of
 # had less than 330 gold in two of three half thousands of ticks (DD-Berichte/SAI/belege/2026-12-26_raubzug/nachmittag_gold_all.txt,
 # probes 30 and 31), and place 3 of probe 31, with 3 wood after a raid, gave no building order for 2000 ticks
 GOLD_RESERVE = 0  # source: own choice SAI 27.12.2026 - Daniel's to decide
+AROUND = 8  # source: ring() below - eight of her shooters in a ring around her keep see an assassin 47 tiles from it: so many stay there,
+# and only those beyond them go onto her towers
 WAVE = 5  # source: altbestand 2, the older controller recruited in waves of at most 5
 SPARE = 20  # source: own choice SAI 26.12.2026 - Daniel's to decide: slaves are recruited
 # only while so many peasants stand at her fire whom no work waits for. The fire holds 24, then nobody new comes any more:
@@ -187,12 +189,14 @@ REASONS = (
     "covers_strike",  # her shooters at those of his who would hit her assassins at their work (escort.py)
     "harries",  # her mounted archers at an enemy's workers (riders.py)
     "rings_home",  # her shooters at home stand in a ring around her keep (ring)
+    "mans_tower",  # her shooters on the towers of her castle (bastion.py)
     "sets_out",  # men who have to be sent at a house before they are told to walk (_sent_out)
     "raid_gathers",  # her slaves on the way to the tile before his castle where they wait for each other
     "raid_covers",  # each of them on the way to a house of his own, where his shooters hit him least
     "raid_pays",  # at the house: lighting it costs him more than the slaves who fall for it are worth
     "digs_moat",  # her slaves at the moat of her ring (mason.py), while no raid waits for them
     "clears_moat",  # whoever keeps a marked tile of it from being dug by standing on it: one tile aside (run.py, off_the_moat)
+    "clears_site",  # the same of the ground a tower of hers is to rise on
     "threat_at_home",  # an enemy fighter stands at her keep
     "raid_at_home",  # fighters of an enemy are at her buildings away from her keep
     "unseen_at_home",  # somebody whom nobody sees tears her buildings down: assassins (_hunt)
@@ -226,6 +230,7 @@ PURPOSES = (
     "raid",  # slaves who light the buildings of an enemy's economy that nobody guards
     "harry",  # mounted archers who shoot an enemy's workers and ride off (riders.py)
     "moat",  # slaves who dig the moat of her ring (mason.py)
+    "tower",  # archers for the towers of her castle (bastion.py)
     "defence",  # melee units: as many fighters as her strongest enemy has
 )  # what she recruits for; without one of them open nobody is recruited
 
@@ -454,6 +459,10 @@ def needs(s):
         along()
     if late:
         need("harry", riders.RIDER, harry[1], harry[1] - mounted, harry[0])
+    # an archer for each place on her towers, beside those around her keep: whoever else is needed comes first
+    posts = s.get("tower_posts", 0)
+    if posts and archers < AROUND + posts:
+        need("tower", ARAB_ARCHER, AROUND + posts, AROUND + posts - archers)
     return found
 
 
@@ -600,7 +609,23 @@ def may_take(s, need):
     `s["strike_peasants"]` and for the ring around her keep `s["ring_peasants"]`: who reckoned these men counted what it costs that
     they come before the workplaces that are open."""
     key = "strike_peasants" if need["purpose"] == "strike" else need.get("ring") and "ring_peasants"
+    if need["purpose"] == "strike" and s.get(key) == 0:
+        return 0  # a workplace is to be built for each of them
     return max(s["idle_peasants"], s.get(key, s["idle_peasants"]))
+
+
+def to_disband(s, needs, crew, fire):
+    """Who of these slaves, who have nothing left to do but to widen a moat that holds already, becomes a peasant again and then an
+    assassin: as many as are missing for her next strike, as she can pay and as her fire has too few people for, the nearest to her keep
+    first. The game sends her a peasant every 50 ticks at best (0x0045B4A0), so it is people her strikes wait for, not gold: in the
+    matches of 01.01.2027 at a Saladin 30 slaves, a quarter of all who had come by tick 6,000, dug on for 8,000 ticks behind the
+    first row, while she had 29,000 gold left (belege/2026-12-31_augen/saladin12_samurai.txt)."""
+    short = [need for need in needs if (need["purpose"], need["unit_type"]) == ("strike", ASSASSIN)]
+    if not short or s["threats"].get(s["me"]):
+        return []
+    pays = (s.get("gold", 0) - GOLD_RESERVE) // PRICE[ASSASSIN]
+    number = max(0, min(WAVE, short[0]["missing"], pays) - fire)
+    return sorted(crew, key=lambda nr: (distance(s["positions"][nr], s["home"]), nr))[:number]
 
 
 def recruit(s):
@@ -633,6 +658,7 @@ class Moat(typing.NamedTuple):
     men: int  # how many are worth it
     kept: int  # how many of those at home a raid waits for
     spades: typing.Callable  # (who stands about: his tile, the tiles the others are at) -> {a tile: who goes to dig there}
+    far: typing.Callable = lambda tile: 0  # a tile -> how far it is from there to the nearest tile that is to be dug
 
 
 def beside(keep):
@@ -686,15 +712,25 @@ def hunted(s):
     return (at[0], enemy, at[1]) if enemy is not None else None
 
 
+# the parts of her army that can be switched off for a match that is to show something else (ai/run.py --without), by the name they have
+# in Council._part: her assassins and who goes with them, her slaves at an enemy's houses, her mounted archers at his workers
+SWITCHES = ("strike", "raid", "riders")
+
+
 class Council:
     """What each of her fighters was last told, and who is out. decide() gives the new orders for a picture; each order
     carries the "mode" of the thing it belongs to, and `mode` names the most urgent of them. `learnt`: what the storms of
-    her earlier matches cost against what she had reckoned (aims.Aims.learn), one list for the councils of all her places."""
+    her earlier matches cost against what she had reckoned (aims.Aims.learn), one list for the councils of all her places. `without`:
+    the parts of her army that are switched off (SWITCHES): they give no orders, and nobody is recruited for them."""
 
-    def __init__(self, learnt=None):
+    def __init__(self, learnt=None, without=()):
+        self.without = frozenset(without)
         self.mode = "guard"
         self.playing = {"guard"}  # everything her fighters do at this picture (MODES)
         self.given = {}  # unit -> (verb, where or whom) of its last order
+        # unit -> (what it is there for at this picture (REASONS), the verb, where or whom), also when it has nothing new to hear
+        self.tasks = {}
+        self.aloft = {}  # shooter -> his tile on a tower of hers (_man)
         self.stood = {}  # unit -> the tile it stood at when it last got an order
         # unit -> [at which picture it last got one, the tile the game took for it, how many times it was the same as before]
         self.told = {}
@@ -734,10 +770,16 @@ class Council:
         """What her strikes or her raids decide. A part in which something goes wrong gives no orders at this picture, and her
         starter says so: her defence does not wait for it. An enemy who was beaten while her assassins stood in his
         castle had taken every order from all her fighters (the eleventh checker's R1, 26.12.2026)."""
+        if name in self.without and name != "raid":  # her slaves are more than her raids: _raid leaves out the raids alone
+            return []
         try:
             return decide(s)
         except Exception as error:  # whatever it is: it must not cost her the defence
-            self.trouble.append((name, "%s: %s" % (type(error).__name__, error)))
+            last = error.__traceback__
+            while last.tb_next is not None:
+                last = last.tb_next
+            at = os.path.basename(last.tb_frame.f_code.co_filename), last.tb_lineno
+            self.trouble.append((name, "%s: %s, %s Zeile %d" % (type(error).__name__, error, *at)))
             return []
 
     def decide(self, s):
@@ -767,8 +809,14 @@ class Council:
             # who is on a strike has nothing to do with what follows: her defence and her guard at home
             melee = [nr for nr in melee if nr not in out]
             s = dict(s, army=dict(s["army"], melee=melee))
+        # whoever stands on a tower stays there, whoever comes: he shoots from above, and down there he would be one of few
+        self.aloft = self._man(s, ranged)
+        ranged = [nr for nr in ranged if nr not in self.aloft]
+        s = dict(s, army=dict(s["army"], ranged=ranged))
         plan = self._tasks(s)
         used = {nr for units, _order in plan for nr in units}
+        for tile, men in self._pairs(self.aloft):
+            plan.append((men, self._order(s, "guard", "move", tile, "mans_tower", s["me"])))
         rest = [nr for nr in melee if nr not in used]
         gather = beside(s["home"])
         # her assassins wait out where her farms are, whether a strike is planned or not
@@ -804,7 +852,7 @@ class Council:
         plan += striking + self._part("raid", self._raid, self.without_diggers(s)) + digging
         self.playing = {order["mode"] for units, order in plan if units} or {"guard"}
         self.mode = min(self.playing, key=RANK.index)
-        orders, everybody = [], s
+        orders, everybody, self.tasks = [], s, {}
         hers = self._part("lord", lambda seen: self._lord(seen, plan), s)
         if hers:
             lord = s["lord_unit"]
@@ -813,6 +861,7 @@ class Council:
             s = dict(s, positions=tiles, idle=idle)
         for units, order in self._sent_out(s, plan) + hers:
             aim = (order["verb"], order[AIM[order["verb"]]])
+            self.tasks.update(dict.fromkeys(units, (order["because"]["reason"], *aim)))
             new = [nr for nr in units if self.given.get(nr) != aim or self._stalled(s, nr, aim)]
             if not new:
                 continue
@@ -925,6 +974,16 @@ class Council:
         count as men at home."""
         out = {nr for outing in self.outings for nr in outing["units"]}
         return {*self.lookouts.at, *self.scouts.at, *out, *(self.hunt or {}).get("units", ())}
+
+    def _man(self, s, men):
+        """{shooter: his tile on a tower of hers}: one on each of `s["towers"]`, from those beyond the AROUND who stand around her keep.
+        Who is up there stays."""
+        posts = s.get("towers") or ()
+        there = {nr: self.aloft[nr] for nr in men if self.aloft.get(nr) in posts}
+        men = [nr for nr in men if nr not in there and s["kinds"].get(nr) == ARAB_ARCHER]
+        free = [tile for tile in posts if tile not in there.values()]
+        more = max(0, min(len(free), len(men) - AROUND))
+        return {**there, **lookout.share(free[:more], men[-more:] if more else [], s["positions"], {})}
 
     def _ring(self, s, men):
         """{shooter: his tile} for her shooters at home who have nothing else to do: around her keep (ring). {}: they stay on it, for
@@ -1743,7 +1802,9 @@ class Council:
 
     def _dig(self, s):
         """Her slaves at the moat of her ring: [(they, the tile)]. As many as the moat is worth (`s["moat"]`, a Moat) of those who
-        have no raid; a raid that waits for more of them comes first. Whoever has dug his tile hears the next one. Who has an
+        have no raid; a raid that waits for more of them comes first. Those at her keep go first, then whoever of the others stands
+        nearest to it: in probe 2 of 31.12.2026 three tiles of a closed ring lay undug for 20,000 ticks, for all 37 of them kept
+        watch at her farms and none stood at her keep. Whoever has dug his tile hears the next one. Who has an
         enemy near leaves it and goes home, and while one stands at her keep nobody new sets out. Whoever finds no work stays
         where he is until the next look at the ground names more of it - to go home and come back takes longer than to dig a
         tile."""
@@ -1761,7 +1822,9 @@ class Council:
         most = max(0, min(moat.men, self.raids.waits(rest) + len(self.diggers) - moat.kept))
         if not s["threats"].get(s["me"]):
             home = [nr for nr in self.raids.at_home(rest) if nr in safe]
-            self.diggers.update(home[: max(0, most - len(self.diggers))])
+            others = [nr for nr in self.raids.waiting(rest) if nr in safe and nr not in home]
+            others.sort(key=lambda nr: (moat.far(positions[nr]), nr))
+            self.diggers.update([*home, *others][: max(0, most - len(self.diggers))])
         self.diggers = set(sorted(self.diggers)[:most])
         idle = {nr: positions[nr] for nr in sorted(self.diggers) if nr in s["at_ease"]}
         busy = [s["goes"][nr] for nr in sorted(self.diggers) if nr not in idle]
@@ -1783,7 +1846,9 @@ class Council:
         # nor at a house her own assassins are tearing down (strike.py, claims)
         taken = {**(s.get("claimed") or {}), **self.strikes.claims()}
         told = {}
-        for nr, order in self.raids.orders(dict(s, gathers=gathers, claimed=taken)).items():
+        raids = "raid" not in self.without
+        out = self.raids.orders(dict(s, gathers=gathers, claimed=taken)) if raids else {}
+        for nr, order in out.items():
             told.setdefault(order, []).append(nr)
         plan = [
             (sorted(squad), self._order(s, "raid", verb, aim, reason, enemy))

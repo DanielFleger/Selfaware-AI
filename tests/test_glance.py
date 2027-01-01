@@ -253,8 +253,9 @@ def test_trouble_with_her_fighters_in_between_does_not_stop_the_work_and_is_said
     table.players[2].step(game.eye())
     assert len(ended) == 1  # she did all of it
     assert [line for line in said if "a fault" in line] == [
-        "Platz 3: Takt %s: Das ging nicht (ValueError: a fault). SamurAI versucht es mit den nächsten Ansichten wieder."
-        % said[0].split("Takt ")[1].split(":")[0]
+        "Platz 3: Takt %s: Das ging nicht (ValueError: a fault, test_glance.py Zeile %d). SamurAI versucht es mit den nächsten "
+        "Ansichten wieder."
+        % (said[0].split("Takt ")[1].split(":")[0], fails.__code__.co_firstlineno + 1)
     ]
 
 

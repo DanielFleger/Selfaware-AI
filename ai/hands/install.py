@@ -1,11 +1,17 @@
-"""Put the orders she needs and a game's bridge (logik.lua) does not know into it, once: to fill in a moat, and all for siege engines.
+"""Put the orders she needs and a game's bridge (logik.lua) does not know into it, once: to fill in a moat, all for siege engines, and
+a recruit's first walk as the game's own move command.
 
     py -3.11 ai/hands/install.py            instance from SHC_INSTANZ, default vanilla
 
 Only the chosen game changes; running it twice changes nothing more. The game has to be closed: the bridge is read at its start.
 Without these orders she plays as well, only no castle behind water is opened (ai/brain/sappers.py) and no siege engine is built
 (engines.py). Each of them is a click of a human player: the game's command 36 for the men named in "angriff", with the kind of
-order and what it goes at."""
+order and what it goes at.
+
+Without the walk no archer she raises stays where she sends him: the bridge's direct walk only writes his destination and leaves him a
+recruit, and the game leads a recruit home from every tile (UpdateArabianArcher, US_RALLYING). The laptop's bridge lacked it until
+01.01.2027: 71 archers walked to her towers and back again for 24,000 ticks, 729 orders, and 4 to 12 stood up there
+(belege/2026-12-31_augen/probe3_samurai.txt)."""
 
 import importlib.util
 import io
@@ -58,6 +64,10 @@ NAMED = {
 }
 
 
+DIRECT = 'if laufDirekt and type(a.lauf) == "table"'  # where the bridge takes a walk as a direct one
+CLICK = 'if laufDirekt and not a.wieKlick and type(a.lauf) == "table"'  # source: hands.py, AS_A_CLICK
+
+
 def engine_order(word, kind, names):
     """The lines of the bridge for one of ENGINES."""
     return (
@@ -72,7 +82,16 @@ def with_orders(bridge):
     for word, kind, names in ENGINES:
         if "elseif a.%s ~= nil then" % word not in after:
             after = put(after, engine_order(word, kind, names))
-    return after
+    return with_click(after)
+
+
+def with_click(bridge):
+    """The bridge's text with the walk that goes as the game's own move command, also while walks go directly."""
+    if CLICK in bridge:
+        return bridge
+    if bridge.count(DIRECT) != 1:
+        raise ValueError("this logik.lua has no direct walk as expected, nothing changed")
+    return bridge.replace(DIRECT, CLICK)
 
 
 def with_moat(bridge):

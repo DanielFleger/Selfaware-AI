@@ -241,6 +241,29 @@ def test_the_hut_she_loses_least_by_is_given_up_and_the_one_at_the_trees_stays(c
     assert given_up == [[list(BARE)]] and p.huts == [WOODED] and p.hut_numbers == {WOODED: 51}
 
 
+@pytest.mark.parametrize("bare, gone", [(5, [52, 51]), (1, [52]), (0, [52])])
+def test_while_gold_lies_idle_as_many_huts_go_at_once_as_there_are_bare_places_for_workshops(
+    cutting, monkeypatch, bare, gone
+):
+    p, notes, look = cutting
+    p.idle = True
+    monkeypatch.setattr(p, "bare_shops", lambda: bare)
+    assert look() == gone
+    given_up = [e["huts"] for e in notes.of("event") if e["name"] == "huts_given_up"]
+    assert len(given_up) == 1 and len(given_up[0]) == len(gone)
+
+
+def test_while_gold_lies_idle_the_price_of_the_new_workplace_keeps_no_man_at_his_hut(cutting):
+    p, _notes, look = cutting
+    least = min(p.wood_gold(wood, 0) for wood in p.hut_losses()) / economy.PAYBACK_MONTHS
+    # so much more a month pays for another hut, and not for a workplace of a hundred pieces of wood beside it
+    hut = p.cost[run.growth.HUT] * p.wood_price() / economy.PAYBACK_MONTHS
+    p.elsewhere = (least + 2 * hut, 100)
+    assert look(store=200) == []
+    p.idle = True
+    assert look(store=200) == [52]
+
+
 def test_of_two_huts_at_the_same_trees_one_goes_before_the_only_one_at_poorer_trees(cutting):
     p, _notes, look = cutting
     # what two share feeds one of them nearly as well; the other tree stands far from her stockpile and is its hut's alone

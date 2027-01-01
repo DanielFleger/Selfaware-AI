@@ -128,7 +128,7 @@ def storms(aims, reckons, s, enemy, have, helpers):
     walk = max(walks)
     worth = aims.prize(s, enemy, reckons.stopped(s, enemy))
     pace = together(paces, [home.men for home in homes])
-    needs = reckons.needs(reckons.castle(s, enemy, way.entry, s["tick"] + walk, pace=pace), enemy)
+    needs = reckons.needs(reckons.castle(s, enemy, way.entry, s["tick"] + walk, pace=pace, draws=True), enemy)
     numbers = {*needs, *(needs[-1] + more for more in aims.MORE)} if needs else ()
     times = {ready(number - helpers, homes, costs, aims.PAYS_BACK) for number in numbers}
     # Whoever is raised with the gold she has is there at her next look at the earliest. Until 27.12.2026 those counted as there
@@ -145,7 +145,7 @@ def storms(aims, reckons, s, enemy, have, helpers):
         means, pace = [home.means for home in homes if home.means], together(paces, men)
         for goes in begins(walks, men) if not waits else [walk]:
             castle = reckons.castle(
-                s, enemy, way.entry, s["tick"] + goes + waits, pace=pace
+                s, enemy, way.entry, s["tick"] + goes + waits, pace=pace, draws=True
             )
             troop = castle.fresh(helpers + every - sum(late(walks, men, goes, pace).values()))
             for steps, number in late(walks, men, goes, pace).items():

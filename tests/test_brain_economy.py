@@ -201,7 +201,9 @@ def test_food_beyond_her_cushion_is_for_sale():
     fruit, sixty = economy.FRUIT_WARE, {"population": 60}
     assert sold({26: 1}, fruit=27, food=27, **sixty) == [(fruit, 27, 22)]
     assert sold({26: 1}, fruit=26, food=26, **sixty) == []  # a lot less would leave 21
-    assert sold({26: 1}, fruit=4, food=50, **sixty) == []  # less than a lot of fruit: the rest is other food
+    assert (
+        sold({26: 1}, fruit=4, food=50, **sixty) == []
+    )  # less than a lot of fruit: the rest is other food
     assert sold({26: 1}, fruit=11, food=60, **sixty) == [(fruit, 11, 22)]
 
 
@@ -244,7 +246,7 @@ def test_of_her_food_the_kind_she_has_most_of_is_sold_first():
     )  # a lot would leave 11
 
 
-def test_stone_iron_weapons_and_ale_are_for_sale_lot_by_lot_beyond_what_she_keeps():
+def test_stone_iron_weapons_and_ale_are_for_sale_to_the_last_piece_beyond_what_she_keeps():
     w = economy.works
     castle = {"buildings": {26: 1}, "population": 10, "wood": 0, "food": 0}
     goods = {
@@ -253,18 +255,17 @@ def test_stone_iron_weapons_and_ale_are_for_sale_lot_by_lot_beyond_what_she_keep
         w.BOWS: 4,
         w.SPEARS: 7,
         w.ALE: 0,
-        w.WHEAT: 30,
-        w.FLOUR: 30,
-        w.HOPS: 30,
     }
     assert economy.surplus(dict(castle, goods=goods), COST) == [
         (w.STONE, 12, 0),
         (w.IRON, 5, 0),
+        (w.BOWS, 4, 0),
         (w.SPEARS, 7, 0),
-    ]  # fewer than five bows are no lot; wheat, flour and hops are worked up, not sold
+    ]
     kept = economy.surplus(dict(castle, goods=goods), COST, keep={w.STONE: 8})
     assert (w.STONE, 12, 8) not in kept and [ware for ware, _stock, _kept in kept] == [
         w.IRON,
+        w.BOWS,
         w.SPEARS,
     ]
     assert economy.surplus(dict(castle, goods=dict(goods, **{})), COST, keep={w.STONE: 7})[0] == (
@@ -272,6 +273,25 @@ def test_stone_iron_weapons_and_ale_are_for_sale_lot_by_lot_beyond_what_she_keep
         12,
         7,
     )
+
+
+def test_what_none_of_her_workplaces_takes_is_for_sale():
+    """What a deathmatch starts with (shc-lexicon game_rules.json, start_goods): she bakes and brews nothing."""
+    w = economy.works
+    castle = {"buildings": {26: 1}, "population": 10, "wood": 0, "food": 0}
+    start = {w.HOPS: 20, w.PITCH: 48, w.WHEAT: 25}
+    sold = economy.surplus(dict(castle, goods=start), COST)
+    assert {ware: stock for ware, stock, _kept in sold} == start
+    while (
+        sold
+    ):  # sale after sale, until nothing of it is left: the market takes one to four pieces, too
+        start = {ware: n - economy.lot(n) for ware, n in start.items()}
+        sold = economy.surplus(dict(castle, goods=start), COST)
+    assert set(start.values()) == {0}
+    worked_up = {w.WORKS[code].get("from") for chain in w.CHAINS.values() for code in chain} - {
+        None
+    }
+    assert worked_up <= set(w.UNUSED), "while she builds none of the chains that take them"
 
 
 # --- one reckoning for rations, ale and tax (25.12.2026, backlog #375) -------------------------------------------
@@ -431,7 +451,9 @@ def test_within_how_many_ticks_an_inn_has_brought_its_price_back():
     more = economy.inns_that_pay(s, 0, *told, made=PLENTY)
     ticks = economy.inn_pays_in(s, 0, more, *told, made=PLENTY, price=180)
     assert more and 0 < ticks < math.inf
-    assert economy.inn_pays_in(s, 0, more, *told, made=PLENTY, price=360) == pytest.approx(2 * ticks)
+    assert economy.inn_pays_in(s, 0, more, *told, made=PLENTY, price=360) == pytest.approx(
+        2 * ticks
+    )
     assert economy.inn_pays_in(s, 0, 0, *told, made=PLENTY, price=180) is None
     assert economy.inn_pays_in(s, 0, 1, True, APPLE, 9999.0, BARREL, made=PLENTY, price=180) is None
 

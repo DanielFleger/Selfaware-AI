@@ -406,6 +406,107 @@ local function sidestep()
   end
 end
 
+-- Everything about everybody (31.12.2026). The view above tells how many there are of each kind; this tells who each of them is:
+-- the game's whole record of every unit, every building and every tree goes out as it lies in memory, and the layers of the map with it.
+-- What the bytes mean stands in ai/catalog/memory.json and is read by ai/eye/scene.py: here nothing is taken apart, because
+-- that would cost the game's thread time for every single number, while a whole piece of memory is one call.
+--   eye.all   at every view: 16 numbers (magic, number of the view, tick, screen, seed, last unit place, size of a unit's record,
+--             last building place, size of a building's record, number of the map in eye.land, when the eye was loaded, last tree place,
+--             size of a tree's record, three spare), the records from place 1 on, and the number of the view once more. Outside a match there are no records in it.
+--   eye.land  whenever a tile of the map has changed: 16 numbers (magic, number of the map, tick, how many pieces, when the eye was loaded),
+--             the size of each piece, the pieces, and the number once more.
+-- Both stay open and are written over like eye.json. While one is being written its first number is 0, and the right one is
+-- put there last. Who reads takes the beginning once more afterwards: the same number, not 0, means nobody wrote in between.
+local ALL       = "ucp/villagestudio/eye.all"
+local LAND      = "ucp/villagestudio/eye.land"
+local TILE_MAP  = 0x01A93208    -- # source: symbols.json DAT_TileMapState
+local TREES     = 0x00F2CC54    -- # source: symbols.json DAT_LandscapeState 0x00F2CC38 + 0x1C, trees[2000], place 0 is never used
+local TREE_COUNT = 0x00F2CC48   -- # source: LandscapeState.hpp maxTreeCount at +0x10, the last used place + 1
+local TREE_SIZE = 0x9C          -- # source: Tree.hpp
+local PIECES = {                -- where each piece of the map lies, and how many bytes it has
+  { ROWS - 8, 400 * 12 },       -- the table of rows. source: ROWS above, three numbers for each of the 400 rows
+  { TILE_MAP + 0x165160, 80400 * 4 },  -- what a tile is. source: TileMapState.hpp LogicLayer (Logic1.hpp)
+  { TILE_MAP + 0x1B3FE0, 80400 },      -- what grows there. source: TileMapState.hpp Logic2Layer (Logic2.hpp)
+  { TILE_MAP + 0x2029B0, 80400 * 2 },  -- the building on it. source: TileMapState.hpp BuildingLayer
+  { TILE_MAP + 0x29FA30, 80400 },      -- how high it is. source: TileMapState.hpp HeightLayer
+  { TILE_MAP + 0x2C6E50, 80400 },      -- whose wall. source: TileMapState.hpp WallOwnerLayer
+  { TILE_MAP + 0x3290A0, 80400 },      -- the damage of a wall. source: TileMapState.hpp DamageLayer
+  { TILE_MAP + 0x363ED0, 80400 * 2 },  -- which part of the map one can walk about in. source: TileMapState.hpp PathConnectionLayer
+  { TILE_MAP + 0x38B2F0, 80400 },      -- the steps off a tile. source: TileMapState.hpp PathLinkageLayer, LINKS above
+  { 0x00B4DF4C, 0x1226C },             -- the game's tables of the kinds of units. source: symbols.json DAT_UnitPropertiesDefinedData
+  { 0x00B47EB8, 0x690 },               -- how trees grow: logs, health, steps for each kind and stage. source: symbols.json DAT_OrganismDefinedData 0x00B47E14 + 0xA4
+}
+local HEAD = "<c4" .. ("I4"):rep(15)
+local MASK = 0xFFFFFFFF  -- a number of four bytes, whether the bridge hands it over with a sign or without
+local all_file, land_file, lands, layers = nil, nil, 0, {}
+local born = (type(os) == "table" and os.time and os.time() or 0) & MASK  -- when this game loaded the eye: the numbers begin anew with every start of the game
+-- what this part costs the game, by os.clock, and how often it broke off with an error; every view shows both
+local whole = { n = 0, last = 0, max = 0, sum = 0, failed = 0 }
+
+local function open_over(path)
+  local f = io.open(path, "w+b")
+  if f then f:setvbuf("full", ROOM) end
+  return f
+end
+
+-- Writes a file over: closed to readers with the number 0, then what it says, then open again with its number.
+local function write_over(f, number, head, ...)
+  return f:seek("set", 0) and f:write(HEAD:pack(head[1], 0, table.unpack(head, 2))) and f:flush()
+    and f:write(...) and f:flush()
+    and f:seek("set", 0) and f:write(HEAD:pack(head[1], number, table.unpack(head, 2))) and f:flush()
+end
+
+local function land(tick)
+  local changed = false
+  for i, piece in ipairs(PIECES) do
+    local now = core.readString(piece[1], piece[2])
+    if now ~= layers[i] then layers[i], changed = now, true end
+  end
+  if not changed then return end
+  land_file = land_file or open_over(LAND)
+  local sizes = {}
+  for i, piece in ipairs(PIECES) do sizes[i] = piece[2] end
+  lands = lands + 1
+  local head = { "LND1", tick & MASK, #PIECES, born, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+  if not write_over(land_file, lands, head, ("<" .. ("i4"):rep(#PIECES)):pack(table.unpack(sizes)), table.concat(layers),
+      ("<i4"):pack(lands)) then
+    layers = {}  -- the next view writes it again
+    error("eye.land")
+  end
+end
+
+local function everything(tick, view, number)
+  local units, buildings, trees = 0, 0, 0
+  if view == MATCH then
+    units = math.max(0, math.min(int(UNITS_STATE), 2499))  -- source: UnitsState.hpp units[2500], place 0 is never used
+    buildings = math.max(0, math.min(int(BUILDING_COUNT), 1999))  -- source: BuildingsState.hpp buildings[2000]
+    trees = math.max(0, math.min(int(TREE_COUNT) - 1, 1999))
+    land(tick)
+  end
+  all_file = all_file or open_over(ALL)
+  local head = { "EYE1", tick & MASK, view & MASK, int(SEED) & MASK, units, UNIT_SIZE, buildings, BUILDING_SIZE, lands,
+    born, trees, TREE_SIZE, 0, 0, 0 }
+  if not write_over(all_file, number, head, units > 0 and core.readString(UNITS + UNIT_SIZE, units * UNIT_SIZE) or "",
+      buildings > 0 and core.readString(BUILDINGS + BUILDING_SIZE, buildings * BUILDING_SIZE) or "",
+      trees > 0 and core.readString(TREES + TREE_SIZE, trees * TREE_SIZE) or "", ("<i4"):pack(number)) then
+    error("eye.all")
+  end
+end
+
+local function tell_everything(tick, view, number)
+  local clock = type(os) == "table" and os.clock or nil
+  local t0 = clock and clock() or 0
+  if not pcall(everything, tick, view, number) then
+    whole.failed = whole.failed + 1
+    for _, f in pairs({ all_file, land_file }) do pcall(f.close, f) end
+    all_file, land_file, layers = nil, nil, {}
+  end
+  if clock then
+    local us = math.floor((clock() - t0) * 1000000)
+    whole.n, whole.last, whole.max, whole.sum = whole.n + 1, us, math.max(whole.max, us), whole.sum + us
+  end
+end
+
 -- The view goes into a file that stays open and is written over, and an empty file beside it is renamed to wake whoever
 -- waits for the next view: Windows tells of a change in a folder when a name in it changes, but not when a file that stays
 -- open is written over (0 of 20). Until 30.12.2026 every view was a new file, swapped in for the last one; that cost about
@@ -426,8 +527,10 @@ local function write(text)
     os.remove(awake)
   end
   number = number + 1
-  text = ('{"write":%d,"cost":{"n":%d,"last":%d,"max":%d,"sum":%d,"read":%d},%s,"written":%d}')
-    :format(number, cost.n, cost.last, cost.max, cost.sum, cost.read, text, number)
+  text = ('{"write":%d,"cost":{"n":%d,"last":%d,"max":%d,"sum":%d,"read":%d},'
+    .. '"whole":{"n":%d,"last":%d,"max":%d,"sum":%d,"failed":%d},%s,"written":%d}')
+    :format(number, cost.n, cost.last, cost.max, cost.sum, cost.read, whole.n, whole.last, whole.max, whole.sum, whole.failed,
+      text, number)
   longest = math.max(longest, #text)
   if not (file:seek("set", 0) and file:write(text, (" "):rep(longest - #text)) and file:flush()) then return false end
   if os.rename(asleep, awake) then asleep, awake = awake, asleep end
@@ -451,6 +554,8 @@ function M.tick()
   local ok, text = pcall(snapshot, t)
   if not ok then return end
   local t1 = clock and clock() or 0
+  tell_everything(t, v, number + 1)  -- before eye.json, whose bell wakes who waits for both; it has a cost of its own
+  local t2 = clock and clock() or 0
   local called, written = pcall(write, text)
   -- a view that could not be written is NOT counted as written, and neither is the one before it: the next call writes,
   -- whatever tick and screen it finds - also when that is the first call of the next match at the same tick
@@ -461,7 +566,7 @@ function M.tick()
   end
   lastTick, lastView = t, v
   if clock then  -- cost of this view in microseconds, shown with the next one
-    local us = math.floor((clock() - t0) * 1000000)
+    local us = math.floor((clock() - t0 - (t2 - t1)) * 1000000)
     cost.n = cost.n + 1; cost.last = us; cost.sum = cost.sum + us
     cost.read = cost.read + math.floor((t1 - t0) * 1000000)
     if us > cost.max then cost.max = us end

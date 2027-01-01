@@ -180,6 +180,7 @@ def lobby_game(monkeypatch, first, later=()):
 
     monkeypatch.setattr(shc, "zustand", lambda: {"antwortet": True, "ansicht": shc.HAUPTMENUE})
     monkeypatch.setattr(shc, "until_screen", lambda wanted: {"ansicht": wanted})
+    monkeypatch.setattr(shc, "lobby_ready", lambda: sent.append([{"ready": 1}]))
     monkeypatch.setattr(shc, "kartenliste", lambda neu=False: (["A", "B", "C"], [0, 11, 12]))
     monkeypatch.setattr(shc, "senden", senden)
     monkeypatch.setattr(shc, "lesen_nach", lambda commands, warte=None: dict(first))
@@ -197,7 +198,22 @@ def test_aufstellen_takes_the_shields_from_the_same_call_when_the_lobby_has_read
 ):
     sent, looked = lobby_game(monkeypatch, lobby_answer())
     assert "Karte 'C'" in shc.aufstellen("C", "1")
-    assert looked == [] and sent[0] == [{"kreuzzug": 2}]
+    assert looked == [] and sent[:2] == [[{"kreuzzug": 2}], [{"ready": 1}]]
+
+
+def test_the_lobby_is_asked_until_it_takes_clicks(monkeypatch):
+    fades = iter(
+        [0xFFFFFFFD, 0xFFFFFFFD, 0]
+    )  # -3 while it fades in: the game drops what is pressed
+    monkeypatch.setattr(shc, "lesen", lambda places: {shc.LOBBY_FADES: [next(fades)]})
+    shc.lobby_ready()
+    assert next(fades, None) is None
+
+
+def test_a_lobby_that_is_being_left_is_an_error(monkeypatch):
+    monkeypatch.setattr(shc, "lesen", lambda places: {shc.LOBBY_FADES: [1]})
+    with pytest.raises(shc.Fehler, match="verlassen"):
+        shc.lobby_ready()
 
 
 def test_aufstellen_looks_again_until_the_lobby_has_read_the_chosen_map(monkeypatch):

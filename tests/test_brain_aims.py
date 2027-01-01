@@ -1,6 +1,7 @@
 """What her assassins go at next (ai/brain/aims.py): his lord, his houses, this enemy or the other one, now or with more men - one
 reckoning in gold for a tick. On a meadow made by hand, without the game."""
 
+import itertools
 import math
 import types
 
@@ -764,7 +765,7 @@ def test_one_man_more_is_worth_nothing_to_those_who_are_at_his_lord_already():
 def test_with_nothing_worth_it_nobody_goes():
     s = picture(foes=guard(30, SWORDSMAN) | guard(40, ARCHER, first=700), means=None)
     reckoning = aims.Aims()
-    reckoning.bare[HIS] = LATE + 1  # and at his houses nothing was worth it
+    reckoning.bare[HIS] = LATE + 1, 99  # and at his houses nothing was worth it
     assert reckoning.choose(s, 3) == aims.Plan()
     assert aims.Aims().choose(picture(enemies=[]), 20) == aims.Plan()
     assert aims.Aims().choose(picture(enemies=[9]), 20) == aims.Plan(), "one without a keep"
@@ -809,10 +810,17 @@ def test_what_falls_to_those_who_are_there_falls_without_these():
 
 def test_where_nothing_was_worth_it_on_the_spot_nothing_is_from_afar():
     reckoning, s = aims.Aims(), picture()
-    reckoning.bare[HIS] = LATE + 1
+    reckoning.bare[HIS] = LATE + 1, 8
     assert reckoning.raids(s, HIS, HOME, [8], 8) == []
-    reckoning.bare[HIS] = LATE
+    # what eight found tells nothing about twenty: in match 20270101T015335Z three who were left there kept 69 at her keep
+    assert [aim.men for aim in reckoning.raids(s, HIS, HOME, [8, 20], 20)] == [20]
+    # nor do these eight do it in the meantime: twenty are worth as much as with nobody there
+    alone = reckoning.raids(s, HIS, HOME, [20], 20)[0].gold
+    assert reckoning.raids(s, HIS, HOME, [20], 20, helpers=8)[0].gold == alone
+    reckoning.bare[HIS] = LATE, 8
     assert reckoning.raids(s, HIS, HOME, [8], 8)
+    helped = reckoning.raids(s, HIS, HOME, [20], 20, helpers=8)
+    assert not helped or helped[0].gold < alone
 
 
 def test_what_burns_and_what_nobody_gets_at_is_no_house_to_go_at():
@@ -1042,10 +1050,30 @@ def test_all_of_hers_gather_on_one_tile_out_of_sight_that_is_on_the_way_of_who_h
     ways_ = {start: reckoning._from(scene, start).cost(tile) for start in (HOME, ALLY)}
     longest = max(ways_, key=ways_.get)
     entry = reckoning.way_in(scene, tile, LORD_AT)
-    straight = len(scene.march(longest, scene.strikes_at(LORD_AT), KEEP)) - 1
-    assert aims.apart(longest, tile) + len(entry) - 1 <= straight + aims.SAME
-    # and from there it is not far any more: nobody walks in sight for longer than he has to
-    assert entry[0] == tile and not any(map(scene.hidden, entry[2:]))
+    # of all tiles so far from him none is nearer for the one with the longest way by more than they count as alike
+    far = aims.apart(tile, LORD_AT)
+    middle = min(
+        max(aims.apart(start, (x, y)) for start in (HOME, ALLY))
+        for x in range(LORD_AT[0] - far, LORD_AT[0] + far + 1)
+        for y in (*range(LORD_AT[1] - far, LORD_AT[1] + far + 1),)
+        if aims.apart((x, y), LORD_AT) == far
+    )
+    assert aims.apart(longest, tile) + len(entry) - 1 <= middle + far + aims.SAME
+    # from there on they walk out of sight for a while, and once they are seen they are seen until they are at him
+    assert entry[0] == tile and len(list(itertools.groupby(map(scene.hidden, entry)))) == 2
+
+
+def test_they_wait_for_each_other_so_far_from_his_campfire_that_he_does_not_get_nervous():
+    """Else he hires soldiers while they gather: on 01.01.2027 what his were worth doubled in that time."""
+    s = picture(foes=guard(4))
+    assert aims.apart(aims.Aims().meeting(s, HIS, [HOME, ALLY], 20), LORD_AT) >= aims.NERVOUS
+
+
+def test_who_has_no_tile_so_far_from_him_gathers_on_a_nearer_one():
+    s, x = picture(foes=guard(4)), LORD_AT[0] - 45
+    s["scene"] = Ground((x, 140), (279, 269), set()).looks(s)
+    near = aims.Aims().meeting(s, HIS, [(x + 1, LORD_AT[1])], 20)
+    assert near and aims.apart(near, LORD_AT) < aims.NERVOUS
 
 
 def test_the_tile_moves_for_the_group_with_the_longest_way_whoever_is_named_first():
@@ -1186,10 +1214,26 @@ def test_recorded_castle_grows_during_the_approach_even_after_a_pause():
     assert garrison.at(13, False, 750) == 0  # no hidden assassins in the forecast
 
 
+def test_a_lord_richer_than_any_she_knows_goes_on_growing_as_he_does():
+    """A Saladin with 40,000 gold had 31 men at tick 1,749 and 228 at tick 13,157, a table of his ends at 33"""
+    foes = guard(40, SWORDSMAN, first=600) | guard(60, ARCHER, first=700)
+    s, reckoning = picture(foes=foes, tick=9000, rulers={HIS: 5}), aims.Aims()
+    assert reckoning.growth(s, HIS, 11000) == (garrison.comes(5, False, 9000, 11000), 1)
+    later = dict(s, tick=10000, defence_kinds={HIS: {SWORDSMAN: 50, ARCHER: 75}})
+    assert reckoning.growth(later, HIS, 12000) == (20, 1 + 30 / 75)
+    assert reckoning.growth(later, HIS, 10000) == (0, 1)
+    # one like those she knows is reckoned by what they did
+    poor = dict(s, tick=11000, defence_kinds={HIS: {SWORDSMAN: 11, ARCHER: 20}})
+    assert reckoning.growth(poor, HIS, 13000)[0] == garrison.comes(5, False, 11000, 13000)
+
+
 def test_any_other_castle_gets_half_of_what_it_got_in_the_last_two_months_and_then_half_of_that():
     foes = guard(4, SWORDSMAN, first=600) | guard(9, ARCHER, first=700)
     s, reckoning = picture(foes=foes, tick=2000, rulers={}), aims.Aims()
-    expected = garrison.comes(None, False, 2000, 6000), 1 + garrison.comes(None, True, 2000, 6000) / 9
+    expected = (
+        garrison.comes(None, False, 2000, 6000),
+        1 + garrison.comes(None, True, 2000, 6000) / 9,
+    )
     assert reckoning.growth(s, HIS, 6000) == expected
     assert expected[0] > 0 and expected[1] > 1
     # four more who fight and three more who shoot, at once or in all of that time
@@ -1206,7 +1250,10 @@ def test_any_other_castle_gets_half_of_what_it_got_in_the_last_two_months_and_th
     assert reckoning.growth(later, HIS, 9000) == (fallback, 1)
     # and whom she has killed there does not count the other way
     fewer = dict(later, tick=later["tick"] + 100, defence_kinds={HIS: {ARCHER: 9}})
-    assert reckoning.growth(fewer, HIS, 9000) == (garrison.comes(None, False, fewer["tick"], 9000), 1)
+    assert reckoning.growth(fewer, HIS, 9000) == (
+        garrison.comes(None, False, fewer["tick"], 9000),
+        1,
+    )
 
 
 def test_what_has_come_to_a_castle_since_she_looked_there_last_counts_however_long_ago_that_was():
@@ -1252,6 +1299,47 @@ def test_at_his_castle_only_who_fights_hand_to_hand_comes_at_them_and_it_grows_b
     bare = picture(tick=2000)
     grown = aims.Aims().castle(bare, HIS, entry, 10000).comes
     assert {takes for _, _, takes in grown} == {spear}
+
+
+def test_his_guards_beyond_those_she_goes_up_to_are_reckoned_as_drawn_out():
+    """Match 20270101T052757Z: she gathered 172 men until tick 14,300, as if all his swordsmen had to be beaten up at him."""
+    for many, left, drawn in (
+        (aims.GUARDED, 12, 0),
+        (aims.GUARDED + 1, 12, 1),
+        (aims.GUARDED + 10, 12, 7),
+    ):
+        s, reckoning = picture(foes=guard(many, SWORDSMAN)), aims.Aims()
+        entry = reckoning.way(s, HIS, HOME).entry
+        whole, castle = (
+            reckoning.castle(s, HIS, entry, LATE, draws=draws) for draws in (False, True)
+        )
+        assert (len(whole.comes), whole.drawn) == (many, 0)
+        assert (len(castle.comes), castle.drawn) == (left, drawn)
+    # those who fall down there do not go up with the others, and they are paid for
+    fewer = reckoning.castle(s, HIS, entry, LATE, draws=True)
+    fewer.drawn = 0
+    gold, chance, lost, ticks = reckoning.expect(fewer, fewer.fresh(33), 5000.0)
+    found = reckoning.expect(castle, castle.fresh(40), 5000.0)
+    assert found == pytest.approx((gold - 7 * aims.GOLD * aims.FULL, chance, lost + 7, ticks))
+    assert reckoning.needs(castle, HIS) == [men + 7 for men in aims.Aims().needs(fewer, HIS)]
+    assert reckoning.expect(castle, castle.fresh(5), 5000.0)[1] == 0  # all of them fall before
+    # spearmen they beat wherever these stand
+    s = picture(foes=guard(aims.GUARDED + 10))
+    assert len(reckoning.castle(s, HIS, entry, LATE, draws=True).comes) == aims.GUARDED + 10
+
+
+def test_every_plan_for_his_lord_reckons_his_guards_as_drawn_out():
+    s, reckoning, told = (
+        picture(foes=guard(aims.GUARDED + 10, SWORDSMAN), stake=4000),
+        aims.Aims(),
+        [],
+    )
+    castle = reckoning.castle
+    reckoning.castle = lambda *given, **how: told.append(how.get("draws")) or castle(*given, **how)
+    assert reckoning.storms(s, HIS, HOME, 0) and len(told) > 1
+    planned = len(told)
+    reckoning.falls_to(s, HIS, HOME, 30)
+    assert len(told) == planned + 1 and all(told)
 
 
 def test_whom_they_have_brought_down_by_then_neither_fights_nor_shoots():

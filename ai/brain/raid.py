@@ -205,6 +205,16 @@ RECRUITS = {9: 290, 11: 200, 26: 115}
 # Measured on his soldiers, so nothing is taken off for what he feels (felt). Until 30.12.2026 a post was 90 gold: she went at
 # the lord first, and Nizar had raised 35 to 38 men by the time his post fell
 TRAINS = {8: 1097, 9: 2378}  # source: belege/2026-12-30_partie-probe/lager_wert.txt
+# A new peasant comes to a castle only while fewer people live there than it has room for (processPeasantSpawnAndDespawnCycle,
+# 0x0045B4A0), and without a free peasant a computer lord raises nobody, whatever gold he has (aiRecruitUnits, 0x004D3AE0). So his
+# last hovel is his soldiers, and without a market he buys no wood for the next one. Measured on a Saladin in four matches of
+# 01.01.2027: 13.3 new soldiers in 1,000 ticks with two hovels or more and a market, 2.5 without a hovel, 0.8 without either. His
+# next hovel came after 1,523 ticks with a market and after 4,533 without one. At 75 gold a soldier that is the worth of all his
+# hovels together while his market stands, of them when it has fallen, and of the market when they fall, too. The second and the
+# third come from a single match.
+# source: belege/2026-12-31_augen/huetten_und_zuwachs.txt
+HOVEL, MARKET = 1, 26
+ROOM, ROOM_ALONE, WOOD = 1230, 4250, 2820
 # A granary counts at its whole worth, too, whatever a computer lord feels of his other houses: all his food burns with it
 WHOLE = {19}  # source: the owner's word of 30.12.2026, more weight for it than until then; not measured
 # What a burning house takes with it besides, in gold: whoever stands near. In 17 matches 216 houses of Snakes burnt, and within 8
@@ -227,17 +237,18 @@ class House:
     """A house of an enemy: its number in the game's list, its owner, its type, its corner in the north-west, whether it
     burns, and its health, 0 when that is not known. `part`: so much of its worth its owner feels when it is gone (felt)."""
 
-    __slots__ = ("number", "owner", "kind", "corner", "burns", "side", "health", "part")
+    __slots__ = ("number", "owner", "kind", "corner", "burns", "side", "health", "part", "holds")
 
     def __init__(self, number, owner, kind, corner, burns=False, health=0):
         self.number, self.owner, self.kind = number, owner, kind
         self.corner, self.burns, self.side = tuple(corner), burns, SIDE.get(kind, 4)
         self.health, self.part = health, 1.0
+        self.holds = 0.0  # the soldiers a computer lord does not raise without it, in gold (hold_up)
 
     def felt(self, part):
         """The same house for whom its owner feels only this part of its worth (aims.felt)."""
         house = House(self.number, self.owner, self.kind, self.corner, self.burns, self.health)
-        house.part = part
+        house.part, house.holds = part, self.holds
         return house
 
     @property
@@ -247,9 +258,10 @@ class House:
     @property
     def razed(self):
         """What it is worth to tear it down: for what trains his soldiers those who do not come any more (TRAINS), and all of a
-        granary (WHOLE)."""
+        granary (WHOLE). What his people live in counts so only for a computer lord (`part` below 1): on others it is not measured."""
         whole = WORTH[self.kind] if self.kind in WHOLE else 0
-        return max(self.worth, whole, TRAINS.get(self.kind, 0))
+        holds = self.holds if self.part < 1 else 0
+        return max(self.worth, whole, holds, TRAINS.get(self.kind, 0))
 
     @property
     def same(self):
@@ -276,7 +288,24 @@ def houses(table, enemies):
                 # divided by the blows it still took: none
                 continue
             found[number] = House(number, owner, kind, (x, y), burns, left)
+    hold_up(found.values())
     return found
+
+
+def hold_up(houses):
+    """What each hovel and market holds up of its owner's soldiers when it falls (House.holds). Only the last hovel does, and the market
+    only when they fall with it: so each of them brings an equal part of what all of them bring."""
+    hovels, markets = {}, {}
+    for house in houses:
+        if house.kind in (HOVEL, MARKET):
+            his = hovels if house.kind == HOVEL else markets
+            his.setdefault(house.owner, []).append(house)
+    for owner, his in hovels.items():
+        for house in his:
+            house.holds = (ROOM if owner in markets else ROOM_ALONE) / len(his)
+    for owner, his in markets.items():
+        for house in his:
+            house.holds = WOOD / (len(hovels.get(owner, ())) + len(his))
 
 
 def gap(one, other):
@@ -988,7 +1017,11 @@ class Raids:
 
     def waits(self, s):
         """How many of her slaves wait for a squad, at her keep or on the way from the post to it."""
-        return sum(1 for nr in s["army"]["raiders"] if self._waits(nr))
+        return len(self.waiting(s))
+
+    def waiting(self, s):
+        """Her slaves who have no raid, wherever they stand."""
+        return sorted(nr for nr in s["army"]["raiders"] if self._waits(nr))
 
     def at_home(self, s):
         """Her slaves who stand at her keep and have no raid, the longest there first."""

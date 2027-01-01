@@ -49,7 +49,9 @@ def picture(**more):
         "allies": [],
     }
     s.update(keeps={2: KEEP, 1: HIS_KEEP}, hostile={}, stone=200, wood=50, gold=0, tick=3000)
-    s.update(goods={W.STONE: 200}, buildings={run.economy.MARKET_TYPE: 1}, positions={})
+    s.update(
+        goods={W.STONE: 200}, buildings={run.economy.MARKET_TYPE: 1}, positions={}, stood=set()
+    )
     s.update(army={"melee": [], "ranged": [], "raiders": []}, home=KEEP)
     return dict(s, **more)
 

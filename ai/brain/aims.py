@@ -63,6 +63,14 @@ wave = _beside("wave")
 ways = _beside("ways")
 ASSASSIN, LORD, FULL, GOLD = assassin.ASSASSIN, assassin.LORD, assassin.FULL, assassin.GOLD
 FIGHT = assassin.FIGHT
+# who beats an assassin man against man: he has the health for more of his blows than the assassin for theirs
+STRONG = frozenset(
+    kind
+    for kind in FIGHT["health"]
+    if kind != LORD
+    and FIGHT["melee"][ASSASSIN].get(kind)
+    and FIGHT["health"][kind] / FIGHT["melee"][ASSASSIN][kind] * FIGHT["melee"].get(kind, {}).get(ASSASSIN, 0) > FULL
+)
 
 # So many times the losses she reckons did the storms cost, from good luck to bad: who can bear 0.94 times of them and still fells his
 # lord does it in half of the cases, with the others in 10, 30, 70 and 90 of 100. For a storm that begins and for the rest of one
@@ -82,6 +90,16 @@ ON_THE_WAY = 1.3
 # volley.py. Whoever changes what these come to measures LUCK anew and counts this up: lessons with another number say
 # nothing to her any more (run.py lessons), and tests/test_brain_aims.py holds the two files against it. 5 since 28.12.2026
 RECKONING = 5
+# They go up to a lord only while at most so many of those who beat an assassin man against man (STRONG) stand around him. Up to him they
+# come one behind the other, and there their number does not count. source: belege/2026-12-31_augen/lockt.txt, eleven storms at Saladin:
+# six of the seven that won went up with at most 12 of his swordsmen within eight tiles of him, the four that failed there with
+# 16 to 28. He sends most of them out at whoever stands before his castle when they find a way to him
+GUARDED = 12
+AROUND = 8
+# What it costs her to draw one of those out and to beat him before the castle: so many men. source: belege/2026-12-31_augen/wer.txt,
+# the eight storms at Saladin that won: out there 78 of his swordsmen fell for 51 assassins, up at his lord 67 for 126. Until
+# 01.01.2027 she reckoned as if all of them had to be beaten up there, and gathered 172 men until tick 14,300 (20270101T052757Z)
+DRAWN = 0.65
 STORM = 750  # source: belege/2026-12-26_raubzug/sturm3_tafel.txt - a storm takes 674 to 836 ticks from the last tile out of sight
 # What part of the assassins he can have waits at his keep, in the same five cases: nobody knows, so each is as likely
 HIDDEN = (0.0, 0.25, 0.5, 0.75, 1.0)
@@ -114,6 +132,14 @@ HURRY = 20.0
 FAR = 80  # source: own choice SAI 27.12.2026, not measured - Daniel's to decide
 # And so many steps beyond the nearest one she has found. Who comes from farther away passes that one on his way to him
 BEYOND = 40  # source: own choice SAI 27.12.2026
+# The built-in computer lord counts whose soldiers stand less than sixty tiles from his campfire, and which are worth more: once a
+# month, when his are worth less than 2.5 times hers (less than three quarters of hers from tick 12,000 on), he gets nervous. Then he
+# keeps four times as many men for his defence and hires up to four at a time. So whoever waits for the others nearer than that
+# lets him grow. source: the game's code, recomputeTroopValuesForPlayer 0x00532BA0 (TRVR_AROUND_CAMPFIRE), teamIsWeakRelativeToEnemy
+# 0x004D0190, aiRecruitUnits 0x004D3AE0; seen on 01.01.2027 in saladin15_nerven.txt: 104 of hers waited 44 tiles from his
+# campfire from tick 9,500 on, and what his men were worth grew from 806 to 1,571 in 3,200 ticks
+NERVOUS = 60
+CAMPFIRE = 8  # source: own choice SAI 01.01.2027 - his lord stood one to six tiles from his campfire in that match
 # Whoever climbs a wall that ends so near to his lord hangs there and strikes nobody: his soldiers stand above him on the keep.
 # source: belege/2026-12-27_klicken/klettern_am_lord_starke.txt - at the Wolf's castle thirty men came over a wall three tiles from
 # him, in both of two storms. In 98 of 100 looks at those who fought there they had nobody to strike, and he lost nothing; from
@@ -374,21 +400,22 @@ def stuck(entry, lord):
     return wall is not None and apart(wall, lord) <= HANGS
 
 
-def gatherings(scene, trees, lord, end=None, men=1):
+def gatherings(scene, trees, lord, end=None, men=1, away=0):
     """The tiles where they are well off to gather before a storm, the best first. Nobody sees them there, no shooter hits anybody
     on them and nobody strikes there, and what a man loses from his start to there and from there to his lord is as little as can
     be: the first on the way of her choice (`trees`: a Tree of these ways for every tile from which some of them come - all have
     one to it, and the longest counts), the other on the shortest one: on foot to `end`, the tile beside him where such a way
     ends, and without one over his walls, for so the game leads whoever is told to attack him. From where that way ends in a wall
     right before him nobody gathers (HANGS). Of tiles that are as good as one another (SAME) the nearest to him comes first: there
-    they wait for each other. `men`: so many go in together, and an arrow hits one of them.
+    they wait for each other. `men`: so many go in together, and an arrow hits one of them. `away`: nobody gathers nearer to his
+    lord than that (NERVOUS).
     Until 27.12.2026 a tile was good enough to which no shooter had a free line at that look. In the team probes 53 and 54 the men
     who had felled Saladin went for such a one 11 tiles from the Wolf. In front of his castle they turned back, all 15 of his
     shooters had them in sight by then and kept them there: 44 men lost 188,000 of 424,000 health in 420 ticks. In probe 55 they
     gathered out of sight: one of 50 men fell in 1,300 ticks, and the Wolf fell to them. Whoever was nearer than 24 tiles to one of
     his soldiers in the 800 ticks before loses eight times as much where he waits, 28 to 30 tiles from them, as who was not
     (warten_nach_naehe.txt, wartende_53.txt and sturm_55_wolf.txt in belege/2026-12-26_raubzug)."""
-    go = scene.to_go(end) if end else scene.to_go(lord, climbs=True, far=FAR)
+    go = scene.to_go(end) if end else scene.to_go(lord, climbs=True, far=FAR + away)
     near = [(go.costs[cell], cell) for cell, done in enumerate(go.done) if done == 1]
     ahead, found, most = {}, [], math.inf
     for far, cell in sorted(near):
@@ -402,7 +429,7 @@ def gatherings(scene, trees, lord, end=None, men=1):
         hangs = steps > 1 and apart(ways.tile_of(to), lord) <= HANGS
         tick = HURRY + harm / men
         ahead[cell] = math.inf if hangs else ahead[to] + steps * assassin.PACE * tick
-        good = scene.hidden(tile) and not harm and not scene.who[cell]
+        good = scene.hidden(tile) and not harm and not scene.who[cell] and apart(tile, lord) >= away
         if good and ahead[cell] < math.inf and all(tree.done[cell] == 1 for tree in trees):
             found.append((max(tree.costs[cell] for tree in trees) + ahead[cell], far, tile))
             most = min(most, far + BEYOND)
@@ -556,7 +583,9 @@ class Aims:
         which they reach him. None when none leads to him, or only one into a trap (stuck)."""
 
         def look():
-            led, beside = scene.led(tile, lord), set(scene.strikes_at(lord))
+            # Until 01.01.2027 it led through a gate of his that stood open. That shut as soon as they came near, she took it for a
+            # wall he had just built, and 142 men turned round on their way in (match 20270101T055238Z, tick 16,102)
+            led, beside = scene.led_in(tile, lord) or scene.led(tile, lord), set(scene.strikes_at(lord))
             entry = scene.paced(led.tiles) if led else []
             end = next((n for n, step in enumerate(entry) if step in beside), None)
             return None if end is None or stuck(entry[: end + 1], lord) else entry[: end + 1]
@@ -647,12 +676,19 @@ class Aims:
         Whoever cannot come to where most of them are (`starts[0]`) does not count: he is shut in behind his walls since a storm that
         was broken off. Until 28.12.2026 one such man left all the others without a tile, and she looked for another one 800 ticks
         later at the earliest (repro6_one_man_shut_in.py in belege/2026-12-27_klicken/pruefer14)."""
-        scene, lord = s["scene"](), s["lord_tiles"][enemy]
+        for away in (NERVOUS + CAMPFIRE, 0):  # where no tile is so far from him, a nearer one
+            best = self._meeting(s["scene"](), s["lord_tiles"][enemy], starts, men, away)
+            if best:
+                break
+        return best
+
+    def _meeting(self, scene, lord, starts, men, away):
+        """The tile for meeting(), not nearer to his lord than `away`."""
         most, tried, least, best = self._from(scene, starts[0]), [], math.inf, None
         trees = [most, *(self._from(scene, at) for at in starts[1:] if most.cost(at) is not None)]
         beside = [tile for tile in scene.strikes_at(lord) if trees[0].cost(tile) is not None]
         end = min(beside, key=lambda tile: (trees[0].cost(tile), tile), default=None)
-        for tile in gatherings(scene, trees, lord, end, men):
+        for tile in gatherings(scene, trees, lord, end, men, away):
             if any(apart(tile, other) <= MOVED for other in tried):
                 continue
             tried.append(tile)
@@ -713,10 +749,11 @@ class Aims:
         tried, opened = self.lanes.get(enemy, (0, 0))
         return (opened + 1) / (tried + 1)
 
-    def castle(self, s, enemy, entry, then, but=(), pace=assassin.PACE):
+    def castle(self, s, enemy, entry, then, but=(), pace=assassin.PACE, draws=False):
         """A storm.Storm on the way in to his lord, at his castle as it will stand at the tick `then`: whoever stands there now,
         and as many more as a castle grows by until then (growth). `but`: these soldiers of his have fallen by then;
-        `pace`: the ticks her men need for a tile of the way in."""
+        `pace`: the ticks her men need for a tile of the way in. `draws`: they go up to him only when no more than GUARDED of his strong
+        ones are left around him, those beyond that they draw out first. What that costs is its `drawn`, in men (expect)."""
         scene, lord, kinds = s["scene"](), s["lord_tiles"][enemy], s["hostile_kinds"]
         fighters = {
             nr: (tile, kinds[nr])
@@ -733,6 +770,9 @@ class Aims:
         most = garrison.KINDS.get((s.get("rulers") or {}).get(enemy), SPEARMAN)
         kind = max(hand, key=lambda kind: (hand[kind], kind), default=most)
         fighters.update({-n: (lord, kind) for n in range(1, round(grown) + 1)})
+        guards = [nr for nr, (tile, its) in fighters.items() if its in STRONG and apart(tile, lord) <= AROUND] if draws else []
+        for nr in guards[GUARDED:]:
+            del fighters[nr]
         comes = storm.comes_at(entry, lord, fighters, pace)
         sees, shows, burns, volleys = self.seen(scene, entry)
         if but:
@@ -743,7 +783,9 @@ class Aims:
         where = there[0][0] if there else 0
         trap = stuck(entry, lord)
         found = sees, shows, comes, FIGHT, ASSASSIN, LORD, fire, goal, hiding, where, burns, pace
-        return storm.Storm(*found, trap, volleys)
+        castle = storm.Storm(*found, trap, volleys)
+        castle.drawn = math.ceil(DRAWN * len(guards[GUARDED:]))
+        return castle
 
     def once(self, scene, key, look):
         """What look() finds in this scene: looked up once, as long as the scene is the same. `key`: what is asked."""
@@ -786,6 +828,13 @@ class Aims:
         lord = (s.get("rulers") or {}).get(enemy)
         if lord in garrison.TABLES:
             more = [garrison.comes(lord, kind, now, then) for kind in (False, True)]
+            since = now - looks[0][0]
+            for n, (ranged, has, had) in enumerate(zip((False, True), here, looks[0][1:], strict=True)):
+                # he has more than any of his castles she knows: he is richer than those, and goes on as he does. With 40,000 gold
+                # a Saladin had 31, 94, 167 and 228 at ticks 1,749, 5,203, 9,083 and 13,157, and she reckoned with none to come
+                # (belege/2026-12-31_augen/saladin1_samurai.txt)
+                if since > 0 and has > garrison.at(lord, ranged, now) and then > now:
+                    more[n] = max(more[n], (has - had) / since * (then - now))
         else:
             comes = 1 - 0.5 ** (max(0, then - now) / WATCHED)
             more = [
@@ -810,7 +859,10 @@ class Aims:
     def expect(self, castle, men, worth, planned=False):
         """(the gold it brings, how likely his lord falls, how many men it costs, the ticks it takes) when these men go in, or go on
         with a storm, or when they are not even at his castle yet (`planned`): the mean of good luck and bad. `men`: as for
-        Storm.played."""
+        Storm.played. Those who fall while they draw his guards out (castle) do not go up with them."""
+        drawn = getattr(castle, "drawn", 0)
+        fallen = sum(his for _, his in men[len(men) - drawn :]) if drawn else 0.0
+        men = men[: max(0, len(men) - drawn)] if drawn else men
         found, ends, health = [], [], max(1.0, sum(his for _, his in men))
         for fear, share in zip(self.planned if planned else self.luck, HIDDEN, strict=True):
             left, ticks, lost = castle.played(men, fear, share)
@@ -818,6 +870,7 @@ class Aims:
             found.append((lost, ticks))
         chance = likely(ends)
         lost, ticks = (sum(part) / len(found) for part in zip(*found, strict=True))
+        lost += fallen
         return chance * worth - GOLD * lost, chance, lost / FULL, ticks
 
     def needs(self, castle, enemy):
@@ -831,7 +884,7 @@ class Aims:
             if men is None:
                 break
             found.append(men)
-        return found
+        return [men + getattr(castle, "drawn", 0) for men in found]
 
     def storms(self, s, enemy, start, have, helpers=0):
         """[Aim] at his lord, each with another number of men from `start`: those she has, and as many as he takes with good luck and
@@ -849,7 +902,7 @@ class Aims:
         means = s.get("anew") or [one for one in (s.get("means"),) if one]
         walk = reaches(way, pace)
         worth = prize(s, enemy, self.stopped(s, enemy))
-        there = self.castle(s, enemy, way.entry, s["tick"] + walk, pace=pace)
+        there = self.castle(s, enemy, way.entry, s["tick"] + walk, pace=pace, draws=True)
         # as many as it takes with good luck and with bad, and what lies between the men she has and none at all
         needs = self.needs(there, enemy)
         wanted = {n - helpers for n in [*needs, *(needs[-1] + n for n in MORE)]} if needs else set()
@@ -863,7 +916,7 @@ class Aims:
                 break
             then = s["tick"] + walk + waits
             if then not in castles:
-                castles[then] = self.castle(s, enemy, way.entry, then, pace=pace)
+                castles[then] = self.castle(s, enemy, way.entry, then, pace=pace, draws=True)
             castle = castles[then]
             troop = castle.fresh(men + helpers)
             gold, chance, lost, ticks = self.expect(castle, troop, worth, planned=True)
@@ -898,7 +951,7 @@ class Aims:
             return 0.0, 0.0
         pace = self.pace(s, start)
         walk = reaches(way, pace)
-        castle = self.castle(s, enemy, way.entry, s["tick"] + walk, pace=pace)
+        castle = self.castle(s, enemy, way.entry, s["tick"] + walk, pace=pace, draws=True)
         _, falls, _, ticks = self.expect(castle, castle.fresh(men), 0.0, planned=True)
         return falls, walk + ticks
 
@@ -908,7 +961,13 @@ class Aims:
         """[Aim] at his houses with these numbers of men, as far as one can tell from afar: each house from its best side, and on the
         way in and out the fire he has there. `helpers`: so many are there already and go on with it. What falls to them until
         the others can join them is gone then, and what they would do in the same time without these is not theirs."""
-        if self.bare.get(enemy, 0) > s["tick"]:
+        until, nothing = self.bare.get(enemy, (0, 0))
+        if until > s["tick"]:  # so many who stand there have found nothing to go at
+            counts = [men for men in counts if men > nothing]
+            # nor do they go on with it until the others are there. In match 20270101T021230Z five of them left a hovel alone that was
+            # guarded too well for five, and nobody came to help: by this reckoning they had it down already
+            helpers = helpers if helpers > nothing else 0
+        if not counts:
             return []
         scene, houses, gone = s["scene"](), s.get("houses") or {}, self.stopped(s, enemy)
         offers, part = {}, felt(s, enemy)

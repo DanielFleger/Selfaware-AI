@@ -34,14 +34,14 @@ works = growth.works
 POST, MARKET = growth.POST, growth.MARKET
 POST_TYPE = 8  # source: VillageStudio/lib/gebaeude.json, "laufzeit" of the entry with mapper 86
 MARKET_TYPE = 26  # source: the same file, "laufzeit" of the entry with mapper 77
-LOT = 5  # source: altbestand 4 (ProcessBuyOrSell 0x00465E60) - a trade command buys or sells five pieces
+LOT = 5  # source: ProcessBuyOrSell 0x00465E60 - a trade command always buys five pieces; how many it sells: SALE_STEPS
 SALE_STEPS = (
     (200, 50),
     (100, 20),
     (50, 10),
     (5, 5),
-)  # source: shc-lexicon buildings/marketplace.json (the market's code) - from a stock of so many pieces on, one
-# sale takes so many. Lots of five were seen in vanilla (team probe 9, 24.12.2026), the larger ones not yet
+)  # source: getSellResourceAmount 0x00458940 (shc-lexicon buildings/marketplace.json) - from a stock of so many pieces on, one
+# sale takes so many, and of fewer than five it takes all, each piece at a fifth of the price of five. Lots of five were seen in vanilla (team probe 9, 24.12.2026), the larger ones not yet
 SOLD_WHOLE = (
     works.STONE,
     works.IRON,
@@ -49,7 +49,8 @@ SOLD_WHOLE = (
     works.CROSSBOWS,
     works.SPEARS,
     works.ALE,
-)  # wares she has no use for herself: every lot of them is for sale
+    *works.UNUSED,
+)  # wares she has no use for herself: all of them is for sale
 WOOD_WARE, FRUIT_WARE = (
     2,
     13,
@@ -222,8 +223,9 @@ def surplus(s, cost, built_with=None, keep=None):
     DD-Berichte/SAI/belege/2026-12-25_eroeffnung/holz_verkauft_und_zurueckgekauft.txt).
     Without a month behind her (`built_with` None) she sells no wood: in team probe 9 (24.12.2026) she sold 30 of her
     start wood in the first 1600 ticks and then built nothing for 2000 ticks, with seven idle peasants.
-    Of her food the kind she has most of goes first, so that her people keep eating every kind she has. Stone, iron,
-    weapons and ale she has no use for herself: every lot beyond what she keeps of them (`keep`: ware -> pieces).
+    Of her food the kind she has most of goes first, so that her people keep eating every kind she has. Stone, iron, weapons,
+    ale and what none of her workplaces takes (works.UNUSED) she has no use for herself: all of them beyond what she keeps (`keep`: ware -> pieces), down to
+    the last piece. Until 01.01.2027 fewer than five lay there for good: the market takes those, too (SALE_STEPS).
     Nothing without a market."""
     if not s["buildings"].get(MARKET_TYPE):
         return []
@@ -240,7 +242,7 @@ def surplus(s, cost, built_with=None, keep=None):
             found.append((WOOD_WARE, s["wood"], kept))
     for ware in SOLD_WHOLE:
         stock, kept = goods.get(ware, 0), keep.get(ware, 0)
-        if stock >= LOT and stock - lot(stock) >= kept:
+        if stock and stock - lot(stock) >= kept:
             found.append((ware, stock, kept))
     return found
 

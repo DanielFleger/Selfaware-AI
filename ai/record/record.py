@@ -127,6 +127,7 @@ EVENTS = (
     # "ticks" as above; "health": what the lord has left as far as she can tell
     "storm_turns",  # "units" of them take another way to him from where they are, and gather for it first: he has built a wall across
     # theirs, or has seen the first of them; the numbers are reckoned anew
+    "storm_lures",  # "units" of them go on to where his guards see them, to draw these out: too many stand around him
     "storm_breaks_off",  # they leave him: to go on costs more than it brings
     "storm_wins",  # he has fallen: "units" are left. "luck": so many times the losses she had reckoned did it cost, None when
     # they had not come to him
@@ -159,6 +160,14 @@ EVENTS = (
     # how many could dig it, "small": as above
     "ring_closed",  # nobody gets in any more: it holds an army up for "ticks", and "climbs" is 1 while assassins still get over it
     "ring_open",  # somebody gets in again
+    "towers_enough",  # she has as many towers inside her ring as it needs, or as there is room for (ai/brain/bastion.py): how many
+    # tiles of her "moat" no archer on them reaches
+    "tower_stands",  # one of them stands, and one can walk up to it: "place"
+    "tower_given_up",  # the game did not take it there: "place"
+    "guild_ordered",  # her engineers' guild, for the crews of her ballistas (ai/brain/battery.py): "place"
+    "battery_begun",  # a large tower for a ballista: "place"
+    "ballista_ordered",  # the ballista onto it
+    "ballista_manned",  # two engineers are in it: from now on it shoots by itself
     "ring_impossible",  # there is no room for one, or no way for her people out of it
     "keep_lost",  # her keep is gone: she builds no more
     "stopped",  # a build went into the game without her place as its sender: she sends nothing more
@@ -184,6 +193,8 @@ RESULTS = (
 )
 VERBS = (
     "recruit",  # "number" units of "unit_type"
+    "disband",  # "units" are soldiers no longer: each goes to her fire as a peasant
+    "open_gate",  # her gate "building" is held open for those who go out (ai/brain/gate.py)
     "tax",  # the tax level "level"
     "rations",  # the ration level "level"
     "sell",  # "number" pieces of the ware "ware" at her market
@@ -225,6 +236,7 @@ PURPOSES = (  # what a recruit, a building or an order for her castle is for (Da
     "strike",  # recruits: assassins who go together at the lord or the houses of the place "against" (ai/brain/strike.py), and
     # slaves who open his castle for them (ai/brain/sappers.py)
     "moat",  # recruits: slaves who dig the moat of her ring (ai/brain/mason.py)
+    "tower",  # recruits: archers for the towers of her castle (ai/brain/bastion.py)
     "wood",  # a building: wood is what she builds with (ai/brain/economy.py PURPOSE)
     "food_store",
     "food",
@@ -251,12 +263,14 @@ REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS,
     "covers_strike",
     "harries",
     "rings_home",
+    "mans_tower",
     "sets_out",
     "raid_gathers",
     "raid_covers",
     "raid_pays",
     "digs_moat",
     "clears_moat",
+    "clears_site",
     "threat_at_home",
     "raid_at_home",
     "unseen_at_home",
@@ -310,11 +324,11 @@ WORDS = frozenset(
     buildings columns rows verb mode to target unit_type number level reason melee ranged threats gold
     idle_peasants coming popularity change shown food food_change growing ware stock kept purpose missing
     size against building allies defence index made people worth prices months stone iron chain why hops
-    wheat bread fruit ale flour bows spears crossbows months_left short before
+    wheat bread fruit ale flour pitch bows spears crossbows months_left short before
     stockpile granary quarter fields lost goals ticks sent lit spread fall believed gather razed blocks armoury
     huts seconds questions waited fighters parts lists books ground recruits workshops defences market
     aim choices chance luck health gate line moat climbs lane runs now later wave hunt elsewhere comes men does small
-    weighs work houses lord killed book""".split()
+    weighs work houses lord killed book takes""".split()
 )
 TEXTS = frozenset(
     """kind language match time_utc written_by commit instance folder name version map wanted answer result

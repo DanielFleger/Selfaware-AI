@@ -262,7 +262,10 @@ def crossed(found, rects):
 
 def planned_close(m, door, rects, me, team, foes, trees, gate, mates):
     """The ring around her keep and as few of her houses as can be: whatever stands in its way comes inside. Of a moat one row wide and
-    one as wide as ever the one that closes sooner. None when there is none that goes around her houses."""
+    one as wide as ever the one that closes sooner. None when there is none that goes around her houses.
+    With the `gate` of a ring she had begun before her starter was closed that ring stands already, and what of hers stands on its ground
+    came later: it stays as it is, and the game refuses a wall there (Mason.orders). On 01.01.2027 she gave up a closed moat of 341
+    tiles for two such houses (belege/2026-12-31_augen/probe2b_samurai.txt, tick 122549)."""
     best = None
     for width in (1, ring.WIDTH):
         inside = []
@@ -272,10 +275,10 @@ def planned_close(m, door, rects, me, team, foes, trees, gate, mates):
             )
             cut = crossed(found, rects) if found and found.gate else []
             more = [r for r in cut if r not in inside]
-            if not more:
+            if not more or gate:
                 break
             inside += more
-        if not found or not found.gate or cut or shuts_off(m, found, mates, foes):
+        if not found or not found.gate or (cut and not gate) or shuts_off(m, found, mates, foes):
             continue
         if best is None or len(found.first) < len(best.first):
             best = found
@@ -538,6 +541,10 @@ class Mason:
     def spades(self, m, idle, busy):
         """{a marked tile: [who goes to dig there]} for those who stand about (Ring.orders)."""
         return self.ring.orders(m, idle, busy) if idle else {}
+
+    def far(self, m, tile):
+        """How many tiles it is from here to the nearest marked one; 0 when none is marked."""
+        return min((ways.apart(ring.tile_of(c), tile) for c in self.ring.marked(m)), default=0)
 
     # ---- is it closed
 

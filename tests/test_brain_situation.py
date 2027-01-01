@@ -468,3 +468,13 @@ def test_of_every_lord_she_knows_what_he_has_left_and_of_nobody_else_who_is_not_
     seen = {u["nr"]: u for u in situation.units_seen(table_of(rows), HERS)}
     assert (seen[3]["health"], seen[4]["health"]) == (900, 500) and "health" not in seen[5]
     assert "idle" in seen[3] and "idle" not in seen[4]
+
+
+def test_her_engines_and_engineers_are_no_fighters_but_she_knows_them():
+    """Tower ballistas stood in her castle in the Saladin match of 01.01.2027 (match_20270101T013036Z), and nobody was raised for them:
+    the list she looked them up in held fighters only."""
+    seen = read(
+        (HER_LORD, unit(7, HERS, 61, 100, 101), unit(8, HERS, 30, 90, 91), unit(9, 1, 61, 5, 5))
+    )
+    assert seen["machines"] == {7: (61, (100, 101)), 8: (30, (90, 91))}
+    assert not {7, 8} & set(seen["kinds"]) and not {7, 8} & set(seen["positions"])

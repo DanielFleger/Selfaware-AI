@@ -70,16 +70,19 @@ class Offer:
     """A house a wave can go at. `sides`: [(the shooters in whose line he is on the last tiles of the way in, step by step;
     the shooters who see him at work)] for one man each, the best side first. `far`: for each of these sides the ticks it takes
     them to the last tile out of sight on the way there. `same`: so much of its worth is what others that have such a part
-    bring, too: of all that fall only the most of it counts."""
+    bring, too: of all that fall only the most of it counts. `few`: how many of them go there at least (Strikes.fell)."""
 
-    def __init__(self, worth, blows, sides, far=None, same=0):
+    def __init__(self, worth, blows, sides, far=None, same=0, few=1):
         self.worth, self.blows, self.sides, self.same = worth, blows, sides, same
+        self.few = few
         self.far = far or [0] * len(sides)
 
     def after(self, gone):
         """The same house when so much of what it has in common with others is gone already."""
         less = min(self.same, gone)
-        return Offer(self.worth - less, self.blows, self.sides, self.far, self.same - less)
+        return Offer(
+            self.worth - less, self.blows, self.sides, self.far, self.same - less, self.few
+        )
 
     def rounds(self, men):
         """How many blows the busiest of so many men strikes."""
@@ -141,15 +144,17 @@ def plan(offers, men, health, hits, steps, gold, least=2):
 
     Of all waves the one that brings most for its time (lasts): the men are there for the next one, too, and a house that falls
     early is missed longest."""
+    offers = {nr: offer for nr, offer in offers.items() if len(offer.sides) >= offer.few <= men}
     offers = {nr: offer for nr, offer in offers.items() if offer.sides}
     best, most = ({}, 0.0, 0.0, 0.0), 0.0
     # A costly first target can pay with help. Keep alternatives where one
     # man succeeds on his own even if the group starts elsewhere.
     if men and len(offers) > 1:
         for nr, offer in offers.items():
-            count = {nr: 1}
-            lead = len(offer.sides[0][0])
-            brings, lost = played(offers, count, lead, steps, hits, health / men, gold)
+            count = {nr: offer.few}
+            lead = max(len(way) for way, _ in offer.sides[: offer.few])
+            own = health * offer.few / men
+            brings, lost = played(offers, count, lead, steps, hits, own, gold)
             ticks = lasts(offers, count, steps)
             if brings / ticks > most:
                 best, most = (count, brings, lost, ticks), brings / ticks
@@ -212,13 +217,17 @@ def _waves(offers, men, health, hits, steps, gold, least):
             break
         # Compare actual expected gains, including the chance of finishing.
         # Until dispatch we know only the mean health of one available man.
-        active = health * (sum(count.values()) + 1) / men
         best = None
         for nr in candidates:
-            after = {**count, nr: count.get(nr, 0) + 1}
-            result = played(offers, after, lead, steps, hits, active, gold)
+            after = {**count, nr: count[nr] + 1 if nr in count else offers[nr].few}
+            going = sum(after.values())
+            if going > men:
+                continue
+            result = played(offers, after, lead, steps, hits, health * going / men, gold)
             if best is None or result[0] > best[0]:
                 best, chosen = result, after
+        if best is None:
+            break
         count = chosen
         fire = Fire(
             hits, [line for nr, n in count.items() for line in offers[nr].lines(n, lead, steps)]

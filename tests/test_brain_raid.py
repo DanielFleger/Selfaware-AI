@@ -1589,3 +1589,42 @@ def test_who_has_waited_long_goes_on_a_raid_that_is_not_worth_recruiting_for_but
     assert not sets_off(little, raid.PATIENCE - 1)
     assert sets_off(little, raid.PATIENCE)
     assert not sets_off(0, raid.PATIENCE), "for nothing nobody goes"
+
+
+def listed(*kinds, owner=4):
+    """The game's list with one house of each of these types."""
+    columns = ["number", "owner", "type", "x", "y", "fire", "health"]
+    return {
+        "columns": columns,
+        "rows": [[n, owner, kind, 200 + 10 * n, 200, 0, 100] for n, kind in enumerate(kinds, 1)],
+    }
+
+
+def worth_of(kinds, kind, part=0.25):
+    found = raid.houses(listed(*kinds), (4,)).values()
+    return next(house.felt(part).razed for house in found if house.kind == kind)
+
+
+def test_the_last_hovels_and_the_market_of_a_computer_lord_are_worth_the_soldiers_he_does_not_raise():
+    """Match 20270101T011515Z: with neither he raised five men in 6,250 ticks and fell to 93; in the other three he had up to 183."""
+    farm = worth_of([32], 32)
+    assert worth_of([raid.HOVEL], raid.HOVEL) == raid.ROOM_ALONE > worth_of([8], 8), (
+        "without a market he gets no wood for another"
+    )
+    assert worth_of([raid.HOVEL, raid.MARKET], raid.HOVEL) == raid.ROOM
+    assert worth_of([raid.HOVEL] * 3 + [raid.MARKET], raid.HOVEL) == raid.ROOM / 3 > 10 * farm
+    assert worth_of([raid.HOVEL] * 3 + [raid.MARKET], raid.MARKET) == raid.WOOD / 4 > 10 * farm
+    # on a human player nobody has measured that
+    assert worth_of([raid.HOVEL], raid.HOVEL, part=1.0) == raid.WORTH[raid.HOVEL]
+
+
+def test_what_the_hovels_of_one_hold_up_has_nothing_to_do_with_those_of_another():
+    table = listed(raid.HOVEL, raid.MARKET)
+    table["rows"] += [
+        [n + 10, 5, *row[2:]] for n, row in enumerate(listed(*[raid.HOVEL] * 4)["rows"])
+    ]
+    found = raid.houses(table, (4, 5))
+    assert {house.owner: house.holds for house in found.values() if house.kind == raid.HOVEL} == {
+        4: raid.ROOM,
+        5: raid.ROOM_ALONE / 4,
+    }

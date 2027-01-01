@@ -918,6 +918,24 @@ def test_over_a_wall_they_go_only_when_no_way_leads_there_on_foot(gaps, over):
     assert [tree.cost(BEHIND) is not None for tree in trees] == [not over, True]
 
 
+def test_from_where_they_gather_she_plans_no_way_through_a_gate_that_shuts_before_them():
+    """Until 01.01.2027 she took the gate that had shut for a new wall, and 142 men turned round on their way in."""
+    line = [(LINE, y) for y in range(TOP, TOP + SIDE) if not 198 <= y < 203]
+    high, what = dict.fromkeys(line, GRASS + 90), {tile: (0x100, 0, 0) for tile in line}
+    here = scene(
+        land({9: (GATE, (LINE, 198))}, high=high, what=what, gates={9: (LINE, 198)}), team={2, 3}
+    )
+    start, lord = (LINE - 1, 198 - 20), (LINE + 30, 198 - 20)
+    assert goes_through(here.led(start, lord).tiles)
+    entry = load("aims").Aims().way_in(here, start, lord)
+    assert not goes_through(entry) and len(here.ahead(entry)) < len(entry)
+    # where there is no way with his gates shut it is the one through the gate: while he marches off himself they stand open
+    here = scene(gated(), team={2, 3})
+    assert here.led_in(BEFORE, BEHIND) is None
+    far = BEFORE[0] - 20, BEFORE[1]
+    assert goes_through(load("aims").Aims().way_in(here, far, BEHIND))
+
+
 def test_told_to_tear_a_house_down_they_go_beside_it_and_who_finds_no_room_there_farther_out():
     corner = 196, 196
     here, hovel = scene(land({1: (HOVEL, corner)})), house(1, HOVEL, corner)
@@ -1336,3 +1354,19 @@ def test_beside_a_house_that_is_built_in_nobody_can_stand():
     around = {(x, y) for x in range(199, 206) for y in range(199, 206)}
     lines = land({1: (HOVEL, (200, 200))}, rocks=around)
     assert cover.sides(house(1, HOVEL, (200, 200)), lines.map) == []
+
+
+def test_a_way_is_looked_up_once_in_a_picture(monkeypatch):
+    """69 who stood on tiles of their own asked for the same last stretches again and again, and for 162 seconds she told
+    nobody anything (match 20270101T070533Z, tick 7,825)."""
+    here, looks = scene(land()), []
+    real = here.map.way
+    monkeypatch.setattr(here.map, "way", lambda *asked: looks.append(asked) or real(*asked))
+    for end in ((210, 200), (210, 201)):
+        ways_there = [here.way(cover.ASSASSIN, (200, 200), end) for _ in range(3)]
+        assert ways_there[0] is ways_there[1] is ways_there[2] is not None
+        assert tuple(ways_there[0].tiles[-1]) == end
+    assert (
+        here.way(SPEARMAN, (200, 200), (210, 200)) is not None
+    )  # who walks differently has his own
+    assert len(looks) == 3

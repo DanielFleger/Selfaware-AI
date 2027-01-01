@@ -111,8 +111,12 @@ def test_she_raises_nobody_without_a_need_and_no_archers_for_a_number():
     # Daniel 24.12.2026: a unit without an intention is not to be raised - 51 swordsmen stood at tick 12000 of team probe 9.
     # And on 30.12.2026: no archers whom nobody needs
     for archers in (0, ARCHERS_HOME):
-        assert recruit(archers=archers, gold=99999, tick=LATE) is None  # source: made up for this test
-        assert army.needs(castle(archers=archers, gold=99999)) == []  # source: made up for this test
+        assert (
+            recruit(archers=archers, gold=99999, tick=LATE) is None
+        )  # source: made up for this test
+        assert (
+            army.needs(castle(archers=archers, gold=99999)) == []
+        )  # source: made up for this test
 
 
 def test_every_recruit_is_for_a_need_that_is_open_and_the_order_names_it():
@@ -750,6 +754,8 @@ def every_kind_of_order():
         for order in council.decide(s):
             assert council.mode in army.MODES
             yield order
+    # her archers go up a tower of hers
+    yield from army.Council().decide(dict(ringed(army.AROUND + 2), towers=TOWER))
     # her lord goes down himself and comes back
     council = army.Council()
     for s in (her_lord([his_lord()], his=1), her_lord(at=off(HOME, army.KEEP_TILES + 1))):
@@ -852,7 +858,10 @@ def behind_slaves():
 def test_every_order_tells_its_reason_and_the_numbers_it_rests_on():
     told = [order["because"] for order in every_kind_of_order()]
     # one of them her starter gives (run.py, off_the_moat)
-    assert {because.pop("reason") for because in told} == set(army.REASONS) - {"clears_moat"}
+    assert {because.pop("reason") for because in told} == set(army.REASONS) - {
+        "clears_moat",
+        "clears_site",
+    }
     assert all(type(number) is int for because in told for number in because.values())
 
 
@@ -1129,6 +1138,25 @@ def test_who_digs_leaves_before_an_enemy_and_nobody_new_sets_out_while_one_stand
     assert at_her_keep["threats"][HERS]
     seen = dict(with_houses(at_her_keep), moat=moat(4))
     assert at_the_moat(army.Council().decide(seen)) == []
+
+
+def test_who_keeps_watch_far_from_her_keep_digs_when_nobody_is_at_home():
+    """Probe 2 of 31.12.2026: three tiles of her ring were missing, and everybody who can dig stood at her farms."""
+    away = [off(HOME, army.raid.WAITING + 10 * i) for i in range(1, 1 + len(SLAVES))]
+    watching = [unit(nr, HERS, SLAVE, at) for nr, at in zip(SLAVES, away, strict=True)]
+    ditch = moat(2)._replace(
+        far=lambda tile: -tile[0]
+    )  # the nearest to it stands farthest to the right
+    seen = dict(with_houses(picture(others=watching)), moat=ditch)
+    council = army.Council()
+    council.decide(seen)
+    nearest = sorted(SLAVES, key=lambda nr: -seen["positions"][nr][0])[:2]
+    assert council.diggers == set(nearest)
+    # with somebody at her keep the others stay where they are
+    watching[0] = unit(SLAVES[0], HERS, SLAVE, HOME)
+    council = army.Council()
+    council.decide(dict(with_houses(picture(others=watching)), moat=ditch._replace(men=1)))
+    assert council.diggers == {SLAVES[0]}
 
 
 def test_without_a_moat_her_slaves_go_home_again():
@@ -1580,6 +1608,27 @@ def test_her_assassins_set_off_together_and_the_others_stay_on_guard():
     stands = dict(half, idle=[72], tick=EARLY + 200 + army.QUEUE_STEP)
     again = council.decide(with_houses(stands, HIS_GRANARY, HIS_MARKET))
     assert [o["units"] for o in again if o["mode"] == "strike"] == [[72]]
+
+
+def test_without_raids_her_slaves_dig_and_go_home_as_always(monkeypatch):
+    """What her slaves do beside their raids is her defence: switching the raids off takes nothing of it away."""
+    make = army.Council.__init__
+    monkeypatch.setattr(
+        army.Council, "__init__", lambda self, learnt=None: make(self, learnt, army.SWITCHES)
+    )
+    test_her_slaves_dig_the_moat_and_who_is_done_hears_his_next_tile()
+    test_without_a_moat_her_slaves_go_home_again()
+    test_who_digs_leaves_before_an_enemy_and_nobody_new_sets_out_while_one_stands_at_her_keep()
+
+
+def test_with_her_strikes_switched_off_her_assassins_guard_like_everybody_else():
+    council = army.Council(without=army.SWITCHES)
+    orders = council.decide(with_houses(picture(others=assassins()), HIS_GRANARY, HIS_MARKET))
+    assert {order["mode"] for order in orders} == {"guard"}
+    assert set(ASSASSINS) <= {nr for order in orders for nr in order["units"]}
+    # who comes at her keep is met all the same
+    fights = council.decide(picture(others=[*assassins(), raider(702)], tick=EARLY + 200))
+    assert [order for order in fights if order["mode"] == "defend"]
 
 
 @all_go
@@ -2150,12 +2199,16 @@ def test_against_horse_archers_she_keeps_the_gold_for_those_who_get_at_them_not_
     kind, number = army.against_army({RIDER: 12})
     assert kind == ASSASSIN and army.battle.wins({kind: number}, {RIDER: 12}, army.FIGHT)
     price = number * army.PRICE[kind]
-    assert price <= army.watch_chest(s) < price + army.PRICE[SWORDSMAN]  # her four swordsmen are no help
+    assert (
+        price <= army.watch_chest(s) < price + army.PRICE[SWORDSMAN]
+    )  # her four swordsmen are no help
     # those of the right kind on their way count
     assert army.watch_need(dict(s, coming={kind: number})) == (0, NEAREST, 12)
     # the largest army is the one that takes most of her gold, riders among them
     assert army.harder({RIDER: 12}, {SWORDSMAN: 1}) and not army.harder({RIDER: 1}, {SWORDSMAN: 12})
-    assert army.swordsmen_against({RIDER: 12, SWORDSMAN: 2}) == army.swordsmen_against({SWORDSMAN: 2})
+    assert army.swordsmen_against({RIDER: 12, SWORDSMAN: 2}) == army.swordsmen_against(
+        {SWORDSMAN: 2}
+    )
     # and at once when they come: whoever wins, for the smallest part of what she has
     assert army.cheapest({RIDER: 12}, {}, 0, 5000, 20)[0] != SWORDSMAN
 
@@ -2183,19 +2236,31 @@ def test_against_riders_among_walkers_each_goes_at_those_he_gets_at():
     hers = [unit(MEN[n], HERS, SWORDSMAN if n < 4 else ASSASSIN, off(HOME, 3)) for n in range(10)]
     guard = [one["nr"] for one in hers]
     s = picture((), others=[*hers, *riders, slave])
-    sent = {order["target"]: men for men, order in army.Council()._spread(s, guard, [*riders, slave]) if men}
+    sent = {
+        order["target"]: men
+        for men, order in army.Council()._spread(s, guard, [*riders, slave])
+        if men
+    }
     assert set(sent) == {one["nr"] for one in [*riders, slave]}
     assert sent[720] == guard[:4]  # the swordsmen
     assert sorted(nr for foe, men in sent.items() if foe != 720 for nr in men) == guard[4:]
     # too few who get at riders: the swordsmen still go at the slave, and nobody is left out
     few = guard[:5]
-    sent = {order["target"]: men for men, order in army.Council()._spread(s, few, [*riders, slave]) if men}
+    sent = {
+        order["target"]: men
+        for men, order in army.Council()._spread(s, few, [*riders, slave])
+        if men
+    }
     assert sorted(nr for men in sent.values() for nr in men) == few and sent[720] == guard[:4]
     # the assassin stands nearer to the slave, but the rider is one only he gets at
     slave = unit(720, NEAREST, SLAVE, off(HOME, 5))
     two = [unit(MEN[0], HERS, SWORDSMAN, off(HOME, 1)), unit(MEN[1], HERS, ASSASSIN, off(HOME, 4))]
     s = picture((), others=[*two, riders[0], slave])
-    sent = {order["target"]: men for men, order in army.Council()._spread(s, MEN[:2], [riders[0], slave]) if men}
+    sent = {
+        order["target"]: men
+        for men, order in army.Council()._spread(s, MEN[:2], [riders[0], slave])
+        if men
+    }
     assert sent == {720: [MEN[0]], 700: [MEN[1]]}
 
 
@@ -2205,7 +2270,9 @@ def test_assassins_who_are_out_against_him_already_count_against_his_riders():
     kind, number = army.against_army({RIDER: 12})
     assert kind == ASSASSIN and army.watch_chest(s) > 0
     assert army.watch_chest(dict(s, out={NEAREST: number})) == 0
-    assert army.watch_chest(dict(s, out={4: number})) == army.watch_chest(s)  # out against somebody else
+    assert army.watch_chest(dict(s, out={4: number})) == army.watch_chest(
+        s
+    )  # out against somebody else
 
 
 def test_the_gold_for_her_defence_is_what_the_swordsmen_against_the_stronger_of_his_armies_would_cost():
@@ -3053,7 +3120,8 @@ def test_what_goes_wrong_in_a_strike_or_a_raid_costs_her_no_other_order(part, na
     getattr(council, part).decide = broken
     seen = with_houses(picture(others=[*assassins(off(KEEPS[NEAREST], 30)), raider(701)]))
     orders = council.decide(seen)
-    assert council.trouble == [(name, "KeyError: %d" % NEAREST)]
+    ((told, what),) = council.trouble
+    assert told == name and what.startswith("KeyError: %d, test_brain_army.py Zeile " % NEAREST)
     assert [o["verb"] for o in orders if o["mode"] == "defend"] == ["attack"]
     assert not [o for o in orders if o["mode"] == name]
     # it is over with the next picture that goes well
@@ -3344,6 +3412,54 @@ def test_her_shooters_at_home_stand_in_a_ring_and_go_back_onto_the_keep_when_som
     assert ("guard", ranged, HOME) in short(orders) and council.ring == {}
 
 
+TOWER = [off(HOME, 12 + n) for n in range(9)]  # the places for archers on a tower of hers
+
+
+def on_tower(orders):
+    return {
+        nr: o["to"] for o in orders if o["because"]["reason"] == "mans_tower" for nr in o["units"]
+    }
+
+
+def test_whoever_is_more_than_the_ring_needs_goes_up_her_tower_one_to_a_place():
+    council = army.Council()
+    seen = dict(ringed(army.AROUND + 5), towers=TOWER)
+    ranged = seen["army"]["ranged"]
+    orders = council.decide(seen)
+    up = on_tower(orders)
+    assert len(up) == len(ranged) - army.AROUND and sorted(up.values()) == sorted(TOWER[: len(up)])
+    assert sorted([*up, *in_ring(orders)]) == ranged and not set(up) & set(in_ring(orders))
+    # no more of them than there are places, and nobody while the ring needs them all
+    many = army.Council().decide(dict(ringed(army.AROUND + 20), towers=TOWER))
+    assert sorted(on_tower(many).values()) == sorted(TOWER)
+    assert on_tower(army.Council().decide(dict(ringed(army.AROUND), towers=TOWER))) == {}
+
+
+def test_who_is_on_a_tower_stays_there_whoever_comes_and_comes_down_when_it_falls():
+    council = army.Council()
+    seen = dict(ringed(army.AROUND + 5), towers=TOWER)
+    up = on_tower(council.decide(seen))
+    places = {nr: up.get(nr, HOME) for nr in seen["army"]["ranged"]}
+    hers = [unit(nr, HERS, ARCHER, at) for nr, at in places.items() if nr not in ARCHERS]
+    host = [unit(700 + i, NEAREST, SWORDSMAN, off(HOME, 30 + i % 5)) for i in range(20)]
+    comes = dict(picture((), others=[*hers, *host], tick=EARLY + 40), ground=list, towers=TOWER)
+    told = {nr for order in council.decide(comes) for nr in order["units"]}
+    assert council.aloft == up and not told & set(up)
+    fallen = dict(picture((), others=hers, tick=EARLY + 80), ground=list, towers=[])
+    council.decide(fallen)
+    assert council.aloft == {} and set(up) <= set(council.ring) | set(council.given)
+
+
+def test_archers_for_her_towers_are_her_last_need():
+    s = castle(archers=army.AROUND, gold=99999)  # source: made up for this test
+    assert army.needs(s) == []
+    (need,) = army.needs(dict(s, tower_posts=9))
+    assert (need["purpose"], need["unit_type"], need["missing"]) == ("tower", ARCHER, 9)
+    assert army.needs(dict(castle(archers=army.AROUND + 9, gold=99999), tower_posts=9)) == []
+    last = army.needs(dict(s, tower_posts=9, moat_men=7))[-1]
+    assert last["purpose"] == "tower"
+
+
 def test_a_place_in_the_ring_an_enemy_shooter_reaches_or_nobody_gets_to_stays_empty():
     first = army.ring(HOME, 8, 54)[0]
     blocked = dict(ringed(), ground=lambda tiles: [None if t == first else t for t in tiles])
@@ -3423,8 +3539,17 @@ def test_her_mounted_archers_ride_at_the_farmers_of_an_enemy_and_get_no_other_or
     council, orders = harrying()
     assert council.trouble == []
     (order,) = [o for o in orders if set(o["units"]) & {901, 902, 903, 904}]
-    assert (order["mode"], order["verb"], order["because"]["reason"]) == ("strike", "move", "harries")
-    assert order["because"]["place"] == NEAREST and council.riders.out == set(order["units"]) == {901, 902, 903, 904}
+    assert (order["mode"], order["verb"], order["because"]["reason"]) == (
+        "strike",
+        "move",
+        "harries",
+    )
+    assert order["because"]["place"] == NEAREST and council.riders.out == set(order["units"]) == {
+        901,
+        902,
+        903,
+        904,
+    }
 
 
 def test_her_riders_who_are_out_are_not_offered_to_the_strike():
@@ -3443,7 +3568,9 @@ def test_nobody_leads_her_riders_home_while_they_are_out():
         council, field = army.Council(), off(KEEPS[NEAREST], 70)
         council._way_home = lambda _scene, _kind, _here, goal, *_: (goal, [goal], ())
         mounted = [unit(901 + n, HERS, army.riders.RIDER, off(HOME, 60)) for n in range(4)]
-        farmers = [unit(981 + n, NEAREST, 13, (field[0] + n, field[1])) for n in range(6 if out else 0)]
+        farmers = [
+            unit(981 + n, NEAREST, 13, (field[0] + n, field[1])) for n in range(6 if out else 0)
+        ]
         seen = picture((), others=mounted + farmers, ranged=())
         council.decide(dict(seen, ground=list, scene=lambda: None))
         assert council.trouble == [] and bool(council.riders.out) == out
@@ -3488,7 +3615,9 @@ def test_her_assassins_wait_out_of_sight_while_her_shooters_shoot_theirs_down(mo
     three = range(961, 964)
     # With the health of only the men at this house the original offer no longer pays.
     assert does({}, three) == "wait"
-    monkeypatch.setitem(army.raid.WORTH, 19, 300)  # source: synthetic profitable granary for the escort comparison
+    monkeypatch.setitem(
+        army.raid.WORTH, 19, 300
+    )  # source: synthetic profitable granary for the escort comparison
     assert does({}) == "hunt" and does({}, three) == "wave"
     assert does({NEAREST: (10.0, 1000.0)}, three) == "covered"
     assert does({4: (10.0, 1000.0)}, three) == "wave"  # that is at another castle
@@ -3655,3 +3784,34 @@ def test_her_lord_goes_back_when_it_tips_and_when_nobody_is_left():
 
 def test_her_lord_does_not_go_to_other_castles():
     assert of_her_lord(army.Council().decide(her_lord([THE_LORD], his=1))) == []
+
+
+def test_everybody_has_a_task_at_every_picture_also_who_hears_nothing_new():
+    """The eye shows of each of her fighters what he is there for (ai/eye/scene.py): an order goes out once, the task stays."""
+    council = army.Council()
+    assert council.tasks == {}
+    first = council.decide(picture())
+    everybody = {101, 102, 103, *ARCHERS}
+    assert council.tasks.keys() == everybody
+    for reason, verb, aim in council.tasks.values():
+        assert reason in army.REASONS and verb in army.AIM and aim
+    assert first and council.decide(picture()) == []  # nothing new to say
+    assert council.tasks.keys() == everybody
+    council.decide(picture(melee=(101,)))
+    assert council.tasks.keys() == {101, *ARCHERS}  # who has fallen has none any more
+
+
+def test_slaves_who_only_widen_her_moat_become_peasants_when_assassins_are_missing():
+    """In the matches of 01.01.2027 at a Saladin 30 slaves dug on for 8,000 ticks behind a row that held already."""
+    at = {nr: off(HOME, nr - 200) for nr in range(201, 231)}
+    strikes = {"purpose": "strike", "unit_type": army.ASSASSIN, "missing": 40}
+    s = {"me": HERS, "positions": at, "home": HOME, "threats": {}, "gold": 30000}
+    crew = sorted(at)
+    assert army.to_disband(s, [strikes], crew, 0) == [201, 202, 203, 204, 205]
+    assert army.to_disband(s, [strikes], crew, 3) == [201, 202], "three peasants are there"
+    assert army.to_disband(s, [strikes | {"missing": 1}], crew, 0) == [201]
+    assert army.to_disband(s | {"gold": army.PRICE[army.ASSASSIN]}, [strikes], crew, 0) == [201]
+    nobody = ([], [strikes | {"purpose": "moat"}], [strikes | {"unit_type": army.SLAVE}])
+    assert all(army.to_disband(s, needs, crew, 0) == [] for needs in nobody)
+    under_attack = s | {"threats": {HERS: [901]}}
+    assert army.to_disband(under_attack, [strikes], crew, 0) == []

@@ -151,9 +151,10 @@ def test_who_waits_in_the_field_walks_and_who_is_raised_runs(monkeypatch):
     reckons, asked = aims.Aims(), []
     castle = reckons.castle
 
-    def told(s, enemy, entry, then, but=(), pace=0):
-        asked.append((then - s["tick"], pace))
-        return castle(s, enemy, entry, then, but, pace)
+    def told(s, enemy, entry, then, **how):
+        assert how["draws"], "his guards are drawn out before (Aims.castle)"
+        asked.append((then - s["tick"], how["pace"]))
+        return castle(s, enemy, entry, then, **how)
 
     monkeypatch.setattr(reckons, "castle", told)
     joint.storms(aims, reckons, s, HIS, 4, 0)

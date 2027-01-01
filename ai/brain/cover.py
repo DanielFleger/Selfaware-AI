@@ -435,6 +435,7 @@ class Scene:
         gates of all others are closed to her men (ways.gates), for they shut before anybody is through."""
         self.lines, self.map = lines, lines.map
         self.gates = frozenset() if team is None else frozenset(self.map.gates(team))
+        self.asked = {}  # (kind, tile, tile) -> the game's way from the one to the other (way)
         # how surely somebody there is seen: 0 not at all, else a place in SURELY
         self.level = bytearray(CELLS)
         self.fights = {}  # cell -> what those who fight hand to hand take off a man there in a tick
@@ -772,6 +773,15 @@ class Scene:
                     shut += map(ways.tile_of, cells)
         return self.map.way(ASSASSIN, start, goal, closed=shut, climbs=True)
 
+    def led_in(self, start, goal):
+        """The same with every gate of his shut: one that stands open farther off is, too, before they get there. None when there is no
+        way then."""
+        led = self.led(start, goal)
+        if led and not led.climbs:
+            shut = [ways.tile_of(cell) for cell in self.gates]
+            led = self.map.way(ASSASSIN, start, goal, closed=shut, climbs=True)
+        return led
+
     def ahead(self, tiles):
         """As much of a way as they walk before the first wall they climb, the tile at its foot included. An order to walk leads
         nobody over a wall, only one to attack: they need it there at the latest."""
@@ -792,13 +802,10 @@ class Scene:
         if len(ahead) == len(tiles):
             return tiles
         at = max(last, len(ahead) - 1 - early)
-        led = self.led(ahead[at], lord)
-        if led and not led.climbs:
-            # through a gate that stands open farther off. A house near by leads them over the walls instead (strike.py _door). She
-            # reckons with the shortest way over them, a little too well: at the four such castles of 26 it takes 65, 20, 44 and
-            # 33 men on that one, 79, 22, 51 and 34 by the house (DD-Berichte/SAI/belege/2026-12-27_klettern/ergebnisse/v3b_tuer.txt)
-            shut = [ways.tile_of(cell) for cell in self.gates]
-            led = self.map.way(ASSASSIN, ahead[at], lord, closed=shut, climbs=True)
+        # A house near by leads them over the walls and not through an open gate (strike.py _door). She reckons with the shortest way
+        # over them, a little too well: at the four such castles of 26 it takes 65, 20, 44 and 33 men on that one, 79, 22, 51 and 34
+        # by the house (DD-Berichte/SAI/belege/2026-12-27_klettern/ergebnisse/v3b_tuer.txt)
+        led = self.led_in(ahead[at], lord)
         if not led:
             return tiles
         beside, rest = set(self.strikes_at(lord)), self.paced(led.tiles)
@@ -925,9 +932,13 @@ class Scene:
 
     def way(self, kind, one, other):
         """The game's own way from one tile to another; None when there is none, or when it leads through a gate that will be
-        shut by then."""
-        way = self.map.way(kind, one, other)
-        return None if way and any(ways.cell(tile) in self.gates for tile in way.tiles) else way
+        shut by then. Looked up once in a picture: 69 who stood on tiles of their own asked for the same last stretches, and for 162
+        seconds nobody heard anything from her (match 20270101T070533Z, tick 7,825)."""
+        asked = kind, tuple(one), tuple(other)
+        if asked not in self.asked:
+            way = self.map.way(kind, one, other)
+            self.asked[asked] = None if way and any(ways.cell(tile) in self.gates for tile in way.tiles) else way
+        return self.asked[asked]
 
 
 class SeenByAll:

@@ -129,6 +129,14 @@ CHAINS = {
     SPEARS: (POLETURNER,),
 }  # the ware a chain ends in -> its workplaces, from the source to the last workshop
 BOUGHT = (BREAD, ALE)  # source: the owner's order of 30.12.2026 (issue #413) - apples are the one food she grows, and the ale of her inns she buys: she builds no workplace for these
+PITCH = 7  # source: shc-lexicon goods.json, "rt" - she builds no rig and no ditch for it
+NAMES[PITCH] = "pitch"
+UNUSED = (
+    PITCH,
+    *sorted({WORKS[code]["makes"] for ware in BOUGHT for code in CHAINS[ware][:-1]}),
+)  # what none of her workplaces takes: pitch, and what is worked up only in the chains she does not build. A deathmatch starts with 20
+# hops, 25 wheat and 48 pitch (shc-lexicon game_rules.json, start_goods). In probe 2 of 31.12.2026 all of it still lay in six parts of her
+# stockpile at tick 91294; the market pays 840 gold for it
 FROM_THE_MAP = (
     STONE,
     IRON,

@@ -42,6 +42,7 @@ FOOD = (
 GOLD = 14  # source: the same list; gold is ware 15 (offset +0x50C, altbestand 4)
 HUNDREDTHS = 100  # source: altbestand 4, the game counts popularity in hundredths
 
+CHICKEN = 62  # source: OpenSHC UnitType.hpp UT_CHICKEN - the one unit the game builds over (validateWallBuildPath 0x005029D0)
 PEASANT = 1  # source: shc-lexicon units.json, type 1 UT_PEASANT "peasants wait at the campground"
 LORD = 55  # source: src/selfaware/execution/lordschutz.py, type 55
 RANGED = (22, 23, 70, 72, 74, 76)  # source: altbestand 2, the unit table
@@ -130,6 +131,7 @@ def distance(a, b):
     return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
 
 
+ENGINEER = 30  # source: OpenSHC UnitType.hpp UT_E_ENGINEER
 ENGINES = {
     5: 0,
     39: 75,
@@ -387,6 +389,8 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
         "tax_level": her["tax_level"],
         "rations": her["rations"],
         "idle_peasants": her_units.get(PEASANT, 0),
+        # where somebody stands, whoever he is: there the game builds nothing
+        "stood": {spot(u) for u in seen if u["type"] != CHICKEN},
         "buildings": owned(view["buildings"], me),
         "units": her_units,  # her own, type -> number; there also when she is blind
         "army": {
@@ -484,6 +488,8 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
         # checker's P5, 25.12.2026); and by kind who stands at each enemy's castle, who of his is in
         # the field, and who of her allies stands at his keep. Empty while she has no list of the units
         "kinds": {u["nr"]: u["type"] for u in mine if u["type"] in MELEE + RANGED},
+        # her engines and the engineers for them, number -> (kind, tile): no fighters, so none of those above
+        "machines": {u["nr"]: (u["type"], spot(u)) for u in mine if u["type"] in (*ENGINES, ENGINEER)},
         "home_kinds": by_kind([u for u in mine if u["type"] in RANGED]),
         "defence_kinds": (
             {

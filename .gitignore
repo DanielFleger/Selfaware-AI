@@ -1,6 +1,8 @@
 __pycache__/
 data/research/bilder/
 data/research/spielstaende/
+# the lives of everybody in a match (ai/eye/lives.py): large, and written anew at every match
+data/research/lives/
 
 # Development environments and generated checks
 .venv/

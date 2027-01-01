@@ -41,6 +41,16 @@ def planned(offers, men, health=None):
     return wave.plan(offers, men, health or men * LIFE, hits, steps, GOLD)[:2]
 
 
+def test_where_some_have_fallen_more_of_them_go_together_or_nobody():
+    sides = [([], 0)] * 5
+    for few, men, count in ((1, 8, {1: 1}), (3, 8, {1: 3}), (3, 2, {}), (6, 8, {})):
+        house = wave.Offer(100, 2, sides, few=few)
+        assert planned({1: house}, men)[0] == count, (few, men)
+        both = {1: house, 2: offer(50, 2)}
+        assert planned(both, men)[0].get(1, 0) == count.get(1, 0), "nor when there is another one"
+    assert wave.Offer(100, 2, sides, same=40, few=3).after(40).few == 3
+
+
 # --- the shooters, step by step ---
 
 

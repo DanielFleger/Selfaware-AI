@@ -15,7 +15,8 @@ HOME, TABLE, SIDE = opening.HOME, opening.TABLE, opening.SIDE
 HOVEL, HUT, FLETCHER, POLETURNER, ARMOURY = 1, 3, 12, 14, 11
 SHOPS = (FLETCHER, POLETURNER)
 MONTH = economy.MONTH_TICKS
-RICH = 9000  # more gold than all her workshops cost
+RICH = 6000  # more gold than all her workshops cost, and less than lies idle (Player.idle_gold)
+IDLE = 40000
 # every other chain brings next to nothing, and her fletchers are set to crossbows
 CROSSBOWS = {"known": dict.fromkeys(stand_in.KNOWN, 0.1), "retool": True}
 
@@ -27,6 +28,7 @@ def told():
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(run.Player, "by_its_way", lambda self, ware: None)
         yield
+
 
 # the ticks at which her workshops come in the tests that use it are those of a castle that raises eight archers first
 archers_due = opening.stand_in.archers_due
@@ -543,6 +545,15 @@ def test_when_all_her_workshops_stand_no_other_is_ordered_and_the_ground_not_ask
     assert len(castle.corners_of(*SHOPS)) == 3
     built = max(tick for tick, kind, _corner in castle.ordered if kind in SHOPS)
     assert built < 3 * MONTH and castle.asked_for_shops[-1][0] < built + MONTH
+
+
+def test_with_gold_lying_idle_she_builds_more_workshops_and_farther_off():
+    """Probe 1 of 31.12.2026: 40000 gold lay there from the first month on, and 200 of her people cut wood for next to nothing."""
+    castle = Town(rich=IDLE)
+    p, said = opening.playing(castle, **CROSSBOWS)
+    opening.play(castle, p, 4 * MONTH)
+    ways = [p.shop_ways[at][0] for at in castle.corners_of(*SHOPS)]
+    assert p.idle and len(ways) > shops.WANTED and shops.FAR < max(ways) <= shops.FAR_IDLE
 
 
 def test_a_workshop_keeps_off_the_ore_the_doors_of_others_the_granarys_wall_and_ordered_ground(

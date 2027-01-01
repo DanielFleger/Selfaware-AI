@@ -74,6 +74,7 @@ COMMANDS = (  # every command word her hands send; her starter looks for them in
     "baue",
     "lagebild",
     "werbe",
+    "aufloesen",
     "spielbefehl",
     "angriff",
     "laufDirekt",
@@ -90,7 +91,7 @@ TRADE, SELL = (
     38,
     1,
 )  # source: altbestand 4 (ProcessBuyOrSell 0x00465E60) - game command 38 with the values [0 buy / 1 sell, ware]:
-# five pieces per command. Not tried in vanilla before 24.12.2026
+# a buy takes five pieces, a sale as many as ai/brain/economy.py SALE_STEPS says. Not tried in vanilla before 24.12.2026
 TAX, RATIONS = (
     34,
     35,
@@ -99,9 +100,11 @@ WALL_ORDER = 25  # source: src/selfaware/macro/kornring.py (the game's ClickPlac
 # tried in vanilla 25.12.2026 (team probes 19 and 20): eight tiles of height 98 in one drag for 4 stone
 HIGH_WALL = 25  # source: VillageStudio/lib/gebaeude.json, the mapper of the stone wall
 HOUSES_OF_A_RING, GATE_SIDE = (
-    ("gate", "bridge"),
+    ("gate", "bridge", "tower"),
     5,
-)  # source: ai/brain/ring.py, Part and SIDE - the small gatehouse and its drawbridge
+)  # source: ai/brain/ring.py, Part and SIDE - the small gatehouse and its drawbridge; ai/brain/bastion.py, SIDE - her towers
+LARGE_TOWERS = {113: 6, 114: 6}  # source: VillageStudio/lib/gebaeude.json - the square and the round tower, six tiles a side
+ENGINE_ORDER = 42  # source: OpenSHC, GameCommandType.hpp GCT_SIEGE_TENT; tried in vanilla on 01.01.2027 with a ballista and a mangonel
 MOAT_BRUSH, MOAT_BIT = (
     21,
     0x40000000,
@@ -146,6 +149,8 @@ SALE_PRICES = 0x00617228  # source: shc-lexicon tools/research/goods_read.py - R
 # number. Anybody reads these prices in the market's panel. Two of them she has seen paid in vanilla (24.12.2026, team
 # probe 9: wood 5, fruit 20)
 WARE_COUNT = 25  # source: the same table's length
+GATE, GATE_OPENS = 45, 11  # source: the game's table of commands 0x00B38E10 and ActionGateOpenOrClose 0x004654F0; tried in vanilla on
+# 26.12.2026 (BEFEHLE.md): 10 shuts, 11 opens, with the building's number and its uid
 BUY_PRICES = 0x006171C0  # source: the same tool - RenderingDefinedData + 0x54754, DAT_BuyPricePerResource int[26]:
 # the gold a lot of five pieces of each ware costs at the market, by the ware's number. Not seen paid in vanilla yet
 BUY = 0  # source: the PC's notes (docs/research/Wissensregister.md, ProcessBuyOrSell): the first value of the trade
@@ -329,6 +334,12 @@ def fills_moats(bridge):
     """Whether a game's bridge knows the order for slaves to fill in a moat ("angriff" with "zuschuetten"), from the text of its
     logik.lua. Without it she plays as well, only no castle behind water is opened (ai/brain/sappers.py)."""
     return "a.zuschuetten" in bridge
+
+
+def clicks(bridge):
+    """Whether a game's bridge knows the walk that goes as the game's own move command (AS_A_CLICK; install.py), from the text of its
+    logik.lua. Without it no shooter she raises stays where she sends him."""
+    return "not a.%s and" % AS_A_CLICK in bridge
 
 
 def works_engines(bridge):
@@ -790,13 +801,36 @@ class Hands:
             raise NoAnswer("WERBE")
         return sum("abgesetzt=true" in line for line in answers)
 
+    def disband(self, units, unit_type):
+        """These soldiers of this type become peasants again and walk to her fire, like a click on "disband". READ in the game's code:
+        the player's command ends in disbandUnit (0x0052EDC0), which the bridge calls; who has a camp fire gets the peasant. The
+        game's own list says first who of them still is what she takes him for: a number may have gone to somebody else since.
+        Those who were told."""
+        _, found = self.look(units, (WHO, OWNER, KIND, DYING))
+        these = [
+            nr
+            for nr in units
+            if found[nr][WHO]
+            and not found[nr][DYING]
+            and (found[nr][OWNER], found[nr][KIND]) == (self.slot, unit_type)
+        ]
+        if these:
+            self.stamped(self.ask({"player": self.slot, "aufloesen": {"nr": these}}, "AUFLOESEN"))
+        return these
+
+    def open_gate(self, number, uid):
+        """Open this gate of hers like a click does: it stays open for 600 ticks, whoever comes near (ai/brain/gate.py). True when the
+        game took the command."""
+        order = {"player": self.slot, "spielbefehl": {"nr": GATE, "werte": [number, GATE_OPENS, uid]}}
+        return "abgesetzt=true" in self.stamped(self.ask(order, "SPIELBEFEHL"))
+
     def set_level(self, command, level):
         """Set the tax (TAX) or the rations (RATIONS) like the slider does. True when the game took the command."""
         order = {"player": self.slot, "spielbefehl": {"nr": command, "werte": [level]}}
         return "abgesetzt=true" in self.stamped(self.ask(order, "SPIELBEFEHL"))
 
     def sell(self, ware):
-        """Sell one lot (five pieces) of a ware at her market, like the click. True when the game took the command -
+        """Sell a ware at her market, like the click: so many pieces as economy.lot tells. True when the game took the command -
         which is not yet a sale: her stock and her gold show that."""
         order = {"player": self.slot, "spielbefehl": {"nr": TRADE, "werte": [SELL, ware]}}
         return "abgesetzt=true" in self.stamped(self.ask(order, "SPIELBEFEHL"))
@@ -839,13 +873,23 @@ class Hands:
         for part in parts:
             if part.kind in HOUSES_OF_A_RING:
                 x, y = part.start
-                build = {"mapper": part.mapper, "x": x, "y": y, "groesse": GATE_SIDE}
+                side = LARGE_TOWERS.get(part.mapper, GATE_SIDE)
+                build = {"mapper": part.mapper, "x": x, "y": y, "groesse": side}
                 orders.append({"player": self.slot, "baue": dict(build, richtung=part.turn)})
             else:
                 values = [*part.start, *part.end, part.mapper, part.tiles]
                 wall = {"nr": WALL_ORDER, "werte": values}
                 orders.append({"player": self.slot, "spielbefehl": wall})
         return self.queue(orders)
+
+    def onto_tower(self, tile, height, engine):
+        """Put an engine (its number as a unit: ballista 61, mangonel 41) on a large tower of hers: `tile` is the one two to the right and
+        two below the tower's corner, `height` what the map of ways names for it. How many orders the game took into its queue.
+        READ: the game's menu looks whether the tower is hers, bare of an engine and of anybody on that tile, the order only for the
+        engine (ClickPlaceSiegeTent 0x004827E0) - so her brain has to look for the others."""
+        x, y = tile
+        values = [x * 8 + 4, y * 8 + 4, height, engine]
+        return self.queue([{"player": self.slot, "spielbefehl": {"nr": ENGINE_ORDER, "werte": values}}])
 
     def mark_moat(self, strokes):
         """Queue strokes of the moat brush: [(the tile in the middle of its 3 by 3, 0 to mark or 1 to take back)]. How many of them the

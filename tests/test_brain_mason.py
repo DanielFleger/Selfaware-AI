@@ -376,6 +376,16 @@ def test_where_an_enemy_stands_nothing_is_ordered_and_it_counts_as_no_refusal():
 # --- the moat ---
 
 
+def test_how_far_it_is_to_the_nearest_tile_that_is_marked():
+    m, him = planned()
+    assert him.far(m, land.spot(30, 30)) == 0, "nothing is marked yet"
+    him.strokes(m, 6)
+    marked = [ring.tile_of(c) for c in him.ring.strip if m.logic[c] & ring.PLANNED]
+    far = him.far(m, land.spot(30, 30))
+    assert far == min(ring.ways.apart(land.spot(30, 30), tile) for tile in marked) > 0
+    assert him.far(m, marked[0]) == 0
+
+
 def test_a_marked_tile_can_be_dug_at_once_and_one_without_a_mark_at_the_next_looks_is_left_out():
     m, him = planned()
     ground = ring.laid(m)
@@ -562,8 +572,8 @@ def test_what_is_at_stake_with_her_lord_counts_for_as_long_as_the_ring_is_closed
     assert mason.saves(risk._replace(lasts=0)) == 0
 
 
-def small_ring(monkeypatch, house):
-    him = mason.Mason()
+def small_ring(monkeypatch, house, gate=None):
+    him = mason.Mason(gate)
     m, _marks = land.board(land.meadow())
     monkeypatch.setattr(ring, "REACH", {ring.SIZE: 20})
     him.plan(m, DOOR, [house], land.HER, {land.HER}, [land.spot(30, 58)], (), (), True)
@@ -584,6 +594,18 @@ def test_the_small_ring_goes_around_her_keep_and_not_across_a_house(monkeypatch)
     assert mason.crossed(him.ring, [(x, y, 4)]) == []
     assert ring.square((x, y), 4) <= him.ring.within
     assert not him.ring.leaks(him.ring.done) and not him.ring.climbs(him.ring.done)
+
+
+def test_a_small_ring_she_had_begun_is_kept_although_a_house_stands_on_its_ground_by_now(
+    monkeypatch,
+):
+    _m, him = small_ring(monkeypatch, (*land.spot(46, 30), 4))
+    begun = him.ring
+    x, y = ring.tile_of(min(begun.strip - begun.gate.house()))
+    house = (x, y, 4)
+    assert mason.crossed(begun, [house])
+    _m, again = small_ring(monkeypatch, house, tuple(begun.gate))
+    assert again.ring.gate == begun.gate and mason.crossed(again.ring, [house])
 
 
 def test_the_moat_of_the_small_ring_needs_no_low_wall_and_is_due_when_enough_is_at_stake(
