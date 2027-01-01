@@ -1225,6 +1225,16 @@ def test_wave10_1_p06_fight_for_rules_matches_full_80x80_matrix_and_overrides():
                     mismatches.append((att, vic, val, asc.unit_melee_matrix[att][vic]))
     assert mismatches == [], f"fight_for_rules melee mismatches: {mismatches[:10]}"
     assert tbl["melee"][77][29] == asc.unit_melee_matrix[77][29]
+    # Verify ALL explicit Ascension overrides (including Woodcutter [3][73] & Quarry/Hunter [8][5])
+    # are preserved in emitted cells (no coverage regression!).
+    if asc_path.is_file():
+        assert len(tbl["melee"]) >= 35
+        assert tbl["melee"][3][73] == asc.unit_melee_matrix[3][73] == 10
+        assert tbl["melee"][8][5] == asc.unit_melee_matrix[8][5] == 40
+        for att, vs_row in asc.unit_melee_vs.items():
+            assert att in tbl["melee"], f"missing override attacker {att}"
+            for vic, dmg in vs_row.items():
+                assert tbl["melee"][att][vic] == asc.unit_melee_matrix[att][vic] == dmg
 
     # Matrix-only override of [73][22] -> 12345 MUST propagate through fight_for_rules!
     rows = [list(r) for r in schema.VANILLA_MELEE_MATRIX]
@@ -1320,3 +1330,17 @@ def test_wave10_1_p15_sync_storm_go_at_him_never_parks_on_unsafe_tile():
         if path_tiles:
             assert path_tiles[-1] != (229, 200), f"soldier {nr} parked on unsafe (229, 200)!"
             assert sc_asc.safe(path_tiles[-1]), f"soldier {nr} assigned unsafe {path_tiles[-1]}!"
+
+    # Astra P1.5 8-soldier spread check: `_spots()` around a safe border tile MUST NEVER spill
+    # ANY of the 8 soldiers onto an unsafe tile where `scene.safe(tile)` is False!
+    border_safe = (
+        209,
+        200,
+    )  # 41 tiles west of archer (250, 200) -> safe under reach=40, east neighbor (210, 200) is UNSAFE!
+    assert sc_asc.safe(border_safe) is True
+    assert sc_asc.safe((210, 200)) is False
+    men_8 = {11 + i: (208, 200) for i in range(8)}
+    spots_8 = strike.Strikes._spots({"positions": men_8}, sc_asc, border_safe, list(men_8))
+    assert len(spots_8) == 8
+    for nr, tile in spots_8.items():
+        assert sc_asc.safe(tile), f"8-soldier spread assigned unsafe {tile} to unit {nr}!"

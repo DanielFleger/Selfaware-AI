@@ -3075,8 +3075,10 @@ class Player:
             if army.harder(kinds, self.field_most.get(place), fight=live_fight, rules=self.rules):
                 self.field_most[place] = dict(kinds)
         picture["field_most"] = self.field_most
-        # Track verified observable death metadata `(owner, type, uid)` strictly from visible dying/dead
-        # states & `dead_units` (NEVER from fog disappearance, hidden assassins, or slot reuse!).
+        # Track verified observable death metadata `(owner, type, pos)` strictly from visible
+        # dying/dead states & `dead_units` — NEVER storing or reading foreign engine UIDs
+        # (L0 fairness boundary: live `logik.lua` masks foreign UIDs to `-1` and `situation.py`
+        # discards them). Slot-reuse resistance uses pure L0 continuity `(owner, type, pos, no_fog_gap)`.
         _death_states = frozenset({111, 112, 113, 114, 115, 116})
         verified_dead_ids = set(picture.get("dead_units") or ())
         verified_dead_meta = {}
@@ -3093,10 +3095,11 @@ class Player:
                 verified_dead_ids.add(_nr_i)
                 _own = _u.get("owner")
                 _typ = _u.get("type")
-                _raw_uid = _u.get("uid")
-                _uid_i = int(_raw_uid) if (_raw_uid is not None and int(_raw_uid) > 0) else None
+                _ux = _u.get("x")
+                _uy = _u.get("y")
+                _pos = (int(_ux), int(_uy)) if (_ux is not None and _uy is not None) else None
                 if _own is not None and _typ is not None:
-                    verified_dead_meta[_nr_i] = (int(_own), int(_typ), _uid_i)
+                    verified_dead_meta[_nr_i] = (int(_own), int(_typ), _pos)
         picture["_verified_dead_ids"] = verified_dead_ids
         picture["_verified_dead_meta"] = verified_dead_meta
         # L0-fair living visible enemy workers for Sovereign worker-hunting harass (strictly from
@@ -4089,9 +4092,16 @@ class Player:
                 or (u.get("health") is not None and u["health"] <= 0)
             )
 
-        def _uid_norm(u):
-            raw = u.get("uid")
-            return int(raw) if (raw is not None and int(raw) > 0) else None
+        def _pos_of(u):
+            ux, uy = u.get("x"), u.get("y")
+            return (int(ux), int(uy)) if (ux is not None and uy is not None) else None
+
+        def _spatially_continuous(prev_pos, cur_pos, prev_tick, cur_tick):
+            if prev_pos is None or cur_pos is None:
+                return True
+            dt = max(0, int(cur_tick) - int(prev_tick))
+            max_move = max(4, (dt // 4) + 3)
+            return army.distance(prev_pos, cur_pos) <= max_move
 
         explicit_dead_ids = {int(nr) for nr in (picture.get("dead_units") or ())}
         living_for_mind = []
@@ -4102,7 +4112,7 @@ class Player:
             own = u.get("owner")
             utype = u.get("type")
             meta = (
-                (int(own), int(utype), _uid_norm(u))
+                (int(own), int(utype), _pos_of(u))
                 if (own is not None and utype is not None)
                 else None
             )
@@ -4118,11 +4128,7 @@ class Player:
         if tracked_home_threats is None:
             tracked_home_threats = self._mind_home_threat_units = {}
 
-        if (
-            self.mind_decision is not None
-            and tracked_home_threats
-            and (dead_by_nr or explicit_dead_ids)
-        ):
+        if self.mind_decision is not None and tracked_home_threats:
             mil_int = getattr(self.mind_decision, "military_intent", None)
             mil_act = getattr(mil_int, "action", "")
             mil_params = getattr(mil_int, "params", None) or {}
@@ -4136,42 +4142,50 @@ class Player:
             )
             if is_cached_emergency:
                 matched_dead = set()
-                still_living = set()
-                unexplained_missing = set()
-                for t_nr, (t_own, t_type, t_uid) in tracked_home_threats.items():
+                for t_nr, entry in list(tracked_home_threats.items()):
+                    t_own = entry["owner"]
+                    t_type = entry["type"]
+                    t_pos = entry["pos"]
+                    t_tick = entry["tick"]
+                    was_fogged = bool(entry.get("fogged", False))
                     l_meta = living_by_nr.get(t_nr)
                     if l_meta is not None:
-                        l_own, l_type, l_uid = l_meta
+                        l_own, l_type, l_pos = l_meta
                         if (
-                            l_own == t_own
+                            not was_fogged
+                            and l_own == t_own
                             and l_type == t_type
-                            and (t_uid is None or l_uid is None or l_uid == t_uid)
+                            and _spatially_continuous(t_pos, l_pos, t_tick, tick)
                         ):
-                            still_living.add(t_nr)
+                            entry["pos"] = l_pos
+                            entry["tick"] = tick
                         else:
-                            # Unit slot reused by a different unit — NEVER treat as verified death!
-                            unexplained_missing.add(t_nr)
+                            # Reused slot or return after fog gap: never accept later corpse as verified death!
+                            entry["fogged"] = True
                         continue
                     d_meta = dead_by_nr.get(t_nr)
                     if d_meta is not None:
-                        d_own, d_type, d_uid = d_meta
+                        d_own, d_type, d_pos = d_meta
                         if (
-                            d_own == t_own
+                            not was_fogged
+                            and d_own == t_own
                             and d_type == t_type
-                            and (t_uid is None or d_uid is None or d_uid == t_uid)
+                            and _spatially_continuous(t_pos, d_pos, t_tick, tick)
                         ):
                             matched_dead.add(t_nr)
                         else:
-                            # Unrelated corpse occupying reused unit slot — NEVER invalidate!
-                            unexplained_missing.add(t_nr)
-                    elif t_nr in explicit_dead_ids:
+                            # Unrelated corpse / teleported slot reuse / death after fog gap -> lock fogged!
+                            entry["fogged"] = True
+                    elif t_nr in explicit_dead_ids and not was_fogged:
                         matched_dead.add(t_nr)
                     else:
-                        # Vanished into fog without verified death — NEVER invalidate!
-                        unexplained_missing.add(t_nr)
-                if matched_dead and not unexplained_missing and not still_living:
-                    for dead_nr in matched_dead:
-                        tracked_home_threats.pop(dead_nr, None)
+                        # Vanished into fog without verified death -> lock as fogged!
+                        entry["fogged"] = True
+                # Always retire confirmed continuous deaths immediately so staggered deaths
+                # (e.g. 3 die at tick 1201, remaining 2 die at tick 1202) accumulate cleanly!
+                for dead_nr in matched_dead:
+                    tracked_home_threats.pop(dead_nr, None)
+                if matched_dead and not tracked_home_threats:
                     self.mind_decision = None
                     self._mind_last_tick = None
 
@@ -4203,8 +4217,8 @@ class Player:
         bundle = engine.evaluate(seat_view, self.mind_state, context=ctx)
         self.mind_decision = bundle
         self._mind_last_tick = tick
-        # Record observable living enemy COMBAT home-threat identities `(owner, type, uid)` for
-        # P0.2-A verified-death invalidation (strictly excluding non-combat workers!).
+        # Record observable living enemy COMBAT home-threat continuity `(owner, type, pos, tick)`
+        # strictly from L0-fair observables (NEVER reading foreign engine UIDs, excluding workers!).
         from ai.mind.decision import COMBAT_UNIT_TYPES
 
         home = picture.get("home") or self.home
@@ -4234,7 +4248,13 @@ class Player:
                     and uy is not None
                     and army.distance((ux, uy), home) <= army.HOME_RADIUS
                 ):
-                    new_tracked[int(nr)] = (int(own), int(utype), _uid_norm(u))
+                    new_tracked[int(nr)] = {
+                        "owner": int(own),
+                        "type": int(utype),
+                        "pos": (int(ux), int(uy)),
+                        "tick": tick,
+                        "fogged": False,
+                    }
             self._mind_home_threat_units = new_tracked
         else:
             self._mind_home_threat_units = {}
@@ -9563,15 +9583,16 @@ class Player:
             net_deficit = 0.0
         else:
             raw_watch = max(0.0, float(self._watch_chest(reckoned)))
-            # When using real `_watch_chest` (not monkeypatched) on a stub bundle without
-            # Mind's `uncovered_threat_gold`, `army.watch_chest` only credits `ARAB_SWORDSMAN`
-            # (`at_home`) and `home_kinds`. Credit uncounted non-swordsman standing defenders
-            # ONCE when `home_kinds` wasn't populated, never double-subtracting!
-            if (
-                raw_watch > 0.0
-                and "_watch_chest" not in self.__dict__
-                and not reckoned.get("home_kinds")
-            ):
+            # When a stub bundle omits Mind's `uncovered_threat_gold` and `reckoned` supplies
+            # raw enemy army counts without `home_kinds`, `army.watch_chest` only credits
+            # `ARAB_SWORDSMAN` (`at_home`). Credit uncounted non-swordsman standing defenders
+            # ONCE without double-subtracting!
+            has_raw_enemy_kinds = bool(
+                reckoned.get("field_most")
+                or reckoned.get("defence_kinds")
+                or reckoned.get("field_kinds")
+            )
+            if raw_watch > 0.0 and has_raw_enemy_kinds and not reckoned.get("home_kinds"):
                 non_sw_have = {
                     k: c
                     for k, c in (have or {}).items()

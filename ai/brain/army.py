@@ -405,12 +405,19 @@ def fight_for_rules(rules):
     for uid in health:
         melee.setdefault(uid, {})
     if melee_matrix_t is not None:
-        # Canonical 80x80 melee matrix is authoritative for all emitted attacker/defender pairs
-        # (including newly introduced defenders, non-standard attackers like Fire Ballista 77,
-        # and matrix-only overrides).
+        # Canonical 80x80 melee matrix is authoritative for ALL emitted attacker/defender pairs,
+        # including every explicit attacker/defender override from `base_melee_map` and
+        # `melee_vs_map` (e.g. Woodcutter `[3][73]`, Quarry/Hunter `[8][5]`, Fire Ballista
+        # `[77][29]`) as well as matrix-only overrides!
+        for att in base_melee_map:
+            melee.setdefault(att, {})
+        for att in melee_vs_map:
+            melee.setdefault(att, {})
         all_vics = set(health)
         for row in melee.values():
             all_vics.update(row)
+        for vs_row in melee_vs_map.values():
+            all_vics.update(vs_row)
         for att in melee:
             if 0 <= att < len(melee_matrix_t):
                 m_row = melee_matrix_t[att]

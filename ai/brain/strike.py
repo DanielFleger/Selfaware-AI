@@ -2572,6 +2572,7 @@ class Strikes:
             return {}
         link, most, found, todo = scene.map.link, scene.harm(tile), {tile: 0}, [tile]
         seen = not scene.hidden(tile)
+        require_safe = scene.safe(tile)
         for here in todo:
             if len(found) * ABREAST >= len(men):
                 break
@@ -2580,7 +2581,11 @@ class Strikes:
                 other = here[0] + dx, here[1] + dy
                 if other in found or not link[here_cell] >> d & 1 or apart(other, tile) > FROM_IT:
                     continue
-                if scene.harm(other) <= most and (seen or scene.hidden(other)):
+                if (
+                    scene.harm(other) <= most
+                    and (seen or scene.hidden(other))
+                    and (not require_safe or scene.safe(other))
+                ):
                     found[other] = 0
                     todo.append(other)
         spots, at = {}, s["positions"]

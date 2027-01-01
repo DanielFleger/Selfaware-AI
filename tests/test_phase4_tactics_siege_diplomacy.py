@@ -2359,7 +2359,7 @@ def test_production_e2e_real_situation_read_without_test_flags(tmp_path, monkeyp
         mem_e2e[b + 0x102] = x
         mem_e2e[b + 0x104] = y
         mem_e2e[b + 0x10C] = size
-        mem_e2e[b + 0x110] = health
+        mem_e2e[b + 0x120] = health
 
     put_unit(1, 1, facts.LORD, 120, 200, 1, 90000, 1)
     put_unit(2, 2, facts.LORD, 200, 280, 1, 150000, 2)
@@ -3923,14 +3923,22 @@ def test_wave2_bastion_real_journal_notstamped_fairness_and_runtime_fixes(tmp_pa
         p_sf.council.wants_shooters = lambda _pic: 0
         p_sf.council.raids.waits = lambda _pic: 0
         p_sf.council.raids.offer = lambda _pic: None
+        mil_params = {
+            "primary_role": "siege_breach",
+            "defence_chest_met": True,
+            "commit_attack": True,
+        }
+        if enemy_field:
+            # Explicit uncovered threat gold matching live MindEngine semantics for Gate B refusal
+            threat_g = sum(
+                int(cnt) * int(run.army.PRICE.get(k, 80)) for k, cnt in enemy_field.items()
+            )
+            standing_g = 6 * int(run.army.PRICE.get(facts.ARAB_ARCHER, 75))
+            mil_params["uncovered_threat_gold"] = float(max(0, threat_g - standing_g))
         p_sf.mind_decision = SimpleNamespace(
             military_intent=SimpleNamespace(
                 action="launch_strike",
-                params={
-                    "primary_role": "siege_breach",
-                    "defence_chest_met": True,
-                    "commit_attack": True,
-                },
+                params=mil_params,
             ),
             castle_intent=SimpleNamespace(action="build_and_man_tower", params={}),
             team_intent=SimpleNamespace(action="coordinate_passive", params={}),

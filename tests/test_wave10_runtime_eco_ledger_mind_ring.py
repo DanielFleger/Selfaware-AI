@@ -1786,11 +1786,243 @@ def test_wave10_1_p02_mind_fog_worker_death_and_slot_reuse_never_clear_emergency
         b2 = p._evaluate_mind(_mk_view(1202), pic2, [own_lord, *reused_dead])
         assert b2.military_intent.action == "emergency_home_defense"
 
-        # Case C: Exact same 5 assassins (matching owner, type, uid) die -> IMMEDIATELY invalidates!
+        # Case B2: Same-type reused slot dying far away (teleported to enemy keep) -> MUST stay cached emergency!
+        teleported_dead = [
+            {
+                "nr": 600 + i,
+                "owner": 1,
+                "type": facts.ASSASSIN,
+                "x": 240 + i,
+                "y": 240,
+                "health": 0,
+                "state": 111,
+                "dying": True,
+            }
+            for i in range(5)
+        ]
+        pic2b = _base_picture(p, tick=1202, home=(100, 100), keeps={2: (100, 100), 1: (250, 250)})
+        b2b = p._evaluate_mind(_mk_view(1202), pic2b, [own_lord, *teleported_dead])
+        assert b2b.military_intent.action == "emergency_home_defense"
+
+        # Case C: Fresh player — staggered deaths (3 die at 1201, remaining 2 die at 1202) MUST stay
+        # emergency at 1201 and immediately clear at 1202 via BOTH direct `_evaluate_mind()` AND `Player.sight()`!
+        p_stag, _ = _make_player(rules=corpus.VANILLA)
+        p_stag.fairness_profile = fp
+        p_stag._base_fairness_profile = fp
+        p_stag._bind_mind_pack(pack, explicit=True)
+        p_stag.home = (100, 100)
+        p_stag.castles = {2: (100, 100), 1: (250, 250)}
+        p_stag.survey = lambda *_a, **_k: None
+        pic_s0 = _base_picture(
+            p_stag, tick=1200, home=(100, 100), keeps={2: (100, 100), 1: (250, 250)}
+        )
+        bs0 = p_stag._evaluate_mind(_mk_view(1200), pic_s0, [own_lord, *assns_live])
+        assert bs0.military_intent.action == "emergency_home_defense"
+        # Tick 1201: 3 assassins die, 2 remain alive -> stays emergency
+        wave1 = [
+            *(dict(a, state=111, health=0, dying=True) for a in assns_live[:3]),
+            *assns_live[3:],
+        ]
+        pic_s1 = _base_picture(
+            p_stag, tick=1201, home=(100, 100), keeps={2: (100, 100), 1: (250, 250)}
+        )
+        bs1 = p_stag._evaluate_mind(_mk_view(1201), pic_s1, [own_lord, *wave1])
+        assert bs1.military_intent.action == "emergency_home_defense"
+        # Tick 1202: remaining 2 assassins die (first 3 corpses already faded) -> IMMEDIATELY clears!
+        wave2 = [dict(a, state=111, health=0, dying=True) for a in assns_live[3:]]
+        pic_s2 = _base_picture(
+            p_stag, tick=1202, home=(100, 100), keeps={2: (100, 100), 1: (250, 250)}
+        )
+        bs2 = p_stag._evaluate_mind(_mk_view(1202), pic_s2, [own_lord, *wave2])
+        assert bs2.military_intent.action != "emergency_home_defense"
+
+        # Case D: Fog gap on tick 1201 followed by corpse in same slot at 1202 -> MUST stay cached emergency!
+        p_fog, _ = _make_player(rules=corpus.VANILLA)
+        p_fog.fairness_profile = fp
+        p_fog._base_fairness_profile = fp
+        p_fog._bind_mind_pack(pack, explicit=True)
+        p_fog.home = (100, 100)
+        pic_f0 = _base_picture(
+            p_fog, tick=1200, home=(100, 100), keeps={2: (100, 100), 1: (250, 250)}
+        )
+        bf0 = p_fog._evaluate_mind(_mk_view(1200), pic_f0, [own_lord, *assns_live])
+        assert bf0.military_intent.action == "emergency_home_defense"
+        # Tick 1201: all 5 disappear into fog
+        pic_f1 = _base_picture(
+            p_fog, tick=1201, home=(100, 100), keeps={2: (100, 100), 1: (250, 250)}
+        )
+        bf1 = p_fog._evaluate_mind(_mk_view(1201), pic_f1, [own_lord])
+        assert bf1.military_intent.action == "emergency_home_defense"
+        # Tick 1202: corpses appear in slots 600..604 after fog gap -> could be slot reuse, MUST stay cached!
         assns_dead = [dict(a, state=111, health=0, dying=True) for a in assns_live]
-        pic3 = _base_picture(p, tick=1203, home=(100, 100), keeps={2: (100, 100), 1: (250, 250)})
-        b3 = p._evaluate_mind(_mk_view(1203), pic3, [own_lord, *assns_dead])
-        assert b3.military_intent.action != "emergency_home_defense"
+        pic_f2 = _base_picture(
+            p_fog, tick=1202, home=(100, 100), keeps={2: (100, 100), 1: (250, 250)}
+        )
+        bf2 = p_fog._evaluate_mind(_mk_view(1202), pic_f2, [own_lord, *assns_dead])
+        assert bf2.military_intent.action == "emergency_home_defense"
+
+        # Case E: L0 hidden foreign-UID invariance & staggered deaths through real `Player.sight()`!
+        def _sight_staggered_for_uids(corpse_uids, _fp=fp, _pack=pack):
+            ps, _ = _make_player(rules=corpus.VANILLA)
+            ps.fairness_profile = _fp
+            ps._base_fairness_profile = _fp
+            ps._bind_mind_pack(_pack, explicit=True)
+            ps.home = (100, 100)
+            ps.castles = {2: (100, 100), 1: (250, 250)}
+            ps.survey = lambda *_a, **_k: None
+            cols = [
+                "number",
+                "owner",
+                "type",
+                "x",
+                "y",
+                "health",
+                "state",
+                "walk_x",
+                "walk_y",
+                "melee_target",
+                "uid",
+            ]
+            goods_v = [0] * 14 + [200] + [0] * 9
+
+            def _v(t):
+                return {
+                    "view": facts.MATCH_VIEW,
+                    "tick": t,
+                    "map": "Green Haven",
+                    "seed": 1,
+                    "players": [
+                        {
+                            "slot": 2,
+                            "team": 1,
+                            "gold": 200,
+                            "population": 16,
+                            "housing": 24,
+                            "popularity": 7500,
+                            "food": 40,
+                            "tax_level": 3,
+                            "rations": 2,
+                            "pop_food": 0,
+                            "pop_crowding": 0,
+                            "pop_ale": 0,
+                            "pop_religion": 0,
+                            "pop_fear": 0,
+                            "pop_fair": 0,
+                            "goods": list(goods_v),
+                        },
+                        {
+                            "slot": 1,
+                            "team": 2,
+                            "gold": 200,
+                            "population": 16,
+                            "housing": 24,
+                            "popularity": 7500,
+                            "food": 40,
+                            "tax_level": 3,
+                            "rations": 2,
+                            "pop_food": 0,
+                            "pop_crowding": 0,
+                            "pop_ale": 0,
+                            "pop_religion": 0,
+                            "pop_fear": 0,
+                            "pop_fair": 0,
+                            "goods": list(goods_v),
+                        },
+                    ],
+                    "buildings": {
+                        f"2:{facts.KEEPS[0]}": 1,
+                        f"2:{facts.POST_TYPE}": 1,
+                        f"1:{facts.KEEPS[0]}": 1,
+                    },
+                    "units": {
+                        f"2:{facts.LORD}": 1,
+                        f"1:{facts.LORD}": 1,
+                        f"1:{facts.ASSASSIN}": 5,
+                    },
+                }
+
+            def _s(t, u_rows):
+                return {
+                    "tick": t,
+                    "units": {"columns": cols, "rows": u_rows},
+                    "buildings": {
+                        "columns": ["number", "owner", "type", "x", "y", "health", "state"],
+                        "rows": [
+                            [10, 2, facts.KEEPS[0], 100, 100, 1000, 1],
+                            [11, 1, facts.KEEPS[0], 250, 250, 1000, 1],
+                        ],
+                    },
+                }
+
+            base_lords = [
+                [1, 2, facts.LORD, 100, 100, 150000, 1, 100, 100, 0, 1001],
+                [2, 1, facts.LORD, 250, 250, 150000, 1, 250, 250, 0, 2002],
+            ]
+            r0 = [
+                *base_lords,
+                *[
+                    [600 + i, 1, facts.ASSASSIN, 103 + i, 103, 10000, 1, 103 + i, 103, 0, 9000 + i]
+                    for i in range(5)
+                ],
+            ]
+            r1 = [
+                *base_lords,
+                *[
+                    [
+                        600 + i,
+                        1,
+                        facts.ASSASSIN,
+                        103 + i,
+                        103,
+                        0,
+                        111,
+                        103 + i,
+                        103,
+                        0,
+                        corpse_uids[i],
+                    ]
+                    for i in range(3)
+                ],
+                *[
+                    [600 + i, 1, facts.ASSASSIN, 103 + i, 103, 10000, 1, 103 + i, 103, 0, 9000 + i]
+                    for i in range(3, 5)
+                ],
+            ]
+            r2 = [
+                *base_lords,
+                *[
+                    [
+                        600 + i,
+                        1,
+                        facts.ASSASSIN,
+                        103 + i,
+                        103,
+                        0,
+                        111,
+                        103 + i,
+                        103,
+                        0,
+                        corpse_uids[i],
+                    ]
+                    for i in range(3, 5)
+                ],
+            ]
+            p0 = ps.sight(_v(1200), _s(1200, r0))
+            p1 = ps.sight(_v(1201), _s(1201, r1))
+            p2 = ps.sight(_v(1202), _s(1202, r2))
+            return (
+                p0["mind_decision"].military_intent.action,
+                p1["mind_decision"].military_intent.action,
+                p2["mind_decision"].military_intent.action,
+            )
+
+        sig_same_uid = _sight_staggered_for_uids([9000, 9001, 9002, 9003, 9004])
+        sig_pert_uid = _sight_staggered_for_uids([9000, 9001, 9002, 9003, 9999])
+        assert sig_same_uid[0] == "emergency_home_defense"
+        assert sig_same_uid[1] == "emergency_home_defense"
+        assert sig_same_uid[2] != "emergency_home_defense"
+        # Strict L0 fairness boundary: perturbing hidden foreign UID NEVER alters decisions!
+        assert sig_pert_uid == sig_same_uid
 
 
 def test_wave10_1_p03_p07_sight_fairness_propagation_single_grid_and_zero_hp_own_gates(monkeypatch):
