@@ -406,7 +406,9 @@ def test_a_folder_without_program_and_config_is_described_as_far_as_it_goes(tmp_
 def test_a_computer_player_has_another_mark_when_his_castles_or_his_logic_change(tmp_path):
     def marks(size=1):
         text = (tmp_path / "ucp-config.yml").read_text(encoding="utf-8")
-        return {one["current_ai"]: one["version"] for one in record.lords(str(tmp_path), text, size)}
+        return {
+            one["current_ai"]: one["version"] for one in record.lords(str(tmp_path), text, size)
+        }
 
     (tmp_path / "aiv").mkdir()
     (tmp_path / "mod").mkdir()
@@ -419,7 +421,9 @@ def test_a_computer_player_has_another_mark_when_his_castles_or_his_logic_change
     (tmp_path / "aiv" / "Wolf1.aiv").write_bytes(b"another castle")
     castle = marks()
     assert castle[wolf] != first[wolf] and castle[pig] == first[pig]
-    swap = "config-full:\n  ai:\n    wolf:\n      aic:\n        root: mod/\n    pig:\n      aic: 1\n"
+    swap = (
+        "config-full:\n  ai:\n    wolf:\n      aic:\n        root: mod/\n    pig:\n      aic: 1\n"
+    )
     (tmp_path / "ucp-config.yml").write_text("\n" + swap, encoding="utf-8")
     before = marks()
     (tmp_path / "mod" / "character.json").write_text("{}", encoding="utf-8")
