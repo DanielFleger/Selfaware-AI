@@ -2478,3 +2478,113 @@ def test_wave10_3_p02_obs_timestamp_incomplete_evidence_and_direct_hidden_assass
             ).military_intent.action
             != "emergency_home_defense"
         )
+
+        # 4. Astra Wave 10.3 Gap #1: Partial `view["players"]` omitting previously tracked enemy 1
+        # MUST fail closed for hidden assassin corpses at x=124 across raw rows, `_verified_dead_meta`,
+        # AND `Player.sight()`!
+        v_partial_1201 = _mk_sight_view(1201)
+        v_partial_1201["players"] = [
+            p_row for p_row in v_partial_1201["players"] if p_row["slot"] == 2
+        ]
+
+        # 4a. Direct raw rows with enemy omitted from view["players"]
+        p_part_raw = _fresh_player()
+        pic_pr0 = _base_picture(
+            p_part_raw, tick=1200, home=(100, 100), keeps={2: (100, 100), 1: (250, 250)}
+        )
+        assert (
+            p_part_raw._evaluate_mind(
+                _mk_sight_view(1200), pic_pr0, [own_lord, own_archer, *assns_vis_edge]
+            ).military_intent.action
+            == "emergency_home_defense"
+        )
+        pic_pr1 = _base_picture(
+            p_part_raw, tick=1201, home=(100, 100), keeps={2: (100, 100), 1: (250, 250)}
+        )
+        assert (
+            p_part_raw._evaluate_mind(
+                v_partial_1201, pic_pr1, [own_lord, own_archer, *assns_4_vis_1_hid]
+            ).military_intent.action
+            == "emergency_home_defense"
+        )
+
+        # 4b. Direct `_verified_dead_meta` with enemy omitted from view["players"]
+        p_part_meta = _fresh_player()
+        pic_pm0 = _base_picture(
+            p_part_meta, tick=1200, home=(100, 100), keeps={2: (100, 100), 1: (250, 250)}
+        )
+        assert (
+            p_part_meta._evaluate_mind(
+                _mk_sight_view(1200), pic_pm0, [own_lord, own_archer, *assns_vis_edge]
+            ).military_intent.action
+            == "emergency_home_defense"
+        )
+        pic_pm1 = _base_picture(
+            p_part_meta, tick=1201, home=(100, 100), keeps={2: (100, 100), 1: (250, 250)}
+        )
+        pic_pm1["_verified_dead_meta"] = {
+            **{501 + i: (1, facts.ASSASSIN, (123, 100)) for i in range(4)},
+            505: (1, facts.ASSASSIN, (124, 100)),
+        }
+        assert (
+            p_part_meta._evaluate_mind(
+                v_partial_1201, pic_pm1, [own_lord, own_archer]
+            ).military_intent.action
+            == "emergency_home_defense"
+        )
+
+        # 4c. `Player.sight()` with partial `view["players"]` omitting enemy 1
+        p_part_sig = _fresh_player()
+        assert (
+            p_part_sig.sight(_mk_sight_view(1200), _mk_seen(1200, s_rows_0))[
+                "mind_decision"
+            ].military_intent.action
+            == "emergency_home_defense"
+        )
+        assert (
+            p_part_sig.sight(v_partial_1201, _mk_seen(1201, s_rows_1_hidden))[
+                "mind_decision"
+            ].military_intent.action
+            == "emergency_home_defense"
+        )
+
+        # 5. Astra Wave 10.3 Gap #2: Null coordinates (`x=None, y=None`) in synthetic `Player.sight()`
+        # snapshots MUST NEVER raise `TypeError` (watch.py, situation.py, run.py) and MUST retain emergency!
+        p_null = _fresh_player()
+        null_rows_0 = [
+            [1, 2, facts.LORD, 100, 100, 150000, 1, 100, 100, 0],
+            [2, 1, facts.LORD, 250, 250, 150000, 1, 250, 250, 0],
+            [505, 1, facts.SWORDSMAN, 103, 103, 10000, 1, 103, 103, 0],
+            [506, 1, facts.ASSASSIN, 104, 103, 10000, 1, 104, 103, 0],
+        ]
+        null_rows_1 = [
+            [1, 2, facts.LORD, 100, 100, 150000, 1, 100, 100, 0],
+            [2, 1, facts.LORD, 250, 250, 150000, 1, 250, 250, 0],
+            [505, 1, facts.SWORDSMAN, None, None, 10000, 1, 103, 103, 0],
+            [506, 1, facts.ASSASSIN, None, None, 0, 111, 104, 103, 0],
+            [507, 1, facts.PEASANT, None, None, 5000, 1, 105, 105, 0],
+        ]
+        null_rows_2 = [
+            [1, 2, facts.LORD, 100, 100, 150000, 1, 100, 100, 0],
+            [2, 1, facts.LORD, 250, 250, 150000, 1, 250, 250, 0],
+            [505, 1, facts.SWORDSMAN, 267, 103, 0, 111, 267, 103, 0],
+            [506, 1, facts.ASSASSIN, 104, 103, 0, 111, 104, 103, 0],
+        ]
+        assert (
+            p_null.sight(_mk_sight_view(1200), _mk_seen(1200, null_rows_0))[
+                "mind_decision"
+            ].military_intent.action
+            == "emergency_home_defense"
+        )
+        assert (
+            p_null.sight(_mk_sight_view(1201), _mk_seen(1201, null_rows_1))[
+                "mind_decision"
+            ].military_intent.action
+            == "emergency_home_defense"
+        )
+        assert (
+            p_null.sight(_mk_sight_view(1202), _mk_seen(1202, null_rows_2))[
+                "mind_decision"
+            ].military_intent.action
+            == "emergency_home_defense"
+        )

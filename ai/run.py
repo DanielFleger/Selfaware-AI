@@ -3112,11 +3112,19 @@ class Player:
             _own = _u.get("owner")
             _typ = _u.get("type")
             _nr = _u.get("nr")
-            if _nr is not None and _own in _enemy_set and _typ in takings.WORKERS:
+            _ux = _u.get("x")
+            _uy = _u.get("y")
+            if (
+                _nr is not None
+                and _own in _enemy_set
+                and _typ in takings.WORKERS
+                and _ux is not None
+                and _uy is not None
+            ):
                 enemy_workers[int(_nr)] = {
                     "owner": int(_own),
                     "type": int(_typ),
-                    "pos": (int(_u["x"]), int(_u["y"])),
+                    "pos": (int(_ux), int(_uy)),
                 }
         picture["enemy_workers"] = enemy_workers
         self._update_takings(tick, picture, visible or (), verified_dead_ids)
@@ -3325,7 +3333,8 @@ class Player:
             nr_i, own_i, typ_i = int(nr), int(owner), int(utype)
             raw_uid = u.get("uid")
             uid_i = int(raw_uid) if (raw_uid is not None and int(raw_uid) > 0) else None
-            pos = (int(u["x"]), int(u["y"])) if ("x" in u and "y" in u) else None
+            _ux, _uy = u.get("x"), u.get("y")
+            pos = (int(_ux), int(_uy)) if (_ux is not None and _uy is not None) else None
             is_dead = bool(
                 u.get("dying")
                 or (u.get("state") in death_states)
@@ -4124,14 +4133,20 @@ class Player:
         # Require complete `(owner, type, pos)` metadata for verified deaths (never bare slot IDs
         # or missing coordinates), and apply L0 assassin visibility prefiltering for direct callers
         # whose `visible_units` did not already pass through `situation.visible_units()`.
+        # Fail closed on partial player lists: ANY foreign owner (`owner != self.slot` and not in
+        # known `ally_slots`) — including unknown/omitted slots — is treated as hostile!
         players_map = {int(p["slot"]): p for p in players if p.get("slot") is not None}
         her_p = players_map.get(self.slot)
         her_team = int(her_p.get("team", 0)) if her_p is not None else 0
-        enemy_slots = {
+        ally_slots = {
             slot
             for slot, p in players_map.items()
-            if slot != self.slot and not (her_team > 0 and int(p.get("team", 0)) == her_team)
+            if slot != self.slot and her_team > 0 and int(p.get("team", 0)) == her_team
         }
+
+        def _is_hostile_owner(own):
+            return own is not None and int(own) != self.slot and int(own) not in ally_slots
+
         raw_dead_meta = {}
         for k, v in (picture.get("_verified_dead_meta") or {}).items():
             if not isinstance(v, (tuple, list)) or len(v) != 3:
@@ -4155,12 +4170,11 @@ class Player:
                 (
                     u.get("type") is not None
                     and int(u["type"]) == situation.ASSASSIN
-                    and u.get("owner") is not None
-                    and int(u["owner"]) in enemy_slots
+                    and _is_hostile_owner(u.get("owner"))
                 )
                 for u in (visible_units or ())
             ) or any(
-                (m_type == situation.ASSASSIN and m_own in enemy_slots)
+                (m_type == situation.ASSASSIN and _is_hostile_owner(m_own))
                 for m_own, m_type, _m_pos in raw_dead_meta.values()
             )
             if has_enemy_assassin:
@@ -4184,8 +4198,7 @@ class Player:
                     if (
                         utype is None
                         or int(utype) != situation.ASSASSIN
-                        or own is None
-                        or int(own) not in enemy_slots
+                        or not _is_hostile_owner(own)
                     ):
                         return True
                     if pos is None:
@@ -4458,7 +4471,11 @@ class Player:
             prev_uid = meta.get("uid") if isinstance(meta, dict) else None
             if prev_uid is not None and u_uid is not None and u_uid != prev_uid:
                 # Confirmed slot reuse by a brand-new assassin of the same owner
-                pos = (u["x"], u["y"]) if ("x" in u and "y" in u) else None
+                pos = (
+                    (u["x"], u["y"])
+                    if (u.get("x") is not None and u.get("y") is not None)
+                    else None
+                )
                 self.his_fell[tracked_owner] = self.his_fell.get(tracked_owner, 0) + 1
                 self.his_known[key] = {"uid": u_uid, "last_pos": pos, "last_tick": tick}
                 self.his_met[tracked_owner] = self.his_met.get(tracked_owner, 0) + 1
@@ -4477,7 +4494,7 @@ class Player:
             shown_now[nr] = owner
             key = (owner, nr)
             u_uid = u.get("uid")
-            pos = (u["x"], u["y"]) if ("x" in u and "y" in u) else None
+            pos = (u["x"], u["y"]) if (u.get("x") is not None and u.get("y") is not None) else None
             if key not in self.his_known:
                 self.his_known[key] = {"uid": u_uid, "last_pos": pos, "last_tick": tick}
                 self.his_met[owner] = self.his_met.get(owner, 0) + 1
@@ -4939,6 +4956,8 @@ class Player:
                     continue
                 hp = row[i_hp] if i_hp is not None else None
                 if hp is not None and hp <= 0:
+                    continue
+                if None in (row[i_own], row[i_typ], row[i_x], row[i_y]):
                     continue
                 raw_uid = row[i_uid] if i_uid is not None else None
                 uid_val = int(raw_uid) if (raw_uid is not None and int(raw_uid) > 0) else None

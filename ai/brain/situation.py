@@ -578,39 +578,51 @@ class _VisibleUnits(list):
 def visible_units(view, units, me, *, soldier_grid=None):
     """L0 fairness visibility gate: strips enemy assassins outside `ASSASSIN_SEEN` tiles of `me`'s soldiers
     before movement history (`Watch.look`), tactical reading (`situation.read`), or fall tracking (`see_fall`)
-    ever inspect them. Prevents hidden assassin paths or survival/death state from leaking into decisions."""
+    ever inspect them. Prevents hidden assassin paths or survival/death state from leaking into decisions.
+    Fails closed for unknown foreign owners omitted from `view['players']` and null coordinates."""
     if not units:
         return []
-    players = {p["slot"]: p for p in view["players"]}
+    players = {int(p["slot"]): p for p in view.get("players", ()) if p.get("slot") is not None}
     her = players.get(me)
-    if her is None:
-        return list(units)
-    enemies = {
-        p["slot"]
-        for p in view["players"]
-        if p["slot"] != me and not (her["team"] > 0 and p["team"] == her["team"])
+    her_team = int(her.get("team", 0)) if her is not None else 0
+    allies = {
+        slot
+        for slot, p in players.items()
+        if slot != me and her_team > 0 and int(p.get("team", 0)) == her_team
     }
-    has_enemy_assassin = False
+    has_hostile_assassin = False
     soldiers = []
     for u in units:
-        owner = u["owner"]
-        kind = u["type"]
+        owner = u.get("owner")
+        kind = u.get("type")
         if owner == me and kind in _SOLDIER_TYPES and not u.get("dying"):
-            soldiers.append((u["x"], u["y"]))
-        elif kind == ASSASSIN and owner in enemies:
-            has_enemy_assassin = True
-    if not has_enemy_assassin:
+            ux, uy = u.get("x"), u.get("y")
+            if ux is not None and uy is not None:
+                soldiers.append((int(ux), int(uy)))
+        elif (
+            kind == ASSASSIN and owner is not None and int(owner) != me and int(owner) not in allies
+        ):
+            has_hostile_assassin = True
+    if not has_hostile_assassin:
         return list(units)
     grid = (
         soldier_grid
         if isinstance(soldier_grid, _SoldierGrid) and soldier_grid.radius == ASSASSIN_SEEN
         else _SoldierGrid(soldiers, ASSASSIN_SEEN)
     )
-    filtered = [
-        u
-        for u in units
-        if not (u["type"] == ASSASSIN and u["owner"] in enemies and not grid.sees(u["x"], u["y"]))
-    ]
+    filtered = []
+    for u in units:
+        owner = u.get("owner")
+        if (
+            u.get("type") == ASSASSIN
+            and owner is not None
+            and int(owner) != me
+            and int(owner) not in allies
+        ):
+            ux, uy = u.get("x"), u.get("y")
+            if ux is None or uy is None or not grid.sees(int(ux), int(uy)):
+                continue
+        filtered.append(u)
     return _VisibleUnits(filtered, me, ASSASSIN_SEEN, soldiers, grid)
 
 
@@ -638,13 +650,21 @@ def read(
     her = players[me]
     others = sorted(place for place in keeps if place != me)
     allies = [
-        place for place in others if her["team"] > 0 and players[place]["team"] == her["team"]
+        place
+        for place in others
+        if her["team"] > 0 and place in players and players[place].get("team") == her["team"]
     ]
     enemies = [
-        place for place in others if not (her["team"] > 0 and players[place]["team"] == her["team"])
+        place
+        for place in others
+        if not (her["team"] > 0 and place in players and players[place].get("team") == her["team"])
     ]
     # only what anybody sees of a unit goes on from here, whatever else the list holds (health, targets)
-    seen = [{key: u[key] for key in ("nr", "owner", "type", "x", "y")} for u in units or ()]
+    seen = [
+        {key: u[key] for key in ("nr", "owner", "type", "x", "y")}
+        for u in units or ()
+        if u.get("x") is not None and u.get("y") is not None
+    ]
     # An enemy whose lord has fallen is beaten that moment, though his keep and his men are there for some 300 ticks more
     # (belege/2026-12-27_klettern/ergebnisse/k47_verluste_nach_dem_fall.txt): nobody goes at him any more, and his men are feared
     # until they are gone. A lord who lives is in every list from the second one on (k48_lord_immer_in_der_liste.txt there)
@@ -652,7 +672,11 @@ def read(
     beaten = [place for place in enemies if seen and place in lords and place not in living]
     enemies_set = frozenset(enemies)
     mine = [u for u in seen if u["owner"] == me]
-    own = [u for u in units or () if u["owner"] == me]  # with what units_seen() added for her own
+    own = [
+        u
+        for u in units or ()
+        if u["owner"] == me and u.get("x") is not None and u.get("y") is not None
+    ]  # with what units_seen() added for her own
     soldiers = [spot(u) for u in own if u["type"] in _SOLDIER_TYPES and not u.get("dying")]
     has_enemy_assassin = any(u["type"] == ASSASSIN and u["owner"] in enemies_set for u in seen)
     soldier_buckets = None
@@ -777,7 +801,9 @@ def read(
         "tick": view["tick"],
         "blind": not units,
         "team": her["team"],
-        "teams": {place: players[place]["team"] for place in others},
+        "teams": {
+            place: players[place].get("team", 0) if place in players else 0 for place in others
+        },
         "allies": allies,
         "enemies": enemies,
         "home": keeps.get(me),

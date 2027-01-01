@@ -108,8 +108,11 @@ class Watch:
         known = span is not None and 0 < span <= MEMORY
         trail, moves, halts = {}, {}, {}
         for unit in units:
+            ux, uy = unit.get("x"), unit.get("y")
+            if ux is None or uy is None:
+                continue
             key = (unit["nr"], unit["owner"], unit["type"])
-            here = (unit["x"], unit["y"])
+            here = (ux, uy)
             if unit.get("halts"):
                 stands = here, unit["goes"]
                 since, before = self.halts.get(key, (tick, stands)) if known else (tick, stands)
