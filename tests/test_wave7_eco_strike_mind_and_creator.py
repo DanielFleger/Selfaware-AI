@@ -823,7 +823,7 @@ def test_creator_cli_end_to_end_scaffold_compile_validate_and_simulate(tmp_path,
     assert creator.main(["simulate-switches", str(pack_path), "--json"]) == 0
     sim_report = json.loads(capsys.readouterr().out)
     assert sim_report["pack_id"] == "iron_wolf"
-    assert len(sim_report["scenarios"]) == 7
+    assert len(sim_report["scenarios"]) == 8
     assert len(sim_report["distinct_aces_activated"]) >= 2
     by_scen = {row["scenario"]: row for row in sim_report["scenarios"]}
     assert by_scen["neutral"]["dwell_passed"] is True

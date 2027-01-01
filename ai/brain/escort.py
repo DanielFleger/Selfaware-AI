@@ -338,6 +338,10 @@ class Escort:
             self.avoided[plan.foe] = s["tick"] + strike.AVOIDED
         if at is None or apart(at, plan.at) > MARGIN or s["tick"] >= plan.until:
             return False
+        table = _resolve_table(s)
+        min_reach = min((table["reach"].get(s["kinds"][nr], 0) for nr in plan.units), default=0)
+        if math.dist(plan.tile, at) > min_reach:
+            return False
         his = self._his(s, prey(plan.enemy), plan.foe, plan.tile)
         others = self._others(s, his)
         return (

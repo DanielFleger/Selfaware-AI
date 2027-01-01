@@ -455,9 +455,15 @@ def test_creator_slot_flag_collision_guard_and_both_balances(tmp_path, capsys):
     assert creator.main(["simulate-switches", str(pack_path), "--both-balances", "--json"]) == 0
     comp = json.loads(capsys.readouterr().out)
     assert set(comp["balances"].keys()) == {"vanilla", "ascension"}
-    assert len(comp["balances"]["vanilla"]["scenarios"]) == 7
-    assert len(comp["balances"]["ascension"]["scenarios"]) == 7
+    assert len(comp["balances"]["vanilla"]["scenarios"]) == 8
+    assert len(comp["balances"]["ascension"]["scenarios"]) == 8
     assert isinstance(comp["divergent_scenarios"], list)
+    assert isinstance(comp["military_divergent_scenarios"], list)
+    assert comp["military_divergent_scenarios"], (
+        "expected Ascension vs Vanilla military/cost deltas"
+    )
+    assert comp["unit_gold_cost_deltas"], "expected real Ascension 1.2.0 unit gold deltas"
+    assert comp["comparison_note"]
 
 
 # ---------------------------------------------------------------------------
@@ -960,3 +966,153 @@ def test_strike_reinforcement_elapsed_hold_guard_releases_after_batch_max_hold()
         )
     )
     assert strikes._batch_hold_since.get(4) == 21000
+
+
+# ---------------------------------------------------------------------------
+# 6. Wave 8.1 Regressions (Creator Ascension 1.2.0, Provenance Bypass, Pack Collision, Strike Aim=None)
+# ---------------------------------------------------------------------------
+
+
+def test_creator_ascension_unit_costs_match_real_ruleset_and_report_military_deltas(capsys):
+    """Astra P1 #4 & Opus Must-Fix #1: creator uses exact Ascension 1.2.0 unit gold costs across
+    all 18 units (matching `ascension_ai.json`) and surfaces real balance deltas clearly."""
+    asc_costs = creator._balance_unit_gold_costs("ascension")
+    # Every fallback entry matches real Ascension 1.2.0 exactly
+    expected_asc = {
+        5: 25,
+        22: 10,
+        23: 30,
+        24: 5,
+        25: 40,
+        26: 20,
+        27: 80,
+        28: 160,
+        29: 20,
+        30: 100,
+        37: 10,
+        70: 60,
+        71: 12,
+        72: 12,
+        73: 70,
+        74: 75,
+        75: 140,
+        76: 125,
+    }
+    assert dict(creator._ASCENSION_120_UNIT_GOLD_COSTS) == expected_asc
+    for uid, gold in expected_asc.items():
+        assert asc_costs[uid] == gold, f"unit {uid}: got {asc_costs[uid]}, expected {gold}"
+
+    # If sibling Ascension 1.2.0 JSON exists, verify 100% agreement with live rebalancer parser
+    for cand in creator._ASCENSION_CONFIG_CANDIDATES:
+        if cand.is_file():
+            loaded = corpus.probe.from_rebalancer_file(str(cand), base=corpus.VANILLA)
+            assert asc_costs == {int(k): int(v) for k, v in loaded.unit_gold_cost.items()}
+            break
+
+    # Human-readable CLI output surfaces military/economic divergence and limitation note
+    sovereign_json = REPO / "ai" / "personalities" / "sovereign" / "ai.json"
+    capsys.readouterr()
+    assert creator.main(["simulate-switches", str(sovereign_json), "--both-balances"]) == 0
+    out = capsys.readouterr().out
+    assert "Divergent military/economics scenarios (vanilla vs ascension):" in out
+    assert "tight_budget" in out
+    assert "Note:" in out
+
+
+def test_frozen_provenance_enforces_executing_repo_and_untracked_source_and_pack_collision(
+    tmp_path, monkeypatch
+):
+    """Astra P1 #3 & P2 #2:
+    1. Passing a clean decoy `--repo-root` MUST STILL fail closed when the executing checkout
+       (`live_batch.REPO_ROOT`) is dirty (both league and gauntlet).
+    2. Untracked source files under `ai/`, `src/`, `tools/`, `bridge/`, `crates/` mark the tree
+       dirty and fold into `code_hash` (while outside-source scratch files remain ignored).
+    3. Custom packs colliding case-insensitively with a built-in name (e.g., `SamurAI` / `samurai`)
+       fail closed instead of dropping `--seat-profile` or colliding on AI ID `16`."""
+    dirty_exec = tmp_path / "exec_repo"
+    clean_decoy = tmp_path / "clean_decoy"
+    _init_temp_git_repo(dirty_exec)
+    _init_temp_git_repo(clean_decoy)
+
+    # Dirty the executing checkout via an untracked source file under `ai/`!
+    untracked_src = dirty_exec / "ai" / "injected_mod.py"
+    untracked_src.parent.mkdir(parents=True, exist_ok=True)
+    untracked_src.write_text("HACK = 1\n", encoding="utf-8")
+    prov1 = live_batch.collect_code_provenance(dirty_exec)
+    assert prov1["git_dirty"] is True
+    assert any("ai/injected_mod.py" in entry for entry in prov1["dirty_files"])
+
+    untracked_src.write_text("HACK = 2\n", encoding="utf-8")
+    prov2 = live_batch.collect_code_provenance(dirty_exec)
+    assert prov2["git_dirty"] is True
+    assert prov2["code_hash"] != prov1["code_hash"]
+
+    # Decoy `--repo-root` is clean, but executing REPO_ROOT is dirty -> BOTH runners fail closed!
+    assert live_batch.collect_code_provenance(clean_decoy)["git_dirty"] is False
+    monkeypatch.setattr(live_batch, "REPO_ROOT", dirty_exec)
+    with pytest.raises(ValueError, match="dirty tracked git worktree"):
+        live_batch.run_live_league_batch(
+            instance="hillclimb-vanilla",
+            out_dir=tmp_path / "out_decoy_league",
+            frozen=True,
+            repo_root=clean_decoy,
+        )
+    with pytest.raises(ValueError, match="dirty tracked git worktree"):
+        live_batch.run_live_gauntlet_batch(
+            instance="hillclimb-vanilla",
+            out_dir=tmp_path / "out_decoy_gauntlet",
+            frozen=True,
+            repo_root=clean_decoy,
+        )
+
+    # Custom pack colliding with built-in name (exact or case-insensitive) raises ValueError!
+    builtin_samurai = live_batch.PACK_PATHS["SamurAI"]
+    assert live_batch.resolve_pack_path(builtin_samurai) == ("SamurAI", builtin_samurai)
+    raw_pack = json.loads(builtin_samurai.read_text(encoding="utf-8"))
+    for bad_name in ("SamurAI", "samurai", "SOVEREIGN"):
+        bad_file = tmp_path / f"spoof_{bad_name.lower()}.json"
+        spoof = dict(raw_pack)
+        spoof["name"] = bad_name
+        bad_file.write_text(json.dumps(spoof), encoding="utf-8")
+        with pytest.raises(ValueError, match="reserved built-in personality name"):
+            live_batch.resolve_pack_path(bad_file)
+
+
+def test_strike_clears_batch_hold_timer_when_aim_becomes_none():
+    """Opus non-blocking note: when `aim` becomes `None`, `_batch_hold_since` clears so a long
+    aimless gap starts a fresh hold timer instead of immediately firing on stale timestamps."""
+    strikes = strike.Strikes()
+    plan_with_aim = strike.aims.Plan(
+        None,
+        strike.aims.Aim(4, "lord", 12, 500.0, 1000.0, waits=strike.SURVEY),
+        12,
+        0.5,
+    )
+    plan_no_aim = strike.aims.Plan(None, None, 12, 0.5)
+    optimistic_means = {"gold": 2000, "income": 1.0, "fire": 0, "arrivals": 80.0}
+
+    strikes.aims.choose = lambda *_a: plan_with_aim
+    first = list(range(101, 107))
+    strikes.decide(_strike_picture(first, tick=20000, means=optimistic_means))
+    marching = dict.fromkeys(first, (185, 200))
+
+    # Start hold timer at tick 20040
+    strikes.decide(
+        _strike_picture(marching | {201: (160, 200)}, tick=20040, means=optimistic_means)
+    )
+    assert strikes._batch_hold_since.get(4) == 20040
+
+    # Aim disappears -> timer MUST clear cleanly!
+    strikes.aims.choose = lambda *_a: plan_no_aim
+    strikes.decide(
+        _strike_picture(marching | {201: (160, 200)}, tick=20500, means=optimistic_means)
+    )
+    assert strikes._batch_hold_since == {}
+
+    # Aim returns 1,600 ticks later (tick 22100): MUST start a FRESH timer and hold, not fire!
+    strikes.aims.choose = lambda *_a: plan_with_aim
+    strikes.decide(
+        _strike_picture(marching | {201: (160, 200)}, tick=22100, means=optimistic_means)
+    )
+    assert 201 not in strikes.out
+    assert strikes._batch_hold_since.get(4) == 22100

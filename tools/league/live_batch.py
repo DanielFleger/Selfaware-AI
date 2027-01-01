@@ -214,23 +214,26 @@ def _run_git_bytes(root: Path, *git_args: str, timeout: float = 15.0) -> tuple[i
         return int(proc.returncode or 0), out or b""
 
 
-def collect_code_provenance(repo_root: Path | str | None = None) -> dict[str, Any]:
-    """Collect git HEAD, tracked dirty state, and deterministic code hash for provenance auditing.
+_UNTRACKED_SOURCE_PREFIXES: tuple[str, ...] = ("ai/", "src/", "tools/", "bridge/", "crates/")
 
-    Uses `git status --porcelain=v2 --branch --untracked-files=no` so untracked scratch/output
-    artifacts do not falsely taint clean trees while ANY tracked modification marks
-    `git_dirty=True` and folds the tracked diff into `code_hash`. Fails closed (`git_dirty=True`)
-    if git inspection fails.
+
+def collect_code_provenance(repo_root: Path | str | None = None) -> dict[str, Any]:
+    """Collect git HEAD, dirty state, and deterministic code hash for provenance auditing.
+
+    Detects ALL tracked modifications plus any untracked source files under
+    `ai/`, `src/`, `tools/`, `bridge/`, or `crates/` (while ignoring untracked scratch/output
+    artifacts outside source trees). Fails closed (`git_dirty=True`) if git inspection fails.
     """
     root = Path(repo_root).resolve() if repo_root is not None else REPO_ROOT
     git_head: str | None = None
     dirty_files: list[str] = []
+    untracked_source_paths: list[str] = []
     git_dirty = True
     diff_bytes = b""
 
     try:
         status_rc, status_raw = _run_git_bytes(
-            root, "status", "--porcelain=v2", "--branch", "--untracked-files=no"
+            root, "status", "--porcelain=v2", "--branch", "--untracked-files=all"
         )
         if status_rc == 0:
             for ln in status_raw.decode("utf-8", errors="replace").splitlines():
@@ -240,6 +243,11 @@ def collect_code_provenance(repo_root: Path | str | None = None) -> dict[str, An
                         git_head = oid
                 elif ln.startswith("#"):
                     continue
+                elif ln.startswith("? "):
+                    rel_path = ln[2:].strip().replace("\\", "/")
+                    if rel_path.startswith(_UNTRACKED_SOURCE_PREFIXES):
+                        dirty_files.append(ln.rstrip())
+                        untracked_source_paths.append(rel_path)
                 elif ln.strip():
                     dirty_files.append(ln.rstrip())
             if git_head is None:
@@ -264,14 +272,40 @@ def collect_code_provenance(repo_root: Path | str | None = None) -> dict[str, An
         for entry in dirty_files:
             h.update((entry + "\n").encode("utf-8", errors="replace"))
         h.update(diff_bytes)
+        for rel_path in sorted(untracked_source_paths):
+            fpath = root / rel_path
+            if fpath.is_file():
+                try:
+                    h.update(f"\n--- UNTRACKED {rel_path} ---\n".encode("utf-8", errors="replace"))
+                    h.update(fpath.read_bytes())
+                except OSError:
+                    pass
         code_hash = h.hexdigest()
 
     return {
+        "repo_root": str(root),
         "git_head": git_head,
         "git_dirty": bool(git_dirty),
         "code_hash": code_hash,
         "dirty_files": dirty_files,
     }
+
+
+def _collect_and_enforce_runtime_provenance(
+    repo_root: Path | str | None,
+    *,
+    frozen: bool,
+    allow_dirty: bool,
+) -> dict[str, Any]:
+    """Always inspect and enforce clean-tree provenance on the executing runtime checkout (`REPO_ROOT`),
+    plus any explicit `repo_root` when distinct, so a clean decoy `--repo-root` can never bypass a
+    dirty executing checkout."""
+    runtime_prov = collect_code_provenance(REPO_ROOT)
+    enforce_frozen_clean_tree(runtime_prov, frozen=frozen, allow_dirty=allow_dirty)
+    if repo_root is not None and Path(repo_root).resolve() != REPO_ROOT.resolve():
+        requested_prov = collect_code_provenance(repo_root)
+        enforce_frozen_clean_tree(requested_prov, frozen=frozen, allow_dirty=allow_dirty)
+    return runtime_prov
 
 
 def enforce_frozen_clean_tree(
@@ -325,10 +359,12 @@ def _resolve_league_packs(
     custom_paths: dict[str, Path] = {}
     custom_ai_ids: dict[str, int] = {}
     used_ai_ids: set[int] = set(SELFAWARE_AI_NAMES.keys())
+    builtin_resolved = {bp.resolve() for bp in PACK_PATHS.values()}
 
     for entry in _parse_pack_args(packs):
         label, resolved = resolve_pack_path(entry)
-        prev = seen_paths.get(label)
+        low_key = label.lower()
+        prev = seen_paths.get(low_key)
         if prev is not None:
             if prev.resolve() != resolved.resolve():
                 raise ValueError(
@@ -336,9 +372,9 @@ def _resolve_league_packs(
                     f"{prev} vs {resolved}"
                 )
             continue
-        seen_paths[label] = resolved
+        seen_paths[low_key] = resolved
         labels.append(label)
-        if label not in PACK_PATHS:
+        if resolved.resolve() not in builtin_resolved:
             custom_paths[label] = resolved
             payload = json.loads(resolved.read_text(encoding="utf-8"))
             validated = validate_pack(payload)
@@ -362,24 +398,36 @@ def _resolve_league_packs(
 def resolve_pack_path(personality_or_path: str | Path) -> tuple[str, Path]:
     """Resolve either a built-in personality name (`PACK_PATHS`) or an explicit `ai-pack.v2` JSON path.
 
-    Validates explicit pack files fail-closed via `ai.mind.profile.validate_pack` so any valid
-    custom declarative `ai-pack.v2` pack can be scheduled cleanly alongside the 5 built-ins.
+    Validates explicit pack files fail-closed via `ai.mind.profile.validate_pack` and rejects custom
+    packs whose label collides case-insensitively with a built-in personality name.
     """
     raw = str(personality_or_path).strip()
     if not raw:
         raise ValueError("Empty personality name or ai-pack.v2 path")
-    if raw in PACK_PATHS:
-        return raw, PACK_PATHS[raw]
-    low = raw.lower()
-    for name, built_in_path in PACK_PATHS.items():
-        if name.lower() == low:
-            return name, built_in_path
     cand = Path(personality_or_path)
+    is_explicit_path = (
+        isinstance(personality_or_path, Path)
+        or "/" in raw
+        or "\\" in raw
+        or raw.lower().endswith(".json")
+        or cand.is_file()
+    )
+    if not is_explicit_path:
+        if raw in PACK_PATHS:
+            return raw, PACK_PATHS[raw]
+        low = raw.lower()
+        for name, built_in_path in PACK_PATHS.items():
+            if name.lower() == low:
+                return name, built_in_path
     if not cand.is_file():
         raise ValueError(
             f"Unknown personality {personality_or_path!r} (not in {sorted(PACK_PATHS)} "
             f"and file does not exist)"
         )
+    resolved_cand = cand.resolve()
+    for name, built_in_path in PACK_PATHS.items():
+        if resolved_cand == built_in_path.resolve():
+            return name, built_in_path
     try:
         payload = json.loads(cand.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
@@ -388,7 +436,14 @@ def resolve_pack_path(personality_or_path: str | Path) -> tuple[str, Path]:
         raise ValueError(f"ai-pack.v2 file {cand} must contain a JSON object")
     pack = validate_pack(payload)
     label = str(pack.name or pack.id or cand.stem).strip() or cand.stem
-    return label, cand.resolve()
+    builtin_by_lower = {name.lower(): name for name in PACK_PATHS}
+    if label.lower() in builtin_by_lower:
+        reserved = builtin_by_lower[label.lower()]
+        raise ValueError(
+            f"Custom pack {cand} uses reserved built-in personality name {label!r} "
+            f"(collides with built-in {reserved!r}); rename the custom pack cleanly."
+        )
+    return label, resolved_cand
 
 
 _CAP_MARGIN_UNIT_VALUES: Mapping[int, float] = {
@@ -2987,8 +3042,9 @@ def run_live_league_batch(
     repo_root: Path | None = None,
 ) -> dict[str, Any]:
     """Execute a live zero-restart governed league batch on Stronghold Crusader 1.41 + UCP3."""
-    code_provenance = collect_code_provenance(repo_root or REPO_ROOT)
-    enforce_frozen_clean_tree(code_provenance, frozen=frozen, allow_dirty=allow_dirty)
+    code_provenance = _collect_and_enforce_runtime_provenance(
+        repo_root, frozen=frozen, allow_dirty=allow_dirty
+    )
     verify_existing_permit(permit_path)
     deadline = parse_local_deadline(until_local)
     inst_dir, balance_mode = _resolve_instance_dir(instance)
@@ -3878,8 +3934,9 @@ def run_live_gauntlet_batch(
     repo_root: Path | None = None,
 ) -> dict[str, Any]:
     """Execute a live zero-restart 1vMany Vanilla-Retraced allied gauntlet batch."""
-    code_provenance = collect_code_provenance(repo_root or REPO_ROOT)
-    enforce_frozen_clean_tree(code_provenance, frozen=frozen, allow_dirty=allow_dirty)
+    code_provenance = _collect_and_enforce_runtime_provenance(
+        repo_root, frozen=frozen, allow_dirty=allow_dirty
+    )
     verify_existing_permit(permit_path)
     deadline = parse_local_deadline(until_local)
     inst_dir, balance_mode = _resolve_instance_dir(instance)

@@ -356,3 +356,42 @@ def test_calendar_and_custom_overlays_match_openshc_tools_ai():
             assert js_cal["beer_flagon_cap"] == 400
             assert js_cal["balance"] == toolkit_balance_fingerprint(u_cal)
             assert js_cal["physics"] == toolkit_physics_fingerprint(u_cal)
+
+
+def test_overlay_edge_cases_match_openshc_tools_ai_triple_parity():
+    """Astra P2 #3: religion multipliers without thresholds, `food.food_value`, and legacy
+    top-level `crowding` MUST match identically across Unified Python, Toolkit Python, and JS."""
+    tb = _load_toolkit_balance()
+
+    edge_cases = [
+        (
+            "religion_multipliers_no_thresholds",
+            {"religion": {"multipliers": [1, 3, 1, 5]}},
+        ),
+        (
+            "food_value_override",
+            {"food": {"food_value": 12000}},
+        ),
+        (
+            "top_level_crowding",
+            {"crowding": {"thresholds": [60, 90, 120], "penalties": [0, -50, -125, -225]}},
+        ),
+    ]
+    for case_name, cfg in edge_cases:
+        u = from_rebalancer_json(cfg, name=case_name)
+        t = tb.apply_rebalancer_overlay(tb.VANILLA, cfg, name=case_name, strict=True)
+        assert toolkit_balance_fingerprint(u) == t.balance_fingerprint, case_name
+        assert toolkit_physics_fingerprint(u) == t.physics_fingerprint, case_name
+        if case_name == "religion_multipliers_no_thresholds":
+            assert u.religion.thresholds == (25, 50, 75, 100)
+            assert t.religion_thresholds == (25, 50, 75, 100)
+        elif case_name == "food_value_override":
+            assert u.food.food_clock == t.food_clock == 12000
+            assert toolkit_physics_fingerprint(u) != toolkit_physics_fingerprint(VANILLA)
+        elif case_name == "top_level_crowding":
+            assert u.crowding_thresholds == t.crowding_thresholds == (60, 90, 120)
+            assert u.crowding_penalties == t.crowding_penalties == (0, -50, -125, -225)
+        js = _node_toolkit_fingerprints(cfg, name=case_name)
+        if js:
+            assert js["balance"] == toolkit_balance_fingerprint(u), case_name
+            assert js["physics"] == toolkit_physics_fingerprint(u), case_name

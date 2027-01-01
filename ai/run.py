@@ -3417,7 +3417,7 @@ class Player:
             "open": s["open_jobs"],
             "jobs": self.would_bring(picture, growth.waiting(view, self.slot, self.types)),
             "idle": army.at_hand(picture, s["peasants"], s["open_jobs"]),
-            "arrivals": army.ticks_per_peasant(picture["popularity"]),
+            "arrivals": army.ticks_per_peasant(picture["popularity"], rules=self.rules),
             "back": self.back,
         }
 
@@ -8784,6 +8784,8 @@ class Player:
             leg_tiles=leg_tiles,
             side=side,
             occupied_rally_slots=occupied_rally_slots,
+            rules=self.rules,
+            fight=self._live_fight(),
         )
         self.last_weave_plan = plan
         self.weave_plans[tuple(sorted(units))] = plan
@@ -8855,6 +8857,8 @@ class Player:
                 threats=bolt_threats,
                 wall_tiles=walls,
                 side=1 if units[0] % 2 else -1,
+                rules=self.rules,
+                fight=self._live_fight(),
             )
             if not plan.active_threats or len(plan.waypoints) < 2:
                 remaining.append(order)
@@ -9289,6 +9293,8 @@ class Player:
             shooters,
             enemy_rows,
             own_keep=tuple(picture["home"]) if picture.get("home") is not None else None,
+            rules=self.rules,
+            fight=self._live_fight(),
         )
         self.focus_fire_map = assignments
         if dispatch and self.hands is not None and assignments:

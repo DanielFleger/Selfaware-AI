@@ -936,6 +936,7 @@ class Strikes:
             self._batch_hold_since.clear()
             return
         if aim is None:
+            self._batch_hold_since.clear()
             if plan.slaves and have >= plan.men:
                 self.spades = self._spades(s)[: plan.slaves]
             return

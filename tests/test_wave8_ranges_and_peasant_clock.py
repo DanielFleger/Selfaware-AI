@@ -748,3 +748,141 @@ def test_economy_arrival_forecasts_respect_2000_reset_housing_campfire_and_live_
     assert sol_pop50_asc["next_arrival_step"] == 5
     assert sol_pop50_asc["ticks_per_arrival"] == 400
     assert sol_pop50_asc["projected_arrivals"] < sol_pop50_van["projected_arrivals"]
+
+
+# ---------------------------------------------------------------------------
+# 7. Wave 8.1 Regressions (Runtime Ranges, Means, Clock Step=0, Escort Switch)
+# ---------------------------------------------------------------------------
+
+
+def test_step_peasant_clock_resets_to_2000_on_neutral_step_zero():
+    """Astra P2 #4: OpenSHC `processPeasantSpawnAndDespawnCycle.cpp:67-68` resets the clock
+    to 2000 whenever `step == 0` on an advancing tick, preventing a premature spawn later."""
+    gained, lost, clk, free_r, camp_r = economy._step_peasant_clock(
+        3970, step=0, ticks=1, pop_n=20, free_room=5, camp_free=10
+    )
+    assert (gained, lost, clk, free_r, camp_r) == (0, 0, 2000, 5, 10)
+    # Next tick with step=+40 advances from 2000 -> 2040 instead of spawning from 3970+40=4010!
+    g2, l2, clk2, _, _ = economy._step_peasant_clock(
+        clk, step=40, ticks=1, pop_n=20, free_room=free_r, camp_free=camp_r
+    )
+    assert (g2, l2, clk2) == (0, 0, 2040)
+    # Zero elapsed ticks preserves the input clock untouched
+    assert (
+        economy._step_peasant_clock(3970, step=0, ticks=0, pop_n=20, free_room=5, camp_free=10)[2]
+        == 3970
+    )
+
+
+def test_escort_invalidates_stale_plan_when_rules_switch_vanilla_to_ascension():
+    """Astra P2 #1: An existing Escort holding a 44-tile Vanilla plan MUST immediately
+    invalidate and replan inside 40 tiles when the active ruleset switches to Ascension."""
+    asc = _ascension_rules()
+    e = escort.Escort()
+
+    # Tick 1 under Vanilla (reach 54): parks ~44 tiles from FARM_SIDE
+    ((_u_van, _v_van, tile_van, *_),) = escort_decide(e, escort_seen(tick=100))
+    assert math.dist(tile_van, FARM_SIDE) > 40.0
+    assert e.plan is not None
+
+    # Tick 2 on the SAME Escort instance under Ascension (reach 40): MUST drop stale 44-tile plan!
+    ((_u_asc, _v_asc, tile_asc, *_),) = escort_decide(e, escort_seen(tick=140, rules=asc))
+    dist_asc = math.dist(tile_asc, FARM_SIDE)
+    assert dist_asc <= 40.0
+    assert dist_asc == pytest.approx(30.0, abs=2.0)
+
+
+def test_runtime_player_focus_fire_weave_and_means_use_live_ascension_rules():
+    """Astra P1 #1/#2 & Opus Must-Fix #2: `Player.focus_fire_ranged`, `Player._dispatch_weave_orders`,
+    `Player.dispatch_weave`, and `Player.means` MUST propagate `self.rules` / `self._live_fight()`."""
+    import types
+
+    from ai import run as run_mod
+
+    asc = _ascension_rules()
+    table = {
+        code: {"mapper": 50 + idx, "b": 4, "laufzeit": idx + 1}
+        for idx, code in enumerate(
+            dict.fromkeys((*run_mod.PLAN, *run_mod.COMFORTS, *run_mod.SAFETY, *run_mod.STORES))
+        )
+    }
+
+    def _mk(rules):
+        p = run_mod.Player(lambda _c: [], table, lambda _f: "", lambda _m: None, slot=2)
+        p.slot = 2
+        p.home = (100, 100)
+        p._set_rules(rules)
+        return p
+
+    p_van = _mk(VANILLA)
+    p_asc = _mk(asc)
+
+    # 1. Player.focus_fire_ranged at 45 tiles: Vanilla assigns {2: 3}, Ascension returns {}
+    pic_ff = {
+        "home": (100, 100),
+        "positions": {2: (100, 100)},
+        "kinds": {2: UT_A_ARCHER},
+        "army": {"melee": [], "ranged": [2], "raiders": []},
+        "hostile": {3: (145, 100)},
+        "hostile_kinds": {3: UT_A_SWORDSMAN},
+    }
+    assert p_van.focus_fire_ranged(200, pic_ff, dispatch=False) == {2: 3}
+    assert p_asc.focus_fire_ranged(200, pic_ff, dispatch=False) == {}
+
+    # 2. Player._dispatch_weave_orders & Player.dispatch_weave with xbow 45 tiles abeam:
+    #    Vanilla triggers weave_march; Ascension does NOT trigger weave (45 > 40)!
+    weave_calls_van: list[tuple] = []
+    weave_calls_asc: list[tuple] = []
+    p_van.hands = types.SimpleNamespace(
+        weave_march=lambda units, plan, tribe=None: weave_calls_van.append((units, plan)) or True
+    )
+    p_asc.hands = types.SimpleNamespace(
+        weave_march=lambda units, plan, tribe=None: weave_calls_asc.append((units, plan)) or True
+    )
+    pic_weave = {
+        "home": (100, 100),
+        "positions": {10: (100, 100)},
+        "hostile": {99: (120, 145)},
+        "hostile_kinds": {99: UT_E_XBOW},
+    }
+    order = {"verb": "move", "mode": "strike", "units": [10], "to": (140, 100)}
+    rem_van = p_van._dispatch_weave_orders(200, pic_weave, [order])
+    rem_asc = p_asc._dispatch_weave_orders(200, pic_weave, [order])
+    assert rem_van == [] and len(weave_calls_van) == 1
+    assert rem_asc == [order] and len(weave_calls_asc) == 0
+
+    _, plan_van = p_van.dispatch_weave(200, pic_weave, [10], (140, 100))
+    _, plan_asc = p_asc.dispatch_weave(200, pic_weave, [10], (140, 100))
+    assert UT_E_XBOW in plan_van.active_threats
+    assert plan_asc.active_threats == ()
+
+    # 3. Player.means() uses active rules.peasant_clock_skirmish (Ascension pop 50 -> 400 vs Vanilla 200)
+    p_van.income = lambda: 0.0
+    p_asc.income = lambda: 0.0
+    p_van.would_bring = lambda _p, _w: 0
+    p_asc.would_bring = lambda _p, _w: 0
+    view_m = {
+        "tick": 200,
+        "buildings": {},
+        "units": {},
+        "players": [{"slot": 2, "population": 10, "housing": 20, "goods": [0] * 24}],
+    }
+    pic_m50 = {
+        "gold": 100,
+        "popularity": 50,
+        "population": 10,
+        "housing": 20,
+        "peasants": 4,
+        "waiting_peasants": 4,
+        "open_jobs": 0,
+        "goods": {},
+        "buildings": {},
+        "approaching": {},
+        "hostile": {},
+        "home": (100, 100),
+        "houses": {},
+    }
+    pic_m60 = {**pic_m50, "popularity": 60}
+    assert p_van.means(view_m, pic_m50)["arrivals"] == 200
+    assert p_asc.means(view_m, pic_m50)["arrivals"] == 400
+    assert p_asc.means(view_m, pic_m60)["arrivals"] == 167

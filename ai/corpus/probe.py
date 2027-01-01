@@ -2328,8 +2328,10 @@ def from_rebalancer_json(
         if "bonuses" in bc:
             beer_bon = tuple(int(x) for x in bc["bonuses"])
             beer_mult = None
-        if "multipliers" in bc:
+        elif "multipliers" in bc:
             beer_mult = tuple(int(x) for x in bc["multipliers"])
+            if "thresholds" not in bc:
+                beer_thr = (25, 50, 75, 100)
         if "coverage_per_inn" in bc:
             beer_cov = int(bc["coverage_per_inn"]) * 100
         if "flagons_per_beer" in bc:
@@ -2359,8 +2361,10 @@ def from_rebalancer_json(
         if "bonuses" in rc:
             rel_bon = tuple(int(x) for x in rc["bonuses"])
             rel_mult = None
-        if "multipliers" in rc:
+        elif "multipliers" in rc:
             rel_mult = tuple(int(x) for x in rc["multipliers"])
+            if "thresholds" not in rc:
+                rel_thr = (25, 50, 75, 100)
         if "church_bonus" in rc:
             church_b = int(rc["church_bonus"])
         if "cathedral_bonus" in rc:
@@ -2383,12 +2387,17 @@ def from_rebalancer_json(
         pcfg = cfg_dict["population"]
         if "gathering_rate_skirmish" in pcfg:
             pgr = tuple(int(x) for x in pcfg["gathering_rate_skirmish"])
-        if isinstance(pcfg.get("crowding"), Mapping):
-            ccfg = pcfg["crowding"]
-            if "thresholds" in ccfg:
-                crowd_thr = tuple(int(x) for x in ccfg["thresholds"])
-            if "penalties" in ccfg:
-                crowd_pen = tuple(int(x) for x in ccfg["penalties"])
+    pop_cfg = cfg_dict.get("population") if isinstance(cfg_dict.get("population"), Mapping) else {}
+    ccfg = (
+        pop_cfg.get("crowding")
+        if isinstance(pop_cfg.get("crowding"), Mapping)
+        else cfg_dict.get("crowding")
+    )
+    if isinstance(ccfg, Mapping):
+        if "thresholds" in ccfg:
+            crowd_thr = tuple(int(x) for x in ccfg["thresholds"])
+        if "penalties" in ccfg:
+            crowd_pen = tuple(int(x) for x in ccfg["penalties"])
 
     siege_half_ammo = base.siege_half_ammo
     if isinstance(cfg_dict.get("siege"), Mapping):

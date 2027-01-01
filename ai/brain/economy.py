@@ -794,8 +794,11 @@ def _step_peasant_clock(
     Returns `(gained, lost, new_clk, new_free_room, new_camp_free)`.
     """
     clk = max(0, min(PEASANT_CLOCK_MAX, int(clk)))
-    if ticks <= 0 or step == 0:
+    if ticks <= 0:
         return 0, 0, clk, free_room, camp_free
+    if step == 0:
+        # OpenSHC `processPeasantSpawnAndDespawnCycle.cpp:67-68`: neutral step=0 resets clock to 2000.
+        return 0, 0, PEASANT_CLOCK_RESET, free_room, camp_free
     if step > 0:
         cap: int | None
         if free_room is None and camp_free is None:

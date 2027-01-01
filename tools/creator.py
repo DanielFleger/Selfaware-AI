@@ -58,16 +58,56 @@ FREE_LOBBY_SLOTS: tuple[str, ...] = tuple(
 DEFAULT_CUSTOM_LOBBY_SLOT: str = "caliph" if "caliph" in FREE_LOBBY_SLOTS else FREE_LOBBY_SLOTS[0]
 DEFAULT_FAIRNESS_PROFILE: str = "fair_human_strict"
 
-# Ascension 1.2.0 unit gold cost deltas over Vanilla 1.41 for offline balance comparison.
-_ASCENSION_UNIT_GOLD_OVERRIDES: Mapping[int, int] = {
-    facts.SLAVE: 10,
-    facts.SLINGER: 16,
-    facts.ARAB_ARCHER: 75,
-    facts.ASSASSIN: 80,
-    facts.HORSE_ARCHER: 100,
-    facts.ARAB_SWORDSMAN: 90,
-    facts.FIRE_THROWER: 110,
+# Exact Ascension 1.2.0 unit gold costs (`Ascension-AI-Balance-1.2.0/resources/balance/ascension_ai.json`),
+# used as offline fallback when the sibling plugin file is unavailable in standalone CI.
+_ASCENSION_120_UNIT_GOLD_COSTS: Mapping[int, int] = {
+    5: 25,  # UT_TUNNELER
+    22: 10,  # UT_E_ARCHER
+    23: 30,  # UT_E_XBOW
+    24: 5,  # UT_E_SPEAR
+    25: 40,  # UT_E_PIKE
+    26: 20,  # UT_E_MACE
+    27: 80,  # UT_E_SWORD
+    28: 160,  # UT_E_KNIGHT
+    29: 20,  # UT_LADDERMAN
+    30: 100,  # UT_ENGINEER
+    37: 10,  # UT_MONK
+    70: 60,  # UT_A_ARCHER
+    71: 12,  # UT_A_SLAVE
+    72: 12,  # UT_A_SLINGER
+    73: 70,  # UT_A_ASSASSIN
+    74: 75,  # UT_A_HARCHER
+    75: 140,  # UT_A_SWORDSMAN
+    76: 125,  # UT_A_FIRETHROWER
 }
+
+_ROLE_PRIMARY_UNIT: Mapping[str, int] = {
+    "stealth_strike": facts.ASSASSIN,
+    "fire_raider": facts.SLAVE,
+    "mobile_skirmish": facts.HORSE_ARCHER,
+    "ranged_dps": facts.ARAB_ARCHER,
+    "heavy_melee": facts.ARAB_SWORDSMAN,
+    "siege_breach": facts.ENGINEER,
+}
+
+_ASCENSION_CONFIG_CANDIDATES: tuple[Path, ...] = (
+    REPO_ROOT.parent
+    / "Hillclimb-Ascension"
+    / "ucp"
+    / "plugins"
+    / "Ascension-AI-Balance-1.2.0"
+    / "resources"
+    / "balance"
+    / "ascension_ai.json",
+    REPO_ROOT.parent
+    / "hillclimb-ascension"
+    / "ucp"
+    / "plugins"
+    / "Ascension-AI-Balance-1.2.0"
+    / "resources"
+    / "balance"
+    / "ascension_ai.json",
+)
 
 ARCHETYPE_PRESETS: Mapping[str, Mapping[str, Any]] = {
     "rush": {
@@ -304,7 +344,11 @@ def _balance_unit_gold_costs(balance: str) -> dict[int, int]:
     if key == "vanilla":
         return base
     if key == "ascension":
-        base.update(_ASCENSION_UNIT_GOLD_OVERRIDES)
+        for cand in _ASCENSION_CONFIG_CANDIDATES:
+            if cand.is_file():
+                asc_rules = corpus.probe.from_rebalancer_file(str(cand), base=corpus.VANILLA)
+                return {int(k): int(v) for k, v in asc_rules.unit_gold_cost.items()}
+        base.update(_ASCENSION_120_UNIT_GOLD_COSTS)
         return base
     raise ValueError(f"Unsupported balance {balance!r}; expected 'vanilla' or 'ascension'")
 
@@ -377,7 +421,33 @@ def simulate_pack_switches(
     }
 
     scenarios: list[tuple[str, dict[str, Any]]] = [
-        ("neutral", neutral_spec),
+        (
+            "tight_budget",
+            {
+                "ticks": (raw_dwell + 100,),
+                "gold": 260,
+                "wood": 40,
+                "food": 50,
+                "own_units": _own_army(4, facts.ARCHER, 5000),
+                "enemy_units": [
+                    {
+                        "nr": 140 + i,
+                        "owner": 2,
+                        "type": facts.ARAB_SWORDSMAN,
+                        "x": 240 + i,
+                        "y": 240,
+                        "health": 16000,
+                    }
+                    for i in range(4)
+                ],
+                "enemy_buildings": {},
+                "own_lord_hp": 150000,
+            },
+        ),
+        (
+            "neutral",
+            neutral_spec,
+        ),
         (
             "rush",
             {
@@ -525,6 +595,21 @@ def simulate_pack_switches(
             (g for g in bundle.portfolio_intent.gates if g.gate_name == "portfolio.hysteresis"),
             None,
         )
+        mil_params = dict(bundle.military_intent.params)
+        primary_role = str(mil_params.get("primary_role") or "")
+        role_unit = _ROLE_PRIMARY_UNIT.get(primary_role, facts.ARAB_ARCHER)
+        role_unit_cost = int(eff_costs.get(role_unit, 60))
+        final_gold = int(steps[-1][1]["gold"])
+        affordable_primary = final_gold // max(1, role_unit_cost)
+        chest_gate = next(
+            (g for g in bundle.military_intent.gates if g.gate_name == "military.defence_chest"),
+            None,
+        )
+        defence_chest = (
+            float(chest_gate.inputs.get("required_gold", 0.0))
+            if (chest_gate is not None and "required_gold" in chest_gate.inputs)
+            else float(mil_params.get("defence_chest_gold", 0.0))
+        )
         results.append(
             {
                 "scenario": label,
@@ -533,6 +618,11 @@ def simulate_pack_switches(
                 "switched_ace": switched_any,
                 "dwell_passed": bool(bundle.portfolio_intent.params.get("dwell_passed", False)),
                 "portfolio_action": bundle.portfolio_intent.action,
+                "military_action": bundle.military_intent.action,
+                "primary_role": primary_role,
+                "primary_unit_cost": role_unit_cost,
+                "affordable_primary_units": affordable_primary,
+                "defence_chest_gold": round(defence_chest, 2),
                 "margin": hyst_gate.inputs.get("margin") if hyst_gate is not None else 0.0,
                 "strategy_scores": dict(bundle.portfolio_intent.params.get("strategy_scores", {})),
             }
@@ -542,6 +632,7 @@ def simulate_pack_switches(
         "pack_id": pack.id,
         "pack_name": pack.name,
         "balance": bal,
+        "unit_gold_costs": dict(sorted(eff_costs.items())),
         "primary_strategy": pack.portfolio.primary_strategy,
         "defined_aces": [a.id for a in pack.portfolio.aces],
         "distinct_aces_activated": sorted(seen_aces),
@@ -552,7 +643,7 @@ def simulate_pack_switches(
 
 
 def simulate_pack_switches_both_balances(pack: AIPackV2) -> dict[str, Any]:
-    """Compare MindEngine posture switching across Vanilla 1.41 and Ascension unit-cost balances."""
+    """Compare MindEngine posture switching and military unit economics across Vanilla 1.41 and Ascension 1.2.0."""
     vanilla_rep = simulate_pack_switches(pack, balance="vanilla")
     ascension_rep = simulate_pack_switches(pack, balance="ascension")
     v_rows = {r["scenario"]: r for r in vanilla_rep["scenarios"]}
@@ -565,12 +656,36 @@ def simulate_pack_switches_both_balances(pack: AIPackV2) -> dict[str, Any]:
             or v_rows[scen]["active_strategy"] != a_rows[scen]["active_strategy"]
         )
     ]
+    military_divergent = [
+        scen
+        for scen in v_rows
+        if (
+            v_rows[scen]["military_action"] != a_rows[scen]["military_action"]
+            or v_rows[scen]["primary_unit_cost"] != a_rows[scen]["primary_unit_cost"]
+            or v_rows[scen]["affordable_primary_units"] != a_rows[scen]["affordable_primary_units"]
+            or v_rows[scen]["defence_chest_gold"] != a_rows[scen]["defence_chest_gold"]
+        )
+    ]
+    v_costs = vanilla_rep["unit_gold_costs"]
+    a_costs = ascension_rep["unit_gold_costs"]
+    cost_deltas = {
+        uid: {"vanilla": v_costs.get(uid), "ascension": a_costs.get(uid)}
+        for uid in sorted(set(v_costs) | set(a_costs))
+        if v_costs.get(uid) != a_costs.get(uid)
+    }
     return {
         "pack_id": pack.id,
         "pack_name": pack.name,
         "primary_strategy": pack.portfolio.primary_strategy,
         "balances": {"vanilla": vanilla_rep, "ascension": ascension_rep},
         "divergent_scenarios": divergent,
+        "military_divergent_scenarios": military_divergent,
+        "unit_gold_cost_deltas": cost_deltas,
+        "comparison_note": (
+            "Portfolio ace switching is driven primarily by enemy posture/economy signals; "
+            "unit gold cost deltas between Vanilla 1.41 and Ascension 1.2.0 act on military "
+            "actions, defence-chest sizing, and primary-unit affordability."
+        ),
     }
 
 
@@ -715,9 +830,18 @@ def _cmd_simulate_switches(args: argparse.Namespace) -> int:
                 f"{len(rep['defined_aces'])} ({', '.join(rep['distinct_aces_activated'])})"
             )
         print(
-            "\nDivergent scenarios (vanilla vs ascension): "
+            "\nDivergent ace/strategy scenarios (vanilla vs ascension): "
             + (", ".join(comp["divergent_scenarios"]) if comp["divergent_scenarios"] else "none")
         )
+        print(
+            "Divergent military/economics scenarios (vanilla vs ascension): "
+            + (
+                ", ".join(comp["military_divergent_scenarios"])
+                if comp["military_divergent_scenarios"]
+                else "none"
+            )
+        )
+        print(f"Note: {comp['comparison_note']}")
         return 0
     report = simulate_pack_switches(pack)
     if args.json:
