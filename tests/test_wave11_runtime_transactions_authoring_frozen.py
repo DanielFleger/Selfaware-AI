@@ -2562,9 +2562,11 @@ def test_wave11_2_opus3_worker_hunt_out_of_range_never_freezes_squad(use_ascensi
     mv_c = [aim for _u, what, aim in dhC.orders if what in hands.TO_A_TILE]
     assert mv_c and army.distance(mv_c[0], (200, 190)) <= reach
     assert all(pC._worker_hunt_mode.get(nr) == "move" for nr in ha_squad)
-    # Mid-march (100, 190): still out of range -> NO redundant move spam!
+    # Mid-march (100, 190): actively moving (`idle` excludes marching squad) -> NO move spam!
     dhC.orders.clear()
-    pC.lead({"tick": 4040}, _pic(pC, 4040, (100, 190), w_far))
+    pic_mid = _pic(pC, 4040, (100, 190), w_far)
+    pic_mid["idle"] = list(home_archers)
+    pC.lead({"tick": 4040}, pic_mid)
     assert not any(what == "unit" for _u, what, _tgt in dhC.orders)
     assert not any(what in hands.TO_A_TILE for _u, what, _aim in dhC.orders)
     # Arrival at standoff tile: immediately transitions to attacking 801!
@@ -2968,3 +2970,305 @@ def test_wave11_3_kite_protection_clears_on_campaign_recall(use_ascension):
     dh.orders.clear()
     p.lead({"tick": 4080}, dict(pic1, tick=4080))
     assert set(p.focus_fire_map.keys()) == set(home_archers) | set(ha_squad)
+
+
+# ===========================================================================
+# 12. Wave 11.4 — `no_way` Alt Standoff, Independent Keep/Lord Guard & Weave Leg Re-Issue
+# ===========================================================================
+
+
+@pytest.mark.parametrize("use_ascension", [False, True])
+def test_wave11_4_no_way_picks_alternative_reachable_standoff_next_look(use_ascension):
+    """Astra #1: When the first standoff tile returns `no_way`, the next look MUST select an
+    alternative reachable standoff tile (inside Euclidean reach, not in `no_way`) and dispatch
+    immediately instead of stalling 62 looks! Also verifies `refused` on a move never raises
+    `TypeError`."""
+    rules = _ascension_rules() if use_ascension else corpus.VANILLA
+    reach = 40.0 if use_ascension else 54.0
+    home_archers = list(range(100, 108))
+    ha_squad = list(range(200, 212))
+
+    class _NoWayOnceHands(_RecordingHands):
+        def __init__(self):
+            super().__init__()
+            self.mode = "no_way"
+            self.rejected_aim = None
+
+        def order(self, items):
+            if self.mode == "no_way":
+                self.mode = "ok"
+                for u_ids, what, aim in items:
+                    if what in hands.TO_A_TILE and (set(u_ids) & set(ha_squad)):
+                        self.rejected_aim = tuple(aim)
+                return [run.hands.Told("no_way") for _ in items]
+            if self.mode == "refused":
+                self.mode = "ok"
+                return [run.hands.Told("refused") for _ in items]
+            return super().order(items)
+
+    nh = _NoWayOnceHands()
+    p, _ = _make_player(slot=1, rules=rules, pack_id="sovereign", hands_obj=nh)
+    p.home = (60, 190)
+    p.mind_decision = SimpleNamespace(
+        active_strategy="mil.raid_race",
+        military_intent=SimpleNamespace(
+            action="launch_strike",
+            params={"commit_attack": True, "squad_fronts": 1, "primary_role": "mobile_skirmish"},
+        ),
+        team_intent=SimpleNamespace(action="solo_no_ally", params={"joint_target": None}),
+    )
+    w_far = {801: {"owner": 3, "type": facts.PEASANT, "pos": (200, 190)}}
+
+    def _pic(tk):
+        return _lead_picture(
+            p,
+            tick=tk,
+            ranged_ids=home_archers + ha_squad,
+            positions={
+                **{nr: (64, 190) for nr in home_archers},
+                **{nr: (60, 190) for nr in ha_squad},
+            },
+            kinds={
+                **dict.fromkeys(home_archers, facts.ARAB_ARCHER),
+                **dict.fromkeys(ha_squad, facts.HORSE_ARCHER),
+            },
+            enemies=(3,),
+            keeps={1: (60, 190), 3: (260, 190)},
+            defence={3: 30},
+            enemy_workers=w_far,
+        )
+
+    # Tick 4000: primary standoff tile rejected with `no_way`
+    p.lead({"tick": 4000}, _pic(4000))
+    assert nh.rejected_aim is not None
+    assert p._worker_hunt_mode == {}
+
+    # Tick 4040: normal Hands restored -> immediately dispatches an ALTERNATIVE standoff tile!
+    nh.orders.clear()
+    p.lead({"tick": 4040}, _pic(4040))
+    alt_moves = [
+        tuple(aim)
+        for u_list, what, aim in nh.orders
+        if what in hands.TO_A_TILE and (set(u_list) & set(ha_squad))
+    ]
+    assert alt_moves, f"Expected alternative standoff move on tick 4040, got {nh.orders}"
+    assert alt_moves[0] != nh.rejected_aim
+    assert math.hypot(alt_moves[0][0] - 200, alt_moves[0][1] - 190) <= reach
+
+    # Also verify synthetic `refused` on a move tuple never raises TypeError in `hand_on`
+    nh2 = _NoWayOnceHands()
+    nh2.mode = "refused"
+    p2, _ = _make_player(slot=1, rules=rules, pack_id="sovereign", hands_obj=nh2)
+    p2.home = (60, 190)
+    p2.mind_decision = p.mind_decision
+    p2.lead({"tick": 4000}, _pic(4000))
+    assert p2._worker_hunt_mode == {}
+
+
+@pytest.mark.parametrize("use_ascension", [False, True])
+def test_wave11_4_keep_protection_holds_even_when_enemy_lord_leaves_keep(use_ascension):
+    """Astra #2: Enemy keep protection MUST check BOTH enemy keep AND enemy lord tile
+    independently: with keep `(260,190)`, lord away at `(230,190)`, worker 801 at `(256,190)`
+    (4 tiles from keep), and archers 705/706 in range, all 12 Horse Archers MUST treat 801 as
+    keep-protected and immediately switch to focus-fire on 705/706!"""
+    rules = _ascension_rules() if use_ascension else corpus.VANILLA
+    p, dh = _make_player(slot=1, rules=rules, pack_id="sovereign")
+    p.home = (60, 190)
+    p.mind_decision = SimpleNamespace(
+        active_strategy="mil.raid_race",
+        military_intent=SimpleNamespace(
+            action="launch_strike",
+            params={"commit_attack": True, "squad_fronts": 1, "primary_role": "mobile_skirmish"},
+        ),
+        team_intent=SimpleNamespace(action="solo_no_ally", params={"joint_target": None}),
+    )
+    home_archers = list(range(100, 108))
+    ha_squad = list(range(200, 212))
+    base_kinds = {
+        **dict.fromkeys(home_archers, facts.ARAB_ARCHER),
+        **dict.fromkeys(ha_squad, facts.HORSE_ARCHER),
+    }
+
+    def _pic(tk, ha_xy, w_pos, hostile=None, hostile_kinds=None):
+        h_map = hostile or {}
+        pic = _lead_picture(
+            p,
+            tick=tk,
+            ranged_ids=home_archers + ha_squad,
+            positions={
+                **{nr: (64, 190) for nr in home_archers},
+                **{nr: ha_xy for nr in ha_squad},
+            },
+            kinds=dict(base_kinds),
+            enemies=(3,),
+            keeps={1: (60, 190), 3: (260, 190)},
+            defence={3: 30},
+            enemy_workers={801: {"owner": 3, "type": facts.PEASANT, "pos": w_pos}},
+            hostile=h_map,
+            hostile_kinds=hostile_kinds or {},
+            hostile_health=dict.fromkeys(h_map, 12000),
+            hostile_owners=dict.fromkeys(h_map, 3),
+        )
+        # Enemy Lord stepped away from keep (260,190) to (230,190)!
+        pic["lord_tiles"] = {1: (60, 190), 3: (230, 190)}
+        return pic
+
+    # 1) Direct `_unprotected_workers_for` check: worker at (256,190) is keep-protected even though
+    #    enemy Lord walked away to (230,190)!
+    assert p._unprotected_workers_for(_pic(4000, (140, 190), (256, 190)), 3) == []
+
+    # 2) Tick 4000: worker 801 exposed at (155, 190) -> 12 HA at (140, 190) hunt 801
+    p.lead({"tick": 4000}, _pic(4000, (140, 190), (155, 190)))
+    assert all(p._worker_hunt_targets.get(nr) == 801 for nr in ha_squad)
+
+    # 3) Tick 4040: worker 801 flees to keep (256, 190) while Lord is away at (230, 190),
+    #    and archers 705/706 stand in range at (170,190)/(171,190) -> ALL 12 switch to focus-fire!
+    dh.orders.clear()
+    p.lead(
+        {"tick": 4040},
+        _pic(
+            4040,
+            (140, 190),
+            (256, 190),
+            hostile={705: (170, 190), 706: (171, 190)},
+            hostile_kinds={705: facts.ARAB_ARCHER, 706: facts.ARAB_ARCHER},
+        ),
+    )
+    assert p._worker_hunt_targets == {}
+    assert {nr for nr in ha_squad if nr in p.focus_fire_map} == set(ha_squad)
+
+    # 4) Also verify fresh acquisition at (224,190) with 801 ALREADY at keep (256,190) & Lord at
+    #    (230,190) NEVER hunts 801 and immediately engages archers 705/706!
+    p2, dh2 = _make_player(slot=1, rules=rules, pack_id="sovereign")
+    p2.home = (60, 190)
+    p2.mind_decision = p.mind_decision
+    p2.lead(
+        {"tick": 4000},
+        _pic(
+            4000,
+            (140, 190),
+            (256, 190),
+            hostile={705: (170, 190), 706: (171, 190)},
+            hostile_kinds={705: facts.ARAB_ARCHER, 706: facts.ARAB_ARCHER},
+        ),
+    )
+    assert p2._worker_hunt_targets == {}
+    assert not any(what == "unit" and tgt == 801 for _u, what, tgt in dh2.orders)
+
+
+@pytest.mark.parametrize("use_ascension", [False, True])
+@pytest.mark.parametrize(
+    "xbows",
+    [
+        [(130, 190)],
+        [(110, 190), (110, 192)],
+    ],
+)
+def test_wave11_4_crossbow_on_route_reweaves_leg_by_leg_and_attacks_worker(use_ascension, xbows):
+    """Opus Blocker: A crossbowman near the middle of a worker-hunt route causes
+    `_dispatch_weave_orders` to cap `weave_march` at 10 waypoints short of the full standoff tile.
+    Tracking `_worker_hunt_leg` + checking `picture['idle']` MUST re-issue the next weave/move
+    leg immediately once the squad finishes each leg until it enters Euclidean range and attacks
+    worker 801 (ZERO 50-look freeze!) on BOTH Vanilla 1.41 and Ascension 1.2.0!"""
+    rules = _ascension_rules() if use_ascension else corpus.VANILLA
+    reach = 40.0 if use_ascension else 54.0
+    home_archers = list(range(100, 108))
+    ha_squad = list(range(200, 212))
+    xbow_ids = [900 + i for i in range(len(xbows))]
+
+    class _WeaveSimHands(_RecordingHands):
+        def __init__(self):
+            super().__init__()
+            self.weave_calls = []
+
+        def weave_march(self, units, plan):
+            self.weave_calls.append((list(units), list(plan.waypoints)))
+            return True
+
+    wh = _WeaveSimHands()
+    p, _ = _make_player(slot=1, rules=rules, pack_id="sovereign", hands_obj=wh)
+    p.home = (60, 190)
+    p.mind_decision = SimpleNamespace(
+        active_strategy="mil.raid_race",
+        military_intent=SimpleNamespace(
+            action="launch_strike",
+            params={"commit_attack": True, "squad_fronts": 1, "primary_role": "mobile_skirmish"},
+        ),
+        team_intent=SimpleNamespace(action="solo_no_ally", params={"joint_target": None}),
+    )
+
+    sq_pos = [60.0, 190.0]
+    waypoints_q: list[tuple[int, int]] = []
+    attacked_801 = False
+    max_idle_gap = 0
+    idle_streak = 0
+
+    for step_i in range(30):
+        tk = 4000 + step_i * 40
+        wh.orders.clear()
+        wh.weave_calls.clear()
+        # Simulate Horse Archer movement along current leg/waypoints (~15 tiles per 40-tick look)
+        rem_move = 15.0
+        while waypoints_q and rem_move > 0.0:
+            wx, wy = waypoints_q[0]
+            ddx, ddy = wx - sq_pos[0], wy - sq_pos[1]
+            d_step = math.hypot(ddx, ddy)
+            if d_step <= rem_move:
+                sq_pos[0], sq_pos[1] = float(wx), float(wy)
+                rem_move -= d_step
+                waypoints_q.pop(0)
+            else:
+                sq_pos[0] += (ddx / d_step) * rem_move
+                sq_pos[1] += (ddy / d_step) * rem_move
+                rem_move = 0.0
+
+        is_idle = not waypoints_q
+        cur_xy = (round(sq_pos[0]), round(sq_pos[1]))
+        pic = _lead_picture(
+            p,
+            tick=tk,
+            ranged_ids=home_archers + ha_squad,
+            positions={
+                **{nr: (64, 190) for nr in home_archers},
+                **{nr: cur_xy for nr in ha_squad},
+            },
+            kinds={
+                **dict.fromkeys(home_archers, facts.ARAB_ARCHER),
+                **dict.fromkeys(ha_squad, facts.HORSE_ARCHER),
+            },
+            enemies=(3,),
+            keeps={1: (60, 190), 3: (260, 190)},
+            defence={3: 30},
+            enemy_workers={801: {"owner": 3, "type": facts.PEASANT, "pos": (200, 190)}},
+            hostile={xbow_ids[i]: xbows[i] for i in range(len(xbows))},
+            hostile_kinds=dict.fromkeys(xbow_ids, facts.CROSSBOWMAN),
+            hostile_health=dict.fromkeys(xbow_ids, 12000),
+            hostile_owners=dict.fromkeys(xbow_ids, 3),
+        )
+        pic["idle"] = list(home_archers) + (list(ha_squad) if is_idle else [])
+        p.lead({"tick": tk}, pic)
+
+        if any(what == "unit" and tgt == 801 for _u, what, tgt in wh.orders):
+            assert math.hypot(cur_xy[0] - 200, cur_xy[1] - 190) <= reach
+            attacked_801 = True
+            break
+
+        got_move = False
+        if wh.weave_calls:
+            waypoints_q = list(wh.weave_calls[-1][1][1:])
+            got_move = True
+        else:
+            for u_list, what, aim in wh.orders:
+                if what in hands.TO_A_TILE and (set(u_list) & set(ha_squad)):
+                    waypoints_q = [tuple(aim)]
+                    got_move = True
+                    break
+
+        if is_idle and not got_move:
+            idle_streak += 1
+            max_idle_gap = max(max_idle_gap, idle_streak)
+        else:
+            idle_streak = 0
+
+    assert attacked_801, f"Squad stalled at {sq_pos} and never attacked worker 801!"
+    assert max_idle_gap == 0, f"Squad stalled idle for {max_idle_gap} looks mid-route!"
