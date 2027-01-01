@@ -796,7 +796,6 @@ REASONS = (
     "threat_at_ally",  # arrived there: at the enemy
     "campaign_assault",  # combined-arms frontline push (swordsmen + crossbows/horse archers) against an enemy castle/lord
     "campaign_harass",  # mobile horse-archer raid harassing an enemy's outer economy and siege engines
-    "campaign_harass_kite",  # mobile horse-archer harass squad kiting away from approaching melee threats
     *strike.REASONS,  # her assassins and the slaves who go with them: explained there
 )
 AIM = {
@@ -1505,6 +1504,9 @@ class Council:
         self._siege_stuck_now = set()  # mobile siege engines flagged stuck on this look
         self.last_siege_escalation = None  # latest siege target escalation record for telemetry
         self._def_role_state = {}  # unit nr -> (last_reason, tick) for defensive reassignment hysteresis
+        self._harass_kiting_units = (
+            set()
+        )  # harass-mode units currently kiting away from melee threats
         self._ring_pullback_tick = None  # last tick ring shooters pulled back to keep
         self.trouble = []  # what went wrong in a part of her army at this picture: [(which part, what)] (_part)
 
@@ -1589,6 +1591,7 @@ class Council:
         self._siege_stuck_now.clear()
         self.last_siege_escalation = None
         self._def_role_state.clear()
+        self._harass_kiting_units.clear()
         self._ring_pullback_tick = None
         self.trouble = []
 
@@ -1952,6 +1955,7 @@ class Council:
             self._unit_uids.pop(dead, None)
             self._siege_watchdog.pop(dead, None)
             self._def_role_state.pop(dead, None)
+            self._harass_kiting_units.discard(dead)
             self._pending_lead_home.pop(dead, None)
             self._secondary_front_units.discard(dead)
             self._explicit_target_units.discard(dead)
@@ -1963,6 +1967,7 @@ class Council:
             self._pending_lead_home.pop(nr, None)
             self._siege_watchdog.pop(nr, None)
             self._def_role_state.pop(nr, None)
+            self._harass_kiting_units.discard(nr)
             self.marks.pop(nr, None)
             self.ring.pop(nr, None)
             self.by_lord.discard(nr)
@@ -1977,6 +1982,7 @@ class Council:
         self._def_role_state = {
             nr: st_role for nr, st_role in self._def_role_state.items() if nr in mine_set
         }
+        self._harass_kiting_units &= mine_set
         mobile_watchdog_ids = {
             nr
             for nr in mobile_siege
@@ -4515,9 +4521,25 @@ class Council:
             return []
 
         st = self._campaign_state
-        assault_enabled = bool(s.get("campaign_assault_enabled", True))
-        harass_enabled = bool(s.get("campaign_harass_enabled", True))
+        mil_action_c = str(s.get("military_action") or "")
+        explicit_harass_c = mil_action_c.startswith(("harass", "raid", "skirmish")) or bool(
+            s.get("active_harassment")
+        )
+        defensive_hold_c = mil_action_c.startswith(
+            (
+                "hold_and_",
+                "build_defence_chest",
+                "recruit_and_mass",
+                "defend_home",
+                "emergency_home_defense",
+                "fallback_",
+            )
+        ) or (s.get("commit_attack") is False and not explicit_harass_c)
+        assault_enabled = bool(s.get("campaign_assault_enabled", True)) and not defensive_hold_c
+        harass_enabled = bool(s.get("campaign_harass_enabled", True)) and not defensive_hold_c
         if not s.get("campaign_enabled") or (not assault_enabled and not harass_enabled):
+            if defensive_hold_c and (st.unit_ids or st.target is not None):
+                self._abort_campaign("defensive_hold")
             self.campaign_out = set()
             self._campaign_target = None
             return []
@@ -5048,6 +5070,11 @@ class Council:
         )
 
         if st.mode == "harass":
+            if not harass_enabled:
+                self._abort_campaign("harass_disabled")
+                self.campaign_out = set()
+                self._campaign_target = None
+                return []
             if not active_ranged:
                 return []
             # Balance-agnostic melee-threat kiting/retreat (Opus #2): harass-mode Horse Archer
@@ -5097,15 +5124,16 @@ class Council:
                 retreat_groups: dict[tuple[int, int], list[int]] = {}
                 for nr in active_ranged:
                     rpos = (int(positions[nr][0]), int(positions[nr][1]))
-                    prev_reason = self._def_role_state.get(nr, (None, None))[0]
-                    kite_hysteresis = 6.0 if prev_reason == "campaign_harass_kite" else 0.0
+                    kite_hysteresis = 6.0 if nr in self._harass_kiting_units else 0.0
                     in_danger = any(
                         math.hypot(rpos[0] - mpos[0], rpos[1] - mpos[1]) <= (mrad + kite_hysteresis)
                         for mpos, mrad in melee_threats
                     )
                     if not in_danger:
+                        self._harass_kiting_units.discard(nr)
                         safe_harassers.append(nr)
                         continue
+                    self._harass_kiting_units.add(nr)
                     rx, ry = 0.0, 0.0
                     for mpos, mrad in melee_threats:
                         d_m = math.hypot(rpos[0] - mpos[0], rpos[1] - mpos[1])
@@ -5169,13 +5197,15 @@ class Council:
                                 "strike",
                                 "move",
                                 dest,
-                                "campaign_harass_kite",
+                                "campaign_harass",
                                 target,
                                 role="riders_kite",
                             ),
                         )
                     )
             else:
+                for nr in active_ranged:
+                    self._harass_kiting_units.discard(nr)
                 safe_harassers = list(active_ranged)
 
             if not safe_harassers:
@@ -5224,6 +5254,8 @@ class Council:
                     )
                     if not patrol_blocked_by_melee:
                         safe_patrol.append(nr)
+                    else:
+                        self._harass_kiting_units.add(nr)
                 if not safe_patrol:
                     return harass_orders
                 safe_harassers = safe_patrol

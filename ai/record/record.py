@@ -207,6 +207,7 @@ ORDER_ANSWERS = (
     "queued",  # the game took it into its command queue
     "refused",  # the game did not take it, or the command channel's lord lock took it out
     "no_way",  # the game takes no tile near "around" as a destination: nothing was sent
+    "no_answer",  # the bridge timed out before answering the order
     "not_stamped",  # it went in without her place as its sender
 )
 MODES = (
@@ -332,11 +333,12 @@ WORDS = frozenset(
     fear_target supply_mode retool_crossbows relocate_stockpile payback_approved wood_reserve_met
     food_reserve_met primary_role squad_fronts commit_attack defence_chest_met raid_peasants_ready
     lord_order phase_advance_wanted enclose_allowed tribute_gold joint_target
-    waypoints rally_start_step by_tribe amount match_uid frozen_runtime""".split()
+    waypoints rally_start_step by_tribe amount match_uid frozen_runtime
+    front role worker_hunt""".split()
 )
 TEXTS = frozenset(
     """kind language match match_uid time_utc written_by commit instance folder name version map wanted answer result
-    how columns verb mode reason purpose chain why aim does
+    how columns verb mode reason purpose chain why aim does front role
     active_strategy active_ace portfolio_action action tax_mode supply_mode primary_role lord_order""".split()
 )  # the only fields that may hold text; every other field holds numbers, lists or further fields
 FIELDS = {  # what a line of each kind may carry beside its kind

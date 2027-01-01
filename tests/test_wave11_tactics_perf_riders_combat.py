@@ -948,3 +948,69 @@ def test_riders_l0_fairness_frozen_takings_neutrality_and_wants():
     pic_wc["enemy_workers"] = {601: {"owner": 2, "type": UT_WOODCUTTER, "pos": (220, 200)}}
     o_wc, own_wc = riders.Riders().decide(pic_wc, [101], rules=asc, tick=1000)
     assert own_wc == {101} and o_wc and o_wc[0][2] == 601
+
+
+# ===========================================================================
+# 5. Wave 11.2 — Astra P0 #9 Coarse/Fine Spatial Cell Boundary Parity
+# ===========================================================================
+
+
+def test_wave11_2_focus_fire_coarse_fine_boundary_vanilla_and_ascension():
+    """Astra P0 #9: Fine sub-cells MUST be keyed by `(cx, cy, fx, fy)` so enemies straddling a
+    coarse cell boundary (e.g. `161 // 54 == 2` vs `162 // 54 == 3` with shared `x // 8 == 20`)
+    are NEVER dropped from coarse cell `(3, 3)`."""
+    # Exact Vanilla reproducer: Horse Archer at (216, 202), reach=54, Pikemen at (161, 202) & (162, 202)
+    shooters_v = [{"nr": 1, "type": UT_A_HARCHER, "x": 216, "y": 202}]
+    enemies_v = [
+        {"nr": 1001, "type": UT_E_PIKE, "x": 161, "y": 202, "health": 25000},
+        {"nr": 1002, "type": UT_E_PIKE, "x": 162, "y": 202, "health": 25000},
+    ]
+    got_v = tactics.assign_focus_fire(shooters_v, enemies_v, rules=VANILLA)
+    naive_v = _naive_assign_focus_fire(shooters_v, enemies_v, rules=VANILLA)
+    assert got_v == naive_v == {1: 1002}
+
+    # Ascension Slinger boundary reproducer: reach=18 (`cell=18`, `fine_cell=8`: 17//18=0 vs 18//18=1,
+    # both share `x//8 == 2`; shooter at x=36 scans `cx=1..3` and MUST see enemy at x=18!)
+    asc = _ascension_120_rules()
+    shooters_a = [{"nr": 2, "type": UT_A_SLINGER, "x": 36, "y": 202}]
+    enemies_a = [
+        {"nr": 2001, "type": UT_E_PIKE, "x": 17, "y": 202, "health": 25000},
+        {"nr": 2002, "type": UT_E_PIKE, "x": 18, "y": 202, "health": 25000},
+    ]
+    got_a = tactics.assign_focus_fire(shooters_a, enemies_a, rules=asc)
+    naive_a = _naive_assign_focus_fire(shooters_a, enemies_a, rules=asc)
+    assert got_a == naive_a == {2: 2002}
+
+
+@pytest.mark.parametrize("n_shooters,n_enemies", [(63, 188), (125, 375), (250, 750), (500, 1500)])
+def test_wave11_2_focus_fire_4tile_boundary_concentrated_parity_and_speed(n_shooters, n_enemies):
+    """Astra P0 #9: 4-tile enemy clusters straddling the `x=161/162` coarse cell boundary must
+    match exact naive parity across all 4 benchmark sizes without regressing linear speed!"""
+    shooters = [
+        {
+            "nr": 1000 + i,
+            "type": UT_A_HARCHER if i % 2 == 0 else UT_E_XBOW,
+            "x": 212 + (i % 5),
+            "y": 200 + ((i // 5) % 4),
+        }
+        for i in range(n_shooters)
+    ]
+    enemies = [
+        {
+            "nr": 5000 + j,
+            "type": UT_E_PIKE if j % 3 else UT_A_SWORDSMAN,
+            "x": 160 + (j % 4),
+            "y": 200 + ((j // 4) % 4),
+            "health": 10000 + (j % 5) * 3000,
+        }
+        for j in range(n_enemies)
+    ]
+    t0 = time.perf_counter()
+    got = tactics.assign_focus_fire(shooters, enemies, own_keep=(100, 200), rules=VANILLA)
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    if n_shooters <= 125:
+        expected = _naive_assign_focus_fire(shooters, enemies, own_keep=(100, 200), rules=VANILLA)
+        assert got == expected
+    else:
+        assert len(got) == n_shooters
+    assert elapsed_ms < 250.0, f"Boundary cluster {n_shooters}x{n_enemies} took {elapsed_ms:.2f}ms"

@@ -970,7 +970,8 @@ def test_wave11_1c_council_harass_12_horse_archers_kite_approaching_swordsmen(us
         o
         for o in orders
         if o["verb"] == "move"
-        and o["because"]["reason"] == "campaign_harass_kite"
+        and o["because"]["reason"] == "campaign_harass"
+        and o["because"].get("role") == "riders_kite"
         and set(o["units"]) == set(ha_squad)
     ]
     assert kite_orders, f"Expected harass kite retreat move, got {orders}"

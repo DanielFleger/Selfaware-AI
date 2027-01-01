@@ -1816,6 +1816,7 @@ def test_wave11_1c_astra_p0_explicit_commit_attack_false_vetoes_all_8_strike_var
     assert p.multi_front_assignments == {}
 
 
+@pytest.mark.parametrize("use_ascension", [False, True])
 @pytest.mark.parametrize(
     "hold_action,commit_flag",
     [
@@ -1829,12 +1830,16 @@ def test_wave11_1c_astra_p0_explicit_commit_attack_false_vetoes_all_8_strike_var
         ("launch_strike", False),
     ],
 )
-def test_wave11_1c_astra_p0_defensive_hold_vetoes_offensive_rider_attacks(hold_action, commit_flag):
-    """Astra P0: Mind defensive hold / `commit_attack=False` / `home_crisis` MUST NOT launch
-    offensive rider attacks (allowing only homeward withdrawal if riders were already out!)."""
-    p, dh = _make_player(slot=1, pack_id="sovereign")
+def test_wave11_1c_astra_p0_defensive_hold_vetoes_offensive_rider_attacks(
+    use_ascension, hold_action, commit_flag
+):
+    """Astra P0 #5: Mind defensive hold / `commit_attack=False` / `home_crisis` MUST NOT launch
+    offensive rider or Council harass attacks (with REAL `Council.decide()`, un-stubbed!) on
+    BOTH Vanilla 1.41 AND Ascension 1.2.0, permitting only homeward withdrawal if riders were
+    already out!"""
+    rules = _ascension_rules() if use_ascension else corpus.VANILLA
+    p, dh = _make_player(slot=1, rules=rules, pack_id="sovereign")
     p.home = (100, 100)
-    p.council.decide = lambda _s: []
     p.mind_decision = SimpleNamespace(
         active_strategy="mil.raid_race",
         military_intent=SimpleNamespace(
@@ -1843,29 +1848,48 @@ def test_wave11_1c_astra_p0_defensive_hold_vetoes_offensive_rider_attacks(hold_a
         ),
         team_intent=SimpleNamespace(action="solo_no_ally", params={"joint_target": None}),
     )
+    home_archers = list(range(100, 108))
+    ha_squad = list(
+        range(301, 313)
+    )  # 12 Horse Archers at home + 8 home archers (exact Astra P0 #5!)
     pic = _lead_picture(
         p,
         tick=4000,
-        ranged_ids=[301, 302, 303],
-        positions={301: (165, 200), 302: (166, 200), 303: (167, 200)},
-        kinds={301: facts.HORSE_ARCHER, 302: facts.HORSE_ARCHER, 303: facts.HORSE_ARCHER},
+        ranged_ids=home_archers + ha_squad,
+        positions={
+            **{nr: (102, 100) for nr in home_archers},
+            **{nr: (104, 100) for nr in ha_squad},
+        },
+        kinds={
+            **dict.fromkeys(home_archers, facts.ARAB_ARCHER),
+            **dict.fromkeys(ha_squad, facts.HORSE_ARCHER),
+        },
         enemies=(3,),
         keeps={1: (100, 100), 3: (240, 240)},
+        defence={3: 30},
         enemy_workers={801: {"owner": 3, "type": facts.PEASANT, "pos": (180, 200)}},
         hostile={},
     )
-    # 1) Fresh idle riders: 0 offensive rider attacks!
+    # 1) Fresh idle riders & 12-HA harass pool at home: 0 attacks on distant worker 801!
     p.lead({"tick": 4000}, pic)
     assert p._owned_rider_ids == set()
+    assert p.council.campaign_out == set()
     assert not any(what == "unit" for _u, what, _aim in dh.orders)
 
     # 2) Riders already assigned far out when hold starts: ONLY homeward withdrawal, 0 attacks!
     dh.orders.clear()
+    far_pos = dict(pic["positions"])
+    for nr in (301, 302, 303):
+        far_pos[nr] = (165, 200)
     p.riders.assigned = {301, 302, 303}
-    p.lead({"tick": 4040}, dict(pic, tick=4040))
+    p.lead({"tick": 4040}, dict(pic, tick=4040, positions=far_pos))
     assert not any(what == "unit" for _u, what, _aim in dh.orders)
-    withdraws = [(u, aim) for u, what, aim in dh.orders if what in hands.TO_A_TILE]
-    assert withdraws and withdraws[0][1] == (100, 100)
+    withdraws = [
+        (u, aim)
+        for u, what, aim in dh.orders
+        if what in hands.TO_A_TILE and ({301, 302, 303} & set(u))
+    ]
+    assert withdraws and any(aim == (100, 100) for _u, aim in withdraws)
 
 
 @pytest.mark.parametrize("use_ascension", [False, True])
@@ -2270,3 +2294,280 @@ def test_wave11_1c_astra_p1_unmanned_field_trebuchet_receives_3_engineers():
     treb_calls = [(engs, eng_nr) for engs, eng_nr in dh.man_calls if eng_nr == 700]
     assert len(treb_calls) == 1
     assert len(treb_calls[0][0]) == siege.ENGINE_CREW_REQUIRED[facts.TREBUCHET] == 3
+
+
+# ===========================================================================
+# 10. Wave 11.2 — Real Record Validation & Out-of-Range Worker Hunt Standoff
+# ===========================================================================
+
+
+def test_wave11_2_opus2_real_record_validates_worker_hunt_rider_and_kite_orders(tmp_path):
+    """Opus Blocker #2: Real `record.Journal` + `record.Record` attached to `Player.lead()` MUST
+    validate and persist every worker-hunt, rider skirmish/approach/retreat, and harass-kite
+    order with ZERO `ValueError`!"""
+    import datetime
+
+    said_j = []
+    game_meta = {
+        "instance": "Vanilla",
+        "folder": str(tmp_path),
+        "exe_bytes": 8376320,
+        "extensions": [],
+    }
+    journal = run.record.Journal(
+        str(tmp_path),
+        game_meta,
+        lambda: datetime.datetime(2027, 1, 1, 21, 0, tzinfo=datetime.timezone.utc),
+        lambda: "0123abcd4567",
+        said_j.append,
+    )
+    journal.enter(
+        {"map": "Green_Heaven_Retraced", "seed": 424242, "tick": 4000, "slot": 1},
+        [
+            {
+                "place": 1,
+                "ai_type": 0,
+                "current_ai": 0,
+                "population": 20,
+                "housing": 32,
+            },
+            {
+                "place": 3,
+                "ai_type": 1,
+                "current_ai": 1,
+                "population": 20,
+                "housing": 32,
+            },
+        ],
+    )
+    p, dh = _make_player(slot=1, rules=corpus.VANILLA, pack_id="sovereign")
+    p.journal = journal
+    p.home = (60, 190)
+    p.mind_decision = SimpleNamespace(
+        active_strategy="mil.raid_race",
+        military_intent=SimpleNamespace(
+            action="launch_strike",
+            params={"commit_attack": True, "squad_fronts": 1, "primary_role": "mobile_skirmish"},
+        ),
+        team_intent=SimpleNamespace(action="solo_no_ally", params={"joint_target": None}),
+    )
+
+    home_archers = list(range(100, 108))
+    ha_squad = list(range(200, 212))
+    swords = list(range(700, 708))
+
+    # 1) Worker-hunt order (in-range attack) -> recorded cleanly!
+    pic1 = _lead_picture(
+        p,
+        tick=4000,
+        ranged_ids=home_archers + ha_squad,
+        positions={
+            **{nr: (64, 190) for nr in home_archers},
+            **{nr: (155, 190) for nr in ha_squad},
+        },
+        kinds={
+            **dict.fromkeys(home_archers, facts.ARAB_ARCHER),
+            **dict.fromkeys(ha_squad, facts.HORSE_ARCHER),
+        },
+        enemies=(3,),
+        keeps={1: (60, 190), 3: (240, 190)},
+        defence={3: 30},
+        enemy_workers={801: {"owner": 3, "type": facts.PEASANT, "pos": (165, 175)}},
+    )
+    p.lead({"tick": 4000}, pic1)
+
+    # 2) Harass kite order when swordsmen rush the squad -> recorded cleanly!
+    pic2 = dict(
+        pic1,
+        tick=4040,
+        hostile={nr: (166, 190 + (i % 3)) for i, nr in enumerate(swords)},
+        hostile_kinds=dict.fromkeys(swords, facts.ARAB_SWORDSMAN),
+    )
+    p.lead({"tick": 4040}, pic2)
+
+    # 3) Small idle rider squad (3 HA -> `riders.py` controller):
+    #    (a) in-range worker -> `riders_harass`, (b) far worker -> `riders_approach`,
+    #    (c) overwhelming crossbows -> `riders_retreat`, all validated by real `record.Journal`!
+    p2, _ = _make_player(slot=1, rules=corpus.VANILLA, pack_id="sovereign")
+    p2.journal = journal
+    p2.home = (60, 190)
+    p2.mind_decision = p.mind_decision
+    pic3 = _lead_picture(
+        p2,
+        tick=4080,
+        ranged_ids=[301, 302, 303],
+        positions={301: (160, 190), 302: (161, 190), 303: (162, 190)},
+        kinds={301: facts.HORSE_ARCHER, 302: facts.HORSE_ARCHER, 303: facts.HORSE_ARCHER},
+        enemies=(3,),
+        keeps={1: (60, 190), 3: (240, 190)},
+        defence={3: 30},
+        enemy_workers={801: {"owner": 3, "type": facts.PEASANT, "pos": (175, 190)}},
+    )
+    p2.lead({"tick": 4080}, pic3)
+    # 3b: far worker -> riders_approach
+    pic3b = dict(
+        pic3,
+        tick=4160,
+        positions={301: (110, 190), 302: (111, 190), 303: (112, 190)},
+        enemy_workers={802: {"owner": 3, "type": facts.PEASANT, "pos": (195, 190)}},
+    )
+    p2.lead({"tick": 4160}, pic3b)
+    # 3c: 16 enemy Arab Archers stacked right on worker 801 cover the ENTIRE 48-tile standoff
+    #     ring -> `riders.py` emits `riders_retreat`, recorded directly via `hand_on`!
+    archers_e = list(range(900, 916))
+    pic3c = dict(
+        pic3,
+        tick=4240,
+        positions={301: (160, 190), 302: (161, 190), 303: (162, 190)},
+        enemy_workers={801: {"owner": 3, "type": facts.PEASANT, "pos": (175, 190)}},
+        hostile=dict.fromkeys(archers_e, (175, 190)),
+        hostile_kinds=dict.fromkeys(archers_e, facts.ARAB_ARCHER),
+        hostile_owners=dict.fromkeys(archers_e, 3),
+    )
+    p2.lead({"tick": 4240}, pic3c)
+
+    rec_files = list(tmp_path.glob("*.jsonl.gz"))
+    assert rec_files, f"Expected real journal .jsonl.gz file in {tmp_path}"
+    lines = run.record.read(str(rec_files[0]))
+    order_lines = [ln for ln in lines if ln.get("kind") == "order"]
+    assert order_lines
+    roles = {ln.get("because", {}).get("role") for ln in order_lines}
+    assert "worker_hunt" in roles
+    assert "riders_kite" in roles
+    assert "riders_harass" in roles
+    assert "riders_approach" in roles
+    assert "riders_retreat" in roles
+    for ln in order_lines:
+        assert ln["because"]["reason"] in run.record.REASONS
+
+
+@pytest.mark.parametrize("use_ascension", [False, True])
+def test_wave11_2_opus3_worker_hunt_out_of_range_never_freezes_squad(use_ascension):
+    """Opus Blocker #3: Active-range gating (`54` Vanilla / `40` Ascension) prevents ALL 3
+    worker-hunt freeze scenarios:
+      (A) Worker 801 walks 60 tiles away while worker 802 stays close -> switches to 802;
+      (B) Worker 801 dies and next worker 802 is 55t (Vanilla) / 42t (Ascension) away ->
+          emits standoff `move` instead of frozen out-of-range `attack`, then attacks on arrival;
+      (C) Launch from home (60, 190) with worker 140 tiles away (200, 190) -> emits standoff
+          `move`, does NOT spam redundant moves mid-march, and switches to `attack` once in range!"""
+    rules = _ascension_rules() if use_ascension else corpus.VANILLA
+    reach = 40 if use_ascension else 54
+    far_next_dx = 42 if use_ascension else 55
+
+    home_archers = list(range(100, 108))
+    ha_squad = list(range(200, 212))
+    base_kinds = {
+        **dict.fromkeys(home_archers, facts.ARAB_ARCHER),
+        **dict.fromkeys(ha_squad, facts.HORSE_ARCHER),
+    }
+
+    def _make_harass_player():
+        pl, dh_l = _make_player(slot=1, rules=rules, pack_id="sovereign")
+        pl.home = (60, 190)
+        pl.mind_decision = SimpleNamespace(
+            active_strategy="mil.raid_race",
+            military_intent=SimpleNamespace(
+                action="launch_strike",
+                params={
+                    "commit_attack": True,
+                    "squad_fronts": 1,
+                    "primary_role": "mobile_skirmish",
+                },
+            ),
+            team_intent=SimpleNamespace(action="solo_no_ally", params={"joint_target": None}),
+        )
+        return pl, dh_l
+
+    def _pic(pl, tk, ha_xy, workers_dict):
+        return _lead_picture(
+            pl,
+            tick=tk,
+            ranged_ids=home_archers + ha_squad,
+            positions={
+                **{nr: (64, 190) for nr in home_archers},
+                **{nr: ha_xy for nr in ha_squad},
+            },
+            kinds=dict(base_kinds),
+            enemies=(3,),
+            keeps={1: (60, 190), 3: (260, 190)},
+            defence={3: 30},
+            enemy_workers=workers_dict,
+        )
+
+    # --- Case A: 801 walks 60 tiles away while 802 stays close (in range) ---
+    pA, dhA = _make_harass_player()
+    pA.lead(
+        {"tick": 4000},
+        _pic(
+            pA,
+            4000,
+            (140, 190),
+            {
+                801: {"owner": 3, "type": facts.PEASANT, "pos": (155, 190)},
+                802: {"owner": 3, "type": facts.PEASANT, "pos": (160, 195)},
+            },
+        ),
+    )
+    assert all(pA._worker_hunt_targets.get(nr) == 801 for nr in ha_squad)
+    dhA.orders.clear()
+    pA.lead(
+        {"tick": 4040},
+        _pic(
+            pA,
+            4040,
+            (140, 190),
+            {
+                801: {"owner": 3, "type": facts.PEASANT, "pos": (200, 190)},  # 60 tiles > reach!
+                802: {"owner": 3, "type": facts.PEASANT, "pos": (160, 195)},  # 20.6 tiles <= reach!
+            },
+        ),
+    )
+    assert all(pA._worker_hunt_targets.get(nr) == 802 for nr in ha_squad)
+    assert any(what == "unit" and tgt == 802 for _u, what, tgt in dhA.orders)
+
+    # --- Case B: 801 dies, next worker 802 is just outside active range (55t V / 42t A) ---
+    pB, dhB = _make_harass_player()
+    pB.lead(
+        {"tick": 4000},
+        _pic(pB, 4000, (140, 190), {801: {"owner": 3, "type": facts.PEASANT, "pos": (155, 190)}}),
+    )
+    assert all(pB._worker_hunt_targets.get(nr) == 801 for nr in ha_squad)
+    dhB.orders.clear()
+    w802_pos = (140 + far_next_dx, 190)
+    pB.lead(
+        {"tick": 4040},
+        _pic(pB, 4040, (140, 190), {802: {"owner": 3, "type": facts.PEASANT, "pos": w802_pos}}),
+    )
+    # MUST NOT issue a frozen out-of-range attack on 802; MUST issue a standoff move!
+    assert not any(what == "unit" and tgt == 802 for _u, what, tgt in dhB.orders)
+    mv_orders = [aim for _u, what, aim in dhB.orders if what in hands.TO_A_TILE]
+    assert mv_orders, f"Expected standoff move toward {w802_pos}, got {dhB.orders}"
+    assert army.distance(mv_orders[0], w802_pos) <= reach
+    assert all(pB._worker_hunt_mode.get(nr) == "move" for nr in ha_squad)
+    # Next look: squad walks to standoff tile -> immediately switches to attack on 802!
+    dhB.orders.clear()
+    pB.lead(
+        {"tick": 4080},
+        _pic(pB, 4080, mv_orders[0], {802: {"owner": 3, "type": facts.PEASANT, "pos": w802_pos}}),
+    )
+    assert any(what == "unit" and tgt == 802 for _u, what, tgt in dhB.orders)
+    assert all(pB._worker_hunt_mode.get(nr) == "attack" for nr in ha_squad)
+
+    # --- Case C: Launch from home (60, 190), worker 801 is 140 tiles away (200, 190) ---
+    pC, dhC = _make_harass_player()
+    w_far = {801: {"owner": 3, "type": facts.PEASANT, "pos": (200, 190)}}
+    pC.lead({"tick": 4000}, _pic(pC, 4000, (60, 190), w_far))
+    assert not any(what == "unit" and tgt == 801 for _u, what, tgt in dhC.orders)
+    mv_c = [aim for _u, what, aim in dhC.orders if what in hands.TO_A_TILE]
+    assert mv_c and army.distance(mv_c[0], (200, 190)) <= reach
+    assert all(pC._worker_hunt_mode.get(nr) == "move" for nr in ha_squad)
+    # Mid-march (100, 190): still out of range -> NO redundant move spam!
+    dhC.orders.clear()
+    pC.lead({"tick": 4040}, _pic(pC, 4040, (100, 190), w_far))
+    assert not any(what == "unit" for _u, what, _tgt in dhC.orders)
+    assert not any(what in hands.TO_A_TILE for _u, what, _aim in dhC.orders)
+    # Arrival at standoff tile: immediately transitions to attacking 801!
+    dhC.orders.clear()
+    pC.lead({"tick": 4080}, _pic(pC, 4080, mv_c[0], w_far))
+    assert any(what == "unit" and tgt == 801 for _u, what, tgt in dhC.orders)
+    assert all(pC._worker_hunt_mode.get(nr) == "attack" for nr in ha_squad)

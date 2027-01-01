@@ -1014,7 +1014,7 @@ def assign_focus_fire(
     # Fine sub-cell record layout:
     # [0] min_x, [1] min_y, [2] max_x, [3] max_y, [4] max_base_by_si, [5] groups, [6] ckey, [7] fkey
     coarse_grid: dict[tuple[int, int], list[list]] = {}
-    fine_grid: dict[tuple[int, int], list] = {}
+    fine_grid: dict[tuple[int, int, int, int], list] = {}
     all_overkill_sources: list[tuple[tuple[int, int], list]] | None = [] if allow_overkill else None
 
     for (utype, ex, ey, max_hp_denom), members in raw_groups.items():
@@ -1034,7 +1034,7 @@ def assign_focus_fire(
         # Defensive guard: negative synthetic DPS cannot assume low-HP dominance; split into singletons.
         group_slices = [[m] for m in members] if (dps < 0.0 and len(members) > 1) else [members]
         ckey = (ex // cell, ey // cell)
-        fkey = (ex // fine_cell, ey // fine_cell)
+        fkey = (ckey[0], ckey[1], ex // fine_cell, ey // fine_cell)
 
         for g_members in group_slices:
             m0 = g_members[0]
@@ -1135,7 +1135,7 @@ def assign_focus_fire(
             # Seed `best_score` immediately from the previous damaged target's fine cell and the
             # shooter's own fine cell so almost all lower-scoring fine sub-cells prune in O(1)!
             seed1 = last_hit_fc
-            seed2 = fine_get((sx // fine_cell, sy // fine_cell))
+            seed2 = fine_get((sx // cell, sy // cell, sx // fine_cell, sy // fine_cell))
             if seed2 is seed1:
                 seed2 = None
             for seed_fc in (seed1, seed2):
