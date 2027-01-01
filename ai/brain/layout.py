@@ -45,6 +45,7 @@ In the catalog (ai/catalog/tactics.json) these are eco.short_paths and odd.keep_
 import importlib.util
 import os
 import sys
+from collections import Counter
 
 
 def _facts():
@@ -476,24 +477,72 @@ def grove(trees, home, granaries=(), huts=(), reach=None, ordered=None, full=(),
     farther away was never counted, and the tree had room for ever (the second checker's P3: up to 64 huts for one
     tree). `full` are trees no place is left at. None when no tree has room: then no hut is built."""
     ordered = ordered or {}
-    trees = [tree for tree in trees if all(distance(tree, store) > FARMLAND for store in granaries)]
+    if granaries:
+        trees = [
+            tree for tree in trees if all(distance(tree, store) > FARMLAND for store in granaries)
+        ]
+    else:
+        trees = list(trees)
     within = hers_to_fell(trees, home, reach)
     if not within:
         return None
+    # Reject full trees FIRST before any density indexing or sorting.
+    full_set = set(full) if full else None
+    candidates = [tree for tree in within if tree not in full_set] if full_set else within
+    if not candidates:
+        return None
 
-    def room(tree):
-        wood = sum(1 for other in trees if distance(other, tree) <= AT_A_TREE)
-        cutters = sum(1 for hut in huts if distance(ordered.get(hut, hut), tree) <= AT_A_TREE)
-        return tree not in full and cutters < HUTS_PER_TREE * wood
-
-    theirs = [ordered.get(hut) for hut in huts]
+    # Precompute ordered-tree assignment counts in O(H) instead of list.count() inside sort key.
+    assigned_counts = Counter(ordered.get(hut) for hut in huts)
+    origin = depot or home
 
     def near(tree):
-        return (distance(tree, depot or home) + CROWD * theirs.count(tree), tree)
+        return (distance(tree, origin) + CROWD * assigned_counts.get(tree, 0), tree)
 
-    # the nearest first, and no farther than the first with room: asking all of them took 12 ms with the 227 trees of
-    # Green Haven, several times a view (25.12.2026)
-    return next((tree for tree in sorted(within, key=near) if room(tree)), None)
+    # Spatial grid index (cell size = AT_A_TREE) for O(1) local tree/cutter density queries.
+    cell = max(1, AT_A_TREE)
+    tree_grid = {}
+    for tx, ty in trees:
+        key = (tx // cell, ty // cell)
+        bucket = tree_grid.get(key)
+        if bucket is None:
+            tree_grid[key] = [(tx, ty)]
+        else:
+            bucket.append((tx, ty))
+
+    hut_grid = {}
+    for hut in huts:
+        hx, hy = ordered.get(hut, hut)
+        key = (hx // cell, hy // cell)
+        bucket = hut_grid.get(key)
+        if bucket is None:
+            hut_grid[key] = [(hx, hy)]
+        else:
+            bucket.append((hx, hy))
+
+    def _count_near(grid, x, y):
+        cx, cy = x // cell, y // cell
+        total = 0
+        for nx in (cx - 1, cx, cx + 1):
+            for ny in (cy - 1, cy, cy + 1):
+                pts = grid.get((nx, ny))
+                if not pts:
+                    continue
+                if nx == cx and ny == cy:
+                    total += len(pts)
+                else:
+                    for px, py in pts:
+                        if abs(px - x) <= AT_A_TREE and abs(py - y) <= AT_A_TREE:
+                            total += 1
+        return total
+
+    for tree in sorted(candidates, key=near):
+        tx, ty = tree
+        wood = _count_near(tree_grid, tx, ty)
+        cutters = _count_near(hut_grid, tx, ty)
+        if cutters < HUTS_PER_TREE * wood:
+            return tree
+    return None
 
 
 QUARTER_OFF = 16  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: how far from her keep, on

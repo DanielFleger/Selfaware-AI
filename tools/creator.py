@@ -1,23 +1,27 @@
 #!/usr/bin/env python3
 """Standalone Strategy Authoring CLI (`strategy-author.v1` -> `ai-pack.v2`).
 
-Provides four offline subcommands for creating, validating, compiling, and
-testing declarative Stronghold Crusader AI personalities:
+Provides five offline subcommands for creating, validating, compiling, comparing,
+and testing declarative Stronghold Crusader AI personalities:
   - `scaffold`: generate a starter `strategy-author.v1` JSON from an archetype
   - `compile`: compile `strategy-author.v1` -> schema-validated `ai-pack.v2`
-  - `validate`: strictly validate either `strategy-author.v1` or `ai-pack.v2`
-  - `simulate-switches`: run an offline MindEngine posture sweep reporting
-    active aces/strategies across neutral, rush, boom, turtle, siege, and
-    home-crisis scenarios
+  - `validate`: strictly validate `strategy-author.v1` or `ai-pack.v2` + dead-knob audit
+  - `simulate-switches`: run a balance-aware offline MindEngine sweep reporting
+    active aces/strategies plus economy, military, and castle actions across
+    Vanilla 1.41 vs Ascension 1.2.0 and 0k/2k/3k/10k start gold
+  - `diff`: compare two packs' parameter deltas and behavioral switch differences
+    across Vanilla 1.41 and Ascension 1.2.0
 """
 
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -25,6 +29,8 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from ai import corpus, facts  # noqa: E402
+from ai.corpus import openshc_physics as shc_physics  # noqa: E402
+from ai.corpus import schema as corpus_schema  # noqa: E402
 from ai.mind.author import (  # noqa: E402
     AUTHOR_AXES,
     AUTHOR_SCHEMA_VERSION,
@@ -35,6 +41,8 @@ from ai.mind.author import (  # noqa: E402
     default_axes_for_template,
 )
 from ai.mind.decision import (  # noqa: E402
+    CAMPFIRE_CAPACITY,
+    LORD_CRITICAL_HP_FRAC,
     DecisionContext,
     EngineBridgeConfig,
     MindEngine,
@@ -80,6 +88,90 @@ _ASCENSION_120_UNIT_GOLD_COSTS: Mapping[int, int] = {
     75: 140,  # UT_A_SWORDSMAN
     76: 125,  # UT_A_FIRETHROWER
 }
+
+# Offline Ascension 1.2.0 economic/fortification deltas from `ascension_ai.json` so balance-aware
+# payback, wood burn, and tower ROI stay 100% consistent even when the sibling checkout is absent.
+_ASCENSION_120_RESOURCE_BUY: Mapping[int, int] = {
+    2: 15,  # RT_WOOD (5-lot: 3g/ea vs Vanilla 4g/ea)
+    3: 180,  # RT_HOPS
+    6: 270,  # RT_IRON
+    7: 200,  # RT_PITCH
+    11: 55,  # RT_CHEESE
+    14: 240,  # RT_ALE
+    16: 145,  # RT_FLOUR
+    17: 180,  # RT_BOW
+    18: 270,  # RT_CROSSBOW
+    19: 90,  # RT_SPEAR
+    21: 300,  # RT_MACE
+    22: 350,  # RT_SWORD
+    23: 160,  # RT_LEATHERARMOR
+    24: 400,  # RT_IRONARMOR
+}
+_ASCENSION_120_RESOURCE_SELL: Mapping[int, int] = {
+    3: 90,
+    6: 135,
+    7: 75,
+    9: 50,
+    11: 30,
+    12: 15,
+    13: 15,
+    14: 120,
+    16: 75,
+    17: 90,  # RT_BOW (18g/ea vs Vanilla 15g/ea)
+    19: 45,
+    22: 155,
+    24: 180,
+}
+_ASCENSION_120_RESOURCE_DELIVERY: Mapping[int, int] = {
+    6: 2,  # RT_IRON double pickup
+    11: 4,  # RT_CHEESE
+    23: 2,  # RT_LEATHERARMOR
+}
+_ASCENSION_120_BUILDING_COSTS: Mapping[int, tuple[int, int, int, int, int]] = {
+    1: (5, 0, 0, 0, 0),  # BT_HOVEL
+    3: (5, 0, 0, 0, 0),  # BT_WOODCUTTERSHUT
+    5: (40, 0, 0, 0, 0),  # BT_IRONMINE
+    6: (25, 0, 0, 0, 0),  # BT_PITCHRIG
+    8: (0, 0, 0, 0, 50),  # BT_MERCENARYPOST
+    9: (0, 10, 0, 0, 0),  # BT_BARRACKS
+    12: (18, 0, 0, 0, 100),  # BT_FLETCHER
+    20: (25, 0, 0, 0, 0),  # BT_QUARRY
+    26: (0, 0, 0, 0, 0),  # BT_MARKETPLACE
+    30: (13, 0, 0, 0, 15),  # BT_WHEATFARM
+    31: (10, 0, 0, 0, 35),  # BT_HOPSFARM
+    32: (3, 0, 0, 0, 15),  # BT_APPLEFARM
+    33: (7, 0, 0, 0, 15),  # BT_DAIRYFARM
+    45: (0, 18, 0, 0, 0),  # BT_GATEHOUSELARGE
+    75: (0, 6, 0, 0, 0),  # BT_TOWER2
+    76: (0, 12, 0, 0, 0),  # BT_TOWER3
+    77: (0, 25, 0, 0, 0),  # BT_TOWER4
+}
+_ASCENSION_120_FEAR_PROD: tuple[int, ...] = (180, 164, 148, 132, 116, 100, 92, 84, 76, 68, 60)
+
+_CHAIN_BUILDING_ID: Mapping[str, int] = {
+    "apple": corpus_schema.BT_APPLEFARM,
+    "dairy": corpus_schema.BT_DAIRYFARM,
+    "wood": corpus_schema.BT_WOODCUTTERSHUT,
+    "stone": corpus_schema.BT_QUARRY,
+    "iron": corpus_schema.BT_IRONMINE,
+    "bows": corpus_schema.BT_FLETCHER,
+    "crossbows": corpus_schema.BT_FLETCHER,
+}
+_CHAIN_WORKERS: Mapping[str, float] = {
+    "apple": 1.0,
+    "dairy": 1.0,
+    "wood": 1.0,
+    "stone": 4.0,
+    "iron": 2.0,
+    "bows": 1.0,
+    "crossbows": 1.0,
+}
+
+# Realistic SHC enclosure perimeter floor for real maps (e.g. Green Haven ring ~225 tiles).
+_MIN_REAL_CASTLE_PERIMETER = 80
+_TYPICAL_ENCLOSE_PERIMETER_MIN = 110
+_MIN_REALISTIC_MIDGAME_PAYBACK_MONTHS = 5.0
+_MIN_WORKSHOP_PAYBACK_MONTHS = 10.0
 
 _ROLE_PRIMARY_UNIT: Mapping[str, int] = {
     "stealth_strike": facts.ASSASSIN,
@@ -390,19 +482,385 @@ def _make_switch_sv(
     )
 
 
-def _balance_unit_gold_costs(balance: str) -> dict[int, int]:
+def _balance_ruleset(balance: str) -> corpus_schema.LiveRuleset:
+    """Resolve full OpenSHC `LiveRuleset` for `'vanilla'` or `'ascension'`."""
     key = str(balance).strip().lower()
-    base = {int(k): int(v) for k, v in corpus.VANILLA.unit_gold_cost.items()}
     if key == "vanilla":
-        return base
+        return corpus.VANILLA
     if key == "ascension":
         for cand in _ASCENSION_CONFIG_CANDIDATES:
             if cand.is_file():
-                asc_rules = corpus.probe.from_rebalancer_file(str(cand), base=corpus.VANILLA)
-                return {int(k): int(v) for k, v in asc_rules.unit_gold_cost.items()}
-        base.update(_ASCENSION_120_UNIT_GOLD_COSTS)
-        return base
+                return corpus.probe.from_rebalancer_file(str(cand), base=corpus.VANILLA)
+        base = corpus.VANILLA
+        unit_costs = {int(k): int(v) for k, v in base.unit_gold_cost.items()}
+        unit_costs.update(_ASCENSION_120_UNIT_GOLD_COSTS)
+        res_buy = dict(base.resource_buy)
+        res_buy.update(_ASCENSION_120_RESOURCE_BUY)
+        res_sell = dict(base.resource_sell)
+        res_sell.update(_ASCENSION_120_RESOURCE_SELL)
+        res_deliv = dict(base.resource_delivery)
+        res_deliv.update(_ASCENSION_120_RESOURCE_DELIVERY)
+        bld_costs = dict(base.building_costs)
+        bld_costs.update(_ASCENSION_120_BUILDING_COSTS)
+        fear_cfg = dataclasses.replace(base.fear, productivity=_ASCENSION_120_FEAR_PROD)
+        return dataclasses.replace(
+            base,
+            name="ascension_120_offline_fallback",
+            is_modded=True,
+            unit_gold_cost=MappingProxyType(unit_costs),
+            resource_buy=MappingProxyType(res_buy),
+            resource_sell=MappingProxyType(res_sell),
+            resource_delivery=MappingProxyType(res_deliv),
+            building_costs=MappingProxyType(bld_costs),
+            fear=fear_cfg,
+        )
     raise ValueError(f"Unsupported balance {balance!r}; expected 'vanilla' or 'ascension'")
+
+
+def _balance_unit_gold_costs(balance: str) -> dict[int, int]:
+    rules = _balance_ruleset(balance)
+    return {int(k): int(v) for k, v in rules.unit_gold_cost.items()}
+
+
+def _chain_payback_months(
+    rules: corpus_schema.LiveRuleset,
+    chain: str,
+    *,
+    fear_level: int = -5,
+    dist: float = 12.0,
+) -> float:
+    """Compute live marginal payback in game-months from OpenSHC ruleset building/resource physics."""
+    bid = _CHAIN_BUILDING_ID[chain]
+    w, st, ir, pi, g = rules.building_cost(bid)
+    cost_gold = (
+        float(g)
+        + float(w) * rules.buy_unit_price(corpus_schema.RT_WOOD)
+        + float(st) * rules.buy_unit_price(corpus_schema.RT_STONE)
+        + float(ir) * rules.buy_unit_price(corpus_schema.RT_IRON)
+        + float(pi) * rules.buy_unit_price(corpus_schema.RT_PITCH)
+    )
+    if cost_gold <= 0.0:
+        return 0.5
+    per_worker = shc_physics.worker_cycle_prior(
+        chain, dist, rules, fear_level=fear_level, skirmish=True
+    )
+    monthly_gain = per_worker * _CHAIN_WORKERS.get(chain, 1.0)
+    if monthly_gain <= 0.0:
+        return 36.0
+    return round(max(0.5, min(36.0, cost_gold / monthly_gain)), 2)
+
+
+def _build_scenario_context(
+    pack: AIPackV2,
+    rules: corpus_schema.LiveRuleset,
+    unit_costs: Mapping[int, int],
+    *,
+    scenario_label: str,
+    step_gold: int,
+    start_gold: int | None,
+) -> DecisionContext:
+    """Build a balance-aware `DecisionContext` from live ruleset costs, payback, and geometry."""
+    fear_eco = int(pack.economy.fear_factor_eco_target)
+    use_workshops = pack.economy.weapon_prod_vs_merc_bias >= 0.45
+
+    # Select realistic candidate economic expansion chain for the scenario & gold tier.
+    if scenario_label in ("boom", "turtle"):
+        cand_chain = "crossbows" if use_workshops else "iron"
+    elif scenario_label in ("neutral", "post_crisis_recovery"):
+        if start_gold is not None and start_gold == 0:
+            cand_chain = "dairy"
+        elif start_gold is not None and start_gold >= 10000:
+            cand_chain = "crossbows"
+        else:
+            cand_chain = "crossbows" if use_workshops else "stone"
+    elif scenario_label == "tight_budget":
+        cand_chain = "iron" if (start_gold is not None and start_gold >= 3000) else "stone"
+    elif scenario_label in ("rush", "siege"):
+        cand_chain = "dairy"
+    else:  # home_crisis
+        cand_chain = "apple"
+
+    payback_months = _chain_payback_months(rules, cand_chain, fear_level=fear_eco, dist=12.0)
+
+    # Live fletcher net margins per crafted weapon using ruleset wood buy & weapon sell prices.
+    wood_buy = rules.buy_unit_price(corpus_schema.RT_WOOD)
+    xbow_margin = round(
+        rules.sell_unit_price(corpus_schema.RT_CROSSBOW) - 3.0 * wood_buy,
+        2,
+    )
+    bow_margin = round(
+        rules.sell_unit_price(corpus_schema.RT_BOW) - 2.0 * wood_buy,
+        2,
+    )
+
+    # Monthly wood burn priced directly from ruleset building wood costs (hovel + hut + farms + workshop).
+    hovel_w = rules.building_cost(corpus_schema.BT_HOVEL)[0]
+    hut_w = rules.building_cost(corpus_schema.BT_WOODCUTTERSHUT)[0]
+    dairy_w = rules.building_cost(corpus_schema.BT_DAIRYFARM)[0]
+    fletcher_w = rules.building_cost(corpus_schema.BT_FLETCHER)[0]
+    base_burn = float(hovel_w + hut_w + dairy_w)
+    if scenario_label in ("boom", "turtle"):
+        base_burn += float(fletcher_w)
+    if start_gold is not None and start_gold >= 10000:
+        base_burn *= 1.35
+    elif start_gold is not None and start_gold == 0:
+        base_burn *= 0.70
+    elif step_gold < 350:
+        base_burn *= 0.85
+    monthly_wood_burn = round(max(10.0, base_burn), 2)
+
+    # Balance-aware tower ROI (Ascension reduces Tower4 stone 35->25, Tower2 10->6, Tower3 15->12).
+    van_t4_stone = float(max(1, corpus.VANILLA.building_cost(corpus_schema.BT_TOWER4)[1]))
+    cur_t4_stone = float(max(1, rules.building_cost(corpus_schema.BT_TOWER4)[1]))
+    tower_cost_ratio = van_t4_stone / cur_t4_stone
+    base_tower = 0.60 if scenario_label in ("turtle", "siege", "home_crisis") else 0.50
+    tower_base_value = round(min(1.10, base_tower * tower_cost_ratio), 4)
+
+    # Balance-aware wall ROI (gatehouse & tower stone economics).
+    van_gate_stone = float(max(1, corpus.VANILLA.building_cost(corpus_schema.BT_GATEHOUSELARGE)[1]))
+    cur_gate_stone = float(max(1, rules.building_cost(corpus_schema.BT_GATEHOUSELARGE)[1]))
+    wall_base_value = round(0.55 * (van_gate_stone / cur_gate_stone), 4)
+
+    # Scenario-realistic castle geometry & phase progression.
+    if scenario_label in ("boom", "turtle"):
+        castle_phase = "SECURE_FRONT"
+        perimeter = 200 if scenario_label == "turtle" else 175
+        granary_exposed = False
+    elif scenario_label in ("siege", "home_crisis"):
+        castle_phase = "SECURE_FRONT"
+        perimeter = 165
+        granary_exposed = False
+    else:
+        castle_phase = "PROTECT_VITALS"
+        perimeter = 140
+        granary_exposed = True
+
+    moat_base_roi = 0.62 if scenario_label in ("rush", "home_crisis", "turtle") else 0.52
+    open_fronts = 3 if (start_gold is not None and start_gold >= 10000) else 2
+
+    return DecisionContext(
+        crossbow_net_margin=xbow_margin,
+        bow_net_margin=bow_margin,
+        candidate_eco_payback_months=payback_months,
+        monthly_wood_burn=monthly_wood_burn,
+        castle_perimeter_tiles=perimeter,
+        current_castle_phase=castle_phase,
+        granary_exposed=granary_exposed,
+        moat_base_roi=moat_base_roi,
+        tower_base_value=tower_base_value,
+        wall_base_value=wall_base_value,
+        open_front_targets=open_fronts,
+        unit_gold_costs=unit_costs,
+    )
+
+
+def detect_dead_knobs(
+    pack: AIPackV2,
+    *,
+    rules: corpus_schema.LiveRuleset | None = None,
+) -> list[dict[str, Any]]:
+    """Inspect a validated `AIPackV2` for dead, shadowed, or contradictory behavioral knobs.
+
+    Returns structured findings (`knob`, `code`, `severity`, `value`, `reason`) without mutating
+    the pack. Intended as non-fatal authoring warnings in `creator validate` (fail-closed when
+    `--strict` is requested).
+    """
+    active_rules = corpus.VANILLA if rules is None else rules
+    findings: list[dict[str, Any]] = []
+
+    def _add(knob: str, code: str, value: Any, reason: str) -> None:
+        findings.append(
+            {
+                "knob": knob,
+                "code": code,
+                "severity": "warning",
+                "value": value,
+                "reason": reason,
+            }
+        )
+
+    # 1. Castle enclosure perimeter cap shadowed on real SHC castles
+    perim_max = int(pack.castle.enclose_perimeter_max_tiles)
+    if perim_max <= _MIN_REAL_CASTLE_PERIMETER:
+        _add(
+            "castle.enclose_perimeter_max_tiles",
+            "enclose_perimeter_shadowed",
+            perim_max,
+            (
+                f"enclose_perimeter_max_tiles={perim_max} <= {_MIN_REAL_CASTLE_PERIMETER}: "
+                "real SHC castle rings run ~110-260 tiles, so `build_front_wall` always shadows "
+                "`enclose_castle` and full enclosure can never activate."
+            ),
+        )
+    elif (
+        pack.castle.target_phase in ("ENCLOSE", "GARRISON", "EXTEND")
+        and perim_max < _TYPICAL_ENCLOSE_PERIMETER_MIN
+    ):
+        _add(
+            "castle.enclose_perimeter_max_tiles",
+            "enclose_phase_contradiction",
+            perim_max,
+            (
+                f"castle.target_phase={pack.castle.target_phase!r} targets enclosure, but "
+                f"enclose_perimeter_max_tiles={perim_max} < {_TYPICAL_ENCLOSE_PERIMETER_MIN} "
+                "tiles will block enclosure on most maps."
+            ),
+        )
+
+    # 2. Economy payback_max_months masked by growth_horizon_ticks or below realistic floors
+    horizon_months = round(pack.economy.growth_horizon_ticks / float(facts.MONTH_TICKS), 2)
+    payback_max = int(pack.economy.payback_max_months)
+    effective_payback = min(float(payback_max), horizon_months)
+    if horizon_months < float(payback_max):
+        _add(
+            "economy.payback_max_months",
+            "payback_masked_by_growth_horizon",
+            payback_max,
+            (
+                f"economy.payback_max_months={payback_max}m is shadowed by "
+                f"economy.growth_horizon_ticks={pack.economy.growth_horizon_ticks} "
+                f"({horizon_months:.2f}m < {payback_max}m); MindEngine caps effective payback "
+                f"at {effective_payback:.2f}m."
+            ),
+        )
+    if effective_payback < _MIN_REALISTIC_MIDGAME_PAYBACK_MONTHS:
+        _add(
+            "economy.payback_max_months",
+            "payback_below_realistic_floor",
+            payback_max,
+            (
+                f"effective payback cap {effective_payback:.2f}m (payback_max_months={payback_max}m, "
+                f"horizon={horizon_months:.2f}m) sits below realistic quarry/iron/workshop payback "
+                "floors (~7-15m), preventing midgame economic expansion."
+            ),
+        )
+    elif (
+        pack.economy.weapon_prod_vs_merc_bias >= 0.50
+        and effective_payback < _MIN_WORKSHOP_PAYBACK_MONTHS
+    ):
+        xbow_pb = _chain_payback_months(
+            active_rules,
+            "crossbows",
+            fear_level=pack.economy.fear_factor_eco_target,
+        )
+        _add(
+            "economy.weapon_prod_vs_merc_bias",
+            "workshop_bias_starved_by_payback",
+            pack.economy.weapon_prod_vs_merc_bias,
+            (
+                f"weapon_prod_vs_merc_bias={pack.economy.weapon_prod_vs_merc_bias:.2f} prefers "
+                f"weapon workshops, but effective payback cap {effective_payback:.2f}m is below "
+                f"fletcher crossbow payback (~{xbow_pb:.2f}m in {active_rules.name})."
+            ),
+        )
+
+    # 3. Military spare_peasant_raid_floor exceeding SHC campfire capacity (24)
+    raid_floor = int(pack.military.spare_peasant_raid_floor)
+    if raid_floor > CAMPFIRE_CAPACITY:
+        _add(
+            "military.spare_peasant_raid_floor",
+            "raid_floor_exceeds_campfire_cap",
+            raid_floor,
+            (
+                f"spare_peasant_raid_floor={raid_floor} exceeds Stronghold Crusader's hard "
+                f"campfire capacity of {CAMPFIRE_CAPACITY} idle peasants; values above "
+                f"{CAMPFIRE_CAPACITY} are unreachable dead headroom clamped to {CAMPFIRE_CAPACITY}."
+            ),
+        )
+
+    # 4. Lord sortie HP floor below hard critical survival floor (0.35)
+    lord_min_hp = float(pack.military.lord_sortie_min_hp_frac)
+    if lord_min_hp < LORD_CRITICAL_HP_FRAC:
+        _add(
+            "military.lord_sortie_min_hp_frac",
+            "lord_sortie_below_hard_floor",
+            lord_min_hp,
+            (
+                f"lord_sortie_min_hp_frac={lord_min_hp:.2f} < hard survival floor "
+                f"{LORD_CRITICAL_HP_FRAC:.2f}; MindEngine clamps sorties to >= "
+                f"{LORD_CRITICAL_HP_FRAC:.2f}."
+            ),
+        )
+
+    # 5. Ability vs knob contradictions
+    if pack.economy.retool_fletchers and not pack.has_ability("eco.weapon_chain"):
+        _add(
+            "economy.retool_fletchers",
+            "ability_disabled_knob",
+            True,
+            "retool_fletchers=True cannot activate because ability 'eco.weapon_chain' is disabled.",
+        )
+    if pack.economy.weapon_prod_vs_merc_bias >= 0.50 and not pack.has_ability("eco.weapon_chain"):
+        _add(
+            "economy.weapon_prod_vs_merc_bias",
+            "ability_disabled_knob",
+            pack.economy.weapon_prod_vs_merc_bias,
+            "weapon_prod_vs_merc_bias >= 0.50 cannot select workshops without 'eco.weapon_chain'.",
+        )
+    if pack.economy.relocate_stockpile and not pack.has_ability("ecs.layout_throughput"):
+        _add(
+            "economy.relocate_stockpile",
+            "ability_disabled_knob",
+            True,
+            "relocate_stockpile=True cannot activate without ability 'ecs.layout_throughput'.",
+        )
+    if (
+        pack.economy.fear_factor_eco_target != 0 or pack.economy.fear_factor_combat_target != 0
+    ) and not pack.has_ability("eco.fear_factor_dial"):
+        _add(
+            "economy.fear_factor_eco_target",
+            "ability_disabled_knob",
+            (pack.economy.fear_factor_eco_target, pack.economy.fear_factor_combat_target),
+            "Non-zero fear_factor targets are ignored because 'eco.fear_factor_dial' is disabled.",
+        )
+    if pack.military.role_affinity.stealth_strike > 1.0 and not pack.has_ability("mil.assassins"):
+        _add(
+            "military.role_affinity.stealth_strike",
+            "ability_disabled_knob",
+            pack.military.role_affinity.stealth_strike,
+            "High stealth_strike affinity is zeroed because ability 'mil.assassins' is disabled.",
+        )
+    if pack.military.role_affinity.siege_breach > 1.0 and not pack.has_ability("mil.siege"):
+        _add(
+            "military.role_affinity.siege_breach",
+            "ability_disabled_knob",
+            pack.military.role_affinity.siege_breach,
+            "High siege_breach affinity is zeroed because ability 'mil.siege' is disabled.",
+        )
+
+    # 6. Portfolio switching contradictions
+    if len(pack.portfolio.aces) < 2:
+        _add(
+            "portfolio.switch_hysteresis",
+            "single_ace_no_switch",
+            pack.portfolio.switch_hysteresis,
+            "Portfolio defines only 1 ace, so switch_hysteresis and min_phase_dwell_ticks can never switch aces.",
+        )
+    if not any(a.strategy == pack.portfolio.primary_strategy for a in pack.portfolio.aces):
+        _add(
+            "portfolio.primary_strategy",
+            "primary_strategy_missing_from_aces",
+            pack.portfolio.primary_strategy,
+            f"primary_strategy={pack.portfolio.primary_strategy!r} has no matching ace in portfolio.aces.",
+        )
+
+    # 7. Zeroed castle option weights
+    if pack.castle.tower_investment_bias == 0.0:
+        _add(
+            "castle.tower_investment_bias",
+            "zeroed_castle_option",
+            0.0,
+            "tower_investment_bias=0.0 permanently scores build_and_man_tower at 0.0.",
+        )
+    if pack.castle.granary_ring_priority == 0.0:
+        _add(
+            "castle.granary_ring_priority",
+            "zeroed_castle_option",
+            0.0,
+            "granary_ring_priority=0.0 permanently scores build_granary_ring at 0.0.",
+        )
+
+    return findings
 
 
 SIMULATE_GOLD_TIERS: tuple[int, ...] = (0, 2000, 3000, 10000)
@@ -420,10 +878,11 @@ def simulate_pack_switches(
     if start_gold is not None and int(start_gold) < 0:
         raise ValueError(f"start_gold must be non-negative, got {start_gold!r}")
     eff_start_gold = int(start_gold) if start_gold is not None else None
+    rules = _balance_ruleset(bal)
     eff_costs = (
         {int(k): int(v) for k, v in unit_gold_costs.items()}
         if unit_gold_costs is not None
-        else _balance_unit_gold_costs(bal)
+        else {int(k): int(v) for k, v in rules.unit_gold_cost.items()}
     )
     raw_dwell = int(pack.portfolio.min_phase_dwell_ticks)
     dwell = max(400, raw_dwell)
@@ -630,6 +1089,7 @@ def simulate_pack_switches(
         switched_any = False
         steps = spec["phases"] if "phases" in spec else tuple((t, spec) for t in spec["ticks"])
         final_gold = 0
+        final_ctx: DecisionContext | None = None
         for t, step_spec in steps:
             step_gold = eff_start_gold if eff_start_gold is not None else int(step_spec["gold"])
             final_gold = step_gold
@@ -644,13 +1104,18 @@ def simulate_pack_switches(
                 own_lord_hp=step_spec["own_lord_hp"],
                 fairness=pack.fairness_profile,
             )
-            bundle = engine.evaluate(
-                sv,
-                st,
-                context=DecisionContext(monthly_wood_burn=20.0, unit_gold_costs=eff_costs),
+            ctx = _build_scenario_context(
+                pack,
+                rules,
+                eff_costs,
+                scenario_label=label,
+                step_gold=step_gold,
+                start_gold=eff_start_gold,
             )
+            final_ctx = ctx
+            bundle = engine.evaluate(sv, st, context=ctx)
             switched_any = switched_any or bool(bundle.switched_ace)
-        assert bundle is not None
+        assert bundle is not None and final_ctx is not None
         seen_aces.add(bundle.active_ace)
         seen_strategies.add(bundle.active_strategy)
         hyst_gate = next(
@@ -658,6 +1123,8 @@ def simulate_pack_switches(
             None,
         )
         mil_params = dict(bundle.military_intent.params)
+        eco_params = dict(bundle.economy_intent.params)
+        castle_params = dict(bundle.castle_intent.params)
         primary_role = str(mil_params.get("primary_role") or "")
         role_unit = _ROLE_PRIMARY_UNIT.get(primary_role, facts.ARAB_ARCHER)
         role_unit_cost = int(eff_costs.get(role_unit, 60))
@@ -686,10 +1153,18 @@ def simulate_pack_switches(
                 "portfolio_action": bundle.portfolio_intent.action,
                 "economy_action": bundle.economy_intent.action,
                 "military_action": bundle.military_intent.action,
+                "castle_action": bundle.castle_intent.action,
                 "primary_role": primary_role,
                 "primary_unit_cost": role_unit_cost,
                 "affordable_primary_units": affordable_primary,
                 "defence_chest_gold": round(defence_chest, 2),
+                "candidate_eco_payback_months": final_ctx.candidate_eco_payback_months,
+                "payback_approved": bool(eco_params.get("payback_approved", False)),
+                "monthly_wood_burn": final_ctx.monthly_wood_burn,
+                "crossbow_net_margin": final_ctx.crossbow_net_margin,
+                "bow_net_margin": final_ctx.bow_net_margin,
+                "tower_base_value": final_ctx.tower_base_value,
+                "enclose_allowed": bool(castle_params.get("enclose_allowed", False)),
                 "margin": hyst_gate.inputs.get("margin") if hyst_gate is not None else 0.0,
                 "strategy_scores": dict(bundle.portfolio_intent.params.get("strategy_scores", {})),
             }
@@ -699,6 +1174,7 @@ def simulate_pack_switches(
         "pack_id": pack.id,
         "pack_name": pack.name,
         "balance": bal,
+        "ruleset_name": rules.name,
         "unit_gold_costs": dict(sorted(eff_costs.items())),
         "primary_strategy": pack.portfolio.primary_strategy,
         "defined_aces": [a.id for a in pack.portfolio.aces],
@@ -715,7 +1191,7 @@ def simulate_pack_switches(
 def simulate_pack_switches_both_balances(
     pack: AIPackV2, *, start_gold: int | None = None
 ) -> dict[str, Any]:
-    """Compare MindEngine posture switching and military unit economics across Vanilla 1.41 and Ascension 1.2.0."""
+    """Compare MindEngine posture switching, economy, castle, and military economics across Vanilla 1.41 and Ascension 1.2.0."""
     vanilla_rep = simulate_pack_switches(pack, balance="vanilla", start_gold=start_gold)
     ascension_rep = simulate_pack_switches(pack, balance="ascension", start_gold=start_gold)
     v_rows = {r["scenario"]: r for r in vanilla_rep["scenarios"]}
@@ -726,6 +1202,31 @@ def simulate_pack_switches_both_balances(
         if (
             v_rows[scen]["active_ace"] != a_rows[scen]["active_ace"]
             or v_rows[scen]["active_strategy"] != a_rows[scen]["active_strategy"]
+        )
+    ]
+    economy_action_divergent = [
+        scen for scen in v_rows if v_rows[scen]["economy_action"] != a_rows[scen]["economy_action"]
+    ]
+    economy_divergent = [
+        scen
+        for scen in v_rows
+        if (
+            v_rows[scen]["economy_action"] != a_rows[scen]["economy_action"]
+            or v_rows[scen]["payback_approved"] != a_rows[scen]["payback_approved"]
+            or v_rows[scen]["candidate_eco_payback_months"]
+            != a_rows[scen]["candidate_eco_payback_months"]
+            or v_rows[scen]["monthly_wood_burn"] != a_rows[scen]["monthly_wood_burn"]
+        )
+    ]
+    castle_action_divergent = [
+        scen for scen in v_rows if v_rows[scen]["castle_action"] != a_rows[scen]["castle_action"]
+    ]
+    castle_divergent = [
+        scen
+        for scen in v_rows
+        if (
+            v_rows[scen]["castle_action"] != a_rows[scen]["castle_action"]
+            or v_rows[scen]["tower_base_value"] != a_rows[scen]["tower_base_value"]
         )
     ]
     military_action_divergent = [
@@ -750,19 +1251,54 @@ def simulate_pack_switches_both_balances(
         for uid in sorted(set(v_costs) | set(a_costs))
         if v_costs.get(uid) != a_costs.get(uid)
     }
+    v_rules = _balance_ruleset("vanilla")
+    a_rules = _balance_ruleset("ascension")
+    fear_eco = int(pack.economy.fear_factor_eco_target)
+    ruleset_economy_deltas = {
+        "wood_buy_gold": {
+            "vanilla": v_rules.buy_unit_price(corpus_schema.RT_WOOD),
+            "ascension": a_rules.buy_unit_price(corpus_schema.RT_WOOD),
+        },
+        "bow_sell_gold": {
+            "vanilla": v_rules.sell_unit_price(corpus_schema.RT_BOW),
+            "ascension": a_rules.sell_unit_price(corpus_schema.RT_BOW),
+        },
+        "crossbow_payback_months": {
+            "vanilla": _chain_payback_months(v_rules, "crossbows", fear_level=fear_eco),
+            "ascension": _chain_payback_months(a_rules, "crossbows", fear_level=fear_eco),
+        },
+        "iron_payback_months": {
+            "vanilla": _chain_payback_months(v_rules, "iron", fear_level=fear_eco),
+            "ascension": _chain_payback_months(a_rules, "iron", fear_level=fear_eco),
+        },
+        "dairy_payback_months": {
+            "vanilla": _chain_payback_months(v_rules, "dairy", fear_level=fear_eco),
+            "ascension": _chain_payback_months(a_rules, "dairy", fear_level=fear_eco),
+        },
+        "square_tower_stone": {
+            "vanilla": v_rules.building_cost(corpus_schema.BT_TOWER4)[1],
+            "ascension": a_rules.building_cost(corpus_schema.BT_TOWER4)[1],
+        },
+    }
     comp: dict[str, Any] = {
         "pack_id": pack.id,
         "pack_name": pack.name,
         "primary_strategy": pack.portfolio.primary_strategy,
         "balances": {"vanilla": vanilla_rep, "ascension": ascension_rep},
         "divergent_scenarios": divergent,
+        "economy_action_divergent_scenarios": economy_action_divergent,
+        "economy_divergent_scenarios": economy_divergent,
+        "castle_action_divergent_scenarios": castle_action_divergent,
+        "castle_divergent_scenarios": castle_divergent,
         "military_action_divergent_scenarios": military_action_divergent,
         "military_divergent_scenarios": military_divergent,
         "unit_gold_cost_deltas": cost_deltas,
+        "ruleset_economy_deltas": ruleset_economy_deltas,
         "comparison_note": (
-            "Portfolio ace switching is driven primarily by enemy posture/economy signals; "
-            "unit gold cost deltas between Vanilla 1.41 and Ascension 1.2.0 act on military "
-            "actions, defence-chest sizing, and primary-unit affordability."
+            "MindContext is built from live Vanilla 1.41 vs Ascension 1.2.0 rulesets: "
+            "unit gold cost deltas act on military actions & defence chests, live marginal "
+            "payback & wood/weapon economics act on economy actions, and tower/gate stone "
+            "economics act on castle actions."
         ),
     }
     if start_gold is not None:
@@ -810,6 +1346,7 @@ def simulate_pack_switches_by_gold(
                     row["active_strategy"],
                     row["economy_action"],
                     row["military_action"],
+                    row["castle_action"],
                 )
             )
         if len(sigs) > 1:
@@ -898,51 +1435,306 @@ def _cmd_compile(args: argparse.Namespace) -> int:
     return 0
 
 
+def _flatten_pack_params(raw: Mapping[str, Any], prefix: str = "") -> dict[str, Any]:
+    """Flatten a pack dict into dotted leaf paths (excluding identity metadata)."""
+    skip_root = {"schema_version", "id", "name", "lobby_slot"}
+    flat: dict[str, Any] = {}
+    for key, val in raw.items():
+        if not prefix and key in skip_root:
+            continue
+        path = f"{prefix}.{key}" if prefix else str(key)
+        if isinstance(val, Mapping):
+            flat.update(_flatten_pack_params(val, path))
+        elif isinstance(val, list) and path == "portfolio.aces":
+            flat[path] = list(val)
+            for idx, item in enumerate(val):
+                if isinstance(item, Mapping):
+                    flat.update(_flatten_pack_params(item, f"{path}.{idx}"))
+        else:
+            flat[path] = val
+    return flat
+
+
+def diff_packs(
+    pack_a: AIPackV2,
+    pack_b: AIPackV2,
+    *,
+    start_gold: int | None = None,
+) -> dict[str, Any]:
+    """Compare two packs' parameter deltas AND behavioral switch differences across Vanilla + Ascension."""
+    flat_a = _flatten_pack_params(pack_a.to_dict())
+    flat_b = _flatten_pack_params(pack_b.to_dict())
+    param_deltas: list[dict[str, Any]] = []
+    for path in sorted(set(flat_a) | set(flat_b)):
+        if path == "portfolio.aces":
+            continue
+        va = flat_a.get(path)
+        vb = flat_b.get(path)
+        if va == vb:
+            continue
+        delta: float | int | None = None
+        if (
+            isinstance(va, (int, float))
+            and not isinstance(va, bool)
+            and isinstance(vb, (int, float))
+            and not isinstance(vb, bool)
+        ):
+            diff_val = vb - va
+            delta = round(diff_val, 4) if isinstance(diff_val, float) else diff_val
+        param_deltas.append({"path": path, "pack_a": va, "pack_b": vb, "delta": delta})
+
+    sim_a = simulate_pack_switches_both_balances(pack_a, start_gold=start_gold)
+    sim_b = simulate_pack_switches_both_balances(pack_b, start_gold=start_gold)
+
+    compare_fields = (
+        "active_ace",
+        "active_strategy",
+        "economy_action",
+        "military_action",
+        "castle_action",
+        "primary_role",
+    )
+    by_balance: dict[str, Any] = {}
+    total_behavioral_diffs = 0
+    for bal in ("vanilla", "ascension"):
+        rows_a = {r["scenario"]: r for r in sim_a["balances"][bal]["scenarios"]}
+        rows_b = {r["scenario"]: r for r in sim_b["balances"][bal]["scenarios"]}
+        bal_rows: list[dict[str, Any]] = []
+        div_scenarios: list[str] = []
+        for scen in rows_a:
+            ra, rb = rows_a[scen], rows_b[scen]
+            changed_fields = {
+                f: {"pack_a": ra[f], "pack_b": rb[f]}
+                for f in compare_fields
+                if ra.get(f) != rb.get(f)
+            }
+            if changed_fields:
+                div_scenarios.append(scen)
+                total_behavioral_diffs += 1
+            bal_rows.append(
+                {
+                    "scenario": scen,
+                    "differs": bool(changed_fields),
+                    "changed_fields": changed_fields,
+                    "pack_a": {
+                        "active_ace": ra["active_ace"],
+                        "active_strategy": ra["active_strategy"],
+                        "economy_action": ra["economy_action"],
+                        "military_action": ra["military_action"],
+                        "castle_action": ra["castle_action"],
+                        "defence_chest_gold": ra["defence_chest_gold"],
+                        "candidate_eco_payback_months": ra["candidate_eco_payback_months"],
+                    },
+                    "pack_b": {
+                        "active_ace": rb["active_ace"],
+                        "active_strategy": rb["active_strategy"],
+                        "economy_action": rb["economy_action"],
+                        "military_action": rb["military_action"],
+                        "castle_action": rb["castle_action"],
+                        "defence_chest_gold": rb["defence_chest_gold"],
+                        "candidate_eco_payback_months": rb["candidate_eco_payback_months"],
+                    },
+                }
+            )
+        by_balance[bal] = {
+            "divergent_scenarios": div_scenarios,
+            "divergent_count": len(div_scenarios),
+            "scenario_count": len(bal_rows),
+            "rows": bal_rows,
+        }
+
+    out: dict[str, Any] = {
+        "pack_a": {
+            "id": pack_a.id,
+            "name": pack_a.name,
+            "primary_strategy": pack_a.portfolio.primary_strategy,
+            "dead_knobs": detect_dead_knobs(pack_a),
+        },
+        "pack_b": {
+            "id": pack_b.id,
+            "name": pack_b.name,
+            "primary_strategy": pack_b.portfolio.primary_strategy,
+            "dead_knobs": detect_dead_knobs(pack_b),
+        },
+        "total_parameter_deltas": len(param_deltas),
+        "parameter_deltas": param_deltas,
+        "behavioral_divergence_count": total_behavioral_diffs,
+        "behavioral_diffs": by_balance,
+    }
+    if start_gold is not None:
+        out["start_gold"] = int(start_gold)
+    return out
+
+
+def _print_diff_report(diff_rep: Mapping[str, Any]) -> None:
+    pa = diff_rep["pack_a"]
+    pb = diff_rep["pack_b"]
+    gold_tag = f", start_gold={diff_rep['start_gold']}" if "start_gold" in diff_rep else ""
+    print(f"Pack Diff: {pa['name']} ({pa['id']}) vs {pb['name']} ({pb['id']}){gold_tag}")
+    print(f"\nParameter Deltas ({diff_rep['total_parameter_deltas']}):")
+    if diff_rep["parameter_deltas"]:
+        print(f"{'Parameter':<42} {'Pack A':<22} {'Pack B':<22} {'Delta':>10}")
+        print("-" * 100)
+        for row in diff_rep["parameter_deltas"]:
+            delta_s = "" if row["delta"] is None else f"{row['delta']:+}"
+            print(
+                f"{row['path']:<42} {str(row['pack_a']):<22} {str(row['pack_b']):<22} {delta_s:>10}"
+            )
+    else:
+        print("  (none - identical behavioral parameters)")
+
+    for bal in ("vanilla", "ascension"):
+        b_rep = diff_rep["behavioral_diffs"][bal]
+        print(
+            f"\n[{bal.upper()}] Behavioral Differences: "
+            f"{b_rep['divergent_count']}/{b_rep['scenario_count']} scenarios"
+        )
+        print(
+            f"{'Scenario':<21} {'Domain/Field':<18} {'Pack A (' + pa['id'] + ')':<28} "
+            f"{'Pack B (' + pb['id'] + ')':<28}"
+        )
+        print("-" * 98)
+        any_row = False
+        for row in b_rep["rows"]:
+            if not row["differs"]:
+                continue
+            any_row = True
+            for idx, (field_name, vals) in enumerate(row["changed_fields"].items()):
+                scen_col = row["scenario"] if idx == 0 else ""
+                print(
+                    f"{scen_col:<21} {field_name:<18} "
+                    f"{str(vals['pack_a']):<28} {str(vals['pack_b']):<28}"
+                )
+        if not any_row:
+            print("  (identical decisions across all scenarios)")
+
+    v_cnt = diff_rep["behavioral_diffs"]["vanilla"]["divergent_count"]
+    a_cnt = diff_rep["behavioral_diffs"]["ascension"]["divergent_count"]
+    print(
+        f"\nSummary: {diff_rep['total_parameter_deltas']} parameter deltas, "
+        f"{diff_rep['behavioral_divergence_count']}/16 behavioral scenario differences "
+        f"(Vanilla: {v_cnt}/8, Ascension: {a_cnt}/8)."
+    )
+
+
 def _cmd_validate(args: argparse.Namespace) -> int:
     path = Path(args.json_path)
+    as_json = bool(getattr(args, "json", False))
+    strict = bool(getattr(args, "strict", False))
     try:
         raw = _load_json_file(path)
     except ValueError as exc:
-        print(f"FAIL validate: {exc}", file=sys.stderr)
+        if as_json:
+            print(
+                json.dumps(
+                    {
+                        "valid": False,
+                        "format": "unknown",
+                        "errors": [str(exc)],
+                        "warnings": [],
+                        "dead_knobs": [],
+                    },
+                    indent=2,
+                )
+            )
+        else:
+            print(f"FAIL validate: {exc}", file=sys.stderr)
         return 1
     fmt, pack, errors = validate_json_data(raw)
     if errors or pack is None:
-        print(f"FAIL validate ({fmt}) {path}:", file=sys.stderr)
-        for err in errors:
-            print(f"  - {err}", file=sys.stderr)
+        if as_json:
+            print(
+                json.dumps(
+                    {
+                        "valid": False,
+                        "format": fmt,
+                        "errors": list(errors),
+                        "warnings": [],
+                        "dead_knobs": [],
+                    },
+                    indent=2,
+                )
+            )
+        else:
+            print(f"FAIL validate ({fmt}) {path}:", file=sys.stderr)
+            for err in errors:
+                print(f"  - {err}", file=sys.stderr)
         return 1
+
+    warnings: list[str] = []
     builtin_owner = BUILTIN_LOBBY_SLOTS.get(pack.lobby_slot)
     if builtin_owner is not None and pack.id != builtin_owner:
-        print(
-            f"WARNING: lobby_slot {pack.lobby_slot!r} collides with built-in personality "
-            f"{builtin_owner!r}; choose a free slot from {list(FREE_LOBBY_SLOTS)}.",
-            file=sys.stderr,
+        slot_warn = (
+            f"lobby_slot {pack.lobby_slot!r} collides with built-in personality "
+            f"{builtin_owner!r}; choose a free slot from {list(FREE_LOBBY_SLOTS)}."
         )
+        warnings.append(slot_warn)
+        if not as_json:
+            print(f"WARNING: {slot_warn}", file=sys.stderr)
+
+    dead_knobs = detect_dead_knobs(pack)
+    for dk in dead_knobs:
+        warnings.append(f"dead-knob [{dk['knob']}]: {dk['reason']}")
+
+    strict_failed = strict and bool(dead_knobs or warnings)
+    if as_json:
+        payload = {
+            "valid": not strict_failed,
+            "schema_valid": True,
+            "strict": strict,
+            "format": fmt,
+            "pack_id": pack.id,
+            "pack_name": pack.name,
+            "lobby_slot": pack.lobby_slot,
+            "fairness_profile": pack.fairness_profile,
+            "primary_strategy": pack.portfolio.primary_strategy,
+            "errors": (
+                [
+                    f"Strict validation failed: {len(dead_knobs)} dead knob(s) / {len(warnings)} warning(s)"
+                ]
+                if strict_failed
+                else []
+            ),
+            "warnings": warnings,
+            "dead_knobs": dead_knobs,
+        }
+        print(json.dumps(payload, indent=2))
+        return 1 if strict_failed else 0
+
     aces = ", ".join(f"{a.id}:{a.strategy}({a.weight:.2f})" for a in pack.portfolio.aces)
     print(
         f"PASS validate ({fmt}): id={pack.id}, name={pack.name!r}, slot={pack.lobby_slot}, "
         f"fairness={pack.fairness_profile}, primary={pack.portfolio.primary_strategy}, "
         f"aces=[{aces}]"
     )
+    if dead_knobs:
+        print(f"Dead-knob warnings ({len(dead_knobs)}):")
+        for dk in dead_knobs:
+            print(f"  WARNING dead-knob [{dk['knob']}] ({dk['code']}): {dk['reason']}")
+    if strict_failed:
+        print("FAIL validate (--strict): dead-knob or slot warnings present.", file=sys.stderr)
+        return 1
     return 0
 
 
 def _print_single_switch_report(report: Mapping[str, Any]) -> None:
     gold_tag = f", start_gold={report['start_gold']}" if "start_gold" in report else ""
     print(
-        f"Switch Simulation: {report['pack_name']} ({report['pack_id']}) "
-        f"[primary={report['primary_strategy']}{gold_tag}]"
+        f"Switch Simulation ({report['balance'].upper()}): {report['pack_name']} "
+        f"({report['pack_id']}) [primary={report['primary_strategy']}{gold_tag}]"
     )
     print(
-        f"{'Scenario':<21} {'Active Ace':<20} {'Active Strategy':<24} {'Switched':<9} {'Margin':>7}"
+        f"{'Scenario':<21} {'Active Ace':<18} {'Strategy':<22} "
+        f"{'Economy':<24} {'Military':<26} {'Castle':<20} {'PB(m)':>5} {'Margin':>7}"
     )
-    print("-" * 85)
+    print("-" * 149)
     for row in report["scenarios"]:
         print(
-            f"{row['scenario']:<21} {row['active_ace']:<20} {row['active_strategy']:<24} "
-            f"{str(row['switched_ace']):<9} {float(row['margin']):>7.3f}"
+            f"{row['scenario']:<21} {row['active_ace']:<18} {row['active_strategy']:<22} "
+            f"{row['economy_action']:<24} {row['military_action']:<26} {row['castle_action']:<20} "
+            f"{float(row['candidate_eco_payback_months']):>5.1f} {float(row['margin']):>7.3f}"
         )
-    print("-" * 85)
+    print("-" * 149)
     print(
         f"Distinct aces reached: {len(report['distinct_aces_activated'])}/"
         f"{len(report['defined_aces'])} ({', '.join(report['distinct_aces_activated'])})"
@@ -959,14 +1751,16 @@ def _print_both_balances_report(comp: Mapping[str, Any]) -> None:
         rep = comp["balances"][bal_name]
         print(f"\n[{bal_name.upper()}]")
         print(
-            f"{'Scenario':<21} {'Active Ace':<18} {'Active Strategy':<22} "
-            f"{'Switched':<9} {'Chest':>7} {'Margin':>7}"
+            f"{'Scenario':<21} {'Active Ace':<18} {'Economy':<24} {'Military':<26} "
+            f"{'Castle':<20} {'PB(m)':>5} {'Chest':>7} {'Margin':>7}"
         )
-        print("-" * 90)
+        print("-" * 135)
         for row in rep["scenarios"]:
             print(
-                f"{row['scenario']:<21} {row['active_ace']:<18} {row['active_strategy']:<22} "
-                f"{str(row['switched_ace']):<9} {float(row['defence_chest_gold']):>7.1f} "
+                f"{row['scenario']:<21} {row['active_ace']:<18} {row['economy_action']:<24} "
+                f"{row['military_action']:<26} {row['castle_action']:<20} "
+                f"{float(row['candidate_eco_payback_months']):>5.1f} "
+                f"{float(row['defence_chest_gold']):>7.1f} "
                 f"{float(row['margin']):>7.3f}"
             )
         print(
@@ -976,6 +1770,22 @@ def _print_both_balances_report(comp: Mapping[str, Any]) -> None:
     print(
         "\nDivergent ace/strategy scenarios (vanilla vs ascension): "
         + (", ".join(comp["divergent_scenarios"]) if comp["divergent_scenarios"] else "none")
+    )
+    print(
+        "Divergent economy action scenarios (vanilla vs ascension): "
+        + (
+            ", ".join(comp["economy_action_divergent_scenarios"])
+            if comp["economy_action_divergent_scenarios"]
+            else "none"
+        )
+    )
+    print(
+        "Divergent castle action scenarios (vanilla vs ascension): "
+        + (
+            ", ".join(comp["castle_action_divergent_scenarios"])
+            if comp["castle_action_divergent_scenarios"]
+            else "none"
+        )
     )
     print(
         "Divergent military action scenarios (vanilla vs ascension): "
@@ -1004,6 +1814,23 @@ def _print_both_balances_report(comp: Mapping[str, Any]) -> None:
     print(f"Note: {comp['comparison_note']}")
 
 
+def _cmd_diff(args: argparse.Namespace) -> int:
+    try:
+        pack_a, _, _ = load_pack_or_author(Path(args.pack_a))
+        pack_b, _, _ = load_pack_or_author(Path(args.pack_b))
+    except (ValueError, AuthorValidationError, PackValidationError) as exc:
+        print(f"FAIL diff: {exc}", file=sys.stderr)
+        return 1
+    gold_arg = getattr(args, "gold", None)
+    start_gold = int(gold_arg) if gold_arg is not None else None
+    diff_rep = diff_packs(pack_a, pack_b, start_gold=start_gold)
+    if args.json:
+        print(json.dumps(diff_rep, indent=2))
+        return 0
+    _print_diff_report(diff_rep)
+    return 0
+
+
 def _cmd_simulate_switches(args: argparse.Namespace) -> int:
     path = Path(args.pack_json)
     try:
@@ -1018,10 +1845,12 @@ def _cmd_simulate_switches(args: argparse.Namespace) -> int:
             print(f"  - {err}", file=sys.stderr)
         return 1
 
+    bal = str(getattr(args, "balance", "vanilla") or "vanilla")
     gold_arg = getattr(args, "gold", None)
     if gold_arg == "all":
         multi = simulate_pack_switches_by_gold(
             pack,
+            balance=bal,
             both_balances=bool(args.both_balances),
         )
         if args.json:
@@ -1050,7 +1879,7 @@ def _cmd_simulate_switches(args: argparse.Namespace) -> int:
         _print_both_balances_report(comp)
         return 0
 
-    report = simulate_pack_switches(pack, start_gold=start_gold)
+    report = simulate_pack_switches(pack, balance=bal, start_gold=start_gold)
     if args.json:
         print(json.dumps(report, indent=2))
         return 0
@@ -1113,13 +1942,31 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_val = sub.add_parser("validate", help="Validate strategy-author.v1 or ai-pack.v2 JSON.")
     p_val.add_argument("json_path", help="Path to JSON file to validate.")
+    p_val.add_argument(
+        "--json",
+        action="store_true",
+        default=False,
+        help="Emit machine-readable JSON validation & dead-knob output.",
+    )
+    p_val.add_argument(
+        "--strict",
+        action="store_true",
+        default=False,
+        help="Exit non-zero if any dead-knob or slot-collision warnings are detected.",
+    )
     p_val.set_defaults(func=_cmd_validate)
 
     p_sim = sub.add_parser(
         "simulate-switches",
-        help="Run an offline posture sweep through MindEngine and report ace switches.",
+        help="Run a balance-aware offline posture sweep through MindEngine.",
     )
     p_sim.add_argument("pack_json", help="Path to ai-pack.v2 or strategy-author.v1 JSON.")
+    p_sim.add_argument(
+        "--balance",
+        choices=("vanilla", "ascension"),
+        default="vanilla",
+        help="Ruleset balance to simulate when --both-balances is not set (default: vanilla).",
+    )
     p_sim.add_argument(
         "--gold",
         choices=("0", "2000", "3000", "10000", "all"),
@@ -1138,6 +1985,26 @@ def build_parser() -> argparse.ArgumentParser:
         help="Emit machine-readable JSON output.",
     )
     p_sim.set_defaults(func=_cmd_simulate_switches)
+
+    p_diff = sub.add_parser(
+        "diff",
+        help="Compare two packs' parameter deltas and Vanilla/Ascension behavioral switches.",
+    )
+    p_diff.add_argument("pack_a", help="First ai-pack.v2 or strategy-author.v1 JSON path.")
+    p_diff.add_argument("pack_b", help="Second ai-pack.v2 or strategy-author.v1 JSON path.")
+    p_diff.add_argument(
+        "--gold",
+        choices=("0", "2000", "3000", "10000"),
+        default=None,
+        help="Optional start-gold tier for behavioral diff comparison.",
+    )
+    p_diff.add_argument(
+        "--json",
+        action="store_true",
+        default=False,
+        help="Emit machine-readable JSON diff output.",
+    )
+    p_diff.set_defaults(func=_cmd_diff)
     return parser
 
 

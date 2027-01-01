@@ -12,20 +12,31 @@ from __future__ import annotations
 
 import hashlib
 import json
+import struct
 import weakref
+from collections.abc import Sequence
 from typing import Any
 
 from ai.corpus.openshc_physics import discrete_scaling
-from ai.corpus.schema import VANILLA_NOMINAL_RANGES, LiveRuleset
+from ai.corpus.schema import (
+    MELEE_MATRIX_DIM,
+    VANILLA_MELEE_MATRIX,
+    VANILLA_NOMINAL_RANGES,
+    CombatRules,
+    LiveRuleset,
+    effective_melee_matrix,
+)
 
 TOOLKIT_PROJECTION_VERSION = "openshc-tools-ai.v1"
 TOOLKIT_COMBAT_PROJECTION_VERSION = "openshc-tools-ai.combat.v2"
+TOOLKIT_MELEE_PROJECTION_VERSION = "openshc-tools-ai.melee.v1"
 
 _BALANCE_FP_CACHE: dict[int, tuple[weakref.ref[LiveRuleset], str]] = {}
 _PHYSICS_FP_CACHE: dict[int, tuple[weakref.ref[LiveRuleset], str]] = {}
 _TOOLKIT_BALANCE_FP_CACHE: dict[int, tuple[weakref.ref[LiveRuleset], str]] = {}
 _TOOLKIT_PHYSICS_FP_CACHE: dict[int, tuple[weakref.ref[LiveRuleset], str]] = {}
 _TOOLKIT_COMBAT_FP_CACHE: dict[int, tuple[weakref.ref[LiveRuleset], str]] = {}
+_TOOLKIT_MELEE_FP_CACHE: dict[int, tuple[weakref.ref[Any], str]] = {}
 
 
 def _cache_get(
@@ -132,6 +143,9 @@ def balance_fingerprint(rules: LiveRuleset) -> str:
         ],
         "siege_half_ammo": bool(rules.siege_half_ammo),
     }
+    eff_melee = effective_melee_matrix(rules)
+    if eff_melee != VANILLA_MELEE_MATRIX:
+        payload["melee_matrix_raw_sha256"] = melee_matrix_raw_sha256(eff_melee)
     raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
     digest = hashlib.sha256(raw).hexdigest()[:16]
     _cache_put(_BALANCE_FP_CACHE, rules, digest)
@@ -363,4 +377,51 @@ def toolkit_combat_fingerprint(rules: LiveRuleset) -> str:
     )
     digest = hashlib.sha256(raw).hexdigest()[:16]
     _cache_put(_TOOLKIT_COMBAT_FP_CACHE, rules, digest)
+    return digest
+
+
+def melee_matrix_raw_sha256(matrix: Sequence[Sequence[int]]) -> str:
+    """Full 64-hex SHA-256 of the row-major 80x80 signed little-endian int32 melee matrix (25,600 B)."""
+    if len(matrix) != MELEE_MATRIX_DIM:
+        raise ValueError(f"Expected {MELEE_MATRIX_DIM} melee matrix rows, got {len(matrix)}")
+    flat: list[int] = []
+    for r_idx, row in enumerate(matrix):
+        if len(row) != MELEE_MATRIX_DIM:
+            raise ValueError(
+                f"Expected {MELEE_MATRIX_DIM} columns in melee row {r_idx}, got {len(row)}"
+            )
+        for v in row:
+            iv = int(v)
+            if iv < -(1 << 31) or iv >= (1 << 31):
+                raise ValueError(f"Melee damage {iv} outside signed int32 range")
+            flat.append(iv)
+    raw = struct.pack(f"<{MELEE_MATRIX_DIM * MELEE_MATRIX_DIM}i", *flat)
+    return hashlib.sha256(raw).hexdigest()
+
+
+def toolkit_melee_payload(rules: LiveRuleset | CombatRules) -> dict[str, Any]:
+    """Project `LiveRuleset` or `CombatRules` onto the exact `OpenSHC-Tools-AI` `melee.v1` schema.
+
+    Schema version: `TOOLKIT_MELEE_PROJECTION_VERSION` (`openshc-tools-ai.melee.v1`).
+    Matches `openshc_facts.balance.melee_payload` and `js/openshc-balance.mjs:meleePayload`
+    bit-for-bit across Vanilla 1.41, Ascension 1.2.0, and custom rebalancer overlays.
+    """
+    return {
+        "version": TOOLKIT_MELEE_PROJECTION_VERSION,
+        "rows": MELEE_MATRIX_DIM,
+        "cols": MELEE_MATRIX_DIM,
+        "raw_sha256": melee_matrix_raw_sha256(effective_melee_matrix(rules)),
+    }
+
+
+def toolkit_melee_fingerprint(rules: LiveRuleset | CombatRules) -> str:
+    """Deterministic 16-hex SHA-256 80x80 melee digest matching `OpenSHC-Tools-AI` (`melee.v1`)."""
+    cached = _cache_get(_TOOLKIT_MELEE_FP_CACHE, rules)
+    if cached is not None:
+        return cached
+    raw = json.dumps(toolkit_melee_payload(rules), separators=(",", ":"), sort_keys=True).encode(
+        "utf-8"
+    )
+    digest = hashlib.sha256(raw).hexdigest()[:16]
+    _cache_put(_TOOLKIT_MELEE_FP_CACHE, rules, digest)
     return digest

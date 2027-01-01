@@ -104,6 +104,24 @@ _EXPLICIT_PROTOCOL_RE = re.compile(
 
 
 @dataclass(frozen=True)
+class BridgeDriftFinding:
+    """Structured actionable finding for active or bundled-fallback bridge drift."""
+
+    file: str
+    scope: str  # "active" | "fallback"
+    status: str  # "active_missing" | "active_digest_drift" | "active_protocol_drift" | "fallback_lagging" | "fallback_drifted" | "canonical_missing"
+    severity: str  # "error" | "warning"
+    action: str
+    message: str
+    active_sha256: str | None = None
+    canonical_sha256: str | None = None
+    fallback_sha256: str | None = None
+    active_protocol_version: str | None = None
+    canonical_protocol_version: str | None = None
+    fallback_protocol_version: str | None = None
+
+
+@dataclass(frozen=True)
 class BridgeFileAudit:
     name: str
     canonical_path: Path
@@ -121,6 +139,7 @@ class BridgeFileAudit:
     fallback_matches_canonical: bool
     fallback_matches_active: bool
     fallback_lags_active: bool
+    active_protocol_matches_canonical: bool = True
 
 
 @dataclass(frozen=True)
@@ -130,6 +149,9 @@ class BridgeAudit:
     all_active_match_canonical: bool
     any_fallback_lags_active: bool
     any_fallback_drifted_from_canonical: bool
+    active_drift_errors: tuple[str, ...] = ()
+    findings: tuple[BridgeDriftFinding, ...] = ()
+    ready: bool = True
 
 
 @dataclass(frozen=True)
@@ -145,6 +167,8 @@ class InstallReport:
     bridge_capabilities_ok: bool = True
     bridge_capability_errors: tuple[str, ...] = ()
     bridge_audit: BridgeAudit | None = None
+    ready: bool = False
+    readiness_errors: tuple[str, ...] = ()
 
 
 _LUA_BLOCK_COMMENT_RE = re.compile(r"--\[(=*)\[.*?\]\1\]", re.DOTALL)
@@ -306,6 +330,8 @@ def audit_bridge_files(
 
     audits: list[BridgeFileAudit] = []
     warnings: list[str] = []
+    active_drift_errors: list[str] = []
+    findings: list[BridgeDriftFinding] = []
     for fname, kind, canon_path in specs:
         canon_bytes = canon_path.read_bytes() if canon_path.is_file() else None
         canon_sha = _sha256_bytes(canon_bytes) if canon_bytes is not None else None
@@ -327,6 +353,7 @@ def audit_bridge_files(
             else None
         )
         act_matches_canon = bool(act_sha and canon_sha and act_sha == canon_sha)
+        act_proto_matches_canon = bool(act_proto and canon_proto and act_proto == canon_proto)
 
         fb_path = fallback_dir / fname
         fb_exists, fb_bytes = _read_file_or_zip_member(fb_path, fallback_zip, fname)
@@ -352,33 +379,148 @@ def audit_bridge_files(
                     fb_lags_active = True
 
         if fb_lags_active:
-            warnings.append(
+            fb_msg = (
                 f"Bundled bridge fallback ucp/modules/{BUNDLED_VILLAGESTUDIO_MODULE}/{fname} "
                 f"lags active ucp/villagestudio/{fname} "
                 f"(fallback proto={fb_proto}, sha256={fb_sha[:12]}; "
                 f"active proto={act_proto}, sha256={act_sha[:12]}; "
                 f"canonical proto={canon_proto}, sha256={(canon_sha or 'missing')[:12]})"
             )
+            warnings.append(fb_msg)
+            findings.append(
+                BridgeDriftFinding(
+                    file=fname,
+                    scope="fallback",
+                    status="fallback_lagging",
+                    severity="warning",
+                    action=f"sync ucp/modules/{BUNDLED_VILLAGESTUDIO_MODULE}/{fname} from canonical {canon_path.name}",
+                    message=fb_msg,
+                    active_sha256=act_sha,
+                    canonical_sha256=canon_sha,
+                    fallback_sha256=fb_sha,
+                    active_protocol_version=act_proto,
+                    canonical_protocol_version=canon_proto,
+                    fallback_protocol_version=fb_proto,
+                )
+            )
         elif act_exists and fb_exists and not fb_matches_act:
-            warnings.append(
+            fb_msg = (
                 f"Bundled bridge fallback ucp/modules/{BUNDLED_VILLAGESTUDIO_MODULE}/{fname} "
                 f"differs from active ucp/villagestudio/{fname} "
                 f"(fallback proto={fb_proto}, sha256={fb_sha[:12]}; "
                 f"active proto={act_proto}, sha256={act_sha[:12]})"
             )
+            warnings.append(fb_msg)
+            findings.append(
+                BridgeDriftFinding(
+                    file=fname,
+                    scope="fallback",
+                    status="fallback_drifted",
+                    severity="warning",
+                    action=f"sync ucp/modules/{BUNDLED_VILLAGESTUDIO_MODULE}/{fname} with canonical {canon_path.name}",
+                    message=fb_msg,
+                    active_sha256=act_sha,
+                    canonical_sha256=canon_sha,
+                    fallback_sha256=fb_sha,
+                    active_protocol_version=act_proto,
+                    canonical_protocol_version=canon_proto,
+                    fallback_protocol_version=fb_proto,
+                )
+            )
         elif fb_exists and canon_sha and not fb_matches_canon:
-            warnings.append(
+            fb_msg = (
                 f"Bundled bridge fallback ucp/modules/{BUNDLED_VILLAGESTUDIO_MODULE}/{fname} "
                 f"differs from canonical {canon_path.name} "
                 f"(fallback proto={fb_proto}, sha256={fb_sha[:12]}; "
                 f"canonical proto={canon_proto}, sha256={canon_sha[:12]})"
             )
+            warnings.append(fb_msg)
+            findings.append(
+                BridgeDriftFinding(
+                    file=fname,
+                    scope="fallback",
+                    status="fallback_drifted",
+                    severity="warning",
+                    action=f"sync ucp/modules/{BUNDLED_VILLAGESTUDIO_MODULE}/{fname} from canonical {canon_path.name}",
+                    message=fb_msg,
+                    active_sha256=act_sha,
+                    canonical_sha256=canon_sha,
+                    fallback_sha256=fb_sha,
+                    active_protocol_version=act_proto,
+                    canonical_protocol_version=canon_proto,
+                    fallback_protocol_version=fb_proto,
+                )
+            )
 
-        if act_exists and canon_sha and not act_matches_canon:
-            warnings.append(
+        if canon_sha is None:
+            miss_canon = f"Canonical bridge source missing for {fname}: {canon_path}"
+            active_drift_errors.append(miss_canon)
+            warnings.append(miss_canon)
+            findings.append(
+                BridgeDriftFinding(
+                    file=fname,
+                    scope="active",
+                    status="canonical_missing",
+                    severity="error",
+                    action=f"restore canonical bridge file {canon_path}",
+                    message=miss_canon,
+                    active_sha256=act_sha,
+                    canonical_sha256=None,
+                    fallback_sha256=fb_sha,
+                    active_protocol_version=act_proto,
+                    canonical_protocol_version=None,
+                    fallback_protocol_version=fb_proto,
+                )
+            )
+        elif not act_exists:
+            miss_act = (
+                f"Active bridge ucp/villagestudio/{fname} is missing "
+                f"(canonical proto={canon_proto}, sha256={canon_sha[:12]})"
+            )
+            active_drift_errors.append(miss_act)
+            warnings.append(miss_act)
+            findings.append(
+                BridgeDriftFinding(
+                    file=fname,
+                    scope="active",
+                    status="active_missing",
+                    severity="error",
+                    action=f"install canonical {canon_path.name} to ucp/villagestudio/{fname}",
+                    message=miss_act,
+                    active_sha256=None,
+                    canonical_sha256=canon_sha,
+                    fallback_sha256=fb_sha,
+                    active_protocol_version=None,
+                    canonical_protocol_version=canon_proto,
+                    fallback_protocol_version=fb_proto,
+                )
+            )
+        elif not act_matches_canon or not act_proto_matches_canon:
+            status_code = (
+                "active_protocol_drift" if not act_proto_matches_canon else "active_digest_drift"
+            )
+            act_msg = (
                 f"Active bridge ucp/villagestudio/{fname} differs from canonical {canon_path.name} "
                 f"(active proto={act_proto}, sha256={act_sha[:12]}; "
                 f"canonical proto={canon_proto}, sha256={canon_sha[:12]})"
+            )
+            active_drift_errors.append(act_msg)
+            warnings.append(act_msg)
+            findings.append(
+                BridgeDriftFinding(
+                    file=fname,
+                    scope="active",
+                    status=status_code,
+                    severity="error",
+                    action=f"re-sync ucp/villagestudio/{fname} from canonical {canon_path.name}",
+                    message=act_msg,
+                    active_sha256=act_sha,
+                    canonical_sha256=canon_sha,
+                    fallback_sha256=fb_sha,
+                    active_protocol_version=act_proto,
+                    canonical_protocol_version=canon_proto,
+                    fallback_protocol_version=fb_proto,
+                )
             )
 
         audits.append(
@@ -399,17 +541,24 @@ def audit_bridge_files(
                 fallback_matches_canonical=fb_matches_canon,
                 fallback_matches_active=fb_matches_act,
                 fallback_lags_active=fb_lags_active,
+                active_protocol_matches_canonical=act_proto_matches_canon,
             )
         )
 
+    all_active_match = all(
+        a.active_matches_canonical and a.active_protocol_matches_canonical for a in audits
+    )
     return BridgeAudit(
         files=tuple(audits),
         warnings=tuple(warnings),
-        all_active_match_canonical=all(a.active_matches_canonical for a in audits),
+        all_active_match_canonical=all_active_match,
         any_fallback_lags_active=any(a.fallback_lags_active for a in audits),
         any_fallback_drifted_from_canonical=any(
             a.fallback_exists and not a.fallback_matches_canonical for a in audits
         ),
+        active_drift_errors=tuple(active_drift_errors),
+        findings=tuple(findings),
+        ready=all_active_match and not active_drift_errors,
     )
 
 
@@ -711,9 +860,19 @@ def verify_install(
     require_signed_modules: bool = False,
     require_boot_files: bool = True,
     require_modern_bridge: bool = False,
+    require_canonical_bridge: bool | None = None,
+    competitive_league: bool = False,
     require_equal_start_troops: bool = False,
+    repo_root: Path | str | None = None,
 ) -> InstallReport:
     """Validate a UCP 3.0.8 worker or base game installation."""
+    if competitive_league:
+        require_modern_bridge = True
+        if require_canonical_bridge is None:
+            require_canonical_bridge = True
+    elif require_canonical_bridge is None:
+        require_canonical_bridge = bool(require_modern_bridge)
+
     root = Path(install_dir)
     errors: list[str] = []
     warnings: list[str] = []
@@ -909,9 +1068,15 @@ def verify_install(
         else:
             warnings.extend(bridge_errs)
 
-    # 8b. Read-only SHA-256 digest & protocol-version audit (active override vs bundled fallback vs canonical)
-    bridge_audit = audit_bridge_files(root)
+    # 8b. SHA-256 digest & protocol-version audit (active override vs bundled fallback vs canonical).
+    # Active bridge drift ALWAYS sets `ready=False` (fail-closed competitive league readiness)
+    # and promotes directly into `errors` whenever `require_canonical_bridge` / `require_modern_bridge`
+    # / `competitive_league` is requested. Bundled fallback drift is surfaced via structured
+    # `bridge_audit.findings` and warnings with actionable sync status.
+    bridge_audit = audit_bridge_files(root, repo_root=repo_root)
     warnings.extend(bridge_audit.warnings)
+    if require_canonical_bridge and bridge_audit.active_drift_errors:
+        errors.extend(bridge_audit.active_drift_errors)
 
     # 9. Optional competitive equal-start-troops check across personality plugins
     if require_equal_start_troops:
@@ -919,8 +1084,18 @@ def verify_install(
         if not eq_ok:
             errors.extend(eq_errs)
 
+    readiness_errors_list: list[str] = list(errors)
+    for err in bridge_errs:
+        if err not in readiness_errors_list:
+            readiness_errors_list.append(err)
+    for err in bridge_audit.active_drift_errors:
+        if err not in readiness_errors_list:
+            readiness_errors_list.append(err)
+    is_ok = not errors
+    is_ready = bool(is_ok and bridge_ok and bridge_audit.ready and not readiness_errors_list)
+
     return InstallReport(
-        ok=not errors,
+        ok=is_ok,
         install_dir=root,
         balance_mode=balance_mode,
         load_order_count=len(load_order),
@@ -931,6 +1106,8 @@ def verify_install(
         bridge_capabilities_ok=bridge_ok,
         bridge_capability_errors=bridge_errs,
         bridge_audit=bridge_audit,
+        ready=is_ready,
+        readiness_errors=tuple(readiness_errors_list),
     )
 
 

@@ -155,41 +155,127 @@ def bands(units, moves=None, link=GROUP):
     Each band: {"owner", "units": [numbers], "kinds": {type: how many}, "centre": the mean of their tiles, "tiles":
     {number: tile}, "move": the mean move of its members she knows the move of, or None while she knows it of fewer
     than half of them}."""
-    moves = moves or {}
     left = {unit["nr"]: unit for unit in units}
+    if not left:
+        return []
+    moves = moves or {}
     found = []
-    while left:
-        number, first = next(iter(left.items()))
-        del left[number]
-        members, edge = [first], [first]
+
+    if link < 0:
+        for unit in left.values():
+            nr = unit["nr"]
+            found.append(
+                {
+                    "owner": unit["owner"],
+                    "units": [nr],
+                    "kinds": {unit["type"]: 1},
+                    "centre": (float(unit["x"]), float(unit["y"])),
+                    "tiles": {nr: (unit["x"], unit["y"])},
+                    "move": tuple(float(v) for v in moves[nr]) if nr in moves else None,
+                }
+            )
+        return sorted(
+            found, key=lambda band: (-len(band["units"]), band["owner"], band["units"][0])
+        )
+
+    cell_size = max(1, math.ceil(link)) if link > 0 else 1
+    same_cell_always_near = link > 0 and cell_size <= link
+    buckets = {}
+    for unit in left.values():
+        cx = int(unit["x"] // cell_size)
+        cy = int(unit["y"] // cell_size)
+        owner_buckets = buckets.get(unit["owner"])
+        if owner_buckets is None:
+            owner_buckets = {}
+            buckets[unit["owner"]] = owner_buckets
+        key = (cx, cy)
+        bucket = owner_buckets.get(key)
+        if bucket is None:
+            owner_buckets[key] = [unit]
+        else:
+            bucket.append(unit)
+
+    order = list(left.values())
+    for first in order:
+        nr0 = first["nr"]
+        if nr0 not in left:
+            continue
+        del left[nr0]
+        owner = first["owner"]
+        owner_buckets = buckets[owner]
+        members = [first]
+        edge = [first]
         while edge:
             unit = edge.pop()
-            near = [
-                other
-                for other in left.values()
-                if other["owner"] == unit["owner"]
-                and max(abs(other["x"] - unit["x"]), abs(other["y"] - unit["y"])) <= link
-            ]
-            for other in near:
-                del left[other["nr"]]
-            members += near
-            edge += near
+            ux, uy = unit["x"], unit["y"]
+            cx = int(ux // cell_size)
+            cy = int(uy // cell_size)
+            for nx in (cx - 1, cx, cx + 1):
+                for ny in (cy - 1, cy, cy + 1):
+                    key = (nx, ny)
+                    cell_units = owner_buckets.get(key)
+                    if not cell_units:
+                        continue
+                    if same_cell_always_near and nx == cx and ny == cy:
+                        del owner_buckets[key]
+                        for other in cell_units:
+                            onr = other["nr"]
+                            if onr in left:
+                                del left[onr]
+                                members.append(other)
+                                edge.append(other)
+                    else:
+                        rem = None
+                        for other in cell_units:
+                            onr = other["nr"]
+                            if onr not in left:
+                                continue
+                            if abs(other["x"] - ux) <= link and abs(other["y"] - uy) <= link:
+                                del left[onr]
+                                members.append(other)
+                                edge.append(other)
+                            else:
+                                if rem is None:
+                                    rem = [other]
+                                else:
+                                    rem.append(other)
+                        if rem is None:
+                            del owner_buckets[key]
+                        else:
+                            owner_buckets[key] = rem
+
         kinds = {}
+        sx = 0
+        sy = 0
+        tiles = {}
+        seen_x = 0.0
+        seen_y = 0.0
+        seen_n = 0
+        unit_nrs = []
         for unit in members:
-            kinds[unit["type"]] = kinds.get(unit["type"], 0) + 1
-        seen = [moves[unit["nr"]] for unit in members if unit["nr"] in moves]
-        move = None
-        if seen and 2 * len(seen) >= len(members):
-            move = tuple(sum(part[axis] for part in seen) / len(seen) for axis in (0, 1))
+            nr = unit["nr"]
+            unit_nrs.append(nr)
+            kind = unit["type"]
+            kinds[kind] = kinds.get(kind, 0) + 1
+            x, y = unit["x"], unit["y"]
+            sx += x
+            sy += y
+            tiles[nr] = (x, y)
+            mv = moves.get(nr)
+            if mv is not None:
+                seen_x += mv[0]
+                seen_y += mv[1]
+                seen_n += 1
+        unit_nrs.sort()
+        count = len(members)
+        move = (seen_x / seen_n, seen_y / seen_n) if seen_n and 2 * seen_n >= count else None
         found.append(
             {
-                "owner": first["owner"],
-                "units": sorted(unit["nr"] for unit in members),
+                "owner": owner,
+                "units": unit_nrs,
                 "kinds": kinds,
-                "centre": tuple(
-                    sum(unit[axis] for unit in members) / len(members) for axis in ("x", "y")
-                ),
-                "tiles": {unit["nr"]: (unit["x"], unit["y"]) for unit in members},
+                "centre": (sx / count, sy / count),
+                "tiles": tiles,
                 "move": move,
             }
         )

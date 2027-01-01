@@ -550,7 +550,21 @@ def units_seen(table, me=None):
     return seen
 
 
-def visible_units(view, units, me):
+class _VisibleUnits(list):
+    """List subclass carrying the per-seat `_SoldierGrid` built during `visible_units()` so
+    an immediately following `read()` reuses the exact same index without rebuilding it."""
+
+    __slots__ = ("_vis_me", "_vis_radius", "_vis_soldiers", "_vis_grid")
+
+    def __init__(self, items, me, radius, soldiers, grid):
+        super().__init__(items)
+        self._vis_me = me
+        self._vis_radius = radius
+        self._vis_soldiers = soldiers
+        self._vis_grid = grid
+
+
+def visible_units(view, units, me, *, soldier_grid=None):
     """L0 fairness visibility gate: strips enemy assassins outside `ASSASSIN_SEEN` tiles of `me`'s soldiers
     before movement history (`Watch.look`), tactical reading (`situation.read`), or fall tracking (`see_fall`)
     ever inspect them. Prevents hidden assassin paths or survival/death state from leaking into decisions."""
@@ -576,15 +590,32 @@ def visible_units(view, units, me):
             has_enemy_assassin = True
     if not has_enemy_assassin:
         return list(units)
-    grid = _SoldierGrid(soldiers, ASSASSIN_SEEN)
-    return [
+    grid = (
+        soldier_grid
+        if isinstance(soldier_grid, _SoldierGrid) and soldier_grid.radius == ASSASSIN_SEEN
+        else _SoldierGrid(soldiers, ASSASSIN_SEEN)
+    )
+    filtered = [
         u
         for u in units
         if not (u["type"] == ASSASSIN and u["owner"] in enemies and not grid.sees(u["x"], u["y"]))
     ]
+    return _VisibleUnits(filtered, me, ASSASSIN_SEEN, soldiers, grid)
 
 
-def read(view, units, keeps, me, moves=None, stuck=(), lords=(), *, fight=None, ranges=None):
+def read(
+    view,
+    units,
+    keeps,
+    me,
+    moves=None,
+    stuck=(),
+    lords=(),
+    *,
+    fight=None,
+    ranges=None,
+    soldier_grid=None,
+):
     """The picture for the place `me`. `units`: every unit of the map as {"nr", "owner", "type", "x", "y"}; None or
     empty when the list could not be had ("blind"). `keeps`: place -> (x, y) of the keeps that stand NOW; a place
     without one is nobody. `moves`: how the units have moved since her view before (watch.Watch.look), or None. `stuck`: those of
@@ -613,7 +644,20 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=(), *, fight=None, 
     own = [u for u in units or () if u["owner"] == me]  # with what units_seen() added for her own
     soldiers = [spot(u) for u in own if u["type"] in _SOLDIER_TYPES and not u.get("dying")]
     has_enemy_assassin = any(u["type"] == ASSASSIN and u["owner"] in enemies_set for u in seen)
-    soldier_buckets = _SoldierGrid(soldiers, ASSASSIN_SEEN) if has_enemy_assassin else None
+    soldier_buckets = None
+    if has_enemy_assassin:
+        if isinstance(soldier_grid, _SoldierGrid) and soldier_grid.radius == ASSASSIN_SEEN:
+            soldier_buckets = soldier_grid
+        elif (
+            isinstance(units, _VisibleUnits)
+            and units._vis_me == me
+            and units._vis_radius == ASSASSIN_SEEN
+            and units._vis_grid is not None
+            and units._vis_soldiers == soldiers
+        ):
+            soldier_buckets = units._vis_grid
+        else:
+            soldier_buckets = _SoldierGrid(soldiers, ASSASSIN_SEEN)
     hostile = [
         u
         for u in seen

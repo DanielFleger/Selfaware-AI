@@ -91,7 +91,30 @@ local TRIBE_SIZE  = 0x334
 local MAX_TRIBES  = 1249
 local TRIBE_OWNER = 0x04
 local TRIBE_STATE = 0x18
-local MAX_BUILDINGS = 1999
+local MAX_UNIT_ID     = 2499
+local MAX_BUILDING_ID = 1999
+local MAX_BUILDINGS   = MAX_BUILDING_ID
+
+-- OpenSHC exclusive array upper-bound helpers:
+--   updateUnits.cpp:62-68 (< maxUnitCount, units[2500] valid IDs 1..2499)
+--   countFarms.cpp:14 (< maxBuildingsCount, buildings[2000] valid IDs 1..1999)
+local function einheitObergrenze(rawMax)
+  local n = rawMax
+  if n == nil then n = core.readInteger(0x01387F38) or 0 end
+  if type(n) ~= "number" or n < 2 then return 0 end
+  local hi = math.floor(n) - 1
+  if hi > MAX_UNIT_ID then hi = MAX_UNIT_ID end
+  return hi
+end
+
+local function gebaeudeObergrenze(rawMax)
+  local n = rawMax
+  if n == nil then n = core.readInteger(GEBAEUDE + 8) or 0 end
+  if type(n) ~= "number" or n < 2 then return 0 end
+  local hi = math.floor(n) - 1
+  if hi > MAX_BUILDING_ID then hi = MAX_BUILDING_ID end
+  return hi
+end
 local GATE_BUILDING_TYPES = { [45] = true, [46] = true, [47] = true }
 local DRAWBRIDGE_BUILDING_TYPE = 49
 local SNAP_SOLDIER_TYPES = {
@@ -231,7 +254,7 @@ end
 
 local function gebaeudeAnzahl()
   local n = core.readInteger(GEBAEUDE + 8)
-  if n == nil or n < 2 or n > 4000 then return nil, n end
+  if n == nil or n < 2 or n > (MAX_BUILDING_ID + 1) then return nil, n end
   return n
 end
 
@@ -347,10 +370,10 @@ local gebaeudewacht = {}
 
 local function gebaeudewachtTick()
   if next(gebaeudewacht) == nil then return end
-  local n = gebaeudeAnzahl()
-  if n == nil then return end
+  local maxB = gebaeudeObergrenze()
+  if maxB < 1 then return end
   for spieler, w in pairs(gebaeudewacht) do
-    for i = 1, n - 1 do
+    for i = 1, maxB do
       local b = GEBAEUDE + i * G_SCHRITT
       local zustand = core.readSmallInteger(b + G_ZUSTAND)
       if zustand ~= 0 and core.readSmallInteger(b + G_BESITZER) == spieler then
@@ -466,7 +489,7 @@ local function einheitenBericht()
 
   local jeBesitzer, jeTyp, lords = {}, {}, {}
   local belegt, schlechtTyp, schlechtOwner, letzter = 0, 0, 0, -1
-  for i = 0, n - 1 do
+  for i = 1, einheitObergrenze(n) do
     if eBelegt(i) then
       local b = EINHEITEN + i * E_SCHRITT
       local t = core.readSmallInteger(b + E_TYP) or -1
@@ -536,7 +559,7 @@ local function einheitenRoh(wieviele)
   log(INFO, string.format("ROH: maxUnitCount = %s, Platz 0 logicalState = %s",
     tostring(n), tostring(core.readSmallInteger(EINHEITEN + E_ZUSTAND))))
   local gezeigt = 0
-  for i = 1, math.min(n - 1, 2499) do
+  for i = 1, einheitObergrenze(n) do
     if eBelegt(i) then
       local b = EINHEITEN + i * E_SCHRITT
       log(INFO, string.format("   [%4d] zustand=%s typ=%s owner=%s uid=%s leben=%s", i,
@@ -583,7 +606,7 @@ local function gebaeudeBericht(spieler)
     return false
   end
   local jeTyp, gesamt, verletzt = {}, 0, 0
-  for i = 1, n - 1 do
+  for i = 1, gebaeudeObergrenze(n) do
     local b = GEBAEUDE + i * G_SCHRITT
     local z = core.readSmallInteger(b + G_ZUSTAND)
     if z ~= 0 and z ~= 3 and core.readSmallInteger(b + G_BESITZER) == spieler then
@@ -846,8 +869,6 @@ end
 
 
 local SLOT_ICH = 0x01A275DC
-local MAX_UNIT_ID = 2499
-local MAX_BUILDING_ID = 1999
 local BLS_NORMAL = 2
 
 local function validOwnTribe(ich, tid)
@@ -934,9 +955,8 @@ local function empfaengerKapazitaet(target, res)
   if storageType == 0 then storageType = TACTICAL_MAPS.storageBuilding[res] or 0 end
   if storageType == 40 then return 1000000 end
   if storageType ~= 10 and storageType ~= 11 and storageType ~= 19 then return 0 end
-  local rawCount = core.readInteger(GEBAEUDE + 8) or 0
-  if rawCount < 2 then return 0 end
-  local limitN = math.min(rawCount - 1, MAX_BUILDING_ID)
+  local limitN = gebaeudeObergrenze()
+  if limitN < 1 then return 0 end
   local stockpileLimit = 0
   if storageType == 10 then
     stockpileLimit = core.readInteger(0x005B7974 + 0x139C + res * 4) or 0
@@ -980,6 +1000,7 @@ local platzFest = nil
 local aufgeschoben = {}
 local aufgeschobeneQuittungen = {}
 local aufgeschobenTakt = nil
+local AUFGESCHOBEN_LIMITS = { maxTiefe = 64, maxVersuche = 16, maxAlterTakte = 64 }
 local abgesetzt = false
 local PLATZ_TAKTE = 1
 local heimPlatz = nil
@@ -1110,48 +1131,140 @@ local kern = nil
 
 local KERN_ORDNER = "ucp/modules/villagestudio-0.1.0/"
 
+local KERN_GUARD = {
+  version = 181,
+  flagDatei = "ucp/villagestudio/kern_aktiv.flag",
+  testFlagDatei = "ucp/villagestudio/kern_test_erlaubt.flag",
+  pflichtExporte = {
+    { feld = "takt",        name = "samurai_takt",        args = 2 },
+    { feld = "einheiten",   name = "samurai_einheiten",   args = 1 },
+    { feld = "uebernehmen", name = "samurai_uebernehmen", args = 1 },
+    { feld = "freigeben",   name = "samurai_freigeben",   args = 1 },
+    { feld = "auftrag",     name = "samurai_auftrag",     args = 4 },
+    { feld = "sendetakt",   name = "samurai_sendetakt",   args = 0 },
+  },
+}
 
+function KERN_GUARD.istAufrufbar(v)
+  return v ~= nil and (type(v) == "function" or type(v) == "userdata")
+end
 
+function KERN_GUARD.istWahrText(v)
+  if type(v) ~= "string" then return false end
+  local s = (v:match("^%s*(.-)%s*$") or ""):lower()
+  return s == "1" or s == "true" or s == "yes" or s == "on"
+end
 
+function KERN_GUARD.leseFlagDatei(pfad, leerIstWahr)
+  local f = io.open(pfad, "r")
+  if not f then return false end
+  local zeile = f:read("*l") or ""
+  f:close()
+  local s = (zeile:match("^%s*(.-)%s*$") or ""):lower()
+  if s == "" then return leerIstWahr == true end
+  return s == "1" or s == "true" or s == "yes" or s == "on"
+end
 
-local function kernLaden(datei)
+function KERN_GUARD.optInAktiv(opts)
+  if type(opts) == "table" and opts.opt_in == true then return true end
+  if type(os) == "table" and type(os.getenv) == "function" then
+    if KERN_GUARD.istWahrText(os.getenv("SAMURAI_ENABLE_KERN")) then return true end
+  end
+  return KERN_GUARD.leseFlagDatei(KERN_GUARD.flagDatei, true)
+end
 
-  if kern ~= nil and datei == nil then
+function KERN_GUARD.testModusAktiv()
+  if type(os) == "table" and type(os.getenv) == "function" then
+    if KERN_GUARD.istWahrText(os.getenv("SAMURAI_COMPETITIVE"))
+       or KERN_GUARD.istWahrText(os.getenv("SAMURAI_LEAGUE")) then
+      return false
+    end
+    if KERN_GUARD.istWahrText(os.getenv("SAMURAI_KERN_ALLOW_TEST_EXPORTS")) then
+      return true
+    end
+  end
+  return KERN_GUARD.leseFlagDatei(KERN_GUARD.testFlagDatei, false)
+end
+
+local function kernLaden(datei, opts)
+  if not KERN_GUARD.optInAktiv(opts) then
+    return false, "deaktiviert (kein explizites Opt-in gesetzt)"
+  end
+  if datei == true then datei = nil end
+  if kern ~= nil and datei == nil and not (type(opts) == "table" and opts.reload == true) then
     return true, "schon geladen (" .. kern.datei .. ", Version " .. tostring(kern.version) .. ")"
   end
   datei = datei or "samurai_kern.dll"
   if type(datei) ~= "string" or not datei:match("^samurai_kern[%w_]*%.dll$") then
     return false, "Dateiname nicht erlaubt: " .. tostring(datei)
   end
-  if kern ~= nil and kern.datei == datei then
+  if kern ~= nil and kern.datei == datei and not (type(opts) == "table" and opts.reload == true) then
     return true, "schon geladen (" .. datei .. ", Version " .. tostring(kern.version) .. ")"
   end
   local pfad = KERN_ORDNER .. datei
   local f = io.open(pfad, "rb")
   if not f then return false, "keine " .. pfad end
   f:close()
-  local h = core.openLibraryHandle(pfad)
+  local okH, h = pcall(core.openLibraryHandle, pfad)
+  if not okH or h == nil then
+    return false, "openLibraryHandle fehlgeschlagen (" .. datei .. "): " .. tostring(h)
+  end
   local function adresse(name)
     local ok, a = pcall(function() return h:getProcAddress(name) end)
     if ok and type(a) == "number" and a ~= 0 then return a end
     return nil
   end
-  local k = { datei = datei,
-              version = core.exposeCode(adresse("samurai_version"), 0, 0)(),
-              takt = core.exposeCode(adresse("samurai_takt"), 2, 0),
-              einheiten = core.exposeCode(adresse("samurai_einheiten"), 1, 0) }
-  local af = adresse("samurai_test_fehler")
-  if af then k.test_fehler = core.exposeCode(af, 1, 0) end
-  local aw = adresse("samurai_welt_schreiben")
-  if aw then k.welt = core.exposeCode(aw, 1, 0) end
-  local au, af2, aa = adresse("samurai_uebernehmen"), adresse("samurai_freigeben"), adresse("samurai_auftrag")
-  if au and af2 and aa then
-    k.uebernehmen = core.exposeCode(au, 1, 0)
-    k.freigeben = core.exposeCode(af2, 1, 0)
-    k.auftrag = core.exposeCode(aa, 4, 0)
+  -- 1. Resolve nonzero no-arg version export FIRST and require exact approved release version 181.
+  local aVer = adresse("samurai_version")
+  if not aVer then
+    return false, "ungueltige Kern-DLL (" .. datei .. "): Export samurai_version fehlt"
   end
-  local as = adresse("samurai_sendetakt")
-  if as then k.sendetakt = core.exposeCode(as, 0, 0) end
+  local okExpVer, fnVer = pcall(core.exposeCode, aVer, 0, 0)
+  if not okExpVer or not KERN_GUARD.istAufrufbar(fnVer) then
+    return false, "ungueltige Kern-DLL (" .. datei .. "): samurai_version nicht aufrufbar"
+  end
+  local okCallVer, ver = pcall(fnVer)
+  if not okCallVer or type(ver) ~= "number" or ver ~= KERN_GUARD.version then
+    return false, string.format(
+      "ungueltige Kern-Version (%s): erhalten=%s, erwartet=%d",
+      datei, tostring(okCallVer and ver or "Fehler"), KERN_GUARD.version)
+  end
+  -- 2. Validate EVERY required takeover/release/command/send-tick export BEFORE publishing `kern`.
+  local k = { datei = datei, version = ver }
+  local fehlend = {}
+  local adressen = {}
+  for _, spec in ipairs(KERN_GUARD.pflichtExporte) do
+    local adr = adresse(spec.name)
+    if not adr then
+      fehlend[#fehlend + 1] = spec.name
+    else
+      adressen[spec.feld] = { adr = adr, args = spec.args, name = spec.name }
+    end
+  end
+  if #fehlend > 0 then
+    return false, "unvollstaendige Kern-DLL (" .. datei .. "): fehlende Exporte: " .. table.concat(fehlend, ", ")
+  end
+  for _, spec in ipairs(KERN_GUARD.pflichtExporte) do
+    local entry = adressen[spec.feld]
+    local okExp, fn = pcall(core.exposeCode, entry.adr, entry.args, 0)
+    if not okExp or not KERN_GUARD.istAufrufbar(fn) then
+      return false, "ungueltige Kern-DLL (" .. datei .. "): Export " .. entry.name .. " nicht bindbar"
+    end
+    k[spec.feld] = fn
+  end
+  local aw = adresse("samurai_welt_schreiben")
+  if aw then
+    local okW, fnW = pcall(core.exposeCode, aw, 1, 0)
+    if okW and KERN_GUARD.istAufrufbar(fnW) then k.welt = fnW end
+  end
+  -- Test/fault-injection exports remain inaccessible during normal/competitive runs.
+  if KERN_GUARD.testModusAktiv() then
+    local af = adresse("samurai_test_fehler")
+    if af then
+      local okF, fnF = pcall(core.exposeCode, af, 1, 0)
+      if okF and KERN_GUARD.istAufrufbar(fnF) then k.test_fehler = fnF end
+    end
+  end
   local alt = kern and (kern.datei .. " Version " .. tostring(kern.version)) or "keine"
   kern = k
   return true, "geladen " .. datei .. ", Version " .. tostring(k.version) .. " (vorher: " .. alt .. ")"
@@ -1172,9 +1285,12 @@ local function kernBefehl(cmd)
     return false
   end
   if c.laden ~= nil then
-    local ok, gut, text = pcall(kernLaden, c.laden)
-    log(INFO, "KERN laden: " .. tostring(ok and text or gut))
-    return true
+    local ok, gut, text = pcall(kernLaden, c.laden, {
+      opt_in = (c.aktivieren == true or c.opt_in == true),
+      reload = true,
+    })
+    log((ok and gut) and INFO or WARNING, "KERN laden: " .. tostring(ok and text or gut))
+    return ok and gut
   end
   if c.welt ~= nil then
     if kern == nil or kern.welt == nil then
@@ -1216,9 +1332,9 @@ local function kernBefehl(cmd)
     return true
   end
   if c.test_fehler ~= nil then
-    if kern == nil or kern.test_fehler == nil then
-      log(INFO, "KERN test_fehler: diese Fassung kennt den Test nicht")
-      return true
+    if not KERN_GUARD.testModusAktiv() or kern == nil or kern.test_fehler == nil then
+      log(WARNING, "KERN test_fehler: im Normal-/Wettkampfbetrieb gesperrt")
+      return false
     end
     local ok, r = pcall(kern.test_fehler, 0x5A4D)
     local ok2, n = pcall(kern.einheiten, 1)
@@ -1641,8 +1757,7 @@ local function einzelbefehl(cmd)
 
 
 
-      local grenze = math.min(core.readInteger(0x01387F38) or 0, 2500)
-      for i = 0, grenze - 1 do
+      for i = 1, einheitObergrenze() do
         local b = 0x0138854C + i * 1168
         if (core.readSmallInteger(b + 0x8C) or 0) ~= 0 then
           geprueft = geprueft + 1
@@ -1657,8 +1772,7 @@ local function einzelbefehl(cmd)
     else
 
 
-      local anzahl = math.min(core.readInteger(0x00F98520) or 0, 2000)
-      for i = 0, anzahl - 1 do
+      for i = 1, gebaeudeObergrenze() do
         local b = 0x00F98520 + 0x14 + i * 812
         local zustand = core.readSmallInteger(b + 0xD0) or 0
         if zustand ~= 0 then
@@ -1801,8 +1915,7 @@ local function einzelbefehl(cmd)
         nurTyp = {}
         for _, ty in ipairs(t.typen) do nurTyp[tonumber(ty)] = true end
       end
-      local maxN = core.readInteger(0x01387F38) or 0
-      for i = 1, math.min(maxN, 2999) do
+      for i = 1, einheitObergrenze() do
         local u = 0x0138854C + i * 1168
         if (core.readSmallInteger(u + 0x8C) or 0) == 2 and (core.readSmallInteger(u + 0x2A0) or 1) == 0
             and (core.readByte(u + 0x32C) or 1) == 0 and (core.readSmallInteger(u + 0x96) or -1) == sp then
@@ -2037,10 +2150,7 @@ local function einzelbefehl(cmd)
 
   local function lordListe()
     local liste = {}
-    local grenze = math.min(core.readInteger(0x01387F38) or 0, 2500)
-
-
-    for i = 1, grenze - 1 do
+    for i = 1, einheitObergrenze() do
       local b = 0x0138854C + i * 1168
       if (core.readSmallInteger(b + 0x8C) or 0) ~= 0 and (core.readSmallInteger(b + 0x8E) or -1) == 55 then
 
@@ -2103,8 +2213,7 @@ local function einzelbefehl(cmd)
 
   local function gebaeudeVon(sp, typ)
     local liste = {}
-    local n = gebaeudeAnzahl() or 0
-    for i = 1, n - 1 do
+    for i = 1, gebaeudeObergrenze() do
       local b = GEBAEUDE + i * G_SCHRITT
       if (core.readSmallInteger(b + G_ZUSTAND) or 0) ~= 0 and core.readSmallInteger(b + G_TYP) == typ
          and (sp == nil or core.readSmallInteger(b + G_BESITZER) == sp) then
@@ -2134,8 +2243,7 @@ local function einzelbefehl(cmd)
     if type(g.nr) == "table" then
       for _, n in ipairs(g.nr) do table.insert(nummern, tonumber(n)) end
     else
-      local grenze = math.min(core.readInteger(0x01387F38) or 0, 2500)
-      for i = 1, grenze - 1 do
+      for i = 1, einheitObergrenze() do
         local b = 0x0138854C + i * 1168
         if (core.readSmallInteger(b + 0x8C) or 0) ~= 0
            and (typ == nil or core.readSmallInteger(b + 0x8E) == typ)
@@ -2258,8 +2366,7 @@ local function einzelbefehl(cmd)
     if type(h.nr) == "table" then
       for _, n in ipairs(h.nr) do table.insert(nummern, tonumber(n)) end
     else
-      local grenze = math.min(core.readInteger(0x01387F38) or 0, 2500)
-      for i = 1, grenze - 1 do
+      for i = 1, einheitObergrenze() do
         local b = 0x0138854C + i * 1168
         if (core.readSmallInteger(b + 0x8C) or 0) ~= 0 and (typ == nil or core.readSmallInteger(b + 0x8E) == typ)
            and (sp == nil or core.readSmallInteger(b + 0x96) == sp) then
@@ -2305,8 +2412,7 @@ local function einzelbefehl(cmd)
   if cmd.arbeitsplatz ~= nil and type(cmd.arbeitsplatz) == "table" then
     local sp, typ = tonumber(cmd.arbeitsplatz.spieler), tonumber(cmd.arbeitsplatz.typ)
     local teile = {}
-    local grenze = math.min(core.readInteger(0x01387F38) or 0, 2500)
-    for i = 1, grenze - 1 do
+    for i = 1, einheitObergrenze() do
       local b = 0x0138854C + i * 1168
       if (core.readSmallInteger(b + 0x8C) or 0) ~= 0 and (typ == nil or core.readSmallInteger(b + 0x8E) == typ)
          and (sp == nil or core.readSmallInteger(b + 0x96) == sp) then
@@ -2335,8 +2441,7 @@ local function einzelbefehl(cmd)
     if type(a.nr) == "table" then
       for _, n in ipairs(a.nr) do table.insert(nummern, tonumber(n)) end
     else
-      local grenze = math.min(core.readInteger(0x01387F38) or 0, 2500)
-      for i = 1, grenze - 1 do
+      for i = 1, einheitObergrenze() do
         if #nummern >= anzahl then break end
         local b = 0x0138854C + i * 1168
         if (core.readSmallInteger(b + 0x8C) or 0) ~= 0 and core.readSmallInteger(b + 0x8E) == typ
@@ -2728,8 +2833,8 @@ local function einzelbefehl(cmd)
       sfmt("tick %d", tick()),
       "nr besitzer typ x y leben zustand zielart zieleinheit zieluid zielgebaeude ziel zielx ziely laufx laufy auswahlvon auswahlmarke gruppe gruppenuid ladung arbeitsplatz erreichbar nahziel nahangreifer munition uid",
     }
-    local n, maxN = 0, readInt(0x01387F38) or 0
-    for i = 1, math.min(maxN, 2999) do
+    local n, maxN = 0, einheitObergrenze(readInt(0x01387F38) or 0)
+    for i = 1, maxN do
       local u = E + i * 1168
       local typ = readWord(u + 0x8E) or 0
       if typ > 0 and (readWord(u + 0x8C) or 0) ~= 0 and (readWord(u + 672) or 0) == 0 then
@@ -2761,8 +2866,8 @@ local function einzelbefehl(cmd)
     if not schreibeDateiAtomar(abzugPfad("lagebild.txt", cmd.player), outL) then return false end
 
     local outG = { "nr besitzer typ x y leben uid erreichbar vorrat grenze verbund ware feuer ex ey" }
-    local ng, anzG = 0, gebaeudeAnzahl() or 0
-    for i = 1, anzG - 1 do
+    local ng, maxG = 0, gebaeudeObergrenze(readInt(GEBAEUDE + 8) or 0)
+    for i = 1, maxG do
       local b = GEBAEUDE + i * G_SCHRITT
       local st = readWord(b + G_ZUSTAND) or 0
       if st ~= 0 and st ~= 3 then
@@ -3130,8 +3235,7 @@ local function einzelbefehl(cmd)
       end
     end
     if fullClear then
-      local maxN = core.readInteger(0x01387F38) or 0
-      for i = 1, math.min(maxN, 2999) do
+      for i = 1, einheitObergrenze() do
         local u = 0x0138854C + i * 1168
         if core.readSmallInteger(u + 0x96) == ich and (core.readSmallInteger(u + 178) or 0) ~= 0 then
           core.writeSmallInteger(u + 178, 0)
@@ -3155,7 +3259,7 @@ local function einzelbefehl(cmd)
     for _, nr in ipairs(a.einheiten or {}) do
       nr = tonumber(nr) or 0
       local u = 0x0138854C + nr * 1168
-      if nr >= 1 and nr < 3200 and nr == math.floor(nr)
+      if nr >= 1 and nr <= MAX_UNIT_ID and nr == math.floor(nr)
          and core.readSmallInteger(u + 0x96) == ich and (core.readSmallInteger(u + 672) or 0) == 0 then
         festhalten[nr] = nil
         local k = nr // 32
@@ -3469,8 +3573,7 @@ local function einzelbefehl(cmd)
     local function loadOwnSoldiers()
       if ownSoldiersLoaded then return end
       ownSoldiersLoaded = true
-      local maxU = readInt(0x01387F38) or 0
-      if maxU < 0 then maxU = 0 elseif maxU > 2499 then maxU = 2499 end
+      local maxU = einheitObergrenze(readInt(0x01387F38) or 0)
       for i = 1, maxU do
         local su = 0x0138854C + i * 1168
         if (readWord(su + 0x8C) or 0) ~= 0
@@ -3623,8 +3726,7 @@ local function einzelbefehl(cmd)
       return false
     end
     local nr = tonumber(g.nr)
-    local maxB = core.readInteger(GEBAEUDE + 8) or 0
-    local maxValidB = math.min(maxB > 0 and (maxB - 1) or 0, MAX_BUILDINGS)
+    local maxValidB = gebaeudeObergrenze()
     if nr == nil or nr ~= math.floor(nr) or nr < 1 or nr > maxValidB then
       log(WARNING, string.format("GATE Nr %s abgelehnt: ausserhalb 1..%d", tostring(g.nr), maxValidB))
       return false
@@ -3663,8 +3765,7 @@ local function einzelbefehl(cmd)
       return false
     end
     local nr = tonumber(d.nr)
-    local maxB = core.readInteger(GEBAEUDE + 8) or 0
-    local maxValidB = math.min(maxB > 0 and (maxB - 1) or 0, MAX_BUILDINGS)
+    local maxValidB = gebaeudeObergrenze()
     if nr == nil or nr ~= math.floor(nr) or nr < 1 or nr > maxValidB then
       log(WARNING, string.format("DRAWBRIDGE Nr %s abgelehnt: ausserhalb 1..%d", tostring(d.nr), maxValidB))
       return false
@@ -4084,16 +4185,14 @@ local function einzelbefehl(cmd)
       if namen[w] then table.insert(teile, string.format("%s=%d", namen[w], ware(sp, w) or -1)) end
     end
     local gz, ez = {}, {}
-    local n = gebaeudeAnzahl() or 0
-    for i = 1, n - 1 do
+    for i = 1, gebaeudeObergrenze() do
       local b = GEBAEUDE + i * G_SCHRITT
       if (core.readSmallInteger(b + G_ZUSTAND) or 0) ~= 0 and core.readSmallInteger(b + G_BESITZER) == sp then
         local t = core.readSmallInteger(b + G_TYP) or -1
         gz[t] = (gz[t] or 0) + 1
       end
     end
-    local grenze = math.min(core.readInteger(0x01387F38) or 0, 2999)
-    for i = 1, grenze - 1 do
+    for i = 1, einheitObergrenze() do
       local u = 0x0138854C + i * 1168
       if (core.readSmallInteger(u + 0x8C) or 0) ~= 0 and core.readSmallInteger(u + 0x96) == sp then
         local t = core.readSmallInteger(u + 0x8E) or -1
@@ -4109,8 +4208,7 @@ local function einzelbefehl(cmd)
   if cmd.typen ~= nil and type(cmd.typen) == "table" then
     local sp = tonumber(cmd.typen.spieler)
     local zaehl, schluessel = {}, {}
-    local grenze = math.min(core.readInteger(0x01387F38) or 0, 2500)
-    for i = 1, grenze - 1 do
+    for i = 1, einheitObergrenze() do
       local b = 0x0138854C + i * 1168
       if (core.readSmallInteger(b + 0x8C) or 0) ~= 0 then
         local bes = core.readSmallInteger(b + 0x96) or -1
@@ -4183,8 +4281,7 @@ local function einzelbefehl(cmd)
     if typ == nil then return false end
     local n, sx, sy = 0, 0, 0
     local minx, maxx, miny, maxy = 9999, -1, 9999, -1
-    local grenze = math.min(core.readInteger(0x01387F38) or 0, 2500)
-    for i = 0, grenze - 1 do
+    for i = 1, einheitObergrenze() do
       local b = 0x0138854C + i * 1168
       if (core.readSmallInteger(b + 0x8C) or 0) ~= 0
          and (core.readSmallInteger(b + 0x8E) or -1) == typ
@@ -4219,8 +4316,7 @@ local function einzelbefehl(cmd)
     if type(r) ~= "table" or #r ~= 4 then return false end
     local x1, y1, x2, y2 = r[1], r[2], r[3], r[4]
     local zaehler = {}
-    local grenze = math.min(core.readInteger(0x01387F38) or 0, 2500)
-    for i = 0, grenze - 1 do
+    for i = 1, einheitObergrenze() do
       local b = 0x0138854C + i * 1168
       if (core.readSmallInteger(b + 0x8C) or 0) ~= 0 then
         local k = core.readInteger(b + 0xD4) or 0
@@ -4350,8 +4446,7 @@ local function einzelbefehl(cmd)
     local sp = tonumber(cmd.dichteste)
     if sp == nil then return false end
     local feld = {}
-    local grenze = math.min(core.readInteger(0x01387F38) or 0, 2500)
-    for i = 0, grenze - 1 do
+    for i = 1, einheitObergrenze() do
       local b = 0x0138854C + i * 1168
       if (core.readSmallInteger(b + 0x8C) or 0) ~= 0
          and (core.readSmallInteger(b + 0x96) or -1) == sp then
@@ -4385,8 +4480,7 @@ local function einzelbefehl(cmd)
   if cmd.kacheln ~= nil then
     local sp = tonumber(cmd.kacheln)
     local liste, n = {}, 0
-    local grenze = math.min(core.readInteger(0x01387F38) or 0, 2500)
-    for i = 0, grenze - 1 do
+    for i = 1, einheitObergrenze() do
       local b = 0x0138854C + i * 1168
       if (core.readSmallInteger(b + 0x8C) or 0) ~= 0
          and (sp == nil or (core.readSmallInteger(b + 0x96) or -1) == sp) then
@@ -4419,8 +4513,7 @@ local function einzelbefehl(cmd)
     if typ == nil or spA == nil or spB == nil then return false end
 
     local function finde(sp)
-      local grenze = math.min(core.readInteger(0x01387F38) or 0, 2500)
-      for i = 0, grenze - 1 do
+      for i = 1, einheitObergrenze() do
         local b = 0x0138854C + i * 1168
         if (core.readSmallInteger(b + 0x8C) or 0) ~= 0
            and (core.readSmallInteger(b + 0x8E) or -1) == typ
@@ -4468,8 +4561,7 @@ local function einzelbefehl(cmd)
     local sp = tonumber(cmd.spieler)
     if von == nil or nach == nil then return false end
     local gefunden = nil
-    local grenze = math.min(core.readInteger(0x01387F38) or 0, 2500)
-    for i = 0, grenze - 1 do
+    for i = 1, einheitObergrenze() do
       local b = 0x0138854C + i * 1168
       if (core.readSmallInteger(b + 0x8C) or 0) ~= 0
          and (core.readSmallInteger(b + 0x8E) or -1) == von
@@ -4531,8 +4623,7 @@ local function einzelbefehl(cmd)
       return false
     end
     local getroffen = 0
-    local grenze = math.min(core.readInteger(0x01387F38) or 0, 2500)
-    for i = 0, grenze - 1 do
+    for i = 1, einheitObergrenze() do
       local b = 0x0138854C + i * 1168
       if (core.readSmallInteger(b + 0x8C) or 0) ~= 0
          and (core.readSmallInteger(b + 0x8E) or -1) == von
@@ -5016,20 +5107,30 @@ local function handleCommand(cmd)
         and tonumber(c.player) ~= platzFest.sp and istSpielbefehl(c)
       local folgeWartet = not istAbbruchBefehl(c) and (aufgeschobenNeu > 0 or #aufgeschoben > 0)
       if konflikt or folgeWartet then
-        if paket == nil then
-          paket = { id = cmd.id, pending = 0, quittiert = false }
-          table.insert(aufgeschobeneQuittungen, paket)
+        if #aufgeschoben >= AUFGESCHOBEN_LIMITS.maxTiefe then
+          log(WARNING, string.format(
+            "AUFGESCHOBEN voll (max %d): Befehl verworfen (Spieler %s).",
+            AUFGESCHOBEN_LIMITS.maxTiefe, tostring(type(c) == "table" and c.player or "-")))
+          istAufgeschoben = true
+          fehler = fehler + 1
+          gut, err = false, "aufgeschoben_voll"
+        else
+          if paket == nil then
+            paket = { id = cmd.id, pending = 0, quittiert = false }
+            table.insert(aufgeschobeneQuittungen, paket)
+          end
+          local jetzt = tick()
+          paket.pending = paket.pending + 1
+          aufgeschobenNeu = aufgeschobenNeu + 1
+          aufgeschobenTakt = jetzt
+          table.insert(aufgeschoben, { cmd = c, paket = paket, erstellt = jetzt, versuche = 0 })
+          if konflikt then
+            log(INFO, string.format("SPIELER %s: Befehl aufgeschoben (Platz haelt Spieler %d bis zum naechsten Takt)",
+              tostring(c.player), platzFest.sp))
+          end
+          istAufgeschoben = true
+          gut, err = true, true
         end
-        paket.pending = paket.pending + 1
-        aufgeschobenNeu = aufgeschobenNeu + 1
-        aufgeschobenTakt = tick()
-        table.insert(aufgeschoben, { cmd = c, paket = paket })
-        if konflikt then
-          log(INFO, string.format("SPIELER %s: Befehl aufgeschoben (Platz haelt Spieler %d bis zum naechsten Takt)",
-            tostring(c.player), platzFest.sp))
-        end
-        istAufgeschoben = true
-        gut, err = true, true
       elseif type(c) == "table" and c.player ~= nil and c.eigenerPlatz == nil and c.eigenesGefecht == nil then
         gut, err = pcall(alsSpieler, c.player, einzelbefehl, c)
       else
@@ -5281,8 +5382,7 @@ local function bedingungErfuellt(w)
   if w.einheiten ~= nil and sp ~= nil then
     if tick() % 25 ~= 0 then return false end
     local n = 0
-    local grenze = math.min(core.readInteger(0x01387F38) or 0, 2500)
-    for i = 0, grenze - 1 do
+    for i = 1, einheitObergrenze() do
       local b = 0x0138854C + i * 1168
       if (core.readSmallInteger(b + 0x8C) or 0) ~= 0
          and (core.readSmallInteger(b + 0x96) or -1) == sp then
@@ -5633,7 +5733,30 @@ local function platzTick()
   end
   if platzFest ~= nil then
     platzFest.rest = (platzFest.rest or 1) - 1
-    if platzFest.rest > 0 then return end
+    if platzFest.rest > 0 then
+      if #aufgeschoben > 0 then
+        local behalten = {}
+        for _, eintrag in ipairs(aufgeschoben) do
+          local alter = (eintrag.erstellt ~= nil) and (t - eintrag.erstellt) or 0
+          if alter > AUFGESCHOBEN_LIMITS.maxAlterTakte then
+            log(WARNING, string.format(
+              "AUFGESCHOBEN abgelaufen (Alter %d > %d Takte): Befehl verworfen.",
+              alter, AUFGESCHOBEN_LIMITS.maxAlterTakte))
+            quittungFortschritt(eintrag.paket)
+          else
+            table.insert(behalten, eintrag)
+          end
+        end
+        aufgeschoben = behalten
+        if #aufgeschoben == 0 then
+          if #aufgeschobeneQuittungen > 0 then
+            verwerfeAufgeschoben("abgelaufene Warteschlange")
+          end
+          aufgeschobenTakt = nil
+        end
+      end
+      return
+    end
     core.writeInteger(SLOT_ICH, platzFest.alt)
     platzFest = nil
   end
@@ -5650,24 +5773,45 @@ local function platzTick()
   local blockiert = false
   for _, eintrag in ipairs(liste) do
     local c = eintrag.cmd
-    local konflikt = type(c) == "table" and c.player ~= nil and platzFest ~= nil
-      and tonumber(c.player) ~= platzFest.sp and istSpielbefehl(c)
-    if blockiert or konflikt then
-      blockiert = true
-      table.insert(aufgeschoben, eintrag)
+    local alter = (eintrag.erstellt ~= nil) and (t - eintrag.erstellt) or 0
+    if alter > AUFGESCHOBEN_LIMITS.maxAlterTakte then
+      log(WARNING, string.format(
+        "AUFGESCHOBEN abgelaufen (Alter %d > %d Takte): Befehl verworfen.",
+        alter, AUFGESCHOBEN_LIMITS.maxAlterTakte))
+      quittungFortschritt(eintrag.paket)
     else
-      if type(c) == "table" and c.id ~= nil and erledigt[c.id] then
-        quittungFortschritt(eintrag.paket)
-      else
-        local gut, err
-        if type(c) == "table" and c.player ~= nil and c.eigenerPlatz == nil and c.eigenesGefecht == nil then
-          gut, err = pcall(alsSpieler, c.player, einzelbefehl, c)
+      local konflikt = type(c) == "table" and c.player ~= nil and platzFest ~= nil
+        and tonumber(c.player) ~= platzFest.sp and istSpielbefehl(c)
+      if blockiert or konflikt then
+        eintrag.versuche = (eintrag.versuche or 0) + 1
+        if eintrag.versuche >= AUFGESCHOBEN_LIMITS.maxVersuche then
+          log(WARNING, string.format(
+            "AUFGESCHOBEN Limit (%d Versuche): Befehl verworfen.",
+            eintrag.versuche))
+          quittungFortschritt(eintrag.paket)
+        elseif #aufgeschoben >= AUFGESCHOBEN_LIMITS.maxTiefe then
+          log(WARNING, string.format(
+            "AUFGESCHOBEN voll (max %d): Befehl verworfen.",
+            AUFGESCHOBEN_LIMITS.maxTiefe))
+          quittungFortschritt(eintrag.paket)
         else
-          gut, err = pcall(einzelbefehl, c)
+          blockiert = true
+          table.insert(aufgeschoben, eintrag)
         end
-        if not gut then log(WARNING, "logik (aufgeschoben): " .. tostring(err)) end
-        if type(c) == "table" and c.id ~= nil then merkeErledigt(c.id) end
-        quittungFortschritt(eintrag.paket)
+      else
+        if type(c) == "table" and c.id ~= nil and erledigt[c.id] then
+          quittungFortschritt(eintrag.paket)
+        else
+          local gut, err
+          if type(c) == "table" and c.player ~= nil and c.eigenerPlatz == nil and c.eigenesGefecht == nil then
+            gut, err = pcall(alsSpieler, c.player, einzelbefehl, c)
+          else
+            gut, err = pcall(einzelbefehl, c)
+          end
+          if not gut then log(WARNING, "logik (aufgeschoben): " .. tostring(err)) end
+          if type(c) == "table" and c.id ~= nil then merkeErledigt(c.id) end
+          quittungFortschritt(eintrag.paket)
+        end
       end
     end
   end
@@ -5719,11 +5863,16 @@ do
   log(okA and gutA and INFO or WARNING, "ABSENDER beim Laden: " .. tostring(okA and textA or gutA))
 
 
-  local aktuell = nil
-  local fa = io.open("ucp/villagestudio/kern_aktuell.txt", "r")
-  if fa then aktuell = (fa:read("*l") or ""):match("^%s*(samurai_kern[%w_]*%.dll)%s*$"); fa:close() end
-  local okK, gutK, textK = pcall(kernLaden, aktuell)
-  log(INFO, "KERN beim Laden: " .. tostring(okK and textK or gutK) .. (aktuell and " (aus kern_aktuell.txt)" or ""))
+  if KERN_GUARD.optInAktiv() then
+    local aktuell = nil
+    local fa = io.open("ucp/villagestudio/kern_aktuell.txt", "r")
+    if fa then aktuell = (fa:read("*l") or ""):match("^%s*(samurai_kern[%w_]*%.dll)%s*$"); fa:close() end
+    local okK, gutK, textK = pcall(kernLaden, aktuell)
+    log((okK and gutK) and INFO or WARNING,
+      "KERN beim Laden: " .. tostring(okK and textK or gutK) .. (aktuell and " (aus kern_aktuell.txt)" or ""))
+  else
+    log(INFO, "KERN beim Laden: deaktiviert (kein explizites Opt-in gesetzt)")
+  end
 end
 
 

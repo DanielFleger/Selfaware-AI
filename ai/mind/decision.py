@@ -2313,11 +2313,14 @@ class MindEngine:
         tower_score = (
             ctx.tower_base_value * castle.tower_investment_bias * threat_mult + fort_fb_bonus
         )
-        enclose_score = (
-            ctx.wall_base_value * (1.25 if phase_wants_advance else 0.40)
-            if enclose_allowed
-            else 0.0
+        enclose_mult = (
+            1.45
+            if (
+                phase_wants_advance and not ctx.granary_exposed and castle.target_phase == "ENCLOSE"
+            )
+            else (1.25 if phase_wants_advance else 0.40)
         )
+        enclose_score = ctx.wall_base_value * enclose_mult if enclose_allowed else 0.0
         partial_wall_score = ctx.wall_base_value * 0.75 if not enclose_allowed else 0.35
 
         options = [

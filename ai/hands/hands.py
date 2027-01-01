@@ -624,19 +624,27 @@ def place_rows(text):
     return (x0, y0), rows
 
 
+def logs(text):
+    """[((x, y), rest), ...] of every tree a woodcutter fells, with its remaining log count, from the
+    bridge's tree list (abzug/baeume.txt) in game list order. Uses the exact same fellable filter as
+    `trees(text)` (non-orchard, state == FELLABLE_STATE, stage < GROWN_OUT, rest > 0) with zero extra
+    bridge queries."""
+    found = []
+    for x, y, state, stage, wood, kind in tree_rows(
+        text, ("x", "y", "zustand", "stufe", "rest", "art")
+    ):
+        if kind != ORCHARD_KIND and state == FELLABLE_STATE and stage < GROWN_OUT and wood > 0:
+            found.append(((x, y), wood))
+    return found
+
+
 def trees(text):
     """(x, y) of every tree a woodcutter fells, from the bridge's tree list (abzug/baeume.txt, a line of column names
     and a row per tree). The list also holds bushes and the trees of apple farms: on Green Haven 227 of its 1292 rows
     were fellable (counted 24.12.2026 in the list of team probe 7). A woodcutter takes a tree only in state 2, below
     the last stage of its growth and with wood left - read in the game's code on 04.10.2026 (findTree 0x004F3B90,
     docs/research/Spielwissen.md)."""
-    found = []
-    for x, y, state, stage, wood, kind in tree_rows(
-        text, ("x", "y", "zustand", "stufe", "rest", "art")
-    ):
-        if kind != ORCHARD_KIND and state == FELLABLE_STATE and stage < GROWN_OUT and wood > 0:
-            found.append((x, y))
-    return found
+    return [tile for tile, _wood in logs(text)]
 
 
 def tree_rows(text, wanted):
@@ -1517,6 +1525,11 @@ class Hands:
         """All trees of the map. The bridge writes them into its folder abzug; read_file returns that file's text."""
         self.ask({"rohstoffkarte": {"x0": 0, "y0": 0, "x1": 0, "y1": 0}}, "ROHSTOFFKARTE")
         return trees(read_file("baeume.txt"))
+
+    def tree_logs(self, read_file):
+        """[((x, y), rest), ...] of every fellable tree with remaining logs from one baeume.txt read."""
+        self.ask({"rohstoffkarte": {"x0": 0, "y0": 0, "x1": 0, "y1": 0}}, "ROHSTOFFKARTE")
+        return logs(read_file("baeume.txt"))
 
 
 class Goal(typing.NamedTuple):

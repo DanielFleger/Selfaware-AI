@@ -405,8 +405,8 @@ def test_what_did_not_come_in_counts_against_the_next_workshop():
     # eighteen, and six came: an enemy at their ways, or a way her map does not know
     p.shop_months[W.BOWS] = [(2, 6.0), (2, 6.0), (2, 6.0)]
     assert p.value(W.BOWS) == pytest.approx(full / 3)
-    # older months than run.RECENT no longer count, and more than was reckoned does not make her bolder
-    p.shop_months[W.BOWS] = [(0, 9.0)] * 3 + [(9, 6.0)] * run.RECENT
+    # older months than run.DELIVERED_RECENT no longer count, and more than was reckoned does not make her bolder
+    p.shop_months[W.BOWS] = [(0, 9.0)] * 3 + [(9, 6.0)] * run.DELIVERED_RECENT
     assert p.value(W.BOWS) == full
 
 

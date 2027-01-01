@@ -280,7 +280,105 @@ MECHANIC_ALIASES: dict[str, str] = {
     "kill": "scoring",
     "killmatrix": "scoring",
     "power": "scoring",
+    "forest": "forest",
+    "woodcutter": "forest",
+    "woodcutters": "forest",
+    "trees": "forest",
+    "tree": "forest",
+    "logging": "forest",
+    "lumber": "forest",
+    "saturation": "forest",
+    "ring": "ring",
+    "castle ring": "ring",
+    "small ring": "ring",
+    "enclose": "ring",
+    "enclosure": "ring",
+    "crenel": "ring",
+    "merlon": "ring",
+    "drawbridge": "ring",
+    "gatehouse": "ring",
+    "staging": "staging",
+    "pace": "staging",
+    "speed": "staging",
+    "movement speed": "staging",
+    "ticks per tile": "staging",
+    "rally": "staging",
+    "campaign staging": "staging",
+    "arrival sync": "staging",
 }
+
+# Authoritative, OpenSHC-verified supplemental mechanic topics merged alongside
+# `docs/shc_corpus/openshc_index.json` so `mechanic` and `search` expose them in <200ms.
+BUILTIN_EXTRA_MECHANICS: dict[str, dict[str, Any]] = {
+    "forest": {
+        "title": "Woodcutter Tree-by-Tree Harvesting, Delivery & Forest Saturation",
+        "openshc_files": [
+            "Map/Units/UpdateWoodcutter.cpp",
+            "Map/LandscapeState/findTree.cpp",
+            "Map/Buildings/UpdateWoodcuttersHut.cpp",
+            "Map/Units/ComputeGoodsProduced.cpp",
+        ],
+        "formulas": [
+            "Tree selection (`LandscapeState::findTree` @ `0x004F3B90`): scans `1 <= treeID < maxTreeCount` for reachable adult trees (`stage < 4`, `state == 2`, adjacent tile within `|deltaH| <= 16` in same navigable area) and picks strictly smallest Chebyshev distance (`distanceHigh`), breaking ties by lowest `treeID`.",
+            "Tree-by-tree log cycle (`UpdateWoodcutter.cpp` @ `0x0054C710`): fells and carries 1 log per trip until `hut.resources[RT_LOGS] >= 3` (`LOGS_A_ROUND = 3`), then saws all 3 logs into planks (`USWC_WORKING_6` -> `USWC_WORKING_5`) and hauls one plank batch to the stockpile (`24` ticks/tile each way = `48` ticks/tile round-trip; ~`233.7` ticks/log felling + ~`1396` ticks sawing/break).",
+            "Delivered wood per round (`ComputeGoodsProduced` @ `0x00530D70`): `12 * (max(100, fear_prod) + 50_skirmish) / 100` -> Vanilla F0 = `18`, Vanilla F-5 = `24` (`200%`), Ascension F-5 = `27.6` (`230%`); positive fear adds worker breaks instead of reducing trip size below base.",
+            "Forest saturation & marginal loss (`ai/brain/forest.py`): each extra woodcutter hut beyond local grove supply forces cutters onto farther trees (`+48 * walk_dist` ticks per log) and depletes finite trees earlier; evaluate per-hut marginal wood contribution (`Forest.marginal_estimates()` / `marginal_losses()`) before adding or demolishing huts.",
+        ],
+        "wiki_corrections": [
+            "Woodcutters do NOT choose random trees or reserve a tree exclusively while walking: `findTree` deterministically targets the nearest reachable adult tree by Chebyshev distance, and tile collision (`unitOrderWhenOnSameTile != 0`) forces arriving cutters to re-step or abort back to the hut.",
+            "Never hardcode `18` wood/round for all settings: `ComputeGoodsProduced` scales wood output with both skirmish `+50%` and negative fear (`-5` delivers `24` Vanilla / `27.6` Ascension).",
+        ],
+        "summary": "Woodcutters harvest tree-by-tree in deterministic Chebyshev order (3 logs per sawn plank batch, 48 ticks/tile round-trip). Avoid over-building huts on finite groves by tracking marginal delivery and saturation.",
+    },
+    "ring": {
+        "title": "Early Small Castle Ring, Wall/Moat/Gate Rules & Assassin Moat-Filling",
+        "openshc_files": [
+            "Map/Units/UpdateAssassin.cpp",
+            "Map/Units/UnitsState/isTribeAllAssassins.cpp",
+            "Map/TileMapState/advanceMoatDigProgress.cpp",
+            "Map/TileMapState/validateWallBuildPath.cpp",
+            "Map/TileMapState/placeWalls.cpp",
+        ],
+        "formulas": [
+            "Wall build reach from keep anchor (`ClickPlaceWall` `0x004819D0` / `0x00456FD0`): `45` (160), `50` (200), `60` (300), `70` (400-tile maps); walls cannot be placed within `7` orthogonal tiles of enemy buildings (`0x004A9200`), nor while any enemy is within `15` tiles or any unit stands on the drag.",
+            "Wall costs & heights (`placeWalls` `0x00502F30`, `0x0041C190`): low wall `0.25` stone/tile (`+60` height), high wall `0.5` stone/tile (`+90`), crenel `0.5` stone/tile (`+68`, merlon blocks climbing onto that tile); small/large gatehouse = `10`/`20` stone (`5x5`), drawbridge = `10` wood (`5x5`); moats & drawbridges require ground height `<= 12` (`setTerrain` `0x00512940`).",
+            "Early small ring doctrine (`ai/brain/ring.py`): wrap keep + granary (and nearby stone/iron when compact) with a low wall (`0.25` stone/tile) + `3-4` tile moat behind it (or double-wall with merloned crenels where elevation prevents digging) + one gatehouse with drawbridge.",
+            "Assassin moat-filling (`UpdateAssassin.cpp:166-190` & `UpdateAssassin.cpp:743-747`): assassins given `UIT_DIG_MOAT` / `UIT_FILL_MOAT` (`unknownDigMoatOrWallAttackFlag1015 == 1015`) enter `US_DIG` and fill enemy moats (`4 -> 0`); line `743` explicitly checks `UIT_DIG_MOAT || UIT_FILL_MOAT` to break wall-climb idle and switch into moat-filling state. Climbing still requires a pure-assassin tribe (`isTribeAllAssassins`).",
+            "Gatehouse auto-close vs stealthed assassins (`0x004224F0` / `0x00532BA0`): open gates close even before hidden assassins; without a drawbridge, an assassin climbs the shut gate on one tile before center (~`370` ticks exposed to keep/tower shooters).",
+        ],
+        "wiki_corrections": [
+            "Wiki guides often omit that Assassins CAN fill enemy moats (`UpdateAssassin.cpp:166` and `UpdateAssassin.cpp:743` `UIT_FILL_MOAT`), though paying 60-70g per Assassin instead of 5-12g per Slave is only justified when no cheaper sappers can reach an undefended moat.",
+            "A single low wall without a moat behind it or merloned double-wall behind it does NOT stop pure-assassin tribes; mixing even one non-assassin into the tribe disables wall climbing (`isTribeAllAssassins`).",
+        ],
+        "summary": "Build a compact early ring (low wall + 3-4 tile moat or crenelated double-wall + drawbridge gatehouse) to deny raids and assassin climbs; remember `UpdateAssassin.cpp:743` lets assassins fill moats on `UIT_FILL_MOAT` orders.",
+    },
+    "staging": {
+        "title": "Per-Speed-Class Campaign Staging, Pace Ticks-per-Tile & Arrival Synchronization",
+        "openshc_files": [
+            "Map/Units/UnitsState/updateUnits.cpp",
+            "Map/Units/UnitsState/calculateUnitMovementSpeed.cpp",
+            "Globals/DAT_UnitPropertiesDefinedData.hpp",
+        ],
+        "formulas": [
+            "Exact movement tick step (`updateUnits.cpp:558`): a unit advances `1/8` tile when `(moveTicks - lastMoveTick) > calculatedMovementSpeed + stateBasedSpeed + moveDelay`; flat-ground pace scales linearly with `(speed_level + 1)` (`~8 * (speed_level + 1)` ticks/tile).",
+            "Canonical Vanilla speed classes (`UNIT_MOVEMENT_SPEED_ARRAY[80]`): speed `1` (~`10.7-16` ticks/tile: Knight, Horse Archer, Archer, Assassin, Slave, Slinger, Spearman, Maceman); speed `2` (~`24` ticks/tile: Crossbowman, Pikeman, Lord, Monk, Fire Thrower); speed `3` (~`32` ticks/tile: Arab Swordsman, Ram, Siege Tower); speed `4` (~`40` ticks/tile: European Swordsman); speed `5` (~`48` ticks/tile: Fire Ballista); speed `6` (~`56` ticks/tile: Catapult).",
+            "Terrain & tribe penalties (`calculateUnitMovementSpeed.cpp` @ `0x0052F7E0`): uphill slope adds `+1` (`deltaH>=2`), `+3` (`>=4`), `+4` (`>=8`), `+5` (`>=12`); ford adds `+2`; marsh/moat adds `+3..+6`; mixed-type tribes without `freeUnitSpeeds` clamp faster members to the slowest tribe member (`isMatchingSpeed = true`).",
+            "Combined-arms campaign staging gate (`ai/brain/army.py`): stage at a `32`-tile standoff rally point (`_CAMPAIGN_STAGE_RADIUS = 16`, `_CAMPAIGN_STAGE_READY_FRAC = 0.75`) when per-unit or melee-vs-ranged spread exceeds `16` tiles; compute dynamic hold cap from the `ready_need`-th slowest unit's `(dist - 16) * pace[unit_type] * 1.25` (clamped `[240, 4500]` ticks) and release early on incoming fire, exposed lord, or `240`-tick progress stall.",
+        ],
+        "wiki_corrections": [
+            "In `UNIT_MOVEMENT_SPEED_ARRAY`, a LOWER `speed_level` means FASTER movement (`1` = fastest infantry/cavalry; `4` = slow Euro Swordsman; `6` = Catapult) because it is the tick delay threshold in `updateUnits.cpp:558`.",
+            "Attacking without per-speed-class staging sends fast Horse Archers/Knights (~`10.7-16` ticks/tile) hundreds of ticks ahead of Arab/Euro Swordsmen (`32-40` ticks/tile); because SHC shooters fire at one target at a time, staggered waves eat full enemy volley DPS piecemeal.",
+        ],
+        "summary": "Unit march pace in SHC scales with `(speed_level + 1)` ticks per 1/8-tile step plus slope/ford/moat penalties. Synchronize mixed-speed armies at a standoff staging point sized by per-class pace ticks-per-tile so fast units never die piecemeal before slow melee/siege arrive.",
+    },
+}
+
+
+def _load_mechanics(idx: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    merged = dict(idx.get("mechanics") or {})
+    for key, entry in BUILTIN_EXTRA_MECHANICS.items():
+        merged.setdefault(key, entry)
+    return merged
 
 
 def _norm(text: str) -> str:
@@ -384,7 +482,7 @@ def cmd_search(
     results: list[dict[str, Any]] = []
 
     # 1. Curated C++-verified mechanics (highest authority over community wikis)
-    for key, m in (idx.get("mechanics") or {}).items():
+    for key, m in _load_mechanics(idx).items():
         body = " ".join(
             [m.get("summary", "")]
             + m.get("formulas", [])
@@ -797,7 +895,7 @@ def cmd_building(query: str, corpus_dir: Path, as_json: bool = False) -> int:
 def cmd_mechanic(topic: str, corpus_dir: Path, as_json: bool = False) -> int:
     idx = _load_json(corpus_dir / "openshc_index.json")
     wiki = _load_json(corpus_dir / "wiki_articles.json")
-    mechanics = idx.get("mechanics") or {}
+    mechanics = _load_mechanics(idx)
 
     qn = _norm(topic)
     if qn == "list":

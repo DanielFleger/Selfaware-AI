@@ -143,6 +143,9 @@ CHECKED = 3  # source: own choice SAI 26.12.2026 - so many tiles beside a house 
 DRAWN = 4  # source: own choice SAI 26.12.2026 - whom his shooters see in so many steps from now on, they are busy with
 FIGHTS = 4  # source: own choice SAI 26.12.2026 - so many steps a man stands where he fights
 SAME = 3  # source: own choice SAI 26.12.2026 - who stand so near to each other share one reckoning of the ways
+# Max men stacked on one staging tile before a storm so departures synchronize (OpenSHC 0x0052F260).
+ABREAST = 3
+FROM_IT = 4
 GROUPS = 3  # source: own choice SAI 26.12.2026 - so many such reckonings at one look
 # So many tiles such a reckoning looks at, a castle and what lies around it: 0.15 seconds. source: own choice SAI 26.12.2026
 FIELD = 12000
@@ -215,6 +218,173 @@ REASONS = (
 
 def apart(one, other):
     return max(abs(one[0] - other[0]), abs(one[1] - other[1]))
+
+
+class PeasantAllocation(typing.NamedTuple):
+    """Result of balance-agnostic peasant opportunity-cost weighing (`weigh_peasant_allocation`)."""
+
+    choice: str  # "work" or winning military objective name
+    work_value: float  # gold/tick opportunity cost of diverting a peasant
+    military_value: (
+        float  # gold/tick marginal value of the winning military objective (0.0 if work)
+    )
+    net_gain: float  # military_value - work_value (0.0 if work wins)
+    unit_type: int | None  # winning military unit type, or None when "work" wins
+    scores: dict  # {option_name: net gold/tick score, including "work": 0.0}
+
+
+def _resolve_unit_gold_cost(unit_gold_cost, *, rules=None, unit_type=ASSASSIN):
+    """Resolve live unit gold cost without hardcoding Vanilla prices when `rules` provides it."""
+    if unit_gold_cost is not None:
+        return max(0.0, float(unit_gold_cost))
+    if rules is not None:
+        costs = getattr(rules, "unit_gold_cost", None) or getattr(rules, "unit_prices", None)
+        if costs and unit_type in costs and costs[unit_type] is not None:
+            return max(0.0, float(costs[unit_type]))
+    return float(assassin.COSTS)
+
+
+def peasant_opportunity_cost(
+    unit_gold_cost=None,
+    *,
+    open_workplace_rates=(),
+    open_jobs=0,
+    total_jobs_rate=0.0,
+    ticks_per_peasant=None,
+    castle_wants_gold=True,
+    building_payback_ticks=None,
+    min_yield_per_tick=None,
+    horizon_ticks=None,
+    rules=None,
+    unit_type=ASSASSIN,
+) -> float:
+    """Balance-agnostic gold/tick opportunity cost of diverting one peasant (plus `unit_gold_cost`
+    gold) to military instead of filling the highest-ranked open workplace.
+
+    Uses ranked marginal workplace output (`max(open_workplace_rates)`) rather than a dilute average
+    when per-workplace rates are supplied, adds queue-delay cost across remaining open workplaces
+    scaled by live `ticks_per_peasant`, and prices gold capital via live `rules` unit cost and
+    payback horizon."""
+    cost = _resolve_unit_gold_cost(unit_gold_cost, rules=rules, unit_type=unit_type)
+    horizon = float(
+        horizon_ticks
+        if horizon_ticks is not None and horizon_ticks > 0
+        else (
+            building_payback_ticks
+            if building_payback_ticks is not None and building_payback_ticks > 0
+            else aims.PAYS_BACK
+        )
+    )
+
+    ranked = sorted(
+        (max(0.0, float(r)) for r in open_workplace_rates if r is not None), reverse=True
+    )
+    if ranked:
+        marginal_work = ranked[0]
+        remaining_open_rate = sum(ranked[1:])
+    elif open_jobs > 0 and total_jobs_rate > 0:
+        marginal_work = max(0.0, float(total_jobs_rate)) / float(open_jobs)
+        remaining_open_rate = max(0.0, float(total_jobs_rate) - marginal_work)
+    else:
+        marginal_work = 0.0
+        remaining_open_rate = 0.0
+
+    # Queue-delay penalty across other open workplaces waiting behind this peasant slot.
+    queue_delay_rate = 0.0
+    if remaining_open_rate > 0.0 and ticks_per_peasant is not None:
+        tpp = float(ticks_per_peasant)
+        if math.isfinite(tpp) and tpp > 0.0:
+            queue_delay_rate = remaining_open_rate * min(1.0, tpp / horizon)
+        elif math.isinf(tpp) and tpp > 0.0:
+            queue_delay_rate = remaining_open_rate
+
+    capital_rate = 0.0
+    if castle_wants_gold and cost > 0.0:
+        base_yield = float(aims.YIELDS if min_yield_per_tick is None else min_yield_per_tick)
+        if building_payback_ticks is not None and building_payback_ticks > 0:
+            yield_rate = max(base_yield, 1.0 / float(building_payback_ticks))
+        else:
+            yield_rate = max(0.0, base_yield)
+        capital_rate = cost * yield_rate
+
+    return marginal_work + queue_delay_rate + capital_rate
+
+
+def weigh_peasant_allocation(
+    military_options,
+    *,
+    open_workplace_rates=(),
+    open_jobs=0,
+    total_jobs_rate=0.0,
+    ticks_per_peasant=None,
+    castle_wants_gold=True,
+    building_payback_ticks=None,
+    min_yield_per_tick=None,
+    horizon_ticks=None,
+    rules=None,
+) -> PeasantAllocation:
+    """Compare ranked marginal workplace output against military objective options using live
+    `rules` prices and live `ticks_per_peasant`.
+
+    Each entry in `military_options` may be a mapping or object with:
+      - `name` (or `purpose`): str
+      - `value_per_tick`: float (marginal gold/tick of one more soldier for this objective)
+      - `unit_type`: int (optional, default `ASSASSIN`)
+      - `unit_gold_cost`: float | None (optional; resolved from `rules` when omitted)
+      - `urgent`: bool (optional; urgent defense overrides normal economy opportunity cost)
+    """
+    baseline_work = peasant_opportunity_cost(
+        0.0,
+        open_workplace_rates=open_workplace_rates,
+        open_jobs=open_jobs,
+        total_jobs_rate=total_jobs_rate,
+        ticks_per_peasant=ticks_per_peasant,
+        castle_wants_gold=False,
+        building_payback_ticks=building_payback_ticks,
+        min_yield_per_tick=min_yield_per_tick,
+        horizon_ticks=horizon_ticks,
+        rules=rules,
+    )
+    scores = {"work": 0.0}
+    best = None  # (urgent_flag, net_gain, -idx, name, work_val, mil_val, unit_type)
+
+    for idx, opt in enumerate(military_options or ()):
+        if isinstance(opt, typing.Mapping):
+            name = str(opt.get("name") or opt.get("purpose") or f"option_{idx}")
+            mil_val = float(opt.get("value_per_tick", 0.0))
+            u_type = int(opt.get("unit_type", ASSASSIN))
+            u_cost = opt.get("unit_gold_cost")
+            urgent = bool(opt.get("urgent", False))
+        else:
+            name = str(getattr(opt, "name", None) or getattr(opt, "purpose", f"option_{idx}"))
+            mil_val = float(getattr(opt, "value_per_tick", 0.0))
+            u_type = int(getattr(opt, "unit_type", ASSASSIN))
+            u_cost = getattr(opt, "unit_gold_cost", None)
+            urgent = bool(getattr(opt, "urgent", False))
+        work_val = peasant_opportunity_cost(
+            u_cost,
+            open_workplace_rates=open_workplace_rates,
+            open_jobs=open_jobs,
+            total_jobs_rate=total_jobs_rate,
+            ticks_per_peasant=ticks_per_peasant,
+            castle_wants_gold=castle_wants_gold,
+            building_payback_ticks=building_payback_ticks,
+            min_yield_per_tick=min_yield_per_tick,
+            horizon_ticks=horizon_ticks,
+            rules=rules,
+            unit_type=u_type,
+        )
+        net = mil_val - work_val
+        scores[name] = net
+        if urgent or net > 0.0:
+            cand = (1 if urgent else 0, net, -idx, name, work_val, mil_val, u_type)
+            if best is None or cand[:3] > best[:3]:
+                best = cand
+
+    if best is None:
+        return PeasantAllocation("work", baseline_work, 0.0, 0.0, None, scores)
+    _, net, _, name, work_val, mil_val, u_type = best
+    return PeasantAllocation(name, work_val, mil_val, net, u_type, scores)
 
 
 def off(tile, house):
@@ -458,8 +628,9 @@ class Strikes:
     stands beside him. For her slaves who open a castle: "fills" - whether her hands know the order for it -, "spades" - her slaves
     at her keep whom no raid waits for -, "foes" and "allies"."""
 
-    def __init__(self, learnt=None):
+    def __init__(self, learnt=None, *, sync_storm=False):
         self.aims = aims.Aims(learnt)
+        self.sync_storm = bool(sync_storm)
         self.squads = []
         self.camps = []  # those to whom a lord has fallen (Camp), until she knows what they do next
         self.forward = (
@@ -2191,8 +2362,13 @@ class Strikes:
 
     @staticmethod
     def _pace(s, men):
-        """The ticks these need for a tile on the way to a lord: they run when most of them have not been sent at an enemy since they
-        were raised."""
+        """The ticks these need for a tile on the way to a lord: live pace from `s["fight"]`/`s["rules"]`
+        when present, else running when most have not been sent at an enemy yet."""
+        fight_tbl = s.get("fight")
+        if isinstance(fight_tbl, dict):
+            live_pace = (fight_tbl.get("pace") or {}).get(ASSASSIN)
+            if live_pace is not None and live_pace > 0:
+                return float(live_pace)
         fresh = sum(nr in s.get("unsent", ()) for nr in men)
         return assassin.RUN if 2 * fresh > len(men) else PACE
 
@@ -2279,18 +2455,42 @@ class Strikes:
             root = tuple(s["positions"][raid.middle_of(men, s["positions"])])
             others = self._other_ways(s, squad, scene, root, [press], men)
             press = max([press, *others], key=lambda one: one.brings)
+        begins = how == "begins"
+        use_sync = self.sync_storm or bool(s.get("sync_storm"))
         way, last, tree, longest = press.way, press.last, press.tree, 0
+        if begins and use_sync:
+            safe_last = self._safe(s, scene, way, last, men)
+            if safe_last is not None:
+                last = safe_last
+            else:
+                press.unsafe_gather = True
         press.door = self._door(s, scene, way, men, squad.enemy)
         within, known = self._in(scene, way[last:], len(men)), {}
         lefts = {nr: self._left(s, squad, tree, nr, way[: last + 1]) for nr in men}
         razing = {nr: self.goal[nr][1] for nr in men if nr in self.razes and nr in self.goal}
         walks = {}
         sides = self._own_sides(s, squad, scene, way, last, lefts)
+        if begins and use_sync:
+            updated_sides = {}
+            for nr, (his, at) in sides.items():
+                safe_at = self._safe(s, scene, his, at, [nr])
+                updated_sides[nr] = (his, at if safe_at is None else safe_at)
+            sides = updated_sides
+        spots = {}
+        if use_sync:
+            waits = {}
+            for nr in men:
+                wait_tile = tuple(sides[nr][0][sides[nr][1]] if nr in sides else way[last])
+                waits.setdefault(wait_tile, []).append(nr)
+            for tile, those in waits.items():
+                spots.update(self._spots(s, scene, tile, those))
+        pace = self._pace(s, men)
         for nr in men:
             if nr in sides:
                 his, at = sides[nr]
                 walks[nr], longest = at, max(longest, at)
-                to_it = scene.stations(his[: at + 1], PRICE) or [his[at]]
+                base_to = scene.stations(his[: at + 1], PRICE) or [his[at]]
+                to_it = [*base_to[:-1], spots[nr]] if use_sync else base_to
                 self._send(nr, ("lord", press.lord), to_it, his[at:], his[at:][::-1])
                 self.entry[nr] = [list(self._in(scene, his[at:], 1)), len(his) - at, None]
                 continue
@@ -2298,7 +2498,10 @@ class Strikes:
             walks[nr], longest = far, max(longest, far)
             if tiles[0] not in known:
                 known[tiles[0]] = scene.stations(tiles, PRICE) or [way[last]]
-            stations = [*stations, *known[tiles[0]]]
+            if use_sync:
+                stations = [*stations, *known[tiles[0]][:-1], spots[nr]]
+            else:
+                stations = [*stations, *known[tiles[0]]]
             self._send(nr, ("lord", press.lord), stations, way[last:], way[last:][::-1])
             self.entry[nr] = [list(within), len(way) - last, None]
         for (
@@ -2308,12 +2511,56 @@ class Strikes:
             razing.items()
         ):  # whoever has time until the last of them is there goes on with his house
             if walks[nr] < longest:
-                self.works[nr] = s["tick"] + (longest - walks[nr]) * PACE, house
+                self.works[nr] = s["tick"] + (longest - walks[nr]) * pace, house
         squad.storm, squad.wave, squad.tree, squad.poor = press, "storms", tree, False
         press.went.update(men)
         squad.prey, squad.hunts = set(), False
-        squad.limit = s["tick"] + int(1.5 * max(longest * PACE, press.meets)) + RESTS
+        squad.limit = s["tick"] + int(1.5 * max(longest * pace, press.meets)) + RESTS
         self.storms.append((squad.enemy, how, sorted(men), press))
+
+    @staticmethod
+    def _safe(s, scene, way, last, men):
+        """Return the latest index `n <= last` in `way` where `scene.safe(way[n])` holds (covered or
+        strictly outside every visible shooter's live range).
+
+        Returns `last` when `scene.safe(way[last])` and all `men` already stand within `THERE` of `way[last]`.
+        Returns `None` explicitly when NO safe earlier tile exists on `way[:last + 1]` (never silently
+        returns an unsafe tile!)."""
+        if not way or last < 0 or last >= len(way):
+            return None
+        if scene.safe(way[last]) and all(
+            apart(tuple(s["positions"][nr]), way[last]) <= THERE for nr in men
+        ):
+            return last
+        return next((n for n in range(last, -1, -1) if scene.safe(way[n])), None)
+
+    @staticmethod
+    def _spots(s, scene, tile, men):
+        """{man: waiting_tile}: spread men at most `ABREAST` per tile around `tile` within `FROM_IT`
+        walkable steps of no higher harm so departures synchronize instead of trickling off one stacked tile."""
+        if not men:
+            return {}
+        link, most, found, todo = scene.map.link, scene.harm(tile), {tile: 0}, [tile]
+        seen = not scene.hidden(tile)
+        for here in todo:
+            if len(found) * ABREAST >= len(men):
+                break
+            here_cell = weave.ways.cell(here)
+            for d, (dx, dy) in enumerate(weave.ways.STEPS):
+                other = here[0] + dx, here[1] + dy
+                if other in found or not link[here_cell] >> d & 1 or apart(other, tile) > FROM_IT:
+                    continue
+                if scene.harm(other) <= most and (seen or scene.hidden(other)):
+                    found[other] = 0
+                    todo.append(other)
+        spots, at = {}, s["positions"]
+        chosen = dict.fromkeys(todo[: max(1, math.ceil(len(men) / ABREAST))], 0)
+        room = max(ABREAST, math.ceil(len(men) / max(1, len(chosen))))
+        for nr in sorted(men, key=lambda nr: (apart(at[nr], tile), nr)):
+            free = [spot for spot, there in chosen.items() if there < room]
+            spots[nr] = min(free, key=lambda spot: (apart(spot, at[nr]), spot))
+            chosen[spots[nr]] += 1
+        return spots
 
     def _own_sides(self, s, squad, scene, way, last, lefts):
         """{man: (his own way in to the lord, the number of its tile where he waits)} for each whom it costs more health and time to
@@ -2486,6 +2733,12 @@ class Strikes:
                 now = press.worth / max(1.0, self._over(s, squad.enemy, brings, troop))
                 if self._regather(s, squad, scene, squad.units, "seen", now):
                     return None
+            if (
+                (self.sync_storm or bool(s.get("sync_storm")))
+                and come < march.TOGETHER * (len(waits) + len(theirs))
+                and self._steps_out(s, scene, there)
+            ):
+                return None
         leaves = castle.leaving(troop) / FULL
         stay = sum(left for _, left in troop) / FULL - leaves
         # who falls on the way out is raised anew, too - when another lord stands
@@ -2526,6 +2779,24 @@ class Strikes:
                 stations = self._in(scene, there, len(squad.units)) if there else []
                 self._send(nr, ("lord", unit), stations, there)
         return None
+
+    def _steps_out(self, s, scene, there):
+        """Move storm waiters currently under fire (`scene.marks(here)`) out to a safe waiting tile
+        using live shooter ranges (`scene.out(..., waits=True)`) and live assassin pace."""
+        pace = self._pace(s, there)
+        found = False
+        for nr in there:
+            here = tuple(s["positions"][nr])
+            if not scene.marks(here):
+                continue
+            way = scene.out(here, PRICE, waits=True, pace=pace)
+            if len(way) < 2:
+                continue
+            if nr in self.entry:
+                self.entry[nr][1] += len(way) - 1
+            self.path[nr] = scene.stations(way, PRICE) or [way[-1]]
+            found = True
+        return found
 
     @staticmethod
     def _gone(entry, far, here, reach):

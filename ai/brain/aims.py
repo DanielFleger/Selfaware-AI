@@ -185,11 +185,12 @@ class Others(typing.NamedTuple):
 
 
 class Unseen(typing.NamedTuple):
-    """The assassins an enemy can have, whom nobody sees (`s["his_assassins"]`, run.py)."""
+    """The assassins of an enemy she has seen and who still live as far as she knows (`s["his_assassins"]`, run.py).
+    The optional 3rd field `most` is preserved for backward compatibility and ignored in observation-only hiding."""
 
     all: int  # everywhere, now
     home: int  # of these at his castle: none who are known not to be there
-    most: float  # and never more than so many at once
+    most: float = math.inf  # legacy 3rd field preserved for backward compatibility
 
 
 class Way(typing.NamedTuple):
@@ -312,9 +313,16 @@ def castle_first(means, more):
     return max(by_gold, by_men), later
 
 
+def _strict_fairness(s):
+    """Whether opponent-identity-based priors (AI lord tables) must be suppressed."""
+    return bool(s.get("strict_fairness")) or s.get("fairness_profile") == "fair_human_strict"
+
+
 def felt(s, enemy):
     """What part of the worth of a house this enemy feels when it falls (FELT): whoever keeps as many soldiers as his gold buys, a human
-    player or a SamurAI, all of it."""
+    player or a SamurAI, all of it. Under strict fairness, never uses named AI lord identity."""
+    if _strict_fairness(s):
+        return 1.0
     return FELT if (s.get("rulers") or {}).get(enemy) in garrison.TABLES else 1.0
 
 
@@ -780,8 +788,9 @@ class Aims:
 
     def castle(self, s, enemy, entry, then, more=0, but=(), pace=assassin.PACE):
         """A storm.Storm on the way in to his lord, at his castle as it will stand at the tick `then`: whoever stands there now,
-        and as many more as a castle grows by until then (growth). `more`: so many men does she get until then; `but`:
-        these soldiers of his have fallen by then; `pace`: the ticks her men need for a tile of the way in."""
+        and as many more as a castle grows by until then (growth). `but`: these soldiers of his have fallen by then;
+        `pace`: the ticks her men need for a tile of the way in. `more` is accepted for backward compatibility and ignored
+        (F14: own future recruits are never added to hidden enemy assassins)."""
         scene, lord, kinds = s["scene"](), s["lord_tiles"][enemy], s["hostile_kinds"]
         fighters = {
             nr: (tile, kinds[nr])
@@ -790,12 +799,16 @@ class Aims:
         }
         by_kind = (s.get("defence_kinds") or {}).get(enemy, {})
         grown, fire = self.growth(s, enemy, then)
+        # F14: never synthesize unseen assassins via garrison growth reinforcement.
         hand = {
             kind: number
             for kind, number in by_kind.items()
-            if kind in FIGHT["health"] and kind not in assassin.SHOOTERS
+            if kind in FIGHT["health"] and kind not in assassin.SHOOTERS and kind != ASSASSIN
         }
-        most = garrison.KINDS.get((s.get("rulers") or {}).get(enemy), SPEARMAN)
+        ruler = None if _strict_fairness(s) else (s.get("rulers") or {}).get(enemy)
+        most = garrison.KINDS.get(ruler, SPEARMAN) if ruler is not None else SPEARMAN
+        if most == ASSASSIN:
+            most = SPEARMAN
         kind = max(hand, key=lambda kind: (hand[kind], kind), default=most)
         fighters.update({-n: (lord, kind) for n in range(1, round(grown) + 1)})
         comes = storm.comes_at(entry, lord, fighters, pace)
@@ -803,7 +816,7 @@ class Aims:
         if but:
             sees = [{nr: one for nr, one in seen.items() if nr not in but} for seen in sees]
             volleys = None
-        goal, hiding = self.health(s, enemy), self.hiding(s, enemy, more)
+        goal, hiding = self.health(s, enemy), self.hiding(s, enemy)
         there = storm.comes_at(entry, lord, {0: (lord, ASSASSIN)}, pace) if hiding else []
         where = there[0][0] if there else 0
         trap = stuck(entry, lord)
@@ -843,15 +856,21 @@ class Aims:
         Saladin goes from nobody to thirty, she asked for 20 men, then for 66 and then for 16 again, and in between she raised
         nobody (team probe 41, ticks 1,000 to 2,000)."""
         now, kinds = s["tick"], (s.get("defence_kinds") or {}).get(enemy, {})
-        fight = {kind: n for kind, n in kinds.items() if kind in FIGHT["health"] and kind != LORD}
+        fight = {
+            kind: n
+            for kind, n in kinds.items()
+            if kind in FIGHT["health"] and kind != LORD and kind != ASSASSIN
+        }
         shoot = sum(n for kind, n in fight.items() if kind in assassin.SHOOTERS)
         here = sum(fight.values()) - shoot, shoot
         looks = self.looks.setdefault(enemy, [])
+        if looks and now < looks[-1][0]:
+            looks.clear()
         if not looks or looks[-1][0] < now:
             looks.append((now, *here))
         while len(looks) > 1 and looks[1][0] <= now - WATCHED:
             looks.pop(0)
-        lord = (s.get("rulers") or {}).get(enemy)
+        lord = None if _strict_fairness(s) else (s.get("rulers") or {}).get(enemy)
         if lord in garrison.TABLES:
             more = [garrison.comes(lord, kind, now, then) for kind in (False, True)]
         else:
@@ -861,18 +880,21 @@ class Aims:
 
     @staticmethod
     def hiding(s, enemy, more=0):
-        """How many assassins of his may wait beside his lord unseen: as many as he can have there (Unseen) less those she sees - and
-        none once a soldier of hers is so near to him that she would see them. `more`: while she gets so many, he does, too."""
+        """How many assassins of his wait beside his lord unseen: observation-only (`max(0, his.home - shown)`),
+        and 0 once a soldier of hers is within `SEES` tiles of his lord (F14). `more` is accepted for backward
+        compatibility and ignored so projected own recruits are never added to hidden enemy assassins."""
         lord, his = s["lord_tiles"][enemy], (s.get("his_assassins") or {}).get(enemy)
         if his is None:
+            return 0
+        dying = set(s.get("dying") or ())
+        positions = s.get("positions") or {}
+        if any(apart(tile, lord) <= SEES for nr, tile in positions.items() if nr not in dying):
             return 0
         shown = sum(
             (s.get(where) or {}).get(enemy, {}).get(ASSASSIN, 0)
             for where in ("defence_kinds", "field_kinds")
         )
-        near = any(apart(tile, lord) <= SEES for tile in s["positions"].values())
-        there = 0 if near else max(0, his.home - shown)
-        return max(0, min(there + more, his.most - shown))
+        return max(0, his.home - shown)
 
     def expect(self, castle, men, worth, planned=False):
         """(the gold it brings, how likely his lord falls, how many men it costs, the ticks it takes) when these men go in, or go on
@@ -923,15 +945,15 @@ class Aims:
         # a part of those she has who are fewer than it takes with good luck would fall for nothing
         fewest = min(wanted, default=math.inf)
         some = {n for n in parts(have) if n >= fewest or n == have}
-        castles, found, tried = {(s["tick"] + walk, 0): there}, [], []
+        castles, found, tried = {s["tick"] + walk: there}, [], []
         for men in sorted({n for n in wanted if n > 0} | some):
             waits = wait(s, men - have, slaves - len(s.get("spades", ())))
             if waits == math.inf:
                 break
-            then, more = s["tick"] + walk + waits, max(0, men - have)
-            if (then, more) not in castles:
-                castles[then, more] = self.castle(s, enemy, way.entry, then, more, pace=pace)
-            castle = castles[then, more]
+            then = s["tick"] + walk + waits
+            if then not in castles:
+                castles[then] = self.castle(s, enemy, way.entry, then, pace=pace)
+            castle = castles[then]
             troop = castle.fresh(men + helpers)
             gold, chance, lost, ticks = self.expect(castle, troop, worth, planned=True)
             if opening:

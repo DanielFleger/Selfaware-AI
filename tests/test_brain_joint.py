@@ -269,7 +269,9 @@ def test_the_books_of_a_storm_hold_everybody_once(monkeypatch):
         assert takes[2 * n + 1] == (0, pytest.approx(aim.work - ticks + alone))
         part = aim.men / (aim.every - helpers)
         assert aim.lost == pytest.approx(max(0.0, lost - falls) * part)
-        assert raised[n] == aim.men - have
+        # F14 observation-only contract (8fc542e+): joint.storms NEVER passes future own
+        # recruits (`more`) into enemy hidden-assassin estimation.
+        assert raised[n] == 0.0
 
 
 def test_with_so_many_as_it_takes_and_a_few_more_whoever_of_them_is_on_the_way():

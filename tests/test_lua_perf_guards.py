@@ -445,7 +445,8 @@ def test_eye_json_equivalence_at_fire_and_empty_objects(tmp_path, monkeypatch):
     assert pl2["goods"] == [rt * 10 for rt in range(1, 25)]
 
     # Add units & buildings and verify counts + map cache hit across 50 ticks
-    mem[UNITS_STATE] = 5
+    # OpenSHC exclusive upper bounds: maxUnitsCount=6 scans slots 1..5; maxBuildingsCount=5 scans 1..4.
+    mem[UNITS_STATE] = 6
     for i, (st, owner, kind) in enumerate(
         [(2, 2, 22), (2, 2, 22), (0, 2, 22), (2, 1, 55), (2, 2, 24)], start=1
     ):
@@ -453,7 +454,7 @@ def test_eye_json_equivalence_at_fire_and_empty_objects(tmp_path, monkeypatch):
         mem[u + 0x8C] = st
         mem[u + 0x96] = owner
         mem[u + 0x8E] = kind
-    mem[BUILDING_COUNT] = 4
+    mem[BUILDING_COUNT] = 5
     for i, (st, owner, kind) in enumerate(
         [(1, 2, 40), (3, 2, 40), (1, 2, 10), (1, 1, 10)], start=1
     ):
@@ -708,7 +709,7 @@ def test_logik_lagebild_area_cache_and_fire_binary_search(tmp_path, monkeypatch)
     mem: dict[int, int] = {
         TICK: 77,
         SLOT_ICH: 1,
-        UNITS_STATE: 120,
+        UNITS_STATE: 121,
         BUILDING_COUNT: 61,
         0x02350304: 7,  # 6 fire slots
     }

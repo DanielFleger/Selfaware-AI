@@ -6,9 +6,10 @@ OpenSHC (`src/OpenSHC/`) and UCP3 `rebalancer-1.1.9` (`constants.lua` / `init.lu
 
 from __future__ import annotations
 
+import collections
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Mapping
+from typing import Mapping, Sequence
 
 _EMPTY_MAP: Mapping = MappingProxyType({})
 
@@ -218,7 +219,9 @@ def goods_get(goods: Mapping | None, ware: int, default: int = 0) -> int:
 
 
 # --- OpenSHC UnitType IDs (OpenSHC/Map/Units/UnitType.hpp) ---
+UT_NONE = 0
 UT_PEASANT = 1
+UT_BURNINGMAN = 2
 UT_WOODCUTTER = 3
 UT_FLETCHER = 4
 UT_TUNNELER = 5
@@ -254,15 +257,38 @@ UT_HEALER = 34
 UT_DRUNK = 35
 UT_INNKEEPER = 36
 UT_E_MONK = 37
+UT_E_ARCHER_DEBUG = 38
 UT_S_CATAPULT = 39
 UT_S_TREBUCHET = 40
 UT_S_MANGONEL = 41
+UT_TRADER = 42
+UT_TRADERHORSE = 43
+UT_ANTELOPESHDEER = 44
+UT_LIONSHWOLF = 45
+UT_RABBIT = 46
+UT_CAMELSHBEAR = 47
+UT_CROW = 48
+UT_SEAGULL = 49
+UT_S_SIEGETENT = 50
+UT_COW = 51
+UT_HUNTERDOG = 52
 UT_FIREFIGHTER = 53
+UT_GHOST = 54
 UT_LORD = 55
+UT_LADY = 56
+UT_JESTER = 57
 UT_S_TOWER = 58
 UT_S_BATTERINGRAM = 59
 UT_S_SHIELD = 60
 UT_S_BALLISTA = 61
+UT_CHICKEN = 62
+UT_MOTHER = 63
+UT_CHILD = 64
+UT_JUGGLER = 65
+UT_FIREEATER = 66
+UT_CAGEDOG = 67
+UT_BURNING_ANIMAL_BIG = 68
+UT_BURNING_ANIMAL_SMALL = 69
 UT_A_ARCHER = 70
 UT_A_SLAVE = 71
 UT_A_SLINGER = 72
@@ -271,6 +297,271 @@ UT_A_HARCHER = 74
 UT_A_SWORDSMAN = 75
 UT_A_FIRETHROWER = 76
 UT_S_FBALLISTA = 77
+UT_UNKNOWN2 = 78
+UT_UNKNOWN3 = 79
+
+# --- Canonical SHC 1.41 HD (3BB0A8C1) 80x80 Melee Matrix & UNIT_CAN_MELEE ---
+# Extracted directly from DAT_UnitPropertiesDefinedData (base 0x00B4DF4C):
+#   MELEE_DAMAGE[80][80] @ +0x0F14 (VA 0x00B4EE60, 25,600 bytes LE int32, row-major attacker x defender)
+#   UNIT_CAN_MELEE[80]   @ +0x7B34 (VA 0x00B55A80, 320 bytes LE int32)
+MELEE_MATRIX_DIM = 80
+REBALANCER_MELEE_DEFENDER_INDICES: tuple[int, ...] = tuple(range(1, 78))
+VANILLA_MELEE_MATRIX_SHA256 = "2b87aec0d5d5783d4dcf59cfa73106e9bc8a34e9e797f4bfc704694fd6eb3510"
+
+_VANILLA_CAN_MELEE_IDS: frozenset[int] = frozenset(
+    {
+        3,
+        5,
+        6,
+        7,
+        19,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        35,
+        37,
+        45,
+        52,
+        55,
+        57,
+        67,
+        70,
+        71,
+        72,
+        73,
+        74,
+        75,
+        76,
+    }
+)
+VANILLA_UNIT_CAN_MELEE: tuple[bool, ...] = tuple(
+    uid in _VANILLA_CAN_MELEE_IDS for uid in range(MELEE_MATRIX_DIM)
+)
+
+
+def _build_vanilla_melee_matrix() -> tuple[tuple[int, ...], ...]:
+    """Reconstruct the exact bit-for-bit SHC 1.41 HD (3BB0A8C1) 80x80 MELEE_DAMAGE table."""
+    specs: tuple[tuple[tuple[int, ...], int, dict[int, int]], ...] = (
+        (
+            (
+                0,
+                1,
+                2,
+                4,
+                9,
+                10,
+                11,
+                12,
+                13,
+                14,
+                15,
+                16,
+                17,
+                18,
+                20,
+                21,
+                29,
+                30,
+                31,
+                32,
+                33,
+                34,
+                35,
+                36,
+                38,
+                39,
+                40,
+                41,
+                42,
+                43,
+                44,
+                46,
+                48,
+                49,
+                50,
+                51,
+                53,
+                54,
+                56,
+                57,
+                58,
+                59,
+                60,
+                61,
+                62,
+                63,
+                64,
+                65,
+                66,
+                68,
+                69,
+                78,
+                79,
+            ),
+            2,
+            {50: 0},
+        ),
+        ((3, 7, 8), 20, {50: 0, 54: 2, 68: 2, 69: 2, 71: 40, 72: 30, 78: 2, 79: 2}),
+        ((5,), 25, {50: 0, 54: 2, 68: 2, 69: 2, 71: 40, 72: 30, 78: 2, 79: 2}),
+        ((6,), 10, {45: 20, 50: 0, 54: 1, 67: 20, 68: 2, 69: 2, 71: 20, 72: 15, 78: 2, 79: 2}),
+        ((19,), 20, {50: 0, 54: 2, 68: 2, 69: 2, 71: 30, 72: 25, 78: 2, 79: 2}),
+        ((22, 23, 71), 10, {40: 2, 50: 0, 54: 1, 68: 2, 69: 2, 71: 20, 72: 20, 78: 2, 79: 2}),
+        ((24,), 20, {29: 100, 40: 6, 50: 0, 54: 2, 68: 2, 69: 2, 71: 40, 72: 30, 78: 2, 79: 2}),
+        ((25,), 20, {29: 100, 40: 12, 50: 0, 54: 2, 68: 2, 69: 2, 71: 40, 72: 40, 78: 2, 79: 2}),
+        (
+            (26,),
+            75,
+            {
+                0: 20,
+                27: 25,
+                28: 25,
+                40: 20,
+                50: 0,
+                54: 7,
+                68: 2,
+                69: 2,
+                71: 150,
+                72: 120,
+                78: 2,
+                79: 2,
+            },
+        ),
+        (
+            (27, 75),
+            100,
+            {
+                0: 20,
+                27: 50,
+                28: 50,
+                40: 40,
+                50: 0,
+                54: 10,
+                68: 2,
+                69: 2,
+                71: 200,
+                72: 150,
+                78: 2,
+                79: 2,
+            },
+        ),
+        (
+            (28,),
+            80,
+            {
+                0: 20,
+                27: 50,
+                28: 50,
+                40: 30,
+                50: 0,
+                54: 8,
+                68: 2,
+                69: 2,
+                71: 160,
+                72: 120,
+                78: 2,
+                79: 2,
+            },
+        ),
+        ((37,), 50, {50: 0, 54: 5, 68: 2, 69: 2, 71: 80, 72: 80, 78: 2, 79: 2}),
+        ((45, 47), 100, {50: 0, 54: 10, 68: 2, 69: 2, 78: 2, 79: 2}),
+        ((52,), 10, {46: 50, 50: 0, 54: 1, 68: 2, 69: 2, 71: 20, 72: 15, 78: 2, 79: 2}),
+        ((55,), 150, {50: 0, 54: 10, 68: 2, 69: 2, 71: 200, 72: 200, 78: 2, 79: 2}),
+        ((67,), 50, {50: 0, 54: 5, 68: 2, 69: 2, 78: 2, 79: 2}),
+        (
+            (70,),
+            10,
+            {
+                22: 15,
+                23: 15,
+                24: 15,
+                25: 15,
+                26: 15,
+                27: 15,
+                28: 15,
+                40: 2,
+                50: 0,
+                54: 1,
+                68: 2,
+                69: 2,
+                70: 20,
+                71: 30,
+                72: 30,
+                73: 20,
+                74: 20,
+                75: 20,
+                76: 20,
+                77: 20,
+                78: 2,
+                79: 2,
+            },
+        ),
+        ((72, 74), 20, {40: 2, 50: 0, 54: 1, 68: 2, 69: 2, 71: 25, 72: 25, 78: 2, 79: 2}),
+        ((73,), 80, {40: 2, 50: 0, 54: 1, 68: 2, 69: 2, 71: 250, 72: 250, 78: 2, 79: 2}),
+        ((76,), 15, {40: 2, 50: 0, 54: 1, 68: 2, 69: 2, 71: 25, 78: 2, 79: 2}),
+        ((77,), 10, {40: 2, 50: 0, 54: 1, 68: 2, 69: 2, 71: 20, 78: 2, 79: 2}),
+    )
+    rows: list[tuple[int, ...] | None] = [None] * MELEE_MATRIX_DIM
+    for att_ids, default_val, overrides in specs:
+        row = [default_val] * MELEE_MATRIX_DIM
+        for def_id, val in overrides.items():
+            row[def_id] = val
+        frozen_row = tuple(row)
+        for att in att_ids:
+            rows[att] = frozen_row
+    assert all(r is not None for r in rows), "Incomplete VANILLA_MELEE_MATRIX specification"
+    return tuple(r for r in rows if r is not None)
+
+
+VANILLA_MELEE_MATRIX: tuple[tuple[int, ...], ...] = _build_vanilla_melee_matrix()
+
+
+def _modal_melee_value(row: Sequence[int]) -> int:
+    """Modal melee damage across rebalancer defender indices 1..77 (tie-broken by UT_E_ARCHER)."""
+    counts = collections.Counter(row[d] for d in REBALANCER_MELEE_DEFENDER_INDICES)
+    return max(counts.keys(), key=lambda v: (counts[v], v == row[UT_E_ARCHER], -v))
+
+
+def build_melee_matrix(
+    base_matrix: Sequence[Sequence[int]] = VANILLA_MELEE_MATRIX,
+    unit_base_melee: Mapping[int, int | None] | None = None,
+    unit_melee_vs: Mapping[int, Mapping[int, int | None]] | None = None,
+) -> tuple[tuple[int, ...], ...]:
+    """Overlay `baseMeleeDamage` (over indices 1..77, preserving 0, 78, 79) then `meleeDamageVs`."""
+    rows = [list(row) for row in base_matrix]
+    if unit_base_melee:
+        for att, base_dmg in unit_base_melee.items():
+            ia = int(att)
+            if base_dmg is not None and 0 <= ia < MELEE_MATRIX_DIM:
+                bm = int(base_dmg)
+                for def_id in REBALANCER_MELEE_DEFENDER_INDICES:
+                    rows[ia][def_id] = bm
+    if unit_melee_vs:
+        for att, vs_row in unit_melee_vs.items():
+            ia = int(att)
+            if 0 <= ia < MELEE_MATRIX_DIM and vs_row:
+                for vic, dmg in vs_row.items():
+                    iv = int(vic)
+                    if dmg is not None and 0 <= iv < MELEE_MATRIX_DIM:
+                        rows[ia][iv] = int(dmg)
+    return tuple(tuple(r) for r in rows)
+
+
+def effective_melee_matrix(rules: LiveRuleset | CombatRules) -> tuple[tuple[int, ...], ...]:
+    """Return the exact canonical 80x80 melee damage matrix for `LiveRuleset` or `CombatRules`."""
+    explicit = getattr(rules, "unit_melee_matrix", None)
+    if explicit is not None:
+        return explicit
+    u_base = getattr(rules, "unit_base_melee", None)
+    u_vs = getattr(rules, "unit_melee_vs", None)
+    if not u_base and not u_vs:
+        return VANILLA_MELEE_MATRIX
+    return build_melee_matrix(VANILLA_MELEE_MATRIX, u_base, u_vs)
+
 
 # Fear factor building groups from OpenSHC recomputeAllFearFactors.cpp (0x0040B260)
 BAD_FEAR_BUILDINGS: tuple[int, ...] = (
@@ -529,6 +820,7 @@ class LiveRuleset:
     unit_building_damage: Mapping[int, int] = field(default_factory=_empty_map)
     unit_base_melee: Mapping[int, int] = field(default_factory=_empty_map)
     unit_melee_vs: Mapping[int, Mapping[int, int]] = field(default_factory=_empty_map)
+    unit_melee_matrix: tuple[tuple[int, ...], ...] | None = None
     global_skirmish_bonus: bool = True
     iron_double_pickup: bool = False
     leather_per_cow: int = 3
@@ -623,6 +915,34 @@ class LiveRuleset:
         from ai.corpus.fingerprint import balance_fingerprint
 
         return balance_fingerprint(self)
+
+    @property
+    def melee_matrix(self) -> tuple[tuple[int, ...], ...]:
+        """Full 80x80 immutable melee damage matrix (`MELEE_DAMAGE[attacker][defender]`)."""
+        return effective_melee_matrix(self)
+
+    def melee_damage_for(self, attacker: int, defender: int) -> int:
+        """Exact melee damage per contact tick for `(attacker, defender)` in `0..79`."""
+        return self.melee_matrix[int(attacker)][int(defender)]
+
+    @property
+    def melee_fingerprint(self) -> str:
+        """Canonical 16-hex SHA-256 80x80 melee fingerprint (`openshc-tools-ai.melee.v1`)."""
+        from ai.corpus.fingerprint import toolkit_melee_fingerprint
+
+        return toolkit_melee_fingerprint(self)
+
+    @property
+    def melee_matrix_complete(self) -> bool:
+        """True when all 80 melee rows are backed by complete Vanilla/JSON/RAM data."""
+        return self.field_provenance.get("melee_matrix_complete", "true") == "true"
+
+    @property
+    def melee_rows_probed(self) -> int:
+        """Count of melee attacker rows (`0..80`) represented in this ruleset's provenance."""
+        raw = self.field_provenance.get("melee_rows_probed", "80/80")
+        head = str(raw).split("/", 1)[0]
+        return int(head) if head.isdigit() else MELEE_MATRIX_DIM
 
     @property
     def is_modded(self) -> bool:
@@ -1020,7 +1340,14 @@ def vanilla_ruleset() -> LiveRuleset:
             ((40000, 3000), (20000, 7000), (10000, 10000), (7000, 20000), (3000, 40000)),
         ),
         no_rush_ticks_table=(0, 12000, 24000, 48000, 72000),
-        field_provenance=MappingProxyType({"unit_range": "openshc_141_base"}),
+        field_provenance=MappingProxyType(
+            {
+                "unit_range": "openshc_141_base",
+                "melee_matrix": "openshc_141_base",
+                "melee_matrix_complete": "true",
+                "melee_rows_probed": "80/80",
+            }
+        ),
     )
 
 
@@ -1120,6 +1447,8 @@ class CombatRules:
     reduce_height_advantage_requested: bool = False
     reduce_height_advantage_extreme_only: bool = True
     is_extreme_edition: bool = False
+    unit_speed_level: Mapping[int, int | None] = field(default_factory=_empty_map)
+    unit_melee_matrix: tuple[tuple[int, ...], ...] | None = None
 
     @property
     def height_advantage_reduced(self) -> bool:
@@ -1148,10 +1477,20 @@ class CombatRules:
 
     def melee_damage(self, attacker_type: int, victim_type: int) -> int | None:
         """Melee damage per contact tick for `(attacker_type, victim_type)`, preserving explicit overrides & `0`."""
+        if self.unit_melee_matrix is not None:
+            if 0 <= attacker_type < len(self.unit_melee_matrix):
+                row_m = self.unit_melee_matrix[attacker_type]
+                if 0 <= victim_type < len(row_m):
+                    return row_m[victim_type]
+            return None
         row = self.unit_melee_vs.get(attacker_type)
         if row is not None and victim_type in row:
             return row[victim_type]
         return self.unit_base_melee.get(attacker_type)
+
+    def speed_level_of(self, unit_type: int) -> int | None:
+        """Movement speed level for `unit_type`, or `None` when unknown."""
+        return self.unit_speed_level.get(unit_type)
 
     def range_of(self, unit_type: int) -> int | None:
         """Nominal projectile range in tiles for `unit_type`, or `None` when unknown."""
@@ -1274,7 +1613,7 @@ def vanilla_combat_rules() -> CombatRules:
                 UT_E_MONK: 7000,
                 UT_S_CATAPULT: 1500,
                 UT_S_TREBUCHET: 1000,
-                UT_S_MANGONEL: 3000,
+                UT_S_MANGONEL: 1500,
                 UT_LORD: 150,
                 UT_S_TOWER: 8000,
                 UT_S_BATTERINGRAM: 8000,
@@ -1324,56 +1663,23 @@ def vanilla_combat_rules() -> CombatRules:
             }
         ),
         unit_base_melee=MappingProxyType(
-            {
-                UT_PEASANT: 2,
-                UT_WOODCUTTER: 20,
-                UT_TUNNELER: 25,
-                UT_E_ARCHER: 10,
-                UT_E_XBOW: 10,
-                UT_E_SPEAR: 20,
-                UT_E_PIKE: 20,
-                UT_E_MACE: 75,
-                UT_E_SWORD: 100,
-                UT_E_KNIGHT: 80,
-                UT_E_LADDER: 2,
-                UT_E_ENGINEER: 2,
-                UT_E_MONK: 50,
-                UT_LORD: 150,
-                UT_A_ARCHER: 10,
-                UT_A_SLAVE: 10,
-                UT_A_SLINGER: 20,
-                UT_A_ASSASSIN: 80,
-                UT_A_HARCHER: 20,
-                UT_A_SWORDSMAN: 100,
-                UT_A_FIRETHROWER: 15,
-            }
+            {att: _modal_melee_value(VANILLA_MELEE_MATRIX[att]) for att in range(MELEE_MATRIX_DIM)}
         ),
         unit_melee_vs=MappingProxyType(
             {
-                UT_E_MACE: MappingProxyType({UT_E_SWORD: 25, UT_E_KNIGHT: 25, UT_LORD: 75}),
-                UT_E_SWORD: MappingProxyType({UT_E_SWORD: 50, UT_E_KNIGHT: 50, UT_LORD: 100}),
-                UT_E_KNIGHT: MappingProxyType(
-                    {UT_E_SWORD: 50, UT_E_KNIGHT: 50, UT_LORD: 80, UT_S_TREBUCHET: 30}
-                ),
-                UT_A_ASSASSIN: MappingProxyType(
+                att: MappingProxyType(
                     {
-                        UT_LORD: 80,
-                        UT_E_SWORD: 80,
-                        UT_E_KNIGHT: 80,
-                        UT_A_SLAVE: 250,
-                        UT_A_SLINGER: 250,
-                        UT_S_TREBUCHET: 2,
+                        vic: VANILLA_MELEE_MATRIX[att][vic]
+                        for vic in range(MELEE_MATRIX_DIM)
+                        if VANILLA_MELEE_MATRIX[att][vic]
+                        != _modal_melee_value(VANILLA_MELEE_MATRIX[att])
                     }
-                ),
-                UT_A_SWORDSMAN: MappingProxyType(
-                    {
-                        UT_E_SWORD: 50,
-                        UT_E_KNIGHT: 50,
-                        UT_LORD: 100,
-                        UT_A_SLAVE: 200,
-                        UT_A_SLINGER: 150,
-                    }
-                ),
+                )
+                for att in range(MELEE_MATRIX_DIM)
+                if any(
+                    VANILLA_MELEE_MATRIX[att][vic] != _modal_melee_value(VANILLA_MELEE_MATRIX[att])
+                    for vic in range(MELEE_MATRIX_DIM)
+                )
             }
         ),
         unit_shot_cycle_ticks=BASE_UNIT_SHOT_CYCLES,
@@ -1387,6 +1693,39 @@ def vanilla_combat_rules() -> CombatRules:
         reduce_height_advantage_requested=False,
         reduce_height_advantage_extreme_only=True,
         is_extreme_edition=False,
+        unit_speed_level=MappingProxyType(
+            {
+                UT_TUNNELER: 1,
+                UT_E_ARCHER: 1,
+                UT_E_XBOW: 2,
+                UT_E_SPEAR: 1,
+                UT_E_PIKE: 2,
+                UT_E_MACE: 1,
+                UT_E_SWORD: 4,
+                UT_E_KNIGHT: 1,
+                UT_E_LADDER: 1,
+                UT_E_ENGINEER: 1,
+                UT_PRIEST: 2,
+                UT_E_MONK: 2,
+                UT_S_CATAPULT: 6,
+                UT_S_TREBUCHET: 1,
+                UT_S_MANGONEL: 1,
+                UT_LORD: 2,
+                UT_S_TOWER: 3,
+                UT_S_BATTERINGRAM: 3,
+                UT_S_SHIELD: 1,
+                UT_S_BALLISTA: 1,
+                UT_A_ARCHER: 1,
+                UT_A_SLAVE: 1,
+                UT_A_SLINGER: 1,
+                UT_A_ASSASSIN: 1,
+                UT_A_HARCHER: 1,
+                UT_A_SWORDSMAN: 3,
+                UT_A_FIRETHROWER: 2,
+                UT_S_FBALLISTA: 5,
+            }
+        ),
+        unit_melee_matrix=VANILLA_MELEE_MATRIX,
     )
 
 
@@ -1416,6 +1755,7 @@ def combat_rules_from_ruleset(
     u_melee_vs: dict[int, dict[int, int | None]] = {
         k: dict(v) for k, v in base.unit_melee_vs.items()
     }
+    u_speed: dict[int, int | None] = dict(base.unit_speed_level)
     u_range: dict[int, int | None] = dict(base.unit_nominal_range)
     field_prov = dict(base.field_provenance)
 
@@ -1431,16 +1771,66 @@ def combat_rules_from_ruleset(
     if rules.unit_stone_damage:
         u_sling.update(rules.unit_stone_damage)
         field_prov["unit_sling_damage"] = provenance
-    if rules.unit_base_melee:
-        for att, dmg in rules.unit_base_melee.items():
-            u_base_m[att] = dmg
-            # Rebalancer baseMeleeDamage overwrites the base row before explicit meleeDamageVs!
-            u_melee_vs[att] = {}
-        field_prov["unit_base_melee"] = provenance
-    if rules.unit_melee_vs:
-        for att, row in rules.unit_melee_vs.items():
-            u_melee_vs.setdefault(att, {}).update(row)
-        field_prov["unit_melee_vs"] = provenance
+    if rules.unit_speed_level:
+        u_speed.update(rules.unit_speed_level)
+        field_prov["unit_speed_level"] = provenance
+
+    # Exact rebalancer-1.1.9 80x80 melee semantics: baseMeleeDamage overwrites named defenders
+    # 1..77 (preserving 0, 78, 79) BEFORE applying individual meleeDamageVs overrides.
+    m_matrix: tuple[tuple[int, ...], ...] | None = base.unit_melee_matrix
+    if m_matrix is not None:
+        if rules.unit_melee_matrix is not None and m_matrix == VANILLA_MELEE_MATRIX:
+            m_matrix = rules.unit_melee_matrix
+        elif rules.unit_melee_matrix is not None:
+            merged_rows = [list(r) for r in m_matrix]
+            for att in range(MELEE_MATRIX_DIM):
+                if rules.unit_melee_matrix[att] != VANILLA_MELEE_MATRIX[att]:
+                    for vic in range(MELEE_MATRIX_DIM):
+                        if rules.unit_melee_matrix[att][vic] != VANILLA_MELEE_MATRIX[att][vic]:
+                            merged_rows[att][vic] = rules.unit_melee_matrix[att][vic]
+            m_matrix = tuple(tuple(r) for r in merged_rows)
+        elif rules.unit_base_melee or rules.unit_melee_vs:
+            m_matrix = build_melee_matrix(m_matrix, rules.unit_base_melee, rules.unit_melee_vs)
+
+        if m_matrix != base.unit_melee_matrix or rules.unit_base_melee or rules.unit_melee_vs:
+            for att in range(MELEE_MATRIX_DIM):
+                bval = (
+                    int(rules.unit_base_melee[att])
+                    if att in rules.unit_base_melee
+                    else _modal_melee_value(m_matrix[att])
+                )
+                u_base_m[att] = bval
+                vs_row: dict[int, int | None] = {
+                    vic: m_matrix[att][vic]
+                    for vic in range(MELEE_MATRIX_DIM)
+                    if m_matrix[att][vic] != bval
+                    or m_matrix[att][vic] != VANILLA_MELEE_MATRIX[att][vic]
+                }
+                if vs_row:
+                    u_melee_vs[att] = vs_row
+                else:
+                    u_melee_vs.pop(att, None)
+            if rules.unit_base_melee:
+                field_prov["unit_base_melee"] = provenance
+            if rules.unit_melee_vs or m_matrix != base.unit_melee_matrix:
+                field_prov["unit_melee_vs"] = provenance
+                field_prov["unit_melee_matrix"] = provenance
+    else:
+        if rules.unit_base_melee:
+            for att, dmg in rules.unit_base_melee.items():
+                u_base_m[att] = dmg
+                # Preserve indices outside 1..77 (0, 78, 79) when replacing baseMeleeDamage!
+                prior = u_melee_vs.get(att)
+                u_melee_vs[att] = (
+                    {d: v for d, v in prior.items() if d not in REBALANCER_MELEE_DEFENDER_INDICES}
+                    if prior
+                    else {}
+                )
+            field_prov["unit_base_melee"] = provenance
+        if rules.unit_melee_vs:
+            for att, row in rules.unit_melee_vs.items():
+                u_melee_vs.setdefault(att, {}).update(row)
+            field_prov["unit_melee_vs"] = provenance
     if rules.unit_range:
         range_changed = any(u_range.get(k) != v for k, v in rules.unit_range.items())
         u_range.update(rules.unit_range)
@@ -1520,4 +1910,6 @@ def combat_rules_from_ruleset(
         reduce_height_advantage_requested=rha_req,
         reduce_height_advantage_extreme_only=True,
         is_extreme_edition=bool(is_extreme_edition),
+        unit_speed_level=MappingProxyType(u_speed),
+        unit_melee_matrix=m_matrix,
     )

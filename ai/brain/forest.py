@@ -34,6 +34,7 @@ CUT = 701 / 3  # Mean ticks per log felled across six recorded matches
 SAWN = 1347 + 49  # Mean sawing + break ticks per round
 TILE = 48  # Woodcutter round-trip ticks per tile (24 each way)
 DEFAULT_MAX_MARGINAL_EVALS = 8
+DEFAULT_MAX_BEST_EVALS = 64
 
 
 def _physics():
@@ -306,10 +307,24 @@ class Forest:
         way = max(0, min(side(tree, store) for store in self.stores) - 1)
         return self.wood_a_round * self.ticks / (LOGS_A_ROUND * CUT + SAWN + TILE * way)
 
-    def best(self, trees, sure: int = 1) -> list[tuple[float, tuple[int, int]]]:
+    def best(
+        self,
+        trees,
+        sure: int = 1,
+        *,
+        max_evals: int | None = DEFAULT_MAX_BEST_EVALS,
+    ) -> list[tuple[float, tuple[int, int]]]:
         """`[(wood, tree)]` for candidate `trees`, best site first, branch-and-bound pruned by
-        `at_most()`. Skips inaccessible candidates when `self.accessible` is set."""
-        if sure <= 0 or not self.stores or self.ticks <= 0 or not trees or not self.trees:
+        `at_most()` with an explicit hard evaluation budget (`max_evals`, default 64) so tied scores
+        or loose upper bounds never run unbounded. Skips inaccessible candidates when `self.accessible` is set."""
+        if (
+            sure <= 0
+            or (max_evals is not None and max_evals <= 0)
+            or not self.stores
+            or self.ticks <= 0
+            or not trees
+            or not self.trees
+        ):
             return []
         candidates = [tree for tree in trees if _is_accessible(tree, self.accessible)]
         if not candidates:
@@ -319,9 +334,13 @@ class Forest:
         )
         found: list[tuple[float, tuple[int, int]]] = []
         tops = [0.0] * sure
+        evals = 0
         for most, _number, tree in order:
             if -most < tops[0]:
                 break
+            if max_evals is not None and evals >= max_evals:
+                break
+            evals += 1
             wood = self.brings(tree)
             if wood > 0:
                 found.append((wood, tree))

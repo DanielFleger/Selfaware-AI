@@ -1763,10 +1763,16 @@ def test_f14_live_units_seen_retires_dead_assassins_and_matches_gate_guards_acro
     assert p.his_assassins(v2, pic3)[4].all == 0
 
     # Profile parity on gatehouse guards: fair_human_strict == fair_vs_shc_ai on identical sighting
-    p_strict, _ = _make_player(slot=2)
-    p_strict.mind_config = EngineBridgeConfig(enabled=True, fairness_profile="fair_human_strict")
-    p_ai, _ = _make_player(slot=2)
-    p_ai.mind_config = EngineBridgeConfig(enabled=True, fairness_profile="fair_vs_shc_ai")
+    p_strict, _ = _make_player(
+        slot=2,
+        engine_config=EngineBridgeConfig(enabled=True, fairness_profile="fair_human_strict"),
+    )
+    p_ai, _ = _make_player(
+        slot=2,
+        engine_config=EngineBridgeConfig(enabled=True, fairness_profile="fair_vs_shc_ai"),
+    )
+    assert p_strict.fairness_profile == "fair_human_strict"
+    assert p_ai.fairness_profile == "fair_vs_shc_ai"
     for pl in (p_strict, p_ai):
         pl._enemy_assassins_seen = {4}
     assert bool(getattr(p_strict, "_enemy_assassins_seen", ())) is True
@@ -1934,16 +1940,18 @@ def test_wave92_mind_ignores_dying_corpses_and_staging_handles_fast_majority_and
     3. Fast Knights with a standing enemy gatehouse at 120 tiles STILL hold at rally_point."""
     # 1. Mind ignores dead assassin corpses (state 111 and health 0) under BOTH fairness profiles!
     for fp in ("fair_human_strict", "fair_vs_shc_ai"):
-        p, _ = _make_player(slot=2)
-        p._bind_mind_pack(_pack_with("sovereign"))
-        p.fairness_profile = fp
-        p.castles = {2: (100, 100), 4: (280, 280)}
-        p.standing = lambda _v: {2: (100, 100), 4: (280, 280)}
-        p.leads = lambda _v: True
         for dead_row in (
             [501, 4, facts.ASSASSIN, 106, 100, 111, 106, 100, 1000, 0],
             [502, 4, facts.ASSASSIN, 106, 100, 1, 106, 100, 0, 0],
         ):
+            cfg = EngineBridgeConfig(enabled=True, fairness_profile=fp)
+            pack = _pack_with("sovereign", fairness_profile=fp)
+            p, _ = _make_player(slot=2, pack=pack, engine_config=cfg)
+            assert p.mind_engine is not None
+            assert p.mind_engine.fairness.name == fp
+            p.castles = {2: (100, 100), 4: (280, 280)}
+            p.standing = lambda _v: {2: (100, 100), 4: (280, 280)}
+            p.leads = lambda _v: True
             view = {
                 "view": run.MATCH_VIEW,
                 "tick": 1200,
@@ -1999,9 +2007,10 @@ def test_wave92_mind_ignores_dying_corpses_and_staging_handles_fast_majority_and
                     "rows": [],
                 },
             }
-            p.mind_last_tick = -9999
+            p._mind_last_tick = -9999
             p.sight(view, seen)
             assert p.mind_decision is not None
+            assert p.mind_decision.fairness_profile == fp
             assert p.mind_decision.military_intent.action != "emergency_home_defense"
             assert p.mind_state is not None
             assert int(p.mind_state.store.get("home_threat_count", current_tick=1200).value) == 0
@@ -2046,12 +2055,20 @@ def test_wave92_mind_ignores_dying_corpses_and_staging_handles_fast_majority_and
         assert release_gap is not None and release_gap <= army._CAMPAIGN_STAGE_RADIUS + 2
 
     # 3. Fast Knights + slow Swordsmen at 120 tiles WITH standing enemy gatehouse still hold cleanly!
+    # Populate canonical `s["enemy_fortifications"]` (matching real `Player._extract_fortifications()`).
     c_gate = army.Council()
     keeps_g = {1: (100, 200), 3: (220, 200)}
     kn_x, sw_x = 104.0, 104.0
     held_gate = 0
     gap_gate = None
     gate_house = SimpleNamespace(owner=3, kind=facts.GATEHOUSE_SMALL_TYPE, corner=(212, 200))
+    gate_fort = {
+        "nr": 77,
+        "type": facts.GATEHOUSE_SMALL_TYPE,
+        "x": 212,
+        "y": 200,
+        "hp": 1200,
+    }
     for tick in range(1000, 6000, 40):
         s = _make_campaign_pic(
             tick=tick,
@@ -2063,6 +2080,7 @@ def test_wave92_mind_ignores_dying_corpses_and_staging_handles_fast_majority_and
             defence={3: 6},
         )
         s["houses"] = {77: gate_house}
+        s["enemy_fortifications"] = {3: [dict(gate_fort)]}
         for i in range(8):
             s["positions"][100 + i] = (round(kn_x), 200)
             s["kinds"][100 + i] = facts.KNIGHT
@@ -2090,3 +2108,211 @@ def test_wave92_mind_ignores_dying_corpses_and_staging_handles_fast_majority_and
                     sw_x = min(tx, sw_x + step) if tx > sw_x else max(tx, sw_x - step)
     assert held_gate >= 400, f"gatehouse cancelled Knights hold (held={held_gate})"
     assert gap_gate is not None and gap_gate <= army._CAMPAIGN_STAGE_RADIUS + 2
+    assert 77 in c_gate._campaign_state.known_gatehouses
+
+
+def test_p02_mind_emergency_cache_invalidation_manual_pack_and_fortification_producer():
+    """Astra P0.2-A/B/C full closure:
+    - P0.2-A(i): 5 live assassins at tick 1200 -> dying state 111 at tick 1201 clears emergency_home_defense.
+    - P0.2-A(ii): 5 live assassins at tick 1200 -> health 0 with living state 1 at tick 1201 clears emergency.
+    - P0.2-A(iii): Ordinary unchanged sightings stay cached until exact effective_cadence_ticks boundary.
+    - P0.2-A(iv): Fog/missing snapshot (no verified death) does NOT falsely invalidate emergency cache.
+    - P0.2-A(v): Tick rewind resets transient Mind state & tracked home threats cleanly.
+    - P0.2-B: `_ensure_mind_for_view()` never unbinds an explicitly/manually bound pack on unmapped character.
+    - P0.2-C: Real `Player._extract_fortifications()` excludes hp<=0, state=3, traps 67/68 and feeds
+      `Council._campaign()` `known_gatehouses`, `last_progress_tick`, and stale `out_of_reach` clearing."""
+
+    def _view_at(tick: int, *, current_ai: int = 16):
+        return {
+            "view": run.MATCH_VIEW,
+            "tick": tick,
+            "seed": 42,
+            "map": "Test",
+            "players": [
+                {
+                    "slot": 2,
+                    "team": 1,
+                    "human_entry": 1,
+                    "current_ai": current_ai,
+                    "popularity": 8000,
+                    "population": 24,
+                    "housing": 32,
+                    "tax_level": 3,
+                    "rations": 2,
+                    "pop_food": 0,
+                    "pop_crowding": 0,
+                    "pop_fear": 0,
+                    "pop_ale": 0,
+                    "pop_religion": 0,
+                    "pop_fair": 0,
+                    "goods": [0] * 24,
+                },
+                {"slot": 4, "team": 2, "human_entry": -1, "current_ai": 13, "goods": [0] * 24},
+            ],
+            "buildings": {f"2:{economy.MARKET_TYPE}": 1, f"4:{army.POST_TYPE}": 1},
+            "units": {},
+        }
+
+    def _seen_at(tick: int, unit_rows, bldg_rows=()):
+        return {
+            "tick": tick,
+            "units": {
+                "columns": [
+                    "number",
+                    "owner",
+                    "type",
+                    "x",
+                    "y",
+                    "state",
+                    "walk_x",
+                    "walk_y",
+                    "health",
+                    "melee_target",
+                ],
+                "rows": [
+                    [1, 2, facts.LORD, 100, 100, 1, 100, 100, 150000, 0],
+                    [10, 2, facts.ARCHER, 103, 100, 1, 103, 100, 10000, 0],
+                    *unit_rows,
+                ],
+            },
+            "buildings": {
+                "columns": ["number", "owner", "type", "x", "y", "health", "state"],
+                "rows": list(bldg_rows),
+            },
+        }
+
+    def _make_mind_player(fp: str):
+        cfg = EngineBridgeConfig(enabled=True, fairness_profile=fp)
+        pack = _pack_with("sovereign", fairness_profile=fp)
+        p, _ = _make_player(slot=2, pack=pack, engine_config=cfg)
+        p.castles = {2: (100, 100), 4: (280, 280)}
+        p.standing = lambda _v: {2: (100, 100), 4: (280, 280)}
+        p.leads = lambda _v: True
+        return p
+
+    live_5 = [[501 + i, 4, facts.ASSASSIN, 106, 100, 1, 106, 100, 15000, 0] for i in range(5)]
+    dead_state111_5 = [
+        [501 + i, 4, facts.ASSASSIN, 106, 100, 111, 106, 100, 1000, 0] for i in range(5)
+    ]
+    dead_hp0_5 = [[501 + i, 4, facts.ASSASSIN, 106, 100, 1, 106, 100, 0, 0] for i in range(5)]
+
+    # (i) Live 5 assassins at tick 1200 -> dying state 111 at tick 1201 clears emergency_home_defense!
+    for fp in ("fair_human_strict", "fair_vs_shc_ai"):
+        p = _make_mind_player(fp)
+        assert p.mind_engine.fairness.name == fp
+        p.sight(_view_at(1200), _seen_at(1200, live_5))
+        assert p.mind_decision is not None
+        assert p.mind_decision.fairness_profile == fp
+        assert p.mind_decision.military_intent.action == "emergency_home_defense"
+        # Tick 1201: observed death via state=111 invalidates stale emergency immediately!
+        p.sight(_view_at(1201), _seen_at(1201, dead_state111_5))
+        assert p.mind_decision.military_intent.action != "emergency_home_defense"
+        assert int(p.mind_state.store.get("home_threat_count", current_tick=1201).value) == 0
+
+    # (ii) Zero HP with living state 1 also invalidates stale emergency immediately!
+    p_hp0 = _make_mind_player("fair_human_strict")
+    p_hp0.sight(_view_at(1200), _seen_at(1200, live_5))
+    assert p_hp0.mind_decision.military_intent.action == "emergency_home_defense"
+    p_hp0.sight(_view_at(1201), _seen_at(1201, dead_hp0_5))
+    assert p_hp0.mind_decision.military_intent.action != "emergency_home_defense"
+    assert int(p_hp0.mind_state.store.get("home_threat_count", current_tick=1201).value) == 0
+
+    # (iii) Ordinary unchanged sightings stay strictly cached until exact effective_cadence_ticks!
+    p_cache = _make_mind_player("fair_human_strict")
+    eval_calls = []
+    orig_eval = p_cache.mind_engine.evaluate
+
+    def spy_eval(*a, **kw):
+        eval_calls.append(a[0].tick)
+        return orig_eval(*a, **kw)
+
+    p_cache.mind_engine.evaluate = spy_eval
+    p_cache.sight(_view_at(1200), _seen_at(1200, []))
+    cadence = p_cache.mind_decision.effective_cadence_ticks
+    assert eval_calls == [1200]
+    p_cache.sight(_view_at(1201), _seen_at(1201, []))
+    p_cache.sight(_view_at(1200 + cadence - 1), _seen_at(1200 + cadence - 1, []))
+    assert eval_calls == [1200], "Unchanged sighting must stay cached before exact cadence boundary"
+    p_cache.sight(_view_at(1200 + cadence), _seen_at(1200 + cadence, []))
+    assert eval_calls == [1200, 1200 + cadence]
+
+    # (iv) Fog / missing snapshot (no verified death) MUST NOT falsely invalidate emergency cache!
+    p_fog = _make_mind_player("fair_human_strict")
+    p_fog.sight(_view_at(1200), _seen_at(1200, live_5))
+    assert p_fog.mind_decision.military_intent.action == "emergency_home_defense"
+    # At tick 1201, assassins are simply absent (walked into fog / missing snapshot, NOT verified dead)
+    p_fog.sight(_view_at(1201), _seen_at(1201, []))
+    assert p_fog.mind_decision.military_intent.action == "emergency_home_defense"
+    assert p_fog._mind_last_tick == 1200
+
+    # (v) Tick rewind resets transient Mind state & tracked home threats cleanly!
+    p_fog.sight(_view_at(1100), _seen_at(1100, []))
+    assert p_fog._mind_last_tick == 1100
+    assert p_fog.mind_decision.military_intent.action != "emergency_home_defense"
+    assert p_fog._mind_home_threat_ids == set()
+
+    # (vi) P0.2-B: Manual pack binding is NEVER unbound when view has an unmapped character!
+    p_manual = _make_mind_player("fair_vs_shc_ai")
+    assert p_manual._explicit_mind_pack is True
+    p_manual._ensure_mind_for_view(_view_at(1300, current_ai=11))  # unmapped character
+    assert p_manual.mind_pack is not None and p_manual.mind_engine is not None
+
+    # (vii) P0.2-C: Real `_extract_fortifications()` producer contract (hp > 0, state != 3, no traps)
+    # + end-to-end gatehouse tracking / removal / last_progress_tick / stale out_of_reach clearing!
+    p_fort, _ = _make_player(slot=2)
+    p_fort.castles = {2: (100, 100), 4: (220, 100)}
+    p_fort.standing = lambda _v: {2: (100, 100), 4: (220, 100)}
+    p_fort.leads = lambda _v: True
+    bldg_rows = [
+        [77, 4, facts.GATEHOUSE_SMALL_TYPE, 212, 100, 1200, 1],  # live gatehouse -> INCLUDED
+        [78, 4, facts.TOWER_SQUARE_TYPE, 215, 105, 0, 1],  # zero-HP destroyed -> EXCLUDED
+        [79, 4, facts.GATEHOUSE_LARGE_TYPE, 214, 100, 500, 3],  # rubble state=3 -> EXCLUDED
+        [80, 4, 67, 205, 100, 100, 1],  # hidden killing pit -> EXCLUDED (L0)
+        [81, 4, 68, 206, 100, 100, 1],  # hidden pitch ditch -> EXCLUDED (L0)
+    ]
+    pic_f = p_fort.sight(_view_at(1500), _seen_at(1500, [], bldg_rows=bldg_rows))
+    forts_4 = pic_f["enemy_fortifications"][4]
+    assert [f["nr"] for f in forts_4] == [77]
+    assert forts_4[0]["hp"] == 1200
+
+    # Feed real producer output into Council._campaign(): gatehouse tracked, then removed ->
+    # updates `last_progress_tick` and clears stale `out_of_reach[enemy_lord]`!
+    c_f = army.Council()
+    keeps_f = {1: (100, 200), 3: (220, 200)}
+    s_with_gate = _make_campaign_pic(
+        tick=2000,
+        melee_pos=(190, 200),
+        ranged_pos=(185, 200),
+        melee_n=14,
+        ranged_n=6,
+        keeps=keeps_f,
+        defence={3: 4},
+    )
+    s_with_gate["enemy_fortifications"] = {3: [{**forts_4[0], "x": 212, "y": 200}]}
+    c_f.decide(s_with_gate)
+    assert c_f._campaign_state.known_gatehouses == {77}
+    # Simulate stale lord unreachability while gatehouse was blocking
+    enemy_lord = s_with_gate["enemy_lords"][3]
+    c_f.out_of_reach[enemy_lord] = keeps_f[3]
+    c_f._campaign_state.last_progress_tick = 1800
+
+    # Now gatehouse falls (hp -> 0 excluded by real `_extract_fortifications()`)
+    pic_f2 = p_fort.sight(
+        _view_at(2120),
+        _seen_at(2120, [], bldg_rows=[[77, 4, facts.GATEHOUSE_SMALL_TYPE, 212, 100, 0, 1]]),
+    )
+    assert pic_f2["enemy_fortifications"][4] == []
+    s_gate_gone = _make_campaign_pic(
+        tick=2120,
+        melee_pos=(190, 200),
+        ranged_pos=(185, 200),
+        melee_n=14,
+        ranged_n=6,
+        keeps=keeps_f,
+        defence={3: 4},
+    )
+    s_gate_gone["enemy_fortifications"] = {3: pic_f2["enemy_fortifications"][4]}
+    c_f.decide(s_gate_gone)
+    assert c_f._campaign_state.known_gatehouses == set()
+    assert c_f._campaign_state.last_progress_tick == 2120
+    assert enemy_lord not in c_f.out_of_reach

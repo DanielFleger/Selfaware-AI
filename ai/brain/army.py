@@ -114,6 +114,7 @@ fortress = _beside("fortress")
 guard = _beside("guard")
 lookout = _beside("lookout")
 raid = _beside("raid")
+situation = _beside("situation")
 strike = _beside("strike")
 watch = _beside("watch")
 weave = _beside("weave")
@@ -189,38 +190,31 @@ _FIGHT_RULES_CACHE_MAX = 64
 _FIGHT_RULES_OBJ_CACHE: dict[int, tuple[weakref.ref, int, dict]] = {}
 
 
+def _mapping_attr(obj, *names):
+    """Return a shallow dict copy of the first attribute on `obj` that is a non-empty Mapping."""
+    for name in names:
+        val = getattr(obj, name, None)
+        if isinstance(val, collections.abc.Mapping) and val:
+            return dict(val)
+    return {}
+
+
 def _extract_unit_combat_maps(rules):
     """Extract normalized unit combat override mappings from LiveRuleset, CombatRules, or duck-typed rules."""
-    health = dict(getattr(rules, "unit_health", None) or getattr(rules, "unit_hp", None) or {})
-    arrow = dict(
-        getattr(rules, "unit_arrow_damage", None) or getattr(rules, "arrow_damage", None) or {}
-    )
-    bolt = dict(
-        getattr(rules, "unit_xbow_damage", None)
-        or getattr(rules, "unit_bolt_damage", None)
-        or getattr(rules, "bolt_damage", None)
-        or {}
-    )
-    stone = dict(
-        getattr(rules, "unit_stone_damage", None)
-        or getattr(rules, "unit_sling_damage", None)
-        or getattr(rules, "stone_damage", None)
-        or {}
-    )
-    base_melee = dict(
-        getattr(rules, "unit_base_melee", None) or getattr(rules, "melee_damage", None) or {}
-    )
-    raw_melee_vs = getattr(rules, "unit_melee_vs", None) or {}
-    melee_vs = {int(att): dict(row) for att, row in raw_melee_vs.items() if row}
-    unit_range = dict(
-        getattr(rules, "unit_range", None) or getattr(rules, "unit_nominal_range", None) or {}
-    )
-    unit_speed = dict(
-        getattr(rules, "unit_speed_level", None)
-        or getattr(rules, "unit_speeds", None)
-        or getattr(rules, "unit_speed", None)
-        or {}
-    )
+    health = _mapping_attr(rules, "unit_health", "unit_hp")
+    arrow = _mapping_attr(rules, "unit_arrow_damage", "arrow_damage")
+    bolt = _mapping_attr(rules, "unit_xbow_damage", "unit_bolt_damage", "bolt_damage")
+    stone = _mapping_attr(rules, "unit_stone_damage", "unit_sling_damage", "stone_damage")
+    base_melee = _mapping_attr(rules, "unit_base_melee", "melee_damage")
+    raw_melee_vs = _mapping_attr(rules, "unit_melee_vs")
+    melee_vs = {
+        int(att): dict(row)
+        for att, row in raw_melee_vs.items()
+        if isinstance(row, collections.abc.Mapping) and row
+    }
+    unit_range = _mapping_attr(rules, "unit_range", "unit_nominal_range")
+    unit_speed = _mapping_attr(rules, "unit_speed_level", "unit_speeds", "unit_speed")
+    unit_prices = _mapping_attr(rules, "unit_gold_cost", "unit_prices")
 
     units_map = getattr(rules, "units", None)
     if isinstance(units_map, collections.abc.Mapping):
@@ -280,6 +274,13 @@ def _extract_unit_combat_maps(rules):
             )
             if spd_val is not None and uid not in unit_speed:
                 unit_speed[uid] = spd_val
+            gold_val = (
+                get("gold_cost")
+                if get("gold_cost") is not None
+                else (get("goldCost") if get("goldCost") is not None else get("price"))
+            )
+            if gold_val is not None and uid not in unit_prices:
+                unit_prices[uid] = gold_val
 
     def _clean(mapping):
         return tuple(sorted((int(k), int(v)) for k, v in mapping.items() if v is not None))
@@ -300,6 +301,7 @@ def _extract_unit_combat_maps(rules):
         clean_melee_vs,
         _clean(unit_range),
         _clean(unit_speed),
+        _clean(unit_prices),
     )
 
 
@@ -307,7 +309,7 @@ def fight_for_rules(rules):
     """Return a cached `FIGHT`-compatible combat table for `rules`, never mutating global `FIGHT`.
 
     Returns global `FIGHT` directly when `rules is None`, Vanilla (`is_modded is False` or
-    `provenance == "openshc_141_base"`), or when `rules` carries no combat stat overrides.
+    `provenance == "openshc_141_base"`), or when `rules` carries no combat stat or unit price overrides.
     For modded rulesets (e.g. UCP3 Ascension 1.2.0), uses an O(1) weakref-backed cache per
     immutable `LiveRuleset` instance so hot ticks never rebuild sorted stat mappings.
     """
@@ -339,11 +341,24 @@ def fight_for_rules(rules):
         return tbl
 
     is_combat_rules = hasattr(rules, "unit_bolt_damage") or hasattr(rules, "unit_sling_damage")
+    field_prov = getattr(rules, "field_provenance", None) or {}
+    base_melee_is_vanilla_prov = field_prov.get("unit_base_melee") == "openshc_141_base"
     extracted = _extract_unit_combat_maps(rules)
-    health_t, arrow_t, bolt_t, stone_t, base_melee_t, melee_vs_t, range_t, speed_t = extracted
+    (
+        health_t,
+        arrow_t,
+        bolt_t,
+        stone_t,
+        base_melee_t,
+        melee_vs_t,
+        range_t,
+        speed_t,
+        prices_t,
+    ) = extracted
     effective_range_t = tuple(
         (k, v) for k, v in range_t if k in FIGHT["reach"] and FIGHT["reach"][k] != v
     )
+    effective_prices_t = tuple((k, v) for k, v in prices_t if k in PRICE and PRICE[k] != v)
     if not any(
         (
             health_t,
@@ -354,11 +369,12 @@ def fight_for_rules(rules):
             melee_vs_t,
             effective_range_t,
             speed_t,
+            effective_prices_t,
         )
     ):
         return _remember_obj(FIGHT)
 
-    cache_key = (fight_id, is_combat_rules, extracted)
+    cache_key = (fight_id, is_combat_rules, base_melee_is_vanilla_prov, extracted)
     cached = _FIGHT_RULES_CACHE.get(cache_key)
     if cached is not None:
         _FIGHT_RULES_CACHE.move_to_end(cache_key)
@@ -368,22 +384,46 @@ def fight_for_rules(rules):
     for uid, hp in health_t:
         health[uid] = hp
 
+    base_melee_map = dict(base_melee_t)
+    melee_vs_map = {att: dict(vs_items) for att, vs_items in melee_vs_t}
     melee = {att: dict(row) for att, row in FIGHT["melee"].items()}
     for uid in health:
         melee.setdefault(uid, {})
-    for row in melee.values():
+    # Never zero-fill newly introduced defenders: populate missing cells with the attacker's
+    # live or Vanilla base melee value (falling back to positive FIGHT baseline if present).
+    for att, row in melee.items():
+        fallback = base_melee_map.get(att, _VANILLA_BASE_MELEE.get(att, 0))
+        if fallback == 0 and att in FIGHT["melee"]:
+            pos = [v for v in FIGHT["melee"][att].values() if v > 0]
+            if pos:
+                fallback = min(pos)
         for uid in health:
-            row.setdefault(uid, 0)
+            if uid not in row:
+                row[uid] = fallback
 
     for att, dmg in base_melee_t:
-        if is_combat_rules and att in FIGHT["melee"] and dmg == _VANILLA_BASE_MELEE.get(att):
+        # Preserve Vanilla FIGHT["melee"] per-target specials ONLY when an inherited CombatRules
+        # table carries unmodified Vanilla base melee (`openshc_141_base` provenance or full
+        # inherited base table with active melee_vs exceptions intact). Never skip explicitly
+        # supplied base melee overrides!
+        preserve_vanilla_row = (
+            is_combat_rules
+            and att in FIGHT["melee"]
+            and dmg == _VANILLA_BASE_MELEE.get(att)
+            and (
+                base_melee_is_vanilla_prov
+                or (att in melee_vs_map and len(base_melee_t) >= len(_VANILLA_BASE_MELEE))
+            )
+        )
+        if preserve_vanilla_row:
             continue
         row = melee.setdefault(att, {})
         for vic in health:
             row[vic] = dmg
 
     for att, vs_items in melee_vs_t:
-        row = melee.setdefault(att, {vic: 0 for vic in health})
+        default_dmg = base_melee_map.get(att, _VANILLA_BASE_MELEE.get(att, 0))
+        row = melee.setdefault(att, {vic: default_dmg for vic in health})
         for vic, dmg in vs_items:
             row[vic] = dmg
 
@@ -419,12 +459,18 @@ def fight_for_rules(rules):
         else:
             pace[uid] = round((new_spd + 1) * 8.0, 2)
 
+    prices = dict(PRICE)
+    for uid, cost in prices_t:
+        if uid in prices or cost >= 0:
+            prices[uid] = cost
+
     table = {
         "health": health,
         "melee": melee,
         "shots": shots,
         "reach": reach,
         "pace": pace,
+        "prices": prices,
         "lords": dict(FIGHT["lords"]),
         "assassins": {},
     }
@@ -788,18 +834,48 @@ def _winning(his, beside, kind):
     return battle.needed(dict(his), kind, FIGHT, beside=dict(beside))
 
 
-def cheapest(his, beside, least, gold, peasants, fight=None):
+def _resolve_prices(s=None, fight=None, *, prices=None, rules=None):
+    """Resolve live mercenary-post unit prices: explicit `prices` > `s["unit_prices"]` > `rules.unit_gold_cost`
+    > `fight["prices"]` > Vanilla `PRICE` fallback."""
+    resolved = dict(PRICE)
+    table_prices = fight.get("prices") if isinstance(fight, dict) else None
+    if table_prices:
+        for k, v in table_prices.items():
+            if v is not None:
+                resolved[k] = v
+    active_rules = rules if rules is not None else (s.get("rules") if isinstance(s, dict) else None)
+    if active_rules is not None:
+        r_costs = getattr(active_rules, "unit_gold_cost", None) or getattr(
+            active_rules, "unit_prices", None
+        )
+        if r_costs:
+            for k, v in r_costs.items():
+                if v is not None:
+                    resolved[int(k)] = v
+    if isinstance(s, dict) and s.get("unit_prices"):
+        for k, v in s["unit_prices"].items():
+            if v is not None:
+                resolved[k] = v
+    if prices:
+        for k, v in prices.items():
+            if v is not None:
+                resolved[k] = v
+    return resolved
+
+
+def cheapest(his, beside, least, gold, peasants, fight=None, *, prices=None, rules=None):
     """(whom she raises against these fighters, how many): of all kinds she can have at the post those who win beside `beside`, `least`
-    of them at any rate, for the smallest part of what she has. A man takes gold and a peasant, and what she has less of counts: by
-    gold alone it would be slaves every time, and nobody would be left to work. What each kind is good for the reckoning of a fight
-    says."""
+    of them at any rate, for the smallest part of what she has. Uses live `prices`/`rules`/`fight["prices"]` when provided."""
 
     def told(kinds):
         return tuple(sorted((kind, n) for kind, n in kinds.items() if n > 0))
 
-    table = FIGHT if fight is None else fight
+    table = fight if fight is not None else (fight_for_rules(rules) if rules is not None else FIGHT)
+    price_map = _resolve_prices(None, table, prices=prices, rules=rules)
+    candidate_kinds = tuple(PRICE)
     his, beside, found = told(his), told(beside), []
-    for kind, price in PRICE.items():
+    for kind in candidate_kinds:
+        price = price_map.get(kind, PRICE[kind])
         if table is FIGHT:
             needed_count = _winning(his, beside, kind)
         else:
@@ -834,6 +910,7 @@ def needs(s, fight=None):
     Her keep comes before her raids and her strikes: the peasants at her fire go to her defence first. Team probe 38
     (25.12.2026): while 24 swordsmen came at her she recruited 14 slaves, with 1 to 18 peasants free."""
     table = _resolve_fight(s, fight)
+    live_prices = _resolve_prices(s, table)
     found = []
 
     def need(purpose, kind, size, missing, against=None, **more):
@@ -876,11 +953,11 @@ def needs(s, fight=None):
         if (
             not kinds and least > 0
         ):  # of whom she knows only how many they are: a swordsman for each
-            wanted.append((least * PRICE[ARAB_SWORDSMAN], least, ARAB_SWORDSMAN, -place))
+            wanted.append((least * live_prices[ARAB_SWORDSMAN], least, ARAB_SWORDSMAN, -place))
         elif kinds:
             has = s.get("gold", 0) - GOLD_RESERVE, s.get("idle_peasants", 0)
-            kind, number = cheapest(kinds, beside, least, *has, fight=table)
-            wanted.append((number * PRICE[kind], number, kind, -place))
+            kind, number = cheapest(kinds, beside, least, *has, fight=table, prices=live_prices)
+            wanted.append((number * live_prices[kind], number, kind, -place))
     _, missing, kind, place = max(wanted, default=(0, 0, None, 0))
     if missing > 0:
         need("defence", kind, missing + mine[kind], missing, -place)
@@ -907,7 +984,7 @@ def needs(s, fight=None):
         s.get("ditch", 0),
         strikes and ready < strikes[1],
     )
-    spare = s.get("gold", 0) - GOLD_RESERVE < PRICE[ASSASSIN] or s["idle_peasants"] >= SPARE
+    spare = s.get("gold", 0) - GOLD_RESERVE < live_prices[ASSASSIN] or s["idle_peasants"] >= SPARE
     if crew < dig and (not short or spare):
         need("moat", SLAVE, dig, dig - crew)
     shooters = s.get("escort")  # Council.wants_shooters
@@ -949,10 +1026,74 @@ def swordsmen_against(kinds, fight=None):
     return battle.needed(dict(kinds or {}), ARAB_SWORDSMAN, table)
 
 
-def harder(one, other, fight=None):
-    """Whether the first army takes more of her swordsmen than the second. Heads do not tell: after 20 swordsmen, 21
-    archers were "the largest army", and the gold for her defence fell from 1360 to 320 (the seventh checker's U7)."""
-    return swordsmen_against(one, fight=fight) > swordsmen_against(other, fight=fight)
+def harder(one, other, fight=None, *, rules=None, prices=None):
+    """Whether the first army takes more defender strength/cost than the second under live `fight`/`rules`.
+    Heads do not tell: after 20 swordsmen, 21 archers were "the largest army"."""
+    table = fight if fight is not None else (fight_for_rules(rules) if rules is not None else FIGHT)
+    return swordsmen_against(one, fight=table) > swordsmen_against(other, fight=table)
+
+
+# OpenSHC-verified units capable of filling moats (UIT_FILL_MOAT):
+# Euro Archer (22), Spearman (24), Pikeman (25), Maceman (26), Engineer (30), Slave (71),
+# and Assassin (73, verified in OpenSHC UpdateAssassin.cpp:743).
+FILLS_MOATS = frozenset({22, 24, 25, 26, 30, 71, 73})
+
+
+def armies(s):
+    """The two armies of each enemy she reckons with (`watch_need` / `spared_by_ring`):
+    `[(place, {kind: number}, how many of her swordsmen are there against it already)]`."""
+    at_castle, afield = s.get("defence_kinds") or {}, s.get("field_kinds") or {}
+    shown, out = s.get("field_most") or {}, s.get("out") or {}
+    have = at_home(s) + s.get("coming", {}).get(ARAB_SWORDSMAN, 0)
+    found = []
+    for place in s["enemies"]:
+        now = dict(at_castle.get(place, {}))
+        for kind, number in afield.get(place, {}).items():
+            now[kind] = now.get(kind, 0) + number
+        both = (now, shown.get(place))
+        found += [(place, his, have + out.get(place, 0)) for his in both if his]
+    return found
+
+
+def spared_by_ring(s, wall, moat, *, fight=None, rules=None, prices=None):
+    """Balance-agnostic stake spared by a closed ring around her lord (`s["stake"]`).
+
+    Uses live `fight`/`rules` combat stats, live defender prices (NO static `PRICE`), live
+    moat-filler walk pace from `table["pace"]`, and OpenSHC-accurate `FILLS_MOATS`
+    (including assassins per UpdateAssassin.cpp:743)."""
+    resolved_fight = (
+        fight
+        if fight is not None
+        else (fight_for_rules(rules) if rules is not None else _resolve_fight(s, None))
+    )
+    price_map = _resolve_prices(s, resolved_fight, prices=prices, rules=rules)
+    sword_price = max(1.0, float(price_map.get(ARAB_SWORDSMAN, PRICE[ARAB_SWORDSMAN])))
+    means, worst = s.get("means") or {}, 0.0
+    pace_tbl = resolved_fight.get("pace") or {}
+    filler_pace = float(pace_tbl.get(SLAVE) or pace_tbl.get(24) or raid.SLAVE_PACE)
+    reach_tbl = resolved_fight.get("reach") or {}
+    keeps, home = s.get("keeps") or {}, s.get("home")
+
+    def nobody_for(his, have, ticks):
+        if not his:
+            return 0, 0
+        gold = means.get("gold", 0.0) + max(0.0, means.get("income", 0.0)) * max(0.0, ticks)
+        takes = battle.needed(his, ARAB_SWORDSMAN, resolved_fight, beside=s.get("home_kinds"))
+        return takes, max(0, takes - have - int(max(0.0, gold) / sword_price))
+
+    for place, his, have in armies(s):
+        takes, open_now = nobody_for(his, have, 0)
+        if not open_now or takes <= 0:
+            continue
+        engines = {kind for kind in his if kind in situation.ENGINES}
+        far = {k: n for k, n in his.items() if k in reach_tbl or situation.ENGINES.get(k)}
+        holds = moat if engines else wall + moat
+        if moat and not (FILLS_MOATS & set(his)) and place in keeps and home is not None:
+            holds += distance(keeps[place], home) * filler_pace
+        held = nobody_for(his, have, holds)[1]
+        far_open = nobody_for(far, have, 0)[1] if far else 0
+        worst = max(worst, (open_now - max(held, far_open)) / takes)
+    return max(0.0, float(s.get("stake", 0.0)) * worst)
 
 
 def watch_need(s, fight=None):
@@ -1049,9 +1190,9 @@ def watch_chest(s, fight=None):
     I had taken the rule before it for one that locks half of her start gold, on an estimate; measured it is the
     numbers above.
     Not measured in the game: whether the time an army takes is always enough."""
-    return watch_need(s, fight=fight)[0] * s.get("unit_prices", {}).get(
-        ARAB_SWORDSMAN, PRICE[ARAB_SWORDSMAN]
-    )
+    table = _resolve_fight(s, fight)
+    live_prices = _resolve_prices(s, table)
+    return watch_need(s, fight=table)[0] * live_prices[ARAB_SWORDSMAN]
 
 
 def at_hand(s, fire, open_jobs):
@@ -1071,8 +1212,9 @@ def recruit(s, fight=None):
     have for a strike - all of them when its men come before the workplaces that are open (strike.py, first)."""
     if not s["buildings"].get(POST_TYPE):
         return None
-    prices = s.get("unit_prices") or {}
-    for need in needs(s, fight=fight):
+    table = _resolve_fight(s, fight)
+    prices = _resolve_prices(s, table)
+    for need in needs(s, fight=table):
         kind = need["unit_type"]
         unit_price = prices[kind] if kind in prices and prices[kind] is not None else PRICE[kind]
         free = s["idle_peasants"]
@@ -1187,6 +1329,9 @@ class CampaignState:
     stage_wait_cap: int | None = None
     stage_best_lag: float = math.inf
     stage_last_progress_tick: int | None = None
+    staging_units: set[int] = dataclasses.field(default_factory=set)
+    stage_class_best_lag: dict[int, float] = dataclasses.field(default_factory=dict)
+    stage_class_last_progress_tick: dict[int, int] = dataclasses.field(default_factory=dict)
 
 
 class _Goal(tuple):
@@ -2636,10 +2781,12 @@ class Council:
         out |= set((self.hunt or {}).get("units", ()))
         free = [nr for nr in men if nr not in taken and (nr in out or here(s, nr))]
         table = self._fight(s)
+        hostile_index = self._hostile_spatial_index(s) if len(found) > 1 else None
+        others_totals = self._others_totals(s) if len(found) > 1 else None
         plan, gone = [], []
         for band in found:
-            joined = self._joined(s, band)
-            others, marching = self._others(s, band)
+            joined = self._joined(s, band, _hostile_index=hostile_index)
+            others, marching = self._others(s, band, _totals=others_totals)
             # those on their way whom her lord and her shooters beat without any of these men keep nobody at home
             marching = {
                 place: his
@@ -2692,30 +2839,178 @@ class Council:
         return plan + self._sally(s, away[0])
 
     @staticmethod
-    def _joined(s, band):
+    def _hostile_spatial_index(s):
+        """Build a per-cell Chebyshev spatial index (cell size = CLASH) over `s["hostile"]`."""
+        kinds_of = s.get("hostile_kinds", {})
+        cell = max(1, CLASH)
+        grid = {}
+        for nr, at in s["hostile"].items():
+            kind = kinds_of.get(nr)
+            if kind is None:
+                continue
+            hx, hy = at
+            key = (hx // cell, hy // cell)
+            bucket = grid.get(key)
+            if bucket is None:
+                grid[key] = [(nr, hx, hy, kind)]
+            else:
+                bucket.append((nr, hx, hy, kind))
+        return grid
+
+    @staticmethod
+    def _joined(s, band, *, _hostile_index=None):
         """{kind: how many} of everybody who fights when her men go at this band: the band, and every other enemy near enough to
         join in."""
-        kinds_of = s.get("hostile_kinds", {})
         joined = dict(band["kinds"])
+        band_tiles_vals = band["tiles"].values()
+        if not band_tiles_vals:
+            return joined
+        band_units = set(band["units"])
+        unique_tiles = set(band_tiles_vals)
+        cell = max(1, CLASH)
+
+        if _hostile_index is not None:
+            # Query prebuilt hostile spatial grid around unique band tiles in O(|band_cells| + |nearby|).
+            visited_cells = set()
+            tile_by_cell = {}
+            for tx, ty in unique_tiles:
+                cx, cy = tx // cell, ty // cell
+                bucket = tile_by_cell.get((cx, cy))
+                if bucket is None:
+                    tile_by_cell[(cx, cy)] = [(tx, ty)]
+                else:
+                    bucket.append((tx, ty))
+                for dx in (-1, 0, 1):
+                    for dy in (-1, 0, 1):
+                        visited_cells.add((cx + dx, cy + dy))
+            for hkey in visited_cells:
+                h_entries = _hostile_index.get(hkey)
+                if not h_entries:
+                    continue
+                hcx, hcy = hkey
+                same_cell_band = hkey in tile_by_cell
+                if same_cell_band:
+                    for nr, _hx, _hy, kind in h_entries:
+                        if nr not in band_units:
+                            joined[kind] = joined.get(kind, 0) + 1
+                    continue
+                adj_tiles = []
+                for dx in (-1, 0, 1):
+                    for dy in (-1, 0, 1):
+                        pts = tile_by_cell.get((hcx + dx, hcy + dy))
+                        if pts:
+                            adj_tiles.extend(pts)
+                for nr, hx, hy, kind in h_entries:
+                    if nr in band_units:
+                        continue
+                    for tx, ty in adj_tiles:
+                        if abs(hx - tx) <= CLASH and abs(hy - ty) <= CLASH:
+                            joined[kind] = joined.get(kind, 0) + 1
+                            break
+            return joined
+
+        # Standalone call: bounding-box rejection + band-tile spatial grid (O(|band| + |hostile|)).
+        kinds_of = s.get("hostile_kinds", {})
+        b_xs = [t[0] for t in unique_tiles]
+        b_ys = [t[1] for t in unique_tiles]
+        min_x, max_x = min(b_xs) - CLASH, max(b_xs) + CLASH
+        min_y, max_y = min(b_ys) - CLASH, max(b_ys) + CLASH
+
+        b_cells = {}
+        for tx, ty in unique_tiles:
+            key = (tx // cell, ty // cell)
+            bucket = b_cells.get(key)
+            if bucket is None:
+                b_cells[key] = [(tx, ty)]
+            else:
+                bucket.append((tx, ty))
+
         for nr, at in s["hostile"].items():
-            near = any(distance(at, tile) <= CLASH for tile in band["tiles"].values())
-            if near and nr in kinds_of and nr not in band["units"]:
-                joined[kinds_of[nr]] = joined.get(kinds_of[nr], 0) + 1
+            hx, hy = at
+            if hx < min_x or hx > max_x or hy < min_y or hy > max_y:
+                continue
+            if nr in band_units:
+                continue
+            kind = kinds_of.get(nr)
+            if kind is None:
+                continue
+            cx, cy = hx // cell, hy // cell
+            if (cx, cy) in b_cells:
+                joined[kind] = joined.get(kind, 0) + 1
+                continue
+            hit = False
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    if dx == 0 and dy == 0:
+                        continue
+                    pts = b_cells.get((cx + dx, cy + dy))
+                    if pts:
+                        for tx, ty in pts:
+                            if abs(hx - tx) <= CLASH and abs(hy - ty) <= CLASH:
+                                hit = True
+                                break
+                    if hit:
+                        break
+                if hit:
+                    break
+            if hit:
+                joined[kind] = joined.get(kind, 0) + 1
         return joined
 
     @staticmethod
-    def _others(s, band):
-        """({enemy: kinds} who could come at her keep while her men are at this band, the same of those who are on their way there
-        now)."""
-        others, marching = {}, {}
+    def _others_totals(s):
+        """Precompute aggregate coming/marching enemy counters across `s["bands"]` once per look."""
+        all_others = {}
+        all_marching = {}
+        by_units = {}
+        me = s["me"]
         for other in s["bands"]:
-            if not other["comes"] or other["units"] == band["units"]:
+            if not other["comes"]:
                 continue
-            on_his_way = other["at_her_keep"] or other["heads_for"] == s["me"]
-            for told in (others, marching) if on_his_way else (others,):
-                his = told.setdefault(other["owner"], {})
+            on_his_way = other["at_her_keep"] or other["heads_for"] == me
+            owner = other["owner"]
+            u_key = tuple(other["units"])
+            by_units.setdefault(u_key, []).append((owner, other["kinds"], on_his_way))
+            for told in (all_others, all_marching) if on_his_way else (all_others,):
+                his = told.setdefault(owner, {})
                 for kind, number in other["kinds"].items():
                     his[kind] = his.get(kind, 0) + number
+        return all_others, all_marching, by_units
+
+    @staticmethod
+    def _others(s, band, *, _totals=None):
+        """({enemy: kinds} who could come at her keep while her men are at this band, the same of those who are on their way there
+        now)."""
+        if _totals is None:
+            others, marching = {}, {}
+            target_units = band["units"]
+            me = s["me"]
+            for other in s["bands"]:
+                if not other["comes"] or other["units"] == target_units:
+                    continue
+                on_his_way = other["at_her_keep"] or other["heads_for"] == me
+                for told in (others, marching) if on_his_way else (others,):
+                    his = told.setdefault(other["owner"], {})
+                    for kind, number in other["kinds"].items():
+                        his[kind] = his.get(kind, 0) + number
+            return others, marching
+
+        all_others, all_marching, by_units = _totals
+        others = {owner: dict(kinds) for owner, kinds in all_others.items()}
+        marching = {owner: dict(kinds) for owner, kinds in all_marching.items()}
+        for owner, kinds, on_his_way in by_units.get(tuple(band["units"]), ()):
+            for told in (others, marching) if on_his_way else (others,):
+                his = told.get(owner)
+                if not his:
+                    continue
+                for kind, number in kinds.items():
+                    rem = his.get(kind, 0) - number
+                    if rem > 0:
+                        his[kind] = rem
+                    else:
+                        his.pop(kind, None)
+                if not his:
+                    told.pop(owner, None)
         return others, marching
 
     def _comes(self, s):
@@ -3175,6 +3470,9 @@ class Council:
         st.stage_wait_cap = None
         st.stage_best_lag = math.inf
         st.stage_last_progress_tick = None
+        st.staging_units.clear()
+        st.stage_class_best_lag.clear()
+        st.stage_class_last_progress_tick.clear()
         self._campaign_aborted_pic = self.pictures
         self._campaign_last_count = 0
         self.campaign_out = set()
@@ -3552,6 +3850,9 @@ class Council:
                 st.stage_wait_cap = None
                 st.stage_best_lag = math.inf
                 st.stage_last_progress_tick = None
+                st.staging_units.clear()
+                st.stage_class_best_lag.clear()
+                st.stage_class_last_progress_tick.clear()
                 cur_dist_target = st.best_dist
 
             # Batch reinforcements: NEVER trickle 1-by-1 once campaign has left assembly!
@@ -3573,6 +3874,9 @@ class Council:
                     st.stage_wait_cap = None
                     st.stage_best_lag = math.inf
                     st.stage_last_progress_tick = None
+                    st.staging_units.clear()
+                    st.stage_class_best_lag.clear()
+                    st.stage_class_last_progress_tick.clear()
                     st.unit_ids.update(new_spare)
                     committed_melee = [*committed_melee, *spare_melee]
                     committed_ranged = [*committed_ranged, *spare_ranged]
@@ -3634,6 +3938,9 @@ class Council:
                 st.stage_wait_cap = None
                 st.stage_best_lag = math.inf
                 st.stage_last_progress_tick = None
+                st.staging_units.clear()
+                st.stage_class_best_lag.clear()
+                st.stage_class_last_progress_tick.clear()
                 committed_melee = list(spare_melee)
                 committed_ranged = list(spare_ranged)
                 located = [nr for nr in st.unit_ids if nr in positions]
@@ -4323,21 +4630,44 @@ class Council:
             active_melee = [nr for nr in active_melee if nr not in escort_assigned]
 
         # --- Cohesive Wave Staging Gate (Arrival Synchronization at `st.rally_point`) ---
-        # Prevent fast Horse Archers / Knights from sprinting ahead of slow Swordsmen into piecemeal
-        # slaughter: measure per-unit spread across all wave units (catching both mixed-class AND
-        # same-class fast/slow divergence), scale the hold timeout cleanly to the slowest lagging
-        # unit's remaining walk to `rally_pt` (no launch_tick expiry before arrival), and use an
-        # O(U + H) bounding-box + spatial-cell proximity check so 152x512 distant hostiles stay <1ms.
+        # Wave 10 Opus #2 fixes:
+        #   A) Freeze `st.staging_units` when staging starts so late reinforcements (>25%) never
+        #      shift the staging cohort's readiness denominator; reset cleanly if cohort vanishes.
+        #   B) Require rally readiness PER SPEED CLASS (every distinct speed class present in the
+        #      frozen cohort must reach rally readiness — never release 16 fast ahead of 4 slow!).
+        #   C) Drop the arbitrary 4500-tick hard cap; rely on per-speed-class 240-tick no-progress
+        #      watchdog so 240-300 tile Euro/Arab Swordsman marches release tightly (<18 tiles gap).
         staging_hold = False
-        # Always stage at the 32-tile standoff point (never let a fast-majority `storm` median
-        # overwrite the staging rally point to `enemy_keep`).
         rally_pt = _standoff(home, enemy_keep, 32)
         if st.mode == "assault" and not st.stage_released:
             wave_units = active_melee + active_ranged
-            under_fire = any(fights.get(nr) is not None for nr in wave_units)
-            if not under_fire and wave_units and hostile:
-                w_xs = [positions[nr][0] for nr in wave_units]
-                w_ys = [positions[nr][1] for nr in wave_units]
+
+            def _reset_staging():
+                st.stage_start_tick = None
+                st.stage_wait_cap = None
+                st.stage_best_lag = math.inf
+                st.stage_last_progress_tick = None
+                st.staging_units.clear()
+                st.stage_class_best_lag.clear()
+                st.stage_class_last_progress_tick.clear()
+
+            if st.stage_start_tick is not None and tick < st.stage_start_tick:
+                _reset_staging()
+
+            if st.staging_units:
+                cohort_units = [nr for nr in wave_units if nr in st.staging_units]
+                if not cohort_units:
+                    _reset_staging()
+                    cohort_units = list(wave_units)
+            else:
+                cohort_units = list(wave_units)
+                if st.phase == "stage" and cohort_units:
+                    st.staging_units = set(cohort_units)
+
+            under_fire = any(fights.get(nr) is not None for nr in cohort_units)
+            if not under_fire and cohort_units and hostile:
+                w_xs = [positions[nr][0] for nr in cohort_units]
+                w_ys = [positions[nr][1] for nr in cohort_units]
                 min_wx, max_wx = min(w_xs) - 16, max(w_xs) + 16
                 min_wy, max_wy = min(w_ys) - 16, max(w_ys) + 16
                 near_hostiles = [
@@ -4349,7 +4679,7 @@ class Council:
                     h_cells: dict[tuple[int, int], list[tuple[int, int]]] = {}
                     for hx, hy in near_hostiles:
                         h_cells.setdefault((hx // 16, hy // 16), []).append((hx, hy))
-                    for nr in wave_units:
+                    for nr in cohort_units:
                         ux, uy = positions[nr]
                         cx, cy = ux // 16, uy // 16
                         hit = False
@@ -4371,76 +4701,107 @@ class Council:
                 and not lord_unreachable
                 and (lord_wounded or (his_def == 0 and dist_target <= 30))
             )
-            # Do NOT let `needs_breach` (triggered at min_melee_dist <= 45) cancel staging when fast
-            # Knights arrive at the 32-tile rally point with a standing gatehouse.
             already_assaulting = lord_finish_lock or dist_target <= 20 or min_melee_dist <= 18
-            if already_assaulting or under_fire or lord_exposed or not wave_units:
+            if already_assaulting or under_fire or lord_exposed or not cohort_units:
                 st.stage_released = True
             else:
-                # Per-unit spread along keep distance AND worst pairwise separation (catches both
-                # mixed-class HA vs Swordsmen AND same-class Knights vs Swordsmen).
-                rally_dists = [distance(positions[nr], rally_pt) for nr in wave_units]
-                keep_dists = [distance(positions[nr], enemy_keep) for nr in wave_units]
+                cohort_set = set(cohort_units)
+                cohort_melee = [nr for nr in active_melee if nr in cohort_set]
+                cohort_ranged = [nr for nr in active_ranged if nr in cohort_set]
+                rally_dists = {nr: distance(positions[nr], rally_pt) for nr in cohort_units}
+                keep_dists = [distance(positions[nr], enemy_keep) for nr in cohort_units]
                 unit_spread = (max(keep_dists) - min(keep_dists)) if len(keep_dists) > 1 else 0
                 class_spread = (
-                    distance(centre(active_melee, positions), centre(active_ranged, positions))
-                    if (active_melee and active_ranged)
+                    distance(centre(cohort_melee, positions), centre(cohort_ranged, positions))
+                    if (cohort_melee and cohort_ranged)
                     else 0
                 )
                 eff_spread = max(unit_spread, class_spread)
-                at_rally = sum(1 for d_r in rally_dists if d_r <= _CAMPAIGN_STAGE_RADIUS)
+                at_rally = sum(1 for d_r in rally_dists.values() if d_r <= _CAMPAIGN_STAGE_RADIUS)
                 rally_to_keep = distance(rally_pt, enemy_keep)
                 any_ahead = any(d_k <= rally_to_keep + 8 for d_k in keep_dists)
-                ready_need = max(1, math.ceil(len(wave_units) * _CAMPAIGN_STAGE_READY_FRAC))
-                if at_rally >= ready_need or (
+
+                # Group cohort units by live speed class (`table["pace"]` ticks/tile).
+                pace_tbl = table.get("pace") or {}
+                speed_classes: dict[int, list[int]] = {}
+                class_pace: dict[int, float] = {}
+                for nr in cohort_units:
+                    u_pace = float(pace_tbl.get(kinds.get(nr), 24.0) or 24.0)
+                    cls_key = max(1, int(round(u_pace / 4.0)))
+                    speed_classes.setdefault(cls_key, []).append(nr)
+                    class_pace[cls_key] = max(class_pace.get(cls_key, 0.0), u_pace)
+
+                unready_classes: dict[int, float] = {}
+                for cls_key, cls_units in speed_classes.items():
+                    cls_dists = sorted(rally_dists[nr] for nr in cls_units)
+                    cls_need = max(1, math.ceil(len(cls_units) * _CAMPAIGN_STAGE_READY_FRAC))
+                    cls_at = sum(1 for d_r in cls_dists if d_r <= _CAMPAIGN_STAGE_RADIUS)
+                    if cls_at < cls_need:
+                        unready_classes[cls_key] = float(cls_dists[cls_need - 1])
+
+                if not unready_classes or (
                     eff_spread <= _CAMPAIGN_STAGE_RADIUS
                     and (at_rally >= 1 or any_ahead or st.phase == "storm")
                 ):
                     st.stage_released = True
                 elif (at_rally >= 1 or any_ahead) and eff_spread > _CAMPAIGN_STAGE_RADIUS:
-                    # Track progress of the `ready_need`-th closest unit (75th percentile) so a
-                    # single stuck straggler or late reinforcement never cancels the hold for the
-                    # actively marching main body.
-                    sorted_dists = sorted(rally_dists)
-                    target_lag = float(sorted_dists[ready_need - 1])
+                    worst_lag = max(unready_classes.values())
                     if st.stage_start_tick is None:
+                        st.staging_units = set(cohort_units)
                         st.stage_start_tick = tick
-                        st.stage_best_lag = target_lag
+                        st.stage_best_lag = worst_lag
                         st.stage_last_progress_tick = tick
-                        # Scale hold timeout to the `ready_need`-th unit's remaining walk to rally_pt
-                        # (`table["pace"]` is ticks per tile: Knight/HA ~10.7, Arab Sword 32, Euro Sword 40).
-                        pace_tbl = table.get("pace") or {}
-                        rem_ticks_list = []
-                        for nr, d_r in zip(wave_units, rally_dists, strict=True):
-                            if d_r > _CAMPAIGN_STAGE_RADIUS:
-                                u_pace = float(pace_tbl.get(kinds.get(nr), 24.0) or 24.0)
-                                rem_ticks_list.append((d_r - _CAMPAIGN_STAGE_RADIUS) * u_pace)
-                            else:
-                                rem_ticks_list.append(0.0)
-                        rem_ticks_list.sort()
-                        need_rem_ticks = rem_ticks_list[ready_need - 1] if rem_ticks_list else 0.0
-                        st.stage_wait_cap = min(
-                            4500,
-                            max(_CAMPAIGN_STAGE_MAX_WAIT, int(math.ceil(need_rem_ticks * 1.25))),
+                        st.stage_class_best_lag = dict(unready_classes)
+                        st.stage_class_last_progress_tick = {
+                            cls_key: tick for cls_key in unready_classes
+                        }
+                        # Generous dynamic bound derived from live pace and remaining distance
+                        # (NO fixed 4500-tick cap that clips 240-300 tile marches).
+                        need_rem_ticks = max(
+                            (
+                                max(0.0, lag - _CAMPAIGN_STAGE_RADIUS) * class_pace[cls_key]
+                                for cls_key, lag in unready_classes.items()
+                            ),
+                            default=0.0,
                         )
-                    elif target_lag <= st.stage_best_lag - 1.0:
-                        st.stage_best_lag = target_lag
-                        st.stage_last_progress_tick = tick
-                        # Refresh campaign stall watchdog while lagging slow units actively close!
-                        st.last_progress_tick = tick
+                        st.stage_wait_cap = max(
+                            _CAMPAIGN_STAGE_MAX_WAIT,
+                            int(math.ceil(need_rem_ticks * 1.6)) + _CAMPAIGN_STAGE_MAX_WAIT,
+                        )
+                    else:
+                        any_progressed = False
+                        for cls_key, cls_lag in unready_classes.items():
+                            prev_best = st.stage_class_best_lag.get(cls_key)
+                            if prev_best is None:
+                                st.stage_class_best_lag[cls_key] = cls_lag
+                                st.stage_class_last_progress_tick[cls_key] = tick
+                            elif cls_lag <= prev_best - 1.0:
+                                st.stage_class_best_lag[cls_key] = cls_lag
+                                st.stage_class_last_progress_tick[cls_key] = tick
+                                any_progressed = True
+                        if worst_lag <= st.stage_best_lag - 1.0 or any_progressed:
+                            st.stage_best_lag = min(st.stage_best_lag, worst_lag)
+                            st.stage_last_progress_tick = tick
+                            # Refresh campaign stall watchdog while lagging slow classes actively close!
+                            st.last_progress_tick = tick
+
                     wait_cap = (
                         st.stage_wait_cap
                         if st.stage_wait_cap is not None
                         else _CAMPAIGN_STAGE_MAX_WAIT
                     )
-                    last_prog = (
-                        st.stage_last_progress_tick
-                        if st.stage_last_progress_tick is not None
-                        else st.stage_start_tick
-                    )
-                    if (tick - st.stage_start_tick) >= wait_cap or (
-                        tick - last_prog
-                    ) >= _CAMPAIGN_STAGE_MAX_WAIT:
+                    # Per-class 240-tick no-progress watchdog: an unready class only continues to
+                    # hold fast units while it is actively making forward progress.
+                    blocking_unready = [
+                        cls_key
+                        for cls_key in unready_classes
+                        if (
+                            tick
+                            - st.stage_class_last_progress_tick.get(cls_key, st.stage_start_tick)
+                        )
+                        < _CAMPAIGN_STAGE_MAX_WAIT
+                    ]
+                    if not blocking_unready or (tick - st.stage_start_tick) >= wait_cap:
                         st.stage_released = True
                     else:
                         staging_hold = True
@@ -4719,7 +5080,9 @@ class Council:
             return None
         plan = self.strikes.plan(self.strike_context(s))
         missing = plan.men - len(self.strikes.waits(s)) if plan and plan.men else 0
-        return enemy, size, missing <= 0 or rate > plan.gain / (missing * PRICE[ASSASSIN])
+        live_prices = _resolve_prices(s, self._fight(s))
+        assassin_price = max(1.0, float(live_prices.get(ASSASSIN, PRICE[ASSASSIN])))
+        return enemy, size, missing <= 0 or rate > plan.gain / (missing * assassin_price)
 
     def _cover(self, s, men):
         """Her shooters who go along with her assassins: [(they, their order)] (escort.py). Nobody goes while somebody is on his way to

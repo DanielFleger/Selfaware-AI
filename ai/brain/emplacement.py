@@ -47,9 +47,15 @@ def _circle_half_width(reach: int | float, dy: int) -> int:
     return half
 
 
+def _is_finite_num(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
 def covers(x: int, y: int, reach: int | float, at: tuple[int, int]) -> bool:
-    """True iff `(at[0] - x)^2 + (at[1] - y)^2 <= reach^2` for non-negative `reach`."""
-    if reach < 0:
+    """True iff `(at[0] - x)^2 + (at[1] - y)^2 <= reach^2` for finite non-negative `reach`."""
+    if not (_is_finite_num(reach) and _is_finite_num(x) and _is_finite_num(y)):
+        return False
+    if not (_is_finite_num(at[0]) and _is_finite_num(at[1])) or reach < 0:
         return False
     dx = at[0] - x
     dy = at[1] - y
@@ -63,10 +69,14 @@ def in_reach(
 ) -> list:
     """Targets an engine at `place` reaches under live effective `reach`, highest value first,
     then nearest to `place`, then lexicographically smallest `(x, y)` for determinism."""
+    if not (_is_finite_num(reach) and _is_finite_num(place[0]) and _is_finite_num(place[1])):
+        return []
     if reach < 0:
         return []
     px, py = place
-    found = [one for one in targets if covers(one[0], one[1], reach, place)]
+    found = [
+        one for one in targets if _is_finite_num(one[2]) and covers(one[0], one[1], reach, place)
+    ]
     return sorted(
         found,
         key=lambda one: (
@@ -87,9 +97,16 @@ def spread(
 ) -> list[list]:
     """Sum weights of circles `(x, y, reach, weight)` covering every tile in `[low..high]`.
 
-    Raises `ValueError` if the requested rectangle area exceeds `max_area`. Returns `[]` when
-    the rectangle is empty (`low[0] > high[0]` or `low[1] > high[1]`).
+    Raises `ValueError` if bounds/circle parameters are non-finite or the rectangle area exceeds
+    `max_area`. Returns `[]` when the rectangle is empty (`low[0] > high[0]` or `low[1] > high[1]`).
     """
+    if not (
+        _is_finite_num(low[0])
+        and _is_finite_num(low[1])
+        and _is_finite_num(high[0])
+        and _is_finite_num(high[1])
+    ):
+        raise ValueError("spread() bounds must be finite numbers")
     low_x, low_y = int(low[0]), int(low[1])
     high_x, high_y = int(high[0]), int(high[1])
     if low_x > high_x or low_y > high_y:
@@ -103,17 +120,26 @@ def spread(
         )
     rows = [[0] * (wide + 1) for _ in range(tall)]
     for x, y, reach, weight in circles:
+        if not (
+            _is_finite_num(x)
+            and _is_finite_num(y)
+            and _is_finite_num(reach)
+            and _is_finite_num(weight)
+        ):
+            raise ValueError("spread() circle parameters must be finite numbers")
         if reach < 0 or weight == 0:
             continue
         r_span = int(math.floor(reach))
-        row_lo = max(low_y, y - r_span)
-        row_hi = min(high_y, y + r_span)
+        if x + r_span < low_x or x - r_span > high_x or y + r_span < low_y or y - r_span > high_y:
+            continue
+        row_lo = max(low_y, int(math.ceil(y - r_span)))
+        row_hi = min(high_y, int(math.floor(y + r_span)))
         for row in range(row_lo, row_hi + 1):
             half = _circle_half_width(reach, row - y)
             if half < 0:
                 continue
-            first = max(low_x, x - half)
-            last = min(high_x, x + half)
+            first = max(low_x, int(x) - half)
+            last = min(high_x, int(x) + half)
             if first <= last:
                 diff_row = rows[row - low_y]
                 diff_row[first - low_x] += weight
@@ -130,13 +156,21 @@ def _direct_score(
     value = 0
     for tx, ty, val in targets:
         dx = px - tx
+        if dx > reach or dx < -reach:
+            continue
         dy = py - ty
+        if dy > reach or dy < -reach:
+            continue
         if dx * dx + dy * dy <= r_sq:
             value += val
     reached = 0
     for sx, sy, far in shooters:
         dx = px - sx
+        if dx > far or dx < -far:
+            continue
         dy = py - sy
+        if dy > far or dy < -far:
+            continue
         if dx * dx + dy * dy <= far * far:
             reached += 1
     return value, reached
@@ -161,13 +195,26 @@ def stands(
     within `max_area` and is denser than direct circle evaluation; otherwise falls back seamlessly
     to exact direct scoring so sparse or far-apart candidate coordinates never OOM.
     """
-    if not places or not targets or reach < 0:
+    if not places or not targets or not _is_finite_num(reach) or reach < 0:
         return []
+    if home is not None and not (_is_finite_num(home[0]) and _is_finite_num(home[1])):
+        raise ValueError("stands() home coordinate must be finite")
 
-    active_targets = [(x, y, val) for x, y, val in targets if val > 0]
+    active_targets = []
+    for x, y, val in targets:
+        if not (_is_finite_num(x) and _is_finite_num(y) and _is_finite_num(val)):
+            raise ValueError("stands() target parameters must be finite numbers")
+        if val > 0:
+            active_targets.append((x, y, val))
     if not active_targets:
         return []
-    active_shooters = [(x, y, far) for x, y, far in shooters if far >= 0]
+
+    active_shooters = []
+    for x, y, far in shooters:
+        if not (_is_finite_num(x) and _is_finite_num(y) and _is_finite_num(far)):
+            raise ValueError("stands() shooter parameters must be finite numbers")
+        if far >= 0:
+            active_shooters.append((x, y, far))
 
     # Pre-filter candidate places to the union bounding box of targets expanded by `reach`:
     # tiles outside this box can never reach any target (value == 0).
@@ -177,17 +224,41 @@ def stands(
     min_ty = min(y for _, y, _ in active_targets) - r_pad
     max_ty = max(y for _, y, _ in active_targets) + r_pad
 
-    cand_places = [
-        (int(p[0]), int(p[1]))
-        for p in places
-        if min_tx <= p[0] <= max_tx and min_ty <= p[1] <= max_ty
-    ]
+    cand_places = []
+    for p in places:
+        if not (_is_finite_num(p[0]) and _is_finite_num(p[1])):
+            raise ValueError("stands() candidate place coordinates must be finite numbers")
+        if min_tx <= p[0] <= max_tx and min_ty <= p[1] <= max_ty:
+            cand_places.append((int(p[0]), int(p[1])))
     if not cand_places:
         return []
 
-    low = (min(x for x, _ in cand_places), min(y for _, y in cand_places))
-    high = (max(x for x, _ in cand_places), max(y for _, y in cand_places))
-    area = (high[0] - low[0] + 1) * (high[1] - low[1] + 1)
+    low_x = min(x for x, _ in cand_places)
+    high_x = max(x for x, _ in cand_places)
+    low_y = min(y for _, y in cand_places)
+    high_y = max(y for _, y in cand_places)
+    low = (low_x, low_y)
+    high = (high_x, high_y)
+
+    # Spatial bounding-box pre-filter on targets & shooters against the surviving candidate box so
+    # both spread() and sparse direct scoring ignore distant circles immediately.
+    active_targets = [
+        (x, y, val)
+        for x, y, val in active_targets
+        if low_x - r_pad <= x <= high_x + r_pad and low_y - r_pad <= y <= high_y + r_pad
+    ]
+    if not active_targets:
+        return []
+    active_shooters = [
+        (x, y, far)
+        for x, y, far in active_shooters
+        if (
+            low_x - math.ceil(far) <= x <= high_x + math.ceil(far)
+            and low_y - math.ceil(far) <= y <= high_y + math.ceil(far)
+        )
+    ]
+
+    area = (high_x - low_x + 1) * (high_y - low_y + 1)
 
     use_spread = area <= max_area and area <= max(
         256, len(cand_places) * (len(active_targets) + len(active_shooters))
@@ -214,7 +285,6 @@ def stands(
             if active_shooters
             else None
         )
-        low_x, low_y = low
         for place in cand_places:
             across = place[0] - low_x
             down = place[1] - low_y

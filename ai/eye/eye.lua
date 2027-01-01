@@ -25,9 +25,11 @@ local PLAYER_SIZE = 0x39F4      -- # source: types.json PlayerData length 14836
 local UNITS_STATE = 0x01387F38  -- # source: symbols.json DAT_UnitsState; word at +0 = maxUnitCount (logik.lua E_MAX)
 local UNITS       = 0x0138854C  -- # source: UnitsState + 1556 (types.json units), logik.lua EINHEITEN
 local UNIT_SIZE   = 0x490       -- # source: types.json Unit length 1168
+local MAX_UNIT_ID = 2499        -- # source: OpenSHC UnitsState.hpp units[2500] / updateUnits.cpp:62-68 (< maxUnitCount, valid IDs 1..2499)
 local BUILDINGS   = 0x00F98534  -- # source: symbols.json DAT_BuildingsState 0xF98520 + 20 (types.json buildings)
 local BUILDING_SIZE = 0x32C     -- # source: types.json Building length 812
-local BUILDING_COUNT = 0x00F98528  -- # source: logik.lua gebaeudeAnzahl reads GEBAEUDE + 8
+local BUILDING_COUNT = 0x00F98528  -- # source: logik.lua gebaeudeAnzahl reads GEBAEUDE + 8 (maxBuildingsCount)
+local MAX_BUILDING_ID = 1999    -- # source: OpenSHC BuildingsState.hpp buildings[2000] / countFarms.cpp:14 (< maxBuildingsCount, valid IDs 1..1999)
 local TICK        = 0x0117CADC  -- # source: logik.lua TICKZAEHLER
 local OUT         = "ucp/villagestudio/eye.json"
 local MAP_NAME    = 0x01A22F9C  -- # source: symbols.json DAT_MapName (GameSynchronyState.mapName, char[1000]); read "The Valley" 21.12.2026
@@ -122,6 +124,23 @@ local GOODS12_FMT = "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"
 local function int(a) return core.readInteger(a) or 0 end
 local function word(a) return core.readSmallInteger(a) or 0 end
 
+-- OpenSHC exclusive upper-bound helpers:
+--   updateUnits.cpp:62-68 sets maxUnitCount = highestActiveSlot + 1 (valid IDs 1..2499)
+--   countFarms.cpp:14 loops buildingID = 1; buildingID < maxBuildingsCount (valid IDs 1..1999)
+local function unit_scan_upper(rawMax)
+  if type(rawMax) ~= "number" or rawMax < 2 then return 0 end
+  local hi = mfloor(rawMax) - 1
+  if hi > MAX_UNIT_ID then hi = MAX_UNIT_ID end
+  return hi
+end
+
+local function building_scan_upper(rawMax)
+  if type(rawMax) ~= "number" or rawMax < 2 then return 0 end
+  local hi = mfloor(rawMax) - 1
+  if hi > MAX_BUILDING_ID then hi = MAX_BUILDING_ID end
+  return hi
+end
+
 -- the game holds text with one byte per letter (Windows-1252). A byte above 127 is written as the letter of that
 -- number, so the file stays valid JSON whatever a map is called; control letters, quotes and backslashes are left out
 local function read_map_json()
@@ -162,9 +181,10 @@ local function snapshot_json(tick, view, gameOver, seed)
     mapCacheValid = true
   end
 
-  local maxUnits = readInt(UNITS_STATE) or 0
-  if maxUnits < 0 or maxUnits > 2500 then maxUnits = 0 end
-  for i = 1, maxUnits do
+  local rawMaxUnits = readInt(UNITS_STATE) or 0
+  local maxUnits = (rawMaxUnits >= 0 and rawMaxUnits <= (MAX_UNIT_ID + 1)) and rawMaxUnits or 0
+  local unitHi = unit_scan_upper(rawMaxUnits)
+  for i = 1, unitHi do
     local u = UNITS + i * UNIT_SIZE
     if (readWord(u + 0x8C) or 0) ~= 0 then                -- logicalState, 0 = free slot
       local owner = readWord(u + 0x96) or 0
@@ -186,9 +206,10 @@ local function snapshot_json(tick, view, gameOver, seed)
     end
   end
 
-  local nb = readInt(BUILDING_COUNT) or 0
-  if nb < 0 or nb > 2000 then nb = 0 end
-  for i = 1, nb do
+  local rawNb = readInt(BUILDING_COUNT) or 0
+  local nb = (rawNb >= 0 and rawNb <= (MAX_BUILDING_ID + 1)) and rawNb or 0
+  local bldHi = building_scan_upper(rawNb)
+  for i = 1, bldHi do
     local b = BUILDINGS + i * BUILDING_SIZE
     local state = readWord(b + 208) or 0
     if state ~= 0 and state ~= 3 then                     -- 0 = no building, 3 = destroyed (logik.lua G_ZUSTAND)

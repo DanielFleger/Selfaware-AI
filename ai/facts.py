@@ -8,10 +8,63 @@ building footprint, Lua<->Python memory layout address/offset, and cached
 structures (`MappingProxyType`, `frozenset`, `tuple`).
 """
 
+import importlib.util
 import json
 import os
 import sys
 from types import MappingProxyType
+
+
+def _load_corpus_schema():
+    """Load `ai/corpus/schema.py` cleanly whether imported via package or standalone file path."""
+    mod = sys.modules.get("ai.corpus.schema")
+    if mod is not None:
+        return mod
+    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if repo_root not in sys.path:
+        sys.path.insert(0, repo_root)
+    try:
+        from ai.corpus import schema as corpus_schema
+
+        return corpus_schema
+    except Exception:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "corpus", "schema.py")
+        spec = importlib.util.spec_from_file_location("samurai_corpus_schema", path)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["samurai_corpus_schema"] = mod
+        spec.loader.exec_module(mod)
+        return mod
+
+
+_CORPUS_SCHEMA = _load_corpus_schema()
+
+# Canonical SHC 1.41 HD (3BB0A8C1) 80x80 MELEE_DAMAGE[80][80] and UNIT_CAN_MELEE[80].
+# Keeping UNIT_CAN_MELEE (attack eligibility) explicitly separate from raw MELEE_DAMAGE
+# avoids confounding siege engine/worker raw table rows with melee combat eligibility.
+MELEE_MATRIX_80X80 = _CORPUS_SCHEMA.VANILLA_MELEE_MATRIX
+UNIT_CAN_MELEE = MappingProxyType(
+    {uid: bool(flag) for uid, flag in enumerate(_CORPUS_SCHEMA.VANILLA_UNIT_CAN_MELEE)}
+)
+MELEE_ELIGIBLE_UNITS = frozenset(uid for uid, can in UNIT_CAN_MELEE.items() if can)
+
+
+def can_unit_melee(unit_type: int) -> bool:
+    """Return OpenSHC `DAT_UnitPropertiesDefinedData::UNIT_CAN_MELEE[unit_type]` eligibility."""
+    return bool(UNIT_CAN_MELEE.get(int(unit_type), False))
+
+
+def tactical_melee_table(unit_ids, melee_matrix=MELEE_MATRIX_80X80):
+    """Derive a tactical `{attacker: {defender: dmg}}` melee table from an 80x80 canonical matrix."""
+    ids = tuple(int(u) for u in unit_ids)
+    dim = len(melee_matrix)
+    return {
+        att: {
+            vic: (int(melee_matrix[att][vic]) if 0 <= att < dim and 0 <= vic < dim else 0)
+            for vic in ids
+        }
+        for att in ids
+    }
+
 
 # --- Calendar / Ticks ---
 # source: shc-lexicon popularity_rules.json (calendar) & processSingleTimeTick 0x0045CA20
@@ -292,7 +345,8 @@ UNIT_SIZE = 0x490
 BUILDINGS = 0x00F98534
 BUILDING_SIZE = 0x32C
 BUILDING_COUNT = 0x00F98528
-TICK = 0x0117CADC
+TICK = 0x0117CADC  # MapAndTimeState::totalGameTicksUnk (legacy GameState_mapTimeInTicks alias)
+GAMECORE_MAP_TIME_IN_TICKS = 0x01FE7DA8  # GameCore::mapTimeInTicks (OpenSHC GameCore.hpp)
 VIEW = 0x01FE7D1C
 FULL_ID = 0x0191DE10
 CURRENT_AI = 0x0191DE7C
@@ -413,22 +467,29 @@ def load_fight(path=None):
     names = {int(k): v for k, v in raw.get("names", {}).items()}
     health = {int(k): v for k, v in raw["health"].items()}
     arrow = {int(k): v for k, v in raw.get("arrow", {}).items()}
-    melee = {
-        int(k): {int(other): points for other, points in row.items()}
-        for k, row in raw["melee"].items()
-    }
     engines = {}
     for kind_str, engine in raw.get("engines", {}).items():
         kind = int(kind_str)
         engines[kind] = _freeze_engine(engine)
         names.setdefault(kind, engine["name"])
         health[kind] = engine["health"]
-        melee[kind] = {int(man): points for man, points in engine["takes"].items()}
-        for man, points in engine["loses"].items():
-            melee[int(man)][kind] = points
-    for row in melee.values():
-        for kind in health:
-            row.setdefault(kind, 0)
+    if resolved == os.path.abspath(FIGHT_CATALOG):
+        # Derive tactical fighter & engine melee table directly from canonical 80x80 EXE matrix
+        # (fixes zeroed engine/tunneler pairs such as (5, 5) == 25 while keeping UNIT_CAN_MELEE separate).
+        melee = tactical_melee_table(health.keys(), MELEE_MATRIX_80X80)
+    else:
+        melee = {
+            int(k): {int(other): points for other, points in row.items()}
+            for k, row in raw["melee"].items()
+        }
+        for kind_str, engine in raw.get("engines", {}).items():
+            kind = int(kind_str)
+            melee[kind] = {int(man): points for man, points in engine["takes"].items()}
+            for man, points in engine["loses"].items():
+                melee[int(man)][kind] = points
+        for row in melee.values():
+            for kind in health:
+                row.setdefault(kind, 0)
     frozen = MappingProxyType(
         {
             "names": MappingProxyType(names),

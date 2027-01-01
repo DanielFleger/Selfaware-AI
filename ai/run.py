@@ -214,6 +214,9 @@ tactics = load("samurai_tactics", "ai", "brain", "tactics.py")
 raid = army.raid
 roads = load("samurai_roads", "ai", "brain", "roads.py")
 layout = load("samurai_layout", "ai", "brain", "layout.py")
+forest = load("samurai_forest", "ai", "brain", "forest.py")
+ledger = load("samurai_ledger", "ai", "brain", "ledger.py")
+takings = load("samurai_takings", "ai", "brain", "takings.py")
 castle = load("samurai_castle", "ai", "brain", "castle.py")
 mason = load("samurai_mason", "ai", "brain", "mason.py")
 ditch = load("samurai_ditch", "ai", "brain", "ditch.py")
@@ -394,6 +397,59 @@ PURPOSE_OF = {
 }  # why her reckoning named a workplace (ai/brain/works.py, choose) -> the purpose in her record
 RECENT = 3  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: the month ends of a chain her
 # reckoning looks back on
+DELIVERED_RECENT = 12  # Wave 10: 12-month realization window for workshop delivered() & bounded shop_months history
+_LEDGER_PRIORITY_BY_PACK = {
+    "siege_fortress": (
+        "reserve",
+        "defense",
+        "lord_guard",
+        "fortification",
+        "siege",
+        "ring",
+        "economy",
+        "offense",
+    ),
+    "quartermaster": (
+        "reserve",
+        "defense",
+        "lord_guard",
+        "economy",
+        "fortification",
+        "ring",
+        "offense",
+        "siege",
+    ),
+    "eco_boomer": (
+        "reserve",
+        "defense",
+        "lord_guard",
+        "economy",
+        "ring",
+        "fortification",
+        "offense",
+        "siege",
+    ),
+    "sovereign": (
+        "reserve",
+        "defense",
+        "lord_guard",
+        "offense",
+        "economy",
+        "ring",
+        "fortification",
+        "siege",
+    ),
+    "assassin_raider": (
+        "reserve",
+        "defense",
+        "lord_guard",
+        "offense",
+        "ring",
+        "economy",
+        "fortification",
+        "siege",
+    ),
+}
 COMFORTS = (
     economy.INN,
     economy.CHAPEL,
@@ -728,6 +784,7 @@ class MatchCache:
         )
         self.trees_text = None  # (tick, raw_text) of abzug/baeume.txt
         self.trees_parsed = None  # (tick, [(x, y), ...])
+        self.logs_parsed = None  # (tick, [((x, y), rest), ...])
         self.orchards_parsed = None  # (tick, {(x, y): stage})
         self.tree_kinds_parsed = None  # (tick, [(x, y, state, kind), ...])
         self.lists_cache = None  # (view_tick, {"tick", "units", "buildings", "flames"})
@@ -772,6 +829,7 @@ class MatchCache:
     def store_baeume(self, tick, text):
         self.trees_text = (tick, text)
         self.trees_parsed = None
+        self.logs_parsed = None
         self.orchards_parsed = None
         self.tree_kinds_parsed = None
 
@@ -798,6 +856,14 @@ class MatchCache:
         if self.trees_parsed is None or self.trees_parsed[0] != cached_tick:
             self.trees_parsed = (cached_tick, hands.trees(text))
         return list(self.trees_parsed[1])
+
+    def tree_logs(self, hands_obj, read_file, tick, same_week=False):
+        """[((x, y), rest), ...] parsed from the same cached abzug/baeume.txt read (zero extra queries)."""
+        text = self._baeume(hands_obj, read_file, tick, same_week=same_week)
+        cached_tick = self.trees_text[0]
+        if self.logs_parsed is None or self.logs_parsed[0] != cached_tick:
+            self.logs_parsed = (cached_tick, hands.logs(text))
+        return list(self.logs_parsed[1])
 
     def orchards(self, hands_obj, read_file, tick, same_week=False):
         text = self._baeume(hands_obj, read_file, tick, same_week=same_week)
@@ -984,7 +1050,9 @@ class Player:
         init_pack, init_policy = _load_mind_pack(profile, engine_config, slot)
         if init_pack is not None:
             self._explicit_mind_pack = profile is not None
-            self._bind_mind_pack(init_pack, init_policy, slot=slot)
+            self._bind_mind_pack(
+                init_pack, init_policy, slot=slot, explicit=self._explicit_mind_pack
+            )
         self.snapshot_ticks = snapshot_ticks
         self.release = release or (lambda: None)
         self.lock = lock or (lambda tick, units, place: None)
@@ -1024,6 +1092,16 @@ class Player:
         council = getattr(self, "council", None)
         if council is not None:
             council.fight = self._live_fight()
+        mason_obj = getattr(self, "mason", None)
+        if mason_obj is not None:
+            mason_obj.rules = self._eco_rules()
+        season_obj = getattr(self, "forest_season", None)
+        if season_obj is not None:
+            season_obj.rules = rules
+        takings_obj = getattr(self, "takings", None)
+        if takings_obj is not None:
+            takings_obj.rules = rules
+            takings_obj.unit_prices = self._live_unit_prices()
 
     def _live_fight(self):
         """Balance-agnostic combat table (Ascension/modded overlay when rules diverge, else Vanilla FIGHT)."""
@@ -1199,6 +1277,8 @@ class Player:
         self._mind_last_tick = None
         self._mind_last_seen_tick = None
         self._mind_bound_ai_id = None
+        self._mind_home_threat_ids = set()
+        self._mind_home_threat_key = None
         self.retool = getattr(self, "_base_retool", False)
         base_fp = getattr(self, "_base_fairness_profile", "fair_human_strict")
         self.fairness_profile = base_fp
@@ -1213,7 +1293,9 @@ class Player:
             and getattr(self, "mind_engine", None) is not None
             and getattr(self, "mind_pack", None) is not None
         ):
-            self._bind_mind_pack(self.mind_pack, self.mind_policy, slot=self.fixed_slot or 0)
+            self._bind_mind_pack(
+                self.mind_pack, self.mind_policy, slot=self.fixed_slot or 0, explicit=True
+            )
         else:
             self.mind_pack = None
             self.mind_policy = None
@@ -1226,7 +1308,9 @@ class Player:
             ):
                 slot_pack, slot_policy = _load_mind_pack(None, self.engine_config, self.fixed_slot)
                 if slot_pack is not None:
-                    self._bind_mind_pack(slot_pack, slot_policy, slot=self.fixed_slot)
+                    self._bind_mind_pack(
+                        slot_pack, slot_policy, slot=self.fixed_slot, explicit=False
+                    )
         self.reach = hands.MAP_TILES
         # places for apple farms on her own land beyond that, the nearest first, and the tick at which she asked for them (far_field)
         self.outlying, self.outlying_at = [], None
@@ -1289,12 +1373,33 @@ class Player:
         # since when each of them stands, and ware -> [(pieces that came in, pieces reckoned)] of her month ends
         self.shop_since, self.shop_months = {}, {}
         self.wood_cost = None
+        self.iron_cost = None
+        self.wood_used = []
+        self.tree_logs = None
+        self.hut_doors_map = {}
+        self.hut_since = {}
+        self.forest_season = forest.Season(rules=self.rules)
+        self.season_wood_expected = 0.0
+        self._relocate_month = None
+        self._relocating_hut = None
+        self.huts_gone = 0
+        self.ledger = ledger.ResourceLedger()
+        self._ledger_epoch = int(getattr(self, "_load_epoch", 0))
+        self._ledger_cmd_seq = 0
+        self.takings = takings.TakingsBook(
+            rules=self.rules,
+            unit_prices=self._live_unit_prices(),
+            frozen=bool(self.frozen),
+        )
+        self._takings_epoch = int(getattr(self, "_load_epoch", 0))
+        self._takings_tracked_units = {}
+        self.multi_front_assignments = {}
         # from the list of this view: her huts (corner -> number), the corners of her workshops and armouries, the
         # doors of everything but those and her huts, the tiles her people fetch wood at
         self.hut_numbers, self.shop_sites, self.far_doors, self.wood_at = {}, set(), set(), []
         # the ring around her castle (rampart): what is planned of it and what stands, the tick she last reckoned with it, what is
         # worth doing now (mason.Work), and how many slaves at home her next raid waits for
-        self.mason = mason.Mason(reckon=self.ring_plans)
+        self.mason = mason.Mason(reckon=self.ring_plans, rules=self._eco_rules())
         self.ring_tick, self.ring_work, self.raid_size = None, None, 0
         self._bastion_tick, self._bastion_asked, self._bastion_bad = None, None, set()
         self._siege_costs_cache = {}
@@ -1387,6 +1492,7 @@ class Player:
         # building) -; what her council played first of all at her last view; the tick of her last line about her guard
         self.council = army.Council(self.learnt, fight=self._live_fight())
         self.council.strikes.aims.frozen = self.frozen
+        self.council.strikes.sync_storm = self._wants_sync_storm()
         self._last_garrison_walk_ok = True
         self.said_of, self.top, self.guard_said = {}, None, None
         self.lord_line = None  # what she said last about her own lord (lord_goes)
@@ -2478,7 +2584,9 @@ class Player:
         begun = told.get("ring_begun")
         if begun is not None:
             tile, out, bridge = begun["gate"]
-            self.mason = mason.Mason((tuple(tile), out, bool(bridge)), self.ring_plans)
+            self.mason = mason.Mason(
+                (tuple(tile), out, bool(bridge)), self.ring_plans, rules=self._eco_rules()
+            )
         plan, stays = told.get("ground_divided"), "stockpile_stays" in told
         moves = plan is not None and plan["worth"] != plan["before"]
         if plan is None or (moves and not stays and "stockpile_torn_down" not in told):
@@ -2957,9 +3065,40 @@ class Player:
         # the army of each enemy that would have taken most of her men, of all he has had in the field in this
         # match, by kind: what her defence reckons with (army.watch_need)
         for place, kinds in picture["field_kinds"].items():
-            if army.harder(kinds, self.field_most.get(place)):
+            if army.harder(kinds, self.field_most.get(place), fight=live_fight, rules=self.rules):
                 self.field_most[place] = dict(kinds)
         picture["field_most"] = self.field_most
+        # Track verified observable death IDs strictly from visible dying/dead states & dead_units
+        # (NEVER from fog disappearance, hidden assassins, or slot reuse!) for Mind cache P0.2-A & Takings.
+        _death_states = frozenset({111, 112, 113, 114, 115, 116})
+        verified_dead_ids = set(picture.get("dead_units") or ())
+        for _u in visible or ():
+            _nr = _u.get("nr")
+            if _nr is None:
+                continue
+            if (
+                _u.get("dying")
+                or (_u.get("state") in _death_states)
+                or (_u.get("health") is not None and _u["health"] <= 0)
+            ):
+                verified_dead_ids.add(_nr)
+        picture["_verified_dead_ids"] = verified_dead_ids
+        # L0-fair living visible enemy workers for Sovereign worker-hunting harass (strictly from
+        # `living_visible`, NEVER raw `view["units"]`, dying corpses, or hidden assassins).
+        _enemy_set = set(picture.get("enemies") or ())
+        enemy_workers = {}
+        for _u in living_visible or ():
+            _own = _u.get("owner")
+            _typ = _u.get("type")
+            _nr = _u.get("nr")
+            if _nr is not None and _own in _enemy_set and _typ in takings.WORKERS:
+                enemy_workers[int(_nr)] = {
+                    "owner": int(_own),
+                    "type": int(_typ),
+                    "pos": (int(_u["x"]), int(_u["y"])),
+                }
+        picture["enemy_workers"] = enemy_workers
+        self._update_takings(tick, picture, visible or (), verified_dead_ids)
         self._sync_assassin_epoch(tick)
         if visible:
             self.lock(tick, visible, self.slot)
@@ -3043,9 +3182,143 @@ class Player:
             picture["catapult_range"] = int(self.rules.unit_range[siege.facts.CATAPULT])
         self.survey(view, picture, seen)
         self._evaluate_mind(view, picture, living_visible)
+        self._refresh_resource_ledger(picture, tick)
         return picture
 
-    def _bind_mind_pack(self, pack, policy=None, *, slot=None):
+    def _wants_sync_storm(self):
+        """True when stealth storm synchronized departures (`sync_storm=True`) should be active."""
+        pack = getattr(self, "mind_pack", None)
+        if pack is None:
+            return False
+        if getattr(pack, "id", None) == "assassin_raider":
+            return True
+        mil = getattr(pack, "military", None)
+        ra = getattr(mil, "role_affinity", None)
+        if ra is not None and hasattr(ra, "as_mapping"):
+            mapping = ra.as_mapping()
+            if mapping:
+                top_role = max(mapping.items(), key=lambda kv: kv[1])[0]
+                if top_role == "stealth_strike":
+                    return True
+        return False
+
+    def _update_takings(self, tick, picture, visible, verified_dead_ids):
+        """Ingest strictly verified observable deaths into per-seat `self.takings` (L0-fair, frozen-safe)."""
+        tb = getattr(self, "takings", None)
+        if tb is None:
+            return
+        epoch = int(getattr(self, "_load_epoch", 0))
+        if getattr(self, "_takings_epoch", epoch) != epoch:
+            tb.reset(tick=tick)
+            self._takings_tracked_units = {}
+            self._takings_epoch = epoch
+        tb.rules = self.rules
+        tb.unit_prices = self._live_unit_prices()
+        tb.frozen = bool(self.frozen)
+        tpp = army.ticks_per_peasant(picture.get("popularity", 50.0), rules=self.rules)
+        if tpp is not None:
+            tb.ticks_per_peasant = float(tpp)
+        if tb.tick is not None and tick < tb.tick:
+            tb.reset(tick=tick)
+            self._takings_tracked_units = {}
+        # Advance committed raider/harasser unit-ticks per enemy
+        committed = {}
+        for sq in getattr(getattr(self.council, "raids", None), "squads", ()) or ():
+            e = getattr(sq, "enemy", None)
+            if e is not None:
+                committed[e] = committed.get(e, 0) + len(getattr(sq, "units", ()))
+        for sq in getattr(getattr(self.council, "strikes", None), "squads", ()) or ():
+            e = getattr(sq, "enemy", None)
+            if e is not None:
+                committed[e] = committed.get(e, 0) + len(getattr(sq, "units", ()))
+        camp_st = getattr(self.council, "_campaign_state", None)
+        if (
+            camp_st is not None
+            and camp_st.mode == "harass"
+            and camp_st.target is not None
+            and camp_st.unit_ids
+        ):
+            committed[camp_st.target] = committed.get(camp_st.target, 0) + len(camp_st.unit_ids)
+        tb.advance(tick, committed_by_enemy=committed)
+        if picture.get("blind"):
+            return
+        enemies = set(picture.get("enemies") or ())
+        death_states = frozenset({111, 112, 113, 114, 115, 116})
+        tracked = getattr(self, "_takings_tracked_units", None)
+        if tracked is None:
+            tracked = self._takings_tracked_units = {}
+        seen_dead_now = set()
+        for u in visible:
+            nr = u.get("nr")
+            owner = u.get("owner")
+            utype = u.get("type")
+            if nr is None or owner is None or utype is None:
+                continue
+            is_dead = bool(
+                u.get("dying")
+                or (u.get("state") in death_states)
+                or (u.get("health") is not None and u["health"] <= 0)
+            )
+            if is_dead:
+                seen_dead_now.add(nr)
+                event_id = ("obs_death", int(owner), int(nr), int(utype), tick // 200)
+                if owner in enemies:
+                    tb.record_verified_kill(
+                        int(owner),
+                        unit_kind=int(utype),
+                        tick=tick,
+                        event_id=event_id,
+                        verified_death=True,
+                        cause="observed_death",
+                    )
+                elif owner == self.slot and committed:
+                    raider_target = (
+                        camp_st.target
+                        if (
+                            camp_st is not None
+                            and camp_st.target is not None
+                            and nr in camp_st.unit_ids
+                        )
+                        else next(iter(committed))
+                    )
+                    tb.record_verified_loss(
+                        int(raider_target),
+                        unit_kind=int(utype),
+                        tick=tick,
+                        event_id=event_id,
+                        verified_death=True,
+                        cause="observed_death",
+                    )
+                tracked.pop(nr, None)
+            else:
+                tracked[nr] = (int(owner), int(utype))
+        # Explicit `dead_units` for previously tracked living units (never fog disappearances!)
+        for dead_nr in verified_dead_ids - seen_dead_now:
+            meta = tracked.pop(dead_nr, None)
+            if meta is None:
+                continue
+            owner, utype = meta
+            event_id = ("dead_unit", owner, int(dead_nr), utype, tick // 200)
+            if owner in enemies:
+                tb.record_verified_kill(
+                    owner,
+                    unit_kind=utype,
+                    tick=tick,
+                    event_id=event_id,
+                    verified_death=True,
+                    cause="observed_death",
+                )
+            elif owner == self.slot and committed:
+                tb.record_verified_loss(
+                    int(next(iter(committed))),
+                    unit_kind=utype,
+                    tick=tick,
+                    event_id=event_id,
+                    verified_death=True,
+                    cause="observed_death",
+                )
+
+    def _bind_mind_pack(self, pack, policy=None, *, slot=None, explicit=True):
         """Attach `pack` to this `Player`, reconstructing settings cleanly from immutable base defaults
         and keeping `Player` and `MindEngine` on identical strict fairness."""
         from dataclasses import replace
@@ -3054,6 +3327,8 @@ class Player:
 
         self.mind_pack = pack
         self.mind_policy = policy
+        if explicit:
+            self._explicit_mind_pack = True
         self.retool = getattr(self, "_base_retool", False) or bool(pack.economy.retool_fletchers)
         base_fp = getattr(self, "_base_fairness_profile", self.fairness_profile)
         pack_fp = pack.fairness_profile
@@ -3097,10 +3372,15 @@ class Player:
         self.mind_decision = None
         self._mind_last_tick = None
         self._mind_last_seen_tick = None
+        self._mind_home_threat_ids = set()
+        self._mind_home_threat_key = None
+        council = getattr(self, "council", None)
+        if council is not None and getattr(council, "strikes", None) is not None:
+            council.strikes.sync_storm = self._wants_sync_storm()
 
     def _ensure_mind_for_view(self, view):
         """Bind a UCP3 character-keyed personality from `engine_config.personalities` on match view."""
-        if self.profile is not None:
+        if self.profile is not None or getattr(self, "_explicit_mind_pack", False):
             return
         if self.engine_config is None or not getattr(self.engine_config, "enabled", False):
             return
@@ -3122,7 +3402,7 @@ class Player:
         self._mind_bound_ai_id = (eff_slot, ai_id)
         pack, policy = _load_mind_pack(None, self.engine_config, eff_slot, ai_id=ai_id)
         if pack is not None:
-            self._bind_mind_pack(pack, policy, slot=eff_slot)
+            self._bind_mind_pack(pack, policy, slot=eff_slot, explicit=False)
         else:
             # Reset to clean immutable defaults if character has no configured pack
             self.mind_pack = None
@@ -3132,6 +3412,8 @@ class Player:
             self.mind_decision = None
             self._mind_last_tick = None
             self._mind_last_seen_tick = None
+            self._mind_home_threat_ids = set()
+            self._mind_home_threat_key = None
             self.retool = getattr(self, "_base_retool", False)
             base_fp = getattr(self, "_base_fairness_profile", "fair_human_strict")
             self.fairness_profile = base_fp
@@ -3150,12 +3432,15 @@ class Player:
             return False
 
     def _unit_gold_price(self, kind):
-        """Balance-agnostic unit recruitment gold cost (live probed ruleset first, then vanilla fallback)."""
+        """Balance-agnostic unit recruitment gold cost (live probed ruleset > live fight table > vanilla fallback)."""
         rules = getattr(self, "rules", None)
         if rules is not None:
             cost = rules.unit_gold_cost.get(kind)
             if cost is not None:
                 return int(cost)
+        live_prices = (self._live_fight() or {}).get("prices") or {}
+        if kind in live_prices and live_prices[kind] is not None:
+            return int(live_prices[kind])
         if kind in army.PRICE:
             return int(army.PRICE[kind])
         if kind == siege.facts.HORSE_ARCHER:
@@ -3163,6 +3448,149 @@ class Player:
         if kind == siege.facts.ENGINEER:
             return 30
         return None
+
+    def _soldier_worth(self, kind):
+        """Full replacement gold worth of one soldier (recruitment gold + weapons/armor for Euro units)."""
+        if kind in siege.facts.EURO_UNITS:
+            if not self._is_non_vanilla():
+                return int(army.strike.aims.SOLDIER.get(kind, self._unit_gold_price(kind) or 0))
+            gold_fee = int(self._unit_gold_price(kind) or 0)
+            gear_map = {
+                siege.facts.ARCHER: (works.BOWS,),
+                siege.facts.CROSSBOWMAN: (works.CROSSBOWS, works.LEATHER),
+                siege.facts.SPEARMAN: (works.SPEARS,),
+                siege.facts.PIKEMAN: (works.PIKES, works.IRON_ARMOR),
+                siege.facts.MACEMAN: (works.MACES, works.LEATHER),
+                siege.facts.SWORDSMAN: (works.SWORDS, works.IRON_ARMOR),
+                siege.facts.KNIGHT: (works.SWORDS, works.IRON_ARMOR),
+            }
+            gear_gold = sum(
+                int(round((self.buying or {}).get(w) or self.rules.buy_unit_price(w)))
+                for w in gear_map.get(kind, ())
+            )
+            return gold_fee + gear_gold
+        live_p = self._unit_gold_price(kind)
+        if live_p is not None:
+            return int(live_p)
+        return int(army.strike.aims.SOLDIER.get(kind, 0))
+
+    def _watch_chest(self, pic):
+        """Invoke `army.watch_chest` with live `fight`/`rules`/`unit_prices` (safe under 1-arg test monkeypatches)."""
+        live_fight = self._live_fight()
+        enriched = dict(
+            pic,
+            fight=live_fight,
+            rules=self.rules,
+            unit_prices=self._live_unit_prices(),
+        )
+        if _accepts_kwarg(army.watch_chest, "fight"):
+            return army.watch_chest(enriched, fight=live_fight)
+        return army.watch_chest(enriched)
+
+    def _watch_need(self, pic):
+        """Invoke `army.watch_need` with live `fight`/`rules` (safe under 1-arg test monkeypatches)."""
+        live_fight = self._live_fight()
+        enriched = dict(pic, fight=live_fight, rules=self.rules)
+        if _accepts_kwarg(army.watch_need, "fight"):
+            return army.watch_need(enriched, fight=live_fight)
+        return army.watch_need(enriched)
+
+    def _iron_price(self):
+        """Live opportunity cost of one piece of iron: buying price when buying iron, else selling price
+        (falling back cleanly to `self.rules`)."""
+        if getattr(self, "iron_cost", None) is not None:
+            return float(self.iron_cost)
+        buying = self.buying or {}
+        prices = self.prices or {}
+        if (self.bought or {}).get(works.IRON):
+            p_buy = buying.get(works.IRON)
+            return float(p_buy if p_buy else self.rules.buy_unit_price(works.IRON))
+        p_sell = prices.get(works.IRON)
+        if p_sell:
+            return float(p_sell)
+        rule_sell = self.rules.sell_unit_price(works.IRON)
+        if rule_sell:
+            return float(rule_sell)
+        p_buy = buying.get(works.IRON)
+        return float(p_buy if p_buy else self.rules.buy_unit_price(works.IRON))
+
+    def _monthly_wood_demand(self, picture=None):
+        """Rolling monthly wood demand (workshops + construction) from recent `wood_used` history & live burn."""
+        hist = getattr(self, "wood_used", None) or ()
+        live_burn = self._live_monthly_wood_burn(picture or {})
+        if not hist:
+            return max(5.0, float(live_burn))
+        recent_hist = hist[-RECENT:]
+        avg_hist = sum(float(x) for x in recent_hist) / len(recent_hist)
+        return max(5.0, float(live_burn), avg_hist)
+
+    def wood_coming(self, picture=None):
+        """Expected monthly wood output from currently standing + ordered woodcutters."""
+        huts_all = list(self.huts or ()) + list(self.ordered_at(growth.HUT))
+        if not huts_all:
+            b_map = (picture or {}).get("buildings") or {}
+            hut_cnt = int(b_map.get(self.types.get(growth.HUT, siege.facts.HUT_TYPE), 0))
+            if hut_cnt <= 0:
+                return 0.0
+            if self.sums.get(works.WOOD):
+                sell_p = (
+                    (self.prices or {}).get(works.WOOD)
+                    or self.rules.sell_unit_price(works.WOOD)
+                    or 1.0
+                )
+                val = self.value(works.WOOD)
+                if val is not None and sell_p > 0:
+                    return max(0.0, float(hut_cnt) * (float(val) / float(sell_p)))
+            per_round = forest.wood_per_round(
+                rules=self.rules,
+                fear_level=int((picture or {}).get("fear_level", 0) or 0),
+            )
+            # Typical 12-tile walk round (~3400 ticks) -> ~0.235 rounds/month per hut
+            return float(hut_cnt) * per_round * (economy.MONTH_TICKS / 3400.0)
+        if self.tree_logs:
+            stores = self._forest_stores()
+            if stores:
+                doors = layout.hut_doors(huts_all, recorded=self.hut_doors_map)
+                fear_lvl = int((picture or {}).get("fear_level", 0) or 0)
+                f = forest.Forest(
+                    dict(self.tree_logs),
+                    stores,
+                    doors,
+                    economy.MONTH_TICKS * 4,
+                    rules=self.rules,
+                    fear_level=fear_lvl,
+                )
+                return sum(f.brought) / 4.0
+        sell_p = (
+            (self.prices or {}).get(works.WOOD) or self.rules.sell_unit_price(works.WOOD) or 1.0
+        )
+        val = self.value(works.WOOD)
+        if val is not None and val > 0 and sell_p > 0:
+            return len(huts_all) * (float(val) / float(sell_p))
+        per_round = forest.wood_per_round(
+            rules=self.rules,
+            fear_level=int((picture or {}).get("fear_level", 0) or 0),
+        )
+        return len(huts_all) * per_round * (economy.MONTH_TICKS / 3400.0)
+
+    def wood_gold(self, wood_pieces, picture=None, *, already_coming=None):
+        """Demand-tiered gold value of `wood_pieces` marginal monthly wood:
+        valued at market buy price up to unmet monthly wood demand, then sell price for surplus."""
+        pieces = max(0.0, float(wood_pieces))
+        if pieces <= 0.0:
+            return 0.0
+        buy_p = float(
+            (self.buying or {}).get(works.WOOD) or self.rules.buy_unit_price(works.WOOD) or 4.0
+        )
+        sell_p = float(
+            (self.prices or {}).get(works.WOOD) or self.rules.sell_unit_price(works.WOOD) or 1.0
+        )
+        demand = self._monthly_wood_demand(picture)
+        coming = self.wood_coming(picture) if already_coming is None else float(already_coming)
+        deficit = max(0.0, demand - coming)
+        at_buy = min(pieces, deficit)
+        surplus = max(0.0, pieces - at_buy)
+        return at_buy * buy_p + surplus * sell_p
 
     def _live_unit_prices(self):
         """Map mercenary and European barracks unit types to live balance-agnostic gold prices."""
@@ -3218,12 +3646,14 @@ class Player:
         return max(5.0, shop_burn + build_burn)
 
     def _live_eco_payback_months(self, picture):
-        """Compute live marginal economy payback (in game months) from active chains, yields, and costs.
+        """Compute live payback (in game months) of the ACTUAL next preferred/marginal workplace.
 
-        Replaces static 12.0m defaults so packs with `payback_max_months` of 6-10 months approve
-        profitable huts/farms/workshops cleanly and refuse genuinely saturated low-yield expansions.
+        Avoids taking `min(paybacks)` over already-saturated cheap farms (which pinned payback at
+        ~1.9 months forever and made `payback_max_months` dead code). Respects demand-tiered
+        `wood_gold()`, `forest.Forest` marginal woodcutter yield, live `shop_gold()` (with live
+        iron & rules), and current food/wood saturation.
         """
-        wood_buy = (
+        wood_buy = float(
             (self.buying or {}).get(works.WOOD) or self.rules.buy_unit_price(works.WOOD) or 4.0
         )
         buildings_map = picture.get("buildings") or {}
@@ -3239,70 +3669,219 @@ class Player:
             )
             if c in self.types
         )
-        early_candidates = (
-            (growth.HUT, works.WOOD),
-            (works.DAIRY_FARM, works.CHEESE),
-            (growth.APPLE_FARM, works.FRUIT),
+        pop = max(8, int(picture.get("population", 16) or 16))
+        food_needed_farms = max(2, min(10, pop // 8 + 1))
+        wood_demand = self._monthly_wood_demand(picture)
+        wood_inflow = self.wood_coming(picture)
+        wood_saturated = huts >= 4 and wood_inflow >= wood_demand
+        is_hungry = (
+            self.hungry(picture)
+            if ("food" in picture and "population" in picture and "rations" in picture)
+            else False
         )
-        expand_candidates = (
-            (works.FLETCHER, works.BOWS),
-            (works.POLETURNER, works.SPEARS),
-            (works.BLACKSMITH, works.SWORDS),
-            (works.QUARRY, works.STONE),
-            (works.IRON_MINE, works.IRON),
-        )
-        if not self.settled or huts < 6 or food_farms < 3:
-            pool = early_candidates + expand_candidates
-        else:
-            pool = expand_candidates + early_candidates
+        food_saturated = food_farms >= food_needed_farms and not is_hungry
         active_chains = self.active_chains()
         works_tbl = self.active_works()
-        paybacks = []
-        for code, ware in pool:
-            if ware not in active_chains or code not in works_tbl:
-                continue
+
+        def _cost_of(code):
             if code in self.price:
-                cost_gold = float(self.price_of(code))
-            else:
-                bid = corpus.schema.BUILDING_ID_BY_CODE.get(code)
-                if bid is None:
-                    continue
-                w, st, ir, pi, g = self.rules.building_cost(bid)
-                cost_gold = (
-                    float(g)
-                    + float(w) * float(wood_buy)
-                    + float(st)
-                    * float(
-                        (self.buying or {}).get(works.STONE)
-                        or self.rules.buy_unit_price(works.STONE)
-                    )
-                    + float(ir)
-                    * float(
-                        (self.buying or {}).get(works.IRON) or self.rules.buy_unit_price(works.IRON)
-                    )
-                    + float(pi)
-                    * float(
-                        (self.buying or {}).get(works.PITCH)
-                        or self.rules.buy_unit_price(works.PITCH)
-                    )
+                return float(self.price_of(code))
+            bid = corpus.schema.BUILDING_ID_BY_CODE.get(code)
+            if bid is None:
+                return None
+            w, st, ir, pi, g = self.rules.building_cost(bid)
+            return (
+                float(g)
+                + float(w) * wood_buy
+                + float(st)
+                * float(
+                    (self.buying or {}).get(works.STONE) or self.rules.buy_unit_price(works.STONE)
                 )
-            if cost_gold <= 0.0:
-                paybacks.append(0.5)
-                continue
+                + float(ir)
+                * float(
+                    (self.buying or {}).get(works.IRON) or self.rules.buy_unit_price(works.IRON)
+                )
+                + float(pi)
+                * float(
+                    (self.buying or {}).get(works.PITCH) or self.rules.buy_unit_price(works.PITCH)
+                )
+            )
+
+        def _marginal_monthly_gain(code, ware):
+            if ware == works.WOOD:
+                marginal_wood = None
+                if self.tree_logs:
+                    stores = self._forest_stores()
+                    if stores:
+                        huts_all = list(self.huts or ()) + list(self.ordered_at(growth.HUT))
+                        doors = layout.hut_doors(huts_all, recorded=self.hut_doors_map)
+                        granaries = (
+                            self.stores + self.ordered_at(growth.GRANARY)
+                            if self.fields is None
+                            else []
+                        )
+                        cands = layout.for_huts(
+                            [t for t, _ in self.tree_logs],
+                            self.home or stores[0],
+                            granaries,
+                            self.reach,
+                        )
+                        cands = [t for t in cands if t not in self.full_trees]
+                        if cands:
+                            f = forest.Forest(
+                                dict(self.tree_logs),
+                                stores,
+                                doors,
+                                economy.MONTH_TICKS * 4,
+                                rules=self.rules,
+                                fear_level=int(picture.get("fear_level", 0) or 0),
+                            )
+                            top = f.best(cands, sure=1, max_evals=16)
+                            marginal_wood = (top[0][0] / 4.0) if top else 0.0
+                if marginal_wood is None:
+                    if self.sums.get(works.WOOD):
+                        sell_w = float(
+                            (self.prices or {}).get(works.WOOD)
+                            or self.rules.sell_unit_price(works.WOOD)
+                            or 1.0
+                        )
+                        val_w = self.value(works.WOOD)
+                        crowding = 1.0 / (1.0 + 0.1 * max(0, huts - 3))
+                        marginal_wood = (
+                            max(0.0, (float(val_w) / sell_w) * crowding)
+                            if (val_w is not None and sell_w > 0.0)
+                            else 0.0
+                        )
+                    else:
+                        per_round = forest.wood_per_round(
+                            rules=self.rules, fear_level=int(picture.get("fear_level", 0) or 0)
+                        )
+                        # Diminishing distance penalty as hut count rises
+                        est_ticks = 2600.0 + 240.0 * min(20, huts)
+                        marginal_wood = per_round * (economy.MONTH_TICKS / est_ticks)
+                return self.wood_gold(marginal_wood, picture, already_coming=wood_inflow)
+            if ware in WORKSHOPS.values() or code in (
+                works.FLETCHER,
+                works.POLETURNER,
+                works.BLACKSMITH,
+                works.ARMOURER,
+                works.TANNER,
+            ):
+                made = self.made_of(ware)
+                if self.shop_plan is not None and ware in WORKSHOPS.values():
+                    place = self.next_shop(ware)
+                    if place is not None:
+                        return max(0.0, float(self.shop_gold(ware, place)))
+                if self.sums.get(ware):
+                    measured = self.value(ware)
+                    if measured is not None:
+                        return max(0.0, float(measured))
+                sell_p = float(
+                    (self.prices or {}).get(made) or self.rules.sell_unit_price(made) or 0.0
+                )
+                wood_p = self.wood_price() if self.wood_cost is None else float(self.wood_cost)
+                if not wood_p:
+                    wood_p = wood_buy
+                iron_p = self._iron_price()
+                return max(
+                    0.0,
+                    float(
+                        works.by_place(
+                            made,
+                            (6, 6),
+                            sell_p,
+                            wood_p,
+                            economy.MONTH_TICKS,
+                            iron=iron_p,
+                            rules=self.rules,
+                        )
+                    ),
+                )
             val = self.value(ware)
             if val is None:
                 dist = self._estimate_chain_distance(ware) or 12.0
                 val = corpus.openshc_physics.worker_cycle_prior(ware, dist, self.rules)
             crew = max(1, int(works_tbl[code].get("crew", 1)))
-            monthly_gain = float(val or 0.0) * crew
-            if monthly_gain > 0.0:
-                paybacks.append(cost_gold / monthly_gain)
-            else:
-                paybacks.append(36.0)
-        if not paybacks:
+            return max(0.0, float(val or 0.0) * crew)
+
+        def _eval_candidates(cands):
+            scored = []
+            for code, ware in cands:
+                if ware not in active_chains or code not in works_tbl:
+                    continue
+                cost_gold = _cost_of(code)
+                if cost_gold is None:
+                    continue
+                gain = _marginal_monthly_gain(code, ware)
+                pb = 0.5 if cost_gold <= 0.0 else (cost_gold / gain if gain > 0.0 else 36.0)
+                scored.append((gain, pb, code, ware))
+            return scored
+
+        # 1. Early / unsatisfied food or wood: payback of the immediate needed producer
+        if not food_saturated and (food_farms < 2 or is_hungry):
+            food_cands = [
+                (c, w)
+                for c, w in (
+                    (works.DAIRY_FARM, works.CHEESE),
+                    (growth.APPLE_FARM, works.FRUIT),
+                    (works.HUNTER, works.MEAT),
+                )
+                if w in active_chains
+            ]
+            scored = _eval_candidates(food_cands)
+            if scored:
+                best = max(scored, key=lambda item: (item[0], -item[1]))
+                return round(max(0.5, min(36.0, float(best[1]))), 2)
+
+        if not wood_saturated and (huts < 3 or not self.settled):
+            scored = _eval_candidates([(growth.HUT, works.WOOD)])
+            if scored:
+                return round(max(0.5, min(36.0, float(scored[0][1]))), 2)
+
+        # 2. Settled / post-bootstrap marginal expansion workplace: pick the highest-net-gain
+        #    marginal expansion candidate (workshops, uncovered mines/quarries, or unsaturated huts/farms)
+        #    instead of taking `min(paybacks)` over already-saturated cheap farms!
+        expand_cands = [
+            (works.FLETCHER, works.BOWS),
+            (works.POLETURNER, works.SPEARS),
+        ]
+        if self._is_non_vanilla():
+            expand_cands.extend(
+                [
+                    (works.TANNER, works.LEATHER),
+                    (works.BLACKSMITH, works.SWORDS),
+                    (works.BLACKSMITH, works.MACES),
+                    (works.ARMOURER, works.IRON_ARMOR),
+                ]
+            )
+        if self.open_deposits("stone") and len(self.quarries) < 6:
+            expand_cands.append((works.QUARRY, works.STONE))
+        if (
+            self.open_deposits("iron")
+            and int(buildings_map.get(self.types.get(works.IRON_MINE, -1), 0)) < 6
+        ):
+            expand_cands.append((works.IRON_MINE, works.IRON))
+        if not wood_saturated:
+            expand_cands.append((growth.HUT, works.WOOD))
+        if not food_saturated:
+            expand_cands.extend(
+                [
+                    (works.DAIRY_FARM, works.CHEESE),
+                    (growth.APPLE_FARM, works.FRUIT),
+                ]
+            )
+
+        scored = _eval_candidates(expand_cands)
+        if not scored:
+            # Fully saturated castle -> evaluate marginal hut (at sell price!) as fallback
+            scored = _eval_candidates([(growth.HUT, works.WOOD)])
+        if not scored:
             return 12.0
-        best = min(paybacks)
-        return round(max(0.5, min(36.0, float(best))), 2)
+        # Choose the actual next workplace by highest monthly gold gain (net of amortized cost)
+        chosen = max(
+            scored, key=lambda item: (item[0] - (item[0] * item[1] / DURABLE_MONTHS), -item[1])
+        )
+        return round(max(0.5, min(36.0, float(chosen[1]))), 2)
 
     def _live_castle_perimeter_tiles(self, picture):
         """Estimate live castle enclosure perimeter in tiles from planned ring or own building footprint."""
@@ -3387,7 +3966,10 @@ class Player:
         """Run declarative `MindEngine.evaluate()` on an immutable fairness-gated L0 `SeatView`.
 
         Cached at `mind_decision.effective_cadence_ticks` (O(1) hot path between decision ticks).
-        Resets complete `MindState` on any observed tick rewind so future beliefs never leak backward.
+        Resets complete `MindState` on any observed tick rewind, epoch change, seat switch, or
+        fairness profile change, and immediately invalidates a cached `emergency_home_defense`
+        bundle ONLY when previously tracked living home threats die via verified observable death
+        (NEVER on fog disappearance, missing snapshot, hidden assassins, or slot reuse).
         """
         self._ensure_mind_for_view(view)
         engine = getattr(self, "mind_engine", None)
@@ -3398,13 +3980,63 @@ class Player:
             return None
         tick = int(view.get("tick", 0))
         epoch = int(getattr(self, "_load_epoch", 0))
+        threat_key = (self.slot, epoch, self.fairness_profile)
         last_seen = getattr(self, "_mind_last_seen_tick", None)
-        if last_seen is not None and tick < last_seen:
-            # Tick rewound (direct sight() replay or reload): wipe future beliefs cleanly!
+        prev_key = getattr(self, "_mind_home_threat_key", None)
+        if (last_seen is not None and tick < last_seen) or (
+            prev_key is not None and prev_key != threat_key
+        ):
+            # Tick rewound or seat/epoch/fairness changed: wipe transient state & future beliefs cleanly!
             self.mind_state = engine.new_state(self.slot, load_epoch=epoch)
             self.mind_decision = None
             self._mind_last_tick = None
+            self._mind_home_threat_ids = set()
+        self._mind_home_threat_key = threat_key
         self._mind_last_seen_tick = tick
+
+        death_states = frozenset({111, 112, 113, 114, 115, 116})
+
+        def _is_dead_unit(u):
+            return bool(
+                u.get("dying")
+                or (u.get("state") in death_states)
+                or (u.get("health") is not None and u["health"] <= 0)
+            )
+
+        verified_dead_ids = set(picture.get("_verified_dead_ids") or ()) | set(
+            picture.get("dead_units") or ()
+        )
+        living_for_mind = []
+        for u in visible_units or ():
+            nr = u.get("nr")
+            if _is_dead_unit(u):
+                if nr is not None:
+                    verified_dead_ids.add(nr)
+            else:
+                living_for_mind.append(u)
+
+        tracked_home_threats = getattr(self, "_mind_home_threat_ids", None)
+        if tracked_home_threats is None:
+            tracked_home_threats = self._mind_home_threat_ids = set()
+
+        if self.mind_decision is not None and tracked_home_threats and verified_dead_ids:
+            mil_int = getattr(self.mind_decision, "military_intent", None)
+            mil_act = getattr(mil_int, "action", "")
+            mil_params = getattr(mil_int, "params", None) or {}
+            port_params = (
+                getattr(getattr(self.mind_decision, "portfolio_intent", None), "params", None) or {}
+            )
+            is_cached_emergency = (
+                mil_act in ("emergency_home_defense", "defend_home")
+                or bool(mil_params.get("home_crisis_active", False))
+                or bool(port_params.get("home_crisis_preempted", False))
+            )
+            dead_tracked = tracked_home_threats & verified_dead_ids
+            if is_cached_emergency and dead_tracked:
+                tracked_home_threats.difference_update(dead_tracked)
+                self.mind_decision = None
+                self._mind_last_tick = None
+
         if (
             self.mind_decision is not None
             and self._mind_last_tick is not None
@@ -3420,7 +4052,7 @@ class Player:
 
         seat_view = build_seat_view(
             view,
-            visible_units or (),
+            living_for_mind,
             picture.get("keeps") or {},
             self.slot,
             fairness=self.fairness_profile,
@@ -3433,6 +4065,29 @@ class Player:
         bundle = engine.evaluate(seat_view, self.mind_state, context=ctx)
         self.mind_decision = bundle
         self._mind_last_tick = tick
+        # Record observable living enemy home-threat unit IDs for P0.2-A verified-death invalidation.
+        home = picture.get("home") or self.home
+        enemies_set = set(picture.get("enemies") or ())
+        allies_set = set(picture.get("allies") or ())
+        if home is not None:
+            new_tracked = set()
+            for u in living_for_mind:
+                nr = u.get("nr")
+                own = u.get("owner")
+                if nr is None or own is None or own == self.slot or own in allies_set:
+                    continue
+                if enemies_set and own not in enemies_set:
+                    continue
+                ux, uy = u.get("x"), u.get("y")
+                if (
+                    ux is not None
+                    and uy is not None
+                    and army.distance((ux, uy), home) <= army.HOME_RADIUS
+                ):
+                    new_tracked.add(nr)
+            self._mind_home_threat_ids = new_tracked
+        else:
+            self._mind_home_threat_ids = set()
         picture["mind_decision"] = bundle
         if self.engine_config is not None and getattr(self.engine_config, "decision_trace", False):
             self.note("mind", tick, **bundle.decision_actions_signature())
@@ -3703,13 +4358,146 @@ class Player:
         """What the market pays for all that lies in her stores."""
         return sum(pieces * (self.prices or {}).get(ware, 0) for ware, pieces in goods.items())
 
-    def pays(self, tick, gold, *, deducted=False):
+    def _ledger_priority_order(self):
+        """Personality-configured reservation priority order for `self.ledger.allocate_in_order()`."""
+        pack_id = getattr(getattr(self, "mind_pack", None), "id", None)
+        if pack_id in _LEDGER_PRIORITY_BY_PACK:
+            return _LEDGER_PRIORITY_BY_PACK[pack_id]
+        return ledger.DEFAULT_PRIORITY_ORDER
+
+    def _next_ledger_cmd_id(self, prefix):
+        self._ledger_cmd_seq = getattr(self, "_ledger_cmd_seq", 0) + 1
+        return f"{prefix}:{self.slot}:{self._ledger_cmd_seq}"
+
+    def _refresh_resource_ledger(self, picture, tick, *, men=True, chest=True, stone_claims=None):
+        """Build a clean per-look `ResourceLedger` snapshot covering gold/stone/wood/peasants.
+
+        - Hard liquid reserve (`army.GOLD_RESERVE`).
+        - Shared defense claim (`shared_claim_id="defense_coverage"`): defense chest + open defense
+          recruitment + Mind defence chest overlap via `max()` (never double-counted).
+        - First-class `lord_guard` claim included consistently across `gold_to_spare()`, `means()`,
+          and `buy_stone()`.
+        - Independent claims (`keep_guard`, `raid`, `escort`, `strike`, stone claims) SUMMED.
+        """
+        led = getattr(self, "ledger", None)
+        epoch = int(getattr(self, "_load_epoch", 0))
+        if led is None or getattr(self, "_ledger_epoch", epoch) != epoch:
+            led = self.ledger = ledger.ResourceLedger()
+            self._ledger_epoch = epoch
+        now_tick = int(tick if tick is not None else picture.get("tick", self._tick) or 0)
+        led.begin_look(
+            now_tick,
+            gold=float(picture.get("gold", 0) or 0),
+            stone=float(picture.get("stone", 0) or 0),
+            wood=float(picture.get("wood", 0) or 0),
+            peasants=max(0, int((picture.get("means") or {}).get("idle", 0) or 0)),
+            clear_ephemeral=True,
+        )
+        if army.GOLD_RESERVE > 0:
+            led.reserve(purpose="reserve", priority=100, gold=float(army.GOLD_RESERVE))
+        if not picture.get("blind", True):
+            holds = self.mason.holds + self.warning(picture)
+            earned = int((picture.get("means") or {}).get("income", 0) * holds)
+            ready = self._watch_chest(dict(picture, coming=self.coming))
+            self.chest_seen = max(0, ready - earned)
+        # Shared defense coverage group: chest_seen, open defence need, and Mind defense chest overlap via max().
+        if chest and self.chest_seen > 0:
+            led.reserve(
+                purpose="defense",
+                priority=90,
+                gold=float(self.chest_seen),
+                shared_claim_id="defense_coverage",
+            )
+        def_men_gold = self.price_of_men("defence")
+        if def_men_gold > 0:
+            led.reserve(
+                purpose="defense",
+                priority=90,
+                gold=float(def_men_gold),
+                shared_claim_id="defense_coverage",
+            )
+        if chest and self.mind_decision is not None and self.mind_pack is not None:
+            mil_action = self.mind_decision.military_intent.action
+            eco_intent = self.mind_decision.economy_intent
+            eco_approved = bool(eco_intent.params.get("payback_approved", False))
+            if mil_action in ("defend_home", "emergency_home_defense") or not eco_approved:
+                mind_chest = int(
+                    round(
+                        self.mind_pack.military.defence_chest_coverage
+                        * max(150.0, float(self.chest_seen))
+                    )
+                )
+                if mind_chest > 0:
+                    led.reserve(
+                        purpose="defense",
+                        priority=90,
+                        gold=float(mind_chest),
+                        shared_claim_id="defense_coverage",
+                    )
+            if eco_intent.action == "consolidate_treasury" and mil_action not in (
+                "defend_home",
+                "emergency_home_defense",
+            ):
+                led.reserve(
+                    purpose="economy",
+                    priority=60,
+                    gold=float(max(100, int(round(0.25 * max(0, float(picture.get("gold", 0))))))),
+                )
+        # First-class `lord_guard` claim (consistent across gold_to_spare, means, buy_stone!)
+        lg_gold = self.price_of_men("lord_guard")
+        if lg_gold > 0:
+            led.reserve(purpose="lord_guard", priority=85, gold=float(lg_gold))
+        # Independent recruitment claims: SUMMED
+        for purpose_name, prio in (("keep_guard", 80), ("raid", 50), ("escort", 55)):
+            amt = self.price_of_men(purpose_name)
+            if amt > 0:
+                led.reserve(purpose=purpose_name, priority=prio, gold=float(amt))
+        if men:
+            strike_gold = self.price_of_men("strike")
+            if strike_gold > 0:
+                led.reserve(purpose="offense", priority=45, gold=float(strike_gold))
+        # Independent stone claims: SUMMED (ring + siege_reload + barracks + bastion + blacksmith + granary)
+        if stone_claims:
+            for purpose_name, qty in stone_claims:
+                if qty > 0:
+                    led.reserve(purpose=purpose_name, priority=70, stone=float(qty))
+        return led.snapshot()
+
+    def pays(
+        self,
+        tick,
+        gold,
+        *,
+        deducted=False,
+        command_id=None,
+        purpose="spend",
+        stone=0.0,
+        wood=0.0,
+        peasants=0,
+        expires_at=None,
+    ):
         """She has ordered something for so much gold: men, wood, stone, a building. What her people eat and drink is not paid from
         what she earns: it lowers it. Pass `deducted=True` when the caller already deducted the same gold from `picture["gold"]`
-        so same-tick tribute/spend checks never double-debit treasury."""
+        so same-tick tribute/spend checks and `self.ledger` never double-debit treasury."""
         self.paid.append((tick, gold))
         if not deducted:
             self._tick_spent = getattr(self, "_tick_spent", 0) + gold
+        led = getattr(self, "ledger", None)
+        if led is not None and (gold > 0 or stone > 0 or wood > 0 or peasants > 0):
+            cmd_id = command_id or self._next_ledger_cmd_id(purpose)
+            eff_exp = int(tick) + 1 if expires_at is None else int(expires_at)
+            led.record_spend(
+                cmd_id,
+                purpose=purpose,
+                gold=max(0.0, float(gold)),
+                stone=max(0.0, float(stone)),
+                wood=max(0.0, float(wood)),
+                peasants=max(0, int(peasants)),
+                expires_at=eff_exp,
+                balance_already_deducted=bool(deducted),
+            )
+            return cmd_id
+        return command_id
 
     def income(self):
         """The gold that comes in for a tick, over the game month before her last look: what her gold and her goods were worth then,
@@ -3744,8 +4532,7 @@ class Player:
     def stake(self, picture, seen):
         """The gold all she has is worth: what lies in her chest, her houses and her fighters (aims.prize)."""
         houses = raid.houses(seen["buildings"], [self.slot]) if seen else {}
-        prices = army.strike.aims.SOLDIER
-        men = sum(prices.get(kind, 0) for kind in picture["kinds"].values())
+        men = sum(self._soldier_worth(kind) for kind in picture["kinds"].values())
         return picture["gold"] + sum(house.worth for house in houses.values()) + men
 
     def price_of_men(self, *purposes):
@@ -3807,6 +4594,8 @@ class Player:
             built = self.build_and_move(view, picture)
             if not self.stopped:
                 self.clear_ground(view, picture, seen)
+            if not self.stopped:
+                self.relocate_hut(view, picture, seen)
             if not self.stopped:
                 self.tools(view, picture)
         if self.stopped:
@@ -4107,7 +4896,7 @@ class Player:
             owner = row[i_own]
             btype = row[i_typ]
             if owner in enemy_slots and btype in enemy_fort_types:
-                if i_hp is not None and hp < 0:
+                if i_hp is not None and hp <= 0:
                     continue
                 enemy_forts[owner].append(
                     {
@@ -4115,7 +4904,7 @@ class Player:
                         "type": int(btype),
                         "x": int(row[i_x]),
                         "y": int(row[i_y]),
-                        "hp": hp,
+                        "hp": hp if i_hp is not None else 1,
                     }
                 )
                 continue
@@ -4219,9 +5008,9 @@ class Player:
             else 1.0
         )
         if ally_prio >= 1.2:
-            reserve = max(300, army.watch_chest(pic_with_prices) + 150)
+            reserve = max(300, self._watch_chest(pic_with_prices) + 150)
         else:
-            reserve = max(600, army.watch_chest(pic_with_prices) + 400)
+            reserve = max(600, self._watch_chest(pic_with_prices) + 400)
         remaining_gold = max(0, int(picture.get("gold", 0)) - getattr(self, "_tick_spent", 0))
         surplus = remaining_gold - reserve
         if surplus < 100:
@@ -4548,6 +5337,18 @@ class Player:
         self.tethers = layout.owned(listed, self.slot, self.types[works.OX_TETHER])
         self.fletchers = layout.marked(listed, self.slot, self.types[works.FLETCHER])
         self.hut_numbers = layout.numbered(listed, self.slot, self.types[growth.HUT])
+        # Track recorded woodcutter doors (ex/ey or fallback (1,3)), build ticks, and confirmed demolition
+        hut_doors_list = layout.hut_doors(self.huts, recorded=listed)
+        self.hut_doors_map = dict(zip(self.huts, hut_doors_list, strict=True))
+        cur_doors = set(self.hut_doors_map.values())
+        self.hut_since = {d: self.hut_since.get(d, self._tick) for d in cur_doors}
+        if self._relocating_hut is not None:
+            rel_corner, _rel_nr, rel_tick = self._relocating_hut
+            if rel_corner not in self.hut_numbers:
+                self.huts_gone = getattr(self, "huts_gone", 0) + 1
+                self._relocating_hut = None
+            elif self._tick < rel_tick or (self._tick - rel_tick) >= economy.MONTH_TICKS:
+                self._relocating_hut = None
         in_blocks = [self.types[code] for code in IN_BLOCKS]
         self.shop_sites = {at for kind in in_blocks for at in layout.owned(listed, self.slot, kind)}
         self.other_doors = layout.doors(listed, set(in_blocks), me=self.slot, allies=self._allies)
@@ -4842,8 +5643,27 @@ class Player:
                 self.ale_dry += 1
             # the wood of an order that is still open leaves her store in the month that begins
             still = self.committed()
-            most = max(self.wood_most or 0, self.wood_built - still)
+            built_this_month = max(0, self.wood_built - still)
+            shop_this_month = self.shop_wood(economy.MONTH_TICKS) if self.corners else 0
+            wood_used_hist = getattr(self, "wood_used", None)
+            if wood_used_hist is None:
+                wood_used_hist = self.wood_used = []
+            wood_used_hist.append(built_this_month + shop_this_month)
+            if len(wood_used_hist) > DELIVERED_RECENT:
+                del wood_used_hist[:-DELIVERED_RECENT]
+            most = max(self.wood_most or 0, built_this_month)
             self.wood_built, self.wood_most = still, most
+            if self.tree_logs and self.hut_since:
+                stores = self._forest_stores()
+                if stores:
+                    self.season_wood_expected += self.forest_season.until(
+                        view["tick"],
+                        dict(self.tree_logs),
+                        stores,
+                        dict(self.hut_since),
+                        rules=self.rules,
+                        fear_level=int(picture.get("fear_level", 0) or 0),
+                    )
             if not ended["whole"]:
                 ended = None
         if self.rations is None or ended:
@@ -4973,6 +5793,7 @@ class Player:
             if self.bought.get(works.IRON) and self.buying:
                 iron_price = self.buying.get(works.IRON, iron_price)
             self.wood_cost = wood_price
+            self.iron_cost = iron_price
             for code, ware in WORKSHOPS.items():
                 reckoned = self.shop_pieces(code, tick - economy.MONTH_TICKS)
                 came = [
@@ -4980,7 +5801,10 @@ class Player:
                     for made in (ware, *works.ALSO_MADE.get(ware, ()))
                 ]
                 if reckoned:
-                    self.shop_months.setdefault(ware, []).append((sum(came), reckoned))
+                    hist = self.shop_months.setdefault(ware, [])
+                    hist.append((sum(came), reckoned))
+                    if len(hist) > DELIVERED_RECENT:
+                        del hist[:-DELIVERED_RECENT]
             food = self.food_made(picture, ended, workers)
             for ware in chains:
                 # what she bought came into her store too: it is no harvest
@@ -5022,7 +5846,11 @@ class Player:
                     wood += works.wood_in(other, more, rules=eco_rules)
                     pieces += more
                 gold = works.worth(1, income, crew, wood * wood_price + iron_used * iron_price)
-                self.sums.setdefault(ware, []).append(gold)
+                sums_hist = self.sums.setdefault(ware, [])
+                sums_hist.append(gold)
+                sums_cap = max(RECENT, DELIVERED_RECENT)
+                if len(sums_hist) > sums_cap:
+                    del sums_hist[:-sums_cap]
                 if not self.frozen:
                     self.yield_mem.observe(
                         self.rules,
@@ -5274,8 +6102,11 @@ class Player:
             self.pits(tick, picture, granary, size, built)
 
     def threat(self, picture):
-        """What her castle has to fear, in gold (mason.Threat)."""
-        short, _enemy, _his = army.watch_need(dict(picture, coming=self.coming))
+        """What her castle has to fear, in gold (mason.Threat), using live balance prices & combat stats."""
+        live_fight = self._live_fight()
+        live_prices = self._live_unit_prices()
+        pic_live = dict(picture, coming=self.coming, fight=live_fight, rules=self.rules)
+        short, _enemy, _his = self._watch_need(pic_live)
         _who, assassins = army.guard.can_come(picture)
         enemies = [enemy for enemy in picture["enemies"] if enemy in picture["keeps"]]
         aims = self.council.strikes.aims
@@ -5288,13 +6119,28 @@ class Player:
         for tick, kind, burned in self.raided:
             if tick > lately and kind not in outside:
                 cost[burned] += raid.WORTH[kind] / RAIDS_COUNT
+        sw_price = self._unit_gold_price(army.ARAB_SWORDSMAN)
+        if sw_price is None:
+            sw_price = army.PRICE[army.ARAB_SWORDSMAN]
+        assn_price = self._unit_gold_price(army.ASSASSIN)
+        if assn_price is None:
+            assn_price = army.PRICE[army.ASSASSIN]
+        lord_stake = army.spared_by_ring(
+            pic_live,
+            mason.HOLDS["wall"],
+            mason.HOLDS["moat"],
+            fight=live_fight,
+            rules=self.rules,
+            prices=live_prices,
+        )
         return mason.Threat(
-            walkers=short * army.PRICE[army.ARAB_SWORDSMAN],
-            climbers=assassins * army.PRICE[army.ASSASSIN] + self.price_of_men("lord_guard"),
+            walkers=short * sw_price,
+            climbers=assassins * assn_price + self.price_of_men("lord_guard"),
             lasts=mason.lasts([*aims.looked_at, *aims.under_way], enemies),
             income=picture["means"]["income"],
             burnt=cost[True],
             torn=cost[False],
+            lord=lord_stake,
         )
 
     def moat(self):
@@ -5382,18 +6228,76 @@ class Player:
                 return
             self.note("order", tick, answer="queued" if taken else "refused", **order)
 
+    def _ring_bootstrap_ready(self, picture):
+        """True once >= 2 food producers AND a Mercenary Post stand (Ascension 0k bootstrap gate)."""
+        b_map = picture.get("buildings") or {}
+        food_producers = sum(
+            int(b_map.get(self.types[c], 0))
+            for c in (
+                growth.APPLE_FARM,
+                works.DAIRY_FARM,
+                works.HUNTER,
+                works.WHEAT_FARM,
+                works.BAKERY,
+            )
+            if c in self.types
+        )
+        has_post = bool(b_map.get(army.POST_TYPE))
+        return food_producers >= 2 and has_post
+
+    def _small_ring_policy(self, picture, castle_action=None):
+        """Return `(plan_small, allow_dig)` for early small keep+lord+campfire ring (`mason.planned_close`).
+
+        Per-personality policy:
+        - `siege_fortress`: ring first (reserve early, dig once bootstrap ready)
+        - `quartermaster`: granary/small ring behind ally relief (defer while ally under attack)
+        - `eco_boomer`: reserve ground early, dig only once >= 2 food producers & post stand
+        - `sovereign`: riders first, small ring on seen threat or `build_front_wall`
+        - `assassin_raider`: strike first, small ring only on seen threat
+        Packless Vanilla (`mind_pack is None` and `castle_action != "build_front_wall"`) returns
+        `(False, True)` so classic settled full-ring behavior is preserved 100%.
+        """
+        pack = getattr(self, "mind_pack", None)
+        pack_id = getattr(pack, "id", None) if pack is not None else None
+        if pack_id is None and castle_action != "build_front_wall":
+            return False, True
+        bootstrap_ok = self._ring_bootstrap_ready(picture)
+        seen_threat = bool(
+            (picture.get("threats") or {}).get(self.slot)
+            or any((picture.get("approaching") or {}).values())
+            or picture.get("hostile")
+            or any((picture.get("defence_kinds") or {}).values())
+            or any((picture.get("field_kinds") or {}).values())
+        )
+        if castle_action == "build_front_wall":
+            return True, (bootstrap_ok or self.settled)
+        if pack_id == "siege_fortress":
+            return True, (bootstrap_ok or self.settled)
+        if pack_id == "quartermaster":
+            allies = picture.get("allies") or ()
+            threats = picture.get("threats") or {}
+            ally_attacked = any(bool(threats.get(a)) for a in allies)
+            if ally_attacked:
+                return False, False
+            return (self.settled or bootstrap_ok), bootstrap_ok
+        if pack_id == "eco_boomer":
+            # Reserve small ring ground early, dig only once food base (>=2 producers) + post stand!
+            return True, bootstrap_ok
+        if pack_id == "sovereign":
+            # Riders first: small ring only on seen threat (or explicit build_front_wall above)
+            return seen_threat, (seen_threat and (bootstrap_ok or self.settled))
+        if pack_id == "assassin_raider":
+            # Strike first: small ring only on seen threat
+            return seen_threat, (seen_threat and (bootstrap_ok or self.settled))
+        return False, True
+
     def rampart(self, view, picture, seen):
         """The ring around her castle: a low wall, a moat behind it and a gate with a drawbridge (ai/brain/ring.py, mason.py). At
         most every mason.EVERY ticks she reckons what of it is worth it now, and orders that: the walls and the gate her stone
         pays for, and the strokes that mark where her slaves are to dig (army.py, _dig). She keeps the stone for it, and buys what
-        is missing when that is worth it, too. Not before her opening has stood once: until then there is nothing to lay a ring
-        around. And what she has built since a plan was begun lies outside of it, in a castle that grows: a new plan is taken as it is
-        at the first look at it. Until 27.12.2026 she planned anew each time, and in none of three matches against another SamurAI
-        did she ever lay a wall (belege/2026-12-25_eroeffnung/probe, probe27_starter.txt)."""
+        is missing when that is worth it, too. Supports early small keep ring (`mason.planned_close`, `small=True`) per
+        personality & Ascension 0k bootstrap gate while preserving classic settled full-ring planning when packless."""
         tick, builder = view["tick"], self.mason
-        idle = self.stopped or not self.settled or builder.none or builder.planning()
-        if idle or picture["blind"] or not seen or not self.prices or self.roads.map is None:
-            return
         castle_cfg = getattr(self.mind_pack, "castle", None) if self.mind_pack is not None else None
         castle_intent = (
             self.mind_decision.castle_intent
@@ -5406,6 +6310,17 @@ class Player:
             if castle_intent is not None
             else True
         )
+        builder_small = bool(getattr(builder, "small", False))
+        want_small, allow_small_dig = self._small_ring_policy(picture, castle_action=castle_action)
+        can_plan_early = want_small and not builder.begun and not builder.ring
+        idle = (
+            self.stopped
+            or (not self.settled and not can_plan_early and not builder_small)
+            or builder.none
+            or builder.planning()
+        )
+        if idle or picture["blind"] or not seen or not self.prices or self.roads.map is None:
+            return
         if castle_action == "hold_fortifications" and not builder.begun:
             return
         busy = self.ring_work and self.ring_work.men or builder.asked and not builder.ring
@@ -5414,6 +6329,7 @@ class Player:
             return
         self.ring_tick, self.ring_work = tick, None
         threat, sells = self.threat(picture), self.ring_prices(self.prices)
+        gate_stone, bridge_wood = mason.ring.building_costs_for_rules(self.rules)
         fresh = builder.ring is None
         if not builder.ready():
             if builder.none:
@@ -5422,21 +6338,43 @@ class Player:
             target_phase = (
                 getattr(castle_cfg, "target_phase", None) if castle_cfg is not None else None
             )
-            if not builder.begun and (
-                not enclose_allowed
-                or (target_phase == "PROTECT_VITALS" and castle_action != "enclose_castle")
+            use_small = want_small and (
+                castle_action == "build_front_wall"
+                or not self.settled
+                or not enclose_allowed
+                or target_phase == "PROTECT_VITALS"
+            )
+            if (
+                not builder.begun
+                and not use_small
+                and (
+                    not enclose_allowed
+                    or (target_phase == "PROTECT_VITALS" and castle_action != "enclose_castle")
+                )
             ):
                 return
-            gate = (
-                mason.ring.GATE_STONE * sells[mason.STONE]
-                + mason.ring.BRIDGE_WOOD * sells[mason.WOOD]
+            gate = gate_stone * sells[mason.STONE] + bridge_wood * sells[mason.WOOD]
+            # a ring without a gate there is not: when not even that is worth it, nothing is planned.
+            # Note: `build_front_wall` with `enclose_allowed=False` plans the small keep ring ONLY
+            # when there is actual threat worth protecting against (`mason.saves(threat) > gate`).
+            plan_allowed_by_intent = (
+                builder.begun
+                or castle_action == "enclose_castle"
+                or (use_small and (not self.settled or mason.saves(threat) > gate))
+                or (castle_action == "dig_moat" and enclose_allowed)
+                or mason.saves(threat) > gate
             )
-            # a ring without a gate there is not: when not even that is worth it, nothing is planned
-            if builder.begun or castle_action == "enclose_castle" or mason.saves(threat) > gate:
-                self.plan_ring(picture, seen)
+            if plan_allowed_by_intent:
+                if _accepts_kwarg(self.plan_ring, "small"):
+                    self.plan_ring(picture, seen, small=use_small)
+                else:
+                    self.plan_ring(picture, seen)
             return
         if not fresh and builder.outgrown(self.ring_sites(seen)):
-            self.plan_ring(picture, seen)
+            if _accepts_kwarg(self.plan_ring, "small"):
+                self.plan_ring(picture, seen, small=builder_small)
+            else:
+                self.plan_ring(picture, seen)
             return
         m = self.ring_ground(tick)
         if m is None:
@@ -5444,28 +6382,39 @@ class Player:
         self.ring_stands(tick, builder.shut, builder.holds, builder.look(tick, m))
         stone = max(0, picture["stone"] - self.keep.get(works.STONE, 0))
         has = {mason.STONE: stone, mason.WOOD: picture["wood"]}
-        crew = len(self.council.diggers) + max(
-            0, self.council.raids.waits(self.council.without_diggers(picture)) - self.raid_size
-        )
-        # who leaves a full fire makes room there: as many as a month brings come after them. Until 27.12.2026 only those above
-        # army.SPARE counted, 2 to 6, and with so few the moat was never worth its slaves (probe 31, 9 orders to dig)
+        # Never assign pending raiders or garrisoned defenders as free moat diggers!
+        garrisoned_ids = frozenset(
+            nr for g_order in (self.garrison_orders or ()) for nr in g_order.unit_ids
+        ) | frozenset(self._garrison_targets.keys())
+        free_diggers = [nr for nr in self.council.diggers if nr not in garrisoned_ids]
+        waiting_raiders = self.council.raids.waits(self.council.without_diggers(picture))
+        pending_raid_reserve = max(self.raid_size, len(getattr(self.council.strikes, "spades", ())))
+        crew = len(free_diggers) + max(0, waiting_raiders - pending_raid_reserve)
         over = int(picture["means"]["idle"]) - army.SPARE
         more = over + COMERS if over >= 0 else 0
-        # ten pieces of wood come together by themselves at some look: she buys none for the bridge
-        reckoned = dict(has, **{mason.WOOD: max(has[mason.WOOD], mason.ring.BRIDGE_WOOD)})
+        slave_price = self._unit_gold_price(army.SLAVE)
+        if slave_price is None:
+            slave_price = army.PRICE[army.SLAVE]
         work = builder.choose(
             m,
             threat,
-            reckoned,
+            has,
             sells,
             self.ring_prices(self.buying or {}),
             crew,
             more,
-            army.PRICE[army.SLAVE],
+            slave_price,
         )
         moat_mult = float(castle_cfg.moat_roi_multiplier) if castle_cfg is not None else 1.0
-        if moat_mult <= 0.25 and castle_action != "dig_moat" and work.men:
+        if (
+            (moat_mult <= 0.25 and castle_action != "dig_moat")
+            or (builder_small and not allow_small_dig)
+        ) and work.men:
             work = work._replace(men=0)
+        if builder_small and not allow_small_dig and not self.settled and not builder.begun:
+            # Ground reserved early (mason.takes() active), wait for bootstrap before building/digging
+            self.ring_work = work._replace(lay=[], men=0)
+            return
         self.ring_work = work
         if work.lay or work.men:
             self.lay_ring(tick, picture, m, work, has, threat)
@@ -5502,6 +6451,8 @@ class Player:
             if self.mind_pack is not None and getattr(self.mind_pack, "castle", None) is not None
             else 0.8
         )
+        if castle_intent == "hold_fortifications":
+            return False
         if castle_intent == "build_and_man_tower" or tower_bias >= 1.0:
             return True
         if tower_bias < 0.25:
@@ -6917,7 +7868,7 @@ class Player:
             sites.append((*self.pile_next, ground.STOCKPILE_SIDE))
         return sorted(set(sites))
 
-    def plan_ring(self, picture, seen):
+    def plan_ring(self, picture, seen, *, small=False):
         """Has her ring planned, beside her looks: it takes seconds."""
         m = self.roads.lay()
         cache = self.match_cache
@@ -6938,6 +7889,8 @@ class Player:
             [keeps[enemy] for enemy in picture["enemies"] if enemy in keeps],
             trees,
             [keeps[mate] for mate in mates if mate in keeps],
+            small=bool(small),
+            rules=self._eco_rules(),
         )
 
     def ring_ground(self, tick):
@@ -7073,11 +8026,14 @@ class Player:
         ):
             return
         lacks = work.lack[mason.STONE]
-        spare = picture["gold"] - army.GOLD_RESERVE
-        spare -= self.price_of_men("keep_guard", "defence", "lord_guard", "raid", "escort")
+        snap = self._refresh_resource_ledger(picture, tick, men=False, chest=False)
+        spare = snap.raw_available["gold"]
         plan = self.council.strikes.planned
         strike = plan[2].more if plan and plan[2] and plan[2].men else None
-        if strike and strike.gold / (strike.men * army.PRICE[army.ASSASSIN]) > work.gain / max(
+        assn_price = self._unit_gold_price(army.ASSASSIN)
+        if assn_price is None:
+            assn_price = army.PRICE[army.ASSASSIN]
+        if strike and strike.gold / max(1, strike.men * assn_price) > work.gain / max(
             1, lacks * price
         ):
             spare -= self.price_of_men("strike")
@@ -7209,12 +8165,14 @@ class Player:
         if self.mind_pack is not None:
             pop_buf = float(self.mind_pack.economy.pop_buffer)
             pop_floor = max(pop_floor, pop_buf)
-            tax_mode = (
-                self.mind_decision.economy_intent.params.get("tax_mode")
-                if self.mind_decision is not None
-                else None
-            )
-            if picture["popularity"] < pop_buf or tax_mode == "cut_tax_boost_pop":
+            eco_int = self.mind_decision.economy_intent if self.mind_decision is not None else None
+            tax_mode = eco_int.params.get("tax_mode") if eco_int is not None else None
+            eco_act = eco_int.action if eco_int is not None else None
+            if (
+                picture["popularity"] < pop_buf
+                or tax_mode == "cut_tax_boost_pop"
+                or eco_act == "stabilize_popularity"
+            ):
                 target_tax = min(target_tax, neutral_tax)
                 if (
                     picture["popularity"] < pop_buf - 2.0
@@ -7350,8 +8308,16 @@ class Player:
             * (self._unit_gold_price(need["unit_type"]) or army.PRICE[need["unit_type"]])
             > picture["gold"] - army.GOLD_RESERVE
         ]
-        ring = math.ceil(self.ring_work.keep[mason.STONE]) if self.ring_work else 0
-        kept_wares = {**self.keep, works.STONE: self.keep.get(works.STONE, 0) + ring}
+        # Independent stone reservations SUM cleanly via `ResourceLedger` instead of taking `max()`,
+        # eliminating multi-subsystem stone overselling (ring + siege reload + barracks + bastion + blacksmith).
+        ring_stone = math.ceil(self.ring_work.keep[mason.STONE]) if self.ring_work else 0
+        granary_stone = int(self.keep.get(works.STONE, 0))
+        stone_claims = []
+        if granary_stone > 0:
+            stone_claims.append(("fortification", granary_stone))
+        if ring_stone > 0:
+            stone_claims.append(("ring", ring_stone))
+        kept_wares = dict(self.keep)
         if not short:
             # Never sell starter food before at least one food producer stands (prevents Ascension 0k pop=4 collapse).
             food_producers = sum(
@@ -7381,28 +8347,24 @@ class Player:
             active_reloadable = max(len(live_siege), len(tracked_engines))
             if active_reloadable > 0 or self._siege_reload_stone_deficit(picture) > 0:
                 reload_stone = max(1, active_reloadable) * siege.facts.SIEGE_RELOAD_STONE
-                kept_wares[works.STONE] = max(kept_wares.get(works.STONE, 0), ring + reload_stone)
+                stone_claims.append(("siege", reload_stone))
         if not short and picture.get("enemies"):
             # Reserve stone for BT_BARRACKS once past 0k food bootstrap (gold>=150 or a workshop stands)
             # so she never dumps stone right before placing Barracks, without starving 0k Ascension starts.
             standing_shops = sum(
                 picture["buildings"].get(self.types[c], 0) for c in WORKSHOPS if c in self.types
             )
+            barracks_stone = 0
             if not picture["buildings"].get(siege.facts.BARRACKS_TYPE) and (
                 standing_shops >= 1 or picture["gold"] >= 150
             ):
-                barracks_stone = (self.price.get(economy.BARRACKS) or {}).get("stone", 0)
+                barracks_stone = int((self.price.get(economy.BARRACKS) or {}).get("stone", 0))
                 if barracks_stone > 0:
-                    kept_wares[works.STONE] = max(
-                        kept_wares.get(works.STONE, 0), ring + barracks_stone
-                    )
+                    stone_claims.append(("economy", barracks_stone))
             if self._wants_bastion(picture, require_settled=False):
                 gate_stone, tower_stone = self._bastion_stone_costs()
                 has_gate = bool(picture.get("fortress_gates"))
                 has_barracks = bool(picture["buildings"].get(siege.facts.BARRACKS_TYPE))
-                b_stone = (
-                    0 if has_barracks else (self.price.get(economy.BARRACKS) or {}).get("stone", 15)
-                )
                 bastion_stone = tower_stone if has_gate else (gate_stone + tower_stone)
                 if picture["gold"] >= 800 or (
                     has_barracks
@@ -7411,9 +8373,7 @@ class Player:
                         or (picture["stone"] >= gate_stone and picture["gold"] >= 300)
                     )
                 ):
-                    kept_wares[works.STONE] = max(
-                        kept_wares.get(works.STONE, 0), ring + b_stone + bastion_stone
-                    )
+                    stone_claims.append(("fortification", bastion_stone))
             # On non-vanilla balances (e.g. Ascension) where Blacksmith costs 0 gold + stone/iron,
             # preserve starter iron/stone once past 0k bootstrap until weapon workshops are established.
             if (
@@ -7424,13 +8384,16 @@ class Player:
                 bs_price = self.price.get(works.BLACKSMITH) or {}
                 if bs_price.get("gold", 0) == 0:
                     if bs_price.get("stone", 0) > 0:
-                        kept_wares[works.STONE] = max(
-                            kept_wares.get(works.STONE, 0), ring + bs_price["stone"]
-                        )
+                        stone_claims.append(("economy", int(bs_price["stone"])))
                     if bs_price.get("iron", 0) > 0:
                         kept_wares[works.IRON] = max(
                             kept_wares.get(works.IRON, 0), bs_price["iron"]
                         )
+        if stone_claims and not short:
+            snap_trade = self._refresh_resource_ledger(picture, tick, stone_claims=stone_claims)
+            kept_wares[works.STONE] = int(math.ceil(snap_trade.reserved["stone"]))
+        elif not short:
+            kept_wares[works.STONE] = granary_stone + ring_stone
         if (
             not short
             and picture["buildings"].get(siege.facts.BARRACKS_TYPE)
@@ -7539,6 +8502,8 @@ class Player:
         if asked:
             if tick <= asked["tick"]:
                 return  # the game has not worked her order off yet
+            if asked.get("ledger_cmd_id") and getattr(self, "ledger", None) is not None:
+                self.ledger.settle(asked["ledger_cmd_id"])
             kind = asked["type"]
             asked_price = asked.get("price") or self._unit_gold_price(kind) or 1
             by_gold = round((asked["gold"] - gold) / asked_price)
@@ -7586,9 +8551,13 @@ class Player:
         if free >= army.SPARE and latest["houses"]:
             gathers = army.beside(latest["home"])
             taken = {**latest["claimed"], **strikes.claims()}
-            reckoned["raid"] = self.council.raids.offer(
-                dict(rested, gathers=gathers, claimed=taken)
-            )
+            raid_offer = self.council.raids.offer(dict(rested, gathers=gathers, claimed=taken))
+            if raid_offer is not None and getattr(self, "takings", None) is not None:
+                r_enemy = raid_offer[0]
+                mult = self.takings.yield_multiplier(r_enemy)
+                if mult < 0.5 and not self.frozen:
+                    raid_offer = None
+            reckoned["raid"] = raid_offer
         mind_bundle = self.mind_decision
         if mind_bundle is not None:
             mil = mind_bundle.military_intent
@@ -7597,6 +8566,10 @@ class Player:
             if mil.action in ("defend_home", "emergency_home_defense"):
                 reckoned["raid"] = None
                 reckoned["strike"] = None
+            elif not bool(mil.params.get("recruit_reserve_met", True)):
+                # Honor Mind's spare_peasant_raid_floor gate for discretionary raids without locking
+                # emergency defense, home defense, or already-ready combat waves.
+                reckoned["raid"] = None
         reckoned["unit_prices"] = self._live_unit_prices()
         live_fight = self._live_fight()
         self.raid_size = reckoned["raid"][2] if reckoned.get("raid") else 0
@@ -7658,6 +8631,7 @@ class Player:
                     standing_combat=standing_combat,
                     n_enemies=n_enemies,
                     open_jobs=s["open_jobs"],
+                    view=view,
                 )
             else:
                 # Fail-closed when a declarative Mind pack is bound but Mind has not evaluated yet:
@@ -7716,7 +8690,7 @@ class Player:
             headroom = max(0, army_cap - standing_combat)
             chest_floor = max(
                 army.GOLD_RESERVE,
-                int(round(max(150.0, float(army.watch_chest(reckoned, fight=live_fight))))),
+                int(round(max(150.0, float(self._watch_chest(reckoned))))),
             )
             if standing_combat < min(120, 30 * n_enemies):
                 chest_floor = min(chest_floor, 1000)
@@ -7823,7 +8797,7 @@ class Player:
                 % (tick, number, RECRUITS[kind])
             )
             return
-        self.pays(tick, taken * unit_cost)
+        cmd_id = self.pays(tick, taken * unit_cost, purpose=need["purpose"])
         self.asked = {
             "type": kind,
             "number": taken,
@@ -7831,6 +8805,7 @@ class Player:
             "gold": gold,
             "fire": fire,
             "price": unit_cost,
+            "ledger_cmd_id": cmd_id,
         }
         self.mustered = euro_mustered + taken
         self.raises(tick, taken, kind, what_for, because)
@@ -8255,6 +9230,30 @@ class Player:
             army_cap = min(240, max(army_cap, 96 * n_e))
         return army_cap
 
+    def _open_workplace_rates(self, view, picture):
+        """Per-slot marginal gold/tick output of open workplaces for `strike.weigh_peasant_allocation`."""
+        if view is None or self.slot is None:
+            return ()
+        try:
+            waiting_map = growth.waiting(view, self.slot, self.types)
+        except (KeyError, TypeError, ValueError):
+            return ()
+        if not waiting_map:
+            return ()
+        chains = self.active_chains()
+        worths = {ware: self.value(ware) or 0.0 for ware in chains}
+        worths.update(self.dear(picture, worths))
+        best_code = {}
+        for ware, chain in chains.items():
+            for code in chain:
+                best_code[code] = max(best_code.get(code, 0.0), float(worths[ware]))
+        rates = []
+        for code, cnt in waiting_map.items():
+            per_tick = best_code.get(code, 0.0) / float(economy.MONTH_TICKS)
+            if per_tick > 0.0 and cnt > 0:
+                rates.extend([per_tick] * int(cnt))
+        return rates
+
     def _allocate_mind_force_plan(
         self,
         *,
@@ -8272,6 +9271,7 @@ class Player:
         standing_combat,
         n_enemies,
         open_jobs=0,
+        view=None,
     ):
         """Single fail-closed Mind ForcePlan allocator (replaces legacy `mind_role_override` & 55/45 clones).
 
@@ -8368,11 +9368,34 @@ class Player:
         if peasant_pool < 1:
             return _refuse(primary_role or pack_base_top, "no_peasants")
 
-        # 4. Deficit-based military budget & unified army cap (credits live standing defenders!)
+        # 3b. Honor Mind `recruit_reserve_met` for discretionary non-urgent buildup when workplaces
+        # still need peasants or the campfire cushion is thin — NEVER starving emergency defense,
+        # strike replacements, or parity military buildup with abundant idle peasants (`open_jobs==0`).
+        recruit_reserve_met = bool(mil.params.get("recruit_reserve_met", True))
+        enemy_visible_combat = sum(
+            int(v or 0)
+            for k, v in (picture.get("enemy_units") or {}).items()
+            if k not in (army.LORD,)
+        )
+        at_or_behind_parity = enemy_visible_combat > 0 and standing_combat <= enemy_visible_combat
+        if (
+            not is_emergency
+            and not is_strike_replacement
+            and not want_offensive
+            and not recruit_reserve_met
+            and not at_or_behind_parity
+            and standing_combat >= 6
+            and (open_jobs > 0 or free <= min(4, int(mil.params.get("effective_recruit_floor", 4))))
+            and (mil_action.startswith("hold_and_prepare") or mil_action.startswith("fallback_"))
+        ):
+            return _refuse(primary_role or pack_base_top, "recruit_reserve_unmet")
+
+        # 4. Deficit-based military budget & unified army cap.
+        # NOTE: `army.watch_chest()` ALREADY nets standing home defenders (`at_home` + `home_kinds`
+        # + `coming` + `out` via `watch_need`), so NEVER subtract `standing_defense_value` a second time!
         live_prices = reckoned.get("unit_prices") or self._live_unit_prices()
-        raw_threat_chest = max(150.0, float(army.watch_chest(reckoned, fight=live_fight)))
-        standing_defense_value = self._standing_defense_value(have, live_prices, live_fight)
-        net_deficit = max(0.0, raw_threat_chest - standing_defense_value)
+        net_deficit = max(0.0, float(self._watch_chest(reckoned)))
+        raw_threat_chest = max(150.0, net_deficit)
         cov = float(getattr(mil_spec, "defence_chest_coverage", 1.0)) if mil_spec else 1.0
         if active_strategy == "mil.turtle_then_strike":
             cov *= 1.15
@@ -8513,6 +9536,48 @@ class Player:
         unit_price = live_prices.get(pref_kind)
         if unit_price is None:
             return _refuse(target_role, "missing_price")
+        # Weigh discretionary peasant diversion against ranked open-workplace yield when open jobs
+        # exist and campfire peasants are scarce (never blocking emergency defense or initial garrison).
+        if (
+            not is_emergency
+            and not is_strike_replacement
+            and open_jobs > 0
+            and standing_combat >= 6
+            and fire <= open_jobs + 1
+            and gold < 1500
+        ):
+            open_rates = self._open_workplace_rates(view, picture)
+            if open_rates:
+                tpp = army.ticks_per_peasant(picture.get("popularity", 50.0), rules=self.rules)
+                enemies_for_val = list(picture.get("enemies") or ())
+                tak_mult = (
+                    self.takings.yield_multiplier(enemies_for_val[0])
+                    if (getattr(self, "takings", None) is not None and enemies_for_val)
+                    else 1.0
+                )
+                mil_vpt = (
+                    (float(unit_price) / float(army.strike.aims.PAYS_BACK))
+                    * (1.35 if want_offensive else 0.90)
+                    * tak_mult
+                )
+                alloc = army.strike.weigh_peasant_allocation(
+                    [
+                        {
+                            "name": target_role,
+                            "value_per_tick": mil_vpt,
+                            "unit_type": pref_kind,
+                            "unit_gold_cost": unit_price,
+                            "urgent": is_emergency,
+                        }
+                    ],
+                    open_workplace_rates=open_rates,
+                    open_jobs=open_jobs,
+                    ticks_per_peasant=tpp,
+                    castle_wants_gold=True,
+                    rules=self.rules,
+                )
+                if alloc.choice == "work":
+                    return _refuse(target_role, "peasant_opportunity_cost")
         # Never spend the last recovery gold on discretionary non-emergency troops during
         # zero-woodcutter collapse when economy context is live!
         if not is_emergency and eco_reserve > 0:
@@ -8856,6 +9921,11 @@ class Player:
             and siege.facts.CATAPULT in self.rules.unit_range
         ):
             mind_extras["catapult_range"] = int(self.rules.unit_range[siege.facts.CATAPULT])
+        sync_storm_on = self._wants_sync_storm()
+        if getattr(self.council, "strikes", None) is not None:
+            self.council.strikes.sync_storm = sync_storm_on
+        if sync_storm_on:
+            mind_extras["sync_storm"] = True
         picture = dict(
             picture,
             campaign_enabled=True,
@@ -8865,6 +9935,7 @@ class Player:
             **mind_extras,
         )
         orders = self.council.decide(picture)
+        orders = self._apply_worker_harass_and_multifront(tick, picture, orders, garrisoned_ids)
         for part, what in self.council.trouble:
             if self.failed.get(part) != what:  # once, not at every view
                 self.failed[part] = what
@@ -9040,6 +10111,227 @@ class Player:
                             pass
                         self.focus_fire_map = new_map
         self.press_on(tick)
+
+    def _apply_worker_harass_and_multifront(self, tick, picture, orders, garrisoned_ids):
+        """Wire Sovereign worker-hunting harass and Mind `squad_fronts >= 2` multi-front split.
+
+        1. Sovereign worker-hunting harass: redirects `campaign_harass` squads onto unprotected
+           L0-filtered living visible enemy workers (`picture["enemy_workers"]`) whenever hunting
+           workers beats attacking guarded fighters or empty patrol (valued via `takings.worker_kill_value`
+           and `self.takings.yield_multiplier()`).
+        2. Multi-front split (`squad_fronts >= 2` / `multi_front_strike`): when `len(enemies) >= 2`
+           and non-garrisoned combat force is large enough to split while keeping the primary strike
+           lethal, assigns an auxiliary mobile/harass squad to a second enemy target.
+        """
+        if picture.get("blind") or picture.get("mind_emergency_defense"):
+            self.multi_front_assignments = {}
+            return orders
+        keeps = picture.get("keeps") or {}
+        home = picture.get("home")
+        if home is None:
+            return orders
+        positions = picture.get("positions") or {}
+        kinds = picture.get("kinds") or {}
+        hostile = picture.get("hostile") or {}
+        hostile_kinds = picture.get("hostile_kinds") or {}
+        enemy_workers = picture.get("enemy_workers") or {}
+        tpp = army.ticks_per_peasant(picture.get("popularity", 50.0), rules=self.rules)
+        base_worker_val = takings.worker_kill_value(
+            rules=self.rules,
+            ticks_per_peasant=tpp,
+        )
+        tb = getattr(self, "takings", None)
+
+        def _unprotected_workers(target_slot):
+            e_keep = keeps.get(target_slot)
+            if e_keep is None or not enemy_workers:
+                return []
+            e_lord_tile = (picture.get("lord_tiles") or {}).get(target_slot) or e_keep
+            guard_tiles = [
+                pt for nr, pt in hostile.items() if hostile_kinds.get(nr) not in takings.WORKERS
+            ]
+            cands = []
+            for w_nr, w_info in enemy_workers.items():
+                if w_info.get("owner") != target_slot:
+                    continue
+                w_pos = tuple(w_info["pos"])
+                # Unprotected: outside enemy keep/lord immediate aura and > 10 tiles from enemy fighters
+                if army.distance(w_pos, e_lord_tile) <= 10:
+                    continue
+                if any(army.distance(w_pos, gp) <= 10 for gp in guard_tiles):
+                    continue
+                cands.append((army.distance(w_pos, home), w_nr, w_pos))
+            cands.sort()
+            return cands
+
+        # 1. Worker-hunting harass redirection for `campaign_harass` orders
+        updated_orders = []
+        for order in orders:
+            because = order.get("because") or {}
+            if because.get("reason") == "campaign_harass":
+                target_slot = because.get("against")
+                workers_open = _unprotected_workers(target_slot)
+                if workers_open:
+                    mult = tb.yield_multiplier(target_slot) if tb is not None else 1.0
+                    worker_score = base_worker_val * mult
+                    prefer_worker = False
+                    if order.get("verb") == "move":
+                        prefer_worker = worker_score > 0.0
+                    elif order.get("verb") == "attack":
+                        cur_tgt = order.get("target")
+                        cur_kind = hostile_kinds.get(cur_tgt)
+                        cur_pos = hostile.get(cur_tgt)
+                        nearby_guards = (
+                            sum(
+                                1
+                                for g_nr, gp in hostile.items()
+                                if g_nr != cur_tgt
+                                and cur_pos is not None
+                                and army.distance(gp, cur_pos) <= 10
+                            )
+                            if cur_pos is not None
+                            else 0
+                        )
+                        cur_val = float(self._unit_gold_price(cur_kind) or 40.0) / max(
+                            1, 1 + nearby_guards
+                        )
+                        prefer_worker = nearby_guards >= 2 and worker_score > cur_val
+                    if prefer_worker:
+                        _dist, best_w_nr, _best_w_pos = workers_open[0]
+                        new_order = dict(order)
+                        new_order["verb"] = "attack"
+                        new_order["target"] = best_w_nr
+                        new_order.pop("to", None)
+                        new_order["because"] = dict(because, worker_hunt=True)
+                        updated_orders.append(new_order)
+                        continue
+            updated_orders.append(order)
+
+        # 2. Mind `squad_fronts >= 2` (`multi_front_strike`) auxiliary second-front assignment
+        self.multi_front_assignments = {}
+        mind_dec = self.mind_decision
+        if mind_dec is None or mind_dec.military_intent is None:
+            return updated_orders
+        mil = mind_dec.military_intent
+        squad_fronts = int(mil.params.get("squad_fronts", 1) or 1)
+        is_multi = squad_fronts >= 2 or str(mil.action or "").startswith("multi_front_strike:")
+        eligible_enemies = [e for e in (picture.get("enemies") or ()) if e in keeps]
+        if not is_multi or len(eligible_enemies) < 2:
+            return updated_orders
+        primary_target = getattr(self.council, "_campaign_target", None)
+        if primary_target not in eligible_enemies:
+            jt = (
+                mind_dec.team_intent.params.get("joint_target")
+                if getattr(mind_dec, "team_intent", None) is not None
+                else None
+            )
+            primary_target = jt if jt in eligible_enemies else eligible_enemies[0]
+        secondary_candidates = [e for e in eligible_enemies if e != primary_target]
+        if not secondary_candidates:
+            return updated_orders
+        def_map = picture.get("defence") or {}
+        secondary_target = min(
+            secondary_candidates,
+            key=lambda e: (
+                0 if _unprotected_workers(e) else 1,
+                int(def_map.get(e, 0)),
+                army.distance(home, keeps[e]),
+                e,
+            ),
+        )
+        # Gather non-garrisoned, non-defending mobile/harass units without weakening primary lethality
+        busy_defend = {
+            nr
+            for o in updated_orders
+            if o.get("mode") in ("defend", "help")
+            for nr in (o.get("units") or ())
+        } | set(garrisoned_ids)
+        primary_units = [
+            nr
+            for o in updated_orders
+            if (o.get("because") or {}).get("against") == primary_target
+            and o.get("mode") == "strike"
+            for nr in (o.get("units") or ())
+        ]
+        # Candidate pool: idle/guarding mobile skirmishers & ranged, OR excess mobile skirmishers
+        # from a large primary force (>= 16 units) keeping >= 12 units on the primary strike!
+        guard_mobile = [
+            nr
+            for o in updated_orders
+            if o.get("mode") == "guard"
+            for nr in (o.get("units") or ())
+            if nr not in busy_defend
+            and nr in positions
+            and kinds.get(nr) in (siege.facts.HORSE_ARCHER, army.ARAB_ARCHER, army.SLAVE)
+        ]
+        aux_squad = []
+        if len(guard_mobile) >= 4:
+            aux_squad = sorted(
+                guard_mobile,
+                key=lambda nr: (0 if kinds.get(nr) == siege.facts.HORSE_ARCHER else 1, nr),
+            )[: max(4, len(guard_mobile) // 2)]
+        elif len(primary_units) >= 16:
+            mobile_primary = [
+                nr
+                for nr in primary_units
+                if kinds.get(nr) in (siege.facts.HORSE_ARCHER, army.ARAB_ARCHER)
+                and nr not in busy_defend
+            ]
+            split_n = min(
+                len(mobile_primary), len(primary_units) - 12, max(4, len(primary_units) // 4)
+            )
+            if split_n >= 4:
+                aux_squad = sorted(mobile_primary)[:split_n]
+        if not aux_squad:
+            return updated_orders
+        aux_set = set(aux_squad)
+        # Strip reassigned auxiliary units from their previous guard/primary orders cleanly
+        rebuilt = []
+        for o in updated_orders:
+            rem = [nr for nr in (o.get("units") or ()) if nr not in aux_set]
+            if rem:
+                rebuilt.append(dict(o, units=rem))
+        sec_workers = _unprotected_workers(secondary_target)
+        if sec_workers:
+            _d, w_nr, _w_pos = sec_workers[0]
+            sec_order = {
+                "mode": "strike",
+                "verb": "attack",
+                "units": sorted(aux_squad),
+                "target": w_nr,
+                "because": {
+                    "reason": "campaign_harass",
+                    "against": secondary_target,
+                    "multi_front": True,
+                    "worker_hunt": True,
+                },
+            }
+        else:
+            sk = keeps[secondary_target]
+            dx, dy = home[0] - sk[0], home[1] - sk[1]
+            dist = math.hypot(dx, dy) or 1.0
+            scale = min(1.0, 22.0 / dist)
+            patrol = (
+                max(6, min(393, round(sk[0] + dx * scale))),
+                max(6, min(393, round(sk[1] + dy * scale))),
+            )
+            sec_order = {
+                "mode": "strike",
+                "verb": "move",
+                "units": sorted(aux_squad),
+                "to": patrol,
+                "because": {
+                    "reason": "campaign_harass",
+                    "against": secondary_target,
+                    "multi_front": True,
+                },
+            }
+        rebuilt.append(sec_order)
+        self.multi_front_assignments = {
+            int(primary_target): sorted(set(primary_units) - aux_set),
+            int(secondary_target): sorted(aux_squad),
+        }
+        return rebuilt
 
     def _garrison_idle_picture(self, picture):
         """Copy of `picture` containing only guarding home units so garrisoning never steals active squads."""
@@ -10029,7 +11321,7 @@ class Player:
             + (" (%d mal)" % kinds.count(kind) if kinds.count(kind) > 1 else "")
             for kind in sorted(set(kinds), key=lambda kind: (-kinds.count(kind), kind))
         )
-        worth = sum(army.strike.aims.SOLDIER.get(kind, 0) for kind in kinds)
+        worth = sum(self._soldier_worth(kind) for kind in kinds)
         there = [
             nr for one in self.council.strikes.squads if one.enemy == enemy for nr in one.units
         ]
@@ -10719,16 +12011,8 @@ class Player:
             return self.well_at
         if code == growth.HUT:
             if not self.trees_read:
-                cache = self.match_cache
-                tick = self._tick
-                self.trees = (
-                    cache.trees(self.hands, self.read_file, tick)
-                    if cache is not None
-                    else self.hands.tree_list(self.read_file)
-                )
-                self.trees_read = True
-                self._trees_tick = tick
-            return self.tree_with_room() or self.home
+                self._read_tree_logs()
+            return self.hut_place() or self.home
         stores = self.stores + self.ordered_at(growth.GRANARY)
         if code in (growth.APPLE_FARM, works.DAIRY_FARM, works.HUNTER) and stores:
             return hands.nearest(stores, self.home)
@@ -10775,6 +12059,175 @@ class Player:
             self.quarter_at = layout.quarter(self.home, hands.nearest(self.piles, self.home))
         return self.quarter_at or self.home
 
+    def _read_tree_logs(self):
+        """Read `abzug/baeume.txt` ONCE into both `self.tree_logs` and `self.trees` (zero extra queries)."""
+        cache = self.match_cache
+        tick = self._tick
+        if cache is not None:
+            raw_logs = cache.tree_logs(self.hands, self.read_file, tick)
+        elif hasattr(self.hands, "tree_logs"):
+            raw_logs = self.hands.tree_logs(self.read_file)
+        else:
+            raw_trees = self.hands.tree_list(self.read_file)
+            raw_logs = [(t, 9) for t in raw_trees]
+        self.tree_logs = list(raw_logs)
+        self.trees = [tile for tile, _rest in raw_logs]
+        self.trees_read = True
+        self._trees_tick = tick
+        return self.tree_logs
+
+    def _forest_stores(self):
+        """Stockpile/depot entrance tiles used by `forest.Forest` & `forest.Season`."""
+        if self.wood_at:
+            return list(self.wood_at)
+        if self.piles:
+            return list(self.piles)
+        depot = self.depot()
+        return [depot] if depot is not None else []
+
+    def hut_place(self, *, ticks=None, force_forest=False):
+        """Choose the highest-marginal-wood tree site via `forest.Forest` (bounded `max_evals=64`)
+        and `layout.hut_doors()` (recorded `ex/ey` or `(1, 3)` fallback), keeping clean fallback to
+        `self.tree_with_room()` during opening, zero-hut collapse recovery, or when log counts are absent."""
+        if not self.tree_logs:
+            return self.tree_with_room()
+        if not force_forest and (
+            not self.settled or self.opening or (not self.huts and not self.ordered_at(growth.HUT))
+        ):
+            return self.tree_with_room()
+        stores = self._forest_stores()
+        if not stores:
+            return self.tree_with_room()
+        granaries = self.stores + self.ordered_at(growth.GRANARY) if self.fields is None else []
+        all_tiles = [tile for tile, _rest in self.tree_logs]
+        candidates = layout.for_huts(all_tiles, self.home or stores[0], granaries, self.reach)
+        if self.full_trees:
+            candidates = [t for t in candidates if t not in self.full_trees]
+        if not candidates:
+            return self.tree_with_room()
+        huts_all = list(self.huts or ()) + list(self.ordered_at(growth.HUT))
+        doors = layout.hut_doors(huts_all, recorded=self.hut_doors_map)
+        horizon = float(mason.PAYS_BACK if ticks is None else ticks)
+        f = forest.Forest(
+            dict(self.tree_logs),
+            stores,
+            doors,
+            horizon,
+            rules=self.rules,
+        )
+        ranked = f.best(candidates, sure=1, max_evals=forest.DEFAULT_MAX_BEST_EVALS)
+        if ranked:
+            return ranked[0][1]
+        return self.tree_with_room()
+
+    def relocate_hut(self, view, picture, seen):
+        """Safe one-at-a-time woodcutter hut relocation per Astra's contract:
+        - At most 1 relocation per economic month (`self._relocate_month != month`).
+        - Never during opening (`not self.settled or self.opening`) or zero-hut collapse recovery.
+        - Never tears down the last productive hut (`len(self.hut_numbers) <= 1`).
+        - Requires a verified profitable alternative (bounded `marginal_losses(max_evals=8)` vs
+          `best(max_evals=64)`), adequate replacement resources, and NO immediate enemy threat.
+        - NEVER mutates `self.huts_gone` before observed demolition in a subsequent `castle_seen`!
+        """
+        if (
+            self.stopped
+            or picture.get("blind")
+            or not self.settled
+            or self.opening
+            or self._relocating_hut is not None
+            or len(self.hut_numbers) <= 1
+            or not self.tree_logs
+            or growth.HUT not in self.cost
+            or growth.HUT not in self.price
+        ):
+            return False
+        tick = int(view.get("tick", picture.get("tick", 0)))
+        if tick < economy.MONTH_TICKS:
+            return False
+        month = tick // economy.MONTH_TICKS
+        if self._relocate_month == month:
+            return False
+        hut_wood = int(self.cost[growth.HUT])
+        hut_gold = int((self.price.get(growth.HUT) or {}).get("gold", 0))
+        if picture.get("wood", 0) < 2 * hut_wood or picture.get("gold", 0) < hut_gold:
+            return False
+        stores = self._forest_stores()
+        if not stores:
+            return False
+        hut_corners = sorted(self.hut_numbers.keys())
+        doors = layout.hut_doors(hut_corners, recorded=self.hut_doors_map)
+        fear_lvl = int(picture.get("fear_level", 0) or 0)
+        horizon = float(economy.MONTH_TICKS * 4)
+        f = forest.Forest(
+            dict(self.tree_logs),
+            stores,
+            doors,
+            horizon,
+            rules=self.rules,
+            fear_level=fear_lvl,
+        )
+        # Protect last productive hut: at least 2 huts must exist and at least 1 other must produce wood.
+        brought = f.brought
+        losses = f.marginal_losses(max_evals=forest.DEFAULT_MAX_MARGINAL_EVALS, exact=True)
+        if not losses:
+            return False
+        loss_wood, worst_idx = losses[0]
+        if sum(1 for i, w in enumerate(brought) if i != worst_idx and w > 0.0) < 1:
+            return False
+        granaries = self.stores + self.ordered_at(growth.GRANARY) if self.fields is None else []
+        all_tiles = [tile for tile, _rest in self.tree_logs]
+        if not all_tiles:
+            return False
+        worst_door = doors[worst_idx]
+        # Never tear down a hut that still has live fellable trees right at its door (within AT_A_TREE).
+        if min(layout.distance(worst_door, t) for t in all_tiles) <= layout.AT_A_TREE:
+            return False
+        cands = [
+            t
+            for t in layout.for_huts(all_tiles, self.home or stores[0], granaries, self.reach)
+            if t not in self.full_trees
+        ]
+        if not cands:
+            return False
+        best_sites = f.best(cands, sure=1, max_evals=forest.DEFAULT_MAX_BEST_EVALS)
+        if not best_sites:
+            return False
+        best_wood, best_tree = best_sites[0]
+        if best_wood <= 0.0 or loss_wood > 0.25 * best_wood:
+            return False
+        gain_wood_per_month = (best_wood - loss_wood) / 4.0
+        if gain_wood_per_month <= 0.0:
+            return False
+        # Require verified net economic profitability over 3 months vs replacement cost
+        gain_gold = self.wood_gold(gain_wood_per_month, picture) * 3.0
+        replace_cost = float(self.price_of(growth.HUT))
+        if gain_gold <= max(10.0, replace_cost):
+            return False
+        worst_corner = hut_corners[worst_idx]
+        worst_nr = self.hut_numbers[worst_corner]
+        if self.foe_near(view, picture, seen, worst_corner) or self.foe_near(
+            view, picture, seen, best_tree
+        ):
+            return False
+        try:
+            taken = self.hands.tear_down(worst_nr)
+        except hands.NotStamped:
+            self.halt(tick, "Der Abriss einer Holzfällerhütte")
+            return False
+        if not taken:
+            return False
+        # Record pending demolition ONLY; `self.huts_gone` increments ONLY upon observed removal!
+        self._relocating_hut = (worst_corner, worst_nr, tick)
+        self._relocate_month = month
+        self.note(
+            "event",
+            tick,
+            name="huts_torn_down",
+            place=list(best_tree),
+            huts=[list(worst_corner)],
+        )
+        return True
+
     def tree_with_room(self):
         """The tree her next woodcutter's hut goes to, from the trees she last read; None when no tree in her reach has
         room for one (ai/brain/layout.py, grove). The huts and the granary she has ordered count like the ones that
@@ -10820,7 +12273,7 @@ class Player:
     def has_site(self, code):
         """Whether the map has what this workplace needs: a tree with room, stone, iron ore, a quarry of hers."""
         if code == growth.HUT:
-            return self.tree_with_room() is not None
+            return (self.hut_place() if self.tree_logs else self.tree_with_room()) is not None
         if code == works.QUARRY:
             return bool(self.open_deposits("stone"))
         if code == works.IRON_MINE:
@@ -11000,12 +12453,56 @@ class Player:
             for code, ware in WORKSHOPS.items()
             if code in self.price
         }
+        # Wire Mind `economy_intent.action` & `supply_mode` into live workplace selection priorities
+        mind_econ = (
+            self.mind_decision.economy_intent
+            if self.mind_decision is not None and self.mind_decision.economy_intent is not None
+            else None
+        )
+        mind_econ_action = mind_econ.action if mind_econ is not None else None
+        mind_supply_mode = (
+            str(mind_econ.params.get("supply_mode", "") or "") if mind_econ is not None else ""
+        )
+        if mind_econ_action == "expand_food_production" and total_food_farms < food_hungry_cap:
+            hungry = True
         for ware in share:
             if worths.get(ware) is not None and ware in offers:
                 worths[ware] -= share[ware]
                 if self.mind_pack is not None:
                     wp_bias = float(self.mind_pack.economy.weapon_prod_vs_merc_bias)
                     worths[ware] *= 0.70 + 0.60 * wp_bias
+                if (
+                    mind_econ_action == "build_weapon_workshops"
+                    or mind_supply_mode == "weapon_workshops"
+                ):
+                    worths[ware] *= 1.25
+                elif (
+                    mind_econ_action in ("bank_gold_for_mercs", "consolidate_treasury")
+                    or mind_supply_mode == "mercenary_gold"
+                ):
+                    worths[ware] *= 0.65
+        if mind_econ_action == "expand_woodcutters" and works.WOOD in offers:
+            cur_w = worths.get(works.WOOD)
+            if cur_w is not None:
+                top_non_food = max(
+                    (
+                        v
+                        for w, v in worths.items()
+                        if v is not None and w in offers and w not in works.FOOD and w != works.WOOD
+                    ),
+                    default=0.0,
+                )
+                worths[works.WOOD] = max(cur_w * 1.35, top_non_food + 1.0)
+        if mind_econ_action == "consolidate_treasury":
+            # Tighten discretionary gold building offers while preserving zero-gold food/wood/raw chains
+            for ware in list(offers):
+                code = offers[ware]["code"]
+                if (
+                    ware not in works.FOOD
+                    and ware != works.WOOD
+                    and (self.price.get(code) or {}).get("gold", 0) > 0
+                ):
+                    del offers[ware]
         # hungry computed above before food-survival affordability check
         # one new chain a game month: its first workplace takes a peasant and wood that bring nothing yet
         trial = self.trial_month != picture["tick"] // economy.MONTH_TICKS
@@ -11228,42 +12725,73 @@ class Player:
         return self.round_gold(works.CROSSBOWS) > self.round_gold(works.BOWS)
 
     def round_gold(self, ware):
-        """The gold a round with this ware leaves, its wood at what the market takes for it (works.a_round)."""
-        return works.a_round(ware, self.prices.get(ware, 0), self.wood_price())
+        """The gold a round with this ware leaves, its wood/iron at live opportunity cost (works.a_round)."""
+        return works.a_round(
+            ware,
+            self.prices.get(ware, 0),
+            self.wood_price(),
+            iron=self._iron_price(),
+            rules=self.rules,
+        )
 
     def made_of(self, ware):
         """What the workshops of this chain make: her fletchers crossbows where that pays (crossbows_pay)."""
         return works.CROSSBOWS if ware == works.BOWS and self.crossbows_pay() else ware
 
     def shop_gold(self, ware, place):
-        """The gold a month the worker of a workshop at this place of her plan brings (works.by_place), as far as what
-        came in so far bears it out (delivered)."""
+        """The gold a month the worker of a workshop at this place of her plan brings (works.by_place),
+        using live iron opportunity cost & active `self.rules`, as far as `delivered()` bears it out."""
         made = self.made_of(ware)
         wood = self.wood_price() if self.wood_cost is None else self.wood_cost
+        iron = self._iron_price()
         ways = self.shop_plan.ways[place]
-        gold = works.by_place(made, ways, self.prices.get(made, 0), wood, economy.MONTH_TICKS)
+        gold = works.by_place(
+            made,
+            ways,
+            self.prices.get(made, 0),
+            wood,
+            economy.MONTH_TICKS,
+            iron=iron,
+            rules=self.rules,
+        )
         return gold * self.delivered(ware)
 
     def delivered(self, ware):
-        """The share of the pieces she reckoned of her workshops of this chain that did come in, in her last RECENT
-        months - at most 1, and 1 until they should have brought TOLD_BY pieces: an enemy who kills their men, or a
-        way her map does not know, shows here."""
-        months = self.shop_months.get(ware, ())[-RECENT:]
+        """The share of the pieces she reckoned of her workshops of this chain that did come in, in her last
+        DELIVERED_RECENT (12) months - at most 1, and 1 until they should have brought TOLD_BY pieces: an enemy who
+        kills their men, or a way her map does not know, shows here."""
+        months = self.shop_months.get(ware, ())[-DELIVERED_RECENT:]
         reckoned = sum(pieces for _came, pieces in months)
         if reckoned < TOLD_BY:
             return 1
         return min(1, sum(came for came, _pieces in months) / reckoned)
 
     def shop_pieces(self, code, since):
-        """The pieces her workshops of this type should bring in a game month: the ones that had finished their first
-        round by the tick `since`."""
-        made, pieces = self.made_of(WORKSHOPS[code]), 0.0
+        """The pieces her workshops of this type should bring in a game month under live `self.rules`:
+        the ones that had finished their first round by the tick `since`."""
+        ware = WORKSHOPS.get(code)
+        if ware is None:
+            work = works.ALL_WORKS.get(code)
+            ware = work["makes"] if work is not None else None
+        if ware is None or code not in self.types:
+            return 0.0
+        made, pieces = self.made_of(ware), 0.0
+        deliv = (
+            works.A_ROUND
+            if self.rules is None
+            else float(corpus.effective_delivery(self.rules, made, 0))
+        )
+        rt_has_rules = _accepts_kwarg(works.round_ticks, "rules")
         for at in (self.corners or {}).get(self.types[code], ()):
             if at not in self.shop_ways:
                 continue
-            ticks = works.round_ticks(made, self.shop_ways[at])
+            ticks = (
+                works.round_ticks(made, self.shop_ways[at], rules=self.rules)
+                if rt_has_rules
+                else works.round_ticks(made, self.shop_ways[at])
+            )
             if self.shop_since.get(at, since) + ticks <= since:
-                pieces += works.A_ROUND * economy.MONTH_TICKS / ticks
+                pieces += deliv * economy.MONTH_TICKS / ticks
         return pieces
 
     def shops_ordered(self):
@@ -11309,9 +12837,9 @@ class Player:
         ]
 
     def _local_areas_from_roads(self, middle, reach):
-        """Compute (area, walked) around `middle` via pure-Python BFS on `self.roads.lay()` (<1 ms,
-        zero bridge calls), caching full-map connected components by `(map_revision, seed_tile)` so
-        routes that temporarily leave the local rectangle are preserved without re-flooding 400x400."""
+        """Compute (area, walked) around `middle` via ONE directed multi-source BFS on `self.roads.lay()`
+        (<1 ms, zero bridge calls), keyed strictly by `(map_rev, tuple(sorted(seeds)))` so one-way
+        directed reachability (`Ways._link()`) is ALWAYS preserved without undirected assumptions."""
         m = self.roads.lay()
         if m is None or not hasattr(m, "link"):
             return None
@@ -11323,7 +12851,7 @@ class Player:
             roads.ways.CLOCKWISE,
             m.link,
         )
-        seeds = [tuple(t) for t in self.wood_at if on_map(t) and link[cell(t)]]
+        seeds = tuple(sorted({tuple(t) for t in self.wood_at if on_map(t) and link[cell(t)]}))
         if not seeds:
             return None
         map_rev = (id(m), getattr(self.roads, "rev", 0), getattr(m, "_rev", 0))
@@ -11331,29 +12859,22 @@ class Player:
             self._road_reach_cache = {}
             self._road_reach_rev = map_rev
         cache = self._road_reach_cache
-        visited = set()
-        for seed in seeds:
-            s_cell = cell(seed)
-            if s_cell in visited:
-                continue
-            comp = cache.get((map_rev, seed))
-            if comp is None:
-                comp = {s_cell}
-                queue = collections.deque([s_cell])
-                while queue:
-                    cur = queue.popleft()
-                    for off in clockwise[link[cur]]:
-                        nxt = cur + off
-                        if nxt not in comp:
-                            comp.add(nxt)
-                            queue.append(nxt)
-                if len(cache) >= 32:
-                    cache.clear()
-                cache[(map_rev, seed)] = comp
-            if not visited:
-                visited = comp
-            elif visited is not comp:
-                visited = visited | comp
+        cache_key = (map_rev, seeds)
+        visited = cache.get(cache_key)
+        if visited is None:
+            seed_cells = [cell(seed) for seed in seeds]
+            visited = set(seed_cells)
+            queue = collections.deque(seed_cells)
+            while queue:
+                cur = queue.popleft()
+                for off in clockwise[link[cur]]:
+                    nxt = cur + off
+                    if nxt not in visited:
+                        visited.add(nxt)
+                        queue.append(nxt)
+            if len(cache) >= 32:
+                cache.clear()
+            cache[cache_key] = visited
         walked = set()
         area = {}
         for y in range(y0, y1 + 1):
@@ -11384,7 +12905,17 @@ class Player:
         wanted = shops.WANTED - len(stand)
         if wanted <= 0:
             return
-        laid_sig = (len(stand), len(self.shop_refused), len(self.piles))
+        road_map = getattr(self.roads, "map", None)
+        map_rev = (
+            getattr(self.roads, "rev", 0),
+            getattr(road_map, "_rev", 0) if road_map is not None else 0,
+        )
+        laid_sig = (
+            tuple(sorted(stand)),
+            tuple(sorted(self.shop_refused)),
+            tuple(sorted(self.piles)),
+            map_rev,
+        )
         if (
             self.shop_plan is not None
             and len(self.shop_plan.ways) >= wanted
@@ -12296,43 +13827,30 @@ class Player:
         """The ticks an army that sets out at the nearest castle of an enemy now needs to her keep at least: straight across, as fast
         as slaves walk. 0 while one is on its way to her."""
         coming = any((picture.get("approaching") or {}).values()) or army.raiding(picture)
-        if picture["blind"] or coming:
+        home = self.home or picture.get("home")
+        if picture["blind"] or coming or home is None:
             return 0
         keeps = picture.get("keeps") or {}
-        enemies = [one for one in picture.get("enemies", ()) if one in keeps]
-        far = [army.distance(keeps[one], self.home) for one in enemies]
+        enemies = [
+            one for one in picture.get("enemies", ()) if one in keeps and keeps[one] is not None
+        ]
+        far = [army.distance(keeps[one], home) for one in enemies]
         return min(far, default=0) * FASTEST
 
     def gold_to_spare(self, picture, men=True, chest=True):
-        """Her gold beyond what her open needs for fighters take. What lies ready for her defence
-        (army.watch_chest) and the price of the swordsmen an open need for it names are the same gold: the larger of the two
-        counts, not both (the seventh checker's U6: 2720 gold set aside for 17 men who cost 1360).
-        `men`: whether the price of the men a strike waits for stays out of it, too. Until enough peasants are there for them
-        that gold may work (pays_back). `chest`: the same for what lies ready for her defence: until an army can be here."""
-        wanted = self.price_of_men("keep_guard", "raid", "escort", *(["strike"] if men else []))
-        if not picture["blind"]:
-            # at a view without the lists the chest of her last view with them holds (the third checker's P17: at
-            # such a view the gold for her fighters was free, and she bought wood with it)
-            # his way to her, and what holds an army up, give her the time to earn the men against it
-            holds = self.mason.holds + self.warning(picture)
-            earned = int((picture.get("means") or {}).get("income", 0) * holds)
-            ready = army.watch_chest(dict(picture, coming=self.coming))
-            self.chest_seen = max(0, ready - earned)
-        kept = max(self.chest_seen if chest else 0, self.price_of_men("defence"))
-        if chest and self.mind_decision is not None and self.mind_pack is not None:
-            mil_action = self.mind_decision.military_intent.action
-            eco_approved = bool(
-                self.mind_decision.economy_intent.params.get("payback_approved", False)
-            )
-            if mil_action in ("defend_home", "emergency_home_defense") or not eco_approved:
-                mind_chest = int(
-                    round(
-                        self.mind_pack.military.defence_chest_coverage
-                        * max(150.0, float(self.chest_seen))
-                    )
-                )
-                kept = max(kept, mind_chest)
-        return picture["gold"] - army.GOLD_RESERVE - wanted - kept
+        """Her gold beyond what her open needs for fighters take, reconciled via `self.ledger`.
+
+        Defense chest (`chest_seen`), open `defence` recruitment, and Mind defence chest share
+        `shared_claim_id="defense_coverage"` (taking `max()`, never double-counted); `lord_guard`,
+        `keep_guard`, `raid`, `escort`, and `strike` (when `men=True`) are summed cleanly as
+        independent claims."""
+        snap = self._refresh_resource_ledger(
+            picture,
+            picture.get("tick", self._tick),
+            men=men,
+            chest=chest,
+        )
+        return snap.raw_available["gold"]
 
     def affords(self, code, ware, picture, beside=0):
         """Whether she may spend the gold a workplace costs, with so much more left `beside` it: from what is beyond the price of
@@ -12930,7 +14448,7 @@ class Player:
             # the place of her next stockpile block: like one that is ordered already, no door may open onto it either
             sites.append((self.pile_next, ground.STOCKPILE_SIDE))
         foes = self.foes if farm else []
-        walled = self.mason.begun
+        walled = bool(getattr(self.mason, "begun", False) or getattr(self.mason, "small", False))
         if self.doors is None and not (ore or ring or sites or yard or foes or walled):
             return None
         # the doors of her workshops open onto the lane around their block, and that is all the room they need: with a
@@ -13004,6 +14522,8 @@ class Player:
                 came.append(order)
                 self.came_of(tick, order, "confirmed")
                 self.not_come.pop(order["code"], None)
+                if order.get("ledger_cmd_id") and getattr(self, "ledger", None) is not None:
+                    self.ledger.settle(order["ledger_cmd_id"])
                 self.orders.remove(order)
             elif self.overdue(view, order):
                 self.say(
@@ -13030,6 +14550,8 @@ class Player:
     def forget(self, order):
         """An order she gives up: it took no wood. A hut that never came counts at no tree (grove goes by the huts that
         stand and those on order), and a first farm that never came begins no group (orchard)."""
+        if order.get("ledger_cmd_id") and getattr(self, "ledger", None) is not None:
+            self.ledger.cancel(order["ledger_cmd_id"])
         self.orders.remove(order)
         self.wood_built = max(0, self.wood_built - self.cost[order["code"]])
 
@@ -13375,7 +14897,14 @@ class Player:
                 continue
             self.decided(tick, code, s, around, place, "queued", chosen)
             cost, wood = self.price[code], (self.prices or {}).get(works.WOOD, 0)
-            self.pays(tick, cost["gold"] + cost["wood"] * wood, deducted=True)
+            cmd_id = self.pays(
+                tick,
+                cost["gold"] + cost["wood"] * wood,
+                deducted=True,
+                purpose="economy",
+            )
+            if cmd_id:
+                order["ledger_cmd_id"] = cmd_id
             built.append(code)
             self.say(
                 "Takt %d: baut %s bei (%d,%d). Zweck: %s. Holz %d, Bauern am Feuer %d, unbesetzte Arbeitsplätze "

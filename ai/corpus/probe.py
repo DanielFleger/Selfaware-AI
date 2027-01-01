@@ -112,6 +112,8 @@ from ai.corpus.schema import (
     BT_WHEATFARM,
     BT_WITCHHOIST,
     BT_WOODCUTTERSHUT,
+    MELEE_MATRIX_DIM,
+    REBALANCER_MELEE_DEFENDER_INDICES,
     RT_ALE,
     RT_APPLE,
     RT_BOW,
@@ -139,7 +141,24 @@ from ai.corpus.schema import (
     UT_A_SLAVE,
     UT_A_SLINGER,
     UT_A_SWORDSMAN,
+    UT_ANTELOPESHDEER,
+    UT_APPLEFARMER,
+    UT_ARMORER,
+    UT_BAKER,
+    UT_BREWER,
+    UT_BURNING_ANIMAL_BIG,
+    UT_BURNING_ANIMAL_SMALL,
+    UT_BURNINGMAN,
+    UT_CAGEDOG,
+    UT_CAMELSHBEAR,
+    UT_CHICKEN,
+    UT_CHILD,
+    UT_COW,
+    UT_CROW,
+    UT_DAIRYFARMER,
+    UT_DRUNK,
     UT_E_ARCHER,
+    UT_E_ARCHER_DEBUG,
     UT_E_ENGINEER,
     UT_E_KNIGHT,
     UT_E_LADDER,
@@ -149,18 +168,51 @@ from ai.corpus.schema import (
     UT_E_SPEAR,
     UT_E_SWORD,
     UT_E_XBOW,
+    UT_FIREEATER,
+    UT_FIREFIGHTER,
+    UT_FLETCHER,
+    UT_GHOST,
+    UT_HEALER,
+    UT_HOPSFARMER,
+    UT_HUNTER,
+    UT_HUNTERDOG,
+    UT_INNKEEPER,
+    UT_JESTER,
+    UT_JUGGLER,
+    UT_LADY,
+    UT_LIONSHWOLF,
     UT_LORD,
+    UT_MILLER,
+    UT_MINER,
+    UT_MOTHER,
+    UT_PEASANT,
+    UT_PITCHMAN,
+    UT_POLETURNER,
     UT_PRIEST,
+    UT_QUARRYMASON,
+    UT_QUARRYOX,
+    UT_QUARRYWORKER,
+    UT_RABBIT,
     UT_S_BALLISTA,
     UT_S_BATTERINGRAM,
     UT_S_CATAPULT,
     UT_S_FBALLISTA,
     UT_S_MANGONEL,
     UT_S_SHIELD,
+    UT_S_SIEGETENT,
     UT_S_TOWER,
     UT_S_TREBUCHET,
+    UT_SEAGULL,
+    UT_SMITH,
+    UT_TANNER,
+    UT_TRADER,
+    UT_TRADERHORSE,
+    UT_TRANSPORTMINER,
     UT_TUNNELER,
+    UT_WHEATFARMER,
+    UT_WOODCUTTER,
     VANILLA,
+    VANILLA_MELEE_MATRIX,
     AleRule,
     FearRule,
     FoodRule,
@@ -168,6 +220,8 @@ from ai.corpus.schema import (
     ProbeCapabilities,
     ReligionRule,
     TaxRule,
+    _modal_melee_value,
+    effective_melee_matrix,
 )
 
 # --- OpenSHC Verified Static Data Table Virtual Addresses (SHC 1.41 HD 3BB0A8C1) ---
@@ -245,7 +299,10 @@ WORDS_UNIT_STONE_DAMAGE = 80
 ADDR_UNIT_XBOW_DAMAGE = 0x00B4ED20  # BOLT_DAMAGE[80] (+0x0DD4)
 WORDS_UNIT_XBOW_DAMAGE = 80
 ADDR_UNIT_MELEE_DAMAGE = 0x00B4EE60  # MELEE_DAMAGE[80][80] (+0x0F14)
-WORDS_UNIT_MELEE_ROW = 80
+MELEE_MATRIX_ROWS = MELEE_MATRIX_DIM
+WORDS_UNIT_MELEE_ROW = MELEE_MATRIX_DIM
+WORDS_UNIT_MELEE_MATRIX = MELEE_MATRIX_DIM * MELEE_MATRIX_DIM
+ALL_MELEE_ATTACKER_IDS: tuple[int, ...] = tuple(range(MELEE_MATRIX_DIM))
 
 # OpenSHC DAT_EntityDefinedData::EntityTypeArrayForProjectileRange[38] (0x005B6358).
 # Rebalancer-1.1.9 writes xbow/catapult/treb/mangonel/towerbal/slinger/firethrower/fbal
@@ -506,55 +563,22 @@ _VANILLA_UNIT_XBOW_DAMAGE: Mapping[int, int] = MappingProxyType(
         77: 500,
     }
 )
-# Exact Vanilla 1.41 MELEE_DAMAGE[att][def] stored as (modal_damage, {def: exception_damage})
+# Exact Vanilla 1.41 MELEE_DAMAGE[att][def] derived from canonical 80x80 VANILLA_MELEE_MATRIX
+# stored as (modal_damage, {def: exception_damage}) across ALL 80 attackers and ALL 80 defenders.
 _VANILLA_UNIT_MELEE: Mapping[int, tuple[int, Mapping[int, int]]] = MappingProxyType(
     {
-        5: (25, MappingProxyType({71: 40, 72: 30})),
-        22: (10, MappingProxyType({40: 2, 71: 20, 72: 20})),
-        23: (10, MappingProxyType({40: 2, 71: 20, 72: 20})),
-        24: (20, MappingProxyType({29: 100, 40: 6, 71: 40, 72: 30})),
-        25: (20, MappingProxyType({29: 100, 40: 12, 71: 40, 72: 40})),
-        26: (75, MappingProxyType({27: 25, 28: 25, 40: 20, 71: 150, 72: 120})),
-        27: (100, MappingProxyType({27: 50, 28: 50, 40: 40, 71: 200, 72: 150})),
-        28: (80, MappingProxyType({27: 50, 28: 50, 40: 30, 71: 160, 72: 120})),
-        29: (2, MappingProxyType({})),
-        30: (2, MappingProxyType({})),
-        37: (50, MappingProxyType({71: 80, 72: 80})),
-        55: (150, MappingProxyType({71: 200, 72: 200})),
-        70: (
-            15,
+        att: (
+            _modal_melee_value(VANILLA_MELEE_MATRIX[att]),
             MappingProxyType(
                 {
-                    5: 10,
-                    29: 10,
-                    30: 10,
-                    33: 10,
-                    37: 10,
-                    39: 10,
-                    40: 2,
-                    41: 10,
-                    55: 10,
-                    58: 10,
-                    59: 10,
-                    60: 10,
-                    61: 10,
-                    70: 20,
-                    71: 30,
-                    72: 30,
-                    73: 20,
-                    74: 20,
-                    75: 20,
-                    76: 20,
-                    77: 20,
+                    vic: VANILLA_MELEE_MATRIX[att][vic]
+                    for vic in range(MELEE_MATRIX_DIM)
+                    if VANILLA_MELEE_MATRIX[att][vic]
+                    != _modal_melee_value(VANILLA_MELEE_MATRIX[att])
                 }
             ),
-        ),
-        71: (10, MappingProxyType({40: 2, 71: 20, 72: 20})),
-        72: (20, MappingProxyType({40: 2, 71: 25, 72: 25})),
-        73: (80, MappingProxyType({40: 2, 71: 250, 72: 250})),
-        74: (20, MappingProxyType({40: 2, 71: 25, 72: 25})),
-        75: (100, MappingProxyType({27: 50, 28: 50, 40: 40, 71: 200, 72: 150})),
-        76: (15, MappingProxyType({40: 2, 71: 25})),
+        )
+        for att in range(MELEE_MATRIX_DIM)
     }
 )
 
@@ -842,9 +866,30 @@ REBALANCER_RESOURCE_IDS: Mapping[str, int] = MappingProxyType(
     }
 )
 
+# Complete rebalancer-1.1.9 constants.lua `unit_names` (all 77 named unit indices 1..77)
 REBALANCER_UNIT_IDS: Mapping[str, int] = MappingProxyType(
     {
+        "Peasant": UT_PEASANT,
+        "Burning man": UT_BURNINGMAN,
+        "Woodcutter": UT_WOODCUTTER,
+        "Fletcher": UT_FLETCHER,
         "Tunneler": UT_TUNNELER,
+        "Hunter": UT_HUNTER,
+        "Quarry mason": UT_QUARRYMASON,
+        "Quarry grunt": UT_QUARRYWORKER,
+        "Quarry ox": UT_QUARRYOX,
+        "Pitch worker": UT_PITCHMAN,
+        "Wheat farmer": UT_WHEATFARMER,
+        "Hops farmer": UT_HOPSFARMER,
+        "Apple farmer": UT_APPLEFARMER,
+        "Dairy farmer": UT_DAIRYFARMER,
+        "Miller": UT_MILLER,
+        "Baker": UT_BAKER,
+        "Brewer": UT_BREWER,
+        "Poleturner": UT_POLETURNER,
+        "Blacksmith": UT_SMITH,
+        "Armourer": UT_ARMORER,
+        "Tanner": UT_TANNER,
         "European archer": UT_E_ARCHER,
         "European crossbowman": UT_E_XBOW,
         "European spearman": UT_E_SPEAR,
@@ -854,16 +899,45 @@ REBALANCER_UNIT_IDS: Mapping[str, int] = MappingProxyType(
         "European knight": UT_E_KNIGHT,
         "Ladderman": UT_E_LADDER,
         "Engineer": UT_E_ENGINEER,
+        "Iron miner1": UT_MINER,
+        "Iron miner2": UT_TRANSPORTMINER,
         "Priest": UT_PRIEST,
+        "Healer": UT_HEALER,
+        "Drunkard": UT_DRUNK,
+        "Innkeeper": UT_INNKEEPER,
         "Monk": UT_E_MONK,
+        "unknown1": UT_E_ARCHER_DEBUG,
         "Catapult": UT_S_CATAPULT,
         "Trebuchet": UT_S_TREBUCHET,
         "Mangonel": UT_S_MANGONEL,
+        "Trader": UT_TRADER,
+        "Trader horse": UT_TRADERHORSE,
+        "Deer": UT_ANTELOPESHDEER,
+        "Lion": UT_LIONSHWOLF,
+        "Rabbit": UT_RABBIT,
+        "Camel": UT_CAMELSHBEAR,
+        "Crow": UT_CROW,
+        "Seagull": UT_SEAGULL,
+        "Siege tent": UT_S_SIEGETENT,
+        "Cow": UT_COW,
+        "Hunter dog": UT_HUNTERDOG,
+        "Fireman": UT_FIREFIGHTER,
+        "Ghost": UT_GHOST,
         "Lord": UT_LORD,
+        "Lady": UT_LADY,
+        "Jester": UT_JESTER,
         "Siege tower": UT_S_TOWER,
         "Battering ram": UT_S_BATTERINGRAM,
         "Portable shield": UT_S_SHIELD,
         "Tower ballista": UT_S_BALLISTA,
+        "Chicken": UT_CHICKEN,
+        "Mother": UT_MOTHER,
+        "Child": UT_CHILD,
+        "Juggler": UT_JUGGLER,
+        "Fireeater": UT_FIREEATER,
+        "Dog": UT_CAGEDOG,
+        "unknown2": UT_BURNING_ANIMAL_BIG,
+        "unknown3": UT_BURNING_ANIMAL_SMALL,
         "Arabian archer": UT_A_ARCHER,
         "Arabian slave": UT_A_SLAVE,
         "Arabian slinger": UT_A_SLINGER,
@@ -957,7 +1031,7 @@ def build_tick0_probe(
         {"peek": ADDR_PROJECTILE_RANGES, "worte": WORDS_PROJECTILE_RANGES},
         *(
             {"peek": unit_melee_row_address(uid), "worte": WORDS_UNIT_MELEE_ROW}
-            for uid in COMBAT_MELEE_ATTACKER_IDS
+            for uid in ALL_MELEE_ATTACKER_IDS
         ),
     ]
     if include_hooks and caps.trampoline_hooks:
@@ -1364,35 +1438,44 @@ def decode_ram_snapshot(
 
     u_melee = dict(base.unit_base_melee)
     u_melee_vs: dict[int, dict[int, int]] = {k: dict(v) for k, v in base.unit_melee_vs.items()}
-    for att in COMBAT_MELEE_ATTACKER_IDS:
+    m_rows = [list(row) for row in effective_melee_matrix(base)]
+    melee_rows_probed = 0
+    for att in ALL_MELEE_ATTACKER_IDS:
         raw_row = _read_bytes(ram, unit_melee_row_address(att), WORDS_UNIT_MELEE_ROW * 4)
         if raw_row is None:
             continue
+        melee_rows_probed += 1
         row_vals = struct.unpack_from(f"<{WORDS_UNIT_MELEE_ROW}i", raw_row)
-        van_base, van_exc = _VANILLA_UNIT_MELEE[att]
-        if all(row_vals[vic] == van_exc.get(vic, van_base) for vic in COMBAT_UNIT_IDS):
+        m_rows[att] = list(row_vals)
+        van_row = VANILLA_MELEE_MATRIX[att]
+        if row_vals == van_row:
             u_melee.pop(att, None)
             u_melee_vs.pop(att, None)
             continue
-        counts = collections.Counter(row_vals[vic] for vic in _MELEE_MODE_DEFENDERS)
+        van_base = _modal_melee_value(van_row)
+        counts = collections.Counter(row_vals[vic] for vic in REBALANCER_MELEE_DEFENDER_INDICES)
         mode_val = max(
             counts.keys(),
             key=lambda v: (counts[v], v == row_vals[UT_E_ARCHER], -v),
         )
         if mode_val != van_base:
             u_melee[att] = mode_val
-            vs_row = {vic: row_vals[vic] for vic in COMBAT_UNIT_IDS if row_vals[vic] != mode_val}
+            vs_row = {
+                vic: row_vals[vic] for vic in range(MELEE_MATRIX_DIM) if row_vals[vic] != mode_val
+            }
         else:
             u_melee.pop(att, None)
             vs_row = {
                 vic: row_vals[vic]
-                for vic in COMBAT_UNIT_IDS
-                if row_vals[vic] != van_exc.get(vic, van_base)
+                for vic in range(MELEE_MATRIX_DIM)
+                if row_vals[vic] != van_row[vic]
             }
         if vs_row:
             u_melee_vs[att] = vs_row
         else:
             u_melee_vs.pop(att, None)
+    frozen_melee_matrix = tuple(tuple(r) for r in m_rows)
+    unit_melee_matrix = None if frozen_melee_matrix == VANILLA_MELEE_MATRIX else frozen_melee_matrix
 
     # --- 9. Trampoline-aware Rebalancer Hooks & Resource Delivery Sites ---
     failed_core: list[str] = []
@@ -1438,6 +1521,17 @@ def decode_ram_snapshot(
     elif "unit_range" not in field_prov:
         field_prov["unit_range"] = "openshc_141_base"
 
+    field_prov["melee_rows_probed"] = f"{melee_rows_probed}/{MELEE_MATRIX_DIM}"
+    if melee_rows_probed == MELEE_MATRIX_DIM:
+        field_prov["melee_matrix"] = "live_ram_full_80x80"
+        field_prov["melee_matrix_complete"] = "true"
+    elif melee_rows_probed > 0:
+        field_prov["melee_matrix"] = "live_ram_partial"
+        field_prov["melee_matrix_complete"] = "false"
+    else:
+        field_prov["melee_matrix"] = "missing_ram_fallback"
+        field_prov["melee_matrix_complete"] = "false"
+
     return replace(
         base,
         name=name,
@@ -1464,6 +1558,7 @@ def decode_ram_snapshot(
         unit_range=MappingProxyType(u_range),
         unit_base_melee=MappingProxyType(u_melee),
         unit_melee_vs=MappingProxyType({k: MappingProxyType(v) for k, v in u_melee_vs.items()}),
+        unit_melee_matrix=unit_melee_matrix,
         iron_double_pickup=iron_double,
         leather_per_cow=leather_per_cow,
         siege_half_ammo=siege_half,
@@ -2172,8 +2267,16 @@ def from_rebalancer_json(
     cfg_dict: Mapping[str, Any],
     base: LiveRuleset = VANILLA,
     name: str = "rebalancer",
+    *,
+    strict: bool = False,
 ) -> LiveRuleset:
-    """Apply a UCP3 `rebalancer-1.1.9` config dictionary cleanly onto `base`."""
+    """Apply a UCP3 `rebalancer-1.1.9` config dictionary cleanly onto `base`.
+
+    Supports all 77 named unit types (`1..77`) from `rebalancer-1.1.9/constants.lua`,
+    applies `baseMeleeDamage` across named defender indices `1..77` (preserving `0, 78, 79`)
+    BEFORE applying individual `meleeDamageVs` overrides, and records explicit completeness
+    metadata in `field_provenance`.
+    """
     b_costs = dict(base.building_costs)
     b_housing = dict(base.building_housing)
     for bname, bspec in (cfg_dict.get("buildings") or {}).items():
@@ -2212,11 +2315,20 @@ def from_rebalancer_json(
     u_bldg = dict(base.unit_building_damage)
     u_melee = dict(base.unit_base_melee)
     u_melee_vs = {k: dict(v) for k, v in base.unit_melee_vs.items()}
+    m_rows = [list(row) for row in effective_melee_matrix(base)]
+    melee_touched = False
+    unmapped_melee: list[str] = []
     priest_speed = base.religion.priest_speed_level
 
     for uname, uspec in (cfg_dict.get("units") or {}).items():
         uid = REBALANCER_UNIT_IDS.get(uname)
-        if uid is None or not isinstance(uspec, Mapping):
+        if uid is None:
+            if isinstance(uspec, Mapping) and (
+                "baseMeleeDamage" in uspec or "meleeDamageVs" in uspec
+            ):
+                unmapped_melee.append(f"unit:{uname}")
+            continue
+        if not isinstance(uspec, Mapping):
             continue
         if "goldCost" in uspec:
             u_gold[uid] = int(uspec["goldCost"])
@@ -2235,17 +2347,57 @@ def from_rebalancer_json(
                 priest_speed = int(raw_speed)
         if "buildingDamage" in uspec:
             u_bldg[uid] = int(uspec["buildingDamage"])
-        if "baseMeleeDamage" in uspec:
-            u_melee[uid] = int(uspec["baseMeleeDamage"])
+        # Exact rebalancer-1.1.9 order: baseMeleeDamage overwrites named defenders 1..77
+        # (preserving indices 0, 78, 79) BEFORE applying individual meleeDamageVs overrides.
+        if "baseMeleeDamage" in uspec and uspec["baseMeleeDamage"] is not None:
+            bm = int(uspec["baseMeleeDamage"])
+            u_melee[uid] = bm
+            prior_vs = u_melee_vs.get(uid)
+            if prior_vs:
+                kept = {
+                    d: v for d, v in prior_vs.items() if d not in REBALANCER_MELEE_DEFENDER_INDICES
+                }
+                if kept:
+                    u_melee_vs[uid] = kept
+                else:
+                    u_melee_vs.pop(uid, None)
+            for def_id in REBALANCER_MELEE_DEFENDER_INDICES:
+                m_rows[uid][def_id] = bm
+            melee_touched = True
         if "meleeDamageVs" in uspec and isinstance(uspec["meleeDamageVs"], Mapping):
             row = u_melee_vs.setdefault(uid, {})
             for def_name, dmg in uspec["meleeDamageVs"].items():
                 def_id = REBALANCER_UNIT_IDS.get(def_name)
-                if def_id is not None:
-                    row[def_id] = int(dmg)
+                if def_id is None:
+                    unmapped_melee.append(f"melee_defender:{uname}->{def_name}")
+                    continue
+                row[def_id] = int(dmg)
+                m_rows[uid][def_id] = int(dmg)
+                melee_touched = True
+            if not row:
+                u_melee_vs.pop(uid, None)
+
+    if strict and unmapped_melee:
+        raise ValueError(f"Unknown rebalancer-1.1.9 melee keys: {', '.join(unmapped_melee)}")
+
+    frozen_melee_matrix = tuple(tuple(r) for r in m_rows)
+    unit_melee_matrix = None if frozen_melee_matrix == VANILLA_MELEE_MATRIX else frozen_melee_matrix
 
     u_range = dict(base.unit_range)
     field_prov = dict(base.field_provenance)
+    field_prov["melee_rows_probed"] = f"{MELEE_MATRIX_DIM}/{MELEE_MATRIX_DIM}"
+    if unmapped_melee:
+        field_prov["melee_matrix"] = "rebalancer_json_partial"
+        field_prov["melee_matrix_complete"] = "false"
+        field_prov["melee_unmapped_keys"] = ",".join(sorted(unmapped_melee))
+    else:
+        field_prov["melee_matrix"] = (
+            "rebalancer_json_full_80x80"
+            if melee_touched
+            else field_prov.get("melee_matrix", "openshc_141_base")
+        )
+        field_prov["melee_matrix_complete"] = "true"
+        field_prov.pop("melee_unmapped_keys", None)
     if isinstance(cfg_dict.get("ranges"), Mapping):
         range_applied = False
         for rkey, rval in cfg_dict["ranges"].items():
@@ -2439,6 +2591,7 @@ def from_rebalancer_json(
         unit_building_damage=MappingProxyType(u_bldg),
         unit_base_melee=MappingProxyType(u_melee),
         unit_melee_vs=MappingProxyType({k: MappingProxyType(v) for k, v in u_melee_vs.items()}),
+        unit_melee_matrix=unit_melee_matrix,
         iron_double_pickup=bool(cfg_dict.get("enable_iron_double_pickup", base.iron_double_pickup)),
         leather_per_cow=int(cfg_dict.get("leather_per_cow", base.leather_per_cow)),
         siege_half_ammo=siege_half_ammo,

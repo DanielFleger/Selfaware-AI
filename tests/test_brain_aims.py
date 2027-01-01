@@ -412,32 +412,28 @@ def test_men_who_run_from_her_keep_are_there_sooner():
     assert aims.Aims.pace(dict(s, march=runs), HOME) == runs
 
 
-def test_while_she_waits_for_more_men_he_gets_more_too():
-    def hides(more, most=math.inf, **told):
+def test_hiding_is_observation_only_and_never_projects_own_recruits():
+    def hides(more=0, most=math.inf, **told):
         s = picture(his_assassins={HIS: aims.Unseen(12, 8, most)}, **told)
         return aims.Aims.hiding(s, HIS, more)
 
-    assert [hides(0), hides(5)] == [8, 13]
-    assert [hides(0, 10), hides(5, 10)] == [8, 10], "the game gives him no more than so many"
+    # F14: projected own recruits (`more`) MUST NOT inflate hidden enemy assassin estimates.
+    assert [hides(0), hides(5)] == [8, 8]
+    assert [hides(0, 10), hides(5, 10)] == [8, 8]
     shown = {"defence_kinds": {HIS: {ASSASSIN: 3}}}
-    assert [hides(0, 10, **shown), hides(5, 10, **shown)] == [5, 7], "those she sees are among them"
-    # a man of hers stands before his lord: nobody hides there now, but who comes until then may
-    x, y = LORD_AT
-    assert hides(5, positions={71: (x - aims.SEES, y)}) == 5
-
-    def chances(most):
-        s = picture(his_assassins={HIS: aims.Unseen(12, 12, most)}, stake=4000)
-        s["scene"] = MEADOW.looks(s)
-        return {aim.men: aim.chance for aim in aims.Aims().storms(s, HIS, HOME, 12)}
-
-    stands_still, grows = chances(12), chances(math.inf)
-    now = [men for men in stands_still if men <= 12]
-    later = [men for men in stands_still if men > 12]
-    assert now and later and [stands_still[men] for men in now] == [grows[men] for men in now]
-    assert all(grows[men] <= stands_still[men] for men in later)
-    assert max(stands_still.values()) == 1 > max(grows.values()), (
-        "she never has enough for all of them"
+    assert [hides(0, 10, **shown), hides(5, 10, **shown)] == [5, 5], (
+        "visible assassins reduce known hidden assassins without adding own recruits"
     )
+    # Near-lord observation forces 0 hidden regardless of `more`.
+    x, y = LORD_AT
+    assert hides(5, positions={71: (x - aims.SEES, y)}) == 0
+
+    # Larger future waves are NOT penalized by adding own recruits to his hidden assassins.
+    s = picture(his_assassins={HIS: aims.Unseen(12, 12)}, stake=4000)
+    s["scene"] = MEADOW.looks(s)
+    chances = {aim.men: aim.chance for aim in aims.Aims().storms(s, HIS, HOME, 12)}
+    later = [men for men in chances if men > 12]
+    assert later and max(chances[men] for men in later) > chances[12]
 
 
 @pytest.mark.parametrize(

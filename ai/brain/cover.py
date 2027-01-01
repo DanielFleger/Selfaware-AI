@@ -170,6 +170,7 @@ VIEWS = 8  # source: own choice SAI 26.12.2026 - so many shooters who have moved
 KEPT = 400  # source: own choice SAI 26.12.2026 - so many views are kept, for shooters who go back to their posts
 FREE_MAX = 16384  # cap for Lines.free LRU cache
 GROUNDS_MAX = 8  # LRU capacity for Lines.grounds (prevents alternating-seat thrashing)
+FANS_MAX = 32  # LRU capacity for Lines.fans (bounded across modded live shooter ranges)
 TAKES_MAX = 16384  # cap for Aim.takes cache
 FILL = {lvl: memoryview(bytes((lvl,)) * WIDE) for lvl in range(256)}
 _ZERO_TO_ONE = bytes((1, *([0] * 255)))
@@ -179,6 +180,7 @@ _REV_BIT_TRANS = tuple(
     bytes((1 << ((d + 4) & 7)) if (b >> d) & 1 else 0 for b in range(256)) for d in range(8)
 )
 _HOME_TREES_MAX = 8
+_HOME_PY_SEEN_MAX = 64  # LRU cap for Scene._home_py_seen reverse-routing counters
 
 
 def _reverse_link(link):
@@ -218,7 +220,7 @@ class Lines:
         self.map = road  # ways.Ways
         self.top = array("i", bytes(4 * CELLS))  # how high what lies on each cell stands in a line
         self.feet = array("i", bytes(4 * CELLS))  # and how high somebody stands on it
-        self.fans = {}  # reach -> fan(reach)
+        self.fans = OrderedDict()  # reach -> fan(reach), LRU-bounded by FANS_MAX
         # (cell, reach) -> the cells that a shooter there has a free line to; those needed last stand last
         self.views = {}
         self.old = set()  # the views from before a house came or went within their reach
@@ -326,9 +328,15 @@ class Lines:
         of 100 tiles (schneller_blick_genau.txt)."""
         view = cell, reach
         if view not in self.views or view in self.old:
-            if reach not in self.fans:
-                self.fans[reach] = fan(reach)
-            swept = self._sweep(self.fans[reach], cell, reach)
+            fan_table = self.fans.get(reach)
+            if fan_table is None:
+                fan_table = fan(reach)
+                self.fans[reach] = fan_table
+                if len(self.fans) > FANS_MAX:
+                    self.fans.popitem(last=False)
+            else:
+                self.fans.move_to_end(reach)
+            swept = self._sweep(fan_table, cell, reach)
             self.views[view] = swept if isinstance(swept, array) else array("i", swept)
             self.old.discard(view)
             self.split.pop(view, None)
@@ -647,7 +655,14 @@ class Scene:
         self.fights = {}  # cell -> what those who fight hand to hand take off a man there in a tick
         self.shooters = []  # (unit, cell, kind), the nearest first
         self.posts = None  # the same as sees() wants them
-        self.aim = lines.aims.setdefault(place, Aim()) if place is not None else Aim()
+        if place is not None:
+            aim = lines.aims.get(place)
+            if aim is None:
+                aim = Aim()
+                lines.aims[place] = aim
+            self.aim = aim
+        else:
+            self.aim = Aim()
         self.aim.reach = self.reach
         self.who, self.hits = self.aim.who, self.aim.hits
         self.marked, self.taken = (
@@ -658,7 +673,7 @@ class Scene:
         self.beside = {}  # house number -> sides()
         self.exact = {}  # tile -> exactly()
         self._home_trees = OrderedDict()  # (goal_cell, price, mode, use_native) -> reverse tree
-        self._home_py_seen = {}  # (goal_cell, price, mode) -> call count without native
+        self._home_py_seen = OrderedDict()  # (goal_cell, price, mode) -> call count without native
         self._see([*hostile.values(), *lords])
         for nr, tile in hostile.items():
             if kinds.get(nr) not in self.reach:
@@ -755,6 +770,32 @@ class Scene:
     def hidden(self, tile):
         """Whether nobody sees an assassin there, and nobody is about to."""
         return not self.level[ways.cell(tile)]
+
+    def shot(self, tile):
+        """Whether a shooter of theirs has a free line to it."""
+        return bool(self.who[ways.cell(tile)])
+
+    def covered(self, tile):
+        """Whether an assassin can wait there: nobody sees him, and no shooter has a free line to him."""
+        cell = ways.cell(tile)
+        return not self.level[cell] and not self.who[cell]
+
+    def _far_off(self, cell):
+        """Whether `cell` lies strictly beyond every visible shooter's live effective range (`self.reach`)."""
+        x, y = cell % WIDE, cell // WIDE
+        reach_map = self.reach
+        for _, at, kind in self.shooters:
+            r = reach_map.get(kind, 0)
+            dx = at % WIDE - x
+            dy = at // WIDE - y
+            if dx * dx + dy * dy <= r * r:
+                return False
+        return True
+
+    def safe(self, tile):
+        """Whether her men can wait safely there: behind cover from every shooter (`covered`) or
+        strictly outside every visible shooter's live effective range (`self.reach`)."""
+        return self.covered(tile) or self._far_off(ways.cell(tile))
 
     def quiet(self, tile):
         """Whether an assassin who waits there fares hardly worse than out of sight: nobody is within 23 tiles of it. Who stood 28 to 30
@@ -1143,24 +1184,60 @@ class Scene:
         end = next((n for n, tile in enumerate(rest) if tile in beside), len(rest) - 1)
         return tiles[:at] + rest[: end + 1]
 
-    def out(self, start, price):
-        """The way out of their sight on which her men lose least, as tiles; only the start when they are out of it."""
+    def out(self, start, price, waits=False, *, pace=PACE):
+        """The way out of their sight on which her men lose least, as tiles; only the start when they are out of it.
+
+        When `waits=False` (default, backward compatible): stops at the cheapest unseen tile (`not self.level[cell]`).
+        When `waits=True`: prefers an unseen tile strictly outside every visible shooter's live effective range
+        (`self.reach`), else a covered unseen tile (`not self.who[cell]`) within `ROUND_IT`, else the first unseen tile."""
         start = self.map.footing(tuple(start), start, ASSASSIN)
         first, link, harm, gates = ways.cell(start), self.map.link, self._harm, self.gates
         costs, before, line = {first: 0.0}, {first: None}, [(0.0, first)]
+        if not waits:
+            while line:
+                cost, cell = heappop(line)
+                if not self.level[cell]:
+                    return way_to(cell, before)
+                for off in STEPS[link[cell]]:
+                    there = cell + off
+                    if there in gates:
+                        continue
+                    new = cost + pace * (price + harm(there))
+                    if new < costs.get(there, math.inf):
+                        costs[there], before[there] = new, cell
+                        heappush(line, (new, there))
+            return [start]
+
+        max_live_reach = max((self.reach.get(kind, 0) for _, _, kind in self.shooters), default=0)
+        unseen = far = behind = None
+        near = most = math.inf
         while line:
             cost, cell = heappop(line)
+            if cost > most or (far is not None and cost > near):
+                break
             if not self.level[cell]:
-                return way_to(cell, before)
+                is_far = self._far_off(cell)
+                if not self.who[cell] and cost <= near:
+                    if is_far:
+                        return way_to(cell, before)
+                    if behind is None:
+                        behind = cell
+                if unseen is None:
+                    unseen = cell
+                    near = cost + ROUND_IT * pace * price
+                    most = cost + max(ROUND_IT, max_live_reach + 1) * pace * price
+                if far is None and is_far:
+                    far = cell
             for off in STEPS[link[cell]]:
                 there = cell + off
                 if there in gates:
                     continue
-                new = cost + PACE * (price + harm(there))
+                new = cost + pace * (price + harm(there))
                 if new < costs.get(there, math.inf):
                     costs[there], before[there] = new, cell
                     heappush(line, (new, there))
-        return [start]
+        end = next((c for c in (far, behind, unseen) if c is not None), None)
+        return [start] if end is None else way_to(end, before)
 
     def seen_by_all(self):
         """The same danger for somebody who is no assassin: him everybody sees who has a free line to him."""
@@ -1331,6 +1408,9 @@ class Scene:
             py_key = (last, price_f, mode)
             hits = self._home_py_seen.get(py_key, 0) + 1
             self._home_py_seen[py_key] = hits
+            self._home_py_seen.move_to_end(py_key)
+            if len(self._home_py_seen) > _HOME_PY_SEEN_MAX:
+                self._home_py_seen.popitem(last=False)
             if hits == 1:
                 return self._home_astar(
                     start,
