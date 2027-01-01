@@ -126,7 +126,14 @@ def code(source, exe):
         with open(path, encoding="utf-8", errors="replace") as file:
             text = file.read()
         its = does.setdefault(int(re.search(r"FUNCTION: STRONGHOLDCRUSADER (0x\w+)", text)[1], 16), defaultdict(lambda: {"walk": [], "still": []}))
-        for names, part in cases(plain(text)):
+        text = plain(text)
+        blocks = cases(text)
+        # UpdateLord handles all six deaths in a single branch outside its state tests.
+        death = re.search(r"isUnitInDeathState\([^)]*\) != FALSE\) \{", text)
+        if death:
+            names = [name for name in states if name.startswith(("US_DEATH_", "US_STONE_DEATH_"))]
+            blocks.append((names, text[death.end() : closed(text, death.end()) - 1]))
+        for names, part in blocks:
             found = rows(part, tables)
             for name in names:
                 if name.split("::")[-1] in states:
@@ -342,6 +349,13 @@ def people(seen, told, states):
                 look["still"] = known[:8]
             if state in once:
                 look["once"] = 1
+                # The update function knows the whole fall. A saved game may only show its last pose.
+                if rule["still"]:
+                    fall = max(rule["still"], key=lambda row: len(set(row[0])))
+                    look["still"] = [fall]
+                    ends = {row[2] for row in rule["still"] if not row[4]}
+                    if fall[4] and len(ends) == 1:
+                        look["end"] = ends.pop()
             for name, other, high in (("over", "overlayImageID", "overlayImageYOffset"), ("third", "imageID2", "imageID2YOffset_OR_trailImageID")):
                 its2 = Counter((one[other] - one["gfxNumber"], one[high]) for one in those if one["graphicSize"] >= (2 if name == "over" else 3) and one["graphicSize"] != (4 if name == "over" else 0) and one[other] > 0)
                 look |= {name: list(its2.most_common(1)[0][0])} if its2 else {}

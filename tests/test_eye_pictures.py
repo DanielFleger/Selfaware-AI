@@ -610,3 +610,44 @@ def test_replayed_gate_and_drawbridge_keep_their_height_and_orientation(tmp_path
       return [straight, [elevations(), orientation(gate), orientation(bridge)]];
     })()""" % (replay_js, catalogue)
     assert run(tmp_path, [answer(game)], ask) == [[[98, 0, 8], 81, 4], [[98, 0, 8], 80, 6]]
+
+
+@node
+def test_replay_death_keeps_the_final_pose_until_the_recorded_fade(tmp_path, game):
+    replay_js = json.dumps(str(ROOT / "ai" / "eye" / "replay.js"))
+    catalogue = json.dumps(str(ROOT / "ai" / "catalog" / "looks.json"))
+    ask = """(() => {
+      const {replaysOf} = require(%s), looks = JSON.parse(fs.readFileSync(%s));
+      const {Replay} = replaysOf(Sight, AT);
+      const replay = new Replay(sight.tables, looks, answers[0]);
+      const lordFall = '55|113|0||0', repeat = '55|113|0||1', lordFade = '55|110|0||0';
+      const spearFall = '24|111|0||0', spearFade = '24|110|0||0';
+      const standing = '24|9|0||0';
+      const dying = {body: 'dies'}, stands = {body: 'stands'};
+      const means = {[lordFall]: dying, [repeat]: dying, [lordFade]: dying, [spearFall]: dying, [spearFade]: dying, [standing]: stands};
+      const lord = {nr: 1, uid: 12, kind: 55, owner: 2, x: 200, y: 200, health: 0, is: dying,
+        life: {uid: 12, born: 10, ticks: [10], tiles: [80200], did: [[10, lordFall], [30, repeat], [283, lordFade]]}};
+      const spear = {nr: 2, uid: 21, kind: 24, owner: 1, x: 201, y: 200, health: 0, is: dying,
+        life: {uid: 21, born: 10, ticks: [10], tiles: [80201], did: [[10, spearFall], [259, spearFade]]}};
+      const leaving = {nr: 3, uid: 22, kind: 24, owner: 1, x: 202, y: 200, health: 300, is: dying,
+        life: {uid: 22, born: 10, ticks: [10], tiles: [80202], did: [[10, standing], [100, spearFade]]}};
+      const its = {houses: [], plants: [], means, where: () => null};
+      const take = (t, rotation = 0) => {
+        const units = [lord, spear, leaving].filter(u => u !== lord || t < 317).filter(u => u !== spear || t < 293);
+        replay.at(t, {...its, units}, rotation);
+        const view = replay.units.view, U = AT.unit;
+        return [0, 1, 2].map(n => {
+          const at = n * replay.units.size;
+          return [view.getInt32(at + U.gfxNumber, true), view.getInt8(at + U.disappearFadeAlphaCountdown), view.getInt32(at + U.tile, true)];
+        });
+      };
+      const unturned = take(160), turned = take(160, 1);
+      return {poses: [10, 31, 160, 275, 300, 315, 317, 31].map(t => take(t).map(one => one.slice(0, 2))),
+        preserved: unturned[0][0] === turned[0][0], turnedTile: turned[0][2], expected: replay.on(199, 200)};
+    })()""" % (replay_js, catalogue)
+    actual = run(tmp_path, [answer(game)], ask)
+    poses = actual["poses"]
+    assert [row[0] for row in poses] == [[737, 0], [744, 0], [764, 0], [764, 0], [764, 17], [0, 0], [0, 0], [744, 0]]
+    assert [row[1] for row in poses[:5]] == [[625, 0], [632, 0], [648, 0], [648, 16], [0, 0]]
+    assert all(row[2][1] == 0 for row in poses)  # despawning alive does not play the fall
+    assert actual["preserved"] and actual["turnedTile"] == actual["expected"]

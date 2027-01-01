@@ -30,6 +30,20 @@ const replaysOf = (Sight, AT) => {
   const upTo = (list, t, of = one => one) => { let a = 0, z = list.length; while (a < z) { const m = a + z >> 1; of(list[m]) <= t ? a = m + 1 : z = m; } return a - 1; };
   const first = one => one[0], turnOf = (dx, dy) => TURN.findIndex(([x, y]) => x === Math.sign(dx) && y === Math.sign(dy));
   const FIGHTS = new Set(['fights', 'shoots', 'works', 'breaks', 'digs', 'fills', 'loads', 'climbs']);
+  // UnitState.hpp and UpdateLord/UpdateSpearman: the last pose remains while the game fades it over 32 updates.
+  const DISAPPEAR = 110, FIRST_DEATH = 111, LAST_DEATH = 116, CORPSE = 117, FADE_TICKS = 32;
+  const falling = state => state >= FIRST_DEATH && state <= LAST_DEATH;
+  const stateOf = did => +(did?.[1].split('|')[1] ?? 0);
+  const phaseStart = (did, d) => {
+    const state = stateOf(did[d]);
+    while (d > 0 && stateOf(did[d - 1]) === state) d--;
+    return d;
+  };
+  const fallPicture = (look, turn, elapsed) => {
+    const [frames, every, from, turns, step] = look.still[0], frame = Math.floor(elapsed / every);
+    if (frame >= frames.length && look.end !== undefined) return look.end;
+    return from + turns[turn] + frames[Math.min(frames.length - 1, frame)] * step;
+  };
 
   // what both have in common: where somebody is between two tiles, which picture he shows, and the trees in the wind
   class Acted extends Sight {
@@ -92,7 +106,7 @@ const replaysOf = (Sight, AT) => {
       const T = AT.tree, v = this.trees.view; this.planted = new Map();  // the scenery stands in the map as it does in the match
       for (let n = 0; n < this.trees.many; n++) { const at = n * this.trees.size; if (v.getInt16(at + T.state, true)) this.planted.set(v.getInt32(at + T.tile, true), v.getInt32(at + T.spriteFrame, true)); }
       this.things = {view: new DataView(new ArrayBuffer(0)), many: 0, size: this.things.size};
-      this.made = ''; this.gate = new Map();
+      this.made = null; this.gate = new Map();
       this.cleaned = this.cleanStartingPlots();
       this.worldBase = this.base; this.worldRandom = this.random; this.worldOrganism = this.organism; this.rotation = 0;
       this.site = new Uint16Array(TILES);
@@ -260,29 +274,48 @@ const replaysOf = (Sight, AT) => {
       }
     }
 
-    // ---- everybody
+    // Use the last falling pose in CORPSE and DISAPPEAR. Some kinds skip CORPSE and hold their pose in the fall's frame table.
+    deathPose(P, u, d, state, turn, t) {
+      if (!falling(state) && state !== CORPSE && state !== DISAPPEAR) return null;
+      const did = u.life.did, start = phaseStart(did, d);
+      let previous = start - 1;
+      if (state === DISAPPEAR && stateOf(did[previous]) === CORPSE) previous = phaseStart(did, previous) - 1;
+      const before = stateOf(did[previous]), wasFalling = falling(before), settled = !falling(state);
+      if (state === DISAPPEAR && !wasFalling && stateOf(did[start - 1]) !== CORPSE && u.health > 0) return null;
+      const look = P.states[wasFalling && settled ? before : state];
+      const corpse = settled ? P.states[CORPSE] : null;
+      const pose = look?.once && look.still ? look : corpse?.still ? corpse : P.states[FIRST_DEATH];
+      const blend = state === DISAPPEAR ? Math.min(FADE_TICKS, t - did[start][0]) : 0;
+      return {p: pose?.still ? fallPicture(pose, turn, settled ? Infinity : t - did[start][0]) : null, blend, look: pose};
+    }
     people(t, its) {
       const {units, means} = its, v = this.room('units', 'unit', Math.max(0, ...units.map(u => u.nr))), U = AT.unit, houses = new Map(its.houses.map(h => [h.nr, h]));
       for (const u of units) {
-        const P = this.looks.people[u.kind], n = this.on(u.x, u.y); if (!P || !P.gm || n < 0) continue;
-        const l = u.life, d = Math.max(0, upTo(l.did, t, first)), did = l.did[d], [, state] = did ? did[1].split('|') : [0, 0];
-        if (P.hidden.includes(+state)) continue;
+        const P = this.looks.people[u.kind], n = this.worldOn(u.x, u.y); if (!P || !P.gm || n < 0) continue;
+        const l = u.life, d = Math.max(0, upTo(l.did, t, first)), did = l.did[d], state = stateOf(did);
+        if (P.hidden.includes(state)) continue;
         const look = P.states[state] || {}, body = u.is.body, where = this.place(l, t, means), moves = body === 'walks' || body === 'climbs'; let turn = where.turn;
         const aim = !moves && FIGHTS.has(body) && u.aim ? its.where(u.aim, t) : null;
         if (aim && (aim[0] !== u.x || aim[1] !== u.y)) turn = Math.round(Math.atan2(aim[0] - u.x, u.y - aim[1]) / Math.PI * 4 + 8) % 8;
         if (look.faces !== undefined && !moves) turn = look.faces;
         if (turn < 0) for (let k = upTo(l.ticks, t); k > 0 && turn < 0; k--) turn = turnOf(l.tiles[k] % SIZE - l.tiles[k - 1] % SIZE, Math.floor(l.tiles[k] / SIZE) - Math.floor(l.tiles[k - 1] / SIZE));
         if (turn < 0) turn = 4;
-        const p = this.picture(P, look, {u, turn, body, moves, went: where.went, since: did ? did[0] : l.born, t}); if (p <= 0) continue;
-        const at = (u.nr - 1) * this.units.size, h = (name, value) => v.setInt16(at + U[name], value, true), i = (name, value) => v.setInt32(at + U[name], value, true), [dx, dy] = where.off ? TURN[where.turn] : [0, 0];
+        turn = this.viewTurn(turn);
+        const death = this.deathPose(P, u, d, state, turn, t);
+        if (death?.blend === FADE_TICKS) continue;
+        const p = death?.p ?? this.picture(P, look, {u, turn, body, moves, went: where.went, since: did ? did[0] : l.born, t}); if (p <= 0) continue;
+        const at = (u.nr - 1) * this.units.size, h = (name, value) => v.setInt16(at + U[name], value, true), i = (name, value) => v.setInt32(at + U[name], value, true);
+        const [dx, dy] = !death && where.off ? TURN[this.viewTurn(where.turn)] : [0, 0];
+        if (death?.blend) v.setInt8(at + U.disappearFadeAlphaCountdown, death.blend);
         const colour = {owner: u.owner, some8: u.uid & 7, some9: u.uid % 9, none: 0}[P.colour];
         h('logicalState', 2); i('tile', n); i('uid', u.uid); h('unitType', u.kind); h('owner', u.owner); h('state', +state); i('gfxNumber', p); h('spriteID', P.gm); h('overlaySpriteID', P.over); h('graphicSize', P.size);
         i('calculatedOwnerPlayerIndex', colour); h('displayColorPlayerID', colour); h('facingDirectionMapOrientationCorrected', turn); h('spriteOriginX', P.origin[0]); h('spriteOriginY', P.origin[1]);
         h('orientationRelatedPositionX', Math.round(14 + (dx - dy) * 16 * where.off)); h('orientationRelatedPositionY', Math.round(8 + (dx + dy) * 8 * where.off));  // source: all standing ones of the saved games have 14 and 8
         const house = houses.get(this.site[n]), gate = house && GATES.includes(house.kind);
         v.setUint8(at + U.loweredViewHeightOffset, this.height[n]); h('buildingHeight', !house ? 0 : gate && !its.fighters.includes(u.kind) ? UNDER_GATE : this.looks.roofs[house.kind] || 0);
-        if (look.over) { i('overlayImageID', p + look.over[0]); h('overlayImageYOffset', look.over[1]); }
-        if (look.third) { i('imageID2', p + look.third[0]); h('imageID2YOffset_OR_trailImageID', look.third[1]); }
+        const layers = death?.look ?? look;
+        if (layers.over) { i('overlayImageID', p + layers.over[0]); h('overlayImageYOffset', layers.over[1]); }
+        if (layers.third) { i('imageID2', p + layers.third[0]); h('imageID2YOffset_OR_trailImageID', layers.third[1]); }
       }
     }
     // Older files distinguish ripe from growing; anchor the other stages to observed harvest transitions.
