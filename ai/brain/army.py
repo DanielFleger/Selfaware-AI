@@ -3677,6 +3677,7 @@ class Council:
         st.stage_class_last_progress_tick.clear()
         self._campaign_aborted_pic = self.pictures
         self._campaign_last_count = 0
+        self._harass_kiting_units.clear()
         self.campaign_out = set()
         self._campaign_target = None
 
@@ -4540,6 +4541,7 @@ class Council:
         if not s.get("campaign_enabled") or (not assault_enabled and not harass_enabled):
             if defensive_hold_c and (st.unit_ids or st.target is not None):
                 self._abort_campaign("defensive_hold")
+            self._harass_kiting_units.clear()
             self.campaign_out = set()
             self._campaign_target = None
             return []

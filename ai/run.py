@@ -11382,6 +11382,15 @@ class Player:
                         wh_dest.pop(ui, None)
             ordered_now = {int(u) for o in orders for u in (o.get("units") or ())}
             positions_rt = picture.get("positions") or {}
+            keeps_rt_chk = picture.get("keeps") or {}
+            lord_tiles_rt_chk = picture.get("lord_tiles") or {}
+            guard_grid_chk = (
+                self._build_guard_grid(
+                    picture.get("hostile"), picture.get("hostile_kinds"), cell=10
+                )
+                if (wh_targets and ew_map)
+                else None
+            )
             retarget_by_slot: dict[int | None, list[int]] = {}
             arrived_attacks: dict[tuple[int, int], list[int]] = {}
             out_of_range_units: dict[int | None, list[int]] = {}
@@ -11400,20 +11409,32 @@ class Player:
                     u_pos = positions_rt.get(nr)
                     if raw_wpos is not None and len(raw_wpos) >= 2 and u_pos is not None:
                         w_pos = (int(raw_wpos[0]), int(raw_wpos[1]))
+                        w_slot_chk = wh_slots.get(nr)
+                        if w_slot_chk is None and isinstance(w_info, dict):
+                            w_slot_chk = w_info.get("owner")
+                        e_lord_chk = (
+                            lord_tiles_rt_chk.get(w_slot_chk) or keeps_rt_chk.get(w_slot_chk)
+                            if w_slot_chk is not None
+                            else None
+                        )
+                        worker_guarded = (
+                            e_lord_chk is not None and army.distance(w_pos, e_lord_chk) <= 10
+                        ) or (
+                            guard_grid_chk is not None
+                            and self._has_nearby_guard(w_pos, guard_grid_chk, radius=10, cell=10)
+                        )
                         u_reach = self._worker_hunt_reach(
                             picture, units=(nr,), live_fight=live_fight
                         )
-                        if army.distance(u_pos, w_pos) <= u_reach:
+                        # OpenSHC `acquireShootTarget.cpp:109` uses squared Euclidean distance!
+                        if not worker_guarded and self._euclid(u_pos, w_pos) <= u_reach:
                             if wh_mode.get(nr) == "move":
-                                w_slot = wh_slots.get(nr)
-                                if w_slot is None and isinstance(w_info, dict):
-                                    w_slot = w_info.get("owner")
-                                if w_slot is not None:
+                                if w_slot_chk is not None:
                                     arrived_attacks.setdefault(
-                                        (int(tracked_w), int(w_slot)), []
+                                        (int(tracked_w), int(w_slot_chk)), []
                                     ).append(nr)
                         else:
-                            # Worker walked out of active range OR unit is marching to standoff
+                            # Worker became guarded, walked out of Euclidean range, or unit is marching
                             out_of_range_units.setdefault(wh_slots.get(nr), []).append(nr)
                     continue
                 # Tracked worker died (absent from living enemy_workers): clear & schedule retarget!
@@ -11449,16 +11470,21 @@ class Player:
                 if camp_st_rt is not None and (set(sorted_u) & camp_st_rt.unit_ids):
                     camp_st_rt.last_progress_tick = int(tick)
 
-            # 2) Out-of-range tracked units & dead-target units: prefer exposed in-range workers,
-            #    otherwise march to active standoff range (NEVER issue frozen out-of-range attack!).
+            # 2) Out-of-range/guarded tracked units & dead-target units: prefer exposed in-range
+            #    workers, otherwise march to active standoff range (NEVER issue frozen out-of-range
+            #    attack!), and forget stale Council patrol orders when no exposed workers remain!
             need_resolve = bool(retarget_by_slot or out_of_range_units)
             if need_resolve and picture.get("home") is not None:
                 guard_grid_rt = (
-                    self._build_guard_grid(
-                        picture.get("hostile"), picture.get("hostile_kinds"), cell=10
+                    guard_grid_chk
+                    if guard_grid_chk is not None
+                    else (
+                        self._build_guard_grid(
+                            picture.get("hostile"), picture.get("hostile_kinds"), cell=10
+                        )
+                        if ew_map
+                        else {}
                     )
-                    if ew_map
-                    else {}
                 )
                 home_rt = tuple(picture["home"])
                 keeps_rt = picture.get("keeps") or {}
@@ -11477,11 +11503,8 @@ class Player:
                 ]
                 for kind_r, slot_pref, u_list in all_resolve_groups:
                     if not ew_map:
-                        for nr in u_list:
-                            wh_targets.pop(nr, None)
-                            wh_slots.pop(nr, None)
-                            wh_mode.pop(nr, None)
-                            wh_dest.pop(nr, None)
+                        self._forget_worker_hunt(u_list)
+                        self.council.forget(u_list)
                         continue
                     located_u = [positions_rt[u] for u in u_list if u in positions_rt]
                     sq_center = (
@@ -11496,24 +11519,22 @@ class Player:
                     cands_rt = []
                     if slot_pref is not None and slot_pref in keeps_rt:
                         for _dh, w_nr, w_pos in _exposed_for(slot_pref):
-                            d_sq = army.distance(w_pos, sq_center)
+                            d_sq = self._euclid(w_pos, sq_center)
                             cands_rt.append(
                                 (0 if d_sq <= sq_reach else 1, d_sq, w_nr, slot_pref, w_pos)
                             )
                     if not cands_rt:
                         for e_slot in eligible_rt:
                             for _dh, w_nr, w_pos in _exposed_for(e_slot):
-                                d_sq = army.distance(w_pos, sq_center)
+                                d_sq = self._euclid(w_pos, sq_center)
                                 cands_rt.append(
                                     (0 if d_sq <= sq_reach else 1, d_sq, w_nr, e_slot, w_pos)
                                 )
                     if not cands_rt:
-                        # No exposed workers left on the map -> release so focus_fire takes over!
-                        for nr in u_list:
-                            wh_targets.pop(nr, None)
-                            wh_slots.pop(nr, None)
-                            wh_mode.pop(nr, None)
-                            wh_dest.pop(nr, None)
+                        # No exposed workers left on the map -> release BOTH worker-hunt tracking
+                        # AND stale Council patrol memory so focus_fire & Council resume immediately!
+                        self._forget_worker_hunt(u_list)
+                        self.council.forget(u_list)
                         continue
                     cands_rt.sort()
                     _in_rng_flag, _d_sq, next_w_nr, next_owner, next_w_pos = cands_rt[0]
@@ -11524,7 +11545,7 @@ class Player:
                         u_reach = self._worker_hunt_reach(
                             picture, units=(nr,), live_fight=live_fight
                         )
-                        if u_pos is None or army.distance(u_pos, next_w_pos) <= u_reach:
+                        if u_pos is None or self._euclid(u_pos, next_w_pos) <= u_reach:
                             in_rng_u.append(nr)
                         else:
                             move_u.append(nr)
@@ -11807,6 +11828,16 @@ class Player:
                             and army.distance(pos_ff_h[nr], aim_h[1]) > 1.5
                         ):
                             harass_moving_ids.add(int(nr))
+                harass_kiting_active = (
+                    set(getattr(self.council, "_harass_kiting_units", ()))
+                    if (
+                        camp_st_ff is not None
+                        and camp_st_ff.mode == "harass"
+                        and not mind_hold_veto
+                        and not home_crisis
+                    )
+                    else set()
+                )
                 # Opus #1 + #2 + #3 + Astra P0: Protect ALL explicit tactical shooter orders,
                 # actively hunting/kiting/moving harass squads, AND emergency recalls / homeward
                 # walks from `focus_fire_ranged` without freezing idle squads once workers vanish!
@@ -11814,7 +11845,7 @@ class Player:
                     set(moving_ranged)
                     | set(owned_rider_ids)
                     | harass_moving_ids
-                    | set(getattr(self.council, "_harass_kiting_units", ()))
+                    | harass_kiting_active
                     | set(getattr(self, "_worker_hunt_targets", {}).keys())
                     | set(getattr(self.council, "secondary_front_units", ()))
                     | set(getattr(self.council, "explicit_target_units", ()))
@@ -12000,6 +12031,31 @@ class Player:
         cands.sort()
         return cands
 
+    @staticmethod
+    def _euclid(a, b) -> float:
+        """Euclidean distance matching OpenSHC `acquireShootTarget.cpp:109` (`_rangeSquared`)."""
+        return math.hypot(float(a[0]) - float(b[0]), float(a[1]) - float(b[1]))
+
+    def _forget_worker_hunt(self, units):
+        """Clear worker-hunt tracking state for `units` (e.g., on release, `NoAnswer`, or `no_way`)."""
+        wh_t = getattr(self, "_worker_hunt_targets", None)
+        wh_s = getattr(self, "_worker_hunt_slots", None)
+        wh_m = getattr(self, "_worker_hunt_mode", None)
+        wh_d = getattr(self, "_worker_hunt_dest", None)
+        p_wh = getattr(self, "_pending_worker_hunt", None)
+        for u in units or ():
+            ui = int(u)
+            if wh_t is not None:
+                wh_t.pop(ui, None)
+            if wh_s is not None:
+                wh_s.pop(ui, None)
+            if wh_m is not None:
+                wh_m.pop(ui, None)
+            if wh_d is not None:
+                wh_d.pop(ui, None)
+            if p_wh is not None:
+                p_wh.pop(ui, None)
+
     def _worker_hunt_reach(self, picture, *, units=None, live_fight=None):
         """Active balance firing reach (tiles) for worker-hunting ranged units (`54` Vanilla /
         `40` Ascension for Horse Archers) so out-of-range attacks NEVER freeze human-seat units."""
@@ -12065,7 +12121,7 @@ class Player:
                         cand = (max(6, min(393, tx + ox_i)), max(6, min(393, ty + oy_i)))
                         if (
                             cand not in blocked_set
-                            and army.distance(cand, worker_pos) <= float(reach) - 1.0
+                            and self._euclid(cand, worker_pos) <= float(reach) - 1.0
                         ):
                             return cand
         return (int(tx), int(ty))
@@ -12160,8 +12216,8 @@ class Player:
                         best_w_choice = min(
                             workers_open,
                             key=lambda item: (
-                                0 if army.distance(item[2], sq_center) <= sq_reach else 1,
-                                army.distance(item[2], sq_center),
+                                0 if self._euclid(item[2], sq_center) <= sq_reach else 1,
+                                self._euclid(item[2], sq_center),
                                 item[1],
                             ),
                         )
@@ -12173,7 +12229,7 @@ class Player:
                             u_reach = self._worker_hunt_reach(
                                 picture, units=(u,), live_fight=live_fight
                             )
-                            if u_pos is None or army.distance(u_pos, best_w_pos) <= u_reach:
+                            if u_pos is None or self._euclid(u_pos, best_w_pos) <= u_reach:
                                 in_rng_u.append(u)
                             else:
                                 far_u.append(u)
@@ -12757,6 +12813,8 @@ class Player:
             try:
                 ok = self.hands.weave_march(units, plan)
             except hands.NotStamped:
+                for rem_o in orders:
+                    self._forget_worker_hunt(rem_o.get("units"))
                 self.halt(tick, "Der Ausweichbefehl")
                 return []
             except hands.NoAnswer:
@@ -14017,6 +14075,7 @@ class Player:
             first = (units[0], positions.get(units[0]))
             if what in hands.TO_A_TILE and self.no_way.get((verb, tuple(aim))) == first:
                 self.council.forget(units)
+                self._forget_worker_hunt(units)
                 continue
             go.append((order, what, aim, first))
         if not go:
@@ -14028,6 +14087,7 @@ class Player:
         except hands.NoAnswer:
             for order, *_ in go:
                 self.council.forget(order["units"])
+                self._forget_worker_hunt(order["units"])
             raise
         except hands.NotStamped:
             answers = [hands.Told("not_stamped")] * len(go)
@@ -14053,15 +14113,19 @@ class Player:
             if told.answer == "no_way":
                 self.no_way[verb, tuple(aim)] = first
                 self.council.forget(units)
+                self._forget_worker_hunt(units)
                 self.once(
                     "Takt %d: Das Spiel nimmt bei (%d,%d) kein Feld als Ziel an. Die Einheiten bleiben, wo sie sind."
                     % ((tick,) + tuple(aim))
                 )
             elif told.answer == "refused":
+                self._forget_worker_hunt(units)
                 self.once(
                     "Takt %d: Die Lord-Sperre des Befehlskanals hat den Angriff auf Einheit %d verworfen."
                     % (tick, aim)
                 )
+            elif told.answer == "not_stamped":
+                self._forget_worker_hunt(units)
             elif told.answer == "queued" and what in hands.TO_A_TILE:
                 self.no_way.pop((verb, tuple(aim)), None)
                 self.council.taken(units, told.spot)
