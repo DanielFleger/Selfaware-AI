@@ -42,6 +42,19 @@ def orders(game, **told):
     (game.folder / "tasks2.json").write_text(text)
 
 
+def test_an_inn_records_a_change_in_visual_activity_without_a_change_in_staff(game):
+    inn = 22
+    game.building(7, inn, world.HERS, (110, 200), workers=[4], places=1)
+    lives = lifes.Lives()
+    before = lives.take(game.look())["S"][0]
+    offset, kind, _ = scenes.MEMORY["building"]["buildingIsVisuallyActive"]
+    game.put(world.BUILDINGS + 7 * 0x32C + offset, "<" + kind, 1)
+    after = lives.take(game.look())["S"][0]
+
+    assert before[:-1] == after[:-1]
+    assert (before[-1], after[-1]) == (0, 1)
+
+
 def test_the_whole_life_of_an_assassin(game):
     """Recruited, told to gather, sent at the lord, struck down by an archer: every step with its reason and its rule."""
     lines = []

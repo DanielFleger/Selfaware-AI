@@ -175,6 +175,29 @@ def test_the_page_opens_a_match_from_its_file(tmp_path):
         assert inside["land"] is None and "fehlen" in inside["note"]
 
 
+def test_tree_statuses_update_while_seeking_a_match():
+    panel = PAGE[PAGE.index("let doingNow ="):PAGE.index("function drawGround()")]
+    count = re.search(r"^const count = .*;$", PAGE, re.M)[0]
+    ask = """(() => {
+      const shown = new Set(), units = [], houses = [], marked = null;
+      let plants = [{kind: 1, fares: 'grown', logs: 4}, {kind: 15, fares: 'ripe', logs: 0}];
+      const tr = text => text, langText = (_, en) => en, number = String;
+      const word = (part, state) => part + ':' + state;
+      const el = (tag, text) => ({tag, text, children: [], append(node) { this.children.push(node); }});
+      const panes = new Map(), $ = id => ({replaceChildren(...nodes) { panes.set(id, nodes); }});
+      %s
+      %s
+      const labels = () => panes.get('trees').flatMap(node => node.children || [])
+        .filter(node => node.tag === 'button').map(node => node.text);
+      drawDoing();
+      const before = labels();
+      plants = [{kind: 1, fares: 'burns', logs: 4}, {kind: 15, fares: 'grows', logs: 0}];
+      drawDoing();
+      return [before, labels()];
+    })()""" % (count, panel)
+    assert run([], ask) == [["1 tree:grown", "1 tree:ripe"], ["1 tree:burns", "1 tree:grows"]]
+
+
 def test_the_map_is_played_forwards_and_back():
     lines = [
         {"t": 1, "B": {"ground": [0, 5, 1, 159995], "height": [8, 160000]}},

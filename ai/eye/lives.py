@@ -49,7 +49,7 @@ LINE = {
     "s": "[[number, key, aim, load]] of the units that do something else or do it somewhere else",
     "g": "[number, killer, number, killer ...] of the units that are gone; the killer by uid, 0 where the game names nobody",
     "N": "[[number, uid, owner, kind, tile, width, depth, full health, direction]] of the buildings that are new",
-    "S": "[[number, how it fares, health, staff, ware, stock]] of the buildings where one of these has changed",
+    "S": "[[number, how it fares, health, staff, ware, stock, inn visually active if known]] of the buildings where one of these has changed",
     "D": "the same as 'd' of the buildings that have lost health or were repaired (a loss below 0)",
     "G": "[number ...] of the buildings that are gone",
     "T": "[[number, uid, kind, tile]] of the trees that are new",
@@ -78,7 +78,7 @@ UNIT += ("dying", "requestedDestinationX", "requestedDestinationY", "resourceToD
 UNIT += ("attackedUnitID", "aiUnitBehaviourType", "workplaceBuildingTilePosition")
 BUILDING = ("uid", "owner", "buildingType", "x", "y", "maxHealth", "currentHealth")
 BUILDING += ("currentEmployeeCount", "currentStoredResourceType", "currentNumberOfResource")
-BUILDING += ("buildingTypeBasedEmployeeCount", "fireDuration", "sleeping", "hasAccessToKeep", "buildingVariation")
+BUILDING += ("buildingTypeBasedEmployeeCount", "fireDuration", "sleeping", "hasAccessToKeep", "buildingVariation", "buildingIsVisuallyActive")
 PLAYER = ("popularity", "population", "housing", "army", "tax_level", "rations", "fear_level")
 
 
@@ -263,6 +263,8 @@ class Lives:
             uid, owner, kind, x, y, most, health, staff, ware, stock = row[:10]
             it = dict(zip(BUILDING, row, strict=True))
             state = [scene.fares(it), health, staff, ware, stock]
+            if kind == 22:  # an inn can be staffed while its beer animation is idle
+                state.append(int(bool(it["buildingIsVisuallyActive"])))
             was = self._built.get(nr)
             now[nr] = uid, state
             if was is None or was[0] != uid:

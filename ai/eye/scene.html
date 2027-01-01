@@ -430,7 +430,7 @@ function moment(t) {
     const from = at > 0 ? tileOf(l.tiles[at - 1]) : null, [, owner, kind, most] = was(l, t);
     units.push({nr: l.nr, uid: l.uid, owner, kind, x, y, health: l.hs[Math.max(0, upTo(l.ht, t))], most, is: did ? book.means[did[1]] : NOTHING, aim: did ? did[2] : 0, load: did ? did[3] : 0, since: did ? did[0] : l.born, turn: from ? [Math.sign(x - from[0]), Math.sign(y - from[1])] : null, life: l});
   }
-  for (const l of book.houses.values()) if (there(l, t)) { const [owner, kind, tile, wide, deep, most, variation] = l.what, [x, y] = tileOf(tile), f = l.fared[upTo(l.fared, t, first)]; houses.push({nr: l.nr, uid: l.uid, owner, kind, x, y, wide, deep, most, variation, fares: f[1], health: f[2], staff: f[3], ware: f[4], stock: f[5], life: l}); }
+  for (const l of book.houses.values()) if (there(l, t)) { const [owner, kind, tile, wide, deep, most, variation] = l.what, [x, y] = tileOf(tile), f = l.fared[upTo(l.fared, t, first)]; houses.push({nr: l.nr, uid: l.uid, owner, kind, x, y, wide, deep, most, variation, fares: f[1], health: f[2], staff: f[3], ware: f[4], stock: f[5], active: f[6], life: l}); }
   for (const l of book.trees.values()) if (there(l, t)) { const [kind, tile] = l.what, [x, y] = tileOf(tile), f = l.fared[upTo(l.fared, t, first)]; plants.push({nr: l.nr, uid: l.uid, kind, x, y, fares: f[1], logs: f[2], stage: f[3], palette: f[4], life: l}); }
   byUnit = new Map(units.map(u => [u.nr, u])); byHouse = new Map(houses.map(h => [h.nr, h])); byPlant = new Map(plants.map(p => [p.nr, p]));
 }
@@ -833,8 +833,9 @@ function drawDoing() {
   $('houses').replaceChildren(...count(built, h => h.kind).map(([kind]) => box(houseName(kind), built.filter(h => h.kind === kind), h => h.fares, state => word('building', state), h => ['burns', 'asleep', 'cut_off', 'unstaffed'].includes(h.fares), null, 'b')));
   const wood = plants.filter(p => p.fares !== 'scenery' && p.kind !== 15), logs = wood.reduce((sum, p) => sum + p.logs, 0);
   const apples = plants.filter(p => p.kind === 15);
-  const appleBox = apples.length ? box(langText('Apfelbäume', 'Apple trees'), apples, p => word('tree', p.fares), p => p.fares === 'burns', null, 't') : '';
-  $('trees').replaceChildren(wood.length ? box('Bäume mit Holz', wood, p => word('tree', p.fares), p => p.fares === 'burns', null, 't') : '',
+  const treeBox = (title, plants) => box(title, plants, p => p.fares, state => word('tree', state), p => p.fares === 'burns', null, 't');
+  const appleBox = apples.length ? treeBox(langText('Apfelbäume', 'Apple trees'), apples) : '';
+  $('trees').replaceChildren(wood.length ? treeBox('Bäume mit Holz', wood) : '',
     wood.length ? el('p', tr('Zusammen {n} Stämme.', {n: number(logs)}), 'soft') : '', appleBox,
     !wood.length && !apples.length ? el('p', 'Keine Bäume auf dieser Karte.', 'soft') : '');
 }

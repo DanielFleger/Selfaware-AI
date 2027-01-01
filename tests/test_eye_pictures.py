@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from test_eye_tells_everything import Game
 
-from ai.eye import eye_page, pictures, saved
+from ai.eye import eye_page, looks, pictures, saved
 from ai.eye import scene as scenes
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -564,3 +564,49 @@ def test_recorded_walls_and_moats_follow_the_selected_tick(tmp_path, game):
     assert built[:2] == [98, 0]
     assert before[:2] == [8, 8]
     assert built[2] != before[2] and built[3] != before[3]
+
+
+def test_building_catalogue_prefers_geometry_from_the_normal_camera():
+    turned = [[0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 0],
+              [1, 0, 101, 0, 0, 0, 0, 0, 0, 0, 0],
+              [0, 1, 102, 0, 0, 0, 0, 0, 0, 0, 0],
+              [1, 1, 103, 0, 0, 0, 0, 0, 0, 0, 0]]
+    normal = [[x, y, 203 - (picture - 100), *rest] for x, y, picture, *rest in turned]
+    assert looks.footprint_camera(turned) == 4
+    assert looks.footprint_camera(normal) == 0
+    base = dict(kind=76, turn=15, ware=0, stock=0, busy=False, hurt=False, sleeps=False)
+    templates = looks.samples([
+        dict(base, camera=4, record="turned", tiles=turned),
+        dict(base, camera=0, record="normal", tiles=normal),
+    ])
+    assert templates[76] == [[15, 0, 0, 0, "normal", normal]]
+
+
+@node
+def test_replayed_gate_and_drawbridge_keep_their_height_and_orientation(tmp_path, game):
+    for y in range(195, 205):
+        for x in range(200, 205):
+            game.put(HEIGHT + game.tile(x, y), "<B", 8)
+    replay_js = json.dumps(str(ROOT / "ai" / "eye" / "replay.js"))
+    catalogue = json.dumps(str(ROOT / "ai" / "catalog" / "looks.json"))
+    ask = """(() => {
+      const {replaysOf} = require(%s), looks = JSON.parse(fs.readFileSync(%s));
+      const {Replay} = replaysOf(Sight, AT);
+      const replay = new Replay(sight.tables, looks, answers[0]);
+      const common = {owner: 2, x: 200, wide: 5, deep: 5, fares: 'stands', health: 100, most: 100, staff: 0};
+      const gate = {...common, nr: 1, uid: 11, kind: 46, y: 200};
+      const bridge = {...common, nr: 2, uid: 12, kind: 49, y: 195};
+      const its = {units: [], houses: [gate, bridge], plants: []};
+      const elevations = () => {
+        const roof = replay.worldOn(200, 200);
+        const deck = [...replay.site.entries()].filter(([, site]) => site === 2).map(([n]) => replay.height[n]);
+        return [replay.height[roof], Math.min(...deck), Math.max(...deck)];
+      };
+      const orientation = house => replay.houses.view.getInt16(
+        (house.nr - 1) * replay.houses.size + AT.building.buildingVariation, true);
+      replay.at(1, its);
+      const straight = [elevations(), orientation(gate), orientation(bridge)];
+      replay.at(1, its, 1);
+      return [straight, [elevations(), orientation(gate), orientation(bridge)]];
+    })()""" % (replay_js, catalogue)
+    assert run(tmp_path, [answer(game)], ask) == [[[98, 0, 8], 81, 4], [[98, 0, 8], 80, 6]]

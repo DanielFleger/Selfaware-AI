@@ -11,7 +11,7 @@ const replaysOf = (Sight, AT) => {
   const LOOPS = {16: [16, 8], 21: [16, 8], 14: [7, 16], 18: [18, 8], 24: [24, 8], 8: [8, 16], 9: [8, 8], 12: [12, 8], 17: [16, 1]}, STEPS = 8, AROUND_IT = 8;  // a tile is walked in eight steps. source: processUnitMove 0x00578C40
   // the stretches of a life's DRAWN bytes in the record of a building. source: looks.py
   const DRAWN = [[0x0, 8], [0xc, 4], [0x1c, 12], [0x34, 20], [0x60, 44], [0x9e, 36], [0x102, 2], [0x118, 4], [0x292, 6]];
-  const PILE = 10, GATES = [45, 46], BRIDGE = 49, APPLE = 15, UNDER_GATE = -90;  // source: BuildingType.hpp; the last from 48 people in gates of 35 saved games
+  const PILE = 10, INN = 22, GATES = [45, 46], BRIDGE = 49, APPLE = 15, UNDER_GATE = -90;  // source: BuildingType.hpp; the last from 48 people in gates of 35 saved games
   const WALLS = {7: 'wall', 17: 'wall', 18: 'wall', 16: 'crenel'}, MOAT = 4, PLANNED = 15;  // what a tile looks like. source: ai/eye/scene.py LOOKS
   const FULL = 98, PLAN = 0x4000, GRASS = 0x8000;  // how high a whole wall is, in the saved games; source of the others: Logic1.hpp
   // 100 ms between normal sway images at the documented 40 ticks/s game speed.
@@ -146,7 +146,7 @@ const replaysOf = (Sight, AT) => {
     // {ground, height, version} where the recording has them, `where(aim, t)`: the tile of what somebody goes at, `book`: all the lives
     at(t, its, rotation = 0) {
       this.rotate(rotation);
-      const key = [its.earth && its.earth.version, ...its.houses.map(h => [h.uid, h.owner, h.staff > 0 && h.fares, h.ware, h.stock].join('.'))].join();
+      const key = [its.earth && its.earth.version, ...its.houses.map(h => [h.uid, h.owner, h.staff > 0 && h.fares, h.ware, h.stock, h.active].join('.'))].join();
       if (key !== this.made) { this.made = key; this.build(its); }
       this.tick = this.treeClock = t; this.moveHouses(t, its.houses); this.people(t, its); this.plants(t, its);
       this.sort();
@@ -187,9 +187,12 @@ const replaysOf = (Sight, AT) => {
     house(h, its) {
       const all = this.looks.houses[h.kind], v = this.houses.view, at = (h.nr - 1) * this.houses.size, B = AT.building; if (!all) return;
       let turn = h.variation ?? this.turnOf(h, its);
-      if ((this.rotation & 1) && (turn === 80 || turn === 81)) turn = turn === 80 ? 81 : 80;
+      if (h.kind === BRIDGE && turn != null) turn = this.viewTurn(turn);
+      else if ((this.rotation & 1) && (turn === 80 || turn === 81)) turn = turn === 80 ? 81 : 80;
       else if ((this.rotation & 2) && (turn === 0 || turn === 15)) turn = turn === 0 ? 15 : 0;
-      const busy = h.staff > 0 && h.fares !== 'asleep' ? 1 : 0, most = all[0][0];
+      // An older book has no beer activity flag. A staffed inn alone does not establish one.
+      const working = h.kind === INN ? h.active : h.staff > 0 && h.fares !== 'asleep';
+      const busy = working ? 1 : 0, most = all[0][0];
       // the sample that is most like it: turned the same way, the same ware, as many of it, at work or not
       const far = one => (one[0] === (turn ?? most) ? 0 : 1000) + (one[1] === h.ware ? 0 : h.kind === PILE ? 500 : 1) + (h.kind === PILE ? Math.abs(one[2] - h.stock) : 0) + (one[3] === busy ? 0 : 100);
       const [, , , , record, tiles] = all.reduce((best, one) => far(one) < far(best) ? one : best);
@@ -200,14 +203,17 @@ const replaysOf = (Sight, AT) => {
       for (let k = 0; k < 16; k++) v.setInt32(at + B.tileRefs + 4 * k, this.on(x + k % 4, y + (k >> 2)), true);
       const footprint = tiles.map(([dx, dy]) => this.on(x + dx, y + dy)).filter(n => n >= 0);
       const ground = common(footprint.map(n => this.base.height[n])) ?? 8;
-      const templateLevel = common(tiles.map(tile => tile[10]));
+      // Gate tiles sit above the passage, and a bridge's banks sit above its span.
+      const heights = tiles.map(tile => tile[10]);
+      const templateLevel = h.kind === BRIDGE ? Math.max(...heights) : common(heights);
+      const platform = GATES.includes(h.kind) ? -UNDER_GATE : 0;
       if (h.health >= h.most && h.kind >= 74 && h.kind <= 78) {
         // Tower crack slots share the overlay record with doors and other intact details.
         for (const slot of [0x6c, 0x70, 0x74, 0x78, 0x7c, 0x80, 0x84, 0x88]) v.setInt32(at + slot, 0, true);
       }
       for (const tile of tiles) {
         const [a, b] = tile, n = this.on(x + a, y + b); if (n < 0) continue;
-        this.lay(n, tile.slice(2)); this.site[n] = h.nr; if (!its.earth) this.height[n] = Math.max(0, Math.min(255, ground + tile[10] - templateLevel));
+        this.lay(n, tile.slice(2)); this.site[n] = h.nr; if (!its.earth) this.height[n] = Math.max(0, Math.min(255, ground + platform + tile[10] - templateLevel));
       }
       const flag = this.looks.waves.indexOf(v.getInt32(at + B.overlayImageID, true));
       this.lively.push([h.nr, flag, busy ? this.looks.moves[h.kind] : null]);
@@ -215,16 +221,35 @@ const replaysOf = (Sight, AT) => {
     // which way a gate leads: where the people who went through it came out; and a drawbridge lies before its gate
     turnOf(h, its) {
       if (h.kind === BRIDGE) {
-        const gate = its.houses.find(g => GATES.includes(g.kind) && g.x <= h.x + h.wide && h.x <= g.x + g.wide && g.y <= h.y + h.deep && h.y <= g.y + g.deep); if (!gate) return null;
-        return turnOf(gate.x >= h.x + h.wide ? 1 : gate.x + gate.wide <= h.x ? -1 : 0, gate.y >= h.y + h.deep ? 1 : gate.y + gate.deep <= h.y ? -1 : 0);
+        const direction = this.connectedDirection(h, its.houses, other => GATES.includes(other.kind));
+        return direction < 0 ? null : direction;
       }
       if (!GATES.includes(h.kind)) return null;
+      const bridge = this.connectedDirection(h, its.houses, other => other.kind === BRIDGE);
+      // The bridge meets an east-west gate (80) or a north-south one (81).
+      if (bridge >= 0) return bridge % 4 ? 80 : 81;
       const known = this.gate.get(h.uid); if (known) return known;
       let along = 0; const inside = n => n % SIZE >= h.x && n % SIZE < h.x + h.wide && Math.floor(n / SIZE) >= h.y && Math.floor(n / SIZE) < h.y + h.deep;
       for (const l of its.book.units.values()) for (let i = 1; i < l.tiles.length; i++) if (inside(l.tiles[i]) && inside(l.tiles[i - 1])) along += Math.abs(l.tiles[i] % SIZE - l.tiles[i - 1] % SIZE) - Math.abs(Math.floor(l.tiles[i] / SIZE) - Math.floor(l.tiles[i - 1] / SIZE));
       if (!along) return null;
       const turn = along > 0 ? 80 : 81;  // source: updateGatePassagePathLinkage 0x00499FA0
       this.gate.set(h.uid, turn); return turn;
+    }
+    connectedDirection(h, houses, isOther) {
+      let best = Infinity, direction = -1;
+      for (const other of houses) {
+        if (other.owner !== h.owner || !isOther(other)) continue;
+        const wide = (h.wide + other.wide) / 2, deep = (h.deep + other.deep) / 2;
+        const dx = other.x - h.x + (other.wide - h.wide) / 2;
+        const dy = other.y - h.y + (other.deep - h.deep) / 2;
+        if (Math.abs(dx) > wide || Math.abs(dy) > deep) continue;
+        const distance = Math.hypot(dx, dy);
+        if (distance && distance < best) {
+          best = distance;
+          direction = Math.abs(dx) > Math.abs(dy) ? turnOf(dx, 0) : turnOf(0, dy);
+        }
+      }
+      return direction;
     }
     moveHouses(t, houses) {
       const v = this.houses.view, B = AT.building, waves = this.looks.waves;

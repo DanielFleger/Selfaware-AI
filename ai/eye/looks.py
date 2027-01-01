@@ -31,7 +31,7 @@ ORGANISMS, BUILT = 0x00B47E14, 0x005B7974  # source: DAT_OrganismDefinedData and
 # how a walking unit goes through its pictures: {loopAnimationType: (how many steps, pictures from one step to the next)}. source: updateUnits
 LOOPS = {16: (16, 8), 21: (16, 8), 14: (7, 16), 18: (18, 8), 24: (24, 8), 8: (8, 16), 9: (8, 8), 12: (12, 8), 17: (16, 1)}
 TURN = "u.facingDirectionMapOrientationCorrected"
-PILE, GROUND_TILES = 10, 80400
+PILE, INN, GROUND_TILES = 10, 22, 80400
 UNIT = ("unitType", "state", "gfxNumber", "facingDirectionMapOrientationCorrected", "animationSheetFrameOffset", "loopAnimationType", "logicalState", "isHidden")  # fmt: skip
 UNIT += ("resourceToDeposit", "spriteID", "overlaySpriteID", "graphicSize", "overlayImageID", "imageID2", "calculatedOwnerPlayerIndex", "owner", "fixedRng")
 UNIT += ("overlayImageYOffset", "imageID2YOffset_OR_trailImageID", "gfxYOffset", "renderBatchMode", "spriteOriginX", "spriteOriginY")
@@ -231,9 +231,9 @@ def houses(whole, its, head, picture):
     reach = range(-1, 17)  # no building is wider than 16 tiles
     for nr in range(1, head[7] + 1):
         here = at + (nr - 1) * head[8]
-        kind, x, y, turn, ware, stock, staff, sleeps, fire, health, most, state = (
+        kind, x, y, turn, ware, stock, staff, sleeps, fire, health, most, state, active = (
             field("building", whole, here, name)
-            for name in ("buildingType", "x", "y", "buildingVariation", "currentStoredResourceType", "currentNumberOfResource", "currentEmployeeCount", "sleeping", "fireDuration", "currentHealth", "maxHealth", "logicalState")
+            for name in ("buildingType", "x", "y", "buildingVariation", "currentStoredResourceType", "currentNumberOfResource", "currentEmployeeCount", "sleeping", "fireDuration", "currentHealth", "maxHealth", "logicalState", "buildingIsVisuallyActive")
         )  # fmt: skip
         near = {(a, b): n for b in reach for a in reach if (n := spot(its, x + a, y + b)) is not None} if state else {}
         mine = {place: n for place, n in near.items() if its["site"][n] == nr}
@@ -242,11 +242,35 @@ def houses(whole, its, head, picture):
         beside = Counter(its["height"][n] for (a, b), n in near.items() if not its["site"][n] and any((a + p, b + q) in mine for p, q in AROUND))
         ground = beside.most_common(1)[0][0] if beside else 0
         found.append({
-            "kind": kind, "turn": turn, "ware": ware, "stock": stock, "busy": bool(staff), "sleeps": bool(sleeps or fire), "hurt": health < most,
+            "kind": kind, "turn": turn, "ware": ware, "stock": stock, "busy": bool(active if kind == INN else staff), "sleeps": bool(sleeps or fire), "hurt": health < most,
             "record": b"".join(whole[here + a : here + a + many] for a, many in DRAWN).hex(),
             "tiles": [[a, b, *(picture(its[name][n]) if name in NUMBERS else its[name][n] for name in TILE), its["height"][n] - ground] for (a, b), n in mine.items()],
         })  # fmt: skip
+    camera = Counter(
+        corner
+        for one in found
+        if (corner := footprint_camera(one["tiles"])) is not None
+    )
+    facing = camera.most_common(1)[0][0] if camera else None
+    for one in found:
+        one["camera"] = facing
     return found
+
+
+def footprint_camera(tiles):
+    """The camera that numbered a complete square footprint in the save."""
+    size = int(len(tiles) ** 0.5)
+    if size < 2 or size * size != len(tiles):
+        return None
+    xs, ys, graphics = ({tile[n] for tile in tiles} for n in (0, 1, 2))
+    if len(xs) != size or len(ys) != size or len(graphics) != len(tiles):
+        return None
+    if max(graphics) - min(graphics) != len(tiles) - 1:
+        return None
+    # getBuildingSizeIndexMappingData uses a different diagonal order per camera.
+    x, y, *_ = max(tiles, key=lambda tile: tile[2])
+    return {(min(xs), min(ys)): 0, (max(xs), min(ys)): 2,
+            (max(xs), max(ys)): 4, (min(xs), max(ys)): 6}.get((x, y))
 
 
 def walls(its, picture):
@@ -362,7 +386,7 @@ def samples(seen):
         size = Counter(len(one["tiles"]) for one in those).most_common(1)[0][0]
         turns = Counter(one["turn"] for one in those)
         keep = {}
-        for one in sorted(those, key=lambda one: (one["hurt"], one["sleeps"], abs(len(one["tiles"]) - size))):
+        for one in sorted(those, key=lambda one: (one["camera"] != 0, one["hurt"], one["sleeps"], abs(len(one["tiles"]) - size))):
             key = (one["turn"], one["ware"], one["stock"]) if kind == PILE else (one["turn"], one["busy"])
             keep.setdefault(key, one)
         keep = sorted(keep.values(), key=lambda one: (-turns[one["turn"]], not one["busy"]))
