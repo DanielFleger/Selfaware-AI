@@ -1530,6 +1530,7 @@ class Player:
         self._worker_hunt_mode = {}
         self._worker_hunt_dest = {}
         self._worker_hunt_leg = {}
+        self._worker_hunt_spot = {}
         self._worker_hunt_no_way = set()
         self._pending_worker_hunt = {}
         self._ledger_synced_obs = {}
@@ -11317,6 +11318,9 @@ class Player:
         wh_leg = getattr(self, "_worker_hunt_leg", None)
         if wh_leg is None:
             wh_leg = self._worker_hunt_leg = {}
+        wh_spot = getattr(self, "_worker_hunt_spot", None)
+        if wh_spot is None:
+            wh_spot = self._worker_hunt_spot = {}
         pending_wh = getattr(self, "_pending_worker_hunt", None) or {}
         if (
             home_crisis
@@ -11329,6 +11333,7 @@ class Player:
             wh_mode.clear()
             wh_dest.clear()
             wh_leg.clear()
+            wh_spot.clear()
         elif not picture.get("blind"):
             ew_map = picture.get("enemy_workers") or {}
             living_combat = set((picture.get("army") or {}).get("ranged") or ()) | set(
@@ -11360,6 +11365,7 @@ class Player:
                         wh_mode[ui] = "attack"
                         wh_dest.pop(ui, None)
                         wh_leg.pop(ui, None)
+                        wh_spot.pop(ui, None)
                         if w_slot is not None:
                             wh_slots[ui] = int(w_slot)
                 elif is_wh_move:
@@ -11376,12 +11382,14 @@ class Player:
                             wh_mode[ui] = "move"
                             wh_dest[ui] = p_dest
                             wh_leg[ui] = p_dest
+                            wh_spot.pop(ui, None)
                         elif slot_o is not None and ui in wh_targets:
                             wh_slots[ui] = int(slot_o)
                             wh_mode[ui] = "move"
                             if dest_t is not None:
                                 wh_dest[ui] = dest_t
                                 wh_leg[ui] = dest_t
+                                wh_spot.pop(ui, None)
                 else:
                     for u in o.get("units") or ():
                         ui = int(u)
@@ -11390,6 +11398,7 @@ class Player:
                         wh_mode.pop(ui, None)
                         wh_dest.pop(ui, None)
                         wh_leg.pop(ui, None)
+                        wh_spot.pop(ui, None)
             ordered_now = {int(u) for o in orders for u in (o.get("units") or ())}
             positions_rt = picture.get("positions") or {}
             keeps_rt_chk = picture.get("keeps") or {}
@@ -11411,6 +11420,7 @@ class Player:
                     wh_mode.pop(nr, None)
                     wh_dest.pop(nr, None)
                     wh_leg.pop(nr, None)
+                    wh_spot.pop(nr, None)
                     continue
                 if nr in ordered_now or nr in owned_rider_ids:
                     continue
@@ -11459,6 +11469,7 @@ class Player:
                 wh_mode.pop(nr, None)
                 wh_dest.pop(nr, None)
                 wh_leg.pop(nr, None)
+                wh_spot.pop(nr, None)
                 retarget_by_slot.setdefault(prev_slot, []).append(nr)
 
             camp_st_rt = getattr(self.council, "_campaign_state", None)
@@ -11485,6 +11496,7 @@ class Player:
                     wh_mode[nr] = "attack"
                     wh_dest.pop(nr, None)
                     wh_leg.pop(nr, None)
+                    wh_spot.pop(nr, None)
                 if camp_st_rt is not None and (set(sorted_u) & camp_st_rt.unit_ids):
                     camp_st_rt.last_progress_tick = int(tick)
 
@@ -11588,6 +11600,7 @@ class Player:
                             wh_mode[nr] = "attack"
                             wh_dest.pop(nr, None)
                             wh_leg.pop(nr, None)
+                            wh_spot.pop(nr, None)
                         if camp_st_rt is not None and (set(in_rng_u) & camp_st_rt.unit_ids):
                             camp_st_rt.last_progress_tick = int(tick)
                     if move_u:
@@ -11600,32 +11613,64 @@ class Player:
                             if move_loc
                             else sq_center
                         )
+                        idle_rt = set(picture.get("idle") or ())
+                        wh_no_way = getattr(self, "_worker_hunt_no_way", None)
+                        if wh_no_way is None:
+                            wh_no_way = self._worker_hunt_no_way = set()
+                        # Opus Blocker (Wave 11.5): If the game snapped a requested walk off a
+                        # pond/rock (`told.spot != prev_d`) and the unit already reached `told.spot`
+                        # while STILL outside firing range, mark `prev_d` unreachable so we rotate
+                        # around the obstacle instead of repeating the same snapped tile!
+                        snapped_arrived_set = set()
+                        for nr in move_u:
+                            prev_d = wh_dest.get(nr)
+                            spot_d = wh_spot.get(nr)
+                            u_pos = positions_rt.get(nr)
+                            if (
+                                prev_d is not None
+                                and spot_d is not None
+                                and u_pos is not None
+                                and army.distance(u_pos, spot_d) <= 2.0
+                            ):
+                                snapped_arrived_set.add(nr)
+                                if spot_d != prev_d:
+                                    wh_no_way.add(prev_d)
                         standoff_dest = self._worker_hunt_standoff_tile(
                             picture, m_center, next_w_pos, next_owner, sq_reach, units=move_u
                         )
-                        idle_rt = set(picture.get("idle") or ())
-                        wh_no_way = getattr(self, "_worker_hunt_no_way", None) or set()
                         # Keep an accepted standoff destination (including a rotated `no_way`
                         # alternative!) while it remains inside `reach - 1.0` of `next_w_pos`
-                        # and NOT rejected in `_worker_hunt_no_way`, preventing redundant mid-leg
-                        # replacement moves as the squad advances (Astra #2 + Opus Blocker).
+                        # and NOT rejected/snapped-short, preventing redundant mid-leg replacement
+                        # moves as the squad advances (Astra #2 + Opus Blocker).
                         issue_by_dest: dict[tuple[int, int], list[int]] = {}
                         for nr in move_u:
                             prev_d = wh_dest.get(nr)
                             leg_d = wh_leg.get(nr) or prev_d
+                            spot_d = wh_spot.get(nr)
                             u_pos = positions_rt.get(nr)
                             u_reach = self._worker_hunt_reach(
                                 picture, units=(nr,), live_fight=live_fight
                             )
+                            at_snapped = nr in snapped_arrived_set
                             prev_d_valid = (
                                 prev_d is not None
+                                and not at_snapped
                                 and prev_d not in wh_no_way
                                 and self._euclid(prev_d, next_w_pos) <= float(u_reach) - 1.0
                             )
-                            stopped_or_arrived = (nr in idle_rt) or (
-                                u_pos is not None
-                                and leg_d is not None
-                                and army.distance(u_pos, leg_d) <= 2.0
+                            stopped_or_arrived = (
+                                (nr in idle_rt)
+                                or at_snapped
+                                or (
+                                    u_pos is not None
+                                    and leg_d is not None
+                                    and army.distance(u_pos, leg_d) <= 2.0
+                                )
+                                or (
+                                    u_pos is not None
+                                    and spot_d is not None
+                                    and army.distance(u_pos, spot_d) <= 2.0
+                                )
                             )
                             need_new_move = (
                                 kind_r == "dead"
@@ -11639,7 +11684,7 @@ class Player:
                             wh_mode[nr] = "move"
                             if need_new_move:
                                 # Preserve a still-valid accepted standoff dest across multi-leg
-                                # weaves (unless the unit is already standing on it!)
+                                # weaves (unless the unit reached it or its snapped spot!)
                                 chosen_d = (
                                     prev_d
                                     if (
@@ -11651,6 +11696,7 @@ class Player:
                                 )
                                 wh_dest[nr] = chosen_d
                                 wh_leg[nr] = chosen_d
+                                wh_spot.pop(nr, None)
                                 issue_by_dest.setdefault(chosen_d, []).append(nr)
                         for dest_out, issue_move_u in sorted(issue_by_dest.items()):
                             orders.append(
@@ -12093,6 +12139,7 @@ class Player:
         wh_m = getattr(self, "_worker_hunt_mode", None)
         wh_d = getattr(self, "_worker_hunt_dest", None)
         wh_l = getattr(self, "_worker_hunt_leg", None)
+        wh_sp = getattr(self, "_worker_hunt_spot", None)
         p_wh = getattr(self, "_pending_worker_hunt", None)
         for u in units or ():
             ui = int(u)
@@ -12106,6 +12153,8 @@ class Player:
                 wh_d.pop(ui, None)
             if wh_l is not None:
                 wh_l.pop(ui, None)
+            if wh_sp is not None:
+                wh_sp.pop(ui, None)
             if p_wh is not None:
                 p_wh.pop(ui, None)
 
@@ -12347,18 +12396,47 @@ class Player:
                             prev_wh_m = getattr(self, "_worker_hunt_mode", None) or {}
                             prev_wh_d = getattr(self, "_worker_hunt_dest", None) or {}
                             prev_wh_l = getattr(self, "_worker_hunt_leg", None) or {}
-                            wh_no_way_a = getattr(self, "_worker_hunt_no_way", None) or set()
+                            prev_wh_sp = getattr(self, "_worker_hunt_spot", None) or {}
+                            wh_no_way_a = getattr(self, "_worker_hunt_no_way", None)
+                            if wh_no_way_a is None:
+                                wh_no_way_a = self._worker_hunt_no_way = set()
+                            snapped_at_a = set()
+                            for u in far_u:
+                                pd = prev_wh_d.get(u)
+                                sp = prev_wh_sp.get(u)
+                                up = positions.get(u)
+                                if (
+                                    pd is not None
+                                    and sp is not None
+                                    and up is not None
+                                    and army.distance(up, sp) <= 2.0
+                                ):
+                                    snapped_at_a.add(u)
+                                    if sp != pd:
+                                        wh_no_way_a.add(pd)
+                            if snapped_at_a:
+                                dest = self._worker_hunt_standoff_tile(
+                                    picture,
+                                    f_center,
+                                    best_w_pos,
+                                    target_slot,
+                                    sq_reach,
+                                    units=far_u,
+                                )
                             idle_wh = set(picture.get("idle") or ())
                             fresh_by_dest: dict[tuple[int, int], list[int]] = {}
                             for u in far_u:
                                 pd = prev_wh_d.get(u)
                                 leg_d = prev_wh_l.get(u) or pd
+                                sp = prev_wh_sp.get(u)
                                 up = positions.get(u)
                                 u_reach = self._worker_hunt_reach(
                                     picture, units=(u,), live_fight=live_fight
                                 )
+                                at_snapped_u = u in snapped_at_a
                                 pd_valid = (
                                     pd is not None
+                                    and not at_snapped_u
                                     and pd not in wh_no_way_a
                                     and self._euclid(pd, best_w_pos) <= float(u_reach) - 1.0
                                 )
@@ -12372,6 +12450,7 @@ class Player:
                                         or leg_d is None
                                         or army.distance(up, leg_d) > 2.0
                                     )
+                                    and (up is None or sp is None or army.distance(up, sp) > 2.0)
                                 )
                                 chosen_dest = (
                                     pd
@@ -14258,11 +14337,23 @@ class Player:
                 self._forget_worker_hunt(units)
             elif told.answer == "queued" and what in hands.TO_A_TILE:
                 self.no_way.pop((verb, tuple(aim)), None)
+                aim_t = (int(aim[0]), int(aim[1]))
+                spot_t = (int(told.spot[0]), int(told.spot[1])) if told.spot is not None else None
                 wh_nw = getattr(self, "_worker_hunt_no_way", None)
                 if wh_nw is not None:
-                    wh_nw.discard((int(aim[0]), int(aim[1])))
-                    if told.spot is not None:
-                        wh_nw.discard((int(told.spot[0]), int(told.spot[1])))
+                    if spot_t is None or spot_t == aim_t:
+                        wh_nw.discard(aim_t)
+                    if spot_t is not None:
+                        wh_nw.discard(spot_t)
+                if spot_t is not None and (order.get("because") or {}).get("role") == "worker_hunt":
+                    wh_sp = getattr(self, "_worker_hunt_spot", None)
+                    if wh_sp is None:
+                        wh_sp = self._worker_hunt_spot = {}
+                    wh_d_map = getattr(self, "_worker_hunt_dest", None) or {}
+                    for u in units:
+                        ui = int(u)
+                        if ui in wh_d_map:
+                            wh_sp[ui] = spot_t
                 self.council.taken(units, told.spot)
             elif told.answer == "queued" and what in hands.AT_UNITS:
                 self.council.queued(aim, told.place)

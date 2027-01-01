@@ -3452,3 +3452,132 @@ def test_wave11_5_astra_no_way_alternative_stays_stable_mid_march_and_across_wea
     assert nh.weave_calls or any(
         what in hands.TO_A_TILE and tuple(aim) != nh.rejected_aim for _u, what, aim in nh.orders
     )
+
+
+# ===========================================================================
+# 14. Wave 11.6 — Opus Blocker: Snapped `told.spot != aim` (Pond/Rock Terrain)
+# ===========================================================================
+
+
+@pytest.mark.parametrize("use_ascension", [False, True])
+@pytest.mark.parametrize("pond_radius,collinear_snap", [(9, False), (4, True)])
+def test_wave11_6_opus_snapped_spot_off_pond_never_freezes_worker_hunt(
+    use_ascension, pond_radius, collinear_snap
+):
+    """Opus Blocker (Wave 11.5): When the game's ring-snapper snaps a standoff walk off a pond/rock
+    (`told.spot != aim`) outside firing reach and the squad stops at `told.spot`, storing
+    `_worker_hunt_spot` + blacklisting the snapped-short `prev_d` MUST rotate around the pond and
+    attack worker 801 instead of repeating the same snapped move forever!"""
+    rules = _ascension_rules() if use_ascension else corpus.VANILLA
+    reach = 40.0 if use_ascension else 54.0
+    standoff = 34 if use_ascension else 48
+    pond_center = (200 - standoff, 190)  # right on top of the primary standoff tile!
+    home_archers = list(range(100, 108))
+    ha_squad = list(range(200, 212))
+
+    class _PondSnapHands(_RecordingHands):
+        def _is_pond(self, xy):
+            return math.hypot(xy[0] - pond_center[0], xy[1] - pond_center[1]) <= pond_radius
+
+        def _snap(self, aim):
+            ax, ay = int(aim[0]), int(aim[1])
+            if not self._is_pond((ax, ay)):
+                return (ax, ay)
+            if collinear_snap:
+                # Worst-case collinear snap straight West (outside reach of worker!)
+                x_out = pond_center[0] - pond_radius - 3
+                return (x_out, ay)
+            # Real ring-search snap (WIDE=12) preferring tiles just outside pond radius
+            for r in range(1, 13):
+                for dx in range(-r, r + 1):
+                    for dy in range(-r, r + 1):
+                        if max(abs(dx), abs(dy)) != r:
+                            continue
+                        cand = (ax + dx, ay + dy)
+                        if not self._is_pond(cand):
+                            return cand
+            return None
+
+        def order(self, items):
+            out = []
+            for u_ids, what, aim in items:
+                self.orders.append((list(u_ids), what, aim))
+                if what in hands.TO_A_TILE:
+                    sp = self._snap(aim)
+                    if sp is None:
+                        out.append(run.hands.Told("no_way"))
+                    else:
+                        out.append(run.hands.Told("queued", spot=sp))
+                else:
+                    out.append(run.hands.Told("queued", place=1))
+            return out
+
+    ph = _PondSnapHands()
+    p, _ = _make_player(slot=1, rules=rules, pack_id="sovereign", hands_obj=ph)
+    p.home = (60, 190)
+    p.mind_decision = SimpleNamespace(
+        active_strategy="mil.raid_race",
+        military_intent=SimpleNamespace(
+            action="launch_strike",
+            params={"commit_attack": True, "squad_fronts": 1, "primary_role": "mobile_skirmish"},
+        ),
+        team_intent=SimpleNamespace(action="solo_no_ally", params={"joint_target": None}),
+    )
+
+    sq_pos = [60.0, 190.0]
+    walk_target = None
+    attacked_801 = False
+    snapped_seen = False
+
+    for step_i in range(25):
+        tk = 4000 + step_i * 40
+        ph.orders.clear()
+        if walk_target is not None:
+            ddx, ddy = walk_target[0] - sq_pos[0], walk_target[1] - sq_pos[1]
+            d_step = math.hypot(ddx, ddy)
+            if d_step <= 15.0:
+                sq_pos[0], sq_pos[1] = float(walk_target[0]), float(walk_target[1])
+                walk_target = None
+            else:
+                sq_pos[0] += (ddx / d_step) * 15.0
+                sq_pos[1] += (ddy / d_step) * 15.0
+
+        is_idle = walk_target is None
+        cur_xy = (round(sq_pos[0]), round(sq_pos[1]))
+        w_pos = (200 + (5 if (collinear_snap and step_i >= 3) else 0), 190)
+        pic = _lead_picture(
+            p,
+            tick=tk,
+            ranged_ids=home_archers + ha_squad,
+            positions={
+                **{nr: (64, 190) for nr in home_archers},
+                **{nr: cur_xy for nr in ha_squad},
+            },
+            kinds={
+                **dict.fromkeys(home_archers, facts.ARAB_ARCHER),
+                **dict.fromkeys(ha_squad, facts.HORSE_ARCHER),
+            },
+            enemies=(3,),
+            keeps={1: (60, 190), 3: (260, 190)},
+            defence={3: 30},
+            enemy_workers={801: {"owner": 3, "type": facts.PEASANT, "pos": w_pos}},
+        )
+        pic["idle"] = list(home_archers) + (list(ha_squad) if is_idle else [])
+        p.lead({"tick": tk}, pic)
+
+        if any(what == "unit" and tgt == 801 for _u, what, tgt in ph.orders):
+            assert math.hypot(cur_xy[0] - w_pos[0], cur_xy[1] - w_pos[1]) <= reach
+            attacked_801 = True
+            break
+
+        for u_list, what, aim in ph.orders:
+            if what in hands.TO_A_TILE and (set(u_list) & set(ha_squad)):
+                sp = ph._snap(aim)
+                if sp is not None:
+                    if sp != tuple(aim):
+                        snapped_seen = True
+                    walk_target = sp
+                    break
+
+    assert snapped_seen, "Test fixture must exercise real spot != aim snapping!"
+    assert attacked_801, f"Squad froze on pond-snapped spot at {sq_pos} and never attacked 801!"
