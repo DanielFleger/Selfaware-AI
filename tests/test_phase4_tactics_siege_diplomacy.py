@@ -812,8 +812,8 @@ def test_stand_ground_garrison_anti_assassin_gate_guard_and_lord_hp_scaling():
         {"id": 20, "tile": (195, 195), "type": facts.TOWER_ROUND_TYPE, "attached": True},
         {"id": 21, "tile": (230, 230), "type": facts.TOWER_SQUARE_TYPE, "attached": False},
     ]
-    # Enemy Saladin (5, assassin lord in facts.ASSASSINS) -> requires 2 melee gatehouse guards!
-    orders = fortress.plan_garrison_assignments(
+    # F14 seen-only: enemy_lords=(5,) alone MUST NOT leak AI-lord assassin caps!
+    orders_no_leak = fortress.plan_garrison_assignments(
         ranged_units=[101, 102, 103, 104, 105, 106, 107, 108, 109, 110],
         melee_units=[201, 202, 203],
         gatehouses=gatehouses,
@@ -822,6 +822,20 @@ def test_stand_ground_garrison_anti_assassin_gate_guard_and_lord_hp_scaling():
         threat_origin=(200, 140),
         wall_positions=[(205, 195)],
         enemy_lords=(5,),
+    )
+    no_leak_gates = [o for o in orders_no_leak if o.role == "gatehouse_guard"]
+    assert len(no_leak_gates) == 1 and no_leak_gates[0].unit_ids == (201,)
+
+    # Observed assassin threat -> requires 2 melee gatehouse guards!
+    orders = fortress.plan_garrison_assignments(
+        ranged_units=[101, 102, 103, 104, 105, 106, 107, 108, 109, 110],
+        melee_units=[201, 202, 203],
+        gatehouses=gatehouses,
+        towers=towers,
+        keep_tile=(200, 215),
+        threat_origin=(200, 140),
+        wall_positions=[(205, 195)],
+        assassin_threat=True,
     )
     assert all(o.stance == facts.USE_STAND_GROUND for o in orders)
     assert all(o.stance_command_code == facts.GCT_UNIT_STANCE for o in orders)
@@ -842,7 +856,7 @@ def test_stand_ground_garrison_anti_assassin_gate_guard_and_lord_hp_scaling():
         towers=towers_missing_meta,
         keep_tile=(200, 215),
         threat_origin=(200, 140),
-        enemy_lords=(5,),  # quota 2 per gate, but only 2 melee -> 1 guard per gate round-robin!
+        assassin_threat=True,  # quota 2 per gate, but only 2 melee -> 1 guard per gate round-robin!
     )
     meta_gates = {o.building_id: o.unit_ids for o in orders_meta if o.role == "gatehouse_guard"}
     # Round-robin: each gate receives 1 melee FIRST before any gate gets a 2nd defender!

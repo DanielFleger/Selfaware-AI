@@ -15,6 +15,7 @@ Checks:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sys
@@ -90,6 +91,46 @@ REQUIRED_LOGIK_CAPABILITIES: tuple[str, ...] = (
 )
 REQUIRED_EYE_CAPABILITIES: tuple[str, ...] = ("game_over",)
 
+REPO_ROOT: Path = Path(__file__).resolve().parents[2]
+BUNDLED_VILLAGESTUDIO_MODULE: str = "villagestudio-0.1.0"
+
+_EXPLICIT_PROTOCOL_RE = re.compile(
+    r"""(?mx)
+    (?:^|\s)(?:local\s+)?(?:BRIDGE_)?PROTOCOL_VERSION\s*=\s*["']?([A-Za-z0-9._+-]+)["']?
+    | --\s*protocol[-_ ]version\s*[:=]\s*([A-Za-z0-9._+-]+)
+    """,
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class BridgeFileAudit:
+    name: str
+    canonical_path: Path
+    canonical_sha256: str | None
+    canonical_protocol_version: str | None
+    active_path: Path
+    active_exists: bool
+    active_sha256: str | None
+    active_protocol_version: str | None
+    active_matches_canonical: bool
+    fallback_path: Path
+    fallback_exists: bool
+    fallback_sha256: str | None
+    fallback_protocol_version: str | None
+    fallback_matches_canonical: bool
+    fallback_matches_active: bool
+    fallback_lags_active: bool
+
+
+@dataclass(frozen=True)
+class BridgeAudit:
+    files: tuple[BridgeFileAudit, ...]
+    warnings: tuple[str, ...]
+    all_active_match_canonical: bool
+    any_fallback_lags_active: bool
+    any_fallback_drifted_from_canonical: bool
+
 
 @dataclass(frozen=True)
 class InstallReport:
@@ -103,6 +144,7 @@ class InstallReport:
     unsigned_modules: tuple[str, ...] = ()
     bridge_capabilities_ok: bool = True
     bridge_capability_errors: tuple[str, ...] = ()
+    bridge_audit: BridgeAudit | None = None
 
 
 _LUA_BLOCK_COMMENT_RE = re.compile(r"--\[(=*)\[.*?\]\1\]", re.DOTALL)
@@ -153,6 +195,222 @@ def check_bridge_capabilities(install_dir: Path | str) -> tuple[bool, tuple[str,
             if not pat.search(eye_no_comments):
                 errors.append(f"Outdated bridge eye.lua missing serialized field '{cap}'")
     return (not errors, tuple(errors))
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _read_file_or_zip_member(
+    path: Path, zip_path: Path | None, member_name: str
+) -> tuple[bool, bytes | None]:
+    if path.is_file():
+        return True, path.read_bytes()
+    if zip_path is not None and zip_path.is_file():
+        try:
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                for name in zf.namelist():
+                    norm = name.replace("\\", "/")
+                    if norm == member_name or norm.endswith("/" + member_name):
+                        if norm.count("/") <= 1:
+                            return True, zf.read(name)
+        except zipfile.BadZipFile:
+            return False, None
+    return False, None
+
+
+def _parse_version_tuple(version: str | None) -> tuple[int, ...] | None:
+    if not version:
+        return None
+    nums = re.findall(r"\d+", version)
+    if not nums:
+        return None
+    return tuple(int(n) for n in nums)
+
+
+def extract_bridge_protocol_version(source: str, *, kind: str = "logik") -> str:
+    """Extract an explicit bridge protocol version token if declared, otherwise derive a
+    deterministic capability/schema protocol identifier from the Lua source."""
+    explicit = _EXPLICIT_PROTOCOL_RE.search(source)
+    if explicit:
+        token = explicit.group(1) or explicit.group(2)
+        if token:
+            return token.strip()
+
+    if kind == "eye":
+        no_comments = _strip_lua_comments(source)
+        has_game_over = bool(re.search(r"""["']game_over["']\s*:""", no_comments))
+        has_winning = bool(re.search(r"""["']winning_team["']\s*:""", no_comments))
+        has_pending = bool(re.search(r"""["']pending_start_gold["']\s*:""", no_comments))
+        if has_game_over and has_winning and has_pending:
+            return "eye-v3-pending-start"
+        if has_game_over:
+            return "eye-v2-game-over"
+        return "eye-v1-legacy"
+
+    code = _strip_lua_comments_and_strings(source)
+    present_caps = [
+        cap
+        for cap in REQUIRED_LOGIK_CAPABILITIES
+        if re.search(rf"\b[A-Za-z_][A-Za-z0-9_]*\.\s*{re.escape(cap)}\b", code)
+    ]
+    no_comments = _strip_lua_comments(source)
+    has_uid_col = bool(re.search(r"""munition\s+uid\b""", no_comments))
+    if len(present_caps) == len(REQUIRED_LOGIK_CAPABILITIES) and has_uid_col:
+        return "logik-v3-uid"
+    if len(present_caps) == len(REQUIRED_LOGIK_CAPABILITIES):
+        return "logik-v2-modern"
+    if present_caps:
+        return f"logik-v1-partial({len(present_caps)})"
+    return "logik-v0-legacy"
+
+
+def _protocol_rank(version: str | None, kind: str) -> tuple[int, tuple[int, ...]]:
+    if not version:
+        return (0, ())
+    if kind == "eye":
+        derived = {"eye-v1-legacy": 1, "eye-v2-game-over": 2, "eye-v3-pending-start": 3}
+        if version in derived:
+            return (derived[version], (derived[version],))
+    else:
+        derived = {"logik-v0-legacy": 0, "logik-v2-modern": 2, "logik-v3-uid": 3}
+        if version in derived:
+            return (derived[version], (derived[version],))
+        if version.startswith("logik-v1-partial"):
+            return (1, _parse_version_tuple(version) or (1,))
+    parsed = _parse_version_tuple(version)
+    return (10, parsed or ())
+
+
+def audit_bridge_files(
+    install_dir: Path | str,
+    *,
+    repo_root: Path | str | None = None,
+) -> BridgeAudit:
+    """Read-only SHA-256 digest & protocol-version audit comparing BOTH active
+    (`ucp/villagestudio/{logik,eye}.lua`) AND bundled module fallback
+    (`ucp/modules/villagestudio-0.1.0/{logik,eye}.lua`) against canonical repo sources.
+
+    Clearly flags when a bundled module fallback lags the active override without failing
+    unrelated install checks."""
+    root = Path(install_dir)
+    canon_root = REPO_ROOT if repo_root is None else Path(repo_root)
+    active_dir = root / "ucp" / "villagestudio"
+    fallback_dir = root / "ucp" / "modules" / BUNDLED_VILLAGESTUDIO_MODULE
+    fallback_zip = root / "ucp" / "modules" / f"{BUNDLED_VILLAGESTUDIO_MODULE}.zip"
+
+    specs = (
+        ("logik.lua", "logik", canon_root / "bridge" / "villagestudio" / "logik.lua"),
+        ("eye.lua", "eye", canon_root / "ai" / "eye" / "eye.lua"),
+    )
+
+    audits: list[BridgeFileAudit] = []
+    warnings: list[str] = []
+    for fname, kind, canon_path in specs:
+        canon_bytes = canon_path.read_bytes() if canon_path.is_file() else None
+        canon_sha = _sha256_bytes(canon_bytes) if canon_bytes is not None else None
+        canon_proto = (
+            extract_bridge_protocol_version(
+                canon_bytes.decode("utf-8", errors="replace"), kind=kind
+            )
+            if canon_bytes is not None
+            else None
+        )
+
+        act_path = active_dir / fname
+        act_exists = act_path.is_file()
+        act_bytes = act_path.read_bytes() if act_exists else None
+        act_sha = _sha256_bytes(act_bytes) if act_bytes is not None else None
+        act_proto = (
+            extract_bridge_protocol_version(act_bytes.decode("utf-8", errors="replace"), kind=kind)
+            if act_bytes is not None
+            else None
+        )
+        act_matches_canon = bool(act_sha and canon_sha and act_sha == canon_sha)
+
+        fb_path = fallback_dir / fname
+        fb_exists, fb_bytes = _read_file_or_zip_member(fb_path, fallback_zip, fname)
+        fb_sha = _sha256_bytes(fb_bytes) if fb_bytes is not None else None
+        fb_proto = (
+            extract_bridge_protocol_version(fb_bytes.decode("utf-8", errors="replace"), kind=kind)
+            if fb_bytes is not None
+            else None
+        )
+        fb_matches_canon = bool(fb_sha and canon_sha and fb_sha == canon_sha)
+        fb_matches_act = bool(fb_sha and act_sha and fb_sha == act_sha)
+
+        fb_lags_active = False
+        if act_exists and fb_exists and not fb_matches_act:
+            act_rank = _protocol_rank(act_proto, kind)
+            fb_rank = _protocol_rank(fb_proto, kind)
+            if (act_matches_canon and not fb_matches_canon) or act_rank > fb_rank:
+                fb_lags_active = True
+            elif act_proto != fb_proto:
+                act_v = _parse_version_tuple(act_proto)
+                fb_v = _parse_version_tuple(fb_proto)
+                if act_v is not None and fb_v is not None and act_v > fb_v:
+                    fb_lags_active = True
+
+        if fb_lags_active:
+            warnings.append(
+                f"Bundled bridge fallback ucp/modules/{BUNDLED_VILLAGESTUDIO_MODULE}/{fname} "
+                f"lags active ucp/villagestudio/{fname} "
+                f"(fallback proto={fb_proto}, sha256={fb_sha[:12]}; "
+                f"active proto={act_proto}, sha256={act_sha[:12]}; "
+                f"canonical proto={canon_proto}, sha256={(canon_sha or 'missing')[:12]})"
+            )
+        elif act_exists and fb_exists and not fb_matches_act:
+            warnings.append(
+                f"Bundled bridge fallback ucp/modules/{BUNDLED_VILLAGESTUDIO_MODULE}/{fname} "
+                f"differs from active ucp/villagestudio/{fname} "
+                f"(fallback proto={fb_proto}, sha256={fb_sha[:12]}; "
+                f"active proto={act_proto}, sha256={act_sha[:12]})"
+            )
+        elif fb_exists and canon_sha and not fb_matches_canon:
+            warnings.append(
+                f"Bundled bridge fallback ucp/modules/{BUNDLED_VILLAGESTUDIO_MODULE}/{fname} "
+                f"differs from canonical {canon_path.name} "
+                f"(fallback proto={fb_proto}, sha256={fb_sha[:12]}; "
+                f"canonical proto={canon_proto}, sha256={canon_sha[:12]})"
+            )
+
+        if act_exists and canon_sha and not act_matches_canon:
+            warnings.append(
+                f"Active bridge ucp/villagestudio/{fname} differs from canonical {canon_path.name} "
+                f"(active proto={act_proto}, sha256={act_sha[:12]}; "
+                f"canonical proto={canon_proto}, sha256={canon_sha[:12]})"
+            )
+
+        audits.append(
+            BridgeFileAudit(
+                name=fname,
+                canonical_path=canon_path,
+                canonical_sha256=canon_sha,
+                canonical_protocol_version=canon_proto,
+                active_path=act_path,
+                active_exists=act_exists,
+                active_sha256=act_sha,
+                active_protocol_version=act_proto,
+                active_matches_canonical=act_matches_canon,
+                fallback_path=fb_path,
+                fallback_exists=fb_exists,
+                fallback_sha256=fb_sha,
+                fallback_protocol_version=fb_proto,
+                fallback_matches_canonical=fb_matches_canon,
+                fallback_matches_active=fb_matches_act,
+                fallback_lags_active=fb_lags_active,
+            )
+        )
+
+    return BridgeAudit(
+        files=tuple(audits),
+        warnings=tuple(warnings),
+        all_active_match_canonical=all(a.active_matches_canonical for a in audits),
+        any_fallback_lags_active=any(a.fallback_lags_active for a in audits),
+        any_fallback_drifted_from_canonical=any(
+            a.fallback_exists and not a.fallback_matches_canonical for a in audits
+        ),
+    )
 
 
 def _declares_aiswapper_troops(cfg_doc: Any) -> list[str]:
@@ -651,6 +909,10 @@ def verify_install(
         else:
             warnings.extend(bridge_errs)
 
+    # 8b. Read-only SHA-256 digest & protocol-version audit (active override vs bundled fallback vs canonical)
+    bridge_audit = audit_bridge_files(root)
+    warnings.extend(bridge_audit.warnings)
+
     # 9. Optional competitive equal-start-troops check across personality plugins
     if require_equal_start_troops:
         eq_ok, eq_errs = check_equal_start_troops(ucp_dir)
@@ -668,6 +930,7 @@ def verify_install(
         unsigned_modules=tuple(unsigned_modules),
         bridge_capabilities_ok=bridge_ok,
         bridge_capability_errors=bridge_errs,
+        bridge_audit=bridge_audit,
     )
 
 

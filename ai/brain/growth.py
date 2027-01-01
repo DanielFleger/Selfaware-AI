@@ -672,6 +672,22 @@ def opening_plan(
     best_food_code = food_ranked[0][1]
     food_target = 6 if start_gold >= 1500 else 3
 
+    def _place_one_food():
+        for sc, code in food_ranked:
+            if try_place(code, "food", score=sc, allow_buy=allow_market_buy):
+                return True
+        return False
+
+    # On cash/wood-tight early starts with positive cash on hand (e.g. 25g/49g/70g Ascension),
+    # secure the first 2 food farms once our initial 3 woodcutters stand so extra huts never starve out food!
+    food_built = 0
+    if 0 < start_gold < 500 and have.get(HUT, 0) >= 3:
+        for _ in range(min(2, food_target)):
+            if _place_one_food():
+                food_built += 1
+            else:
+                break
+
     # Build woodcutters up to target_huts (keeping cash for gold-cost food/comfort)
     while have.get(HUT, 0) < target_huts:
         sc = opening_score(
@@ -686,16 +702,11 @@ def opening_plan(
         if not try_place(HUT, "wood", score=sc, allow_buy=allow_market_buy):
             break
 
-    # Build best food farms (fall back to next best affordable food chain if cash runs out on 0k)
-    food_built = 0
-    for _ in range(food_target):
-        placed = False
-        for sc, code in food_ranked:
-            if try_place(code, "food", score=sc, allow_buy=allow_market_buy):
-                food_built += 1
-                placed = True
-                break
-        if not placed:
+    # Build remaining best food farms (fall back to next best affordable food chain if cash runs out on 0k)
+    while food_built < food_target:
+        if _place_one_food():
+            food_built += 1
+        else:
             break
 
     # Phase 4: Comfort building (Chapel vs Inn) selected strictly by ROI Score(b, lambda)

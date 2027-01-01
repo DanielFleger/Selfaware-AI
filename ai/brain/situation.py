@@ -81,6 +81,8 @@ PEASANT = _FACTS.PEASANT  # source: ai/facts.py, type 1 UT_PEASANT "peasants wai
 LORD = _FACTS.LORD  # source: ai/facts.py, type 55
 RANGED = _FACTS.RANGED_UNITS  # source: ai/facts.py, the unit table
 MELEE = _FACTS.MELEE_UNITS  # source: ai/facts.py, the unit table
+_FIGHTER_TYPES = frozenset((*MELEE, *RANGED))
+_SOLDIER_TYPES = frozenset((*MELEE, *RANGED, LORD))
 
 RAIDERS = _FACTS.RAIDERS  # source: ai/facts.py - slaves. They light buildings (the catalog's
 # mil.burn_granary, Daniel 17.11.2026) and do 10 damage a blow where a swordsman does 100 (the PC's notes on the
@@ -207,22 +209,109 @@ def spot(unit):
     return unit["x"], unit["y"]
 
 
+class _SoldierGrid:
+    """Exact per-seat Chebyshev spatial grid (cell size = visibility radius) for O(1) expected
+    assassin visibility checks with bit-for-bit parity to `distance(spot(unit), tile) <= radius`."""
+
+    __slots__ = ("radius", "cell", "buckets", "_exact")
+
+    def __init__(self, soldiers, radius=None):
+        rad = ASSASSIN_SEEN if radius is None else radius
+        self.radius = rad
+        self.buckets = {}
+        self._exact = None
+        if rad < 0:
+            self.cell = 1
+            return
+        if rad == 0:
+            self.cell = 1
+            self._exact = set(soldiers)
+            return
+        cell = rad
+        self.cell = cell
+        buckets = self.buckets
+        seen_tiles = set()
+        for tile in soldiers:
+            if tile in seen_tiles:
+                continue
+            seen_tiles.add(tile)
+            sx, sy = tile
+            key = (sx // cell, sy // cell)
+            entry = buckets.get(key)
+            if entry is None:
+                buckets[key] = [sx, sx, sy, sy, [tile]]
+            else:
+                if sx < entry[0]:
+                    entry[0] = sx
+                elif sx > entry[1]:
+                    entry[1] = sx
+                if sy < entry[2]:
+                    entry[2] = sy
+                elif sy > entry[3]:
+                    entry[3] = sy
+                entry[4].append(tile)
+
+    def sees(self, x, y):
+        """True iff any indexed soldier tile has Chebyshev distance `<= self.radius` from `(x, y)`."""
+        radius = self.radius
+        if radius < 0:
+            return False
+        if radius == 0:
+            return (x, y) in self._exact
+        buckets = self.buckets
+        if not buckets:
+            return False
+        cell = self.cell
+        bx = x // cell
+        by = y // cell
+        # Any soldier in the same cell (width == radius) satisfies |x - sx| < radius and |y - sy| < radius.
+        if (bx, by) in buckets:
+            return True
+        lo_x = x - radius
+        hi_x = x + radius
+        lo_y = y - radius
+        hi_y = y + radius
+        for dx in (-1, 0, 1):
+            nx = bx + dx
+            for dy in (-1, 0, 1):
+                if dx == 0 and dy == 0:
+                    continue
+                entry = buckets.get((nx, by + dy))
+                if entry is None:
+                    continue
+                if entry[1] < lo_x or entry[0] > hi_x or entry[3] < lo_y or entry[2] > hi_y:
+                    continue
+                for sx, sy in entry[4]:
+                    if lo_x <= sx <= hi_x and lo_y <= sy <= hi_y:
+                        return True
+        return False
+
+
+def soldier_grid(soldiers, radius=None):
+    """Build a per-seat Chebyshev spatial bucket index (cell size = visibility radius)."""
+    return _SoldierGrid(soldiers, radius=radius)
+
+
 def is_threat(unit, keeps):
     """Whoever does harm: a fighter; a lord only when he has left his own keep, a siege engine only when it has left its castle."""
     if unit["type"] in ENGINES:
         return distance(spot(unit), keeps[unit["owner"]]) > THREAT_RADIUS
     if unit["type"] == LORD:
         return distance(spot(unit), keeps[unit["owner"]]) > LORD_AT_HOME
-    return unit["type"] in MELEE + RANGED
+    return unit["type"] in _FIGHTER_TYPES
 
 
 def shows(unit, soldiers):
     """Whether she sees an enemy unit. Anybody sees every unit of the map - but an assassin only within ASSASSIN_SEEN
     tiles of one of her soldiers (that he also shows while he fights she does not use: she does not read what a
-    unit does)."""
+    unit does). `soldiers` may be an iterable of `(x, y)` tiles or a prebuilt `_SoldierGrid`."""
     if unit["type"] != ASSASSIN:
         return True
-    return any(distance(spot(unit), tile) <= ASSASSIN_SEEN for tile in soldiers)
+    if isinstance(soldiers, _SoldierGrid):
+        return soldiers.sees(unit["x"], unit["y"])
+    ux, uy = unit["x"], unit["y"]
+    radius = ASSASSIN_SEEN
+    return any(abs(ux - sx) <= radius and abs(uy - sy) <= radius for sx, sy in soldiers)
 
 
 RECRUIT_TICKS = 24  # source: measured 25.12.2026 (BEFEHLE.md section 18: her views lay 20 to 120 ticks apart in team
@@ -359,13 +448,22 @@ def visible_units(view, units, me):
         for p in view["players"]
         if p["slot"] != me and not (her["team"] > 0 and p["team"] == her["team"])
     }
-    soldiers = [
-        spot(u) for u in units if u["owner"] == me and u["type"] in MELEE + RANGED + (LORD,)
-    ]
+    has_enemy_assassin = False
+    soldiers = []
+    for u in units:
+        owner = u["owner"]
+        kind = u["type"]
+        if owner == me and kind in _SOLDIER_TYPES:
+            soldiers.append((u["x"], u["y"]))
+        elif kind == ASSASSIN and owner in enemies:
+            has_enemy_assassin = True
+    if not has_enemy_assassin:
+        return list(units)
+    grid = _SoldierGrid(soldiers, ASSASSIN_SEEN)
     return [
         u
         for u in units
-        if not (u["owner"] in enemies and u["type"] == ASSASSIN and not shows(u, soldiers))
+        if not (u["type"] == ASSASSIN and u["owner"] in enemies and not grid.sees(u["x"], u["y"]))
     ]
 
 
@@ -393,11 +491,18 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=(), *, fight=None, 
     # until they are gone. A lord who lives is in every list from the second one on (k48_lord_immer_in_der_liste.txt there)
     living = {u["owner"] for u in seen if u["type"] == LORD}
     beaten = [place for place in enemies if seen and place in lords and place not in living]
+    enemies_set = frozenset(enemies)
     mine = [u for u in seen if u["owner"] == me]
     own = [u for u in units or () if u["owner"] == me]  # with what units_seen() added for her own
-    soldiers = [spot(u) for u in mine if u["type"] in MELEE + RANGED + (LORD,)]
+    soldiers = [spot(u) for u in mine if u["type"] in _SOLDIER_TYPES]
+    has_enemy_assassin = any(u["type"] == ASSASSIN and u["owner"] in enemies_set for u in seen)
+    soldier_buckets = _SoldierGrid(soldiers, ASSASSIN_SEEN) if has_enemy_assassin else None
     hostile = [
-        u for u in seen if u["owner"] in enemies and is_threat(u, keeps) and shows(u, soldiers)
+        u
+        for u in seen
+        if u["owner"] in enemies_set
+        and is_threat(u, keeps)
+        and (u["type"] != ASSASSIN or soldier_buckets.sees(u["x"], u["y"]))
     ]
     threats = {place: near(keeps[place], hostile) for place in [me] + allies if place in keeps}
     her_units = owned(view["units"], me)

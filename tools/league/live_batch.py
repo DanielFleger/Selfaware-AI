@@ -28,6 +28,7 @@ import shutil
 import statistics
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -111,6 +112,7 @@ DEFAULT_MAX_P95_TICKS = 150.0
 DEFAULT_MAX_LOOK_GAP_TICKS = 2500.0
 DEFAULT_MAX_BLIND_SHARE = 0.50
 DEFAULT_LEAGUE_MAX_MATCHES = 16
+DEFAULT_LEAGUE_MAP = "Green Haven.map"
 DEFAULT_GRACEFUL_STOP_TIMEOUT_S = 20.0
 WINDOW_POLL_INTERVAL_S = 0.05
 LOG_POLL_INTERVAL_S = 0.25
@@ -371,10 +373,44 @@ def _parse_pack_args(raw_packs: Sequence[str | Path] | None) -> list[str]:
     return out
 
 
+def _normalize_map_name(map_name: str | None) -> str:
+    """Normalize a user-supplied map name (`Green Haven` or `Green Haven.map`) to `<Name>.map`."""
+    cleaned = str(map_name or "").strip()
+    if not cleaned:
+        return DEFAULT_LEAGUE_MAP
+    if not cleaned.lower().endswith(".map"):
+        return f"{cleaned}.map"
+    return cleaned
+
+
+def _materialize_author_pack(pack: Any, *, cache_dir: Path | None = None) -> Path:
+    """Write a compiled, validated `ai-pack.v2` JSON to a deterministic cache path outside git."""
+    pack_dict = pack.to_dict()
+    canonical = json.dumps(pack_dict, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    digest = hashlib.sha256(canonical).hexdigest()[:16]
+    safe_id = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(pack.id or "author")).strip("_") or "author"
+    root = (
+        Path(cache_dir)
+        if cache_dir is not None
+        else (Path(tempfile.gettempdir()) / "selfaware_compiled_packs")
+    )
+    root.mkdir(parents=True, exist_ok=True)
+    target = (root / f"{safe_id}.{digest}.ai-pack.v2.json").resolve()
+    rendered = json.dumps(pack_dict, indent=2) + "\n"
+    if not target.is_file() or target.read_text(encoding="utf-8") != rendered:
+        tmp = target.with_name(f"{target.name}.{os.getpid()}.tmp")
+        tmp.write_text(rendered, encoding="utf-8")
+        tmp.replace(target)
+    return target
+
+
 def _resolve_league_packs(
     packs: Sequence[str | Path] | None,
+    *,
+    cache_dir: Path | None = None,
 ) -> tuple[list[str], dict[str, Path], dict[str, int]]:
-    """Resolve optional league `--pack` entries into `(labels, custom_pack_paths, custom_ai_ids)`."""
+    """Resolve optional league `--pack` entries (`ai-pack.v2` or `strategy-author.v1`) into
+    `(labels, custom_pack_paths, custom_ai_ids)`."""
     labels: list[str] = []
     seen_paths: dict[str, Path] = {}
     custom_paths: dict[str, Path] = {}
@@ -383,7 +419,7 @@ def _resolve_league_packs(
     builtin_resolved = {bp.resolve() for bp in PACK_PATHS.values()}
 
     for entry in _parse_pack_args(packs):
-        label, resolved = resolve_pack_path(entry)
+        label, resolved = resolve_pack_path(entry, cache_dir=cache_dir)
         low_key = label.lower()
         prev = seen_paths.get(low_key)
         if prev is not None:
@@ -416,15 +452,22 @@ def _resolve_league_packs(
     return labels, custom_paths, custom_ai_ids
 
 
-def resolve_pack_path(personality_or_path: str | Path) -> tuple[str, Path]:
-    """Resolve either a built-in personality name (`PACK_PATHS`) or an explicit `ai-pack.v2` JSON path.
+def resolve_pack_path(
+    personality_or_path: str | Path,
+    *,
+    cache_dir: Path | None = None,
+) -> tuple[str, Path]:
+    """Resolve a built-in personality name (`PACK_PATHS`) or an explicit `ai-pack.v2` /
+    `strategy-author.v1` JSON path.
 
-    Validates explicit pack files fail-closed via `ai.mind.profile.validate_pack` and rejects custom
-    packs whose label collides case-insensitively with a built-in personality name.
+    Validates explicit files fail-closed via `tools.creator.load_pack_or_author`, compiles
+    `strategy-author.v1` inputs into a deterministic validated `ai-pack.v2` cache file (stripping
+    and preserving creator-level `lobby_slot`), and rejects custom packs whose label collides
+    case-insensitively with a built-in personality name.
     """
     raw = str(personality_or_path).strip()
     if not raw:
-        raise ValueError("Empty personality name or ai-pack.v2 path")
+        raise ValueError("Empty personality name or ai-pack.v2 / strategy-author.v1 path")
     cand = Path(personality_or_path)
     is_explicit_path = (
         isinstance(personality_or_path, Path)
@@ -449,13 +492,14 @@ def resolve_pack_path(personality_or_path: str | Path) -> tuple[str, Path]:
     for name, built_in_path in PACK_PATHS.items():
         if resolved_cand == built_in_path.resolve():
             return name, built_in_path
+
+    from tools.creator import AUTHOR_SCHEMA_VERSION, load_pack_or_author
+
     try:
-        payload = json.loads(cand.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise ValueError(f"Unreadable ai-pack.v2 file {cand}: {exc}") from exc
-    if not isinstance(payload, dict):
-        raise ValueError(f"ai-pack.v2 file {cand} must contain a JSON object")
-    pack = validate_pack(payload)
+        pack, _op_policy, src_fmt = load_pack_or_author(resolved_cand)
+    except ValueError as exc:
+        raise ValueError(f"Invalid ai-pack.v2 / strategy-author.v1 file {cand}: {exc}") from exc
+
     label = str(pack.name or pack.id or cand.stem).strip() or cand.stem
     builtin_by_lower = {name.lower(): name for name in PACK_PATHS}
     if label.lower() in builtin_by_lower:
@@ -464,6 +508,9 @@ def resolve_pack_path(personality_or_path: str | Path) -> tuple[str, Path]:
             f"Custom pack {cand} uses reserved built-in personality name {label!r} "
             f"(collides with built-in {reserved!r}); rename the custom pack cleanly."
         )
+    if src_fmt == AUTHOR_SCHEMA_VERSION:
+        compiled_path = _materialize_author_pack(pack, cache_dir=cache_dir)
+        return label, compiled_path
     return label, resolved_cand
 
 
@@ -1177,12 +1224,39 @@ def derive_leg_seed(base_seed: int, parent_id: str, leg_index: int) -> int:
     return val if val > 0 else 1
 
 
+def select_complete_parent_blocks(
+    specs: Sequence[MatchSpec],
+    max_matches: int,
+) -> list[MatchSpec]:
+    """Select whole parent blocks from `specs` within `max_matches` without splitting any block."""
+    if int(max_matches) <= 0:
+        return []
+    ordered_blocks: list[list[MatchSpec]] = []
+    by_pid: dict[str, list[MatchSpec]] = {}
+    for sp in specs:
+        pid = sp.effective_parent_block_id
+        if pid not in by_pid:
+            grp: list[MatchSpec] = []
+            by_pid[pid] = grp
+            ordered_blocks.append(grp)
+        by_pid[pid].append(sp)
+    selected: list[MatchSpec] = []
+    remaining = int(max_matches)
+    for grp in ordered_blocks:
+        if len(grp) <= remaining:
+            selected.extend(grp)
+            remaining -= len(grp)
+            if remaining == 0:
+                break
+    return selected
+
+
 def build_league_schedule(
     balance_mode: str,
     *,
     base_seed: int | None = None,
     modes: Sequence[str] = ("1v1", "2v2", "ffa4"),
-    map_name: str = "Green Haven.map",
+    map_name: str = DEFAULT_LEAGUE_MAP,
     split: str = "selection",
     compact_ffa4: bool = False,
     packs: Sequence[str | Path] | None = None,
@@ -1195,15 +1269,24 @@ def build_league_schedule(
     - `2v2`: 4-leg mirrored blocks (`slots [2, 3, 4, 5]`, full 4-corner coverage)
     - `ffa4`: 12-leg 3-order Latin squares (`slots [2, 3, 4, 5]`, or 4-leg when `compact_ffa4=True`)
 
-    When `packs` is supplied (personality names or explicit `ai-pack.v2` paths resolved via
-    `resolve_pack_path`), builds complete fairness-valid blocks pitting the supplied packs
-    against each other and against the built-in league anchors (`SamurAI`, `Sovereign`,
-    `EcoBoomer`, `SiegeFortress`, `Quartermaster`).
+    When multiple modes are requested, complete parent blocks are interleaved round-robin across
+    modes (`1v1`, `2v2`, `ffa4`, ...) so `max_matches` never starves `2v2` or `ffa4` and never
+    splits a parent block in half.
+
+    When `packs` is supplied (personality names or explicit `ai-pack.v2` / `strategy-author.v1`
+    paths resolved via `resolve_pack_path`), builds complete fairness-valid blocks pitting the
+    supplied packs against each other and against the built-in league anchors (`SamurAI`,
+    `Sovereign`, `EcoBoomer`, `SiegeFortress`, `Quartermaster`).
     """
     bal = str(balance_mode).strip().lower()
-    allowed_modes = {str(m).strip().lower() for m in modes}
+    eff_map = _normalize_map_name(map_name)
+    mode_order: list[str] = []
+    for raw_m in modes:
+        m_norm = str(raw_m).strip().lower()
+        if m_norm in ("1v1", "2v2", "ffa4") and m_norm not in mode_order:
+            mode_order.append(m_norm)
+    allowed_modes = set(mode_order)
     seed_root = int(base_seed) if base_seed is not None else (51000 if bal == "vanilla" else 61000)
-    specs: list[MatchSpec] = []
     block_idx = 0
 
     resolved_packs, _custom_paths, _custom_ai_ids = _resolve_league_packs(packs)
@@ -1271,12 +1354,15 @@ def build_league_schedule(
             (0, ("SamurAI", "EcoBoomer", "Sovereign", "Quartermaster")),
         ]
 
+    blocks_by_mode: dict[str, list[list[MatchSpec]]] = {m: [] for m in mode_order}
+
     if "1v1" in allowed_modes:
         for gold, (a, b) in paired_1v1:
             pid = f"live1v1:{split}:{bal}:g{gold}:{block_idx:03d}"
+            blk: list[MatchSpec] = []
             for leg_idx, (c0_agent, c1_agent) in enumerate(((a, b), (b, a))):
                 leg_seed = derive_leg_seed(seed_root, pid, leg_idx)
-                specs.append(
+                blk.append(
                     MatchSpec(
                         match_id=f"{pid}:m{leg_idx}",
                         block_id=pid,
@@ -1284,7 +1370,7 @@ def build_league_schedule(
                         mode="1v1",
                         balance=bal,
                         start_gold=gold,
-                        map_name=map_name,
+                        map_name=eff_map,
                         split=split,
                         seed=leg_seed,
                         seats=(
@@ -1295,6 +1381,7 @@ def build_league_schedule(
                         freeze_learning=True,
                     )
                 )
+            blocks_by_mode["1v1"].append(blk)
             block_idx += 1
 
     if "2v2" in allowed_modes:
@@ -1306,9 +1393,10 @@ def build_league_schedule(
                 (f"{pid}:sub1", (a2, a1), (b2, b1)),
                 (f"{pid}:sub1", (b2, b1), (a2, a1)),
             )
+            blk = []
             for leg_idx, (sub_bid, (t1_c0, t1_c1), (t2_c2, t2_c3)) in enumerate(seatings):
                 leg_seed = derive_leg_seed(seed_root, pid, leg_idx)
-                specs.append(
+                blk.append(
                     MatchSpec(
                         match_id=f"{pid}:m{leg_idx}",
                         block_id=sub_bid,
@@ -1316,7 +1404,7 @@ def build_league_schedule(
                         mode="2v2",
                         balance=bal,
                         start_gold=gold,
-                        map_name=map_name,
+                        map_name=eff_map,
                         split=split,
                         seed=leg_seed,
                         seats=(
@@ -1329,12 +1417,14 @@ def build_league_schedule(
                         freeze_learning=True,
                     )
                 )
+            blocks_by_mode["2v2"].append(blk)
             block_idx += 1
 
     if "ffa4" in allowed_modes:
         perms = (FFA4_THREE_ORDER_PERMS[0],) if compact_ffa4 else FFA4_THREE_ORDER_PERMS
         for gold, quartet in ffa_quartets:
             pid = f"liveffa4:{split}:{bal}:g{gold}:{block_idx:03d}"
+            blk = []
             leg_idx = 0
             for ord_idx, perm in enumerate(perms):
                 ordered = tuple(quartet[i] for i in perm)
@@ -1342,7 +1432,7 @@ def build_league_schedule(
                 for rot in range(4):
                     corners = tuple(ordered[(c + rot) % 4] for c in range(4))
                     leg_seed = derive_leg_seed(seed_root, pid, leg_idx)
-                    specs.append(
+                    blk.append(
                         MatchSpec(
                             match_id=f"{pid}:o{ord_idx}:r{rot}",
                             block_id=sub_bid,
@@ -1350,7 +1440,7 @@ def build_league_schedule(
                             mode="ffa4",
                             balance=bal,
                             start_gold=gold,
-                            map_name=map_name,
+                            map_name=eff_map,
                             split=split,
                             seed=leg_seed,
                             seats=tuple(
@@ -1364,25 +1454,120 @@ def build_league_schedule(
                         )
                     )
                     leg_idx += 1
+            blocks_by_mode["ffa4"].append(blk)
             block_idx += 1
 
+    specs: list[MatchSpec] = []
+    max_rounds = max((len(blocks_by_mode[m]) for m in mode_order), default=0)
+    for round_idx in range(max_rounds):
+        for m in mode_order:
+            mode_blocks = blocks_by_mode[m]
+            if round_idx < len(mode_blocks):
+                specs.extend(mode_blocks[round_idx])
     return specs
+
+
+def build_league_dry_run_report(
+    *,
+    instance: str,
+    modes: Sequence[str] = ("1v1", "2v2", "ffa4"),
+    packs: Sequence[str | Path] | None = None,
+    max_matches: int = DEFAULT_LEAGUE_MAX_MATCHES,
+    map_name: str = DEFAULT_LEAGUE_MAP,
+    base_seed: int | None = None,
+    compact_ffa4: bool = False,
+) -> dict[str, Any]:
+    """Build a complete dry-run schedule report without touching permit files or launching SHC."""
+    _inst_dir, balance_mode = _resolve_instance_dir(instance)
+    eff_map = _normalize_map_name(map_name)
+    _labels, custom_pack_paths, custom_ai_ids = _resolve_league_packs(packs)
+    full_schedule = build_league_schedule(
+        balance_mode,
+        base_seed=base_seed,
+        modes=modes,
+        map_name=eff_map,
+        compact_ffa4=compact_ffa4,
+        packs=packs,
+    )
+    selected = select_complete_parent_blocks(full_schedule, max_matches)
+
+    grouped: list[tuple[str, list[MatchSpec]]] = []
+    by_pid: dict[str, list[MatchSpec]] = {}
+    matches_by_mode: dict[str, int] = defaultdict(int)
+    blocks_by_mode: dict[str, int] = defaultdict(int)
+    for sp in selected:
+        pid = sp.effective_parent_block_id
+        if pid not in by_pid:
+            blk: list[MatchSpec] = []
+            by_pid[pid] = blk
+            grouped.append((pid, blk))
+            blocks_by_mode[sp.mode] += 1
+        by_pid[pid].append(sp)
+        matches_by_mode[sp.mode] += 1
+
+    parent_blocks = [
+        {
+            "parent_block_id": pid,
+            "mode": blk[0].mode,
+            "start_gold": int(blk[0].start_gold),
+            "map": blk[0].map_name,
+            "leg_count": len(blk),
+            "legs": [
+                {
+                    "match_id": sp.match_id,
+                    "block_id": sp.block_id,
+                    "seed": int(sp.seed),
+                    "start_gold": int(sp.start_gold),
+                    "map": sp.map_name,
+                    "seats": [
+                        {
+                            "slot": int(s.slot),
+                            "corner": int(s.corner),
+                            "team": int(s.team),
+                            "agent_id": str(s.agent_id),
+                        }
+                        for s in sp.seats
+                    ],
+                }
+                for sp in blk
+            ],
+        }
+        for pid, blk in grouped
+    ]
+    return {
+        "dry_run": True,
+        "instance": instance,
+        "balance_mode": balance_mode,
+        "map": eff_map,
+        "modes": [str(m).strip().lower() for m in modes],
+        "compact_ffa4": bool(compact_ffa4),
+        "max_matches": int(max_matches),
+        "total_matches": len(selected),
+        "total_parent_blocks": len(parent_blocks),
+        "matches_by_mode": dict(matches_by_mode),
+        "parent_blocks_by_mode": dict(blocks_by_mode),
+        "custom_packs": {k: str(v) for k, v in custom_pack_paths.items()},
+        "custom_ai_ids": dict(custom_ai_ids),
+        "parent_blocks": parent_blocks,
+    }
 
 
 def build_gauntlet_schedule(
     balance_mode: str,
     *,
     base_seed: int | None = None,
-    map_name: str = "Green Haven.map",
+    map_name: str = DEFAULT_LEAGUE_MAP,
     stages: Sequence[str] | None = None,
     pack: str | Path | None = None,
 ) -> list[dict[str, Any]]:
     """Build graduated 1v3..1v7 Vanilla-Retraced allied gauntlet schedule with distinct per-leg seeds.
 
     When `pack` is supplied (either a built-in personality name or a path to any valid `ai-pack.v2`
-    JSON file), schedules every selected gauntlet stage using that resolved pack cleanly.
+    or `strategy-author.v1` JSON file), schedules every selected gauntlet stage using that resolved
+    pack cleanly.
     """
     bal = str(balance_mode).strip().lower()
+    eff_map = _normalize_map_name(map_name)
     seed_root = int(base_seed) if base_seed is not None else (71000 if bal == "vanilla" else 81000)
     resolved_override = resolve_pack_path(pack) if pack is not None else None
     raw_stages = [
@@ -1419,7 +1604,7 @@ def build_gauntlet_schedule(
                 "tag": tag,
                 "personality": eff_personality,
                 "pack_path": str(eff_pack_path),
-                "map": map_name,
+                "map": eff_map,
                 "gold": gold,
                 "enemy_kis": list(enemy_kis),
                 "enemy_names": [VR_AI_NAMES.get(k, f"ai_{k}") for k in enemy_kis],
@@ -3044,10 +3229,11 @@ def _canonical_teams_from_spec(spec: MatchSpec) -> tuple[tuple[str, ...], ...]:
 def run_live_league_batch(
     *,
     instance: str,
-    out_dir: Path,
+    out_dir: Path | None = None,
     vs_path: Path | None = None,
     modes: Sequence[str] = ("1v1", "2v2", "ffa4"),
     packs: Sequence[str | Path] | None = None,
+    map_name: str = DEFAULT_LEAGUE_MAP,
     max_matches: int = DEFAULT_LEAGUE_MAX_MATCHES,
     max_ticks: int = 24000,
     match_timeout_s: float = 0.0,
@@ -3058,11 +3244,24 @@ def run_live_league_batch(
     permit_path: Path | None = None,
     base_seed: int | None = None,
     compact_ffa4: bool = False,
+    dry_run: bool = False,
     frozen: bool = False,
     allow_dirty: bool = False,
     repo_root: Path | None = None,
 ) -> dict[str, Any]:
     """Execute a live zero-restart governed league batch on Stronghold Crusader 1.41 + UCP3."""
+    if dry_run:
+        return build_league_dry_run_report(
+            instance=instance,
+            modes=modes,
+            packs=packs,
+            max_matches=max_matches,
+            map_name=map_name,
+            base_seed=base_seed,
+            compact_ffa4=compact_ffa4,
+        )
+    if out_dir is None:
+        raise ValueError("out_dir is required unless dry_run=True")
     code_provenance = _collect_and_enforce_runtime_provenance(
         repo_root, frozen=frozen, allow_dirty=allow_dirty
     )
@@ -3093,14 +3292,19 @@ def run_live_league_batch(
 
     from selfaware.game.ucp import shc
 
+    eff_map = _normalize_map_name(map_name)
     _resolved_labels, custom_pack_paths, custom_ai_ids = _resolve_league_packs(packs)
-    schedule = build_league_schedule(
-        balance_mode,
-        base_seed=base_seed,
-        modes=modes,
-        compact_ffa4=compact_ffa4,
-        packs=packs,
-    )[:max_matches]
+    schedule = select_complete_parent_blocks(
+        build_league_schedule(
+            balance_mode,
+            base_seed=base_seed,
+            modes=modes,
+            map_name=eff_map,
+            compact_ffa4=compact_ffa4,
+            packs=packs,
+        ),
+        max_matches,
+    )
 
     for stale in (log_path, err_log, eye_path, cfg_path, bridge / "seats.txt", stop_file):
         if stale.exists():
@@ -3942,6 +4146,7 @@ def run_live_gauntlet_batch(
     vs_path: Path | None = None,
     stages: Sequence[str] | None = None,
     pack: str | Path | None = None,
+    map_name: str = DEFAULT_LEAGUE_MAP,
     max_matches: int = 15,
     max_ticks: int = 24000,
     match_timeout_s: float = 0.0,
@@ -3983,9 +4188,13 @@ def run_live_gauntlet_batch(
 
     from selfaware.game.ucp import shc
 
-    schedule = build_gauntlet_schedule(balance_mode, base_seed=base_seed, stages=stages, pack=pack)[
-        :max_matches
-    ]
+    schedule = build_gauntlet_schedule(
+        balance_mode,
+        base_seed=base_seed,
+        map_name=_normalize_map_name(map_name),
+        stages=stages,
+        pack=pack,
+    )[:max_matches]
 
     for stale in (log_path, err_log, eye_path, cfg_path, bridge / "seats.txt", stop_file):
         if stale.exists():
@@ -4782,17 +4991,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_league.add_argument(
         "--instance", required=True, choices=("hillclimb-vanilla", "hillclimb-ascension")
     )
-    p_league.add_argument("--out-dir", required=True, type=Path)
+    p_league.add_argument("--out-dir", type=Path, default=None)
     p_league.add_argument("--vs-path", type=Path, default=None)
     p_league.add_argument("--modes", default="1v1,2v2,ffa4")
+    p_league.add_argument(
+        "--map",
+        dest="map_name",
+        default=DEFAULT_LEAGUE_MAP,
+        help=f"SHC skirmish map name (default: {DEFAULT_LEAGUE_MAP!r}).",
+    )
     p_league.add_argument(
         "--pack",
         dest="packs",
         action="append",
         default=None,
         help=(
-            "Optional personality name or explicit ai-pack.v2 JSON path to schedule in governed "
-            "league blocks (repeatable or comma-separated)."
+            "Optional personality name or explicit ai-pack.v2 / strategy-author.v1 JSON path "
+            "to schedule in governed league blocks (repeatable or comma-separated)."
         ),
     )
     p_league.add_argument("--max-matches", type=int, default=DEFAULT_LEAGUE_MAX_MATCHES)
@@ -4806,6 +5021,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     p_league.add_argument("--base-seed", type=int, default=None)
     p_league.add_argument("--compact-ffa4", action="store_true")
+    p_league.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=False,
+        help=(
+            "Build and print the exact complete parent-block schedule and exit 0 without "
+            "touching partie_freigabe.json or launching Stronghold Crusader."
+        ),
+    )
     p_league.add_argument(
         "--frozen",
         action=argparse.BooleanOptionalAction,
@@ -4828,9 +5052,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_gauntlet.add_argument("--vs-path", type=Path, default=None)
     p_gauntlet.add_argument("--stages", default="")
     p_gauntlet.add_argument(
+        "--map",
+        dest="map_name",
+        default=DEFAULT_LEAGUE_MAP,
+        help=f"SHC skirmish map name (default: {DEFAULT_LEAGUE_MAP!r}).",
+    )
+    p_gauntlet.add_argument(
         "--pack",
         default=None,
-        help="Optional personality name or explicit ai-pack.v2 JSON path for all gauntlet stages",
+        help=(
+            "Optional personality name or explicit ai-pack.v2 / strategy-author.v1 JSON path "
+            "for all gauntlet stages"
+        ),
     )
     p_gauntlet.add_argument("--max-matches", type=int, default=15)
     p_gauntlet.add_argument("--max-ticks", type=int, default=24000)
@@ -4873,6 +5106,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     if args.command == "league":
+        if not args.dry_run and args.out_dir is None:
+            parser.error("--out-dir is required unless --dry-run is set")
         modes = [m.strip() for m in args.modes.split(",") if m.strip()]
         packs = _parse_pack_args(args.packs)
         summary = run_live_league_batch(
@@ -4881,6 +5116,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             vs_path=args.vs_path,
             modes=modes,
             packs=packs or None,
+            map_name=args.map_name,
             max_matches=args.max_matches,
             max_ticks=args.max_ticks,
             match_timeout_s=args.match_timeout_s,
@@ -4890,6 +5126,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             until_local=args.until_local,
             base_seed=args.base_seed,
             compact_ffa4=args.compact_ffa4,
+            dry_run=args.dry_run,
             frozen=args.frozen,
             allow_dirty=args.allow_dirty,
             repo_root=args.repo_root,
@@ -4904,6 +5141,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             vs_path=args.vs_path,
             stages=stages or None,
             pack=args.pack,
+            map_name=args.map_name,
             max_matches=args.max_matches,
             max_ticks=args.max_ticks,
             match_timeout_s=args.match_timeout_s,

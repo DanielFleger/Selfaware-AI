@@ -935,8 +935,9 @@ def test_mind_consecutive_ticks_rewind_match_isolation_and_fairness_r3():
         pic_f8_b = p_f8_b.sight(v_r3, s_r3)
         res_f8_b = p_f8_b.his_assassins(v_r3, pic_f8_b)
         assert 4 in res_a and 4 in res_b
+        # F14 seen-only: BOTH fair_human_strict AND fair_vs_shc_ai ignore AI-lord assassin caps!
         assert res_a == res_b and res_a[4].most == AI_RUN.math.inf
-        assert res_f8_a[4].most == 0 and res_f8_b[4].most == 40
+        assert res_f8_a == res_f8_b and res_f8_a[4].most == AI_RUN.math.inf
     finally:
         if orig_cap is None:
             army.FIGHT["assassins"].pop(9, None)
@@ -947,8 +948,9 @@ def test_mind_consecutive_ticks_rewind_match_isolation_and_fairness_r3():
     assert facts.HORSE_ARCHER not in army.PRICE
     assert player._unit_gold_price(facts.HORSE_ARCHER) == 80
 
-    # Bounded fallback recruitment: standing army >= cap (e.g. 68 standing archers) emits ZERO fallback recruits
-    v_big, s_big = _make_recorded_match_state(tick=2000, gold=50000)
+    # Bounded fallback recruitment: standing army >= cap emits ZERO fallback recruits
+    # (at normal gold=1000 cap is 64, so 68 standing archers emit 0; at 50k gold scaled cap <= 220)
+    v_big, s_big = _make_recorded_match_state(tick=2000, gold=1000)
     v_big["units"][f"2:{facts.ARAB_ARCHER}"] = 68
     for idx in range(60):
         s_big["units"]["rows"].append(
@@ -959,6 +961,20 @@ def test_mind_consecutive_ticks_rewind_match_isolation_and_fairness_r3():
     p_big.pictured = pic_big
     p_big.muster(v_big, pic_big)
     assert not [c for c in sent_big if isinstance(c, tuple) and c[0] == "recruit"]
+
+    v_huge, s_huge = _make_recorded_match_state(tick=2000, gold=50000)
+    v_huge["units"][f"2:{facts.ARAB_ARCHER}"] = 230
+    for idx in range(225):
+        s_huge["units"]["rows"].append(
+            [400 + idx, 2, facts.ARAB_ARCHER, 103, 103, 10000, 1, 103, 103, 0]
+        )
+    p_huge, sent_huge = _make_player_for_pack(pack_path, slot=2)
+    pic_huge = p_huge.sight(
+        p_huge.enforce_fairness_view(v_huge), p_huge.enforce_fairness_seen(s_huge)
+    )
+    p_huge.pictured = pic_huge
+    p_huge.muster(v_huge, pic_huge)
+    assert not [c for c in sent_huge if isinstance(c, tuple) and c[0] == "recruit"]
 
     # Quartermaster _maybe_send_tribute respects _tick_spent so gold reserve is never breached
     qm_pack = REPO / "ai" / "personalities" / "quartermaster" / "ai.json"

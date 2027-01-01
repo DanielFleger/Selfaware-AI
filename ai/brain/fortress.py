@@ -907,8 +907,9 @@ def plan_garrison_assignments(
     3. **Climbable Walls**: remaining ranged units split across wall positions facing `threat_origin`.
     4. **Keep Roof**: any remaining ranged defenders stand ground on `keep_tile`.
 
-    When `assassin_threat` is explicitly provided (`True`/`False`), it is used directly instead
-    of inspecting `enemy_lords` against `facts.ASSASSINS` (supporting `fair_human_strict` mode).
+    `assassin_threat` must reflect observed enemy assassin pressure (or explicit caller intent);
+    `enemy_lords` is accepted for call-site compatibility and is NOT consulted against computer-AI
+    assassin file limits (`facts.ASSASSINS`) to enforce seen-only F14 / R3 fairness compliance.
     When a gatehouse/tower entry supplies `"garrison_tile"`, that walkable interior roof tile is
     used as the order destination; otherwise `"tile"` is preserved for backwards compatibility.
     """
@@ -916,11 +917,7 @@ def plan_garrison_assignments(
     free_melee = list(melee_units)
     free_ranged = list(ranged_units)
 
-    has_assassin_threat = (
-        any(lord in facts.ASSASSINS for lord in enemy_lords)
-        if assassin_threat is None
-        else bool(assassin_threat)
-    )
+    has_assassin_threat = bool(assassin_threat)
     gate_quota = (
         (2 if has_assassin_threat else 1) if min_gate_guards is None else max(1, min_gate_guards)
     )

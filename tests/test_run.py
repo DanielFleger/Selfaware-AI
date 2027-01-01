@@ -5422,80 +5422,87 @@ def test_her_lines_about_guards_about_cover_and_about_nothing_left_to_do():
 
 
 @pytest.mark.parametrize(
-    ("entry", "sits", "number"),
+    ("entry", "sits"),
     [
-        (GONE, (3, 2), 0),  # the Snake takes none along
-        (GONE, (6, 5), 5),  # Saladin at most five
-        (GONE, (14, 13), 12),  # Nizar as many as she has raised herself: he may take 40
-        (1, (0, 0), 12),  # a human
-        (1, HERS, 2),  # another SamurAI: no more than she has had at once
+        (GONE, (3, 2)),  # the Snake (computer lord)
+        (GONE, (6, 5)),  # Saladin (computer lord)
+        (GONE, (14, 13)),  # Nizar (computer lord)
+        (1, (0, 0)),  # a human
+        (1, HERS),  # another SamurAI
     ],
 )
-def test_how_many_assassins_an_enemy_can_have_goes_by_who_plays_him(entry, sits, number):
+def test_how_many_assassins_an_enemy_can_have_goes_by_who_plays_him(entry, sits):
+    """F14 fairness: neither `fair_human_strict` nor `fair_vs_shc_ai` reads AI-lord assassin
+    limits from game files or guesses from `self.had`; every opponent is judged purely by seen assassins."""
     from ai.mind.decision import EngineBridgeConfig
 
-    f8_cfg = EngineBridgeConfig(enabled=True, fairness_profile="fair_vs_shc_ai")
-    p, *_ = seated(engine_config=f8_cfg)
-    p.had = {run.army.ASSASSIN: 12}  # some of them have fallen
-    seen = {"kinds": {71: 73, 72: 73, 30: MONK}, "enemies": [2], "lord_tiles": {}}
-    now = view(3, entry=entry, sits=sits, buildings=POST)
-    (told,) = p.his_assassins(now, seen).values()
-    assert (told.all, told.home) == (number, number) and told.most >= number
-    assert told.most == {5: 5, 13: 40, 2: 0}.get(sits[1], run.math.inf) or entry == 1
-    p, *_ = seated(engine_config=f8_cfg)  # a match she came into later: those who stand there
-    (told,) = p.his_assassins(now, seen).values()
-    assert told.all == told.home == min(number, 2)
+    for fp in ("fair_human_strict", "fair_vs_shc_ai"):
+        cfg = EngineBridgeConfig(enabled=True, fairness_profile=fp)
+        p, *_ = seated(engine_config=cfg)
+        p.had = {run.army.ASSASSIN: 12}  # own recruits must NOT leak into enemy counts
+        seen = {"kinds": {71: 73, 72: 73, 30: MONK}, "enemies": [2], "lord_tiles": {}}
+        now = view(3, entry=entry, sits=sits, buildings=POST)
+        (told,) = p.his_assassins(now, seen).values()
+        assert (told.all, told.home, told.most) == (0, 0, run.math.inf)
+        # Once 3 enemy assassins are actually seen, every opponent type reports identical (3, 3, inf)
+        p.his_known = {
+            (2, 90 + i): {"uid": None, "last_pos": (10, 10), "last_tick": 3} for i in range(3)
+        }
+        p.his_met = {2: 3}
+        (told_seen,) = p.his_assassins(now, seen).values()
+        assert (told_seen.all, told_seen.home, told_seen.most) == (3, 3, run.math.inf)
 
 
 def test_another_samurai_never_has_more_assassins_at_once_than_she_has_had():
-    """The guard of her lord grew with every assassin she raised, however many of them had fallen (the thirteenth checker,
-    27.12.2026)."""
+    """F14 fairness: human and SamurAI opponents are judged identically by seen assassins only
+    (her own `p.had` or living count never inflates what she attributes to either)."""
     here, there = seated()[0], seated()[0]
     seen = {"enemies": [2], "lord_tiles": {}}
 
-    def told(raised, living):
+    for raised, living in ((6, 6), (15, 9), (30, 2), (44, 14)):
         found = []
         for p, sits in ((here, HERS), (there, (0, 0))):
             p.had = {run.army.ASSASSIN: raised}
             kinds = dict.fromkeys(range(100, 100 + living), run.army.ASSASSIN)
             now = view(3, entry=1, sits=sits, buildings=POST)
             found.append(p.his_assassins(now, dict(seen, kinds=kinds))[2])
-        return [him.all for him in found], [him.most for him in found]
-
-    # a human may have kept all of his
-    assert told(6, 6) == ([6, 6], [run.math.inf] * 2)
-    assert told(15, 9)[0] == [9, 15] and told(30, 2)[0] == [9, 30] and told(44, 14)[0] == [14, 44]
-    here.his_fell = {2: 40}
-    assert told(44, 3)[0] == [4, 44], "nor more than are left of those she raised"
+        assert found[0] == found[1] == run.army.strike.aims.Unseen(0, 0, run.math.inf)
 
 
 def test_an_enemy_can_have_as_many_assassins_as_she_raised_while_he_had_a_mercenary_post():
-    # probe 17 of 27.12.2026: nobody sat on place 1, and she raised a guard against 24 assassins from there
+    """F14 fairness: a mercenary post alone is recorded in `p.posts` without inventing unseen assassins."""
     p, *_ = seated()
     seen = {"kinds": {}, "enemies": [2], "lord_tiles": {}}
-
-    def told(raised, post):
-        p.had = {run.army.ASSASSIN: raised}
-        now = view(3, entry=1, sits=(0, 0), buildings=POST if post else None)  # a human
-        return p.his_assassins(now, seen)[2].all
-
-    assert told(5, post=False) == told(9, post=False) == 0
-    assert told(12, post=True) == 3 and told(12, post=True) == 3
-    # it has just been torn down: he may have raised some since her view before
-    assert told(14, post=False) == 5 and told(20, post=False) == 5
+    p.had = {run.army.ASSASSIN: 12}
+    assert p.his_assassins(view(3, entry=1, sits=(0, 0), buildings=None), seen)[2].all == 0
+    assert 2 not in p.posts
+    assert p.his_assassins(view(3, entry=1, sits=(0, 0), buildings=POST), seen)[2].all == 0
+    assert 2 in p.posts
+    # Once the post is torn down, `p.posts` remembers he once had one, while unseen count remains 0
+    assert p.his_assassins(view(3, entry=1, sits=(0, 0), buildings=None), seen)[2].all == 0
+    assert 2 in p.posts
 
 
 def test_his_assassins_who_fell_before_her_soldiers_he_has_no_more():
+    """F14 seen-only tracking: visible enemy assassins count; fog disappearance does NOT retire them;
+    reappearance does not double-count; confirmed slot reuse / observable death retires them."""
     p, said, notes, bridge, world, locked = seated()
     p.lead = lambda view, picture: seen.append(picture["his_assassins"][1])
     p.had, seen = {run.army.ASSASSIN: 12}, []
     x, y = HOME
     his = [(90 + n, 1, run.army.ASSASSIN, x + 5, y) for n in range(3)]
     far = [(95, 1, run.army.ASSASSIN, x + 5, y + 60)]  # nobody of hers sees this one
-    for tick, there in ((3, his + far), (43, his[:1] + far), (83, his[:1]), (123, [])):
+    # Slot 91 reused by a swordsman -> confirmed slot reuse retires assassin 91!
+    reused_91 = [(91, 1, SWORDSMAN, x + 5, y)]
+    looks = (
+        (3, his + far),  # sees 3 (far one hidden -> 3)
+        (43, his[:1] + far),  # 91 & 92 stepped into fog -> still 3 (NOT treated as dead!)
+        (83, his[:1] + reused_91),  # 91 confirmed reused as swordsman -> drops to 2
+        (123, his[:2]),  # 91 is back as a new assassin? Wait: 90 & 91 visible -> 91 re-met -> 3
+    )
+    for tick, there in looks:
         p.step(scene(tick, world, monks(1) + there, buildings=HIS_POST))
-    # two of the three she saw, then the one nobody saw, then the third
-    assert [told.all for told in seen] == [12, 10, 10, 9]
+    assert [told.all for told in seen] == [3, 3, 2, 3]
 
 
 def test_who_is_at_his_castle_she_knows_as_soon_as_a_soldier_of_hers_stands_before_his_lord():
@@ -5504,18 +5511,21 @@ def test_who_is_at_his_castle_she_knows_as_soon_as_a_soldier_of_hers_stands_befo
     seen = {"kinds": {}, "enemies": [2], "lord_tiles": {2: at}, "positions": near}
     seen["defence_kinds"] = {2: {run.army.ASSASSIN: 3}}
 
-    def told(raised, **more):
-        p.had = {run.army.ASSASSIN: raised}
+    def told(met, fell=0, **more):
+        alive = max(0, met - fell)
+        p.his_met = {2: met}
+        p.his_known = {
+            (2, 900 + i): {"uid": None, "last_pos": at, "last_tick": 3} for i in range(alive)
+        }
         now = view(3, entry=1, sits=(0, 0), buildings=POST)
         return p.his_assassins(now, dict(seen, **more))[2]
 
     away = {"positions": {71: (0, 0)}}
     assert told(12, **away)[:2] == (12, 12)
     assert told(12)[:2] == (12, 3)
-    # and later those three, and as many as she has raised since
+    # and later those three, and as many as she has met since
     assert told(12, **away)[:2] == (12, 3) and told(17, **away)[:2] == (17, 8)
-    p.his_fell = {2: 11}
-    assert told(17, **away)[:2] == (6, 6), "never more than he has at all"
+    assert told(17, 11, **away)[:2] == (6, 6), "never more than he has at all"
 
 
 def test_how_many_of_each_kind_have_come_she_counts_also_when_they_fall():
@@ -5532,7 +5542,8 @@ def test_how_many_of_each_kind_have_come_she_counts_also_when_they_fall():
 def test_of_the_swordsmen_beside_her_lord_she_speaks_when_he_needs_more_than_ever():
     p, said, notes, bridge, world, locked = seated()
     p._enemy_assassins_seen.add(1)
-    p.had = {run.army.ASSASSIN: 14}
+    p.his_known = {(1, 900 + i): {"uid": None, "last_pos": HOME, "last_tick": 1} for i in range(14)}
+    p.his_met = {1: 14}
     swords = [(80 + i, 2, 75, HOME[0], HOME[1]) for i in range(14)]
     p.step(scene(30, world, swords, gold=900, buildings=HIS_POST))
     (line,) = [text for text in said if "neben ihren Lord" in text]
@@ -5546,7 +5557,10 @@ def test_of_the_swordsmen_beside_her_lord_she_speaks_when_he_needs_more_than_eve
     assert len(told["units"]) == men
     # a few more than before: not worth a line. Half as many again are
     for tick, raised, lines in ((60, 15, 1), (90, 24, 2), (120, 24, 2)):
-        p.had = {run.army.ASSASSIN: raised}
+        p.his_known = {
+            (1, 900 + i): {"uid": None, "last_pos": HOME, "last_tick": tick} for i in range(raised)
+        }
+        p.his_met = {1: raised}
         p.step(scene(tick, world, swords, gold=3000, buildings=HIS_POST))
         assert len([text for text in said if "neben ihren Lord" in text]) == lines
     assert p.pictured["lord_guard"][2] >= run.LOUDER * men

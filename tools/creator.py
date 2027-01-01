@@ -240,6 +240,58 @@ def _load_json_file(path: Path) -> Any:
         raise ValueError(f"Invalid JSON in {path}: {exc}") from exc
 
 
+def _json_plain(obj: Any) -> Any:
+    if isinstance(obj, Mapping):
+        return {str(k): _json_plain(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_json_plain(v) for v in obj]
+    return obj
+
+
+def load_pack_or_author(
+    path: Path | str,
+    *,
+    lobby_slot_override: str | None = None,
+    check_fairness: bool = False,
+) -> tuple[AIPackV2, dict[str, Any] | None, str]:
+    """Load and validate either an `ai-pack.v2` JSON or a `strategy-author.v1` JSON.
+
+    Strips and preserves creator-level `lobby_slot` on `strategy-author.v1` inputs
+    before calling `compile_author_spec`. Returns `(pack_v2, operation_policy, format_label)`.
+    """
+    src = Path(path)
+    raw = _load_json_file(src)
+    if not isinstance(raw, Mapping):
+        raise ValueError(f"Pack file {src} must be a JSON object")
+
+    op_policy: dict[str, Any] | None = None
+    if raw.get("schema") == AUTHOR_SCHEMA_VERSION:
+        core, author_slot, slot_errors = _extract_author_lobby_slot(raw)
+        if slot_errors:
+            raise ValueError("; ".join(slot_errors))
+        spec = AuthorSpec.from_dict(core)
+        compiled = compile_author_spec(spec)
+        pack_dict = compiled.pack_v2.to_dict()
+        op_policy = _json_plain(compiled.operation_policy)
+        if lobby_slot_override is not None:
+            pack_dict["lobby_slot"] = str(lobby_slot_override).strip().lower()
+        elif author_slot is not None:
+            pack_dict["lobby_slot"] = author_slot
+        src_fmt = AUTHOR_SCHEMA_VERSION
+    else:
+        pack_dict = dict(raw)
+        if lobby_slot_override is not None:
+            pack_dict["lobby_slot"] = str(lobby_slot_override).strip().lower()
+        src_fmt = "ai-pack.v2"
+
+    pack = validate_pack(pack_dict)
+    if check_fairness:
+        conflicts = check_pack_fairness_conflicts(pack)
+        if conflicts:
+            raise ValueError("Fairness conflicts: " + "; ".join(conflicts))
+    return pack, op_policy, src_fmt
+
+
 def validate_json_data(raw: Any) -> tuple[str, AIPackV2, list[str]]:
     """Validate either `strategy-author.v1` or `ai-pack.v2` data.
 
@@ -353,14 +405,21 @@ def _balance_unit_gold_costs(balance: str) -> dict[int, int]:
     raise ValueError(f"Unsupported balance {balance!r}; expected 'vanilla' or 'ascension'")
 
 
+SIMULATE_GOLD_TIERS: tuple[int, ...] = (0, 2000, 3000, 10000)
+
+
 def simulate_pack_switches(
     pack: AIPackV2,
     *,
     balance: str = "vanilla",
     unit_gold_costs: Mapping[int, int] | None = None,
+    start_gold: int | None = None,
 ) -> dict[str, Any]:
     """Run an offline MindEngine posture sweep across canonical match regimes + crisis recovery."""
     bal = str(balance).strip().lower()
+    if start_gold is not None and int(start_gold) < 0:
+        raise ValueError(f"start_gold must be non-negative, got {start_gold!r}")
+    eff_start_gold = int(start_gold) if start_gold is not None else None
     eff_costs = (
         {int(k): int(v) for k, v in unit_gold_costs.items()}
         if unit_gold_costs is not None
@@ -570,10 +629,13 @@ def simulate_pack_switches(
         bundle = None
         switched_any = False
         steps = spec["phases"] if "phases" in spec else tuple((t, spec) for t in spec["ticks"])
+        final_gold = 0
         for t, step_spec in steps:
+            step_gold = eff_start_gold if eff_start_gold is not None else int(step_spec["gold"])
+            final_gold = step_gold
             sv = _make_switch_sv(
                 tick=t,
-                gold=step_spec["gold"],
+                gold=step_gold,
                 wood=step_spec["wood"],
                 food=step_spec["food"],
                 own_units=step_spec["own_units"],
@@ -599,7 +661,6 @@ def simulate_pack_switches(
         primary_role = str(mil_params.get("primary_role") or "")
         role_unit = _ROLE_PRIMARY_UNIT.get(primary_role, facts.ARAB_ARCHER)
         role_unit_cost = int(eff_costs.get(role_unit, 60))
-        final_gold = int(steps[-1][1]["gold"])
         affordable_primary = final_gold // max(1, role_unit_cost)
         chest_gate = next(
             (g for g in bundle.military_intent.gates if g.gate_name == "military.defence_chest"),
@@ -617,11 +678,13 @@ def simulate_pack_switches(
         results.append(
             {
                 "scenario": label,
+                "gold": final_gold,
                 "active_ace": bundle.active_ace,
                 "active_strategy": bundle.active_strategy,
                 "switched_ace": switched_any,
                 "dwell_passed": bool(bundle.portfolio_intent.params.get("dwell_passed", False)),
                 "portfolio_action": bundle.portfolio_intent.action,
+                "economy_action": bundle.economy_intent.action,
                 "military_action": bundle.military_intent.action,
                 "primary_role": primary_role,
                 "primary_unit_cost": role_unit_cost,
@@ -632,7 +695,7 @@ def simulate_pack_switches(
             }
         )
 
-    return {
+    out: dict[str, Any] = {
         "pack_id": pack.id,
         "pack_name": pack.name,
         "balance": bal,
@@ -644,12 +707,17 @@ def simulate_pack_switches(
         "switch_count": sum(1 for r in results if r["switched_ace"]),
         "scenarios": results,
     }
+    if eff_start_gold is not None:
+        out["start_gold"] = eff_start_gold
+    return out
 
 
-def simulate_pack_switches_both_balances(pack: AIPackV2) -> dict[str, Any]:
+def simulate_pack_switches_both_balances(
+    pack: AIPackV2, *, start_gold: int | None = None
+) -> dict[str, Any]:
     """Compare MindEngine posture switching and military unit economics across Vanilla 1.41 and Ascension 1.2.0."""
-    vanilla_rep = simulate_pack_switches(pack, balance="vanilla")
-    ascension_rep = simulate_pack_switches(pack, balance="ascension")
+    vanilla_rep = simulate_pack_switches(pack, balance="vanilla", start_gold=start_gold)
+    ascension_rep = simulate_pack_switches(pack, balance="ascension", start_gold=start_gold)
     v_rows = {r["scenario"]: r for r in vanilla_rep["scenarios"]}
     a_rows = {r["scenario"]: r for r in ascension_rep["scenarios"]}
     divergent = [
@@ -682,7 +750,7 @@ def simulate_pack_switches_both_balances(pack: AIPackV2) -> dict[str, Any]:
         for uid in sorted(set(v_costs) | set(a_costs))
         if v_costs.get(uid) != a_costs.get(uid)
     }
-    return {
+    comp: dict[str, Any] = {
         "pack_id": pack.id,
         "pack_name": pack.name,
         "primary_strategy": pack.portfolio.primary_strategy,
@@ -696,6 +764,64 @@ def simulate_pack_switches_both_balances(pack: AIPackV2) -> dict[str, Any]:
             "unit gold cost deltas between Vanilla 1.41 and Ascension 1.2.0 act on military "
             "actions, defence-chest sizing, and primary-unit affordability."
         ),
+    }
+    if start_gold is not None:
+        comp["start_gold"] = int(start_gold)
+    return comp
+
+
+def simulate_pack_switches_by_gold(
+    pack: AIPackV2,
+    *,
+    balance: str = "vanilla",
+    both_balances: bool = False,
+    gold_tiers: Sequence[int] = SIMULATE_GOLD_TIERS,
+) -> dict[str, Any]:
+    """Run MindEngine switch sweeps across multiple SHC start-gold tiers (0/2k/3k/10k)."""
+    tiers = tuple(int(g) for g in gold_tiers)
+    if both_balances:
+        per_tier: dict[str, Any] = {
+            str(g): simulate_pack_switches_both_balances(pack, start_gold=g) for g in tiers
+        }
+        return {
+            "pack_id": pack.id,
+            "pack_name": pack.name,
+            "primary_strategy": pack.portfolio.primary_strategy,
+            "both_balances": True,
+            "gold_tiers": list(tiers),
+            "tiers": per_tier,
+        }
+
+    bal = str(balance).strip().lower()
+    per_tier_single: dict[str, Any] = {
+        str(g): simulate_pack_switches(pack, balance=bal, start_gold=g) for g in tiers
+    }
+    scenario_names = (
+        [r["scenario"] for r in per_tier_single[str(tiers[0])]["scenarios"]] if tiers else []
+    )
+    divergent_across_gold: list[str] = []
+    for scen in scenario_names:
+        sigs = set()
+        for g in tiers:
+            row = next(r for r in per_tier_single[str(g)]["scenarios"] if r["scenario"] == scen)
+            sigs.add(
+                (
+                    row["active_ace"],
+                    row["active_strategy"],
+                    row["economy_action"],
+                    row["military_action"],
+                )
+            )
+        if len(sigs) > 1:
+            divergent_across_gold.append(scen)
+    return {
+        "pack_id": pack.id,
+        "pack_name": pack.name,
+        "balance": bal,
+        "primary_strategy": pack.portfolio.primary_strategy,
+        "gold_tiers": list(tiers),
+        "tiers": per_tier_single,
+        "divergent_scenarios_across_gold": divergent_across_gold,
     }
 
 
@@ -801,83 +927,11 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_simulate_switches(args: argparse.Namespace) -> int:
-    path = Path(args.pack_json)
-    try:
-        raw = _load_json_file(path)
-    except ValueError as exc:
-        print(f"FAIL simulate-switches: {exc}", file=sys.stderr)
-        return 1
-    fmt, pack, errors = validate_json_data(raw)
-    if errors or pack is None:
-        print(f"FAIL simulate-switches ({fmt}) {path}:", file=sys.stderr)
-        for err in errors:
-            print(f"  - {err}", file=sys.stderr)
-        return 1
-    if args.both_balances:
-        comp = simulate_pack_switches_both_balances(pack)
-        if args.json:
-            print(json.dumps(comp, indent=2))
-            return 0
-        print(
-            f"Switch Simulation (Vanilla vs Ascension): {comp['pack_name']} ({comp['pack_id']}) "
-            f"[primary={comp['primary_strategy']}]"
-        )
-        for bal_name in ("vanilla", "ascension"):
-            rep = comp["balances"][bal_name]
-            print(f"\n[{bal_name.upper()}]")
-            print(
-                f"{'Scenario':<21} {'Active Ace':<18} {'Active Strategy':<22} "
-                f"{'Switched':<9} {'Chest':>7} {'Margin':>7}"
-            )
-            print("-" * 90)
-            for row in rep["scenarios"]:
-                print(
-                    f"{row['scenario']:<21} {row['active_ace']:<18} {row['active_strategy']:<22} "
-                    f"{str(row['switched_ace']):<9} {float(row['defence_chest_gold']):>7.1f} "
-                    f"{float(row['margin']):>7.3f}"
-                )
-            print(
-                f"Distinct aces reached ({bal_name}): {len(rep['distinct_aces_activated'])}/"
-                f"{len(rep['defined_aces'])} ({', '.join(rep['distinct_aces_activated'])})"
-            )
-        print(
-            "\nDivergent ace/strategy scenarios (vanilla vs ascension): "
-            + (", ".join(comp["divergent_scenarios"]) if comp["divergent_scenarios"] else "none")
-        )
-        print(
-            "Divergent military action scenarios (vanilla vs ascension): "
-            + (
-                ", ".join(comp["military_action_divergent_scenarios"])
-                if comp["military_action_divergent_scenarios"]
-                else "none"
-            )
-        )
-        print(
-            "Divergent military/economics scenarios (vanilla vs ascension): "
-            + (
-                ", ".join(comp["military_divergent_scenarios"])
-                if comp["military_divergent_scenarios"]
-                else "none"
-            )
-        )
-        delta_parts = [
-            f"u{uid}:{d['vanilla']}->{d['ascension']}"
-            for uid, d in sorted(comp["unit_gold_cost_deltas"].items())
-        ]
-        print(
-            f"Unit gold cost deltas ({len(delta_parts)} units, vanilla -> ascension): "
-            + (", ".join(delta_parts) if delta_parts else "none")
-        )
-        print(f"Note: {comp['comparison_note']}")
-        return 0
-    report = simulate_pack_switches(pack)
-    if args.json:
-        print(json.dumps(report, indent=2))
-        return 0
+def _print_single_switch_report(report: Mapping[str, Any]) -> None:
+    gold_tag = f", start_gold={report['start_gold']}" if "start_gold" in report else ""
     print(
         f"Switch Simulation: {report['pack_name']} ({report['pack_id']}) "
-        f"[primary={report['primary_strategy']}]"
+        f"[primary={report['primary_strategy']}{gold_tag}]"
     )
     print(
         f"{'Scenario':<21} {'Active Ace':<20} {'Active Strategy':<24} {'Switched':<9} {'Margin':>7}"
@@ -893,6 +947,114 @@ def _cmd_simulate_switches(args: argparse.Namespace) -> int:
         f"Distinct aces reached: {len(report['distinct_aces_activated'])}/"
         f"{len(report['defined_aces'])} ({', '.join(report['distinct_aces_activated'])})"
     )
+
+
+def _print_both_balances_report(comp: Mapping[str, Any]) -> None:
+    gold_tag = f", start_gold={comp['start_gold']}" if "start_gold" in comp else ""
+    print(
+        f"Switch Simulation (Vanilla vs Ascension): {comp['pack_name']} ({comp['pack_id']}) "
+        f"[primary={comp['primary_strategy']}{gold_tag}]"
+    )
+    for bal_name in ("vanilla", "ascension"):
+        rep = comp["balances"][bal_name]
+        print(f"\n[{bal_name.upper()}]")
+        print(
+            f"{'Scenario':<21} {'Active Ace':<18} {'Active Strategy':<22} "
+            f"{'Switched':<9} {'Chest':>7} {'Margin':>7}"
+        )
+        print("-" * 90)
+        for row in rep["scenarios"]:
+            print(
+                f"{row['scenario']:<21} {row['active_ace']:<18} {row['active_strategy']:<22} "
+                f"{str(row['switched_ace']):<9} {float(row['defence_chest_gold']):>7.1f} "
+                f"{float(row['margin']):>7.3f}"
+            )
+        print(
+            f"Distinct aces reached ({bal_name}): {len(rep['distinct_aces_activated'])}/"
+            f"{len(rep['defined_aces'])} ({', '.join(rep['distinct_aces_activated'])})"
+        )
+    print(
+        "\nDivergent ace/strategy scenarios (vanilla vs ascension): "
+        + (", ".join(comp["divergent_scenarios"]) if comp["divergent_scenarios"] else "none")
+    )
+    print(
+        "Divergent military action scenarios (vanilla vs ascension): "
+        + (
+            ", ".join(comp["military_action_divergent_scenarios"])
+            if comp["military_action_divergent_scenarios"]
+            else "none"
+        )
+    )
+    print(
+        "Divergent military/economics scenarios (vanilla vs ascension): "
+        + (
+            ", ".join(comp["military_divergent_scenarios"])
+            if comp["military_divergent_scenarios"]
+            else "none"
+        )
+    )
+    delta_parts = [
+        f"u{uid}:{d['vanilla']}->{d['ascension']}"
+        for uid, d in sorted(comp["unit_gold_cost_deltas"].items())
+    ]
+    print(
+        f"Unit gold cost deltas ({len(delta_parts)} units, vanilla -> ascension): "
+        + (", ".join(delta_parts) if delta_parts else "none")
+    )
+    print(f"Note: {comp['comparison_note']}")
+
+
+def _cmd_simulate_switches(args: argparse.Namespace) -> int:
+    path = Path(args.pack_json)
+    try:
+        raw = _load_json_file(path)
+    except ValueError as exc:
+        print(f"FAIL simulate-switches: {exc}", file=sys.stderr)
+        return 1
+    fmt, pack, errors = validate_json_data(raw)
+    if errors or pack is None:
+        print(f"FAIL simulate-switches ({fmt}) {path}:", file=sys.stderr)
+        for err in errors:
+            print(f"  - {err}", file=sys.stderr)
+        return 1
+
+    gold_arg = getattr(args, "gold", None)
+    if gold_arg == "all":
+        multi = simulate_pack_switches_by_gold(
+            pack,
+            both_balances=bool(args.both_balances),
+        )
+        if args.json:
+            print(json.dumps(multi, indent=2))
+            return 0
+        for g in multi["gold_tiers"]:
+            print(f"\n=== Start Gold Tier: {g} ===")
+            if args.both_balances:
+                _print_both_balances_report(multi["tiers"][str(g)])
+            else:
+                _print_single_switch_report(multi["tiers"][str(g)])
+        if not args.both_balances:
+            div_g = multi.get("divergent_scenarios_across_gold") or []
+            print(
+                "\nDivergent scenarios across gold tiers: "
+                + (", ".join(div_g) if div_g else "none")
+            )
+        return 0
+
+    start_gold = int(gold_arg) if gold_arg is not None else None
+    if args.both_balances:
+        comp = simulate_pack_switches_both_balances(pack, start_gold=start_gold)
+        if args.json:
+            print(json.dumps(comp, indent=2))
+            return 0
+        _print_both_balances_report(comp)
+        return 0
+
+    report = simulate_pack_switches(pack, start_gold=start_gold)
+    if args.json:
+        print(json.dumps(report, indent=2))
+        return 0
+    _print_single_switch_report(report)
     return 0
 
 
@@ -958,6 +1120,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Run an offline posture sweep through MindEngine and report ace switches.",
     )
     p_sim.add_argument("pack_json", help="Path to ai-pack.v2 or strategy-author.v1 JSON.")
+    p_sim.add_argument(
+        "--gold",
+        choices=("0", "2000", "3000", "10000", "all"),
+        default=None,
+        help="Optional start-gold tier to simulate (0, 2000, 3000, 10000, or all).",
+    )
     p_sim.add_argument(
         "--both-balances",
         action="store_true",

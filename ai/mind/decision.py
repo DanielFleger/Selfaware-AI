@@ -1260,6 +1260,8 @@ class MindEngine:
         has_allies = bool(ally_slots)
         enemy_units_list: list[Any] = []
         ally_units_list: list[Any] = []
+        enemy_hp_by_slot: dict[int, int] = {}
+        ally_combat_hp = 0
         for fu in seat_view.visible_foreign_units:
             owner = fu.owner
             if owner in enemy_slots:
@@ -1272,6 +1274,7 @@ class MindEngine:
                 is_combat = ut in combat_types
                 if is_combat:
                     enemy_combat_hp += hp
+                    enemy_hp_by_slot[owner] = enemy_hp_by_slot.get(owner, 0) + hp
                     if home is not None:
                         dx = fu.x - home_x
                         if dx < 0:
@@ -1290,18 +1293,41 @@ class MindEngine:
                     active_fighting = True
             elif has_allies and owner in ally_slots:
                 ally_units_list.append(fu)
+                hp = fu.health
+                if hp > 0 and fu.unit_type in combat_types:
+                    ally_combat_hp += hp
 
         lord_hp = seat_view.own_lord.health if seat_view.own_lord is not None else ctx.lord_max_hp
         lord_hp_frac = lord_hp / float(max(1, ctx.lord_max_hp))
 
-        # Evaluate offensive win probability against the single target enemy (average enemy army
-        # in multi-enemy FFA/2v2) rather than summing all FFA opponents simultaneously.
-        target_enemy_hp = (
-            float(enemy_combat_hp) / float(len(enemy_slots))
-            if len(enemy_slots) >= 2
-            else float(enemy_combat_hp)
+        # Coalition-aware offensive win probability:
+        # - Solo FFA enemies (`team == 0` or distinct teams) are evaluated as independent coalitions
+        #   so we never sum unrelated FFA opponents simultaneously.
+        # - Allied enemy coalitions (same `team > 0`, e.g. 1v3 coalition or 2v2) account for
+        #   same-team reinforcement strength (`weakest_member + 0.50 * teammates`), while our own
+        #   allied seats contribute symmetric `0.50 * ally_combat_hp` support in 2v2!
+        coalition_members: dict[tuple[str, int], list[int]] = {}
+        for eslot, eseat in enemy_slots.items():
+            eteam = getattr(eseat, "team", 0)
+            ckey = ("team", int(eteam)) if eteam and int(eteam) > 0 else ("solo", int(eslot))
+            coalition_members.setdefault(ckey, []).append(eslot)
+        if coalition_members:
+            coalition_eff_hps: list[float] = []
+            for members in coalition_members.values():
+                member_hps = [float(enemy_hp_by_slot.get(s, 0)) for s in members]
+                if len(member_hps) == 1:
+                    coalition_eff_hps.append(member_hps[0])
+                else:
+                    team_sum = sum(member_hps)
+                    min_m = min(member_hps)
+                    coalition_eff_hps.append(min_m + 0.50 * (team_sum - min_m))
+            target_enemy_hp = sum(coalition_eff_hps) / float(len(coalition_eff_hps))
+        else:
+            target_enemy_hp = float(enemy_combat_hp)
+        effective_own_hp = float(own_combat_hp) + (
+            0.50 * float(ally_combat_hp) if has_allies else 0.0
         )
-        l0_win_prob = (own_combat_hp + 300.0) / float(own_combat_hp + target_enemy_hp + 600.0)
+        l0_win_prob = (effective_own_hp + 300.0) / float(effective_own_hp + target_enemy_hp + 600.0)
         if eff_f8:
             # F8 computer-AI wave timing advantage strictly against eligible shc_ai seats
             l0_win_prob = min(0.95, l0_win_prob + 0.04)

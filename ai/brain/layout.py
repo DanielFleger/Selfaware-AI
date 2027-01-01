@@ -70,6 +70,10 @@ _FACTS = _facts()
 DOOR_ROOM = 1  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide; tiles around the tile in front of a door that stay free
 HUTS_PER_TREE = 3  # source: Daniel 06.10.2026 (docs/research/Spielwissen.md, "Drei Holzfaeller je Baum"): a grown tree holds nine units of wood, a woodcutter takes three a trip
 AT_A_TREE = 6  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide; tiles around a tree in which huts and trees count as standing at it
+HUT_DOOR = (
+    1,
+    3,
+)  # source: measured 30.12.2026 in 57 recorded lists of buildings (1840 of 1999 huts open below the middle of their 3x3 footprint)
 CROWD = 4  # source: reckoned 26.12.2026 for ten and twenty huts on places 2 and 3 of Green Haven (belege/
 # 2026-12-25_eroeffnung/huetten_verteilt.txt): a hut she has already ordered for a tree counts like so many tiles of way.
 # By tick 12000 it makes no difference (0, 4, 8, 12, 20 tiles and one hut a tree lie within 5 in a hundred); by tick
@@ -393,6 +397,72 @@ def hers_to_fell(trees, home, reach=None):
     """The trees her woodcutters are sent to: those within `reach` of her keep, and all of them only when none stands
     there. What counts trees for her - where a hut goes, where her stockpile pays - asks here."""
     return [tree for tree in trees if reach is None or distance(tree, home) <= reach] or list(trees)
+
+
+def _recorded_doors_map(recorded):
+    """Normalize optional `recorded` (`{corner: (ex, ey)}` or bridge building table) into `{corner: (ex, ey)}`."""
+    if not recorded:
+        return {}
+    if isinstance(recorded, dict) and "columns" in recorded and "rows" in recorded:
+        columns = recorded["columns"]
+        if "x" not in columns or "y" not in columns:
+            return {}
+        ex_name = "entry_x" if "entry_x" in columns else ("ex" if "ex" in columns else None)
+        ey_name = "entry_y" if "entry_y" in columns else ("ey" if "ey" in columns else None)
+        if ex_name is None or ey_name is None:
+            return {}
+        ix, iy = columns.index("x"), columns.index("y")
+        iex, iey = columns.index(ex_name), columns.index(ey_name)
+        mapped = {}
+        for row in recorded["rows"]:
+            door = (row[iex], row[iey])
+            if door != (0, 0):
+                mapped[(row[ix], row[iy])] = door
+        return mapped
+    if isinstance(recorded, dict):
+        return {
+            tuple(corner): tuple(door)
+            for corner, door in recorded.items()
+            if door is not None and tuple(door) != (0, 0)
+        }
+    return {}
+
+
+def hut_doors(corners, recorded=None):
+    """Where the huts with these corners open: the tile their woodcutters start from.
+
+    Prefers recorded `ex`/`ey` (or `entry_x`/`entry_y`) whenever present and non-`(0, 0)`—either
+    via the optional `recorded` mapping/building table or directly on each entry (dict with
+    `ex`/`ey` or `entry_x`/`entry_y`, or 4-tuple `(x, y, ex, ey)`)—falling back to
+    `(x + HUT_DOOR[0], y + HUT_DOOR[1])` when absent or `(0, 0)`."""
+    by_corner = _recorded_doors_map(recorded)
+    doors_out = []
+    for item in corners:
+        if isinstance(item, dict):
+            x, y = item["x"], item["y"]
+            ex = item.get("entry_x", item.get("ex"))
+            ey = item.get("entry_y", item.get("ey"))
+            if ex is not None and ey is not None and (ex, ey) != (0, 0):
+                doors_out.append((ex, ey))
+            else:
+                doors_out.append(by_corner.get((x, y), (x + HUT_DOOR[0], y + HUT_DOOR[1])))
+        elif len(item) >= 4:
+            x, y, ex, ey = item[0], item[1], item[2], item[3]
+            if ex is not None and ey is not None and (ex, ey) != (0, 0):
+                doors_out.append((ex, ey))
+            else:
+                doors_out.append(by_corner.get((x, y), (x + HUT_DOOR[0], y + HUT_DOOR[1])))
+        else:
+            x, y = item[0], item[1]
+            doors_out.append(by_corner.get((x, y), (x + HUT_DOOR[0], y + HUT_DOOR[1])))
+    return doors_out
+
+
+def for_huts(trees, home, granaries=(), reach=None):
+    """The trees a woodcutter's hut may go to: those `hers_to_fell` names, excluding trees within
+    `FARMLAND` tiles of any of her granaries so fertile farmland stays reserved for farms."""
+    trees = [tree for tree in trees if all(distance(tree, store) > FARMLAND for store in granaries)]
+    return hers_to_fell(trees, home, reach)
 
 
 def grove(trees, home, granaries=(), huts=(), reach=None, ordered=None, full=(), depot=None):

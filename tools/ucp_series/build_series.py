@@ -945,22 +945,17 @@ def _load_or_compile_pack(
     *,
     lobby_slot_override: str | None = None,
 ) -> tuple[Any, dict[str, Any] | None]:
-    """Load an `ai-pack.v2` JSON or compile a `strategy-author.v1` JSON into `(AIPackV2, op_policy)`."""
-    raw = json.loads(spec_path.read_text(encoding="utf-8"))
-    if not isinstance(raw, dict):
-        raise ValueError(f"Pack file {spec_path} must be a JSON object")
-    op_policy: dict[str, Any] | None = None
-    if raw.get("schema") == "strategy-author.v1":
-        from ai.mind.author import compile_author_spec
+    """Load an `ai-pack.v2` JSON or compile a `strategy-author.v1` JSON into `(AIPackV2, op_policy)`.
 
-        compiled = compile_author_spec(raw)
-        pack_dict = compiled.pack_v2.to_dict()
-        op_policy = _json_plain(compiled.operation_policy)
-    else:
-        pack_dict = dict(raw)
-    if lobby_slot_override is not None:
-        pack_dict["lobby_slot"] = str(lobby_slot_override).strip().lower()
-    pack = validate_pack(pack_dict)
+    Delegates to `tools.creator.load_pack_or_author` so scaffolded `strategy-author.v1`
+    files carrying creator-level `lobby_slot` compile cleanly without rejecting `lobby_slot`.
+    """
+    from tools.creator import load_pack_or_author
+
+    pack, op_policy, _src_fmt = load_pack_or_author(
+        spec_path,
+        lobby_slot_override=lobby_slot_override,
+    )
     return pack, op_policy
 
 
@@ -1658,7 +1653,10 @@ def main(argv: list[str] | None = None) -> int:
     for raw_ep in args.extra_pack:
         if ":" in raw_ep and not Path(raw_ep).exists():
             p_part, slot_part = raw_ep.rsplit(":", 1)
-            extra_items.append((Path(p_part), slot_part.strip() or None))
+            if len(p_part) > 1 and "/" not in slot_part and "\\" not in slot_part:
+                extra_items.append((Path(p_part), slot_part.strip() or None))
+            else:
+                extra_items.append((Path(raw_ep), None))
         else:
             extra_items.append((Path(raw_ep), None))
 

@@ -16,14 +16,16 @@ import weakref
 from typing import Any
 
 from ai.corpus.openshc_physics import discrete_scaling
-from ai.corpus.schema import LiveRuleset
+from ai.corpus.schema import VANILLA_NOMINAL_RANGES, LiveRuleset
 
 TOOLKIT_PROJECTION_VERSION = "openshc-tools-ai.v1"
+TOOLKIT_COMBAT_PROJECTION_VERSION = "openshc-tools-ai.combat.v2"
 
 _BALANCE_FP_CACHE: dict[int, tuple[weakref.ref[LiveRuleset], str]] = {}
 _PHYSICS_FP_CACHE: dict[int, tuple[weakref.ref[LiveRuleset], str]] = {}
 _TOOLKIT_BALANCE_FP_CACHE: dict[int, tuple[weakref.ref[LiveRuleset], str]] = {}
 _TOOLKIT_PHYSICS_FP_CACHE: dict[int, tuple[weakref.ref[LiveRuleset], str]] = {}
+_TOOLKIT_COMBAT_FP_CACHE: dict[int, tuple[weakref.ref[LiveRuleset], str]] = {}
 
 
 def _cache_get(
@@ -305,4 +307,60 @@ def toolkit_physics_fingerprint(rules: LiveRuleset) -> str:
     )
     digest = hashlib.sha256(raw).hexdigest()[:16]
     _cache_put(_TOOLKIT_PHYSICS_FP_CACHE, rules, digest)
+    return digest
+
+
+def _merge_canonical_int_table(
+    baseline: dict[int, int] | Any,
+    overrides: Any,
+) -> list[list[int]]:
+    merged = {int(k): int(v) for k, v in baseline.items()}
+    for k, v in overrides.items():
+        ik = int(k)
+        if ik in merged:
+            merged[ik] = int(v)
+    return [[k, merged[k]] for k in sorted(merged)]
+
+
+def toolkit_combat_payload(rules: LiveRuleset) -> dict[str, Any]:
+    """Project `LiveRuleset` onto the exact `OpenSHC-Tools-AI` v2 canonical combat JSON schema.
+
+    Schema version: `TOOLKIT_COMBAT_PROJECTION_VERSION` (`openshc-tools-ai.combat.v2`).
+    Merges `LiveRuleset` combat override maps onto the pinned SHC 1.41 HD (`3BB0A8C1`)
+    Vanilla baselines so Vanilla, live-RAM-probed, and rebalancer-overlay rulesets produce
+    the exact same JSON structure hashed by `openshc_facts.balance.combat_fingerprint`
+    and `js/openshc-balance.mjs:combatFingerprint`.
+    """
+    from ai.corpus import probe
+
+    return {
+        "version": TOOLKIT_COMBAT_PROJECTION_VERSION,
+        "unit_range": _merge_canonical_int_table(VANILLA_NOMINAL_RANGES, rules.unit_range),
+        "unit_health": _merge_canonical_int_table(probe._VANILLA_UNIT_HEALTH, rules.unit_health),
+        "unit_speed_level": _merge_canonical_int_table(
+            probe._VANILLA_UNIT_SPEED, rules.unit_speed_level
+        ),
+        "unit_arrow_damage": _merge_canonical_int_table(
+            probe._VANILLA_UNIT_ARROW_DAMAGE, rules.unit_arrow_damage
+        ),
+        "unit_xbow_damage": _merge_canonical_int_table(
+            probe._VANILLA_UNIT_XBOW_DAMAGE, rules.unit_xbow_damage
+        ),
+        "unit_stone_damage": _merge_canonical_int_table(
+            probe._VANILLA_UNIT_STONE_DAMAGE, rules.unit_stone_damage
+        ),
+        "siege_half_ammo": bool(rules.siege_half_ammo),
+    }
+
+
+def toolkit_combat_fingerprint(rules: LiveRuleset) -> str:
+    """Deterministic 16-hex SHA-256 combat digest matching `OpenSHC-Tools-AI` (`combat.v2`)."""
+    cached = _cache_get(_TOOLKIT_COMBAT_FP_CACHE, rules)
+    if cached is not None:
+        return cached
+    raw = json.dumps(toolkit_combat_payload(rules), separators=(",", ":"), sort_keys=True).encode(
+        "utf-8"
+    )
+    digest = hashlib.sha256(raw).hexdigest()[:16]
+    _cache_put(_TOOLKIT_COMBAT_FP_CACHE, rules, digest)
     return digest

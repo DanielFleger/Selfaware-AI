@@ -340,6 +340,7 @@ class Lines:
             self.views[view] = self.views.pop(view)
         for view in list(self.views)[: max(0, len(self.views) - max(KEPT, len(needed)))]:
             del self.views[view]
+            self.old.discard(view)
             self.split.pop(view, None)
 
     def rings(self, view, ends):

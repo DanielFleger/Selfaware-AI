@@ -86,6 +86,7 @@ import os
 import statistics
 import sys
 import typing
+import weakref
 
 
 def _beside(name):
@@ -183,6 +184,9 @@ _VANILLA_UNIT_SPEED = {
 }
 _FIGHT_RULES_CACHE = collections.OrderedDict()
 _FIGHT_RULES_CACHE_MAX = 64
+# Weakref-backed O(1) identity cache for immutable frozen rulesets (e.g. LiveRuleset, CombatRules)
+# whose MappingProxyType fields are unhashable: maps id(rules) -> (weakref, id(FIGHT), table).
+_FIGHT_RULES_OBJ_CACHE: dict[int, tuple[weakref.ref, int, dict]] = {}
 
 
 def _extract_unit_combat_maps(rules):
@@ -304,8 +308,8 @@ def fight_for_rules(rules):
 
     Returns global `FIGHT` directly when `rules is None`, Vanilla (`is_modded is False` or
     `provenance == "openshc_141_base"`), or when `rules` carries no combat stat overrides.
-    For modded rulesets (e.g. UCP3 Ascension 1.2.0), returns a stable cached dict (same `id()`
-    for `battle.FOUGHT` cache hits) overlaying live unit HP, melee, projectile, range, and pace.
+    For modded rulesets (e.g. UCP3 Ascension 1.2.0), uses an O(1) weakref-backed cache per
+    immutable `LiveRuleset` instance so hot ticks never rebuild sorted stat mappings.
     """
     if rules is None:
         return FIGHT
@@ -313,6 +317,26 @@ def fight_for_rules(rules):
         return FIGHT
     if getattr(rules, "provenance", None) == "openshc_141_base":
         return FIGHT
+
+    is_frozen = bool(getattr(getattr(rules, "__dataclass_params__", None), "frozen", False))
+    fight_id = id(FIGHT)
+    if is_frozen:
+        rid = id(rules)
+        obj_entry = _FIGHT_RULES_OBJ_CACHE.get(rid)
+        if obj_entry is not None:
+            ref, cached_fight_id, cached_table = obj_entry
+            if ref() is rules and cached_fight_id == fight_id:
+                return cached_table
+
+    def _remember_obj(tbl):
+        if is_frozen:
+            rid = id(rules)
+            try:
+                ref = weakref.ref(rules, lambda _r, _id=rid: _FIGHT_RULES_OBJ_CACHE.pop(_id, None))
+                _FIGHT_RULES_OBJ_CACHE[rid] = (ref, fight_id, tbl)
+            except TypeError:
+                pass
+        return tbl
 
     is_combat_rules = hasattr(rules, "unit_bolt_damage") or hasattr(rules, "unit_sling_damage")
     extracted = _extract_unit_combat_maps(rules)
@@ -332,13 +356,13 @@ def fight_for_rules(rules):
             speed_t,
         )
     ):
-        return FIGHT
+        return _remember_obj(FIGHT)
 
-    cache_key = (id(FIGHT), is_combat_rules, extracted)
+    cache_key = (fight_id, is_combat_rules, extracted)
     cached = _FIGHT_RULES_CACHE.get(cache_key)
     if cached is not None:
         _FIGHT_RULES_CACHE.move_to_end(cache_key)
-        return cached
+        return _remember_obj(cached)
 
     health = dict(FIGHT["health"])
     for uid, hp in health_t:
@@ -408,7 +432,7 @@ def fight_for_rules(rules):
     while len(_FIGHT_RULES_CACHE) >= _FIGHT_RULES_CACHE_MAX:
         _FIGHT_RULES_CACHE.popitem(last=False)
     _FIGHT_RULES_CACHE[cache_key] = table
-    return table
+    return _remember_obj(table)
 
 
 def _resolve_fight(s=None, fight=None):
@@ -558,6 +582,10 @@ _DEFENSE_REASSIGN_DWELL = (
     120  # ticks to damp non-urgent guard_home <-> rings_home <-> raid_at_home oscillation
 )
 _DEFENSE_NONURGENT = frozenset({"guard_home", "rings_home", "raid_at_home"})
+# Cohesive staging gate parameters for combined-arms campaigns (fast & slow wave arrival sync)
+_CAMPAIGN_STAGE_RADIUS = 16
+_CAMPAIGN_STAGE_READY_FRAC = 0.75
+_CAMPAIGN_STAGE_MAX_WAIT = 240
 _LEAD_HOME_MAX_NEW_GOALS = 6  # per-look budget for new distinct safe-ground _lead_home destinations
 _LEAD_HOME_MIN_NON_HARM_GOALS = (
     2  # guaranteed distinct non-harm goals per look so sustained fire_near never starves them
@@ -1120,9 +1148,20 @@ def raiding(s):
 
 def hunted(s):
     """(the tile, the enemy, how many of them) when assassins nobody sees tear her houses down, or None. Whose they are nobody
-    sees either: of him who can have most. When none of her enemies can have any, it is something else."""
-    at, enemy = s.get("struck_unseen"), guard.can_come(s)[0]
-    return (at[0], enemy, at[1]) if at and enemy else None
+    sees either: of him who can have most seen assassins, else the nearest standing enemy who has or had a mercenary post
+    (`s["posts"]`, F14 fairness)."""
+    at = s.get("struck_unseen")
+    if not at:
+        return None
+    enemy = guard.can_come(s)[0]
+    if enemy is None:
+        keeps, home = s.get("keeps") or {}, s.get("home")
+        posts = [e for e in (s.get("posts") or ()) if e in keeps]
+        if posts and home is not None:
+            enemy = min(posts, key=lambda e: (distance(keeps[e], home), e))
+        elif posts:
+            enemy = min(posts)
+    return (at[0], enemy, at[1]) if enemy is not None else None
 
 
 @dataclasses.dataclass
@@ -1143,6 +1182,8 @@ class CampaignState:
     siege_target_nr: int | None = None
     siege_waypoint: tuple[int, int] | None = None
     last_siege_escalation: dict[str, typing.Any] | None = None
+    stage_start_tick: int | None = None
+    stage_released: bool = False
 
 
 class _Goal(tuple):
@@ -1776,6 +1817,7 @@ class Council:
         if not lord:
             return []
         nr, at = lord["nr"], (lord["x"], lord["y"])
+        mind_hold_lord = s.get("lord_order") == "lord_hold_keep"
         there = {unit["nr"]: unit for unit in self._targets(s["threats"].get(s["me"], ()))}
         taken = {order["target"] for units, order in plan if units and order["verb"] == "attack"}
         table = self._fight(s)
@@ -1784,7 +1826,7 @@ class Council:
             for foe, unit in there.items()
             if unit["type"] in table["health"] and (unit["type"] == LORD or foe not in taken)
         ]
-        if foes and self._lord_wins(s, lord, at):
+        if not mind_hold_lord and foes and self._lord_wins(s, lord, at):
             before = self.given.get(nr, ("", None))[1]
 
             def first(foe):
@@ -1833,6 +1875,11 @@ class Council:
             under_ranged_fire=under_ranged,
         )
         self.lord_safety = decision
+        min_hp_frac = s.get("lord_sortie_min_hp_frac")
+        if min_hp_frac is not None:
+            hp_frac = float(health) / float(max(1, full))
+            if hp_frac < max(float(fortress.CRITICAL_LORD_HP_RATIO), float(min_hp_frac)):
+                return False
         return left > 0 and decision.allowed
 
     @staticmethod
@@ -2953,12 +3000,18 @@ class Council:
 
         short = {place: lacking(place, found) for place, found in threats.items()}
         short = {place: number for place, number in short.items() if number > 0}
+        team_action = s.get("team_action")
+        ally_def_prio = float(s.get("ally_defense_priority", 1.0))
+        mind_defend_ally = team_action == "defend_ally"
         relief_plans = self.ally_relief_plans(s, taken=taken)
         if not short:
-            # Proactive ETA-based 2v2 relief enabled by default: intercept enemy bands marching on
-            # or outnumbering an ally when we have spare mobile defenders beyond keep defense.
-            # Skip allies whose battle.needed at their keep already proved they hold their own
-            # against all threats (unless their lord is wounded or an outside band is approaching).
+            # Proactive ETA-based 2v2 relief: intercept enemy bands marching on or threatening an
+            # ally when we have spare mobile defenders beyond keep defense. Mind `defend_ally`
+            # (or high `ally_defense_priority`) dispatches proactive support even before an ally's
+            # Lord is wounded; very low `ally_defense_priority` skips speculative proactive relief.
+            if ally_def_prio <= 0.35 and not mind_defend_ally:
+                self.helpers = None
+                return []
             full_lord = table["health"][LORD]
             lords_hp = s.get("lords_health") or {}
             bands = s.get("bands") or ()
@@ -2970,7 +3023,13 @@ class Council:
                     and distance(b["centre"], s["keeps"][ally]) > HOME_RADIUS
                     for b in bands
                 )
-                if ally in threats and not ally_wounded and not outside_approaching:
+                if (
+                    ally in threats
+                    and not ally_wounded
+                    and not outside_approaching
+                    and not mind_defend_ally
+                    and ally_def_prio < 1.25
+                ):
                     continue
                 going = [nr for nr in plan.unit_ids if nr not in taken]
                 if not going:
@@ -3108,6 +3167,8 @@ class Council:
         st.lord_finish_lock = None
         st.siege_target_nr = None
         st.siege_waypoint = None
+        st.stage_start_tick = None
+        st.stage_released = False
         self._campaign_aborted_pic = self.pictures
         self._campaign_last_count = 0
         self.campaign_out = set()
@@ -3426,6 +3487,36 @@ class Council:
             else []
         )
 
+        teams_map = s.get("teams") or {}
+        field_map = s.get("field") or {}
+
+        def _coalition_defense(cand):
+            """Effective defending strength for `cand` including same-team allied enemy
+            reinforcements (nearby allied keeps <= 110 tiles & active same-team field forces).
+            Distant (>110 tiles) passive allied keeps are NOT naively summed, preserving 1v3
+            decisive local-superiority pushes against isolated coalition members."""
+            own_def = int(defence_map.get(cand, 0))
+            cand_team = teams_map.get(cand)
+            if not cand_team or int(cand_team) <= 0 or cand not in keeps:
+                return own_def
+            cand_keep = keeps[cand]
+            extra = 0.0
+            for ally_e in eligible:
+                if ally_e == cand:
+                    continue
+                if teams_map.get(ally_e) != cand_team:
+                    continue
+                if ally_e in keeps:
+                    d_keep = distance(keeps[ally_e], cand_keep)
+                    if d_keep <= 60:
+                        extra += 0.50 * int(defence_map.get(ally_e, 0))
+                    elif d_keep <= 110:
+                        extra += 0.25 * int(defence_map.get(ally_e, 0))
+                ally_field = int(field_map.get(ally_e, 0))
+                if ally_field >= 4:
+                    extra += 0.50 * ally_field
+            return own_def + int(round(extra))
+
         def _required_strength(cand, his_def_count):
             if _siege_in_support_range(cand):
                 return max(min_start_total, int(his_def_count * 0.95))
@@ -3450,6 +3541,8 @@ class Council:
                 st.lord_finish_lock = None
                 st.siege_target_nr = None
                 st.siege_waypoint = None
+                st.stage_start_tick = None
+                st.stage_released = False
                 cur_dist_target = st.best_dist
 
             # Batch reinforcements: NEVER trickle 1-by-1 once campaign has left assembly!
@@ -3457,7 +3550,7 @@ class Council:
             reinf_batch = max(4, min_start_total // 4)
             if st.mode == "harass" and assault_enabled:
                 # Upgrade active harass to full assault once combined force meets assault threshold
-                his_def_chk = int(defence_map.get(target, 0))
+                his_def_chk = _coalition_defense(target)
                 req_str = _required_strength(target, his_def_chk)
                 comb_m = len(committed_melee) + len(spare_melee)
                 comb_r = len(committed_ranged) + len(spare_ranged)
@@ -3466,6 +3559,8 @@ class Council:
                     comb_m >= min_start_melee or comb_r >= max(10, min_start_total) or comb_m >= 2
                 ):
                     st.mode = "assault"
+                    st.stage_start_tick = None
+                    st.stage_released = False
                     st.unit_ids.update(new_spare)
                     committed_melee = [*committed_melee, *spare_melee]
                     committed_ranged = [*committed_ranged, *spare_ranged]
@@ -3494,7 +3589,7 @@ class Council:
                 ordered_targets.append(self.ffa_target)
             for e in sorted(
                 eligible,
-                key=lambda e: (int(defence_map.get(e, 0)), distance(home, keeps[e]), e),
+                key=lambda e: (_coalition_defense(e), distance(home, keeps[e]), e),
             ):
                 if e not in ordered_targets:
                     ordered_targets.append(e)
@@ -3503,8 +3598,8 @@ class Council:
             assault_target = None
             if assault_enabled:
                 for cand in ordered_targets:
-                    # Strictly the targeted enemy's defense count (never summed across 1v3 coalitions!)
-                    cand_def = int(defence_map.get(cand, 0))
+                    # Coalition-aware effective defending strength (target + nearby/field same-team allies)
+                    cand_def = _coalition_defense(cand)
                     req_str = _required_strength(cand, cand_def)
                     melee_ready = len(spare_melee) >= min_start_melee and push_total >= req_str
                     ranged_heavy_ready = (
@@ -3522,6 +3617,8 @@ class Council:
                 st.launch_tick = tick
                 st.last_progress_tick = tick
                 st.mode = "assault"
+                st.stage_start_tick = None
+                st.stage_released = False
                 committed_melee = list(spare_melee)
                 committed_ranged = list(spare_ranged)
                 located = [nr for nr in st.unit_ids if nr in positions]
@@ -4209,6 +4306,87 @@ class Council:
         if escort_assigned:
             active_ranged = [nr for nr in active_ranged if nr not in escort_assigned]
             active_melee = [nr for nr in active_melee if nr not in escort_assigned]
+
+        # --- Cohesive Wave Staging Gate (Arrival Synchronization at `st.rally_point`) ---
+        # Prevent fast Horse Archers / Archers from sprinting ahead of slow Swordsmen into piecemeal
+        # slaughter: when fast & slow components diverge (> 16 tiles apart) while approaching, hold
+        # leading elements at `st.rally_point` until >= 75% of the wave gathers, with bounded
+        # `_CAMPAIGN_STAGE_MAX_WAIT` timeout + immediate release if under fire or enemy Lord exposed!
+        staging_hold = False
+        rally_pt = st.rally_point or _standoff(home, enemy_keep, 32)
+        if st.mode == "assault" and not st.stage_released:
+            wave_units = active_melee + active_ranged
+            under_fire = any(fights.get(nr) is not None for nr in wave_units) or any(
+                distance(h_pt, positions[nr]) <= 16
+                for nr in wave_units
+                for h_pt in hostile.values()
+            )
+            lord_exposed = (
+                enemy_lord_alive
+                and not lord_unreachable
+                and (lord_wounded or (his_def <= 6 and dist_target <= 45))
+            )
+            already_assaulting = (
+                lord_finish_lock or needs_breach or dist_target <= 32 or min_melee_dist <= 32
+            )
+            if already_assaulting or under_fire or lord_exposed or not wave_units:
+                st.stage_released = True
+            else:
+                group_spread = (
+                    distance(centre(active_melee, positions), centre(active_ranged, positions))
+                    if (active_melee and active_ranged)
+                    else 0
+                )
+                at_rally = sum(
+                    1
+                    for nr in wave_units
+                    if distance(positions[nr], rally_pt) <= _CAMPAIGN_STAGE_RADIUS
+                )
+                any_ahead = any(
+                    distance(positions[nr], enemy_keep) <= distance(rally_pt, enemy_keep) + 8
+                    for nr in wave_units
+                )
+                ready_need = max(1, math.ceil(len(wave_units) * _CAMPAIGN_STAGE_READY_FRAC))
+                if at_rally >= ready_need:
+                    st.stage_released = True
+                elif (at_rally >= 1 or any_ahead) and group_spread > _CAMPAIGN_STAGE_RADIUS:
+                    if st.stage_start_tick is None:
+                        st.stage_start_tick = tick
+                    if (tick - st.stage_start_tick) >= _CAMPAIGN_STAGE_MAX_WAIT or (
+                        tick - st.launch_tick
+                    ) >= 3 * _CAMPAIGN_STAGE_MAX_WAIT:
+                        st.stage_released = True
+                    else:
+                        staging_hold = True
+                        st.phase = "stage"
+                        st.rally_point = rally_pt
+
+        if staging_hold:
+            stage_spot = (
+                _snap_walkable(
+                    rally_pt,
+                    force_center,
+                    enemy_keep,
+                    max(40.0, distance(rally_pt, enemy_keep) + 12.0),
+                    origin=force_center,
+                )
+                or rally_pt
+            )
+            if active_ranged:
+                orders.append(
+                    (
+                        active_ranged,
+                        self._order(s, "strike", "move", stage_spot, "campaign_assault", target),
+                    )
+                )
+            if active_melee:
+                orders.append(
+                    (
+                        active_melee,
+                        self._order(s, "strike", "move", stage_spot, "campaign_assault", target),
+                    )
+                )
+            return orders
 
         if active_ranged:
             r_center = centre(active_ranged, positions)
