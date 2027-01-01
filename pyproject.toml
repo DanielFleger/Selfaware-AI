@@ -28,7 +28,8 @@ exclude = ["/data/**", "**/target/**", "**/__pycache__/**", "*.pyc", "/audit/res
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # pytest finds the code itself; no caller has to set PYTHONPATH (tests/conftest.py hands it on to helper processes)
-pythonpath = ["src"]
+# "." for the tests that import ai: the command pytest, unlike python -m pytest, does not look in the folder it starts in
+pythonpath = ["src", "."]
 addopts = "-ra --strict-markers"
 # Limit per test, the one place. A test ended by it is "hung, not measured"; on Windows the add-on ends the whole run.
 timeout = 10  # time: Daniel 22.12.2026: "Wenn der test 2 sekunden hat dann reichen mir komplett 10 sekunden" # source: his answer in the SAI chat
