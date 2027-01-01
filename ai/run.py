@@ -64,6 +64,7 @@ engines.
 import atexit
 import collections
 import contextlib
+import copy
 import ctypes
 import dataclasses
 import datetime
@@ -933,7 +934,7 @@ class Player:
     ):
         self.aside = frozenset(aside)  # places that are nobody to her, whoever sits there (--aside)
         self.frozen = bool(frozen)
-        self._frozen_prior = frozen_prior
+        self._frozen_prior = copy.deepcopy(frozen_prior) if frozen_prior is not None else None
         self.match_uid = match_uid
         self._match_uid_file = match_uid_file
         self._active_match_uid = match_uid
@@ -1402,6 +1403,7 @@ class Player:
         self.ledger = ledger.ResourceLedger(pack=getattr(self, "mind_pack", None))
         self._ledger_epoch = int(getattr(self, "_load_epoch", 0))
         self._ledger_cmd_seq = 0
+        self._refresh_res_ids = set()
         self.takings = takings.TakingsBook(
             rules=self.rules,
             unit_prices=self._live_unit_prices(),
@@ -1523,6 +1525,8 @@ class Player:
         else:
             self.riders.reset()
         self._owned_rider_ids = set()
+        self._worker_hunt_targets = {}
+        self._worker_hunt_slots = {}
         self._last_garrison_walk_ok = True
         self.said_of, self.top, self.guard_said = {}, None, None
         self.lord_line = None  # what she said last about her own lord (lord_goes)
@@ -1543,6 +1547,7 @@ class Player:
         self._opening_start_sig = None
         self._opening_start_gold = 0
         self._start_gold_seen = 0
+        self._peak_gold_seen = 0
         self._road_reach_cache = {}
         self._road_reach_rev = None
         self._fortress_terrain_cache = None
@@ -2866,7 +2871,7 @@ class Player:
         provided, otherwise defaults to a clean empty prior."""
         if self.frozen:
             if self._pinned_prior_matches(getattr(self, "_frozen_prior", None)):
-                prior_known = self._frozen_prior.get("known") or {}
+                prior_known = copy.deepcopy(self._frozen_prior.get("known") or {})
                 counted = {int(k): float(v) for k, v in prior_known.items()}
                 months = int(self._frozen_prior.get("months", 0) or 0)
             else:
@@ -3122,18 +3127,21 @@ class Player:
         keeps = self.standing(view)
         live_fight = self._live_fight()
         picture = self._read_situation(view, living_visible, keeps, moves, stuck, self.lords)
+        if "_observed_goods" not in picture and isinstance(picture.get("goods"), dict):
+            picture["_observed_goods"] = dict(picture["goods"])
         if leading and seen.get("tick") is not None:
             picture["_obs_tick"] = int(seen["tick"])
         picture["fight"] = live_fight
         picture["rules"] = self.rules
         picture["fairness_profile"] = self.fairness_profile
         picture["strict_fairness"] = self.fairness_profile == "fair_human_strict"
-        if tick < 400:
-            eff_start_g = int(picture.get("gold", 0) or 0) + int(
-                picture.get("pending_start_gold", 0) or 0
-            )
-            if eff_start_g > int(getattr(self, "_start_gold_seen", 0) or 0):
-                self._start_gold_seen = eff_start_g
+        eff_gold_now = int(picture.get("gold", 0) or 0) + int(
+            picture.get("pending_start_gold", 0) or 0
+        )
+        if eff_gold_now > int(getattr(self, "_peak_gold_seen", 0) or 0):
+            self._peak_gold_seen = eff_gold_now
+        if tick < 400 and eff_gold_now > int(getattr(self, "_start_gold_seen", 0) or 0):
+            self._start_gold_seen = eff_gold_now
         self.lords.update(picture["lord_tiles"])
         self.sighted(tick, picture)
         self.foes = [self.castles[place] for place in picture["enemies"] if place in self.castles]
@@ -4771,6 +4779,22 @@ class Player:
         self._ledger_cmd_seq = getattr(self, "_ledger_cmd_seq", 0) + 1
         return f"{prefix}:{self.slot}:{self._ledger_cmd_seq}"
 
+    def _sync_ledger_observed_deduction(self, *, gold=0.0, wood=0.0, stone=0.0, peasants=0):
+        """Reflect an already-deducted & committed spend immediately in `self.ledger._observed`
+        so same-look callers see updated `available()` without waiting for another `begin_look()`."""
+        led = getattr(self, "ledger", None)
+        if led is None or not hasattr(led, "_observed"):
+            return
+        for key, spent in (
+            ("gold", gold),
+            ("wood", wood),
+            ("stone", stone),
+            ("peasants", peasants),
+        ):
+            amt = float(spent or 0.0)
+            if amt > 0.0:
+                led._observed[key] = max(0.0, float(led._observed.get(key, 0.0)) - amt)
+
     def _refresh_resource_ledger(self, picture, tick, *, men=True, chest=True, stone_claims=None):
         """Build a clean per-look `ResourceLedger` snapshot covering gold/stone/wood/peasants.
 
@@ -4781,25 +4805,31 @@ class Player:
         - First-class `lord_guard` claim included consistently across `gold_to_spare()`, `means()`,
           `supply()`, `bastion()`, `manage_siege_production()`, and `buy_stone()`.
         - Independent claims (`keep_guard`, `raid`, `escort`, `strike`, stone claims) SUMMED.
+        - Same-tick refreshes preserve active transactional/subsystem reservations so an active
+          stone/gold/wood hold (e.g., barracks or building batch) is NEVER wiped mid-look.
         """
         led = getattr(self, "ledger", None)
         epoch = int(getattr(self, "_load_epoch", 0))
         if led is None or getattr(self, "_ledger_epoch", epoch) != epoch:
             led = self.ledger = ledger.ResourceLedger(pack=getattr(self, "mind_pack", None))
             self._ledger_epoch = epoch
+            self._refresh_res_ids = set()
         else:
             led.set_priority_order_for_pack(getattr(self, "mind_pack", None))
         now_tick = int(
             tick if tick is not None else picture.get("tick", getattr(self, "_tick", 0)) or 0
         )
         if not picture.get("blind", True):
-            holds = self.mason.holds + self.warning(picture)
-            earned = int((picture.get("means") or {}).get("income", 0) * holds)
-            wc_pic = dict(picture, coming=self.coming)
-            if "army" not in wc_pic:
-                wc_pic["army"] = {"melee": [], "ranged": [], "raiders": []}
-            ready = self._watch_chest(wc_pic)
-            self.chest_seen = max(0, ready - earned)
+            try:
+                holds = self.mason.holds + self.warning(picture)
+                earned = int((picture.get("means") or {}).get("income", 0) * holds)
+                wc_pic = dict(picture, coming=self.coming)
+                if "army" not in wc_pic:
+                    wc_pic["army"] = {"melee": [], "ranged": [], "raiders": []}
+                ready = self._watch_chest(wc_pic)
+                self.chest_seen = max(0, ready - earned)
+            except KeyError:
+                pass
         chest_floor = 0.0
         mind_chest = 0
         if chest and self.chest_seen > 0:
@@ -4820,20 +4850,59 @@ class Player:
         raw_peasants = (picture.get("means") or {}).get("idle")
         if raw_peasants is None:
             raw_peasants = picture.get("idle_peasants", 0)
+        pic_obs = {
+            "gold": float(picture.get("gold", 0) or 0),
+            "stone": float(picture.get("stone", 0) or 0),
+            "wood": float(picture.get("wood", 0) or 0),
+            "peasants": float(max(0, int(raw_peasants or 0))),
+        }
+        same_tick = led.tick == now_tick
+        refresh_ids = getattr(self, "_refresh_res_ids", None)
+        if refresh_ids is None:
+            refresh_ids = self._refresh_res_ids = set()
+        preserved_res = []
+        preserved_tokens = {}
+        if same_tick:
+            preserved_res = [
+                r
+                for r in led._reservations
+                if r.status == "active" and r.reservation_id not in refresh_ids
+            ]
+            preserved_tokens = dict(led._active_tokens)
+            for key in ("gold", "stone", "wood", "peasants"):
+                prev_obs = float(led._observed.get(key, 0.0))
+                if preserved_res or led.unsettled(key) > 0.0:
+                    if prev_obs > 0.0 or pic_obs[key] <= 0.0 or preserved_res:
+                        pic_obs[key] = prev_obs
         led.begin_look(
             now_tick,
-            gold=float(picture.get("gold", 0) or 0),
-            stone=float(picture.get("stone", 0) or 0),
-            wood=float(picture.get("wood", 0) or 0),
-            peasants=max(0, int(raw_peasants or 0)),
+            gold=pic_obs["gold"],
+            stone=pic_obs["stone"],
+            wood=pic_obs["wood"],
+            peasants=max(0, int(pic_obs["peasants"])),
             clear_ephemeral=True,
             defense_chest_floor=chest_floor,
         )
+        if preserved_res or preserved_tokens:
+            existing_ids = {r.reservation_id for r in led._reservations}
+            for r in preserved_res:
+                if r.reservation_id not in existing_ids:
+                    led._reservations.append(r)
+                    existing_ids.add(r.reservation_id)
+            led._active_tokens.update(preserved_tokens)
+        new_refresh_ids = set()
+
+        def _add_refresh_res(*args, **kwargs):
+            r = led.reserve(*args, **kwargs)
+            if r is not None and hasattr(r, "reservation_id"):
+                new_refresh_ids.add(r.reservation_id)
+            return r
+
         if army.GOLD_RESERVE > 0:
-            led.reserve(purpose="reserve", priority=100, gold=float(army.GOLD_RESERVE))
+            _add_refresh_res(purpose="reserve", priority=100, gold=float(army.GOLD_RESERVE))
         # Shared defense coverage group: chest_seen, open defence need, and Mind defense chest overlap via max().
         if chest and self.chest_seen > 0:
-            led.reserve(
+            _add_refresh_res(
                 purpose="defense",
                 priority=90,
                 gold=float(self.chest_seen),
@@ -4841,7 +4910,7 @@ class Player:
             )
         def_men_gold = self.price_of_men("defence")
         if def_men_gold > 0:
-            led.reserve(
+            _add_refresh_res(
                 purpose="defense",
                 priority=90,
                 gold=float(def_men_gold),
@@ -4851,7 +4920,7 @@ class Player:
             mil_action = self.mind_decision.military_intent.action
             eco_intent = self.mind_decision.economy_intent
             if mind_chest > 0:
-                led.reserve(
+                _add_refresh_res(
                     purpose="defense",
                     priority=90,
                     gold=float(mind_chest),
@@ -4861,7 +4930,7 @@ class Player:
                 "defend_home",
                 "emergency_home_defense",
             ):
-                led.reserve(
+                _add_refresh_res(
                     purpose="economy",
                     priority=60,
                     gold=float(max(100, int(round(0.25 * max(0, float(picture.get("gold", 0))))))),
@@ -4869,21 +4938,22 @@ class Player:
         # First-class `lord_guard` claim (consistent across gold_to_spare, means, buy_stone!)
         lg_gold = self.price_of_men("lord_guard")
         if lg_gold > 0:
-            led.reserve(purpose="lord_guard", priority=85, gold=float(lg_gold))
+            _add_refresh_res(purpose="lord_guard", priority=85, gold=float(lg_gold))
         # Independent recruitment claims: SUMMED
         for purpose_name, prio in (("keep_guard", 80), ("raid", 50), ("escort", 55)):
             amt = self.price_of_men(purpose_name)
             if amt > 0:
-                led.reserve(purpose=purpose_name, priority=prio, gold=float(amt))
+                _add_refresh_res(purpose=purpose_name, priority=prio, gold=float(amt))
         if men:
             strike_gold = self.price_of_men("strike")
             if strike_gold > 0:
-                led.reserve(purpose="offense", priority=45, gold=float(strike_gold))
+                _add_refresh_res(purpose="offense", priority=45, gold=float(strike_gold))
         # Independent stone claims: SUMMED (ring + siege_reload + barracks + bastion + blacksmith + granary)
         if stone_claims:
             for purpose_name, qty in stone_claims:
                 if qty > 0:
-                    led.reserve(purpose=purpose_name, priority=70, stone=float(qty))
+                    _add_refresh_res(purpose=purpose_name, priority=70, stone=float(qty))
+        self._refresh_res_ids = new_refresh_ids
         return led.snapshot()
 
     def pays(
@@ -4978,6 +5048,8 @@ class Player:
         tick = view["tick"]
         self._tick = tick
         self._tick_spent = 0
+        if "_observed_goods" not in picture and isinstance(picture.get("goods"), dict):
+            picture["_observed_goods"] = dict(picture["goods"])
         prev_built = self.built if self.doors is not None else None
         prev_known = self.known_places if self._keep_known else {}
         self.trees_read = self._trees_tick == tick
@@ -5236,7 +5308,8 @@ class Player:
                 }
 
     def _extract_own_siege(self, picture, units_table):
-        """Populate `picture['own_mobile_siege']`, `mobile_siege_kinds`, and `own_tower_engines`."""
+        """Populate `picture['own_mobile_siege']`, `mobile_siege_kinds`, `own_tower_engines`,
+        and `unmanned_field_siege` (unmanned Catapult/Trebuchet/Battering Ram with `state == 6`)."""
         mobile_types = (
             siege.facts.CATAPULT,
             siege.facts.TREBUCHET,
@@ -5246,6 +5319,7 @@ class Player:
         mobile_ids = []
         mobile_kinds = {}
         tower_engines = []
+        unmanned_field_siege = []
         own_uids = {}
         positions = picture.get("positions")
         if positions is None:
@@ -5258,8 +5332,18 @@ class Player:
                 own_uids[unit["nr"]] = int(unit["uid"])
             utype = unit["type"]
             if utype in mobile_types:
-                # OpenSHC UpdateCatapult/UpdateBallista: state 6 (US_FIRE_WEAPONUnk) == unmanned
+                # OpenSHC UpdateCatapult/UpdateTrebuchet/UpdateBallista: state 6 == unmanned
                 if unit["state"] == 6:
+                    entry = {
+                        "nr": unit["nr"],
+                        "type": utype,
+                        "x": unit["x"],
+                        "y": unit["y"],
+                        "state": unit["state"],
+                    }
+                    if unit.get("uid") is not None:
+                        entry["uid"] = int(unit["uid"])
+                    unmanned_field_siege.append(entry)
                     continue
                 nr = unit["nr"]
                 mobile_ids.append(nr)
@@ -5279,6 +5363,7 @@ class Player:
         picture["own_mobile_siege"] = sorted(mobile_ids)
         picture["mobile_siege_kinds"] = mobile_kinds
         picture["own_tower_engines"] = tower_engines
+        picture["unmanned_field_siege"] = unmanned_field_siege
         if own_uids:
             pic_uids = dict(picture.get("unit_uids") or {})
             pic_uids.update(own_uids)
@@ -7065,9 +7150,11 @@ class Player:
                             actual_gold=float(spent_buy),
                             balance_already_deducted=True,
                         )
+                        self._sync_ledger_observed_deduction(gold=spent_buy)
                         self.pays(tick, spent_buy, deducted=True, purpose="fortification")
+                        obs_goods_b = picture.get("_observed_goods") or picture.get("goods") or {}
                         self.awaited[works.STONE] = (
-                            picture["goods"].get(works.STONE, 0),
+                            obs_goods_b.get(works.STONE, 0),
                             tick,
                             pieces,
                         )
@@ -7163,6 +7250,7 @@ class Player:
             self.ledger.commit(tok, actual_stone=float(needed_stone), balance_already_deducted=True)
             self._bastion_asked = (step.kind, step.corner, self.given(tick))
             self._deduct_materials(picture, stone=needed_stone)
+            self._sync_ledger_observed_deduction(stone=needed_stone)
             if step.kind == "gatehouse":
                 self.say(
                     "Takt %d: baut ein kleines Torhaus bei (%d,%d) (%d Stein) als Aufgang für ihren "
@@ -7283,8 +7371,16 @@ class Player:
                 )
             )
             or any(
-                int(units.get(ut, 0)) >= 1 for ut in (siege.facts.BALLISTA, siege.facts.MANGONEL)
+                int(units.get(ut, 0)) >= 1
+                for ut in (
+                    siege.facts.BALLISTA,
+                    siege.facts.MANGONEL,
+                    siege.facts.CATAPULT,
+                    siege.facts.TREBUCHET,
+                    siege.facts.BATTERING_RAM,
+                )
             )
+            or bool(picture.get("unmanned_field_siege"))
         ):
             return True
         fort_towers = picture.get("fortress_towers") or ()
@@ -7708,6 +7804,11 @@ class Player:
                     stone=guild_cost["stone"],
                     gold=guild_cost["gold"],
                 )
+                self._sync_ledger_observed_deduction(
+                    gold=guild_cost["gold"],
+                    wood=guild_cost["wood"],
+                    stone=guild_cost["stone"],
+                )
                 self.wood_built += guild_cost["wood"]
                 self.pays(tick, guild_cost["gold"], deducted=True, purpose="siege")
                 self.say(
@@ -7833,15 +7934,21 @@ class Player:
             and int(t.get("id", 0)) not in self._tower_mount_pending
             and int(t.get("id", 0)) not in self._tower_mount_cooldown_until
         ]
-        # Inspect live siege tents, tower ballistas/mangonels, and engineers from `seen`
+        # Inspect live siege tents, tower ballistas/mangonels, field siege engines, and engineers from `seen`
         tent_types = (
             corpus.schema.BT_CATAPULT,
             corpus.schema.BT_TREBUCHET,
             corpus.schema.BT_BATTERINGRAM,
         )
         tower_engine_types = (siege.facts.BALLISTA, siege.facts.MANGONEL)
+        field_engine_types = (
+            siege.facts.CATAPULT,
+            siege.facts.TREBUCHET,
+            siege.facts.BATTERING_RAM,
+        )
         live_engineers = []
         live_tower_engines = []
+        live_field_engines = []
         live_tents = []
         if seen:
             if seen.get("units") is not None:
@@ -7852,10 +7959,29 @@ class Player:
                         live_engineers.append(unit)
                     elif unit["type"] in tower_engine_types:
                         live_tower_engines.append(unit)
+                    elif unit["type"] in field_engine_types:
+                        live_field_engines.append(unit)
             if seen.get("buildings") is not None:
                 for bldg in self._iter_building_rows(seen["buildings"]):
                     if bldg["owner"] == self.slot and bldg["type"] in tent_types:
                         live_tents.append(bldg)
+        # Merge any unmanned field siege already extracted in `picture["unmanned_field_siege"]`
+        seen_field_nrs = {u["nr"] for u in live_field_engines}
+        for ufs in picture.get("unmanned_field_siege") or ():
+            if isinstance(ufs, dict) and ufs.get("nr") is not None:
+                ufs_nr = int(ufs["nr"])
+                if ufs_nr not in seen_field_nrs:
+                    live_field_engines.append(
+                        {
+                            "nr": ufs_nr,
+                            "type": int(ufs["type"]),
+                            "x": int(ufs["x"]),
+                            "y": int(ufs["y"]),
+                            "state": ufs.get("state", 6),
+                        }
+                    )
+                    seen_field_nrs.add(ufs_nr)
+        live_all_engines = [*live_tower_engines, *live_field_engines]
 
         busy_eng_states = (5, 109, 110)
         busy_engineers = sum(
@@ -7877,7 +8003,7 @@ class Player:
             )
         unmanned_ballista_crew = sum(
             int(siege.ENGINE_CREW_REQUIRED.get(eng_u["type"], 2))
-            for eng_u in live_tower_engines
+            for eng_u in live_all_engines
             if self._is_tower_engine_unmanned(eng_u, live_engineers, busy_eng_states)
         )
 
@@ -7969,6 +8095,7 @@ class Player:
                             balance_already_deducted=True,
                         )
                         self._deduct_materials(picture, gold=spent)
+                        self._sync_ledger_observed_deduction(gold=spent)
                         self.pays(tick, spent, deducted=True, purpose="siege")
                         self.coming[siege.facts.ENGINEER] = (
                             self.coming.get(siege.facts.ENGINEER, 0) + taken
@@ -8070,6 +8197,11 @@ class Player:
                                 wood=ballista_cost["wood"],
                                 stone=ballista_cost["stone"],
                                 gold=ballista_cost["gold"],
+                            )
+                            self._sync_ledger_observed_deduction(
+                                gold=ballista_cost["gold"],
+                                wood=ballista_cost["wood"],
+                                stone=ballista_cost["stone"],
                             )
                             self.pays(tick, ballista_cost["gold"], deducted=True, purpose="siege")
                             own_engineers = max(0, own_engineers - ballista_crew)
@@ -8199,9 +8331,13 @@ class Player:
                                     actual_gold=float(spent_buy),
                                     balance_already_deducted=True,
                                 )
+                                self._sync_ledger_observed_deduction(gold=spent_buy)
                                 self.pays(tick, spent_buy, deducted=True, purpose="siege")
+                                obs_goods_c = (
+                                    picture.get("_observed_goods") or picture.get("goods") or {}
+                                )
                                 self.awaited[works.STONE] = (
-                                    (picture.get("goods") or {}).get(works.STONE, have_stone),
+                                    obs_goods_c.get(works.STONE, have_stone),
                                     tick,
                                     pieces,
                                 )
@@ -8310,6 +8446,11 @@ class Player:
                                 stone=cat_cost["stone"],
                                 gold=cat_cost["gold"],
                             )
+                            self._sync_ledger_observed_deduction(
+                                gold=cat_cost["gold"],
+                                wood=cat_cost["wood"],
+                                stone=cat_cost["stone"],
+                            )
                             self.pays(tick, cat_cost["gold"], deducted=True, purpose="siege")
                             self.say(
                                 "Takt %d: stellt ein Katapult-Belagerungszelt bei (%d,%d) auf "
@@ -8324,14 +8465,14 @@ class Player:
         if self.stopped or not seen:
             return actions
 
-        # --- Step E: Assign Idle Engineers to Build Siege Tents (`art=15`) & Man Tower Engines (`art=16`) ---
+        # --- Step E: Assign Idle Engineers to Build Siege Tents (`art=15`) & Man Unmanned Engines (`art=16`) ---
         eng_by_id = {e["nr"]: e for e in live_engineers}
         tents_by_id = {t["nr"]: t for t in live_tents}
-        engines_by_id = {u["nr"]: u for u in live_tower_engines}
+        engines_by_id = {u["nr"]: u for u in live_all_engines}
         # Per-observation lookup dicts avoid repeated O(N) scans over live_engineers & _engineer_assigned.
         unmanned_by_engine = {
             u["nr"]: self._is_tower_engine_unmanned(u, live_engineers, busy_eng_states)
-            for u in live_tower_engines
+            for u in live_all_engines
         }
         active_by_tent: dict[int, set[int]] = {}
         active_by_engine: dict[int, set[int]] = {}
@@ -8482,8 +8623,15 @@ class Player:
                 )
                 actions.append("construct_siege")
 
-        # Priority E2: Man Tower Ballistas (`UT=61`) & Tower Mangonels (`UT=41`)
-        for eng_u in sorted(live_tower_engines, key=lambda u: u["nr"]):
+        # Priority E2: Man Unmanned Tower Engines (`UT=61, 41`) & Field Siege Engines (`UT=39, 40, 59`)
+        engine_labels = {
+            siege.facts.BALLISTA: "Turmballiste",
+            siege.facts.MANGONEL: "Turmmange",
+            siege.facts.CATAPULT: "Katapult",
+            siege.facts.TREBUCHET: "Tribock",
+            siege.facts.BATTERING_RAM: "Rammbock",
+        }
+        for eng_u in sorted(live_all_engines, key=lambda u: u["nr"]):
             engine_nr = eng_u["nr"]
             if not unmanned_by_engine.get(engine_nr, False):
                 continue
@@ -8509,7 +8657,7 @@ class Player:
             try:
                 taken = self._dispatch_man_siege(eng_ids, engine_nr)
             except hands.NotStamped:
-                self.halt(tick, "Der Befehl zum Besetzen einer Turmballiste")
+                self.halt(tick, "Der Befehl zum Besetzen einer Belagerungsmaschine")
                 self.note(
                     "order",
                     tick,
@@ -8540,7 +8688,7 @@ class Player:
                 self._engine_manned_assigned[engine_nr] = (sorted(already | set(eng_ids)), tick)
                 chosen_set = set(eng_ids)
                 idle_engineers = [e for e in idle_engineers if e["nr"] not in chosen_set]
-                label = "Turmballiste" if eng_u["type"] == siege.facts.BALLISTA else "Turmmange"
+                label = engine_labels.get(eng_u["type"], "Belagerungsmaschine")
                 self.say(
                     "Takt %d: schickt %d Ingenieure zur %s %d bei (%d,%d)."
                     % (tick, len(eng_ids), label, engine_nr, eng_u["x"], eng_u["y"])
@@ -8759,6 +8907,7 @@ class Player:
                             actual_stone=act_stone,
                             balance_already_deducted=True,
                         )
+                        self._sync_ledger_observed_deduction(wood=act_wood, stone=act_stone)
         self.buy_stone(tick, picture, work)
 
     def buy_stone(self, tick, picture, work):
@@ -8819,6 +8968,7 @@ class Player:
             return
         spent_gold = pieces * price
         self.ledger.commit(tok_st, actual_gold=float(spent_gold), balance_already_deducted=True)
+        self._sync_ledger_observed_deduction(gold=spent_gold)
         self.pays(tick, spent_gold, deducted=True, purpose="ring")
         observed_goods = picture.get("_observed_goods") or picture.get("goods") or {}
         self.awaited[ware] = (observed_goods.get(ware, 0), tick, pieces)
@@ -9989,13 +10139,14 @@ class Player:
         is_strike_replacement=False,
         standing_army_value=0,
     ):
-        """Scale Mind recruiting cap smoothly with wealth (`max(start_gold_seen, current_gold)`)
+        """Scale Mind recruiting cap smoothly with peak treasury (`max(start_gold_seen, peak_gold_seen, gold)`)
         & income while keeping the 64-unit 1v1 baseline at low gold (<=2000g) and preventing
-        10k army caps from shrinking from 170+ down to 83/64 as starting gold is spent on troops."""
+        10k starts or late-game 10k eco booms from collapsing as treasury is spent on troops."""
         n_e = max(1, int(n_enemies))
         start_gold = max(
             int(getattr(self, "_start_gold_seen", 0) or 0),
             int(getattr(self, "_opening_start_gold", 0) or 0),
+            int(getattr(self, "_peak_gold_seen", 0) or 0),
         )
         effective_wealth = max(start_gold, int(gold) + max(0, int(standing_army_value)))
         excess_gold = max(0, effective_wealth - 2000)
@@ -10254,6 +10405,8 @@ class Player:
         inc_per_tick = float((picture.get("means") or {}).get("income", 0.0) or 0.0)
         if inc_per_tick <= 0.0:
             inc_per_tick = float(self.income() or 0.0)
+        if int(gold) > int(getattr(self, "_peak_gold_seen", 0) or 0):
+            self._peak_gold_seen = int(gold)
         army_cap = self._mind_army_cap(
             n_enemies=n_enemies,
             gold=gold,
@@ -10639,13 +10792,16 @@ class Player:
                 mind_extras["campaign_harass_enabled"] = False
                 mind_extras["commit_attack"] = False
             elif self.mind_pack is not None:
-                raw_commit = bool(mil_params.get("commit_attack", False))
+                explicit_commit = mil_params.get("commit_attack")
                 is_commit_action = mil.action == "launch_strike" or str(
                     mil.action or ""
                 ).startswith(("focused_strike:", "multi_front_strike:"))
-                effective_commit = is_commit_action or (
-                    raw_commit and not _is_mind_hold(mil.action)
-                )
+                if explicit_commit is False:
+                    effective_commit = False
+                elif explicit_commit is True:
+                    effective_commit = not _is_mind_hold(mil.action)
+                else:
+                    effective_commit = is_commit_action
                 mind_extras["commit_attack"] = effective_commit
                 # AIPackV2.military.risk_quantile is downside conservatism (0.25 aggressive ..
                 # 0.90 cautious). Convert to strike.py risk appetite (0.0 cautious .. 1.0
@@ -10704,13 +10860,16 @@ class Player:
                     if standing_ranged < 12 and mob_share < 0.25:
                         mind_extras["campaign_harass_enabled"] = False
             else:
-                raw_commit = bool(mil_params.get("commit_attack", False))
+                explicit_commit = mil_params.get("commit_attack")
                 is_commit_action = mil.action == "launch_strike" or str(
                     mil.action or ""
                 ).startswith(("focused_strike:", "multi_front_strike:"))
-                mind_extras["commit_attack"] = is_commit_action or (
-                    raw_commit and not _is_mind_hold(mil.action)
-                )
+                if explicit_commit is False:
+                    mind_extras["commit_attack"] = False
+                elif explicit_commit is True:
+                    mind_extras["commit_attack"] = not _is_mind_hold(mil.action)
+                else:
+                    mind_extras["commit_attack"] = is_commit_action
             team_int = getattr(mind_dec, "team_intent", None)
             if team_int is not None:
                 team_act = str(team_int.action or "")
@@ -10791,25 +10950,46 @@ class Player:
         # Wire Wave 11A `ai/brain/riders.py` (`self.riders`) on idle/available Horse Archers
         # NOT already committed to emergency home defense, garrison, primary/secondary fronts,
         # or active sorties/help/escort/strikes.
+        # Astra P0: Defensive hold (`_is_mind_hold` or explicit `commit_attack=False` without an
+        # authorized harass/raid action) & `home_crisis` strictly VETO offensive rider attacks,
+        # permitting only homeward withdrawal if previously assigned riders are still far out.
         owned_rider_ids = set()
         riders_ctrl = getattr(self, "riders", None)
-        if riders_ctrl is not None:
-            home_crisis = bool(
-                picture.get("mind_emergency_defense")
-                or picture.get("home_crisis")
-                or getattr(self.council, "held", False)
-                or (
-                    bool((picture.get("threats") or {}).get(self.slot))
-                    and army.battle.outmatched_at_home(picture, (), live_fight)
+        home_crisis = bool(
+            picture.get("mind_emergency_defense")
+            or picture.get("home_crisis")
+            or picture.get("military_action") in ("defend_home", "emergency_home_defense")
+            or getattr(self.council, "held", False)
+            or (
+                bool((picture.get("threats") or {}).get(self.slot))
+                and army.battle.outmatched_at_home(picture, (), live_fight)
+            )
+        )
+        mil_action_now = str(picture.get("military_action") or "")
+        explicit_harass_action = (
+            mil_action_now.startswith(("harass", "raid", "skirmish"))
+            or bool(picture.get("active_harassment"))
+            or bool(
+                self.mind_decision is not None
+                and (getattr(self.mind_decision.military_intent, "params", None) or {}).get(
+                    "harass_authorized"
                 )
             )
-            riders_disabled = (
-                home_crisis
-                or picture.get("blind")
-                or picture.get("campaign_enabled") is False
-                or picture.get("campaign_harass_enabled") is False
-            )
+        )
+        mind_hold_veto = bool(
+            _is_mind_hold(mil_action_now)
+            or (picture.get("commit_attack") is False and not explicit_harass_action)
+        )
+        riders_disabled = (
+            home_crisis
+            or mind_hold_veto
+            or picture.get("blind")
+            or picture.get("campaign_enabled") is False
+            or picture.get("campaign_harass_enabled") is False
+        )
+        if riders_ctrl is not None:
             if riders_disabled:
+                prev_assigned_riders = set(getattr(riders_ctrl, "assigned", ()))
                 rider_tuples, owned_rider_ids = riders_ctrl.decide(
                     picture,
                     (),
@@ -10819,6 +10999,40 @@ class Player:
                     home_crisis=True,
                     tick=tick,
                 )
+                # Allow homeward withdrawal ONLY if previously assigned riders are still far out
+                if (
+                    prev_assigned_riders
+                    and not picture.get("blind")
+                    and picture.get("home") is not None
+                ):
+                    positions_r = picture.get("positions") or {}
+                    ranged_live = set((picture.get("army") or {}).get("ranged") or ())
+                    already_ord = {int(u) for o in orders for u in (o.get("units") or ())} | set(
+                        garrisoned_ids
+                    )
+                    home_pt = tuple(picture["home"])
+                    withdraw_ids = sorted(
+                        nr
+                        for nr in prev_assigned_riders
+                        if nr in ranged_live
+                        and nr not in already_ord
+                        and nr in positions_r
+                        and army.distance(positions_r[nr], home_pt) > 20
+                    )
+                    if withdraw_ids:
+                        orders.append(
+                            {
+                                "mode": "guard",
+                                "verb": "move",
+                                "units": withdraw_ids,
+                                "to": home_pt,
+                                "because": {
+                                    "reason": "riders_retreat",
+                                    "place": self.slot,
+                                    "role": "riders",
+                                },
+                            }
+                        )
             else:
                 committed_elsewhere = (
                     set(garrisoned_ids)
@@ -10900,7 +11114,239 @@ class Player:
                                 "because": bec_dict,
                             }
                         )
+        # Opus Blocker #2: Balance-agnostic melee-threat kite/retreat safety net for ALL active
+        # harass-mode Horse Archers (6-12+ campaign harass, secondary front, or tracked worker-hunt)
+        # whenever not in home crisis / hold, complementing `army.py`'s harass branch!
+        if not riders_disabled and not picture.get("blind") and picture.get("hostile"):
+            kinds_map = picture.get("kinds") or {}
+            positions_h = picture.get("positions") or {}
+            ranged_live = set((picture.get("army") or {}).get("ranged") or ())
+            camp_st_h = getattr(self.council, "_campaign_state", None)
+            already_kiting_or_def = {
+                int(u)
+                for o in orders
+                if o.get("mode") in ("defend", "help")
+                or (o.get("because") or {}).get("reason")
+                in ("campaign_harass_kite", "riders_kite", "riders_retreat")
+                or (o.get("because") or {}).get("role") in ("riders_kite", "riders_retreat")
+                for u in (o.get("units") or ())
+            }
+            harass_ha_ids = set()
+            if camp_st_h is not None and camp_st_h.mode == "harass":
+                harass_ha_ids.update(getattr(self.council, "campaign_out", ()))
+            harass_ha_ids.update(getattr(self.council, "secondary_front_units", ()))
+            harass_ha_ids.update(getattr(self, "_worker_hunt_targets", {}).keys())
+            for o in orders:
+                bec_o = o.get("because") or {}
+                if bec_o.get("reason") == "campaign_harass" or bec_o.get("role") == "worker_hunt":
+                    harass_ha_ids.update(int(u) for u in (o.get("units") or ()))
+            harass_ha_ids = {
+                int(nr)
+                for nr in harass_ha_ids
+                if nr in ranged_live
+                and nr in positions_h
+                and nr not in garrisoned_ids
+                and nr not in owned_rider_ids
+                and nr not in already_kiting_or_def
+                and kinds_map.get(nr) == riders.RIDER
+            }
+            if harass_ha_ids:
+                bal_h = riders.resolve_rider_balance(
+                    rules=self.rules, fight=live_fight, picture=picture
+                )
+                e_slots_h = riders._extract_allowed_enemies(picture, None)
+                _prey_h, shooters_h, melee_h = riders._collect_prey_and_threats(
+                    picture, e_slots_h, bal_h, rules=self.rules
+                )
+                if melee_h:
+                    keeps_h = picture.get("keeps") or {}
+                    home_h = tuple(picture["home"]) if picture.get("home") is not None else None
+                    blocked_h = frozenset(
+                        (int(t[0]), int(t[1])) for t in (picture.get("blocked") or ())
+                    )
+                    ground_h = picture.get("ground")
+                    fb_enemy = (
+                        camp_st_h.target
+                        if (camp_st_h is not None and camp_st_h.target in keeps_h)
+                        else (
+                            min(e_slots_h)
+                            if e_slots_h
+                            else (
+                                (picture.get("enemies") or (self.slot,))[0]
+                                if picture.get("enemies")
+                                else self.slot
+                            )
+                        )
+                    )
+                    fb_keep_raw = keeps_h.get(fb_enemy)
+                    fb_keep = (
+                        (int(fb_keep_raw[0]), int(fb_keep_raw[1]))
+                        if fb_keep_raw is not None
+                        else None
+                    )
+                    kite_by_dest: dict[tuple[int, int], list[int]] = {}
+                    for nr in sorted(harass_ha_ids):
+                        rpos = (int(positions_h[nr][0]), int(positions_h[nr][1]))
+                        if any(riders._dist(rpos, m.pos) <= m.danger_radius for m in melee_h):
+                            safe_t = riders._pick_retreat_tile(
+                                rpos,
+                                shooters_h,
+                                melee_h,
+                                home_h,
+                                fb_keep,
+                                bal_h,
+                                blocked_h,
+                                ground_h,
+                            )
+                            if safe_t != rpos:
+                                kite_by_dest.setdefault(safe_t, []).append(nr)
+                    if kite_by_dest:
+                        kiting_set = {nr for grp in kite_by_dest.values() for nr in grp}
+                        pruned_orders = []
+                        for o in orders:
+                            if o.get("mode") in ("defend", "help"):
+                                pruned_orders.append(o)
+                                continue
+                            rem_u = [u for u in (o.get("units") or ()) if int(u) not in kiting_set]
+                            if rem_u:
+                                pruned_orders.append(dict(o, units=rem_u))
+                        orders = pruned_orders
+                        for nr in kiting_set:
+                            self.council.given.pop(nr, None)
+                        owned_rider_ids.update(kiting_set)
+                        for dest, u_ids in sorted(kite_by_dest.items()):
+                            orders.append(
+                                {
+                                    "mode": "strike",
+                                    "verb": "move",
+                                    "units": sorted(u_ids),
+                                    "to": dest,
+                                    "because": {
+                                        "place": int(fb_enemy),
+                                        "role": "riders",
+                                        "reason": "riders_kite",
+                                    },
+                                }
+                            )
         self._owned_rider_ids = set(owned_rider_ids)
+
+        # Opus Blocker #1: Multi-look worker-hunt persistence & automatic retargeting.
+        # Persists `shooter_nr -> worker_nr` across looks when Council deduplicates unchanged
+        # orders so `focus_fire_ranged` NEVER steals worker-hunters onto enemy fighters, AND
+        # immediately retargets onto the next nearest exposed worker when the tracked worker dies!
+        wh_targets = getattr(self, "_worker_hunt_targets", None)
+        if wh_targets is None:
+            wh_targets = self._worker_hunt_targets = {}
+        wh_slots = getattr(self, "_worker_hunt_slots", None)
+        if wh_slots is None:
+            wh_slots = self._worker_hunt_slots = {}
+        if (
+            home_crisis
+            or mind_hold_veto
+            or picture.get("campaign_enabled") is False
+            or picture.get("campaign_harass_enabled") is False
+        ):
+            wh_targets.clear()
+            wh_slots.clear()
+        elif not picture.get("blind"):
+            ew_map = picture.get("enemy_workers") or {}
+            living_combat = set((picture.get("army") or {}).get("ranged") or ()) | set(
+                (picture.get("army") or {}).get("melee") or ()
+            )
+            for o in orders:
+                bec_o = o.get("because") or {}
+                tgt_o = o.get("target")
+                is_wh_order = (
+                    o.get("verb") == "attack"
+                    and tgt_o is not None
+                    and (
+                        int(tgt_o) in ew_map
+                        or bec_o.get("role") == "worker_hunt"
+                        or bool(bec_o.get("worker_hunt"))
+                    )
+                )
+                if is_wh_order:
+                    w_id = int(tgt_o)
+                    w_slot = bec_o.get("place", bec_o.get("against"))
+                    if w_slot is None and isinstance(ew_map.get(w_id), dict):
+                        w_slot = ew_map[w_id].get("owner")
+                    for u in o.get("units") or ():
+                        ui = int(u)
+                        wh_targets[ui] = w_id
+                        if w_slot is not None:
+                            wh_slots[ui] = int(w_slot)
+                else:
+                    for u in o.get("units") or ():
+                        ui = int(u)
+                        wh_targets.pop(ui, None)
+                        wh_slots.pop(ui, None)
+            ordered_now = {int(u) for o in orders for u in (o.get("units") or ())}
+            retarget_by_slot: dict[int | None, list[int]] = {}
+            for nr, tracked_w in list(wh_targets.items()):
+                if nr not in living_combat or nr in garrisoned_ids:
+                    wh_targets.pop(nr, None)
+                    wh_slots.pop(nr, None)
+                    continue
+                if tracked_w in ew_map:
+                    continue
+                # Tracked worker died (absent from living enemy_workers): clear & schedule retarget!
+                prev_slot = wh_slots.pop(nr, None)
+                wh_targets.pop(nr, None)
+                if nr not in ordered_now and nr not in owned_rider_ids:
+                    retarget_by_slot.setdefault(prev_slot, []).append(nr)
+            if retarget_by_slot and ew_map and picture.get("home") is not None:
+                guard_grid_rt = self._build_guard_grid(
+                    picture.get("hostile"), picture.get("hostile_kinds"), cell=10
+                )
+                positions_rt = picture.get("positions") or {}
+                home_rt = tuple(picture["home"])
+                keeps_rt = picture.get("keeps") or {}
+                eligible_rt = [e for e in (picture.get("enemies") or ()) if e in keeps_rt]
+                camp_st_rt = getattr(self.council, "_campaign_state", None)
+                for slot_pref, u_list in retarget_by_slot.items():
+                    located_u = [positions_rt[u] for u in u_list if u in positions_rt]
+                    if located_u:
+                        sq_center = (
+                            round(sum(pt[0] for pt in located_u) / len(located_u)),
+                            round(sum(pt[1] for pt in located_u) / len(located_u)),
+                        )
+                    else:
+                        sq_center = home_rt
+                    cands_rt = []
+                    if slot_pref is not None and slot_pref in keeps_rt:
+                        for _dh, w_nr, w_pos in self._unprotected_workers_for(
+                            picture, slot_pref, guard_grid=guard_grid_rt
+                        ):
+                            cands_rt.append((army.distance(w_pos, sq_center), w_nr, slot_pref))
+                    if not cands_rt:
+                        for e_slot in eligible_rt:
+                            for _dh, w_nr, w_pos in self._unprotected_workers_for(
+                                picture, e_slot, guard_grid=guard_grid_rt
+                            ):
+                                cands_rt.append((army.distance(w_pos, sq_center), w_nr, e_slot))
+                    if cands_rt:
+                        cands_rt.sort()
+                        _d_sq, next_w_nr, next_owner = cands_rt[0]
+                        sorted_u = sorted(u_list)
+                        orders.append(
+                            {
+                                "mode": "strike",
+                                "verb": "attack",
+                                "units": sorted_u,
+                                "target": int(next_w_nr),
+                                "because": {
+                                    "reason": "campaign_harass",
+                                    "place": int(next_owner),
+                                    "role": "worker_hunt",
+                                    "worker_hunt": True,
+                                },
+                            }
+                        )
+                        for nr in sorted_u:
+                            wh_targets[nr] = int(next_w_nr)
+                            wh_slots[nr] = int(next_owner)
+                        if camp_st_rt is not None and (set(sorted_u) & camp_st_rt.unit_ids):
+                            camp_st_rt.last_progress_tick = int(tick)
         for part, what in self.council.trouble:
             if self.failed.get(part) != what:  # once, not at every view
                 self.failed[part] = what
@@ -11031,83 +11477,212 @@ class Player:
                     stale.append(nr)
             for nr in stale:
                 del self._garrison_targets[nr]
-        if not picture["blind"] and picture["army"]["ranged"] and picture["hostile"]:
-            moving_ranged = (
-                {
-                    nr
-                    for order in orders
-                    if order["verb"] == "move"
-                    for nr in order["units"]
-                    if nr in picture["army"]["ranged"]
-                }
-                | {nr for nr in garrison_moving if nr in picture["army"]["ranged"]}
-                | {nr for nr in self._garrison_targets if nr in picture["army"]["ranged"]}
-            )
-            # Opus #1: Protect ALL explicit tactical shooter orders from focus_fire_ranged:
-            # 1) worker-hunt, 2) rider skirmish, 3) secondary-front, 4) explicit Lord-focus,
-            # 5) siege-escort / Council explicit target orders, plus moving/garrisoning shooters.
-            enemy_workers_map = picture.get("enemy_workers") or {}
-            enemy_lords_raw = picture.get("enemy_lords")
-            enemy_lord_ids = (
-                set(enemy_lords_raw.values()) if isinstance(enemy_lords_raw, dict) else set()
-            )
-            protected_shooters = (
-                set(moving_ranged)
-                | set(owned_rider_ids)
-                | set(getattr(self.council, "secondary_front_units", ()))
-                | set(getattr(self.council, "explicit_target_units", ()))
-                | set(getattr(getattr(self.council, "escort", None), "out", ()))
-            )
-            for order in orders:
-                bec = order.get("because") or {}
-                reason = str(bec.get("reason") or "")
-                role = str(bec.get("role") or "")
-                front = str(bec.get("front") or "")
-                target_id = order.get("target")
-                is_protected = (
-                    role in ("worker_hunt", "riders", "lord_focus", "siege_escort")
-                    or bool(bec.get("worker_hunt"))
-                    or front == "secondary"
-                    or reason in ("covers_strike", "strike_lord", "lord_finish")
-                    or reason.startswith("riders_")
-                    or (target_id is not None and target_id in enemy_workers_map)
-                    or (target_id is not None and target_id in enemy_lord_ids)
-                )
-                if is_protected:
-                    protected_shooters.update(int(u) for u in (order.get("units") or ()))
-
+        if not picture["blind"]:
+            cur_ranged_list = list((picture.get("army") or {}).get("ranged") or ())
+            cur_hostile = picture.get("hostile") or {}
             last_ff = getattr(self, "_last_focus_fire", None)
             if last_ff is None:
-                last_ff = self._last_focus_fire = dict(self.focus_fire_map)
-            for nr in protected_shooters:
-                self.focus_fire_map.pop(nr, None)
-                last_ff.pop(nr, None)
-
-            ranged_all = list(picture["army"]["ranged"])
-            if any(nr not in protected_shooters for nr in ranged_all):
-                # Astra P0 #4: Compute global focus-fire assignment ONCE with `protected_shooters`
-                # and dispatch the exact `changed` delta DIRECTLY (grouped by target) — NEVER
-                # re-running `assign_focus_fire` on only the changed shooter subset!
-                prev_map = dict(last_ff)
-                full_assign = self.focus_fire_ranged(
-                    tick,
-                    picture,
-                    dispatch=False,
-                    protected_shooters=protected_shooters,
+                last_ff = self._last_focus_fire = {}
+            if not cur_ranged_list or not cur_hostile:
+                # Astra P1: Clear stale focus-fire cache immediately when all hostiles vanish
+                # so returning/reused hostile slot IDs ALWAYS receive fresh attack orders!
+                last_ff.clear()
+                self.focus_fire_map.clear()
+            else:
+                cur_ranged_set = set(cur_ranged_list)
+                hostile_kinds_ff = picture.get("hostile_kinds") or {}
+                hostile_owners_ff = picture.get("hostile_owners") or {}
+                enemy_workers_map = picture.get("enemy_workers") or {}
+                enemy_lords_raw = picture.get("enemy_lords")
+                enemy_lord_ids = (
+                    set(enemy_lords_raw.values()) if isinstance(enemy_lords_raw, dict) else set()
                 )
-                changed = {sid: tid for sid, tid in full_assign.items() if prev_map.get(sid) != tid}
-                if changed:
-                    try:
-                        self._dispatch_focus_fire_assignments(tick, changed)
-                    except hands.NoAnswer:
-                        # Retain previous assignment state for failed changes so next look retries
-                        self.focus_fire_map = dict(prev_map)
+                lord_owner_by_id = (
+                    {int(lnr): int(own) for own, lnr in enemy_lords_raw.items()}
+                    if isinstance(enemy_lords_raw, dict)
+                    else {}
+                )
+
+                def _ff_target_sig(tid):
+                    tid_i = int(tid)
+                    own = hostile_owners_ff.get(tid_i)
+                    if own is None and isinstance(enemy_workers_map.get(tid_i), dict):
+                        own = enemy_workers_map[tid_i].get("owner")
+                    if own is None:
+                        own = lord_owner_by_id.get(tid_i)
+                    return (
+                        tid_i,
+                        int(own) if own is not None else None,
+                        hostile_kinds_ff.get(tid_i),
+                    )
+
+                emergency_recall_active = bool(
+                    home_crisis
+                    or picture.get("mind_emergency_defense")
+                    or picture.get("home_crisis")
+                    or picture.get("military_action") in ("defend_home", "emergency_home_defense")
+                    or getattr(self.council, "held", False)
+                    or (
+                        getattr(self.council, "pictures", 0) > 0
+                        and getattr(self.council, "_campaign_aborted_pic", -1)
+                        == self.council.pictures
+                    )
+                )
+                moving_ranged = (
+                    {
+                        nr
+                        for order in orders
+                        if order["verb"] == "move"
+                        for nr in order["units"]
+                        if nr in cur_ranged_set
+                    }
+                    | {nr for nr in garrison_moving if nr in cur_ranged_set}
+                    | {nr for nr in self._garrison_targets if nr in cur_ranged_set}
+                )
+                camp_st_ff = getattr(self.council, "_campaign_state", None)
+                harass_camp_ids = (
+                    set(getattr(self.council, "campaign_out", ()))
+                    if (camp_st_ff is not None and camp_st_ff.mode == "harass")
+                    else set()
+                )
+                # Opus #1 + #2 + Astra P0: Protect ALL explicit tactical shooter orders, active
+                # harass Horse Archer squads, AND emergency recalls / homeward walks from
+                # `focus_fire_ranged`:
+                # 1) persistent & same-look worker-hunt, 2) rider skirmish/kite & harass campaign,
+                # 3) secondary-front, 4) explicit Lord-focus, 5) siege-escort / Council explicit
+                # target orders, 6) emergency recall / homeward walk orders.
+                protected_shooters = (
+                    set(moving_ranged)
+                    | set(owned_rider_ids)
+                    | harass_camp_ids
+                    | set(getattr(self, "_worker_hunt_targets", {}).keys())
+                    | set(getattr(self.council, "secondary_front_units", ()))
+                    | set(getattr(self.council, "explicit_target_units", ()))
+                    | set(getattr(getattr(self.council, "escort", None), "out", ()))
+                )
+                if emergency_recall_active and picture.get("home") is not None:
+                    home_ff = tuple(picture["home"])
+                    pos_ff = picture.get("positions") or {}
+                    council_given = getattr(self.council, "given", None) or {}
+                    for nr in cur_ranged_list:
+                        u_pos = pos_ff.get(nr)
+                        if u_pos is None:
+                            continue
+                        dist_h = army.distance(u_pos, home_ff)
+                        prev_aim = council_given.get(nr)
+                        if dist_h > 18 or (
+                            dist_h > 12
+                            and isinstance(prev_aim, tuple)
+                            and prev_aim
+                            and prev_aim[0] in ("guard", "move")
+                        ):
+                            protected_shooters.add(int(nr))
+                for order in orders:
+                    bec = order.get("because") or {}
+                    reason = str(bec.get("reason") or "")
+                    role = str(bec.get("role") or "")
+                    front = str(bec.get("front") or "")
+                    target_id = order.get("target")
+                    verb_o = order.get("verb")
+                    mode_o = order.get("mode")
+                    is_homeward_recall = (
+                        verb_o == "move"
+                        or (
+                            verb_o == "guard"
+                            and (
+                                emergency_recall_active
+                                or "recall" in reason
+                                or "retreat" in reason
+                                or "home" in role
+                                or "recall" in role
+                            )
+                        )
+                        or (emergency_recall_active and mode_o in ("defend", "guard"))
+                        or "recall" in reason
+                        or "retreat" in reason
+                        or "kite" in reason
+                    )
+                    is_protected = (
+                        is_homeward_recall
+                        or role
+                        in (
+                            "worker_hunt",
+                            "riders",
+                            "riders_kite",
+                            "riders_retreat",
+                            "lord_focus",
+                            "siege_escort",
+                            "recall",
+                            "emergency_recall",
+                        )
+                        or bool(bec.get("worker_hunt"))
+                        or front == "secondary"
+                        or reason
+                        in ("covers_strike", "strike_lord", "lord_finish", "campaign_harass_kite")
+                        or reason.startswith("riders_")
+                        or (target_id is not None and target_id in enemy_workers_map)
+                        or (target_id is not None and target_id in enemy_lord_ids)
+                    )
+                    if is_protected:
+                        protected_shooters.update(int(u) for u in (order.get("units") or ()))
+
+                # Prune stale focus-fire entries: dead/protected shooters, targets absent from
+                # living hostiles, or targets whose `(target_nr, target_owner, target_type)` changed!
+                for sid, prev_val in list(last_ff.items()):
+                    if sid not in cur_ranged_set or sid in protected_shooters:
+                        last_ff.pop(sid, None)
+                        self.focus_fire_map.pop(sid, None)
+                        continue
+                    prev_tid = prev_val[0] if isinstance(prev_val, tuple) else prev_val
+                    if prev_tid not in cur_hostile:
+                        last_ff.pop(sid, None)
+                        self.focus_fire_map.pop(sid, None)
+                        continue
+                    cur_sig = _ff_target_sig(prev_tid)
+                    if isinstance(prev_val, tuple):
+                        if prev_val != cur_sig:
+                            last_ff.pop(sid, None)
+                            self.focus_fire_map.pop(sid, None)
                     else:
-                        self._last_focus_fire = dict(full_assign)
+                        last_ff[sid] = cur_sig
+                for nr in protected_shooters:
+                    self.focus_fire_map.pop(nr, None)
+                    last_ff.pop(nr, None)
+
+                if any(nr not in protected_shooters for nr in cur_ranged_list):
+                    # Astra P0 #4: Compute global focus-fire assignment ONCE with `protected_shooters`
+                    # and dispatch the exact `changed` delta DIRECTLY (grouped by target) — NEVER
+                    # re-running `assign_focus_fire` on only the changed shooter subset!
+                    prev_meta = dict(last_ff)
+                    prev_ff_map = dict(self.focus_fire_map)
+                    full_assign = self.focus_fire_ranged(
+                        tick,
+                        picture,
+                        dispatch=False,
+                        protected_shooters=protected_shooters,
+                    )
+                    full_meta = {sid: _ff_target_sig(tid) for sid, tid in full_assign.items()}
+                    changed = {
+                        sid: tid
+                        for sid, tid in full_assign.items()
+                        if prev_meta.get(sid) != full_meta[sid]
+                    }
+                    if changed:
+                        try:
+                            self._dispatch_focus_fire_assignments(tick, changed)
+                        except hands.NoAnswer:
+                            # Retain previous assignment state for failed changes so next look retries
+                            self._last_focus_fire = dict(prev_meta)
+                            self.focus_fire_map = dict(prev_ff_map)
+                        else:
+                            self._last_focus_fire = dict(full_meta)
+                            self.focus_fire_map = dict(full_assign)
+                    else:
+                        self._last_focus_fire = dict(full_meta)
                         self.focus_fire_map = dict(full_assign)
                 else:
-                    self._last_focus_fire = dict(full_assign)
-                    self.focus_fire_map = dict(full_assign)
+                    self._last_focus_fire = {}
+                    self.focus_fire_map = {}
         self.press_on(tick)
 
     @staticmethod
@@ -11189,7 +11764,7 @@ class Player:
             because = order.get("because") or {}
             if (
                 because.get("reason") == "campaign_harass"
-                and because.get("role") != "worker_hunt"
+                and because.get("role") not in ("worker_hunt", "riders_kite", "riders_retreat")
                 and not because.get("worker_hunt")
             ):
                 target_slot = because.get("place", because.get("against"))
@@ -11546,10 +12121,13 @@ class Player:
             inc_per_tick = float((picture.get("means") or {}).get("income", 0.0) or 0.0)
             if inc_per_tick <= 0.0:
                 inc_per_tick = float(self.income() or 0.0)
+            cur_g = int(picture.get("gold", 0) or 0)
+            if cur_g > int(getattr(self, "_peak_gold_seen", 0) or 0):
+                self._peak_gold_seen = cur_g
             army_cap = (
                 self._mind_army_cap(
                     n_enemies=n_enemies,
-                    gold=int(picture.get("gold", 0) or 0),
+                    gold=cur_g,
                     income_per_tick=inc_per_tick,
                 )
                 if self.mind_pack is not None
@@ -11928,7 +12506,7 @@ class Player:
 
     def reload_siege_engines(self, tick, picture, engines=None, prefer_tribe_mode=False):
         """Track ammo unconditionally on non-blind views and issue `GCT_UNKNOWN_86` boulder
-        reloads via `siege` + `hands.reload_siege` when stone stock allows."""
+        reloads via `siege` + `hands.reload_siege` transactionally through `self.ledger`."""
         if self.stopped:
             return []
         own_engines = list(engines if engines is not None else (picture.get("siege_engines") or ()))
@@ -11936,7 +12514,13 @@ class Player:
             self._sync_siege_tracker(own_engines, tick=tick)
         if self.hands is None:
             return []
-        stone = int(picture.get("stone", 0))
+        led = getattr(self, "ledger", None)
+        if led is None or led.tick != int(tick):
+            self._refresh_resource_ledger(picture, tick, men=False, chest=True)
+            led = self.ledger
+        pic_stone = int(picture.get("stone", 0) or 0)
+        led_stone = int(led.available("stone")) if led is not None else pic_stone
+        stone = min(pic_stone, led_stone)
         if stone < siege.facts.SIEGE_RELOAD_STONE:
             return []
         boulders_per_reload = siege.default_boulders_for_rules(self.rules)
@@ -11971,13 +12555,41 @@ class Player:
                     for order in orders
                 ]
         queued = []
+        reload_stone = float(siege.facts.SIEGE_RELOAD_STONE)
         for order in orders:
+            tok_sr = (
+                led.reserve(
+                    "siege_reload",
+                    stone=reload_stone,
+                    allow_below_defense_chest=False,
+                    label="siege_reload",
+                )
+                if led is not None
+                else None
+            )
+            if led is not None and tok_sr is None:
+                break
             try:
                 ok = self.hands.reload_siege(order.target_id, by_tribe=order.by_tribe)
             except hands.NotStamped:
+                if tok_sr is not None:
+                    led.release(tok_sr)
                 self.halt(tick, "Der Befehl zum Nachladen")
                 return queued
+            except Exception:
+                if tok_sr is not None:
+                    led.release(tok_sr)
+                raise
             if ok:
+                actual_stone = reload_stone
+                if tok_sr is not None:
+                    led.commit(
+                        tok_sr,
+                        actual_stone=actual_stone,
+                        balance_already_deducted=True,
+                    )
+                self._deduct_materials(picture, stone=int(actual_stone))
+                self._sync_ledger_observed_deduction(stone=actual_stone)
                 if not order.by_tribe:
                     self._reserve_siege_reload(order.target_id, tick=tick)
                 queued.append(order)
@@ -11991,6 +12603,8 @@ class Player:
                     boulders_added=order.boulders_added,
                     answer="queued",
                 )
+            elif tok_sr is not None:
+                led.release(tok_sr)
         return queued
 
     def garrison_fortifications(
@@ -12754,6 +13368,7 @@ class Player:
         if because["reason"] in (
             "campaign_assault",
             "campaign_harass",
+            "campaign_harass_kite",
             "riders_harass",
             "riders_approach",
             "riders_kite",
@@ -13686,6 +14301,8 @@ class Player:
             ("pitch", works.PITCH, pitch),
             ("gold", corpus.schema.RT_GOLD, gold),
         )
+        if "_observed_goods" not in picture and isinstance(picture.get("goods"), dict):
+            picture["_observed_goods"] = dict(picture["goods"])
         spent_any = False
         for key, _ware, spent in parts:
             if spent <= 0:
@@ -14834,18 +15451,25 @@ class Player:
                 continue
             because = {"stock": stock, "gold": picture["gold"]}
             order = {"verb": "buy", "ware": ware, "because": because, "purpose": purpose}
+            obs_goods_sup = picture.get("_observed_goods") or goods
+            obs_stock = corpus.schema.goods_get(obs_goods_sup, ware, stock)
             bought = 0
             for _lot in range(lots):
                 try:
                     taken = self.hands.buy(ware)
-                except hands.NotStamped:
+                except Exception as exc:
+                    is_not_stamped = isinstance(exc, hands.NotStamped) or (
+                        type(exc).__name__ == "NotStamped"
+                    )
                     if bought > 0:
-                        spent_part = price * bought * economy.LOT
+                        pieces_part = bought * economy.LOT
+                        spent_part = price * pieces_part
                         if tok is not None:
                             self.ledger.commit(
                                 tok,
                                 actual_gold=float(spent_part),
                                 balance_already_deducted=False,
+                                expires_at=int(tick) + 1,
                             )
                         else:
                             self.ledger.record_spend(
@@ -14856,13 +15480,31 @@ class Player:
                                 expires_at=int(tick) + 1,
                             )
                         self._tick_spent = getattr(self, "_tick_spent", 0) + spent_part
+                        self._deduct_materials(picture, gold=spent_part)
+                        if ware not in works.FOOD and ware != works.ALE:
+                            self.paid.append((tick, spent_part))
+                        self.awaited[ware] = (obs_stock, tick, pieces_part)
+                        self.bought[ware] = self.bought.get(ware, 0) + pieces_part
                     elif tok is not None:
                         self.ledger.release(tok)
+                    if is_not_stamped:
+                        self.note(
+                            "order",
+                            tick,
+                            answer="not_stamped",
+                            number=bought * economy.LOT,
+                            **order,
+                        )
+                        self.halt(tick, "Ein Kauf am Markt")
+                        return
                     self.note(
-                        "order", tick, answer="not_stamped", number=bought * economy.LOT, **order
+                        "order",
+                        tick,
+                        answer="no_answer",
+                        number=bought * economy.LOT,
+                        **order,
                     )
-                    self.halt(tick, "Ein Kauf am Markt")
-                    return
+                    raise
                 if not taken:
                     break
                 bought += 1
@@ -14896,9 +15538,10 @@ class Player:
                     expires_at=int(tick) + 1,
                 )
             self._tick_spent = getattr(self, "_tick_spent", 0) + spent_gold
+            self._deduct_materials(picture, gold=spent_gold)
             if ware not in works.FOOD and ware != works.ALE:
                 self.paid.append((tick, spent_gold))
-            self.awaited[ware] = (stock, tick, pieces)
+            self.awaited[ware] = (obs_stock, tick, pieces)
             self.bought[ware] = self.bought.get(ware, 0) + pieces
             spare = self.ledger.raw_available("gold")
             if ware == works.LEATHER:
@@ -15831,6 +16474,8 @@ class Player:
     def build_with(self, view, picture, s):
         """The go itself (build), with the wood and the numbers named."""
         tick = view["tick"]
+        if "_observed_goods" not in picture and isinstance(picture.get("goods"), dict):
+            picture["_observed_goods"] = dict(picture["goods"])
         for order in self.orders:
             s = self.count_in(picture, s, order["code"])
         self.opening = self.next_of_opening(s, tick, picture=picture) is not None
@@ -16233,6 +16878,9 @@ class Player:
                     actual_wood=float(c_w),
                     actual_stone=float(c_st),
                     balance_already_deducted=True,
+                )
+                self._sync_ledger_observed_deduction(
+                    gold=float(c_g), wood=float(c_w), stone=float(c_st)
                 )
             self.decided(tick, code, s, around, place, "queued", chosen)
             cost, wood = self.price[code], (self.prices or {}).get(works.WOOD, 0)
@@ -16917,12 +17565,17 @@ def load_seat_acquisition_manifest(path):
         ai = int(entry["ai_id"])
         if not (1 <= sl <= 8 and 1 <= ai <= 16):
             raise ValueError(f"Out-of-range seat/ai_id in manifest: ({sl}, {ai})")
+        if sl in slot_ai_map and slot_ai_map[sl] != ai:
+            raise ValueError(
+                f"Conflicting ai_id for slot {sl} in manifest: {slot_ai_map[sl]} vs {ai}"
+            )
         slot_ai_map[sl] = ai
         pp = entry.get("pack_path")
         if isinstance(pp, str) and pp.strip():
             pack_paths[sl] = pp.strip()
         seats.append(dict(entry, slot=sl, ai_id=ai))
 
+    expected_tokens = {f"{int(s['slot'])}:{int(s['ai_id'])}" for s in seats}
     raw_seats_txt = str(raw.get("seats_txt") or "").strip()
     parsed_tokens = []
     if raw_seats_txt:
@@ -16937,8 +17590,14 @@ def load_seat_acquisition_manifest(path):
             sl_t, ai_t = int(p_s), int(k_s)
             if not (1 <= sl_t <= 8 and 1 <= ai_t <= 16):
                 raise ValueError(f"Out-of-range seats_txt token {tok!r} in manifest")
-            slot_ai_map[sl_t] = ai_t
-            parsed_tokens.append(f"{sl_t}:{ai_t}")
+            norm_tok = f"{sl_t}:{ai_t}"
+            if norm_tok not in expected_tokens:
+                raise ValueError(
+                    f"Unauthorized seats_txt token {norm_tok!r} not derived from manifest 'seats' "
+                    f"({sorted(expected_tokens)})"
+                )
+            if norm_tok not in parsed_tokens:
+                parsed_tokens.append(norm_tok)
         seats_txt = " ".join(parsed_tokens)
     else:
         seats_txt = " ".join(f"{sl}:{ai}" for sl, ai in sorted(slot_ai_map.items()))

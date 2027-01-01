@@ -928,3 +928,92 @@ def test_author_dead_knob_detection_catches_unimplemented_knobs_and_scaffolds_pa
         # Also passes author's own strict dead-knob detector!
         pack_v2 = creator.validate_json_data(json.loads(out_path.read_text(encoding="utf-8")))[1]
         assert author.detect_dead_knobs(pack_v2) == [], archetype
+
+
+# ===========================================================================
+# 8. Wave 11.1C — Council Harass Kiting & Explicit `commit_attack=False` Veto
+# ===========================================================================
+
+
+@pytest.mark.parametrize("use_ascension", [False, True])
+def test_wave11_1c_council_harass_12_horse_archers_kite_approaching_swordsmen(use_ascension):
+    """Opus Blocker #2 (Council direct): 12 Horse Archers in `Council._campaign` harass mode
+    MUST emit balance-agnostic kite/retreat moves when 8 Swordsmen approach on both Vanilla &
+    Ascension — NEVER standing still until melee hits 0 tiles!"""
+    rules = _ascension_rules() if use_ascension else None
+    c = army.Council(rules=rules)
+    home_archers = list(range(100, 108))
+    ha_squad = list(range(200, 212))
+    swords = list(range(700, 708))
+    s = _make_council_picture(
+        tick=4000,
+        home=(40, 200),
+        enemies=(3,),
+        keeps={1: (40, 200), 3: (260, 200)},
+        melee_ids=[],
+        ranged_ids=home_archers + ha_squad,
+        defence={3: 30},
+        hostile={nr: (188, 200 + (i % 3)) for i, nr in enumerate(swords)},
+        hostile_kinds=dict.fromkeys(swords, facts.ARAB_SWORDSMAN),
+        rules=rules,
+    )
+    for nr in home_archers:
+        s["positions"][nr] = (44, 200)
+        s["kinds"][nr] = facts.ARAB_ARCHER
+    for nr in ha_squad:
+        s["positions"][nr] = (176, 200)
+        s["kinds"][nr] = facts.HORSE_ARCHER
+
+    orders = c.decide(s)
+    assert c._campaign_state.mode == "harass"
+    kite_orders = [
+        o
+        for o in orders
+        if o["verb"] == "move"
+        and o["because"]["reason"] == "campaign_harass_kite"
+        and set(o["units"]) == set(ha_squad)
+    ]
+    assert kite_orders, f"Expected harass kite retreat move, got {orders}"
+    dest = kite_orders[0]["to"]
+    # Retreat tile moves strictly AWAY from swordsmen at (188, 200)!
+    assert math.hypot(dest[0] - 188, dest[1] - 200) > math.hypot(176 - 188, 200 - 200)
+
+
+@pytest.mark.parametrize(
+    "strike_action",
+    [
+        "launch_strike",
+        "focused_strike:stealth_strike",
+        "focused_strike:fire_raider",
+        "focused_strike:ranged_dps",
+        "focused_strike:heavy_melee",
+        "focused_strike:siege_breach",
+        "focused_strike:mobile_skirmish",
+        "multi_front_strike:mobile_skirmish",
+    ],
+)
+def test_wave11_1c_council_explicit_commit_attack_false_vetoes_secondary_front_even_with_active_harass(
+    strike_action,
+):
+    """Astra P0: Explicit `commit_attack=False` vetoes secondary-front attacks across ALL 8
+    strike variants even when `active_harassment=True` is set in `s`!"""
+    c = army.Council()
+    s = _make_council_picture(
+        tick=4000,
+        enemies=(3, 4),
+        defence={3: 4, 4: 8},
+        enemy_workers={801: {"owner": 4, "type": facts.PEASANT, "pos": (80, 310)}},
+        squad_fronts=2,
+        military_action=strike_action,
+        commit_attack=False,
+        active_harassment=True,
+        mind_decision=SimpleNamespace(
+            military_intent=SimpleNamespace(
+                action=strike_action,
+                params={"squad_fronts": 2, "commit_attack": False},
+            )
+        ),
+    )
+    orders = c.decide(s)
+    assert c.secondary_front_units == frozenset()
+    assert not [o for o in orders if o["because"].get("front") == "secondary"]

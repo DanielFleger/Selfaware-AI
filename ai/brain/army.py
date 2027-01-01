@@ -550,6 +550,9 @@ _CAMPAIGN_MELEE = frozenset(
         75,  # UT_A_SWORDSMAN
     }
 )
+_HARASS_MELEE_THREATS = frozenset(
+    (*fortress.facts.MELEE_UNITS, fortress.facts.FIRE_THROWER, fortress.facts.LORD)
+)
 _CAMPAIGN_RANGED = frozenset(
     {
         22,  # UT_E_ARCHER
@@ -793,6 +796,7 @@ REASONS = (
     "threat_at_ally",  # arrived there: at the enemy
     "campaign_assault",  # combined-arms frontline push (swordsmen + crossbows/horse archers) against an enemy castle/lord
     "campaign_harass",  # mobile horse-archer raid harassing an enemy's outer economy and siege engines
+    "campaign_harass_kite",  # mobile horse-archer harass squad kiting away from approaching melee threats
     *strike.REASONS,  # her assassins and the slaves who go with them: explained there
 )
 AIM = {
@@ -4127,6 +4131,13 @@ class Council:
         if hold_mode:
             return False
 
+        # Explicit `commit_attack=False` unconditionally vetoes ALL secondary-front attacks across
+        # every strike variant (zero exceptions, even if an earlier harass campaign was active).
+        if s.get("commit_attack") is False or (
+            mil is not None and mil_params.get("commit_attack") is False
+        ):
+            return False
+
         if "commit_attack" in s and s["commit_attack"] is not None:
             commit_ok = bool(s["commit_attack"])
         elif mil is not None and "commit_attack" in mil_params:
@@ -5039,6 +5050,137 @@ class Council:
         if st.mode == "harass":
             if not active_ranged:
                 return []
+            # Balance-agnostic melee-threat kiting/retreat (Opus #2): harass-mode Horse Archer
+            # squads (6-12+) MUST kite away from approaching melee threats on both Vanilla 1.41
+            # and Ascension 1.2.0 instead of standing still until swordsmen hit 0 tiles.
+            rules_obj = s.get("rules")
+            u_rng = (
+                getattr(rules_obj, "unit_range", None)
+                or getattr(rules_obj, "unit_nominal_range", None)
+                if rules_obj is not None
+                else None
+            )
+            reach_tbl = table.get("reach") or {}
+            pace_tbl = table.get("pace") or {}
+            raw_ha_range = float(
+                (u_rng.get(HORSE_ARCHER) if isinstance(u_rng, collections.abc.Mapping) else None)
+                or reach_tbl.get(HORSE_ARCHER)
+                or 54.0
+            )
+            ha_reach = max(12.0, raw_ha_range - 6.0)
+            ha_pace = max(1.0, float(pace_tbl.get(HORSE_ARCHER, 10.7) or 10.7))
+            melee_threats = []
+            for h_nr, h_pos in hostile.items():
+                h_kind = hostile_kinds.get(h_nr)
+                if h_kind not in _HARASS_MELEE_THREATS:
+                    continue
+                enemy_pace = max(1.0, float(pace_tbl.get(h_kind, 24.0) or 24.0))
+                danger = 8.0 + 14.0 * (ha_pace / enemy_pace)
+                if h_kind == fortress.facts.FIRE_THROWER:
+                    ft_reach = float(
+                        (u_rng.get(h_kind) if isinstance(u_rng, collections.abc.Mapping) else None)
+                        or reach_tbl.get(h_kind)
+                        or 11.0
+                    )
+                    danger = max(danger, ft_reach + 5.0)
+                elif h_kind == LORD:
+                    danger = max(danger, 14.0)
+                danger_radius = min(ha_reach * 0.75, max(8.0, danger))
+                melee_threats.append(((int(h_pos[0]), int(h_pos[1])), danger_radius))
+
+            harass_orders = []
+            safe_harassers = []
+            if melee_threats:
+                raw_blocked = s.get("blocked") or ()
+                blocked_set = frozenset((int(t[0]), int(t[1])) for t in raw_blocked)
+                min_keep_dist = max(18.0, min(22.0, ha_reach * 0.6))
+                retreat_groups: dict[tuple[int, int], list[int]] = {}
+                for nr in active_ranged:
+                    rpos = (int(positions[nr][0]), int(positions[nr][1]))
+                    prev_reason = self._def_role_state.get(nr, (None, None))[0]
+                    kite_hysteresis = 6.0 if prev_reason == "campaign_harass_kite" else 0.0
+                    in_danger = any(
+                        math.hypot(rpos[0] - mpos[0], rpos[1] - mpos[1]) <= (mrad + kite_hysteresis)
+                        for mpos, mrad in melee_threats
+                    )
+                    if not in_danger:
+                        safe_harassers.append(nr)
+                        continue
+                    rx, ry = 0.0, 0.0
+                    for mpos, mrad in melee_threats:
+                        d_m = math.hypot(rpos[0] - mpos[0], rpos[1] - mpos[1])
+                        if d_m <= mrad + 8.0:
+                            w_m = 3.0 / max(1.0, d_m * d_m)
+                            dx_m = rpos[0] - mpos[0]
+                            dy_m = rpos[1] - mpos[1]
+                            nm = max(1e-6, math.hypot(dx_m, dy_m))
+                            rx += (dx_m / nm) * w_m
+                            ry += (dy_m / nm) * w_m
+                    hx, hy = home[0] - rpos[0], home[1] - rpos[1]
+                    hnorm = math.hypot(hx, hy)
+                    if hnorm > 1e-6:
+                        rx += (hx / hnorm) * 0.25
+                        ry += (hy / hnorm) * 0.25
+                    norm = math.hypot(rx, ry)
+                    if norm < 1e-6:
+                        rx = float(rpos[0] - enemy_keep[0])
+                        ry = float(rpos[1] - enemy_keep[1])
+                        norm = max(1e-6, math.hypot(rx, ry))
+                    ux, uy = rx / norm, ry / norm
+                    cands = []
+                    for ang_deg in (0, 30, -30, 60, -60, 90, -90, 135, -135):
+                        rad = math.radians(ang_deg)
+                        vx = ux * math.cos(rad) - uy * math.sin(rad)
+                        vy = ux * math.sin(rad) + uy * math.cos(rad)
+                        for step_t in (10, 6, 3):
+                            cand = (round(rpos[0] + vx * step_t), round(rpos[1] + vy * step_t))
+                            if (
+                                cand != rpos
+                                and 6 <= cand[0] <= 393
+                                and 6 <= cand[1] <= 393
+                                and cand not in blocked_set
+                            ):
+                                cands.append(cand)
+                    chosen_retreat = None
+                    for cand in cands:
+                        if (
+                            math.hypot(cand[0] - enemy_keep[0], cand[1] - enemy_keep[1])
+                            >= min_keep_dist
+                        ):
+                            chosen_retreat = cand
+                            break
+                    if chosen_retreat is None:
+                        chosen_retreat = cands[0] if cands else home
+                    chosen_retreat = _snap_walkable(
+                        chosen_retreat,
+                        home,
+                        rpos,
+                        14,
+                        origin=rpos,
+                        kind=kinds.get(nr),
+                    )
+                    retreat_groups.setdefault(chosen_retreat, []).append(nr)
+                for dest, u_ids in sorted(retreat_groups.items()):
+                    harass_orders.append(
+                        (
+                            sorted(u_ids),
+                            self._order(
+                                s,
+                                "strike",
+                                "move",
+                                dest,
+                                "campaign_harass_kite",
+                                target,
+                                role="riders_kite",
+                            ),
+                        )
+                    )
+            else:
+                safe_harassers = list(active_ranged)
+
+            if not safe_harassers:
+                return harass_orders
+
             exposed = [
                 nr
                 for nr, pt in hostile.items()
@@ -5053,24 +5195,45 @@ class Council:
                         nr,
                     ),
                 )
-                return self._split_ranged_attack(
-                    s,
-                    active_ranged,
-                    h_target,
-                    hostile.get(h_target),
-                    "strike",
-                    "campaign_harass",
-                    target,
-                    table,
-                    snap_fn=_snap_walkable,
+                harass_orders.extend(
+                    self._split_ranged_attack(
+                        s,
+                        safe_harassers,
+                        h_target,
+                        hostile.get(h_target),
+                        "strike",
+                        "campaign_harass",
+                        target,
+                        table,
+                        snap_fn=_snap_walkable,
+                    )
                 )
-            patrol = _standoff(home, enemy_keep, 22)
-            return [
+                return harass_orders
+            patrol = _standoff(home, enemy_keep, max(22, int(round(ha_reach))))
+            # Never patrol straight through a nearby chasing melee pack: if `patrol` moves
+            # directly toward a melee threat within `mrad + 10` tiles, hold/flank safely instead.
+            if melee_threats:
+                safe_patrol = []
+                for nr in safe_harassers:
+                    rpos = (int(positions[nr][0]), int(positions[nr][1]))
+                    patrol_blocked_by_melee = any(
+                        math.hypot(rpos[0] - mpos[0], rpos[1] - mpos[1]) <= (mrad + 10.0)
+                        and math.hypot(patrol[0] - mpos[0], patrol[1] - mpos[1])
+                        < math.hypot(patrol[0] - rpos[0], patrol[1] - rpos[1])
+                        for mpos, mrad in melee_threats
+                    )
+                    if not patrol_blocked_by_melee:
+                        safe_patrol.append(nr)
+                if not safe_patrol:
+                    return harass_orders
+                safe_harassers = safe_patrol
+            harass_orders.append(
                 (
-                    active_ranged,
+                    safe_harassers,
                     self._order(s, "strike", "move", patrol, "campaign_harass", target),
                 )
-            ]
+            )
+            return harass_orders
 
         orders = []
 

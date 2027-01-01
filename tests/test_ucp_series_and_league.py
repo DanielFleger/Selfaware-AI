@@ -5375,6 +5375,13 @@ def test_wave62_seat_ownership_controller_readiness_and_mocked_league_batch(tmp_
             return orig_read_eye(path)
 
         with monkeypatch.context() as mp:
+            clean_prov = {
+                "git_head": "e" * 40,
+                "git_dirty": False,
+                "code_hash": "e" * 40,
+                "dirty_files": [],
+            }
+            mp.setattr(live_batch, "collect_code_provenance", lambda _r=None: clean_prov)
             mp.setattr(live_batch, "_resolve_instance_dir", lambda _i: (inst_dir, "vanilla"))
             mp.setattr(
                 live_batch,
@@ -5977,7 +5984,12 @@ def test_wave64_astra_and_opus_full_governance_hardening(tmp_path, monkeypatch):
             "tick1_observation_digest": f"t1-w64-{idx:04d}",
             "artifact_digest": f"art-w64-{idx:04d}",
             "match_uid": sp.match_id,
-            "attempt_uid": f"{sp.match_id}:w64{idx}",
+            "attempt_uid": sp.attempt_id,
+            "code_provenance": {
+                "git_head": "a" * 40,
+                "git_dirty": False,
+                "code_hash": "a" * 40,
+            },
             "roster_signature": [sp.seats[0].agent_id, sp.seats[1].agent_id],
             "seat_signature": [[s.slot, s.corner, s.team, s.agent_id] for s in sp.seats],
             "corner_signature": [[s.slot, s.corner] for s in sp.seats],
@@ -6603,7 +6615,12 @@ def test_wave65_astra_final_governance_signoff(tmp_path, monkeypatch):
             "tick1_observation_digest": f"t1-w65-{idx:04d}",
             "artifact_digest": f"art-w65-{idx:04d}",
             "match_uid": sp.match_id,
-            "attempt_uid": f"{sp.match_id}:w65{idx}",
+            "attempt_uid": sp.attempt_id,
+            "code_provenance": {
+                "git_head": "b" * 40,
+                "git_dirty": False,
+                "code_hash": "b" * 40,
+            },
             "roster_signature": [sp.seats[0].agent_id, sp.seats[1].agent_id],
             "seat_signature": [[s.slot, s.corner, s.team, s.agent_id] for s in sp.seats],
             "corner_signature": [[s.slot, s.corner] for s in sp.seats],
@@ -7081,6 +7098,13 @@ def test_wave65_astra_final_governance_signoff(tmp_path, monkeypatch):
             return "graceful"
 
         with monkeypatch.context() as mp:
+            clean_prov = {
+                "git_head": "e" * 40,
+                "git_dirty": False,
+                "code_hash": "e" * 40,
+                "dirty_files": [],
+            }
+            mp.setattr(live_batch, "collect_code_provenance", lambda _r=None: clean_prov)
             mp.setattr(live_batch, "_resolve_instance_dir", lambda _i: (inst_dir, "vanilla"))
             mp.setattr(
                 live_batch,
@@ -7239,7 +7263,12 @@ def test_wave66_astra_seat_union_monotonic_merge_and_edge_cases(tmp_path):
             "tick1_observation_digest": f"t1-w66-{idx:04d}",
             "artifact_digest": f"art-w66-{idx:04d}",
             "match_uid": sp.match_id,
-            "attempt_uid": f"{sp.match_id}:w66{idx}",
+            "attempt_uid": sp.attempt_id,
+            "code_provenance": {
+                "git_head": "c" * 40,
+                "git_dirty": False,
+                "code_hash": "c" * 40,
+            },
             "roster_signature": [sp.seats[0].agent_id, sp.seats[1].agent_id],
             "seat_signature": [[s.slot, s.corner, s.team, s.agent_id] for s in sp.seats],
             "corner_signature": [[s.slot, s.corner] for s in sp.seats],

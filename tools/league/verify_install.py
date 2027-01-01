@@ -1136,6 +1136,132 @@ BUILTIN_PERSONALITY_IDS: tuple[str, ...] = (
     "quartermaster",
 )
 
+# Canonical mapping from Selfaware-AI plugin / resource folder names to built-in pack IDs.
+BUILTIN_PLUGIN_DIR_TO_ID: Mapping[str, str] = {
+    "samurai": "assassin_raider",
+    "assassin_raider": "assassin_raider",
+    "ecoboomer": "eco_boomer",
+    "eco_boomer": "eco_boomer",
+    "siegefortress": "siege_fortress",
+    "siege_fortress": "siege_fortress",
+    "sovereign": "sovereign",
+    "quartermaster": "quartermaster",
+}
+
+# Canonical SHA-256 digests of the 8 competitive Vanilla-Retraced schedule maps
+# (verified identical across Vanilla-Retraced/resources/maps, Hillclimb-Vanilla, Hillclimb-Ascension).
+CANONICAL_VANILLA_RETRACED_MAP_SHA256: Mapping[str, str] = {
+    "Green Haven.map": "d0549d068d59322b634ed5f4083596a70c682039a5abfed0e3e8c3222cbc138b",
+    "Arnon River.map": "830f4de1b2ed9c2cf15e9ccbdd4e77aa5f105d2c551c8e21376b4b54ea974b86",
+    "Great Euphrates.map": "40d1bab757f84ac33f12b754501800f38864fd16387dae3ea3583cac144f9fa3",
+    "Dunes of Nicaea.map": "3b7d4d21e2c33fc4f0ac4ec5ef31af806f2df3d196e91ce15a03189437cc99bf",
+    "Drawn and Quartered.map": "ce3206ab51a184410b8c5ac4798c9cfc6787f29e413b4d9000d464f214612419",
+    "Lakes of Konya.map": "f9734f7c4e878246cdacf114fdd796de46b79b3862d6c3f8b4c8b5dae858c006",
+    "Flood plains of Jordan.map": "455adc0452fa3f409febca0947641873ff3c661c35770aee136644a48f076855",
+    "Litani and Jordan.map": "4a8fa48d8c1594186489eff53145b0530253025772bd67ba92e9a7bfe714396c",
+}
+
+# Canonical Ascension-AI-Balance 1.2.0 `ascension_ai.json` digests (raw & semantic JSON).
+CANONICAL_ASCENSION_BALANCE_FILE_NAME = "ascension_ai.json"
+CANONICAL_ASCENSION_BALANCE_SHA256 = (
+    "870a2e5351c55dd183c157152fe81d44b0efda45f329a2b328133b0f21e50d6f"
+)
+CANONICAL_ASCENSION_BALANCE_SEMANTIC_SHA256 = (
+    "b6907773ff3bd64278b9d34dc96d063d17d071604347d36599f309fcf7182598"
+)
+
+
+def _canonical_json_sha256(obj: Any) -> str:
+    """Deterministic SHA-256 of canonical semantic JSON (`sort_keys=True`, compact separators)."""
+    raw = json.dumps(obj, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return _sha256_bytes(raw)
+
+
+def _expected_builtin_pack_id_for_plugin_dir(plugin_dir_name: str) -> str | None:
+    """Extract expected built-in personality pack ID from a `Selfaware-AI-<Name>-<Ver>` dir."""
+    low = plugin_dir_name.strip().lower()
+    if not low.startswith("selfaware-ai-"):
+        return None
+    rest = low[len("selfaware-ai-") :]
+    # Strip trailing version suffix like `-1.0.0`
+    stem = re.sub(r"-\d+(?:\.\d+)*$", "", rest)
+    return BUILTIN_PLUGIN_DIR_TO_ID.get(stem)
+
+
+def resolve_canonical_map_hashes(
+    required_maps: Sequence[str] | None = None,
+    *,
+    repo_root: Path | str | None = None,
+) -> dict[str, str]:
+    """Resolve canonical SHA-256 digests for required competitive Vanilla-Retraced maps.
+
+    Search priority per map:
+    1. Explicit repo reference map directory (`<repo_root>/maps` or `<repo_root>/data/maps`)
+    2. Embedded canonical SHA-256 digests (`CANONICAL_VANILLA_RETRACED_MAP_SHA256`)
+    3. Sibling `Vanilla-Retraced/resources/maps` reference tree when present on disk
+    """
+    canon_root = REPO_ROOT if repo_root is None else Path(repo_root)
+    eff_maps = tuple(
+        dict.fromkeys(
+            str(m)
+            for m in (DEFAULT_VANILLA_RETRACED_MAPS if required_maps is None else required_maps)
+        )
+    )
+    repo_map_dirs = (canon_root / "maps", canon_root / "data" / "maps")
+    vr_map_dirs = (
+        canon_root.parent / "Vanilla-Retraced" / "resources" / "maps",
+        REPO_ROOT.parent / "Vanilla-Retraced" / "resources" / "maps",
+    )
+
+    resolved: dict[str, str] = {}
+    for m_name in eff_maps:
+        found_sha: str | None = None
+        for rdir in repo_map_dirs:
+            cand = rdir / m_name
+            if cand.is_file():
+                found_sha = _sha256_bytes(cand.read_bytes())
+                break
+        if found_sha is None:
+            found_sha = CANONICAL_VANILLA_RETRACED_MAP_SHA256.get(m_name)
+        if found_sha is None:
+            for vdir in vr_map_dirs:
+                cand = vdir / m_name
+                if cand.is_file():
+                    found_sha = _sha256_bytes(cand.read_bytes())
+                    break
+        if found_sha is not None:
+            resolved[m_name] = found_sha.lower()
+    return resolved
+
+
+def resolve_canonical_balance_hashes(
+    balance_mode: str,
+    *,
+    repo_root: Path | str | None = None,
+) -> dict[str, str]:
+    """Resolve canonical expected rebalancer balance JSON hashes for `balance_mode`.
+
+    For `ascension`, returns canonical Ascension 1.2.0 `ascension_ai.json` SHA-256 keyed by
+    both filename and wildcard `*` so ANY matched rebalancer balance JSON file (regardless of
+    filename or path) is checked against the authoritative Ascension 1.2.0 balance baseline.
+    """
+    bal_norm = str(balance_mode).strip().lower()
+    if bal_norm != "ascension":
+        return {}
+    canon_root = REPO_ROOT if repo_root is None else Path(repo_root)
+    for rel in (
+        Path("data") / "balance" / CANONICAL_ASCENSION_BALANCE_FILE_NAME,
+        Path("resources") / "balance" / CANONICAL_ASCENSION_BALANCE_FILE_NAME,
+    ):
+        cand = canon_root / rel
+        if cand.is_file():
+            sha = _sha256_bytes(cand.read_bytes()).lower()
+            return {CANONICAL_ASCENSION_BALANCE_FILE_NAME: sha, "*": sha}
+    return {
+        CANONICAL_ASCENSION_BALANCE_FILE_NAME: CANONICAL_ASCENSION_BALANCE_SHA256,
+        "*": CANONICAL_ASCENSION_BALANCE_SHA256,
+    }
+
 
 def run_competitive_preflight(
     install_dir: Path | str,
@@ -1148,6 +1274,7 @@ def run_competitive_preflight(
     repo_root: Path | str | None = None,
     require_canonical_fallback: bool = True,
     require_equal_start_troops: bool = False,
+    enforce_canonical_content_hashes: bool = True,
 ) -> dict[str, Any]:
     """Mandatory fail-closed competitive preflight check (Astra P0 #3).
 
@@ -1177,6 +1304,25 @@ def run_competitive_preflight(
         dict.fromkeys(
             str(m)
             for m in (DEFAULT_VANILLA_RETRACED_MAPS if required_maps is None else required_maps)
+        )
+    )
+
+    eff_expected_map_hashes: dict[str, str] = (
+        {str(k): str(v).strip().lower() for k, v in expected_map_hashes.items()}
+        if expected_map_hashes is not None
+        else (
+            resolve_canonical_map_hashes(eff_maps, repo_root=canon_root)
+            if enforce_canonical_content_hashes
+            else {}
+        )
+    )
+    eff_expected_balance_hashes: dict[str, str] = (
+        {str(k): str(v).strip().lower() for k, v in expected_balance_hashes.items()}
+        if expected_balance_hashes is not None
+        else (
+            resolve_canonical_balance_hashes(bal_norm, repo_root=canon_root)
+            if enforce_canonical_content_hashes
+            else {}
         )
     )
 
@@ -1259,22 +1405,50 @@ def run_competitive_preflight(
                     for jp in sorted(root.glob(bal_selector)):
                         if jp.is_file():
                             rel = str(jp.relative_to(root)).replace("\\", "/")
-                            sha = _sha256_bytes(jp.read_bytes())
+                            raw_b = jp.read_bytes()
+                            sha = _sha256_bytes(raw_b)
                             balance_file_hashes[rel] = sha
-                            if expected_balance_hashes:
-                                want = expected_balance_hashes.get(
-                                    rel
-                                ) or expected_balance_hashes.get(jp.name)
-                                if want is not None and sha != str(want).strip().lower():
+                            sem_sha: str | None = None
+                            try:
+                                sem_sha = _canonical_json_sha256(json.loads(raw_b.decode("utf-8")))
+                            except Exception:
+                                sem_sha = None
+                            if eff_expected_balance_hashes:
+                                want = (
+                                    eff_expected_balance_hashes.get(rel)
+                                    or eff_expected_balance_hashes.get(jp.name)
+                                    or eff_expected_balance_hashes.get("*")
+                                )
+                                if want is None:
                                     errors.append(
-                                        f"Balance file hash drift for '{rel}': "
-                                        f"{sha[:12]} != expected {str(want)[:12]}"
+                                        f"Unexpected balance file '{rel}' not in expected_balance_hashes"
                                     )
-                elif expected_balance_hashes and bal_norm == "ascension":
+                                else:
+                                    want_norm = str(want).strip().lower()
+                                    raw_ok = sha == want_norm
+                                    canon_sem_ok = (
+                                        want_norm == CANONICAL_ASCENSION_BALANCE_SHA256
+                                        and sem_sha == CANONICAL_ASCENSION_BALANCE_SEMANTIC_SHA256
+                                    )
+                                    if not (raw_ok or canon_sem_ok):
+                                        errors.append(
+                                            f"Balance file hash drift for '{rel}': "
+                                            f"{sha[:12]} != expected {want_norm[:12]}"
+                                        )
+                    if (
+                        eff_expected_balance_hashes
+                        and bal_norm == "ascension"
+                        and not balance_file_hashes
+                    ):
+                        errors.append(
+                            "Missing rebalancer balance files for expected_balance_hashes"
+                        )
+                elif eff_expected_balance_hashes and bal_norm == "ascension":
                     errors.append("Missing rebalancer balance files for expected_balance_hashes")
 
-    # Built-in personality packs validation + SHA-256 + installed plugin drift audit
+    # Built-in personality packs validation + canonical semantic SHA-256 + installed plugin drift audit
     builtin_pack_hashes: dict[str, str] = {}
+    builtin_pack_dicts: dict[str, dict[str, Any]] = {}
     for pid in BUILTIN_PERSONALITY_IDS:
         p_path = canon_root / "ai" / "personalities" / pid / "ai.json"
         if not p_path.is_file():
@@ -1282,30 +1456,128 @@ def run_competitive_preflight(
             continue
         raw_bytes = p_path.read_bytes()
         try:
-            validate_pack(json.loads(raw_bytes.decode("utf-8")))
+            canon_pack = validate_pack(json.loads(raw_bytes.decode("utf-8")))
         except Exception as exc:
             errors.append(f"Invalid built-in pack '{pid}': {exc}")
             continue
-        builtin_pack_hashes[pid] = _sha256_bytes(raw_bytes)
+        canon_dict = canon_pack.to_dict()
+        builtin_pack_dicts[pid] = canon_dict
+        builtin_pack_hashes[pid] = _canonical_json_sha256(canon_dict)
 
     plugins_dir = root / "ucp" / "plugins"
     if plugins_dir.is_dir():
-        for ai_json in sorted(plugins_dir.glob("Selfaware-AI-*/resources/ai/*/ai.json")):
-            if not ai_json.is_file():
-                continue
-            try:
-                installed_bytes = ai_json.read_bytes()
-                parsed_p = validate_pack(json.loads(installed_bytes.decode("utf-8")))
-            except Exception as exc:
-                errors.append(f"Invalid installed personality plugin pack {ai_json.name}: {exc}")
-                continue
-            canon_sha = builtin_pack_hashes.get(parsed_p.id)
-            inst_sha = _sha256_bytes(installed_bytes)
-            if canon_sha is not None and inst_sha != canon_sha:
-                errors.append(
-                    f"Installed built-in pack drift for '{parsed_p.id}' ({ai_json}): "
-                    f"{inst_sha[:12]} != canonical {canon_sha[:12]}"
-                )
+        for plugin_entry in sorted(plugins_dir.glob("Selfaware-AI-*")):
+            if plugin_entry.is_dir():
+                expected_from_plugin = _expected_builtin_pack_id_for_plugin_dir(plugin_entry.name)
+                ai_files = sorted(plugin_entry.glob("resources/ai/*/ai.json"))
+                if expected_from_plugin is not None and not ai_files:
+                    errors.append(
+                        f"Missing ai.json in installed built-in personality plugin '{plugin_entry.name}' "
+                        f"(expected pack '{expected_from_plugin}')"
+                    )
+                    continue
+                for ai_json in ai_files:
+                    if not ai_json.is_file():
+                        continue
+                    expected_from_dir = BUILTIN_PLUGIN_DIR_TO_ID.get(
+                        ai_json.parent.name.strip().lower()
+                    )
+                    if (
+                        expected_from_plugin is not None
+                        and expected_from_dir is not None
+                        and expected_from_plugin != expected_from_dir
+                    ):
+                        errors.append(
+                            f"Installed built-in pack directory mismatch in '{plugin_entry.name}': "
+                            f"plugin expects '{expected_from_plugin}' but resource dir expects '{expected_from_dir}'"
+                        )
+                        continue
+                    expected_pid = expected_from_plugin or expected_from_dir
+                    try:
+                        installed_bytes = ai_json.read_bytes()
+                        installed_raw = json.loads(installed_bytes.decode("utf-8"))
+                        parsed_p = validate_pack(installed_raw)
+                    except Exception as exc:
+                        errors.append(
+                            f"Invalid installed personality plugin pack {ai_json.name}: {exc}"
+                        )
+                        continue
+                    if expected_pid is not None and parsed_p.id != expected_pid:
+                        errors.append(
+                            f"Installed built-in pack id mismatch for '{expected_pid}' ({ai_json}): "
+                            f"got pack id '{parsed_p.id}'"
+                        )
+                        continue
+                    target_pid = expected_pid or parsed_p.id
+                    canon_sha = builtin_pack_hashes.get(target_pid)
+                    canon_dict = builtin_pack_dicts.get(target_pid)
+                    inst_sem_sha = _canonical_json_sha256(installed_raw)
+                    if canon_sha is not None and (
+                        inst_sem_sha != canon_sha or installed_raw != canon_dict
+                    ):
+                        errors.append(
+                            f"Installed built-in pack drift for '{target_pid}' ({ai_json}): "
+                            f"{inst_sem_sha[:12]} != canonical {canon_sha[:12]}"
+                        )
+            elif plugin_entry.is_file() and plugin_entry.suffix.lower() == ".zip":
+                expected_from_plugin = _expected_builtin_pack_id_for_plugin_dir(plugin_entry.stem)
+                try:
+                    with zipfile.ZipFile(plugin_entry, "r") as zf:
+                        ai_members = sorted(
+                            m
+                            for m in zf.namelist()
+                            if "/resources/ai/" in ("/" + m.replace("\\", "/"))
+                            and m.replace("\\", "/").endswith("/ai.json")
+                        )
+                        if expected_from_plugin is not None and not ai_members:
+                            errors.append(
+                                f"Missing ai.json in installed built-in personality plugin zip '{plugin_entry.name}' "
+                                f"(expected pack '{expected_from_plugin}')"
+                            )
+                            continue
+                        for member in ai_members:
+                            parent_name = (
+                                Path(member.replace("\\", "/")).parent.name.strip().lower()
+                            )
+                            expected_from_dir = BUILTIN_PLUGIN_DIR_TO_ID.get(parent_name)
+                            if (
+                                expected_from_plugin is not None
+                                and expected_from_dir is not None
+                                and expected_from_plugin != expected_from_dir
+                            ):
+                                errors.append(
+                                    f"Installed built-in pack directory mismatch in '{plugin_entry.name}': "
+                                    f"plugin expects '{expected_from_plugin}' but resource dir expects '{expected_from_dir}'"
+                                )
+                                continue
+                            expected_pid = expected_from_plugin or expected_from_dir
+                            try:
+                                installed_raw = json.loads(zf.read(member).decode("utf-8"))
+                                parsed_p = validate_pack(installed_raw)
+                            except Exception as exc:
+                                errors.append(
+                                    f"Invalid installed personality plugin pack {plugin_entry.name}:{member}: {exc}"
+                                )
+                                continue
+                            if expected_pid is not None and parsed_p.id != expected_pid:
+                                errors.append(
+                                    f"Installed built-in pack id mismatch for '{expected_pid}' ({plugin_entry.name}:{member}): "
+                                    f"got pack id '{parsed_p.id}'"
+                                )
+                                continue
+                            target_pid = expected_pid or parsed_p.id
+                            canon_sha = builtin_pack_hashes.get(target_pid)
+                            canon_dict = builtin_pack_dicts.get(target_pid)
+                            inst_sem_sha = _canonical_json_sha256(installed_raw)
+                            if canon_sha is not None and (
+                                inst_sem_sha != canon_sha or installed_raw != canon_dict
+                            ):
+                                errors.append(
+                                    f"Installed built-in pack drift for '{target_pid}' ({plugin_entry.name}:{member}): "
+                                    f"{inst_sem_sha[:12]} != canonical {canon_sha[:12]}"
+                                )
+                except zipfile.BadZipFile as exc:
+                    errors.append(f"Corrupted plugin zip '{plugin_entry.name}': {exc}")
 
     custom_pack_hashes: dict[str, str] = {}
     for label, cpath in sorted((custom_pack_paths or {}).items()):
@@ -1338,8 +1610,8 @@ def run_competitive_preflight(
             continue
         m_sha = _sha256_bytes(m_bytes)
         map_hashes[req_map] = m_sha
-        if expected_map_hashes and req_map in expected_map_hashes:
-            want_m = str(expected_map_hashes[req_map]).strip().lower()
+        if eff_expected_map_hashes and req_map in eff_expected_map_hashes:
+            want_m = str(eff_expected_map_hashes[req_map]).strip().lower()
             if m_sha != want_m:
                 errors.append(
                     f"Map hash drift for '{req_map}': {m_sha[:12]} != expected {want_m[:12]}"

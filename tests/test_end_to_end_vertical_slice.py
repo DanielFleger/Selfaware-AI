@@ -528,7 +528,7 @@ def test_live_match_artifacts_to_competitive_promotion_and_bridge_capability_gat
             "map": spec.map_name,
             "seed": seed_val,
             "game_over": game_over,
-            "attempt_uid": f"attempt:{spec.match_id}",
+            "attempt_uid": spec.attempt_id,
             "players": players,
         }
         if provenance is not None:
@@ -651,6 +651,11 @@ def test_live_match_artifacts_to_competitive_promotion_and_bridge_capability_gat
             "ai_errors": 0,
             "ucp_errors": 0,
             "halt_count": 0,
+            "code_provenance": {
+                "git_head": "a" * 40,
+                "git_dirty": False,
+                "code_hash": "a" * 40,
+            },
         }
         for spec in schedule
     }

@@ -80,7 +80,11 @@ from tools.league.schedule import (
     MatchSpec,
     SeatAssignment,
 )
-from tools.league.verify_install import run_competitive_preflight
+from tools.league.verify_install import (
+    resolve_canonical_balance_hashes,
+    resolve_canonical_map_hashes,
+    run_competitive_preflight,
+)
 from tools.league.worker_runner import (
     FAIR_AUSGLEICH_VALUE,
     TempoGovernor,
@@ -1084,11 +1088,133 @@ def build_seat_acquisition_manifest(
     }
 
 
+def validate_seat_acquisition_manifest(
+    manifest_or_path: Mapping[str, Any] | Path | str,
+    *,
+    expected_slot_ai_pairs: Sequence[tuple[int, int]] | None = None,
+) -> tuple[bool, tuple[str, ...]]:
+    """Fail-closed validator for `selfaware-seat-manifest.v1` manifests (Astra P0 #5).
+
+    Enforces exact bijective correspondence between `manifest["seats"]` and
+    `manifest["seats_txt"]`:
+    - `seats` must be a non-empty list of valid `(slot, ai_id)` records (1..8, 1..16, no duplicate slots).
+    - `seats_txt` must consist SOLELY of strict slot-scoped `S:AI` tokens (zero wildcards,
+      zero malformed tokens, zero duplicate tokens).
+    - ANY extra token in `seats_txt` (e.g., `4:6` appended solely to `seats_txt` when `seats`
+      only schedules `2:6`) OR any missing scheduled token FAILS CLOSED!
+    """
+    errors: list[str] = []
+    manifest: Any = manifest_or_path
+    if isinstance(manifest_or_path, (Path, str)):
+        p = Path(manifest_or_path)
+        if not p.is_file():
+            return False, (f"missing_seat_manifest:{p}",)
+        try:
+            manifest = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            return False, (f"invalid_seat_manifest_json:{exc}",)
+
+    if not isinstance(manifest, Mapping):
+        return False, ("seat_manifest_not_object",)
+    if manifest.get("schema") != SEAT_MANIFEST_SCHEMA:
+        errors.append(
+            f"seat_manifest_invalid_schema:{manifest.get('schema')!r}!={SEAT_MANIFEST_SCHEMA!r}"
+        )
+
+    raw_seats = manifest.get("seats")
+    declared_pairs: dict[int, int] = {}
+    custom_declared_ais: set[int] = set()
+    if not isinstance(raw_seats, list) or not raw_seats:
+        errors.append("seat_manifest_missing_or_empty_seats")
+    else:
+        for entry in raw_seats:
+            if not isinstance(entry, Mapping):
+                errors.append(f"seat_manifest_invalid_seat_entry:{entry!r}")
+                continue
+            raw_sl = entry.get("slot")
+            raw_ai = entry.get("ai_id")
+            if (
+                isinstance(raw_sl, bool)
+                or not isinstance(raw_sl, int)
+                or isinstance(raw_ai, bool)
+                or not isinstance(raw_ai, int)
+            ):
+                errors.append(f"seat_manifest_nonint_slot_or_ai:{raw_sl!r}:{raw_ai!r}")
+                continue
+            sl, ai = int(raw_sl), int(raw_ai)
+            if not (1 <= sl <= 8 and 1 <= ai <= 16):
+                errors.append(f"seat_manifest_out_of_range_seat:{sl}:{ai}")
+                continue
+            if sl in declared_pairs:
+                errors.append(f"seat_manifest_duplicate_slot:{sl}")
+                continue
+            declared_pairs[sl] = ai
+            tok_field = entry.get("seat_token")
+            if tok_field is not None and str(tok_field).strip() != f"{sl}:{ai}":
+                errors.append(f"seat_manifest_seat_token_mismatch:{tok_field!r}!={sl}:{ai}")
+            if entry.get("is_custom") is True:
+                custom_declared_ais.add(ai)
+
+    raw_seats_txt = manifest.get("seats_txt")
+    parsed_txt_pairs: list[tuple[int, int]] = []
+    seen_txt_tokens: set[tuple[int, int]] = set()
+    if not isinstance(raw_seats_txt, str) or not raw_seats_txt.strip():
+        errors.append("seat_manifest_missing_or_empty_seats_txt")
+    else:
+        for tok in raw_seats_txt.strip().split():
+            if ":" not in tok:
+                errors.append(f"manifest_seats_txt_invalid_token:{tok!r}")
+                continue
+            p_s, k_s = tok.split(":", 1)
+            if p_s == "*" or k_s == "*" or not p_s.isdigit() or not k_s.isdigit():
+                errors.append(f"manifest_seats_txt_non_slot_scoped_token:{tok!r}")
+                continue
+            sl_t, ai_t = int(p_s), int(k_s)
+            if not (1 <= sl_t <= 8 and 1 <= ai_t <= 16):
+                errors.append(f"manifest_seats_txt_out_of_range_token:{tok!r}")
+                continue
+            pair = (sl_t, ai_t)
+            if pair in seen_txt_tokens:
+                errors.append(f"manifest_seats_txt_duplicate_token:{sl_t}:{ai_t}")
+                continue
+            seen_txt_tokens.add(pair)
+            parsed_txt_pairs.append(pair)
+
+    declared_set = set(declared_pairs.items())
+    txt_set = set(parsed_txt_pairs)
+    for sl_t, ai_t in sorted(txt_set - declared_set):
+        errors.append(f"manifest_seats_txt_extra_token:{sl_t}:{ai_t}")
+    for sl_d, ai_d in sorted(declared_set - txt_set):
+        errors.append(f"manifest_seats_txt_missing_token:{sl_d}:{ai_d}")
+
+    if expected_slot_ai_pairs is not None:
+        exp_set = {(int(s), int(a)) for s, a in expected_slot_ai_pairs}
+        for sl_x, ai_x in sorted(declared_set - exp_set):
+            errors.append(f"manifest_unexpected_scheduled_seat:{sl_x}:{ai_x}")
+        for sl_m, ai_m in sorted(exp_set - declared_set):
+            errors.append(f"manifest_missing_scheduled_seat:{sl_m}:{ai_m}")
+
+    raw_custom = manifest.get("custom_ai_ids")
+    if raw_custom is not None:
+        if not isinstance(raw_custom, list) or any(
+            isinstance(x, bool) or not isinstance(x, int) or not (1 <= int(x) <= 16)
+            for x in raw_custom
+        ):
+            errors.append("seat_manifest_invalid_custom_ai_ids")
+        elif custom_declared_ais and set(int(x) for x in raw_custom) != custom_declared_ais:
+            errors.append("seat_manifest_custom_ai_ids_mismatch")
+
+    return not errors, tuple(dict.fromkeys(errors))
+
+
 def write_seat_acquisition_manifest(
     bridge_dir: Path,
     manifest: Mapping[str, Any],
 ) -> Path:
-    """Atomically write `seat_acquisition_manifest.json` into `bridge_dir`."""
+    """Atomically write `seat_acquisition_manifest.json` into `bridge_dir` after strict validation."""
+    ok, errs = validate_seat_acquisition_manifest(manifest)
+    if not ok:
+        raise ValueError("Refusing to write invalid seat acquisition manifest: " + "; ".join(errs))
     dest = Path(bridge_dir) / SEAT_MANIFEST_FILENAME
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(f"{dest.name}.{os.getpid()}.tmp")
@@ -1147,6 +1273,7 @@ def run_batch_preflight(
     expected_balance_hashes: Mapping[str, str] | None = None,
     repo_root: Path | str | None = None,
     require_canonical_fallback: bool = True,
+    enforce_canonical_content_hashes: bool = True,
 ) -> dict[str, Any]:
     """Mandatory competitive install preflight executed BEFORE any cleanup or game launch."""
     return run_competitive_preflight(
@@ -1158,6 +1285,7 @@ def run_batch_preflight(
         expected_balance_hashes=expected_balance_hashes,
         repo_root=repo_root,
         require_canonical_fallback=require_canonical_fallback,
+        enforce_canonical_content_hashes=enforce_canonical_content_hashes,
     )
 
 
@@ -1169,6 +1297,7 @@ def _seats_text_covers_schedule(
     scheduled_slot_ai_pairs: Sequence[tuple[int, int]] | None = None,
     disallowed_slot_ai_pairs: Sequence[tuple[int, int]] | None = None,
     reject_custom_wildcards_for_ai_ids: Sequence[int] | None = None,
+    require_exact_schedule: bool = False,
 ) -> tuple[bool, tuple[str, ...]]:
     """Verify `seats.txt` matches `ai/eye/eye.lua:416` grammar and covers all scheduled seats.
 
@@ -1177,7 +1306,9 @@ def _seats_text_covers_schedule(
     - `S:*` (seat `1 <= S <= 8` with any AI id)
     - `S:N` (seat `1 <= S <= 8` with AI id `1 <= N <= 16`)
     Bare `*` and `*:*` are ignored by `eye.lua` (leaving seats at `human_entry=-1`) and MUST be rejected.
-    Also enforces that custom candidate AI IDs do not over-broadly acquire unrelated native opponents.
+    Also fails closed on ANY malformed token, ANY extra/unscheduled slot-scoped token (e.g. `4:6`
+    when only `2:6` is scheduled), ANY non-builtin unscheduled wildcard, and ANY wildcard when
+    `require_exact_schedule=True`.
     """
     cleaned = seats_text.strip()
     if not cleaned:
@@ -1187,9 +1318,11 @@ def _seats_text_covers_schedule(
     covered_any_slot_ais: set[int] = set()
     covered_pairs: set[tuple[int, int]] = set()
     valid_tokens = 0
+    invalid_tokens: list[str] = []
 
     for tok in cleaned.split():
         if ":" not in tok:
+            invalid_tokens.append(tok)
             continue
         place_s, kind_s = tok.split(":", 1)
         if place_s == "*" and kind_s.isdigit():
@@ -1197,21 +1330,29 @@ def _seats_text_covers_schedule(
             if 1 <= ai_val <= 16:
                 covered_any_slot_ais.add(ai_val)
                 valid_tokens += 1
+            else:
+                invalid_tokens.append(tok)
         elif place_s.isdigit() and kind_s == "*":
             slot_val = int(place_s)
             if 1 <= slot_val <= 8:
                 covered_any_ai_slots.add(slot_val)
                 valid_tokens += 1
+            else:
+                invalid_tokens.append(tok)
         elif place_s.isdigit() and kind_s.isdigit():
             slot_val, ai_val = int(place_s), int(kind_s)
             if 1 <= slot_val <= 8 and 1 <= ai_val <= 16:
                 covered_pairs.add((slot_val, ai_val))
                 valid_tokens += 1
+            else:
+                invalid_tokens.append(tok)
+        else:
+            invalid_tokens.append(tok)
 
     if valid_tokens == 0:
         return False, (f"seats_txt_unparseable:{cleaned!r}",)
 
-    errors: list[str] = []
+    errors: list[str] = [f"seats_txt_invalid_token:{tok!r}" for tok in invalid_tokens]
     if scheduled_slot_ai_pairs is not None:
         pairs = [(int(s), int(a)) for s, a in scheduled_slot_ai_pairs]
     elif (
@@ -1224,6 +1365,9 @@ def _seats_text_covers_schedule(
         pairs = None
 
     if pairs is not None:
+        sched_pair_set = set(pairs)
+        sched_slot_set = {s for s, _ in pairs}
+        sched_ai_set = {a for _, a in pairs}
         for slot, ai_id in pairs:
             if not (
                 slot in covered_any_ai_slots
@@ -1231,15 +1375,43 @@ def _seats_text_covers_schedule(
                 or (slot, ai_id) in covered_pairs
             ):
                 errors.append(f"seats_txt_uncovered_seat:slot={slot},ai={ai_id}")
+        # Fail closed on ANY extra/unscheduled slot-scoped token (e.g. rogue `4:6`)
+        for s_tok, a_tok in sorted(covered_pairs):
+            if (s_tok, a_tok) not in sched_pair_set:
+                errors.append(f"seats_txt_unexpected_token:{s_tok}:{a_tok}")
+        for s_tok in sorted(covered_any_ai_slots):
+            if s_tok not in sched_slot_set:
+                errors.append(f"seats_txt_unexpected_token:{s_tok}:*")
+            elif require_exact_schedule:
+                errors.append(f"seats_txt_wildcard_forbidden:{s_tok}:*")
+        for a_tok in sorted(covered_any_slot_ais):
+            if require_exact_schedule:
+                errors.append(f"seats_txt_wildcard_forbidden:*:{a_tok}")
+            elif a_tok not in sched_ai_set and a_tok not in SELFAWARE_AI_NAMES:
+                errors.append(f"seats_txt_unexpected_wildcard:*:{a_tok}")
     else:
         if scheduled_slots is not None:
+            sched_slot_set = {int(s) for s in scheduled_slots}
             for slot in [int(s) for s in scheduled_slots]:
                 if not (slot in covered_any_ai_slots or any(s == slot for s, _ in covered_pairs)):
                     errors.append(f"seats_txt_uncovered_slot:{slot}")
+            for s_tok, a_tok in sorted(covered_pairs):
+                if s_tok not in sched_slot_set:
+                    errors.append(f"seats_txt_unexpected_token:{s_tok}:{a_tok}")
+            for s_tok in sorted(covered_any_ai_slots):
+                if s_tok not in sched_slot_set:
+                    errors.append(f"seats_txt_unexpected_token:{s_tok}:*")
         if scheduled_ai_ids is not None:
+            sched_ai_set = {int(a) for a in scheduled_ai_ids}
             for ai_id in [int(a) for a in scheduled_ai_ids]:
                 if not (ai_id in covered_any_slot_ais or any(a == ai_id for _, a in covered_pairs)):
                     errors.append(f"seats_txt_uncovered_ai:{ai_id}")
+            for a_tok in sorted(covered_any_slot_ais):
+                if a_tok not in sched_ai_set and a_tok not in SELFAWARE_AI_NAMES:
+                    errors.append(f"seats_txt_unexpected_wildcard:*:{a_tok}")
+        if require_exact_schedule:
+            for a_tok in sorted(covered_any_slot_ais):
+                errors.append(f"seats_txt_wildcard_forbidden:*:{a_tok}")
 
     if reject_custom_wildcards_for_ai_ids:
         for c_ai in sorted({int(a) for a in reject_custom_wildcards_for_ai_ids}):
@@ -1253,7 +1425,7 @@ def _seats_text_covers_schedule(
                     f"seats_txt_acquires_unrelated_seat:slot={int(d_slot)},ai={int(d_ai)}"
                 )
 
-    return not errors, tuple(errors)
+    return not errors, tuple(dict.fromkeys(errors))
 
 
 def verify_controller_readiness(
@@ -1265,20 +1437,64 @@ def verify_controller_readiness(
     scheduled_slot_ai_pairs: Sequence[tuple[int, int]] | None = None,
     disallowed_slot_ai_pairs: Sequence[tuple[int, int]] | None = None,
     reject_custom_wildcards_for_ai_ids: Sequence[int] | None = None,
+    seat_manifest: Mapping[str, Any] | Path | str | None = None,
+    require_exact_seat_tokens: bool = False,
     require_engine_config: bool = True,
 ) -> tuple[bool, tuple[str, ...]]:
     """Fail-closed controller readiness check before launching a live match.
 
     Verifies:
     1. `ai_proc` is still running (`poll() is None`) when supplied,
-    2. `seats.txt` exists, is non-empty, covers all scheduled seats / bot AI IDs,
-       and does NOT over-broadly acquire unrelated native opponents,
-    3. `selfaware_engine_config.json` exists and parses as a non-empty JSON object
+    2. Any present or supplied `seat_acquisition_manifest.json` passes
+       `validate_seat_acquisition_manifest` (rejecting extra tokens in `seats_txt`, wildcards,
+       or schedule drift),
+    3. `seats.txt` exists, is non-empty, covers all scheduled seats / bot AI IDs, has ZERO
+       unexpected/extra tokens, and does NOT over-broadly acquire unrelated native opponents,
+    4. `selfaware_engine_config.json` exists and parses as a non-empty JSON object
        when `require_engine_config=True`.
     """
     errors: list[str] = []
     if ai_proc is not None and ai_proc.poll() is not None:
         errors.append(f"ai_process_not_running:rc={ai_proc.poll()}")
+
+    eff_pairs: list[tuple[int, int]] | None = None
+    if scheduled_slot_ai_pairs is not None:
+        eff_pairs = [(int(s), int(a)) for s, a in scheduled_slot_ai_pairs]
+    elif (
+        scheduled_slots is not None
+        and scheduled_ai_ids is not None
+        and len(scheduled_slots) == len(scheduled_ai_ids)
+    ):
+        eff_pairs = [
+            (int(s), int(a)) for s, a in zip(scheduled_slots, scheduled_ai_ids, strict=True)
+        ]
+
+    eff_exact = bool(require_exact_seat_tokens)
+    manifest_src: Mapping[str, Any] | Path | str | None = seat_manifest
+    disk_manifest_path = Path(bridge_dir) / SEAT_MANIFEST_FILENAME
+    if manifest_src is None and disk_manifest_path.is_file():
+        manifest_src = disk_manifest_path
+
+    manifest_doc: Mapping[str, Any] | None = None
+    if manifest_src is not None:
+        m_ok, m_errs = validate_seat_acquisition_manifest(
+            manifest_src, expected_slot_ai_pairs=eff_pairs
+        )
+        if not m_ok:
+            errors.extend(m_errs)
+        else:
+            if isinstance(manifest_src, Mapping):
+                manifest_doc = manifest_src
+            else:
+                try:
+                    manifest_doc = json.loads(Path(manifest_src).read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    manifest_doc = None
+            if manifest_doc is not None:
+                if seat_manifest is not None or bool(manifest_doc.get("custom_ai_ids")):
+                    eff_exact = True
+                if eff_pairs is None and isinstance(manifest_doc.get("seats"), list):
+                    eff_pairs = [(int(e["slot"]), int(e["ai_id"])) for e in manifest_doc["seats"]]
 
     seats_path = Path(bridge_dir) / "seats.txt"
     if not seats_path.is_file():
@@ -1293,12 +1509,20 @@ def verify_controller_readiness(
                 seats_txt,
                 scheduled_slots=scheduled_slots,
                 scheduled_ai_ids=scheduled_ai_ids,
-                scheduled_slot_ai_pairs=scheduled_slot_ai_pairs,
+                scheduled_slot_ai_pairs=eff_pairs,
                 disallowed_slot_ai_pairs=disallowed_slot_ai_pairs,
                 reject_custom_wildcards_for_ai_ids=reject_custom_wildcards_for_ai_ids,
+                require_exact_schedule=eff_exact,
             )
             if not ok_seats:
                 errors.extend(seat_errs)
+            elif eff_exact and manifest_doc is not None:
+                got_toks = set(seats_txt.strip().split())
+                want_toks = set(str(manifest_doc.get("seats_txt") or "").strip().split())
+                if got_toks != want_toks:
+                    errors.append(
+                        f"seats_txt_manifest_mismatch:{sorted(got_toks)}!={sorted(want_toks)}"
+                    )
 
     if require_engine_config:
         cfg_path = Path(bridge_dir) / "selfaware_engine_config.json"
@@ -1313,7 +1537,7 @@ def verify_controller_readiness(
                 if not isinstance(cfg_obj, dict) or not cfg_obj:
                     errors.append("empty_or_nonobject_engine_config")
 
-    return not errors, tuple(errors)
+    return not errors, tuple(dict.fromkeys(errors))
 
 
 def audit_observed_provenance(
@@ -1931,17 +2155,17 @@ def verify_gauntlet_match_provenance(
     active_slots = list(range(1, 2 + n_enemies))
     active_slot_set = set(active_slots)
     exp_corners = [int(c) for c in expected_corners]
-    if len(exp_corners) != len(active_slots):
-        errors.append(
-            f"gauntlet_expected_corners_len_mismatch:{len(exp_corners)}!={len(active_slots)}"
-        )
-
     seat_ownership_ok = True
     team_coalition_ok = True
     opponent_identity_ok = True
     starting_resources_ok = True
     map_and_spawn_ok = True
     controller_health_ok = True
+    if len(exp_corners) != len(active_slots):
+        map_and_spawn_ok = False
+        errors.append(
+            f"gauntlet_expected_corners_len_mismatch:{len(exp_corners)}!={len(active_slots)}"
+        )
     observed_gold: dict[int, int] = {}
     observed_teams: dict[int, int] = {}
     observed_ai_types: dict[int, int] = {}
@@ -2148,19 +2372,23 @@ def verify_gauntlet_match_provenance(
                             f"tick1_slot{eslot}_gold_mismatch:{int(eg_val)}!={int(expected_gold)}"
                         )
 
-        # Spawn geometry verification on Tick-1 (when corner/startliste/keep coords reported)
+        # Spawn geometry verification on Tick-1: observed corner OR startliste evidence is MANDATORY!
         if label == "tick1" and len(exp_corners) == len(active_slots):
             reported_corners: dict[int, int] = {}
+            saw_any_corner_field = False
             for sl in active_slots:
                 row = by_sl.get(sl)
                 if row is not None and "corner" in row and row["corner"] is not None:
+                    saw_any_corner_field = True
                     rc = row["corner"]
                     if isinstance(rc, bool) or not isinstance(rc, int):
                         map_and_spawn_ok = False
                         errors.append(f"tick1_invalid_corner_slot_{sl}:{rc!r}")
                     else:
                         reported_corners[sl] = int(rc)
+            has_corner_evidence = False
             if reported_corners:
+                has_corner_evidence = True
                 if len(reported_corners) != len(active_slots):
                     map_and_spawn_ok = False
                     errors.append("tick1_partial_corner_geometry")
@@ -2176,13 +2404,17 @@ def verify_gauntlet_match_provenance(
                             f"tick1_spawn_geometry_mismatch:observed={obs_seq}!=expected={exp_1b}"
                         )
             raw_sl = snap.get("startliste")
-            if raw_sl is not None:
+            has_startliste_evidence = raw_sl is not None
+            if has_startliste_evidence:
                 want_sl = [246] * 8
                 for s_id, c_1b in zip(active_slots, exp_corners, strict=True):
                     want_sl[c_1b - 1] = s_id - 1
                 if not isinstance(raw_sl, (list, tuple)) or list(raw_sl) != want_sl:
                     map_and_spawn_ok = False
                     errors.append(f"tick1_startliste_mismatch:{raw_sl!r}!={want_sl!r}")
+            if not (has_corner_evidence or has_startliste_evidence or saw_any_corner_field):
+                map_and_spawn_ok = False
+                errors.append("tick1_missing_spawn_evidence")
 
     dedup_errors = tuple(dict.fromkeys(errors))
     return {
@@ -2806,6 +3038,41 @@ def compute_governed_ratings(
                 governed_outcomes.append(replace(outcome, status="crash", metadata=new_meta))
                 continue
         governed_outcomes.append(outcome)
+
+    if require_strict_governance:
+        seen_revs: set[str] = set()
+        for o in governed_outcomes:
+            if o.status not in ("completed", "tick_cap", "draw", "stalemate"):
+                continue
+            cp = o.metadata.get("code_provenance")
+            rev_val = None
+            if isinstance(cp, Mapping):
+                for rk in ("code_hash", "git_head", "revision"):
+                    rv = cp.get(rk)
+                    if isinstance(rv, str) and rv.strip():
+                        rev_val = rv.strip()
+                        break
+            if rev_val is None:
+                for rk in ("code_hash", "revision", "git_head"):
+                    rv = o.metadata.get(rk)
+                    if isinstance(rv, str) and rv.strip():
+                        rev_val = rv.strip()
+                        break
+            if rev_val is not None:
+                seen_revs.add(rev_val)
+        if len(seen_revs) > 1:
+            rewritten: list[MatchOutcome] = []
+            for o in governed_outcomes:
+                if o.status in ("completed", "tick_cap", "draw", "stalemate"):
+                    flagged_matches.setdefault(o.match_id, []).append("mixed_code_revisions")
+                    flagged_parent_ids.add(o.effective_parent_block_id)
+                    m_rev = dict(o.metadata)
+                    m_rev["unverified"] = True
+                    m_rev["failure_reason"] = "mixed_code_revisions"
+                    rewritten.append(replace(o, status="invalid", metadata=m_rev))
+                else:
+                    rewritten.append(o)
+            governed_outcomes = rewritten
 
     complete_map, crash_excluded, corrupted = filter_complete_parent_blocks_detailed(
         governed_outcomes,
@@ -3818,6 +4085,363 @@ def _scoped_live_batch_env(
         sys.path[:] = saved_sys_path
 
 
+_AI_LOG_SEAT_TICK_RE = re.compile(
+    r"(?:^|\s)(?:Platz\s+(\d+)\s*:(?:[^\n]*?\b)?Takt\s+(\d+)\b|"
+    r"seat\s*[=:]?\s*(\d+)\b[^\n]*?\btick\s*[=:]?\s*(\d+)\b)",
+    re.IGNORECASE,
+)
+_AI_LOG_REFUSAL_RE = re.compile(
+    r"(?:ging\s+nicht|\bHALT\b|gebe\s+ich[^\n]*zur(?:ü|ue)ck|spiele\s+in\s+diesem\s+Spiel\s+nicht|"
+    r"widersprechen\s+sich|place_refused|place_given_back|eye_mismatch|not_stamped)",
+    re.IGNORECASE,
+)
+_INACTIVE_RECORD_EVENTS: frozenset[str] = frozenset(
+    {
+        "place_unknown",
+        "place_refused",
+        "place_given_back",
+        "seat_not_kept",
+        "no_keep",
+        "eye_mismatch",
+        "stopped",
+        "match_left",
+        "game_closed",
+    }
+)
+_DISQUALIFYING_RECORD_EVENTS: frozenset[str] = frozenset(
+    {"place_refused", "place_given_back", "seat_not_kept", "eye_mismatch"}
+)
+
+
+def _read_jsonl_any(path: Path) -> list[dict[str, Any]]:
+    """Read rows from a `.jsonl.gz` or plain `.jsonl` file (tolerating truncated tail lines)."""
+    rows: list[dict[str, Any]] = []
+    try:
+        if path.name.endswith(".gz"):
+            with gzip.open(path, "rt", encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    s = line.strip()
+                    if not s:
+                        continue
+                    try:
+                        obj = json.loads(s)
+                    except ValueError:
+                        continue
+                    if isinstance(obj, dict):
+                        rows.append(obj)
+        else:
+            with path.open("rt", encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    s = line.strip()
+                    if not s:
+                        continue
+                    try:
+                        obj = json.loads(s)
+                    except ValueError:
+                        continue
+                    if isinstance(obj, dict):
+                        rows.append(obj)
+    except (EOFError, OSError, zlib.error):
+        pass
+    return rows
+
+
+def _extract_ai_log_seat_ticks(
+    ai_log_chunk: str,
+    seat_set: set[int],
+    *,
+    max_tick: int | None = None,
+) -> dict[int, list[int]]:
+    """Extract per-seat decision/activity ticks from a match-scoped slice of `ai_run*.log`."""
+    out: dict[int, list[int]] = {s: [] for s in seat_set}
+    if not ai_log_chunk:
+        return out
+    upper = (int(max_tick) + 250) if (max_tick is not None and int(max_tick) > 0) else None
+    for line in ai_log_chunk.splitlines():
+        if _AI_LOG_REFUSAL_RE.search(line):
+            continue
+        for m in _AI_LOG_SEAT_TICK_RE.finditer(line):
+            raw_s = m.group(1) if m.group(1) is not None else m.group(3)
+            raw_t = m.group(2) if m.group(2) is not None else m.group(4)
+            if raw_s is None or raw_t is None:
+                continue
+            sl = int(raw_s)
+            tk = int(raw_t)
+            if sl in seat_set and tk >= 1 and (upper is None or tk <= upper):
+                out[sl].append(tk)
+    return out
+
+
+def _record_identity_matches(
+    header_row: Mapping[str, Any],
+    *,
+    expected_match_uid: str | None = None,
+    expected_attempt_uid: str | None = None,
+    expected_seed: int | None = None,
+    expected_map: str | None = None,
+) -> bool:
+    """Return True iff a journal/telemetry header cleanly matches the current live match attempt."""
+    matched_identity = False
+    raw_muid = header_row.get("match_uid") or header_row.get("attempt_uid")
+    if isinstance(raw_muid, str) and raw_muid.strip():
+        muid_s = raw_muid.strip()
+        allowed_uids = {
+            u.strip()
+            for u in (expected_attempt_uid, expected_match_uid)
+            if isinstance(u, str) and u.strip()
+        }
+        if allowed_uids:
+            if muid_s not in allowed_uids:
+                return False
+            matched_identity = True
+
+    raw_att = header_row.get("attempt_uid")
+    if isinstance(raw_att, str) and raw_att.strip() and expected_attempt_uid:
+        if raw_att.strip() != str(expected_attempt_uid).strip():
+            return False
+        matched_identity = True
+
+    raw_seed = header_row.get("seed")
+    if raw_seed is not None and expected_seed is not None:
+        if isinstance(raw_seed, bool) or not isinstance(raw_seed, int):
+            return False
+        if not seed_matches_spec(int(raw_seed), int(expected_seed)):
+            return False
+        matched_identity = True
+
+    raw_map = header_row.get("map")
+    if isinstance(raw_map, str) and raw_map.strip() and expected_map:
+        m_obs = raw_map.strip().removesuffix(".map").lower()
+        m_exp = str(expected_map).strip().removesuffix(".map").lower()
+        if m_obs != m_exp:
+            return False
+
+    return matched_identity
+
+
+def collect_per_seat_activity_ticks(
+    *,
+    seats: Sequence[int],
+    ucp_lagebild_ticks_by_slot: Mapping[int, Sequence[int]] | None = None,
+    match_dir: Path | None = None,
+    ai_log_chunk: str = "",
+    bridge_dir: Path | None = None,
+    expected_match_uid: str | None = None,
+    expected_attempt_uid: str | None = None,
+    expected_seed: int | None = None,
+    expected_map: str | None = None,
+    max_tick: int | None = None,
+) -> dict[int, list[int]]:
+    """Collect deduplicated sorted activity/decision ticks per scheduled seat (Astra P1 #6).
+
+    Combines:
+    1. Raw `LAGEBILD` ticks parsed from `ucp3.log` (`ucp_lagebild_ticks_by_slot`),
+    2. Match-bound per-seat decision/order/mind/snapshot journals in `match_dir`
+       (`*.jsonl.gz` / `*.jsonl` + paired `*.snapshots-*.jsonl.gz` / `*.snapshots-*.jsonl`),
+    3. Match-scoped per-seat decision lines in `ai_log_chunk` (`Platz <slot>: ... Takt <tick>`),
+    4. Optional match-bound seat telemetry JSON files in `bridge_dir` or `match_dir`
+       (`seat_telemetry.json` / `*seat_telemetry*.json`).
+
+    This ensures seats operating on `MatchCache` cached multi-seat snapshots (without emitting
+    their own raw `LAGEBILD` line in `ucp3.log`) preserve full competitive eligibility metrics
+    while truly inactive/refused seats remain fail-closed (`entered=False`, `blind_share=1.0`).
+    """
+    seat_list = [int(s) for s in seats]
+    seat_set = set(seat_list)
+    ticks_by_slot: dict[int, set[int]] = {s: set() for s in seat_list}
+    upper = (int(max_tick) + 250) if (max_tick is not None and int(max_tick) > 0) else None
+
+    def _add_tick(sl: int, tk: Any) -> None:
+        if sl not in seat_set or isinstance(tk, bool) or not isinstance(tk, int):
+            return
+        if tk >= 1 and (upper is None or tk <= upper):
+            ticks_by_slot[sl].add(int(tk))
+
+    # 1. Raw LAGEBILD ticks from ucp3.log
+    if ucp_lagebild_ticks_by_slot:
+        for raw_sl, t_seq in ucp_lagebild_ticks_by_slot.items():
+            sl = int(raw_sl)
+            for tk in t_seq:
+                _add_tick(sl, tk)
+
+    # 2. Match-scoped per-seat AI log ticks
+    for sl, t_list in _extract_ai_log_seat_ticks(ai_log_chunk, seat_set, max_tick=max_tick).items():
+        for tk in t_list:
+            _add_tick(sl, tk)
+
+    # 3. Match-bound per-seat journals & snapshot streams in match_dir
+    if match_dir is not None and Path(match_dir).is_dir():
+        mdir = Path(match_dir)
+        groups: dict[tuple[Path, str], list[Path]] = defaultdict(list)
+        for pat in ("*.jsonl.gz", "*.jsonl"):
+            for fp in sorted(mdir.rglob(pat)):
+                if fp.is_file():
+                    stem = _archive_match_stem(fp)
+                    if stem.endswith(".jsonl"):
+                        stem = stem[: -len(".jsonl")]
+                    groups[(fp.parent.resolve(), stem)].append(fp)
+
+        for _gkey, files in sorted(groups.items(), key=lambda kv: (str(kv[0][0]), kv[0][1])):
+            header_row: dict[str, Any] | None = None
+            all_rows: list[dict[str, Any]] = []
+            for fp in files:
+                rows = _read_jsonl_any(fp)
+                all_rows.extend(rows)
+                if header_row is None:
+                    for r in rows:
+                        if r.get("kind") == "header":
+                            header_row = r
+                            break
+            if header_row is None:
+                continue
+            raw_seat = header_row.get("seat")
+            if isinstance(raw_seat, bool) or not isinstance(raw_seat, int):
+                continue
+            sl = int(raw_seat)
+            if sl not in seat_set:
+                continue
+            if not _record_identity_matches(
+                header_row,
+                expected_match_uid=expected_match_uid,
+                expected_attempt_uid=expected_attempt_uid,
+                expected_seed=expected_seed,
+                expected_map=expected_map,
+            ):
+                continue
+            disqualified = any(
+                r.get("kind") == "event" and r.get("name") in _DISQUALIFYING_RECORD_EVENTS
+                for r in all_rows
+            )
+            if disqualified:
+                continue
+            for r in all_rows:
+                kind = r.get("kind")
+                if kind in ("snapshot", "decision", "order", "mind", "outcome", "month"):
+                    _add_tick(sl, r.get("tick"))
+                elif kind == "event" and r.get("name") not in _INACTIVE_RECORD_EVENTS:
+                    _add_tick(sl, r.get("tick"))
+
+    # 4. Optional match-bound seat telemetry JSON files (bridge_dir / match_dir)
+    telemetry_candidates: list[Path] = []
+    if bridge_dir is not None and Path(bridge_dir).is_dir():
+        telemetry_candidates.extend(sorted(Path(bridge_dir).glob("*seat_telemetry*.json")))
+    if match_dir is not None and Path(match_dir).is_dir():
+        telemetry_candidates.extend(sorted(Path(match_dir).glob("*seat_telemetry*.json")))
+
+    for tel_path in telemetry_candidates:
+        if not tel_path.is_file():
+            continue
+        try:
+            doc = json.loads(tel_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(doc, Mapping):
+            continue
+        if not _record_identity_matches(
+            doc,
+            expected_match_uid=expected_match_uid,
+            expected_attempt_uid=expected_attempt_uid,
+            expected_seed=expected_seed,
+            expected_map=expected_map,
+        ):
+            continue
+        raw_per = doc.get("seats") or doc.get("per_seat") or doc.get("per_seat_ticks")
+        if isinstance(raw_per, Mapping):
+            for k_sl, val in raw_per.items():
+                try:
+                    sl = int(k_sl)
+                except (TypeError, ValueError):
+                    continue
+                if sl not in seat_set:
+                    continue
+                if isinstance(val, (list, tuple)):
+                    for tk in val:
+                        _add_tick(sl, tk)
+                elif isinstance(val, Mapping):
+                    for list_key in ("decision_ticks", "snapshot_ticks", "ticks", "look_ticks"):
+                        seq = val.get(list_key)
+                        if isinstance(seq, (list, tuple)):
+                            for tk in seq:
+                                _add_tick(sl, tk)
+
+    return {s: sorted(ticks_by_slot[s]) for s in seat_list}
+
+
+def compute_per_seat_look_metrics(
+    seats: Sequence[int],
+    activity_ticks_by_slot: Mapping[int, Sequence[int]],
+    *,
+    final_tick: int,
+    elimination_ticks: Mapping[int, int] | None = None,
+    max_p95_ticks: float = DEFAULT_MAX_P95_TICKS,
+) -> dict[str, Any]:
+    """Compute per-seat entry, look count, p95 latency, max gap, and blind share from tick timelines."""
+    seat_list = [int(s) for s in seats]
+    elim_map = elimination_ticks or {}
+    per_seat_ai_entered: dict[str, bool] = {}
+    per_seat_looks: dict[str, int] = {}
+    per_seat_p95: dict[str, float | None] = {}
+    per_seat_max_gap: dict[str, int | None] = {}
+    per_seat_blind_share: dict[str, float] = {}
+
+    for s in seat_list:
+        raw_ticks = activity_ticks_by_slot.get(s, ())
+        ticks = sorted(
+            {
+                int(tk)
+                for tk in raw_ticks
+                if not isinstance(tk, bool) and isinstance(tk, int) and int(tk) >= 1
+            }
+        )
+        entered_s = len(ticks) > 0
+        per_seat_ai_entered[str(s)] = entered_s
+        per_seat_looks[str(s)] = len(ticks)
+        seat_end_tick = min(int(final_tick), int(elim_map.get(s, final_tick)))
+        if len(ticks) >= 2:
+            gaps_s = [ticks[i] - ticks[i - 1] for i in range(1, len(ticks))]
+            per_seat_p95[str(s)] = round(percentile_p95(gaps_s), 1)
+            initial_gap_s = max(0, ticks[0] - 1)
+            trailing_s = max(0, seat_end_tick - ticks[-1])
+            all_gaps_s = list(gaps_s)
+            if initial_gap_s > 0:
+                all_gaps_s.append(initial_gap_s)
+            if trailing_s > 0:
+                all_gaps_s.append(trailing_s)
+            per_seat_max_gap[str(s)] = int(max(all_gaps_s))
+            blind_ticks_s = sum(g for g in all_gaps_s if g > max_p95_ticks)
+            per_seat_blind_share[str(s)] = round(blind_ticks_s / max(1, seat_end_tick), 4)
+        else:
+            per_seat_p95[str(s)] = None
+            per_seat_max_gap[str(s)] = None
+            per_seat_blind_share[str(s)] = 1.0
+
+    ai_entered = bool(seat_list) and all(per_seat_ai_entered[str(s)] for s in seat_list)
+    look_count = min(per_seat_looks.values()) if per_seat_looks else 0
+    p95_gap: float | None = (
+        None
+        if (not per_seat_p95 or any(v is None for v in per_seat_p95.values()))
+        else max(float(v) for v in per_seat_p95.values() if v is not None)
+    )
+    max_look_gap_val: int | None = (
+        None
+        if (not per_seat_max_gap or any(v is None for v in per_seat_max_gap.values()))
+        else max(int(v) for v in per_seat_max_gap.values() if v is not None)
+    )
+    max_blind_share_val: float = max(per_seat_blind_share.values()) if per_seat_blind_share else 1.0
+    return {
+        "ai_entered": ai_entered,
+        "look_count": look_count,
+        "p95_ticks_per_look": p95_gap,
+        "max_look_gap_ticks": max_look_gap_val,
+        "max_blind_share": max_blind_share_val,
+        "per_seat_ai_entered": per_seat_ai_entered,
+        "per_seat_looks": per_seat_looks,
+        "per_seat_p95": per_seat_p95,
+        "per_seat_max_gap": per_seat_max_gap,
+        "per_seat_blind_share": per_seat_blind_share,
+    }
+
+
 def run_live_league_batch(
     *,
     instance: str,
@@ -3840,6 +4464,8 @@ def run_live_league_batch(
     frozen: bool = False,
     allow_dirty: bool = False,
     repo_root: Path | None = None,
+    expected_map_hashes: Mapping[str, str] | None = None,
+    expected_balance_hashes: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Execute a live zero-restart governed league batch on Stronghold Crusader 1.41 + UCP3."""
     if dry_run:
@@ -3878,12 +4504,25 @@ def run_live_league_batch(
     )
     required_maps = tuple(dict.fromkeys([eff_map, *(sp.map_name for sp in schedule)]))
 
+    eff_expected_map_hashes = (
+        expected_map_hashes
+        if expected_map_hashes is not None
+        else resolve_canonical_map_hashes(required_maps, repo_root=repo_root)
+    )
+    eff_expected_balance_hashes = (
+        expected_balance_hashes
+        if expected_balance_hashes is not None
+        else resolve_canonical_balance_hashes(balance_mode, repo_root=repo_root)
+    )
+
     # Astra P0 #3: Mandatory competitive install preflight BEFORE ANY workspace cleanup or launch!
     preflight = run_batch_preflight(
         inst_dir,
         balance_mode=balance_mode,
         required_maps=required_maps,
         custom_pack_paths=custom_pack_paths or None,
+        expected_map_hashes=eff_expected_map_hashes or None,
+        expected_balance_hashes=eff_expected_balance_hashes or None,
         repo_root=repo_root,
         require_canonical_fallback=True,
     )
@@ -4094,7 +4733,7 @@ def run_live_league_batch(
                 if ai_proc is None or ai_proc.poll() is not None:
                     break
 
-                launched_specs.append(spec)
+                launched_specs.append(replace(spec, attempt_id=attempt_uid))
                 teams = [int(s.team) for s in ordered_seats]
                 corners = [int(s.corner) + 1 for s in ordered_seats]
                 seat_assignments_payload = [
@@ -4138,7 +4777,9 @@ def run_live_league_batch(
                     ai_proc=ai_proc,
                     scheduled_slots=seats,
                     scheduled_ai_ids=kis,
+                    scheduled_slot_ai_pairs=list(zip(seats, kis, strict=True)),
                     reject_custom_wildcards_for_ai_ids=match_custom_ais or None,
+                    require_exact_seat_tokens=bool(custom_pack_paths),
                     require_engine_config=True,
                 )
 
@@ -4198,6 +4839,7 @@ def run_live_league_batch(
                 elimination_ticks: dict[int, int] = {}
                 cost_max = 0
                 cost_samples: list[int] = []
+                lb_ticks_by_slot: dict[int, list[int]] = {s: [] for s in seats}
                 look_gaps_by_slot: dict[int, list[int]] = {s: [] for s in seats}
                 first_lb_tick_by_slot: dict[int, int] = {}
                 prev_lb_tick_by_slot: dict[int, int] = {}
@@ -4212,6 +4854,9 @@ def run_live_league_batch(
                 tempo_set = False
                 last_tempo_send = 0.0
                 log_offset = log_path.stat().st_size if log_path.is_file() else 0
+                ai_log_fp.flush()
+                ai_log_match_offset = ai_log_path.stat().st_size if ai_log_path.is_file() else 0
+                ai_log_poll_offset = ai_log_match_offset
                 ai_entered = False
                 start_wall = time.monotonic()
                 process_crashed = False
@@ -4280,14 +4925,30 @@ def run_live_league_batch(
                                                 except Exception:
                                                     pass
                                         if ai_entered_by_slot[lb_slot]:
+                                            lb_ticks_by_slot[lb_slot].append(lb_tick)
                                             if lb_slot not in first_lb_tick_by_slot:
                                                 first_lb_tick_by_slot[lb_slot] = lb_tick
                                             prev_lb_tick_by_slot[lb_slot] = lb_tick
-                                    ai_entered = bool(seats) and all(
-                                        ai_entered_by_slot[s] for s in seats
-                                    )
                             except OSError:
                                 pass
+                        if ai_log_path.is_file():
+                            try:
+                                ai_sz = ai_log_path.stat().st_size
+                                if ai_sz > ai_log_poll_offset:
+                                    with ai_log_path.open("rb") as af:
+                                        af.seek(ai_log_poll_offset)
+                                        ai_chunk_live = af.read(ai_sz - ai_log_poll_offset).decode(
+                                            "utf-8", errors="ignore"
+                                        )
+                                    ai_log_poll_offset = ai_sz
+                                    for sl_k, t_list in _extract_ai_log_seat_ticks(
+                                        ai_chunk_live, set(seats), max_tick=t
+                                    ).items():
+                                        if t_list:
+                                            ai_entered_by_slot[sl_k] = True
+                            except OSError:
+                                pass
+                        ai_entered = bool(seats) and all(ai_entered_by_slot[s] for s in seats)
                         if not tempo_set and ai_entered and t >= 4:
                             try:
                                 shc.senden([{"tempo": governor.current_speed}])
@@ -4389,6 +5050,14 @@ def run_live_league_batch(
                     if ai_log_path.is_file()
                     else ""
                 )
+                ai_log_match_chunk = ""
+                if ai_log_path.is_file():
+                    try:
+                        with ai_log_path.open("rb") as af:
+                            af.seek(ai_log_match_offset)
+                            ai_log_match_chunk = af.read().decode("utf-8", errors="replace")
+                    except OSError:
+                        ai_log_match_chunk = ""
                 total_ai_errs, total_ai_halts = count_ai_log_errors_and_halts(ai_txt)
                 new_ai_errs = max(0, total_ai_errs - prev_ai_errs)
                 new_ai_halts = max(0, total_ai_halts - prev_ai_halts) + new_ucp_halts
@@ -4396,50 +5065,36 @@ def run_live_league_batch(
                 prev_ai_halts = total_ai_halts
                 final_tick_val = int(last_snap.get("tick", 0)) if last_snap else 0
 
-                ai_entered = bool(seats) and all(ai_entered_by_slot[s] for s in seats)
-                per_seat_ai_entered = {str(s): bool(ai_entered_by_slot[s]) for s in seats}
-                per_seat_looks = {str(s): len(look_gaps_by_slot[s]) for s in seats}
-                per_seat_p95: dict[str, float | None] = {}
-                per_seat_max_gap: dict[str, int | None] = {}
-                per_seat_blind_share: dict[str, float] = {}
-                for s in seats:
-                    gaps_s = look_gaps_by_slot[s]
-                    seat_end_tick = min(final_tick_val, elimination_ticks.get(s, final_tick_val))
-                    if gaps_s:
-                        per_seat_p95[str(s)] = round(percentile_p95(gaps_s), 1)
-                        first_seen_s = first_lb_tick_by_slot.get(s, seat_end_tick)
-                        initial_gap_s = max(0, first_seen_s - 1)
-                        last_seen_s = prev_lb_tick_by_slot.get(s, 0)
-                        trailing_s = max(0, seat_end_tick - last_seen_s)
-                        all_gaps_s = list(gaps_s)
-                        if initial_gap_s > 0:
-                            all_gaps_s.append(initial_gap_s)
-                        if trailing_s > 0:
-                            all_gaps_s.append(trailing_s)
-                        per_seat_max_gap[str(s)] = int(max(all_gaps_s))
-                        blind_ticks_s = sum(g for g in all_gaps_s if g > max_p95_ticks)
-                        per_seat_blind_share[str(s)] = round(
-                            blind_ticks_s / max(1, seat_end_tick), 4
-                        )
-                    else:
-                        per_seat_p95[str(s)] = None
-                        per_seat_max_gap[str(s)] = None
-                        per_seat_blind_share[str(s)] = 1.0
-
-                look_count = min(per_seat_looks.values()) if per_seat_looks else 0
-                p95_gap: float | None = (
-                    None
-                    if (not per_seat_p95 or any(v is None for v in per_seat_p95.values()))
-                    else max(float(v) for v in per_seat_p95.values() if v is not None)
+                # Astra P1 #6: Incorporate per-seat snapshot/journal/decision telemetry for seats
+                # running on MatchCache cached multi-seat snapshots alongside raw LAGEBILD ticks.
+                activity_ticks_by_slot = collect_per_seat_activity_ticks(
+                    seats=seats,
+                    ucp_lagebild_ticks_by_slot=lb_ticks_by_slot,
+                    match_dir=out_dir / "match_records",
+                    ai_log_chunk=ai_log_match_chunk,
+                    bridge_dir=bridge,
+                    expected_match_uid=spec.match_id,
+                    expected_attempt_uid=attempt_uid,
+                    expected_seed=spec.seed,
+                    expected_map=spec.map_name,
+                    max_tick=final_tick_val,
                 )
-                max_look_gap_val: int | None = (
-                    None
-                    if (not per_seat_max_gap or any(v is None for v in per_seat_max_gap.values()))
-                    else max(int(v) for v in per_seat_max_gap.values() if v is not None)
+                seat_metrics = compute_per_seat_look_metrics(
+                    seats,
+                    activity_ticks_by_slot,
+                    final_tick=final_tick_val,
+                    elimination_ticks=elimination_ticks,
+                    max_p95_ticks=max_p95_ticks,
                 )
-                max_blind_share_val: float = (
-                    max(per_seat_blind_share.values()) if per_seat_blind_share else 1.0
-                )
+                ai_entered = bool(seat_metrics["ai_entered"])
+                per_seat_ai_entered = dict(seat_metrics["per_seat_ai_entered"])
+                per_seat_looks = dict(seat_metrics["per_seat_looks"])
+                per_seat_p95 = dict(seat_metrics["per_seat_p95"])
+                per_seat_max_gap = dict(seat_metrics["per_seat_max_gap"])
+                look_count = int(seat_metrics["look_count"])
+                p95_gap = seat_metrics["p95_ticks_per_look"]
+                max_look_gap_val = seat_metrics["max_look_gap_ticks"]
+                max_blind_share_val = float(seat_metrics["max_blind_share"])
 
                 quality_by_match_id[spec.match_id] = {
                     "ai_errors": new_ai_errs,
@@ -4459,22 +5114,75 @@ def run_live_league_batch(
                     "final_tick": final_tick_val,
                 }
 
+                # Astra P0 #2: Independently read back & verify the bridge attempt token and seat
+                # manifest attempt token against the launched `attempt_uid` during reconciliation!
+                obs_bridge_attempt: str | None = None
+                obs_bridge_match_uid: str | None = None
+                muid_file = bridge / "match_uid.txt"
+                if muid_file.is_file():
+                    try:
+                        tok = muid_file.read_text(encoding="utf-8").strip()
+                        if tok:
+                            obs_bridge_attempt = tok
+                            if ":" in tok:
+                                obs_bridge_match_uid = tok.rsplit(":", 1)[0]
+                    except OSError:
+                        pass
+                if obs_bridge_attempt is None:
+                    provenance_audit_ok = False
+                    provenance_audit_errors = list(
+                        dict.fromkeys([*provenance_audit_errors, "missing_bridge_attempt_uid"])
+                    )
+                elif obs_bridge_attempt != attempt_uid:
+                    provenance_audit_ok = False
+                    provenance_audit_errors = list(
+                        dict.fromkeys(
+                            [
+                                *provenance_audit_errors,
+                                f"bridge_attempt_uid_mismatch:{obs_bridge_attempt!r}!={attempt_uid!r}",
+                            ]
+                        )
+                    )
+                if obs_bridge_match_uid is not None and obs_bridge_match_uid != spec.match_id:
+                    provenance_audit_ok = False
+                    provenance_audit_errors = list(
+                        dict.fromkeys(
+                            [
+                                *provenance_audit_errors,
+                                f"bridge_match_uid_mismatch:{obs_bridge_match_uid!r}!={spec.match_id!r}",
+                            ]
+                        )
+                    )
+                manifest_check_path = bridge / SEAT_MANIFEST_FILENAME
+                if manifest_check_path.is_file():
+                    try:
+                        m_obs = json.loads(manifest_check_path.read_text(encoding="utf-8"))
+                        m_att = m_obs.get("attempt_uid") if isinstance(m_obs, Mapping) else None
+                        if (
+                            isinstance(m_att, str)
+                            and m_att.strip()
+                            and m_att.strip() != attempt_uid
+                        ):
+                            provenance_audit_ok = False
+                            provenance_audit_errors = list(
+                                dict.fromkeys(
+                                    [
+                                        *provenance_audit_errors,
+                                        f"seat_manifest_attempt_uid_mismatch:{m_att.strip()!r}!={attempt_uid!r}",
+                                    ]
+                                )
+                            )
+                    except (OSError, ValueError):
+                        provenance_audit_ok = False
+                        provenance_audit_errors = list(
+                            dict.fromkeys(
+                                [*provenance_audit_errors, "unreadable_seat_manifest_at_reconcile"]
+                            )
+                        )
+
                 outcome: MatchOutcome | None = None
                 t1_res = None
                 if tick1_snap is not None and last_snap is not None and controller_ready:
-                    # Read back bridge attempt token independently instead of silently fabricating!
-                    obs_bridge_attempt: str | None = None
-                    obs_bridge_match_uid: str | None = None
-                    muid_file = bridge / "match_uid.txt"
-                    if muid_file.is_file():
-                        try:
-                            tok = muid_file.read_text(encoding="utf-8").strip()
-                            if tok:
-                                obs_bridge_attempt = tok
-                                if ":" in tok:
-                                    obs_bridge_match_uid = tok.rsplit(":", 1)[0]
-                        except OSError:
-                            pass
                     honest_t1 = build_honest_artifact_snapshot(
                         tick1_snap,
                         observed_ausgleich=observed_ausgleich_mem,
@@ -4482,20 +5190,6 @@ def run_live_league_batch(
                         observed_freeze_learning=observed_preflight_freeze,
                         observed_match_uid=obs_bridge_match_uid,
                         observed_attempt_uid=obs_bridge_attempt,
-                    )
-                    t1_res = verify_tick1_resources(
-                        honest_t1,
-                        expected_gold=spec.start_gold,
-                        active_slots=seats,
-                        expected_ausgleich=FAIR_AUSGLEICH_VALUE,
-                        require_frozen_learning=True,
-                        expected_teams=dict(zip(seats, teams, strict=True)),
-                        expected_ai_types=dict(zip(seats, kis, strict=True)),
-                        expected_map=spec.map_name,
-                        expected_seed=spec.seed,
-                        expected_balance_mode=balance_mode,
-                        expected_match_id=spec.match_id,
-                        require_human_entry=True,
                     )
                     honest_term = build_honest_artifact_snapshot(
                         last_snap,
@@ -4505,16 +5199,22 @@ def run_live_league_batch(
                         observed_match_uid=obs_bridge_match_uid,
                         observed_attempt_uid=obs_bridge_attempt,
                     )
-                    outcome = match_outcome_from_live_artifacts(
-                        spec,
-                        t1_res,
-                        honest_term,
-                        elimination_ticks=elimination_ticks or None,
-                        tick_cap_reached=(termination == TERMINATION_TICK_CAP),
-                        timed_out=(termination == TERMINATION_WALL_TIMEOUT),
-                        expected_tick_cap=max_ticks,
-                        require_human_entry=True,
-                    )
+                    for h_snap in (honest_t1, honest_term):
+                        h_aud = audit_observed_provenance(
+                            h_snap,
+                            expected_match_uid=spec.match_id,
+                            expected_attempt_uid=attempt_uid,
+                            expected_ausgleich=FAIR_AUSGLEICH_VALUE,
+                            expected_seed=spec.seed,
+                            expected_balance_mode=balance_mode,
+                            observed_ausgleich_mem=observed_ausgleich_mem,
+                            require_human_controlled_slots=seats,
+                        )
+                        if not h_aud.ok:
+                            provenance_audit_ok = False
+                            provenance_audit_errors = list(
+                                dict.fromkeys([*provenance_audit_errors, *h_aud.errors])
+                            )
                     missing_obs_ev = tuple(
                         dict.fromkeys(
                             [
@@ -4533,8 +5233,42 @@ def run_live_league_batch(
                                 ]
                             )
                         )
+                    termination = classify_termination(
+                        terminal_eye=last_snap,
+                        max_ticks=max_ticks,
+                        wall_timed_out=wall_timed_out,
+                        process_crashed=process_crashed or not controller_ready,
+                        channel_failed=channel_failed,
+                        observation_invalid=not provenance_audit_ok,
+                    )
+                    t1_res = verify_tick1_resources(
+                        honest_t1,
+                        expected_gold=spec.start_gold,
+                        active_slots=seats,
+                        expected_ausgleich=FAIR_AUSGLEICH_VALUE,
+                        require_frozen_learning=True,
+                        expected_teams=dict(zip(seats, teams, strict=True)),
+                        expected_ai_types=dict(zip(seats, kis, strict=True)),
+                        expected_map=spec.map_name,
+                        expected_seed=spec.seed,
+                        expected_balance_mode=balance_mode,
+                        expected_match_id=spec.match_id,
+                        require_human_entry=True,
+                    )
+                    outcome = match_outcome_from_live_artifacts(
+                        spec,
+                        t1_res,
+                        honest_term,
+                        elimination_ticks=elimination_ticks or None,
+                        tick_cap_reached=(termination == TERMINATION_TICK_CAP),
+                        timed_out=(termination == TERMINATION_WALL_TIMEOUT),
+                        expected_tick_cap=max_ticks,
+                        require_human_entry=True,
+                    )
                     extra_meta: dict[str, Any] = {
                         **dict(outcome.metadata),
+                        "expected_attempt_uid": attempt_uid,
+                        "code_provenance": code_provenance,
                         "termination": termination,
                         "provenance_audit_ok": provenance_audit_ok,
                         "provenance_audit_errors": provenance_audit_errors,
@@ -4583,7 +5317,9 @@ def run_live_league_batch(
                         "unverified": True,
                         "seed": spec.seed,
                         "match_uid": spec.match_id,
-                        "attempt_uid": attempt_uid,
+                        "attempt_uid": obs_bridge_attempt or attempt_uid,
+                        "expected_attempt_uid": attempt_uid,
+                        "code_provenance": code_provenance,
                         "seat_assignments": seat_assignments_payload,
                         "roster_signature": tuple(str(s.agent_id) for s in corner_seats),
                         "termination": TERMINATION_CRASH if not controller_ready else termination,
@@ -4720,8 +5456,11 @@ def run_live_league_batch(
                     fp.write(json.dumps(row) + "\n")
 
                 started_parents = {s.effective_parent_block_id for s in launched_specs}
+                launched_by_mid = {ls.match_id: ls for ls in launched_specs}
                 started_schedule = [
-                    s for s in schedule if s.effective_parent_block_id in started_parents
+                    launched_by_mid.get(s.match_id, s)
+                    for s in schedule
+                    if s.effective_parent_block_id in started_parents
                 ]
                 governed = compute_governed_ratings(
                     outcomes,
@@ -4796,8 +5535,11 @@ def run_live_league_batch(
                     )
 
             started_parents = {s.effective_parent_block_id for s in launched_specs}
+            launched_by_mid = {ls.match_id: ls for ls in launched_specs}
             started_schedule = [
-                s for s in schedule if s.effective_parent_block_id in started_parents
+                launched_by_mid.get(s.match_id, s)
+                for s in schedule
+                if s.effective_parent_block_id in started_parents
             ]
             governed = compute_governed_ratings(
                 outcomes,
@@ -4869,6 +5611,8 @@ def run_live_gauntlet_batch(
     frozen: bool = False,
     allow_dirty: bool = False,
     repo_root: Path | None = None,
+    expected_map_hashes: Mapping[str, str] | None = None,
+    expected_balance_hashes: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Execute a live zero-restart 1vMany Vanilla-Retraced allied gauntlet batch."""
     code_provenance = _collect_and_enforce_runtime_provenance(
@@ -4895,12 +5639,25 @@ def run_live_gauntlet_batch(
         if pp not in {bp.resolve() for bp in PACK_PATHS.values()}:
             custom_g_packs[str(sp["personality"])] = pp
 
+    eff_expected_map_hashes = (
+        expected_map_hashes
+        if expected_map_hashes is not None
+        else resolve_canonical_map_hashes(required_maps, repo_root=repo_root)
+    )
+    eff_expected_balance_hashes = (
+        expected_balance_hashes
+        if expected_balance_hashes is not None
+        else resolve_canonical_balance_hashes(balance_mode, repo_root=repo_root)
+    )
+
     # Astra P0 #3: Mandatory competitive install preflight BEFORE ANY cleanup or game launch!
     preflight = run_batch_preflight(
         inst_dir,
         balance_mode=balance_mode,
         required_maps=required_maps,
         custom_pack_paths=custom_g_packs or None,
+        expected_map_hashes=eff_expected_map_hashes or None,
+        expected_balance_hashes=eff_expected_balance_hashes or None,
         repo_root=repo_root,
         require_canonical_fallback=True,
     )
@@ -5275,9 +6032,57 @@ def run_live_gauntlet_batch(
                 )
                 new_ai_errs, new_ai_halts = count_ai_log_errors_and_halts(ai_lines)
 
+                obs_g_attempt: str | None = None
+                obs_g_match_uid: str | None = None
+                g_muid_file = bridge / "match_uid.txt"
+                if g_muid_file.is_file():
+                    try:
+                        g_tok = g_muid_file.read_text(encoding="utf-8").strip()
+                        if g_tok:
+                            obs_g_attempt = g_tok
+                            if ":" in g_tok:
+                                obs_g_match_uid = g_tok.rsplit(":", 1)[0]
+                    except OSError:
+                        pass
+                g_bridge_errors: list[str] = []
+                if obs_g_attempt is None:
+                    g_bridge_errors.append("missing_bridge_attempt_uid")
+                elif obs_g_attempt != attempt_uid:
+                    g_bridge_errors.append(
+                        f"bridge_attempt_uid_mismatch:{obs_g_attempt!r}!={attempt_uid!r}"
+                    )
+                if obs_g_match_uid is not None and obs_g_match_uid != match_id:
+                    g_bridge_errors.append(
+                        f"bridge_match_uid_mismatch:{obs_g_match_uid!r}!={match_id!r}"
+                    )
+
+                g_t1_snap = (
+                    build_honest_artifact_snapshot(
+                        tick1_snap,
+                        observed_ausgleich=observed_ausgleich_mem,
+                        observed_balance_mode=preflight.get("observed_balance_mode"),
+                        observed_freeze_learning=observed_preflight_freeze,
+                        observed_match_uid=obs_g_match_uid,
+                        observed_attempt_uid=obs_g_attempt,
+                    )
+                    if tick1_snap is not None
+                    else None
+                )
+                g_term_snap = (
+                    build_honest_artifact_snapshot(
+                        last_snap,
+                        observed_ausgleich=observed_ausgleich_mem,
+                        observed_balance_mode=preflight.get("observed_balance_mode"),
+                        observed_freeze_learning=observed_preflight_freeze,
+                        observed_match_uid=obs_g_match_uid,
+                        observed_attempt_uid=obs_g_attempt,
+                    )
+                    if last_snap is not None
+                    else None
+                )
                 gauntlet_prov = verify_gauntlet_match_provenance(
-                    tick1_snap,
-                    last_snap,
+                    g_t1_snap,
+                    g_term_snap,
                     expected_match_uid=match_id,
                     expected_attempt_uid=attempt_uid,
                     expected_seed=seed,
@@ -5296,9 +6101,11 @@ def run_live_gauntlet_batch(
                 )
                 seat_ownership_ok = bool(gauntlet_prov["seat_ownership_ok"])
                 gauntlet_prov_errors = list(
-                    dict.fromkeys([*controller_errors, *gauntlet_prov["errors"]])
+                    dict.fromkeys([*controller_errors, *g_bridge_errors, *gauntlet_prov["errors"]])
                 )
-                gauntlet_prov_ok = bool(gauntlet_prov["ok"] and controller_ready)
+                gauntlet_prov_ok = bool(
+                    gauntlet_prov["ok"] and controller_ready and not g_bridge_errors
+                )
                 termination = classify_termination(
                     terminal_eye=last_snap,
                     max_ticks=max_ticks,

@@ -1295,9 +1295,20 @@ def merge_metrics_worst_case(
         elif in_s:
             merged[bool_key] = supplement[bool_key]
 
-    for flag_key in ("simulated", "synthetic", "unverified", "duplicate_match_id"):
+    for flag_key in ("simulated", "synthetic", "unverified", "duplicate_match_id", "git_dirty"):
         if _is_truthy(base.get(flag_key)) or _is_truthy(supplement.get(flag_key)):
             merged[flag_key] = True
+
+    base_cp = base.get("code_provenance")
+    supp_cp = supplement.get("code_provenance")
+    if isinstance(base_cp, Mapping) and isinstance(supp_cp, Mapping):
+        merged_cp = dict(base_cp)
+        for ck, cv in supp_cp.items():
+            if ck not in merged_cp or merged_cp[ck] in (None, ""):
+                merged_cp[ck] = cv
+        if _is_truthy(base_cp.get("git_dirty")) or _is_truthy(supp_cp.get("git_dirty")):
+            merged_cp["git_dirty"] = True
+        merged["code_provenance"] = merged_cp
 
     if "missing_observation_evidence" in base or "missing_observation_evidence" in supplement:
         comb_miss: list[str] = []
@@ -1391,18 +1402,19 @@ def merge_metrics_worst_case(
 def _extract_outcome_revision(meta: Mapping[str, Any]) -> tuple[str | None, bool]:
     """Extract `(revision_hash, is_dirty)` from outcome metadata."""
     cp = meta.get("code_provenance")
+    is_dirty = _is_truthy(meta.get("git_dirty")) or (
+        isinstance(cp, Mapping) and _is_truthy(cp.get("git_dirty"))
+    )
     if isinstance(cp, Mapping):
-        is_dirty = _is_truthy(cp.get("git_dirty"))
         for k in ("code_hash", "git_head", "revision"):
             raw = cp.get(k)
             if isinstance(raw, str) and raw.strip():
                 return raw.strip(), is_dirty
-        return None, is_dirty
     for k in ("code_hash", "revision", "git_head"):
         raw = meta.get(k)
         if isinstance(raw, str) and raw.strip():
-            return raw.strip(), _is_truthy(meta.get("git_dirty"))
-    return None, _is_truthy(meta.get("git_dirty"))
+            return raw.strip(), is_dirty
+    return None, is_dirty
 
 
 @dataclass(frozen=True)
@@ -1450,6 +1462,7 @@ def validate_competitive_outcome_eligibility(
     require_quality_metrics: bool = True,
     require_controller_evidence: bool = True,
     require_per_seat_metrics: bool = False,
+    require_revision_provenance: bool = True,
 ) -> OutcomeEligibilityResult:
     """Authoritative per-outcome competitive eligibility validator (Astra P0 #2).
 
@@ -1519,14 +1532,37 @@ def validate_competitive_outcome_eligibility(
         corrupted_reasons.append(f"invalid_or_missing_ausgleich:{raw_aus!r}")
 
     # 3. Attempt ID & match identity binding
-    raw_att = merged.get("attempt_uid")
-    if not isinstance(raw_att, str) or not raw_att.strip():
+    raw_att_uid = merged.get("attempt_uid")
+    raw_att_id = merged.get("attempt_id")
+    att_uid_clean = (
+        raw_att_uid.strip() if isinstance(raw_att_uid, str) and raw_att_uid.strip() else None
+    )
+    att_id_clean = (
+        raw_att_id.strip() if isinstance(raw_att_id, str) and raw_att_id.strip() else None
+    )
+    if att_uid_clean and att_id_clean and att_uid_clean != att_id_clean:
+        corrupted_reasons.append(f"conflicting_attempt_uid:{att_uid_clean!r}!={att_id_clean!r}")
+    att_clean = att_uid_clean or att_id_clean
+    if att_clean is None:
         corrupted_reasons.append("missing_attempt_uid")
     else:
-        att_clean = raw_att.strip()
-        exp_att = merged.get("expected_attempt_uid")
-        if exp_att is not None and str(exp_att).strip() != att_clean:
-            corrupted_reasons.append(f"stale_attempt_uid:{att_clean!r}!={str(exp_att).strip()!r}")
+        for exp_key in ("expected_attempt_uid", "expected_attempt_id"):
+            exp_att = merged.get(exp_key)
+            if exp_att is not None and str(exp_att).strip() != att_clean:
+                corrupted_reasons.append(
+                    f"stale_attempt_uid:{att_clean!r}!={str(exp_att).strip()!r}"
+                )
+        if expected_spec is not None:
+            for spec_att_key in ("attempt_uid", "attempt_id"):
+                raw_spec_att = (
+                    expected_spec.get(spec_att_key)
+                    if isinstance(expected_spec, Mapping)
+                    else getattr(expected_spec, spec_att_key, None)
+                )
+                if isinstance(raw_spec_att, str) and raw_spec_att.strip():
+                    want_att = raw_spec_att.strip()
+                    if att_clean != want_att:
+                        corrupted_reasons.append(f"stale_attempt_uid:{att_clean!r}!={want_att!r}")
         if _is_truthy(merged.get("stale_attempt_uid")):
             corrupted_reasons.append("stale_attempt_uid")
 
@@ -1535,6 +1571,14 @@ def validate_competitive_outcome_eligibility(
         not isinstance(raw_muid, str) or raw_muid.strip() != outcome.match_id
     ):
         corrupted_reasons.append(f"match_uid_mismatch:{raw_muid!r}!={outcome.match_id!r}")
+
+    # 3b. Mandatory non-empty clean code revision provenance (Astra P0)
+    if require_revision_provenance:
+        rev_hash, rev_dirty = _extract_outcome_revision(merged)
+        if rev_dirty:
+            corrupted_reasons.append("dirty_code_revision")
+        if rev_hash is None:
+            corrupted_reasons.append("missing_code_revision")
 
     # Missing independent observation evidence (coordinator-fabricated without observation)
     miss_obs = merged.get("missing_observation_evidence")
@@ -1879,7 +1923,7 @@ def validate_competitive_panel(
     for o in filtered:
         q_sup = quality_by_match_id.get(o.match_id) if quality_by_match_id else None
         merged = merge_metrics_worst_case(o.metadata, q_sup)
-        raw_att = merged.get("attempt_uid")
+        raw_att = merged.get("attempt_uid") or merged.get("attempt_id")
         if isinstance(raw_att, str) and raw_att.strip():
             att_to_mids[raw_att.strip()].add(o.match_id)
         for key, bucket in (
@@ -1908,6 +1952,7 @@ def validate_competitive_panel(
     }
 
     mixed_revisions = require_single_revision and len(revisions_seen) > 1
+    missing_revisions = require_single_revision and bool(missing_rev_mids)
     inconsistent_revisions = (
         require_single_revision and len(revisions_seen) >= 1 and bool(missing_rev_mids)
     )
@@ -1939,6 +1984,7 @@ def validate_competitive_panel(
             require_quality_metrics=require_quality_metrics,
             require_controller_evidence=require_controller_evidence,
             require_per_seat_metrics=require_per_seat_metrics,
+            require_revision_provenance=require_single_revision,
         )
         extra_reasons: list[str] = list(res.reasons)
         category = res.category
@@ -1954,7 +2000,7 @@ def validate_competitive_panel(
             category = "corrupted"
 
         # Detect stale attempt_uid referencing a different match_id in the same panel
-        raw_att = o.metadata.get("attempt_uid")
+        raw_att = o.metadata.get("attempt_uid") or o.metadata.get("attempt_id")
         if isinstance(raw_att, str) and raw_att.strip():
             att_s = raw_att.strip()
             if ":" in att_s and o.match_id not in att_s:
@@ -1970,8 +2016,10 @@ def validate_competitive_panel(
         if mixed_revisions:
             extra_reasons.append("mixed_code_revisions")
             category = "corrupted"
-        elif inconsistent_revisions and o.match_id in missing_rev_mids:
-            extra_reasons.append("inconsistent_missing_code_revision")
+        if missing_revisions and o.match_id in missing_rev_mids:
+            extra_reasons.append("missing_code_revision")
+            if inconsistent_revisions:
+                extra_reasons.append("inconsistent_missing_code_revision")
             category = "corrupted"
 
         dedup_reasons = tuple(dict.fromkeys(extra_reasons))
@@ -2006,7 +2054,7 @@ def validate_competitive_panel(
                     or "missing_observation_evidence" in r
                 ):
                     verification_ok = False
-                if "attempt_uid" in r:
+                if "attempt_uid" in r or "attempt_id" in r:
                     attempt_uniqueness_ok = False
                 if (
                     r.startswith(("ai_errors", "ucp_errors", "halt_count", "missing_ai_errors"))
@@ -2030,7 +2078,17 @@ def validate_competitive_panel(
         if o.effective_parent_block_id not in all_tainted_pids and o.match_id not in dup_mids
     )
 
-    revision_consistency_ok = not (mixed_revisions or inconsistent_revisions or dirty_revisions)
+    revision_consistency_ok = (
+        True
+        if not require_single_revision
+        else (
+            bool(filtered)
+            and not mixed_revisions
+            and not missing_revisions
+            and not dirty_revisions
+            and len(revisions_seen) == 1
+        )
+    )
 
     panel_reasons: list[str] = []
     if not filtered:
@@ -2049,6 +2107,8 @@ def validate_competitive_panel(
         panel_reasons.append("missing_stale_or_duplicate_attempt_uid")
     if mixed_revisions:
         panel_reasons.append(f"mixed_code_revisions:{sorted(revisions_seen)}")
+    if missing_revisions:
+        panel_reasons.append(f"missing_code_revision:{len(missing_rev_mids)}")
     if inconsistent_revisions:
         panel_reasons.append("inconsistent_missing_code_revision")
     if dirty_revisions:

@@ -521,6 +521,145 @@ def test_assign_focus_fire_performance_budget():
     )
 
 
+def test_assign_focus_fire_4tile_concentrated_parity_and_linear_perf():
+    """Astra P0 regression: 4-neighboring-tile concentrated targets must preserve 100%
+    bit-for-bit parity with the naive reference AND scale linearly (< 25ms on 250x750)."""
+    asc = _ascension_120_rules()
+    tiles4 = ((200, 200), (201, 200), (200, 201), (201, 201))
+    rng = random.Random(20270101)
+
+    # 1. Exact bit-for-bit parity on adversarial 4-tile stacked cases:
+    #    mixed initial HPs, heterogeneous max_hp, over-healed hp > max_hp, 1-HP stacks,
+    #    multiple Lords crossing 50% HP on the same tile, dead/duplicate entries, overkill.
+    adv_shooters = [
+        {
+            "nr": i,
+            "type": UT_A_HARCHER if i % 2 == 0 else UT_E_XBOW,
+            "x": 200 + rng.randint(-12, 12),
+            "y": 200 + rng.randint(-12, 12),
+        }
+        for i in range(60)
+    ]
+    adv_enemies = [
+        {"nr": 9001, "type": UT_LORD, "x": 200, "y": 200, "hp": 75100, "max_hp": 150000},
+        {"nr": 9002, "type": UT_LORD, "x": 200, "y": 200, "hp": 75200, "max_hp": 150000},
+        {"nr": 9003, "type": UT_LORD, "x": 200, "y": 200, "hp": 160000, "max_hp": 150000},
+        {"nr": 9002, "type": UT_LORD, "x": 200, "y": 200, "hp": 75050, "max_hp": 150000},
+        {"nr": 9004, "type": UT_A_SLAVE, "x": 201, "y": 200, "hp": 0},
+        *[
+            {
+                "nr": 1000 + j,
+                "type": rng.choice((UT_A_SWORDSMAN, UT_E_PIKE, UT_E_XBOW, UT_A_SLAVE)),
+                "x": tiles4[j % 4][0],
+                "y": tiles4[j % 4][1],
+                "hp": rng.choice((1, 400, 3200, 12000, 20000)),
+                **({"max_hp": rng.choice((5000, 20000, 42000))} if j % 4 == 0 else {}),
+            }
+            for j in range(80)
+        ],
+    ]
+    for active_rules in (None, asc):
+        for overkill in (False, True):
+            got = tactics.assign_focus_fire(
+                adv_shooters,
+                adv_enemies,
+                own_keep=(160, 200),
+                allow_overkill=overkill,
+                rules=active_rules,
+            )
+            exp = _naive_assign_focus_fire(
+                adv_shooters,
+                adv_enemies,
+                own_keep=(160, 200),
+                allow_overkill=overkill,
+                rules=active_rules,
+            )
+            assert got == exp
+
+    # 2. Interleaved sparse multi-cluster overkill + live kills parity (`allow_overkill=True`)
+    interleaved_shooters = [
+        {
+            "nr": i,
+            "type": UT_A_HARCHER if i % 2 == 0 else UT_E_XBOW,
+            "x": (100 if i % 2 == 0 else 260) + (i % 5) - 2,
+            "y": 200 + (i % 3) - 1,
+        }
+        for i in range(40)
+    ]
+    interleaved_enemies = [
+        {"nr": 100 + j, "type": UT_A_SLAVE, "x": 100 + (j % 2), "y": 200, "hp": 1} for j in range(6)
+    ] + [
+        {"nr": 200 + j, "type": UT_A_SWORDSMAN, "x": 260 + (j % 2), "y": 200, "hp": 5000}
+        for j in range(10)
+    ]
+    assert tactics.assign_focus_fire(
+        interleaved_shooters, interleaved_enemies, own_keep=(180, 200), allow_overkill=True
+    ) == _naive_assign_focus_fire(
+        interleaved_shooters, interleaved_enemies, own_keep=(180, 200), allow_overkill=True
+    )
+
+    # 3. Astra's 4-neighboring-tile concentrated benchmark: exact parity + < 25ms + linear scaling
+    def _make_concentrated(n_shooters: int, n_enemies: int):
+        r = random.Random(1101)
+        s = [
+            {
+                "nr": i,
+                "type": UT_A_HARCHER if i % 2 == 0 else UT_E_XBOW,
+                "x": 200 + r.randint(-15, 15),
+                "y": 200 + r.randint(-15, 15),
+            }
+            for i in range(n_shooters)
+        ]
+        e = [
+            {
+                "nr": 1000 + j,
+                "type": UT_A_SWORDSMAN if j % 3 == 0 else UT_E_PIKE,
+                "x": tiles4[j % 4][0],
+                "y": tiles4[j % 4][1],
+            }
+            for j in range(n_enemies)
+        ]
+        return s, e
+
+    s_small, e_small = _make_concentrated(100, 300)
+    assert tactics.assign_focus_fire(
+        s_small, e_small, own_keep=(160, 200)
+    ) == _naive_assign_focus_fire(s_small, e_small, own_keep=(160, 200))
+
+    s250, e750 = _make_concentrated(250, 750)
+    s500, e1500 = _make_concentrated(500, 1500)
+
+    # Warmup
+    out250 = tactics.assign_focus_fire(s250, e750, own_keep=(160, 200))
+    assert len(out250) == 250
+    out500 = tactics.assign_focus_fire(s500, e1500, own_keep=(160, 200))
+    assert len(out500) == 500
+
+    runs_250 = []
+    for _ in range(5):
+        t0 = time.perf_counter()
+        tactics.assign_focus_fire(s250, e750, own_keep=(160, 200))
+        runs_250.append((time.perf_counter() - t0) * 1000.0)
+    runs_500 = []
+    for _ in range(5):
+        t0 = time.perf_counter()
+        tactics.assign_focus_fire(s500, e1500, own_keep=(160, 200))
+        runs_500.append((time.perf_counter() - t0) * 1000.0)
+
+    med_250 = sorted(runs_250)[len(runs_250) // 2]
+    med_500 = sorted(runs_500)[len(runs_500) // 2]
+    assert med_250 < 25.0, (
+        f"250x750 4-tile concentrated exceeded 25ms budget: median={med_250:.2f}ms ({runs_250})"
+    )
+    assert med_500 < 50.0, (
+        f"500x1500 4-tile concentrated exceeded 50ms budget: median={med_500:.2f}ms ({runs_500})"
+    )
+    # Scaling when doubling both populations must stay linear (~2x), not quadratic (~4x)
+    assert med_500 < max(med_250 * 3.0, 10.0), (
+        f"4-tile concentrated scaling looks super-linear: 250x750={med_250:.2f}ms, 500x1500={med_500:.2f}ms"
+    )
+
+
 # ---------------------------------------------------------------------------
 # 4. Balance-Agnostic `ai/brain/riders.py` (`Riders` Controller)
 # ---------------------------------------------------------------------------

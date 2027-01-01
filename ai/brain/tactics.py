@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import collections.abc
 import dataclasses
+import heapq
 import importlib.util
 import math
 import os
@@ -951,12 +952,20 @@ def assign_focus_fire(
         for stype in shooter_type_order
     ]
 
-    # Deduplicate enemies by `nr` (preserving last entry to match dict comprehension parity)
-    # and build a 2-level spatial cell grid:
-    # - Coarse grid (`cell = max(1, ceil(max_reach))`): at most 3x3 cells per shooter on sparse maps.
-    # - Fine sub-cells (`fine_cell = 8`) inside each coarse cell with exact tight AABB & per-shooter-type
-    #   maximum base score `(dps_wound * keep_lord) / shots`, enabling exact branch-and-bound cell pruning
-    #   on dense clusters with zero loss of parity!
+    # Deduplicate enemies by `nr` (preserving last entry to match dict comprehension parity),
+    # then group live enemies by exact spatial/type/max-HP invariant `(utype, ex, ey, max_hp_denom)`
+    # inside a 2-level spatial cell grid:
+    # - Exact Dominance Theorem: every enemy sharing `(utype, ex, ey, max_hp_denom)` has identical
+    #   distance, proximity multiplier, keep multiplier, shot damage, and base threat for EVERY
+    #   shooter. For non-negative `dps`, score is monotone non-increasing in remaining `hp`, and
+    #   ties break by lower `(hp, eid)`. Thus sorting each group ascending by `(hp, eid)` guarantees
+    #   the single head enemy `members[head_pos]` strictly dominates all other members for EVERY
+    #   shooter. When hit, its HP decreases so it stays at `head_pos`; when lethally covered,
+    #   `head_pos += 1` pops it in O(1) with zero re-sorting — eliminating O(S * E) blowup even
+    #   when thousands of enemies stack on a handful of neighboring tiles!
+    # - Coarse grid (`cell = max(1, ceil(max_reach))`) + fine sub-cells (`fine_cell = 8`) with
+    #   tight AABB & per-shooter-type upper bound `max_base_by_si` enable O(1) exact branch-and-bound
+    #   pruning across wider formations with 100% bit-for-bit parity.
     dedup: dict[int, dict] = {}
     for e in enemies:
         dedup[int(e["nr"])] = e
@@ -969,23 +978,10 @@ def assign_focus_fire(
     kx = own_keep[0] if has_keep else 0
     ky = own_keep[1] if has_keep else 0
 
-    # Hot mutable enemy record layout:
-    # [0] eid, [1] ex, [2] ey, [3] utype, [4] hp, [5] dps_wound, [6] keep_lord, [7] eidx
-    # Fine sub-cell record layout:
-    # [0] min_x, [1] min_y, [2] max_x, [3] max_y, [4] max_base_by_si (list[float]), [5] bucket, [6] ckey, [7] fkey
-    coarse_grid: dict[tuple[int, int], list[list]] = {}
-    fine_grid: dict[tuple[int, int], list] = {}
-    all_grid: dict[tuple[int, int], list[tuple]] | None = {} if allow_overkill else None
-
-    # Compact per-enemy static metadata arrays (only touched when an enemy actually takes damage).
-    meta_max_hp: list[int] = []
-    meta_dps: list[float] = []
-    meta_keep_mult: list[float] = []
-    meta_is_lord: list[bool] = []
-    meta_init_hp: list[int] = []
+    raw_groups: dict[tuple[int, int, int, int], list] = {}
     assigned_dmg: list[int] = []
+    live_count = 0
 
-    eidx = 0
     for eid, e in dedup.items():
         utype = int(e["type"])
         max_hp = int(e.get("max_hp", snap_health.get(utype, 10000)))
@@ -995,13 +991,36 @@ def assign_focus_fire(
         ex = int(e["x"])
         ey = int(e["y"])
         max_hp_denom = max_hp if max_hp > 1 else 1
-        hp_ratio = hp / max_hp_denom
-        if hp_ratio > 1.0:
-            hp_ratio = 1.0
+        gkey = (utype, ex, ey, max_hp_denom)
+        bucket = raw_groups.get(gkey)
+        if allow_overkill:
+            item = (hp, eid, live_count)
+            assigned_dmg.append(0)
+        else:
+            item = (hp, eid)
+        if bucket is None:
+            raw_groups[gkey] = [item]
+        else:
+            bucket.append(item)
+        live_count += 1
+
+    if live_count == 0:
+        return {}
+
+    # Hot mutable group record layout (active head of `(utype, ex, ey, max_hp_denom)`):
+    # [0] head_eid, [1] ex, [2] ey, [3] utype, [4] head_hp, [5] head_dps_wound,
+    # [6] head_keep_lord, [7] head_eidx, [8] g_bases (list[float]), [9] members (sorted tuple list),
+    # [10] head_pos, [11] max_hp_denom, [12] dps, [13] keep_mult, [14] is_lord, [15] ok_group
+    # Fine sub-cell record layout:
+    # [0] min_x, [1] min_y, [2] max_x, [3] max_y, [4] max_base_by_si, [5] groups, [6] ckey, [7] fkey
+    coarse_grid: dict[tuple[int, int], list[list]] = {}
+    fine_grid: dict[tuple[int, int], list] = {}
+    all_overkill_sources: list[tuple[tuple[int, int], list]] | None = [] if allow_overkill else None
+
+    for (utype, ex, ey, max_hp_denom), members in raw_groups.items():
         dps = snap_dps.get(utype)
         if dps is None:
             dps = _compute_threat_dps(utype, 10.0)
-        dps_wound = dps * (1.0 + 2.5 * (1.0 - hp_ratio))
         if has_keep:
             kdx = ex - kx
             kdy = ey - ky
@@ -1010,16 +1029,25 @@ def assign_focus_fire(
         else:
             keep_mult = 1.0
         is_lord = utype == lord_type
-        keep_lord = keep_mult * 2.0 if (is_lord and hp_ratio <= 0.5) else keep_mult
-
+        if len(members) > 1:
+            members.sort()
+        # Defensive guard: negative synthetic DPS cannot assume low-HP dominance; split into singletons.
+        group_slices = [[m] for m in members] if (dps < 0.0 and len(members) > 1) else [members]
         ckey = (ex // cell, ey // cell)
         fkey = (ex // fine_cell, ey // fine_cell)
-        rec = [eid, ex, ey, utype, hp, dps_wound, keep_lord, eidx]
-        base_num = dps_wound * keep_lord
 
-        fc = fine_grid.get(fkey)
-        if fc is None:
-            max_bases = [0.0] * n_stypes
+        for g_members in group_slices:
+            m0 = g_members[0]
+            hp = m0[0]
+            eid = m0[1]
+            head_eidx = m0[2] if allow_overkill else -1
+            hp_ratio = hp / max_hp_denom
+            if hp_ratio > 1.0:
+                hp_ratio = 1.0
+            dps_wound = dps * (1.0 + 2.5 * (1.0 - hp_ratio))
+            keep_lord = keep_mult * 2.0 if (is_lord and hp_ratio <= 0.5) else keep_mult
+            base_num = dps_wound * keep_lord
+            g_bases = [0.0] * n_stypes
             for si in range(n_stypes):
                 lut = dmg_luts[si]
                 dmg = (
@@ -1027,61 +1055,61 @@ def assign_focus_fire(
                     if 0 <= utype < _UNIT_TYPE_DIM
                     else _shot_damage_int(shooter_type_order[si], utype, snap)
                 )
-                max_bases[si] = base_num / ((hp + dmg - 1) // dmg)
-            fc = [ex, ey, ex, ey, max_bases, [rec], ckey, fkey]
-            fine_grid[fkey] = fc
-            cbucket = coarse_grid.get(ckey)
-            if cbucket is None:
-                coarse_grid[ckey] = [fc]
+                g_bases[si] = base_num / ((hp + dmg - 1) // dmg)
+
+            grp = [
+                eid,
+                ex,
+                ey,
+                utype,
+                hp,
+                dps_wound,
+                keep_lord,
+                head_eidx,
+                g_bases,
+                g_members,
+                0,
+                max_hp_denom,
+                dps,
+                keep_mult,
+                is_lord,
+                None,
+            ]
+            if all_overkill_sources is not None:
+                all_overkill_sources.append((ckey, grp))
+
+            fc = fine_grid.get(fkey)
+            if fc is None:
+                fc = [ex, ey, ex, ey, list(g_bases), [grp], ckey, fkey]
+                fine_grid[fkey] = fc
+                cbucket = coarse_grid.get(ckey)
+                if cbucket is None:
+                    coarse_grid[ckey] = [fc]
+                else:
+                    cbucket.append(fc)
             else:
-                cbucket.append(fc)
-        else:
-            if ex < fc[0]:
-                fc[0] = ex
-            elif ex > fc[2]:
-                fc[2] = ex
-            if ey < fc[1]:
-                fc[1] = ey
-            elif ey > fc[3]:
-                fc[3] = ey
-            max_bases = fc[4]
-            for si in range(n_stypes):
-                lut = dmg_luts[si]
-                dmg = (
-                    lut[utype]
-                    if 0 <= utype < _UNIT_TYPE_DIM
-                    else _shot_damage_int(shooter_type_order[si], utype, snap)
-                )
-                bval = base_num / ((hp + dmg - 1) // dmg)
-                if bval > max_bases[si]:
-                    max_bases[si] = bval
-            fc[5].append(rec)
-
-        if all_grid is not None:
-            all_rec = (eid, ex, ey, utype, hp, dps_wound, keep_lord, eidx)
-            abucket = all_grid.get(ckey)
-            if abucket is None:
-                all_grid[ckey] = [all_rec]
-            else:
-                abucket.append(all_rec)
-            meta_init_hp.append(hp if hp > 1 else 1)
-            assigned_dmg.append(0)
-
-        meta_max_hp.append(max_hp_denom)
-        meta_dps.append(dps)
-        meta_keep_mult.append(keep_mult)
-        meta_is_lord.append(is_lord)
-        eidx += 1
-
-    if eidx == 0:
-        return {}
+                if ex < fc[0]:
+                    fc[0] = ex
+                elif ex > fc[2]:
+                    fc[2] = ex
+                if ey < fc[1]:
+                    fc[1] = ey
+                elif ey > fc[3]:
+                    fc[3] = ey
+                max_bases = fc[4]
+                for si in range(n_stypes):
+                    if g_bases[si] > max_bases[si]:
+                        max_bases[si] = g_bases[si]
+                fc[5].append(grp)
 
     assignments: dict[int, int] = {}
     coarse_get = coarse_grid.get
     fine_get = fine_grid.get
-    all_get = all_grid.get if all_grid is not None else None
     cell_range = range
     last_hit_fc: list | None = None
+    ok_grid: dict[tuple[int, int], list[list]] | None = None
+    ok_get = None
+    dirty_ogs: list[list] = []
 
     for sid, stype, sx, sy, reach in active_shooters:
         if not coarse_grid and not allow_overkill:
@@ -1100,179 +1128,240 @@ def assign_focus_fire(
         best_hp = 0
         best_dist = 0.0
         best_eid = 0
-        best_rec = None
+        best_grp = None
         best_fc = None
 
-        # Seed `best_score` immediately from the previous damaged target's fine cell and the
-        # shooter's own fine cell so almost all lower-scoring fine sub-cells prune in O(1)!
-        seed1 = last_hit_fc
-        seed2 = fine_get((sx // fine_cell, sy // fine_cell))
-        if seed2 is seed1:
-            seed2 = None
-        for seed_fc in (seed1, seed2):
-            if seed_fc is None:
-                continue
-            dx_m = (
-                seed_fc[0] - sx if sx < seed_fc[0] else (sx - seed_fc[2] if sx > seed_fc[2] else 0)
-            )
-            dy_m = (
-                seed_fc[1] - sy if sy < seed_fc[1] else (sy - seed_fc[3] if sy > seed_fc[3] else 0)
-            )
-            d_min_sq = dx_m * dx_m + dy_m * dy_m
-            if d_min_sq > reach_sq_pad:
-                continue
-            prox_max = 6.0 if d_min_sq <= 16 else (1.0 + 20.0 / sqrt(d_min_sq))
-            if seed_fc[4][si] * prox_max < best_thresh:
-                continue
-            for rec in seed_fc[5]:
-                dx = sx - rec[1]
-                dy = sy - rec[2]
-                d2 = dx * dx + dy * dy
-                if d2 > reach_sq_pad:
+        if coarse_grid:
+            # Seed `best_score` immediately from the previous damaged target's fine cell and the
+            # shooter's own fine cell so almost all lower-scoring fine sub-cells prune in O(1)!
+            seed1 = last_hit_fc
+            seed2 = fine_get((sx // fine_cell, sy // fine_cell))
+            if seed2 is seed1:
+                seed2 = None
+            for seed_fc in (seed1, seed2):
+                if seed_fc is None:
                     continue
-                d = sqrt(d2)
-                if d > reach:
-                    continue
-                hp = rec[4]
-                utype = rec[3]
-                dmg = (
-                    dmg_lut[utype]
-                    if 0 <= utype < _UNIT_TYPE_DIM
-                    else _shot_damage_int(stype, utype, snap)
+                dx_m = (
+                    seed_fc[0] - sx
+                    if sx < seed_fc[0]
+                    else (sx - seed_fc[2] if sx > seed_fc[2] else 0)
                 )
-                shots = (hp + dmg - 1) // dmg
-                prox = 1.0 + 20.0 / (d if d > 4.0 else 4.0)
-                score = (rec[5] * prox * rec[6]) / shots
-                if score > best_score or (
-                    score == best_score
-                    and (
-                        hp < best_hp
-                        or (
-                            hp == best_hp
-                            and (d < best_dist or (d == best_dist and rec[0] < best_eid))
-                        )
-                    )
-                ):
-                    best_score = score
-                    best_thresh = score * 0.999999999999
-                    best_hp = hp
-                    best_dist = d
-                    best_eid = rec[0]
-                    best_rec = rec
-                    best_fc = seed_fc
-
-        for cx in cell_range(cx_min, cx_max + 1):
-            for cy in cell_range(cy_min, cy_max + 1):
-                cbucket = coarse_get((cx, cy))
-                if cbucket is None:
+                dy_m = (
+                    seed_fc[1] - sy
+                    if sy < seed_fc[1]
+                    else (sy - seed_fc[3] if sy > seed_fc[3] else 0)
+                )
+                d_min_sq = dx_m * dx_m + dy_m * dy_m
+                if d_min_sq > reach_sq_pad:
                     continue
-                for fc in cbucket:
-                    if fc is seed1 or fc is seed2:
+                prox_max = 6.0 if d_min_sq <= 16 else (1.0 + 20.0 / sqrt(d_min_sq))
+                if seed_fc[4][si] * prox_max < best_thresh:
+                    continue
+                for grp in seed_fc[5]:
+                    dx = sx - grp[1]
+                    dy = sy - grp[2]
+                    d2 = dx * dx + dy * dy
+                    if d2 > reach_sq_pad:
                         continue
-                    dx_m = fc[0] - sx if sx < fc[0] else (sx - fc[2] if sx > fc[2] else 0)
-                    dy_m = fc[1] - sy if sy < fc[1] else (sy - fc[3] if sy > fc[3] else 0)
-                    d_min_sq = dx_m * dx_m + dy_m * dy_m
-                    if d_min_sq > reach_sq_pad:
+                    d = sqrt(d2)
+                    if d > reach:
                         continue
-                    prox_max = 6.0 if d_min_sq <= 16 else (1.0 + 20.0 / sqrt(d_min_sq))
-                    if fc[4][si] * prox_max < best_thresh:
-                        continue
-                    for rec in fc[5]:
-                        dx = sx - rec[1]
-                        dy = sy - rec[2]
-                        d2 = dx * dx + dy * dy
-                        if d2 > reach_sq_pad:
-                            continue
-                        d = sqrt(d2)
-                        if d > reach:
-                            continue
-                        hp = rec[4]
-                        utype = rec[3]
-                        dmg = (
-                            dmg_lut[utype]
-                            if 0 <= utype < _UNIT_TYPE_DIM
-                            else _shot_damage_int(stype, utype, snap)
-                        )
-                        shots = (hp + dmg - 1) // dmg
-                        prox = 1.0 + 20.0 / (d if d > 4.0 else 4.0)
-                        score = (rec[5] * prox * rec[6]) / shots
-                        if score > best_score or (
-                            score == best_score
-                            and (
-                                hp < best_hp
-                                or (
-                                    hp == best_hp
-                                    and (d < best_dist or (d == best_dist and rec[0] < best_eid))
-                                )
+                    hp = grp[4]
+                    utype = grp[3]
+                    dmg = (
+                        dmg_lut[utype]
+                        if 0 <= utype < _UNIT_TYPE_DIM
+                        else _shot_damage_int(stype, utype, snap)
+                    )
+                    shots = (hp + dmg - 1) // dmg
+                    prox = 1.0 + 20.0 / (d if d > 4.0 else 4.0)
+                    score = (grp[5] * prox * grp[6]) / shots
+                    if score > best_score or (
+                        score == best_score
+                        and (
+                            hp < best_hp
+                            or (
+                                hp == best_hp
+                                and (d < best_dist or (d == best_dist and grp[0] < best_eid))
                             )
-                        ):
-                            best_score = score
-                            best_thresh = score * 0.999999999999
-                            best_hp = hp
-                            best_dist = d
-                            best_eid = rec[0]
-                            best_rec = rec
-                            best_fc = fc
+                        )
+                    ):
+                        best_score = score
+                        best_thresh = score * 0.999999999999
+                        best_hp = hp
+                        best_dist = d
+                        best_eid = grp[0]
+                        best_grp = grp
+                        best_fc = seed_fc
 
-        if best_rec is not None:
+            for cx in cell_range(cx_min, cx_max + 1):
+                for cy in cell_range(cy_min, cy_max + 1):
+                    cbucket = coarse_get((cx, cy))
+                    if cbucket is None:
+                        continue
+                    for fc in cbucket:
+                        if fc is seed1 or fc is seed2:
+                            continue
+                        dx_m = fc[0] - sx if sx < fc[0] else (sx - fc[2] if sx > fc[2] else 0)
+                        dy_m = fc[1] - sy if sy < fc[1] else (sy - fc[3] if sy > fc[3] else 0)
+                        d_min_sq = dx_m * dx_m + dy_m * dy_m
+                        if d_min_sq > reach_sq_pad:
+                            continue
+                        prox_max = 6.0 if d_min_sq <= 16 else (1.0 + 20.0 / sqrt(d_min_sq))
+                        if fc[4][si] * prox_max < best_thresh:
+                            continue
+                        for grp in fc[5]:
+                            dx = sx - grp[1]
+                            dy = sy - grp[2]
+                            d2 = dx * dx + dy * dy
+                            if d2 > reach_sq_pad:
+                                continue
+                            d = sqrt(d2)
+                            if d > reach:
+                                continue
+                            hp = grp[4]
+                            utype = grp[3]
+                            dmg = (
+                                dmg_lut[utype]
+                                if 0 <= utype < _UNIT_TYPE_DIM
+                                else _shot_damage_int(stype, utype, snap)
+                            )
+                            shots = (hp + dmg - 1) // dmg
+                            prox = 1.0 + 20.0 / (d if d > 4.0 else 4.0)
+                            score = (grp[5] * prox * grp[6]) / shots
+                            if score > best_score or (
+                                score == best_score
+                                and (
+                                    hp < best_hp
+                                    or (
+                                        hp == best_hp
+                                        and (
+                                            d < best_dist or (d == best_dist and grp[0] < best_eid)
+                                        )
+                                    )
+                                )
+                            ):
+                                best_score = score
+                                best_thresh = score * 0.999999999999
+                                best_hp = hp
+                                best_dist = d
+                                best_eid = grp[0]
+                                best_grp = grp
+                                best_fc = fc
+
+        if best_grp is not None:
             assignments[sid] = best_eid
-            utype = best_rec[3]
+            utype = best_grp[3]
             dmg = (
                 dmg_lut[utype]
                 if 0 <= utype < _UNIT_TYPE_DIM
                 else _shot_damage_int(stype, utype, snap)
             )
-            idx = best_rec[7]
             if allow_overkill:
-                assigned_dmg[idx] += dmg
-            new_hp = best_rec[4] - dmg
-            fc_bucket = best_fc[5]
+                assigned_dmg[best_grp[7]] += dmg
+                og_ref = best_grp[15]
+                if og_ref is not None and not og_ref[5]:
+                    og_ref[5] = True
+                    dirty_ogs.append(og_ref)
+            old_hp = best_grp[4]
+            new_hp = old_hp - dmg
             if new_hp <= 0:
-                # O(1) swap-pop removal of lethally covered target from fine sub-cell
-                pos = fc_bucket.index(best_rec)
-                last = fc_bucket.pop()
-                if pos < len(fc_bucket):
-                    fc_bucket[pos] = last
-                if not fc_bucket:
-                    del fine_grid[best_fc[7]]
-                    cb = coarse_grid[best_fc[6]]
-                    cpos = cb.index(best_fc)
-                    clast = cb.pop()
-                    if cpos < len(cb):
-                        cb[cpos] = clast
-                    if not cb:
-                        del coarse_grid[best_fc[6]]
-                    if last_hit_fc is best_fc:
-                        last_hit_fc = None
-                else:
-                    # Recompute exact fine-cell max_base per shooter type after removal
-                    new_max = [0.0] * n_stypes
-                    for r in fc_bucket:
-                        r_num = r[5] * r[6]
-                        r_hp = r[4]
-                        r_ut = r[3]
+                # O(1) head-pointer pop of lethally covered target inside its group
+                next_pos = best_grp[10] + 1
+                g_members = best_grp[9]
+                fc_groups = best_fc[5]
+                if next_pos < len(g_members):
+                    best_grp[10] = next_pos
+                    nxt = g_members[next_pos]
+                    next_hp = nxt[0]
+                    best_grp[0] = nxt[1]
+                    if allow_overkill:
+                        best_grp[7] = nxt[2]
+                    if next_hp != old_hp:
+                        best_grp[4] = next_hp
+                        hp_ratio = next_hp / best_grp[11]
+                        if hp_ratio > 1.0:
+                            hp_ratio = 1.0
+                        new_dps_w = best_grp[12] * (1.0 + 2.5 * (1.0 - hp_ratio))
+                        best_grp[5] = new_dps_w
+                        best_grp[6] = (
+                            best_grp[13] * 2.0
+                            if (best_grp[14] and hp_ratio <= 0.5)
+                            else best_grp[13]
+                        )
+                        r_num = new_dps_w * best_grp[6]
+                        old_g_bases = best_grp[8]
+                        new_g_bases = [0.0] * n_stypes
+                        max_bases = best_fc[4]
+                        need_recompute = False
                         for ksi in range(n_stypes):
                             klut = dmg_luts[ksi]
                             kdmg = (
-                                klut[r_ut]
-                                if 0 <= r_ut < _UNIT_TYPE_DIM
-                                else _shot_damage_int(shooter_type_order[ksi], r_ut, snap)
+                                klut[utype]
+                                if 0 <= utype < _UNIT_TYPE_DIM
+                                else _shot_damage_int(shooter_type_order[ksi], utype, snap)
                             )
-                            bval = r_num / ((r_hp + kdmg - 1) // kdmg)
-                            if bval > new_max[ksi]:
-                                new_max[ksi] = bval
-                    best_fc[4] = new_max
+                            bval = r_num / ((next_hp + kdmg - 1) // kdmg)
+                            new_g_bases[ksi] = bval
+                            if bval > max_bases[ksi]:
+                                max_bases[ksi] = bval
+                            elif old_g_bases[ksi] >= max_bases[ksi] and bval < max_bases[ksi]:
+                                need_recompute = True
+                        best_grp[8] = new_g_bases
+                        if need_recompute:
+                            new_max = [0.0] * n_stypes
+                            for g in fc_groups:
+                                gb = g[8]
+                                for ksi in range(n_stypes):
+                                    if gb[ksi] > new_max[ksi]:
+                                        new_max[ksi] = gb[ksi]
+                            best_fc[4] = new_max
                     last_hit_fc = best_fc
+                else:
+                    # Group exhausted -> O(1) swap-pop from fine sub-cell
+                    old_g_bases = best_grp[8]
+                    pos = fc_groups.index(best_grp)
+                    last = fc_groups.pop()
+                    if pos < len(fc_groups):
+                        fc_groups[pos] = last
+                    if not fc_groups:
+                        del fine_grid[best_fc[7]]
+                        cb = coarse_grid[best_fc[6]]
+                        cpos = cb.index(best_fc)
+                        clast = cb.pop()
+                        if cpos < len(cb):
+                            cb[cpos] = clast
+                        if not cb:
+                            del coarse_grid[best_fc[6]]
+                        if last_hit_fc is best_fc:
+                            last_hit_fc = None
+                    else:
+                        max_bases = best_fc[4]
+                        need_recompute = False
+                        for ksi in range(n_stypes):
+                            if old_g_bases[ksi] >= max_bases[ksi]:
+                                need_recompute = True
+                                break
+                        if need_recompute:
+                            new_max = [0.0] * n_stypes
+                            for g in fc_groups:
+                                gb = g[8]
+                                for ksi in range(n_stypes):
+                                    if gb[ksi] > new_max[ksi]:
+                                        new_max[ksi] = gb[ksi]
+                            best_fc[4] = new_max
+                        last_hit_fc = best_fc
             else:
-                best_rec[4] = new_hp
-                hp_ratio = new_hp / meta_max_hp[idx]
+                best_grp[4] = new_hp
+                hp_ratio = new_hp / best_grp[11]
                 if hp_ratio > 1.0:
                     hp_ratio = 1.0
-                new_dps_w = meta_dps[idx] * (1.0 + 2.5 * (1.0 - hp_ratio))
-                best_rec[5] = new_dps_w
-                if meta_is_lord[idx] and hp_ratio <= 0.5:
-                    best_rec[6] = meta_keep_mult[idx] * 2.0
-                r_num = new_dps_w * best_rec[6]
+                new_dps_w = best_grp[12] * (1.0 + 2.5 * (1.0 - hp_ratio))
+                best_grp[5] = new_dps_w
+                if best_grp[14] and hp_ratio <= 0.5:
+                    best_grp[6] = best_grp[13] * 2.0
+                r_num = new_dps_w * best_grp[6]
+                g_bases = best_grp[8]
                 max_bases = best_fc[4]
                 for ksi in range(n_stypes):
                     klut = dmg_luts[ksi]
@@ -1282,71 +1371,170 @@ def assign_focus_fire(
                         else _shot_damage_int(shooter_type_order[ksi], utype, snap)
                     )
                     bval = r_num / ((new_hp + kdmg - 1) // kdmg)
+                    g_bases[ksi] = bval
                     if bval > max_bases[ksi]:
                         max_bases[ksi] = bval
                 last_hit_fc = best_fc
             continue
 
-        if allow_overkill and all_get is not None:
-            # Spread backup shots onto the least-overkilled valid in-range threat via linear argmin.
+        if allow_overkill and all_overkill_sources is not None:
+            # Lazily build per-group overkill min-heaps keyed by `(ratio, init_hp, eid)` so dense
+            # stacked overkill also runs in O(S * G + S * log E) with 100% exact parity.
+            if ok_grid is None:
+                ok_grid = {}
+                for o_ckey, o_grp in all_overkill_sources:
+                    o_mhp = o_grp[11]
+                    o_dps = o_grp[12]
+                    o_km = o_grp[13]
+                    o_lord = o_grp[14]
+                    o_heap = []
+                    max_init_hp = 0
+                    for init_hp, m_eid, m_eidx in o_grp[9]:
+                        if init_hp > max_init_hp:
+                            max_init_hp = init_hp
+                        hr = init_hp / o_mhp
+                        if hr > 1.0:
+                            hr = 1.0
+                        dw = o_dps * (1.0 + 2.5 * (1.0 - hr))
+                        kl = o_km * 2.0 if (o_lord and hr <= 0.5) else o_km
+                        o_heap.append(
+                            (assigned_dmg[m_eidx] / init_hp, init_hp, m_eid, m_eidx, dw, kl)
+                        )
+                    heapq.heapify(o_heap)
+                    fast_dom = o_dps > 0.0 and o_mhp <= 1_000_000_000 and max_init_hp <= o_mhp
+                    # og layout: [0] ex, [1] ey, [2] utype, [3] fast_dom, [4] heap, [5] dirty
+                    og = [o_grp[1], o_grp[2], o_grp[3], fast_dom, o_heap, False]
+                    o_grp[15] = og
+                    ob = ok_grid.get(o_ckey)
+                    if ob is None:
+                        ok_grid[o_ckey] = [og]
+                    else:
+                        ob.append(og)
+                ok_get = ok_grid.get
+            elif dirty_ogs:
+                for d_og in dirty_ogs:
+                    d_heap = d_og[4]
+                    for idx_h, item in enumerate(d_heap):
+                        d_heap[idx_h] = (
+                            assigned_dmg[item[3]] / item[1],
+                            item[1],
+                            item[2],
+                            item[3],
+                            item[4],
+                            item[5],
+                        )
+                    heapq.heapify(d_heap)
+                    d_og[5] = False
+                dirty_ogs.clear()
+
+            # Spread backup shots onto the least-overkilled valid in-range threat.
             best_ok_ratio = math.inf
             best_ok_score = -1.0
             best_ok_dist = math.inf
             best_ok_eid = 0
-            best_ok_idx = -1
             best_ok_utype = 0
+            best_ok_og = None
+            best_ok_item = None
+            best_ok_pos = 0
             for cx in cell_range(cx_min, cx_max + 1):
                 for cy in cell_range(cy_min, cy_max + 1):
-                    abucket = all_get((cx, cy))
-                    if abucket is None:
+                    og_bucket = ok_get((cx, cy))
+                    if og_bucket is None:
                         continue
-                    for arec in abucket:
-                        dx = sx - arec[1]
-                        dy = sy - arec[2]
+                    for og in og_bucket:
+                        og_heap = og[4]
+                        top = og_heap[0]
+                        if top[0] > best_ok_ratio:
+                            continue
+                        dx = sx - og[0]
+                        dy = sy - og[1]
                         d2 = dx * dx + dy * dy
                         if d2 > reach_sq_pad:
                             continue
                         d = sqrt(d2)
                         if d > reach:
                             continue
-                        a_idx = arec[7]
-                        ratio = assigned_dmg[a_idx] / meta_init_hp[a_idx]
-                        if ratio > best_ok_ratio:
-                            continue
-                        a_utype = arec[3]
+                        a_utype = og[2]
                         dmg = (
                             dmg_lut[a_utype]
                             if 0 <= a_utype < _UNIT_TYPE_DIM
                             else _shot_damage_int(stype, a_utype, snap)
                         )
-                        shots = (arec[4] + dmg - 1) // dmg
                         prox = 1.0 + 20.0 / (d if d > 4.0 else 4.0)
-                        score = (arec[5] * prox * arec[6]) / shots
-                        a_eid = arec[0]
-                        if ratio < best_ok_ratio or (
-                            score > best_ok_score
-                            or (
-                                score == best_ok_score
-                                and (
-                                    d < best_ok_dist or (d == best_ok_dist and a_eid < best_ok_eid)
+                        if og[3]:
+                            ratio = top[0]
+                            shots = (top[1] + dmg - 1) // dmg
+                            score = (top[4] * prox * top[5]) / shots
+                            a_eid = top[2]
+                            if ratio < best_ok_ratio or (
+                                score > best_ok_score
+                                or (
+                                    score == best_ok_score
+                                    and (
+                                        d < best_ok_dist
+                                        or (d == best_ok_dist and a_eid < best_ok_eid)
+                                    )
                                 )
-                            )
-                        ):
-                            best_ok_ratio = ratio
-                            best_ok_score = score
-                            best_ok_dist = d
-                            best_ok_eid = a_eid
-                            best_ok_idx = a_idx
-                            best_ok_utype = a_utype
+                            ):
+                                best_ok_ratio = ratio
+                                best_ok_score = score
+                                best_ok_dist = d
+                                best_ok_eid = a_eid
+                                best_ok_utype = a_utype
+                                best_ok_og = og
+                                best_ok_item = top
+                                best_ok_pos = 0
+                        else:
+                            top_ratio = top[0]
+                            for pos_h, item in enumerate(og_heap):
+                                if item[0] != top_ratio:
+                                    continue
+                                ratio = item[0]
+                                shots = (item[1] + dmg - 1) // dmg
+                                score = (item[4] * prox * item[5]) / shots
+                                a_eid = item[2]
+                                if ratio < best_ok_ratio or (
+                                    score > best_ok_score
+                                    or (
+                                        score == best_ok_score
+                                        and (
+                                            d < best_ok_dist
+                                            or (d == best_ok_dist and a_eid < best_ok_eid)
+                                        )
+                                    )
+                                ):
+                                    best_ok_ratio = ratio
+                                    best_ok_score = score
+                                    best_ok_dist = d
+                                    best_ok_eid = a_eid
+                                    best_ok_utype = a_utype
+                                    best_ok_og = og
+                                    best_ok_item = item
+                                    best_ok_pos = pos_h
 
-            if best_ok_idx >= 0:
+            if best_ok_og is not None and best_ok_item is not None:
                 assignments[sid] = best_ok_eid
                 dmg = (
                     dmg_lut[best_ok_utype]
                     if 0 <= best_ok_utype < _UNIT_TYPE_DIM
                     else _shot_damage_int(stype, best_ok_utype, snap)
                 )
-                assigned_dmg[best_ok_idx] += dmg
+                a_idx = best_ok_item[3]
+                assigned_dmg[a_idx] += dmg
+                new_item = (
+                    assigned_dmg[a_idx] / best_ok_item[1],
+                    best_ok_item[1],
+                    best_ok_item[2],
+                    a_idx,
+                    best_ok_item[4],
+                    best_ok_item[5],
+                )
+                og_heap = best_ok_og[4]
+                if best_ok_pos == 0:
+                    heapq.heapreplace(og_heap, new_item)
+                else:
+                    og_heap[best_ok_pos] = new_item
+                    heapq.heapify(og_heap)
 
     return assignments
 
