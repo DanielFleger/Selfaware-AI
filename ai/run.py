@@ -11641,10 +11641,16 @@ class Player:
                         wh_no_way = getattr(self, "_worker_hunt_no_way", None)
                         if wh_no_way is None:
                             wh_no_way = self._worker_hunt_no_way = set()
-                        # Opus Blockers (Wave 11.5 + 11.6): Detect BOTH plain-walk snapped spots
-                        # (`told.spot != prev_d`) AND final weave legs (`nr in wh_woven`) or
-                        # zero-progress idle stalls (`wh_stall`) that stopped short of a pond/rock
-                        # while STILL outside firing reach -> blacklist `prev_d` & rotate!
+                        # Opus Blockers (Wave 11.5 + 11.6) + Astra Wave 11.7 guards:
+                        # Detect plain-walk snapped spots (`told.spot != prev_d`), final weave legs
+                        # that stopped SHORT (`distance(u_xy, prev_d) > 2.0`), or whole-group
+                        # zero-progress idle stalls while STILL outside firing reach.
+                        # Never let a single straggler blacklist a shared destination while
+                        # squadmates are still actively marching to it, and NEVER blacklist a
+                        # reachable destination that the squad actually reached (`<= 2.0` tiles)!
+                        marching_dests = {
+                            wh_dest[o] for o in move_u if o not in idle_rt and o in wh_dest
+                        }
                         snapped_arrived_set = set()
                         for nr in move_u:
                             prev_d = wh_dest.get(nr)
@@ -11655,20 +11661,26 @@ class Player:
                             u_xy = (int(u_pos[0]), int(u_pos[1]))
                             if spot_d is not None and army.distance(u_xy, spot_d) <= 2.0:
                                 snapped_arrived_set.add(nr)
-                                if spot_d != prev_d:
+                                if spot_d != prev_d and prev_d not in marching_dests:
                                     wh_no_way.add(prev_d)
-                            elif nr in idle_rt and nr in wh_woven:
-                                # Final weave leg aimed at `prev_d` finished idle & still out of reach
+                            elif (
+                                nr in idle_rt
+                                and nr in wh_woven
+                                and army.distance(u_xy, prev_d) > 2.0
+                            ):
+                                # Final weave leg genuinely stopped SHORT of `prev_d` (> 2 tiles)
                                 snapped_arrived_set.add(nr)
-                                wh_no_way.add(prev_d)
-                            elif nr in idle_rt:
+                                if prev_d not in marching_dests:
+                                    wh_no_way.add(prev_d)
+                            elif nr in idle_rt and army.distance(u_xy, prev_d) > 2.0:
                                 prev_st = wh_stall.get(nr)
                                 if (
                                     prev_st is not None
                                     and prev_st[1] == prev_d
                                     and army.distance(u_xy, prev_st[0]) <= 1.0
+                                    and prev_d not in marching_dests
                                 ):
-                                    # Zero progress across consecutive idle looks for same dest
+                                    # Whole-group zero progress across consecutive idle looks
                                     snapped_arrived_set.add(nr)
                                     wh_no_way.add(prev_d)
                         standoff_dest = self._worker_hunt_standoff_tile(
@@ -12452,6 +12464,9 @@ class Player:
                             if wh_no_way_a is None:
                                 wh_no_way_a = self._worker_hunt_no_way = set()
                             idle_wh = set(picture.get("idle") or ())
+                            marching_dests_a = {
+                                prev_wh_d[o] for o in far_u if o not in idle_wh and o in prev_wh_d
+                            }
                             snapped_at_a = set()
                             for u in far_u:
                                 pd = prev_wh_d.get(u)
@@ -12462,17 +12477,23 @@ class Player:
                                 u_xy = (int(up[0]), int(up[1]))
                                 if sp is not None and army.distance(u_xy, sp) <= 2.0:
                                     snapped_at_a.add(u)
-                                    if sp != pd:
+                                    if sp != pd and pd not in marching_dests_a:
                                         wh_no_way_a.add(pd)
-                                elif u in idle_wh and u in prev_wh_wv:
+                                elif (
+                                    u in idle_wh
+                                    and u in prev_wh_wv
+                                    and army.distance(u_xy, pd) > 2.0
+                                ):
                                     snapped_at_a.add(u)
-                                    wh_no_way_a.add(pd)
-                                elif u in idle_wh:
+                                    if pd not in marching_dests_a:
+                                        wh_no_way_a.add(pd)
+                                elif u in idle_wh and army.distance(u_xy, pd) > 2.0:
                                     prev_s = prev_wh_st.get(u)
                                     if (
                                         prev_s is not None
                                         and prev_s[1] == pd
                                         and army.distance(u_xy, prev_s[0]) <= 1.0
+                                        and pd not in marching_dests_a
                                     ):
                                         snapped_at_a.add(u)
                                         wh_no_way_a.add(pd)

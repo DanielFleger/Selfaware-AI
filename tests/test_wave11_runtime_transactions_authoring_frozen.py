@@ -3726,3 +3726,150 @@ def test_wave11_7_opus_pond_plus_crossbow_weave_never_freezes_worker_hunt(use_as
 
     assert weave_used, "Test fixture must exercise weave_march with crossbow on route!"
     assert attacked_801, f"Squad froze on pond+crossbow ({pond_mode}) at {sq_pos}!"
+
+
+@pytest.mark.parametrize("use_ascension", [False, True])
+def test_wave11_8_astra_single_stalled_straggler_and_reached_weave_dest_never_falsely_blacklist(
+    use_ascension,
+):
+    """Astra Wave 11.7 regressions:
+    1) After an accepted `no_way` alternative, ONE stalled archer MUST NOT blacklist the shared
+       destination or issue mid-leg replacements to the 11 actively marching squadmates!
+    2) When the squad ACTUALLY REACHES its final weave destination (`<= 2` tiles) and only lands
+       out of range because the worker drifted 8 tiles farther away, the reachable destination
+       MUST NOT be blacklisted in `_worker_hunt_no_way`!"""
+    rules = _ascension_rules() if use_ascension else corpus.VANILLA
+    standoff = 34 if use_ascension else 48
+    home_archers = list(range(100, 108))
+    ha_squad = list(range(200, 212))
+    straggler = 200
+    marching_11 = set(range(201, 212))
+
+    # --- Case 1: Single stalled straggler never invalidates 11 actively marching squadmates ---
+    class _NoWayOnce(_RecordingHands):
+        def __init__(self):
+            super().__init__()
+            self.reject_first = True
+
+        def order(self, items):
+            if self.reject_first:
+                self.reject_first = False
+                return [run.hands.Told("no_way") for _ in items]
+            return super().order(items)
+
+    nh = _NoWayOnce()
+    p1, _ = _make_player(slot=1, rules=rules, pack_id="sovereign", hands_obj=nh)
+    p1.home = (60, 190)
+    p1.mind_decision = SimpleNamespace(
+        active_strategy="mil.raid_race",
+        military_intent=SimpleNamespace(
+            action="launch_strike",
+            params={"commit_attack": True, "squad_fronts": 1, "primary_role": "mobile_skirmish"},
+        ),
+        team_intent=SimpleNamespace(action="solo_no_ally", params={"joint_target": None}),
+    )
+
+    def _pic1(tk, pos_overrides, idle_ha):
+        pos = {
+            **{nr: (64, 190) for nr in home_archers},
+            **{nr: (60, 190) for nr in ha_squad},
+            **pos_overrides,
+        }
+        pic = _lead_picture(
+            p1,
+            tick=tk,
+            ranged_ids=home_archers + ha_squad,
+            positions=pos,
+            kinds={
+                **dict.fromkeys(home_archers, facts.ARAB_ARCHER),
+                **dict.fromkeys(ha_squad, facts.HORSE_ARCHER),
+            },
+            enemies=(3,),
+            keeps={1: (60, 190), 3: (260, 190)},
+            defence={3: 30},
+            enemy_workers={801: {"owner": 3, "type": facts.PEASANT, "pos": (200, 190)}},
+        )
+        pic["idle"] = list(home_archers) + list(idle_ha)
+        return pic
+
+    p1.lead({"tick": 4000}, _pic1(4000, {}, ha_squad))
+    nh.orders.clear()
+    p1.lead({"tick": 4040}, _pic1(4040, {}, ha_squad))
+    alt_moves = [
+        tuple(aim)
+        for u_list, what, aim in nh.orders
+        if what in hands.TO_A_TILE and (set(u_list) & set(ha_squad))
+    ]
+    assert alt_moves
+    accepted_alt = alt_moves[0]
+
+    # Tick 4080 & 4120: straggler 200 stays stalled idle at (60,190) for 2 consecutive looks,
+    # while the 11 squadmates actively march (`not idle`) to (75,188) and (90,186)!
+    for tk, march_xy in ((4080, (75, 188)), (4120, (90, 186))):
+        nh.orders.clear()
+        pos_ov = {nr: march_xy for nr in marching_11}
+        p1.lead({"tick": tk}, _pic1(tk, pos_ov, [straggler]))
+        assert accepted_alt not in p1._worker_hunt_no_way
+        redirected_marching = [
+            u_list
+            for u_list, what, _aim in nh.orders
+            if what in hands.TO_A_TILE and (set(u_list) & marching_11)
+        ]
+        assert redirected_marching == [], (
+            f"Stalled straggler redirected marching squadmates at tick {tk}: {nh.orders}"
+        )
+        assert all(p1._worker_hunt_dest.get(nr) == accepted_alt for nr in marching_11)
+
+    # --- Case 2: Squad reaches final weave dest (`<=2` tiles), worker drifts 8 tiles away ---
+    class _WeaveOK(_RecordingHands):
+        def __init__(self):
+            super().__init__()
+            self.weave_calls = []
+
+        def weave_march(self, units, plan):
+            self.weave_calls.append((list(units), list(plan.waypoints)))
+            return True
+
+    wh = _WeaveOK()
+    p2, _ = _make_player(slot=1, rules=rules, pack_id="sovereign", hands_obj=wh)
+    p2.home = (60, 190)
+    p2.mind_decision = p1.mind_decision
+    reached_dest = (200 - standoff, 190)
+    xbow_near = (reached_dest[0] - 12, 180)
+
+    def _pic2(tk, ha_xy, w_xy, *, is_idle):
+        pic = _lead_picture(
+            p2,
+            tick=tk,
+            ranged_ids=home_archers + ha_squad,
+            positions={
+                **{nr: (64, 190) for nr in home_archers},
+                **{nr: ha_xy for nr in ha_squad},
+            },
+            kinds={
+                **dict.fromkeys(home_archers, facts.ARAB_ARCHER),
+                **dict.fromkeys(ha_squad, facts.HORSE_ARCHER),
+            },
+            enemies=(3,),
+            keeps={1: (60, 190), 3: (260, 190)},
+            defence={3: 30},
+            enemy_workers={801: {"owner": 3, "type": facts.PEASANT, "pos": w_xy}},
+            hostile={901: xbow_near},
+            hostile_kinds={901: facts.CROSSBOWMAN},
+            hostile_health={901: 12000},
+            hostile_owners={901: 3},
+        )
+        pic["idle"] = list(home_archers) + (list(ha_squad) if is_idle else [])
+        return pic
+
+    # Start 15 tiles west of `reached_dest` so final weave leg lands RIGHT ON `reached_dest`!
+    start_near = (reached_dest[0] - 15, 190)
+    p2.lead({"tick": 4000}, _pic2(4000, start_near, (200, 190), is_idle=True))
+    assert wh.weave_calls, "Expected final weave leg onto reached_dest"
+    assert set(ha_squad) <= p2._worker_hunt_woven_final
+
+    # Squad reaches `reached_dest` cleanly (`<=2` tiles), while worker 801 moves 8 tiles east
+    # to `(208, 190)` (now 56 > 54 Vanilla / 42 > 40 Ascension -> out of range!) ->
+    # MUST NOT falsely blacklist reachable `reached_dest` in `_worker_hunt_no_way`!
+    p2.lead({"tick": 4040}, _pic2(4040, reached_dest, (208, 190), is_idle=True))
+    assert reached_dest not in p2._worker_hunt_no_way
