@@ -7562,6 +7562,11 @@ def main(argv):
     since = int(
         time.time()
     )  # what the game marks a match with is this clock's second (Player, `since`)
+    without = argv[argv.index("--without") + 1].split(",") if "--without" in argv else []
+    unknown = sorted(set(without) - set(army.SWITCHES))
+    if unknown:
+        say("--without kennt nur %s, nicht %s." % (", ".join(army.SWITCHES), ", ".join(unknown)))
+        return 1
     if "--instance" in argv:  # the tool reads the instance from here at every call
         os.environ["SHC_INSTANZ"] = argv[argv.index("--instance") + 1]
     from selfaware import limits
@@ -7577,11 +7582,6 @@ def main(argv):
         [int(argv[at + 1]) for at, word in enumerate(argv) if word == option]
         for option in ("--also", "--aside")
     )
-    without = argv[argv.index("--without") + 1].split(",") if "--without" in argv else []
-    unknown = sorted(set(without) - set(army.SWITCHES))
-    if unknown:
-        say("--without kennt nur %s, nicht %s." % (", ".join(army.SWITCHES), ", ".join(unknown)))
-        return 1
     lock = only_one(shc.starter_lock_name())
     if lock is None:
         say("SamurAI läuft für dieses Spiel schon. Dieses Fenster kann zu.")

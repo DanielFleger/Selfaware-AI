@@ -4978,7 +4978,8 @@ def test_a_part_that_does_not_exist_is_not_switched_off_in_silence(monkeypatch, 
     assert set(run.SWITCH_TEXT) == set(run.army.SWITCHES)
     said = []
     monkeypatch.setattr(run, "say", said.append)
-    monkeypatch.setattr(run, "only_one", lambda name: pytest.fail("she went on"))
+    # said before anything of the game or of Windows is loaded
+    monkeypatch.setattr(run, "load", lambda *what: pytest.fail("she went on"))
     assert run.main(["--without", "strike,rades"]) == 1
     assert "rades" in said[-1]
 
