@@ -2588,3 +2588,69 @@ def test_wave10_3_p02_obs_timestamp_incomplete_evidence_and_direct_hidden_assass
             ].military_intent.action
             == "emergency_home_defense"
         )
+
+        # 6. Astra Wave 10.4 direct-call gap: `_VisibleUnits.living()` paired with independently
+        # supplied hidden `_verified_dead_meta` (even with enemy omitted from `view["players"]`)
+        # MUST validate metadata against the cached `_SoldierGrid` (zero extra grid builds!) and
+        # retain `emergency_home_defense`!
+        p_vis_meta = _fresh_player()
+        vis_0 = run.situation.visible_units(
+            _mk_sight_view(1200), [own_lord, own_archer, *assns_vis_edge], 2
+        )
+        assert isinstance(vis_0, run.situation._VisibleUnits)
+        pic_vm0 = _base_picture(
+            p_vis_meta, tick=1200, home=(100, 100), keeps={2: (100, 100), 1: (250, 250)}
+        )
+        assert (
+            p_vis_meta._evaluate_mind(
+                _mk_sight_view(1200), pic_vm0, vis_0.living()
+            ).military_intent.action
+            == "emergency_home_defense"
+        )
+        vis_1 = run.situation.visible_units(
+            v_partial_1201, [own_lord, own_archer, *assns_4_vis_1_hid], 2
+        )
+        assert isinstance(vis_1, run.situation._VisibleUnits)
+        pic_vm1 = _base_picture(
+            p_vis_meta, tick=1201, home=(100, 100), keeps={2: (100, 100), 1: (250, 250)}
+        )
+        pic_vm1["_verified_dead_meta"] = {
+            **{501 + i: (1, facts.ASSASSIN, (123, 100)) for i in range(4)},
+            505: (1, facts.ASSASSIN, (124, 100)),
+        }
+        assert (
+            p_vis_meta._evaluate_mind(
+                v_partial_1201, pic_vm1, vis_1.living()
+            ).military_intent.action
+            == "emergency_home_defense"
+        )
+
+        # 7. Opus Wave 10.4 non-blocking follow-up: visible dying enemy LORD, CATAPULT, TREBUCHET,
+        # BATTERING_RAM, BALLISTA, and MANGONEL in `Player.sight()` MUST NEVER raise FileNotFoundError
+        # inside `takings.unit_replacement_cost()` (dead `_load_units()` removed), while priced kills
+        # in the same snapshot still credit cleanly!
+        for special_kind in (
+            facts.LORD,
+            facts.CATAPULT,
+            facts.TREBUCHET,
+            facts.BATTERING_RAM,
+            facts.BALLISTA,
+            facts.MANGONEL,
+        ):
+            assert run.takings.unit_replacement_cost(special_kind, rules=corpus.VANILLA) == 0.0
+            assert run.takings.unit_replacement_cost(special_kind, rules=None) == 0.0
+        assert run.takings.unit_replacement_cost(facts.SWORDSMAN, rules=None) > 0.0
+        p_dead_special = _fresh_player()
+        special_dead_rows = [
+            [1, 2, facts.LORD, 100, 100, 150000, 1, 100, 100, 0],
+            [2, 1, facts.LORD, 250, 250, 0, 111, 250, 250, 0],
+            [520, 1, facts.CATAPULT, 140, 100, 0, 111, 140, 100, 0],
+            [521, 1, facts.TREBUCHET, 141, 100, 0, 111, 141, 100, 0],
+            [522, 1, facts.BATTERING_RAM, 142, 100, 0, 111, 142, 100, 0],
+            [523, 1, facts.BALLISTA, 143, 100, 0, 111, 143, 100, 0],
+            [524, 1, facts.MANGONEL, 144, 100, 0, 111, 144, 100, 0],
+            [525, 1, facts.SWORDSMAN, 145, 100, 0, 111, 145, 100, 0],
+        ]
+        pic_spec = p_dead_special.sight(_mk_sight_view(1200), _mk_seen(1200, special_dead_rows))
+        assert pic_spec["mind_decision"] is not None
+        assert p_dead_special.takings.telemetry["soldier_kills"] == 1

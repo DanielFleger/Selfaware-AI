@@ -4165,19 +4165,29 @@ class Player:
 
         prefiltered_units = visible_units
         dead_by_nr = dict(raw_dead_meta)
-        if not isinstance(visible_units, situation._VisibleUnits):
-            has_enemy_assassin = any(
-                (
-                    u.get("type") is not None
-                    and int(u["type"]) == situation.ASSASSIN
-                    and _is_hostile_owner(u.get("owner"))
-                )
-                for u in (visible_units or ())
-            ) or any(
-                (m_type == situation.ASSASSIN and _is_hostile_owner(m_own))
-                for m_own, m_type, _m_pos in raw_dead_meta.values()
+        has_enemy_assassin = any(
+            (
+                u.get("type") is not None
+                and int(u["type"]) == situation.ASSASSIN
+                and _is_hostile_owner(u.get("owner"))
             )
-            if has_enemy_assassin:
+            for u in (visible_units or ())
+        ) or any(
+            (m_type == situation.ASSASSIN and _is_hostile_owner(m_own))
+            for m_own, m_type, _m_pos in raw_dead_meta.values()
+        )
+        if has_enemy_assassin:
+            # Reuse the cached `_SoldierGrid` when `visible_units` is a matching `_VisibleUnits`
+            # (zero extra grid builds on the `Player.sight()` hot path!) while STILL validating
+            # independently supplied `_verified_dead_meta` and any direct-call unit rows.
+            if (
+                isinstance(visible_units, situation._VisibleUnits)
+                and visible_units._vis_me == self.slot
+                and visible_units._vis_radius == situation.ASSASSIN_SEEN
+                and visible_units._vis_grid is not None
+            ):
+                obs_grid = visible_units._vis_grid
+            else:
                 own_soldiers = []
                 for u in visible_units or ():
                     own = u.get("owner")
@@ -4194,28 +4204,24 @@ class Player:
                             own_soldiers.append(s_pos)
                 obs_grid = situation.soldier_grid(own_soldiers, situation.ASSASSIN_SEEN)
 
-                def _is_visible_row(own, utype, pos):
-                    if (
-                        utype is None
-                        or int(utype) != situation.ASSASSIN
-                        or not _is_hostile_owner(own)
-                    ):
-                        return True
-                    if pos is None:
-                        return False
-                    return obs_grid.sees(pos[0], pos[1])
+            def _is_visible_row(own, utype, pos):
+                if utype is None or int(utype) != situation.ASSASSIN or not _is_hostile_owner(own):
+                    return True
+                if pos is None:
+                    return False
+                return obs_grid.sees(pos[0], pos[1])
 
-                if visible_units is not None:
-                    prefiltered_units = [
-                        u
-                        for u in visible_units
-                        if _is_visible_row(u.get("owner"), u.get("type"), _pos_of(u))
-                    ]
-                dead_by_nr = {
-                    nr_k: meta
-                    for nr_k, meta in raw_dead_meta.items()
-                    if _is_visible_row(meta[0], meta[1], meta[2])
-                }
+            if visible_units is not None:
+                prefiltered_units = [
+                    u
+                    for u in visible_units
+                    if _is_visible_row(u.get("owner"), u.get("type"), _pos_of(u))
+                ]
+            dead_by_nr = {
+                nr_k: meta
+                for nr_k, meta in raw_dead_meta.items()
+                if _is_visible_row(meta[0], meta[1], meta[2])
+            }
 
         living_for_mind = []
         living_by_nr = {}

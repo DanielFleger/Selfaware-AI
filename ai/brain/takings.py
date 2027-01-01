@@ -16,7 +16,6 @@ Pure evaluator only — ZERO game I/O, ZERO command dispatch.
 
 from __future__ import annotations
 
-import importlib.util
 import math
 import os
 import sys
@@ -37,23 +36,6 @@ def _load_corpus():
     from ai.corpus import schema as schema_mod
 
     return schema_mod, phys_mod
-
-
-def _load_units():
-    key = "samurai_units"
-    mod = sys.modules.get(key)
-    if mod is not None:
-        return mod
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "units.py")
-    spec = importlib.util.spec_from_file_location(key, path)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[key] = mod
-    try:
-        spec.loader.exec_module(mod)
-    except BaseException:
-        sys.modules.pop(key, None)
-        raise
-    return mod
 
 
 # OpenSHC worker UnitType IDs (UnitType.hpp): peasants, gatherers, farmers, artisans, monks/healers.
@@ -191,9 +173,11 @@ def unit_replacement_cost(
         costs = getattr(rules, "unit_gold_cost", None) or getattr(rules, "unit_prices", None)
         if costs and uid in costs and costs[uid] is not None:
             return max(0.0, float(costs[uid]))
-    units_mod = _load_units()
-    if uid in units_mod.UNITS:
-        return max(0.0, float(units_mod.price(uid)))
+        return 0.0
+    schema, _ = _load_corpus()
+    vanilla_costs = getattr(schema.VANILLA, "unit_gold_cost", None) or {}
+    if uid in vanilla_costs and vanilla_costs[uid] is not None:
+        return max(0.0, float(vanilla_costs[uid]))
     return 0.0
 
 
