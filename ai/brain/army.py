@@ -5216,7 +5216,10 @@ class Council:
             exposed = [
                 nr
                 for nr, pt in hostile.items()
-                if nr not in self.out_of_reach and 16 <= distance(pt, enemy_keep) <= 55
+                if nr != enemy_lord
+                and hostile_kinds.get(nr) != LORD
+                and nr not in self.out_of_reach
+                and 16 <= distance(pt, enemy_keep) <= 55
             ]
             if exposed:
                 h_target = min(

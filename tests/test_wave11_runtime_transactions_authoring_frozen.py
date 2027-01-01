@@ -3272,3 +3272,183 @@ def test_wave11_4_crossbow_on_route_reweaves_leg_by_leg_and_attacks_worker(use_a
 
     assert attacked_801, f"Squad stalled at {sq_pos} and never attacked worker 801!"
     assert max_idle_gap == 0, f"Squad stalled idle for {max_idle_gap} looks mid-route!"
+
+
+# ===========================================================================
+# 13. Wave 11.5 — Moving Lord in `hostile` + Stable `no_way` Alt Standoff Mid-Leg
+# ===========================================================================
+
+
+@pytest.mark.parametrize("use_ascension", [False, True])
+def test_wave11_5_astra_moving_lord_in_hostile_never_suppresses_focus_fire(use_ascension):
+    """Astra #1: With 12 HA hunting worker 801, enemy lord moving `(235,190) -> (230,190)`
+    inside `hostile` while 801 moves `(249,190) -> (256,190)` (keep-protected) and archers
+    705/706 stand in range -> Council MUST NOT chase the 150k-HP Lord out of range; ALL 12 HA
+    switch immediately to focus-fire on archers 705/706 at tick 4040!"""
+    rules = _ascension_rules() if use_ascension else corpus.VANILLA
+    p, dh = _make_player(slot=1, rules=rules, pack_id="sovereign")
+    p.home = (60, 190)
+    p.mind_decision = SimpleNamespace(
+        active_strategy="mil.raid_race",
+        military_intent=SimpleNamespace(
+            action="launch_strike",
+            params={"commit_attack": True, "squad_fronts": 1, "primary_role": "mobile_skirmish"},
+        ),
+        team_intent=SimpleNamespace(action="solo_no_ally", params={"joint_target": None}),
+    )
+    home_archers = list(range(100, 108))
+    ha_squad = list(range(200, 212))
+    lord_nr = 999
+    base_kinds = {
+        **dict.fromkeys(home_archers, facts.ARAB_ARCHER),
+        **dict.fromkeys(ha_squad, facts.HORSE_ARCHER),
+    }
+
+    def _pic(tk, lord_xy, w_xy):
+        hostile_m = {lord_nr: lord_xy, 705: (170, 190), 706: (171, 190)}
+        pic = _lead_picture(
+            p,
+            tick=tk,
+            ranged_ids=home_archers + ha_squad,
+            positions={
+                **{nr: (64, 190) for nr in home_archers},
+                **{nr: (140, 190) for nr in ha_squad},
+            },
+            kinds=dict(base_kinds),
+            enemies=(3,),
+            keeps={1: (60, 190), 3: (260, 190)},
+            defence={3: 30},
+            enemy_workers={801: {"owner": 3, "type": facts.PEASANT, "pos": w_xy}},
+            hostile=hostile_m,
+            hostile_kinds={
+                lord_nr: facts.LORD,
+                705: facts.ARAB_ARCHER,
+                706: facts.ARAB_ARCHER,
+            },
+            hostile_health={lord_nr: 150000, 705: 12000, 706: 12000},
+            hostile_owners={lord_nr: 3, 705: 3, 706: 3},
+        )
+        pic["enemy_lords"] = {3: lord_nr}
+        pic["lord_tiles"] = {1: (60, 190), 3: lord_xy}
+        return pic
+
+    # Tick 4000: Lord at (235,190), worker 801 exposed at (249,190) -> 12 HA hunt 801
+    p.lead({"tick": 4000}, _pic(4000, (235, 190), (249, 190)))
+    assert all(p._worker_hunt_targets.get(nr) == 801 for nr in ha_squad)
+
+    # Tick 4040: Lord walks to (230,190) AND worker 801 enters keep protection at (256,190) ->
+    # ALL 12 HA immediately switch to focus-fire on archers 705/706 (ZERO move chasing Lord!).
+    dh.orders.clear()
+    p.lead({"tick": 4040}, _pic(4040, (230, 190), (256, 190)))
+    assert p._worker_hunt_targets == {}
+    assert {nr for nr in ha_squad if nr in p.focus_fire_map} == set(ha_squad)
+    assert not any(
+        what in hands.TO_A_TILE and (set(u_list) & set(ha_squad))
+        for u_list, what, _aim in dh.orders
+    )
+
+
+@pytest.mark.parametrize("use_ascension", [False, True])
+def test_wave11_5_astra_no_way_alternative_stays_stable_mid_march_and_across_weaves(use_ascension):
+    """Astra #2: After `no_way` rejects primary standoff at tick 4000 and an alternative tile is
+    accepted at tick 4040, advancing 15 tiles at tick 4080 (still marching, not idle) MUST emit
+    ZERO redundant replacement moves — AND introducing two crossbows on route MUST NEVER revert
+    to the originally rejected `no_way` destination!"""
+    rules = _ascension_rules() if use_ascension else corpus.VANILLA
+    home_archers = list(range(100, 108))
+    ha_squad = list(range(200, 212))
+
+    class _NoWayWeaveHands(_RecordingHands):
+        def __init__(self):
+            super().__init__()
+            self.reject_first = True
+            self.rejected_aim = None
+            self.weave_calls = []
+
+        def order(self, items):
+            if self.reject_first:
+                self.reject_first = False
+                for u_ids, what, aim in items:
+                    if what in hands.TO_A_TILE and (set(u_ids) & set(ha_squad)):
+                        self.rejected_aim = tuple(aim)
+                return [run.hands.Told("no_way") for _ in items]
+            return super().order(items)
+
+        def weave_march(self, units, plan):
+            self.weave_calls.append((list(units), list(plan.waypoints)))
+            return True
+
+    nh = _NoWayWeaveHands()
+    p, _ = _make_player(slot=1, rules=rules, pack_id="sovereign", hands_obj=nh)
+    p.home = (60, 190)
+    p.mind_decision = SimpleNamespace(
+        active_strategy="mil.raid_race",
+        military_intent=SimpleNamespace(
+            action="launch_strike",
+            params={"commit_attack": True, "squad_fronts": 1, "primary_role": "mobile_skirmish"},
+        ),
+        team_intent=SimpleNamespace(action="solo_no_ally", params={"joint_target": None}),
+    )
+
+    def _pic(tk, ha_xy, *, is_idle=True, xbows=()):
+        h_map = {900 + i: xy for i, xy in enumerate(xbows)}
+        pic = _lead_picture(
+            p,
+            tick=tk,
+            ranged_ids=home_archers + ha_squad,
+            positions={
+                **{nr: (64, 190) for nr in home_archers},
+                **{nr: ha_xy for nr in ha_squad},
+            },
+            kinds={
+                **dict.fromkeys(home_archers, facts.ARAB_ARCHER),
+                **dict.fromkeys(ha_squad, facts.HORSE_ARCHER),
+            },
+            enemies=(3,),
+            keeps={1: (60, 190), 3: (260, 190)},
+            defence={3: 30},
+            enemy_workers={801: {"owner": 3, "type": facts.PEASANT, "pos": (200, 190)}},
+            hostile=h_map,
+            hostile_kinds=dict.fromkeys(h_map, facts.CROSSBOWMAN),
+            hostile_health=dict.fromkeys(h_map, 12000),
+            hostile_owners=dict.fromkeys(h_map, 3),
+        )
+        pic["idle"] = list(home_archers) + (list(ha_squad) if is_idle else [])
+        return pic
+
+    # Tick 4000: primary standoff tile rejected with `no_way`
+    p.lead({"tick": 4000}, _pic(4000, (60, 190), is_idle=True))
+    assert nh.rejected_aim is not None
+    assert nh.rejected_aim in p._worker_hunt_no_way
+
+    # Tick 4040: accepted alternative standoff tile
+    nh.orders.clear()
+    p.lead({"tick": 4040}, _pic(4040, (60, 190), is_idle=True))
+    alt_moves = [
+        tuple(aim)
+        for u_list, what, aim in nh.orders
+        if what in hands.TO_A_TILE and (set(u_list) & set(ha_squad))
+    ]
+    assert alt_moves and alt_moves[0] != nh.rejected_aim
+    accepted_alt = alt_moves[0]
+
+    # Tick 4080: squad advances 15 tiles along route (actively marching, NOT idle!) ->
+    # ZERO redundant replacement moves!
+    nh.orders.clear()
+    p.lead({"tick": 4080}, _pic(4080, (75, 188), is_idle=False))
+    assert not any(
+        what in hands.TO_A_TILE and (set(u_list) & set(ha_squad))
+        for u_list, what, _aim in nh.orders
+    ), f"Unexpected mid-leg replacement move at tick 4080: {nh.orders}"
+    assert all(p._worker_hunt_dest.get(nr) == accepted_alt for nr in ha_squad)
+
+    # Tick 4120: two crossbows appear on route & squad stops idle -> re-weaves toward
+    # `accepted_alt`, NEVER back to the originally rejected `nh.rejected_aim`!
+    nh.orders.clear()
+    nh.weave_calls.clear()
+    p.lead({"tick": 4120}, _pic(4120, (82, 188), is_idle=True, xbows=((110, 190), (110, 192))))
+    assert all(p._worker_hunt_dest.get(nr) == accepted_alt for nr in ha_squad)
+    assert all(p._worker_hunt_dest.get(nr) != nh.rejected_aim for nr in ha_squad)
+    assert nh.weave_calls or any(
+        what in hands.TO_A_TILE and tuple(aim) != nh.rejected_aim for _u, what, aim in nh.orders
+    )
