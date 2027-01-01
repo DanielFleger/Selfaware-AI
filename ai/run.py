@@ -583,6 +583,8 @@ PURPOSE_TEXT = {  # what a purpose is called in her lines (ai/record/record.py P
     "fire_watch": "Feuerwache für ihre Gebäude - nur sie löscht, wenn eines brennt",
     "popularity": "Beliebtheit, die die Steuer trägt",
     "goods_store": "Platz im Lager - jedes Feld fasst nur eine Ware, und was keinen Platz findet, kommt nicht an",
+    "siege": "Belagerung",
+    "tribute": "Tribut",
 }
 NO_MESSAGES = (
     0  # source: WinUser.h, wake mask 0 - only the handles end the sleep, no window message
@@ -1017,6 +1019,32 @@ class Player:
     def _live_fight(self):
         """Balance-agnostic combat table (Ascension/modded overlay when rules diverge, else Vanilla FIGHT)."""
         return army.fight_for_rules(self.rules) if self._is_non_vanilla() else army.FIGHT
+
+    def _read_situation(self, view, units, keeps, moves=None, stuck=(), lords=()):
+        """Call `situation.read` with live `fight`/`ranges` kwargs when supported (safe against monkeypatches)."""
+        live_fight = self._live_fight()
+        live_ranges = (
+            dict(live_fight["reach"])
+            if isinstance(live_fight, dict) and live_fight.get("reach")
+            else None
+        )
+        rules_range = getattr(self.rules, "unit_range", None)
+        if self._is_non_vanilla() and rules_range:
+            live_ranges = {
+                **(live_ranges or {}),
+                **{int(k): int(v) for k, v in rules_range.items()},
+            }
+        extra = {}
+        if _accepts_kwarg(situation.read, "fight"):
+            extra["fight"] = live_fight
+        if _accepts_kwarg(situation.read, "ranges") and live_ranges is not None:
+            extra["ranges"] = live_ranges
+        if extra:
+            try:
+                return situation.read(view, units, keeps, self.slot, moves, stuck, lords, **extra)
+            except TypeError:
+                pass
+        return situation.read(view, units, keeps, self.slot, moves, stuck, lords)
 
     def _is_non_vanilla(self):
         """True when active `self.rules` diverges from Vanilla 1.41 balance fingerprint (O(1) cached)."""
@@ -2899,7 +2927,10 @@ class Player:
         moves = self.watch.look(seen["tick"], visible) if visible else None
         stuck = self.watch.stuck
         keeps = self.standing(view)
-        picture = situation.read(view, visible, keeps, self.slot, moves, stuck, self.lords)
+        live_fight = self._live_fight()
+        picture = self._read_situation(view, visible, keeps, moves, stuck, self.lords)
+        picture["fight"] = live_fight
+        picture["rules"] = self.rules
         self.lords.update(picture["lord_tiles"])
         self.sighted(tick, picture)
         self.foes = [self.castles[place] for place in picture["enemies"] if place in self.castles]
@@ -3917,7 +3948,7 @@ class Player:
         surplus = remaining_gold - reserve
         if surplus < 100:
             return
-        full_lord = army.FIGHT["health"][army.LORD]
+        full_lord = int(self._live_fight()["health"].get(army.LORD, LORD_HEALTH))
         lords_hp = picture.get("lords_health") or {}
         threats = picture.get("threats") or {}
         guards = picture.get("guards") or {}
@@ -4035,16 +4066,41 @@ class Player:
                 }
                 keeps = [picture["keeps"][e] for e in picture["enemies"] if e in picture["keeps"]]
                 lords = list(picture["lord_tiles"].values())
-                reckoned.append(
-                    self.roads.scene(
-                        picture["hostile"],
-                        picture["hostile_kinds"],
-                        lords,
-                        [*men, *keeps],
-                        self.slot,
-                        {self.slot, *picture["allies"]},
-                    )
+                live_fight = picture.get("fight") or self._live_fight()
+                scene_args = (
+                    picture["hostile"],
+                    picture["hostile_kinds"],
+                    lords,
+                    [*men, *keeps],
+                    self.slot,
+                    {self.slot, *picture["allies"]},
                 )
+                built_scene = None
+                if _accepts_kwarg(self.roads.scene, "fight"):
+                    try:
+                        built_scene = self.roads.scene(*scene_args, fight=live_fight)
+                    except TypeError:
+                        built_scene = None
+                elif (
+                    isinstance(self.roads, roads.Roads)
+                    and "scene" not in self.roads.__dict__
+                    and type(self.roads).scene is roads.Roads.scene
+                    and self.roads.map is not None
+                    and _accepts_kwarg(roads.cover.Scene.__init__, "fight")
+                ):
+                    try:
+                        self.roads._lay()
+                        if self.roads.lines is None:
+                            self.roads.lines = roads.cover.Lines(self.roads.map)
+                        scene_kw = {"fight": live_fight}
+                        if _accepts_kwarg(roads.cover.Scene.__init__, "rules"):
+                            scene_kw["rules"] = self.rules
+                        built_scene = roads.cover.Scene(self.roads.lines, *scene_args, **scene_kw)
+                    except TypeError:
+                        built_scene = None
+                if built_scene is None:
+                    built_scene = self.roads.scene(*scene_args)
+                reckoned.append(built_scene)
             return reckoned[0]
 
         picture["scene"] = scene
@@ -4368,7 +4424,7 @@ class Player:
         hostile = picture["hostile"]
         if seen is not None and not self.leads(view):
             units = situation.units_seen(seen["units"], self.slot)
-            told = situation.read(view, units, self.standing(view), self.slot, None)
+            told = self._read_situation(view, units, self.standing(view), None)
             hostile = told["hostile"]
         near = FOE_NEAR + ground.STOCKPILE_SIDE
         return any(layout.distance(at, corner) <= near for at in hostile.values())
@@ -9956,7 +10012,8 @@ class Player:
         if self.lord_line == reason:
             return
         self.lord_line = reason
-        health = round(100 * picture["lord_unit"]["health"] / army.FIGHT["health"][army.LORD])
+        full_lord = int(self._live_fight()["health"].get(army.LORD, LORD_HEALTH))
+        health = round(100 * picture["lord_unit"]["health"] / full_lord)
         self.say(LORD_LINES[reason] % {"tick": tick, "place": place, "health": health})
 
     def hand_on(self, tick, orders, positions):
@@ -10314,11 +10371,12 @@ class Player:
         }
         # Reserve the last <=8 campfire peasants for army mobilization when treasury is flush (>=500g)
         # and combat army is still under target, so raw gatherers never starve recruitment.
+        live_fight = self._live_fight()
         n_enemies = len(picture.get("enemies") or ())
         standing_combat = sum(
             cnt
             for uk, cnt in (picture.get("units") or {}).items()
-            if uk != army.LORD and uk != army.SLAVE and uk in army.FIGHT["health"]
+            if uk != army.LORD and uk != army.SLAVE and uk in live_fight["health"]
         )
         hold_raw_for_army = (
             n_enemies >= 1
@@ -10337,7 +10395,7 @@ class Player:
             growth.free(s) >= 16
             and standing_shops < 4
             and not any((picture.get("approaching") or {}).values())
-            and not army.battle.outmatched_at_home(picture, (), army.FIGHT)
+            and not army.battle.outmatched_at_home(picture, (), live_fight)
         )
         offers, trying, bare, clear = {}, [], {}, {}
         for ware, stages in chains.items():
@@ -10354,8 +10412,6 @@ class Player:
             if code in raw_gatherer_caps and have.get(code, 0) >= raw_gatherer_caps[code]:
                 continue
             if hold_raw_for_army and code in raw_gatherer_caps:
-                continue
-            if ware in works.FOOD and total_food_farms >= food_hungry_cap:
                 continue
             price = self.price[code]
             if code in self.no_place or not self.has_site(code):
@@ -11338,7 +11394,7 @@ class Player:
             and self.buying.get(works.LEATHER)
             and (picture["gold"] - army.GOLD_RESERVE)
             >= self.buying[works.LEATHER] * economy.LOT + 100
-            and not army.battle.outmatched_at_home(picture, (), army.FIGHT)
+            and not army.battle.outmatched_at_home(picture, (), self._live_fight())
         ):
             wanted.append((works.LEATHER, "recruiting", 1, 0))
         siege_stone_short = self._siege_reload_stone_deficit(picture)

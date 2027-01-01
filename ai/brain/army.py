@@ -591,7 +591,15 @@ BESIDE_KEEP = (
 # the nearest tile it takes - a building may stand there later
 MONTH_TICKS = 800  # source: shc-lexicon popularity_rules.json, calendar - a week has 200 ticks, a month 4 weeks
 ARRIVAL_CLOCK = 4000  # source: shc-lexicon popularity_rules.json, arrivals.clock.max - a peasant comes each time
-# the clock is full
+# the clock reaches 4000
+ARRIVAL_CLOCK_RESET = (
+    2000  # source: OpenSHC resetVariousCountsAndStatisticsAndStartGoodsAndResources.cpp:27
+)
+# & popularity_rules.json arrivals.clock.start - clock resets to 2000 after each arrival/departure
+ARRIVAL_CYCLE = (
+    ARRIVAL_CLOCK - ARRIVAL_CLOCK_RESET
+)  # 2000 steady-state cycle (50 ticks at +40/tick)
+CAMPFIRE_LIMIT = 24  # source: OpenSHC determinePeasantSitPosition.cpp & popularity_rules.json arrivals.clock.camp_limit
 ARRIVAL_STEPS = (
     -8,
     -6,
@@ -675,11 +683,20 @@ def distance(a, b):
     return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
 
 
-def ticks_per_peasant(popularity):
-    """How many ticks pass between two peasants who come to her fire, by the game's own clock of arrivals; None while
-    nobody comes."""
-    step = ARRIVAL_STEPS[max(0, min(len(ARRIVAL_STEPS) - 1, int(popularity // 5)))]
-    return ARRIVAL_CLOCK / step if step > 0 else None
+def ticks_per_peasant(popularity, *, rules=None, first_from_zero=False):
+    """How many ticks pass between two peasants who come to her fire, by OpenSHC's clock of arrivals
+    (threshold 4000, resets to 2000 after each arrival -> 2000 steady-state span; `first_from_zero=True`
+    returns the 4000-tick cold-start span from clock 0); None while nobody comes."""
+    steps = (
+        getattr(rules, "peasant_clock_skirmish", None) or ARRIVAL_STEPS
+        if rules is not None
+        else ARRIVAL_STEPS
+    )
+    step = steps[max(0, min(len(steps) - 1, int(popularity // 5)))]
+    if step <= 0:
+        return None
+    span = ARRIVAL_CLOCK if first_from_zero else ARRIVAL_CYCLE
+    return math.ceil(span / step)
 
 
 def here(s, nr):
@@ -1508,6 +1525,37 @@ class Council:
                 return fight_for_rules(s["rules"])
         return self.fight if self.fight is not None else FIGHT
 
+    def _ranged_reach(self, s, ranged=None, table=None):
+        """Resolve live maximum shooter reach (tiles) for `ranged` under active combat rules."""
+        active = self._fight(s) if table is None else table
+        if active is not FIGHT:
+            kinds = s.get("kinds") or {}
+            pool = ranged if ranged is not None else (s.get("army") or {}).get("ranged", ())
+            reach_map = active["reach"]
+            reaches = [reach_map[kinds[nr]] for nr in pool if kinds.get(nr) in reach_map]
+            if reaches:
+                return max(reaches)
+        return s.get("reach", 0)
+
+    def _live_shooters(self, s, table=None):
+        """Enemy shooters `[(tile, reach)]` using live `table["reach"]` when modded rules are active."""
+        active = self._fight(s) if table is None else table
+        raw = s.get("shooters", ())
+        if active is FIGHT:
+            return raw
+        hostile = s.get("hostile")
+        hostile_kinds = s.get("hostile_kinds")
+        if hostile and hostile_kinds:
+            reach_map = active["reach"]
+            from_hostile = [
+                (pos, reach_map[hostile_kinds[nr]])
+                for nr, pos in hostile.items()
+                if hostile_kinds.get(nr) in reach_map
+            ]
+            if from_hostile:
+                return from_hostile
+        return raw
+
     def _part(self, name, decide, s):
         """What her strikes or her raids decide. A part in which something goes wrong gives no orders at this picture, and her
         starter says so: her defence does not wait for it. An enemy who was beaten while her assassins stood in his
@@ -2161,7 +2209,7 @@ class Council:
         ):
             self.ring = {}
             return self.ring
-        now = len(men), s.get("reach", 0)
+        now = len(men), self._ranged_reach(s, men)
         reuse_ring = (
             self.ringed is not None
             and self.ringed[1] == now[1]
@@ -2177,7 +2225,7 @@ class Council:
         ):
             self.ringed = *now, now_tick
             self.ring_tiles = [tile for tile in ground(ring(s["home"], *now)) if tile is not None]
-        shooters = s.get("shooters", ())
+        shooters = self._live_shooters(s)
         safe = [t for t in self.ring_tiles if not watch.exposed(s["home"], t, shooters)[0]]
         self.ring = lookout.share(safe, men, s["positions"], self.ring)
         return self.ring
@@ -2668,8 +2716,8 @@ class Council:
         and once out they stay out until it is SALLY_MARGIN inside that reach.
         Not seen in the game."""
         garrisoned = set(s.get("garrisoned_units") or ())
-        reach, home = s.get("reach", 0), s["home"]
         ranged = [nr for nr in s["army"]["ranged"] if nr not in garrisoned]
+        reach, home = self._ranged_reach(s, ranged), s["home"]
         centre = band["centre"]
         far = math.dist(centre, home)
         stays_out = SALLY_MARGIN if self.sally is not None else 0
@@ -2684,7 +2732,7 @@ class Council:
             share = (reach - SALLY_MARGIN) / far
             tile = tuple(round(centre[a] + (home[a] - centre[a]) * share) for a in (0, 1))
         too_far = distance(tile, home) > HOME_RADIUS
-        if too_far or watch.exposed(home, tile, s.get("shooters", ()))[0]:
+        if too_far or watch.exposed(home, tile, self._live_shooters(s))[0]:
             self.sally = None
             return []
         self.sally = tile
@@ -4437,7 +4485,8 @@ class Council:
             or self._comes(s)
             or s["me"] in s["threats"]
         )
-        told = self.escort.decide(s, [] if busy else strikes.squads, prey, men, holds)
+        s_escort = s if s.get("fight") is table else dict(s, fight=table)
+        told = self.escort.decide(s_escort, [] if busy else strikes.squads, prey, men, holds)
         strikes.covered, strikes.shot_at = self.escort.covers, self.escort.shoots_at
         out_orders = []
         hostile = s.get("hostile") or {}

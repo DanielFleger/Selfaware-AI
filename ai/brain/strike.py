@@ -104,6 +104,9 @@ JOIN = 24  # source: own choice SAI 26.12.2026 - who is so near to her keep wait
 # Ticks after the first of them is at the tile where they gather: then they go on without the others. source: own choice SAI
 # 26.12.2026, not measured - Daniel's to decide
 WAIT = 800
+# Maximum elapsed ticks reinforcements may hold at home waiting for a full batch, even if
+# aims.wait estimates short recruit times while recruits never actually materialize.
+BATCH_MAX_HOLD = 1500
 
 # --- the way there ---
 # The health a tick is worth to a man alone: for more of it he takes a longer way. source:
@@ -462,6 +465,7 @@ class Strikes:
         self.forward = (
             None  # the tick at which some of hers last went ahead to wait before a castle (_due)
         )
+        self._batch_hold_since = {}  # enemy -> tick when waiting reinforcements started holding for a batch
         # assassin -> ("lord", unit), ("house", number), ("foe", unit) or ("out", tile): what he goes at, or where he waits out
         # of sight
         self.goal = {}
@@ -817,6 +821,8 @@ class Strikes:
         self.told()
         if s.get("houses") is None or s.get("scene") is None:
             return []  # without the lists or the map everybody goes on with what he was told last
+        if self.looked is not None and s["tick"] < self.looked:
+            self._batch_hold_since.clear()
         self.gap = s["tick"] - self.looked if self.looked is not None else 0
         self.soon = math.ceil(self.gap / assassin.RUN) + 1
         self.ahead = min(AHEAD_AT_MOST, max(AHEAD, self.soon))
@@ -901,12 +907,16 @@ class Strikes:
         that word, while an enemy stands there) - then they fight there -, and not while an
         army comes at her that would take her keep without them. When it is his moat they need slaves for, these wait for
         nothing else once there are enough of her men."""
+        tick = s["tick"]
         near, health = self._near(s), s.get("health", {})
         self.spades = []
         held = s.get("held_at_home", s["me"] in s["threats"])
         if held:
             self.camps = []  # they come home, too
+            self._batch_hold_since.clear()
         if not (near or self.camps) or held:
+            if not near:
+                self._batch_hold_since.clear()
             return
         have, plan = round(strength(near, health)), self.plan(s)
         aim = self._due(s, plan, have)
@@ -916,13 +926,14 @@ class Strikes:
         follows = (
             aim is not None and plan.now is None and have < plan.men and self.forward is not None
         )
-        follows = follows and s["tick"] - self.forward < SURVEY
-        if aim is not None and self.planned[0] < s["tick"] and not follows:
+        follows = follows and tick - self.forward < SURVEY
+        if aim is not None and self.planned[0] < tick and not follows:
             self.planned = None  # once more as things stand now, before they go
             plan = self.plan(s)
             aim = self._due(s, plan, have)
         self._break_camps(s, plan, aim)
         if not near:
+            self._batch_hold_since.clear()
             return
         if aim is None:
             if plan.slaves and have >= plan.men:
@@ -943,8 +954,24 @@ class Strikes:
                     fill_wait = aims.wait(s, missing_for_batch) if s.get("means") else math.inf
                     per_man_wait = fill_wait / missing_for_batch
                     can_fill = fill_wait <= 1500.0 and per_man_wait <= 600.0
+                    since = self._batch_hold_since.get(aim.enemy)
+                    if since is not None and tick < since:
+                        self._batch_hold_since.pop(aim.enemy, None)
+                        since = None
                     if can_fill:
-                        return
+                        if since is None:
+                            self._batch_hold_since[aim.enemy] = tick
+                            return
+                        if tick - since < BATCH_MAX_HOLD:
+                            return
+                    else:
+                        self._batch_hold_since.pop(aim.enemy, None)
+                else:
+                    self._batch_hold_since.pop(aim.enemy, None)
+            else:
+                self._batch_hold_since.pop(aim.enemy, None)
+        else:
+            self._batch_hold_since.pop(aim.enemy, None)
         # who is there beyond those it takes waits for the next aim - or comes along when there is none
         go = near
         if plan.now is None or plan.more:
@@ -964,6 +991,7 @@ class Strikes:
             crew = self.sappers[aim.enemy] = sappers.Sappers(s, aim.enemy, units, opening)
             self.lanes.append((aim.enemy, "goes", units, crew))
         squad = self._squad(s, go, aim.enemy, aim)
+        self._batch_hold_since.pop(aim.enemy, None)
         if plan.now is None and have < plan.men and not follows:
             self.forward = s["tick"]  # these go ahead of the others (_due)
         if plan.now and plan.more and plan.more.enemy == aim.enemy:
@@ -1159,6 +1187,7 @@ class Strikes:
                 self.tally["lords"] += squad.storm.beside is not None
                 self._ends(s, squad, "wins")
             self.squads.remove(squad)
+            self._batch_hold_since.pop(squad.enemy, None)
             self._free(squad.units)
             here = s["positions"][raid.middle_of(squad.units, s["positions"])]
             self.camps.append(Camp(squad.units, squad.enemy, here))

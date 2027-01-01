@@ -64,6 +64,32 @@ STEPS = [tuple(off for off, _ in look) for look in ways.LOOK]
 # How far a shooter shoots and what he takes off a man in his line in a tick. source: shc-lexicon unit_ranges.json, base game
 REACH = {22: 54, 23: 54, 70: 54, 74: 54, 72: 22, 76: 11}
 TAKES = {22: 2.1, 70: 3.0, 72: 8.4, 23: 2.8, 74: 3.5, 76: 37.0}
+
+
+def _resolve_reach(reach=None, fight=None, rules=None):
+    """Resolve active shooter reach map: explicit `reach` > `fight["reach"]` > `rules.unit_range` > `REACH`."""
+    source = reach
+    if source is None and isinstance(fight, dict):
+        source = fight.get("reach")
+    if source is None and rules is not None:
+        source = getattr(rules, "unit_range", None) or getattr(rules, "unit_nominal_range", None)
+    if not source:
+        return REACH
+    merged = dict(REACH)
+    changed = False
+    for kind, val in source.items():
+        try:
+            k = int(kind)
+        except (TypeError, ValueError):
+            continue
+        if k in merged and val is not None and val > 0:
+            r = max(1, int(round(val)))
+            if merged[k] != r:
+                merged[k] = r
+                changed = True
+    return merged if changed else REACH
+
+
 # source: belege/2026-12-26_raubzug/sicht_auswerten.txt for archers (22) and slingers (72): the best fit over all troops
 # of seven matches. The Arab archer (70) and the crossbowman (23) are so many times that, volley.HARDER. No horse archer and no
 # fire thrower was among them: these are the archers' number times what they take against an archer when they shoot all the
@@ -441,7 +467,7 @@ class Aim:
     """Which shooters have a free line to which cell, for one of her places: kept from one picture to the next, for most of them
     stand where they stood."""
 
-    def __init__(self):
+    def __init__(self, *, reach=None, fight=None, rules=None):
         self.who = [
             0
         ] * CELLS  # for each cell the shooters who have a free line to it, one bit for each
@@ -451,6 +477,7 @@ class Aim:
             0: 0.0
         }  # some shooters, as bits -> what they take off a man in their line in a tick
         self.last = {}  # shooter -> (the cell he was on at the last picture, the view she went by)
+        self.reach = _resolve_reach(reach=reach, fight=fight, rules=rules)
         self._takes_tenths = array("i", bytes(4 * CELLS))
         self._takes_exact = True
         self._takes_snap = dict(TAKES)
@@ -594,10 +621,25 @@ class Scene:
     """What her men have to fear at one picture. `hostile` {unit: tile} and `kinds` {unit: kind}: the soldiers of her
     enemies; `lords`: the tiles of their lords; `around`: the tiles it is about - her men, the keep they go to."""
 
-    def __init__(self, lines, hostile, kinds, lords, around, place=None, team=None):
+    def __init__(
+        self,
+        lines,
+        hostile,
+        kinds,
+        lords,
+        around,
+        place=None,
+        team=None,
+        *,
+        reach=None,
+        fight=None,
+        rules=None,
+    ):
         """`place`: which of her places asks, so that what does not change is kept for it. `team`: the places on her side; the
-        gates of all others are closed to her men (ways.gates), for they shut before anybody is through."""
+        gates of all others are closed to her men (ways.gates), for they shut before anybody is through. `reach`/`fight`/`rules`:
+        optional live shooter range overrides (defaulting to Vanilla `REACH`)."""
         self.lines, self.map = lines, lines.map
+        self.reach = _resolve_reach(reach=reach, fight=fight, rules=rules)
         self.gates = frozenset() if team is None else frozenset(self.map.gates(team))
         # how surely somebody there is seen: 0 not at all, else a place in SURELY
         self.level = bytearray(CELLS)
@@ -605,6 +647,7 @@ class Scene:
         self.shooters = []  # (unit, cell, kind), the nearest first
         self.posts = None  # the same as sees() wants them
         self.aim = lines.aims.setdefault(place, Aim()) if place is not None else Aim()
+        self.aim.reach = self.reach
         self.who, self.hits = self.aim.who, self.aim.hits
         self.marked, self.taken = (
             {},
@@ -617,7 +660,7 @@ class Scene:
         self._home_py_seen = {}  # (goal_cell, price, mode) -> call count without native
         self._see([*hostile.values(), *lords])
         for nr, tile in hostile.items():
-            if kinds.get(nr) not in REACH:
+            if kinds.get(nr) not in self.reach:
                 self._fight(tile, STRUCK, STRIKES)
         for tile in lords:
             self._fight(tile, LORD_STRIKES, LORDS_REACH)
@@ -663,8 +706,9 @@ class Scene:
         """What every shooter has a free line to. Only VIEWS of those who have moved, or before whom a house came or went, are
         looked at anew, the nearest first."""
         lines, left, near, last = self.lines, VIEWS, {}, self.aim.last
+        reach_map = self.reach
         for nr, tile in hostile.items():
-            reach = REACH.get(kinds.get(nr))
+            reach = reach_map.get(kinds.get(nr))
             if reach and ways.on_map(tile):
                 far = min((ways.apart(tile, other) for other in around), default=0)
                 if far <= reach + NEAR:
@@ -672,7 +716,9 @@ class Scene:
         now, self.aim.last = {}, {}
         for nr in sorted(near, key=lambda nr: (near[nr], nr)):
             kind, cell = kinds[nr], ways.cell(hostile[nr])
-            view, (stood, before) = (cell, REACH[kind]), last.get(nr, (None, None))
+            view, (stood, before) = (cell, reach_map[kind]), last.get(nr, (None, None))
+            if before is not None and before[1] != view[1]:
+                before = None
             known = view in lines.views
             if not known and before not in lines.views:
                 lines.view(*view)
@@ -748,10 +794,10 @@ class Scene:
         """Whether something burns no farther than so many tiles from this one."""
         return any(ways.apart(ways.tile_of(cell), tile) <= far for cell in self.heat)
 
-    @staticmethod
-    def _reaches(shooter, cell, kind):
+    def _reaches(self, shooter, cell, kind):
         x, y = shooter % WIDE - cell % WIDE, shooter // WIDE - cell // WIDE
-        return x * x + y * y <= REACH[kind] * REACH[kind]
+        reach = self.reach[kind]
+        return x * x + y * y <= reach * reach
 
     # --- ways ---
 
@@ -780,8 +826,9 @@ class Scene:
                 own = left & (1 << len(FAR)) - 1
                 if own:
                     near = (own & -own).bit_length() - 1
+                    r = self.reach[kind]
                     takes, number = (
-                        takes + volley.rate(kind, min(FAR[near], REACH[kind])),
+                        takes + volley.rate(kind, min(FAR[near], r), max_range=r),
                         number + 1,
                     )
                 left >>= len(FAR)
@@ -1426,8 +1473,10 @@ class Plain:
         off), ...)}; `more`: so many times as many shooters as she sees. `near` [(tile, rings)] or [(tile, rings, weight)]:
         what stands around a tile besides, by the tiles from it: ((tiles, how many fall there in 1,000 ticks), ...)."""
         self.map, self.lines, self.gates = scene.map, scene.lines, scene.gates
+        self.reach = scene.reach
         self.who = list(scene.who)  # as it is now: at the next picture the scene's own changes
         self.eyes = {}  # a shooter's bit -> (his tile, how he hits, by the square of the tiles to him)
+        self._eye_reach = {}  # a shooter's bit -> active reach
         falls = self.falls = array(
             "d", bytes(8 * CELLS)
         )  # cell -> how many of a squad fall there in 1,000 ticks
@@ -1440,6 +1489,7 @@ class Plain:
                 continue
             steps = tuple((end, more * rate) for end, rate in rates[kind])
             self.eyes[bit_entry[0]] = ways.tile_of(cell), steps
+            self._eye_reach[bit_entry[0]] = scene.reach[kind]
             split = scene.lines.rings(last_entry[1], tuple(end for end, _ in steps))
             for (_, rate), cells in zip(steps, split, strict=True):
                 if rate:
@@ -1548,6 +1598,8 @@ class Plain:
         for bit, ((at_x, at_y), steps) in self.eyes.items():
             if exactly or who >> bit & 1:
                 off = math.hypot(x - at_x, y - at_y)
+                if exactly and off > self._eye_reach.get(bit, math.inf):
+                    continue
                 rate = next((rate for end, rate in steps if off < end), 0)
                 if rate and (not exactly or self.lines.open(ways.cell((at_x, at_y)), cell)):
                     found[bit] = off, rate

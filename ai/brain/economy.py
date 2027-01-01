@@ -175,6 +175,11 @@ PAYBACK_MONTHS = 12  # source: own choice SAI 25.12.2026, not measured - Daniel'
 # once the gold for her host is set aside has to be back within a game year
 TOP_ARRIVALS_FROM = 95  # source: the same file, arrivals.skirmish - the peasant clock runs at its top step (40) from
 # index 19, and the index is the popularity / 5
+PEASANT_CLOCK_MAX = 4000  # OpenSHC processPeasantSpawnAndDespawnCycle threshold
+PEASANT_CLOCK_RESET = 2000  # OpenSHC resets vclock to 2000 after each spawn or despawn
+PEASANT_CLOCK_CYCLE = PEASANT_CLOCK_MAX - PEASANT_CLOCK_RESET  # 2000 steady-state cycle
+CAMPFIRE_LIMIT = 24  # OpenSHC determinePeasantSitPosition.cpp: max 24 waiting peasants at campfire
+LEAVE_ABOVE = 4  # OpenSHC popularity_rules.json: with <= 4 peasants+workers nobody despawns
 
 
 INN, CHAPEL = (
@@ -773,6 +778,135 @@ def tax_level(s, growing=True, rules=None):
     return level
 
 
+def _step_peasant_clock(
+    clk: int,
+    step: int,
+    ticks: int,
+    pop_n: int,
+    free_room: int | None,
+    camp_free: int | None,
+) -> tuple[int, int, int, int | None, int | None]:
+    """Exact OpenSHC `processPeasantSpawnAndDespawnCycle` advance over `ticks` with constant `step`.
+
+    Clock runs in `[0, 4000]` and resets to `2000` after every spawn (`>= 4000`) or despawn (`<= 0`).
+    Spawns require housing room (`free_room > 0`) and `< 24` waiting campfire peasants (`camp_free > 0`);
+    when blocked, the clock stalls at `4000`. Despawns stop once `pop_n <= 4`, stalling the clock at `0`.
+    Returns `(gained, lost, new_clk, new_free_room, new_camp_free)`.
+    """
+    clk = max(0, min(PEASANT_CLOCK_MAX, int(clk)))
+    if ticks <= 0 or step == 0:
+        return 0, 0, clk, free_room, camp_free
+    if step > 0:
+        cap: int | None
+        if free_room is None and camp_free is None:
+            cap = None
+        elif free_room is None:
+            cap = max(0, camp_free)
+        elif camp_free is None:
+            cap = max(0, free_room)
+        else:
+            cap = max(0, min(free_room, camp_free))
+        if cap == 0:
+            return 0, 0, min(PEASANT_CLOCK_MAX, clk + step * ticks), free_room, camp_free
+        first_ticks = (
+            1 if clk >= PEASANT_CLOCK_MAX else (PEASANT_CLOCK_MAX - clk + step - 1) // step
+        )
+        if first_ticks > ticks:
+            return 0, 0, clk + step * ticks, free_room, camp_free
+        rem_ticks = ticks - first_ticks
+        cycle_ticks = (PEASANT_CLOCK_CYCLE + step - 1) // step
+        extra = rem_ticks // cycle_ticks
+        potential = 1 + extra
+        if cap is None or potential <= cap:
+            gained = potential
+            leftover = rem_ticks - extra * cycle_ticks
+            new_clk = PEASANT_CLOCK_RESET + leftover * step
+        else:
+            gained = cap
+            used = first_ticks + (cap - 1) * cycle_ticks
+            leftover = ticks - used
+            new_clk = min(PEASANT_CLOCK_MAX, PEASANT_CLOCK_RESET + leftover * step)
+        new_free = None if free_room is None else free_room - gained
+        new_camp = None if camp_free is None else camp_free - gained
+        return gained, 0, new_clk, new_free, new_camp
+
+    # step < 0: despawns (stops at pop_n <= LEAVE_ABOVE = 4, clock stalls at 0)
+    neg = -step
+    cap_lost = max(0, pop_n - LEAVE_ABOVE)
+    if cap_lost == 0:
+        return 0, 0, max(0, clk - neg * ticks), free_room, camp_free
+    first_ticks = 1 if clk <= 0 else (clk + neg - 1) // neg
+    if first_ticks > ticks:
+        return 0, 0, clk - neg * ticks, free_room, camp_free
+    rem_ticks = ticks - first_ticks
+    cycle_ticks = (PEASANT_CLOCK_CYCLE + neg - 1) // neg
+    extra = rem_ticks // cycle_ticks
+    potential = 1 + extra
+    if potential <= cap_lost:
+        lost = potential
+        leftover = rem_ticks - extra * cycle_ticks
+        new_clk = PEASANT_CLOCK_RESET - leftover * neg
+    else:
+        lost = cap_lost
+        used = first_ticks + (cap_lost - 1) * cycle_ticks
+        leftover = ticks - used
+        new_clk = max(0, PEASANT_CLOCK_RESET - leftover * neg)
+    new_free = None if free_room is None else free_room + lost
+    new_camp = None if camp_free is None else min(CAMPFIRE_LIMIT, camp_free + lost)
+    return 0, lost, new_clk, new_free, new_camp
+
+
+def forecast_peasant_arrivals(
+    popularity: float,
+    ticks: int = WEEK_TICKS,
+    *,
+    rules=None,
+    peasant_clock: int = PEASANT_CLOCK_RESET,
+    housing_free: int | None = None,
+    campfire_peasants: int | None = None,
+    population: int = 20,
+) -> dict:
+    """Forecast peasant arrivals/despawns over `ticks` using OpenSHC's exact `2000 -> 4000` cycle.
+
+    `popularity` may be passed in UI points (`0..100`) or hundredths (`> 100`, up to `10000`).
+    Distinguishes `ticks_to_next_arrival` (from `peasant_clock` to `4000`) from steady-state
+    `ticks_per_arrival` (from `2000` reset to `4000`), and respects both housing and the 24-peasant
+    campfire cap.
+    """
+    active = VANILLA if rules is None else rules
+    pgr = active.peasant_clock_skirmish
+    pop_h = int(round(popularity)) if popularity > 100 else int(round(popularity * HUNDREDTHS))
+    band = max(0, min(len(pgr) - 1, pop_h // 500))
+    step = pgr[band]
+    init_clk = max(0, min(PEASANT_CLOCK_MAX, int(peasant_clock)))
+    free_room = None if housing_free is None else max(0, int(housing_free))
+    camp_free = (
+        None
+        if campfire_peasants is None
+        else max(0, CAMPFIRE_LIMIT - max(0, int(campfire_peasants)))
+    )
+    gained, lost, end_clk, _, _ = _step_peasant_clock(
+        init_clk, step, max(0, int(ticks)), max(0, int(population)), free_room, camp_free
+    )
+    can_arrive = (
+        step > 0 and (free_room is None or free_room > 0) and (camp_free is None or camp_free > 0)
+    )
+    ticks_next = (
+        (1 if init_clk >= PEASANT_CLOCK_MAX else math.ceil((PEASANT_CLOCK_MAX - init_clk) / step))
+        if can_arrive
+        else None
+    )
+    ticks_steady = math.ceil(PEASANT_CLOCK_CYCLE / step) if step > 0 else None
+    return {
+        "step": step,
+        "arrivals": gained,
+        "despawns": lost,
+        "end_clock": end_clk,
+        "ticks_to_next_arrival": ticks_next,
+        "ticks_per_arrival": ticks_steady,
+    }
+
+
 def solve_household_4week(
     population: int,
     current_pop: int,
@@ -797,7 +931,8 @@ def solve_household_4week(
     bribe_acc: int = 0,
     growing: bool = True,
     housing_free: int | None = None,
-    peasant_clock: int = 0,
+    campfire_peasants: int | None = None,
+    peasant_clock: int = PEASANT_CLOCK_RESET,
     arrival_value_gold: float = 0.0,
     min_end_pop: int | None = None,
     require_steady: bool = False,
@@ -885,13 +1020,18 @@ def solve_household_4week(
     init_inc = max(0, int(income_acc))
     init_bribe = max(0, int(bribe_acc))
     init_food = max(0.0, float(food_available))
-    init_clk = max(0, min(3999, int(peasant_clock)))
+    init_clk = max(0, min(PEASANT_CLOCK_MAX, int(peasant_clock)))
     if housing_free is not None:
         init_free_room: int | None = max(0, int(housing_free))
     elif not growing or require_steady:
         init_free_room = 0
     else:
         init_free_room = None
+    init_camp_free: int | None = (
+        None
+        if campfire_peasants is None
+        else max(0, CAMPFIRE_LIMIT - max(0, int(campfire_peasants)))
+    )
     settle_week_flags = tuple((phase + w) % 4 == 3 for w in range(n_weeks))
 
     # Precompute tax-level lookup tuples once across all ration choices
@@ -939,6 +1079,7 @@ def solve_household_4week(
             arrivals = 0
             despawns = 0
             free_room = init_free_room
+            camp_free = init_camp_free
 
             for w in range(n_weeks):
                 weekly_populations.append(sim_pop_n)
@@ -1005,7 +1146,7 @@ def solve_household_4week(
                 weekly_pops.append(sim_pop)
                 weekly_deltas.append(dp)
 
-                # 4. processPeasantSpawnAndDespawnCycle()
+                # 4. processPeasantSpawnAndDespawnCycle() (exact 2000 -> 4000 OpenSHC reset cycle)
                 band = sim_pop // 500
                 if band < 0:
                     band = 0
@@ -1013,29 +1154,15 @@ def solve_household_4week(
                     band = max_band
                 step = pgr[band]
                 weekly_steps.append(step)
-                if step > 0 and (free_room is None or free_room > 0):
-                    prog = clk + step * WEEK_TICKS
-                    gained = prog // 4000
-                    if free_room is not None:
-                        if gained > free_room:
-                            gained = free_room
-                        free_room -= gained
+                gained, lost, clk, free_room, camp_free = _step_peasant_clock(
+                    clk, step, WEEK_TICKS, sim_pop_n, free_room, camp_free
+                )
+                if gained:
                     arrivals += gained
                     sim_pop_n += gained
-                    clk = prog % 4000 if (free_room is None or free_room > 0) else 0
-                elif step < 0 and sim_pop_n > 0:
-                    prog = clk + step * WEEK_TICKS
-                    if prog < 0:
-                        lost = -(prog // 4000)
-                        if lost > sim_pop_n:
-                            lost = sim_pop_n
-                        despawns += lost
-                        sim_pop_n -= lost
-                        if free_room is not None:
-                            free_room += lost
-                        clk = prog % 4000 if sim_pop_n > 0 else 0
-                    else:
-                        clk = prog
+                elif lost:
+                    despawns += lost
+                    sim_pop_n -= lost
 
             min_pop_seen = min(weekly_pops)
             min_delta_seen = min(weekly_deltas)
@@ -1043,7 +1170,21 @@ def solve_household_4week(
             net_pop_change = arrivals - despawns
             net_value = cash_delta - total_eaten * food_price_f + net_pop_change * arrival_val_f
             next_step = weekly_steps[0]
-            ticks_next = math.ceil((4000 - init_clk) / next_step) if next_step > 0 else None
+            can_arrive_next = (
+                next_step > 0
+                and (init_free_room is None or init_free_room > 0)
+                and (init_camp_free is None or init_camp_free > 0)
+            )
+            ticks_next = (
+                (
+                    1
+                    if init_clk >= PEASANT_CLOCK_MAX
+                    else math.ceil((PEASANT_CLOCK_MAX - init_clk) / next_step)
+                )
+                if can_arrive_next
+                else None
+            )
+            ticks_steady = math.ceil(PEASANT_CLOCK_CYCLE / next_step) if next_step > 0 else None
 
             # Feasibility check (never plan to collapse into the <=3 pop reset exception)
             if low_pop_reset_hit and start_pop >= 5000:
@@ -1081,6 +1222,7 @@ def solve_household_4week(
                     "next_arrival_step": next_step,
                     "final_arrival_step": weekly_steps[-1],
                     "ticks_to_next_arrival": ticks_next,
+                    "ticks_per_arrival": ticks_steady,
                     "projected_arrivals": arrivals,
                     "projected_despawns": despawns,
                     "net_population_change": net_pop_change,

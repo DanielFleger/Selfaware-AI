@@ -7,6 +7,7 @@ import datetime
 import importlib.util
 import json
 import os
+import re
 import sys
 import types
 from pathlib import Path
@@ -2273,7 +2274,9 @@ def test_what_she_finds_at_her_place_is_written_down_once():
     p.step(view(3))
     p.step(view(4))
     found = [e for e in notes.of("event") if e["name"] not in ("place_taking", "place_taken")]
-    costs = {code: COSTS[TABLE[code]["laufzeit"]] for code in run.PLAN + run.STORES}
+    costs = {
+        code: COSTS[TABLE[code]["laufzeit"]] for code in run.PLAN + run.STORES if code in TABLE
+    }
     prices = {name: SALE_WORDS[ware] / 5 for ware, name in run.works.NAMES.items()}
     told = {run.works.NAMES[ware]: gold for ware, gold in KNOWN.items()}
     assert found == [
@@ -3637,8 +3640,9 @@ def test_she_builds_one_market_right_after_her_granary():
 
 def test_food_beyond_thirty_pieces_is_sold_a_lot_at_a_time_and_said_once():
     # Daniel 25.12.2026: sell what lies beyond some thirty pieces (economy.FOOD_KEPT)
+    farm_market = {**MARKET, "2:32": 1}
     p, said, notes, bridge, world, locked = seated(first={"food": 35, "population": 10})
-    p.step(scene(3, world, food=35, population=10, buildings=MARKET))
+    p.step(scene(3, world, food=35, population=10, buildings=farm_market))
     assert bridge.sales() == [FRUIT]
     assert said == [
         "Takt 3: verkauft ab jetzt am Markt, was sie an Äpfeln nicht braucht (Vorrat 35, sie behält 30). Zweck: %s."
@@ -3656,13 +3660,15 @@ def test_food_beyond_thirty_pieces_is_sold_a_lot_at_a_time_and_said_once():
         }
     ]
     p.step(
-        scene(4, world, food=35, population=10, buildings=MARKET)
+        scene(4, world, food=35, population=10, buildings=farm_market)
     )  # the lot is not off her stock yet
     assert bridge.sales() == [FRUIT]
-    p.step(scene(5, world, food=40, population=10, buildings=MARKET))  # another stock: the next lot
+    p.step(
+        scene(5, world, food=40, population=10, buildings=farm_market)
+    )  # another stock: the next lot
     assert bridge.sales() == [FRUIT, FRUIT] and len(said) == 1
     p.step(
-        scene(6, world, food=34, population=10, buildings=MARKET)
+        scene(6, world, food=34, population=10, buildings=farm_market)
     )  # 34 - 5 is less than she keeps
     assert bridge.sales() == [FRUIT, FRUIT]
 
@@ -3725,7 +3731,7 @@ def test_the_wood_of_an_open_order_is_neither_sold_nor_counted_as_brought():
 
 def test_what_she_sold_of_her_food_counts_as_brought_when_her_rations_are_settled_and_she_names_the_months_sales():
     # else selling would keep her stock level and her farms would read as bringing nothing
-    castle = {"population": 10, "buildings": MARKET}
+    castle = {"population": 10, "buildings": {**MARKET, "2:32": 1}}
     p, said, notes, bridge, world = in_her_second_month(food=35, **castle)
     p.step(scene(MONTH + 3, world, food=36, **castle))  # one lot sold in this month
     assert bridge.sales() == [FRUIT]
@@ -3739,7 +3745,7 @@ def test_what_she_sold_of_her_food_counts_as_brought_when_her_rations_are_settle
 def test_a_sale_without_her_stamp_stops_her_for_the_match():
     bridge = Bridge(unstamped_orders=("spielbefehl",))
     p, said, notes, bridge, world, locked = seated(bridge, first={"food": 50, "population": 10})
-    p.step(scene(3, world, food=50, population=10, buildings=MARKET))
+    p.step(scene(3, world, food=50, population=10, buildings={**MARKET, "2:32": 1}))
     assert p.stopped and orders(notes, "sell")[0]["answer"] == "not_stamped"
     assert said[0].startswith(
         "Takt 3: HALT. Ein Verkauf am Markt ging ohne SamurAIs Absender ins Spiel"
@@ -3750,7 +3756,7 @@ def test_a_sale_the_game_did_not_take_is_said_once_and_tried_again():
     bridge = Bridge(not_taken={"spielbefehl": 2})
     p, said, notes, bridge, world, locked = seated(bridge, first={"food": 50, "population": 10})
     for tick in (3, 4, 5):
-        p.step(scene(tick, world, food=50, population=10, buildings=MARKET))
+        p.step(scene(tick, world, food=50, population=10, buildings={**MARKET, "2:32": 1}))
     assert [o["answer"] for o in orders(notes, "sell")] == ["refused", "refused", "queued"]
     assert [line for line in said if "nimmt den Verkauf" in line] == [
         "Das Spiel nimmt den Verkauf von Äpfeln am Markt nicht an. Sie versucht es weiter."
@@ -4633,7 +4639,7 @@ def test_every_purpose_she_can_name_has_its_words_and_stands_in_the_records_list
     named = (
         set(run.army.PURPOSES)
         | set(run.economy.PURPOSE.values())
-        | {"income", "gold", "popularity", "reserve", "castle"}
+        | {"income", "gold", "popularity", "reserve", "castle", "siege", "tribute"}
         | set(run.PURPOSE_OF.values())
     )
     assert named == set(run.record.PURPOSES) == set(run.PURPOSE_TEXT)
@@ -5273,7 +5279,7 @@ def test_what_she_has_for_the_men_of_a_strike():
     p, said, notes, bridge, world, locked = seated(first={"gold": reserve + 900})
     guard, more = archers(run.army.GUARD_SIZE - 2), {"popularity": 100, **settled()}
     p.muster = lambda view, picture: None  # nobody is recruited, and what is open stays open
-    p.pays = lambda tick, gold: None  # and what she builds here is another test's
+    p.pays = lambda tick, gold, **_kw: None  # and what she builds here is another test's
     p.lead = lambda view, picture: seen.append(picture["means"])
     # her first look, 60 gold more, 100 less, 140 more: at a look she knows what came in until the one before
     for tick, gold in ((3, 900), (103, 960), (203, 860), (303, 1000), (403, 900)):
@@ -5525,6 +5531,7 @@ def test_how_many_of_each_kind_have_come_she_counts_also_when_they_fall():
 
 def test_of_the_swordsmen_beside_her_lord_she_speaks_when_he_needs_more_than_ever():
     p, said, notes, bridge, world, locked = seated()
+    p._enemy_assassins_seen.add(1)
     p.had = {run.army.ASSASSIN: 14}
     swords = [(80 + i, 2, 75, HOME[0], HOME[1]) for i in range(14)]
     p.step(scene(30, world, swords, gold=900, buildings=HIS_POST))
@@ -5916,12 +5923,27 @@ def test_when_a_strike_goes_wrong_she_says_so_once_and_leads_the_others_on():
     raider = [(801, 1, 75, HOME[0] + 6, HOME[1] + 6)]
     p.step(scene(3, world, monks(4) + raider))
     p.step(scene(40, world, monks(4) + raider))
-    line = "Ihr Schlag ging nicht (KeyError: 4). Alle anderen bekommen ihre Befehle weiter."
-    assert [text for text in said if "ging nicht" in text] == ["Takt 3: " + line]
+    err_re = r"\(KeyError \(test_run\.py:\d+\): 4\)"
+    trouble = [text for text in said if "ging nicht" in text]
+    assert len(trouble) == 1
+    assert re.fullmatch(
+        r"Takt 3: Ihr Schlag ging nicht "
+        + err_re
+        + r"\. Alle anderen bekommen ihre Befehle weiter\.",
+        trouble[0],
+    )
     assert {o["mode"] for o in orders(notes, "attack")} == {"defend"}
     p.council.raids.decide = broken
     p.step(scene(80, world, monks(4) + raider + [(90, 2, 71, *HOME)]))
-    assert "Takt 80: " + line.replace("Schlag", "Raubzug") in said
+    assert any(
+        re.fullmatch(
+            r"Takt 80: Ihr Raubzug ging nicht "
+            + err_re
+            + r"\. Alle anderen bekommen ihre Befehle weiter\.",
+            text,
+        )
+        for text in said
+    )
 
 
 def test_a_raid_is_offered_without_the_houses_her_own_assassins_are_at(monkeypatch):
@@ -6052,14 +6074,26 @@ def test_with_gold_to_spare_a_workshop_comes_and_its_armoury_first():
     laid_out(p)
     p.step(scene(3, world, guard, buildings=tried, workers=busy, **dict(rich, gold=price - 1)))
     assert bridge.builds() == []
-    # the fuller her fire, the fewer can come: at a full one nobody does, and the workshop is what they wait for
-    for sit, come in ((run.FIRE - 5, 5), (run.FIRE, 0)):
+    # the fuller her fire, the fewer can come: below the >= 16 campfire unblock threshold she keeps
+    # the exact growth reserve, and at a full fire nobody can come so only the workshop price counts
+    for sit, come in ((15, run.FIRE - 15), (run.FIRE, 0)):
         for gold, built in ((0, True), (-1, False)):
             p, said, notes, bridge, world, locked = seated(known={})
             laid_out(p)
             rich.update(peasants=sit, gold=100 + run.PER_HEAD * come + gold)
             p.step(scene(3, world, guard, buildings=tried, workers=busy, **rich))
             assert ("BT_POLETURNER" in kinds_built(bridge)) == built, (sit, gold)
+    # at >= 16 idle campfire peasants with scarce workshops (< 4), campfire_shop_unblock allows
+    # building from treasury gold >= price + GOLD_RESERVE without waiting for full growth_gold
+    for gold, built in (
+        (100 + run.army.GOLD_RESERVE, True),
+        (100 + run.army.GOLD_RESERVE - 1, False),
+    ):
+        p, said, notes, bridge, world, locked = seated(known={})
+        laid_out(p)
+        rich.update(peasants=run.FIRE - 5, gold=gold)
+        p.step(scene(3, world, guard, buildings=tried, workers=busy, **rich))
+        assert ("BT_POLETURNER" in kinds_built(bridge)) == built, (run.FIRE - 5, gold)
     # and without ground laid out for them no workshop comes, whatever gold she has
     p, said, notes, bridge, world, locked = seated(known={})
     p.step(scene(3, world, guard, buildings=tried, workers=busy, **dict(rich, gold=5000)))

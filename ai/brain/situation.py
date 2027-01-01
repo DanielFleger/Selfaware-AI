@@ -240,9 +240,46 @@ def alarm(fighters):
     return HASTE * (fighters * RECRUIT_TICKS + SHOWN_AFTER)
 
 
-def reaches(unit, tile):
+def _resolve_ranges(fight=None, ranges=None):
+    """Resolve active shooter range map: explicit `ranges` > `fight["reach"]` > Vanilla `RANGE`."""
+    active = dict(RANGE)
+    source = (
+        ranges
+        if ranges is not None
+        else ((fight or {}).get("reach") if isinstance(fight, dict) else None)
+    )
+    if source:
+        for kind, dist in source.items():
+            try:
+                k = int(kind)
+            except (TypeError, ValueError):
+                continue
+            if k in active and dist is not None and dist > 0:
+                active[k] = dist
+    return active
+
+
+def _resolve_engines(fight=None, ranges=None):
+    """Resolve active siege engine building-damage reach without turning non-damaging engines nonzero."""
+    active = dict(ENGINES)
+    source = (
+        ranges
+        if ranges is not None
+        else ((fight or {}).get("reach") if isinstance(fight, dict) else None)
+    )
+    if source:
+        for kind, base_reach in active.items():
+            if base_reach > 0:
+                val = source.get(kind)
+                if val is not None and val > 0:
+                    active[kind] = val
+    return active
+
+
+def reaches(unit, tile, *, ranges=None):
     """Whether a shooter reaches a tile from where he stands; False for a unit that does not shoot."""
-    return unit["type"] in RANGE and math.dist(spot(unit), tile) <= RANGE[unit["type"]]
+    active = RANGE if ranges is None else ranges
+    return unit["type"] in active and math.dist(spot(unit), tile) <= active[unit["type"]]
 
 
 def near(keep, units):
@@ -332,12 +369,14 @@ def visible_units(view, units, me):
     ]
 
 
-def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
+def read(view, units, keeps, me, moves=None, stuck=(), lords=(), *, fight=None, ranges=None):
     """The picture for the place `me`. `units`: every unit of the map as {"nr", "owner", "type", "x", "y"}; None or
     empty when the list could not be had ("blind"). `keeps`: place -> (x, y) of the keeps that stand NOW; a place
     without one is nobody. `moves`: how the units have moved since her view before (watch.Watch.look), or None. `stuck`: those of
     hers who stand short of their goal for good (watch.Watch.stuck): they have nothing to do either. `lords`: the places whose
-    lord she has seen in this match."""
+    lord she has seen in this match. `fight`/`ranges`: optional live combat table or shooter range override map."""
+    active_range = _resolve_ranges(fight=fight, ranges=ranges)
+    active_engines = _resolve_engines(fight=fight, ranges=ranges)
     players = {p["slot"]: p for p in view["players"]}
     her = players[me]
     others = sorted(place for place in keeps if place != me)
@@ -389,14 +428,15 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
             # from how far each of them does harm to a house; 0 for who has to come to it. With every shooter at the reach of his arrows
             # here, 2037 men instead of 842 were sent at the same enemies, summed over the looks of a match (29.12.2026,
             # DD-Berichte/SAI/belege/2026-12-29_abwehr-alle/nachspielen_1.txt)
-            "far": {u["nr"]: ENGINES.get(u["type"], 0) for u in members},
+            "far": {u["nr"]: active_engines.get(u["type"], 0) for u in members},
             "walks": watch.walks(band["move"]),
             "heads_for": goal[0] if goal else None,
             "ticks": round(goal[1]) if goal else None,
             # one of them stands at her keep; a shooter among them reaches it from where he stands
             "at_her_keep": me in keeps
             and any(distance(spot(u), keeps[me]) <= THREAT_RADIUS for u in members),
-            "reaches_her": me in keeps and any(reaches(u, keeps[me]) for u in members),
+            "reaches_her": me in keeps
+            and any(reaches(u, keeps[me], ranges=active_range) for u in members),
         }
         bands.append(told)
         band_of.update(dict.fromkeys(band["units"], told))
@@ -579,11 +619,15 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
             else {}
         ),
         # where the enemy shooters she sees stand and how far each of them shoots: [(tile, range)]
-        "shooters": [(spot(u), RANGE[u["type"]]) for u in hostile if u["type"] in RANGE],
+        "shooters": [
+            (spot(u), active_range[u["type"]]) for u in hostile if u["type"] in active_range
+        ],
         # every enemy fighter she sees with his tile and how far he shoots, 0 for one who fights hand to hand: what a
         # slave of hers has to fear on his way (ai/brain/raid.py)
         "foes": [
-            (spot(u), RANGE.get(u["type"], 0)) for u in hostile if u["type"] in MELEE + RANGED
+            (spot(u), active_range.get(u["type"], 0))
+            for u in hostile
+            if u["type"] in MELEE + RANGED
         ],
         # the houses of her enemies that burn, number -> raid.House; her starter fills it from the list of buildings
         # when it has one, and names the "roads" to them
@@ -649,7 +693,10 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
         # and in how many ticks it is there if it goes on as it goes
         "bands": bands,
         # how far the shooter of hers who shoots farthest shoots, in tiles; 0 without one
-        "reach": max((RANGE[u["type"]] for u in mine if u["type"] in RANGE), default=0),
+        "reach": max(
+            (active_range[u["type"]] for u in mine if u["type"] in active_range), default=0
+        ),
+        "reach_table": dict(active_range),
         # the tiles of her buildings; her starter fills it from the list of buildings when it has one
         "estate": [],
         # (the tile, how many men) where somebody nobody sees tears her houses down; her starter fills it (struck_unseen)

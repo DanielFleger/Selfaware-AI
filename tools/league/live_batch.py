@@ -87,6 +87,7 @@ from tools.league.worker_runner import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+_REAL_POPEN = subprocess.Popen
 UCP_ROOT = REPO_ROOT.parent
 
 # OpenSHC DAT_GameSynchronyState ausgleich address (logik.lua: 0x01A24A4C)
@@ -170,6 +171,28 @@ VR_AI_NAMES: Mapping[int, str] = {
     16: "VR_Abbot",
 }
 
+LOBBY_SLOT_TO_AI_ID: Mapping[str, int] = {
+    "rat": 1,
+    "snake": 2,
+    "pig": 3,
+    "wolf": 4,
+    "saladin": 5,
+    "caliph": 6,
+    "sultan": 7,
+    "richard": 8,
+    "frederick": 9,
+    "phillip": 10,
+    "wazir": 11,
+    "emir": 12,
+    "nizar": 13,
+    "sheriff": 14,
+    "marshal": 15,
+    "abbot": 16,
+}
+
+# Non-built-in SHC AI IDs available for custom packs in league matches.
+_FREE_CUSTOM_AI_IDS: tuple[int, ...] = (6, 7, 3, 9, 10, 11, 13, 14, 15, 1, 2)
+
 PACK_PATHS: Mapping[str, Path] = {
     "SamurAI": REPO_ROOT / "ai" / "personalities" / "assassin_raider" / "ai.json",
     "EcoBoomer": REPO_ROOT / "ai" / "personalities" / "eco_boomer" / "ai.json",
@@ -177,6 +200,163 @@ PACK_PATHS: Mapping[str, Path] = {
     "Sovereign": REPO_ROOT / "ai" / "personalities" / "sovereign" / "ai.json",
     "Quartermaster": REPO_ROOT / "ai" / "personalities" / "quartermaster" / "ai.json",
 }
+
+
+def _run_git_bytes(root: Path, *git_args: str, timeout: float = 15.0) -> tuple[int, bytes]:
+    """Run a read-only `git` command using the unpatched `subprocess.Popen`."""
+    with _REAL_POPEN(
+        ["git", "-C", str(root), *git_args],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ) as proc:
+        out, _err = proc.communicate(timeout=timeout)
+        return int(proc.returncode or 0), out or b""
+
+
+def collect_code_provenance(repo_root: Path | str | None = None) -> dict[str, Any]:
+    """Collect git HEAD, tracked dirty state, and deterministic code hash for provenance auditing.
+
+    Uses `git status --porcelain=v2 --branch --untracked-files=no` so untracked scratch/output
+    artifacts do not falsely taint clean trees while ANY tracked modification marks
+    `git_dirty=True` and folds the tracked diff into `code_hash`. Fails closed (`git_dirty=True`)
+    if git inspection fails.
+    """
+    root = Path(repo_root).resolve() if repo_root is not None else REPO_ROOT
+    git_head: str | None = None
+    dirty_files: list[str] = []
+    git_dirty = True
+    diff_bytes = b""
+
+    try:
+        status_rc, status_raw = _run_git_bytes(
+            root, "status", "--porcelain=v2", "--branch", "--untracked-files=no"
+        )
+        if status_rc == 0:
+            for ln in status_raw.decode("utf-8", errors="replace").splitlines():
+                if ln.startswith("# branch.oid "):
+                    oid = ln[len("# branch.oid ") :].strip()
+                    if oid and oid != "(initial)":
+                        git_head = oid
+                elif ln.startswith("#"):
+                    continue
+                elif ln.strip():
+                    dirty_files.append(ln.rstrip())
+            if git_head is None:
+                head_rc, head_raw = _run_git_bytes(root, "rev-parse", "HEAD")
+                head_txt = head_raw.decode("utf-8", errors="replace").strip()
+                if head_rc == 0 and head_txt:
+                    git_head = head_txt
+            if git_head is not None:
+                git_dirty = bool(dirty_files)
+                if git_dirty:
+                    diff_rc, diff_raw = _run_git_bytes(root, "diff", "HEAD", "--")
+                    if diff_rc == 0:
+                        diff_bytes = diff_raw
+    except (OSError, subprocess.SubprocessError):
+        git_dirty = True
+
+    if not git_dirty and git_head is not None:
+        code_hash = git_head
+    else:
+        h = hashlib.sha256()
+        h.update(f"{git_head or 'unknown'}\n".encode())
+        for entry in dirty_files:
+            h.update((entry + "\n").encode("utf-8", errors="replace"))
+        h.update(diff_bytes)
+        code_hash = h.hexdigest()
+
+    return {
+        "git_head": git_head,
+        "git_dirty": bool(git_dirty),
+        "code_hash": code_hash,
+        "dirty_files": dirty_files,
+    }
+
+
+def enforce_frozen_clean_tree(
+    code_provenance: Mapping[str, Any],
+    *,
+    frozen: bool = True,
+    allow_dirty: bool = False,
+) -> None:
+    """Fail closed when launching a `--frozen` competitive batch on a dirty tracked git tree."""
+    if not frozen or allow_dirty:
+        return
+    if code_provenance.get("git_dirty", True):
+        head = code_provenance.get("git_head") or "unknown"
+        dirty = list(code_provenance.get("dirty_files") or ())
+        preview = ", ".join(dirty[:5]) + (" ..." if len(dirty) > 5 else "")
+        raise ValueError(
+            f"Refusing --frozen competitive run on dirty tracked git worktree "
+            f"(head={head}, dirty={preview or 'git_unavailable'}); commit/stash tracked changes "
+            f"or pass allow_dirty=True / --allow-dirty for offline tests."
+        )
+
+
+def _parse_pack_args(raw_packs: Sequence[str | Path] | None) -> list[str]:
+    out: list[str] = []
+    for item in raw_packs or ():
+        if isinstance(item, Path):
+            cleaned = str(item).strip()
+            if cleaned:
+                out.append(cleaned)
+            continue
+        raw_str = str(item).strip()
+        if not raw_str:
+            continue
+        # Only split on commas when the raw string itself is not an existing file path.
+        if "," in raw_str and not Path(raw_str).is_file():
+            for part in raw_str.split(","):
+                p_clean = part.strip()
+                if p_clean:
+                    out.append(p_clean)
+        else:
+            out.append(raw_str)
+    return out
+
+
+def _resolve_league_packs(
+    packs: Sequence[str | Path] | None,
+) -> tuple[list[str], dict[str, Path], dict[str, int]]:
+    """Resolve optional league `--pack` entries into `(labels, custom_pack_paths, custom_ai_ids)`."""
+    labels: list[str] = []
+    seen_paths: dict[str, Path] = {}
+    custom_paths: dict[str, Path] = {}
+    custom_ai_ids: dict[str, int] = {}
+    used_ai_ids: set[int] = set(SELFAWARE_AI_NAMES.keys())
+
+    for entry in _parse_pack_args(packs):
+        label, resolved = resolve_pack_path(entry)
+        prev = seen_paths.get(label)
+        if prev is not None:
+            if prev.resolve() != resolved.resolve():
+                raise ValueError(
+                    f"Duplicate league pack label {label!r} pointing to different files: "
+                    f"{prev} vs {resolved}"
+                )
+            continue
+        seen_paths[label] = resolved
+        labels.append(label)
+        if label not in PACK_PATHS:
+            custom_paths[label] = resolved
+            payload = json.loads(resolved.read_text(encoding="utf-8"))
+            validated = validate_pack(payload)
+            preferred_id = LOBBY_SLOT_TO_AI_ID.get(str(validated.lobby_slot).strip().lower())
+            if preferred_id is not None and preferred_id not in used_ai_ids:
+                assigned_id = preferred_id
+            else:
+                assigned_id = next(
+                    (aid for aid in _FREE_CUSTOM_AI_IDS if aid not in used_ai_ids), None
+                )
+                if assigned_id is None:
+                    raise ValueError(
+                        f"Exhausted free SHC AI character IDs while assigning custom pack {label!r}"
+                    )
+            used_ai_ids.add(assigned_id)
+            custom_ai_ids[label] = assigned_id
+
+    return labels, custom_paths, custom_ai_ids
 
 
 def resolve_pack_path(personality_or_path: str | Path) -> tuple[str, Path]:
@@ -929,6 +1109,7 @@ def build_league_schedule(
     map_name: str = "Green Haven.map",
     split: str = "selection",
     compact_ffa4: bool = False,
+    packs: Sequence[str | Path] | None = None,
 ) -> list[MatchSpec]:
     """Build a complete-block live `selbstspiel` league schedule with distinct per-leg seeds.
 
@@ -937,6 +1118,11 @@ def build_league_schedule(
     - `1v1`: 2-leg corner swaps (`slots [2, 3]`, corners `(0, 1)` <-> `(1, 0)`)
     - `2v2`: 4-leg mirrored blocks (`slots [2, 3, 4, 5]`, full 4-corner coverage)
     - `ffa4`: 12-leg 3-order Latin squares (`slots [2, 3, 4, 5]`, or 4-leg when `compact_ffa4=True`)
+
+    When `packs` is supplied (personality names or explicit `ai-pack.v2` paths resolved via
+    `resolve_pack_path`), builds complete fairness-valid blocks pitting the supplied packs
+    against each other and against the built-in league anchors (`SamurAI`, `Sovereign`,
+    `EcoBoomer`, `SiegeFortress`, `Quartermaster`).
     """
     bal = str(balance_mode).strip().lower()
     allowed_modes = {str(m).strip().lower() for m in modes}
@@ -944,28 +1130,70 @@ def build_league_schedule(
     specs: list[MatchSpec] = []
     block_idx = 0
 
-    paired_1v1 = [
-        (2000, ("SamurAI", "Sovereign")),
-        (0, ("EcoBoomer", "Sovereign")),
-        (3000, ("SiegeFortress", "SamurAI")),
-        (10000, ("SiegeFortress", "EcoBoomer")),
-        (2000, ("Quartermaster", "EcoBoomer")),
-        (0, ("SamurAI", "SiegeFortress")),
-        (3000, ("Sovereign", "Quartermaster")),
-        (10000, ("SamurAI", "Quartermaster")),
-    ]
-    mirrored_2v2 = [
-        (2000, (("SamurAI", "Quartermaster"), ("Sovereign", "EcoBoomer"))),
-        (3000, (("SiegeFortress", "Quartermaster"), ("SamurAI", "EcoBoomer"))),
-        (10000, (("Sovereign", "SiegeFortress"), ("SamurAI", "Quartermaster"))),
-        (0, (("EcoBoomer", "Quartermaster"), ("SamurAI", "Sovereign"))),
-    ]
-    ffa_quartets = [
-        (2000, ("SamurAI", "EcoBoomer", "SiegeFortress", "Sovereign")),
-        (3000, ("SamurAI", "EcoBoomer", "SiegeFortress", "Quartermaster")),
-        (10000, ("SamurAI", "EcoBoomer", "SiegeFortress", "Sovereign")),
-        (0, ("SamurAI", "EcoBoomer", "Sovereign", "Quartermaster")),
-    ]
+    resolved_packs, _custom_paths, _custom_ai_ids = _resolve_league_packs(packs)
+    if resolved_packs:
+        builtin_anchors = ("SamurAI", "Sovereign", "EcoBoomer", "SiegeFortress", "Quartermaster")
+        golds_cycle = (2000, 0, 3000, 10000)
+        paired_1v1: list[tuple[int, tuple[str, str]]] = []
+        seen_1v1: set[tuple[int, tuple[str, str]]] = set()
+        # Head-to-head among provided packs first when multiple packs are passed
+        for i, a in enumerate(resolved_packs):
+            for b in resolved_packs[i + 1 :]:
+                for g in (2000, 3000):
+                    key = (g, (a, b))
+                    if key not in seen_1v1:
+                        seen_1v1.add(key)
+                        paired_1v1.append(key)
+        # Anchor every provided pack against built-in roster so Plackett-Luce graph stays connected
+        for p_idx, pack_name in enumerate(resolved_packs):
+            opps = [a for a in builtin_anchors if a != pack_name]
+            for o_idx, opp in enumerate(opps):
+                g = golds_cycle[(p_idx + o_idx) % len(golds_cycle)]
+                pair_norm = tuple(sorted((pack_name, opp)))
+                if not any(g == eg and tuple(sorted(ep)) == pair_norm for eg, ep in paired_1v1):
+                    paired_1v1.append((g, (pack_name, opp)))
+
+        mirrored_2v2: list[tuple[int, tuple[tuple[str, str], tuple[str, str]]]] = []
+        ffa_quartets: list[tuple[int, tuple[str, str, str, str]]] = []
+        for p_idx, pack_name in enumerate(resolved_packs):
+            others = [a for a in [*resolved_packs, *builtin_anchors] if a != pack_name]
+            distinct_others: list[str] = []
+            for cand in others:
+                if cand not in distinct_others:
+                    distinct_others.append(cand)
+            if len(distinct_others) >= 3:
+                o0, o1, o2 = distinct_others[0], distinct_others[1], distinct_others[2]
+                g2 = golds_cycle[p_idx % len(golds_cycle)]
+                mirrored_2v2.append((g2, ((pack_name, o0), (o1, o2))))
+                ffa_quartets.append((g2, (pack_name, o0, o1, o2)))
+                if len(distinct_others) >= 4:
+                    o3 = distinct_others[3]
+                    g2_alt = golds_cycle[(p_idx + 2) % len(golds_cycle)]
+                    mirrored_2v2.append((g2_alt, ((pack_name, o2), (o0, o3))))
+                    ffa_quartets.append((g2_alt, (pack_name, o1, o2, o3)))
+    else:
+        paired_1v1 = [
+            (2000, ("SamurAI", "Sovereign")),
+            (0, ("EcoBoomer", "Sovereign")),
+            (3000, ("SiegeFortress", "SamurAI")),
+            (10000, ("SiegeFortress", "EcoBoomer")),
+            (2000, ("Quartermaster", "EcoBoomer")),
+            (0, ("SamurAI", "SiegeFortress")),
+            (3000, ("Sovereign", "Quartermaster")),
+            (10000, ("SamurAI", "Quartermaster")),
+        ]
+        mirrored_2v2 = [
+            (2000, (("SamurAI", "Quartermaster"), ("Sovereign", "EcoBoomer"))),
+            (3000, (("SiegeFortress", "Quartermaster"), ("SamurAI", "EcoBoomer"))),
+            (10000, (("Sovereign", "SiegeFortress"), ("SamurAI", "Quartermaster"))),
+            (0, (("EcoBoomer", "Quartermaster"), ("SamurAI", "Sovereign"))),
+        ]
+        ffa_quartets = [
+            (2000, ("SamurAI", "EcoBoomer", "SiegeFortress", "Sovereign")),
+            (3000, ("SamurAI", "EcoBoomer", "SiegeFortress", "Quartermaster")),
+            (10000, ("SamurAI", "EcoBoomer", "SiegeFortress", "Sovereign")),
+            (0, ("SamurAI", "EcoBoomer", "Sovereign", "Quartermaster")),
+        ]
 
     if "1v1" in allowed_modes:
         for gold, (a, b) in paired_1v1:
@@ -2689,10 +2917,15 @@ def _resolve_instance_dir(instance: str) -> tuple[Path, str]:
     )
 
 
-def _agent_to_ai_id(agent_id: str) -> int:
+def _agent_to_ai_id(agent_id: str, custom_ai_ids: Mapping[str, int] | None = None) -> int:
+    target = agent_id.strip().lower()
     for ai_id, name in SELFAWARE_AI_NAMES.items():
-        if name.lower() == agent_id.strip().lower():
+        if name.lower() == target:
             return ai_id
+    if custom_ai_ids:
+        for name, ai_id in custom_ai_ids.items():
+            if name.strip().lower() == target:
+                return int(ai_id)
     raise ValueError(f"Unknown Selfaware-AI league contestant: {agent_id!r}")
 
 
@@ -2738,6 +2971,7 @@ def run_live_league_batch(
     out_dir: Path,
     vs_path: Path | None = None,
     modes: Sequence[str] = ("1v1", "2v2", "ffa4"),
+    packs: Sequence[str | Path] | None = None,
     max_matches: int = DEFAULT_LEAGUE_MAX_MATCHES,
     max_ticks: int = 24000,
     match_timeout_s: float = 0.0,
@@ -2748,8 +2982,13 @@ def run_live_league_batch(
     permit_path: Path | None = None,
     base_seed: int | None = None,
     compact_ffa4: bool = False,
+    frozen: bool = False,
+    allow_dirty: bool = False,
+    repo_root: Path | None = None,
 ) -> dict[str, Any]:
     """Execute a live zero-restart governed league batch on Stronghold Crusader 1.41 + UCP3."""
+    code_provenance = collect_code_provenance(repo_root or REPO_ROOT)
+    enforce_frozen_clean_tree(code_provenance, frozen=frozen, allow_dirty=allow_dirty)
     verify_existing_permit(permit_path)
     deadline = parse_local_deadline(until_local)
     inst_dir, balance_mode = _resolve_instance_dir(instance)
@@ -2777,11 +3016,13 @@ def run_live_league_batch(
 
     from selfaware.game.ucp import shc
 
+    _resolved_labels, custom_pack_paths, custom_ai_ids = _resolve_league_packs(packs)
     schedule = build_league_schedule(
         balance_mode,
         base_seed=base_seed,
         modes=modes,
         compact_ffa4=compact_ffa4,
+        packs=packs,
     )[:max_matches]
 
     for stale in (log_path, err_log, eye_path, cfg_path, bridge / "seats.txt", stop_file):
@@ -2830,8 +3071,23 @@ def run_live_league_batch(
         ai_env["SAMURAI_LOGS"] = str(out_dir / "samurai_logs")
         (out_dir / "samurai_logs").mkdir(parents=True, exist_ok=True)
         ai_log_fp = ai_log_path.open("w", encoding="utf-8")
-        ai_proc = subprocess.Popen(
-            [
+        active_seat_profiles: tuple[tuple[int, str], ...] | None = None
+
+        def _launch_league_ai(
+            seat_profiles: tuple[tuple[int, str], ...],
+            ready_pairs: list[tuple[int, int]],
+        ) -> None:
+            nonlocal ai_proc, active_seat_profiles
+            if (
+                ai_proc is not None
+                and ai_proc.poll() is None
+                and active_seat_profiles == seat_profiles
+            ):
+                return
+            if ai_proc is not None:
+                graceful_stop_ai(ai_proc, stop_file, timeout_s=DEFAULT_GRACEFUL_STOP_TIMEOUT_S)
+                ai_proc = None
+            ai_cmd = [
                 sys.executable,
                 "-u",
                 str(REPO_ROOT / "ai" / "run.py"),
@@ -2843,27 +3099,39 @@ def run_live_league_batch(
                 instance,
                 "--match-dir",
                 str(out_dir / "match_records"),
-            ],
-            cwd=str(REPO_ROOT),
-            env=ai_env,
-            stdout=ai_log_fp,
-            stderr=subprocess.STDOUT,
-        )
-        all_sched_pairs = sorted(
-            {(int(s.slot), _agent_to_ai_id(s.agent_id)) for sp in schedule for s in sp.seats}
-        )
-        for _ in range(40):
-            if ai_proc.poll() is not None:
-                break
-            startup_ready, _ = verify_controller_readiness(
-                bridge,
-                ai_proc=ai_proc,
-                scheduled_slot_ai_pairs=all_sched_pairs,
-                require_engine_config=True,
+            ]
+            for sp_slot, sp_path in seat_profiles:
+                ai_cmd.extend(["--seat-profile", f"{sp_slot}={sp_path}"])
+            ai_proc = subprocess.Popen(
+                ai_cmd,
+                cwd=str(REPO_ROOT),
+                env=ai_env,
+                stdout=ai_log_fp,
+                stderr=subprocess.STDOUT,
             )
-            if startup_ready:
-                break
-            time.sleep(LOG_POLL_INTERVAL_S)
+            active_seat_profiles = seat_profiles
+            for _ in range(40):
+                if ai_proc.poll() is not None:
+                    break
+                startup_ready, _ = verify_controller_readiness(
+                    bridge,
+                    ai_proc=ai_proc,
+                    scheduled_slot_ai_pairs=ready_pairs,
+                    require_engine_config=True,
+                )
+                if startup_ready:
+                    break
+                time.sleep(LOG_POLL_INTERVAL_S)
+
+        all_sched_pairs = sorted(
+            {
+                (int(s.slot), _agent_to_ai_id(s.agent_id, custom_ai_ids))
+                for sp in schedule
+                for s in sp.seats
+            }
+        )
+        if not custom_pack_paths:
+            _launch_league_ai((), all_sched_pairs)
 
         prev_ucp_errs = 0
         prev_ucp_halts = 0
@@ -2890,14 +3158,24 @@ def run_live_league_batch(
                     flush=True,
                 )
                 break
-            if game_proc.poll() is not None or ai_proc.poll() is not None:
+            if game_proc.poll() is not None:
                 break
 
-            launched_specs.append(spec)
             ordered_seats = sorted(spec.seats, key=lambda s: int(s.slot))
             corner_seats = sorted(spec.seats, key=lambda s: int(getattr(s, "corner", s.slot)))
             seats = [int(s.slot) for s in ordered_seats]
-            kis = [_agent_to_ai_id(s.agent_id) for s in ordered_seats]
+            kis = [_agent_to_ai_id(s.agent_id, custom_ai_ids) for s in ordered_seats]
+            if custom_pack_paths:
+                spec_profiles = tuple(
+                    (int(s.slot), str(custom_pack_paths[s.agent_id]))
+                    for s in ordered_seats
+                    if s.agent_id in custom_pack_paths
+                )
+                _launch_league_ai(spec_profiles, list(zip(seats, kis, strict=True)))
+            if ai_proc is None or ai_proc.poll() is not None:
+                break
+
+            launched_specs.append(spec)
             teams = [int(s.team) for s in ordered_seats]
             corners = [int(s.corner) + 1 for s in ordered_seats]
             seat_assignments_payload = [
@@ -3448,7 +3726,10 @@ def run_live_league_batch(
                 "teams": [list(t) for t in outcome.teams],
                 "ranks": list(outcome.ranks),
                 "cap_margin": cap_margin,
+                "code_provenance": code_provenance,
             }
+            if custom_pack_paths:
+                row["custom_packs"] = {k: str(v) for k, v in custom_pack_paths.items()}
             row["row_digest"] = compute_ledger_row_digest(row)
             persisted_rows.append(row)
             with ledger_path.open("a", encoding="utf-8") as fp:
@@ -3470,6 +3751,9 @@ def run_live_league_batch(
             )
             governed["balance_mode"] = balance_mode
             governed["stopped_for_deadline"] = stopped_for_deadline
+            governed["code_provenance"] = code_provenance
+            if custom_pack_paths:
+                governed["custom_packs"] = {k: str(v) for k, v in custom_pack_paths.items()}
             ratings_path.write_text(json.dumps(governed, indent=2), encoding="utf-8")
 
         # Astra P1 #5: Stop ai_proc and collect shutdown-phase errors/halts BEFORE finalizing ratings!
@@ -3536,6 +3820,9 @@ def run_live_league_batch(
         )
         governed["balance_mode"] = balance_mode
         governed["stopped_for_deadline"] = stopped_for_deadline
+        governed["code_provenance"] = code_provenance
+        if custom_pack_paths:
+            governed["custom_packs"] = {k: str(v) for k, v in custom_pack_paths.items()}
         ratings_path.write_text(json.dumps(governed, indent=2), encoding="utf-8")
         return governed
     finally:
@@ -3586,8 +3873,13 @@ def run_live_gauntlet_batch(
     until_local: str | None = None,
     permit_path: Path | None = None,
     base_seed: int | None = None,
+    frozen: bool = False,
+    allow_dirty: bool = False,
+    repo_root: Path | None = None,
 ) -> dict[str, Any]:
     """Execute a live zero-restart 1vMany Vanilla-Retraced allied gauntlet batch."""
+    code_provenance = collect_code_provenance(repo_root or REPO_ROOT)
+    enforce_frozen_clean_tree(code_provenance, frozen=frozen, allow_dirty=allow_dirty)
     verify_existing_permit(permit_path)
     deadline = parse_local_deadline(until_local)
     inst_dir, balance_mode = _resolve_instance_dir(instance)
@@ -4036,6 +4328,7 @@ def run_live_gauntlet_batch(
                 "new_ai_halts": new_ai_halts,
                 "provenance_audit_ok": t1_audit.ok and term_audit.ok and seat_ownership_ok,
                 "provenance_audit_errors": list(t1_audit.errors + term_audit.errors),
+                "code_provenance": code_provenance,
             }
             rows_written.append(row)
             with ledger_path.open("a", encoding="utf-8") as fp:
@@ -4050,6 +4343,7 @@ def run_live_gauntlet_batch(
             "wins": sum(1 for r in rows_written if r["p1_won"]),
             "termination_counts": dict(sorted(term_counts.items())),
             "stopped_for_deadline": stopped_for_deadline,
+            "code_provenance": code_provenance,
         }
     finally:
         stop_ai()
@@ -4317,6 +4611,7 @@ def _load_outcomes_from_jsonl(
             "game_over",
             "row_digest",
             "cap_margin",
+            "code_provenance",
         ):
             if copy_key in row and row[copy_key] is not None:
                 meta[copy_key] = row[copy_key]
@@ -4412,6 +4707,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_league.add_argument("--out-dir", required=True, type=Path)
     p_league.add_argument("--vs-path", type=Path, default=None)
     p_league.add_argument("--modes", default="1v1,2v2,ffa4")
+    p_league.add_argument(
+        "--pack",
+        dest="packs",
+        action="append",
+        default=None,
+        help=(
+            "Optional personality name or explicit ai-pack.v2 JSON path to schedule in governed "
+            "league blocks (repeatable or comma-separated)."
+        ),
+    )
     p_league.add_argument("--max-matches", type=int, default=DEFAULT_LEAGUE_MAX_MATCHES)
     p_league.add_argument("--max-ticks", type=int, default=24000)
     p_league.add_argument("--match-timeout-s", type=float, default=0.0)
@@ -4423,6 +4728,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     p_league.add_argument("--base-seed", type=int, default=None)
     p_league.add_argument("--compact-ffa4", action="store_true")
+    p_league.add_argument(
+        "--frozen",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Require clean tracked git worktree for frozen competitive runs (default: --frozen).",
+    )
+    p_league.add_argument(
+        "--allow-dirty",
+        action="store_true",
+        default=False,
+        help="Override clean-tree gate on dirty git worktree (recorded in code_provenance).",
+    )
+    p_league.add_argument("--repo-root", type=Path, default=None)
 
     p_gauntlet = sub.add_parser("gauntlet", help="Run governed live 1vMany VR gauntlet batch")
     p_gauntlet.add_argument(
@@ -4445,6 +4763,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--until-local", default=None, help="Stop cleanly before HH:MM local time"
     )
     p_gauntlet.add_argument("--base-seed", type=int, default=None)
+    p_gauntlet.add_argument(
+        "--frozen",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Require clean tracked git worktree for frozen competitive runs (default: --frozen).",
+    )
+    p_gauntlet.add_argument(
+        "--allow-dirty",
+        action="store_true",
+        default=False,
+        help="Override clean-tree gate on dirty git worktree (recorded in code_provenance).",
+    )
+    p_gauntlet.add_argument("--repo-root", type=Path, default=None)
 
     p_rate = sub.add_parser(
         "rate", help="Compute governed Plackett-Luce ratings from a JSONL ledger"
@@ -4465,11 +4796,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "league":
         modes = [m.strip() for m in args.modes.split(",") if m.strip()]
+        packs = _parse_pack_args(args.packs)
         summary = run_live_league_batch(
             instance=args.instance,
             out_dir=args.out_dir,
             vs_path=args.vs_path,
             modes=modes,
+            packs=packs or None,
             max_matches=args.max_matches,
             max_ticks=args.max_ticks,
             match_timeout_s=args.match_timeout_s,
@@ -4479,6 +4812,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             until_local=args.until_local,
             base_seed=args.base_seed,
             compact_ffa4=args.compact_ffa4,
+            frozen=args.frozen,
+            allow_dirty=args.allow_dirty,
+            repo_root=args.repo_root,
         )
         print(json.dumps(summary, indent=2))
         return 0
@@ -4497,6 +4833,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             target_p95=args.target_p95,
             until_local=args.until_local,
             base_seed=args.base_seed,
+            frozen=args.frozen,
+            allow_dirty=args.allow_dirty,
+            repo_root=args.repo_root,
         )
         print(json.dumps(summary, indent=2))
         return 0

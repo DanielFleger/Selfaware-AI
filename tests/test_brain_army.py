@@ -367,8 +367,12 @@ def test_her_men_who_are_out_against_an_enemy_count_against_his_army_as_at_home(
 
 
 def test_how_long_a_peasant_takes_to_come_to_her_fire():
-    # the game's clock of arrivals: 4000 at 40 a tick
-    assert army.ticks_per_peasant(100) == 100 and army.ticks_per_peasant(50) == 400
+    # OpenSHC clock of arrivals: threshold 4000, resets to 2000 after each spawn (span 2000 steady-state, 4000 from 0)
+    assert army.ticks_per_peasant(100) == 50 and army.ticks_per_peasant(50) == 200
+    assert (
+        army.ticks_per_peasant(100, first_from_zero=True) == 100
+        and army.ticks_per_peasant(50, first_from_zero=True) == 400
+    )
     assert army.ticks_per_peasant(49) is None  # below 50 nobody comes
 
 

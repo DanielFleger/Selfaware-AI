@@ -1055,15 +1055,17 @@ def test_household_4week_updates_population_across_weeks_for_arrivals_and_despaw
     )
     assert sol_fixed["projected_arrivals"] == 0
     assert sol_fixed["end_population"] == 20
-    assert sol_growing["projected_arrivals"] == 8  # 2 per week at step=40
-    assert sol_growing["end_population"] == 28
-    assert sol_growing["weekly_populations"] == (20, 22, 24, 26)
-    # Food consumed rises from 4 * 0.8 = 3.20 to 0.8 + 0.88 + 0.96 + 1.04 = 3.68
+    # True OpenSHC 2000->4000 spawn clock (`processPeasantSpawnAndDespawnCycle.cpp:46-84`):
+    # 4 arrivals/week at step=40 (50 ticks/peasant), capped by housing_free=10 (4+4+2+0 = 10).
+    assert sol_growing["projected_arrivals"] == 10
+    assert sol_growing["end_population"] == 30
+    assert sol_growing["weekly_populations"] == (20, 24, 28, 30)
+    # Food consumed rises from 4 * 0.8 = 3.20 to 0.80 + 0.96 + 1.12 + 1.20 = 4.08
     assert sol_fixed["food_consumed"] == pytest.approx(3.2, abs=1e-4)
-    assert sol_growing["food_consumed"] == pytest.approx(3.68, abs=1e-4)
-    # Tax settled at level 7 rises from (60*4)//10 = 24 to (60+66+72+78)//10 = 27!
+    assert sol_growing["food_consumed"] == pytest.approx(4.08, abs=1e-4)
+    # Tax settled at level 7 rises from (60*4)//10 = 24 to (60+72+84+90)//10 = 30!
     assert sol_fixed["tax_level"] == 7 and sol_fixed["cash_delta"] == 24
-    assert sol_growing["tax_level"] == 7 and sol_growing["cash_delta"] == 27
+    assert sol_growing["tax_level"] == 7 and sol_growing["cash_delta"] == 30
     assert sol_growing["cash_delta"] > sol_fixed["cash_delta"]
 
     # Default growing=True with housing_free=None also updates population across weeks
@@ -1079,9 +1081,10 @@ def test_household_4week_updates_population_across_weeks_for_arrivals_and_despaw
         allowed_rations=(2,),
         growing=True,
     )
-    assert sol_unbounded["end_population"] == 28
-    assert sol_unbounded["weekly_populations"] == (20, 22, 24, 26)
-    assert sol_unbounded["food_consumed"] == pytest.approx(3.68, abs=1e-4)
+    assert sol_unbounded["projected_arrivals"] == 16
+    assert sol_unbounded["end_population"] == 36
+    assert sol_unbounded["weekly_populations"] == (20, 24, 28, 32)
+    assert sol_unbounded["food_consumed"] == pytest.approx(4.16, abs=1e-4)
 
     # 2. Negative arrival steps (pop < 5000) cleanly simulate despawns without going below 0
     sol_despawn = economy.solve_household_4week(

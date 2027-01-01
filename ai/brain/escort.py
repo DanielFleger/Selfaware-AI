@@ -26,7 +26,6 @@ What this does not know: whether his fighters come out at them before they stand
 Not seen in the game."""
 
 import collections
-import functools
 import importlib.util
 import math
 import os
@@ -104,17 +103,90 @@ class There(typing.NamedTuple):
     shooters: frozenset
 
 
-@functools.lru_cache(maxsize=4096)
-def _outcome(mine, theirs, far):
+_REACH_TABLES = collections.OrderedDict()
+_REACH_TABLES_MAX = 64
+_OUTCOME_CACHE = collections.OrderedDict()
+_OUTCOME_MAX = 4096
+_OUTCOME_STATS = [0, 0]  # [hits, misses]
+_CacheInfo = collections.namedtuple("CacheInfo", ["hits", "misses", "maxsize", "currsize"])
+
+
+def _resolve_table(s):
+    """Resolve active combat table: `s["fight"]` > `FIGHT` overlaid with `s["rules"].unit_range`/`s["reach_table"]`."""
+    base = (s.get("fight") if isinstance(s, dict) else None) or FIGHT
+    if not isinstance(s, dict) or s.get("fight") is not None:
+        return base
+    override = None
+    rules = s.get("rules")
+    if rules is not None:
+        override = getattr(rules, "unit_range", None) or getattr(rules, "unit_nominal_range", None)
+    if override is None:
+        override = s.get("reach_table")
+    if not override:
+        return base
+    base_reach = base["reach"]
+    merged = dict(base_reach)
+    changed = False
+    for k, v in override.items():
+        try:
+            ki = int(k)
+        except (TypeError, ValueError):
+            continue
+        if ki in merged and v is not None and v > 0 and merged[ki] != v:
+            merged[ki] = v
+            changed = True
+    if not changed:
+        return base
+    key = (id(base), tuple(sorted(merged.items())))
+    cached = _REACH_TABLES.get(key)
+    if cached is not None:
+        _REACH_TABLES.move_to_end(key)
+        return cached[1]
+    table = dict(base, reach=merged)
+    while len(_REACH_TABLES) >= _REACH_TABLES_MAX:
+        _REACH_TABLES.popitem(last=False)
+    _REACH_TABLES[key] = (base, table)
+    return table
+
+
+def _outcome(mine, theirs, far, table=None):
     """What Escort._fight says, for {(kind, how many)} on both sides: around him and from one look to the next the same fights come
     up again and again, and there are not many of them in a match."""
-    mine, theirs = dict(mine), dict(theirs)
+    active = FIGHT if table is None else table
+    reach_sig = tuple(sorted(active["reach"].items()))
+    key = (id(active), reach_sig, mine, theirs, far)
+    cached = _OUTCOME_CACHE.get(key)
+    if cached is not None:
+        _OUTCOME_STATS[0] += 1
+        _OUTCOME_CACHE.move_to_end(key)
+        return cached[1]
+    _OUTCOME_STATS[1] += 1
+    mine_d, theirs_d = dict(mine), dict(theirs)
     if not battle.wins(
-        mine, {kind: math.ceil(strike.SURE * n) for kind, n in theirs.items()}, FIGHT, far
+        mine_d, {kind: math.ceil(strike.SURE * n) for kind, n in theirs_d.items()}, active, far
     ):
-        return None
-    left, _ = battle.fight(mine, theirs, FIGHT, far)
-    return sum((n - left.get(kind, 0)) * aims.SOLDIER[kind] for kind, n in mine.items())
+        result = None
+    else:
+        left, _ = battle.fight(mine_d, theirs_d, active, far)
+        result = sum((n - left.get(kind, 0)) * aims.SOLDIER[kind] for kind, n in mine_d.items())
+    while len(_OUTCOME_CACHE) >= _OUTCOME_MAX:
+        _OUTCOME_CACHE.popitem(last=False)
+    _OUTCOME_CACHE[key] = (active, result)
+    return result
+
+
+def _outcome_cache_info():
+    return _CacheInfo(_OUTCOME_STATS[0], _OUTCOME_STATS[1], _OUTCOME_MAX, len(_OUTCOME_CACHE))
+
+
+def _outcome_cache_clear():
+    _OUTCOME_CACHE.clear()
+    _OUTCOME_STATS[0] = 0
+    _OUTCOME_STATS[1] = 0
+
+
+_outcome.cache_info = _outcome_cache_info
+_outcome.cache_clear = _outcome_cache_clear
 
 
 class Plan:
@@ -189,9 +261,10 @@ class Escort:
         soldiers on the ground (Strikes._prey); `men`: her shooters who are at nothing else; `holds`: whether her keep holds
         without these men."""
         tick, self.covers = s["tick"], {}
+        table = _resolve_table(s)
         if self.avoided:
             self.avoided = {foe: until for foe, until in self.avoided.items() if until > tick}
-        men = [nr for nr in men if nr in s["positions"] and s["kinds"].get(nr) in FIGHT["shots"]]
+        men = [nr for nr in men if nr in s["positions"] and s["kinds"].get(nr) in table["shots"]]
         # those who are at his castle, or on their way there for his houses: {enemy: how many}
         enemies = collections.Counter()
         for q in squads:
@@ -250,8 +323,9 @@ class Escort:
             self.size = against, has + number, rate
 
     @staticmethod
-    def _pace(s, units):
-        return max(FIGHT["pace"][s["kinds"][nr]] for nr in units)
+    def _pace(s, units, table=None):
+        active = _resolve_table(s) if table is None else table
+        return max(active["pace"][s["kinds"][nr]] for nr in units)
 
     def _goes_on(self, s, enemies, prey, men, holds):
         """Whether they stay at whom they are at."""
@@ -275,11 +349,12 @@ class Escort:
     def _his(s, prey, foe, tile):
         """His soldiers on the ground who take part: the one they go at, whoever shoots as far as to their tile, and his fighters who
         stand near to him or to it."""
+        table = _resolve_table(s)
         kinds, at, found = s["hostile_kinds"], prey[foe], {foe}
         for nr, spot in prey.items():
-            reach = FIGHT["reach"].get(kinds[nr])
+            reach = table["reach"].get(kinds[nr])
             if reach is None:
-                reach = CLASH if kinds[nr] in FIGHT["health"] else -1
+                reach = CLASH if kinds[nr] in table["health"] else -1
                 near = min(apart(spot, tile), apart(spot, at))
             else:
                 near = apart(spot, tile)
@@ -290,7 +365,8 @@ class Escort:
     @staticmethod
     def _others(s, his):
         """[(tile, reach)] of all the shooters hostile to her but these."""
-        kinds, reach = s["hostile_kinds"], FIGHT["reach"]
+        table = _resolve_table(s)
+        kinds, reach = s["hostile_kinds"], table["reach"]
         return [
             (spot, reach[kinds[nr]])
             for nr, spot in s["hostile"].items()
@@ -301,19 +377,20 @@ class Escort:
     def _fight(s, units, his, far):
         """The gold of those of hers who fall while all of these soldiers of his do, None when they would not win against so many
         times as many, too (strike.SURE): what the reckoning takes for sure is luck when there are only a few."""
+        table = _resolve_table(s)
         mine = collections.Counter(s["kinds"][nr] for nr in units)
-        return _outcome(frozenset(mine.items()), Escort._kinds(s, his), round(far))
+        return _outcome(frozenset(mine.items()), Escort._kinds(s, his), round(far), table)
 
     @staticmethod
-    def _under_fire(mine, shooters):
+    def _under_fire(mine, shooters, table=None):
         """What one shooter of these kinds takes from hers in a tick, in gold: the worst of them, from half as far as he reaches."""
+        active = FIGHT if table is None else table
         worst = 0.0
         for own in mine:
-            worth = aims.SOLDIER[own] / FIGHT["health"][own]
+            worth = aims.SOLDIER[own] / active["health"][own]
             for kind in shooters:
-                hits = volley.rate(kind, FIGHT["reach"][kind] / 2) * FIGHT["shots"][kind].get(
-                    own, 0
-                )
+                r = active["reach"][kind]
+                hits = volley.rate(kind, r / 2, max_range=r) * active["shots"][kind].get(own, 0)
                 worst = max(worst, hits * worth)
         return worst
 
@@ -324,14 +401,16 @@ class Escort:
     @staticmethod
     def _harm(s, his, prey, houses):
         """What these shooters of his take from her assassins, in gold, while they tear down the houses near them."""
+        table = _resolve_table(s)
         kinds, sees, harm = s["hostile_kinds"], battle.HIDDEN[ASSASSIN], 0.0
         for nr in his:
             kind = kinds[nr]
-            if kind not in FIGHT["shots"]:
+            if kind not in table["shots"]:
                 continue
-            limit = min(sees, FIGHT["reach"][kind])
+            r = table["reach"][kind]
+            limit = min(sees, r)
             taken = [
-                volley.rate(kind, apart(prey[nr], house.corner))
+                volley.rate(kind, apart(prey[nr], house.corner), max_range=r)
                 * assassin.blows_for(house)
                 * assassin.ROUND
                 for house in houses
@@ -343,6 +422,7 @@ class Escort:
     def _plans(self, s, enemy, prey, men, holds, waiting):
         """At this enemy, for each of his shooters who stands near a house of his: [(the gold it brings, its Plan)] for the men she has,
         and [(his soldiers there, {how many more of hers: the gold that would bring})]."""
+        table = _resolve_table(s)
         if self.avoided:
             self.avoided = {foe: until for foe, until in self.avoided.items() if until > s["tick"]}
         houses = [
@@ -352,13 +432,13 @@ class Escort:
         ]
         kinds, ground = s["hostile_kinds"], s.get("ground")
         reach = (
-            min(FIGHT["reach"][kind] for kind in [ARCHER, *(s["kinds"][nr] for nr in men)]) - MARGIN
+            min(table["reach"][kind] for kind in [ARCHER, *(s["kinds"][nr] for nr in men)]) - MARGIN
         )
         if ground is None or reach <= 0:
             return [], []
         around, stood = {}, []
         for foe, at in sorted(prey.items()):
-            if kinds.get(foe) not in FIGHT["shots"] or self.avoided.get(foe, 0) > s["tick"]:
+            if kinds.get(foe) not in table["shots"] or self.avoided.get(foe, 0) > s["tick"]:
                 continue
             if any(apart(at, other) <= ARRIVED for other in stood) or not self._harm(
                 s, [foe], prey, houses
@@ -398,6 +478,7 @@ class Escort:
 
     def _worth(self, s, enemy, foe, prey, houses, tile, his, men, holds, waiting):
         """(gold, Plan) for as many of these men as bring most there, None when nobody brings anything."""
+        table = _resolve_table(s)
         positions, tick, best = s["positions"], s["tick"], None
         near = sorted(men, key=lambda nr: (math.dist(positions[nr], tile), nr))
         far = math.dist(tile, prey[foe])
@@ -406,7 +487,10 @@ class Escort:
         # without a fight: the fire on their way alone takes all there is to win, or not even all of them win
         kinds = {s["kinds"][nr] for nr in near}
         fire = min(
-            (FIGHT["pace"][kind] * self._under_fire({kind: 1}, there.shooters) for kind in kinds),
+            (
+                table["pace"][kind] * self._under_fire({kind: 1}, there.shooters, table)
+                for kind in kinds
+            ),
             default=0,
         )
         if (
@@ -451,54 +535,60 @@ class Escort:
 
     def _there(self, s, his, prey, houses, start, tile):
         """What there is to win at these soldiers of his from this tile, and what is shot at who goes there."""
+        table = _resolve_table(s)
         kinds, others = s["hostile_kinds"], self._others(s, his)
         tiles, _, most = watch.exposed(start, tile, others)
         return There(
             falls=sum(aims.SOLDIER.get(kinds[nr], 0) for nr in his),
             saves=self._harm(s, his, prey, houses),
-            health=sum(FIGHT["health"][kinds[nr]] for nr in his if kinds[nr] in FIGHT["health"]),
+            health=sum(table["health"][kinds[nr]] for nr in his if kinds[nr] in table["health"]),
             way=2 * tiles * most,
             hit=watch.exposed(tile, tile, others)[2],
             shooters=frozenset(
                 kinds[nr]
                 for nr in s["hostile"]
-                if nr not in his and kinds.get(nr) in FIGHT["shots"]
+                if nr not in his and kinds.get(nr) in table["shots"]
             ),
         )
 
     def _gold(self, s, there, mine, lost, walk, far, waiting):
         """(the gold it brings, in how many ticks his are down) when these {kind: how many} go there."""
-        hits = sum(n * volley.rate(kind, far) for kind, n in mine.items())
+        table = _resolve_table(s)
+        hits = sum(
+            n * volley.rate(kind, far, max_range=table["reach"].get(kind))
+            for kind, n in mine.items()
+        )
         ticks = there.health / hits if hits else math.inf
         price = sum(n * aims.SOLDIER[kind] for kind, n in mine.items())
         # there and back again, and while they stand there
-        fire = there.way * max(FIGHT["pace"][kind] for kind in mine) + there.hit * ticks
+        fire = there.way * max(table["pace"][kind] for kind in mine) + there.hit * ticks
         gold = there.falls - lost - price * (2 * walk + ticks) / aims.back(s)
-        gold -= fire * self._under_fire(mine, there.shooters)
+        gold -= fire * self._under_fire(mine, there.shooters, table)
         gold += max(0.0, there.saves - aims.rent(waiting, walk + ticks, within=aims.back(s)))
         return gold, ticks
 
     def _lacks(self, s, foe, prey, houses, tile, his, men, waiting):
         """{how many more archers from her keep beside all of these men: the gold that would bring}, as far as it is any."""
+        table = _resolve_table(s)
         mine = collections.Counter(s["kinds"][nr] for nr in men)
         there = self._there(s, his, prey, houses, s["home"], tile)
-        far, pace = math.dist(tile, prey[foe]), FIGHT["pace"][ARCHER]
+        far, pace = math.dist(tile, prey[foe]), table["pace"][ARCHER]
         walk = max(apart(at, tile) for at in [s["home"], *(s["positions"][nr] for nr in men)])
-        walk *= max(FIGHT["pace"][kind] for kind in [ARCHER, *mine])
+        walk *= max(table["pace"][kind] for kind in [ARCHER, *mine])
         # what is left at most when so many go, without a fight: their way alone costs that
         each = aims.SOLDIER[ARCHER] * 2 * walk / aims.back(s)
         most = there.falls + there.saves
-        most -= there.way * pace * self._under_fire({ARCHER: 1}, there.shooters)
+        most -= there.way * pace * self._under_fire({ARCHER: 1}, there.shooters, table)
         most -= sum(n * aims.SOLDIER[kind] for kind, n in mine.items()) * 2 * walk / aims.back(s)
         last = min(battle.MOST, int(most / each)) if each else battle.MOST
         if most <= 0 or last <= 0:
             return {}
         sure = collections.Counter(s["hostile_kinds"][nr] for nr in his)
         sure = {kind: math.ceil(strike.SURE * n) for kind, n in sure.items()}
-        number, brings = max(1, battle.needed(sure, ARCHER, FIGHT, mine, last, far)), {}
+        number, brings = max(1, battle.needed(sure, ARCHER, table, mine, last, far)), {}
         while number <= last and most - number * each > max(brings.values(), default=0.0):
             with_them = mine + collections.Counter({ARCHER: number})
-            lost = _outcome(frozenset(with_them.items()), self._kinds(s, his), round(far))
+            lost = _outcome(frozenset(with_them.items()), self._kinds(s, his), round(far), table)
             if lost is not None:
                 gold, _ = self._gold(s, there, with_them, lost, walk, far, waiting)
                 if gold > 0:

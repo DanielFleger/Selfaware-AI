@@ -24,7 +24,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from ai import facts  # noqa: E402
+from ai import corpus, facts  # noqa: E402
 from ai.mind.author import (  # noqa: E402
     AUTHOR_AXES,
     AUTHOR_SCHEMA_VERSION,
@@ -40,32 +40,58 @@ from ai.mind.decision import (  # noqa: E402
     MindEngine,
 )
 from ai.mind.profile import (  # noqa: E402
+    LOBBY_SLOTS,
     AIPackV2,
     PackValidationError,
     check_pack_fairness_conflicts,
+    load_all_personalities,
     validate_pack,
 )
 from ai.observe.seat_view import build_seat_view  # noqa: E402
+
+BUILTIN_LOBBY_SLOTS: Mapping[str, str] = {
+    pack.lobby_slot: pack.id for pack in load_all_personalities().values()
+}
+FREE_LOBBY_SLOTS: tuple[str, ...] = tuple(
+    slot for slot in LOBBY_SLOTS if slot not in BUILTIN_LOBBY_SLOTS
+)
+DEFAULT_CUSTOM_LOBBY_SLOT: str = "caliph" if "caliph" in FREE_LOBBY_SLOTS else FREE_LOBBY_SLOTS[0]
+DEFAULT_FAIRNESS_PROFILE: str = "fair_human_strict"
+
+# Ascension 1.2.0 unit gold cost deltas over Vanilla 1.41 for offline balance comparison.
+_ASCENSION_UNIT_GOLD_OVERRIDES: Mapping[int, int] = {
+    facts.SLAVE: 10,
+    facts.SLINGER: 16,
+    facts.ARAB_ARCHER: 75,
+    facts.ASSASSIN: 80,
+    facts.HORSE_ARCHER: 100,
+    facts.ARAB_SWORDSMAN: 90,
+    facts.FIRE_THROWER: 110,
+}
 
 ARCHETYPE_PRESETS: Mapping[str, Mapping[str, Any]] = {
     "rush": {
         "template": "assassin_raider",
         "fallback": "deny_replacements",
+        "default_slot": "caliph",
         "axis_overrides": {"tempo": 88.0, "commitment": 82.0, "fronts": 85.0},
     },
     "boom": {
         "template": "eco_boomer",
         "fallback": "stabilize_economy",
+        "default_slot": "sultan",
         "axis_overrides": {"tempo": 25.0, "investment": 88.0, "supply": 82.0},
     },
     "siege": {
         "template": "siege_fortress",
         "fallback": "fortify_keep",
+        "default_slot": "pig",
         "axis_overrides": {"breach": 92.0, "fortification": 80.0, "commitment": 35.0},
     },
     "turtle": {
         "template": "siege_fortress",
         "fallback": "fortify_keep",
+        "default_slot": "frederick",
         "axis_overrides": {
             "tempo": 15.0,
             "recovery": 88.0,
@@ -76,12 +102,60 @@ ARCHETYPE_PRESETS: Mapping[str, Mapping[str, Any]] = {
     "team": {
         "template": "quartermaster",
         "fallback": "support_ally",
+        "default_slot": "phillip",
         "axis_overrides": {"support": 92.0, "recovery": 78.0, "investment": 62.0},
     },
 }
 
 
-def build_scaffold_spec(name: str, archetype: str = "rush") -> dict[str, Any]:
+def validate_custom_lobby_slot(
+    slot: str, *, allow_collision: bool = False
+) -> tuple[str, str | None]:
+    """Validate a custom lobby slot and guard against collisions with the 5 built-in packs."""
+    cleaned = str(slot).strip().lower()
+    if cleaned not in LOBBY_SLOTS:
+        raise ValueError(
+            f"Unknown lobby slot {slot!r}; choose from {list(LOBBY_SLOTS)} "
+            f"(free non-colliding slots: {list(FREE_LOBBY_SLOTS)})"
+        )
+    if cleaned in BUILTIN_LOBBY_SLOTS:
+        owner = BUILTIN_LOBBY_SLOTS[cleaned]
+        msg = (
+            f"Lobby slot {cleaned!r} collides with built-in personality {owner!r} "
+            f"(reserved built-in slots: {sorted(BUILTIN_LOBBY_SLOTS)}; "
+            f"free slots: {list(FREE_LOBBY_SLOTS)})"
+        )
+        if not allow_collision:
+            raise ValueError(msg)
+        return cleaned, msg
+    return cleaned, None
+
+
+def _extract_author_lobby_slot(
+    raw: Mapping[str, Any],
+) -> tuple[dict[str, Any], str | None, list[str]]:
+    """Separate creator-level optional `lobby_slot` from strict `strategy-author.v1` fields."""
+    core = dict(raw)
+    if "lobby_slot" not in core:
+        return core, None, []
+    slot_val = core.pop("lobby_slot")
+    if not isinstance(slot_val, str) or slot_val.strip().lower() not in LOBBY_SLOTS:
+        return (
+            core,
+            None,
+            [f"lobby_slot={slot_val!r} not in {LOBBY_SLOTS}"],
+        )
+    return core, slot_val.strip().lower(), []
+
+
+def build_scaffold_spec(
+    name: str,
+    archetype: str = "rush",
+    *,
+    slot: str | None = None,
+    fairness_profile: str = DEFAULT_FAIRNESS_PROFILE,
+    allow_slot_collision: bool = False,
+) -> dict[str, Any]:
     """Create a validated `strategy-author.v1` JSON dict for the requested archetype."""
     if archetype not in ARCHETYPE_PRESETS:
         raise ValueError(
@@ -89,20 +163,29 @@ def build_scaffold_spec(name: str, archetype: str = "rush") -> dict[str, Any]:
         )
     preset = ARCHETYPE_PRESETS[archetype]
     template = str(preset["template"])
+    chosen_slot = (
+        str(preset.get("default_slot", DEFAULT_CUSTOM_LOBBY_SLOT)) if slot is None else slot
+    )
+    resolved_slot, _warn = validate_custom_lobby_slot(
+        chosen_slot, allow_collision=allow_slot_collision
+    )
     axes = default_axes_for_template(template)
     for k, v in preset.get("axis_overrides", {}).items():
         if k in AUTHOR_AXES:
             axes[k] = float(v)
-    raw: dict[str, Any] = {
+    author_core: dict[str, Any] = {
         "schema": AUTHOR_SCHEMA_VERSION,
         "id": _slugify_pack_id(name, template),
         "name": name.strip(),
         "template": template,
         "axes": {k: round(float(axes[k]), 2) for k in AUTHOR_AXES},
         "fallback": str(preset["fallback"]),
+        "overrides": {"fairness_profile": str(fairness_profile)},
     }
-    # Fail-closed verification that the generated scaffold is 100% schema-valid.
-    AuthorSpec.from_dict(raw)
+    # Fail-closed verification that the generated strategy-author.v1 core is 100% schema-valid.
+    AuthorSpec.from_dict(author_core)
+    raw = dict(author_core)
+    raw["lobby_slot"] = resolved_slot
     return raw
 
 
@@ -125,10 +208,16 @@ def validate_json_data(raw: Any) -> tuple[str, AIPackV2, list[str]]:
     if not isinstance(raw, Mapping):
         return "unknown", None, ["Root JSON value must be an object"]  # type: ignore[return-value]
     if raw.get("schema") == AUTHOR_SCHEMA_VERSION:
+        core, author_slot, slot_errors = _extract_author_lobby_slot(raw)
+        if slot_errors:
+            return AUTHOR_SCHEMA_VERSION, None, slot_errors  # type: ignore[return-value]
         try:
-            spec = AuthorSpec.from_dict(raw)
+            spec = AuthorSpec.from_dict(core)
             compiled = compile_author_spec(spec)
-            pack = validate_pack(compiled.pack_v2.to_dict())
+            pack_dict = compiled.pack_v2.to_dict()
+            if author_slot is not None:
+                pack_dict["lobby_slot"] = author_slot
+            pack = validate_pack(pack_dict)
             conflicts = list(check_pack_fairness_conflicts(pack))
             return AUTHOR_SCHEMA_VERSION, pack, conflicts
         except (AuthorValidationError, PackValidationError) as exc:
@@ -209,8 +298,30 @@ def _make_switch_sv(
     )
 
 
-def simulate_pack_switches(pack: AIPackV2) -> dict[str, Any]:
+def _balance_unit_gold_costs(balance: str) -> dict[int, int]:
+    key = str(balance).strip().lower()
+    base = {int(k): int(v) for k, v in corpus.VANILLA.unit_gold_cost.items()}
+    if key == "vanilla":
+        return base
+    if key == "ascension":
+        base.update(_ASCENSION_UNIT_GOLD_OVERRIDES)
+        return base
+    raise ValueError(f"Unsupported balance {balance!r}; expected 'vanilla' or 'ascension'")
+
+
+def simulate_pack_switches(
+    pack: AIPackV2,
+    *,
+    balance: str = "vanilla",
+    unit_gold_costs: Mapping[int, int] | None = None,
+) -> dict[str, Any]:
     """Run an offline MindEngine posture sweep across canonical match regimes + crisis recovery."""
+    bal = str(balance).strip().lower()
+    eff_costs = (
+        {int(k): int(v) for k, v in unit_gold_costs.items()}
+        if unit_gold_costs is not None
+        else _balance_unit_gold_costs(bal)
+    )
     raw_dwell = int(pack.portfolio.min_phase_dwell_ticks)
     dwell = max(400, raw_dwell)
     # Run multiple belief steps after dwell expires so Bayesian posture beliefs converge cleanly.
@@ -401,7 +512,11 @@ def simulate_pack_switches(pack: AIPackV2) -> dict[str, Any]:
                 own_lord_hp=step_spec["own_lord_hp"],
                 fairness=pack.fairness_profile,
             )
-            bundle = engine.evaluate(sv, st, context=DecisionContext(monthly_wood_burn=20.0))
+            bundle = engine.evaluate(
+                sv,
+                st,
+                context=DecisionContext(monthly_wood_burn=20.0, unit_gold_costs=eff_costs),
+            )
             switched_any = switched_any or bool(bundle.switched_ace)
         assert bundle is not None
         seen_aces.add(bundle.active_ace)
@@ -426,6 +541,7 @@ def simulate_pack_switches(pack: AIPackV2) -> dict[str, Any]:
     return {
         "pack_id": pack.id,
         "pack_name": pack.name,
+        "balance": bal,
         "primary_strategy": pack.portfolio.primary_strategy,
         "defined_aces": [a.id for a in pack.portfolio.aces],
         "distinct_aces_activated": sorted(seen_aces),
@@ -435,26 +551,77 @@ def simulate_pack_switches(pack: AIPackV2) -> dict[str, Any]:
     }
 
 
+def simulate_pack_switches_both_balances(pack: AIPackV2) -> dict[str, Any]:
+    """Compare MindEngine posture switching across Vanilla 1.41 and Ascension unit-cost balances."""
+    vanilla_rep = simulate_pack_switches(pack, balance="vanilla")
+    ascension_rep = simulate_pack_switches(pack, balance="ascension")
+    v_rows = {r["scenario"]: r for r in vanilla_rep["scenarios"]}
+    a_rows = {r["scenario"]: r for r in ascension_rep["scenarios"]}
+    divergent = [
+        scen
+        for scen in v_rows
+        if (
+            v_rows[scen]["active_ace"] != a_rows[scen]["active_ace"]
+            or v_rows[scen]["active_strategy"] != a_rows[scen]["active_strategy"]
+        )
+    ]
+    return {
+        "pack_id": pack.id,
+        "pack_name": pack.name,
+        "primary_strategy": pack.portfolio.primary_strategy,
+        "balances": {"vanilla": vanilla_rep, "ascension": ascension_rep},
+        "divergent_scenarios": divergent,
+    }
+
+
 def _cmd_scaffold(args: argparse.Namespace) -> int:
-    spec = build_scaffold_spec(args.name, args.archetype)
+    if args.slot is not None:
+        _, warn = validate_custom_lobby_slot(args.slot, allow_collision=args.allow_slot_collision)
+        if warn:
+            print(f"WARNING: {warn}", file=sys.stderr)
+    spec = build_scaffold_spec(
+        args.name,
+        args.archetype,
+        slot=args.slot,
+        allow_slot_collision=args.allow_slot_collision,
+    )
     out_path = Path(args.out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
     print(
-        f"PASS scaffold: wrote {AUTHOR_SCHEMA_VERSION} ({args.archetype}, template={spec['template']}) "
-        f"-> {out_path}"
+        f"PASS scaffold: wrote {AUTHOR_SCHEMA_VERSION} ({args.archetype}, template={spec['template']}, "
+        f"slot={spec['lobby_slot']}, fairness={spec['overrides']['fairness_profile']}) -> {out_path}"
     )
     return 0
 
 
 def _cmd_compile(args: argparse.Namespace) -> int:
     raw = _load_json_file(Path(args.author_json))
+    if not isinstance(raw, Mapping):
+        print("FAIL compile: Root JSON value must be an object", file=sys.stderr)
+        return 1
+    core, author_slot, slot_errors = _extract_author_lobby_slot(raw)
+    if slot_errors:
+        print("FAIL compile:\n  - " + "\n  - ".join(slot_errors), file=sys.stderr)
+        return 1
     try:
-        res = compile_author_spec(raw)
+        res = compile_author_spec(core)
         pack_dict = res.pack_v2.to_dict()
+        chosen_slot = args.slot if args.slot is not None else author_slot
+        if chosen_slot is not None:
+            resolved_slot, warn = validate_custom_lobby_slot(
+                chosen_slot, allow_collision=args.allow_slot_collision
+            )
+            if warn:
+                print(f"WARNING: {warn}", file=sys.stderr)
+            pack_dict["lobby_slot"] = resolved_slot
+        elif pack_dict.get("lobby_slot") in BUILTIN_LOBBY_SLOTS and pack_dict.get(
+            "id"
+        ) != BUILTIN_LOBBY_SLOTS.get(pack_dict.get("lobby_slot", "")):
+            pack_dict["lobby_slot"] = DEFAULT_CUSTOM_LOBBY_SLOT
         validated = validate_pack(pack_dict)
         conflicts = check_pack_fairness_conflicts(validated)
-    except (AuthorValidationError, PackValidationError) as exc:
+    except (AuthorValidationError, PackValidationError, ValueError) as exc:
         print(f"FAIL compile: {exc}", file=sys.stderr)
         return 1
     if conflicts:
@@ -473,7 +640,8 @@ def _cmd_compile(args: argparse.Namespace) -> int:
         )
     print(
         f"PASS compile: {validated.id} ({validated.name}) -> {out_path} "
-        f"[primary={validated.portfolio.primary_strategy}, fp={res.pack_fingerprint[:12]}, "
+        f"[slot={validated.lobby_slot}, fairness={validated.fairness_profile}, "
+        f"primary={validated.portfolio.primary_strategy}, fp={res.pack_fingerprint[:12]}, "
         f"traces={len(res.scenario_traces)}]"
     )
     return 0
@@ -492,9 +660,16 @@ def _cmd_validate(args: argparse.Namespace) -> int:
         for err in errors:
             print(f"  - {err}", file=sys.stderr)
         return 1
+    builtin_owner = BUILTIN_LOBBY_SLOTS.get(pack.lobby_slot)
+    if builtin_owner is not None and pack.id != builtin_owner:
+        print(
+            f"WARNING: lobby_slot {pack.lobby_slot!r} collides with built-in personality "
+            f"{builtin_owner!r}; choose a free slot from {list(FREE_LOBBY_SLOTS)}.",
+            file=sys.stderr,
+        )
     aces = ", ".join(f"{a.id}:{a.strategy}({a.weight:.2f})" for a in pack.portfolio.aces)
     print(
-        f"PASS validate ({fmt}): id={pack.id}, name={pack.name!r}, "
+        f"PASS validate ({fmt}): id={pack.id}, name={pack.name!r}, slot={pack.lobby_slot}, "
         f"fairness={pack.fairness_profile}, primary={pack.portfolio.primary_strategy}, "
         f"aces=[{aces}]"
     )
@@ -514,6 +689,36 @@ def _cmd_simulate_switches(args: argparse.Namespace) -> int:
         for err in errors:
             print(f"  - {err}", file=sys.stderr)
         return 1
+    if args.both_balances:
+        comp = simulate_pack_switches_both_balances(pack)
+        if args.json:
+            print(json.dumps(comp, indent=2))
+            return 0
+        print(
+            f"Switch Simulation (Vanilla vs Ascension): {comp['pack_name']} ({comp['pack_id']}) "
+            f"[primary={comp['primary_strategy']}]"
+        )
+        for bal_name in ("vanilla", "ascension"):
+            rep = comp["balances"][bal_name]
+            print(f"\n[{bal_name.upper()}]")
+            print(
+                f"{'Scenario':<21} {'Active Ace':<20} {'Active Strategy':<24} {'Switched':<9} {'Margin':>7}"
+            )
+            print("-" * 85)
+            for row in rep["scenarios"]:
+                print(
+                    f"{row['scenario']:<21} {row['active_ace']:<20} {row['active_strategy']:<24} "
+                    f"{str(row['switched_ace']):<9} {float(row['margin']):>7.3f}"
+                )
+            print(
+                f"Distinct aces reached ({bal_name}): {len(rep['distinct_aces_activated'])}/"
+                f"{len(rep['defined_aces'])} ({', '.join(rep['distinct_aces_activated'])})"
+            )
+        print(
+            "\nDivergent scenarios (vanilla vs ascension): "
+            + (", ".join(comp["divergent_scenarios"]) if comp["divergent_scenarios"] else "none")
+        )
+        return 0
     report = simulate_pack_switches(pack)
     if args.json:
         print(json.dumps(report, indent=2))
@@ -555,11 +760,36 @@ def build_parser() -> argparse.ArgumentParser:
         default="rush",
         help="Starter archetype preset (default: rush).",
     )
+    p_scaf.add_argument(
+        "--slot",
+        default=None,
+        help=(
+            "SHC lobby slot for this custom AI (defaults to a free non-colliding slot; "
+            f"free slots: {', '.join(FREE_LOBBY_SLOTS)})."
+        ),
+    )
+    p_scaf.add_argument(
+        "--allow-slot-collision",
+        action="store_true",
+        default=False,
+        help="Warn instead of failing if --slot collides with a built-in personality slot.",
+    )
     p_scaf.set_defaults(func=_cmd_scaffold)
 
     p_comp = sub.add_parser("compile", help="Compile strategy-author.v1 into ai-pack.v2 JSON.")
     p_comp.add_argument("author_json", help="Input strategy-author.v1 JSON path.")
     p_comp.add_argument("--out", required=True, help="Output ai-pack.v2 JSON path.")
+    p_comp.add_argument(
+        "--slot",
+        default=None,
+        help="Optional SHC lobby slot override for the compiled ai-pack.v2 pack.",
+    )
+    p_comp.add_argument(
+        "--allow-slot-collision",
+        action="store_true",
+        default=False,
+        help="Warn instead of failing if --slot collides with a built-in personality slot.",
+    )
     p_comp.add_argument(
         "--policy-out",
         default=None,
@@ -576,6 +806,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Run an offline posture sweep through MindEngine and report ace switches.",
     )
     p_sim.add_argument("pack_json", help="Path to ai-pack.v2 or strategy-author.v1 JSON.")
+    p_sim.add_argument(
+        "--both-balances",
+        action="store_true",
+        default=False,
+        help="Compare Vanilla 1.41 and Ascension balance switching side by side.",
+    )
     p_sim.add_argument(
         "--json",
         action="store_true",

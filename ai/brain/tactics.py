@@ -85,6 +85,50 @@ def _dist(a: tuple[int, int], b: tuple[int, int]) -> float:
     return math.hypot(a[0] - b[0], a[1] - b[1])
 
 
+def _resolve_unit_ranges(
+    unit_ranges: dict[int, float] | None = None,
+    *,
+    rules=None,
+    fight: dict | None = None,
+) -> dict[int, float] | None:
+    """Resolve live weapon range overrides: `unit_ranges` > `fight["reach"]` > `rules.unit_range`."""
+    source = unit_ranges
+    if source is None and isinstance(fight, dict):
+        source = fight.get("reach")
+    if source is None and rules is not None:
+        source = getattr(rules, "unit_range", None) or getattr(rules, "unit_nominal_range", None)
+    if not source:
+        return None
+    resolved: dict[int, float] = {}
+    for k, v in source.items():
+        try:
+            ki = int(k)
+            vf = float(v)
+        except (TypeError, ValueError):
+            continue
+        if vf > 0:
+            resolved[ki] = vf
+    return resolved or None
+
+
+def _unit_reach(
+    unit_type: int,
+    *,
+    max_range: float | None = None,
+    resolved_ranges: dict[int, float] | None = None,
+    fallback: float = 12.0,
+) -> float:
+    if max_range is not None:
+        return float(max_range)
+    if resolved_ranges is not None and unit_type in resolved_ranges:
+        return resolved_ranges[unit_type]
+    if unit_type in facts.RANGE:
+        return float(facts.RANGE[unit_type])
+    if unit_type in facts.ENGINES:
+        return float(facts.ENGINES[unit_type]["reach"])
+    return fallback
+
+
 def _unit_threat_dps(unit_type: int) -> float:
     """Estimate combat danger rate of an enemy unit type from OpenSHC tables."""
     melee_row = facts.MELEE.get(unit_type, {})
@@ -140,16 +184,14 @@ def score_focus_fire_target(
     enemy: dict,
     own_keep: tuple[int, int] | None = None,
     max_range: float | None = None,
+    *,
+    unit_ranges: dict[int, float] | None = None,
+    rules=None,
+    fight: dict | None = None,
 ) -> FocusTarget | None:
     """Score a single enemy target for focus-fire (finish wounded + eliminate high-DPS threats)."""
-    reach = max_range
-    if reach is None:
-        if shooter_type in facts.RANGE:
-            reach = float(facts.RANGE[shooter_type])
-        elif shooter_type in facts.ENGINES:
-            reach = float(facts.ENGINES[shooter_type]["reach"])
-        else:
-            reach = 12.0  # melee engagement selection radius
+    resolved = _resolve_unit_ranges(unit_ranges, rules=rules, fight=fight)
+    reach = _unit_reach(shooter_type, max_range=max_range, resolved_ranges=resolved)
     pos = (int(enemy["x"]), int(enemy["y"]))
     d = _dist(shooter_tile, pos)
     if d > reach:
@@ -191,12 +233,26 @@ def select_focus_fire_target(
     enemies: list[dict],
     own_keep: tuple[int, int] | None = None,
     max_range: float | None = None,
+    *,
+    unit_ranges: dict[int, float] | None = None,
+    rules=None,
+    fight: dict | None = None,
 ) -> FocusTarget | None:
     """Select the single best focus-fire target for a unit."""
+    resolved = _resolve_unit_ranges(unit_ranges, rules=rules, fight=fight)
     scored = [
         item
         for enemy in enemies
-        if (item := score_focus_fire_target(shooter_tile, shooter_type, enemy, own_keep, max_range))
+        if (
+            item := score_focus_fire_target(
+                shooter_tile,
+                shooter_type,
+                enemy,
+                own_keep,
+                max_range,
+                unit_ranges=resolved,
+            )
+        )
         is not None
     ]
     if not scored:
@@ -210,6 +266,10 @@ def assign_focus_fire(
     enemies: list[dict],
     own_keep: tuple[int, int] | None = None,
     allow_overkill: bool = False,
+    *,
+    unit_ranges: dict[int, float] | None = None,
+    rules=None,
+    fight: dict | None = None,
 ) -> dict[int, int]:
     """Assign each shooter to an enemy target with strict overkill prevention.
 
@@ -221,6 +281,7 @@ def assign_focus_fire(
     """
     if not shooters or not enemies:
         return {}
+    resolved = _resolve_unit_ranges(unit_ranges, rules=rules, fight=fight)
     initial_hp = {
         int(e["nr"]): int(e.get("hp", facts.HEALTH.get(int(e["type"]), 10000)))
         for e in enemies
@@ -236,14 +297,20 @@ def assign_focus_fire(
         stype = int(shooter["type"])
         spos = (int(shooter["x"]), int(shooter["y"]))
         live_candidates = [dict(by_id[eid], hp=hp) for eid, hp in remaining_hp.items() if hp > 0]
-        best = select_focus_fire_target(spos, stype, live_candidates, own_keep=own_keep)
+        best = select_focus_fire_target(
+            spos, stype, live_candidates, own_keep=own_keep, unit_ranges=resolved
+        )
         if best is None and allow_overkill:
             # Spread backup shots onto the least-overkilled valid in-range threat rather than
             # piling onto a low-HP target that already received lethal damage.
             in_range = [
                 item
                 for enemy in by_id.values()
-                if (item := score_focus_fire_target(spos, stype, enemy, own_keep=own_keep))
+                if (
+                    item := score_focus_fire_target(
+                        spos, stype, enemy, own_keep=own_keep, unit_ranges=resolved
+                    )
+                )
                 is not None
             ]
             if in_range:
@@ -290,9 +357,13 @@ def horse_archer_kite_step(
     blocked: set[tuple[int, int]] | frozenset[tuple[int, int]] = frozenset(),
     min_safe_range: float = 16.0,
     optimal_range: float = 34.0,
-    max_fire_range: float = 50.0,
+    max_fire_range: float | None = None,
     step_tiles: int = 8,
     strafe_sign: int = 1,
+    *,
+    unit_ranges: dict[int, float] | None = None,
+    rules=None,
+    fight: dict | None = None,
 ) -> KiteOrder:
     """Compute a kiting movement vector & target for a Horse Archer (`UT_A_HARCHER = 74`).
 
@@ -305,6 +376,18 @@ def horse_archer_kite_step(
     """
     if not enemies:
         return KiteOrder(unit_id, "hold_fire", tuple(unit_pos), None, math.inf)
+
+    resolved = _resolve_unit_ranges(unit_ranges, rules=rules, fight=fight)
+    if max_fire_range is None:
+        if resolved is not None and facts.HORSE_ARCHER in resolved:
+            eff_max_fire = max(min_safe_range + 2.0, resolved[facts.HORSE_ARCHER] - 4.0)
+            eff_optimal = min(optimal_range, max(min_safe_range + 2.0, eff_max_fire - 6.0))
+        else:
+            eff_max_fire = 50.0
+            eff_optimal = optimal_range
+    else:
+        eff_max_fire = float(max_fire_range)
+        eff_optimal = optimal_range
 
     obst = frozenset(blocked)
     target = select_focus_fire_target(unit_pos, facts.HORSE_ARCHER, enemies, max_range=400.0)
@@ -370,9 +453,9 @@ def horse_archer_kite_step(
         dest = _pick_valid_tile(repulse_x, repulse_y)
         return KiteOrder(unit_id, "kite_back", dest, target_id, nearest_d)
 
-    if nearest_d > max_fire_range:
+    if nearest_d > eff_max_fire:
         # Advance smoothly into firing range (stopping near optimal_range)
-        advance_dist = min(step_tiles, max(1, round(nearest_d - optimal_range)))
+        advance_dist = min(step_tiles, max(1, round(nearest_d - eff_optimal)))
         dx = nearest_pos[0] - unit_pos[0]
         dy = nearest_pos[1] - unit_pos[1]
         norm = max(1e-6, math.hypot(dx, dy))
@@ -388,8 +471,8 @@ def horse_archer_kite_step(
     dy = nearest_pos[1] - unit_pos[1]
     tang_x = -dy * strafe_sign
     tang_y = dx * strafe_sign
-    # Slight radial correction toward `optimal_range`
-    radial_err = (nearest_d - optimal_range) / max(1.0, optimal_range)
+    # Slight radial correction toward `eff_optimal`
+    radial_err = (nearest_d - eff_optimal) / max(1.0, eff_optimal)
     dest = _pick_valid_tile(tang_x + dx * radial_err * 0.35, tang_y + dy * radial_err * 0.35)
     return KiteOrder(unit_id, "circle_strafe", dest, target_id, nearest_d)
 
@@ -400,9 +483,14 @@ def plan_horse_archer_kiting(
     blocked: set[tuple[int, int]] | frozenset[tuple[int, int]] = frozenset(),
     min_safe_range: float = 16.0,
     optimal_range: float = 34.0,
-    max_fire_range: float = 50.0,
+    max_fire_range: float | None = None,
+    *,
+    unit_ranges: dict[int, float] | None = None,
+    rules=None,
+    fight: dict | None = None,
 ) -> list[KiteOrder]:
     """Plan kiting vectors for a group of Horse Archers, alternating strafe sides."""
+    resolved = _resolve_unit_ranges(unit_ranges, rules=rules, fight=fight)
     orders: list[KiteOrder] = []
     for idx, unit in enumerate(sorted(horse_archers, key=lambda u: int(u["nr"]))):
         sign = 1 if idx % 2 == 0 else -1
@@ -416,6 +504,7 @@ def plan_horse_archer_kiting(
                 optimal_range=optimal_range,
                 max_fire_range=max_fire_range,
                 strafe_sign=sign,
+                unit_ranges=resolved,
             )
         )
     return orders
@@ -448,19 +537,31 @@ class WeavePlan:
     rally_start_step: int = 1
 
 
-def _in_threat_arc(tile: tuple[int, int], threats: list[dict]) -> list[dict]:
+def _in_threat_arc(
+    tile: tuple[int, int],
+    threats: list[dict],
+    resolved_ranges: dict[int, float] | None = None,
+) -> list[dict]:
     active = []
     for t in threats:
         tpos = (int(t["x"]), int(t["y"]))
         utype = int(t.get("type", facts.CROSSBOWMAN))
-        reach = float(t.get("range", ANTI_PROJECTILE_RANGES.get(utype, 54.0)))
+        default_reach = (
+            resolved_ranges[utype]
+            if (resolved_ranges is not None and utype in resolved_ranges)
+            else ANTI_PROJECTILE_RANGES.get(utype, 54.0)
+        )
+        reach = float(t.get("range", default_reach))
         if _dist(tile, tpos) <= reach:
             active.append(t)
     return active
 
 
 def _segment_entry_progress(
-    a: tuple[int, int], b: tuple[int, int], threats: list[dict]
+    a: tuple[int, int],
+    b: tuple[int, int],
+    threats: list[dict],
+    resolved_ranges: dict[int, float] | None = None,
 ) -> tuple[float | None, list[dict]]:
     """Return `(earliest_entry_dist, intersecting_threats)` where straight segment `a -> b` enters
     any threat's firing arc, or `(None, [])` if the straight line stays completely clear of all arcs.
@@ -469,7 +570,7 @@ def _segment_entry_progress(
     dy = b[1] - a[1]
     seg_len = math.hypot(dx, dy)
     if seg_len < 1e-6:
-        in_arc = _in_threat_arc(a, threats)
+        in_arc = _in_threat_arc(a, threats, resolved_ranges)
         return (0.0 if in_arc else None), in_arc
     ux, uy = dx / seg_len, dy / seg_len
     earliest: float | None = None
@@ -477,7 +578,12 @@ def _segment_entry_progress(
     for t in threats:
         tx, ty = float(t["x"]), float(t["y"])
         utype = int(t.get("type", facts.CROSSBOWMAN))
-        reach = float(t.get("range", ANTI_PROJECTILE_RANGES.get(utype, 54.0)))
+        default_reach = (
+            resolved_ranges[utype]
+            if (resolved_ranges is not None and utype in resolved_ranges)
+            else ANTI_PROJECTILE_RANGES.get(utype, 54.0)
+        )
+        reach = float(t.get("range", default_reach))
         # Solve |(a + s*u) - t|^2 <= reach^2 for s in [0, seg_len]
         fx, fy = a[0] - tx, a[1] - ty
         proj = -(fx * ux + fy * uy)
@@ -523,6 +629,10 @@ def plan_anti_projectile_weave(
     max_waypoints: int = facts.MAX_RALLY_POINTS,
     side: int = 1,
     occupied_rally_slots: int = 0,
+    *,
+    unit_ranges: dict[int, float] | None = None,
+    rules=None,
+    fight: dict | None = None,
 ) -> WeavePlan:
     """Build alternating zig-zag waypoints to dodge Crossbowmen & Tower Ballistas.
 
@@ -537,6 +647,7 @@ def plan_anti_projectile_weave(
     """
     obst = frozenset(blocked)
     walls = frozenset(wall_tiles)
+    resolved = _resolve_unit_ranges(unit_ranges, rules=rules, fight=fight)
     occupied = max(0, min(facts.MAX_RALLY_POINTS, int(occupied_rally_slots)))
     remaining_slots = max(0, facts.MAX_RALLY_POINTS - occupied)
     cap = min(max(0, int(max_waypoints)), remaining_slots)
@@ -583,11 +694,11 @@ def plan_anti_projectile_weave(
     progress = 0.0
 
     while len(waypoints) < cap and fortress.chessboard(cur, target) > 0:
-        active = _in_threat_arc(cur, threats)
+        active = _in_threat_arc(cur, threats, resolved)
         remaining = axis_len - progress
 
         if not active:
-            entry_dist, crossing = _segment_entry_progress(cur, target, threats)
+            entry_dist, crossing = _segment_entry_progress(cur, target, threats, resolved)
             if not crossing:
                 if target != cur and _tile_wall_safe(target, obst, walls):
                     waypoints.append(target)
@@ -606,7 +717,7 @@ def plan_anti_projectile_weave(
                 if (
                     approach != cur
                     and _tile_wall_safe(approach, obst, walls)
-                    and not _in_threat_arc(approach, threats)
+                    and not _in_threat_arc(approach, threats, resolved)
                 ):
                     waypoints.append(approach)
                     cur = approach

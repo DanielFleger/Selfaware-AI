@@ -13,11 +13,17 @@ from __future__ import annotations
 import hashlib
 import json
 import weakref
+from typing import Any
 
+from ai.corpus.openshc_physics import discrete_scaling
 from ai.corpus.schema import LiveRuleset
+
+TOOLKIT_PROJECTION_VERSION = "openshc-tools-ai.v1"
 
 _BALANCE_FP_CACHE: dict[int, tuple[weakref.ref[LiveRuleset], str]] = {}
 _PHYSICS_FP_CACHE: dict[int, tuple[weakref.ref[LiveRuleset], str]] = {}
+_TOOLKIT_BALANCE_FP_CACHE: dict[int, tuple[weakref.ref[LiveRuleset], str]] = {}
+_TOOLKIT_PHYSICS_FP_CACHE: dict[int, tuple[weakref.ref[LiveRuleset], str]] = {}
 
 
 def _cache_get(
@@ -162,3 +168,141 @@ def layout_fingerprint(
     }
     raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()[:16]
+
+
+def toolkit_balance_payload(rules: LiveRuleset) -> dict[str, Any]:
+    """Project `LiveRuleset` onto the exact `OpenSHC-Tools-AI` canonical balance JSON schema.
+
+    Schema version: `TOOLKIT_PROJECTION_VERSION` (`openshc-tools-ai.v1`).
+    Produces the exact JSON structure hashed by `openshc_facts.balance.balance_fingerprint`
+    and `js/openshc-balance.mjs:balanceFingerprint` so cross-repo digests match bit-for-bit.
+    """
+    beer_thresholds = [int(x) for x in rules.ale.thresholds]
+    beer_multipliers = (
+        [int(x) for x in rules.ale.multipliers] if rules.ale.multipliers is not None else None
+    )
+    beer_bonuses = (
+        [
+            discrete_scaling(t, rules.ale.thresholds, rules.ale.multipliers)
+            for t in rules.ale.thresholds
+        ]
+        if rules.ale.multipliers is not None
+        else [int(x) for x in rules.ale.bonuses]
+    )
+
+    religion_thresholds = [int(x) for x in rules.religion.thresholds]
+    religion_multipliers = (
+        [int(x) for x in rules.religion.multipliers]
+        if rules.religion.multipliers is not None
+        else None
+    )
+    religion_bonuses = (
+        [
+            discrete_scaling(t, rules.religion.thresholds, rules.religion.multipliers)
+            for t in rules.religion.thresholds
+        ]
+        if rules.religion.multipliers is not None
+        else [int(x) for x in rules.religion.bonuses]
+    )
+
+    return {
+        "tax": [
+            int(rules.tax.neutral_level),
+            [int(x) for x in rules.tax.pop_weekly],
+            [int(x) for x in rules.tax.gold_x100],
+        ],
+        "food": [
+            [int(x) for x in rules.food.ration_pop],
+            [int(x) for x in rules.food.variety_pop],
+            int(rules.food.food_clock),
+        ],
+        "fear": [
+            [int(x) for x in rules.fear.pop_weekly],
+            [int(x) for x in rules.fear.productivity],
+            [int(x) for x in rules.fear.combat_pct],
+            int(rules.fear.coverage_shift),
+        ],
+        "beer": [
+            beer_thresholds,
+            beer_bonuses,
+            beer_multipliers,
+            int(rules.ale.coverage_per_inn),
+            int(rules.ale.flagons_per_barrel),
+            int(rules.ale.flagon_cap),
+        ],
+        "religion": [
+            religion_thresholds,
+            religion_bonuses,
+            religion_multipliers,
+            int(rules.religion.church_bonus),
+            int(rules.religion.cathedral_bonus),
+        ],
+        "crowding": [
+            [int(x) for x in rules.crowding_thresholds],
+            [int(x) for x in rules.crowding_penalties],
+        ],
+        "pgr": [int(x) for x in rules.peasant_clock_skirmish],
+        "costs": [
+            [int(k), [int(c) for c in v]]
+            for k, v in sorted(rules.building_costs.items(), key=lambda kv: int(kv[0]))
+        ],
+        "buy": [
+            [int(k), int(v)]
+            for k, v in sorted(rules.resource_buy.items(), key=lambda kv: int(kv[0]))
+        ],
+        "sell": [
+            [int(k), int(v)]
+            for k, v in sorted(rules.resource_sell.items(), key=lambda kv: int(kv[0]))
+        ],
+        "delivery": [
+            [int(k), int(v)]
+            for k, v in sorted(rules.resource_delivery.items(), key=lambda kv: int(kv[0]))
+        ],
+        "skirmish_bonus": [
+            [int(k), bool(v)]
+            for k, v in sorted(rules.resource_skirmish_bonus.items(), key=lambda kv: int(kv[0]))
+        ],
+        "units": [
+            [int(k), int(v)]
+            for k, v in sorted(rules.unit_gold_cost.items(), key=lambda kv: int(kv[0]))
+        ],
+        "flags": [bool(rules.global_skirmish_bonus), bool(rules.iron_double_pickup)],
+    }
+
+
+def toolkit_balance_fingerprint(rules: LiveRuleset) -> str:
+    """Deterministic 16-hex SHA-256 matching `OpenSHC-Tools-AI` (`openshc-tools-ai.v1`)."""
+    cached = _cache_get(_TOOLKIT_BALANCE_FP_CACHE, rules)
+    if cached is not None:
+        return cached
+    raw = json.dumps(toolkit_balance_payload(rules), separators=(",", ":"), sort_keys=True).encode(
+        "utf-8"
+    )
+    digest = hashlib.sha256(raw).hexdigest()[:16]
+    _cache_put(_TOOLKIT_BALANCE_FP_CACHE, rules, digest)
+    return digest
+
+
+def toolkit_physics_payload(rules: LiveRuleset) -> dict[str, Any]:
+    """Project `LiveRuleset` onto the exact `OpenSHC-Tools-AI` canonical physics JSON schema.
+
+    Schema version: `TOOLKIT_PROJECTION_VERSION` (`openshc-tools-ai.v1`).
+    """
+    return {
+        "iron_double_pickup": bool(rules.iron_double_pickup),
+        "global_skirmish_bonus": bool(rules.global_skirmish_bonus),
+        "food_clock": int(rules.food.food_clock),
+    }
+
+
+def toolkit_physics_fingerprint(rules: LiveRuleset) -> str:
+    """Deterministic 16-hex SHA-256 worker-physics digest matching `OpenSHC-Tools-AI`."""
+    cached = _cache_get(_TOOLKIT_PHYSICS_FP_CACHE, rules)
+    if cached is not None:
+        return cached
+    raw = json.dumps(toolkit_physics_payload(rules), separators=(",", ":"), sort_keys=True).encode(
+        "utf-8"
+    )
+    digest = hashlib.sha256(raw).hexdigest()[:16]
+    _cache_put(_TOOLKIT_PHYSICS_FP_CACHE, rules, digest)
+    return digest
