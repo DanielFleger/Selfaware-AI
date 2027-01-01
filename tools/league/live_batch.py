@@ -233,10 +233,24 @@ def collect_code_provenance(repo_root: Path | str | None = None) -> dict[str, An
 
     try:
         status_rc, status_raw = _run_git_bytes(
-            root, "status", "--porcelain=v2", "--branch", "--untracked-files=all"
+            root,
+            "-c",
+            "core.quotePath=false",
+            "status",
+            "--porcelain=v2",
+            "--branch",
+            "--untracked-files=all",
+            "-z",
         )
         if status_rc == 0:
-            for ln in status_raw.decode("utf-8", errors="replace").splitlines():
+            tokens = status_raw.split(b"\x00")
+            idx = 0
+            while idx < len(tokens):
+                raw_tok = tokens[idx]
+                idx += 1
+                if not raw_tok:
+                    continue
+                ln = raw_tok.decode("utf-8", errors="replace")
                 if ln.startswith("# branch.oid "):
                     oid = ln[len("# branch.oid ") :].strip()
                     if oid and oid != "(initial)":
@@ -244,12 +258,19 @@ def collect_code_provenance(repo_root: Path | str | None = None) -> dict[str, An
                 elif ln.startswith("#"):
                     continue
                 elif ln.startswith("? "):
-                    rel_path = ln[2:].strip().replace("\\", "/")
+                    rel_path = ln[2:].replace("\\", "/")
                     if rel_path.startswith(_UNTRACKED_SOURCE_PREFIXES):
-                        dirty_files.append(ln.rstrip())
+                        dirty_files.append(ln)
                         untracked_source_paths.append(rel_path)
+                elif ln.startswith("2 "):
+                    # Porcelain v2 `-z` rename/copy records emit a second NUL-delimited origPath.
+                    orig = ""
+                    if idx < len(tokens):
+                        orig = tokens[idx].decode("utf-8", errors="replace")
+                        idx += 1
+                    dirty_files.append(f"{ln}\t{orig}" if orig else ln)
                 elif ln.strip():
-                    dirty_files.append(ln.rstrip())
+                    dirty_files.append(ln)
             if git_head is None:
                 head_rc, head_raw = _run_git_bytes(root, "rev-parse", "HEAD")
                 head_txt = head_raw.decode("utf-8", errors="replace").strip()

@@ -1009,12 +1009,28 @@ def test_creator_ascension_unit_costs_match_real_ruleset_and_report_military_del
             assert asc_costs == {int(k): int(v) for k, v in loaded.unit_gold_cost.items()}
             break
 
-    # Human-readable CLI output surfaces military/economic divergence and limitation note
+    # Sovereign `tight_budget` MUST report real non-zero `required_chest` (defence_chest_gold > 0)
+    # and distinct Vanilla vs Ascension values (not hardcoded 0.0)!
     sovereign_json = REPO / "ai" / "personalities" / "sovereign" / "ai.json"
+    sov_pack = validate_pack(json.loads(sovereign_json.read_text(encoding="utf-8")))
+    sov_comp = creator.simulate_pack_switches_both_balances(sov_pack)
+    v_tb = {r["scenario"]: r for r in sov_comp["balances"]["vanilla"]["scenarios"]}["tight_budget"]
+    a_tb = {r["scenario"]: r for r in sov_comp["balances"]["ascension"]["scenarios"]}[
+        "tight_budget"
+    ]
+    assert v_tb["defence_chest_gold"] > 0.0
+    assert a_tb["defence_chest_gold"] > 0.0
+    assert a_tb["defence_chest_gold"] != v_tb["defence_chest_gold"]
+    assert "tight_budget" in sov_comp["military_action_divergent_scenarios"]
+    assert v_tb["military_action"] != a_tb["military_action"]
+
+    # Human-readable CLI output surfaces chest, military/economic divergence, cost deltas, and note
     capsys.readouterr()
     assert creator.main(["simulate-switches", str(sovereign_json), "--both-balances"]) == 0
     out = capsys.readouterr().out
+    assert "Chest" in out
     assert "Divergent military/economics scenarios (vanilla vs ascension):" in out
+    assert "Unit gold cost deltas" in out
     assert "tight_budget" in out
     assert "Note:" in out
 
@@ -1047,23 +1063,39 @@ def test_frozen_provenance_enforces_executing_repo_and_untracked_source_and_pack
     assert prov2["git_dirty"] is True
     assert prov2["code_hash"] != prov1["code_hash"]
 
+    # Non-ASCII Unicode untracked source file (`ai/überblick.py`) MUST NOT slip past git quoting!
+    unicode_repo = tmp_path / "unicode_exec_repo"
+    _init_temp_git_repo(unicode_repo)
+    assert live_batch.collect_code_provenance(unicode_repo)["git_dirty"] is False
+    unicode_src = unicode_repo / "ai" / "überblick.py"
+    unicode_src.parent.mkdir(parents=True, exist_ok=True)
+    unicode_src.write_text("MOD = 1\n", encoding="utf-8")
+    prov_u1 = live_batch.collect_code_provenance(unicode_repo)
+    assert prov_u1["git_dirty"] is True
+    assert any("ai/überblick.py" in entry for entry in prov_u1["dirty_files"])
+    unicode_src.write_text("MOD = 2\n", encoding="utf-8")
+    prov_u2 = live_batch.collect_code_provenance(unicode_repo)
+    assert prov_u2["git_dirty"] is True
+    assert prov_u2["code_hash"] != prov_u1["code_hash"]
+
     # Decoy `--repo-root` is clean, but executing REPO_ROOT is dirty -> BOTH runners fail closed!
     assert live_batch.collect_code_provenance(clean_decoy)["git_dirty"] is False
-    monkeypatch.setattr(live_batch, "REPO_ROOT", dirty_exec)
-    with pytest.raises(ValueError, match="dirty tracked git worktree"):
-        live_batch.run_live_league_batch(
-            instance="hillclimb-vanilla",
-            out_dir=tmp_path / "out_decoy_league",
-            frozen=True,
-            repo_root=clean_decoy,
-        )
-    with pytest.raises(ValueError, match="dirty tracked git worktree"):
-        live_batch.run_live_gauntlet_batch(
-            instance="hillclimb-vanilla",
-            out_dir=tmp_path / "out_decoy_gauntlet",
-            frozen=True,
-            repo_root=clean_decoy,
-        )
+    for dirty_root in (dirty_exec, unicode_repo):
+        monkeypatch.setattr(live_batch, "REPO_ROOT", dirty_root)
+        with pytest.raises(ValueError, match="dirty tracked git worktree"):
+            live_batch.run_live_league_batch(
+                instance="hillclimb-vanilla",
+                out_dir=tmp_path / "out_decoy_league",
+                frozen=True,
+                repo_root=clean_decoy,
+            )
+        with pytest.raises(ValueError, match="dirty tracked git worktree"):
+            live_batch.run_live_gauntlet_batch(
+                instance="hillclimb-vanilla",
+                out_dir=tmp_path / "out_decoy_gauntlet",
+                frozen=True,
+                repo_root=clean_decoy,
+            )
 
     # Custom pack colliding with built-in name (exact or case-insensitive) raises ValueError!
     builtin_samurai = live_batch.PACK_PATHS["SamurAI"]

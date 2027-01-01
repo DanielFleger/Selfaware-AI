@@ -38,6 +38,7 @@ from ai.corpus.schema import (
     UT_E_XBOW,
     UT_S_BALLISTA,
     UT_S_CATAPULT,
+    UT_S_FBALLISTA,
     VANILLA,
 )
 
@@ -855,6 +856,28 @@ def test_runtime_player_focus_fire_weave_and_means_use_live_ascension_rules():
     _, plan_asc = p_asc.dispatch_weave(200, pic_weave, [10], (140, 100))
     assert UT_E_XBOW in plan_van.active_threats
     assert plan_asc.active_threats == ()
+
+    # 2b. Tower Ballista (Vanilla 85 vs Ascension 68) at 75 tiles & Fire Ballista (54 vs 39) at 45 tiles!
+    #     Merging `rules.unit_range` with `fight["reach"]` MUST preserve siege ranges on both weave paths.
+    for threat_kind, dy in ((UT_S_BALLISTA, 75), (UT_S_FBALLISTA, 45)):
+        weave_calls_van.clear()
+        weave_calls_asc.clear()
+        pic_siege_weave = {
+            "home": (100, 100),
+            "positions": {10: (100, 100)},
+            "hostile": {99: (120, 100 + dy)},
+            "hostile_kinds": {99: threat_kind},
+        }
+        rem_v = p_van._dispatch_weave_orders(200, pic_siege_weave, [order])
+        rem_a = p_asc._dispatch_weave_orders(200, pic_siege_weave, [order])
+        assert rem_v == [] and len(weave_calls_van) == 1, f"Vanilla should weave for {threat_kind}"
+        assert rem_a == [order] and len(weave_calls_asc) == 0, (
+            f"Ascension must NOT weave at {dy} tiles for {threat_kind}"
+        )
+        _, pv = p_van.dispatch_weave(200, pic_siege_weave, [10], (140, 100))
+        _, pa = p_asc.dispatch_weave(200, pic_siege_weave, [10], (140, 100))
+        assert threat_kind in pv.active_threats
+        assert pa.active_threats == ()
 
     # 3. Player.means() uses active rules.peasant_clock_skirmish (Ascension pop 50 -> 400 vs Vanilla 200)
     p_van.income = lambda: 0.0

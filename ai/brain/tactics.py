@@ -91,24 +91,28 @@ def _resolve_unit_ranges(
     rules=None,
     fight: dict | None = None,
 ) -> dict[int, float] | None:
-    """Resolve live weapon range overrides: `unit_ranges` > `fight["reach"]` > `rules.unit_range`."""
-    source = unit_ranges
-    if source is None and isinstance(fight, dict):
-        source = fight.get("reach")
-    if source is None and rules is not None:
-        source = getattr(rules, "unit_range", None) or getattr(rules, "unit_nominal_range", None)
-    if not source:
-        return None
-    resolved: dict[int, float] = {}
-    for k, v in source.items():
-        try:
-            ki = int(k)
-            vf = float(v)
-        except (TypeError, ValueError):
-            continue
-        if vf > 0:
-            resolved[ki] = vf
-    return resolved or None
+    """Resolve live weapon range overrides with merged precedence:
+    `unit_ranges` > `fight["reach"]` > `rules.unit_range` (preserves siege/ballista ranges)."""
+    merged: dict[int, float] = {}
+    sources: list[dict] = []
+    if rules is not None:
+        r_map = getattr(rules, "unit_range", None) or getattr(rules, "unit_nominal_range", None)
+        if r_map:
+            sources.append(r_map)
+    if isinstance(fight, dict) and isinstance(fight.get("reach"), dict):
+        sources.append(fight["reach"])
+    if unit_ranges:
+        sources.append(unit_ranges)
+    for src in sources:
+        for k, v in src.items():
+            try:
+                ki = int(k)
+                vf = float(v)
+            except (TypeError, ValueError):
+                continue
+            if vf > 0:
+                merged[ki] = vf
+    return merged or None
 
 
 def _unit_reach(

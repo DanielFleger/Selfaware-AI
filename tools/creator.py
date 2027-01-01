@@ -425,20 +425,20 @@ def simulate_pack_switches(
             "tight_budget",
             {
                 "ticks": (raw_dwell + 100,),
-                "gold": 260,
+                "gold": 310,
                 "wood": 40,
                 "food": 50,
-                "own_units": _own_army(4, facts.ARCHER, 5000),
+                "own_units": _own_army(6, facts.ARAB_ARCHER, 5000),
                 "enemy_units": [
                     {
                         "nr": 140 + i,
                         "owner": 2,
-                        "type": facts.ARAB_SWORDSMAN,
-                        "x": 240 + i,
-                        "y": 240,
-                        "health": 16000,
+                        "type": facts.SLAVE,
+                        "x": 132 + i,
+                        "y": 100,
+                        "health": 1500,
                     }
-                    for i in range(4)
+                    for i in range(8)
                 ],
                 "enemy_buildings": {},
                 "own_lord_hp": 150000,
@@ -606,9 +606,13 @@ def simulate_pack_switches(
             None,
         )
         defence_chest = (
-            float(chest_gate.inputs.get("required_gold", 0.0))
-            if (chest_gate is not None and "required_gold" in chest_gate.inputs)
-            else float(mil_params.get("defence_chest_gold", 0.0))
+            float(chest_gate.inputs["required_chest"])
+            if (chest_gate is not None and "required_chest" in chest_gate.inputs)
+            else float(
+                chest_gate.inputs.get("required_gold", mil_params.get("defence_chest_gold", 0.0))
+                if chest_gate is not None
+                else mil_params.get("defence_chest_gold", 0.0)
+            )
         )
         results.append(
             {
@@ -656,6 +660,11 @@ def simulate_pack_switches_both_balances(pack: AIPackV2) -> dict[str, Any]:
             or v_rows[scen]["active_strategy"] != a_rows[scen]["active_strategy"]
         )
     ]
+    military_action_divergent = [
+        scen
+        for scen in v_rows
+        if v_rows[scen]["military_action"] != a_rows[scen]["military_action"]
+    ]
     military_divergent = [
         scen
         for scen in v_rows
@@ -679,6 +688,7 @@ def simulate_pack_switches_both_balances(pack: AIPackV2) -> dict[str, Any]:
         "primary_strategy": pack.portfolio.primary_strategy,
         "balances": {"vanilla": vanilla_rep, "ascension": ascension_rep},
         "divergent_scenarios": divergent,
+        "military_action_divergent_scenarios": military_action_divergent,
         "military_divergent_scenarios": military_divergent,
         "unit_gold_cost_deltas": cost_deltas,
         "comparison_note": (
@@ -817,13 +827,15 @@ def _cmd_simulate_switches(args: argparse.Namespace) -> int:
             rep = comp["balances"][bal_name]
             print(f"\n[{bal_name.upper()}]")
             print(
-                f"{'Scenario':<21} {'Active Ace':<20} {'Active Strategy':<24} {'Switched':<9} {'Margin':>7}"
+                f"{'Scenario':<21} {'Active Ace':<18} {'Active Strategy':<22} "
+                f"{'Switched':<9} {'Chest':>7} {'Margin':>7}"
             )
-            print("-" * 85)
+            print("-" * 90)
             for row in rep["scenarios"]:
                 print(
-                    f"{row['scenario']:<21} {row['active_ace']:<20} {row['active_strategy']:<24} "
-                    f"{str(row['switched_ace']):<9} {float(row['margin']):>7.3f}"
+                    f"{row['scenario']:<21} {row['active_ace']:<18} {row['active_strategy']:<22} "
+                    f"{str(row['switched_ace']):<9} {float(row['defence_chest_gold']):>7.1f} "
+                    f"{float(row['margin']):>7.3f}"
                 )
             print(
                 f"Distinct aces reached ({bal_name}): {len(rep['distinct_aces_activated'])}/"
@@ -834,12 +846,28 @@ def _cmd_simulate_switches(args: argparse.Namespace) -> int:
             + (", ".join(comp["divergent_scenarios"]) if comp["divergent_scenarios"] else "none")
         )
         print(
+            "Divergent military action scenarios (vanilla vs ascension): "
+            + (
+                ", ".join(comp["military_action_divergent_scenarios"])
+                if comp["military_action_divergent_scenarios"]
+                else "none"
+            )
+        )
+        print(
             "Divergent military/economics scenarios (vanilla vs ascension): "
             + (
                 ", ".join(comp["military_divergent_scenarios"])
                 if comp["military_divergent_scenarios"]
                 else "none"
             )
+        )
+        delta_parts = [
+            f"u{uid}:{d['vanilla']}->{d['ascension']}"
+            for uid, d in sorted(comp["unit_gold_cost_deltas"].items())
+        ]
+        print(
+            f"Unit gold cost deltas ({len(delta_parts)} units, vanilla -> ascension): "
+            + (", ".join(delta_parts) if delta_parts else "none")
         )
         print(f"Note: {comp['comparison_note']}")
         return 0
