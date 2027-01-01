@@ -1331,16 +1331,16 @@ def test_wave10_1_p15_sync_storm_go_at_him_never_parks_on_unsafe_tile():
             assert path_tiles[-1] != (229, 200), f"soldier {nr} parked on unsafe (229, 200)!"
             assert sc_asc.safe(path_tiles[-1]), f"soldier {nr} assigned unsafe {path_tiles[-1]}!"
 
-    # Astra P1.5 8-soldier spread check: `_spots()` around a safe border tile MUST NEVER spill
-    # ANY of the 8 soldiers onto an unsafe tile where `scene.safe(tile)` is False!
+    # Astra P1.5 + Opus test-strength 12-soldier spread check: `_spots()` around a safe border tile
+    # MUST NEVER spill ANY of the 12 soldiers onto an unsafe tile where `scene.safe(tile)` is False!
     border_safe = (
         209,
         200,
     )  # 41 tiles west of archer (250, 200) -> safe under reach=40, east neighbor (210, 200) is UNSAFE!
     assert sc_asc.safe(border_safe) is True
     assert sc_asc.safe((210, 200)) is False
-    men_8 = {11 + i: (208, 200) for i in range(8)}
-    spots_8 = strike.Strikes._spots({"positions": men_8}, sc_asc, border_safe, list(men_8))
-    assert len(spots_8) == 8
-    for nr, tile in spots_8.items():
-        assert sc_asc.safe(tile), f"8-soldier spread assigned unsafe {tile} to unit {nr}!"
+    men_12 = {11 + i: (208, 200) for i in range(12)}
+    spots_12 = strike.Strikes._spots({"positions": men_12}, sc_asc, border_safe, list(men_12))
+    assert len(spots_12) == 12
+    for nr, tile in spots_12.items():
+        assert sc_asc.safe(tile), f"12-soldier spread assigned unsafe {tile} to unit {nr}!"

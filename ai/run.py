@@ -3062,6 +3062,8 @@ class Player:
         keeps = self.standing(view)
         live_fight = self._live_fight()
         picture = self._read_situation(view, living_visible, keeps, moves, stuck, self.lords)
+        if leading and seen.get("tick") is not None:
+            picture["_obs_tick"] = int(seen["tick"])
         picture["fight"] = live_fight
         picture["rules"] = self.rules
         picture["fairness_profile"] = self.fairness_profile
@@ -3098,7 +3100,7 @@ class Player:
                 _ux = _u.get("x")
                 _uy = _u.get("y")
                 _pos = (int(_ux), int(_uy)) if (_ux is not None and _uy is not None) else None
-                if _own is not None and _typ is not None:
+                if _own is not None and _typ is not None and _pos is not None:
                     verified_dead_meta[_nr_i] = (int(_own), int(_typ), _pos)
         picture["_verified_dead_ids"] = verified_dead_ids
         picture["_verified_dead_meta"] = verified_dead_meta
@@ -4068,6 +4070,12 @@ class Player:
         if not any(int(p.get("slot", -1)) == self.slot for p in players):
             return None
         tick = int(view.get("tick", 0))
+        _raw_obs_tick = picture.get("_obs_tick")
+        if _raw_obs_tick is None:
+            _raw_obs_tick = picture.get("obs_tick")
+        if _raw_obs_tick is None:
+            _raw_obs_tick = picture.get("units_tick")
+        obs_tick = int(_raw_obs_tick) if _raw_obs_tick is not None else tick
         epoch = int(getattr(self, "_load_epoch", 0))
         threat_key = (self.slot, epoch, self.fairness_profile)
         last_seen = getattr(self, "_mind_last_seen_tick", None)
@@ -4096,31 +4104,117 @@ class Player:
             ux, uy = u.get("x"), u.get("y")
             return (int(ux), int(uy)) if (ux is not None and uy is not None) else None
 
+        def _complete_meta(u):
+            own = u.get("owner")
+            utype = u.get("type")
+            pos = _pos_of(u)
+            if own is None or utype is None or pos is None:
+                return None
+            return (int(own), int(utype), pos)
+
         def _spatially_continuous(prev_pos, cur_pos, prev_tick, cur_tick):
             if prev_pos is None or cur_pos is None:
-                return True
-            dt = max(0, int(cur_tick) - int(prev_tick))
+                return False
+            dt = int(cur_tick) - int(prev_tick)
+            if dt < 0:
+                return False
             max_move = max(4, (dt // 4) + 3)
             return army.distance(prev_pos, cur_pos) <= max_move
 
-        explicit_dead_ids = {int(nr) for nr in (picture.get("dead_units") or ())}
+        # Require complete `(owner, type, pos)` metadata for verified deaths (never bare slot IDs
+        # or missing coordinates), and apply L0 assassin visibility prefiltering for direct callers
+        # whose `visible_units` did not already pass through `situation.visible_units()`.
+        players_map = {int(p["slot"]): p for p in players if p.get("slot") is not None}
+        her_p = players_map.get(self.slot)
+        her_team = int(her_p.get("team", 0)) if her_p is not None else 0
+        enemy_slots = {
+            slot
+            for slot, p in players_map.items()
+            if slot != self.slot and not (her_team > 0 and int(p.get("team", 0)) == her_team)
+        }
+        raw_dead_meta = {}
+        for k, v in (picture.get("_verified_dead_meta") or {}).items():
+            if not isinstance(v, (tuple, list)) or len(v) != 3:
+                continue
+            m_own, m_type, m_pos = v
+            if (
+                m_own is None
+                or m_type is None
+                or not isinstance(m_pos, (tuple, list))
+                or len(m_pos) != 2
+                or m_pos[0] is None
+                or m_pos[1] is None
+            ):
+                continue
+            raw_dead_meta[int(k)] = (int(m_own), int(m_type), (int(m_pos[0]), int(m_pos[1])))
+
+        prefiltered_units = visible_units
+        dead_by_nr = dict(raw_dead_meta)
+        if not isinstance(visible_units, situation._VisibleUnits):
+            has_enemy_assassin = any(
+                (
+                    u.get("type") is not None
+                    and int(u["type"]) == situation.ASSASSIN
+                    and u.get("owner") is not None
+                    and int(u["owner"]) in enemy_slots
+                )
+                for u in (visible_units or ())
+            ) or any(
+                (m_type == situation.ASSASSIN and m_own in enemy_slots)
+                for m_own, m_type, _m_pos in raw_dead_meta.values()
+            )
+            if has_enemy_assassin:
+                own_soldiers = []
+                for u in visible_units or ():
+                    own = u.get("owner")
+                    utype = u.get("type")
+                    if (
+                        own is not None
+                        and int(own) == self.slot
+                        and utype is not None
+                        and int(utype) in situation._SOLDIER_TYPES
+                        and not _is_dead_unit(u)
+                    ):
+                        s_pos = _pos_of(u)
+                        if s_pos is not None:
+                            own_soldiers.append(s_pos)
+                obs_grid = situation.soldier_grid(own_soldiers, situation.ASSASSIN_SEEN)
+
+                def _is_visible_row(own, utype, pos):
+                    if (
+                        utype is None
+                        or int(utype) != situation.ASSASSIN
+                        or own is None
+                        or int(own) not in enemy_slots
+                    ):
+                        return True
+                    if pos is None:
+                        return False
+                    return obs_grid.sees(pos[0], pos[1])
+
+                if visible_units is not None:
+                    prefiltered_units = [
+                        u
+                        for u in visible_units
+                        if _is_visible_row(u.get("owner"), u.get("type"), _pos_of(u))
+                    ]
+                dead_by_nr = {
+                    nr_k: meta
+                    for nr_k, meta in raw_dead_meta.items()
+                    if _is_visible_row(meta[0], meta[1], meta[2])
+                }
+
         living_for_mind = []
         living_by_nr = {}
-        dead_by_nr = {int(k): v for k, v in (picture.get("_verified_dead_meta") or {}).items()}
-        for u in visible_units or ():
+        for u in prefiltered_units or ():
             nr = u.get("nr")
-            own = u.get("owner")
-            utype = u.get("type")
-            meta = (
-                (int(own), int(utype), _pos_of(u))
-                if (own is not None and utype is not None)
-                else None
-            )
+            meta = _complete_meta(u)
             if _is_dead_unit(u):
-                if nr is not None:
+                if nr is not None and meta is not None:
                     dead_by_nr[int(nr)] = meta
             else:
-                living_for_mind.append(u)
+                if meta is not None:
+                    living_for_mind.append(u)
                 if nr is not None:
                     living_by_nr[int(nr)] = meta
 
@@ -4148,19 +4242,23 @@ class Player:
                     t_pos = entry["pos"]
                     t_tick = entry["tick"]
                     was_fogged = bool(entry.get("fogged", False))
-                    l_meta = living_by_nr.get(t_nr)
-                    if l_meta is not None:
-                        l_own, l_type, l_pos = l_meta
-                        if (
-                            not was_fogged
-                            and l_own == t_own
-                            and l_type == t_type
-                            and _spatially_continuous(t_pos, l_pos, t_tick, tick)
-                        ):
-                            entry["pos"] = l_pos
-                            entry["tick"] = tick
+                    if t_nr in living_by_nr:
+                        l_meta = living_by_nr[t_nr]
+                        if l_meta is not None:
+                            l_own, l_type, l_pos = l_meta
+                            if (
+                                not was_fogged
+                                and l_own == t_own
+                                and l_type == t_type
+                                and _spatially_continuous(t_pos, l_pos, t_tick, obs_tick)
+                            ):
+                                entry["pos"] = l_pos
+                                entry["tick"] = obs_tick
+                            else:
+                                # Reused slot, incomplete/teleported observation, or return after fog gap -> lock fogged!
+                                entry["fogged"] = True
                         else:
-                            # Reused slot or return after fog gap: never accept later corpse as verified death!
+                            # Missing owner/type/pos on living row -> lock fogged without clearing `entry["pos"]`!
                             entry["fogged"] = True
                         continue
                     d_meta = dead_by_nr.get(t_nr)
@@ -4170,16 +4268,14 @@ class Player:
                             not was_fogged
                             and d_own == t_own
                             and d_type == t_type
-                            and _spatially_continuous(t_pos, d_pos, t_tick, tick)
+                            and _spatially_continuous(t_pos, d_pos, t_tick, obs_tick)
                         ):
                             matched_dead.add(t_nr)
                         else:
                             # Unrelated corpse / teleported slot reuse / death after fog gap -> lock fogged!
                             entry["fogged"] = True
-                    elif t_nr in explicit_dead_ids and not was_fogged:
-                        matched_dead.add(t_nr)
                     else:
-                        # Vanished into fog without verified death -> lock as fogged!
+                        # Vanished into fog or bare dead_units without complete `(owner, type, pos)` -> lock fogged!
                         entry["fogged"] = True
                 # Always retire confirmed continuous deaths immediately so staggered deaths
                 # (e.g. 3 die at tick 1201, remaining 2 die at tick 1202) accumulate cleanly!
@@ -4217,7 +4313,7 @@ class Player:
         bundle = engine.evaluate(seat_view, self.mind_state, context=ctx)
         self.mind_decision = bundle
         self._mind_last_tick = tick
-        # Record observable living enemy COMBAT home-threat continuity `(owner, type, pos, tick)`
+        # Record observable living enemy COMBAT home-threat continuity `(owner, type, pos, obs_tick)`
         # strictly from L0-fair observables (NEVER reading foreign engine UIDs, excluding workers!).
         from ai.mind.decision import COMBAT_UNIT_TYPES
 
@@ -4252,7 +4348,7 @@ class Player:
                         "owner": int(own),
                         "type": int(utype),
                         "pos": (int(ux), int(uy)),
-                        "tick": tick,
+                        "tick": obs_tick,
                         "fogged": False,
                     }
             self._mind_home_threat_units = new_tracked

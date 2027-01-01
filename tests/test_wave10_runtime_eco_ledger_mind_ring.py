@@ -2150,3 +2150,331 @@ def test_wave10_1_p03_p07_sight_fairness_propagation_single_grid_and_zero_hp_own
     pic_ai2 = _sight_for_ai(2)
     assert aims_mod.felt(pic_ai1, 1) == aims_mod.felt(pic_ai2, 1)
     assert aims_mod.Aims().growth(pic_ai1, 1, 8000) == aims_mod.Aims().growth(pic_ai2, 1, 8000)
+
+
+def test_wave10_3_p02_obs_timestamp_incomplete_evidence_and_direct_hidden_assassin_parity():
+    """Astra Wave 10.2 P0.2 blockers (both fairness profiles & both sight() and direct _evaluate_mind()):
+    1. Spatial continuity uses the unit-list observation timestamp (`seen["tick"]` / `_obs_tick`)
+       while decision cadence stays on `view["tick"]`:
+       - view 1200->1208, obs 1202->1209 (dt=7, max_move=4), 5-tile move -> RETAIN emergency!
+       - view 1200->1207, obs 1201->1209 (dt=8, max_move=5), 5-tile move -> CLEAR emergency!
+    2. Incomplete death evidence NEVER clears emergency:
+       - 4 verified corpses + bare `dead_units=[505]` -> RETAIN emergency!
+       - Missing live position (`x=None, y=None`) followed by corpse 164 tiles away -> RETAIN emergency!
+    3. Direct `_evaluate_mind()` prefilters hidden enemy assassins identically to `Player.sight()`:
+       - Assassin crossing from visible `x=123` to hidden `x=124` (dying outside `ASSASSIN_SEEN=20`
+         of own soldier at `x=103`) -> BOTH `Player.sight()` AND direct `_evaluate_mind()` RETAIN emergency!"""
+    cols = [
+        "number",
+        "owner",
+        "type",
+        "x",
+        "y",
+        "health",
+        "state",
+        "walk_x",
+        "walk_y",
+        "melee_target",
+    ]
+    goods_v = [0] * 14 + [200] + [0] * 9
+
+    def _mk_sight_view(t):
+        return {
+            "view": facts.MATCH_VIEW,
+            "tick": t,
+            "map": "Green Haven",
+            "seed": 1,
+            "players": [
+                {
+                    "slot": 2,
+                    "team": 1,
+                    "gold": 200,
+                    "population": 16,
+                    "housing": 24,
+                    "popularity": 7500,
+                    "food": 40,
+                    "tax_level": 3,
+                    "rations": 2,
+                    "pop_food": 0,
+                    "pop_crowding": 0,
+                    "pop_ale": 0,
+                    "pop_religion": 0,
+                    "pop_fear": 0,
+                    "pop_fair": 0,
+                    "goods": list(goods_v),
+                },
+                {
+                    "slot": 1,
+                    "team": 2,
+                    "gold": 200,
+                    "population": 16,
+                    "housing": 24,
+                    "popularity": 7500,
+                    "food": 40,
+                    "tax_level": 3,
+                    "rations": 2,
+                    "pop_food": 0,
+                    "pop_crowding": 0,
+                    "pop_ale": 0,
+                    "pop_religion": 0,
+                    "pop_fear": 0,
+                    "pop_fair": 0,
+                    "goods": list(goods_v),
+                },
+            ],
+            "buildings": {
+                f"2:{facts.KEEPS[0]}": 1,
+                f"2:{facts.POST_TYPE}": 1,
+                f"1:{facts.KEEPS[0]}": 1,
+            },
+            "units": {
+                f"2:{facts.LORD}": 1,
+                f"2:{facts.ARCHER}": 1,
+                f"1:{facts.LORD}": 1,
+                f"1:{facts.ASSASSIN}": 5,
+            },
+        }
+
+    def _mk_seen(obs_t, rows):
+        return {
+            "tick": obs_t,
+            "units": {"columns": cols, "rows": rows},
+            "buildings": {
+                "columns": ["number", "owner", "type", "x", "y", "health", "state"],
+                "rows": [
+                    [10, 2, facts.KEEPS[0], 100, 100, 1000, 1],
+                    [11, 1, facts.KEEPS[0], 250, 250, 1000, 1],
+                ],
+            },
+        }
+
+    for fp in ("fair_human_strict", "fair_vs_shc_ai"):
+        pack = dataclasses.replace(get_builtin_pack("sovereign"), fairness_profile=fp)
+
+        def _fresh_player(_fp=fp, _pack=pack):
+            pl, _ = _make_player(rules=corpus.VANILLA)
+            pl.fairness_profile = _fp
+            pl._base_fairness_profile = _fp
+            pl._bind_mind_pack(_pack, explicit=True)
+            pl.home = (100, 100)
+            pl.castles = {2: (100, 100), 1: (250, 250)}
+            pl.survey = lambda *_a, **_k: None
+            return pl
+
+        # 1a. View 1200->1208, unit-list 1202->1209 (dt_obs=7 -> max_move=4), 5-tile move -> RETAIN!
+        p_ret = _fresh_player()
+        r0 = [
+            [1, 2, facts.LORD, 100, 100, 150000, 1, 100, 100, 0],
+            [2, 1, facts.LORD, 250, 250, 150000, 1, 250, 250, 0],
+            [501, 1, facts.ASSASSIN, 103, 103, 10000, 1, 103, 103, 0],
+        ]
+        r1_5tiles = [
+            [1, 2, facts.LORD, 100, 100, 150000, 1, 100, 100, 0],
+            [2, 1, facts.LORD, 250, 250, 150000, 1, 250, 250, 0],
+            [501, 1, facts.ASSASSIN, 108, 103, 0, 111, 108, 103, 0],
+        ]
+        pic_r0 = p_ret.sight(_mk_sight_view(1200), _mk_seen(1202, r0))
+        assert pic_r0["mind_decision"].military_intent.action == "emergency_home_defense"
+        pic_r1 = p_ret.sight(_mk_sight_view(1208), _mk_seen(1209, r1_5tiles))
+        assert pic_r1["mind_decision"].military_intent.action == "emergency_home_defense"
+        # Cadence still uses view["tick"] (1215 - 1200 = 15 < 16 stays cached; 1216 re-evaluates!)
+        pic_r2 = p_ret.sight(_mk_sight_view(1215), _mk_seen(1220, r0[:2]))
+        assert pic_r2["mind_decision"].military_intent.action == "emergency_home_defense"
+        pic_r3 = p_ret.sight(_mk_sight_view(1216), _mk_seen(1221, r0[:2]))
+        assert pic_r3["mind_decision"].military_intent.action != "emergency_home_defense"
+
+        # 1b. View 1200->1207, unit-list 1201->1209 (dt_obs=8 -> max_move=5), 5-tile move -> CLEAR!
+        p_clr = _fresh_player()
+        pic_c0 = p_clr.sight(_mk_sight_view(1200), _mk_seen(1201, r0))
+        assert pic_c0["mind_decision"].military_intent.action == "emergency_home_defense"
+        pic_c1 = p_clr.sight(_mk_sight_view(1207), _mk_seen(1209, r1_5tiles))
+        assert pic_c1["mind_decision"].military_intent.action != "emergency_home_defense"
+
+        # 2a. Four verified corpses + bare `dead_units=[505]` -> RETAIN emergency!
+        p_bare = _fresh_player()
+        own_lord = {
+            "nr": 1,
+            "owner": 2,
+            "type": facts.LORD,
+            "x": 100,
+            "y": 100,
+            "health": 150000,
+            "state": 1,
+        }
+        five_assns = [
+            {
+                "nr": 501 + i,
+                "owner": 1,
+                "type": facts.ASSASSIN,
+                "x": 103 + i,
+                "y": 103,
+                "health": 10000,
+                "state": 1,
+            }
+            for i in range(5)
+        ]
+        pic_b0 = _base_picture(
+            p_bare, tick=1200, home=(100, 100), keeps={2: (100, 100), 1: (250, 250)}
+        )
+        bb0 = p_bare._evaluate_mind(_mk_sight_view(1200), pic_b0, [own_lord, *five_assns])
+        assert bb0.military_intent.action == "emergency_home_defense"
+        four_dead = [dict(a, state=111, health=0, dying=True) for a in five_assns[:4]]
+        pic_b1 = _base_picture(
+            p_bare, tick=1201, home=(100, 100), keeps={2: (100, 100), 1: (250, 250)}
+        )
+        pic_b1["dead_units"] = [505]
+        bb1 = p_bare._evaluate_mind(_mk_sight_view(1201), pic_b1, [own_lord, *four_dead])
+        assert bb1.military_intent.action == "emergency_home_defense"
+
+        # 2b. Missing live position followed by corpse 164 tiles away -> RETAIN emergency!
+        p_miss = _fresh_player()
+        sword_live = {
+            "nr": 505,
+            "owner": 1,
+            "type": facts.SWORDSMAN,
+            "x": 103,
+            "y": 103,
+            "health": 10000,
+            "state": 1,
+        }
+        pic_m0 = _base_picture(
+            p_miss, tick=1200, home=(100, 100), keeps={2: (100, 100), 1: (250, 250)}
+        )
+        bm0 = p_miss._evaluate_mind(_mk_sight_view(1200), pic_m0, [own_lord, sword_live])
+        assert bm0.military_intent.action == "emergency_home_defense"
+        sword_no_pos = {"nr": 505, "owner": 1, "type": facts.SWORDSMAN, "health": 10000, "state": 1}
+        pic_m1 = _base_picture(
+            p_miss, tick=1201, home=(100, 100), keeps={2: (100, 100), 1: (250, 250)}
+        )
+        bm1 = p_miss._evaluate_mind(_mk_sight_view(1201), pic_m1, [own_lord, sword_no_pos])
+        assert bm1.military_intent.action == "emergency_home_defense"
+        sword_far_corpse = {
+            "nr": 505,
+            "owner": 1,
+            "type": facts.SWORDSMAN,
+            "x": 267,
+            "y": 103,
+            "health": 0,
+            "state": 111,
+            "dying": True,
+        }
+        pic_m2 = _base_picture(
+            p_miss, tick=1202, home=(100, 100), keeps={2: (100, 100), 1: (250, 250)}
+        )
+        bm2 = p_miss._evaluate_mind(_mk_sight_view(1202), pic_m2, [own_lord, sword_far_corpse])
+        assert bm2.military_intent.action == "emergency_home_defense"
+
+        # 3. Direct `_evaluate_mind()` vs `Player.sight()` parity on assassin crossing x=123 -> x=124
+        # (4 die visibly at x=123 while the 5th dies hidden at x=124, 21 tiles from own archer at x=103
+        # and 24 tiles from own lord at x=100 -> BOTH MUST retain emergency; if all 5 die visibly at x=123
+        # BOTH MUST clear emergency!).
+        p_sig = _fresh_player()
+        p_dir = _fresh_player()
+        s_rows_0 = [
+            [1, 2, facts.LORD, 100, 100, 150000, 1, 100, 100, 0],
+            [10, 2, facts.ARCHER, 103, 100, 10000, 1, 103, 100, 0],
+            [2, 1, facts.LORD, 250, 250, 150000, 1, 250, 250, 0],
+            *[[501 + i, 1, facts.ASSASSIN, 123, 100, 10000, 1, 123, 100, 0] for i in range(5)],
+        ]
+        s_rows_1_hidden = [
+            [1, 2, facts.LORD, 100, 100, 150000, 1, 100, 100, 0],
+            [10, 2, facts.ARCHER, 103, 100, 10000, 1, 103, 100, 0],
+            [2, 1, facts.LORD, 250, 250, 150000, 1, 250, 250, 0],
+            *[[501 + i, 1, facts.ASSASSIN, 123, 100, 0, 111, 123, 100, 0] for i in range(4)],
+            [505, 1, facts.ASSASSIN, 124, 100, 0, 111, 124, 100, 0],
+        ]
+        ps0 = p_sig.sight(_mk_sight_view(1200), _mk_seen(1200, s_rows_0))
+        ps1 = p_sig.sight(_mk_sight_view(1201), _mk_seen(1201, s_rows_1_hidden))
+        assert ps0["mind_decision"].military_intent.action == "emergency_home_defense"
+        assert ps1["mind_decision"].military_intent.action == "emergency_home_defense"
+
+        own_archer = {
+            "nr": 10,
+            "owner": 2,
+            "type": facts.ARCHER,
+            "x": 103,
+            "y": 100,
+            "health": 10000,
+            "state": 1,
+        }
+        assns_vis_edge = [
+            {
+                "nr": 501 + i,
+                "owner": 1,
+                "type": facts.ASSASSIN,
+                "x": 123,
+                "y": 100,
+                "health": 10000,
+                "state": 1,
+            }
+            for i in range(5)
+        ]
+        assns_4_vis_1_hid = [
+            *(dict(a, state=111, health=0, dying=True) for a in assns_vis_edge[:4]),
+            {
+                "nr": 505,
+                "owner": 1,
+                "type": facts.ASSASSIN,
+                "x": 124,
+                "y": 100,
+                "health": 0,
+                "state": 111,
+                "dying": True,
+            },
+        ]
+        pic_d0 = _base_picture(
+            p_dir, tick=1200, home=(100, 100), keeps={2: (100, 100), 1: (250, 250)}
+        )
+        bd0 = p_dir._evaluate_mind(
+            _mk_sight_view(1200), pic_d0, [own_lord, own_archer, *assns_vis_edge]
+        )
+        assert bd0.military_intent.action == "emergency_home_defense"
+        pic_d1 = _base_picture(
+            p_dir, tick=1201, home=(100, 100), keeps={2: (100, 100), 1: (250, 250)}
+        )
+        bd1 = p_dir._evaluate_mind(
+            _mk_sight_view(1201), pic_d1, [own_lord, own_archer, *assns_4_vis_1_hid]
+        )
+        assert bd1.military_intent.action == "emergency_home_defense"
+        assert bd1.military_intent.action == ps1["mind_decision"].military_intent.action
+
+        # Positive control: when all 5 die visibly at x=123, BOTH paths clear emergency immediately!
+        p_sig_ok = _fresh_player()
+        p_dir_ok = _fresh_player()
+        s_rows_1_vis = [
+            [1, 2, facts.LORD, 100, 100, 150000, 1, 100, 100, 0],
+            [10, 2, facts.ARCHER, 103, 100, 10000, 1, 103, 100, 0],
+            [2, 1, facts.LORD, 250, 250, 150000, 1, 250, 250, 0],
+            *[[501 + i, 1, facts.ASSASSIN, 123, 100, 0, 111, 123, 100, 0] for i in range(5)],
+        ]
+        assert (
+            p_sig_ok.sight(_mk_sight_view(1200), _mk_seen(1200, s_rows_0))[
+                "mind_decision"
+            ].military_intent.action
+            == "emergency_home_defense"
+        )
+        assert (
+            p_sig_ok.sight(_mk_sight_view(1201), _mk_seen(1201, s_rows_1_vis))[
+                "mind_decision"
+            ].military_intent.action
+            != "emergency_home_defense"
+        )
+        pic_ok0 = _base_picture(
+            p_dir_ok, tick=1200, home=(100, 100), keeps={2: (100, 100), 1: (250, 250)}
+        )
+        assert (
+            p_dir_ok._evaluate_mind(
+                _mk_sight_view(1200), pic_ok0, [own_lord, own_archer, *assns_vis_edge]
+            ).military_intent.action
+            == "emergency_home_defense"
+        )
+        pic_ok1 = _base_picture(
+            p_dir_ok, tick=1201, home=(100, 100), keeps={2: (100, 100), 1: (250, 250)}
+        )
+        all_5_vis_dead = [dict(a, state=111, health=0, dying=True) for a in assns_vis_edge]
+        assert (
+            p_dir_ok._evaluate_mind(
+                _mk_sight_view(1201), pic_ok1, [own_lord, own_archer, *all_5_vis_dead]
+            ).military_intent.action
+            != "emergency_home_defense"
+        )
