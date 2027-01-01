@@ -3581,3 +3581,148 @@ def test_wave11_6_opus_snapped_spot_off_pond_never_freezes_worker_hunt(
 
     assert snapped_seen, "Test fixture must exercise real spot != aim snapping!"
     assert attacked_801, f"Squad froze on pond-snapped spot at {sq_pos} and never attacked 801!"
+
+
+@pytest.mark.parametrize("use_ascension", [False, True])
+@pytest.mark.parametrize("pond_mode", ["snap", "ignore"])
+def test_wave11_7_opus_pond_plus_crossbow_weave_never_freezes_worker_hunt(use_ascension, pond_mode):
+    """Opus Blocker (Wave 11.6): When a crossbowman triggers `weave_march` AND the standoff tile
+    lies inside a pond (`pond_mode='snap'` or `pond_mode='ignore'`), stopping idle & out of reach
+    after the final weave leg (or zero-progress stall) MUST blacklist `prev_d` and rotate around
+    the pond to attack worker 801 on BOTH Vanilla 1.41 and Ascension 1.2.0!"""
+    rules = _ascension_rules() if use_ascension else corpus.VANILLA
+    reach = 40.0 if use_ascension else 54.0
+    standoff = 34 if use_ascension else 48
+    pond_center = (200 - standoff, 190)
+    pond_radius = 9
+    xbow_pos = (pond_center[0] - 10, 180)
+    home_archers = list(range(100, 108))
+    ha_squad = list(range(200, 212))
+
+    class _PondWeaveHands(_RecordingHands):
+        def __init__(self):
+            super().__init__()
+            self.weave_calls = []
+
+        def _is_pond(self, xy):
+            return math.hypot(xy[0] - pond_center[0], xy[1] - pond_center[1]) <= pond_radius
+
+        def _snap(self, aim):
+            ax, ay = int(aim[0]), int(aim[1])
+            if not self._is_pond((ax, ay)):
+                return (ax, ay)
+            if pond_mode == "ignore":
+                return None
+            for r in range(1, 13):
+                for dx in range(-r, r + 1):
+                    for dy in range(-r, r + 1):
+                        if max(abs(dx), abs(dy)) != r:
+                            continue
+                        cand = (ax + dx, ay + dy)
+                        if not self._is_pond(cand):
+                            return cand
+            return None
+
+        def weave_march(self, units, plan):
+            self.weave_calls.append((list(units), list(plan.waypoints)))
+            return True
+
+        def order(self, items):
+            out = []
+            for u_ids, what, aim in items:
+                self.orders.append((list(u_ids), what, aim))
+                if what in hands.TO_A_TILE:
+                    sp = self._snap(aim)
+                    if sp is None:
+                        out.append(run.hands.Told("no_way"))
+                    else:
+                        out.append(run.hands.Told("queued", spot=sp))
+                else:
+                    out.append(run.hands.Told("queued", place=1))
+            return out
+
+    ph = _PondWeaveHands()
+    p, _ = _make_player(slot=1, rules=rules, pack_id="sovereign", hands_obj=ph)
+    p.home = (60, 190)
+    p.mind_decision = SimpleNamespace(
+        active_strategy="mil.raid_race",
+        military_intent=SimpleNamespace(
+            action="launch_strike",
+            params={"commit_attack": True, "squad_fronts": 1, "primary_role": "mobile_skirmish"},
+        ),
+        team_intent=SimpleNamespace(action="solo_no_ally", params={"joint_target": None}),
+    )
+
+    sq_pos = [60.0, 190.0]
+    waypoints_q: list[tuple[int, int]] = []
+    attacked_801 = False
+    weave_used = False
+
+    for step_i in range(40):
+        tk = 4000 + step_i * 40
+        ph.orders.clear()
+        ph.weave_calls.clear()
+        rem_move = 15.0
+        while waypoints_q and rem_move > 0.0:
+            wx, wy = waypoints_q[0]
+            ddx, ddy = wx - sq_pos[0], wy - sq_pos[1]
+            d_step = math.hypot(ddx, ddy)
+            if d_step <= rem_move:
+                sq_pos[0], sq_pos[1] = float(wx), float(wy)
+                rem_move -= d_step
+                waypoints_q.pop(0)
+            else:
+                sq_pos[0] += (ddx / d_step) * rem_move
+                sq_pos[1] += (ddy / d_step) * rem_move
+                rem_move = 0.0
+
+        is_idle = not waypoints_q
+        cur_xy = (round(sq_pos[0]), round(sq_pos[1]))
+        pic = _lead_picture(
+            p,
+            tick=tk,
+            ranged_ids=home_archers + ha_squad,
+            positions={
+                **{nr: (64, 190) for nr in home_archers},
+                **{nr: cur_xy for nr in ha_squad},
+            },
+            kinds={
+                **dict.fromkeys(home_archers, facts.ARAB_ARCHER),
+                **dict.fromkeys(ha_squad, facts.HORSE_ARCHER),
+            },
+            enemies=(3,),
+            keeps={1: (60, 190), 3: (260, 190)},
+            defence={3: 30},
+            enemy_workers={801: {"owner": 3, "type": facts.PEASANT, "pos": (200, 190)}},
+            hostile={901: xbow_pos},
+            hostile_kinds={901: facts.CROSSBOWMAN},
+            hostile_health={901: 12000},
+            hostile_owners={901: 3},
+        )
+        pic["idle"] = list(home_archers) + (list(ha_squad) if is_idle else [])
+        p.lead({"tick": tk}, pic)
+
+        if any(what == "unit" and tgt == 801 for _u, what, tgt in ph.orders):
+            assert math.hypot(cur_xy[0] - 200, cur_xy[1] - 190) <= reach
+            attacked_801 = True
+            break
+
+        if ph.weave_calls:
+            weave_used = True
+            raw_wps = ph.weave_calls[-1][1][1:]
+            resolved_wps = []
+            for wp in raw_wps:
+                sp = ph._snap(wp)
+                if sp is not None:
+                    resolved_wps.append(sp)
+            waypoints_q = resolved_wps
+        else:
+            for u_list, what, aim in ph.orders:
+                if what in hands.TO_A_TILE and (set(u_list) & set(ha_squad)):
+                    sp = ph._snap(aim)
+                    if sp is not None:
+                        waypoints_q = [sp]
+                        break
+
+    assert weave_used, "Test fixture must exercise weave_march with crossbow on route!"
+    assert attacked_801, f"Squad froze on pond+crossbow ({pond_mode}) at {sq_pos}!"
