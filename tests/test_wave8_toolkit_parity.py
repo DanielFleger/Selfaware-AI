@@ -182,8 +182,10 @@ def test_vanilla_33_of_33_fields_and_fingerprints_match_openshc_tools_ai():
     """Verify all 33/33 OpenSHC-Tools-AI Ruleset fields & digests match VANILLA identically."""
     tb = _load_toolkit_balance()
     tv = tb.VANILLA
-    ruleset_fields = dataclasses.fields(tb.Ruleset)
+    all_fields = dataclasses.fields(tb.Ruleset)
+    ruleset_fields = [f for f in all_fields if f.name != "combat"]
     assert len(ruleset_fields) == 33
+    assert any(f.name == "combat" for f in all_fields)
 
     unified_mapped = {
         "name": VANILLA.name,

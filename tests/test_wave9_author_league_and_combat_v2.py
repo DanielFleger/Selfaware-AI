@@ -280,7 +280,7 @@ def test_resolve_pack_path_author_cache_determinism_and_builtin_collision_guard(
     label2, cached2 = live_batch.resolve_pack_path(author_path, cache_dir=cache_dir)
     assert label1 == label2 == "Oasis Raider"
     assert cached1 == cached2
-    assert cached1.parent == cache_dir.resolve()
+    assert cached1.parent.parent == cache_dir.resolve()
     assert validate_pack(json.loads(cached1.read_text(encoding="utf-8"))).lobby_slot == "caliph"
 
     # Editing an axis updates the cache key automatically (never serves stale compiled pack!)
@@ -614,3 +614,106 @@ def test_combat_ssot_v2_triple_parity_vanilla_ascension_calendar_and_combat_delt
             assert js_cal["physics"] == toolkit_physics_fingerprint(u_cal)
             assert js_cal["combat"] == u_cal_cfp
             assert js_cal["siege_half_ammo"] is False
+
+
+# ---------------------------------------------------------------------------
+# 5. Wave 9.1 Regressions (Author operation_policy, Speed Alias, Dropped Modes)
+# ---------------------------------------------------------------------------
+
+
+def test_league_author_cache_preserves_distinct_operation_policies_and_warns_dropped_modes(
+    tmp_path,
+):
+    """Astra P1 + Opus #4:
+    1. Distinct author `fallback_choices` produce distinct cached league packs with sibling
+       `operation_policy.json` that `ai/run.py` loads back cleanly (not `operation_policy=None`).
+    2. `build_league_dry_run_report(max_matches=16)` explicitly reports `dropped_modes=['ffa4']`
+       and emits a clear warning when full 12-leg ffa4 does not fit."""
+    from ai import run as run_mod
+
+    cache_dir = tmp_path / "pack_cache"
+    seen_paths: set[Path] = set()
+    seen_policies: set[str] = set()
+    for choice in (
+        "deny_replacements",
+        "stabilize_economy",
+        "fortify_keep",
+        "counter_raid",
+        "support_ally",
+    ):
+        author_path = tmp_path / f"pol_{choice}.author.json"
+        assert (
+            creator.main(
+                [
+                    "scaffold",
+                    str(author_path),
+                    "--name",
+                    "Policy Carrier",
+                    "--archetype",
+                    "rush",
+                    "--slot",
+                    "caliph",
+                ]
+            )
+            == 0
+        )
+        raw = json.loads(author_path.read_text(encoding="utf-8"))
+        raw["fallback"] = choice
+        author_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+        _label, mat_path = live_batch.resolve_pack_path(author_path, cache_dir=cache_dir)
+        assert (mat_path.parent / "operation_policy.json").is_file()
+        seen_paths.add(mat_path)
+        loaded_pack, loaded_pol = run_mod._load_mind_pack(str(mat_path), None, 2)
+        assert loaded_pack is not None and loaded_pol is not None
+        seen_policies.add(json.dumps(loaded_pol, sort_keys=True))
+
+    assert len(seen_paths) == 5
+    assert len(seen_policies) == 5
+
+    # Dry-run at default max_matches=16 explicitly flags dropped ffa4 mode!
+    dry16 = live_batch.build_league_dry_run_report(
+        instance="hillclimb-vanilla",
+        modes=("1v1", "2v2", "ffa4"),
+        max_matches=16,
+        compact_ffa4=False,
+    )
+    assert "ffa4" in dry16["dropped_modes"]
+    assert any("ffa4" in w and "18" in w for w in dry16["warnings"])
+
+    dry18 = live_batch.build_league_dry_run_report(
+        instance="hillclimb-vanilla",
+        modes=("1v1", "2v2", "ffa4"),
+        max_matches=18,
+        compact_ffa4=False,
+    )
+    assert dry18["dropped_modes"] == []
+    assert dry18["warnings"] == []
+
+
+def test_combat_v2_speed_alias_and_toolkit_replace_preserve_combat_state():
+    """Astra P1:
+    1. `units['European swordsman']['speed'] = 2` matches Unified Python == Toolkit Python == JS.
+    2. `dataclasses.replace(ascension, name='renamed')` preserves `combat` (ranges, HP, half-ammo)."""
+    tb = _load_toolkit_balance()
+    cfg = {"units": {"European swordsman": {"speed": 2}}}
+    u_mod = from_rebalancer_json(cfg, name="speed_alias")
+    t_mod = tb.apply_rebalancer_overlay(tb.VANILLA, cfg, name="speed_alias", strict=True)
+    assert toolkit_combat_fingerprint(u_mod) == t_mod.combat_fingerprint
+    assert toolkit_combat_fingerprint(u_mod) != toolkit_combat_fingerprint(VANILLA)
+    js_mod = _node_toolkit_v1_v2_digests(cfg, name="speed_alias")
+    if js_mod:
+        assert js_mod["combat"] == toolkit_combat_fingerprint(u_mod)
+
+    # dataclasses.replace preserves combat state cleanly!
+    asc_like = tb.apply_rebalancer_overlay(
+        tb.VANILLA,
+        {"ranges": {"horse_archer_range": 40}, "siege": {"enable_half_siege_ammo": True}},
+        name="asc_orig",
+        strict=True,
+    )
+    renamed = dataclasses.replace(asc_like, name="asc_renamed")
+    assert renamed.name == "asc_renamed"
+    assert renamed.unit_range[74] == 40  # UT_A_HARCHER
+    assert renamed.siege_half_ammo is True
+    assert renamed.combat_fingerprint == asc_like.combat_fingerprint
+    assert renamed.combat_fingerprint != tb.VANILLA.combat_fingerprint

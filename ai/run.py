@@ -676,8 +676,15 @@ def _load_mind_pack(profile, engine_config, slot, *, ai_id=None):
     if schema_name == "strategy-author.v1":
         from ai.mind.author import compile_author_spec
 
-        compiled = compile_author_spec(raw)
-        return compiled.pack_v2, compiled.operation_policy
+        author_core = dict(raw)
+        author_slot = author_core.pop("lobby_slot", None)
+        compiled = compile_author_spec(author_core)
+        pack_v2 = compiled.pack_v2
+        if isinstance(author_slot, str) and author_slot.strip():
+            pack_dict = pack_v2.to_dict()
+            pack_dict["lobby_slot"] = author_slot.strip().lower()
+            pack_v2 = validate_pack(pack_dict)
+        return pack_v2, compiled.operation_policy
     if raw.get("schema_version") == "ai-pack.v2" or "portfolio" in raw:
         pack = validate_pack(raw)
         op_policy = None
@@ -2933,13 +2940,15 @@ class Player:
         units = situation.units_seen(safe_units, self.slot) if leading else None
         # L0 fairness visibility gate: strip unseen enemy assassins BEFORE movement history, reading, or fall tracking
         visible = situation.visible_units(view, units, self.slot) if units else None
+        # Exclude visibly dying/corpse units from living tactical counts while passing full `visible` to `see_fall`
+        living_visible = [u for u in visible if not u.get("dying")] if visible else None
         # how everybody has moved since her view before: only a view with the list of units tells
         # - by the list's own tick: it is read some ticks after the view (the seventh checker's U16)
-        moves = self.watch.look(seen["tick"], visible) if visible else None
+        moves = self.watch.look(seen["tick"], living_visible) if living_visible else None
         stuck = self.watch.stuck
         keeps = self.standing(view)
         live_fight = self._live_fight()
-        picture = self._read_situation(view, visible, keeps, moves, stuck, self.lords)
+        picture = self._read_situation(view, living_visible, keeps, moves, stuck, self.lords)
         picture["fight"] = live_fight
         picture["rules"] = self.rules
         self.lords.update(picture["lord_tiles"])
@@ -2954,7 +2963,10 @@ class Player:
         self._sync_assassin_epoch(tick)
         if visible:
             self.lock(tick, visible, self.slot)
-            self.see_fall(picture, visible)
+        if not picture.get("blind") and (
+            visible is not None or picture.get("dead_units") or picture.get("keeps")
+        ):
+            self.see_fall(picture, visible or ())
         if seen and picture["home"] is not None:
             listed = self.enforce_fairness_buildings(seen["buildings"])
             standing = [enemy for enemy in picture["enemies"] if enemy in picture["keeps"]]
@@ -3477,13 +3489,15 @@ class Player:
         """
         tick = picture.get("tick") if isinstance(picture, dict) else None
         self._sync_assassin_epoch(tick)
-        if not units or (isinstance(picture, dict) and picture.get("blind")):
+        if isinstance(picture, dict) and picture.get("blind"):
+            return
+        explicit_dead = set(picture.get("dead_units") or ()) if isinstance(picture, dict) else set()
+        keeps = (picture.get("keeps") or {}) if isinstance(picture, dict) else {}
+        if not units and not explicit_dead and not keeps:
             return
         death_states = frozenset({111, 112, 113, 114, 115, 116})
         enemies = set(picture.get("enemies") or ()) if isinstance(picture, dict) else set()
         allies = set(picture.get("allies") or ()) if isinstance(picture, dict) else set()
-        keeps = (picture.get("keeps") or {}) if isinstance(picture, dict) else {}
-        explicit_dead = set(picture.get("dead_units") or ()) if isinstance(picture, dict) else set()
 
         def _is_dead_unit(u):
             return bool(
@@ -5451,7 +5465,7 @@ class Player:
         )
         moat_mult = float(castle_cfg.moat_roi_multiplier) if castle_cfg is not None else 1.0
         if moat_mult <= 0.25 and castle_action != "dig_moat" and work.men:
-            work = mason.Work(work.lay, 0, work.keep, work.buy)
+            work = work._replace(men=0)
         self.ring_work = work
         if work.lay or work.men:
             self.lay_ring(tick, picture, m, work, has, threat)
@@ -8917,9 +8931,7 @@ class Player:
                 enemy_rulers = [rulers[e] for e in picture.get("enemies", ()) if e in rulers]
                 if not enemy_rulers and isinstance(picture.get("enemy_lords"), (list, tuple)):
                     enemy_rulers = list(picture["enemy_lords"])
-            assassin_threat = (
-                None if allow_ai_rules else bool(getattr(self, "_enemy_assassins_seen", ()))
-            )
+            assassin_threat = bool(getattr(self, "_enemy_assassins_seen", ()))
             garrison_pic = self._garrison_idle_picture(picture)
             planned = self.garrison_fortifications(
                 tick,
@@ -11338,9 +11350,6 @@ class Player:
                 if len(cache) >= 32:
                     cache.clear()
                 cache[(map_rev, seed)] = comp
-                for other in seeds:
-                    if other != seed and cell(other) in comp:
-                        cache[(map_rev, other)] = comp
             if not visited:
                 visited = comp
             elif visited is not comp:
@@ -12371,11 +12380,16 @@ class Player:
                 )
             )
             if need_replan:
+                if cur_strat is None and tick_now >= 400:
+                    # Mid-game join / restart: never treat accumulated mid-match treasury as start gold.
+                    self._opening_midgame_join = True
+                elif tick_now < 400:
+                    self._opening_midgame_join = False
                 self._opening_start_sig = sig
-                self._opening_start_gold = eff_gold
+                self._opening_start_gold = eff_gold if tick_now < 400 else 0
                 self.opening_strategy = growth.opening_plan(
                     self.rules,
-                    start_gold=eff_gold,
+                    start_gold=self._opening_start_gold if not self._is_non_vanilla() else eff_gold,
                     start_goods=raw_goods,
                     no_rush_ticks=self.rules.skirmish_no_rush_ticks,
                 )
@@ -12392,12 +12406,15 @@ class Player:
 
     def _uses_opening_plan(self, s, picture=None):
         """True when `growth.opening_plan()` drives step selection (always on non-Vanilla, and on
-        high-gold >=3k/10k Vanilla starts while classic 0k/2k Vanilla keeps exact orchard seasoning)."""
+        fresh high-gold >=3k/10k Vanilla starts while classic 0k/2k Vanilla and mid-game restarts
+        keep exact orchard/workshop continuation)."""
         if self._is_non_vanilla():
             return True
         if picture is None:
             return False
         plan = self._ensure_opening_strategy(picture)
+        if getattr(self, "_opening_midgame_join", False):
+            return False
         start_g = int(getattr(self, "_opening_start_gold", 0) or 0)
         if start_g < 3000 or getattr(self, "settled", False):
             return False

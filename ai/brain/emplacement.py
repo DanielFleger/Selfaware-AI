@@ -193,17 +193,19 @@ def stands(
         256, len(cand_places) * (len(active_targets) + len(active_shooters))
     )
 
+    has_float_weights = any(isinstance(val, float) for _, _, val in active_targets)
+    if has_float_weights:
+        min_pos = min(val for _, _, val in active_targets)
+        weight_scale = 1_000_000_000 if min_pos >= 1e-6 else 1_000_000_000_000
+        scaled_targets = [(x, y, max(1, round(val * weight_scale))) for x, y, val in active_targets]
+    else:
+        weight_scale = 1
+        scaled_targets = [(x, y, int(val)) for x, y, val in active_targets]
+
     best: dict[int, tuple] = {}
     if use_spread:
-        has_float_weights = any(isinstance(val, float) for _, _, val in active_targets)
         worth = spread(
-            [(x, y, reach, val) for x, y, val in active_targets], low, high, max_area=max_area
-        )
-        # Integer hit-count eliminates floating-point prefix cancellation noise (e.g. 1e-17 != 0).
-        hits = (
-            spread([(x, y, reach, 1) for x, y, _ in active_targets], low, high, max_area=max_area)
-            if has_float_weights
-            else None
+            [(x, y, reach, sval) for x, y, sval in scaled_targets], low, high, max_area=max_area
         )
         danger = (
             spread([(x, y, far, 1) for x, y, far in active_shooters], low, high, max_area=max_area)
@@ -214,35 +216,37 @@ def stands(
         for place in cand_places:
             across = place[0] - low_x
             down = place[1] - low_y
-            if hits is not None and hits[down][across] == 0:
-                continue
-            value = worth[down][across]
-            if value <= 0:
+            sval = worth[down][across]
+            if sval <= 0:
                 continue
             reached = danger[down][across] if danger is not None else 0
             way_sq = (
                 (place[0] - home[0]) ** 2 + (place[1] - home[1]) ** 2 if home is not None else 0
             )
-            key = (value, -way_sq, -place[0], -place[1])
+            key = (sval, -way_sq, -place[0], -place[1])
             prev = best.get(reached)
             if prev is None or key > prev[0]:
-                best[reached] = (key, value, place)
+                value = sval / weight_scale if has_float_weights else sval
+                best[reached] = (key, sval, value, place)
     else:
         for place in cand_places:
-            value, reached = _direct_score(place, active_targets, active_shooters, reach)
-            if value <= 0:
+            sval, reached = _direct_score(place, scaled_targets, active_shooters, reach)
+            if sval <= 0:
                 continue
             way_sq = (
                 (place[0] - home[0]) ** 2 + (place[1] - home[1]) ** 2 if home is not None else 0
             )
-            key = (value, -way_sq, -place[0], -place[1])
+            key = (sval, -way_sq, -place[0], -place[1])
             prev = best.get(reached)
             if prev is None or key > prev[0]:
-                best[reached] = (key, value, place)
+                value = sval / weight_scale if has_float_weights else sval
+                best[reached] = (key, sval, value, place)
 
     found: list[Stand] = []
+    best_sval = -1
     for reached in sorted(best):
-        _, value, place = best[reached]
-        if not found or value > found[-1].value:
+        _, sval, value, place = best[reached]
+        if not found or sval > best_sval:
+            best_sval = sval
             found.append(Stand(place, value, reached))
     return found

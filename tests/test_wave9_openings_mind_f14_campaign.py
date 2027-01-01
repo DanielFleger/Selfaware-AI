@@ -1574,3 +1574,352 @@ def test_local_areas_from_roads_cache_preserves_detour_routes_and_hits_cache():
     area3, walked3 = p._local_areas_from_roads((200, 200), reach=5)
     assert area3 == area1 and walked3 == walked1
     assert tracked.reads >= len(path)
+
+
+# ===========================================================================
+# 6. Wave 9.1 Sign-Off Regressions (Rampart Work, Midgame Restart, F14 Deaths,
+#    Directed Road Cache, Campaign Staging March & 152x512 Proximity Perf)
+# ===========================================================================
+
+
+def test_rampart_low_moat_roi_replaces_men_without_attribute_error():
+    """Astra P0: `moat_roi_multiplier <= 0.25` with positive digging demand MUST zero `work.men`
+    via `work._replace(men=0)` cleanly instead of raising `AttributeError`."""
+    from ai.brain import mason
+
+    p, _ = _make_player(slot=2)
+    p.home = (150, 150)
+    p.settled = True
+    p.mind_pack = _pack_with("assassin_raider", castle={"moat_roi_multiplier": 0.2})
+    p.mind_decision = SimpleNamespace(
+        castle_intent=SimpleNamespace(action="enclose_castle", params={"enclose_allowed": True})
+    )
+    p.buying = {works.WOOD: 4, works.STONE: 14}
+    laid = []
+    p.lay_ring = lambda tick, pic, m, work, has, threat: laid.append(work)
+
+    class _FakeBuilder:
+        none = False
+        begun = True
+        asked = False
+        shut = False
+        holds = 0
+        ring = object()
+
+        def planning(self):
+            return False
+
+        def ready(self):
+            return True
+
+        def outgrown(self, *_a):
+            return False
+
+        def look(self, *_a):
+            return None
+
+        def choose(self, *_a):
+            return mason.Work(lay=[(155, 155)], men=6, keep={}, lack={}, gain=10.0)
+
+    p.mason = _FakeBuilder()
+    p.ring_sites = lambda _s: ()
+    p.ring_ground = lambda _t: object()
+    p.ring_stands = lambda *_a: None
+    p.roads = SimpleNamespace(map=object(), lay=lambda: object())
+    p.threat = lambda _pic: 0
+    pic = {
+        "tick": 3000,
+        "blind": False,
+        "home": (150, 150),
+        "gold": 500,
+        "wood": 40,
+        "stone": 40,
+        "goods": {works.WOOD: 40, works.STONE: 40},
+        "means": {"idle": 10},
+        "threats": {},
+        "approaching": {},
+        "hostile": {},
+        "army": {"melee": [], "ranged": [], "raiders": []},
+        "positions": {},
+        "kinds": {},
+        "buildings": {},
+    }
+    p.rampart({"tick": 3000}, pic, {"tick": 3000})
+    assert p.ring_work == mason.Work(lay=[(155, 155)], men=0, keep={}, lack={}, gain=10.0)
+    assert laid and laid[-1].men == 0
+
+
+def test_midgame_vanilla_restart_does_not_reenter_opening_plan():
+    """Opus Blocker #1: A mid-match Vanilla restart at tick >= 400 with >= 3000g MUST NOT
+    treat accumulated mid-game treasury as a 3k/10k start and re-enter `opening_plan`."""
+    p, _ = _make_player(slot=2, rules=corpus.VANILLA)
+    pic_mid = {
+        "tick": 1560,
+        "gold": 3840,
+        "wood": 120,
+        "stone": 80,
+        "food": 100,
+        "goods": {works.WOOD: 120, works.STONE: 80},
+    }
+    state = {"population": 23, "housing": 32, "have": {growth.HUT: 6, growth.APPLE_FARM: 4}}
+    assert p._uses_opening_plan(state, pic_mid) is False
+
+    # Contrast: a genuinely fresh Vanilla 3k/10k start at tick 40 DOES use opening_plan!
+    p_fresh, _ = _make_player(slot=2, rules=corpus.VANILLA)
+    pic_fresh = {**pic_mid, "tick": 40}
+    assert p_fresh._uses_opening_plan(state, pic_fresh) is True
+
+
+def test_f14_live_units_seen_retires_dead_assassins_and_matches_gate_guards_across_profiles():
+    """Astra P1 + Opus Blocker #3: Visible assassins with death state 111 or health 0 retire
+    immediately through real `units_seen -> visible_units -> see_fall`, explicit `dead_units`
+    retires even with empty visible units, and `fair_human_strict` == `fair_vs_shc_ai` on guards."""
+    from ai.mind.decision import EngineBridgeConfig
+
+    def _sight_cycle(p, rows, *, tick, dead_units=()):
+        view = {
+            "view": run.MATCH_VIEW,
+            "tick": tick,
+            "seed": 123,
+            "map": "Test",
+            "players": [
+                {
+                    "slot": 2,
+                    "team": 1,
+                    "human_entry": 1,
+                    "current_ai": 16,
+                    "popularity": 7500,
+                    "population": 20,
+                    "housing": 32,
+                    "tax_level": 3,
+                    "rations": 2,
+                    "pop_food": 0,
+                    "pop_crowding": 0,
+                    "pop_fear": 0,
+                    "pop_ale": 0,
+                    "pop_religion": 0,
+                    "pop_fair": 0,
+                    "goods": [0] * 24,
+                },
+                {
+                    "slot": 4,
+                    "team": 2,
+                    "human_entry": -1,
+                    "current_ai": 13,
+                    "goods": [0] * 24,
+                },
+            ],
+            "buildings": {f"2:{economy.MARKET_TYPE}": 1, f"4:{army.POST_TYPE}": 1},
+            "units": {},
+        }
+        seen = {
+            "tick": tick,
+            "units": {
+                "columns": [
+                    "number",
+                    "owner",
+                    "type",
+                    "x",
+                    "y",
+                    "state",
+                    "walk_x",
+                    "walk_y",
+                    "health",
+                    "melee_target",
+                ],
+                "rows": rows,
+            },
+            "buildings": {"columns": ["number", "owner", "type", "x", "y", "health"], "rows": []},
+        }
+        p.castles = {2: (100, 100), 4: (280, 280)}
+        p.standing = lambda _v: {2: (100, 100), 4: (280, 280)}
+        p.leads = lambda _v: True
+        pic = p.sight(view, seen)
+        if dead_units:
+            pic["dead_units"] = list(dead_units)
+            p.see_fall(pic, ())
+        return view, pic
+
+    p, _ = _make_player(slot=2)
+    own_guard = [10, 2, facts.ARCHER, 105, 105, 1, 105, 105, 10000, 0]
+    own_lord = [1, 2, facts.LORD, 100, 100, 1, 100, 100, 150000, 0]
+    a1_alive = [501, 4, facts.ASSASSIN, 110, 105, 1, 110, 105, 15000, 0]
+    a2_alive = [502, 4, facts.ASSASSIN, 111, 105, 1, 111, 105, 15000, 0]
+    a3_alive = [503, 4, facts.ASSASSIN, 112, 105, 1, 112, 105, 15000, 0]
+
+    # Sight 3 visible enemy assassins
+    v1, pic1 = _sight_cycle(p, [own_lord, own_guard, a1_alive, a2_alive, a3_alive], tick=1000)
+    assert p.his_assassins(v1, pic1)[4].all == 3
+
+    # a1 dies with state=111, a2 dies with health=0 -> BOTH retired through real units_seen!
+    a1_state111 = [501, 4, facts.ASSASSIN, 110, 105, 111, 110, 105, 1000, 0]
+    a2_hp0 = [502, 4, facts.ASSASSIN, 111, 105, 1, 111, 105, 0, 0]
+    v2, pic2 = _sight_cycle(p, [own_lord, own_guard, a1_state111, a2_hp0, a3_alive], tick=1040)
+    assert p.his_assassins(v2, pic2)[4].all == 1
+
+    # Explicit dead_units=[503] with EMPTY unit list still retires a3 cleanly!
+    p.see_fall({"tick": 1080, "blind": False, "enemies": [4], "dead_units": [503]}, ())
+    pic3 = {"tick": 1080, "enemies": [4], "field_kinds": {}, "defence_kinds": {}}
+    assert p.his_assassins(v2, pic3)[4].all == 0
+
+    # Profile parity on gatehouse guards: fair_human_strict == fair_vs_shc_ai on identical sighting
+    p_strict, _ = _make_player(slot=2)
+    p_strict.mind_config = EngineBridgeConfig(enabled=True, fairness_profile="fair_human_strict")
+    p_ai, _ = _make_player(slot=2)
+    p_ai.mind_config = EngineBridgeConfig(enabled=True, fairness_profile="fair_vs_shc_ai")
+    for pl in (p_strict, p_ai):
+        pl._enemy_assassins_seen = {4}
+    assert bool(getattr(p_strict, "_enemy_assassins_seen", ())) is True
+    assert bool(getattr(p_ai, "_enemy_assassins_seen", ())) is True
+    gates = [{"id": 10, "tile": (105, 105)}]
+    for pl in (p_strict, p_ai):
+        pl_pic = {
+            "home": (100, 100),
+            "positions": {201: (102, 102), 202: (102, 103), 203: (102, 104)},
+            "army": {"melee": [201, 202, 203], "ranged": [], "raiders": []},
+            "hostile": {},
+            "enemies": [4],
+        }
+        res = pl.garrison_fortifications(
+            1200,
+            pl_pic,
+            gatehouses=gates,
+            towers=[],
+            assassin_threat=bool(getattr(pl, "_enemy_assassins_seen", ())),
+            dispatch=False,
+        )
+        gate_o = [o for o in res if o.role == "gatehouse_guard"]
+        assert len(gate_o) == 1 and gate_o[0].unit_ids == (201, 202)
+
+
+def test_directed_road_cache_never_assumes_reciprocal_reachability():
+    """Astra P1: On a directed graph `A -> B <-> C` (`Ways._link()`), calling with seeds `[A, B]`
+    followed by `[B]` MUST return only `{B, C}` and NEVER wrongly retain `A`."""
+    p, _ = _make_player(slot=2)
+    cell = roads.ways.cell
+    link = [0] * (400 * 400)
+    step_bit = {}
+    for bit_idx in range(8):
+        off = roads.ways.CLOCKWISE[1 << bit_idx][0]
+        step_bit[off] = 1 << bit_idx
+    a, b, c = (200, 200), (201, 200), (202, 200)
+    ca, cb, cc = cell(a), cell(b), cell(c)
+    # Directed A -> B, bidirectional B <-> C (NO edge B -> A!)
+    link[ca] |= step_bit[cb - ca]
+    link[cb] |= step_bit[cc - cb]
+    link[cc] |= step_bit[cb - cc]
+
+    fake_map = SimpleNamespace(link=link, _rev=1)
+    p.roads = SimpleNamespace(lay=lambda: fake_map, rev=1)
+
+    p.wood_at = [a, b]
+    area_ab, walked_ab = p._local_areas_from_roads(b, reach=4)
+    assert {a, b, c} <= walked_ab and area_ab[a] == 1
+
+    # Now seed ONLY with [b]: MUST reach {b, c} and MUST NOT include `a`!
+    p.wood_at = [b]
+    area_b, walked_b = p._local_areas_from_roads(b, reach=4)
+    assert b in walked_b and c in walked_b
+    assert a not in walked_b and area_b[a] == 0
+
+
+def test_campaign_staging_gate_holds_at_120_and_200_tiles_and_handles_same_class_and_perf():
+    """Opus Blocker #2 + Astra P2:
+    1. At 120-tile keep distance, fast Horse Archers (10.7 t/tile) hold at rally_point until
+       slow Arab Swordsmen (32 t/tile) arrive (even when arrival is > 720 ticks after launch!).
+    2. Same-class fast Knights ahead of slow Swordsmen ALSO trigger the per-unit staging gate.
+    3. 152 committed units x 512 distant hostiles stays fast (no O(U*H) stall)."""
+    import time as time_mod
+
+    # 1. Real march simulation at 120-tile distance (home=(100,200), keep=(220,200))
+    c = army.Council()
+    keeps = {1: (100, 200), 3: (220, 200)}
+    ha_x, sw_x = 104.0, 104.0
+    held_ticks = 0
+    release_gap = None
+    for tick in range(1000, 5000, 40):
+        pos = {
+            **{100 + i: (round(sw_x), 200) for i in range(10)},
+            **{200 + i: (round(ha_x), 200) for i in range(10)},
+        }
+        kinds = {
+            **{100 + i: facts.ARAB_SWORDSMAN for i in range(10)},
+            **{200 + i: facts.HORSE_ARCHER for i in range(10)},
+        }
+        s = _make_campaign_pic(
+            tick=tick,
+            melee_pos=(round(sw_x), 200),
+            ranged_pos=(round(ha_x), 200),
+            melee_n=10,
+            ranged_n=10,
+            keeps=keeps,
+            defence={3: 6},
+        )
+        s["positions"].update(pos)
+        s["kinds"].update(kinds)
+        orders = c.decide(s)
+        st = c._campaign_state
+        if st.phase == "stage" and not st.stage_released:
+            held_ticks += 40
+        if st.stage_released and held_ticks > 0:
+            release_gap = abs(ha_x - sw_x)
+            break
+        # Advance each group toward its ordered destination at real catalog pace!
+        for o in orders:
+            if o["verb"] == "move":
+                tx = float(o["to"][0])
+                if 200 in o["units"]:
+                    step = 40.0 / 10.7
+                    ha_x = min(tx, ha_x + step) if tx > ha_x else max(tx, ha_x - step)
+                if 100 in o["units"]:
+                    step = 40.0 / 32.0
+                    sw_x = min(tx, sw_x + step) if tx > sw_x else max(tx, sw_x - step)
+    assert held_ticks >= 400, f"expected real staging hold at 120 tiles, got {held_ticks} ticks"
+    assert release_gap is not None and release_gap <= army._CAMPAIGN_STAGE_RADIUS + 2
+
+    # 2. Same-class Knights ahead of slow Swordsmen ALSO trigger staging gate (zero ranged units)!
+    c_same = army.Council()
+    st_same = c_same._campaign_state
+    st_same.target = 3
+    st_same.unit_ids = set(range(100, 116))
+    st_same.phase = "march"
+    st_same.launch_tick = 1900
+    st_same.last_progress_tick = 2280
+    st_same.rally_point = (178, 315)
+    c_same.campaign_out = set(range(100, 116))
+
+    s_same = _make_campaign_pic(
+        tick=2300,
+        melee_pos=(100, 230),
+        ranged_pos=(100, 230),
+        melee_n=16,
+        ranged_n=0,
+        defence={3: 6},
+    )
+    for i in range(8):
+        s_same["positions"][100 + i] = (178, 315)
+        s_same["kinds"][100 + i] = facts.KNIGHT
+    for i in range(8, 16):
+        s_same["positions"][100 + i] = (100, 230)
+        s_same["kinds"][100 + i] = facts.ARAB_SWORDSMAN
+    c_same.decide(s_same)
+    assert c_same._campaign_state.phase == "stage"
+    assert c_same._campaign_state.stage_released is False
+
+    # 3. Perf: 152 committed units x 512 distant hostiles stays fast!
+    c_perf = army.Council()
+    s_perf = _make_campaign_pic(
+        tick=2000,
+        melee_pos=(100, 230),
+        ranged_pos=(178, 315),
+        melee_n=76,
+        ranged_n=76,
+        hostile={5000 + i: (360 + (i % 20), 20 + (i // 20)) for i in range(512)},
+        hostile_kinds={5000 + i: facts.ARCHER for i in range(512)},
+    )
+    c_perf.decide(s_perf)
+    t0 = time_mod.perf_counter()
+    for _ in range(5):
+        c_perf.decide(s_perf)
+    med_ms = (time_mod.perf_counter() - t0) * 1000.0 / 5.0
+    assert med_ms < 25.0, f"_campaign() regressed on 152x512 hostiles: {med_ms:.2f}ms"

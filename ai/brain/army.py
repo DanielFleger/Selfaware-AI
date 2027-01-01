@@ -426,7 +426,7 @@ def fight_for_rules(rules):
         "reach": reach,
         "pace": pace,
         "lords": dict(FIGHT["lords"]),
-        "assassins": dict(FIGHT["assassins"]),
+        "assassins": {},
     }
 
     while len(_FIGHT_RULES_CACHE) >= _FIGHT_RULES_CACHE_MAX:
@@ -1184,6 +1184,9 @@ class CampaignState:
     last_siege_escalation: dict[str, typing.Any] | None = None
     stage_start_tick: int | None = None
     stage_released: bool = False
+    stage_wait_cap: int | None = None
+    stage_best_lag: float = math.inf
+    stage_last_progress_tick: int | None = None
 
 
 class _Goal(tuple):
@@ -3169,6 +3172,9 @@ class Council:
         st.siege_waypoint = None
         st.stage_start_tick = None
         st.stage_released = False
+        st.stage_wait_cap = None
+        st.stage_best_lag = math.inf
+        st.stage_last_progress_tick = None
         self._campaign_aborted_pic = self.pictures
         self._campaign_last_count = 0
         self.campaign_out = set()
@@ -3543,6 +3549,9 @@ class Council:
                 st.siege_waypoint = None
                 st.stage_start_tick = None
                 st.stage_released = False
+                st.stage_wait_cap = None
+                st.stage_best_lag = math.inf
+                st.stage_last_progress_tick = None
                 cur_dist_target = st.best_dist
 
             # Batch reinforcements: NEVER trickle 1-by-1 once campaign has left assembly!
@@ -3561,6 +3570,9 @@ class Council:
                     st.mode = "assault"
                     st.stage_start_tick = None
                     st.stage_released = False
+                    st.stage_wait_cap = None
+                    st.stage_best_lag = math.inf
+                    st.stage_last_progress_tick = None
                     st.unit_ids.update(new_spare)
                     committed_melee = [*committed_melee, *spare_melee]
                     committed_ranged = [*committed_ranged, *spare_ranged]
@@ -3619,6 +3631,9 @@ class Council:
                 st.mode = "assault"
                 st.stage_start_tick = None
                 st.stage_released = False
+                st.stage_wait_cap = None
+                st.stage_best_lag = math.inf
+                st.stage_last_progress_tick = None
                 committed_melee = list(spare_melee)
                 committed_ranged = list(spare_ranged)
                 located = [nr for nr in st.unit_ids if nr in positions]
@@ -4308,53 +4323,114 @@ class Council:
             active_melee = [nr for nr in active_melee if nr not in escort_assigned]
 
         # --- Cohesive Wave Staging Gate (Arrival Synchronization at `st.rally_point`) ---
-        # Prevent fast Horse Archers / Archers from sprinting ahead of slow Swordsmen into piecemeal
-        # slaughter: when fast & slow components diverge (> 16 tiles apart) while approaching, hold
-        # leading elements at `st.rally_point` until >= 75% of the wave gathers, with bounded
-        # `_CAMPAIGN_STAGE_MAX_WAIT` timeout + immediate release if under fire or enemy Lord exposed!
+        # Prevent fast Horse Archers / Knights from sprinting ahead of slow Swordsmen into piecemeal
+        # slaughter: measure per-unit spread across all wave units (catching both mixed-class AND
+        # same-class fast/slow divergence), scale the hold timeout cleanly to the slowest lagging
+        # unit's remaining walk to `rally_pt` (no launch_tick expiry before arrival), and use an
+        # O(U + H) bounding-box + spatial-cell proximity check so 152x512 distant hostiles stay <1ms.
         staging_hold = False
         rally_pt = st.rally_point or _standoff(home, enemy_keep, 32)
         if st.mode == "assault" and not st.stage_released:
             wave_units = active_melee + active_ranged
-            under_fire = any(fights.get(nr) is not None for nr in wave_units) or any(
-                distance(h_pt, positions[nr]) <= 16
-                for nr in wave_units
-                for h_pt in hostile.values()
-            )
+            under_fire = any(fights.get(nr) is not None for nr in wave_units)
+            if not under_fire and wave_units and hostile:
+                w_xs = [positions[nr][0] for nr in wave_units]
+                w_ys = [positions[nr][1] for nr in wave_units]
+                min_wx, max_wx = min(w_xs) - 16, max(w_xs) + 16
+                min_wy, max_wy = min(w_ys) - 16, max(w_ys) + 16
+                near_hostiles = [
+                    h_pt
+                    for h_pt in hostile.values()
+                    if min_wx <= h_pt[0] <= max_wx and min_wy <= h_pt[1] <= max_wy
+                ]
+                if near_hostiles:
+                    h_cells: dict[tuple[int, int], list[tuple[int, int]]] = {}
+                    for hx, hy in near_hostiles:
+                        h_cells.setdefault((hx // 16, hy // 16), []).append((hx, hy))
+                    for nr in wave_units:
+                        ux, uy = positions[nr]
+                        cx, cy = ux // 16, uy // 16
+                        hit = False
+                        for dx in (-1, 0, 1):
+                            for dy in (-1, 0, 1):
+                                pts = h_cells.get((cx + dx, cy + dy))
+                                if pts and any(
+                                    abs(hx - ux) <= 16 and abs(hy - uy) <= 16 for hx, hy in pts
+                                ):
+                                    hit = True
+                                    break
+                            if hit:
+                                break
+                        if hit:
+                            under_fire = True
+                            break
             lord_exposed = (
                 enemy_lord_alive
                 and not lord_unreachable
                 and (lord_wounded or (his_def <= 6 and dist_target <= 45))
             )
             already_assaulting = (
-                lord_finish_lock or needs_breach or dist_target <= 32 or min_melee_dist <= 32
+                lord_finish_lock or needs_breach or dist_target <= 20 or min_melee_dist <= 18
             )
             if already_assaulting or under_fire or lord_exposed or not wave_units:
                 st.stage_released = True
             else:
-                group_spread = (
+                # Per-unit spread along keep distance AND worst pairwise separation (catches both
+                # mixed-class HA vs Swordsmen AND same-class Knights vs Swordsmen).
+                rally_dists = [distance(positions[nr], rally_pt) for nr in wave_units]
+                keep_dists = [distance(positions[nr], enemy_keep) for nr in wave_units]
+                unit_spread = (max(keep_dists) - min(keep_dists)) if len(keep_dists) > 1 else 0
+                class_spread = (
                     distance(centre(active_melee, positions), centre(active_ranged, positions))
                     if (active_melee and active_ranged)
                     else 0
                 )
-                at_rally = sum(
-                    1
-                    for nr in wave_units
-                    if distance(positions[nr], rally_pt) <= _CAMPAIGN_STAGE_RADIUS
-                )
-                any_ahead = any(
-                    distance(positions[nr], enemy_keep) <= distance(rally_pt, enemy_keep) + 8
-                    for nr in wave_units
-                )
+                eff_spread = max(unit_spread, class_spread)
+                at_rally = sum(1 for d_r in rally_dists if d_r <= _CAMPAIGN_STAGE_RADIUS)
+                rally_to_keep = distance(rally_pt, enemy_keep)
+                any_ahead = any(d_k <= rally_to_keep + 8 for d_k in keep_dists)
                 ready_need = max(1, math.ceil(len(wave_units) * _CAMPAIGN_STAGE_READY_FRAC))
-                if at_rally >= ready_need:
+                if at_rally >= ready_need or (
+                    eff_spread <= _CAMPAIGN_STAGE_RADIUS
+                    and (at_rally >= 1 or any_ahead or st.phase == "storm")
+                ):
                     st.stage_released = True
-                elif (at_rally >= 1 or any_ahead) and group_spread > _CAMPAIGN_STAGE_RADIUS:
+                elif (at_rally >= 1 or any_ahead) and eff_spread > _CAMPAIGN_STAGE_RADIUS:
+                    max_lag = float(max(rally_dists)) if rally_dists else 0.0
                     if st.stage_start_tick is None:
                         st.stage_start_tick = tick
-                    if (tick - st.stage_start_tick) >= _CAMPAIGN_STAGE_MAX_WAIT or (
-                        tick - st.launch_tick
-                    ) >= 3 * _CAMPAIGN_STAGE_MAX_WAIT:
+                        st.stage_best_lag = max_lag
+                        st.stage_last_progress_tick = tick
+                        # Scale hold timeout to the slowest lagging unit's remaining walk to rally_pt
+                        # (`table["pace"]` is ticks per tile: Knight/HA ~10.7, Arab Sword 32, Euro Sword 40).
+                        pace_tbl = table.get("pace") or {}
+                        max_rem_ticks = 0.0
+                        for nr, d_r in zip(wave_units, rally_dists, strict=True):
+                            if d_r > _CAMPAIGN_STAGE_RADIUS:
+                                u_pace = float(pace_tbl.get(kinds.get(nr), 24.0) or 24.0)
+                                est_ticks = (d_r - _CAMPAIGN_STAGE_RADIUS) * u_pace
+                                if est_ticks > max_rem_ticks:
+                                    max_rem_ticks = est_ticks
+                        st.stage_wait_cap = min(
+                            3600,
+                            max(_CAMPAIGN_STAGE_MAX_WAIT, int(math.ceil(max_rem_ticks * 1.25))),
+                        )
+                    elif max_lag <= st.stage_best_lag - 1.0:
+                        st.stage_best_lag = max_lag
+                        st.stage_last_progress_tick = tick
+                    wait_cap = (
+                        st.stage_wait_cap
+                        if st.stage_wait_cap is not None
+                        else _CAMPAIGN_STAGE_MAX_WAIT
+                    )
+                    last_prog = (
+                        st.stage_last_progress_tick
+                        if st.stage_last_progress_tick is not None
+                        else st.stage_start_tick
+                    )
+                    if (tick - st.stage_start_tick) >= wait_cap or (
+                        tick - last_prog
+                    ) >= _CAMPAIGN_STAGE_MAX_WAIT:
                         st.stage_released = True
                     else:
                         staging_hold = True

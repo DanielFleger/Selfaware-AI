@@ -2228,10 +2228,11 @@ def from_rebalancer_json(
             u_xbow[uid] = int(uspec["xbowDamage"])
         if "stoneDamage" in uspec:
             u_stone[uid] = int(uspec["stoneDamage"])
-        if "speedLevel" in uspec:
-            u_speed[uid] = int(uspec["speedLevel"])
+        if "speedLevel" in uspec or "speed" in uspec:
+            raw_speed = uspec.get("speedLevel", uspec.get("speed"))
+            u_speed[uid] = int(raw_speed)
             if uid == UT_PRIEST:
-                priest_speed = int(uspec["speedLevel"])
+                priest_speed = int(raw_speed)
         if "buildingDamage" in uspec:
             u_bldg[uid] = int(uspec["buildingDamage"])
         if "baseMeleeDamage" in uspec:

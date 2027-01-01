@@ -707,3 +707,54 @@ def test_layout_hut_doors_for_huts_and_preserved_8_arg_grove_signature():
         )
         == near_wood
     )
+
+
+# ---------------------------------------------------------------------------
+# 7. Wave 9.1 Regressions (O(1) Dense Neighbor Grid & Emplacement Float Ties)
+# ---------------------------------------------------------------------------
+
+
+def test_soldier_grid_o1_dense_neighbor_bucket_missing_corner_and_stacked_assassins():
+    """Astra P2: Dense neighboring bucket with missing corner and 512 stacked assassins MUST
+    match naive Chebyshev bit-for-bit and complete in well under 2ms."""
+    # Fill entire 20x20 bucket (1, 1) = [20..39]x[20..39] EXCEPT the corner (39, 39)
+    soldiers = [(x, y) for x in range(20, 40) for y in range(20, 40) if not (x == 39 and y == 39)]
+    grid = situation.soldier_grid(soldiers, radius=20)
+    # Query at (59, 59): only (39, 39) in bucket (1, 1) would be within Chebyshev 20 -> False!
+    assert grid.sees(59, 59) is False
+    # Query at (58, 59): (38, 39) is present -> True!
+    assert grid.sees(58, 59) is True
+    # Exhaustive parity over the entire surrounding [0..79]x[0..79] square
+    s_set = set(soldiers)
+    for qx in range(0, 80, 3):
+        for qy in range(0, 80, 3):
+            expected = any(abs(qx - sx) <= 20 and abs(qy - sy) <= 20 for sx, sy in s_set)
+            assert grid.sees(qx, qy) is expected, f"mismatch at ({qx}, {qy})"
+
+    # Performance on 512 stacked assassins querying that exact worst-case missing corner
+    view = {"players": [{"slot": 1, "team": 1}, {"slot": 2, "team": 2}]}
+    units = [
+        {"nr": i, "owner": 1, "type": 22, "x": sx, "y": sy}
+        for i, (sx, sy) in enumerate(soldiers, start=1)
+    ] + [
+        {"nr": 1000 + i, "owner": 2, "type": situation.ASSASSIN, "x": 59, "y": 59}
+        for i in range(512)
+    ]
+    t0 = time.perf_counter()
+    vis = situation.visible_units(view, units, 1)
+    dt_ms = (time.perf_counter() - t0) * 1000.0
+    assert len(vis) == len(soldiers)  # all 512 assassins hidden (missing corner)
+    assert dt_ms < 25.0, f"dense-bucket assassin visibility too slow: {dt_ms:.2f}ms"
+
+
+def test_emplacement_float_ties_identical_between_spread_and_direct_evaluation():
+    """Astra P2: Equal floating-point scores (e.g. 0.1) MUST select the exact same deterministic
+    stand whether evaluated via prefix `spread` or direct `_direct_score`."""
+    places = [(0, 0), (4, 0), (2, 0)]
+    targets = [(0, 0, 0.1), (0, 1, 0.1), (4, 0, 0.1), (4, 1, 0.1)]
+    res_spread = emplacement.stands(places, targets, [], reach=2, home=(0, 0), max_area=10000)
+    res_direct = emplacement.stands(places, targets, [], reach=2, home=(0, 0), max_area=1)
+    assert res_spread == res_direct
+    assert len(res_spread) == 1
+    assert res_spread[0].place == (0, 0)
+    assert res_spread[0].value == pytest.approx(0.2)

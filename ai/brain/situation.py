@@ -209,17 +209,25 @@ def spot(unit):
     return unit["x"], unit["y"]
 
 
-class _SoldierGrid:
-    """Exact per-seat Chebyshev spatial grid (cell size = visibility radius) for O(1) expected
-    assassin visibility checks with bit-for-bit parity to `distance(spot(unit), tile) <= radius`."""
+_DEATH_STATES = frozenset({111, 112, 113, 114, 115, 116})
+_O1_GRID_MAX_CELL = 64
+_O1_DENSE_BUCKET_MIN = 8
+_INF_COORD = 10**9
 
-    __slots__ = ("radius", "cell", "buckets", "_exact")
+
+class _SoldierGrid:
+    """Exact per-seat Chebyshev spatial grid (cell size = visibility radius) with O(1) orthogonal
+    checks, O(1) prefix/suffix diagonal envelopes for dense buckets (`len >= 8`, `radius <= 64`),
+    and per-tile query caching. Bit-for-bit identical to `distance(spot(unit), tile) <= radius`."""
+
+    __slots__ = ("radius", "cell", "buckets", "_exact", "_seen_cache")
 
     def __init__(self, soldiers, radius=None):
         rad = ASSASSIN_SEEN if radius is None else radius
         self.radius = rad
         self.buckets = {}
         self._exact = None
+        self._seen_cache = {}
         if rad < 0:
             self.cell = 1
             return
@@ -250,6 +258,53 @@ class _SoldierGrid:
                 elif sy > entry[3]:
                     entry[3] = sy
                 entry[4].append(tile)
+        if cell <= _O1_GRID_MAX_CELL and buckets:
+            inf = _INF_COORD
+            ninf = -_INF_COORD
+            for (kx, ky), entry in list(buckets.items()):
+                if len(entry[4]) < _O1_DENSE_BUCKET_MIN:
+                    continue
+                base_y = ky * cell
+                row_min = [inf] * cell
+                row_max = [ninf] * cell
+                for sx, sy in entry[4]:
+                    ry = sy - base_y
+                    if sx < row_min[ry]:
+                        row_min[ry] = sx
+                    if sx > row_max[ry]:
+                        row_max[ry] = sx
+                pre_min = [inf] * cell
+                pre_max = [ninf] * cell
+                cur_min = inf
+                cur_max = ninf
+                for ry in range(cell):
+                    if row_min[ry] < cur_min:
+                        cur_min = row_min[ry]
+                    if row_max[ry] > cur_max:
+                        cur_max = row_max[ry]
+                    pre_min[ry] = cur_min
+                    pre_max[ry] = cur_max
+                suf_min = [inf] * cell
+                suf_max = [ninf] * cell
+                cur_min = inf
+                cur_max = ninf
+                for ry in range(cell - 1, -1, -1):
+                    if row_min[ry] < cur_min:
+                        cur_min = row_min[ry]
+                    if row_max[ry] > cur_max:
+                        cur_max = row_max[ry]
+                    suf_min[ry] = cur_min
+                    suf_max[ry] = cur_max
+                buckets[(kx, ky)] = (
+                    entry[0],
+                    entry[1],
+                    entry[2],
+                    entry[3],
+                    pre_min,
+                    pre_max,
+                    suf_min,
+                    suf_max,
+                )
 
     def sees(self, x, y):
         """True iff any indexed soldier tile has Chebyshev distance `<= self.radius` from `(x, y)`."""
@@ -261,29 +316,84 @@ class _SoldierGrid:
         buckets = self.buckets
         if not buckets:
             return False
+        pt = (x, y)
+        cached = self._seen_cache.get(pt)
+        if cached is not None:
+            return cached
         cell = self.cell
         bx = x // cell
         by = y // cell
-        # Any soldier in the same cell (width == radius) satisfies |x - sx| < radius and |y - sy| < radius.
         if (bx, by) in buckets:
+            self._seen_cache[pt] = True
             return True
         lo_x = x - radius
         hi_x = x + radius
         lo_y = y - radius
         hi_y = y + radius
-        for dx in (-1, 0, 1):
-            nx = bx + dx
-            for dy in (-1, 0, 1):
-                if dx == 0 and dy == 0:
-                    continue
-                entry = buckets.get((nx, by + dy))
-                if entry is None:
-                    continue
-                if entry[1] < lo_x or entry[0] > hi_x or entry[3] < lo_y or entry[2] > hi_y:
-                    continue
-                for sx, sy in entry[4]:
-                    if lo_x <= sx <= hi_x and lo_y <= sy <= hi_y:
+        # 4 orthogonal neighbor cells: exact O(1) bound check (every tile already within radius on the other axis)
+        e = buckets.get((bx - 1, by))
+        if e is not None and e[1] >= lo_x:
+            self._seen_cache[pt] = True
+            return True
+        e = buckets.get((bx + 1, by))
+        if e is not None and e[0] <= hi_x:
+            self._seen_cache[pt] = True
+            return True
+        e = buckets.get((bx, by - 1))
+        if e is not None and e[3] >= lo_y:
+            self._seen_cache[pt] = True
+            return True
+        e = buckets.get((bx, by + 1))
+        if e is not None and e[2] <= hi_y:
+            self._seen_cache[pt] = True
+            return True
+        # 4 diagonal corner cells: O(1) prefix/suffix table for dense buckets, tiny direct scan for sparse
+        oy = y - by * cell
+        e = buckets.get((bx - 1, by - 1))
+        if e is not None and e[1] >= lo_x and e[3] >= lo_y:
+            if len(e) == 8:
+                if e[7][oy] >= lo_x:
+                    self._seen_cache[pt] = True
+                    return True
+            else:
+                for sx, sy in e[4]:
+                    if sx >= lo_x and sy >= lo_y:
+                        self._seen_cache[pt] = True
                         return True
+        e = buckets.get((bx + 1, by - 1))
+        if e is not None and e[0] <= hi_x and e[3] >= lo_y:
+            if len(e) == 8:
+                if e[6][oy] <= hi_x:
+                    self._seen_cache[pt] = True
+                    return True
+            else:
+                for sx, sy in e[4]:
+                    if sx <= hi_x and sy >= lo_y:
+                        self._seen_cache[pt] = True
+                        return True
+        e = buckets.get((bx - 1, by + 1))
+        if e is not None and e[1] >= lo_x and e[2] <= hi_y:
+            if len(e) == 8:
+                if e[5][oy] >= lo_x:
+                    self._seen_cache[pt] = True
+                    return True
+            else:
+                for sx, sy in e[4]:
+                    if sx >= lo_x and sy <= hi_y:
+                        self._seen_cache[pt] = True
+                        return True
+        e = buckets.get((bx + 1, by + 1))
+        if e is not None and e[0] <= hi_x and e[2] <= hi_y:
+            if len(e) == 8:
+                if e[4][oy] <= hi_x:
+                    self._seen_cache[pt] = True
+                    return True
+            else:
+                for sx, sy in e[4]:
+                    if sx <= hi_x and sy <= hi_y:
+                        self._seen_cache[pt] = True
+                        return True
+        self._seen_cache[pt] = False
         return False
 
 
@@ -398,6 +508,8 @@ def units_seen(table, me=None):
     own = None if me is None else [columns.index(name) for name in own]
     group_col = columns.index("group") if "group" in columns else None
     ammo_col = columns.index("stone_ammo") if "stone_ammo" in columns else None
+    state_col = columns.index("state") if "state" in columns else None
+    health_col = columns.index("health") if "health" in columns else None
     uid_col = (
         columns.index("uid")
         if "uid" in columns
@@ -425,6 +537,11 @@ def units_seen(table, me=None):
                 unit["tribe"] = row[group_col]
             if ammo_col is not None and unit["type"] in SIEGE_RELOADABLE and row[ammo_col] >= 0:
                 unit["stone_ammo"] = row[ammo_col]
+        if (state_col is not None and row[state_col] in _DEATH_STATES) or (
+            health_col is not None and row[health_col] is not None and row[health_col] <= 0
+        ):
+            # Strictly observable corpse/death animation; never exposes live foreign HP or state.
+            unit["dying"] = True
         if own and unit["type"] == LORD:
             unit["health"] = row[
                 own[3]

@@ -383,10 +383,21 @@ def _normalize_map_name(map_name: str | None) -> str:
     return cleaned
 
 
-def _materialize_author_pack(pack: Any, *, cache_dir: Path | None = None) -> Path:
-    """Write a compiled, validated `ai-pack.v2` JSON to a deterministic cache path outside git."""
+def _materialize_author_pack(
+    pack: Any,
+    op_policy: Mapping[str, Any] | None = None,
+    *,
+    cache_dir: Path | None = None,
+) -> Path:
+    """Write a compiled, validated `ai-pack.v2` JSON (plus sibling `operation_policy.json` when
+    present) to a deterministic per-pack directory outside git so `ai/run.py` loads both."""
     pack_dict = pack.to_dict()
-    canonical = json.dumps(pack_dict, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    policy_dict = dict(op_policy) if isinstance(op_policy, Mapping) else None
+    canonical = json.dumps(
+        {"pack": pack_dict, "operation_policy": policy_dict},
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
     digest = hashlib.sha256(canonical).hexdigest()[:16]
     safe_id = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(pack.id or "author")).strip("_") or "author"
     root = (
@@ -394,13 +405,23 @@ def _materialize_author_pack(pack: Any, *, cache_dir: Path | None = None) -> Pat
         if cache_dir is not None
         else (Path(tempfile.gettempdir()) / "selfaware_compiled_packs")
     )
-    root.mkdir(parents=True, exist_ok=True)
-    target = (root / f"{safe_id}.{digest}.ai-pack.v2.json").resolve()
+    pack_dir = (root / f"{safe_id}.{digest}").resolve()
+    pack_dir.mkdir(parents=True, exist_ok=True)
+    target = pack_dir / "ai.json"
     rendered = json.dumps(pack_dict, indent=2) + "\n"
     if not target.is_file() or target.read_text(encoding="utf-8") != rendered:
         tmp = target.with_name(f"{target.name}.{os.getpid()}.tmp")
         tmp.write_text(rendered, encoding="utf-8")
         tmp.replace(target)
+    policy_path = pack_dir / "operation_policy.json"
+    if policy_dict is not None:
+        pol_rendered = json.dumps(policy_dict, indent=2) + "\n"
+        if not policy_path.is_file() or policy_path.read_text(encoding="utf-8") != pol_rendered:
+            ptmp = policy_path.with_name(f"{policy_path.name}.{os.getpid()}.tmp")
+            ptmp.write_text(pol_rendered, encoding="utf-8")
+            ptmp.replace(policy_path)
+    elif policy_path.is_file():
+        policy_path.unlink()
     return target
 
 
@@ -496,7 +517,7 @@ def resolve_pack_path(
     from tools.creator import AUTHOR_SCHEMA_VERSION, load_pack_or_author
 
     try:
-        pack, _op_policy, src_fmt = load_pack_or_author(resolved_cand)
+        pack, op_policy, src_fmt = load_pack_or_author(resolved_cand)
     except ValueError as exc:
         raise ValueError(f"Invalid ai-pack.v2 / strategy-author.v1 file {cand}: {exc}") from exc
 
@@ -509,7 +530,7 @@ def resolve_pack_path(
             f"(collides with built-in {reserved!r}); rename the custom pack cleanly."
         )
     if src_fmt == AUTHOR_SCHEMA_VERSION:
-        compiled_path = _materialize_author_pack(pack, cache_dir=cache_dir)
+        compiled_path = _materialize_author_pack(pack, op_policy=op_policy, cache_dir=cache_dir)
         return label, compiled_path
     return label, resolved_cand
 
@@ -1270,8 +1291,9 @@ def build_league_schedule(
     - `ffa4`: 12-leg 3-order Latin squares (`slots [2, 3, 4, 5]`, or 4-leg when `compact_ffa4=True`)
 
     When multiple modes are requested, complete parent blocks are interleaved round-robin across
-    modes (`1v1`, `2v2`, `ffa4`, ...) so `max_matches` never starves `2v2` or `ffa4` and never
-    splits a parent block in half.
+    modes (`1v1`, `2v2`, `ffa4`, ...) without splitting any parent block. Note that a full
+    3-order `ffa4` block requires 12 legs (so fitting `1v1` + `2v2` + `ffa4` needs
+    `max_matches >= 18`, or `--compact-ffa4` which fits all 3 modes in 10+ legs).
 
     When `packs` is supplied (personality names or explicit `ai-pack.v2` / `strategy-author.v1`
     paths resolved via `resolve_pack_path`), builds complete fairness-valid blocks pitting the
@@ -1534,18 +1556,33 @@ def build_league_dry_run_report(
         }
         for pid, blk in grouped
     ]
+    req_modes = [str(m).strip().lower() for m in modes]
+    dropped_modes = [m for m in req_modes if blocks_by_mode.get(m, 0) == 0]
+    warnings: list[str] = []
+    for dm in dropped_modes:
+        if dm == "ffa4" and not compact_ffa4:
+            warnings.append(
+                f"Requested mode 'ffa4' had 0 complete blocks within max_matches={int(max_matches)} "
+                f"(a full 3-order ffa4 block needs 12 legs; pass --max-matches >= 18 or --compact-ffa4)."
+            )
+        else:
+            warnings.append(
+                f"Requested mode {dm!r} had 0 complete blocks within max_matches={int(max_matches)}."
+            )
     return {
         "dry_run": True,
         "instance": instance,
         "balance_mode": balance_mode,
         "map": eff_map,
-        "modes": [str(m).strip().lower() for m in modes],
+        "modes": req_modes,
         "compact_ffa4": bool(compact_ffa4),
         "max_matches": int(max_matches),
         "total_matches": len(selected),
         "total_parent_blocks": len(parent_blocks),
         "matches_by_mode": dict(matches_by_mode),
         "parent_blocks_by_mode": dict(blocks_by_mode),
+        "dropped_modes": dropped_modes,
+        "warnings": warnings,
         "custom_packs": {k: str(v) for k, v in custom_pack_paths.items()},
         "custom_ai_ids": dict(custom_ai_ids),
         "parent_blocks": parent_blocks,
