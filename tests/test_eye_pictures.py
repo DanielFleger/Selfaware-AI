@@ -1,0 +1,566 @@
+"""The page of the eye in the game's own pictures: what eye.lua and saved.py hand over (eye.pics), what the server answers (pictures.py), and
+what the page makes of it (pictures.js, run in node). No picture of the game is needed for it; the small files of pictures are made here."""
+
+import json
+import shutil
+import struct
+import subprocess
+from pathlib import Path
+
+import pytest
+from test_eye_tells_everything import Game
+
+from ai.eye import eye_page, pictures, saved
+from ai.eye import scene as scenes
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPT = ROOT / "ai" / "eye" / "pictures.js"
+ENTITY_COUNT = 0x02350304  # source: ai/eye/eye.lua ENTITY_COUNT
+CASTLE, LAND, MEN, SIDES, FLATS, SEA = 54, 2, 30, 9, 157, 166
+GFX, EDGE, SIDE, RANDOM, TREE_ON, ROWS, MISC = (saved.DRAWN[n][0] for n in (3, 4, 5, 7, 8, 9, 10))
+LOGIC, HEIGHT = saved.PIECES[1][0], saved.PIECES[4][0]
+CRACKS, LOGS = 136, 22
+FIRST = {
+    LAND: 1,
+    SIDES: 500,
+    LOGS: 600,
+    MEN: 700,
+    CASTLE: 1000,
+    CRACKS: 5000,
+    FLATS: 6000,
+    SEA: 8000,
+    240: 60000,
+}  # the later the file, the higher its numbers, as in the game
+node = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+
+
+class Seen(saved.Memory):
+    """The memory of the made game, read as saved.py reads a file."""
+
+    def __init__(self, game):
+        self.game = game
+
+    def read(self, address, length):
+        return self.game.read(address, length)
+
+
+@pytest.fixture
+def game(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)  # the eye writes beside the game
+    its = Game(tmp_path)
+    for place, number in FIRST.items():
+        if place < 240:
+            its.put(saved.FIRSTS + 4 * place, "<i", number)
+    its.put(saved.TILE_MAP + 0x3840, "<256i", *range(256))
+    its.put(saved.RAISED, "<i", 1)
+    its.put(saved.COLOURS, "<9i", 0, 1, 3, 4, 2, 6, 5, 7, 8)
+    return its
+
+
+def file_of_pictures(kind, images, palettes=None):
+    """A .gm1 of these pictures: (16 bytes of its head, its data)."""
+    head = bytearray(88)
+    struct.pack_into("<I", head, 12, len(images))
+    struct.pack_into("<I", head, 20, kind)
+    colours = palettes or bytes(5120)
+    begins, at = [], 0
+    for _, data in images:
+        begins.append(at)
+        at += len(data)
+    sizes = [len(data) for _, data in images]
+    return b"".join(
+        (bytes(head), colours, struct.pack("<%dI" % len(images), *begins), struct.pack("<%dI" % len(images), *sizes),
+         *(one for one, _ in images), *(data for _, data in images)))  # fmt: skip
+
+
+def image(w, h, up=0, turn=0, aside=0, wide=0):
+    return struct.pack("<4HBBHBbBB", w, h, 0, 0, 0, 0, up, turn, aside, wide, 0)
+
+
+def run(tmp_path, answers, ask, files=None):
+    """What `ask` gives in node, with `sight` after these answers of the server and `drawn(how)`: every picture from the back to the front."""
+    (tmp_path / "answers.json").write_text(json.dumps([list(one) for one in answers]))
+    (tmp_path / "files.json").write_text(
+        json.dumps({str(place): list(raw) for place, raw in (files or {}).items()})
+    )
+    tables = {
+        "flat": [0] * 110,
+        "waves": list(range(12)),
+        "shore": list(range(32)),
+        "marsh_a": [0] * 512,
+        "marsh_b": [0] * 512,
+        "marsh_c": [0] * 256,
+        "stones": [1] * 16,
+    }
+    code = """
+const fs = require('fs'), {Sight, Files, AT} = require(%s), all = JSON.parse(fs.readFileSync(%s)), made = JSON.parse(fs.readFileSync(%s));
+const bytes = list => Uint8Array.from(list).buffer, sight = new Sight(%s), files = new Files(Array.from({length: 206}, () => ['x', 2, 0, 0, 0]), null, () => {});
+for (const [place, raw] of Object.entries(made)) files.add(+place, bytes(raw));
+const answers = all.map(bytes), moving = {trees: true, water: true, houses: true, people: true}, whole = [-9000, 0, 9000, 9000];
+const drawn = (how = {}, now = 0, box = whole) => { const list = []; sight.paint({...moving, ...how, box}, now, files, (g, p, c, x, y, m) => list.push([g, p, c, x, y, m.part || '', m.id || '', m.rows ?? null, m.blend || 0, ...(m.half || m.from ? [m.half, m.from] : [])])); return list; };
+sight.take(answers[0]);
+console.log(JSON.stringify(%s));
+""" % (
+        json.dumps(str(SCRIPT)),
+        json.dumps(str(tmp_path / "answers.json")),
+        json.dumps(str(tmp_path / "files.json")),
+        json.dumps(tables),
+        ask,
+    )
+    done = subprocess.run(["node", "-"], input=code, capture_output=True, encoding="utf-8")
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+def answer(game, have=""):
+    whole, land, drawn = saved.views(Seen(game))
+    return pictures.answer(scenes.Scene(whole, scenes.Land(land)), drawn, have)
+
+
+def place(x, y):
+    """The corner of a tile's picture, in pixels of the game."""
+    return [(x - y) * 16 - 15, (x + y) * 8 - 8]
+
+
+# ---- what the eye hands over
+
+
+def test_a_packed_piece_is_unpacked_as_its_maker_says():
+    # source: zlib/contrib/blast/blast.c, the example in its comment
+    assert saved.unpack(bytes.fromhex("00048224258f807f") + bytes(8)) == b"AIAIAIAIAIAIA"
+
+
+def test_the_eye_reads_the_pictures_only_while_somebody_looks(game):
+    first = game.look()
+    assert (
+        first.pictures_number == 0 and first.things == 0 and not (game.folder / "eye.pics").exists()
+    )
+    pictures.wish(str(game.folder), first)
+    second = game.look()
+    drawn = pictures.read(str(game.folder), second)
+    assert second.pictures_number > 0 and pictures.of(second, drawn)
+    (game.folder / "eye.wish").write_text(
+        "%d %d" % (second.born, second.number)
+    )  # the page has been closed
+    assert game.look().pictures_number == 0
+    (game.folder / "eye.wish").write_text(
+        "%d %d" % (second.born + 1, second.number + 99)
+    )  # a wish from another start of the game
+    assert game.look().pictures_number == 0
+
+
+def test_the_eye_and_a_saved_game_hand_over_the_same(game):
+    game.unit(1, 22, 1, (200, 200))
+    game.building(1, 3, 1, (190, 190))
+    game.put(GFX + 2 * game.tile(150, 150), "<H", 777)
+    game.put(ENTITY_COUNT, "<i", 2)
+    game.put(saved.THINGS + 232 + 0x28, "<h", 1)
+    pictures.wish(str(game.folder), game.look())
+    scene = game.look()
+    whole, land, drawn = saved.views(Seen(game))
+    head, end = scenes.HEAD.size, scenes.END.size
+    assert scene.things == 1
+    for mine, its in (
+        (scene.raw, whole),
+        (scene.land.raw, land),
+        (pictures.read(str(game.folder), scene), drawn),
+    ):
+        assert mine[head:-end] == its[head:-end]
+
+
+def test_pictures_that_did_not_change_are_read_and_sent_once(game):
+    pictures.wish(str(game.folder), game.look())
+    scene = game.look()
+    drawn = pictures.read(str(game.folder), scene)
+    again = game.look()
+    assert pictures.read(str(game.folder), again, drawn) is drawn
+    have = "%d %d %d" % (again.born, again.land.number, again.pictures_number)
+    assert pictures.answer(again, drawn, have) == struct.pack(
+        "<I", len(again.raw)
+    ) + again.raw + bytes(8)
+    assert (
+        len(pictures.answer(again, drawn, ""))
+        == len(again.raw) + len(again.land.raw) + len(drawn) + 12
+    )
+    assert len(pictures.answer(again, drawn, "%d 0 0" % again.born)) == len(
+        pictures.answer(again, drawn, "")
+    )
+    game.put(GFX + 2 * game.tile(150, 150), "<H", 778)
+    later = game.look()
+    assert not pictures.of(later, drawn) and pictures.read(str(game.folder), later, drawn) != drawn
+
+
+def test_only_the_games_files_of_pictures_are_given_out(tmp_path):
+    (tmp_path / "gm").mkdir()
+    (tmp_path / "gm" / "body_archer.gm1").write_bytes(b"pictures")
+    (tmp_path / "secret.gm1").write_bytes(b"no")
+    files = object.__new__(pictures.Files)
+    files.folder, files.index = (
+        str(tmp_path / "gm"),
+        [["body_archer", 2, 1, 0, 0], ["tile_null", 0, 0, 0, 0]],
+    )
+    assert files.read("body_archer") == b"pictures"
+    assert files.read("../secret") is None and files.read("tile_null") is None
+
+
+def test_a_saved_game_is_shown_without_touching_the_running_one(game):
+    whole, land, drawn = saved.views(Seen(game))
+    newest = eye_page.Newest(str(game.folder / "eye.json"))
+    newest.hold(eye_page.scenes.Scene(whole, eye_page.scenes.Land(land)), drawn)
+    scene, its = newest.drawn()
+    assert its is drawn and scene.raw == whole and newest.after(None)[0] is scene
+    assert not (game.folder / "eye.wish").exists()
+
+
+# ---- what the page makes of it
+
+
+@node
+def test_the_page_reads_every_field_where_it_stands(tmp_path, game):
+    at = run(tmp_path, [answer(game)], "AT")
+    for part, known in (
+        ("unit", scenes.MEMORY["unit"]),
+        ("building", scenes.MEMORY["building"]),
+        ("tree", scenes.MEMORY["tree"]),
+    ):
+        for name, where in at[part].items():
+            if name in known:
+                assert where == known[name][0], (part, name)
+            else:
+                continue  # the catalogue does not name it: read from the headers of OpenSHC
+
+
+@node
+def test_tiles_are_drawn_from_the_back_to_the_front_with_all_that_stands_on_them(tmp_path, game):
+    behind, before = (200, 200), (201, 200)
+    for n, (x, y) in enumerate((behind, before)):
+        game.put(GFX + 2 * game.tile(x, y), "<H", FIRST[LAND] + 5 + n)
+    game.put(HEIGHT + game.tile(*before), "<B", 10)
+    game.put(ROWS + game.tile(*before), "<B", 10)
+    game.put(SIDE + 2 * game.tile(*before), "<H", FIRST[SIDES] + 3)
+    man = (
+        game.field("gfxNumber"),
+        game.field("spriteID"),
+        game.field("calculatedOwnerPlayerIndex"),
+        game.field("spriteOriginX"),
+        game.field("spriteOriginY"),
+    )
+    game.unit(1, 22, 2, behind)
+    for where, form, value in zip(man, "<i <h <i <h <h".split(), (41, MEN, 2, 30, 50), strict=True):
+        game.put(saved.UNITS + 0x490 + where, form, value)
+    near = [-200, 3000, 200, 3400]
+    found = [
+        one
+        for one in run(tmp_path, [answer(game)], "drawn({}, 0, %s)" % near)
+        if one[0] in (MEN, SIDES) or one[1] in (5, 6)
+    ]
+    X, Y = place(*behind)
+    U, V = place(*before)
+    assert found == [
+        [LAND, 5, 0, X, Y, "tile", "", None, 0],
+        [LAND, 5, 0, X, Y, "top", "", None, 0],
+        [MEN, 40, 3, X - 30, Y - 50, "", "u1", None, 0],  # place 2 wears colour 3
+        [LAND, 6, 0, U, V - 10, "tile", "", None, 0],
+        [LAND, 6, 0, U, V - 10, "top", "", None, 0],
+        [SIDES, 3, 0, U, V - 10 + 9, "side", "", 10, 0],
+    ]
+
+
+@node
+def test_what_rises_above_a_building_comes_after_the_people_of_its_row(tmp_path, game):
+    game.building(1, 3, 1, (200, 200), side=1)
+    game.put(GFX + 2 * game.tile(200, 200), "<H", FIRST[LAND] + 9)
+    game.unit(1, 22, 1, (201, 199))
+    game.put(saved.UNITS + 0x490 + game.field("gfxNumber"), "<i", 1)
+    game.put(saved.UNITS + 0x490 + game.field("spriteID"), "<h", MEN)
+    found = [
+        (one[0], one[5])
+        for one in run(tmp_path, [answer(game)], "drawn()")
+        if one[0] == MEN or one[1] == 9
+    ]
+    assert found == [(LAND, "tile"), (MEN, ""), (LAND, "top")]
+
+
+@node
+def test_who_moves_stands_still_when_his_kind_is_switched_off(tmp_path, game):
+    game.unit(1, 22, 1, (200, 200))
+    game.put(saved.UNITS + 0x490 + game.field("spriteID"), "<h", MEN)
+    answers = []
+    for picture in (11, 12):
+        game.put(saved.UNITS + 0x490 + game.field("gfxNumber"), "<i", picture)
+        answers.append(answer(game))
+    game.put(saved.UNITS + 0x490 + game.field("state"), "<h", 101)  # he does something else
+    answers.append(answer(game))
+    ask = (
+        "(men => [men({}), men({people: false}), (sight.take(answers[1]), men({})), men({people: false}), (sight.take(answers[2]), men({people: false}))])(how => drawn(how).filter(one => one[0] === %d)[0][1])"
+        % MEN
+    )
+    assert run(tmp_path, answers, ask) == [10, 10, 11, 10, 11]
+
+
+@node
+def test_the_water_goes_on_by_its_own_clock_or_not_at_all(tmp_path, game):
+    at = game.tile(200, 200)
+    game.put(LOGIC + 4 * at, "<I", 1)
+    game.put(MISC + 2 * at, "<H", 0x80)
+    game.put(GFX + 2 * at, "<H", FIRST[SEA] + 100)
+    ask = (
+        "(sea => [sea({}, 0), sea({}, 159), sea({}, 160), sea({water: false}, 160)])((how, now) => drawn(how, now).filter(one => one[0] === %d)[0][1])"
+        % SEA
+    )
+    assert run(tmp_path, [answer(game)], ask) == [100, 100, 101, 100]
+
+
+@node
+def test_lowered_and_flat_show_the_same_tile_further_down(tmp_path, game):
+    at = game.tile(200, 200)
+    game.put(HEIGHT + at, "<B", 40)
+    game.put(GFX + 2 * at, "<H", FIRST[LAND] + 5)
+    ask = "[{}, {low: true}, {flat: true}].map(how => [drawn(how).filter(one => one[1] === 5 && one[5] === 'tile')[0][4], sight.up(200, 200, how)])"
+    Y = place(200, 200)[1]
+    assert run(tmp_path, [answer(game)], ask) == [[Y - 40, 40], [Y - 11, 11], [Y - 8, 8]]
+
+
+@node
+def test_a_lowered_building_shows_its_low_picture(tmp_path, game):
+    building = {name: where for name, (where, *_) in scenes.MEMORY["building"].items()}
+    game.building(1, 74, 1, (200, 200), side=1)
+    begin, high, low = saved.BUILDINGS + 0x32C, FIRST[CASTLE] + 7, FIRST[CASTLE] + 70
+    for name, form, value in (
+        ("spriteID", "<i", high),
+        ("gfxOffset", "<i", low),
+        ("buildingVariation", "<h", 15),
+    ):
+        game.put(
+            begin
+            + building.get(
+                name, {"spriteID": 0, "gfxOffset": 0xAC, "buildingVariation": 0x102}[name]
+            ),
+            form,
+            value,
+        )
+    game.put(GFX + 2 * game.tile(200, 200), "<H", high + 3)
+    ask = (
+        "[{}, {low: true}].map(how => drawn(how).filter(one => one[0] === %d && one[5] === 'tile')[0][1])"
+        % CASTLE
+    )
+    assert run(tmp_path, [answer(game)], ask) == [10, 73]
+
+
+@node
+def test_the_tile_under_the_mouse_is_the_raised_one_in_front(tmp_path, game):
+    game.put(
+        HEIGHT + game.tile(203, 203), "<B", 48
+    )  # three tiles of 16 pixels up: it covers (200, 200)
+    assert run(
+        tmp_path,
+        [answer(game)],
+        "[sight.tileAt(200, 200, {}), sight.tileAt(150, 150, {}), sight.tileAt(200, 200, {flat: true})]",
+    )[:2] == [[203, 203], [150, 150]]
+
+
+@node
+def test_pictures_are_taken_out_of_the_games_files(tmp_path, game):
+    palettes = bytearray(5120)
+    struct.pack_into(
+        "<H", palettes, 512 * 3 + 2 * 7, 0b0_11111_00000_00001
+    )  # colour 7 of the third palette
+    man = file_of_pictures(
+        2, [(image(3, 2), bytes([0x20, 0x01, 7, 7, 0x80, 0x42, 7, 0x80]))], bytes(palettes)
+    )
+    ground = struct.pack("<256H", *[0b0_00000_11111_00000] * 256)
+    hut = file_of_pictures(
+        3,
+        [
+            (
+                image(30, 16, up=2, turn=1, aside=-3, wide=2),
+                ground + bytes([0x40, 0x1F, 0x00, 0x80]),
+            ),
+            (image(30, 16), ground),
+        ],
+    )
+    side = file_of_pictures(5, [(image(30, 9), struct.pack("<60H", *range(60)))])
+    ask = """[[30, 3, ''], [2, 0, 'tile'], [2, 0, 'top'], [2, 0, 'side'], [9, 0, 'side']].map(([g, c, part]) => { const its = files.picture(g, 0, c, part || undefined); return its && [its.w, its.h, its.dx, its.dy, [...its.pixels].slice(0, 6), its.pixels.filter(p => p & 1).length]; }).concat([files.picture(2, 1, 0, 'top')])"""
+    red, green = 0b11111_00000_00001_1, 0b00000_11111_00000_1
+    assert run(tmp_path, [answer(game)], ask, {MEN: man, LAND: hut, SIDES: side}) == [
+        [3, 2, 0, 0, [0, red, red, red, red, red], 5],
+        [30, 16, 0, 0, [0] * 6, 256],
+        [2, 9, -3, -2, [0b00000_00000_11111_1, 0, 0, 0, 0, 0], 1],
+        None,
+        [30, 2, 0, 0, [1, 3, 5, 7, 9, 11], 60],
+        None,
+    ]
+    assert green & 1
+
+
+@node
+def test_the_page_says_it_is_not_ready_before_the_first_pictures_came(tmp_path, game):
+    whole, land, drawn = saved.views(Seen(game))
+    scene = scenes.Scene(whole, scenes.Land(land))
+    first, second = pictures.answer(scene, None, ""), pictures.answer(scene, drawn, "")
+    assert run(tmp_path, [first, second], "[sight.ready, sight.take(answers[1]), sight.ready]") == [
+        False,
+        True,
+        True,
+    ]
+
+
+GATE, TOWER = 46, 76  # source: BuildingType.hpp
+MAIN, OVERLAY, DEEP = 4, 8, 0x800  # source: MiscDisplay.hpp
+
+
+def house(game, nr, kind, corner, **values):
+    """A building of 5 x 5 tiles with these of its fields."""
+    game.building(nr, kind, 1, corner, side=5)
+    for name, value in {"displayOwnerFlag": 1, "renderAnimation": 1, **values}.items():
+        where, form = {
+            "displayOwnerFlag": (0x34, "<i"),
+            "renderAnimation": (0x26, "<h"),
+            "animationFrame": (0x1C, "<i"),
+            "spriteID2": (0x22, "<h"),
+            "door": (0x3C, "<i"),
+            "front": (0x40, "<i"),
+            "crack": (0x6C, "<i"),
+        }[name]
+        game.put(saved.BUILDINGS + 0x32C * nr + where, form, value)
+
+
+@node
+def test_a_tower_shows_its_door_and_its_cracks_and_not_the_picture_it_only_keeps(tmp_path, game):
+    house(game, 1, TOWER, (200, 200), animationFrame=1, spriteID2=LOGS, door=81, crack=4)
+    game.put(MISC + 2 * game.tile(204, 204), "<H", MAIN)
+    X, Y = place(204, 204)
+    found = [
+        one for one in run(tmp_path, [answer(game)], "drawn()") if one[0] in (LOGS, CASTLE, CRACKS)
+    ]
+    assert found == [
+        [CRACKS, 3, 0, X + 57, Y - 96, "", "b1", None, 0],
+        [CASTLE, 80, 0, X - 36, Y - 119, "", "b1", None, 0],
+    ]
+    low = run(tmp_path, [answer(game)], "drawn({low: true})")
+    assert not [one for one in low if one[0] in (LOGS, CASTLE, CRACKS)]
+
+
+@node
+def test_the_front_of_a_gate_does_not_show_through_the_tower_before_it(tmp_path, game):
+    house(game, 1, GATE, (200, 200), front=11)
+    house(game, 2, TOWER, (200, 205))
+    house(game, 3, TOWER, (200, 195))
+    game.put(MISC + 2 * game.tile(204, 204), "<H", OVERLAY)
+    for n, tile in enumerate(
+        ((203, 205), (204, 199), (203, 204))
+    ):  # of the tower before it in the same row, the one behind it, its own
+        game.put(GFX + 2 * game.tile(*tile), "<H", FIRST[LAND] + 50 + n)
+    found = run(tmp_path, [answer(game)], "drawn()")
+    front = [one[:2] for one in found].index([CASTLE, 10])
+    after = [one[1] for one in found[front:] if one[0] == LAND and one[1] in (50, 51, 52)]
+    assert after == [50]  # only what stands nearer is put on top of it again
+
+
+@node
+def test_only_the_free_half_of_a_side_is_drawn(tmp_path, game):
+    for x, misc in ((200, 1), (210, 2 | DEEP), (220, 3 | DEEP), (230, 0)):
+        at = game.tile(x, 200)
+        game.put(HEIGHT + at, "<B", 40)
+        game.put(ROWS + at, "<B", 12)
+        game.put(SIDE + 2 * at, "<H", FIRST[SIDES] + 3)
+        game.put(MISC + 2 * at, "<H", misc)
+    found = [one[9:] for one in run(tmp_path, [answer(game)], "drawn()") if one[5] == "side"]
+    assert found == [[1, 0], [2, 120], [3, 112], []]
+
+
+@node
+def test_the_keys_change_the_view_as_they_do_in_the_game(tmp_path):
+    page = (ROOT / "ai" / "eye" / "scene.html").read_text(encoding="utf-8")
+    views = page[page.index("let looks = ") : page.index("const painted = ")]
+    keys = page[
+        page.index("const lowers = ") : page.index(
+            "addEventListener('keydown', e => { if (e.key === 'Escape')"
+        )
+    ]
+    code = """
+let trees = true, shown = null, shows = true; const moving = {}, heard = {}, pressed = () => {}, draw = () => {}, painted = () => shows;
+const addEventListener = (kind, does) => { (heard[kind] = heard[kind] || []).push(does); };
+%s
+%s
+const press = (kind, key, more = {}) => { let kept = true; for (const does of heard[kind] || []) does({key, target: {tagName: 'BODY'}, preventDefault: () => { kept = false; }, ...more}); return [seen(), how().flat, how().low, kept]; };
+const field = {target: {tagName: 'INPUT', type: 'text'}}, out = [
+  press('keydown', ' '), press('keydown', ' ', {repeat: true}), press('keydown', 'v'), press('keyup', 'v'), press('keydown', ' '),
+  press('keydown', 'V'), press('keyup', 'V'), press('keydown', 'ArrowDown'), press('keydown', 'ArrowDown', {ctrlKey: true}), press('keyup', 'Control'),
+  press('keydown', 'v', {ctrlKey: true}), press('keydown', ' ', field), press('keydown', 'v', field), press('keydown', 'v'), press('blur')];
+shows = false; out.push(press('keydown', ' '));
+console.log(JSON.stringify(out));
+""" % (views, keys)
+    done = subprocess.run(["node", "-"], input=code, capture_output=True, encoding="utf-8")
+    assert done.returncode == 0, done.stderr
+    flat, low = ["flat", True, False], ["low", False, True]
+    whole = ["whole", False, False]
+    assert json.loads(done.stdout) == [
+        *(
+            [*flat, False],
+            [*flat, False],
+            [*flat, False],
+            [*flat, True],
+            [*whole, False],
+        ),  # the space bar: flat and back, and V does nothing there
+        *(
+            [*low, False],
+            [*whole, True],
+            [*whole, True],
+            [*low, False],
+            [*whole, True],
+        ),  # lowered only while V, or control and down, is held
+        *(
+            [*whole, True],
+            [*whole, True],
+            [*whole, True],
+            [*low, False],
+            [*whole, True],
+        ),  # copying and writing stay what they are; the window loses the keys
+        [*whole, True],  # without the pictures the keys do nothing
+    ]
+
+
+@node
+def test_the_door_of_a_tower_lies_under_the_roof_it_leads_to(tmp_path, game):
+    small = 75  # source: BuildingType.hpp BT_TOWER2, four tiles wide
+    house(game, 1, small, (200, 200), animationFrame=1, door=81)
+    house(game, 2, GATE, (196, 204))
+    house(game, 3, GATE, (200, 195))
+    game.put(MISC + 2 * game.tile(203, 203), "<H", MAIN)
+    game.put(
+        GFX + 2 * game.tile(200, 204), "<H", FIRST[LAND] + 50
+    )  # the roof before it, two rows further back than the door
+    game.put(
+        GFX + 2 * game.tile(203, 199), "<H", FIRST[LAND] + 51
+    )  # the one behind it, four rows back
+    found = run(tmp_path, [answer(game)], "drawn()")
+    door = [one[:2] for one in found].index([CASTLE, 80])
+    assert [one[1] for one in found[door:] if one[0] == LAND and one[1] in (50, 51)] == [50]
+
+
+@node
+def test_recorded_walls_and_moats_follow_the_selected_tick(tmp_path, game):
+    replay_js = json.dumps(str(ROOT / "ai" / "eye" / "replay.js"))
+    catalogue = json.dumps(str(ROOT / "ai" / "catalog" / "looks.json"))
+    ask = """(() => {
+      const {replaysOf} = require(%s), looks = JSON.parse(fs.readFileSync(%s));
+      const {Replay} = replaysOf(Sight, AT);
+      const replay = new Replay(sight.tables, looks, answers[0]);
+      const wall = replay.tile(200, 200), moat = replay.tile(201, 200);
+      const its = {units: [], houses: [], plants: []};
+      const ground = new Uint8Array(160000), height = new Uint8Array(160000).fill(8);
+      const view = () => [replay.height[wall], replay.height[moat], replay.logic[wall], replay.logic[moat]];
+      ground[80200] = 7; height[80200] = 98;
+      ground[80201] = 4; height[80201] = 0;
+      replay.at(20, {...its, earth: {ground, height, version: 1}});
+      const built = view();
+      ground[80200] = ground[80201] = 1;
+      height[80200] = height[80201] = 8;
+      replay.at(1, {...its, earth: {ground, height, version: 2}});
+      return [built, view()];
+    })()""" % (replay_js, catalogue)
+    built, before = run(tmp_path, [answer(game)], ask)
+    assert built[:2] == [98, 0]
+    assert before[:2] == [8, 8]
+    assert built[2] != before[2] and built[3] != before[3]

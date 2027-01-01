@@ -4060,6 +4060,7 @@ class Player:
             self.sets_off(tick, picture, squad)
         for enemy, how, units, crew in strikes.lanes:
             self.sappers_out(tick, enemy, how, units, crew)
+        self.foretells(tick, strikes.foretold)
         self.storms_out(tick, strikes.storms)
         for enemy, units, count, gain in strikes.waves:
             goals = [
@@ -4346,6 +4347,18 @@ class Player:
         self.say("Takt %d: %s" % (tick, line))
         name = {"goes": "sent", "begins": "begin"}.get(how, how)
         self.note("event", tick, name="sappers_" + name, **fields)
+
+    def foretells(self, tick, foretold):
+        """What she reckons a storm will come to goes into the record: step for step when it begins, and at every look what she makes of it
+        then (ai/eye/foretold.py holds it against what came of it)."""
+        for enemy, press, units, course in foretold:
+            told = {"against": enemy, "chance": round(press.chance, 2), "fall": round(press.costs, 1)}
+            told.update(ticks=round(press.lasts), health=round(press.left))
+            if course is None:
+                self.note("event", tick, name="storm_looked", men=len(units), **told)
+            else:
+                course = [[round(one) for one in row] for row in course]
+                self.note("event", tick, name="storm_foretold", units=units, lord=press.lord, course=course, **told)
 
     def storms_out(self, tick, storms):
         """What became of her storms on enemy lords at this picture. From one that was played to its end she learns: how its losses

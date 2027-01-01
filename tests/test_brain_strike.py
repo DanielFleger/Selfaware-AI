@@ -5791,40 +5791,103 @@ def test_who_goes_to_where_he_waits_for_the_others_turns_under_fire_and_no_farth
     assert not strikes.weaves, "whoever goes at his lord goes straight"
 
 
-def test_while_they_storm_two_of_them_put_out_a_fire_thrower_who_reaches_them_and_go_on():
-    """Match 20270101T013439Z: one fire thrower, seven tiles from the foot of the wall they climbed, burned 140 of 170 in 700 ticks.
-    Nobody was sent at him: while a storm runs they turned on no soldier at all."""
-    men = ring(16, OUT)
+def a_storm_that_runs(men):
     strikes = squad_at_work(men)
-    his = dict(enemy_lords={HIS: HIS_LORD})
     storm(
         strikes,
         men,
         lambda _o: strikes.squads[0].storm and strikes.squads[0].storm.runs and not strikes.entry,
     )
-    x, y = men[101]
-    lord = dict(BESIDE_HIM)
-    burner = {600: (strike.BURNER, (x - 7, y))}
-    now = storm.tick + 32
+    return strikes
 
-    orders = strikes.decide(picture(men, lord | burner, tick=now, **his))
-    sent = [units for units, verb, what, *_ in orders if (verb, what) == ("attack", 600)]
-    assert [len(units) for units in sent] == [strike.AT_BURNER]
-    assert strikes.decide(picture(men, lord | burner, tick=now + 32, **his)), (
-        "the others go on at his lord"
+
+def sent_at(strikes, men, foes, who=600, ground=MEADOW, later=32, **more):
+    """How many are on the way to this fire thrower after one more look at the storm."""
+    s = picture(
+        men, dict(BESIDE_HIM) | foes, tick=storm.tick + later, enemy_lords={HIS: HIS_LORD}, **more
     )
-    again = [
-        units
-        for units, verb, what, *_ in strikes.decide(
-            picture(men, lord | burner, tick=now + 64, **his)
-        )
-        if what == 600
-    ]
-    assert again in ([], sent), "and no third one goes at him"
-    assert sum(goal[0] == "lord" for goal in strikes.goal.values()) == 14
+    s["scene"] = ground.looks(s)
+    strikes.decide(s)
+    return sum(goal == ("foe", who) for goal in strikes.goal.values())
 
-    strikes.decide(picture(men, lord, tick=now + 96, **his))
+
+def test_while_they_storm_some_of_them_put_out_a_fire_thrower_who_reaches_them_and_go_on():
+    """Match 20270101T013439Z: one fire thrower, seven tiles from the foot of the wall they climbed, burned 140 of 170 in 700 ticks.
+    Nobody was sent at him: while a storm runs they turned on no soldier at all."""
+    men = ring(16, OUT)
+    strikes = a_storm_that_runs(men)
+    x, y = men[101]
+    burner = {600: (strike.BURNER, (x - 4, y))}
+
+    went = sent_at(strikes, men, burner)
+    assert 1 <= went < 8
+    assert sum(goal[0] == "lord" for goal in strikes.goal.values()) == 16 - went
+    assert sent_at(strikes, men, burner, later=64) == went, "and nobody else goes at him"
+
+    assert sent_at(strikes, men, {}, later=96) == 0
     assert {goal[0] for goal in strikes.goal.values()} == {"lord"} and not strikes.detours
+
+
+def test_more_of_them_go_at_a_fire_thrower_who_is_guarded_and_nobody_at_one_guarded_too_well():
+    men = ring(40, OUT)
+    x, y = men[101]
+    burner = {600: (strike.BURNER, (x - 4, y))}
+
+    def beside(number):
+        return burner | {700 + n: (SWORDSMAN, (x - 5, y)) for n in range(number)}
+
+    went = [sent_at(a_storm_that_runs(dict(men)), men, beside(number)) for number in (0, 15, 40)]
+    assert 0 < went[0] < went[1] and went[2] == 0, went
+
+
+def test_a_fire_thrower_beside_his_lord_is_put_out_too():
+    """In matches 20 and 34 (belege/2026-12-31_augen/werfer_befehle.txt) his throwers stood 2 to 12 tiles from him, and nobody went at them."""
+    men = ring(60, OUT)
+    strikes = a_storm_that_runs(men)
+    near = dict.fromkeys(men, (LORD_AT[0] - 11, LORD_AT[1]))
+    assert sent_at(strikes, near, {600: (strike.BURNER, (LORD_AT[0] - 7, LORD_AT[1]))}) > 0
+
+
+def test_nobody_leaves_a_storm_for_a_fire_thrower_that_is_lost_without_them(monkeypatch):
+    men = ring(16, OUT)
+    strikes = a_storm_that_runs(men)
+    x, y = men[101]
+    asked, expect = [], strikes.aims.expect
+
+    def needs_all(castle, troop, worth):
+        asked.append(len(troop))
+        gold, _, *rest = expect(castle, troop, worth)
+        return (gold, 1.0 if len(troop) == 16 else 0.1, *rest)
+
+    monkeypatch.setattr(strikes.aims, "expect", needs_all)
+    assert sent_at(strikes, men, {600: (strike.BURNER, (x - 4, y))}) == 0
+    assert min(asked) < 16
+
+
+def test_nobody_goes_at_a_fire_thrower_who_harms_none_of_them():
+    men = ring(16, OUT)
+    x, y = men[101]
+    for far in (8, 11):
+        assert sent_at(a_storm_that_runs(dict(men)), men, {600: (strike.BURNER, (x - far, y))}) == 0
+
+
+def test_nobody_goes_at_a_fire_thrower_they_do_not_get_to_or_come_to_too_late():
+    men = ring(16, OUT)
+    strikes = a_storm_that_runs(men)
+    x, y = men[101]
+    at = x - 4, y
+    burner = {600: (strike.BURNER, at)}
+    around = {(at[0] + i, at[1] + j) for i in range(-1, 2) for j in range(-1, 2)} - {at}
+    assert sent_at(strikes, men, burner, ground=Ground((150, 140), (279, 269), moats=around)) == 0
+    assert sent_at(a_storm_that_runs(dict(men)), men, burner) > 0, "the same one without the moat"
+
+    strikes = a_storm_that_runs(dict(men))
+    press = strikes.squads[0].storm
+    s = picture(men, burner, tick=storm.tick + 32, enemy_lords={HIS: HIS_LORD})
+    s["scene"] = MEADOW.looks(s)
+    press.lasts = 5 * strike.PACE  # he falls before they have come to this one and felled him
+    strikes._puts_out(s, strikes.squads[0])
+    assert not strikes.detours
 
 
 def test_an_archer_beside_a_storm_draws_nobody_off_it():
@@ -5840,3 +5903,22 @@ def test_an_archer_beside_a_storm_draws_nobody_off_it():
     foes = dict(BESIDE_HIM) | {600: (ARCHER, (x - 7, y))}
     strikes.decide(picture(men, foes, tick=storm.tick + 32, **his))
     assert {goal[0] for goal in strikes.goal.values()} == {"lord"}
+
+
+def test_she_says_how_she_reckons_a_storm_will_go_when_it_begins_and_what_she_makes_of_it_later():
+    men = ring(16, OUT)
+    strikes = squad_at_work(men)
+    begun = []
+
+    def begins(_o):
+        begun.extend(strikes.foretold)
+        return bool(begun)
+
+    storm(strikes, men, begins)
+    ((enemy, press, units, course),) = begun
+    assert enemy == HIS and press is strikes.squads[0].storm and sorted(units) == sorted(men)
+    assert course[0][1] == 16 and course[-1][0] > course[0][0]
+    sent_at(strikes, men, {})
+    assert [one[0] for one in strikes.foretold] == [HIS] and strikes.foretold[0][3] is None
+    strikes.told()
+    assert strikes.foretold == []

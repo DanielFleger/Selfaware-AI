@@ -8,6 +8,16 @@ the same lines and can go back to any moment of the match. It asks for the next 
 
     py -3 ai/eye/eye_page.py            one fixed page now (SAI_auge_schnappschuss.html, it does not change)
     py -3 ai/eye/eye_page.py --serve    the live page: a small server on this PC pushes every new eye.json to the open page
+    py -3 ai/eye/eye_page.py --match FILE [PAGE]   a page with a match inside that the eye has written down (data/research/lives)
+    py -3 ai/eye/eye_page.py --recordings   a local player for recorded matches, without the game running
+    py -3 ai/eye/eye_page.py --save FILE   the live page for a saved game or a map: one moment, without the game running
+
+With a server the map can also be seen in the game's own pictures, still or moving, whole, lowered or flat ("Spielgrafik", pictures.py and
+pictures.js).
+
+Since 01.01.2027 the page also has a map of the time ("Zeitkarte"): over a storm or any stretch of a match it shows for every tile and
+everybody how many ticks went into what, and how many of them neither free walking nor the crowding of the game's own rules explain. It
+opens matches from their files, too ("Partie laden").
 
 No clock anywhere (Daniel 21.12.2026: "Ja, so umbauen" - a pusher instead of waiting times): the server sleeps until Windows
 reports a change in the eye's folder and then sends the new view at once (server-sent events); the page only listens. The port is
@@ -19,12 +29,17 @@ Instance: SHC_INSTANZ (default vanilla here), the list in VillageStudio/lib/inst
 
 import base64
 import collections
+import contextlib
 import ctypes
+import glob
+import gzip
 import html
 import io
 import json
 import os
 import re
+import shutil
+import struct
 import sys
 import threading
 import time
@@ -37,13 +52,17 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)  # this file is also loaded by its path (ai/run.py, ai/hands/install.py)
 import causes  # noqa: E402
 import lives  # noqa: E402
+import pictures  # noqa: E402
 import scene as scenes  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(HERE))
 LEXICON = os.environ.get("SHC_LEXICON_PATH", os.path.join(os.path.dirname(REPO), "shc-lexicon"))
 INSTANCES = os.path.join(os.path.dirname(REPO), "VillageStudio", "lib", "instanzen.json")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "DD-Berichte", "SAI", "SAI_auge_live.html")  # points to the server
+MATCHES = os.path.join(REPO, "data", "research", "matches")  # the matches as her program wrote them down
 LIVES = os.path.join(REPO, "data", "research", "lives")  # one file for each match the server has followed
+RECORDINGS = os.path.join(os.path.dirname(OUT), "SAI_auge_partien.html")  # points to the local player for recordings
+SAVED = os.path.join(os.path.dirname(OUT), "SAI_auge_spielstand.html")  # points to the server that shows a saved game
 SNAPSHOT = os.path.join(os.path.dirname(OUT), "SAI_auge_schnappschuss.html")  # one fixed view, without the server
 INFINITE = 0xFFFFFFFF  # source: WinBase.h INFINITE - wait for the next change, however long it takes (no clock)
 FILE_NOTIFY = 0x01 | 0x08 | 0x10  # source: WinNT.h FILE_NOTIFY_CHANGE_FILE_NAME | _SIZE | _LAST_WRITE
@@ -173,53 +192,38 @@ def view(data, unit_names, building_names, source, lords=None):
 
 
 SCENE_PAGE = os.path.join(HERE, "scene.html")
+I18N_PAGE = os.path.join(HERE, "i18n.js")
+PICTURES_PAGE = os.path.join(HERE, "pictures.js")  # draws the map in the game's own pictures
+REPLAY_PAGE = os.path.join(HERE, "replay.js")  # the same for a match of which only the lives were written down
+LOOKS = os.path.join(HERE, "..", "catalog", "looks.json")  # what somebody or something looks like, made by looks.py
+BYTES = "application/octet-stream"
 PICK = re.compile(r"([ubt])([0-9]{1,5})")  # what is chosen on the page: a unit, a building or a tree with its number
+RECORDING = re.compile(r"lives_(\d+)_(\d+)_(\d+)\.jsonl(?:\.gz)?")
 MOST_LINES = 4000  # so many lines of the lives go out in one answer, so that a long match does not stop the page; a choice of this file
-OUTSIDE, GROUND = 0, 1
-# what a tile looks like on the page, the first that fits. source of the bits: ai/brain/ways.py (Logic1.hpp)
-LOOKS = (
-    (0x30, 9),  # the border of the map
-    (0x40000000, 4),  # moat
-    (0x100 | 0x800 | 0x400000, 7),  # wall, stairs, crenellated wall
-    (scenes.DEPOSITS[6][0], 13),  # iron
-    (scenes.DEPOSITS[4][0], 12),  # stone
-    (scenes.DEPOSITS[7][0], 14),  # pitch
-    (0x1 | 0x100000, 2),  # sea, river
-    (0x200000, 3),  # ford
-    (0x80, 5),  # rock
-    (0x20000000, 8),  # marsh
-    (0x2000000 | 0x4000000 | 0x8000000, 11),  # hops, apple trees, dairy yard
-)
 # source: TreeType.hpp; the German words are SAI's own
 TREES = {0: "Baum", 1: "Olivenbaum", 2: "Dattelpalme", 3: "Kokospalme", 4: "Kirschbaum", 15: "Apfelbaum"}
 FIGHTERS = [kind for kind, group in scenes.GROUP.items() if group in ("fighter", "lord", "engine")]
 
 
-def page_names(unit_names, building_names):
-    """What the page needs to know once: the names of the kinds and the fixed words."""
+def page_names(unit_names, building_names, matches=None):
+    """What the page needs to know once: the names of the kinds and the fixed words. `matches`: see recorded()."""
     words = {part: scenes.WORDS[part] for part in ("body", "work", "task", "building", "tree", "harm")}
-    return {"units": unit_names, "buildings": building_names, "words": words, "goods": GOODS, "fighters": FIGHTERS, "lord": 55, "trees": TREES}
+    return {"units": unit_names, "buildings": building_names, "words": words, "goods": GOODS, "fighters": FIGHTERS, "lord": 55, "trees": TREES,
+            "unbreakable": scenes.UNBREAKABLE, "matches": matches or {}}
 
 
 def page_land(land):
     """The map for the page: for each of 400 x 400 tiles what it looks like, how high it is, which building stands on it and which part
     of the map it belongs to: whoever stands on a tile of one part can walk to every other tile of it."""
-    size, known = scenes.SIZE, {}
-    areas = scenes.array("H", bytes(2 * size * size))
-    ground, height, sites = bytearray(size * size), bytearray(size * size), scenes.array("H", bytes(2 * size * size))
+    size = scenes.SIZE
+    sites, areas = (scenes.array("H", bytes(2 * size * size)) for _ in range(2))
     for y in range(size):
         begin, end = land.begins[y], land.ends(y)
         at = y * size + land.firsts[y]
-        for n, what in enumerate(land.logic[begin:end], at):
-            kind = known.get(what)
-            if kind is None:
-                kind = known[what] = next((look for bits, look in LOOKS if what & bits), GROUND)
-            ground[n] = kind
-        height[at : at + end - begin] = land.height[begin:end].tobytes()
         sites[at : at + end - begin] = land.building[begin:end]
         areas[at : at + end - begin] = land.area[begin:end]
     pack = lambda layer: base64.b64encode(bytes(layer)).decode("ascii")  # noqa: E731
-    return {"number": land.number, "ground": pack(ground), "height": pack(height), "sites": pack(sites), "areas": pack(areas)}
+    return {"number": land.number, "ground": pack(land.rolled(land.looks)), "height": pack(land.rolled(land.height)), "sites": pack(sites), "areas": pack(areas)}
 
 
 def page_pick(scene, pick):
@@ -251,14 +255,25 @@ def page_ways(scene):
     return found
 
 
+def page_ahead(scene):
+    """[[number, tick, tile, tick, tile ...]] - when everybody who is walking will be on each tile of his way, if nothing holds him up."""
+    found = []
+    for nr, moves in scene.units.rows(("movementStatus",)):
+        course = scene.course(nr) if moves in scenes.WALKING else []
+        if course:
+            found.append([nr, *(one for tick, x, y in course for one in (tick, lives.spot(x, y)))])
+    return found
+
+
 def page_look(scene, data, lords, pick="", ways=False):
     """What the page shows of one view beside the lines of the lives. `data`: the same view of eye.json (or a neighbour of it), for the
     names of the players."""
-    players = {p["slot"]: player_name(p, lords) for p in (data or {}).get("players", ())}
+    about = lives.about(scene.tick, data or {}, lambda p: player_name(p, lords))
+    players = {p["place"]: p["name"] for p in about.get("players", ())}
     match = scene.view == scenes.MATCH
     return {
         "number": scene.number, "tick": scene.tick, "match": match, "land": scene.land.number if scene.land else None,
-        "map": (data or {}).get("map"), "cost": (data or {}).get("whole"), "players": players,
+        "map": (data or {}).get("map"), "about": about | {"began": scene.seed}, "cost": (data or {}).get("whole"), "players": players,
         "deposits": [{name: its[name] for name in ("ware", "tile", "free", "enough", "workplaces", "far")} | {"many": len(its["tiles"])}
                      for its in scene.deposits()] if match else [],
         "entries": [at for _, *at in scene.buildings.rows(("buildingEntryX", "buildingEntryY")) if any(at)],
@@ -278,23 +293,188 @@ def fixed_page(scene, data, unit_names, building_names, lords, note=""):
         picks, note, view(data, unit_names, building_names, "eye.json", lords) if data else "")
 
 
-def told_page(look, lines, land, unit_names, building_names, picks=None, note="", more=""):
-    """The page with a match inside, from the lines of its lives (lives.py): it can be played and gone through without a server."""
-    inside = {"names": page_names(unit_names, building_names), "land": land, "picks": picks or {}, "look": look, "note": note,
-              "more": more, "lines": [json.loads(line) for line in lines]}
-    text = json.dumps(inside, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+def scene_source():
+    """The same template powers the local server and self-contained HTML exports."""
     with io.open(SCENE_PAGE, encoding="utf-8") as file:
-        return file.read().replace("const FIXED = null; /*FIXED*/", "const FIXED = " + text + ";", 1)
+        source = file.read()
+    marker = "/*EYE_I18N*/"
+    if marker not in source:
+        return source
+    with contextlib.suppress(FileNotFoundError):
+        with io.open(I18N_PAGE, encoding="utf-8") as file:
+            return source.replace(marker, file.read().replace("</", "<\\/"), 1)
+    return source
+
+
+def told_page(look, lines, land, unit_names, building_names, picks=None, note="", more="", packed=None, matches=None):
+    """The page with a match inside, from the lines of its lives (lives.py): it can be played and gone through without a server."""
+    inside = {"names": page_names(unit_names, building_names, matches), "land": land, "picks": picks or {}, "look": look, "note": note,
+              "more": more, "packed": packed, "lines": [json.loads(line) for line in lines]}
+    text = json.dumps(inside, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    return scene_source().replace("const FIXED = null; /*FIXED*/", "const FIXED = " + text + ";", 1)
+
+
+def map_file(name, folders):
+    """The file of the map of this name in one of the folders, None where there is none: only what really lies there is opened."""
+    for folder in folders:
+        with contextlib.suppress(OSError):
+            for file in os.listdir(folder):
+                if file.lower() == "%s.map" % name.lower():
+                    return os.path.join(folder, file)
+    return None
+
+
+def maps_beside(src):
+    """The game's folder of maps, from where its eye writes."""
+    return os.path.join(os.path.dirname(src), "..", "..", "maps")
+
+
+def start_date(path):
+    """(year, month from 0) a map begins with, from its file; None where that does not tell it. source: MapDefinedData.cpp and
+    loadMapSiegeHeaderSections - sections 1056 and 1057; the file's directory has 150 places for each of: full size, size in the file,
+    number, whether packed, where it begins. Read 01.01.2027: Close Encounters begins in January 1181."""
+    try:
+        with open(path, "rb") as file:
+            raw = file.read()
+        at = raw.index(struct.pack("<2I", 1001, 1033))
+        table = [struct.unpack_from("<150I", raw, at + 600 * n) for n in range(-2, 3)]
+        found = []
+        for section in (1056, 1057):
+            full, _, _, packed, begins = (column[table[2].index(section)] for column in table)
+            if packed or full != 4:
+                return None
+            found += struct.unpack_from("<I", raw, at + 600 * 3 + 4 + begins)
+    except (OSError, ValueError, struct.error):
+        return None
+    return tuple(found) if 1000 <= found[0] and found[1] < 12 else None
+
+
+def recorded(maps, lords):
+    """{seed: what the page shows of a match whose lives were written down before their file had it in its head (until 01.01.2027)}:
+    the players and the time from the match's own file (data/research/matches), the date from the map, and a name from titles.json beside the
+    lives, where somebody gave it one. The seed is the second the match was set up: 40 of 40 files of 31.12.2026 and 01.01.2027."""
+    found, dates = {}, {}
+    titles = {}
+    with contextlib.suppress(OSError, ValueError), io.open(os.path.join(LIVES, "titles.json"), encoding="utf-8") as file:
+        titles = json.load(file)
+    told = {}
+    for path in glob.glob(os.path.join(MATCHES, "match_*.jsonl.gz")):
+        if ".snapshots" not in path:
+            with contextlib.suppress(OSError, ValueError, EOFError), gzip.open(path, "rt", encoding="utf-8") as file:
+                head = json.loads(file.readline())
+                told[str(head["seed"])] = head, int(os.path.getmtime(path))
+    for file in recording_files():
+        seed, _, _ = RECORDING.fullmatch(file).groups()
+        it = found[seed] = {"began": int(seed)}
+        if seed in titles:
+            it["title"] = titles[seed]
+        if seed in told:
+            head, it["ended"] = told[seed]
+            it["players"] = [{"place": p["place"], "team": p["team"], "name": player_name(p, lords)} for p in head["places"]]
+            where = head["map"]
+            if where not in dates:
+                dates[where] = start_date(os.path.join(maps, "%s.map" % where))
+            if dates[where]:
+                it["date"] = {"tick": 0, "year": dates[where][0], "month": dates[where][1], "week": 0}
+    return found
+
+
+def recording_files():
+    """List local recording names and prefer the packed copy while a file is being packed."""
+    found = {}
+    with contextlib.suppress(FileNotFoundError):
+        with os.scandir(LIVES) as entries:
+            for entry in entries:
+                match = RECORDING.fullmatch(entry.name)
+                if match and entry.is_file(follow_symlinks=False):
+                    key = tuple(map(int, match.groups()))
+                    if key not in found or entry.name.endswith(".gz"):
+                        found[key] = entry.name
+    return {found[key]: key for key in sorted(found, reverse=True)}
+
+
+def save_files(folder):
+    """IDs of local save files. A request can only select a listed file."""
+    found = {}
+    folders = [os.path.join(os.path.expanduser("~"), "Documents", "Stronghold Crusader", "Saves"),
+               os.path.normpath(os.path.join(folder, "..", "..", "Saves"))]
+    for index, directory in enumerate(dict.fromkeys(folders)):
+        with contextlib.suppress(FileNotFoundError):
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    if entry.name.lower().endswith((".sav", ".msv")) and entry.is_file(follow_symlinks=False):
+                        with contextlib.suppress(FileNotFoundError):
+                            found[f"{index}:{entry.name}"] = (entry.stat().st_mtime_ns, entry)
+    return {key: entry for key, (_, entry) in sorted(found.items(), key=lambda item: (-item[1][0], item[0]))}
+
+
+def saved_view(path, lords):
+    """A read-only view of one save. Draw data contains picture IDs, never the pictures themselves."""
+    whole, land, drawn = pictures.saved.views(pictures.saved.Memory(path, game_folder()))
+    scene = scenes.Scene(whole, scenes.Land(land))
+    lines = []
+    lives.Lives(lines.append).take(scene)
+    look = page_look(scene, None, lords) | {
+        "book": os.path.basename(path), "line": len(lines), "lines": [json.loads(line) for line in lines],
+        "save": os.path.basename(path), "seed": scene.seed, "ahead": page_ahead(scene),
+    }
+    look["about"].pop("began", None)  # a seed does not date a save
+    return {"look": look, "land": page_land(scene.land),
+            "pictures": base64.b64encode(pictures.answer(scene, drawn, "")).decode("ascii")}
+
+
+def match_page(path, scene, data, unit_names, building_names, matches=None):
+    """The page with a match inside that the eye has written down (lives.py). Its file holds no ground: that comes from `scene`, the last
+    view of the eye, when it shows the same map - without the buildings of that match, and with its walls, as the page then says."""
+    opened = gzip.open if path.endswith(".gz") else open
+    with opened(path, "rb") as file:
+        text = file.read()
+    head, where = json.loads(text.split(b"\n", 1)[0]), (data or {}).get("map")
+    land, note = None, "Mauern und Boden fehlen: Sie stehen nicht in der Aufzeichnung."
+    if scene is not None and scene.land and where and head.get("map") == where:
+        empty = base64.b64encode(bytes(2 * scenes.SIZE * scenes.SIZE)).decode("ascii")
+        land = page_land(scene.land) | {"sites": empty, "areas": empty}
+        note = "Boden und Mauern stammen aus einer anderen Partie auf derselben Karte."
+    packed = base64.b64encode(gzip.compress(text)).decode("ascii")
+    return told_page({"map": head.get("map"), "players": None}, [], land, unit_names, building_names, note=note, packed=packed, matches=matches)
+
+
+class Once:
+    """Something that is made at the first question for it, by whoever asks first."""
+
+    def __init__(self, make):
+        self.make, self.lock, self.its = make, threading.Lock(), None
+
+    def get(self):
+        with self.lock:
+            if self.its is None:
+                self.its = self.make()
+            return self.its
 
 
 class Newest:
     """The newest whole scene, read once for everybody who asks, and the lives of everybody up to it. `follow` runs in a thread of its
     own and takes every view as soon as the eye has written it, whether a page is open or not."""
 
-    def __init__(self, src, folder=None):
+    def __init__(self, src, folder=None, who=None):
         self.src, self.scene, self.data, self.new = src, None, None, threading.Condition()
-        self.scribe = lives.Scribe(folder)
+        self.scribe = lives.Scribe(folder, who)
         self.trouble = None  # what went wrong at the last view; the page shows it
+        self.pictures = None  # eye.pics as it was read last
+
+    def hold(self, scene, pictures):
+        """Shows this one moment: a saved game."""
+        self.scene, self.pictures = scene, pictures
+        self.scribe.take(scene)
+
+    def drawn(self):
+        """The scene with its eye.pics, and the eye is asked to go on with them; None for the second while it has not begun."""
+        scene = self.scene
+        if scene is not None and self.data is not None:
+            folder = os.path.dirname(self.src)
+            pictures.wish(folder, scene)
+            self.pictures = pictures.read(folder, scene, self.pictures)
+        return scene, self.pictures
 
     def look(self):
         """Takes the newest view, if there is another one than the last."""
@@ -362,7 +542,8 @@ def read_eye(src):
     return data if data.get("write") == data.get("written") else None
 
 
-def serve(src, unit_names, building_names, lords):
+def serve(src, unit_names, building_names, lords, save=None, recordings_only=False):
+    """Show the running game, a saved snapshot, or only the local recording library."""
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     k32.FindFirstChangeNotificationW.restype = wintypes.HANDLE
     k32.FindFirstChangeNotificationW.argtypes = [wintypes.LPCWSTR, wintypes.BOOL, wintypes.DWORD]
@@ -370,16 +551,22 @@ def serve(src, unit_names, building_names, lords):
     k32.FindCloseChangeNotification.argtypes = [wintypes.HANDLE]
     k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
     folder = os.path.dirname(src)
-    newest = Newest(src, LIVES)
+    newest = Newest(src, None if save or recordings_only else LIVES, lambda player: player_name(player, lords))
+    files = Once(lambda: pictures.Files(game_folder()))
+    folders = [maps_beside(src), os.path.join(os.path.expanduser("~"), "Documents", "Stronghold Crusader", "Maps")]  # the game's own maps and the player's
 
     def wait(change):
         k32.WaitForSingleObject(change, INFINITE)
         k32.FindNextChangeNotification(change)
 
-    seen = k32.FindFirstChangeNotificationW(folder, False, FILE_NOTIFY)
-    if seen in (None, BAD_HANDLE):
-        sys.exit("the eye's folder is missing: %s" % folder)
-    threading.Thread(target=newest.follow, args=(seen, wait), daemon=True).start()
+    if save:
+        whole, land, drawn = pictures.saved.views(pictures.saved.Memory(save, game_folder()))
+        newest.hold(scenes.Scene(whole, scenes.Land(land)), drawn)
+    elif not recordings_only:
+        seen = k32.FindFirstChangeNotificationW(folder, False, FILE_NOTIFY)
+        if seen in (None, BAD_HANDLE):
+            sys.exit("the eye's folder is missing: %s" % folder)
+        threading.Thread(target=newest.follow, args=(seen, wait), daemon=True).start()
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -393,7 +580,7 @@ def serve(src, unit_names, building_names, lords):
         def answer(self, body, kind="application/json"):
             body = body if isinstance(body, bytes) else json.dumps(body, separators=(",", ":")).encode("utf-8")
             self.send_response(200)
-            self.send_header("Content-Type", kind + "; charset=utf-8")
+            self.send_header("Content-Type", kind if kind == BYTES else kind + "; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
@@ -401,11 +588,20 @@ def serve(src, unit_names, building_names, lords):
 
         def look(self, query):
             """The newest view as soon as it is another one than the page has, and the lines of the lives the page does not have yet."""
-            scene, data, book, written = newest.after(query.get("after"))
+            if recordings_only:
+                self.answer({"recordingsOnly": True, "book": 0, "line": 0, "lines": [], "match": False})
+                return
+            scene, data, book, written = newest.after(None if save else query.get("after"))
             found = page_look(scene, data, lords, query.get("pick"), "ways" in query)
             begin = int(query.get("line") or 0) if query.get("book") == str(book) else 0
             lines = written[begin : begin + MOST_LINES]
-            found |= {"book": book, "line": begin + len(lines), "rest": len(written) > begin + len(lines), "trouble": newest.trouble or newest.scribe.trouble}
+            found |= {"book": book, "line": begin + len(lines), "rest": len(written) > begin + len(lines), "trouble": newest.trouble or newest.scribe.trouble,
+                      "save": save and os.path.basename(save)}
+            if save:
+                found["ahead"] = page_ahead(scene)
+                found["seed"] = scene.seed
+                # when it was played the file does not tell: its seed is no time
+                found["about"] = {name: its for name, its in found["about"].items() if name != "began"}
             text = json.dumps(found, separators=(",", ":"))
             self.answer(('%s,"lines":[%s]}' % (text[:-1], ",".join(lines))).encode("utf-8"))
 
@@ -413,14 +609,85 @@ def serve(src, unit_names, building_names, lords):
             asked = urllib.parse.urlsplit(self.path)
             try:
                 if asked.path == "/":
-                    with io.open(SCENE_PAGE, "rb") as file:
-                        self.answer(file.read(), "text/html")
+                    self.answer(scene_source().encode("utf-8"), "text/html")
                     return
                 if asked.path == "/names":
-                    self.answer(page_names(unit_names, building_names))
+                    self.answer(page_names(unit_names, building_names, recorded(maps_beside(src), lords)))
+                    return
+                if asked.path == "/recordings":
+                    self.answer([{"file": file, "seed": seed, "tick": tick, "part": part}
+                                 for file, (seed, tick, part) in recording_files().items()])
+                    return
+                if asked.path == "/saves":
+                    self.answer([{"id": key, "name": file.name} for key, file in save_files(folder).items()])
+                    return
+                if asked.path == "/saves/view":
+                    key = dict(urllib.parse.parse_qsl(asked.query)).get("id", "")
+                    file = save_files(folder).get(key)
+                    if file is None:
+                        self.send_error(404)
+                        return
+                    try:
+                        result = saved_view(file.path, lords)
+                    except (OSError, ValueError, IndexError, struct.error):
+                        self.send_error(422)
+                        return
+                    self.answer(result)
+                    return
+                if asked.path == "/recordings/file":
+                    file = dict(urllib.parse.parse_qsl(asked.query)).get("name", "")
+                    if file not in recording_files():
+                        self.send_error(404)
+                        return
+                    try:
+                        source = io.open(os.path.join(LIVES, file), "rb")
+                    except FileNotFoundError:
+                        self.send_error(404)
+                        return
+                    with source:
+                        self.send_response(200)
+                        self.send_header("Content-Type", BYTES)
+                        self.send_header("Cache-Control", "no-store")
+                        self.end_headers()
+                        shutil.copyfileobj(source, self.wfile)
                     return
                 if asked.path == "/look":
                     self.look(dict(urllib.parse.parse_qsl(asked.query)))
+                    return
+                if asked.path == "/pictures.js":
+                    with io.open(PICTURES_PAGE, "rb") as file:
+                        self.answer(file.read(), "text/javascript")
+                    return
+                if asked.path == "/replay.js":
+                    with io.open(REPLAY_PAGE, "rb") as file:
+                        self.answer(file.read(), "text/javascript")
+                    return
+                if asked.path == "/looks":
+                    with io.open(LOOKS, "rb") as file:
+                        self.answer(file.read())
+                    return
+                if asked.path in ("/map/land", "/map/pictures"):
+                    path = map_file(dict(urllib.parse.parse_qsl(asked.query)).get("name", ""), folders)
+                    if path is None:
+                        self.send_error(404)
+                    elif asked.path == "/map/land":
+                        self.answer(page_land(scenes.Land(pictures.saved.views(pictures.saved.Memory(path, game_folder()))[1])))
+                    else:
+                        self.answer(pictures.of_map(path, game_folder()), BYTES)
+                    return
+                if asked.path == "/pictures/index":
+                    self.answer({"files": files.get().index, "tables": files.get().tables})
+                    return
+                if asked.path.startswith("/pictures/"):
+                    its = files.get().read(urllib.parse.unquote(asked.path[len("/pictures/") :]))
+                    if its is None:
+                        self.send_error(404)
+                    else:
+                        self.answer(its, BYTES)
+                    return
+                if asked.path == "/pictures":
+                    scene, drawn = newest.drawn()
+                    self.answer(pictures.answer(scene, drawn, dict(urllib.parse.parse_qsl(asked.query)).get("have", "")) if scene else b"", BYTES)
                     return
                 if asked.path == "/land":
                     scene, *_ = newest.after(None)
@@ -428,7 +695,7 @@ def serve(src, unit_names, building_names, lords):
                     return
             except (ConnectionError, OSError, ValueError):  # the page was closed or has asked for something else meanwhile
                 return
-            if self.path != "/events":
+            if self.path != "/events" or save or recordings_only:
                 self.send_error(404)
                 return
             self.send_response(200)
@@ -464,18 +731,35 @@ def serve(src, unit_names, building_names, lords):
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)  # port 0: Windows picks a free one
     port = server.server_address[1]
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    io.open(OUT + ".tmp", "w", encoding="utf-8").write(pointer(port))
-    os.replace(OUT + ".tmp", OUT)
-    print("eye server on http://127.0.0.1:%d/ (page file %s points there)" % (port, OUT), flush=True)
+    out = RECORDINGS if recordings_only else SAVED if save else OUT
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with io.open(out + ".tmp", "w", encoding="utf-8") as file:
+        file.write(pointer(port))
+    os.replace(out + ".tmp", out)
+    print("eye server on http://127.0.0.1:%d/ (page file %s points there)" % (port, out), flush=True)
     server.serve_forever()
 
 
 def main(argv):
     src = os.path.join(game_folder(), "ucp", "villagestudio", "eye.json")
     unit_names, building_names, lords = names()
+    if "--recordings" in argv:
+        serve(src, unit_names, building_names, lords, recordings_only=True)
+        return
     if "--serve" in argv:
         serve(src, unit_names, building_names, lords)
+        return
+    if "--save" in argv:
+        serve(src, unit_names, building_names, lords, argv[argv.index("--save") + 1])
+        return
+    if "--match" in argv:
+        path, *page = argv[argv.index("--match") + 1 :]
+        name = os.path.basename(path).split(".")[0]
+        page = page[0] if page else os.path.join(os.path.dirname(OUT), "SAI_partie_%s.html" % name)
+        text = match_page(path, scenes.read(os.path.dirname(src)), read_eye(src), unit_names, building_names, recorded(maps_beside(src), lords))
+        with io.open(page, "w", encoding="utf-8") as file:
+            file.write(text)
+        print(page)
         return
     build(src, unit_names, building_names, lords)
     print(SNAPSHOT)

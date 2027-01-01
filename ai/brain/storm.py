@@ -23,9 +23,10 @@ her twelve of her people (belege/2026-12-26_raubzug/sturm3_sklaven.txt, 6,528 st
 Every number is the game's own (ai/catalog/fight.json) or measured. Nothing here talks to the game, and nothing here knows the
 map: aims.py brings the way and the men who come at them, strike.py says who goes.
 
-What is NOT here: whom he recruits while they come (aims.py reckons with a castle that has grown), pits and pitch - nobody sees them
-(docs/FAIRNESS.md, F12)."""
+What is NOT here: whom he recruits while they come (aims.py reckons with a castle that has grown), pits and ditches of pitch - nobody
+sees them (docs/FAIRNESS.md, F12). Who carries a pot of oil is seen (poured)."""
 
+import functools
 import importlib.util
 import math
 import os
@@ -60,12 +61,33 @@ GROUP = 2
 # So many of them stand on one tile, and an arrow hits the first on its tile: of three men two are not hit. source: own choice SAI
 # 27.12.2026, from treffer_im_stapel.txt and the photo of the 13 assassins of probe 17 in one block
 STACK = 3
-# So many tiles long is a troop that sets out from one tile, however many they are. source: 27.12.2026 - fourteen men were spread over 7
-# to 11 tiles (belege/2026-12-27_klicken/lauf_streuung.py), and in probe 57 thirty-five over 8 to 11, session WEG. Until 28.12.2026
-# nobody could stand on another one's tile here: 47 men were 47 tiles long before they had set off, so she did not see
-# whether they stood together or not (verspaetet_67.txt in the same folder). It holds for men who set off a few from each tile
-# (strike.ABREAST): in 14 matches up to 30.12.2026 a troop from ONE tile got 4 tiles longer with every 10 it walked, up to 27
-LONG = 10
+# How many tiles the man with so many others before him (BEHIND) is late when all of them set out from one tile and go so many tiles
+# (FAR). READ in the game's code: of men on one tile the one with the lowest number walks freely, the n-th waits n / 2 + 1 ticks
+# more at an eighth of a tile (setMoveDelayForUnitsOnSameTiles 0x0052F260), and that wait shrinks by two with every eighth he goes
+# (processUnitMove 0x00578C40). So nobody is held up by those behind him, and a troop gets longer as it walks. source:
+# belege/2026-12-31_augen/stapel_tafel.py plays just that. Until 01.01.2027 no troop was longer than ten tiles here: with the ways the
+# 490 men of ten storms at Saladin really went this came to 0.77 times the ticks they needed, off by 25 of 100, and the game's own
+# rule to 0.95 times, off by 8 (gedraenge.txt in the same folder)
+BEHIND = (0, 2, 5, 10, 15, 22, 30, 45, 60, 75, 100, 150)
+FAR = (0, 5, 10, 20, 30, 45, 60)
+LATE = (
+    (0.0,) * 12,
+    (0.0, 1.6, 3.2, 4.7, 6.0, 7.4, 9.1, 12.1, 16.8, 24.7, 42.2, 92.2),
+    (0.0, 2.0, 4.4, 7.3, 9.4, 11.6, 13.8, 17.1, 20.6, 26.4, 42.8, 92.6),
+    (0.0, 2.0, 5.0, 9.4, 12.5, 16.7, 20.0, 25.0, 29.4, 33.3, 44.8, 92.6),
+    (0.0, 2.0, 5.0, 10.0, 14.4, 18.8, 23.8, 30.6, 36.0, 40.6, 48.4, 92.6),
+    (0.0, 2.0, 5.0, 10.0, 15.0, 21.6, 26.6, 35.9, 43.8, 49.4, 57.9, 92.6),
+    (0.0, 2.0, 5.0, 10.0, 15.0, 22.0, 29.4, 38.8, 48.1, 56.9, 66.2, 93.1),
+)
+# A pot of boiling oil. READ in the game's code: who holds one pours it at the first of two who are within so many tiles of him, farther
+# from high ground (0x0051C570, 0x0051C470). It burns where it falls and spreads in four directions, one stage weaker with each tile, from five
+# on (0x00406FD0, 0x00405680); the weakest flame burns for 112 pictures of 6 ticks, and takes FLAME of everybody in it in a tick. On a
+# wall or a keep nothing burns (0x00405130). Then he has to go and fill his pot again. No match has shown one yet: the Saladin of 34
+# matches had up to 30 engineers, and not one of them carried oil (belege/2026-12-31_augen/ingenieure.txt)
+POURS, POURS_DOWN = 4, 5
+SPREADS = 4
+OIL_BURNS = 672
+FLAME = 100  # source: ai/brain/cover.py FLAME
 # More than there are ever men in one storm: a tile on the way counts for so many of their numbers (_played, _shot). source: own
 # choice WEG 27.12.2026, it changes nothing in what she finds
 TILE = 1 << 12
@@ -93,6 +115,32 @@ def comes_at(way, lord, foes, pace=STEP):
     return sorted(found)
 
 
+def poured(way, pourers, burns):
+    """[(the step of the way at which he pours, the steps that burn then)] for everybody with a pot of oil: `pourers` [(his tile, whether he
+    stands on a wall or a tower)]; `burns`: whether a flame harms somebody on this tile."""
+    found = []
+    for tile, high in pourers:
+        reach = POURS_DOWN if high else POURS
+        at = next((at for at, here in enumerate(way) if apart(here, tile) <= reach), None)
+        if at is not None and burns(way[at]):
+            x, y = way[at]
+            lit = [n for n, (i, j) in enumerate(way) if abs(i - x) + abs(j - y) <= SPREADS and burns((i, j))]
+            found.append((at, frozenset(lit)))
+    return sorted(found, key=lambda one: one[0])
+
+
+@functools.lru_cache(maxsize=None)
+def late(before, far):
+    """The tiles by which a man is late who sets out with so many others before him and goes so many tiles (LATE)."""
+    low, high = (max(1, min(bisect_right(line, value), len(line) - 1)) for line, value in ((FAR, far), (BEHIND, before)))
+    down, along = (
+        min(1.0, (value - line[at - 1]) / (line[at] - line[at - 1]))
+        for line, at, value in ((FAR, low, far), (BEHIND, high, before))
+    )
+    one, two = (row[high - 1] + along * (row[high] - row[high - 1]) for row in (LATE[low - 1], LATE[low]))
+    return one + down * (two - one)
+
+
 class Storm:
     """One way in to one lord. `sees`: for each tile of it his shooters with a free line to a man there, {shooter: (his kind, how many
     tiles he is away)}, and `shows`: whether an assassin is seen there; the last tile is the one from which one reaches the
@@ -101,7 +149,7 @@ class Storm:
     assassins of his may stand beside him whom nobody sees, and `where`: the step of the way at which these come (hidden, one
     of them as in `comes`); `burns`: for each tile of the way the health a flame takes off everybody there in a tick; `step`: the
     ticks they need for a tile of it; `volleys`: what his shooters take off which groups on this way, one table for all storms on it
-    with the same `sees`."""
+    with the same `sees`; `pots`: poured()."""
 
     def __init__(
         self,
@@ -119,7 +167,16 @@ class Storm:
         step=STEP,
         stuck=False,
         volleys=None,
+        pots=(),
+        hangs=(),
     ):
+        self.pots = list(pots)
+        # the tiles he still has to walk from each step of the way; while he hangs at a wall (`hangs`: these steps) nobody is in his way
+        stays = set(hangs)
+        self.walks = [0]
+        for at in range(len(sees) - 1, 0, -1):
+            self.walks.append(self.walks[-1] + (at not in stays))
+        self.walks.reverse()
         self.sees, self.table, self.kind, self.lord = sees, table, kind, lord
         self.volleys = {} if volleys is None else volleys
         self.known = {}  # (the men, fear, share) -> how it ends: asked for again and again while she looks for their number
@@ -167,7 +224,15 @@ class Storm:
             self.known[key] = self._played(men, fear, share)
         return self.known[key]
 
-    def _played(self, men, fear, share):
+    def course(self, men, fear=1.0, share=0.0):
+        """How played() gets to what it tells, step for step: [(ticks since it began, how many of them live, what is left of the lord's
+        health, the health his shooters have taken off them by then, the same for flames, oil, the lord and his fighters)]."""
+        watch = []
+        left, ticks, _ = self._played(men, fear, share, watch)
+        last = watch[-1] if watch else (0, len(men), self.goal, 0.0, 0.0, 0.0, 0.0, 0.0)
+        return [*watch, (ticks, last[1], left, *last[3:])] if left <= 0 else watch
+
+    def _played(self, men, fear, share, watch=None):
         """What played() tells. She asks it some thousand times in a match, so nobody is moved step by step here: all who walk keep the
         same pace, and where one of them is follows from one number that holds as long as he walks - his own less TILE for
         every tile he is ahead of the step that is played. In the order of these numbers whoever is farther in stands first."""
@@ -185,6 +250,8 @@ class Storm:
             man - at[man] * TILE for man in alive if at[man] < end
         )  # the numbers of those who walk
         held = {}  # who has to beat somebody on the way: man -> [until which step, his number]
+        by, marks = [0.0] * 5, []  # for course(): what each of his has taken off them, and the sums within one step
+        pots, lit = self.pots[:], []  # lit: [(until which step, the steps of the way that burn)]
         for step in range(int(LONGEST // pace)):
             if not (there or walks or held):
                 return goal, step * pace, lost
@@ -193,13 +260,30 @@ class Storm:
                 return 0.0, step * pace, lost
             row = sorted(walks + [number for _, number in held.values()]) if held else walks
             taken = self._shot(there, row, step, fear)
+            if watch is not None:
+                marks = [0.0, sum(taken.values())]
             if self.burns:
                 on_it = [(number % TILE, step - number // TILE) for number in row]
                 for man, here in sorted(on_it + [(man, end) for man in there]):
                     if here >= 0 and self.burns[here]:
                         taken[man] = taken.get(man, 0.0) + self.burns[here] * fear
+            if watch is not None:
+                marks.append(sum(taken.values()))
+            if pots or lit:
+                on_it = [(number % TILE, step - number // TILE) for number in row] + [(man, end) for man in there]
+                second = sorted([-1] + [here for _, here in on_it])[-2]  # for one alone nobody empties his pot
+                while pots and second >= pots[0][0]:
+                    lit.append((step + OIL_BURNS / pace, pots.pop(0)[1]))
+                lit = [one for one in lit if one[0] > step]
+                for man, here in on_it:
+                    if any(here in steps for _, steps in lit):
+                        taken[man] = taken.get(man, 0.0) + FLAME * pace * fear
+            if watch is not None:
+                marks.append(sum(taken.values()))
             if there:
                 taken[there[0]] = taken.get(there[0], 0.0) + back
+            if watch is not None:
+                marks.append(sum(taken.values()))
             if after:
                 waits[:0] = sorted(one[1:] for one in after if one[0] <= step)
                 after = [one for one in after if one[0] > step]
@@ -224,6 +308,9 @@ class Storm:
                 fights = [one for one in fights if one[0] > step and left[one[1]] > 0]
                 for _, man, takes, _ in fights:
                     taken[man] = taken.get(man, 0.0) + takes * fear
+            if watch is not None:
+                marks.append(sum(taken.values()))
+                by = [had + now - before for had, before, now in zip(by, marks, marks[1:], strict=False)]
             fallen = {}  # who may have had some of them at him -> the step of the way he has come to
             for man, health in taken.items():
                 has = left[man]
@@ -239,6 +326,8 @@ class Storm:
                     there.remove(man)
                 else:
                     walks.remove(next(number for number in walks if number % TILE == man))
+            if watch is not None:
+                watch.append((step * pace, len(there) + len(walks) + len(held), goal, *by))
             if fallen and fights and (there or walks or held):
                 numbers = walks + [number for _, number in held.values()]
                 others = [end] * len(there) + [step - number // TILE for number in numbers]
@@ -292,18 +381,18 @@ class Storm:
         return taken
 
     def in_file(self, steps):
-        """The step each of these men is at when they go one behind the other. READ in the game's code (setMoveDelayForUnitsOnSameTiles
-        0x0052F260): of men on one tile the n-th loses n / 2 + 1 ticks with every eighth of a tile, and the game leads all of them
-        along the same row of tiles. So those who are less than LONG tiles from each other make one troop of that length; a
-        few of them have a tile each. Whoever is farther behind than that comes later, and by himself."""
-        end, found, last = len(self.sees) - 1, [0] * len(steps), math.inf
-        walk = sorted(step for step in steps if step < end)
-        for man in sorted(range(len(steps)), key=lambda man: -steps[man]):
+        """The step each of these men is at when they go one behind the other (late). They keep one pace here, so whoever is held up on
+        the way stands as far back from the beginning as he comes later to the lord. Whoever starts behind others is as late as if
+        he had set out with them, where that is later than he comes by himself."""
+        end = len(self.sees) - 1
+        found, firsts, order = [0] * len(steps), [], sorted(range(len(steps)), key=lambda man: -steps[man])
+        for nr, man in enumerate(order):
             step = found[man] = min(steps[man], end)
             if step < end:
-                near = bisect_left(walk, step + LONG) - bisect_right(walk, step - LONG)
-                last = min(step, last - min(1.0, LONG / near))
-                found[man] = math.ceil(round(last, 6))  # a sixth taken off six times is one
+                if not firsts or firsts[-1][1] != step:  # the first on each tile, and how many tiles he has to walk
+                    firsts.append((nr, step, self.walks[max(step, 0)] - min(step, 0)))
+                back = min(at - late(nr - first, far) for first, at, far in firsts)
+                found[man] = round(back)
         return found
 
     def _to_them(self, here, others):

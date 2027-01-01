@@ -178,6 +178,16 @@ def test_a_worker_on_his_way_is_told_with_everything(game):
     assert his["work"] == scenes.state_of(WOODCUTTER, 1)[1]["work"] and his["does"]
 
 
+def test_a_walker_without_a_valid_speed_has_no_forecast(game):
+    game.unit(4, WOODCUTTER, HERS, (100, 200))
+    game.walk(4, (100, 200), [2, 2, 3], run=-1)
+
+    seen = game.look()
+    assert seen.way(4)
+    assert seen.course(4) == []
+    assert seen.unit(4)["ticks_a_tile"] is None
+
+
 def test_who_strolls_about_goes_where_his_way_ends_and_not_to_an_old_goal(game):
     game.unit(4, CHILD, HERS, (100, 200))
     game.walk(4, (100, 200), [2, 2, 3])

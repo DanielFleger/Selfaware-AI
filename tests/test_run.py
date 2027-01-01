@@ -9509,3 +9509,21 @@ def test_while_gold_lies_idle_a_strike_is_not_held_back_by_how_long_lords_stood(
     means = p.means({"tick": 3000}, {"gold": 30000, "goods": {}, "popularity": 10000})
     assert means["stands"] == (run.mason.stands(3000) if spread else 0.0)
     assert run.mason.stands(3000) > 0
+
+
+def test_what_she_foretells_of_a_storm_goes_into_the_record():
+    p, _said, *_ = seated()
+    noted = []
+    p.note = lambda kind, tick, **fields: noted.append((kind, tick, fields))
+    press = a_storm()
+    course = [
+        (0, 2, 105000.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+        (16.0, 1, 0.0, 15000.4, 0.0, 0.0, 0.0, 0.0),
+    ]
+    p.foretells(900, [(1, press, [7, 8], course), (1, press, [7], None)])
+    first, later = noted
+    assert first[:2] == ("event", 900) and first[2]["name"] == "storm_foretold"
+    assert first[2]["units"] == [7, 8] and first[2]["lord"] == 5
+    assert first[2]["course"] == [[0, 2, 105000, 0, 0, 0, 0, 0], [16, 1, 0, 15000, 0, 0, 0, 0]]
+    assert later[2]["name"] == "storm_looked" and later[2]["men"] == 1 and "course" not in later[2]
+    assert (later[2]["chance"], later[2]["fall"], later[2]["ticks"]) == (0.8, 3.0, 700)

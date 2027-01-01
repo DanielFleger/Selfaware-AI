@@ -80,7 +80,10 @@ STRONG = frozenset(
 # looks at 49 storms under way (laufend_neu.txt) the rest cost 0.47, 0.75, 0.94, 1.20 and 1.72 times as much, and with the
 # numbers here he fell in 50 of 100 where she says 50 to 70, in 77 where she says 70 to 90 and in 98 where she says more.
 # Until 28.12.2026 every man had a tile of his own on the way, and his crossbowmen counted twice: the more men went together the
-# darker was what she reckoned, and three tables more made up for it (a storm that runs, a plan, many men)
+# darker was what she reckoned, and three tables more made up for it (a storm that runs, a plan, many men). Then no troop was longer
+# than ten tiles, and 24 storms of 71 to 191 men at Saladin cost 0.89, 1.41, 1.63, 1.93 and 3.02 times what she reckoned. With men who
+# hold each other up as the game has it (storm.LATE) that is about 0.59, 0.86, 1.07, 1.15 and 1.76, so the numbers stay; an estimate, for
+# these castles cannot be reckoned anew (belege/2026-12-31_augen, glueck_neu.txt)
 LUCK = (0.56, 0.8, 0.94, 1.2, 1.5)
 # So many times as much for a plan, for a lord whose castle they are not at yet: some are shot at on the way or turn aside, and his castle
 # has grown more than she thought. source: own choice SAI 27.12.2026, not measured. The 45 plans of 27.12.2026 say 1.2 to 3.5 where
@@ -88,8 +91,8 @@ LUCK = (0.56, 0.8, 0.94, 1.2, 1.5)
 ON_THE_WAY = 1.3
 # LUCK and what she has learnt from her own storms (learn) belong to the reckoning they were measured with: storm.py and
 # volley.py. Whoever changes what these come to measures LUCK anew and counts this up: lessons with another number say
-# nothing to her any more (run.py lessons), and tests/test_brain_aims.py holds the two files against it. 5 since 28.12.2026
-RECKONING = 5
+# nothing to her any more (run.py lessons), and tests/test_brain_aims.py holds the two files against it. 6 since 01.01.2027
+RECKONING = 6
 # They go up to a lord only while at most so many of those who beat an assassin man against man (STRONG) stand around him. Up to him they
 # come one behind the other, and there their number does not count. source: belege/2026-12-31_augen/lockt.txt, eleven storms at Saladin:
 # six of the seven that won went up with at most 12 of his swordsmen within eight tiles of him, the four that failed there with
@@ -132,8 +135,12 @@ HURRY = 20.0
 FAR = 80  # source: own choice SAI 27.12.2026, not measured - Daniel's to decide
 # And so many steps beyond the nearest one she has found. Who comes from farther away passes that one on his way to him
 BEYOND = 40  # source: own choice SAI 27.12.2026
+# Whom a lord raises stands at his campground at first (94 of 100 at most four tiles from its middle) and beside him so many ticks later
+# (93 of 100 at most six tiles from him). source: belege/2026-12-31_augen/nachschub_wohin.txt - 1,125 swordsmen of 30 matches
+SETTLED = 200
 # The built-in computer lord counts whose soldiers stand less than sixty tiles from his campfire, and which are worth more: once a
-# month, when his are worth less than 2.5 times hers (less than three quarters of hers from tick 12,000 on), he gets nervous. Then he
+# month, when his are worth less than 2.5 times hers (less than three quarters of hers from tick 12,000 on, less than half of them as
+# long as nobody gets to his keep on foot), he gets nervous - if those of hers who do not shoot are worth 100 at least. Then he
 # keeps four times as many men for his defence and hires up to four at a time. So whoever waits for the others nearer than that
 # lets him grow. source: the game's code, recomputeTroopValuesForPlayer 0x00532BA0 (TRVR_AROUND_CAMPFIRE), teamIsWeakRelativeToEnemy
 # 0x004D0190, aiRecruitUnits 0x004D3AE0; seen on 01.01.2027 in saladin15_nerven.txt: 104 of hers waited 44 tiles from his
@@ -769,7 +776,12 @@ class Aims:
         }
         most = garrison.KINDS.get((s.get("rulers") or {}).get(enemy), SPEARMAN)
         kind = max(hand, key=lambda kind: (hand[kind], kind), default=most)
-        fighters.update({-n: (lord, kind) for n in range(1, round(grown) + 1)})
+        # whom he raises steps out at his campground, often beside the way to him, and goes to his lord from there (SETTLED)
+        camps = (one for one in s["houses"].values() if one.owner == enemy and one.kind == raid.CAMP)
+        camp = next(camps, None)
+        out = tuple(at + camp.side // 2 for at in camp.corner) if camp else lord
+        settled = round(min(grown, self.growth(s, enemy, then - SETTLED)[0]))
+        fighters.update({-n: (lord if n <= settled else out, kind) for n in range(1, round(grown) + 1)})
         guards = [nr for nr, (tile, its) in fighters.items() if its in STRONG and apart(tile, lord) <= AROUND] if draws else []
         for nr in guards[GUARDED:]:
             del fighters[nr]
@@ -783,7 +795,10 @@ class Aims:
         where = there[0][0] if there else 0
         trap = stuck(entry, lord)
         found = sees, shows, comes, FIGHT, ASSASSIN, LORD, fire, goal, hiding, where, burns, pace
-        castle = storm.Storm(*found, trap, volleys)
+        pourers = [(tile, not scene.on_ground(tile)) for tile in (s.get("pourers") or {}).get(enemy, ())]
+        pots = storm.poured(entry, pourers, scene.takes_fire) if pourers else ()
+        hangs = [at for at in range(1, len(entry)) if entry[at] == entry[at - 1]]
+        castle = storm.Storm(*found, trap, volleys, pots, hangs)
         castle.drawn = math.ceil(DRAWN * len(guards[GUARDED:]))
         return castle
 

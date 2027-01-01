@@ -22,8 +22,10 @@ import json
 import os
 import shutil
 import threading
+import time
 from array import array
 from bisect import bisect_right
+from itertools import groupby
 
 try:
     from ai.eye import causes as reasons
@@ -46,14 +48,18 @@ LINE = {
     "health since the line before: who hurt them (harm.py Harm)",
     "s": "[[number, key, aim, load]] of the units that do something else or do it somewhere else",
     "g": "[number, killer, number, killer ...] of the units that are gone; the killer by uid, 0 where the game names nobody",
-    "N": "[[number, uid, owner, kind, tile, width, depth, full health]] of the buildings that are new",
+    "N": "[[number, uid, owner, kind, tile, width, depth, full health, direction]] of the buildings that are new",
     "S": "[[number, how it fares, health, staff, ware, stock]] of the buildings where one of these has changed",
     "D": "the same as 'd' of the buildings that have lost health or were repaired (a loss below 0)",
     "G": "[number ...] of the buildings that are gone",
     "T": "[[number, uid, kind, tile]] of the trees that are new",
-    "U": "[[number, how it fares, logs]] of the trees where one of these has changed",
+    "U": "[[number, how it fares, logs, growth stage, apple palette]] of the trees where one of these has changed",
     "X": "[number ...] of the trees that are gone",
     "p": "{place: {what: how much}} of the players' numbers that have changed; the wares are g1 to g24, 15 of them is gold",
+    "B": "{ground, height}: [value, how often, value, how often ...] over the 400 x 400 tiles, row by row - the map at the first line. What "
+    "the ground is stands in scene.py LOOKS; walls and buildings count into the height",
+    "L": "[tile, ground, height, tile, ground, height ...] of the tiles where one of these has changed: a wall, a moat, a field",
+    "c": "the clock outside the game, seconds since 1970, where it is another second",
     "o": "how many ticks nobody has seen before this line, where it is more than one",
 }
 UNIT = (
@@ -72,8 +78,13 @@ UNIT += ("dying", "requestedDestinationX", "requestedDestinationY", "resourceToD
 UNIT += ("attackedUnitID", "aiUnitBehaviourType", "workplaceBuildingTilePosition")
 BUILDING = ("uid", "owner", "buildingType", "x", "y", "maxHealth", "currentHealth")
 BUILDING += ("currentEmployeeCount", "currentStoredResourceType", "currentNumberOfResource")
-BUILDING += ("buildingTypeBasedEmployeeCount", "fireDuration", "sleeping", "hasAccessToKeep")
+BUILDING += ("buildingTypeBasedEmployeeCount", "fireDuration", "sleeping", "hasAccessToKeep", "buildingVariation")
 PLAYER = ("popularity", "population", "housing", "army", "tax_level", "rations", "fear_level")
+
+
+def runs(layer):
+    """[value, how often, value, how often ...]"""
+    return [one for value, same in groupby(layer) for one in (value, sum(1 for _ in same))]
 
 
 def spot(x, y):
@@ -136,8 +147,9 @@ class Life:
 
 
 class Lives:
-    def __init__(self, write=None):
+    def __init__(self, write=None, clock=None):
         self.write = write  # gets every line as text
+        self.clock, self._second = clock, None  # time.time, where the lives are written down as they happen
         self.meanings, self.movers = {}, {}
         self.units, self.buildings, self.trees = {}, {}, {}  # uid -> life
         self.here = {}  # number -> life of the unit that has it now
@@ -146,6 +158,7 @@ class Lives:
         self.missed = 0  # ticks between two lines that nobody has seen
         self._seen, self._built, self._grown, self._owned = {}, {}, {}, {}
         self._wood = None  # the records of the trees, as they lay there the last time
+        self._land = None  # (number of the land, ground, height), as the map was the last time
         self._struck = {}  # number of somebody who is dying -> the uid of who struck him last
 
     # ---- from a scene to a line
@@ -157,19 +170,22 @@ class Lives:
         line = {"t": scene.tick}
         if self.last is not None and scene.tick - self.last > 1:
             line["o"] = scene.tick - self.last - 1
-        kept = self._seen, self._built, self._grown, self._wood, dict(self._struck)
+        kept = self._seen, self._built, self._grown, self._wood, self._land, dict(self._struck)
         try:
             self._units(scene, line, (view or {}).get("players", ()))
             self._buildings(scene, line)
             self._trees(scene, line)
+            self._ground(scene, line)
             if view:
                 self._players(view, line)
         except Exception:  # as if this view had never been there: the next one tells what is new since the last whole line
-            self._seen, self._built, self._grown, self._wood, self._struck = kept
+            self._seen, self._built, self._grown, self._wood, self._land, self._struck = kept
             for told, all_told in ((line.get("w", ()), self.meanings), (line.get("f", ()), self.movers)):
                 for key in told:
                     all_told.pop(key, None)
             raise
+        if self.clock and (now := int(self.clock())) != self._second:
+            line["c"] = self._second = now
         self.add(line)
         return line
 
@@ -253,7 +269,7 @@ class Lives:
                 tiles = sites.get(nr) or [(x, y)]
                 wide = max(a for a, _ in tiles) - min(a for a, _ in tiles) + 1
                 deep = max(b for _, b in tiles) - min(b for _, b in tiles) + 1
-                new.append([nr, uid, owner, kind, spot(x, y), wide, deep, most])
+                new.append([nr, uid, owner, kind, spot(x, y), wide, deep, most, it["buildingVariation"]])
             elif health != was[1][1]:
                 by = harms.besieged(scene) if by is None else by
                 loss = was[1][1] - health
@@ -270,16 +286,35 @@ class Lives:
             return
         self._wood = scene.trees.raw
         new, fares, now = [], [], {}
-        for nr, uid, kind, x, y, state, logs, _ in scene.list_trees():
+        for nr, uid, kind, x, y, state, logs, stage in scene.list_trees():
             was = self._grown.get(nr)
-            now[nr] = uid, state, logs
+            palette = scene.trees.get(nr, "appleTreeColorVariation") if kind == scenes.APPLE_TREE else None
+            now[nr] = uid, state, logs, stage, palette
             if was is None or was[0] != uid:
                 new.append([nr, uid, kind, spot(x, y)])
             if was is None or was != now[nr]:
-                fares.append([nr, state, logs])
+                fares.append([nr, state, logs, stage, palette])
         gone = [nr for nr, was in self._grown.items() if nr not in now or now[nr][0] != was[0]]
         self._grown = now
         self._put(line, T=new, U=fares, X=gone)
+
+    def _ground(self, scene, line):
+        land, was = scene.land, self._land
+        if land is None or (was and was[0] == (land.born, land.number)):
+            return
+        ground, height = land.rolled(land.looks), land.rolled(land.height)
+        self._land = (land.born, land.number), ground, height
+        if was is None:
+            line["B"] = {"ground": runs(ground), "height": runs(height)}
+            return
+        other, size = [], scenes.SIZE
+        for at in range(0, size * size, size):  # row by row: nearly all of them are as they were
+            row = slice(at, at + size)
+            if ground[row] != was[1][row] or height[row] != was[2][row]:
+                for n in range(at, at + size):
+                    if ground[n] != was[1][n] or height[n] != was[2][n]:
+                        other += n, ground[n], height[n]
+        self._put(line, L=other)
 
     def _players(self, view, line):
         found = {}
@@ -422,7 +457,8 @@ class Lives:
 class Scribe:
     """Follows the matches: takes every new scene, writes the lines of each match into a file of its own, and keeps them for the page."""
 
-    def __init__(self, folder=None):
+    def __init__(self, folder=None, who=None):
+        self.who = who or (lambda player: None)  # the name of a player of eye.json
         self.folder, self.file, self.path, self.match = folder, None, None, None
         # number: which match this is, since the scribe was started
         self.lives, self.lines, self.number = Lives(), [], 0
@@ -438,7 +474,7 @@ class Scribe:
         if match != self.match or (self.lives.last is not None and scene.tick < self.lives.last):
             self.close()
             self.match, self.lines, self.number = match, [], self.number + 1
-            self.lives = Lives(self._line)
+            self.lives = Lives(self._line, time.time)
             self._open(scene, view)
         return self.lives.take(scene, view) is not None
 
@@ -456,7 +492,9 @@ class Scribe:
             count += 1
         self.path = os.path.join(self.folder, "%s_%d.jsonl" % (name, count))
         self.file = io.open(self.path, "w", encoding="utf-8", newline="\n")
-        head = {"lives": 1, "seed": scene.seed, "map": (view or {}).get("map"), "letters": LINE}
+        head = {"lives": 1, "seed": scene.seed, "map": (view or {}).get("map")}
+        head |= about(scene.tick, view or {}, self.who) | {"began": int(time.time())}
+        head["letters"] = LINE
         self.file.write(json.dumps(head, ensure_ascii=False) + "\n")
 
     def _line(self, text):
@@ -478,6 +516,20 @@ class Scribe:
             file.close()
         self.packing = threading.Thread(target=pack, args=(self.path,), name="pack lives")
         self.packing.start()
+
+
+def about(tick, view, who):
+    """What the head of a match's file says about it: who sits where and who stands with whom, and the game's date at this tick. Empty
+    places are in it, too: who owns nothing on the map does not play."""
+    found = {}
+    if view.get("players"):
+        found["players"] = [
+            {"place": one["slot"], "team": one.get("team"), "name": who(one)}
+            for one in view["players"]
+        ]
+    if view.get("year"):
+        found["date"] = {"tick": tick, **{part: view[part] for part in ("year", "month", "week")}}
+    return found
 
 
 def pack(path):

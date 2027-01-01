@@ -252,3 +252,91 @@ def test_a_match_that_begins_again_at_the_same_tick_gets_a_file_of_its_own(game,
         scribe.close()
         scribe.packing.join()
     assert len(list((tmp_path / "lives").iterdir())) == 2
+
+
+def logic(game, tile, bits):
+    game.put(world.TILE_MAP + world.LOGIC + 4 * game.tile(*tile), "<I", bits)
+
+
+def test_the_map_is_written_down_at_first_and_then_what_changes_on_it(game):
+    """A moat is planned and then dug, a wall is built and falls: the file tells it for every tick, and nothing where nothing changes."""
+    lines = []
+    lives = lifes.Lives(lines.append)
+    planned, dug, wall = 0x4000, 0x40000000, 0x100
+    game.unit(4, world.ARCHER, world.HERS, (100, 200))
+    lives.take(game.look())
+    told = json.loads(lines[0])["B"]
+    for layer in told.values():
+        assert sum(layer[1::2]) == scenes.SIZE**2
+    steps = [[(105, 205, planned)], [], [(105, 205, dug), (106, 205, wall)], [(106, 205, 0)]]
+    for step in steps:
+        for x, y, bits in step:
+            logic(game, (x, y), bits)
+        lives.take(game.look())
+    found = [
+        [row[:2] for row in zip(*[iter(json.loads(z).get("L", []))] * 3, strict=True)]
+        for z in lines[1:]
+    ]
+    moat, beside = SPOT(105, 205), SPOT(106, 205)
+    assert [[list(row) for row in rows] for rows in found] == [
+        [[moat, 15]],
+        [],
+        [[moat, 4], [beside, 7]],
+        [[beside, 1]],
+    ]
+
+
+def test_a_view_that_goes_wrong_does_not_lose_what_has_changed_on_the_map(game, monkeypatch):
+    lines = []
+    lives = lifes.Lives(lines.append)
+    game.unit(4, world.ARCHER, world.HERS, (100, 200))
+    view = {"players": []}
+    lives.take(game.look(), view)
+    logic(game, (105, 205), 0x100)
+    with monkeypatch.context() as broken:
+        broken.setattr(lives, "_players", lambda *_: 1 / 0)
+        with pytest.raises(ZeroDivisionError):
+            lives.take(game.look(), view)
+    lives.take(game.look(), view)
+    assert json.loads(lines[-1])["L"][:2] == [SPOT(105, 205), 7]
+
+
+def test_the_head_tells_who_plays_with_whom_and_when(game, tmp_path):
+    scribe = lifes.Scribe(str(tmp_path / "lives"), lambda player: "Nr. %d" % player["slot"])
+    game.unit(4, world.ARCHER, world.HERS, (100, 200))
+    view = {"map": "test", "year": 1181, "month": 3, "week": 2}
+    view["players"] = [{"slot": 2, "team": 1}, {"slot": 3, "team": 2}]
+    scene = game.look()
+    scribe.take(scene, view)
+    head = json.loads(open(scribe.path, encoding="utf-8").readline())
+    scribe.close()
+    assert head["players"] == [
+        {"place": 2, "team": 1, "name": "Nr. 2"},
+        {"place": 3, "team": 2, "name": "Nr. 3"},
+    ]
+    assert head["date"] == {"tick": scene.tick, "year": 1181, "month": 3, "week": 2}
+    assert head["began"] > 0 and json.loads(scribe.lines[0])["c"] >= head["began"]
+
+
+@pytest.mark.parametrize(
+    ("bits", "number"),
+    [
+        (0x4000, 15),
+        (0x40000000, 4),
+        (0x1, 2),
+        (0x100, 7),
+        (0x10000 | 0x100, 17),
+        (0x200 | 0x100, 16),
+        (0x200 | 0x400000, 16),
+        (0x800 | 0x100, 18),
+        (0x100000, 19),
+        (0x4000000, 11),
+        (0, 1),
+    ],
+)
+def test_sea_moat_plan_and_the_sorts_of_walls_are_told_apart(game, bits, number):
+    game.unit(4, world.ARCHER, world.HERS, (100, 200))
+    logic(game, (105, 205), bits)
+    land = game.look().land
+    assert land.looks[land.at(105, 205)] == number
+    assert land.rolled(land.looks)[SPOT(105, 205)] == number and land.rolled(land.looks)[0] == 0

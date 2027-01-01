@@ -939,10 +939,10 @@ def test_lessons_belong_to_the_reckoning_they_were_measured_with():
         tuple(round(number) for number in castle.played(castle.fresh(men), fear, share))
         for men, fear, share in ((8, 1.0, 0.0), (12, 1.2, 0.5), (16, 1.55, 1.0), (20, 0.9, 0.5))
     ]
-    assert (aims.RECKONING, told) == (5, TOLD)
+    assert (aims.RECKONING, told) == (6, TOLD)
 
 
-TOLD = [(0, 608, 105384), (0, 496, 122147), (0, 464, 163532), (0, 368, 65720)]
+TOLD = [(0, 592, 104525), (0, 496, 117371), (0, 496, 162556), (0, 416, 74498)]
 
 
 # --- piece by piece ---
@@ -1895,3 +1895,89 @@ def test_who_waits_for_slaves_goes_at_his_houses_meanwhile():
     # four of them are missing: they come while the men are at his houses
     now, more, _ = aims.Aims.meanwhile(dict(s, spades=range(8)), later, [raids], 5)
     assert now == raids and more.waits == raids.work > 4 * 50
+
+
+def test_whom_he_raised_last_still_stands_at_his_campground_and_the_others_beside_his_lord(
+    monkeypatch,
+):
+    camp = raid.House(70, HIS, raid.CAMP, (LORD_AT[0] - 23, LORD_AT[1] - 3))
+    way = [(x, LORD_AT[1]) for x in range(LORD_AT[0] - 30, LORD_AT[0])]
+    reckoning, then = aims.Aims(), LATE + 500
+    settled = then - aims.SETTLED
+    monkeypatch.setattr(
+        reckoning, "growth", lambda _s, _enemy, tick: (5 if tick > settled else 3, 1.0)
+    )
+
+    def met(houses):
+        return [one[0] for one in reckoning.castle(picture(houses=houses), HIS, way, then).comes]
+
+    at_camp, at_lord = met([camp]), met([])
+    assert len(at_camp) == len(at_lord) == 5 and len(set(at_lord)) == 1
+    assert at_camp[2:] == at_lord[2:], "three have been with his lord for long"
+    assert max(at_camp[:2]) < at_lord[0], (
+        "they meet the last two on their way, long before his lord"
+    )
+
+
+def test_at_his_castle_the_ticks_they_hang_at_a_wall_are_no_tiles_to_walk():
+    way = [(x, LORD_AT[1]) for x in range(LORD_AT[0] - 12, LORD_AT[0])]
+    over = way[:6] + [way[5]] * 29 + way[6:]
+    on_foot, climbing = (aims.Aims().castle(picture(), HIS, entry, LATE) for entry in (way, over))
+    assert on_foot.walks[0] == climbing.walks[0] == 11
+    assert on_foot.in_file([0] * 40) == climbing.in_file([0] * 40)
+
+
+def oil(way, pourers, men, burns=lambda _tile: True):
+    """How a storm on this way ends at a castle with nobody but these with their pots: (left of his lord, ticks, lost)."""
+    nobody, pots = [{}] * len(way), storm.poured(way, pourers, burns)
+    castle = storm.Storm(nobody, [True] * len(way), [], aims.FIGHT, ASSASSIN, LORD, pots=pots)
+    return castle.played(castle.fresh(men))
+
+
+def test_a_pot_of_oil_burns_whoever_goes_through_it():
+    way = [(x, 50) for x in range(20)]
+    none, beside, far = (oil(way, at, 20) for at in ([], [((8, 53), False)], [((8, 55), False)]))
+    assert beside[2] > none[2] + 5 * aims.FULL
+    assert far == none, "he pours only at who is within four tiles of him"
+    assert oil(way, [((8, 55), True)], 20)[2] > none[2] + 5 * aims.FULL, "five from up on a wall"
+
+
+def test_he_pours_at_two_of_them_and_nothing_burns_on_a_wall():
+    way = [(x, 50) for x in range(20)]
+    pourer = [((8, 53), False)]
+    assert oil(way, pourer, 1) == oil(way, [], 1), "for one man alone he keeps his pot"
+    assert oil(way, pourer, 20, burns=lambda _tile: False) == oil(way, [], 20)
+    steps = storm.poured(way, pourer, lambda tile: tile[0] != 6)
+    assert steps == [(4, frozenset({0, 1, 2, 3, 4, 5, 7, 8}))]
+    assert storm.poured(way, pourer, lambda tile: tile[0] != 4) == [], "his pot falls on a wall"
+
+
+def test_her_reckoning_knows_who_stands_with_a_pot_beside_the_way():
+    way = [(x, LORD_AT[1]) for x in range(LORD_AT[0] - 30, LORD_AT[0])]
+    at = LORD_AT[0] - 15, LORD_AT[1] + 2
+    reckoning = aims.Aims()
+    assert not reckoning.castle(picture(), HIS, way, LATE).pots
+    assert len(reckoning.castle(picture(pourers={HIS: [at]}), HIS, way, LATE).pots) == 1
+
+
+def test_the_course_of_a_storm_is_the_one_she_reckons_with_and_names_what_takes_their_health():
+    way = [(x, 50) for x in range(20)]
+    archers = {nr: (ARCHER, 8) for nr in range(2)}
+    castle = storm.Storm(
+        [archers] * 20,
+        [True] * 20,
+        [(4, SPEARMAN), (6, SWORDSMAN)],
+        aims.FIGHT,
+        ASSASSIN,
+        LORD,
+        burns=[0] * 10 + [2] * 5 + [0] * 5,
+        pots=storm.poured(way, [((8, 53), False)], lambda _tile: True),
+    )
+    men = castle.fresh(120)
+    left, ticks, lost = castle.played(men, 1.2, 0.5)
+    course = castle.course(men, 1.2, 0.5)
+    assert course[-1][0] == ticks and course[-1][2] == left == 0
+    assert all(had >= has for had, has in itertools.pairwise(row[1] for row in course))
+    assert all(part > 0 for part in course[-1][3:]), "shots, flames, oil, the lord and his fighters"
+    assert sum(course[-1][3:]) >= lost, "a blow takes no more than a man has left"
+    assert castle.played(men, 1.2, 0.5) == (left, ticks, lost)

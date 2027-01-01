@@ -132,6 +132,7 @@ def distance(a, b):
 
 
 ENGINEER = 30  # source: OpenSHC UnitType.hpp UT_E_ENGINEER
+WITH_OIL = (10, 11)  # source: OpenSHC UnitState_Engineer.hpp - USEN_THROWING_OIL, USEN_HOLDING_OIL_POT
 ENGINES = {
     5: 0,
     39: 75,
@@ -202,6 +203,7 @@ def units_seen(table, me=None):
     """The rows of the bridge's table of every unit (ai/record/tables.py: English column names, rows of numbers) as
     read() takes them. Only what anybody sees of a unit is taken along - its number, owner, type and tile; the table
     holds more (health, targets), which is for the record of a match and not for her play.
+    An engineer who carries a pot of boiling oil has "oil".
     The units of the place `me` carry ten things more, which their owner sees: their "health"; the tile it "goes" to; "idle" -
     it stands where it wanted to go and does not fight -, "halts" - it stands short of that (STANDING) -, "strolls" - it walks
     on to that, but slowly (STROLLING) -, "fights" - the number of the unit it strikes at, 0 when that one has fallen and it
@@ -230,6 +232,8 @@ def units_seen(table, me=None):
             peasant = unit["type"] == PEASANT
             unit["waits"] = peasant and state in AT_THE_FIRE
             unit["busy"] = peasant and state not in AT_THE_FIRE + AT_THE_KEEP
+        if own and unit["type"] == ENGINEER and row[own[0]] in WITH_OIL:
+            unit["oil"] = True  # of any engineer: one sees the pot he carries
         if own and unit["type"] == LORD:
             unit["health"] = row[own[3]]  # of any lord: whoever points at him sees it (ai/catalog/fairness.json F12)
         seen.append(unit)
@@ -411,6 +415,11 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
         # enemy place -> the tile his lord stands at
         "lord_tiles": {
             u["owner"]: spot(u) for u in seen if u["type"] == LORD and u["owner"] in enemies
+        },
+        # enemy place -> the tiles of his engineers who stand there with a pot of boiling oil
+        "pourers": {
+            place: [spot(u) for u in units or () if u["owner"] == place and u.get("oil")]
+            for place in enemies
         },
         # enemy place -> how many fighters of her allies stand at his keep: an ally of hers is attacking there
         "allies_at": {

@@ -2,6 +2,7 @@
 memory is a stand-in (test_eye_tells_everything.Game); the eye, its files, Windows' notice of a change and the server are real."""
 
 import base64
+import gzip
 import http.client
 import importlib.util
 import json
@@ -53,6 +54,7 @@ def ask(game, tmp_path, monkeypatch):
     page = load("eye_page_served", "ai", "eye", "eye_page.py")
     monkeypatch.setattr(page, "OUT", str(tmp_path / "page" / "SAI_auge_live.html"))
     monkeypatch.setattr(page, "LIVES", str(tmp_path / "lives"))
+    monkeypatch.setattr(page, "MATCHES", str(tmp_path / "matches"))
     running, real = [], page.ThreadingHTTPServer
 
     class Server(real):
@@ -73,7 +75,8 @@ def ask(game, tmp_path, monkeypatch):
         answer = line.getresponse()
         body = answer.read()
         line.close()
-        return answer.status, body if path == "/" or answer.status != 200 else json.loads(body)
+        raw = path == "/" or path.startswith("/recordings/file?") or answer.status != 200
+        return answer.status, body if raw else json.loads(body)
 
     get.page = page
     yield get
@@ -83,7 +86,9 @@ def ask(game, tmp_path, monkeypatch):
 
 def test_the_page_gets_everybody_and_all_about_the_one_who_was_clicked(ask):
     status, body = ask("/")
-    assert status == 200 and body == (ROOT / "ai" / "eye" / "scene.html").read_bytes()
+    assert status == 200
+    assert b'id="languages"' in body and b"/*EYE_I18N*/" not in body
+    assert b"eyeI18n = (()" in body
     names = ask("/names")[1]
     assert names["units"]["73"] == "Meuchelmörder" and names["buildings"]["3"] == "Holzfällerhütte"
     assert names["words"]["body"]["walks"]["de"] == "läuft" and 73 in names["fighters"]
@@ -137,6 +142,25 @@ def test_a_page_gets_only_the_lines_it_does_not_have(game, ask):
     assert [line["t"] for line in second["lines"]] == [second["tick"]] and second["line"] == 2
     # a page that holds another match gets this one from its beginning
     assert len(ask("/look?after=&book=99&line=1")[1]["lines"]) == 2
+
+
+def test_only_listed_recordings_can_be_opened_and_packed_copies_win(ask):
+    folder = Path(ask.page.LIVES)
+    folder.mkdir(exist_ok=True)
+    name = "lives_1798737584_1_1.jsonl"
+    content = b'{"lives":1}\n{"t":1}\n'
+    (folder / name).write_bytes(content)
+    (folder / (name + ".gz")).write_bytes(gzip.compress(content))
+    (folder / "titles.json").write_text("{}", encoding="utf-8")
+
+    status, listed = ask("/recordings")
+    assert status == 200
+    assert [entry for entry in listed if entry["seed"] == 1798737584] == [
+        {"file": name + ".gz", "seed": 1798737584, "tick": 1, "part": 1}
+    ]
+    status, raw = ask("/recordings/file?name=" + name + ".gz")
+    assert status == 200 and gzip.decompress(raw) == content
+    assert ask("/recordings/file?name=titles.json")[0] == 404
 
 
 def test_a_long_match_comes_in_pieces(game, ask, monkeypatch):

@@ -478,3 +478,31 @@ def test_her_engines_and_engineers_are_no_fighters_but_she_knows_them():
     )
     assert seen["machines"] == {7: (61, (100, 101)), 8: (30, (90, 91))}
     assert not {7, 8} & set(seen["kinds"]) and not {7, 8} & set(seen["positions"])
+
+
+def test_she_sees_which_engineer_of_an_enemy_carries_a_pot_of_oil():
+    place, me = 4, HERS
+    columns = [
+        "number",
+        "owner",
+        "type",
+        "x",
+        "y",
+        "state",
+        "walk_x",
+        "walk_y",
+        "health",
+        "melee_target",
+    ]
+    engineer = situation.ENGINEER
+    rows = [
+        [70, place, engineer, 344, 218, 11, 344, 218, 500, 0],
+        [71, place, engineer, 345, 218, 1, 345, 218, 500, 0],
+        [72, me, engineer, 138, 276, 11, 138, 276, 500, 0],
+    ]
+    seen = situation.units_seen({"columns": columns, "rows": rows}, me)
+    assert [u["nr"] for u in seen if u.get("oil")] == [70, 72]
+    s = read([*seen, HER_LORD])
+    assert s["pourers"][place] == [(344, 218)] and not any(
+        tiles for other, tiles in s["pourers"].items() if other != place
+    )

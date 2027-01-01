@@ -42,6 +42,8 @@ local SEATS       = "ucp/villagestudio/seats.txt"
 local SEED        = 0x01A279C4  -- # source: symbols.json SEC_RNG.seed; measured 24.12.2026 (DD-Berichte/SAI/belege/2026-12-24_bau-mitschreiben/SAI_2026-12-24_probe_partie-kennzeichen.txt)
 local COMPUTER_PLAYERS = 16     -- # source: the lobby's computer players, 1 (the Rat, read 24.12.2026) to 16 (the Abbot, whose place is SamurAI's)
 local TEAMS       = 0x0117D548  -- # source: symbols.json DAT_GameState.mapAndTime.playerTeams, int[9], index = player; the game's own isSameTeam (0x00401090) compares these numbers
+-- the game's calendar: mapAndTime 0x0117C78C (DAT_GameState 0x0112B0B8 + 0x516D4), in it week (0-3), month (0-11) and year
+local WEEK, MONTH, YEAR = 0x0117CAB0, 0x0117CAB4, 0x0117CAB8  -- # source: MapAndTimeState.hpp +0x324, +0x328, +0x32C; TICK is +0x350 of it
 local DENIED      = 13          -- # source: errno.h EACCES - io.open's answer when another program holds a file and does not share that access
 
 -- PlayerData offsets in bytes (types.json PlayerData, Ghidra export)
@@ -153,8 +155,8 @@ local function snapshot(tick)
   if units < 0 or units > 2500 then units = 0 end
   local buildings = int(BUILDING_COUNT)
   if buildings < 0 or buildings > 2000 then buildings = 0 end
-  return ('"tick":%d,"view":%d,"map":"%s","seed":%d,"max_units":%d,"building_slots":%d,"seats_kept":%d,"dodged":%d,"dodge_failed":%d,'
-    .. '"players":[%s],"units":%s,"buildings":%s'):format(tick, int(VIEW), map_name(), int(SEED), units, buildings, kept, dodged, dodge_failed,
+  return ('"tick":%d,"view":%d,"map":"%s","seed":%d,"week":%d,"month":%d,"year":%d,"max_units":%d,"building_slots":%d,"seats_kept":%d,"dodged":%d,"dodge_failed":%d,'
+    .. '"players":[%s],"units":%s,"buildings":%s'):format(tick, int(VIEW), map_name(), int(SEED), int(WEEK), int(MONTH), int(YEAR), units, buildings, kept, dodged, dodge_failed,
       table.concat(players, ","),
       -- logicalState at +0x8C, 0 = free slot; unitType after it, owner at +0x96
       counted(UNITS, UNIT_SIZE, units, 0x8C, "<I2I2xxxxxxI2", 12),
@@ -412,10 +414,14 @@ end
 -- that would cost the game's thread time for every single number, while a whole piece of memory is one call.
 --   eye.all   at every view: 16 numbers (magic, number of the view, tick, screen, seed, last unit place, size of a unit's record,
 --             last building place, size of a building's record, number of the map in eye.land, when the eye was loaded, last tree place,
---             size of a tree's record, three spare), the records from place 1 on, and the number of the view once more. Outside a match there are no records in it.
+--             size of a tree's record, last place of a thing, size of a thing's record, number of the pictures in eye.pics), the records
+--             from place 1 on, and the number of the view once more. Outside a match there are no records in it.
 --   eye.land  whenever a tile of the map has changed: 16 numbers (magic, number of the map, tick, how many pieces, when the eye was loaded),
 --             the size of each piece, the pieces, and the number once more.
--- Both stay open and are written over like eye.json. While one is being written its first number is 0, and the right one is
+--   eye.pics  the same for what the game draws: which picture each tile shows, and what it takes to put it on the screen. Only while
+--             somebody looks at the game's pictures on the eye's page, and so are the records of the things (arrows, fire, smoke, flags):
+--             the page's server writes into eye.wish up to which view it wants them (ai/eye/pictures.py), and without it nothing is read.
+-- They stay open and are written over like eye.json. While one is being written its first number is 0, and the right one is
 -- put there last. Who reads takes the beginning once more afterwards: the same number, not 0, means nobody wrote in between.
 local ALL       = "ucp/villagestudio/eye.all"
 local LAND      = "ucp/villagestudio/eye.land"
@@ -436,9 +442,28 @@ local PIECES = {                -- where each piece of the map lies, and how man
   { 0x00B4DF4C, 0x1226C },             -- the game's tables of the kinds of units. source: symbols.json DAT_UnitPropertiesDefinedData
   { 0x00B47EB8, 0x690 },               -- how trees grow: logs, health, steps for each kind and stage. source: symbols.json DAT_OrganismDefinedData 0x00B47E14 + 0xA4
 }
+local PICS      = "ucp/villagestudio/eye.pics"
+local WISH      = "ucp/villagestudio/eye.wish"
+local DRAWN = {                 -- the pieces of eye.pics. The layers: source: TileMapState.hpp, two bytes a tile but for one
+  { 0x00D7CE90, 240 * 4 },             -- the number of the first picture of each of the game's files. source: GMFirstPictureIndex[240]
+  { TILE_MAP + 0x3840, 256 * 4 },      -- how far up a height is drawn. source: heightBasedScreenYOffset
+  { TILE_MAP + 0x55489C, 0x40 },       -- which way the map is turned, whether it is shown raised or flat. source: mapOrientation and the next 15
+  { TILE_MAP + 0x52480, 80400 * 2 },   -- the picture of a tile. source: GfxLayer
+  { TILE_MAP + 0x798A0, 80400 * 2 },   -- the edge of a wall on it. source: AlphaGFXLayer
+  { TILE_MAP + 0xC80E0, 80400 * 2 },   -- its side, where it stands higher than the next one. source: PillarGFXLayer
+  { TILE_MAP + 0xEF500, 80400 * 2 },   -- the side of a wall, and how far a wave is. source: WallGFXLayer
+  { TILE_MAP + 0x13DD40, 80400 * 2 },  -- a number drawn by lot for each tile. source: RandomLayer
+  { TILE_MAP + 0x1DB590, 80400 * 2 },  -- the tree or rock on it. source: OrganismLayer
+  { TILE_MAP + 0x2EE270, 80400 },      -- how much of its side can be seen. source: ShowHiLayer
+  { TILE_MAP + 0x301C80, 80400 * 2 },  -- what else belongs on it. source: MiscDisplayLayer
+  { TREES - 0x1C + 0x4C2F8, 4000 * 32 },  -- the rocks. source: LandscapeState.hpp rocks[4000]
+  { 0x00AB7E30, 9 * 4 },               -- the colour of each place. source: DAT_BlendingDefinedData PlayerSlotUnitColor
+}
 local HEAD = "<c4" .. ("I4"):rep(15)
 local MASK = 0xFFFFFFFF  -- a number of four bytes, whether the bridge hands it over with a sign or without
-local all_file, land_file, lands, layers = nil, nil, 0, {}
+local all_file = nil
+local land_of = { path = LAND, magic = "LND1", pieces = PIECES, number = 0, held = {} }
+local pics_of = { path = PICS, magic = "PIC1", pieces = DRAWN, number = 0, held = {} }
 local born = (type(os) == "table" and os.time and os.time() or 0) & MASK  -- when this game loaded the eye: the numbers begin anew with every start of the game
 -- what this part costs the game, by os.clock, and how often it broke off with an error; every view shows both
 local whole = { n = 0, last = 0, max = 0, sum = 0, failed = 0 }
@@ -456,39 +481,58 @@ local function write_over(f, number, head, ...)
     and f:seek("set", 0) and f:write(HEAD:pack(head[1], number, table.unpack(head, 2))) and f:flush()
 end
 
-local function land(tick)
+-- Writes the pieces of `its` file when one of them is another than the last time.
+local function pieces(its, tick)
   local changed = false
-  for i, piece in ipairs(PIECES) do
+  for i, piece in ipairs(its.pieces) do
     local now = core.readString(piece[1], piece[2])
-    if now ~= layers[i] then layers[i], changed = now, true end
+    if now ~= its.held[i] then its.held[i], changed = now, true end
   end
   if not changed then return end
-  land_file = land_file or open_over(LAND)
+  its.file = its.file or open_over(its.path)
   local sizes = {}
-  for i, piece in ipairs(PIECES) do sizes[i] = piece[2] end
-  lands = lands + 1
-  local head = { "LND1", tick & MASK, #PIECES, born, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
-  if not write_over(land_file, lands, head, ("<" .. ("i4"):rep(#PIECES)):pack(table.unpack(sizes)), table.concat(layers),
-      ("<i4"):pack(lands)) then
-    layers = {}  -- the next view writes it again
-    error("eye.land")
+  for i, piece in ipairs(its.pieces) do sizes[i] = piece[2] end
+  its.number = its.number + 1
+  local head = { its.magic, tick & MASK, #sizes, born, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+  if not write_over(its.file, its.number, head, ("<" .. ("i4"):rep(#sizes)):pack(table.unpack(sizes)), table.concat(its.held),
+      ("<i4"):pack(its.number)) then
+    its.held = {}  -- the next view writes it again
+    error(its.path)
   end
 end
 
+-- Whether somebody wants the pictures of this view: "born number", up to which view of which start of the game.
+local function wished(number)
+  local f = io.open(WISH, "r")
+  if not f then return false end
+  local text = f:read(40)
+  f:close()
+  local of, last = (text or ""):match("^(%d+) (%d+)$")
+  return of ~= nil and tonumber(of) == born and number <= tonumber(last)
+end
+
 local function everything(tick, view, number)
-  local units, buildings, trees = 0, 0, 0
+  local units, buildings, trees, things, pictures = 0, 0, 0, 0, 0
   if view == MATCH then
     units = math.max(0, math.min(int(UNITS_STATE), 2499))  -- source: UnitsState.hpp units[2500], place 0 is never used
     buildings = math.max(0, math.min(int(BUILDING_COUNT), 1999))  -- source: BuildingsState.hpp buildings[2000]
     trees = math.max(0, math.min(int(TREE_COUNT) - 1, 1999))
-    land(tick)
+    pieces(land_of, tick)
+    if wished(number) then
+      things = math.max(0, math.min(int(ENTITY_COUNT) - 1, 2999))  -- source: EntityState.hpp entityArray[3000], the last used place + 1
+      pieces(pics_of, tick)
+      pictures = pics_of.number
+    else
+      pics_of.held = {}
+    end
   end
   all_file = all_file or open_over(ALL)
-  local head = { "EYE1", tick & MASK, view & MASK, int(SEED) & MASK, units, UNIT_SIZE, buildings, BUILDING_SIZE, lands,
-    born, trees, TREE_SIZE, 0, 0, 0 }
+  local head = { "EYE1", tick & MASK, view & MASK, int(SEED) & MASK, units, UNIT_SIZE, buildings, BUILDING_SIZE, land_of.number,
+    born, trees, TREE_SIZE, things, ENTITY_SIZE, pictures }
   if not write_over(all_file, number, head, units > 0 and core.readString(UNITS + UNIT_SIZE, units * UNIT_SIZE) or "",
       buildings > 0 and core.readString(BUILDINGS + BUILDING_SIZE, buildings * BUILDING_SIZE) or "",
-      trees > 0 and core.readString(TREES + TREE_SIZE, trees * TREE_SIZE) or "", ("<i4"):pack(number)) then
+      trees > 0 and core.readString(TREES + TREE_SIZE, trees * TREE_SIZE) or "",
+      things > 0 and core.readString(ENTITIES + ENTITY_SIZE, things * ENTITY_SIZE) or "", ("<i4"):pack(number)) then
     error("eye.all")
   end
 end
@@ -498,8 +542,9 @@ local function tell_everything(tick, view, number)
   local t0 = clock and clock() or 0
   if not pcall(everything, tick, view, number) then
     whole.failed = whole.failed + 1
-    for _, f in pairs({ all_file, land_file }) do pcall(f.close, f) end
-    all_file, land_file, layers = nil, nil, {}
+    for _, f in pairs({ all_file, land_of.file, pics_of.file }) do pcall(f.close, f) end
+    all_file = nil
+    for _, its in ipairs({ land_of, pics_of }) do its.file, its.held = nil, {} end
   end
   if clock then
     local us = math.floor((clock() - t0) * 1000000)

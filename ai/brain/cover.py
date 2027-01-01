@@ -572,6 +572,10 @@ class Scene:
         """The health fire takes off everybody on this tile in a tick (heat())."""
         return self.heat.get(ways.cell(tile), 0.0)
 
+    def takes_fire(self, tile):
+        """Whether a flame on this tile would harm somebody there."""
+        return ways.on_map(tile) and not self.map.logic[ways.cell(tile)] & FIREPROOF
+
     def fire_near(self, tile, far):
         """Whether something burns no farther than so many tiles from this one."""
         return any(ways.apart(ways.tile_of(cell), tile) <= far for cell in self.heat)

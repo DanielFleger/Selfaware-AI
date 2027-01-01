@@ -2,22 +2,30 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<title>SamurAI – Augen</title>
+<title data-i18n>SamurAI – Augen</title>
 <style>
 :root{--bg:#12141a;--panel:#1b1e27;--panel2:#242836;--line:#333a4c;--text:#eceef4;--soft:#a3abc0;--gold:#f2c14e;--bad:#ff7b72;--good:#7ddf9a}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px/1.45 "Segoe UI",Arial,sans-serif}
 *{scrollbar-color:#4a5268 transparent;scrollbar-width:thin}
-body{display:grid;grid-template-columns:300px 1fr 370px;grid-template-rows:auto 1fr auto;gap:10px;padding:10px;overflow:hidden}
-header{grid-column:1/-1;display:flex;gap:16px;align-items:center;flex-wrap:wrap;background:var(--panel);border-radius:12px;padding:8px 14px}
+body{display:grid;grid-template-columns:300px 1fr 370px;grid-template-rows:auto auto 1fr;gap:10px;padding:10px;overflow:hidden}
+header{grid-column:1/-1;grid-row:1;display:flex;gap:16px;align-items:center;flex-wrap:wrap;background:var(--panel);border-radius:12px;padding:8px 14px}
 header h1{font-size:17px;margin:0}
 header .soft{color:var(--soft)}
+#languages{margin-inline-start:auto;display:flex;gap:4px}
+#languages[hidden]{display:none}
 #trouble{color:var(--bad);font-weight:600}
+#library{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#library[hidden],#libraryNote:empty,#snapshotStatus:empty{display:none}
+#library select{max-width:min(290px,75vw)}
 aside,#stage{background:var(--panel);border-radius:12px;min-height:0;overflow:auto}
 aside{padding:12px}
 #stage{position:relative;overflow:hidden}
 canvas{display:block;width:100%;height:100%;cursor:grab;touch-action:none}
 canvas.drag{cursor:grabbing}
+#game{position:absolute;inset:0;pointer-events:none}
+#game[hidden]{display:none}
+#map{position:relative}
 h2{font-size:14px;margin:14px 0 6px;color:var(--soft);font-weight:600}
 h2:first-child{margin-top:0}
 h3{font-size:18px;margin:0 0 2px}
@@ -56,7 +64,19 @@ td:first-child{color:var(--soft);width:42%}
 .step.later{opacity:.55}
 .step .why{display:block;color:var(--soft);font-size:12px;padding-left:16px}
 .step .lost{color:var(--bad)}
-#time{grid-column:1/-1;display:flex;gap:10px;align-items:center;background:var(--panel);border-radius:12px;padding:8px 14px}
+#match{flex-basis:100%;display:flex;gap:4px 18px;flex-wrap:wrap;align-items:center}
+#match:empty{display:none}
+#match b{font-weight:600}
+#match .dot{margin-right:5px}
+#legend{position:absolute;right:10px;top:10px;margin:0;max-width:min(300px,calc(100% - 20px));max-height:calc(100% - 110px);overflow:auto;background:#1b1e27ee;border:1px solid var(--line);border-radius:10px;padding:5px 11px;z-index:1}
+#legend summary{color:var(--text)}
+#legend h3{font-size:13px;color:var(--soft);font-weight:600;margin:9px 0 3px}
+#legend ul{list-style:none;margin:0;padding:0}
+#legend li{display:flex;align-items:center;gap:8px;padding:1px 0}
+#legend canvas{width:22px;height:13px;flex:none;cursor:inherit}
+#legend .scale{display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}
+.high{height:10px;border-radius:3px;margin:4px 0 2px}
+#time{grid-column:1/-1;grid-row:2;display:flex;gap:10px;align-items:center;background:var(--panel);border-radius:12px;padding:8px 14px}
 #time[hidden],details[hidden],button[hidden]{display:none}
 #slide{flex:1;accent-color:var(--gold);min-width:120px}
 #at{min-width:110px;font-variant-numeric:tabular-nums}
@@ -64,105 +84,153 @@ select{font:inherit;color:var(--text);background:var(--panel2);border:1px solid 
 #curve{width:100%;height:150px;cursor:crosshair;margin-top:6px}
 #measures{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}
 #measures button{padding:1px 7px;font-size:13px}
-#tools{position:absolute;left:10px;bottom:10px;display:flex;gap:6px;flex-wrap:wrap}
+#tools{position:absolute;left:10px;bottom:10px;max-width:calc(100% - 20px);display:flex;flex-direction:column;align-items:flex-start;gap:6px;z-index:1}
+#tools>div{display:flex;gap:6px;flex-wrap:wrap}
+#tools>#drawn{align-items:center;padding:6px 9px;background:#1b1e27ee;border:1px solid var(--line);border-radius:10px}
+#tools>#drawn[hidden]{display:none}
+#drawn>span{color:var(--soft)}
+#drawn>span:nth-of-type(2){margin-left:8px}
+#drawNote{font-weight:400;color:var(--soft)}
+#drawNote:empty{display:none}
+button:disabled{opacity:.5;cursor:default;transform:none;border-color:var(--line)}
 details{margin-top:12px}
 summary{cursor:pointer;color:var(--soft)}
 #fields td{font-size:12px;overflow-wrap:anywhere}
+#heatbox{background:var(--panel2);border-radius:10px;padding:9px 11px;margin:12px 0}
+#heatbox h2{margin:0 0 6px;color:var(--text)}
+#heatbox[hidden]{display:none}
+#heatbox label{display:grid;grid-template-columns:74px 1fr;align-items:center;margin:4px 0;color:var(--soft)}
+#heatbox select{min-width:0;width:100%}
+.spent{display:flex;gap:2px;height:14px;margin:8px 0}
+.spent i{display:block;min-width:2px;border-radius:2px}
+.sums td{padding:2px 4px;border-top:0}
+.sums td:first-child{width:auto;color:var(--text)}
+.sums td:nth-child(n+2){text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.sums tr.head td{color:var(--soft);padding-top:7px}
+.sums button{padding:0;border:0;background:none;text-align:left}
+.sums button.on{text-decoration:underline;color:var(--gold)}
+.ramp{display:inline-block;width:90px;height:9px;border-radius:3px;margin:0 6px;background:linear-gradient(90deg,#5b2350,#a83a8e,#e86cc6,#ffd3f1)}
 #more table{margin-bottom:10px}
 #more th{text-align:left;color:var(--soft);font-weight:400;padding:3px 6px;vertical-align:top}
 #more h3{font-size:14px;margin-top:10px}
 #more h2:first-child,#more .k{display:none}
 @media (max-width:1180px){
-  body{grid-template-columns:1fr 1fr;grid-template-rows:auto 58vh auto;overflow:auto;height:auto}
-  #stage{grid-column:1/-1;grid-row:2}
+  html{scroll-padding-top:60px}
+  body{grid-template-columns:1fr 1fr;grid-template-rows:auto auto 58vh auto;overflow:visible;height:auto}
+  #time{position:sticky;top:0;z-index:5;box-shadow:0 0 0 10px var(--bg)}
+  #stage{grid-column:1/-1;grid-row:3}
   aside{max-height:70vh}
 }
 </style>
 </head>
 <body>
 <header>
-  <h1>SamurAI – Augen</h1>
-  <span id="when" class="soft">Warte auf das Spiel …</span>
+  <h1 data-i18n>SamurAI – Augen</h1>
+  <span id="when" class="soft" data-i18n>Warte auf das Spiel …</span>
   <span id="cost" class="soft"></span>
   <span id="trouble" role="status"></span>
+  <div id="library" hidden>
+    <select id="recordingList" aria-label="Aufzeichnungen"></select>
+    <select id="saveList" aria-label="Spielstände"></select>
+  </div>
+  <button id="open" title="Eine gespeicherte Partie (lives_….jsonl.gz) öffnen" data-i18n data-i18n-title>Partie laden</button>
+  <button id="back" hidden data-i18n>Zurück zum laufenden Spiel</button>
+  <input id="file" type="file" accept=".gz,.jsonl" hidden>
+  <div id="languages" role="group" aria-label="Sprache" data-i18n-aria-label hidden>
+    <button id="de" lang="de" aria-label="Deutsch" aria-pressed="true" class="on">DE</button>
+    <button id="en" lang="en" aria-label="English" aria-pressed="false">EN</button>
+  </div>
+  <span id="libraryNote" class="soft" role="status"></span>
+  <span id="snapshotStatus" class="soft"></span>
+  <div id="match"></div>
 </header>
 <aside id="left">
-  <h2>Wen zeigen?</h2>
+  <h2 data-i18n>Wen zeigen?</h2>
   <div id="places" class="places"></div>
-  <h2>Wer tut was</h2>
+  <section id="heatbox" hidden></section>
+  <h2 data-i18n>Wer tut was</h2>
   <div id="doing"></div>
-  <h2>Gebäude</h2>
+  <h2 data-i18n>Gebäude</h2>
   <div id="houses"></div>
-  <h2>Bäume</h2>
+  <h2 data-i18n>Bäume</h2>
   <div id="trees"></div>
-  <h2>Bodenschätze</h2>
+  <h2 data-i18n>Bodenschätze</h2>
   <div id="ground"></div>
-  <details id="curves" open><summary>Verlauf über die Partie</summary><div id="measures"></div><canvas id="curve" aria-label="Verlauf der gewählten Größe je Spieler"></canvas><div id="curveNow"></div></details>
-  <details><summary>Gold, Waren und Beliebtheit</summary><div id="more"></div></details>
+  <details id="curves" open><summary data-i18n>Verlauf über die Partie</summary><div id="measures"></div><canvas id="curve" aria-label="Verlauf der gewählten Größe je Spieler" data-i18n-aria-label></canvas><div id="curveNow"></div></details>
+  <details><summary data-i18n>Gold, Waren und Beliebtheit</summary><div id="more"></div></details>
 </aside>
 <main id="stage">
-  <canvas id="map" aria-label="Karte mit allen Einheiten, Gebäuden und Bäumen"></canvas>
+  <canvas id="game" hidden aria-hidden="true"></canvas>
+  <canvas id="map" aria-label="Karte mit allen Einheiten, Gebäuden und Bäumen" data-i18n-aria-label></canvas>
   <div id="tip"></div>
+  <details id="legend"><summary data-i18n>Legende</summary><div id="signs"></div></details>
   <div id="tools">
-    <button id="fit">Ganze Karte</button>
-    <button id="follow" aria-pressed="false">Auswahl folgen</button>
-    <button id="ways" aria-pressed="false">Alle Laufwege</button>
-    <button id="trod" aria-pressed="false" title="Je heller, desto öfter ist jemand über das Feld gelaufen">Trampelpfade</button>
-    <button id="reach" aria-pressed="false" title="Rot: vom Bergfried aus nicht zu Fuß erreichbar. Noch einmal klicken: nächster Platz">Erreichbar?</button>
-    <button id="green" class="on" aria-pressed="true">Bäume</button>
+    <div id="drawn" hidden>
+      <span data-i18n>Ansicht</span>
+      <button id="whole" class="on" aria-pressed="true" title="Wie im Spiel" data-i18n data-i18n-title>Normal</button>
+      <button id="low" aria-pressed="false" title="Gebäude und Mauern abgesenkt. Wie im Spiel: V gedrückt halten, oder Strg und Pfeil runter" data-i18n data-i18n-title>Abgesenkt</button>
+      <button id="flat" aria-pressed="false" title="Nur die Grundrisse. Wie im Spiel: Leertaste" data-i18n data-i18n-title>Flach</button>
+      <span data-i18n>Bewegung</span>
+      <button id="moveTrees" class="on" aria-pressed="true" data-i18n>Bäume</button>
+      <button id="moveWater" class="on" aria-pressed="true" data-i18n>Wasser</button>
+      <button id="moveHouses" class="on" aria-pressed="true" data-i18n>Gebäude</button>
+      <button id="movePeople" class="on" aria-pressed="true" data-i18n>Figuren</button>
+      <b id="drawNote" role="status"></b>
+    </div>
+    <div>
+    <button id="pictures" aria-pressed="false" title="Zeigt die Karte mit den Grafiken des Spiels" data-i18n data-i18n-title>Spielgrafik</button>
+    <button id="rotateLeft" title="Karte gegen den Uhrzeigersinn drehen (X)" data-i18n data-i18n-title>Links drehen</button>
+    <button id="rotateRight" title="Karte im Uhrzeigersinn drehen (C)" data-i18n data-i18n-title>Rechts drehen</button>
+    <button id="fit" data-i18n>Ganze Karte</button>
+    <button id="follow" aria-pressed="false" data-i18n>Auswahl folgen</button>
+    <button id="ways" aria-pressed="false" data-i18n>Alle Laufwege</button>
+    <button id="trod" aria-pressed="false" title="Je heller, desto öfter ist jemand über das Feld gelaufen" data-i18n data-i18n-title>Trampelpfade</button>
+    <button id="heat" aria-pressed="false" title="Zeigt, auf welchem Feld die Leute wie viel Zeit ließen und womit" data-i18n data-i18n-title>Zeitkarte</button>
+    <button id="high" aria-pressed="false" title="Zeigt, wie hoch jedes Feld liegt. Mauern, Türme und Gebäude zählen mit" data-i18n data-i18n-title>Höhenkarte</button>
+    <button id="reach" aria-pressed="false" title="Rot: vom Bergfried aus nicht zu Fuß erreichbar. Noch einmal klicken: nächster Platz" data-i18n data-i18n-title>Erreichbar?</button>
+    <button id="green" class="on" aria-pressed="true" data-i18n>Bäume</button>
+    </div>
   </div>
 </main>
-<aside id="right"><div id="pick"><h2>Auswahl</h2><p>Klick auf eine Einheit, ein Gebäude oder einen Baum. Mausrad: näher heran. Ziehen: Karte schieben.</p></div></aside>
+<aside id="right"><div id="pick"><h2 data-i18n>Auswahl</h2><p data-i18n>Klick auf eine Einheit, ein Gebäude oder einen Baum. Mausrad: näher heran. Ziehen: Karte schieben.</p></div></aside>
 <footer id="time" hidden>
-  <button id="play">Abspielen</button>
-  <select id="speed" aria-label="Tempo"><option value="1">1 Takt je Bild</option><option value="5" selected>5 Takte je Bild</option><option value="20">20 Takte je Bild</option></select>
-  <input id="slide" type="range" step="1" aria-label="Zeitpunkt der Partie">
+  <button id="play" data-i18n>Abspielen</button>
+  <select id="speed" aria-label="Tempo" data-i18n-aria-label><option value="1" data-i18n>1 Takt je Bild</option><option value="5" selected data-i18n>5 Takte je Bild</option><option value="20" data-i18n>20 Takte je Bild</option></select>
+  <input id="slide" type="range" step="1" aria-label="Zeitpunkt der Partie" data-i18n-aria-label>
   <span id="at"></span>
-  <button id="now">Jetzt</button>
+  <span id="foretold" class="soft" hidden title="Jeder geht den Weg, den das Spiel schon für ihn geplant hat, und arbeitet weiter. Neue Befehle, Kämpfe und Schaden kommen nicht vor." data-i18n data-i18n-title>Vorausschau, nicht gespielt</span>
+  <button id="now" data-i18n>Jetzt</button>
 </footer>
 <script>
-const FIXED = null; /*FIXED*/
-const SIZE = 400, TURN = [[0,-1],[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1]];
-// where a direction of the map points on the screen: x to the lower right, y to the lower left
-const SIDE = ['oben rechts','rechts','unten rechts','unten','unten links','links','oben links','oben'];
-const COLOURS = ['#cfd3dc','#e5484d','#f08c2e','#f4d13d','#4c8dff','#8b8f9c','#b06cf0','#4fd0e8','#58c26a'];
-const GROUND = {1:[116,128,78],2:[52,96,150],3:[104,138,150],4:[60,112,170],5:[110,104,98],7:[168,160,146],8:[88,98,70],9:[44,40,40],11:[142,140,74],12:[214,210,200],13:[176,92,60],14:[24,22,30]};
-const WARES = {4: ['Stein', '#d6d2c8'], 6: ['Eisen', '#b05c3c'], 7: ['Pech', '#5b5470']};
-const TREES = {grows: '#6f9a5c', grown: '#2f7d3a', withers: '#8a7a4a', chopped: '#f2c14e', falls: '#f2c14e', lies: '#b9814a', burns: '#ff7a1e', ripe: '#e5484d', scenery: '#7f8f62'};
-// the colour of a stretch of a life, by its fixed word: at home or idle grey, on the way blue, at it green, danger red, waiting yellow
-const SHADES = {free: '#7a8094', jobless: '#7a8094', rests: '#9aa1b5', guards: '#9aa1b5', gathers: '#d9b23c', waits: '#d9b23c', stuck: '#ff7b72', to_work: '#5b9cf0', hauls: '#5b9cf0', marches: '#5b9cf0', retreats: '#5b9cf0', walks: '#5b9cf0', works: '#58c26a', digs: '#58c26a', fills: '#58c26a', attacks: '#e5484d', raids: '#e5484d', defends: '#e5484d', fights: '#e5484d', dies: '#43221f'};
-const $ = id => document.getElementById(id);
-const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined && text !== null) e.textContent = text; if (cls) e.className = cls; return e; };
-const canvas = $('map'), ctx = canvas.getContext('2d');
-let names = null, look = null, land = null, detail = null, shown = new Set(), marked = null, follow = false, zoom = 0, middle = [200, 200], stamp = '', picture = null;
-let ways = false, trod = false, reach = 0, trees = true, live = true, tick = 0, playing = 0;
-let picked = null;  // {part: 'u' | 'b' | 't', uid, nr}
-let units = [], houses = [], plants = [], byUnit = new Map(), byHouse = new Map(), byPlant = new Map();
-
-const bytes = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
-const number = n => n.toLocaleString('de-DE');
-const colour = place => COLOURS[place] || COLOURS[0];
-const unitName = kind => names.units[kind] || 'Einheit ' + kind;
-const houseName = kind => names.buildings[kind] || 'Gebäude ' + kind;
-const treeName = kind => names.trees[kind] || 'Strauch';
-const ware = n => n ? names.goods[n - 1] || 'Ware ' + n : null;
-const word = (part, id) => id ? names.words[part][id].de : '–';
-const placeName = place => place ? 'Platz ' + place + (look.players[place] ? ' · ' + look.players[place] : '') : 'Niemand (Tiere)';
-const taskWord = m => m.task || m.work || m.body;
-const taskOf = m => m.task ? word('task', m.task) : m.work ? word('work', m.work) : word('body', m.body);
-const troubled = u => u.is.work === 'stuck' || u.is.task === 'free';
-const tileOf = n => [n % SIZE, Math.floor(n / SIZE)];
-const tiles = n => number(n) + (n === 1 ? ' Feld' : ' Felder');
-const spot = t => t[0] + ' / ' + t[1];
-const NOTHING = {does: '–', body: 'decides', work: null, task: null, why: null, then: [], by: [], waits: null};
-
+let eyeI18n = null;
+/*EYE_I18N*/
+</script>
+<script id="book">
 // ---- the book: the lives of everybody, made of the same lines the eye's scribe writes down (ai/eye/lives.py LINE)
-const newBook = () => ({units: new Map(), here: new Map(), houses: new Map(), built: new Map(), trees: new Map(), grown: new Map(), was: {u: new Map(), b: new Map(), t: new Map()}, players: {}, means: {}, movers: {}, first: null, last: 0, missed: 0});
+const newBook = () => ({units: new Map(), here: new Map(), houses: new Map(), built: new Map(), trees: new Map(), grown: new Map(), was: {u: new Map(), b: new Map(), t: new Map()}, players: {}, means: {}, movers: {}, first: null, last: 0, missed: 0, clock: null, land: null});
 let book = newBook();
+const unrolled = runs => { const all = new Uint8Array(160000); let at = 0; for (let i = 0; i < runs.length; i += 2) { all.fill(runs[i], at, at + runs[i + 1]); at += runs[i + 1]; } return all; };
+// {ground, height} of the map as it was at a tick, null where the file does not tell it. Played forwards only what is new is put in
+function landAt(book, t) {
+  const l = book.land; if (!l) return null;
+  if (!l.now || (l.at && l.turns[l.at - 1][0] > t)) { l.now = {ground: l.ground.slice(), height: l.height.slice()}; l.at = 0; l.version = (l.version || 0) + 1; }
+  for (; l.at < l.turns.length && l.turns[l.at][0] <= t; l.at++) { const its = l.turns[l.at][1]; for (let i = 0; i < its.length; i += 3) { l.now.ground[its[i]] = its[i + 1]; l.now.height[its[i]] = its[i + 2]; } l.version++; }
+  return l.now;
+}
+// The game's date at a tick, from one it is known for. source: updateDateAndTime 0x00456670 - a day has 50 ticks, a week 200, a month four
+// weeks, a year twelve months; the week begins where the tick can be divided by 200
+function dateAt(known, t) {
+  if (!known) return null;
+  const weeks = (known.year * 12 + known.month) * 4 + known.week + Math.floor(t / 200) - Math.floor(known.tick / 200), months = Math.floor(weeks / 4);
+  return {year: Math.floor(months / 12), month: months % 12, day: weeks % 4 * 4 + Math.floor(t % 200 / 50) + 1};
+}
 function read(line) {
   const t = line.t, b = book, before = b.last;
   if (b.first === null) b.first = t;
   b.last = t; b.missed += line.o || 0;
+  if (line.c) b.clock = line.c;
+  if (line.B) b.land = {ground: unrolled(line.B.ground), height: unrolled(line.B.height), turns: [], at: 0};
+  if (line.L && b.land) b.land.turns.push([t, line.L]);
   Object.assign(b.means, line.w); Object.assign(b.movers, line.f);
   const pairs = (list, use) => { for (let i = 0; list && i < list.length; i += 2) use(list[i], list[i + 1]); };
   const remember = (part, nr, life) => { const m = b.was[part]; m.has(nr) ? m.get(nr).push(life) : m.set(nr, [life]); };
@@ -193,28 +261,319 @@ const there = (l, t) => l.born <= t && (l.gone === null || l.gone > t);
 const whoWas = (part, nr, t) => (book.was[part].get(nr) || []).findLast(l => l.born <= t);
 // [tick since, owner, kind, full health] of somebody at a tick: a peasant becomes a woodcutter or an archer and stays the same man
 const was = (l, t) => l.been[Math.max(0, upTo(l.been, t, first))];
+
+// ---- where the time goes: what everybody did with every tick of a stretch of the match, and how much of that the game's own rules tell
+// how long somebody of this sort takes for a tile, by the steps he took alone on it: nobody holds him up there
+function paces(stays) {
+  const all = new Map(), middle = list => list.sort((a, b) => a - b)[list.length >> 1];
+  for (const s of stays) if (s.whole && !s.others.length && s.walked === s.to - s.from) for (const key of [s.state, s.kind, '']) all.has(key) ? all.get(key).push(s.walked) : all.set(key, [s.walked]);
+  const found = new Map([...all].map(([key, list]) => [key, middle(list)]));
+  return s => found.get(s.state) ?? found.get(s.kind) ?? found.get('') ?? Infinity;
+}
+// source: setMoveDelayForUnitsOnSameTiles 0x0052F260, processUnitMove 0x00578C40: a tile is walked in eight steps. Of those who stand on
+// one tile the walker with the lowest number goes freely; whoever is the n-th of them waits n / 2 + 1 ticks more at his next step, and
+// two ticks less at each one after it
+function crowded(stay, pace, delay) {
+  let t = stay.from;
+  for (let step = 0; step < 8; step++) {
+    if (!delay) { const before = stay.others.filter(o => o.nr < stay.nr && o.from <= t && o.to > t); if (before.some(o => o.walked)) delay = (before.length >> 1) + 1; }
+    t += pace / 8 + delay; delay = delay > 1 ? delay - 2 : 0;
+  }
+  return [t - stay.from, delay];
+}
+// Which of these her reckoning of a storm knows. Who stands with an order to strike, or walks slower than the rules say, is not told by it
+const TOLD = ['free', 'crowd', 'climbs', 'fights', 'works', 'waits'], UNTOLD = ['stands', 'slow'];
+const AT_WORK = ['works', 'loads', 'shoots', 'breaks', 'digs', 'fills'], BUSY = ['attacks', 'raids', 'defends', 'marches', 'retreats'];
+// {men: [{life, from, to, sums: {what: ticks}, holes: [[from, to, what, tile]]}], tiles: Map(tile -> {what: ticks})} of those whom `begins`
+// gives a first tick for, until `until`
+function spent(book, begins, until) {
+  const men = [], on = new Map(), stays = [], least = Math.min(until, ...begins.values());
+  for (const l of book.units.values()) {
+    const from = begins.get(l.uid), dead = l.ht[l.hs.findIndex(h => h <= 0)] ?? Infinity, to = Math.min(until, l.gone ?? Infinity, dead), start = from ?? Math.max(least, l.born);
+    if (start >= to) continue;
+    const mine = [];
+    let d = Math.max(0, upTo(l.did, start, first));
+    for (let i = Math.max(0, upTo(l.ticks, start)); i < l.ticks.length && l.ticks[i] < to; i++) {
+      const stay = {nr: l.nr, tile: l.tiles[i], from: Math.max(start, l.ticks[i]), to: Math.min(to, l.ticks[i + 1] ?? Infinity), walked: 0, parts: [], others: []};
+      stay.whole = stay.from === l.ticks[i] && stay.to === l.ticks[i + 1];
+      while (d + 1 < l.did.length && l.did[d + 1][0] <= stay.from) d++;
+      for (let k = d; k < l.did.length && l.did[k][0] < stay.to; k++) {
+        const a = Math.max(stay.from, l.did[k][0]), b = Math.min(stay.to, l.did[k + 1]?.[0] ?? Infinity), m = book.means[l.did[k][1]];
+        if (b <= a || !m) continue;
+        const [kind, state] = l.did[k][1].split('|');
+        if (m.body === 'walks') { stay.walked += b - a; stay.kind = kind; stay.state = kind + '|' + state; }
+        else if (m.body !== 'dies') stay.parts.push([a, b, m.body === 'climbs' || m.body === 'fights' ? m.body : AT_WORK.includes(m.body) ? 'works' : BUSY.includes(m.task) ? 'stands' : 'waits']);
+      }
+      mine.push(stay); on.has(stay.tile) ? on.get(stay.tile).push(stay) : on.set(stay.tile, [stay]);
+    }
+    if (from !== undefined) { men.push({life: l, from: start, to, stays: mine, sums: {}, holes: []}); stays.push(...mine); }
+  }
+  for (const those of on.values()) {
+    let here = [];
+    for (const s of those.sort((a, b) => a.from - b.from)) { here = here.filter(o => o.to > s.from); for (const o of here) { o.others.push(s); s.others.push(o); } here.push(s); }
+  }
+  const pace = paces(stays), tiles = new Map();
+  for (const man of men) {
+    let delay = 0;
+    const put = (what, ticks, tile) => { if (ticks <= 0) return; man.sums[what] = (man.sums[what] || 0) + ticks; const t = tiles.get(tile) || {}; t[what] = (t[what] || 0) + ticks; tiles.set(tile, t); };
+    const hole = (from, to, what, tile) => { const last = man.holes[man.holes.length - 1]; if (to <= from) return; if (last && last[1] === from && last[2] === what) last[1] = to; else man.holes.push([from, to, what, tile]); };
+    for (const s of man.stays) {
+      for (const [a, b, what] of s.parts) { put(what, b - a, s.tile); if (what === 'stands') hole(a, b, what, s.tile); }
+      if (!s.walked) { delay = 0; continue; }
+      const each = pace(s), free = Math.min(s.walked, each), over = s.walked - free;
+      let due = each; if (s.others.length || delay) [due, delay] = crowded(s, each, delay);
+      const crowd = Math.min(over, Math.max(0, due - each));
+      put('free', free, s.tile); put('crowd', crowd, s.tile); put('slow', over - crowd, s.tile);
+      if (over > crowd) hole(s.to - Math.round(over - crowd), s.to, 'slow', s.tile);
+    }
+    delete man.stays;
+  }
+  return {men, tiles};
+}
+// her storms: [{owner, enemy, from, to, fell, begins: Map(uid -> when he was told to go at the lord)}], by the reason of her orders; one that
+// ends with the lord ends when his health is gone - what is left of him lies there for some 300 ticks more
+function storms(book, lord) {
+  const found = new Map();
+  for (const l of book.units.values()) l.did.forEach(([t, key, aim], i) => {
+    if (key.split('|')[3] !== 'strike_lord') return;
+    const owner = was(l, t)[1], to = l.did[i + 1]?.[0] ?? l.gone ?? book.last, one = {uid: l.uid, owner, from: t, to, aim};
+    found.has(owner) ? found.get(owner).push(one) : found.set(owner, [one]);
+  });
+  const all = [];
+  for (const [owner, orders] of found) {
+    let now = null;
+    for (const o of orders.sort((a, b) => a.from - b.from)) {
+      if (!now || o.from > now.to) all.push(now = {owner, from: o.from, to: o.to, begins: new Map(), aims: new Map()});
+      now.to = Math.max(now.to, o.to);
+      if (!now.begins.has(o.uid)) now.begins.set(o.uid, o.from);
+      if (typeof o.aim === 'string' && o.aim[0] === 'u') {
+        const his = (book.was.u.get(+o.aim.slice(1)) || []).findLast(l => l.born <= o.from);
+        if (his && was(his, o.from)[2] === lord) now.aims.set(his, (now.aims.get(his) || 0) + 1);
+      }
+    }
+  }
+  for (const s of all) {
+    const his = [...s.aims].sort((a, b) => b[1] - a[1])[0]?.[0], down = his ? his.ht[his.hs.findIndex(h => h <= 0)] : undefined;
+    s.enemy = his ? was(his, s.from)[1] : 0; s.lord = his; s.fell = down !== undefined && down >= s.from && down <= s.to;
+    if (s.fell) s.to = down;
+  }
+  return all.sort((a, b) => a.from - b.from);
+}
+</script>
+<script>
+const FIXED = null; /*FIXED*/
+const formatText = (text, fields) => fields ? text.replace(/\{(\w+)\}/g, (token, key) => Object.hasOwn(fields, key) ? fields[key] : token) : text;
+const eyeLanguage = () => eyeI18n?.language() || 'de';
+const eyeLocale = () => eyeLanguage() === 'en' ? 'en-GB' : 'de-DE';
+const langText = (de, en, fields) => formatText(eyeLanguage() === 'en' ? en : de, fields);
+const tr = (de, fields) => typeof de === 'string' ? formatText(eyeI18n?.text(de) ?? de, fields) : de;
+const SIZE = 400, TURN = [[0,-1],[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1]];
+// where a direction of the map points on the screen: x to the lower right, y to the lower left
+const SIDE = ['oben rechts','rechts','unten rechts','unten','unten links','links','oben links','oben'];
+const COLOURS = ['#cfd3dc','#e5484d','#f08c2e','#f4d13d','#4c8dff','#8b8f9c','#b06cf0','#4fd0e8','#58c26a'];
+// what a tile looks like: its number (ai/eye/scene.py LOOKS) -> [its word, its colour]
+const LOOKS = {
+  1: ['Boden', [116,128,78]], 5: ['Felsen', [110,104,98]], 8: ['Sumpf', [88,98,70]], 11: ['Farmfeld (Weizen, Hopfen, Äpfel, Weide)', [142,140,74]],
+  2: ['Meer, See', [38,70,128]], 19: ['Fluss', [66,104,168]], 3: ['Furt', [112,146,160]], 4: ['Burggraben, fertig gegraben', [20,150,176]], 15: ['Burggraben, nur geplant', [156,214,222]],
+  7: ['Hohe Mauer', [206,182,138]], 17: ['Niedrige Mauer', [150,128,94]], 16: ['Mauer mit Zinnen', [244,222,160]], 18: ['Mauertreppe', [112,82,56]],
+  12: ['Stein (Vorkommen)', [214,212,210]], 13: ['Eisen (Vorkommen)', [176,92,60]], 14: ['Pech (Vorkommen)', [24,22,30]], 9: ['Kartenrand', [44,40,40]]};
+const GROUND = Object.fromEntries(Object.entries(LOOKS).map(([n, [, rgb]]) => [n, rgb])), PLAIN = [12, 13, 14];  // the last ones keep their colour at any height
+const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+// the map of heights: one hue, dark is low
+const HIGHS = [[22,34,44],[30,66,82],[44,104,120],[84,148,156],[148,194,192],[226,240,226]];
+const WARES = {4: ['Stein', '#d6d2c8'], 6: ['Eisen', '#b05c3c'], 7: ['Pech', '#5b5470']};
+const TREES = {grows: '#6f9a5c', grown: '#2f7d3a', withers: '#8a7a4a', chopped: '#f2c14e', falls: '#f2c14e', lies: '#b9814a', burns: '#ff7a1e', ripe: '#e5484d', scenery: '#7f8f62'};
+// the colour of a stretch of a life, by its fixed word: at home or idle grey, on the way blue, at it green, danger red, waiting yellow
+const SHADES = {free: '#7a8094', jobless: '#7a8094', rests: '#9aa1b5', guards: '#9aa1b5', gathers: '#d9b23c', waits: '#d9b23c', stuck: '#ff7b72', to_work: '#5b9cf0', hauls: '#5b9cf0', marches: '#5b9cf0', retreats: '#5b9cf0', walks: '#5b9cf0', works: '#58c26a', digs: '#58c26a', fills: '#58c26a', attacks: '#e5484d', raids: '#e5484d', defends: '#e5484d', fights: '#e5484d', dies: '#43221f'};
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined && text !== null) e.textContent = tr(text); if (cls) e.className = cls; return e; };
+const canvas = $('map'), ctx = canvas.getContext('2d');
+let names = null, look = null, land = null, detail = null, shown = new Set(), marked = null, follow = false, zoom = 0, middle = [200, 200], stamp = '', picture = null;
+let ways = false, trod = false, reach = 0, trees = true, live = true, tick = 0, playing = 0;
+let still = !!FIXED;  // whether the page follows no running game: it holds one match, or one was opened
+let high = false, highest = 1;  // the map of heights, and the top of its scale
+const newest = () => look && look.save ? book.first : book.last;  // the newest moment that is known; what comes after a saved one is foretold
+let earth = null;  // {ground, height} of the tick on the screen: from the match's own file, else from `land`
+let heat = null;  // the map of the time, when it is on: see 'where the time goes'
+let picked = null;  // {part: 'u' | 'b' | 't', uid, nr}
+let units = [], houses = [], plants = [], byUnit = new Map(), byHouse = new Map(), byPlant = new Map();
+
+const bytes = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
+const number = n => n.toLocaleString(eyeLocale());
+const colour = place => COLOURS[place] || COLOURS[0];
+const unitName = kind => eyeI18n?.name('units', kind) || names.units[kind] || tr('Einheit {kind}', {kind});
+const houseName = kind => eyeI18n?.name('buildings', kind) || names.buildings[kind] || tr('Gebäude {kind}', {kind});
+const treeName = kind => tr(names.trees[kind] || 'Strauch');
+const ware = n => n ? tr(names.goods[n - 1] || 'Ware {n}', {n}) : null;
+const word = (part, id) => id ? tr(names.words[part]?.[id]?.de || id) : '–';
+const seatName = place => tr('Platz {place}', {place});
+const playerWord = name => eyeI18n?.player(name) ?? name;
+const placeName = place => place ? seatName(place) + (look.players?.[place] ? ' · ' + playerWord(look.players[place]) : '') : tr('Niemand (Tiere)');
+const taskWord = m => m.task || m.work || m.body;
+const taskPart = m => m.task ? 'task' : m.work ? 'work' : 'body';
+const taskOf = m => word(taskPart(m), taskWord(m));
+const troubled = u => u.is.work === 'stuck' || u.is.task === 'free';
+const tileOf = n => [n % SIZE, Math.floor(n / SIZE)];
+const tiles = n => number(n) + tr(n === 1 ? ' Feld' : ' Felder');
+const tickName = n => tr('Takt {n}', {n: number(n)});
+const spot = t => t[0] + ' / ' + t[1];
+const NOTHING = {does: '–', body: 'decides', work: null, task: null, why: null, then: [], by: [], waits: null};
+
 const valueAt = (place, name, t) => { const list = (book.players[place] || {})[name]; const i = list ? upTo(list, t, first) : -1; return i < 0 ? 0 : list[i][1]; };
 
 // everybody as they were at this tick
 function moment(t) {
-  tick = t; units = []; houses = []; plants = [];
+  earth = landAt(book, t) || land; tick = t; units = []; houses = []; plants = [];
   for (const l of book.units.values()) {
     if (!there(l, t)) continue;
     const at = upTo(l.ticks, t), [x, y] = tileOf(l.tiles[at]), d = upTo(l.did, t, first), did = l.did[d];
     const from = at > 0 ? tileOf(l.tiles[at - 1]) : null, [, owner, kind, most] = was(l, t);
     units.push({nr: l.nr, uid: l.uid, owner, kind, x, y, health: l.hs[Math.max(0, upTo(l.ht, t))], most, is: did ? book.means[did[1]] : NOTHING, aim: did ? did[2] : 0, load: did ? did[3] : 0, since: did ? did[0] : l.born, turn: from ? [Math.sign(x - from[0]), Math.sign(y - from[1])] : null, life: l});
   }
-  for (const l of book.houses.values()) if (there(l, t)) { const [owner, kind, tile, wide, deep, most] = l.what, [x, y] = tileOf(tile), f = l.fared[upTo(l.fared, t, first)]; houses.push({nr: l.nr, uid: l.uid, owner, kind, x, y, wide, deep, most, fares: f[1], health: f[2], staff: f[3], ware: f[4], stock: f[5], life: l}); }
-  for (const l of book.trees.values()) if (there(l, t)) { const [kind, tile] = l.what, [x, y] = tileOf(tile), f = l.fared[upTo(l.fared, t, first)]; plants.push({nr: l.nr, uid: l.uid, kind, x, y, fares: f[1], logs: f[2], life: l}); }
+  for (const l of book.houses.values()) if (there(l, t)) { const [owner, kind, tile, wide, deep, most, variation] = l.what, [x, y] = tileOf(tile), f = l.fared[upTo(l.fared, t, first)]; houses.push({nr: l.nr, uid: l.uid, owner, kind, x, y, wide, deep, most, variation, fares: f[1], health: f[2], staff: f[3], ware: f[4], stock: f[5], life: l}); }
+  for (const l of book.trees.values()) if (there(l, t)) { const [kind, tile] = l.what, [x, y] = tileOf(tile), f = l.fared[upTo(l.fared, t, first)]; plants.push({nr: l.nr, uid: l.uid, kind, x, y, fares: f[1], logs: f[2], stage: f[3], palette: f[4], life: l}); }
   byUnit = new Map(units.map(u => [u.nr, u])); byHouse = new Map(houses.map(h => [h.nr, h])); byPlant = new Map(plants.map(p => [p.nr, p]));
 }
 const lists = {u: () => byUnit, b: () => byHouse, t: () => byPlant};
 const chosen = () => { if (!picked) return null; const one = lists[picked.part]().get(picked.nr); return one && one.uid === picked.uid ? one : null; };
 
 // ---- drawing
-// the screen point of a tile's middle, as the game draws it
-const at = (x, y) => [canvas.clientWidth / 2 + ((x - y) - (middle[0] - middle[1])) * zoom, canvas.clientHeight / 2 + ((x + y) - (middle[0] + middle[1])) * zoom / 2];
-const tileAt = (px, py) => { const a = (px - canvas.clientWidth / 2) / zoom + middle[0] - middle[1], b = (py - canvas.clientHeight / 2) * 2 / zoom + middle[0] + middle[1]; return [(a + b) / 2, (b - a) / 2]; };
+// Quarter turns keep the same world location in the middle of the viewport.
+let cameraRotation = 0;
+const rotated = (x, y, turn = cameraRotation) => {
+  const edge = SIZE - 1;
+  return [[x, y], [edge - y, x], [edge - x, edge - y], [y, edge - x]][turn];
+};
+const unrotated = (x, y) => rotated(x, y, (4 - cameraRotation) & 3);
+const flatAt = (x, y) => {
+  const [a, b] = rotated(x, y), [mx, my] = rotated(...middle);
+  return [canvas.clientWidth / 2 + (a - b - mx + my) * zoom,
+    canvas.clientHeight / 2 + (a + b - mx - my) * zoom / 2];
+};
+const at = (x, y) => {
+  const [a, b] = flatAt(x, y), [rx, ry] = rotated(Math.round(x), Math.round(y));
+  return [a, b - (painted() ? sight.up(rx, ry, how()) * zoom / 16 : 0)];
+};
+const displayTile = (px, py) => {
+  const [mx, my] = rotated(...middle), a = (px - canvas.clientWidth / 2) / zoom + mx - my;
+  const b = (py - canvas.clientHeight / 2) * 2 / zoom + mx + my;
+  return [(a + b) / 2, (b - a) / 2];
+};
+const tileAt = (px, py) => unrotated(...displayTile(px, py));
+
+// ---- the same map in the game's own pictures; only with a server, for the pictures are the game's. The moment the eye sees now comes out of
+// the game's memory (pictures.js). Any other moment is drawn from the lives and the file of the map, and a saved game goes on from its own
+// pictures (both replay.js)
+let direct = null, replay = null, replays = null;  // the two views; `sight` is the one on the screen
+let drawn = false, sight = null, screen = null, files = null, loading = null, drawnTicks = 0;
+const moving = {trees: true, water: true, houses: true, people: true}; let looks = 'whole', held = false;
+const seen = () => held && looks !== 'flat' ? 'low' : looks;  // as in the game: lowered only while the key is down, and not in the flat view
+const vegetationVisible = () => trees && seen() === 'whole';
+const how = () => ({...moving, flat: looks === 'flat', low: seen() === 'low', green: vegetationVisible(), shown});
+const painted = () => drawn && !!screen && !!sight && sight.ready;
+const fromLives = () => !!look && !look.save && (still || !live);
+// puts the view for this moment on the screen
+function lookAt() {
+  if (!drawn || !screen || !look || book.first === null) { sight = null; return; }
+  if (!fromLives()) {
+    sight = cameraRotation || look.save && !replays && tick !== book.first ? null : direct;
+    if (look.save && replays && direct.ready && direct.shows !== tick) {
+      direct.at(tick, {units, means: book.means}); direct.shows = tick;
+    }
+    return;
+  }
+  sight = replay && replay.map === look.map && replay.book === book ? replay : null;
+  if (!replays) return;
+  if (!sight) { takeMap(); return; }
+  if (replay.shows === tick && replay.rotation === cameraRotation) return;
+  replay.at(tick, {units, houses, plants, means: book.means, earth: book.land ? {...earth, version: book.land.version} : null, book, fighters: names.fighters, where: aimTile}, cameraRotation);
+  replay.shows = tick;
+}
+// the tile of what somebody goes at
+function aimTile(aim, t) {
+  if (typeof aim === 'number') return tileOf(aim);
+  const nr = +aim.slice(1), one = lists[aim[0]]().get(nr); return one ? aim[0] === 'b' ? [one.x + one.wide / 2, one.y + one.deep / 2] : [one.x, one.y] : null;
+}
+let fetching = null, missing = '';
+const mapPackets = new Map();
+async function takeMap() {
+  const name = look.map, its = book;
+  if (!name || fetching === its || missing === name) return;
+  fetching = its;
+  try {
+    if (!mapPackets.has(name)) mapPackets.set(name, fetch('/map/pictures?name=' + encodeURIComponent(name)).then(r => {
+      if (!r.ok) throw new Error(r.status);
+      return r.arrayBuffer();
+    }));
+    const packet = await mapPackets.get(name);
+    if (book !== its) return;
+    replay = new replays.Replay(tables, catalogue, packet);
+    replay.map = name; replay.book = its;
+    cleanArchiveLand();
+  } catch (error) {
+    mapPackets.delete(name);
+    if (book === its) { missing = name; console.error(error); }
+  } finally {
+    if (fetching === its) fetching = null;
+    if (book === its) draw();
+  }
+}
+let tables = null, catalogue = null;
+function pictureScript(name) {
+  return new Promise((done, failed) => {
+    const script = el('script'); script.src = '/' + name;
+    script.onload = done; script.onerror = () => failed(new Error(name));
+    document.head.append(script);
+  });
+}
+async function startPictures() {
+  await pictureScript('pictures.js');
+  const [index, its] = await Promise.all([json('/pictures/index'), json('/looks').catch(() => null)]);
+  tables = index.tables; catalogue = its;
+  if (catalogue) { await pictureScript('replay.js'); replays = replaysOf(Sight, AT); }
+  files = new Files(index.files, async name => { const r = await fetch('/pictures/' + encodeURIComponent(name)); if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }, () => draw());
+  // An older local server can still supply the original snapshot, before it knows the replay catalogue.
+  direct = replays ? new replays.Foretold(tables, catalogue) : new Sight(tables);
+  screen = new Screen($('game'), files);
+}
+async function takePictures(signal) {
+  const r = await fetch('/pictures?have=' + encodeURIComponent(direct.numbers), {signal}); if (!r.ok) throw new Error(r.status);
+  const got = await r.arrayBuffer(); if (got.byteLength) { direct.take(got); direct.shows = null; }
+}
+function drawPictures(dense) {
+  const on = painted(), game = $('game'); game.hidden = !on;
+  let note = '';
+  if (drawn && !on) {
+    if (screen && cameraRotation && !fromLives()) {
+      note = langText('Spielstände und das laufende Spiel drehen sich in der Kartenansicht. Die Spielgrafik erscheint wieder bei der Ausgangsdrehung.',
+        'Savegames and live games rotate in the map view. The game graphics return at the original angle.');
+    } else if (screen && !replays && (fromLives() || look?.save && tick !== book.first)) {
+      note = langText('Dieser lokale Dienst liefert Spielgrafik für den gespeicherten Takt. Der Partienviewer zeigt auch die Wiedergabe.',
+        'This local service supplies game graphics for the saved tick. The match viewer also displays playback.');
+    } else {
+      note = !screen || fetching ? 'Die Bilder werden geladen …' : fromLives() ? missing ? tr('Die Karte „{map}“ liegt nicht im Kartenordner des Spiels, darum gibt es hier nur die schlichte Ansicht.', {map: missing}) : '' : 'Die Bilder kommen mit dem nächsten Takt des Spiels.';
+    }
+  }
+  else if (on) note = files.failed.size ? tr('Diese Bilddateien fehlen: {files}', {files: [...files.failed].join(', ')}) : files.waiting ? 'Bilder werden geladen …'
+    : sight === replay ? tr(book.land ? 'Nachgezeichnet aus der Aufzeichnung: Pfeile und Feuer fehlen.' : 'Nachgezeichnet aus der Aufzeichnung: Pfeile, Feuer, Mauern und Burggräben fehlen.')
+    : sight.turned ? 'Im Spiel ist die Karte gerade gedreht, darum passen die Bilder hier nicht.' : sight.lowered || sight.flattened ? 'Im Spiel ist gerade die abgesenkte oder flache Ansicht an, darum fehlen hier hohe Gebäude.' : '';
+  const message = tr(note);
+  if ($('drawNote').textContent !== message) $('drawNote').textContent = message;
+  if (!on) return;
+  if (game.width !== canvas.width || game.height !== canvas.height) { game.width = canvas.width; game.height = canvas.height; }
+  screen.draw(sight, how(), rotated(...middle), zoom * dense / 16, performance.now());
+}
+// the water goes on by itself, all else with the game
+function flow(now) {
+  if (painted() && moving.water) {
+    const step = Object.values(WATER).map(ms => Math.floor(now / ms)).join();
+    if (step !== drawnTicks) { drawnTicks = step; drawPictures(devicePixelRatio || 1); }
+  }
+  flowing = drawn; if (drawn) requestAnimationFrame(flow);
+}
+
+// where somebody stands on the screen
+const stand = u => { if (!painted()) return at(u.x, u.y); const [x, y] = at(u.x, u.y); return [x, y + (sight.up(...rotated(u.x, u.y), how()) - sight.feet(u.nr, how())) * zoom / 16]; };
 
 // how often somebody has stepped on each tile up to this tick, by the places shown
 let steps = {key: ''};
@@ -227,30 +586,38 @@ function trodden() {
   return steps = {key, many, most};
 }
 
+// the root of the height: most of the ground lies low, and its hills are to be told apart beside a keep
+const highColour = h => { const p = Math.sqrt(Math.min(1, h / highest)) * (HIGHS.length - 1), i = Math.min(HIGHS.length - 2, Math.floor(p)); return HIGHS[i].map((c, k) => c + (HIGHS[i + 1][k] - c) * (p - i)); };
 // ground and buildings, one pixel a tile; drawn turned by 45 degrees afterwards
 function paintLand() {
-  const now = [land && land.number, trod && trodden().key, reach, houses.map(h => h.uid + '.' + h.owner + '.' + h.fares).join()].join('|');
+  const now = [land && land.number, book.land && book.land.version, high, trod && trodden().key, heat && heat.key + heat.what, reach, houses.map(h => h.uid + '.' + h.owner + '.' + h.fares).join()].join('|');
   if (now === stamp) return;
   stamp = now;
   picture = picture || Object.assign(document.createElement('canvas'), {width: SIZE, height: SIZE});
   const pen = picture.getContext('2d'), image = pen.createImageData(SIZE, SIZE), data = image.data;
+  if (high && earth) highest = earth.height.reduce((a, b) => Math.max(a, b), 1);
   const homes = reach ? houses.filter(h => h.owner === reach && h.kind >= 40 && h.kind <= 44) : [], part = homes.length && land ? partOf(homes[0]) : 0;
   for (let i = 0; i < SIZE * SIZE; i++) {
     const x = i % SIZE, y = Math.floor(i / SIZE);
     if (x + y < 199 || x + y > 599 || Math.abs(x - y) > 200) continue;
-    const kind = land ? land.ground[i] : 1;
+    const kind = earth ? earth.ground[i] : 1;
     if (!kind) continue;
-    const base = GROUND[kind] || GROUND[1], light = land && kind < 12 ? 0.82 + Math.min(land.height[i], 120) / 260 : 1;
-    let rgb = base.map(c => c * light);
+    const base = GROUND[kind] || GROUND[1], light = earth && !PLAIN.includes(kind) ? 0.82 + Math.min(earth.height[i], 120) / 260 : 1;
+    let rgb = high && earth ? highColour(earth.height[i]) : base.map(c => c * light);
     if (part && land.areas[i] !== part) rgb = [rgb[0] * 0.5 + 70, rgb[1] * 0.35, rgb[2] * 0.35];
     data.set([rgb[0], rgb[1], rgb[2], 255], i * 4);
   }
-  for (const h of houses) {
+  if (!high) for (const h of houses) {
     const c = parseInt(colour(h.owner).slice(1), 16), own = [c >> 16, c >> 8 & 255, c & 255], dim = ['unstaffed', 'asleep', 'cut_off'].includes(h.fares) ? 0.45 : 0.8;
     const rgb = h.fares === 'burns' ? [255, 120, 30] : own.map(v => v * dim);
-    for (let a = 0; a < h.wide; a++) for (let b = 0; b < h.deep; b++) { const i = (h.y + b) * SIZE + h.x + a; if (!land || !live || land.sites[i] === h.nr) data.set([...rgb, 255], i * 4); }
+    for (let a = 0; a < h.wide; a++) for (let b = 0; b < h.deep; b++) { const i = (h.y + b) * SIZE + h.x + a; if (!land || !land.sites || !live || land.sites[i] === h.nr) data.set([...rgb, 255], i * 4); }
   }
   if (trod) { const {many, most} = trodden(); for (let i = 0; i < SIZE * SIZE; i++) if (many[i]) { const p = 0.35 + 0.65 * Math.min(1, Math.log1p(many[i]) / Math.log1p(most)), j = i * 4; for (let k = 0; k < 3; k++) data[j + k] = data[j + k] * (1 - p) + [255, 214, 64][k] * p; data[j + 3] = 255; } }
+  if (heat) {
+    for (let j = 0; j < data.length; j += 4) for (let k = 0; k < 3; k++) data[j + k] *= 0.45;
+    const most = mostOf(heat);
+    for (const [i, sums] of heat.found.tiles) { const v = lostOn(sums, heat.what); if (v > 0) data.set([...ramp(Math.sqrt(v / most)), 255], i * 4); }
+  }
   pen.putImageData(image, 0, 0);
 }
 // the part of the map one can walk about in from a keep: the one most tiles around it belong to
@@ -264,18 +631,25 @@ function draw() {
   ctx.setTransform(dense, 0, 0, dense, 0, 0);
   ctx.clearRect(0, 0, w, h);
   if (!look || book.first === null) return;
-  paintLand();
-  const [ox, oy] = at(-0.5, -0.5), inside = (px, py) => px > -9 && py > -9 && px < w + 9 && py < h + 9;
+  lookAt(); drawPictures(dense);
+  const on = painted(), plain = !on || high || trod || heat || reach;
+  if (plain) paintLand();
+  $('legend').hidden = !plain;  // the game's own pictures need none
+  const [ox, oy] = flatAt(0, 0), [xx, xy] = flatAt(1, 0), [yx, yy] = flatAt(0, 1);
+  const ax = xx - ox, ay = xy - oy, bx = yx - ox, by = yy - oy;
+  const inside = (px, py) => px > -9 && py > -9 && px < w + 9 && py < h + 9;
   ctx.imageSmoothingEnabled = false;
-  ctx.setTransform(zoom * dense, zoom / 2 * dense, -zoom * dense, zoom / 2 * dense, ox * dense, oy * dense);
-  ctx.drawImage(picture, 0, 0);
+  ctx.setTransform(ax * dense, ay * dense, bx * dense, by * dense, (ox - (ax + bx) / 2) * dense, (oy - (ay + by) / 2) * dense);
+  if (on) ctx.globalAlpha = 0.5;
+  if (plain) ctx.drawImage(picture, 0, 0);
+  ctx.globalAlpha = 1;
   ctx.setTransform(dense, 0, 0, dense, 0, 0);
-  if (trees) for (const p of plants) {
+  if (vegetationVisible() && !on) for (const p of plants) {
     const [px, py] = at(p.x, p.y), r = Math.max(1, zoom * (p.fares === 'grown' ? 0.42 : 0.3));
     if (!inside(px, py)) continue;
     ctx.fillStyle = TREES[p.fares]; ctx.beginPath(); ctx.moveTo(px, py - r * 2); ctx.lineTo(px + r, py); ctx.lineTo(px - r, py); ctx.fill();
   }
-  if (zoom > 5 && live && look.entries) for (const [x, y] of look.entries) {
+  if (zoom > 5 && live && !on && look.entries) for (const [x, y] of look.entries) {
     const [px, py] = at(x, y);
     if (!inside(px, py)) continue;
     ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(px, py - zoom / 3); ctx.lineTo(px + zoom / 2.2, py); ctx.lineTo(px, py + zoom / 3); ctx.lineTo(px - zoom / 2.2, py); ctx.fill();
@@ -304,10 +678,11 @@ function draw() {
   }
   for (const u of units) {
     if (!shown.has(u.owner)) continue;
-    const [px, py] = at(u.x, u.y), fighter = names.fighters.includes(u.kind), r = Math.max(fighter ? 2.6 : 1.8, zoom * (fighter ? 0.5 : 0.34));
+    const [px, py] = stand(u), fighter = names.fighters.includes(u.kind), r = Math.max(fighter ? 2.6 : 1.8, zoom * (fighter ? 0.5 : 0.34));
     if (!inside(px, py)) continue;
     const mine = marked && marked(u);
-    ctx.globalAlpha = marked && !mine ? 0.25 : 1;
+    if (on && !mine) continue;
+    ctx.globalAlpha = marked && !mine ? 0.25 : heat && !(picked && picked.uid === u.uid) ? 0.35 : 1;
     ctx.fillStyle = colour(u.owner); ctx.strokeStyle = mine ? '#fff' : '#000a'; ctx.lineWidth = mine ? 2 : 1;
     ctx.beginPath();
     if (u.kind === names.lord) { ctx.moveTo(px, py - r * 1.8); ctx.lineTo(px + r * 1.5, py); ctx.lineTo(px, py + r * 1.8); ctx.lineTo(px - r * 1.5, py); ctx.closePath(); } else ctx.arc(px, py, r, 0, 7);
@@ -316,7 +691,7 @@ function draw() {
     ctx.globalAlpha = 1;
   }
   if (one) {
-    const house = picked.part === 'b', [px, py] = at(...(house ? [one.x + (one.wide - 1) / 2, one.y + (one.deep - 1) / 2] : [one.x, one.y]));
+    const house = picked.part === 'b', [px, py] = picked.part === 'u' ? stand(one) : at(...(house ? [one.x + (one.wide - 1) / 2, one.y + (one.deep - 1) / 2] : [one.x, one.y]));
     ctx.strokeStyle = '#f2c14e'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(px, py, house ? Math.max(12, one.wide * zoom) : Math.max(9, zoom), 0, 7); ctx.stroke();
   }
 }
@@ -328,6 +703,94 @@ function ahead(u) {
   return l.tiles.slice(from, to + 1).map(tileOf);
 }
 function wholeMap() { middle = [199.5, 199.5]; zoom = Math.min(canvas.clientWidth / 404, canvas.clientHeight / 202); }
+
+// ---- where the time goes (the map of the time): over a storm or any stretch of the match
+const SPENT = {free: ['Freies Gehen', '#3987e5'], crowd: ['Gedränge', '#d95926'], climbs: ['Klettern', '#199e70'], fights: ['Kämpfen', '#9085e9'], works: ['Arbeiten', '#6b7a99'], waits: ['Warten nach Plan', '#a3abc0'], stands: ['Steht, Grund unbekannt', '#d55181'], slow: ['Geht langsamer als erklärt', '#c98500']};
+const WHY_SPENT = {free: 'So lange braucht jemand, den niemand aufhält.', crowd: 'Auf einem Feld läuft nur einer frei, jeder weitere wird vom Spiel gebremst.', climbs: 'Haken werfen, hinauf und hinunter.', fights: 'Schlägt zu, am Ziel oder unterwegs.', works: 'Arbeitet, schießt, lädt, gräbt oder schlägt auf ein Gebäude.', waits: 'Steht, ohne dass er gerade angreifen oder laufen soll.', stands: 'Soll angreifen oder laufen und steht.', slow: 'Länger auf dem Feld, als freies Gehen und Gedränge erklären.'};
+const RAMP = [[91, 35, 80], [168, 58, 142], [232, 108, 198], [255, 211, 241]];
+const ramp = p => { const x = Math.min(0.9999, p) * 3, i = Math.floor(x); return RAMP[i].map((c, k) => c + (RAMP[i + 1][k] - c) * (x - i)); };
+const lostOn = (sums, what) => what ? sums[what] || 0 : Object.entries(sums).reduce((all, [k, v]) => all + (k === 'free' || k === 'works' || k === 'waits' ? 0 : v), 0);
+const mostOf = h => h.most[h.what] ??= Math.max(1, ...[...h.found.tiles.values()].map(sums => lostOn(sums, h.what)));
+const untold = m => UNTOLD.reduce((all, k) => all + (m.sums[k] || 0), 0);
+let stretch = {when: null, who: '', from: null, to: null};  // what is chosen in the box; when: number of a storm, 'all' or 'mine'
+let stormy = {};  // the storms of this book, as they stood at the last reckoning
+function reckonHeat() {
+  const runs = book.last - (book.last - book.first) % 50;  // a running match: anew every 50 ticks, as the trodden paths
+  if (stormy.book !== book || stormy.runs !== runs) stormy = {book, runs, all: storms(book, names.lord)};
+  const all = stormy.all;
+  if (stretch.when === null || (typeof stretch.when === 'number' && !all[stretch.when])) stretch.when = all.length ? all.length - 1 : 'all';
+  const storm = typeof stretch.when === 'number' ? all[stretch.when] : null, mine = stretch.when === 'mine';
+  const from = storm ? storm.from : mine ? stretch.from ?? book.first : book.first, to = storm ? storm.to : mine ? stretch.to ?? book.last : book.last;
+  const key = [stretch.when, stretch.who, from, storm && storm.fell || mine && stretch.to !== null || still ? to : runs, [...shown].sort(), book.units.size, still].join('|');
+  if (heat && heat.key === key) { heat.all = all; return; }
+  let begins = storm && storm.begins, kinds = new Map();
+  if (!storm) {
+    begins = new Map();
+    for (const l of book.units.values()) {
+      if (l.born >= to || (l.gone !== null && l.gone <= from)) continue;
+      const [since, owner, kind] = was(l, to - 1); if (!shown.has(owner)) continue;
+      kinds.set(kind, (kinds.get(kind) || 0) + 1);
+      if (stretch.who === '' || kind === +stretch.who) begins.set(l.uid, Math.max(from, since));
+    }
+  }
+  heat = {key, what: heat ? heat.what : '', all, storm, from, to, kinds, most: {}, found: begins.size && to > from ? spent(book, begins, to) : {men: [], tiles: new Map()}};
+}
+function sumsTable(sums, many, choosing) {
+  const t = el('table', null, 'sums'), whole = Object.values(sums).reduce((a, b) => a + b, 0) || 1;
+  const part = (title, list) => {
+    const those = list.filter(k => sums[k] >= 0.5), all = those.reduce((a, k) => a + sums[k], 0), head = t.insertRow(); head.className = 'head';
+    head.insertCell().textContent = tr(title); head.insertCell().textContent = number(Math.round(all / many)); head.insertCell().textContent = Math.round(all / whole * 100) + ' %';
+    for (const k of those.sort((a, b) => sums[b] - sums[a])) {
+      const r = t.insertRow(), cell = r.insertCell(), name = choosing ? el('button', SPENT[k][0], heat.what === k ? 'on' : '') : el('span', SPENT[k][0]), dot = el('i', '', 'dot');
+      dot.style.background = SPENT[k][1]; name.prepend(dot); name.title = tr(WHY_SPENT[k]) + (choosing ? tr(' Klick: nur das auf der Karte.') : ''); cell.append(name);
+      if (choosing) name.onclick = () => { heat.what = heat.what === k ? '' : k; drawHeat(true); draw(); };
+      r.insertCell().textContent = number(Math.round(sums[k] / many)); r.insertCell().textContent = Math.round(sums[k] / whole * 100) + ' %';
+    }
+  };
+  part('Erklärt', TOLD); part('Unerklärt', UNTOLD);
+  const bar = el('div', null, 'spent');
+  for (const k of [...TOLD, ...UNTOLD]) if (sums[k] >= 0.5) { const i = el('i'); i.style.flex = sums[k] + ' 1 0'; i.style.background = SPENT[k][1]; i.title = tr(SPENT[k][0]) + ': ' + number(Math.round(sums[k] / many)) + tr(' Takte'); bar.append(i); }
+  return [bar, t];
+}
+const stormName = (s, i) => tr('Sturm {n}', {n: i + 1}) + (s.enemy ? tr(' auf den Lord von {seat}', {seat: seatName(s.enemy)}) : '') + ', ' + tickName(s.from) + (s.fell ? tr(', gefallen') : '');
+let heatNow = '';
+function drawHeat(force) {
+  $('heatbox').hidden = !heat;
+  if (!heat) { heatNow = ''; return; }
+  reckonHeat();
+  if (heatNow === heat.key && !force) return;
+  heatNow = heat.key;
+  const {men, tiles: where} = heat.found, sums = {}, out = [el('h2', 'Wo die Zeit bleibt')];
+  for (const m of men) for (const [k, v] of Object.entries(m.sums)) sums[k] = (sums[k] || 0) + v;
+  const pickOne = (name, options, value, use) => { const l = el('label', name), s = el('select'); for (const [id, text] of options) { const o = el('option', text); o.value = id; s.append(o); } s.value = value; s.onchange = () => { use(s.value); drawHeat(true); drawPick(true); draw(); }; l.append(s); out.push(l); };
+  pickOne('Zeitraum', [...heat.all.map((s, i) => [i, stormName(s, i)]), ['all', 'Ganze Partie'], ...(stretch.from !== null || stretch.to !== null ? [['mine', tr('Eigener: {from} bis {to}', {from: number(stretch.from ?? book.first), to: number(stretch.to ?? book.last)})]] : [])], stretch.when, v => { stretch.when = isNaN(v) ? v : +v; });
+  if (!heat.storm) pickOne('Wer', [['', 'Alle gezeigten'], ...[...heat.kinds].sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, unitName(k) + ' · ' + number(n)])], stretch.who, v => { stretch.who = v; });
+  const cut = el('div', null, 'places');
+  for (const [text, part, say] of [['Ab hier', 'from', 'Der Zeitraum beginnt am Takt, der gerade zu sehen ist.'], ['Bis hier', 'to', 'Der Zeitraum endet am Takt, der gerade zu sehen ist.']]) { const b = el('button', text); b.title = tr(say); b.onclick = () => { if (stretch.when !== 'mine') Object.assign(stretch, {from: heat.from, to: heat.to}); stretch[part] = tick; stretch.when = 'mine'; drawHeat(true); drawPick(true); draw(); }; cut.append(b); }
+  out.push(cut);
+  if (!men.length) out.push(el('p', 'In diesem Zeitraum ist von den Gezeigten niemand da.', 'soft'));
+  else {
+    out.push(el('p', number(men.length) + tr(heat.storm ? heat.storm.fell ? ' Leute vom Angriffsbefehl bis zu seinem Tod.' : ' Leute vom Angriffsbefehl bis zum Ende.' : ' Einheiten.') + tr(' Takte je Kopf:'), 'soft'), ...sumsTable(sums, men.length, true));
+    const key = el('p', null, 'soft'); key.append(tr(heat.what ? SPENT[heat.what][0] : 'Alles außer freiem Gehen, Arbeit und Warten') + tr(': wenig'), el('i', '', 'ramp'), tr('viel, höchstens {n} auf einem Feld', {n: number(Math.round(mostOf(heat)))})); out.push(key);
+    const worst = men.filter(m => untold(m) >= 1).sort((a, b) => untold(b) - untold(a)).slice(0, 8);
+    if (worst.length) {
+      const list = el('div', null, 'places');
+      for (const m of worst) { const b = el('button', m.life.nr + ': ' + number(Math.round(untold(m)))); b.title = tr('Klick: zu seiner längsten unerklärten Stelle'); b.onclick = () => toHole(m, [...m.holes].sort((a, c) => c[1] - c[0] - a[1] + a[0])[0]); list.append(b); }
+      out.push(el('p', 'Am meisten unerklärte Takte (Nummer: Takte)', 'soft'), list);
+    }
+  }
+  $('heatbox').replaceChildren(...out);
+}
+function toHole(m, hole) { playing = 0; go(hole ? hole[0] : m.from); const u = byUnit.get(m.life.nr); if (u && u.uid === m.life.uid) choose('u', u, true); }
+// one man's share of it
+function heatOf(l) {
+  const box = el('div'), m = heat && heat.found.men.find(m => m.life === l); if (!m) return box;
+  box.append(el('h2', tr('Seine Zeit von Takt {from} bis {to}', {from: number(m.from), to: number(m.to)})), ...sumsTable(m.sums, 1, false));
+  const holes = [...m.holes].sort((a, b) => b[1] - b[0] - a[1] + a[0]).slice(0, 5), list = el('ol', null, 'steps');
+  for (const h of holes) { const b = el('button', null, 'step'), li = el('li'), dot = el('i', '', 'dot'); dot.style.background = SPENT[h[2]][1]; b.append(dot, el('b', tr('Takt {from} bis {to}', {from: number(h[0]), to: number(h[1])})), ' ' + tr(SPENT[h[2]][0]) + ', ' + tr('Feld {spot}', {spot: spot(tileOf(h[3]))})); b.onclick = () => toHole(m, h); li.append(b); list.append(li); }
+  if (holes.length) box.append(el('p', 'Seine längsten unerklärten Stellen', 'soft'), list);
+  return box;
+}
 
 // ---- the left side
 const count = (list, key) => { const m = new Map(); for (const one of list) { const k = key(one); m.set(k, (m.get(k) || 0) + 1); } return [...m].sort((a, b) => b[1] - a[1]); };
@@ -341,7 +804,7 @@ function drawPlaces() {
     const b = el('button', placeName(place)), dot = el('i', '', 'dot');
     dot.style.background = colour(place); b.prepend(dot);
     b.className = shown.has(place) ? 'on' : ''; b.setAttribute('aria-pressed', shown.has(place));
-    b.title = 'Klick: zeigen oder ausblenden. Doppelklick: nur diesen Platz.';
+    b.title = tr('Klick: zeigen oder ausblenden. Doppelklick: nur diesen Platz.');
     b.onclick = () => { shown.has(place) ? shown.delete(place) : shown.add(place); seats += ' '; show(); };
     b.ondblclick = () => { shown = new Set([place]); seats += ' '; show(); };
     return b;
@@ -353,37 +816,42 @@ function drawDoing() {
   const now = JSON.stringify([[...shown], units.map(u => [u.owner, u.kind, taskOf(u.is)]), houses.map(h => [h.owner, h.kind, h.fares]), count(plants, p => p.fares), marked && marked.id]);
   if (now === doingNow) return;
   doingNow = now;
-  const box = (title, list, key, bad, mark, part) => {
-    const d = el('div', null, 'kind'); d.append(el('b', title + ' · ' + number(list.length)));
+  const box = (title, list, key, label, bad, mark, part) => {
+    const d = el('div', null, 'kind'); d.append(el('b', tr(title) + ' · ' + number(list.length)));
     for (const [text, many] of count(list, key)) {
-      const id = title + '|' + text, b = el('button', number(many) + ' ' + text, list.some(one => key(one) === text && bad(one)) ? 'bad' : '');
+      const id = part + '|' + list[0].kind + '|' + text, b = el('button', number(many) + ' ' + label(text), list.some(one => key(one) === text && bad(one)) ? 'bad' : '');
       if (marked && marked.id === id) b.classList.add('on');
-      if (!mark) { b.title = 'Klick: zum nächsten davon'; b.onclick = () => { const those = [...lists[part]().values()].filter(one => list[0].kind === one.kind || part === 't').filter(one => key(one) === text), last = those.findIndex(one => picked && one.uid === picked.uid); if (those.length) choose(part, those[(last + 1) % those.length], true); }; }
+      if (!mark) { b.title = tr('Klick: zum nächsten davon'); b.onclick = () => { const those = [...lists[part]().values()].filter(one => list[0].kind === one.kind || part === 't').filter(one => key(one) === text), last = those.findIndex(one => picked && one.uid === picked.uid); if (those.length) choose(part, those[(last + 1) % those.length], true); }; }
       else b.onclick = () => { if (marked && marked.id === id) marked = null; else { marked = mark(text); marked.id = id; } show(); };
       d.append(b);
     }
     return d;
   };
   const mine = units.filter(u => shown.has(u.owner)), built = houses.filter(h => shown.has(h.owner));
-  $('doing').replaceChildren(...count(mine, u => u.kind).map(([kind]) => box(unitName(kind), mine.filter(u => u.kind === kind), u => taskOf(u.is), troubled, text => u => u.kind === kind && taskOf(u.is) === text)));
-  $('houses').replaceChildren(...count(built, h => h.kind).map(([kind]) => box(houseName(kind), built.filter(h => h.kind === kind), h => word('building', h.fares), h => ['burns', 'asleep', 'cut_off', 'unstaffed'].includes(h.fares), null, 'b')));
+  $('doing').replaceChildren(...count(mine, u => u.kind).map(([kind]) => box(unitName(kind), mine.filter(u => u.kind === kind), u => taskPart(u.is) + ':' + taskWord(u.is),
+    key => word(...key.split(':')), troubled, key => u => u.kind === kind && taskPart(u.is) + ':' + taskWord(u.is) === key, 'u')));
+  $('houses').replaceChildren(...count(built, h => h.kind).map(([kind]) => box(houseName(kind), built.filter(h => h.kind === kind), h => h.fares, state => word('building', state), h => ['burns', 'asleep', 'cut_off', 'unstaffed'].includes(h.fares), null, 'b')));
   const wood = plants.filter(p => p.fares !== 'scenery' && p.kind !== 15), logs = wood.reduce((sum, p) => sum + p.logs, 0);
-  $('trees').replaceChildren(wood.length ? box('Bäume mit Holz', wood, p => word('tree', p.fares), p => p.fares === 'burns', null, 't') : el('p', 'Keine Bäume auf dieser Karte.', 'soft'), wood.length ? el('p', 'Zusammen ' + number(logs) + ' Stämme.', 'soft') : '');
+  const apples = plants.filter(p => p.kind === 15);
+  const appleBox = apples.length ? box(langText('Apfelbäume', 'Apple trees'), apples, p => word('tree', p.fares), p => p.fares === 'burns', null, 't') : '';
+  $('trees').replaceChildren(wood.length ? box('Bäume mit Holz', wood, p => word('tree', p.fares), p => p.fares === 'burns', null, 't') : '',
+    wood.length ? el('p', tr('Zusammen {n} Stämme.', {n: number(logs)}), 'soft') : '', appleBox,
+    !wood.length && !apples.length ? el('p', 'Keine Bäume auf dieser Karte.', 'soft') : '');
 }
 function drawGround() {
   const out = [];
   for (const [kind, [name, shade]] of Object.entries(WARES)) {
     const fields = (look.deposits || []).filter(f => f.ware === +kind && (f.enough || f.workplaces.length)), small = (look.deposits || []).filter(f => f.ware === +kind).length - fields.length;
-    const d = el('div', null, 'kind'), b = el('b', name + ' · ' + (fields.length ? fields.length + ' Vorkommen' : 'nichts Nutzbares')), dot = el('i', '', 'dot');
+    const d = el('div', null, 'kind'), b = el('b', tr(name) + ' · ' + (fields.length ? tr('{n} Vorkommen', {n: fields.length}) : tr('nichts Nutzbares'))), dot = el('i', '', 'dot');
     dot.style.background = shade; b.prepend(dot); d.append(b);
     const near = [...shown].filter(p => p)[0];
     for (const f of fields.sort((a, c) => (a.far[near] ?? 999) - (c.far[near] ?? 999)).slice(0, 12)) {
-      const go = el('button', number(f.many) + ' Felder' + (f.far[near] !== undefined ? ', ' + f.far[near] + ' weg' : ''));
-      go.title = 'Frei sind ' + f.free + ' Felder. ' + (f.workplaces.length ? f.workplaces.length + ' Arbeitsplätze stehen darauf.' : 'Noch baut hier niemand ab.') + ' Entfernung vom Bergfried von Platz ' + near + ' in Feldern, Luftlinie. Klick: hinspringen.';
+      const go = el('button', tiles(f.many) + (f.far[near] !== undefined ? tr(', {n} weg', {n: f.far[near]}) : ''));
+      go.title = tr('Frei sind {n} Felder.', {n: f.free}) + ' ' + (f.workplaces.length ? tr('{n} Arbeitsplätze stehen darauf.', {n: f.workplaces.length}) : tr('Noch baut hier niemand ab.')) + (near ? ' ' + tr('Entfernung vom Bergfried von {seat} in Feldern, Luftlinie.', {seat: seatName(near)}) : '') + ' ' + tr('Klick: hinspringen.');
       go.onclick = () => { middle = [...f.tile]; zoom = Math.max(zoom, 7); draw(); };
       d.append(go);
     }
-    if (small) d.append(el('div', small + ' zu klein für einen Arbeitsplatz', 'soft'));
+    if (small) d.append(el('div', tr('{n} zu klein für einen Arbeitsplatz', {n: small}), 'soft'));
     out.push(d);
   }
   $('ground').replaceChildren(...out);
@@ -405,31 +873,31 @@ function drawCurve() {
   const X = t => left + (t - begin) / (end - begin) * (right - left), Y = v => low - v / scale / most * (low - top);
   pen.font = '11px "Segoe UI",sans-serif'; pen.strokeStyle = '#333a4c'; pen.lineWidth = 1; pen.fillStyle = '#a3abc0';
   for (const part of [0, 0.5, 1]) { const y = low - part * (low - top); pen.beginPath(); pen.moveTo(left, y); pen.lineTo(right, y); pen.stroke(); pen.fillText(number(Math.round(most * part)), right + 5, y + 4); }
-  pen.fillText('Takt ' + number(begin), left, h - 4); const last = number(end); pen.fillText(last, right - pen.measureText(last).width, h - 4);
+  pen.fillText(tickName(begin), left, h - 4); const last = number(end); pen.fillText(last, right - pen.measureText(last).width, h - 4);
   pen.lineWidth = 2; pen.lineJoin = 'round';
   for (const p of places) { pen.strokeStyle = colour(p); pen.beginPath(); let y = Y(0), begun = false; for (const [t, v] of book.players[p][measure]) { const x = X(t); if (begun) pen.lineTo(x, y); y = Y(v); begun ? pen.lineTo(x, y) : pen.moveTo(x, y); begun = true; } pen.lineTo(X(end), y); pen.stroke(); }
   const t = curveAt ?? tick; pen.strokeStyle = '#eceef4'; pen.lineWidth = 1; pen.beginPath(); pen.moveTo(X(t), top); pen.lineTo(X(t), low); pen.stroke();
-  $('curveNow').replaceChildren(el('div', 'Takt ' + number(Math.round(t)), 'soft'), ...places.map(p => { const d = el('div', placeName(p) + ': ' + number(Math.round(valueAt(p, measure, t) / scale))), dot = el('i', '', 'dot'); dot.style.background = colour(p); d.prepend(dot); return d; }));
+  $('curveNow').replaceChildren(el('div', tickName(Math.round(t)), 'soft'), ...places.map(p => { const d = el('div', placeName(p) + ': ' + number(Math.round(valueAt(p, measure, t) / scale))), dot = el('i', '', 'dot'); dot.style.background = colour(p); d.prepend(dot); return d; }));
   curve.toTick = x => begin + Math.max(0, Math.min(1, (x - left) / (right - left))) * (end - begin);
 }
 curve.onpointermove = e => { if (curve.toTick) { curveAt = curve.toTick(e.offsetX); drawCurve(); } };
 curve.onpointerleave = () => { curveAt = null; drawCurve(); };
 curve.onclick = e => { if (curve.toTick) go(Math.round(curve.toTick(e.offsetX))); };
-$('measures').append(...Object.entries(MEASURES).map(([id, name]) => { const b = el('button', name); b.onclick = () => { measure = id; [...$('measures').children].forEach(c => c.className = c === b ? 'on' : ''); drawCurve(); }; b.className = id === measure ? 'on' : ''; return b; }));
+$('measures').append(...Object.entries(MEASURES).map(([id, name]) => { const b = el('button', name); b.dataset.label = name; b.onclick = () => { measure = id; [...$('measures').children].forEach(c => c.className = c === b ? 'on' : ''); drawCurve(); }; b.className = id === measure ? 'on' : ''; return b; }));
 $('curves').ontoggle = drawCurve;
 
 // ---- the right side: who is chosen
 const link = (text, part, one) => { const b = el('button', text, 'link'); b.onclick = () => choose(part, one, true); return b; };
-const linkUnit = nr => { const u = byUnit.get(nr); return u ? link(unitName(u.kind) + ' ' + nr + (u.owner ? ' (Platz ' + u.owner + ')' : ''), 'u', u) : el('span', 'Einheit ' + nr + ' (nicht mehr da)'); };
-const linkHouse = nr => { const h = byHouse.get(nr); return h ? link(houseName(h.kind) + ' ' + nr, 'b', h) : el('span', 'Gebäude ' + nr + ' (nicht mehr da)'); };
-const linkTree = nr => { const p = byPlant.get(nr); return p ? link(treeName(p.kind) + ' ' + nr, 't', p) : el('span', 'Baum ' + nr + ' (nicht mehr da)'); };
+const linkUnit = nr => { const u = byUnit.get(nr); return u ? link(unitName(u.kind) + ' ' + nr + (u.owner ? ' (' + seatName(u.owner) + ')' : ''), 'u', u) : el('span', tr('Einheit {kind}', {kind: nr}) + tr(' (nicht mehr da)')); };
+const linkHouse = nr => { const h = byHouse.get(nr); return h ? link(houseName(h.kind) + ' ' + nr, 'b', h) : el('span', tr('Gebäude {kind}', {kind: nr}) + tr(' (nicht mehr da)')); };
+const linkTree = nr => { const p = byPlant.get(nr); return p ? link(treeName(p.kind) + ' ' + nr, 't', p) : el('span', tr('Baum {n}', {n: nr}) + tr(' (nicht mehr da)')); };
 // what somebody goes to or works at (causes.py aim), as it was called at that tick
 function aimName(aim, t) {
   if (!aim) return '';
-  if (typeof aim === 'number') return 'Feld ' + spot(tileOf(aim));
+  if (typeof aim === 'number') return tr('Feld {spot}', {spot: spot(tileOf(aim))});
   const nr = +aim.slice(1), l = whoWas(aim[0], nr, t);
-  if (!l) return {u: 'Einheit ', b: 'Gebäude ', t: 'Baum '}[aim[0]] + nr;
-  return aim[0] === 'u' ? unitName(was(l, t)[2]) + ' ' + nr + (was(l, t)[1] ? ' (Platz ' + was(l, t)[1] + ')' : '') : aim[0] === 'b' ? houseName(l.what[1]) + ' ' + nr : treeName(l.what[0]) + ' ' + nr;
+  if (!l) return tr({u: 'Einheit {kind}', b: 'Gebäude {kind}', t: 'Baum {kind}'}[aim[0]], {kind: nr});
+  return aim[0] === 'u' ? unitName(was(l, t)[2]) + ' ' + nr + (was(l, t)[1] ? ' (' + seatName(was(l, t)[1]) + ')' : '') : aim[0] === 'b' ? houseName(l.what[1]) + ' ' + nr : treeName(l.what[0]) + ' ' + nr;
 }
 const linkAim = aim => typeof aim === 'string' ? {u: linkUnit, b: linkHouse, t: linkTree}[aim[0]](+aim.slice(1)) : el('span', aimName(aim, tick));
 
@@ -437,22 +905,22 @@ function rows(list) {
   const t = el('table');
   for (const [name, value] of list) {
     if (value === null || value === undefined || value === '') continue;
-    const tr = t.insertRow(); tr.insertCell().textContent = name;
-    const cell = tr.insertCell();
-    for (const part of Array.isArray(value) ? value : [value]) { cell.append(part); if (Array.isArray(value)) cell.append(el('br')); }
+    const row = t.insertRow(); row.insertCell().textContent = tr(name);
+    const cell = row.insertCell();
+    for (const part of Array.isArray(value) ? value : [value]) { cell.append(typeof part === 'string' ? tr(part) : part); if (Array.isArray(value)) cell.append(el('br')); }
   }
   return t;
 }
 function health(now, most) {
-  const d = el('div', number(now) + ' von ' + number(most)), bar = el('div', null, 'bar'), part = most > 0 ? Math.max(0, Math.min(1, now / most)) : 0;
+  const d = el('div', tr('{n} von {total}', {n: number(now), total: number(most)})), bar = el('div', null, 'bar'), part = most > 0 ? Math.max(0, Math.min(1, now / most)) : 0;
   const i = el('i'); i.style.width = part * 100 + '%'; if (part < 0.35) i.style.background = 'var(--bad)';
   bar.append(i); d.append(bar); return d;
 }
 const RULE = {brain: 'Regel in SamurAI: ', lord: 'Computergegner im Spiel: ', game: 'Spielfunktion: '};
 function byWhom(by) {
   const box = el('span');
-  (by || []).slice(0, 3).forEach((one, i) => { if (i) box.append(el('span', i ? ' oder ' : '')); const s = el('span', (i && one.who === by[i - 1].who ? '' : RULE[one.who]) + one.name); s.title = one.file ? one.file + ', Zeile ' + one.line + ' (Grund: ' + one.rule + ')' : 'Adresse im Spiel: ' + one.at; s.className = 'rule'; box.append(s); });
-  if (by && by.length > 3) box.append(el('span', ' oder ' + (by.length - 3) + ' weitere'));
+  (by || []).slice(0, 3).forEach((one, i) => { if (i) box.append(el('span', i ? ' oder ' : '')); const s = el('span', (i && one.who === by[i - 1].who ? '' : tr(RULE[one.who])) + one.name); s.title = one.file ? tr('{file}, Zeile {line} (Grund: {rule})', one) : tr('Adresse im Spiel: {at}', one); s.className = 'rule'; box.append(s); });
+  if (by && by.length > 3) box.append(el('span', tr(' oder {n} weitere', {n: by.length - 3})));
   return by && by.length ? box : null;
 }
 // who made him change from one thing to the next: a rule of the brain where the order is a new one, else the game (lives.py told)
@@ -466,19 +934,19 @@ function changedBy(before, now) {
 }
 
 // who hurt him, with what, and which function of the game took the health (ai/eye/harm.py)
-const uidName = (uid, t) => { const l = book.units.get(uid); return l ? unitName(was(l, t)[2]) + ' ' + l.nr + ' (Platz ' + was(l, t)[1] + ')' : 'Einheit mit Kennung ' + uid; };
+const uidName = (uid, t) => { const l = book.units.get(uid); return l ? unitName(was(l, t)[2]) + ' ' + l.nr + ' (' + seatName(was(l, t)[1]) + ')' : tr('Einheit mit Kennung {uid}', {uid}); };
 function hurtBy(h) {
-  const these = (h.kind ? h.many + ' Einheiten der Art ' + unitName(h.kind) : h.many + ' Einheiten') + (h.owner ? ' (Platz ' + h.owner + ')' : ''), house = ['hewn', 'thrown', 'flames', 'repair'].includes(h.how);
-  if (house) return [word('harm', h.how), h.many > 1 ? these : h.who ? uidName(h.who, h.t) : h.how === 'repair' ? null : h.owner ? 'gelegt von Platz ' + h.owner : null, h.sure ? null : 'nicht sicher: es brennt auch'].filter(Boolean).join(' · ');
-  const whom = h.how === 'several' ? 'von ' + these : h.many > 1 ? 'einer von ' + these : h.who ? uidName(h.who, h.t) : h.owner ? 'gehört Platz ' + h.owner : null;
-  const aimed = h.aimed ? 'galt ' + uidName(h.aimed, h.t) : null, of = h.many > 1 && h.how !== 'several' ? 'erschlossen: nur diese zielten hierher, und ihre Waffe nimmt so viel' : h.sure ? null : h.how === 'several' ? null : h.how === 'unknown' ? 'das Spiel nennt niemanden, und der Betrag passt zu nichts Bekanntem'
+  const these = (h.kind ? tr('{n} Einheiten der Art {kind}', {n: h.many, kind: unitName(h.kind)}) : tr('{n} Einheiten', {n: h.many})) + (h.owner ? ' (' + seatName(h.owner) + ')' : ''), house = ['hewn', 'thrown', 'flames', 'repair'].includes(h.how);
+  if (house) return [word('harm', h.how), h.many > 1 ? these : h.who ? uidName(h.who, h.t) : h.how === 'repair' ? null : h.owner ? tr('gelegt von {seat}', {seat: seatName(h.owner)}) : null, h.sure ? null : tr('nicht sicher: es brennt auch')].filter(Boolean).join(' · ');
+  const whom = h.how === 'several' ? tr('von {these}', {these}) : h.many > 1 ? tr('einer von {these}', {these}) : h.who ? uidName(h.who, h.t) : h.owner ? tr('gehört {seat}', {seat: seatName(h.owner)}) : null;
+  const aimed = h.aimed ? tr('galt {unit}', {unit: uidName(h.aimed, h.t)}) : null, of = h.many > 1 && h.how !== 'several' ? 'erschlossen: nur diese zielten hierher, und ihre Waffe nimmt so viel' : h.sure ? null : h.how === 'several' ? null : h.how === 'unknown' ? 'das Spiel nennt niemanden, und der Betrag passt zu nichts Bekanntem'
     : h.who && h.many === 1 ? 'nicht sicher: er traf ihn zuletzt, aber der Betrag passt nicht allein zu ihm' : 'nicht sicher: nur der Betrag spricht dafür, das Spiel nennt niemanden';
-  return [word('harm', h.how), whom, aimed, of].filter(Boolean).join(' · ');
+  return [word('harm', h.how), whom, aimed, tr(of)].filter(Boolean).join(' · ');
 }
 function harmRow(h, many) {
   const b = el('button', null, 'step'), rule = names.words.harm[h.how], dot = el('i', '', 'dot'); dot.style.background = h.loss < 0 ? 'var(--good)' : 'var(--bad)';
-  b.append(dot, el('b', h.t - h.from > 1 ? 'Takt ' + number(h.from) + ' bis ' + number(h.t) : 'Takt ' + number(h.t)), el('span', (h.loss < 0 ? ' +' : ' −') + number(Math.abs(h.loss)) + ' Leben' + (many > 1 ? ' (' + many + ' Treffer)' : ''), 'lost'), el('span', hurtBy(h), 'why'));
-  if (rule.by) { const s = el('span', RULE.game + rule.by, 'why rule'); s.title = 'Adresse im Spiel: ' + rule.at; b.append(s); }
+  b.append(dot, el('b', h.t - h.from > 1 ? tr('Takt {from} bis {to}', {from: number(h.from), to: number(h.t)}) : tickName(h.t)), el('span', (h.loss < 0 ? ' +' : ' −') + number(Math.abs(h.loss)) + tr(' Leben') + (many > 1 ? tr(' ({n} Treffer)', {n: many}) : ''), 'lost'), el('span', hurtBy(h), 'why'));
+  if (rule.by) { const s = el('span', tr(RULE.game) + rule.by, 'why rule'); s.title = tr('Adresse im Spiel: {at}', rule); b.append(s); }
   b.onclick = () => go(h.t); return b;
 }
 // one row for hits of the same one in a row
@@ -501,12 +969,12 @@ function lifeBox(l) {
   const box = el('div'), end = Math.min(l.gone ?? book.last, book.last), upto = upTo(l.did, tick, first);
   const time = {}; l.did.forEach((d, i) => { const till = i + 1 < l.did.length ? l.did[i + 1][0] : end, w = taskOf(book.means[d[1]]); time[w] = (time[w] || 0) + till - d[0]; });
   const all = Object.values(time).reduce((a, b) => a + b, 0) || 1;
-  box.append(el('h2', 'Sein Leben'), el('p', 'Takt ' + number(l.born) + (l.born === book.first ? ' (da war er schon da)' : ' (dazugekommen)') + ' bis ' + (l.gone !== null ? number(l.gone) + ' (nicht mehr da)' : 'jetzt') + ' · ' + tiles(l.tiles.length - 1) + ' gelaufen · ' + number(l.did.length) + (l.did.length === 1 ? ' Schritt' : ' Schritte'), 'soft'));
-  if (l.killer) { const k = book.units.get(l.killer); box.append(el('p', 'Zuletzt getroffen von: ' + (k ? unitName(was(k, l.gone)[2]) + ' ' + k.nr + ' (Platz ' + was(k, l.gone)[1] + ')' : 'Einheit mit Kennung ' + l.killer))); }
+  box.append(el('h2', 'Sein Leben'), el('p', tr('{from} bis {to}', {from: tickName(l.born) + tr(l.born === book.first ? ' (da war er schon da)' : ' (dazugekommen)'), to: l.gone !== null ? number(l.gone) + tr(' (nicht mehr da)') : tr('jetzt')}) + tr(' · {tiles} gelaufen · {steps}', {tiles: tiles(look.save ? upTo(l.ticks, tick) : l.tiles.length - 1), steps: number(l.did.length) + tr(l.did.length === 1 ? ' Schritt' : ' Schritte')}), 'soft'));
+  if (l.killer) { const k = book.units.get(l.killer); box.append(el('p', tr('Zuletzt getroffen von: {unit}', {unit: k ? uidName(k.uid, l.gone) : tr('Einheit mit Kennung {uid}', {uid: l.killer})}))); }
   const hurt = harmList(l); if (hurt) box.append(el('h3', 'Wer ihm Leben nahm'), hurt);
-  if (l.been.length > 1) box.append(el('p', 'War: ' + l.been.map(([t, , kind], i) => unitName(kind) + (i ? ' ab Takt ' + number(t) : '')).join(' → ')));
+  if (l.been.length > 1) box.append(el('p', tr('War: {history}', {history: l.been.map(([t, , kind], i) => unitName(kind) + (i ? tr(' ab Takt {n}', {n: number(t)}) : '')).join(' → ')})));
   const bar = el('div', null, 'life');
-  l.did.forEach((d, i) => { const till = i + 1 < l.did.length ? l.did[i + 1][0] : end, m = book.means[d[1]], i2 = el('i'); i2.style.flexGrow = Math.max(0.001, till - d[0]); i2.style.background = SHADES[taskWord(m)] || '#7a8094'; if (l.did.length < 400) i2.title = 'Takt ' + number(d[0]) + ': ' + m.does; bar.append(i2); });
+  l.did.forEach((d, i) => { const till = i + 1 < l.did.length ? l.did[i + 1][0] : end, m = book.means[d[1]], i2 = el('i'); i2.style.flexGrow = Math.max(0.001, till - d[0]); i2.style.background = SHADES[taskWord(m)] || '#7a8094'; if (l.did.length < 400) i2.title = tickName(d[0]) + ': ' + tr(m.does); bar.append(i2); });
   bar.onclick = e => { const r = bar.getBoundingClientRect(); go(Math.round(l.born + (e.clientX - r.left) / r.width * (end - l.born))); };
   const needle = el('b'); needle.style.left = Math.max(0, Math.min(1, (tick - l.born) / Math.max(1, end - l.born))) * 100 + '%'; bar.append(needle);
   if (end > l.born) box.append(bar);
@@ -516,67 +984,69 @@ function lifeBox(l) {
     const d = l.did[i], m = book.means[d[1]], li = el('li'), b = el('button', null, 'step' + (i === upto ? ' now' : i > upto ? ' later' : ''));
     const till = i + 1 < l.did.length ? l.did[i + 1][0] : end, hs = l.hs[Math.max(0, upTo(l.ht, d[0]))], hs2 = l.hs[Math.max(0, upTo(l.ht, till))], dot = el('i', '', 'dot');
     dot.style.background = SHADES[taskWord(m)] || '#7a8094';
-    b.append(dot, el('b', 'Takt ' + number(d[0])), ' ' + m.does + (d[2] ? ' → ' + aimName(d[2], d[0]) : ''));
+    b.append(dot, el('b', tickName(d[0])), ' ' + tr(m.does) + (d[2] ? ' → ' + aimName(d[2], d[0]) : ''));
     const hits = l.harms.filter(h => h.t > d[0] && h.t <= till), hows = [...new Set(hits.map(h => word('harm', h.how)))];
-    if (hs2 < hs) b.append(el('span', ' −' + number(hs - hs2) + ' Leben' + (hows.length ? ' (' + hows.join(', ') + ', Takt ' + number(hits[hits.length - 1].t) + ')' : ''), 'lost'));
-    const by = changedBy(l.did[i - 1], d); if (m.why) b.append(el('span', m.why, 'why')); if (by && by.length) b.append(el('span', by.slice(0, 2).map(one => RULE[one.who] + one.name).join(' oder ') + (by.length > 2 ? ' oder ' + (by.length - 2) + ' weitere' : ''), 'why rule'));
+    if (hs2 < hs) b.append(el('span', ' −' + number(hs - hs2) + tr(' Leben') + (hows.length ? ' (' + hows.join(', ') + ', ' + tickName(hits[hits.length - 1].t) + ')' : ''), 'lost'));
+    const by = changedBy(l.did[i - 1], d); if (m.why) b.append(el('span', eyeI18n?.why(m.why) ?? m.why, 'why')); if (by && by.length) b.append(el('span', by.slice(0, 2).map(one => tr(RULE[one.who]) + one.name).join(tr(' oder ')) + (by.length > 2 ? tr(' oder {n} weitere', {n: by.length - 2}) : ''), 'why rule'));
     b.onclick = () => go(d[0]); li.append(b); list.append(li);
   }
   box.append(list);
-  if (from > 0) { const more = el('button', 'Frühere zeigen (' + number(from) + ')'); more.onclick = () => { lifeLong += 200; drawPick(true); }; box.append(more); }
+  if (from > 0) { const more = el('button', tr('Frühere zeigen ({n})', {n: number(from)})); more.onclick = () => { lifeLong += 200; drawPick(true); }; box.append(more); }
   return box;
 }
 
 let pickNow = '';
 function drawPick(force) {
   const one = chosen();
-  if (!one) { if (picked) { const l = (picked.part === 'u' ? book.units : picked.part === 'b' ? book.houses : book.trees).get(picked.uid), out = [el('h2', 'Auswahl'), el('p', l && l.born > tick ? 'Zu diesem Zeitpunkt noch nicht da.' : 'Nicht mehr da.')]; if (l && picked.part === 'u') out.push(lifeBox(l)); if (l && picked.part === 'b') { out.push(el('p', houseName(l.what[1]) + ' · ' + placeName(l.what[0]) + (l.gone ? ' · weg seit Takt ' + number(l.gone) : '')), houseHarms(l)); } $('pick').replaceChildren(...out); pickNow = ''; } return; }
+  if (!one) { if (picked) { const l = (picked.part === 'u' ? book.units : picked.part === 'b' ? book.houses : book.trees).get(picked.uid), out = [el('h2', 'Auswahl'), el('p', l && l.born > tick ? 'Zu diesem Zeitpunkt noch nicht da.' : 'Nicht mehr da.')]; if (l && picked.part === 'u') out.push(heatOf(l), lifeBox(l)); if (l && picked.part === 'b') { out.push(el('p', houseName(l.what[1]) + ' · ' + placeName(l.what[0]) + (l.gone ? tr(' · weg seit Takt {n}', {n: number(l.gone)}) : '')), houseHarms(l)); } $('pick').replaceChildren(...out); pickNow = ''; } return; }
   const d = live && detail && detail.uid === one.uid ? detail : null, open = $('fields') && $('fields').open, out = [];
-  const now = JSON.stringify([picked, tick, !!d, open]);
+  const now = JSON.stringify([picked, tick, !!d, open, heat && heat.key]);
   if (now === pickNow && !force) return;
   pickNow = now;
-  const title = el('h3', picked.part === 'u' ? unitName(one.kind) : picked.part === 'b' ? houseName(one.kind) : treeName(one.kind)), who = el('div', (picked.part === 't' ? '' : placeName(one.owner) + ' · ') + 'Nummer ' + one.nr, 'soft'), dot = el('i', '', 'dot');
+  const title = el('h3', picked.part === 'u' ? unitName(one.kind) : picked.part === 'b' ? houseName(one.kind) : treeName(one.kind)), who = el('div', (picked.part === 't' ? '' : placeName(one.owner) + ' · ') + tr('Nummer {n}', {n: one.nr}), 'soft'), dot = el('i', '', 'dot');
   dot.style.background = picked.part === 't' ? TREES[one.fares] : colour(one.owner); who.prepend(dot); out.push(title, who);
   const words = el('div', null, 'big'), chip = (text, bad) => words.append(el('span', text, 'word' + (bad ? ' bad' : '')));
   if (picked.part === 'u') {
     const m = one.is, c = d && d.cause;
     chip(word('body', m.body)); if (m.task) chip(word('task', m.task), m.task === 'free'); if (m.work) chip(word('work', m.work), m.work === 'stuck');
-    const said = el('div', null, 'said'), what = el('p', null, 'what'); what.append(m.does[0].toUpperCase() + m.does.slice(1));
+    const said = el('div', null, 'said'), what = el('p', null, 'what'); const action = tr(m.does); what.append(action.charAt(0).toUpperCase() + action.slice(1));
     if (one.aim) what.append(' → ', linkAim(one.aim));
-    if (d && d.way.length) what.append(' · noch ' + tiles(d.way.length) + ', da in etwa ' + number(d.ticks_left) + ' Takten (Takt ' + number(look.tick + d.ticks_left) + ')');
-    else if (!live) { const plan = ahead(one); if (plan.length > 1) what.append(' · danach noch ' + tiles(plan.length - 1) + ' gelaufen'); }
+    if (d && d.way.length) what.append(tr(' · noch {tiles}, da in etwa {n} Takten ({tick})', {tiles: tiles(d.way.length), n: number(d.ticks_left), tick: tickName(look.tick + d.ticks_left)}));
+    else if (!live) { const plan = ahead(one); if (plan.length > 1) what.append(tr(' · danach noch {tiles} gelaufen', {tiles: tiles(plan.length - 1)})); }
     said.append(what);
-    if (m.why) said.append(rowsOf('Warum', m.why)); if (m.waits) said.append(rowsOf('Wartet auf', ware(m.waits)));
-    if (m.then && m.then.length) said.append(rowsOf('Danach', m.then.length > 1 ? 'eins davon: ' + m.then.join(' · ') : m.then[0]));
+    if (m.why) said.append(rowsOf('Warum', eyeI18n?.why(m.why) ?? m.why)); if (m.waits) said.append(rowsOf('Wartet auf', ware(m.waits)));
+    if (m.then && m.then.length) said.append(rowsOf('Danach', m.then.length > 1 ? tr('eins davon: {steps}', {steps: m.then.map(text => tr(text)).join(' · ')}) : tr(m.then[0])));
     const cause = byWhom(m.by); if (cause) said.append(rowsOf('Ausgelöst von', cause));
-    said.append(rowsOf('Seit', 'Takt ' + number(one.since) + ' (' + number(tick - one.since) + ' Takte)'));
+    said.append(rowsOf('Seit', tr('{tick} ({n} Takte)', {tick: tickName(one.since), n: number(tick - one.since)})));
     out.push(words, said, rows([
       ['Leben', health(one.health, one.most)],
-      ['Ort', spot([one.x, one.y]) + (d && d.height !== null ? ' · Höhe ' + d.height : '')],
+      ['Ort', spot([one.x, one.y]) + (d && d.height !== null ? tr(' · Höhe {height}', {height: d.height}) : '')],
       ['Steht auf', d && d.stands_on ? linkHouse(d.stands_on) : null],
       ['Kommt von', d && d.came_from && m.body === 'walks' ? spot(d.came_from) : null],
-      ['Tempo', d ? number(d.ticks_a_tile) + ' Takte je Feld' + (d.runs ? ', rennt' : '') : null],
+      ['Tempo', d && d.ticks_a_tile != null ? tr('{n} Takte je Feld', {n: number(d.ticks_a_tile)}) + (d.runs ? tr(', rennt') : '') : null],
       ['Trägt', ware(one.load)],
       [d && d.group === 'worker' ? 'Arbeitsplatz' : 'Ausgehoben in', d && d.workplace ? linkHouse(d.workplace) : null],
       ['Zielt auf', d && d.aims_at ? linkUnit(d.aims_at) : null],
-      ['Wird angegriffen von', d && d.struck_by_many ? d.struck_by_many + (d.struck_by_many === 1 ? ' Gegner' : ' Gegnern') : null],
-      ['Schaden je Takt im Nahkampf', d && d.hits && d.hits.length ? d.hits.map(([kind, much]) => much + ' gegen ' + unitName(kind)) : null],
-      ['Verliert je Treffer', d && d.takes ? ['Pfeil: ' + number(d.takes.arrow), 'Bolzen: ' + number(d.takes.bolt), 'Stein: ' + number(d.takes.stone)] : null],
+      ['Wird angegriffen von', d && d.struck_by_many ? tr(d.struck_by_many === 1 ? '{n} Gegner' : '{n} Gegnern', {n: d.struck_by_many}) : null],
+      ['Schaden je Takt im Nahkampf', d && d.hits && d.hits.length ? d.hits.map(([kind, much]) => tr('{n} gegen {kind}', {n: much, kind: unitName(kind)})) : null],
+      ['Verliert je Treffer', d && d.takes ? [['Pfeil', d.takes.arrow], ['Bolzen', d.takes.bolt], ['Stein', d.takes.stone]].map(([label, count]) => tr(label) + ': ' + number(count)) : null],
       ['Trupp', d && d.band],
       ['Sichtbar', d && d.hidden ? 'nein, versteckt' : null],
-    ]), lifeBox(one.life));
+    ]), heatOf(one.life), lifeBox(one.life));
   } else if (picked.part === 'b') {
     chip(word('building', one.fares), ['burns', 'asleep', 'cut_off', 'unstaffed'].includes(one.fares));
+    const safe = names.unbreakable && names.unbreakable.includes(one.kind);
+    if (safe) chip('Unzerstörbar');
     out.push(words, rows([
-      ['Leben', health(one.health, one.most)],
+      ['Leben', safe ? tr('zählt nicht: Kein Angriff zieht ihm Leben ab.') + (one.kind === 49 ? tr(' Die Zugbrücke fällt mit ihrem Torhaus.') : '') : health(one.health, one.most)],
       ['Ort (obere Ecke)', spot([one.x, one.y])],
-      ['Größe', one.wide + ' × ' + one.deep + ' Felder' + (d && d.tiles.length !== one.wide * one.deep ? ', davon ' + d.tiles.length + ' bebaut' : '')],
-      ['Eingang', d ? d.entry ? spot(d.entry) + (d.entry_side !== null ? ', Seite ' + SIDE[d.entry_side] : '') : 'keiner' : null],
+      ['Größe', one.wide + ' × ' + one.deep + tr(' Felder') + (d && d.tiles.length !== one.wide * one.deep ? tr(', davon {n} bebaut', {n: d.tiles.length}) : '')],
+      ['Eingang', d ? d.entry ? spot(d.entry) + (d.entry_side !== null ? tr(', Seite {side}', {side: tr(SIDE[d.entry_side])}) : '') : 'keiner' : null],
       ['Vom Bergfried erreichbar', d ? d.reached ? 'ja' : 'nein' : null],
-      ['Steht seit', one.life.born === book.first ? 'schon vor Takt ' + number(book.first) : 'Takt ' + number(one.life.born)],
-      ['Arbeiter', d && d.places ? d.staff + ' von ' + d.places : one.staff || null],
+      ['Steht seit', one.life.born === book.first ? tr('schon vor Takt {n}', {n: number(book.first)}) : tickName(one.life.born)],
+      ['Arbeiter', d && d.places ? tr('{n} von {total}', {n: d.staff, total: d.places}) : one.staff || null],
       ['Wer', d && d.workers.length ? d.workers.map(linkUnit) : null],
-      ['Lager', one.ware ? ware(one.ware) + ': ' + one.stock + (d ? ' von ' + d.room : '') : null],
+      ['Lager', one.ware ? ware(one.ware) + ': ' + one.stock + (d ? tr(' von {n}', {n: d.room}) : '') : null],
       ['Stellt her', d && ware(d.makes)],
       ['Tor', d && d.gate ? {open: 'offen', closing: 'geht zu', closed: 'geschlossen', opening: 'geht auf'}[d.gate] : null],
       ['Gerät darauf', d && d.engine ? {mangonel: 'Mange', ballista: 'Balliste'}[d.engine] : null],
@@ -586,8 +1056,8 @@ function drawPick(force) {
     chip(word('tree', one.fares), one.fares === 'burns');
     out.push(words, rows([
       ['Ort', spot([one.x, one.y])],
-      ['Stämme', one.fares === 'scenery' || one.kind === 15 ? null : one.logs + (d && d.most_logs ? ' (ausgewachsen wären es ' + d.most_logs + ')' : '')],
-      ['Ausgewachsen', d && d.grown_in ? 'in etwa ' + number(d.grown_in) + ' Takten' : null],
+      ['Stämme', one.fares === 'scenery' || one.kind === 15 ? null : one.logs + (d && d.most_logs ? tr(' (ausgewachsen wären es {n})', {n: d.most_logs}) : '')],
+      ['Ausgewachsen', d && d.grown_in ? tr('in etwa {n} Takten', {n: number(d.grown_in)}) : null],
       ['Leben', d ? health(d.health, d.most_health) : null],
       ['Wer fällt ihn', d ? d.cutters.length ? d.cutters.map(linkUnit) : 'niemand' : null],
       ['Gehört zu', d && d.farm ? linkHouse(d.farm) : null],
@@ -595,52 +1065,153 @@ function drawPick(force) {
   }
   if (d && d.record) {
     const box = el('details'); box.id = 'fields'; box.open = !!open;
-    box.append(el('summary', 'Alle ' + Object.keys(d.record).length + ' Felder aus dem Spiel (englische Namen)'));
+    box.append(el('summary', tr('Alle {n} Felder aus dem Spiel (englische Namen)', {n: Object.keys(d.record).length})));
     if (box.open) box.append(rows(Object.entries(d.record).map(([k, v]) => [k, Array.isArray(v) ? v.join(' ') : String(v)])));
     box.ontoggle = () => { if (box.open !== !!open) drawPick(true); };
     out.push(box);
   }
   $('pick').replaceChildren(...out);
 }
-const rowsOf = (name, value) => { const p = el('p'); p.append(el('span', name + ': ', 'soft'), value); return p; };
+const rowsOf = (name, value) => { const p = el('p'); p.append(el('span', tr(name) + ': ', 'soft'), typeof value === 'string' ? tr(value) : value); return p; };
 
 // ---- time
 function drawTime() {
+  const ahead = !!(look && look.save);
+  $('now').textContent = ahead ? langText('Spielstand', 'Savegame') : still ? langText('Partieende', 'End of match') : langText('Jetzt', 'Now');
+  const onlySnapshot = ahead && book.first === book.last;
+  $('foretold').hidden = !ahead || onlySnapshot;
+  let snapshotStatus = '';
+  if (onlySnapshot && Array.isArray(look.ahead)) {
+    snapshotStatus = langText('Einzelner Zeitpunkt. Der Spielstand enthält keine Laufwege für eine Vorschau.',
+      'Single snapshot. This savegame contains no movement paths to preview.');
+  } else if (onlySnapshot) {
+    snapshotStatus = langText('Dieser lokale Dienst zeigt den gespeicherten Takt. Die Laufwege zeigt der Partienviewer.',
+      'This local service displays the saved tick. The match viewer previews movement paths.');
+  }
+  $('snapshotStatus').textContent = snapshotStatus;
   const s = $('slide'); s.min = book.first ?? 0; s.max = book.last; s.value = tick;
-  $('at').textContent = 'Takt ' + number(tick); $('now').className = live ? 'on' : ''; $('now').setAttribute('aria-pressed', live);
-  $('play').textContent = playing ? 'Anhalten' : 'Abspielen';
+  const date = dateAt(about().date, tick); $('at').textContent = tickName(tick) + (date ? ' · ' + dated(date) : ''); $('now').className = live ? 'on' : ''; $('now').setAttribute('aria-pressed', live);
+  $('play').textContent = tr(playing ? 'Anhalten' : 'Abspielen');
   $('time').hidden = book.first === null || book.first === book.last;
 }
-function go(t) { live = t >= book.last; moment(Math.max(book.first, Math.min(book.last, t))); show(); }
+function go(t) { live = look.save ? t <= book.first : t >= book.last; moment(Math.max(book.first, Math.min(book.last, t))); show(); }
+let playFrame = 0;
 function play() {
+  playFrame = 0;
   if (!playing) return;
   go(tick + playing);
   if (tick >= book.last) { playing = 0; drawTime(); return; }
-  requestAnimationFrame(play);
+  playFrame = requestAnimationFrame(play);
 }
 $('slide').oninput = e => { playing = 0; go(+e.target.value); };
-$('play').onclick = () => { if (playing) { playing = 0; drawTime(); return; } playing = +$('speed').value; if (tick >= book.last) go(book.first); play(); };
+$('play').onclick = () => { if (playing) { playing = 0; drawTime(); return; } playing = +$('speed').value; if (tick >= book.last) go(book.first); if (!playFrame) play(); };
 $('speed').onchange = () => { if (playing) playing = +$('speed').value; };
-$('now').onclick = () => { playing = 0; go(book.last); if (!FIXED) run(true); };
+$('now').onclick = () => { playing = 0; go(newest()); if (!still) run(true); };
+
+// ---- which match this is, and what the colours mean
+// what is known about it: from the head of its file, and for older files what eye_page.py recorded() has found
+const about = () => (look && look.about) || {};
+const dated = d => tr('{month} {year}, Tag {day}', {...d, month: tr(MONTHS[d.month])});
+const span = s => s < 60 ? s + tr(' Sekunden') : s < 3600 ? Math.round(s / 60) + tr(Math.round(s / 60) === 1 ? ' Minute' : ' Minuten') : tr('{hours} Std. {minutes} Min.', {hours: Math.floor(s / 3600), minutes: Math.round(s % 3600 / 60)});
+// how long a stretch of the game is in its own years, months and days
+const gameSpan = t => { const days = Math.floor(t / 50), parts = [[Math.floor(days / 192), 'Jahr', 'Jahre'], [Math.floor(days % 192 / 16), 'Monat', 'Monate'], [days % 16, 'Tag', 'Tage']].filter(([n]) => n); return parts.length ? parts.map(([n, one, many]) => n + ' ' + tr(n === 1 ? one : many)).join(', ') : tr('weniger als ein Tag'); };
+let matchNow = '';
+function drawMatch() {
+  const a = about(), plays = new Set([...book.houses.values()].map(l => l.what[0]).filter(p => p)), ended = book.clock || a.ended, now = JSON.stringify([a, book.first, book.last, [...plays], ended]);
+  if (now === matchNow) return;
+  matchNow = now;
+  const out = [], put = (name, ...what) => { const s = el('span'); s.append(el('span', tr(name) + ' ', 'soft'), ...what); out.push(s); };
+  if (book.first !== null) {
+    if (look.save) {
+      put(langText('Gespeichert bei Takt', 'Saved at tick'), number(book.first));
+      $('match').replaceChildren(...out);
+      return;
+    }
+    if (a.title) {
+      const match = a.title.match(/^Partie (\d+)$/);
+      out.push(el('b', match ? langText('Partie {n}', 'Match {n}', {n: match[1]}) : a.title));
+    }
+    if (a.began) put('Gespielt am', new Date(a.began * 1000).toLocaleString(eyeLocale(), {day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'}) + tr(' Uhr'));
+    const from = dateAt(a.date, book.first), to = dateAt(a.date, book.last);
+    put('Dauer', number(book.last) + tr(' Takte') + (ended > a.began ? tr(', etwa {time}', {time: span(ended - a.began)}) : ''));
+    put('Im Spiel', gameSpan(book.last) + (from ? ' (' + tr('{from} bis {to}', {from: dated(from), to: dated(to)}) + ')' : ''));
+    const teams = new Map();
+    for (const p of a.players || []) if (plays.has(p.place)) teams.has(p.team) ? teams.get(p.team).push(p) : teams.set(p.team, [p]);
+    [...teams.values()].forEach((those, i) => {
+      const s = el('span'); if (i) s.append(el('span', 'gegen ', 'soft'));
+      those.forEach((p, k) => { const dot = el('i', '', 'dot'); dot.style.background = colour(p.place); if (k) s.append(el('span', ' + ', 'soft')); s.append(dot, el('b', playerWord(p.name)), el('span', ' (' + seatName(p.place) + ')', 'soft')); });
+      if (those.length > 1) s.append(el('span', those.length === 2 ? ', verbündet' : ', alle verbündet', 'soft'));
+      out.push(s);
+    });
+    if (!teams.size) put('Spieler:', tr('nicht mitgeschrieben'));
+  }
+  $('match').replaceChildren(...out);
+}
+let legendNow = '', lying = {ground: null};
+// only what is on this map; a sign is drawn as on the map
+function drawLegend() {
+  if (!$('legend').open) return;
+  if (earth && (lying.ground !== earth.ground || lying.version !== (book.land && book.land.version))) lying = {ground: earth.ground, version: book.land && book.land.version, kinds: [...new Set(earth.ground)]};
+  const kinds = earth ? Object.keys(LOOKS).map(Number).filter(n => lying.kinds.includes(n)) : [1], states = trees ? [...new Set(plants.map(p => p.fares))].sort() : [], now = JSON.stringify([kinds, states, high, highest, !!heat, trod, !!reach, !!(live && look.entries && look.entries.length)]);
+  if (now === legendNow) return;
+  legendNow = now;
+  const sign = paint => { const c = el('canvas'); c.width = 44; c.height = 26; const pen = c.getContext('2d'); pen.scale(2, 2); paint(pen); return c; };
+  const tile = fill => sign(pen => { pen.fillStyle = fill; pen.beginPath(); pen.moveTo(11, 1); pen.lineTo(21, 6.5); pen.lineTo(11, 12); pen.lineTo(1, 6.5); pen.fill(); });
+  const plant = fill => sign(pen => { pen.fillStyle = fill; pen.beginPath(); pen.moveTo(11, 1); pen.lineTo(16, 12); pen.lineTo(6, 12); pen.fill(); });
+  const man = (r, lord) => sign(pen => { pen.fillStyle = COLOURS[2]; pen.strokeStyle = '#000'; pen.beginPath(); if (lord) { pen.moveTo(11, 0.5); pen.lineTo(16, 6.5); pen.lineTo(11, 12.5); pen.lineTo(6, 6.5); pen.closePath(); } else pen.arc(11, 6.5, r, 0, 7); pen.fill(); pen.stroke(); });
+  const out = [], part = (title, list) => { if (!list.length) return; const ul = el('ul'); for (const [mark, text] of list) { const li = el('li'); li.append(mark, el('span', text)); ul.append(li); } out.push(el('h3', title), ul); };
+  const css = rgb => 'rgb(' + rgb.map(Math.round).join() + ')', own = COLOURS[2], dark = f => { const c = parseInt(own.slice(1), 16); return css([c >> 16, c >> 8 & 255, c & 255].map(v => v * f)); };
+  if (high) { const bar = el('div', null, 'high'), ends = el('div', null, 'scale'); bar.style.background = 'linear-gradient(90deg,' + HIGHS.map(css).join() + ')'; ends.append(el('span', '0 (tief)'), el('span', Math.round(highest / 4)), el('span', highest + tr(' (hoch)'))); out.push(el('h3', tr(book.land || !land || land.sites || land.file ? 'Höhe des Feldes' : 'Höhe des Feldes (aus einer anderen Partie)')), bar, ends, el('div', 'Mauern, Türme und Gebäude zählen mit.', 'soft')); }
+  else part(book.land || !land || land.sites || land.file ? 'Boden' : 'Boden (aus einer anderen Partie)', kinds.map(n => [tile(css(LOOKS[n][1])), LOOKS[n][0]]));
+  part('Bäume', states.map(s => [plant(TREES[s]), s === 'scenery' ? 'Strauch, gibt kein Holz' : tr('Baum: {state}', {state: word('tree', s)})]));
+  if (!high) part('Gebäude, in der Farbe ihres Spielers', [[tile(dark(0.8)), 'in Betrieb'], [tile(dark(0.45)), 'dunkel: ohne Arbeiter, schläft oder abgeschnitten'], [tile('rgb(255,120,30)'), 'brennt'], ...(live && look.entries && look.entries.length ? [[tile('#fff'), 'Eingang (nah herangezoomt)']] : [])]);
+  part('Figuren, in der Farbe ihres Spielers', [[man(3.4), 'Kämpfer'], [man(2.2), 'Arbeiter, Zivilist, Tier'], [man(0, true), 'Lord']]);
+  if (trod) part('Trampelpfade', [[tile('rgb(255,214,64)'), 'je heller, desto öfter begangen']]);
+  if (heat) part('Zeitkarte', [[tile('#a83a8e'), 'hier blieb Zeit liegen, je heller desto mehr']]);
+  if (reach) part('Erreichbarkeit', [[tile('rgb(128,45,27)'), 'rötlich: zu Fuß nicht erreichbar']]);
+  $('signs').replaceChildren(...out);
+}
 
 function show() {
   if (!look || !names) return;
-  $('when').textContent = book.first === null ? 'Gerade läuft kein Gefecht.' : 'Karte ' + (look.map || '?') + ' · Takt ' + number(tick) + ' · ' + units.length + ' Einheiten, ' + houses.length + ' Gebäude' + (plants.length ? ', ' + number(plants.length) + ' Bäume und Sträucher' : '') + (book.missed ? ' · ' + number(book.missed) + ' Takte nicht mitgeschrieben' : '');
-  const c = look.cost; $('cost').textContent = c && c.n ? 'Augen: im Mittel ' + (c.sum / c.n / 1000).toLocaleString('de-DE', {maximumFractionDigits: 1}) + ' ms je Takt' + (c.failed ? ', ' + c.failed + ' Fehler' : '') : '';
+  $('when').textContent = book.first === null ? tr('Gerade läuft kein Gefecht.') :
+    tr(look.save ? 'Spielstand {name}' : 'Karte {name}', {name: look.save || look.map || '?'}) + ' · ' + tickName(tick) +
+    ' · ' + tr('{units} Einheiten, {houses} Gebäude', {units: number(units.length), houses: number(houses.length)}) +
+    (plants.length ? tr(', {n} Bäume und Sträucher', {n: number(plants.length)}) : '') +
+    (book.missed ? tr(' · {n} Takte nicht mitgeschrieben', {n: number(book.missed)}) : '');
+  const c = look.cost; $('cost').textContent = c && c.n ? tr('Augen: im Mittel {n} ms je Takt', {n: (c.sum / c.n / 1000).toLocaleString(eyeLocale(), {maximumFractionDigits: 1})}) + (c.failed ? tr(', {n} Fehler', {n: c.failed}) : '') : '';
   const one = chosen(); if (follow && one) middle = [one.x, one.y];
-  drawPlaces(); drawDoing(); drawTime(); drawPick(); drawCurve(); draw();
+  drawMatch(); drawLegend(); drawPlaces(); drawHeat(); drawDoing(); drawTime(); drawPick(); drawCurve(); draw();
 }
 
 // ---- fetching: the server answers when there is something new, and the next question goes out once this answer is on the screen
 let ask = null, asked = 0, volume = '', nextLine = 0;
+let events = null, libraryOnly = false;
+let troubleText = '', troubleFields;
+function setTrouble(text, fields) {
+  troubleText = text; troubleFields = fields;
+  $('trouble').textContent = tr(text, fields && {...fields, message: tr(fields.message)});
+}
 const json = async (url, signal) => { const r = await fetch(url, {signal}); if (!r.ok) throw new Error(r.status); return r.json(); };
 function takeLand(l) { if (l) land = {number: l.number, ground: bytes(l.ground), height: bytes(l.height), sites: new Uint16Array(bytes(l.sites).buffer), areas: new Uint16Array(bytes(l.areas).buffer)}; }
 function takeLook(data) {
   if (data.book !== volume) { volume = data.book; book = newBook(); picked = null; live = true; stamp = ''; }
   data.lines.forEach(read); nextLine = data.line;
+  if (data.save && !(look && look.save)) { foretell(data.ahead); $('speed').value = '1'; $('heat').hidden = true; }
   look = data; detail = data.pick;
-  if (book.first !== null && (live || data.match === false)) moment(book.last);
+  if (book.first !== null && (live || data.match === false)) moment(newest());
   drawGround();
+}
+// a saved game goes on by itself: everybody walks to the end of the way the game has planned for him and stays there
+function foretell(ahead) {
+  for (const [nr, ...way] of ahead || []) {
+    const l = book.here.get(nr); if (!l) continue;
+    for (let i = 0; i < way.length; i += 2) { l.ticks.push(way[i]); l.tiles.push(way[i + 1]); }
+    const end = way[way.length - 2], before = l.did[l.did.length - 1]; if (!before) continue;
+    const [kind, state] = before[1].split('|'), key = kind + '|' + state + '|0||0|arrived';
+    book.means[key] = {...book.means[before[1]], does: 'ist am Ziel seines Weges, weiter reicht die Vorausschau nicht', body: 'stands', why: null, then: [], by: [], waits: null};
+    l.did.push([end, key, 0, before[3]]); book.last = Math.max(book.last, end);
+  }
 }
 async function run(fresh) {
   const mine = ++asked;
@@ -648,35 +1219,172 @@ async function run(fresh) {
   ask = new AbortController();
   try {
     if (!names) names = await json('/names', ask.signal);
+    if (!libraryLoaded) loadLibrary();
     while (mine === asked) {
       const data = await json('/look?after=' + (fresh || !look || look.rest ? '' : look.number) + '&book=' + volume + '&line=' + nextLine + '&pick=' + (picked && live ? picked.part + picked.nr : '') + (ways && live ? '&ways=1' : ''), ask.signal);
       if (mine !== asked) return;
+      if (data.recordingsOnly) { libraryOnly = true; still = true; $('when').textContent = langText('Aufzeichnung oder Spielstand auswählen', 'Select a recording or savegame'); return; }
+      if (!data.save && !events) { events = new EventSource('/events'); events.onmessage = e => { setMore(JSON.parse(e.data)); }; }
       if (data.match && (!land || land.number !== data.land)) takeLand(await json('/land', ask.signal));
-      fresh = false; $('trouble').textContent = data.trouble ? 'Die Augen melden einen Fehler: ' + data.trouble : ''; takeLook(data); show();
+      if (drawn && direct && live && data.match) await takePictures(ask.signal);
+      if (mine !== asked) return;
+      fresh = false; setTrouble(data.trouble ? 'Die Augen melden einen Fehler: {message}' : '', {message: data.trouble}); takeLook(data); show(); if (data.save) { wantPictures(); return; }
       await new Promise(requestAnimationFrame);
     }
   } catch (error) {
     if (error.name === 'AbortError') return;
-    $('trouble').textContent = 'Verbindung zu den Augen ist weg. Starte sie neu und lade diese Seite dann neu.';
+    setTrouble('Verbindung zu den Augen ist weg. Starte sie neu und lade diese Seite dann neu.');
     console.error(error);
   }
 }
 function choose(part, one, jump) {
   picked = one ? {part, nr: one.nr, uid: one.uid} : null; detail = null;
-  if (FIXED && picked && live) detail = FIXED.picks[part + one.nr] || null;
+  if (FIXED && picked && live && book === inside) detail = FIXED.picks[part + one.nr] || null;
   if (jump && one) { middle = [one.x, one.y]; zoom = Math.max(zoom, 9); }
   if (!one) $('pick').replaceChildren(el('h2', 'Auswahl'), el('p', 'Klick auf eine Einheit, ein Gebäude oder einen Baum.'));
-  show(); if (!FIXED && live) run(true);
+  show(); if (!still && live) run(true);
 }
+// a match the eye has written down (data/research/lives), opened from its file
+let inside = null;  // the book that came with the page
+async function unpacked(blob) { const top = new Uint8Array(await blob.slice(0, 2).arrayBuffer()); return new Response(top[0] === 0x1f && top[1] === 0x8b ? blob.stream().pipeThrough(new DecompressionStream('gzip')) : blob).text(); }
+function takeMatch(text, title, players) {
+  const old = book; let map = null, head = {}; book = newBook();
+  try {
+    for (const z of text.split('\n')) { let line; try { line = JSON.parse(z); } catch { break; } if ('t' in line) read(line); else if (line.lives) { map = line.map; head = {...line, letters: undefined}; } }
+    if (book.first === null) throw new Error('keine Partie darin');
+  } catch (error) { book = old; setTrouble('{title} lässt sich nicht öffnen: {message}', {title, message: error.message}); return false; }
+  asked++; if (ask) ask.abort();
+  if (events) { events.close(); events = null; }
+  savedPictures = null; missing = '';
+  if (!players) { players = {}; for (const l of book.units.values()) for (const [t, key] of l.did) if (key.split('|')[3]) players[was(l, t)[1]] = 'SamurAI'; }  // only her people have orders with a reason
+  const ground = look && look.map && look.map === map && land ? {...land, sites: null, areas: null} : null, known = {...(names.matches || {})[head.seed], ...head};
+  if (known.players) { players = Object.fromEntries(known.players.map(p => [p.place, p.name])); }
+  still = true; live = true; picked = null; detail = null; marked = null; stamp = ''; seats = ''; heatNow = ''; playing = 0; shown = new Set(); stretch = {when: null, who: '', from: null, to: null};
+  land = ground; look = {map, players, about: known, deposits: [], entries: [], ways: null, match: true}; if (heat) heat = {what: ''};
+  setTrouble(book.land ? '' : land ? 'Boden, Gräben und Mauern stammen aus einer anderen Partie auf derselben Karte. Diese Aufzeichnung ist zu alt, um sie selbst zu enthalten.' : 'Mauern und Boden fehlen: Sie stehen nicht in der Aufzeichnung.');
+  $('back').hidden = !!FIXED || libraryOnly; $('heat').hidden = false; if (!FIXED) { if (!book.land) groundOf(map); wantPictures(); } $('more').parentElement.hidden = true; $('reach').hidden = true; reach = 0; toggle('reach', false); $('reach').textContent = tr('Erreichbar?');
+  $('pick').replaceChildren(el('h2', 'Auswahl'), el('p', 'Klick auf eine Einheit, ein Gebäude oder einen Baum.'));
+  moment(book.last); drawGround(); drawLibrary(); show(); return true;
+}
+function cleanArchiveLand() {
+  if (!land?.file || land.cleaned || !replay || replay.book !== book || book.land) return;
+  const ground = land.ground.slice(), height = land.height.slice();
+  for (const [at, from] of replay.cleaned) { land.ground[at] = ground[from]; land.height[at] = height[from]; }
+  land.cleaned = true;
+  stamp = '';
+}
+// the ground of an old recording, which has none of its own: as it lies in the file of the map
+async function groundOf(map) {
+  const its = book;
+  try { const l = await json('/map/land?name=' + encodeURIComponent(map)); if (book !== its) return; takeLand(l); } catch { return; }
+  Object.assign(land, {sites: null, areas: null, file: true}); cleanArchiveLand(); stamp = ''; setTrouble('Mauern und Burggräben fehlen: Diese Aufzeichnung ist zu alt, um sie zu enthalten.');
+  moment(tick); show();
+}
+$('open').onclick = () => $('file').click();
+$('back').onclick = () => location.reload();
+$('file').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { takeMatch(await unpacked(f), f.name); } catch (error) { setTrouble('{title} lässt sich nicht öffnen: {message}', {title: f.name, message: error.message}); } e.target.value = ''; };
+
+
+// The local library uses these same views without a running game.
+let libraryLoaded = false, recordings = [], savedGames = [], libraryRequest = null;
+const libraryDate = seed => new Date(seed * 1000).toLocaleString(eyeLanguage() === 'en' ? 'en-GB' : 'de-DE', {dateStyle: 'medium', timeStyle: 'short'});
+function drawLibrary() {
+  if (!libraryLoaded || FIXED) return;
+  $('recordingList').setAttribute('aria-label', langText('Aufzeichnungen', 'Recordings'));
+  $('saveList').setAttribute('aria-label', langText('Spielstände', 'Savegames'));
+  const keep = id => $(id).value;
+  const option = (value, label) => { const node = el('option', label); node.value = value; return node; };
+  const labelOf = one => {
+    const title = names.matches?.[one.seed]?.title;
+    const label = title ? title.replace(/^Partie /, langText('Partie ', 'Match ')) : libraryDate(one.seed);
+    const start = one.tick > 1 ? ' · ' + langText('ab Takt ', 'from tick ') + number(one.tick) : '';
+    return option(one.file, label + start + (one.part > 1 ? ' · ' + langText('Abschnitt ', 'Segment ') + one.part : ''));
+  };
+  const sharedSeed = look?.save && look.seed;
+  const related = sharedSeed ? recordings.filter(one => one.seed === sharedSeed) : [];
+  const labels = recordings.filter(one => !sharedSeed || one.seed !== sharedSeed).map(labelOf);
+  if (related.length) {
+    const group = el('optgroup'); group.label = langText('Gleicher Partiestart', 'Same match start');
+    group.append(...related.map(labelOf)); labels.unshift(group);
+  }
+  const selected = keep('recordingList'), saved = keep('saveList');
+  $('recordingList').replaceChildren(option('', langText('Aufzeichnungen', 'Recordings')), ...labels);
+  $('saveList').replaceChildren(option('', langText('Spielstände', 'Savegames')), ...savedGames.map(one => option(one.id, one.name)));
+  $('recordingList').value = selected;
+  $('saveList').value = saved;
+  $('recordingList').hidden = !recordings.length;
+  $('saveList').hidden = !savedGames.length;
+  $('library').hidden = !recordings.length && !savedGames.length;
+}
+async function loadLibrary() {
+  const results = await Promise.allSettled([json('/recordings'), json('/saves')]);
+  [recordings, savedGames] = results.map(result => result.status === 'fulfilled' ? result.value : []);
+  libraryLoaded = true; drawLibrary();
+}
+function loadSave(data) {
+  asked++; if (ask) ask.abort();
+  if (events) { events.close(); events = null; }
+  playing = 0; still = true; live = true;
+  volume = ''; land = null; look = null; missing = ''; replay = null;
+  picked = null; detail = null; marked = null; stamp = ''; seats = ''; shown = new Set();
+  heat = null; toggle('heat', false); $('heatbox').hidden = true; $('more').parentElement.hidden = true;
+  reach = 0; toggle('reach', false); $('reach').hidden = true; $('back').hidden = libraryOnly;
+  savedPictures = bytes(data.pictures).buffer;
+  if (direct) { direct.take(savedPictures.slice(0)); direct.shows = null; }
+  setTrouble('');
+  takeLand(data.land); takeLook(data.look); drawLibrary(); choose(null, null);
+  setLibraryNote();
+  wantPictures();
+}
+let libraryNote = ['', ''];
+function setLibraryNote(de = '', en = '') {
+  libraryNote = [de, en];
+  $('libraryNote').textContent = langText(de, en);
+}
+async function selectLibrary(kind, value) {
+  if (!value) return;
+  if (libraryRequest) libraryRequest.abort();
+  const controller = new AbortController();
+  libraryRequest = controller;
+  setLibraryNote('Wird geladen …', 'Loading …');
+  try {
+    const query = encodeURIComponent(value);
+    if (kind === 'save') {
+      const data = await json('/saves/view?id=' + query, controller.signal);
+      if (libraryRequest !== controller) return;
+      $('recordingList').value = ''; loadSave(data);
+    } else {
+      const response = await fetch('/recordings/file?name=' + query, {signal: controller.signal});
+      if (!response.ok) throw new Error(response.status);
+      const text = await unpacked(await response.blob());
+      if (libraryRequest !== controller) return;
+      $('saveList').value = ''; takeMatch(text, value); setLibraryNote();
+    }
+  } catch (error) {
+    if (error.name !== 'AbortError') setLibraryNote('Die gewählte Datei ließ sich nicht öffnen.', 'The selected file could not be opened.');
+  } finally {
+    if (libraryRequest === controller) libraryRequest = null;
+  }
+}
+$('recordingList').onchange = e => selectLibrary('recording', e.target.value);
+$('saveList').onchange = e => selectLibrary('save', e.target.value);
+addEventListener('eye-language', () => {
+  drawLibrary(); setLibraryNote(...libraryNote);
+  if (libraryOnly && !look) $('when').textContent = langText('Aufzeichnung oder Spielstand auswählen', 'Select a recording or savegame');
+});
 
 // ---- mouse, finger and keys
 function under(px, py) {
+  if (painted()) {
+    const dense = devicePixelRatio || 1, id = screen.at(px * dense, py * dense), one = id && lists[id[0]]().get(+id.slice(1));
+    return one ? [id[0], one] : null;
+  }
   let best = null, near = Math.max(8, zoom * 0.8);
   for (const u of units) { if (!shown.has(u.owner)) continue; const [x, y] = at(u.x, u.y), far = Math.hypot(x - px, y - py); if (far < near) { near = far; best = ['u', u]; } }
   if (best) return best;
   const [x, y] = tileAt(px, py).map(Math.round), h = houses.find(h => x >= h.x && y >= h.y && x < h.x + h.wide && y < h.y + h.deep);
   if (h) return ['b', h];
-  const p = trees && plants.find(p => p.x === x && p.y === y);
+  const p = vegetationVisible() && plants.find(p => p.x === x && p.y === y);
   return p ? ['t', p] : null;
 }
 let drag = null;
@@ -685,14 +1393,20 @@ canvas.onpointermove = e => {
   if (drag) {
     const dx = e.offsetX - drag.x, dy = e.offsetY - drag.y;
     if (Math.hypot(dx, dy) > 4) drag.moved = true;
-    if (drag.moved) { canvas.classList.add('drag'); if (follow) toggle('follow', follow = false); const a = -dx / zoom, b = -dy * 2 / zoom; middle = [drag.from[0] + (a + b) / 2, drag.from[1] + (b - a) / 2]; draw(); }
+    if (drag.moved) { canvas.classList.add('drag'); if (follow) toggle('follow', follow = false); const a = -dx / zoom, b = -dy * 2 / zoom, [x, y] = rotated(...drag.from); middle = unrotated(x + (a + b) / 2, y + (b - a) / 2); draw(); }
     return;
   }
-  const found = look && names && under(e.offsetX, e.offsetY), tip = $('tip');
-  if (!found) { tip.style.display = 'none'; return; }
+  const found = look && names && under(e.offsetX, e.offsetY), tip = $('tip'), on = heat && tileAt(e.offsetX, e.offsetY).map(Math.round), sums = on && heat.found && heat.found.tiles.get(on[1] * SIZE + on[0]);
+  const place = () => { tip.style.display = 'block'; tip.style.left = Math.min(e.offsetX + 14, canvas.clientWidth - tip.offsetWidth - 6) + 'px'; tip.style.top = Math.max(4, e.offsetY - 30) + 'px'; };
+  if (sums) { tip.textContent = tr('Feld {spot}', {spot: spot(on)}) + ' · ' + Object.entries(sums).filter(([, v]) => v >= 0.5).sort((a, b) => b[1] - a[1]).map(([k, v]) => tr(SPENT[k][0]) + ' ' + number(Math.round(v))).join(' · '); place(); return; }
+  if (!found) {
+    const t = look && names && (painted() ? unrotated(...sight.tileAt(...displayTile(e.offsetX, e.offsetY), how())) : tileAt(e.offsetX, e.offsetY).map(Math.round)), n = t && t[1] * SIZE + t[0];
+    if (!t || !earth || t[0] < 0 || t[1] < 0 || t[0] >= SIZE || t[1] >= SIZE || !earth.ground[n]) { tip.style.display = 'none'; return; }
+    tip.textContent = tr(LOOKS[earth.ground[n]][0]) + ' · ' + tr('Feld {spot}', {spot: spot(t)}) + tr(' · Höhe {height}', {height: earth.height[n]}); place(); return;
+  }
   const [part, one] = found;
-  tip.textContent = part === 'u' ? unitName(one.kind) + ' · ' + taskOf(one.is) + ' · ' + one.is.does + (one.aim ? ' → ' + aimName(one.aim, tick) : '') : part === 'b' ? houseName(one.kind) + ' · ' + word('building', one.fares) : treeName(one.kind) + ' · ' + word('tree', one.fares) + (one.logs ? ' · ' + one.logs + ' Stämme' : '');
-  tip.style.display = 'block'; tip.style.left = Math.min(e.offsetX + 14, canvas.clientWidth - tip.offsetWidth - 6) + 'px'; tip.style.top = Math.max(4, e.offsetY - 30) + 'px';
+  tip.textContent = part === 'u' ? unitName(one.kind) + ' · ' + taskOf(one.is) + ' · ' + tr(one.is.does) + (one.aim ? ' → ' + aimName(one.aim, tick) : '') : part === 'b' ? houseName(one.kind) + ' · ' + word('building', one.fares) : treeName(one.kind) + ' · ' + word('tree', one.fares) + (one.logs ? tr(' · {n} Stämme', {n: one.logs}) : '');
+  place();
 };
 canvas.onpointerup = e => { canvas.classList.remove('drag'); if (drag && !drag.moved && look) choose(...(under(e.offsetX, e.offsetY) || [null, null])); drag = null; };
 canvas.onpointerleave = () => { $('tip').style.display = 'none'; };
@@ -705,18 +1419,99 @@ canvas.addEventListener('wheel', e => {
 }, {passive: false});
 const toggle = (id, on) => { $(id).className = on ? 'on' : ''; $(id).setAttribute('aria-pressed', !!on); };
 $('fit').onclick = () => { wholeMap(); draw(); };
+function turnCamera(step) {
+  cameraRotation = (cameraRotation + step + 4) & 3;
+  $('tip').style.display = 'none';
+  draw();
+}
+$('rotateLeft').onclick = () => turnCamera(-1);
+$('rotateRight').onclick = () => turnCamera(1);
 $('follow').onclick = () => { toggle('follow', follow = !follow); show(); };
-$('ways').onclick = () => { toggle('ways', ways = !ways); draw(); if (ways && !FIXED && live) run(true); };
-$('trod').onclick = () => { toggle('trod', trod = !trod); draw(); };
-$('green').onclick = () => { toggle('green', trees = !trees); draw(); };
-$('reach').onclick = () => { const p = [...shown].filter(p => p && houses.some(h => h.owner === p && h.kind >= 40 && h.kind <= 44)); reach = p[p.indexOf(reach) + 1] || 0; toggle('reach', reach); $('reach').textContent = reach ? 'Erreichbar für Platz ' + reach : 'Erreichbar?'; draw(); };
+$('ways').onclick = () => { toggle('ways', ways = !ways); draw(); if (ways && !still && live) run(true); };
+$('trod').onclick = () => { toggle('trod', trod = !trod); if (trod && heat) $('heat').onclick(); draw(); drawLegend(); };
+$('heat').onclick = () => { if (!heat) for (const [id, on] of [['trod', trod], ['high', high]]) if (on) $(id).onclick(); heat = heat ? null : {what: ''}; toggle('heat', heat); show(); drawPick(true); };
+$('green').onclick = () => { toggle('green', trees = !trees); draw(); drawLegend(); };
+$('high').onclick = () => { toggle('high', high = !high); if (high && heat) $('heat').onclick(); draw(); drawLegend(); };
+const pressed = () => { for (const id of ['whole', 'low', 'flat']) toggle(id, seen() === id); for (const [id, part] of [['moveTrees', 'trees'], ['moveWater', 'water'], ['moveHouses', 'houses'], ['movePeople', 'people']]) toggle(id, moving[part]); };
+for (const id of ['whole', 'low', 'flat']) $(id).onclick = () => { looks = id; pressed(); draw(); };
+for (const [id, part] of [['moveTrees', 'trees'], ['moveWater', 'water'], ['moveHouses', 'houses'], ['movePeople', 'people']]) $(id).onclick = () => { moving[part] = !moving[part]; for (const one of [direct, replay]) if (one) one.forget(); pressed(); draw(); };
+async function setPictures(on) {
+  toggle('pictures', drawn = on); $('drawn').hidden = !drawn;
+  if (drawn) try {
+    await (loading = loading || startPictures());
+    if (!drawn) return;
+    if (savedPictures) {
+      direct.take(savedPictures.slice(0)); direct.shows = null;
+    } else if (!still && look) await takePictures();
+    if (!flowing) { flowing = true; requestAnimationFrame(flow); }
+  } catch (error) { drawn = false; loading = null; toggle('pictures', false); $('drawn').hidden = true; setTrouble('Die Spielgrafik geht nicht: {message}', {message: error.message}); console.error(error); }
+  show();
+}
+let savedPictures = null;
+let flowing = false, wanted = true;  // whether he wants the game's pictures wherever they cost the running game nothing
+const wantPictures = () => { if (wanted && !drawn) setPictures(true); };
+$('pictures').onclick = () => setPictures(wanted = !drawn);
+if (FIXED) $('pictures').disabled = true;
+$('legend').ontoggle = () => { legendNow = ''; drawLegend(); };
+$('reach').onclick = () => { const p = [...shown].filter(p => p && houses.some(h => h.owner === p && h.kind >= 40 && h.kind <= 44)); reach = p[p.indexOf(reach) + 1] || 0; toggle('reach', reach); $('reach').textContent = reach ? tr('Erreichbar für {seat}', {seat: seatName(reach)}) : tr('Erreichbar?'); draw(); };
+// the game's own keys for its views. source: WindowMsgProcessingFunc (space: flat and back; V or ctrl + down: lowered while it is held)
+const lowers = e => e.ctrlKey && e.key === 'ArrowDown' || !e.ctrlKey && e.key.toLowerCase() === 'v', writes = e => /^(BUTTON|SUMMARY|INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'checkbox';
+const hold = on => { if (held === on) return; held = on; pressed(); draw(); };
+addEventListener('keydown', e => {
+  const key = e.key.toLowerCase();
+  if ((key === 'x' || key === 'c') && !e.ctrlKey && !e.altKey && !e.metaKey
+      && !/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && look && book.first !== null) {
+    e.preventDefault();
+    if (!e.repeat) turnCamera(key === 'x' ? -1 : 1);
+    return;
+  }
+  if (!painted() || writes(e) || e.altKey || e.metaKey) return;
+  if (e.key === ' ') { e.preventDefault(); if (!e.repeat) { looks = looks === 'flat' ? 'whole' : 'flat'; pressed(); draw(); } }
+  else if (lowers(e)) { e.preventDefault(); hold(true); }
+}, true);
+addEventListener('keyup', e => { if (e.key === ' ' && painted() && !writes(e)) e.preventDefault(); if (['v', 'arrowdown', 'control'].includes(e.key.toLowerCase())) hold(false); }, true);
+addEventListener('blur', () => hold(false));
 addEventListener('keydown', e => { if (e.key === 'Escape') { marked = null; choose(null, null); } });
 new ResizeObserver(() => { if (look) { draw(); drawCurve(); } }).observe(canvas);
 
-if (FIXED) { names = FIXED.names; takeLand(FIXED.land); takeLook(Object.assign(FIXED.look, {lines: FIXED.lines, book: 1})); $('trouble').textContent = FIXED.note || ''; $('more').innerHTML = FIXED.more || ''; $('more').parentElement.hidden = !FIXED.more; $('reach').hidden = !land; show(); }
+let moreHtml = '';
+function setMore(html) {
+  moreHtml = html;
+  const more = $('more');
+  more.innerHTML = html;
+  eyeI18n?.translateMore(more, tr);
+}
+function refreshLanguage() {
+  eyeI18n?.staticCopy(tr);
+  if (FIXED) $('pictures').title = tr('Diese Seite läuft ohne das Spiel, darum hat sie dessen Bilder nicht');
+  $('reach').textContent = reach ? tr('Erreichbar für {seat}', {seat: seatName(reach)}) : tr('Erreichbar?');
+  $('tip').style.display = 'none';
+  setTrouble(troubleText, troubleFields);
+  for (const b of $('measures').children) b.textContent = tr(b.dataset.label);
+  for (const language of ['de', 'en']) toggle(language, eyeLanguage() === language);
+  setMore(moreHtml);
+  if (!look || !names) return;
+  if (seats) seats += ' ';
+  doingNow = heatNow = pickNow = matchNow = legendNow = '';
+  if (!picked) $('pick').replaceChildren(el('h2', 'Auswahl'), el('p', 'Klick auf eine Einheit, ein Gebäude oder einen Baum. Mausrad: näher heran. Ziehen: Karte schieben.'));
+  drawGround(); show();
+}
+$('languages').hidden = !eyeI18n;
+for (const language of ['de', 'en']) $(language).onclick = () => {
+  if (!eyeI18n || eyeLanguage() === language) return;
+  eyeI18n.use(language);
+  refreshLanguage();
+  dispatchEvent(new Event('eye-language'));
+};
+refreshLanguage();
+
+if (FIXED) {
+  names = FIXED.names; takeLand(FIXED.land); setMore(FIXED.more || ''); $('more').parentElement.hidden = !FIXED.more; $('reach').hidden = !land;
+  if (FIXED.packed) { look = FIXED.look; unpacked(new Blob([bytes(FIXED.packed)])).then(text => { if (takeMatch(text, 'Die Partie', FIXED.look.players) && FIXED.note && !book.land) setTrouble(FIXED.note); }); }
+  else { takeLook(Object.assign(FIXED.look, {lines: FIXED.lines, book: 1})); inside = book; setTrouble(FIXED.note || ''); show(); }
+}
 else {
   run(true);
-  new EventSource('/events').onmessage = e => { $('more').innerHTML = JSON.parse(e.data); };
 }
 </script>
 </body>

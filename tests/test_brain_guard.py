@@ -38,7 +38,7 @@ def test_how_many_can_come_at_once(his, teams, comes):
     assert guard.can_come(picture(his, teams=teams)) == comes
 
 
-@pytest.mark.parametrize(("number", "men"), [(5, 0), (6, 1), (7, 1), (8, 3), (16, 11), (23, 19)])
+@pytest.mark.parametrize(("number", "men"), [(5, 0), (6, 1), (7, 1), (8, 3), (16, 11), (23, 18)])
 def test_as_many_swordsmen_as_make_those_who_can_come_too_few(number, men):
     told = guard.wanted(picture({3: number}))
     assert told == ((3, number, men) if men else None)
@@ -49,7 +49,7 @@ def test_as_many_swordsmen_as_make_those_who_can_come_too_few(number, men):
 
 def test_a_guard_must_not_cost_more_than_he_keeps_for_her():
     # twelve can come: each guard makes one of these cases harmless, a twelfth of all she has
-    assert guard.wanted(picture({3: 12}, stake=12 * guard.COSTS)) == (3, 12, 6)
+    assert guard.wanted(picture({3: 12}, stake=12 * guard.COSTS)) == (3, 12, 7)
     assert guard.wanted(picture({3: 12}, stake=12 * guard.COSTS - 1)) is None
 
 

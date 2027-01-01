@@ -1,0 +1,353 @@
+// A match of which only the lives were written down (ai/eye/lives.py), in the game's own pictures: for a tick of it the records and layers
+// are made that Sight (pictures.js) else gets out of the game's memory, and Sight draws them like any others. Who was where and did what
+// comes from the recording, the ground from the file of the map, and what somebody or something looks like in that from the catalogue
+// ai/catalog/looks.json (made by looks.py from the game's code and from saved games). What nobody wrote down is not made up: arrows, flames
+// and smoke are missing. At which picture somebody who stands began is not known either: his row begins with what he does.
+'use strict';
+const replaysOf = (Sight, AT) => {
+  const SIZE = 400, TILES = 80400, PLACE = 10000, LAYERS = ['gfx', 'side', 'edge', 'wallSide', 'sideRows', 'misc', 'logic', 'growth'], TURN = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]], AROUND = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+  const BYTES = {unit: 0x35c, building: 0x298, tree: 0x84};  // a record up to its last field in AT
+  // how a walking one goes through its pictures: [steps, from one to the next]. source: updateUnits 0x0053D3E0, by loopAnimationType
+  const LOOPS = {16: [16, 8], 21: [16, 8], 14: [7, 16], 18: [18, 8], 24: [24, 8], 8: [8, 16], 9: [8, 8], 12: [12, 8], 17: [16, 1]}, STEPS = 8, AROUND_IT = 8;  // a tile is walked in eight steps. source: processUnitMove 0x00578C40
+  // the stretches of a life's DRAWN bytes in the record of a building. source: looks.py
+  const DRAWN = [[0x0, 8], [0xc, 4], [0x1c, 12], [0x34, 20], [0x60, 44], [0x9e, 36], [0x102, 2], [0x118, 4], [0x292, 6]];
+  const PILE = 10, GATES = [45, 46], BRIDGE = 49, APPLE = 15, UNDER_GATE = -90;  // source: BuildingType.hpp; the last from 48 people in gates of 35 saved games
+  const WALLS = {7: 'wall', 17: 'wall', 18: 'wall', 16: 'crenel'}, MOAT = 4, PLANNED = 15;  // what a tile looks like. source: ai/eye/scene.py LOOKS
+  const FULL = 98, PLAN = 0x4000, GRASS = 0x8000;  // how high a whole wall is, in the saved games; source of the others: Logic1.hpp
+  // 100 ms between normal sway images at the documented 40 ticks/s game speed.
+  const SWAY_TICKS = 4;
+  // source: UpdateAppleTree, apple tree stage boundaries and sprite banks (checked against the local saves).
+  const APPLE_IMAGES = [0, 25, 75, 50, 75, 75], APPLE_UNRIPE = [40, 80, 580, 880];
+  const APPLE_COLOURS = [6, 7];  // the common palette variations of the planted trees in the local saves
+  const BUILT_WALL = 0x40000b00;  // Logic1.hpp: wall, crenellation, stairs and moat
+  const common = values => {
+    const counts = new Map();
+    for (const value of values) counts.set(value, (counts.get(value) || 0) + 1);
+    return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+  };
+  // the first picture of a tree by the logs it has, and of the others. source: 35 saved games, every tree of them
+  const GROWN = [[5, 0], [3, 25], [2, 50], [0, 75]], FALLS = [101, 109], LIES = 112, WITHERED = 146;
+  const upTo = (list, t, of = one => one) => { let a = 0, z = list.length; while (a < z) { const m = a + z >> 1; of(list[m]) <= t ? a = m + 1 : z = m; } return a - 1; };
+  const first = one => one[0], turnOf = (dx, dy) => TURN.findIndex(([x, y]) => x === Math.sign(dx) && y === Math.sign(dy));
+  const FIGHTS = new Set(['fights', 'shoots', 'works', 'breaks', 'digs', 'fills', 'loads', 'climbs']);
+
+  // what both have in common: where somebody is between two tiles, which picture he shows, and the trees in the wind
+  class Acted extends Sight {
+    constructor(tables, looks) { super(tables); this.looks = looks; this.stays = new Map(); this.swaying = []; this.treeClock = null; }
+    on(x, y) { return y >= 0 && y < SIZE && x >= this.rows[3 * y] && x < this.rows[3 * y] + (y < 200 ? 2 * y + 2 : 2 * (400 - y)) ? this.tile(x, y) : -1; }
+    // how long he takes for a tile just there: the middle of the steps around it, for some of them have a rest in them
+    pace(l, i) {
+      const all = []; for (let k = Math.max(1, i - AROUND_IT); k <= Math.min(l.ticks.length - 1, i + AROUND_IT); k++) all.push(l.ticks[k] - l.ticks[k - 1]);
+      return all.length ? all.sort((a, b) => a - b)[all.length >> 1] : 32;
+    }
+    // where he is between two tiles: {turn, off: from the middle of his tile, -1/2 to 1/2, went: tiles walked so far}. The lives tell when the
+    // number of his tile changes, which is half way from one to the next
+    place(l, t, means) {
+      const i = upTo(l.ticks, t), had = this.stays.get(l.uid);
+      const stay = had && had.i === i && had.many === l.did.length && had.tiles === l.ticks.length ? had : this.stay(l, i, means);
+      const {T, next, came, goes, into, out} = stay;
+      if (came >= 0 && t < T + into) { const p = (t - T) / into; return {turn: came, off: p / 2 - 0.5, went: i - 0.5 + p / 2}; }
+      if (goes >= 0 && out > 0 && t >= next - out) { const p = (t - next + out) / out; return {turn: goes, off: p / 2, went: i + p / 2}; }
+      return {turn: came, off: 0, went: i};
+    }
+    // his stay on the i-th of his tiles: since T, until `next`; the first `into` ticks he still comes, the last `out` ticks he goes already
+    stay(l, i, means) {
+      const T = l.ticks[i], next = l.ticks[i + 1], walks = d => { const m = d >= 0 && means[l.did[d][1]]; return !!m && (m.body === 'walks' || m.body === 'climbs'); };
+      const step = (a, b) => { if (a === undefined || b === undefined) return -1; const dx = b % SIZE - a % SIZE, dy = Math.floor(b / SIZE) - Math.floor(a / SIZE); return Math.abs(dx) > 1 || Math.abs(dy) > 1 ? -1 : turnOf(dx, dy); };
+      const came = step(l.tiles[i - 1], l.tiles[i]), goes = step(l.tiles[i], l.tiles[i + 1]), half = this.pace(l, i) / 2;
+      let stops = Infinity, starts = T; const d = upTo(l.did, T, first), end = next ?? Infinity;
+      if (!walks(d)) { stops = T; starts = null; }
+      for (let k = d + 1; k < l.did.length && l.did[k][0] < end; k++) { if (!walks(k)) { stops = Math.min(stops, l.did[k][0]); starts = null; } else if (starts === null) starts = l.did[k][0]; }
+      const whole = stops === Infinity && next !== undefined, into = whole ? (next - T) / 2 : Math.min(half, end - T), out = whole ? (next - T) / 2 : Math.min(half, end - Math.max(T + (came < 0 ? 0 : into), starts ?? end));
+      const stay = {i, many: l.did.length, tiles: l.ticks.length, T, next, came, goes, into, out};
+      this.stays.set(l.uid, stay); return stay;
+    }
+    picture(P, look, {u, turn, body, moves, went, since, t}) {
+      const walk = (look.wares && look.wares[u.load]) || look.walk || P.walk;
+      if (moves && walk) { const [many, next] = LOOPS[walk[0]] || LOOPS[16]; return walk[1] + (walk[0] === 17 ? turn * 16 : turn) + Math.round(went * STEPS) % many * next; }
+      let rows = look.still || (look.walk ? null : P.still);
+      if (!rows) return walk ? walk[1] + (walk[0] === 17 ? turn * 16 : turn) : 0;
+      const shows = one => new Set(one[0]).size;
+      if (look.once || FIGHTS.has(body)) { const most = rows.filter(one => shows(one) > 2); if (most.length) rows = most; }
+      const [frames, every, from, turns, next] = rows[u.uid % rows.length], step = Math.floor((t - since) / every);
+      return from + turns[turn] + (look.once ? frames[Math.min(frames.length - 1, step)] : frames[step % frames.length]) * next;
+    }
+
+    // Replay sway is tied to the selected tick. A saved snapshot keeps its actual pose.
+    paint(how, now, ...rest) {
+      if (this.treeClock !== null && how.trees) {
+        const v = this.trees.view, row = this.looks.sways, step = Math.floor(this.treeClock / SWAY_TICKS);
+        for (const [at, from, own] of this.swaying) v.setInt32(at + AT.tree.spriteFrame, from + row[(step + own) % row.length], true);
+      }
+      super.paint(how, now, ...rest);
+    }
+  }
+
+  class Replay extends Acted {
+    // `looks`: the catalogue; `map`: the answer of the server for the file of the map, in the form of Sight.take
+    constructor(tables, looks, map) {
+      super(tables, looks); this.take(map);
+      this.base = {}; for (const name of [...LAYERS, 'height']) this.base[name] = this[name].slice();
+      this.damage = new Uint8Array(TILES);
+      const T = AT.tree, v = this.trees.view; this.planted = new Map();  // the scenery stands in the map as it does in the match
+      for (let n = 0; n < this.trees.many; n++) { const at = n * this.trees.size; if (v.getInt16(at + T.state, true)) this.planted.set(v.getInt32(at + T.tile, true), v.getInt32(at + T.spriteFrame, true)); }
+      this.things = {view: new DataView(new ArrayBuffer(0)), many: 0, size: this.things.size};
+      this.made = ''; this.gate = new Map();
+      this.cleaned = this.cleanStartingPlots();
+      this.worldBase = this.base; this.worldRandom = this.random; this.worldOrganism = this.organism; this.rotation = 0;
+      this.site = new Uint16Array(TILES);
+    }
+    cleanStartingPlots() {
+      const cleaned = [];
+      const remove = n => this.site[n] || this.wallOwners?.[n] && this.logic[n] & BUILT_WALL;
+      const clean = n => n >= 0 && !remove(n) && this.logic[n] === GRASS;
+      for (let y = 0; y < SIZE; y++) for (let x = this.rows[3 * y]; this.on(x, y) >= 0; x++) {
+        const n = this.on(x, y);
+        if (!remove(n)) continue;
+        const choices = [];
+        for (let r = 1; choices.length < 8 && r <= 16; r++) {
+          const add = (dx, dy) => {
+            const candidate = this.on(x + dx, y + dy);
+            if (clean(candidate)) choices.push([candidate, (y + dy) * SIZE + x + dx]);
+          };
+          for (let d = -r; d <= r; d++) { add(d, -r); add(d, r); }
+          for (let d = 1 - r; d < r; d++) { add(-r, d); add(r, d); }
+        }
+        if (!choices.length) continue;
+        const [from, square] = choices[(this.random[n] + x + y * SIZE) % choices.length];
+        for (const name of [...LAYERS, 'height']) this.base[name][n] = this[name][from];
+        cleaned.push([y * SIZE + x, square]);
+      }
+      return cleaned;
+    }
+    viewPoint(x, y, turn = this.rotation) {
+      const limit = SIZE - 1;
+      return [[x, y], [limit - y, x], [limit - x, limit - y], [y, limit - x]][turn];
+    }
+    worldOn(x, y) { return this.on(...this.viewPoint(x, y)); }
+    viewTurn(turn) { return turn < 0 ? turn : (turn + 2 * this.rotation) & 7; }
+    rotate(rotation) {
+      if (this.rotation === rotation) return;
+      this.rotation = rotation; this.made = null;
+      const to = new Uint32Array(TILES);
+      for (let y = 0; y < SIZE; y++) for (let x = this.rows[3 * y]; this.on(x, y) >= 0; x++) to[this.on(x, y)] = this.worldOn(x, y);
+      const turned = array => {
+        const sorted = new array.constructor(TILES);
+        for (let n = 0; n < TILES; n++) sorted[to[n]] = array[n];
+        return sorted;
+      };
+      this.base = Object.fromEntries(Object.entries(this.worldBase).map(([name, layer]) => [name, turned(layer)]));
+      this.random = turned(this.worldRandom); this.organism = turned(this.worldOrganism);
+    }
+    number_(one) { return one >= PLACE ? this.first[Math.floor(one / PLACE)] + one % PLACE : one; }
+    lay(n, tile) { LAYERS.forEach((name, k) => { this[name][n] = name === 'gfx' || name === 'side' || name === 'wallSide' ? this.number_(tile[k]) : tile[k]; }); }
+
+    // the match as it was at tick t. its: {units, houses, plants} of the page's moment(t), `means`: what the keys of the lives mean, `earth`:
+    // {ground, height, version} where the recording has them, `where(aim, t)`: the tile of what somebody goes at, `book`: all the lives
+    at(t, its, rotation = 0) {
+      this.rotate(rotation);
+      const key = [its.earth && its.earth.version, ...its.houses.map(h => [h.uid, h.owner, h.staff > 0 && h.fares, h.ware, h.stock].join('.'))].join();
+      if (key !== this.made) { this.made = key; this.build(its); }
+      this.tick = this.treeClock = t; this.moveHouses(t, its.houses); this.people(t, its); this.plants(t, its);
+      this.sort();
+    }
+    room(name, part, many) {
+      const size = BYTES[part]; let had = this[name];
+      if (had.many !== many || had.size !== size || !had.own) had = this[name] = {view: new DataView(new ArrayBuffer(many * size)), many, size, own: true};
+      else new Uint8Array(had.view.buffer).fill(0);
+      return had.view;
+    }
+
+    // ---- ground, walls, moats and buildings
+    build(its) {
+      for (const name of [...LAYERS, 'height']) this[name].set(this.base[name]);
+      this.site.fill(0);
+      if (its.earth) this.ground_(its.earth);
+      this.room('houses', 'building', Math.max(0, ...its.houses.map(h => h.nr)));
+      this.lively = [];
+      for (const h of its.houses) this.house(h, its);
+    }
+    ground_({ground, height}) {
+      const worldPoint = (x, y) => this.viewPoint(x, y, (4 - this.rotation) & 3);
+      const looks = (x, y) => {
+        if (x < 0 || y < 0 || x >= SIZE || y >= SIZE) return 0;
+        const [worldX, worldY] = worldPoint(x, y);
+        return ground[worldY * SIZE + worldX];
+      }, walls = this.looks.walls;
+      const mask = (x, y, same) => AROUND.reduce((all, [a, b], k) => all | (same(looks(x + a, y + b)) ? 1 << k : 0), 0);
+      const put = (n, of, m) => { const tile = of[m] || of[15] || Object.values(of)[0]; this.lay(n, tile); };
+      for (let y = 0; y < SIZE; y++) for (let x = this.rows[3 * y]; this.on(x, y) >= 0; x++) {
+        const [worldX, worldY] = worldPoint(x, y), n = this.tile(x, y), kind = looks(x, y), high = height[worldY * SIZE + worldX];
+        if (kind === MOAT) put(n, walls.moat, mask(x, y, k => k === MOAT));
+        else if (kind === PLANNED) this.logic[n] |= PLAN;
+        else if (WALLS[kind]) { put(n, walls[WALLS[kind]], mask(x, y, k => WALLS[k])); this.sideRows[n] = Math.max(0, this.sideRows[n] + high - (WALLS[kind] === 'crenel' ? FULL + 8 : FULL)); }
+        this.height[n] = high;
+      }
+    }
+    house(h, its) {
+      const all = this.looks.houses[h.kind], v = this.houses.view, at = (h.nr - 1) * this.houses.size, B = AT.building; if (!all) return;
+      let turn = h.variation ?? this.turnOf(h, its);
+      if ((this.rotation & 1) && (turn === 80 || turn === 81)) turn = turn === 80 ? 81 : 80;
+      else if ((this.rotation & 2) && (turn === 0 || turn === 15)) turn = turn === 0 ? 15 : 0;
+      const busy = h.staff > 0 && h.fares !== 'asleep' ? 1 : 0, most = all[0][0];
+      // the sample that is most like it: turned the same way, the same ware, as many of it, at work or not
+      const far = one => (one[0] === (turn ?? most) ? 0 : 1000) + (one[1] === h.ware ? 0 : h.kind === PILE ? 500 : 1) + (h.kind === PILE ? Math.abs(one[2] - h.stock) : 0) + (one[3] === busy ? 0 : 100);
+      const [, , , , record, tiles] = all.reduce((best, one) => far(one) < far(best) ? one : best);
+      const corner = this.viewPoint(h.x, h.y), opposite = this.viewPoint(h.x + h.wide - 1, h.y + h.deep - 1);
+      const x = Math.min(corner[0], opposite[0]), y = Math.min(corner[1], opposite[1]);
+      let p = 0; for (const [from, many] of DRAWN) for (let i = 0; i < many; i++, p += 2) v.setUint8(at + from + i, parseInt(record.slice(p, p + 2), 16));
+      v.setInt16(at + B.logicalState, 2, true); v.setInt16(at + B.buildingType, h.kind, true); v.setInt32(at + B.uid, h.uid, true); v.setInt16(at + B.x, x, true); v.setInt16(at + B.y, y, true); v.setInt32(at + B.renderColorPlayerID, h.owner, true);
+      for (let k = 0; k < 16; k++) v.setInt32(at + B.tileRefs + 4 * k, this.on(x + k % 4, y + (k >> 2)), true);
+      const footprint = tiles.map(([dx, dy]) => this.on(x + dx, y + dy)).filter(n => n >= 0);
+      const ground = common(footprint.map(n => this.base.height[n])) ?? 8;
+      const templateLevel = common(tiles.map(tile => tile[10]));
+      if (h.health >= h.most && h.kind >= 74 && h.kind <= 78) {
+        // Tower crack slots share the overlay record with doors and other intact details.
+        for (const slot of [0x6c, 0x70, 0x74, 0x78, 0x7c, 0x80, 0x84, 0x88]) v.setInt32(at + slot, 0, true);
+      }
+      for (const tile of tiles) {
+        const [a, b] = tile, n = this.on(x + a, y + b); if (n < 0) continue;
+        this.lay(n, tile.slice(2)); this.site[n] = h.nr; if (!its.earth) this.height[n] = Math.max(0, Math.min(255, ground + tile[10] - templateLevel));
+      }
+      const flag = this.looks.waves.indexOf(v.getInt32(at + B.overlayImageID, true));
+      this.lively.push([h.nr, flag, busy ? this.looks.moves[h.kind] : null]);
+    }
+    // which way a gate leads: where the people who went through it came out; and a drawbridge lies before its gate
+    turnOf(h, its) {
+      if (h.kind === BRIDGE) {
+        const gate = its.houses.find(g => GATES.includes(g.kind) && g.x <= h.x + h.wide && h.x <= g.x + g.wide && g.y <= h.y + h.deep && h.y <= g.y + g.deep); if (!gate) return null;
+        return turnOf(gate.x >= h.x + h.wide ? 1 : gate.x + gate.wide <= h.x ? -1 : 0, gate.y >= h.y + h.deep ? 1 : gate.y + gate.deep <= h.y ? -1 : 0);
+      }
+      if (!GATES.includes(h.kind)) return null;
+      const known = this.gate.get(h.uid); if (known) return known;
+      let along = 0; const inside = n => n % SIZE >= h.x && n % SIZE < h.x + h.wide && Math.floor(n / SIZE) >= h.y && Math.floor(n / SIZE) < h.y + h.deep;
+      for (const l of its.book.units.values()) for (let i = 1; i < l.tiles.length; i++) if (inside(l.tiles[i]) && inside(l.tiles[i - 1])) along += Math.abs(l.tiles[i] % SIZE - l.tiles[i - 1] % SIZE) - Math.abs(Math.floor(l.tiles[i] / SIZE) - Math.floor(l.tiles[i - 1] / SIZE));
+      if (!along) return null;
+      const turn = along > 0 ? 80 : 81;  // source: updateGatePassagePathLinkage 0x00499FA0
+      this.gate.set(h.uid, turn); return turn;
+    }
+    moveHouses(t, houses) {
+      const v = this.houses.view, B = AT.building, waves = this.looks.waves;
+      for (const [nr, flag, moves] of this.lively) {
+        const at = (nr - 1) * this.houses.size;
+        if (flag >= 0) v.setInt32(at + B.overlayImageID, waves[(flag + (t >> 1)) % waves.length], true);  // a new one every second tick, the same for all
+        for (const [slot, [every, frames]] of Object.entries(moves || {})) v.setInt32(at + (+slot ? B.extraAnimationSprite1 + 4 * (slot - 1) : B.animationFrame), frames[Math.floor((t + nr * 7) / every) % frames.length], true);
+      }
+    }
+
+    // ---- everybody
+    people(t, its) {
+      const {units, means} = its, v = this.room('units', 'unit', Math.max(0, ...units.map(u => u.nr))), U = AT.unit, houses = new Map(its.houses.map(h => [h.nr, h]));
+      for (const u of units) {
+        const P = this.looks.people[u.kind], n = this.on(u.x, u.y); if (!P || !P.gm || n < 0) continue;
+        const l = u.life, d = Math.max(0, upTo(l.did, t, first)), did = l.did[d], [, state] = did ? did[1].split('|') : [0, 0];
+        if (P.hidden.includes(+state)) continue;
+        const look = P.states[state] || {}, body = u.is.body, where = this.place(l, t, means), moves = body === 'walks' || body === 'climbs'; let turn = where.turn;
+        const aim = !moves && FIGHTS.has(body) && u.aim ? its.where(u.aim, t) : null;
+        if (aim && (aim[0] !== u.x || aim[1] !== u.y)) turn = Math.round(Math.atan2(aim[0] - u.x, u.y - aim[1]) / Math.PI * 4 + 8) % 8;
+        if (look.faces !== undefined && !moves) turn = look.faces;
+        if (turn < 0) for (let k = upTo(l.ticks, t); k > 0 && turn < 0; k--) turn = turnOf(l.tiles[k] % SIZE - l.tiles[k - 1] % SIZE, Math.floor(l.tiles[k] / SIZE) - Math.floor(l.tiles[k - 1] / SIZE));
+        if (turn < 0) turn = 4;
+        const p = this.picture(P, look, {u, turn, body, moves, went: where.went, since: did ? did[0] : l.born, t}); if (p <= 0) continue;
+        const at = (u.nr - 1) * this.units.size, h = (name, value) => v.setInt16(at + U[name], value, true), i = (name, value) => v.setInt32(at + U[name], value, true), [dx, dy] = where.off ? TURN[where.turn] : [0, 0];
+        const colour = {owner: u.owner, some8: u.uid & 7, some9: u.uid % 9, none: 0}[P.colour];
+        h('logicalState', 2); i('tile', n); i('uid', u.uid); h('unitType', u.kind); h('owner', u.owner); h('state', +state); i('gfxNumber', p); h('spriteID', P.gm); h('overlaySpriteID', P.over); h('graphicSize', P.size);
+        i('calculatedOwnerPlayerIndex', colour); h('displayColorPlayerID', colour); h('facingDirectionMapOrientationCorrected', turn); h('spriteOriginX', P.origin[0]); h('spriteOriginY', P.origin[1]);
+        h('orientationRelatedPositionX', Math.round(14 + (dx - dy) * 16 * where.off)); h('orientationRelatedPositionY', Math.round(8 + (dx + dy) * 8 * where.off));  // source: all standing ones of the saved games have 14 and 8
+        const house = houses.get(this.site[n]), gate = house && GATES.includes(house.kind);
+        v.setUint8(at + U.loweredViewHeightOffset, this.height[n]); h('buildingHeight', !house ? 0 : gate && !its.fighters.includes(u.kind) ? UNDER_GATE : this.looks.roofs[house.kind] || 0);
+        if (look.over) { i('overlayImageID', p + look.over[0]); h('overlayImageYOffset', look.over[1]); }
+        if (look.third) { i('imageID2', p + look.third[0]); h('imageID2YOffset_OR_trailImageID', look.third[1]); }
+      }
+    }
+    // Older files distinguish ripe from growing; anchor the other stages to observed harvest transitions.
+    appleStage(p, t) {
+      if (p.stage !== undefined) return p.stage;
+      if (p.fares === 'ripe') return 3;
+      const history = p.life.fared, at = upTo(history, t, first), last = history[at - 1], next = history[at + 1];
+      if (last?.[1] === 'ripe') {
+        const phase = APPLE_UNRIPE.findIndex(end => t - history[at][0] < end);
+        return phase < 0 ? 2 : [4, 5, 0, 1][phase];
+      }
+      const until = next?.[1] === 'ripe' ? next[0] - t : 1000 - (t - p.life.born);
+      return until > 500 ? 0 : until > 200 ? 1 : 2;
+    }
+    // ---- trees
+    plants(t, its) {
+      const v = this.room('trees', 'tree', Math.max(0, ...its.plants.map(p => p.nr))), T = AT.tree; this.swaying = [];
+      for (const p of its.plants) {
+        const own = this.looks.trees[p.kind], n = this.worldOn(p.x, p.y); if (!own || n < 0) continue;
+        const at = (p.nr - 1) * this.trees.size, i = (name, value) => v.setInt32(at + T[name], value, true), h = (name, value) => v.setInt16(at + T[name], value, true); let frame = 1, sways = false;
+        if (p.fares === 'scenery') frame = this.planted.get(this.on(p.x, p.y)) ?? 1;
+        else if (p.fares === 'falls') { const k = upTo(p.life.fared, t, first), [begins] = p.life.fared[k], ends = p.life.fared[k + 1]?.[0] ?? begins + 50; frame = Math.round(FALLS[0] + (FALLS[1] - FALLS[0]) * Math.min(1, (t - begins) / (ends - begins))); }
+        else if (p.fares === 'lies') frame = LIES; else if (p.fares === 'withers') frame = WITHERED;
+        else {
+          const base = p.kind === APPLE ? APPLE_IMAGES[this.appleStage(p, t)] : GROWN.find(([logs]) => p.logs >= logs)?.[1];
+          frame = (base ?? 75) + 1; sways = true;
+        }
+        i('spriteFrame', frame); h('treeGmID', own[0]); h('gmOriginX', own[1]); h('gmOriginY', own[2]); h('state', 2); i('uid', p.uid); i('tile', n); i('stage', p.logs);
+        if (p.kind === APPLE) i('appleTreeColorVariation', p.palette ?? APPLE_COLOURS[p.uid & 1]);
+        if (sways) this.swaying.push([at, frame - 1, (p.uid >>> 0) * 13]);
+      }
+    }
+  }
+
+  // A saved game goes on by itself: everybody walks the way the game has planned for him, and whoever stands goes on with what he does.
+  // All the rest is the saved moment itself. Nobody gets a new order here and nothing is hit: that only the game can tell.
+  class Foretold extends Acted {
+    take(buffer) {
+      const ready = super.take(buffer); this.began = this.tick; this.treeClock = null; this.stays.clear();
+      this.saved = ['units', 'houses', 'trees'].map(name => { const v = this[name].view, its = new Uint8Array(v.buffer, v.byteOffset, v.byteLength); return [its, its.slice()]; });
+      const T = AT.tree, v = this.trees.view; this.swaying = [];
+      for (let n = 0; n < this.trees.many; n++) {
+        const at = n * this.trees.size, kind = v.getInt16(at + T.treeType, true), frame = v.getInt32(at + T.spriteFrame, true);
+        if (v.getInt16(at + T.state, true) && [1, 2, 3, 4, APPLE].includes(kind) && frame > 0 && frame <= 100) {
+          const base = Math.floor((frame - 1) / 25) * 25;
+          this.swaying.push([at, base, Math.max(0, this.looks.sways.indexOf(frame - base))]);
+        }
+      }
+      return ready;
+    }
+    at(t, its) {
+      for (const [now, then] of this.saved) now.set(then);
+      if (t > this.began) { this.people(t, its); this.moveHouses(t); }
+      this.tick = t; this.treeClock = t > this.began ? t - this.began : null; this.sort();
+    }
+    people(t, {units, means}) {
+      const v = this.units.view, U = AT.unit;
+      for (const u of units) {
+        const at = (u.nr - 1) * this.units.size, P = this.looks.people[u.kind], l = u.life; if (!P || !P.gm || v.getInt16(at + U.isHidden, true)) continue;
+        const get = name => v.getInt16(at + U[name], true), h = (name, value) => v.setInt16(at + U[name], value, true), i = (name, value) => v.setInt32(at + U[name], value, true);
+        const look = P.states[get('state')] || {}, was = v.getInt32(at + U.gfxNumber, true), faced = get('facingDirectionMapOrientationCorrected') & 7; let p = was;
+        if (l.ticks.length > 1) {  // on his way
+          const where = this.place(l, t, means), turn = where.turn < 0 ? faced : where.turn, body = u.is.body, moves = body === 'walks' || body === 'climbs', [dx, dy] = TURN[turn], n = this.on(u.x, u.y);
+          let x = 14 + (dx - dy) * 16 * where.off, y = 8 + (dx + dy) * 8 * where.off;
+          if (t < l.ticks[1]) { const part = (t - l.ticks[0]) / (l.ticks[1] - l.ticks[0]); x = get('orientationRelatedPositionX') * (1 - part) + (14 + (dx - dy) * 8) * part; y = get('orientationRelatedPositionY') * (1 - part) + (8 + (dx + dy) * 4) * part; }
+          h('orientationRelatedPositionX', Math.round(x)); h('orientationRelatedPositionY', Math.round(y)); h('facingDirectionMapOrientationCorrected', turn);
+          const walk = (look.wares && look.wares[u.load]) || look.walk || P.walk, [many, next] = walk && LOOPS[walk[0]] || LOOPS[16], begun = walk ? (was - walk[1] - (walk[0] === 17 ? faced * 16 : faced)) / next : -1;
+          p = this.picture(P, look, {u, turn, body, moves, went: where.went + (Number.isInteger(begun) && begun >= 0 && begun < many ? begun / STEPS : 0), since: t, t});
+          if (u.x + SIZE * u.y !== l.tiles[0] && n >= 0) { if (this.site[n] !== this.site[v.getInt32(at + U.tile, true)]) h('buildingHeight', 0); i('tile', n); v.setUint8(at + U.loweredViewHeightOffset, this.height[n]); h('terrainOrClimbHeight', 0); }
+        } else for (const [frames, every, from, turns, next] of look.still || P.still || []) {
+          const now = frames.findIndex(frame => from + turns[faced] + frame * next === was); if (now < 0) continue;
+          const step = now + Math.floor((t - this.began) / every); p = from + turns[faced] + (look.once ? frames[Math.min(frames.length - 1, step)] : frames[step % frames.length]) * next; break;
+        }
+        if (p <= 0 || p === was) continue;
+        i('gfxNumber', p);
+        for (const name of ['overlayImageID', 'imageID2']) { const other = v.getInt32(at + U[name], true); if (other > 0) i(name, other + p - was); }
+      }
+    }
+    moveHouses(t) {
+      const v = this.houses.view, B = AT.building, waves = this.looks.waves, gone = t - this.began;
+      for (let n = 0; n < this.houses.many; n++) {
+        const at = n * this.houses.size, flag = v.getInt32(at + B.overlayImageID, true), from = waves.indexOf(flag), moves = this.looks.moves[v.getInt16(at + B.buildingType, true)];
+        if (!v.getInt16(at + B.logicalState, true)) continue;
+        if (flag > 0 && from >= 0) v.setInt32(at + B.overlayImageID, waves[(from + (gone >> 1)) % waves.length], true);
+        if (moves && v.getInt16(at + B.buildingIsVisuallyActive, true)) for (const [slot, [every, frames]] of Object.entries(moves)) {
+          const where = at + (+slot ? B.extraAnimationSprite1 + 4 * (slot - 1) : B.animationFrame), now = frames.indexOf(v.getInt32(where, true)); if (now >= 0) v.setInt32(where, frames[(now + Math.floor(gone / every)) % frames.length], true);
+        }
+      }
+    }
+  }
+  return {Replay, Foretold};
+};
+if (typeof module !== 'undefined') module.exports = {replaysOf};

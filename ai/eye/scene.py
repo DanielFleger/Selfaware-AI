@@ -106,6 +106,33 @@ AT_THE_TREE = (
 # source: Logic1.hpp L_BOULDERS, L_IRON, L_OIL; shc-lexicon map_rules.json; BuildingType.hpp; ResourceType.hpp
 DEPOSITS = {4: (0x20000, 8, 20), 6: (0x80000, 4, 5), 7: (0x80000000, 1, 6)}
 KEEPS = range(40, 45)  # source: BuildingType.hpp
+# what a tile looks like, the first that fits: (its bits, the word of it, its number on the page). source of the bits: Logic1.hpp. A moat
+# that is only planned has a bit of its own, which goes when it is dug (planMoat, advanceMoatDigProgress 0x00500500); a crenellated wall
+# keeps the bit of a wall (placeWalls), and so does a low one
+OUTSIDE, GROUND = 0, 1
+LOOKS = (
+    (0x30, "border", 9),
+    (0x40000000, "moat", 4),
+    (0x4000, "moat_planned", 15),
+    (0x800, "stairs", 18),
+    (0x200 | 0x400000, "crenel", 16),
+    (0x10000, "low_wall", 17),
+    (0x100, "wall", 7),
+    (DEPOSITS[6][0], "iron", 13),
+    (DEPOSITS[4][0], "stone", 12),
+    (DEPOSITS[7][0], "pitch", 14),
+    (0x1, "sea", 2),
+    (0x100000, "river", 19),
+    (0x200000, "ford", 3),
+    (0x80, "rock", 5),
+    (0x20000000, "marsh", 8),
+    (0x1000000 | 0x2000000 | 0x4000000 | 0x8000000, "farm_field", 11),
+)
+# No attack takes health from these. source: BuildingTypeHasHealth 0x005B9458 in Stronghold Crusader.exe (read 01.01.2027), which
+# processDamageToBuilding and processEntityDamageToBuildingCollateral ask first. Stockpile, ruins, keeps, drawbridge, campfire, signpost,
+# parade grounds, campground, killing pit, pitch ditch, doors of a keep, pond. The pile of a quarry has no health at all (BuildingHP
+# 0x005BA218), and what has none is not hit either
+UNBREAKABLE = (10, 21, *range(39, 45), 49, 51, 52, 53, *range(55, 60), 67, 68, 71, 72, 73, 104)
 # who strolls about without a goal: burning man, drunk, healer, dog, jester, chicken, mother, child, juggler, fire-eater. Their way is
 # drawn by lot and the goal in their record is an old one. source: the callers of planRandomWalkForUnit, UnitType.hpp
 STROLLS = {2, 34, 35, 52, 57, 62, 63, 64, 65, 66}
@@ -205,6 +232,7 @@ class Land:
 
     def __init__(self, raw):
         magic, self.number, self.tick, pieces, self.born, *_ = HEAD.unpack_from(raw)
+        self.raw = raw  # as it came, for the page's view with the game's pictures (pictures.py)
         sizes = struct.unpack_from("<%dI" % pieces, raw, HEAD.size)
         at = HEAD.size + 4 * pieces
         if magic != b"LND1" or len(raw) != at + sum(sizes) + END.size:
@@ -244,6 +272,24 @@ class Land:
                 if number:
                     found.setdefault(number, []).append((x, y))
         return found
+
+    @cached_property
+    def looks(self):
+        """The number of what each tile looks like (LOOKS), in the order of the layers."""
+        known = {
+            what: next((number for bits, _, number in LOOKS if what & bits), GROUND)
+            for what in set(self.logic)
+        }
+        return bytes(map(known.__getitem__, self.logic))
+
+    def rolled(self, layer):
+        """A layer as SIZE x SIZE bytes, row by row, 0 outside the map."""
+        layer, found = bytes(layer), bytearray(SIZE * SIZE)
+        for y in range(SIZE):
+            begin, end = self.begins[y], self.ends(y)
+            at = y * SIZE + self.firsts[y]
+            found[at : at + end - begin] = layer[begin:end]
+        return bytes(found)
 
     @cached_property
     def deposits(self):
@@ -304,10 +350,11 @@ class Scene:
     def __init__(self, raw, land=None, tasks=None):
         magic, self.number, self.tick, self.view, self.seed, *rest = HEAD.unpack_from(raw)
         units, unit_size, buildings, building_size, self.land_number, self.born, *rest = rest
-        trees, tree_size, *_ = rest
+        trees, tree_size, things, thing_size, self.pictures_number = rest
         middle = HEAD.size + units * unit_size
         behind = middle + buildings * building_size
-        end = behind + trees * tree_size
+        last = behind + trees * tree_size
+        end = last + things * thing_size
         if (
             magic != b"EYE1"
             or len(raw) < end + END.size
@@ -321,7 +368,9 @@ class Scene:
         self.buildings = Records(
             raw[middle:behind], building_size, MEMORY["building"], GONE_BUILDING
         )
-        self.trees = Records(raw[behind:end], tree_size, MEMORY["tree"], GONE_TREE, "state")
+        self.trees = Records(raw[behind:last], tree_size, MEMORY["tree"], GONE_TREE, "state")
+        # whole, as they lay in memory, for the page's view with the game's pictures (pictures.py); the things only while it is looked at
+        self.raw, self.things = raw, things
         self.land = land
         # {place: {unit: (reason, verb, where or whom)}} - the orders of the SamurAIs that play here
         self.tasks = tasks or {}
@@ -393,9 +442,10 @@ class Scene:
     def course(self, nr):
         """[(tick, x, y)] - when he will be on each tile of his way, if nothing holds him up and he keeps his pace."""
         way, _, begun = self._plan(nr)
-        if not way:
+        pace = self.pace(nr)
+        if not way or pace is None:
             return []
-        part, progress = self.pace(nr) / PARTS, self.units.get(nr, "stepProgress")
+        part, progress = pace / PARTS, self.units.get(nr, "stepProgress")
         a_move = self.units.get(nr, "stateBasedSpeed") + 1  # so many parts he goes at once
         x, y = self.units.get(nr, "x"), self.units.get(nr, "y")
         begin = (
@@ -416,10 +466,12 @@ class Scene:
         return found
 
     def pace(self, nr):
-        """Ticks for one tile, as fast as he walks once nobody holds him up any more."""
+        """Ticks for one tile at an uninterrupted pace, or None without a valid speed."""
         get = self.units.get
         slow, run = get(nr, "calculatedMovementSpeed"), get(nr, "stateBasedSpeed")
         # source: updateUnits - a move every slow + run + delay + 1 ticks, of run + 1 parts; the delay wears off (held_up)
+        if run < 0 or slow + run + 1 <= 0:
+            return None
         return PARTS * (slow + run + 1) / (run + 1)
 
     def unit(self, nr):
