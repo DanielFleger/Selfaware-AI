@@ -758,3 +758,23 @@ def test_emplacement_float_ties_identical_between_spread_and_direct_evaluation()
     assert len(res_spread) == 1
     assert res_spread[0].place == (0, 0)
     assert res_spread[0].value == pytest.approx(0.2)
+
+    # Arbitrarily close distinct floats (0.1 vs 0.1000000004) MUST NOT collapse into a tie!
+    distinct_targets = [(0, 0, 0.1), (4, 0, 0.1000000004)]
+    d_spread = emplacement.stands(
+        [(0, 0), (4, 0)], distinct_targets, [], reach=1, home=(0, 0), max_area=10000
+    )
+    d_direct = emplacement.stands(
+        [(0, 0), (4, 0)], distinct_targets, [], reach=1, home=(0, 0), max_area=1
+    )
+    assert d_spread == d_direct
+    assert len(d_spread) == 1 and d_spread[0].place == (4, 0)
+
+    # Dying own soldier MUST NOT reveal an otherwise hidden enemy assassin!
+    view_dying = {"players": [{"slot": 1, "team": 1}, {"slot": 2, "team": 2}]}
+    units_dying = [
+        {"nr": 1, "owner": 1, "type": 22, "x": 100, "y": 100, "dying": True},
+        {"nr": 2, "owner": 2, "type": situation.ASSASSIN, "x": 105, "y": 100},
+    ]
+    vis_dying = situation.visible_units(view_dying, units_dying, 1)
+    assert all(u["nr"] != 2 for u in vis_dying)

@@ -4329,7 +4329,9 @@ class Council:
         # unit's remaining walk to `rally_pt` (no launch_tick expiry before arrival), and use an
         # O(U + H) bounding-box + spatial-cell proximity check so 152x512 distant hostiles stay <1ms.
         staging_hold = False
-        rally_pt = st.rally_point or _standoff(home, enemy_keep, 32)
+        # Always stage at the 32-tile standoff point (never let a fast-majority `storm` median
+        # overwrite the staging rally point to `enemy_keep`).
+        rally_pt = _standoff(home, enemy_keep, 32)
         if st.mode == "assault" and not st.stage_released:
             wave_units = active_melee + active_ranged
             under_fire = any(fights.get(nr) is not None for nr in wave_units)
@@ -4367,11 +4369,11 @@ class Council:
             lord_exposed = (
                 enemy_lord_alive
                 and not lord_unreachable
-                and (lord_wounded or (his_def <= 6 and dist_target <= 45))
+                and (lord_wounded or (his_def == 0 and dist_target <= 30))
             )
-            already_assaulting = (
-                lord_finish_lock or needs_breach or dist_target <= 20 or min_melee_dist <= 18
-            )
+            # Do NOT let `needs_breach` (triggered at min_melee_dist <= 45) cancel staging when fast
+            # Knights arrive at the 32-tile rally point with a standing gatehouse.
+            already_assaulting = lord_finish_lock or dist_target <= 20 or min_melee_dist <= 18
             if already_assaulting or under_fire or lord_exposed or not wave_units:
                 st.stage_released = True
             else:
@@ -4396,28 +4398,36 @@ class Council:
                 ):
                     st.stage_released = True
                 elif (at_rally >= 1 or any_ahead) and eff_spread > _CAMPAIGN_STAGE_RADIUS:
-                    max_lag = float(max(rally_dists)) if rally_dists else 0.0
+                    # Track progress of the `ready_need`-th closest unit (75th percentile) so a
+                    # single stuck straggler or late reinforcement never cancels the hold for the
+                    # actively marching main body.
+                    sorted_dists = sorted(rally_dists)
+                    target_lag = float(sorted_dists[ready_need - 1])
                     if st.stage_start_tick is None:
                         st.stage_start_tick = tick
-                        st.stage_best_lag = max_lag
+                        st.stage_best_lag = target_lag
                         st.stage_last_progress_tick = tick
-                        # Scale hold timeout to the slowest lagging unit's remaining walk to rally_pt
+                        # Scale hold timeout to the `ready_need`-th unit's remaining walk to rally_pt
                         # (`table["pace"]` is ticks per tile: Knight/HA ~10.7, Arab Sword 32, Euro Sword 40).
                         pace_tbl = table.get("pace") or {}
-                        max_rem_ticks = 0.0
+                        rem_ticks_list = []
                         for nr, d_r in zip(wave_units, rally_dists, strict=True):
                             if d_r > _CAMPAIGN_STAGE_RADIUS:
                                 u_pace = float(pace_tbl.get(kinds.get(nr), 24.0) or 24.0)
-                                est_ticks = (d_r - _CAMPAIGN_STAGE_RADIUS) * u_pace
-                                if est_ticks > max_rem_ticks:
-                                    max_rem_ticks = est_ticks
+                                rem_ticks_list.append((d_r - _CAMPAIGN_STAGE_RADIUS) * u_pace)
+                            else:
+                                rem_ticks_list.append(0.0)
+                        rem_ticks_list.sort()
+                        need_rem_ticks = rem_ticks_list[ready_need - 1] if rem_ticks_list else 0.0
                         st.stage_wait_cap = min(
-                            3600,
-                            max(_CAMPAIGN_STAGE_MAX_WAIT, int(math.ceil(max_rem_ticks * 1.25))),
+                            4500,
+                            max(_CAMPAIGN_STAGE_MAX_WAIT, int(math.ceil(need_rem_ticks * 1.25))),
                         )
-                    elif max_lag <= st.stage_best_lag - 1.0:
-                        st.stage_best_lag = max_lag
+                    elif target_lag <= st.stage_best_lag - 1.0:
+                        st.stage_best_lag = target_lag
                         st.stage_last_progress_tick = tick
+                        # Refresh campaign stall watchdog while lagging slow units actively close!
+                        st.last_progress_tick = tick
                     wait_cap = (
                         st.stage_wait_cap
                         if st.stage_wait_cap is not None

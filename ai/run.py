@@ -3042,7 +3042,7 @@ class Player:
         ):
             picture["catapult_range"] = int(self.rules.unit_range[siege.facts.CATAPULT])
         self.survey(view, picture, seen)
-        self._evaluate_mind(view, picture, visible)
+        self._evaluate_mind(view, picture, living_visible)
         return picture
 
     def _bind_mind_pack(self, pack, policy=None, *, slot=None):

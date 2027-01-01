@@ -195,9 +195,11 @@ def stands(
 
     has_float_weights = any(isinstance(val, float) for _, _, val in active_targets)
     if has_float_weights:
-        min_pos = min(val for _, _, val in active_targets)
-        weight_scale = 1_000_000_000 if min_pos >= 1e-6 else 1_000_000_000_000
-        scaled_targets = [(x, y, max(1, round(val * weight_scale))) for x, y, val in active_targets]
+        # Exact IEEE-754 power-of-2 integer scaling: zero rounding loss, preserves arbitrarily close
+        # distinct floats (e.g. 0.1 vs 0.1000000004) with exact int prefix/direct parity!
+        ratios = [(x, y, float(val).as_integer_ratio()) for x, y, val in active_targets]
+        weight_scale = max(den for _, _, (_, den) in ratios)
+        scaled_targets = [(x, y, num * (weight_scale // den)) for x, y, (num, den) in ratios]
     else:
         weight_scale = 1
         scaled_targets = [(x, y, int(val)) for x, y, val in active_targets]

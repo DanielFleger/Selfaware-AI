@@ -570,7 +570,7 @@ def visible_units(view, units, me):
     for u in units:
         owner = u["owner"]
         kind = u["type"]
-        if owner == me and kind in _SOLDIER_TYPES:
+        if owner == me and kind in _SOLDIER_TYPES and not u.get("dying"):
             soldiers.append((u["x"], u["y"]))
         elif kind == ASSASSIN and owner in enemies:
             has_enemy_assassin = True
@@ -611,7 +611,7 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=(), *, fight=None, 
     enemies_set = frozenset(enemies)
     mine = [u for u in seen if u["owner"] == me]
     own = [u for u in units or () if u["owner"] == me]  # with what units_seen() added for her own
-    soldiers = [spot(u) for u in mine if u["type"] in _SOLDIER_TYPES]
+    soldiers = [spot(u) for u in own if u["type"] in _SOLDIER_TYPES and not u.get("dying")]
     has_enemy_assassin = any(u["type"] == ASSASSIN and u["owner"] in enemies_set for u in seen)
     soldier_buckets = _SoldierGrid(soldiers, ASSASSIN_SEEN) if has_enemy_assassin else None
     hostile = [

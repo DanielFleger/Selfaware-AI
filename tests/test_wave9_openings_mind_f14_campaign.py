@@ -1923,3 +1923,170 @@ def test_campaign_staging_gate_holds_at_120_and_200_tiles_and_handles_same_class
         c_perf.decide(s_perf)
     med_ms = (time_mod.perf_counter() - t0) * 1000.0 / 5.0
     assert med_ms < 25.0, f"_campaign() regressed on 152x512 hostiles: {med_ms:.2f}ms"
+
+
+def test_wave92_mind_ignores_dying_corpses_and_staging_handles_fast_majority_and_gatehouse():
+    """Astra P1 + Opus Must-Fixes #1 & #2:
+    1. `_evaluate_mind()` receives `living_visible` so a dying assassin (state 111 / HP 0) NEVER
+       triggers `home_threat_count=1` or `emergency_home_defense` under either fairness profile.
+    2. Fast majority (12 Horse Archers + 8 Arab Swordsmen) at 120 & 200 tiles holds cleanly at
+       the 32-tile standoff without jumping to `enemy_keep` or stalling (`campaign_stalled`).
+    3. Fast Knights with a standing enemy gatehouse at 120 tiles STILL hold at rally_point."""
+    # 1. Mind ignores dead assassin corpses (state 111 and health 0) under BOTH fairness profiles!
+    for fp in ("fair_human_strict", "fair_vs_shc_ai"):
+        p, _ = _make_player(slot=2)
+        p._bind_mind_pack(_pack_with("sovereign"))
+        p.fairness_profile = fp
+        p.castles = {2: (100, 100), 4: (280, 280)}
+        p.standing = lambda _v: {2: (100, 100), 4: (280, 280)}
+        p.leads = lambda _v: True
+        for dead_row in (
+            [501, 4, facts.ASSASSIN, 106, 100, 111, 106, 100, 1000, 0],
+            [502, 4, facts.ASSASSIN, 106, 100, 1, 106, 100, 0, 0],
+        ):
+            view = {
+                "view": run.MATCH_VIEW,
+                "tick": 1200,
+                "seed": 42,
+                "map": "Test",
+                "players": [
+                    {
+                        "slot": 2,
+                        "team": 1,
+                        "human_entry": 1,
+                        "current_ai": 16,
+                        "popularity": 8000,
+                        "population": 24,
+                        "housing": 32,
+                        "tax_level": 3,
+                        "rations": 2,
+                        "pop_food": 0,
+                        "pop_crowding": 0,
+                        "pop_fear": 0,
+                        "pop_ale": 0,
+                        "pop_religion": 0,
+                        "pop_fair": 0,
+                        "goods": [0] * 24,
+                    },
+                    {"slot": 4, "team": 2, "human_entry": -1, "current_ai": 13, "goods": [0] * 24},
+                ],
+                "buildings": {f"2:{economy.MARKET_TYPE}": 1, f"4:{army.POST_TYPE}": 1},
+                "units": {},
+            }
+            seen = {
+                "tick": 1200,
+                "units": {
+                    "columns": [
+                        "number",
+                        "owner",
+                        "type",
+                        "x",
+                        "y",
+                        "state",
+                        "walk_x",
+                        "walk_y",
+                        "health",
+                        "melee_target",
+                    ],
+                    "rows": [
+                        [1, 2, facts.LORD, 100, 100, 1, 100, 100, 150000, 0],
+                        [10, 2, facts.ARCHER, 103, 100, 1, 103, 100, 10000, 0],
+                        dead_row,
+                    ],
+                },
+                "buildings": {
+                    "columns": ["number", "owner", "type", "x", "y", "health"],
+                    "rows": [],
+                },
+            }
+            p.mind_last_tick = -9999
+            p.sight(view, seen)
+            assert p.mind_decision is not None
+            assert p.mind_decision.military_intent.action != "emergency_home_defense"
+            assert p.mind_state is not None
+            assert int(p.mind_state.store.get("home_threat_count", current_tick=1200).value) == 0
+
+    # 2. Fast-majority 12/8 march at 120 AND 200 tiles (no rally jump to keep, no campaign_stalled!)
+    for keep_dist in (120, 200):
+        c = army.Council()
+        keeps = {1: (100, 200), 3: (100 + keep_dist, 200)}
+        ha_x, sw_x = 104.0, 104.0
+        held_ticks = 0
+        release_gap = None
+        for tick in range(1000, 8000, 40):
+            s = _make_campaign_pic(
+                tick=tick,
+                melee_pos=(round(sw_x), 200),
+                ranged_pos=(round(ha_x), 200),
+                melee_n=8,
+                ranged_n=12,
+                keeps=keeps,
+                defence={3: 6},
+            )
+            orders = c.decide(s)
+            st = c._campaign_state
+            assert st.last_recall_reason != "campaign_stalled", (
+                f"fast-majority march stalled at {keep_dist} tiles!"
+            )
+            if st.phase == "stage" and not st.stage_released:
+                held_ticks += 40
+            if st.stage_released and held_ticks > 0:
+                release_gap = abs(ha_x - sw_x)
+                break
+            for o in orders:
+                if o["verb"] == "move":
+                    tx = float(o["to"][0])
+                    if 200 in o["units"]:
+                        step = 40.0 / 10.7
+                        ha_x = min(tx, ha_x + step) if tx > ha_x else max(tx, ha_x - step)
+                    if 100 in o["units"]:
+                        step = 40.0 / 32.0
+                        sw_x = min(tx, sw_x + step) if tx > sw_x else max(tx, sw_x - step)
+        assert held_ticks >= 400, f"expected full hold at {keep_dist} tiles, got {held_ticks}"
+        assert release_gap is not None and release_gap <= army._CAMPAIGN_STAGE_RADIUS + 2
+
+    # 3. Fast Knights + slow Swordsmen at 120 tiles WITH standing enemy gatehouse still hold cleanly!
+    c_gate = army.Council()
+    keeps_g = {1: (100, 200), 3: (220, 200)}
+    kn_x, sw_x = 104.0, 104.0
+    held_gate = 0
+    gap_gate = None
+    gate_house = SimpleNamespace(owner=3, kind=facts.GATEHOUSE_SMALL_TYPE, corner=(212, 200))
+    for tick in range(1000, 6000, 40):
+        s = _make_campaign_pic(
+            tick=tick,
+            melee_pos=(round(sw_x), 200),
+            ranged_pos=(round(kn_x), 200),
+            melee_n=16,
+            ranged_n=4,
+            keeps=keeps_g,
+            defence={3: 6},
+        )
+        s["houses"] = {77: gate_house}
+        for i in range(8):
+            s["positions"][100 + i] = (round(kn_x), 200)
+            s["kinds"][100 + i] = facts.KNIGHT
+        for i in range(8, 16):
+            s["positions"][100 + i] = (round(sw_x), 200)
+            s["kinds"][100 + i] = facts.ARAB_SWORDSMAN
+        for i in range(4):
+            s["positions"][200 + i] = (round(kn_x), 200)
+            s["kinds"][200 + i] = facts.HORSE_ARCHER
+        orders = c_gate.decide(s)
+        st = c_gate._campaign_state
+        if st.phase == "stage" and not st.stage_released:
+            held_gate += 40
+        if st.stage_released and held_gate > 0:
+            gap_gate = abs(kn_x - sw_x)
+            break
+        for o in orders:
+            if o["verb"] == "move":
+                tx = float(o["to"][0])
+                if 100 in o["units"]:
+                    step = 40.0 / 10.7
+                    kn_x = min(tx, kn_x + step) if tx > kn_x else max(tx, kn_x - step)
+                if 108 in o["units"]:
+                    step = 40.0 / 32.0
+                    sw_x = min(tx, sw_x + step) if tx > sw_x else max(tx, sw_x - step)
+    assert held_gate >= 400, f"gatehouse cancelled Knights hold (held={held_gate})"
+    assert gap_gate is not None and gap_gate <= army._CAMPAIGN_STAGE_RADIUS + 2
