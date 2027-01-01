@@ -11649,7 +11649,9 @@ class Player:
                         # squadmates are still actively marching to it, and NEVER blacklist a
                         # reachable destination that the squad actually reached (`<= 2.0` tiles)!
                         marching_dests = {
-                            wh_dest[o] for o in move_u if o not in idle_rt and o in wh_dest
+                            d
+                            for o, d in wh_dest.items()
+                            if o in positions_rt and o not in idle_rt and wh_mode.get(o) == "move"
                         }
                         snapped_arrived_set = set()
                         for nr in move_u:
@@ -12465,7 +12467,11 @@ class Player:
                                 wh_no_way_a = self._worker_hunt_no_way = set()
                             idle_wh = set(picture.get("idle") or ())
                             marching_dests_a = {
-                                prev_wh_d[o] for o in far_u if o not in idle_wh and o in prev_wh_d
+                                d
+                                for o, d in prev_wh_d.items()
+                                if o in positions
+                                and o not in idle_wh
+                                and prev_wh_m.get(o) == "move"
                             }
                             snapped_at_a = set()
                             for u in far_u:
@@ -14408,10 +14414,22 @@ class Player:
             if told.answer == "no_way":
                 self.no_way[verb, tuple(aim)] = first
                 if (order.get("because") or {}).get("role") == "worker_hunt":
-                    wh_nw = getattr(self, "_worker_hunt_no_way", None)
-                    if wh_nw is None:
-                        wh_nw = self._worker_hunt_no_way = set()
-                    wh_nw.add((int(aim[0]), int(aim[1])))
+                    aim_nw = (int(aim[0]), int(aim[1]))
+                    units_set_nw = {int(u) for u in units}
+                    wh_d_nw = getattr(self, "_worker_hunt_dest", None) or {}
+                    wh_m_nw = getattr(self, "_worker_hunt_mode", None) or {}
+                    others_marching_to_aim = any(
+                        o not in units_set_nw
+                        and wh_m_nw.get(o) == "move"
+                        and d == aim_nw
+                        and o in positions
+                        for o, d in wh_d_nw.items()
+                    )
+                    if not others_marching_to_aim:
+                        wh_nw = getattr(self, "_worker_hunt_no_way", None)
+                        if wh_nw is None:
+                            wh_nw = self._worker_hunt_no_way = set()
+                        wh_nw.add(aim_nw)
                 self.council.forget(units)
                 self._forget_worker_hunt(units)
                 self.once(
@@ -14423,7 +14441,7 @@ class Player:
                     self.council.forget(units)
                 self._forget_worker_hunt(units)
                 self.once(
-                    "Takt %d: Die Lord-Sperre des Befehlskanals hat den Befehl auf Ziel %s verworfen."
+                    "Takt %d: Die Lord-Sperre des Befehlskanals hat den Angriff auf Einheit %s verworfen."
                     % (tick, aim)
                 )
             elif told.answer == "not_stamped":

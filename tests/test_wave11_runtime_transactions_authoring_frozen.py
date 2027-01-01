@@ -3803,11 +3803,17 @@ def test_wave11_8_astra_single_stalled_straggler_and_reached_weave_dest_never_fa
     assert alt_moves
     accepted_alt = alt_moves[0]
 
-    # Tick 4080 & 4120: straggler 200 stays stalled idle at (60,190) for 2 consecutive looks,
-    # while the 11 squadmates actively march (`not idle`) to (75,188) and (90,186)!
-    for tk, march_xy in ((4080, (75, 188)), (4120, (90, 186))):
+    # Tick 4080, 4120 (straggler nudges (60,190)->(61,190) so Council re-emits sub-order ONLY for
+    # straggler!), and 4160 (straggler retry returns `no_way` while 11 squadmates still march!):
+    # shared `accepted_alt` MUST NEVER be globally blacklisted or redirect the 11 squadmates!
+    for tk, march_xy, strag_xy, fail_no_way in (
+        (4080, (75, 188), (60, 190), False),
+        (4120, (90, 186), (61, 190), False),
+        (4160, (105, 184), (62, 190), True),
+    ):
         nh.orders.clear()
-        pos_ov = {nr: march_xy for nr in marching_11}
+        nh.reject_first = fail_no_way
+        pos_ov = {**{nr: march_xy for nr in marching_11}, straggler: strag_xy}
         p1.lead({"tick": tk}, _pic1(tk, pos_ov, [straggler]))
         assert accepted_alt not in p1._worker_hunt_no_way
         redirected_marching = [
