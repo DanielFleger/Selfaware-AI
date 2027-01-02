@@ -15,6 +15,14 @@ const replaysOf = (Sight, AT) => {
   const WALLS = {7: 'wall', 17: 'wall', 18: 'wall', 16: 'crenel'}, MOAT = 4, PLANNED = 15;  // what a tile looks like. source: ai/eye/scene.py LOOKS
   const PLAN = 0x4000, GRASS = 0x8000;  // # source: Logic1.hpp
   const HIDDEN = 255, BEFORE = [1, 2, 3, 4, 5, 6, 7, 8].map(k => [k, k]);  // the tiles that may hide one: straight before it on the screen. # source: updateLogicAndMiscDisplayLayers 0x004F70F0
+  const PILED = 2, TREE = 0x2000, FIELD = 0x3000000, CLOSE = 0x13002e00;  // # source: Logic1.hpp; CLOSE: building, keep, tree, field, crenellation, stairs
+  const LATER = 0x10, PASSED = 10;  // # source: MiscDisplay.hpp; gatePassageCountdown in updateUnitFadeAndVisibilityNearStructures
+  const SMALL = new Set([0, 6, 20, 51, 55, 56, 66, 67, 68]), THICK = new Set([41, 42, 43, 44, 45, 46, 47, 75, 76, 77, 78]);  // # source: DAT_BuildingDefinedData.cpp, BuildingFlag1Defaults that are 0 and BuildingFlag2Defaults that are 1
+  const BY_WALL = [[1, 1], [2, 2], [0, 1], [1, 0]], BY_HOUSE = [[1, 1], [0, 1], [1, 0], [1, 2], [2, 1], [2, 2], [2, 3], [3, 2], [3, 3]];  // # source: updateLogicAndMiscDisplayLayers 0x004F70F0
+  const CHAINS = [79, 80, 77, 78];  // of a lowered bridge, by its direction. # source: UpdateDrawBridge.cpp
+  const UNSEEN = 31, WORKS = 4, OPEN = 5;  // # source: renderBlendStrength of what is not to be seen, animAdvanceThrottle of the houses, updateVisuallyActiveState 0x00410290
+  const QUARRY = [[1, 1, 2], [2, 122, 0], [3, 123, 1], [4, 193, 3]];  // those who wait for the others: [place, picture, from how many men on]. # source: UpdateQuarry.cpp
+  const OVEN = 134, HEAT = [24, 20, 16, 12, 16, 20, 24];  // how the smoke of the smelter fades, by its picture. # source: UpdateIronMine.cpp
   // the hovels of a player go round through these looks in the order he builds them. # source: placeWorkshopOrHovel 0x00506BD0; the pictures from 541 hovels of 35 saved games
   const HOVEL = 1, HOVELS = [70764, 70780, 70796, 70812, 71191, 71207, 71223];  // # source: the line above
   // 100 ms between normal sway images at the documented 40 ticks/s game speed.
@@ -41,7 +49,9 @@ const replaysOf = (Sight, AT) => {
   // UnitState.hpp and UpdateLord/UpdateSpearman: the last pose remains while the game fades it over 32 updates.
   const DISAPPEAR = 110, FIRST_DEATH = 111, LAST_DEATH = 116, CORPSE = 117, FADE_TICKS = 32;
   const FADES = 109, AT_A_DOOR = 24;  // # source: UnitState.hpp US_FADE_IN_OR_OUT; in three matches a door took 15 to 19 ticks, a new trade or a siege tent 30 to 36
+  const LONG_SHOT = 100, ABOVE = 70;  // # source: UnitsStateConstants.hpp, ShotAimElevation; the first in eighths of a tile
   const falling = state => state >= FIRST_DEATH && state <= LAST_DEATH;
+  const STAIRWAYS = new Set([75, 76, 77, 78]);  // in these towers the tower itself says where people are held back. # source: UpdateTower2.cpp to UpdateTower5.cpp
   const states = new Map();  // what a key of the lives says about the state
   const stateOf = did => { if (!did) return 0; let state = states.get(did[1]); if (state === undefined) states.set(did[1], state = +(did[1].split('|')[1] ?? 0)); return state; };
   // where the state somebody is in at the d-th thing he did began; kept for every life, for some do a thousand things in one state
@@ -56,6 +66,31 @@ const replaysOf = (Sight, AT) => {
     const frame = Math.floor(elapsed / every);
     return from + turns[turn] + frames[once ? Math.min(frames.length - 1, frame) : frame % frames.length] * step;
   };
+  // one movement after the other, and then others again and again; without others he keeps the last picture
+  const along = ([once, again], turn, elapsed) => {
+    const walk = rows => { for (const row of rows) { const long = row[0].length * row[1]; if (elapsed < long) return stillPicture(row, turn, elapsed); elapsed -= long; } };
+    const first = walk(once); if (first !== undefined) return first;
+    if (!again.length) return stillPicture(once[once.length - 1], turn, Infinity, true);
+    elapsed %= again.reduce((sum, row) => sum + row[0].length * row[1], 0); return walk(again);
+  };
+  const chosen = (lot, ways, u, aims) => ways[lot === 'aim' ? Math.min(aims, ways.length - 1) : u[lot] & ways.length - 1];
+  // how long he only stands before he sits down. The lot the game gives everybody at his birth is in no recording; his own number stands for it
+  const restOf = ({rests: [every, mask, times, plus], ahead}, u) => Math.max(0, (u.uid & mask) * times + plus - (u.nr & ahead)) * every;
+  // what looks.py COURSES tells of somebody who stands or shoots; null while he only stands there
+  const coursePicture = (its, u, turn, elapsed, {aims = 0, seats = true, sat = false} = {}) => {
+    let way = chosen(its.lot, seats || !its.wall ? its.of : its.wall, u, aims);
+    if (its.rests) { const rest = restOf(its, u); if (!seats || elapsed < rest) return null; elapsed -= rest; } else if (its.ahead) elapsed += (u.nr & its.ahead) * (way[0][0] || way[1][0])[1];
+    if (sat && its.up) way = [[its.up, ...way[0]], way[1]];
+    return along(way, turn, elapsed);
+  };
+  // the same for somebody of whom only the picture he shows is known: the one he shows a while later
+  const courseFrom = (its, u, turn, picture, gone) => {
+    const own = chosen(its.lot, its.of, u, 0);
+    for (const way of [own, ...its.of, ...its.wall || []]) { let elapsed = 0; for (const [frames, every, from, turns, step] of way.flat()) { const now = frames.findIndex(frame => from + turns[turn] + frame * step === picture); if (now >= 0) return along(way, turn, elapsed + now * every + gone); elapsed += frames.length * every; } }
+    return picture;
+  };
+  // of several movements the ones that are more than the picture they end with; the game shows that one for a tick
+  const lively = [new WeakMap(), new WeakMap()], movements = (rows, least) => { const kept = lively[least - 1]; let most = kept.get(rows); if (!most) { most = rows.filter(one => new Set(one[0]).size > least); kept.set(rows, most = most.length ? most : rows); } return most; };
   const fallPicture = (look, turn, elapsed) => {
     const row = look.still[0], [frames, every] = row;
     if (elapsed >= frames.length * every && look.end !== undefined) return look.end;
@@ -121,7 +156,9 @@ const replaysOf = (Sight, AT) => {
     }
     // his stay on the i-th of his tiles: since T, until `next`; the first `into` ticks he still comes, the last `out` ticks he goes already
     stay(l, i, means) {
-      const T = l.ticks[i], next = l.ticks[i + 1], walks = d => { const m = d >= 0 && means[l.did[this.drawnBy(l, d)][1]]; return !!m && (m.body === 'walks' || m.body === 'climbs'); };
+      const T = l.ticks[i], next = l.ticks[i + 1], 
+        // who shoots, fights or thinks may be on his way all the same: the third part of what he does tells it
+        walks = d => { if (d < 0 || falling(stateOf(l.did[d]))) return false; if (l.did[d][1].split('|')[2] === '1') return true; const m = means[l.did[this.drawnBy(l, d)][1]]; return !!m && (m.body === 'walks' || m.body === 'climbs'); };
       const step = (a, b) => { if (a === undefined || b === undefined) return -1; const dx = b % SIZE - a % SIZE, dy = Math.floor(b / SIZE) - Math.floor(a / SIZE); return Math.abs(dx) > 1 || Math.abs(dy) > 1 ? -1 : turnOf(dx, dy); };
       const came = step(l.tiles[i - 1], l.tiles[i]), goes = step(l.tiles[i], l.tiles[i + 1]), half = this.pace(l, i) / 2;
       let stops = Infinity, starts = T; const d = upTo(l.did, T, first), end = next ?? Infinity;
@@ -131,14 +168,14 @@ const replaysOf = (Sight, AT) => {
       const stay = {i, many: l.did.length, tiles: l.ticks.length, T, next, came, goes, into, out};
       this.stays.set(l.uid, stay); return stay;
     }
-    picture(P, look, {u, turn, body, moves, went, since, t}) {
+    picture(P, look, {u, turn, body, moves, went, since, t, how}) {
       const walk = (look.wares && look.wares[u.load]) || look.walk || P.walk;
-      let rows = look.still || (look.walk ? null : P.still);
+      if (look.course && !moves) { const p = coursePicture(look.course, u, turn, t - since, how); if (p !== null) return p; }
+      let rows = look.course ? null : look.still || (look.walk ? null : P.still);
       // who stands in a state that only has steps keeps the one he stopped with. source: updateUnits, loopFrame16 only goes on with processUnitMove
       if (walk && (moves || !rows)) { const [many, next] = LOOPS[walk[0]] || LOOPS[16]; return walk[1] + (walk[0] === 17 ? turn * 16 : turn) + Math.round(went * STEPS) % many * next; }
       if (!rows) return 0;
-      const shows = one => new Set(one[0]).size;
-      if (look.once || FIGHTS.has(body)) { const most = rows.filter(one => shows(one) > 2); if (most.length) rows = most; }
+      rows = movements(rows, look.once || FIGHTS.has(body) ? 2 : 1);
       return stillPicture(rows[u.uid % rows.length], turn, t - since, look.once);
     }
 
@@ -214,7 +251,7 @@ const replaysOf = (Sight, AT) => {
     // the match as it was at tick t. its: {units, houses, plants} of the page's moment(t), `means`: what the keys of the lives mean, `earth`:
     // {ground, height, version} where the recording has them, `where(aim, t)`: the tile of what somebody goes at, `book`: all the lives
     at(t, its, rotation = 0) {
-      this.rotate(rotation);
+      this.rotate(rotation); this.atWork = this.workers(t, its.units);
       this.build(its);
       this.tick = this.treeClock = t; this.moveHouses(t, its.houses); this.people(t, its); this.plants(t, its);
     }
@@ -225,12 +262,32 @@ const replaysOf = (Sight, AT) => {
       return had.view;
     }
 
+    // Whether those who stand on a tile are drawn only after the next five rows, so that the ground before them does not cut off their feet: so it is in the
+    // open, but not behind something high, which is to cover them. source: updateLogicAndMiscDisplayLayers 0x004F70F0; the same on 2,250,353 of the
+    // 2,250,616 tiles of the saved games, nearly all others are the stairs in towers
+    heldBack(n, x, y, hidden) {
+      const {height, logic} = this, own = height[n]; if (!own || hidden) return this.kindAt(n) === BRIDGE;
+      if (logic[n] & CLOSE) return false;
+      for (const [a, b] of TURN) { const m = this.on(x + a, y + b); if (m < 0) continue; if (own > 8 && own !== height[m] || logic[m] & TREE) break; if (logic[m] & FIELD) return false; }
+      if (BY_HOUSE.slice(0, 3).some(([a, b]) => { const m = this.on(x + a, y + b); return m >= 0 && height[m] > own + 2; })) return false;
+      if (logic[n] & WALL) return !BY_WALL.some(([a, b]) => { const m = this.on(x + a, y + b), kind = m < 0 ? 0 : this.kindAt(m); return THICK.has(kind) || kind === PILE && a < 2; });
+      return !BY_HOUSE.some(([a, b]) => { const m = this.on(x + a, y + b); return m >= 0 && (logic[m] & (BUILDING | ROOF) && !SMALL.has(this.kindAt(m)) || a !== b && logic[m] & WALL && !(logic[m] & PILED)); });
+    }
+    // Who goes through a gate is not drawn between its two ends: he would shine through its wall. source: updateUnitFadeAndVisibilityNearStructures and
+    // renderMap 0x004E8CF0; in the saved games 17 of 24 under a gate were unseen, the others on the step in or out. There he is seen for 15 frames more
+    underGate(l, t) {
+      const {i, T, next, came, goes, into, out} = this.stays.get(l.uid), on = k => this.worldOn(l.tiles[k] % SIZE, Math.floor(l.tiles[k] / SIZE)), gate = k => k >= 0 && GATES.includes(this.kindAt(on(k)));
+      if (!gate(i) && (t - T >= PASSED || !gate(i - 1) || this.logic[on(i)] & WALL)) return false;
+      const steps = next !== undefined && goes >= 0 && t >= next - out && t >= T + into, from = steps ? i : came < 0 ? i : i - 1;
+      return ![from, steps ? i + 1 : i].some(k => this.misc[on(k)] & LATER);
+    }
+
     // ---- ground, walls, moats and buildings
     // Only tiles that look different are laid anew: first the ground of the map, then walls and moats, then the buildings in their order.
     build(its) {
       const signs = new Map(), other = new Set(), passages = its.houses.filter(h => h.kind === BRIDGE || GATES.includes(h.kind)).map(h => h.uid).join();
       for (const h of its.houses) {
-        const sign = [h.uid, h.owner, this.working(h), h.ware, h.kind === PILE ? h.stock : 0, h.health >= h.most, h.kind, h.variation].join('.') + (h.kind === BRIDGE || GATES.includes(h.kind) ? passages : '');
+        const sign = [h.uid, h.owner, this.working(h), this.staffed(h), this.looks.work?.[h.kind]?.clock ? h.staff : 0, h.ware, h.kind === PILE ? h.stock : 0, h.health >= h.most, h.kind, h.variation].join('.') + (h.kind === BRIDGE || GATES.includes(h.kind) ? passages : '');
         signs.set(h.nr, sign); if (this.stood.get(h.nr)?.sign !== sign) other.add(h.nr);
       }
       for (const nr of this.stood.keys()) if (!signs.has(nr)) other.add(nr);
@@ -265,7 +322,7 @@ const replaysOf = (Sight, AT) => {
       const near = new Set(tiles), others = [], {height, sideRows, misc} = this;
       if (tiles.size < TILES / 2) for (const n of tiles) {
         const x = this.xs[n], y = this.ys[n];
-        for (const [a, b] of [[1, 0], [0, 1], ...BEFORE]) { const behind = this.on(x - a, y - b); if (behind >= 0) near.add(behind); }
+        for (const [a, b] of [...TURN, ...BY_HOUSE, ...BEFORE]) { const behind = this.on(x - a, y - b); if (behind >= 0) near.add(behind); }
       }
       const high = (x, y) => { const n = this.on(x, y); return n < 0 ? 0 : height[n]; };
       for (const n of near) {
@@ -274,14 +331,34 @@ const replaysOf = (Sight, AT) => {
           const left = high(x, y + 1), right = high(x + 1, y); rows = Math.max(0, own - Math.min(250, left, right, high(x + 1, y + 1)));
           if (rows) half = (left >= own ? 1 : 0) | (right >= own ? 2 : 0);
         }
-        const seen = own && rows !== HIDDEN ? misc[n] & ~3 | half : misc[n];
+        const later = this.heldBack(n, x, y, rows === HIDDEN) || STAIRWAYS.has(this.kindAt(n)) && misc[n] & LATER;
+        const seen = (own && rows !== HIDDEN ? misc[n] & ~3 | half : misc[n]) & ~LATER | (later ? LATER : 0);
         if (!tiles.has(n) && (rows !== sideRows[n] || seen !== misc[n])) others.push(n);
         sideRows[n] = rows; misc[n] = seen;
       }
       return others;
     }
     // An older book has no beer activity flag. A staffed inn alone does not establish one.
-    working(h) { return h.active ?? (h.kind !== INN && h.staff > 0 && h.fares !== 'asleep'); }
+    staffed(h) { return h.active ?? (h.kind !== INN && h.staff > 0 && h.fares !== 'asleep'); }
+    // In a workshop work goes on only while its worker is in it. In the saved games every house with him in it was open, and none without him.
+    working(h) { return this.looks.work?.[h.kind]?.rows ? this.atWork.has(h.nr) : this.staffed(h); }
+    // {place of a house: since when its worker is at it, and whether he only makes ready}: what he does there names the house
+    workers(t, units) {
+      this.trades ||= new Map(Object.values(this.looks.work || {}).filter(its => its.rows).map(its => [its.by, its.in])); const found = new Map();
+      for (const u of units) {
+        const states = this.trades.get(u.kind), {did} = u.life, d = states ? upTo(did, t, first) : -1, k = d < 0 ? -1 : states.indexOf(stateOf(did[d])); if (k < 0) continue;
+        if (String(did[d][2])[0] === 'b') found.set(+did[d][2].slice(1), {since: did[phaseStart(did, d)][0], ready: k > 0});
+      }
+      return found;
+    }
+    // what is to be seen of the work in a house: [picture, how far it has faded, picture beside]
+    workAt(its, {since, ready}, t) {
+      const gone = ready ? 0 : t - since, whole = its.rows.reduce((sum, [row]) => sum + row.length, 0), again = its.rows.slice(its.again).reduce((sum, [row]) => sum + row.length, 0);
+      let step = Math.floor(gone / WORKS), k = 0; if (step >= whole) { step = (step - whole) % again; k = its.again; }
+      while (step >= its.rows[k][0].length) step -= its.rows[k++][0].length;
+      const [row, fades, beside] = its.rows[k];
+      return [row[step], fades < 0 ? step ? Math.max(0, Math.round(UNSEEN + fades * (WORKS * (step - 1) + gone % WORKS + 1))) : UNSEEN : Math.min(UNSEEN, fades * step), beside];
+    }
     // the tiles whose ground has changed since the last time, and their neighbours: a wall looks as those beside it do
     moved({ground, height}) {
       const found = new Set(), had = this.earth;
@@ -310,18 +387,27 @@ const replaysOf = (Sight, AT) => {
       if (h.kind === BRIDGE && turn != null) turn = this.viewTurn(turn);
       else if ((this.rotation & 1) && (turn === 80 || turn === 81)) turn = turn === 80 ? 81 : 80;
       else if ((this.rotation & 2) && (turn === 0 || turn === 15)) turn = turn === 0 ? 15 : 0;
-      const busy = this.working(h) ? 1 : 0, most = all[0][0], lies = [];
+      const busy = this.staffed(h) ? 1 : 0, most = all[0][0], lies = [];
       // the sample that is most like it: turned the same way, the same ware, as many of it, at work or not
       const far = one => (one[0] === (turn ?? most) ? 0 : 1000) + (one[1] === h.ware ? 0 : h.kind === PILE ? 500 : 1) + (h.kind === PILE ? Math.abs(one[2] - h.stock) : 0) + (one[3] === busy ? 0 : 100);
       const [templateTurn, , , , record, tiles] = all.reduce((best, one) => far(one) < far(best) ? one : best);
       // Ordinary directional building sheets use a bank of width² parts for each facing. Variation 8 has its own fixed bank.
-      const shift = h.kind === HOVEL ? this.number_(HOVELS[this.roundOf(h, its.book)]) - Math.min(...tiles.map(tile => this.number_(tile[2])))
+      let shift = h.kind === HOVEL ? this.number_(HOVELS[this.roundOf(h, its.book)]) - Math.min(...tiles.map(tile => this.number_(tile[2])))
         : NORTH_HOUSES.has(h.kind) && templateTurn < 8 ? (((templateTurn - 2 * this.rotation) & 7) - templateTurn) * tiles.length : 0;
       const corner = this.viewPoint(h.x, h.y), opposite = this.viewPoint(h.x + h.wide - 1, h.y + h.deep - 1);
       const x = Math.min(corner[0], opposite[0]), y = Math.min(corner[1], opposite[1]);
       let p = 0; for (const [from, many] of DRAWN) for (let i = 0; i < many; i++, p += 2) v.setUint8(at + from + i, parseInt(record.slice(p, p + 2), 16));
       v.setInt16(at + B.logicalState, 2, true); v.setInt16(at + B.buildingType, h.kind, true); v.setInt32(at + B.uid, h.uid, true); v.setInt16(at + B.x, x, true); v.setInt16(at + B.y, y, true); v.setInt32(at + B.renderColorPlayerID, h.owner, true);
       for (let k = 0; k < 16; k++) v.setInt32(at + B.tileRefs + 4 * k, this.on(x + k % 4, y + (k >> 2)), true);
+      if (this.looks.work?.[h.kind]?.rows) {  // its roof is off while somebody is in it. source: updateBuildingGraphicsLayer 0x00506370
+        const was = v.getInt16(at + B.buildingIsVisuallyActive, true) ? 1 : 0, off = v.getInt32(at + B.visuallyActiveSpriteID, true), open = this.working(h) && off > 1 ? 1 : 0;
+        if (open !== was) shift += (open - was) * (off - v.getInt32(at + B.spriteID, true) - v.getInt32(at + B.keepSpriteVariantOffset, true));
+        v.setInt16(at + B.buildingIsVisuallyActive, open, true); v.setInt16(at + B.tickRelatedVisuallyActiveIndicator, open * OPEN, true);
+      }
+      if (h.kind === BRIDGE) {  // no recording says whether it is raised: it is shown lowered, also where the sample of its direction was a raised one. source: UpdateDrawBridge
+        const way = templateTurn >> 1 & 3; v.setUint8(at + B.drawBridgeState1, 0); v.setInt32(at + B.animationFrame, 1 + 8 * way, true); v.setInt32(at + B.displayOwnerFlag, 1, true);
+        CHAINS.forEach((chain, k) => v.setInt32(at + B.extraAnimationSprite1 + 4 * k, k === way ? chain : 0, true));
+      }
       const footprint = tiles.map(([dx, dy]) => this.on(x + dx, y + dy)).filter(n => n >= 0);
       const ground = common(footprint.map(n => this.base.height[n])) ?? 8;
       // Gate tiles sit above the passage, and a bridge's banks sit above its span.
@@ -337,7 +423,7 @@ const replaysOf = (Sight, AT) => {
         lies.push([n, tile.slice(2), shift, its.earth ? null : Math.max(0, Math.min(255, ground + platform + tile[10] - templateLevel))]);
       }
       const flag = this.looks.waves.indexOf(v.getInt32(at + B.overlayImageID, true));
-      return {lively: [h.nr, flag, busy ? this.looks.moves[h.kind] : null], tiles: lies};
+      return {lively: [h.nr, flag, busy ? this.looks.moves[h.kind] : null, this.looks.work?.[h.kind], busy ? h.staff ?? 1 : 0], tiles: lies};
     }
     // which of the looks a hovel has: how many his owner built before it, those that are gone among them
     roundOf(h, book) {
@@ -383,11 +469,26 @@ const replaysOf = (Sight, AT) => {
     }
     moveHouses(t, houses) {
       const v = this.houses.view, B = AT.building, waves = this.looks.waves;
-      for (const [nr, flag, moves] of this.lively) {
+      for (const [nr, flag, moves, work, staffed] of this.lively) {
         const at = (nr - 1) * this.houses.size;
         if (flag >= 0) v.setInt32(at + B.overlayImageID, waves[(flag + Math.floor(t / 2)) % waves.length], true);  // a new one every second tick, the same for all
         for (const [slot, [every, frames]] of Object.entries(moves || {})) v.setInt32(at + (+slot ? B.extraAnimationSprite1 + 4 * (slot - 1) : B.animationFrame), frames[Math.floor((t + nr * 7) / every) % frames.length], true);
+        if (!work) continue;
+        if (work.clock) { this.goRound(at, work.clock, t + nr * 7, staffed); continue; }
+        const now = this.atWork.get(nr), turn = Math.floor((t + nr * 7) / WORKS), [picture, blend, beside] = now ? this.workAt(work, now, t) : [0, UNSEEN, 0];
+        v.setInt16(at + B.renderAnimation, now ? 1 : 0, true); v.setInt32(at + B.animationFrame, picture, true); v.setInt16(at + B.renderBlendStrength, blend, true);
+        if (work.fire) v.setInt32(at + B.extraAnimationSprite1, now ? work.fire[turn % work.fire.length] : 0, true); else if (work.rows.some(row => row[2] !== null)) v.setInt32(at + B.extraAnimationSprite1, beside, true);
+        if (work.smoke) v.setInt32(at + B.extraAnimationSprite1 + 4, staffed ? work.smoke[turn % work.smoke.length] : 0, true);
       }
+    }
+
+    // the men of a quarry or an iron mine, who are pictures of the house: all there go round, too few stand, nobody is not to be seen. source: UpdateQuarry, UpdateIronMine
+    goRound(at, {every, need, slots, states}, t, men) {
+      const v = this.houses.view, B = AT.building, put = (place, picture) => v.setInt32(at + B.extraAnimationSprite1 + 4 * (place - 1), picture, true);
+      const step = Math.floor(t / every) % slots[1].length; if (men >= need) for (const place in slots) put(place, slots[place][step]); else for (const place in slots) put(place, 0);
+      if (need > 1) { if (men < need) QUARRY.forEach(([place, picture, least]) => put(place, men >= least ? picture : 0)); return; }
+      const does = men < need ? 0 : states[1][step], oven = men < need ? 0 : states[2][step], heat = oven ? slots[2][step] - OVEN >> 2 : 0;
+      v.setInt16(at + B.state, does, true); v.setInt16(at + B.extraAnimationState1, oven, true); v.setUint8(at + B.smelterBlendStrength, HEAT[Math.min(heat, HEAT.length - 1)]);
     }
 
     // Use the last falling pose in CORPSE and DISAPPEAR. Some kinds skip CORPSE and hold their pose in the fall's frame table.
@@ -403,6 +504,19 @@ const replaysOf = (Sight, AT) => {
       const pose = look?.once && look.still ? look : corpse?.still ? corpse : P.states[FIRST_DEATH];
       const blend = state === DISAPPEAR ? Math.min(FADE_TICKS, t - did[start][0]) : 0;
       return {p: pose?.still ? fallPicture(pose, turn, settled ? Infinity : t - did[start][0]) : null, blend, look: pose};
+    }
+    // whether somebody shoots level (0), down from above (1) or up from below (2); far shots are always level. source: acquireShootTarget.cpp
+    aims(whom, u, high, its, houses) {
+      const other = typeof whom === 'string' && whom[0] === 'u' && (its.numbered ||= new Map(its.units.map(one => [one.nr, one]))).get(+whom.slice(1)), n = other ? this.worldOn(other.x, other.y) : -1;
+      if (n < 0 || 8 * Math.max(Math.abs(other.x - u.x), Math.abs(other.y - u.y)) > LONG_SHOT) return 0;
+      const more = high - this.height[n] - (other.draw?.[2] ?? this.standingOn(other, n, houses.get(this.site[n]), false, its.fighters));
+      return more > ABOVE ? 1 : more < -ABOVE ? 2 : 0;
+    }
+    // whether he sat on the ground before he began what he does at the d-th entry
+    sat(P, u, d) {
+      const did = u.life.did; let s = phaseStart(did, d) - 1; while (s >= 0 && !stateOf(did[s])) s = phaseStart(did, s) - 1;
+      const course = s >= 0 && P.states[stateOf(did[s])]?.course; if (!course?.rests || !did[s + 1]) return false;
+      return did[s + 1][0] - this.since(u.life, s) > restOf(course, u);
     }
     // Older books have no unit height. Use the tile's walkable flag, not the height of the whole building.
     standingOn(u, n, house, moves, fighters) {
@@ -427,15 +541,18 @@ const replaysOf = (Sight, AT) => {
         const k = did ? this.drawnBy(l, d) : d, by = l.did[k], look = P.states[stateOf(by)] || (by && P.walk ? {walk: P.walk} : {}), body = by ? (means[by[1]] || u.is).body : u.is.body, until = k < d ? l.did[k + 1][0] : t;
         const where = this.place(l, t, means), moves = body === 'walks' || body === 'climbs'; let turn = where.turn;
         const aim = !moves && FIGHTS.has(body) && by && by[2] ? its.where(by[2], t) : null;
-        if (aim && (aim[0] !== u.x || aim[1] !== u.y)) turn = Math.round(Math.atan2(aim[0] - u.x, u.y - aim[1]) / Math.PI * 4 + 8) % 8;
+        const facing = aim && (aim[0] !== u.x || aim[1] !== u.y) ? Math.round(Math.atan2(aim[0] - u.x, u.y - aim[1]) / Math.PI * 4 + 8) % 8 : -1, apart = look.course?.apart;
+        if (facing >= 0 && !apart) turn = facing;
         if (look.faces !== undefined && !moves) turn = look.faces;
         if (turn < 0) for (let k = upTo(l.ticks, t); k > 0 && turn < 0; k--) turn = turnOf(l.tiles[k] % SIZE - l.tiles[k - 1] % SIZE, Math.floor(l.tiles[k] / SIZE) - Math.floor(l.tiles[k - 1] / SIZE));
         if (turn < 0) turn = 4;
         turn = this.viewTurn(turn);
         const death = this.deathPose(P, u, d, state, turn, t);
         if (death?.blend === FADE_TICKS) continue;
-        const since = by ? this.since(l, k) : l.born;
-        let p = death?.p ?? this.picture(P, look, {u, turn, body, moves, went: where.went, since, t: until});
+        const since = !by ? l.born : look.course?.lot === 'aim' ? l.did[phaseStart(l.did, k)][0] : this.since(l, k);  // every shot begins anew
+        const house = houses.get(this.site[n]), rise = u.draw?.[2] ?? this.standingOn(u, n, house, moves, its.fighters);
+        const how = look.course && {aims: look.course.lot === 'aim' ? this.aims(by[2], u, this.height[n] + rise, its, houses) : 0, seats: !(this.logic[n] & (ROOF | WALL)), sat: !!look.course.up && this.sat(P, u, k)};
+        let p = death?.p ?? this.picture(P, look, {u, turn, body, moves, went: where.went, since, t: until, how});
         if (u.kind === PEASANT && state === CAMPFIRE && !moves) {
           const captured = u.draw?.[7];
           // Campfire substates are absent from old books. Keep a seated or standing pose for the whole wait.
@@ -452,19 +569,18 @@ const replaysOf = (Sight, AT) => {
         h('logicalState', 2); i('tile', n); i('uid', u.uid); h('unitType', u.kind); h('owner', u.owner); h('state', +state); i('gfxNumber', p); h('spriteID', P.gm); h('overlaySpriteID', P.over); h('graphicSize', P.size);
         i('calculatedOwnerPlayerIndex', colour); h('displayColorPlayerID', horseArcher ? u.owner : colour); h('facingDirectionMapOrientationCorrected', turn); h('spriteOriginX', P.origin[0]); h('spriteOriginY', P.origin[1]);
         const ax = 14 + (dx - dy) * 16 * where.off, ay = 8 + (dx + dy) * 8 * where.off; h('orientationRelatedPositionX', Math.round(ax)); h('orientationRelatedPositionY', Math.round(ay)); parts[2 * u.nr - 2] = ax - Math.round(ax); parts[2 * u.nr - 1] = ay - Math.round(ay);  // source: all standing ones of the saved games have 14 and 8
-        const house = houses.get(this.site[n]);
-        // Replay tiles inherit batching flags from the map packet. Ground units must be drawn before the buildings in front of them.
-        const rise = u.draw?.[2] ?? this.standingOn(u, n, house, moves, its.fighters), batch = u.draw?.[5] ?? 0;
+        const batch = u.draw?.[5] ?? 0;
         if (u.draw) {
           const [, terrain, , offset, submerged] = u.draw;
           h('terrainOrClimbHeight', terrain); h('offsetGraphicsHeight', offset);
           v.setInt8(at + U.negativeHeight, submerged);
         } else v.setUint8(at + U.loweredViewHeightOffset, this.height[n]);
         h('buildingHeight', rise);
-        i('renderBatchMode', batch || (rise <= 2 ? -1 : 0));
+        i('renderBatchMode', batch); if (rise <= 0 && this.underGate(l, t)) i('vanish', 1);
         const layers = death?.look ?? look;
         if (layers.over) { i('overlayImageID', p + layers.over[0]); h('overlayImageYOffset', layers.over[1]); }
         else if (layers.overlay) i('overlayImageID', stillPicture(layers.overlay, turn, until - since, layers.once));
+        else if (look.course?.under) i('overlayImageID', coursePicture({lot: look.course.lot, of: look.course.under}, u, apart ? (facing < 0 ? turn : this.viewTurn(facing)) + apart & 7 : turn, until - since));
         if (layers.third) { i('imageID2', p + layers.third[0]); h('imageID2YOffset_OR_trailImageID', layers.third[1]); }
       }
     }
@@ -535,7 +651,8 @@ const replaysOf = (Sight, AT) => {
           const walk = (look.wares && look.wares[u.load]) || look.walk || P.walk, [many, next] = walk && LOOPS[walk[0]] || LOOPS[16], begun = walk ? (was - walk[1] - (walk[0] === 17 ? faced * 16 : faced)) / next : -1;
           p = this.picture(P, look, {u, turn, body, moves, went: where.went + (Number.isInteger(begun) && begun >= 0 && begun < many ? begun / STEPS : 0), since: t, t});
           if (u.x + SIZE * u.y !== l.tiles[0] && n >= 0) { if (this.site[n] !== this.site[v.getInt32(at + U.tile, true)]) h('buildingHeight', 0); i('tile', n); v.setUint8(at + U.loweredViewHeightOffset, this.height[n]); h('terrainOrClimbHeight', 0); }
-        } else for (const [frames, every, from, turns, next] of look.still || P.still || []) {
+        } else if (look.course) p = courseFrom(look.course, u, faced, was, t - this.began);
+        else for (const [frames, every, from, turns, next] of look.still || P.still || []) {
           const now = frames.findIndex(frame => from + turns[faced] + frame * next === was); if (now < 0) continue;
           const step = now + Math.floor((t - this.began) / every); p = from + turns[faced] + (look.once ? frames[Math.min(frames.length - 1, step)] : frames[step % frames.length]) * next; break;
         }

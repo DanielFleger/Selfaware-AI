@@ -132,6 +132,14 @@ def test_the_lines_alone_tell_the_same_lives(game, tmp_path):
     assert [much["g2"] for _, much in lives.players[2]] == [40, 41, 42, 43, 44]
 
 
+def test_a_new_trade_is_known_by_what_somebody_does_where_no_line_tells_it():
+    lives = lifes.Lives()
+    lives.add({"t": 1, "n": [[5, 1005, 3, 1, 950, 10, 10]], "s": [[5, "1|0|0||0", 0, 0]]})
+    lives.add({"t": 4, "s": [[5, "4|4|0||0", "b7", 0]]})
+    lives.add({"t": 6, "s": [[5, "4|1|0||0", 0, 0]]})
+    assert lives.units[1005].been == [(1, 3, 1, 10), (4, 3, 4, 10)]
+
+
 def test_a_number_that_somebody_else_has_now_is_another_life(game):
     lives = lifes.Lives()
     game.unit(4, world.ARCHER, world.HERS, (100, 200))

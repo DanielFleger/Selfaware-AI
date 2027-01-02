@@ -48,6 +48,11 @@ def test_one_line_holds_all_that_the_lines_before_it_told(many):
     assert whole([json.loads(json.dumps(told))]).line() == told
 
 
+def test_a_new_trade_is_known_by_what_somebody_does_where_no_line_tells_it():
+    now = whole(LINES[:1] + [{"t": 2, "s": [[5, "4|4|0||0", "b7", 0]]}])
+    assert now.units[5]["kind"] == 4 and now.units[5]["owner"] == 3 and now.units[4]["kind"] == 73
+
+
 @pytest.mark.parametrize("begin", range(1, 9))
 def test_a_piece_goes_on_as_the_match_did(tmp_path, begin):
     put(tmp_path / "home", "lives_77_1_1.jsonl.gz")

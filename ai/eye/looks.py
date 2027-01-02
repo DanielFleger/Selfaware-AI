@@ -115,6 +115,114 @@ def rows(text, tables, *, layered=False):
     return {"walk": walk, "still": still, **({"overlay": overlay} if overlay else {})}
 
 
+def way(lot, every, base, step, *those, **more):
+    return {"lot": lot, "every": every, "base": base, "step": step, "of": those, **more}
+
+
+# What a fighter does while he stands or shoots, one movement after the other: {kind: {state: way(by what it is chosen, ticks a picture, first picture, step,
+# one line for each choice: "once, one after the other > then again and again")}}. Chosen by: nr - the number of the unit; uid - the lot the game gives each
+# unit at its birth, which no recording tells, so the unit's own number stands for it; aim - level, from above, from below. A name is a table of the game,
+# =n a single picture; @ another first picture, : other ticks. rests: who has just begun to stand still does so for (lot & mask) * times + plus pictures;
+# ahead: the first pictures the game leaves out, number & ahead; up: how he gets up again; wall: what he does where nobody sits down (None: he only stands)
+# under: the second picture, horse or rider; apart: the rider turns by himself, to whom he shoots at, and his pictures begin so many turns further on
+COURSES = {  # source: UpdateCrusaderArcher.cpp, UpdateCrossbowman.cpp and so on, each for its kind; the states in Units/States/UnitState_*.hpp
+    22: {
+        4: way("aim", 3, 249, 8, "crusaderArcherDrawArrow >"),
+        5: way("aim", 3, 313, 8, "crusaderArcherAimLevel >", "crusaderArcherAimUp@441 >", "crusaderArcherAimDown@537 >"),
+        6: way("aim", 3, 377, 8, "crusaderArcherShoot >", "crusaderArcherShoot@473 >", "crusaderArcherShoot@569 >"),
+        7: way("nr", 3, 640, 4, "> crusaderArcherCheer"),
+        8: way("nr", 6, 688, 1, "> crusaderArcherIdleStanding2", "> crusaderArcherIdleStanding1", up="archerStandUp@704"),
+        11: way("nr", 3, 704, 1, "crusaderArcherSitDown > crusaderArcherSitting1 crusaderArcherSitting2", rests=(31, 4, 3), ahead=15, wall=None),
+    },
+    23: {
+        1: way("uid", 4, 144, 1, "> crossbowmanIdle2", "> crossbowmanIdle1"),
+        2: way("uid", 4, 128, 1, "> crossbowmanIdle4", "> crossbowmanIdle3"),
+        4: way("aim", 3, 393, 8, "crossbowmanWindCrossbow >"),
+        5: way("aim", 3, 225, 8, "crossbowmanAimLevel >", "crossbowmanAimUp >", "crossbowmanAimDown >"),
+        6: way("aim", 3, 225, 8, "crossbowmanShootLevel >", "crossbowmanShootUp >", "crossbowmanShootDown >"),
+    },
+    24: {
+        1: way("nr", 6, 560, 1, "> spearmanIdle1", "> spearmanIdle2", "> spearmanIdle3", "> spearmanIdle4"),
+        2: way("nr", 4, 544, 1, "> spearmanIdle6", "> spearmanIdle5"),
+        6: way("uid", 5, 477, 4, "> spearmanCheer2", "> spearmanCheer1"),
+    },
+    25: {
+        1: way("uid", 3, 200, 1, "pikemanIdle2@192:4 pikemanSitDown > pikemanSitting1 pikemanSitting2", "pikemanIdle1@192:4 pikemanSitDown > pikemanSitting1 pikemanSitting2", ahead=7, wall=("> pikemanIdle2@192:4", "> pikemanIdle1@192:4")),
+        2: way("uid", 4, 192, 1, "> pikemanIdle2", "> pikemanIdle1"),
+        3: way("uid", 5, 121, 8, "> pikemanCheer2", "> pikemanCheer1"),
+    },
+    26: {1: way("nr", 3, 432, 1, "> macemanIdle1"), 2: way("uid", 4, 416, 1, "> macemanIdle3", "> macemanIdle2"), 3: way("nr", 5, 349, 4, "> macemanCheer")},
+    27: {1: way("nr", 6, 321, 1, "> swordsmanIdle1", "> swordsmanIdle2", "> swordsmanIdle3", "> swordsmanIdle4"), 3: way("nr", 5, 344, 1, "> swordsmanCheer")},
+    28: {
+        1: way("nr", 6, 249, 8, "> knightRiderIdle", under=("> knightHorseIdle2@377", "> knightHorseIdle1@873")),
+        3: way("nr", 9, 249, 8, "> knightRiderCheer", under=("> knightHorseCheer@473",)),
+    },
+    30: {
+        1: way("nr", 6, 392, 1, *("engineerSitDown > " + " ".join("engineerSitting%d" % n for n in order) for order in ((1, 2, 2, 4, 6, 7), (2, 3, 4, 5, 7, 1), (3, 2, 5, 6), (2, 4, 6, 7, 1, 2)))),  # which one is next the game draws by lot
+        2: way("nr", 4, 376, 1, "> engineerStandingIdle2", "> engineerStandingIdle1"),
+    },
+    37: {1: way("uid", 3, 400, 1, "> monkIdle2", "> monkIdle1"), 2: way("uid", 4, 384, 1, "> monkIdle4", "> monkIdle3")},
+    70: {
+        4: way("aim", 3, 473, 8, "arabianArcherDrawArrow >", "arabianArcherDrawArrow@665 >", "arabianArcherDrawArrow >"),
+        5: way("aim", 3, 473, 8, "arabianArcherAim >", "arabianArcherAim@665 >", "arabianArcherAim >"),
+        6: way("aim", 3, 473, 8, "arabianArcherShoot >", "arabianArcherShoot@665 >", "arabianArcherShoot@281 >"),
+        7: way("nr", 3, 876, 1, "> arabianArcherCheer"),
+        8: way("nr", 1, 0, 1, "> =867", "> =866"),
+        11: way("nr", 3, 864, 1, *("arabianArcherSitDown > arabianArcherSitting%d:5" % n for n in (1, 2, 3, 4)), rests=(15, 1, 3), ahead=15, wall=None),
+    },
+    71: {1: way("nr", 6, 256, 1, "> slaveIdle1", "> slaveIdle2", "> slaveIdle3", "> slaveIdle4"), 2: way("nr", 4, 272, 1, "> slaveIdle6", "> slaveIdle5")},
+    72: {
+        4: way("aim", 3, 449, 8, "slingerLoadSling >", "slingerLoadSling@545 >", "slingerLoadSling@353 >"),
+        5: way("aim", 1, 449, 8, "slingerSwingSling >", "slingerSwingSling@545 >", "slingerSwingSling@353 >"),
+        6: way("aim", 2, 449, 8, "slingerThrow >", "slingerThrow@545 >", "slingerThrow@353 >"),
+        8: way("nr", 6, 648, 1, "> slingerIdleStanding2", "> slingerIdleStanding1", up="slingerStandUp@664"),
+        11: way("nr", 4, 664, 1, "slingerSitDown > slingerSitting1", "slingerSitDown > slingerSitting2", rests=(7, 1, 2), ahead=15, wall=None),
+    },
+    73: {1: way("nr", 6, 784, 1, "> assassinIdle1", "> assassinIdle2", "> assassinIdle3", "> assassinIdle4")},
+    74: {4: way("aim", 2, 329, 8, "> =1", under=("horseArcherShootDraw horseArcherShootHold > horseArcherShootRelease horseArcherShootDraw horseArcherShootHold",), apart=2)},
+    75: {1: way("nr", 4, 368, 1, *("> arabianSwordsmanIdle%d" % n for n in (1, 2, 3, 4))), 3: way("nr", 5, 352, 1, "> arabianSwordsmanCheer")},
+    76: {
+        4: way("aim", 7, 313, 8, "fireThrowerPrepareThrow >"),
+        5: way("aim", 2, 313, 8, "fireThrowerAim >"),
+        6: way("aim", 3, 313, 8, "fireThrowerThrow >"),
+        8: way("nr", 4, 544, 1, "> fireThrowerIdle4", "> fireThrowerIdle3"),
+        11: way("nr", 4, 560, 1, "> fireThrowerIdle1", "> fireThrowerIdle2"),
+    },
+}  # fmt: skip
+
+
+def courses(tables):
+    """COURSES with the pictures themselves: {kind: {state: {"lot", "of": [[rows once, rows again and again], ...], ...}}}, a row as in `rows`."""
+    found = {}
+    for kind, its in COURSES.items():
+        for state, told in its.items():
+
+            def row(word, told=told):
+                name, base, every = re.fullmatch(r"(=?\w+)(?:@(\d+))?(?::(\d+))?", word).groups()
+                frames = [int(name[1:])] if name[0] == "=" else list(tables[name])
+                frames = frames[: next((n for n, one in enumerate(frames) if one <= 0), None)]
+                turns = [turn * told["step"] // 8 for turn in range(8)] if told["step"] > 1 else [0] * 8
+                return [frames, int(every or told["every"]), int(base or told["base"]), turns, told["step"]]
+
+            both = lambda text, row=row: [[row(word) for word in part.split()] for part in text.split(">")]  # noqa: E731
+            course = {"lot": told["lot"], "of": [both(text) for text in told["of"]]}
+            if "rests" in told:
+                course["rests"] = [told["every"], *told["rests"]]
+            course |= {"ahead": told["ahead"]} if "ahead" in told else {}
+            course |= {"up": row(told["up"])} if "up" in told else {}
+            course |= {"wall": told["wall"] and [both(text) for text in told["wall"]]} if "wall" in told else {}
+            course |= {"under": [both(text) for text in told["under"]]} if "under" in told else {}
+            course |= {"apart": told["apart"]} if "apart" in told else {}
+            found.setdefault(kind, {})[state] = course
+    return found
+
+
+def drawn(source, exe):
+    """{name: the pictures} of the game's tables of movements, each with the zero it ends with."""
+    with open(os.path.join(source, "Map", "AnimationFrameData.hpp"), encoding="utf-8") as file:
+        return {name: struct.unpack("%sb" % many, exe.read(PROPERTIES + 0x8B78 + int(at, 16), int(many))) for name, many, at in re.findall(r"char (\w+)\[(\d+)\]; // (0x\w+)", file.read())}
+
+
 def code(source, exe):
     """{kind: {state: rows}}, the kinds that hide nothing of their own; and the names of the states."""
     units = os.path.join(source, "Map", "Units")
@@ -122,8 +230,7 @@ def code(source, exe):
     for path in glob.glob(os.path.join(units, "States", "*.hpp")):
         with open(path, encoding="utf-8", errors="replace") as file:
             states |= {name: int(number, 0) for name, number in re.findall(r"\b(US\w*)\s*=\s*(0x[0-9a-fA-F]+|\d+)", file.read())}
-    with open(os.path.join(source, "Map", "AnimationFrameData.hpp"), encoding="utf-8") as file:
-        tables = {name: struct.unpack("%sb" % many, exe.read(PROPERTIES + 0x8B78 + int(at, 16), int(many))) for name, many, at in re.findall(r"char (\w+)\[(\d+)\]; // (0x\w+)", file.read())}
+    tables = drawn(source, exe)
     does = {}
     for path in glob.glob(os.path.join(units, "Update*.cpp")):
         with open(path, encoding="utf-8", errors="replace") as file:
@@ -159,7 +266,7 @@ def moves(source, exe):
         name = re.sub(r"^(Good|Bad)Building|s?Workshop$", "", os.path.basename(path)[6:-4]).replace("Armorer", "Armourer").replace("HuntersPost", "HuntersHut")
         kind = kinds.get(name.upper())
         code = re.sub(r"\s+", " ", re.sub(r"//[^\n]*", "", open(path, encoding="utf-8").read()))
-        if kind is None or "animationFrame =" not in code:
+        if kind is None or kind in WORK or "animationFrame =" not in code:
             continue
         rows = []
         for name, its, after in re.findall(r"frame = (?:\(char\))? ?DAT_BuildingDefinedData ?\.(\w+Frames\w*) ?\[([^;]*);(.{0,420})", code, flags=re.I):
@@ -174,6 +281,100 @@ def moves(source, exe):
             found[kind] = {0: [4, frames]}  # source: animAdvanceThrottle, 4 in nearly all buildings of 35 saved games
     wings, sacks = (exe.read(BUILT + where["MillAnimationFrames%d" % n][0], 16) for n in (1, 2))  # source: UpdateMill; every second tick
     found[kinds["MILL"]] = {4: [2, [one for one in wings if one]], 1: [2, [one + 15 for one in sacks if one]]}
+    return found
+
+
+# What is to be seen in a house while its worker is in it: {kind of house: (kind of worker, the states he is in it: at work and making ready, the rows of
+# pictures one after the other, with which row it goes on after the last)}. A row: (the table, what is added to it, how it fades a tick: below zero it comes
+# into sight, above zero out of it, and then a step; the picture beside it or None, its steps from and to). What is made is not in the lives: crossbows,
+# swords and pikes are what most of the houses at work in the saved games make. source: UpdateFletchersWorkshop and its like, as they go in a skirmish
+WORK = {  # source: the Update*.cpp of each house and of its worker, DAT_BuildingDefinedData
+    3: (3, (5, 6), [("WoodcuttersHutAnimationFrames", 0, 0, None)], 0),
+    6: (10, (1,), [("PitchRigAnimationFrames2", 0, -1, None), *[("PitchRigAnimationFrames1", 0, 0, None)] * 3, ("PitchRigAnimationFrames3", 0, 0, None, 0, 40), ("PitchRigAnimationFrames3", 0, 1, None, 40, None)], 0),
+    7: (6, (3,), [("HuntersPostAnimationFrames1", 0, -0.5, None, 0, 16), *[("HuntersPostAnimationFrames2", 0, 0, None)] * 6, ("HuntersPostAnimationFrames3", 0, 2, None, 0, 16)], 0),
+    12: (4, (4, 5), [("FletcherCrossbowAnimationFrames", 36, -1, None)], 0),
+    13: (19, (5, 6), [("BlacksmithsWorkshopAnimationFrames%d" % n, 24, 0, None) for n in (3, 6, 6, 7)], 0),
+    14: (18, (5, 6), [("PoleturnersWorkshopAnimationFrames1", 0, -1, None), *[("PoleturnersWorkshopAnimationFrames2", 61, -1, None)] * 2, ("PoleturnersWorkshopAnimationFrames3", 61, 1, None)], 0),
+    15: (20, (5, 6), [("ArmorersWorkshopAnimationFrames2", 0, -1, None), ("ArmorersWorkshopAnimationFrames3", 0, 2, None)], 0),
+    16: (21, (5, 6), [("AnimTanner", 0, -1, None), *[("AnimTanner2", 12, 0, None), ("AnimTanner3", 0, 0, None)] * 2, ("AnimTanner2", 12, 0, None), ("AnimTanner4", 0, 1, None),
+                      ("TannersWorkshopAnimationFrames2", 25, -1, None), ("AnimTanner5", 25, 1, None), ("AnimTanner6", 51, -1, None)], 0),
+    17: (16, (3, 4), [("BakeryAnimationFrames1", 0, -2, 0, 0, 100), *[("BakeryAnimationFrames1", 0, 0, 65 + n, 100 + 94 * n, 194 + 94 * n) for n in range(3)], ("BakeryAnimationFrames1", 0, 0, 68, 382, None), ("BakeryAnimationFrames2", 0, 2, 68)], 0),
+    18: (17, (5, 6), [("BreweryAnimationFrames%d" % n, add, 0, None) for n, add in ((1, 0), (4, 16), (2, 0), (4, 16), (2, 0), (4, 16), (5, 32), (3, 0))], 4),
+}  # fmt: skip
+FIRES = {13: ("BlacksmithsWorkshopAnimationFrames1", 0), 18: ("BreweryAnimationFrames6", 48)}  # beside the work, while somebody is in the house. # source: UpdateBlacksmithsWorkshop, UpdateBrewery
+SMOKES = (13, 17, 18)  # whose chimney smokes as long as somebody is employed there. # source: UpdateBlacksmithsWorkshop, UpdateBakery, UpdateBrewery: SecondaryOverlayAnimationFrames + 16
+
+
+# The people in a quarry and in an iron mine are pictures of the house and go round as long as it is staffed, each waiting for the others: {kind of house: (ticks
+# a step, how many have to work there, whether the picture is looked up after the step, {which: (its place among the pictures of the house, {state: (the
+# table or None, what is added to it, (for whom it waits, in which state, at which step), the next state)})})}, in the order of the game's code
+CLOCKS = {  # source: UpdateQuarry.cpp and UpdateIronMine.cpp
+    20: (1, 3, False, {
+        "saw": (1, {0: (None, 1, ("stone", 7), 1), 1: ("QuarryAnimationFrames1", 0, None, 2), 2: (None, 33, ("stone", 9), 3), 3: ("QuarryAnimationFrames2", 1, None, 4), 4: (None, 18, ("block", 0), 5),
+                    5: ("QuarryAnimationFrames3", 1, None, 6), 6: ("QuarryAnimationFrames4", 1, None, 0)}),
+        "crane": (2, {0: (None, 122, ("stone", 7), 1), 1: ("QuarryAnimationFrames5", 61, None, 2), 2: (None, 85, ("stone", 9), 3), 3: ("QuarryAnimationFrames6", 83, None, 4), 4: (None, 102, ("block", 0), 5),
+                      5: ("QuarryOxState5AnimationFrames", 102, None, 6), 6: ("QuarryAnimationFrames7", 108, None, 0)}),
+        "stone": (3, {**{n: ("QuarryAnimationFrames%d" % (8 + n), 122, None, (3, 4, 5, 6)) for n in range(3)}, **{n: ("QuarryAnimationFrames%d" % (8 + n), 134, None, 7) for n in range(3, 7)}, 7: (None, 141, ("crane", 2), 8),
+                      8: ("QuarryAnimationFrames15", 141, None, 9), 9: ("QuarryAnimationFrames16", 165, None, 10), 10: ("QuarryAnimationFrames17", 185, None, 11), 11: (10, 191, None, (0, 2, 1, 1))}),
+        "block": (4, {0: (None, 193, ("crane", 6), 1), 1: ("QuarryAnimationFrames18", 193, None, 0)}),
+    }),
+    5: (2, 1, True, {
+        "men": (1, {0: ("IronMineAnimationFrames1", 0, None, 1), 1: ("IronMineAnimationFrames3", 118, None, 2), 2: ("IronMineAnimationFrames2", 0, None, 3), 3: ("IronMineAnimationFrames4", 38, None, 4),
+                    4: (None, 59, ("oven", 1), 5), 5: ("IronMineAnimationFrames5", 58, None, 0)}),
+        "cart": (3, {0: (None, 0, ("men", 3, 80), 1), 1: ("IronMineAnimationFrames7", 50, None, 2), 2: (None, 0, ("men", 0), 3), 3: ("IronMineAnimationFrames8", 50, None, 0)}),
+        "oven": (2, {0: ("IronMineAnimationFrames9", 126, ("men", 4), 1), 1: ("IronMineAnimationFrames10", 134, None, 2), 2: ("IronMineAnimationFrames11", 134, None, 0)}),
+        "iron": (4, {0: (None, 0, ("oven", 2), 1), 1: ("IronMineAnimationFrames12", 94, None, 0)}),
+    }),
+}  # fmt: skip
+
+
+def clock(row, every, need, late, hands):
+    """One whole round of them: {"every", "need", "slots": {place: pictures}, "states": {place: the state it is in}}. Where the game draws lots for what comes next it is taken in turn."""
+    tables = {name: row(name) for _, states in hands.values() for name, *_ in states.values() if isinstance(name, str)}
+    at, step, shown, lots = dict.fromkeys(hands, 0), dict.fromkeys(hands, 0), dict.fromkeys(hands, 0), dict.fromkeys(hands, 0)
+    seen, told = {}, []
+    while (now := tuple((at[who], step[who], shown[who], lots[who] % 4) for who in hands)) not in seen:
+        seen[now] = len(told)
+        for who, (_, states) in hands.items():
+            table, add, waits, then = states[at[who]]
+            long = len(tables[table]) if isinstance(table, str) else table or 0
+            step[who] += 1
+            over = step[who] >= long
+            if not over and not late:
+                shown[who] = tables[table][step[who]] + add if isinstance(table, str) else add
+            elif over:
+                step[who] = 0
+                if not isinstance(table, str):
+                    shown[who] = add
+                if not waits or at[waits[0]] == waits[1] and step[waits[0]] == (waits[2] if len(waits) > 2 else step[waits[0]]):
+                    at[who] = then[lots[who] % 4] if isinstance(then, tuple) else then
+                    lots[who] += isinstance(then, tuple)
+            if late:
+                table, add, *_ = states[at[who]]
+                shown[who] = tables[table][step[who]] + add if table else add
+        told.append([(shown[who], at[who]) for who in hands])
+    told = told[seen[now] :]
+    return {"every": every, "need": need} | {name: {place: [one[n][k] for one in told] for n, (place, _) in enumerate(hands.values())} for k, name in enumerate(("slots", "states"))}
+
+
+def work(source, exe):
+    """{kind of house: {"by": kind of worker, "in": his states there, "rows": [[pictures, how it fades, picture beside or None]], "again": row, "fire": pictures, "smoke": pictures}}"""
+    text = open(os.path.join(source, "Map", "Buildings", "BuildingDefinedData.hpp"), encoding="utf-8").read()
+    where = {name: (int(at, 16), int(many)) for name, many, at in re.findall(r"(\w+)\[(\d+)\];\s*// (0x\w+)", text)}
+
+    def row(name, add=0):
+        at, many = where[name]
+        whole = struct.unpack("%db" % many, exe.read(BUILT + at, many))
+        return [one + add for one in whole[: next((n for n, one in enumerate(whole) if one <= 0), many)]]
+
+    found = {kind: {"clock": clock(row, *its)} for kind, its in CLOCKS.items()}
+    for kind, (by, states, rows_, again) in WORK.items():
+        rows_ = [[row(name, add)[slice(*part) if part else slice(None)], fades, beside] for name, add, fades, beside, *part in rows_]
+        found[kind] = {"by": by, "in": states, "rows": rows_, "again": again}
+        if kind in FIRES:
+            found[kind]["fire"] = row(*FIRES[kind])
+        if kind in SMOKES:
+            found[kind]["smoke"] = row("SecondaryOverlayAnimationFrames", 16)
     return found
 
 
@@ -436,6 +637,18 @@ def samples(seen):
     return found
 
 
+def with_courses(kinds, those):
+    """Puts the courses in place of the loose movements. Who only thinks what to do next (state 0) shows what he showed before, so nothing is told of it."""
+    for kind, its in those.items():
+        states = kinds[kind]["states"]
+        states.pop(0, None)
+        for state, course in its.items():
+            states.setdefault(state, {}).pop("still", None)
+            states[state]["course"] = course
+            if "under" in course:  # it tells of both pictures
+                states[state].pop("over", None)
+
+
 def made(source, folder, paths):
     exe = saved.Exe(os.path.join(folder, saved.EXE))
     told, states = code(source, exe)
@@ -443,7 +656,10 @@ def made(source, folder, paths):
         parts = list(pool.map(opened, [(path, folder) for path in paths]))
     seen = [one for units, *_ in parts for one in units]
     looks = {"people": people(seen, told, states), "houses": samples([one for _, built, _ in parts for one in built])}
-    looks["moves"] = moves(source, exe)
+    looks["moves"], looks["work"] = moves(source, exe), work(source, exe)
+    with_courses(looks["people"], courses(drawn(source, exe)))
+    for by, states, *_ in WORK.values():  # one at work in a house is not to be seen, also in a state no saved game has
+        looks["people"][by]["hidden"] = sorted({*looks["people"][by]["hidden"], *states})
     roofs = defaultdict(Counter)
     for one in seen:
         if one["roof"] and one["roof"][1] and not one["isHidden"]:
@@ -468,7 +684,9 @@ def pictures(looks, kind, state, turn, ware=0):
         if walk:
             many, step = LOOPS[walk[0]]
             found |= {walk[1] + (turn * 16 if walk[0] == 17 else turn) + n * step for n in range(many)}
-    for row, _, first, turns, step in look.get("still", ()):
+    course = look.get("course", {})
+    told = [row for name in ("of", "wall") for both in course.get(name) or () for part in both for row in part] + [course[name] for name in ("up",) if name in course]
+    for row, _, first, turns, step in [*look.get("still", ()), *told]:
         found |= {first + turns[turn] + frame * step for frame in row}
     return found
 

@@ -8,7 +8,7 @@
 // where the fields of a record stand. source: ai/catalog/memory.json, the same names; of a thing: Entity.hpp
 const AT = {
   unit: {gfxNumber: 0x4, spriteID: 0xc, calculatedOwnerPlayerIndex: 0x10, orientationRelatedPositionX: 0x26, orientationRelatedPositionY: 0x28, spriteOriginX: 0x2a, spriteOriginY: 0x2c,
-    facingDirectionMapOrientationCorrected: 0x54, field_0x5a: 0x5a, climbDrawXOffset: 0x5c, renderBatchMode: 0x64, negativeHeight: 0x70, overlayImageID: 0x74, imageID2: 0x78, overlaySpriteID: 0x7e,
+    facingDirectionMapOrientationCorrected: 0x54, field_0x5a: 0x5a, climbDrawXOffset: 0x5c, renderBatchMode: 0x64, vanish: 0x68, negativeHeight: 0x70, overlayImageID: 0x74, imageID2: 0x78, overlaySpriteID: 0x7e,
     displayColorPlayerID: 0x80, loweredViewHeightOffset: 0x83, offsetGraphicsHeight: 0x84, gfxYOffset: 0x86, overlayImageYOffset: 0x88, imageID2YOffset_OR_trailImageID: 0x8a, logicalState: 0x8c, unitType: 0x8e,
     owner: 0x96, terrainOrClimbHeight: 0xba, buildingHeight: 0xbc, tile: 0xd4, state: 0x2c0, graphicSize: 0x2ae, disappearFadeAlphaCountdown: 0x32e, isHidden: 0x358, uid: 0x98},
   building: {spriteID: 0x0, spriteSheetID: 0x4, renderColorPlayerID: 0x8, spriteOffetX: 0xc, spriteOffetY: 0xe, animationFrame: 0x1c, spriteID2: 0x22, renderAnimation: 0x26, displayOwnerFlag: 0x34,
@@ -30,7 +30,7 @@ const MAIN = 4, OVERLAY = 8, LATER = 0x10, DEEP = 0x800, GATE_UP = 0x20, EDGES =
 // how long a picture of the water stays, in milliseconds. source: ViewportRenderState.cpp, its constructor
 // these keep their picture in the lowered view: mercenaries, barracks, stockpiles, drawbridge, outposts. source: updateBuildingGraphicsLayer
 const NOT_LOWER = new Set([8, 9, 10, 21, 49, 106, 107]);
-const GATES = new Set([45, 46, 47]);
+const GATES = new Set([45, 46, 47]), BRIDGE = 49, LOOKOUT = 75, BUILT = 0x400;  // # source: BuildingType.hpp, BT_DRAWBRIDGE and BT_TOWER2; Logic1.hpp, L_BUILDING
 const CROW = 28, GULL = 29;  // source: EntityType.hpp
 const WATER = {16: 80, 32: 100, 36: 160, slow: 180};
 const gm = {cliffs: 9, land3: 12, smoke: 23, data: 38, castle: 54, rocks: 56, cracks: 136, flags: 76, whole: 157, sea: 166, goods: 28, shields: 104, small: 189, crusader: 201, info: 202, brazier: 138, heads: 187, cow: 135, floats: 16, fire: [118, 134, 141, 144]};
@@ -233,7 +233,7 @@ class Sight {
   }
   // the order of a frame: row by row, in a row first those who were held back, then the tiles from left to right, then the buildings from left to right
   slot(part) { return (this.row - FIRST) * ROW_KEYS + HELD + this.x * IN_TILE + part; }
-  over(part) { return (this.row - FIRST) * ROW_KEYS + HELD + 400 * IN_TILE + this.x * ON_ROOF + part; }
+  over(part, further = 0) { return (this.row + 2 * further - FIRST) * ROW_KEYS + HELD + 400 * IN_TILE + (this.x + further) * ON_ROOF + part; }
   held(rows) { return (this.row + rows - FIRST) * ROW_KEYS + (rows === 5 ? 0 : HELD / 2) + this.x; }
   // the tiles of a row from left to right: x grows, y falls
   span(row, f) { return [Math.max(0, row - 399, Math.ceil(row / 2 + (f.left - 20) / 32)), Math.min(399, row, Math.floor(row / 2 + (f.right + 20) / 32))]; }
@@ -345,12 +345,14 @@ class Sight {
     let p = i('gfxNumber'); if (g <= 0 || p <= 0 || how.shown && !how.shown.has(h('owner'))) return;
     const does = () => [i('uid'), g, h('state'), h('facingDirectionMapOrientationCorrected')].join('.');
     if (!how.people) p = this.still('u', nr, does(), p);
+    const vanish = i('vanish'); if (vanish === 1) return;  // in the passage of a gate
     const neg = v.getInt8(at + U.negativeHeight), house = h('buildingHeight'), colours = h('field_0x5a') ? this.colourOf(9) : this.colourOf(i('calculatedOwnerPlayerIndex'));
     const over = how.flat ? neg - house + 8 : how.low || this.lowered ? lift : v.getUint8(at + U.loweredViewHeightOffset) + h('terrainOrClimbHeight');
     const fx = this.parts ? this.parts[2 * nr - 2] : 0, fy = this.parts ? this.parts[2 * nr - 1] : 0;
     const px = X + fx + h('orientationRelatedPositionX') + i('climbDrawXOffset') - h('spriteOriginX'), py = Y + fy + h('orientationRelatedPositionY') - over - h('spriteOriginY') + neg + h('offsetGraphicsHeight') - house;
     const rows = neg ? h('spriteOriginY') - neg + 8 : undefined, blend = v.getInt8(at + U.disappearFadeAlphaCountdown), mode = i('renderBatchMode');
-    const draw = mode === 1 ? (...what) => delay(4, ...what) : mode === 2 || misc & LATER && mode !== -1 ? (...what) => delay(5, ...what) : put;
+    const turn = h('facingDirectionMapOrientationCorrected'), built = this.logic[this.n] & BUILT && !(this.kindAt(this.n) === LOOKOUT && (turn === 2 || turn === 6));
+    const rowsOn = vanish ? 0 : mode === 1 ? 4 : mode === 2 || misc & LATER && mode !== -1 ? 5 : built ? 4 : 0, draw = rowsOn ? (...what) => delay(rowsOn, ...what) : put;
     const cut = y => rows === undefined ? undefined : rows - Math.max(0, y), moved = h('gfxYOffset');
     draw(g, p - 1, colours, px, py + (blend ? 0 : moved), {rows: blend ? rows : cut(moved), blend, id});
     if (blend) return;
@@ -380,10 +382,17 @@ class Sight {
     const v = this.houses.view, B = AT.building, h = name => v.getInt16(at + B[name], true), i = name => v.getInt32(at + B[name], true), kind = h('buildingType'), id = 'b' + nr, low = how.low || this.lowered;
     const colours = this.colourOf(i('renderColorPlayerID'));
     const now = (a, b) => how.houses || !a ? a : this.still('b', nr + '.' + b, kind + '.' + h('state') + '.' + i('uid'), a);
-    const moves = (x, y) => { const p = now(i('animationFrame'), 'own'); if (h('renderAnimation') && p && !v.getUint8(at + B.drawBridgeState1) && !this.flattened) put(h('spriteID2'), p - 1, colours, h('spriteOffetX') + x, h('spriteOffetY') + y, {blend: h('renderBlendStrength'), id}); };
-    if (kind === 49) {
-      if (!low && (misc & 12) === 12) moves(X + 16, flatY + 40);
-      if (low || (misc & 12) === 12 || !(misc & OVERLAY)) return;
+    const moves = (x, y, top) => { const p = now(i('animationFrame'), 'own'); if (h('renderAnimation') && p && !v.getUint8(at + B.drawBridgeState1) && !this.flattened) put(h('spriteID2'), p - 1, colours, h('spriteOffetX') + x, h('spriteOffetY') + y, {blend: h('renderBlendStrength'), id, top}); };
+    if (kind === BRIDGE) {
+      // The planks of a lowered bridge are drawn three times, the further to the front the less of them, for the water of the next rows lies over them each
+      // time; a raised or moving one once, in front. source: renderMap, its two calls of renderBuildingAnimation and the one of renderBuildingStatusIconsAndCracks
+      if (low) return;
+      if ((misc & 12) === 12) { moves(X + 16, flatY + 40); this.key = this.over(1, 1); moves(X + 16, flatY + 40, flatY + 1); return; }
+      if (misc & MAIN) {
+        const p = i('animationFrame'), lowered = !v.getUint8(at + B.drawBridgeState1); this.key = this.slot(HIGH - 1);
+        if (p && !how.flat && !this.flattened) put(h('spriteID2'), p - 1, colours, h('spriteOffetX') + X, h('spriteOffetY') + flatY, {blend: h('renderBlendStrength'), id, top: lowered ? flatY - 23 : undefined}); return;
+      }
+      if (!(misc & OVERLAY)) return;
     } else if (!(misc & OVERLAY)) {
       if (!(misc & MAIN)) return;
       const one = (n, g, dx, dy) => { const p = low || how.flat ? 0 : v.getInt32(at + slot(n), true); if (p) put(g, p - 1, this.colourOf(0), X + dx, Y + dy, {id}); };
@@ -572,15 +581,16 @@ class Screen {
   // takes a picture of the sight into a batch. `box`: what is seen of the map; without it every picture counts
   lay(batch, key, box, g, p, colours, x, y, more) {
     const its = this.files.picture(g, p, more.part || (more.mask === undefined ? undefined : 'full')); if (!its) { if (its === undefined && this.files.coming(g)) this.lacks = true; return; }
-    const side = more.part === 'side', rows = side ? more.rows + 7 : more.rows === undefined ? its.h : Math.min(its.h, more.rows - (more.part ? 0 : its.dy)); x += its.dx; y += its.dy;
+    const side = more.part === 'side'; let rows = side ? more.rows + 7 : more.rows === undefined ? its.h : Math.min(its.h, more.rows - (more.part ? 0 : its.dy)); x += its.dx; y += its.dy;
+    const cut = more.top > y ? Math.ceil(more.top - y) : 0; y += cut; rows -= cut;  // `top`: nothing above this line
     if (rows <= 0 || more.blend >= 32 || box && (x > box[2] || y > box[3] || x + its.w < box[0] || y + rows < box[1])) return;
     const at = this.put(its); if (!at) return;
     let cover = null; if (more.mask !== undefined) { const mask = this.files.picture(g, more.mask, 'full'); cover = mask && this.put(mask); if (!cover) return; }
     const paint = this.files.paint(g, colours);
     if (paint >= 0 && !this.paints.has(paint)) { const gl = this.gl; this.paints.add(paint); gl.activeTexture(gl.TEXTURE1); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, paint, 256, 1, gl.RGBA, gl.UNSIGNED_SHORT_5_5_5_1, this.files.colours(paint)); gl.activeTexture(gl.TEXTURE0); }
-    let i = batch.next; const l = batch.list; l[i++] = x; l[i++] = y; l[i++] = its.w; l[i++] = rows; l[i++] = at[0]; l[i++] = at[1]; l[i++] = at[2] + 16 * (paint + 1); l[i++] = key;
+    let i = batch.next; const l = batch.list; l[i++] = x; l[i++] = y; l[i++] = its.w; l[i++] = rows; l[i++] = at[0]; l[i++] = at[1] + cut; l[i++] = at[2] + 16 * (paint + 1); l[i++] = key;
     l[i++] = cover ? 0 : more.blend || 0; l[i++] = side ? 1 + more.half : 0; l[i++] = side ? more.rows : 0; l[i++] = its.h; l[i++] = cover ? cover[0] : 0; l[i++] = cover ? cover[1] : 0; l[i++] = cover ? cover[2] : -1; l[i++] = cover ? more.blend : side ? more.from : 0;
-    if (more.id && !side) batch.hits.push({id: more.id, its, x, y, rows, key});
+    if (more.id && !side) batch.hits.push({id: more.id, its, x, y, rows, key, cut});
   }
   // what lies still: makes the rows anew that look different, and gives back where in the buffer the seen ones are
   ground(sight, f) {
@@ -641,7 +651,7 @@ class Screen {
   at(x, y, wanted = () => true) {
     if (!this.seen) return null;
     const px = Math.floor(x / this.scale + this.left), py = Math.floor(y / this.scale + this.top); let best = null;
-    const look = hits => { for (const hit of hits) { const a = px - Math.floor(hit.x), b = py - Math.floor(hit.y); if (a >= 0 && b >= 0 && a < hit.its.w && b < hit.rows && (!best || hit.key >= best.key) && hit.its.pixels[b * hit.its.w + a] & 1 && wanted(hit.id)) best = hit; } };
+    const look = hits => { for (const hit of hits) { const a = px - Math.floor(hit.x), b = py - Math.floor(hit.y); if (a >= 0 && b >= 0 && a < hit.its.w && b < hit.rows && (!best || hit.key >= best.key) && hit.its.pixels[(b + hit.cut) * hit.its.w + a] & 1 && wanted(hit.id)) best = hit; } };
     for (let row = Math.max(this.seen[0], Math.floor(py / 8) - 13); row <= this.seen[1]; row++) if (this.rows[row]) look(this.rows[row].batch.hits);
     for (const batch of [this.solid, this.faint]) look(batch.hits);
     return best && best.id;

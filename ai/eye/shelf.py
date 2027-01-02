@@ -73,6 +73,8 @@ class Moment:
                 self.units[nr][name] = value
         for nr, *did in line.get("s", ()):
             self.units[nr]["did"] = did
+            if (kind := did[0].split("|", 1)[0]).isdigit():  # the first recordings tell a new trade only so
+                self.units[nr]["kind"] = int(kind)
         for nr, *pose in line.get("V", ()):
             self.units[nr]["pose"] = pose
         for those, gone, new, fares in ((self.houses, "G", "N", "S"), (self.trees, "X", "T", "U")):

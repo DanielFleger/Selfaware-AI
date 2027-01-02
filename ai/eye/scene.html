@@ -274,7 +274,10 @@ function read(line) {
   pairs(line.m, (nr, tile) => { const l = b.here.get(nr); l.ticks.push(t); l.tiles.push(tile); });
   pairs(line.h, (nr, health) => { const l = b.here.get(nr); l.ht.push(t); l.hs.push(health); });
   for (const [nr, loss, how, who, owner, kind, aimed, many, sure] of line.d || []) b.here.get(nr).harms.push({from: before, t, loss, how, who, owner, kind, aimed, many, sure});
-  for (const [nr, key, aim, load] of line.s || []) b.here.get(nr).did.push([t, key, aim, load]);
+  for (const [nr, key, aim, load] of line.s || []) {
+    const l = b.here.get(nr), [, owner, known, most] = l.been[l.been.length - 1], kind = parseInt(key); l.did.push([t, key, aim, load]);
+    if (kind && kind !== known) l.been.push([t, owner, kind, most]);  // the first recordings tell a new trade only by what somebody does
+  }
   for (const pose of line.V || []) b.here.get(pose[0]).drawn.push([t, pose]);
   const things = (part, now, all, gone, fresh, fares) => {
     for (const nr of gone || []) { now.get(nr).gone = t; now.delete(nr); }

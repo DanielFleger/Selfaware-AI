@@ -91,6 +91,23 @@ $('speed').value = '40'; start(1); at(0); at(100); boxes.visibilitychange(); at(
 
 
 @node
+def test_a_new_trade_is_known_by_what_somebody_does_where_no_line_tells_it():
+    lines = [
+        {"t": 1, "n": [[5, 1005, 3, 1, 950, 10, 10]], "s": [[5, "1|0|0||0", 0, 0]]},
+        {"t": 4, "s": [[5, "4|4|0||0", "b7", 0]]},
+        {"t": 6, "s": [[5, "4|1|0||0", 0, 0]]},
+        {"t": 9, "k": [[5, 3, 22, 50]], "s": [[5, "22|1|0||0", 0, 0]]},
+    ]
+    found = run(
+        part("const newBook = ", "let book = newBook();")
+        + "let book = newBook();\n"
+        + part("function read(line)", "// ----")
+        + f"{json.dumps(lines)}.forEach(read); console.log(JSON.stringify(book.units.get(1005).been));"
+    )
+    assert found == [[1, 3, 1, 10], [4, 3, 4, 10], [9, 3, 22, 50]]
+
+
+@node
 def test_the_ground_of_an_earlier_tick_is_laid_back():
     found = run(
         part("function landAt(book, t)", "// The game's date at a tick")

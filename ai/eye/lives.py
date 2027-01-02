@@ -372,7 +372,11 @@ class Lives:
         for nr, loss, *by in line.get("d", ()):
             self.here[nr].harms.append((before, tick, loss, harms.Harm(*by)))
         for nr, key, aim, load in line.get("s", ()):
-            self.here[nr].did.append((tick, key, aim, load))
+            life = self.here[nr]
+            life.did.append((tick, key, aim, load))
+            kind = key.split("|", 1)[0]
+            if kind.isdigit() and int(kind) != life.kind:  # the first recordings tell a new trade only by what somebody does
+                life.been.append((tick, life.owner, int(kind), life.most))
         self._things(tick, line, self.buildings, "N", "S", "G")
         for nr, loss, *by in line.get("D", ()):
             self._numbers["N", nr]["harms"].append((before, tick, loss, harms.Harm(*by)))
