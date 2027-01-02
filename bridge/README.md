@@ -1,9 +1,70 @@
 # UCP integration boundary
 
-The runnable VillageStudio module is an **external, currently unpinned
-dependency**. This checkout contains dated research copies of `logik.lua` in
-`bridge/snapshots/`, but not the complete module's `init.lua`, metadata, catalogue or
-instance helper. Those snapshots must not be mistaken for an installable module.
+## VillageStudio bridge files
+
+- [`bridge/villagestudio/logik.lua`](villagestudio/logik.lua) is the runnable
+  VillageStudio Lua bridge baseline extracted from the installed UCP3 module so
+  bridge safety fixes can be reviewed, diffed, and tested offline under Lupa.
+  The full UCP3 module installation still lives outside this repository
+  (`init.lua`, module metadata, building catalogue, and instance helper remain
+  external).
+- `bridge/snapshots/` holds earlier dated research copies of `logik.lua` kept
+  for historical comparison and must not be mistaken for the active runnable
+  bridge or an installable module.
+
+## Bridge, eye, and kernel technical invariants
+
+The live bridge (`bridge/villagestudio/logik.lua`), Python command helper
+(`ai/hands/hands.py`), game eye (`ai/eye/eye.lua`, `ai/eye/eye_page.py`), and
+native Rust kernel (`crates/samurai-kern/src/welt.rs`) enforce the following
+low-level invariants verified against OpenSHC:
+
+- **Wall targeting (`UIT_ATTACK_WALL = 23`):**
+  - Requires real wall tiles (`LogicLayer & 0x100`, `L_WALL_OR_GATEHOUSE`) and
+    rejects crenellation-only (`0x200`) or decor-only masks.
+  - Masks damaged wall ownership with `WallOwnerLayer & 7` so damaged enemy
+    walls (which carry `0x08` bitflags) retain their true owner slot.
+  - Preserves 32-bit terrain tile indices above `65,535` (up to `80,400`) end
+    to end without 16-bit truncation.
+  - Keeps wall targeting exact by default (`exact = true`, `radius = 0`) so a
+    missing or wrong-owner wall tile is rejected instead of silently redirecting
+    to another tile; opt-in search reports `adjusted=true` and the resolved
+    tile.
+  - Allows ranged siege artillery (Catapult `39`, Trebuchet `40`, Ballista
+    `41`) to target isolated wall tiles while keeping walkable adjacent-area
+    reachability checks for Battering Rams (`59`) and melee units.
+- **Dispatch-time target UID/kind verification and `DISPATCH_RESULT`
+  correlation:**
+  - Building attack (`art = 9`, `gebaeude`), siege tent construction
+    (`art = 15`, `zelt`), engine manning (`art = 16`, `besetzen`/`bemannen`),
+    and leaving (`art = 17`, `verlassen`) verify live target slot bounds,
+    alive/non-demolished state, ownership, entity UID (`ziel_uid` /
+    `ziel_kennung` / `kennung`), and unit/building kind (`ziel_art`), with
+    enqueue-time snapshot fallback when a caller omits explicit identity fields.
+  - Every correlated `angriff` command carries a unique `ref`, records
+    per-seat dispatch state (`queued`, `dispatched`, `rejected`, `superseded`),
+    and emits structured `DISPATCH_RESULT` lines queryable via
+    `cmd.dispatchStatus`. Python (`Hands.await_dispatch`) marks an outcome `ok`
+    only when `status=dispatched` and `commands > 0` (zero engine commands
+    emitted on any mismatch or vanished slot).
+- **Game eye snapshot safety (`ai/eye/eye.lua`, `ai/eye/eye_page.py`):**
+  - Keeps fast single-handle updates and `write`/`written` bookends while
+    validating writes and performing atomic `.tmp`/`.prev` rollback on
+    corruption or partial writes.
+  - Handles restricted environments where `os.rename = nil` by tracking dirty
+    write state (`outDirty`) and in-memory `lastGoodBytes` rollback recovery
+    until a clean write succeeds.
+  - Reads player starting corners (`0x01A275D0`, `startliste` and 1-based
+    `spawn_corners`), enforces exclusive OpenSHC slot bounds (`< 2500` units,
+    `< 2000` buildings), flushes immediately on same-tick `game_over` or `seed`
+    changes, and reads `eye.json` through lock-free shared handles in
+    `ai/eye/eye_page.py`.
+- **Native Rust kernel slot bounds (`crates/samurai-kern/src/welt.rs`):**
+  - Enforces exclusive OpenSHC unit (`< 2500`) and building (`< 2000`) upper
+    bounds and resets UID-scoped unit-state history on match epoch changes and
+    slot reuse.
+
+## Integration checklist and legacy sender boundary
 
 The new package defines `selfaware.game.ports.GamePort` and an offline replay
 adapter. A live implementation still needs to be extracted and tested against
