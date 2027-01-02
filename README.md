@@ -3,6 +3,67 @@
 Research toward Stronghold Crusader AIs that adapt on their own - reacting to the
 live game state instead of following a fixed build plan.
 
+## How SamurAI works
+
+Instead of replaying a fixed build order or cheating with free resources, SamurAI
+plays Stronghold Crusader through a four-step loop:
+
+1. **Seeing fairly from live memory.** SamurAI reads the live map, buildings,
+   stockpiles, and units directly from the running game, limited to information a
+   fair player is allowed to see (for example, keeping enemy hidden traps
+   hidden).
+2. **Deciding economy, castle, and battles.** Using that live snapshot, the
+   Python brain plans food, taxes, workshops, walls, towers, recruitment, raids,
+   defense, and sieges, adapting as the match unfolds rather than following a
+   rigid script.
+3. **Sending verified orders through the bridge.** Every build, trade, recruit,
+   and unit command goes through the UCP3 Lua bridge and is checked against live
+   game state so failed or duplicate orders do not pile up.
+4. **Keeping the game fast with Rust helpers.** Time-critical hooks inside the
+   32-bit game process run in the native Rust library (`crates/samurai-kern`) so
+   the bot stays responsive even in large late-game battles without slowing down
+   the match.
+
+## How we test and improve the AI
+
+- **Fast local checks first, cloud CI on demand.** Run `tools/run_ci_local.ps1`
+  locally before pushing to verify tests, linting, formatting, packaging, and
+  the 32-bit Rust DLL build. GitHub Actions (`.github/workflows/ci.yml`) runs
+  strictly on manual demand so feature branches and pull requests never waste
+  cloud runners or send unwanted alert emails.
+- **Game mechanics checked against real engine code.** Instead of guessing how
+  damage, armor, firing rates, building costs, or pathing work, we verify rules
+  against the OpenSHC decompilation of Stronghold Crusader and confirm them with
+  in-game measurements.
+- **Clear decision logs and offline replays.** Matches record structured
+  snapshots and decision traces that can be replayed offline without launching
+  the game, making bugs reproducible and letting us see why the AI chose a move.
+- **Fair head-to-head match comparisons.** Gameplay changes are compared in
+  mirrored matches (swapping map seats and starting corners) across different
+  starting golds and game modes so stronger results come from genuinely better
+  play rather than lucky spawns.
+
+## Planned step-by-step improvements
+
+Upcoming work is split into small, focused pull requests so each change stays
+easy to review and verify:
+
+1. **Live game reader and bridge safety.** Harden the live game reader and
+   command bridge against edge cases, stale states, and unexpected restarts.
+2. **Optional Rust map speedup.** Add an optional native Rust helper for heavy
+   map, pathing, and threat-grid calculations while keeping a matching
+   pure-Python fallback.
+3. **Live Vanilla and balance-mod rules.** Detect active game rules cleanly so
+   the AI plays accurately under both Vanilla 1.41 and UCP3 balance mods.
+4. **Battle, garrison, siege, and free-for-all fixes.** Sharpen tower and wall
+   garrisoning, siege coordination, retreat timing, and multi-opponent target
+   selection in free-for-all matches.
+5. **Custom config-file AI personalities.** Let players and contributors tune or
+   create new AI playstyles (rushing, booming, heavy siege, defensive turtle,
+   and more) through clean configuration files without editing core bot code.
+
+## Project layout and docs
+
 The current bot and offline framework are organized together in `src/selfaware/`,
 with separate packages for game access, live orchestration, macro, micro,
 strategy, learning and telemetry. Start with the [repository map](docs/ORGANIZATION.md),
@@ -32,8 +93,19 @@ uv run selfaware doctor --offline
 uv run selfaware replay tests/fixtures/legacy_sample.jsonl
 ```
 
+On Windows, you can run the offline checks (including linting, tests, packaging,
+and the 32-bit Rust game DLL build) in one command before pushing:
+
+```powershell
+# Fast core check
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/run_ci_local.ps1 -Quick
+
+# Full offline check (add -FormatAll to check formatting across the entire repo)
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/run_ci_local.ps1
+```
+
 The package supports Python 3.11+; CI covers Windows/Linux with Python 3.11 and
-3.14. Offline checks require no game installation. `uv build` builds the package.
+3.14 (triggered manually on demand). Offline checks require no game installation. `uv build` builds the package.
 Use `--extra legacy` for the old tools' Python libraries and `--extra audit` for
 Lua audit probes. Dependency resolution is recorded in `uv.lock`.
 
