@@ -1,0 +1,15 @@
+meta:
+  version: 1.0.0
+config-sparse:
+  modules:
+    selfaware-engine:
+      config:
+        fairness:
+          profile:
+            contents:
+              suggested-value: fair_vs_shc_ai
+        telemetry:
+          enabled:
+            contents:
+              suggested-value: true
+  plugins: {}

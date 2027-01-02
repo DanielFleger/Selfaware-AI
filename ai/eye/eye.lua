@@ -1028,10 +1028,13 @@ local function persist_snapshot(encoded)
         end
       end
       -- Open existing file without truncating first ("r+b"); only create with "w+b" if missing.
-      outFile = io.open(OUT, "r+b")
-      if outFile then
+      local opened, _, openCode = io.open(OUT, "r+b")
+      if opened then
+        outFile = opened
         local curSize = outFile:seek("end") or 0
         if curSize > outLongest then outLongest = curSize end
+      elseif openCode == DENIED then
+        return false
       else
         outFile = io.open(OUT, "w+b")
         if not outFile then return false end

@@ -1,0 +1,40 @@
+meta:
+  version: 1.0.0
+config-sparse:
+  modules:
+    aiSwapper:
+      config:
+        ai:
+          wolf:
+            lines:
+              contents:
+                suggested-value:
+                  name: SiegeFortress
+                  root: ucp/plugins/Selfaware-AI-SiegeFortress-1.0.0/resources/ai/SiegeFortress/
+                  active: true
+            aiv:
+              contents:
+                suggested-value:
+                  name: SiegeFortress
+                  root: ucp/plugins/Selfaware-AI-SiegeFortress-1.0.0/resources/ai/SiegeFortress/
+                  active: true
+            startTroops:
+              contents:
+                suggested-value:
+                  name: SiegeFortress
+                  root: ucp/plugins/Selfaware-AI-SiegeFortress-1.0.0/resources/ai/SiegeFortress/
+                  active: true
+    selfaware-engine:
+      config:
+        personalities:
+          wolf:
+            id:
+              contents:
+                suggested-value: siege_fortress
+            packPath:
+              contents:
+                suggested-value: ucp/plugins/Selfaware-AI-SiegeFortress-1.0.0/resources/ai/SiegeFortress/ai.json
+            fairnessProfile:
+              contents:
+                suggested-value: fair_vs_shc_ai
+  plugins: {}

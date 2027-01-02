@@ -1,0 +1,59 @@
+{
+  "schema_version": 2,
+  "id": "siege_fortress",
+  "name": "Siege Fortress",
+  "lobby_slot": "wolf",
+  "fairness_profile": "fair_vs_shc_ai",
+  "difficulty": "tactician",
+  "abilities": "all",
+  "portfolio": {
+    "primary_strategy": "mil.turtle_then_strike",
+    "aces": [
+      { "id": "iron_bastion", "strategy": "mil.turtle_then_strike", "weight": 1.90 },
+      { "id": "stone_boom", "strategy": "eco.growth_first", "weight": 0.85 },
+      { "id": "counter_raid", "strategy": "mil.raid_race", "weight": 0.40 }
+    ],
+    "switch_hysteresis": 0.38,
+    "min_phase_dwell_ticks": 3400
+  },
+  "economy": {
+    "growth_horizon_ticks": 14000,
+    "payback_max_months": 18,
+    "wood_reserve_months": 0.45,
+    "food_reserve_units": 18,
+    "relocate_stockpile": false,
+    "retool_fletchers": true,
+    "weapon_prod_vs_merc_bias": 0.95,
+    "fear_factor_eco_target": -1,
+    "fear_factor_combat_target": 5,
+    "pop_buffer": 50
+  },
+  "military": {
+    "role_affinity": {
+      "stealth_strike": 0.30,
+      "fire_raider": 0.30,
+      "ranged_dps": 0.30,
+      "heavy_melee": 1.75,
+      "siege_breach": 2.00,
+      "mobile_skirmish": 0.30
+    },
+    "risk_quantile": 0.90,
+    "counter_adaptation_weight": 0.45,
+    "multi_front_split_bias": 0.02,
+    "defence_chest_coverage": 2.00,
+    "spare_peasant_raid_floor": 36,
+    "lord_sortie_min_hp_frac": 0.92
+  },
+  "castle": {
+    "target_phase": "GARRISON",
+    "granary_ring_priority": 0.05,
+    "moat_roi_multiplier": 2.50,
+    "tower_investment_bias": 2.00,
+    "enclose_perimeter_max_tiles": 280
+  },
+  "team": {
+    "ally_defense_priority": 0.25,
+    "tribute_surplus_share": 0.0,
+    "joint_strike_bias": 0.50
+  }
+}

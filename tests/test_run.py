@@ -5515,16 +5515,10 @@ def test_her_lines_about_guards_about_cover_and_about_nothing_left_to_do():
 def test_how_many_assassins_an_enemy_can_have_goes_by_who_plays_him(entry, sits):
     """F14 fairness: neither `fair_human_strict` nor `fair_vs_shc_ai` reads AI-lord assassin
     limits from game files or guesses from `self.had`; every opponent is judged purely by seen assassins."""
-    from types import SimpleNamespace
+    from ai.mind.decision import EngineBridgeConfig
 
     for fp in ("fair_human_strict", "fair_vs_shc_ai"):
-        cfg = SimpleNamespace(
-            enabled=True,
-            fairness_profile=fp,
-            wits_tier="standard",
-            telemetry_enabled=False,
-            balance_auto_probe=True,
-        )
+        cfg = EngineBridgeConfig(enabled=True, fairness_profile=fp)
         p, *_ = seated(engine_config=cfg)
         p.had = {run.army.ASSASSIN: 12}  # own recruits must NOT leak into enemy counts
         seen = {"kinds": {71: 73, 72: 73, 30: MONK}, "enemies": [2], "lord_tiles": {}}
@@ -9358,7 +9352,8 @@ def test_a_list_to_buy_wood_for_that_finds_no_place_ends_after_a_few_searches(mo
         assert bridge.buys() == [] and bridge.builds() == []
         # one search for a hut looks at several trees (hut_place)
         asked[most] = len(p.no_place - before) + bool(p.full_trees)
-    assert asked == {1: 1, 2: 2, 5: 3}  # an apple farm, a hut, a house: there is no more she wants
+    # with works.BOUGHT = (), apple farm, hut, house, and wheat farm are tried before stopping (< 5)
+    assert asked == {1: 1, 2: 2, 5: 4}
 
 
 def test_the_wood_of_her_busiest_month_is_kept_after_a_quiet_one():

@@ -748,10 +748,7 @@ def _load_mind_pack(profile, engine_config, slot, *, ai_id=None):
     """
     from pathlib import Path
 
-    try:
-        from ai.mind.profile import AIPackV2, validate_pack
-    except ImportError:
-        return None, None
+    from ai.mind.profile import AIPackV2, validate_pack
 
     if isinstance(profile, AIPackV2):
         return profile, None
@@ -784,10 +781,7 @@ def _load_mind_pack(profile, engine_config, slot, *, ai_id=None):
         return None, None
     schema_name = raw.get("schema")
     if schema_name == "strategy-author.v1":
-        try:
-            from ai.mind.author import compile_author_spec
-        except ImportError:
-            return None, None
+        from ai.mind.author import compile_author_spec
 
         author_core = dict(raw)
         author_slot = author_core.pop("lobby_slot", None)
@@ -4090,10 +4084,7 @@ class Player:
         and keeping `Player` and `MindEngine` on identical strict fairness."""
         from dataclasses import replace
 
-        try:
-            from ai.mind.decision import EngineBridgeConfig, MindEngine
-        except ImportError:
-            return
+        from ai.mind.decision import EngineBridgeConfig, MindEngine
 
         self.mind_pack = pack
         self.mind_policy = policy
@@ -4760,10 +4751,7 @@ class Player:
         `tools/creator.py`, normalizes runtime castle phases (`"HARASS_AND_BREACH"` -> `"ENCLOSE"`),
         and passes live campaign/Lord-finish status plus L0-fair enemy Lord HP ratio!
         """
-        try:
-            from ai.mind.decision import DecisionContext, normalize_castle_phase
-        except ImportError:
-            return None
+        from ai.mind.decision import DecisionContext, normalize_castle_phase
 
         allies = picture.get("allies") or ()
         enemies = picture.get("enemies") or ()
@@ -5199,17 +5187,12 @@ class Player:
         if self.mind_state is None or self.mind_state.seat != self.slot:
             self.mind_state = engine.new_state(self.slot, load_epoch=epoch)
         ctx = self._build_mind_context(picture, view=view)
-        if ctx is None:
-            return None
         bundle = engine.evaluate(seat_view, self.mind_state, context=ctx)
         self.mind_decision = bundle
         self._mind_last_tick = tick
         # Record observable living enemy COMBAT home-threat continuity `(owner, type, pos, obs_tick)`
         # strictly from L0-fair observables (NEVER reading foreign engine UIDs, excluding workers!).
-        try:
-            from ai.mind.decision import COMBAT_UNIT_TYPES
-        except ImportError:
-            COMBAT_UNIT_TYPES = frozenset()
+        from ai.mind.decision import COMBAT_UNIT_TYPES
 
         home = picture.get("home") or self.home
         enemies_set = set(picture.get("enemies") or ())
@@ -10510,10 +10493,7 @@ class Player:
             if op_pop > self.rules.top_arrivals_popularity():
                 pop_floor = max(pop_floor, op_pop)
         if self.mind_pack is not None or self.mind_decision is not None:
-            try:
-                from ai.mind.decision import TAX_MODE_CONTRACTS
-            except ImportError:
-                TAX_MODE_CONTRACTS = {}
+            from ai.mind.decision import TAX_MODE_CONTRACTS
 
             pop_buf = (
                 float(self.mind_pack.economy.pop_buffer) if self.mind_pack is not None else 55.0
@@ -21358,10 +21338,7 @@ def load_bridge_engine_config(bridge_dir, *, prev_mtime_ns=None):
                 return None
         except OSError:
             return None
-    try:
-        from ai.mind.decision import load_engine_config
-    except ImportError:
-        return None
+    from ai.mind.decision import load_engine_config
 
     return load_engine_config(cfg_path)
 

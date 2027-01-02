@@ -52,10 +52,10 @@ START_GOLD_NORMAL_AI = 0x00616694
 
 
 def test_blueprint_committed_without_user_paths_and_mirrors_match():
-    if BLUEPRINT.is_file():
-        text = BLUEPRINT.read_text(encoding="utf-8")
-        assert "C:\\Users\\" not in text and "C:/Users/" not in text
-        assert "Unified AI Framework" in text
+    assert BLUEPRINT.is_file()
+    text = BLUEPRINT.read_text(encoding="utf-8")
+    assert "C:\\Users\\" not in text and "C:/Users/" not in text
+    assert "Unified AI Framework" in text
 
     assert LOGIK_LUA_REPO.is_file()
     assert (ROOT / "bridge" / "villagestudio" / "init.lua").is_file()
