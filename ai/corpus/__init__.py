@@ -22,6 +22,7 @@ from ai.corpus.openshc_physics import (
     worker_cycle_prior,
 )
 from ai.corpus.probe import (
+    CANONICAL_ASCENSION_PRESET_PATH,
     LAYOUT_SHC_141_HD,
     build_followup_probe,
     build_tick0_probe,
@@ -29,6 +30,7 @@ from ai.corpus.probe import (
     decode_ram_snapshot,
     from_rebalancer_file,
     from_rebalancer_json,
+    load_canonical_ascension_rules,
     probe_live,
     resolve_trampoline,
 )
@@ -48,6 +50,7 @@ from ai.corpus.taxonomy import UnitTaxonomy
 
 __all__ = [
     "AleRule",
+    "CANONICAL_ASCENSION_PRESET_PATH",
     "FearRule",
     "FoodRule",
     "LAYOUT_SHC_141_HD",
@@ -74,6 +77,7 @@ __all__ = [
     "from_rebalancer_file",
     "from_rebalancer_json",
     "layout_fingerprint",
+    "load_canonical_ascension_rules",
     "mill_mutex_flour_cap",
     "monthly_tax_gold",
     "openshc_physics",

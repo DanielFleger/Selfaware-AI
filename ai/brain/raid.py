@@ -59,14 +59,24 @@ import importlib.util
 import itertools
 import math
 import os
+import sys
 
 
 def _beside(name):
     """A module that lies beside this file, loaded by its path as her starter loads this one."""
+    key = "samurai_" + name
+    module = sys.modules.get(key)
+    if module is not None:
+        return module
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
-    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    spec = importlib.util.spec_from_file_location(key, path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[key] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(key, None)
+        raise
     return module
 
 
@@ -206,7 +216,9 @@ RECRUITS = {9: 290, 11: 200, 26: 115}
 # the lord first, and Nizar had raised 35 to 38 men by the time his post fell
 TRAINS = {8: 1097, 9: 2378}  # source: belege/2026-12-30_partie-probe/lager_wert.txt
 # A granary counts at its whole worth, too, whatever a computer lord feels of his other houses: all his food burns with it
-WHOLE = {19}  # source: the owner's word of 30.12.2026, more weight for it than until then; not measured
+WHOLE = {
+    19
+}  # source: the owner's word of 30.12.2026, more weight for it than until then; not measured
 # What a burning house takes with it besides, in gold: whoever stands near. In 17 matches 216 houses of Snakes burnt, and within 8
 # tiles of them 236 peasants and 85 soldiers fell at whom nobody struck; farther off hardly any does. source:
 # belege/2026-12-26_raubzug/feuer_an_soldaten.txt and verbrannte_haeuser.txt. The soldiers at what they had cost him are 12 gold a
@@ -215,8 +227,8 @@ WHOLE = {19}  # source: the owner's word of 30.12.2026, more weight for it than 
 PEOPLE = 40
 SIDE = {
     **dict.fromkeys((4,), 2),
-    **dict.fromkeys((3, 6, 7, 30, 31, 32, 33, 34), 3),
-    **dict.fromkeys((1, 5, 11, 12, 13, 14, 15, 16, 17, 18, 19, 28), 4),
+    **dict.fromkeys((3, 7, 30, 31, 32, 33, 34), 3),
+    **dict.fromkeys((1, 5, 6, 11, 12, 13, 14, 15, 16, 17, 18, 19, 28), 4),
     **dict.fromkeys((8, 9, 22, 24, 25, 26), 5),
     **dict.fromkeys((20, 23, 35, 36), 6),
     **{CAMP: 7, 37: 9, 38: 13},
@@ -347,7 +359,7 @@ class Fear:
         for tile, lord in camps:  # and those who fight hand to hand stand at his camp
             new = garrison.comes(lord, False, now, then) if tile else 0
             if new:
-                near.append((tile, tuple((off, new * rate) for off, rate in BLADES)))
+                near.append((tile, BLADES, new))
         self.plain = cover.Plain(scene, SHOTS, near, more)
         self.known, self.steps = {}, {}
         self.falls = self.plain.falls
@@ -368,7 +380,9 @@ class Fear:
     def losses(self, road):
         """(slaves a squad loses until it has come to the end of the road and lit a house there, the deaths of each slave beside
         that). `road`: (tiles, the tick at which he is on each)."""
-        tiles, when = road
+        tiles, _when = road
+        if not tiles:
+            return 0.0, 0.0
         squad = SLAVE_PACE * sum(self.falls[ways.cell(tile)] for tile in tiles[1:])
         here = self.at(tiles[-1])
         return (squad + LIGHTS * here[0]) / 1000, self.alone(road) + LIGHTS * here[1] / 1000
@@ -376,9 +390,12 @@ class Fear:
     def alone(self, road):
         """The deaths of each slave on this way by fires and by what nobody sees coming."""
         tiles, when = road
+        if not tiles:
+            return 0.0
         # the fires stand in his castle: only the end of the way can lead by one
         near = sum(map(self.beside_fire, tiles[-HEATED:])) if self.fires else 0
-        return (when[-1] * ALONE + FIRE * SLAVE_PACE * near) / 1000
+        elapsed = when[-1] if when else 0
+        return (elapsed * ALONE + FIRE * SLAVE_PACE * near) / 1000
 
     def roads(self, start, houses, within=None):
         """{number: (tiles, the tick at which a slave is on each)} to these houses {number: House}, each on the way on which a
@@ -396,7 +413,7 @@ class Fear:
             cell, ticks = ways.cell(tile), STRIDE * SLAVE_PACE / 1000
             shots = self.plain.shots(cell, stays)
             shots = {nr: (off, ticks * rate) for nr, (off, rate) in shots.items()}
-            self.steps[tile, stays] = shots, ticks * self.plain.hands.get(cell, 0.0)
+            self.steps[tile, stays] = shots, ticks * self.plain.hand(cell)
         return self.steps[tile, stays]
 
     def stay(self, tile):
@@ -409,12 +426,16 @@ class Fear:
         least to part from them. Each of them on the way that is the best for him alone, and 18 slaves went around his
         castle on both sides, 180 tiles apart, all of them under fire for a thousand ticks."""
         tiles = road[0]
+        if not tiles:
+            return {}
         rings = {number: cover.sides(house, self.map) for number, house in houses.items()}
         place = {tile: number for number, tile in enumerate(tiles)}
         goals = list(rings.values())
         tree = self.plain.branches(tiles[-PARTING:], PRICE, SLAVE_PACE, goals, PARTING)
         found = {}
         for number, (way, _when) in self._ends(tree, rings, CHECKED).items():
+            if not way or way[0] not in place:
+                continue
             way = tiles[: place[way[0]]] + way
             found[number] = way, [SLAVE_PACE * step for step in range(len(way))]
         return found
@@ -443,18 +464,29 @@ class Fear:
         is to be hit more on his own way there than on the road: who comes from another side may walk along the edge of the fire.
         Until 30.12.2026 the tiles around the place had to be free of fire instead: against one castle they waited 29 tiles
         farther off than they had to, in the open and not behind his wall (belege/2026-12-30_sklaven-deckung)."""
+        if not road or not road[0]:
+            return 0
         tiles = road[0]
         lost = self.plain.lost(tiles, SLAVE_PACE)
-        if not lost[-1]:
+        if not lost or not lost[-1]:
             return 0
         spare = SPARED * lost[-1]
         before = itertools.takewhile(lambda number: lost[number] <= spare, range(len(tiles)))
-        free = [number for number in before if not self.falls[ways.cell(tiles[number])]]
+        free = [
+            number for number in before if number > 0 and not self.falls[ways.cell(tiles[number])]
+        ]
         others = {tuple(start) for start in starts} - {tuple(tiles[0])}
 
         def comes(start, number):
-            way = self._way(start, self.stations(tiles[: number + 1], len(tiles))[0])
-            return not way or self.plain.lost(way.tiles, SLAVE_PACE)[-1] <= lost[number]
+            stops = self.stations(tiles[: number + 1], len(tiles))
+            if not stops:
+                return False
+            way = self._way(start, stops[0])
+            return (
+                not way
+                or not way.tiles
+                or self.plain.lost(way.tiles, SLAVE_PACE)[-1] <= lost[number]
+            )
 
         there = (n for n in reversed(free) if all(comes(start, n) for start in others))
         return next(there, 0)
@@ -575,10 +607,16 @@ class Wave:
         self.alive = {first: self._alive(road)}
         for house, other in others.items():
             way = other[0]
+            if not way:
+                continue
             pairs = enumerate(zip(tiles, way, strict=False))
-            parts = next((at for at, (one, other_) in pairs if one != other_), len(tiles))
-            left = max(0, parts - begin) // STRIDE
-            self.parts[house] = left, self._steps(way[begin:])[left:]
+            parts = next(
+                (at for at, (one, other_) in pairs if one != other_),
+                min(len(tiles), len(way)),
+            )
+            left = min(len(self.main), max(0, parts - begin) // STRIDE)
+            tail = way[begin:] if begin < len(way) else way[parts:] or way[-1:]
+            self.parts[house] = left, self._steps(tail)[left:]
             self.alive[house] = self._alive(other)
         self.main_falls = [
             sum(hit for _, hit in shots.values()) + hands for shots, hands in self.main
@@ -586,10 +624,14 @@ class Wave:
 
     def _alive(self, road):
         """How likely a slave falls neither by a fire nor by something nobody saw coming until his house burns."""
+        if not road or not road[0]:
+            return 1.0
         return math.exp(-self.fear.alone(road) - LIGHTS * self.fear.at(road[0][-1])[1] / 1000)
 
     def _steps(self, tiles):
         """What happens on a way and while they light the house at its end (Fear.step)."""
+        if not tiles:
+            return []
         way = [tiles[min(i + STRIDE // 2, len(tiles) - 1)] for i in range(0, len(tiles), STRIDE)]
         lights = [self.fear.step(tiles[-1], True)] * round(LIGHTS / STRIDE / SLAVE_PACE)
         return [self.fear.step(tile) for tile in way] + lights
@@ -599,7 +641,9 @@ class Wave:
         house. `house` None: at those who are still on the common road. `hits` {house: how many of its group are hit}
         gets filled. A group of which nobody is left draws no fire any more; what would have hit it still counts for
         itself, for that says how likely it is that somebody is left."""
-        longest = max(left + len(steps) for left, steps in map(self.parts.get, men))
+        if not men:
+            return []
+        longest = max((left + len(steps) for left, steps in map(self.parts.get, men)), default=0)
         found = []
         for step in range(longest):
             body = [house for house in men if step < self.parts[house][0]]
@@ -677,7 +721,7 @@ def plans(sizes, roads, targets, fear, burning=(), sent=None):
             most[nr] = (
                 fires.adds(nr, comes)
                 - (1 - comes) * (SLAVE_COSTS + LIFE)
-                - TIME * roads[nr][1][-1] / 1000
+                - TIME * (roads[nr][1][-1] if roads[nr][1] else 0) / 1000
             )
         best = None
         for first in sorted(there, key=lambda nr: (-most[nr], nr))[:FIRST]:
@@ -730,7 +774,7 @@ def _together(number, first, owner, road, others, wave, before):
         lost += men[house] * (1 - left(tenths, men[house]) * wave.alive[house])
         gold += fires.adds(house, chances[house])
         fires.send(house, chances[house])
-    ticks = road[1][-1]
+    ticks = road[1][-1] if road[1] else 0
     score = gold - lost * price - number * TIME * ticks / 1000
     roads = {first: road, **others}
     return Plan(men, chances, gold, lost, ticks, score, first, owner, roads)
@@ -1187,7 +1231,9 @@ class Raids:
         # else: he goes as soon as a raid brings more than the slaves who fall. On 29.12.2026 six stood there for 7,600 ticks
         # (DD-Berichte/SAI/belege/2026-12-29_partie-1725/wer_tut_was.txt)
         waited = self.since is not None and tick - self.since >= PATIENCE
-        worth = found is not None and (self._gain(found) > 0 if waited else self._pays(found, len(movers)))
+        worth = found is not None and (
+            self._gain(found) > 0 if waited else self._pays(found, len(movers))
+        )
         if sets_off and not worth:
             return
         if found is None:
@@ -1201,8 +1247,8 @@ class Raids:
                 self.goals[nr] = goal
                 self.chances[nr] = 1 - (1 - found.chances[goal]) ** (1 / number)
             rest = rest[number:]
-        place = 0 if goes_in else fear.meet(
-            found.roads[found.first], [positions[nr] for nr in movers]
+        place = (
+            0 if goes_in else fear.meet(found.roads[found.first], [positions[nr] for nr in movers])
         )
         gather = None
         if place >= APPROACH:

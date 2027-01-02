@@ -222,10 +222,11 @@ class Takings:
     def book(self, enemy):
         return self.books.setdefault(enemy, Book())
 
-    def look(self, tick, out, positions, people, keeps, aimed=None, hopes=None):
+    def look(self, tick, out, positions, people, keeps, aimed=None, hopes=None, *, rules=None):
         """`out`: {a man of hers who is at an enemy: that enemy}; `people`: those of all enemies who live now; `keeps`: the places whose lord
         stands - with him all of his go, and nobody has struck them. `aimed`: at whom hers shoot; without it whoever stood beside them has
         been struck. `hopes`: {a man of hers: the gold for a tick reckoned for him}."""
+        eff_rules = self.rules if rules is None else rules
         gone = max(0, tick - self.tick) if self.tick is not None else 0
         left = math.exp(-gone / PAYS_BACK)
         for book in self.books.values():
@@ -235,7 +236,7 @@ class Takings:
             self.book(enemy).ticks += gone
             self.book(enemy).hoped += gone * (hopes or {}).get(nr, 0.0)
         for nr, (owner, kind, at) in self.people.items():
-            value = worth(kind, rules=self.rules)
+            value = worth(kind, rules=eff_rules)
             if (nr in people and people[nr][0] == owner) or owner not in keeps or not value:
                 continue
             struck = (

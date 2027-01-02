@@ -201,7 +201,9 @@ def test_food_beyond_her_cushion_is_for_sale():
     fruit, sixty = economy.FRUIT_WARE, {"population": 60}
     assert sold({26: 1}, fruit=27, food=27, **sixty) == [(fruit, 27, 22)]
     assert sold({26: 1}, fruit=26, food=26, **sixty) == []  # a lot less would leave 21
-    assert sold({26: 1}, fruit=4, food=50, **sixty) == []  # less than a lot of fruit: the rest is other food
+    assert (
+        sold({26: 1}, fruit=4, food=50, **sixty) == []
+    )  # less than a lot of fruit: the rest is other food
     assert sold({26: 1}, fruit=11, food=60, **sixty) == [(fruit, 11, 22)]
 
 
@@ -431,7 +433,9 @@ def test_within_how_many_ticks_an_inn_has_brought_its_price_back():
     more = economy.inns_that_pay(s, 0, *told, made=PLENTY)
     ticks = economy.inn_pays_in(s, 0, more, *told, made=PLENTY, price=180)
     assert more and 0 < ticks < math.inf
-    assert economy.inn_pays_in(s, 0, more, *told, made=PLENTY, price=360) == pytest.approx(2 * ticks)
+    assert economy.inn_pays_in(s, 0, more, *told, made=PLENTY, price=360) == pytest.approx(
+        2 * ticks
+    )
     assert economy.inn_pays_in(s, 0, 0, *told, made=PLENTY, price=180) is None
     assert economy.inn_pays_in(s, 0, 1, True, APPLE, 9999.0, BARREL, made=PLENTY, price=180) is None
 
@@ -497,3 +501,124 @@ def test_no_rations_are_open_whatever_her_books_say_her_farms_brought():
     level, tax, gold, by = economy.household(s, True, APPLE, made=-5)
     assert level == 0
     assert economy.inns_that_pay(s, 0, True, APPLE, 5.0, 20.0, made=-5) >= 0
+
+
+def test_sub50_small_castle_buys_extra_or_double_rations_to_escape_pop4_stall():
+    # OpenSHC only auto-resets popularity when pop <= 3; at pop=4 with popularity=25 and zero farm harvest,
+    # normal rations give 0/wk so popularity never reaches 50 unless bought extra/double rations lift it.
+    stalled_empty = dict(
+        household_of(economy.NORMAL, popularity=25.0, people=4),
+        food=0,
+        food_part=-2.0,
+        weekly_change_without_tax=-2.0,
+    )
+    level, tax, _, by = economy.household(stalled_empty, True, APPLE, made=0.0, buy=8.0, gold=120.0)
+    assert level == economy.DOUBLE
+    assert tax == economy.NO_TAX
+    assert by == "popularity"
+
+    # Also when 5 apples sit in the granary at normal rations (0/wk net) while popularity < 50
+    stalled_fed = dict(
+        household_of(economy.NORMAL, popularity=25.0, people=4),
+        food=5,
+        food_part=0.0,
+        weekly_change_without_tax=0.0,
+    )
+    level2, tax2, _, _ = economy.household(stalled_fed, True, APPLE, made=0.0, buy=8.0, gold=120.0)
+    assert level2 == economy.DOUBLE
+    assert tax2 == economy.NO_TAX
+
+    # Above 50 popularity, normal buying cap (<= NORMAL) stays intact
+    healthy = dict(
+        household_of(economy.NORMAL, popularity=60.0, people=4),
+        food=5,
+        food_part=0.0,
+        weekly_change_without_tax=0.0,
+    )
+    level3, _, _, _ = economy.household(healthy, True, APPLE, made=0.0, buy=8.0, gold=120.0)
+    assert level3 <= economy.NORMAL
+
+
+def test_sub50_recovery_requires_discrete_5_piece_market_lot_affordability():
+    # OpenSHC `ProcessBuyOrSell.cpp:17` buys in discrete 5-unit lots (`LOT = 5`).
+    # At pop=4, DOUBLE rations need 1.28 apples/mo (fractional cost 10.24g at buy=8), but 1 market
+    # lot of 5 apples actually costs 40g -> gold=15 MUST NOT select unaffordable EXTRA/DOUBLE rations,
+    # while gold=40 (1 full lot affordable) DOES select DOUBLE rations.
+    stalled_empty = dict(
+        household_of(economy.NORMAL, popularity=36.0, people=4),
+        food=0,
+        food_part=-2.0,
+        weekly_change_without_tax=-2.0,
+    )
+    level_poor, _, _, _ = economy.household(
+        stalled_empty, True, APPLE, made=0.0, buy=8.0, gold=15.0
+    )
+    assert level_poor <= economy.NORMAL
+
+    level_lot, tax_lot, _, by_lot = economy.household(
+        stalled_empty, True, APPLE, made=0.0, buy=8.0, gold=40.0
+    )
+    assert level_lot == economy.DOUBLE
+    assert tax_lot == economy.NO_TAX
+    assert by_lot == "popularity"
+
+    # Same lot affordability guard when granary holds 5 apples (0/wk net at NORMAL)
+    stalled_fed = dict(
+        household_of(economy.NORMAL, popularity=36.0, people=4),
+        food=5,
+        food_part=0.0,
+        weekly_change_without_tax=0.0,
+    )
+    level_fed_poor, _, _, _ = economy.household(
+        stalled_fed, True, APPLE, made=0.0, buy=8.0, gold=15.0
+    )
+    assert level_fed_poor == economy.NORMAL
+
+    level_fed_lot, _, _, _ = economy.household(
+        stalled_fed, True, APPLE, made=0.0, buy=8.0, gold=40.0
+    )
+    assert level_fed_lot == economy.DOUBLE
+
+    # Multi-lot boundary at pop=20: EXTRA needs 4.8 apples (1 lot = 40g), DOUBLE needs 6.4 (2 lots = 80g)
+    stalled_20 = dict(
+        household_of(economy.NORMAL, popularity=36.0, people=20),
+        food=0,
+        food_part=-2.0,
+        weekly_change_without_tax=-2.0,
+    )
+    assert economy.household(stalled_20, True, APPLE, made=0.0, buy=8.0, gold=40.0)[0] == 3
+    assert (
+        economy.household(stalled_20, True, APPLE, made=0.0, buy=8.0, gold=80.0)[0]
+        == economy.DOUBLE
+    )
+
+
+def test_household_enforces_whole_lot_affordability_for_normal_and_half_rations():
+    """Astra P1: OpenSHC ProcessBuyOrSell.cpp:16-23 buys in whole 5-piece lots (LOT = 5)
+    for EVERY purchased ration level, including NORMAL (level == 2) and HALF (level == 1)."""
+    # Exact Astra fixture: population=4, food=0, popularity=36, gold=15, buy=8
+    # 1 lot costs 5 * 8 = 40g > 15g -> NORMAL (and HALF/EXTRA/DOUBLE) MUST NOT be selected!
+    stalled = dict(
+        household_of(economy.NORMAL, popularity=36.0, people=4),
+        food=0,
+        food_part=-2.0,
+        weekly_change_without_tax=-2.0,
+    )
+    level_15, _, _, _ = economy.household(stalled, True, APPLE, made=0.0, buy=8.0, gold=15.0)
+    assert level_15 == 0
+    level_39, _, _, _ = economy.household(stalled, True, APPLE, made=0.0, buy=8.0, gold=39.0)
+    assert level_39 == 0
+
+    # Non-sub50 castle (popularity=80) also requires 1 whole lot (40g) before buying NORMAL rations
+    healthy_empty = dict(
+        household_of(economy.NORMAL, popularity=80.0, people=4),
+        food=0,
+        food_part=-2.0,
+        weekly_change_without_tax=-2.0,
+    )
+    assert economy.household(healthy_empty, True, APPLE, made=0.0, buy=8.0, gold=15.0)[0] == 0
+    assert economy.household(healthy_empty, True, APPLE, made=0.0, buy=8.0, gold=39.0)[0] == 0
+    assert (
+        economy.household(healthy_empty, True, APPLE, made=0.0, buy=8.0, gold=40.0)[0]
+        == economy.NORMAL
+    )

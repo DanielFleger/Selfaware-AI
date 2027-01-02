@@ -865,10 +865,18 @@ def test_its_loop_raises_her_men_too_and_says_when_it_cannot():
     hand.somebody.clear = hand.close  # it would sleep now
     hand.work(views(shows(5), hand=hand))
     assert "PEEK" in hand.trouble and not hand.levies and not game.raised
-    # without her stamp it would be somebody else's gold
+    # without her stamp on PEEK it aborts before raising (Astra P0-1)
     game = Fires(p2=[1, 1000])
     game.says = [hands.UNSTAMPED]
     hand = hands.Press(game)
+    hand.enlist(2, levy())
+    hand.work(views(shows(5), shows(60), hand=hand))
+    assert hand.unstamped and len(game.raised) == 0
+    # without her stamp on WERBE it stops after that batch and never raises again
+    game = Fires(p2=[1, 1000])
+    hand = hands.Press(
+        lambda cmds: game(cmds) + ([hands.UNSTAMPED] if any("werbe" in c for c in cmds) else [])
+    )
     hand.enlist(2, levy())
     hand.work(views(shows(5), shows(60), hand=hand))
     assert hand.unstamped and len(game.raised) == 1
@@ -888,7 +896,7 @@ def test_while_its_loop_runs_her_brain_leaves_the_raising_to_it_and_writes_down_
     p.step(stand_in.scene(4, world, stand_in.monks(6), buildings=stand_in.HIS_POST))
     picture = p.pictured
     picture["buildings"] = {**picture["buildings"], run.army.POST_TYPE: 1}
-    wants = lambda s: [dict(needs, missing=7 - s["coming"].get(ASSASSIN, 0))]  # noqa: E731
+    wants = lambda s, **_kw: [dict(needs, missing=7 - s["coming"].get(ASSASSIN, 0))]  # noqa: E731
     monkeypatch.setattr(run.army, "needs", wants)
     p.raise_men({**raises, "tick": 5}, picture)
     told = p.press.levies[2]
@@ -913,7 +921,7 @@ def test_while_its_loop_runs_her_brain_leaves_the_raising_to_it_and_writes_down_
     p.raise_men({**raises, "tick": 60}, dict(picture, busy_peasants=1))
     assert p.coming == {ASSASSIN: 1} and p.press.levies[2].number == 6
     # with no need open nobody is raised, and nobody when her place is given up
-    wants = lambda s: []  # noqa: E731
+    wants = lambda s, **_kw: []  # noqa: E731
     monkeypatch.setattr(run.army, "needs", wants)
     p.raise_men({**raises, "tick": 80}, picture)
     assert p.press.levies == {2: None}
@@ -996,3 +1004,1047 @@ def test_who_is_held_up_on_his_way_out_is_taken_out_of_the_fight_each_time():
             {"einheiten": [10], "lauf": list(turns[2]), hands.AS_A_CLICK: True},
             {"einheiten": [10], "lauf": list(turns[2])},
         ]
+
+
+# --- P0-3: wire.Line in-lock epoch guard prevents stale epoch-0 recruitment in epoch 1 ---
+
+
+def _wait_for_riders(line, count):
+    with line.free:
+        for _ in range(5000):
+            if len(line.riders) >= count:
+                return
+            line.free.wait(0.001)
+    raise AssertionError(f"timed out waiting for {count} rider(s) in wire.Line.riders")
+
+
+def test_press_raise_men_epoch_race_wire_busy_solo_dispatch_emits_zero_werbe(monkeypatch):
+    """P0-3 regression (solo ride path): if wire.Line is busy when epoch-0 raise_men queues werbe
+    orders and reset_epoch() runs before the wire frees, ZERO werbe commands reach transport."""
+    from ai.hands import wire
+
+    monkeypatch.setattr(wire, "COMPANY", 0)
+    fires = Fires(p2=[3, 1000])
+    brain_in_transport = threading.Event()
+    release_brain = threading.Event()
+    sent_batches = []
+
+    def transport(commands):
+        sent_batches.append(list(commands))
+        if any("brain_hold" in c for c in commands):
+            brain_in_transport.set()
+            assert release_brain.wait(timeout=5.0)
+            return ["[villagestudio]: BRAIN OK"]
+        return fires(commands)
+
+    line = wire.Line(transport)
+    werbe_ready = threading.Event()
+    wire_held = threading.Event()
+
+    def synced_ride(commands, guard=None):
+        if any("werbe" in c for c in commands):
+            werbe_ready.set()
+            assert wire_held.wait(timeout=5.0)
+        return line.ride(commands, guard=guard)
+
+    hand = hands.Press(synced_ride)
+    hand.enlist(2, levy(3))
+
+    press_errors = []
+
+    def run_raise():
+        try:
+            hand.raise_men(100 + hands.COUNTS)
+        except BaseException as exc:
+            press_errors.append(exc)
+
+    t_press = threading.Thread(target=run_raise, daemon=True)
+    t_press.start()
+    assert werbe_ready.wait(timeout=5.0)
+
+    # Hold wire.Line genuinely busy on another thread before raise_men's werbe rider enters ride()
+    brain_res = []
+    t_brain = threading.Thread(
+        target=lambda: brain_res.append(line.ask([{"brain_hold": 1}])), daemon=True
+    )
+    t_brain.start()
+    assert brain_in_transport.wait(timeout=5.0)
+
+    # Allow raise_men to enter line.ride() while wire is busy, and wait until queued in line.riders
+    wire_held.set()
+    _wait_for_riders(line, 1)
+
+    # Epoch transition (0 -> 1) while the stale epoch-0 werbe rider is waiting for the wire lock!
+    hand.reset_epoch()
+    assert hand.epoch == 1
+
+    # Release wire -> rider acquires wire lock, evaluates guard inside lock, aborts cleanly
+    release_brain.set()
+    t_brain.join(timeout=5.0)
+    t_press.join(timeout=5.0)
+    assert not t_brain.is_alive() and not t_press.is_alive()
+    assert not press_errors
+    assert brain_res == [["[villagestudio]: BRAIN OK"]]
+    assert fires.raised == []
+    assert not any("werbe" in c for batch in sent_batches for c in batch)
+    assert hand.calls == {}
+
+
+def test_press_raise_men_epoch_race_wire_piggyback_on_epoch1_ask_emits_zero_werbe(monkeypatch):
+    """P0-3 regression (piggyback path): an epoch-1 brain ask() draining line.riders MUST also
+    evaluate each rider's guard inside the wire lock and drop stale epoch-0 werbe commands."""
+    from ai.hands import wire
+
+    monkeypatch.setattr(wire, "COMPANY", 30)
+    fires = Fires(p2=[3, 1000])
+    brain_in_transport = threading.Event()
+    release_brain = threading.Event()
+    sent_batches = []
+
+    def transport(commands):
+        sent_batches.append(list(commands))
+        if any("brain_hold" in c for c in commands):
+            brain_in_transport.set()
+            assert release_brain.wait(timeout=5.0)
+            return ["[villagestudio]: BRAIN HOLD OK"]
+        if any("brain_epoch1" in c for c in commands):
+            return ["[villagestudio]: BRAIN EPOCH1 OK"]
+        return fires(commands)
+
+    line = wire.Line(transport)
+    werbe_ready = threading.Event()
+    wire_held = threading.Event()
+
+    def synced_ride(commands, guard=None):
+        if any("werbe" in c for c in commands):
+            werbe_ready.set()
+            assert wire_held.wait(timeout=5.0)
+        return line.ride(commands, guard=guard)
+
+    hand = hands.Press(synced_ride)
+    hand.enlist(2, levy(3))
+
+    press_errors = []
+
+    def run_raise():
+        try:
+            hand.raise_men(100 + hands.COUNTS)
+        except BaseException as exc:
+            press_errors.append(exc)
+
+    t_press = threading.Thread(target=run_raise, daemon=True)
+    t_press.start()
+    assert werbe_ready.wait(timeout=5.0)
+
+    t_brain = threading.Thread(target=lambda: line.ask([{"brain_hold": 1}]), daemon=True)
+    t_brain.start()
+    assert brain_in_transport.wait(timeout=5.0)
+
+    wire_held.set()
+    _wait_for_riders(line, 1)
+
+    hand.reset_epoch()
+    release_brain.set()
+    t_brain.join(timeout=5.0)
+
+    # Immediately dispatch epoch-1 brain ask() while the stale rider waits for COMPANY
+    ans = line.ask([{"brain_epoch1": 1}])
+    t_press.join(timeout=5.0)
+    assert not t_press.is_alive()
+    assert not press_errors
+    assert ans == ["[villagestudio]: BRAIN EPOCH1 OK"]
+    assert fires.raised == []
+    assert not any("werbe" in c for batch in sent_batches for c in batch)
+
+
+def test_wire_line_ride_guard_backward_compat_and_direct_press_binding():
+    """Direct hands.Press(line.ride) passes epoch guard automatically while preserving full
+    backward compatibility for callers of line.ride(commands) without guard."""
+    from ai.hands import wire
+
+    fires = Fires(p2=[2, 1000])
+    line = wire.Line(fires)
+    hand = hands.Press(line.ride)
+    assert hand._can_guard(line.ride) is True
+
+    # Normal uncontended recruitment through real Press(line.ride) still works cleanly
+    hand.enlist(2, levy(2))
+    hand.raise_men(100 + hands.COUNTS)
+    assert fires.raised == [(2, ASSASSIN), (2, ASSASSIN)]
+
+    # Backward-compatible line.ride(commands) without guard & explicit guard=False / guard=True
+    dispatched = []
+    simple = wire.Line(lambda cmds: dispatched.append(cmds) or ["OK"])
+    assert simple.ride([{"peek": 1, "worte": 1}]) == ["OK"]
+    assert simple.ride([{"peek": 2, "worte": 1}], guard=lambda: False) is None
+    assert simple.ride([{"peek": 3, "worte": 1}], guard=lambda: True) == ["OK"]
+    assert dispatched == [[{"peek": 1, "worte": 1}], [{"peek": 3, "worte": 1}]]
+
+
+# --- Astra P0-1: Unstamped PEEK response in Press.raise_men() ---
+
+
+def test_press_raise_men_unstamped_peek_sets_unstamped_and_dispatches_zero_werbe():
+    """Astra P0-1 regression: if ANY `_send_guarded` response (specifically PEEK in `raise_men()`)
+    contains `UNSTAMPED`, immediately record `hand.unstamped`, abort `raise_men()`, and dispatch
+    ZERO `werbe` commands — both on direct calls and inside `Press.work()` through `wire.Line`."""
+    from ai.hands import wire
+
+    # 1. Direct raise_men() call
+    fires = Fires(p2=[4, 1000])
+    fires.says = [f"[villagestudio]: ABSENDER: Eintrag 5 - Befehl 36 {hands.UNSTAMPED}"]
+    hand = hands.Press(fires)
+    hand.enlist(2, levy(4))
+
+    with pytest.raises(hands.NotStamped):
+        hand.raise_men(100 + hands.COUNTS)
+
+    assert hand.unstamped is not None and hands.UNSTAMPED in hand.unstamped
+    assert fires.raised == []
+    assert hand.calls == {}
+    assert hand._in_flight == 0
+
+    # Once `hand.unstamped` is latched, any further guarded dispatch is immediately refused fail-closed.
+    questions_before = len(fires.questions)
+    hand.raise_men(200 + hands.COUNTS)
+    assert len(fires.questions) == questions_before
+    assert fires.raised == []
+
+    # 2. Through Press.work() + real wire.Line.ride transport
+    fires_wire = Fires(p2=[3, 1000])
+    fires_wire.says = [f"[villagestudio]: ABSENDER: Eintrag 2 - Befehl 36 {hands.UNSTAMPED}"]
+    line = wire.Line(fires_wire)
+    hand_wire = hands.Press(line.ride)
+    hand_wire.enlist(2, levy(3))
+    hand_wire.work(views(shows(100), shows(100 + hands.COUNTS), hand=hand_wire))
+
+    assert hand_wire.unstamped is not None and hands.UNSTAMPED in hand_wire.unstamped
+    assert not hand_wire.works
+    assert fires_wire.raised == []
+    assert hand_wire.calls == {}
+    assert hand_wire._in_flight == 0
+    assert not line.busy
+
+
+# --- Astra P0-3: Atomic enter/exit guard fence between guard() approval and _sent() ---
+
+
+def test_press_reset_epoch_waits_for_solo_ride_paused_after_guard_before_sent():
+    """Astra P0-3 deterministic barrier test (solo `ride()`): if `wire.Line.ride()` pauses AFTER
+    `guard.enter()` returns True and BEFORE `_sent()` calls transport, `Press.reset_epoch()` MUST
+    wait for the in-flight epoch-0 dispatch to finish before returning, so ZERO epoch-0 commands
+    ever hit transport after `reset_epoch()` returns."""
+    from ai.hands import wire
+
+    fires = Fires(p2=[3, 1000])
+    epoch_fence_completed = threading.Event()
+    paused_after_guard = threading.Event()
+    allow_sent = threading.Event()
+    transport_log = []
+    log_lock = threading.Lock()
+
+    def transport(commands):
+        with log_lock:
+            transport_log.append((epoch_fence_completed.is_set(), list(commands)))
+        return fires(commands)
+
+    line = wire.Line(transport)
+    real_sent = line._sent
+
+    def paused_sent(commands, riders, solo_exit=None):
+        if any("werbe" in c for c in commands):
+            paused_after_guard.set()
+            assert allow_sent.wait(timeout=5.0)
+        return real_sent(commands, riders, solo_exit=solo_exit)
+
+    line._sent = paused_sent
+    hand = hands.Press(line.ride)
+    hand.enlist(2, levy(3))
+
+    press_errors = []
+
+    def run_raise():
+        try:
+            hand.raise_men(100 + hands.COUNTS)
+        except BaseException as exc:
+            press_errors.append(exc)
+
+    t_press = threading.Thread(target=run_raise, daemon=True)
+    t_press.start()
+    assert paused_after_guard.wait(timeout=5.0)
+    assert hand._in_flight == 1
+
+    # Invoke reset_epoch() from another thread while solo ride is paused between guard and _sent
+    reset_errors = []
+
+    def run_reset():
+        try:
+            hand.reset_epoch()
+            epoch_fence_completed.set()
+        except BaseException as exc:
+            reset_errors.append(exc)
+
+    t_reset = threading.Thread(target=run_reset, daemon=True)
+    t_reset.start()
+
+    # Wait deterministically until reset_epoch() has bumped hand.epoch -> 1 and is draining
+    for _ in range(5000):
+        with hand._state:
+            if hand.epoch == 1:
+                break
+        threading.Event().wait(0.001)
+    assert hand.epoch == 1
+
+    # reset_epoch() MUST still be waiting (cannot return while epoch-0 solo ride is in-flight)
+    t_reset.join(timeout=0.05)
+    assert t_reset.is_alive() and not epoch_fence_completed.is_set()
+
+    # Queue an additional stale epoch-0 command on another thread while draining; once wire frees,
+    # its guard.enter() sees epoch == 1 != 0 and cancels cleanly without hitting transport.
+    stale_res = []
+    stale_errors = []
+    t_stale = threading.Thread(
+        target=lambda: _capture_errors(
+            stale_errors,
+            lambda: stale_res.append(
+                hand._send_guarded([{"player": 2, "werbe": {"typ": ASSASSIN, "gebaeude": 0}}], 0)
+            ),
+        ),
+        daemon=True,
+    )
+    t_stale.start()
+    _wait_for_riders(line, 1)
+
+    # Release paused solo _sent() -> finishes transport BEFORE reset_epoch() returns
+    allow_sent.set()
+    t_press.join(timeout=5.0)
+    t_reset.join(timeout=5.0)
+    t_stale.join(timeout=5.0)
+
+    assert not t_press.is_alive() and not t_reset.is_alive() and not t_stale.is_alive()
+    assert not press_errors and not reset_errors and not stale_errors
+    assert stale_res == [None]
+    assert epoch_fence_completed.is_set()
+    assert hand._in_flight == 0 and hand._in_flight_by_epoch_tid == {}
+    assert not line.busy
+
+    # ZERO epoch-0 commands hit transport after reset_epoch() returned!
+    werbe_batches = [
+        (after_reset, cmds)
+        for after_reset, cmds in transport_log
+        if any("werbe" in c for c in cmds)
+    ]
+    assert len(werbe_batches) == 1
+    assert werbe_batches[0][0] is False
+
+
+def test_press_reset_epoch_waits_for_ask_piggyback_paused_after_guard_before_sent(monkeypatch):
+    """Astra P0-3 deterministic barrier test (`ask()` piggyback): if `wire.Line.ask()` approves a
+    piggybacked epoch-0 `werbe` rider via `guard.enter()` inside `Line.free` and pauses BEFORE
+    `_sent()`, `Press.reset_epoch()` MUST wait until `_sent()` completes and `exit()` runs, so
+    ZERO epoch-0 commands ever hit transport after `reset_epoch()` returns."""
+    from ai.hands import wire
+
+    monkeypatch.setattr(wire, "COMPANY", 30)
+    fires = Fires(p2=[3, 1000])
+    brain_in_transport = threading.Event()
+    release_brain_hold = threading.Event()
+    werbe_ready = threading.Event()
+    wire_held = threading.Event()
+    paused_after_guard = threading.Event()
+    allow_sent = threading.Event()
+    epoch_fence_completed = threading.Event()
+    transport_log = []
+    log_lock = threading.Lock()
+
+    def transport(commands):
+        with log_lock:
+            transport_log.append((epoch_fence_completed.is_set(), list(commands)))
+        if any("brain_hold" in c for c in commands):
+            brain_in_transport.set()
+            assert release_brain_hold.wait(timeout=5.0)
+            return ["[villagestudio]: BRAIN HOLD OK"]
+        if any("brain_piggy" in c for c in commands):
+            # Split around wire.BREAK and answer both brain_piggy and the piggybacked werbe orders
+            out = ["[villagestudio]: BRAIN PIGGY OK"]
+            werbe_cmds = [c for c in commands if "werbe" in c]
+            if werbe_cmds:
+                out.append(f"[villagestudio]: {wire.BROKEN}: 00905A4D")
+                out.extend(fires(werbe_cmds))
+            return out
+        return fires(commands)
+
+    line = wire.Line(transport)
+    real_sent = line._sent
+
+    def paused_sent(commands, riders, solo_exit=None):
+        if riders and any("werbe" in c for r in riders for c in r.commands):
+            paused_after_guard.set()
+            assert allow_sent.wait(timeout=5.0)
+        return real_sent(commands, riders, solo_exit=solo_exit)
+
+    line._sent = paused_sent
+
+    def synced_ride(commands, guard=None):
+        if any("werbe" in c for c in commands):
+            werbe_ready.set()
+            assert wire_held.wait(timeout=5.0)
+        return line.ride(commands, guard=guard)
+
+    hand = hands.Press(synced_ride)
+    hand.enlist(2, levy(3))
+
+    press_errors = []
+    t_press = threading.Thread(
+        target=lambda: _capture_errors(press_errors, hand.raise_men, 100 + hands.COUNTS),
+        daemon=True,
+    )
+    t_press.start()
+    assert werbe_ready.wait(timeout=5.0)
+
+    # Hold wire.Line busy so raise_men's werbe queues into line.riders
+    t_hold = threading.Thread(target=lambda: line.ask([{"brain_hold": 1}]), daemon=True)
+    t_hold.start()
+    assert brain_in_transport.wait(timeout=5.0)
+
+    wire_held.set()
+    _wait_for_riders(line, 1)
+
+    # Release initial hold and immediately launch piggybacking ask() on its own thread
+    release_brain_hold.set()
+    t_hold.join(timeout=5.0)
+
+    piggy_res = []
+    piggy_errors = []
+    t_piggy = threading.Thread(
+        target=lambda: _capture_errors(
+            piggy_errors, lambda: piggy_res.append(line.ask([{"brain_piggy": 1}]))
+        ),
+        daemon=True,
+    )
+    t_piggy.start()
+    assert paused_after_guard.wait(timeout=5.0)
+    assert hand._in_flight == 1
+
+    # Now call reset_epoch() on another thread -> MUST block until piggyback finishes
+    reset_errors = []
+    t_reset = threading.Thread(
+        target=lambda: _capture_errors(
+            reset_errors, lambda: (hand.reset_epoch(), epoch_fence_completed.set())
+        ),
+        daemon=True,
+    )
+    t_reset.start()
+
+    for _ in range(5000):
+        with hand._state:
+            if hand.epoch == 1:
+                break
+        threading.Event().wait(0.001)
+    assert hand.epoch == 1
+
+    t_reset.join(timeout=0.05)
+    assert t_reset.is_alive() and not epoch_fence_completed.is_set()
+
+    # Release paused piggyback _sent()
+    allow_sent.set()
+    t_piggy.join(timeout=5.0)
+    t_press.join(timeout=5.0)
+    t_reset.join(timeout=5.0)
+
+    assert not t_piggy.is_alive() and not t_press.is_alive() and not t_reset.is_alive()
+    assert not press_errors and not piggy_errors and not reset_errors
+    assert piggy_res == [["[villagestudio]: BRAIN PIGGY OK"]]
+    assert epoch_fence_completed.is_set()
+    assert hand._in_flight == 0 and hand._in_flight_by_epoch_tid == {}
+    assert not line.busy
+
+    # ZERO epoch-0 werbe commands hit transport after reset_epoch() returned!
+    werbe_batches = [
+        (after_reset, cmds)
+        for after_reset, cmds in transport_log
+        if any("werbe" in c for c in cmds)
+    ]
+    assert len(werbe_batches) == 1
+    assert werbe_batches[0][0] is False
+
+
+def _capture_errors(bucket, fn, *args, **kwargs):
+    try:
+        fn(*args, **kwargs)
+    except BaseException as exc:
+        bucket.append(exc)
+
+
+def test_wire_guard_tuple_and_object_protocols_and_callback_reset_epoch_no_deadlock(monkeypatch):
+    """Verify wire.Line supports `(enter, exit)` 2-tuples and `enter`/`exit` objects on both solo
+    and piggyback paths (including transport exceptions), and verify calling `Press.reset_epoch()`
+    from inside a transport callback on the same thread never self-deadlocks."""
+    from ai.hands import wire
+
+    events = []
+    fail_next = [False]
+
+    def send(cmds):
+        events.append(("send", list(cmds)))
+        if fail_next[0]:
+            fail_next[0] = False
+            raise RuntimeError("transport boom")
+        out = []
+        for c in cmds:
+            if c == wire.BREAK:
+                out.append(wire.BROKEN)
+            else:
+                out.append("OK")
+        return out
+
+    line = wire.Line(send)
+
+    # 1. 2-tuple (enter, exit) returning False -> neither send nor exit runs
+    assert (
+        line.ride(
+            [{"x": 1}],
+            guard=(
+                lambda: events.append("enter_false") or False,
+                lambda: events.append("exit_bad"),
+            ),
+        )
+        is None
+    )
+    assert events == ["enter_false"]
+    assert not line.busy
+
+    # 2. 2-tuple (enter, exit) returning True when send raises -> exit STILL runs & line recovers
+    events.clear()
+    fail_next[0] = True
+    with pytest.raises(RuntimeError, match="transport boom"):
+        line.ride(
+            [{"x": 2}],
+            guard=(lambda: events.append("enter_ok") or True, lambda: events.append("exit_ok")),
+        )
+    assert events == ["enter_ok", ("send", [{"x": 2}]), "exit_ok"]
+    assert not line.busy
+
+    # 3. Object with enter()/exit() on piggyback path when send raises -> exit STILL runs
+    monkeypatch.setattr(wire, "COMPANY", 30)
+    events.clear()
+    hold_entered = threading.Event()
+    hold_release = threading.Event()
+
+    def send_piggy(cmds):
+        if any("hold" in c for c in cmds):
+            hold_entered.set()
+            assert hold_release.wait(timeout=5.0)
+            return ["HOLD"]
+        events.append(("send_piggy", len(cmds)))
+        raise RuntimeError("piggy boom")
+
+    class ObjGuard:
+        def enter(self):
+            events.append("obj_enter")
+            return True
+
+        def exit(self):
+            events.append("obj_exit")
+
+    line2 = wire.Line(send_piggy)
+    t_hold = threading.Thread(target=lambda: line2.ask([{"hold": 1}]), daemon=True)
+    t_hold.start()
+    assert hold_entered.wait(timeout=5.0)
+
+    ride_errs = []
+    t_ride = threading.Thread(
+        target=lambda: _capture_errors(ride_errs, line2.ride, [{"y": 1}], guard=ObjGuard()),
+        daemon=True,
+    )
+    t_ride.start()
+    _wait_for_riders(line2, 1)
+    hold_release.set()
+    t_hold.join(timeout=5.0)
+
+    with pytest.raises(RuntimeError, match="piggy boom"):
+        line2.ask([{"brain": 1}])
+    t_ride.join(timeout=5.0)
+    assert not t_ride.is_alive()
+    assert len(ride_errs) == 1 and isinstance(ride_errs[0], RuntimeError)
+    assert events == ["obj_enter", ("send_piggy", 3), "obj_exit"]
+    assert not line2.busy
+
+    # 4. Calling Press.reset_epoch() from inside transport callback on same thread never deadlocks
+    hand_box = []
+
+    def self_reset_transport(cmds):
+        hand_box[0].reset_epoch()
+        return ["OK"]
+
+    line3 = wire.Line(self_reset_transport)
+    hand = hands.Press(line3.ride)
+    hand_box.append(hand)
+    assert hand._send_guarded([{"cmd": 1}], 0) == ["OK"]
+    assert hand.epoch == 1
+    assert hand._in_flight == 0 and hand._in_flight_by_epoch_tid == {}
+
+
+def test_press_wire_concurrent_reset_epoch_stress_no_deadlock_no_stale_leak(monkeypatch):
+    """Astra P0-3 concurrent stress probe: heavy concurrent solo `ride()`, piggyback `ask()`, and
+    repeated `Press.reset_epoch()` transitions must NEVER deadlock and NEVER let a prior-epoch
+    command hit transport after `reset_epoch()` returns."""
+    from ai.hands import wire
+
+    monkeypatch.setattr(wire, "COMPANY", 0.001)
+    stop = threading.Event()
+    fence_lock = threading.Lock()
+    completed_epoch = [0]
+    violations = []
+    dispatched_count = [0]
+    errors = []
+
+    def transport(commands):
+        with fence_lock:
+            cur_completed = completed_epoch[0]
+            for cmd in commands:
+                ep = cmd.get("epoch_tag")
+                if ep is not None:
+                    dispatched_count[0] += 1
+                    if ep < cur_completed:
+                        violations.append((ep, cur_completed))
+        out = []
+        for cmd in commands:
+            if cmd == wire.BREAK:
+                out.append(wire.BROKEN)
+            else:
+                out.append("OK")
+        return out
+
+    line = wire.Line(transport)
+    hand = hands.Press(line.ride)
+
+    def press_worker():
+        try:
+            while not stop.is_set():
+                with hand._state:
+                    ep = hand.epoch
+                hand._send_guarded([{"epoch_tag": ep, "werbe": 1}], ep)
+        except BaseException as exc:
+            errors.append(exc)
+
+    def brain_worker():
+        try:
+            i = 0
+            while not stop.is_set():
+                i += 1
+                line.ask([{"brain_ask": i}])
+        except BaseException as exc:
+            errors.append(exc)
+
+    def reset_worker():
+        try:
+            for _ in range(60):
+                hand.reset_epoch()
+                with fence_lock:
+                    completed_epoch[0] = hand.epoch
+                threading.Event().wait(0.001)
+        except BaseException as exc:
+            errors.append(exc)
+        finally:
+            stop.set()
+
+    threads = [
+        threading.Thread(target=press_worker, daemon=True),
+        threading.Thread(target=press_worker, daemon=True),
+        threading.Thread(target=brain_worker, daemon=True),
+        threading.Thread(target=reset_worker, daemon=True),
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=10.0)
+        assert not t.is_alive(), "Deadlock detected in concurrent Press/wire.Line stress probe!"
+
+    assert not errors
+    assert not violations, f"Stale-epoch commands hit transport after reset_epoch(): {violations}"
+    assert hand.epoch == 60
+    assert dispatched_count[0] > 0
+    assert hand._in_flight == 0 and hand._in_flight_by_epoch_tid == {}
+    assert not line.busy and line.riders == []
+
+
+# --- Wave 5: Press SNAP batching (99.5% PEEK reduction) + Hands engineer siege commands ---
+
+
+class SnapGame(Game):
+    """Bridge mock matching `logik.lua` `cmd.snap` (15-field own-only, fairness-masked `-1` for
+    `owner ~= player`, inactive units omitted) alongside full legacy `peek` support."""
+
+    def __init__(self, *, snap_fields=15, drop_snap=False, **units):
+        super().__init__(**units)
+        self.snap_fields = snap_fields
+        self.drop_snap = drop_snap
+
+    def answer(self, command):
+        if "snap" in command:
+            if self.drop_snap:
+                return "[villagestudio]: QUITTUNG 1"
+            ich = command.get("player", 1)
+            parts = []
+            for nr in command["snap"]:
+                place, state, foe, falls = self.units.get(nr, [0, 0, 0, 0])
+                if not place:
+                    continue  # inactive slot (who == 0) omitted just like logik.lua
+                utype = self.kinds.get(nr, 73)
+                ux, uy = self.at.get(nr, (0, 0))
+                walks = 2 if nr in self.moving else 0
+                if place == ich:
+                    gx, gy = self.goes.get(nr, (0, 0))
+                    sent_at, tribe, strikes_at, who_val = 4, 1, foe, 2
+                else:
+                    gx = gy = sent_at = tribe = strikes_at = who_val = -1
+                vals = [
+                    nr,
+                    place,
+                    utype,
+                    falls,
+                    state,
+                    ux,
+                    uy,
+                    gx,
+                    gy,
+                    walks,
+                    sent_at,
+                    tribe,
+                    12000,
+                    strikes_at,
+                    who_val,
+                ][: self.snap_fields]
+                parts.append(",".join(str(v) for v in vals))
+            return "[villagestudio]: SNAP " + ";".join(parts)
+        return super().answer(command)
+
+
+def test_press_again_batches_large_army_into_one_snap_per_seat_with_exact_parity():
+    """Wave 5: A 40-unit multi-seat army auto-switches to 1 `snap` per seat (ZERO `PEEK`s!) with
+    exact behavioral parity against legacy `PEEK` (`held`, `at_work`, `blows`, `told`, `NotStamped`,
+    and epoch cancellation)."""
+
+    # Seat 2: 24 units; Seat 3: 16 units (total 40 >= SNAP_THRESHOLD=12)
+    def build_world(cls):
+        spec = {}
+        for nr in range(10, 18):
+            spec[f"u{nr}"] = (2, FIGHTS, OTHER)  # held up fighting OTHER
+        for nr in range(18, 22):
+            spec[f"u{nr}"] = (2, FIGHTS, LORD)  # actively striking LORD (at_work -> blows!)
+        for nr in range(22, 26):
+            spec[f"u{nr}"] = (2, WALKS, 0)  # walking freely
+        spec["u26"] = (2, FIGHTS, OTHER)  # DEFENDS (past=False) -> stays on OTHER
+        spec["u27"] = (2, FIGHTS, 0)  # DEFENDS (past=False), foe fell -> retargets LORD
+        spec["u28"] = (2, hands.RALLIES, 0)  # RUNS_AT_LORD, near -> triggers
+        spec["u29"] = (2, hands.RALLIES, 0)  # RUNS_AT_LORD, far -> waits
+        spec["u30"] = (2, FIGHTS, OTHER, 1)  # dying -> ignored
+        spec["u31"] = (4, FIGHTS, OTHER)  # foreign-reused slot -> ignored
+        # u32, u33 omitted from spec -> inactive/dead slots (who == 0) -> ignored
+        for nr in range(40, 50):
+            spec[f"u{nr}"] = (3, FIGHTS, OTHER)  # seat 3 held up
+        for nr in range(50, 56):
+            spec[f"u{nr}"] = (3, FIGHTS, LORD)  # seat 3 striking LORD
+        g = cls(**spec)
+        g.at[28] = (STANDS[0], STANDS[1] + hands.AT_HIM)
+        g.at[29] = (STANDS[0] - hands.AT_HIM - 3, STANDS[1])
+        return g
+
+    def goals_for_world():
+        p2 = {
+            **dict.fromkeys(range(10, 26), AT_LORD),
+            26: DEFENDS,
+            27: DEFENDS,
+            28: RUNS_AT_LORD,
+            29: RUNS_AT_LORD,
+            30: AT_LORD,
+            31: AT_LORD,
+            32: AT_LORD,
+            33: AT_LORD,
+        }
+        p3 = dict.fromkeys(range(40, 56), AT_LORD)
+        return p2, p3
+
+    snap_game = build_world(SnapGame)
+    peek_game = build_world(Game)
+    p2_goals, p3_goals = goals_for_world()
+
+    snap_hand = hands.Press(snap_game)  # default auto mode switches at >= 12 units
+    peek_hand = hands.Press(peek_game, use_snap=False)
+    for h in (snap_hand, peek_hand):
+        h.send_out(2, p2_goals)
+        h.send_out(3, p3_goals)
+
+    # Tick 100 (first look) + Tick 100+SOON (re-orders + blows) + Tick 100+2*SOON
+    for tick in (100, 100 + SOON, 100 + 2 * SOON):
+        snap_hand.turn(tick)
+        peek_hand.turn(tick)
+
+    # Zero PEEKs on snap_hand; exactly 2 SNAP commands (1 per seat) per look vs 162 PEEKs per look!
+    snap_peeks = [c for q in snap_game.questions for c in q if "peek" in c]
+    snap_cmds = [[c for c in q if "snap" in c] for q in snap_game.questions]
+    peek_cmds_first = [c for c in peek_game.questions[0] if "peek" in c]
+    assert snap_peeks == []
+    assert len(peek_cmds_first) >= 160
+    assert all(len(sc) == 2 and [c["player"] for c in sc] == [2, 3] for sc in snap_cmds)
+    # Never mix seat 2 and seat 3 unit IDs in one snap command
+    assert set(snap_cmds[0][0]["snap"]) == set(p2_goals.keys())
+    assert set(snap_cmds[0][1]["snap"]) == set(p3_goals.keys())
+
+    # Exact behavioral parity between SNAP and PEEK
+    assert snap_game.told == peek_game.told
+    assert snap_hand.held == peek_hand.held
+    assert snap_hand.at_work == peek_hand.at_work
+    assert snap_hand.struck(2) == peek_hand.struck(2)
+    assert snap_hand.struck(3) == peek_hand.struck(3)
+    assert snap_hand.told(2) == peek_hand.told(2)
+    assert snap_hand.told(3) == peek_hand.told(3)
+
+    # NotStamped on a SNAP response latches unstamped and aborts immediately
+    snap_game.says = [f"[villagestudio]: ABSENDER: Eintrag 5 - Befehl 36 {hands.UNSTAMPED}"]
+    with pytest.raises(hands.NotStamped):
+        snap_hand.turn(100 + 3 * SOON)
+    assert snap_hand.unstamped is not None and hands.UNSTAMPED in snap_hand.unstamped
+
+    # Epoch cancellation drops stale SNAP look cleanly (mid-flight epoch bump during SNAP!)
+    cancel_game = build_world(SnapGame)
+    cancel_hand = hands.Press(cancel_game, use_snap=True)
+    cancel_hand.send_out(2, p2_goals)
+    real_call = cancel_game.__call__
+
+    def cancel_on_snap(cmds):
+        res = real_call(cmds)
+        with cancel_hand._state:
+            cancel_hand._reset_epoch_locked()
+        return res
+
+    cancel_hand.send = cancel_on_snap
+    cancel_hand.turn(100)
+    assert cancel_hand.epoch == 1
+    assert cancel_hand.held == {} and cancel_hand.at_work == {}
+
+
+def test_press_keep_together_and_lead_out_batch_large_groups_into_one_snap_per_seat():
+    """Wave 5: `keep_together()` and `lead_out()` batch large unit groups into 1 `snap` per seat
+    with exact parity (`astray`, `kinds`, backoff `1, 2, 4, 8`, weave turns, and melee break-off)."""
+
+    def make_stay_game(cls):
+        spec = {
+            **{f"u{nr}": (2, AT_EASE) for nr in range(10, 20)},
+            "u20": (2, FIGHTS, OTHER),
+            "u21": (4, AT_EASE),  # foreign-reused
+            "u22": (2, AT_EASE, 0, 1),  # dying
+            "u23": (2, hands.RALLIES),
+            **{f"u{nr}": (3, AT_EASE) for nr in range(30, 36)},
+        }
+        g = cls(**spec)
+        stand_about(g, *range(11, 24), at=BESIDE)
+        stand_about(g, 10, at=TOGETHER)
+        g.goes[11] = TOGETHER  # heading there already -> waits until 2nd look
+        g.moving = {12}  # mid-step -> skipped
+        stand_about(g, *range(30, 36), at=(61, 60))
+        return g
+
+    snap_game = make_stay_game(SnapGame)
+    peek_game = make_stay_game(Game)
+    p2_stays = dict.fromkeys([*range(10, 24), 99], TOGETHER)  # 99 is dead/omitted
+    p3_stays = dict.fromkeys(range(30, 36), (60, 60))
+
+    snap_hand = hands.Press(snap_game)
+    peek_hand = hands.Press(peek_game, use_snap=False)
+    for h in (snap_hand, peek_hand):
+        h.stay(2, p2_stays)
+        h.stay(3, p3_stays)
+
+    # Run 4 consecutive looks to verify backoff (1, 2, 4) & kind-change guard
+    for step in range(4):
+        if step == 2:
+            snap_game.kinds[13] = 1
+            peek_game.kinds[13] = 1
+        snap_hand.keep_together(500 + step * hands.ASIDE)
+        peek_hand.keep_together(500 + step * hands.ASIDE)
+
+    assert [c for q in snap_game.questions for c in q if "peek" in c] == []
+    snap_look_batches = [
+        [c for c in q if "snap" in c] for q in snap_game.questions if any("snap" in c for c in q)
+    ]
+    assert len(snap_look_batches) == 4
+    assert all(len(b) == 2 and [c["player"] for c in b] == [2, 3] for b in snap_look_batches)
+    assert sent_back(snap_game) == sent_back(peek_game)
+    assert snap_hand.astray == peek_hand.astray
+    assert snap_hand.kinds == peek_hand.kinds
+
+    # lead_out with 14 units batches into 1 SNAP (0 PEEKs) and preserves melee AS_A_CLICK break-off
+    turns = ((52, 52), (54, 50), (56, 52))
+    w_snap_game = SnapGame(**{f"u{nr}": (2, AT_EASE) for nr in range(10, 24)})
+    w_peek_game = Game(**{f"u{nr}": (2, AT_EASE) for nr in range(10, 24)})
+    for g in (w_snap_game, w_peek_game):
+        g.at = dict.fromkeys(range(10, 24), (50, 50))
+        g.goes = dict(g.at)
+        g.units[10][1] = hands.FIGHTS  # unit 10 held in melee -> gets AS_A_CLICK disengage!
+
+    w_snap = hands.Press(w_snap_game)
+    w_peek = hands.Press(w_peek_game, use_snap=False)
+    for h in (w_snap, w_peek):
+        h.weave(2, dict.fromkeys(range(10, 24), turns))
+        h.lead_out(200)
+
+    assert [c for q in w_snap_game.questions for c in q if "peek" in c] == []
+    assert sum(1 for q in w_snap_game.questions for c in q if "snap" in c) == 1
+    snap_orders = [c["angriff"] for q in w_snap_game.questions for c in q if "angriff" in c]
+    peek_orders = [c["angriff"] for q in w_peek_game.questions for c in q if "angriff" in c]
+    assert snap_orders == peek_orders
+    assert snap_orders[0][hands.AS_A_CLICK] is True and snap_orders[0]["einheiten"] == [10]
+
+
+def test_press_snap_graceful_fallback_on_legacy_bridge_and_13_field_snap():
+    """Wave 5: Automatic fallback when bridge lacks `cmd.snap` (never double-sending `angriff`
+    orders!), when bridge emits legacy 13-field `SNAP`, and `NoAnswer('SNAP')` on verified drop."""
+    many = list(range(10, 24))  # 14 units >= SNAP_THRESHOLD
+
+    # 1. Legacy bridge without cmd.snap (regular Game mock): falls back once, latches False, never re-sends angriff
+    legacy = Game(**{f"u{nr}": (2, FIGHTS, OTHER) for nr in many})
+    hand = hands.Press(legacy)
+    hand.send_out(2, dict.fromkeys(many, AT_LORD))
+    hand.held = {
+        10: (2, AT_LORD)
+    }  # pre-existing held order that goes in the same batch as SNAP probe
+    hand.turn(100)
+    assert hand._snap_supported is False
+    # `angriff` for unit 10 went out EXACTLY ONCE (not duplicated during PEEK fallback!)
+    assert legacy.told == [(2, [10], LORD)]
+    assert set(hand.held.keys()) == set(many) - {10}
+
+    # Next turn goes straight to PEEK (0 snap commands sent)
+    legacy.questions.clear()
+    hand.turn(100 + SOON)
+    assert not any("snap" in c for q in legacy.questions for c in q)
+
+    # 2. Legacy 13-field SNAP bridge (missing strikes_at): keep_together uses SNAP; _again falls back to PEEK
+    g13 = SnapGame(snap_fields=13, **{f"u{nr}": (2, AT_EASE) for nr in many})
+    stand_about(g13, *many, at=BESIDE)
+    h13 = hands.Press(g13)
+    h13.stay(2, dict.fromkeys(many, TOGETHER))
+    h13.keep_together(500)
+    assert h13._snap_supported is True
+    assert not any("peek" in c for q in g13.questions for c in q)
+    assert sent_back(g13) == [(2, many, TOGETHER)]
+
+    for nr in many:
+        g13.units[nr] = [2, FIGHTS, OTHER, 0]
+    g13.questions.clear()
+    h13.send_out(2, dict.fromkeys(many, AT_LORD))
+    h13.turn(600)
+    assert h13._snap_has_strikes is False
+    assert set(h13.held.keys()) == set(many)
+    g13.questions.clear()
+    h13.turn(600 + SOON)
+    assert not any("snap" in c for q in g13.questions for c in q)
+
+    # 3. Verified SNAP bridge that later drops its SNAP line raises NoAnswer("SNAP")
+    flaky = SnapGame(**{f"u{nr}": (2, FIGHTS, OTHER) for nr in many})
+    hf = hands.Press(flaky)
+    hf.send_out(2, dict.fromkeys(many, AT_LORD))
+    hf.turn(100)
+    assert hf._snap_supported is True
+    flaky.drop_snap = True
+    with pytest.raises(hands.NoAnswer, match="SNAP"):
+        hf.turn(100 + SOON)
+
+
+def test_hands_construct_siege_and_man_siege_command_formatting_and_receipts():
+    """Wave 5: `Hands.construct_siege` and `Hands.man_siege` send exact `zelt`/`besetzen`
+    `cmd.angriff` payloads, enforce stamp checks, and handle queued/refused/no-answer/empty cases."""
+    sent = []
+    reply = ["[villagestudio]: ANGRIFF eingereiht Tick 42: 2 Einheiten, Schlange 1"]
+    h = hands.Hands(lambda cmds: sent.extend(cmds) or list(reply), 2)
+
+    assert h.construct_siege([10, 11], 50) is True
+    assert sent[-1] == {"player": 2, "angriff": {"einheiten": [10, 11], "zelt": 50}}
+    assert h.tick == 42
+
+    reply[:] = ["[villagestudio]: ANGRIFF Tick 43: 2 Einheiten angenommen"]
+    assert h.man_siege((12, 13), 80) is True
+    assert sent[-1] == {"player": 2, "angriff": {"einheiten": [12, 13], "besetzen": 80}}
+    assert h.tick == 43
+
+    # Empty unit lists send nothing and return False
+    sent_len = len(sent)
+    assert h.construct_siege([], 50) is False
+    assert h.man_siege([], 80) is False
+    assert len(sent) == sent_len
+
+    # Refusals return False
+    reply[:] = ["[villagestudio]: ANGRIFF abgelehnt: Zelt-Gebaeude 50 ungueltig/fremd"]
+    assert h.construct_siege([10], 50) is False
+    reply[:] = ["[villagestudio]: ANGRIFF abgelehnt: Besetzen-Einheit 80 ungueltig/fremd/sterbend"]
+    assert h.man_siege([10], 80) is False
+
+    # Unstamped commands raise NotStamped
+    reply[:] = [
+        "[villagestudio]: ABSENDER: Eintrag 5 passt nicht - Befehl 36 nicht gestempelt",
+        "[villagestudio]: ANGRIFF eingereiht Tick 44: 1 Einheiten, Schlange 1",
+    ]
+    with pytest.raises(hands.NotStamped):
+        h.construct_siege([10], 50)
+    with pytest.raises(hands.NotStamped):
+        h.man_siege([10], 80)
+
+    # Missing ANGRIFF line raises NoAnswer
+    reply[:] = ["[villagestudio]: QUITTUNG 1"]
+    with pytest.raises(hands.NoAnswer):
+        h.construct_siege([10], 50)
+    with pytest.raises(hands.NoAnswer):
+        h.man_siege([10], 80)
+
+
+def test_press_held_up_epoch_race_discards_stale_response():
+    """Wave 6 Astra P1: If `reset_epoch()` runs after `_again()` returns (or concurrently while
+    `_held_up()` parses a PEEK/SNAP response before acquiring `self._state`), `_held_up()` MUST
+    verify `self.epoch == epoch` inside `with self._state:` and discard stale entries so neither
+    `self.held`, `self.at_work`, nor `self.blows` is polluted across a match/load boundary."""
+    # 1. Stale epoch passed directly to _held_up after reset_epoch() (PEEK and SNAP paths)
+    for use_snap, cls in ((False, Game), (True, SnapGame)):
+        game = cls(u10=(2, FIGHTS, OTHER), u11=(2, FIGHTS, LORD))
+        hand = hands.Press(game, use_snap=use_snap)
+        hand.send_out(2, {10: AT_LORD, 11: AT_LORD})
+        with hand.sending:
+            told = hand._again(100)
+        assert told is not None
+        men, since, read, epoch = told
+        assert epoch == 0
+
+        # Match/save boundary happens between _again() returning and _held_up() writing self.held
+        hand.reset_epoch()
+        assert hand.epoch == 1
+
+        # Calling _held_up with the stale epoch MUST discard everything cleanly
+        hand._held_up(100, men, since, read, epoch=epoch)
+        assert hand.held == {}
+        assert hand.at_work == {}
+        assert hand.struck(2) == {}
+
+        # Next turn emits zero stale attack orders
+        game.questions.clear()
+        hand.turn(100 + SOON)
+        assert game.told == []
+
+    # 2. Race DURING _held_up() right before acquiring `with self._state:` to update `self.held`
+    game2 = SnapGame(u10=(2, FIGHTS, OTHER), u11=(2, FIGHTS, LORD))
+    hand2 = hands.Press(game2, use_snap=True)
+    hand2.send_out(2, {10: AT_LORD, 11: AT_LORD})
+
+    orig_held_up = hand2._held_up
+
+    def racing_held_up(tick, men, since, read, epoch=None):
+        # Simulate another thread resetting epoch right as _held_up runs!
+        hand2.reset_epoch()
+        return orig_held_up(tick, men, since, read, epoch=epoch)
+
+    hand2._held_up = racing_held_up
+    hand2.turn(100)
+    assert hand2.epoch == 1
+    assert hand2.held == {}
+    assert hand2.at_work == {}
+    assert hand2.struck(2) == {}

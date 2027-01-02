@@ -1548,3 +1548,374 @@ mod tests {
         );
     }
 }
+
+struct TileBandScratch {
+    tile_gen: Vec<u32>,
+    tile_idx: Vec<u32>,
+    epoch: u32,
+    vis_tiles: Vec<(u32, i32, i32, bool)>,
+    vis_def_tiles: Vec<(u32, i32, i32)>,
+    matched: Vec<(u32, i32, i32)>,
+    hits: Vec<(u32, u32, u8)>,
+    shooter_used: Vec<u8>,
+    at_to_col: Vec<usize>,
+}
+
+impl TileBandScratch {
+    fn new() -> Self {
+        Self {
+            tile_gen: vec![0; CELLS],
+            tile_idx: vec![0; CELLS],
+            epoch: 0,
+            vis_tiles: Vec::with_capacity(512),
+            vis_def_tiles: Vec::with_capacity(512),
+            matched: Vec::with_capacity(512),
+            hits: Vec::with_capacity(32768),
+            shooter_used: Vec::with_capacity(1024),
+            at_to_col: Vec::with_capacity(1024),
+        }
+    }
+}
+
+thread_local! {
+    static TILE_BAND_SCRATCH: RefCell<TileBandScratch> = RefCell::new(TileBandScratch::new());
+}
+
+#[inline]
+fn band_for_d2(d2: i32, far_sq: &[i32]) -> u8 {
+    let w = far_sq.len();
+    if w == 7 {
+        if d2 <= far_sq[0] {
+            0
+        } else if d2 <= far_sq[1] {
+            1
+        } else if d2 <= far_sq[2] {
+            2
+        } else if d2 <= far_sq[3] {
+            3
+        } else if d2 <= far_sq[4] {
+            4
+        } else if d2 <= far_sq[5] {
+            5
+        } else {
+            6
+        }
+    } else {
+        for (idx, &m2) in far_sq.iter().enumerate() {
+            if d2 <= m2 {
+                return idx as u8;
+            }
+        }
+        (w - 1) as u8
+    }
+}
+
+/// Computes compact per-tile shooter distance bands and single-man fire rates directly from
+/// exact shooter view slices and deferred shooter disks without constructing multi-kilobit masks.
+///
+/// Matches `Scene.marks(tile)` + `Scene.fire(marks, 1)` bit-for-bit.
+/// Returns `Some(k_active)` (count of active shooters written to `out_active_ats[..k_active]`).
+#[allow(clippy::too_many_arguments)]
+pub fn cover_tile_bands(
+    level: &[u8],
+    shows: u8,
+    link_nz: Option<&[u8]>,
+    tile_cells: &[i32],
+    n_shooters: usize,
+    far_sq: &[i32],
+    all_rates: &[f64],
+    fewer: f64,
+    view_slices: &[&[i32]],
+    view_bbox_has: &[u8],
+    view_vx: &[i32],
+    view_vy: &[i32],
+    view_reach: &[i32],
+    view_sh_off: &[i32],
+    exact_sh_at: &[i32],
+    exact_sh_sx: &[i32],
+    exact_sh_sy: &[i32],
+    def_at: &[i32],
+    def_sx: &[i32],
+    def_sy: &[i32],
+    def_dx: &[i32],
+    def_dy: &[i32],
+    def_reach: &[i32],
+    out_active_ats: &mut [i32],
+    out_tile_bands: &mut [u8],
+    out_tile_has_fire: &mut [u8],
+    out_tile_fire_1: &mut [f64],
+) -> Option<usize> {
+    let n_tiles = tile_cells.len();
+    let w = far_sq.len();
+    let n_views = view_slices.len();
+    let n_exact_sh = exact_sh_at.len();
+    let n_def = def_at.len();
+    if level.len() != CELLS
+        || link_nz.is_some_and(|l| l.len() != CELLS)
+        || w == 0
+        || w > 255
+        || all_rates.len() != n_shooters.saturating_mul(w)
+        || view_bbox_has.len() != n_views
+        || view_vx.len() != n_views
+        || view_vy.len() != n_views
+        || view_reach.len() != n_views
+        || view_sh_off.len() != n_views + 1
+        || exact_sh_sx.len() != n_exact_sh
+        || exact_sh_sy.len() != n_exact_sh
+        || def_sx.len() != n_def
+        || def_sy.len() != n_def
+        || def_dx.len() != n_def
+        || def_dy.len() != n_def
+        || def_reach.len() != n_def
+        || out_active_ats.len() < n_shooters
+        || out_tile_has_fire.len() < n_tiles
+        || out_tile_fire_1.len() < n_tiles
+    {
+        return None;
+    }
+    if n_tiles == 0 || n_shooters == 0 {
+        out_tile_has_fire[..n_tiles].fill(0);
+        out_tile_fire_1[..n_tiles].fill(0.0);
+        return Some(0);
+    }
+
+    TILE_BAND_SCRATCH.with(|cell_ref| {
+        let mut s = cell_ref.borrow_mut();
+        s.epoch = s.epoch.wrapping_add(1);
+        if s.epoch == 0 {
+            s.tile_gen.fill(0);
+            s.epoch = 1;
+        }
+        let epoch = s.epoch;
+        s.vis_tiles.clear();
+        s.vis_def_tiles.clear();
+        s.hits.clear();
+
+        let mut min_tx = i32::MAX;
+        let mut max_tx = i32::MIN;
+        let mut min_ty = i32::MAX;
+        let mut max_ty = i32::MIN;
+        let mut d_min_tx = i32::MAX;
+        let mut d_max_tx = i32::MIN;
+        let mut d_min_ty = i32::MAX;
+        let mut d_max_ty = i32::MIN;
+
+        for (ti, &c_i32) in tile_cells.iter().enumerate() {
+            if c_i32 < 0 || (c_i32 as usize) >= CELLS {
+                return None;
+            }
+            let c = c_i32 as usize;
+            if level[c] < shows {
+                continue;
+            }
+            if s.tile_gen[c] == epoch {
+                // Duplicate visible tile cell not allowed
+                return None;
+            }
+            s.tile_gen[c] = epoch;
+            s.tile_idx[c] = ti as u32;
+            let tx = (c % WIDE) as i32;
+            let ty = (c / WIDE) as i32;
+            if tx < min_tx {
+                min_tx = tx;
+            }
+            if tx > max_tx {
+                max_tx = tx;
+            }
+            if ty < min_ty {
+                min_ty = ty;
+            }
+            if ty > max_ty {
+                max_ty = ty;
+            }
+            let link_ok = link_nz.is_none_or(|l| l[c] != 0);
+            s.vis_tiles.push((ti as u32, tx, ty, link_ok));
+            if link_ok {
+                s.vis_def_tiles.push((ti as u32, tx, ty));
+                if tx < d_min_tx {
+                    d_min_tx = tx;
+                }
+                if tx > d_max_tx {
+                    d_max_tx = tx;
+                }
+                if ty < d_min_ty {
+                    d_min_ty = ty;
+                }
+                if ty > d_max_ty {
+                    d_max_ty = ty;
+                }
+            }
+        }
+
+        if s.vis_tiles.is_empty() {
+            out_tile_has_fire[..n_tiles].fill(0);
+            out_tile_fire_1[..n_tiles].fill(0.0);
+            return Some(0);
+        }
+
+        s.shooter_used.clear();
+        s.shooter_used.resize(n_shooters, 0);
+
+        let TileBandScratch {
+            tile_gen,
+            tile_idx,
+            vis_def_tiles,
+            matched,
+            hits,
+            shooter_used,
+            at_to_col,
+            ..
+        } = &mut *s;
+
+        // Pass A: exact shooter views
+        for v in 0..n_views {
+            let start_sh = view_sh_off[v] as usize;
+            let end_sh = view_sh_off[v + 1] as usize;
+            if start_sh > end_sh || end_sh > n_exact_sh {
+                return None;
+            }
+            if start_sh == end_sh {
+                continue;
+            }
+            if view_bbox_has[v] != 0 {
+                let vx = view_vx[v];
+                let vy = view_vy[v];
+                let vr = view_reach[v];
+                if vx + vr < min_tx || vx - vr > max_tx || vy + vr < min_ty || vy - vr > max_ty {
+                    continue;
+                }
+            }
+            matched.clear();
+            for &c_i32 in view_slices[v] {
+                let c = c_i32 as usize;
+                if c < CELLS && unsafe { *tile_gen.get_unchecked(c) } == epoch {
+                    let ti = unsafe { *tile_idx.get_unchecked(c) };
+                    matched.push((ti, (c % WIDE) as i32, (c / WIDE) as i32));
+                }
+            }
+            if matched.is_empty() {
+                continue;
+            }
+            for sh in start_sh..end_sh {
+                let at_i32 = exact_sh_at[sh];
+                if at_i32 < 0 || (at_i32 as usize) >= n_shooters {
+                    return None;
+                }
+                let at = at_i32 as usize;
+                let sx = exact_sh_sx[sh];
+                let sy = exact_sh_sy[sh];
+                shooter_used[at] = 1;
+                for &(ti, tx, ty) in matched.iter() {
+                    let dx = sx - tx;
+                    let dy = sy - ty;
+                    let b = band_for_d2(dx * dx + dy * dy, far_sq);
+                    hits.push((at as u32, ti, b));
+                }
+            }
+        }
+
+        // Pass B: deferred shooters (open-range disk `0 < d2 <= r^2`, walkable tiles only)
+        if !vis_def_tiles.is_empty() {
+            for d in 0..n_def {
+                let dcx = def_dx[d];
+                let dcy = def_dy[d];
+                let r = def_reach[d];
+                if r <= 0
+                    || dcx + r < d_min_tx
+                    || dcx - r > d_max_tx
+                    || dcy + r < d_min_ty
+                    || dcy - r > d_max_ty
+                {
+                    continue;
+                }
+                let at_i32 = def_at[d];
+                if at_i32 < 0 || (at_i32 as usize) >= n_shooters {
+                    return None;
+                }
+                let at = at_i32 as usize;
+                let sx = def_sx[d];
+                let sy = def_sy[d];
+                let r2 = r * r;
+                let same_center = sx == dcx && sy == dcy;
+                let mut any_hit = false;
+                for &(ti, tx, ty) in vis_def_tiles.iter() {
+                    let dx = tx - dcx;
+                    let dy = ty - dcy;
+                    let d2 = dx * dx + dy * dy;
+                    if d2 > 0 && d2 <= r2 {
+                        let b = if same_center {
+                            band_for_d2(d2, far_sq)
+                        } else {
+                            let sdx = sx - tx;
+                            let sdy = sy - ty;
+                            band_for_d2(sdx * sdx + sdy * sdy, far_sq)
+                        };
+                        hits.push((at as u32, ti, b));
+                        any_hit = true;
+                    }
+                }
+                if any_hit {
+                    shooter_used[at] = 1;
+                }
+            }
+        }
+
+        // Pass C: compact active shooters (in ascending `at` order) and compute `tile_bands` + `tile_fire_1`
+        at_to_col.clear();
+        at_to_col.resize(n_shooters, 0);
+        let mut k_active = 0usize;
+        for at in 0..n_shooters {
+            if shooter_used[at] != 0 {
+                out_active_ats[k_active] = at as i32;
+                at_to_col[at] = k_active;
+                k_active += 1;
+            }
+        }
+        let bands_needed = n_tiles.checked_mul(k_active)?;
+        if out_tile_bands.len() < bands_needed {
+            return None;
+        }
+        let w_u8 = w as u8;
+        out_tile_bands[..bands_needed].fill(w_u8);
+        out_tile_has_fire[..n_tiles].fill(0);
+        out_tile_fire_1[..n_tiles].fill(0.0);
+
+        if k_active == 0 {
+            return Some(0);
+        }
+
+        for &(at_u32, ti_u32, b) in hits.iter() {
+            let col = at_to_col[at_u32 as usize];
+            let ti = ti_u32 as usize;
+            let idx = ti * k_active + col;
+            if b < out_tile_bands[idx] {
+                out_tile_bands[idx] = b;
+            }
+            out_tile_has_fire[ti] = 1;
+        }
+
+        for ti in 0..n_tiles {
+            if out_tile_has_fire[ti] == 0 {
+                continue;
+            }
+            let row = &out_tile_bands[ti * k_active..(ti + 1) * k_active];
+            let mut takes = 0.0f64;
+            let mut num = 0u32;
+            for col in 0..k_active {
+                let b = row[col];
+                if b < w_u8 {
+                    let at = out_active_ats[col] as usize;
+                    takes += all_rates[at * w + b as usize];
+                    num += 1;
+                }
+            }
+            out_tile_fire_1[ti] = if num <= 1 {
+                takes
+            } else {
+                takes * (num as f64).powf(-fewer)
+            };
+        }
+
+        Some(k_active)
+    })
+}

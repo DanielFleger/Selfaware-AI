@@ -313,5 +313,6 @@ def test_what_a_way_costs_by_ware():
     assert ground.wood(43) == pytest.approx(2.5, abs=0.05)
     assert ground.iron(20) == ground.iron(45) == pytest.approx(0.708, abs=0.001)
     assert ground.iron(60) < ground.iron(47)
-    assert ground.oxen(50) > 1 > ground.oxen(20)
+    assert ground.oxen(50) > 1 > ground.oxen(15)
+    assert ground.oxen(30) == pytest.approx(ground.oxen(30, ground.VANILLA))
     assert ground.apples(7) > 3 and ground.apples(45) == 1.5

@@ -4,12 +4,19 @@
 import io
 import json
 
+import pytest
+
 from selfaware.tools.checks import english_progress as E
 
 
-def test_german_names_never_grow():
+@pytest.fixture(scope="module")
+def current_progress():
+    return E.count()
+
+
+def test_german_names_never_grow(current_progress):
     cfg = json.load(io.open(E.CONFIG, encoding="utf-8"))
-    now = E.count()
+    now = current_progress
     assert now["german_names"] <= cfg["german_names"], (
         now,
         "new German names - use English (docs/glossary.md)",
@@ -17,10 +24,10 @@ def test_german_names_never_grow():
     assert now["german_module_files"] <= cfg["german_module_files"], now
 
 
-def test_progress_is_written_down_when_it_shrinks():
+def test_progress_is_written_down_when_it_shrinks(current_progress):
     # a rename that lowers the count writes the new numbers in the same commit, so the meter shows real progress
     cfg = json.load(io.open(E.CONFIG, encoding="utf-8"))
-    now = E.count()
+    now = current_progress
     assert (now["german_names"], now["german_module_files"]) == (
         cfg["german_names"],
         cfg["german_module_files"],

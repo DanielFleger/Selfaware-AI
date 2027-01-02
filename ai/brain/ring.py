@@ -56,7 +56,28 @@ import heapq
 import importlib.util
 import os
 import sys
+import threading
 from collections import deque, namedtuple
+
+_BG_GATE = threading.Event()
+_BG_GATE.set()
+_BG_LOCAL = threading.local()
+
+
+class _PlanCancelled(BaseException):
+    """Raised cooperatively inside an in-process background `ring` thread when cancelled."""
+
+
+def _bg_yield():
+    """Cooperate with `Player.step()` when running inside an in-process background `ring` thread:
+    pause while `MainThread` is inside `Player.step()` (eliminating Python GIL starvation on
+    short Rust FFI calls) and abort promptly when `Mason.cancel()` invalidates this generation."""
+    check = getattr(_BG_LOCAL, "cancel_check", None)
+    if check is not None:
+        if not _BG_GATE.is_set():
+            _BG_GATE.wait()
+        if check():
+            raise _PlanCancelled()
 
 
 def _load(name):
@@ -160,7 +181,52 @@ SHOWS = {
 GATE_STONE, BRIDGE_WOOD = (
     10,
     10,
-)  # source: the price list of the game (shc-lexicon, castle_parts.json)
+)  # Vanilla fallback costs; live costs resolve from `rules.building_costs` via `building_costs_for_rules()`
+_BT_GATEHOUSESMALL = 46  # OpenSHC BuildingType.hpp: BT_GATEHOUSESMALL
+_BT_DRAWBRIDGE = 49  # OpenSHC BuildingType.hpp: BT_DRAWBRIDGE
+# OpenSHC-verified units capable of filling moats (UIT_FILL_MOAT):
+# Euro Archer (22), Spearman (24), Pikeman (25), Maceman (26), Engineer (30), Slave (71),
+# and Assassin (73, verified in OpenSHC UpdateAssassin.cpp:743).
+FILLS_MOATS = frozenset({22, 24, 25, 26, 30, 71, 73})
+MAX_MERLON_ITERS = 64  # Hard cap on merlon/prop expansion iterations in `plan()`
+
+
+def building_costs_for_rules(rules=None):
+    """Return `(gate_stone, bridge_wood)` from live `rules.building_costs`, falling back to Vanilla."""
+    if rules is None:
+        return GATE_STONE, BRIDGE_WOOD
+    if isinstance(rules, dict) and "gate_stone" in rules and "bridge_wood" in rules:
+        return int(rules["gate_stone"]), int(rules["bridge_wood"])
+    b_costs = getattr(rules, "building_costs", None)
+    if b_costs is None and isinstance(rules, dict):
+        b_costs = rules.get("building_costs")
+    if not b_costs:
+        return GATE_STONE, BRIDGE_WOOD
+    gate_cost = b_costs.get(_BT_GATEHOUSESMALL)
+    bridge_cost = b_costs.get(_BT_DRAWBRIDGE)
+    # Schema building_costs tuple layout: (wood, stone, iron, pitch, gold)
+    gate_stone = (
+        gate_cost[1]
+        if isinstance(gate_cost, (tuple, list)) and len(gate_cost) >= 2
+        else (gate_cost.get("stone", GATE_STONE) if isinstance(gate_cost, dict) else GATE_STONE)
+    )
+    bridge_wood = (
+        bridge_cost[0]
+        if isinstance(bridge_cost, (tuple, list)) and len(bridge_cost) >= 1
+        else (
+            bridge_cost.get("wood", BRIDGE_WOOD) if isinstance(bridge_cost, dict) else BRIDGE_WOOD
+        )
+    )
+    return gate_stone, bridge_wood
+
+
+def picklable_rules_costs(rules=None):
+    """Extract a plain picklable `dict[str, int]` of ring building costs for subprocess workers."""
+    if rules is None:
+        return None
+    gate_stone, bridge_wood = building_costs_for_rules(rules)
+    return {"gate_stone": int(gate_stone), "bridge_wood": int(bridge_wood)}
+
 
 WIDTH = 3  # source: Daniel 25.12.2026 - a moat three to four tiles wide
 ROOM = 10  # source: chosen here, for his "generously": so many tiles lie between her houses and the wall. It costs
@@ -279,6 +345,7 @@ class _Walk:
 def flood(steps, starts, shut=(), most=CELLS):
     """{cell: how many steps away} of all one gets to in at most so many, the near ones first; `steps(cell)`: where one
     gets from it."""
+    _bg_yield()
     if isinstance(steps, _Walk) and _native is not None and _native.enabled():
         res = _native.ring_flood(steps._link, starts, shut, most)
         if res is not None:
@@ -326,6 +393,7 @@ def flood(steps, starts, shut=(), most=CELLS):
 
 def path(steps, starts, goals, shut=()):
     """The cells of a shortest way from one of `starts` to one of `goals`, or None."""
+    _bg_yield()
     if isinstance(steps, _Walk) and _native is not None and _native.enabled():
         handled, found = _native.ring_path(steps._link, starts, goals, shut)
         if handled:
@@ -416,6 +484,7 @@ def climb(m):
 
 def distances(m, starts):
     """{cell: how far it is}, as the game counts when it looks for a way: a slanted step is two."""
+    _bg_yield()
     link, look = m.link, ways.LOOK
     far, lines, n = {}, [list(starts), [], []], 0
     while any(lines):
@@ -999,11 +1068,13 @@ class Ring:
     all of it stands but the moat is only dug beside the bridge, this gate shut and every other one open; `done`: that
     with all of the moat dug and the second wall, too."""
 
-    def parts(self, m):
+    def parts(self, m, *, rules=None):
         """What does not stand yet, or no longer whole: [Part], to be laid in this order. First comes what is worth
         most: the gap by which the nearest enemy gets to her the soonest. The same drag again costs only what is missing
         in it. Of several crenels in a row some come up only when the others stand: ask again, a tick later at least,
         until it is []."""
+        active_rules = getattr(self, "rules", None) if rules is None else rules
+        gate_stone, bridge_wood = building_costs_for_rules(active_rules)
         found = []
         for which in (WALL, HIGH_WALL):
             due = drags(self._due(m, self.line, which))
@@ -1034,11 +1105,26 @@ class Ring:
         come, more = self._crenels(m, self.second, turn, come)
         last += [(CRENEL, [tile_of(c)]) for c in come]
         last = [
-            self._part(what, tiles, None if rest >= MANY else rest, "second")
+            self._part(
+                what,
+                tiles,
+                None if rest >= MANY else rest,
+                "second",
+                gate_stone=gate_stone,
+                bridge_wood=bridge_wood,
+            )
             for what, tiles in last
         ]
         for worth, what, tiles in reversed(found):
-            parts.append(self._part(what, tiles, None if rest >= MANY else rest))
+            parts.append(
+                self._part(
+                    what,
+                    tiles,
+                    None if rest >= MANY else rest,
+                    gate_stone=gate_stone,
+                    bridge_wood=bridge_wood,
+                )
+            )
             rest = min(rest, worth)
         parts = parts[::-1] + last
         if not parts and (wait := wait or more):
@@ -1050,12 +1136,22 @@ class Ring:
                 if any(m.logic[c + off] & (ways.WALL | ways.STOCK) == ways.WALL for off in STRAIGHT)
             }
             c = min(wait, key=lambda c: (c not in hold, odd(c), c))
-            parts = [self._part(CRENEL if c in hold else WALL, [tile_of(c)], None)]
+            parts = [
+                self._part(
+                    CRENEL if c in hold else WALL,
+                    [tile_of(c)],
+                    None,
+                    gate_stone=gate_stone,
+                    bridge_wood=bridge_wood,
+                )
+            ]
         return parts
 
-    def price(self, m):
+    def price(self, m, *, rules=None):
         """(stone, wood) for all that does not stand yet, or no longer whole: more than `parts` asks for at once as long
         as crenels wait for others."""
+        active_rules = getattr(self, "rules", None) if rules is None else rules
+        gate_stone, bridge_wood = building_costs_for_rules(active_rules)
         due = [
             which
             for walls in (self.line, self.second)
@@ -1066,8 +1162,8 @@ class Ring:
         for kind, _, corner in self.gate.buildings() if self.gate else ():
             if not stands(m, kind, corner):
                 stone, wood = (
-                    stone + GATE_STONE * (kind in ways.GATES),
-                    wood + BRIDGE_WOOD * (kind == ways.BRIDGE),
+                    stone + gate_stone * (kind in ways.GATES),
+                    wood + bridge_wood * (kind == ways.BRIDGE),
                 )
         return stone, wood
 
@@ -1096,7 +1192,7 @@ class Ring:
             shuts = odd(c) and any(n in come or n in before or m.logic[n] & CRENELLED for n in past)
             return shuts or low and c in tall and not tall.isdisjoint(near)
 
-        while True:
+        for _ in range(len(wait) + 1):
             ready = [c for c in wait if not held(c) and any(firm(c + off) for off in STRAIGHT)]
             if not ready:
                 return come, wait
@@ -1106,13 +1202,16 @@ class Ring:
             )
             come.append(c)
             wait.discard(c)
+        return come, wait
 
-    def _part(self, what, tiles, later, kind="wall"):
+    def _part(self, what, tiles, later, kind="wall", *, gate_stone=None, bridge_wood=None):
         start, end, n = tiles[0], tiles[-1], len(tiles)
         if what == "gate":
-            return Part(what, *GATE[self.gate.out % 4], start, end, 1, GATE_STONE, 0, later)
+            g_stone = GATE_STONE if gate_stone is None else gate_stone
+            return Part(what, *GATE[self.gate.out % 4], start, end, 1, g_stone, 0, later)
         if what == "bridge":
-            return Part(what, BRIDGE, (self.gate.out + 4) % 8, start, end, 1, 0, BRIDGE_WOOD, later)
+            b_wood = BRIDGE_WOOD if bridge_wood is None else bridge_wood
+            return Part(what, BRIDGE, (self.gate.out + 4) % 8, start, end, 1, 0, b_wood, later)
         if what == "moat":
             return Part(what, MOAT, 0, start, end, n, 0, 0, later)
         return Part(kind, what, 0, start, end, n, n * PRICE[what], 0, later)
@@ -1338,7 +1437,20 @@ class Ring:
 
 
 def plan(
-    m, door, rects, me, team, foes, trees, gate="far", wishes=(), more=0, room=ROOM, width=WIDTH
+    m,
+    door,
+    rects,
+    me,
+    team,
+    foes,
+    trees,
+    gate="far",
+    wishes=(),
+    more=0,
+    room=ROOM,
+    width=WIDTH,
+    *,
+    rules=None,
 ):
     """The ring around what is hers, or None where there is none: an opponent stands at her very door, the Gate given
     cannot stand there or no line leads to it, or the map was never read.
@@ -1353,7 +1465,7 @@ def plan(
     they come first, a tile - as near to it as possible, a Gate - this one, None - none."""
     door, centre = doorway(m, me) or (door, door)
     ring, net = Ring(), Net(m, centre, me, {me, *team}, trees)
-    m, ring.team, ring.trees = net.m, {me, *team}, net.trees
+    m, ring.team, ring.trees, ring.rules = net.m, {me, *team}, net.trees, rules
     ring.home = home = [c for c in square(door, 1, 1) if c in net.steps and c not in net.outside]
     tight = around(net.outside, 1)
     if not home or cell(door) in tight:
@@ -1408,7 +1520,7 @@ def plan(
     if ring.gate:
         net.put(ring.gate.takes())
     merlons, plain = set(), set()
-    while True:
+    for _ in range(MAX_MERLON_ITERS):
         _finish(ring, net, wall, cores, width, merlons, plain)
         if not ring.within:
             return None
@@ -1431,7 +1543,8 @@ def _hold(net, cores, home, tight, far, room, width):
 
     keep = cores | ground(cores, width + 1)
     inside = keep | ground(cores, room - 1)
-    while True:  # all of it has to hang together
+    blob = {}
+    for _ in range(max(64, len(cores) + 16)):  # bounded obstacle-expansion loop
         blob = flood(step, home)
         way = path(net.through, blob, cores - blob.keys(), tight)
         if not way:
@@ -1714,7 +1827,7 @@ def _reachable(ring, cores, band):
         go = walk(there)
         return lambda c: () if c in ring.beyond else go(c)
 
-    while True:
+    for _ in range(max(64, len(ring.strip) + len(ring.second) + 16)):
         moat = {c for c in ring.strip if digs(m, c)}
         done = laid(m, {c: which for c, (which, _) in ring.second.items()}, moat)
         after = flood(steps(done), [c for c in ring.home if done.link[c]]).keys()

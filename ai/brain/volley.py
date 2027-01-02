@@ -8,9 +8,34 @@ What it costs was measured in 17 matches with exactly that choice (DD-Berichte/S
 a man nobody aims at loses next to nothing, and a shooter hits three times as often from 8 tiles as from 50. Two who aim at the same
 man do not take twice as much: n of them take n^-0.4 of n times as much."""
 
-import functools
+import importlib.util
+import os
+import sys
 
-ASSASSIN, ARCHER, SLINGER = 73, 22, 72  # source: ai/brain/situation.py, the unit table
+
+def _facts():
+    """Load ai/facts.py once as singleton 'samurai_facts'."""
+    module = sys.modules.get("samurai_facts") or sys.modules.get("ai.facts")
+    if module is not None:
+        sys.modules.setdefault("samurai_facts", module)
+        return module
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "facts.py")
+    spec = importlib.util.spec_from_file_location("samurai_facts", os.path.abspath(path))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["samurai_facts"] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        if sys.modules.get("samurai_facts") is module:
+            del sys.modules["samurai_facts"]
+        raise
+    return module
+
+
+_FACTS = _facts()
+ASSASSIN, ARCHER, SLINGER = _FACTS.ASSASSIN, _FACTS.ARCHER, _FACTS.SLINGER  # source: ai/facts.py
+FIRE_THROWER = _FACTS.FIRE_THROWER  # source: ai/facts.py (reach 11 in ai/catalog/fight.json)
+FIRE_THROWER_REACH = _FACTS.RANGE[FIRE_THROWER]
 # What one shooter who aims at an assassin takes off him in a tick, by how many tiles he is away: ((up to so many, health)). source:
 # feuer_je_ziel_fit.txt
 RATES = {
@@ -35,33 +60,82 @@ HAND, MORE = (
 FREE = 1.5  # source: the same - whom nobody aims at wins up to so many times the lowest score
 
 
-@functools.lru_cache(
-    maxsize=None
-)  # a few kinds and tiles, asked for a hundred thousand times when a storm is reckoned
-def rate(kind, far):
+def _resolve_max_range(kind, *, max_range=None, ranges=None, rules=None, fight=None):
+    """Resolve optional live maximum range for `kind`; None keeps Vanilla table bounds."""
+    if max_range is not None:
+        return max_range
+    if ranges is not None and kind in ranges and ranges[kind] is not None:
+        return ranges[kind]
+    if isinstance(fight, dict):
+        reach = fight.get("reach")
+        if reach is not None and kind in reach and reach[kind] is not None:
+            return reach[kind]
+    if rules is not None:
+        unit_rng = getattr(rules, "unit_range", None) or getattr(rules, "unit_nominal_range", None)
+        if unit_rng is not None and kind in unit_rng and unit_rng[kind] is not None:
+            return unit_rng[kind]
+    return None
+
+
+def rate(kind, far, *, max_range=None, ranges=None, rules=None, fight=None):
     """The health this shooter takes off a man in a tick when he aims at him from so many tiles."""
-    steps = RATES[SLINGER if kind == SLINGER else ARCHER]
-    return HARDER.get(kind, 1.0) * next((health for most, health in steps if far <= most), 0.0)
+    limit = _resolve_max_range(kind, max_range=max_range, ranges=ranges, rules=rules, fight=fight)
+    if limit is not None:
+        if far > limit:
+            return 0.0
+    elif kind == FIRE_THROWER and far > FIRE_THROWER_REACH:
+        return 0.0
+    table = RATES.get(kind)
+    if table is not None:
+        for most, hit in table:
+            if far <= most:
+                return hit
+        return table[-1][1] if limit is not None else 0.0
+    base = 0.0
+    for most, hit in RATES[ARCHER]:
+        if far <= most:
+            base = hit
+            break
+    if not base and limit is not None:
+        base = RATES[ARCHER][-1][1]
+    if not base:
+        return 0.0
+    return HARDER.get(kind, 1.0) * base
 
 
-def alone(sees, men):
+def alone(sees, men, *, ranges=None, rules=None, fight=None):
     """The health so many men who stand together lose in a tick, all of them, when there is nobody else to shoot at. `sees`: {shooter:
     (his kind, how many tiles he is away)} of those with a free line to them."""
     if not sees or not men:
         return 0.0
-    return sum(rate(*one) for one in sees.values()) * max(1.0, len(sees) / men) ** -FEWER
+    if ranges is None and rules is None and fight is None:
+        return sum(rate(*one) for one in sees.values()) * max(1.0, len(sees) / men) ** -FEWER
+    hits = [
+        r
+        for kind, far in sees.values()
+        if (r := rate(kind, far, ranges=ranges, rules=rules, fight=fight)) > 0.0
+    ]
+    if not hits:
+        return 0.0
+    return sum(hits) * max(1.0, len(hits) / men) ** -FEWER
 
 
-def shared(groups):
+def shared(groups, *, ranges=None, rules=None, fight=None):
     """The health each of these groups loses in a tick, when his shooters pick among all of them: [(sees, how many men)], as for
     alone()."""
     if len(groups) == 1:
-        return [alone(*groups[0])]
+        return [alone(*groups[0], ranges=ranges, rules=rules, fight=fight)]
+    has_live_range = ranges is not None or rules is not None or fight is not None
     aimed, took = [0] * len(groups), [0.0] * len(groups)
     whom = {}  # shooter -> [(which group he sees, how many they are, his kind, how many tiles)]
     for at, (sees, men) in enumerate(groups):
         if men:
             for shooter, (kind, far) in sees.items():
+                if (
+                    has_live_range
+                    and rate(kind, far, ranges=ranges, rules=rules, fight=fight) <= 0.0
+                ):
+                    continue
                 whom.setdefault(shooter, []).append((at, men, kind, far))
     for shooter in sorted(whom):
         best = lone = None
@@ -74,7 +148,11 @@ def shared(groups):
                 lone = score, one
         at, _, kind, far = lone[1] if lone and lone[0] < FREE * best[0] else best[1]
         aimed[at] += 1
-        took[at] += rate(kind, far)
+        took[at] += (
+            rate(kind, far, ranges=ranges, rules=rules, fight=fight)
+            if has_live_range
+            else rate(kind, far)
+        )
     return [
         health * max(1.0, number / men) ** -FEWER if men else 0.0
         for health, number, (_, men) in zip(took, aimed, groups, strict=True)

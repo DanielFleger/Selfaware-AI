@@ -242,6 +242,7 @@ PURPOSE = {
     growth.HOVEL: "room",  # more people can come
     POST: "recruiting",  # the only building she needs to recruit
     BARRACKS: "recruiting",  # European barracks for crossbows/swordsmen when workshops run
+    growth.STABLES: "recruiting",  # stables provide horses for Knights in scaled openings
     works.ARMOURY: "weapon_store",  # the weapons her workshops make lie there until she sells them
     works.FLETCHER: "income",
     works.POLETURNER: "income",

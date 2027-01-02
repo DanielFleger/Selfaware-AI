@@ -385,7 +385,7 @@ def test_native_library_loaded_and_version_matches():
     _require_native()
     assert _native.enabled() is True, "compiled samurai_core.dll must be built and loadable"
     assert _native.library_path() is not None
-    assert _native.raw_library().samurai_core_version() == _native.ABI_VERSION == 2
+    assert _native.raw_library().samurai_core_version() == _native.ABI_VERSION == 4
 
 
 def test_wrong_abi_and_missing_symbol_dll_fallback_cleanly(monkeypatch, tmp_path):
@@ -2529,6 +2529,122 @@ def test_army_estate_spatial_index_and_budgeted_lead_home(world_300):
     council._lead_home(s_pic, news)
     assert len(council.led) == 20
     assert len(council._pending_lead_home) == 20 - army._LEAD_HOME_MAX_HARM_NEW_GOALS
+
+
+def test_native_python_equivalence_cover_bands_wave_raids_and_ways_spread(world_300, monkeypatch):
+    """Bit-exact Native vs Pure Python parity for `cover_tile_bands`,
+    `wave_run_const_sides` (`wave.plan` / `wave.plan_prefix`), `aims.Aims.raids`,
+    and `ways_spread_paths` (including `_shut_cells` and `most` cap)."""
+    _require_native()
+    assassin = _load_file("samurai_assassin", str(BRAIN / "assassin.py"))
+
+    road, lines, hostile, kinds, lords, around, _ = world_300
+    sc = cover.Scene(lines, hostile, kinds, lords, around, team={2})
+
+    # 1. `cover_tile_bands` vs `Scene.marks` + `Scene.fire(..., 1)`
+    houses = {}
+    for idx in range(12):
+        hx = 212 + (idx % 4) * 6
+        hy = 186 + (idx // 4) * 6
+        houses[50 + idx] = raid.House(50 + idx, 1, 19 if idx % 3 == 0 else 1, (hx, hy))
+    unique_tiles = list(
+        dict.fromkeys(tile for h in houses.values() for _, tile in sorted(sc.sides(h))[: aims.MEN])
+    )
+    band_ctx = sc._compute_tile_bands_native(unique_tiles)
+    assert band_ctx is not None
+    k_active, w, _flat_rates, _fewer, tile_to_idx, _tile_bands, tile_has_fire, tile_fire_1 = (
+        band_ctx
+    )
+    assert k_active > 0 and w == len(cover.FAR)
+    for tile in unique_tiles:
+        ti = tile_to_idx[tile]
+        m_bits = sc.marks(tile)
+        assert bool(tile_has_fire[ti]) == bool(m_bits)
+        ref_f1 = sc.fire(m_bits, 1) if m_bits else 0.0
+        assert abs(tile_fire_1[ti] - ref_f1) < 1e-12
+
+    # 2. `wave.plan` & `wave.plan_prefix` Native vs Pure Python bit/decision equivalence
+    offers = {}
+    for nr, h in houses.items():
+        tiles = sorted(sc.sides(h))[: aims.MEN]
+        marks = [sc.marks(t) for _, t in tiles]
+        sides = [([at] * aims.SEEN_FOR, at) for at in marks]
+        offers[nr] = wave_mod.Offer(h.razed, assassin.blows_for(h), sides, same=h.same)
+    nat_plan = wave_mod.plan(
+        offers, 18, 18 * assassin.FULL, sc.fire, assassin.steps, assassin.GOLD, 2
+    )
+    nat_pref = wave_mod.plan_prefix(
+        offers, 18, float(assassin.FULL), sc.fire, assassin.steps, assassin.GOLD, 2
+    )
+    with monkeypatch.context() as mp:
+        _disable_native(mp)
+        py_plan = wave_mod.plan(
+            offers, 18, 18 * assassin.FULL, sc.fire, assassin.steps, assassin.GOLD, 2
+        )
+        py_pref = wave_mod.plan_prefix(
+            offers, 18, float(assassin.FULL), sc.fire, assassin.steps, assassin.GOLD, 2
+        )
+        py_pref_vals = [py_pref(m) for m in range(1, 19)]
+    assert nat_plan[0] == py_plan[0]
+    assert abs(nat_plan[1] - py_plan[1]) < 1e-9
+    assert abs(nat_plan[2] - py_plan[2]) < 1e-9
+    assert nat_plan[3] == py_plan[3]
+    for m in range(1, 19):
+        np_m = nat_pref(m)
+        pp_m = py_pref_vals[m - 1]
+        assert np_m[0] == pp_m[0], f"plan_prefix mismatch at m={m}"
+        assert abs(np_m[1] - pp_m[1]) < 1e-9
+        assert abs(np_m[2] - pp_m[2]) < 1e-9
+        assert np_m[3] == pp_m[3]
+
+    # 3. `aims.Aims.raids()` fast `_band_ctx` native path vs Pure Python exact equivalence
+    sc_nat = cover.Scene(lines, hostile, kinds, lords, around, team={2})
+    sc_py = cover.Scene(lines, hostile, kinds, lords, around, team={2})
+    base_s = {
+        "tick": 12400,
+        "home": (110, 200),
+        "keeps": {1: (230, 196), 2: (110, 200)},
+        "houses": houses,
+        "enemies": [1],
+        "hostile": hostile,
+        "hostile_kinds": kinds,
+        "lord_tiles": {1: (230, 196)},
+        "means": {"gold": 2000, "income": 1.0, "fire": 0, "arrivals": 50.0},
+    }
+    nat_raids = aims.Aims().raids(
+        dict(base_s, scene=lambda: sc_nat), 1, (110, 200), [4, 8, 12, 18], 10
+    )
+    with monkeypatch.context() as mp:
+        _disable_native(mp)
+        py_raids = aims.Aims().raids(
+            dict(base_s, scene=lambda: sc_py), 1, (110, 200), [4, 8, 12, 18], 10
+        )
+    assert len(nat_raids) == len(py_raids)
+    for nr_a, pr_a in zip(nat_raids, py_raids, strict=True):
+        assert (nr_a.enemy, nr_a.what, nr_a.men, nr_a.waits) == (
+            pr_a.enemy,
+            pr_a.what,
+            pr_a.men,
+            pr_a.waits,
+        )
+        assert abs(nr_a.gold - pr_a.gold) < 1e-8
+        assert abs(nr_a.work - pr_a.work) < 1e-8
+        assert abs(nr_a.lost - pr_a.lost) < 1e-8
+
+    # 4. `ways_spread_paths` + `Scene.march()` `_shut_cells` Native vs Pure Python exact parity
+    goals = [(195, 200), (225, 190), (240, 205), (170, 185)]
+    nat_ways = road.ways(ASSASSIN, (145, 200), goals, alone=True)
+    nat_march = sc_nat.march((145, 200), goals, (230, 196))
+    with monkeypatch.context() as mp:
+        _disable_native(mp)
+        py_ways = road.ways(ASSASSIN, (145, 200), goals, alone=True)
+        py_march = sc_py.march((145, 200), goals, (230, 196))
+    for g in goals:
+        nw, pw = nat_ways[g], py_ways[g]
+        assert (nw is None) == (pw is None)
+        if nw is not None:
+            assert nw.tiles == pw.tiles and nw.ticks == pw.ticks
+    assert nat_march == py_march
 
 
 if __name__ == "__main__":

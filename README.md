@@ -175,6 +175,41 @@ loaded automatically through [ai/_native.py](ai/_native.py):
   live weapon ranges, siege damage rules, and same-tick resource reservations
   across different balances and starting golds.
 
+### Battle, garrison, siege, and free-for-all improvements
+
+- **Castle garrisoning and multi-tower defense.** SamurAI builds layered
+  multi-tower bastions, places archers and crossbowmen onto towers and
+  gatehouses using confirmed climbable roofs, guards gatehouses and shields
+  vulnerable fronts, and tracks positive and negative fear-factor trade-offs
+  ([ai/brain/fortress.py](ai/brain/fortress.py),
+  [ai/brain/garrison.py](ai/brain/garrison.py),
+  [ai/brain/fear.py](ai/brain/fear.py)).
+- **Coordinated sieges and breaching.** Engineers construct siege equipment
+  from safe in-range firing positions, catapults and trebuchets reload stone
+  automatically when running low, portable shields advance ahead of shooters,
+  and assault waves commit cleanly once a breach opens instead of stalling or
+  oscillating ([ai/brain/siege.py](ai/brain/siege.py),
+  [ai/brain/emplacement.py](ai/brain/emplacement.py),
+  [ai/brain/army.py](ai/brain/army.py), [ai/brain/strike.py](ai/brain/strike.py)).
+- **Matchup-aware recruitment and harassment.** Both Mercenary Post and
+  European Barracks recruitment choose counters based on observed enemy forces
+  and live game stats, while horse archers and raiding squads dodge incoming
+  fire, retreat on time, and target exposed workers rather than walking into
+  fortified kills ([ai/brain/riders.py](ai/brain/riders.py),
+  [ai/brain/raid.py](ai/brain/raid.py), [ai/brain/weave.py](ai/brain/weave.py)).
+- **Teamplay and free-for-all awareness.** In team games (such as 2v2), SamurAI
+  sends relief troops to allies under attack, coordinates shared assault
+  targets, and ships surplus goods as tribute. In free-for-all matches, it
+  ranks opponents by threat and vulnerability, avoids getting caught between
+  two fronts, and keeps solo seats strictly isolated when team numbers are
+  zero ([ai/brain/diplomacy.py](ai/brain/diplomacy.py)).
+- **Fair observation and multi-seat execution safety.** Every seat observes the
+  match through a fair visibility filter that hides enemy traps, underground
+  tunnelers, and private economy data, while verified building and unit
+  targeting prevents stale orders from landing on recycled slots across
+  multi-seat runs ([ai/observe/](ai/observe/),
+  [ai/hands/hands.py](ai/hands/hands.py), [ai/run.py](ai/run.py)).
+
 The new `BotRuntime` currently operates on recorded observations. The current
 live bot is `selfaware.runtime.live.erstes_spiel`; its policies and external
 game requirements are preserved. Launch existing modules with `uv run selfaware

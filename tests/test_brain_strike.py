@@ -5013,7 +5013,9 @@ def test_what_lies_on_their_way_in_is_read_at_every_look_and_the_whole_castle_wh
     )
     assert down[0] < down[1]
     press.shut = True
-    assert strikes.ground == [[(at - strike.CASTLE, at + strike.CASTLE) for at in press.entry[-1]]]
+    assert strikes.ground == [
+        [(at - strike.CASTLE_GROUND, at + strike.CASTLE_GROUND) for at in press.entry[-1]]
+    ]
 
 
 def test_when_the_first_of_them_is_seen_the_others_do_not_go_in_from_far_away():
@@ -5413,3 +5415,68 @@ def test_read_only_plan_preview_does_not_alter_subsequent_committed_state():
     )
     assert preview_lasts == direct_lasts
     assert math.isfinite(preview_lasts)
+
+
+# --- Wave 4: Prevent 1-man assassin trickling & high-gold storm paralysis ---
+
+
+def test_wave4_due_prevents_one_man_trickling_when_recruits_ready_or_no_main_body():
+    """Wave 4 P4: Never send a lone 1-man assassin ahead without a main body, and finish
+    recruiting immediately available campfire batches before departing."""
+    lord_plan = aims.Plan(None, goes_for("lord", 16, waits=A_WHILE), 16, 0.5)
+
+    # 1. Lone 1-man assassin with 0 assassins already out -> MUST wait at home!
+    strikes_one, _ = planned(lord_plan)
+    assert strikes_one.decide(picture([101])) == []
+    assert strikes_one.out == set()
+
+    # 2. Gold + campfire peasants can immediately recruit another assassin (aims.wait(s, 1) == 0.0):
+    #    even with 3 at home and plan.men > fire, finish assembling the campfire batch first!
+    strikes_batch, _ = planned(lord_plan)
+    means_ready = {"gold": 3000, "income": 1.0, "fire": 4, "arrivals": 80.0}
+    assert strikes_batch.decide(picture(range(101, 104), means=means_ready)) == []
+    assert strikes_batch.out == set()
+
+    # 3. Recruits already paid for and walking out of the Mercenary Post (`coming`) -> wait together!
+    strikes_coming, _ = planned(lord_plan)
+    assert strikes_coming.decide(picture(range(101, 105), coming={strike.ASSASSIN: 2})) == []
+    assert strikes_coming.out == set()
+
+    # 4. Once campfire batch finished (fire == 0, coming == 0) and cohesive group is assembled -> departs!
+    means_empty_fire = {"gold": 3000, "income": 1.0, "fire": 0, "arrivals": 80.0}
+    orders = strikes_batch.decide(picture(range(101, 107), tick=LATE + 40, means=means_empty_fire))
+    assert orders and strikes_batch.out == set(range(101, 107))
+
+
+def test_wave4_think_commits_decisive_storm_after_waiting_in_high_gold_match():
+    """Wave 4 P4: Assembled assassin force waiting >= WAIT ticks outside enemy castle with
+    strong Lord-kill odds commits `storm` instead of stalling forever for distant/1.25x waves."""
+    men = ring(16, OUT)
+    strikes = squad_at_work(men)
+    squad = strikes.squads[0]
+    squad.since = LATE - strike.WAIT  # waited >= WAIT ticks at castle!
+
+    # Simulate high-gold _anew(16) making _pays() return False even though kill chance is 0.85
+    # and _over() strictly beats _anew(0) (starting anew).
+    press = types.SimpleNamespace(
+        reckoned=(2000.0, 0.85, 4.0, 500.0),
+        men=[(0, strike.FULL)] * 16,
+        hers=16,
+        meets=0.0,
+        brings=10.0,
+        worth=6000.0,
+    )
+    did = []
+    strikes._storm = lambda *_a: press
+    strikes._pays = lambda *_a: False  # blocked by high-gold 1.25x _anew(16)
+    strikes._over = lambda *_a: 1100.0
+    strikes._anew = lambda _s, _e, m=0.0: 900.0 if m > 0 else 2500.0
+    strikes._later = lambda *_a, **_kw: 11.5  # <= 1.25 * now (marginal phantom gain)
+    strikes._wave = lambda *_a: strike.Wave({}, 0.0, 0.0, 100.0, {})
+    strikes._prey = lambda *_a: {}
+    strikes._go_at_him = lambda *_a: did.append("storm")
+
+    s = picture(men, foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD}, tick=LATE)
+    strikes._think(s, squad, strikes._houses(s, HIS))
+    assert did == ["storm"]
+    assert strikes.thoughts[-1][1].does == "storm"

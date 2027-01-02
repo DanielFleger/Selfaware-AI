@@ -66,3 +66,20 @@ def test_der_echte_kanal_schreibt_ohne_freigabe_nichts(tmp_path, monkeypatch):
     monkeypatch.setattr(SS, "FREIGABE", str(tmp_path / "fehlt.json"))
     antwort = B.sende({"eigenesGefecht": True, "karte": "Liga_Paradise Plains"}, 0.1)
     assert any("STARTSPERRE" in z for z in antwort) and not (tmp_path / "befehl.json").exists()
+
+
+def test_mehrere_starts_in_einem_paket_werden_ohne_verbrauch_abgelehnt(tmp_path):
+    f = tmp_path / "f.json"
+    f.write_text(
+        json.dumps({"zeit": "15.11.2026 11:50", "daniel": "per Befehl ist ok", "weg": "befehl"}),
+        encoding="utf-8",
+    )
+    multi = {
+        "befehle": [
+            {"id": 1, "eigenesGefecht": True, "karte": "Liga_Paradise Plains"},
+            {"id": 2, "eigenesGefecht": True, "karte": "Unauthorized Map"},
+        ]
+    }
+    paket, meld = SS.filtern(multi, pfad=str(f))
+    assert paket is None and "multiple start" in meld[0]
+    assert not json.loads(f.read_text(encoding="utf-8")).get("verbraucht")

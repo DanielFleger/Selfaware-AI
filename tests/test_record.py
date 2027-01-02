@@ -406,7 +406,9 @@ def test_a_folder_without_program_and_config_is_described_as_far_as_it_goes(tmp_
 def test_a_computer_player_has_another_mark_when_his_castles_or_his_logic_change(tmp_path):
     def marks(size=1):
         text = (tmp_path / "ucp-config.yml").read_text(encoding="utf-8")
-        return {one["current_ai"]: one["version"] for one in record.lords(str(tmp_path), text, size)}
+        return {
+            one["current_ai"]: one["version"] for one in record.lords(str(tmp_path), text, size)
+        }
 
     (tmp_path / "aiv").mkdir()
     (tmp_path / "mod").mkdir()
@@ -419,7 +421,9 @@ def test_a_computer_player_has_another_mark_when_his_castles_or_his_logic_change
     (tmp_path / "aiv" / "Wolf1.aiv").write_bytes(b"another castle")
     castle = marks()
     assert castle[wolf] != first[wolf] and castle[pig] == first[pig]
-    swap = "config-full:\n  ai:\n    wolf:\n      aic:\n        root: mod/\n    pig:\n      aic: 1\n"
+    swap = (
+        "config-full:\n  ai:\n    wolf:\n      aic:\n        root: mod/\n    pig:\n      aic: 1\n"
+    )
     (tmp_path / "ucp-config.yml").write_text("\n" + swap, encoding="utf-8")
     before = marks()
     (tmp_path / "mod" / "character.json").write_text("{}", encoding="utf-8")
@@ -1176,3 +1180,503 @@ def test_a_record_from_before_places_were_named_belongs_to_the_place_she_held_in
     assert record.read(j.record.path)[0]["seat"] is None
     assert seat_journal(tmp_path, 2).find(SEED) is not None
     assert seat_journal(tmp_path, 3).find(SEED) is None
+
+
+def test_mind_decision_trace_signature_writes_and_reads_cleanly_through_real_journal(tmp_path):
+    """Live regression guard: ai/run.py logs DecisionBundle.decision_actions_signature() under kind='mind'."""
+    j = seat_journal(tmp_path, 2)
+    j.enter(VIEW, PLACES)
+    sig = {
+        "active_strategy": "eco_boom",
+        "active_ace": "assassin_raider",
+        "switched_ace": False,
+        "portfolio_action": "hold_ace",
+        "economy": {
+            "action": "expand_eco",
+            "tax_mode": "optimal_net",
+            "fear_target": -5,
+            "supply_mode": "apple_bread",
+            "retool_crossbows": False,
+            "relocate_stockpile": True,
+            "payback_approved": True,
+            "wood_reserve_met": True,
+            "food_reserve_met": True,
+        },
+        "military": {
+            "action": "recruit_strike",
+            "primary_role": "assassin",
+            "squad_fronts": 2,
+            "commit_attack": True,
+            "defence_chest_met": True,
+            "raid_peasants_ready": True,
+            "lord_order": "hold_keep",
+        },
+        "castle": {
+            "action": "dig_moat",
+            "phase_advance_wanted": False,
+            "enclose_allowed": True,
+        },
+        "team": {
+            "action": "solo_none",
+            "tribute_gold": 0,
+            "joint_target": None,
+        },
+    }
+    j.note("mind", tick=10, **sig)
+    j.close()
+    lines = record.read(j.record.path)
+    mind_lines = [entry for entry in lines if entry["kind"] == "mind"]
+    assert len(mind_lines) == 1
+    assert mind_lines[0]["tick"] == 10
+    assert mind_lines[0]["active_ace"] == "assassin_raider"
+    assert mind_lines[0]["military"]["primary_role"] == "assassin"
+
+
+def test_ascension_all_16_ware_chains_write_cleanly_to_record(tmp_path):
+    """Live Ascension regression guard: prices_read, month, and decision lines accept all 16 works.ALL_NAMES."""
+    from ai.brain import works
+
+    j = seat_journal(tmp_path, 2)
+    j.enter(VIEW, PLACES)
+    all_prices = {name: 10 for name in works.ALL_NAMES.values()}
+    j.note("event", tick=11, name="prices_read", prices=all_prices)
+    j.note("month", tick=800, index=1, made=all_prices, people=all_prices, worth=all_prices)
+    for ware_id in works.ALL_CHAINS:
+        chain_name = works.ALL_NAMES[ware_id]
+        j.note(
+            "decision",
+            tick=1355,
+            wanted="BT_DAIRYFARM",
+            purpose="trial",
+            because={"chain": chain_name, "why": "trial"},
+            place=[100, 100],
+            answer="queued",
+        )
+    j.close()
+    lines = record.read(j.record.path)
+    assert any(line.get("name") == "prices_read" and "cheese" in line["prices"] for line in lines)
+    assert sum(1 for line in lines if line["kind"] == "decision") == len(works.ALL_CHAINS)
+
+
+def test_phase4_tactical_order_verbs_and_fields_write_cleanly_to_real_journal(tmp_path):
+    """Live 1v3 gauntlet regression guard: weave_march, recruit_euro, reload_siege, send_goods."""
+    j = seat_journal(tmp_path, 1)
+    j.enter(VIEW, PLACES)
+    j.note(
+        "order",
+        tick=1929,
+        verb="weave_march",
+        purpose="strike",
+        units=[10, 11],
+        waypoints=[[100, 100], [105, 102], [110, 100]],
+        rally_start_step=1,
+        answer="queued",
+    )
+    j.note(
+        "order",
+        tick=2000,
+        verb="recruit_euro",
+        purpose="defence",
+        unit_type=24,
+        number=4,
+        answer="queued",
+    )
+    j.note(
+        "order",
+        tick=2050,
+        verb="reload_siege",
+        purpose="siege",
+        target=50,
+        by_tribe=False,
+        answer="queued",
+    )
+    j.note(
+        "order",
+        tick=2100,
+        verb="send_goods",
+        purpose="tribute",
+        to=2,
+        ware=15,
+        amount=500,
+        answer="queued",
+    )
+    j.close()
+    orders = [line for line in record.read(j.record.path) if line["kind"] == "order"]
+    assert [o["verb"] for o in orders] == [
+        "weave_march",
+        "recruit_euro",
+        "reload_siege",
+        "send_goods",
+    ]
+
+
+# --- P0-5: unique match_uid attempt identity & frozen_runtime header metadata ---
+
+
+def test_mirrored_same_seed_matches_with_distinct_match_uid_never_cross_contaminate(tmp_path):
+    """P0-5 regression: mirrored/corner-swapped matches sharing (seed, instance, map, seat)
+    but carrying distinct `match_uid` values NEVER resume each other's journal."""
+    t1 = WHEN
+    t2 = WHEN + datetime.timedelta(seconds=5)
+    j1 = record.Journal(
+        str(tmp_path),
+        GAME,
+        lambda: t1,
+        lambda: "aaaa11110000",
+        print,
+        seat=2,
+        match_uid="blk-42-mirror-A",
+        frozen_runtime=True,
+    )
+    j1.enter(VIEW, PLACES)
+    j1.note("event", tick=10, name="place_taken", place=2)
+    j1.close()
+
+    head1 = record.header(j1.record.path)
+    assert head1["match_uid"] == "blk-42-mirror-A"
+    assert head1["frozen_runtime"] is True
+
+    # Mirrored match on the EXACT same (seed, instance, map, seat) with a distinct match_uid
+    j2 = record.Journal(
+        str(tmp_path),
+        GAME,
+        lambda: t2,
+        lambda: "bbbb22220000",
+        print,
+        seat=2,
+        match_uid="blk-42-mirror-B",
+        frozen_runtime=False,
+    )
+    assert j2.find(SEED, "Close Encounters") is None
+    j2.enter(VIEW, PLACES)
+    j2.note("event", tick=20, name="place_taken", place=2)
+    j2.close()
+
+    assert j1.record.path != j2.record.path
+    head2 = record.header(j2.record.path)
+    assert head2["match_uid"] == "blk-42-mirror-B"
+    assert head2["frozen_runtime"] is False
+
+    # Each match_uid resolves exclusively to its own journal (even when both share seed/map/seat)
+    found_a = record.Journal(
+        str(tmp_path), GAME, lambda: t2, lambda: "cccc00000000", print, seat=2
+    ).find(SEED, "Close Encounters", match_uid="blk-42-mirror-A")
+    found_b = record.Journal(
+        str(tmp_path), GAME, lambda: t2, lambda: "dddd00000000", print, seat=2
+    ).find(SEED, "Close Encounters", match_uid="blk-42-mirror-B")
+    assert found_a is not None and found_a[0] == j1.record.path
+    assert found_b is not None and found_b[0] == j2.record.path
+    assert [line["tick"] for line in found_a[1]] == [1, 10]
+    assert [line["tick"] for line in found_b[1]] == [1, 20]
+
+    # Same match_uid can still cleanly resume its own journal
+    resumer = record.Journal(
+        str(tmp_path),
+        GAME,
+        lambda: t2,
+        lambda: "eeee00000000",
+        print,
+        seat=2,
+        match_uid="blk-42-mirror-A",
+    )
+    path_a, lines_a = resumer.find(SEED, "Close Encounters")
+    resumer.resume(path_a, lines_a, tick=30, parent=1)
+    resumer.close()
+    assert any(line.get("name") == "resumed" for line in record.read(path_a))
+    assert not any(line.get("name") == "resumed" for line in record.read(j2.record.path))
+
+
+def test_match_uid_never_resumes_missing_or_mismatched_journal_on_find_open_or_resume(tmp_path):
+    """A Journal with match_uid NEVER resumes a legacy record lacking match_uid (or having a
+    different match_uid), and a legacy Journal (match_uid=None) NEVER hijacks a UID-tagged record."""
+    legacy = seat_journal(tmp_path, 2, "1111aaaa0000")
+    legacy.enter(VIEW, PLACES)
+    legacy.note("event", tick=5, name="place_taken", place=2)
+    legacy.close()
+    legacy_path = legacy.record.path
+    legacy_lines = record.read(legacy_path)
+    assert "match_uid" not in legacy_lines[0]
+    assert "frozen_runtime" not in legacy_lines[0]
+
+    uid_journal = record.Journal(
+        str(tmp_path),
+        GAME,
+        lambda: WHEN + datetime.timedelta(seconds=5),
+        lambda: "2222bbbb0000",
+        print,
+        seat=2,
+        match_uid="attempt-1",
+    )
+    assert uid_journal.find(SEED, "Close Encounters") is None
+    with pytest.raises(ValueError, match="match_uid"):
+        uid_journal.open(legacy_path, 2)
+    with pytest.raises(ValueError, match="match_uid"):
+        uid_journal.resume(legacy_path, legacy_lines, tick=10, parent=1)
+
+    uid_journal.enter(VIEW, PLACES)
+    uid_journal.close()
+    uid_path = uid_journal.record.path
+    uid_lines = record.read(uid_path)
+
+    # Mismatched match_uid cannot open or resume attempt-1
+    other_uid = record.Journal(
+        str(tmp_path),
+        GAME,
+        lambda: WHEN,
+        lambda: "3333cccc0000",
+        print,
+        seat=2,
+        match_uid="attempt-2",
+    )
+    with pytest.raises(ValueError, match="match_uid"):
+        other_uid.open(uid_path, 2)
+    with pytest.raises(ValueError, match="match_uid"):
+        other_uid.resume(uid_path, uid_lines, tick=15, parent=1)
+
+    # Legacy find (match_uid=None) skips the UID-tagged record and finds ONLY the legacy record
+    legacy_found = seat_journal(tmp_path, 2).find(SEED, "Close Encounters")
+    assert legacy_found is not None and legacy_found[0] == legacy_path
+
+
+def test_header_validates_match_uid_and_frozen_runtime_types(tmp_path):
+    r = record.Record(str(tmp_path / "m.jsonl.gz"))
+    with pytest.raises(ValueError, match="match_uid"):
+        r.line("header", tick=1, match_uid="   ")
+    with pytest.raises(ValueError, match="holds no text"):
+        r.line("header", tick=1, frozen_runtime="true")
+    with pytest.raises(ValueError, match="frozen_runtime"):
+        r.line("header", tick=1, frozen_runtime=1)
+    r.line("header", tick=1, match_uid="uid-ok", frozen_runtime=True)
+    assert record.read(r.path) == [
+        {"kind": "header", "tick": 1, "match_uid": "uid-ok", "frozen_runtime": True}
+    ]
+
+
+def test_frozen_runtime_mismatch_refuses_cross_reopen_even_with_identical_match_uid(tmp_path):
+    """Astra P0-5 regression: when `match_uid` is used and `frozen_runtime` is specified (on the
+    Journal or passed to `find`/`open`/`resume`), a `frozen_runtime=True` caller NEVER matches or
+    reopens a `frozen_runtime=False` or missing-flag journal (and vice versa) even with identical
+    `match_uid`."""
+    shared_uid = "same-uid-42"
+    t1 = WHEN
+    t2 = WHEN + datetime.timedelta(seconds=5)
+
+    # 1. Directory with ONLY a frozen_runtime=True journal
+    dir_true = tmp_path / "only_true"
+    j_true = record.Journal(
+        str(dir_true),
+        GAME,
+        lambda: t1,
+        lambda: "1111aaaa0000",
+        print,
+        seat=2,
+        match_uid=shared_uid,
+        frozen_runtime=True,
+    )
+    j_true.enter(VIEW, PLACES)
+    j_true.note("event", tick=10, name="place_taken", place=2)
+    j_true.close()
+    true_path = j_true.record.path
+    true_lines = record.read(true_path)
+
+    # frozen_runtime=False on Journal refuses find/open/resume
+    j_false_caller = record.Journal(
+        str(dir_true),
+        GAME,
+        lambda: t2,
+        lambda: "2222bbbb0000",
+        print,
+        seat=2,
+        match_uid=shared_uid,
+        frozen_runtime=False,
+    )
+    assert j_false_caller.find(SEED, "Close Encounters") is None
+    with pytest.raises(ValueError, match="frozen_runtime"):
+        j_false_caller.open(true_path, 2)
+    with pytest.raises(ValueError, match="frozen_runtime"):
+        j_false_caller.resume(true_path, true_lines, tick=20, parent=1)
+
+    # Call-level frozen_runtime=False kwarg also refuses find/open/resume
+    j_neutral = record.Journal(
+        str(dir_true), GAME, lambda: t2, lambda: "3333cccc0000", print, seat=2
+    )
+    assert (
+        j_neutral.find(SEED, "Close Encounters", match_uid=shared_uid, frozen_runtime=False) is None
+    )
+    with pytest.raises(ValueError, match="frozen_runtime"):
+        j_neutral.open(true_path, 2, match_uid=shared_uid, frozen_runtime=False)
+    with pytest.raises(ValueError, match="frozen_runtime"):
+        j_neutral.resume(
+            true_path, true_lines, tick=20, parent=1, match_uid=shared_uid, frozen_runtime=False
+        )
+
+    # Matching frozen_runtime=True caller finds and resumes cleanly
+    j_true_again = record.Journal(
+        str(dir_true),
+        GAME,
+        lambda: t2,
+        lambda: "4444dddd0000",
+        print,
+        seat=2,
+        match_uid=shared_uid,
+        frozen_runtime=True,
+    )
+    found_true = j_true_again.find(SEED, "Close Encounters")
+    assert found_true is not None and found_true[0] == true_path
+    j_true_again.resume(found_true[0], found_true[1], tick=25, parent=1)
+    j_true_again.close()
+
+    # 2. Directory with ONLY a frozen_runtime=False journal
+    dir_false = tmp_path / "only_false"
+    j_false = record.Journal(
+        str(dir_false),
+        GAME,
+        lambda: t1,
+        lambda: "5555eeee0000",
+        print,
+        seat=2,
+        match_uid=shared_uid,
+        frozen_runtime=False,
+    )
+    j_false.enter(VIEW, PLACES)
+    j_false.note("event", tick=12, name="place_taken", place=2)
+    j_false.close()
+    false_path = j_false.record.path
+    false_lines = record.read(false_path)
+
+    # frozen_runtime=True on Journal refuses find/open/resume
+    j_true_caller = record.Journal(
+        str(dir_false),
+        GAME,
+        lambda: t2,
+        lambda: "6666ffff0000",
+        print,
+        seat=2,
+        match_uid=shared_uid,
+        frozen_runtime=True,
+    )
+    assert j_true_caller.find(SEED, "Close Encounters") is None
+    with pytest.raises(ValueError, match="frozen_runtime"):
+        j_true_caller.open(false_path, 2)
+    with pytest.raises(ValueError, match="frozen_runtime"):
+        j_true_caller.resume(false_path, false_lines, tick=30, parent=1)
+
+    # Call-level frozen_runtime=True kwarg also refuses find/open/resume
+    j_neutral_f = record.Journal(
+        str(dir_false), GAME, lambda: t2, lambda: "777700001111", print, seat=2
+    )
+    assert (
+        j_neutral_f.find(SEED, "Close Encounters", match_uid=shared_uid, frozen_runtime=True)
+        is None
+    )
+    with pytest.raises(ValueError, match="frozen_runtime"):
+        j_neutral_f.open(false_path, 2, match_uid=shared_uid, frozen_runtime=True)
+    with pytest.raises(ValueError, match="frozen_runtime"):
+        j_neutral_f.resume(
+            false_path, false_lines, tick=30, parent=1, match_uid=shared_uid, frozen_runtime=True
+        )
+
+    # Matching frozen_runtime=False caller finds and resumes cleanly
+    j_false_again = record.Journal(
+        str(dir_false),
+        GAME,
+        lambda: t2,
+        lambda: "888811112222",
+        print,
+        seat=2,
+        match_uid=shared_uid,
+        frozen_runtime=False,
+    )
+    found_false = j_false_again.find(SEED, "Close Encounters")
+    assert found_false is not None and found_false[0] == false_path
+    j_false_again.resume(found_false[0], found_false[1], tick=35, parent=1)
+    j_false_again.close()
+
+    # 3. Journal with identical match_uid but MISSING frozen_runtime in header: refused by BOTH True & False
+    dir_missing = tmp_path / "only_missing"
+    j_missing = record.Journal(
+        str(dir_missing),
+        GAME,
+        lambda: t1,
+        lambda: "9999aaaa0000",
+        print,
+        seat=2,
+        match_uid=shared_uid,
+        frozen_runtime=None,
+    )
+    j_missing.enter(VIEW, PLACES)
+    j_missing.close()
+    missing_path = j_missing.record.path
+    missing_lines = record.read(missing_path)
+    assert "frozen_runtime" not in missing_lines[0]
+
+    for frz_flag in (True, False):
+        caller = record.Journal(
+            str(dir_missing),
+            GAME,
+            lambda: t2,
+            lambda: "aaaa99990000",
+            print,
+            seat=2,
+            match_uid=shared_uid,
+            frozen_runtime=frz_flag,
+        )
+        assert caller.find(SEED, "Close Encounters") is None
+        with pytest.raises(ValueError, match="frozen_runtime"):
+            caller.open(missing_path, 2)
+        with pytest.raises(ValueError, match="frozen_runtime"):
+            caller.resume(missing_path, missing_lines, tick=40, parent=1)
+
+    # 4. Combined directory holding BOTH frozen_runtime=True and frozen_runtime=False with same match_uid
+    dir_both = tmp_path / "combined"
+    jf = record.Journal(
+        str(dir_both),
+        GAME,
+        lambda: t1,
+        lambda: "aaaa00001111",
+        print,
+        seat=2,
+        match_uid=shared_uid,
+        frozen_runtime=True,
+    )
+    jf.enter(VIEW, PLACES)
+    jf.note("event", tick=15, name="place_taken", place=2)
+    jf.close()
+
+    jl = record.Journal(
+        str(dir_both),
+        GAME,
+        lambda: t2,
+        lambda: "bbbb00002222",
+        print,
+        seat=2,
+        match_uid=shared_uid,
+        frozen_runtime=False,
+    )
+    assert jl.find(SEED, "Close Encounters") is None
+    jl.enter(VIEW, PLACES)
+    jl.note("event", tick=25, name="place_taken", place=2)
+    jl.close()
+
+    res_true = record.Journal(
+        str(dir_both),
+        GAME,
+        lambda: t2,
+        lambda: "cccc00003333",
+        print,
+        seat=2,
+        match_uid=shared_uid,
+        frozen_runtime=True,
+    ).find(SEED, "Close Encounters")
+    res_false = record.Journal(
+        str(dir_both),
+        GAME,
+        lambda: t2,
+        lambda: "dddd00004444",
+        print,
+        seat=2,
+        match_uid=shared_uid,
+        frozen_runtime=False,
+    ).find(SEED, "Close Encounters")
+    assert res_true is not None and res_true[0] == jf.record.path
+    assert res_false is not None and res_false[0] == jl.record.path
