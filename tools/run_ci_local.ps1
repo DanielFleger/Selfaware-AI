@@ -90,11 +90,13 @@ $quickTestCandidates = @(
     'tests/test_brain_castle.py',
     'tests/test_brain_battle.py',
     'tests/test_rust_native_equivalence.py',
+    'tests/test_saladin_replay.py',
     'tests/test_brain_perf_equivalence.py'
 )
 
 $nativeEquivCandidates = @(
     'tests/test_rust_native_equivalence.py',
+    'tests/test_saladin_replay.py',
     'tests/test_brain_perf_equivalence.py'
 )
 

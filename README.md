@@ -145,18 +145,25 @@ loaded automatically through [ai/_native.py](ai/_native.py):
 
 - **Drop-in speed with automatic pure-Python fallback.** When the native library
   is compiled (`cargo build --release --locked --manifest-path crates/samurai-core/Cargo.toml`),
-  the brain uses it automatically to keep late-game planning fast. If it is not
-  built—or when `SAMURAI_DISABLE_NATIVE=1` is set—every routine falls back
-  transparently to an equivalent pure-Python implementation.
+  the brain uses it automatically. On Windows the DLL must match the Python
+  process architecture. The loader skips incompatible DLLs and checks the ABI.
+  If none works, `samurai.native` warns once with the reason for using pure Python.
+  `SAMURAI_DISABLE_NATIVE=1` selects Python explicitly and logs that choice.
+  `SAMURAI_REQUIRE_NATIVE=1` makes unavailability an error. Inspect the active
+  path, ABI, rejected candidates and fallback reason with
+  `python -c "from ai import _native; print(_native.readiness())"`.
 - **Verified exact parity.** [tests/test_rust_native_equivalence.py](tests/test_rust_native_equivalence.py)
   checks that the native Rust kernels and pure-Python fallbacks return the same
   routes, cover costs, reachability sets, breach paths, and ring floods, and
   `tools/run_ci_local.ps1` verifies both native and fallback modes.
 - **Smoother late-game planning.** Alongside the Rust kernels, the brain caches
   per-observation aim and strike plans cleanly (including side-effect-free
-  read-only previews), bounds per-step line-of-sight and retreat routing work,
-  and indexes estate tiles spatially so large late-game armies do not stall the
-  decision loop.
+  read-only previews). Every newly visible shooter gets a terrain-aware view
+  before planning. The eight-view budget applies to refreshing earlier views
+  after movement or terrain changes. Run `python tools/bench_saladin.py` with
+  the development dependencies and a release build for an offline comparison.
+  It verifies the reconstructed Saladin scenario on both backends before timing
+  the first observation and two repeats with fresh attack plans.
 
 The new `BotRuntime` currently operates on recorded observations. The current
 live bot is `selfaware.runtime.live.erstes_spiel`; its policies and external

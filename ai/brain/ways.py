@@ -47,6 +47,7 @@ use fits and onward, which know only where he was seen. A foreign worker's goal 
 """
 
 import importlib.util
+import logging
 import os
 import sys
 from array import array
@@ -64,18 +65,28 @@ def _load_native():
         sys.modules.setdefault("ai._native", existing)
         return existing
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "_native.py")
-    if not os.path.isfile(path):
-        return None
-    spec = importlib.util.spec_from_file_location("samurai__native", path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["samurai__native"] = module
+    module = None
     try:
+        spec = importlib.util.spec_from_file_location("samurai__native", path)
+        if spec is None or spec.loader is None:
+            raise ImportError(f"No Python loader for {path}")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules["samurai__native"] = module
         spec.loader.exec_module(module)
-    except BaseException:
-        if sys.modules.get("samurai__native") is module:
+    except Exception as exc:
+        if module is not None and sys.modules.get("samurai__native") is module:
             del sys.modules["samurai__native"]
+        # A broken or missing bridge cannot report its own fallback.
+        if os.environ.get("SAMURAI_REQUIRE_NATIVE", "").strip().lower() in (
+            "1",
+            "true",
+            "yes",
+            "on",
+        ):
+            raise RuntimeError(f"Native bridge required but unavailable at {path}") from exc
+        logging.getLogger("samurai.native").warning(
+            "Falling back to pure Python. Cannot import %s (%s)", path, exc
+        )
         return None
     sys.modules.setdefault("ai._native", module)
     return module

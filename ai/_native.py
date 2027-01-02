@@ -6,18 +6,20 @@ Loads `samurai_core.dll` (matching Python's 64-bit / 32-bit ABI) from:
   3. `crates/samurai-core/target/release/samurai_core.dll`
   4. `ai/_native_bin/<arch>/samurai_core.dll` or `ai/_native_bin/samurai_core.dll`
 
-Graceful fallback: if the DLL is absent, fails to load, or `SAMURAI_DISABLE_NATIVE=1`
-is set, every caller transparently falls back to pure Python with zero errors.
+If the DLL is unavailable or disabled, report the reason once via samurai.native.
+Set SAMURAI_REQUIRE_NATIVE=1 to reject fallback. See readiness() for diagnostics.
 """
 
 from __future__ import annotations
 
 import ctypes
 import hashlib
+import logging
 import math
 import os
 import struct
 import sys
+import sysconfig
 import threading
 from array import array
 from collections.abc import KeysView, Mapping
@@ -39,8 +41,12 @@ _LIB_PATH: str | None = None
 _LIB_SHA256: str | None = None
 _LIB_ABI_VERSION: int | None = None
 _LOAD_ERROR: str | None = None
+_REJECTED: tuple[str, ...] = ()
 _LOAD_TRIED = False
 _LOAD_LOCK = threading.Lock()
+_DISABLE_REPORTED = False
+_LOG = logging.getLogger("samurai.native")
+_PE_MACHINES = {"x86": 0x014C, "x64": 0x8664, "arm64": 0xAA64}
 
 
 def _is_truthy_env(name: str) -> bool:
@@ -49,7 +55,19 @@ def _is_truthy_env(name: str) -> bool:
 
 
 def _is_disabled() -> bool:
-    return _is_truthy_env("SAMURAI_DISABLE_NATIVE")
+    global _DISABLE_REPORTED
+    if not _is_truthy_env("SAMURAI_DISABLE_NATIVE"):
+        return False
+    if not _DISABLE_REPORTED:
+        with _LOAD_LOCK:
+            if _DISABLE_REPORTED:
+                return True
+            _DISABLE_REPORTED = True
+        if _is_required():
+            _LOG.warning("SAMURAI_DISABLE_NATIVE=1 conflicts with SAMURAI_REQUIRE_NATIVE=1")
+        else:
+            _LOG.warning("Using pure Python by request (SAMURAI_DISABLE_NATIVE=1)")
+    return True
 
 
 def _is_required() -> bool:
@@ -57,7 +75,29 @@ def _is_required() -> bool:
 
 
 def _arch_label() -> str:
+    if sys.platform == "win32" and sysconfig.get_platform() == "win-arm64":
+        return "arm64"
     return "x64" if struct.calcsize("P") == 8 else "x86"
+
+
+def _check_pe_machine(path: str) -> None:
+    """Compare the DLL's COFF machine with this Python process, even on 64-bit Windows."""
+    with open(path, "rb") as fh:
+        dos = fh.read(64)
+        if len(dos) != 64 or dos[:2] != b"MZ":
+            raise OSError("invalid DOS header")
+        fh.seek(struct.unpack_from("<I", dos, 60)[0])
+        pe = fh.read(6)
+    if len(pe) != 6 or pe[:4] != b"PE\0\0":
+        raise OSError("invalid PE header")
+    machine = struct.unpack_from("<H", pe, 4)[0]
+    arch = _arch_label()
+    expected = _PE_MACHINES[arch]
+    if machine != expected:
+        name = next((k for k, v in _PE_MACHINES.items() if v == machine), "unknown")
+        raise OSError(
+            f"architecture mismatch (DLL {name} 0x{machine:04x}, Python {arch} 0x{expected:04x})"
+        )
 
 
 def _sha256_file(path: str | None) -> str | None:
@@ -79,14 +119,14 @@ def _candidate_paths() -> list[str]:
     if env_path:
         paths.append(env_path)
 
-    is_64 = struct.calcsize("P") == 8
     here = os.path.dirname(os.path.abspath(__file__))
     repo = os.path.dirname(here)
     target_dir = os.path.join(repo, "crates", "samurai-core", "target")
 
     if sys.platform == "win32":
-        triple = "x86_64-pc-windows-msvc" if is_64 else "i686-pc-windows-msvc"
-        arch = "x64" if is_64 else "x86"
+        arch = _arch_label()
+        cpu = {"x64": "x86_64", "x86": "i686", "arm64": "aarch64"}[arch]
+        triple = f"{cpu}-pc-windows-msvc"
         lib_name = "samurai_core.dll"
         paths.extend(
             [
@@ -261,7 +301,7 @@ def _configure_signatures(lib: ctypes.CDLL) -> None:
 
 
 def _ensure_loaded() -> ctypes.CDLL | None:
-    global _LIB, _LIB_PATH, _LIB_SHA256, _LIB_ABI_VERSION, _LOAD_ERROR, _LOAD_TRIED
+    global _LIB, _LIB_PATH, _LIB_SHA256, _LIB_ABI_VERSION, _LOAD_ERROR, _LOAD_TRIED, _REJECTED
     if _LOAD_TRIED:
         return _LIB
     with _LOAD_LOCK:
@@ -276,8 +316,12 @@ def _ensure_loaded() -> ctypes.CDLL | None:
         candidates = _candidate_paths()
         for path in candidates:
             if not path or not os.path.isfile(path):
+                if path and path == os.environ.get("SAMURAI_CORE_DLL"):
+                    errors.append(f"SAMURAI_CORE_DLL={path} does not exist")
                 continue
             try:
+                if sys.platform == "win32":
+                    _check_pe_machine(path)
                 lib = ctypes.CDLL(path)
                 ver_fn = lib.samurai_core_version
                 ver_fn.argtypes = []
@@ -293,15 +337,22 @@ def _ensure_loaded() -> ctypes.CDLL | None:
                 _LIB_ABI_VERSION = got_abi
                 _LOAD_ERROR = None
                 break
-            except (OSError, AttributeError) as exc:
+            except (OSError, AttributeError, ValueError) as exc:
                 errors.append(f"{path}: {type(exc).__name__}: {exc}")
                 continue
         if _LIB is None:
             _LOAD_ERROR = (
                 "; ".join(errors) if errors else f"no samurai_core library found in {candidates}"
             )
+        _REJECTED = tuple(errors)
         _LOAD_TRIED = True
-        return _LIB
+    # Logging handlers may themselves query readiness(). Keep them outside the load lock.
+    if _LIB is None:
+        action = "Native execution required" if _is_required() else "Falling back to pure Python"
+        _LOG.warning("%s (%s Python). %s", action, _arch_label(), _LOAD_ERROR)
+    elif errors:
+        _LOG.warning("Skipped %s. Loaded %s", "; ".join(errors), _LIB_PATH)
+    return _LIB
 
 
 def readiness() -> dict[str, Any]:
@@ -322,7 +373,7 @@ def readiness() -> dict[str, Any]:
         err = (
             "SAMURAI_REQUIRE_NATIVE=1 conflicts with SAMURAI_DISABLE_NATIVE=1"
             if required
-            else "disabled via SAMURAI_DISABLE_NATIVE"
+            else "disabled via SAMURAI_DISABLE_NATIVE=1"
         )
     elif lib is None:
         err = _LOAD_ERROR or "samurai_core native library unavailable"
@@ -341,6 +392,7 @@ def readiness() -> dict[str, Any]:
         "dll_path": dll_path,
         "sha256": sha256,
         "error": err,
+        "rejected": [] if disabled else list(_REJECTED),
         "candidate_paths": candidates,
     }
 
@@ -380,8 +432,7 @@ def enabled() -> bool:
 
 def library_path() -> str | None:
     """Path to the loaded `samurai_core` shared library, or None if unavailable."""
-    _ensure_loaded()
-    return _LIB_PATH
+    return _LIB_PATH if not _is_disabled() and _ensure_loaded() is not None else None
 
 
 def raw_library() -> ctypes.CDLL | None:

@@ -35,8 +35,6 @@ import sys
 from array import array
 from collections import OrderedDict
 from heapq import heappop, heappush
-from itertools import accumulate
-from operator import add, mul
 
 
 def _beside(name):
@@ -146,7 +144,6 @@ HIS_EYES = 68  # source: ai/brain/situation.py THREAT_RADIUS, and 28 tiles more 
 NEAR = 35  # source: own choice SAI 26.12.2026 - so many tiles around her men and his keep she looks who shoots there
 VIEWS = 8  # source: own choice SAI 26.12.2026 - so many shooters who have moved are looked at anew at one picture: 12 ms each
 # (linie_vergleich.py). Of the others she goes by what they had a free line to from where they stood before
-NEW_VIEWS = 8  # per-look refresh budget for fresh shooters so large crowds converge smoothly without bursting
 KEPT = 400  # source: own choice SAI 26.12.2026 - so many views are kept, for shooters who go back to their posts
 SEAT_VIEWS_MAX = (
     8  # max concurrent observer seats whose active views are pinned against cross-seat eviction
@@ -158,7 +155,6 @@ TAKES_MAX = 16384  # cap for Aim.takes cache
 FILL = {lvl: memoryview(bytes((lvl,)) * WIDE) for lvl in range(256)}
 _ZERO_TO_ONE = bytes((1, *([0] * 255)))
 _NONZERO_TO_ONE = bytes((0, *([1] * 255)))
-_ZERO_INTS = array("i", bytes(4 * CELLS))
 _ALL_SEEN_LEVEL = bytes((len(SEEN),)) * CELLS  # level=4 -> SURELY[4] == 1.0 (SeenByAll)
 _REV_BIT_TRANS = tuple(
     bytes((1 << ((d + 4) & 7)) if (b >> d) & 1 else 0 for b in range(256)) for d in range(8)
@@ -203,122 +199,6 @@ def _fan_cached(reach):
     return tuple(found)
 
 
-@functools.lru_cache(maxsize=128)
-def _disk_spans_r2_fast(r2_limit):
-    """Cached interior flat-cell difference-array intervals `(a_off, b_off)` for `0 < dx^2+dy^2 <= r2_limit`."""
-    if r2_limit <= 0:
-        return ()
-    r = math.isqrt(r2_limit)
-    spans = []
-    for dy in range(-r, r + 1):
-        dx = math.isqrt(r2_limit - dy * dy)
-        row = dy * WIDE
-        if dy == 0:
-            if dx > 0:
-                spans.append((row - dx, row))
-                spans.append((row + 1, row + dx + 1))
-        else:
-            spans.append((row - dx, row + dx + 1))
-    return tuple(spans)
-
-
-@functools.lru_cache(maxsize=128)
-def _disk_spans_r2_rel(r2_limit):
-    """Cached border-clamped `(dy, x0, x1)` spans for `0 < dx^2+dy^2 <= r2_limit`."""
-    if r2_limit <= 0:
-        return ()
-    r = math.isqrt(r2_limit)
-    spans = []
-    for dy in range(-r, r + 1):
-        dx = math.isqrt(r2_limit - dy * dy)
-        if dy == 0:
-            if dx > 0:
-                spans.append((0, -dx, -1))
-                spans.append((0, 1, dx))
-        else:
-            spans.append((dy, -dx, dx))
-    return tuple(spans)
-
-
-def _stamp_disk_r2(diff, cell, r2_limit, delta):
-    """Stamp `delta` onto `0 < dx^2 + dy^2 <= r2_limit` around `cell` in 1D difference array `diff`.
-
-    Returns `(lo_cell, hi_cell)` bounding the touched cell indices (or `(CELLS, 0)` if empty).
-    """
-    if r2_limit <= 0 or not delta:
-        return CELLS, 0
-    r = math.isqrt(r2_limit)
-    cy, cx = divmod(cell, WIDE)
-    if r + 2 <= cx < WIDE - 2 - r and r + 2 <= cy < WIDE - 2 - r:
-        spans = _disk_spans_r2_fast(r2_limit)
-        if not spans:
-            return CELLS, 0
-        for a_off, b_off in spans:
-            diff[cell + a_off] += delta
-            diff[cell + b_off] -= delta
-        return cell + spans[0][0], cell + spans[-1][1]
-    lo_c, hi_c = CELLS, 0
-    for dy, x0, x1 in _disk_spans_r2_rel(r2_limit):
-        ry = cy + dy
-        if 2 <= ry < WIDE - 2:
-            lo = cx + x0
-            if lo < 2:
-                lo = 2
-            hi = cx + x1
-            if hi >= WIDE - 2:
-                hi = WIDE - 3
-            if lo <= hi:
-                a = ry * WIDE + lo
-                b = ry * WIDE + hi + 1
-                diff[a] += delta
-                diff[b] -= delta
-                if a < lo_c:
-                    lo_c = a
-                if b > hi_c:
-                    hi_c = b
-    return lo_c, hi_c
-
-
-def _disk_bbox(cell, reach):
-    """Tight `(lo_cell, hi_cell)` slice bounding `0 < dx^2 + dy^2 <= reach^2` around `cell`."""
-    if reach <= 0:
-        return CELLS, 0
-    cy, cx = divmod(cell, WIDE)
-    y0 = max(2, cy - reach)
-    y1 = min(WIDE - 3, cy + reach)
-    if y0 > y1:
-        return CELLS, 0
-    x0 = max(2, cx - reach)
-    x1 = min(WIDE - 3, cx + reach)
-    if x0 > x1:
-        return CELLS, 0
-    return y0 * WIDE + x0, y1 * WIDE + x1 + 1
-
-
-def _deferred_disk_cells(cell, reach, link):
-    """Materialize `array('i')` of walkable cells (`link[c] != 0`) in open-range disk around `cell`."""
-    r2 = reach * reach
-    out = array("i")
-    if r2 <= 0:
-        return out
-    cy, cx = divmod(cell, WIDE)
-    append = out.append
-    for dy, x0, x1 in _disk_spans_r2_rel(r2):
-        ry = cy + dy
-        if 2 <= ry < WIDE - 2:
-            lo = cx + x0
-            if lo < 2:
-                lo = 2
-            hi = cx + x1
-            if hi >= WIDE - 2:
-                hi = WIDE - 3
-            row = ry * WIDE
-            for c in range(row + lo, row + hi + 1):
-                if link[c]:
-                    append(c)
-    return out
-
-
 def fan(reach):
     """All tiles within `reach` of a shooter, ring by ring: (x and y from him, the number in this list of the tile before it on
     the line, the step back towards him, its ring)."""
@@ -349,19 +229,7 @@ class Lines:
         self.climbs = None  # over(back=False)
         self._climbs_cache = {}  # back -> (road_rev, bytearray of over-wall bits)
         self._rev_link_cache = None  # (link_bytes, rev_link_bytearray)
-        self._link_nz_cache = None  # (link_bytes, link_nz_bytes)
         self.laid(range(CELLS))
-
-    def link_nz(self):
-        """Cached 0/1 mask of walkable cells (`self.map.link[c] != 0`), byte-exact."""
-        link = self.map.link
-        cached = self._link_nz_cache
-        if cached is not None and cached[0] == link:
-            return cached[1]
-        link_bytes = bytes(link)
-        nz = link_bytes.translate(_NONZERO_TO_ONE)
-        self._link_nz_cache = (link_bytes, nz)
-        return nz
 
     def reverse_link(self):
         """Transposed `self.map.link` (v->u iff u->v in `self.map.link`), byte-exact cached."""
@@ -652,38 +520,20 @@ class _WhoSnapshot:
 
     __slots__ = (
         "_entries",
-        "_deferred",
         "_shot_mask",
-        "_link_nz",
         "_overrides",
         "_lines",
         "_dense",
         "_cell_cache",
-        "_def_index",
     )
 
-    def __init__(self, entries, deferred, shot_mask, link_nz, overrides, lines=None, dense=None):
+    def __init__(self, entries, shot_mask, overrides, lines=None, dense=None):
         self._entries = entries  # tuple of (bit, cells)
-        self._deferred = deferred  # tuple of (bit, cell, reach)
         self._shot_mask = shot_mask  # array('i') copy (non-zero wherever any shooter hits)
-        self._link_nz = link_nz  # bytes 0/1 mask of walkable cells when _deferred is non-empty
         self._overrides = overrides  # dict copy
         self._lines = lines
         self._dense = dense
         self._cell_cache = {}
-        self._def_index = None
-
-    def _deferred_grid(self):
-        if self._def_index is None:
-            grid = {}
-            max_r = 0
-            for bit, s_cell, reach in self._deferred:
-                sy, sx = divmod(s_cell, WIDE)
-                if reach > max_r:
-                    max_r = reach
-                grid.setdefault((sx >> 6, sy >> 6), []).append((1 << bit, sx, sy, reach * reach))
-            self._def_index = ((max_r + 63) >> 6, grid)
-        return self._def_index
 
     def _materialize(self):
         dense = [0] * CELLS
@@ -691,25 +541,6 @@ class _WhoSnapshot:
             mark = 1 << bit
             for cell in cells:
                 dense[cell] |= mark
-        if self._deferred:
-            link_nz = self._link_nz
-            for bit, s_cell, reach in self._deferred:
-                mark = 1 << bit
-                r2 = reach * reach
-                cy, cx = divmod(s_cell, WIDE)
-                for dy, x0, x1 in _disk_spans_r2_rel(r2):
-                    ry = cy + dy
-                    if 2 <= ry < WIDE - 2:
-                        lo = cx + x0
-                        if lo < 2:
-                            lo = 2
-                        hi = cx + x1
-                        if hi >= WIDE - 2:
-                            hi = WIDE - 3
-                        row = ry * WIDE
-                        for c in range(row + lo, row + hi + 1):
-                            if link_nz is None or link_nz[c]:
-                                dense[c] |= mark
         for cell, val in self._overrides.items():
             dense[cell] = val
         self._dense = dense
@@ -736,69 +567,39 @@ class _WhoSnapshot:
                     mask |= 1 << bit
             elif cell in cells:
                 mask |= 1 << bit
-        if self._deferred and (self._link_nz is None or self._link_nz[cell]):
-            ty, tx = divmod(cell, WIDE)
-            gx, gy = tx >> 6, ty >> 6
-            span, grid = self._deferred_grid()
-            for bx in range(gx - span, gx + span + 1):
-                for by in range(gy - span, gy + span + 1):
-                    bucket = grid.get((bx, by))
-                    if bucket is None:
-                        continue
-                    for mark, sx, sy, r2 in bucket:
-                        dx = tx - sx
-                        dy = ty - sy
-                        d2 = dx * dx + dy * dy
-                        if 0 < d2 <= r2:
-                            mask |= mark
         self._cell_cache[cell] = mask
         return mask
 
     def __iter__(self):
         if self._dense is not None:
             return iter(self._dense)
-        if not self._entries and not self._deferred and not self._overrides:
+        if not self._entries and not self._overrides:
             return iter(bytes(CELLS))
         return iter(self._materialize())
 
 
 class _AimWho:
-    """Lazy-materialized bitmask view over `Aim.bits` backed by native `_shot_count` and
-    conservative deferred open-range disks.
+    """Lazy bitmask view over `Aim.bits` backed by `_shot_count`.
 
     Eliminates the O(N_shooters * 9000) per-cell Python big-int `|=` / `&=` loop in `Aim.set()`
     while preserving exact bitmask semantics, object identity (`after.who is first.who`),
     indexing, iteration, and manual item overrides.
     """
 
-    __slots__ = ("_aim", "_dense", "_overrides", "_cell_cache", "_def_index", "_local_sets")
+    __slots__ = ("_aim", "_dense", "_overrides", "_cell_cache", "_local_sets")
 
     def __init__(self, aim):
         self._aim = aim
         self._dense = None
         self._overrides = {}
         self._cell_cache = {}
-        self._def_index = None
         self._local_sets = {}
 
     def _invalidate(self):
         self._dense = None
         self._overrides.clear()
         self._cell_cache.clear()
-        self._def_index = None
         self._local_sets.clear()
-
-    def _deferred_grid(self):
-        if self._def_index is None:
-            grid = {}
-            max_r = 0
-            for bit, s_cell, reach, _kind, _t10 in self._aim._deferred.values():
-                sy, sx = divmod(s_cell, WIDE)
-                if reach > max_r:
-                    max_r = reach
-                grid.setdefault((sx >> 6, sy >> 6), []).append((1 << bit, sx, sy, reach * reach))
-            self._def_index = ((max_r + 63) >> 6, grid)
-        return self._def_index
 
     def _cell_set(self, cells):
         lines = self._aim._lines
@@ -815,29 +616,9 @@ class _AimWho:
     def _materialize(self):
         dense = [0] * CELLS
         for entry in self._aim.bits.values():
-            if entry[1] is not None:
-                mark = 1 << entry[0]
-                for cell in entry[1]:
-                    dense[cell] |= mark
-        if self._aim._deferred:
-            link_nz = self._aim._link_nz()
-            for bit, s_cell, reach, _kind, _t10 in self._aim._deferred.values():
-                mark = 1 << bit
-                r2 = reach * reach
-                cy, cx = divmod(s_cell, WIDE)
-                for dy, x0, x1 in _disk_spans_r2_rel(r2):
-                    ry = cy + dy
-                    if 2 <= ry < WIDE - 2:
-                        lo = cx + x0
-                        if lo < 2:
-                            lo = 2
-                        hi = cx + x1
-                        if hi >= WIDE - 2:
-                            hi = WIDE - 3
-                        row = ry * WIDE
-                        for c in range(row + lo, row + hi + 1):
-                            if link_nz is None or link_nz[c]:
-                                dense[c] |= mark
+            mark = 1 << entry[0]
+            for cell in entry[1]:
+                dense[cell] |= mark
         for cell, val in self._overrides.items():
             dense[cell] = val
         self._dense = dense
@@ -846,19 +627,11 @@ class _AimWho:
     def snapshot(self):
         """Return an immutable snapshot isolated from subsequent `Aim` updates or mutations."""
         if self._dense is not None:
-            return _WhoSnapshot(
-                (), (), self._aim._shot_mask_copy(), None, {}, self._aim._lines, list(self._dense)
-            )
-        entries = tuple(
-            (entry[0], entry[1]) for entry in self._aim.bits.values() if entry[1] is not None
-        )
-        deferred = tuple((d[0], d[1], d[2]) for d in self._aim._deferred.values())
-        link_nz = self._aim._link_nz() if deferred else None
+            return _WhoSnapshot((), None, {}, self._aim._lines, list(self._dense))
+        entries = tuple((entry[0], entry[1]) for entry in self._aim.bits.values())
         return _WhoSnapshot(
             entries,
-            deferred,
-            self._aim._shot_mask_copy(),
-            link_nz,
+            self._aim._shot_count[:],
             dict(self._overrides),
             self._aim._lines,
         )
@@ -878,25 +651,8 @@ class _AimWho:
             return 0
         mask = 0
         for entry in self._aim.bits.values():
-            if entry[1] is not None and cell in self._cell_set(entry[1]):
+            if cell in self._cell_set(entry[1]):
                 mask |= 1 << entry[0]
-        if self._aim._deferred:
-            link_nz = self._aim._link_nz()
-            if link_nz is None or link_nz[cell]:
-                ty, tx = divmod(cell, WIDE)
-                gx, gy = tx >> 6, ty >> 6
-                span, grid = self._deferred_grid()
-                for bx in range(gx - span, gx + span + 1):
-                    for by in range(gy - span, gy + span + 1):
-                        bucket = grid.get((bx, by))
-                        if bucket is None:
-                            continue
-                        for mark, sx, sy, r2 in bucket:
-                            dx = tx - sx
-                            dy = ty - sy
-                            d2 = dx * dx + dy * dy
-                            if 0 < d2 <= r2:
-                                mask |= mark
         self._cell_cache[cell] = mask
         return mask
 
@@ -922,23 +678,14 @@ class Aim:
 
     def __init__(self, *, lines=None):
         self._lines = lines
-        self.bits = {}  # shooter -> (his bit, the cells of his view or None if deferred, his kind, his tenths or None)
+        self.bits = {}  # shooter -> (his bit, the cells of his view, his kind, his tenths or None)
         self.free = []  # the bits nobody has any more
         self.takes = {
             0: 0.0
         }  # some shooters, as bits -> what they take off a man in their line in a tick
         self.last = {}  # shooter -> (the cell he was on at the last picture, the view she went by)
-        self._exact_takes_tenths = array("i", bytes(4 * CELLS))
-        self._exact_shot_count = array("i", bytes(4 * CELLS))
-        self._takes_tenths = self._exact_takes_tenths
-        self._shot_count = self._exact_shot_count
-        self._deferred = {}  # shooter -> (bit, cell, reach, kind, t10)
-        self._def_diff = None
-        self._def_shot_diff = None
-        self._combined_takes_tenths = None
-        self._combined_shot_count = None
-        self._def_pos_tenths = True
-        self._def_link_id = None
+        self._takes_tenths = array("i", bytes(4 * CELLS))
+        self._shot_count = array("i", bytes(4 * CELLS))
         # Per-seat observer-isolated view readiness & retained immutable snapshots
         # (view -> cells); prevents cross-seat warming & post-laid() contamination
         self._seen_views = OrderedDict()
@@ -948,9 +695,6 @@ class Aim:
         self._who_mutated = False
         self._rev = 0
         self.who = _AimWho(self)
-
-    def _link_nz(self):
-        return self._lines.link_nz() if self._lines is not None else None
 
     def _mark_seen(self, view, cells):
         self._seen_views[view] = cells
@@ -969,37 +713,7 @@ class Aim:
                 self._stale_views.discard(evicted)
 
     def _has_shot_at(self, cell):
-        if not self._deferred:
-            return self._exact_shot_count[cell] != 0
-        if self._def_pos_tenths:
-            return self._takes_tenths[cell] != 0 or self._exact_shot_count[cell] != 0
         return self._shot_count[cell] != 0
-
-    def _shot_mask_copy(self):
-        if not self._deferred:
-            return array("i", self._exact_shot_count)
-        if self._def_pos_tenths:
-            if not any(
-                entry[1] is not None and (entry[3] is None or entry[3] <= 0)
-                for entry in self.bits.values()
-            ):
-                return array("i", self._takes_tenths)
-            return array(
-                "i",
-                (
-                    1 if (a or b) else 0
-                    for a, b in zip(self._takes_tenths, self._exact_shot_count, strict=True)
-                ),
-            )
-        return array("i", self._shot_count)
-
-    def _deferred_cells_for(self, nr):
-        """Materialize walkable disk `array('i')` for one deferred shooter (used only by drawn-fire trees)."""
-        d = self._deferred.get(nr)
-        if d is None:
-            return array("i")
-        link = self._lines.map.link if self._lines is not None else bytes(b"\x01") * CELLS
-        return _deferred_disk_cells(d[1], d[2], link)
 
     @staticmethod
     def _tenths(kind):
@@ -1007,122 +721,30 @@ class Aim:
         t10 = round(t * 10)
         return t10 if abs(t10 - t * 10) <= 1e-12 else None
 
-    def _fold_deferred(self):
-        """Materialize `self._takes_tenths` (and `self._shot_count` if needed) from exact + deferred diffs."""
-        if not self._deferred:
-            self._def_diff = None
-            self._def_shot_diff = None
-            self._def_pos_tenths = True
-            self._def_link_id = None
-            self._takes_tenths = self._exact_takes_tenths
-            self._shot_count = self._exact_shot_count
-            return
-        lo_c, hi_c = CELLS, 0
-        all_pos = True
-        for _bit, s_cell, reach, _kind, t10 in self._deferred.values():
-            if t10 is None or t10 <= 0:
-                all_pos = False
-            b_lo, b_hi = _disk_bbox(s_cell, reach)
-            if b_lo < lo_c:
-                lo_c = b_lo
-            if b_hi > hi_c:
-                hi_c = b_hi
-        self._def_pos_tenths = all_pos
-        link_nz = self._link_nz()
-        self._def_link_id = id(link_nz) if link_nz is not None else None
-        use_native_fold = _native is not None and _native.enabled()
-        exact_entries = [e for e in self.bits.values() if e[1] is not None]
-        if use_native_fold and len(exact_entries) <= 32:
-            if self._combined_takes_tenths is None:
-                self._combined_takes_tenths = array("i", _ZERO_INTS)
-            else:
-                self._combined_takes_tenths[:] = _ZERO_INTS
-            if lo_c < hi_c and self._def_diff is not None:
-                acc = accumulate(self._def_diff[lo_c:hi_c])
-                if link_nz is not None and 0 in link_nz[lo_c:hi_c]:
-                    acc = map(mul, acc, link_nz[lo_c:hi_c])
-                self._combined_takes_tenths[lo_c:hi_c] = array("i", acc)
-            for entry in exact_entries:
-                t10 = entry[3] if len(entry) >= 4 else None
-                if t10:
-                    _native.aim_add_tenths(self._combined_takes_tenths, entry[1], t10)
-        else:
-            if self._combined_takes_tenths is None:
-                self._combined_takes_tenths = array("i", self._exact_takes_tenths)
-            else:
-                self._combined_takes_tenths[:] = self._exact_takes_tenths
-            if lo_c < hi_c and self._def_diff is not None:
-                acc = accumulate(self._def_diff[lo_c:hi_c])
-                if link_nz is not None and 0 in link_nz[lo_c:hi_c]:
-                    acc = map(mul, acc, link_nz[lo_c:hi_c])
-                self._combined_takes_tenths[lo_c:hi_c] = array(
-                    "i", map(add, self._exact_takes_tenths[lo_c:hi_c], acc)
-                )
-        self._takes_tenths = self._combined_takes_tenths
-        if all_pos:
-            self._def_shot_diff = None
-            self._shot_count = self._exact_shot_count
-        else:
-            if self._def_shot_diff is None:
-                self._def_shot_diff = [0] * (CELLS + 1)
-                for _bit, s_cell, reach, _kind, _t10 in self._deferred.values():
-                    _stamp_disk_r2(self._def_shot_diff, s_cell, reach * reach, 1)
-            if self._combined_shot_count is None:
-                self._combined_shot_count = array("i", self._exact_shot_count)
-            else:
-                self._combined_shot_count[:] = self._exact_shot_count
-            if lo_c < hi_c:
-                acc_c = accumulate(self._def_shot_diff[lo_c:hi_c])
-                if link_nz is not None:
-                    acc_c = map(mul, acc_c, link_nz[lo_c:hi_c])
-                self._combined_shot_count[lo_c:hi_c] = array(
-                    "i", map(add, self._exact_shot_count[lo_c:hi_c], acc_c)
-                )
-            self._shot_count = self._combined_shot_count
-
     def _sync_takes(self):
         """Re-sync cached hits & `_takes_tenths` whenever ANY `TAKES` entry changes."""
         if self._takes_snap == TAKES:
-            if self._deferred:
-                link_nz = self._link_nz()
-                cur_id = id(link_nz) if link_nz is not None else None
-                if cur_id != self._def_link_id:
-                    self._fold_deferred()
-                    self._rev += 1
             return
         self._takes_snap = dict(TAKES)
         self.takes = {0: 0.0}
-        tt = self._exact_takes_tenths
+        tt = self._takes_tenths
         use_native_tt = _native is not None and _native.enabled()
         exact = True
         batch_t10 = {}  # id(cells) -> [cells, delta_t10]
-        def_dirty = False
         for nr, entry in list(self.bits.items()):
             bit, cells, kind = entry[0], entry[1], entry[2]
             old_t10 = entry[3] if len(entry) >= 4 else None
             new_t10 = self._tenths(kind)
-            if cells is not None:
-                if old_t10 != new_t10:
-                    delta = (new_t10 or 0) - (old_t10 or 0)
-                    if delta:
-                        cid = id(cells)
-                        rec = batch_t10.get(cid)
-                        if rec is None:
-                            batch_t10[cid] = [cells, delta]
-                        else:
-                            rec[1] += delta
-                    self.bits[nr] = bit, cells, kind, new_t10
-            else:
-                d = self._deferred.get(nr)
-                if d is not None:
-                    d_bit, s_cell, reach, d_kind, d_old_t10 = d
-                    if d_old_t10 != new_t10:
-                        delta = (new_t10 or 0) - (d_old_t10 or 0)
-                        if delta and self._def_diff is not None:
-                            _stamp_disk_r2(self._def_diff, s_cell, reach * reach, delta)
-                        self._deferred[nr] = (d_bit, s_cell, reach, d_kind, new_t10)
-                        self.bits[nr] = bit, None, kind, new_t10
-                        def_dirty = True
+            if old_t10 != new_t10:
+                delta = (new_t10 or 0) - (old_t10 or 0)
+                if delta:
+                    cid = id(cells)
+                    rec = batch_t10.get(cid)
+                    if rec is None:
+                        batch_t10[cid] = [cells, delta]
+                    else:
+                        rec[1] += delta
+                self.bits[nr] = bit, cells, kind, new_t10
             if new_t10 is None:
                 exact = False
         for cells, delta in batch_t10.values():
@@ -1130,33 +752,19 @@ class Aim:
                 for cell in cells:
                     tt[cell] += delta
         self._takes_exact = exact
-        if self._deferred and (def_dirty or batch_t10):
-            self._fold_deferred()
         self._rev += 1
 
-    def set(self, now, *, deferred=None):
-        """These are the shooters now: `now` = {unit: (the cells he has a free line to, his kind)}
-        and optional `deferred` = {unit: (cell, reach, kind)} for conservative open-range disks."""
+    def set(self, now):
+        """Update the shooters from {unit: (the cells he has a free line to, his kind)}."""
         self._sync_takes()
-        deferred = deferred or {}
-        tt = self._exact_takes_tenths
-        sc = self._exact_shot_count
+        tt = self._takes_tenths
+        sc = self._shot_count
         use_native_tt = _native is not None and _native.enabled()
 
-        gone_exact = []
-        gone_def = []
-        for nr, entry in list(self.bits.items()):
-            if entry[1] is not None:
-                if now.get(nr) != (entry[1], entry[2]):
-                    gone_exact.append(nr)
-            else:
-                d = self._deferred.get(nr)
-                new_d = deferred.get(nr)
-                if d is None or new_d is None or (d[1], d[2], d[3]) != new_d:
-                    gone_def.append(nr)
+        gone = [nr for nr, entry in self.bits.items() if now.get(nr) != (entry[1], entry[2])]
 
         batch = {}  # id(cells) -> [cells, delta_t10, delta_count]
-        for nr in gone_exact:
+        for nr in gone:
             entry = self.bits.pop(nr)
             bit, cells = entry[0], entry[1]
             t10 = entry[3] if len(entry) >= 4 else None
@@ -1169,19 +777,6 @@ class Aim:
             else:
                 rec[1] += dt
                 rec[2] -= 1
-
-        def_changed = False
-        for nr in gone_def:
-            entry = self.bits.pop(nr)
-            self.free.append(entry[0])
-            d = self._deferred.pop(nr, None)
-            if d is not None:
-                def_changed = True
-                _bit, s_cell, reach, _kind, old_t10 = d
-                if self._def_diff is not None and old_t10:
-                    _stamp_disk_r2(self._def_diff, s_cell, reach * reach, -old_t10)
-                if self._def_shot_diff is not None:
-                    _stamp_disk_r2(self._def_shot_diff, s_cell, reach * reach, -1)
 
         added = False
         for nr, (cells, kind) in now.items():
@@ -1199,34 +794,6 @@ class Aim:
                     rec[1] += dt
                     rec[2] += 1
 
-        def_add_groups = {}  # (cell, reach) -> [sum_t10, sum_count]
-        for nr, (s_cell, reach, kind) in deferred.items():
-            if nr not in self.bits:
-                added = True
-                def_changed = True
-                bit = self.free.pop() if self.free else len(self.bits)
-                t10 = self._tenths(kind)
-                self.bits[nr] = bit, None, kind, t10
-                self._deferred[nr] = (bit, s_cell, reach, kind, t10)
-                gkey = (s_cell, reach)
-                rec = def_add_groups.get(gkey)
-                dt = t10 if t10 is not None else 0
-                if rec is None:
-                    def_add_groups[gkey] = [dt, 1]
-                else:
-                    rec[0] += dt
-                    rec[1] += 1
-
-        if def_add_groups:
-            if self._def_diff is None:
-                self._def_diff = [0] * (CELLS + 1)
-            for (s_cell, reach), (dt, dc) in def_add_groups.items():
-                if dt:
-                    _stamp_disk_r2(self._def_diff, s_cell, reach * reach, dt)
-                if self._def_shot_diff is not None and dc:
-                    _stamp_disk_r2(self._def_shot_diff, s_cell, reach * reach, dc)
-
-        exact_changed = bool(batch)
         for cells, dt, dc in batch.values():
             if dt:
                 if not (use_native_tt and _native.aim_add_tenths(tt, cells, dt)):
@@ -1247,18 +814,9 @@ class Aim:
             len(entry) >= 4 and entry[3] is not None for entry in self.bits.values()
         )
 
-        link_nz = self._link_nz() if self._deferred else None
-        link_changed = bool(self._deferred) and (
-            (id(link_nz) if link_nz is not None else None) != self._def_link_id
-        )
-        if def_changed or (self._deferred and (exact_changed or link_changed)):
-            self._fold_deferred()
-        elif not self._deferred and self._takes_tenths is not self._exact_takes_tenths:
-            self._fold_deferred()
-
-        if gone_exact or gone_def:
+        if gone:
             self.takes = {0: 0.0}  # their bits may stand for others now
-        if gone_exact or gone_def or added or link_changed:
+        if gone or added:
             self.who._invalidate()
             self._who_mutated = False
             self._rev += 1
@@ -1339,15 +897,11 @@ class Scene:
         around,
         place=None,
         team=None,
-        *,
-        new_views=None,
     ):
         """`place`: which of her places asks, so that what does not change is kept for it. `team`: the places on her side; the
-        gates of all others are closed to her men (ways.gates), for they shut before anybody is through. `new_views`: optional
-        per-look fresh shooter sweep cap (defaults to `NEW_VIEWS`)."""
+        gates of all others are closed to her men (ways.gates), for they shut before anybody is through."""
         self.lines, self.map = lines, lines.map
         self._place = place
-        self._new_views = new_views
         self.gates = frozenset() if team is None else frozenset(self.map.gates(team))
         # how surely somebody there is seen: 0 not at all, else a place in SURELY
         self.level = bytearray(CELLS)
@@ -1420,25 +974,18 @@ class Scene:
                     self.fights[cell] = self.fights.get(cell, 0) + takes
 
     def _aim(self, hostile, kinds, around):
-        """What every shooter has a free line to. Respects per-look exact LoS-sweep budgets
-        (`VIEWS` for moved/invalidated shooters and `NEW_VIEWS` for fresh shooters, prioritized
-        by closest distance then highest threat DPS) with strict per-seat readiness isolation so
-        another observer warming shared `lines.views` never alters this seat's promotion count.
-
-        Fresh shooters beyond `NEW_VIEWS` stay in `self.shooters` and contribute conservative
-        unblocked open-range danger across their weapon reach, then promote up to `NEW_VIEWS`
-        per look to exact raycast LoS views."""
+        """Sweep every new view before planning. Only moved or invalidated shooters
+        can reuse an earlier view while waiting for one of this observer's VIEWS refreshes."""
         lines, aim, left, near, last = self.lines, self.aim, VIEWS, {}, self.aim.last
-        new_left = NEW_VIEWS if self._new_views is None else self._new_views
         for nr, tile in hostile.items():
             reach = REACH.get(kinds.get(nr))
             if reach and ways.on_map(tile):
                 far = min((ways.apart(tile, other) for other in around), default=0)
                 if far <= reach + NEAR:
                     near[nr] = far
-        now, deferred, aim.last = {}, {}, {}
+        now, aim.last = {}, {}
         seen_views, stale_views = aim._seen_views, aim._stale_views
-        for nr in sorted(near, key=lambda nr: (near[nr], -TAKES.get(kinds[nr], 0.0), nr)):
+        for nr in sorted(near, key=lambda nr: (near[nr], nr)):
             kind, cell = kinds[nr], ways.cell(hostile[nr])
             reach = REACH[kind]
             view, (stood, before) = (cell, reach), last.get(nr, (None, None))
@@ -1447,14 +994,8 @@ class Scene:
             seat_known = view in seen_views
             seat_before = before if (before is not None and before in seen_views) else None
             if not seat_known and seat_before is None:
-                if new_left > 0:
-                    new_left -= 1
-                    cells = lines.view(*view)
-                    aim._mark_seen(view, cells)
-                else:
-                    self.shooters.append((nr, cell, kind))
-                    deferred[nr] = (cell, reach, kind)
-                    continue
+                cells = lines.view(*view)
+                aim._mark_seen(view, cells)
             elif (not seat_known or view in stale_views) and stood == cell and left > 0:
                 left -= 1
                 cells = lines.view(*view)
@@ -1472,7 +1013,7 @@ class Scene:
         exact_views = dict.fromkeys(view for _, view in aim.last.values())
         aim._trim_seen(exact_views)
         lines.keep(exact_views, place=self._place)
-        aim.set(now, deferred=deferred)
+        aim.set(now)
 
     def _who_overridden(self):
         """True when explicit shooter-mask overrides or a replaced `self.who` diverge from `self.aim._takes_tenths`."""
@@ -1737,40 +1278,15 @@ class Scene:
             tt = self.aim._takes_tenths
             if drawn:
                 drawn_tt = array("i", bytes(4 * CELLS))
-                drawn_def_diff = None
-                drawn_lo, drawn_hi = CELLS, 0
-                for nr, entry in self.aim.bits.items():
+                for entry in self.aim.bits.values():
                     if drawn >> entry[0] & 1:
                         t10 = entry[3] if len(entry) >= 4 else self.aim._tenths(entry[2])
                         if t10 is None:
                             use_fast_tt = False
                             break
                         if t10:
-                            if entry[1] is not None:
-                                for c in entry[1]:
-                                    drawn_tt[c] += t10
-                            else:
-                                d = self.aim._deferred.get(nr)
-                                if d is not None:
-                                    if drawn_def_diff is None:
-                                        drawn_def_diff = [0] * (CELLS + 1)
-                                    b_lo, b_hi = _stamp_disk_r2(
-                                        drawn_def_diff, d[1], d[2] * d[2], t10
-                                    )
-                                    if b_lo < drawn_lo:
-                                        drawn_lo = b_lo
-                                    if b_hi > drawn_hi:
-                                        drawn_hi = b_hi
-                if use_fast_tt and drawn_def_diff is not None and drawn_lo < drawn_hi:
-                    link_nz = self.lines.link_nz()
-                    acc_d = map(
-                        mul,
-                        accumulate(drawn_def_diff[drawn_lo:drawn_hi]),
-                        link_nz[drawn_lo:drawn_hi],
-                    )
-                    drawn_tt[drawn_lo:drawn_hi] = array(
-                        "i", map(add, drawn_tt[drawn_lo:drawn_hi], acc_d)
-                    )
+                            for c in entry[1]:
+                                drawn_tt[c] += t10
             else:
                 drawn_tt = None
 
@@ -1828,11 +1344,9 @@ class Scene:
             native_ok = True
             if drawn:
                 drawn_shooters = []
-                for nr, entry in self.aim.bits.items():
+                for entry in self.aim.bits.values():
                     bit, cells, kind = entry[0], entry[1], entry[2]
                     if drawn >> bit & 1:
-                        if cells is None:
-                            cells = self.aim._deferred_cells_for(nr)
                         if not isinstance(cells, array) or cells.typecode != "i":
                             native_ok = False
                             break
@@ -2168,13 +1682,8 @@ class Scene:
 
                 free = bytearray(b"\x01") * CELLS
                 for entry in self.aim.bits.values():
-                    if entry[1] is not None:
-                        for c in entry[1]:
-                            free[c] = 0
-                if self.aim._deferred:
-                    for c, val in enumerate(tt):
-                        if val:
-                            free[c] = 0
+                    for c in entry[1]:
+                        free[c] = 0
                 for c in self.gates:
                     free[c] = 0
                 for c in fights:
@@ -2413,18 +1922,15 @@ class Plain:
             "d", bytes(8 * CELLS)
         )  # cell -> how many of a squad fall there in 1,000 ticks
         safe = self.safe = bytearray(b"\x01") * CELLS  # 1 where falls == 0.0
-        bits, last, deferred_map = scene.aim.bits, scene.aim.last, scene.aim._deferred
-        def_diff = None
-        def_lo, def_hi = CELLS, 0
+        bits, last = scene.aim.bits, scene.aim.last
         for nr, cell, kind in scene.shooters:
             bit_entry = bits.get(nr)
             if bit_entry is None:
                 continue
             steps = tuple((end, more * rate) for end, rate in rates[kind])
-            reach = REACH[kind]
             last_entry = last.get(nr)
             exact_cells = bit_entry[1]
-            if last_entry is not None and exact_cells is not None:
+            if last_entry is not None:
                 self.eyes[bit_entry[0]] = ways.tile_of(cell), steps
                 view = last_entry[1]
                 ends = tuple(end for end, _ in steps)
@@ -2437,32 +1943,6 @@ class Plain:
                         for c in ring_cells:
                             falls[c] += rate
                             safe[c] = 0
-            elif nr in deferred_map:
-                self.eyes[bit_entry[0]] = ways.tile_of(cell), steps
-                reach_r2 = reach * reach
-                if def_diff is None:
-                    def_diff = [0.0] * (CELLS + 1)
-                n_steps = len(steps)
-                for idx, (end, rate) in enumerate(steps):
-                    next_rate = steps[idx + 1][1] if idx + 1 < n_steps else 0.0
-                    delta_w = rate - next_rate
-                    if not delta_w:
-                        continue
-                    r2_lim = min(reach_r2, math.ceil(end * end) - 1)
-                    if r2_lim > 0:
-                        b_lo, b_hi = _stamp_disk_r2(def_diff, cell, r2_lim, delta_w)
-                        if b_lo < def_lo:
-                            def_lo = b_lo
-                        if b_hi > def_hi:
-                            def_hi = b_hi
-        if def_diff is not None and def_lo < def_hi:
-            link_nz = scene.lines.link_nz()
-            running = 0.0
-            for c in range(def_lo, def_hi):
-                running += def_diff[c]
-                if running > 1e-12 and link_nz[c]:
-                    falls[c] += running
-                    safe[c] = 0
         who_overrides = getattr(scene.who, "_overrides", None)
         if who_overrides:
             for c in who_overrides:

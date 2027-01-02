@@ -18,10 +18,12 @@ import math
 import os
 import random
 import statistics
+import struct
 import sys
 import time
 from array import array
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -388,37 +390,119 @@ def test_native_library_loaded_and_version_matches():
     assert _native.raw_library().samurai_core_version() == _native.ABI_VERSION == 2
 
 
-def test_wrong_abi_and_missing_symbol_dll_fallback_cleanly(monkeypatch, tmp_path):
-    """Stale ABI or missing-symbol DLLs must fall back cleanly without raising AttributeError."""
-    fake_dll = tmp_path / "fake_samurai_core.dll"
-    fake_dll.write_bytes(b"")
+@pytest.fixture
+def windows_loader(tmp_path, monkeypatch):
+    """Isolate all candidate paths and the one-time load state, also on non-Windows CI."""
+    spec = importlib.util.spec_from_file_location("test_loader", _native.__file__)
+    loader = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(loader)
+    loader.sys = SimpleNamespace(platform="win32")
+    loader.__file__ = str(tmp_path / "ai" / "_native.py")
+    for flag in ("SAMURAI_DISABLE_NATIVE", "SAMURAI_REQUIRE_NATIVE", "SAMURAI_CORE_DLL"):
+        monkeypatch.delenv(flag, raising=False)
+    return loader
 
-    class _WrongAbiLib:
-        """Has ONLY samurai_core_version returning stale ABI; touching other attrs raises AttributeError."""
 
-        def samurai_core_version(self):
-            return _native.ABI_VERSION - 1
+def _write_pe(path, machine):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"MZ" + bytes(58) + struct.pack("<I4sH", 64, b"PE\0\0", machine))
 
-    class _MissingVersionLib:
-        """Has no samurai_core_version export at all."""
 
-    class _MissingSymbolLib:
-        """Matches ABI_VERSION but misses a later symbol configured in _configure_signatures."""
+def _assert_fallback(loader, caplog, reason):
+    assert not loader.enabled()
+    assert loader.raw_library() is None
+    assert loader.library_path() is None
+    info = loader.readiness()
+    assert not info["ready"] and reason in info["error"]
+    messages = [r.getMessage() for r in caplog.records if r.name == "samurai.native"]
+    assert len(messages) == 1
+    assert reason in messages[0] and "pure Python" in messages[0]
+    return messages[0]
 
-        def samurai_core_version(self):
-            return _native.ABI_VERSION
 
-    for fake_cls in (_WrongAbiLib, _MissingVersionLib, _MissingSymbolLib):
-        with monkeypatch.context() as mp:
-            mp.setattr(_native, "_LIB", None)
-            mp.setattr(_native, "_LIB_PATH", None)
-            mp.setattr(_native, "_LOAD_TRIED", False)
-            mp.setattr(_native, "_candidate_paths", lambda: [str(fake_dll)])
-            mp.setattr(_native.ctypes, "CDLL", lambda _path, cls=fake_cls: cls())
-            mp.delenv("SAMURAI_DISABLE_NATIVE", raising=False)
-            mp.delenv("SAMURAI_REQUIRE_NATIVE", raising=False)
-            assert _native._ensure_loaded() is None
-            assert _native.enabled() is False
+def test_missing_dll_reports_fallback_once(windows_loader, caplog):
+    _assert_fallback(windows_loader, caplog, "no samurai_core library found")
+
+
+def test_bridge_import_failure_is_visible(monkeypatch, tmp_path, caplog):
+    monkeypatch.setattr(ways, "sys", SimpleNamespace(modules={}))
+    monkeypatch.setattr(ways, "__file__", str(tmp_path / "brain" / "ways.py"))
+    monkeypatch.delenv("SAMURAI_REQUIRE_NATIVE", raising=False)
+    (tmp_path / "_native.py").write_text("raise ImportError('broken bridge')", encoding="utf-8")
+    assert ways._load_native() is None
+    assert "pure Python" in caplog.text and "broken bridge" in caplog.text
+    assert not ways.sys.modules
+    monkeypatch.setenv("SAMURAI_REQUIRE_NATIVE", "1")
+    with pytest.raises(RuntimeError, match="Native bridge required"):
+        ways._load_native()
+
+
+def test_disabled_native_reports_intent_without_loading(windows_loader, monkeypatch, caplog):
+    monkeypatch.setenv("SAMURAI_DISABLE_NATIVE", "1")
+    msg = _assert_fallback(windows_loader, caplog, "SAMURAI_DISABLE_NATIVE=1")
+    assert "by request" in msg and not windows_loader._LOAD_TRIED
+    monkeypatch.setenv("SAMURAI_REQUIRE_NATIVE", "1")
+    with pytest.raises(RuntimeError, match="conflicts"):
+        windows_loader.enabled()
+
+
+@pytest.mark.parametrize("candidate", ["override", "target", "package"])
+def test_wrong_architecture_reports_fallback_before_load(
+    windows_loader, monkeypatch, tmp_path, caplog, candidate
+):
+    loader = windows_loader
+    if candidate == "override":
+        dll = tmp_path / "override.dll"
+        monkeypatch.setenv("SAMURAI_CORE_DLL", str(dll))
+    else:
+        dll = Path(loader._candidate_paths()[1 if candidate == "target" else -1])
+    wrong = 0x8664 if loader._arch_label() == "x86" else 0x014C
+    _write_pe(dll, wrong)
+    monkeypatch.setattr(loader.ctypes, "CDLL", lambda _: pytest.fail("loaded incompatible DLL"))
+    msg = _assert_fallback(loader, caplog, "architecture mismatch")
+    assert str(dll) in msg and f"0x{wrong:04x}" in msg and f"Python {loader._arch_label()}" in msg
+
+
+@pytest.mark.parametrize(
+    "failure", ["ABI mismatch", "samurai_core_version", "samurai_cover_see", "OSError"]
+)
+def test_wrong_abi_and_missing_symbol_dll_fallback_cleanly(
+    windows_loader, monkeypatch, caplog, failure
+):
+    loader = windows_loader
+    dll = Path(loader._candidate_paths()[1])
+    _write_pe(dll, loader._PE_MACHINES[loader._arch_label()])
+
+    def load(_):
+        if failure == "OSError":
+            raise OSError("DLL load failed")
+        if failure == "samurai_core_version":
+            return SimpleNamespace()
+        abi = loader.ABI_VERSION - 1 if failure == "ABI mismatch" else loader.ABI_VERSION
+        return SimpleNamespace(samurai_core_version=lambda: abi)
+
+    monkeypatch.setattr(loader.ctypes, "CDLL", load)
+    _assert_fallback(loader, caplog, failure)
+
+
+def test_wrong_architecture_skips_to_compatible_dll(windows_loader, monkeypatch, caplog):
+    loader = windows_loader
+    wrong, right = map(Path, loader._candidate_paths()[:2])
+    machine = loader._PE_MACHINES[loader._arch_label()]
+    _write_pe(wrong, 0x014C if machine != 0x014C else 0x8664)
+    _write_pe(right, machine)
+
+    def load(path):
+        assert path == str(right)
+        return SimpleNamespace(samurai_core_version=lambda: loader.ABI_VERSION)
+
+    monkeypatch.setattr(loader.ctypes, "CDLL", load)
+    monkeypatch.setattr(loader, "_configure_signatures", lambda _: None)
+    info = loader.readiness()
+    assert info["ready"] and info["dll_path"] == str(right)
+    assert info["error"] is None and "architecture mismatch" in info["rejected"][0]
+    assert str(wrong) in caplog.text and str(right) in caplog.text
+    assert "pure Python" not in caplog.text
 
 
 # --- 2. cover.Scene._see() ---
@@ -1046,7 +1130,7 @@ def test_breach_price_zero_diamond_and_wet_vs_dry_detour_parity(monkeypatch):
         py1 = b1._cheapest(0.0)
     assert nat1 == py1 == [([n_wet, door1], None)]
 
-    # Case 2: price = 0.3 — 2-step wet route vs 18-step dry detour (and 26-step dry detour)
+    # Case 2: price = 0.3 â€” 2-step wet route vs 18-step dry detour (and 26-step dry detour)
     for detour_half in (8, 12):
         link2 = bytearray(ways.CELLS)
         s2 = ways.cell((190, 200))
@@ -2164,29 +2248,18 @@ def test_ab_benchmark_achieves_ge_97pct_aggregate_speedup(world_300):
     assert (1.0 - tot_raw / tot_py) >= floor, f"10-path Raw vs Opt < {floor:.0%}:\n{table}"
 
 
-def test_cover_new_views_budget_and_conservative_deferred_danger(world_300):
-    """Fresh shooters beyond NEW_VIEWS=8 stay active with conservative open-range danger and promote smoothly."""
-    road, _, _h, _k, _l, _a, _ = world_300
+def test_cover_new_shooters_are_all_swept_before_planning(world_300, monkeypatch):
+    road, *_ = world_300
     lines = cover.Lines(road)
     hostile = {i + 1: (185 + (i % 6) * 2, 188 + (i // 6) * 4) for i in range(24)}
     kinds = dict.fromkeys(hostile, ARCHER)
-    around = [(190, 195)]
-
-    sc1 = cover.Scene(lines, hostile, kinds, [], around, place="seat_a")
-    assert len(sc1.shooters) == 24
-    assert len(lines.views) == cover.NEW_VIEWS
-    assert len(sc1.aim._deferred) == 24 - cover.NEW_VIEWS
-    # All 24 shooters (including deferred ones) contribute harm on open ground
     probe = (190, 195)
-    assert sc1.harm(probe) == pytest.approx(24 * cover.TAKES[ARCHER])
-    assert bin(sc1.who[ways.cell(probe)]).count("1") == 24
-
-    # Subsequent looks promote NEW_VIEWS more shooters per look until all 24 have exact views
-    sc2 = cover.Scene(lines, hostile, kinds, [], around, place="seat_a")
-    assert len(sc2.aim._deferred) == 24 - 2 * cover.NEW_VIEWS
-    sc3 = cover.Scene(lines, hostile, kinds, [], around, place="seat_a")
-    assert len(sc3.aim._deferred) == 0
-    assert len(sc3.shooters) == 24
+    monkeypatch.setattr(cover, "VIEWS", 0)  # Only refreshes may be delayed.
+    for place in ("seat_a", "seat_b", "seat_a"):
+        scene = cover.Scene(lines, hostile, kinds, [], [probe], place=place)
+        assert len(lines.views) == len(scene.shooters) == len(scene.aim.last) == 24
+        assert scene.harm(probe) == pytest.approx(24 * cover.TAKES[ARCHER])
+        assert scene.who[ways.cell(probe)].bit_count() == 24
 
 
 def test_cover_two_observers_post_laid_isolation(monkeypatch):
