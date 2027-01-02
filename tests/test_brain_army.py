@@ -931,7 +931,9 @@ def test_her_host_goes_on_while_somebody_comes_whom_the_others_beat(monkeypatch)
         assert ("host_razes" in by_reason(council.decide(seen))) is holds
 
 
-def test_who_is_out_with_her_host_hears_no_other_order_when_somebody_stands_at_her_keep(monkeypatch):
+def test_who_is_out_with_her_host_hears_no_other_order_when_somebody_stands_at_her_keep(
+    monkeypatch,
+):
     council, seen = her_host(home=True)
     foe, guard = raider(702), 980
     seen["hostile"][702], seen["hostile_kinds"][702] = (foe["x"], foe["y"]), foe["type"]
@@ -952,17 +954,26 @@ def growing(first, pays, **more):
 
 @pytest.mark.parametrize("first", [True, False])
 def test_who_brings_more_is_raised_first_the_host_or_the_strike(first):
-    found = [need for need in army.needs(growing(first, True)) if need["purpose"] in ("host", "strike")]
+    found = [
+        need for need in army.needs(growing(first, True)) if need["purpose"] in ("host", "strike")
+    ]
     names = [need["purpose"] for need in found]
     assert names == (["host", "host", "strike"] if first else ["strike", "host", "host"])
     host = next(need for need in found if need["purpose"] == "host")
-    assert (host["unit_type"], host["missing"], host["size"], host["against"]) == (SWORDSMAN, 7, 12, NEAREST)
+    assert (host["unit_type"], host["missing"], host["size"], host["against"]) == (
+        SWORDSMAN,
+        7,
+        12,
+        NEAREST,
+    )
 
 
 def test_her_council_weighs_the_host_against_the_strike_and_against_work(monkeypatch):
     council, seen = her_host(out=False)
     seen["means"] = {"gold": 9000, "income": 0.0, "fire": 20, "arrivals": 50, "stands": 0}
-    plan = army.host.Plan(NEAREST, {SWORDSMAN: 15}, gain=3000.0, work=1000.0)  # source: made up for this test
+    plan = army.host.Plan(
+        NEAREST, {SWORDSMAN: 15}, gain=3000.0, work=1000.0
+    )  # source: made up for this test
     asked = []
 
     def wants(_s, have, *_more):

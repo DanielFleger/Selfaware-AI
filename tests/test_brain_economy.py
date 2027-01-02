@@ -293,7 +293,9 @@ def test_what_none_of_her_workplaces_takes_is_for_sale():
         None
     }
     for ware in worked_up - set(economy.WORKED_UP):
-        assert ware in economy.SOLD_WHOLE or ware == w.WOOD, "nothing lies there for a workplace she has not got"
+        assert ware in economy.SOLD_WHOLE or ware == w.WOOD, (
+            "nothing lies there for a workplace she has not got"
+        )
 
 
 # --- one reckoning for rations, ale and tax (25.12.2026, backlog #375) -------------------------------------------

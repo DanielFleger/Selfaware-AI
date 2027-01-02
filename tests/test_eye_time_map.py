@@ -176,7 +176,7 @@ def test_the_page_opens_a_match_from_its_file(tmp_path):
 
 
 def test_tree_statuses_update_while_seeking_a_match():
-    panel = PAGE[PAGE.index("let doingNow ="):PAGE.index("function drawGround()")]
+    panel = PAGE[PAGE.index("let doingNow =") : PAGE.index("function drawGround()")]
     count = re.search(r"^const count = .*;$", PAGE, re.M)[0]
     ask = """(() => {
       const shown = new Set(), units = [], houses = [], marked = null;

@@ -5114,7 +5114,11 @@ def test_what_each_of_her_fighters_is_at_and_every_way_she_looked_at_go_beside_t
     assert sorted(line["then"][0]["building"] for line in wave) == [45, 46, 47]
     assert all(len(line["way"]) > 1 and line["way"][-1] == line["goal"]["to"] for line in wave)
     assert all(line["ticks"] > 0 and line["costs"] == 0 for line in wave), "out of sight"
-    looked = [line for line in notes.of("ways") if set(line["units"]) & {line["units"][0] for line in wave}]
+    looked = [
+        line
+        for line in notes.of("ways")
+        if set(line["units"]) & {line["units"][0] for line in wave}
+    ]
     assert looked and all(line["ways"][0]["way"] and "falls" in line["ways"][0] for line in looked)
     assert not [line for line in said if "keinen Auftrag" in line]
     many = len(notes.of("intent"))
@@ -5558,8 +5562,23 @@ def test_every_part_of_her_army_in_which_something_can_go_wrong_has_a_name():
 def test_she_raises_men_for_her_host_and_keeps_their_gold_when_they_bring_most():
     for first, pays in ((True, True), (True, False), (False, True)):
         p, said, notes, bridge, world, locked = seated()
-        p.council.wants_host = lambda _s, _coming, first=first, pays=pays: (1, [(75, 5, 8)], first, pays)
-        p.step(scene(3, world, archers(ARCHERS_HOME), peasants=2, gold=1000, buildings=dict(AFTER_OPENING), workers=STAFF))
+        p.council.wants_host = lambda _s, _coming, first=first, pays=pays: (
+            1,
+            [(75, 5, 8)],
+            first,
+            pays,
+        )
+        p.step(
+            scene(
+                3,
+                world,
+                archers(ARCHERS_HOME),
+                peasants=2,
+                gold=1000,
+                buildings=dict(AFTER_OPENING),
+                workers=STAFF,
+            )
+        )
         assert p.host_first is (first and pays)
         p.open_needs = [{"purpose": "host", "missing": 5, "unit_type": 75}]
         rich = {"blind": True, "gold": 5000, "idle_peasants": 0}
@@ -5567,15 +5586,23 @@ def test_she_raises_men_for_her_host_and_keeps_their_gold_when_they_bring_most()
         assert spare == (5 * run.army.PRICE[75] if first and pays else 0)
         if first and pays:
             (order,) = orders(notes, "recruit")
-            assert (order["purpose"], order["unit_type"], order["because"]["against"]) == ("host", 75, 1)
-            assert any("Zweck: das Heer gegen Platz 1, das zu Fuß angreift" in line for line in said)
+            assert (order["purpose"], order["unit_type"], order["because"]["against"]) == (
+                "host",
+                75,
+                1,
+            )
+            assert any(
+                "Zweck: das Heer gegen Platz 1, das zu Fuß angreift" in line for line in said
+            )
 
 
 def test_her_host_sets_out_she_says_so_once_and_tells_who_came_back():
     p, said, notes, bridge, world, locked = seated()
     host = run.army.host
     men = [(71 + i, 2, 75, *HOME) for i in range(12)]
-    p.council.host.plan = host.Plan(1, {75: 12}, 900.0, 500.0, 3000.0)  # source: made up for this test
+    p.council.host.plan = host.Plan(
+        1, {75: 12}, 900.0, 500.0, 3000.0
+    )  # source: made up for this test
     p.council.host.wants = lambda *_told: None
     p.council.host._station = lambda *_told: (OTHER[0] - 40, OTHER[1])
     p.council.host._wins = lambda _s, men=None, enemy=None: True
@@ -6334,7 +6361,11 @@ def test_the_price_of_every_building_counts_and_not_a_workshops_alone():
     # an iron mine seemed to cost nothing: beside it no workshop was ever built
     p, *_ = seated()
     crews = run.works.WORKS
-    for code in (30, 32, 14):  # source: src/selfaware catalog of buildings - wheat farm, apple farm, poleturner
+    for code in (
+        30,
+        32,
+        14,
+    ):  # source: src/selfaware catalog of buildings - wheat farm, apple farm, poleturner
         if code in crews:
             each = p.price_of(code) / crews[code]["crew"]
             assert p.a_months_share(code) == pytest.approx(each / run.DURABLE_MONTHS) and each > 0
@@ -6346,7 +6377,9 @@ def test_what_the_next_man_brings_is_the_best_chain_less_the_price_of_its_buildi
         p, said, notes, bridge, world, locked = seated(known=POOR_CHAINS)
         laid_out(p)
         p.known = {**POOR_CHAINS, W.FRUIT: 20.0 + more}  # source: made up for these tests
-        p.step(scene(3, world, guard, buildings=ARMED, workers=SHOP_HANDS, **dict(TURNER, gold=5000)))
+        p.step(
+            scene(3, world, guard, buildings=ARMED, workers=SHOP_HANDS, **dict(TURNER, gold=5000))
+        )
         assert 0 < p.next_brings < 20.0 + more
         best[more] = p.next_brings, p.elsewhere
     assert best[5.0][0] - best[0.0][0] == pytest.approx(5.0)
@@ -9636,7 +9669,9 @@ def test_while_gold_lies_idle_a_strike_is_not_held_back_by_how_long_lords_stood(
     monkeypatch.setattr(run.economy, "counted", lambda *_a: {"peasants": 2, "open_jobs": 0})
     monkeypatch.setattr(p, "would_bring", lambda *_a: 0.0)
     monkeypatch.setattr(run.growth, "waiting", lambda *_a: {})
-    means = p.means({"tick": 3000}, {"gold": 30000, "goods": {}, "popularity": 10000, "tax_level": 3})
+    means = p.means(
+        {"tick": 3000}, {"gold": 30000, "goods": {}, "popularity": 10000, "tax_level": 3}
+    )
     assert means["stands"] == (run.mason.stands(3000) if spread else 0.0)
     assert run.mason.stands(3000) > 0
 
@@ -9672,7 +9707,9 @@ def test_she_keeps_one_peasant_for_the_workplace_she_would_build_until_there_is_
 
 
 @pytest.mark.parametrize("first, raised", [(False, 1), (True, 2)])
-def test_while_work_brings_more_her_post_leaves_the_peasant_her_builder_has_a_workplace_for(monkeypatch, first, raised):
+def test_while_work_brings_more_her_post_leaves_the_peasant_her_builder_has_a_workplace_for(
+    monkeypatch, first, raised
+):
     p, _said, _notes, bridge, world, _locked = seated()
     monkeypatch.setattr(p, "his_assassins", lambda picture: {})
     monkeypatch.setattr(p.council.strikes, "_long", lambda s, plan: False)

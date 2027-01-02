@@ -275,7 +275,9 @@ def test_work_counts_in_full_however_much_gold_lies_there():
     """With 40,000 gold it is people she lacks. For two days work counted the less the more gold she had, and everybody who came became
     an assassin: 25 people and 182 fighters at tick 11,200 (belege/2026-12-31_augen/saladin1_samurai.txt)."""
     means = {"open": 14, "jobs": 0.7, "wants": 0, "fire": 0, "arrivals": 50, "income": 0.0}
-    poor, rich = (strike.Strikes._works({"means": dict(means, gold=gold)}) for gold in (3000, 40000))
+    poor, rich = (
+        strike.Strikes._works({"means": dict(means, gold=gold)}) for gold in (3000, 40000)
+    )
     assert poor == rich == pytest.approx(0.05)
 
 
@@ -1187,7 +1189,9 @@ def test_no_storm_begins_that_will_more_likely_than_not_fail_as_all_such_did(fal
 def test_they_do_what_brings_most_for_a_tick(falls, now, then, wave_, hunt, away, does):
     men, did = ring(8, OUT), []
     strikes = squad_at_work(men)
-    press = types.SimpleNamespace(reckoned=(0.0, falls, 0.0, 100), men=[], meets=0, brings=now, all=([], 0))
+    press = types.SimpleNamespace(
+        reckoned=(0.0, falls, 0.0, 100), men=[], meets=0, brings=now, all=([], 0)
+    )
     strikes._storm = lambda *_told: press
     strikes._pays = lambda *_told: now > 0
     strikes._later = lambda *_told, **_more: then
@@ -2037,8 +2041,24 @@ def test_those_at_his_castle_go_in_without_waiting_for_who_still_stands_at_her_o
     men = ring(60, OUT) | ring(20, HOME, first=301)
     strikes = squad_at_work(men)
     strikes.squads[0].next = 0
-    rich = {"gold": 15000, "income": 1.0, "jobs": 0.0, "arrivals": 50, "open": 0, "wants": 0, "idle": 0, "fire": 0}
-    s = picture(men, BESIDE_HIM, houses=(), enemy_lords={HIS: HIS_LORD}, means=rich, tick=LATE + 2 * strike.WAIT)
+    rich = {
+        "gold": 15000,
+        "income": 1.0,
+        "jobs": 0.0,
+        "arrivals": 50,
+        "open": 0,
+        "wants": 0,
+        "idle": 0,
+        "fire": 0,
+    }
+    s = picture(
+        men,
+        BESIDE_HIM,
+        houses=(),
+        enemy_lords={HIS: HIS_LORD},
+        means=rich,
+        tick=LATE + 2 * strike.WAIT,
+    )
     strikes.decide(s)
     ((_enemy, thought),) = strikes.thoughts
     assert thought.does == "storm" and strikes.squads[0].storm
@@ -2194,7 +2214,9 @@ def test_they_go_in_when_four_fifths_of_them_stand_on_the_last_tile(monkeypatch)
     assert on_the_last_tile(8, 2)[1].runs
 
 
-def test_while_they_wait_she_leaves_a_storm_that_is_not_worth_it_even_with_all_of_them_there(monkeypatch):
+def test_while_they_wait_she_leaves_a_storm_that_is_not_worth_it_even_with_all_of_them_there(
+    monkeypatch,
+):
     nobody_goes_ahead(monkeypatch)
     # the checker of 29.12.2026: behind the waiting she no longer saw that a storm had stopped paying, until its limit
     nothing = lambda *_told, **_how: (0.0, 0.0, 16.0, 700.0)  # noqa: E731
@@ -2359,7 +2381,9 @@ def storm_of_others(ground):
     return storming(16, 0.1, entry=way), storm.scene.ahead(way)[-1]
 
 
-def test_who_stands_where_the_others_will_climb_waits_for_them_there_unless_somebody_sees_him(monkeypatch):
+def test_who_stands_where_the_others_will_climb_waits_for_them_there_unless_somebody_sees_him(
+    monkeypatch,
+):
     """In a replayed match (27.12.2026) her strikes gave no orders at all in a look like this."""
     nobody_goes_ahead(monkeypatch)
     those, foot = storm_of_others(CUT_OFF)
@@ -2917,7 +2941,9 @@ def test_a_storm_those_of_another_place_stayed_out_of_teaches_her_nothing():
     assert strikes.storms[-1][:2] == (HIS, "fails") and strikes.storms[-1][3].luck is None
 
 
-def test_once_they_go_in_all_of_them_have_the_order_to_attack_him_whoever_comes_at_them(monkeypatch):
+def test_once_they_go_in_all_of_them_have_the_order_to_attack_him_whoever_comes_at_them(
+    monkeypatch,
+):
     nobody_goes_ahead(monkeypatch)
     # who has it fights whoever catches him and goes on by himself; who is told to walk would stand there afterwards
     # (nach_dem_kampf_lord.txt)
@@ -4223,9 +4249,7 @@ def test_as_many_as_it_takes_go_together_at_soldiers_who_stand_away_from_the_oth
     assert set(why(orders)) <= {"strike_covers", "strike_waits"}
     # out of sight until most of them are there, and then all at once
     gathers = {strikes.path[nr][-1] for nr in units}
-    assert (
-        all(s["scene"]().hidden(tile) for tile in gathers) and hunters(strikes).wave == "gathers"
-    )
+    assert all(s["scene"]().hidden(tile) for tile in gathers) and hunters(strikes).wave == "gathers"
     orders = hunting(strikes, men, foes, lambda orders: "strike_hunts" in why(orders), houses=())
     assert hunters(strikes).wave == "works" and why(orders)["strike_hunts"] == len(units)
     # the others stay where they are
@@ -4233,7 +4257,9 @@ def test_as_many_as_it_takes_go_together_at_soldiers_who_stand_away_from_the_oth
     hunting(strikes, men, foes, lambda _o: not foes, tick=hunting.tick + 32, houses=())
     # it is over, and they think again
     tick = hunting.tick + 32
-    hunting(strikes, men, foes, lambda _o: not any(q.wave for q in strikes.squads), tick=tick, houses=())
+    hunting(
+        strikes, men, foes, lambda _o: not any(q.wave for q in strikes.squads), tick=tick, houses=()
+    )
     assert all(squad.prey == set() for squad in strikes.squads) and hunting.tick <= tick + 64
 
 
@@ -4541,7 +4567,9 @@ def test_who_falls_while_they_wait_does_not_go_in_with_the_later_storm():
         strikes._later(s, strikes.squads[0], calm, press, sorted(men))
         comes.append(sum(seen[0][:9]))
     assert comes[0] == 9 * strike.FULL
-    assert comes[1] == pytest.approx(9 * strike.FULL * (1 - 200.0 / 4000)), "as long as the wave takes: on the way in they are reckoned apart"
+    assert comes[1] == pytest.approx(9 * strike.FULL * (1 - 200.0 / 4000)), (
+        "as long as the wave takes: on the way in they are reckoned apart"
+    )
 
 
 def test_those_of_her_other_places_who_are_there_go_in_with_the_later_storm_too():

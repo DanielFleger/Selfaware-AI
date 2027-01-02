@@ -369,7 +369,9 @@ def test_a_recording_keeps_the_campfire_pose_and_the_actual_floor(game):
     field(game, 5, "gfxNumber", 156)
     field(game, 5, "terrainOrClimbHeight", 8)
     lives = lifes.Lives()
-    assert [row for row in lives.take(game.look())["V"] if row[0] == 5] == [[5, 8, 0, 0, 0, 0, 0, 156]]
+    assert [row for row in lives.take(game.look())["V"] if row[0] == 5] == [
+        [5, 8, 0, 0, 0, 0, 0, 156]
+    ]
     assert "V" not in lives.take(game.look())
     field(game, 5, "buildingHeight", 92)
     field(game, 5, "gfxNumber", 157)
