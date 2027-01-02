@@ -64,10 +64,17 @@ def pruefe(cmd):
     if len(ohne) == len(einheiten):
         return cmd, None
     if not ohne:
-        return None, "LORDSPERRE: Angriff auf den gegnerischen Lord %s allein mit unserem Lord verworfen (Tick %s)" % (a["ziel"], t)
+        return (
+            None,
+            "LORDSPERRE: Angriff auf den gegnerischen Lord %s allein mit unserem Lord verworfen (Tick %s)"
+            % (a["ziel"], t),
+        )
     c = dict(cmd)
     c["angriff"] = dict(a, einheiten=ohne)
-    return c, "LORDSPERRE: unser Lord aus dem Angriff auf den gegnerischen Lord genommen (Tick %s)" % t
+    return (
+        c,
+        "LORDSPERRE: unser Lord aus dem Angriff auf den gegnerischen Lord genommen (Tick %s)" % t,
+    )
 
 
 def filtern(paket):
