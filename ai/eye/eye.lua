@@ -202,6 +202,8 @@ local cachedMapSeed = nil
 local cachedMapView = nil
 local cachedMapJson = '""'
 local mapParts      = {}
+local outDirty      = false
+local lastGoodBytes = nil
 
 -- Reused flat buffers for zero-alloc snapshot serialization
 local unitCounts, unitKeys, unitKeyCount = {}, {}, 0
@@ -817,22 +819,43 @@ function M.tick()
       reset_dedup()
       return
     end
+    outDirty = false
+    lastGoodBytes = encoded
     if remove_fn then pcall(remove_fn, prev) end
   else
-    -- No os.rename available: read current OUT bytes into memory FIRST and refresh OUT.prev
-    -- with those bytes BEFORE opening OUT with "wb" (which truncates immediately), so a stale
-    -- OUT.prev from an earlier tick where os.remove failed can NEVER overwrite a newer valid OUT!
+    -- No os.rename available: preserve the last known-good snapshot across ANY number of
+    -- consecutive write/restore failures, while still preferring a newer valid OUT over a
+    -- stale OUT.prev from an earlier tick where os.remove failed!
     local prior_bytes = nil
-    local old_f, _, old_code = io.open(OUT, "rb")
-    if old_f then
-      prior_bytes = old_f:read("*a")
-      old_f:close()
-      if prior_bytes == "" then prior_bytes = nil end
-    elseif old_code == DENIED then
-      reset_dedup()
-      return
+    if not outDirty then
+      local old_f, _, old_code = io.open(OUT, "rb")
+      if old_f then
+        local raw = old_f:read("*a")
+        old_f:close()
+        if raw and #raw >= 2 and raw:sub(1, 1) == "{" and raw:sub(-1) == "}" then
+          prior_bytes = raw
+        end
+      elseif old_code == DENIED then
+        reset_dedup()
+        return
+      end
     end
     local restore_bytes = prior_bytes
+    if restore_bytes == nil then
+      restore_bytes = lastGoodBytes
+    end
+    if restore_bytes == nil then
+      local existing_prev = io.open(prev, "rb")
+      if existing_prev then
+        local raw_prev = existing_prev:read("*a")
+        existing_prev:close()
+        if raw_prev and #raw_prev >= 2 and raw_prev:sub(1, 1) == "{" and raw_prev:sub(-1) == "}" then
+          restore_bytes = raw_prev
+        end
+      end
+    end
+    -- Only overwrite OUT.prev when OUT itself was verified clean (prior_bytes ~= nil),
+    -- NEVER clobbering a surviving OUT.prev with a truncated/dirty OUT!
     if prior_bytes ~= nil then
       local pf = io.open(prev, "wb")
       if pf then
@@ -843,31 +866,26 @@ function M.tick()
           pcall(remove_fn, prev)
         end
       end
-    else
-      local existing_prev = io.open(prev, "rb")
-      if existing_prev then
-        restore_bytes = existing_prev:read("*a")
-        existing_prev:close()
-      end
     end
     local f = io.open(OUT, "wb")
     if not f then
       reset_dedup()
       return
     end
+    outDirty = true
     local w_ok = f:write(encoded)
     local fl_ok = w_ok and (f.flush == nil or f:flush())
     local c_ok = f:close()
     if not (w_ok and fl_ok and c_ok) then
-      local backup = prior_bytes
-      if backup == nil then
-        backup = restore_bytes
-      end
+      local backup = restore_bytes
       if backup == nil then
         local fb = io.open(prev, "rb")
         if fb then
-          backup = fb:read("*a")
+          local raw_fb = fb:read("*a")
           fb:close()
+          if raw_fb and #raw_fb >= 2 and raw_fb:sub(1, 1) == "{" and raw_fb:sub(-1) == "}" then
+            backup = raw_fb
+          end
         end
       end
       if backup ~= nil then
@@ -876,14 +894,18 @@ function M.tick()
           local rw_ok = rf:write(backup)
           local rfl_ok = rw_ok and (rf.flush == nil or rf:flush())
           local rc_ok = rf:close()
-          if rw_ok and rfl_ok and rc_ok and remove_fn then
-            pcall(remove_fn, prev)
+          if rw_ok and rfl_ok and rc_ok then
+            outDirty = false
+            lastGoodBytes = backup
+            if remove_fn then pcall(remove_fn, prev) end
           end
         end
       end
       reset_dedup()
       return
     end
+    outDirty = false
+    lastGoodBytes = encoded
     if remove_fn then pcall(remove_fn, prev) end
   end
   lastTick, lastView, lastGameOver, lastSeed = t, view, gameOver, seed

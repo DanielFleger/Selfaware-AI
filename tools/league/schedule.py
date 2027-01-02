@@ -753,7 +753,14 @@ def check_promotion_schedule_feasibility(
             errors.append(f"invalid_required_cell_modes:{invalid_cell_modes}")
 
     eff_cell_balances = {c[0] for c in req_cells if c[0] in BALANCES}
-    expected_balance_count = max(len(eff_balances), len(eff_cell_balances))
+    if required_balances is None and required_cells is not None:
+        # When `required_cells` explicitly scopes the check without `required_balances`,
+        # derive the expected balance count from the scoped balances in `required_cells`
+        # (matching the documented scoping contract, while `cross_balance_promotion_ready`
+        # still strictly requires BOTH balances and >= 24 distinct cells).
+        expected_balance_count = max(1, len(eff_cell_balances))
+    else:
+        expected_balance_count = max(len(eff_balances), len(eff_cell_balances))
     cells_per_balance = len(GOLD_TIERS) * len(SUPPORTED_MODES)
     min_distinct_required_cells = expected_balance_count * cells_per_balance
     if len(req_cells) < min_distinct_required_cells:

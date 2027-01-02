@@ -2842,3 +2842,128 @@ end
     mod.tick()
     assert json.loads(out_path.read_text(encoding="utf-8"))["tick"] == 102
     assert not prev_path.exists()
+
+
+def test_wave12_3_astra_lua_consecutive_enospc_rollback_preserves_tick_100(tmp_path, monkeypatch):
+    """Astra 12.2 #1: With `os.rename=nil`, tick 100 succeeds, then at tick 101 the next THREE
+    writes targeting `eye.json` write 7 bytes and return `nil, 'ENOSPC'` while `.prev` writes stay
+    unrestricted. Calling `mod.tick()` twice MUST restore the original full tick-100 snapshot and
+    NEVER overwrite `.prev` with the 7-byte truncation!"""
+    TICK = 0x0117CADC
+    GAME_OVER = 0x0117D500
+
+    run_dir = tmp_path / "eye_astra12_2_enospc"
+    run_dir.mkdir()
+    monkeypatch.chdir(run_dir)
+    mem = _SparseMemory()
+    _populate_full_match_ram(mem)
+    mem.write_i32(TICK, 100)
+    mem.write_i32(GAME_OVER, 0)
+    lua, mod, out_path = _load_eye_lua(run_dir, mem, allow_bulk=True)
+    prev_path = out_path.parent / "eye.json.prev"
+
+    lua.execute(
+        """
+os.rename = nil
+_G._fail_remaining = 0
+local _real_open = io.open
+io.open = function(path, mode)
+  if _G._fail_remaining > 0 and mode == "wb" and path:sub(-8) == "eye.json" then
+    local f, err, code = _real_open(path, mode)
+    if not f then return f, err, code end
+    local proxy = {}
+    function proxy:write(s)
+      if _G._fail_remaining > 0 then
+        _G._fail_remaining = _G._fail_remaining - 1
+        f:write(s:sub(1, 7))
+        return nil, "ENOSPC"
+      end
+      return f:write(s)
+    end
+    function proxy:flush()
+      return f:flush()
+    end
+    function proxy:close()
+      return f:close()
+    end
+    return proxy
+  end
+  return _real_open(path, mode)
+end
+"""
+    )
+
+    # 1. Tick 100 succeeds cleanly
+    mod.tick()
+    bytes_100 = out_path.read_bytes()
+    assert len(bytes_100) > 1000
+    assert json.loads(bytes_100.decode("utf-8"))["tick"] == 100
+
+    # 2. Tick 101: next 3 writes to eye.json fail with 7-byte ENOSPC (write 1 + rollback 2 + write 3)
+    mem.write_i32(TICK, 101)
+    lua.execute("_G._fail_remaining = 3")
+    mod.tick()
+    # After call 1, write #1 and rollback #2 both failed, so .prev MUST still preserve tick 100 intact!
+    assert prev_path.is_file()
+    assert prev_path.read_bytes() == bytes_100
+
+    # Call 2 without advancing tick: write #3 fails, rollback #4 succeeds -> tick 100 restored!
+    mod.tick()
+    restored = out_path.read_bytes()
+    assert restored == bytes_100
+    assert json.loads(restored.decode("utf-8"))["tick"] == 100
+    assert not prev_path.exists()
+
+    # Call 3 (all writes now unrestricted): tick 101 commits cleanly!
+    mod.tick()
+    assert json.loads(out_path.read_text(encoding="utf-8"))["tick"] == 101
+
+
+def test_wave12_3_astra_explicit_single_balance_required_cells_feasible():
+    """Astra 12.2 #2: Passing explicit 12-cell single-balance `required_cells` without
+    `required_balances` MUST honor the documented `required_cells` scoping contract and return
+    `feasible=True`, while keeping `cross_balance_promotion_ready=False` (and still rejecting
+    both duplicate required cells and undersized 2-cell subsets)."""
+    from tools.league.schedule import GOLD_TIERS, SUPPORTED_MODES
+
+    specs = build_league_schedule(
+        "vanilla",
+        modes=("1v1", "2v2", "ffa4"),
+        packs=["SamurAI", "Sovereign"],
+        split="holdout",
+        replicates=4,
+    )
+    cells = [("vanilla", g, m) for g in GOLD_TIERS for m in SUPPORTED_MODES]
+    feas = check_promotion_schedule_feasibility(
+        specs,
+        candidate_id="SamurAI",
+        incumbent_id="Sovereign",
+        required_cells=cells,
+    )
+    assert feas["feasible"] is True, f"Single-balance scoped cells failed: {feas['errors']}"
+    assert feas["errors"] == ()
+    assert feas["scope"] == "single_balance"
+    assert feas["required_cell_count"] == 12
+    assert feas["cross_balance_promotion_ready"] is False
+    assert feas["matched_parent_blocks"] >= 24
+
+    # Explicit two-balance required_balances with only 12 Vanilla cells still fails closed
+    feas_mismatch = check_promotion_schedule_feasibility(
+        specs,
+        candidate_id="SamurAI",
+        incumbent_id="Sovereign",
+        required_cells=cells,
+        required_balances=("vanilla", "ascension"),
+    )
+    assert feas_mismatch["feasible"] is False
+    assert any("insufficient_distinct_required_cells:12<24" in e for e in feas_mismatch["errors"])
+
+    # Undersized 2-cell Vanilla subset still fails closed
+    feas_subset = check_promotion_schedule_feasibility(
+        specs,
+        candidate_id="SamurAI",
+        incumbent_id="Sovereign",
+        required_cells=[("vanilla", 2000, "1v1"), ("vanilla", 3000, "1v1")],
+    )
+    assert feas_subset["feasible"] is False
+    assert any("insufficient_distinct_required_cells:2<12" in e for e in feas_subset["errors"])
