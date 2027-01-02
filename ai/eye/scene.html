@@ -97,6 +97,12 @@ details{margin-top:12px}
 summary{cursor:pointer;color:var(--soft)}
 #fields td{font-size:12px;overflow-wrap:anywhere}
 #heatbox{background:var(--panel2);border-radius:10px;padding:9px 11px;margin:12px 0}
+#shelf form,#foldersBox form{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+#shelf input,#foldersBox input{flex:1 1 130px;min-width:0}
+#shelf ul,#foldersBox ul{list-style:none;margin:6px 0;padding:0}
+#shelf li,#foldersBox li{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:3px 0;overflow-wrap:anywhere}
+#shelf .mark{flex:1;text-align:left;border:0;background:none}
+#cutForm div{display:flex;flex-wrap:wrap;gap:6px;flex:1 1 100%}
 #heatbox h2{margin:0 0 6px;color:var(--text)}
 #heatbox[hidden]{display:none}
 #heatbox label{display:grid;grid-template-columns:74px 1fr;align-items:center;margin:4px 0;color:var(--soft)}
@@ -145,6 +151,22 @@ summary{cursor:pointer;color:var(--soft)}
   <div id="match"></div>
 </header>
 <aside id="left">
+  <details id="shelf" open hidden>
+    <summary data-i18n>Diese Aufzeichnung</summary>
+    <p id="shelfAbout" class="soft"></p>
+    <form id="nameForm"><input id="matchName" aria-label="Name der Aufzeichnung" data-i18n-aria-label maxlength="120"><button data-i18n>Umbenennen</button></form>
+    <form id="markForm"><input id="markText" placeholder="Was passiert hier?" aria-label="Notiz zu diesem Takt" data-i18n-placeholder data-i18n-aria-label maxlength="400"><button data-i18n>Merkpunkt setzen</button></form>
+    <ul id="marks"></ul>
+    <form id="cutForm">
+      <div><button type="button" id="cutFrom"></button><button type="button" id="cutTo"></button></div>
+      <input id="cutName" placeholder="Name des Ausschnitts" aria-label="Name des Ausschnitts" data-i18n-placeholder data-i18n-aria-label maxlength="120"><button id="cutSave" data-i18n>Ausschnitt speichern</button>
+    </form>
+  </details>
+  <details id="foldersBox" hidden>
+    <summary data-i18n>Ordner mit Aufzeichnungen</summary>
+    <ul id="folders"></ul>
+    <form id="folderForm"><input id="folderPath" placeholder="z. B. D:\Aufzeichnungen" aria-label="Pfad eines Ordners" data-i18n-placeholder data-i18n-aria-label><button data-i18n>Ordner hinzufügen</button></form>
+  </details>
   <h2 data-i18n>Wen zeigen?</h2>
   <div id="places" class="places"></div>
   <section id="heatbox" hidden></section>
@@ -196,7 +218,7 @@ summary{cursor:pointer;color:var(--soft)}
 <footer id="time" hidden>
   <button id="play" data-i18n>Abspielen</button>
   <select id="speed" aria-label="Tempo" data-i18n-aria-label><option value="1" data-i18n>1 Takt je Bild</option><option value="5" selected data-i18n>5 Takte je Bild</option><option value="20" data-i18n>20 Takte je Bild</option></select>
-  <input id="slide" type="range" step="1" aria-label="Zeitpunkt der Partie" data-i18n-aria-label>
+  <input id="slide" type="range" step="1" list="markTicks" aria-label="Zeitpunkt der Partie" data-i18n-aria-label><datalist id="markTicks"></datalist>
   <span id="at"></span>
   <span id="foretold" class="soft" hidden title="Jeder geht den Weg, den das Spiel schon für ihn geplant hat, und arbeitet weiter. Neue Befehle, Kämpfe und Schaden kommen nicht vor." data-i18n data-i18n-title>Vorausschau, nicht gespielt</span>
   <button id="now" data-i18n>Jetzt</button>
@@ -1299,9 +1321,9 @@ function drawLibrary() {
   const keep = id => $(id).value;
   const option = (value, label) => { const node = el('option', label); node.value = value; return node; };
   const labelOf = one => {
-    const title = names.matches?.[one.seed]?.title;
+    const title = one.title;
     const label = title ? title.replace(/^Partie /, langText('Partie ', 'Match ')) : libraryDate(one.seed);
-    const start = one.tick > 1 ? ' · ' + langText('ab Takt ', 'from tick ') + number(one.tick) : '';
+    const start = one.cut || one.variant ? ' · ' + langText('Takt ', 'tick ') + number(one.tick) + (one.cut ? '–' + number(one.cut.to) : '') : one.tick > 1 ? ' · ' + langText('ab Takt ', 'from tick ') + number(one.tick) : '';
     return option(one.file, label + start + (one.part > 1 ? ' · ' + langText('Abschnitt ', 'Segment ') + one.part : ''));
   };
   const sharedSeed = look?.save && look.seed;
@@ -1319,10 +1341,58 @@ function drawLibrary() {
   $('recordingList').hidden = !recordings.length;
   $('saveList').hidden = !savedGames.length;
   $('library').hidden = !recordings.length && !savedGames.length;
+  drawShelf();
 }
+// ---- what somebody keeps of a recording: its name, notes at a tick, and pieces of it as recordings of their own (ai/eye/shelf.py)
+let folders = [], piece = {from: null, to: null};
+const onShelf = () => look && look.file ? recordings.find(one => one.file === look.file) : null;
+function drawShelf() {
+  const one = onShelf(); $('shelf').hidden = !one; $('foldersBox').hidden = !folders.length;
+  $('folders').replaceChildren(...folders.map((folder, n) => {
+    const li = el('li'), many = recordings.filter(r => r.folder === folder).length;
+    li.append(el('span', folder), el('span', ' · ' + number(many) + langText(many === 1 ? ' Aufzeichnung' : ' Aufzeichnungen', many === 1 ? ' recording' : ' recordings'), 'soft'));
+    if (n) { const off = el('button', langText('Aus der Liste nehmen', 'Take off the list')); off.onclick = () => change('folder', {drop: folder}); li.append(off); }
+    return li;
+  }));
+  $('markTicks').replaceChildren(...(one ? one.marks : []).map(mark => { const o = document.createElement('option'); o.value = mark.tick; return o; }));
+  if (!one) return;
+  const about = one.cut || one.variant, from = about && recordings.find(r => r.file === about.file);
+  $('shelfAbout').textContent = [one.cut && langText('Ausschnitt aus {match}', 'Piece of {match}', {match: from?.title || one.cut.file}), one.variant && langText('Gerechnete Variante ab Takt {n}', 'Computed variant from tick {n}', {n: number(one.tick)}), one.note].filter(Boolean).join(' · ');
+  if (document.activeElement !== $('matchName')) $('matchName').value = one.title || '';
+  $('marks').replaceChildren(...one.marks.map(mark => {
+    const li = el('li'), there = el('button', null, 'mark'), off = el('button', '×');
+    there.append(el('b', tickName(mark.tick)), document.createTextNode(' ' + mark.text)); there.onclick = () => { playing = 0; go(mark.tick); };
+    off.title = langText('Merkpunkt löschen', 'Delete this note'); off.setAttribute('aria-label', off.title); off.onclick = () => change('mark', {file: one.file, tick: mark.tick, text: ''});
+    li.append(there, off); return li;
+  }));
+  $('cutFrom').textContent = piece.from === null ? langText('Anfang: dieser Takt', 'Start: this tick') : langText('Anfang: Takt {n}', 'Start: tick {n}', {n: number(piece.from)});
+  $('cutTo').textContent = piece.to === null ? langText('Ende: dieser Takt', 'End: this tick') : langText('Ende: Takt {n}', 'End: tick {n}', {n: number(piece.to)});
+  $('cutSave').disabled = piece.from === null || piece.to === null || piece.from >= piece.to;
+}
+async function change(what, asked) {
+  try {
+    const r = await fetch('/recordings/' + what, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(asked)});
+    if (!r.ok) throw new Error(r.status);
+    const found = await r.json(); if (found.trouble) throw new Error(found.trouble);
+    ({recordings, folders} = found); drawLibrary(); setLibraryNote(); return found;
+  } catch (error) { setLibraryNote('Das ließ sich nicht speichern: ' + error.message, 'This could not be saved: ' + error.message); return null; }
+}
+const sends = (form, send) => { $(form).onsubmit = e => { e.preventDefault(); send(); }; };
+sends('nameForm', () => change('name', {file: look.file, title: $('matchName').value}));
+sends('markForm', async () => { if ($('markText').value.trim() && await change('mark', {file: look.file, tick, text: $('markText').value})) $('markText').value = ''; });
+sends('cutForm', async () => {
+  const found = await change('cut', {file: look.file, from: piece.from, to: piece.to, title: $('cutName').value});
+  if (found) { $('cutName').value = ''; piece = {from: null, to: null}; drawShelf(); setLibraryNote('Gespeichert. Der Ausschnitt steht jetzt in der Liste der Aufzeichnungen.', 'Saved. The piece is now in the list of recordings.'); }
+});
+sends('folderForm', async () => {
+  const found = await change('folder', {add: $('folderPath').value});
+  if (found?.added) $('folderPath').value = ''; else if (found) setLibraryNote('Diesen Ordner gibt es nicht, oder er steht schon in der Liste.', 'This folder does not exist or is already on the list.');
+});
+for (const [id, end] of [['cutFrom', 'from'], ['cutTo', 'to']]) $(id).onclick = () => { piece[end] = piece[end] === tick ? null : tick; drawShelf(); };
 async function loadLibrary() {
   const results = await Promise.allSettled([json('/recordings'), json('/saves')]);
-  [recordings, savedGames] = results.map(result => result.status === 'fulfilled' ? result.value : []);
+  const shelf = results[0].value || {recordings: [], folders: []}; ({recordings, folders} = shelf);
+  savedGames = results[1].value || [];
   libraryLoaded = true; drawLibrary();
 }
 function loadSave(data) {
@@ -1362,7 +1432,7 @@ async function selectLibrary(kind, value) {
       if (!response.ok) throw new Error(response.status);
       const text = await unpacked(await response.blob());
       if (libraryRequest !== controller) return;
-      $('saveList').value = ''; takeMatch(text, value); setLibraryNote();
+      $('saveList').value = ''; if (takeMatch(text, value)) { look.file = value; piece = {from: null, to: null}; } setLibraryNote(); drawShelf();
     }
   } catch (error) {
     if (error.name !== 'AbortError') setLibraryNote('Die gewählte Datei ließ sich nicht öffnen.', 'The selected file could not be opened.');

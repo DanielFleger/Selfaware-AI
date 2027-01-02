@@ -9,6 +9,18 @@ eyeI18n = (() => {
     "Warte auf das Spiel …": "Waiting for the game…",
     "Eine gespeicherte Partie (lives_….jsonl.gz) öffnen": "Open a recorded match (lives_….jsonl.gz)",
     "Partie laden": "Load match",
+    "Diese Aufzeichnung": "This recording",
+    "Name der Aufzeichnung": "Name of the recording",
+    "Umbenennen": "Rename",
+    "Was passiert hier?": "What happens here?",
+    "Notiz zu diesem Takt": "Note for this tick",
+    "Merkpunkt setzen": "Add note",
+    "Name des Ausschnitts": "Name of the piece",
+    "Ausschnitt speichern": "Save piece",
+    "Ordner mit Aufzeichnungen": "Folders with recordings",
+    "z. B. D:\\Aufzeichnungen": "e.g. D:\\Recordings",
+    "Pfad eines Ordners": "Path of a folder",
+    "Ordner hinzufügen": "Add folder",
     "Zurück zum laufenden Spiel": "Back to the live game",
     "Sprache": "Language",
     "Wen zeigen?": "Show players",
@@ -1269,7 +1281,7 @@ eyeI18n = (() => {
 
   const original = [
     ...[...document.querySelectorAll('[data-i18n]')].map(e => [e, null, e.textContent]),
-    ...['title', 'aria-label'].flatMap(attr => [...document.querySelectorAll('[data-i18n-' + attr + ']')]
+    ...['title', 'aria-label', 'placeholder'].flatMap(attr => [...document.querySelectorAll('[data-i18n-' + attr + ']')]
       .map(e => [e, attr, e.getAttribute(attr)])),
   ];
   const english = () => selected === 'en';

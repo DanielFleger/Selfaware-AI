@@ -54,6 +54,7 @@ import causes  # noqa: E402
 import lives  # noqa: E402
 import pictures  # noqa: E402
 import scene as scenes  # noqa: E402
+import shelf  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(HERE))
 LEXICON = os.environ.get("SHC_LEXICON_PATH", os.path.join(os.path.dirname(REPO), "shc-lexicon"))
@@ -198,7 +199,6 @@ REPLAY_PAGE = os.path.join(HERE, "replay.js")  # the same for a match of which o
 LOOKS = os.path.join(HERE, "..", "catalog", "looks.json")  # what somebody or something looks like, made by looks.py
 BYTES = "application/octet-stream"
 PICK = re.compile(r"([ubt])([0-9]{1,5})")  # what is chosen on the page: a unit, a building or a tree with its number
-RECORDING = re.compile(r"lives_(\d+)_(\d+)_(\d+)\.jsonl(?:\.gz)?")
 MOST_LINES = 4000  # so many lines of the lives go out in one answer, so that a long match does not stop the page; a choice of this file
 # source: TreeType.hpp; the German words are SAI's own
 TREES = {0: "Baum", 1: "Olivenbaum", 2: "Dattelpalme", 3: "Kokospalme", 4: "Kirschbaum", 15: "Apfelbaum"}
@@ -354,17 +354,13 @@ def recorded(maps, lords):
     the players and the time from the match's own file (data/research/matches), the date from the map, and a name from titles.json beside the
     lives, where somebody gave it one. The seed is the second the match was set up: 40 of 40 files of 31.12.2026 and 01.01.2027."""
     found, dates = {}, {}
-    titles = {}
-    with contextlib.suppress(OSError, ValueError), io.open(os.path.join(LIVES, "titles.json"), encoding="utf-8") as file:
-        titles = json.load(file)
-    told = {}
+    titles, told = shelf.Shelf(LIVES).titles(), {}
     for path in glob.glob(os.path.join(MATCHES, "match_*.jsonl.gz")):
         if ".snapshots" not in path:
             with contextlib.suppress(OSError, ValueError, EOFError), gzip.open(path, "rt", encoding="utf-8") as file:
                 head = json.loads(file.readline())
                 told[str(head["seed"])] = head, int(os.path.getmtime(path))
-    for file in recording_files():
-        seed, _, _ = RECORDING.fullmatch(file).groups()
+    for seed in {str(it.seed) for it in shelf.Shelf(LIVES).files().values()}:
         it = found[seed] = {"began": int(seed)}
         if seed in titles:
             it["title"] = titles[seed]
@@ -379,18 +375,20 @@ def recorded(maps, lords):
     return found
 
 
-def recording_files():
-    """List local recording names and prefer the packed copy while a file is being packed."""
+def shelved(kept, path, asked):
+    """What the page wants changed on its shelf of recordings (shelf.py), by the path it posts to; the answer is the shelf as it is then."""
     found = {}
-    with contextlib.suppress(FileNotFoundError):
-        with os.scandir(LIVES) as entries:
-            for entry in entries:
-                match = RECORDING.fullmatch(entry.name)
-                if match and entry.is_file(follow_symlinks=False):
-                    key = tuple(map(int, match.groups()))
-                    if key not in found or entry.name.endswith(".gz"):
-                        found[key] = entry.name
-    return {found[key]: key for key in sorted(found, reverse=True)}
+    if path == "/recordings/cut":
+        found["file"] = kept.cut(asked["file"], int(asked["from"]), int(asked["to"]), str(asked.get("title", "")), str(asked.get("note", "")))
+    elif path == "/recordings/mark":
+        kept.mark(asked["file"], int(asked["tick"]), str(asked["text"]))
+    elif path == "/recordings/name":
+        kept.name(asked["file"], str(asked["title"]))
+    elif path == "/recordings/folder":
+        found["added"] = kept.add(str(asked["add"])) if "add" in asked else kept.drop(str(asked["drop"])) is None
+    else:
+        return None
+    return found | {"recordings": kept.listed(), "folders": kept.folders()}
 
 
 def save_files(folder):
@@ -552,7 +550,7 @@ def serve(src, unit_names, building_names, lords, save=None, recordings_only=Fal
     k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
     folder = os.path.dirname(src)
     newest = Newest(src, None if save or recordings_only else LIVES, lambda player: player_name(player, lords))
-    files = Once(lambda: pictures.Files(game_folder()))
+    files, kept, changing = Once(lambda: pictures.Files(game_folder())), shelf.Shelf(LIVES), threading.Lock()
     folders = [maps_beside(src), os.path.join(os.path.expanduser("~"), "Documents", "Stronghold Crusader", "Maps")]  # the game's own maps and the player's
 
     def wait(change):
@@ -605,6 +603,24 @@ def serve(src, unit_names, building_names, lords, save=None, recordings_only=Fal
             text = json.dumps(found, separators=(",", ":"))
             self.answer(('%s,"lines":[%s]}' % (text[:-1], ",".join(lines))).encode("utf-8"))
 
+        def do_POST(self):
+            # only the page this server gave out may change something: another site open in the same browser cannot send this kind of text
+            # here unasked, and whatever does is told apart by where it comes from
+            own = "http://%s" % self.headers.get("Host", "")
+            if self.headers.get("Origin") != own or self.headers.get("Content-Type") != "application/json" or not own.startswith("http://127.0.0.1:"):
+                self.send_error(403)
+                return
+            try:
+                asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                with changing:
+                    found = shelved(kept, self.path, asked)
+            except KeyError:
+                self.send_error(404)
+            except (TypeError, ValueError, OSError) as error:
+                self.answer({"trouble": str(error)})
+            else:
+                self.send_error(404) if found is None else self.answer(found)
+
         def do_GET(self):
             asked = urllib.parse.urlsplit(self.path)
             try:
@@ -615,8 +631,7 @@ def serve(src, unit_names, building_names, lords, save=None, recordings_only=Fal
                     self.answer(page_names(unit_names, building_names, recorded(maps_beside(src), lords)))
                     return
                 if asked.path == "/recordings":
-                    self.answer([{"file": file, "seed": seed, "tick": tick, "part": part}
-                                 for file, (seed, tick, part) in recording_files().items()])
+                    self.answer({"recordings": kept.listed(), "folders": kept.folders()})
                     return
                 if asked.path == "/saves":
                     self.answer([{"id": key, "name": file.name} for key, file in save_files(folder).items()])
@@ -636,12 +651,12 @@ def serve(src, unit_names, building_names, lords, save=None, recordings_only=Fal
                     return
                 if asked.path == "/recordings/file":
                     file = dict(urllib.parse.parse_qsl(asked.query)).get("name", "")
-                    if file not in recording_files():
-                        self.send_error(404)
-                        return
+                    its = kept.files().get(file)
                     try:
-                        source = io.open(os.path.join(LIVES, file), "rb")
+                        source = io.open(its.path, "rb") if its else None
                     except FileNotFoundError:
+                        source = None
+                    if source is None:
                         self.send_error(404)
                         return
                     with source:

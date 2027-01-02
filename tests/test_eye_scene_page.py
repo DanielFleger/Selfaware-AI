@@ -78,7 +78,17 @@ def ask(game, tmp_path, monkeypatch):
         raw = path == "/" or path.startswith("/recordings/file?") or answer.status != 200
         return answer.status, body if raw else json.loads(body)
 
-    get.page = page
+    def post(path, what, **headers):
+        host = "127.0.0.1:%d" % running[0].server_address[1]
+        line = http.client.HTTPConnection(host)
+        own = {"Origin": "http://" + host, "Content-Type": "application/json"}
+        line.request("POST", path, json.dumps(what), {**own, **headers})
+        answer = line.getresponse()
+        body = answer.read()
+        line.close()
+        return answer.status, json.loads(body) if answer.status == 200 else body
+
+    get.page, get.post = page, post
     yield get
     running[0].shutdown()
     running[0].server_close()
@@ -155,12 +165,45 @@ def test_only_listed_recordings_can_be_opened_and_packed_copies_win(ask):
 
     status, listed = ask("/recordings")
     assert status == 200
-    assert [entry for entry in listed if entry["seed"] == 1798737584] == [
-        {"file": name + ".gz", "seed": 1798737584, "tick": 1, "part": 1}
-    ]
+    (one,) = [entry for entry in listed["recordings"] if entry["seed"] == 1798737584]
+    assert (one["file"], one["tick"], one["part"]) == (name + ".gz", 1, 1)
+    assert one["folder"] == str(folder) == listed["folders"][0]
     status, raw = ask("/recordings/file?name=" + name + ".gz")
     assert status == 200 and gzip.decompress(raw) == content
     assert ask("/recordings/file?name=titles.json")[0] == 404
+
+
+def test_a_recording_of_another_folder_is_named_noted_and_cut_from_the_page(ask, tmp_path):
+    drive, name = tmp_path / "drive", "lives_77_1_1.jsonl.gz"
+    drive.mkdir()
+    lines = [{"lives": 1, "seed": 77, "map": "one"}]
+    lines += [{"t": 1, "n": [[4, 1004, 2, 73, 900, 50, 100]]}, {"t": 5, "m": [4, 901]}]
+    lines += [{"t": 9, "m": [4, 902]}]
+    packed = gzip.compress("".join(json.dumps(line) + "\n" for line in lines).encode())
+    (drive / name).write_bytes(packed)
+    found = ask.post("/recordings/folder", {"add": str(drive)})[1]
+    its = lambda: [one for one in found["recordings"] if one["seed"] == 77]  # noqa: E731
+    assert found["added"] and [one["file"] for one in its()] == [name]
+    assert gzip.decompress(ask("/recordings/file?name=" + name)[1]) == gzip.decompress(packed)
+    ask.post("/recordings/name", {"file": name, "title": "Der Sturm"})
+    found = ask.post("/recordings/mark", {"file": name, "tick": 5, "text": "hier"})[1]
+    (one,) = its()
+    assert one["title"] == "Der Sturm" and one["marks"] == [{"tick": 5, "text": "hier"}]
+    cut = {"file": name, "from": 5, "to": 9, "title": "Ende"}
+    found = ask.post("/recordings/cut", cut)[1]
+    told = gzip.decompress(ask("/recordings/file?name=" + found["file"])[1]).decode().splitlines()
+    assert json.loads(told[1])["n"] == [[4, 1004, 2, 73, 901, 50, 100]] and len(told) == 3
+    assert ask.post("/recordings/cut", {**cut, "from": 9})[1]["trouble"]
+    # nothing was written beside the recordings of the other folder
+    assert [path.name for path in drive.iterdir()] == [name]
+    assert (drive / name).read_bytes() == packed
+
+
+def test_only_the_page_itself_may_change_the_shelf(ask, tmp_path):
+    for headers in ({"Origin": "http://elsewhere"}, {"Content-Type": "text/plain"}):
+        assert ask.post("/recordings/folder", {"add": str(tmp_path)}, **headers)[0] == 403
+    assert ask.post("/recordings/name", {"file": "../x", "title": "x"})[0] == 404
+    assert ask.post("/else", {})[0] == 404
 
 
 def test_a_long_match_comes_in_pieces(game, ask, monkeypatch):
