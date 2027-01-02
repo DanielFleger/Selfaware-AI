@@ -123,3 +123,29 @@ def test_a_page_that_connects_while_the_eye_swaps_its_file_gets_the_next_view(
     monkeypatch, tmp_path
 ):
     assert pushed(monkeypatch, tmp_path, [None, eye_view(7, 14)]) == [(7, "A", 14)]
+
+
+def test_game_folder_accepts_direct_directory_path_in_shc_instanz(monkeypatch, tmp_path):
+    """SHC_INSTANZ pointing directly at a game directory resolves immediately without instanzen.json."""
+    spec = importlib.util.spec_from_file_location("eye_page_game_folder_test", PATH)
+    page = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(page)
+
+    direct_dir = tmp_path / "LiveDemo-Vanilla"
+    direct_dir.mkdir()
+    monkeypatch.setenv("SHC_INSTANZ", str(direct_dir))
+    monkeypatch.setattr(page, "INSTANCES", str(tmp_path / "missing_instanzen.json"))
+    assert page.game_folder() == str(direct_dir)
+
+    # Named instance still resolves through instanzen.json
+    stamm = tmp_path / "games"
+    inst_file = tmp_path / "instanzen.json"
+    inst_file.write_text(
+        json.dumps(
+            {"stamm": str(stamm), "instanzen": [{"name": "vanilla", "nummer": 1, "ordner": "SHC"}]}
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SHC_INSTANZ", "vanilla")
+    monkeypatch.setattr(page, "INSTANCES", str(inst_file))
+    assert page.game_folder() == str(stamm / "SHC")

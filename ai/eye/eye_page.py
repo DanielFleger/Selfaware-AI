@@ -153,6 +153,8 @@ RATIONS = [
 
 def game_folder():
     want = os.environ.get("SHC_INSTANZ", "vanilla")
+    if os.path.isdir(want):
+        return want
     with io.open(INSTANCES, encoding="utf-8") as f:
         lst = json.load(f)
     for e in lst["instanzen"]:
