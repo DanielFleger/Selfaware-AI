@@ -8,6 +8,7 @@ import json
 import struct
 from pathlib import Path
 
+import game_memory
 import pytest
 
 from ai.brain import army
@@ -42,7 +43,11 @@ class Game:
         self.folder.mkdir(parents=True)
         self.lua = lupa.LuaRuntime(unpack_returned_tuples=True, encoding=None)
         core = self.lua.eval(b"{}")
-        core[b"readInteger"] = lambda at: struct.unpack("<i", self.read(at, 4))[0]
+        game_memory.attach_aob(
+            core,
+            lambda at: struct.unpack("<i", self.read(at, 4))[0],
+            bytes_keys=True,
+        )
         core[b"readString"] = self.read
         core[b"writeInteger"] = lambda at, value: self.put(at, "<i", value)
         self.lua.globals()[b"core"] = core

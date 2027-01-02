@@ -4,6 +4,7 @@ stand-in for the game's memory, byte by byte as the records lie in the game. Whe
 import struct
 from pathlib import Path
 
+import game_memory
 import pytest
 
 lupa = pytest.importorskip("lupa")
@@ -13,7 +14,9 @@ SOURCE = EYE.read_text(encoding="utf-8")
 
 
 def named(name):
-    """The number eye.lua gives this name."""
+    """The number eye.lua gives this name (constants from source; VAs from the test AOB layout)."""
+    if name in game_memory.TEST_ADDRESSES:
+        return game_memory.TEST_ADDRESSES[name]
     line = next(line for line in SOURCE.splitlines() if line.startswith("local %s " % name))
     return int(line.split("=")[1].split("--")[0].strip(), 0)
 
@@ -49,7 +52,11 @@ class Game:
         self.links, self.breaks, self.folder = OPEN, False, folder
         self.lua = lupa.LuaRuntime(unpack_returned_tuples=True, encoding=None)
         core = self.lua.eval(b"{}")
-        core[b"readInteger"] = lambda at: struct.unpack("<i", self.read(at, 4))[0]
+        game_memory.attach_aob(
+            core,
+            lambda at: struct.unpack("<i", self.read(at, 4))[0],
+            bytes_keys=True,
+        )
         core[b"readString"] = self.read
         core[b"writeInteger"] = self.write
         core[b"exposeCode"] = lambda _at, _args, _how: self.goal
