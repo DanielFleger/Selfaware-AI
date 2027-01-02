@@ -603,9 +603,10 @@ def edges(seen):
 
 
 def north_tiles(one):
-    """Parts of an ordinary square building as the normal camera arranges and numbers them."""
+    """Parts of a square building as the normal camera arranges and numbers them. One that faces nowhere (its turn is none of the eight) has
+    one bank of pictures for every camera; of one that does only those of NORMAL_HOUSES are known to follow the view's angle."""
     tiles, turn = one["tiles"], one["turn"]
-    if one["kind"] not in NORMAL_HOUSES or not (camera := footprint_camera(tiles)):
+    if one["kind"] not in NORMAL_HOUSES and 0 <= turn < 8 or not (camera := footprint_camera(tiles)):
         return tiles
     edge = int(len(tiles) ** 0.5) - 1
     if min(tile[0] for tile in tiles) != 0 or min(tile[1] for tile in tiles) != 0:

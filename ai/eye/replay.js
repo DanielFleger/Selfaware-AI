@@ -11,6 +11,7 @@ const replaysOf = (Sight, AT) => {
   const LOOPS = {16: [16, 8], 21: [16, 8], 14: [7, 16], 18: [18, 8], 24: [24, 8], 8: [8, 16], 9: [8, 8], 12: [12, 8], 17: [16, 1]}, STEPS = 8, AROUND_IT = 8;  // a tile is walked in eight steps. source: processUnitMove 0x00578C40
   // the stretches of a life's DRAWN bytes in the record of a building. source: looks.py
   const DRAWN = [[0x0, 8], [0xc, 4], [0x1c, 12], [0x34, 20], [0x60, 44], [0x9e, 36], [0x102, 2], [0x118, 4], [0x292, 6]];
+  const DOOR = [71, 72, 73];  // left, right and middle part of a keep's entrance. # source: BuildingType.hpp
   const PILE = 10, INN = 22, GATES = [45, 46], BRIDGE = 49, APPLE = 15, UNDER_GATE = -90;  // source: BuildingType.hpp; the last from 48 people in gates of 35 saved games
   const WALLS = {7: 'wall', 17: 'wall', 18: 'wall', 16: 'crenel'}, MOAT = 4, PLANNED = 15;  // what a tile looks like. source: ai/eye/scene.py LOOKS
   const PLAN = 0x4000, GRASS = 0x8000;  // # source: Logic1.hpp
@@ -205,16 +206,18 @@ const replaysOf = (Sight, AT) => {
     }
     cleanStartingPlots() {
       const cleaned = [];
-      const remove = n => this.site[n] || this.wallOwners?.[n] && this.logic[n] & BUILT_WALL;
-      const clean = n => n >= 0 && !remove(n) && this.logic[n] === GRASS;
+      // the plates between the four parts of a stockpile belong to nobody, and the game takes them away with it
+      const plate = (n, x, y) => this.logic[n] & BUILT_WALL && TURN.some(([a, b]) => { const by = this.on(x + a, y + b); return by >= 0 && this.site[by] && this.houses.view.getInt16((this.site[by] - 1) * this.houses.size + AT.building.buildingType, true) === PILE; });
+      const remove = (n, x, y) => this.site[n] || this.wallOwners?.[n] && this.logic[n] & BUILT_WALL || plate(n, x, y);
+      const clean = (n, x, y) => n >= 0 && this.logic[n] === GRASS && !remove(n, x, y);
       for (let y = 0; y < SIZE; y++) for (let x = this.rows[3 * y]; this.on(x, y) >= 0; x++) {
         const n = this.on(x, y);
-        if (!remove(n)) continue;
+        if (!remove(n, x, y)) continue;
         const choices = [];
         for (let r = 1; choices.length < 8 && r <= 16; r++) {
           const add = (dx, dy) => {
             const candidate = this.on(x + dx, y + dy);
-            if (clean(candidate)) choices.push([candidate, (y + dy) * SIZE + x + dx]);
+            if (clean(candidate, x + dx, y + dy)) choices.push([candidate, (y + dy) * SIZE + x + dx]);
           };
           for (let d = -r; d <= r; d++) { add(d, -r); add(d, r); }
           for (let d = 1 - r; d < r; d++) { add(-r, d); add(r, d); }
@@ -380,6 +383,12 @@ const replaysOf = (Sight, AT) => {
       else if (WALLS[kind]) { put(walls[WALLS[kind]], mask(x, y, k => WALLS[k])); }
       this.height[n] = high;
     }
+    // The parts of a keep's entrance stand side by side along the wall they belong to; the two outer ones have another picture on the wall that runs
+    // down to the right, the middle one under a camera turned by a quarter. source: the keeps of 70 saved games, their entrance on three sides
+    doorway(h, its) {
+      const turned = this.rotation & 1, along = its.houses.some(o => DOOR.includes(o.kind) && o.owner === h.owner && o.x === h.x && Math.abs(o.y - h.y) === 1) ? 1 : 0;
+      return h.kind === DOOR[2] ? turned : along ^ turned;
+    }
     // puts a building's record in its place and tells how it lies there: {lively, tiles: [[tile, what it looks like, by how much its picture differs, height or null]]}
     house(h, its) {
       const all = this.looks.houses[h.kind], v = this.houses.view, at = (h.nr - 1) * this.houses.size, B = AT.building; if (!all) return null;
@@ -392,7 +401,8 @@ const replaysOf = (Sight, AT) => {
       const far = one => (one[0] === (turn ?? most) ? 0 : 1000) + (one[1] === h.ware ? 0 : h.kind === PILE ? 500 : 1) + (h.kind === PILE ? Math.abs(one[2] - h.stock) : 0) + (one[3] === busy ? 0 : 100);
       const [templateTurn, , , , record, tiles] = all.reduce((best, one) => far(one) < far(best) ? one : best);
       // Ordinary directional building sheets use a bank of width² parts for each facing. Variation 8 has its own fixed bank.
-      let shift = h.kind === HOVEL ? this.number_(HOVELS[this.roundOf(h, its.book)]) - Math.min(...tiles.map(tile => this.number_(tile[2])))
+      let shift = DOOR.includes(h.kind) ? this.doorway(h, its)
+        : h.kind === HOVEL ? this.number_(HOVELS[this.roundOf(h, its.book)]) - Math.min(...tiles.map(tile => this.number_(tile[2])))
         : NORTH_HOUSES.has(h.kind) && templateTurn < 8 ? (((templateTurn - 2 * this.rotation) & 7) - templateTurn) * tiles.length : 0;
       const corner = this.viewPoint(h.x, h.y), opposite = this.viewPoint(h.x + h.wide - 1, h.y + h.deep - 1);
       const x = Math.min(corner[0], opposite[0]), y = Math.min(corner[1], opposite[1]);

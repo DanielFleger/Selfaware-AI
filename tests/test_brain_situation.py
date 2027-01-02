@@ -441,6 +441,17 @@ def test_an_enemy_assassin_is_seen_only_near_one_of_her_soldiers():
     assert 50 not in read([HER_LORD, hidden, worker])["hostile"]
 
 
+def test_assassins_at_an_allys_keep_are_seen_by_his_soldiers_and_are_a_threat_there():
+    """The game shows them as soon as any enemy of theirs stands near (sight_terrain_rules.json)."""
+    at_him = unit(50, 4, ASSASSIN, *beside(1, 5))
+    worker = unit(61, 1, PEASANT, at_him["x"], at_him["y"])
+    assert read([HER_LORD, at_him, worker])["threats"] == {}
+    s = read([HER_LORD, at_him, worker, unit(60, 1, ARCHER, *beside(1, 0))])
+    assert [u["nr"] for u in s["threats"][1]] == [50]
+    # a soldier of another enemy of hers tells her nothing she would count on
+    assert 50 not in read([HER_LORD, at_him, unit(62, 3, ARCHER, *beside(1, 0))])["hostile"]
+
+
 def test_fighters_of_an_ally_at_an_enemys_keep_are_counted_there():
     # he attacks that enemy: her host goes with him (ai/brain/army.py)
     reach = situation.THREAT_RADIUS

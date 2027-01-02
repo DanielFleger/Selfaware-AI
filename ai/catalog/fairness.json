@@ -71,7 +71,7 @@
    "id": "F9",
    "kind": "player_knowledge",
    "status": "decided",
-   "rule": "An enemy assassin is known only while the screen shows him (within 20 tiles of an own soldier, or fighting); his position in memory is not used.",
+   "rule": "An enemy assassin is known only while the screen shows him (within 20 tiles of an own or an ally's soldier, or fighting); his position in memory is not used.",
    "daniel": "20.12.2026, interview question in the session (SAI), answer 'Nein, nur Bildschirm'",
    "affects": [
     "see.eye",

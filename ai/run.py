@@ -7815,7 +7815,7 @@ def main(argv):
         """Through the command channel - but nothing into a game that has ended (ended() says why)."""
         if ended(k32, running["process"]):
             raise hands.NoAnswer("the game has ended")
-        return shc.senden(commands)
+        return shc.senden(wire.briefly(commands))
 
     # as a partner: a look with shc beside her (pruefe, zustand) must not lock her out of the command channel
     channel = shc.share_channel()

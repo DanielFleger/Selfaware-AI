@@ -298,7 +298,19 @@ def test_the_wall_right_before_the_second_one_belongs_to_both():
     assert set(parts["low"]).isdisjoint(work.lay)
 
 
-def test_behind_the_row_that_closes_the_moat_only_those_dig_who_have_nothing_better_to_do():
+def test_a_moat_with_its_first_row_only_is_not_closed_and_men_are_raised_for_the_second():
+    """Until 02.01.2027 the second row was left to who stood about, and where nobody did it was never dug."""
+    m, him = planned()
+    m = land.finished(m, him.ring)
+    m = ring.laid(m, moat=him.ring.first | him.ring.gate.beside())
+    _beside, row, water = him.undug(m)
+    assert row and row < water
+    assert all(any(c + off in him.ring.first for off in land.ring.OFF) for c in row)
+    work = due(him, m, fears(climbers=3000), crew=0, more=60)
+    assert work.men > 0 and work.gain > 0
+
+
+def test_behind_the_rows_that_close_the_moat_only_those_dig_who_have_nothing_better_to_do():
     m, him = planned()
     m = land.finished(m, him.ring)
     m = ring.laid(m, moat=him.undug(m)[1])
@@ -594,6 +606,38 @@ def test_the_small_ring_goes_around_her_keep_and_not_across_a_house(monkeypatch)
     assert mason.crossed(him.ring, [(x, y, 4)]) == []
     assert ring.square((x, y), 4) <= him.ring.within
     assert not him.ring.leaks(him.ring.done) and not him.ring.climbs(him.ring.done)
+
+
+def water_to_fill(found):
+    """How many tiles of its moat lie on the way in that crosses fewest of them, past the bridge, when no wall of it stands."""
+    bridge = found.gate.block(range(-1, found.gate.depth + 3), range(-3, 4))
+    open_to = (found.strip | found.within | found.beyond | found.line.keys()) - bridge
+    reached, crossed = set(found.beyond), 0
+    while not (reached & found.within) - found.strip:
+        edge, crossed = list(reached), crossed + 1
+        reached |= {
+            c + off for c in edge for off in land.ring.OFF if c + off in open_to & found.strip
+        }
+        edge = list(reached)
+        while edge:  # over dry land everybody walks on
+            c = edge.pop()
+            dry = {c + off for off in land.ring.OFF} & open_to - found.strip - reached
+            reached |= dry
+            edge += dry
+    return crossed
+
+
+def test_whoever_fills_a_single_tile_of_the_small_moat_is_not_in_yet(monkeypatch):
+    """In match 20270102T155848Z most of it was one tile wide: that one closed sooner than one as wide as ever. Here there is no room
+    for the wide one."""
+    plan = ring.plan
+    monkeypatch.setattr(
+        ring,
+        "plan",
+        lambda *told, **how: None if how["width"] == ring.WIDTH else plan(*told, **how),
+    )
+    _m, him = small_ring(monkeypatch, (*land.spot(46, 30), 4))
+    assert water_to_fill(him.ring) >= 2  # source: the owner, 30.12.2026 and 02.01.2027
 
 
 def test_a_small_ring_she_had_begun_is_kept_although_a_house_stands_on_its_ground_by_now(

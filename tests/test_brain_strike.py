@@ -2030,6 +2030,21 @@ def test_where_there_is_no_room_more_of_them_stand_on_one_tile():
     assert set(strike.Strikes._spots(s, shut, tile, men).values()) == {tile}
 
 
+def test_those_at_his_castle_go_in_without_waiting_for_who_still_stands_at_her_own():
+    """In match 20270102T155848Z some 90 stood near a lord with nine fighters left and 22 at her own keep. She reckoned the storm of all of
+    them with the walk of these, held it against men raised anew, who would have been there sooner, and waited until the end of the
+    record, 17,000 ticks long."""
+    men = ring(60, OUT) | ring(20, HOME, first=301)
+    strikes = squad_at_work(men)
+    strikes.squads[0].next = 0
+    rich = {"gold": 15000, "income": 1.0, "jobs": 0.0, "arrivals": 50, "open": 0, "wants": 0, "idle": 0, "fire": 0}
+    s = picture(men, BESIDE_HIM, houses=(), enemy_lords={HIS: HIS_LORD}, means=rich, tick=LATE + 2 * strike.WAIT)
+    strikes.decide(s)
+    ((_enemy, thought),) = strikes.thoughts
+    assert thought.does == "storm" and strikes.squads[0].storm
+    assert len(thought.press.men) == 60, "who is at her own keep comes behind and does not count"
+
+
 def test_enough_of_them_go_at_his_lord_all_at_once_from_the_tile_where_they_draw_up():
     men = ring(8, OUT) | ring(8, (OUT[0], OUT[1] - 25), first=201)
     strikes = squad_at_work(men)

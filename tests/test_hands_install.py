@@ -15,7 +15,7 @@ def load(name):
     return module
 
 
-install, hands = load("install"), load("hands")
+install, hands, wire = load("install"), load("hands"), load("wire")
 # the part of the bridge's order that picks kind and aim, shortened from logik.lua
 BRIDGE = """return function(a)
     if laufDirekt and type(a.lauf) == "table" then
@@ -33,6 +33,28 @@ BRIDGE = """return function(a)
     end
     return art, zielNr, zielUid
 end
+"""
+# how the bridge carries out a file of orders and remembers their numbers, shortened from logik.lua
+REMEMBERS = """local erledigt = {}
+
+local function handleCommand(cmd)
+  local liste = cmd.befehle
+  local ok, fehler, uebersprungen = 0, 0, 0
+  for i = 1, #liste do
+    local c = liste[i]
+    if type(c) == "table" and c.id ~= nil and erledigt[c.id] then
+      uebersprungen = uebersprungen + 1
+    else
+      done[#done + 1] = c.what
+      ok = ok + 1
+      if type(c) == "table" and c.id ~= nil then erledigt[c.id] = true end
+    end
+  end
+  if ok + fehler > 1 or uebersprungen > 0 then
+    told = ok
+  end
+end
+
 """
 
 
@@ -66,7 +88,10 @@ def test_a_recruit_walks_by_the_games_own_command_and_everybody_else_directly():
 
 def test_the_file_keeps_its_line_ends_and_a_strange_bridge_is_left_alone(tmp_path):
     path = tmp_path / "logik.lua"
-    path.write_bytes(BRIDGE.replace("\n", "\r\n").encode())
+    answers, _, loop = ANSWERS.partition("local function handleCommand")
+    receipt = next(line for line in loop.split("\n") if "QUITTUNG" in line)
+    remembers = REMEMBERS.replace("    told = ok\n  end\n", "    told = ok\n  end\n%s\n" % receipt)
+    path.write_bytes((answers + remembers + BRIDGE).replace("\n", "\r\n").encode())
     assert install.main(path) == "orders added"
     text = path.read_bytes()
     assert text.count(b"\n") == text.count(b"\r\n")
@@ -98,3 +123,128 @@ def test_a_bridge_with_some_of_the_orders_gets_the_missing_ones_only():
     half, whole = install.with_moat(BRIDGE), install.with_orders(BRIDGE)
     assert install.with_orders(half) == whole == install.with_orders(whole)
     assert hands.works_engines(whole) and not hands.works_engines(half)
+
+
+def orders_of(lua, bridge):
+    """(the bridge's function that carries out a file, what it has carried out) and how many numbers it remembers."""
+    lua.execute("done = {}")
+    count = "function() local n = 0 for _, t in ipairs({%s}) do for _ in pairs(t) do n = n + 1 end end return n end"
+    tables = "erledigt, davor" if "davor" in bridge else "erledigt"
+    take, kept = lua.execute(bridge + "return handleCommand, " + count % tables)
+
+    def file(*numbers):
+        take(
+            lua.table_from(
+                {"befehle": lua.table_from([lua.table_from({"id": n, "what": n}) for n in numbers])}
+            )
+        )
+        return list(lua.eval("done").values())
+
+    return file, kept
+
+
+def test_the_bridge_remembers_the_orders_of_its_last_files_and_not_those_of_the_whole_match():
+    lupa = pytest.importorskip("lupa")
+    file, kept = orders_of(lupa.LuaRuntime(), install.forgetful(REMEMBERS))
+    for n in range(1, 1000, 2):
+        file(n, n + 1)
+    assert kept() == 4
+    _file, kept = orders_of(lupa.LuaRuntime(), REMEMBERS)
+    for n in range(1, 1000, 2):
+        _file(n, n + 1)
+    assert kept() == 1000, "the bridge as it was forgets none"
+
+
+def test_an_order_that_comes_again_is_still_carried_out_once():
+    file, _kept = orders_of(pytest.importorskip("lupa").LuaRuntime(), install.forgetful(REMEMBERS))
+    file(1, 2)
+    file(1, 2)  # the same file again
+    file(1, 2, 3)  # and grown, over and over
+    file(1, 2, 3, 4)
+    file(1, 2, 3, 4, 5, 5)
+    file(6)
+    assert file(1, 2, 3, 4, 5) == [1, 2, 3, 4, 5, 6]
+
+
+def test_the_memory_is_put_in_once_and_a_bridge_that_remembers_otherwise_is_left_alone():
+    after = install.forgetful(REMEMBERS)
+    assert after != REMEMBERS and install.forgetful(after) == after
+    with pytest.raises(ValueError):
+        install.forgetful(BRIDGE)
+
+
+# how the bridge answers a question about the game's memory and acknowledges a file, shortened from logik.lua
+ANSWERS = """local function einzelbefehl(cmd)
+  if cmd.peek ~= nil then
+    local a, zeile = cmd.peek, { string.format("%08X", cmd.peek + 1) }
+    log(INFO, string.format("PEEK 0x%08X: %s", a, table.concat(zeile, " ")))
+    return true
+  end
+  log(INFO, "ANGRIFF " .. cmd.angriff)
+  return true
+end
+
+local function handleCommand(cmd)
+  local liste = cmd.befehle
+  local ok, fehler, uebersprungen = 0, 0, 0
+  for i = 1, #liste do
+    local c = liste[i]
+    local gut, err = pcall(einzelbefehl, c)
+    if gut and err then ok = ok + 1 end
+  end
+  if cmd.id ~= nil then log(INFO, "QUITTUNG " .. tostring(cmd.id)) end
+end
+
+return handleCommand
+"""
+
+
+def log_of(bridge, commands):
+    """The lines this bridge writes for one file of these commands."""
+    lua, lines = pytest.importorskip("lupa").LuaRuntime(), []
+    lua.globals().log = lambda _level, line: lines.append(line)
+    file = lua.execute(bridge)
+    file(
+        lua.table_from({"id": 7, "befehle": lua.table_from([lua.table_from(c) for c in commands])})
+    )
+    return lines
+
+
+def peeks(*addresses):
+    return [{"peek": address, "worte": 1} for address in addresses]
+
+
+def test_many_questions_are_answered_in_one_line_and_read_as_before():
+    asked = [*peeks(1, 2), {"angriff": "a"}, *peeks(3, 4)]
+    short, before = install.in_one_line(ANSWERS), log_of(ANSWERS, asked)
+    after = log_of(short, wire.briefly(asked))
+    assert [len(before), len(after)] == [6, 4]
+    assert after[1] == "ANGRIFF a" and after[-1] == before[-1] == "QUITTUNG 7"
+    assert hands.read_back(after) == hands.read_back(before) and len(hands.read_back(after)) == 4
+
+
+def test_who_does_not_ask_for_one_line_gets_his_lines_and_the_old_bridge_answers_her_too():
+    short, asked = install.in_one_line(ANSWERS), peeks(1, 2, 3)
+    assert log_of(short, asked) == log_of(ANSWERS, asked)
+    assert log_of(ANSWERS, wire.briefly(asked)) == log_of(ANSWERS, asked)
+
+
+def test_the_answers_for_two_who_ask_together_are_still_told_apart():
+    line = wire.Line(lambda commands: log_of(install.in_one_line(ANSWERS), wire.briefly(commands)))
+    rider = wire.Rider(peeks(3, 4))
+    hers = line._sent(peeks(1, 2), [rider])
+    assert set(hands.read_back(hers)) == {1, 2} and set(hands.read_back(rider.lines)) == {3, 4}
+
+
+def test_no_line_grows_longer_than_the_log_is_known_to_hold():
+    asked = peeks(*range(1, 4001))
+    lines = log_of(install.in_one_line(ANSWERS), wire.briefly(asked))
+    assert max(map(len, lines)) <= install.LONGEST and len(lines) > 2
+    assert len(hands.read_back(lines)) == 4000
+
+
+def test_the_one_line_is_put_in_once_and_a_bridge_that_answers_otherwise_is_left_alone():
+    after = install.in_one_line(ANSWERS)
+    assert after != ANSWERS and install.in_one_line(after) == after
+    with pytest.raises(ValueError):
+        install.in_one_line(BRIDGE)

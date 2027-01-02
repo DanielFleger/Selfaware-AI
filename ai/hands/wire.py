@@ -26,6 +26,14 @@ class Rider:
         self.taken = self.over = False
 
 
+def briefly(commands):
+    """These commands, and everything asked of the game's memory among them is answered in one line of the log (install.py, TOGETHER),
+    but BREAK, which parts the answers. A bridge that does not know the word answers each question in a line of its own."""
+    return [
+        {**c, "kurz": True} if "peek" in c and c["peek"] != BREAK["peek"] else c for c in commands
+    ]
+
+
 def parted(lines, number):
     """The answers to a list that was sent for `number` of them: the lines of each, in their order. Whom nothing was answered gets
     none."""

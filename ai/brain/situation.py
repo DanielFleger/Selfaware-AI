@@ -132,7 +132,10 @@ def distance(a, b):
 
 
 ENGINEER = 30  # source: OpenSHC UnitType.hpp UT_E_ENGINEER
-WITH_OIL = (10, 11)  # source: OpenSHC UnitState_Engineer.hpp - USEN_THROWING_OIL, USEN_HOLDING_OIL_POT
+WITH_OIL = (
+    10,
+    11,
+)  # source: OpenSHC UnitState_Engineer.hpp - USEN_THROWING_OIL, USEN_HOLDING_OIL_POT
 ENGINES = {
     5: 0,
     39: 75,
@@ -163,8 +166,9 @@ def is_threat(unit, keeps):
 
 def shows(unit, soldiers):
     """Whether she sees an enemy unit. Anybody sees every unit of the map - but an assassin only within ASSASSIN_SEEN
-    tiles of one of her soldiers (that he also shows while he fights she does not use: she does not read what a
-    unit does)."""
+    tiles of one of her soldiers or an ally's (that he also shows while he fights she does not use: she does not read what a
+    unit does). The game measures from the soldier of any enemy of his (sight_terrain_rules.json). Until 02.01.2027 only hers counted:
+    in match 20270102T155848Z 19 assassins killed her ally's lord among his own men, and she had seen none of them."""
     if unit["type"] != ASSASSIN:
         return True
     return any(distance(spot(unit), tile) <= ASSASSIN_SEEN for tile in soldiers)
@@ -235,7 +239,9 @@ def units_seen(table, me=None):
         if own and unit["type"] == ENGINEER and row[own[0]] in WITH_OIL:
             unit["oil"] = True  # of any engineer: one sees the pot he carries
         if own and unit["type"] == LORD:
-            unit["health"] = row[own[3]]  # of any lord: whoever points at him sees it (ai/catalog/fairness.json F12)
+            unit["health"] = row[
+                own[3]
+            ]  # of any lord: whoever points at him sees it (ai/catalog/fairness.json F12)
         seen.append(unit)
     return seen
 
@@ -261,8 +267,11 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
     mine = [u for u in seen if u["owner"] == me]
     own = [u for u in units or () if u["owner"] == me]  # with what units_seen() added for her own
     soldiers = [spot(u) for u in mine if u["type"] in MELEE + RANGED + (LORD,)]
+    watchers = soldiers + [
+        spot(u) for u in seen if u["owner"] in allies and u["type"] in MELEE + RANGED + (LORD,)
+    ]
     hostile = [
-        u for u in seen if u["owner"] in enemies and is_threat(u, keeps) and shows(u, soldiers)
+        u for u in seen if u["owner"] in enemies and is_threat(u, keeps) and shows(u, watchers)
     ]
     threats = {place: near(keeps[place], hostile) for place in [me] + allies if place in keeps}
     her_units = owned(view["units"], me)
@@ -498,7 +507,9 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
         # the field, and who of her allies stands at his keep. Empty while she has no list of the units
         "kinds": {u["nr"]: u["type"] for u in mine if u["type"] in MELEE + RANGED},
         # her engines and the engineers for them, number -> (kind, tile): no fighters, so none of those above
-        "machines": {u["nr"]: (u["type"], spot(u)) for u in mine if u["type"] in (*ENGINES, ENGINEER)},
+        "machines": {
+            u["nr"]: (u["type"], spot(u)) for u in mine if u["type"] in (*ENGINES, ENGINEER)
+        },
         "home_kinds": by_kind([u for u in mine if u["type"] in RANGED]),
         "defence_kinds": (
             {

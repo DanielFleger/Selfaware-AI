@@ -82,6 +82,7 @@ PAYS_BACK = 9600  # source: ai/brain/aims.py - so many ticks may gold take to co
 # So many looks in a row is a part ordered and missing still, with no enemy near, before she takes the game to refuse it: a dead body
 # holds a drag up for 250 to 490 ticks (WEG's trials, notizen_bauregeln_des_spiels.md).
 REFUSED = 4  # source: own choice SAI 27.12.2026
+THIN = 2  # source: the owner, 30.12.2026 and 02.01.2027 - so many rows of water has any moat around her keep at least
 NEAR = 15  # source: the same notes - the game takes no wall with an enemy so near
 # Ticks between two looks at the ground while something of the ring is due: a man needs 670 for a tile, and each look costs her a
 # third of a second.
@@ -261,13 +262,14 @@ def crossed(found, rects):
 
 
 def planned_close(m, door, rects, me, team, foes, trees, gate, mates):
-    """The ring around her keep and as few of her houses as can be: whatever stands in its way comes inside. Of a moat one row wide and
-    one as wide as ever the one that closes sooner. None when there is none that goes around her houses.
+    """The ring around her keep and as few of her houses as can be: whatever stands in its way comes inside. Of a moat THIN rows wide and
+    one as wide as ever the one that closes sooner. Until 02.01.2027 one row was enough: of 326 tiles along a line of 245 most of it was
+    a single tile wide (match 20270102T155848Z), and whoever fills one tile of that is in. None when there is none that goes around her houses.
     With the `gate` of a ring she had begun before her starter was closed that ring stands already, and what of hers stands on its ground
     came later: it stays as it is, and the game refuses a wall there (Mason.orders). On 01.01.2027 she gave up a closed moat of 341
     tiles for two such houses (belege/2026-12-31_augen/probe2b_samurai.txt, tick 122549)."""
     best = None
-    for width in (1, ring.WIDTH):
+    for width in (THIN, ring.WIDTH):
         inside = []
         while True:
             found = ring.plan(
@@ -405,9 +407,13 @@ class Mason:
         return found
 
     def undug(self, m):
-        """The cells that are not dug yet: (those beside the bridge, those of the row that closes the moat, all of them)."""
-        beside = self.ring.gate.beside() & self.ring.strip
-        parts = beside, beside | self.ring.first, self.ring.strip
+        """The cells that are not dug yet: (those beside the bridge, those of the rows it is closed with, all of them). Until 02.01.2027
+        it was closed with its first row, and the second was left to who stood about: in match 20270102T155848Z nobody did, and half
+        of it stayed a single tile wide."""
+        beside, rows = self.ring.gate.beside() & self.ring.strip, set(self.ring.first)
+        for _ in range(1, THIN):
+            rows |= ring.around(rows, 1) & self.ring.strip
+        parts = beside, beside | rows, self.ring.strip
         return tuple({c for c in part if ring.digs(m, c)} for part in parts)
 
     def dug(self, tiles, men, new=0):
@@ -480,9 +486,7 @@ class Mason:
             lack = {ware: lack[ware] + buy.get(ware, 0) for ware in lack}
             men = max(men, diggers)
         if "moat" in there and water:
-            men = max(
-                men, crew
-            )  # the rows behind the first: for those who have nothing better to do
+            men = max(men, crew)  # the rows behind THIN: for those who have nothing better to do
         return Work(lay, keep, lack, min(men, ring.CROWD * len(water)), gold)
 
     def orders(self, work, has, near=lambda _tile: False):

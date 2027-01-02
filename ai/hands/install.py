@@ -1,5 +1,5 @@
 """Put the orders she needs and a game's bridge (logik.lua) does not know into it, once: to fill in a moat, all for siege engines, and
-a recruit's first walk as the game's own move command.
+a recruit's first walk as the game's own move command. Let it forget the orders of long ago, and answer many questions in one line.
 
     py -3.11 ai/hands/install.py            instance from SHC_INSTANZ, default vanilla
 
@@ -11,7 +11,12 @@ order and what it goes at.
 Without the walk no archer she raises stays where she sends him: the bridge's direct walk only writes his destination and leaves him a
 recruit, and the game leads a recruit home from every tile (UpdateArabianArcher, US_RALLYING). The laptop's bridge lacked it until
 01.01.2027: 71 archers walked to her towers and back again for 24,000 ticks, 729 orders, and 4 to 12 stood up there
-(belege/2026-12-31_augen/probe3_samurai.txt)."""
+(belege/2026-12-31_augen/probe3_samurai.txt).
+
+The bridge remembers the number of every order, so that one it reads twice is carried out once, and until 02.01.2027 it forgot none. Two
+of her in one match had asked it 8,388,605 times by tick 106190; its table had no place left, and for one twice as big the game has no
+memory. From then on it carried orders out and acknowledged none, and she thought only every 13,000 ticks
+(belege/2027-01-02_partie-samurai-gegen-samurai/bruecke_speicher.txt)."""
 
 import importlib.util
 import io
@@ -64,8 +69,77 @@ NAMED = {
 }
 
 
-DIRECT = 'if laufDirekt and type(a.lauf) == "table"'  # where the bridge takes a walk as a direct one
-CLICK = 'if laufDirekt and not a.wieKlick and type(a.lauf) == "table"'  # source: hands.py, AS_A_CLICK
+DIRECT = (
+    'if laufDirekt and type(a.lauf) == "table"'  # where the bridge takes a walk as a direct one
+)
+CLICK = (
+    'if laufDirekt and not a.wieKlick and type(a.lauf) == "table"'  # source: hands.py, AS_A_CLICK
+)
+
+# What the bridge remembers of the orders it has carried out: those of the last two files that came. The same file may be written again and
+# again, and one that has grown by an order, too; no file of long ago comes back.
+FORGETS = (
+    (
+        "local erledigt = {}",
+        "local erledigt, davor = {}, {}  -- SamurAI (ai/hands/install.py): the last two files, not the whole match",
+    ),
+    (
+        "local ok, fehler, uebersprungen = 0, 0, 0",
+        "local ok, fehler, uebersprungen = 0, 0, 0\n  local neu, nummern = {}, false",
+    ),
+    (
+        "c.id ~= nil and erledigt[c.id] then",
+        "c.id ~= nil and (erledigt[c.id] or davor[c.id] or neu[c.id]) then\n      neu[c.id], nummern = true, true",
+    ),
+    (
+        "c.id ~= nil then erledigt[c.id] = true end",
+        "c.id ~= nil then neu[c.id], nummern = true, true end",
+    ),
+    (
+        "  if ok + fehler > 1 or uebersprungen > 0 then",
+        "  if nummern then erledigt, davor = neu, erledigt end\n  if ok + fehler > 1 or uebersprungen > 0 then",
+    ),
+)
+
+# Everything a list asks for with "kurz" comes back in one line. A line of the log has over a hundred signs before its first word, and in
+# the match of 02.01.2027 these questions were 94 of 100 bytes of a log of 1,165 MB (belege/2027-01-02_partie-samurai-gegen-samurai).
+LONGEST = 40000  # source: signs in a line; the longest the log of that match holds whole has 41,233
+TOGETHER = (
+    (
+        "local function einzelbefehl(cmd)",
+        """-- SamurAI (ai/hands/install.py): what a list asks for with "kurz" is told in one line
+local gelesen, zeichen = {}, 0
+local function zusammen()
+  if #gelesen > 0 then log(INFO, table.concat(gelesen, " ")) end
+  gelesen, zeichen = {}, 0
+end
+local function kurzGelesen(text)
+  if zeichen + #text > %d then zusammen() end
+  gelesen[#gelesen + 1], zeichen = text, zeichen + #text + 1
+end
+
+local function einzelbefehl(cmd)"""
+        % LONGEST,
+    ),
+    (
+        '    log(INFO, string.format("PEEK 0x%08X: %s", a, table.concat(zeile, " ")))',
+        """    local text = string.format("PEEK 0x%08X: %s", a, table.concat(zeile, " "))
+    if cmd.kurz then kurzGelesen(text) else log(INFO, text) end""",
+    ),
+    (
+        "  local ok, fehler, uebersprungen = 0, 0, 0",
+        """  local carryOut = einzelbefehl
+  local function einzelbefehl(c)
+    if not c.kurz then zusammen() end
+    return carryOut(c)
+  end
+  local ok, fehler, uebersprungen = 0, 0, 0""",
+    ),
+    (
+        '  if cmd.id ~= nil then log(INFO, "QUITTUNG "',
+        '  zusammen()\n  if cmd.id ~= nil then log(INFO, "QUITTUNG "',
+    ),
+)
 
 
 def engine_order(word, kind, names):
@@ -83,6 +157,30 @@ def with_orders(bridge):
         if "elseif a.%s ~= nil then" % word not in after:
             after = put(after, engine_order(word, kind, names))
     return with_click(after)
+
+
+def forgetful(bridge):
+    """The bridge's text with a memory for the orders of its last files only."""
+    if FORGETS[0][1] in bridge:
+        return bridge
+    if any(bridge.count(before) != 1 for before, _after in FORGETS):
+        raise ValueError("this logik.lua does not remember its orders as expected, nothing changed")
+    end = "\r\n" if "\r\n" in bridge else "\n"
+    for before, after in FORGETS:
+        bridge = bridge.replace(before, after.replace("\n", end))
+    return bridge
+
+
+def in_one_line(bridge):
+    """The bridge's text with one line for everything a list asks for with "kurz"."""
+    if TOGETHER[0][1].split("\n")[1] in bridge:
+        return bridge
+    if any(bridge.count(before) != 1 for before, _after in TOGETHER):
+        raise ValueError("this logik.lua does not answer questions as expected, nothing changed")
+    end = "\r\n" if "\r\n" in bridge else "\n"
+    for before, after in TOGETHER:
+        bridge = bridge.replace(before, after.replace("\n", end))
+    return bridge
 
 
 def with_click(bridge):
@@ -110,7 +208,7 @@ def put(bridge, lines):
 def main(path):
     with io.open(path, encoding="utf-8", errors="surrogateescape", newline="") as f:
         before = f.read()
-    after = with_orders(before)
+    after = in_one_line(forgetful(with_orders(before)))
     if after == before:
         return "the orders are already there"
     with io.open(path, "w", encoding="utf-8", errors="surrogateescape", newline="") as f:

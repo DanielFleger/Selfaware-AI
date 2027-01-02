@@ -383,7 +383,14 @@ def test_pictures_are_taken_out_of_the_games_files(tmp_path, game):
     ask = """[[30, 3, ''], [2, 0, 'tile'], [2, 0, 'top'], [2, 0, 'side'], [9, 0, 'side']].map(([g, c, part]) => { const its = files.picture(g, 0, part || undefined); return its && [its.w, its.h, its.dx, its.dy, [...its.pixels].slice(0, 6), its.pixels.filter(p => p & 1).length]; }).concat([files.picture(2, 1, 'top'), files.paint(30, 3), files.colours(303)[7], files.paint(2, 3)])"""
     red, green = 0b11111_00000_00001_1, 0b00000_11111_00000_1
     assert run(tmp_path, [answer(game)], ask, {MEN: man, LAND: hut, SIDES: side}) == [
-        [3, 2, 0, 0, [0, 15, 15, 15, 15, 15], 5],  # the number of the colour; the row of a player's colours says which it is
+        [
+            3,
+            2,
+            0,
+            0,
+            [0, 15, 15, 15, 15, 15],
+            5,
+        ],  # the number of the colour; the row of a player's colours says which it is
         [30, 16, 0, 0, [0] * 6, 256],
         [2, 9, -3, -2, [0b00000_00000_11111_1, 0, 0, 0, 0, 0], 1],
         None,
@@ -569,19 +576,98 @@ def test_recorded_walls_and_moats_follow_the_selected_tick(tmp_path, game):
     assert built[2] != before[2] and built[3] != before[3]
 
 
+@node
+def test_the_plates_between_the_parts_of_an_unused_stockpile_go_with_it_and_a_wall_of_the_map_stays(
+    tmp_path, game
+):
+    replay_js = json.dumps(str(ROOT / "ai" / "eye" / "replay.js"))
+    catalogue = json.dumps(str(ROOT / "ai" / "catalog" / "looks.json"))
+    ask = """(() => {
+      const {replaysOf} = require(%s), looks = JSON.parse(fs.readFileSync(%s));
+      const {Replay} = replaysOf(Sight, AT);
+      const replay = new Replay(sight.tables, looks, answers[0]), on = (x, y) => replay.on(x, y);
+      for (let y = 180; y < 220; y++) for (let x = 180; x < 220; x++) replay.logic[on(x, y)] = 0x8000;
+      replay.houses = {view: new DataView(new ArrayBuffer(4 * 0x298)), many: 4, size: 0x298};
+      [[0, 0], [3, 0], [0, 3], [3, 3]].forEach(([a, b], k) => {
+        replay.houses.view.setInt16(k * 0x298 + AT.building.buildingType, 10, true);
+        for (const [c, d] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { replay.site[on(200 + a + c, 200 + b + d)] = k + 1; }
+      });
+      for (let b = 0; b < 5; b++) for (let a = 0; a < 5; a++) if (a === 2 || b === 2) replay.logic[on(200 + a, 200 + b)] = 0x8102;
+      replay.logic[on(210, 210)] = 0x100;
+      const tiles = new Set(replay.cleanStartingPlots().map(([tile]) => tile));
+      let plates = 0;
+      for (let b = 0; b < 5; b++) for (let a = 0; a < 5; a++) plates += tiles.has((200 + b) * 400 + 200 + a);
+      return [plates, tiles.size, tiles.has(210 * 400 + 210)];
+    })()""" % (replay_js, catalogue)
+    assert run(tmp_path, [answer(game)], ask) == [25, 25, False]
+
+
+@node
+def test_the_entrance_of_a_keep_has_the_pictures_of_the_wall_it_is_on(tmp_path, game):
+    replay_js = json.dumps(str(ROOT / "ai" / "eye" / "replay.js"))
+    catalogue = json.dumps(str(ROOT / "ai" / "catalog" / "looks.json"))
+    ask = """(() => {
+      const {replaysOf} = require(%s), looks = JSON.parse(fs.readFileSync(%s));
+      const {Replay} = replaysOf(Sight, AT);
+      const replay = new Replay(sight.tables, looks, answers[0]);
+      const common = {owner: 2, wide: 1, deep: 1, fares: 'stands', health: 0, most: 0, staff: 0};
+      const door = (kind, x, y) => ({...common, nr: kind - 70, uid: kind + 100 * x, kind, x, y});
+      const beside = [door(71, 202, 207), door(73, 203, 207), door(72, 204, 207)];
+      const right = [door(72, 207, 202), door(73, 207, 203), door(71, 207, 204)];
+      const shown = (houses, turn) => {
+        replay.at(1, {units: [], houses, plants: []}, turn);
+        return [71, 72, 73].map(kind => { const h = houses.find(h => h.kind === kind); return replay.gfx[replay.worldOn(h.x, h.y)] - replay.number_(looks.houses[kind][0][5][0][2]); });
+      };
+      return [shown(beside, 0), shown(right, 0), shown(beside, 1), shown(right, 1), shown(right, 2)];
+    })()""" % (replay_js, catalogue)
+    # source: 54 keeps in the saved games with their entrance on the wall at the left, 20 at the right, and one of each under a turned camera
+    assert run(tmp_path, [answer(game)], ask) == [
+        [0, 0, 0],
+        [1, 1, 0],
+        [1, 1, 1],
+        [0, 0, 1],
+        [1, 1, 0],
+    ]
+
+
+def test_every_building_that_faces_nowhere_lies_in_the_catalogue_as_the_normal_camera_sees_it():
+    houses = json.loads((ROOT / "ai" / "catalog" / "looks.json").read_text(encoding="utf-8"))
+    turned = [
+        (kind, its[:4])
+        for kind, those in houses["houses"].items()
+        for its in those
+        if not 0 <= its[0] < 8 and looks.footprint_camera(its[5])
+    ]
+    assert not turned
+
+
+@pytest.mark.parametrize("turn, straight", [(15, True), (8, True), (2, False)])
+def test_a_building_seen_by_a_turned_camera_is_put_straight_unless_its_pictures_may_follow_the_view(
+    turn, straight
+):
+    turned = [[0, 0, 100, 7], [1, 0, 101, 7], [0, 1, 102, 7], [1, 1, 103, 7]]
+    normal = [[0, 0, 103, 7], [1, 0, 102, 7], [0, 1, 101, 7], [1, 1, 100, 7]]
+    found = looks.north_tiles(dict(kind=100, turn=turn, tiles=turned))
+    assert found == (normal if straight else turned)
+
+
 def test_building_catalogue_prefers_geometry_from_the_normal_camera():
-    turned = [[0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 0],
-              [1, 0, 101, 0, 0, 0, 0, 0, 0, 0, 0],
-              [0, 1, 102, 0, 0, 0, 0, 0, 0, 0, 0],
-              [1, 1, 103, 0, 0, 0, 0, 0, 0, 0, 0]]
+    turned = [
+        [0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 0],
+        [1, 0, 101, 0, 0, 0, 0, 0, 0, 0, 0],
+        [0, 1, 102, 0, 0, 0, 0, 0, 0, 0, 0],
+        [1, 1, 103, 0, 0, 0, 0, 0, 0, 0, 0],
+    ]
     normal = [[x, y, 203 - (picture - 100), *rest] for x, y, picture, *rest in turned]
     assert looks.footprint_camera(turned) == 4
     assert looks.footprint_camera(normal) == 0
     base = dict(kind=76, turn=15, ware=0, stock=0, busy=False, hurt=False, sleeps=False)
-    templates = looks.samples([
-        dict(base, camera=4, record="turned", tiles=turned),
-        dict(base, camera=0, record="normal", tiles=normal),
-    ])
+    templates = looks.samples(
+        [
+            dict(base, camera=4, record="turned", tiles=turned),
+            dict(base, camera=0, record="normal", tiles=normal),
+        ]
+    )
     assert templates[76] == [[15, 0, 0, 0, "normal", normal]]
 
 
@@ -650,7 +736,16 @@ def test_replay_death_keeps_the_final_pose_until_the_recorded_fade(tmp_path, gam
     })()""" % (replay_js, catalogue)
     actual = run(tmp_path, [answer(game)], ask)
     poses = actual["poses"]
-    assert [row[0] for row in poses] == [[737, 0], [744, 0], [764, 0], [764, 0], [764, 17], [0, 0], [0, 0], [744, 0]]
+    assert [row[0] for row in poses] == [
+        [737, 0],
+        [744, 0],
+        [764, 0],
+        [764, 0],
+        [764, 17],
+        [0, 0],
+        [0, 0],
+        [744, 0],
+    ]
     assert [row[1] for row in poses[:5]] == [[625, 0], [632, 0], [648, 0], [648, 16], [0, 0]]
     assert all(row[2][1] == 0 for row in poses)  # despawning alive does not play the fall
     assert actual["preserved"] and actual["turnedTile"] == actual["expected"]
@@ -717,7 +812,9 @@ def test_replayed_horse_archers_use_the_owners_colour_on_the_overlay(tmp_path, g
 
 
 @node
-def test_a_replayed_house_hides_no_tile_of_its_own_and_a_wall_hides_what_lies_behind_it(tmp_path, game):
+def test_a_replayed_house_hides_no_tile_of_its_own_and_a_wall_hides_what_lies_behind_it(
+    tmp_path, game
+):
     replay_js = json.dumps(str(ROOT / "ai" / "eye" / "replay.js"))
     catalogue = json.dumps(str(ROOT / "ai" / "catalog" / "looks.json"))
     ask = """(() => {
@@ -738,10 +835,17 @@ def test_a_replayed_house_hides_no_tile_of_its_own_and_a_wall_hides_what_lies_be
       return {samples: looks.houses[1].map(one => Math.max(...one[5].map(tile => tile[6]))), shown, behind, side, after: rows()};
     })()""" % (replay_js, catalogue)
     its = run(tmp_path, [answer(game)], ask)
-    assert max(its["samples"]) == 255  # the samples were taken where something stood before them: that must not come along
+    assert (
+        max(its["samples"]) == 255
+    )  # the samples were taken where something stood before them: that must not come along
     assert its["shown"] == [[0] * 16] * 4 and its["after"] == [0] * 16
     assert its["side"] == 90  # # source: made up for this test, a wall of 98 on ground of 8
-    assert [n for n, rows in enumerate(its["behind"]) if rows == 255] == [0, 5, 10, 15]  # straight behind the wall on the screen
+    assert [n for n, rows in enumerate(its["behind"]) if rows == 255] == [
+        0,
+        5,
+        10,
+        15,
+    ]  # straight behind the wall on the screen
 
 
 def test_the_hovels_of_a_player_go_round_through_their_looks_as_he_builds_them(tmp_path, game):

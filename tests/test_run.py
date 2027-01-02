@@ -7914,7 +7914,9 @@ def test_the_games_german_texts_count_as_missing_when_the_lexicons_helper_does_n
     page = run.load("eye_page_for_this_test", "ai", "eye", "eye_page.py")
     monkeypatch.setattr(page, "LEXICON", str(tmp_path))  # a lexicon without its German helper
     monkeypatch.delitem(sys.modules, "wiki_de", raising=False)
-    monkeypatch.setattr(sys, "path", list(sys.path))
+    # a test that ran before may have loaded the real lexicon and left its folder on the path
+    others = [p for p in sys.path if not os.path.exists(os.path.join(p, "wiki_de.py"))]
+    monkeypatch.setattr(sys, "path", others)
     assert page.german_texts() is False
 
 
