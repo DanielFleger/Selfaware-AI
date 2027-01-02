@@ -80,15 +80,25 @@ import importlib.util
 import math
 import os
 import statistics
+import sys
 import typing
 
 
 def _beside(name):
     """A module that lies beside this file, loaded by its path as her starter loads this one."""
+    key = "samurai_" + name
+    module = sys.modules.get(key)
+    if module is not None:
+        return module
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
-    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    spec = importlib.util.spec_from_file_location(key, path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[key] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(key, None)
+        raise
     return module
 
 
@@ -111,6 +121,7 @@ ASSASSIN = strike.ASSASSIN
 PRICE = {
     kind: units.price(kind) for kind in (ARAB_ARCHER, ARAB_SWORDSMAN, SLAVE, ASSASSIN, riders.RIDER)
 }  # whom she raises at the mercenary post (units.py)
+_UNIT_VALUE = {kind: units.price(kind) for kind in units.UNITS}
 LORD = 55  # source: src/selfaware/execution/lordschutz.py, type 55
 LORD_AT_HOME = 10  # source: ai/brain/situation.py LORD_AT_HOME - tiles from his keep: farther off a lord has left it
 LORD_KEEPS = 0.5  # source: Daniel 30.12.2026, asked in the session - so much of his health her lord has to keep even when it goes badly
@@ -126,6 +137,16 @@ SPARE = 20  # source: own choice SAI 26.12.2026 - Daniel's to decide: slaves are
 # by tick 10,000 in probes 4 to 11 of that night, on place 3 with 135 to 165 people instead of 182 (woher_kommen_die_leute.txt)
 
 ARRIVED = 8  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide
+_LEAD_HOME_MAX_NEW_GOALS = 6  # per-look budget for new distinct safe-ground _lead_home destinations
+_LEAD_HOME_MIN_NON_HARM_GOALS = (
+    2  # guaranteed distinct non-harm goals per look so sustained fire_near never starves them
+)
+_LEAD_HOME_MAX_HARM_NEW_GOALS = (
+    6  # hard per-look cap on new distinct reverse-tree searches for endangered units
+)
+_LEAD_HOME_MAX_WEAVE_CALLS = (
+    6  # hard per-look cap on expensive weave.corners() calls (prevents multi-second cold stalls)
+)
 SOON = 4  # source: DD-Berichte/SAI/belege/2026-12-26_raubzug/schlendern.txt - a slave who has so few tiles left to where he goes
 # stands when the next order gets to him: 9 of 22 of them strolled from then on, 7 of 186 who had farther to go
 SALLY_MARGIN = 10  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: how many tiles inside their
@@ -662,21 +683,96 @@ def ring(home, number, reach):
     return [(round(home[0] + out * math.cos(t)), round(home[1] + out * math.sin(t))) for t in turns]
 
 
-def at_hers(band, estate):
+class _EstateSpatialIndex:
+    """O(E) spatial bucket index over own estate building tiles.
+
+    Reduces `at_hers` / `raiding` / `_sortie` hostile-vs-estate checks from O(H * E)
+    to O(H + E) with exact Chebyshev (`<= CLASH`) and Euclidean (`<= far`) parity.
+    """
+
+    __slots__ = ("_buckets", "_cell_size", "empty")
+
+    def __init__(self, estate):
+        pts = [tuple(mine) for mine in estate] if estate else []
+        self.empty = not pts
+        cell_size = max(1, CLASH)
+        self._cell_size = cell_size
+        if self.empty:
+            self._buckets = {}
+            return
+        buckets: dict[tuple[int, int], list[tuple[int, int]]] = {}
+        for mx, my in pts:
+            buckets.setdefault((mx // cell_size, my // cell_size), []).append((mx, my))
+        self._buckets = buckets
+
+    def hit_by(self, at, far_reach=0):
+        if self.empty:
+            return False
+        ax, ay = at[0], at[1]
+        cell_size = self._cell_size
+        bx = ax // cell_size
+        by = ay // cell_size
+        buckets = self._buckets
+        clash = CLASH
+        for gx in range(bx - 1, bx + 2):
+            for gy in range(by - 1, by + 2):
+                pts = buckets.get((gx, gy))
+                if pts is None:
+                    continue
+                for mx, my in pts:
+                    if abs(ax - mx) <= clash and abs(ay - my) <= clash:
+                        return True
+        if far_reach and far_reach > clash:
+            r_sq = far_reach * far_reach
+            span = math.ceil(far_reach / cell_size)
+            for gx in range(bx - span, bx + span + 1):
+                for gy in range(by - span, by + span + 1):
+                    pts = buckets.get((gx, gy))
+                    if pts is None:
+                        continue
+                    for mx, my in pts:
+                        dx = ax - mx
+                        dy = ay - my
+                        if dx * dx + dy * dy <= r_sq:
+                            return True
+        return False
+
+
+def at_hers(band, estate, *, _estate_index=None):
     """Whether one of the band does harm to a building of hers from where he stands: he is within CLASH tiles of it, or shoots as far
     (situation: "far"). `estate`: the tiles of her buildings."""
+    if not estate:
+        return False
+    tiles = band["tiles"]
+    if not tiles:
+        return False
     far = band.get("far", {})
-    return any(
-        distance(at, mine) <= CLASH or math.dist(at, mine) <= far.get(nr, 0)
-        for nr, at in band["tiles"].items()
-        for mine in estate
-    )
+    if _estate_index is None:
+        if len(tiles) * len(estate) >= 64:
+            _estate_index = _EstateSpatialIndex(estate)
+        else:
+            return any(
+                distance(at, mine) <= CLASH or math.dist(at, mine) <= far.get(nr, 0)
+                for nr, at in tiles.items()
+                for mine in estate
+            )
+    hit_by = _estate_index.hit_by
+    for nr, at in tiles.items():
+        if hit_by(at, far.get(nr, 0)):
+            return True
+    return False
 
 
 def raiding(s):
     """The bands of her enemies at her buildings away from her keep, whatever they are."""
     estate = s.get("estate") or ()
-    return [b for b in s.get("bands", ()) if not b["at_her_keep"] and at_hers(b, estate)]
+    if not estate:
+        return []
+    bands = s.get("bands") or ()
+    if not bands:
+        return []
+    idx = _EstateSpatialIndex(estate)
+    return [b for b in bands if not b["at_her_keep"] and at_hers(b, estate, _estate_index=idx)]
 
 
 def hunted(s):
@@ -736,6 +832,7 @@ class Council:
         self.post = None  # the tile her lord stood on when they were told where to stand
         # man of hers who is led home around what would hit him -> (the tile he was sent to, the tiles of his way, those on which he turns) (_lead_home)
         self.led = {}
+        self._pending_lead_home = {}  # unit -> defer age for distinct-goal budget in _lead_home
         self.lord_out = False  # whether her lord has been sent down from his keep (_lord)
         self.trouble = []  # what went wrong in a part of her army at this picture: [(which part, what)] (_part)
 
@@ -899,43 +996,275 @@ class Council:
         order: of the men sent home from a fallen lord some walked into ground that had caught fire since, and two stood at blows
         in it for 250 ticks (belege/2026-12-30_partie-umkehren, im_feuer_wer.txt). `news`: who has got a new order at this look."""
         known, self.led, scene = self.led, {}, s.get("scene")
+        if scene is None:
+            return []
         busy = self.strikes.out | set(self.raids.goals) | set(self.escort.out) | self.riders.out
+        is_default_way_home = self._way_home is Council._way_home
+        scene_obj = None
+        scene_loaded = False
+        pending_new = []
+        active_candidates = set()
+        reconsider = set(news) | set(self._pending_lead_home)
         for nr, (verb, goal) in self.given.items():
             here = s["positions"].get(nr)
             if verb not in ("guard", "move") or nr in busy or here is None:
                 continue
             if distance(here, goal) <= ARRIVED:
                 continue
+            active_candidates.add(nr)
             way = known[nr] if nr in known and known[nr][0] == goal else None
-            if scene is not None:
-                way = self._way_home(
-                    scene(), s["kinds"].get(nr), tuple(here), goal, nr, way, nr in news
+            if not scene_loaded:
+                scene_obj = scene()
+                scene_loaded = True
+            here_t = tuple(here)
+            if not is_default_way_home:
+                computed = self._way_home(
+                    scene_obj, s["kinds"].get(nr), here_t, goal, nr, way, nr in news
                 )
+                if computed:
+                    self.led[nr] = computed
+                continue
+            if scene_obj is None:
+                continue
             if way:
-                self.led[nr] = way
+                near = min(range(len(way[1])), key=lambda n: distance(way[1][n], here_t))
+                if not any(map(scene_obj.burns, way[1][near:])):
+                    self.led[nr] = way
+                    self._pending_lead_home.pop(nr, None)
+                    continue
+            kind = s["kinds"].get(nr)
+            danger = scene_obj if kind == ASSASSIN else scene_obj.seen_by_all()
+            fire = scene_obj.fire_near(here_t, strike.THERE)
+            in_harm = bool(fire or danger.harm(here_t))
+            is_new = nr in reconsider
+            if not (way or in_harm or is_new):
+                continue
+            defer_age = self._pending_lead_home.get(nr, 0)
+            pending_new.append(
+                (0 if in_harm else 1, -defer_age, nr, kind, here_t, goal, way, is_new, in_harm)
+            )
+        if not is_default_way_home:
+            return []
+        for stale in list(self._pending_lead_home):
+            if stale not in active_candidates:
+                del self._pending_lead_home[stale]
+        pending_new.sort(
+            key=lambda item: (
+                item[0],
+                item[1],
+                -_UNIT_VALUE.get(item[3], 50),
+                distance(item[4], item[5]),
+                item[2],
+            )
+        )
+        searched_goals = set()
+        non_harm_new_goals = 0
+        harm_new_goals = 0
+        weave_calls = 0
+        weave_cache = {}
+        for _prio, _neg_age, nr, kind, here_t, goal, way, is_new, in_harm in pending_new:
+            goal_t = tuple(goal)
+            goal_key = (goal_t, kind == ASSASSIN)
+            if not in_harm and goal_key not in searched_goals:
+                if (
+                    len(searched_goals) >= _LEAD_HOME_MAX_NEW_GOALS
+                    and non_harm_new_goals >= _LEAD_HOME_MIN_NON_HARM_GOALS
+                ):
+                    self._pending_lead_home[nr] = self._pending_lead_home.get(nr, 0) + 1
+                    if way:
+                        self.led[nr] = way
+                    continue
+                non_harm_new_goals += 1
+            elif in_harm and goal_key not in searched_goals:
+                if harm_new_goals >= _LEAD_HOME_MAX_HARM_NEW_GOALS:
+                    self._pending_lead_home[nr] = self._pending_lead_home.get(nr, 0) + 1
+                    fast_way = self._fast_safe_step_retreat(scene_obj, kind, here_t, goal)
+                    if fast_way is not None:
+                        self.led[nr] = fast_way
+                    elif way:
+                        self.led[nr] = way
+                    continue
+                harm_new_goals += 1
+            searched_goals.add(goal_key)
+            allow_weave = weave_calls < _LEAD_HOME_MAX_WEAVE_CALLS
+            computed, did_weave = self._way_home(
+                scene_obj,
+                kind,
+                here_t,
+                goal,
+                nr,
+                way,
+                is_new,
+                allow_weave=allow_weave,
+                weave_cache=weave_cache,
+                _report_weave=True,
+            )
+            if did_weave:
+                weave_calls += 1
+            self._pending_lead_home.pop(nr, None)
+            if computed:
+                self.led[nr] = computed
         return []
 
     @staticmethod
-    def _way_home(scene, kind, here, goal, nr, way, new):
+    def _fast_safe_retreat_stations(scene, danger, tiles):
+        """O(len(tiles)) non-burning waypoint sampler when per-look `weave.corners` budget is full."""
+        if len(tiles) < 2:
+            return tuple(tiles)
+        out = []
+        stride = max(4, min(12, strike.cover.STAGE))
+        last_idx = len(tiles) - 1
+        first_safe = None
+        for idx in range(1, min(last_idx + 1, stride + 1)):
+            pt = tiles[idx]
+            if not scene.burns(pt) and not danger.harm(pt):
+                first_safe = idx
+                break
+        if first_safe is not None:
+            out.append(tiles[first_safe])
+            cursor = first_safe + stride
+        else:
+            cursor = min(last_idx, stride)
+        while cursor < last_idx:
+            pt = tiles[cursor]
+            if not scene.burns(pt):
+                out.append(pt)
+            cursor += stride
+        if not out or out[-1] != tiles[last_idx]:
+            out.append(tiles[last_idx])
+        return tuple(out)
+
+    @staticmethod
+    def _fast_safe_step_retreat(scene, kind, here, goal):
+        """O(1) greedy safe-step retreat for overflow endangered units so zero units freeze."""
+        danger = scene if kind == ASSASSIN else scene.seen_by_all()
+        ways_mod = strike.cover.ways
+        steps_tbl = strike.cover.STEPS
+        road = getattr(scene, "map", None)
+        link = getattr(road, "link", None) if road is not None else None
+        heat = getattr(scene, "heat", None) or {}
+        gx, gy = int(goal[0]), int(goal[1])
+        cur = tuple(here)
+        cur_cell = ways_mod.cell(cur)
+        harm_at = scene._harm if kind == ASSASSIN else danger.at
+        tiles = [cur]
+        visited = {cur_cell}
+        wide = ways_mod.WIDE
+        for _ in range(8):
+            cx, cy = cur
+            if max(abs(cx - gx), abs(cy - gy)) <= ARRIVED:
+                break
+            best_cell = None
+            best_pt = None
+            best_score = None
+            if link is not None and 0 <= cur_cell < len(link):
+                offs = steps_tbl[link[cur_cell]]
+            else:
+                offs = ways_mod.OFF
+            for off in offs:
+                nc = cur_cell + off
+                if nc in visited:
+                    continue
+                ny, nx = divmod(nc, wide)
+                nx -= 2
+                ny -= 2
+                if link is None and not ways_mod.on_map((nx, ny)):
+                    continue
+                burn_pen = 1 if heat.get(nc, 0.0) > 0.0 else 0
+                harm_pen = harm_at(nc)
+                dx = nx - gx
+                dy = ny - gy
+                d_goal = dx if dx >= 0 else -dx
+                ady = dy if dy >= 0 else -dy
+                if ady > d_goal:
+                    d_goal = ady
+                sc = (burn_pen, harm_pen, d_goal, nc)
+                if best_score is None or sc < best_score:
+                    best_score = sc
+                    best_cell = nc
+                    best_pt = (nx, ny)
+            if best_cell is None:
+                break
+            visited.add(best_cell)
+            tiles.append(best_pt)
+            cur = best_pt
+            cur_cell = best_cell
+            if best_score[0] == 0 and best_score[1] == 0.0 and len(tiles) >= 4:
+                break
+        if len(tiles) < 2:
+            return None
+        return goal, tiles, (tiles[-1],)
+
+    @staticmethod
+    def _way_home(
+        scene,
+        kind,
+        here,
+        goal,
+        nr,
+        way,
+        new,
+        *,
+        allow_weave=True,
+        weave_cache=None,
+        _report_weave=False,
+    ):
         """(`goal`, the tiles of his way there, those on which he turns) for this man, None when he needs nobody to lead him. `way`: the
         one he is led on already. He keeps it until it burns somewhere ahead of him."""
+
+        def _ret(val, did_w=False):
+            return (val, did_w) if _report_weave else val
+
         if way:
             near = min(range(len(way[1])), key=lambda n: distance(way[1][n], here))
             if not any(map(scene.burns, way[1][near:])):
-                return way
+                return _ret(way, False)
         danger = scene if kind == ASSASSIN else scene.seen_by_all()
         fire = scene.fire_near(here, strike.THERE)
-        if not (way or fire or new or danger.harm(here)):
-            return None
+        in_harm = bool(way or fire or danger.harm(here))
+        if not (in_harm or new):
+            return _ret(None, False)
+        game = None
+        if not in_harm:
+            game = scene.way(kind, here, tuple(goal))
+            if game is not None and not any(map(danger.harm, game.tiles)):
+                return _ret(None, False)
         tiles = scene.home(here, goal, strike.PRICE, None if kind == ASSASSIN else danger.at)
         if len(tiles) < 2:
-            return None
-        if not (way or fire or danger.harm(here)):
-            game = scene.way(kind, here, tuple(goal))
-            if not any(map(danger.harm, game.tiles if game else tiles)):
-                return None
-        turns = weave.corners(danger, tiles, 1 if nr % 2 else -1)
-        return goal, tiles, tuple(turns or scene.stations(tiles, strike.PRICE, strike.cover.STAGE))
+            return _ret(None, False)
+        has_harm = any(map(danger.harm, tiles))
+        if not in_harm and game is None and not has_harm:
+            return _ret(None, False)
+        if not has_harm:
+            return _ret(
+                (goal, tiles, tuple(scene.stations(tiles, strike.PRICE, strike.cover.STAGE))),
+                False,
+            )
+        side = 1 if nr % 2 else -1
+        wkey = (tuple(here), tuple(goal), kind == ASSASSIN, side)
+        if weave_cache is not None and wkey in weave_cache:
+            turns = weave_cache[wkey]
+            return _ret(
+                (
+                    goal,
+                    tiles,
+                    tuple(turns or Council._fast_safe_retreat_stations(scene, danger, tiles)),
+                ),
+                False,
+            )
+        if allow_weave:
+            turns = weave.corners(danger, tiles, side)
+            if weave_cache is not None:
+                weave_cache[wkey] = turns
+            return _ret(
+                (
+                    goal,
+                    tiles,
+                    tuple(turns or scene.stations(tiles, strike.PRICE, strike.cover.STAGE)),
+                ),
+                True,
+            )
+        return _ret((goal, tiles, Council._fast_safe_retreat_stations(scene, danger, tiles)), False)
 
     def afield(self):
         """Her men who are out at her own houses: who waits there (lookout.py), and who is at somebody there (_sortie, _hunt). They
@@ -1284,13 +1613,14 @@ class Council:
         Nothing of this while everybody is needed at her keep (`busy`: her lord is threatened, or no squad of hers wins there).
         Not seen in the game yet - how her shooters fare off her keep least of all."""
         estate, home = s.get("estate") or (), s["home"]
+        estate_idx = _EstateSpatialIndex(estate) if estate else None
         men, positions = self._men(s), s["positions"]
         found = []
         for band in s.get("bands", ()):
             tiles = {nr: at for nr, at in band["tiles"].items() if nr not in self.out_of_reach}
             if not tiles or band["at_her_keep"]:
                 continue
-            if at_hers(dict(band, tiles=tiles), estate) or (
+            if at_hers(dict(band, tiles=tiles), estate, _estate_index=estate_idx) or (
                 band["reaches_her"] and band["heads_for"] != s["me"]
             ):
                 found.append(dict(band, tiles=tiles))

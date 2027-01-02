@@ -55,22 +55,36 @@ DD-Berichte/SAI/belege/2026-12-26_burgring/notizen_bauregeln_des_spiels.md.
 import heapq
 import importlib.util
 import os
+import sys
 from collections import deque, namedtuple
 
 
 def _load(name):
+    key = "samurai_" + name
+    module = sys.modules.get(key)
+    if module is not None:
+        return module
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
-    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    spec = importlib.util.spec_from_file_location(key, path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[key] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(key, None)
+        raise
     return module
 
 
 ways = _load("ways")
+_native = ways._native
+_MERLON_TRANS = bytes(1 if b & 0x40 else 0 for b in range(256))
 OFF, AROUND, WIDE, CELLS, SIZE = ways.OFF, ways.AROUND, ways.WIDE, ways.CELLS, ways.SIZE
 cell, tile_of, apart = ways.cell, ways.tile_of, ways.apart
 STRAIGHT = OFF[::2]
-PAST = {OFF[d]: (OFF[d - 1], OFF[(d + 1) % 8]) for d in (1, 3, 5, 7)}  # a slanted step: the two tiles it leads between
+PAST = {
+    OFF[d]: (OFF[d - 1], OFF[(d + 1) % 8]) for d in (1, 3, 5, 7)
+}  # a slanted step: the two tiles it leads between
 
 # How far from her keep the game lets her build walls: half a side of the map -> tiles, 70 on the largest maps.
 # source: ClickPlaceWall 0x004819D0 with 0x004A1C40 and 0x004FBC30
@@ -80,40 +94,91 @@ REACH, FAR = {80: 45, 100: 50, 150: 60}, 70
 # source: 0x00456FD0; so it is with the 542 keeps of 135 maps and saved games (r12). Seen in a match, too: with the tile
 # in the south of a keep whose door is in the north four of 40 drags were refused, all of them more than 70 tiles away
 ENTRY = {0: (3, -1), 2: (-1, 3), 4: (3, 7), 6: (7, 3)}
-OPPONENT = 7  # source: 0x004A9200 - so near to what an opponent owns she builds nothing, in straight steps
+OPPONENT = (
+    7  # source: 0x004A9200 - so near to what an opponent owns she builds nothing, in straight steps
+)
 LOW = 12  # source: setTerrain 0x00512940, 0x004F9A60 - no higher is the ground a moat is dug in or a bridge stands on
 UNEVEN = 12  # source: 0x004F9A60 - so far may the tiles below a house differ in height
 # What lies on a tile, besides what ways.py names. source: the game's LogicLayer (OpenSHC Logic1.hpp)
-FARM, STONE, IRON, FIELD, REAL_TREE = 0x4, 0x20000, 0x80000, 0xF000000, 0x2000  # FARM: land cleared for one
+FARM, STONE, IRON, FIELD, REAL_TREE = (
+    0x4,
+    0x20000,
+    0x80000,
+    0xF000000,
+    0x2000,
+)  # FARM: land cleared for one
 LOW_WALL, PLANNED = 0x10000, 0x4000  # PLANNED: marked for a moat and not dug yet
 CRENELLED = 0x200  # a crenel; whether a merlon stands on it ways.MERLON tells
-NO_HOUSE = 0x70000401 | FARM | FIELD | ways.BORDER | ways.RIVER | ways.FORD | ways.ROCK | ways.STOCK | ways.WALL
+NO_HOUSE = (
+    0x70000401
+    | FARM
+    | FIELD
+    | ways.BORDER
+    | ways.RIVER
+    | ways.FORD
+    | ways.ROCK
+    | ways.STOCK
+    | ways.WALL
+)
 # source: validateWallBuildPath 0x005029D0, setTerrain 0x00512940, 0x004F9A60 - where the game takes no wall, no moat
 # and no house. 0x70000401: sea, a building, a keep, marsh, a moat. Over stairs it takes a wall and lays none
 # (placeWalls 0x00502F30)
 NO_WALL = NO_HOUSE & ~(FIELD | ways.WALL) | ways.STAIRS
 NO_MOAT = NO_HOUSE | ways.TREE | STONE | IRON
 NO_WAY = ways.WALL | ways.KEEP  # where nobody comes to a gate, though people may stand on it
-SHRUBS = frozenset([*range(5, 15), *range(16, 20)])  # source: 0x005029D0 - the kinds of trees a wall is built over
+SHRUBS = frozenset(
+    [*range(5, 15), *range(16, 20)]
+)  # source: 0x005029D0 - the kinds of trees a wall is built over
 
 # What she orders. source: the game's build commands (mapper), read; walls and prices measured in team probe 20
-WALL, HIGH_WALL, CRENEL, BRIDGE, MOAT = 46, 25, 26, 105, 21  # MOAT is the number of a command of its own
-GATE = {0: (144, 0x51), 2: (145, 0x50)}  # one goes through it north and south, or east and west: mapper, direction
-GATEHOUSE, SIDE = 46, 5  # its type in the list of buildings; it and the bridge have five tiles a side
-TALL = {WALL: 60, HIGH_WALL: 90, CRENEL: 68}  # source: placeWalls 0x00502F30; 68 and 98 on ground of 8 in team probe 20
+WALL, HIGH_WALL, CRENEL, BRIDGE, MOAT = (
+    46,
+    25,
+    26,
+    105,
+    21,
+)  # MOAT is the number of a command of its own
+GATE = {
+    0: (144, 0x51),
+    2: (145, 0x50),
+}  # one goes through it north and south, or east and west: mapper, direction
+GATEHOUSE, SIDE = (
+    46,
+    5,
+)  # its type in the list of buildings; it and the bridge have five tiles a side
+TALL = {
+    WALL: 60,
+    HIGH_WALL: 90,
+    CRENEL: 68,
+}  # source: placeWalls 0x00502F30; 68 and 98 on ground of 8 in team probe 20
 PRICE = {WALL: 0.25, HIGH_WALL: 0.5, CRENEL: 0.5}  # stone a tile. source: 0x0041C190
-SHOWS = {WALL: LOW_WALL, HIGH_WALL: 0, CRENEL: LOW_WALL | CRENELLED | ways.MERLON}  # besides ways.WALL
-GATE_STONE, BRIDGE_WOOD = 10, 10  # source: the price list of the game (shc-lexicon, castle_parts.json)
+SHOWS = {
+    WALL: LOW_WALL,
+    HIGH_WALL: 0,
+    CRENEL: LOW_WALL | CRENELLED | ways.MERLON,
+}  # besides ways.WALL
+GATE_STONE, BRIDGE_WOOD = (
+    10,
+    10,
+)  # source: the price list of the game (shc-lexicon, castle_parts.json)
 
 WIDTH = 3  # source: Daniel 25.12.2026 - a moat three to four tiles wide
 ROOM = 10  # source: chosen here, for his "generously": so many tiles lie between her houses and the wall. It costs
 # next to nothing: 6, 8, 10 or 12 tiles make 225, 232, 234 or 236 of wall at her place 2 on Green Haven
 DRAG = 8  # source: chosen here - whoever stands on one tile of a drag spoils the whole of it
-DRY = round(PRICE[HIGH_WALL] / PRICE[WALL])  # where no moat can be dug a tile costs that much more: the second wall
+DRY = round(
+    PRICE[HIGH_WALL] / PRICE[WALL]
+)  # where no moat can be dug a tile costs that much more: the second wall
 BARE = 5  # source: chosen here - and so much more where a second wall is no help either: right beside a ford or a marsh
 # it has no room, and on a steep slope its top lies level with that of the first
-WINDOW = 22  # source: chosen here - so far around a gate the line is laid anew, the rest of it stays
-ASIDE = 0, 8, 16  # source: chosen here - where no gate fits into the line, places so far from it are looked at
+WINDOW = (
+    22  # source: chosen here - so far around a gate the line is laid anew, the rest of it stays
+)
+ASIDE = (
+    0,
+    8,
+    16,
+)  # source: chosen here - where no gate fits into the line, places so far from it are looked at
 TRIES = 12  # source: chosen here - of so many places for the gate the one with the shortest line is taken; if no line
 # leads to any of them, the next one to which one does
 SPREAD = 40  # source: chosen here - and those are taken from this many, over all the places that would do
@@ -161,7 +226,14 @@ def doorway(m, me):
 def reach(m):
     """How far from the entry of her keep (doorway) the game lets her build."""
     middle = SIZE // 2
-    half = next((n for n in range(middle, 0, -1) if not m.logic[cell((middle, middle + n - 1))] & ways.BORDER), 0)
+    half = next(
+        (
+            n
+            for n in range(middle, 0, -1)
+            if not m.logic[cell((middle, middle + n - 1))] & ways.BORDER
+        ),
+        0,
+    )
     return next((far for size, far in sorted(REACH.items()) if half <= size), FAR)
 
 
@@ -172,7 +244,9 @@ def square(corner, side, more=0):
     """The cells of a square of tiles and of so many tiles around it, as far as they lie on the map."""
     x, y = corner
     rows = range(max(0, y - more), min(SIZE, y + side + more))
-    return {cell((a, b)) for b in rows for a in range(x - more, x + side + more) if ways.on_map((a, b))}
+    return {
+        cell((a, b)) for b in rows for a in range(x - more, x + side + more) if ways.on_map((a, b))
+    }
 
 
 def grown(cells, far):
@@ -190,29 +264,93 @@ def around(cells, far):
     return {c + dy * WIDE for c in rows for dy in range(-far, far + 1)}
 
 
+class _Walk:
+    """Callable steps(cell) for people on foot, exposing link for inlined flood/path."""
+
+    __slots__ = ("_link",)
+
+    def __init__(self, link):
+        self._link = link
+
+    def __call__(self, c):
+        return [c + off for off in ways.CLOCKWISE[self._link[c]]]
+
+
 def flood(steps, starts, shut=(), most=CELLS):
     """{cell: how many steps away} of all one gets to in at most so many, the near ones first; `steps(cell)`: where one
     gets from it."""
+    if isinstance(steps, _Walk) and _native is not None and _native.enabled():
+        res = _native.ring_flood(steps._link, starts, shut, most)
+        if res is not None:
+            return res
     far = {c: 0 for c in starts if c not in shut}
     todo = deque(far)
+    pop = todo.popleft
+    push = todo.append
+    if isinstance(steps, _Walk):
+        link, look = steps._link, ways.CLOCKWISE
+        if not shut:
+            while todo:
+                c = pop()
+                n = far[c] + 1
+                if n > most:
+                    break
+                for off in look[link[c]]:
+                    other = c + off
+                    if other not in far:
+                        far[other] = n
+                        push(other)
+        else:
+            while todo:
+                c = pop()
+                n = far[c] + 1
+                if n > most:
+                    break
+                for off in look[link[c]]:
+                    other = c + off
+                    if other not in far and other not in shut:
+                        far[other] = n
+                        push(other)
+        return far
     while todo:
-        c = todo.popleft()
+        c = pop()
         n = far[c] + 1
         if n > most:
             break
         for other in steps(c):
             if other not in far and other not in shut:
                 far[other] = n
-                todo.append(other)
+                push(other)
     return far
 
 
 def path(steps, starts, goals, shut=()):
     """The cells of a shortest way from one of `starts` to one of `goals`, or None."""
+    if isinstance(steps, _Walk) and _native is not None and _native.enabled():
+        handled, found = _native.ring_path(steps._link, starts, goals, shut)
+        if handled:
+            return found
     came = dict.fromkeys(starts)
     todo = deque(came)
+    pop = todo.popleft
+    push = todo.append
+    if isinstance(steps, _Walk):
+        link, look = steps._link, ways.CLOCKWISE
+        while todo:
+            c = pop()
+            if c in goals:
+                found = [c]
+                while came[found[-1]] is not None:
+                    found.append(came[found[-1]])
+                return found
+            for off in look[link[c]]:
+                other = c + off
+                if other not in came and other not in shut:
+                    came[other] = c
+                    push(other)
+        return None
     while todo:
-        c = todo.popleft()
+        c = pop()
         if c in goals:
             found = [c]
             while came[found[-1]] is not None:
@@ -221,14 +359,13 @@ def path(steps, starts, goals, shut=()):
         for other in steps(c):
             if other not in came and other not in shut:
                 came[other] = c
-                todo.append(other)
+                push(other)
     return None
 
 
 def walk(m):
     """steps(cell) of people on foot."""
-    link, look = m.link, ways.CLOCKWISE
-    return lambda c: [c + off for off in look[link[c]]]
+    return _Walk(m.link)
 
 
 def odd(c):
@@ -241,7 +378,20 @@ def loose(m):
     the merlon comes later than its crenel, so one still gets onto that from a top about as high, and off it. source:
     placeWalls 0x00502F30, updateGfxLayer 0x00509180; so it is with 82 of the 421 of these in 22 saved games and with
     none of the 1,649 others (r21)"""
-    late = [c for c, lies in enumerate(m.logic) if lies & ways.MERLON and not odd(c)]
+    if _native is not None and _native.enabled():
+        out_link = _native.ring_loose(m.link, m.logic, m.height, m.kind, m.passage)
+        if out_link is not None:
+            return _Walk(out_link)
+    if sys.byteorder == "little" and ways.MERLON == 0x400000:
+        b = bytes(memoryview(m.logic).cast("B")[2::4]).translate(_MERLON_TRANS)
+        late, find = [], b.find
+        pos = find(1)
+        while pos != -1:
+            if not odd(pos):
+                late.append(pos)
+            pos = find(1, pos + 1)
+    else:
+        late = [c for c, lies in enumerate(m.logic) if lies & ways.MERLON and not odd(c)]
     if late:
         m = laid(m)
         for c in late:
@@ -322,7 +472,12 @@ class Net:
 
     def __init__(self, m, centre, me, team, trees=()):
         self.m = m = opened(m)
-        self.centre, self.far, self.trees, self.step = centre, reach(m), set(map(cell, trees)), walk(m)
+        self.centre, self.far, self.trees, self.step = (
+            centre,
+            reach(m),
+            set(map(cell, trees)),
+            walk(m),
+        )
         self.field = cells = square(centre, 1, self.far + 1)
         self.foreign = self._foreign(team)
         self.high = set()  # where one would step from the ground onto a low wall
@@ -331,23 +486,36 @@ class Net:
         for c in cells:
             self.what[c] = self._what(c)
         kinds = (*ways.GATES, ways.BRIDGE)
-        hers = [cells for n, (kind, cells) in m.stands.items() if kind in kinds and m.owner.get(n) in (None, me)]
+        hers = [
+            cells
+            for n, (kind, cells) in m.stands.items()
+            if kind in kinds and m.owner.get(n) in (None, me)
+        ]
         self.gates = {c for site in hers for c in site if self.what[c] < FREE}
         self.steps = {}
         for c in cells:
             self._note(c)
         out = {c for c in self.steps if c in self.foreign or apart(tile_of(c), centre) > self.far}
-        self.outside = flood(lambda c: [n for n in self.steps[c] if self.what[n] == OPEN], out).keys()
+        self.outside = flood(
+            lambda c: [n for n in self.steps[c] if self.what[n] == OPEN], out
+        ).keys()
         dry = [c for c in self.steps if m.link[c] and not digs(m, c) and c not in self.outside]
-        self.dear, self.bare = around(dry, WIDTH), around([c for c in dry if self.what[c] == OPEN], 1)
+        self.dear, self.bare = (
+            around(dry, WIDTH),
+            around([c for c in dry if self.what[c] == OPEN], 1),
+        )
         self.bare |= {n + off for n in dry for off in OFF if self._over(n + off, n)}
 
     def _foreign(self, team):
         """Where the game lets her build no wall because of what opponents own."""
         m = self.m
-        theirs = [n for n, owner in m.owner.items() if owner and owner not in team and n in m.stands]
+        theirs = [
+            n for n, owner in m.owner.items() if owner and owner not in team and n in m.stands
+        ]
         near = grown({c for n in theirs for c in m.stands[n][1]}, OPPONENT - 1)
-        walls = flood(lambda c: [c + off for off in OFF if self.wall(c + off)], filter(self.wall, near))
+        walls = flood(
+            lambda c: [c + off for off in OFF if self.wall(c + off)], filter(self.wall, near)
+        )
         return near | grown(walls, OPPONENT - 1)
 
     def wall(self, c):
@@ -366,7 +534,11 @@ class Net:
             return CLOSED
         if m.number[c] or lies & NO_WALL or c in self.foreign:
             return OPEN
-        near = [c + off for off in OFF if m.link[c + off] and not m.logic[c + off] & (ways.WALL | ways.KEEP)]
+        near = [
+            c + off
+            for off in OFF
+            if m.link[c + off] and not m.logic[c + off] & (ways.WALL | ways.KEEP)
+        ]
         tops = [m.height[n] - m.height[c] for n in near]
         if any(abs(top - TALL[WALL]) <= ways.CLIFF for top in tops):
             self.high.add(c)
@@ -402,7 +574,11 @@ class Net:
             side = c + OFF[e]
             if self.what[side] == CORNER:
                 continue
-            if self.what[side] != FREE or not self._step(c, e) or not self._step(side, (2 * d - e) % 8):
+            if (
+                self.what[side] != FREE
+                or not self._step(c, e)
+                or not self._step(side, (2 * d - e) % 8)
+            ):
                 return False
         return True
 
@@ -427,8 +603,14 @@ class Net:
     def level(self, c):
         """The up to eight tiles around a cell that are about as high, but none past the corner of two walls."""
         height, what = self.m.height, self.what
-        near = [d for d in range(8) if c + OFF[d] in self.steps and abs(height[c + OFF[d]] - height[c]) <= ways.CLIFF]
-        shut = [d for d in (1, 3, 5, 7) if what[c + OFF[d - 1]] == what[c + OFF[(d + 1) % 8]] == CORNER]
+        near = [
+            d
+            for d in range(8)
+            if c + OFF[d] in self.steps and abs(height[c + OFF[d]] - height[c]) <= ways.CLIFF
+        ]
+        shut = [
+            d for d in (1, 3, 5, 7) if what[c + OFF[d - 1]] == what[c + OFF[(d + 1) % 8]] == CORNER
+        ]
         return [c + OFF[d] for d in near if d not in shut]
 
 
@@ -440,7 +622,11 @@ def line(net, inside, outside, only=None):
     A smallest cut (Ford and Fulkerson): as many ways from inside to outside as fit through the tiles side by side;
     where the search for one more is stuck, there is the line. Beside a cliff there can be one a tile shorter: it puts
     no wall onto the cliff only to shut the slanted step past its edge."""
-    steps = net.steps if only is None else {c: [n for n in net.steps[c] if n in only] for c in only if c in net.steps}
+    steps = (
+        net.steps
+        if only is None
+        else {c: [n for n in net.steps[c] if n in only] for c in only if c in net.steps}
+    )
     inside, outside = {c for c in inside if c in steps}, {c for c in outside if c in steps}
 
     def bare(c):
@@ -543,7 +729,10 @@ class Gate(namedtuple("Gate", "front out bridge")):
 
     def takes(self):
         """What the two are to the line."""
-        return {**dict.fromkeys(self.block(range(self.depth), ACROSS), CLOSED), **dict.fromkeys(self.house(), CORNER)}
+        return {
+            **dict.fromkeys(self.block(range(self.depth), ACROSS), CLOSED),
+            **dict.fromkeys(self.house(), CORNER),
+        }
 
     def water(self):
         """The cells of the bridge's own moat. source: measured under 24 bridges (r2)"""
@@ -557,7 +746,11 @@ class Gate(namedtuple("Gate", "front out bridge")):
         """The cells of the bridge on which nobody may stand, friend or foe: as long as one does it stays down, though
         the gate is shut. On the six tiles in the middle of its outer columns one may. source: 0x004FAEE0 with the table
         at 0x00B4B140; so it was in the match: one of her slaves held it down for good, two on those six did not"""
-        return self.block(range(SIDE), range(-1, 2)) | self.block((0, SIDE - 1), (-2, 2)) if self.bridge else set()
+        return (
+            self.block(range(SIDE), range(-1, 2)) | self.block((0, SIDE - 1), (-2, 2))
+            if self.bridge
+            else set()
+        )
 
 
 def fits(net, gate, keep):
@@ -574,8 +767,13 @@ def _takes(net, gate):
         if stands(m, kind, corner):
             continue
         site, bridge = square(corner, SIDE), kind == ways.BRIDGE
-        heights, refused = [m.height[c] for c in site], NO_HOUSE & ~ways.MOAT if bridge else NO_HOUSE
-        if len(site) < SIDE * SIDE or any(m.number[c] or m.logic[c] & refused or net.what[c] == WOODS for c in site):
+        heights, refused = (
+            [m.height[c] for c in site],
+            NO_HOUSE & ~ways.MOAT if bridge else NO_HOUSE,
+        )
+        if len(site) < SIDE * SIDE or any(
+            m.number[c] or m.logic[c] & refused or net.what[c] == WOODS for c in site
+        ):
             return False
         if max(heights) - min(heights) > UNEVEN or (bridge and max(heights) > LOW):
             return False
@@ -637,7 +835,12 @@ def laid(m, walls=None, moat=(), gate=None, shut=()):
     new = ways.Ways()
     for name in ("link", "logic", "height", "number", "kind"):
         setattr(new, name, getattr(m, name)[:])
-    new.tick, new.stands, new.owner, new.passage = m.tick, dict(m.stands), dict(m.owner), dict(m.passage)
+    new.tick, new.stands, new.owner, new.passage = (
+        m.tick,
+        dict(m.stands),
+        dict(m.owner),
+        dict(m.passage),
+    )
     new._shut(shut)
     for c, which in (walls or {}).items():
         new.logic[c] = new.logic[c] & ~(ways.TREE | REAL_TREE | PLANNED) | ways.WALL | SHOWS[which]
@@ -683,8 +886,12 @@ def opened(m, gate=None):
             leads = [gate.out % 4]
         else:
             leads = [d for d in sides if all(c in m.passage for c, _ in sides[d])]
-            leads = leads or [d for d in sides if any(new.kind[c] == ways.BRIDGE for c in before[d])]
-            leads = leads or [d for d in sides if all(new.link[c] and not m.logic[c] & NO_WAY for c in before[d])]
+            leads = leads or [
+                d for d in sides if any(new.kind[c] == ways.BRIDGE for c in before[d])
+            ]
+            leads = leads or [
+                d for d in sides if all(new.link[c] and not m.logic[c] & NO_WAY for c in before[d])
+            ]
         for c, e in (side for d in leads for side in sides[d]):
             for place, to in ((c, e), (c + OFF[e], (e + 4) % 8)):
                 new.passage[place] = new.passage.get(place, 0) | 1 << to
@@ -747,7 +954,9 @@ def brushes(m, wanted, strip=()):
     spoilt = {c for c in strip if m.logic[c] & PLANNED and c not in wanted and digs(m, c)}
     good, strokes, bare = {}, [], set()
     for c in sorted(spoilt):
-        if c not in bare and not back(c):  # between wanted ones: some of those are taken back with it
+        if c not in bare and not back(
+            c
+        ):  # between wanted ones: some of those are taken back with it
             o = min(middles(c), key=lambda o: len(wanted.intersection(block(o))))
             strokes.append((tile_of(o), 1))
             bare.update(block(o))
@@ -815,12 +1024,19 @@ class Ring:
         found.sort(key=lambda part: turn[cell(part[2][0])] if part[1] == CRENEL else part[0])
         parts, rest = [], min((self.worth[c] for c in wait), default=MANY)
         behind = drags(self._due(m, self.second, HIGH_WALL))
-        behind.sort(key=lambda tiles: min(self.worth[c] for c in around(map(cell, tiles), 1) & self.line.keys()))
+        behind.sort(
+            key=lambda tiles: min(
+                self.worth[c] for c in around(map(cell, tiles), 1) & self.line.keys()
+            )
+        )
         turn.update((cell(t), 0) for tiles in behind for t in tiles)
         last = [(HIGH_WALL, tiles) for tiles in behind]
         come, more = self._crenels(m, self.second, turn, come)
         last += [(CRENEL, [tile_of(c)]) for c in come]
-        last = [self._part(what, tiles, None if rest >= MANY else rest, "second") for what, tiles in last]
+        last = [
+            self._part(what, tiles, None if rest >= MANY else rest, "second")
+            for what, tiles in last
+        ]
         for worth, what, tiles in reversed(found):
             parts.append(self._part(what, tiles, None if rest >= MANY else rest))
             rest = min(rest, worth)
@@ -828,7 +1044,11 @@ class Ring:
         if not parts and (wait := wait or more):
             # nothing will ever stand where these could lean on it, a tree has come up there: one of them comes up all the
             # same, plain if it has to, and the others lean on that
-            hold = {c for c in wait if any(m.logic[c + off] & (ways.WALL | ways.STOCK) == ways.WALL for off in STRAIGHT)}
+            hold = {
+                c
+                for c in wait
+                if any(m.logic[c + off] & (ways.WALL | ways.STOCK) == ways.WALL for off in STRAIGHT)
+            }
             c = min(wait, key=lambda c: (c not in hold, odd(c), c))
             parts = [self._part(CRENEL if c in hold else WALL, [tile_of(c)], None)]
         return parts
@@ -836,11 +1056,19 @@ class Ring:
     def price(self, m):
         """(stone, wood) for all that does not stand yet, or no longer whole: more than `parts` asks for at once as long
         as crenels wait for others."""
-        due = [which for walls in (self.line, self.second) for which in TALL for _ in self._due(m, walls, which)]
+        due = [
+            which
+            for walls in (self.line, self.second)
+            for which in TALL
+            for _ in self._due(m, walls, which)
+        ]
         stone, wood = sum(PRICE[which] for which in due), 0
         for kind, _, corner in self.gate.buildings() if self.gate else ():
             if not stands(m, kind, corner):
-                stone, wood = stone + GATE_STONE * (kind in ways.GATES), wood + BRIDGE_WOOD * (kind == ways.BRIDGE)
+                stone, wood = (
+                    stone + GATE_STONE * (kind in ways.GATES),
+                    wood + BRIDGE_WOOD * (kind == ways.BRIDGE),
+                )
         return stone, wood
 
     def _crenels(self, m, walls, turn, before=()):
@@ -873,7 +1101,9 @@ class Ring:
             if not ready:
                 return come, wait
             c = min(ready, key=lambda c: (self.worth.get(c, MANY), c))
-            turn[c] = max(self.worth.get(c, 0), min(turn.get(c + off, 0) for off in STRAIGHT if firm(c + off)))
+            turn[c] = max(
+                self.worth.get(c, 0), min(turn.get(c + off, 0) for off in STRAIGHT if firm(c + off))
+            )
             come.append(c)
             wait.discard(c)
 
@@ -889,7 +1119,11 @@ class Ring:
 
     def _due(self, m, walls, kind):
         """The cells on which one of these walls is to be of this kind and does not stand."""
-        return {c for c, (which, top) in walls.items() if which == kind and not self._stands(m, c, which, top)}
+        return {
+            c
+            for c, (which, top) in walls.items()
+            if which == kind and not self._stands(m, c, which, top)
+        }
 
     def _stands(self, m, c, which, top):
         lies = m.logic[c]
@@ -911,7 +1145,9 @@ class Ring:
 
     def _roofs(self, m):
         """The cells of those that lead inside: from up there an enemy may take them."""
-        return set().union(*(cells for cells in self._gates(m) if not self.within.isdisjoint(around(cells, 1))))
+        return set().union(
+            *(cells for cells in self._gates(m) if not self.within.isdisjoint(around(cells, 1)))
+        )
 
     def leaks(self, m):
         """Where one gets in on this map while her gates are shut: [the tiles of the gaps]; []: the ring is closed. A gap
@@ -957,9 +1193,70 @@ class Ring:
         and bridge once the tiles beside it are dug (2 to 12 of them at 5 of 542 castles). A tile without a mark
         (PLANNED) after its stroke the game refuses for good - some rocks the map does not show. Take it out of
         `strip`, or it comes up again and again."""
-        due, land = {c for c in self.strip if digs(m, c)}, flood(walk(m), self.home)
-        banks = [c for c in (*self.edge, *due) if c in land]
-        due &= flood(lambda c: self._water(m, c, due), banks).keys()
+        due = {c for c in self.strip if digs(m, c)}
+        if due:
+            within = getattr(self, "within", None)
+            bound = within | getattr(self, "taken", self.strip) if within is not None else None
+            link, look = m.link, ways.CLOCKWISE
+            land = set(self.home)
+            need = (set(self.edge) | due) - land
+            rem = len(need)
+            todo = deque(land)
+            escape = []
+            pop, push = todo.popleft, todo.append
+            if rem:
+                if bound is not None:
+                    while todo and rem:
+                        c = pop()
+                        for off in look[link[c]]:
+                            other = c + off
+                            if other not in land:
+                                if other in bound:
+                                    land.add(other)
+                                    if other in need:
+                                        rem -= 1
+                                        if not rem:
+                                            break
+                                    push(other)
+                                else:
+                                    escape.append(other)
+                else:
+                    while todo and rem:
+                        c = pop()
+                        for off in look[link[c]]:
+                            other = c + off
+                            if other not in land:
+                                land.add(other)
+                                if other in need:
+                                    rem -= 1
+                                    if not rem:
+                                        break
+                                push(other)
+            banks = [c for c in (*self.edge, *due) if c in land]
+            reach = due & flood(lambda c: self._water(m, c, due), banks).keys()
+            if reach != due and escape and rem:
+                for other in escape:
+                    if other not in land:
+                        land.add(other)
+                        if other in need:
+                            rem -= 1
+                            if not rem:
+                                break
+                        push(other)
+                while todo and rem:
+                    c = pop()
+                    for off in look[link[c]]:
+                        other = c + off
+                        if other not in land:
+                            land.add(other)
+                            if other in need:
+                                rem -= 1
+                                if not rem:
+                                    break
+                            push(other)
+                banks = [c for c in (*self.edge, *due) if c in land]
+                reach = due & flood(lambda c: self._water(m, c, due), banks).keys()
+            due = reach
         beside = self.gate.beside() if self.gate else set()
         for part in (due & beside, due & (beside | self.first), due):
             strokes, none = brushes(m, part, self.strip)
@@ -988,7 +1285,9 @@ class Ring:
         if most <= 0:
             return {}
         if most < len(idle):
-            near = sorted((min(apart(tile_of(c), here) for c in marks), who) for who, here in idle.items())
+            near = sorted(
+                (min(apart(tile_of(c), here) for c in marks), who) for who, here in idle.items()
+            )
             idle = {who: idle[who] for _, who in near[:most]}
         land, sent, free = flood(walk(m), self.home), {}, set()
         share = -(-len(marks) // max(1, len(idle) + len(busy)))
@@ -998,7 +1297,9 @@ class Ring:
             free.update(() if free else marks)
             goal = min(free, key=lambda c: (apart(tile_of(c), tile), c))
             near = tile_of(goal)
-            free.difference_update(heapq.nsmallest(share, free, key=lambda c: (apart(tile_of(c), near), c)))
+            free.difference_update(
+                heapq.nsmallest(share, free, key=lambda c: (apart(tile_of(c), near), c))
+            )
             return goal
 
         for tile in busy:
@@ -1013,7 +1314,11 @@ class Ring:
         """Whether a house with so many tiles a side would stand inside, off the wall, the moat and the way to the
         gate."""
         site = square(corner, side)
-        return not site.isdisjoint(self.within) and site.isdisjoint(self.beyond) and site.isdisjoint(self.taken)
+        return (
+            not site.isdisjoint(self.within)
+            and site.isdisjoint(self.beyond)
+            and site.isdisjoint(self.taken)
+        )
 
     def strays(self, m, workers, table, trees=()):
         """Her workplaces whose people have to go out by the gate: {number of the workplace: the tile they go to}. The
@@ -1032,7 +1337,9 @@ class Ring:
 # ---- the plan
 
 
-def plan(m, door, rects, me, team, foes, trees, gate="far", wishes=(), more=0, room=ROOM, width=WIDTH):
+def plan(
+    m, door, rects, me, team, foes, trees, gate="far", wishes=(), more=0, room=ROOM, width=WIDTH
+):
     """The ring around what is hers, or None where there is none: an opponent stands at her very door, the Gate given
     cannot stand there or no line leads to it, or the map was never read.
 
@@ -1052,11 +1359,17 @@ def plan(m, door, rects, me, team, foes, trees, gate="far", wishes=(), more=0, r
     if not home or cell(door) in tight:
         return None
     if gate and not isinstance(gate, str) and len(gate) == len(Gate._fields):
-        gate = Gate(tuple(gate[0]), *gate[1:])  # one that was written down comes back as a plain list
+        gate = Gate(
+            tuple(gate[0]), *gate[1:]
+        )  # one that was written down comes back as a plain list
         if not _takes(net, gate):
             return None
     far = grown(net.outside, width + 1)
-    keeps = [cells for n, (kind, cells) in m.stands.items() if kind in ways.KEEPS and m.owner.get(n) == me]
+    keeps = [
+        cells
+        for n, (kind, cells) in m.stands.items()
+        if kind in ways.KEEPS and m.owner.get(n) == me
+    ]
     keeps = [(*tile_of(cells[0]), ways.SIDE[m.kind[cells[0]]]) for cells in keeps]
     rects = dict.fromkeys((*map(tuple, rects), *keeps))
     ring.left_out, cores = [], set(home) - tight
@@ -1081,7 +1394,9 @@ def plan(m, door, rects, me, team, foes, trees, gate="far", wishes=(), more=0, r
         if takes:
             held, wall = new, longer
     inside, keep, cores = held
-    ring.left_out += [r for r in rects if r not in ring.left_out and not square(r[:2], r[2], 1) & cores]
+    ring.left_out += [
+        r for r in rects if r not in ring.left_out and not square(r[:2], r[2], 1) & cores
+    ]
     starts = {c for foe in foes for c in square(foe, 1, 1)}, net.outside
     ring.gate, ring.places = gate if isinstance(gate, Gate) else None, 0
     if ring.gate:
@@ -1136,7 +1451,9 @@ def _ways_in(land, closed, cells, starts, lives):
     for doors in starts:
         out = distances(closed, doors)
         # and land to which nothing leads but these cells: a clearing behind trees
-        gaps = flood(lambda c, out=out: [n for n in look(c) if n not in out and n not in come], cells).keys()
+        gaps = flood(
+            lambda c, out=out: [n for n in look(c) if n not in out and n not in come], cells
+        ).keys()
         found = through(land, gaps, out, come)
         if not found.keys().isdisjoint(cells):
             return found
@@ -1163,13 +1480,19 @@ def _gate(ring, net, wall, inside, keep, cores, starts, where):
         """[(the best rank of the tiles of the line so near to it, a tile where a gate may stand)]"""
         near = {}
         for far, c in ranked:
-            near.update(dict.fromkeys([n for n in around([c], off) if n in net.steps and n not in near], far))
+            near.update(
+                dict.fromkeys(
+                    [n for n in around([c], off) if n in net.steps and n not in near], far
+                )
+            )
         return [(far, tile_of(c)) for c, far in near.items() if net.what[c] == FREE]
 
     for bridge, off in ((bridge, off) for bridge in (True, False) for off in ASIDE):
         places = [(far, Gate(tile, d, bridge)) for far, tile in aside(off) for d in (0, 2, 4, 6)]
         if not off:
-            places = [(far, g) for far, g in places if g.at(-1, 0) not in within and g.at(1, 0) in within]
+            places = [
+                (far, g) for far, g in places if g.at(-1, 0) not in within and g.at(1, 0) in within
+            ]
         places = sorted((far, gate) for far, gate in places if fits(net, gate, cores))
         ring.places = ring.places or len(places)
         best = None
@@ -1177,7 +1500,11 @@ def _gate(ring, net, wall, inside, keep, cores, starts, where):
             if best and n >= TRIES:
                 break
             new = _led(net, gate, inside, keep, (wall, within))
-            if new and (best is None or len(new) < len(best[1])) and _leads(net, gate, ring.home, new):
+            if (
+                new
+                and (best is None or len(new) < len(best[1]))
+                and _leads(net, gate, ring.home, new)
+            ):
                 best = gate, new
                 if len(new) <= len(wall) + 2:
                     break
@@ -1191,14 +1518,23 @@ def _finish(ring, net, wall, cores, width, merlons, plain):
     which of them the game lays none."""
     m, gate = net.m, ring.gate
     beside = gate.beside() if gate else set()
-    wood = {c for c in wall if net.what[c] == WOODS}  # once it is felled a crenel comes there if a wall holds it
+    wood = {
+        c for c in wall if net.what[c] == WOODS
+    }  # once it is felled a crenel comes there if a wall holds it
     held = {c for c in wood if any(c + off in wall and c + off not in wood for off in STRAIGHT)}
     kinds = {c: HIGH_WALL if c in net.high else CRENEL if c in held else WALL for c in wall}
     kinds.update(dict.fromkeys(merlons & wall, CRENEL))
     fresh = {c: which for c, which in kinds.items() if net.what[c] != WOODS}
-    was = net.put({c: CORNER if c in fresh else CLOSED for c in wall})  # nobody squeezes through between two of them
+    was = net.put(
+        {c: CORNER if c in fresh else CLOSED for c in wall}
+    )  # nobody squeezes through between two of them
     inner, outer = flood(net.walk, cores).keys(), flood(net.walk, net.outside)
-    rim = {c + off for c in outer for off in STRAIGHT if net.what[c + off] == CORNER and net.wall(c + off)}
+    rim = {
+        c + off
+        for c in outer
+        for off in STRAIGHT
+        if net.what[c + off] == CORNER and net.wall(c + off)
+    }
     ring.line = {c: (which, m.height[c] + TALL[which]) for c, which in kinds.items()}
     ring.line.update({c: _made(m, c) for c in rim})
     ring.built = built = laid(m, fresh, beside, gate)
@@ -1206,7 +1542,9 @@ def _finish(ring, net, wall, cores, width, merlons, plain):
     lives = [c for c in cores if built.link[c]]
     ring.within = set(flood(step, lives, shut | net.outside))
     beyond = [c for c in net.outside if built.link[c]]
-    ring.beyond = set(flood(lambda c: [n for n in step(c) if n in net.steps], beyond, ring.within | shut))
+    ring.beyond = set(
+        flood(lambda c: [n for n in step(c) if n in net.steps], beyond, ring.within | shut)
+    )
     ring.shore = [c for c in ring.beyond if any(c + off not in ring.beyond for off in OFF)]
     ring.field, ring.rim = net.field, net.field - square(net.centre, 1, net.far)
     # the moat, and the second wall where there can be none
@@ -1219,7 +1557,9 @@ def _finish(ring, net, wall, cores, width, merlons, plain):
     if not plain.isdisjoint(seconds):
         both = laid(built, seconds, shut=shut)
         for _, c in ring._entered(both, walk(both), ring.within):
-            if c in plain:  # one steps onto it from a cliff outside, or off the roof of a mate's keep: better none
+            if (
+                c in plain
+            ):  # one steps onto it from a cliff outside, or off the roof of a mate's keep: better none
                 seconds.pop(c, None)
     ring.second = {c: (which, m.height[c] + TALL[which]) for c, which in seconds.items()}
     ring.strip -= ring.second.keys()
@@ -1241,7 +1581,9 @@ def _finish(ring, net, wall, cores, width, merlons, plain):
 def _tall(lies):
     """How high above the ground the top of a wall with these bits lies, while it is whole. source: placeWalls
     0x00502F30 with 0x004F8900 - a crenel is eight higher than a low wall, or than a high one if one stands beside it"""
-    return TALL[WALL if lies & LOW_WALL else HIGH_WALL] + (TALL[CRENEL] - TALL[WALL] if lies & CRENELLED else 0)
+    return TALL[WALL if lies & LOW_WALL else HIGH_WALL] + (
+        TALL[CRENEL] - TALL[WALL] if lies & CRENELLED else 0
+    )
 
 
 def _made(m, c):
@@ -1261,14 +1603,23 @@ def _merlons(ring, net, cores, plain):
     of a house or an older gate of hers, and none in the water beside her bridge. Where there is no room for that
     either, one tile of the row stays as it is, and he gets in over that one alone. `plain`: those of which that is
     known."""
-    there, (own, water) = ring.done, (ring.gate.takes(), ring.gate.beside()) if ring.gate else ({}, set())
+    there, (own, water) = (
+        ring.done,
+        (ring.gate.takes(), ring.gate.beside()) if ring.gate else ({}, set()),
+    )
     doors = cores | around(net.gates - own.keys(), 1) | water
-    walls = {c: which for c, (which, _) in (*ring.second.items(), *ring.line.items()) if net.what[c] != WOODS}
+    walls = {
+        c: which
+        for c, (which, _) in (*ring.second.items(), *ring.line.items())
+        if net.what[c] != WOODS
+    }
     new = {c for c in walls if c not in plain and not net.wall(c)}
     inside = ring.within | ring.second.keys() | ring._roofs(there)
     step = climb(there)
     entered = ring._entered(there, step, inside, ring.rim)
-    late = {c for pair in entered for c in pair if walls.get(c) == CRENEL}  # one steps onto it for all its merlon
+    late = {
+        c for pair in entered for c in pair if walls.get(c) == CRENEL
+    }  # one steps onto it for all its merlon
     left = {n if n in new else c for c, n in entered if late.isdisjoint((c, n))} & new
     left |= {c for c in new if walls[c] == CRENEL}
     firm, found, props, stay = walls.keys() - left, set(), set(), set()
@@ -1281,7 +1632,9 @@ def _merlons(ring, net, cores, plain):
 
     def held(c):
         """Whether a wall comes up straight beside it before it does, or a gatehouse: the second wall comes last."""
-        early = (n in firm and (c in ring.second or n in ring.line or n in props) for n in beside(c))
+        early = (
+            n in firm and (c in ring.second or n in ring.line or n in props) for n in beside(c)
+        )
         return any(early) or any(there.kind[n] in ways.GATES for n in beside(c))
 
     def free(c):
@@ -1296,7 +1649,11 @@ def _merlons(ring, net, cores, plain):
     def onto(c, crenels):
         """The tiles from which one steps onto it: other crenels, or anything else outside."""
         near = [c + off for off in OFF if c in step(c + off)]
-        return {n for n in near if (walls.get(n) == CRENEL if crenels else walls.get(n) != CRENEL and n not in inside)}
+        return {
+            n
+            for n in near
+            if (walls.get(n) == CRENEL if crenels else walls.get(n) != CRENEL and n not in inside)
+        }
 
     left |= set().union(*(onto(c, False) for c in flood(lambda c: onto(c, True), late))) & new
     firm -= left
@@ -1362,11 +1719,17 @@ def _reachable(ring, cores, band):
         done = laid(m, {c: which for c, (which, _) in ring.second.items()}, moat)
         after = flood(steps(done), [c for c in ring.home if done.link[c]]).keys()
         rest = (must - after) | (ring.beyond if ring.beyond.isdisjoint(after) else set())
-        way = rest and (path(steps(m), after, rest, (moat | ring.second.keys()) & band) or path(steps(m), after, rest))
+        way = rest and (
+            path(steps(m), after, rest, (moat | ring.second.keys()) & band)
+            or path(steps(m), after, rest)
+        )
         if not way:
             return
         ring.strip.difference_update(way)
-        for c in {*way, *(a + off for a, b in zip(way, way[1:], strict=False) for off in PAST.get(b - a, ()))}:
+        for c in {
+            *way,
+            *(a + off for a, b in zip(way, way[1:], strict=False) for off in PAST.get(b - a, ())),
+        }:
             ring.second.pop(c, None)
 
 
@@ -1378,7 +1741,9 @@ def deposits(m, door, me):
     for name, bit in (("stone", STONE), ("iron", IRON)):
         left = {c for c in square(centre, 1, far) if m.logic[c] & bit}
         while left:
-            field = flood(lambda c, left=left: [c + off for off in OFF if c + off in left], [min(left)]).keys()
+            field = flood(
+                lambda c, left=left: [c + off for off in OFF if c + off in left], [min(left)]
+            ).keys()
             left = left - field
             found.append((name, sorted(map(tile_of, field))))
     return sorted(found, key=lambda one: min(apart(tile, door) for tile in one[1]))

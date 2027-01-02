@@ -1,0 +1,19 @@
+[package]
+name = "samurai-core"
+version = "0.1.0"
+edition = "2024"
+description = "Zero-dependency compiled Rust native hot-path core for SamurAI's brain (cover, ways, ring, breach)"
+
+[lib]
+name = "samurai_core"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["ffi"]
+ffi = []
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "unwind"
