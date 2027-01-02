@@ -47,7 +47,7 @@ def fears(walkers=0, climbers=0, lasts=math.inf, income=EARNS):
 
 
 def due(him, m, threat, has=RICH, buys=BUYS, crew=CREW, more=0):
-    return him.choose(m, threat, has, SELLS, buys, crew, more, SLAVE)
+    return him.choose(m, threat, has, SELLS, buys, crew, more, lambda men: men * SLAVE)
 
 
 def kinds(parts):
@@ -89,17 +89,33 @@ def aim(enemy, work, chance=1.0, waits=0.0, what="lord"):
     return aims.Aim(enemy, what, 10, 500.0, work, chance=chance, waits=waits)
 
 
-def test_the_last_enemy_has_fallen_when_one_lord_after_the_other_has():
+def test_the_last_enemy_has_fallen_when_one_lord_after_the_other_has(monkeypatch):
+    monkeypatch.setattr(mason, "FELL", ())
     looked = [aim(4, 2000.0), aim(4, 900.0, waits=300.0), aim(5, 1000.0, chance=0.5)]
     # at place 4 the faster way, at place 5 two storms
-    assert mason.lasts(looked, [4, 5]) == pytest.approx(1200 + 2000)
-    assert mason.lasts(looked, [4]) == pytest.approx(1200)
-    assert mason.lasts(looked, []) == 0
+    assert mason.lasts(looked, [4, 5], 0) == pytest.approx(1200 + 2000)
+    assert mason.lasts(looked, [4], 0) == pytest.approx(1200)
+    assert mason.lasts(looked, [], 0) == 0
+
+
+def test_no_enemy_is_reckoned_to_fall_sooner_than_the_lords_of_her_recorded_matches_did():
+    looked = [aim(4, 2000.0)]
+    says = [mason.lasts(looked, [4], tick) for tick in (0, 3000, 12000)]
+    assert says == [mason.stood(tick) for tick in (0, 3000, 12000)]
+    assert (
+        says[0] > says[1] > says[2] > 2000
+    )  # the longer a match has gone on, the sooner it is over
+    assert mason.lasts([aim(4, 40000.0)], [4], 0) == 40000
+    assert mason.lasts([], [], 0) == 0  # nobody is left
+
+
+def test_who_still_stands_when_the_last_lord_of_her_matches_had_fallen_may_stand_for_ever():
+    assert mason.stood(max(fell for fell in mason.FELL if fell < math.inf)) == math.inf
 
 
 def test_an_enemy_whose_lord_she_cannot_kill_stands_for_ever():
     looked = [aim(4, 2000.0), aim(5, 900.0, what="houses"), aim(5, 900.0, chance=0.0)]
-    assert mason.lasts(looked, [4, 5]) == math.inf
+    assert mason.lasts(looked, [4, 5], 0) == math.inf
 
 
 def test_what_comes_first_keeps_its_stone_and_what_costs_nothing_is_always_there():
@@ -534,6 +550,104 @@ def test_before_anything_is_ordered_a_ring_is_planned_anew_when_her_town_has_out
     assert not him.outgrown([inside, outside])
 
 
+def test_what_is_at_stake_with_her_lord_counts_for_as_long_as_the_ring_is_closed():
+    risk = mason.Threat(0, 0, mason.PAYS_BACK, EARNS, lord=1000.0)
+    assert mason.saves(risk) == 1000 and mason.saves(risk, climbers=False) == 0
+    assert mason.saves(risk, after=mason.PAYS_BACK / 4) == 750
+    assert mason.saves(risk, after=mason.PAYS_BACK) == 0
+    soon = risk._replace(
+        lasts=2000
+    )  # the last enemy falls by then: what closes after that is for nothing
+    assert mason.saves(soon, after=1000) == 500 and mason.saves(soon, after=3000) == 0
+    assert mason.saves(risk._replace(lasts=0)) == 0
+
+
+def small_ring(monkeypatch, house):
+    him = mason.Mason()
+    m, _marks = land.board(land.meadow())
+    monkeypatch.setattr(ring, "REACH", {ring.SIZE: 20})
+    him.plan(m, DOOR, [house], land.HER, {land.HER}, [land.spot(30, 58)], (), (), True)
+    him._thread.join()
+    assert him.ready(), him.trouble
+    return m, him
+
+
+def test_the_small_ring_goes_around_her_keep_and_not_across_a_house(monkeypatch):
+    far = (*land.spot(46, 30), 4)
+    _m, him = small_ring(monkeypatch, far)
+    alone = him.ring
+    assert ring.square(far[:2], far[2]).isdisjoint(
+        alone.within | alone.taken
+    )  # a house far off stays outside
+    x, y = ring.tile_of(min(c for c in alone.line if ring.tile_of(c)[0] > DOOR[0]))
+    _m, him = small_ring(monkeypatch, (x, y, 4))  # one where the wall would stand comes inside
+    assert mason.crossed(him.ring, [(x, y, 4)]) == []
+    assert ring.square((x, y), 4) <= him.ring.within
+    assert not him.ring.leaks(him.ring.done) and not him.ring.climbs(him.ring.done)
+
+
+def test_the_moat_of_the_small_ring_needs_no_low_wall_and_is_due_when_enough_is_at_stake(
+    monkeypatch,
+):
+    m, him = small_ring(monkeypatch, (*land.spot(46, 30), 4))
+    work = due(him, m, fears()._replace(lord=9000.0), more=20)
+    first = him.at_first(m)
+    assert set(first) == set(work.lay) and {"gate", "bridge"} <= kinds(first)
+    assert him.missing(m)["low"] and set(him.missing(m)["low"]).isdisjoint(work.lay)
+    assert work.men > CREW and work.gain > 0
+    assert due(him, m, fears()._replace(lord=100.0)) == mason.Work(
+        [], {STONE: 0, WOOD: 0}, {STONE: 0, WOOD: 0}, 0, 0.0
+    )
+
+
+def test_the_small_ring_is_due_against_an_army_without_a_single_assassin(monkeypatch):
+    m, him = small_ring(monkeypatch, (*land.spot(46, 30), 4))
+    army = fears()._replace(climbers=0, lord=0.0)
+    saved = due(him, m, army._replace(walkers=10**5, income=1000.0), more=20)
+    assert saved.gain > 0 and saved.men and saved.lay, "the gold that lies ready against it"
+    assert due(him, m, army._replace(walkers=10**5, income=0.0), more=20).gain == 0
+    assert due(him, m, army._replace(walkers=0, lord=9000.0), more=20).gain > 0
+
+
+def test_a_ring_is_weighed_against_what_she_will_have_when_somebody_comes(monkeypatch):
+    m, him = small_ring(monkeypatch, (*land.spot(46, 30), 4))
+    today = fears()._replace(climbers=0, lord=100.0)
+    assert not due(him, m, today, more=20).lay
+    early = today._replace(tick=0)
+    assert due(him, m, early, more=20).lay
+    assert mason.had(-5) == mason.GREW[0][1] and mason.had(10**6) == mason.GREW[-1][1]
+    (low, less), (high, more) = mason.GREW[1:3]
+    assert mason.had((low + high) / 2) == (less + more) / 2
+    # what is there today counts in full, and what comes to it from the middle of the time on
+    half = mason.MONTH / 2
+    assert mason.at_stake(early, 0, mason.MONTH) == pytest.approx(
+        100 + mason.had(half) - mason.had(0)
+    )
+    # the later the ring is closed, the less it saves
+    saved = [mason.saves(early, after=after) for after in (0, mason.PAYS_BACK / 2, mason.PAYS_BACK)]
+    assert saved[0] > saved[1] > saved[2] == 0
+
+
+def test_the_moat_around_her_keep_is_dug_as_fast_as_the_one_around_her_granary(monkeypatch):
+    _m, him = small_ring(monkeypatch, (*land.spot(46, 30), 4))
+    assert him.dug(10, 5) == 10 * mason.DIG_SMALL / 5
+    assert him.dug(10, 5, 5) == him.dug(10, 5) + mason.COMES  # all of them have to come first
+    assert him.dug(0, 5, 5) == 0
+    him.small = False
+    assert him.dug(10, 5, 5) == 10 * mason.DIG / 5
+
+
+def test_a_small_ring_not_begun_is_planned_anew_when_a_house_has_come_to_stand_on_its_line(
+    monkeypatch,
+):
+    _m, him = small_ring(monkeypatch, (*land.spot(46, 30), 4))
+    on_it = (*ring.tile_of(min(him.ring.line)), 4)
+    assert him.takes(on_it[:2], 4)  # nothing of it stands yet, and nobody is to build there
+    assert him.outgrown([on_it]) and not him.outgrown([(*land.spot(46, 30), 4)])
+    him.begun = True
+    assert not him.outgrown([on_it])
+
+
 def test_the_ground_of_a_ring_she_has_begun_is_kept_free():
     _m, him = planned()
     on_it = ring.tile_of(min(him.ring.taken))
@@ -541,3 +655,16 @@ def test_the_ground_of_a_ring_she_has_begun_is_kept_free():
     him.begun = True
     assert him.takes(on_it, 1) and not him.takes(land.spot(28, 25), 4)
     assert not mason.Mason(("gate", 0, True)).takes(on_it, 1)  # begun, but not planned again yet
+
+
+def test_while_an_enemy_stands_near_a_tile_without_a_mark_says_nothing_about_the_ground(
+    monkeypatch,
+):
+    for near, stays in ((lambda _tile: True, True), (lambda _tile: False, False)):
+        m, him = small_ring(monkeypatch, (*land.spot(46, 30), 4))
+        whole = set(him.ring.strip)
+        for _look in range(3 * mason.REFUSED):
+            him.strokes(m, 14, near)
+            for c in whole:  # the game has taken none of them
+                m.logic[c] &= ~ring.PLANNED
+        assert (him.ring.strip == whole) == stays

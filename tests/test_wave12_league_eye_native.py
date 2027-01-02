@@ -572,13 +572,13 @@ def test_p15_and_p02_eye_lua_chunked_reads_equivalence_and_spawn_geometry(tmp_pa
     assert snap_neg["spawn_corners"] == [1, 3, 6, 5, 0, 0, 0, 0]
 
 
-@pytest.mark.parametrize("fail_stage", ["open", "write", "flush", "close", "rename"])
+@pytest.mark.parametrize("fail_stage", ["open", "seek", "write", "flush"])
 def test_p15_eye_lua_checked_write_preserves_dedup_and_retries_terminal_game_over(
     tmp_path, monkeypatch, fail_stage
 ):
     """If ANY stage of writing `eye.json` fails on a same-tick `game_over=1` transition,
-    `eye.lua` MUST leave the prior `eye.json` intact, NOT advance dedup state, and cleanly
-    retry & persist `game_over=1` on the very next tick!"""
+    `eye.lua` MUST restore/preserve the prior `eye.json` intact, NOT advance dedup state,
+    and cleanly retry & persist `game_over=1` on the very next tick!"""
     mem = _SparseMemory()
     _populate_full_match_ram(mem)
     TICK = 0x0117CADC
@@ -590,33 +590,39 @@ def test_p15_eye_lua_checked_write_preserves_dedup_and_retries_terminal_game_ove
     monkeypatch.chdir(tmp_path)
     lua, mod, out_path = _load_eye_lua(tmp_path, mem, allow_bulk=True)
 
-    # First healthy tick writes game_over=0
-    mod.tick()
-    first = json.loads(out_path.read_text(encoding="utf-8"))
-    assert first["tick"] == 100 and first["game_over"] == 0
-
-    # Inject a one-shot failure at `fail_stage` on the SAME-TICK terminal `game_over=1` transition
+    # Wrap `io.open` before first healthy tick so the persistent single open handle (`w+b`)
+    # can inject a one-shot failure at `fail_stage` on the same-tick `game_over=1` transition.
     lua.execute(
         f"""
 _G._fail_stage = "{fail_stage}"
-_G._fail_armed = true
+_G._fail_armed = false
 local _real_open = io.open
-local _real_rename = os.rename
 io.open = function(path, mode)
-  if _G._fail_armed and path:find("eye.json.tmp", 1, true) then
-    if _G._fail_stage == "open" then
+  if type(path) == "string" and path:sub(-8) == "eye.json" and (mode == "w+b" or mode == "r+b") then
+    if _G._fail_armed and _G._fail_stage == "open" then
       _G._fail_armed = false
       return nil, "EACCES", 13
     end
     local f, err, code = _real_open(path, mode)
     if not f then return f, err, code end
     local proxy = {{}}
-    function proxy:write(s)
+    function proxy:setvbuf(...)
+      return f:setvbuf(...)
+    end
+    function proxy:seek(...)
+      if _G._fail_armed and _G._fail_stage == "seek" then
+        _G._fail_armed = false
+        return nil, "EIO"
+      end
+      return f:seek(...)
+    end
+    function proxy:write(...)
       if _G._fail_armed and _G._fail_stage == "write" then
         _G._fail_armed = false
+        f:write("{{")
         return nil, "ENOSPC"
       end
-      return f:write(s)
+      return f:write(...)
     end
     function proxy:flush()
       if _G._fail_armed and _G._fail_stage == "flush" then
@@ -626,26 +632,39 @@ io.open = function(path, mode)
       return f:flush()
     end
     function proxy:close()
-      if _G._fail_armed and _G._fail_stage == "close" then
-        _G._fail_armed = false
-        f:close()
-        return nil, "EIO"
-      end
       return f:close()
     end
     return proxy
   end
   return _real_open(path, mode)
 end
-os.rename = function(src, dst)
-  if _G._fail_armed and _G._fail_stage == "rename" and src:find("eye.json.tmp", 1, true) and dst:find("eye.json", 1, true) then
-    _G._fail_armed = false
-    return nil, "EACCES"
-  end
-  return _real_rename(src, dst)
-end
 """
     )
+
+    # First healthy tick writes game_over=0 (and seeds lastGoodBytes in eye.lua)
+    mod.tick()
+    first = json.loads(out_path.read_text(encoding="utf-8"))
+    assert first["tick"] == 100 and first["game_over"] == 0
+    assert first["write"] == first["written"]
+
+    if fail_stage == "open":
+        # Fresh eye instance encountering EACCES on initial `io.open(OUT, "w+b")` preserves prior file
+        lua, mod, out_path = _load_eye_lua(tmp_path, mem, allow_bulk=True)
+        lua.execute(
+            """
+_G._fail_open_once = true
+local _real_open = io.open
+io.open = function(path, mode)
+  if _G._fail_open_once and type(path) == "string" and path:sub(-8) == "eye.json" and (mode == "w+b" or mode == "r+b") then
+    _G._fail_open_once = false
+    return nil, "EACCES", 13
+  end
+  return _real_open(path, mode)
+end
+"""
+        )
+    else:
+        lua.execute("_G._fail_armed = true")
 
     mem.write_i32(GAME_OVER, 1)  # SAME tick=100, SAME view=14!
     mod.tick()
@@ -653,12 +672,12 @@ end
     # Prior eye.json MUST remain intact (never torn or overwritten with partial JSON)
     after_fail = json.loads(out_path.read_text(encoding="utf-8"))
     assert after_fail["tick"] == 100 and after_fail["game_over"] == 0
-    assert not (out_path.parent / "eye.json.tmp").exists()
 
     # Very next tick (STILL tick=100, view=14, game_over=1!) MUST retry and succeed!
     mod.tick()
     after_retry = json.loads(out_path.read_text(encoding="utf-8"))
     assert after_retry["tick"] == 100 and after_retry["game_over"] == 1
+    assert after_retry["write"] == after_retry["written"]
 
     # Verify tick rewind AND seed change at same tick both trigger fresh writes
     mem.write_i32(GAME_OVER, 0)
@@ -2251,17 +2270,16 @@ def test_wave12_1b_astra5_companion_journal_header_isolation_and_flat_jsonl(tmp_
 def test_wave12_1b_astra6_eye_lua_persistent_double_rename_preserves_prev_and_no_rename_no_truncation(
     tmp_path, monkeypatch
 ):
-    """Astra #6a & #6b:
-    - 6a: When `OUT -> OUT.prev` succeeds and BOTH `OUT.tmp -> OUT` AND rollback `OUT.prev -> OUT`
-      fail persistently across multiple ticks, `OUT.prev` MUST survive untouched (never deleted
-      before a new write succeeds!) and clean up once rename recovers.
-    - 6b: When `os.rename` is unavailable (`os.rename = nil`) and a write/flush/close fails
-      partway (writing only 7 bytes after `"wb"` truncates `OUT`), `eye.lua` MUST immediately
-      restore the full prior valid snapshot bytes to `OUT` and reset dedup state."""
+    """Astra #6a & #6b under single-handle in-place writer:
+    - 6a: When `eye.json` writes fail persistently across multiple ticks (EACCES/ENOSPC),
+      prior valid snapshot survives untouched and commits `game_over=1` cleanly once I/O recovers.
+    - 6b: When `os.rename` is unavailable (`os.rename = nil`) and a write/seek/flush fails
+      partway (writing only 7 bytes), `eye.lua` MUST immediately restore the full prior valid
+      snapshot bytes to `OUT` and reset dedup state."""
     TICK = 0x0117CADC
     GAME_OVER = 0x0117D500
 
-    # --- 6a: Persistent double-rename failure preserves OUT.prev ---
+    # --- 6a: Persistent I/O failure across multiple ticks preserves prior valid snapshot ---
     dir_6a = tmp_path / "eye_6a"
     dir_6a.mkdir()
     monkeypatch.chdir(dir_6a)
@@ -2270,47 +2288,58 @@ def test_wave12_1b_astra6_eye_lua_persistent_double_rename_preserves_prev_and_no
     mem_a.write_i32(TICK, 100)
     mem_a.write_i32(GAME_OVER, 0)
     lua_a, mod_a, out_a = _load_eye_lua(dir_6a, mem_a, allow_bulk=True)
-    prev_a = out_a.parent / "eye.json.prev"
+    lua_a.execute(
+        """
+_G._block_out = false
+local _real_open = io.open
+io.open = function(path, mode)
+  if type(path) == "string" and path:sub(-8) == "eye.json" and (mode == "w+b" or mode == "r+b") then
+    if _G._block_out then
+      return nil, "EACCES", 13
+    end
+    local f, err, code = _real_open(path, mode)
+    if not f then return f, err, code end
+    local proxy = {}
+    function proxy:setvbuf(...) return f:setvbuf(...) end
+    function proxy:seek(...)
+      if _G._block_out then return nil, "EACCES" end
+      return f:seek(...)
+    end
+    function proxy:write(...)
+      if _G._block_out then return nil, "EACCES" end
+      return f:write(...)
+    end
+    function proxy:flush()
+      if _G._block_out then return nil, "EACCES" end
+      return f:flush()
+    end
+    function proxy:close() return f:close() end
+    return proxy
+  end
+  return _real_open(path, mode)
+end
+"""
+    )
 
     mod_a.tick()
     prior_bytes_a = out_a.read_bytes()
     assert json.loads(prior_bytes_a.decode("utf-8"))["game_over"] == 0
 
-    # Allow OUT -> OUT.prev rename, then FAIL BOTH OUT.tmp -> OUT and rollback OUT.prev -> OUT!
-    lua_a.execute(
-        """
-_G._block_final_rename = true
-local _real_rename = os.rename
-os.rename = function(src, dst)
-  if _G._block_final_rename and dst:sub(-8) == "eye.json" then
-    return nil, "EACCES"
-  end
-  return _real_rename(src, dst)
-end
-"""
-    )
-
+    lua_a.execute("_G._block_out = true")
     mem_a.write_i32(GAME_OVER, 1)
-    # Tick 1: moves OUT -> OUT.prev, then both target->OUT and rollback prev->OUT fail!
-    mod_a.tick()
-    assert not out_a.exists()
-    assert prev_a.is_file() and prev_a.read_bytes() == prior_bytes_a
-
-    # Ticks 2 & 3 (persistent failure): OUT.prev MUST NOT be deleted!
-    for _ in range(3):
+    # Ticks 1..4 (persistent failure): prior valid snapshot MUST survive untouched!
+    for _ in range(4):
         mod_a.tick()
-        assert not out_a.exists()
-        assert prev_a.is_file() and prev_a.read_bytes() == prior_bytes_a
+        assert out_a.is_file() and out_a.read_bytes() == prior_bytes_a
 
-    # Tick 4 (rename recovers): OUT gets game_over=1 AND OUT.prev is cleanly removed!
-    lua_a.execute("_G._block_final_rename = false")
+    # Tick 5 (I/O recovers): OUT commits game_over=1 cleanly!
+    lua_a.execute("_G._block_out = false")
     mod_a.tick()
     assert out_a.is_file()
     assert json.loads(out_a.read_text(encoding="utf-8"))["game_over"] == 1
-    assert not prev_a.exists()
 
-    # --- 6b: No-rename (`os.rename = nil`) partial write restores full prior JSON ---
-    for fail_mode in ("write", "flush", "close"):
+    # --- 6b: No-rename (`os.rename = nil`) partial write/seek/flush restores full prior JSON ---
+    for fail_mode in ("write", "flush", "seek"):
         dir_6b = tmp_path / f"eye_6b_{fail_mode}"
         dir_6b.mkdir()
         monkeypatch.chdir(dir_6b)
@@ -2319,30 +2348,32 @@ end
         mem_b.write_i32(TICK, 200)
         mem_b.write_i32(GAME_OVER, 0)
         lua_b, mod_b, out_b = _load_eye_lua(dir_6b, mem_b, allow_bulk=True)
-
-        mod_b.tick()
-        prior_bytes_b = out_b.read_bytes()
-        assert len(prior_bytes_b) > 1000
-        assert json.loads(prior_bytes_b.decode("utf-8"))["game_over"] == 0
-
         lua_b.execute(
             f"""
 os.rename = nil
 _G._fail_mode = "{fail_mode}"
-_G._fail_armed = true
+_G._fail_armed = false
 local _real_open = io.open
 io.open = function(path, mode)
-  if _G._fail_armed and mode == "wb" and path:sub(-8) == "eye.json" then
+  if type(path) == "string" and path:sub(-8) == "eye.json" and (mode == "w+b" or mode == "r+b") then
     local f, err, code = _real_open(path, mode)
     if not f then return f, err, code end
     local proxy = {{}}
-    function proxy:write(s)
+    function proxy:setvbuf(...) return f:setvbuf(...) end
+    function proxy:seek(...)
+      if _G._fail_armed and _G._fail_mode == "seek" then
+        _G._fail_armed = false
+        return nil, "EIO"
+      end
+      return f:seek(...)
+    end
+    function proxy:write(s, ...)
       if _G._fail_armed and _G._fail_mode == "write" then
         _G._fail_armed = false
-        f:write(s:sub(1, 7))
+        f:write("CORRUPT")
         return nil, "ENOSPC"
       end
-      return f:write(s)
+      return f:write(s, ...)
     end
     function proxy:flush()
       if _G._fail_armed and _G._fail_mode == "flush" then
@@ -2351,14 +2382,7 @@ io.open = function(path, mode)
       end
       return f:flush()
     end
-    function proxy:close()
-      if _G._fail_armed and _G._fail_mode == "close" then
-        _G._fail_armed = false
-        f:close()
-        return nil, "EIO"
-      end
-      return f:close()
-    end
+    function proxy:close() return f:close() end
     return proxy
   end
   return _real_open(path, mode)
@@ -2366,6 +2390,12 @@ end
 """
         )
 
+        mod_b.tick()
+        prior_bytes_b = out_b.read_bytes()
+        assert len(prior_bytes_b) > 1000
+        assert json.loads(prior_bytes_b.decode("utf-8"))["game_over"] == 0
+
+        lua_b.execute("_G._fail_armed = true")
         mem_b.write_i32(GAME_OVER, 1)
         mod_b.tick()
         # OUT MUST NOT be truncated to 7 bytes; full prior valid JSON MUST be restored!
@@ -2791,17 +2821,19 @@ os.remove = function(path)
 end
 local _real_open = io.open
 io.open = function(path, mode)
-  if _G._fail_write_once and mode == "wb" and path:sub(-8) == "eye.json" then
+  if type(path) == "string" and path:sub(-8) == "eye.json" and (mode == "w+b" or mode == "r+b") then
     local f, err, code = _real_open(path, mode)
     if not f then return f, err, code end
     local proxy = {}
-    function proxy:write(s)
+    function proxy:setvbuf(...) return f:setvbuf(...) end
+    function proxy:seek(...) return f:seek(...) end
+    function proxy:write(s, ...)
       if _G._fail_write_once then
         _G._fail_write_once = false
-        f:write(s:sub(1, 7))
+        f:write("CORRUPT")
         return nil, "ENOSPC"
       end
-      return f:write(s)
+      return f:write(s, ...)
     end
     function proxy:flush()
       return f:flush()
@@ -2816,16 +2848,17 @@ end
 """
     )
 
-    # 1. Tick 100 succeeds
+    # 1. Tick 100 succeeds; simulate a stale `.prev` holding tick 100 left behind on disk
     mod.tick()
-    snap_100 = json.loads(out_path.read_text(encoding="utf-8"))
-    assert snap_100["tick"] == 100
+    bytes_100 = out_path.read_bytes()
+    assert json.loads(bytes_100.decode("utf-8"))["tick"] == 100
+    prev_path.write_bytes(bytes_100)
 
     # 2. Tick 101 succeeds, but `.prev` removal fails once -> `.prev` still holds tick 100!
     mem.write_i32(TICK, 101)
     lua.execute("_G._fail_remove_once = true")
     mod.tick()
-    bytes_101 = out_path.read_bytes()
+    bytes_101 = out_path.read_bytes().rstrip(b" ")
     assert json.loads(bytes_101.decode("utf-8"))["tick"] == 101
     assert prev_path.is_file()
     assert json.loads(prev_path.read_text(encoding="utf-8"))["tick"] == 100
@@ -2834,11 +2867,11 @@ end
     mem.write_i32(TICK, 102)
     lua.execute("_G._fail_write_once = true")
     mod.tick()
-    restored_bytes = out_path.read_bytes()
+    restored_bytes = out_path.read_bytes().rstrip(b" ")
     assert restored_bytes == bytes_101
     assert json.loads(restored_bytes.decode("utf-8"))["tick"] == 101
 
-    # 4. Next tick retries tick 102 cleanly (dedup state was reset on failure)
+    # 4. Next tick retries tick 102 cleanly (dedup state was reset on failure) and removes stale `.prev`
     mod.tick()
     assert json.loads(out_path.read_text(encoding="utf-8"))["tick"] == 102
     assert not prev_path.exists()
@@ -2846,9 +2879,8 @@ end
 
 def test_wave12_3_astra_lua_consecutive_enospc_rollback_preserves_tick_100(tmp_path, monkeypatch):
     """Astra 12.2 #1: With `os.rename=nil`, tick 100 succeeds, then at tick 101 the next THREE
-    writes targeting `eye.json` write 7 bytes and return `nil, 'ENOSPC'` while `.prev` writes stay
-    unrestricted. Calling `mod.tick()` twice MUST restore the original full tick-100 snapshot and
-    NEVER overwrite `.prev` with the 7-byte truncation!"""
+    writes targeting `eye.json` write 7 bytes and return `nil, 'ENOSPC'`. Calling `mod.tick()`
+    twice MUST restore the original full tick-100 snapshot from `lastGoodBytes` and NEVER lose it!"""
     TICK = 0x0117CADC
     GAME_OVER = 0x0117D500
 
@@ -2860,7 +2892,6 @@ def test_wave12_3_astra_lua_consecutive_enospc_rollback_preserves_tick_100(tmp_p
     mem.write_i32(TICK, 100)
     mem.write_i32(GAME_OVER, 0)
     lua, mod, out_path = _load_eye_lua(run_dir, mem, allow_bulk=True)
-    prev_path = out_path.parent / "eye.json.prev"
 
     lua.execute(
         """
@@ -2868,17 +2899,19 @@ os.rename = nil
 _G._fail_remaining = 0
 local _real_open = io.open
 io.open = function(path, mode)
-  if _G._fail_remaining > 0 and mode == "wb" and path:sub(-8) == "eye.json" then
+  if type(path) == "string" and path:sub(-8) == "eye.json" and (mode == "w+b" or mode == "r+b") then
     local f, err, code = _real_open(path, mode)
     if not f then return f, err, code end
     local proxy = {}
-    function proxy:write(s)
+    function proxy:setvbuf(...) return f:setvbuf(...) end
+    function proxy:seek(...) return f:seek(...) end
+    function proxy:write(s, ...)
       if _G._fail_remaining > 0 then
         _G._fail_remaining = _G._fail_remaining - 1
-        f:write(s:sub(1, 7))
+        f:write("CORRUPT")
         return nil, "ENOSPC"
       end
-      return f:write(s)
+      return f:write(s, ...)
     end
     function proxy:flush()
       return f:flush()
@@ -2903,16 +2936,13 @@ end
     mem.write_i32(TICK, 101)
     lua.execute("_G._fail_remaining = 3")
     mod.tick()
-    # After call 1, write #1 and rollback #2 both failed, so .prev MUST still preserve tick 100 intact!
-    assert prev_path.is_file()
-    assert prev_path.read_bytes() == bytes_100
+    assert lua.globals()._fail_remaining == 1
 
     # Call 2 without advancing tick: write #3 fails, rollback #4 succeeds -> tick 100 restored!
     mod.tick()
     restored = out_path.read_bytes()
     assert restored == bytes_100
     assert json.loads(restored.decode("utf-8"))["tick"] == 100
-    assert not prev_path.exists()
 
     # Call 3 (all writes now unrestricted): tick 101 commits cleanly!
     mod.tick()

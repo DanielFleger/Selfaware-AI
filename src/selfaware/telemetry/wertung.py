@@ -286,7 +286,7 @@ def _ziel(intent):
 RECORD = re.compile(
     r"^match_.+\.jsonl\.gz$"
 )  # a record of the new SamurAI (ai/record/record.py, new_path)
-_RECORD_MODULE = []
+_RECORD_MODULE = {}
 
 
 def is_record(path):
@@ -295,17 +295,18 @@ def is_record(path):
     return bool(RECORD.match(name)) and ".snapshots" not in name
 
 
-def record_module():
-    """ai/record/record.py, loaded by its path: ai/ is no package. It is the one place that knows a record's shape."""
-    if not _RECORD_MODULE:
+def record_module(name="record"):
+    """ai/record/record.py, loaded by its path: ai/ is no package. It is the one place that knows a record's shape. `name`: "memory" for
+    what a match teaches (ai/record/memory.py)."""
+    if name not in _RECORD_MODULE:
         import importlib.util
 
-        path = os.path.join(workspace.ROOT, "ai", "record", "record.py")
-        spec = importlib.util.spec_from_file_location("samurai_record", path)
+        path = os.path.join(workspace.ROOT, "ai", "record", name + ".py")
+        spec = importlib.util.spec_from_file_location("samurai_" + name, path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        _RECORD_MODULE.append(module)
-    return _RECORD_MODULE[0]
+        _RECORD_MODULE[name] = module
+    return _RECORD_MODULE[name]
 
 
 def record_place(path):

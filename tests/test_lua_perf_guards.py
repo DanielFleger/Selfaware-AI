@@ -423,7 +423,7 @@ def test_eye_json_equivalence_at_fire_and_empty_objects(tmp_path, monkeypatch):
     assert snap["map"] == "Dicht gedrängt!"
     assert snap["tick"] == 250 and snap["view"] == MATCH and snap["seed"] == 987654321
     assert snap["game_over"] == 1
-    assert set(snap["cost"].keys()) == {"n", "last", "max", "sum"}
+    assert set(snap["cost"].keys()) == {"n", "last", "max", "sum", "read"}
     assert len(snap["players"]) == 8
 
     pl2 = snap["players"][1]
@@ -1179,7 +1179,7 @@ def test_eye_lua_refreshes_snapshot_and_resets_cost_on_seed_only_change(tmp_path
     assert snap2["game_over"] == 0
     assert snap2["seed"] == 2222
     assert snap2["map"] == "Map Beta"
-    assert snap2["cost"] == {"n": 0, "last": 0, "max": 0, "sum": 0}
+    assert snap2["cost"] == {"n": 0, "last": 0, "max": 0, "sum": 0, "read": 0}
 
     # Next tick records only Match 2's 300 us write, not Match 1's 80,000 us spike
     mem[TICK] = 102

@@ -1,0 +1,65 @@
+"""Where a siege engine stands: only what it reaches counts, and a place out of his shooters' reach comes first."""
+
+import importlib.util
+import pathlib
+import random
+
+HERE = pathlib.Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location(
+    "tested_emplacement", HERE.parent / "ai" / "brain" / "emplacement.py"
+)
+emplacement = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(emplacement)
+
+
+def field(low, high):
+    return [(x, y) for y in range(low, high) for x in range(low, high)]
+
+
+def test_a_place_out_of_reach_of_his_archer_comes_first_and_a_better_one_under_fire_after_it():
+    targets, archer = [(50, 0, 10), (59, 0, 7)], (50, 0, 43)
+    found = emplacement.stands([(0, 0), (9, 0)], targets, [archer], 50)
+    assert found == [((0, 0), 10, 0), ((9, 0), 17, 1)]
+
+
+def test_a_place_that_reaches_no_more_under_fire_is_not_named():
+    found = emplacement.stands([(0, 0), (9, 0)], [(50, 0, 10)], [(50, 0, 43)], 50)
+    assert [stand.place for stand in found] == [(0, 0)]
+
+
+def test_nothing_in_reach_is_no_place():
+    assert emplacement.stands(field(0, 5), [(90, 90, 10)], [], 20) == []
+    assert emplacement.stands([], [(1, 1, 10)], [], 20) == []
+
+
+def test_among_equal_places_the_nearest_to_home_is_taken():
+    [found] = emplacement.stands([(0, 0), (3, 0), (8, 0)], [(10, 0, 5)], [], 40, home=(9, 0))
+    assert found.place == (8, 0)
+
+
+def test_the_edge_of_the_reach_counts_as_in_reach_like_in_the_game():
+    assert emplacement.stands([(0, 0)], [(3, 4, 1)], [], 5)
+    assert not emplacement.stands([(0, 0)], [(4, 4, 1)], [], 5)
+
+
+def test_the_targets_in_reach_come_the_most_valuable_first():
+    targets = [(3, 0, 1), (9, 0, 5), (2, 0, 5), (40, 0, 99)]
+    assert emplacement.in_reach((0, 0), targets, 10) == [(2, 0, 5), (9, 0, 5), (3, 0, 1)]
+
+
+def test_the_quick_sum_is_the_same_as_measuring_every_distance():
+    chance = random.Random(7)
+    circles = [
+        (
+            chance.randrange(-10, 60),
+            chance.randrange(-10, 60),
+            chance.randrange(1, 40),
+            chance.randrange(1, 9),
+        )
+        for _ in range(40)
+    ]
+    rows = emplacement.spread(circles, (0, 0), (49, 39))
+    for x in range(50):
+        for y in range(40):
+            covered = [w for cx, cy, r, w in circles if (cx - x) ** 2 + (cy - y) ** 2 <= r**2]
+            assert rows[y][x] == sum(covered)

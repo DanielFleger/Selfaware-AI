@@ -222,6 +222,7 @@ ALL_NAMES = {
     LEATHER: "leather",
     IRON_ARMOR: "iron_armor",
 }
+BOUGHT = ()  # Balance-agnostic: bread and ale are weighed by live market prices/ROI across Vanilla and Ascension, never hardcoded out
 FROM_THE_MAP = (
     STONE,
     IRON,
@@ -473,6 +474,12 @@ def by_place(ware, way, price, wood, month, *, iron=0, rules=None, fear=0):
         / round_ticks(ware, way)
         * a_round(ware, price, wood, iron=iron, rules=rules, fear=fear)
     )
+
+
+def from_the_start(ware, way, ticks):
+    """The share of `ticks` that has come in as wares when they are over, for a new workshop: on the mean its man is in the middle
+    of a round then (as ground.from_the_start says it of a farm and a mine)."""
+    return max(0.0, 1 - round_ticks(ware, way) / 2 / ticks)
 
 
 def choose(

@@ -592,10 +592,11 @@ def test_wave_plan_reuses_fire_identically():
 
     res = wave.plan(offers, 4, 60000.0, hits, steps, 0.004)
     assert res[0]
-    # Recompute played() with fire=None and verify exact match
+    # Recompute played() with fire=None using proportional active health and verify exact match
     count, gain, lost, ticks = res
-    lead = max(len(w) for o in offers.values() for w, _ in o.sides)
-    ref_gain, ref_lost = wave.played(offers, count, lead, steps, hits, 60000.0, 0.004)
+    lead = max(len(w) for nr in count for w, _ in offers[nr].sides)
+    active = 60000.0 * sum(count.values()) / 4
+    ref_gain, ref_lost = wave.played(offers, count, lead, steps, hits, active, 0.004)
     assert abs(gain - ref_gain) < 1e-11 and abs(lost - ref_lost) < 1e-11
 
 

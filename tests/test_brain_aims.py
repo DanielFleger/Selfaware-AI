@@ -18,7 +18,7 @@ HOME = (160, 200)
 KEEP, LORD_AT = (250, 200), (252, 202)
 FAR, FAR_LORD = (245, 150), (247, 152)
 ARCHER, SPEARMAN, SWORDSMAN, LORD, ASSASSIN = 22, 24, 27, 55, 73
-HOVEL, GRANARY, MARKET, POST = 1, 19, 26, 8
+HOVEL, GRANARY, MARKET, QUARRY = 1, 19, 26, 20  # source: the building numbers of raid.WORTH
 LATE = 20000
 PLENTY = {"gold": 0, "income": 1.0, "fire": 0, "arrivals": 50.0}
 
@@ -30,12 +30,12 @@ def house(number, kind, at, owner=HIS, burns=False):
 CASTLE = [
     house(1, GRANARY, (242, 214)),
     house(2, MARKET, (260, 188)),
-    house(3, POST, (262, 212)),
+    house(3, QUARRY, (262, 212)),
     house(4, HOVEL, (238, 186)),
 ]
 THEIRS = [house(21, GRANARY, (235, 160), owner=OTHER), house(22, MARKET, (255, 158), owner=OTHER)]
 # more of his than a few men have done with before others can join them
-VILLAGE = [house(40 + n, POST, (222 + 9 * (n % 6), 214 + 9 * (n // 6))) for n in range(12)]
+VILLAGE = [house(40 + n, QUARRY, (222 + 9 * (n % 6), 214 + 9 * (n // 6))) for n in range(12)]
 
 
 def picture(foes=(), houses=CASTLE, tick=LATE, means=PLENTY, **more):
@@ -92,6 +92,15 @@ def under_fire(archers=5):
 # --- what there is to have, and what it costs ---
 
 
+def test_who_leaves_an_open_workplace_for_good_costs_what_he_would_have_brought_there():
+    s = {"means": {"idle": -4, "open": 4, "jobs": 0.4}}
+    assert aims.work_lost(s, 2, 1000) == pytest.approx(200)
+    assert aims.work_lost(s, 9, 1000) == pytest.approx(400)  # more than four nobody waits for
+    s["means"] = {"idle": 5, "open": 4, "jobs": 0.4}
+    assert aims.work_lost(s, 5, 1000) == 0 and aims.work_lost(s, 6, 1000) == pytest.approx(100)
+    assert aims.work_lost({}, 5, 1000) == 0
+
+
 def test_with_his_lord_falls_all_he_has():
     s = picture(foes=guard(3) | guard(2, SWORDSMAN, first=600))
     s["field_kinds"] = {HIS: {ARCHER: 4}, OTHER: {ARCHER: 50}}
@@ -143,7 +152,9 @@ def test_the_soldiers_who_do_not_come_any_more_are_lost_once():
 def test_at_his_houses_the_same_soldiers_count_once_too():
     s, reckoning = picture(houses=TRAINS), aims.Aims()
     (all_of_them,) = reckoning.raids(s, HIS, HOME, [12], 12)
-    assert all_of_them.gold == pytest.approx(aims.FELT * aims.fortune(s, HIS)), "in one wave"
+    # his barracks at what the soldiers cost who do not come (raid.TRAINS), the others for what they have beside that
+    others = aims.FELT * sum(h.worth - h.same for h in TRAINS[1:])
+    assert all_of_them.gold == pytest.approx(raid.TRAINS[BARRACKS] + others), "in one wave"
     one_by_one = {
         n: aims.wave.Offer(h.worth, 2, [([0], 0)], same=h.same) for n, h in enumerate(TRAINS)
     }
@@ -345,9 +356,7 @@ def test_who_has_assassins_himself_may_have_them_beside_his_lord():
         assert castle.hidden[0] == (there[0][0] if there else 0)
         return castle.hiding, reckoning.expect(castle, castle.fresh(12), 1000)[1]
 
-    his = {
-        "his_assassins": {HIS: aims.Unseen(12, 8, math.inf)}
-    }  # four of the twelve are not at his castle
+    his = {"his_assassins": {HIS: aims.Unseen(12, 8)}}  # four of the twelve are not at his castle
     hides, likely = reckoned(**his)
     assert hides == 8 and 0 < likely < 1 == reckoned()[1]
     # those she sees are no secret any more
@@ -355,7 +364,7 @@ def test_who_has_assassins_himself_may_have_them_beside_his_lord():
         reckoned(**his, defence_kinds={HIS: {ASSASSIN: 3}}, field_kinds={HIS: {ASSASSIN: 1}})[0]
         == 4
     )
-    few = {HIS: aims.Unseen(2, 2, math.inf)}
+    few = {HIS: aims.Unseen(2, 2)}
     assert reckoned(his_assassins=few, defence_kinds={HIS: {ASSASSIN: 3}})[0] == 0
     # and a man of hers who is near enough sees for her
     x, y = LORD_AT
@@ -434,6 +443,14 @@ def test_hiding_is_observation_only_and_never_projects_own_recruits():
     chances = {aim.men: aim.chance for aim in aims.Aims().storms(s, HIS, HOME, 12)}
     later = [men for men in chances if men > 12]
     assert later and max(chances[men] for men in later) > chances[12]
+
+
+def test_she_waits_for_more_men_without_making_up_more_assassins_of_his():
+    s = picture(his_assassins={HIS: aims.Unseen(12, 8)}, stake=4000)
+    s["scene"] = MEADOW.looks(s)
+    reckoning = aims.Aims()
+    entry = reckoning.way(s, HIS, HOME).entry
+    assert [reckoning.castle(s, HIS, entry, then).hiding for then in (LATE, 2 * LATE)] == [8, 8]
 
 
 @pytest.mark.parametrize(
@@ -580,27 +597,29 @@ def test_all_her_men_at_once_are_worth_more_than_a_few_now():
     assert best.rate > 1.5 * storms[min(storms)].rate
 
 
-@pytest.mark.parametrize(
-    ("more", "means", "ticks"),
-    [
-        (
-            10,
-            {"gold": 1000, "income": 0.5},
-            1200,
-        ),  # what comes in is enough: 600 gold in 1,200 ticks
-        (10, {"gold": 1000, "income": 0.1}, 4800 + 120 / 0.25),  # 480 until her castle brings more
-        (10, {"gold": 0, "income": 0.1}, 6000),  # there is nothing to put into it
-        (10, {"gold": 0, "income": 0.0}, math.inf),
-        (10, {"gold": 1000, "income": 0.5, "fire": 0, "arrivals": 200.0}, 2000),
-        (10, {"gold": 1000, "income": 0.5, "fire": 0, "arrivals": None}, math.inf),
-    ],
-)
-def test_when_her_castle_comes_first_the_men_are_there_much_later(more, means, ticks):
-    waits, later = aims.castle_first(PLENTY | {"fire": 99} | means, more)
-    assert waits == pytest.approx(ticks)
-    assert later["gold"] == 0 and later["income"] - means["income"] == pytest.approx(
-        means["gold"] * aims.YIELDS
-    )
+# --- what trains his soldiers goes first ---
+
+
+def test_a_post_counts_for_the_soldiers_who_do_not_come_and_a_granary_for_all_its_food():
+    post, hovel = house(9, 8, (262, 224)), house(4, HOVEL, (238, 186))
+    assert post.felt(aims.FELT).razed == raid.TRAINS[8] > 10 * hovel.felt(aims.FELT).razed
+    granary = house(1, GRANARY, (242, 214))
+    assert granary.felt(aims.FELT).razed == granary.worth > granary.felt(aims.FELT).worth
+
+
+def test_his_lord_stays_in_the_reckoning_while_he_can_raise_soldiers():
+    post = house(9, 8, (262, 224))
+    found = aims.Aims().offers(picture(foes=guard(12), houses=[*CASTLE, post]), HIS, HOME, 6)
+    assert {aim.what for aim in found} == {"houses", "lord"}
+    best = {what: max(a.rate for a in found if a.what == what) for what in ("houses", "lord")}
+    assert best["houses"] > best["lord"], "and what trains his soldiers brings more for the time"
+
+
+def test_who_raises_nobody_any_more_presses_her_less():
+    post = house(9, 8, (262, 224))
+    strong = aims.presses(picture(foes=guard(12), houses=[post], stake=4000), HIS)
+    weak = aims.presses(picture(foes=guard(3), houses=[], stake=4000), HIS)
+    assert 1 >= strong > 3 * weak > 0
 
 
 # --- which of all that, and when ---
@@ -781,11 +800,11 @@ def test_with_nothing_worth_it_nobody_goes():
 def test_from_afar_his_houses_count_as_far_as_they_are_worth_the_fire():
     calm = aims.Aims().raids(picture(), HIS, HOME, [4, 8], 8)
     assert [aim.men for aim in calm] == [4, 8] and all(aim.what == "houses" for aim in calm)
-    assert calm[1].gold == pytest.approx(aims.FELT * sum(h.worth for h in CASTLE)), (
+    assert calm[1].gold == pytest.approx(sum(h.felt(aims.FELT).razed for h in CASTLE)), (
         "all of them, and nobody falls"
     )
     human = aims.Aims().raids(picture(rulers={}), HIS, HOME, [8], 8)
-    assert human[0].gold == pytest.approx(sum(h.worth for h in CASTLE)), "he feels all of it"
+    assert human[0].gold == pytest.approx(sum(h.razed for h in CASTLE)), "he feels all of it"
     assert calm[1].work < calm[0].work, "more men are done sooner"
     # archers all around: whichever side they stand on somebody shoots at them
     ring = {
@@ -794,14 +813,16 @@ def test_from_afar_his_houses_count_as_far_as_they_are_worth_the_fire():
     }
     shot = aims.Aims().raids(picture(foes=ring, rulers={}), HIS, HOME, [8], 8)
     assert shot[0].gold < human[0].gold and shot[0].lost > 0
-    assert not aims.Aims().raids(picture(foes=ring), HIS, HOME, [8], 8), "for that nobody goes"
+    small = picture(foes=ring, houses=[h for h in CASTLE if h.kind != GRANARY])
+    assert not aims.Aims().raids(small, HIS, HOME, [8], 8), "for that nobody goes"
+    assert aims.Aims().raids(picture(foes=ring), HIS, HOME, [8], 8), "but for his food they do"
 
 
 def test_what_falls_to_those_who_are_there_falls_without_these():
     alone = aims.Aims().raids(picture(), HIS, HOME, [8], 8)[0]
     assert aims.Aims().raids(picture(), HIS, HOME, [8], 8, helpers=30) == []
     # one man alone would take them too long, so with him there is still something to do
-    many = [house(30 + n, POST, (232 + 5 * n, 225)) for n in range(6)]
+    many = [house(30 + n, QUARRY, (232 + 5 * n, 225)) for n in range(6)]
     helped = aims.Aims().raids(picture(houses=many), HIS, HOME, [8], 8, helpers=1)
     assert (
         not helped
@@ -980,6 +1001,27 @@ def box(west):
     walls = {(x - west, y + n) for n in range(-12, 13)} | {(x + 12, y + n) for n in range(-12, 13)}
     walls |= {(x + n, y + side) for n in range(-west, 13) for side in (-12, 12)}
     return Ground((150, 140), (279, 269), walls)
+
+
+def test_siege_competes_with_the_march_to_the_same_post():
+    engines = load("../hands/engines")
+    post = house(7, 8, (245, 196))  # source: raid.TRAINS, mercenary post
+    kind = 40  # source: hands/engines.py, trebuchet
+    work = 1800  # source: synthetic duration for the comparison, not measured
+    shot = aims.Siege.from_site(engines, kind, (180, 200), post.number, work)
+    s = picture(houses=[post], siege=[shot], unreachable={900})
+    council = aims.Aims()
+    assert council.choose(s, 6).now.what == "houses"
+    s["scene"] = box(12).looks(s)
+    best = council.choose(s, 6).now
+    assert best.siege == shot and best.gold == post.razed - engines.price(kind)
+    assert best.rate == max(a.rate for a in council.looked_at)
+    for bad in (
+        shot._replace(place=(150, 140)),
+        shot._replace(cost=post.razed),
+        shot._replace(work=work * 10),
+    ):
+        assert council.choose(dict(s, siege=[bad]), 6).now.what == "houses"
 
 
 def test_they_gather_where_no_wall_ends_right_before_his_lord():
@@ -1162,11 +1204,21 @@ def test_the_castle_of_a_lord_she_knows_grows_as_those_of_her_matches_did():
     assert reckoning.growth(dict(s, tick=6000), HIS, 6000) == (0, 1), "she is there already"
 
 
+def test_recorded_castle_grows_during_the_approach_even_after_a_pause():
+    s = picture(foes=guard(24, ARCHER), tick=2865, rulers={HIS: 13})
+    assert aims.Aims().growth(s, HIS, 3750) == (12, 28 / 24)
+    assert garrison.at(13, False, 750) == 0  # no hidden assassins in the forecast
+
+
 def test_any_other_castle_gets_half_of_what_it_got_in_the_last_two_months_and_then_half_of_that():
     foes = guard(4, SWORDSMAN, first=600) | guard(9, ARCHER, first=700)
     s, reckoning = picture(foes=foes, tick=2000, rulers={}), aims.Aims()
-    # nothing is known of it at the first look
-    assert reckoning.growth(s, HIS, 6000) == (0, 1)
+    expected = (
+        garrison.comes(None, False, 2000, 6000),
+        1 + garrison.comes(None, True, 2000, 6000) / 9,
+    )
+    assert reckoning.growth(s, HIS, 6000) == expected
+    assert expected[0] > 0 and expected[1] > 1
     # four more who fight and three more who shoot, at once or in all of that time
     grown = dict(s, defence_kinds={HIS: {SWORDSMAN: 8, ARCHER: 12}})
     for tick in (2100, 2000 + aims.WATCHED):
@@ -1177,10 +1229,14 @@ def test_any_other_castle_gets_half_of_what_it_got_in_the_last_two_months_and_th
     assert len(reckoning.looks[HIS]) == 3, "one look a tick, however often she asks"
     # what came longer ago than that says nothing any more
     later = dict(grown, tick=2101 + 2 * aims.WATCHED)
-    assert reckoning.growth(later, HIS, 9000) == (0, 1)
+    fallback = garrison.comes(None, False, later["tick"], 9000)
+    assert reckoning.growth(later, HIS, 9000) == (fallback, 1)
     # and whom she has killed there does not count the other way
     fewer = dict(later, tick=later["tick"] + 100, defence_kinds={HIS: {ARCHER: 9}})
-    assert reckoning.growth(fewer, HIS, 9000) == (0, 1)
+    assert reckoning.growth(fewer, HIS, 9000) == (
+        garrison.comes(None, False, fewer["tick"], 9000),
+        1,
+    )
 
 
 def test_what_has_come_to_a_castle_since_she_looked_there_last_counts_however_long_ago_that_was():
@@ -1300,7 +1356,7 @@ def test_what_helpers_lose_is_not_lost_twice():
 
 def test_men_for_his_houses_who_are_missing_come_later_too():
     # five houses far from each other: two of them do not take all of it before the others are there
-    many = [house(30 + n, POST, (225 + 12 * n, 220 - 11 * (n % 2))) for n in range(5)]
+    many = [house(30 + n, QUARRY, (225 + 12 * n, 220 - 11 * (n % 2))) for n in range(5)]
     s, reckoning = picture(houses=many), aims.Aims()
     few, more = reckoning.raids(s, HIS, HOME, [2, 4], 2)
     assert (few.men, few.waits) == (2, 0)

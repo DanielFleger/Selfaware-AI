@@ -74,7 +74,8 @@ AT_A_TREE = 6  # source: own choice SAI 24.12.2026, not measured - Daniel's to d
 HUT_DOOR = (
     1,
     3,
-)  # source: measured 30.12.2026 in 57 recorded lists of buildings (1840 of 1999 huts open below the middle of their 3x3 footprint)
+)  # source: measured 30.12.2026 in 57 recorded lists of buildings (DD-Berichte/SAI/belege/2026-12-30_wirtschaft/tuer_der_huetten.txt):
+# 1840 of 1999 huts open below the middle of their three tiles
 CROWD = 4  # source: reckoned 26.12.2026 for ten and twenty huts on places 2 and 3 of Green Haven (belege/
 # 2026-12-25_eroeffnung/huetten_verteilt.txt): a hut she has already ordered for a tree counts like so many tiles of way.
 # By tick 12000 it makes no difference (0, 4, 8, 12, 20 tiles and one hut a tree lie within 5 in a hundred); by tick

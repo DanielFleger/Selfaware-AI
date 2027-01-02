@@ -160,6 +160,9 @@ MORE = 1.2  # source: own choice SAI 26.12.2026, not measured - Daniel's to deci
 # next may cost so many times what the planned one costs
 ROUND_IT = 10  # source: own choice SAI 26.12.2026 - when the first side of the last house is met, a tree goes on for so many
 # tiles: another side of it may be the one that is covered
+FAR_OFF = 39  # source: measured 30.12.2026 in the 14 latest matches (belege/2026-12-30_partie-verbuendet, warten_ferne.txt)
+# An assassin who stood 27 to 38 tiles from the nearest shooter lost 0.20 to 0.76 health in a tick, at 39 to 47 tiles 0.00 to 0.02: his
+# soldiers walk about, and one of them comes near enough to see him. Whoever finds no cover waits so far from every shooter.
 # So near to the corner of a gate of his her men find it shut. It shuts for an enemy nearer than 25 tiles to that corner, at most 110
 # ticks after he has come so near, and in these they walk 7 tiles. source: the game's code, 0x004224F0 (every 50 ticks) and
 # 0x00532BA0 (whom it looks at, every 40 or 60); seen 27.12.2026 (belege/2026-12-26_burgring/ergebnisse/r8_im_spiel_6.txt)
@@ -1566,15 +1569,21 @@ class Scene:
         return bool(self.who[cell])
 
     def covered(self, tile):
-        """Whether an assassin can wait there: nobody sees him, and no shooter has a free line to him."""
-        cell = ways.cell(tile)
-        if not self._who_overridden():
-            return not self.level[cell] and not self.aim._has_shot_at(cell)
-        return not self.level[cell] and not self.who[cell]
+        """Whether an assassin can wait there: nobody sees him, and no shooter has a free line to him, however far off he stands. Those who
+        waited 22 to 28 tiles from the nearest shooter lost 12,000 to 28,060 health in each of three matches of 30.12.2026: a soldier
+        walks up, sees them, and then all who have a line shoot (belege/2026-12-30_partie-probe, wo_getroffen_*.txt)."""
+        return not self.level[ways.cell(tile)] and not self.shot(tile)
 
     def _far_off(self, cell):
-        """Whether `cell` lies strictly beyond every visible shooter's live effective range (`self.reach`)."""
+        """Whether `cell` is safely outside shooter reach: empirically `FAR_OFF` tiles under Vanilla
+        `REACH`, or strictly beyond every visible shooter's live effective range (`self.reach`) when
+        modded/custom shooter ranges are active."""
         x, y = cell % WIDE, cell // WIDE
+        if self.reach is REACH:
+            return all(
+                max(abs(at % WIDE - x), abs(at // WIDE - y)) >= FAR_OFF
+                for _, at, _ in self.shooters
+            )
         reach_map = self.reach
         for _, at, kind in self.shooters:
             r = reach_map.get(kind, 0)
@@ -1586,7 +1595,7 @@ class Scene:
 
     def safe(self, tile):
         """Whether her men can wait safely there: behind cover from every shooter (`covered`) or
-        strictly outside every visible shooter's live effective range (`self.reach`)."""
+        outside shooter standoff distance (`_far_off`)."""
         return self.covered(tile) or self._far_off(ways.cell(tile))
 
     def quiet(self, tile):
@@ -2068,31 +2077,23 @@ class Scene:
         end = next((n for n, tile in enumerate(rest) if tile in beside), len(rest) - 1)
         return tiles[:at] + rest[: end + 1]
 
-    def out(self, start, price, waits=False, *, pace=PACE):
-        """The way out of their sight on which her men lose least, as tiles; only the start when they are out of it.
-
-        When `waits=False` (default, backward compatible): stops at the cheapest unseen tile (`not self.level[cell]`).
-        When `waits=True`: prefers an unseen tile strictly outside every visible shooter's live effective range
-        (`self.reach`), else a covered unseen tile (`not self.who[cell]`) within `ROUND_IT`, else the first unseen tile."""
+    def out(self, start, price, waits=True, *, pace=PACE):
+        """The way out of their sight on which her men lose least, as tiles; only the start when they are out of it. Where hardly farther
+        off (ROUND_IT) house, wall or hill stand between them and every shooter, it leads there (covered), else until every shooter
+        is FAR_OFF (or outside live `self.reach` under modded ranges). Whoever is to wait goes that far in any case, and stands behind
+        something nearer only when he does not get there.
+        `waits`: whether somebody is to wait there; else it ends out of sight (or covered within `ROUND_IT`), for what it costs to get away."""
         start = self.map.footing(tuple(start), start, ASSASSIN)
         first, link, harm, gates = ways.cell(start), self.map.link, self._harm, self.gates
         costs, before, line = {first: 0.0}, {first: None}, [(0.0, first)]
-        if not waits:
-            while line:
-                cost, cell = heappop(line)
-                if not self.level[cell]:
-                    return way_to(cell, before)
-                for off in STEPS[link[cell]]:
-                    there = cell + off
-                    if there in gates:
-                        continue
-                    new = cost + pace * (price + harm(there))
-                    if new < costs.get(there, math.inf):
-                        costs[there], before[there] = new, cell
-                        heappush(line, (new, there))
-            return [start]
-
-        max_live_reach = max((self.reach.get(kind, 0) for _, _, kind in self.shooters), default=0)
+        far_span = (
+            FAR_OFF
+            if self.reach is REACH
+            else max(
+                ROUND_IT,
+                max((self.reach.get(kind, 0) for _, _, kind in self.shooters), default=0) + 1,
+            )
+        )
         unseen = far = behind = None
         near = most = math.inf
         while line:
@@ -2100,22 +2101,21 @@ class Scene:
             if cost > most or (far is not None and cost > near):
                 break
             if not self.level[cell]:
-                is_far = self._far_off(cell)
                 unshot = (
                     not self.aim._has_shot_at(cell)
                     if not self._who_overridden()
                     else not self.who[cell]
                 )
                 if unshot and cost <= near:
-                    if is_far:
+                    if not waits or self._far_off(cell):
                         return way_to(cell, before)
                     if behind is None:
                         behind = cell
                 if unseen is None:
                     unseen = cell
                     near = cost + ROUND_IT * pace * price
-                    most = cost + max(ROUND_IT, max_live_reach + 1) * pace * price
-                if far is None and is_far:
+                    most = cost + far_span * pace * price if waits else near
+                if waits and far is None and self._far_off(cell):
                     far = cell
             for off in STEPS[link[cell]]:
                 there = cell + off

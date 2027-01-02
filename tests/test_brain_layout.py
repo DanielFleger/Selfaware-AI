@@ -116,80 +116,10 @@ def trees_at(corner, count):
     return [(corner[0] + i % 5, corner[1] + i // 5) for i in range(count)]
 
 
-def test_a_hut_goes_to_the_tree_nearest_to_her_keep():
-    near, far = (HOME[0] + 30, HOME[1]), (HOME[0] + 50, HOME[1])
-    assert layout.grove([far, near], HOME) == near
-    assert layout.grove([], HOME) is None
-
-
-def test_a_tree_has_room_for_three_huts_and_the_next_hut_goes_to_the_next_tree():
-    # Daniel 06.10.2026: a tree gives three loads - three huts close to a tree are better than scattered ones
-    near, far = (HOME[0] + 30, HOME[1]), (HOME[0] + 50, HOME[1])
-    huts = [(near[0] + i, near[1] + 2) for i in range(layout.HUTS_PER_TREE)]
-    assert layout.grove([far, near], HOME, huts=huts[:-1]) == near
-    assert layout.grove([far, near], HOME, huts=huts) == far
-
-
-def test_her_huts_spread_over_the_near_trees_and_then_come_back_to_the_first():
-    # Daniel 25.12.2026: a good ten woodcutters, well spread, at the near wood around the stockpile -
-    # and 06.10.2026: three huts at a tree
-    depot = (HOME[0] - 24, HOME[1])
-    first = (depot[0] - 5, depot[1])
-    second = (
-        depot[0] - 5 - layout.CROWD // 2,
-        depot[1],
-    )  # farther, but by less than one hut at the first tree counts
-    far = (
-        second[0] - layout.HUTS_PER_TREE * layout.CROWD,
-        depot[1],
-    )  # farther than a third hut there counts
-    trees, ordered, taken = [far, second, first], {}, []
-    for number in range(8):
-        tree = layout.grove(trees, HOME, huts=list(ordered), ordered=ordered, depot=depot)
-        ordered[(HOME[0], HOME[1] + number)] = tree
-        taken.append(tree)
-    assert taken[:5] == [first, second, first, second, first]
-    assert taken.count(first) == taken.count(second) == layout.HUTS_PER_TREE
-
-
-def test_two_trees_at_one_spot_have_room_for_six_huts():
-    pair = [(HOME[0] + 30, HOME[1]), (HOME[0] + 31, HOME[1])]
-    far = (HOME[0] + 50, HOME[1])
-    huts = [(pair[0][0], pair[0][1] + 1 + i % 3) for i in range(2 * layout.HUTS_PER_TREE - 1)]
-    assert layout.grove(pair + [far], HOME, huts=huts) in pair
-    assert layout.grove(pair + [far], HOME, huts=huts + [(pair[0][0] + 2, pair[0][1])]) == far
-
-
-def test_where_every_tree_has_its_huts_no_hut_is_built():
-    # the second checker's P3: "the nearest tree" then got hut after hut, up to 64
-    tree = (HOME[0] + 30, HOME[1])
-    huts = [(tree[0], tree[1] + 1)] * layout.HUTS_PER_TREE
-    assert layout.grove([tree], HOME, huts=huts) is None
-
-
-def test_a_hut_counts_at_the_tree_it_was_ordered_for_wherever_it_came_to_stand():
-    # the game finds the place for a hut, and it can lie far from the tree: in team probe 12 the huts ordered for one
-    # tree stood 19 tiles from it at the median. Counted by where they stood, the tree had room for ever
-    near, far = (HOME[0] + 30, HOME[1]), (HOME[0] + 50, HOME[1])
-    huts = [(near[0], near[1] + 15 + i) for i in range(layout.HUTS_PER_TREE)]
-    assert (
-        layout.grove([far, near], HOME, huts=huts) == near
-    )  # where they stand they count at no tree
-    ordered = dict.fromkeys(huts, near)
-    assert layout.grove([far, near], HOME, huts=huts, ordered=ordered) == far
-    # a tree no place is left at is passed over, whatever huts it has
-    assert layout.grove([far, near], HOME, full=[near]) == far
-    assert layout.grove([near], HOME, full=[near]) is None
-
-
 def test_a_tree_beyond_her_reach_is_taken_only_when_none_stands_within():
     within, beyond = (HOME[0] + 55, HOME[1]), (HOME[0] + 70, HOME[1])
-    full = [(within[0], within[1] + 1)] * layout.HUTS_PER_TREE
-    assert layout.grove([beyond, within], HOME, reach=60) == within
-    assert (
-        layout.grove([beyond, within], HOME, huts=full, reach=60) is None
-    )  # no room left in reach: no hut
-    assert layout.grove([beyond], HOME, reach=60) == beyond
+    assert layout.for_huts([beyond, within], HOME, reach=60) == [within]
+    assert layout.for_huts([beyond], HOME, reach=60) == [beyond]
 
 
 def test_a_hut_does_not_go_to_the_trees_at_her_granary_where_farms_can_stand():
@@ -197,13 +127,12 @@ def test_a_hut_does_not_go_to_the_trees_at_her_granary_where_farms_can_stand():
     granary = (HOME[0] + 25, HOME[1] - 18)
     palms = trees_at((granary[0] + 3, granary[1] + 3), 40)
     wood = trees_at((HOME[0] - 40, HOME[1]), 12)
-    assert layout.grove(palms + wood, HOME) in palms  # without a granary the nearer trees win
-    assert layout.grove(palms + wood, HOME, [granary]) in wood
+    assert set(layout.for_huts(palms + wood, HOME)) == set(palms + wood)
+    assert set(layout.for_huts(palms + wood, HOME, [granary])) == set(wood)
     edge = (granary[0] + layout.FARMLAND, granary[1])
-    assert (
-        layout.grove([edge], HOME, [granary]) is None
-    )  # the last tile of the farmland is still farmland
-    assert layout.grove([(edge[0] + 1, edge[1])], HOME, [granary]) == (edge[0] + 1, edge[1])
+    assert layout.for_huts([edge], HOME, [granary]) == []  # the last tile is still farmland
+    beside = (edge[0] + 1, edge[1])
+    assert layout.for_huts([beside], HOME, [granary]) == [beside]
 
 
 SIZES = {
@@ -402,16 +331,6 @@ def test_the_room_for_a_ware_is_what_its_parts_lack_and_every_empty_part():
     assert layout.room(parts[:3], 16, 16) == 0  # ale: every part holds something else
     assert layout.room([(16, 20, 16, (1, 1))], 16, 16) == 0  # a part above its limit takes nothing
     assert layout.room(None, wood, 48) is None
-
-
-def test_the_nearest_tree_to_her_stockpile_is_taken_where_she_has_moved_it():
-    near_keep, near_stockpile = (
-        trees_at((HOME[0] + 12, HOME[1]), 4),
-        trees_at((HOME[0] - 30, HOME[1]), 4),
-    )
-    trees = near_keep + near_stockpile
-    assert layout.grove(trees, HOME) in near_keep
-    assert layout.grove(trees, HOME, depot=(HOME[0] - 24, HOME[1])) in near_stockpile
 
 
 PILES = {

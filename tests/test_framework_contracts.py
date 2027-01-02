@@ -422,7 +422,7 @@ def test_fight_json_stats_match_facts_and_cached_loader():
         assert facts.ENGINES[kind]["reach"] == engine["reach"]
         assert facts.HEALTH[kind] == engine["health"]
     assert dict(facts.LORDS) == {int(k): v for k, v in raw["lords"].items()}
-    assert dict(facts.ASSASSINS) == {int(k): v for k, v in raw["assassins"].items()}
+    assert "assassins" not in raw
 
 
 def test_volley_rate_reference_values_fire_thrower_cap_and_no_unbounded_cache():

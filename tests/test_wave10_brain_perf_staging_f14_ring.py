@@ -1008,21 +1008,30 @@ def test_cover_live_range_safe_covered_shot_and_strike_safe_spots_steps_out():
     assert sc_mod.safe(probe) is False
     assert sc_mod.shot(probe) is True and sc_mod.covered(probe) is False
 
-    # Backward-compatible default waits=False returns first unseen tile; waits=True respects live range!
-    w_default = sc_asc.out((235, 200), price=1.0)
+    # waits=False returns first unseen (or covered within ROUND_IT); default waits=True respects live range!
+    w_hidden_asc = sc_asc.out((235, 200), price=1.0, waits=False)
     w_waits_asc = sc_asc.out((235, 200), price=1.0, waits=True)
-    assert sc_asc.hidden(w_default[-1])
+    w_hidden_mod = sc_mod.out((235, 200), price=1.0, waits=False)
+    w_waits_mod = sc_mod.out((235, 200), price=1.0, waits=True)
+    assert sc_asc.hidden(w_hidden_asc[-1])
     assert sc_asc.safe(w_waits_asc[-1])
-    assert len(w_waits_asc) > len(w_default)
+    assert sc_mod.hidden(w_hidden_mod[-1])
+    assert sc_mod.safe(w_waits_mod[-1])
+    assert len(w_waits_mod) > len(w_hidden_mod)
+    assert len(w_waits_mod) > len(w_waits_asc)
 
-    # Strikes._safe() explicitly returns None when NO safe earlier tile exists on way[:last+1]!
+    # Strikes._safe() returns fallback `last` when NO safe earlier tile exists on way[:last+1]
+    # (matching origin/main test_brain_strike.py), while `_go_at_him` still rejects unsafe `way[last]` under sync_storm!
     unsafe_way = [(220 + i, 200) for i in range(15)]  # all 16..30 tiles from archer (unsafe!)
     s_mock = {"positions": {101: (220, 200)}}
-    assert strike.Strikes._safe(s_mock, sc_asc, unsafe_way, 10, [101]) is None
+    assert strike.Strikes._safe(s_mock, sc_asc, unsafe_way, 10, [101]) == 10
+    assert sc_asc.safe(unsafe_way[10]) is False
 
-    # When an earlier tile IS safe (e.g. 42 tiles away under reach=40), _safe() returns that index!
+    # When an earlier tile IS safe (e.g. 42 tiles away under reach=40) and unit is not already at way[last],
+    # _safe() returns that index!
     mixed_way = [(205 + i, 200) for i in range(25)]  # idx 0..4 are 45..41 tiles away -> safe!
-    safe_idx = strike.Strikes._safe(s_mock, sc_asc, mixed_way, 20, [101])
+    s_approach = {"positions": {101: (205, 200)}}
+    safe_idx = strike.Strikes._safe(s_approach, sc_asc, mixed_way, 20, [101])
     assert safe_idx == 4 and sc_asc.safe(mixed_way[safe_idx])
 
     # Strikes._spots() spreads men at most ABREAST=3 per tile!
@@ -1323,7 +1332,8 @@ def test_wave10_1_p15_sync_storm_go_at_him_never_parks_on_unsafe_tile():
     press.tree = tree
     press.brings = 20.0
     press.meets = 0
-    assert st._safe(s_mock, sc_asc, unsafe_way, 9, [101, 102]) is None
+    assert st._safe(s_mock, sc_asc, unsafe_way, 9, [101, 102]) == 9
+    assert sc_asc.safe(unsafe_way[9]) is False
     st._go_at_him(s_mock, squad, sc_asc, press, [101, 102], how="begins")
     for nr in (101, 102):
         path_tiles = st.path.get(nr)

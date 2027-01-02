@@ -3,7 +3,8 @@
 Runs inside the game as part of the villagestudio bridge: logik.lua calls tick() every game tick, and every game tick this file
 (Daniel 21.12.2026: "Jeden takt") writes ucp/villagestudio/eye.json with what a player of the game state can be read: per player gold, goods, popularity with its
 parts, population, housing, peasant clock, taxes, rations, fear factor, army; and every unit and building counted by owner and
-type. It reads memory - with one exception, the seats SamurAI holds or held (keep_seats below, Daniel 24.12.2026: "ja im auge").
+type. It reads memory - with two exceptions: the seats SamurAI holds or held (keep_seats below, Daniel 24.12.2026: "ja im auge"),
+and the step aside of her men before an arrow (sidestep below, 30.12.2026).
 
 Each view also carries the mark of the match (seed): the game's random start value, which the lobby's start button sets
 from the clock (game code 00442640) and which a saved game keeps. Measured 24.12.2026 in two matches and four saves: the
@@ -32,6 +33,8 @@ local BUILDING_COUNT = 0x00F98528  -- # source: logik.lua gebaeudeAnzahl reads G
 local MAX_BUILDING_ID = 1999    -- # source: OpenSHC BuildingsState.hpp:45 buildings[2000] / countFarms.cpp:14 (< maxBuildingsCount, valid IDs 1..1999)
 local TICK        = 0x0117CADC  -- # source: logik.lua TICKZAEHLER
 local OUT         = "ucp/villagestudio/eye.json"
+local WAKE        = "ucp/villagestudio/eye.wake"  -- an empty file renamed on every view so Windows wakes whoever watches the folder
+local ROOM        = 32768       -- buffer size for setvbuf("full", ROOM) so a whole view goes out in one piece
 local MAP_NAME    = 0x01A22F9C  -- # source: symbols.json DAT_MapName (GameSynchronyState.mapName, char[1000]); read "The Valley" 21.12.2026
 local VIEW        = 0x01FE7D1C  -- # source: logik.lua "GameCore liegt bei 0x01FE7D10 ... +0x0C currentMenuViewType"; the bridge's state answer reads the same address
 local MATCH       = 14          -- # source: selfaware.game.ucp.shc IN_PARTIE, the screen of a running match
@@ -59,6 +62,27 @@ local KILL_MATRIX = 0x01A270C4
 local PLAYER_POSITIONS = 0x01A275D0
 local UNASSIGNED_POS   = 246
 local DENIED      = 13          -- # source: errno.h EACCES - io.open's answer when another program holds a file and does not share that access
+
+-- What flies and who may step aside from it (sidestep)
+local ENTITY_COUNT = 0x02350304 -- # source: symbols.json DAT_EntityState 0x02350300, maxEntityCount after totalEntityCount
+local ENTITIES    = 0x02350314  -- # source: DAT_EntityState + 20, entityArray; the first record is never used (getting one begins at 1)
+local ENTITY_SIZE = 232         -- # source: types.json Entity length 232
+local MOST_FLYING = 2999        -- # source: entityArray has 3000 records, the first one unused
+local ROWS        = 0x02337300  -- # source: the game's table of rows 0x023372F8 (ai/hands/install.py), 12 bytes each, addXgetTile at +8
+local LOGIC       = 0x01BF8368  -- # source: symbols.json SEC_LogicalTileMap1, int per tile
+local LINKS       = 0x01E1E4F8  -- # source: DAT_TileMapState 0x01A93208 + 0x38B2F0 PathLinkageLayer, a bit for each of the eight steps from a tile
+local SHUT        = 0x40000530  -- # source: Logic1.hpp border 16 and 32, wall or gatehouse 256, building 1024, moat 0x40000000
+local SET_GOAL    = 0x0053D3D0  -- # source: setDestinationForUnit, logik.lua ADR_SETDEST: (UNITS_STATE, unit, x, y, 0)
+local NO_CLIMBING = 0x012BB94C  -- # source: DAT_PathFindingState 0x012BB8C8 + 0x84 climbIsIllegal, for the next call of SET_GOAL only
+local GAME_MODE   = 0x0191DD80  -- # source: symbols.json DAT_CurrentGameMode; GameMode.hpp
+local ALONE       = { [0] = true, [99] = true }  -- source: GameMode.hpp - every mode but a match over the network
+-- arrows, bolts, stones and what slingers and fire throwers throw. source: EntityType.hpp
+local FLIES = { [1] = true, [2] = true, [3] = true, [4] = true, [7] = true, [20] = true, [24] = true, [25] = true, [33] = true, [34] = true,
+  [35] = true, [36] = true, [37] = true }
+-- who steps aside, and for whom it is true he shoots himself: he goes on shooting where he stands and steps aside on the way. source: UnitType.hpp
+local STEPS_ASIDE = { [22] = true, [23] = true, [24] = false, [25] = false, [26] = false, [27] = false, [28] = false, [37] = false,
+  [70] = true, [71] = false, [72] = true, [73] = false, [74] = true, [75] = false, [76] = true }
+local STEPS = { { 0, -1 }, { 1, -1 }, { 1, 0 }, { 1, 1 }, { 0, 1 }, { -1, 1 }, { -1, 0 }, { -1, -1 } }  -- source: ai/brain/ways.py STEPS, the bits of LINKS
 
 -- PlayerData offsets in bytes (types.json PlayerData, Ghidra export, OpenSHC PlayerData.hpp)
 local P = {
@@ -148,8 +172,15 @@ local BLD_ENTRY_FMT  = "<i2i2xxi2"
 
 local lastTick, lastView, lastGameOver, lastSeed = -1, -1, -1, nil
 local costSeed, costLastTick = nil, -1
-local kept = 0  -- how often the eye has put a human entry back since the game started; every view shows it
-local cost = { n = 0, last = 0, max = 0, sum = 0 }  -- per-match os.clock latency per write that was swapped in
+local lastStep = -1
+local hers = {}          -- the places a running starter's order names (keep_seats & sidestep)
+local dodge_failed = 0   -- how often sidestep broke off with an error; every view shows it
+local dodged = 0         -- how often one of her men has stepped aside (sidestep) since the game started; every view shows it
+local kept = 0           -- how often the eye has put a human entry back since the game started; every view shows it
+local writeSeq = 0       -- monotonic write sequence number, written at both start ("write") and end ("written") of each view
+local cost = { n = 0, last = 0, max = 0, sum = 0, read = 0 }  -- per-match os.clock latency per view written
+local outFile, outLongest = nil, 0
+local wakeAsleep, wakeAwake = WAKE .. "0", WAKE .. "1"
 
 -- Lazy 1-time capability probe for UCP3's 2-argument bulk `core.readString(addr, len)` (lua_pushlstring).
 -- Falls back cleanly to scalar reads under older test mocks without 2-arg readString.
@@ -177,7 +208,7 @@ local function read_chunk(addr, len)
   local rs = get_bulk_reader()
   if rs == nil then return nil end
   local ok, blob = pcall(rs, addr, len)
-  if ok and type(blob) == "string" and #blob == len then
+  if ok and type(blob) == "string" and #blob >= len then
     return blob
   end
   return nil
@@ -190,7 +221,6 @@ local seatKind  = { 0, 0, 0, 0, 0, 0, 0, 0 }
 local curAi     = { 0, 0, 0, 0, 0, 0, 0, 0 }
 local curEntry  = { 0, 0, 0, 0, 0, 0, 0, 0 }
 local curKind   = { 0, 0, 0, 0, 0, 0, 0, 0 }
-local namedByHer = { false, false, false, false, false, false, false, false }
 local seatInMatch    = false
 local seatProbed     = false
 local seatProbeTick  = -1
@@ -214,7 +244,7 @@ local startListeBuf   = { 246, 246, 246, 246, 246, 246, 246, 246 }
 local spawnCornersBuf = { 0, 0, 0, 0, 0, 0, 0, 0 }
 
 local HEAD_FMT =
-  '{"cost":{"n":%d,"last":%d,"max":%d,"sum":%d},"tick":%d,"view":%d,"game_over":%d,"seed":%d,"max_units":%d,"building_slots":%d,"seats_kept":%d,"map":'
+  '{"write":%d,"cost":{"n":%d,"last":%d,"max":%d,"sum":%d,"read":%d},"tick":%d,"view":%d,"game_over":%d,"seed":%d,"max_units":%d,"building_slots":%d,"seats_kept":%d,"dodged":%d,"dodge_failed":%d,"map":'
 local SPAWN_FMT =
   ',"startliste":[%d,%d,%d,%d,%d,%d,%d,%d],"spawn_corners":[%d,%d,%d,%d,%d,%d,%d,%d],"players":['
 local PLAYER_FMT =
@@ -261,7 +291,7 @@ local function read_spawn_geometry()
   else
     local readByte = core.readByte
     for pos = 1, 8 do
-      local b = readByte(PLAYER_POSITIONS + pos - 1) or 0
+      local b = readByte and (readByte(PLAYER_POSITIONS + pos - 1) or 0) or UNASSIGNED_POS
       if b < 0 then b = b + 256 end
       startListeBuf[pos] = b & 0xFF
     end
@@ -297,14 +327,16 @@ local function read_map_json()
     end
   else
     local readByte = core.readByte
-    for i = 0, 63 do
-      local c = readByte(MAP_NAME + i) or 0
-      if c == 0 then break end
-      if c < 0 then c = c + 256 end
-      if c >= 128 then
-        m = m + 1; mapParts[m] = sfmt("\\u%04x", c)
-      elseif c >= 32 and c ~= 34 and c ~= 92 and c ~= 127 then
-        m = m + 1; mapParts[m] = schar(c)
+    if readByte ~= nil then
+      for i = 0, 63 do
+        local c = readByte(MAP_NAME + i) or 0
+        if c == 0 then break end
+        if c < 0 then c = c + 256 end
+        if c >= 128 then
+          m = m + 1; mapParts[m] = sfmt("\\u%04x", c)
+        elseif c >= 32 and c ~= 34 and c ~= 92 and c ~= 127 then
+          m = m + 1; mapParts[m] = schar(c)
+        end
       end
     end
   end
@@ -364,10 +396,12 @@ local function scan_units(unitHi)
         end
       else
         local readWord = core.readSmallInteger
-        for i = start, stop do
-          local u = UNITS + i * UNIT_SIZE
-          if (readWord(u + 0x8C) or 0) ~= 0 then
-            record_unit(readWord(u + 0x96) or 0, readWord(u + 0x8E) or 0)
+        if readWord ~= nil then
+          for i = start, stop do
+            local u = UNITS + i * UNIT_SIZE
+            if (readWord(u + 0x8C) or 0) ~= 0 then
+              record_unit(readWord(u + 0x96) or 0, readWord(u + 0x8E) or 0)
+            end
           end
         end
       end
@@ -376,6 +410,7 @@ local function scan_units(unitHi)
     return
   end
   local readWord = core.readSmallInteger
+  if readWord == nil then return end
   for i = 1, unitHi do
     local u = UNITS + i * UNIT_SIZE
     if (readWord(u + 0x8C) or 0) ~= 0 then                -- logicalState, 0 = free slot
@@ -403,11 +438,13 @@ local function scan_buildings(bldHi)
         end
       else
         local readWord = core.readSmallInteger
-        for i = start, stop do
-          local b = BUILDINGS + i * BUILDING_SIZE
-          local state = readWord(b + 208) or 0
-          if state ~= 0 and state ~= 3 then
-            record_building(readWord(b + 214) or 0, readWord(b + 210) or 0)
+        if readWord ~= nil then
+          for i = start, stop do
+            local b = BUILDINGS + i * BUILDING_SIZE
+            local state = readWord(b + 208) or 0
+            if state ~= 0 and state ~= 3 then
+              record_building(readWord(b + 214) or 0, readWord(b + 210) or 0)
+            end
           end
         end
       end
@@ -416,6 +453,7 @@ local function scan_buildings(bldHi)
     return
   end
   local readWord = core.readSmallInteger
+  if readWord == nil then return end
   for i = 1, bldHi do
     local b = BUILDINGS + i * BUILDING_SIZE
     local state = readWord(b + 208) or 0
@@ -446,12 +484,12 @@ local function read_i2_array9(addr)
   local readWord = core.readSmallInteger
   local out = {}
   for i = 0, 8 do
-    out[i + 1] = readWord(addr + i * 2) or 0
+    out[i + 1] = readWord and (readWord(addr + i * 2) or 0) or 0
   end
   return out
 end
 
-local function snapshot_json(tick, view, gameOver, seed)
+local function snapshot_json(tick, view, gameOver, seed, writeNum)
   local readInt = core.readInteger
 
   -- Clear any stale counts left over from a previously aborted pcall
@@ -490,7 +528,11 @@ local function snapshot_json(tick, view, gameOver, seed)
   local killBlob  = read_chunk(KILL_MATRIX, 324)
 
   local n = 0
-  n = n + 1; buf[n] = sfmt(HEAD_FMT, cost.n, cost.last, cost.max, cost.sum, tick, view, gameOver, seed, maxUnits, nb, kept)
+  n = n + 1; buf[n] = sfmt(
+    HEAD_FMT,
+    writeNum, cost.n, cost.last, cost.max, cost.sum, cost.read,
+    tick, view, gameOver, seed, maxUnits, nb, kept, dodged, dodge_failed
+  )
   n = n + 1; buf[n] = cachedMapJson
   n = n + 1; buf[n] = sfmt(
     SPAWN_FMT,
@@ -643,7 +685,9 @@ local function snapshot_json(tick, view, gameOver, seed)
   end
   bldKeyCount = 0
 
-  n = n + 1; buf[n] = "}}"
+  n = n + 1; buf[n] = '},"written":'
+  n = n + 1; buf[n] = writeNum
+  n = n + 1; buf[n] = "}"
   for i = n + 1, prevBufLen do buf[i] = nil end
   prevBufLen = n
   return tconcat(buf, "", 1, n)
@@ -664,6 +708,7 @@ end
 
 local function keep_seats(t, view)
   if view ~= MATCH then
+    hers = {}
     seatInMatch = false
     seatProbed = false
     return
@@ -687,6 +732,8 @@ local function keep_seats(t, view)
   end
   local entered = not seatInMatch
   seatInMatch = true
+  local prevHers = hers
+  hers = {}
   if not look then
     if changed then
       for sp = 1, 8 do seatAi[sp], seatEntry[sp], seatKind[sp] = curAi[sp], curEntry[sp], curKind[sp] end
@@ -699,13 +746,14 @@ local function keep_seats(t, view)
   local nowClock = clockFn and clockFn() or 0
   local wallDue = clockFn ~= nil and (seatProbeClock < 0 or nowClock < seatProbeClock or (nowClock - seatProbeClock) >= SEAT_PROBE_SECONDS)
   if not entered and seatProbed and not changed and not wallDue and t >= seatProbeTick and (t - seatProbeTick) < SEAT_PROBE_EVERY then
+    hers = prevHers
     return
   end
   seatProbed = true
   seatProbeTick = t
   seatProbeClock = nowClock
   local text = order() or ""
-  for sp = 1, 8 do namedByHer[sp] = false end
+  local named_by_her = hers
   for place, kind in text:gmatch("([%*%d]+):([%*%d]+)") do
     local named, wanted = tonumber(place), tonumber(kind)
     local first, last = named, named
@@ -715,7 +763,7 @@ local function keep_seats(t, view)
         local ai = curAi[sp]
         local k = curKind[sp]
         if ai >= 1 and ai <= COMPUTER_PLAYERS and (k == ai + 1 or k == 0) and (ai == wanted or (named and kind == "*")) then
-          namedByHer[sp] = true
+          named_by_her[sp] = true
           if curEntry[sp] == -1 then
             core.writeInteger(FULL_ID + sp * 4, 1)
             curEntry[sp] = 1
@@ -732,7 +780,7 @@ local function keep_seats(t, view)
     local ai = curAi[sp]
     local k = curKind[sp]
     local entry = curEntry[sp]
-    if ai >= 1 and ai <= COMPUTER_PLAYERS and not namedByHer[sp] and k == 0 and (entry == -1 or entry == 1) then
+    if ai >= 1 and ai <= COMPUTER_PLAYERS and not named_by_her[sp] and k == 0 and (entry == -1 or entry == 1) then
       core.writeInteger(PLAYERS + sp * PLAYER_SIZE + P.ai_type, ai + 1)
       curKind[sp] = ai + 1
       if entry == 1 then
@@ -744,12 +792,299 @@ local function keep_seats(t, view)
   end
 end
 
+-- Her men step aside from what flies at them (30.12.2026, Daniel's wish). From the moment an arrow has left its shooter everybody who watches sees where
+-- it comes down. Until then they turned at every other tile, whether anybody shot or not, and never while they stood.
+-- Reckoned with the flight as checked against 1,284 arrows (shc-lexicon, streuung_20261104/flug_modell.py): an arrow needs 24
+-- ticks for 16 tiles and 36 for 24; a man needs 8 to 16 ticks for a tile. Her brain hears of an arrow too late, so it is done here.
+-- Only what a player sees too is asked: where it flies, not at whom its shooter aims.
+-- A man goes one tile out of the line of flight and then on to where he was going. The game reads a new goal between two
+-- steps only; one it gets before the fourth of the eight parts of a step is reckoned from the tile he has left, and he walks beside his way
+-- (READ, processUnitMove, teleportUnitToUnitXAndY). So he hears it late in the step he is in, and loses nothing by it.
+-- Not in a match over the network: what is told here only this computer hears, and the two games would drift apart.
+-- Who has an order to attack, dig or climb goes on with it, and so does whoever stands on a wall.
+local flying = {}    -- the number of a projectile in the game's list -> the number it was born with
+local aside = {}     -- her unit -> what it steps aside from, and where it goes on to
+local set_goal = nil
+
+local function tile_number(x, y) return int(ROWS + y * 12) + x end
+
+local function man(nr, rs)
+  local at = UNITS + nr * UNIT_SIZE
+  local m = {}
+  m.state, m.kind, m.owner, m.uid = sunpack("<I2I2xxxxxxI2I4", rs(at + 0x8C, 16))
+  if m.state == 0 or m.state == 12 then return nil end
+  m.x, m.y, m.tile = sunpack("<i2i2xxxxxxxxxxxxi4", rs(at + 0xC4, 20))
+  m.to_x, m.to_y, m.walks, m.step = sunpack("<i2i2xxxxxxi2i2", rs(at + 0xEC, 14))
+  m.climbs, m.dying = sunpack("<i2xxxxxxxxxxi2", rs(at + 0x294, 14))
+  m.faces = sunpack("<i2", rs(at + 0x2B4, 2))
+  m.hidden = sunpack("<i2", rs(at + 0x358, 2))
+  m.told = sunpack("<i2", rs(at + 0x39C, 2))
+  if m.climbs ~= 0 or m.dying ~= 0 or m.hidden ~= 0 or m.told ~= 0 then return nil end
+  -- 2 he walks, 0 he stands; 5 somebody has stopped him on his way and he fights: until that is over the goal in his record is the
+  -- one he will walk on to, and nobody may put another in its place (READ, saveUnitStateBeforeInterruption, resumeMovementAfterInterruption)
+  m.fights = m.walks == 5
+  if m.walks ~= 0 and m.walks ~= 2 and not m.fights then return nil end
+  m.walks = m.walks == 2
+  return m
+end
+
+-- how far a tile lies from the line on which this flies, in tiles
+local function off_line(shot, x, y)
+  local dx, dy = shot.tx - shot.x, shot.ty - shot.y
+  local long = math.sqrt(dx * dx + dy * dy)
+  if long == 0 then return math.max(math.abs(x - shot.tx), math.abs(y - shot.ty)) end
+  return math.abs(dx * (y - shot.y) - dy * (x - shot.x)) / long
+end
+
+local function apart(x, y, shot) return math.max(math.abs(x - shot.tx), math.abs(y - shot.ty)) end
+
+-- whether this comes down where he is, or where he will be when he walks on: shooters aim ahead of him
+local function meets(shot, m)
+  if not m.walks then return apart(m.x, m.y, shot) <= 1 and off_line(shot, m.x, m.y) < 0.75 end
+  local step = STEPS[m.faces + 1]
+  if not step then return false end
+  for n = 0, 6 do
+    if apart(m.x + n * step[1], m.y + n * step[2], shot) <= 1 then return true end
+  end
+  return false
+end
+
+-- the tile beside him that lies out of the line of flight, of these the one nearest to where he goes; nil where there is none
+local function beside(m, shot, rs)
+  local here = tile_number(m.x, m.y)
+  if here ~= m.tile or int(LOGIC + here * 4) & SHUT ~= 0 then return nil end
+  local links, best, least = sbyte(rs(LINKS + here, 1), 1) or 0, nil, nil
+  for d, step in ipairs(STEPS) do
+    if links >> (d - 1) & 1 == 1 then
+      local x, y = m.x + step[1], m.y + step[2]
+      local off = off_line(shot, x, y)
+      if off >= 0.9 and int(LOGIC + tile_number(x, y) * 4) & SHUT == 0 then
+        local far = m.walks and math.max(math.abs(m.to_x - x), math.abs(m.to_y - y)) or 0
+        if best == nil or far - off / 10 < least then best, least = { x, y }, far - off / 10 end
+      end
+    end
+  end
+  return best
+end
+
+local function go(nr, x, y)
+  set_goal = set_goal or core.exposeCode(SET_GOAL, 5, 1)
+  local taken = set_goal(UNITS_STATE, nr, x, y, 0)
+  core.writeInteger(NO_CLIMBING, 0)  -- the game does so itself on every way out of it that was read
+  return taken
+end
+
+local function sidestep()
+  local rs = get_bulk_reader()
+  if rs == nil or int(VIEW) ~= MATCH or not ALONE[int(GAME_MODE)] or next(hers) == nil then
+    flying, aside = {}, {}
+    return
+  end
+  local many = math.max(0, math.min(int(ENTITY_COUNT), MOST_FLYING))
+  local list = many > 0 and rs(ENTITIES + ENTITY_SIZE, many * ENTITY_SIZE) or ""
+  local teams, new, now = nil, {}, {}
+  for i = 1, many do
+    local at = (i - 1) * ENTITY_SIZE + 1
+    local state, kind = sunpack("<I2I2", list, at + 0x28)
+    if state ~= 0 and state ~= 3 and FLIES[kind] then
+      local owner, uid = sunpack("<I2xxI4", list, at + 0x2C)
+      now[i] = uid
+      if flying[i] ~= uid then
+        teams = teams or read_i4_array9(TEAMS)
+        local x, y, tx, ty = sunpack("<i2i2xxi2i2", list, at + 0x38)
+        new[#new + 1] = { nr = i, uid = uid, team = teams[owner + 1], x = x / 8 - 0.5, y = y / 8 - 0.5, tx = tx // 8, ty = ty // 8 }
+      end
+    end
+  end
+  flying = now
+  if #new > 0 then
+    local unitHi = unit_scan_upper(int(UNITS_STATE))
+    for nr = 1, unitHi do
+      local kind, owner = sunpack("<I2xxxxxxI2", rs(UNITS + nr * UNIT_SIZE + 0x8E, 10))
+      if hers[owner] and STEPS_ASIDE[kind] ~= nil and not aside[nr] then
+        local m = man(nr, rs)
+        if m and not m.fights and (m.walks or not STEPS_ASIDE[kind]) then
+          for _, shot in ipairs(new) do
+            if shot.team ~= teams[owner + 1] and meets(shot, m) then
+              aside[nr] = { uid = m.uid, shot = shot }
+              break
+            end
+          end
+        end
+      end
+    end
+  end
+  for nr, his in pairs(aside) do
+    local m = man(nr, rs)
+    local settled = m and not m.fights and (not m.walks or (m.step >= 4 and m.tile == tile_number(m.x, m.y)))
+    if not m or m.uid ~= his.uid then
+      aside[nr] = nil
+    elseif not his.to then
+      if flying[his.shot.nr] ~= his.shot.uid then
+        aside[nr] = nil  -- it has come down
+      elseif settled then
+        his.to = beside(m, his.shot, rs)
+        if his.to then
+          his.on = m.walks and { m.to_x, m.to_y } or nil
+          core.writeInteger(NO_CLIMBING, 1)
+          go(nr, his.to[1], his.to[2])
+          dodged = dodged + 1
+        end
+        if not his.on then aside[nr] = nil end
+      end
+    elseif m.walks and (m.to_x ~= his.to[1] or m.to_y ~= his.to[2]) then
+      aside[nr] = nil  -- he has heard another order
+    elseif settled and (not m.walks or (m.x == his.to[1] and m.y == his.to[2])) then
+      go(nr, his.on[1], his.on[2])
+      aside[nr] = nil
+    end
+  end
+end
+
+local PREV        = OUT .. ".prev"
+
+local function is_valid_json_snapshot(bytes)
+  if type(bytes) ~= "string" or #bytes < 2 then return false end
+  local trimmed = bytes:match("^%s*(.-)%s*$")
+  return trimmed ~= nil and #trimmed >= 2 and trimmed:sub(1, 1) == "{" and trimmed:sub(-1) == "}"
+end
+
+local function seed_last_good_bytes()
+  if lastGoodBytes ~= nil or outDirty then return end
+  local f = io.open(OUT, "rb")
+  if f then
+    local data = f:read("*a")
+    pcall(f.close, f)
+    if is_valid_json_snapshot(data) then
+      lastGoodBytes = data:match("^(.-)%s*$")
+      return
+    end
+  end
+  local pf = io.open(PREV, "rb")
+  if pf then
+    local data = pf:read("*a")
+    pcall(pf.close, pf)
+    if is_valid_json_snapshot(data) then
+      lastGoodBytes = data:match("^(.-)%s*$")
+    end
+  end
+end
+
+local function out_file_intact_on_disk()
+  local f = io.open(OUT, "rb")
+  if not f then return false end
+  local data = f:read("*a")
+  pcall(f.close, f)
+  if type(data) ~= "string" then return false end
+  return data:match("^(.-)%s*$") == lastGoodBytes
+end
+
+local function rollback_out_file()
+  if lastGoodBytes == nil then return false end
+  if outFile then
+    pcall(outFile.close, outFile)
+    outFile = nil
+  end
+  -- If a failed write/seek/flush left the prior valid snapshot untouched on disk, skip rewriting it.
+  if out_file_intact_on_disk() then
+    outDirty = false
+    return true
+  end
+  local rf = io.open(OUT, "w+b")
+  if not rf then return false end
+  if rf.setvbuf then pcall(rf.setvbuf, rf, "full", ROOM) end
+  local ok_seek = rf:seek("set", 0)
+  local ok_write = ok_seek and rf:write(lastGoodBytes)
+  local ok_flush = ok_write and (not rf.flush or rf:flush())
+  if ok_flush then
+    outFile = rf
+    outLongest = #lastGoodBytes
+    outDirty = false
+    return true
+  end
+  pcall(rf.close, rf)
+  return false
+end
+
+-- The view goes into a file that stays open and is written over in place, and an empty bell file beside it
+-- is renamed to wake whoever watches the folder (Windows does not emit directory notifications for overwrites
+-- through an already-open handle). Each view carries a monotonic sequence number at its start ("write") and end
+-- ("written"); blanks behind a shorter view cover any trailing bytes of a longer one. On any write/seek/flush
+-- failure, lastGoodBytes is rolled back immediately so eye.json never stays torn once I/O recovers.
+local function write_in_place(encoded)
+  local remove_fn = type(os) == "table" and type(os.remove) == "function" and os.remove or nil
+  local rename_fn = type(os) == "table" and type(os.rename) == "function" and os.rename or nil
+  if not outFile then
+    seed_last_good_bytes()
+    local opened, _, openCode = io.open(OUT, "r+b")
+    if opened then
+      outFile = opened
+      outLongest = outFile:seek("end") or 0
+    elseif openCode == DENIED then
+      return false
+    else
+      outFile = io.open(OUT, "w+b")
+      if not outFile then return false end
+      outLongest = 0
+    end
+    if outFile.setvbuf then pcall(outFile.setvbuf, outFile, "full", ROOM) end
+    local bell = io.open(wakeAsleep, "w")
+    if bell then bell:close() end
+    if remove_fn then pcall(remove_fn, wakeAwake) end
+  end
+  local prevLongest = outLongest
+  local padLen = outLongest - #encoded
+  if padLen < 0 then
+    outLongest = #encoded
+    padLen = 0
+  end
+  local ok_seek = outFile:seek("set", 0)
+  if not ok_seek then
+    outDirty = true
+    outLongest = prevLongest
+    rollback_out_file()
+    return false
+  end
+  local ok_write
+  if padLen > 0 then
+    ok_write = outFile:write(encoded, (" "):rep(padLen))
+  else
+    ok_write = outFile:write(encoded)
+  end
+  if not ok_write then
+    outDirty = true
+    outLongest = prevLongest
+    rollback_out_file()
+    return false
+  end
+  if outFile.flush and not outFile:flush() then
+    outDirty = true
+    outLongest = prevLongest
+    rollback_out_file()
+    return false
+  end
+  lastGoodBytes = encoded
+  outDirty = false
+  if remove_fn then pcall(remove_fn, PREV) end
+  if rename_fn then
+    local called, renamed = pcall(rename_fn, wakeAsleep, wakeAwake)
+    if called and renamed then
+      wakeAsleep, wakeAwake = wakeAwake, wakeAsleep
+    end
+  end
+  return true
+end
+
 function M.tick()
   local t = int(TICK)
   local view = int(VIEW)
   local gameOver = int(GAME_OVER)
   local seed = int(SEED)
   pcall(keep_seats, t, view)  -- first, and at every call: also while tick and screen stand
+  if t ~= lastStep then
+    lastStep = t
+    if not pcall(sidestep) then dodge_failed = dodge_failed + 1 end
+  end
   -- every game tick, whenever the screen changes while the tick stands, whenever game_over flips
   -- (checkSkirmishGameDefeat can flip gameOver 0 -> 1 at unchanged tick and view), and whenever
   -- the match seed changes (e.g. a new match starting at identical tick/view/game_over)
@@ -757,165 +1092,35 @@ function M.tick()
   -- Reset per-match latency stats whenever match seed changes or tick rewinds so cost.max
   -- reflects the current match rather than keeping an old spike across subsequent matches.
   if costSeed ~= nil and (seed ~= costSeed or t < costLastTick) then
-    cost.n, cost.last, cost.max, cost.sum = 0, 0, 0, 0
+    cost.n, cost.last, cost.max, cost.sum, cost.read = 0, 0, 0, 0, 0
     costSeed, costLastTick = seed, t
   elseif costSeed == nil then
     costSeed, costLastTick = seed, t
   end
   local clock = type(os) == "table" and os.clock or nil
   local t0 = clock and clock() or 0
-  local ok, encoded = pcall(snapshot_json, t, view, gameOver, seed)
+  local nextWrite = writeSeq + 1
+  local ok, encoded = pcall(snapshot_json, t, view, gameOver, seed, nextWrite)
   if not ok then return end
-  -- Checked atomic temp-write + flush + close + rename: NEVER advance dedup state if ANY step fails,
-  -- NEVER clobber OUT with a partially written temp file, NEVER delete a surviving OUT.prev before a
-  -- replacement write succeeds, and when os.rename is unavailable restore prior bytes on partial write!
-  local swap = type(os) == "table" and type(os.rename) == "function"
-  local remove_fn = type(os) == "table" and type(os.remove) == "function" and os.remove or nil
-  local prev = OUT .. ".prev"
-  if swap then
-    local target = OUT .. ".tmp"
-    local f = io.open(target, "wb")
-    if not f then
-      reset_dedup()
-      return
-    end
-    local w_ok = f:write(encoded)
-    local fl_ok = w_ok and (f.flush == nil or f:flush())
-    local c_ok = f:close()
-    if not (w_ok and fl_ok and c_ok) then
-      if remove_fn then pcall(remove_fn, target) end
-      reset_dedup()
-      return
-    end
-    -- Only back up OUT -> prev when OUT actually exists on disk! If OUT is missing (e.g. a prior
-    -- tick moved OUT -> prev and both target -> OUT and rollback prev -> OUT failed), keep the
-    -- surviving prev untouched until target -> OUT actually succeeds!
-    local probe, _, pcode = io.open(OUT, "rb")
-    if probe then
-      probe:close()
-      if remove_fn then pcall(remove_fn, prev) end
-      local mCalled, mOk = pcall(os.rename, OUT, prev)
-      if not (mCalled and mOk) then
-        if remove_fn then pcall(remove_fn, target) end
-        reset_dedup()
-        return
-      end
-    elseif pcode == DENIED then
-      if remove_fn then pcall(remove_fn, target) end
-      reset_dedup()
-      return
-    end
-    local called, renamed = pcall(os.rename, target, OUT)
-    -- a reader that has the file open at this moment makes the swap fail (measured 23.12.2026: a side file was left
-    -- over). Attempt rollback prev -> OUT WITHOUT deleting prev, clean up target, and NEVER advance dedup state:
-    -- the next call writes, whatever tick and screen it finds - also when that is the first call of the next match.
-    if not (called and renamed) then
-      local prevProbe = io.open(prev, "rb")
-      if prevProbe then
-        prevProbe:close()
-        pcall(os.rename, prev, OUT)
-      end
-      if remove_fn then pcall(remove_fn, target) end
-      reset_dedup()
-      return
-    end
-    outDirty = false
-    lastGoodBytes = encoded
-    if remove_fn then pcall(remove_fn, prev) end
-  else
-    -- No os.rename available: preserve the last known-good snapshot across ANY number of
-    -- consecutive write/restore failures, while still preferring a newer valid OUT over a
-    -- stale OUT.prev from an earlier tick where os.remove failed!
-    local prior_bytes = nil
-    if not outDirty then
-      local old_f, _, old_code = io.open(OUT, "rb")
-      if old_f then
-        local raw = old_f:read("*a")
-        old_f:close()
-        if raw and #raw >= 2 and raw:sub(1, 1) == "{" and raw:sub(-1) == "}" then
-          prior_bytes = raw
-          lastGoodBytes = raw
-        end
-      elseif old_code == DENIED then
-        reset_dedup()
-        return
-      end
-    end
-    local restore_bytes = prior_bytes
-    if restore_bytes == nil then
-      restore_bytes = lastGoodBytes
-    end
-    if restore_bytes == nil then
-      local existing_prev = io.open(prev, "rb")
-      if existing_prev then
-        local raw_prev = existing_prev:read("*a")
-        existing_prev:close()
-        if raw_prev and #raw_prev >= 2 and raw_prev:sub(1, 1) == "{" and raw_prev:sub(-1) == "}" then
-          restore_bytes = raw_prev
-          lastGoodBytes = raw_prev
-        end
-      end
-    end
-    -- Only overwrite OUT.prev when OUT itself was verified clean (prior_bytes ~= nil),
-    -- NEVER clobbering a surviving OUT.prev with a truncated/dirty OUT!
-    if prior_bytes ~= nil then
-      local pf = io.open(prev, "wb")
-      if pf then
-        local pw_ok = pf:write(prior_bytes)
-        local pfl_ok = pw_ok and (pf.flush == nil or pf:flush())
-        local pc_ok = pf:close()
-        if not (pw_ok and pfl_ok and pc_ok) and remove_fn then
-          pcall(remove_fn, prev)
-        end
-      end
-    end
-    local f = io.open(OUT, "wb")
-    if not f then
-      reset_dedup()
-      return
-    end
-    outDirty = true
-    local w_ok = f:write(encoded)
-    local fl_ok = w_ok and (f.flush == nil or f:flush())
-    local c_ok = f:close()
-    if not (w_ok and fl_ok and c_ok) then
-      local backup = restore_bytes
-      if backup == nil then
-        local fb = io.open(prev, "rb")
-        if fb then
-          local raw_fb = fb:read("*a")
-          fb:close()
-          if raw_fb and #raw_fb >= 2 and raw_fb:sub(1, 1) == "{" and raw_fb:sub(-1) == "}" then
-            backup = raw_fb
-          end
-        end
-      end
-      if backup ~= nil then
-        local rf = io.open(OUT, "wb")
-        if rf then
-          local rw_ok = rf:write(backup)
-          local rfl_ok = rw_ok and (rf.flush == nil or rf:flush())
-          local rc_ok = rf:close()
-          if rw_ok and rfl_ok and rc_ok then
-            outDirty = false
-            lastGoodBytes = backup
-            if remove_fn then pcall(remove_fn, prev) end
-          end
-        end
-      end
-      reset_dedup()
-      return
-    end
-    outDirty = false
-    lastGoodBytes = encoded
-    if remove_fn then pcall(remove_fn, prev) end
+  local t1 = clock and clock() or 0
+  local called, written = pcall(write_in_place, encoded)
+  -- a view that could not be written is NOT counted as written, and neither is the one before it: the next call writes,
+  -- whatever tick and screen it finds - also when that is the first call of the next match at the same tick
+  if not (called and written) then
+    if outFile then pcall(outFile.close, outFile) end
+    outFile = nil
+    reset_dedup()
+    return
   end
+  writeSeq = nextWrite
   lastTick, lastView, lastGameOver, lastSeed = t, view, gameOver, seed
   costSeed, costLastTick = seed, t
   if clock then  -- cost of this write in microseconds, shown with the next one
     local us = mfloor((clock() - t0) * 1000000)
+    local rd = mfloor((t1 - t0) * 1000000)
     if us < 0 then us = 0 end
-    cost.n = cost.n + 1; cost.last = us; cost.sum = cost.sum + us
+    if rd < 0 then rd = 0 end
+    cost.n = cost.n + 1; cost.last = us; cost.sum = cost.sum + us; cost.read = cost.read + rd
     if us > cost.max then cost.max = us end
   end
 end

@@ -506,7 +506,9 @@ def load_fight(path=None):
                 }
             ),
             "lords": MappingProxyType({int(k): v for k, v in raw["lords"].items()}),
-            "assassins": MappingProxyType({int(k): v for k, v in raw["assassins"].items()}),
+            "assassins": MappingProxyType(
+                {int(k): v for k, v in (raw.get("assassins") or {}).items()}
+            ),
         }
     )
     _FIGHT_CACHE[resolved] = frozen
@@ -527,7 +529,6 @@ def battle_table(path=None):
         "reach": dict(data["reach"]),
         "pace": dict(data["pace"]),
         "lords": dict(data["lords"]),
-        "assassins": dict(data["assassins"]),
     }
     _BATTLE_TABLE_CACHE[resolved] = table
     return table

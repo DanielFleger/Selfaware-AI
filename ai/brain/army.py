@@ -33,8 +33,6 @@ WHOM SHE RECRUITS (needs), the most urgent first:
               where only a moat keeps them from him, when these are there, the slaves who open his castle for them (sappers.py)
   escort      archers who go along when her assassins tear houses down, beyond the guard: as many as would have brought their
               price already (escort.py, Missed). Before the assassins when a piece of gold brings more in them
-  keep_guard  archers at her keep: last, for no reckoning says what they bring. Until 27.12.2026 they came first - the
-              first two peasants she could spare in probe 21, before every assassin
 A need that is open takes the peasants at her fire before a new workplace does (her starter, run.py): in team probe 14
 her workplaces took every peasant, and Daniel's ally stood without one swordsman until tick 7028 with 2764 gold.
 
@@ -114,8 +112,10 @@ fortress = _beside("fortress")
 guard = _beside("guard")
 lookout = _beside("lookout")
 raid = _beside("raid")
+riders = _beside("riders")
 situation = _beside("situation")
 strike = _beside("strike")
+units = _beside("units")
 watch = _beside("watch")
 weave = _beside("weave")
 FIGHT = battle.numbers()  # the game's own table of health and melee damage (ai/catalog/fight.json)
@@ -845,14 +845,11 @@ def _house_is_outside_wall_ring(house_corner, house_side, enemy_keep, wall_entri
 
 _CAMPAIGN_PRIORITY_TARGETS = _CAMPAIGN_RANGED | _CAMPAIGN_SIEGE
 PRICE = {
-    ARAB_ARCHER: 75,
-    ARAB_SWORDSMAN: 80,
-    SLAVE: 5,
-    ASSASSIN: strike.COSTS,
-}  # source: altbestand 2 and shc-lexicon recruit_tables.json, vanilla gold at the mercenary post
+    kind: units.price(kind) for kind in (ARAB_ARCHER, ARAB_SWORDSMAN, SLAVE, ASSASSIN, riders.RIDER)
+}  # whom she raises at the mercenary post (units.py)
 # Full recruitable mercenary & European barracks Vanilla gold tables (Opus #3).
-# Legacy `PRICE` stays strictly 4-key for backward compatibility; matchup choosers resolve live
-# `rules.unit_gold_cost` over `MERC_PRICE` / `EURO_PRICE` across ALL recruitable unit types.
+# Matchup choosers resolve live `rules.unit_gold_cost` over `MERC_PRICE` / `EURO_PRICE`
+# across ALL recruitable unit types.
 MERC_PRICE = {
     ARAB_ARCHER: 75,
     SLAVE: 5,
@@ -897,7 +894,6 @@ MAX_SIEGE_BREACH_WAIT_TICKS = (
 # had less than 330 gold in two of three half thousands of ticks (DD-Berichte/SAI/belege/2026-12-26_raubzug/nachmittag_gold_all.txt,
 # probes 30 and 31), and place 3 of probe 31, with 3 wood after a raid, gave no building order for 2000 ticks
 GOLD_RESERVE = 0  # source: own choice SAI 27.12.2026 - Daniel's to decide
-GUARD_SIZE = 8  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide
 WAVE = 5  # source: altbestand 2, the older controller recruited in waves of at most 5
 SPARE = 20  # source: own choice SAI 26.12.2026 - Daniel's to decide: slaves are recruited
 # only while so many peasants stand at her fire whom no work waits for. The fire holds 24, then nobody new comes any more:
@@ -954,10 +950,10 @@ BESIDE_KEEP = (
 MONTH_TICKS = 800  # source: shc-lexicon popularity_rules.json, calendar - a week has 200 ticks, a month 4 weeks
 ARRIVAL_CLOCK = 4000  # source: shc-lexicon popularity_rules.json, arrivals.clock.max - a peasant comes each time
 # the clock reaches 4000
-ARRIVAL_CLOCK_RESET = (
+ARRIVAL_START = (
     2000  # source: OpenSHC resetVariousCountsAndStatisticsAndStartGoodsAndResources.cpp:27
 )
-# & popularity_rules.json arrivals.clock.start - clock resets to 2000 after each arrival/departure
+ARRIVAL_CLOCK_RESET = ARRIVAL_START  # popularity_rules.json arrivals.clock.start
 ARRIVAL_CYCLE = (
     ARRIVAL_CLOCK - ARRIVAL_CLOCK_RESET
 )  # 2000 steady-state cycle (50 ticks at +40/tick)
@@ -995,12 +991,14 @@ REASONS = (
     "gather_for_strike",  # her assassins at home, and slaves who go with them: they wait for the others the next strike takes
     "watches_farms",  # her assassins and slaves at home: they wait at her farms and workplaces (lookout.py)
     "covers_strike",  # her shooters at those of his who would hit her assassins at their work (escort.py)
+    "harries",  # her mounted archers at an enemy's workers (riders.py)
     "rings_home",  # her shooters at home stand in a ring around her keep (ring)
     "sets_out",  # men who have to be sent at a house before they are told to walk (_sent_out)
     "raid_gathers",  # her slaves on the way to the tile before his castle where they wait for each other
     "raid_covers",  # each of them on the way to a house of his own, where his shooters hit him least
     "raid_pays",  # at the house: lighting it costs him more than the slaves who fall for it are worth
     "digs_moat",  # her slaves at the moat of her ring (mason.py), while no raid waits for them
+    "clears_moat",  # whoever keeps a marked tile of it from being dug by standing on it: one tile aside (run.py, off_the_moat)
     "threat_at_home",  # an enemy fighter stands at her keep
     "raid_at_home",  # fighters of an enemy are at her buildings away from her keep
     "unseen_at_home",  # somebody whom nobody sees tears her buildings down: assassins (_hunt)
@@ -1032,11 +1030,11 @@ RANK = (
 
 
 PURPOSES = (
-    "keep_guard",  # archers who guard her keep and her lord
     "lord_guard",  # swordsmen beside her lord, against assassins nobody sees coming
     "strike",  # assassins who go at an enemy's lord or tear his castle down, and slaves who open it for them
     "escort",  # archers who go along with her assassins, beyond the guard (escort.py)
     "raid",  # slaves who light the buildings of an enemy's economy that nobody guards
+    "harry",  # mounted archers who shoot an enemy's workers and ride off (riders.py)
     "moat",  # slaves who dig the moat of her ring (mason.py)
     "defence",  # melee units: as many fighters as her strongest enemy has
 )  # what she recruits for; without one of them open nobody is recruited
@@ -1124,6 +1122,10 @@ def _winning(his, beside, kind):
     return battle.needed(dict(his), kind, FIGHT, beside=dict(beside))
 
 
+def _told(kinds):
+    return tuple(sorted((kind, n) for kind, n in kinds.items() if n > 0))
+
+
 def _resolve_prices(s=None, fight=None, *, prices=None, rules=None):
     """Resolve live mercenary & barracks unit prices: explicit `prices` > `s["unit_prices"]` >
     `rules.unit_gold_cost` > `fight["prices"]` > Vanilla `ALL_RECRUIT_PRICE` fallback."""
@@ -1152,6 +1154,33 @@ def _resolve_prices(s=None, fight=None, *, prices=None, rules=None):
             if v is not None:
                 resolved[k] = v
     return resolved
+
+
+def against_army(his, beside=None, fight=None, *, prices=None, rules=None):
+    """(whom she needs against this army beside those she has, how many): swordsmen as long as they win, else the kind that does for the
+    least gold - swordsmen never get at horse archers (battle.gets_at)."""
+    table = fight if fight is not None else (fight_for_rules(rules) if rules is not None else FIGHT)
+    price_map = _resolve_prices(None, table, prices=prices, rules=rules)
+    his_t, beside_t = _told(his or {}), _told(beside or {})
+    if table is FIGHT:
+        number = _winning(his_t, beside_t, ARAB_SWORDSMAN)
+    else:
+        number = battle.needed(dict(his_t), ARAB_SWORDSMAN, table, beside=dict(beside_t))
+    if number < battle.MOST:
+        return ARAB_SWORDSMAN, number
+    his_dict, beside_dict = dict(his_t), dict(beside_t)
+    takes = {
+        kind: (
+            _winning(his_t, beside_t, kind)
+            if table is FIGHT
+            else battle.needed(his_dict, kind, table, beside=beside_dict)
+        )
+        for kind in PRICE
+    }
+    return min(
+        takes.items(),
+        key=lambda one: (one[1] >= battle.MOST, one[1] * price_map.get(one[0], PRICE[one[0]])),
+    )
 
 
 def fire_thrower_safe(beside=None, *, near_own_wooden=False, allow_fire_thrower=None):
@@ -1195,10 +1224,6 @@ def cheapest(
     European barracks units), automatically enforcing friendly-fire safety gating on Fire Throwers
     (`76`) when fighting near own wooden buildings or friendly melee units.
     """
-
-    def told(kinds):
-        return tuple(sorted((kind, n) for kind, n in kinds.items() if n > 0))
-
     table = fight if fight is not None else (fight_for_rules(rules) if rules is not None else FIGHT)
     price_map = _resolve_prices(None, table, prices=prices, rules=rules)
     if candidates is not None:
@@ -1214,7 +1239,7 @@ def cheapest(
         if filtered:
             pool = filtered
 
-    his_t, beside_t, found = told(his), told(beside), []
+    his_t, beside_t, found = _told(his), _told(beside), []
     his_dict, beside_dict = dict(his_t), dict(beside_t)
     for kind in pool:
         price = price_map.get(kind, ALL_RECRUIT_PRICE.get(kind, 80))
@@ -1706,21 +1731,23 @@ def needs(s, fight=None):
     _, missing, kind, place = max(wanted, default=(0, 0, None, 0))
     if missing > 0:
         need("defence", kind, missing + mine[kind], missing, -place)
+    # what a wave of slaves more would bring (raid.Raids.offer), and how many wait for it at her keep already
+    offer, slaves = s.get("raid"), s.get("raiders_waiting", 0) + coming.get(SLAVE, 0)
+    # those who wait for a raid dig meanwhile, but when it sets out they are gone. How many are worth it the ring itself has reckoned,
+    # with what it costs that they leave her fire (mason.choose). They come before the swordsmen beside her lord: once it is closed
+    # he needs none, and all of them together cost what one or two of these do
+    crew, dig = s.get("diggers", 0) + (0 if offer else slaves), s.get("moat_men", 0)
+    if crew < dig:
+        need("moat", SLAVE, dig, dig - crew, ring=True)
     beside_him = s.get("lord_guard")  # guard.wanted
     if beside_him:
         enemy, _, men = beside_him
         have = len(swordsmen_at_home(s)) + coming.get(ARAB_SWORDSMAN, 0)
         if have < men:
             need("lord_guard", ARAB_SWORDSMAN, men, men - have, enemy)
-    # what a wave of slaves more would bring (raid.Raids.offer), how many assassins the next strike takes
-    # (strike.Strikes.offer), and who waits for each of them at her keep already
-    offer, slaves = s.get("raid"), s.get("raiders_waiting", 0) + coming.get(SLAVE, 0)
     if offer and slaves < offer[2] and s["idle_peasants"] >= SPARE:
         need("raid", SLAVE, offer[2], offer[2] - slaves, offer[0])
-    # those who wait for a raid dig meanwhile, but when it sets out they are gone
-    crew, dig = s.get("diggers", 0) + (0 if offer else slaves), s.get("moat_men", 0)
-    if crew < dig and s["idle_peasants"] >= SPARE:
-        need("moat", SLAVE, dig, dig - crew)
+    # how many assassins the next strike takes (strike.Strikes.offer), and who waits for it
     strikes, ready = s.get("strike"), s.get("strikers_waiting", 0) + coming.get(ASSASSIN, 0)
     # The moat around her granary (ditch.py) takes whom her strikes cannot have now: when nobody is missing for them, when there is no
     # gold for another assassin, or when more than enough people sit at her fire. Who digs there raids afterwards
@@ -1742,6 +1769,10 @@ def needs(s, fight=None):
     more = shooters and archers < shooters[1]
     if more and shooters[2]:
         along()
+    harry, mounted = s.get("harry"), s["units"].get(riders.RIDER, 0)  # Council.wants_riders
+    late = harry and mounted < harry[1] and not harry[2]
+    if harry and mounted < harry[1] and harry[2]:
+        need("harry", riders.RIDER, harry[1], harry[1] - mounted, harry[0])
     if short:
         enemy, men, what = strikes
         need("strike", ASSASSIN, men, men - ready, enemy, what=what)
@@ -1752,8 +1783,8 @@ def needs(s, fight=None):
             need("strike", SLAVE, men, men - ready, enemy, what="moat")
     if more and not shooters[2]:
         along()
-    if archers < GUARD_SIZE:
-        need("keep_guard", ARAB_ARCHER, GUARD_SIZE, GUARD_SIZE - archers)
+    if late:
+        need("harry", riders.RIDER, harry[1], harry[1] - mounted, harry[0])
     return found
 
 
@@ -1763,25 +1794,41 @@ def _swordsmen(kinds):
 
 
 def swordsmen_against(kinds, fight=None):
-    """The fewest of her swordsmen that win against these fighters on open ground (battle.needed), remembered: her
-    starter asks at every view for armies that have hardly changed."""
+    """The fewest of her swordsmen that win on open ground against those of these fighters they get at
+    (battle.caught, battle.needed), remembered: her starter asks at every view for armies that have hardly changed."""
     table = FIGHT if fight is None else fight
+    caught_his = battle.caught(kinds or {}, ARAB_SWORDSMAN, table)
     if table is FIGHT:
-        return _swordsmen(tuple(sorted((kinds or {}).items())))
-    return battle.needed(dict(kinds or {}), ARAB_SWORDSMAN, table)
+        return _swordsmen(tuple(sorted(caught_his.items())))
+    return battle.needed(caught_his, ARAB_SWORDSMAN, table)
 
 
 def harder(one, other, fight=None, *, rules=None, prices=None):
-    """Whether the first army takes more defender strength/cost than the second under live `fight`/`rules`.
+    """Whether the first army takes more gold of hers than the second (against_army) under live `fight`/`rules`.
     Heads do not tell: after 20 swordsmen, 21 archers were "the largest army"."""
     table = fight if fight is not None else (fight_for_rules(rules) if rules is not None else FIGHT)
-    return swordsmen_against(one, fight=table) > swordsmen_against(other, fight=table)
+    price_map = _resolve_prices(None, table, prices=prices, rules=rules)
+
+    def gold(army):
+        kind, number = against_army(army, fight=table, prices=price_map, rules=rules)
+        return number * price_map.get(kind, PRICE[kind])
+
+    return gold(one) > gold(other)
 
 
-# OpenSHC-verified units capable of filling moats (UIT_FILL_MOAT):
+# OpenSHC-verified units capable of digging friendly moats (`UnitType.hpp`, excludes Assassin 73:
+# in real match 20261230T142528Z an assassin standing on a marked moat tile blocked slaves from digging it).
+DIGS_MOATS = frozenset(kind for kind, unit in units.UNITS.items() if unit.fills_moats)
+# OpenSHC-verified units capable of filling enemy moats (UIT_FILL_MOAT):
 # Euro Archer (22), Spearman (24), Pikeman (25), Maceman (26), Engineer (30), Slave (71),
 # and Assassin (73, verified in OpenSHC UpdateAssassin.cpp:743).
-FILLS_MOATS = frozenset({22, 24, 25, 26, 30, 71, 73})
+FILLS_MOATS = DIGS_MOATS | frozenset({ASSASSIN})
+
+
+def meet(s, kind, place):
+    """How many of her men of a kind other than swordsmen are there against this enemy: at home, on their way, and the assassins out
+    against him (watch_need)."""
+    return there(s)[kind] + ((s.get("out") or {}).get(place, 0) if kind == ASSASSIN else 0)
 
 
 def armies(s):
@@ -1804,30 +1851,33 @@ def spared_by_ring(s, wall, moat, *, fight=None, rules=None, prices=None):
     """Balance-agnostic stake spared by a closed ring around her lord (`s["stake"]`).
 
     Uses live `fight`/`rules` combat stats, live defender prices (NO static `PRICE`), live
-    moat-filler walk pace from `table["pace"]`, and OpenSHC-accurate `FILLS_MOATS`
-    (including assassins per UpdateAssassin.cpp:743)."""
+    moat-filler walk pace from `table["pace"]`, `against_army`/`meet` for horse-archer armies,
+    and OpenSHC-accurate `FILLS_MOATS` (including assassins per UpdateAssassin.cpp:743)."""
     resolved_fight = (
         fight
         if fight is not None
         else (fight_for_rules(rules) if rules is not None else _resolve_fight(s, None))
     )
     price_map = _resolve_prices(s, resolved_fight, prices=prices, rules=rules)
-    sword_price = max(1.0, float(price_map.get(ARAB_SWORDSMAN, PRICE[ARAB_SWORDSMAN])))
     means, worst = s.get("means") or {}, 0.0
     pace_tbl = resolved_fight.get("pace") or {}
     filler_pace = float(pace_tbl.get(SLAVE) or pace_tbl.get(24) or raid.SLAVE_PACE)
     reach_tbl = resolved_fight.get("reach") or {}
     keeps, home = s.get("keeps") or {}, s.get("home")
 
-    def nobody_for(his, have, ticks):
+    def nobody_for(place, his, have, ticks):
         if not his:
             return 0, 0
         gold = means.get("gold", 0.0) + max(0.0, means.get("income", 0.0)) * max(0.0, ticks)
-        takes = battle.needed(his, ARAB_SWORDSMAN, resolved_fight, beside=s.get("home_kinds"))
-        return takes, max(0, takes - have - int(max(0.0, gold) / sword_price))
+        kind, takes = against_army(
+            his, s.get("home_kinds"), fight=resolved_fight, prices=price_map, rules=rules
+        )
+        have = have if kind == ARAB_SWORDSMAN else meet(s, kind, place)
+        unit_price = max(1.0, float(price_map.get(kind, PRICE[kind])))
+        return takes, max(0, takes - have - int(max(0.0, gold) / unit_price))
 
     for place, his, have in armies(s):
-        takes, open_now = nobody_for(his, have, 0)
+        takes, open_now = nobody_for(place, his, have, 0)
         if not open_now or takes <= 0:
             continue
         engines = {kind for kind in his if kind in situation.ENGINES}
@@ -1835,38 +1885,28 @@ def spared_by_ring(s, wall, moat, *, fight=None, rules=None, prices=None):
         holds = moat if engines else wall + moat
         if moat and not (FILLS_MOATS & set(his)) and place in keeps and home is not None:
             holds += distance(keeps[place], home) * filler_pace
-        held = nobody_for(his, have, holds)[1]
-        far_open = nobody_for(far, have, 0)[1] if far else 0
+        held = nobody_for(place, his, have, holds)[1]
+        far_open = nobody_for(place, far, have, 0)[1] if far else 0
         worst = max(worst, (open_now - max(held, far_open)) / takes)
     return max(0.0, float(s.get("stake", 0.0)) * worst)
 
 
 def watch_need(s, fight=None):
     """(the swordsmen she would be short of if the army she reckons with came at her now, the enemy whose army that
-    is, how many fighters it has) - or (0, None, 0). She reckons with the stronger of two armies of each enemy:
-    everything he has now, at his castle and in the field, and the largest army he has had in the field in this
-    match (`field_most`: enemy -> the kinds of that army; her starter keeps it - he may raise it again). As many
-    as win against it beside her shooters, by the reckoning of a fight, less her men at home and the ones on
-    their way to her post - and less the assassins of all her places who are out against that enemy ("out": enemy ->
-    how many): the gold that lay ready for swordsmen has become these men, and they fight his. Of several enemies the
-    one she is most men short against.
+    is, how many fighters it has) - or (0, None, 0).
 
-    When facing an allied coalition (multiple enemies sharing `team > 0`) with overlapping approaching/incoming
-    forces, also evaluates their combined incoming threat while ignoring remote idle enemies sitting in their corners."""
+    Uses `against_army` / `meet` for uncatchable horse-archer armies AND combines overlapping
+    incoming forces from allied coalition enemies (`team > 0`), ignoring remote idle corners."""
     table = _resolve_fight(s, fight)
-    at_castle, afield = s.get("defence_kinds") or {}, s.get("field_kinds") or {}
-    shown, out = s.get("field_most") or {}, s.get("out") or {}
-    have = at_home(s) + s.get("coming", {}).get(ARAB_SWORDSMAN, 0)
+    live_prices = _resolve_prices(s, table)
+    sword_price = max(1.0, float(live_prices[ARAB_SWORDSMAN]))
     worst = (-math.inf, None, 0)
-    for place in s["enemies"]:
-        now = dict(at_castle.get(place, {}))
-        for kind, number in afield.get(place, {}).items():
-            now[kind] = now.get(kind, 0) + number
-        for his in (now, shown.get(place)):
-            if his:
-                takes = battle.needed(his, ARAB_SWORDSMAN, table, beside=s.get("home_kinds"))
-                short = takes - have - out.get(place, 0)
-                worst = max(worst, (short, place, sum(his.values())), key=lambda found: found[0])
+    for place, his, have in armies(s):
+        kind, takes = against_army(his, s.get("home_kinds"), fight=table, prices=live_prices)
+        short = takes - have
+        if kind != ARAB_SWORDSMAN:  # swordsmen never win: as many as those who do cost
+            short = math.ceil((takes - meet(s, kind, place)) * live_prices[kind] / sword_price)
+        worst = max(worst, (short, place, sum(his.values())), key=lambda found: found[0])
 
     # Coalition overlapping incoming threat: combine actively approaching/keep-threatening forces
     # belonging to allied enemies on the SAME team (`team > 0`), ignoring remote idle corners.
@@ -1875,6 +1915,8 @@ def watch_need(s, fight=None):
     me = s.get("me")
     threats_me = (s.get("threats") or {}).get(me, ()) if me is not None else ()
     bands = s.get("bands") or ()
+    out = s.get("out") or {}
+    have_base = at_home(s) + s.get("coming", {}).get(ARAB_SWORDSMAN, 0)
     by_team: dict[int, list[int]] = {}
     for place in s["enemies"]:
         t_id = int(teams.get(place, 0))
@@ -1887,7 +1929,6 @@ def watch_need(s, fight=None):
         for place in members:
             inc = collections.Counter(approaching_kinds.get(place) or {})
             if not inc:
-                # Fall back to explicit incoming bands or threats at keep for this coalition member
                 for band in bands:
                     if band.get("owner") == place and (
                         band.get("at_her_keep") or (me is not None and band.get("heads_for") == me)
@@ -1912,8 +1953,14 @@ def watch_need(s, fight=None):
                 if heads > lead_heads:
                     lead_heads = heads
                     lead_place = place
-            takes = battle.needed(dict(combined), ARAB_SWORDSMAN, table, beside=s.get("home_kinds"))
-            short = takes - have - coalition_out
+            kind, takes = against_army(
+                dict(combined), s.get("home_kinds"), fight=table, prices=live_prices
+            )
+            if kind == ARAB_SWORDSMAN:
+                short = takes - have_base - coalition_out
+            else:
+                have_kind = there(s)[kind] + (coalition_out if kind == ASSASSIN else 0)
+                short = math.ceil((takes - have_kind) * live_prices[kind] / sword_price)
             worst = max(worst, (short, lead_place, combined.total()), key=lambda found: found[0])
 
     return max(0, worst[0]), worst[1], worst[2]
@@ -1950,25 +1997,41 @@ def at_hand(s, fire, open_jobs):
     return fire if alarm else fire - open_jobs
 
 
+def kept_from(s, need):
+    """The gold these men may not have: what her castle has a use for now (`s["castle_gold"]`), when they are for a strike and it brings
+    more there (`s["strike_first"]`, strike.Strikes.first)."""
+    waits = need["purpose"] in ("strike", "escort") and not s.get("strike_first")
+    return GOLD_RESERVE + (s.get("castle_gold", 0) if waits else 0)
+
+
+def may_take(s, need):
+    """How many of the peasants at her fire she can have for this need: those no work waits for (at_hand). For a strike
+    `s["strike_peasants"]` and for the ring around her keep `s["ring_peasants"]`: who reckoned these men counted what it costs that
+    they come before the workplaces that are open."""
+    key = "strike_peasants" if need["purpose"] == "strike" else need.get("ring") and "ring_peasants"
+    return max(s["idle_peasants"], s.get(key, s["idle_peasants"]))
+
+
 def recruit(s, fight=None):
     """(unit type, how many, the need they are for) or None. Only for her most urgent open need: gold and peasants are
     not spent on a later one while it waits, and with no need open nobody is recruited. Whom of the peasants at her
-    fire she can take, at_hand says: a need that is open comes before a new workplace. `s["strike_peasants"]`: those she can
-    have for a strike - all of them when its men come before the workplaces that are open (strike.py, first)."""
+    fire she can take, may_take says: a need that is open comes before a new workplace."""
     if not s["buildings"].get(POST_TYPE):
         return None
     table = _resolve_fight(s, fight)
     prices = _resolve_prices(s, table)
-    for need in needs(s, fight=table):
+    try:
+        open_needs = needs(s, fight=table)
+    except TypeError:
+        open_needs = needs(s)
+    for need in open_needs:
         kind = need["unit_type"]
         unit_price = prices[kind] if kind in prices and prices[kind] is not None else PRICE[kind]
-        free = s["idle_peasants"]
-        if need["purpose"] == "strike":
-            free = max(free, s.get("strike_peasants", free))
+        free = may_take(s, need)
         if unit_price <= 0:
             affordable = free
         else:
-            affordable = max(0, (s["gold"] - GOLD_RESERVE) // unit_price)
+            affordable = max(0, (s["gold"] - kept_from(s, need)) // unit_price)
         number = min(WAVE, need["missing"], affordable, free)
         return (kind, number, need) if number > 0 else None
     return None
@@ -1980,10 +2043,7 @@ def levy(s, fire, fight=None):
     if not s["buildings"].get(POST_TYPE):
         return None
     for need in needs(s, fight=fight):
-        free = s["idle_peasants"]
-        if need["purpose"] == "strike":
-            free = max(free, s.get("strike_peasants", free))
-        return need["unit_type"], need["missing"], max(0, fire - free), need
+        return need["unit_type"], need["missing"], max(0, fire - may_take(s, need)), need
     return None
 
 
@@ -2106,19 +2166,17 @@ def raiding(s):
 
 def hunted(s):
     """(the tile, the enemy, how many of them) when assassins nobody sees tear her houses down, or None. Whose they are nobody
-    sees either: of him who can have most seen assassins, else the nearest standing enemy who has or had a mercenary post
-    (`s["posts"]`, F14 fairness)."""
+    sees either: of him she knows most of, and when she has seen none yet, of the nearest standing enemy who has or had a
+    mercenary post (`s["posts"]`, F14 fairness). When none ever had one, it is something else."""
     at = s.get("struck_unseen")
     if not at:
         return None
     enemy = guard.can_come(s)[0]
     if enemy is None:
-        keeps, home = s.get("keeps") or {}, s.get("home")
-        posts = [e for e in (s.get("posts") or ()) if e in keeps]
-        if posts and home is not None:
-            enemy = min(posts, key=lambda e: (distance(keeps[e], home), e))
-        elif posts:
-            enemy = min(posts)
+        keeps = s.get("keeps") or {}
+        posts = [e for e in s.get("enemies", ()) if e in keeps and e in (s.get("posts") or ())]
+        if posts:
+            enemy = min(posts, key=lambda e: (distance(at[0], keeps[e]), e))
     return (at[0], enemy, at[1]) if enemy is not None else None
 
 
@@ -2200,6 +2258,7 @@ class Council:
         self.hunt = None
         self.sally = None  # the tile her shooters have gone out to (_sally)
         self.escort = escort.Escort()  # her shooters who go along with a strike
+        self.riders = riders.Riders()  # her mounted archers
         self.lookouts = lookout.Lookouts()  # her assassins at home: where each of them waits
         self.scouts = lookout.Lookouts(1)  # and her slaves without a raid
         self.ring = {}  # shooter at home -> his tile in the ring around her keep (_ring)
@@ -2301,6 +2360,7 @@ class Council:
         self.hunt = None
         self.sally = None
         self.escort = escort.Escort()
+        self.riders = riders.Riders()
         self.lookouts = lookout.Lookouts()
         self.scouts = lookout.Lookouts(1)
         self.ring = {}
@@ -2797,9 +2857,12 @@ class Council:
         rest = [nr for nr in rest if nr not in self.by_lord]
         garrisoned = set(s.get("garrisoned_units") or ())
         on_keep = [nr for nr in tasks_ranged if nr not in used]
-        cover_pool = [nr for nr in on_keep if nr not in garrisoned]
+        cover_pool = [nr for nr in on_keep if nr not in garrisoned and nr not in self.riders.out]
         plan += self._part("strike", lambda seen: self._cover(seen, cover_pool), s)
         on_keep = [nr for nr in on_keep if nr not in self.escort.out]
+        ride_pool = [nr for nr in on_keep if nr not in garrisoned]
+        plan += self._part("riders", lambda seen: self._ride(seen, ride_pool), s)
+        on_keep = [nr for nr in on_keep if nr not in self.riders.out]
         camp_plan = self._part("campaign", lambda seen: self._campaign(seen, rest, on_keep), s)
         if camp_plan:
             rest = [nr for nr in rest if nr not in self.campaign_out]
@@ -3262,7 +3325,7 @@ class Council:
         known, self.led, scene = self.led, {}, s.get("scene")
         if scene is None:
             return []
-        busy = self.strikes.out | set(self.raids.goals) | set(self.escort.out)
+        busy = self.strikes.out | set(self.raids.goals) | set(self.escort.out) | self.riders.out
         stuck_siege = self._siege_stuck_now
         scene_obj = None
         pending_new = []
@@ -3280,15 +3343,22 @@ class Council:
                 scene_obj = scene()
             here_t = tuple(here)
             if way:
+                if scene_obj is None:
+                    self.led[nr] = way
+                    self._pending_lead_home.pop(nr, None)
+                    continue
                 near = min(range(len(way[1])), key=lambda n: distance(way[1][n], here_t))
                 if not any(map(scene_obj.burns, way[1][near:])):
                     self.led[nr] = way
                     self._pending_lead_home.pop(nr, None)
                     continue
             kind = s["kinds"].get(nr)
-            danger = scene_obj if kind == ASSASSIN else scene_obj.seen_by_all()
-            fire = scene_obj.fire_near(here_t, strike.THERE)
-            in_harm = bool(fire or danger.harm(here_t))
+            if scene_obj is not None:
+                danger = scene_obj if kind == ASSASSIN else scene_obj.seen_by_all()
+                fire = scene_obj.fire_near(here_t, strike.THERE)
+                in_harm = bool(fire or danger.harm(here_t))
+            else:
+                in_harm = False
             is_new = nr in reconsider
             if not (way or in_harm or is_new):
                 continue
@@ -3346,18 +3416,25 @@ class Council:
                 harm_new_goals += 1
             searched_goals.add(goal_key)
             allow_weave = weave_calls < _LEAD_HOME_MAX_WEAVE_CALLS
-            computed, did_weave = self._way_home(
-                scene_obj,
-                kind,
-                here_t,
-                goal,
-                nr,
-                way,
-                is_new,
-                allow_weave=allow_weave,
-                weave_cache=weave_cache,
-                _report_weave=True,
-            )
+            if self._way_home is Council._way_home:
+                if scene_obj is None:
+                    computed, did_weave = None, False
+                else:
+                    computed, did_weave = self._way_home(
+                        scene_obj,
+                        kind,
+                        here_t,
+                        goal,
+                        nr,
+                        way,
+                        is_new,
+                        allow_weave=allow_weave,
+                        weave_cache=weave_cache,
+                        _report_weave=True,
+                    )
+            else:
+                computed = self._way_home(scene_obj, kind, here_t, goal, nr, way, is_new)
+                did_weave = False
             if did_weave:
                 weave_calls += 1
             self._pending_lead_home.pop(nr, None)
@@ -3808,6 +3885,12 @@ class Council:
         Whoever has nothing else to do is there for all of it, her slaves too (_men)."""
         melee, positions, home = s["army"]["melee"], s["positions"], s["home"]
         threats = {place: self._targets(found) for place, found in s["threats"].items()}
+        # who rides off from every man of hers keeps nobody from his work (battle.gets_at): her shooters shoot at him from where they are
+        threats[s["me"]] = [
+            foe
+            for foe in threats.get(s["me"], ())
+            if any(self._gets_at(s, nr, foe["type"]) for nr in self._men(s) or [None])
+        ]
         threats = {place: found for place, found in threats.items() if found}
         self.prey = {place: nr for place, nr in self.prey.items() if place in threats}
         plan, taken, busy = [], set(), False
@@ -4263,6 +4346,10 @@ class Council:
         if self.helpers:
             self._stay(nr for nr in self.helpers["units"] if nr not in taken)
 
+    def _gets_at(self, s, nr, foe):
+        """Whether this man of hers gets at an enemy of this kind (battle.gets_at). True while the picture does not tell her men's kinds."""
+        return battle.gets_at((s.get("kinds") or {}).get(nr, ASSASSIN), foe, self._fight(s))
+
     def _spread(self, s, guard, found):
         """Her men at home against the fighters at her keep: [(units, order)], an order for each enemy who gets men.
         Each of them gets so many of her men as win against one of his kind by the reckoning of a fight - the nearest
@@ -4283,9 +4370,16 @@ class Council:
         positions, home = s["positions"], s["home"]
         there = {unit["nr"]: (unit["x"], unit["y"]) for unit in found}
         kind = {unit["nr"]: unit["type"] for unit in found}
-        order = sorted(there, key=lambda nr: (distance(there[nr], home), nr))
-        mine = set(guard)
-        before = {nr: foe for nr, foe in self.marks.items() if nr in mine and foe in there}
+        # nobody runs after those who ride off from him: each man is dealt among those he gets at
+        can = {foe: {nr for nr in guard if self._gets_at(s, nr, kind[foe])} for foe in there}
+        order = sorted(
+            (foe for foe in there if can[foe]), key=lambda nr: (distance(there[nr], home), nr)
+        )
+        guard = [nr for nr in guard if any(nr in can[foe] for foe in order)]
+        if not guard:
+            return []
+        choice = {nr: sum(nr in can[foe] for foe in order) for nr in guard}
+        before = {nr: foe for nr, foe in self.marks.items() if foe in order and nr in can[foe]}
         table = self._fight(s)
         takes = {foe: max(1, swordsmen_against({kind[foe]: 1}, fight=table)) for foe in order}
         at = {foe: [nr for nr, his in before.items() if his == foe] for foe in order}
@@ -4293,32 +4387,52 @@ class Council:
         at = {foe: men if len(men) >= takes[foe] else [] for foe, men in at.items()}
         kept = {nr for men in at.values() for nr in men}
         free = [nr for nr in guard if nr not in kept]
-        spare = sum(max(0, len(men) - takes[foe]) for foe, men in at.items())
+
+        def able(foe, men):
+            return [nr for nr in men if nr in can[foe]]
 
         def give(foe, number):
+            # who gets at fewer of them first: the others are needed for those only they get at
             free.sort(
-                key=lambda nr: (before.get(nr) != foe, distance(positions[nr], there[foe]), nr)
+                key=lambda nr: (
+                    before.get(nr) != foe,
+                    choice[nr],
+                    distance(positions[nr], there[foe]),
+                    nr,
+                )
             )
-            at[foe] += free[:number]
-            del free[:number]
+            for nr in able(foe, free)[:number]:
+                at[foe].append(nr)
+                free.remove(nr)
+
+        def spare(foe):
+            return {
+                rich: min(len(at[rich]) - takes[rich], len(able(foe, at[rich])))
+                for rich in order
+                if len(at[rich]) > takes[rich]
+            }
 
         for foe in order:
-            if at[foe] or len(free) + spare < takes[foe]:
+            if at[foe] or len(able(foe, free)) + sum(spare(foe).values()) < takes[foe]:
                 continue  # he has his men, or too few are left to win against him: nobody goes there alone
-            while len(free) < takes[foe]:
+            while len(able(foe, free)) < takes[foe]:
                 # the man farthest from his enemy first, of the enemy who has most to spare
-                rich = max(order, key=lambda nr: (len(at[nr]) - takes[nr], -order.index(nr)))
-                gone = max(at[rich], key=lambda nr: (distance(positions[nr], there[rich]), nr))
+                left = spare(foe)
+                rich = max(left, key=lambda nr: (left[nr], -order.index(nr)))
+                gone = max(
+                    able(foe, at[rich]), key=lambda nr: (distance(positions[nr], there[rich]), nr)
+                )
                 at[rich].remove(gone)
                 free.append(gone)
-                spare -= 1
             give(foe, takes[foe])
         # the rest evenly over the enemies who have as many as they take; when none has, all at the nearest to her keep
         served = [foe for foe in order if at[foe]] or order[:1]
         turn = 0
-        while free:
+        while any(able(foe, free) for foe in served):
             give(served[turn % len(served)], 1)
             turn += 1
+        for nr in free:  # he gets at none of those: at the nearest he does get at
+            at[next(foe for foe in order if nr in can[foe])].append(nr)
         self.marks = {nr: foe for foe, men in at.items() for nr in men}
         # an enemy nobody goes at gets an order without men: decide() passes it over
         return [
@@ -4411,6 +4525,10 @@ class Council:
                 return before.get(nr) != foe, distance(positions[nr], there[foe]), nr
 
             men = sorted(free, key=first) + sorted(guards, key=first)
+            # nobody runs after one who rides off from him: her shooters shoot at him from where they stand
+            men = [nr for nr in men if self._gets_at(s, nr, kind[foe])]
+            if not men and not all(self._gets_at(s, nr, kind[foe]) for nr in at_home):
+                continue
             far = distance(positions[men[0]], there[foe]) if men else None
             squad = fewest(s, men, {kind[foe]: 1}, far, fight=self._fight(s))
             if squad is None:
@@ -4446,6 +4564,9 @@ class Council:
                 his[foe["type"]] = his.get(foe["type"], 0) + 1
             keep = s["keeps"][place]
             far = min(distance((foe["x"], foe["y"]), keep) for foe in found)
+            his = battle.caught(
+                his, ARAB_SWORDSMAN, table
+            )  # her swordsmen are no help to him against the others
             return battle.needed(his, ARAB_SWORDSMAN, table, beside=beside_him[place], far=far)
 
         short = {place: lacking(place, found) for place, found in threats.items()}
@@ -7891,24 +8012,15 @@ class Council:
             return found[enemy]
 
         table = self._fight(s)
-
-        def holds(units):
-            home_kinds = collections.Counter(s.get("home_kinds"))
-            home_kinds -= collections.Counter(
-                s["kinds"].get(nr)
-                for nr in units
-                if distance(s["positions"][nr], s["home"]) <= HOME_RADIUS
-            )
-            return not battle.outmatched_at_home(dict(s, home_kinds=home_kinds), (), table)
-
-        busy = (
-            scene is None
-            or self._defense_lock_active(s)
-            or self._comes(s)
-            or s["me"] in s["threats"]
-        )
+        busy = scene is None or self._needed(s)
         s_escort = s if s.get("fight") is table else dict(s, fight=table)
-        told = self.escort.decide(s_escort, [] if busy else strikes.squads, prey, men, holds)
+        told = self.escort.decide(
+            s_escort,
+            [] if busy else strikes.squads,
+            prey,
+            men,
+            lambda units: self._holds(s, units, table),
+        )
         strikes.covered, strikes.shot_at = self.escort.covers, self.escort.shoots_at
         out_orders = []
         hostile = s.get("hostile") or {}
@@ -7922,6 +8034,50 @@ class Council:
             else:
                 out_orders.append((units, self._order(s, "strike", verb, aim, reason, enemy)))
         return out_orders
+
+    def _needed(self, s):
+        """Whether her shooters are needed at home: somebody is on his way to her keep or stands there."""
+        return self._defense_lock_active(s) or self._comes(s) or s["me"] in s["threats"]
+
+    @staticmethod
+    def _holds(s, units, table=None):
+        """Whether her keep holds without these."""
+        active = FIGHT if table is None else table
+        home_kinds = collections.Counter(s.get("home_kinds"))
+        home_kinds -= collections.Counter(
+            s["kinds"].get(nr)
+            for nr in units
+            if distance(s["positions"][nr], s["home"]) <= HOME_RADIUS
+        )
+        return not battle.outmatched_at_home(dict(s, home_kinds=home_kinds), (), active)
+
+    def _ride(self, s, men):
+        """Her mounted archers at an enemy's workers: [(they, their order)] (riders.py)."""
+        men = [nr for nr in men if s["kinds"].get(nr) == riders.RIDER]
+        table = self._fight(s)
+        s_ride = s if s.get("fight") is table else dict(s, fight=table)
+        told = self.riders.decide(
+            s_ride, men, lambda units: self._holds(s, units, table), self._needed(s)
+        )
+        return [
+            (units, self._order(s, "strike", verb, aim, reason, enemy))
+            for units, verb, aim, reason, enemy in told
+        ]
+
+    def wants_riders(self, s, have):
+        """(enemy, how many mounted archers she wants to have, whether they come before the assassins who are missing: a piece of gold
+        brings more in them), None when none is missing. `have`: with those who are on their way to her."""
+        live_prices = _resolve_prices(s, self._fight(s))
+        price = live_prices.get(riders.RIDER, PRICE[riders.RIDER])
+        assn_price = live_prices.get(ASSASSIN, PRICE[ASSASSIN])
+        strikes = self.strikes
+        wants = self.riders.wants(have, strikes._works(s, price))
+        if not wants or wants[0] not in s["enemies"]:
+            return None
+        enemy, number, each = wants
+        plan = strikes.plan(s)
+        fights = strikes._fights(s, plan) if plan and plan.men else 0.0
+        return enemy, number, each / price > fights / assn_price
 
     def without_diggers(self, s):
         """The picture without her slaves at a moat, hers or an enemy's, and those who go at an enemy at home: they are not there

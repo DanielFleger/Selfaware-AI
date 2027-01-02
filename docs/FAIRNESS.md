@@ -20,7 +20,7 @@ Das gilt für jede Partie, die zählt. In Testgefechten und Messläufen sind Aus
 |---|---|---|
 | R1 | **Schnell steuern ist erlaubt.** Jeden Takt, jede Einheit einzeln, beliebig viele Befehle, solange ein Spieler dieselbe Aktion auslösen kann. Je Takt kommt nur ein Befehl an (gemessen), deshalb braucht es eine Reihenfolge (P4). | Daniel |
 | R2 | **Das Spiel verändern ist verboten.** Keine Werte in den Speicher schreiben, kein Gold oder Waren gutschreiben, keine Preise ändern, keine Einheiten setzen oder töten. Erlaubt nur in Testgefechten und Messläufen, nie in einer Partie, die zählt. | Daniel |
-| R3 | **Verborgenes Gegnerwissen ist verboten.** Nicht lesen: Laufziele und gespeicherte Ziele fremder Einheiten, fremde Lager, Regeln der Gegner-KI aus Code oder Dateien. Erlaubt: alles Sichtbare und Spielregeln, die man durch Spielen lernen kann. **Ausnahme:** Das Angriffsziel einer fremden Einheit gilt als bekannt, sobald der Angriff sichtbar ist und die Einheit Leben verliert. | Daniel |
+| R3 | **Verborgenes Gegnerwissen ist verboten.** Nicht lesen: Laufziele und gespeicherte Ziele fremder Einheiten, Kornspeicher und Waffenkammer der Gegner (F4), Regeln der Gegner-KI aus Code oder Dateien. Erlaubt: alles Sichtbare und Spielregeln, die man durch Spielen lernen kann. **Ausnahme:** Das Angriffsziel einer fremden Einheit gilt als bekannt, sobald der Angriff sichtbar ist und die Einheit Leben verliert. | Daniel |
 | R4 | **Schusstakt aus dem Animationsbild ist erlaubt.** Aus dem sichtbaren Bild und einer gemessenen Tabelle darf sie den Schuss genau berechnen. Den gespeicherten Zählerwert zu lesen bleibt verboten. | Daniel |
 | R5 | **Stapeln ist erlaubt, ebenso mehr als 5 Mann auf einem Turm.** Einheiten auf einen Punkt packen darf ein Mensch auch, zum Beispiel mit einem Befehl je Takt. Per Befehl mehr als 5 Mann auf einen Wachturm ist ausdrücklich erlaubt, obwohl beim Mausklick eine Grenze greift. | Daniel; Krari 05.11.: „Ja ich denke das ist fair“ |
 | R6 | **Allwissen ist ein eigener Schalter.** Verborgenes wird weiter erforscht, daraus kann später eine „perfekte KI“ werden. Im fairen Spiel steht der Schalter fest auf Menschen-Wissen. | Daniel |
@@ -32,7 +32,7 @@ Das gilt für jede Partie, die zählt. In Testgefechten und Messläufen sind Aus
 | F1 | Zufallsstand auslesen (wo der Stein landet) | **Verboten.** Die gemessene Streuung als Wahrscheinlichkeit nutzen ist erlaubt. | Daniel |
 | F2 | Grenzen, die nur die Maus prüft | **Je Fall Daniel oder Krari fragen**, nicht selbst entscheiden. Entschieden ist bisher nur der Turm (R5). Kostenwerte zu kennen ist erlaubt, auch gemoddete, zum Beispiel Leiterträger 20 Gold mit UCP. Ein Spieler kann sie nachschlagen. | Daniel; Krari 05.11. zu den Kosten: „das ist ja alles fair game“ |
 | F3 | Gold und Waren schicken (Befehl 113) | **An Verbündete erlaubt**, an Nicht-Verbündete verboten. Diese Option hat ein Mensch nicht. | Daniel |
-| F4 | Fremde Vorräte | **Nur schätzen, nicht lesen.** Ein Mensch sieht, was hineinkommt (Arbeiter, Lieferungen), was angeworben wird und das Verkaufsgold in der Statistik. Steuerstufe, Rationen und Verkäufe einzelner Waren sieht er nicht. | Daniel; Krari 05.11.: „hier kann man abschätzen, das reicht in der Regel“ |
+| F4 | Fremde Vorräte | **Vorratslager: erlaubt**, bei jedem Spieler, denn es liegt offen auf der Karte. **Kornspeicher und Waffenkammer: bei Verbündeten erlaubt, bei Gegnern nur schätzen, nicht lesen** (berichtigt 30.12.2026; bis dahin stand hier, alle fremden Vorräte seien verborgen). Zum Schätzen: Ein Mensch sieht, was hineinkommt (Arbeiter, Lieferungen), was angeworben wird und das Verkaufsgold in der Statistik. Steuerstufe, Rationen und Verkäufe einzelner Waren sieht er nicht. | Daniel; Krari 05.11.: „hier kann man abschätzen, das reicht in der Regel“ |
 | F5 | Burgplan des KI-Gegners aus der AIV-Datei | **Verboten.** Aus beobachteten Partien lernen ist erlaubt. | Daniel |
 | F6 | Befehle in der Pause | **Verboten.** Im Mehrspieler gibt es keine Pause, und gegen eine KI kann ein Mensch in der Pause nichts tun. | Daniel |
 | F7 | Öffentliche Statistik (zerstörte und verbrannte Gebäude, Verluste usw.) | **Erlaubt.** Man kann sie theoretisch mitzählen. | Daniel 08.11. |
@@ -43,6 +43,7 @@ Das gilt für jede Partie, die zählt. In Testgefechten und Messläufen sind Aus
 | F12 | Gegnerische Holzfallen (Fallgruben, Typ 67) und Pech | **Verboten.** Im Spiel verborgen: „das einzige was verborgen ist sind holfallen und wo das pech ist“. Alles andere auf der Karte ist sichtbar: Türme, Gebäude, Einheiten und Arbeiter mit ihrer aktuellen Position, Gelände. | Daniel 11.11. |
 | F12 | Szenario-Ereignisse der Karte | Für Partien egal, im Gefecht gibt es keine. In Szenarien sind sie verborgene Auslöser und deshalb **verboten**. | Daniel 08.11. |
 | F13 | Laufziel und Arbeitsplatz fremder Arbeiter | **Erlaubt.** R3 meint Einheiten, und eine Einheit ist etwas Steuerbares: „das stimmt aber arbeiter sind ausdrücklich keine ienheiten nur weil sie schaden hinzufügen können. Eine einheit ist etwas steuerbares“ (Antwort auf die Frage, ob der Plan das Laufziel fremder Arbeiter lesen darf, obwohl R3 Laufziele fremder Einheiten verbietet). Für steuerbare fremde Einheiten (Truppen) bleibt das Laufziel verboten. | Daniel 23.11.2026 19:46 |
+| F14 | Fremde Meuchelmörder | **Nur die, die eigene Soldaten gesehen haben**, abzüglich derer, die sie hat fallen sehen – bei Menschen und Computergegnern gleich. Wie viele ein Computergegner laut Spieldatei mitnimmt, ist verboten (R3, F5). | Daniel 30.12.: gleiches Wissen wie ein Spieler, über Menschen und Computergegner gleich viel |
 
 Der „Wind“ im Spielzustand ist keine Spielmechanik. Er schaltet nach einer festen Tabelle die Bildfolge von Flaggen und Bäumen weiter (`updateWind`, `UpdateFlag3Entity`; gelesen aus dem Code, nicht im Spiel geprüft). Für Entscheidungen ist er bedeutungslos.
 
@@ -58,12 +59,15 @@ Jedes Feld des Spielzustands bekommt genau eine Marke:
 
 - **erlaubt:**
   - eigene Daten, auch eigene innere Zähler (F8),
+  - der Punkt, an dem ein sichtbares Geschoss landet, aus seiner Flugbahn gerechnet (Daniel 30.12.2026); an wen der Schütze zielt, bleibt verboten,
   - alles, was auf dem Bildschirm sichtbar ist (Position, Art, Leben, Zustand und Animation fremder Einheiten (F9) und Gebäude, Gelände, sichtbare Geschosse),
+  - die Waren in jedem Vorratslager, bei Verbündeten auch in Kornspeicher und Waffenkammer (F4),
   - Weg- und Begehbarkeits-Ebenen (F11),
   - Spielregeln und Tabellen, die man durch Spielen oder Nachschlagen kennt, auch gemoddete Werte,
   - die öffentliche Statistik (F7).
 - **nur schätzen:**
-  - fremde Lager und Vorräte,
+  - Kornspeicher und Waffenkammer der Gegner,
+  - fremdes Gold (galt bisher als Teil der fremden Vorräte, nicht eigens entschieden),
   - fremde Steuer, Rationen und Beliebtheit.
 
   Gelesen werden sie nur im Allwissen-Modus. Im fairen Spiel schätzt SamurAI sie aus erlaubten Feldern.

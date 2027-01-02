@@ -308,7 +308,18 @@ AIMS = {
     "building": "gebaeude",
     "dig": "graben",
     "fill": "zuschuetten",
+    "tent": "zelt",
+    "man": "bemannen",
+    "leave": "verlassen",
+    "ground": "boden",
+    "wall": "mauerfeld",
 }
+BY_NUMBER = (
+    "building",
+    "tent",
+    "man",
+    "leave",
+)  # the orders at something that has a number in one of the game's lists
 TO_A_TILE = ("walk", "run", "first")  # the orders that lead to a tile
 # The word that makes the bridge hand a walk to the game as the game's own move command, like a click. A bridge that does not know
 # it lets the unit walk as ever. source: logik.lua, "wieKlick"
@@ -498,6 +509,12 @@ def fills_moats(bridge):
     """Whether a game's bridge knows the order for slaves to fill in a moat ("angriff" with "zuschuetten"), from the text of its
     logik.lua. Without it she plays as well, only no castle behind water is opened (ai/brain/sappers.py)."""
     return "a.zuschuetten" in bridge
+
+
+def works_engines(bridge):
+    """Whether a game's bridge knows every order for siege engines (install.py, ENGINES), from the text of its logik.lua."""
+    orders = ("tent", "man", "leave", "ground", "wall")
+    return all("a.%s ~= nil" % AIMS[what] in bridge for what in orders)
 
 
 def loads_eye(bridge):
@@ -691,27 +708,25 @@ def place_rows(text):
     return (x0, y0), rows
 
 
-def logs(text):
-    """[((x, y), rest), ...] of every tree a woodcutter fells, with its remaining log count, from the
-    bridge's tree list (abzug/baeume.txt) in game list order. Uses the exact same fellable filter as
-    `trees(text)` (non-orchard, state == FELLABLE_STATE, stage < GROWN_OUT, rest > 0) with zero extra
-    bridge queries."""
-    found = []
-    for x, y, state, stage, wood, kind in tree_rows(
-        text, ("x", "y", "zustand", "stufe", "rest", "art")
-    ):
-        if kind != ORCHARD_KIND and state == FELLABLE_STATE and stage < GROWN_OUT and wood > 0:
-            found.append(((x, y), wood))
-    return found
-
-
 def trees(text):
     """(x, y) of every tree a woodcutter fells, from the bridge's tree list (abzug/baeume.txt, a line of column names
     and a row per tree). The list also holds bushes and the trees of apple farms: on Green Haven 227 of its 1292 rows
     were fellable (counted 24.12.2026 in the list of team probe 7). A woodcutter takes a tree only in state 2, below
     the last stage of its growth and with wood left - read in the game's code on 04.10.2026 (findTree 0x004F3B90,
     docs/research/Spielwissen.md)."""
-    return [tile for tile, _wood in logs(text)]
+    return list(logs(text))
+
+
+def logs(text):
+    """{(x, y): the logs left in it} of the same trees (trees), in the order of the game's list: a grown one holds nine, a
+    woodcutter takes one a walk ("rest" in the bridge's list, seen as 9, 6 and 4 beside "voll" 9)."""
+    return {
+        (x, y): wood
+        for x, y, state, stage, wood, kind in tree_rows(
+            text, ("x", "y", "zustand", "stufe", "rest", "art")
+        )
+        if kind != ORCHARD_KIND and state == FELLABLE_STATE and stage < GROWN_OUT and wood > 0
+    }
 
 
 def tree_rows(text, wanted):
@@ -791,6 +806,7 @@ class Hands:
         self.last_dispatch: DispatchOutcome | None = None
         self.tick = None  # the tick at which the game took her last order, as far as the bridge named one (stamped)
         self.stopped = None  # (the men she stopped before their last orders, how many ticks that took), None when nobody
+        self.logs = {}  # tree -> the logs left in it, from the last list of all trees (tree_list)
 
     def _note_snap_supported(self, supported):
         self._snap_supported = supported
@@ -932,6 +948,17 @@ class Hands:
         if not everyone:
             query["spieler"] = self.slot
         return buildings(self.ask({"gebaeude": query}, "GEBAEUDE:"))
+
+    def every_place(self, building, around, reach, known=None):
+        """Every place on the map within `reach` of a spot that the game calls free, nearest first. `known` as in place."""
+        spot = (building["mapper"], tuple(around), reach)
+        named, every = (known or {}).get(spot, ([], False))
+        if not every:
+            free = self.places(building, around, reach, (2 * reach + 1) ** 2)
+            named = [place for place in free if on_the_map(*place)]
+            if known is not None:
+                known[spot] = named, True
+        return list(named)
 
     def places(self, building, around, radius, most):
         """Up to `most` free places around a point, nearest first."""
@@ -1725,7 +1752,8 @@ class Hands:
     def order(self, orders):
         """Her orders for units, all in one list: [(units, what, aim)] - what is "walk" or "run" to a tile, attack a "unit", "storm" - go at
         a unit that stands among walls, a lord -, or attack a "building", each by its number, "dig" the moat marked at a tile or
-        "fill" in the one that lies there. For each of them, in their order, what became of it (Told); NoAnswer when the bridge did
+        "fill" in the one that lies there. Those for siege engines are in engines.py: into a "tent", "man" an engine, "leave" it, shoot
+        at the "ground" or a "wall". For each of them, in their order, what became of it (Told); NoAnswer when the bridge did
         not take every one of them into its queue.
         The bridge gives the game one of them a tick. Handed over one by one, each waited for the answer to the one
         before it: the last of six came 20 to 33 ticks after the first at 40 ticks a second (befehle_warten.txt in
@@ -1767,7 +1795,7 @@ class Hands:
             if what == "run":
                 kept.append({"halten": {"nr": list(units), "x": aim[0], "y": aim[1]}})
                 continue
-            to, value = AIMS[what], aim if what in (*AT_UNITS, "building") else list(aim)
+            to, value = AIMS[what], aim if what in (*AT_UNITS, *BY_NUMBER) else list(aim)
             for part in in_parts(units) if what in AT_UNITS else [list(units)]:
                 go.append({"player": self.slot, "angriff": {"einheiten": part, to: value}})
                 if what == "first":
@@ -1838,12 +1866,16 @@ class Hands:
     def tree_list(self, read_file):
         """All trees of the map. The bridge writes them into its folder abzug; read_file returns that file's text."""
         self.ask({"rohstoffkarte": {"x0": 0, "y0": 0, "x1": 0, "y1": 0}}, "ROHSTOFFKARTE")
-        return trees(read_file("baeume.txt"))
+        text = read_file("baeume.txt")
+        self.logs = logs(text)
+        return trees(text)
 
     def tree_logs(self, read_file):
         """[((x, y), rest), ...] of every fellable tree with remaining logs from one baeume.txt read."""
         self.ask({"rohstoffkarte": {"x0": 0, "y0": 0, "x1": 0, "y1": 0}}, "ROHSTOFFKARTE")
-        return logs(read_file("baeume.txt"))
+        text = read_file("baeume.txt")
+        self.logs = logs(text)
+        return list(self.logs.items())
 
 
 class Goal(typing.NamedTuple):

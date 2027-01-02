@@ -63,10 +63,12 @@ def _beside(name):
 
 
 assassin = _beside("assassin")
+emplacement = _beside("emplacement")
 garrison = _beside("garrison")
 raid = _beside("raid")
 sappers = _beside("sappers")
 storm = _beside("storm")
+units = _beside("units")
 wave = _beside("wave")
 ways = _beside("ways")
 ASSASSIN, LORD, FULL, GOLD = assassin.ASSASSIN, assassin.LORD, assassin.FULL, assassin.GOLD
@@ -97,20 +99,11 @@ SEES = (
     20  # source: ai/brain/situation.py ASSASSIN_SEEN - so near to one of her soldiers she sees them
 )
 
-# What a soldier has cost who falls with his lord: gold, and his weapons at what the market takes for them. source: shc-lexicon
-# recruit_tables.json and goods.json, base game
-SOLDIER = {
-    **{
-        22: 12 + 31,
-        23: 20 + 58 + 25,
-        24: 8 + 20,
-        25: 20 + 36 + 58,
-        26: 20 + 58 + 25,
-        27: 40 + 58 + 58,
-        28: 40 + 58 + 58,
-    },
-    **{37: 10, 70: 75, 71: 5, 72: 12, 73: 60, 74: 80, 75: 80, 76: 100},
-}
+# What a soldier has cost who falls with his lord: gold, and his weapons at what the market takes for them (units.py)
+FIGHTERS = frozenset(
+    {"barracks", "mercenary_post", "cathedral"}
+)  # engineers and what they build are not among them
+SOLDIER = {kind: units.price(kind) for kind, unit in units.UNITS.items() if unit.raised in FIGHTERS}
 
 # What she has paid for a man has to come back within so many ticks, as for a house of hers. source: ai/brain/economy.py -
 # PAYBACK_MONTHS game months
@@ -123,10 +116,8 @@ FELT = 0.25
 # The least gold for a tick a place of hers takes in once it has been built up. source: the same folder,
 # was_die_burg_zurueckbringt.txt (27.12.2026): of 28 seats in the team probes 44 to 59 the poorest took in 559 gold from tick 4,000 to 12,000
 POOR = 0.07
-# What gold brings that goes into her castle instead of into men: nothing for so many ticks, and from then on so much of it in each
-# tick. source: belege/2026-12-26_raubzug/was_die_burg_zurueckbringt.txt (27.12.2026), 28 seats in the team probes 44 to 59: of each piece of
-# gold more until tick 4,000 there had come back 0.17 (give or take 0.13) by tick 8,000 and 0.76 (0.35) by tick 12,000
-RIPENS, YIELDS = 4800, 0.00015
+# What each piece of gold brings in a tick that goes into her castle instead of into men, from 4,800 ticks on
+YIELDS = 0.00015  # source: belege/2026-12-26_raubzug/was_die_burg_zurueckbringt.txt (27.12.2026), 28 seats in the team probes 44 to 59
 PLANS = 800  # source: own choice SAI 26.12.2026 - a game month: after it the way to a lord is looked for anew
 # The health a tick is worth to each of those who go at a lord: fifteen men who bring 5,000 gold in 4,000 ticks miss 0.083 gold each
 # for a tick they come later, and a man of 60 gold has 15,000. source: own choice SAI 27.12.2026, reckoned - Daniel's to decide
@@ -157,11 +148,32 @@ LEAST = 2  # source: the same (LEAST)
 SEEN_FOR = 2
 
 
+class Siege(typing.NamedTuple):
+    """A feasible shot plan from a free tent tile. The caller supplies total ticks
+    (approach, construction and fire through destruction), and any additional
+    gold for ammunition and protection. Tent updates alone are not game ticks.
+    """
+
+    kind: int
+    place: tuple
+    target: int
+    reach: int
+    cost: float
+    work: float
+
+    @classmethod
+    def from_site(cls, engines, kind, place, target, work, extra=0):
+        engine = engines.KINDS[kind]
+        if not engine.stones or work <= 0 or extra < 0:
+            raise ValueError("Expected a stone thrower, positive work and nonnegative costs")
+        return cls(kind, place, target, engine.reach, engines.price(kind) + extra, work)
+
+
 class Aim(typing.NamedTuple):
     """Something her men could do next."""
 
     enemy: int
-    what: str  # "lord" or "houses"
+    what: str  # "lord", "houses" or "siege"
     men: int  # with how many
     gold: float  # what it brings on average, less what it costs; his lord: what he is worth, for its share of the time it takes (over)
     work: float  # the ticks from setting off until it is done
@@ -170,6 +182,7 @@ class Aim(typing.NamedTuple):
     waits: float = 0.0  # the ticks until she has so many
     slaves: int = 0  # so many slaves go with them, who open his castle first (sappers.py)
     every: int = 0  # with so many of all her places at the same time (joint.py), 0 when these go by themselves
+    siege: Siege | None = None
 
     @property
     def rate(self):
@@ -297,20 +310,22 @@ def over(means, waits, work, chance, lost):
     return waits + (work + again(means, lost)) / chance if chance > 0 else math.inf
 
 
-def castle_first(means, more):
-    """(in how many ticks she has so many men more when all the gold she has goes into her castle first, and the means she has by
-    then): what that brings comes late (RIPENS, YIELDS)."""
-    comes = means["income"] + means.get("jobs", 0.0)
-    later = dict(means, income=means["income"] + means["gold"] * YIELDS, gold=0)
-    costs = more * assassin.COSTS
-    if comes * RIPENS >= costs:
-        by_gold = costs / comes
-    else:
-        richer = comes + means["gold"] * YIELDS
-        by_gold = RIPENS + (costs - comes * RIPENS) / richer if richer > 0 else math.inf
-    men = more - means["fire"]
-    by_men = 0.0 if men <= 0 else men * means["arrivals"] if means["arrivals"] else math.inf
-    return max(by_gold, by_men), later
+def presses(s, enemy):
+    """What part of his lord's worth (prize) this enemy can still do her harm with: his soldiers, and those who will come to him as long
+    as something stands where he raises them (raid.TRAINS). Whoever raises nobody any more has time to fall: then her gold brings more in
+    her castle than in men who end the match a few months sooner (the owner's word of 30.12.2026; strike.Strikes.first)."""
+    his = sum(
+        SOLDIER.get(kind, 0) * number
+        for where in ("defence_kinds", "field_kinds")
+        for kind, number in (s.get(where) or {}).get(enemy, {}).items()
+    )
+    houses = (s.get("houses") or {}).values()
+    his += sum(
+        raid.TRAINS[kind]
+        for kind in {house.kind for house in houses if house.owner == enemy} & set(raid.TRAINS)
+    )
+    whole = prize(s, enemy)
+    return min(1.0, his / whole) if whole > 0 else 0.0
 
 
 def _strict_fairness(s):
@@ -335,6 +350,14 @@ def holds_up(s, more):
     means = s.get("means") or {}
     taken = min(more, more - means.get("idle", 0))
     return max(0, taken) * (means.get("arrivals") or 0) * means.get("jobs", 0.0)
+
+
+def work_lost(s, more, ticks):
+    """The gold it costs her that so many more peasants of hers never go to work, over so many ticks: what each of those an open
+    workplace waits for would have brought there. Who sits at her fire with nothing to do costs nothing."""
+    means = s.get("means") or {}
+    taken = max(0, min(more, more - means.get("idle", 0), means.get("open", 0)))
+    return taken * means.get("jobs", 0.0) / means["open"] * ticks if taken else 0.0
 
 
 def back(s):
@@ -478,6 +501,7 @@ class Aims:
         # enemy -> [(how many men, the ticks from her keep until it is over, how likely he falls, how many of them that costs)] of
         # the storms at his lord she has reckoned last: what it takes to begin anew (strike.Strikes._anew)
         self.tried = {}
+        self.offered = []  # all of them, of every number of men
         self.looked_at = []  # the best of each kind at each enemy when she chose last, the best one first (choose)
         self.under_way = []  # and what those who were out already did to a lord then: how likely he falls to them (Aim)
         # Per-observation memoization caches for `offers()` and `choose()`, auto-cleared when the
@@ -791,11 +815,15 @@ class Aims:
         tried, opened = self.lanes.get(enemy, (0, 0))
         return (opened + 1) / (tried + 1)
 
-    def castle(self, s, enemy, entry, then, more=0, but=(), pace=assassin.PACE):
+    def castle(self, s, enemy, entry, then, but=(), pace=assassin.PACE, *extra):
         """A storm.Storm on the way in to his lord, at his castle as it will stand at the tick `then`: whoever stands there now,
         and as many more as a castle grows by until then (growth). `but`: these soldiers of his have fallen by then;
-        `pace`: the ticks her men need for a tile of the way in. `more` is accepted for backward compatibility and ignored
-        (F14: own future recruits are never added to hidden enemy assassins)."""
+        `pace`: the ticks her men need for a tile of the way in."""
+        if extra:
+            # Backward compatibility for legacy `(s, enemy, entry, then, more, but, pace)` callers:
+            # `more` is ignored (F14: own future recruits never inflate enemy hidden assassins).
+            but = pace
+            pace = extra[0]
         scene, lord, kinds = s["scene"](), s["lord_tiles"][enemy], s["hostile_kinds"]
         fighters = {
             nr: (tile, kinds[nr])
@@ -808,7 +836,9 @@ class Aims:
         hand = {
             kind: number
             for kind, number in by_kind.items()
-            if kind in FIGHT["health"] and kind not in assassin.SHOOTERS and kind != ASSASSIN
+            if kind in FIGHT["health"]
+            and kind not in assassin.SHOOTERS
+            and kind not in (ASSASSIN, LORD)
         }
         ruler = None if _strict_fairness(s) else (s.get("rulers") or {}).get(enemy)
         most = garrison.KINDS.get(ruler, SPEARMAN) if ruler is not None else SPEARMAN
@@ -856,7 +886,8 @@ class Aims:
     def growth(self, s, enemy, then):
         """(how many more who fight hand to hand stand at his castle at the tick `then`, so many times the shooters who stand there
         now). The castle of a computer lord grows as those of the same lord did in earlier matches (garrison.py; `s["rulers"]` says who
-        he is). Of whom she knows nothing, a human player: in the next WATCHED ticks his gets half of what it got in the last,
+        he is). For an unknown opponent start from the mean of the recorded castles. With observed growth instead,
+        in the next WATCHED ticks his gets half of what it got in the last,
         then half of that, and so on. For all but the Snakes that rule stood in until 27.12.2026: in the first 2,000 ticks, when a
         Saladin goes from nobody to thirty, she asked for 20 men, then for 66 and then for 16 again, and in between she raised
         nobody (team probe 41, ticks 1,000 to 2,000)."""
@@ -864,7 +895,7 @@ class Aims:
         fight = {
             kind: n
             for kind, n in kinds.items()
-            if kind in FIGHT["health"] and kind != LORD and kind != ASSASSIN
+            if kind in FIGHT["health"] and kind not in (LORD, ASSASSIN)
         }
         shoot = sum(n for kind, n in fight.items() if kind in assassin.SHOOTERS)
         here = sum(fight.values()) - shoot, shoot
@@ -880,14 +911,17 @@ class Aims:
             more = [garrison.comes(lord, kind, now, then) for kind in (False, True)]
         else:
             comes = 1 - 0.5 ** (max(0, then - now) / WATCHED)
-            more = [max(0, has - had) * comes for has, had in zip(here, looks[0][1:], strict=True)]
+            more = [
+                (has - had) * comes if has > had else garrison.comes(lord, ranged, now, then)
+                for ranged, has, had in zip((False, True), here, looks[0][1:], strict=True)
+            ]
         return more[0], 1 + more[1] / max(1, shoot)
 
     @staticmethod
     def hiding(s, enemy, more=0):
         """How many assassins of his wait beside his lord unseen: observation-only (`max(0, his.home - shown)`),
-        and 0 once a soldier of hers is within `SEES` tiles of his lord (F14). `more` is accepted for backward
-        compatibility and ignored so projected own recruits are never added to hidden enemy assassins."""
+        and 0 once a living soldier of hers is within `SEES` tiles of his lord (F14). `more` is accepted for
+        backward compatibility and ignored so projected own recruits are never added to hidden enemy assassins."""
         lord, his = s["lord_tiles"][enemy], (s.get("his_assassins") or {}).get(enemy)
         if his is None:
             return 0
@@ -1006,15 +1040,33 @@ class Aims:
             return []
         scene, houses, gone = s["scene"](), s.get("houses") or {}, self.stopped(s, enemy)
         offers, part = {}, felt(s, enemy)
+        marches = []
+        compare = any(
+            shot.target in houses and houses[shot.target].owner == enemy
+            for shot in s.get("siege", ())
+        )
         for nr, house in houses.items():
             if house.owner != enemy or house.kind == raid.CAMP or house.burns:
                 continue
-            marks = [scene.marks(tile) for _, tile in sorted(scene.sides(house))[:MEN]]
+            tiles = sorted(scene.sides(house))[:MEN]
+            if compare:
+                # When comparing with artillery, include the climb to the actual buildings.
+                route = (
+                    scene.march(start, [tile for _, tile in tiles], s["keeps"][enemy])
+                    if tiles
+                    else None
+                )
+                if not route:
+                    continue
+                marches.append(len(route) - 1)
+            marks = [scene.marks(tile) for _, tile in tiles]
             sides = [([at] * SEEN_FOR, at) for at in marks]
             blows = assassin.blows_for(house)
-            one = wave.Offer(part * house.worth, blows, sides, same=part * house.same)
+            one = wave.Offer(house.felt(part).razed, blows, sides, same=part * house.same)
             offers[nr] = one.after(part * gone)
         walk, found = apart(start, s["keeps"][enemy]) * self.pace(s, start) * assassin.WINDING, []
+        if marches:
+            walk = min(marches) * self.pace(s, start)
         alone = course(offers, helpers, scene.fire)
         for men in counts:
             waits = wait(s, men - have)
@@ -1126,6 +1178,7 @@ class Aims:
             _freeze(s.get("defence_kinds")),
             _freeze(s.get("field_kinds")),
             _freeze(s.get("ffa_weights")),
+            _freeze(s.get("siege")),
             _freeze(s.get("rulers")),
             s.get("fairness_profile"),
             bool(s.get("strict_fairness")),
@@ -1188,6 +1241,15 @@ class Aims:
                 costs += rent(aim.men, aim.work, aim.slaves, within)
             gold = aim.gold * to_have - costs
             found.append(aim._replace(gold=gold, lost=aim.lost * to_have))
+        # Engineers are paid in the offer, never counted as available assassins.
+        for shot in s.get("siege", ()):
+            house = (s.get("houses") or {}).get(shot.target)
+            if not house or house.owner != enemy or house.burns or house.kind not in raid.TRAINS:
+                continue
+            middle = tuple(x + house.side // 2 for x in house.corner)
+            if emplacement.covers(*middle, shot.reach, shot.place):
+                gold = house.razed * still * stands - shot.cost
+                found.append(Aim(enemy, "siege", 0, gold, shot.work, siege=shot))
         result = [aim for aim in found if aim.gold > 0]
         tried_snap = (
             tuple(self.tried[enemy])
@@ -1224,8 +1286,9 @@ class Aims:
         cache_key = (snap_key, tuple(s["home"]), int(have), out_key)
         cached = self._choose_cache.get(cache_key)
         if cached is not None:
-            plan_val, looked_at_t, under_way_t, tried_t = cached
+            plan_val, offered_t, looked_at_t, under_way_t, tried_t = cached
             if not read_only:
+                self.offered = list(offered_t)
                 self.looked_at = list(looked_at_t)
                 self.under_way = list(under_way_t)
                 for enemy_k, t_list in tried_t:
@@ -1235,6 +1298,7 @@ class Aims:
         saved_state = None
         if read_only:
             saved_state = (
+                list(self.offered),
                 list(self.looked_at),
                 list(self.under_way),
                 dict(self.tried),
@@ -1256,8 +1320,8 @@ class Aims:
         for aim in (aim for aims in found.values() for aim in aims):
             if aim.rate > getattr(kinds.get((aim.enemy, aim.what)), "rate", 0.0):
                 kinds[aim.enemy, aim.what] = aim
-        looked_at_list = sorted(kinds.values(), key=lambda aim: -aim.rate)
-        self.looked_at = looked_at_list
+        self.offered = [aim for aims in found.values() for aim in aims]
+        self.looked_at = sorted(kinds.values(), key=lambda aim: -aim.rate)
         ffa_weights = s.get("ffa_weights") or {}
         best, now_best = (0.0, None, None), 0.0
         for enemy, aims in found.items():
@@ -1267,6 +1331,9 @@ class Aims:
                 for other in (
                     aim for place, those in found.items() if place != enemy for aim in those
                 ):
+                    if one.siege or other.siege:
+                        # The same engineers and gold cannot be promised twice. Keep each quoted duration.
+                        continue
                     slaves = one.slaves + other.slaves - spades
                     waits = wait(s, one.men + other.men - have, slaves)
                     later = other._replace(waits=waits)
@@ -1295,11 +1362,13 @@ class Aims:
             men, slaves = men if men > have else 0, slaves if slaves > spades else 0
             plan_val = Plan(now, more, men, max(0.0, total - now_best), slaves, total)
 
+        offered_t = tuple(self.offered)
         looked_at_t = tuple(self.looked_at)
         under_way_t = tuple(self.under_way)
         tried_t = tuple((k, tuple(v)) for k, v in sorted(self.tried.items()))
         if read_only and saved_state is not None:
             (
+                self.offered,
                 self.looked_at,
                 self.under_way,
                 self.tried,
@@ -1310,7 +1379,7 @@ class Aims:
                 self.over,
                 self._ways_rev,
             ) = saved_state
-        self._choose_cache[cache_key] = (plan_val, looked_at_t, under_way_t, tried_t)
+        self._choose_cache[cache_key] = (plan_val, offered_t, looked_at_t, under_way_t, tried_t)
         return plan_val
 
     @staticmethod

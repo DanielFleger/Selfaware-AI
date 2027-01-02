@@ -13,9 +13,8 @@ So who stands beside him and fights hand to hand is what counts: each swordsman 
 man at 64 castles it was 1.1 to 1.4 (sturm_mit_wache.txt). Swordsmen, for her assassins do not stay at home; and of two who meet
 the swordsman lives.
 
-How many assassins an enemy has nobody sees until they are 20 tiles away, and that is 320 ticks. So she goes by herself: who
-plays like her - SamurAI on another place, or a human - can have raised as many as she has, less those she saw fall. A computer
-player takes along what the game's own file lets him, and most of them none (ai/catalog/fight.json, "assassins"). Enemies of one
+How many assassins an enemy has nobody sees until they are 20 tiles away, and that is 320 ticks. She goes by those her soldiers have
+seen, less those she saw fall (run.py, his_assassins), whoever plays him: a player at the screen knows no more. Enemies of one
 team can come together.
 
 This is no number of ours that says "so many guards": it follows from what can come, and against who sends no assassins it is
@@ -93,8 +92,8 @@ def takes(swordsmen, shooters, health):
 
 
 def can_come(s):
-    """(the enemy who can have most assassins, how many can come at once) - those of one team together -, or (None, 0).
-    `s["his_assassins"]`: enemy -> how many he can have (aims.Unseen); `s["teams"]`: place -> team."""
+    """(the enemy of whom she knows most assassins, how many can come at once) - those of one team together -, or (None, 0).
+    `s["his_assassins"]`: enemy -> how many she knows of (aims.Unseen); `s["teams"]`: place -> team."""
     number, most = {}, (None, 0)
     unseen = s.get("his_assassins") or {}
     his = {enemy: he.all for enemy, he in unseen.items() if enemy in s["keeps"] and he.all > 0}
@@ -109,9 +108,27 @@ def can_come(s):
 
 
 def who_can_come(s, enemy):
-    """The enemies of his team who can have assassins, he among them."""
+    """The enemies of his team of whose assassins she knows, he among them."""
     unseen, teams = s.get("his_assassins") or {}, s["teams"]
     return sorted(e for e, he in unseen.items() if he.all > 0 and teams[e] == teams[enemy])
+
+
+def shooters_at_home(s):
+    """The kinds of her shooters at home, one for each."""
+    shoot = [kind for kind in s["home_kinds"] if kind in cover.REACH]
+    return tuple(sorted(kind for kind in shoot for _ in range(s["home_kinds"][kind])))
+
+
+def at_risk(s):
+    """The gold assassins put at risk at her lord as he stands there now: all she has (`s["stake"]`), as often as so many come that he
+    falls. Any number from one to all who can come is as likely as the other, as in wanted()."""
+    lord, (_enemy, number) = s.get("own_lord"), can_come(s)
+    if lord is None or not number:
+        return 0.0
+    needed = takes(s["home_kinds"].get(SWORDSMAN, 0), shooters_at_home(s), max(1, lord[1]))
+    if needed is None:
+        return 0.0
+    return s.get("stake", 0) * max(0, number + 1 - needed) / number
 
 
 def wanted(s):
@@ -122,9 +139,7 @@ def wanted(s):
     lord, (enemy, number) = s.get("own_lord"), can_come(s)
     if lord is None or not number or s.get("stake", math.inf) < number * COSTS:
         return None
-    shoot = [kind for kind in s["home_kinds"] if kind in cover.REACH]
-    shooters = tuple(sorted(kind for kind in shoot for _ in range(s["home_kinds"][kind])))
-    health = max(1, lord[1])
+    shooters, health = shooters_at_home(s), max(1, lord[1])
 
     def enough(men):
         needed = takes(men, shooters, health)

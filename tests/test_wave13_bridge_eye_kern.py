@@ -606,14 +606,13 @@ def test_p02_delayed_correlation_multi_poll_supersede_and_seat_isolation(tmp_pat
 def test_p11a_eye_first_write_recovery_when_rename_nil_prev_fails_and_3_out_writes_fail(
     tmp_path, monkeypatch, prev_fail_mode
 ):
-    """Exact Astra P1.1a repro:
+    """Exact Astra P1.1a repro under single-handle in-place writer:
     - `os.rename == nil` on the FIRST tick of a fresh `eye.lua` module (`lastGoodBytes == nil`).
     - Valid pre-existing `eye.json` already exists on disk.
-    - Writing `eye.json.prev` fails (`open` returns nil OR `write` fails).
     - 3 consecutive `OUT` writes fail (leaving truncated `"{"`):
       * Call 1 primary write fails (#1), Call 1 rollback write fails (#2)
       * Call 2 primary write fails (#3), Call 2 rollback write SUCCEEDS (#4)
-    - Because `lastGoodBytes` cached `prior_bytes` immediately BEFORE `.prev` / `OUT "wb"`,
+    - Because `lastGoodBytes` seeded `prior_valid` BEFORE `io.open(OUT, "w+b")` truncated `OUT`,
       rollback on Call 2 restores the FULL valid pre-existing snapshot instead of leaving `"{"`
       truncated until Call 3! And Call 3 then writes the fresh tick cleanly."""
     folder = tmp_path / "ucp" / "villagestudio"
@@ -639,39 +638,24 @@ def test_p11a_eye_first_write_recovery_when_rename_nil_prev_fails_and_3_out_writ
         _out_write_failures_left = 3
         _prev_fail_mode = "{prev_fail_mode}"
         _out_write_attempts = 0
-        _prev_write_attempts = 0
 
         _custom_io = {{
           open = function(path, mode)
-            if type(path) == "string" and path:find("eye.json.prev", 1, true) and mode == "wb" then
-              _prev_write_attempts = _prev_write_attempts + 1
-              if _prev_fail_mode == "open" then
-                return nil, "Permission denied", 13
-              end
-              local pf, perr, pcode = real_open(path, mode)
-              if not pf then return pf, perr, pcode end
-              return {{
-                write = function(_, s)
-                  pf:write("{{")
-                  return nil, "ENOSPC"
-                end,
-                flush = function() return nil, "ENOSPC" end,
-                close = function() pf:close(); return true end,
-              }}
-            end
-            if type(path) == "string" and path:sub(-8) == "eye.json" and mode == "wb" then
+            if type(path) == "string" and path:sub(-8) == "eye.json" and (mode == "w+b" or mode == "r+b") then
               local f, err, code = real_open(path, mode)
               if not f then return f, err, code end
               return {{
-                write = function(_, s)
+                setvbuf = function(_, ...) return f:setvbuf(...) end,
+                seek = function(_, ...) return f:seek(...) end,
+                write = function(_, s, ...)
                   _out_write_attempts = _out_write_attempts + 1
                   if _out_write_failures_left > 0 then
                     _out_write_failures_left = _out_write_failures_left - 1
-                    f:write("{{")
+                    f:write("{{CORRUPT")
                     f:flush()
                     return nil, "ENOSPC"
                   end
-                  return f:write(s)
+                  return f:write(s, ...)
                 end,
                 flush = function() return f:flush() end,
                 close = function() return f:close() end,
@@ -701,13 +685,12 @@ def test_p11a_eye_first_write_recovery_when_rename_nil_prev_fails_and_3_out_writ
         EYE_LUA.read_text(encoding="utf-8"), env
     )
 
-    # Call 1: reads prior_valid -> caches lastGoodBytes -> .prev fails ->
-    #         OUT write #1 fails ("{"), rollback write #2 fails ("{").
+    # Call 1: reads prior_valid -> caches lastGoodBytes ->
+    #         OUT write #1 fails ("{CORRUPT"), rollback write #2 fails ("{CORRUPT").
     mod.tick()
-    assert lua.globals()._prev_write_attempts == 1
     assert lua.globals()._out_write_attempts == 2
     assert lua.globals()._out_write_failures_left == 1
-    assert out_path.read_text(encoding="utf-8") == "{"
+    assert out_path.read_text(encoding="utf-8") == "{CORRUPT"
 
     # Call 2: OUT primary write #3 fails ("{"), rollback write #4 SUCCEEDS ->
     #         MUST restore full `prior_valid` from cached `lastGoodBytes` IMMEDIATELY!
@@ -756,18 +739,20 @@ def test_p11a_eye_recovers_from_existing_prev_when_out_pretruncated_and_rename_n
         _out_failures = 3
         _custom_io = {
           open = function(path, mode)
-            if type(path) == "string" and path:sub(-8) == "eye.json" and mode == "wb" then
+            if type(path) == "string" and path:sub(-8) == "eye.json" and (mode == "w+b" or mode == "r+b") then
               local f, err, code = real_open(path, mode)
               if not f then return f, err, code end
               return {
-                write = function(_, s)
+                setvbuf = function(_, ...) return f:setvbuf(...) end,
+                seek = function(_, ...) return f:seek(...) end,
+                write = function(_, s, ...)
                   if _out_failures > 0 then
                     _out_failures = _out_failures - 1
                     f:write("{")
                     f:flush()
                     return nil, "ENOSPC"
                   end
-                  return f:write(s)
+                  return f:write(s, ...)
                 end,
                 flush = function() return f:flush() end,
                 close = function() return f:close() end,

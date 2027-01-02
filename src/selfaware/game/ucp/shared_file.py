@@ -39,8 +39,8 @@ def kernel():
 def open_shared(path):
     """Open a file for reading without locking it against its writer.
 
-    Python's own open() does not let another program remove or rename the file while it is open. The eye swaps its file
-    in by exactly that (remove the old one, rename the side file), so a reader that held eye.json at that moment made the
+    Python's own open() does not let another program remove or rename the file while it is open. Until 30.12.2026 the eye
+    swapped its file in by exactly that (remove the old one, rename the side file), so a reader that held eye.json at that moment made the
     swap fail: the side file stayed, and in a menu - where the eye is not called again - that view was lost. Measured on
     the laptop on 23.12.2026: in the game at 19:29:36 with SamurAI's starter attached, and outside the game with the real
     eye.lua (DD-Berichte/SAI/belege/2026-12-23_shc-befehle/auge_tausch_mit_leser.txt). Opened with FILE_SHARE_DELETE, the

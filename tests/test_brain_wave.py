@@ -229,6 +229,21 @@ def test_a_house_counts_as_surely_as_her_men_live_until_it_falls():
     assert weak == pytest.approx(1000 * (1 - 3 / 6) - lost, rel=0.02)
 
 
+def test_waiting_or_safe_men_do_not_keep_a_lone_attacker_alive():
+    exposed = ([], 1)
+    post = offer(1000, 4, exposed)
+    lethal = LIFE / (4 * wave.STEP)  # source: synthetic fatal fourth step
+
+    def choose(offers, n):
+        return wave.plan(offers, n, n * LIFE, lambda *_: lethal, steps, GOLD)
+
+    assert choose({1: post}, 27)[0] == {}
+    assert choose({1: post, 2: offer(100, 4)}, 27)[0] == {2: 1}
+    # Same fire even with two. The second man adds more by saving the prize than by saving arrows.
+    wide = offer(1000, 4, exposed, exposed)
+    assert choose({1: wide, 2: offer(200, 4)}, 2)[0] == {1: 2}
+
+
 def test_dead_men_lose_no_more():
     many = 2**20 - 1
     house = {1: offer(1000, 50, ([many], many))}
@@ -259,10 +274,11 @@ def test_the_reckoning_takes_no_longer_with_a_whole_castle():
     assert math.isfinite(gain)
 
 
-def test_a_second_man_at_a_house_counts_only_what_he_saves():
+def test_a_second_man_also_improves_the_chance_of_finishing():
     """One shooter sees who is at work at the first house: a second man there halves the time under his arrows."""
     under = harm(1, 10) * GOLD
-    for worth, count in ((0.3 * under, {1: 2}), (0.8 * under, {1: 1, 2: 1})):
+    # Saving half the fire alone would lose to 0.8. The higher chance of finishing pays too.
+    for worth, count in ((0.8 * under, {1: 2}), (8 * under, {1: 1, 2: 1})):
         offers = {1: offer(500, 10, ([], 1), ([], 1)), 2: offer(worth, 10)}
         assert planned(offers, 2)[0] == count
 

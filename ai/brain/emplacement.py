@@ -15,8 +15,6 @@ Distances match OpenSHC Euclidean tile checks (`UpdateTrebuchet` 0x00569410,
 `acquireShootTarget` 0x0054B0D0): `(dx)^2 + (dy)^2 <= reach^2`.
 """
 
-from __future__ import annotations
-
 import dataclasses
 import math
 from collections import namedtuple

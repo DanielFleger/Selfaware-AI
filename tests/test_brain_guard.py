@@ -10,7 +10,7 @@ HERS, ARCHER, FULL = 2, 70, 150000
 
 def picture(his, archers=8, health=FULL, teams=None, **more):
     teams = teams or {3: 2, 4: 2, 5: 3}
-    his = {enemy: guard.aims.Unseen(men, 0, 200) for enemy, men in his.items()}
+    his = {enemy: guard.aims.Unseen(men, 0) for enemy, men in his.items()}
     s = {"keeps": KEEPS, "teams": teams, "his_assassins": his, "own_lord": ((104, 103), health)}
     return dict(s, home_kinds={ARCHER: archers} if archers else {}, **more)
 
@@ -51,6 +51,17 @@ def test_a_guard_must_not_cost_more_than_he_keeps_for_her():
     # twelve can come: each guard makes one of these cases harmless, a twelfth of all she has
     assert guard.wanted(picture({3: 12}, stake=12 * guard.COSTS)) == (3, 12, 6)
     assert guard.wanted(picture({3: 12}, stake=12 * guard.COSTS - 1)) is None
+
+
+def test_what_is_at_risk_is_her_all_as_often_as_enough_of_them_come():
+    # with eight archers he falls to six: of ten who can come that is so for six, seven, eight, nine and ten of them
+    assert guard.at_risk(picture({3: 10}, stake=1000)) == 500
+    assert guard.at_risk(picture({3: 5}, stake=1000)) == 0, "five are too few"
+    beside = picture({3: 10}, stake=1000)
+    beside["home_kinds"] = {**beside["home_kinds"], guard.SWORDSMAN: 8}
+    assert guard.at_risk(beside) == 0, "eight swordsmen beside him are enough against ten"
+    assert guard.at_risk(picture({}, stake=1000)) == 0
+    assert guard.at_risk(picture({3: 10}, stake=1000) | {"own_lord": None}) == 0
 
 
 def test_without_anybody_who_sends_assassins_or_without_her_lord_nobody_is_wanted():

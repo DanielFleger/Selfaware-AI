@@ -1,0 +1,33 @@
+{
+ "_about": "Every unit somebody can raise or build: where, for what, and what it can do besides fighting. Health, blows, shots, reach and pace stand in fight.json beside this file; ai/brain/units.py puts both together. An engine's gold is what the engine costs without the engineers who build and man it: how many it takes is not in the lexicon.",
+ "source": "shc-lexicon units.json (origin, DAT_BASE_HP, DAT_SomeUnitStatMatrix4 = who can fill a moat, DAT_ABLE_TO_CLIMB_TOWERS) and goods.json (buy_game: gold for five pieces at the market), base game; written on 30.12.2026 by DD-Berichte/SAI/belege/2026-12-30_richtig-rechnen/einheiten_tabelle.py",
+ "five_pieces": {"17": 155, "18": 290, "19": 100, "20": 180, "21": 290, "22": 290, "23": 125, "24": 290},
+ "units": {
+  "5": {"name": "UT_TUNNELER", "from": "tunnelers_guild", "gold": 30, "goods": [], "horse": false, "fills_moats": false, "on_towers": true},
+  "22": {"name": "UT_E_ARCHER", "from": "barracks", "gold": 12, "goods": [17], "horse": false, "fills_moats": true, "on_towers": true},
+  "23": {"name": "UT_E_XBOW", "from": "barracks", "gold": 20, "goods": [18, 23], "horse": false, "fills_moats": false, "on_towers": true},
+  "24": {"name": "UT_E_SPEAR", "from": "barracks", "gold": 8, "goods": [19], "horse": false, "fills_moats": true, "on_towers": true},
+  "25": {"name": "UT_E_PIKE", "from": "barracks", "gold": 20, "goods": [20, 24], "horse": false, "fills_moats": true, "on_towers": true},
+  "26": {"name": "UT_E_MACE", "from": "barracks", "gold": 20, "goods": [21, 23], "horse": false, "fills_moats": true, "on_towers": true},
+  "27": {"name": "UT_E_SWORD", "from": "barracks", "gold": 40, "goods": [22, 24], "horse": false, "fills_moats": false, "on_towers": true},
+  "28": {"name": "UT_E_KNIGHT", "from": "barracks", "gold": 40, "goods": [22, 24], "horse": true, "fills_moats": false, "on_towers": false},
+  "29": {"name": "UT_E_LADDER", "from": "engineers_guild", "gold": 4, "goods": [], "horse": false, "fills_moats": false, "on_towers": false, "health": 5000},
+  "30": {"name": "UT_E_ENGINEER", "from": "engineers_guild", "gold": 30, "goods": [], "horse": false, "fills_moats": true, "on_towers": true, "health": 5000},
+  "37": {"name": "UT_E_MONK", "from": "cathedral", "gold": 10, "goods": [], "horse": false, "fills_moats": false, "on_towers": true},
+  "39": {"name": "UT_S_CATAPULT", "from": "siege", "gold": 150, "goods": [], "horse": false, "fills_moats": false, "on_towers": false},
+  "40": {"name": "UT_S_TREBUCHET", "from": "siege", "gold": 150, "goods": [], "horse": false, "fills_moats": false, "on_towers": false},
+  "41": {"name": "UT_S_MANGONEL", "from": "siege", "gold": 50, "goods": [], "horse": false, "fills_moats": false, "on_towers": false},
+  "58": {"name": "UT_S_TOWER", "from": "siege", "gold": 150, "goods": [], "horse": false, "fills_moats": false, "on_towers": false},
+  "59": {"name": "UT_S_BATTERINGRAM", "from": "siege", "gold": 150, "goods": [], "horse": false, "fills_moats": false, "on_towers": false},
+  "60": {"name": "UT_S_SHIELD", "from": "siege", "gold": 5, "goods": [], "horse": false, "fills_moats": false, "on_towers": true},
+  "61": {"name": "UT_S_BALLISTA", "from": "siege", "gold": 50, "goods": [], "horse": false, "fills_moats": false, "on_towers": true},
+  "70": {"name": "UT_A_ARCHER", "from": "mercenary_post", "gold": 75, "goods": [], "horse": false, "fills_moats": false, "on_towers": true},
+  "71": {"name": "UT_A_SLAVE", "from": "mercenary_post", "gold": 5, "goods": [], "horse": false, "fills_moats": true, "on_towers": true},
+  "72": {"name": "UT_A_SLINGER", "from": "mercenary_post", "gold": 12, "goods": [], "horse": false, "fills_moats": false, "on_towers": true},
+  "73": {"name": "UT_A_ASSASSIN", "from": "mercenary_post", "gold": 60, "goods": [], "horse": false, "fills_moats": false, "on_towers": true},
+  "74": {"name": "UT_A_HARCHER", "from": "mercenary_post", "gold": 80, "goods": [], "horse": false, "fills_moats": false, "on_towers": false},
+  "75": {"name": "UT_A_SWORDSMAN", "from": "mercenary_post", "gold": 80, "goods": [], "horse": false, "fills_moats": false, "on_towers": true},
+  "76": {"name": "UT_A_FIRETHROWER", "from": "mercenary_post", "gold": 100, "goods": [], "horse": false, "fills_moats": false, "on_towers": true},
+  "77": {"name": "UT_S_FBALLISTA", "from": "siege", "gold": 150, "goods": [], "horse": false, "fills_moats": false, "on_towers": false}
+ }
+}

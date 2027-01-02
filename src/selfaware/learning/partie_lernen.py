@@ -16,7 +16,6 @@ Inhalt (alles gemessen, nichts geschaetzt):
   - letzter Tick und Truppen am Ende (wer gewonnen hat, steht in "anmerkung" - aus dem Protokoll noch nicht abgelesen)
 Aufruf: uv run python -m selfaware.learning.partie_lernen <konsole.txt> <lage.jsonl.gz> [gegner=Daniel] [anmerkung="..."]"""
 
-from selfaware import workspace as _workspace
 import gzip
 import json
 import os
@@ -25,6 +24,8 @@ import subprocess
 import sys
 import time
 from collections import Counter
+
+from selfaware import workspace as _workspace
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 D = os.path.join(_workspace.DATA)
@@ -94,9 +95,29 @@ def gold(konsole, lage, stamp):
     return {"zeilen": zeilen, "datei": "data/research/lernen/gold_%s.txt" % stamp, "fehler": r.stderr[-300:] if r.returncode else None}
 
 
+def match_lernen(path):
+    """selfaware run partie_lernen match_*.jsonl.gz: what a match of the new SamurAI teaches goes into her memory (ai/record/memory.py;
+    she does it herself when the game ends). Only a finished match with all its snapshots."""
+    from selfaware.telemetry.wertung import record_module
+
+    memory = record_module("memory")
+    with gzip.open(path, "rt", encoding="utf-8") as stream:
+        lines = [json.loads(line) for line in stream]
+    if not lines or lines[0]["kind"] != "header" or lines[-1].get("name") not in ("match_left", "game_closed"):
+        raise ValueError("Expected a finished match")
+    found = memory.read(path)
+    if not found or found[-1]["seen"] < lines[-1]["tick"]:
+        raise ValueError("Missing final snapshot")
+    memory.keep(found, AUS)
+    for match in found:
+        print(memory.tell(match))
+
+
 def main():
     pos = [a for a in sys.argv[1:] if "=" not in a]
     arg = dict(a.split("=", 1) for a in sys.argv[1:] if "=" in a)
+    if len(pos) == 1 and os.path.basename(pos[0]).startswith("match_"):
+        return match_lernen(pos[0])
     if len(pos) < 2:
         raise SystemExit(__doc__)
     konsole, lage = pos[0], pos[1]

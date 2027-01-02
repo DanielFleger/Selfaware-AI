@@ -55,12 +55,6 @@
   "15": 120,
   "16": 140
  },
- "assassins_source": "how many assassins a computer player takes along to an attack, by his number: AttMaxAssassins (offset 592) of the game's own file on its lords, shc-lexicon data/research/shc_wiki/ai_lords.json, base game. Who is not named takes none",
- "assassins": {
-  "5": 5,
-  "13": 40,
-  "14": 10
- },
  "arrow": {
   "22": 2000,
   "23": 1500,

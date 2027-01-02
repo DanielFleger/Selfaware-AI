@@ -466,7 +466,7 @@ def test_opus3_hands_logs_and_match_cache_single_read():
         f"20 30 {fs} {go - 2} 0 {non_orchard}\n"  # rest == 0 -> EXCLUDED
     )
     parsed = hands.logs(text)
-    assert parsed == [((10, 20), 8), ((12, 22), 6)]
+    assert parsed == {(10, 20): 8, (12, 22): 6}
     assert hands.trees(text) == [(10, 20), (12, 22)]
 
     reads = []

@@ -3,6 +3,81 @@
 Research toward Stronghold Crusader AIs that adapt on their own - reacting to the
 live game state instead of following a fixed build plan.
 
+## How the AI works
+
+SamurAI plays Stronghold Crusader through a clean four-step loop that respects
+what a human player can fairly see and do:
+
+1. **See fairly (`ai/eye/`):** Reads the live match state through the UCP3 Lua
+   bridge while hiding information a human player cannot see (such as stealthed
+   enemy assassins outside vision range or hidden AI-lord troop limits; see
+   [docs/FAIRNESS.md](docs/FAIRNESS.md)).
+2. **Decide from real game rules (`ai/mind/` & `ai/brain/`):** Evaluates the
+   economy, castle layout, and battles from actual Stronghold Crusader 1.41
+   costs, travel distances, and combat math rather than scripted build lists.
+   Decisions adapt automatically to both Vanilla 1.41 and custom mod balances
+   such as Ascension 1.2.0.
+3. **Act with verified orders (`ai/hands/` & `bridge/`):** Sends build, trade,
+   recruitment, garrison, siege, and combat commands over the UCP3 bridge and
+   confirms that the game actually accepted each order before committing
+   resources or moving on.
+4. **Run fast (`crates/samurai-core` & `crates/samurai-kern`):** Accelerates
+   heavy map, pathfinding, cover, and castle-ring math with an optional native
+   Rust helper (`crates/samurai-core`, with automatic pure-Python fallback if
+   not compiled), alongside the in-game 32-bit Rust steering DLL
+   (`crates/samurai-kern`).
+
+## How we improve the AI
+
+- **Fast offline checks against real game rules:** Run
+  `powershell -ExecutionPolicy Bypass -File tools/run_ci_local.ps1` to test
+  economy, pathfinding, castle building, combat, siege, and Rust/Python parity
+  offline in minutes against Stronghold Crusader 1.41 mechanics verified from
+  OpenSHC—no running game needed, keeping cloud CI purely on demand.
+- **Human-readable match logs and replays:** Every match writes a structured
+  decision journal showing *why* each building was placed, *why* resources were
+  reserved or traded, and *why* every squad moved, defended, or attacked, so
+  mistakes can be replayed and diagnosed directly.
+- **Fair head-to-head automated match testing:** Automated test harnesses run
+  balanced series across starting gold tiers (`0k`, `2k`, `3k`, `10k`) and
+  formats (`1v1`, `2v2`, `FFA`) with strict fair-vision profiles and frozen
+  snapshots so before/after changes are measured cleanly.
+- **Custom AI personalities without writing code:** Use
+  [`tools/creator.py`](tools/creator.py) (see [docs/CREATOR.md](docs/CREATOR.md))
+  to scaffold, validate, simulate, compare, and package new AI personalities as
+  simple JSON configuration files—ready to drop into UCP3 as standalone plugins.
+
+## What is new in this unified branch
+
+- **Full upstream fusion + live mod balance support:** Merges the latest
+  upstream SamurAI improvements (tree-by-tree woodcutter planning, small keep
+  rings, horse-archer raiding, moat clearing, and post-match learning) with
+  live balance detection so the AI automatically adjusts prices, unit choices,
+  workshops, brewing, chapels, and fear buildings for both Vanilla 1.41 and
+  mods like Ascension 1.2.0.
+- **Faster turn times and zero UI freezes:** Heavy map and cover queries run in
+  optional native Rust (`crates/samurai-core`) with identical pure-Python
+  fallback, linear-time focus-fire targeting, bounded caches, and shared
+  strategic planning across decisions so the game stays smooth even with large
+  armies.
+- **Smarter battles, garrisons, sieges, and multi-player play:** Battle-tested
+  worker hunting and kiting, disciplined assault commitment and partial recalls,
+  climbable tower and reachable wall garrisoning, plain closed-wall breaching
+  with catapults/trebuchets and portable shields, range-checked siege
+  emplacements, per-target commitment in free-for-all games, and need-based
+  ally tribute in team matches.
+- **Verified bridge reliability and honest budgeting:** Correlated command
+  confirmations for wall attacks, building attacks, and siege construction/manning;
+  unified gold/wood/stone budgeting that prevents double-counting defense
+  reserves or overselling stone; and strict fair-play isolation when evaluating
+  locked test snapshots.
+- **Custom AI authoring and offline verification:** Complete CLI workflow
+  (`tools/creator.py`) for creating and checking custom AI personalities before
+  running a single live match, plus a one-command offline CI suite
+  (`tools/run_ci_local.ps1`).
+
+---
+
 The current bot and offline framework are organized together in `src/selfaware/`,
 with separate packages for game access, live orchestration, macro, micro,
 strategy, learning and telemetry. Start with the [repository map](docs/ORGANIZATION.md),

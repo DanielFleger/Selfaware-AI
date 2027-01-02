@@ -12,6 +12,7 @@ spec.loader.exec_module(battle)
 
 T = battle.numbers()
 SWORD, ARCHER, SLAVE, LORD, MONK = 75, 70, 71, 55, 37  # source: ai/catalog/fight.json, "names"
+RIDER, ASSASSIN, KNIGHT = 74, 73, 28  # source: the same
 
 
 def test_the_table_is_the_games_own():
@@ -24,8 +25,9 @@ def test_the_table_is_the_games_own():
     )
 
 
-def test_of_the_games_own_lords_three_take_assassins_along():
-    assert T["assassins"] == {5: 5, 13: 40, 14: 10}  # Saladin, Nizar, the Sheriff
+def test_no_table_tells_her_how_many_assassins_an_enemy_has():
+    # no player sees that (docs/FAIRNESS.md, R3 and F5): she goes by those her soldiers have seen
+    assert not [name for name in T if "assassins" in name]
 
 
 def test_the_game_gives_the_lords_of_its_computer_players_more_or_less_than_a_humans():
@@ -115,6 +117,24 @@ def test_the_archers_of_a_castle_stay_while_its_swordsmen_stand_before_them():
 def test_assassins_are_shot_at_only_from_where_they_are_seen():
     assassins = {73: 5}
     assert battle.fight(assassins, {ARCHER: 6}, T) == battle.fight(assassins, {ARCHER: 6}, T, 20)
+
+
+def test_nobody_they_see_coming_gets_at_horse_archers():
+    # the match against a human of 29.12.2026: 13 Arabian swordsmen never came nearer to his 17 than 19 tiles in 8000 ticks
+    left, his = battle.fight({SWORD: 13}, {RIDER: 17}, T)
+    assert his == {RIDER: 17} and left.get(SWORD, 0) < 13
+    assert not battle.wins({SWORD: 100}, {RIDER: 1}, T)
+    assert not any(battle.gets_at(kind, RIDER, T) for kind in (SWORD, SLAVE, MONK, KNIGHT, LORD))
+    # he sees assassins too late, and arrows ride as fast as he does
+    assert battle.gets_at(ASSASSIN, RIDER, T) and battle.gets_at(SWORD, ARCHER, T)
+    assert battle.wins({ASSASSIN: 11}, {RIDER: 12}, T)
+    assert battle.needed({RIDER: 12}, ARCHER, T) < 20
+    # of a mixed army she gets at the others
+    assert battle.caught({RIDER: 4, SWORD: 2}, SWORD, T) == {SWORD: 2}
+    left, his = battle.fight({SWORD: 13}, {RIDER: 4, SWORD: 2}, T)
+    assert left and his == {RIDER: 4}
+    # her own do not ride off: nothing in her hands does that yet
+    assert battle.wins({SWORD: 5}, {SWORD: 1}, T) and not battle.fight({RIDER: 5}, {SWORD: 5}, T)[0]
 
 
 def test_a_lord_falls_or_not_whoever_else_is_left():

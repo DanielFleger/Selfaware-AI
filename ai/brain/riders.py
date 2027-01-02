@@ -1,22 +1,12 @@
-"""Balance-agnostic, OpenSHC-grounded, L0-fair Horse Archer harassment controller (Wave 11A).
+"""Balance-agnostic, OpenSHC-grounded, L0-fair Horse Archer harassment controller (Wave 11A + upstream Riders).
 
-Grounded in OpenSHC (SHC 1.41 C++ & UCP3 Ascension / Rebalancer):
-- `UT_A_HARCHER` (`RIDER = 74`) shoots while moving on a 78-tick shot cycle
-  (`BASE_UNIT_SHOT_CYCLES[74]`), but a fresh move order issued before the arrow leaves
-  the bow (`giveTribeMoveInstruction @ 0x005263A0`, `ai/catalog/tactics.json`
-  `mil.horse_archer_kite`) cancels the shot. `Riders` tracks `self.last_order_tick`
-  and never spams redundant move orders while safely shooting within active reach.
-- 100% balance-agnostic: derives firing standoff `reach = max(12, active_range[RIDER] - MARGIN)`
-  (`48` Vanilla / `34` Ascension — never standing out of range at 44 tiles on Ascension and
-  never walking within 12 tiles of an enemy keep!), rider HP, recruitment price, shot damage,
-  movement pace, and enemy threat ranges strictly from live `rules` / `fight`.
-- 100% L0-fair & `--frozen`-safe: evaluates ONLY `picture["enemy_workers"]` (living visible
-  workers) and visible non-hidden hostile units from `picture`; reads observed yield from
-  `takings_book.yield_multiplier()` / `paid()` (strictly neutral when `frozen=True`) and
-  NEVER fabricates kills from fog disappearance.
+Supports BOTH:
+- Upstream 4-arg `Riders.decide(s, men, holds, busy)` and 2-arg `Riders.wants(have, works)` using
+  `escort`, `takings.Takings`, `Spot`, and `Plan` (with live `rules`/`fight` balance resolution).
+- Unified Wave 11A `Riders.decide(picture, riders, *, rules=..., fight=..., takings_book=..., home_crisis=..., tick=..., allowed_enemies=...)`
+  and `Riders.wants(picture, *, rules=..., takings_book=..., max_riders=24)` with `RiderBalance`,
+  `resolve_rider_balance`, shot-cycle persistence, and strict `--frozen` neutrality.
 """
-
-from __future__ import annotations
 
 import collections
 import collections.abc
@@ -25,7 +15,8 @@ import importlib.util
 import math
 import os
 import sys
-from typing import Collection, Mapping
+import typing
+from collections.abc import Collection, Mapping
 
 
 def _load_loader():
@@ -63,10 +54,12 @@ def _load_corpus_schema():
 
 _LOADER = _load_loader()
 facts = _LOADER.load_facts()
+escort = _LOADER.beside(__file__, "escort")
 fortress = _LOADER.beside(__file__, "fortress")
 tactics = _LOADER.beside(__file__, "tactics")
 takings = _LOADER.beside(__file__, "takings")
 volley = _LOADER.beside(__file__, "volley")
+watch, battle, FIGHT, units = escort.watch, escort.battle, escort.FIGHT, takings.units
 _SCHEMA = _load_corpus_schema()
 
 # ---------------------------------------------------------------------------
@@ -74,9 +67,19 @@ _SCHEMA = _load_corpus_schema()
 # ---------------------------------------------------------------------------
 
 RIDER: int = facts.HORSE_ARCHER  # 74 (UT_A_HARCHER)
+LORD: int = facts.LORD  # 55 (UT_LORD)
 MARGIN: int = 6  # Stand-off buffer inside active firing range (48 Vanilla, 34 Ascension)
+PRICE = units.price(RIDER)
+REACH = FIGHT["reach"][RIDER] - escort.MARGIN
+PACE = FIGHT["pace"][RIDER]
+TAKES = (126 * takings.FALLS + 1270) / 110272
+FALL = 10 * PRICE / 110272
+PLACES = 4
+SIDES = 8
+CROWD = 16
+LOOKS = escort.strike.WAVES
 
-_LORD: int = facts.LORD
+_LORD: int = LORD
 _MIN_REACH: float = 12.0
 _KEEP_MIN_STANDOFF: float = 18.0
 _CLUSTER_CLUSTERS_MAX: int = 4
@@ -158,6 +161,24 @@ class RiderPlan:
     reach: float
     net_rate: float
     prey_ids: tuple[int, ...]
+
+
+class Spot(typing.NamedTuple):
+    """What there is to shoot at from a tile: `prey` {unit: the gold his owner loses with him}, how many of his shooters `hit` the tile, what
+    they take from her there in a tick, in gold (`fire`), and his fighters who are `near` it."""
+
+    enemy: int
+    tile: tuple
+    prey: dict
+    workers: int
+    hit: int
+    fire: float
+    near: tuple = ()
+
+
+class Plan:
+    def __init__(self, spot, riders):
+        self.spot, self.riders = spot, riders
 
 
 # ---------------------------------------------------------------------------
@@ -757,15 +778,31 @@ def _pick_retreat_tile(
 
 
 class Riders:
-    """Balance-agnostic, L0-fair Horse Archer economy-harassment & kiting controller."""
+    """Balance-agnostic, L0-fair Horse Archer economy-harassment & kiting controller.
+
+    Supports both upstream 4-arg `decide(s, men, holds, busy)` / 2-arg `wants(have, works)` and
+    Wave 11A `decide(picture, riders, *, rules=..., takings_book=..., ...)` / `wants(picture, ...)`.
+    """
 
     def __init__(self) -> None:
-        self.plan: RiderPlan | None = None
+        self.plan: RiderPlan | Plan | None = None
         self.targets: dict[int, int] = {}
         self.assigned: set[int] = set()
         self.last_order_tick: dict[int, int] = {}
         self._last_move_dest: dict[int, tuple[int, int]] = {}
         self._last_tick: int = -1
+        # Upstream spot/takings tracking state
+        self.next: int = 0
+        self.spots: list[Spot] = []
+        self.takings = takings.Takings()
+        self.fallen: int = 0
+        self.after: dict[int, int] = {}
+
+    @property
+    def out(self) -> set[int]:
+        if isinstance(self.plan, Plan):
+            return set(self.plan.riders)
+        return set(self.assigned)
 
     def reset(self) -> None:
         """Clear all active harassment plans, ownership, and shot-cycle timers."""
@@ -774,8 +811,302 @@ class Riders:
         self.assigned.clear()
         self.last_order_tick.clear()
         self._last_move_dest.clear()
+        self.after.clear()
 
     def decide(
+        self,
+        picture: Mapping,
+        riders: Collection,
+        holds=None,
+        busy: bool = False,
+        *,
+        rules=None,
+        fight: Mapping | None = None,
+        takings_book=None,
+        home_crisis: bool = False,
+        tick: int = 0,
+        allowed_enemies: Collection[int] | None = None,
+    ):
+        """Plan harassment / kite / retreat orders for `riders`.
+
+        When `holds` is callable (upstream 4-arg signature `decide(s, men, holds, busy)`):
+            Returns `[(units, verb, aim, reason, enemy)]`.
+        Otherwise (Wave 11A keyword signature):
+            Returns `(orders, owned_rider_ids)` with canonical 4-tuple orders.
+        """
+        if callable(holds):
+            return self._decide_upstream(picture, riders, holds, busy)
+        return self._decide_wave11(
+            picture,
+            riders,
+            rules=rules,
+            fight=fight,
+            takings_book=takings_book,
+            home_crisis=home_crisis,
+            tick=tick,
+            allowed_enemies=allowed_enemies,
+        )
+
+    # --- upstream spot/takings mode (live-rules aware) ---
+
+    @staticmethod
+    def _live_profile(s: Mapping):
+        """Resolve `(table, reach, raw_reach, pace, price)` for upstream mode, honoring live `rules`/`fight`."""
+        table = escort._resolve_table(s)
+        rules = s.get("rules")
+        raw_reach = float(table["reach"].get(RIDER, FIGHT["reach"][RIDER]))
+        if table is FIGHT and rules is None:
+            return table, REACH, raw_reach, PACE, PRICE
+        reach = max(12.0, raw_reach - escort.MARGIN)
+        pace = float(table["pace"].get(RIDER, PACE))
+        price = float(PRICE)
+        if rules is not None:
+            r_costs = getattr(rules, "unit_gold_cost", None) or getattr(rules, "unit_prices", None)
+            if isinstance(r_costs, collections.abc.Mapping) and r_costs.get(RIDER) is not None:
+                price = max(1.0, float(r_costs[RIDER]))
+        elif isinstance(table.get("prices"), collections.abc.Mapping) and table["prices"].get(
+            RIDER
+        ):
+            price = max(1.0, float(table["prices"][RIDER]))
+        return table, reach, raw_reach, pace, price
+
+    def _decide_upstream(self, s, men, holds, busy):
+        tick, positions = s["tick"], s["positions"]
+        plan = self.plan if isinstance(self.plan, Plan) else None
+        self._count(s)
+        men = [nr for nr in men if nr in positions]
+        if busy or s.get("ground") is None or not holds(men):
+            self.plan, self.targets = None, {}
+            self.assigned.clear()
+            return []
+        here = None
+        if plan:
+            plan.riders = [nr for nr in plan.riders if nr in men]
+            stands = plan.spot.enemy in s["enemies"] and plan.spot.enemy in s["keeps"]
+            if plan.riders and stands:
+                here = self._spot(s, plan.spot.enemy, plan.spot.tile)
+                if not self._stays(s, here):
+                    self.after.update((nr, s["hostile_kinds"][nr]) for nr in here.near)
+                    here = None
+            self.plan = plan if here else None
+        look = tick >= self.next
+        if look:
+            self.next, self.after = tick + LOOKS, {}
+            self.spots = self._spots(s)
+        if isinstance(self.plan, Plan):
+            self.plan.riders = men
+        elif (
+            men and (plan or look)
+        ):  # to the next tile at once: of those she knows, a look at the ground takes the game's time
+            self.plan = self._best(s, men)
+            here = self.plan and self.plan.spot
+        if not isinstance(self.plan, Plan):
+            self.plan = None
+            self.targets = {}
+            self.assigned.clear()
+            return []
+        self.assigned = set(self.plan.riders)
+        return self._told(s, here)
+
+    def _stays(self, s, here):
+        """Whether they go on shooting from their tile: there is somebody, no more of his shooters reach it than they came for, and whoever
+        of his fighters is near falls for less than he is worth."""
+        plan = self.plan
+        if not here.prey or here.hit > plan.spot.hit:
+            return False
+        if not here.near:
+            return True
+        table, _reach, _raw, _pace, price = self._live_profile(s)
+        there = self._there(s, plan)
+        his = collections.Counter(s["hostile_kinds"][nr] for nr in here.near)
+        far = min(math.dist(s["hostile"][nr], plan.spot.tile) for nr in here.near)
+        left, theirs = battle.fight({RIDER: len(there)}, his, table, far)
+        lost = (len(there) - left.get(RIDER, 0)) * price
+        return bool(there) and not theirs and lost < sum(here.prey.get(nr, 0.0) for nr in here.near)
+
+    @staticmethod
+    def _there(s, plan):
+        return [
+            nr
+            for nr in plan.riders
+            if escort.apart(s["positions"][nr], plan.spot.tile) <= escort.ARRIVED
+        ]
+
+    def _count(self, s):
+        """What came of it since the look before. Who rides shoots by himself, nobody knows at whom: one of that enemy's people who has gone
+        while a rider on his way had him in reach counts as his."""
+        plan = self.plan if isinstance(self.plan, Plan) else None
+        positions, people = s["positions"], s.get("people") or {}
+        _table, _reach, raw_reach, _pace, price = self._live_profile(s)
+        out = {nr: plan.spot.enemy for nr in self.out if nr in positions} if plan else {}
+        aimed, hopes = set(self.targets.values()), {}
+        if out and plan:
+            each = self._brings(plan.spot, len(out)) / len(out)
+            hopes = dict.fromkeys(out, each)
+            way = [positions[nr] for nr in out if nr not in self.targets]
+            for nr, (owner, _kind, at) in self.takings.people.items():
+                if nr not in people and owner == plan.spot.enemy:
+                    if any(math.dist(at, mine) <= raw_reach for mine in way):
+                        aimed.add(nr)
+        self.takings.look(
+            s["tick"], out, positions, people, s["keeps"], aimed, hopes, rules=s.get("rules")
+        )
+        fallen = len(self.out) - len(out) if plan else 0
+        if fallen and plan:
+            self.takings.lost(plan.spot.enemy, fallen * price)
+            self.fallen += fallen
+
+    def _told(self, s, here):
+        """Who is there shoots, everybody else rides there."""
+        spot, positions = self.plan.spot, s["positions"]
+        there = self._there(s, self.plan)
+        way = [nr for nr in self.plan.riders if nr not in there]
+        told = [(way, "move", spot.tile, "harries", spot.enemy)] if way else []
+        first = [nr for nr in here.near if nr in here.prey]
+        prey = first or list(here.prey)
+        self.targets = {nr: foe for nr, foe in self.targets.items() if nr in there and foe in prey}
+        shot = collections.Counter(self.targets.values())
+        at = {foe: s["people"][foe][2] for foe in prey}
+        for nr in there:
+            if nr not in self.targets:
+                foe = min(at, key=lambda foe: (shot[foe], math.dist(positions[nr], at[foe]), foe))
+                self.targets[nr] = foe
+                shot[foe] += 1
+        whose = collections.defaultdict(list)
+        for nr, foe in sorted(self.targets.items()):
+            whose[foe].append(nr)
+        return told + [
+            (who, "attack", foe, "harries", spot.enemy) for foe, who in sorted(whose.items())
+        ]
+
+    def _spot(self, s, enemy, tile):
+        """What there is at this tile."""
+        table, live_reach, _raw, _pace, _price = self._live_profile(s)
+        kinds, reach, rules = s["hostile_kinds"], table["reach"], s.get("rules")
+        prey, workers, shooters, near = {}, 0, [], []
+        for nr, at in s["hostile"].items():
+            kind, far = kinds.get(nr), math.dist(at, tile)
+            if kind in reach:
+                if far <= reach[kind]:
+                    shooters.append(kind)
+            elif kind in table["health"] and escort.apart(at, tile) <= escort.CLASH:
+                near.append(nr)
+        for nr, (owner, kind, at) in (s.get("people") or {}).items():
+            if owner != enemy or kind == LORD or kind in reach or math.dist(at, tile) > live_reach:
+                continue
+            if kind not in takings.WORKERS and nr not in s["hostile"]:
+                continue  # an assassin whom nobody of hers sees
+            gold = takings.worth(kind, rules=rules)
+            if gold:
+                prey[nr] = gold
+                workers += kind in takings.WORKERS
+        fire = len(shooters) * escort.Escort._under_fire({RIDER: 1}, set(shooters), table)
+        return Spot(enemy, tile, prey, workers, len(shooters), fire, tuple(sorted(near)))
+
+    def _spots(self, s):
+        """[Spot] around the biggest crowds of each enemy's workers, where she can stand and nobody is at her."""
+        _table, live_reach, _raw, _pace, _price = self._live_profile(s)
+        around = []
+        for enemy in s["enemies"]:
+            if enemy not in s["keeps"]:
+                continue
+            crowds = collections.defaultdict(list)
+            for owner, kind, at in (s.get("people") or {}).values():
+                if owner == enemy and kind in takings.WORKERS:
+                    crowds[at[0] // CROWD, at[1] // CROWD].append(at)
+            for crowd in sorted(crowds.values(), key=lambda one: (-len(one), one[0]))[:PLACES]:
+                x, y = (sum(at[axis] for at in crowd) / len(crowd) for axis in (0, 1))
+                for n in range(SIDES):
+                    turn = 2 * math.pi * n / SIDES
+                    far = max(12.0, live_reach - CROWD / 2)  # so that all of the crowd is in reach
+                    around.append(
+                        (enemy, (round(x + far * math.cos(turn)), round(y + far * math.sin(turn))))
+                    )
+        stand = s["ground"]([tile for _enemy, tile in around]) if around else []
+        tiles = {(enemy, tile) for (enemy, _), tile in zip(around, stand, strict=True) if tile}
+        found = [self._spot(s, enemy, tile) for enemy, tile in sorted(tiles)]
+        return [spot for spot in found if spot.prey and not spot.near]
+
+    def _best(self, s, men):
+        """The Plan for these riders that brings most for a tick with the ride there, None when nothing does. Whoever is after them comes
+        after them there, too: until then they shoot."""
+        table, _reach, _raw, live_pace, _price = self._live_profile(s)
+        middle = escort.raid.middle_of(men, s["positions"])
+        start = s["positions"][middle]
+        shooters = [
+            (at, table["reach"][s["hostile_kinds"].get(nr)])
+            for nr, at in s["hostile"].items()
+            if s["hostile_kinds"].get(nr) in table["reach"]
+        ]
+        best, brings = None, 0.0
+        after = [
+            (s["hostile"][nr], table["pace"].get(kind, live_pace))
+            for nr, kind in self.after.items()
+            if nr in s["hostile"]
+        ]
+        for spot in self.spots:
+            if spot.enemy not in s["enemies"] or spot.enemy not in s["keeps"]:
+                continue
+            spot = self._spot(s, spot.enemy, spot.tile)  # as it is now
+            if spot.near or not spot.prey:
+                continue
+            ride = escort.apart(start, spot.tile) * live_pace
+            tiles, _, most = watch.exposed(start, spot.tile, shooters)
+            each = (
+                spot.fire / spot.hit
+                if spot.hit
+                else escort.Escort._under_fire({RIDER: 1}, set(table["reach"]), table)
+            )
+            shoots = sum(spot.prey.values()) / (len(men) * TAKES)
+            for at, pace in after:
+                shoots = min(shoots, (escort.apart(at, spot.tile) - escort.CLASH) * pace - ride)
+            if shoots <= 0:
+                continue
+            gold = (
+                shoots * (len(men) * (TAKES - FALL) - spot.fire) - tiles * live_pace * most * each
+            )
+            if gold / (shoots + ride) > brings:
+                best, brings = spot, gold / (shoots + ride)
+        return Plan(best, men) if best else None
+
+    @staticmethod
+    def _there_is(spot):
+        """The gold there is to take there for a tick, as long as a man has to pay himself back: whom they shoot does not come back, only
+        another worker for him (takings.FALLS)."""
+        whole = takings.PAYS_BACK
+        again = 1 + whole * takings.BRINGS / takings.FALLS
+        return (
+            sum(gold * (again if gold == takings.FALLS else 1) for gold in spot.prey.values())
+            / whole
+        )
+
+    @classmethod
+    def _brings(cls, spot, number):
+        """The gold so many riders bring for a tick there."""
+        return (
+            min(number * TAKES, cls._there_is(spot))
+            - number * FALL
+            - (spot.fire if number else 0.0)
+        )
+
+    def _wants_upstream(self, have, works):
+        """(enemy, how many riders she wants to have, the gold for a tick each of those brings who are missing), None while one more would
+        bring more at work (`works`)."""
+        best = None
+        for spot in self.spots:
+            now = max(0.0, self._brings(spot, have))
+            # however well those before them did: for more than that there is nobody left to shoot at
+            for number in range(have + 1, math.ceil(self._there_is(spot) / TAKES) + 1):
+                missing = number - have
+                each = self.takings.paid(spot.enemy, (self._brings(spot, number) - now) / missing)
+                gain = missing * (each - works)
+                if gain > (best[0] if best else 0.0):
+                    best = gain, spot.enemy, number, each
+        return best[1:] if best else None
+
+    # --- Wave 11A balance-agnostic controller mode ---
+
+    def _decide_wave11(
         self,
         picture: Mapping,
         riders: Collection,
@@ -787,14 +1118,6 @@ class Riders:
         tick: int = 0,
         allowed_enemies: Collection[int] | None = None,
     ) -> tuple[list[tuple], set[int]]:
-        """Plan harassment / kite / retreat orders for `riders`.
-
-        Returns `(orders, owned_rider_ids)`:
-        - Each order is a canonical `(unit_ids, verb, target, because)` 4-tuple whose
-          `because` dict ALWAYS includes `"place": enemy_slot` and `"role": "riders"`.
-        - `owned_rider_ids` is the full set of living rider IDs currently owned by this
-          controller (including riders holding fire during their shot cycle).
-        """
         now = int(tick) if tick else int(picture.get("tick", 0) or 0)
         if now < self._last_tick:
             self.reset()
@@ -1091,13 +1414,20 @@ class Riders:
 
     def wants(
         self,
-        picture: Mapping,
+        have_or_picture,
+        works: float | None = None,
         *,
         rules=None,
         takings_book=None,
         max_riders: int = 24,
-    ) -> int:
-        """Balance-agnostic desired Horse Archer count (0 if no valid prey or negative yield)."""
+    ):
+        """Dual-signature desired Horse Archer count:
+        - Upstream `wants(have: int, works: float) -> (enemy, number, each) | None`.
+        - Wave 11A `wants(picture: Mapping, *, rules=..., takings_book=..., max_riders=24) -> int`.
+        """
+        if not isinstance(have_or_picture, collections.abc.Mapping):
+            return self._wants_upstream(int(have_or_picture), float(works or 0.0))
+        picture = have_or_picture
         cap = int(max_riders)
         if cap <= 0 or not picture or picture.get("blind"):
             return 0

@@ -172,3 +172,75 @@ def test_ground_the_game_does_not_show_is_left_alone(play):
     play.player.roads.silent = True
     play.look()
     assert play.strokes() == [] and play.events("ways_unknown")
+
+
+# --- nobody stands in the way of it ---
+
+
+def in_the_way(play, tile, kind, idle=True):
+    """Her picture with one man of hers, number 5, on this tile."""
+    army = run.army
+    s = {name: {} for name in ("threats", "allies_at", "defence")}
+    s.update(tick=TICK, me=play.slot, army={"melee": [5], "ranged": []})
+    return s | {"positions": {5: tile}, "kinds": {5: kind}, "idle": [5] if idle else []}, army
+
+
+@pytest.fixture
+def marked(play):
+    """Her starter while the moat around her granary is marked and not dug; and one of its tiles, one in the middle of a side."""
+    play = play.player
+    play.water = ditch.Ditch(GRANARY, SIZE, beside.DOOR)
+    m = play.roads.map
+    for c in play.water.works.ring.strip:
+        m.logic[c] |= ring.PLANNED
+    return play, ditch.rows(GRANARY, SIZE)[0][1]
+
+
+def free_beside(play, tile, was):
+    return (
+        play.roads.map.link[ring.cell(tile)]
+        and ring.cell(tile) not in play.water.works.ring.strip
+        and ring.apart(tile, was) <= 2
+    )
+
+
+def test_who_stands_on_a_marked_tile_and_does_not_dig_goes_aside(marked):
+    """In match 20261230T142528Z an assassin stood on the last tile of the moat for 12,800 ticks, and the game let nobody dig there"""
+    play, tile = marked
+    s, army = in_the_way(play, tile, run.army.ASSASSIN)
+    (order,) = play.off_the_moat([], s)
+    assert (order["units"], order["verb"], order["because"]["reason"]) == (
+        [5],
+        "move",
+        "clears_moat",
+    )
+    assert free_beside(play, order["to"], tile)
+    for kind in (
+        army.SLAVE,
+        24,
+    ):  # source: UnitType.hpp - a spearman; both dig, and keep nobody from it
+        assert play.off_the_moat([], in_the_way(play, tile, kind)[0]) == []
+    assert play.off_the_moat([], in_the_way(play, tile, army.LORD)[0]) == []
+    assert play.off_the_moat([], in_the_way(play, tile, army.ASSASSIN, idle=False)[0]) == []
+    assert play.off_the_moat([], in_the_way(play, (tile[0], tile[1] - 5), army.ASSASSIN)[0]) == []
+
+
+def test_nobody_is_sent_to_a_marked_tile_but_the_diggers(marked):
+    play, tile = marked
+    s, _ = in_the_way(play, (tile[0], tile[1] - 9), run.army.ASSASSIN)
+    walk = {
+        "verb": "move",
+        "mode": "strike",
+        "units": [5],
+        "to": tile,
+        "because": {"reason": "strike_holds"},
+    }
+    (order,) = play.off_the_moat([walk], s)
+    assert free_beside(play, order["to"], tile) and walk["to"] == tile
+    assert {**order, "to": tile} == walk
+    dig, there = dict(walk, verb="dig"), dict(walk, to=(tile[0], tile[1] - 5))
+    assert play.off_the_moat([dig, there], s) == [dig, there]
+    # as soon as it is dug nobody is told anything any more
+    for c in play.water.works.ring.strip:
+        play.roads.map.logic[c] &= ~ring.PLANNED
+    assert play.off_the_moat([walk], in_the_way(play, tile, run.army.ASSASSIN)[0]) == [walk]

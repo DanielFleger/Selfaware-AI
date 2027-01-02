@@ -1608,6 +1608,7 @@ def test_w13d_opus6_distance_aware_payback_and_neediest_ally_tribute(use_ascensi
 
     # affords with strike gold competition calibrated between far and close
     p.open_needs = [{"purpose": "strike", "unit_type": army.ASSASSIN, "missing": 20}]
+    p.strike_first = True
     means = {"gold": 0, "income": 0.1, "fire": 10, "arrivals": 50}
     strike_pic = dict(early_pic, gold=1000, means=means)
     m_strike = p.months_left(strike_pic, beside=False)

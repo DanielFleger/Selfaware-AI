@@ -108,6 +108,7 @@ EVENTS = (
     "workshops_laid",  # the "blocks" of her workshops around her stockpile, the "armoury"'s place, how many "places" beside it
     "workshops_unknown",  # the game did not answer for the ground around her stockpile: she asks again next month
     "huts_torn_down",  # the "huts" of hers that stood on the "place" her next workshop goes to
+    "huts_given_up",  # the "huts" of hers she tore down because their men bring more elsewhere
     "ditch_begun",  # the moat around her granary, the corner tile of which "place" is, is marked: "moat" tiles of it are to dig
     "ditch_closed",  # it is dug all around
     "ways_unknown",  # the game did not give its map of ways: until she asks again nobody sets off on a raid or a strike
@@ -145,7 +146,9 @@ EVENTS = (
     # "hunt" of his soldiers, or "elsewhere". Of the storm now: the "chance", the "fall" and the "ticks", None when there is
     # no way in, and as many "men" would go in, with those of her other places. "does": what she did then (DOES)
     "strikes",  # what her strikes have come to since the match began: "sent" assassins set off, "lost" fell; "razed": the
-    # houses they felled, [building type, number] each, together "worth" so much gold
+    # houses they felled, [building type, number] each, together "worth" so much gold; "killed": [workers, soldiers] who fell beside
+    # them. "book": what counts of that for the next man, for each enemy [place, gold they took, gold they lost, ticks they were there]
+    "riders",  # what her mounted archers have come to: "killed" [workers, soldiers], "lost" of them, and the "book" as for her strikes
     "halted",  # these "units" were in the middle of something when she had another order for them: she stopped them first, and it took so
     # many "ticks" until they stood (ai/hands/hands.py, Hands.halt)
     "pressed",  # her quick hand (ai/hands/hands.py, Press): since her last look these "units" were held up on their way and heard
@@ -155,7 +158,10 @@ EVENTS = (
     # her fighters meanwhile - the game runs on while she is at work on a castle
     "ring_begun",  # the ring around her castle (ai/brain/mason.py): she orders the first of it. "gate": its tile, the direction it
     # leads out, 1 when it has a bridge; "line" tiles of wall and "moat" tiles to dig. "worth": what it saves her, "gold": what of
-    # that is left when it is paid, by her reckoning
+    # that is left when it is paid, by her reckoning; "small": 1 for the ring around her keep alone
+    "peasant_for",  # what the next peasant is for from now on: "aim", none when it is work, and, for each use, the gold for a tick ("weighs", strike.py)
+    "ring_waits",  # she has a plan for a ring and does not begin it: "worth": the gold it would save her if it stood at once, "men":
+    # how many could dig it, "small": as above
     "ring_closed",  # nobody gets in any more: it holds an army up for "ticks", and "climbs" is 1 while assassins still get over it
     "ring_open",  # somebody gets in again
     "ring_impossible",  # there is no room for one, or no way for her people out of it
@@ -224,10 +230,10 @@ MODES = (
 # what her assassins go at (ai/brain/aims.py), and the slaves who go with them: the moat that shuts his castle
 AIMS = ("lord", "houses", "moat")
 PURPOSES = (  # what a recruit, a building or an order for her castle is for (Daniel 24.12.2026: nothing without one)
-    "keep_guard",  # recruits: archers who guard her keep and her lord (ai/brain/army.py PURPOSES)
     "defence",  # recruits: melee units, as many fighters as her strongest enemy "against" has
     "lord_guard",  # recruits: swordsmen beside her lord, so that the assassins the place "against" can have are too few
     "escort",  # recruits: archers who go along with her assassins and shoot his down (ai/brain/escort.py)
+    "harry",  # recruits: mounted archers who shoot the workers of the place "against" and ride off (ai/brain/riders.py)
     "raid",  # recruits: slaves who go in squads and light the houses of the place "against" (ai/brain/raid.py)
     "strike",  # recruits: assassins who go together at the lord or the houses of the place "against" (ai/brain/strike.py), and
     # slaves who open his castle for them (ai/brain/sappers.py)
@@ -258,12 +264,14 @@ REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS,
     "gather_for_strike",
     "watches_farms",
     "covers_strike",
+    "harries",
     "rings_home",
     "sets_out",
     "raid_gathers",
     "raid_covers",
     "raid_pays",
     "digs_moat",
+    "clears_moat",
     "threat_at_home",
     "raid_at_home",
     "unseen_at_home",
@@ -323,7 +331,7 @@ HOWS = (
 )
 WORDS = frozenset(
     """times kind format language match time_utc written_by commit game instance folder exe_bytes extensions name
-    version map seed seat tick places place ai_type population housing home reach trees costs wanted because wood peasants
+    version lords map seed seat tick places place team ai_type population housing home reach trees costs wanted because wood peasants
     open_jobs have around answer order_tick result how human_entry current_ai segment parent all_knowing units
     buildings columns rows verb mode to target unit_type number level reason melee ranged threats gold
     idle_peasants coming popularity change shown food food_change growing ware stock kept purpose missing
@@ -331,7 +339,8 @@ WORDS = frozenset(
     wheat bread fruit ale flour bows spears crossbows cheese meat pitch pikes maces swords leather iron_armor months_left short before
     stockpile granary quarter fields lost goals ticks sent lit spread fall believed gather razed blocks armoury
     huts seconds questions waited fighters parts lists books ground recruits workshops defences market
-    aim choices chance luck health gate line moat climbs lane runs now later wave hunt elsewhere comes men does
+    aim choices chance luck health gate line moat climbs lane runs now later wave hunt elsewhere comes men does small
+    weighs work houses lord killed book
     active_strategy active_ace switched_ace portfolio_action economy military castle team action tax_mode
     fear_target supply_mode retool_crossbows relocate_stockpile payback_approved wood_reserve_met
     food_reserve_met primary_role squad_fronts commit_attack defence_chest_met raid_peasants_ready
@@ -350,7 +359,7 @@ TEXTS = frozenset(
 )  # the only fields that may hold text; every other field holds numbers, lists or further fields
 FIELDS = {  # what a line of each kind may carry beside its kind
     "header": "format language match match_uid frozen_runtime time_utc written_by commit game map seed seat tick places".split(),
-    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall believed gather razed blocks armoury huts places seconds questions waited fighters parts aim chance choices luck health gate line moat climbs times lane now later wave hunt elsewhere comes men does expected_balance_fingerprint prior_balance_fingerprint expected_policy_fingerprint prior_policy_fingerprint rules_name".split(),
+    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall believed gather razed blocks armoury huts places seconds questions waited fighters parts aim chance choices luck health gate line moat climbs times lane now later wave hunt elsewhere comes men does small weighs killed book expected_balance_fingerprint prior_balance_fingerprint expected_policy_fingerprint prior_policy_fingerprint rules_name".split(),
     "decision": "tick wanted purpose because around place answer".split(),
     "outcome": "tick order_tick wanted place unit_type number ware result".split(),
     "order": "tick verb mode purpose units around to target building unit_type number level ware because answer aim runs waypoints rally_start_step by_tribe amount".split(),
@@ -359,6 +368,7 @@ FIELDS = {  # what a line of each kind may carry beside its kind
     "mind": "tick active_strategy active_ace switched_ace portfolio_action economy military castle team".split(),
 }
 CODE_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")  # a name of the game's own code, like BT_GRANARY
+HER_EXTENSION = "Selfaware-AI"
 EXTENSION = re.compile(r"-\s*extension:\s*(\S+)\s*\n\s*version:\s*(\S+)")
 LISTED = (
     ("event", "name", EVENTS),
@@ -579,6 +589,49 @@ def extensions(config):
     return [{"name": name, "version": version} for name, version in EXTENSION.findall(order[1])]
 
 
+LORDS = "rat snake pig wolf saladin caliph sultan richard frederick phillip wazir emir nizar sheriff marshal abbot".split()
+# source: shc-lexicon ai_lords.json, the computer players 1 to 16; so the files of their castles and the settings name them
+
+
+def lords(folder, config, size):
+    """[{"current_ai": number of a computer player, "version": mark}] - a player keeps his mark as long as his castles and his logic stay the same. In it: the castles
+    of the game, what the settings put in his place and the files that lie there, the extensions that bring players of their own, and the
+    size of the game's program, which holds the logic he was made with. [] for a folder without castles."""
+    if not os.path.isdir(os.path.join(folder, "aiv")):
+        return []
+
+    def files(root, name=""):
+        for path, folders, found in os.walk(root):
+            folders.sort()
+            for one in sorted(found):
+                if one.lower().startswith(name) and one.lower().endswith((".aiv", ".aic", ".json")):
+                    with open(os.path.join(path, one), "rb") as handle:
+                        yield one.lower().encode() + handle.read()
+
+    chosen = config.split("\nconfig-full:", 1)[-1]
+    brings = [
+        "%s-%s" % (one["name"], one["version"])
+        for one in extensions(config)
+        if one["name"] != HER_EXTENSION
+        and os.path.isdir(
+            os.path.join(
+                folder, "ucp", "plugins", "%s-%s" % (one["name"], one["version"]), "resources", "ai"
+            )
+        )
+    ]
+    marks = []
+    for number, name in enumerate(LORDS, 1):
+        mark = zlib.crc32(repr((size, brings)).encode())
+        for text in files(os.path.join(folder, "aiv"), name):
+            mark = zlib.crc32(text, mark)
+        block = re.search(r"\n( +)%s:\n((?:\1 .*\n)+)" % name, chosen)
+        for root in sorted(set(re.findall(r"root: *(\S+)", block.group(2)))) if block else ():
+            for text in files(os.path.join(folder, root)):
+                mark = zlib.crc32(text, mark)
+        marks.append({"current_ai": number, "version": "%08x" % mark})
+    return marks
+
+
 def describe_game(folder, instance):
     """What tells one game and one balance from another, for a record's header: the instance as the list of instances
     names it, the game's folder, the size of the program that runs, and the extensions it loads. The list's own note on
@@ -599,7 +652,11 @@ def describe_game(folder, instance):
         "folder": folder,
         "exe_bytes": size,
         "extensions": extensions(config),
+        "lords": lords(folder, config, size),
     }
+
+
+FRESH = 50  # source: own choice SAI 30.12.2026, a game day - nobody saves a match on its first day: what begins there is a new match
 
 
 def led_to(part, tick):
@@ -650,7 +707,7 @@ def parts(lines):
     return found
 
 
-def _way(found, part, up_to=None):
+def way(found, part, up_to=None):
     """[(part, tick up to which it counts)] from the first part on the way to `part`, which itself counts up to `up_to`
     (None: all of it). Each part before counts up to the tick the next one grew out of it."""
     by_number = {one["number"]: one for one in found}
@@ -666,7 +723,7 @@ def standing(lines):
     """The way to the match as the record's last part left it: [(part, tick up to which that part counts)] from the
     first part of that way to the last part, for which the tick is None (all of it counts)."""
     found = parts(lines)
-    return _way(found, found[-1]) if found else []
+    return way(found, found[-1]) if found else []
 
 
 def coming_back(lines, tick, loaded=False, seen_to=None):
@@ -682,7 +739,7 @@ def coming_back(lines, tick, loaded=False, seen_to=None):
         found[-1]["end"] = max(found[-1]["end"], seen_to)
     parent = grew_out_of(found, tick, loaded)
     memory = []
-    for part, up_to in _way(found, parent, tick):
+    for part, up_to in way(found, parent, tick):
         memory += [line for line in part["lines"] if line.get("tick", 0) <= up_to]
     went_back = bool(found) and (parent is not found[-1] or parent["end"] > tick)
     return (parent["number"] if parent else None), memory, went_back
@@ -738,6 +795,7 @@ class Journal:
         self.match_uid = match_uid
         self.frozen_runtime = frozen_runtime
         self.record = self.stream = None
+        self.written = set()  # the records she has written into since she was started
 
     @staticmethod
     def _frozen_runtime_matches(head, uid, frz):
@@ -893,6 +951,7 @@ class Journal:
                     % (path, head.get("frozen_runtime") if head else None, frz)
                 )
         self.close()
+        self.written.add(path)
         self.record, self.stream = Record(path), Stream(snapshot_path(path, part))
 
     def close(self):

@@ -73,7 +73,8 @@ STACK = 3
 # So many tiles long is a troop that sets out from one tile, however many they are. source: 27.12.2026 - fourteen men were spread over 7
 # to 11 tiles (belege/2026-12-27_klicken/lauf_streuung.py), and in probe 57 thirty-five over 8 to 11, session WEG. Until 28.12.2026
 # nobody could stand on another one's tile here: 47 men were 47 tiles long before they had set off, so she did not see
-# whether they stood together or not (verspaetet_67.txt in the same folder)
+# whether they stood together or not (verspaetet_67.txt in the same folder). It holds for men who set off a few from each tile
+# (strike.ABREAST): in 14 matches up to 30.12.2026 a troop from ONE tile got 4 tiles longer with every 10 it walked, up to 27
 LONG = 10
 # More than there are ever men in one storm: a tile on the way counts for so many of their numbers (_played, _shot). source: own
 # choice WEG 27.12.2026, it changes nothing in what she finds

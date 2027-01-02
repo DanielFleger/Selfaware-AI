@@ -1,26 +1,43 @@
-"""Balance-agnostic, strictly L0-fair observed raid/harass yield ledger (Wave 10).
+"""Balance-agnostic, strictly L0-fair observed raid/harass yield ledger (Wave 10 + upstream Takings).
 
-Tracks verified combat/harassment returns per enemy using live `rules` prices, live delivery
-rates, and live `ticks_per_peasant` — with ZERO hardcoded Vanilla constants (`12.8`, `945`),
-ZERO fog-of-war kill inference, and strict `frozen=True` policy neutrality.
-
-Hard L0 fairness guarantees:
-  - Accepts ONLY verified observable death/raze events (`record_verified_kill`,
-    `record_verified_loss`, `record_verified_building_razed`).
-  - NEVER infers kills from fog disappearance, owner change, lord elimination, or slot reuse.
-  - When `frozen=True`, records diagnostic telemetry only and ALWAYS returns neutral policy
-    valuation (`yield_multiplier() == 1.0`, `paid(enemy, expected_rate) == expected_rate`).
+Provides BOTH:
+  - `TakingsBook` / `EnemyTakings` / `marginal_worker_value_per_tick` / `worker_kill_value` /
+    `unit_replacement_cost` (Wave 10–11 balance-agnostic verified-death-only ledger with strict
+    `frozen=True` policy neutrality and unpriced-unit `0.0` safety).
+  - `Takings` / `Book` / `worth` / `BRINGS` / `FALLS` / `BLOW` / `PAYS_BACK` / `units` (upstream
+    per-enemy raid/harass yield book used by `strike.py` and `riders.py`).
 
 Pure evaluator only — ZERO game I/O, ZERO command dispatch.
 """
 
-from __future__ import annotations
-
+import importlib.util
 import math
 import os
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Mapping
+
+
+def _beside(name: str):
+    """Load sibling module `<name>.py` once as singleton `samurai_<name>`."""
+    key = "samurai_" + name
+    module = sys.modules.get(key)
+    if module is not None:
+        return module
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
+    spec = importlib.util.spec_from_file_location(key, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[key] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        if sys.modules.get(key) is module:
+            del sys.modules[key]
+        raise
+    return module
+
+
+units = _beside("units")
 
 
 def _load_corpus():
@@ -41,11 +58,39 @@ def _load_corpus():
 # OpenSHC worker UnitType IDs (UnitType.hpp): peasants, gatherers, farmers, artisans, monks/healers.
 WORKERS: frozenset[int] = frozenset({1, 3, 4, *range(6, 9), *range(10, 22), *range(31, 37)})
 
-DEFAULT_DECAY_TICKS: float = 9600.0
+BRINGS = (
+    12.8 / 800
+)  # source: ai/catalog/worths.json - gold a tick, an apple farmer's 12.8 gold a game month
+FALLS = (
+    945 * BRINGS
+)  # source: belege/2026-12-30_sieben-wege/arbeiter_wert.txt, 862 of them in 101 records
+BLOW = 2  # source: own choice SAI 30.12.2026, tiles - hand-to-hand strike proximity
+PAYS_BACK = 9600  # source: ai/brain/aims.py PAYS_BACK
+
+DEFAULT_DECAY_TICKS: float = float(PAYS_BACK)
 DEFAULT_MONTH_TICKS: float = 800.0
 DEFAULT_TICKS_PER_PEASANT: float = 154.0
 DEFAULT_REPLACEMENT_CYCLES: float = 6.0
 _MARKET_LOT_SIZE: float = 5.0
+
+
+def worth(kind: int, *, rules=None) -> float:
+    """What an enemy loses with one of his people of this kind, in gold.
+
+    Respects live `rules` prices when supplied and safely returns `0.0` for unpriced unit kinds
+    (e.g. LORD or siege engines absent from the price table)."""
+    uid = int(kind)
+    if uid in WORKERS:
+        return worker_kill_value(rules=rules) if rules is not None else FALLS
+    if rules is not None:
+        costs = getattr(rules, "unit_gold_cost", None) or getattr(rules, "unit_prices", None)
+        if costs and uid in costs and costs[uid] is not None:
+            return max(0.0, float(costs[uid]))
+        return 0.0
+    if uid in units.UNITS:
+        return float(units.price(uid))
+    return 0.0
+
 
 # Primary gathering work-cycle ticks used ONLY to translate live `rules.resource_delivery` and
 # `rules.resource_sell` into a balance-agnostic gold/tick worker output estimate when no explicit
@@ -485,3 +530,73 @@ class TakingsBook:
                 for enemy, entry in sorted(self.books.items())
             },
         }
+
+
+class Book:
+    """What came of it at one enemy, all of it faded (Takings.look)."""
+
+    def __init__(self):
+        self.took = self.lost = self.ticks = 0.0
+        self.hoped = 0.0  # what was reckoned that those who were there would bring in these ticks
+
+
+class Takings:
+    """Per-enemy raid/harass yield book used by `strike.py` and `riders.py`."""
+
+    def __init__(self):
+        self.books = {}  # enemy -> Book
+        self.people = {}  # the people of her enemies at the look before: unit -> (owner, kind, tile)
+        self.tick = None
+        self.killed = {"workers": 0, "soldiers": 0}  # beside her men, since the start of the match
+
+    def book(self, enemy):
+        return self.books.setdefault(enemy, Book())
+
+    def look(self, tick, out, positions, people, keeps, aimed=None, hopes=None, *, rules=None):
+        """`out`: {a man of hers who is at an enemy: that enemy}; `people`: those of all enemies who live now; `keeps`: the places whose lord
+        stands - with him all of his go, and nobody has struck them. `aimed`: at whom hers shoot; without it whoever stood beside them has
+        been struck. `hopes`: {a man of hers: the gold for a tick reckoned for him}."""
+        gone = max(0, tick - self.tick) if self.tick is not None else 0
+        left = math.exp(-gone / PAYS_BACK)
+        for book in self.books.values():
+            book.took, book.lost, book.ticks = book.took * left, book.lost * left, book.ticks * left
+            book.hoped *= left
+        for nr, enemy in out.items():
+            self.book(enemy).ticks += gone
+            self.book(enemy).hoped += gone * (hopes or {}).get(nr, 0.0)
+        for nr, (owner, kind, at) in self.people.items():
+            val = worth(kind, rules=rules)
+            if (nr in people and people[nr][0] == owner) or owner not in keeps or not val:
+                continue
+            struck = (
+                nr in aimed
+                if aimed is not None
+                else any(
+                    self._beside(positions.get(mine), at)
+                    for mine, enemy in out.items()
+                    if enemy == owner
+                )
+            )
+            if struck:
+                self.killed["workers" if kind in WORKERS else "soldiers"] += 1
+                self.took(owner, val)
+        self.people, self.tick = people, tick
+
+    @staticmethod
+    def _beside(mine, at):
+        return mine is not None and max(abs(mine[0] - at[0]), abs(mine[1] - at[1])) <= BLOW
+
+    def took(self, enemy, gold):
+        self.book(enemy).took += gold
+
+    def lost(self, enemy, gold):
+        self.book(enemy).lost += gold
+
+    def paid(self, enemy, rate):
+        """The gold one man more brings there in a tick: what is reckoned for him (`rate`), and by how much more or less those before him
+        brought than was reckoned for them - the longer they were there the more that counts. Not what they brought on the average: ten
+        who shoot all there is to shoot at say nothing about an eleventh."""
+        book = self.books.get(enemy)
+        if book is None:
+            return rate
+        return rate + (book.took - book.lost - book.hoped) / (PAYS_BACK + book.ticks)

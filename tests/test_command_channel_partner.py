@@ -456,8 +456,10 @@ def test_a_file_of_the_last_number_that_somebody_holds_is_asked_for_again(
 
 def test_all_that_belongs_to_the_channel_lies_beside_it_in_the_games_folder():
     # in the state folder of a checkout two programs from two checkouts would not see each other
-    beside = os.path.dirname(befehl.BEFEHL)
-    program = a_program_as_it_is()
+    program = (
+        a_program_as_it_is()
+    )  # loaded now: which game it takes may have changed since `befehl` was loaded
+    beside = os.path.dirname(program.BEFEHL)
     for path in (program.MERKER, program.NUMBER_LOCK, program.SENDE, program.LAUF):
         assert os.path.dirname(path) == beside
 

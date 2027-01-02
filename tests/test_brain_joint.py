@@ -151,9 +151,9 @@ def test_who_waits_in_the_field_walks_and_who_is_raised_runs(monkeypatch):
     reckons, asked = aims.Aims(), []
     castle = reckons.castle
 
-    def told(s, enemy, entry, then, more=0, but=(), pace=0):
+    def told(s, enemy, entry, then, but=(), pace=0):
         asked.append((then - s["tick"], pace))
-        return castle(s, enemy, entry, then, more, but, pace)
+        return castle(s, enemy, entry, then, but, pace)
 
     monkeypatch.setattr(reckons, "castle", told)
     joint.storms(aims, reckons, s, HIS, 4, 0)
@@ -234,18 +234,17 @@ def test_the_books_of_a_storm_hold_everybody_once(monkeypatch):
     way would lose without the rest is not what this storm costs."""
     rich, helpers, have = MEANS | {"gold": 9000}, 5, 12
     s, reckons = look(60, 8, means=rich, homes={SECOND: home(13, at=WAY_OFF)}), aims.Aims()
-    troops, men, takes, raised = [], [], [], []
-    needs, expect, castle, missed, over = (
+    troops, men, takes = [], [], []
+    needs, expect, missed, over = (
         reckons.needs,
         reckons.expect,
-        reckons.castle,
         aims.missed,
         aims.over,
     )
 
     def from_here(*args, **more):
         found = needs(*args, **more)
-        for book in (troops, men, takes, raised):
+        for book in (troops, men, takes):
             book.clear()
         return found
 
@@ -253,11 +252,7 @@ def test_the_books_of_a_storm_hold_everybody_once(monkeypatch):
         troops.append((len(troop), *expect(there, troop, *rest, **more)[2:]))
         return expect(there, troop, *rest, **more)
 
-    def castles(s, enemy, entry, then, more=0.0, **rest):
-        raised.append(more)
-        return castle(s, enemy, entry, then, more, **rest)
-
-    reckons.needs, reckons.expect, reckons.castle = from_here, expects, castles
+    reckons.needs, reckons.expect = from_here, expects
     monkeypatch.setattr(aims, "missed", lambda *args: men.append(args[2]) or missed(*args))
     monkeypatch.setattr(aims, "over", lambda *args: takes.append(args[1:3]) or over(*args))
     found = [aim for _, aim in joint.storms(aims, reckons, s, HIS, have, helpers)]
@@ -269,9 +264,6 @@ def test_the_books_of_a_storm_hold_everybody_once(monkeypatch):
         assert takes[2 * n + 1] == (0, pytest.approx(aim.work - ticks + alone))
         part = aim.men / (aim.every - helpers)
         assert aim.lost == pytest.approx(max(0.0, lost - falls) * part)
-        # F14 observation-only contract (8fc542e+): joint.storms NEVER passes future own
-        # recruits (`more`) into enemy hidden-assassin estimation.
-        assert raised[n] == 0.0
 
 
 def test_with_so_many_as_it_takes_and_a_few_more_whoever_of_them_is_on_the_way():

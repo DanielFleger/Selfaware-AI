@@ -11,6 +11,7 @@ answers the eye as the stand-in does here is Windows' part: tests/test_run.py ho
 import json
 from pathlib import Path
 
+import game_memory
 import pytest
 
 lupa = pytest.importorskip("lupa")
@@ -69,18 +70,12 @@ def eye(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     memory, writes = {VIEW: MATCH, TICK: 100}, []
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
-    core = lua.eval("{}")
-    core.readInteger = lambda address: memory.get(address, 0)
-    core.readSmallInteger = lambda address: memory.get(address, 0)
-    core.readByte = lambda address: memory.get(address, 0)
-    core.readString = lambda address: ""
 
     def write(address, value):
         writes.append((address, value))
         memory[address] = value
 
-    core.writeInteger = write
-    lua.globals().core = core
+    lua.globals().core = game_memory.core(lua, memory, write)
     lua.execute(HOLDER)
     module = lua.execute(EYE.read_text(encoding="utf-8"))
 

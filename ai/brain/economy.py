@@ -9,7 +9,7 @@ fall - she takes the tax her other gains pay for (ecs.growth: the game's table o
 popularity of 95). Those gains she makes from food: more rations for popularity, and the popularity for tax
 (eco.rations_for_tax). When her castle has stopped growing she takes low taxes also without a gain, as long as her
 popularity has room above 50 (eco.tax_low_first).
-What she has no use for she sells at a market (the catalog's ability eco.trade): food beyond FOOD_KEPT pieces, wood
+What she has no use for she sells at a market (the catalog's ability eco.trade): food beyond her cushion (food_kept), wood
 beyond her dearest building.
 
 "altbestand" in the comments is DD-Berichte/SAI/belege/2026-12-24_team-partie/altbestand_fuer_team-partie.md.
@@ -213,9 +213,18 @@ RATION_CHANGE = (
 HELD_FOOD_PERCENT = 100  # source: the game's code, read 25.12.2026 from the PC's reference export (functions 00458ad0
 # processFoodConsumption lines 34-38, 004010b0 isAIPlayer): the 180 % hold only for a player whose human entry is
 # -1, and a place she holds has that entry at 1 (hands.take_over_commands). Read, not measured in the game
-FOOD_KEPT = 30  # source: Daniel 25.12.2026 sells whatever lies beyond some thirty pieces: a granary the enemy tears
-# down then loses no costly food, and there is always gold in hand. So many pieces of food she keeps; what lies
-# beyond them she sells
+FOOD_KEPT, FOOD_KEPT_FOR_TEN = (
+    10,
+    2,
+)  # source: Daniel 30.12.2026 - ten pieces, and two more for every ten of her people
+
+
+def food_kept(population):
+    """The pieces of food she keeps as a cushion; what lies beyond them she sells, for gold and her people's favour are worth more. For
+    60 people 22, what these eat in two game months at normal rations. Until 30.12.2026 it was 30 for everybody."""
+    return FOOD_KEPT + FOOD_KEPT_FOR_TEN * int(population // 10)
+
+
 FLAGONS, ALE_RATE = (
     160,
     36,
@@ -347,7 +356,7 @@ def surplus(
     wood_guard=False,
     pending_wood=0,
 ):
-    """What she can sell a lot of right now: [(ware, her stock of it, what she keeps)]. Food beyond FOOD_KEPT pieces
+    """What she can sell a lot of right now: [(ware, her stock of it, what she keeps)]. Food beyond her cushion (food_kept)
     (Daniel 25.12.2026: a granary the enemy tears down loses no costly food, and the gold is a cushion; a ration
     level is carried by what her farms bring in a month, not by a stock - household). Wood beyond the most she has
     built with in one game month (`built_with`) and beyond the dearest building of her plan: "nur so viel lagern,
@@ -364,7 +373,7 @@ def surplus(
         return []
     goods = s.get("goods") or {FRUIT_WARE: s["fruit"], WOOD_WARE: s["wood"]}
     keep, found = keep or {}, []
-    kept = max(FOOD_KEPT, sum(keep.get(w, 0) for w in works.FOOD))
+    kept = max(food_kept(s["population"]), sum(keep.get(w, 0) for w in works.FOOD))
     kind = max(works.FOOD, key=lambda ware: (goods.get(ware, 0), ware))
     stock = goods.get(kind, 0)
     if stock >= LOT and s["food"] - lot(stock) >= kept:
@@ -545,8 +554,7 @@ def inns_that_pay(
     """How many inns more pay now; 0 when none does. With them her household (the best rations and tax her
     popularity then carries) leaves more gold a month than now - after what their innkeepers would bring elsewhere
     (`worker`: the gold a month of a worker in the best chain she knows; 0 while peasants sit at her fire whom no
-    workplace waits for), what the ale they pour costs her (`barrel`: the gold a barrel costs her, bought or
-    brewed), and what a new inn costs to build (`price`), spread over the game months within which that has to come
+    workplace waits for), what the ale they pour costs her (`barrel`: the gold a barrel costs her at the market), and what a new inn costs to build (`price`), spread over the game months within which that has to come
     back (`months`). The steps of coverage are coarse: she looks at every number of inns up to one for every 30 of her
     people and takes the one that leaves most. `buy`, `gold`: as household takes them.
     Until 25.12.2026 an inn was reckoned against the tax alone, and only once ale lay in her store - which it never
@@ -567,6 +575,33 @@ def inns_that_pay(
 
     best = max(range(inns, full + 1), key=lambda number: (left(number), -number), default=inns)
     return best - inns
+
+
+def inn_pays_in(
+    s,
+    inns,
+    more,
+    growing,
+    food_price,
+    worker,
+    barrel,
+    made=None,
+    price=0,
+    buy=0,
+    gold=0,
+    rules=None,
+):
+    """Within how many ticks so many inns more have brought their price back (inns_that_pay); None when they never do."""
+
+    def month(number):
+        gain = ale_gain(number, s["population"], rules=rules) / HUNDREDTHS
+        left = household(
+            s, growing, food_price, ale=gain, made=made, buy=buy, gold=gold, rules=rules
+        )[2]
+        return left - number * (worker + drunk_a_month(rules=rules) * barrel)
+
+    gain = month(inns + more) - month(inns) if more > 0 else 0.0
+    return MONTH_TICKS * more * price / gain if gain > 0 else None
 
 
 def chapels_that_pay(

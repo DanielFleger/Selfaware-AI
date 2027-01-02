@@ -165,19 +165,35 @@ class Offer:
 def played(offers, count, lead, steps, hits, health, gold, fire=None):
     """(what a wave brings, in gold; the health it costs): the houses that fall - each as surely as its men are still alive
     then - less what that health is worth. `count`: {house: men at it}; `gold`: what a unit of health is worth."""
-    if fire is None:
-        fire = Fire(
-            hits, [line for nr, men in count.items() for line in offers[nr].lines(men, lead, steps)]
-        )
-    lost, alive = 0.0, []
-    for takes in fire.steps():
-        lost = min(health, lost + takes)
-        alive.append(1.0 - lost / health)
-    brought, same = 0.0, 0.0
+    if health <= 0 or not count:
+        return 0.0, 0.0
+    # One volley for the whole wave. Estimate each house's share by the fire
+    # its attackers would draw alone at that step. Covered men draw none.
+    built_fire = fire is None
+    if built_fire:
+        fire = Fire(hits)
+    local = {}
     for nr, men in count.items():
-        down = min(lead + steps(offers[nr].rounds(men)), len(alive)) - 1
-        brought += (offers[nr].worth - offers[nr].same) * alive[down]
-        same = max(same, offers[nr].same * alive[down])
+        lines = offers[nr].lines(men, lead, steps)
+        local[nr] = Fire(hits, lines).steps()
+        if built_fire:
+            for line in lines:
+                fire.add(line)
+    weights = [0.0] * len(fire.marks)
+    for harm in local.values():
+        for i, takes in enumerate(harm):
+            weights[i] += takes
+    shares = [hit / w if w else 0.0 for hit, w in zip(fire.steps(), weights, strict=True)]
+    brought = same = lost = 0.0
+    per_man = health / sum(count.values())
+    for nr, men in count.items():
+        life = per_man * men
+        down = lead + steps(offers[nr].rounds(men))
+        harm = [hit * shares[i] for i, hit in enumerate(local[nr])]
+        alive = max(0.0, 1 - sum(harm[:down]) / life)
+        lost += min(life, sum(harm))
+        brought += (offers[nr].worth - offers[nr].same) * alive
+        same = max(same, offers[nr].same * alive)
     return brought + same - gold * lost, lost
 
 
@@ -199,6 +215,16 @@ def plan(offers, men, health, hits, steps, gold, least=2):
     early is missed longest."""
     offers = {nr: offer for nr, offer in offers.items() if offer.sides}
     best, most = ({}, 0.0, 0.0, 0.0), 0.0
+    # A costly first target can pay with help. Keep alternatives where one
+    # man succeeds on his own even if the group starts elsewhere.
+    if men and len(offers) > 1:
+        for nr, offer in offers.items():
+            count = {nr: 1}
+            lead = len(offer.sides[0][0])
+            brings, lost = played(offers, count, lead, steps, hits, health / men, gold)
+            ticks = lasts(offers, count, steps)
+            if brings / ticks > most:
+                best, most = (count, brings, lost, ticks), brings / ticks
     for far in sorted({math.ceil(offer.far[0] / STRETCH) for offer in offers.values()}):
         near = {nr: offer for nr, offer in offers.items() if offer.far[0] <= far * STRETCH}
         for count, (brings, lost) in _waves(near, men, health, hits, steps, gold, least):
@@ -218,6 +244,20 @@ def _waves(offers, men, health, hits, steps, gold, least):
     count, fire = {}, Fire(hits)
     alone = {nr: offer.lines(1, lead, steps)[0] for nr, offer in offers.items()}
     alone_runs = {nr: _rle_nonzero(line) for nr, line in alone.items()}
+    gains = {}
+
+    def help_gain(nr, n):
+        # Shortlist reinforcements by the change at their own house. Its
+        # lines stay the same as other buildings join the wave. Recheck
+        # the best with the actual shared fire below.
+        if (nr, n) not in gains:
+
+            def value(k):
+                return played(offers, {nr: k}, lead, steps, hits, health * k / men, gold)[0]
+
+            gains[nr, n] = value(n + 1) - value(n)
+        return gains[nr, n]
+
     while sum(count.values()) < men:
         gone = max((offers[nr].same for nr in count), default=0)
         new = max(
@@ -228,24 +268,38 @@ def _waves(offers, men, health, hits, steps, gold, least):
             ),
             default=None,
         )
-        help_at = _longest(offers, count, least)
-        if help_at is not None:
-            after = {**count, help_at: count[help_at] + 1}
-            shorter = Fire(
-                hits, [line for nr, n in after.items() for line in offers[nr].lines(n, lead, steps)]
-            )
-            saved = gold * (sum(fire.steps()) - sum(shorter.steps()))
-            if new is None or saved > new[0]:
-                count, fire = after, shorter
-                new = None
-            else:
-                help_at = None
-        if help_at is None:
-            if new is None:
-                break
-            count[new[1]] = 1
-            fire.add(alone[new[1]])
-        yield dict(count), played(offers, count, lead, steps, hits, health, gold, fire)
+        candidates = [new[1]] if new else []
+        longest = _longest(offers, count, least)
+        if longest is not None:
+            candidates.append(longest)
+        helper = max(
+            (
+                (help_gain(nr, n), nr)
+                for nr, n in count.items()
+                if n < len(offers[nr].sides)
+                and offers[nr].blows >= least * (n + 1)
+                and any(alone[nr])
+            ),
+            default=None,
+        )
+        if helper and helper[1] != longest:
+            candidates.append(helper[1])
+        if not candidates:
+            break
+        # Compare actual expected gains, including the chance of finishing.
+        # Until dispatch we know only the mean health of one available man.
+        active = health * (sum(count.values()) + 1) / men
+        best = None
+        for nr in candidates:
+            after = {**count, nr: count.get(nr, 0) + 1}
+            result = played(offers, after, lead, steps, hits, active, gold)
+            if best is None or result[0] > best[0]:
+                best, chosen = result, after
+        count = chosen
+        fire = Fire(
+            hits, [line for nr, n in count.items() for line in offers[nr].lines(n, lead, steps)]
+        )
+        yield dict(count), best
 
 
 def _longest(offers, count, least):

@@ -945,30 +945,22 @@ def test_mind_consecutive_ticks_rewind_match_isolation_and_fairness_r3():
     for pl in (p_a, p_b, p_f8_a, p_f8_b):
         pl.castles = {2: (100, 100), 4: (280, 280)}
         pl.had[facts.ASSASSIN] = 10
-    orig_cap = army.FIGHT["assassins"].get(9)
-    try:
-        army.FIGHT["assassins"][9] = 0
-        pic_a = p_a.sight(p_a.enforce_fairness_view(v_r3), p_a.enforce_fairness_seen(s_r3))
-        res_a = p_a.his_assassins(v_r3, pic_a)
-        pic_f8_a = p_f8_a.sight(v_r3, s_r3)
-        res_f8_a = p_f8_a.his_assassins(v_r3, pic_f8_a)
-        army.FIGHT["assassins"][9] = 40
-        pic_b = p_b.sight(p_b.enforce_fairness_view(v_r3), p_b.enforce_fairness_seen(s_r3))
-        res_b = p_b.his_assassins(v_r3, pic_b)
-        pic_f8_b = p_f8_b.sight(v_r3, s_r3)
-        res_f8_b = p_f8_b.his_assassins(v_r3, pic_f8_b)
-        assert 4 in res_a and 4 in res_b
-        # F14 seen-only: BOTH fair_human_strict AND fair_vs_shc_ai ignore AI-lord assassin caps!
-        assert res_a == res_b and res_a[4].most == AI_RUN.math.inf
-        assert res_f8_a == res_f8_b and res_f8_a[4].most == AI_RUN.math.inf
-    finally:
-        if orig_cap is None:
-            army.FIGHT["assassins"].pop(9, None)
-        else:
-            army.FIGHT["assassins"][9] = orig_cap
+    # Strict L0 fairness: neither fair_human_strict nor fair_vs_shc_ai reads AI-lord assassin
+    # limits from game files or guesses from `self.had`; every opponent reports (0, 0, inf) unseen.
+    pic_a = p_a.sight(p_a.enforce_fairness_view(v_r3), p_a.enforce_fairness_seen(s_r3))
+    res_a = p_a.his_assassins(v_r3, pic_a)
+    pic_f8_a = p_f8_a.sight(v_r3, s_r3)
+    res_f8_a = p_f8_a.his_assassins(v_r3, pic_f8_a)
+    pic_b = p_b.sight(p_b.enforce_fairness_view(v_r3), p_b.enforce_fairness_seen(s_r3))
+    res_b = p_b.his_assassins(v_r3, pic_b)
+    pic_f8_b = p_f8_b.sight(v_r3, s_r3)
+    res_f8_b = p_f8_b.his_assassins(v_r3, pic_f8_b)
+    assert 4 in res_a and 4 in res_b
+    assert res_a == res_b and res_a[4].most == AI_RUN.math.inf
+    assert res_f8_a == res_f8_b and res_f8_a[4].most == AI_RUN.math.inf
 
-    # Legacy army.PRICE purity + consistent _unit_gold_price for Horse Archer
-    assert facts.HORSE_ARCHER not in army.PRICE
+    # Consistent _unit_gold_price for Horse Archer (now also in army.PRICE via riders)
+    assert army.PRICE[facts.HORSE_ARCHER] == 80
     assert player._unit_gold_price(facts.HORSE_ARCHER) == 80
 
     # Bounded fallback recruitment: standing army >= cap emits ZERO fallback recruits

@@ -1,4 +1,92 @@
-# Handover of 28.12.2026 (session SAI, laptop) - read this first
+# Handover of 30.12.2026, evening (session SAI) - read this first
+
+Newest state on top. What stood here before is kept below, unchanged. This part is for whoever goes on while the session SAI
+rests: Codex takes the tasks C1 to C4 (code and tests), Pi the two orders P1 and P2 (reading only).
+
+## What was changed last, and what is proven
+
+The trial match of 30.12.2026 (!KOphase Map 1, place 3 with a human ally against Nizar) showed five faults. All are changed in
+`ai/`; the tests are green, **none of it has been seen in the game yet**.
+
+| Fault in the match | Cause, measured | Now |
+|---|---|---|
+| eight swordsmen beside her lord without need | she took Nizar to have as many assassins as she had raised herself | `run.Player.his_assassins`: only those she has seen |
+| first inn at tick 15,837 | men of a strike took all gold | `Player.castle_wants`, `army.kept_from`, `strike.Strikes.first`: gold goes where it brings more for a tick |
+| recruiting post fell only at tick 3,600 to 5,083 | it was worth 90 gold to her, less than a hovel | `raid.TRAINS` (post 1,097, barracks 2,378 gold, from 27 records), a granary at its whole worth |
+| no ring | it waited for free diggers she never had | `mason.py`, `Player.rampart`: begins from the first look on, stone of the start is kept |
+| men shot while they waited or fought before his walls | only distance counted, not the free line of a shooter | `cover.Scene.covered`, `shot`, `strike._lets_him_come` |
+
+Direction set by the owner on 30.12.2026, instead of "the fastest win": keep every enemy small (recruiting buildings, granary) while
+her own economy grows. A lord who raises nobody any more can wait. No "only if" rules by kind of unit or opponent: what brings more decides.
+
+## Tasks for Codex
+
+Each in a git worktree and on a branch of its own, `wip/codex-<issue>`, cut from `main`. Do not merge into `main`; SAI reads and merges.
+
+### First of all: the same match again (issue #420)
+
+C0a to C0d are built (survival at each house, a table for Nizar, hunts kept apart, the storm decision measured), and on 30.12.2026 SAI added:
+
+- **Moat** (#384): whoever cannot dig and stands on a marked tile goes one tile aside, and nobody is sent there (`ai/run.py`, `off_the_moat`). In the
+  match 20261230T142528Z a waiting assassin kept the last tile of the granary's moat undug from tick 1,093 to 13,909.
+- **Ring** (#384): an army with nobody who can fill in a moat first has to raise one, and he has to walk here (`army.spared_by_ring`).
+- **Storm**: at most three stand on a tile before it where there is room; who waits without cover does so 39 tiles from every shooter (`strike.ABREAST`,
+  `cover.FAR_OFF`).
+- **Gold**: a storm's worth is spread over the time lords really stood in recorded matches (`strike.first`, `mason.stands`), so her castle comes first
+  more often while many men are missing.
+- **Stepping aside** from a projectile in flight, inside the game (`ai/eye/eye.lua`, `sidestep`); off in a match over the network.
+
+None of this has been seen in the game yet. **Next: the same match against Nizar, after asking the owner.** Look at: the tick at which his post is GONE,
+whether the moat closes, ring begun or `ring_waits`, the first inn, how far apart they arrive at the lord, `dodged` and `dodge_failed` in the view, losses.
+Open: `ai/brain/choice.py` (#416, benefit per gold across all recruits) is on the local branch `wip/2026-12-30-raid-und-wirtschaft`, nothing calls it yet.
+
+No rules of the form "only if": benefits are compared. More weight on recruiting buildings and the granary, two men where one is too few,
+no masses of assassins, and an economy that grows while the enemy cannot rebuild.
+
+**Work for Pi, handed out by Codex** (`py -3.11 -X utf8 C:/Tools/Eigene/Pi-Auftrag/pi_auftrag.py neu|los|liste|urteil`; P1 and P2 are done, judged good):
+
+- P3, for C0b: how many shooters and other fighters Nizar has at every 250th tick, one table per recorded match, before he is attacked.
+- P4, for C0c: every order to her assassins between tick 1,600 and 2,900 of that match: tick, men, verb, goal, reason.
+- P5, for #384: every line of her protocol on the ring, the moat and stone, with its tick.
+
+Pi only reads and counts. Every result is checked against the source by a script before it is used, and gets a verdict.
+
+- **C1, issue #418 - done by SAI on 30.12.2026, nothing left for Codex.** `run.Player.his_assassins` counts, for every enemy alike, the
+  assassins her soldiers have seen, less those she saw fall. The tables "assassins" and "assassins_at_once" are gone: no player sees that.
+- **C2, issue #416 - recruit by benefit** (the module is built, wiring it into `army.py` is open). A new module `ai/brain/choice.py` without any input or output: given the purposes with their worth and
+  the kinds she can recruit with price and strength (`ai/catalog/*.json`, `battle.py`), which man next brings most for his gold. All kinds
+  for all purposes. Not wired into `army.py` yet. Done when: tests cover European and Arabian kinds, shooters, and "nobody is worth it".
+- **C3, issue #414 - siege engines** (the reckoning is built in `aims.py`, but nothing hands it places yet: `s["siege"]` is never set). The hands exist (`ai/hands`), the reckoning of the place exists. Missing: when an engine is worth its gold against a
+  recruiting building behind walls. Reckon it as an `aims.Aim`, so that it stands beside houses and lord and the best rate wins. Done
+  when: a test with a walled-in post chooses the engine and one with an open post chooses men.
+- **C4 - records of the trial** (done, with the two later matches of that day). `selfaware run partie_lernen` for the matches 20261230T113659Z and 20261230T114333Z. Do not add
+  `data/research/matches/` as a whole: it is untracked on purpose until SAI has decided what goes into the public repo.
+
+## Orders for Pi (already in its sandbox)
+
+- **P1** `gruende-fuer-kaempfer`: every place that asks for swordsmen, with its conditions (helps C1).
+- **P2** `partie-was-gekauft`: where her gold went in the second match, from her own log.
+
+## Left for SAI
+
+1. The same match again, with photos: ring, inns, tick at which the post falls, men lost while waiting; what the eye costs (#417).
+2. Not seen in the game: filling of moats (#388), the siege orders (#414), workers at a shut gate.
+3. A new package for the human opponent. The two released on 30.12.2026 do not hold any of the changes above.
+4. Later: mounted archers and other mercenaries (#410), knights and shields (#415), a walled-in enemy with a moat (#419).
+
+## Rules that hold for everybody
+
+- Never start, end or restart the game without the owner's yes. Files in the main folder do not change while a match runs.
+- This repo is public: no sentences of the owner, no player names, no user paths in code, comments, commits or issues.
+- Every constant carries `# source:` on its line. What is not measured says so. No time values of one's own.
+- Stage files one by one, name the issue in the commit, never force-push, nothing in repos of DATADRUCK.
+- Tests: one file `py -3.11 -m pytest -q -p no:cacheprovider tests/test_<name>.py`; the whole suite once before a commit, with
+  `DD_ALLE_TESTS="vor dem Sichern"` in front. `uv run selfaware` fails here at the moment; use
+  `PYTHONPATH=src py -3.11 -m selfaware.tools.planning.backlog fokus`.
+
+---
+
+# Handover of 28.12.2026 (session SAI, laptop)
 
 Newest state on top. What stood here before is kept below, unchanged.
 
