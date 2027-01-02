@@ -151,6 +151,12 @@ class Sight {
   // how far up a tile is drawn, in pixels of the game
   up(x, y, how) { const n = x < 0 || y < 0 || x > 399 || y > 399 || x < this.rows[3 * y] ? -1 : this.tile(x, y); return n < 0 || n >= TILES || this.logic[n] & SEA ? 0 : this.lift(n, how); }
   // how far up somebody's feet are drawn: on a roof higher than his tile
+  // how far from the middle of his tile he is drawn. `parts`: what the whole numbers of his record leave out, where it is known
+  aside(nr) {
+    if (nr > this.units.many) return [0, 0];
+    const v = this.units.view, at = (nr - 1) * this.units.size, parts = this.parts;
+    return [v.getInt16(at + AT.unit.orientationRelatedPositionX, true) - 14 + (parts ? parts[2 * nr - 2] : 0), v.getInt16(at + AT.unit.orientationRelatedPositionY, true) - 8 + (parts ? parts[2 * nr - 1] : 0)];  // source: all standing ones of the saved games have 14 and 8
+  }
   feet(nr, how) {
     const at = (nr - 1) * this.units.size, v = this.units.view, U = AT.unit, h = name => v.getInt16(at + U[name], true), n = v.getInt32(at + U.tile, true);
     if (nr > this.units.many || n <= 0 || n >= TILES) return 0;
@@ -341,7 +347,8 @@ class Sight {
     if (!how.people) p = this.still('u', nr, does(), p);
     const neg = v.getInt8(at + U.negativeHeight), house = h('buildingHeight'), colours = h('field_0x5a') ? this.colourOf(9) : this.colourOf(i('calculatedOwnerPlayerIndex'));
     const over = how.flat ? neg - house + 8 : how.low || this.lowered ? lift : v.getUint8(at + U.loweredViewHeightOffset) + h('terrainOrClimbHeight');
-    const px = X + h('orientationRelatedPositionX') + i('climbDrawXOffset') - h('spriteOriginX'), py = Y + h('orientationRelatedPositionY') - over - h('spriteOriginY') + neg + h('offsetGraphicsHeight') - house;
+    const fx = this.parts ? this.parts[2 * nr - 2] : 0, fy = this.parts ? this.parts[2 * nr - 1] : 0;
+    const px = X + fx + h('orientationRelatedPositionX') + i('climbDrawXOffset') - h('spriteOriginX'), py = Y + fy + h('orientationRelatedPositionY') - over - h('spriteOriginY') + neg + h('offsetGraphicsHeight') - house;
     const rows = neg ? h('spriteOriginY') - neg + 8 : undefined, blend = v.getInt8(at + U.disappearFadeAlphaCountdown), mode = i('renderBatchMode');
     const draw = mode === 1 ? (...what) => delay(4, ...what) : mode === 2 || misc & LATER && mode !== -1 ? (...what) => delay(5, ...what) : put;
     const cut = y => rows === undefined ? undefined : rows - Math.max(0, y), moved = h('gfxYOffset');

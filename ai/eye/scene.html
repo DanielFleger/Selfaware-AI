@@ -216,8 +216,11 @@ summary{cursor:pointer;color:var(--soft)}
 </main>
 <aside id="right"><div id="pick"><h2 data-i18n>Auswahl</h2><p data-i18n>Klick auf eine Einheit, ein Gebäude oder einen Baum. Mausrad: näher heran. Ziehen: Karte schieben.</p></div></aside>
 <footer id="time" hidden>
-  <button id="play" data-i18n>Abspielen</button>
-  <select id="speed" aria-label="Tempo" data-i18n-aria-label><option value="1" data-i18n>1 Takt je Bild</option><option value="5" selected data-i18n>5 Takte je Bild</option><option value="20" data-i18n>20 Takte je Bild</option></select>
+  <button id="back1" title="Einen Takt zurück (Komma)" data-i18n-title>◂</button>
+  <button id="rewind" aria-pressed="false" title="Rückwärts abspielen (R)" data-i18n data-i18n-title>Rückwärts</button>
+  <button id="play" title="Abspielen und anhalten (P)" data-i18n data-i18n-title>Abspielen</button>
+  <button id="on1" title="Einen Takt weiter (Punkt)" data-i18n-title>▸</button>
+  <select id="speed" aria-label="Tempo" title="Takte je Sekunde, wie das Tempo im Spiel (Plus und Minus)" data-i18n-aria-label data-i18n-title></select>
   <input id="slide" type="range" step="1" list="markTicks" aria-label="Zeitpunkt der Partie" data-i18n-aria-label><datalist id="markTicks"></datalist>
   <span id="at"></span>
   <span id="foretold" class="soft" hidden title="Jeder geht den Weg, den das Spiel schon für ihn geplant hat, und arbeitet weiter. Neue Befehle, Kämpfe und Schaden kommen nicht vor." data-i18n data-i18n-title>Vorausschau, nicht gespielt</span>
@@ -232,11 +235,17 @@ let eyeI18n = null;
 const newBook = () => ({units: new Map(), here: new Map(), houses: new Map(), built: new Map(), trees: new Map(), grown: new Map(), was: {u: new Map(), b: new Map(), t: new Map()}, players: {}, means: {}, movers: {}, first: null, last: 0, missed: 0, clock: null, land: null});
 let book = newBook();
 const unrolled = runs => { const all = new Uint8Array(160000); let at = 0; for (let i = 0; i < runs.length; i += 2) { all.fill(runs[i], at, at + runs[i + 1]); at += runs[i + 1]; } return all; };
-// {ground, height} of the map as it was at a tick, null where the file does not tell it. Played forwards only what is new is put in
+// {ground, height} of the map as it was at a tick, null where the file does not tell it. From the tick asked for last only the changes in
+// between are put in, or taken back: a change remembers what it has covered
 function landAt(book, t) {
   const l = book.land; if (!l) return null;
-  if (!l.now || (l.at && l.turns[l.at - 1][0] > t)) { l.now = {ground: l.ground.slice(), height: l.height.slice()}; l.at = 0; l.version = (l.version || 0) + 1; }
-  for (; l.at < l.turns.length && l.turns[l.at][0] <= t; l.at++) { const its = l.turns[l.at][1]; for (let i = 0; i < its.length; i += 3) { l.now.ground[its[i]] = its[i + 1]; l.now.height[its[i]] = its[i + 2]; } l.version++; }
+  if (!l.now) { l.now = {ground: l.ground.slice(), height: l.height.slice()}; l.at = 0; l.covered = []; l.version = (l.version || 0) + 1; }
+  const {ground, height} = l.now;
+  for (; l.at && l.turns[l.at - 1][0] > t; l.version++) { const had = l.covered[--l.at]; for (let i = had.length - 3; i >= 0; i -= 3) { ground[had[i]] = had[i + 1]; height[had[i]] = had[i + 2]; } }
+  for (; l.at < l.turns.length && l.turns[l.at][0] <= t; l.version++) {
+    const its = l.turns[l.at][1], had = l.covered[l.at++] = [];
+    for (let i = 0; i < its.length; i += 3) { had.push(its[i], ground[its[i]], height[its[i]]); ground[its[i]] = its[i + 1]; height[its[i]] = its[i + 2]; }
+  }
   return l.now;
 }
 // The game's date at a tick, from one it is known for. source: updateDateAndTime 0x00456670 - a day has 50 ticks, a week 200, a month four
@@ -412,7 +421,8 @@ const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined && text !== null) e.textContent = tr(text); if (cls) e.className = cls; return e; };
 const canvas = $('map'), ctx = canvas.getContext('2d');
 let names = null, look = null, land = null, detail = null, shown = new Set(), marked = null, follow = false, zoom = 0, middle = [200, 200], stamp = '', picture = null;
-let ways = false, trod = false, reach = 0, trees = true, live = true, tick = 0, playing = 0;
+let ways = false, trod = false, reach = 0, trees = true, live = true, tick = 0;
+let clock = 0, playing = 0;  // where between this tick and the next the picture is; how many ticks a second it plays, below 0 backwards
 let still = !!FIXED;  // whether the page follows no running game: it holds one match, or one was opened
 let high = false, highest = 1;  // the map of heights, and the top of its scale
 const newest = () => look && look.save ? book.first : book.last;  // the newest moment that is known; what comes after a saved one is foretold
@@ -446,7 +456,7 @@ const valueAt = (place, name, t) => { const list = (book.players[place] || {})[n
 
 // everybody as they were at this tick
 function moment(t) {
-  earth = landAt(book, t) || land; tick = t; units = []; houses = []; plants = [];
+  clock = t; t = Math.floor(t); earth = landAt(book, t) || land; tick = t; units = []; houses = []; plants = [];
   for (const l of book.units.values()) {
     if (!there(l, t)) continue;
     const at = upTo(l.ticks, t), [x, y] = tileOf(l.tiles[at]), d = upTo(l.did, t, first), did = l.did[d];
@@ -500,17 +510,17 @@ function lookAt() {
   if (!drawn || !screen || !look || book.first === null) { sight = null; return; }
   if (!fromLives()) {
     sight = cameraRotation || look.save && !replays && tick !== book.first ? null : direct;
-    if (look.save && replays && direct.ready && direct.shows !== tick) {
-      direct.at(tick, {units, means: book.means}); direct.shows = tick;
+    if (look.save && replays && direct.ready && direct.shows !== clock) {
+      direct.at(clock, {units, means: book.means}); direct.shows = clock;
     }
     return;
   }
   sight = replay && replay.map === (look.map || look.save) && replay.book === book ? replay : null;
   if (!replays) return;
   if (!sight) { takeMap(); return; }
-  if (replay.shows === tick && replay.rotation === cameraRotation) return;
-  replay.at(tick, {units, houses, plants, means: book.means, earth: book.land ? {...earth, version: book.land.version} : null, book, fighters: names.fighters, where: aimTile}, cameraRotation);
-  replay.shows = tick;
+  if (replay.shows === clock && replay.rotation === cameraRotation) return;
+  replay.at(clock, {units, houses, plants, means: book.means, earth: book.land ? {...earth, version: book.land.version} : null, book, fighters: names.fighters, where: aimTile}, cameraRotation);
+  replay.shows = clock;
 }
 // the tile of what somebody goes at
 function aimTile(aim, t) {
@@ -597,7 +607,9 @@ function flow(now) {
 }
 
 // where somebody stands on the screen
-const stand = u => { if (!painted()) return at(u.x, u.y); const [x, y] = at(u.x, u.y); return [x, y + (sight.up(...rotated(u.x, u.y), how()) - sight.feet(u.nr, how())) * zoom / 16]; };
+const stand = u => { if (!painted()) return at(u.x, u.y); const [x, y] = at(u.x, u.y), [dx, dy] = sight.aside(u.nr); return [x + dx * zoom / 16, y + (dy + sight.up(...rotated(u.x, u.y), how()) - sight.feet(u.nr, how())) * zoom / 16]; };
+// the same as a place on the map: what the view follows
+const whereabouts = u => { if (!painted() || picked.part !== 'u') return [u.x, u.y]; const [dx, dy] = sight.aside(u.nr), [x, y] = rotated(u.x, u.y); return unrotated(x + dx / 32 + dy / 16, y + dy / 16 - dx / 32); };
 
 // how often somebody has stepped on each tile up to this tick, by the places shown
 let steps = {key: ''};
@@ -700,7 +712,7 @@ function draw() {
       if (live && detail && detail.way_ticks && zoom > 7) { ctx.font = '11px "Segoe UI",sans-serif'; ctx.fillStyle = '#fff'; const each = Math.max(1, Math.ceil(46 / zoom)); detail.way.forEach((t, i) => { if ((i + 1) % each === 0 || i === detail.way.length - 1) { const [px, py] = at(...t); ctx.fillText('+' + (detail.way_ticks[i] - look.tick), px + 5, py - 5); } }); }
     }
   }
-  for (const u of units) {
+  if (!on || marked) for (const u of units) {
     if (!shown.has(u.owner)) continue;
     const [px, py] = stand(u), fighter = names.fighters.includes(u.kind), r = Math.max(fighter ? 2.6 : 1.8, zoom * (fighter ? 0.5 : 0.34));
     if (!inside(px, py)) continue;
@@ -1100,6 +1112,10 @@ function drawPick(force) {
 const rowsOf = (name, value) => { const p = el('p'); p.append(el('span', tr(name) + ': ', 'soft'), typeof value === 'string' ? tr(value) : value); return p; };
 
 // ---- time
+function drawClock() {
+  const s = $('slide'), date = dateAt(about().date, tick); s.min = book.first ?? 0; s.max = book.last; s.value = tick;
+  $('at').textContent = tickName(tick) + (date ? ' · ' + dated(date) : '');
+}
 function drawTime() {
   const ahead = !!(look && look.save);
   $('now').textContent = ahead ? langText('Spielstand', 'Savegame') : still ? langText('Partieende', 'End of match') : langText('Jetzt', 'Now');
@@ -1114,24 +1130,47 @@ function drawTime() {
       'This local service displays the saved tick. The match viewer previews movement paths.');
   }
   $('snapshotStatus').textContent = snapshotStatus;
-  const s = $('slide'); s.min = book.first ?? 0; s.max = book.last; s.value = tick;
-  const date = dateAt(about().date, tick); $('at').textContent = tickName(tick) + (date ? ' · ' + dated(date) : ''); $('now').className = live ? 'on' : ''; $('now').setAttribute('aria-pressed', live);
-  $('play').textContent = tr(playing ? 'Anhalten' : 'Abspielen');
+  drawClock(); $('now').className = live ? 'on' : ''; $('now').setAttribute('aria-pressed', live);
+  $('play').textContent = tr(playing ? 'Anhalten' : 'Abspielen'); $('rewind').className = playing < 0 ? 'on' : ''; $('rewind').setAttribute('aria-pressed', playing < 0);
   $('time').hidden = book.first === null || book.first === book.last;
 }
-function go(t) { live = look.save ? t <= book.first : t >= book.last; moment(Math.max(book.first, Math.min(book.last, t))); show(); }
-let playFrame = 0;
-function play() {
+function wind(t) { t = Math.max(book.first, Math.min(book.last, t)); live = look.save ? t <= book.first : t >= book.last; if (t < tick || t >= tick + 1) moment(t); else clock = t; }
+function go(t) { wind(t); show(); }
+// It plays by the clock and not by the picture: a picture that takes long leaves out ticks, but the match goes on as fast as it should.
+// The game's own speed is its ticks a second, 20 to 90, and it begins with 40
+const SPEEDS = {4: '', 10: '', 20: 'das langsamste im Spiel', 40: 'wie das Spiel beginnt', 90: 'das schnellste im Spiel', 200: '', 400: '', 1000: '', 4000: ''};  // # source: 20, 40 and 90 WindowMsgProcessingFunc.cpp 1360-1379 and Constructor_GameCore.cpp 33 (OpenSHC), ticks a second measured in VillageStudio/doku/Wissensstand.md 1228; the others made up, a proposal
+const PANELS = 8;  // # source: made up, a proposal: the lists beside the map are written anew with every eighth picture
+let playFrame = 0, before = null, pictures = 0;
+function play(now) {
   playFrame = 0;
-  if (!playing) return;
-  go(tick + playing);
-  if (tick >= book.last) { playing = 0; drawTime(); return; }
+  if (!playing || book.first === null) { before = null; return; }
+  const t = before === null ? clock : clock + playing * (now - before) / 1000;
+  before = now; wind(t);
+  if (playing > 0 ? clock >= book.last : clock <= book.first) { pause(); return; }
+  if (pictures++ % PANELS) { drawClock(); follows(); draw(); } else show();
   playFrame = requestAnimationFrame(play);
 }
-$('slide').oninput = e => { playing = 0; go(+e.target.value); };
-$('play').onclick = () => { if (playing) { playing = 0; drawTime(); return; } playing = +$('speed').value; if (tick >= book.last) go(book.first); if (!playFrame) play(); };
-$('speed').onchange = () => { if (playing) playing = +$('speed').value; };
-$('now').onclick = () => { playing = 0; go(newest()); if (!still) run(true); };
+function pause() { playing = 0; before = null; wind(tick); show(); }
+function start(way) {
+  if (!look || book.first === null || book.first === book.last) return;
+  if (Math.sign(playing) === way) { pause(); return; }
+  if (way > 0 && clock >= book.last) wind(book.first); else if (way < 0 && clock <= book.first) wind(book.last);
+  playing = way * $('speed').value; pictures = 0; before = null; drawTime(); if (!playFrame) playFrame = requestAnimationFrame(play);
+}
+function step(ticks) { if (!look || book.first === null) return; playing = 0; before = null; go(tick + ticks); }
+function faster(by) { const s = $('speed'); s.selectedIndex = Math.max(0, Math.min(s.options.length - 1, s.selectedIndex + by)); s.onchange(); }
+function drawSpeeds() {
+  const s = $('speed'), had = s.value || '200';
+  s.replaceChildren(...Object.entries(SPEEDS).map(([n, what]) => { const o = el('option', tr('Tempo {n}', {n: number(+n)}) + (what ? ' · ' + tr(what) : '')); o.value = n; return o; })); s.value = had;
+}
+$('slide').oninput = e => { playing = 0; before = null; go(+e.target.value); };
+$('play').onclick = () => playing ? pause() : start(1);
+$('rewind').onclick = () => start(-1);
+$('back1').onclick = () => step(-1);
+$('on1').onclick = () => step(1);
+$('speed').onchange = () => { if (playing) playing = Math.sign(playing) * $('speed').value; };
+$('now').onclick = () => { playing = 0; before = null; go(newest()); if (!still) run(true); };
+addEventListener('visibilitychange', () => { before = null; });  // nobody looks, so the match waits as well
 
 // ---- which match this is, and what the colours mean
 // what is known about it: from the head of its file, and for older files what eye_page.py recorded() has found
@@ -1197,6 +1236,7 @@ function drawLegend() {
   $('signs').replaceChildren(...out);
 }
 
+function follows() { const one = follow && chosen(); if (one) { lookAt(); middle = whereabouts(one); } }
 function show() {
   if (!look || !names) return;
   $('when').textContent = book.first === null ? tr('Gerade läuft kein Gefecht.') :
@@ -1205,7 +1245,7 @@ function show() {
     (plants.length ? tr(', {n} Bäume und Sträucher', {n: number(plants.length)}) : '') +
     (book.missed ? tr(' · {n} Takte nicht mitgeschrieben', {n: number(book.missed)}) : '');
   const c = look.cost; $('cost').textContent = c && c.n ? tr('Augen: im Mittel {n} ms je Takt', {n: (c.sum / c.n / 1000).toLocaleString(eyeLocale(), {maximumFractionDigits: 1})}) + (c.failed ? tr(', {n} Fehler', {n: c.failed}) : '') : '';
-  const one = chosen(); if (follow && one) middle = [one.x, one.y];
+  follows();
   drawMatch(); drawLegend(); drawPlaces(); drawHeat(); drawDoing(); drawTime(); drawPick(); drawCurve(); draw();
 }
 
@@ -1222,7 +1262,7 @@ function takeLand(l) { if (l) land = {number: l.number, ground: bytes(l.ground),
 function takeLook(data) {
   if (data.book !== volume) { volume = data.book; book = newBook(); picked = null; live = true; stamp = ''; }
   data.lines.forEach(read); nextLine = data.line;
-  if (data.save && !(look && look.save)) { foretell(data.ahead); $('speed').value = '1'; $('heat').hidden = true; }
+  if (data.save && !(look && look.save)) { foretell(data.ahead); $('speed').value = '40'; $('heat').hidden = true; }
   look = data; detail = data.pick;
   if (book.first !== null && (live || data.match === false)) moment(newest());
   drawGround();
@@ -1539,6 +1579,8 @@ addEventListener('keydown', e => {
     if (!e.repeat) turnCamera(key === 'x' ? -1 : 1);
     return;
   }
+  const plays = {p: () => $('play').onclick(), r: () => start(-1), ',': () => step(-1), '.': () => step(1), '+': () => faster(1), '-': () => faster(-1)}[key];
+  if (plays && !e.ctrlKey && !e.altKey && !e.metaKey && (!/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.type === 'range')) { e.preventDefault(); if (!e.repeat || key === ',' || key === '.') plays(); return; }
   if (!painted() || writes(e) || e.altKey || e.metaKey) return;
   if (e.key === ' ') { e.preventDefault(); if (!e.repeat) { looks = looks === 'flat' ? 'whole' : 'flat'; pressed(); draw(); } }
   else if (lowers(e)) { e.preventDefault(); hold(true); }
@@ -1559,6 +1601,7 @@ function refreshLanguage() {
   eyeI18n?.staticCopy(tr);
   if (FIXED) $('pictures').title = tr('Diese Seite läuft ohne das Spiel, darum hat sie dessen Bilder nicht');
   $('reach').textContent = reach ? tr('Erreichbar für {seat}', {seat: seatName(reach)}) : tr('Erreichbar?');
+  drawSpeeds();
   $('tip').style.display = 'none';
   setTrouble(troubleText, troubleFields);
   for (const b of $('measures').children) b.textContent = tr(b.dataset.label);

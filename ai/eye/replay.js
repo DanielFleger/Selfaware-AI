@@ -314,7 +314,7 @@ const replaysOf = (Sight, AT) => {
       const v = this.houses.view, B = AT.building, waves = this.looks.waves;
       for (const [nr, flag, moves] of this.lively) {
         const at = (nr - 1) * this.houses.size;
-        if (flag >= 0) v.setInt32(at + B.overlayImageID, waves[(flag + (t >> 1)) % waves.length], true);  // a new one every second tick, the same for all
+        if (flag >= 0) v.setInt32(at + B.overlayImageID, waves[(flag + Math.floor(t / 2)) % waves.length], true);  // a new one every second tick, the same for all
         for (const [slot, [every, frames]] of Object.entries(moves || {})) v.setInt32(at + (+slot ? B.extraAnimationSprite1 + 4 * (slot - 1) : B.animationFrame), frames[Math.floor((t + nr * 7) / every) % frames.length], true);
       }
     }
@@ -346,7 +346,7 @@ const replaysOf = (Sight, AT) => {
       return 0;
     }
     people(t, its) {
-      const {units, means} = its, v = this.room('units', 'unit', Math.max(0, ...units.map(u => u.nr))), U = AT.unit, houses = new Map(its.houses.map(h => [h.nr, h]));
+      const {units, means} = its, many = units.reduce((most, u) => Math.max(most, u.nr), 0), v = this.room('units', 'unit', many), parts = this.parts = new Float32Array(2 * many), U = AT.unit, houses = new Map(its.houses.map(h => [h.nr, h]));
       for (const u of units) {
         const P = this.looks.people[u.kind], n = this.worldOn(u.x, u.y); if (!P || !P.gm || n < 0) continue;
         const l = u.life, d = Math.max(0, upTo(l.did, t, first)), did = l.did[d], state = stateOf(did);
@@ -377,7 +377,7 @@ const replaysOf = (Sight, AT) => {
         const colour = horseArcher ? u.nr & 7 : {owner: u.owner, some8: u.uid & 7, some9: u.uid % 9, none: 0}[P.colour];
         h('logicalState', 2); i('tile', n); i('uid', u.uid); h('unitType', u.kind); h('owner', u.owner); h('state', +state); i('gfxNumber', p); h('spriteID', P.gm); h('overlaySpriteID', P.over); h('graphicSize', P.size);
         i('calculatedOwnerPlayerIndex', colour); h('displayColorPlayerID', horseArcher ? u.owner : colour); h('facingDirectionMapOrientationCorrected', turn); h('spriteOriginX', P.origin[0]); h('spriteOriginY', P.origin[1]);
-        h('orientationRelatedPositionX', Math.round(14 + (dx - dy) * 16 * where.off)); h('orientationRelatedPositionY', Math.round(8 + (dx + dy) * 8 * where.off));  // source: all standing ones of the saved games have 14 and 8
+        const ax = 14 + (dx - dy) * 16 * where.off, ay = 8 + (dx + dy) * 8 * where.off; h('orientationRelatedPositionX', Math.round(ax)); h('orientationRelatedPositionY', Math.round(ay)); parts[2 * u.nr - 2] = ax - Math.round(ax); parts[2 * u.nr - 1] = ay - Math.round(ay);  // source: all standing ones of the saved games have 14 and 8
         const house = houses.get(this.site[n]);
         // Replay tiles inherit batching flags from the map packet. Ground units must be drawn before the buildings in front of them.
         const rise = u.draw?.[2] ?? this.standingOn(u, n, house, moves, its.fighters), batch = u.draw?.[5] ?? 0;
@@ -443,7 +443,7 @@ const replaysOf = (Sight, AT) => {
       return ready;
     }
     at(t, its) {
-      for (const [now, then] of this.saved) now.set(then);
+      for (const [now, then] of this.saved) now.set(then); this.parts = new Float32Array(2 * this.units.many);
       if (t > this.began) { this.people(t, its); this.moveHouses(t); }
       this.tick = t; this.treeClock = t > this.began ? t - this.began : null;
     }
@@ -457,7 +457,7 @@ const replaysOf = (Sight, AT) => {
           const where = this.place(l, t, means), turn = where.turn < 0 ? faced : where.turn, body = u.is.body, moves = body === 'walks' || body === 'climbs', [dx, dy] = TURN[turn], n = this.on(u.x, u.y);
           let x = 14 + (dx - dy) * 16 * where.off, y = 8 + (dx + dy) * 8 * where.off;
           if (t < l.ticks[1]) { const part = (t - l.ticks[0]) / (l.ticks[1] - l.ticks[0]); x = get('orientationRelatedPositionX') * (1 - part) + (14 + (dx - dy) * 8) * part; y = get('orientationRelatedPositionY') * (1 - part) + (8 + (dx + dy) * 4) * part; }
-          h('orientationRelatedPositionX', Math.round(x)); h('orientationRelatedPositionY', Math.round(y)); h('facingDirectionMapOrientationCorrected', turn);
+          h('orientationRelatedPositionX', Math.round(x)); h('orientationRelatedPositionY', Math.round(y)); this.parts[2 * u.nr - 2] = x - Math.round(x); this.parts[2 * u.nr - 1] = y - Math.round(y); h('facingDirectionMapOrientationCorrected', turn);
           const walk = (look.wares && look.wares[u.load]) || look.walk || P.walk, [many, next] = walk && LOOPS[walk[0]] || LOOPS[16], begun = walk ? (was - walk[1] - (walk[0] === 17 ? faced * 16 : faced)) / next : -1;
           p = this.picture(P, look, {u, turn, body, moves, went: where.went + (Number.isInteger(begun) && begun >= 0 && begun < many ? begun / STEPS : 0), since: t, t});
           if (u.x + SIZE * u.y !== l.tiles[0] && n >= 0) { if (this.site[n] !== this.site[v.getInt32(at + U.tile, true)]) h('buildingHeight', 0); i('tile', n); v.setUint8(at + U.loweredViewHeightOffset, this.height[n]); h('terrainOrClimbHeight', 0); }
