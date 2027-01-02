@@ -38,6 +38,7 @@ miners walk no tile more for it: the ring takes in the trees and the ore they go
 Nothing here talks to the game: her starter (run.py) reads the map and hands the orders on. The game never says that it refused
 one, so what stands is asked of the next map each time."""
 
+import atexit
 import importlib.util
 import math
 import os
@@ -51,10 +52,19 @@ from collections import namedtuple
 
 def _beside(name):
     """A module that lies beside this file, loaded by its path as her starter loads this one."""
+    key = "samurai_" + name
+    module = sys.modules.get(key)
+    if module is not None:
+        return module
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
-    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    spec = importlib.util.spec_from_file_location(key, path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[key] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(key, None)
+        raise
     return module
 
 
@@ -71,10 +81,12 @@ DIG = 670  # source: session WEG, 26.12.2026, trial 4 in the game - the ticks on
 # it came to his first tile so many ticks later. Not seen at a ring yet.
 DIG_SMALL = 366  # source: DD-Berichte/SAI/belege/2026-12-30_sieben-wege/graben_tempo.txt
 COMES = 424  # source: the same file
+# Hard bound on obstacle-expansion iterations in `planned_close()`.
+MAX_CLOSE_ITERS = 32
 # For how many ticks each of them holds an army up. The wall: ten swordsmen had a hole in a low one after 2,800 and 3,000 ticks
 # (source: session WEG, 26.12.2026, trials 3 and 4 in the game). The moat: four strokes of 48 ticks make a tile land again, and with
 # four men at each its three rows hold them for 150 to 200 ticks, their steps in it (source: session WEG, 27.12.2026, read in the
-# game's code, 0x005113F0 and 0x0055DA50 - not tried in the game). Swordsmen and assassins cannot fill it at all.
+# game's code, 0x005113F0 and 0x0055DA50 - not tried in the game).
 HOLDS = {"wall": 2800, "moat": 180}
 # So long after her ring has closed an assassin may still be inside who came in before: nobody sees him, and he walks 50 tiles in it.
 INSIDE = 800  # source: own choice SAI 27.12.2026, not measured - Daniel's to decide
@@ -142,7 +154,7 @@ Threat.__doc__ = """What her castle has to fear, in gold. `walkers`: the price o
 most of hers; `climbers`: that of those her lord lacks, and of the assassins who can come; `lasts`: the ticks until she reckons that
 the last enemy has fallen (lasts); `income`: the gold that comes in for a tick; `burnt` and `torn`: the gold in houses a ring goes
 around that raids cost her for a tick, by fire and by hand; `lord`: what is at stake with her lord, as far as a ring keeps
-those off who can bring him down; `tick`: the tick it is now, None when what is at stake is not to grow (grows)."""
+those off who can bring him down; `tick`: the tick it is now, None when what is at stake is not to grow (at_stake)."""
 
 Work = namedtuple("Work", "lay keep lack men gain")
 Work.__doc__ = """What is worth doing now. `lay`: the parts in the order she lays them; `keep`: what she does not sell for them, and `lack`: what
@@ -207,13 +219,18 @@ def at_stake(threat, start, end):
 
 def saves(threat, walkers=True, climbers=True, after=0):
     """The gold a ring saves her that holds up who comes on foot, who climbs, or both, from so many ticks on: the men she need not
-    have at home, and what raids cost her in houses. Slaves come on foot; who tears a house down by hand may have come over a wall."""
+    have at home, what raids cost her in houses, and what is at stake with her lord while closed. Slaves come on foot; who tears
+    a house down by hand may have come over a wall."""
     whole = min(threat.lasts, PAYS_BACK)
     left = whole - after
     men = (threat.walkers if walkers else 0) + (threat.climbers if climbers else 0)
     houses = (threat.burnt if walkers or climbers else 0) + (threat.torn if climbers else 0)
     # they come at any time until the last enemy has fallen: whoever closes her ring in the middle of it is spared half of that
-    lord = at_stake(threat, after, whole) * left / whole if climbers and left > 0 else 0.0
+    lord = (
+        at_stake(threat, after, whole) * left / whole
+        if climbers and whole > 0 and left > 0
+        else 0.0
+    )
     return rent(men, left) + houses * max(0.0, left) + lord
 
 
@@ -245,36 +262,59 @@ def shuts_off(m, found, mates, foes):
     return any(gets(before, *walk) and not gets(after, *walk) for walk in walks)
 
 
-def planned(m, door, rects, me, team, foes, trees, gate, mates, small=False):
-    """The ring for this ground, None when there is no room for one or when it would shut a mate of hers in. What the arguments are:
-    ring.plan; `mates`: a tile at the keep of everybody on her side; `small`: the one around her keep alone."""
-    if small:
-        return planned_close(m, door, rects, me, team, foes, trees, gate, mates)
-    wishes = [tiles for _name, tiles in ring.deposits(m, door, me)]
-    found = ring.plan(m, door, rects, me, team, foes, trees, gate or "near", wishes, WISH)
-    return None if found and found.gate and shuts_off(m, found, mates, foes) else found
-
-
 def crossed(found, rects):
     """Those of these houses, [(x, y, tiles a side)], on whose ground the ring would stand: the game takes no wall there."""
     return [r for r in rects if not ring.square(r[:2], r[2]).isdisjoint(found.taken)]
 
 
-def planned_close(m, door, rects, me, team, foes, trees, gate, mates):
-    """The ring around her keep and as few of her houses as can be: whatever stands in its way comes inside. Of a moat one row wide and
-    one as wide as ever the one that closes sooner. None when there is none that goes around her houses."""
+def planned_close(
+    m,
+    door,
+    rects,
+    me,
+    team,
+    foes,
+    trees,
+    gate,
+    mates,
+    *,
+    max_iters=MAX_CLOSE_ITERS,
+    rules=None,
+):
+    """The early small ring around her keep and only the houses that stand in its way.
+
+    Compares a 1-row moat against `ring.WIDTH` and picks whichever closes sooner (`len(found.first)`).
+    Uses bounded obstacle-expansion iterations (`max_iters`) and returns None if no valid ring fits
+    or if it would shut a teammate off."""
+    norm_rects = [tuple(r) for r in rects]
     best = None
+    limit = max(1, int(max_iters))
+    rules_kw = {"rules": rules} if rules is not None else {}
     for width in (1, ring.WIDTH):
         inside = []
-        while True:
+        inside_set = set()
+        found = None
+        cut = []
+        for _ in range(limit):
             found = ring.plan(
-                m, door, inside, me, team, foes, trees, gate or "near", room=CLOSE, width=width
+                m,
+                door,
+                inside,
+                me,
+                team,
+                foes,
+                trees,
+                gate or "near",
+                room=CLOSE,
+                width=width,
+                **rules_kw,
             )
-            cut = crossed(found, rects) if found and found.gate else []
-            more = [r for r in cut if r not in inside]
+            cut = crossed(found, norm_rects) if found and found.gate else []
+            more = [r for r in cut if r not in inside_set]
             if not more:
                 break
-            inside += more
+            inside.extend(more)
+            inside_set.update(more)
         if not found or not found.gate or cut or shuts_off(m, found, mates, foes):
             continue
         if best is None or len(found.first) < len(best.first):
@@ -282,9 +322,46 @@ def planned_close(m, door, rects, me, team, foes, trees, gate, mates):
     return best
 
 
+def planned(m, door, rects, me, team, foes, trees, gate, mates, small=False, rules=None):
+    """The ring for this ground, None when there is no room for one or when it would shut a mate of hers in. What the arguments are:
+    ring.plan; `mates`: a tile at the keep of everybody on her side; `small`: plan the early small ring around her keep."""
+    if small:
+        return planned_close(m, door, rects, me, team, foes, trees, gate, mates, rules=rules)
+    wishes = [tiles for _name, tiles in ring.deposits(m, door, me)]
+    rules_kw = {"rules": rules} if rules is not None else {}
+    found = ring.plan(
+        m, door, rects, me, team, foes, trees, gate or "near", wishes, WISH, **rules_kw
+    )
+    return None if found and found.gate and shuts_off(m, found, mates, foes) else found
+
+
+_PROCS_LOCK = threading.Lock()
+_PROCS = set()
+_THREAD_PROCS = {}
+
+
+def _terminate_proc(proc):
+    if proc is not None and proc.poll() is None:
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+
+
+def _cleanup_procs():
+    with _PROCS_LOCK:
+        procs = list(_PROCS)
+    for proc in procs:
+        _terminate_proc(proc)
+
+
+atexit.register(_cleanup_procs)
+
+
 def _known():
     """Pickle looks a class up by the name of its module: ours were loaded by their path."""
-    sys.modules.update({ring.__name__: ring, ring.ways.__name__: ring.ways})
+    sys.modules.setdefault(ring.__name__, ring)
+    sys.modules.setdefault(ring.ways.__name__, ring.ways)
 
 
 def aside(*told):
@@ -292,23 +369,44 @@ def aside(*told):
     in a thread, four seconds of it made one look of hers last eighty and every file of her quick hand 135 ms instead of 3
     (belege/2026-12-25_eroeffnung/probe/probe29_starter.txt, belege/2026-12-27_klicken/gil_wartezeit.txt)."""
     _known()
-    done = subprocess.run(
+    # Sanitize unpicklable `LiveRuleset` (`MappingProxyType` fields) to plain cost dict if passed!
+    if len(told) >= 11 and told[10] is not None:
+        told = (*told[:10], ring.picklable_rules_costs(told[10]), *told[11:])
+    tid = threading.get_ident()
+    proc = subprocess.Popen(
         [sys.executable, "-X", "utf8", os.path.abspath(__file__)],
-        input=pickle.dumps(told),
-        capture_output=True,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
-    if done.returncode:
-        raise RuntimeError(done.stderr.decode("utf-8", "replace").strip().splitlines()[-1])
-    return pickle.loads(done.stdout)
+    with _PROCS_LOCK:
+        _PROCS.add(proc)
+        _THREAD_PROCS[tid] = proc
+    try:
+        stdout, stderr = proc.communicate(pickle.dumps(told))
+    except BaseException:
+        _terminate_proc(proc)
+        raise
+    finally:
+        with _PROCS_LOCK:
+            _PROCS.discard(proc)
+            if _THREAD_PROCS.get(tid) is proc:
+                del _THREAD_PROCS[tid]
+    if proc.returncode:
+        lines = stderr.decode("utf-8", "replace").strip().splitlines()
+        raise RuntimeError(lines[-1] if lines else f"mason.aside exited with {proc.returncode}")
+    return pickle.loads(stdout)
 
 
 class Mason:
     """The ring of one place. `gate`: that of a ring she had begun before her starter was closed, for the same ring once more;
-    `reckon`: what works a plan out, planned() here or aside() beside her; `small`: it goes around her keep alone."""
+    `reckon`: what works a plan out, planned() here or aside() beside her; `small`: early small ring around her keep."""
 
-    def __init__(self, gate=None, reckon=planned, small=False):
-        self.reckon, self.small = reckon, small
+    def __init__(self, gate=None, reckon=planned, small=False, rules=None):
+        self.reckon = reckon
+        self.small = bool(small)
+        self.rules = rules
         # its gate, and whether anything of it was ordered: then it stays where it is
         self.gate, self.begun = gate, gate is not None
         self.ring = None  # ring.Ring once it is planned (ready)
@@ -323,21 +421,50 @@ class Mason:
         # the cells of her last strokes; cell -> how many of them left no mark on it
         self.stroked, self.bare = set(), {}
         self._thread = self._found = None
+        self._gen = 0
+
+    def cancel(self):
+        """Cancel any in-flight planning subprocess cleanly (e.g. on match switch or shutdown)."""
+        self._gen += 1
+        thread = self._thread
+        self._thread = self._found = None
+        if thread is not None and thread.ident is not None:
+            with _PROCS_LOCK:
+                proc = _THREAD_PROCS.get(thread.ident)
+            _terminate_proc(proc)
 
     # ---- the plan
 
-    def plan(self, m, door, rects, me, team, foes, trees, mates=(), small=False):
+    def plan(self, m, door, rects, me, team, foes, trees, mates=(), small=None, rules=None):
         """Begin to plan on this map; ready() tells when it is done. It takes three to seven seconds on Green Haven
         (ring_trocken.txt), so it goes on beside her looks: her fighters are led meanwhile. What the arguments are: planned()."""
-        self.asked, self.ring, self.small = True, None, small
-        told = ring.laid(m), door, rects, me, team, foes, trees, self.gate, mates, small
+        self.cancel()
+        if small is not None:
+            self.small = bool(small)
+        if rules is not None:
+            self.rules = rules
+        self.asked, self.ring = True, None
+        gen = self._gen
+        base_told = (ring.laid(m), door, rects, me, team, foes, trees, self.gate, mates)
+        if self.rules is not None:
+            wire_rules = (
+                ring.picklable_rules_costs(self.rules) if self.reckon is aside else self.rules
+            )
+            told = (*base_told, self.small, wire_rules)
+        elif self.small:
+            told = (*base_told, True)
+        else:
+            told = base_told
 
         def work():
             try:
-                self._found = self.reckon(*told)
+                found = self.reckon(*told)
+                if self._gen == gen:
+                    self._found = found
             except Exception as error:
                 # whatever it is: she plays on without a ring, and her starter says why
-                self.trouble = "%s: %s" % (type(error).__name__, error)
+                if self._gen == gen:
+                    self.trouble = "%s: %s" % (type(error).__name__, error)
 
         self._thread = threading.Thread(target=work, name="ring", daemon=True)
         self._thread.start()
@@ -387,13 +514,14 @@ class Mason:
 
     # ---- what is due
 
-    def missing(self, m):
+    def missing(self, m, *, rules=None):
         """The parts that do not stand yet, by what they are for: "gate"; "bridge"; "low" - the wall alone -; "back" - what stands
         right before the second wall -; and "second", that wall itself, where no moat can be dug. Each in the order of Ring.parts.
         The moat has no part here: undug()."""
+        active_rules = self.rules if rules is None else rules
         found = {name: [] for name in ("gate", "bridge", "low", "back", "second")}
         behind = ring.around(self.ring.second, 1)
-        for part in self.ring.parts(m):
+        for part in self.ring.parts(m, rules=active_rules):
             if part.kind == "wall":
                 course = map(cell, ring.course(part.start, part.end))
                 found["low" if behind.isdisjoint(course) else "back"].append(part)
@@ -409,19 +537,22 @@ class Mason:
 
     def dug(self, tiles, men, new=0):
         """After how many ticks so many men have dug so many tiles, when so many of them are raised for it and have to come first."""
+        if not tiles:
+            return 0.0
         if not self.small:
             return DIG * tiles / max(1, men)
-        return (DIG_SMALL * tiles + COMES * max(0, new)) / max(1, men) if tiles else 0.0
+        return (DIG_SMALL * tiles + COMES * max(0, new)) / max(1, men)
 
-    def at_first(self, m):
+    def at_first(self, m, *, rules=None):
         """The parts without which no moat closes the ring: the gate, its bridge and the walls where nobody can dig."""
-        parts = self.missing(m)
+        parts = self.missing(m, rules=rules)
         return parts["gate"] + parts["bridge"] + parts["back"] + parts["second"]
 
-    def choose(self, m, threat, has, sells, buys, crew=0, more=0, costs=lambda men: 0.0):
+    def choose(self, m, threat, has, sells, buys, crew=0, more=0, slave=0, costs=None):
         """The Work that is worth it now. `threat`: Threat; `has`: her stone and her wood; `sells` and `buys`: what the market pays for
         a piece and what it asks, None for a ware it does not sell; `crew`: how many dig already or have nothing better to do,
-        `more`: how many could come to them, and `costs`: what it costs her that so many come."""
+        `more`: how many could come to them, `slave`: per-digger gold cost or callable `n -> gold`, and optional `costs`: callable `n -> gold`
+        cost of raising `n` extra diggers (overrides `slave` when provided)."""
         parts, (beside, row, water) = self.missing(m), self.undug(m)
         gate = parts["gate"] + parts["bridge"]
         works = {
@@ -431,6 +562,9 @@ class Mason:
         there = {name for name, (due, dig) in works.items() if not due and not dig}
         lay, keep, lack = [], {STONE: 0, WOOD: 0}, {STONE: 0, WOOD: 0}
         men, gold = 0, 0.0
+        cost_fn = (
+            costs if costs is not None else (slave if callable(slave) else (lambda n: slave * n))
+        )
 
         def spared(names, after):
             """What these save her from so many ticks on (saves): against an army as far as they hold it up."""
@@ -446,7 +580,7 @@ class Mason:
                 """What it saves her when so many dig, less what those who come to them cost."""
                 after = self.dug(dig, n, n - crew)
                 more_of_it = spared({*there, name}, after) - spared(there, after)
-                return more_of_it - costs(max(0, n - crew))
+                return more_of_it - cost_fn(max(0, n - crew))
 
             diggers = 0
             if dig:
@@ -513,11 +647,11 @@ class Mason:
 
     # ---- the moat
 
-    def strokes(self, m, men, near=lambda tile: False):
+    def strokes(self, m, men, near=None):
         """The strokes of the moat brush that are due now, [(tile, 0 to mark or 1 to take back)], for so many who dig. They are put
         onto the map as if the game had taken them, so that somebody can be sent there at once; its next reading tells. A tile
-        that bears no mark then, REFUSED times, is left out: the game takes no moat there. While an enemy is `near` a tile it takes none
-        either, and that says nothing about the ground."""
+        that bears no mark then, REFUSED times, is left out: the game takes no moat there. While an enemy is `near(tile)` it
+        takes none either, and that says nothing about the ground."""
         for c in self.stroked:
             missed = ring.digs(m, c) and not m.logic[c] & ring.PLANNED
             self.bare[c] = self.bare.get(c, 0) + 1 if missed else 0
@@ -531,7 +665,8 @@ class Mason:
         self.stroked = {c for c in self.ring.strip & marked if ring.digs(m, c)}
         for c in self.stroked:
             m.logic[c] |= ring.PLANNED
-        self.stroked = {c for c in self.stroked if not near(ring.tile_of(c))}
+        if near is not None:
+            self.stroked = {c for c in self.stroked if not near(ring.tile_of(c))}
         self.begun = self.begun or bool(found)
         return found
 

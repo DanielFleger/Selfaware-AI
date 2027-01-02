@@ -28,6 +28,8 @@ OLD_UNITS = (
     "nr besitzer typ x y leben zustand zielart zieleinheit zieluid zielgebaeude ziel zielx ziely laufx laufy "
     "auswahlvon auswahlmarke gruppe gruppenuid ladung arbeitsplatz erreichbar nahziel nahangreifer"
 )
+HISTORICAL_RECORD_UNITS = OLD_UNITS + " munition"
+RECORD_UNITS = HISTORICAL_RECORD_UNITS + " uid"
 OLD_BUILDINGS = "nr besitzer typ x y leben uid erreichbar vorrat grenze verbund ware feuer"
 
 
@@ -287,7 +289,79 @@ def test_the_rounds_of_a_record_come_under_the_names_the_reckoning_uses(data):
         and by_number[2]["typ"] == LORD
         and by_number[2]["leben"] == 100000
     )
-    assert set(by_number[1]) == set(OLD_UNITS.split()) and (buildings, intents) == ({}, {})
+    assert set(by_number[1]) == set(RECORD_UNITS.split()) and (buildings, intents) == ({}, {})
+
+
+def test_historical_record_without_uid_column_is_still_read_and_rated(data):
+    legacy_columns = [col for col in rec.tables.UNIT_COLUMNS.values() if col != "uid"]
+    legacy_rows = []
+    for number, owner in ((1, 1), (2, 2)):
+        row = dict.fromkeys(legacy_columns, 0)
+        row.update(number=number, owner=owner, type=LORD, health=100000, x=100 + number, y=100)
+        legacy_rows.append([row[col] for col in legacy_columns])
+    legacy_units = {"columns": legacy_columns, "rows": legacy_rows}
+
+    said = []
+    game = {"instance": "vanilla", "folder": "c:/game", "exe_bytes": 8383664, "extensions": []}
+    journal = rec.Journal(
+        str(data / "matches"), game, lambda: EVENING, lambda: "a1b2c3d40001", said.append
+    )
+    journal.enter(
+        {"tick": 1, "map": "Close Encounters", "seed": SEED + 1}, [{"place": 1, "ai_type": 0}]
+    )
+    journal.note("event", tick=1, name="place_taken", place=2, how="shown")
+    journal.note("snapshot", tick=100, all_knowing=True, units=legacy_units, buildings=NO_BUILDINGS)
+    journal.note("event", tick=100, name="match_left")
+    journal.close()
+    assert said == []
+
+    name = os.path.basename(journal.record.path)
+    ((tick, by_number, buildings, intents),) = W.zeilen(WS.source(name))
+    assert tick == 100 and (buildings, intents) == ({}, {})
+    assert set(by_number[1]) == set(HISTORICAL_RECORD_UNITS.split())
+    assert "uid" not in by_number[1]
+    rated = WS.partie(name)
+    assert rated["letzter_takt"] == 100 and [u["typ"] for u in rated["einheiten"]] == [LORD]
+
+
+def test_record_preserves_own_uid_and_foreign_minus_one_uid_through_reckoning(data):
+    columns = list(rec.tables.UNIT_COLUMNS.values())
+    rows = []
+    for number, owner, uid in ((1, 1, -1), (2, 2, 7741)):
+        row = dict.fromkeys(columns, 0)
+        row.update(
+            number=number,
+            owner=owner,
+            type=LORD,
+            health=100000,
+            x=100 + number,
+            y=100,
+            stone_ammo=-1 if owner != 2 else 0,
+            uid=uid,
+        )
+        rows.append([row[col] for col in columns])
+    table = {"columns": columns, "rows": rows}
+
+    said = []
+    game = {"instance": "vanilla", "folder": "c:/game", "exe_bytes": 8383664, "extensions": []}
+    journal = rec.Journal(
+        str(data / "matches"), game, lambda: EVENING, lambda: "a1b2c3d40002", said.append
+    )
+    journal.enter(
+        {"tick": 1, "map": "Close Encounters", "seed": SEED + 2}, [{"place": 1, "ai_type": 0}]
+    )
+    journal.note("event", tick=1, name="place_taken", place=2, how="shown")
+    journal.note("snapshot", tick=120, all_knowing=True, units=table, buildings=NO_BUILDINGS)
+    journal.note("event", tick=120, name="match_left")
+    journal.close()
+    assert said == []
+
+    name = os.path.basename(journal.record.path)
+    ((tick, by_number, _buildings, _intents),) = W.zeilen(WS.source(name))
+    assert tick == 120
+    assert by_number[1]["uid"] == -1
+    assert by_number[2]["uid"] == 7741
+    assert WS.partie(name)["letzter_takt"] == 120
 
 
 def test_the_rating_of_a_record_is_reckoned_again_when_its_snapshots_have_grown(data):

@@ -19,63 +19,95 @@ What two views tell together - how units move, who moves together, where a band 
 import importlib.util
 import math
 import os
+import sys
 
 
 def _beside(name):
-    """A module that lies next to this file. This file is loaded by its path, not as part of a package."""
+    """A module that lies next to this file, loaded once and shared via sys.modules."""
+    key = "samurai_" + name
+    module = sys.modules.get(key)
+    if module is not None:
+        return module
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
-    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    spec = importlib.util.spec_from_file_location(key, path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[key] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        if sys.modules.get(key) is module:
+            del sys.modules[key]
+        raise
     return module
 
 
+def _facts():
+    """Load ai/facts.py once as singleton 'samurai_facts'."""
+    module = sys.modules.get("samurai_facts") or sys.modules.get("ai.facts")
+    if module is not None:
+        sys.modules.setdefault("samurai_facts", module)
+        sys.modules.setdefault("ai.facts", module)
+        return module
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "facts.py")
+    spec = importlib.util.spec_from_file_location("samurai_facts", os.path.abspath(path))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["samurai_facts"] = module
+    sys.modules.setdefault("ai.facts", module)
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        if sys.modules.get("samurai_facts") is module:
+            del sys.modules["samurai_facts"]
+        if sys.modules.get("ai.facts") is module:
+            del sys.modules["ai.facts"]
+        raise
+    return module
+
+
+_FACTS = _facts()
 watch = _beside("watch")
 
-WOOD, STONE = 1, 3  # source: ai/eye/eye.lua writes ware 1 to 24 as a list; wood is ware 2, stone 4
-FOOD = (
-    9,
-    10,
-    11,
-    12,
-)  # source: the same list; bread 10, cheese 11, meat 12, fruit 13 (altbestand 4)
-GOLD = 14  # source: the same list; gold is ware 15 (offset +0x50C, altbestand 4)
-HUNDREDTHS = 100  # source: altbestand 4, the game counts popularity in hundredths
+WOOD = _FACTS.EYE_GOODS_INDEX[
+    "WOOD"
+]  # source: ai/facts.py EYE_GOODS_INDEX (0-based in eye.json; wood is ware 2)
+STONE = _FACTS.EYE_GOODS_INDEX["STONE"]  # source: ai/facts.py EYE_GOODS_INDEX (stone is ware 4)
+FOOD = _FACTS.EYE_GOODS_INDEX[
+    "FOOD"
+]  # source: ai/facts.py EYE_GOODS_INDEX; bread 10, cheese 11, meat 12, fruit 13
+GOLD = _FACTS.EYE_GOODS_INDEX["GOLD"]  # source: ai/facts.py EYE_GOODS_INDEX; gold is ware 15
+HUNDREDTHS = _FACTS.HUNDREDTHS  # source: ai/facts.py, the game counts popularity in hundredths
 
-PEASANT = 1  # source: shc-lexicon units.json, type 1 UT_PEASANT "peasants wait at the campground"
-LORD = 55  # source: src/selfaware/execution/lordschutz.py, type 55
-RANGED = (22, 23, 70, 72, 74, 76)  # source: altbestand 2, the unit table
-MELEE = (24, 25, 26, 27, 28, 37, 71, 73, 75)  # source: altbestand 2, the unit table
+PEASANT = _FACTS.PEASANT  # source: ai/facts.py, type 1 UT_PEASANT "peasants wait at the campground"
+LORD = _FACTS.LORD  # source: ai/facts.py, type 55
+RANGED = _FACTS.RANGED_UNITS  # source: ai/facts.py, the unit table
+MELEE = _FACTS.MELEE_UNITS  # source: ai/facts.py, the unit table
+_FIGHTER_TYPES = frozenset((*MELEE, *RANGED))
+_SOLDIER_TYPES = frozenset((*MELEE, *RANGED, LORD))
 
-RAIDERS = (
-    71,
-)  # source: altbestand 2, the unit table - slaves. They light buildings (the catalog's
+RAIDERS = _FACTS.RAIDERS  # source: ai/facts.py - slaves. They light buildings (the catalog's
 # mil.burn_granary, Daniel 17.11.2026) and do 10 damage a blow where a swordsman does 100 (the PC's notes on the
 # lord): in a host they only die - all six of each place were gone 2400 ticks after the march of team probe 9
-ASSASSIN = 73  # source: the same table
-ASSASSIN_SEEN = 20  # source: ai/catalog/tactics.json mil.assassin_blind_path - an assassin is seen only within 20
+ASSASSIN = _FACTS.ASSASSIN  # source: ai/facts.py
+ASSASSIN_SEEN = _FACTS.ASSASSIN_SEEN  # source: ai/facts.py / ai/catalog/tactics.json mil.assassin_blind_path - an assassin is seen only within 20
 # tiles of an enemy soldier, or while he fights (fairness F9: she sees of them what the screen shows)
 
-RANGE = {
-    22: 54,
-    23: 54,
-    70: 54,
-    72: 22,
-    74: 54,
-    76: 11,
-}  # source: shc-lexicon unit_ranges.json, "base" - how far each kind of shooter shoots in the base game, in tiles
+RANGE = dict(
+    _FACTS.RANGE
+)  # source: ai/facts.py / shc-lexicon unit_ranges.json, "base" - how far each kind of shooter shoots in the base game, in tiles
 # (sight_terrain_rules.json: the game compares the squared distance in tiles with the squared range). Anybody sees
 # where a shooter stands and knows how far his kind shoots
 
 PARTS = ("pop_food", "pop_crowding", "pop_fear", "pop_ale", "pop_religion", "pop_fair")
 
-THREAT_RADIUS = 40  # source: own choice SAI 24.12.2026 - what stands this near a keep stands at that keep. The number
+THREAT_RADIUS = (
+    _FACTS.THREAT_RADIUS
+)  # source: ai/facts.py - what stands this near a keep stands at that keep. The number
 # came from altbestand 3 ("arrows reach 40 tiles", the Team-Liga); in the base game an Arabian archer shoots 54 tiles
 # (RANGE above). Held against her records on 25.12.2026: rows of the Snake's archers who were shooting at a unit in the
 # same list - 849 of them, 99 of 100 within 56 tiles, the farthest 58.6 (the seventh checker, pruefer7/skripte/
 # g2_zielart.py; the list is read a moment after the shot). A shooter who reaches her keep from farther off than
 # this radius is answered like a band at her buildings (ai/brain/army.py, _sortie), not like an enemy at her keep
-LORD_AT_HOME = 10  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide; tiles from his own keep
+LORD_AT_HOME = _FACTS.LORD_AT_HOME  # source: ai/facts.py, tiles from his own keep
 AT_THE_KEEP = (
     4,
     5,
@@ -130,23 +162,293 @@ def distance(a, b):
     return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
 
 
-ENGINES = {
-    5: 0,
-    39: 75,
-    40: 85,
-    41: 70,
-    58: 0,
-    59: 0,
-    60: 0,
-    61: 0,
-    77: 54,
-}  # source: ai/catalog/fight.json "engines" and shc-lexicon siege_rules.json, "missiles" - tunneler (5), catapult, trebuchet, mangonel,
+ENGINES = dict(
+    _FACTS.ENGINE_BUILDING_REACH
+)  # source: ai/facts.py / ai/catalog/fight.json "engines" and shc-lexicon siege_rules.json, "missiles" - tunneler (5), catapult, trebuchet, mangonel,
 # tower, ram, shield, ballista, fire ballista, and from how many tiles away each of them does harm to a house. A ballista's bolt does
 # none, nor does an arrow
+SIEGE_RELOADABLE = _FACTS.SIEGE_RELOADABLE
+FORTIFICATION_WEIGHTS = {
+    _FACTS.GATEHOUSE_LARGE_TYPE: 8.0,
+    _FACTS.GATEHOUSE_SMALL_TYPE: 6.0,
+    _FACTS.TOWER_LOOKOUT_TYPE: 6.0,
+    _FACTS.TOWER_PERIMETER_TYPE: 8.0,
+    _FACTS.TOWER_DEFENSE_TYPE: 10.0,
+    _FACTS.TOWER_SQUARE_TYPE: 12.0,
+    _FACTS.TOWER_ROUND_TYPE: 14.0,
+    _FACTS.MANGONEL_BUILDING_TYPE: 8.0,
+    _FACTS.BALLISTA_BUILDING_TYPE: 10.0,
+}
+ECONOMY_BUILDINGS = frozenset(
+    {
+        _FACTS.HOVEL_TYPE,
+        _FACTS.HUT_TYPE,
+        _FACTS.OX_TETHER_TYPE,
+        _FACTS.IRON_MINE_TYPE,
+        _FACTS.PITCH_RIG_TYPE,
+        _FACTS.FLETCHER_TYPE,
+        _FACTS.BLACKSMITH_TYPE,
+        _FACTS.POLETURNER_TYPE,
+        _FACTS.ARMOURER_TYPE,
+        _FACTS.TANNER_TYPE,
+        _FACTS.QUARRY_TYPE,
+        _FACTS.INN_TYPE,
+        _FACTS.MARKET_TYPE,
+        _FACTS.APPLE_FARM_TYPE,
+        30,  # wheat farm
+        31,  # hops farm
+        33,  # dairy farm
+        34,  # mill
+        17,  # bakery
+        18,  # brewery
+    }
+)
+# Hidden trap building types (OpenSHC BuildingType.hpp, FAIRNESS.md F12):
+# enemy killing pits (67) and pitch ditches (68) are invisible and MUST NEVER
+# count as visible presence or visible buildings for a foreign seat.
+HIDDEN_TRAP_BUILDINGS = frozenset({_FACTS.KILLING_PIT, _FACTS.PITCH_DITCH})
+
+
+def seat_has_fair_presence(
+    slot,
+    player_row=None,
+    *,
+    keeps=None,
+    visible_unit_slots=(),
+    buildings_by_owner=None,
+    is_ally=False,
+    fairness_profile="fair_human_strict",
+):
+    """Determine whether a foreign seat slot is occupied using ONLY fair observable evidence.
+
+    Grounded in `docs/FAIRNESS.md` (R3, F4, F12): NEVER reads foreign `population` or
+    `housing` (nor foreign gold, goods, taxes, rations, popularity, or hidden enemy traps).
+    Uses strictly publicly observable occupancy signals:
+    - a standing visible keep (`slot in keeps`),
+    - living visible units (`slot in visible_unit_slots`),
+    - visible non-trap buildings (or any allied building when `is_ally=True`), or
+    - public lobby/slot metadata (`current_ai > 0`, `ai_type > 0`, `kind == "human"`, `alive`).
+    """
+    _ = fairness_profile  # reserved for future profile hooks; never relaxes hidden-state ban
+    if keeps and slot in keeps:
+        return True
+    if visible_unit_slots and slot in visible_unit_slots:
+        return True
+    if buildings_by_owner:
+        b_map = buildings_by_owner.get(slot)
+        if b_map:
+            if is_ally:
+                if any(cnt > 0 for cnt in b_map.values()):
+                    return True
+            elif any(cnt > 0 and bt not in HIDDEN_TRAP_BUILDINGS for bt, cnt in b_map.items()):
+                return True
+    if isinstance(player_row, dict):
+        if int(player_row.get("current_ai", 0) or 0) > 0:
+            return True
+        if int(player_row.get("ai_type", 0) or 0) > 0:
+            return True
+        if str(player_row.get("kind", "")).strip().lower() == "human":
+            return True
+        if bool(player_row.get("alive", False)):
+            return True
+    return False
 
 
 def spot(unit):
     return unit["x"], unit["y"]
+
+
+_DEATH_STATES = frozenset({111, 112, 113, 114, 115, 116})
+_O1_GRID_MAX_CELL = 64
+_O1_DENSE_BUCKET_MIN = 8
+_INF_COORD = 10**9
+
+
+class _SoldierGrid:
+    """Exact per-seat Chebyshev spatial grid (cell size = visibility radius) with O(1) orthogonal
+    checks, O(1) prefix/suffix diagonal envelopes for dense buckets (`len >= 8`, `radius <= 64`),
+    and per-tile query caching. Bit-for-bit identical to `distance(spot(unit), tile) <= radius`."""
+
+    __slots__ = ("radius", "cell", "buckets", "_exact", "_seen_cache")
+
+    def __init__(self, soldiers, radius=None):
+        rad = ASSASSIN_SEEN if radius is None else radius
+        self.radius = rad
+        self.buckets = {}
+        self._exact = None
+        self._seen_cache = {}
+        if rad < 0:
+            self.cell = 1
+            return
+        if rad == 0:
+            self.cell = 1
+            self._exact = set(soldiers)
+            return
+        cell = rad
+        self.cell = cell
+        buckets = self.buckets
+        seen_tiles = set()
+        for tile in soldiers:
+            if tile in seen_tiles:
+                continue
+            seen_tiles.add(tile)
+            sx, sy = tile
+            key = (sx // cell, sy // cell)
+            entry = buckets.get(key)
+            if entry is None:
+                buckets[key] = [sx, sx, sy, sy, [tile]]
+            else:
+                if sx < entry[0]:
+                    entry[0] = sx
+                elif sx > entry[1]:
+                    entry[1] = sx
+                if sy < entry[2]:
+                    entry[2] = sy
+                elif sy > entry[3]:
+                    entry[3] = sy
+                entry[4].append(tile)
+        if cell <= _O1_GRID_MAX_CELL and buckets:
+            inf = _INF_COORD
+            ninf = -_INF_COORD
+            for (kx, ky), entry in list(buckets.items()):
+                if len(entry[4]) < _O1_DENSE_BUCKET_MIN:
+                    continue
+                base_y = ky * cell
+                row_min = [inf] * cell
+                row_max = [ninf] * cell
+                for sx, sy in entry[4]:
+                    ry = sy - base_y
+                    if sx < row_min[ry]:
+                        row_min[ry] = sx
+                    if sx > row_max[ry]:
+                        row_max[ry] = sx
+                pre_min = [inf] * cell
+                pre_max = [ninf] * cell
+                cur_min = inf
+                cur_max = ninf
+                for ry in range(cell):
+                    if row_min[ry] < cur_min:
+                        cur_min = row_min[ry]
+                    if row_max[ry] > cur_max:
+                        cur_max = row_max[ry]
+                    pre_min[ry] = cur_min
+                    pre_max[ry] = cur_max
+                suf_min = [inf] * cell
+                suf_max = [ninf] * cell
+                cur_min = inf
+                cur_max = ninf
+                for ry in range(cell - 1, -1, -1):
+                    if row_min[ry] < cur_min:
+                        cur_min = row_min[ry]
+                    if row_max[ry] > cur_max:
+                        cur_max = row_max[ry]
+                    suf_min[ry] = cur_min
+                    suf_max[ry] = cur_max
+                buckets[(kx, ky)] = (
+                    entry[0],
+                    entry[1],
+                    entry[2],
+                    entry[3],
+                    pre_min,
+                    pre_max,
+                    suf_min,
+                    suf_max,
+                )
+
+    def sees(self, x, y):
+        """True iff any indexed soldier tile has Chebyshev distance `<= self.radius` from `(x, y)`."""
+        radius = self.radius
+        if radius < 0:
+            return False
+        if radius == 0:
+            return (x, y) in self._exact
+        buckets = self.buckets
+        if not buckets:
+            return False
+        pt = (x, y)
+        cached = self._seen_cache.get(pt)
+        if cached is not None:
+            return cached
+        cell = self.cell
+        bx = x // cell
+        by = y // cell
+        if (bx, by) in buckets:
+            self._seen_cache[pt] = True
+            return True
+        lo_x = x - radius
+        hi_x = x + radius
+        lo_y = y - radius
+        hi_y = y + radius
+        # 4 orthogonal neighbor cells: exact O(1) bound check (every tile already within radius on the other axis)
+        e = buckets.get((bx - 1, by))
+        if e is not None and e[1] >= lo_x:
+            self._seen_cache[pt] = True
+            return True
+        e = buckets.get((bx + 1, by))
+        if e is not None and e[0] <= hi_x:
+            self._seen_cache[pt] = True
+            return True
+        e = buckets.get((bx, by - 1))
+        if e is not None and e[3] >= lo_y:
+            self._seen_cache[pt] = True
+            return True
+        e = buckets.get((bx, by + 1))
+        if e is not None and e[2] <= hi_y:
+            self._seen_cache[pt] = True
+            return True
+        # 4 diagonal corner cells: O(1) prefix/suffix table for dense buckets, tiny direct scan for sparse
+        oy = y - by * cell
+        e = buckets.get((bx - 1, by - 1))
+        if e is not None and e[1] >= lo_x and e[3] >= lo_y:
+            if len(e) == 8:
+                if e[7][oy] >= lo_x:
+                    self._seen_cache[pt] = True
+                    return True
+            else:
+                for sx, sy in e[4]:
+                    if sx >= lo_x and sy >= lo_y:
+                        self._seen_cache[pt] = True
+                        return True
+        e = buckets.get((bx + 1, by - 1))
+        if e is not None and e[0] <= hi_x and e[3] >= lo_y:
+            if len(e) == 8:
+                if e[6][oy] <= hi_x:
+                    self._seen_cache[pt] = True
+                    return True
+            else:
+                for sx, sy in e[4]:
+                    if sx <= hi_x and sy >= lo_y:
+                        self._seen_cache[pt] = True
+                        return True
+        e = buckets.get((bx - 1, by + 1))
+        if e is not None and e[1] >= lo_x and e[2] <= hi_y:
+            if len(e) == 8:
+                if e[5][oy] >= lo_x:
+                    self._seen_cache[pt] = True
+                    return True
+            else:
+                for sx, sy in e[4]:
+                    if sx >= lo_x and sy <= hi_y:
+                        self._seen_cache[pt] = True
+                        return True
+        e = buckets.get((bx + 1, by + 1))
+        if e is not None and e[0] <= hi_x and e[2] <= hi_y:
+            if len(e) == 8:
+                if e[4][oy] <= hi_x:
+                    self._seen_cache[pt] = True
+                    return True
+            else:
+                for sx, sy in e[4]:
+                    if sx <= hi_x and sy <= hi_y:
+                        self._seen_cache[pt] = True
+                        return True
+        self._seen_cache[pt] = False
+        return False
+
+
+def soldier_grid(soldiers, radius=None):
+    """Build a per-seat Chebyshev spatial bucket index (cell size = visibility radius)."""
+    return _SoldierGrid(soldiers, radius=radius)
 
 
 def is_threat(unit, keeps):
@@ -155,16 +457,20 @@ def is_threat(unit, keeps):
         return distance(spot(unit), keeps[unit["owner"]]) > THREAT_RADIUS
     if unit["type"] == LORD:
         return distance(spot(unit), keeps[unit["owner"]]) > LORD_AT_HOME
-    return unit["type"] in MELEE + RANGED
+    return unit["type"] in _FIGHTER_TYPES
 
 
 def shows(unit, soldiers):
     """Whether she sees an enemy unit. Anybody sees every unit of the map - but an assassin only within ASSASSIN_SEEN
     tiles of one of her soldiers (that he also shows while he fights she does not use: she does not read what a
-    unit does)."""
+    unit does). `soldiers` may be an iterable of `(x, y)` tiles or a prebuilt `_SoldierGrid`."""
     if unit["type"] != ASSASSIN:
         return True
-    return any(distance(spot(unit), tile) <= ASSASSIN_SEEN for tile in soldiers)
+    if isinstance(soldiers, _SoldierGrid):
+        return soldiers.sees(unit["x"], unit["y"])
+    ux, uy = unit["x"], unit["y"]
+    radius = ASSASSIN_SEEN
+    return any(abs(ux - sx) <= radius and abs(uy - sy) <= radius for sx, sy in soldiers)
 
 
 RECRUIT_TICKS = 24  # source: measured 25.12.2026 (BEFEHLE.md section 18: her views lay 20 to 120 ticks apart in team
@@ -182,9 +488,46 @@ def alarm(fighters):
     return HASTE * (fighters * RECRUIT_TICKS + SHOWN_AFTER)
 
 
-def reaches(unit, tile):
+def _resolve_ranges(fight=None, ranges=None):
+    """Resolve active shooter range map: explicit `ranges` > `fight["reach"]` > Vanilla `RANGE`."""
+    active = dict(RANGE)
+    source = (
+        ranges
+        if ranges is not None
+        else ((fight or {}).get("reach") if isinstance(fight, dict) else None)
+    )
+    if source:
+        for kind, dist in source.items():
+            try:
+                k = int(kind)
+            except (TypeError, ValueError):
+                continue
+            if k in active and dist is not None and dist > 0:
+                active[k] = dist
+    return active
+
+
+def _resolve_engines(fight=None, ranges=None):
+    """Resolve active siege engine building-damage reach without turning non-damaging engines nonzero."""
+    active = dict(ENGINES)
+    source = (
+        ranges
+        if ranges is not None
+        else ((fight or {}).get("reach") if isinstance(fight, dict) else None)
+    )
+    if source:
+        for kind, base_reach in active.items():
+            if base_reach > 0:
+                val = source.get(kind)
+                if val is not None and val > 0:
+                    active[kind] = val
+    return active
+
+
+def reaches(unit, tile, *, ranges=None):
     """Whether a shooter reaches a tile from where he stands; False for a unit that does not shoot."""
-    return unit["type"] in RANGE and math.dist(spot(unit), tile) <= RANGE[unit["type"]]
+    active = RANGE if ranges is None else ranges
+    return unit["type"] in active and math.dist(spot(unit), tile) <= active[unit["type"]]
 
 
 def near(keep, units):
@@ -212,10 +555,21 @@ def units_seen(table, me=None):
     at = [columns.index(name) for name in ("number", "owner", "type", "x", "y")]
     own = ("state", "walk_x", "walk_y", "health", "melee_target")
     own = None if me is None else [columns.index(name) for name in own]
+    group_col = columns.index("group") if "group" in columns else None
+    ammo_col = columns.index("stone_ammo") if "stone_ammo" in columns else None
+    state_col = columns.index("state") if "state" in columns else None
+    health_col = columns.index("health") if "health" in columns else None
+    uid_col = (
+        columns.index("uid")
+        if "uid" in columns
+        else (columns.index("kennung") if "kennung" in columns else None)
+    )
     seen = []
     for row in table["rows"]:
         unit = dict(zip(("nr", "owner", "type", "x", "y"), (row[i] for i in at), strict=True))
         if own and unit["owner"] == me:
+            if uid_col is not None and row[uid_col] is not None and int(row[uid_col]) > 0:
+                unit["uid"] = int(row[uid_col])
             state, walk_x, walk_y, unit["health"], foe = (row[i] for i in own)
             unit["goes"] = walk_x, walk_y
             there = unit["goes"] == spot(unit)
@@ -228,6 +582,15 @@ def units_seen(table, me=None):
             peasant = unit["type"] == PEASANT
             unit["waits"] = peasant and state in AT_THE_FIRE
             unit["busy"] = peasant and state not in AT_THE_FIRE + AT_THE_KEEP
+            if group_col is not None:
+                unit["tribe"] = row[group_col]
+            if ammo_col is not None and unit["type"] in SIEGE_RELOADABLE and row[ammo_col] >= 0:
+                unit["stone_ammo"] = row[ammo_col]
+        if (state_col is not None and row[state_col] in _DEATH_STATES) or (
+            health_col is not None and row[health_col] is not None and row[health_col] <= 0
+        ):
+            # Strictly observable corpse/death animation; never exposes live foreign HP or state.
+            unit["dying"] = True
         if own and unit["type"] == LORD:
             unit["health"] = row[
                 own[3]
@@ -236,29 +599,155 @@ def units_seen(table, me=None):
     return seen
 
 
-def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
+class _VisibleUnits(list):
+    """List subclass carrying the per-seat `_SoldierGrid` built during `visible_units()` so
+    an immediately following `read()` reuses the exact same index without rebuilding it."""
+
+    __slots__ = ("_vis_me", "_vis_radius", "_vis_soldiers", "_vis_grid")
+
+    def __init__(self, items, me, radius, soldiers, grid):
+        super().__init__(items)
+        self._vis_me = me
+        self._vis_radius = radius
+        self._vis_soldiers = soldiers
+        self._vis_grid = grid
+
+    def living(self):
+        """Return a `_VisibleUnits` subset excluding dying units while preserving the cached
+        `_SoldierGrid` (which already excluded dying own soldiers during `visible_units()`)."""
+        return _VisibleUnits(
+            [u for u in self if not u.get("dying")],
+            self._vis_me,
+            self._vis_radius,
+            self._vis_soldiers,
+            self._vis_grid,
+        )
+
+
+def visible_units(view, units, me, *, soldier_grid=None):
+    """L0 fairness visibility gate: strips enemy assassins outside `ASSASSIN_SEEN` tiles of `me`'s soldiers
+    before movement history (`Watch.look`), tactical reading (`situation.read`), or fall tracking (`see_fall`)
+    ever inspect them. Prevents hidden assassin paths or survival/death state from leaking into decisions.
+    Fails closed for unknown foreign owners omitted from `view['players']` and null coordinates."""
+    if not units:
+        return []
+    players = {int(p["slot"]): p for p in view.get("players", ()) if p.get("slot") is not None}
+    her = players.get(me)
+    her_team = int(her.get("team", 0)) if her is not None else 0
+    allies = {
+        slot
+        for slot, p in players.items()
+        if slot != me and her_team > 0 and int(p.get("team", 0)) == her_team
+    }
+    has_hostile_assassin = False
+    soldiers = []
+    for u in units:
+        owner = u.get("owner")
+        kind = u.get("type")
+        if owner == me and kind in _SOLDIER_TYPES and not u.get("dying"):
+            ux, uy = u.get("x"), u.get("y")
+            if ux is not None and uy is not None:
+                soldiers.append((int(ux), int(uy)))
+        elif (
+            kind == ASSASSIN and owner is not None and int(owner) != me and int(owner) not in allies
+        ):
+            has_hostile_assassin = True
+    if not has_hostile_assassin:
+        return list(units)
+    grid = (
+        soldier_grid
+        if isinstance(soldier_grid, _SoldierGrid) and soldier_grid.radius == ASSASSIN_SEEN
+        else _SoldierGrid(soldiers, ASSASSIN_SEEN)
+    )
+    filtered = []
+    for u in units:
+        owner = u.get("owner")
+        if (
+            u.get("type") == ASSASSIN
+            and owner is not None
+            and int(owner) != me
+            and int(owner) not in allies
+        ):
+            ux, uy = u.get("x"), u.get("y")
+            if ux is None or uy is None or not grid.sees(int(ux), int(uy)):
+                continue
+        filtered.append(u)
+    return _VisibleUnits(filtered, me, ASSASSIN_SEEN, soldiers, grid)
+
+
+def read(
+    view,
+    units,
+    keeps,
+    me,
+    moves=None,
+    stuck=(),
+    lords=(),
+    *,
+    fight=None,
+    ranges=None,
+    soldier_grid=None,
+):
     """The picture for the place `me`. `units`: every unit of the map as {"nr", "owner", "type", "x", "y"}; None or
     empty when the list could not be had ("blind"). `keeps`: place -> (x, y) of the keeps that stand NOW; a place
     without one is nobody. `moves`: how the units have moved since her view before (watch.Watch.look), or None. `stuck`: those of
     hers who stand short of their goal for good (watch.Watch.stuck): they have nothing to do either. `lords`: the places whose
-    lord she has seen in this match."""
+    lord she has seen in this match. `fight`/`ranges`: optional live combat table or shooter range override map."""
+    active_range = _resolve_ranges(fight=fight, ranges=ranges)
+    active_engines = _resolve_engines(fight=fight, ranges=ranges)
     players = {p["slot"]: p for p in view["players"]}
     her = players[me]
     others = sorted(place for place in keeps if place != me)
-    allies = [place for place in others if players[place]["team"] == her["team"]]
-    enemies = [place for place in others if players[place]["team"] != her["team"]]
+    allies = [
+        place
+        for place in others
+        if her["team"] > 0 and place in players and players[place].get("team") == her["team"]
+    ]
+    enemies = [
+        place
+        for place in others
+        if not (her["team"] > 0 and place in players and players[place].get("team") == her["team"])
+    ]
     # only what anybody sees of a unit goes on from here, whatever else the list holds (health, targets)
-    seen = [{key: u[key] for key in ("nr", "owner", "type", "x", "y")} for u in units or ()]
+    seen = [
+        {key: u[key] for key in ("nr", "owner", "type", "x", "y")}
+        for u in units or ()
+        if u.get("x") is not None and u.get("y") is not None
+    ]
     # An enemy whose lord has fallen is beaten that moment, though his keep and his men are there for some 300 ticks more
     # (belege/2026-12-27_klettern/ergebnisse/k47_verluste_nach_dem_fall.txt): nobody goes at him any more, and his men are feared
     # until they are gone. A lord who lives is in every list from the second one on (k48_lord_immer_in_der_liste.txt there)
     living = {u["owner"] for u in seen if u["type"] == LORD}
     beaten = [place for place in enemies if seen and place in lords and place not in living]
+    enemies_set = frozenset(enemies)
     mine = [u for u in seen if u["owner"] == me]
-    own = [u for u in units or () if u["owner"] == me]  # with what units_seen() added for her own
-    soldiers = [spot(u) for u in mine if u["type"] in MELEE + RANGED + (LORD,)]
+    own = [
+        u
+        for u in units or ()
+        if u["owner"] == me and u.get("x") is not None and u.get("y") is not None
+    ]  # with what units_seen() added for her own
+    soldiers = [spot(u) for u in own if u["type"] in _SOLDIER_TYPES and not u.get("dying")]
+    has_enemy_assassin = any(u["type"] == ASSASSIN and u["owner"] in enemies_set for u in seen)
+    soldier_buckets = None
+    if has_enemy_assassin:
+        if isinstance(soldier_grid, _SoldierGrid) and soldier_grid.radius == ASSASSIN_SEEN:
+            soldier_buckets = soldier_grid
+        elif (
+            isinstance(units, _VisibleUnits)
+            and units._vis_me == me
+            and units._vis_radius == ASSASSIN_SEEN
+            and units._vis_grid is not None
+            and units._vis_soldiers == soldiers
+        ):
+            soldier_buckets = units._vis_grid
+        else:
+            soldier_buckets = _SoldierGrid(soldiers, ASSASSIN_SEEN)
     hostile = [
-        u for u in seen if u["owner"] in enemies and is_threat(u, keeps) and shows(u, soldiers)
+        u
+        for u in seen
+        if u["owner"] in enemies_set
+        and is_threat(u, keeps)
+        and (u["type"] != ASSASSIN or soldier_buckets.sees(u["x"], u["y"]))
     ]
     threats = {place: near(keeps[place], hostile) for place in [me] + allies if place in keeps}
     her_units = owned(view["units"], me)
@@ -289,14 +778,15 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
             # from how far each of them does harm to a house; 0 for who has to come to it. With every shooter at the reach of his arrows
             # here, 2037 men instead of 842 were sent at the same enemies, summed over the looks of a match (29.12.2026,
             # DD-Berichte/SAI/belege/2026-12-29_abwehr-alle/nachspielen_1.txt)
-            "far": {u["nr"]: ENGINES.get(u["type"], 0) for u in members},
+            "far": {u["nr"]: active_engines.get(u["type"], 0) for u in members},
             "walks": watch.walks(band["move"]),
             "heads_for": goal[0] if goal else None,
             "ticks": round(goal[1]) if goal else None,
             # one of them stands at her keep; a shooter among them reaches it from where he stands
             "at_her_keep": me in keeps
             and any(distance(spot(u), keeps[me]) <= THREAT_RADIUS for u in members),
-            "reaches_her": me in keeps and any(reaches(u, keeps[me]) for u in members),
+            "reaches_her": me in keeps
+            and any(reaches(u, keeps[me], ranges=active_range) for u in members),
         }
         bands.append(told)
         band_of.update(dict.fromkeys(band["units"], told))
@@ -352,12 +842,17 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
             if u["owner"] == place and distance(spot(u), keeps[place]) <= THREAT_RADIUS
         )
 
+    raw_pop_fear = her.get("pop_fear", her.get("furcht_beliebtheit", 0)) or 0
+    raw_fear_level = her.get("fear_level", her.get("furcht", 0)) or 0
+
     return {
         "me": me,
         "tick": view["tick"],
         "blind": not units,
         "team": her["team"],
-        "teams": {place: players[place]["team"] for place in others},
+        "teams": {
+            place: players[place].get("team", 0) if place in players else 0 for place in others
+        },
         "allies": allies,
         "enemies": enemies,
         "home": keeps.get(me),
@@ -374,16 +869,25 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
         "gold": goods[GOLD],
         "wood": goods[WOOD],
         "stone": goods[STONE],
+        "pending_start_gold": int(her.get("pending_start_gold", 0) or 0),
+        "pending_start_wood": int(her.get("pending_start_wood", 0) or 0),
+        "pending_start_stone": int(her.get("pending_start_stone", 0) or 0),
+        "pending_start_bread": int(her.get("pending_start_bread", 0) or 0),
         # every ware of hers by the number the market knows it by (the eye lists ware n at entry n - 1)
         "goods": {ware: pieces for ware, pieces in enumerate(goods, start=1)},
         "food": sum(goods[ware] for ware in FOOD),
         "fruit": goods[FOOD[-1]],
         "popularity": her["popularity"] / HUNDREDTHS,
-        "weekly_change_without_tax": sum(her[part] for part in PARTS) / HUNDREDTHS,
-        # what her food, her working inns and her blessed people add to it, in points a week
+        "weekly_change_without_tax": sum(
+            raw_pop_fear if part == "pop_fear" else her[part] for part in PARTS
+        )
+        / HUNDREDTHS,
+        # what her food, her working inns, her blessed people and her fear factor add to it, in points a week
         "food_part": her["pop_food"] / HUNDREDTHS,
         "ale": her["pop_ale"] / HUNDREDTHS,
         "religion": her["pop_religion"] / HUNDREDTHS,
+        "pop_fear": raw_pop_fear / HUNDREDTHS,
+        "fear_level": int(raw_fear_level),
         "population": her["population"],
         "housing": her["housing"],
         "tax_level": her["tax_level"],
@@ -406,7 +910,11 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
         "people": {
             u["nr"]: (u["owner"], u["type"], spot(u))
             for u in seen
-            if u["owner"] in enemies and shows(u, soldiers)
+            if u["owner"] in enemies_set
+            and (
+                u["type"] != ASSASSIN
+                or (soldier_buckets is not None and soldier_buckets.sees(u["x"], u["y"]))
+            )
         },
         # enemy place -> the tile his lord stands at
         "lord_tiles": {
@@ -473,11 +981,15 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
             else {}
         ),
         # where the enemy shooters she sees stand and how far each of them shoots: [(tile, range)]
-        "shooters": [(spot(u), RANGE[u["type"]]) for u in hostile if u["type"] in RANGE],
+        "shooters": [
+            (spot(u), active_range[u["type"]]) for u in hostile if u["type"] in active_range
+        ],
         # every enemy fighter she sees with his tile and how far he shoots, 0 for one who fights hand to hand: what a
         # slave of hers has to fear on his way (ai/brain/raid.py)
         "foes": [
-            (spot(u), RANGE.get(u["type"], 0)) for u in hostile if u["type"] in MELEE + RANGED
+            (spot(u), active_range.get(u["type"], 0))
+            for u in hostile
+            if u["type"] in MELEE + RANGED
         ],
         # the houses of her enemies that burn, number -> raid.House; her starter fills it from the list of buildings
         # when it has one, and names the "roads" to them
@@ -543,7 +1055,10 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
         # and in how many ticks it is there if it goes on as it goes
         "bands": bands,
         # how far the shooter of hers who shoots farthest shoots, in tiles; 0 without one
-        "reach": max((RANGE[u["type"]] for u in mine if u["type"] in RANGE), default=0),
+        "reach": max(
+            (active_range[u["type"]] for u in mine if u["type"] in active_range), default=0
+        ),
+        "reach_table": dict(active_range),
         # the tiles of her buildings; her starter fills it from the list of buildings when it has one
         "estate": [],
         # (the tile, how many men) where somebody nobody sees tears her houses down; her starter fills it (struck_unseen)
@@ -565,6 +1080,44 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
             # his assassins only as far as she sees them: the eye's count holds the hidden ones too (fairness F9,
             # the second checker's P11)
             + sum(1 for u in hostile if u["owner"] == place and u["type"] == ASSASSIN)
+            for place in enemies
+        },
+        # Own reloadable siege engines (Catapult/Trebuchet) from the live unit table for boulder-reload tracking
+        "siege_engines": [
+            {
+                "nr": u["nr"],
+                "type": u["type"],
+                "x": u["x"],
+                "y": u["y"],
+                **({"uid": int(u["uid"])} if u.get("uid") is not None else {}),
+                **({"stone_ammo": u["stone_ammo"]} if "stone_ammo" in u else {}),
+                **({"tribe": u["tribe"]} if "tribe" in u else {}),
+            }
+            for u in own
+            if u["type"] in SIEGE_RELOADABLE
+        ],
+        "unit_uids": {
+            u["nr"]: int(u["uid"]) for u in own if u.get("uid") is not None and int(u["uid"]) > 0
+        },
+        # Publicly visible fortification & economy indices per enemy (F12: visible buildings on the map)
+        "enemy_fortifications": {
+            place: float(
+                sum(
+                    number * FORTIFICATION_WEIGHTS[kind]
+                    for kind, number in owned(view["buildings"], place).items()
+                    if kind in FORTIFICATION_WEIGHTS
+                )
+            )
+            for place in enemies
+        },
+        "enemy_economy": {
+            place: float(
+                sum(
+                    number
+                    for kind, number in owned(view["buildings"], place).items()
+                    if kind in ECONOMY_BUILDINGS
+                )
+            )
             for place in enemies
         },
     }

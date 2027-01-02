@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,8 @@ import pytest
 lupa = pytest.importorskip("lupa")
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 EYE_LUA = ROOT / "ai" / "eye" / "eye.lua"
 EYE_PAGE_PY = ROOT / "ai" / "eye" / "eye_page.py"
 LOGIK_LUA = ROOT / "bridge" / "villagestudio" / "logik.lua"
@@ -1655,3 +1658,268 @@ def test_situation_people_excludes_hidden_enemy_assassins_beyond_sight_range():
     assert 102 in pic["hostile"]
     assert pic["people"][103] == (2, 1, (150, 100))
     assert pic["enemy_fighters"][2] == 1
+
+
+def test_hand_on_raze_routes_through_correlated_uid_check_and_rejects_pre_and_post_enqueue_mismatch(
+    tmp_path, monkeypatch
+):
+    """PR #5 Astra fix (a): `hand_on` must route `raze` orders through correlated
+    `hands.attack_building(..., target_uid=..., target_kind=...)`, rejecting both pre-enqueue
+    and post-enqueue building UID mismatches with 0 engine commands, `answer == "refused"`,
+    no dispatch telemetry increment, and `council.forget(units)` — while keeping legacy mock
+    `hands` without `attack_building` on `hands.order(...)`."""
+    from ai import _loader
+
+    run = _loader.load_file("samurai_run", str(ROOT / "ai" / "run.py"))
+    real_hands_mod = _loader.load_file("samurai_hands", str(ROOT / "ai" / "hands" / "hands.py"))
+    table = run.building_table()
+
+    # --- Case 1: Pre-enqueue UID mismatch (slot 12 already recycled before `hand_on`) ---
+    mem_pre: dict[int, int] = {TICK: 500, SLOT_SELF: 1, PAUSE: 0, BUILDING_COUNT: 40}
+    _put_unit(mem_pre, 10, owner=1, kind=73, uid=1010, x=190, y=290)
+    _put_building(mem_pre, 12, owner=2, kind=32, uid=9999)  # live UID != 9001
+    harness_pre = _BridgeHarness(tmp_path / "raze_pre", monkeypatch, mem_pre)
+    p_pre = run.Player(harness_pre.send, table, lambda _f: "", lambda _m: None, slot=1)
+    p_pre.slot = 1
+    p_pre.hands = real_hands_mod.Hands(harness_pre.send, 1)
+    p_pre._building_meta = {12: {"uid": 9001, "type": 32}}
+    forgotten_pre: list[list[int]] = []
+    p_pre.council.forget = lambda units: forgotten_pre.append(list(units))
+    p_pre._seat_telemetry["dispatches"] = 0
+
+    raze_order = {
+        "verb": "raze",
+        "mode": "strike",
+        "units": [10],
+        "building": 12,
+        "because": {"reason": "strike_house", "place": 2},
+    }
+    p_pre.hand_on(500, [raze_order], {10: (190, 290)})
+    assert harness_pre.queued_engine_cmds == []
+    assert p_pre._seat_telemetry["dispatches"] == 0
+    assert forgotten_pre == [[10]]
+    assert len(p_pre._last_dispatch_outcomes) == 1
+    assert p_pre._last_dispatch_outcomes[0]["answer"] == "refused"
+    assert p_pre._last_dispatch_outcomes[0]["commands"] == 0
+
+    # --- Case 2: Post-enqueue UID mismatch (slot 12 valid at enqueue, recycled before dispatch) ---
+    mem_post: dict[int, int] = {TICK: 600, SLOT_SELF: 1, PAUSE: 0, BUILDING_COUNT: 40}
+    _put_unit(mem_post, 11, owner=1, kind=73, uid=1011, x=190, y=290)
+    _put_building(mem_post, 12, owner=2, kind=32, uid=9001)  # valid at enqueue!
+    harness_post = _BridgeHarness(tmp_path / "raze_post", monkeypatch, mem_post)
+    harness_post.auto_tick_on_poll = False
+
+    poll_state = {"mutated": False}
+
+    def send_with_post_enqueue_recycle(cmds):
+        is_poll = all("dispatchStatus" in c for c in cmds)
+        if is_poll and not poll_state["mutated"]:
+            poll_state["mutated"] = True
+            # Building slot 12 is destroyed and recycled with a new UID before deferred dispatch!
+            _put_building(mem_post, 12, owner=2, kind=32, uid=9998)
+            harness_post.complete_tribe([11], 7)
+            harness_post.step_tick()
+        elif is_poll:
+            harness_post.step_tick()
+        return harness_post.send(cmds)
+
+    p_post = run.Player(
+        send_with_post_enqueue_recycle, table, lambda _f: "", lambda _m: None, slot=1
+    )
+    p_post.slot = 1
+    p_post.hands = real_hands_mod.Hands(send_with_post_enqueue_recycle, 1)
+    p_post._building_meta = {12: {"uid": 9001, "type": 32}}
+    forgotten_post: list[list[int]] = []
+    p_post.council.forget = lambda units: forgotten_post.append(list(units))
+    p_post._seat_telemetry["dispatches"] = 0
+
+    raze_order_2 = {
+        "verb": "raze",
+        "mode": "strike",
+        "units": [11],
+        "building": 12,
+        "because": {"reason": "strike_house", "place": 2},
+    }
+    p_post.hand_on(600, [raze_order_2], {11: (190, 290)})
+    assert poll_state["mutated"] is True
+    assert [c for c in harness_post.queued_engine_cmds if c[0] == 9] == []
+    assert p_post._seat_telemetry["dispatches"] == 0
+    assert forgotten_post == [[11]]
+    assert len(p_post._last_dispatch_outcomes) == 1
+    assert p_post._last_dispatch_outcomes[0]["answer"] == "refused"
+    assert p_post._last_dispatch_outcomes[0]["commands"] == 0
+
+    # --- Case 3: Legacy mock hands without `attack_building` stays on `hands.order(...)` ---
+    class _LegacyMockHands:
+        stopped = None
+
+        def __init__(self):
+            self.ordered = []
+
+        def order(self, items):
+            self.ordered.append(list(items))
+            return [real_hands_mod.Told("queued", spot=None, place=1) for _ in items]
+
+    p_leg = run.Player(lambda _c: [], table, lambda _f: "", lambda _m: None, slot=1)
+    p_leg.slot = 1
+    legacy_h = _LegacyMockHands()
+    p_leg.hands = legacy_h
+    p_leg._building_meta = {12: {"uid": 9001, "type": 32}}
+    p_leg.hand_on(700, [raze_order], {10: (190, 290)})
+    assert legacy_h.ordered == [[([10], "building", 12)]]
+
+
+def test_strike_plan_read_only_preview_never_alters_subsequent_committed_state_or_mason_lasts():
+    """PR #5 Astra fix (b): `st.plan(s, read_only=True); st.plan(s)` must produce identical
+    plan, `looked_at`, `tried`, `offered`, `planned`, `stood`, and `mason.lasts()` to direct
+    `st.plan(s)` without any prior preview call."""
+    import test_brain_strike as bs
+
+    from ai import _loader
+
+    mason = _loader.load_file("samurai_mason", str(ROOT / "ai" / "brain" / "mason.py"))
+
+    men = bs.ring(14, bs.HOME)
+    s = bs.picture(men, foes=bs.ONE_ARCHER, houses=bs.CASTLE, tick=bs.LATE)
+
+    st_direct = bs.strike.Strikes()
+    direct_plan = st_direct.plan(s)
+
+    st_preview = bs.strike.Strikes()
+    ro_plan = st_preview.plan(s, read_only=True)
+    # Preview must leave all committed state untouched while storing an uncommitted memo
+    assert st_preview.aims.looked_at == []
+    assert st_preview.aims.tried == {}
+    assert st_preview.aims.offered == []
+    assert st_preview.planned is None
+    assert st_preview._plan_memo is not None and st_preview._plan_memo[4] is False
+
+    # Subsequent committed call on the exact same snapshot MUST NOT reuse uncommitted preview
+    committed_plan = st_preview.plan(s)
+    assert ro_plan == direct_plan
+    assert committed_plan == direct_plan
+    assert st_preview._plan_memo is not None and st_preview._plan_memo[4] is True
+    assert st_preview.aims.looked_at == st_direct.aims.looked_at
+    assert st_preview.aims.tried == st_direct.aims.tried
+    assert st_preview.aims.offered == st_direct.aims.offered
+    assert st_preview.planned == st_direct.planned
+    assert st_preview.stood == st_direct.stood
+    assert mason.lasts(st_preview.aims.looked_at, s["enemies"], s["tick"]) == mason.lasts(
+        st_direct.aims.looked_at, s["enemies"], s["tick"]
+    )
+    assert st_direct.aims.looked_at, "expected non-empty looked_at to validate mason.lasts parity"
+
+    # Direct Aims.choose & Aims.offers read_only -> committed parity
+    aims_direct = bs.aims.Aims()
+    c_direct = aims_direct.choose(s, 14)
+
+    aims_preview = bs.aims.Aims()
+    c_ro = aims_preview.choose(s, 14, read_only=True)
+    assert aims_preview.looked_at == [] and aims_preview.tried == {}
+    c_committed = aims_preview.choose(s, 14)
+    assert c_ro == c_direct and c_committed == c_direct
+    assert aims_preview.looked_at == aims_direct.looked_at
+    assert aims_preview.tried == aims_direct.tried
+    assert aims_preview.offered == aims_direct.offered
+
+
+def test_select_emplacement_target_slot_isolation_and_blocked_seed_non_empty_reach():
+    """PR #5 Astra fix (c): `select_emplacement` must never borrow another opponent's keep when
+    `target_slot` or `campaign_target` is explicitly passed, and its blocked-seed fallback must
+    never return a tile with zero in-range targets."""
+    from ai import _loader
+
+    emplacement = _loader.load_file(
+        "samurai_emplacement", str(ROOT / "ai" / "brain" / "emplacement.py")
+    )
+
+    other_keeps = {2: (220, 200), 3: (260, 220)}
+    # 1. Explicit target_slot / campaign_target missing from enemy_keeps & forts -> MUST return None
+    assert (
+        emplacement.select_emplacement(
+            39,
+            (100, 200),
+            target_slot=5,
+            enemy_keeps=other_keeps,
+        )
+        is None
+    )
+    assert (
+        emplacement.select_emplacement(
+            39,
+            (100, 200),
+            campaign_target=5,
+            enemy_keeps=other_keeps,
+        )
+        is None
+    )
+
+    # 2. Explicit target_slot=5 has its own fortification (absent from enemy_keeps): targets slot 5 ONLY
+    fort_choice = emplacement.select_emplacement(
+        39,
+        (100, 200),
+        target_slot=5,
+        enemy_keeps=other_keeps,
+        enemy_fortifications={5: [{"x": 320, "y": 200, "type": 78}]},
+    )
+    assert fort_choice is not None
+    assert fort_choice.target_slot == 5
+    assert fort_choice.in_range_targets
+    assert all(t[0] == 320 and t[1] == 200 for t in fort_choice.in_range_targets)
+
+    # 3. Blocked-seed fallback with ALL in-range tiles blocked (while out-of-range unblocked tiles exist)
+    #    MUST return None instead of an out-of-range tile with empty `in_range_targets`!
+    target_pt = (200, 200)
+    raw_reach = 8.0
+    blocked_all_in_reach = {
+        (200 + dx, 200 + dy)
+        for dx in range(-10, 11)
+        for dy in range(-10, 11)
+        if dx * dx + dy * dy <= 10 * 10
+    }
+    tiny_fight = {"reach": {39: raw_reach}}
+    out_of_range_places = [(150, 200), (160, 200), (170, 200)]
+    assert (
+        emplacement.select_emplacement(
+            39,
+            (100, 200),
+            target_slot=2,
+            target_keep=target_pt,
+            blocked=blocked_all_in_reach,
+            places=out_of_range_places,
+            fight=tiny_fight,
+            range_margin=2.0,
+        )
+        is None
+    )
+    assert (
+        emplacement.select_emplacement(
+            39,
+            (100, 200),
+            target_slot=2,
+            target_keep=target_pt,
+            blocked=blocked_all_in_reach,
+            fight=tiny_fight,
+            range_margin=2.0,
+        )
+        is None
+    )
+
+    # 4. When fb_seed is blocked but a single unblocked tile DOES exist inside raw_reach, fallback succeeds
+    #    with that valid unblocked tile AND non-empty `in_range_targets`!
+    unblocked_in_reach = (195, 200)  # distance 5 <= raw_reach 8
+    partial_blocked = blocked_all_in_reach - {unblocked_in_reach}
+    fb_choice = emplacement.select_emplacement(
+        39,
+        (100, 200),
+        target_slot=2,
+        target_keep=target_pt,
+        blocked=partial_blocked,
+        fight=tiny_fight,
+        range_margin=2.0,
+    )
+    assert fb_choice is not None
+    assert fb_choice.used_fallback is True
+    assert fb_choice.place == unblocked_in_reach
+    assert fb_choice.place not in partial_blocked
+    assert len(fb_choice.in_range_targets) > 0

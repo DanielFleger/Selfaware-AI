@@ -162,19 +162,23 @@ class Offer:
         ]
 
 
-def played(offers, count, lead, steps, hits, health, gold):
+def played(offers, count, lead, steps, hits, health, gold, fire=None):
     """(what a wave brings, in gold; the health it costs): the houses that fall - each as surely as its men are still alive
     then - less what that health is worth. `count`: {house: men at it}; `gold`: what a unit of health is worth."""
     if health <= 0 or not count:
         return 0.0, 0.0
     # One volley for the whole wave. Estimate each house's share by the fire
     # its attackers would draw alone at that step. Covered men draw none.
-    fire, local = Fire(hits), {}
+    built_fire = fire is None
+    if built_fire:
+        fire = Fire(hits)
+    local = {}
     for nr, men in count.items():
         lines = offers[nr].lines(men, lead, steps)
         local[nr] = Fire(hits, lines).steps()
-        for line in lines:
-            fire.add(line)
+        if built_fire:
+            for line in lines:
+                fire.add(line)
     weights = [0.0] * len(fire.marks)
     for harm in local.values():
         for i, takes in enumerate(harm):
@@ -295,7 +299,7 @@ def _waves(offers, men, health, hits, steps, gold, least):
         fire = Fire(
             hits, [line for nr, n in count.items() for line in offers[nr].lines(n, lead, steps)]
         )
-        yield count, best
+        yield dict(count), best
 
 
 def _longest(offers, count, least):

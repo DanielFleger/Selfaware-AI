@@ -57,28 +57,24 @@ from itertools import count, islice
 
 
 def _load_native():
-    """Load `ai/_native.py` once as singleton `samurai__native` / `ai._native`, or None if absent."""
-    existing = sys.modules.get("samurai__native") or sys.modules.get("ai._native")
-    if existing is not None:
-        sys.modules.setdefault("samurai__native", existing)
-        sys.modules.setdefault("ai._native", existing)
-        return existing
-    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "_native.py")
-    if not os.path.isfile(path):
-        return None
-    spec = importlib.util.spec_from_file_location("samurai__native", path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["samurai__native"] = module
-    try:
-        spec.loader.exec_module(module)
-    except BaseException:
-        if sys.modules.get("samurai__native") is module:
-            del sys.modules["samurai__native"]
-        return None
-    sys.modules.setdefault("ai._native", module)
-    return module
+    loader = sys.modules.get("samurai__loader") or sys.modules.get("ai._loader")
+    if loader is None:
+        path = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "_loader.py"
+        )
+        if not os.path.isfile(path):
+            return None
+        spec = importlib.util.spec_from_file_location("samurai__loader", path)
+        if spec is None or spec.loader is None:
+            return None
+        loader = importlib.util.module_from_spec(spec)
+        sys.modules["samurai__loader"] = loader
+        try:
+            spec.loader.exec_module(loader)
+        except BaseException:
+            sys.modules.pop("samurai__loader", None)
+            return None
+    return loader.load_native()
 
 
 _native = _load_native()

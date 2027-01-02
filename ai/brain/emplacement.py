@@ -770,7 +770,7 @@ def select_emplacement(
         fb_seed if fb_seed not in blocked_set and in_reach(fb_seed, targets, raw_reach) else None
     )
     if fb is None and candidates:
-        # Pick the best unblocked explicit/generated candidate that reaches at least one target
+        # Pick the best unblocked explicit/generated candidate that still reaches at least one target
         in_range_cands = [pt for pt in candidates if in_reach(pt, targets, raw_reach)]
         if in_range_cands:
             fb = min(
@@ -784,7 +784,7 @@ def select_emplacement(
                 ),
             )
     if fb is None:
-        # Expanding unblocked ring search around `fb_seed` (only tiles still reaching a target)
+        # Expanding unblocked ring search around `fb_seed` (strictly requires >= 1 in-range target)
         max_ring = min(24, max(8, int(math.ceil(raw_reach))))
         for r in range(1, max_ring + 1):
             ring_hits: list[tuple[tuple[int, int, int, int], tuple[int, int]]] = []
