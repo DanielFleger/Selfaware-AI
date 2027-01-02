@@ -191,6 +191,8 @@ VERBS = (
     "guard",  # "units" walk to the tile "to" and stay there
     "move",  # "units" walk to the tile "to", on their way to something; "runs": they are kept there and stay men who run
     "attack",  # "units" attack the unit "target"
+    "attack_ground",  # "units" attack the ground or terrain wall at the tile "to"
+    "attack_building",  # "units" attack the building "building" with correlated UID check
     "burn",  # "units" attack the building "building": her slaves light it
     "raze",  # "units" attack the building "building": her assassins tear it down
     "dig",  # "units" dig the moat marked at the tile "to"
@@ -567,7 +569,11 @@ def lords(folder, config, size):
         "%s-%s" % (one["name"], one["version"])
         for one in extensions(config)
         if one["name"] != HER_EXTENSION
-        and os.path.isdir(os.path.join(folder, "ucp", "plugins", "%s-%s" % (one["name"], one["version"]), "resources", "ai"))
+        and os.path.isdir(
+            os.path.join(
+                folder, "ucp", "plugins", "%s-%s" % (one["name"], one["version"]), "resources", "ai"
+            )
+        )
     ]
     marks = []
     for number, name in enumerate(LORDS, 1):

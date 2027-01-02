@@ -112,6 +112,31 @@ Lua audit probes. Dependency resolution is recorded in `uv.lock`.
 The existing Rust game DLL is in [crates/samurai-kern](crates/samurai-kern/README.md),
 including its explicit 32-bit Windows build command. It is compiled by Windows CI.
 
+### Live game reader, bridge, and kernel safety
+
+The live game reader, command bridge, fairness filter, and Rust game library
+include safety checks that protect matches without changing AI strategy:
+
+- **No broken live snapshots.** If writing a snapshot is interrupted (for
+  example on a full disk or locked file), the reader automatically falls back to
+  the last complete snapshot, detects match endings and restarts immediately,
+  and lets the live viewer read without blocking the game.
+- **No orders hitting the wrong target or stale slot.** Building, wall, and
+  siege commands confirm that the target still exists and still belongs to the
+  same unit or building before the game executes them, keep wall targets exact
+  instead of silently shifting to another wall, and drop refused orders cleanly
+  so units are not left stuck waiting.
+- **No hidden enemy assassins leaking into counts.** Enemy assassins outside
+  normal soldier sight range are excluded from enemy people counts as well as
+  combat threat lists.
+- **No out-of-bounds scans or stale history across matches.** Both the live
+  reader and the Rust game library stay strictly within the game's real unit and
+  building tables and clear saved per-unit history whenever a match restarts or
+  a slot is reused.
+
+For the low-level bridge protocol, wall-flag checks, and memory-layout details,
+see [bridge/README.md](bridge/README.md).
+
 The new `BotRuntime` currently operates on recorded observations. The current
 live bot is `selfaware.runtime.live.erstes_spiel`; its policies and external
 game requirements are preserved. Launch existing modules with `uv run selfaware
