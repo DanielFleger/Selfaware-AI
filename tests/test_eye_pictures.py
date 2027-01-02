@@ -480,6 +480,36 @@ def test_only_the_free_half_of_a_side_is_drawn(tmp_path, game):
 
 
 @node
+def test_a_reload_comes_back_to_what_was_open():
+    """Recording, tick, part of the map and the turn of the camera; nothing of it when the file is gone or he went back to the running game."""
+    page = (ROOT / "ai" / "eye" / "scene.html").read_text(encoding="utf-8")
+    keeps = page[page.index("const KEPT = ") : page.index("function loadSave(")]
+    code = (
+        """
+const store = {}, sessionStorage = {getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; }, removeItem: k => { delete store[k]; }};
+let leave, recordings = [{file: 'a'}, {file: 'b'}], savedGames = [], libraryRequest = null, look = {}, tick = 700, middle = [12, 34], zoom = 9, cameraRotation = 3, looks = 'low';
+const addEventListener = (kind, does) => { leave = does; }, boxes = {recordingList: {}, saveList: {}}, $ = id => boxes[id], pressed = () => {}, draw = () => {}, show = () => {};
+const go = t => { tick = t; }, turnCamera = step => { cameraRotation = (cameraRotation + step + 4) & 3; }, asked = [];
+const selectLibrary = async (kind, value) => { asked.push(value); opened = {kind, value}; tick = 9999; middle = [0, 0]; return true; };
+%s
+const anew = () => { opened = null; look = null; tick = 0; middle = [1, 1]; zoom = 1; cameraRotation = 0; looks = 'whole'; };
+(async () => {
+  const out = [];
+  opened = {kind: 'recording', value: 'b'}; leave(); anew(); await comeBack();
+  out.push([...asked, tick, middle, zoom, cameraRotation, looks, boxes.recordingList.value]);
+  recordings = [{file: 'a'}]; anew(); await comeBack(); out.push([asked.length, opened]);
+  recordings = [{file: 'b'}]; anew(); look = {}; leave(); anew(); await comeBack(); out.push([asked.length, opened]);
+  console.log(JSON.stringify(out));
+})();
+"""
+        % keeps
+    )
+    done = subprocess.run(["node", "-"], input=code, capture_output=True, encoding="utf-8")
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == [["b", 700, [12, 34], 9, 3, "low", "b"], [1, None], [1, None]]
+
+
+@node
 def test_the_keys_change_the_view_as_they_do_in_the_game(tmp_path):
     page = (ROOT / "ai" / "eye" / "scene.html").read_text(encoding="utf-8")
     views = page[page.index("let looks = ") : page.index("const painted = ")]

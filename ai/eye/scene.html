@@ -1350,7 +1350,7 @@ async function groundOf(map) {
   moment(tick); show();
 }
 $('open').onclick = () => $('file').click();
-$('back').onclick = () => location.reload();
+$('back').onclick = () => { opened = null; location.reload(); };
 $('file').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { takeMatch(await unpacked(f), f.name); } catch (error) { setTrouble('{title} lässt sich nicht öffnen: {message}', {title: f.name, message: error.message}); } e.target.value = ''; };
 
 
@@ -1436,7 +1436,26 @@ async function loadLibrary() {
   const results = await Promise.allSettled([json('/recordings'), json('/saves')]);
   const shelf = results[0].value || {recordings: [], folders: []}; ({recordings, folders} = shelf);
   savedGames = results[1].value || [];
-  libraryLoaded = true; drawLibrary();
+  libraryLoaded = true; drawLibrary(); comeBack();
+}
+// What was open when the page is loaded anew: which recording or saved game, its tick, and the part of the map. It is kept for this tab only, and the
+// button back to the running game forgets it.
+const KEPT = 'eye-open', session = what => { try { return what(sessionStorage); } catch { return null; } };  // a local page may block the storage
+let opened = null;  // {kind, value} of the library
+addEventListener('pagehide', () => {
+  session(store => opened && look ? store.setItem(KEPT, JSON.stringify({...opened, tick, middle, zoom, rotation: cameraRotation, looks})) : store.removeItem(KEPT));
+});
+async function comeBack() {
+  let kept = null; try { kept = JSON.parse(session(store => store.getItem(KEPT))); } catch { /* nothing that could be read */ }
+  if (!kept || opened || libraryRequest) return;
+  const from = kept.kind === 'save' ? savedGames.map(one => one.id) : recordings.map(one => one.file);
+  if (!from.includes(kept.value)) return;
+  if (!await selectLibrary(kept.kind, kept.value)) return;
+  $(kept.kind === 'save' ? 'saveList' : 'recordingList').value = kept.value;
+  while (cameraRotation !== kept.rotation && kept.rotation >= 0 && kept.rotation < 4) turnCamera(1);
+  middle = kept.middle; zoom = kept.zoom; if (kept.looks) { looks = kept.looks; pressed(); }
+  if (kept.kind === 'recording') go(kept.tick); else show();
+  draw();
 }
 function loadSave(data) {
   asked++; if (ask) ask.abort();
@@ -1469,13 +1488,13 @@ async function selectLibrary(kind, value) {
     if (kind === 'save') {
       const data = await json('/saves/view?id=' + query, controller.signal);
       if (libraryRequest !== controller) return;
-      $('recordingList').value = ''; loadSave(data);
+      $('recordingList').value = ''; loadSave(data); opened = {kind, value}; return true;
     } else {
       const response = await fetch('/recordings/file?name=' + query, {signal: controller.signal});
       if (!response.ok) throw new Error(response.status);
       const text = await unpacked(await response.blob());
       if (libraryRequest !== controller) return;
-      $('saveList').value = ''; if (takeMatch(text, value)) { look.file = value; piece = {from: null, to: null}; } setLibraryNote(); drawShelf();
+      $('saveList').value = ''; const taken = takeMatch(text, value); if (taken) { look.file = value; piece = {from: null, to: null}; opened = {kind, value}; } setLibraryNote(); drawShelf(); return taken;
     }
   } catch (error) {
     if (error.name !== 'AbortError') setLibraryNote('Die gewählte Datei ließ sich nicht öffnen.', 'The selected file could not be opened.');
