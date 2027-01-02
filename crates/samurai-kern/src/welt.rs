@@ -34,10 +34,29 @@ pub fn weg_aus_plan(ort: (i32, i32), index: i16, laenge: i16, plan: &[u8]) -> Ve
     }
     aus
 }
-const UNIT_LETZTER: i32 = 2499;
-/// DAT_BuildingsState 0x00F98520: +8 Zahl der Plaetze; Datensatz je 0x32C Byte, Felder wie logik.lua (mit 0x14-Versatz)
+const UNIT_SLOTS: i32 = 2500;
+const UNIT_LETZTER: i32 = UNIT_SLOTS - 1;
+/// DAT_BuildingsState 0x00F98520: +8 slot count (OpenSHC BuildingsState.hpp:45 `Building buildings[2000]`);
+/// record size 0x32C bytes, field offsets matching logik.lua (with +0x14 struct offset)
 const GEBAEUDE: usize = 0x00F9_8520;
 const G_SCHRITT: usize = 0x32C;
+const BUILDING_SLOTS: i32 = 2000;
+
+/// OpenSHC UnitsState.hpp:64 `Unit units[2500]` + updateUnits.cpp:62-68:
+/// `maxUnitCount` is exclusive (`highestActiveSlot + 1`), valid IDs are `1..maxUnitCount` (< 2500).
+pub fn unit_slot_range(max_unit_count: i32) -> std::ops::Range<i32> {
+    1..max_unit_count.clamp(1, UNIT_SLOTS)
+}
+
+/// OpenSHC BuildingsState.hpp:45 `Building buildings[2000]` + countFarms.cpp:14:
+/// `maxBuildingsCount` is exclusive (`1..maxBuildingsCount`), capped at 2000 slots (`1..=1999`).
+pub fn building_slot_range(max_buildings_count: i32) -> std::ops::Range<i32> {
+    if (2..=BUILDING_SLOTS).contains(&max_buildings_count) {
+        1..max_buildings_count
+    } else {
+        1..1
+    }
+}
 /// translationMatrix: je Kartenzeile 12 Byte - +0 erstes x, +4 Nummer des ersten Feldes, +8 addXgetTile (gemessen 20.10.:
 /// Zeile y < 200 hat 2y+2 Felder, ab 200 entsprechend weniger; zusammen 80.400)
 const ZEILEN: usize = 0x0233_72F8;
@@ -279,6 +298,18 @@ pub fn war_da(vorher: &[(i32, i16)], nr: i32) -> Option<i16> {
     vorher.binary_search_by_key(&nr, |v| v.0).ok().map(|i| vorher[i].1)
 }
 
+/// Look up the previous tick's value for `(nr, uid)` only when BOTH slot number and unit UID
+/// match (and `uid != 0`), preventing old state carryover when a slot is reused by a new unit.
+pub fn previous_for_unit(history: &[(i32, i32, i16)], nr: i32, uid: i32) -> Option<i16> {
+    if uid == 0 {
+        return None;
+    }
+    history
+        .binary_search_by_key(&nr, |v| v.0)
+        .ok()
+        .and_then(|i| (history[i].1 == uid).then_some(history[i].2))
+}
+
 pub struct Welt {
     pub einheiten: Vec<Einheit>,
     pub gebaeude: Vec<Gebaeude>,
@@ -295,10 +326,10 @@ pub struct Welt {
     pub blind: Vec<Blind>,
     /// Kern 154: Nummer und Art der Einheiten des letzten Lesens (aufsteigend)
     vorher: Vec<(i32, i16)>,
-    /// Kern 154: Nummer und Zustand (state.generic) der Einheiten des letzten Lesens (aufsteigend)
-    vorher_zustand: Vec<(i32, i16)>,
-    /// Kern 155: Nummer und GELESENER Zustand (+704) des letzten Lesens - vorher_zustand haelt den weitergetragenen
-    vorher_roh: Vec<(i32, i16)>,
+    /// Kern 154: slot number, UID, and resolved state (state.generic) from the previous read (sorted by slot)
+    vorher_zustand: Vec<(i32, i32, i16)>,
+    /// Kern 155: slot number, UID, and raw state (+704) from the previous read (sorted by slot)
+    vorher_roh: Vec<(i32, i32, i16)>,
     /// je Feld: Bit 0 geplant, Bit 1 ausgehoben (Stand des letzten Takts); leer = noch keine Aufnahme in dieser Epoche
     graben: Vec<u8>,
     /// Kopie der ganzen Kartenschicht vom letzten Takt (Version 13: einziger Lesepfad der Grabenwache)
@@ -319,10 +350,26 @@ impl Welt {
                einheiten_max: self.einheiten_max, boden: self.boden.clone(), wege: self.wege.clone(), blind: self.blind.clone(), ..Welt::neu() }
     }
 
-    /// Neue Epoche (Laden, neue Partie): die Grabenwache nimmt im naechsten Takt neu auf, ohne Alarm.
+    /// New match / load reset: clear moat buffers and unit-state history so a new match starts cleanly.
     pub fn epoche(&mut self) {
         self.graben.clear();
         self.roh.clear();
+        self.vorher.clear();
+        self.vorher_zustand.clear();
+        self.vorher_roh.clear();
+        self.blind.clear();
+    }
+
+    /// Resolve a unit's effective state using UID-scoped previous raw-state history.
+    pub fn resolve_unit_state(&self, nr: i32, uid: i32, raw_state: i16) -> i16 {
+        zustand_lesen(raw_state, previous_for_unit(&self.vorher_roh, nr, uid))
+    }
+
+    /// Commit this tick's unit-state history (keyed by slot number + UID) for the next tick.
+    fn record_unit_history(&mut self, raw_states: Vec<(i32, i32, i16)>) {
+        self.vorher = self.einheiten.iter().map(|e| (e.nr, e.typ)).collect();
+        self.vorher_zustand = self.einheiten.iter().map(|e| (e.nr, e.uid, e.zustand)).collect();
+        self.vorher_roh = raw_states;
     }
 
     pub fn lesen(&mut self) {
@@ -334,8 +381,10 @@ impl Welt {
         unsafe {
             self.einheiten_max = i32_bei(UNITS_STATE);
             self.blind.clear();
-            let mut roh_jetzt: Vec<(i32, i16)> = Vec::new();
-            for i in 1..=self.einheiten_max.clamp(0, UNIT_LETZTER) {
+            let mut raw_states: Vec<(i32, i32, i16)> = Vec::new();
+            let active_units = unit_slot_range(self.einheiten_max);
+            let unit_end = active_units.end;
+            for i in active_units {
                 let u = UNITS + i as usize * UNIT_GROESSE;
                 let typ = i16_bei(u + 0x8E);
                 if typ <= 0 || i16_bei(u + 0x8C) == 0 || i16_bei(u + 672) != 0 {
@@ -354,19 +403,19 @@ impl Welt {
                         self.wege.push((i, weg_aus_plan(ort, index, laenge, &plan)));
                     }
                 }
+                let uid = i32_bei(u + 0x98);
+                let raw_state = i16_bei(u + 704);
+                raw_states.push((i, uid, raw_state));
+                let zustand = self.resolve_unit_state(i, uid, raw_state);
                 self.einheiten.push(Einheit {
                     nr: i,
-                    uid: i32_bei(u + 0x98),
+                    uid,
                     besitzer: i16_bei(u + 0x96),
                     typ,
                     x: (i16_bei(u + 0xB6) as i32).div_euclid(8),
                     y: (i16_bei(u + 0xB8) as i32).div_euclid(8),
                     leben: i32_bei(u + 968),
-                    zustand: {
-                        let roh = i16_bei(u + 704);
-                        roh_jetzt.push((i, roh));
-                        zustand_lesen(roh, war_da(&self.vorher_roh, i))
-                    },
+                    zustand,
                     zielart: i16_bei(u + 924),
                     zieleinheit: i16_bei(u + 926),
                     zieluid: i32_bei(u + 928),
@@ -420,49 +469,45 @@ impl Welt {
                     gebiet: crate::wege::gebiet(i16_bei(u + 0xB6) as i32 / 8, i16_bei(u + 0xB8) as i32 / 8) as i16,
                 });
             }
-            // Kern 154: Plaetze oberhalb der Zahl sieht die Schleife gar nicht an - auch die werden gemeldet
-            for &(nr, art_vorher) in self.vorher.iter().filter(|v| v.0 > self.einheiten_max.clamp(0, UNIT_LETZTER)) {
+            // Kern 154: report slots above the exclusive active upper bound (clamped strictly inside units[2500])
+            for &(nr, art_vorher) in self.vorher.iter().filter(|v| v.0 >= unit_end && v.0 <= UNIT_LETZTER) {
                 let u = UNITS + nr as usize * UNIT_GROESSE;
                 self.blind.push(Blind { nr, art_vorher, art: i16_bei(u + 0x8E), logik: i16_bei(u + 0x8C), stirbt: i16_bei(u + 672), zustand: i16_bei(u + 704),
                                         leben: i32_bei(u + 968), plaetze: self.einheiten_max });
             }
-            // zweiter Weg, auf dem eine Einheit der Lage des Planers fehlt: sie steht in der Liste, aber ihr Zustand ist 0 (der Planer nimmt
-            // nur Zustand != 0) - gemeldet, wenn er beim letzten Lesen nicht 0 war. Kennzeichen in der Zeile: logik != 0 und stirbt == 0
+            // Second way a unit disappears from planner state: still in list, but resolved state is 0 when the
+            // exact same unit `(nr, uid)` had a non-zero state on the previous tick.
             for e in self.einheiten.iter().filter(|e| e.zustand == 0) {
-                if war_da(&self.vorher_zustand, e.nr).is_some_and(|z| z != 0) {
+                if previous_for_unit(&self.vorher_zustand, e.nr, e.uid).is_some_and(|z| z != 0) {
                     let u = UNITS + e.nr as usize * UNIT_GROESSE;
                     self.blind.push(Blind { nr: e.nr, art_vorher: e.typ, art: e.typ, logik: i16_bei(u + 0x8C), stirbt: i16_bei(u + 672), zustand: 0, leben: e.leben,
                                             plaetze: self.einheiten_max });
                 }
             }
-            self.vorher = self.einheiten.iter().map(|e| (e.nr, e.typ)).collect();
-            self.vorher_zustand = self.einheiten.iter().map(|e| (e.nr, e.zustand)).collect();
-            self.vorher_roh = roh_jetzt;
+            self.record_unit_history(raw_states);
             let anz = i32_bei(GEBAEUDE + 8);
-            if (2..=4000).contains(&anz) {
-                for i in 1..anz {
-                    let b = GEBAEUDE + i as usize * G_SCHRITT;
-                    if i16_bei(b + 0xE4) == 0 {
-                        continue;
-                    }
-                    self.gebaeude.push(Gebaeude {
-                        nr: i,
-                        besitzer: i16_bei(b + 0xEA),
-                        typ: i16_bei(b + 0xE6),
-                        x: i16_bei(b + 0x102),
-                        y: i16_bei(b + 0x104),
-                        leben: i16_bei(b + 0x120),
-                        uid: i32_bei(b + 0xEC),
-                        vorrat: i32_bei(b + 0x198),
-                        grenze: i32_bei(b + 0x19C),
-                        verbund: i16_bei(b + 0x1A6),
-                        ware: i32_bei(b + 0x1A0),
-                        groesse: i32_bei(b + 0x10C),
-                        erreichbar: -9,
-                        feuer: i16_bei(b + 0x2D2),
-                        tor: u8_bei(b + 0x2B7) as i16,
-                    });
+            for i in building_slot_range(anz) {
+                let b = GEBAEUDE + i as usize * G_SCHRITT;
+                if i16_bei(b + 0xE4) == 0 {
+                    continue;
                 }
+                self.gebaeude.push(Gebaeude {
+                    nr: i,
+                    besitzer: i16_bei(b + 0xEA),
+                    typ: i16_bei(b + 0xE6),
+                    x: i16_bei(b + 0x102),
+                    y: i16_bei(b + 0x104),
+                    leben: i16_bei(b + 0x120),
+                    uid: i32_bei(b + 0xEC),
+                    vorrat: i32_bei(b + 0x198),
+                    grenze: i32_bei(b + 0x19C),
+                    verbund: i16_bei(b + 0x1A6),
+                    ware: i32_bei(b + 0x1A0),
+                    groesse: i32_bei(b + 0x10C),
+                    erreichbar: -9,
+                    feuer: i16_bei(b + 0x2D2),
+                    tor: u8_bei(b + 0x2B7) as i16,
+                });
             }
             for i in 1..=TRUPP_LETZTER {
                 let t = TRUPPS + i * TRUPP_SCHRITT;
@@ -801,6 +846,27 @@ mod tests {
     }
 
     #[test]
+    fn openshc_unit_and_building_bounds_are_exclusive_and_capped() {
+        // UnitsState.hpp:64 `Unit units[2500]`, updateUnits.cpp:62-68 `maxUnitCount = highestActiveSlot + 1`
+        assert!(unit_slot_range(-5).is_empty());
+        assert!(unit_slot_range(0).is_empty());
+        assert!(unit_slot_range(1).is_empty());
+        assert_eq!(unit_slot_range(2), 1..2);
+        assert_eq!(unit_slot_range(10), 1..10); // exclusive: highest visited ID is 9, never 10
+        assert_eq!(unit_slot_range(2500), 1..2500); // highest visited ID is 2499
+        assert_eq!(unit_slot_range(9999), 1..2500); // capped strictly below units[2500]
+
+        // BuildingsState.hpp:45 `Building buildings[2000]`, countFarms.cpp:14 `buildingID < maxBuildingsCount`
+        assert!(building_slot_range(-1).is_empty());
+        assert!(building_slot_range(0).is_empty());
+        assert!(building_slot_range(1).is_empty());
+        assert_eq!(building_slot_range(2), 1..2);
+        assert_eq!(building_slot_range(2000), 1..2000); // highest visited ID is 1999
+        assert!(building_slot_range(2001).is_empty(), "above BuildingsState::buildings[2000] rejected");
+        assert!(building_slot_range(4000).is_empty(), "old 4000 upper bound must no longer pass");
+    }
+
+    #[test]
     fn neue_epoche_gibt_keinen_alarm() {
         let jetzt = vec![0, 1, 2, 0];
         let a = graben_vergleich(&[], &jetzt);
@@ -846,5 +912,58 @@ mod tests {
         assert_eq!(feld_aus(&zeilen, 198, 0), None);   // links vor der Zeile
         assert_eq!(feld_aus(&zeilen, 201, 0), None);   // rechts nach der Zeile (Zeile 0 hat 2 Felder)
         assert_eq!(feld_aus(&zeilen, 5, -1), None);
+    }
+
+    #[test]
+    fn epoch_reset_clears_unit_state_history_and_prevents_carryover() {
+        let mut w = Welt::neu();
+        w.graben = vec![1, 2];
+        w.roh = vec![0x4000, 0x4000_0000];
+        w.einheiten = vec![Einheit { nr: 12, uid: 901, typ: 24, zustand: 101, ..Default::default() }];
+        w.record_unit_history(vec![(12, 901, 101)]);
+        w.blind.push(Blind {
+            nr: 12, art_vorher: 24, art: 24, logik: 1, stirbt: 0, zustand: 0, leben: 1000, plaetze: 20,
+        });
+
+        // Before epoch reset, same (slot, uid) carries over nonzero state across single zero tick.
+        assert_eq!(w.resolve_unit_state(12, 901, 0), 101);
+        assert_eq!(previous_for_unit(&w.vorher_zustand, 12, 901), Some(101));
+
+        // Epoch reset clears moat buffers AND all unit-state history arrays.
+        w.epoche();
+        assert!(w.graben.is_empty());
+        assert!(w.roh.is_empty());
+        assert!(w.vorher.is_empty());
+        assert!(w.vorher_zustand.is_empty());
+        assert!(w.vorher_roh.is_empty());
+        assert!(w.blind.is_empty());
+
+        // After epoch reset, even identical slot + UID with raw state 0 MUST NOT inherit prior state.
+        assert_eq!(w.resolve_unit_state(12, 901, 0), 0);
+        assert_eq!(w.resolve_unit_state(12, 902, 0), 0);
+        assert_eq!(previous_for_unit(&w.vorher_zustand, 12, 901), None);
+    }
+
+    #[test]
+    fn reused_unit_slot_with_new_uid_never_inherits_old_nonzero_state() {
+        let mut w = Welt::neu();
+        // Tick T: slot 12 holds unit UID 901 (e.g. Shield) in active nonzero state 101.
+        w.einheiten = vec![Einheit { nr: 12, uid: 901, typ: 60, zustand: 101, ..Default::default() }];
+        w.record_unit_history(vec![(12, 901, 101)]);
+
+        // Same unit (slot 12, UID 901) with one tick of raw state 0 carries over 101 (Kern 155).
+        assert_eq!(w.resolve_unit_state(12, 901, 0), 101);
+        assert_eq!(previous_for_unit(&w.vorher_zustand, 12, 901), Some(101));
+
+        // Slot 12 reused in the SAME epoch by a brand-new unit UID 902 (e.g. Archer) with initial state 0:
+        // MUST stay 0 and MUST NOT inherit UID 901's old nonzero state or trigger prior-state lookup!
+        assert_eq!(w.resolve_unit_state(12, 902, 0), 0);
+        assert_eq!(previous_for_unit(&w.vorher_zustand, 12, 902), None);
+
+        // Zero UID (uninitialized) never inherits prior state either.
+        w.einheiten = vec![Einheit { nr: 12, uid: 0, typ: 22, zustand: 5, ..Default::default() }];
+        w.record_unit_history(vec![(12, 0, 5)]);
+        assert_eq!(w.resolve_unit_state(12, 0, 0), 0);
+        assert_eq!(previous_for_unit(&w.vorher_zustand, 12, 0), None);
     }
 }

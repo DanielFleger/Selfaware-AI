@@ -236,6 +236,8 @@ class Bridge:
     def answer(self, c):
         """reply(), with the warning in front for the words of `late_warning`: the bridge stamps an order for units
         when it works its queue off, and its warning then stands in whatever answer comes next."""
+        if "dispatchStatus" in c:
+            return self.reply(c)
         word = [w for w in hands.COMMANDS if w in c][0]
         late = [
             "[villagestudio]: ABSENDER: Eintrag 5 passt nicht (Art 28, Zustand 0) - Befehl 28 nicht gestempelt"
@@ -243,6 +245,12 @@ class Bridge:
         return (late if word in self.late_warning else []) + self.reply(c)
 
     def reply(self, c):
+        if "dispatchStatus" in c:
+            ref = c["dispatchStatus"].get("ref", "")
+            return [
+                "[villagestudio]: DISPATCH_RESULT ref=%s status=dispatched reason=ok art=9 commands=2 tick=9"
+                % ref
+            ]
         word = [w for w in hands.COMMANDS if w in c][0]
         if self.silent.get(word, 0) > 0:
             self.silent[word] -= 1

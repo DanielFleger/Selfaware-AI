@@ -78,7 +78,8 @@ class Game:
 
     def unit(self, nr, kind, owner, tile, health=(100, 100), state=1, **more):
         at, (x, y) = UNITS + nr * 0x490, tile
-        self.put(UNIT_COUNT, "<i", max(nr, struct.unpack("<i", self.read(UNIT_COUNT, 4))[0]))
+        # the last used place + 1. source: OpenSHC spawnUnit.cpp and updateUnits.cpp, maxUnitCount
+        self.put(UNIT_COUNT, "<i", max(nr + 1, struct.unpack("<i", self.read(UNIT_COUNT, 4))[0]))
         self.put(at + 0x8C, "<HH", 2, kind)
         self.put(at + 0x96, "<Hi", owner, 1000 + nr)
         self.put(at + 0xC4, "<hh", x, y)
@@ -112,7 +113,7 @@ class Game:
     def building(self, nr, kind, owner, corner, side=3, entry=None, workers=(), places=0, **more):
         at, (x, y) = BUILDINGS + nr * 0x32C, corner
         many = struct.unpack("<i", self.read(BUILDING_COUNT, 4))[0]
-        self.put(BUILDING_COUNT, "<i", max(nr, many))
+        self.put(BUILDING_COUNT, "<i", max(nr + 1, many))  # the last used place + 1, too
         self.put(at + 0xD0, "<hh", 2, kind)
         self.put(at + 0xD6, "<hi", owner, 5000 + nr)
         self.put(at + 0xEE, "<hh", x, y)

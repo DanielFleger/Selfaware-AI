@@ -68,6 +68,7 @@ import contextlib
 import ctypes
 import datetime
 import importlib.util
+import inspect
 import io
 import json
 import math
@@ -123,6 +124,30 @@ def load(name, *parts):
     return module
 
 
+_ACCEPTS_KWARG_CACHE: dict[tuple[int, str], tuple[object, bool]] = {}
+
+
+def _accepts_kwarg(fn, name):
+    """True when `fn` accepts keyword argument `name` (or **kwargs)."""
+    target = getattr(fn, "__func__", fn)
+    key = (id(target), name)
+    hit = _ACCEPTS_KWARG_CACHE.get(key)
+    if hit is not None and hit[0] is target:
+        return hit[1]
+    try:
+        params = inspect.signature(target).parameters
+    except (TypeError, ValueError):
+        res = False
+    else:
+        res = name in params or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+        )
+    if len(_ACCEPTS_KWARG_CACHE) > 2048:
+        _ACCEPTS_KWARG_CACHE.clear()
+    _ACCEPTS_KWARG_CACHE[key] = (target, res)
+    return res
+
+
 hands = load("samurai_hands", "ai", "hands", "hands.py")
 wire = load("samurai_wire", "ai", "hands", "wire.py")
 economy = load("samurai_economy", "ai", "brain", "economy.py")
@@ -149,13 +174,23 @@ taught = load("samurai_memory", "ai", "record", "memory.py")
 MATCHES = os.path.join(
     REPO, "data", "research", "matches"
 )  # one record per match (ai/record/record.py)
-LEARNED = os.path.join(REPO, "data", "research", "lernen")  # what all her matches have taught (ai/record/memory.py)
+LEARNED = os.path.join(
+    REPO, "data", "research", "lernen"
+)  # what all her matches have taught (ai/record/memory.py)
 SAMURAI = 17  # source: measured 22.12.2026, probe 1 - the eye shows aiType 17 on the abbot's place, which is SamurAI's
 HER_COMPUTER = (
     SAMURAI - 1
 )  # source: measured 24.12.2026 - the Rat read aiType 2 and computer player (currentAI) 1; hers by the same rule
 # what an order for her units goes at, for hands.order; the verbs not named here are walks to a tile
-WHAT = {"attack": "unit", "burn": "building", "raze": "building", "dig": "dig", "fill": "fill"}
+WHAT = {
+    "attack": "unit",
+    "attack_building": "building",
+    "attack_ground": "attack_ground",
+    "burn": "building",
+    "raze": "building",
+    "dig": "dig",
+    "fill": "fill",
+}
 # the parts of her council in which something may go wrong (army.Council._part)
 PARTS = {
     "strike": "Schlag",
@@ -484,7 +519,9 @@ NO_MESSAGES = (
 )
 ALREADY_EXISTS = 183  # source: WinError.h ERROR_ALREADY_EXISTS
 LOG_NAME = "SAI_samurai_lauf.txt"
-LOGS = os.environ.get("SAMURAI_LOGS")  # the package for other people's PCs keeps them beside itself (tools/windows/play_package)
+LOGS = os.environ.get(
+    "SAMURAI_LOGS"
+)  # the package for other people's PCs keeps them beside itself (tools/windows/play_package)
 LOG = os.path.join(LOGS or os.path.expanduser("~/Documents/DD-Berichte/SAI"), LOG_NAME)
 # what the command channel prints for every order to units ("BEFEHL Tick ..."): into a file of its own, not into
 # her window - a quarter of the lines there were such lines (the second checker's P17, team probe 13)
@@ -673,7 +710,10 @@ class Player:
         # market took no purchase of hers; the gold that lay ready for her defence at her last view with the lists
         self.barren, self.shut, self.chest_seen = {}, {}, 0
         self.peasant_for = "work"  # what the next peasant is for (weighed)
-        self.inn_pays, self.next_code = None, None  # the same for her next inns alone, and what her next building is
+        self.inn_pays, self.next_code = (
+            None,
+            None,
+        )  # the same for her next inns alone, and what her next building is
         self.next_pays = None  # within how many ticks the gold of her next building comes back, whoever has it now (held_up)
         self.back = None  # within how many ticks her castle would bring back the gold her fighters hold back (held_up)
         # the parts of her stockpile in the list of this view (None without it); whether a ware she wanted to
@@ -712,6 +752,8 @@ class Player:
         self.strike_first = False  # whether the men of a strike come before that (strike.Strikes.first)
         self.ring_stone = mason.SMALL_STONE  # what her ring still takes, before it is planned what it took elsewhere
         self.ring_tick, self.ring_work, self.raid_size = None, None, 0
+        self._building_meta = {}
+        self._last_dispatch_outcomes = []
         self.disbanded = set()  # the slaves who become peasants again, until the eye shows them as such
         self.gates_open = {}  # {number of a gate of hers: the tick she last held it open for those who go out (ai/brain/gate.py)}
         self.water = None  # the moat around her granary (ditch.Ditch)
@@ -943,7 +985,8 @@ class Player:
         self.met[view.get("seed")] = view["tick"]
         if view.get("dodge_failed"):
             self.once(
-                "Takt %d: Das Ausweichen vor Pfeilen im Spiel bricht mit einem Fehler ab." % view["tick"]
+                "Takt %d: Das Ausweichen vor Pfeilen im Spiel bricht mit einem Fehler ab."
+                % view["tick"]
             )
         if self.leaving:
             self.let_go(view)
@@ -1643,6 +1686,8 @@ class Player:
         if units:
             self.lock(tick, units, self.slot)
             self.see_fall(picture, units)
+        if seen and isinstance(seen.get("buildings"), dict):
+            picture["building_meta"] = self._update_building_meta(seen["buildings"])
         if seen and picture["home"] is not None:
             listed = picture["listed"] = seen["buildings"]
             standing = [enemy for enemy in picture["enemies"] if enemy in picture["keeps"]]
@@ -1694,6 +1739,31 @@ class Player:
         picture["fills"], picture["spades"] = self.fills, self.council.spades(picture)
         self.survey(view, picture, seen)
         return picture
+
+    def _update_building_meta(self, listed):
+        """Record live building UID, type, and owner per slot from the snapshot building table."""
+        cols = listed.get("columns") or () if isinstance(listed, dict) else ()
+        if not all(name in cols for name in ("number", "owner", "type")):
+            return {}
+        i_nr, i_own, i_typ = cols.index("number"), cols.index("owner"), cols.index("type")
+        i_uid = cols.index("uid") if "uid" in cols else None
+        i_hp = cols.index("health") if "health" in cols else None
+        i_st = cols.index("state") if "state" in cols else None
+        building_meta = {}
+        for row in listed.get("rows") or ():
+            if i_st is not None and row[i_st] == 3:
+                continue
+            if i_hp is not None and int(row[i_hp]) <= 0:
+                continue
+            bnr = int(row[i_nr])
+            buid = int(row[i_uid]) if (i_uid is not None and row[i_uid] is not None) else 0
+            building_meta[bnr] = {
+                "uid": buid,
+                "type": int(row[i_typ]),
+                "owner": int(row[i_own]),
+            }
+        self._building_meta = building_meta
+        return building_meta
 
     @staticmethod
     def rulers(view):
@@ -1991,7 +2061,9 @@ class Player:
             """For each tile the one where a shooter of hers can stand who walks there from her keep, None when he cannot."""
             road, team = self.roads.map, {self.slot, *picture["allies"]}
             on_map = roads.ways.on_map
-            stand = [road.footing(t, self.home, army.ARAB_ARCHER) if on_map(t) else None for t in tiles]
+            stand = [
+                road.footing(t, self.home, army.ARAB_ARCHER) if on_map(t) else None for t in tiles
+            ]
             start = road.footing(army.beside(self.home), self.home, army.ARAB_ARCHER)
             goals = {t for t in stand if t is not None}
             found = road.ways(army.ARAB_ARCHER, start, goals, team=team) if goals else {}
@@ -2799,7 +2871,9 @@ class Player:
             return None
         return army.Moat(
             work.men,
-            0 if keep_first else self.raid_size,  # no raid takes her diggers off the ring around her lord
+            0
+            if keep_first
+            else self.raid_size,  # no raid takes her diggers off the ring around her lord
             lambda idle, busy: self.mason.spades(self.roads.lay(), idle, busy) if idle else {},
             lambda tile: self.mason.far(self.roads.map, tile),
         )
@@ -2816,7 +2890,11 @@ class Player:
             return
         water = self.water
         # the ring around her keep comes first: her lord and everybody at her fire are inside it, and whoever digs takes the nearest mark
-        if water is None and self.mason.small and (self.mason.planning() or self.ring_work and self.ring_work.men):
+        if (
+            water is None
+            and self.mason.small
+            and (self.mason.planning() or self.ring_work and self.ring_work.men)
+        ):
             return
         if water is None and self.council.raids.waits(self.council.without_diggers(picture)):
             return
@@ -2878,7 +2956,11 @@ class Player:
             return
         busy = self.ring_work and self.ring_work.men or builder.asked and not builder.ring
         every = mason.EVERY if busy or self.ring_work and self.ring_work.lay else mason.MONTH
-        if self.ring_tick is not None and 0 <= tick - self.ring_tick < every and not builder.planned():
+        if (
+            self.ring_tick is not None
+            and 0 <= tick - self.ring_tick < every
+            and not builder.planned()
+        ):
             return
         self.ring_tick, self.ring_work = tick, None
         # the ring around her keep alone comes first: it is closed long before the other. Its ground is kept free from now on - later
@@ -2890,7 +2972,9 @@ class Player:
         if not builder.ready() or builder.small != small:
             if builder.none:
                 self.no_ring(tick)
-                if builder.small and not builder.begun:  # then the one around all that is hers, at a later look
+                if (
+                    builder.small and not builder.begun
+                ):  # then the one around all that is hers, at a later look
                     self.no_close_ring, builder.none = True, False
                 return
             gate = (
@@ -2912,7 +2996,9 @@ class Player:
         self.ring_stands(tick, builder.shut, builder.holds, builder.look(tick, m))
         stone = max(0, picture["stone"] - self.keep.get(works.STONE, 0))
         has = {mason.STONE: stone, mason.WOOD: picture["wood"]}
-        kept = 0 if builder.small else self.raid_size  # no raid takes her diggers off the ring around her lord
+        kept = (
+            0 if builder.small else self.raid_size
+        )  # no raid takes her diggers off the ring around her lord
         crew = len(self.council.diggers) + max(
             0, self.council.raids.waits(self.council.without_diggers(picture)) - kept
         )
@@ -2931,13 +3017,24 @@ class Player:
             self.ring_prices(self.buying or {}),
             crew,
             more,
-            lambda men: men * army.PRICE[army.SLAVE]
-            + army.strike.aims.work_lost(picture, men, min(threat.lasts, mason.PAYS_BACK)),
+            lambda men: (
+                men * army.PRICE[army.SLAVE]
+                + army.strike.aims.work_lost(picture, men, min(threat.lasts, mason.PAYS_BACK))
+            ),
         )
         self.ring_work = work
-        if not builder.begun and not work.lay:  # so that a match without a ring tells what it was worth to her
+        if (
+            not builder.begun and not work.lay
+        ):  # so that a match without a ring tells what it was worth to her
             worth = round(mason.saves(threat))
-            self.note("event", tick, name="ring_waits", small=int(builder.small), worth=worth, men=crew + more)
+            self.note(
+                "event",
+                tick,
+                name="ring_waits",
+                small=int(builder.small),
+                worth=worth,
+                men=crew + more,
+            )
         if work.lay or work.men:
             self.lay_ring(tick, picture, m, work, has, threat)
 
@@ -3385,7 +3482,9 @@ class Player:
                         water,
                         " mit Zugbrücke" if gate.bridge else "",
                         *gate.front,
-                        ", davor %d Felder niedrige Mauer" % line if set(builder.missing(m)["low"]) & set(work.lay) else "",
+                        ", davor %d Felder niedrige Mauer" % line
+                        if set(builder.missing(m)["low"]) & set(work.lay)
+                        else "",
                         round(mason.at_stake(threat, 0, min(threat.lasts, mason.PAYS_BACK))),
                         ("%.1f" % price[mason.STONE]).replace(".", ","),
                         work.men,
@@ -4536,10 +4635,14 @@ class Player:
                 )
             return
         if because["reason"] == "covers_strike":
-            if self.once_for("cover", (because["place"], self.council.escort.plan and self.council.escort.plan.foe)):
+            if self.once_for(
+                "cover",
+                (because["place"], self.council.escort.plan and self.council.escort.plan.foe),
+            ):
                 self.say(
                     "Takt %d: %d Schützen gehen mit gegen Platz %d: Sie schießen seine Schützen neben den Gebäuden ab, bevor "
-                    "ihre Meuchelmörder dort hineingehen." % (tick, len(self.council.escort.out), because["place"])
+                    "ihre Meuchelmörder dort hineingehen."
+                    % (tick, len(self.council.escort.out), because["place"])
                 )
             return
         if because["reason"] == "harries":
@@ -4548,7 +4651,13 @@ class Player:
                 self.say(
                     "Takt %d: %d berittene Bogenschützen reiten nach (%d,%d) und schießen von dort auf %d Leute von Platz %d. "
                     "Kommt ein Kämpfer nahe, reiten sie weiter."
-                    % (tick, len(self.council.riders.out), *spot.tile, len(spot.prey), because["place"])
+                    % (
+                        tick,
+                        len(self.council.riders.out),
+                        *spot.tile,
+                        len(spot.prey),
+                        because["place"],
+                    )
                 )
             return
         if because["reason"] == "rings_home":
@@ -4811,18 +4920,181 @@ class Player:
             return
         if self.press is not None:  # what her quick hand would still tell them is out of date now
             self.press.let_be(self.slot, {nr for order, *_ in go for nr in order["units"]})
-        try:
-            answers = self.hands.order([(order["units"], what, aim) for order, what, aim, _ in go])
-        except hands.NoAnswer:
-            for order, *_ in go:
-                self.council.forget(order["units"])
-            raise
-        except hands.NotStamped:
-            answers = [hands.Told("not_stamped")] * len(go)
-        if self.hands.stopped:
+        real_hands = callable(getattr(self.hands, "send", None)) and callable(
+            getattr(self.hands, "stamped", None)
+        )
+        has_attack_wall = callable(getattr(self.hands, "attack_wall", None))
+        has_attack_building = callable(getattr(self.hands, "attack_building", None))
+        building_meta = getattr(self, "_building_meta", None) or {}
+
+        def _use_wall_dispatch(what):
+            return what == "attack_ground" and (has_attack_wall or real_hands)
+
+        def _use_building_dispatch(order, what, aim):
+            if what != "building" or not has_attack_building:
+                return False
+            return (
+                order.get("verb") == "attack_building"
+                or order.get("target_uid") is not None
+                or order.get("target_kind") is not None
+                or real_hands
+                or int(aim) in building_meta
+            )
+
+        std_indices = [
+            idx
+            for idx, (order, what, aim, _first) in enumerate(go)
+            if not _use_wall_dispatch(what) and not _use_building_dispatch(order, what, aim)
+        ]
+        wall_indices = [
+            idx for idx, (_order, what, _aim, _first) in enumerate(go) if _use_wall_dispatch(what)
+        ]
+        bldg_indices = [
+            idx
+            for idx, (order, what, aim, _first) in enumerate(go)
+            if _use_building_dispatch(order, what, aim)
+        ]
+        answers = [None] * len(go)
+        outcomes = {}
+        if std_indices:
+            try:
+                std_answers = self.hands.order(
+                    [(go[idx][0]["units"], go[idx][1], go[idx][2]) for idx in std_indices]
+                )
+            except hands.NoAnswer:
+                for order, *_ in go:
+                    self.council.forget(order["units"])
+                raise
+            except hands.NotStamped:
+                std_answers = [hands.Told("not_stamped")] * len(std_indices)
+            for idx, ans in zip(std_indices, std_answers, strict=True):
+                answers[idx] = ans
+        if wall_indices:
+            if has_attack_wall:
+                for idx in wall_indices:
+                    order, _what, aim, _first = go[idx]
+                    place_slot = int((order.get("because") or {}).get("place", 0) or 0)
+                    try:
+                        res = self.hands.attack_wall(
+                            order["units"],
+                            tuple(aim),
+                            owner=place_slot if place_slot > 0 else None,
+                            exact=True,
+                        )
+                    except hands.NoAnswer:
+                        for j in range(len(go)):
+                            if answers[j] is None:
+                                self.council.forget(go[j][0]["units"])
+                        raise
+                    except hands.NotStamped:
+                        answers[idx] = hands.Told("not_stamped")
+                        continue
+                    if isinstance(res, hands.DispatchOutcome) or (
+                        hasattr(res, "ok") and hasattr(res, "commands")
+                    ):
+                        outcomes[idx] = res
+                        if bool(res.ok) and int(getattr(res, "commands", 0)) > 0:
+                            answers[idx] = hands.Told(
+                                "queued", spot=getattr(res, "spot", None) or tuple(aim), place=1
+                            )
+                        else:
+                            answers[idx] = hands.Told("refused")
+                    elif res:
+                        answers[idx] = hands.Told("queued", spot=tuple(aim), place=1)
+                    else:
+                        answers[idx] = hands.Told("refused")
+            else:
+                wall_cmds = []
+                for idx in wall_indices:
+                    order, _what, aim, _first = go[idx]
+                    place_slot = int((order.get("because") or {}).get("place", 0) or 0)
+                    wall_cmds.append(
+                        {
+                            "player": self.slot,
+                            "angriff": {
+                                "einheiten": [int(nr) for nr in order["units"]],
+                                "mauer": {
+                                    "x": int(aim[0]),
+                                    "y": int(aim[1]),
+                                    "owner": place_slot,
+                                    "exact": True,
+                                },
+                            },
+                        }
+                    )
+                try:
+                    wall_lines = self.hands.send(wall_cmds)
+                    wall_text = self.hands.stamped(wall_lines)
+                    parsed_wall = hands.parse_dispatch_results(wall_lines)
+                    queued_places = [int(p) for p in hands.QUEUED.findall(wall_text)]
+                    for pos_i, idx in enumerate(wall_indices):
+                        aim = go[idx][2]
+                        if pos_i < len(parsed_wall):
+                            out_w = parsed_wall[pos_i]
+                            outcomes[idx] = out_w
+                            if out_w.ok and out_w.commands > 0:
+                                answers[idx] = hands.Told(
+                                    "queued", spot=out_w.spot or tuple(aim), place=1
+                                )
+                            else:
+                                answers[idx] = hands.Told("refused")
+                        elif pos_i < len(queued_places):
+                            answers[idx] = hands.Told(
+                                "queued", spot=tuple(aim), place=queued_places[pos_i]
+                            )
+                        else:
+                            answers[idx] = hands.Told("refused")
+                except hands.NoAnswer:
+                    for j in range(len(go)):
+                        if answers[j] is None:
+                            self.council.forget(go[j][0]["units"])
+                    raise
+                except hands.NotStamped:
+                    for idx in wall_indices:
+                        answers[idx] = hands.Told("not_stamped")
+        if bldg_indices:
+            for idx in bldg_indices:
+                order, _what, aim, _first = go[idx]
+                meta_b = building_meta.get(int(aim)) or {}
+                b_uid = order.get("target_uid")
+                if b_uid is None and meta_b.get("uid"):
+                    b_uid = int(meta_b["uid"])
+                b_kind = order.get("target_kind")
+                if b_kind is None and meta_b.get("type") is not None:
+                    b_kind = int(meta_b["type"])
+                try:
+                    fn_ab = self.hands.attack_building
+                    ab_kw = {}
+                    if b_uid is not None and int(b_uid) > 0 and _accepts_kwarg(fn_ab, "target_uid"):
+                        ab_kw["target_uid"] = int(b_uid)
+                    if b_kind is not None and _accepts_kwarg(fn_ab, "target_kind"):
+                        ab_kw["target_kind"] = int(b_kind)
+                    res = fn_ab(order["units"], int(aim), **ab_kw)
+                except hands.NoAnswer:
+                    for j in range(len(go)):
+                        if answers[j] is None:
+                            self.council.forget(go[j][0]["units"])
+                    raise
+                except hands.NotStamped:
+                    answers[idx] = hands.Told("not_stamped")
+                    continue
+                if isinstance(res, hands.DispatchOutcome) or (
+                    hasattr(res, "ok") and hasattr(res, "commands")
+                ):
+                    outcomes[idx] = res
+                    if bool(res.ok) and int(getattr(res, "commands", 0)) > 0:
+                        answers[idx] = hands.Told("queued", spot=None, place=1)
+                    else:
+                        answers[idx] = hands.Told("refused")
+                elif res:
+                    answers[idx] = hands.Told("queued", spot=None, place=1)
+                else:
+                    answers[idx] = hands.Told("refused")
+        if getattr(self.hands, "stopped", None):
             units, ticks = self.hands.stopped
             self.note("event", tick, name="halted", units=units, ticks=ticks)
-        for (order, what, aim, first), told in zip(go, answers, strict=True):
+        self._last_dispatch_outcomes = []
+        for idx, ((order, what, aim, first), told) in enumerate(zip(go, answers, strict=True)):
             verb, units = order["verb"], order["units"]
             line = {name: order[name] for name in ("verb", "mode", "units", "because")}
             if what in hands.TO_A_TILE:
@@ -4831,7 +5103,22 @@ class Player:
                 if what == "run":
                     line["runs"] = True
             else:
-                line[army.AIM[verb]] = list(aim) if what in ("dig", "fill") else aim
+                line[army.AIM.get(verb, "building")] = (
+                    list(aim) if what in ("dig", "fill", "attack_ground") else aim
+                )
+            out_meta = outcomes.get(idx)
+            if out_meta is not None:
+                self._last_dispatch_outcomes.append(
+                    {
+                        "tick": int(tick),
+                        "verb": verb,
+                        "units": list(units),
+                        "answer": told.answer,
+                        "status": str(getattr(out_meta, "status", "")),
+                        "reason": str(getattr(out_meta, "reason", "")),
+                        "commands": int(getattr(out_meta, "commands", 0)),
+                    }
+                )
             self.note("order", tick, **line, answer=told.answer)
             if told.answer == "no_way":
                 self.no_way[verb, tuple(aim)] = first
@@ -4841,16 +5128,29 @@ class Player:
                     % ((tick,) + tuple(aim))
                 )
             elif told.answer == "refused":
-                self.once(
-                    "Takt %d: Die Lord-Sperre des Befehlskanals hat den Angriff auf Einheit %d verworfen."
-                    % (tick, aim)
-                )
+                if what in hands.TO_A_TILE or what in ("attack_ground", "building"):
+                    self.council.forget(units)
+                if what in ("attack_ground", "building"):
+                    reason_s = (
+                        getattr(out_meta, "reason", "rejected")
+                        if out_meta is not None
+                        else "rejected"
+                    )
+                    self.once(
+                        "Takt %d: Der Befehl auf Ziel %s wurde verworfen (%s)."
+                        % (tick, aim, reason_s)
+                    )
+                else:
+                    self.once(
+                        "Takt %d: Die Lord-Sperre des Befehlskanals hat den Angriff auf Einheit %s verworfen."
+                        % (tick, aim)
+                    )
             elif told.answer == "queued" and what in hands.TO_A_TILE:
                 self.no_way.pop((verb, tuple(aim)), None)
                 self.council.taken(units, told.spot)
             elif told.answer == "queued" and what in hands.AT_UNITS:
                 self.council.queued(aim, told.place)
-        if answers[0].answer == "not_stamped":
+        if any(told.answer == "not_stamped" for told in answers):
             self.halt(tick, "Ein Befehl an ihre Einheiten")
 
     def orchard(self, tick):
@@ -5025,7 +5325,12 @@ class Player:
         Around each of the best trees the game is asked for every place; of those whose entrance lies nearest to the tree -
         beside it where that is free - she takes the one that brings most wood, and looks at the next tree as long as that
         one could bring more."""
-        hut, fits, woods, best = self.table[growth.HUT], self.allowed(growth.HUT), self.woods(), None
+        hut, fits, woods, best = (
+            self.table[growth.HUT],
+            self.allowed(growth.HUT),
+            self.woods(),
+            None,
+        )
         trees = self.hut_trees()
         for wood, tree in trees[:SEARCHES]:
             if best is not None and best[0] >= wood:
@@ -5198,7 +5503,11 @@ class Player:
             return
         if self.wood_budget(picture) < self.elsewhere[1]:
             return
-        months, coming, share = economy.PAYBACK_MONTHS, self.wood_coming(), self.delivered(works.WOOD)
+        months, coming, share = (
+            economy.PAYBACK_MONTHS,
+            self.wood_coming(),
+            self.delivered(works.WOOD),
+        )
         choices = []
         for at, lost in zip(self.huts, self.hut_losses(), strict=True):
             if at in self.hut_numbers and not self.foe_near(view, picture, seen, at):
@@ -6469,7 +6778,9 @@ class Player:
         aim = {} if best == "work" else {"aim": best}
         self.note("event", tick, name="peasant_for", weighs=weighs, **aim)
         told = ", ".join("%s %.3f" % (PEASANT_TEXT[use], gold) for use, gold in weighs.items())
-        self.say("Takt %d: Der nächste Bauer: %s (Gold je Takt: %s)." % (tick, PEASANT_TEXT[best], told))
+        self.say(
+            "Takt %d: Der nächste Bauer: %s (Gold je Takt: %s)." % (tick, PEASANT_TEXT[best], told)
+        )
 
     def castle_wants(self, picture, s, tick):
         """The gold her castle has a use for now: the wood and the gold of all she would build next as far as it brings its price back
@@ -6481,7 +6792,10 @@ class Player:
         wanted, lots = self.shopping(picture, s, tick)
         codes = [code for code, _chosen in wanted]
         gold = lots * economy.LOT * price + sum(self.price[code]["gold"] for code in codes)
-        if not codes and self.next_code not in (None, economy.INN):  # what she has to save for yet (saves_for)
+        if not codes and self.next_code not in (
+            None,
+            economy.INN,
+        ):  # what she has to save for yet (saves_for)
             gold += self.price[self.next_code]["gold"]
             gold += max(0, self.cost[self.next_code] - picture["wood"]) * price
         inn = self.inns_due and economy.INN in self.price and economy.INN not in self.no_place
@@ -6890,7 +7204,9 @@ class Player:
             # what finds no place but on the ground of the ring she has only planned gets it: her castle comes first, and the ring is
             # planned anew around it (mason.outgrown)
             fits = self.allowed(code, gives_way=True)
-            place = self.hands.place(self.table[code], around, self.bad, reach, fits, self.known_places)
+            place = self.hands.place(
+                self.table[code], around, self.bad, reach, fits, self.known_places
+            )
         return place, around
 
     def far_field(self, tick, around, fits):
@@ -7183,7 +7499,10 @@ def learn(paths, say):
             found = taught.read(path)
             taught.keep(found, LEARNED)
         except Exception as error:
-            say("Aus der Partie %s konnte ich nichts lernen (%s: %s)." % (os.path.basename(path), type(error).__name__, error))
+            say(
+                "Aus der Partie %s konnte ich nichts lernen (%s: %s)."
+                % (os.path.basename(path), type(error).__name__, error)
+            )
             continue
         for match in found:
             say(taught.tell(match))
@@ -7268,7 +7587,10 @@ class Eye:
                 return None, None
             if self.known != (text, written):
                 view = whole_view(text)
-                self.known, self.shown = (text, written), (None, None) if view is None else (view, written)
+                self.known, self.shown = (
+                    (text, written),
+                    (None, None) if view is None else (view, written),
+                )
             return self.shown
 
 
