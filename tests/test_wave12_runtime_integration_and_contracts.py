@@ -280,9 +280,13 @@ def _make_player(
 
 
 def test_wave12d_mind_to_hand_contract_complete_and_disjoint():
-    """Every key in `HAND_CONSUMED_FIELDS` MUST be consumed by `ai/run.py` or `ai/brain/army.py`,
-    exposed by `DecisionBundle.hand_directives()`, and strictly disjoint from `TELEMETRY_ONLY_FIELDS`
-    and `tools/creator.py:TELEMETRY_ONLY_MIND_OUTPUTS`."""
+    """Bidirectional Mind->Hand contract enforcement (Opus B6):
+    1. Every key in `HAND_CONSUMED_FIELDS` MUST be consumed by `ai/run.py` or `ai/brain/army.py`,
+       exposed by `DecisionBundle.hand_directives()`, and strictly disjoint from
+       `TELEMETRY_ONLY_FIELDS` and `tools/creator.py:TELEMETRY_ONLY_MIND_OUTPUTS`.
+    2. ZERO keys in `TELEMETRY_ONLY_FIELDS` may be read as Mind intent params or directives
+       in `ai/run.py` or `ai/brain/army.py`!
+    3. `tools/creator.py:TELEMETRY_ONLY_MIND_OUTPUTS` MUST match `TELEMETRY_ONLY_FIELDS` 1:1."""
     run_src = (REPO / "ai" / "run.py").read_text(encoding="utf-8")
     army_src = (REPO / "ai" / "brain" / "army.py").read_text(encoding="utf-8")
     hand_src = run_src + "\n" + army_src
@@ -297,7 +301,12 @@ def test_wave12d_mind_to_hand_contract_complete_and_disjoint():
         consumed_flat |= c_set
         telemetry_flat |= t_set
 
-    # Every consumed key MUST be actively referenced in `ai/run.py` or `ai/brain/army.py`
+    # Verify Opus B6 moved active Hand actuators out of telemetry-only into HAND_CONSUMED_FIELDS
+    for actuator_key in ("home_collapse", "uncovered_threat_gold", "effective_recruit_floor"):
+        assert actuator_key in HAND_CONSUMED_FIELDS["military"]
+        assert actuator_key not in TELEMETRY_ONLY_FIELDS["military"]
+
+    # Direction 1: Every consumed key MUST be actively referenced in `ai/run.py` or `ai/brain/army.py`
     missing_in_hand = [
         key
         for key in sorted(consumed_flat)
@@ -305,15 +314,32 @@ def test_wave12d_mind_to_hand_contract_complete_and_disjoint():
     ]
     assert missing_in_hand == [], f"HAND_CONSUMED_FIELDS not referenced in Hand: {missing_in_hand}"
 
-    # Every telemetry-only key MUST be accounted for in `tools/creator.py:TELEMETRY_ONLY_MIND_OUTPUTS`
+    # Direction 2: ZERO keys in `TELEMETRY_ONLY_FIELDS` may be consumed from Mind params/directives!
+    # Check both direct dict lookups (`params["k"]`, `params.get("k")`, `directives["k"]`,
+    # `directives.get("k")`, `"k" in ...params/directives`) across `ai/run.py` & `ai/brain/army.py`.
+    telemetry_read_as_actuator: list[str] = []
+    for key in sorted(telemetry_flat):
+        qk = re.escape(key)
+        actuator_pat = re.compile(
+            rf'(?:params|directives|mind_extras)\s*(?:\.get\s*\(\s*|\[\s*)["\']{qk}["\']'
+            rf'|["\']{qk}["\']\s+in\s+(?:[A-Za-z0-9_.]*params\b|[A-Za-z0-9_.]*directives\b)'
+        )
+        if actuator_pat.search(hand_src):
+            telemetry_read_as_actuator.append(key)
+    assert telemetry_read_as_actuator == [], (
+        f"TELEMETRY_ONLY_FIELDS consumed as Hand actuators: {telemetry_read_as_actuator}"
+    )
+
+    # Exact 1:1 sync with `tools/creator.py:TELEMETRY_ONLY_MIND_OUTPUTS`
     expected_telemetry_paths = {
         f"{domain}_intent.params.{field_name}"
         for domain, fields in TELEMETRY_ONLY_FIELDS.items()
         for field_name in fields
     }
-    missing_in_creator = sorted(expected_telemetry_paths - set(creator.TELEMETRY_ONLY_MIND_OUTPUTS))
-    assert missing_in_creator == [], (
-        f"TELEMETRY_ONLY_FIELDS missing in creator.TELEMETRY_ONLY_MIND_OUTPUTS: {missing_in_creator}"
+    assert set(creator.TELEMETRY_ONLY_MIND_OUTPUTS.keys()) == expected_telemetry_paths, (
+        f"Mismatch between decision.TELEMETRY_ONLY_FIELDS and creator.TELEMETRY_ONLY_MIND_OUTPUTS: "
+        f"missing={sorted(expected_telemetry_paths - set(creator.TELEMETRY_ONLY_MIND_OUTPUTS))}, "
+        f"extra={sorted(set(creator.TELEMETRY_ONLY_MIND_OUTPUTS) - expected_telemetry_paths)}"
     )
 
     # Consumed fields MUST NOT appear in `creator.TELEMETRY_ONLY_MIND_OUTPUTS`
@@ -365,6 +391,7 @@ def test_wave12d_mind_to_hand_contract_complete_and_disjoint():
         "tax_harvest_allowed",
     }
     assert (set(directives.keys()) - consumed_flat) <= allowed_wrappers
+    assert (set(directives.keys()) & (telemetry_flat - allowed_wrappers)) == set()
 
 
 # ---------------------------------------------------------------------------
@@ -1201,10 +1228,26 @@ def test_wave12d_mind_hand_closure_fear_tax_tribute_and_seat_view_fairness(use_a
     assert tax_cmds, f"Expected tax step-up command under raise_tax_harvest, got {dh.levels}"
     assert tax_cmds[-1] > 4, f"Expected tax > 4 under raise_tax_harvest, got {tax_cmds}"
 
-    # C. `tribute_surplus_share == 0` -> 0 gold gifted even to wounded & threatened ally!
+    # C. `tribute_surplus_share == 0` -> 0 gold gifted even to wounded/threatened ally
+    # AND even when explicit `tribute_requests` is present! (Opus B6 tribute guard)
     dh.tributes.clear()
     p._maybe_send_tribute(3600, pic_fear)
     assert dh.tributes == [], f"Expected 0 gold gifted when tribute_surplus_share==0: {dh.tributes}"
+
+    pic_explicit_tribute = dict(
+        pic_fear,
+        teams={1: 1, 2: 1, 3: 2},
+        team=1,
+        tribute_requests=[{"to": 2, "ware": facts.WARE_RT["GOLD"], "amount": 500, "urgency": 3.0}],
+    )
+    p._maybe_send_tribute(3600, pic_explicit_tribute)
+    assert dh.tributes == [], (
+        f"Expected 0 gold gifted on explicit tribute_requests when tribute_surplus_share==0: {dh.tributes}"
+    )
+    _decs, sent_explicit = p.send_allied_tribute(
+        3600, pic_explicit_tribute, pic_explicit_tribute["tribute_requests"]
+    )
+    assert sent_explicit == [] and dh.tributes == []
 
     # D. `SeatView` strict fairness uses `situation.seat_has_fair_presence` (no foreign pop/housing leak!)
     view_fair = {
@@ -1506,3 +1549,177 @@ def test_wave12d_raid_attribution_and_pending_market_settlement(use_ascension):
     assert works.ALE not in p.awaited
     assert (works.ALE, "buy") not in p.market_pending
     assert p.bought.get(works.ALE, 0) == 0
+
+
+# ---------------------------------------------------------------------------
+# 9. Opus B5 — Ascension Live Path `probe_balance()` Re-Applies `frozen_prior`
+# ---------------------------------------------------------------------------
+
+
+def test_opus_b5_probe_balance_reapplies_frozen_prior_and_reports_mismatch(monkeypatch):
+    """Opus B5: On the live Ascension path (`make()` starts Vanilla with `probe_rules=True`,
+    then Tick-0 `probe_balance()` switches to live Ascension 1.2.0 rules):
+    1. Matching `frozen_prior` MUST populate `known`, `told_worth`, `learnt`,
+       `council.strikes.aims.learnt`, and `YieldMemory` cells identically to direct construction!
+    2. Mismatched `frozen_prior` fingerprint MUST explicitly record `_frozen_prior_mismatch`,
+       emit a warning, and refuse to silently apply wrong-balance entries!"""
+    asc = _ascension_rules()
+    asc_probed = dataclasses.replace(
+        asc,
+        capabilities=dataclasses.replace(asc.capabilities, building_costs=True),
+    )
+    asc_fp = corpus.balance_fingerprint(asc_probed)
+    van_fp = corpus.balance_fingerprint(corpus.VANILLA)
+
+    # Build a rich YieldMemory + learnt + known prior pinned to Ascension 1.2.0 + eco_boomer
+    ym = yield_memory.YieldMemory()
+    for _ in range(4):
+        ym.observe(asc_probed, works.IRON, 12.0, 29.5, workers=2.0)
+        ym.observe(asc_probed, works.WOOD, 10.0, 18.0, workers=1.0)
+    ym_dict = ym.to_dict()
+    assert len(ym_dict.get("entries") or ()) == 2
+
+    pack_eb = _get_pack("eco_boomer")
+    ref_direct, _ = _make_player(slot=1, rules=asc_probed, pack=pack_eb, frozen=True)
+    pol_fp = ref_direct._policy_fingerprint()
+    asc_prior = {
+        "balance_fingerprint": asc_fp,
+        "policy_fingerprint": pol_fp,
+        "known": {works.IRON: 31.25, works.WOOD: 19.5},
+        "learnt": [1.35, 1.42],
+        "yield_memory": ym_dict,
+        "months": 8,
+    }
+
+    # Reference: direct Ascension construction with `frozen_prior`
+    p_direct, _ = _make_player(
+        slot=1,
+        rules=asc_probed,
+        pack=pack_eb,
+        frozen=True,
+        frozen_prior=asc_prior,
+    )
+    p_direct.learn(100)
+
+    # Live path (`make()` starts Vanilla with `rules=None, probe_rules=True`, then Tick-0 probe!)
+    say_log: list[str] = []
+    dh_live = _DummyHands()
+    p_live = run.Player(
+        lambda _cmds: ["OK"],
+        _build_table(),
+        lambda _name: "",
+        say_log.append,
+        order_ticks=30,
+        slot=1,
+        rules=None,
+        probe_rules=True,
+        frozen=True,
+        frozen_prior=asc_prior,
+        physics_priors=True,
+    )
+    p_live.slot = 1
+    p_live.hands = dh_live
+    p_live._bind_mind_pack(pack_eb, slot=1, explicit=True)
+
+    # Before Tick-0 probe, player is still on Vanilla so Ascension prior has not applied yet
+    assert p_live.learnt == []
+    assert p_live._frozen_prior_applied is False
+    assert p_live._frozen_prior_mismatch is None
+
+    # Stub `corpus.probe_live` to return canonical Ascension 1.2.0 rules with building_costs=True
+    monkeypatch.setattr(
+        run.corpus,
+        "probe_live",
+        lambda _peek, player_slot=None, base=None: asc_probed,
+    )
+    p_live.probe_balance({"tick": 0})
+    p_live.learn(100)
+
+    assert p_live._frozen_prior_applied is True
+    assert p_live._frozen_prior_mismatch is None
+    assert p_live.known == p_direct.known == {works.IRON: 31.25, works.WOOD: 19.5}
+    assert p_live.told_worth == p_direct.told_worth
+    assert p_live.learnt == p_direct.learnt == [1.35, 1.42]
+    assert p_live.council.strikes.aims.learnt == [1.35, 1.42]
+    assert p_live.yield_mem.to_dict()["entries"] == p_direct.yield_mem.to_dict()["entries"]
+    assert len(p_live.yield_mem.to_dict()["entries"]) == 2
+
+    # Mismatched fingerprint case: Vanilla-pinned prior probed on live Ascension rules!
+    mismatch_msgs: list[str] = []
+    wrong_prior = {
+        "balance_fingerprint": van_fp,
+        "policy_fingerprint": pol_fp,
+        "known": {works.IRON: 99.0},
+        "learnt": [2.5],
+        "yield_memory": ym_dict,
+        "months": 4,
+    }
+    p_bad = run.Player(
+        lambda _cmds: ["OK"],
+        _build_table(),
+        lambda _name: "",
+        mismatch_msgs.append,
+        order_ticks=30,
+        slot=2,
+        rules=None,
+        probe_rules=True,
+        frozen=True,
+        frozen_prior=wrong_prior,
+        physics_priors=True,
+    )
+    p_bad.slot = 2
+    p_bad.hands = _DummyHands()
+    p_bad._bind_mind_pack(pack_eb, slot=2, explicit=True)
+    p_bad.probe_balance({"tick": 0})
+    p_bad.learn(100)
+
+    assert p_bad._frozen_prior_applied is False
+    assert p_bad._frozen_prior_mismatch is not None
+    assert p_bad._frozen_prior_mismatch["expected_balance_fingerprint"] == asc_fp
+    assert p_bad._frozen_prior_mismatch["prior_balance_fingerprint"] == van_fp
+    assert p_bad.learnt == []
+    assert p_bad.known == {}
+    assert len(p_bad.yield_mem.to_dict().get("entries") or ()) == 0
+    assert any("mismatch" in m.lower() for m in mismatch_msgs)
+
+
+# ---------------------------------------------------------------------------
+# 10. Opus B4 Runtime Dispatch: `hand_on()` Wall-Breach (`attack_ground` / `mauer`)
+# ---------------------------------------------------------------------------
+
+
+def test_opus_b4_hand_on_dispatches_attack_ground_for_dummy_and_real_hands():
+    """Verify `Player.hand_on()` cleanly dispatches `attack_ground` orders for terrain walls
+    on BOTH `_DummyHands` and real `hands.Hands` (bridge `angriff.mauer` wire payload)."""
+    # 1. DummyHands path
+    p_dummy, dh = _make_player(slot=1)
+    wall_order = {
+        "mode": "strike",
+        "verb": "attack_ground",
+        "units": [301, 302],
+        "to": (265, 200),
+        "because": {"reason": "campaign_assault", "place": 3, "role": "siege_breach_wall"},
+    }
+    p_dummy.hand_on(2000, [wall_order], {301: (220, 200), 302: (215, 204)})
+    assert dh.orders == [([301, 302], "attack_ground", (265, 200))]
+
+    # 2. Real `hands.Hands` path -> sends bridge `angriff` with `mauer: [wx, wy, place, 6]`
+    sent_wire: list[list[dict]] = []
+
+    def _fake_send(cmds):
+        sent_wire.append(list(cmds))
+        return ["ANGRIFF eingereiht Tick 2000: 2 Einheiten, Schlange 1"]
+
+    p_real, _ = _make_player(slot=1)
+    p_real.hands = hands.Hands(_fake_send, 1)
+    p_real.hand_on(2000, [wall_order], {301: (220, 200), 302: (215, 204)})
+    assert len(sent_wire) == 1
+    assert sent_wire[0] == [
+        {
+            "player": 1,
+            "angriff": {
+                "einheiten": [301, 302],
+                "mauer": [265, 200, 3, 6],
+            },
+        }
+    ]

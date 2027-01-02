@@ -271,6 +271,7 @@ HER_COMPUTER = (
 WHAT = {
     "attack": "unit",
     "attack_building": "building",
+    "attack_ground": "attack_ground",
     "burn": "building",
     "raze": "building",
     "dig": "dig",
@@ -969,6 +970,8 @@ class Player:
         self.aside = frozenset(aside)  # places that are nobody to her, whoever sits there (--aside)
         self.frozen = bool(frozen)
         self._frozen_prior = copy.deepcopy(frozen_prior) if frozen_prior is not None else None
+        self._frozen_prior_applied = False
+        self._frozen_prior_mismatch = None
         self._explicit_known_arg = known is not None
         self._use_physics_priors = (
             bool(physics_priors)
@@ -1081,7 +1084,7 @@ class Player:
                 init_pack, init_policy, slot=slot, explicit=self._explicit_mind_pack
             )
         if self.frozen:
-            self._apply_frozen_prior()
+            self._apply_frozen_prior(report_mismatch=(not self._probe_rules or self._rules_probed))
         self.snapshot_ticks = snapshot_ticks
         self.release = release or (lambda: None)
         self.lock = lock or (lambda tick, units, place: None)
@@ -1146,12 +1149,64 @@ class Player:
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
         return hashlib.sha256(encoded).hexdigest()
 
-    def _apply_frozen_prior(self):
+    def _apply_frozen_prior(self, *, tick=None, report_mismatch=False):
         """Apply pinned immutable `self._frozen_prior` (`yield_memory`, `learnt`, `known`) when
-        `self.frozen` is True and fingerprints match `(balance_fingerprint, policy_fingerprint)`."""
-        if not self.frozen or not self._pinned_prior_matches(getattr(self, "_frozen_prior", None)):
+        `self.frozen` is True and fingerprints match `(balance_fingerprint, policy_fingerprint)`.
+
+        When `report_mismatch=True` and the pinned prior does not match the active ruleset/policy,
+        explicitly records `self._frozen_prior_mismatch`, logs a structured journal event &
+        warning, and refuses to apply wrong-balance entries (Opus B5)."""
+        prior = getattr(self, "_frozen_prior", None)
+        if not self.frozen or prior is None:
+            self._frozen_prior_mismatch = None
             return False
-        prior = self._frozen_prior
+        if not self._pinned_prior_matches(prior):
+            if self._frozen_prior_applied:
+                # Roll back any pre-probe Vanilla frozen prior if Tick-0 probe discovered a
+                # different balance (e.g. Vanilla-pinned prior loaded into a live Ascension match).
+                self.learnt[:] = []
+                council = getattr(self, "council", None)
+                if council is not None and getattr(council, "strikes", None) is not None:
+                    council.strikes.aims.learnt = self.learnt
+                self.told_worth = {}
+                if hasattr(self, "known"):
+                    self.known = {}
+                self.yield_mem = yield_memory.YieldMemory()
+                self._yield_mem_base = self._snapshot_yield_mem(self.yield_mem)
+                self._frozen_prior_applied = False
+            if report_mismatch:
+                bal_fp = corpus.balance_fingerprint(self.rules)
+                pol_fp = self._policy_fingerprint()
+                t = int(tick) if tick is not None else int(getattr(self, "_tick", 0) or 0)
+                mismatch = {
+                    "expected_balance_fingerprint": bal_fp,
+                    "prior_balance_fingerprint": prior.get("balance_fingerprint")
+                    if isinstance(prior, dict)
+                    else None,
+                    "expected_policy_fingerprint": pol_fp,
+                    "prior_policy_fingerprint": prior.get("policy_fingerprint")
+                    if isinstance(prior, dict)
+                    else None,
+                    "rules_name": getattr(self.rules, "name", None),
+                    "tick": t,
+                }
+                self._frozen_prior_mismatch = mismatch
+                self._frozen_prior_applied = False
+                if hasattr(self, "journal") and getattr(self, "journal", None) is not None:
+                    self.note("event", t, name="frozen_prior_mismatch", **mismatch)
+                if hasattr(self, "said_for"):
+                    if self.once_for("frozen_prior_mismatch", (bal_fp, pol_fp)):
+                        self.say(
+                            "Frozen prior fingerprint mismatch for %s (prior=%s != live=%s); "
+                            "refusing to apply mismatched prior."
+                            % (
+                                mismatch["rules_name"] or "live_rules",
+                                mismatch["prior_balance_fingerprint"],
+                                bal_fp,
+                            )
+                        )
+            return False
+        self._frozen_prior_mismatch = None
         ym_data = prior.get("yield_memory")
         if isinstance(ym_data, yield_memory.YieldMemory):
             self.yield_mem = yield_memory.YieldMemory.from_dict(ym_data.to_dict())
@@ -1163,24 +1218,32 @@ class Player:
             self.yield_mem = yield_memory.YieldMemory.from_dict(ym_data)
             self._yield_mem_base = self._snapshot_yield_mem(self.yield_mem)
         if prior.get("learnt") is not None:
-            self.learnt = [float(x) for x in prior["learnt"]]
+            self.learnt[:] = [float(x) for x in prior["learnt"]]
             council = getattr(self, "council", None)
             if council is not None and getattr(council, "strikes", None) is not None:
                 council.strikes.aims.learnt = self.learnt
         if prior.get("known") is not None:
-            self.told_worth = {int(k): float(v) for k, v in (prior.get("known") or {}).items()}
+            parsed_known = {int(k): float(v) for k, v in (prior.get("known") or {}).items()}
+            self.told_worth = dict(parsed_known)
+            if hasattr(self, "known"):
+                self.known = dict(parsed_known)
+        self._frozen_prior_applied = True
         return True
 
     def _pinned_prior_matches(self, prior):
         """True iff `prior` is an explicitly pinned immutable prior matching active
-        `(balance_fingerprint, policy_fingerprint)`."""
+        `(balance_fingerprint, policy_fingerprint)` (plus optional `balance_key`/`rules_key`)."""
         if not isinstance(prior, dict):
             return False
         bal_fp = corpus.balance_fingerprint(self.rules)
         pol_fp = self._policy_fingerprint()
-        return (
-            prior.get("balance_fingerprint") == bal_fp and prior.get("policy_fingerprint") == pol_fp
-        )
+        if prior.get("balance_fingerprint") != bal_fp or prior.get("policy_fingerprint") != pol_fp:
+            return False
+        if prior.get("balance_key") is not None and prior.get("balance_key") != self.rules_key():
+            return False
+        if prior.get("rules_key") is not None and prior.get("rules_key") != self.rules_key():
+            return False
+        return True
 
     def _live_fight(self):
         """Balance-agnostic combat table (Ascension/modded overlay when rules diverge, else Vanilla FIGHT)."""
@@ -1307,22 +1370,28 @@ class Player:
         except hands.NoAnswer:
             return self.rules
         self._rules_probed = True
+        probe_tick = view.get("tick", 0)
         if probed.capabilities.building_costs or probed.capabilities.trampoline_hooks:
             was_non_vanilla = self._is_non_vanilla()
             self._set_rules(probed)
             self._sync_types_for_rules()
-            if self._is_non_vanilla() and not was_non_vanilla:
+            if self.frozen:
+                # Opus B5: Re-apply pinned `frozen_prior` after Tick-0 probe switches `self.rules`
+                # (e.g. live Ascension path where `make()` starts Vanilla then probes Ascension).
+                self._apply_frozen_prior(tick=probe_tick, report_mismatch=True)
+            elif self._is_non_vanilla() and not was_non_vanilla:
                 # Re-isolate priors & storm lessons when tick-0 probe discovers a modded balance
                 # (e.g. Ascension 1.2.0 running on Steam's 8,376,320-byte exe).
-                if not self.frozen:
-                    self.told_worth = told(PRIOR, self.game_key, rules=self.rules)
-                    if self.experience is not None:
-                        mod_learnt = lessons(
-                            self.experience, self.effective_game_key(), rules=self.rules
-                        )
-                        self.learnt[:] = mod_learnt
-                        if getattr(self, "council", None) is not None:
-                            self.council.strikes.aims.learnt = self.learnt
+                self.told_worth = told(PRIOR, self.game_key, rules=self.rules)
+                if self.experience is not None:
+                    mod_learnt = lessons(
+                        self.experience, self.effective_game_key(), rules=self.rules
+                    )
+                    self.learnt[:] = mod_learnt
+                    if getattr(self, "council", None) is not None:
+                        self.council.strikes.aims.learnt = self.learnt
+        elif self.frozen and getattr(self, "_frozen_prior", None) is not None:
+            self._apply_frozen_prior(tick=probe_tick, report_mismatch=True)
         return self.rules
 
     def watched(self, send):
@@ -3896,7 +3965,7 @@ class Player:
         if council is not None and getattr(council, "strikes", None) is not None:
             council.strikes.sync_storm = self._wants_sync_storm()
         if self.frozen:
-            self._apply_frozen_prior()
+            self._apply_frozen_prior(report_mismatch=(not self._probe_rules or self._rules_probed))
 
     def _ensure_mind_for_view(self, view):
         """Bind a UCP3 character-keyed personality from `engine_config.personalities` on match view."""
@@ -6113,19 +6182,20 @@ class Player:
 
     def _maybe_send_tribute(self, tick, picture):
         """Send F3 allied-only tribute for explicit requests or visibly distressed teammates."""
+        # Strictly respect `tribute_surplus_share <= 0` — NEVER gift gold when policy forbids it,
+        # even when explicit `tribute_requests` is present! (Opus B6 note)
+        if (
+            self.mind_pack is not None
+            and getattr(self.mind_pack, "team", None) is not None
+            and float(self.mind_pack.team.tribute_surplus_share) <= 0.0
+        ):
+            return
         explicit = picture.get("tribute_requests")
         if explicit:
             self.send_allied_tribute(tick, picture, explicit)
             return
         allies = picture.get("allies") or ()
         if not allies or picture.get("blind") or self.hands is None or self.slot is None:
-            return
-        # Strictly respect `tribute_surplus_share <= 0` — NEVER gift gold when policy forbids it!
-        if (
-            self.mind_pack is not None
-            and getattr(self.mind_pack, "team", None) is not None
-            and float(self.mind_pack.team.tribute_surplus_share) <= 0.0
-        ):
             return
         pic_with_prices = dict(picture, unit_prices=self._live_unit_prices())
         ally_prio = (
@@ -11320,6 +11390,14 @@ class Player:
             if k not in (army.LORD,)
         )
         at_or_behind_parity = enemy_visible_combat > 0 and standing_combat <= enemy_visible_combat
+        directives_fp = self._mind_directives(mind_bundle)
+        eff_recruit_floor = int(
+            directives_fp.get(
+                "effective_recruit_floor",
+                mil.params.get("effective_recruit_floor", 4),
+            )
+            or 4
+        )
         if (
             not is_emergency
             and not is_strike_replacement
@@ -11327,7 +11405,7 @@ class Player:
             and not recruit_reserve_met
             and not at_or_behind_parity
             and standing_combat >= 6
-            and (open_jobs > 0 or free <= min(4, int(mil.params.get("effective_recruit_floor", 4))))
+            and (open_jobs > 0 or free <= min(4, eff_recruit_floor))
             and (mil_action.startswith("hold_and_prepare") or mil_action.startswith("fallback_"))
         ):
             return _refuse(primary_role or pack_base_top, "recruit_reserve_unmet")
@@ -11336,13 +11414,15 @@ class Player:
         # Share ONE single-subtraction definition of uncovered home-defense deficit between
         # `MindEngine` and `_allocate_mind_force_plan` so Mind and Hand never contradict each
         # other at parity AND standing defense is never subtracted twice:
-        # - Real `MindEngine` bundle (`"uncovered_threat_gold"` in `mil.params`): use Mind's exact
-        #   single-subtraction `uncovered_threat_gold` directly.
+        # - Real `MindEngine` bundle (`"uncovered_threat_gold"` in `directives`/`mil.params`): use
+        #   Mind's exact single-subtraction `uncovered_threat_gold` directly.
         # - Stub bundle explicitly asserting `defence_chest_met=True` with no active home threats:
         #   treat uncovered deficit as 0.0 (honors Mind's green light without double subtraction).
         # - Otherwise: fall back to `self._watch_chest(reckoned)` directly (zero double subtraction).
         live_prices = reckoned.get("unit_prices") or self._live_unit_prices()
-        if "uncovered_threat_gold" in mil.params:
+        if "uncovered_threat_gold" in directives_fp:
+            net_deficit = max(0.0, float(directives_fp["uncovered_threat_gold"]))
+        elif "uncovered_threat_gold" in mil.params:
             net_deficit = max(0.0, float(mil.params["uncovered_threat_gold"]))
         elif (
             bool(mil.params.get("defence_chest_met", False))
@@ -11799,13 +11879,28 @@ class Player:
                     and bool(camp_st_pre.unit_ids)
                 )
             )
-            lord_finish_active = bool(
+            raw_lord_finish = bool(
                 directives.get("lord_finish_active", False) or council_lord_finish_locked
             )
+            # Opus B3: verify live observed enemy Lord HP is not > 0.35 before honoring lock!
+            if (
+                raw_lord_finish
+                and camp_st_pre is not None
+                and camp_st_pre.target is not None
+                and hasattr(self.council, "_enemy_lord_hp_ratio")
+            ):
+                obs_el = (picture.get("enemy_lords") or {}).get(camp_st_pre.target)
+                obs_ratio = self.council._enemy_lord_hp_ratio(picture, camp_st_pre.target, obs_el)
+                if obs_ratio is not None and obs_ratio > army.LORD_FINISH_ENEMY_HP_FRAC:
+                    raw_lord_finish = False
+            lord_finish_active = raw_lord_finish
             recall_mode = str(directives.get("recall_mode") or "none")
             recall_units_needed = int(directives.get("recall_units_needed", 0) or 0)
             deployment_ready = directives.get("deployment_ready")
-            home_collapse = bool(mil_params.get("home_collapse", False) or recall_mode == "full")
+            home_collapse = bool(
+                directives.get("home_collapse", mil_params.get("home_collapse", False))
+                or recall_mode == "full"
+            )
             raw_emergency = (
                 mil.action in ("defend_home", "emergency_home_defense")
                 or bool(mil_params.get("home_crisis_active", False))
@@ -14712,6 +14807,12 @@ class Player:
         """Plan & dispatch F3 allied-only resource transfers via `diplomacy.plan_allied_tribute`."""
         if self.stopped or self.hands is None or self.slot is None:
             return [], []
+        if (
+            self.mind_pack is not None
+            and getattr(self.mind_pack, "team", None) is not None
+            and float(self.mind_pack.team.tribute_surplus_share) <= 0.0
+        ):
+            return [], []
         teams = picture.get("teams") or {}
         my_team = picture.get("team")
         allies = picture.get("allies") if picture.get("allies") is not None else self._allies
@@ -15484,15 +15585,68 @@ class Player:
             return
         if self.press is not None:  # what her quick hand would still tell them is out of date now
             self.press.let_be(self.slot, {nr for order, *_ in go for nr in order["units"]})
-        try:
-            answers = self.hands.order([(order["units"], what, aim) for order, what, aim, _ in go])
-        except hands.NoAnswer:
-            for order, *_ in go:
-                self.council.forget(order["units"])
-                self._forget_worker_hunt(order["units"])
-            raise
-        except hands.NotStamped:
-            answers = [hands.Told("not_stamped")] * len(go)
+        real_hands = callable(getattr(self.hands, "send", None)) and callable(
+            getattr(self.hands, "stamped", None)
+        )
+        std_indices = [
+            idx
+            for idx, (_order, what, _aim, _first) in enumerate(go)
+            if not (real_hands and what == "attack_ground")
+        ]
+        wall_indices = [
+            idx
+            for idx, (_order, what, _aim, _first) in enumerate(go)
+            if real_hands and what == "attack_ground"
+        ]
+        answers = [None] * len(go)
+        if std_indices:
+            try:
+                std_answers = self.hands.order(
+                    [(go[idx][0]["units"], go[idx][1], go[idx][2]) for idx in std_indices]
+                )
+            except hands.NoAnswer:
+                for order, *_ in go:
+                    self.council.forget(order["units"])
+                    self._forget_worker_hunt(order["units"])
+                raise
+            except hands.NotStamped:
+                std_answers = [hands.Told("not_stamped")] * len(std_indices)
+            for idx, ans in zip(std_indices, std_answers, strict=True):
+                answers[idx] = ans
+        if wall_indices:
+            wall_cmds = []
+            for idx in wall_indices:
+                order, _what, aim, _first = go[idx]
+                place_slot = int((order.get("because") or {}).get("place", 0) or 0)
+                wall_cmds.append(
+                    {
+                        "player": self.slot,
+                        "angriff": {
+                            "einheiten": [int(nr) for nr in order["units"]],
+                            "mauer": [int(aim[0]), int(aim[1]), place_slot, 6],
+                        },
+                    }
+                )
+            try:
+                wall_lines = self.hands.send(wall_cmds)
+                wall_text = self.hands.stamped(wall_lines)
+                queued_places = [int(p) for p in hands.QUEUED.findall(wall_text)]
+                for pos_i, idx in enumerate(wall_indices):
+                    aim = go[idx][2]
+                    if pos_i < len(queued_places):
+                        answers[idx] = hands.Told(
+                            "queued", spot=tuple(aim), place=queued_places[pos_i]
+                        )
+                    else:
+                        answers[idx] = hands.Told("no_way")
+            except hands.NoAnswer:
+                for idx in wall_indices:
+                    self.council.forget(go[idx][0]["units"])
+                    self._forget_worker_hunt(go[idx][0]["units"])
+                raise
+            except hands.NotStamped:
+                for idx in wall_indices:
+                    answers[idx] = hands.Told("not_stamped")
         if self.hands.stopped:
             units, ticks = self.hands.stopped
             self.note("event", tick, name="halted", units=units, ticks=ticks)
@@ -15510,7 +15664,9 @@ class Player:
                 if what == "run":
                     line["runs"] = True
             else:
-                line[army.AIM[verb]] = list(aim) if what in ("dig", "fill") else aim
+                line[army.AIM[verb]] = (
+                    list(aim) if what in ("dig", "fill", "attack_ground") else aim
+                )
             self.note("order", tick, **line, answer=told.answer)
             if told.answer == "no_way":
                 self.no_way[verb, tuple(aim)] = first
@@ -16895,12 +17051,7 @@ class Player:
                     desired = 0
                 else:
                     desired = int(mind_fear_target)
-                eco_int = getattr(self.mind_decision, "economy_intent", None)
-                in_war_flag = bool(
-                    (getattr(eco_int, "params", None) or {}).get(
-                        "in_combat_fear_phase", hostiles >= 3 or assault_active
-                    )
-                )
+                in_war_flag = bool(hostiles >= 3 or assault_active)
             else:
                 econ = self.mind_pack.economy
                 if not self.mind_pack.has_ability("eco.fear_factor_dial"):

@@ -897,7 +897,7 @@ def verify_install(
     require_boot_files: bool = True,
     require_modern_bridge: bool = False,
     require_canonical_bridge: bool | None = None,
-    require_canonical_fallback: bool = False,
+    require_canonical_fallback: bool | None = None,
     competitive_league: bool = False,
     require_equal_start_troops: bool = False,
     repo_root: Path | str | None = None,
@@ -907,8 +907,13 @@ def verify_install(
         require_modern_bridge = True
         if require_canonical_bridge is None:
             require_canonical_bridge = True
-    elif require_canonical_bridge is None:
-        require_canonical_bridge = bool(require_modern_bridge)
+        if require_canonical_fallback is None:
+            require_canonical_fallback = True
+    else:
+        if require_canonical_bridge is None:
+            require_canonical_bridge = bool(require_modern_bridge)
+        if require_canonical_fallback is None:
+            require_canonical_fallback = False
 
     root = Path(install_dir)
     errors: list[str] = []

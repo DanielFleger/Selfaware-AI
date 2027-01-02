@@ -141,10 +141,13 @@ HAND_CONSUMED_FIELDS: Mapping[str, tuple[str, ...]] = MappingProxyType(
             "lord_finish_active",
             "recall_mode",
             "recall_units_needed",
+            "home_collapse",
             "defence_chest_met",
             "required_chest",
+            "uncovered_threat_gold",
             "deployment_ready",
             "recruit_reserve_met",
+            "effective_recruit_floor",
             "lord_order",
             "home_crisis_active",
         ),
@@ -188,10 +191,8 @@ TELEMETRY_ONLY_FIELDS: Mapping[str, tuple[str, ...]] = MappingProxyType(
         "military": (
             "role_scores",
             "standing_home_defense_gold",
-            "uncovered_threat_gold",
             "ready_combat_units",
             "raid_peasants_ready",
-            "effective_recruit_floor",
             "campfire_capacity",
             "free_people_for_recruit",
             "recruit_reserve_fraction",
@@ -200,7 +201,6 @@ TELEMETRY_ONLY_FIELDS: Mapping[str, tuple[str, ...]] = MappingProxyType(
             "launch_lcb_floor",
             "sustain_lcb_floor",
             "enemy_lord_hp_ratio",
-            "home_collapse",
             "f8_wave_read",
             "f10_shot_foresight",
         ),
@@ -1046,10 +1046,13 @@ class DecisionBundle:
                 "lord_finish_active": bool(mil_p.get("lord_finish_active", False)),
                 "recall_mode": str(mil_p.get("recall_mode", "none")),
                 "recall_units_needed": int(mil_p.get("recall_units_needed", 0) or 0),
+                "home_collapse": bool(mil_p.get("home_collapse", False)),
                 "defence_chest_met": bool(mil_p.get("defence_chest_met", True)),
                 "required_chest": float(mil_p.get("required_chest", 0.0)),
+                "uncovered_threat_gold": float(mil_p.get("uncovered_threat_gold", 0.0)),
                 "deployment_ready": bool(mil_p.get("deployment_ready", False)),
                 "recruit_reserve_met": bool(mil_p.get("recruit_reserve_met", False)),
+                "effective_recruit_floor": int(mil_p.get("effective_recruit_floor", 0) or 0),
                 "lord_order": str(mil_p.get("lord_order", "lord_hold_keep")),
                 "home_crisis_active": bool(mil_p.get("home_crisis_active", False)),
                 "castle_action": self.castle_intent.action,
@@ -1697,20 +1700,24 @@ class MindEngine:
         assault_active = bool(
             ctx.campaign_active or ctx.lord_finish_active or engaged_at_enemy_units >= 4
         )
+        # Opus B3: Lord-finish lock (0.0 LCB floor override) is ONLY active when the enemy Lord
+        # is actually critically wounded (<= LORD_FINISH_ENEMY_HP_FRAC = 0.35), NEVER at 100% HP!
+        enemy_lord_critically_wounded = (
+            effective_enemy_lord_hp_ratio is not None
+            and 0.0 < effective_enemy_lord_hp_ratio <= LORD_FINISH_ENEMY_HP_FRAC
+        )
         lord_finish_active = bool(
             ready_combat_units >= LORD_FINISH_MIN_UNITS
+            and enemy_lord_critically_wounded
             and (
                 ctx.lord_finish_active
-                or (
-                    effective_enemy_lord_hp_ratio is not None
-                    and effective_enemy_lord_hp_ratio <= LORD_FINISH_ENEMY_HP_FRAC
-                    and (engaged_at_enemy_units >= LORD_FINISH_MIN_UNITS or ctx.campaign_active)
-                )
+                or engaged_at_enemy_units >= LORD_FINISH_MIN_UNITS
+                or ctx.campaign_active
             )
         )
 
         # 1. Portfolio / Ace switching with realistic home-crisis survival preemption + dwell.
-        # Aligned with Council small-raid immunity & proportional recall (Opus P0 #1):
+        # Aligned with Council small-raid immunity & proportional recall (Opus P0 #1 & B2):
         # - A handful of raiders (1-3 units) well below healthy home garrison capacity (e.g.
         #   3 swordsmen vs 12 defenders or 1 raider vs 4 defenders) NEVER triggers a full-army
         #   crisis recall!
@@ -1740,9 +1747,14 @@ class MindEngine:
         if lord_hp_frac < LORD_CRITICAL_HP_FRAC:
             home_crisis_reasons.append("lord_hp_critical")
             home_collapse = True
+        overwhelm_base = (
+            effective_home_defense_power
+            if (assault_active or lord_finish_active)
+            else home_defense_power
+        )
         if home_threats >= 4 and (
             home_defenders == 0
-            or hostile_threat_power >= OVERWHELMING_ASSAULT_POWER_RATIO * home_defense_power
+            or hostile_threat_power >= OVERWHELMING_ASSAULT_POWER_RATIO * overwhelm_base
             or (
                 enemy_home_threat_hp > max(1, own_home_defense_hp) * 2
                 and eco.gold < float(threat_cost_cv.value)
@@ -1767,7 +1779,12 @@ class MindEngine:
                     home_crisis_reasons.append("imminent_keep_threat")
                     home_collapse = True
                 elif hostile_threat_power > home_defense_power and not home_collapse:
-                    deficit = max(1, math.ceil(hostile_threat_power * 1.25 - home_defense_power))
+                    def_base = (
+                        effective_home_defense_power
+                        if (lord_finish_active and home_defenders > 0)
+                        else home_defense_power
+                    )
+                    deficit = max(1, math.ceil(hostile_threat_power * 1.25 - def_base))
                     if (
                         effective_assault_units >= 12
                         and deficit <= int(effective_assault_units * 0.40)
@@ -1791,9 +1808,14 @@ class MindEngine:
             and (assault_active or lord_finish_active)
             and home_threats > 0
             and not healthy_small_raid_covered
-            and hostile_threat_power > effective_home_defense_power
+            and hostile_threat_power > (effective_home_defense_power if home_defenders > 0 else 0.0)
         ):
-            deficit = max(1, math.ceil(hostile_threat_power * 1.25 - home_defense_power))
+            def_base = (
+                effective_home_defense_power
+                if (lord_finish_active and home_defenders > 0)
+                else home_defense_power
+            )
+            deficit = max(1, math.ceil(hostile_threat_power * 1.25 - def_base))
             if (
                 effective_assault_units >= 12
                 and deficit <= int(effective_assault_units * 0.40)
@@ -2546,7 +2568,16 @@ class MindEngine:
         # - An engaged Lord-finish push (enemy Lord `<= 0.35` HP with our troops on the Lord)
         #   stays committed unless wiped out (`< LORD_FINISH_MIN_UNITS`) or home keep collapses!
         lcb_win_prob = l0_win_prob - (mil.risk_quantile - 0.5) * l0_uncertainty
-        if lord_finish_active and not home_collapse and ready_combat_units >= LORD_FINISH_MIN_UNITS:
+        lord_finish_wounded = (
+            lord_finish_active
+            and enemy_lord_hp_ratio is not None
+            and 0.0 < enemy_lord_hp_ratio <= LORD_FINISH_ENEMY_HP_FRAC
+        )
+        if (
+            lord_finish_wounded
+            and not home_collapse
+            and ready_combat_units >= LORD_FINISH_MIN_UNITS
+        ):
             effective_lcb_floor = 0.0
             commit_attack_ok = True
         elif assault_active:

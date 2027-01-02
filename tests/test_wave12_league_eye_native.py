@@ -35,7 +35,7 @@ from typing import Any
 import pytest
 
 from ai import _native
-from selfaware.game.ucp import instanzen
+from selfaware.game.ucp import instanzen, shc
 from tools.league.diversity import StrategyFingerprint
 from tools.league.hillclimb import evaluate_competitive_promotion
 from tools.league.live_batch import (
@@ -53,7 +53,9 @@ from tools.league.live_batch import (
     verify_gauntlet_match_provenance,
 )
 from tools.league.provision_workers import (
+    _assert_private_worker_target,
     _is_junction_or_symlink,
+    create_directory_junction,
     provision_worker,
     teardown_worker,
 )
@@ -81,6 +83,7 @@ from tools.league.verify_install import (
 )
 from tools.league.worker_runner import (
     Tick1AssertionResult,
+    ZeroRestartMatchLoop,
     match_outcome_from_live_artifacts,
     verify_tick1_resources,
 )
@@ -1519,3 +1522,855 @@ def test_p19_play_package_build_requires_core_dll_and_supports_opt_out_and_kern(
         m_ok = json.loads(files_ok["Selfaware-AI/native_manifest.json"].decode("utf-8"))
         assert m_ok["allow_missing_native"] is False
         assert m_ok["core"][0]["sha256"] == hashlib.sha256(real_core.read_bytes()).hexdigest()
+
+
+# ---------------------------------------------------------------------------
+# 7. Wave 12.1B — Astra Sign-Off Blockers #1–#6 Adversarial Regressions
+# ---------------------------------------------------------------------------
+
+
+def test_wave12_1b_astra1_reprovisioning_legacy_shared_junction_never_mutates_base(tmp_path):
+    """Astra #1: Reprovisioning a synthetic legacy worker whose `ucp/modules` (or `ucp`,
+    `ucp/villagestudio`, `ucp/modules/villagestudio-0.1.0`) is NTFS-junctioned to `base_install`
+    MUST detach ONLY the reparse point and NEVER mutate `base/ucp/modules/villagestudio-0.1.0/init.lua`
+    (6 bytes stays 6 bytes) or create extra Lua files or sibling junctions inside `base`!"""
+    base = tmp_path / "base_legacy"
+    vs_mod_base = base / "ucp" / "modules" / "villagestudio-0.1.0"
+    vs_mod_base.mkdir(parents=True)
+    (vs_mod_base / "definition.yml").write_text(
+        "name: villagestudio\nversion: 0.1.0\ntype: module\n", encoding="utf-8"
+    )
+    init_sentinel = b"OLD123"
+    assert len(init_sentinel) == 6
+    (vs_mod_base / "init.lua").write_bytes(init_sentinel)
+
+    sib_base = base / "ucp" / "modules" / "framework-3.0.8"
+    sib_base.mkdir(parents=True)
+    (sib_base / "sentinel.txt").write_text("keep-me\n", encoding="utf-8")
+
+    (base / "ucp" / "villagestudio").mkdir(parents=True)
+    (base / "ucp" / "villagestudio" / "helper.lua").write_text("-- base helper\n", encoding="utf-8")
+    (base / "Stronghold Crusader.exe").write_bytes(b"MZ-base")
+
+    base_modules_entries_before = sorted(p.name for p in (base / "ucp" / "modules").iterdir())
+    base_vs_mod_entries_before = sorted(p.name for p in vs_mod_base.iterdir())
+    base_vs_entries_before = sorted(p.name for p in (base / "ucp" / "villagestudio").iterdir())
+
+    # Exact Astra #1 repro: legacy worker with `worker/ucp/modules` junctioned to `base/ucp/modules`
+    # AND `worker/ucp/villagestudio` junctioned to `base/ucp/villagestudio`
+    worker_a = tmp_path / "workers" / "legacy_worker_modules_junc"
+    (worker_a / "ucp").mkdir(parents=True)
+    create_directory_junction(worker_a / "ucp" / "modules", base / "ucp" / "modules")
+    create_directory_junction(worker_a / "ucp" / "villagestudio", base / "ucp" / "villagestudio")
+    assert _is_junction_or_symlink(worker_a / "ucp" / "modules")
+    assert _is_junction_or_symlink(worker_a / "ucp" / "villagestudio")
+
+    layout_a = provision_worker(base_install=base, worker_dir=worker_a, worker_id="legacy_a")
+
+    # Base install MUST be 100% immutable: 6-byte init.lua stays 6 bytes, ZERO extra Lua files!
+    assert (vs_mod_base / "init.lua").read_bytes() == init_sentinel
+    assert len((vs_mod_base / "init.lua").read_bytes()) == 6
+    assert sorted(p.name for p in vs_mod_base.iterdir()) == base_vs_mod_entries_before
+    assert not (vs_mod_base / "logik.lua").exists()
+    assert not (vs_mod_base / "eye.lua").exists()
+    assert (
+        sorted(p.name for p in (base / "ucp" / "modules").iterdir()) == base_modules_entries_before
+    )
+    assert (
+        sorted(p.name for p in (base / "ucp" / "villagestudio").iterdir()) == base_vs_entries_before
+    )
+    assert (sib_base / "sentinel.txt").read_text(encoding="utf-8").strip() == "keep-me"
+
+    # Worker has REAL private directories with canonical repo Lua files
+    assert not _is_junction_or_symlink(worker_a / "ucp")
+    assert not _is_junction_or_symlink(worker_a / "ucp" / "modules")
+    assert not _is_junction_or_symlink(worker_a / "ucp" / "modules" / "villagestudio-0.1.0")
+    assert not _is_junction_or_symlink(worker_a / "ucp" / "villagestudio")
+    assert (
+        worker_a / "ucp" / "modules" / "villagestudio-0.1.0" / "init.lua"
+    ).read_bytes() == INIT_LUA.read_bytes()
+    assert (
+        worker_a / "ucp" / "modules" / "villagestudio-0.1.0" / "logik.lua"
+    ).read_bytes() == LOGIK_LUA.read_bytes()
+    assert (
+        worker_a / "ucp" / "modules" / "villagestudio-0.1.0" / "eye.lua"
+    ).read_bytes() == EYE_LUA.read_bytes()
+    assert (worker_a / "ucp" / "villagestudio" / "logik.lua").read_bytes() == LOGIK_LUA.read_bytes()
+    assert (worker_a / "ucp" / "villagestudio" / "eye.lua").read_bytes() == EYE_LUA.read_bytes()
+
+    # Also test legacy junction on `worker/ucp` itself AND on `villagestudio-0.1.0` directly!
+    worker_b = tmp_path / "workers" / "legacy_worker_ucp_junc"
+    worker_b.mkdir(parents=True)
+    create_directory_junction(worker_b / "ucp", base / "ucp")
+    assert _is_junction_or_symlink(worker_b / "ucp")
+    layout_b = provision_worker(base_install=base, worker_dir=worker_b, worker_id="legacy_b")
+    assert (vs_mod_base / "init.lua").read_bytes() == init_sentinel
+    assert sorted(p.name for p in vs_mod_base.iterdir()) == base_vs_mod_entries_before
+    assert not _is_junction_or_symlink(worker_b / "ucp")
+    assert not _is_junction_or_symlink(worker_b / "ucp" / "modules")
+
+    # Fail-closed guard `_assert_private_worker_target` rejects writing through ANY junction ancestor!
+    worker_c = tmp_path / "workers" / "guard_probe"
+    (worker_c / "ucp").mkdir(parents=True)
+    create_directory_junction(worker_c / "ucp" / "modules", base / "ucp" / "modules")
+    with pytest.raises(RuntimeError, match="junction/symlink"):
+        _assert_private_worker_target(
+            worker_c, base, worker_c / "ucp" / "modules" / "villagestudio-0.1.0" / "init.lua"
+        )
+
+    teardown_worker(layout_a)
+    teardown_worker(layout_b)
+    teardown_worker(worker_c)
+    assert (vs_mod_base / "init.lua").read_bytes() == init_sentinel
+
+
+def test_wave12_1b_astra2_direct_verify_install_bundled_drift_registry_override_and_befehl_kanal(
+    tmp_path, monkeypatch
+):
+    """Astra #2a, #2b, #2c:
+    - 2a: Direct `verify_install(..., competitive_league=True)` fails closed (`ok=False, ready=False`)
+      on bundled `logik.lua`, `eye.lua`, or `init.lua` drift even without passing `require_canonical_fallback`.
+    - 2b: `_resolve_instance_dir()` honors `instanzen.py` / `instanzen.json` / `SHC_INSTANZEN_DATEI`
+      registry overrides for `hillclimb-vanilla` / `hillclimb-ascension` identically to `instanzen.py`
+      and `start_check.py`.
+    - 2c: Consecutive `_scoped_live_batch_env` contexts for `alpha` then `beta` invalidate/rebind
+      `befehl.py` so `shc._kanal().BEFEHL` points to `alpha/.../befehl.json` then `beta/.../befehl.json`!"""
+    from tests.test_wave11_league_governance_creator_toolkit import (
+        _populate_clean_competitive_install,
+    )
+
+    # --- 2a: Direct verify_install(..., competitive_league=True) rejects bundled logik/eye/init drift ---
+    for target_lua in ("logik.lua", "eye.lua", "init.lua"):
+        inst = tmp_path / f"inst_bundled_{target_lua.replace('.', '_')}"
+        _populate_clean_competitive_install(inst, balance_mode="vanilla")
+        # Baseline clean install passes direct verify_install(competitive_league=True)
+        rep_ok = verify_install(
+            inst,
+            balance_mode="vanilla",
+            required_maps=("Green Haven.map",),
+            ausgleich=FAIR_AUSGLEICH_VALUE,
+            competitive_league=True,
+        )
+        assert rep_ok.ok is True and rep_ok.ready is True, rep_ok.errors
+
+        # Drift ONLY the bundled module copy under ucp/modules/villagestudio-0.1.0/<target_lua>
+        bundled_file = inst / "ucp" / "modules" / "villagestudio-0.1.0" / target_lua
+        bundled_file.write_bytes(bundled_file.read_bytes() + b"\n-- drifted bundled copy\n")
+        rep_bad = verify_install(
+            inst,
+            balance_mode="vanilla",
+            required_maps=("Green Haven.map",),
+            ausgleich=FAIR_AUSGLEICH_VALUE,
+            competitive_league=True,
+        )
+        assert rep_bad.ok is False, (
+            f"Expected direct verify_install to reject bundled {target_lua} drift"
+        )
+        assert rep_bad.ready is False
+        assert any(target_lua in e for e in rep_bad.errors), rep_bad.errors
+
+    # --- 2b: Registry override agreement across live_batch, instanzen, and start_check ---
+    monkeypatch.delenv("SHC_INSTANZ", raising=False)
+    monkeypatch.delenv("SHC_SPIELORDNER", raising=False)
+    monkeypatch.delenv("START_CHECK_FOLDER", raising=False)
+    monkeypatch.delenv("SHC_INSTANZEN_DATEI", raising=False)
+
+    custom_stamm = tmp_path / "custom_ucp_root"
+    ov_van = custom_stamm / "Custom-HV-Override"
+    ov_asc = custom_stamm / "Custom-HA-Override"
+    ov_van.mkdir(parents=True)
+    ov_asc.mkdir(parents=True)
+    reg_file = tmp_path / "instanzen_override.json"
+    reg_file.write_text(
+        json.dumps(
+            {
+                "stamm": str(custom_stamm),
+                "vorgabe": "hillclimb-vanilla",
+                "instanzen": [
+                    {"nummer": 201, "name": "hillclimb-vanilla", "ordner": "Custom-HV-Override"},
+                    {"nummer": 202, "name": "hillclimb-ascension", "ordner": "Custom-HA-Override"},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(instanzen, "LISTE", str(reg_file))
+    monkeypatch.setattr(start_check, "INSTANCES", str(reg_file))
+
+    for alias, expected_dir, expected_bal in (
+        ("hillclimb-vanilla", ov_van, "vanilla"),
+        ("hillclimb-ascension", ov_asc, "ascension"),
+    ):
+        lb_dir, lb_bal = _resolve_instance_dir(alias)
+        inst_dir = Path(instanzen.resolve_root(alias)).resolve()
+        sc_dir = Path(start_check.folder(alias)).resolve()
+        assert lb_bal == expected_bal
+        assert os.path.normcase(str(lb_dir)) == os.path.normcase(str(expected_dir.resolve()))
+        assert os.path.normcase(str(lb_dir)) == os.path.normcase(str(inst_dir))
+        assert os.path.normcase(str(lb_dir)) == os.path.normcase(str(sc_dir))
+
+    # Also honor explicit SHC_INSTANZEN_DATEI env override
+    env_reg_dir = tmp_path / "env_reg_hv"
+    env_reg_dir.mkdir(parents=True)
+    env_reg_file = tmp_path / "env_instanzen.json"
+    env_reg_file.write_text(
+        json.dumps(
+            {
+                "stamm": str(tmp_path),
+                "vorgabe": "hillclimb-vanilla",
+                "instanzen": [{"nummer": 203, "name": "hillclimb-vanilla", "ordner": "env_reg_hv"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SHC_INSTANZEN_DATEI", str(env_reg_file))
+    lb_env_dir, lb_env_bal = _resolve_instance_dir("hillclimb-vanilla")
+    assert lb_env_bal == "vanilla"
+    assert os.path.normcase(str(lb_env_dir)) == os.path.normcase(str(env_reg_dir.resolve()))
+
+    # --- 2c: Consecutive `_scoped_live_batch_env` contexts rebind `shc._kanal().BEFEHL` ---
+    alpha = tmp_path / "worker_alpha"
+    beta = tmp_path / "worker_beta"
+    (alpha / "ucp" / "villagestudio").mkdir(parents=True)
+    (beta / "ucp" / "villagestudio").mkdir(parents=True)
+
+    with _scoped_live_batch_env(instance="hillclimb-vanilla", inst_dir=alpha):
+        chan_a = shc._kanal()
+        assert os.path.normcase(os.path.abspath(chan_a.BEFEHL)) == os.path.normcase(
+            str((alpha / "ucp" / "villagestudio" / "befehl.json").resolve())
+        )
+        assert os.path.normcase(os.path.abspath(chan_a.SPIEL)) == os.path.normcase(
+            str(alpha.resolve())
+        )
+
+    with _scoped_live_batch_env(instance="hillclimb-vanilla", inst_dir=beta):
+        chan_b = shc._kanal()
+        assert os.path.normcase(os.path.abspath(chan_b.BEFEHL)) == os.path.normcase(
+            str((beta / "ucp" / "villagestudio" / "befehl.json").resolve())
+        )
+        assert os.path.normcase(os.path.abspath(chan_b.SPIEL)) == os.path.normcase(
+            str(beta.resolve())
+        )
+
+
+def test_wave12_1b_astra3_spawn_validators_reject_empty_partial_rotated_and_contradictory():
+    """Astra #3a, #3b, #3c:
+    - 3a: `verify_gauntlet_match_provenance` rejects `corners={}` and `corners={8: 3}` when
+      `startliste`/`spawn_corners` are absent.
+    - 3b: `ZeroRestartMatchLoop.prepare_match()` rejects missing spawn geometry and rotated
+      `startliste=[1,0,246,246,246,246,246,246]`.
+    - 3c: Contradictory top-level (`corners`/`startliste`/`spawn_corners`) vs per-player `corner`
+      fields fail closed in BOTH `live_batch.py` AND `worker_runner.py`."""
+    exp_corners_g = (1, 3, 5, 7)
+
+    def _mk_g_t1(
+        *, players_override: list[dict[str, Any]] | None = None, **extra: Any
+    ) -> dict[str, Any]:
+        snap: dict[str, Any] = {
+            "tick": 1,
+            "map": "Green Haven",
+            "seed": 71001,
+            "ausgleich": 3,
+            "freeze_learning": True,
+            "balance_mode": "vanilla",
+            "match_uid": "g-match-3",
+            "attempt_uid": "g-att-3",
+            "players": players_override
+            if players_override is not None
+            else [
+                {
+                    "slot": 1,
+                    "team": 1,
+                    "human_entry": 1,
+                    "current_ai": 16,
+                    "goods": _eye_24_goods(2000),
+                },
+                {
+                    "slot": 2,
+                    "team": 2,
+                    "human_entry": -1,
+                    "current_ai": 6,
+                    "goods": _eye_24_goods(2000),
+                },
+                {
+                    "slot": 3,
+                    "team": 2,
+                    "human_entry": -1,
+                    "current_ai": 2,
+                    "goods": _eye_24_goods(2000),
+                },
+                {
+                    "slot": 4,
+                    "team": 2,
+                    "human_entry": -1,
+                    "current_ai": 3,
+                    "goods": _eye_24_goods(2000),
+                },
+            ],
+        }
+        snap.update(extra)
+        return snap
+
+    term_g = {
+        "tick": 8500,
+        "game_over": 1,
+        "map": "Green Haven",
+        "seed": 71001,
+        "ausgleich": 3,
+        "balance_mode": "vanilla",
+        "match_uid": "g-match-3",
+        "attempt_uid": "g-att-3",
+        "players": [
+            {"slot": 1, "team": 1, "human_entry": 1, "current_ai": 16, "alive": 1},
+            {"slot": 2, "team": 2, "human_entry": -1, "current_ai": 6, "alive": 0},
+            {"slot": 3, "team": 2, "human_entry": -1, "current_ai": 2, "alive": 0},
+            {"slot": 4, "team": 2, "human_entry": -1, "current_ai": 3, "alive": 0},
+        ],
+    }
+
+    def _chk_g(t1_snap: dict[str, Any]) -> dict[str, Any]:
+        return verify_gauntlet_match_provenance(
+            t1_snap,
+            term_g,
+            expected_enemy_kis=[6, 2, 3],
+            expected_gold=2000,
+            expected_map="Green Haven.map",
+            expected_seed=71001,
+            expected_corners=exp_corners_g,
+            expected_match_uid="g-match-3",
+            expected_attempt_uid="g-att-3",
+            expected_balance_mode="vanilla",
+            observed_ausgleich_mem=3,
+            observed_freeze_learning=True,
+            ai_entered=True,
+        )
+
+    # 3a: corners={} and corners={8: 3} (without startliste/spawn_corners) MUST fail closed!
+    res_empty = _chk_g(_mk_g_t1(corners={}))
+    assert res_empty["ok"] is False and res_empty["map_and_spawn_ok"] is False
+    res_unsched = _chk_g(_mk_g_t1(corners={8: 3}))
+    assert res_unsched["ok"] is False and res_unsched["map_and_spawn_ok"] is False
+
+    # 3c (live_batch): valid player-row corners MUST NOT mask contradictory top-level corners!
+    valid_row_players = [
+        {
+            "slot": 1,
+            "team": 1,
+            "human_entry": 1,
+            "current_ai": 16,
+            "corner": 1,
+            "goods": _eye_24_goods(2000),
+        },
+        {
+            "slot": 2,
+            "team": 2,
+            "human_entry": -1,
+            "current_ai": 6,
+            "corner": 3,
+            "goods": _eye_24_goods(2000),
+        },
+        {
+            "slot": 3,
+            "team": 2,
+            "human_entry": -1,
+            "current_ai": 2,
+            "corner": 5,
+            "goods": _eye_24_goods(2000),
+        },
+        {
+            "slot": 4,
+            "team": 2,
+            "human_entry": -1,
+            "current_ai": 3,
+            "corner": 7,
+            "goods": _eye_24_goods(2000),
+        },
+    ]
+    res_contra_g1 = _chk_g(
+        _mk_g_t1(players_override=valid_row_players, corners={1: 7, 2: 5, 3: 3, 4: 1})
+    )
+    assert res_contra_g1["ok"] is False and res_contra_g1["map_and_spawn_ok"] is False
+    assert any("contradictory" in e for e in res_contra_g1["errors"]), res_contra_g1["errors"]
+
+    # Vice versa: valid top-level corners MUST NOT mask contradictory player-row corners!
+    bad_row_players = [
+        {
+            "slot": 1,
+            "team": 1,
+            "human_entry": 1,
+            "current_ai": 16,
+            "corner": 7,
+            "goods": _eye_24_goods(2000),
+        },
+        {
+            "slot": 2,
+            "team": 2,
+            "human_entry": -1,
+            "current_ai": 6,
+            "corner": 5,
+            "goods": _eye_24_goods(2000),
+        },
+        {
+            "slot": 3,
+            "team": 2,
+            "human_entry": -1,
+            "current_ai": 2,
+            "corner": 3,
+            "goods": _eye_24_goods(2000),
+        },
+        {
+            "slot": 4,
+            "team": 2,
+            "human_entry": -1,
+            "current_ai": 3,
+            "corner": 1,
+            "goods": _eye_24_goods(2000),
+        },
+    ]
+    res_contra_g2 = _chk_g(
+        _mk_g_t1(players_override=bad_row_players, corners={1: 1, 2: 3, 3: 5, 4: 7})
+    )
+    assert res_contra_g2["ok"] is False and res_contra_g2["map_and_spawn_ok"] is False
+    assert any("contradictory" in e for e in res_contra_g2["errors"]), res_contra_g2["errors"]
+
+    # 3b: ZeroRestartMatchLoop.prepare_match() fails closed on missing or rotated startliste!
+    def _run_prepare(snap_extra: dict[str, Any]) -> Tick1AssertionResult:
+        def _send(cmd: dict[str, Any]) -> dict[str, Any]:
+            if "startGold" in cmd:
+                return {"ok": True}
+            base_snap: dict[str, Any] = {
+                "tick": 1,
+                "map": cmd["karte"],
+                "seed": cmd["seed"],
+                "balance_mode": cmd["balance_mode"],
+                "ausgleich": cmd["ausgleich"],
+                "freeze_learning": cmd["freeze_learning"],
+                "players": {
+                    1: {"gold": 2000, "team": 1, "current_ai": 0, "goods": _eye_24_goods(2000)},
+                    2: {"gold": 2000, "team": 2, "current_ai": 4, "goods": _eye_24_goods(2000)},
+                },
+            }
+            base_snap.update(snap_extra)
+            return base_snap
+
+        loop = ZeroRestartMatchLoop(_send, freeze_learning=True)
+        return loop.prepare_match(
+            match_id="m_geom_3b",
+            map_name="Green Haven.map",
+            start_gold=2000,
+            seed=4242,
+            balance_mode="vanilla",
+            seats=[1, 2],
+            agents=["assassin_raider", "Wolf-Vanilla"],
+            teams=[1, 2],
+        )
+
+    assert _run_prepare({"startliste": [0, 1, 246, 246, 246, 246, 246, 246]}).ok is True
+    res_miss_pm = _run_prepare({})
+    assert res_miss_pm.ok is False
+    assert any("spawn geometry" in e for e in res_miss_pm.errors), res_miss_pm.errors
+    res_rot_pm = _run_prepare({"startliste": [1, 0, 246, 246, 246, 246, 246, 246]})
+    assert res_rot_pm.ok is False
+    assert any("corner=" in e for e in res_rot_pm.errors), res_rot_pm.errors
+
+    # 3c (worker_runner): valid player-row corners MUST NOT mask contradictory top-level corners!
+    wr_contra = verify_tick1_resources(
+        {
+            "tick": 1,
+            "map": "Green Haven.map",
+            "seed": 4242,
+            "ausgleich": 3,
+            "freeze_learning": True,
+            "corners": {1: 1, 2: 0},
+            "players": [
+                {"slot": 1, "team": 1, "corner": 0, "goods": _eye_24_goods(2000)},
+                {"slot": 2, "team": 2, "corner": 1, "goods": _eye_24_goods(2000)},
+            ],
+        },
+        expected_gold=2000,
+        active_slots=[1, 2],
+        expected_corners={1: 0, 2: 1},
+        require_spawn_geometry=True,
+    )
+    assert wr_contra.ok is False
+    assert any("contradictory" in e for e in wr_contra.errors), wr_contra.errors
+
+    # Empty corners={} and unscheduled corners={8: 3} fail closed in worker_runner too!
+    for bad_corners in ({}, {8: 3}):
+        wr_bad = verify_tick1_resources(
+            {
+                "tick": 1,
+                "map": "Green Haven.map",
+                "seed": 4242,
+                "ausgleich": 3,
+                "freeze_learning": True,
+                "corners": bad_corners,
+                "players": [
+                    {"slot": 1, "team": 1, "goods": _eye_24_goods(2000)},
+                    {"slot": 2, "team": 2, "goods": _eye_24_goods(2000)},
+                ],
+            },
+            expected_gold=2000,
+            active_slots=[1, 2],
+            expected_corners={1: 0, 2: 1},
+            require_spawn_geometry=True,
+        )
+        assert wr_bad.ok is False
+
+
+def test_wave12_1b_astra4_holdout_feasibility_and_1rep_2v2_opposing_exposure():
+    """Astra #4a & #4b:
+    - 4a: Live runner can build and dry-run BOTH a feasible 24-cell combined two-balance holdout
+      panel (`balances=('vanilla', 'ascension')`, `for_promotion=True`) AND a feasible single-balance
+      12-cell holdout panel without deadlocking, while keeping the strict 24-cell rule for
+      cross-balance promotion.
+    - 4b: Default 1-replicate live 2v2 schedule gives EVERY unordered pair in the 5-agent default
+      roster (specifically including `SiegeFortress` and `Sovereign`!) opposing 2v2 exposure."""
+    # --- 4a-1: Combined 24-cell two-balance holdout dry-run is feasible & promotion-ready ---
+    rep_24 = run_live_league_batch(
+        instance="hillclimb-vanilla",
+        modes=("1v1", "2v2", "ffa4"),
+        packs=["SamurAI", "Sovereign"],
+        split="holdout",
+        replicates=2,
+        max_matches=2000,
+        balances=("vanilla", "ascension"),
+        for_promotion=True,
+        promotion_candidate="SamurAI",
+        promotion_incumbent="Sovereign",
+        dry_run=True,
+    )
+    feas_24 = rep_24["promotion_feasibility"]
+    assert rep_24["balances"] == ["vanilla", "ascension"]
+    assert feas_24["feasible"] is True, feas_24["errors"]
+    assert feas_24["cross_balance_promotion_ready"] is True
+    assert feas_24["required_cell_count"] == 24
+    assert feas_24["missing_cells"] == ()
+    assert feas_24["underexposed_cells"] == ()
+    assert feas_24["matched_parent_blocks"] >= 48
+
+    # --- 4a-2: Single-balance Vanilla holdout dry-run evaluates against Vanilla's 12 cells ---
+    rep_12 = build_league_dry_run_report(
+        instance="hillclimb-vanilla",
+        modes=("1v1", "2v2", "ffa4"),
+        packs=["SamurAI", "Sovereign"],
+        split="holdout",
+        replicates=4,
+        max_matches=2000,
+        promotion_candidate="SamurAI",
+        promotion_incumbent="Sovereign",
+    )
+    feas_12 = rep_12["promotion_feasibility"]
+    assert feas_12["feasible"] is True, feas_12["errors"]
+    assert feas_12["scope"] == "single_balance"
+    assert feas_12["required_cell_count"] == 12
+    assert feas_12["cross_balance_promotion_ready"] is False
+    assert feas_12["missing_cells"] == ()
+    assert feas_12["underexposed_cells"] == ()
+
+    # --- 4a-3: Cross-balance `for_promotion=True` on single balance STILL fails closed ---
+    rep_strict_fail = build_league_dry_run_report(
+        instance="hillclimb-vanilla",
+        modes=("1v1", "2v2", "ffa4"),
+        packs=["SamurAI", "Sovereign"],
+        split="holdout",
+        replicates=4,
+        max_matches=2000,
+        for_promotion=True,
+        promotion_candidate="SamurAI",
+        promotion_incumbent="Sovereign",
+    )
+    assert rep_strict_fail["promotion_feasibility"]["feasible"] is False
+    assert len(rep_strict_fail["promotion_feasibility"]["missing_cells"]) == 12
+
+    # --- 4b: Default 1-replicate live 2v2 schedule gives ALL 10 unordered pairs opposing exposure ---
+    sched_2v2_1rep = build_league_schedule("vanilla", modes=("2v2",), replicates=1)
+    default_roster = ("SamurAI", "Sovereign", "EcoBoomer", "SiegeFortress", "Quartermaster")
+    for i in range(len(default_roster)):
+        for j in range(i + 1, len(default_roster)):
+            a, b = default_roster[i], default_roster[j]
+            opp_specs = [sp for sp in sched_2v2_1rep if spec_has_opposing_pair(sp, a, b)]
+            assert len(opp_specs) >= 4, (
+                f"Default 1-rep 2v2 schedule missing opposing exposure for ({a}, {b})!"
+            )
+
+
+def test_wave12_1b_astra5_companion_journal_header_isolation_and_flat_jsonl(tmp_path):
+    """Astra #5a & #5b:
+    - 5a: A valid primary journal header MUST NEVER admit rows from a same-stem companion
+      `*.snapshots-*.jsonl.gz` whose own header carries a conflicting `attempt_uid`, bare
+      `match_id`, or seed-only identity (in BOTH flat and partitioned directories).
+    - 5b: Ordinary uncompressed flat `.jsonl` journals read cleanly without `TypeError`."""
+    # --- 5a: Flat directory with valid primary + 3 poisoned same-stem companions ---
+    flat_dir = tmp_path / "flat_companions"
+    _write_gzip_journal(
+        flat_dir / "seat2.jsonl.gz",
+        [
+            {
+                "kind": "header",
+                "seat": 2,
+                "attempt_uid": "m5:att-current",
+                "match_uid": "m5",
+                "seed": 55555,
+                "map": "Green Haven",
+            },
+            {"kind": "decision", "tick": 120},
+        ],
+    )
+    # Poisoned companion 1: conflicting attempt_uid
+    _write_gzip_journal(
+        flat_dir / "seat2.snapshots-000.jsonl.gz",
+        [
+            {
+                "kind": "header",
+                "seat": 2,
+                "attempt_uid": "m5:att-OTHER",
+                "match_uid": "m5",
+                "seed": 55555,
+                "map": "Green Haven",
+            },
+            {"kind": "snapshot", "tick": 901},
+        ],
+    )
+    # Poisoned companion 2: bare match_uid without attempt_uid
+    _write_gzip_journal(
+        flat_dir / "seat2.snapshots-001.jsonl.gz",
+        [
+            {"kind": "header", "seat": 2, "match_uid": "m5", "seed": 55555, "map": "Green Haven"},
+            {"kind": "snapshot", "tick": 902},
+        ],
+    )
+    # Poisoned companion 3: seed-only header
+    _write_gzip_journal(
+        flat_dir / "seat2.snapshots-002.jsonl.gz",
+        [
+            {"kind": "header", "seat": 2, "seed": 55555, "map": "Green Haven"},
+            {"kind": "snapshot", "tick": 903},
+        ],
+    )
+    # Valid companion 4: matching attempt_uid header -> SHOULD be admitted
+    _write_gzip_journal(
+        flat_dir / "seat2.snapshots-003.jsonl.gz",
+        [
+            {
+                "kind": "header",
+                "seat": 2,
+                "attempt_uid": "m5:att-current",
+                "match_uid": "m5",
+                "seed": 55555,
+                "map": "Green Haven",
+            },
+            {"kind": "snapshot", "tick": 240},
+        ],
+    )
+
+    ticks_flat = collect_per_seat_activity_ticks(
+        seats=[2],
+        match_dir=flat_dir,
+        expected_match_uid="m5",
+        expected_attempt_uid="m5:att-current",
+        expected_seed=55555,
+        expected_map="Green Haven.map",
+    )
+    assert ticks_flat == {2: [120, 240]}
+
+    # Also test inside partitioned `by_attempt/<safe_attempt_uid>` directory!
+    part_root = tmp_path / "part_companions"
+    pdir = attempt_records_dir(part_root, "m5p:att-current")
+    _write_gzip_journal(
+        pdir / "seat2.jsonl.gz",
+        [
+            {
+                "kind": "header",
+                "seat": 2,
+                "attempt_uid": "m5p:att-current",
+                "match_uid": "m5p",
+                "seed": 55556,
+            },
+            {"kind": "decision", "tick": 150},
+        ],
+    )
+    _write_gzip_journal(
+        pdir / "seat2.snapshots-000.jsonl.gz",
+        [
+            {
+                "kind": "header",
+                "seat": 2,
+                "attempt_uid": "m5p:att-CONFLICT",
+                "match_uid": "m5p",
+                "seed": 55556,
+            },
+            {"kind": "snapshot", "tick": 999},
+        ],
+    )
+    ticks_part = collect_per_seat_activity_ticks(
+        seats=[2],
+        match_dir=part_root,
+        expected_match_uid="m5p",
+        expected_attempt_uid="m5p:att-current",
+        expected_seed=55556,
+    )
+    assert ticks_part == {2: [150]}
+
+    # --- 5b: Ordinary uncompressed flat `.jsonl` journal reads cleanly without TypeError ---
+    plain_dir = tmp_path / "plain_jsonl"
+    plain_dir.mkdir(parents=True)
+    (plain_dir / "seat3.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "kind": "header",
+                        "seat": 3,
+                        "attempt_uid": "plain:att-1",
+                        "match_uid": "plain",
+                        "seed": 66601,
+                    }
+                ),
+                json.dumps({"kind": "decision", "tick": 310}),
+                json.dumps({"kind": "decision", "tick": 420}),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    idx_plain = AttemptArchiveIndex(plain_dir)
+    ticks_plain = collect_per_seat_activity_ticks(
+        seats=[3],
+        match_dir=plain_dir,
+        expected_match_uid="plain",
+        expected_attempt_uid="plain:att-1",
+        expected_seed=66601,
+        archive_index=idx_plain,
+    )
+    assert ticks_plain == {3: [310, 420]}
+
+
+def test_wave12_1b_astra6_eye_lua_persistent_double_rename_preserves_prev_and_no_rename_no_truncation(
+    tmp_path, monkeypatch
+):
+    """Astra #6a & #6b:
+    - 6a: When `OUT -> OUT.prev` succeeds and BOTH `OUT.tmp -> OUT` AND rollback `OUT.prev -> OUT`
+      fail persistently across multiple ticks, `OUT.prev` MUST survive untouched (never deleted
+      before a new write succeeds!) and clean up once rename recovers.
+    - 6b: When `os.rename` is unavailable (`os.rename = nil`) and a write/flush/close fails
+      partway (writing only 7 bytes after `"wb"` truncates `OUT`), `eye.lua` MUST immediately
+      restore the full prior valid snapshot bytes to `OUT` and reset dedup state."""
+    TICK = 0x0117CADC
+    GAME_OVER = 0x0117D500
+
+    # --- 6a: Persistent double-rename failure preserves OUT.prev ---
+    dir_6a = tmp_path / "eye_6a"
+    dir_6a.mkdir()
+    monkeypatch.chdir(dir_6a)
+    mem_a = _SparseMemory()
+    _populate_full_match_ram(mem_a)
+    mem_a.write_i32(TICK, 100)
+    mem_a.write_i32(GAME_OVER, 0)
+    lua_a, mod_a, out_a = _load_eye_lua(dir_6a, mem_a, allow_bulk=True)
+    prev_a = out_a.parent / "eye.json.prev"
+
+    mod_a.tick()
+    prior_bytes_a = out_a.read_bytes()
+    assert json.loads(prior_bytes_a.decode("utf-8"))["game_over"] == 0
+
+    # Allow OUT -> OUT.prev rename, then FAIL BOTH OUT.tmp -> OUT and rollback OUT.prev -> OUT!
+    lua_a.execute(
+        """
+_G._block_final_rename = true
+local _real_rename = os.rename
+os.rename = function(src, dst)
+  if _G._block_final_rename and dst:sub(-8) == "eye.json" then
+    return nil, "EACCES"
+  end
+  return _real_rename(src, dst)
+end
+"""
+    )
+
+    mem_a.write_i32(GAME_OVER, 1)
+    # Tick 1: moves OUT -> OUT.prev, then both target->OUT and rollback prev->OUT fail!
+    mod_a.tick()
+    assert not out_a.exists()
+    assert prev_a.is_file() and prev_a.read_bytes() == prior_bytes_a
+
+    # Ticks 2 & 3 (persistent failure): OUT.prev MUST NOT be deleted!
+    for _ in range(3):
+        mod_a.tick()
+        assert not out_a.exists()
+        assert prev_a.is_file() and prev_a.read_bytes() == prior_bytes_a
+
+    # Tick 4 (rename recovers): OUT gets game_over=1 AND OUT.prev is cleanly removed!
+    lua_a.execute("_G._block_final_rename = false")
+    mod_a.tick()
+    assert out_a.is_file()
+    assert json.loads(out_a.read_text(encoding="utf-8"))["game_over"] == 1
+    assert not prev_a.exists()
+
+    # --- 6b: No-rename (`os.rename = nil`) partial write restores full prior JSON ---
+    for fail_mode in ("write", "flush", "close"):
+        dir_6b = tmp_path / f"eye_6b_{fail_mode}"
+        dir_6b.mkdir()
+        monkeypatch.chdir(dir_6b)
+        mem_b = _SparseMemory()
+        _populate_full_match_ram(mem_b)
+        mem_b.write_i32(TICK, 200)
+        mem_b.write_i32(GAME_OVER, 0)
+        lua_b, mod_b, out_b = _load_eye_lua(dir_6b, mem_b, allow_bulk=True)
+
+        mod_b.tick()
+        prior_bytes_b = out_b.read_bytes()
+        assert len(prior_bytes_b) > 1000
+        assert json.loads(prior_bytes_b.decode("utf-8"))["game_over"] == 0
+
+        lua_b.execute(
+            f"""
+os.rename = nil
+_G._fail_mode = "{fail_mode}"
+_G._fail_armed = true
+local _real_open = io.open
+io.open = function(path, mode)
+  if _G._fail_armed and mode == "wb" and path:sub(-8) == "eye.json" then
+    local f, err, code = _real_open(path, mode)
+    if not f then return f, err, code end
+    local proxy = {{}}
+    function proxy:write(s)
+      if _G._fail_armed and _G._fail_mode == "write" then
+        _G._fail_armed = false
+        f:write(s:sub(1, 7))
+        return nil, "ENOSPC"
+      end
+      return f:write(s)
+    end
+    function proxy:flush()
+      if _G._fail_armed and _G._fail_mode == "flush" then
+        _G._fail_armed = false
+        return nil, "EIO"
+      end
+      return f:flush()
+    end
+    function proxy:close()
+      if _G._fail_armed and _G._fail_mode == "close" then
+        _G._fail_armed = false
+        f:close()
+        return nil, "EIO"
+      end
+      return f:close()
+    end
+    return proxy
+  end
+  return _real_open(path, mode)
+end
+"""
+        )
+
+        mem_b.write_i32(GAME_OVER, 1)
+        mod_b.tick()
+        # OUT MUST NOT be truncated to 7 bytes; full prior valid JSON MUST be restored!
+        assert out_b.read_bytes() == prior_bytes_b
+        assert json.loads(out_b.read_text(encoding="utf-8"))["game_over"] == 0
+
+        # Very next tick (same tick=200, game_over=1) retries and writes game_over=1!
+        mod_b.tick()
+        assert json.loads(out_b.read_text(encoding="utf-8"))["game_over"] == 1
+        assert not (out_b.parent / "eye.json.prev").exists()

@@ -280,17 +280,137 @@ def create_directory_junction(link_path: Path, target_path: Path, *, dry_run: bo
         os.symlink(target_path, link_path, target_is_directory=True)
 
 
+FILE_ATTRIBUTE_DIRECTORY = 0x0010
+FILE_ATTRIBUTE_REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400)
+
+
+def _win32_file_attributes(path: Path) -> int | None:
+    """Read Win32 file attributes without following junctions/symlinks (None off Windows or missing)."""
+    if sys.platform != "win32":
+        return None
+    try:
+        st = os.lstat(path)
+        attrs = getattr(st, "st_file_attributes", None)
+        if attrs is not None:
+            return int(attrs)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        pass
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        fn = ctypes.windll.kernel32.GetFileAttributesW
+        fn.argtypes = [wintypes.LPCWSTR]
+        fn.restype = wintypes.DWORD
+        attrs = int(fn(str(path)))
+        if attrs not in (0xFFFFFFFF, -1):
+            return attrs
+    except Exception:
+        pass
+    return None
+
+
 def _is_junction_or_symlink(path: Path) -> bool:
-    if path.is_symlink():
-        return True
-    if sys.platform == "win32":
-        try:
-            st = os.lstat(path)
-            reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400)
-            return bool(getattr(st, "st_file_attributes", 0) & reparse_flag)
-        except OSError:
-            return False
+    try:
+        if os.path.islink(path):
+            return True
+    except OSError:
+        pass
+    attrs = _win32_file_attributes(path)
+    if attrs is not None:
+        return bool(attrs & FILE_ATTRIBUTE_REPARSE_POINT)
     return False
+
+
+def _detach_reparse_point(path: Path) -> None:
+    """Detach ONLY a junction/symlink/reparse point itself — NEVER descends or deletes target contents."""
+    if not _is_junction_or_symlink(path):
+        raise RuntimeError(f"Refusing to detach non-reparse path: {path}")
+    if sys.platform == "win32":
+        attrs = _win32_file_attributes(path)
+        is_dir_link = bool(attrs & FILE_ATTRIBUTE_DIRECTORY) if attrs is not None else path.is_dir()
+        if is_dir_link:
+            os.rmdir(path)
+        else:
+            try:
+                os.unlink(path)
+            except PermissionError:
+                os.rmdir(path)
+    else:
+        os.unlink(path)
+
+
+def _is_path_within(path: Path, parent: Path) -> bool:
+    p = os.path.normcase(os.path.normpath(os.path.abspath(str(path))))
+    base = os.path.normcase(os.path.normpath(os.path.abspath(str(parent))))
+    try:
+        return os.path.commonpath([p, base]) == base
+    except ValueError:
+        return False
+
+
+def _assert_private_worker_target(
+    worker_dir: Path,
+    base_install: Path,
+    target_path: Path,
+    *,
+    allow_leaf_reparse: bool = False,
+) -> None:
+    """Fail-closed guard ensuring `target_path` cannot mutate through any junction/symlink into `base_install`."""
+    w_root = Path(os.path.abspath(str(worker_dir)))
+    b_root = Path(base_install).resolve()
+    t_abs = Path(os.path.abspath(str(target_path)))
+
+    if _is_junction_or_symlink(w_root):
+        raise RuntimeError(f"Refusing to provision into junction/symlink worker_dir: {w_root}")
+    w_resolved = w_root.resolve()
+    if _is_path_within(w_resolved, b_root):
+        raise RuntimeError(
+            f"Refusing to provision worker inside base_install: worker={w_resolved}, base={b_root}"
+        )
+    if not _is_path_within(t_abs, w_root):
+        raise RuntimeError(f"Target path escapes worker_dir: target={t_abs}, worker={w_root}")
+
+    rel = Path(os.path.relpath(str(t_abs), str(w_root)))
+    if rel != Path("."):
+        cur = w_root
+        for part in rel.parts[:-1]:
+            cur = cur / part
+            if _is_junction_or_symlink(cur):
+                raise RuntimeError(
+                    f"Refusing to write through junction/symlink ancestor '{cur}' for target '{t_abs}'"
+                )
+        if not allow_leaf_reparse and _is_junction_or_symlink(t_abs):
+            raise RuntimeError(f"Refusing to write directly to junction/symlink target: {t_abs}")
+
+    resolved_parent = t_abs.parent.resolve()
+    if not _is_path_within(resolved_parent, w_resolved) or _is_path_within(resolved_parent, b_root):
+        raise RuntimeError(
+            f"Resolved target parent escapes private worker root: parent={resolved_parent}, "
+            f"worker={w_resolved}, base={b_root}"
+        )
+    if not allow_leaf_reparse and t_abs.exists():
+        resolved_target = t_abs.resolve()
+        if not _is_path_within(resolved_target, w_resolved) or _is_path_within(
+            resolved_target, b_root
+        ):
+            raise RuntimeError(
+                f"Resolved target escapes private worker root: target={resolved_target}, "
+                f"worker={w_resolved}, base={b_root}"
+            )
+
+
+def _ensure_private_worker_dir(worker_dir: Path, base_install: Path, dir_path: Path) -> None:
+    """Ensure `dir_path` is a real private directory inside `worker_dir`, detaching any legacy junction first."""
+    if _is_junction_or_symlink(dir_path):
+        _detach_reparse_point(dir_path)
+    _assert_private_worker_target(worker_dir, base_install, dir_path, allow_leaf_reparse=False)
+    dir_path.mkdir(parents=True, exist_ok=True)
+    if _is_junction_or_symlink(dir_path):
+        raise RuntimeError(f"Private worker directory is still a reparse point: {dir_path}")
+    _assert_private_worker_target(worker_dir, base_install, dir_path, allow_leaf_reparse=False)
 
 
 def remove_junction_safe(path: Path) -> None:
@@ -298,13 +418,7 @@ def remove_junction_safe(path: Path) -> None:
     if not path.exists() and not _is_junction_or_symlink(path):
         return
     if _is_junction_or_symlink(path):
-        if sys.platform == "win32":
-            if path.is_dir():
-                os.rmdir(path)
-            else:
-                path.unlink()
-        else:
-            path.unlink()
+        _detach_reparse_point(path)
     elif path.is_dir():
         shutil.rmtree(path)
     else:
@@ -416,11 +530,19 @@ def provision_worker(
     )
 
     if not dry_run:
+        if _is_junction_or_symlink(w_dir):
+            raise RuntimeError(f"Refusing to provision into junction/symlink worker_dir: {w_dir}")
+        if _is_path_within(w_dir, base):
+            raise RuntimeError(
+                f"Refusing to provision worker inside base_install: worker={w_dir}, base={base}"
+            )
         w_dir.mkdir(parents=True, exist_ok=True)
-        ucp_dir.mkdir(parents=True, exist_ok=True)
-        userdata_dir.mkdir(parents=True, exist_ok=True)
+        _ensure_private_worker_dir(w_dir, base, ucp_dir)
+        _ensure_private_worker_dir(w_dir, base, userdata_dir)
         for sub in PRIVATE_UCP_SUBDIRS:
-            (ucp_dir / sub).mkdir(parents=True, exist_ok=True)
+            _ensure_private_worker_dir(w_dir, base, ucp_dir / sub)
+        _ensure_private_worker_dir(w_dir, base, ucp_dir / "modules")
+        _ensure_private_worker_dir(w_dir, base, ucp_dir / "modules" / BUNDLED_VILLAGESTUDIO_MODULE)
 
     # Hardlink (copy fallback) ALL static root files from base_install into worker_dir
     # (Stronghold Crusader.exe, DLLs, cr.tex, faces.bmp, *.ani, *.cur, configpath.txt, etc.)
@@ -436,12 +558,16 @@ def provision_worker(
                 ):
                     continue
                 dest = w_dir / item.name
+                if not dry_run:
+                    _assert_private_worker_target(w_dir, base, dest, allow_leaf_reparse=True)
                 link_readonly_file(dest, item, dry_run=dry_run)
                 linked_files.append((dest, item))
             elif item.is_dir():
                 if low in PRIVATE_ROOT_DIRS:
                     continue
                 link = w_dir / item.name
+                if not dry_run:
+                    _assert_private_worker_target(w_dir, base, link, allow_leaf_reparse=True)
                 create_directory_junction(link, item, dry_run=dry_run)
                 junctions.append((link, item))
 
@@ -457,7 +583,7 @@ def provision_worker(
     vs_mod_lower = BUNDLED_VILLAGESTUDIO_MODULE.lower()
     vs_zip_lower = f"{vs_mod_lower}.zip"
     if not dry_run:
-        worker_modules_dir.mkdir(parents=True, exist_ok=True)
+        _ensure_private_worker_dir(w_dir, base, worker_modules_dir)
     if base_ucp.is_dir():
         for item in sorted(base_ucp.iterdir(), key=lambda p: p.name.lower()):
             low = item.name.lower()
@@ -471,14 +597,24 @@ def provision_worker(
                             continue
                         if mod_item.is_dir():
                             m_link = worker_modules_dir / mod_item.name
+                            if not dry_run:
+                                _assert_private_worker_target(
+                                    w_dir, base, m_link, allow_leaf_reparse=True
+                                )
                             create_directory_junction(m_link, mod_item, dry_run=dry_run)
                             junctions.append((m_link, mod_item))
                         elif mod_item.is_file():
                             m_file = worker_modules_dir / mod_item.name
+                            if not dry_run:
+                                _assert_private_worker_target(
+                                    w_dir, base, m_file, allow_leaf_reparse=True
+                                )
                             link_readonly_file(m_file, mod_item, dry_run=dry_run)
                             linked_files.append((m_file, mod_item))
                     continue
                 link = ucp_dir / item.name
+                if not dry_run:
+                    _assert_private_worker_target(w_dir, base, link, allow_leaf_reparse=True)
                 create_directory_junction(link, item, dry_run=dry_run)
                 junctions.append((link, item))
             elif item.is_file():
@@ -489,6 +625,8 @@ def provision_worker(
                 ):
                     continue
                 link_file = ucp_dir / item.name
+                if not dry_run:
+                    _assert_private_worker_target(w_dir, base, link_file, allow_leaf_reparse=True)
                 link_readonly_file(link_file, item, dry_run=dry_run)
                 linked_files.append((link_file, item))
 
@@ -506,9 +644,7 @@ def provision_worker(
     base_vs_zip = base_ucp / "modules" / f"{BUNDLED_VILLAGESTUDIO_MODULE}.zip"
     overridden_mod_lua = {"init.lua", "logik.lua", "eye.lua"}
     if not dry_run:
-        if _is_junction_or_symlink(worker_vs_mod):
-            remove_junction_safe(worker_vs_mod)
-        worker_vs_mod.mkdir(parents=True, exist_ok=True)
+        _ensure_private_worker_dir(w_dir, base, worker_vs_mod)
         if base_vs_mod.is_dir():
             for sub in sorted(base_vs_mod.rglob("*"), key=lambda p: str(p).lower()):
                 rel = sub.relative_to(base_vs_mod)
@@ -516,9 +652,12 @@ def provision_worker(
                     continue
                 dst = worker_vs_mod / rel
                 if sub.is_dir():
-                    dst.mkdir(parents=True, exist_ok=True)
+                    _ensure_private_worker_dir(w_dir, base, dst)
                 elif sub.is_file():
-                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    _ensure_private_worker_dir(w_dir, base, dst.parent)
+                    if dst.exists() or _is_junction_or_symlink(dst):
+                        remove_junction_safe(dst)
+                    _assert_private_worker_target(w_dir, base, dst)
                     shutil.copy2(sub, dst)
         elif base_vs_zip.is_file():
             try:
@@ -535,7 +674,10 @@ def provision_worker(
                         if len(parts) == 1 and parts[0].lower() in overridden_mod_lua:
                             continue
                         dst = worker_vs_mod.joinpath(*parts)
-                        dst.parent.mkdir(parents=True, exist_ok=True)
+                        _ensure_private_worker_dir(w_dir, base, dst.parent)
+                        if dst.exists() or _is_junction_or_symlink(dst):
+                            remove_junction_safe(dst)
+                        _assert_private_worker_target(w_dir, base, dst)
                         dst.write_bytes(zf.read(info))
             except zipfile.BadZipFile:
                 pass
@@ -549,9 +691,10 @@ def provision_worker(
         if canon_src.is_file():
             dest_mod_lua = worker_vs_mod / lua_name
             if not dry_run:
-                if dest_mod_lua.exists() or dest_mod_lua.is_symlink():
-                    dest_mod_lua.unlink()
-                dest_mod_lua.parent.mkdir(parents=True, exist_ok=True)
+                _ensure_private_worker_dir(w_dir, base, dest_mod_lua.parent)
+                if dest_mod_lua.exists() or _is_junction_or_symlink(dest_mod_lua):
+                    remove_junction_safe(dest_mod_lua)
+                _assert_private_worker_target(w_dir, base, dest_mod_lua)
                 shutil.copy2(canon_src, dest_mod_lua)
             linked_files.append((dest_mod_lua, canon_src))
 
@@ -564,9 +707,10 @@ def provision_worker(
         if canon_src.is_file():
             dest_lua = villagestudio_dir / lua_name
             if not dry_run:
-                if dest_lua.exists() or dest_lua.is_symlink():
-                    dest_lua.unlink()
-                dest_lua.parent.mkdir(parents=True, exist_ok=True)
+                _ensure_private_worker_dir(w_dir, base, dest_lua.parent)
+                if dest_lua.exists() or _is_junction_or_symlink(dest_lua):
+                    remove_junction_safe(dest_lua)
+                _assert_private_worker_target(w_dir, base, dest_lua)
                 shutil.copy2(canon_src, dest_lua)
             linked_files.append((dest_lua, canon_src))
             installed_canonical_lua.add(lua_name.lower())
@@ -578,6 +722,8 @@ def provision_worker(
         for lua_file in sorted(base_vs.glob("*.lua"), key=lambda p: p.name.lower()):
             if lua_file.is_file() and lua_file.name.lower() not in installed_canonical_lua:
                 dest_lua = villagestudio_dir / lua_file.name
+                if not dry_run:
+                    _assert_private_worker_target(w_dir, base, dest_lua, allow_leaf_reparse=True)
                 link_readonly_file(dest_lua, lua_file, dry_run=dry_run)
                 linked_files.append((dest_lua, lua_file))
 
@@ -587,8 +733,11 @@ def provision_worker(
         for sec_key in ("config-sparse", "config-full"):
             worker_cfg.setdefault(sec_key, {}).setdefault("league", {})["worker_id"] = wid
         dumped_cfg = dump_yaml(worker_cfg)
-        ucp_cfg_path.write_text(dumped_cfg, encoding="utf-8", newline="\n")
-        root_cfg_path.write_text(dumped_cfg, encoding="utf-8", newline="\n")
+        for cfg_target in (ucp_cfg_path, root_cfg_path):
+            if cfg_target.exists() or _is_junction_or_symlink(cfg_target):
+                remove_junction_safe(cfg_target)
+            _assert_private_worker_target(w_dir, base, cfg_target)
+            cfg_target.write_text(dumped_cfg, encoding="utf-8", newline="\n")
 
     exe_path = w_dir / exe_name
     launch_args = build_launch_args(

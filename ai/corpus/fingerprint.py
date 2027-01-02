@@ -349,17 +349,15 @@ def _merge_canonical_int_table(
 
 
 def _canonical_siege_damage_table(
-    baseline: dict[int, int] | Any,
-    overrides: Any,
+    values: Any,
     default_damage: int,
 ) -> list[list[int]]:
-    """Canonical sorted `[[uid, dmg], ...]` of all victims whose siege damage != default_damage."""
-    merged = {int(k): int(v) for k, v in baseline.items()}
-    if overrides:
-        for k, v in overrides.items():
-            merged[int(k)] = int(v)
+    """Canonical sorted `[[uid, dmg], ...]` of exact present entries whose damage != default_damage."""
     d = int(default_damage)
-    return [[k, merged[k]] for k in sorted(merged) if merged[k] != d]
+    if not values:
+        return []
+    entries = {int(k): int(v) for k, v in values.items()}
+    return [[k, entries[k]] for k in sorted(entries) if entries[k] != d]
 
 
 def _siege_unit_damage_fields(rules: LiveRuleset) -> dict[str, Any]:
@@ -373,17 +371,11 @@ def _siege_unit_damage_fields(rules: LiveRuleset) -> dict[str, Any]:
         "siege_mangonel_default_damage": man_def,
         "siege_catapult_default_damage": cat_def,
         "siege_trebuchet_default_damage": treb_def,
-        "unit_ballista_damage": _canonical_siege_damage_table(
-            VANILLA_SIEGE_BALLISTA_DAMAGE, rules.unit_ballista_damage, bal_def
-        ),
-        "unit_mangonel_damage": _canonical_siege_damage_table(
-            VANILLA_SIEGE_MANGONEL_DAMAGE, rules.unit_mangonel_damage, man_def
-        ),
-        "unit_catapult_damage": _canonical_siege_damage_table(
-            VANILLA_SIEGE_CATAPULT_DAMAGE, rules.unit_catapult_damage, cat_def
-        ),
+        "unit_ballista_damage": _canonical_siege_damage_table(rules.unit_ballista_damage, bal_def),
+        "unit_mangonel_damage": _canonical_siege_damage_table(rules.unit_mangonel_damage, man_def),
+        "unit_catapult_damage": _canonical_siege_damage_table(rules.unit_catapult_damage, cat_def),
         "unit_trebuchet_damage": _canonical_siege_damage_table(
-            VANILLA_SIEGE_TREBUCHET_DAMAGE, rules.unit_trebuchet_damage, treb_def
+            rules.unit_trebuchet_damage, treb_def
         ),
     }
 
@@ -395,16 +387,16 @@ _VANILLA_SIEGE_UNIT_DAMAGE_FIELDS: dict[str, Any] = {
     "siege_catapult_default_damage": VANILLA_SIEGE_CATAPULT_DEFAULT_DAMAGE,
     "siege_trebuchet_default_damage": VANILLA_SIEGE_TREBUCHET_DEFAULT_DAMAGE,
     "unit_ballista_damage": _canonical_siege_damage_table(
-        VANILLA_SIEGE_BALLISTA_DAMAGE, {}, VANILLA_SIEGE_BALLISTA_DEFAULT_DAMAGE
+        VANILLA_SIEGE_BALLISTA_DAMAGE, VANILLA_SIEGE_BALLISTA_DEFAULT_DAMAGE
     ),
     "unit_mangonel_damage": _canonical_siege_damage_table(
-        VANILLA_SIEGE_MANGONEL_DAMAGE, {}, VANILLA_SIEGE_MANGONEL_DEFAULT_DAMAGE
+        VANILLA_SIEGE_MANGONEL_DAMAGE, VANILLA_SIEGE_MANGONEL_DEFAULT_DAMAGE
     ),
     "unit_catapult_damage": _canonical_siege_damage_table(
-        VANILLA_SIEGE_CATAPULT_DAMAGE, {}, VANILLA_SIEGE_CATAPULT_DEFAULT_DAMAGE
+        VANILLA_SIEGE_CATAPULT_DAMAGE, VANILLA_SIEGE_CATAPULT_DEFAULT_DAMAGE
     ),
     "unit_trebuchet_damage": _canonical_siege_damage_table(
-        VANILLA_SIEGE_TREBUCHET_DAMAGE, {}, VANILLA_SIEGE_TREBUCHET_DEFAULT_DAMAGE
+        VANILLA_SIEGE_TREBUCHET_DAMAGE, VANILLA_SIEGE_TREBUCHET_DEFAULT_DAMAGE
     ),
 }
 

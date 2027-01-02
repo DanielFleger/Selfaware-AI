@@ -1766,6 +1766,7 @@ def select_complete_parent_blocks(
 def build_league_schedule(
     balance_mode: str,
     *,
+    balances: Sequence[str] | None = None,
     base_seed: int | None = None,
     modes: Sequence[str] = ("1v1", "2v2", "ffa4"),
     map_name: str = DEFAULT_LEAGUE_MAP,
@@ -1783,11 +1784,57 @@ def build_league_schedule(
       rotated partnerships so every pair gets opposing 2v2 exposure
     - `ffa4`: 12-leg 3-order Latin squares (`slots [2, 3, 4, 5]`, or 4-leg when `compact_ffa4=True`)
 
+    When `balances` lists multiple balances (e.g. `("vanilla", "ascension")`), builds complete
+    parent blocks for every requested balance with distinct per-balance seed offsets and
+    interleaves parent blocks across balances.
+
     Raises `ValueError` on unsupported modes (e.g. `"ffa8"`) or unsupported splits instead of
     silently returning an empty schedule. Supports explicit `replicates >= 1` with independent
     parent seeds per replicate.
     """
+    if balances is not None:
+        eff_balances = tuple(dict.fromkeys(str(b).strip().lower() for b in balances))
+        if not eff_balances:
+            raise ValueError("balances must not be empty")
+        bad_bals = [b for b in eff_balances if b not in BALANCES]
+        if bad_bals:
+            raise ValueError(f"Unsupported balances: {bad_bals} (allowed: {BALANCES})")
+        if len(eff_balances) > 1:
+            per_bal_blocks: list[list[list[MatchSpec]]] = []
+            for b_idx, bal_name in enumerate(eff_balances):
+                bal_seed = None if base_seed is None else int(base_seed) + b_idx * 100_000
+                bal_specs = build_league_schedule(
+                    bal_name,
+                    base_seed=bal_seed,
+                    modes=modes,
+                    map_name=map_name,
+                    split=split,
+                    compact_ffa4=compact_ffa4,
+                    packs=packs,
+                    replicates=replicates,
+                )
+                grouped_bal: list[list[MatchSpec]] = []
+                by_pid_bal: dict[str, list[MatchSpec]] = {}
+                for sp in bal_specs:
+                    pid = sp.effective_parent_block_id
+                    if pid not in by_pid_bal:
+                        grp: list[MatchSpec] = []
+                        by_pid_bal[pid] = grp
+                        grouped_bal.append(grp)
+                    by_pid_bal[pid].append(sp)
+                per_bal_blocks.append(grouped_bal)
+            combined: list[MatchSpec] = []
+            max_len = max((len(b) for b in per_bal_blocks), default=0)
+            for idx in range(max_len):
+                for b_list in per_bal_blocks:
+                    if idx < len(b_list):
+                        combined.extend(b_list[idx])
+            return combined
+        balance_mode = eff_balances[0]
+
     bal = str(balance_mode).strip().lower()
+    if bal not in BALANCES:
+        raise ValueError(f"Unsupported balance_mode: {balance_mode!r} (allowed: {BALANCES})")
     split = validate_split(split)
     mode_order = list(validate_modes(modes))
     if int(replicates) < 1:
@@ -1837,13 +1884,15 @@ def build_league_schedule(
                 o0, o1, o2 = distinct_others[0], distinct_others[1], distinct_others[2]
                 o3 = distinct_others[3] if len(distinct_others) >= 4 else o0
                 for g_idx, g_tier in enumerate(golds_cycle):
-                    # Rotate partnerships across gold tiers so `pack_name` opposes `o0` (and
-                    # any second provided pack!) as well as partnering with them.
-                    if g_idx % 3 == 0:
-                        mirrored_2v2.append((g_tier, ((pack_name, o1), (o0, o2))))
+                    # Rotate partnerships across gold tiers & packs (putting o0 in b2 on opposing
+                    # slots so 2/3 of replicates oppose o0 and every gold tier has opposing 2v2
+                    # exposure between paired packs even at replicates=1).
+                    rot_slot = (g_idx + _p_idx) % 3
+                    if rot_slot == 0:
+                        mirrored_2v2.append((g_tier, ((pack_name, o1), (o2, o0))))
                         ffa_quartets.append((g_tier, (pack_name, o0, o1, o2)))
-                    elif g_idx % 3 == 1:
-                        mirrored_2v2.append((g_tier, ((pack_name, o2), (o0, o3))))
+                    elif rot_slot == 1:
+                        mirrored_2v2.append((g_tier, ((pack_name, o2), (o3, o0))))
                         ffa_quartets.append((g_tier, (pack_name, o0, o1, o3 if o3 != o0 else o2)))
                     else:
                         mirrored_2v2.append((g_tier, ((pack_name, o0), (o1, o2))))
@@ -1859,10 +1908,12 @@ def build_league_schedule(
             (3000, ("Sovereign", "Quartermaster")),
             (10000, ("SamurAI", "Quartermaster")),
         ]
+        # Covers ALL 10 unordered pairs of the 5-agent default roster (including
+        # Sovereign vs SiegeFortress) with opposing 2v2 exposure even at replicates=1.
         mirrored_2v2 = [
             (2000, (("SamurAI", "Quartermaster"), ("Sovereign", "EcoBoomer"))),
             (3000, (("SiegeFortress", "Quartermaster"), ("SamurAI", "EcoBoomer"))),
-            (10000, (("Sovereign", "SiegeFortress"), ("SamurAI", "Quartermaster"))),
+            (10000, (("Sovereign", "Quartermaster"), ("SamurAI", "SiegeFortress"))),
             (0, (("EcoBoomer", "Quartermaster"), ("SamurAI", "Sovereign"))),
         ]
         ffa_quartets = [
@@ -2062,10 +2113,12 @@ def build_league_dry_run_report(
     for_promotion: bool = False,
     promotion_candidate: str | None = None,
     promotion_incumbent: str | None = None,
-    promotion_min_blocks: int = 48,
+    promotion_min_blocks: int | None = None,
     promotion_min_blocks_per_cell: int = 2,
     promotion_required_cells: Sequence[tuple[str, int, str]] | None = None,
     balance_mode: str | None = None,
+    balances: Sequence[str] | None = None,
+    single_balance_only: bool = False,
 ) -> dict[str, Any]:
     """Build a complete dry-run schedule report without touching permit files or launching SHC."""
     split_norm = validate_split(split)
@@ -2081,10 +2134,20 @@ def build_league_dry_run_report(
         resolved_balance = _infer_install_balance_mode(
             _inst_dir, explicit_balance_mode=balance_mode
         )
+    if balances is not None:
+        eff_balances = tuple(dict.fromkeys(str(b).strip().lower() for b in balances))
+        if not eff_balances:
+            raise ValueError("balances must not be empty")
+        bad_bals = [b for b in eff_balances if b not in BALANCES]
+        if bad_bals:
+            raise ValueError(f"Unsupported balances: {bad_bals} (allowed: {BALANCES})")
+    else:
+        eff_balances = (resolved_balance,)
     eff_map = _normalize_map_name(map_name)
     _labels, custom_pack_paths, custom_ai_ids = _resolve_league_packs(packs)
     full_schedule = build_league_schedule(
-        resolved_balance,
+        eff_balances[0],
+        balances=eff_balances if len(eff_balances) > 1 else None,
         base_seed=base_seed,
         modes=eff_modes,
         map_name=eff_map,
@@ -2155,11 +2218,20 @@ def build_league_dry_run_report(
             )
     promotion_feasibility: dict[str, Any] | None = None
     if split_norm == "holdout" or for_promotion:
+        if promotion_required_cells is not None:
+            feas_balances: Sequence[str] | None = None
+        elif len(eff_balances) >= 2:
+            feas_balances = eff_balances
+        elif single_balance_only or not for_promotion:
+            feas_balances = eff_balances
+        else:
+            feas_balances = BALANCES
         promotion_feasibility = check_promotion_schedule_feasibility(
             selected,
             candidate_id=promotion_candidate,
             incumbent_id=promotion_incumbent,
             required_cells=promotion_required_cells,
+            required_balances=feas_balances,
             min_parent_blocks=promotion_min_blocks,
             min_blocks_per_cell=promotion_min_blocks_per_cell,
             require_holdout=True,
@@ -2170,6 +2242,8 @@ def build_league_dry_run_report(
         "dry_run": True,
         "instance": instance,
         "balance_mode": resolved_balance,
+        "balances": list(eff_balances),
+        "single_balance_only": bool(single_balance_only),
         "split": split_norm,
         "replicates": int(replicates),
         "for_promotion": bool(for_promotion),
@@ -2472,70 +2546,134 @@ def verify_gauntlet_match_provenance(
                         )
 
         # Spawn geometry verification on Tick-1: complete, independently observed corner,
-        # `spawn_corners`, OR `startliste` evidence is MANDATORY! Reject rotated startliste,
-        # duplicate corners, partial/missing corners, unscheduled seats, and conflicts.
+        # `spawn_corners`, OR `startliste` evidence is MANDATORY! Validate EVERY present source
+        # independently AND cross-check ALL present sources against each other so empty `{}`,
+        # partial/unscheduled `{8: 3}`, rotated startliste, duplicate corners, or contradictory
+        # top-level vs per-player corners ALWAYS fail closed!
         if label == "tick1" and len(exp_corners) == len(active_slots):
-            reported_corners: dict[int, int] = {}
-            saw_any_corner_field = False
-            raw_top_corners = snap.get("corners")
-            top_corners_map: dict[int, int] = {}
-            if raw_top_corners is not None:
-                saw_any_corner_field = True
-                if not isinstance(raw_top_corners, Mapping):
-                    map_and_spawn_ok = False
-                    errors.append(f"tick1_invalid_corners_map:{raw_top_corners!r}")
-                else:
-                    for ck, cv in raw_top_corners.items():
-                        if isinstance(ck, bool) or isinstance(cv, bool) or not isinstance(cv, int):
-                            map_and_spawn_ok = False
-                            errors.append(f"tick1_invalid_corner_entry:{ck!r}:{cv!r}")
-                            continue
-                        try:
-                            top_corners_map[int(ck)] = int(cv)
-                        except (TypeError, ValueError):
-                            map_and_spawn_ok = False
-                            errors.append(f"tick1_invalid_corner_key:{ck!r}")
-
-            for sl in active_slots:
-                row = by_sl.get(sl)
-                if row is not None and "corner" in row and row["corner"] is not None:
-                    saw_any_corner_field = True
-                    rc = row["corner"]
-                    if isinstance(rc, bool) or not isinstance(rc, int):
-                        map_and_spawn_ok = False
-                        errors.append(f"tick1_invalid_corner_slot_{sl}:{rc!r}")
-                    else:
-                        reported_corners[sl] = int(rc)
-                elif sl in top_corners_map:
-                    reported_corners[sl] = top_corners_map[sl]
-
-            has_corner_evidence = False
-            if reported_corners:
-                has_corner_evidence = True
-                if len(set(reported_corners.values())) != len(reported_corners):
-                    map_and_spawn_ok = False
-                    errors.append(f"tick1_duplicate_corner_geometry:{reported_corners}")
-                if len(reported_corners) != len(active_slots):
-                    map_and_spawn_ok = False
-                    errors.append("tick1_partial_corner_geometry")
-                else:
-                    # Support either 1-based (`1..8` matching GAUNTLET_CORNER_ORDERS)
-                    # or 0-based (`0..7` == `c - 1`) corner numbering consistently across all seats.
-                    obs_seq = [reported_corners[sl] for sl in active_slots]
-                    exp_1b = list(exp_corners)
-                    exp_0b = [c - 1 for c in exp_corners]
-                    if obs_seq != exp_1b and obs_seq != exp_0b:
-                        map_and_spawn_ok = False
-                        errors.append(
-                            f"tick1_spawn_geometry_mismatch:observed={obs_seq}!=expected={exp_1b}"
-                        )
-
+            exp_1b = list(exp_corners)
+            exp_0b = [c - 1 for c in exp_corners]
             want_sl = [246] * 8
             want_sc = [0] * 8
             for s_id, c_1b in zip(active_slots, exp_corners, strict=True):
                 want_sl[c_1b - 1] = s_id - 1
                 want_sc[s_id - 1] = c_1b
 
+            def _to_1b_map(
+                raw_map: Mapping[int, int],
+                *,
+                _exp_1b: list[int] = exp_1b,
+                _exp_0b: list[int] = exp_0b,
+            ) -> dict[int, int]:
+                if set(raw_map.keys()) == active_slot_set:
+                    seq = [raw_map[sl] for sl in active_slots]
+                    if seq == _exp_1b:
+                        return {sl: raw_map[sl] for sl in active_slots}
+                    if seq == _exp_0b:
+                        return {sl: raw_map[sl] + 1 for sl in active_slots}
+                vals = list(raw_map.values())
+                if vals and all(1 <= v <= 8 for v in vals):
+                    return {k: int(v) for k, v in raw_map.items()}
+                if vals and all(0 <= v <= 7 for v in vals):
+                    return {k: int(v) + 1 for k, v in raw_map.items()}
+                return {k: int(v) for k, v in raw_map.items()}
+
+            valid_complete_sources = 0
+            source_maps_1b: dict[str, dict[int, int]] = {}
+
+            # 1. Top-level `corners` mapping (validated independently)
+            raw_top_corners = snap.get("corners")
+            top_corners_present = raw_top_corners is not None
+            if top_corners_present:
+                if not isinstance(raw_top_corners, Mapping):
+                    map_and_spawn_ok = False
+                    errors.append(f"tick1_invalid_corners_map:{raw_top_corners!r}")
+                elif not raw_top_corners:
+                    map_and_spawn_ok = False
+                    errors.append("tick1_empty_corners_map")
+                else:
+                    top_corners_map: dict[int, int] = {}
+                    top_bad = False
+                    for ck, cv in raw_top_corners.items():
+                        if isinstance(ck, bool) or isinstance(cv, bool) or not isinstance(cv, int):
+                            map_and_spawn_ok = False
+                            top_bad = True
+                            errors.append(f"tick1_invalid_corner_entry:{ck!r}:{cv!r}")
+                            continue
+                        try:
+                            top_corners_map[int(ck)] = int(cv)
+                        except (TypeError, ValueError):
+                            map_and_spawn_ok = False
+                            top_bad = True
+                            errors.append(f"tick1_invalid_corner_key:{ck!r}")
+                    extra_top = sorted(set(top_corners_map) - active_slot_set)
+                    if extra_top:
+                        map_and_spawn_ok = False
+                        top_bad = True
+                        errors.append(f"tick1_unscheduled_corner_seats:{extra_top}")
+                    if len(set(top_corners_map.values())) != len(top_corners_map):
+                        map_and_spawn_ok = False
+                        top_bad = True
+                        errors.append(f"tick1_duplicate_corner_geometry:{top_corners_map}")
+                    missing_top = [sl for sl in active_slots if sl not in top_corners_map]
+                    if missing_top:
+                        map_and_spawn_ok = False
+                        top_bad = True
+                        errors.append(f"tick1_partial_corner_geometry:{missing_top}")
+                    if top_corners_map:
+                        source_maps_1b["corners"] = _to_1b_map(top_corners_map)
+                    if not top_bad:
+                        obs_seq = [top_corners_map[sl] for sl in active_slots]
+                        if obs_seq != exp_1b and obs_seq != exp_0b:
+                            map_and_spawn_ok = False
+                            errors.append(
+                                f"tick1_spawn_geometry_mismatch:observed={obs_seq}!=expected={exp_1b}"
+                            )
+                        else:
+                            valid_complete_sources += 1
+
+            # 2. Per-player row `corner` fields (validated independently; NEVER masked by top-level corners!)
+            row_corners_map: dict[int, int] = {}
+            row_corners_present = False
+            row_bad = False
+            for sl, row in sorted(by_sl.items()):
+                if "corner" not in row or row["corner"] is None:
+                    continue
+                row_corners_present = True
+                rc = row["corner"]
+                if isinstance(rc, bool) or not isinstance(rc, int):
+                    map_and_spawn_ok = False
+                    row_bad = True
+                    errors.append(f"tick1_invalid_corner_slot_{sl}:{rc!r}")
+                else:
+                    row_corners_map[sl] = int(rc)
+                    if sl not in active_slot_set:
+                        map_and_spawn_ok = False
+                        row_bad = True
+                        errors.append(f"tick1_unscheduled_row_corner_seat:{sl}")
+            if row_corners_present:
+                if len(set(row_corners_map.values())) != len(row_corners_map):
+                    map_and_spawn_ok = False
+                    row_bad = True
+                    errors.append(f"tick1_duplicate_corner_geometry:{row_corners_map}")
+                missing_row = [sl for sl in active_slots if sl not in row_corners_map]
+                if missing_row:
+                    map_and_spawn_ok = False
+                    row_bad = True
+                    errors.append(f"tick1_partial_corner_geometry:{missing_row}")
+                if row_corners_map:
+                    source_maps_1b["player_row"] = _to_1b_map(row_corners_map)
+                if not row_bad:
+                    obs_seq = [row_corners_map[sl] for sl in active_slots]
+                    if obs_seq != exp_1b and obs_seq != exp_0b:
+                        map_and_spawn_ok = False
+                        errors.append(
+                            f"tick1_spawn_geometry_mismatch:observed={obs_seq}!=expected={exp_1b}"
+                        )
+                    else:
+                        valid_complete_sources += 1
+
+            # 3. Raw 8-byte `startliste`
             raw_sl = snap.get("startliste")
             has_startliste_evidence = raw_sl is not None
             if has_startliste_evidence:
@@ -2546,7 +2684,8 @@ def verify_gauntlet_match_provenance(
                     norm_sl: list[int] = []
                     sl_bad = False
                     seen_sl_seats: set[int] = set()
-                    for raw_v in raw_sl:
+                    sl_map_1b: dict[int, int] = {}
+                    for c_idx, raw_v in enumerate(raw_sl):
                         if isinstance(raw_v, bool) or not isinstance(raw_v, int):
                             sl_bad = True
                             break
@@ -2556,11 +2695,17 @@ def verify_gauntlet_match_provenance(
                                 sl_bad = True
                                 break
                             seen_sl_seats.add(v)
+                            sl_map_1b[v + 1] = c_idx + 1
                         norm_sl.append(v)
+                    if not sl_bad and sl_map_1b:
+                        source_maps_1b["startliste"] = sl_map_1b
                     if sl_bad or norm_sl != want_sl:
                         map_and_spawn_ok = False
                         errors.append(f"tick1_startliste_mismatch:{raw_sl!r}!={want_sl!r}")
+                    else:
+                        valid_complete_sources += 1
 
+            # 4. Inverted 8-element `spawn_corners`
             raw_sc = snap.get("spawn_corners")
             has_spawn_corners_evidence = raw_sc is not None
             if has_spawn_corners_evidence:
@@ -2571,7 +2716,8 @@ def verify_gauntlet_match_provenance(
                     sc_bad = False
                     norm_sc: list[int] = []
                     seen_sc_corners: set[int] = set()
-                    for raw_c in raw_sc:
+                    sc_map_1b: dict[int, int] = {}
+                    for idx_sc, raw_c in enumerate(raw_sc):
                         if isinstance(raw_c, bool) or not isinstance(raw_c, int):
                             sc_bad = True
                             break
@@ -2584,19 +2730,40 @@ def verify_gauntlet_match_provenance(
                                 sc_bad = True
                                 break
                             seen_sc_corners.add(c_val)
+                            sc_map_1b[idx_sc + 1] = c_val
                         norm_sc.append(c_val)
+                    if not sc_bad and sc_map_1b:
+                        source_maps_1b["spawn_corners"] = sc_map_1b
                     if sc_bad or norm_sc != want_sc:
                         map_and_spawn_ok = False
                         errors.append(f"tick1_spawn_corners_mismatch:{raw_sc!r}!={want_sc!r}")
+                    else:
+                        valid_complete_sources += 1
 
-            if not (
-                has_corner_evidence
-                or has_startliste_evidence
-                or has_spawn_corners_evidence
-                or saw_any_corner_field
-            ):
+            # 5. Cross-source contradiction check across ALL present spawn representations
+            src_names = list(source_maps_1b.keys())
+            for i_s in range(len(src_names)):
+                for j_s in range(i_s + 1, len(src_names)):
+                    n_a, n_b = src_names[i_s], src_names[j_s]
+                    m_a, m_b = source_maps_1b[n_a], source_maps_1b[n_b]
+                    if m_a != m_b:
+                        map_and_spawn_ok = False
+                        errors.append(
+                            f"tick1_contradictory_spawn_geometry:{n_a}={m_a}!={n_b}={m_b}"
+                        )
+
+            # 6. Mandatory complete valid evidence check (empty `{}` or unscheduled `{8: 3}` MUST fail!)
+            if valid_complete_sources == 0:
                 map_and_spawn_ok = False
-                errors.append("tick1_missing_spawn_evidence")
+                if not (
+                    top_corners_present
+                    or row_corners_present
+                    or has_startliste_evidence
+                    or has_spawn_corners_evidence
+                ):
+                    errors.append("tick1_missing_spawn_evidence")
+                elif not any("corner" in e or "startliste" in e or "spawn" in e for e in errors):
+                    errors.append("tick1_missing_spawn_evidence")
 
     dedup_errors = tuple(dict.fromkeys(errors))
     return {
@@ -4200,6 +4367,35 @@ def _infer_install_balance_mode(inst_dir: Path, explicit_balance_mode: str | Non
     return "vanilla"
 
 
+def _lookup_registry_override(raw: str) -> Path | None:
+    """Resolve `raw` through `SHC_INSTANZEN_DATEI` or `selfaware.game.ucp.instanzen` registry overrides."""
+    env_reg = os.environ.get("SHC_INSTANZEN_DATEI", "").strip()
+    if env_reg and os.path.isfile(env_reg):
+        try:
+            reg = json.loads(Path(env_reg).read_text(encoding="utf-8"))
+            low = raw.lower()
+            stamm = str(reg.get("stamm", ""))
+            for entry in reg.get("instanzen", ()):
+                if not isinstance(entry, Mapping):
+                    continue
+                if low == str(entry.get("name", "")).lower() or raw == str(entry.get("nummer", "")):
+                    pfad = entry.get("pfad")
+                    if pfad:
+                        return Path(str(pfad)).resolve()
+                    ordner = str(entry.get("ordner", ""))
+                    if ordner:
+                        p = Path(ordner)
+                        return (p if p.is_absolute() else (Path(stamm) / p)).resolve()
+        except (OSError, ValueError):
+            pass
+    try:
+        from selfaware.game.ucp import instanzen as _instanzen
+
+        return Path(_instanzen.resolve_root(raw)).resolve()
+    except Exception:
+        return None
+
+
 def _resolve_instance_dir(
     instance: str | Path,
     *,
@@ -4207,14 +4403,22 @@ def _resolve_instance_dir(
 ) -> tuple[Path, str]:
     raw = str(instance).strip()
     key = raw.lower()
-    if key == "hillclimb-vanilla":
-        return (UCP_ROOT / "Hillclimb-Vanilla").resolve(), "vanilla"
-    if key == "hillclimb-ascension":
-        return (UCP_ROOT / "Hillclimb-Ascension").resolve(), "ascension"
     cand = Path(raw)
     if cand.is_dir():
         resolved = cand.resolve()
         return resolved, _infer_install_balance_mode(resolved, explicit_balance_mode=balance_mode)
+    if key in ("hillclimb-vanilla", "hillclimb-ascension"):
+        default_bal = "vanilla" if key == "hillclimb-vanilla" else "ascension"
+        eff_bal = (
+            str(balance_mode).strip().lower()
+            if (balance_mode is not None and str(balance_mode).strip())
+            else default_bal
+        )
+        reg_override = _lookup_registry_override(raw)
+        if reg_override is not None:
+            return reg_override, eff_bal
+        fallback_name = "Hillclimb-Vanilla" if key == "hillclimb-vanilla" else "Hillclimb-Ascension"
+        return (UCP_ROOT / fallback_name).resolve(), eff_bal
     raise ValueError(
         f"Unsupported instance {instance!r}; expected hillclimb-vanilla, hillclimb-ascension, "
         "or an existing worker/install directory path"
@@ -4278,6 +4482,17 @@ def _canonical_teams_from_spec(spec: MatchSpec) -> tuple[tuple[str, ...], ...]:
     return tuple((str(s.agent_id),) for s in seats)
 
 
+def _sync_befehl_channel_root(*, ignore_missing: bool = False) -> None:
+    """Rebind already-imported `selfaware.game.ucp.befehl` to the active scoped instance root."""
+    befehl_mod = sys.modules.get("selfaware.game.ucp.befehl")
+    if befehl_mod is not None and hasattr(befehl_mod, "refresh_channel_root"):
+        try:
+            befehl_mod.refresh_channel_root()
+        except RuntimeError:
+            if not ignore_missing:
+                raise
+
+
 @contextlib.contextmanager
 def _scoped_live_batch_env(
     *,
@@ -4289,13 +4504,14 @@ def _scoped_live_batch_env(
     """Apply temporary process env & `sys.path` settings and restore unconditionally in `finally`.
 
     When `inst_dir` is supplied, binds `SHC_INSTANZ`, `SHC_SPIELORDNER`, and `START_CHECK_FOLDER`
-    to the SINGLE resolved worker/install root so launcher, controller (`ai/run.py`), `shc`/`befehl`,
-    `start_check`, and `verify_install` all target the exact same directory.
+    to the SINGLE resolved worker/install root and immediately invalidates/rebinds the cached
+    `selfaware.game.ucp.befehl` command channel so launcher, controller (`ai/run.py`),
+    `shc`/`befehl`, `start_check`, and `verify_install` all target the exact same directory.
 
     Deliberately does NOT mutate process-global `SAMURAI_REQUIRE_NATIVE` (child AI subprocesses
     pass `SAMURAI_REQUIRE_NATIVE="1"` explicitly in their own `ai_env` dicts). Restores every
-    modified environment variable (deleting keys that were previously absent) and restores
-    `sys.path` across normal returns, early exits, and raised exceptions.
+    modified environment variable (deleting keys that were previously absent), restores `sys.path`,
+    and re-syncs the command channel across normal returns, early exits, and raised exceptions.
     """
     resolved_root_str = str(Path(inst_dir).resolve()) if inst_dir is not None else None
     updates: dict[str, str] = {
@@ -4322,6 +4538,9 @@ def _scoped_live_batch_env(
             src_str = str(src_dir)
             if src_str not in sys.path:
                 sys.path.insert(0, src_str)
+        _sync_befehl_channel_root(
+            ignore_missing=(resolved_root_str is None or not os.path.isdir(resolved_root_str))
+        )
         yield
     finally:
         for key, prev in saved_env.items():
@@ -4330,6 +4549,7 @@ def _scoped_live_batch_env(
             else:
                 os.environ[key] = prev
         sys.path[:] = saved_sys_path
+        _sync_befehl_channel_root(ignore_missing=True)
 
 
 _AI_LOG_SEAT_TICK_RE = re.compile(
@@ -4405,8 +4625,12 @@ def attempt_records_dir(match_dir: Path, attempt_uid: str) -> Path:
 def _read_jsonl_header_only(path: Path) -> dict[str, Any] | None:
     """Read ONLY the header record (scanning at most the first few lines) of a `.jsonl[.gz]` file."""
     try:
-        opener = gzip.open if path.name.endswith(".gz") else path.open
-        with opener(path, "rt", encoding="utf-8", errors="replace") as fh:  # type: ignore[call-overload]
+        cm = (
+            gzip.open(path, "rt", encoding="utf-8", errors="replace")
+            if path.name.endswith(".gz")
+            else path.open("rt", encoding="utf-8", errors="replace")
+        )
+        with cm as fh:
             for idx, line in enumerate(fh):
                 if idx >= 8:
                     break
@@ -4435,6 +4659,8 @@ class _IndexedArchiveMeta:
     seat: int | None
     seed: int | None
     map_name: str | None
+    has_header: bool = False
+    is_companion: bool = False
 
 
 class AttemptArchiveIndex:
@@ -4483,8 +4709,10 @@ class AttemptArchiveIndex:
         self._remove_path(rfp)
         parent_dir = rfp.parent
         stem = self._stem_for(rfp)
+        is_companion = ".snapshots-" in rfp.name
         hdr = _read_jsonl_header_only(rfp)
         self.header_reads += 1
+        has_header = hdr is not None
         att_tok: str | None = None
         muid: str | None = None
         seat: int | None = None
@@ -4508,10 +4736,11 @@ class AttemptArchiveIndex:
             raw_mp = hdr.get("map")
             if isinstance(raw_mp, str) and raw_mp.strip():
                 map_name = raw_mp.strip()
-            if att_tok:
+            if not is_companion and att_tok:
                 self._by_group_attempt[(parent_dir, stem)] = att_tok
-        else:
-            # Companion snapshot stream (e.g. `*.snapshots-000.jsonl.gz`) inherits sibling stem's attempt token
+        elif is_companion:
+            # Headerless companion snapshot stream (`*.snapshots-000.jsonl.gz` written by record.Stream)
+            # inherits sibling primary stem's attempt token ONLY when it carries no header of its own.
             att_tok = self._by_group_attempt.get((parent_dir, stem))
 
         meta = _IndexedArchiveMeta(
@@ -4524,6 +4753,8 @@ class AttemptArchiveIndex:
             seat=seat,
             seed=seed,
             map_name=map_name,
+            has_header=has_header,
+            is_companion=is_companion,
         )
         self._by_path[rfp] = meta
         for tok in (att_tok, muid):
@@ -4593,17 +4824,33 @@ class AttemptArchiveIndex:
         matched_paths = sorted(p for p in self._files_by_token.get(lookup_key, ()) if p.is_file())
         if not matched_paths:
             return []
-        # Include any companion snapshot files sharing (parent_dir, stem) with a matched journal
+        # Include ONLY compatible companion snapshot files sharing (parent_dir, stem):
+        # NEVER sweep a companion whose own header has a conflicting attempt_uid, bare match_id, or seed-only identity!
         matched_groups: set[tuple[Path, str]] = set()
         for rfp in matched_paths:
             meta = self._by_path.get(rfp)
             if meta is not None:
                 matched_groups.add((meta.parent_dir, meta.stem))
+        want_exact_attempt = (
+            expected_attempt_uid.strip()
+            if isinstance(expected_attempt_uid, str) and expected_attempt_uid.strip()
+            else None
+        )
         groups = defaultdict(list)
         for rfp, meta in self._by_path.items():
             gkey = (meta.parent_dir, meta.stem)
-            if gkey in matched_groups and rfp.is_file():
-                groups[gkey].append(rfp)
+            if gkey not in matched_groups or not rfp.is_file():
+                continue
+            if meta.has_header:
+                if want_exact_attempt is not None:
+                    if meta.attempt_token != want_exact_attempt:
+                        continue
+                elif lookup_key not in (meta.attempt_token, meta.match_uid):
+                    continue
+            else:
+                if not meta.is_companion or meta.attempt_token != lookup_key:
+                    continue
+            groups[gkey].append(rfp)
         return [
             sorted(files)
             for _k, files in sorted(groups.items(), key=lambda kv: (str(kv[0][0]), kv[0][1]))
@@ -4780,40 +5027,81 @@ def collect_per_seat_activity_ticks(
             expected_match_uid=expected_match_uid,
         )
         for files in matched_groups:
-            header_row: dict[str, Any] | None = None
-            all_rows: list[dict[str, Any]] = []
-            for fp in files:
+            # Validate primary journals BEFORE companions, and validate EVERY file independently
+            # on its OWN header(s) so a valid primary header can NEVER admit rows from a sibling
+            # companion with a conflicting attempt_uid, bare match_id, or seed-only header!
+            ordered_files = sorted(files, key=lambda p: (".snapshots-" in p.name, p.name))
+            primary_header: dict[str, Any] | None = None
+            primary_seat: int | None = None
+            admitted_rows: list[dict[str, Any]] = []
+
+            for fp in ordered_files:
+                is_comp = ".snapshots-" in fp.name
                 rows = _read_jsonl_any(fp)
                 idx.full_reads += 1
-                all_rows.extend(rows)
-                if header_row is None:
+                file_headers = [r for r in rows if r.get("kind") == "header"]
+
+                if file_headers:
+                    if not all(
+                        _record_identity_matches(
+                            fh,
+                            expected_match_uid=expected_match_uid,
+                            expected_attempt_uid=expected_attempt_uid,
+                            expected_seed=expected_seed,
+                            expected_map=expected_map,
+                        )
+                        for fh in file_headers
+                    ):
+                        continue
+                    fh0 = file_headers[0]
+                    raw_fseat = fh0.get("seat")
+                    if raw_fseat is not None:
+                        if isinstance(raw_fseat, bool) or not isinstance(raw_fseat, int):
+                            continue
+                        fseat = int(raw_fseat)
+                        if fseat not in seat_set:
+                            continue
+                        if primary_seat is not None and fseat != primary_seat:
+                            continue
+                        if primary_seat is None:
+                            primary_seat = fseat
+                    elif not is_comp or primary_seat is None:
+                        continue
+                    if primary_header is None:
+                        primary_header = fh0
+                    admitted_rows.extend(rows)
+                else:
+                    # Headerless companion snapshot stream (written by record.Stream): allowed ONLY
+                    # when paired with an ALREADY-VALIDATED primary journal in the same stem group,
+                    # and still rejected if any row carries a conflicting identity token!
+                    if not is_comp or primary_header is None or primary_seat is None:
+                        continue
+                    row_identity_conflict = False
                     for r in rows:
-                        if r.get("kind") == "header":
-                            header_row = r
-                            break
-            if header_row is None:
+                        if "attempt_uid" in r or "match_uid" in r:
+                            if not _record_identity_matches(
+                                r,
+                                expected_match_uid=expected_match_uid,
+                                expected_attempt_uid=expected_attempt_uid,
+                                expected_seed=expected_seed,
+                                expected_map=expected_map,
+                            ):
+                                row_identity_conflict = True
+                                break
+                    if row_identity_conflict:
+                        continue
+                    admitted_rows.extend(rows)
+
+            if primary_header is None or primary_seat is None or not admitted_rows:
                 continue
-            raw_seat = header_row.get("seat")
-            if isinstance(raw_seat, bool) or not isinstance(raw_seat, int):
-                continue
-            sl = int(raw_seat)
-            if sl not in seat_set:
-                continue
-            if not _record_identity_matches(
-                header_row,
-                expected_match_uid=expected_match_uid,
-                expected_attempt_uid=expected_attempt_uid,
-                expected_seed=expected_seed,
-                expected_map=expected_map,
-            ):
-                continue
+            sl = primary_seat
             disqualified = any(
                 r.get("kind") == "event" and r.get("name") in _DISQUALIFYING_RECORD_EVENTS
-                for r in all_rows
+                for r in admitted_rows
             )
             if disqualified:
                 continue
-            for r in all_rows:
+            for r in admitted_rows:
                 kind = r.get("kind")
                 if kind in ("snapshot", "decision", "order", "mind", "outcome", "month"):
                     _add_tick(sl, r.get("tick"))
@@ -4975,10 +5263,12 @@ def run_live_league_batch(
     for_promotion: bool = False,
     promotion_candidate: str | None = None,
     promotion_incumbent: str | None = None,
-    promotion_min_blocks: int = 48,
+    promotion_min_blocks: int | None = None,
     promotion_min_blocks_per_cell: int = 2,
     promotion_required_cells: Sequence[tuple[str, int, str]] | None = None,
     balance_mode: str | None = None,
+    balances: Sequence[str] | None = None,
+    single_balance_only: bool = False,
     dry_run: bool = False,
     frozen: bool = False,
     allow_dirty: bool = False,
@@ -5009,7 +5299,21 @@ def run_live_league_batch(
             promotion_min_blocks_per_cell=promotion_min_blocks_per_cell,
             promotion_required_cells=promotion_required_cells,
             balance_mode=balance_mode,
+            balances=balances,
+            single_balance_only=single_balance_only,
         )
+    if balances is not None:
+        eff_live_balances = tuple(dict.fromkeys(str(b).strip().lower() for b in balances))
+        if not eff_live_balances:
+            raise ValueError("balances must not be empty")
+        bad_bals = [b for b in eff_live_balances if b not in BALANCES]
+        if bad_bals:
+            raise ValueError(f"Unsupported balances: {bad_bals} (allowed: {BALANCES})")
+        if len(eff_live_balances) > 1:
+            raise ValueError(
+                "Combined multi-balance schedules require --dry-run (or running one live instance "
+                "per balance: hillclimb-vanilla and hillclimb-ascension separately)"
+            )
     if out_dir is None:
         raise ValueError("out_dir is required unless dry_run=True")
     code_provenance = _collect_and_enforce_runtime_provenance(
@@ -5045,13 +5349,22 @@ def run_live_league_batch(
         max_matches,
     )
     # Astra P0 #3: Fail fast BEFORE preflight/cleanup/launch if a holdout or promotion schedule
-    # cannot satisfy promotion coverage requirements!
+    # cannot satisfy promotion coverage requirements! A single-instance live holdout batch
+    # evaluates against its own balance's 12 cells (unless cross-balance `for_promotion=True`
+    # without `single_balance_only=True` is explicitly demanded).
     if split_norm == "holdout" or for_promotion:
+        if promotion_required_cells is not None:
+            feas_balances: Sequence[str] | None = None
+        elif single_balance_only or not for_promotion:
+            feas_balances = (balance_mode,)
+        else:
+            feas_balances = BALANCES
         feasibility = check_promotion_schedule_feasibility(
             schedule,
             candidate_id=promotion_candidate,
             incumbent_id=promotion_incumbent,
             required_cells=promotion_required_cells,
+            required_balances=feas_balances,
             min_parent_blocks=promotion_min_blocks,
             min_blocks_per_cell=promotion_min_blocks_per_cell,
             require_holdout=True,
@@ -7196,6 +7509,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_league.add_argument("--promotion-incumbent", default=None)
     p_league.add_argument("--balance-mode", default=None, choices=("vanilla", "ascension"))
     p_league.add_argument(
+        "--both-balances",
+        action="store_true",
+        default=False,
+        help="Build combined two-balance ('vanilla', 'ascension') 24-cell holdout schedule (for --dry-run).",
+    )
+    p_league.add_argument(
+        "--single-balance-only",
+        action="store_true",
+        default=False,
+        help="Evaluate single-instance holdout feasibility against this balance's 12 cells.",
+    )
+    p_league.add_argument(
         "--map",
         dest="map_name",
         default=DEFAULT_LEAGUE_MAP,
@@ -7335,6 +7660,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             promotion_candidate=args.promotion_candidate,
             promotion_incumbent=args.promotion_incumbent,
             balance_mode=args.balance_mode,
+            balances=BALANCES if args.both_balances else None,
+            single_balance_only=args.single_balance_only,
             dry_run=args.dry_run,
             frozen=args.frozen,
             allow_dirty=args.allow_dirty,

@@ -464,3 +464,271 @@ def test_wave12_creator_docs_and_links_exist():
     assert "Ascension" in doc_text and "Vanilla" in doc_text
     assert "docs/CREATOR.md" in (REPO / "README.md").read_text(encoding="utf-8")
     assert "CREATOR.md" in (REPO / "docs" / "ORGANIZATION.md").read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------
+# 4. Wave 12.1A — Astra #7 (Fingerprint Integrity) & Astra #8 (Zero-Damage Focus Fire)
+# ---------------------------------------------------------------------------
+
+
+def test_wave121_removed_siege_victim_triple_parity_and_tactics_agreement():
+    """Astra #7A: Removing victim `55` (Lord) or any special victim from copied siege damage
+    tables must fall back to default damage in BOTH `schema.py` AND `tactics.py`, perturb
+    `combat_fingerprint` identically across Unified, Toolkit Python, and Toolkit JS, and keep
+    canonical Vanilla (`77a8d9ffafb8e60e`) / Ascension (`31e6e6fdc3ca2443`) digests unchanged."""
+    import dataclasses
+    from types import MappingProxyType
+
+    tb = _load_toolkit_balance()
+    asc = _ascension_rules()
+    asc_cfg = json.loads(ASCENSION_JSON.read_text(encoding="utf-8"))
+    t_asc = tb.apply_rebalancer_overlay(tb.VANILLA, asc_cfg, name="ascension_1.2.0", strict=True)
+
+    assert VANILLA.combat_fingerprint == tb.VANILLA.combat_fingerprint == "77a8d9ffafb8e60e"
+    assert asc.combat_fingerprint == t_asc.combat_fingerprint == "31e6e6fdc3ca2443"
+
+    js_checks: list[dict[str, object]] = []
+    for base_label, u_base, t_base, exp_bal, exp_fbal, exp_other in (
+        ("vanilla", VANILLA, tb.VANILLA, 10000, 6666, 30000),
+        ("ascension", asc, t_asc, 15000, 10000, 160000),
+    ):
+        for field_name, victim_id, shooter_id, exp_dmg in (
+            ("unit_ballista_damage", UT_LORD, facts.BALLISTA, exp_bal),
+            ("unit_ballista_damage", UT_S_CATAPULT, facts.BALLISTA, exp_bal),
+            ("unit_mangonel_damage", UT_LORD, facts.MANGONEL, exp_other),
+            ("unit_mangonel_damage", UT_S_CATAPULT, facts.MANGONEL, exp_other),
+            ("unit_catapult_damage", UT_LORD, facts.CATAPULT, exp_other),
+            ("unit_trebuchet_damage", UT_LORD, facts.TREBUCHET, exp_other),
+        ):
+            orig_u = getattr(u_base, field_name)
+            trimmed_u = MappingProxyType({k: v for k, v in orig_u.items() if k != victim_id})
+            u_mod = dataclasses.replace(u_base, **{field_name: trimmed_u})
+            u_combat_mod = combat_rules_from_ruleset(u_mod)
+
+            orig_t = getattr(t_base, field_name)
+            trimmed_t = MappingProxyType({k: v for k, v in orig_t.items() if k != victim_id})
+            t_mod = dataclasses.replace(
+                t_base, combat=dataclasses.replace(t_base.combat, **{field_name: trimmed_t})
+            )
+
+            # 100% agreement across schema.py, CombatRules, Toolkit Python, and tactics.py!
+            if field_name == "unit_ballista_damage":
+                assert u_mod.ballista_damage(victim_id) == exp_dmg
+                assert u_mod.ballista_damage(victim_id, fire_ballista=True) == exp_fbal
+                assert u_combat_mod.ballista_damage(victim_id) == exp_dmg
+                assert t_mod.ballista_damage(victim_id) == exp_dmg
+                assert tactics.shot_damage(facts.BALLISTA, victim_id, rules=u_mod) == float(exp_dmg)
+                assert tactics.shot_damage(facts.BALLISTA, victim_id, rules=u_combat_mod) == float(
+                    exp_dmg
+                )
+                assert tactics.shot_damage(facts.FIRE_BALLISTA, victim_id, rules=u_mod) == float(
+                    exp_fbal
+                )
+                assert tactics.shot_damage(facts.BALLISTA, victim_id, rules=t_mod) == float(exp_dmg)
+            elif field_name == "unit_mangonel_damage":
+                assert u_mod.mangonel_damage(victim_id) == exp_dmg
+                assert u_combat_mod.mangonel_damage(victim_id) == exp_dmg
+                assert t_mod.mangonel_damage(victim_id) == exp_dmg
+                assert tactics.shot_damage(shooter_id, victim_id, rules=u_mod) == float(exp_dmg)
+                assert tactics.shot_damage(shooter_id, victim_id, rules=u_combat_mod) == float(
+                    exp_dmg
+                )
+            else:
+                assert u_mod.siege_rock_damage(shooter_id, victim_id) == exp_dmg
+                assert u_combat_mod.siege_rock_damage(shooter_id, victim_id) == exp_dmg
+                assert t_mod.siege_rock_damage(shooter_id, victim_id) == exp_dmg
+                assert tactics.shot_damage(shooter_id, victim_id, rules=u_mod) == float(exp_dmg)
+                assert tactics.shot_damage(shooter_id, victim_id, rules=u_combat_mod) == float(
+                    exp_dmg
+                )
+
+            # Modified fingerprint diverges from base AND matches across Unified == Toolkit Python!
+            assert u_mod.is_modded is True
+            assert balance_fingerprint(u_mod) != balance_fingerprint(u_base)
+            assert u_mod.combat_fingerprint != u_base.combat_fingerprint
+            assert u_mod.combat_fingerprint == t_mod.combat_fingerprint
+            js_checks.append(
+                {
+                    "base": base_label,
+                    "field": field_name,
+                    "victim": victim_id,
+                    "expected_fp": u_mod.combat_fingerprint,
+                }
+            )
+
+        # Empty table also falls back to default in schema.py + tactics.py and changes fingerprint
+        u_empty = dataclasses.replace(u_base, unit_ballista_damage=MappingProxyType({}))
+        t_empty = dataclasses.replace(
+            t_base,
+            combat=dataclasses.replace(t_base.combat, unit_ballista_damage=MappingProxyType({})),
+        )
+        assert u_empty.ballista_damage(UT_LORD) == exp_bal
+        assert tactics.shot_damage(facts.BALLISTA, UT_LORD, rules=u_empty) == float(exp_bal)
+        assert tactics.shot_damage(facts.BALLISTA, UT_S_CATAPULT, rules=u_empty) == float(exp_bal)
+        assert u_empty.combat_fingerprint != u_base.combat_fingerprint
+        assert u_empty.combat_fingerprint == t_empty.combat_fingerprint
+
+    # Direct dataclasses.replace on VANILLA_COMBAT (still provenance="openshc_141_base") must NOT
+    # be misclassified as unmodified Vanilla by tactics.py!
+    vc_no_lord = dataclasses.replace(
+        VANILLA_COMBAT,
+        unit_ballista_damage=MappingProxyType(
+            {k: v for k, v in VANILLA_COMBAT.unit_ballista_damage.items() if k != UT_LORD}
+        ),
+    )
+    assert vc_no_lord.ballista_damage(UT_LORD) == 10000
+    assert tactics.shot_damage(facts.BALLISTA, UT_LORD, rules=vc_no_lord) == 10000.0
+    assert tactics.shot_damage(facts.FIRE_BALLISTA, UT_LORD, rules=vc_no_lord) == 6666.0
+
+    # Triple parity with Toolkit JS
+    mjs = TOOLKIT_ROOT / "js" / "openshc-balance.mjs"
+    if mjs.is_file() and shutil.which("node"):
+        node_code = f"""
+import fs from "node:fs";
+import assert from "node:assert/strict";
+import {{ VANILLA, applyRebalancerOverlay, combatFingerprint }} from {json.dumps(mjs.as_uri())};
+const ascCfg = JSON.parse(fs.readFileSync({json.dumps(str(ASCENSION_JSON))}, "utf8"));
+const asc = applyRebalancerOverlay(VANILLA, ascCfg, "asc", {{ strict: true }});
+const bases = {{ vanilla: VANILLA, ascension: asc }};
+assert.equal(combatFingerprint(VANILLA), "77a8d9ffafb8e60e");
+assert.equal(combatFingerprint(asc), "31e6e6fdc3ca2443");
+for (const c of {json.dumps(js_checks)}) {{
+  const base = bases[c.base];
+  const tbl = {{ ...base[c.field] }};
+  delete tbl[c.victim];
+  const mod = {{ ...base, [c.field]: tbl }};
+  assert.equal(combatFingerprint(mod), c.expected_fp, `${{c.base}}:${{c.field}}:${{c.victim}}`);
+}}
+console.log("WAVE121_TRIPLE_REMOVED_VICTIM_OK");
+"""
+        proc = subprocess.run(
+            ["node", "--input-type=module", "-e", node_code],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert "WAVE121_TRIPLE_REMOVED_VICTIM_OK" in proc.stdout
+
+
+def test_wave121_zero_damage_siege_targets_no_crash_and_skip_in_focus_fire():
+    """Astra #8: Zero-damage siege targets (`ballistaBoltDamage: 1` for Fire Ballista -> `(1*2)//3 == 0`
+    and `ballistaBoltDamage: 0` for Tower Ballista) must NEVER raise `ZeroDivisionError` in
+    `score_focus_fire_target()`, `select_focus_fire_target()`, or `assign_focus_fire()`."""
+    import math
+
+    # 1. `ballistaBoltDamage: 1` -> Fire Ballista deals (1 * 2) // 3 == 0; Tower Ballista deals 1
+    rules_bal1 = from_rebalancer_json(
+        {"units": {"Catapult": {"ballistaBoltDamage": 1}}}, name="bal_dmg_1"
+    )
+    assert tactics.shot_damage(facts.FIRE_BALLISTA, UT_S_CATAPULT, rules=rules_bal1) == 0.0
+    assert tactics.shot_damage(facts.BALLISTA, UT_S_CATAPULT, rules=rules_bal1) == 1.0
+    assert tactics.is_siege_one_shot(facts.FIRE_BALLISTA, UT_S_CATAPULT, rules=rules_bal1) is False
+
+    cat = {"nr": 10, "type": UT_S_CATAPULT, "x": 115, "y": 100, "hp": 10000, "max_hp": 10000}
+    archer = {"nr": 11, "type": UT_E_ARCHER, "x": 118, "y": 100, "hp": 10000, "max_hp": 10000}
+    fbal_shooter = {"nr": 1, "type": facts.FIRE_BALLISTA, "x": 100, "y": 100}
+    tbal_shooter = {"nr": 2, "type": facts.BALLISTA, "x": 100, "y": 100}
+
+    fb_score = tactics.score_focus_fire_target(
+        (100, 100), facts.FIRE_BALLISTA, cat, rules=rules_bal1
+    )
+    assert fb_score is not None
+    assert fb_score.score == 0.0
+    assert math.isinf(fb_score.shots_to_kill)
+    assert (
+        tactics.select_focus_fire_target((100, 100), facts.FIRE_BALLISTA, [cat], rules=rules_bal1)
+        is None
+    )
+    fb_sel = tactics.select_focus_fire_target(
+        (100, 100), facts.FIRE_BALLISTA, [cat, archer], rules=rules_bal1
+    )
+    assert fb_sel is not None and fb_sel.unit_id == 11
+
+    assert tactics.assign_focus_fire([fbal_shooter], [cat], rules=rules_bal1) == {}
+    assert (
+        tactics.assign_focus_fire([fbal_shooter], [cat], allow_overkill=True, rules=rules_bal1)
+        == {}
+    )
+    assert tactics.assign_focus_fire([fbal_shooter], [cat, archer], rules=rules_bal1) == {1: 11}
+    assert tactics.assign_focus_fire(
+        [fbal_shooter], [cat, archer], allow_overkill=True, rules=rules_bal1
+    ) == {1: 11}
+
+    # Tower Ballista still deals 1 > 0 damage under `ballistaBoltDamage: 1`
+    tb_score_1 = tactics.score_focus_fire_target((100, 100), facts.BALLISTA, cat, rules=rules_bal1)
+    assert tb_score_1 is not None and tb_score_1.shots_to_kill == 10000 and tb_score_1.score > 0.0
+    assert tactics.assign_focus_fire([tbal_shooter], [cat], rules=rules_bal1) == {2: 10}
+
+    # 2. `ballistaBoltDamage: 0` -> BOTH Tower Ballista AND Fire Ballista deal 0 damage
+    rules_bal0 = from_rebalancer_json(
+        {"units": {"Catapult": {"ballistaBoltDamage": 0}}}, name="bal_dmg_0"
+    )
+    assert tactics.shot_damage(facts.BALLISTA, UT_S_CATAPULT, rules=rules_bal0) == 0.0
+    assert tactics.shot_damage(facts.FIRE_BALLISTA, UT_S_CATAPULT, rules=rules_bal0) == 0.0
+
+    for stype, shooter in (
+        (facts.BALLISTA, tbal_shooter),
+        (facts.FIRE_BALLISTA, fbal_shooter),
+    ):
+        sc0 = tactics.score_focus_fire_target((100, 100), stype, cat, rules=rules_bal0)
+        assert sc0 is not None and sc0.score == 0.0 and math.isinf(sc0.shots_to_kill)
+        assert tactics.select_focus_fire_target((100, 100), stype, [cat], rules=rules_bal0) is None
+        assert tactics.assign_focus_fire([shooter], [cat], rules=rules_bal0) == {}
+        assert (
+            tactics.assign_focus_fire([shooter], [cat], allow_overkill=True, rules=rules_bal0) == {}
+        )
+        assert tactics.assign_focus_fire([shooter], [cat, archer], rules=rules_bal0) == {
+            shooter["nr"]: 11
+        }
+        assert tactics.assign_focus_fire(
+            [shooter], [cat, archer], allow_overkill=True, rules=rules_bal0
+        ) == {shooter["nr"]: 11}
+
+    # 3. Mixed shooters + stacked Catapults (exercises damaged new_hp recompute, killed head-pop
+    #    next_hp recompute, and allow_overkill spill while a zero-damage shooter type is active!)
+    stacked_cats = [
+        {"nr": 20, "type": UT_S_CATAPULT, "x": 115, "y": 100, "hp": 100, "max_hp": 10000},
+        {"nr": 21, "type": UT_S_CATAPULT, "x": 115, "y": 100, "hp": 500, "max_hp": 10000},
+        {"nr": 22, "type": UT_S_CATAPULT, "x": 115, "y": 100, "hp": 10000, "max_hp": 10000},
+    ]
+    mixed_shooters = [
+        {"nr": 1, "type": facts.ARCHER, "x": 100, "y": 100},  # kills nr=20 (150 >= 100 -> head pop)
+        {"nr": 2, "type": facts.ARCHER, "x": 100, "y": 100},  # damages nr=21 (500 -> 350 -> new_hp)
+        {"nr": 3, "type": facts.FIRE_BALLISTA, "x": 100, "y": 100},  # 0 dmg vs Catapult!
+        {"nr": 4, "type": facts.BALLISTA, "x": 100, "y": 100},  # 0 dmg under rules_bal0!
+    ]
+    out_no_ok = tactics.assign_focus_fire(mixed_shooters, stacked_cats, rules=rules_bal0)
+    assert out_no_ok == {1: 20, 2: 21}
+    assert 3 not in out_no_ok and 4 not in out_no_ok
+
+    out_with_ok = tactics.assign_focus_fire(
+        mixed_shooters, stacked_cats[:1], allow_overkill=True, rules=rules_bal0
+    )
+    assert out_with_ok == {1: 20, 2: 20}
+    assert 3 not in out_with_ok and 4 not in out_with_ok
+
+    # Also verify zero-damage Mangonel / Catapult / Trebuchet overlays never divide by zero
+    rules_siege0 = from_rebalancer_json(
+        {
+            "units": {
+                "Catapult": {
+                    "mangonelDamage": 0,
+                    "catapultRockDamage": 0,
+                    "trebuchetRockDamage": 0,
+                }
+            }
+        },
+        name="siege_dmg_0",
+    )
+    for stype in (facts.MANGONEL, facts.CATAPULT, facts.TREBUCHET):
+        sc = tactics.score_focus_fire_target((100, 100), stype, cat, rules=rules_siege0)
+        assert sc is not None and sc.score == 0.0 and math.isinf(sc.shots_to_kill)
+        assert (
+            tactics.assign_focus_fire(
+                [{"nr": 9, "type": stype, "x": 100, "y": 100}],
+                [cat],
+                allow_overkill=True,
+                rules=rules_siege0,
+            )
+            == {}
+        )

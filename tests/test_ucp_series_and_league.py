@@ -1576,6 +1576,7 @@ def test_lifecycle_5_conditions_tempo_governor_job_object_and_tick1_loop():
             "balance_mode": payload["balance_mode"],
             "ausgleich": payload["ausgleich"],
             "freeze_learning": payload["freeze_learning"],
+            "startliste": list(payload["startliste"]),
             "players": players,
         }
 
@@ -1838,6 +1839,7 @@ def test_prepare_match_executes_real_logik_lua_in_lupa_sandbox():
             "balance_mode": cmd["balance_mode"],
             "ausgleich": _read_int(ausgleich_addr),
             "freeze_learning": cmd["freeze_learning"],
+            "startliste": [_read_byte(0x01A275D0 + i) for i in range(8)],
             "players": players,
         }
 

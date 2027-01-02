@@ -765,52 +765,113 @@ function M.tick()
   local ok, encoded = pcall(snapshot_json, t, view, gameOver, seed)
   if not ok then return end
   -- Checked atomic temp-write + flush + close + rename: NEVER advance dedup state if ANY step fails,
-  -- and NEVER clobber OUT with a partially written temp file!
-  local swap = type(os) == "table" and os.rename ~= nil
-  local target = swap and (OUT .. ".tmp") or OUT
-  local f = io.open(target, "wb")
-  if not f then
-    reset_dedup()
-    return
-  end
-  local w_ok = f:write(encoded)
-  local fl_ok = w_ok and (f.flush == nil or f:flush())
-  local c_ok = f:close()
-  if not (w_ok and fl_ok and c_ok) then
-    if swap then pcall(os.remove, target) end
-    reset_dedup()
-    return
-  end
+  -- NEVER clobber OUT with a partially written temp file, NEVER delete a surviving OUT.prev before a
+  -- replacement write succeeds, and when os.rename is unavailable restore prior bytes on partial write!
+  local swap = type(os) == "table" and type(os.rename) == "function"
+  local remove_fn = type(os) == "table" and type(os.remove) == "function" and os.remove or nil
+  local prev = OUT .. ".prev"
   if swap then
-    local prev = OUT .. ".prev"
-    pcall(os.remove, prev)
-    local movedOut = false
+    local target = OUT .. ".tmp"
+    local f = io.open(target, "wb")
+    if not f then
+      reset_dedup()
+      return
+    end
+    local w_ok = f:write(encoded)
+    local fl_ok = w_ok and (f.flush == nil or f:flush())
+    local c_ok = f:close()
+    if not (w_ok and fl_ok and c_ok) then
+      if remove_fn then pcall(remove_fn, target) end
+      reset_dedup()
+      return
+    end
+    -- Only back up OUT -> prev when OUT actually exists on disk! If OUT is missing (e.g. a prior
+    -- tick moved OUT -> prev and both target -> OUT and rollback prev -> OUT failed), keep the
+    -- surviving prev untouched until target -> OUT actually succeeds!
     local probe, _, pcode = io.open(OUT, "rb")
     if probe then
       probe:close()
+      if remove_fn then pcall(remove_fn, prev) end
       local mCalled, mOk = pcall(os.rename, OUT, prev)
       if not (mCalled and mOk) then
-        pcall(os.remove, target)
+        if remove_fn then pcall(remove_fn, target) end
         reset_dedup()
         return
       end
-      movedOut = true
     elseif pcode == DENIED then
-      pcall(os.remove, target)
+      if remove_fn then pcall(remove_fn, target) end
       reset_dedup()
       return
     end
     local called, renamed = pcall(os.rename, target, OUT)
     -- a reader that has the file open at this moment makes the swap fail (measured 23.12.2026: a side file was left
-    -- over). Roll back OUT from prev if we moved it aside, clean up target, and NEVER advance dedup state: the next
-    -- call writes, whatever tick and screen it finds - also when that is the first call of the next match at the same tick.
+    -- over). Attempt rollback prev -> OUT WITHOUT deleting prev, clean up target, and NEVER advance dedup state:
+    -- the next call writes, whatever tick and screen it finds - also when that is the first call of the next match.
     if not (called and renamed) then
-      if movedOut then pcall(os.rename, prev, OUT) end
-      pcall(os.remove, target)
+      local prevProbe = io.open(prev, "rb")
+      if prevProbe then
+        prevProbe:close()
+        pcall(os.rename, prev, OUT)
+      end
+      if remove_fn then pcall(remove_fn, target) end
       reset_dedup()
       return
     end
-    if movedOut then pcall(os.remove, prev) end
+    if remove_fn then pcall(remove_fn, prev) end
+  else
+    -- No os.rename available: back up existing OUT bytes in memory (and durable OUT.prev) BEFORE
+    -- opening OUT with "wb" (which truncates immediately), so any write/flush/close failure restores
+    -- the prior valid snapshot instead of leaving OUT truncated!
+    local restore_bytes = nil
+    local existing_prev = io.open(prev, "rb")
+    if existing_prev then
+      restore_bytes = existing_prev:read("*a")
+      existing_prev:close()
+    else
+      local old_f, _, old_code = io.open(OUT, "rb")
+      if old_f then
+        restore_bytes = old_f:read("*a")
+        old_f:close()
+        if restore_bytes ~= nil then
+          local pf = io.open(prev, "wb")
+          if pf then
+            local pw_ok = pf:write(restore_bytes)
+            local pfl_ok = pw_ok and (pf.flush == nil or pf:flush())
+            local pc_ok = pf:close()
+            if not (pw_ok and pfl_ok and pc_ok) and remove_fn then
+              pcall(remove_fn, prev)
+            end
+          end
+        end
+      elseif old_code == DENIED then
+        reset_dedup()
+        return
+      end
+    end
+    local f = io.open(OUT, "wb")
+    if not f then
+      reset_dedup()
+      return
+    end
+    local w_ok = f:write(encoded)
+    local fl_ok = w_ok and (f.flush == nil or f:flush())
+    local c_ok = f:close()
+    if not (w_ok and fl_ok and c_ok) then
+      if restore_bytes ~= nil then
+        local rf = io.open(OUT, "wb")
+        if rf then
+          local rw_ok = rf:write(restore_bytes)
+          local rfl_ok = rw_ok and (rf.flush == nil or rf:flush())
+          local rc_ok = rf:close()
+          if rw_ok and rfl_ok and rc_ok and remove_fn then
+            pcall(remove_fn, prev)
+          end
+        end
+      end
+      reset_dedup()
+      return
+    end
+    if remove_fn then pcall(remove_fn, prev) end
   end
   lastTick, lastView, lastGameOver, lastSeed = t, view, gameOver, seed
   costSeed, costLastTick = seed, t

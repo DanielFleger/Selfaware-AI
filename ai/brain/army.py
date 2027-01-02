@@ -682,6 +682,7 @@ def _target_walls(s, target):
     raw = (s.get("enemy_walls") or {}).get(target)
     raw_tiles = (s.get("enemy_wall_tiles") or {}).get(target)
     entries = []
+    seen_xy = set()
     count = 0
 
     def _consume(obj):
@@ -694,22 +695,39 @@ def _target_walls(s, target):
         for item in obj:
             if isinstance(item, dict):
                 if "x" in item and "y" in item:
+                    raw_nr = item.get("nr")
+                    if raw_nr is None:
+                        raw_nr = item.get("number")
+                    wx, wy = int(item["x"]), int(item["y"])
+                    nr_val = int(raw_nr) if raw_nr is not None else None
+                    if (wx, wy) in seen_xy:
+                        if nr_val is not None:
+                            for prev in entries:
+                                if prev["x"] == wx and prev["y"] == wy and prev["nr"] is None:
+                                    prev["nr"] = nr_val
+                                    break
+                        continue
+                    seen_xy.add((wx, wy))
                     entries.append(
                         {
-                            "nr": int(item["nr"]) if item.get("nr") is not None else None,
+                            "nr": nr_val,
                             "type": int(item.get("type", 73)),
-                            "x": int(item["x"]),
-                            "y": int(item["y"]),
+                            "x": wx,
+                            "y": wy,
                             "hp": int(item.get("hp", 1)),
                         }
                     )
             elif isinstance(item, (list, tuple)) and len(item) >= 2:
+                wx, wy = int(item[0]), int(item[1])
+                if (wx, wy) in seen_xy:
+                    continue
+                seen_xy.add((wx, wy))
                 entries.append(
                     {
                         "nr": None,
                         "type": 73,
-                        "x": int(item[0]),
-                        "y": int(item[1]),
+                        "x": wx,
+                        "y": wy,
                         "hp": 1,
                     }
                 )
@@ -718,6 +736,109 @@ def _target_walls(s, target):
     _consume(raw)
     _consume(raw_tiles)
     return count, entries
+
+
+def _select_breach_wall_tile(
+    wall_entries,
+    origin_pt,
+    enemy_keep,
+    *,
+    max_range=None,
+    escalated_tiles=(),
+):
+    """Select the nearest breachable wall entry `(nr_or_None, (wx, wy))` facing `origin_pt`."""
+    if not wall_entries:
+        return None, None
+    ox, oy = float(origin_pt[0]), float(origin_pt[1])
+    kx, ky = float(enemy_keep[0]), float(enemy_keep[1])
+    ax, ay = ox - kx, oy - ky
+    a_norm = math.hypot(ax, ay)
+    best_key = None
+    best_out = (None, None)
+    for w in wall_entries:
+        wx, wy = int(w["x"]), int(w["y"])
+        pt = (wx, wy)
+        if pt in escalated_tiles:
+            continue
+        d_orig = math.hypot(ox - wx, oy - wy)
+        if max_range is not None and d_orig > float(max_range):
+            continue
+        # Prefer wall face on the side facing our approach vector, nearest to engine/force.
+        facing_pen = 0.0
+        if a_norm > 1e-6:
+            vx, vy = wx - kx, wy - ky
+            v_norm = math.hypot(vx, vy)
+            if v_norm > 1e-6:
+                cos_ang = (vx * ax + vy * ay) / (v_norm * a_norm)
+                facing_pen = max(0.0, 1.0 - cos_ang) * 4.0
+        w_nr = w.get("nr")
+        key = (round(d_orig + facing_pen, 3), 0 if w_nr is not None else 1, wx, wy)
+        if best_key is None or key < best_key:
+            best_key = key
+            best_out = (w_nr, pt)
+    return best_out
+
+
+def _house_is_outside_wall_ring(house_corner, house_side, enemy_keep, wall_entries):
+    """True iff a house lies strictly OUTSIDE `target`'s wall ring (Opus B4).
+
+    With a radius-15 closed wall ring around `enemy_keep`, houses at distance 9..15 lie INSIDE
+    the wall and MUST NOT be targeted by melee; only truly exterior houses outside both the
+    wall ring radius (`max(8, wall_outer_radius + 2)`), its bounding hull, and any blocking
+    angular-sector wall tile are eligible!
+    """
+    kx, ky = int(enemy_keep[0]), int(enemy_keep[1])
+    cx, cy = int(house_corner[0]), int(house_corner[1])
+    side = max(1, int(house_side or 4))
+    h_cheb = distance((cx, cy), (kx, ky))
+    if not wall_entries:
+        return h_cheb > 8
+
+    hx, hy = cx + side * 0.5, cy + side * 0.5
+    h_dx, h_dy = hx - kx, hy - ky
+    h_euclid = math.hypot(h_dx, h_dy)
+    min_wx = min_wy = 10**9
+    max_wx = max_wy = -(10**9)
+    wall_outer_radius = 0
+    quads = 0
+    for w in wall_entries:
+        wx, wy = int(w["x"]), int(w["y"])
+        if wx < min_wx:
+            min_wx = wx
+        if wx > max_wx:
+            max_wx = wx
+        if wy < min_wy:
+            min_wy = wy
+        if wy > max_wy:
+            max_wy = wy
+        r_cheb = distance((wx, wy), (kx, ky))
+        if r_cheb > wall_outer_radius:
+            wall_outer_radius = r_cheb
+        wdx, wdy = wx - kx, wy - ky
+        if wdx >= 0 and wdy >= 0:
+            quads |= 1
+        if wdx <= 0 and wdy >= 0:
+            quads |= 2
+        if wdx <= 0 and wdy <= 0:
+            quads |= 4
+        if wdx >= 0 and wdy <= 0:
+            quads |= 8
+        # Angular sector check: any wall tile within ~25 deg of house ray that is at or beyond
+        # the house means the house sits behind/inside that wall!
+        w_euclid = math.hypot(wdx, wdy)
+        if h_euclid > 1e-6 and w_euclid >= h_euclid - 1.5 and w_euclid > 1e-6:
+            cos_ang = (wdx * h_dx + wdy * h_dy) / (w_euclid * h_euclid)
+            if cos_ang >= 0.90:
+                return False
+
+    # Enclosed ring (wall tiles in >= 3 quadrants): require strictly outside ring radius & bbox!
+    if bin(quads).count("1") >= 3:
+        min_outer_dist = max(8, wall_outer_radius + 2)
+        if h_cheb <= min_outer_dist:
+            return False
+        if (min_wx - 1) <= cx <= (max_wx + 1) and (min_wy - 1) <= cy <= (max_wy + 1):
+            return False
+    return h_cheb > max(8, min(wall_outer_radius, 8))
 
 
 _CAMPAIGN_PRIORITY_TARGETS = _CAMPAIGN_RANGED | _CAMPAIGN_SIEGE
@@ -730,6 +851,12 @@ PRICE = {
 LORD = 55  # source: src/selfaware/execution/lordschutz.py, type 55
 LORD_AT_HOME = 10  # source: ai/brain/situation.py LORD_AT_HOME - tiles from his keep: farther off a lord has left it
 LORD_KEEPS = 0.5  # source: Daniel 30.12.2026, asked in the session - so much of his health her lord has to keep even when it goes badly
+LORD_FINISH_ENEMY_HP_FRAC = (
+    0.35  # Opus B3: abort-override Lord-finish lock ONLY active when enemy Lord <= 35% HP
+)
+MAX_SIEGE_BREACH_WAIT_TICKS = (
+    6000  # Opus B4: grace window while waiting for requested siege production
+)
 
 # Nothing lies in her chest that nobody may ever have. Until 27.12.2026 it was 200, for no purpose at all: in two duels of that day she
 # had less than 330 gold in two of three half thousands of ticks (DD-Berichte/SAI/belege/2026-12-26_raubzug/nachmittag_gold_all.txt,
@@ -845,6 +972,7 @@ AIM = {
     "guard": "at",
     "move": "to",
     "attack": "target",
+    "attack_ground": "to",
     "burn": "building",
     "raze": "building",
     "dig": "to",
@@ -1454,6 +1582,8 @@ class CampaignState:
     needs_siege_breach: bool = False
     breach_reason: str | None = None
     last_partial_recall_units: tuple[int, ...] = ()
+    recalled_home_units: set[int] = dataclasses.field(default_factory=set)
+    siege_breach_start_tick: int | None = None
 
 
 class _Goal(tuple):
@@ -2019,6 +2149,7 @@ class Council:
             self.by_lord.discard(nr)
             self.campaign_out.discard(nr)
             self._campaign_state.unit_ids.discard(nr)
+            self._campaign_state.recalled_home_units.discard(nr)
             self._secondary_front_units.discard(nr)
             self._explicit_target_units.discard(nr)
         self._siege_stuck_now = set()
@@ -2192,10 +2323,10 @@ class Council:
         # through deduplication so Stage-2 focus-fire/garrison loops never steal Council targets).
         explicit_now = set(self._secondary_front_units) | set(self.marks)
         for units, order in planned_all:
-            if order["verb"] in ("attack", "raze"):
+            if order["verb"] in ("attack", "raze", "attack_ground"):
                 explicit_now.update(units)
         for nr, aim in self.given.items():
-            if aim[0] in ("attack", "raze"):
+            if aim[0] in ("attack", "raze", "attack_ground"):
                 explicit_now.add(nr)
         self._explicit_target_units = {nr for nr in explicit_now if nr in mine_set}
         news = {nr for order in orders for nr in order["units"]}
@@ -2853,7 +2984,7 @@ class Council:
         if verb == "move" and nr in self.strikes.out:
             # those on a strike stand together on one tile, not beside it: from there all of them have the same way
             return here != (self.told.get(nr, (0, None))[1] or goal)
-        return verb in ("attack", "burn", "raze") or distance(here, goal) > ARRIVED
+        return verb in ("attack", "burn", "raze", "attack_ground") or distance(here, goal) > ARRIVED
 
     def _lost(self, s, nr, verb, goal):
         """Whether the game has not carried out the last order of this unit, as 8 of 100 orders to walk and 4 of 100 at a house
@@ -3724,6 +3855,8 @@ class Council:
         st.needs_siege_breach = False
         st.breach_reason = None
         st.last_partial_recall_units = ()
+        st.recalled_home_units.clear()
+        st.siege_breach_start_tick = None
         self._campaign_aborted_pic = self.pictures
         self._campaign_last_count = 0
         self._harass_kiting_units.clear()
@@ -3749,10 +3882,31 @@ class Council:
             "fort_count": fort_cnt,
         }
 
+    def _enemy_lord_hp_ratio(self, s, target, enemy_lord=None):
+        """Resolve live enemy Lord HP ratio in `[0.0, 1.0]`, or `None` when unknown."""
+        direct = s.get("enemy_lord_hp_ratio")
+        if isinstance(direct, (int, float)) and not isinstance(direct, bool):
+            return float(direct)
+        lords_hp = s.get("lords_health") or {}
+        lord_hp = lords_hp.get(target)
+        if lord_hp is None:
+            lord_hp = (s.get("enemy_lord_hp") or {}).get(target)
+        if lord_hp is None and enemy_lord is not None:
+            lord_hp = (s.get("hostile_health") or {}).get(enemy_lord)
+        if lord_hp is None:
+            return None
+        full_lord = (
+            (s.get("lords_full") or {}).get(target)
+            or (s.get("enemy_lord_max_hp") or {}).get(target)
+            or float(self._fight(s)["health"][LORD])
+        )
+        return float(lord_hp) / max(1.0, float(full_lord))
+
     def _is_lord_finish_locked(self, s):
-        """True when active assault has a live, reachable Lord-finish lock (Opus P0 #1)."""
+        """True ONLY when active assault has a live, reachable, critically wounded enemy Lord
+        (`enemy_lord_hp_ratio <= LORD_FINISH_ENEMY_HP_FRAC = 0.35`, Opus B3)."""
         st = self._campaign_state
-        if st.mode != "assault" or not st.unit_ids or st.target is None:
+        if st.mode != "assault" or len(st.unit_ids) < 2 or st.target is None:
             return False
         keeps = s.get("keeps") or {}
         if st.target not in keeps:
@@ -3760,27 +3914,21 @@ class Council:
         enemy_lord = (s.get("enemy_lords") or {}).get(st.target)
         if enemy_lord is None or enemy_lord in self.out_of_reach:
             return False
-        lords_hp = s.get("lords_health") or {}
-        lord_hp = lords_hp.get(st.target)
-        if lord_hp is not None and float(lord_hp) <= 0.0:
+        ratio = self._enemy_lord_hp_ratio(s, st.target, enemy_lord)
+        if ratio is None or ratio <= 0.0 or ratio > LORD_FINISH_ENEMY_HP_FRAC:
             return False
         if st.lord_finish_lock is not None and st.lord_finish_lock == enemy_lord:
             return True
         if st.phase == "finish":
             return True
-        if lord_hp is not None:
-            full_lord = float(self._fight(s)["health"][LORD])
-            if float(lord_hp) / max(1.0, full_lord) <= 0.35:
-                positions = s.get("positions") or {}
-                enemy_keep = keeps[st.target]
-                engaged = sum(
-                    1
-                    for nr in st.unit_ids
-                    if nr in positions and distance(positions[nr], enemy_keep) <= HOME_RADIUS
-                )
-                if engaged >= 2:
-                    return True
-        return False
+        positions = s.get("positions") or {}
+        enemy_keep = keeps[st.target]
+        engaged = sum(
+            1
+            for nr in st.unit_ids
+            if nr in positions and distance(positions[nr], enemy_keep) <= HOME_RADIUS
+        )
+        return engaged >= 2
 
     def _home_genuinely_collapsing(self, s, exclude_ids):
         """Return `(collapsing, lord_critical, actual_threats, effective_def)` for acute keep danger.
@@ -3856,6 +4004,7 @@ class Council:
         recalled_set = set(recalled)
         st.unit_ids.difference_update(recalled_set)
         st.staging_units.difference_update(recalled_set)
+        st.recalled_home_units.update(recalled_set)
         self.campaign_out.difference_update(recalled_set)
         st.last_recall_reason = "partial_home_recall"
         st.last_partial_recall_units = tuple(recalled)
@@ -3889,6 +4038,18 @@ class Council:
         lord_hp = lord_unit.get("health") if isinstance(lord_unit, dict) else None
         if lord_hp is None and s.get("own_lord") and len(s["own_lord"]) >= 2:
             lord_hp = s["own_lord"][1]
+        if lord_hp is None and s.get("lord_health") is not None:
+            lord_hp = float(s["lord_health"])
+        if lord_hp is None:
+            lords_hp_map = s.get("lords_health") or {}
+            if s["me"] in lords_hp_map and lords_hp_map[s["me"]] is not None:
+                lord_hp = float(lords_hp_map[s["me"]])
+        if lord_hp is None:
+            ratio_me = s.get("own_lord_hp_ratio")
+            if ratio_me is None:
+                ratio_me = s.get("my_lord_hp")
+            if isinstance(ratio_me, (int, float)) and not isinstance(ratio_me, bool):
+                lord_hp = float(ratio_me) * float(full_lord)
 
         lord_critical = (
             lord_hp is not None
@@ -3921,6 +4082,18 @@ class Council:
         alive_combat = set(melee) | set(ranged)
         garrisoned = set(s.get("garrisoned_units") or ())
         st.unit_ids = {nr for nr in st.unit_ids if nr in alive_combat and nr not in garrisoned}
+        st.recalled_home_units = {
+            nr for nr in st.recalled_home_units if nr in alive_combat and nr not in garrisoned
+        }
+        st.last_partial_recall_units = ()
+
+        # Clear recalled_home_units only once the home threat has ended (`recall_mode == "none"`
+        # and no active threats/bands at our keep).
+        threats_me_now = (s.get("threats") or {}).get(s["me"], ())
+        bands_at_keep_now = any(b.get("at_her_keep") for b in (s.get("bands") or ()))
+        recall_mode_now = str(s.get("recall_mode") or "none")
+        if recall_mode_now == "none" and not threats_me_now and not bands_at_keep_now:
+            st.recalled_home_units.clear()
 
         keeps = s.get("keeps") or {}
         eligible = [e for e in (s.get("enemies") or ()) if e in keeps]
@@ -3930,6 +4103,13 @@ class Council:
             return
 
         lord_finish_locked = self._is_lord_finish_locked(s)
+        if not lord_finish_locked:
+            # Opus B3: clear stale abort-override lock if enemy Lord HP is observed > 0.35
+            el_chk = (s.get("enemy_lords") or {}).get(st.target)
+            el_ratio = self._enemy_lord_hp_ratio(s, st.target, el_chk)
+            if el_ratio is not None and el_ratio > LORD_FINISH_ENEMY_HP_FRAC:
+                if s.get("commit_attack") is False or not s.get("campaign_enabled", True):
+                    st.lord_finish_lock = None
         collapsing, lord_critical, act_t, eff_d = self._home_genuinely_collapsing(s, st.unit_ids)
         lord_finish_protected = (
             lord_finish_locked and not collapsing and not s.get("force_abort_lord_finish")
@@ -3963,34 +4143,71 @@ class Council:
                 self._abort_campaign("emergency_defense_lock")
                 return
 
-        # 3. Severe home defense shortfall (with proportional partial recall for moderate threats!)
+        # 3. Severe home defense shortfall (with stateful proportional partial recall so recalled
+        # units walking home are NEVER re-detached on every look — Opus B2!).
         severe_shortfall, lord_crit_sf, _act_t2, _eff_d2 = self._home_defense_shortfall(
             s, st.unit_ids
         )
         if lord_critical or lord_crit_sf:
             self._abort_campaign("lord_critical")
             return
+        positions = s.get("positions") or {}
+        home = s.get("home")
+        in_transit_recalled = {
+            nr
+            for nr in st.recalled_home_units
+            if home is not None and nr in positions and distance(positions[nr], home) > HOME_RADIUS
+        }
         if severe_shortfall:
-            deficit = max(1, math.ceil(act_t * 1.25 - eff_d))
-            if not collapsing and self._detach_partial_home_recall(
-                s, deficit, attrition_floor=attrition_floor
+            raw_deficit = max(1, math.ceil(act_t * 1.25 - eff_d))
+            remaining_deficit = max(0, raw_deficit - len(in_transit_recalled))
+            if remaining_deficit == 0 and not collapsing:
+                pass  # Already detached enough units walking home — do NOT repeat or abort!
+            elif not collapsing and self._detach_partial_home_recall(
+                s, remaining_deficit, attrition_floor=attrition_floor
             ):
                 pass
             else:
                 self._abort_campaign("severe_home_shortfall")
                 return
-        elif s.get("recall_mode") == "partial" and int(s.get("recall_units_needed", 0) or 0) > 0:
+        elif recall_mode_now == "partial" and int(s.get("recall_units_needed", 0) or 0) > 0:
             req_def = int(s["recall_units_needed"])
-            self._detach_partial_home_recall(s, req_def, attrition_floor=attrition_floor)
+            remaining_req = max(0, req_def - len(st.recalled_home_units))
+            if remaining_req > 0:
+                self._detach_partial_home_recall(s, remaining_req, attrition_floor=attrition_floor)
 
         # 4. Committed force attrited below continuation floor
         if len(st.unit_ids) < attrition_floor:
             self._abort_campaign("force_attrited")
             return
 
-        # 5. Extended stall: zero progress toward target and zero combat for > 2500 ticks
-        positions = s.get("positions") or {}
+        # 5. Extended stall: zero progress toward target and zero combat for > 2500 ticks.
+        # Opus B4: While `needs_siege_breach` is active AND friendly siege engines are alive/
+        # breaching (or siege production is actively underway), refresh `last_progress_tick`
+        # instead of prematurely aborting at +2520 ticks!
         tick = int(s.get("tick", 0))
+        if st.needs_siege_breach:
+            if st.siege_breach_start_tick is None:
+                st.siege_breach_start_tick = tick
+            active_siege_engines = bool(self._mobile_siege_units(s))
+            siege_in_production = (
+                bool(s.get("siege_tents"))
+                or bool(s.get("own_engineers"))
+                or bool(s.get("idle_engineers"))
+                or bool((s.get("buildings") or {}).get(fortress.facts.ENGINEERS_GUILD_TYPE))
+                or bool(s.get("siege_production_active"))
+                or (bool(s.get("can_build_siege", True)) and int(s.get("gold", 300) or 0) >= 150)
+            )
+            if active_siege_engines:
+                st.last_progress_tick = tick
+            elif (
+                siege_in_production
+                and (tick - st.siege_breach_start_tick) <= MAX_SIEGE_BREACH_WAIT_TICKS
+            ):
+                st.last_progress_tick = tick
+        else:
+            st.siege_breach_start_tick = None
+
         located = [nr for nr in st.unit_ids if nr in positions]
         if located:
             cur_center = centre(located, positions)
@@ -4558,11 +4775,16 @@ class Council:
             self._abort_secondary_front()
             return []
 
-        # Allocate or retain secondary-front units (strictly disjoint from primary campaign & garrison).
+        # Allocate or retain secondary-front units (strictly disjoint from primary campaign,
+        # recalled home defenders, & garrison).
+        recalled_home = self._campaign_state.recalled_home_units
         sec_units = sorted(
             nr
             for nr in self._secondary_front_units
-            if nr in positions and nr not in garrisoned and nr not in self.campaign_out
+            if nr in positions
+            and nr not in garrisoned
+            and nr not in self.campaign_out
+            and nr not in recalled_home
         )
         if not sec_units:
             # 1. Prefer surplus non-garrisoned mobile units left free after primary campaign.
@@ -4572,6 +4794,7 @@ class Council:
                 if nr in positions
                 and nr not in garrisoned
                 and nr not in self.campaign_out
+                and nr not in recalled_home
                 and kinds.get(nr) in _SECONDARY_MOBILE_KINDS
             ]
             # Keep a minimum home guard slice before peeling from free home units.
@@ -4897,6 +5120,9 @@ class Council:
         min_start_total, min_continue_total, min_start_melee, _ = self._campaign_thresholds(s)
 
         # Separate already-committed campaign units from unassigned free home units.
+        # Opus B2: Exclude `st.recalled_home_units` from campaign reinforcement/assault pools
+        # while the home threat persists so recalled defenders actually walk home and defend!
+        recalled_home = st.recalled_home_units
         army_melee = (s.get("army") or {}).get("melee", ())
         army_ranged = (s.get("army") or {}).get("ranged", ())
         committed_melee = [
@@ -4909,8 +5135,12 @@ class Council:
             for nr in dict.fromkeys([*army_ranged, *rest_ranged])
             if nr in st.unit_ids and nr not in garrisoned and kinds.get(nr) in _CAMPAIGN_RANGED
         ]
-        free_melee_pool = [nr for nr in rest_melee if nr not in st.unit_ids]
-        free_ranged_pool = [nr for nr in rest_ranged if nr not in st.unit_ids]
+        free_melee_pool = [
+            nr for nr in rest_melee if nr not in st.unit_ids and nr not in recalled_home
+        ]
+        free_ranged_pool = [
+            nr for nr in rest_ranged if nr not in st.unit_ids and nr not in recalled_home
+        ]
 
         garrisoned_melee = sum(1 for nr in free_melee_pool if nr in garrisoned)
         garrisoned_ranged = sum(1 for nr in free_ranged_pool if nr in garrisoned)
@@ -5303,23 +5533,25 @@ class Council:
                         road_blocks_keep = True
                 except Exception:
                     road_blocks_keep = False
-            if road_blocks_keep and wall_count == 0:
+            if road_blocks_keep and (wall_count == 0 or not wall_entries):
                 logic_arr = getattr(road_obj_b, "logic", None)
                 if logic_arr is not None:
                     wall_bit = getattr(fortress.facts, "WALL_LOGIC_BIT", 0x100)
                     kx, ky = int(enemy_keep[0]), int(enemy_keep[1])
                     wide = 404
-                    found_w = 0
-                    for wy in range(max(0, ky - 22), min(399, ky + 23)):
+                    found_road_walls = []
+                    for wy in range(max(0, ky - 30), min(399, ky + 31)):
                         base_c = (wy + 2) * wide + 2
-                        for wx in range(max(0, kx - 22), min(399, kx + 23)):
+                        for wx in range(max(0, kx - 30), min(399, kx + 31)):
                             if logic_arr[base_c + wx] & wall_bit:
-                                found_w += 1
-                                if found_w >= 6:
-                                    road_wall_ring = True
-                                    break
-                        if road_wall_ring:
-                            break
+                                found_road_walls.append(
+                                    {"nr": None, "type": 73, "x": wx, "y": wy, "hp": 1}
+                                )
+                    if len(found_road_walls) >= 6:
+                        road_wall_ring = True
+                        if not wall_entries:
+                            wall_entries = found_road_walls
+                            wall_count = max(wall_count, len(wall_entries))
         has_wall_enclosure = wall_count > 0 or bool(wall_entries) or road_wall_ring
         has_enclosure = bool(all_forts) or has_wall_enclosure
         needs_breach = (
@@ -5341,6 +5573,10 @@ class Council:
         st.breach_reason = (
             ("closed_wall_ring" if not all_forts else "fortified_keep") if needs_breach else None
         )
+        if st.needs_siege_breach and st.siege_breach_start_tick is None:
+            st.siege_breach_start_tick = tick
+        elif not st.needs_siege_breach:
+            st.siege_breach_start_tick = None
 
         near_defenders = [
             nr
@@ -5631,6 +5867,9 @@ class Council:
                 and getattr(house, "kind", None) != raid.CAMP
             ]
             in_range_by_target: dict[tuple[int, int], list[int]] = {}
+            in_range_wall_tiles: dict[tuple[tuple[int, int], int], list[int]] = {}
+            wall_breach_active = bool(wall_entries) and (needs_breach or not all_forts)
+            siege_breaching_now = False
 
             def _fort_priority(f, origin_pt):
                 return (
@@ -5641,9 +5880,9 @@ class Council:
 
             if stationary_artillery:
                 # Stationary Trebuchets (`moves=False`): use live `treb_fire_range` (85 Vanilla /
-                # 68 Ascension). Fire at best in-range fortification/structure of `target` first,
-                # falling back to any other enemy's in-range structure; if nothing is in range,
-                # hold cleanly with ZERO move orders!
+                # 68 Ascension). Fire at best in-range fortification OR blocking wall tile of
+                # `target` FIRST (Opus B4: NEVER waste shots on houses or sit idle while a closed
+                # wall ring blocks the assault!), falling back to houses/other enemies cleanly!
                 for nr in stationary_artillery:
                     pos = positions.get(nr)
                     if pos is None:
@@ -5656,7 +5895,19 @@ class Council:
                     if in_rng_forts:
                         best_f = min(in_rng_forts, key=lambda f: _fort_priority(f, pos))
                         in_range_by_target.setdefault((best_f["nr"], target), []).append(nr)
+                        siege_breaching_now = True
                         continue
+                    if wall_breach_active:
+                        w_nr, w_pt = _select_breach_wall_tile(
+                            wall_entries, pos, enemy_keep, max_range=treb_fire_range
+                        )
+                        if w_pt is not None:
+                            if w_nr is not None:
+                                in_range_by_target.setdefault((w_nr, target), []).append(nr)
+                            else:
+                                in_range_wall_tiles.setdefault((w_pt, target), []).append(nr)
+                            siege_breaching_now = True
+                            continue
                     in_rng_houses = [
                         (b_nr, bh)
                         for b_nr, bh in target_houses
@@ -5707,7 +5958,24 @@ class Council:
                     avail_forts = [f for f in all_forts if f["nr"] not in escalated_set]
                     if avail_forts:
                         ft = min(avail_forts, key=lambda f: _fort_priority(f, origin_pt))
-                        return ft["nr"], (ft["x"], ft["y"])
+                        return ft["nr"], (ft["x"], ft["y"]), False
+                    if wall_breach_active:
+                        esc_tiles = {
+                            item[1]
+                            for item in escalated_set
+                            if isinstance(item, tuple) and len(item) == 2 and item[0] == "wall"
+                        }
+                        w_nr, w_pt = _select_breach_wall_tile(
+                            wall_entries,
+                            origin_pt,
+                            enemy_keep,
+                            escalated_tiles=esc_tiles,
+                        )
+                        if w_pt is not None:
+                            if w_nr is not None and w_nr not in escalated_set:
+                                return w_nr, w_pt, True
+                            if ("wall", w_pt) not in escalated_set:
+                                return ("wall", w_pt), w_pt, True
                     avail_houses = [
                         (b_nr, bh) for b_nr, bh in target_houses if b_nr not in escalated_set
                     ]
@@ -5716,8 +5984,8 @@ class Council:
                             avail_houses,
                             key=lambda item: (distance(item[1].corner, enemy_keep), item[0]),
                         )
-                        return b_nr, tuple(b_house.corner)
-                    return None, None
+                        return b_nr, tuple(b_house.corner), False
+                    return None, None, False
 
                 def _pick_rotated_wp(
                     origin_pt, target_pt, failed_wps, cached_wp=None, *, eng_kind=39
@@ -5822,7 +6090,7 @@ class Council:
                         wd["escalated_pos"] = None
 
                     # BEFORE filtering escalated_targets, check if the engine is ALREADY within
-                    # `fire_range` of ANY standing enemy fortification (including escalated ones!).
+                    # `fire_range` of ANY standing enemy fortification or blocking wall tile!
                     if pos is not None and all_forts:
                         in_range_forts = [
                             f
@@ -5841,10 +6109,31 @@ class Council:
                             wd["first_tick"] = tick
                             wd["attempts"] = 0
                             in_range_by_target.setdefault((t_nr, target), []).append(nr)
+                            siege_breaching_now = True
+                            continue
+                    if pos is not None and wall_breach_active:
+                        w_nr_in, w_pt_in = _select_breach_wall_tile(
+                            wall_entries, pos, enemy_keep, max_range=fire_range
+                        )
+                        if w_pt_in is not None:
+                            t_key = w_nr_in if w_nr_in is not None else ("wall", w_pt_in)
+                            wd["escalated_targets"].discard(t_key)
+                            if not wd["escalated_targets"]:
+                                wd["escalated_pos"] = None
+                            wd["target_nr"] = t_key
+                            wd["waypoint"] = None
+                            wd["origin"] = pos
+                            wd["first_tick"] = tick
+                            wd["attempts"] = 0
+                            if w_nr_in is not None:
+                                in_range_by_target.setdefault((w_nr_in, target), []).append(nr)
+                            else:
+                                in_range_wall_tiles.setdefault((w_pt_in, target), []).append(nr)
+                            siege_breaching_now = True
                             continue
 
                     origin_pt = pos if pos is not None else home
-                    t_nr, t_pos = _pick_art_target(origin_pt, wd["escalated_targets"])
+                    t_nr, t_pos, is_wall_t = _pick_art_target(origin_pt, wd["escalated_targets"])
                     if t_nr is None or t_pos is None:
                         wd["target_nr"] = None
                         wd["waypoint"] = None
@@ -5859,7 +6148,12 @@ class Council:
                         wd["origin"] = pos
                         wd["first_tick"] = tick
                         wd["attempts"] = 0
-                        in_range_by_target.setdefault((t_nr, target), []).append(nr)
+                        if isinstance(t_nr, tuple) and t_nr[0] == "wall":
+                            in_range_wall_tiles.setdefault((t_nr[1], target), []).append(nr)
+                        else:
+                            in_range_by_target.setdefault((t_nr, target), []).append(nr)
+                        if is_wall_t or all_forts:
+                            siege_breaching_now = True
                         continue
 
                     # Out-of-range mobile artillery: evaluate per-engine progress watchdog!
@@ -5906,7 +6200,9 @@ class Council:
                                     }
                                     st.last_siege_escalation = esc
                                     self.last_siege_escalation = esc
-                                    t_nr, t_pos = _pick_art_target(pos, wd["escalated_targets"])
+                                    t_nr, t_pos, is_wall_t = _pick_art_target(
+                                        pos, wd["escalated_targets"]
+                                    )
                                     if t_nr is None or t_pos is None:
                                         wd["target_nr"] = None
                                         standoff_fallback.append(nr)
@@ -5952,7 +6248,9 @@ class Council:
                         }
                         st.last_siege_escalation = esc
                         self.last_siege_escalation = esc
-                        t_nr, t_pos = _pick_art_target(origin_pt, wd["escalated_targets"])
+                        t_nr, t_pos, is_wall_t = _pick_art_target(
+                            origin_pt, wd["escalated_targets"]
+                        )
                         if t_nr is None or t_pos is None:
                             wd["target_nr"] = None
                             standoff_fallback.append(nr)
@@ -5962,6 +6260,8 @@ class Council:
                     if wd["waypoint"] is not None:
                         out_of_range.append(nr)
                         oor_by_wp.setdefault(wd["waypoint"], []).append(nr)
+                        if is_wall_t or all_forts:
+                            siege_breaching_now = True
 
                 for wp, engs in sorted(oor_by_wp.items()):
                     orders.append(
@@ -6118,6 +6418,21 @@ class Council:
                         self._order(s, "strike", "raze", t_nr, "campaign_assault", t_owner),
                     )
                 )
+            for (wall_pt, t_owner), engs in sorted(in_range_wall_tiles.items()):
+                orders.append(
+                    (
+                        sorted(engs),
+                        self._order(
+                            s,
+                            "strike",
+                            "attack_ground",
+                            wall_pt,
+                            "campaign_assault",
+                            t_owner,
+                            role="siege_breach_wall",
+                        ),
+                    )
+                )
             if rams:
                 ram_loc = [nr for nr in rams if nr in positions]
                 ram_center = centre(ram_loc, positions) if ram_loc else home
@@ -6135,6 +6450,35 @@ class Council:
                             ),
                         )
                     )
+                    siege_breaching_now = True
+                elif wall_breach_active:
+                    w_nr_r, w_pt_r = _select_breach_wall_tile(wall_entries, ram_center, enemy_keep)
+                    if w_pt_r is not None:
+                        if w_nr_r is not None:
+                            orders.append(
+                                (
+                                    rams,
+                                    self._order(
+                                        s, "strike", "raze", w_nr_r, "campaign_assault", target
+                                    ),
+                                )
+                            )
+                        else:
+                            orders.append(
+                                (
+                                    rams,
+                                    self._order(
+                                        s,
+                                        "strike",
+                                        "attack_ground",
+                                        w_pt_r,
+                                        "campaign_assault",
+                                        target,
+                                        role="siege_breach_wall",
+                                    ),
+                                )
+                            )
+                        siege_breaching_now = True
                 elif target_houses:
                     b_nr, _ = min(
                         target_houses,
@@ -6154,6 +6498,8 @@ class Council:
                             self._order(s, "strike", "move", standoff, "campaign_assault", target),
                         )
                     )
+            if siege_breaching_now and needs_breach:
+                st.last_progress_tick = tick
 
         if escort_assigned:
             active_ranged = [nr for nr in active_ranged if nr not in escort_assigned]
@@ -6596,16 +6942,32 @@ class Council:
                     )
                 else:
                     outer_houses = [
-                        (b_nr, bh)
+                        (b_nr, tuple(bh.corner))
                         for b_nr, bh in (s.get("houses") or {}).items()
                         if getattr(bh, "owner", None) == target
                         and getattr(bh, "kind", None) != raid.CAMP
-                        and distance(tuple(bh.corner), enemy_keep) > 8
+                        and _house_is_outside_wall_ring(
+                            bh.corner, getattr(bh, "side", 4), enemy_keep, wall_entries
+                        )
                     ]
+                    if not outer_houses:
+                        for eh in (s.get("enemy_houses") or {}).get(target) or ():
+                            if not isinstance(eh, dict):
+                                continue
+                            eh_nr = eh.get("nr", eh.get("number"))
+                            if eh_nr is None or "x" not in eh or "y" not in eh:
+                                continue
+                            if int(eh.get("type", 0) or 0) == raid.CAMP:
+                                continue
+                            eh_corner = (int(eh["x"]), int(eh["y"]))
+                            if _house_is_outside_wall_ring(
+                                eh_corner, int(eh.get("side", 4) or 4), enemy_keep, wall_entries
+                            ):
+                                outer_houses.append((int(eh_nr), eh_corner))
                     if outer_houses:
                         b_nr, _ = min(
                             outer_houses,
-                            key=lambda item: (distance(tuple(item[1].corner), m_center), item[0]),
+                            key=lambda item: (distance(item[1], m_center), item[0]),
                         )
                         orders.append(
                             (

@@ -683,7 +683,8 @@ def check_promotion_schedule_feasibility(
     candidate_id: str | None = None,
     incumbent_id: str | None = None,
     required_cells: Sequence[tuple[str, int, str]] | None = None,
-    min_parent_blocks: int = 48,
+    required_balances: Sequence[str] | None = None,
+    min_parent_blocks: int | None = None,
     min_blocks_per_cell: int = 2,
     require_holdout: bool = True,
     require_mirrored_2v2: bool = True,
@@ -692,8 +693,11 @@ def check_promotion_schedule_feasibility(
     """Pre-execution promotion-coverage feasibility check (Astra P0 #3).
 
     Fails fast BEFORE launching matches if a holdout/promotion schedule cannot satisfy
-    parent-block fairness, holdout split discipline, 24-cell coverage (`>= min_blocks_per_cell`
+    parent-block fairness, holdout split discipline, required-cell coverage (`>= min_blocks_per_cell`
     independent opposing parent blocks per cell), and `>= min_parent_blocks` total matched blocks.
+    Defaults to BOTH balances (`vanilla` + `ascension`, 24 cells, 48 matched blocks) unless
+    `required_balances` or `required_cells` explicitly scopes the check (e.g. a single-balance
+    holdout panel of 12 cells / 24 blocks).
     In 2v2, teammate-only blocks where `candidate_id` and `incumbent_id` share a team NEVER count
     as opposing matched exposure.
     """
@@ -702,10 +706,20 @@ def check_promotion_schedule_feasibility(
     if not specs:
         errors.append("empty_schedule")
 
+    if required_balances is None:
+        eff_balances: tuple[str, ...] = BALANCES
+    else:
+        eff_balances = tuple(dict.fromkeys(str(b).strip().lower() for b in required_balances))
+        if not eff_balances:
+            raise ValueError("required_balances must not be empty")
+        bad_bals = [b for b in eff_balances if b not in BALANCES]
+        if bad_bals:
+            raise ValueError(f"Unsupported required_balances: {bad_bals} (allowed: {BALANCES})")
+
     req_cells = (
         tuple(
             (bal, int(gold), mode)
-            for bal in BALANCES
+            for bal in eff_balances
             for gold in GOLD_TIERS
             for mode in SUPPORTED_MODES
         )
@@ -713,6 +727,11 @@ def check_promotion_schedule_feasibility(
         else tuple((str(b), int(g), str(m)) for b, g, m in required_cells)
     )
     min_per_cell = max(1, int(min_blocks_per_cell))
+    eff_min_blocks = (
+        int(min_parent_blocks)
+        if min_parent_blocks is not None
+        else max(1, len(req_cells) * min_per_cell)
+    )
 
     fair_ok, fair_errs = validate_parent_block_fairness(
         specs,
@@ -776,9 +795,9 @@ def check_promotion_schedule_feasibility(
         if matched_by_cell.get(c, 0) >= min_per_cell and len(cell_seeds.get(c, ())) < min_per_cell
     )
 
-    if matched_parent_blocks < int(min_parent_blocks):
+    if matched_parent_blocks < eff_min_blocks:
         errors.append(
-            f"insufficient_matched_parent_blocks:{matched_parent_blocks}<{int(min_parent_blocks)}"
+            f"insufficient_matched_parent_blocks:{matched_parent_blocks}<{eff_min_blocks}"
         )
     if missing_cells:
         errors.append(f"missing_required_cells:{len(missing_cells)}:{list(missing_cells[:5])}")
@@ -792,11 +811,19 @@ def check_promotion_schedule_feasibility(
             f"duplicate_parent_seeds_in_cells:{len(reused_seed_cells)}:{list(reused_seed_cells[:5])}"
         )
 
+    eff_cell_balances = {c[0] for c in req_cells}
+    is_cross_balance = set(BALANCES).issubset(eff_cell_balances)
     return {
         "feasible": not errors,
         "errors": tuple(dict.fromkeys(errors)),
+        "scope": "cross_balance" if is_cross_balance else "single_balance",
+        "required_balances": tuple(sorted(eff_cell_balances)),
+        "required_cell_count": len(req_cells),
+        "cross_balance_promotion_ready": bool(
+            not errors and is_cross_balance and len(req_cells) >= 24 and matched_parent_blocks >= 48
+        ),
         "matched_parent_blocks": matched_parent_blocks,
-        "required_min_parent_blocks": int(min_parent_blocks),
+        "required_min_parent_blocks": eff_min_blocks,
         "required_min_blocks_per_cell": min_per_cell,
         "matched_blocks_by_cell": {
             f"{b}:{g}:{m}": cnt for (b, g, m), cnt in sorted(matched_by_cell.items())

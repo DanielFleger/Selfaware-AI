@@ -1147,21 +1147,56 @@ def _extract_observed_spawn_geometry(
                         )
                 sc_corners = sc_map
 
-    # 3. Per-player `corner` and/or top-level `corners` mapping
+    # 3. Top-level `corners` mapping and per-player `corner` fields — parsed & validated SEPARATELY
+    # so valid per-player corners can NEVER mask contradictory top-level corners (or vice versa),
+    # and empty `{}` / unscheduled-only `{8: 3}` mappings always fail closed!
     raw_top_corners = tick1_snapshot.get("corners")
-    top_corners: dict[int, int] = {}
+    top_corners: dict[int, int] | None = None
     if raw_top_corners is not None:
         if not isinstance(raw_top_corners, Mapping):
             errors.append(f"Tick-1 corners must be a mapping, got {raw_top_corners!r}")
         else:
+            parsed_top: dict[int, int] = {}
+            top_bad = False
+            if not raw_top_corners:
+                errors.append("Tick-1 corners mapping is empty")
+                top_bad = True
             for ck, cv in raw_top_corners.items():
                 if isinstance(ck, bool) or not _is_strict_int(cv):
                     errors.append(f"Tick-1 corners entry ({ck!r}: {cv!r}) invalid")
+                    top_bad = True
                     continue
                 try:
-                    top_corners[int(ck)] = int(cv)
+                    seat_k = int(ck)
                 except (TypeError, ValueError):
                     errors.append(f"Tick-1 corners key invalid: {ck!r}")
+                    top_bad = True
+                    continue
+                c_val = int(cv)
+                if not (0 <= c_val <= 7):
+                    errors.append(f"Seat {seat_k} Tick-1 invalid corner={c_val!r}")
+                    top_bad = True
+                    continue
+                parsed_top[seat_k] = c_val
+            if active_slots_explicit:
+                extra_top_seats = sorted(set(parsed_top) - active_set)
+                if extra_top_seats:
+                    errors.append(f"Tick-1 corners contains unscheduled seat(s): {extra_top_seats}")
+                    top_bad = True
+            missing_top_seats = [s for s in slots if s not in parsed_top]
+            if parsed_top and missing_top_seats:
+                errors.append(
+                    f"Tick-1 partial top-level corners missing seats: {missing_top_seats}"
+                )
+                top_bad = True
+            if len(parsed_top) >= 2 and len(set(parsed_top.values())) != len(parsed_top):
+                errors.append(f"Tick-1 duplicate observed corners in top-level map: {parsed_top}")
+                top_bad = True
+            if not top_bad:
+                top_corners = parsed_top
+            elif parsed_top:
+                # Keep partial/invalid entries for cross-source contradiction reporting below
+                top_corners = parsed_top
 
     row_corners: dict[int, int] = {}
     saw_row_corner = False
@@ -1173,12 +1208,6 @@ def _extract_observed_spawn_geometry(
                 errors.append(f"Seat {slot} Tick-1 invalid corner={p['corner']!r}")
             else:
                 row_corners[slot] = int(p["corner"])
-        elif slot in top_corners:
-            saw_row_corner = True
-            if not (0 <= top_corners[slot] <= 7):
-                errors.append(f"Seat {slot} Tick-1 invalid corner={top_corners[slot]!r}")
-            else:
-                row_corners[slot] = top_corners[slot]
 
     if saw_row_corner and len(row_corners) != len(slots):
         missing_c = [s for s in slots if s not in row_corners]
@@ -1186,28 +1215,49 @@ def _extract_observed_spawn_geometry(
     if len(row_corners) >= 2 and len(set(row_corners.values())) != len(row_corners):
         errors.append(f"Tick-1 duplicate observed corners across seats: {row_corners}")
 
-    # Cross-check all present representations against each other
+    # Cross-check ALL present representations against each other (fail closed on ANY contradiction!)
     if sl_corners is not None and sc_corners is not None and sl_corners != sc_corners:
         errors.append(
             f"Tick-1 startliste ({sl_corners}) conflicts with spawn_corners ({sc_corners})"
         )
 
-    observed_corners: dict[int, int] = {}
-    if sl_corners is not None:
-        observed_corners = dict(sl_corners)
-    elif sc_corners is not None:
-        observed_corners = dict(sc_corners)
+    if top_corners is not None and saw_row_corner:
+        for s in sorted(set(slots) | set(top_corners) | set(row_corners)):
+            if s in top_corners and s in row_corners and top_corners[s] != row_corners[s]:
+                errors.append(
+                    f"Tick-1 seat {s} contradictory corner sources: "
+                    f"player_row={row_corners[s]} != corners={top_corners[s]}"
+                )
 
-    if row_corners:
-        if observed_corners:
-            for s in slots:
-                if s in row_corners and observed_corners.get(s) != row_corners[s]:
-                    errors.append(
-                        f"Tick-1 seat {s} corner conflict: row={row_corners[s]} != "
-                        f"startliste/spawn_corners={observed_corners.get(s)}"
-                    )
-        else:
-            observed_corners = dict(row_corners)
+    canonical_geom: dict[int, int] = {}
+    if sl_corners is not None:
+        canonical_geom = dict(sl_corners)
+    elif sc_corners is not None:
+        canonical_geom = dict(sc_corners)
+
+    if top_corners is not None and canonical_geom:
+        for s in sorted(set(slots) | set(top_corners)):
+            if s in top_corners and canonical_geom.get(s) != top_corners[s]:
+                errors.append(
+                    f"Tick-1 seat {s} corner conflict: corners={top_corners[s]} != "
+                    f"startliste/spawn_corners={canonical_geom.get(s)}"
+                )
+
+    if row_corners and canonical_geom:
+        for s in slots:
+            if s in row_corners and canonical_geom.get(s) != row_corners[s]:
+                errors.append(
+                    f"Tick-1 seat {s} corner conflict: row={row_corners[s]} != "
+                    f"startliste/spawn_corners={canonical_geom.get(s)}"
+                )
+
+    observed_corners: dict[int, int] = {}
+    if canonical_geom:
+        observed_corners = dict(canonical_geom)
+    elif top_corners is not None and all(s in top_corners for s in slots):
+        observed_corners = {s: top_corners[s] for s in slots}
+    elif row_corners:
+        observed_corners = dict(row_corners)
 
     if observed_corners and len(set(observed_corners.values())) != len(observed_corners):
         errors.append(f"Tick-1 duplicate observed corners across seats: {observed_corners}")
@@ -1758,6 +1808,9 @@ class ZeroRestartMatchLoop:
         slot_ai_types: dict[int, int] = {slot: 0 for slot in resolved_seats[:human_count]}
         for slot, ai_id in zip(resolved_seats[human_count:], resolved_ai_ids, strict=True):
             slot_ai_types[slot] = ai_id
+        expected_corners: dict[int, int] = {
+            int(val) + 1: c_idx for c_idx, val in enumerate(startliste) if int(val) != 246
+        }
 
         return verify_tick1_resources(
             tick1_snapshot,
@@ -1768,10 +1821,12 @@ class ZeroRestartMatchLoop:
             require_frozen_learning=self.freeze_learning,
             expected_teams=slot_teams,
             expected_ai_types=slot_ai_types,
+            expected_corners=expected_corners,
             expected_map=map_name,
             expected_balance_mode=balance_mode,
             expected_seed=int(seed),
             expected_match_id=str(match_id),
+            require_spawn_geometry=True,
         )
 
 

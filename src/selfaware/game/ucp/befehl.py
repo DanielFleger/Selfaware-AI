@@ -18,8 +18,20 @@ nie einen eigenen Pfad - sonst liest ein Lauf still die Lagebilder einer anderen
 """
 
 import contextlib
-from contextvars import ContextVar
 import ctypes
+import io
+import json
+import os
+import re
+import sys
+import threading
+import time
+import types
+from contextvars import ContextVar
+from ctypes import wintypes
+
+from selfaware.game.ucp import instanzen as _instanzen
+from selfaware.game.ucp.shared_file import Growing, open_shared
 
 _VERIFIED_MAP: ContextVar[str | None] = ContextVar("befehl_verified_map", default=None)
 
@@ -33,18 +45,6 @@ def verified_map(name):
     finally:
         _VERIFIED_MAP.reset(token)
 
-
-import io
-import json
-import os
-import re
-import sys
-import threading
-import time
-from ctypes import wintypes
-
-from selfaware.game.ucp import instanzen as _instanzen
-from selfaware.game.ucp.shared_file import Growing, open_shared
 
 # B-192 (15.11.2026): SHC_SPIELORDNER ersetzt den Spielordner - nur fuer Tests auf Rechnern ohne Spiel (CI auf GitHub, siehe
 # tests/conftest.py); der echte Ablauf setzt es nie, dort bricht ein fehlender Ordner weiter sofort ab.
@@ -101,6 +101,124 @@ _LETZTE = 0
 _LOCK = threading.Lock()
 _GUARDS = None
 _KERNEL = None
+_DYNAMIC_CHANNEL_ATTRS = frozenset(
+    {
+        "INSTANZ",
+        "INSTANZ_NAME",
+        "SPIEL",
+        "BEFEHL",
+        "LOG",
+        "ABZUG",
+        "CHANNEL",
+        "MERKER",
+        "NUMBER_LOCK",
+        "SENDE",
+        "LAUF",
+    }
+)
+
+
+def _current_env_key():
+    return (
+        os.environ.get("SHC_SPIELORDNER", "").strip(),
+        os.environ.get("SHC_INSTANZ", "").strip(),
+        os.environ.get("SHC_SPIELER", "").strip() or "1",
+        os.environ.get("SHC_PARTNER", "").strip().lower(),
+        getattr(_instanzen, "LISTE", ""),
+    )
+
+
+def _resolve_channel_binding():
+    env_dir = os.environ.get("SHC_SPIELORDNER", "").strip()
+    env_inst = os.environ.get("SHC_INSTANZ", "").strip()
+    if env_dir:
+        inst_num = int(env_inst) if env_inst.isdigit() else 2
+        inst_name = "ersatz"
+        game_dir = env_dir
+    else:
+        entry = _instanzen.eintrag()
+        inst_num = int(entry["nummer"])
+        inst_name = entry["name"]
+        game_dir = _instanzen.spielordner(entry)
+    if not os.path.isdir(game_dir):
+        raise RuntimeError("Instanz %s (%d) gibt es nicht: %s" % (inst_name, inst_num, game_dir))
+    player_raw = os.environ.get("SHC_SPIELER", "").strip() or "1"
+    if not player_raw.isdigit() or not 1 <= int(player_raw) <= 8:
+        raise RuntimeError("SHC_SPIELER=%r ist keine Spielernummer (1-8)" % player_raw)
+    player_num = int(player_raw)
+    partner_flag = os.environ.get("SHC_PARTNER", "").strip().lower() in ("ja", "1", "true")
+    return inst_num, inst_name, game_dir, player_num, partner_flag
+
+
+_BOUND_ENV_KEY = _current_env_key()
+_BOUND_ROOT_KEY = (
+    os.path.normcase(os.path.normpath(os.path.abspath(SPIEL))),
+    INSTANZ,
+    SPIELER,
+)
+
+
+def refresh_channel_root(force=False):
+    """Rebind module channel paths whenever SHC_SPIELORDNER / SHC_INSTANZ / registry root changes."""
+    global INSTANZ, INSTANZ_NAME, SPIEL, _ENDUNG, BEFEHL, LOG, SPIELER, PARTNER
+    global ABZUG, CHANNEL, MERKER, NUMBER_LOCK, SENDE, LAUF
+    global _LETZTE, _FETCHED, _NOTE, _LOG, _BOUND_ENV_KEY, _BOUND_ROOT_KEY
+
+    env_key = _current_env_key()
+    if not force and env_key == _BOUND_ENV_KEY:
+        return False
+
+    inst_num, inst_name, game_dir, player_num, partner_flag = _resolve_channel_binding()
+    root_key = (
+        os.path.normcase(os.path.normpath(os.path.abspath(game_dir))),
+        inst_num,
+        player_num,
+    )
+    prev_partner_env = _BOUND_ENV_KEY[3] if _BOUND_ENV_KEY is not None else ""
+    _BOUND_ENV_KEY = env_key
+    if env_key[3] != prev_partner_env:
+        PARTNER = partner_flag
+    if not force and root_key == _BOUND_ROOT_KEY:
+        return False
+
+    with _LOCK:
+        INSTANZ, INSTANZ_NAME, SPIEL = inst_num, inst_name, game_dir
+        _ENDUNG = "" if INSTANZ == 1 else str(INSTANZ)
+        BEFEHL = os.path.join(SPIEL, "ucp", "villagestudio", "befehl.json")
+        LOG = os.path.join(SPIEL, "ucp3.log")
+        SPIELER = player_num
+        ABZUG = os.path.join(
+            SPIEL, "ucp", "villagestudio", "abzug" if SPIELER == 1 else "abzug_sp%d" % SPIELER
+        )
+        if SPIELER != 1:
+            os.makedirs(ABZUG, exist_ok=True)
+        CHANNEL = os.path.dirname(BEFEHL)
+        MERKER = os.path.join(
+            CHANNEL, ".letzte_id" + _ENDUNG + ("" if SPIELER == 1 else "_sp%d" % SPIELER)
+        )
+        NUMBER_LOCK = MERKER + ".lock"
+        SENDE = os.path.join(CHANNEL, ".sende" + _ENDUNG)
+        LAUF = os.path.join(CHANNEL, ".lauf" + _ENDUNG)
+        _LETZTE = 0
+        _IN_STOCK.clear()
+        _FETCHED = 0
+        _NOTE = (None, "")
+        try:
+            _LOG.close()
+        except Exception:
+            pass
+        _LOG = Growing()
+        _BOUND_ROOT_KEY = root_key
+    return True
+
+
+class _ChannelModule(types.ModuleType):
+    def __getattribute__(self, name):
+        if name in _DYNAMIC_CHANNEL_ATTRS:
+            sync = super().__getattribute__("refresh_channel_root")
+            sync()
+        return super().__getattribute__(name)
+
 
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000  # source: WinNT.h PROCESS_QUERY_LIMITED_INFORMATION
 STILL_ACTIVE = 259  # source: minwinbase.h STILL_ACTIVE
@@ -215,6 +333,7 @@ def new_ids(count):
     once takes one. The game's module only asks that no number comes twice (logik.lua, erledigt); two programs that send
     beside each other have blocks of their own."""
     global _FETCHED
+    refresh_channel_root()
     with _LOCK:
         if count > len(_IN_STOCK):
             more = max(count - len(_IN_STOCK), min(_FETCHED, BLOCK))
@@ -291,6 +410,7 @@ def belege():
     """Der Lenker meldet sich als Besitzer des Kanals (je Runde aufrufen). 05.10.: eine Nebenabfrage aus einem zweiten
     Prozess lief mitten in Partie 9f in den Kanal - zwei Schreiber auf befehl.json verlieren Befehle. 19.10.: mit PARTNER
     "<pid> partner" - ein zweiter Lenker mit PARTNER darf dann mitsenden (Sperre je Befehl, _sperren)."""
+    refresh_channel_root()
     os.makedirs(os.path.dirname(LAUF), exist_ok=True)
     with io.open(LAUF, "w", encoding="utf-8") as f:
         f.write(str(os.getpid()) + (" partner" if PARTNER else ""))
@@ -300,6 +420,7 @@ def freigeben():
     """Gibt die eigene Meldung wieder frei - auch die als Partner ("<pid> partner"). 23.12.2026: die blieb liegen, und
     wer danach ohne Partner-Modus sendete, bekam KANAL BELEGT (gemessen: jeder shc-Aufruf sperrte so SamurAIs Starter
     und eine Abfrage aus einem zweiten Prozess aus)."""
+    refresh_channel_root()
     try:
         with io.open(LAUF, encoding="utf-8") as f:
             owner = f.read().split()[:1]
@@ -314,6 +435,7 @@ _NOTE = (None, "")  # (time and size of LAUF when it was read last, what it said
 
 def _kanal_frei():
     global _NOTE
+    refresh_channel_root()
     try:
         now = os.stat(LAUF)
         mark = now.st_mtime_ns, now.st_size
@@ -535,6 +657,7 @@ def put_down(commands):
     it with "QUITTUNG <number>". For callers that learn the outcome in another way than by this channel's look at the log
     (shc.close_game sleeps until the game's process is gone). Only for commands that are no game action - a state question
     or closing the game; everything else goes through sende() and its guards. The observers see it like every command."""
+    refresh_channel_root()
     other = [k for c in commands for k in c if k not in NO_GAME_ACTION]
     if other:
         raise RuntimeError(
@@ -608,6 +731,11 @@ def einheiten_eintraege(befehl, zeilen):
                 }
             )
     return aus
+
+
+_SELF_MOD = sys.modules.get(__name__)
+if _SELF_MOD is not None and _SELF_MOD.__class__ is types.ModuleType:
+    _SELF_MOD.__class__ = _ChannelModule
 
 
 if __name__ == "__main__":
