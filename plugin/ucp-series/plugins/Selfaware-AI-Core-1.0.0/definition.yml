@@ -1,0 +1,19 @@
+name: Selfaware-AI-Core
+display-name: "Selfaware AI: Core"
+version: 1.0.0
+author: DanielFleger
+type: plugin
+game: [SHC==1.41, SHCE==1.41]
+tags: [ai, content]
+family:
+  - name: selfaware-ai-tier
+    root: true
+    members: [Selfaware-AI-Casual, Selfaware-AI-Standard, Selfaware-AI-Tactician, Selfaware-AI-Nemesis]
+    default: Selfaware-AI-Standard
+dependencies:
+  selfaware-engine: "^1.0.0"
+  aiSwapper: "^1.5.0"
+  framework: "^3.0.8"
+  frontend: ">=1.0.17 <2.0.0"
+meta:
+  version: 1.0.0

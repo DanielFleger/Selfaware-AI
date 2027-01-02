@@ -1,0 +1,21 @@
+{
+  "name": "Sovereign",
+  "description": "Selfaware-AI Sovereign: adaptive mobile skirmisher combining cavalry, horse archers, and rapid multi-front counter-adaptation. Uses an empty castle template so our live engine builds the entire castle dynamically.",
+  "author": "DanielFleger",
+  "link": "",
+  "version": "1.0.0",
+  "defaultLang": "en",
+  "supportedLang": [
+    "en"
+  ],
+  "switched": {
+    "aiv": true,
+    "startTroops": true,
+    "lines": true,
+    "portrait": false,
+    "binks": false,
+    "speech": false,
+    "aic": false,
+    "lord": false
+  }
+}

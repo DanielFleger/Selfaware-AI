@@ -1,0 +1,21 @@
+{
+  "name": "SiegeFortress",
+  "description": "Selfaware-AI Siege Fortress: moat-and-tower iron bastion transitioning into heavy armored infantry and siege breach engines. Uses an empty castle template so our live engine builds the entire castle dynamically.",
+  "author": "DanielFleger",
+  "link": "",
+  "version": "1.0.0",
+  "defaultLang": "en",
+  "supportedLang": [
+    "en"
+  ],
+  "switched": {
+    "aiv": true,
+    "startTroops": true,
+    "lines": true,
+    "portrait": false,
+    "binks": false,
+    "speech": false,
+    "aic": false,
+    "lord": false
+  }
+}

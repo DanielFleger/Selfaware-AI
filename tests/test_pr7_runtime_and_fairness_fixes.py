@@ -19,7 +19,6 @@ Covers:
 from __future__ import annotations
 
 import ctypes
-import dataclasses
 import importlib.util
 import os
 import subprocess
@@ -33,20 +32,9 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 from ai import _loader, facts  # noqa: E402
+from ai.mind.decision import EngineBridgeConfig  # noqa: E402
 from ai.observe.seat_view import build_seat_view  # noqa: E402
 from ai.record.yield_memory import YieldMemory  # noqa: E402
-
-
-@dataclasses.dataclass(frozen=True)
-class EngineBridgeConfig:
-    """Lightweight standalone config stub for fairness/cadence/probe runtime tests."""
-
-    enabled: bool = True
-    fairness_profile: str = "fair_human_strict"
-    wits_tier: str | None = "standard"
-    balance_auto_probe: bool = True
-    telemetry_enabled: bool = False
-
 
 # ---------------------------------------------------------------------------
 # 1. Opus P0 #1: Native loader singleton + private PYFUNCTYPE isolation
@@ -818,6 +806,51 @@ def test_runtime_sight_strips_underground_enemy_tunnelers_before_situation_read(
         {"units": seen_units, "buildings": {"columns": [], "rows": []}}
     )
     assert [row[0] for row in seen_copy["units"]["rows"]] == [1, 32, 701]
+
+
+def test_commit_to_ledger_rejects_expired_intent_horizon_even_when_max_age_is_larger():
+    """Astra P0 #3: bundle at tick 100 committed at tick 111 with valid_horizon_ticks=10 and
+    max_age_ticks=50 must register 0 intents because valid_until=110 < 111."""
+    from ai.mind.decision import MindEngine
+    from ai.mind.profile import load_all_personalities
+    from selfaware.execution.ledger import ActionLedger
+
+    pack = load_all_personalities()["sovereign"]
+    engine = MindEngine(pack)
+    raw_view = {
+        "tick": 100,
+        "players": [
+            {
+                "slot": 1,
+                "team": 1,
+                "goods": [0] * 24,
+                "popularity": 7000,
+                "population": 20,
+                "housing": 24,
+            },
+            {"slot": 2, "team": 2, "goods": [0] * 24},
+        ],
+        "buildings": {"1:8": 1, "2:8": 1},
+        "units": {"1:21": 1, "2:21": 1},
+    }
+    sv100 = build_seat_view(raw_view, [], {1: (100, 100), 2: (300, 300)}, me=1, load_epoch=1)
+    bundle = engine.evaluate(sv100, engine.new_state(1, load_epoch=1))
+
+    sv111 = build_seat_view(
+        dict(raw_view, tick=111), [], {1: (100, 100), 2: (300, 300)}, me=1, load_epoch=1
+    )
+    snap111 = sv111.to_domain_snapshot(instance=1)
+    ledger = ActionLedger(snap111.session)
+
+    registered = engine.commit_to_ledger(
+        bundle,
+        snap111,
+        ledger,
+        valid_horizon_ticks=10,
+        max_age_ticks=50,
+    )
+    assert registered == ()
+    assert len(ledger.records) == 0
 
 
 def test_seat_view_explicit_none_idle_and_at_ease_match_false_parity():

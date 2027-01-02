@@ -1,0 +1,40 @@
+meta:
+  version: 1.0.0
+config-sparse:
+  modules:
+    aiSwapper:
+      config:
+        ai:
+          richard:
+            lines:
+              contents:
+                suggested-value:
+                  name: Sovereign
+                  root: ucp/plugins/Selfaware-AI-Sovereign-1.0.0/resources/ai/Sovereign/
+                  active: true
+            aiv:
+              contents:
+                suggested-value:
+                  name: Sovereign
+                  root: ucp/plugins/Selfaware-AI-Sovereign-1.0.0/resources/ai/Sovereign/
+                  active: true
+            startTroops:
+              contents:
+                suggested-value:
+                  name: Sovereign
+                  root: ucp/plugins/Selfaware-AI-Sovereign-1.0.0/resources/ai/Sovereign/
+                  active: true
+    selfaware-engine:
+      config:
+        personalities:
+          richard:
+            id:
+              contents:
+                suggested-value: sovereign
+            packPath:
+              contents:
+                suggested-value: ucp/plugins/Selfaware-AI-Sovereign-1.0.0/resources/ai/Sovereign/ai.json
+            fairnessProfile:
+              contents:
+                suggested-value: fair_human_strict
+  plugins: {}

@@ -748,10 +748,7 @@ def _load_mind_pack(profile, engine_config, slot, *, ai_id=None):
     """
     from pathlib import Path
 
-    try:
-        from ai.mind.profile import AIPackV2, validate_pack
-    except ImportError:
-        return None, None
+    from ai.mind.profile import AIPackV2, validate_pack
 
     if isinstance(profile, AIPackV2):
         return profile, None
@@ -784,10 +781,7 @@ def _load_mind_pack(profile, engine_config, slot, *, ai_id=None):
         return None, None
     schema_name = raw.get("schema")
     if schema_name == "strategy-author.v1":
-        try:
-            from ai.mind.author import compile_author_spec
-        except ImportError:
-            return None, None
+        from ai.mind.author import compile_author_spec
 
         author_core = dict(raw)
         author_slot = author_core.pop("lobby_slot", None)
@@ -1067,6 +1061,7 @@ class Player:
         self._initial_rules = corpus.VANILLA if rules is None else rules
         self._set_rules(self._initial_rules)
         self._probe_rules = bool(probe_rules)
+        self._base_probe_rules = bool(probe_rules)
         self._rules_probed = False
         self._balance_verified = False
         self._probe_attempts = 0
@@ -1081,6 +1076,7 @@ class Player:
         # what she is told a worker of each chain brings before she has a month end of her own: ware -> gold
         self._initial_told_worth = dict(known or {})
         self.told_worth = dict(self._initial_told_worth)
+        self._base_snapshot_ticks = snapshot_ticks
         self.engine_config = engine_config
         self.fairness_gate = None
         self.wits_cadence_scale = 1.0
@@ -4190,10 +4186,7 @@ class Player:
         and keeping `Player` and `MindEngine` on identical strict fairness."""
         from dataclasses import replace
 
-        try:
-            from ai.mind.decision import EngineBridgeConfig, MindEngine
-        except ImportError:
-            return
+        from ai.mind.decision import EngineBridgeConfig, MindEngine
 
         self.mind_pack = pack
         self.mind_policy = policy
@@ -4264,6 +4257,65 @@ class Player:
             council.strikes.sync_storm = self._wants_sync_storm()
         if self.frozen:
             self._apply_frozen_prior(report_mismatch=(not self._probe_rules or self._rules_probed))
+
+    def apply_engine_config(self, engine_config):
+        """Apply a hot-reloaded bridge `engine_config` to an idle pre-match `Player`."""
+        self.engine_config = engine_config
+        self._explicit_wits_tier = None
+        base_snap = getattr(self, "_base_snapshot_ticks", self.snapshot_ticks)
+        base_probe = getattr(self, "_base_probe_rules", True)
+        if engine_config is not None and getattr(engine_config, "enabled", False):
+            self.fairness_profile = (
+                getattr(engine_config, "fairness_profile", None) or "fair_human_strict"
+            )
+            self._explicit_wits_tier = getattr(engine_config, "wits_tier", None)
+            self.wits_tier = self._explicit_wits_tier or "standard"
+            self.telemetry_enabled = bool(getattr(engine_config, "telemetry_enabled", False))
+            self.balance_auto_probe = bool(getattr(engine_config, "balance_auto_probe", True))
+            self._probe_rules = bool(base_probe and self.balance_auto_probe)
+            if not self.telemetry_enabled:
+                self.snapshot_ticks = None
+            elif (
+                base_snap is None
+                and getattr(engine_config, "snapshot_interval_ticks", None) is not None
+            ):
+                self.snapshot_ticks = engine_config.snapshot_interval_ticks
+            else:
+                self.snapshot_ticks = base_snap
+            if self.fairness_profile != "godmode_dev":
+                from ai.observe.seat_view import FairnessGate
+
+                self.fairness_gate = FairnessGate(profile=self.fairness_profile)
+            else:
+                self.fairness_gate = None
+            self.wits_cadence_scale = _WITS_CADENCE_SCALE.get(self.wits_tier, 1.0)
+        else:
+            from ai.observe.seat_view import FairnessGate
+
+            self.fairness_profile = "fair_human_strict"
+            self.fairness_gate = FairnessGate(profile=self.fairness_profile)
+            self.wits_tier = "standard"
+            self.telemetry_enabled = True
+            self.balance_auto_probe = True
+            self._probe_rules = bool(base_probe)
+            self.snapshot_ticks = base_snap
+            self.wits_cadence_scale = 1.0
+        self._base_wits_tier = self.wits_tier
+        self._base_wits_cadence_scale = self.wits_cadence_scale
+        self._base_fairness_profile = self.fairness_profile
+        if not getattr(self, "_explicit_mind_pack", False):
+            self._mind_bound_ai_id = None
+            eff_slot = self.slot if self.slot is not None else self.fixed_slot
+            init_pack, init_policy = _load_mind_pack(self.profile, engine_config, eff_slot)
+            if init_pack is not None:
+                self._bind_mind_pack(init_pack, init_policy, slot=eff_slot, explicit=False)
+            else:
+                self.mind_pack = None
+                self.mind_policy = None
+                self.mind_engine = None
+                self.mind_state = None
+                self.mind_decision = None
+                self.retool = getattr(self, "_base_retool", False)
 
     def _ensure_mind_for_view(self, view):
         """Bind a UCP3 character-keyed personality from `engine_config.personalities` on match view."""
@@ -4862,10 +4914,7 @@ class Player:
         `tools/creator.py`, normalizes runtime castle phases (`"HARASS_AND_BREACH"` -> `"ENCLOSE"`),
         and passes live campaign/Lord-finish status plus L0-fair enemy Lord HP ratio!
         """
-        try:
-            from ai.mind.decision import DecisionContext, normalize_castle_phase
-        except ImportError:
-            return None
+        from ai.mind.decision import DecisionContext, normalize_castle_phase
 
         allies = picture.get("allies") or ()
         enemies = picture.get("enemies") or ()
@@ -5032,6 +5081,50 @@ class Player:
                 active_t = int(picture["joint_target"])
             if active_t is not None:
                 ctx_kwargs["target_slot"] = active_t
+        if "enemy_fortification_scores" in dc_fields:
+            raw_forts = picture.get("enemy_fortification_scores") or {}
+            raw_walls = picture.get("enemy_walls") or {}
+            fort_scores: dict[int, float] = {}
+            for slot_k, f_val in raw_forts.items():
+                try:
+                    fort_scores[int(slot_k)] = float(f_val or 0.0)
+                except (TypeError, ValueError):
+                    continue
+            for slot_k, w_val in raw_walls.items():
+                try:
+                    sk = int(slot_k)
+                except (TypeError, ValueError):
+                    continue
+                w_cnt = (
+                    int(w_val)
+                    if isinstance(w_val, (int, float))
+                    else (len(w_val) if isinstance(w_val, (list, tuple, set)) else 0)
+                )
+                if w_cnt > 0:
+                    fort_scores[sk] = fort_scores.get(sk, 0.0) + min(24.0, w_cnt * 0.6)
+            if fort_scores:
+                ctx_kwargs["enemy_fortification_scores"] = fort_scores
+        if "exposed_worker_count" in dc_fields and picture.get("enemy_workers") is not None:
+            e_workers = picture.get("enemy_workers") or {}
+            e_keeps_map = picture.get("keeps") or {}
+            exp_w = 0
+            if isinstance(e_workers, dict):
+                for eslot_w, w_items in e_workers.items():
+                    ek_w = e_keeps_map.get(eslot_w)
+                    if isinstance(w_items, (list, tuple)):
+                        for w_item in w_items:
+                            if isinstance(w_item, dict) and "x" in w_item and "y" in w_item:
+                                if (
+                                    ek_w is None
+                                    or army.distance((w_item["x"], w_item["y"]), ek_w) > 10
+                                ):
+                                    exp_w += 1
+                            elif isinstance(w_item, (list, tuple)) and len(w_item) >= 2:
+                                if ek_w is None or army.distance((w_item[0], w_item[1]), ek_w) > 10:
+                                    exp_w += 1
+                    elif isinstance(w_items, int) and w_items > 0:
+                        exp_w += w_items
+            ctx_kwargs["exposed_worker_count"] = exp_w
         return DecisionContext.from_engine_config(self.engine_config, **ctx_kwargs)
 
     def _evaluate_mind(self, view, picture, visible_units):
@@ -5301,17 +5394,12 @@ class Player:
         if self.mind_state is None or self.mind_state.seat != self.slot:
             self.mind_state = engine.new_state(self.slot, load_epoch=epoch)
         ctx = self._build_mind_context(picture, view=view)
-        if ctx is None:
-            return None
         bundle = engine.evaluate(seat_view, self.mind_state, context=ctx)
         self.mind_decision = bundle
         self._mind_last_tick = tick
         # Record observable living enemy COMBAT home-threat continuity `(owner, type, pos, obs_tick)`
         # strictly from L0-fair observables (NEVER reading foreign engine UIDs, excluding workers!).
-        try:
-            from ai.mind.decision import COMBAT_UNIT_TYPES
-        except ImportError:
-            COMBAT_UNIT_TYPES = frozenset()
+        from ai.mind.decision import COMBAT_UNIT_TYPES
 
         home = picture.get("home") or self.home
         enemies_set = set(picture.get("enemies") or ())
@@ -10704,10 +10792,7 @@ class Player:
             if op_pop > self.rules.top_arrivals_popularity():
                 pop_floor = max(pop_floor, op_pop)
         if self.mind_pack is not None or self.mind_decision is not None:
-            try:
-                from ai.mind.decision import TAX_MODE_CONTRACTS
-            except ImportError:
-                TAX_MODE_CONTRACTS = {}
+            from ai.mind.decision import TAX_MODE_CONTRACTS
 
             pop_buf = (
                 float(self.mind_pack.economy.pop_buffer) if self.mind_pack is not None else 55.0
@@ -12025,6 +12110,9 @@ class Player:
         active_strategy = str(getattr(mind_bundle, "active_strategy", "") or "")
         wanted_purpose = wanted[-1].get("purpose") if wanted is not None else None
         is_emergency = mil_action in ("defend_home", "emergency_home_defense")
+        is_siege_alarm = mil_action == "anti_siege_sortie" or bool(
+            mil.params.get("siege_camp_detected", False)
+        )
         self._last_mind_gold_floor = army.GOLD_RESERVE
 
         # 1. Immediate defensive/survival needs always retain priority (except during Mind emergency)
@@ -12098,7 +12186,7 @@ class Player:
         )
         peasant_pool = (
             max(free, int(reckoned.get("strike_peasants", free)))
-            if (want_offensive or is_emergency)
+            if (want_offensive or is_emergency or is_siege_alarm)
             else free
         )
         if peasant_pool < 1:
@@ -12106,7 +12194,7 @@ class Player:
 
         # 3b. Honor Mind `recruit_reserve_met` for discretionary non-urgent buildup when workplaces
         # still need peasants or the campfire cushion is thin — NEVER starving emergency defense,
-        # strike replacements, or parity military buildup with abundant idle peasants (`open_jobs==0`).
+        # anti-siege responders, strike replacements, or parity military buildup with abundant idle peasants (`open_jobs==0`).
         recruit_reserve_met = bool(mil.params.get("recruit_reserve_met", True))
         enemy_visible_combat = sum(
             int(v or 0)
@@ -12124,6 +12212,7 @@ class Player:
         )
         if (
             not is_emergency
+            and not is_siege_alarm
             and not is_strike_replacement
             and not want_offensive
             and not recruit_reserve_met
@@ -12671,6 +12760,21 @@ class Player:
             if home_collapse:
                 mind_extras["home_collapse"] = True
             mind_extras["military_action"] = str(mil.action or "")
+            allow_raid_dir = bool(directives.get("allow_raid", mil_params.get("allow_raid", False)))
+            siege_camp_dir = bool(
+                directives.get("siege_camp_detected", mil_params.get("siege_camp_detected", False))
+            )
+            siege_camp_thr_dir = float(
+                directives.get("siege_camp_threat", mil_params.get("siege_camp_threat", 0.0)) or 0.0
+            )
+            siege_alarm_rad_dir = directives.get(
+                "siege_camp_alarm_radius", mil_params.get("siege_camp_alarm_radius")
+            )
+            mind_extras["allow_raid"] = allow_raid_dir and not emergency and not siege_camp_dir
+            mind_extras["siege_camp_detected"] = siege_camp_dir
+            mind_extras["siege_camp_threat"] = siege_camp_thr_dir
+            if siege_alarm_rad_dir is not None:
+                mind_extras["siege_camp_alarm_radius"] = int(siege_alarm_rad_dir)
             mind_target_slot = directives.get("target_slot", mil_params.get("target_slot"))
             if mind_target_slot is not None:
                 mt_int = int(mind_target_slot)
@@ -12750,8 +12854,13 @@ class Player:
                     mind_extras["campaign_min_army"] = mass_thr
                 if is_defensive_hold:
                     # Astra P0 #5: Defensive holds & `commit_attack=False` veto offensive
-                    # harassment BEFORE `Council.decide()` (taking precedence over `mil.raid_race`).
-                    mind_extras["campaign_harass_enabled"] = False
+                    # harassment BEFORE `Council.decide()`, UNLESS Mind explicitly authorized
+                    # decoupled `allow_raid=True` (Opus Wave 14 #2: fast worker raiding while
+                    # full castle assault stays vetoed!).
+                    if mind_extras.get("allow_raid") and not siege_camp_dir:
+                        mind_extras["campaign_harass_enabled"] = True
+                    else:
+                        mind_extras["campaign_harass_enabled"] = False
                 elif active_strategy == "mil.raid_race":
                     mind_extras["campaign_harass_enabled"] = True
                 elif active_strategy == "mil.turtle_then_strike":
@@ -12800,7 +12909,10 @@ class Player:
                 else:
                     mind_extras["commit_attack"] = is_commit_action
                 if is_defensive_hold:
-                    mind_extras["campaign_harass_enabled"] = False
+                    if mind_extras.get("allow_raid") and not siege_camp_dir:
+                        mind_extras["campaign_harass_enabled"] = True
+                    else:
+                        mind_extras["campaign_harass_enabled"] = False
             team_int = getattr(mind_dec, "team_intent", None)
             if team_int is not None:
                 team_act = str(team_int.action or "")
@@ -12938,6 +13050,11 @@ class Player:
         explicit_harass_action = (
             mil_action_now.startswith(("harass", "raid", "skirmish"))
             or bool(picture.get("active_harassment"))
+            or (
+                bool(picture.get("allow_raid"))
+                and not bool(picture.get("siege_camp_detected"))
+                and not home_crisis
+            )
             or bool(
                 self.mind_decision is not None
                 and (getattr(self.mind_decision.military_intent, "params", None) or {}).get(
@@ -12946,7 +13063,16 @@ class Player:
             )
         )
         mind_hold_veto = bool(
-            _is_mind_hold(mil_action_now)
+            (
+                _is_mind_hold(mil_action_now)
+                and not (
+                    bool(picture.get("allow_raid"))
+                    and not bool(picture.get("siege_camp_detected"))
+                    and not home_crisis
+                    and mil_action_now
+                    not in ("defend_home", "emergency_home_defense", "anti_siege_sortie")
+                )
+            )
             or (picture.get("commit_attack") is False and not explicit_harass_action)
         )
         riders_disabled = (
@@ -21571,6 +21697,100 @@ def retools(path):
         return False
 
 
+def _cfg_file_stat(cfg_file):
+    """Return `(st_mtime_ns, st_size)` for `cfg_file`, or `None` when absent/unreadable."""
+    try:
+        st = os.stat(cfg_file)
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+
+
+def _refresh_seats_for_config(
+    held, slot, also=(), *, engine_config=None, seat_manifest=None, seat_profiles=None
+):
+    """Safely rewrite the already-held `seats.txt` file descriptor for the current bridge config."""
+    if not held:
+        return
+    try:
+        ref_kw = {}
+        if _accepts_kwarg(refresh_held_seats, "engine_config"):
+            ref_kw["engine_config"] = engine_config
+        if seat_manifest is not None and _accepts_kwarg(refresh_held_seats, "seat_manifest"):
+            ref_kw["seat_manifest"] = seat_manifest
+        if seat_profiles and slot is None and _accepts_kwarg(refresh_held_seats, "seat_profiles"):
+            ref_kw["seat_profiles"] = seat_profiles
+        refresh_held_seats(held, slot, also, **ref_kw)
+    except OSError:
+        pass
+
+
+def _sync_bridge_engine_config(
+    bridge,
+    cfg_state,
+    *,
+    player=None,
+    held=(),
+    slot=None,
+    also=(),
+    seat_manifest=None,
+    seat_profiles=None,
+):
+    """Hot-reload `selfaware_engine_config.json` when it appears or changes after cold-launch.
+
+    Costs one `os.stat` when absent or unchanged. Enforces `prev_mtime_ns` so a stale pre-launch
+    file from an uninstalled UCP3 session never hijacks vanilla seats, retries cleanly on
+    transient mid-write read/parse errors, updates `Seats`, idle pre-match `Player`s, and
+    `seats.txt` on change, and avoids disrupting already-running matches or re-claiming dropped
+    seats.
+    """
+    cfg_file = cfg_state.get("path") or os.path.join(bridge, ENGINE_CONFIG_NAME)
+    cur_stat = _cfg_file_stat(cfg_file)
+    if cur_stat is None:
+        return False
+    prev_mtime_ns = cfg_state.get("prev_mtime_ns")
+    if prev_mtime_ns is not None and cur_stat[0] <= int(prev_mtime_ns):
+        return False
+    if cur_stat == cfg_state.get("stat"):
+        return False
+    try:
+        new_cfg = load_bridge_engine_config(bridge, prev_mtime_ns=prev_mtime_ns)
+    except (OSError, ValueError):
+        return False
+    cfg_state["stat"] = cur_stat
+    if new_cfg == cfg_state.get("config"):
+        return False
+    cfg_state["config"] = new_cfg
+    has_dropped_seat = False
+    if player is not None:
+        player.engine_config = new_cfg
+        player._ai_ids_cache = None
+        for seat_player in getattr(player, "players", {}).values():
+            if getattr(seat_player, "stopped", False):
+                has_dropped_seat = True
+                continue
+            is_active_match = bool(
+                getattr(seat_player, "sat", False)
+                or getattr(seat_player, "taking", False)
+                or getattr(seat_player, "hands", None) is not None
+            )
+            if not is_active_match:
+                if hasattr(seat_player, "apply_engine_config"):
+                    seat_player.apply_engine_config(new_cfg)
+                else:
+                    seat_player.engine_config = new_cfg
+    if held and not has_dropped_seat:
+        _refresh_seats_for_config(
+            held,
+            slot,
+            also,
+            engine_config=new_cfg,
+            seat_manifest=seat_manifest,
+            seat_profiles=seat_profiles,
+        )
+    return True
+
+
 def load_bridge_engine_config(bridge_dir, *, prev_mtime_ns=None):
     """Load optional UCP3 `selfaware_engine_config.json` from `bridge_dir` when present.
 
@@ -21587,10 +21807,7 @@ def load_bridge_engine_config(bridge_dir, *, prev_mtime_ns=None):
                 return None
         except OSError:
             return None
-    try:
-        from ai.mind.decision import load_engine_config
-    except ImportError:
-        return None
+    from ai.mind.decision import load_engine_config
 
     return load_engine_config(cfg_path)
 
@@ -21841,25 +22058,25 @@ def main(argv):
         exp_path = os.path.join(match_dir, EXPERIENCE)
         base_learnt = [] if frozen else lessons(exp_path, game_key)
         fills = fills_moats(bridge)
-        engine_config = load_bridge_engine_config(bridge, prev_mtime_ns=prev_cfg_mtime_ns)
+        try:
+            engine_config = load_bridge_engine_config(bridge, prev_mtime_ns=prev_cfg_mtime_ns)
+        except (OSError, ValueError):
+            engine_config = None
+        cfg_state = {
+            "path": cfg_file,
+            "prev_mtime_ns": prev_cfg_mtime_ns,
+            "stat": _cfg_file_stat(cfg_file) if engine_config is not None else None,
+            "config": engine_config,
+        }
         if held and engine_config != pre_engine_config:
-            try:
-                ref_kw = {}
-                if _accepts_kwarg(refresh_held_seats, "engine_config"):
-                    ref_kw["engine_config"] = engine_config
-                if seat_manifest is not None and _accepts_kwarg(
-                    refresh_held_seats, "seat_manifest"
-                ):
-                    ref_kw["seat_manifest"] = seat_manifest
-                if (
-                    seat_profiles
-                    and slot is None
-                    and _accepts_kwarg(refresh_held_seats, "seat_profiles")
-                ):
-                    ref_kw["seat_profiles"] = seat_profiles
-                refresh_held_seats(held, slot, also, **ref_kw)
-            except OSError:
-                pass
+            _refresh_seats_for_config(
+                held,
+                slot,
+                also,
+                engine_config=engine_config,
+                seat_manifest=seat_manifest,
+                seat_profiles=seat_profiles,
+            )
 
         def send(commands):
             """Through the command channel - but nothing into a game that has ended (ended() says why)."""
@@ -21896,10 +22113,11 @@ def main(argv):
             """A Player for one place of the match, with the record of that place."""
             from pathlib import Path
 
+            active_cfg = cfg_state["config"]
             profile_path = seat_profiles.get(place, SELECTION)
             explicit_profile = profile_path if place in seat_profiles else None
-            if explicit_profile is None and engine_config is not None:
-                resolved_pack = engine_config.resolve_personality_pack(place, repo_root=Path(REPO))
+            if explicit_profile is None and active_cfg is not None:
+                resolved_pack = active_cfg.resolve_personality_pack(place, repo_root=Path(REPO))
                 if resolved_pack is not None:
                     explicit_profile = str(resolved_pack)
             eff_frozen_prior = (
@@ -21955,14 +22173,14 @@ def main(argv):
                 match_uid_file=os.path.join(bridge, "match_uid.txt"),
                 profile=explicit_profile,
                 probe_rules=(
-                    bool(engine_config.balance_auto_probe)
-                    if (engine_config is not None and getattr(engine_config, "enabled", False))
+                    bool(active_cfg.balance_auto_probe)
+                    if (active_cfg is not None and getattr(active_cfg, "enabled", False))
                     else True
                 ),
                 yield_memory_path=(
                     None if eff_frozen else os.path.join(match_dir, "yield_memory.json")
                 ),
-                engine_config=engine_config,
+                engine_config=active_cfg,
             )
 
         press, eye = hands.Press(asks.ride), Eye(eye_file)
@@ -21973,7 +22191,7 @@ def main(argv):
             also,
             fresh=lambda: eye.look()[0],
             press=press,
-            engine_config=engine_config,
+            engine_config=cfg_state["config"],
             seat_manifest=seat_manifest,
             seat_profiles=seat_profiles,
         )
@@ -21988,6 +22206,16 @@ def main(argv):
         if change in (None, check.BAD_HANDLE):
             say("Ich kann den Spielordner nicht beobachten (Fehler %d)." % ctypes.get_last_error())
             return 1
+        _sync_bridge_engine_config(
+            bridge,
+            cfg_state,
+            player=player,
+            held=held,
+            slot=slot,
+            also=also,
+            seat_manifest=seat_manifest,
+            seat_profiles=seat_profiles,
+        )
         # her quick hand works beside this loop and sleeps on the eye's folder by itself (hands.Press)
         beside = k32.FindFirstChangeNotificationW(bridge, False, check.FILE_NOTIFY)
         if beside not in (None, check.BAD_HANDLE):
@@ -22055,6 +22283,16 @@ def main(argv):
                     % getattr(ctypes, "get_last_error", lambda: 0)()
                 )
                 return 1
+            _sync_bridge_engine_config(
+                bridge,
+                cfg_state,
+                player=player,
+                held=held,
+                slot=slot,
+                also=also,
+                seat_manifest=seat_manifest,
+                seat_profiles=seat_profiles,
+            )
             view, written = eye.look()
             if view is None or mark(view, written) == seen:
                 continue
