@@ -32,38 +32,39 @@ from ai.mind.profile import load_all_personalities, validate_pack
 from ai.observe.seat_view import build_seat_view
 
 REPO = Path(__file__).resolve().parent.parent
-ASCENSION_JSON = (
-    REPO.parent
-    / "Hillclimb-Ascension"
-    / "ucp"
-    / "plugins"
-    / "Ascension-AI-Balance-1.2.0"
-    / "resources"
-    / "balance"
-    / "ascension_ai.json"
-)
+ASCENSION_JSON = corpus.CANONICAL_ASCENSION_PRESET_PATH
 
 
 def _ascension_rules():
     if ASCENSION_JSON.is_file():
         return corpus.from_rebalancer_file(str(ASCENSION_JSON))
-    # Synthetic Ascension-equivalent fallback if sibling checkout is absent
+    # Valid rebalancer-1.1.9 schema fallback if the preset file is explicitly absent/monkeypatched
     return corpus.from_rebalancer_json(
         {
             "buildings": {
-                "MercenaryPost": {"wood": 0, "stone": 0, "iron": 0, "pitch": 0, "gold": 50},
-                "Marketplace": {"wood": 0, "stone": 0, "iron": 0, "pitch": 0, "gold": 0},
-                "DairyFarm": {"wood": 7, "stone": 0, "iron": 0, "pitch": 0, "gold": 15},
-                "AppleFarm": {"wood": 3, "stone": 0, "iron": 0, "pitch": 0, "gold": 15},
-                "Chapel": {"wood": 5, "stone": 0, "iron": 0, "pitch": 0, "gold": 150},
+                "Hovel": {"cost": [5, 0, 0, 0, 0]},
+                "Woodcutter hut": {"cost": [5, 0, 0, 0, 0]},
+                "Mercenary post": {"cost": [0, 0, 0, 0, 50]},
+                "Marketplace": {"cost": [0, 0, 0, 0, 0]},
+                "Dairy farm": {"cost": [7, 0, 0, 0, 15]},
+                "Apple farm": {"cost": [3, 0, 0, 0, 15]},
+                "Chapel": {"cost": [0, 10, 0, 0, 75]},
+            },
+            "resources": {
+                "Wood": {"buy": 15},
+                "Stone": {"buy": 70, "sell": 35, "skirmishBonus": False},
+                "Iron": {"buy": 270, "sell": 135, "baseDelivery": 2, "skirmishBonus": False},
+                "Cheese": {"buy": 55, "sell": 30, "baseDelivery": 4},
+                "Fruit": {"buy": 40, "sell": 15},
             },
             "units": {
-                "ArabArcher": {"gold": 80, "health": 10000},
-                "ArabSwordsman": {"gold": 90, "health": 35000},
+                "Arabian archer": {"goldCost": 60, "health": 15000},
+                "Arabian swordsman": {"goldCost": 140, "health": 42000},
             },
         },
         base=corpus.VANILLA,
         name="synthetic_ascension_120",
+        strict=True,
     )
 
 

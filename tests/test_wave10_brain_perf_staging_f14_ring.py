@@ -1205,20 +1205,9 @@ def test_takings_book_balance_agnostic_verified_only_and_frozen_neutrality():
 def test_wave10_1_p06_fight_for_rules_matches_full_80x80_matrix_and_overrides():
     """Astra P0.6: `fight_for_rules(LiveRuleset)` matches ALL emitted cells against Ascension's
     canonical 80x80 matrix (including `[77][29] == 10`) AND honors matrix-only overrides."""
-    from pathlib import Path
+    from ai.corpus.probe import CANONICAL_ASCENSION_PRESET_PATH, from_rebalancer_file
 
-    from ai.corpus.probe import from_rebalancer_file
-
-    asc_path = (
-        Path(__file__).resolve().parents[2]
-        / "Hillclimb-Ascension"
-        / "ucp"
-        / "plugins"
-        / "Ascension-AI-Balance-1.2.0"
-        / "resources"
-        / "balance"
-        / "ascension_ai.json"
-    )
+    asc_path = CANONICAL_ASCENSION_PRESET_PATH
     if asc_path.is_file():
         asc = from_rebalancer_file(str(asc_path), name="ascension_1.2.0")
     else:
@@ -1234,6 +1223,14 @@ def test_wave10_1_p06_fight_for_rules_matches_full_80x80_matrix_and_overrides():
                     mismatches.append((att, vic, val, asc.unit_melee_matrix[att][vic]))
     assert mismatches == [], f"fight_for_rules melee mismatches: {mismatches[:10]}"
     assert tbl["melee"][77][29] == asc.unit_melee_matrix[77][29]
+
+    # Minimal synthetic baseMeleeDamage override without Ladderman HP override MUST still
+    # emit defender 29 (`Ladderman`) in `tbl["melee"][77]` (regression for Paket 5 KeyError: 29).
+    asc_synth = from_rebalancer_json(
+        {"units": {"Fire ballista": {"baseMeleeDamage": 10}}}, name="asc_synth_minimal"
+    )
+    tbl_synth = army.fight_for_rules(asc_synth)
+    assert tbl_synth["melee"][77][29] == asc_synth.unit_melee_matrix[77][29] == 10
     # Verify ALL explicit Ascension overrides (including Woodcutter [3][73] & Quarry/Hunter [8][5])
     # are preserved in emitted cells (no coverage regression!).
     if asc_path.is_file():

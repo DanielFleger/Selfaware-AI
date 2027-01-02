@@ -23,7 +23,7 @@ import pytest
 
 from ai import facts
 from ai.brain import aims, army, cover, emplacement, fortress, strike, ways
-from ai.corpus import VANILLA, from_rebalancer_file
+from ai.corpus import CANONICAL_ASCENSION_PRESET_PATH, VANILLA, from_rebalancer_file
 from ai.mind.decision import (
     FFA_HOME_RISK_RADIUS,
     PARITY_ESCALATION_START_TICK,
@@ -39,9 +39,7 @@ from ai.observe.seat_view import build_seat_view
 ROOT = Path(__file__).resolve().parent.parent
 PERSONALITIES = ROOT / "ai" / "personalities"
 ALL_PACK_NAMES = ("assassin_raider", "eco_boomer", "quartermaster", "siege_fortress", "sovereign")
-ASCENSION_BALANCE_PATH = Path(
-    r"S:\Projects\UCP\Hillclimb-Ascension\ucp\plugins\Ascension-AI-Balance-1.2.0\resources\balance\ascension_ai.json"
-)
+ASCENSION_BALANCE_PATH = CANONICAL_ASCENSION_PRESET_PATH
 
 
 @pytest.fixture(scope="module")

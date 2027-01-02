@@ -237,6 +237,7 @@ _ROLE_PRIMARY_UNIT: Mapping[str, int] = {
 }
 
 _ASCENSION_CONFIG_CANDIDATES: tuple[Path, ...] = (
+    corpus.CANONICAL_ASCENSION_PRESET_PATH,
     REPO_ROOT.parent
     / "Hillclimb-Ascension"
     / "ucp"

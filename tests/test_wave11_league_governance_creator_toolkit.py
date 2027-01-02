@@ -29,7 +29,9 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import importlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -60,7 +62,11 @@ from tools.league.schedule import (
     generate_league_schedule,
     validate_parent_block_fairness,
 )
-from tools.league.verify_install import BUILTIN_PERSONALITY_IDS, run_competitive_preflight
+from tools.league.verify_install import (
+    BUILTIN_PERSONALITY_IDS,
+    CANONICAL_VANILLA_RETRACED_MAP_SHA256,
+    run_competitive_preflight,
+)
 from tools.ucp_series.build_series import (
     DEFAULT_CUSTOM_OUTPUT_DIR,
     build_series,
@@ -294,18 +300,30 @@ def _build_clean_24_cell_panel(
 
 
 def _find_canonical_map_file(map_name: str) -> Path | None:
-    for cand in (
-        REPO_ROOT.parent / "Vanilla-Retraced" / "resources" / "maps" / map_name,
-        REPO_ROOT.parent / "Hillclimb-Vanilla" / "maps" / map_name,
-        REPO_ROOT.parent / "Hillclimb-Ascension" / "maps" / map_name,
-    ):
+    expected_sha = CANONICAL_VANILLA_RETRACED_MAP_SHA256.get(map_name)
+    candidates: list[Path] = []
+    env_dir = os.environ.get("SHC_CANONICAL_MAPS_DIR")
+    if env_dir:
+        candidates.append(Path(env_dir) / map_name)
+    candidates.extend(
+        (
+            REPO_ROOT / "maps" / map_name,
+            REPO_ROOT / "data" / "maps" / map_name,
+            REPO_ROOT.parent / "Vanilla-Retraced" / "resources" / "maps" / map_name,
+            REPO_ROOT.parent / "Hillclimb-Vanilla" / "maps" / map_name,
+            REPO_ROOT.parent / "Hillclimb-Ascension" / "maps" / map_name,
+        )
+    )
+    for cand in candidates:
         if cand.is_file():
-            return cand
+            if expected_sha is None or _sha256_file(cand) == expected_sha.lower():
+                return cand
     return None
 
 
 def _find_canonical_ascension_balance_file() -> Path | None:
     for cand in (
+        REPO_ROOT / "ai" / "corpus" / "presets" / "ascension_1_2_0.json",
         REPO_ROOT.parent
         / "Hillclimb-Ascension"
         / "ucp"
@@ -447,6 +465,7 @@ def _populate_clean_competitive_install(
     maps_dir = inst_dir / "maps"
     maps_dir.mkdir(parents=True, exist_ok=True)
     map_paths: dict[str, Path] = {}
+    synthetic_maps = False
     for m_name in map_names:
         mp = maps_dir / m_name
         canon_map = _find_canonical_map_file(m_name)
@@ -454,6 +473,7 @@ def _populate_clean_competitive_install(
             shutil.copy2(canon_map, mp)
         else:
             mp.write_bytes(f"SHC-MAP-HEADER:{m_name}\n".encode("ascii"))
+            synthetic_maps = True
         map_paths[m_name] = mp
 
     return {
@@ -464,8 +484,27 @@ def _populate_clean_competitive_install(
         "config": inst_dir / "ucp-config.yml",
         "ucp_config": inst_dir / "ucp" / "ucp-config.yml",
         "map_first": map_paths[map_names[0]],
+        "expected_map_hashes": {m: _sha256_file(p) for m, p in map_paths.items()},
+        "synthetic_maps": synthetic_maps,
         **({"balance_json": bal_json_path} if bal_json_path is not None else {}),
     }
+
+
+def _patch_synthetic_map_hashes(monkeypatch: Any, files: dict[str, Any]) -> None:
+    """When running offline without the external Vanilla-Retraced binary `.map` file on disk,
+    bind the synthetic test fixture's map digest for this test only without weakening production
+    `verify_install.py` map-hash enforcement. No-op whenever the real canonical map is present."""
+    if not files.get("synthetic_maps"):
+        return
+    exp_maps = files.get("expected_map_hashes") or {}
+    if not exp_maps:
+        return
+    vi_mod = importlib.import_module("tools.league.verify_install")
+    monkeypatch.setattr(
+        vi_mod,
+        "CANONICAL_VANILLA_RETRACED_MAP_SHA256",
+        {**vi_mod.CANONICAL_VANILLA_RETRACED_MAP_SHA256, **exp_maps},
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -638,6 +677,23 @@ def test_astra_p0_3_competitive_preflight_blocks_drift_before_cleanup_or_launch(
     hashes into attempt manifests on clean runs."""
     inst_dir = tmp_path / "clean_inst"
     files = _populate_clean_competitive_install(inst_dir, balance_mode="vanilla")
+
+    # 0. Canonical Green Haven map check is strictly preserved: any alternate map version
+    #    (different bytes/SHA-256 != canonical Vanilla-Retraced d0549d068d59...) MUST fail closed!
+    d_alt_map = tmp_path / "alt_green_haven_version"
+    f_alt_map = _populate_clean_competitive_install(d_alt_map, balance_mode="vanilla")
+    f_alt_map["map_first"].write_bytes(b"SHC-ALT-VANILLA-141-GREEN-HAVEN-VERSION\n")
+    r_alt_map = run_competitive_preflight(
+        d_alt_map,
+        balance_mode="vanilla",
+        required_maps=("Green Haven.map",),
+        repo_root=REPO_ROOT,
+        require_canonical_fallback=True,
+    )
+    assert r_alt_map["ok"] is False
+    assert any("map hash drift" in e.lower() and "d0549d068d59" in e for e in r_alt_map["errors"])
+
+    _patch_synthetic_map_hashes(monkeypatch, files)
 
     # 1. Clean vanilla install passes preflight and reports canonical hashes
     ok_res = run_competitive_preflight(
@@ -890,7 +946,8 @@ def test_astra_p0_6_custom_candidate_seat_manifest_and_slot_scoped_acquisition(
 
     # Full mocked `run_live_league_batch` on a REAL preflight-clean synthetic install (NO preflight stub!)
     inst_dir = tmp_path / "live_custom_inst"
-    _populate_clean_competitive_install(inst_dir, balance_mode="vanilla")
+    live_files = _populate_clean_competitive_install(inst_dir, balance_mode="vanilla")
+    _patch_synthetic_map_hashes(monkeypatch, live_files)
     bridge_dir = inst_dir / "ucp" / "villagestudio"
     out_dir = tmp_path / "live_custom_out"
     permit = tmp_path / "permit_custom.json"
@@ -1665,9 +1722,10 @@ def test_wave11_1b_astra_p0_2_live_reconciliation_rejects_stale_bridge_token(tmp
     between match launch and reconciliation MUST reject the match (0 completed provenance-approved
     outcomes, 0 rated blocks) in BOTH `run_live_league_batch` AND `run_live_gauntlet_batch`."""
     inst_dir = tmp_path / "inst_reconcile"
-    _populate_clean_competitive_install(
+    rec_files = _populate_clean_competitive_install(
         inst_dir, balance_mode="vanilla", include_packaged_packs=True
     )
+    _patch_synthetic_map_hashes(monkeypatch, rec_files)
     bridge_dir = inst_dir / "ucp" / "villagestudio"
     out_league = tmp_path / "out_league_stale_tok"
     permit = tmp_path / "permit_reconcile.json"
@@ -1920,6 +1978,7 @@ def test_wave11_1b_astra_p0_3_preflight_blocks_map_balance_and_pack_drift_league
     f_map = _populate_clean_competitive_install(
         d_map, balance_mode="vanilla", include_packaged_packs=True
     )
+    _patch_synthetic_map_hashes(monkeypatch, f_map)
     f_map["map_first"].write_bytes(f_map["map_first"].read_bytes() + b"\x00TAMPER")
     _assert_both_runners_blocked(d_map, "vanilla", "map hash drift")
 
@@ -1928,6 +1987,7 @@ def test_wave11_1b_astra_p0_3_preflight_blocks_map_balance_and_pack_drift_league
     f_asc_real = _populate_clean_competitive_install(
         d_asc_real, balance_mode="ascension", include_packaged_packs=True
     )
+    _patch_synthetic_map_hashes(monkeypatch, f_asc_real)
     asc_doc = json.loads(f_asc_real["balance_json"].read_text(encoding="utf-8"))
     if "European archer" in (asc_doc.get("units") or {}):
         asc_doc["units"]["European archer"]["goldCost"] = 991
@@ -1941,6 +2001,7 @@ def test_wave11_1b_astra_p0_3_preflight_blocks_map_balance_and_pack_drift_league
     f_asc_syn = _populate_clean_competitive_install(
         d_asc_syn, balance_mode="ascension", include_packaged_packs=True
     )
+    _patch_synthetic_map_hashes(monkeypatch, f_asc_syn)
     f_asc_syn["balance_json"].write_text(
         json.dumps({"units": {"archer": {"gold": 991}}, "buildings": {}}),
         encoding="utf-8",
@@ -1949,7 +2010,10 @@ def test_wave11_1b_astra_p0_3_preflight_blocks_map_balance_and_pack_drift_league
 
     # 3. Sovereign swapped with another valid built-in pack (`EcoBoomer/ai.json`)
     d_swap = tmp_path / "drift_sovereign_swapped"
-    _populate_clean_competitive_install(d_swap, balance_mode="vanilla", include_packaged_packs=True)
+    f_swap = _populate_clean_competitive_install(
+        d_swap, balance_mode="vanilla", include_packaged_packs=True
+    )
+    _patch_synthetic_map_hashes(monkeypatch, f_swap)
     sov_json = (
         d_swap
         / "ucp"
@@ -1981,11 +2045,15 @@ def test_wave11_1b_astra_p0_4_canonical_packaged_personalities_pass_preflight(tm
     while mutating any single knob or swapping Sovereign with EcoBoomer IMMEDIATELY fails."""
     # 1. Freshly built via `build_series.py` (uses `json.dumps(pack.to_dict(), indent=2) + "\n"`)
     d_pkg = tmp_path / "pkg_clean"
-    _populate_clean_competitive_install(d_pkg, balance_mode="vanilla", include_packaged_packs=True)
+    f_pkg = _populate_clean_competitive_install(
+        d_pkg, balance_mode="vanilla", include_packaged_packs=True
+    )
+    exp_maps = f_pkg["expected_map_hashes"] if f_pkg.get("synthetic_maps") else None
     res_pkg = run_competitive_preflight(
         d_pkg,
         balance_mode="vanilla",
         required_maps=("Green Haven.map",),
+        expected_map_hashes=exp_maps,
         repo_root=REPO_ROOT,
         require_canonical_fallback=True,
     )
@@ -1995,7 +2063,8 @@ def test_wave11_1b_astra_p0_4_canonical_packaged_personalities_pass_preflight(tm
     hv_plugins = REPO_ROOT.parent / "Hillclimb-Vanilla" / "ucp" / "plugins"
     if hv_plugins.is_dir():
         d_hv_fmt = tmp_path / "hv_packaged_fmt"
-        _populate_clean_competitive_install(d_hv_fmt, balance_mode="vanilla")
+        f_hv = _populate_clean_competitive_install(d_hv_fmt, balance_mode="vanilla")
+        exp_hv_maps = f_hv["expected_map_hashes"] if f_hv.get("synthetic_maps") else None
         copied = 0
         for pdir in sorted(hv_plugins.glob("Selfaware-AI-*")):
             if not pdir.is_dir() or not list(pdir.glob("resources/ai/*/ai.json")):
@@ -2007,6 +2076,7 @@ def test_wave11_1b_astra_p0_4_canonical_packaged_personalities_pass_preflight(tm
             d_hv_fmt,
             balance_mode="vanilla",
             required_maps=("Green Haven.map",),
+            expected_map_hashes=exp_hv_maps,
             repo_root=REPO_ROOT,
             require_canonical_fallback=True,
         )
@@ -2030,6 +2100,7 @@ def test_wave11_1b_astra_p0_4_canonical_packaged_personalities_pass_preflight(tm
         d_pkg,
         balance_mode="vanilla",
         required_maps=("Green Haven.map",),
+        expected_map_hashes=exp_maps,
         repo_root=REPO_ROOT,
     )
     assert res_mut["ok"] is False
@@ -2113,9 +2184,10 @@ def test_wave11_1b_astra_p1_6_cached_seat3_decisions_preserve_competitive_eligib
     eligibility (`entered=True`, `look_count >= 130`, accurate max gap, low `blind_share`), while
     a truly inactive or stale-attempt seat still fails closed."""
     inst_dir = tmp_path / "inst_cached_seat3"
-    _populate_clean_competitive_install(
+    cached_files = _populate_clean_competitive_install(
         inst_dir, balance_mode="vanilla", include_packaged_packs=True
     )
+    _patch_synthetic_map_hashes(monkeypatch, cached_files)
     bridge_dir = inst_dir / "ucp" / "villagestudio"
     out_dir = tmp_path / "out_cached_seat3"
     permit = tmp_path / "permit_cached.json"

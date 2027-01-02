@@ -28,9 +28,11 @@ All addresses are grounded directly in `OpenSHC/src/OpenSHC/` (target SHC 1.41 H
 from __future__ import annotations
 
 import collections
+import functools
 import json
 import struct
 from dataclasses import replace
+from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Callable, Mapping
 
@@ -2671,3 +2673,18 @@ def from_rebalancer_file(
         cfg = json.load(handle)
     resolved_name = name or str(path).replace("\\", "/").rsplit("/", 1)[-1].removesuffix(".json")
     return from_rebalancer_json(cfg, base=base, name=resolved_name)
+
+
+CANONICAL_ASCENSION_PRESET_PATH: Path = (
+    Path(__file__).resolve().parent / "presets" / "ascension_1_2_0.json"
+)
+
+
+@functools.lru_cache(maxsize=4)
+def load_canonical_ascension_rules(*, name: str = "ascension_1_2_0") -> LiveRuleset:
+    """Load the self-contained canonical Ascension 1.2.0 `LiveRuleset` embedded in `ai/corpus/presets/`."""
+    return from_rebalancer_file(
+        str(CANONICAL_ASCENSION_PRESET_PATH),
+        base=VANILLA,
+        name=name,
+    )

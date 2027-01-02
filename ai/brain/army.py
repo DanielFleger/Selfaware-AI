@@ -413,11 +413,18 @@ def fight_for_rules(rules):
             melee.setdefault(att, {})
         for att in melee_vs_map:
             melee.setdefault(att, {})
+        vanilla_matrix = fortress.facts.MELEE_MATRIX_80X80
+        for att in range(min(len(melee_matrix_t), len(vanilla_matrix))):
+            if melee_matrix_t[att] != vanilla_matrix[att]:
+                melee.setdefault(att, {})
         all_vics = set(health)
         for row in melee.values():
             all_vics.update(row)
         for vs_row in melee_vs_map.values():
             all_vics.update(vs_row)
+        # All 77 named SHC defenders (1..77, e.g. Ladderman=29, Engineer=30) are covered by
+        # rebalancer `baseMeleeDamage` broadcasts and the canonical 80x80 melee matrix.
+        all_vics.update(range(1, min(78, len(melee_matrix_t))))
         for att in melee:
             if 0 <= att < len(melee_matrix_t):
                 m_row = melee_matrix_t[att]

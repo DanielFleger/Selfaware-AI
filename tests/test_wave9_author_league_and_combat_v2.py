@@ -23,7 +23,12 @@ from pathlib import Path
 
 import pytest
 
-from ai.corpus import VANILLA, from_rebalancer_file, from_rebalancer_json
+from ai.corpus import (
+    CANONICAL_ASCENSION_PRESET_PATH,
+    VANILLA,
+    from_rebalancer_file,
+    from_rebalancer_json,
+)
 from ai.corpus.fingerprint import (
     TOOLKIT_COMBAT_PROJECTION_VERSION,
     TOOLKIT_PROJECTION_VERSION,
@@ -44,16 +49,7 @@ build_series_mod = importlib.import_module("tools.ucp_series.build_series")
 REPO = Path(__file__).resolve().parent.parent
 WORKSPACE_ROOT = REPO.parent
 TOOLKIT_ROOT = WORKSPACE_ROOT / "OpenSHC-Tools-AI"
-ASCENSION_JSON = (
-    WORKSPACE_ROOT
-    / "Hillclimb-Ascension"
-    / "ucp"
-    / "plugins"
-    / "Ascension-AI-Balance-1.2.0"
-    / "resources"
-    / "balance"
-    / "ascension_ai.json"
-)
+ASCENSION_JSON = CANONICAL_ASCENSION_PRESET_PATH
 CALENDAR_JSON = (
     WORKSPACE_ROOT
     / "Calendar"

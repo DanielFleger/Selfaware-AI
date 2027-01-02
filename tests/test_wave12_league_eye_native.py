@@ -230,13 +230,15 @@ def test_p01_verify_install_and_preflight_hash_init_lua_fail_closed(tmp_path):
     )
 
     inst = tmp_path / "inst_init_check"
-    _populate_clean_competitive_install(inst, balance_mode="vanilla")
+    files = _populate_clean_competitive_install(inst, balance_mode="vanilla")
+    exp_maps = files["expected_map_hashes"] if files.get("synthetic_maps") else None
 
     # Clean install hashes init.lua in both audit and competitive preflight
     pref_ok = run_competitive_preflight(
         inst,
         balance_mode="vanilla",
         required_maps=("Green Haven.map",),
+        expected_map_hashes=exp_maps,
         require_canonical_fallback=True,
     )
     assert pref_ok["ok"] is True, f"Unexpected preflight failure: {pref_ok['errors']}"
@@ -1657,13 +1659,15 @@ def test_wave12_1b_astra2_direct_verify_install_bundled_drift_registry_override_
     - 2c: Consecutive `_scoped_live_batch_env` contexts for `alpha` then `beta` invalidate/rebind
       `befehl.py` so `shc._kanal().BEFEHL` points to `alpha/.../befehl.json` then `beta/.../befehl.json`!"""
     from tests.test_wave11_league_governance_creator_toolkit import (
+        _patch_synthetic_map_hashes,
         _populate_clean_competitive_install,
     )
 
     # --- 2a: Direct verify_install(..., competitive_league=True) rejects bundled logik/eye/init drift ---
     for target_lua in ("logik.lua", "eye.lua", "init.lua"):
         inst = tmp_path / f"inst_bundled_{target_lua.replace('.', '_')}"
-        _populate_clean_competitive_install(inst, balance_mode="vanilla")
+        b_files = _populate_clean_competitive_install(inst, balance_mode="vanilla")
+        _patch_synthetic_map_hashes(monkeypatch, b_files)
         # Baseline clean install passes direct verify_install(competitive_league=True)
         rep_ok = verify_install(
             inst,

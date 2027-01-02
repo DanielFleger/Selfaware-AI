@@ -20,7 +20,7 @@ import pytest
 from ai import facts
 from ai.brain import cover, economy, emplacement, growth, siege, situation, ways
 from ai.brain.army import _WORKER_KINDS, Council, distance
-from ai.corpus import VANILLA, from_rebalancer_file, schema
+from ai.corpus import CANONICAL_ASCENSION_PRESET_PATH, VANILLA, from_rebalancer_file, schema
 from ai.mind.decision import (
     FEAR_TARGET_RANGE,
     HAND_CONSUMED_FIELDS,
@@ -37,9 +37,7 @@ from ai.observe.seat_view import build_seat_view
 ROOT = Path(__file__).resolve().parent.parent
 PERSONALITIES = ROOT / "ai" / "personalities"
 WORTHS_PATH = ROOT / "ai" / "catalog" / "worths.json"
-ASCENSION_BALANCE_PATH = Path(
-    r"S:\Projects\UCP\Hillclimb-Ascension\ucp\plugins\Ascension-AI-Balance-1.2.0\resources\balance\ascension_ai.json"
-)
+ASCENSION_BALANCE_PATH = CANONICAL_ASCENSION_PRESET_PATH
 
 
 @pytest.fixture(scope="module")

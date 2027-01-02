@@ -98,16 +98,7 @@ WORKSPACE_ROOT = REPO.parent
 TOOLKIT_ROOT = WORKSPACE_ROOT / "OpenSHC-Tools-AI"
 OPENSHC_ROOT = WORKSPACE_ROOT / "OpenSHC"
 VANILLA_EXE = WORKSPACE_ROOT / "Hillclimb-Vanilla" / "Stronghold Crusader.exe"
-ASCENSION_JSON = (
-    WORKSPACE_ROOT
-    / "Hillclimb-Ascension"
-    / "ucp"
-    / "plugins"
-    / "Ascension-AI-Balance-1.2.0"
-    / "resources"
-    / "balance"
-    / "ascension_ai.json"
-)
+ASCENSION_JSON = probe.CANONICAL_ASCENSION_PRESET_PATH
 CALENDAR_JSON = (
     WORKSPACE_ROOT
     / "Calendar"

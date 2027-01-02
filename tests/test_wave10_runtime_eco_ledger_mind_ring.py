@@ -17,7 +17,6 @@
 from __future__ import annotations
 
 import dataclasses
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -44,10 +43,7 @@ def get_builtin_pack(pack_id: str, *, fairness_profile: str | None = None):
     return pack
 
 
-ASCENSION_CONFIG_PATH = Path(
-    r"S:\Projects\UCP\Hillclimb-Ascension\ucp\plugins\Ascension-AI-Balance-1.2.0"
-    r"\resources\balance\ascension_ai.json"
-)
+ASCENSION_CONFIG_PATH = corpus.CANONICAL_ASCENSION_PRESET_PATH
 
 
 def _ascension_rules():
@@ -56,20 +52,30 @@ def _ascension_rules():
     return corpus.from_rebalancer_json(
         {
             "buildings": {
-                "WoodcutterHut": {"wood": 5, "stone": 0, "iron": 0, "pitch": 0, "gold": 0},
-                "Blacksmith": {"wood": 20, "stone": 10, "iron": 2, "pitch": 0, "gold": 0},
-                "MercenaryPost": {"wood": 0, "stone": 0, "iron": 0, "pitch": 0, "gold": 50},
-                "Marketplace": {"wood": 0, "stone": 0, "iron": 0, "pitch": 0, "gold": 0},
+                "Woodcutter hut": {"cost": [5, 0, 0, 0, 0]},
+                "Blacksmith": {"cost": [20, 6, 2, 0, 0]},
+                "Mercenary post": {"cost": [0, 0, 0, 0, 50]},
+                "Marketplace": {"cost": [0, 0, 0, 0, 0]},
+                "Dairy farm": {"cost": [7, 0, 0, 0, 15]},
+            },
+            "resources": {
+                "Wood": {"buy": 15},
+                "Stone": {"buy": 70, "sell": 35, "skirmishBonus": False},
+                "Iron": {"buy": 270, "sell": 135, "baseDelivery": 2, "skirmishBonus": False},
+                "Cheese": {"buy": 55, "sell": 30, "baseDelivery": 4},
+                "Sword": {"buy": 350, "sell": 155},
+                "Leather": {"buy": 160, "baseDelivery": 2},
             },
             "units": {
-                "Slave": {"gold": 12},
-                "ArabSwordsman": {"gold": 110},
-                "Assassin": {"gold": 95},
-                "HorseArcher": {"gold": 85},
+                "Arabian slave": {"goldCost": 12},
+                "Arabian swordsman": {"goldCost": 140},
+                "Arabian assassin": {"goldCost": 70},
+                "Arabian horse archer": {"goldCost": 75},
             },
         },
         base=corpus.VANILLA,
         name="synthetic_ascension_120",
+        strict=True,
     )
 
 

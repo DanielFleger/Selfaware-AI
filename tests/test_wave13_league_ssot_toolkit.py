@@ -28,7 +28,7 @@ from typing import Any
 
 import pytest
 
-from ai.corpus import VANILLA, from_rebalancer_file
+from ai.corpus import CANONICAL_ASCENSION_PRESET_PATH, VANILLA, from_rebalancer_file
 from ai.corpus import openshc_physics as shc_physics
 from ai.corpus.schema import RT_BREAD, RT_FLOUR, RT_WHEAT
 from ai.mind.profile import PackValidationError, load_all_personalities, validate_pack
@@ -60,16 +60,7 @@ from tools.league.worker_runner import (
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WORKSPACE_ROOT = REPO_ROOT.parent
 TOOLKIT_ROOT = WORKSPACE_ROOT / "OpenSHC-Tools-AI"
-ASCENSION_JSON = (
-    WORKSPACE_ROOT
-    / "Hillclimb-Ascension"
-    / "ucp"
-    / "plugins"
-    / "Ascension-AI-Balance-1.2.0"
-    / "resources"
-    / "balance"
-    / "ascension_ai.json"
-)
+ASCENSION_JSON = CANONICAL_ASCENSION_PRESET_PATH
 AI_PACK_SCHEMA_PATH = TOOLKIT_ROOT / "schemas" / "ai-pack.v2.schema.json"
 
 

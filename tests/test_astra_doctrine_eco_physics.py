@@ -47,16 +47,7 @@ from ai.corpus.schema import (
 )
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-ASCENSION_JSON = os.path.join(
-    os.path.dirname(REPO_ROOT),
-    "Hillclimb-Ascension",
-    "ucp",
-    "plugins",
-    "Ascension-AI-Balance-1.2.0",
-    "resources",
-    "balance",
-    "ascension_ai.json",
-)
+ASCENSION_JSON = str(probe.CANONICAL_ASCENSION_PRESET_PATH)
 
 
 def _load_ascension_pair():

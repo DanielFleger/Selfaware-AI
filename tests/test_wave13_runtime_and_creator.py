@@ -51,9 +51,7 @@ from ai.observe import snapshot_rows
 from tools import creator
 
 REPO = Path(__file__).resolve().parents[1]
-ASCENSION_BALANCE_PATH = Path(
-    r"S:\Projects\UCP\Hillclimb-Ascension\ucp\plugins\Ascension-AI-Balance-1.2.0\resources\balance\ascension_ai.json"
-)
+ASCENSION_BALANCE_PATH = corpus.CANONICAL_ASCENSION_PRESET_PATH
 
 
 def _ascension_rules():

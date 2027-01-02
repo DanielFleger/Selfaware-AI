@@ -28,7 +28,13 @@ from types import MappingProxyType
 
 import pytest
 
-from ai.corpus import VANILLA, from_rebalancer_file, from_rebalancer_json, schema
+from ai.corpus import (
+    CANONICAL_ASCENSION_PRESET_PATH,
+    VANILLA,
+    from_rebalancer_file,
+    from_rebalancer_json,
+    schema,
+)
 from ai.corpus.fingerprint import (
     TOOLKIT_PROJECTION_VERSION,
     balance_fingerprint,
@@ -42,16 +48,7 @@ from ai.corpus.schema import vanilla_ruleset
 
 WORKSPACE_ROOT = Path(__file__).resolve().parents[2]
 TOOLKIT_ROOT = WORKSPACE_ROOT / "OpenSHC-Tools-AI"
-ASCENSION_JSON = (
-    WORKSPACE_ROOT
-    / "Hillclimb-Ascension"
-    / "ucp"
-    / "plugins"
-    / "Ascension-AI-Balance-1.2.0"
-    / "resources"
-    / "balance"
-    / "ascension_ai.json"
-)
+ASCENSION_JSON = CANONICAL_ASCENSION_PRESET_PATH
 CALENDAR_JSON = (
     WORKSPACE_ROOT
     / "Calendar"

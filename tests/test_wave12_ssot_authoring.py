@@ -31,6 +31,7 @@ import pytest
 from ai import facts
 from ai.brain import tactics
 from ai.corpus import (
+    CANONICAL_ASCENSION_PRESET_PATH,
     VANILLA,
     from_rebalancer_file,
     from_rebalancer_json,
@@ -66,16 +67,7 @@ from tools import creator
 REPO = Path(__file__).resolve().parent.parent
 WORKSPACE_ROOT = REPO.parent
 TOOLKIT_ROOT = WORKSPACE_ROOT / "OpenSHC-Tools-AI"
-ASCENSION_JSON = (
-    WORKSPACE_ROOT
-    / "Hillclimb-Ascension"
-    / "ucp"
-    / "plugins"
-    / "Ascension-AI-Balance-1.2.0"
-    / "resources"
-    / "balance"
-    / "ascension_ai.json"
-)
+ASCENSION_JSON = CANONICAL_ASCENSION_PRESET_PATH
 
 
 def _load_toolkit_balance():
