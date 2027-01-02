@@ -59,7 +59,12 @@ uv run python tools/creator.py simulate-switches my_lord.author.json --both-bala
 uv run python tools/creator.py simulate-switches my_lord.author.json --both-balances --gold all --json
 ```
 
-`simulate-switches` loads the live OpenSHC Vanilla 1.41 and Ascension 1.2.0 rulesets (`ascension_ai.json`, with an exact offline fallback when the sibling checkout is absent), computes balance-aware marginal paybacks, wood burn, fletcher margins, tower/gate ROI, and unit gold costs, and runs `MindEngine` across 8 canonical regimes (`tight_budget`, `neutral`, `rush`, `boom`, `turtle`, `siege`, `home_crisis`, `post_crisis_recovery`).
+`simulate-switches` loads the live OpenSHC Vanilla 1.41 and Ascension 1.2.0 rulesets (`ascension_ai.json`, with an exact offline fallback when the sibling checkout is absent), computes balance-aware marginal paybacks, wood burn, fletcher margins, tower/gate ROI, and unit gold costs, and runs `MindEngine` plus a **Mind→Hand dry-run** across 10 canonical regimes:
+
+- 8 core 1v1 regimes: `tight_budget`, `neutral`, `rush`, `boom`, `turtle`, `siege`, `home_crisis`, `post_crisis_recovery`.
+- `2v2_ally_crisis`: 2v2 scenario with an active ally seat under attack and wounded Lord so team knobs (`tribute_surplus_share`, `ally_defense_priority`) visibly diverge in `team_action` and `tribute_gold`.
+- `ffa_weak_neighbor`: 4-corner FFA scenario (weak neighbor + two strong far neighbors) verifying per-target FFA commit (`commit_attack`, `target_slot`).
+- **Hand dry-run (`hand_dry_run`)**: evaluates live Hand recruitment, budget/chest gating, and tribute checks (`army.choose_role_unit`, defence chest reserve, mercenary post/barracks availability, army cap) and reports either the actual recruited unit + count (`status: "recruit"`) or the exact Hand refusal reason (`no_merc_post`, `defence_chest_reserve`, `army_cap_reached`, `no_peasants`) alongside tribute status (`tribute_gold` / `tribute_refusal_reason`).
 
 ### 4. Compare Two Personalities (`diff`)
 

@@ -218,6 +218,113 @@ def _direct_score(
     return value, reached
 
 
+def _build_shooter_grid(
+    weighted_shooters: Sequence[tuple[int, int, float, float, int]],
+    cell_size: int = 32,
+) -> tuple[
+    dict[
+        tuple[int, int], tuple[int, int, int, int, float, list[tuple[int, int, float, float, int]]]
+    ],
+    int,
+]:
+    """Build a compact 2D spatial bucket index over deduplicated `(x, y, far, far_sq, count)` shooters."""
+    raw: dict[tuple[int, int], list[tuple[int, int, float, float, int]]] = {}
+    max_far = 0.0
+    for item in weighted_shooters:
+        sx, sy, far, _far_sq, _cnt = item
+        if far > max_far:
+            max_far = far
+        raw.setdefault((sx // cell_size, sy // cell_size), []).append(item)
+    grid: dict[
+        tuple[int, int],
+        tuple[int, int, int, int, float, list[tuple[int, int, float, float, int]]],
+    ] = {}
+    for key, items in raw.items():
+        min_x = min(it[0] for it in items)
+        max_x = max(it[0] for it in items)
+        min_y = min(it[1] for it in items)
+        max_y = max(it[1] for it in items)
+        b_far = max(it[2] for it in items)
+        grid[key] = (min_x, max_x, min_y, max_y, b_far, items)
+    return grid, max(1, int(math.ceil(max_far / float(cell_size)))) if max_far > 0.0 else 0
+
+
+def _count_shooters_grid(
+    px: int,
+    py: int,
+    grid: dict[
+        tuple[int, int],
+        tuple[int, int, int, int, float, list[tuple[int, int, float, float, int]]],
+    ],
+    cell_span: int,
+    cell_size: int = 32,
+) -> int:
+    """Exact count of visible shooters covering `(px, py)` via spatial bucket pruning."""
+    if not grid:
+        return 0
+    bx = px // cell_size
+    by = py // cell_size
+    reached = 0
+    for gx in range(bx - cell_span, bx + cell_span + 1):
+        for gy in range(by - cell_span, by + cell_span + 1):
+            bucket = grid.get((gx, gy))
+            if bucket is None:
+                continue
+            min_x, max_x, min_y, max_y, b_far, items = bucket
+            if px < min_x - b_far or px > max_x + b_far or py < min_y - b_far or py > max_y + b_far:
+                continue
+            for sx, sy, far, far_sq, cnt in items:
+                dx = px - sx
+                if dx > far or dx < -far:
+                    continue
+                dy = py - sy
+                if dy > far or dy < -far:
+                    continue
+                if dx * dx + dy * dy <= far_sq:
+                    reached += cnt
+    return reached
+
+
+def _score_place_fast(
+    place: tuple[int, int],
+    uniq_targets: Sequence[tuple[int, int, int]],
+    reach: int | float,
+    r_sq: int | float,
+    shooter_grid: dict | None,
+    shooter_span: int,
+    weighted_shooters: Sequence[tuple[int, int, float, float, int]],
+    cell_size: int = 32,
+) -> tuple[int, int]:
+    """Exact fast scoring of one candidate tile using deduplicated targets & spatial shooter grid."""
+    px, py = place
+    sval = 0
+    for tx, ty, sw in uniq_targets:
+        dx = px - tx
+        if dx > reach or dx < -reach:
+            continue
+        dy = py - ty
+        if dy > reach or dy < -reach:
+            continue
+        if dx * dx + dy * dy <= r_sq:
+            sval += sw
+    if sval <= 0:
+        return 0, 0
+    if shooter_grid is not None:
+        reached = _count_shooters_grid(px, py, shooter_grid, shooter_span, cell_size)
+    else:
+        reached = 0
+        for sx, sy, far, far_sq, cnt in weighted_shooters:
+            dx = px - sx
+            if dx > far or dx < -far:
+                continue
+            dy = py - sy
+            if dy > far or dy < -far:
+                continue
+            if dx * dx + dy * dy <= far_sq:
+                reached += cnt
+    return sval, reached
+
+
 def stands(
     places,
     targets,
@@ -302,10 +409,6 @@ def stands(
 
     area = (high_x - low_x + 1) * (high_y - low_y + 1)
 
-    use_spread = area <= max_area and area <= max(
-        256, len(cand_places) * (len(active_targets) + len(active_shooters))
-    )
-
     has_float_weights = any(isinstance(val, float) for _, _, val in active_targets)
     if has_float_weights:
         # Exact IEEE-754 power-of-2 integer scaling: zero rounding loss, preserves arbitrarily close
@@ -317,14 +420,46 @@ def stands(
         weight_scale = 1
         scaled_targets = [(x, y, int(val)) for x, y, val in active_targets]
 
+    # Deduplicate identical target coordinates (summing exact scaled weights) and identical
+    # shooter circles `(x, y, far)` (summing multiplicities) with zero precision loss.
+    merged_targets: dict[tuple[int, int], int] = {}
+    for tx, ty, sw in scaled_targets:
+        tkey = (int(tx), int(ty))
+        merged_targets[tkey] = merged_targets.get(tkey, 0) + sw
+    uniq_targets = [(tx, ty, sw) for (tx, ty), sw in merged_targets.items()]
+
+    merged_shooters: dict[tuple[int, int, float], int] = {}
+    for sx, sy, far in active_shooters:
+        skey = (int(sx), int(sy), float(far))
+        merged_shooters[skey] = merged_shooters.get(skey, 0) + 1
+    weighted_shooters = [
+        (sx, sy, far, far * far, cnt) for (sx, sy, far), cnt in merged_shooters.items()
+    ]
+
+    # Cost-based dispatch: only build full 2D prefix grids when candidate density actually makes
+    # O(area + sum(diameter)) cheaper than O(|places| * local_circles). Avoids 40ms grid storms
+    # when scoring ~50 arc candidates against 500 shooters across a wide bounding box!
+    r_int = max(1, int(math.ceil(reach)))
+    spread_work = (3 * area) + 6 * (
+        len(uniq_targets) * r_int
+        + sum(max(1, int(math.ceil(far))) for _, _, far, _, _ in weighted_shooters)
+    )
+    direct_work = len(cand_places) * (len(uniq_targets) + len(weighted_shooters))
+    use_spread = area <= max_area and len(cand_places) > 128 and spread_work < direct_work
+
     best: dict[int, tuple] = {}
     if use_spread:
         worth = spread(
-            [(x, y, reach, sval) for x, y, sval in scaled_targets], low, high, max_area=max_area
+            [(x, y, reach, sval) for x, y, sval in uniq_targets], low, high, max_area=max_area
         )
         danger = (
-            spread([(x, y, far, 1) for x, y, far in active_shooters], low, high, max_area=max_area)
-            if active_shooters
+            spread(
+                [(x, y, far, cnt) for x, y, far, _, cnt in weighted_shooters],
+                low,
+                high,
+                max_area=max_area,
+            )
+            if weighted_shooters
             else None
         )
         for place in cand_places:
@@ -343,8 +478,23 @@ def stands(
                 value = sval / weight_scale if has_float_weights else sval
                 best[reached] = (key, sval, value, place)
     else:
+        r_sq = reach * reach
+        cell_size = 32
+        shooter_grid = None
+        shooter_span = 0
+        if len(weighted_shooters) >= 24:
+            shooter_grid, shooter_span = _build_shooter_grid(weighted_shooters, cell_size)
         for place in cand_places:
-            sval, reached = _direct_score(place, scaled_targets, active_shooters, reach)
+            sval, reached = _score_place_fast(
+                place,
+                uniq_targets,
+                reach,
+                r_sq,
+                shooter_grid,
+                shooter_span,
+                weighted_shooters,
+                cell_size,
+            )
             if sval <= 0:
                 continue
             way_sq = (
@@ -607,17 +757,95 @@ def select_emplacement(
         )
 
     # Relaxed clearance fallback strictly anchored on the active target so target 3 and target 4
-    # still get distinct valid in-range tiles even in tight corners.
+    # still get distinct valid in-range tiles even in tight corners — NEVER returning a blocked tile!
     anchor = targets[0]
     tx, ty = anchor[0], anchor[1]
     vx, vy = home[0] - tx, home[1] - ty
     vnorm = math.hypot(vx, vy) or 1.0
     rad = max(6.0, min(engine_reach * 0.85, vnorm))
-    fb = (
+    fb_seed = (
         max(lo_bound, min(hi_bound, round(tx + (vx / vnorm) * rad))),
         max(lo_bound, min(hi_bound, round(ty + (vy / vnorm) * rad))),
     )
+
+    fb: tuple[int, int] | None = fb_seed if fb_seed not in blocked_set else None
+    if fb is None and candidates:
+        # Pick the best unblocked explicit/generated candidate nearest to anchor/home
+        fb = min(
+            candidates,
+            key=lambda pt: (
+                -sum(t[2] for t in in_reach(pt, targets, raw_reach)),
+                (pt[0] - fb_seed[0]) ** 2 + (pt[1] - fb_seed[1]) ** 2,
+                (pt[0] - home[0]) ** 2 + (pt[1] - home[1]) ** 2,
+                pt[0],
+                pt[1],
+            ),
+        )
+    if fb is None:
+        # Expanding unblocked ring search around `fb_seed` (prefers tiles still reaching a target)
+        max_ring = min(24, max(8, int(math.ceil(raw_reach))))
+        any_unblocked: tuple[int, int] | None = None
+        for r in range(1, max_ring + 1):
+            ring_hits: list[tuple[tuple[int, int, int, int], tuple[int, int]]] = []
+            for dx in range(-r, r + 1):
+                for dy in (-r, r) if abs(dx) < r else range(-r, r + 1):
+                    cx = fb_seed[0] + dx
+                    cy = fb_seed[1] + dy
+                    if not (lo_bound <= cx <= hi_bound and lo_bound <= cy <= hi_bound):
+                        continue
+                    pt = (cx, cy)
+                    if pt in blocked_set:
+                        continue
+                    if any_unblocked is None:
+                        any_unblocked = pt
+                    if in_reach(pt, targets, raw_reach):
+                        ring_hits.append(
+                            (
+                                (
+                                    dx * dx + dy * dy,
+                                    (cx - home[0]) ** 2 + (cy - home[1]) ** 2,
+                                    cx,
+                                    cy,
+                                ),
+                                pt,
+                            )
+                        )
+            if ring_hits:
+                ring_hits.sort(key=lambda item: item[0])
+                fb = ring_hits[0][1]
+                break
+        if fb is None:
+            # Relaxed angular sweep around anchor across multiple radii skipping blocked tiles
+            base_ang = math.atan2(vy / vnorm, vx / vnorm)
+            for r_frac in (0.95, 0.80, 0.65, 0.50, 0.35, 0.20):
+                arad = max(2.0, min(raw_reach, raw_reach * r_frac))
+                for deg in range(0, 360, 15):
+                    ang = base_ang + math.radians(deg)
+                    cx = max(lo_bound, min(hi_bound, round(tx + arad * math.cos(ang))))
+                    cy = max(lo_bound, min(hi_bound, round(ty + arad * math.sin(ang))))
+                    pt = (cx, cy)
+                    if pt not in blocked_set:
+                        fb = pt
+                        break
+                if fb is not None:
+                    break
+        if fb is None:
+            fb = any_unblocked
+    if fb is None:
+        return None
+
     hit_targets = tuple(in_reach(fb, targets, raw_reach))
+    fx, fy = fb
+    fb_shooters = 0
+    for sx, sy, sr in shooters:
+        dx = fx - sx
+        if dx > sr or dx < -sr:
+            continue
+        dy = fy - sy
+        if dy > sr or dy < -sr:
+            continue
+        if dx * dx + dy * dy <= sr * sr:
+            fb_shooters += 1
     return EmplacementChoice(
         place=fb,
         target_slot=active_target,
@@ -625,7 +853,7 @@ def select_emplacement(
         engine_reach=engine_reach,
         raw_reach=raw_reach,
         target_value=float(sum(t[2] for t in hit_targets)),
-        shooters=sum(1 for sx, sy, sr in shooters if covers(sx, sy, sr, fb)),
+        shooters=fb_shooters,
         in_range_targets=hit_targets,
         used_fallback=True,
     )

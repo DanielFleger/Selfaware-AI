@@ -1,12 +1,8 @@
 name: Offline framework
 
 on:
-  push:
-    # Run cloud CI only on main, PRs to main, or manual dispatch — run tools/run_ci_local.ps1
-    # offline before pushing feature branches so cloud runners and emails are never spammed.
-    branches: [main]
-  pull_request:
-    branches: [main]
+  # Run cloud CI strictly on demand via manual dispatch — all day-to-day verification runs
+  # offline via tools/run_ci_local.ps1 so cloud runners and email alerts are never spammed.
   workflow_dispatch:
 
 concurrency:

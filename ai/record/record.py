@@ -192,6 +192,7 @@ VERBS = (
     "move",  # "units" walk to the tile "to", on their way to something; "runs": they are kept there and stay men who run
     "attack",  # "units" attack the unit "target"
     "attack_ground",  # "units" attack the ground or terrain wall at the tile "to"
+    "attack_building",  # "units" attack the building "building" with correlated UID check
     "burn",  # "units" attack the building "building": her slaves light it
     "raze",  # "units" attack the building "building": her assassins tear it down
     "dig",  # "units" dig the moat marked at the tile "to"

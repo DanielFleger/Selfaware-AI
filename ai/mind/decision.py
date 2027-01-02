@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import weakref
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -32,6 +33,7 @@ from types import MappingProxyType
 from typing import Any
 
 from ai import facts
+from ai.brain import battle
 from ai.mind.beliefs import ROLE_NAMES, SeatBeliefTracker
 from ai.mind.profile import CASTLE_PHASES, AIPackV2
 from ai.mind.store import ConceptStore
@@ -77,6 +79,20 @@ LAUNCH_LCB_FLOOR = 0.52
 SUSTAIN_LCB_FLOOR = 0.36
 LORD_FINISH_ENEMY_HP_FRAC = 0.35
 LORD_FINISH_MIN_UNITS = 2
+
+# Nearby third-party home-risk check radius for per-target FFA attack commitment (Opus #1).
+FFA_HOME_RISK_RADIUS = 85
+
+# Bounded, gentle late-game stalemate escalation (Opus #1): strictly 0.0 during early/mid-game
+# (<= 8000 ticks) and strictly disabled when outmatched (`l0_win_prob < 0.44`) or in home crisis,
+# so two cautious AIs at exact parity eventually break late-game deadlocks without disrupting
+# early-game caution or existing Wave 9-12 parity tests.
+PARITY_ESCALATION_START_TICK = 8000
+PARITY_ESCALATION_FULL_TICK = 28000
+PARITY_ESCALATION_MIN_WIN_PROB = 0.44
+PARITY_ESCALATION_MIN_UNITS = 12
+PARITY_ESCALATION_MAX_BONUS = 0.15
+PARITY_ESCALATION_UNCERTAINTY_DAMP = 0.35
 
 # Crisp Hand contract for Mind `fear_target` & `tax_mode` outputs (Stage 2 `ai/run.py` wiring):
 FEAR_TARGET_RANGE: tuple[int, int] = (-5, 5)
@@ -137,6 +153,7 @@ HAND_CONSUMED_FIELDS: Mapping[str, tuple[str, ...]] = MappingProxyType(
             "primary_role",
             "squad_fronts",
             "commit_attack",
+            "target_slot",
             "assault_active",
             "lord_finish_active",
             "recall_mode",
@@ -201,6 +218,8 @@ TELEMETRY_ONLY_FIELDS: Mapping[str, tuple[str, ...]] = MappingProxyType(
             "launch_lcb_floor",
             "sustain_lcb_floor",
             "enemy_lord_hp_ratio",
+            "home_risk_hp",
+            "parity_escalation_bonus",
             "f8_wave_read",
             "f10_shot_foresight",
         ),
@@ -660,72 +679,271 @@ def load_engine_config(
     )
 
 
-# Counter matrix: counter_table[own_role][enemy_role] -> effectiveness multiplier.
-# Grounded in ai/catalog/tactics.json (`mil.counter_pick`) and OpenSHC damage tables.
+# Canonical tactical role counter matrix (`counter_table[own_role][enemy_role]`).
+# Grounded in ai/catalog/tactics.json (`mil.counter_pick`) and OpenSHC damage tables,
+# dynamically modulated from live `rules` unit gold/HP/damage/range via
+# `role_counter_matrix_for_rules(rules)`.
 ROLE_COUNTER_MATRIX: Mapping[str, Mapping[str, float]] = MappingProxyType(
     {
         "stealth_strike": MappingProxyType(
             {
-                "stealth_strike": 1.0,
-                "fire_raider": 1.1,
-                "ranged_dps": 1.35,
-                "heavy_melee": 1.45,
-                "siege_breach": 1.55,
+                "stealth_strike": 1.00,
+                "fire_raider": 1.10,
+                "ranged_dps": 1.44,
+                "heavy_melee": 1.46,
+                "siege_breach": 1.58,
                 "mobile_skirmish": 0.90,
             }
         ),
         "fire_raider": MappingProxyType(
             {
                 "stealth_strike": 0.85,
-                "fire_raider": 1.0,
+                "fire_raider": 1.00,
                 "ranged_dps": 0.70,
-                "heavy_melee": 0.80,
+                "heavy_melee": 0.78,
                 "siege_breach": 1.35,
-                "mobile_skirmish": 0.75,
+                "mobile_skirmish": 0.72,
             }
         ),
         "ranged_dps": MappingProxyType(
             {
-                "stealth_strike": 0.95,
-                "fire_raider": 1.55,
-                "ranged_dps": 1.0,
-                "heavy_melee": 1.45,
+                "stealth_strike": 0.98,
+                "fire_raider": 1.62,
+                "ranged_dps": 1.00,
+                "heavy_melee": 1.48,
                 "siege_breach": 1.25,
-                "mobile_skirmish": 1.15,
+                "mobile_skirmish": 1.42,
             }
         ),
         "heavy_melee": MappingProxyType(
             {
-                "stealth_strike": 0.90,
-                "fire_raider": 1.40,
-                "ranged_dps": 1.35,
-                "heavy_melee": 1.0,
-                "siege_breach": 1.25,
-                "mobile_skirmish": 1.05,
+                "stealth_strike": 1.36,
+                "fire_raider": 1.38,
+                "ranged_dps": 1.42,
+                "heavy_melee": 1.00,
+                "siege_breach": 1.28,
+                "mobile_skirmish": 1.30,
             }
         ),
         "siege_breach": MappingProxyType(
             {
                 "stealth_strike": 0.65,
                 "fire_raider": 0.85,
-                "ranged_dps": 1.30,
-                "heavy_melee": 1.10,
-                "siege_breach": 1.0,
+                "ranged_dps": 1.34,
+                "heavy_melee": 1.12,
+                "siege_breach": 1.00,
                 "mobile_skirmish": 0.70,
             }
         ),
         "mobile_skirmish": MappingProxyType(
             {
-                "stealth_strike": 1.25,
-                "fire_raider": 1.45,
-                "ranged_dps": 1.30,
-                "heavy_melee": 0.95,
-                "siege_breach": 1.40,
-                "mobile_skirmish": 1.0,
+                "stealth_strike": 1.28,
+                "fire_raider": 1.28,
+                "ranged_dps": 1.08,
+                "heavy_melee": 0.94,
+                "siege_breach": 1.48,
+                "mobile_skirmish": 1.00,
             }
         ),
     }
 )
+
+# Representative recruitable unit sets per abstract military role for live-rules counter derivation.
+_ROLE_REP_UNITS: Mapping[str, tuple[int, ...]] = MappingProxyType(
+    {
+        "stealth_strike": (facts.ASSASSIN,),
+        "fire_raider": (facts.SLAVE, facts.FIRE_THROWER),
+        "ranged_dps": (facts.CROSSBOWMAN, facts.ARAB_ARCHER, facts.ARCHER, facts.SLINGER),
+        "heavy_melee": (
+            facts.SWORDSMAN,
+            facts.ARAB_SWORDSMAN,
+            facts.PIKEMAN,
+            facts.MACEMAN,
+            facts.SPEARMAN,
+        ),
+        "siege_breach": (facts.CATAPULT, facts.TREBUCHET, facts.BATTERING_RAM),
+        "mobile_skirmish": (facts.HORSE_ARCHER, facts.KNIGHT),
+    }
+)
+
+# Baseline Vanilla effective gold costs (gold + approximate kit value) when `rules` omits an entry.
+_ROLE_BASELINE_UNIT_COSTS: Mapping[int, float] = MappingProxyType(
+    {
+        facts.ARCHER: 32.0,
+        facts.CROSSBOWMAN: 75.0,
+        facts.SPEARMAN: 22.0,
+        facts.PIKEMAN: 75.0,
+        facts.MACEMAN: 65.0,
+        facts.SWORDSMAN: 95.0,
+        facts.KNIGHT: 115.0,
+        facts.CATAPULT: 150.0,
+        facts.TREBUCHET: 150.0,
+        facts.BATTERING_RAM: 150.0,
+        facts.ARAB_ARCHER: 75.0,
+        facts.SLAVE: 5.0,
+        facts.SLINGER: 12.0,
+        facts.ASSASSIN: 60.0,
+        facts.HORSE_ARCHER: 80.0,
+        facts.ARAB_SWORDSMAN: 80.0,
+        facts.FIRE_THROWER: 100.0,
+    }
+)
+
+_ROLE_COUNTER_CACHE: dict[int, tuple[weakref.ref, Mapping[str, Mapping[str, float]]]] = {}
+_VANILLA_PAIR_EFF_CACHE: dict[tuple[str, str], float] | None = None
+
+
+def _unit_live_effective_cost(uid: int, rules: Any) -> float:
+    base = float(_ROLE_BASELINE_UNIT_COSTS.get(uid, 60.0))
+    if rules is None:
+        return base
+    costs = getattr(rules, "unit_gold_cost", None) or getattr(rules, "unit_prices", None)
+    if isinstance(costs, Mapping) and costs.get(uid) is not None:
+        gold = float(costs[uid])
+        # European barracks units also carry equipment/horse overhead beyond raw recruit gold
+        req = facts.EURO_UNIT_REQUIREMENTS.get(uid)
+        if req is not None:
+            equip_overhead = max(0.0, base - float(req["gold"]))
+            return max(5.0, gold + 0.50 * equip_overhead)
+        return max(5.0, gold)
+    return base
+
+
+def _role_pair_stat_efficiency(
+    own_role: str,
+    enemy_role: str,
+    table: Mapping[str, Any],
+    rules: Any,
+) -> float:
+    """Compute live cost-normalized combat effectiveness of `own_role` vs `enemy_role`."""
+    health = table.get("health") or {}
+    melee = table.get("melee") or {}
+    shots = table.get("shots") or {}
+    reach = table.get("reach") or {}
+    own_units = _ROLE_REP_UNITS[own_role]
+    enemy_units = _ROLE_REP_UNITS[enemy_role]
+
+    if own_role == "siege_breach":
+        # Siege breach value scales with live catapult/trebuchet reach vs enemy shooter reach
+        siege_rng = 0.5 * (
+            float(
+                (getattr(rules, "unit_range", None) or {}).get(facts.CATAPULT, 75)
+                if rules is not None
+                else 75
+            )
+            + float(
+                (getattr(rules, "unit_range", None) or {}).get(facts.TREBUCHET, 85)
+                if rules is not None
+                else 85
+            )
+        )
+        shooter_rng = float(reach.get(facts.CROSSBOWMAN, 54))
+        return max(0.4, siege_rng / max(20.0, shooter_rng))
+
+    pair_scores: list[float] = []
+    for o_u in own_units:
+        o_hp = float(health.get(o_u, 10000))
+        o_cost = _unit_live_effective_cost(o_u, rules)
+        o_rng = float(reach.get(o_u, 0))
+        o_shot_row = shots.get(o_u) or {}
+        o_melee_row = melee.get(o_u) or {}
+        best_vs_enemies: list[float] = []
+        for e_u in enemy_units:
+            e_hp = float(health.get(e_u, 10000))
+            e_cost = _unit_live_effective_cost(e_u, rules)
+            e_rng = float(reach.get(e_u, 0))
+            e_shot_row = shots.get(e_u) or {}
+            e_melee_row = melee.get(e_u) or {}
+
+            # Own offensive DPS proxy against e_u (ranged volleys + melee)
+            o_melee_dps = float(o_melee_row.get(e_u, 15))
+            o_ranged_dps = float(o_shot_row.get(e_u, 0.0)) * (
+                120.0 if o_u == facts.CROSSBOWMAN else (45.0 if o_u == facts.SLINGER else 70.0)
+            )
+            if o_rng > 0:
+                range_factor = 0.75 + 0.25 * min(1.4, o_rng / 48.0)
+                o_dps = max(o_melee_dps, o_ranged_dps * range_factor)
+            else:
+                o_dps = o_melee_dps
+
+            # Enemy offensive DPS proxy against o_u
+            e_melee_dps = float(e_melee_row.get(o_u, 15))
+            e_ranged_dps = float(e_shot_row.get(o_u, 0.0)) * (
+                120.0 if e_u == facts.CROSSBOWMAN else (45.0 if e_u == facts.SLINGER else 70.0)
+            )
+            if e_rng > 0:
+                e_range_factor = 0.75 + 0.25 * min(1.4, e_rng / 48.0)
+                e_dps = max(e_melee_dps, e_ranged_dps * e_range_factor)
+            else:
+                e_dps = e_melee_dps
+
+            # Lanchester-like cost-normalized exchange ratio: (own_hp*own_dps/own_cost) / (e_hp*e_dps/e_cost)
+            own_eff = (o_hp * max(5.0, o_dps)) / max(5.0, o_cost * o_cost)
+            enemy_eff = (e_hp * max(5.0, e_dps)) / max(5.0, e_cost * e_cost)
+            ratio = math.sqrt(max(0.05, own_eff) / max(0.05, enemy_eff))
+            best_vs_enemies.append(max(0.35, min(2.50, ratio)))
+        if best_vs_enemies:
+            pair_scores.append(sum(best_vs_enemies) / float(len(best_vs_enemies)))
+    if not pair_scores:
+        return 1.0
+    # Favor the best counter-unit(s) available in `own_role` (top-2 average) so a role carrying
+    # a strong counter (e.g. Swordsman vs Maceman, Crossbow vs Heavy) gets full credit.
+    pair_scores.sort(reverse=True)
+    top = pair_scores[: min(2, len(pair_scores))]
+    return sum(top) / float(len(top))
+
+
+def _vanilla_pair_efficiencies() -> dict[tuple[str, str], float]:
+    global _VANILLA_PAIR_EFF_CACHE
+    if _VANILLA_PAIR_EFF_CACHE is None:
+        base_tbl = battle.table_for_rules(None)
+        _VANILLA_PAIR_EFF_CACHE = {
+            (o_r, e_r): _role_pair_stat_efficiency(o_r, e_r, base_tbl, None)
+            for o_r in ROLE_NAMES
+            for e_r in ROLE_NAMES
+        }
+    return _VANILLA_PAIR_EFF_CACHE
+
+
+def role_counter_matrix_for_rules(rules: Any = None) -> Mapping[str, Mapping[str, float]]:
+    """Derive a balance-aware role counter matrix from live `rules` unit gold/HP/damage/range.
+
+    Under Vanilla (`rules is None` or unmodded), returns canonical `ROLE_COUNTER_MATRIX`.
+    Under modded balances (e.g. Ascension 1.2.0), modulates every `(own_role, enemy_role)` entry
+    using live `rules` unit stat efficiency ratios relative to Vanilla so price/HP/damage/range
+    changes directly shift counter-role attractiveness!
+    """
+    if rules is None or getattr(rules, "is_modded", None) is False:
+        return ROLE_COUNTER_MATRIX
+    if getattr(rules, "provenance", None) == "openshc_141_base":
+        return ROLE_COUNTER_MATRIX
+
+    rid = id(rules)
+    cached = _ROLE_COUNTER_CACHE.get(rid)
+    if cached is not None and cached[0]() is rules:
+        return cached[1]
+
+    live_tbl = battle.table_for_rules(rules)
+    van_eff = _vanilla_pair_efficiencies()
+    derived: dict[str, Mapping[str, float]] = {}
+    for o_r in ROLE_NAMES:
+        row: dict[str, float] = {}
+        for e_r in ROLE_NAMES:
+            base_val = float(ROLE_COUNTER_MATRIX[o_r][e_r])
+            live_val = _role_pair_stat_efficiency(o_r, e_r, live_tbl, rules)
+            ref_val = max(1e-6, van_eff[(o_r, e_r)])
+            # Bounded smooth modulation from live stat shift (0.72x .. 1.38x)
+            shift = max(0.72, min(1.38, (live_val / ref_val) ** 0.55))
+            row[e_r] = round(max(0.50, min(1.95, base_val * shift)), 4)
+        derived[o_r] = MappingProxyType(row)
+    result = MappingProxyType(derived)
+    try:
+        ref = weakref.ref(rules, lambda _r, _id=rid: _ROLE_COUNTER_CACHE.pop(_id, None))
+        _ROLE_COUNTER_CACHE[rid] = (ref, result)
+    except TypeError:
+        pass
+    return result
+
 
 PHASE_INDEX: Mapping[str, int] = MappingProxyType(
     {phase: idx for idx, phase in enumerate(CASTLE_PHASES)}
@@ -801,6 +1019,8 @@ class DecisionContext:
     session_id: str | None = None
     fallback_preference: str | None = None
     unit_gold_costs: Mapping[int, int] | None = None
+    rules: Any = None
+    target_slot: int | None = None
     campaign_active: bool = False
     lord_finish_active: bool = False
     enemy_lord_hp_ratio: float | None = None
@@ -1042,6 +1262,7 @@ class DecisionBundle:
                 "primary_role": mil_p.get("primary_role", "heavy_melee"),
                 "squad_fronts": int(mil_p.get("squad_fronts", 1) or 1),
                 "commit_attack": bool(mil_p.get("commit_attack", False)),
+                "target_slot": mil_p.get("target_slot"),
                 "assault_active": bool(mil_p.get("assault_active", False)),
                 "lord_finish_active": bool(mil_p.get("lord_finish_active", False)),
                 "recall_mode": str(mil_p.get("recall_mode", "none")),
@@ -1526,6 +1747,7 @@ class MindEngine:
         enemy_units_list: list[Any] = []
         ally_units_list: list[Any] = []
         enemy_hp_by_slot: dict[int, int] = {}
+        enemy_unit_positions_by_slot: dict[int, list[tuple[int, int, int]]] = {}
         ally_combat_hp = 0
         for fu in seat_view.visible_foreign_units:
             owner = fu.owner
@@ -1540,6 +1762,7 @@ class MindEngine:
                 if is_combat:
                     enemy_combat_hp += hp
                     enemy_hp_by_slot[owner] = enemy_hp_by_slot.get(owner, 0) + hp
+                    enemy_unit_positions_by_slot.setdefault(owner, []).append((fu.x, fu.y, hp))
                     if home is not None:
                         dx = fu.x - home_x
                         if dx < 0:
@@ -1565,34 +1788,96 @@ class MindEngine:
         lord_hp = seat_view.own_lord.health if seat_view.own_lord is not None else ctx.lord_max_hp
         lord_hp_frac = lord_hp / float(max(1, ctx.lord_max_hp))
 
-        # Coalition-aware offensive win probability:
-        # - Solo FFA enemies (`team == 0` or distinct teams) are evaluated as independent coalitions
-        #   so we never sum unrelated FFA opponents simultaneously.
-        # - Allied enemy coalitions (same `team > 0`, e.g. 1v3 coalition or 2v2) account for
+        # Per-target FFA & coalition-aware offensive win probability (Opus #1):
+        # - Solo FFA enemies (`team == 0` or distinct enemy teams) are evaluated against the
+        #   BEST/CHOSEN target coalition (weakest viable or `ctx.target_slot`), NOT averaged across
+        #   all unrelated FFA neighbors (which caused all 5 packs to refuse attacking a 5-archer
+        #   neighbor whenever two 60-man far neighbors existed!).
+        # - Paired with an explicit separate home-risk check against nearby third-party threats
+        #   (`FFA_HOME_RISK_RADIUS` tiles of own keep and away from their own keep).
+        # - Allied enemy coalitions (single enemy team > 0, e.g. 1v3 coalition or 2v2) preserve
         #   same-team reinforcement strength (`weakest_member + 0.50 * teammates`), while our own
-        #   allied seats contribute symmetric `0.50 * ally_combat_hp` support in 2v2!
+        #   allied seats contribute symmetric `0.50 * ally_combat_hp` support in 2v2.
         coalition_members: dict[tuple[str, int], list[int]] = {}
         for eslot, eseat in enemy_slots.items():
             eteam = getattr(eseat, "team", 0)
             ckey = ("team", int(eteam)) if eteam and int(eteam) > 0 else ("solo", int(eslot))
             coalition_members.setdefault(ckey, []).append(eslot)
+
+        selected_target_slot: int | None = None
+        selected_coalition_slots: set[int] = set()
+        home_risk_hp = 0.0
+
         if coalition_members:
-            coalition_eff_hps: list[float] = []
-            for members in coalition_members.values():
-                member_hps = [float(enemy_hp_by_slot.get(s, 0)) for s in members]
+            coalition_evals: list[tuple[tuple[str, int], list[int], float, int, int]] = []
+            for ckey, members in coalition_members.items():
+                sorted_members = sorted(members)
+                member_hps = [float(enemy_hp_by_slot.get(s, 0)) for s in sorted_members]
                 if len(member_hps) == 1:
-                    coalition_eff_hps.append(member_hps[0])
+                    c_eff_hp = member_hps[0]
+                    rep_slot = sorted_members[0]
                 else:
                     team_sum = sum(member_hps)
                     min_m = min(member_hps)
-                    coalition_eff_hps.append(min_m + 0.50 * (team_sum - min_m))
-            target_enemy_hp = sum(coalition_eff_hps) / float(len(coalition_eff_hps))
+                    c_eff_hp = min_m + 0.50 * (team_sum - min_m)
+                    rep_slot = min(
+                        sorted_members,
+                        key=lambda s: (enemy_hp_by_slot.get(s, 0), s),
+                    )
+                dist_anchor = 10**6
+                if home is not None:
+                    for s_m in sorted_members:
+                        e_seat = enemy_slots.get(s_m)
+                        anchor = (e_seat.keep or e_seat.lord_tile) if e_seat is not None else None
+                        if anchor is not None:
+                            d_a = _chebyshev(home, anchor)
+                            if d_a < dist_anchor:
+                                dist_anchor = d_a
+                coalition_evals.append((ckey, sorted_members, c_eff_hp, dist_anchor, rep_slot))
+
+            chosen_eval = None
+            if ctx.target_slot is not None:
+                for item in coalition_evals:
+                    if int(ctx.target_slot) in item[1]:
+                        chosen_eval = item
+                        selected_target_slot = int(ctx.target_slot)
+                        break
+            if chosen_eval is None:
+                # Choose weakest viable target coalition (tiebreak by nearest to home, then lowest slot)
+                chosen_eval = min(
+                    coalition_evals,
+                    key=lambda item: (item[2], item[3], item[4]),
+                )
+                selected_target_slot = chosen_eval[4]
+
+            selected_coalition_slots = set(chosen_eval[1])
+            target_enemy_hp = float(chosen_eval[2])
+
+            # Separate home-risk check against nearby third-party threats (FFA multi-coalition only)
+            if len(coalition_evals) >= 2 and home is not None:
+                for other_slot, u_list in enemy_unit_positions_by_slot.items():
+                    if other_slot in selected_coalition_slots:
+                        continue
+                    o_seat = enemy_slots.get(other_slot)
+                    o_keep = (o_seat.keep or o_seat.lord_tile) if o_seat is not None else None
+                    for ux, uy, uhp in u_list:
+                        d_home = _chebyshev((ux, uy), home)
+                        if d_home <= FFA_HOME_RISK_RADIUS:
+                            d_own = _chebyshev((ux, uy), o_keep) if o_keep is not None else 10**6
+                            # Count third-party units that have left their own keep (or are closer to us)
+                            if d_own > threat_rad or d_home < d_own:
+                                home_risk_hp += float(uhp)
         else:
             target_enemy_hp = float(enemy_combat_hp)
+
         effective_own_hp = float(own_combat_hp) + (
             0.50 * float(ally_combat_hp) if has_allies else 0.0
         )
-        l0_win_prob = (effective_own_hp + 300.0) / float(effective_own_hp + target_enemy_hp + 600.0)
+        # Deduct nearby third-party home-risk reserve before evaluating offense against the chosen FFA target
+        effective_offense_hp = max(0.0, effective_own_hp - 0.65 * home_risk_hp)
+        l0_win_prob = (effective_offense_hp + 300.0) / float(
+            effective_offense_hp + target_enemy_hp + 600.0
+        )
         if eff_f8:
             # F8 computer-AI wave timing advantage strictly against eligible shc_ai seats
             l0_win_prob = min(0.95, l0_win_prob + 0.04)
@@ -1785,10 +2070,12 @@ class MindEngine:
                         else home_defense_power
                     )
                     deficit = max(1, math.ceil(hostile_threat_power * 1.25 - def_base))
+                    max_partial_frac = 0.40 if effective_assault_units >= 16 else 0.45
+                    min_remain_squad = 8 if effective_assault_units >= 16 else 4
                     if (
-                        effective_assault_units >= 12
-                        and deficit <= int(effective_assault_units * 0.40)
-                        and (effective_assault_units - deficit) >= 8
+                        effective_assault_units >= 6
+                        and deficit <= max(1, int(effective_assault_units * max_partial_frac))
+                        and (effective_assault_units - deficit) >= min_remain_squad
                     ):
                         recall_mode = "partial"
                         recall_units_needed = deficit
@@ -1816,10 +2103,12 @@ class MindEngine:
                 else home_defense_power
             )
             deficit = max(1, math.ceil(hostile_threat_power * 1.25 - def_base))
+            max_partial_frac = 0.40 if effective_assault_units >= 16 else 0.45
+            min_remain_squad = 8 if effective_assault_units >= 16 else 4
             if (
-                effective_assault_units >= 12
-                and deficit <= int(effective_assault_units * 0.40)
-                and (effective_assault_units - deficit) >= 8
+                effective_assault_units >= 6
+                and deficit <= max(1, int(effective_assault_units * max_partial_frac))
+                and (effective_assault_units - deficit) >= min_remain_squad
             ):
                 recall_mode = "partial"
                 recall_units_needed = deficit
@@ -1864,11 +2153,24 @@ class MindEngine:
         )
         audit.extend(economy_intent.gates)
 
+        # Focus counter-role composition primarily on our chosen target when multiple enemies exist
+        effective_roles = agg_roles
+        if (
+            selected_target_slot is not None
+            and selected_target_slot in enemy_snaps
+            and len(enemy_snaps) >= 2
+        ):
+            t_roles = enemy_snaps[selected_target_slot].role_comp
+            effective_roles = {
+                r: 0.70 * float(t_roles.get(r, 0.0)) + 0.30 * float(agg_roles.get(r, 0.0))
+                for r in ROLE_NAMES
+            }
+
         # 3. Military domain
         military_intent = self._score_military(
             seat_view,
             ctx,
-            agg_roles,
+            effective_roles,
             agg_posture,
             float(threat_cost_cv.value),
             home_threats,
@@ -1888,6 +2190,8 @@ class MindEngine:
             fallback_pref=active_fallback,
             ready_combat_units=ready_combat_units,
             standing_home_defense_gold=standing_home_defense_gold,
+            target_slot=selected_target_slot,
+            home_risk_hp=home_risk_hp,
         )
         audit.extend(military_intent.gates)
 
@@ -2443,14 +2747,31 @@ class MindEngine:
         fallback_pref: str | None = None,
         ready_combat_units: int | None = None,
         standing_home_defense_gold: float | None = None,
+        target_slot: int | None = None,
+        home_risk_hp: float = 0.0,
     ) -> ScoredIntent:
         mil = self.pack.military
         eco = seat_view.own_economy
         gates: list[GateTrace] = []
 
-        # 1. Counter-adapted role scoring (affinity + weighted Bayesian counter score)
+        # 1. Balance-aware counter-adapted role scoring (Opus #3):
+        # Never multiply `counter_ev` by tiny non-top pack affinities (which locked `sovereign`'s
+        # 2.0 vs 0.35 permanently even at `counter_adaptation_weight=0.98`!). Combine a live-rules
+        # matchup counter score with a bounded pack-identity bias scaled by enemy composition skew
+        # so packs preserve distinct identities on calm/mixed openings while genuinely adapting to
+        # concrete enemy armies (crossbows, macemen, slaves, horse archers, swordsmen, assassins, siege).
         aff = mil.role_affinity.as_mapping()
         eff_counter_w = mil.counter_adaptation_weight * self.wits.counter_adaptation_scale
+        counter_matrix = role_counter_matrix_for_rules(ctx.rules)
+        uniform_p = 1.0 / float(len(ROLE_NAMES))
+        l1_skew = sum(abs(float(agg_roles.get(r, uniform_p)) - uniform_p) for r in ROLE_NAMES)
+        comp_skew = min(1.0, max(0.0, l1_skew / (2.0 * (1.0 - uniform_p))))
+        # Soft-saturating skew activation: uniform/unobserved starts keep pure pack identity,
+        # while genuine skewed enemy armies (`comp_skew >= 0.45`, e.g. massed crossbows/macemen/
+        # slaves/horse archers/assassins/siege) unlock full `eff_counter_w` counter-picking!
+        skew_activation = min(1.0, comp_skew / 0.45)
+        counter_strength = eff_counter_w * skew_activation
+
         role_scores: dict[str, float] = {}
         for role in ROLE_NAMES:
             if role == "stealth_strike" and not self.pack.has_ability("mil.assassins"):
@@ -2460,10 +2781,13 @@ class MindEngine:
                 role_scores[role] = 0.0
                 continue
             counter_ev = sum(
-                agg_roles.get(e_role, 0.0) * ROLE_COUNTER_MATRIX[role][e_role]
-                for e_role in ROLE_NAMES
+                agg_roles.get(e_role, 0.0) * counter_matrix[role][e_role] for e_role in ROLE_NAMES
             )
-            blended = (1.0 - eff_counter_w) * aff[role] + eff_counter_w * (aff[role] * counter_ev)
+            # Fixed schema max affinity (2.0) keeps each role's score strictly independent of
+            # other roles' affinity perturbations (zero Jacobian cross-talk across author axes!)
+            identity_bias = 0.22 * (float(aff[role]) / 2.0)
+            counter_term = 1.0 + 2.60 * (counter_ev - 1.0) + identity_bias
+            blended = (1.0 - counter_strength) * float(aff[role]) + counter_strength * counter_term
             if fallback_pref == "counter_raid" and role == "mobile_skirmish":
                 blended += 0.15
             role_scores[role] = round(blended, 4)
@@ -2562,12 +2886,37 @@ class MindEngine:
             )
         )
 
-        # 4. Risk-quantile commit gate with launch vs sustain hysteresis & Lord-finish lock (Opus P0 #1):
+        # 4. Risk-quantile commit gate with launch vs sustain hysteresis, Lord-finish lock
+        # (Opus P0 #1) & bounded late-game stalemate parity escalation (Opus #1):
         # - Launching a NEW assault requires `lcb >= LAUNCH_LCB_FLOOR` (`0.52`).
         # - An ALREADY-ACTIVE assault sustains down to `SUSTAIN_LCB_FLOOR` (`0.36`).
         # - An engaged Lord-finish push (enemy Lord `<= 0.35` HP with our troops on the Lord)
         #   stays committed unless wiped out (`< LORD_FINISH_MIN_UNITS`) or home keep collapses!
-        lcb_win_prob = l0_win_prob - (mil.risk_quantile - 0.5) * l0_uncertainty
+        # - Slow late-game parity escalation (`tick > 8000`, `ready_combat_units >= 12`,
+        #   `l0_win_prob >= 0.44`, not in home crisis) gently breaks exact-parity stalemates
+        #   without ever affecting early-game caution or pushing losing armies into suicide!
+        parity_escalation_bonus = 0.0
+        eff_uncertainty = l0_uncertainty
+        if (
+            not assault_active
+            and not home_crisis
+            and seat_view.tick > PARITY_ESCALATION_START_TICK
+            and ready_combat_units >= PARITY_ESCALATION_MIN_UNITS
+            and l0_win_prob >= PARITY_ESCALATION_MIN_WIN_PROB
+        ):
+            stalemate_progress = min(
+                1.0,
+                (seat_view.tick - PARITY_ESCALATION_START_TICK)
+                / float(PARITY_ESCALATION_FULL_TICK - PARITY_ESCALATION_START_TICK),
+            )
+            parity_escalation_bonus = round(PARITY_ESCALATION_MAX_BONUS * stalemate_progress, 4)
+            eff_uncertainty = l0_uncertainty * (
+                1.0 - PARITY_ESCALATION_UNCERTAINTY_DAMP * stalemate_progress
+            )
+        lcb_win_prob = min(
+            0.95,
+            l0_win_prob - (mil.risk_quantile - 0.5) * eff_uncertainty + parity_escalation_bonus,
+        )
         lord_finish_wounded = (
             lord_finish_active
             and enemy_lord_hp_ratio is not None
@@ -2592,7 +2941,8 @@ class MindEngine:
                 passed=commit_attack_ok,
                 reason=(
                     f"lcb={lcb_win_prob:.3f} (p={l0_win_prob:.2f}, "
-                    f"u={l0_uncertainty:.2f}, q={mil.risk_quantile:.2f}) >= "
+                    f"u={eff_uncertainty:.2f}, q={mil.risk_quantile:.2f}, "
+                    f"esc={parity_escalation_bonus:.3f}) >= "
                     f"{effective_lcb_floor:.2f} "
                     f"(assault_active={assault_active}, lord_finish={lord_finish_active})"
                 ),
@@ -2602,6 +2952,9 @@ class MindEngine:
                     "l0_win_prob": round(l0_win_prob, 4),
                     "l0_uncertainty": round(l0_uncertainty, 4),
                     "lcb_win_prob": round(lcb_win_prob, 4),
+                    "parity_escalation_bonus": parity_escalation_bonus,
+                    "target_slot": target_slot,
+                    "home_risk_hp": round(home_risk_hp, 2),
                     "launch_lcb_floor": LAUNCH_LCB_FLOOR,
                     "sustain_lcb_floor": SUSTAIN_LCB_FLOOR,
                     "effective_lcb_floor": effective_lcb_floor,
@@ -2692,6 +3045,9 @@ class MindEngine:
                     "role_scores": MappingProxyType(role_scores),
                     "squad_fronts": squad_fronts,
                     "commit_attack": commit_attack_ok,
+                    "target_slot": target_slot,
+                    "home_risk_hp": round(home_risk_hp, 2),
+                    "parity_escalation_bonus": parity_escalation_bonus,
                     "assault_active": assault_active,
                     "lord_finish_active": lord_finish_active,
                     "lcb_win_prob": round(lcb_win_prob, 4),

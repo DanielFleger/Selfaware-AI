@@ -20,6 +20,7 @@ from enum import Enum
 from types import MappingProxyType
 from typing import Any
 
+from tools.league.look_metrics import percentile_p95
 from tools.league.provision_workers import build_launch_args
 from tools.league.verify_install import FAIR_AUSGLEICH_VALUE
 
@@ -309,15 +310,6 @@ class MatchLifecycleMonitor:
 # ---------------------------------------------------------------------------
 # Adaptive Tempo Governor (keeps p95(ticks_per_look) <= 25)
 # ---------------------------------------------------------------------------
-
-
-def percentile_p95(values: Sequence[float]) -> float:
-    """Exact 95th percentile (nearest-rank) of non-empty values."""
-    if not values:
-        return 0.0
-    ordered = sorted(float(v) for v in values)
-    idx = min(len(ordered) - 1, max(0, math.ceil(0.95 * len(ordered)) - 1))
-    return ordered[idx]
 
 
 class TempoGovernor:
@@ -2516,7 +2508,8 @@ def evaluate_live_promotion_batch(
     """Production pipeline: convert live match artifact tuples `(spec, tick1, terminal_eye[, elim_ticks])`
     into fail-closed `MatchOutcome` records and evaluate through `evaluate_competitive_promotion`.
 
-    Always enforces strict terminal `game_over is True` and authoritative `expected_schedule`.
+    Always enforces strict terminal `game_over is True`, authoritative `expected_schedule`, and
+    candidate-bound non-empty valid `champion_fingerprints` (Astra P0.1).
     """
     from tools.league.hillclimb import evaluate_competitive_promotion
 
@@ -2587,11 +2580,12 @@ def evaluate_live_promotion_batch(
             )
         )
     outcomes = tuple(outcomes_list)
+    fps_arg: Any = {} if champion_fingerprints is None else champion_fingerprints
     decision = evaluate_competitive_promotion(
         candidate_id=candidate_id,
         incumbent_id=incumbent_id,
         holdout_outcomes=outcomes,
-        champion_fingerprints={} if champion_fingerprints is None else champion_fingerprints,
+        champion_fingerprints=fps_arg,
         expected_schedule=expected_schedule,
         require_schedule=True,
         **gate_kwargs,

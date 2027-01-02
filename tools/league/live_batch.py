@@ -64,6 +64,12 @@ from ai.corpus.schema import (
     VANILLA,
 )
 from ai.mind.profile import validate_pack
+from tools.league.look_metrics import (
+    compute_per_seat_look_metrics as _compute_per_seat_look_metrics,
+)
+from tools.league.look_metrics import (
+    percentile_p95,
+)
 from tools.league.ratings import (
     DEFAULT_ANCHOR_AGENT,
     DEFAULT_ANCHOR_RATING,
@@ -98,7 +104,6 @@ from tools.league.worker_runner import (
     derive_logik_saat,
     match_outcome_from_live_artifacts,
     normalize_eye_game_over,
-    percentile_p95,
     seed_matches_spec,
     verify_tick1_resources,
 )
@@ -113,12 +118,16 @@ ADDR_AUSGLEICH = 0x01A24A4C
 ADDR_SPIELART = 0x01A245A4
 
 TERMINATION_COMPLETED = "completed"
+TERMINATION_DRAW = "draw"
+TERMINATION_STALEMATE = "stalemate"
 TERMINATION_TICK_CAP = "tick_cap"
 TERMINATION_WALL_TIMEOUT = "wall_timeout"
 TERMINATION_CRASH = "crash"
 ALL_TERMINATIONS: frozenset[str] = frozenset(
     {
         TERMINATION_COMPLETED,
+        TERMINATION_DRAW,
+        TERMINATION_STALEMATE,
         TERMINATION_TICK_CAP,
         TERMINATION_WALL_TIMEOUT,
         TERMINATION_CRASH,
@@ -3303,9 +3312,13 @@ def compute_governed_ratings(
             termination_counts[term] += 1
         elif outcome.status == "completed":
             termination_counts[TERMINATION_COMPLETED] += 1
+        elif outcome.status == "draw":
+            termination_counts[TERMINATION_DRAW] += 1
+        elif outcome.status == "stalemate":
+            termination_counts[TERMINATION_STALEMATE] += 1
         elif outcome.status == "tick_cap":
             termination_counts[TERMINATION_TICK_CAP] += 1
-        elif outcome.metadata.get("failure_reason") == "wall_timeout":
+        elif outcome.status == "hang" or outcome.metadata.get("failure_reason") == "wall_timeout":
             termination_counts[TERMINATION_WALL_TIMEOUT] += 1
         else:
             termination_counts[TERMINATION_CRASH] += 1
@@ -3457,9 +3470,16 @@ def compute_governed_ratings(
     complete_outcomes = [o for pid in sorted(complete_map) for o in complete_map[pid]]
 
     n_complete = len(complete_outcomes)
-    tick_cap_complete = sum(1 for o in complete_outcomes if o.status == "tick_cap")
-    completed_complete = sum(1 for o in complete_outcomes if o.status == "completed")
-    draw_rate = round(tick_cap_complete / n_complete, 4) if n_complete > 0 else 0.0
+    draw_complete = sum(
+        1
+        for o in complete_outcomes
+        if o.status in ("draw", "stalemate", "tick_cap")
+        or (o.status == "completed" and len(set(o.effective_ranks)) == 1)
+    )
+    completed_complete = sum(
+        1 for o in complete_outcomes if o.status == "completed" and len(set(o.effective_ranks)) > 1
+    )
+    draw_rate = round(draw_complete / n_complete, 4) if n_complete > 0 else 0.0
     completed_rate = round(completed_complete / n_complete, 4) if n_complete > 0 else 0.0
 
     contestants: dict[str, dict[str, Any]] = {}
@@ -5289,76 +5309,15 @@ def compute_per_seat_look_metrics(
     max_p95_ticks: float = DEFAULT_MAX_P95_TICKS,
 ) -> dict[str, Any]:
     """Compute per-seat entry, look count, p95 latency, max gap, and blind share clipped cleanly
-    to each seat's terminal or elimination tick (Astra P0 #4)."""
-    seat_list = [int(s) for s in seats]
-    elim_map = {int(k): int(v) for k, v in (elimination_ticks or {}).items()}
-    per_seat_ai_entered: dict[str, bool] = {}
-    per_seat_looks: dict[str, int] = {}
-    per_seat_p95: dict[str, float | None] = {}
-    per_seat_max_gap: dict[str, int | None] = {}
-    per_seat_blind_share: dict[str, float] = {}
-
-    for s in seat_list:
-        raw_ticks = activity_ticks_by_slot.get(s, ())
-        seat_end_tick = max(0, min(int(final_tick), int(elim_map.get(s, final_tick))))
-        # Clip cleanly to `1 <= tk <= seat_end_tick` so post-elimination ghost looks never
-        # inflate look_count, max_gap, p95, or blind_share, and post-elimination silence never
-        # corrupts an eliminated seat's telemetry!
-        ticks = sorted(
-            {
-                int(tk)
-                for tk in raw_ticks
-                if not isinstance(tk, bool)
-                and isinstance(tk, int)
-                and 1 <= int(tk) <= seat_end_tick
-            }
-        )
-        entered_s = len(ticks) > 0
-        per_seat_ai_entered[str(s)] = entered_s
-        per_seat_looks[str(s)] = len(ticks)
-        if len(ticks) >= 2:
-            gaps_s = [ticks[i] - ticks[i - 1] for i in range(1, len(ticks))]
-            per_seat_p95[str(s)] = round(percentile_p95(gaps_s), 1)
-            initial_gap_s = max(0, ticks[0] - 1)
-            trailing_s = max(0, seat_end_tick - ticks[-1])
-            all_gaps_s = list(gaps_s)
-            if initial_gap_s > 0:
-                all_gaps_s.append(initial_gap_s)
-            if trailing_s > 0:
-                all_gaps_s.append(trailing_s)
-            per_seat_max_gap[str(s)] = int(max(all_gaps_s))
-            blind_ticks_s = min(seat_end_tick, sum(g for g in all_gaps_s if g > max_p95_ticks))
-            per_seat_blind_share[str(s)] = round(min(1.0, blind_ticks_s / max(1, seat_end_tick)), 4)
-        else:
-            per_seat_p95[str(s)] = None
-            per_seat_max_gap[str(s)] = None
-            per_seat_blind_share[str(s)] = 1.0
-
-    ai_entered = bool(seat_list) and all(per_seat_ai_entered[str(s)] for s in seat_list)
-    look_count = min(per_seat_looks.values()) if per_seat_looks else 0
-    p95_gap: float | None = (
-        None
-        if (not per_seat_p95 or any(v is None for v in per_seat_p95.values()))
-        else max(float(v) for v in per_seat_p95.values() if v is not None)
+    to each seat's terminal or elimination tick (thin forwarding wrapper to pure
+    `tools.league.look_metrics`)."""
+    return _compute_per_seat_look_metrics(
+        seats,
+        activity_ticks_by_slot,
+        final_tick=final_tick,
+        elimination_ticks=elimination_ticks,
+        max_p95_ticks=max_p95_ticks,
     )
-    max_look_gap_val: int | None = (
-        None
-        if (not per_seat_max_gap or any(v is None for v in per_seat_max_gap.values()))
-        else max(int(v) for v in per_seat_max_gap.values() if v is not None)
-    )
-    max_blind_share_val: float = max(per_seat_blind_share.values()) if per_seat_blind_share else 1.0
-    return {
-        "ai_entered": ai_entered,
-        "look_count": look_count,
-        "p95_ticks_per_look": p95_gap,
-        "max_look_gap_ticks": max_look_gap_val,
-        "max_blind_share": max_blind_share_val,
-        "per_seat_ai_entered": per_seat_ai_entered,
-        "per_seat_looks": per_seat_looks,
-        "per_seat_p95": per_seat_p95,
-        "per_seat_max_gap": per_seat_max_gap,
-        "per_seat_blind_share": per_seat_blind_share,
-    }
 
 
 def run_live_league_batch(

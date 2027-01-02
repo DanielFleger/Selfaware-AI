@@ -57,6 +57,7 @@ from tools.league.diversity import (
     jsd_matrix,
     multi_fingerprint_entropy_bits,
     select_intra_lineage_archive,
+    validate_fingerprint,
 )
 from tools.league.ratings import (
     DEFAULT_24_SLICE_CELLS,
@@ -635,6 +636,77 @@ def _compute_agent_fitness(
     return fit, v_wr, a_wr, slice_wrs
 
 
+def _evaluate_champion_diversity_gate(
+    candidate_id: str,
+    champion_fingerprints: Mapping[str, StrategyFingerprint],
+    *,
+    inter_jsd_hard: float = INTER_JSD_HARD,
+) -> tuple[bool, float, float, list[str], dict[str, tuple[str, ...]]]:
+    """Bind promotion diversity strictly to `candidate_id` with valid non-empty evidence.
+
+    Returns `(diversity_ok, min_pair_jsd, candidate_min_peer_jsd, jsd_violations, fp_errors)`.
+
+    Enforces (Astra P0.1):
+    - `champion_fingerprints` must be a mapping containing `candidate_id` plus >= 1 peer/incumbent.
+    - `candidate_id` AND every incumbent/peer fingerprint MUST pass `validate_fingerprint(...)`
+      (non-empty, finite, non-negative, normalized, positive observed behavioral evidence).
+    - Evaluates candidate vs every incumbent/peer (and all roster pairs) against `inter_jsd_hard`,
+      never passing on unrelated third-party pairs while the candidate is missing or empty.
+    """
+    jsd_violations: list[str] = []
+    fp_errors: dict[str, tuple[str, ...]] = {}
+    if not isinstance(champion_fingerprints, Mapping):
+        jsd_violations.append("missing_candidate_fingerprint")
+        jsd_violations.append("invalid_champion_fingerprints_mapping")
+        return False, 0.0, 0.0, jsd_violations, fp_errors
+
+    names = sorted(champion_fingerprints.keys())
+    if candidate_id not in champion_fingerprints:
+        jsd_violations.append(
+            f"missing_candidate_fingerprint ({candidate_id!r} absent from champion_fingerprints)"
+        )
+
+    peers = [n for n in names if n != candidate_id]
+    if len(peers) < 1:
+        jsd_violations.append(
+            f"insufficient_champion_fingerprints ({len(names)} < 2; need candidate "
+            f"{candidate_id!r} plus >= 1 peer/incumbent)"
+        )
+
+    for name in names:
+        vres = validate_fingerprint(champion_fingerprints[name])
+        if not vres.valid:
+            fp_errors[name] = vres.reasons
+            jsd_violations.append(
+                f"empty_or_invalid_fingerprint:{name} ({', '.join(vres.reasons)})"
+            )
+
+    if jsd_violations:
+        return False, 0.0, 0.0, jsd_violations, fp_errors
+
+    mat = jsd_matrix(champion_fingerprints)
+    candidate_min_peer_jsd = 1.0
+    for peer in peers:
+        d = mat[candidate_id][peer].composite
+        if d < candidate_min_peer_jsd:
+            candidate_min_peer_jsd = d
+        if d < inter_jsd_hard:
+            jsd_violations.append(f"{candidate_id} vs {peer} ({d:.4f} < {inter_jsd_hard:.2f})")
+
+    min_pair_jsd = candidate_min_peer_jsd
+    for i in range(len(peers)):
+        for j in range(i + 1, len(peers)):
+            a, b = peers[i], peers[j]
+            d = mat[a][b].composite
+            if d < min_pair_jsd:
+                min_pair_jsd = d
+            if d < inter_jsd_hard:
+                jsd_violations.append(f"{a} vs {b} ({d:.4f} < {inter_jsd_hard:.2f})")
+
+    diversity_ok = len(jsd_violations) == 0
+    return diversity_ok, min_pair_jsd, candidate_min_peer_jsd, jsd_violations, fp_errors
+
+
 def evaluate_stage2_promotion(
     *,
     candidate_id: str,
@@ -710,26 +782,23 @@ def evaluate_stage2_promotion(
     )
     incumbent_ok = fitness_beats_incumbent and elo_ci_beats_incumbent
 
-    # Hard JSD diversity floor across ALL pairs of champion personalities (requires >= 2 champions!)
-    names = sorted(champion_fingerprints.keys())
-    jsd_violations: list[str] = []
-    if len(names) < 2:
-        min_pair_jsd = 0.0
-        jsd_violations.append(
-            f"insufficient_champion_fingerprints ({len(names)} < 2 required for inter-JSD gate)"
-        )
-    else:
-        mat = jsd_matrix(champion_fingerprints)
-        min_pair_jsd = 1.0
-        for i in range(len(names)):
-            for j in range(i + 1, len(names)):
-                a, b = names[i], names[j]
-                d = mat[a][b].composite
-                if d < min_pair_jsd:
-                    min_pair_jsd = d
-                if d < inter_jsd_hard:
-                    jsd_violations.append(f"{a} vs {b} ({d:.4f} < {inter_jsd_hard:.2f})")
-    diversity_ok = len(names) >= 2 and len(jsd_violations) == 0
+    # Hard JSD diversity floor bound strictly to `candidate_id` + valid non-empty peers
+    (
+        diversity_ok,
+        min_pair_jsd,
+        candidate_min_peer_jsd,
+        jsd_violations,
+        fp_validation_errors,
+    ) = _evaluate_champion_diversity_gate(
+        candidate_id,
+        champion_fingerprints,
+        inter_jsd_hard=inter_jsd_hard,
+    )
+    candidate_fingerprint_ok = (
+        isinstance(champion_fingerprints, Mapping)
+        and candidate_id in champion_fingerprints
+        and candidate_id not in fp_validation_errors
+    )
 
     rejection_reasons: list[str] = []
     if not provenance_ok:
@@ -750,6 +819,9 @@ def evaluate_stage2_promotion(
         i_elo = inc_ci.point_elo if inc_ci is not None else float("nan")
         rejection_reasons.append(f"candidate_elo_ci_low={c_lo:.2f} <= incumbent_elo={i_elo:.2f}")
     if not diversity_ok:
+        for v in jsd_violations:
+            if v.startswith(("missing_candidate_fingerprint", "empty_or_invalid_fingerprint")):
+                rejection_reasons.append(v)
         rejection_reasons.append(f"inter_jsd_hard_violations={jsd_violations}")
 
     promoted = provenance_ok and matches_ok and floor_ok and incumbent_ok and diversity_ok
@@ -777,6 +849,9 @@ def evaluate_stage2_promotion(
         "elo_ci_beats_incumbent": elo_ci_beats_incumbent,
         "lead_balance_floor": floor_msg,
         "floor_ok": floor_ok,
+        "candidate_fingerprint_ok": candidate_fingerprint_ok,
+        "candidate_min_peer_jsd": round(candidate_min_peer_jsd, 4),
+        "fingerprint_validation_errors": dict(fp_validation_errors),
         "min_inter_personality_jsd": round(min_pair_jsd, 4),
         "jsd_violations": jsd_violations,
         "diversity_ok": diversity_ok,
@@ -1071,26 +1146,23 @@ def evaluate_competitive_promotion(
         primary_mode_rating_low = pm_ci.delta_rating_low_95
         primary_mode_ok = pm_ci.n_parent_blocks > 0 and pm_ci.delta_rating_low_95 > 0.0
 
-    # 5. Inter-personality JSD diversity gate
-    names = sorted(champion_fingerprints.keys())
-    jsd_violations: list[str] = []
-    if len(names) < 2:
-        min_pair_jsd = 0.0
-        jsd_violations.append(
-            f"insufficient_champion_fingerprints ({len(names)} < 2 required for inter-JSD gate)"
-        )
-    else:
-        mat = jsd_matrix(champion_fingerprints)
-        min_pair_jsd = 1.0
-        for i in range(len(names)):
-            for j in range(i + 1, len(names)):
-                a, b = names[i], names[j]
-                d = mat[a][b].composite
-                if d < min_pair_jsd:
-                    min_pair_jsd = d
-                if d < inter_jsd_hard:
-                    jsd_violations.append(f"{a} vs {b} ({d:.4f} < {inter_jsd_hard:.2f})")
-    diversity_ok = len(names) >= 2 and len(jsd_violations) == 0
+    # 5. Inter-personality JSD diversity gate bound strictly to `candidate_id` + valid peers
+    (
+        diversity_ok,
+        min_pair_jsd,
+        candidate_min_peer_jsd,
+        jsd_violations,
+        fp_validation_errors,
+    ) = _evaluate_champion_diversity_gate(
+        candidate_id,
+        champion_fingerprints,
+        inter_jsd_hard=inter_jsd_hard,
+    )
+    candidate_fingerprint_ok = (
+        isinstance(champion_fingerprints, Mapping)
+        and candidate_id in champion_fingerprints
+        and candidate_id not in fp_validation_errors
+    )
 
     union_missing_cells = tuple(
         sorted(
@@ -1171,6 +1243,9 @@ def evaluate_competitive_promotion(
     if not mode_regression_ok:
         rejection_reasons.append(f"mode_regression_violations={mode_regressions}")
     if not diversity_ok:
+        for v in jsd_violations:
+            if v.startswith(("missing_candidate_fingerprint", "empty_or_invalid_fingerprint")):
+                rejection_reasons.append(v)
         rejection_reasons.append(f"inter_jsd_hard_violations={jsd_violations}")
 
     promoted = (
@@ -1251,6 +1326,9 @@ def evaluate_competitive_promotion(
         "mode_delta_score_low_95": dict(paired_ci.mode_delta_score_low_95),
         "mode_regressions": mode_regressions,
         "mode_regression_ok": mode_regression_ok,
+        "candidate_fingerprint_ok": candidate_fingerprint_ok,
+        "candidate_min_peer_jsd": round(candidate_min_peer_jsd, 4),
+        "fingerprint_validation_errors": dict(fp_validation_errors),
         "min_inter_personality_jsd": round(min_pair_jsd, 4),
         "jsd_violations": jsd_violations,
         "diversity_ok": diversity_ok,

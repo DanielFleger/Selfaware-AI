@@ -35,6 +35,8 @@ from tools.league.ratings import (
     RatingCI,
     balance_agnostic_fitness,
     check_balance_floor,
+    filter_complete_blocks,
+    filter_complete_parent_blocks_detailed,
     summarize_outcome_health,
     wilson_ci,
 )
@@ -71,7 +73,43 @@ SIMULATED_MODE_LABEL = "SIMULATED (offline surrogate — NOT live Stronghold Cru
 LIVE_MODE_LABEL = "LIVE (Stronghold Crusader match measurements)"
 
 
-def _agent_win_stats(outcomes: Sequence[MatchOutcome]) -> dict[str, dict[str, Any]]:
+def _eligible_report_outcomes(
+    outcomes: Sequence[MatchOutcome],
+    *,
+    require_complete_blocks: bool = True,
+    group_by_parent_block: bool = False,
+    require_mirrored_2v2: bool = True,
+    require_three_order_ffa4: bool = True,
+    expected_schedule: Sequence[Any] | Mapping[str, Any] | None = None,
+) -> tuple[list[MatchOutcome], int]:
+    """Select the exact same eligible block population evaluated by `paired_block_bootstrap_ci`."""
+    if group_by_parent_block:
+        by_block, crash_ex, corr_ex = filter_complete_parent_blocks_detailed(
+            outcomes,
+            require_complete_blocks=require_complete_blocks,
+            require_mirrored_2v2=require_mirrored_2v2,
+            require_three_order_ffa4=require_three_order_ffa4,
+            expected_schedule=expected_schedule,
+        )
+        excluded = crash_ex + corr_ex
+    else:
+        by_block, excluded = filter_complete_blocks(
+            outcomes,
+            require_complete_blocks=require_complete_blocks,
+        )
+    eligible = [o for bid in sorted(by_block) for o in by_block[bid]]
+    return eligible, excluded
+
+
+def _agent_win_stats(
+    outcomes: Sequence[MatchOutcome],
+    *,
+    require_complete_blocks: bool = True,
+    group_by_parent_block: bool = False,
+    require_mirrored_2v2: bool = True,
+    require_three_order_ffa4: bool = True,
+    expected_schedule: Sequence[Any] | Mapping[str, Any] | None = None,
+) -> dict[str, dict[str, Any]]:
     stats: dict[str, dict[str, Any]] = {}
 
     def _bucket(agent: str) -> dict[str, Any]:
@@ -84,7 +122,15 @@ def _agent_win_stats(outcomes: Sequence[MatchOutcome]) -> dict[str, dict[str, An
             }
         return stats[agent]
 
-    for o in outcomes:
+    eligible, _excluded = _eligible_report_outcomes(
+        outcomes,
+        require_complete_blocks=require_complete_blocks,
+        group_by_parent_block=group_by_parent_block,
+        require_mirrored_2v2=require_mirrored_2v2,
+        require_three_order_ffa4=require_three_order_ffa4,
+        expected_schedule=expected_schedule,
+    )
+    for o in eligible:
         if not o.is_scoreable:
             continue
         ranks = o.effective_ranks
@@ -118,10 +164,30 @@ def generate_league_report(
     simulated: bool | None = None,
     anchor_agent: str = DEFAULT_ANCHOR_AGENT,
     min_balance_floor: float = DEFAULT_MIN_BALANCE_FLOOR,
+    require_complete_blocks: bool = True,
+    group_by_parent_block: bool = False,
+    require_mirrored_2v2: bool = True,
+    require_three_order_ffa4: bool = True,
+    expected_schedule: Sequence[Any] | Mapping[str, Any] | None = None,
 ) -> str:
     """Render the complete Markdown `league_report.md` document."""
     health: OutcomeHealthSummary = summarize_outcome_health(outcomes)
-    win_stats = _agent_win_stats(outcomes)
+    eligible_outcomes, excluded_blocks = _eligible_report_outcomes(
+        outcomes,
+        require_complete_blocks=require_complete_blocks,
+        group_by_parent_block=group_by_parent_block,
+        require_mirrored_2v2=require_mirrored_2v2,
+        require_three_order_ffa4=require_three_order_ffa4,
+        expected_schedule=expected_schedule,
+    )
+    win_stats = _agent_win_stats(
+        outcomes,
+        require_complete_blocks=require_complete_blocks,
+        group_by_parent_block=group_by_parent_block,
+        require_mirrored_2v2=require_mirrored_2v2,
+        require_three_order_ffa4=require_three_order_ffa4,
+        expected_schedule=expected_schedule,
+    )
     is_simulated = (
         bool(simulated)
         if simulated is not None
@@ -135,8 +201,9 @@ def generate_league_report(
         f"- **Mode**: {mode_banner}\n"
         f"- **Anchor Rating**: `{anchor_agent} = 1500.0` (Offline MLE Plackett-Luce + Paired-Block Bootstrap 95% CI)\n"
         f"- **Total Matches Recorded**: `{health.total}` (`{health.valid}` valid scoreable incl. "
-        f"`{health.tick_caps}` tick-cap draws; `{health.hangs}` hangs; "
-        f"`{health.crashes}` crashes; `{health.invalid}` invalid)\n"
+        f"`{health.draws}` draws, `{health.stalemates}` stalemates, `{health.tick_caps}` tick-cap draws; "
+        f"`{len(eligible_outcomes)}` eligible complete-block matches, `{excluded_blocks}` tainted/incomplete blocks excluded; "
+        f"`{health.hangs}` hangs; `{health.crashes}` crashes; `{health.invalid}` invalid)\n"
         f"- **Minimum Per-Balance Floor**: `{min_balance_floor:.0%}` on both Vanilla and Ascension\n"
     )
 

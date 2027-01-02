@@ -534,7 +534,9 @@ def _resolve_fight(s=None, fight=None):
 
 POST_TYPE = 8  # source: VillageStudio/lib/gebaeude.json, "laufzeit" of BT_MERCENARYPOST
 ARAB_ARCHER, ARAB_SWORDSMAN, SLAVE = 70, 75, 71  # source: altbestand 2, the unit table
+SLINGER = 72  # source: OpenSHC UnitType.hpp UT_A_SLINGER (72)
 HORSE_ARCHER = 74  # source: OpenSHC UnitType.hpp UT_A_HARCHER (74)
+FIRE_THROWER = 76  # source: OpenSHC UnitType.hpp UT_A_FIRETHROWER (76)
 ASSASSIN = strike.ASSASSIN
 
 # Verified OpenSHC UnitType IDs (OpenSHC/Map/Units/UnitType.hpp & ai/facts.py).
@@ -848,6 +850,39 @@ PRICE = {
     SLAVE: 5,
     ASSASSIN: strike.COSTS,
 }  # source: altbestand 2 and shc-lexicon recruit_tables.json, vanilla gold at the mercenary post
+# Full recruitable mercenary & European barracks Vanilla gold tables (Opus #3).
+# Legacy `PRICE` stays strictly 4-key for backward compatibility; matchup choosers resolve live
+# `rules.unit_gold_cost` over `MERC_PRICE` / `EURO_PRICE` across ALL recruitable unit types.
+MERC_PRICE = {
+    ARAB_ARCHER: 75,
+    SLAVE: 5,
+    SLINGER: 12,
+    ASSASSIN: strike.COSTS,
+    HORSE_ARCHER: 80,
+    ARAB_SWORDSMAN: 80,
+    FIRE_THROWER: 100,
+}
+EURO_PRICE = {
+    22: 12,  # UT_E_ARCHER
+    23: 20,  # UT_E_XBOW
+    24: 8,  # UT_E_SPEAR
+    25: 20,  # UT_E_PIKE
+    26: 20,  # UT_E_MACE
+    27: 40,  # UT_E_SWORD
+    28: 40,  # UT_E_KNIGHT
+}
+ALL_RECRUIT_PRICE = {**MERC_PRICE, **EURO_PRICE}
+MERC_CANDIDATES = (
+    ARAB_ARCHER,
+    SLAVE,
+    SLINGER,
+    ASSASSIN,
+    HORSE_ARCHER,
+    ARAB_SWORDSMAN,
+    FIRE_THROWER,
+)
+EURO_CANDIDATES = (22, 23, 24, 25, 26, 27, 28)
+_FRIENDLY_MELEE_FOR_FIRE_SAFETY = frozenset((*_CAMPAIGN_MELEE, SLAVE, ASSASSIN, 5, 30, 55))
 LORD = 55  # source: src/selfaware/execution/lordschutz.py, type 55
 LORD_AT_HOME = 10  # source: ai/brain/situation.py LORD_AT_HOME - tiles from his keep: farther off a lord has left it
 LORD_KEEPS = 0.5  # source: Daniel 30.12.2026, asked in the session - so much of his health her lord has to keep even when it goes badly
@@ -882,6 +917,13 @@ _LEAD_HOME_MAX_NEW_GOALS = 6  # per-look budget for new distinct safe-ground _le
 _LEAD_HOME_MIN_NON_HARM_GOALS = (
     2  # guaranteed distinct non-harm goals per look so sustained fire_near never starves them
 )
+_LEAD_HOME_MAX_HARM_NEW_GOALS = (
+    6  # hard per-look cap on new distinct reverse-tree searches for endangered units (Astra P0.4)
+)
+_LEAD_HOME_MAX_WEAVE_CALLS = (
+    6  # hard per-look cap on expensive weave.corners() calls (eliminates 7-10s duel stalls)
+)
+_PARTIAL_RECALL_MIN_ARMY = 6  # Opus #1: relax < 16 floor so 0k/2k early armies use partial recall
 _SIEGE_STALL_LOOKS = (
     3  # consecutive looks within <= 2 tiles of origin before rotating standoff waypoint
 )
@@ -973,6 +1015,7 @@ AIM = {
     "move": "to",
     "attack": "target",
     "attack_ground": "to",
+    "attack_building": "building",
     "burn": "building",
     "raze": "building",
     "dig": "to",
@@ -1082,9 +1125,10 @@ def _winning(his, beside, kind):
 
 
 def _resolve_prices(s=None, fight=None, *, prices=None, rules=None):
-    """Resolve live mercenary-post unit prices: explicit `prices` > `s["unit_prices"]` > `rules.unit_gold_cost`
-    > `fight["prices"]` > Vanilla `PRICE` fallback."""
-    resolved = dict(PRICE)
+    """Resolve live mercenary & barracks unit prices: explicit `prices` > `s["unit_prices"]` >
+    `rules.unit_gold_cost` > `fight["prices"]` > Vanilla `ALL_RECRUIT_PRICE` fallback."""
+    resolved = dict(ALL_RECRUIT_PRICE)
+    resolved.update(PRICE)
     table_prices = fight.get("prices") if isinstance(fight, dict) else None
     if table_prices:
         for k, v in table_prices.items():
@@ -1110,23 +1154,74 @@ def _resolve_prices(s=None, fight=None, *, prices=None, rules=None):
     return resolved
 
 
-def cheapest(his, beside, least, gold, peasants, fight=None, *, prices=None, rules=None):
-    """(whom she raises against these fighters, how many): of all kinds she can have at the post those who win beside `beside`, `least`
-    of them at any rate, for the smallest part of what she has. Uses live `prices`/`rules`/`fight["prices"]` when provided."""
+def fire_thrower_safe(beside=None, *, near_own_wooden=False, allow_fire_thrower=None):
+    """Friendly-fire safety gate for `FIRE_THROWER (76)` (Opus #3).
+
+    Fire throwers ignite own wooden buildings and burn friendly melee clumps. When
+    `allow_fire_thrower` is `None` (auto-safety), returns `False` whenever fighting next to own
+    wooden buildings (`near_own_wooden=True`) or alongside friendly melee units in `beside`.
+    """
+    if allow_fire_thrower is not None:
+        return bool(allow_fire_thrower)
+    if near_own_wooden:
+        return False
+    if beside:
+        for k, cnt in beside.items():
+            if cnt and cnt > 0 and int(k) in _FRIENDLY_MELEE_FOR_FIRE_SAFETY:
+                return False
+    return True
+
+
+def cheapest(
+    his,
+    beside,
+    least,
+    gold,
+    peasants,
+    fight=None,
+    *,
+    prices=None,
+    rules=None,
+    candidates=None,
+    include_all_mercs=False,
+    allow_fire_thrower=None,
+    near_own_wooden=False,
+):
+    """(whom she raises against these fighters, how many): of eligible recruitable kinds those who
+    win beside `beside`, `least` of them at any rate, for the smallest part of what she has.
+
+    Uses live `prices`/`rules`/`fight["prices"]` when provided. Pass `include_all_mercs=True` to
+    search all 7 mercenary post types (or explicit `candidates=(...)` for any subset including
+    European barracks units), automatically enforcing friendly-fire safety gating on Fire Throwers
+    (`76`) when fighting near own wooden buildings or friendly melee units.
+    """
 
     def told(kinds):
         return tuple(sorted((kind, n) for kind, n in kinds.items() if n > 0))
 
     table = fight if fight is not None else (fight_for_rules(rules) if rules is not None else FIGHT)
     price_map = _resolve_prices(None, table, prices=prices, rules=rules)
-    candidate_kinds = tuple(PRICE)
-    his, beside, found = told(his), told(beside), []
-    for kind in candidate_kinds:
-        price = price_map.get(kind, PRICE[kind])
+    if candidates is not None:
+        pool = tuple(int(k) for k in candidates)
+    elif include_all_mercs:
+        pool = MERC_CANDIDATES
+    else:
+        pool = tuple(PRICE)
+    if FIRE_THROWER in pool and not fire_thrower_safe(
+        beside, near_own_wooden=near_own_wooden, allow_fire_thrower=allow_fire_thrower
+    ):
+        filtered = tuple(k for k in pool if k != FIRE_THROWER)
+        if filtered:
+            pool = filtered
+
+    his_t, beside_t, found = told(his), told(beside), []
+    his_dict, beside_dict = dict(his_t), dict(beside_t)
+    for kind in pool:
+        price = price_map.get(kind, ALL_RECRUIT_PRICE.get(kind, 80))
         if table is FIGHT:
-            needed_count = _winning(his, beside, kind)
+            needed_count = _winning(his_t, beside_t, kind)
         else:
-            needed_count = battle.needed(dict(his), kind, table, beside=dict(beside))
+            needed_count = battle.needed(his_dict, kind, table, beside=beside_dict)
         number = max(0, least, needed_count)
         part = max(number * price / max(1, gold), number / max(1, peasants))
         found.append((number >= battle.MOST, part, number * price, kind, number))
@@ -1134,10 +1229,397 @@ def cheapest(his, beside, least, gold, peasants, fight=None, *, prices=None, rul
     return kind, number
 
 
+def _euro_max_trainable(
+    unit_type: int,
+    *,
+    buildings=None,
+    goods=None,
+    gold: int = 1000,
+    idle_peasants: int = 20,
+    available_horses: int = 0,
+    pending_recruits=None,
+    price_map=None,
+    skirmish_troops_cost_gold: bool = True,
+) -> int:
+    """Return max trainable count for European barracks `unit_type` under F2/OpenSHC prerequisites."""
+    req = fortress.facts.EURO_UNIT_REQUIREMENTS.get(int(unit_type))
+    if req is None:
+        return 0
+    if buildings is not None:
+        if int(buildings.get(fortress.facts.BARRACKS_TYPE, 0) or 0) < 1:
+            return 0
+        if int(buildings.get(fortress.facts.ARMOURY_TYPE, 0) or 0) < 1:
+            return 0
+        if req["horse"] and int(buildings.get(fortress.facts.STABLES_TYPE, 0) or 0) < 1:
+            return 0
+    pending = pending_recruits or {}
+    pend_total = sum(max(0, int(v or 0)) for v in pending.values())
+    avail_peasants = max(0, int(idle_peasants) - pend_total)
+    if avail_peasants < 1:
+        return 0
+    # Compute remaining weapon, armor, horse, and gold after pending recruits
+    goods_map = goods if goods is not None else {}
+    used_goods: dict[int, int] = {}
+    used_horses = 0
+    used_gold = 0
+    for pk, pcnt in pending.items():
+        cnt = max(0, int(pcnt or 0))
+        if cnt <= 0:
+            continue
+        preq = fortress.facts.EURO_UNIT_REQUIREMENTS.get(int(pk))
+        if preq is None:
+            continue
+        used_goods[preq["weapon"]] = used_goods.get(preq["weapon"], 0) + cnt
+        if preq["armor"] is not None:
+            used_goods[preq["armor"]] = used_goods.get(preq["armor"], 0) + cnt
+        if preq["horse"]:
+            used_horses += cnt
+        if skirmish_troops_cost_gold:
+            pcost = int((price_map or {}).get(int(pk), preq["gold"]))
+            used_gold += pcost * cnt
+
+    limit = avail_peasants
+    if goods is not None:
+        w_rt = req["weapon"]
+        w_avail = max(0, int(goods_map.get(w_rt, 0) or 0) - used_goods.get(w_rt, 0))
+        limit = min(limit, w_avail)
+        if req["armor"] is not None:
+            a_rt = req["armor"]
+            a_avail = max(0, int(goods_map.get(a_rt, 0) or 0) - used_goods.get(a_rt, 0))
+            limit = min(limit, a_avail)
+    if req["horse"]:
+        limit = min(limit, max(0, int(available_horses) - used_horses))
+    if limit <= 0:
+        return 0
+    if skirmish_troops_cost_gold:
+        unit_cost = int((price_map or {}).get(int(unit_type), req["gold"]))
+        avail_gold = max(0, int(gold) - used_gold)
+        if unit_cost > 0:
+            limit = min(limit, avail_gold // unit_cost)
+    return max(0, int(limit))
+
+
+def _stat_efficiency_score(kind: int, table, price_map, *, role_pref: float = 1.0) -> float:
+    """Balance-agnostic solo value proxy when no concrete enemy unit composition is observed yet."""
+    hp = float((table.get("health") or {}).get(kind, 10000))
+    melee_row = (table.get("melee") or {}).get(kind) or {}
+    melee_dps = float(sum(melee_row.values())) / float(len(melee_row)) if melee_row else 15.0
+    shot_row = (table.get("shots") or {}).get(kind) or {}
+    rng = float((table.get("reach") or {}).get(kind, 0))
+    ranged_dps = 0.0
+    if shot_row and rng > 0:
+        avg_shot = float(sum(shot_row.values())) / float(len(shot_row))
+        scale = 120.0 if kind == 23 else (45.0 if kind == SLINGER else 70.0)
+        ranged_dps = avg_shot * scale * (0.75 + 0.25 * min(1.3, rng / 48.0))
+    dps = max(10.0, melee_dps, ranged_dps)
+    price = max(5.0, float(price_map.get(kind, ALL_RECRUIT_PRICE.get(kind, 60))))
+    # Penalize ultra-frail 1-peasant chaff when peasants are scarce via sqrt(hp * dps) / price^0.75
+    return (math.sqrt(hp * dps) / (price**0.72)) * role_pref
+
+
+def choose_counter_unit(
+    enemy_kinds,
+    *,
+    beside=None,
+    least: int = 0,
+    gold: int = 1000,
+    peasants: int = 20,
+    candidates=None,
+    fight=None,
+    prices=None,
+    rules=None,
+    near_own_wooden: bool = False,
+    allow_fire_thrower=None,
+    buildings=None,
+    goods=None,
+    available_horses: int = 0,
+    pending_recruits=None,
+    skirmish_troops_cost_gold: bool = True,
+    max_trainable=None,
+    preferred_kinds=(),
+):
+    """Unified matchup-based unit chooser across Mercenary Post & European Barracks units (Opus #3).
+
+    Evaluates every trainable unit in `candidates` (default: all 7 mercenary post types) against
+    observed `enemy_kinds` using live `rules` prices, live combat table (`fight_for_rules`),
+    peasant & gold budget, weapon stocks (for European barracks units), and Fire Thrower (`76`)
+    friendly-fire safety gating.
+
+    Returns `(unit_type, needed_count)` or `None` when no candidate is trainable.
+    """
+    table = fight if fight is not None else (fight_for_rules(rules) if rules is not None else FIGHT)
+    price_map = _resolve_prices(None, table, prices=prices, rules=rules)
+    pool = tuple(int(k) for k in (candidates if candidates is not None else MERC_CANDIDATES))
+    if FIRE_THROWER in pool and not fire_thrower_safe(
+        beside, near_own_wooden=near_own_wooden, allow_fire_thrower=allow_fire_thrower
+    ):
+        pool = tuple(k for k in pool if k != FIRE_THROWER)
+
+    trainable: list[tuple[int, int]] = []
+    for k in pool:
+        if max_trainable is not None and k in max_trainable:
+            cap = int(max_trainable[k] or 0)
+        elif k in _EURO_BARRACKS_KINDS:
+            cap = _euro_max_trainable(
+                k,
+                buildings=buildings,
+                goods=goods,
+                gold=gold,
+                idle_peasants=peasants,
+                available_horses=available_horses,
+                pending_recruits=pending_recruits,
+                price_map=price_map,
+                skirmish_troops_cost_gold=skirmish_troops_cost_gold,
+            )
+        else:
+            unit_p = int(price_map.get(k, ALL_RECRUIT_PRICE.get(k, 80)))
+            cap = peasants if unit_p <= 0 else min(peasants, max(0, int(gold)) // unit_p)
+        if cap > 0:
+            trainable.append((k, cap))
+    if not trainable:
+        return None
+
+    clean_his = {int(k): int(v) for k, v in (enemy_kinds or {}).items() if v and int(v) > 0}
+    clean_beside = {int(k): int(v) for k, v in (beside or {}).items() if v and int(v) > 0}
+    pref_set = frozenset(int(k) for k in preferred_kinds)
+
+    if not clean_his:
+        best_k = max(
+            trainable,
+            key=lambda item: (
+                _stat_efficiency_score(
+                    item[0],
+                    table,
+                    price_map,
+                    role_pref=(1.15 if item[0] in pref_set else 1.0),
+                ),
+                item[1],
+                -item[0],
+            ),
+        )[0]
+        return best_k, max(1, int(least))
+
+    his_t = tuple(sorted(clean_his.items()))
+    beside_t = tuple(sorted(clean_beside.items()))
+    eff_gold = max(1, int(gold))
+    eff_peasants = max(1, int(peasants))
+    scored = []
+    for k, cap in trainable:
+        price = max(0, int(price_map.get(k, ALL_RECRUIT_PRICE.get(k, 80))))
+        if table is FIGHT:
+            needed_cnt = _winning(his_t, beside_t, k)
+        else:
+            needed_cnt = battle.needed(clean_his, k, table, beside=clean_beside)
+        number = max(0, int(least), int(needed_cnt))
+        # Combined gold & peasant scarcity + slight bonus if trainable stock covers meaningful share
+        gold_part = (number * price) / float(eff_gold)
+        peasant_part = number / float(eff_peasants)
+        part = max(gold_part, peasant_part) + 0.15 * min(gold_part, peasant_part)
+        # Prefer units with enough stock to field the counter wave (without discarding strong counters)
+        stock_coverage = min(1.0, cap / float(max(1, min(number, WAVE))))
+        if stock_coverage < 1.0:
+            part *= 1.0 + 0.35 * (1.0 - stock_coverage)
+        if k in pref_set:
+            part *= 0.94
+        scored.append((number >= battle.MOST, round(part, 6), number * price, number, k))
+    scored.sort()
+    _, _, _, best_num, best_kind = scored[0]
+    return best_kind, best_num
+
+
+def choose_barracks_unit(
+    enemy_kinds=None,
+    *,
+    role: str | None = None,
+    buildings=None,
+    goods=None,
+    gold: int = 1000,
+    idle_peasants: int = 20,
+    available_horses: int = 0,
+    beside=None,
+    rules=None,
+    fight=None,
+    prices=None,
+    pending_recruits=None,
+    skirmish_troops_cost_gold: bool = True,
+):
+    """Balance-aware European Barracks matchup unit chooser for Stage 2 (`ai/run.py`) (Opus #3).
+
+    Evaluates all 7 European barracks units `(22..28)` that satisfy F2 prerequisites (Barracks,
+    Armoury, weapon/armor stock, Stables/horses for Knights, gold & peasants) against live
+    `enemy_kinds`, live `rules` prices & stats, and optional Mind `role`.
+
+    Returns `(unit_type, max_trainable)` or `None` when no barracks unit is trainable.
+    """
+    table = fight if fight is not None else (fight_for_rules(rules) if rules is not None else FIGHT)
+    price_map = _resolve_prices(None, table, prices=prices, rules=rules)
+    caps = {}
+    for k in EURO_CANDIDATES:
+        cap = _euro_max_trainable(
+            k,
+            buildings=buildings,
+            goods=goods,
+            gold=gold,
+            idle_peasants=idle_peasants,
+            available_horses=available_horses,
+            pending_recruits=pending_recruits,
+            price_map=price_map,
+            skirmish_troops_cost_gold=skirmish_troops_cost_gold,
+        )
+        if cap > 0:
+            caps[k] = cap
+    if not caps:
+        return None
+
+    role_pref_map = {
+        "ranged_dps": (23, 22),
+        "heavy_melee": (27, 25, 26, 28, 24),
+        "mobile_skirmish": (28, 26, 22),
+        "siege_breach": (27, 25, 23, 26),
+        "stealth_strike": (26, 27, 23),
+        "fire_raider": (26, 24, 22),
+    }
+    pref = role_pref_map.get(str(role or ""), ())
+    has_obs_enemies = bool(enemy_kinds and any(v and int(v) > 0 for v in enemy_kinds.values()))
+    if not has_obs_enemies and pref:
+        role_caps = tuple(k for k in caps if k in pref)
+        cand_pool = role_caps if role_caps else tuple(caps.keys())
+    else:
+        cand_pool = tuple(caps.keys())
+    chosen = choose_counter_unit(
+        enemy_kinds,
+        beside=beside,
+        gold=gold,
+        peasants=idle_peasants,
+        candidates=cand_pool,
+        fight=table,
+        prices=price_map,
+        rules=rules,
+        max_trainable=caps,
+        preferred_kinds=pref,
+    )
+    if chosen is None:
+        return None
+    kind, _needed = chosen
+    return kind, caps[kind]
+
+
+_ROLE_UNIFIED_CANDIDATES = {
+    "stealth_strike": (ASSASSIN,),
+    "fire_raider": (SLAVE, FIRE_THROWER),
+    "mobile_skirmish": (HORSE_ARCHER, 28, ARAB_ARCHER),
+    "ranged_dps": (23, 22, ARAB_ARCHER, HORSE_ARCHER, SLINGER),
+    "heavy_melee": (27, 25, 28, 26, ARAB_SWORDSMAN, 24),
+    "siege_breach": (27, ARAB_SWORDSMAN, 23, ARAB_ARCHER, 25, HORSE_ARCHER),
+}
+
+
+def choose_role_unit(
+    role: str,
+    *,
+    enemy_kinds=None,
+    has_merc_post: bool = True,
+    has_barracks: bool = False,
+    buildings=None,
+    goods=None,
+    gold: int = 1000,
+    idle_peasants: int = 20,
+    available_horses: int = 0,
+    beside=None,
+    rules=None,
+    fight=None,
+    prices=None,
+    pending_recruits=None,
+    near_own_wooden: bool = False,
+    allow_fire_thrower=None,
+    skirmish_troops_cost_gold: bool = True,
+):
+    """Unified balance-aware role unit chooser across BOTH Mercenary Post & European Barracks (Opus #3).
+
+    For example, for `heavy_melee` when Barracks + weapons are stocked and Ascension prices
+    `ARAB_SWORDSMAN` at 140g, evaluates European Swordsmen (`27`), Pikemen (`25`), Knights (`28`),
+    and Macemen (`26`) right alongside Arab Swordsmen (`75`) using live `rules` prices, stats,
+    weapon stocks, and observed `enemy_kinds`.
+
+    Returns `(unit_type, source)` where `source` is `"barracks"` or `"mercenary"`, or `None`.
+    """
+    table = fight if fight is not None else (fight_for_rules(rules) if rules is not None else FIGHT)
+    price_map = _resolve_prices(None, table, prices=prices, rules=rules)
+    if buildings is not None:
+        has_merc_post = bool(has_merc_post and int(buildings.get(POST_TYPE, 0) or 0) >= 1)
+        has_barracks = bool(
+            int(buildings.get(fortress.facts.BARRACKS_TYPE, 0) or 0) >= 1
+            and int(buildings.get(fortress.facts.ARMOURY_TYPE, 0) or 0) >= 1
+        )
+    raw_cands = _ROLE_UNIFIED_CANDIDATES.get(str(role or ""), (ARAB_ARCHER, 23, 22))
+    pool = []
+    caps = {}
+    for k in raw_cands:
+        if k in _EURO_BARRACKS_KINDS:
+            if not has_barracks:
+                continue
+            cap = _euro_max_trainable(
+                k,
+                buildings=buildings,
+                goods=goods,
+                gold=gold,
+                idle_peasants=idle_peasants,
+                available_horses=available_horses,
+                pending_recruits=pending_recruits,
+                price_map=price_map,
+                skirmish_troops_cost_gold=skirmish_troops_cost_gold,
+            )
+            if cap > 0:
+                pool.append(k)
+                caps[k] = cap
+        else:
+            if not has_merc_post:
+                continue
+            if k == FIRE_THROWER and not fire_thrower_safe(
+                beside, near_own_wooden=near_own_wooden, allow_fire_thrower=allow_fire_thrower
+            ):
+                continue
+            p = price_map.get(k)
+            if p is None:
+                continue
+            cap = idle_peasants if int(p) <= 0 else min(idle_peasants, max(0, int(gold)) // int(p))
+            if cap > 0:
+                pool.append(k)
+                caps[k] = cap
+    if not pool:
+        return None
+
+    has_obs_enemies = bool(enemy_kinds and any(v and int(v) > 0 for v in enemy_kinds.values()))
+    if not has_obs_enemies and str(role or "") == "ranged_dps" and SLINGER in pool:
+        non_slinger = [k for k in pool if k != SLINGER]
+        if non_slinger:
+            pool = non_slinger
+
+    chosen = choose_counter_unit(
+        enemy_kinds,
+        beside=beside,
+        gold=gold,
+        peasants=idle_peasants,
+        candidates=tuple(pool),
+        fight=table,
+        prices=price_map,
+        rules=rules,
+        near_own_wooden=near_own_wooden,
+        allow_fire_thrower=allow_fire_thrower,
+        max_trainable=caps,
+        preferred_kinds=(pool[0],),
+    )
+    if chosen is None:
+        return None
+    kind, _needed = chosen
+    source = "barracks" if kind in _EURO_BARRACKS_KINDS else "mercenary"
+    return kind, source
+
+
 def there(s):
     """{kind: how many} of her men who can meet somebody at her keep or her farms, those on their way to her post among them."""
     kinds, positions = s.get("kinds") or {}, s.get("positions") or {}
-    coming = {k: n for k, n in (s.get("coming") or {}).items() if k in PRICE}
+    coming = {k: n for k, n in (s.get("coming") or {}).items() if k in ALL_RECRUIT_PRICE}
     if not kinds or s.get("home") is None:
         shooters = s.get("home_kinds") or {ARAB_ARCHER: len(s["army"]["ranged"])}
         found = collections.Counter({ARAB_SWORDSMAN: at_home(s)}) + collections.Counter(shooters)
@@ -1194,16 +1676,32 @@ def needs(s, fight=None):
             max(0, heads_of.get(place, 0) - both.get(place, nobody).total() - ranged) + away.total()
         )
         # those at her houses are reckoned on their own: her shooters at the keep are no help against them
-        against += [(place, comers, mine, heads - guard)] if comers or not away else []
-        against += [(place, away, front, heads - guard)] if away else []
-    for place, kinds, beside, least in against:
+        against += [(place, comers, mine, heads - guard, False)] if comers or not away else []
+        against += [(place, away, front, heads - guard, True)] if away else []
+    include_all_mercs = bool(s.get("include_all_mercs", False))
+    near_own_wooden_opt = s.get("near_own_wooden")
+    for place, kinds, beside, least, at_houses in against:
         if (
             not kinds and least > 0
         ):  # of whom she knows only how many they are: a swordsman for each
             wanted.append((least * live_prices[ARAB_SWORDSMAN], least, ARAB_SWORDSMAN, -place))
         elif kinds:
             has = s.get("gold", 0) - GOLD_RESERVE, s.get("idle_peasants", 0)
-            kind, number = cheapest(kinds, beside, least, *has, fight=table, prices=live_prices)
+            eff_near_wooden = (
+                bool(near_own_wooden_opt)
+                if near_own_wooden_opt is not None
+                else bool(at_houses or s.get("mine") or s.get("estate"))
+            )
+            kind, number = cheapest(
+                kinds,
+                beside,
+                least,
+                *has,
+                fight=table,
+                prices=live_prices,
+                include_all_mercs=include_all_mercs,
+                near_own_wooden=eff_near_wooden,
+            )
             wanted.append((number * live_prices[kind], number, kind, -place))
     _, missing, kind, place = max(wanted, default=(0, 0, None, 0))
     if missing > 0:
@@ -1518,21 +2016,92 @@ def ring(home, number, reach):
     return [(round(home[0] + out * math.cos(t)), round(home[1] + out * math.sin(t))) for t in turns]
 
 
-def at_hers(band, estate):
+class _EstateSpatialIndex:
+    """O(E) spatial index over own estate building tiles using `situation.soldier_grid` (Astra P0.4).
+
+    Drops `at_hers` / `raiding` hostile-vs-estate scanning from O(H * E) (~470k pair evaluations in
+    2v2) to O(H + E) with 100% exact Chebyshev (`<= CLASH`) and Euclidean (`<= far`) parity.
+    """
+
+    __slots__ = ("_clash_grid", "_buckets", "_cell_size", "empty")
+
+    def __init__(self, estate):
+        pts = [tuple(mine) for mine in estate] if estate else []
+        self.empty = not pts
+        if self.empty:
+            self._clash_grid = None
+            self._buckets = {}
+            self._cell_size = CLASH
+            return
+        self._clash_grid = situation.soldier_grid(pts, radius=CLASH)
+        cell_size = CLASH
+        buckets: dict[tuple[int, int], list[tuple[int, int]]] = {}
+        for mx, my in pts:
+            buckets.setdefault((mx // cell_size, my // cell_size), []).append((mx, my))
+        self._buckets = buckets
+        self._cell_size = cell_size
+
+    def hit_by(self, at, far_reach=0):
+        if self.empty:
+            return False
+        ax, ay = at[0], at[1]
+        if self._clash_grid.sees(ax, ay):
+            return True
+        if far_reach and far_reach > CLASH:
+            r_sq = far_reach * far_reach
+            span = math.ceil(far_reach / self._cell_size)
+            bx = ax // self._cell_size
+            by = ay // self._cell_size
+            buckets = self._buckets
+            for gx in range(bx - span, bx + span + 1):
+                for gy in range(by - span, by + span + 1):
+                    pts = buckets.get((gx, gy))
+                    if pts is None:
+                        continue
+                    for mx, my in pts:
+                        dx = ax - mx
+                        dy = ay - my
+                        if dx * dx + dy * dy <= r_sq:
+                            return True
+        return False
+
+
+def at_hers(band, estate, *, _estate_index=None):
     """Whether one of the band does harm to a building of hers from where he stands: he is within CLASH tiles of it, or shoots as far
     (situation: "far"). `estate`: the tiles of her buildings."""
+    if not estate:
+        return False
+    tiles = band["tiles"]
+    if not tiles:
+        return False
     far = band.get("far", {})
-    return any(
-        distance(at, mine) <= CLASH or math.dist(at, mine) <= far.get(nr, 0)
-        for nr, at in band["tiles"].items()
-        for mine in estate
-    )
+    if _estate_index is None:
+        # Build spatial index whenever pair product makes O(H + E) faster than direct scan
+        if len(tiles) * len(estate) >= 64:
+            _estate_index = _EstateSpatialIndex(estate)
+        else:
+            return any(
+                distance(at, mine) <= CLASH or math.dist(at, mine) <= far.get(nr, 0)
+                for nr, at in tiles.items()
+                for mine in estate
+            )
+    hit_by = _estate_index.hit_by
+    for nr, at in tiles.items():
+        if hit_by(at, far.get(nr, 0)):
+            return True
+    return False
 
 
 def raiding(s):
     """The bands of her enemies at her buildings away from her keep, whatever they are."""
     estate = s.get("estate") or ()
-    return [b for b in s.get("bands", ()) if not b["at_her_keep"] and at_hers(b, estate)]
+    if not estate:
+        return []
+    bands = s.get("bands") or ()
+    if not bands:
+        return []
+    idx = _EstateSpatialIndex(estate)
+    return [b for b in bands if not b["at_her_keep"] and at_hers(b, estate, _estate_index=idx)]
 
 
 def hunted(s):
@@ -2462,7 +3031,39 @@ class Council:
         opponents = []
         for slot in sorted(enemies):
             meta = ffa_meta.get(slot) or {}
-            vis_army = float(meta.get("visible_army", defence.get(slot, 0) + field.get(slot, 0)))
+            slot_bands = [b for b in bands if b.get("owner") == slot]
+            if "visible_army" in meta:
+                vis_army = float(meta["visible_army"])
+            else:
+                # Opus #1: discount an enemy's home-defense strength when its visible combat units
+                # are far away from its own keep (e.g. fighting a neighbor!), making distracted
+                # targets properly attractive instead of counting away armies at 100% home defense.
+                own_keep = tuple(keeps[slot])
+                home_def_cnt = float(defence.get(slot, 0))
+                raw_field_cnt = float(field.get(slot, 0))
+                if slot_bands:
+                    band_field_units = 0.0
+                    weighted_field = 0.0
+                    for b in slot_bands:
+                        b_cnt = float(len(b.get("units") or ()))
+                        if b_cnt <= 0.0:
+                            continue
+                        b_dist_own = distance(tuple(b["centre"]), own_keep)
+                        if b_dist_own <= HOME_RADIUS:
+                            continue  # already counted in `defence[slot]`
+                        band_field_units += b_cnt
+                        if b_dist_own > 2 * HOME_RADIUS:
+                            # Far away (e.g. fighting another neighbor): heavy home-defense discount
+                            w = 0.25
+                        else:
+                            w = 0.60
+                        weighted_field += b_cnt * w
+                    unaccounted_field = max(0.0, raw_field_cnt - band_field_units)
+                    vis_army = home_def_cnt + weighted_field + unaccounted_field * 0.45
+                else:
+                    # Field units without detailed band positions are already outside HOME_RADIUS
+                    # of their own keep: discount them relative to standing keep defenders.
+                    vis_army = home_def_cnt + raw_field_cnt * 0.45
             house_count = sum(1 for h in houses.values() if getattr(h, "owner", None) == slot)
             default_eco = enemy_eco.get(slot) if slot in enemy_eco else house_count
             vis_eco = float(meta.get("visible_economy", max(1.0, float(default_eco or 0.0))))
@@ -2485,7 +3086,6 @@ class Council:
             # from 1-2 stray idle units standing in the field near an opponent's own castle.
             app_cnt = int(approaching.get(slot, 0))
             home_threat_cnt = threats_count.get(slot, 0)
-            slot_bands = [b for b in bands if b.get("owner") == slot]
             nearest_dist: float | None = None
             field_pressure = 0.0
             for b in slot_bands:
@@ -2700,16 +3300,28 @@ class Council:
         for stale in list(self._pending_lead_home):
             if stale not in active_candidates:
                 del self._pending_lead_home[stale]
-        # Prioritize units actually in fire/arrow harm first, then longest-deferred units
-        # (strict aging prevents lower-numbered burning-bottleneck units from starving higher-ID
-        # deferred units across looks), bounding new *distinct destination* searches per look
-        # (`_LEAD_HOME_MAX_NEW_GOALS`) while letting unlimited units share an already-computed
-        # reverse tree on the same look (<0.05 ms/unit).
-        pending_new.sort(key=lambda item: (item[0], item[1], item[2]))
+        # Astra P0.4: Prioritize endangered units (highest value & closest to goal first, with strict
+        # defer aging), and enforce hard per-look budgets on BOTH new distinct reverse-tree searches
+        # (`_LEAD_HOME_MAX_HARM_NEW_GOALS`) AND expensive `weave.corners` calls
+        # (`_LEAD_HOME_MAX_WEAVE_CALLS`). Remaining endangered units get immediate fast direct
+        # safe-step retreat waypoints so ZERO units freeze while eliminating 7-10s planning stalls!
+        pending_new.sort(
+            key=lambda item: (
+                item[0],
+                item[1],
+                -_DEFAULT_COMBAT_COST.get(item[3], 50.0),
+                distance(item[4], item[5]),
+                item[2],
+            )
+        )
         searched_goals = set()
         non_harm_new_goals = 0
+        harm_new_goals = 0
+        weave_calls = 0
+        weave_cache = {}
         for _prio, _neg_age, nr, kind, here_t, goal, way, is_new, in_harm in pending_new:
-            goal_key = (tuple(goal), kind == ASSASSIN)
+            goal_t = tuple(goal)
+            goal_key = (goal_t, kind == ASSASSIN)
             if not in_harm and goal_key not in searched_goals:
                 if (
                     len(searched_goals) >= _LEAD_HOME_MAX_NEW_GOALS
@@ -2720,43 +3332,204 @@ class Council:
                         self.led[nr] = way
                     continue
                 non_harm_new_goals += 1
+            elif in_harm and goal_key not in searched_goals:
+                if harm_new_goals >= _LEAD_HOME_MAX_HARM_NEW_GOALS:
+                    # Immediate fast direct safe-step retreat so this endangered unit never freezes,
+                    # and keep it queued to upgrade to a full route on the next look.
+                    self._pending_lead_home[nr] = self._pending_lead_home.get(nr, 0) + 1
+                    fast_way = self._fast_safe_step_retreat(scene_obj, kind, here_t, goal)
+                    if fast_way is not None:
+                        self.led[nr] = fast_way
+                    elif way:
+                        self.led[nr] = way
+                    continue
+                harm_new_goals += 1
             searched_goals.add(goal_key)
-            computed = self._way_home(scene_obj, kind, here_t, goal, nr, way, is_new)
+            allow_weave = weave_calls < _LEAD_HOME_MAX_WEAVE_CALLS
+            computed, did_weave = self._way_home(
+                scene_obj,
+                kind,
+                here_t,
+                goal,
+                nr,
+                way,
+                is_new,
+                allow_weave=allow_weave,
+                weave_cache=weave_cache,
+                _report_weave=True,
+            )
+            if did_weave:
+                weave_calls += 1
             self._pending_lead_home.pop(nr, None)
             if computed:
                 self.led[nr] = computed
         return []
 
     @staticmethod
-    def _way_home(scene, kind, here, goal, nr, way, new):
+    def _fast_safe_retreat_stations(scene, danger, tiles):
+        """O(len(tiles)) non-burning waypoint sampler when per-look `weave.corners` budget is full."""
+        if len(tiles) < 2:
+            return tuple(tiles)
+        out = []
+        stride = max(4, min(12, strike.cover.STAGE))
+        last_idx = len(tiles) - 1
+        # Pick the first non-burning step outside immediate harm if available, then coarse steps to goal
+        first_safe = None
+        for idx in range(1, min(last_idx + 1, stride + 1)):
+            pt = tiles[idx]
+            if not scene.burns(pt) and not danger.harm(pt):
+                first_safe = idx
+                break
+        if first_safe is not None:
+            out.append(tiles[first_safe])
+            cursor = first_safe + stride
+        else:
+            cursor = min(last_idx, stride)
+        while cursor < last_idx:
+            pt = tiles[cursor]
+            if not scene.burns(pt):
+                out.append(pt)
+            cursor += stride
+        if not out or out[-1] != tiles[last_idx]:
+            out.append(tiles[last_idx])
+        return tuple(out)
+
+    @staticmethod
+    def _fast_safe_step_retreat(scene, kind, here, goal):
+        """O(1) greedy safe-step retreat for overflow endangered units so zero units freeze."""
+        danger = scene if kind == ASSASSIN else scene.seen_by_all()
+        ways_mod = strike.cover.ways
+        steps_tbl = strike.cover.STEPS
+        road = getattr(scene, "map", None)
+        link = getattr(road, "link", None) if road is not None else None
+        heat = getattr(scene, "heat", None) or {}
+        gx, gy = int(goal[0]), int(goal[1])
+        cur = tuple(here)
+        cur_cell = ways_mod.cell(cur)
+        harm_at = scene._harm if kind == ASSASSIN else danger.at
+        tiles = [cur]
+        visited = {cur_cell}
+        wide = ways_mod.WIDE
+        for _ in range(8):
+            cx, cy = cur
+            if max(abs(cx - gx), abs(cy - gy)) <= ARRIVED:
+                break
+            best_cell = None
+            best_pt = None
+            best_score = None
+            if link is not None and 0 <= cur_cell < len(link):
+                offs = steps_tbl[link[cur_cell]]
+            else:
+                offs = ways_mod.OFF
+            for off in offs:
+                nc = cur_cell + off
+                if nc in visited:
+                    continue
+                ny, nx = divmod(nc, wide)
+                nx -= 2
+                ny -= 2
+                if link is None and not ways_mod.on_map((nx, ny)):
+                    continue
+                burn_pen = 1 if heat.get(nc, 0.0) > 0.0 else 0
+                harm_pen = harm_at(nc)
+                dx = nx - gx
+                dy = ny - gy
+                d_goal = dx if dx >= 0 else -dx
+                ady = dy if dy >= 0 else -dy
+                if ady > d_goal:
+                    d_goal = ady
+                sc = (burn_pen, harm_pen, d_goal, nc)
+                if best_score is None or sc < best_score:
+                    best_score = sc
+                    best_cell = nc
+                    best_pt = (nx, ny)
+            if best_cell is None:
+                break
+            visited.add(best_cell)
+            tiles.append(best_pt)
+            cur = best_pt
+            cur_cell = best_cell
+            if best_score[0] == 0 and best_score[1] == 0.0 and len(tiles) >= 4:
+                break
+        if len(tiles) < 2:
+            return None
+        return goal, tiles, (tiles[-1],)
+
+    @staticmethod
+    def _way_home(
+        scene,
+        kind,
+        here,
+        goal,
+        nr,
+        way,
+        new,
+        *,
+        allow_weave=True,
+        weave_cache=None,
+        _report_weave=False,
+    ):
         """(`goal`, the tiles of his way there, those on which he turns) for this man, None when he needs nobody to lead him. `way`: the
         one he is led on already. He keeps it until it burns somewhere ahead of him."""
+
+        def _ret(val, did_w=False):
+            return (val, did_w) if _report_weave else val
+
         if way:
             near = min(range(len(way[1])), key=lambda n: distance(way[1][n], here))
             if not any(map(scene.burns, way[1][near:])):
-                return way
+                return _ret(way, False)
         danger = scene if kind == ASSASSIN else scene.seen_by_all()
         fire = scene.fire_near(here, strike.THERE)
         in_harm = bool(way or fire or danger.harm(here))
         if not (in_harm or new):
-            return None
+            return _ret(None, False)
         # Fast guard: check the game's straight way BEFORE running expensive scene.home() Dijkstra!
         game = None
         if not in_harm:
             game = scene.way(kind, here, tuple(goal))
             if game is not None and not any(map(danger.harm, game.tiles)):
-                return None
+                return _ret(None, False)
         tiles = scene.home(here, goal, strike.PRICE, None if kind == ASSASSIN else danger.at)
         if len(tiles) < 2:
-            return None
+            return _ret(None, False)
         has_harm = any(map(danger.harm, tiles))
         # When `game` was unavailable and the computed route itself has no harm, no guidance is needed;
         # when `game` WAS dangerous, NEVER discard a safe detour `tiles`!
         if not in_harm and game is None and not has_harm:
-            return None
-        # Skip expensive heading-sensitive weave search on completely safe detour routes!
-        turns = weave.corners(danger, tiles, 1 if nr % 2 else -1) if has_harm else ()
-        return goal, tiles, tuple(turns or scene.stations(tiles, strike.PRICE, strike.cover.STAGE))
+            return _ret(None, False)
+        # Skip expensive heading-sensitive weave search on completely safe detour routes,
+        # deduplicate per `(start, goal, is_assassin, side)` within one look, and fall back to
+        # fast O(len(tiles)) safe-step waypoints once per-look weave budget is exhausted!
+        if not has_harm:
+            return _ret(
+                (goal, tiles, tuple(scene.stations(tiles, strike.PRICE, strike.cover.STAGE))), False
+            )
+        side = 1 if nr % 2 else -1
+        wkey = (tuple(here), tuple(goal), kind == ASSASSIN, side)
+        if weave_cache is not None and wkey in weave_cache:
+            turns = weave_cache[wkey]
+            return _ret(
+                (
+                    goal,
+                    tiles,
+                    tuple(turns or Council._fast_safe_retreat_stations(scene, danger, tiles)),
+                ),
+                False,
+            )
+        if allow_weave:
+            turns = weave.corners(danger, tiles, side)
+            if weave_cache is not None:
+                weave_cache[wkey] = turns
+            return _ret(
+                (
+                    goal,
+                    tiles,
+                    tuple(turns or scene.stations(tiles, strike.PRICE, strike.cover.STAGE)),
+                ),
+                True,
+            )
+        return _ret((goal, tiles, Council._fast_safe_retreat_stations(scene, danger, tiles)), False)
 
     def afield(self):
         """Her men who are out at her own houses: who waits there (lookout.py), and who is at somebody there (_sortie, _hunt). They
@@ -3980,13 +4753,22 @@ class Council:
         return (count_collapse or power_collapse), False, actual_threats, effective_def
 
     def _detach_partial_home_recall(self, s, deficit: int, *, attrition_floor: int) -> list[int]:
-        """Proportionally recall ONLY `deficit` committed units (closest to home, not hitting Lord)."""
+        """Proportionally recall ONLY `deficit` committed units (closest to home, not hitting Lord).
+
+        Opus #1: supports smaller early 0k/2k armies down to `>= 6` committed units while always
+        preserving a viable remaining strike squad (`>= max(attrition_floor, 4)` for 6..15 units,
+        `>= max(attrition_floor, 10)` for >= 16 units).
+        """
         st = self._campaign_state
-        if deficit <= 0 or len(st.unit_ids) < 16:
+        n_units = len(st.unit_ids)
+        if deficit <= 0 or n_units < _PARTIAL_RECALL_MIN_ARMY:
             return []
-        if deficit > int(len(st.unit_ids) * 0.40):
+        max_frac = 0.40 if n_units >= 16 else 0.45
+        max_detach = max(1, int(n_units * max_frac))
+        if deficit > max_detach:
             return []
-        if len(st.unit_ids) - deficit < max(attrition_floor, 10):
+        min_remaining = max(attrition_floor, 10 if n_units >= 16 else 4)
+        if n_units - deficit < min_remaining:
             return []
         home = s.get("home")
         positions = s.get("positions") or {}
@@ -5241,6 +6023,7 @@ class Council:
             )
 
         joint_target = s.get("joint_target")
+        mind_target = s.get("target_slot")
         active = bool(st.unit_ids) and st.target in eligible
 
         if active:
@@ -5321,10 +6104,12 @@ class Council:
                 self._campaign_target = None
                 return []
 
-            # Build deterministic candidate target order: joint_target -> FFA ranking -> weakest/nearest
+            # Build deterministic candidate target order: joint_target -> Mind target_slot -> FFA ranking -> weakest/nearest
             ordered_targets = []
             if joint_target in eligible:
                 ordered_targets.append(joint_target)
+            if mind_target in eligible and mind_target not in ordered_targets:
+                ordered_targets.append(mind_target)
             for ranked in self.ffa_ranking:
                 if ranked.slot in eligible and ranked.slot not in ordered_targets:
                     ordered_targets.append(ranked.slot)

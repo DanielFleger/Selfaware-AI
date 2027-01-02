@@ -480,6 +480,11 @@ class Aims:
         self.tried = {}
         self.looked_at = []  # the best of each kind at each enemy when she chose last, the best one first (choose)
         self.under_way = []  # and what those who were out already did to a lord then: how likely he falls to them (Aim)
+        # Per-observation memoization caches for `offers()` and `choose()`, auto-cleared when the
+        # active scene, road revision, tick, or learned/wound/meeting state advances.
+        self._memo_epoch = None
+        self._offers_cache = {}
+        self._choose_cache = {}
 
     @staticmethod
     def pace(s, start):
@@ -1027,9 +1032,138 @@ class Aims:
 
     # --- which of all that ---
 
-    def offers(self, s, enemy, start, have, others=NOBODY):
+    def _memo_snapshot_key(self, s):
+        """Compact per-observation snapshot key ensuring zero stale reuse across ticks or state changes."""
+        scene = s["scene"]()
+        road = getattr(scene, "map", None)
+        road_sig = (
+            (getattr(road, "_uid", id(road)), getattr(road, "_rev", 0))
+            if road is not None
+            else None
+        )
+        aim_obj = getattr(scene, "aim", None)
+        aim_rev = getattr(aim_obj, "_rev", None) if aim_obj is not None else None
+        epoch = (
+            id(scene),
+            road_sig,
+            aim_rev,
+            int(s.get("tick", 0)),
+            len(self.learnt),
+            tuple(sorted(self.wounds.items())),
+            tuple(sorted(self.meetings.items())),
+            tuple(sorted(self.bare.items())),
+            tuple(sorted(self.lanes.items())),
+        )
+        if self._memo_epoch != epoch:
+            self._memo_epoch = epoch
+            self._offers_cache.clear()
+            self._choose_cache.clear()
+
+        def _freeze(val):
+            if val is None or isinstance(val, (int, float, str, bool)):
+                return val
+            if isinstance(val, tuple):
+                return tuple(_freeze(x) for x in val)
+            if isinstance(val, list):
+                return tuple(_freeze(x) for x in val)
+            if isinstance(val, (set, frozenset)):
+                return tuple(sorted((_freeze(x) for x in val), key=repr))
+            if isinstance(val, dict):
+                return tuple(sorted((k, _freeze(v)) for k, v in val.items()))
+            return id(val)
+
+        houses = s.get("houses") or {}
+        houses_sig = tuple(
+            sorted(
+                (
+                    nr,
+                    getattr(h, "owner", None),
+                    getattr(h, "kind", None),
+                    bool(getattr(h, "burns", False)),
+                    getattr(h, "worth", 0),
+                    getattr(h, "same", 0),
+                )
+                for nr, h in houses.items()
+            )
+        )
+        hostile = s.get("hostile") or {}
+        hkinds = s.get("hostile_kinds") or {}
+        hostile_sig = tuple(sorted((nr, tuple(pos), hkinds.get(nr)) for nr, pos in hostile.items()))
+        positions = s.get("positions") or {}
+        dying = set(s.get("dying") or ())
+        lord_tiles = s.get("lord_tiles") or {}
+        seen_lord_sig = tuple(
+            sorted(
+                (
+                    e,
+                    any(
+                        apart(tile, lord_tiles[e]) <= SEES
+                        for nr, tile in positions.items()
+                        if nr not in dying
+                    ),
+                )
+                for e in (s.get("enemies") or ())
+                if e in lord_tiles
+            )
+        )
+        return (
+            epoch,
+            tuple(sorted(s.get("enemies") or ())),
+            tuple(sorted((k, tuple(v)) for k, v in (s.get("keeps") or {}).items())),
+            tuple(sorted((k, tuple(v)) for k, v in lord_tiles.items())),
+            _freeze(s.get("enemy_lords")),
+            _freeze(s.get("unreachable")),
+            _freeze(s.get("opens")),
+            len(s.get("spades") or ()),
+            _freeze(s.get("means")),
+            _freeze(s.get("anew")),
+            s.get("march"),
+            bool(s.get("fills")),
+            s.get("stake"),
+            _freeze(s.get("wounds")),
+            _freeze(s.get("lords_full")),
+            _freeze(s.get("his_assassins")),
+            _freeze(s.get("defence_kinds")),
+            _freeze(s.get("field_kinds")),
+            _freeze(s.get("ffa_weights")),
+            _freeze(s.get("rulers")),
+            s.get("fairness_profile"),
+            bool(s.get("strict_fairness")),
+            houses_sig,
+            hostile_sig,
+            seen_lord_sig,
+        )
+
+    def offers(self, s, enemy, start, have, others=NOBODY, *, read_only=False):
         """Everything there is to have at one enemy (Aim), for so many men who stand at `start`. `others`: who is out against him
-        already. With his lord his houses are gone, too: they count as far as the others do not bring him down first."""
+        already. With his lord his houses are gone, too: they count as far as the others do not bring him down first.
+        Memoized per observation snapshot so repeated queries in the same tick/look reuse computed results."""
+        snap_key = self._memo_snapshot_key(s)
+        cache_key = (snap_key, enemy, tuple(start), int(have), others)
+        cached = self._offers_cache.get(cache_key)
+        if cached is not None:
+            res_tuple, uw_entry, tried_snap = cached
+            if not read_only:
+                if uw_entry is not None:
+                    self.under_way.append(uw_entry)
+                if tried_snap is not None and tuple(start) == tuple(s["home"]):
+                    self.tried[enemy] = list(tried_snap)
+            return list(res_tuple)
+
+        saved_state = None
+        if read_only:
+            saved_state = (
+                list(self.under_way),
+                dict(self.tried),
+                dict(self.took),
+                {k: list(v) for k, v in self.looks.items()},
+                {k: set(v) for k, v in self.trains.items()},
+                dict(self.ways),
+                dict(self.over),
+                dict(self._ways_rev),
+            )
+
+        uw_before = len(self.under_way)
         helpers, still, within = others.men, 1 - others.gone, back(s)
         storms = self.storms(s, enemy, start, have, helpers)
         # where nobody gets at his lord: from as many as find work at his houses down to a few
@@ -1038,9 +1172,12 @@ class Aims:
         raids = self.raids(s, enemy, start, sorted(counts | parts(have)), have, helpers)
         falls, ticks = self.falls_to(s, enemy, start, helpers) if helpers else (0.0, 0.0)
         stands = 1 - falls
+        uw_entry = None
         if falls or others.gone:
             chance, work = 1 - still * stands, max(ticks, STORM)
-            self.under_way.append(Aim(enemy, "lord", helpers, 0.0, work, chance))
+            uw_entry = Aim(enemy, "lord", helpers, 0.0, work, chance)
+            if not read_only:
+                self.under_way.append(uw_entry)
         found = []
         for aim in storms + raids:
             to_have = still * (stands if aim.what == "houses" else 1.0)
@@ -1051,16 +1188,64 @@ class Aims:
                 costs += rent(aim.men, aim.work, aim.slaves, within)
             gold = aim.gold * to_have - costs
             found.append(aim._replace(gold=gold, lost=aim.lost * to_have))
-        return [aim for aim in found if aim.gold > 0]
+        result = [aim for aim in found if aim.gold > 0]
+        tried_snap = (
+            tuple(self.tried[enemy])
+            if (enemy in self.tried and tuple(start) == tuple(s["home"]))
+            else None
+        )
+        if read_only and saved_state is not None:
+            (
+                self.under_way,
+                self.tried,
+                self.took,
+                self.looks,
+                self.trains,
+                self.ways,
+                self.over,
+                self._ways_rev,
+            ) = saved_state
+        elif len(self.under_way) > uw_before and uw_entry is None:
+            uw_entry = self.under_way[-1]
+        self._offers_cache[cache_key] = (tuple(result), uw_entry, tried_snap)
+        return result
 
-    def choose(self, s, have, out=None):
+    def choose(self, s, have, out=None, *, read_only=False):
         """The Plan for her men at home: which aim, or which two at once, bring most for a tick. `out`: {enemy: Others}, who is
         out against him already. Those who are there now may set off for one of them, while the others wait for more; and who
-        waits for more men for a storm may go at his houses until then (meanwhile)."""
+        waits for more men for a storm may go at his houses until then (meanwhile).
+        Memoized per observation snapshot with optional `read_only=True` query mode."""
         out, spades = (
             out or {},
             len(s.get("spades", ())),
         )  # her slaves at home whom no raid waits for
+        snap_key = self._memo_snapshot_key(s)
+        out_key = tuple(sorted((k, v) for k, v in out.items()))
+        cache_key = (snap_key, tuple(s["home"]), int(have), out_key)
+        cached = self._choose_cache.get(cache_key)
+        if cached is not None:
+            plan_val, looked_at_t, under_way_t, tried_t = cached
+            if not read_only:
+                self.looked_at = list(looked_at_t)
+                self.under_way = list(under_way_t)
+                for enemy_k, t_list in tried_t:
+                    self.tried[enemy_k] = list(t_list)
+            return plan_val
+
+        saved_state = None
+        if read_only:
+            saved_state = (
+                list(self.looked_at),
+                list(self.under_way),
+                dict(self.tried),
+                dict(self.took),
+                {k: list(v) for k, v in self.looks.items()},
+                {k: set(v) for k, v in self.trains.items()},
+                dict(self.ways),
+                dict(self.over),
+                dict(self._ways_rev),
+            )
+
         self.under_way = []
         found = {
             enemy: self.offers(s, enemy, s["home"], have, out.get(enemy, NOBODY))
@@ -1071,7 +1256,8 @@ class Aims:
         for aim in (aim for aims in found.values() for aim in aims):
             if aim.rate > getattr(kinds.get((aim.enemy, aim.what)), "rate", 0.0):
                 kinds[aim.enemy, aim.what] = aim
-        self.looked_at = sorted(kinds.values(), key=lambda aim: -aim.rate)
+        looked_at_list = sorted(kinds.values(), key=lambda aim: -aim.rate)
+        self.looked_at = looked_at_list
         ffa_weights = s.get("ffa_weights") or {}
         best, now_best = (0.0, None, None), 0.0
         for enemy, aims in found.items():
@@ -1097,16 +1283,35 @@ class Aims:
         _, first, second = best
         total = (first.rate if first else 0.0) + (second.rate if second else 0.0)
         if first is None:
-            return Plan()
-        now, more = first, second
-        if first.men > have or first.slaves > spades:
-            # the gold and the peasants for them are no men yet: whoever is missing is raised first
-            now, more, gain = self.meanwhile(s, first, found[first.enemy], have)
-            total += gain
-        men = more.men + (now.men if now else 0) if more else 0
-        slaves = more.slaves + (now.slaves if now else 0) if more else 0
-        men, slaves = men if men > have else 0, slaves if slaves > spades else 0
-        return Plan(now, more, men, max(0.0, total - now_best), slaves, total)
+            plan_val = Plan()
+        else:
+            now, more = first, second
+            if first.men > have or first.slaves > spades:
+                # the gold and the peasants for them are no men yet: whoever is missing is raised first
+                now, more, gain = self.meanwhile(s, first, found[first.enemy], have)
+                total += gain
+            men = more.men + (now.men if now else 0) if more else 0
+            slaves = more.slaves + (now.slaves if now else 0) if more else 0
+            men, slaves = men if men > have else 0, slaves if slaves > spades else 0
+            plan_val = Plan(now, more, men, max(0.0, total - now_best), slaves, total)
+
+        looked_at_t = tuple(self.looked_at)
+        under_way_t = tuple(self.under_way)
+        tried_t = tuple((k, tuple(v)) for k, v in sorted(self.tried.items()))
+        if read_only and saved_state is not None:
+            (
+                self.looked_at,
+                self.under_way,
+                self.tried,
+                self.took,
+                self.looks,
+                self.trains,
+                self.ways,
+                self.over,
+                self._ways_rev,
+            ) = saved_state
+        self._choose_cache[cache_key] = (plan_val, looked_at_t, under_way_t, tried_t)
+        return plan_val
 
     @staticmethod
     def meanwhile(s, later, offers, have):

@@ -47,6 +47,7 @@ def _prioritize_repo_root() -> None:
 _prioritize_repo_root()
 
 from ai import corpus, facts  # noqa: E402
+from ai.brain import army  # noqa: E402
 from ai.corpus import openshc_physics as shc_physics  # noqa: E402
 from ai.corpus import schema as corpus_schema  # noqa: E402
 from ai.mind.author import (  # noqa: E402
@@ -476,6 +477,27 @@ def validate_json_data(raw: Any) -> tuple[str, AIPackV2, list[str]]:
     )
 
 
+_UNIT_SHORT_NAMES: Mapping[int, str] = MappingProxyType(
+    {
+        facts.ARCHER: "EuroArch",
+        facts.CROSSBOWMAN: "Xbow",
+        facts.SPEARMAN: "Spear",
+        facts.PIKEMAN: "Pike",
+        facts.MACEMAN: "Mace",
+        facts.SWORDSMAN: "EuroSw",
+        facts.KNIGHT: "Knight",
+        facts.ENGINEER: "Eng",
+        facts.ARAB_ARCHER: "ArabArch",
+        facts.SLAVE: "Slave",
+        facts.SLINGER: "Slinger",
+        facts.ASSASSIN: "Assn",
+        facts.HORSE_ARCHER: "HArch",
+        facts.ARAB_SWORDSMAN: "ArabSw",
+        facts.FIRE_THROWER: "FireThr",
+    }
+)
+
+
 def _make_switch_sv(
     *,
     tick: int,
@@ -487,49 +509,137 @@ def _make_switch_sv(
     enemy_buildings: Mapping[int, int] | None = None,
     own_lord_hp: int = 150000,
     fairness: str = "fair_human_strict",
+    own_team: int = 1,
+    allies: Sequence[Mapping[str, Any]] = (),
+    enemies: Sequence[Mapping[str, Any]] | None = None,
+    own_buildings: Mapping[int, int] | None = None,
+    idle_peasants: int = 14,
 ) -> Any:
     goods = [0] * 24
     goods[facts.EYE_GOODS_INDEX["GOLD"]] = gold
     goods[facts.EYE_GOODS_INDEX["WOOD"]] = wood
     goods[facts.EYE_GOODS_INDEX["STONE"]] = 60
     goods[facts.EYE_GOODS_INDEX["FRUIT"]] = food
-    bmap: dict[str, int] = {
-        "1:8": 1,
-        "1:19": 1,
-        "1:26": 1,
-        "2:8": 1,
+    bmap: dict[str, int] = {}
+    eff_own_b = (
+        dict(own_buildings)
+        if own_buildings is not None
+        else {facts.POST_TYPE: 1, facts.GRANARY_TYPE: 1, facts.MARKET_TYPE: 1}
+    )
+    for bt, cnt in eff_own_b.items():
+        if cnt:
+            bmap[f"1:{int(bt)}"] = int(cnt)
+
+    players: list[dict[str, Any]] = [
+        {
+            "slot": 1,
+            "team": int(own_team),
+            "seat_kind": "samurai",
+            "popularity": 8000,
+            "population": 40,
+            "housing": 48,
+            "tax_level": 4,
+            "rations": 2,
+            "goods": goods,
+        }
+    ]
+    keeps: dict[int, tuple[int, int]] = {1: (100, 100)}
+    unit_counts: dict[str, int] = {
+        f"1:{facts.PEASANT}": int(idle_peasants),
+        f"1:{facts.LORD}": 1,
     }
-    for bt, cnt in (enemy_buildings or {}).items():
-        bmap[f"2:{bt}"] = int(cnt)
     raw_units: list[dict[str, Any]] = [
         {"nr": 1, "owner": 1, "type": facts.LORD, "x": 100, "y": 100, "health": own_lord_hp},
-        {"nr": 2, "owner": 2, "type": facts.LORD, "x": 280, "y": 280, "health": 150000},
     ]
-    raw_units.extend(dict(u) for u in own_units)
-    raw_units.extend(dict(u) for u in enemy_units)
+    next_lord_nr = 2
+    for ally in allies:
+        aslot = int(ally["slot"])
+        akeep = tuple(ally.get("keep", (180, 100)))
+        keeps[aslot] = (int(akeep[0]), int(akeep[1]))
+        players.append(
+            {
+                "slot": aslot,
+                "team": int(ally.get("team", own_team)),
+                "seat_kind": "human",
+                "goods": [0] * 24,
+            }
+        )
+        bmap[f"{aslot}:{facts.POST_TYPE}"] = 1
+        unit_counts[f"{aslot}:{facts.LORD}"] = 1
+        raw_units.append(
+            {
+                "nr": next_lord_nr,
+                "owner": aslot,
+                "type": facts.LORD,
+                "x": keeps[aslot][0],
+                "y": keeps[aslot][1],
+                "health": int(ally.get("lord_hp", 150000)),
+            }
+        )
+        next_lord_nr += 1
+        for u in ally.get("units", ()):
+            raw_units.append(dict(u))
+
+    eff_enemies = (
+        list(enemies)
+        if enemies is not None
+        else [{"slot": 2, "team": 2, "keep": (280, 280), "lord_hp": 150000}]
+    )
+    for enemy in eff_enemies:
+        eslot = int(enemy["slot"])
+        ekeep = tuple(enemy.get("keep", (280, 280)))
+        keeps[eslot] = (int(ekeep[0]), int(ekeep[1]))
+        players.append(
+            {
+                "slot": eslot,
+                "team": int(enemy.get("team", 2)),
+                "seat_kind": "human",
+                "goods": [0] * 24,
+            }
+        )
+        bmap[f"{eslot}:{facts.POST_TYPE}"] = 1
+        for bt, cnt in (enemy.get("buildings") or {}).items():
+            bmap[f"{eslot}:{int(bt)}"] = int(cnt)
+        unit_counts[f"{eslot}:{facts.LORD}"] = 1
+        raw_units.append(
+            {
+                "nr": next_lord_nr,
+                "owner": eslot,
+                "type": facts.LORD,
+                "x": keeps[eslot][0],
+                "y": keeps[eslot][1],
+                "health": int(enemy.get("lord_hp", 150000)),
+            }
+        )
+        next_lord_nr += 1
+
+    if enemy_buildings:
+        primary_e = int(eff_enemies[0]["slot"]) if eff_enemies else 2
+        for bt, cnt in enemy_buildings.items():
+            bmap[f"{primary_e}:{int(bt)}"] = int(cnt)
+
+    for u in own_units:
+        raw_units.append(dict(u))
+        ut = int(u["type"])
+        key = f"1:{ut}"
+        unit_counts[key] = unit_counts.get(key, 0) + 1
+    for u in enemy_units:
+        raw_units.append(dict(u))
+        uo = int(u["owner"])
+        ut = int(u["type"])
+        key = f"{uo}:{ut}"
+        unit_counts[key] = unit_counts.get(key, 0) + 1
+
     raw_view = {
         "tick": tick,
-        "players": [
-            {
-                "slot": 1,
-                "team": 1,
-                "seat_kind": "samurai",
-                "popularity": 8000,
-                "population": 40,
-                "housing": 48,
-                "tax_level": 4,
-                "rations": 2,
-                "goods": goods,
-            },
-            {"slot": 2, "team": 2, "seat_kind": "human", "goods": [0] * 24},
-        ],
-        "units": {f"1:{facts.PEASANT}": 14, f"1:{facts.LORD}": 1, f"2:{facts.LORD}": 1},
+        "players": players,
+        "units": unit_counts,
         "buildings": bmap,
     }
     return build_seat_view(
         raw_view,
         raw_units,
-        {1: (100, 100), 2: (280, 280)},
+        keeps,
         1,
         fairness=fairness,
     )
@@ -689,7 +799,14 @@ def _build_scenario_context(
         granary_exposed = True
 
     moat_base_roi = 0.62 if scenario_label in ("rush", "home_crisis", "turtle") else 0.52
-    open_fronts = 3 if (start_gold is not None and start_gold >= 10000) else 2
+    if scenario_label == "ffa_weak_neighbor":
+        open_fronts = 3
+    elif scenario_label == "2v2_ally_crisis":
+        open_fronts = 2
+    else:
+        open_fronts = 3 if (start_gold is not None and start_gold >= 10000) else 2
+    ally_under_attack = scenario_label == "2v2_ally_crisis"
+    ally_tribute_requested = scenario_label == "2v2_ally_crisis"
 
     return DecisionContext(
         crossbow_net_margin=xbow_margin,
@@ -703,7 +820,241 @@ def _build_scenario_context(
         tower_base_value=tower_base_value,
         wall_base_value=wall_base_value,
         open_front_targets=open_fronts,
+        ally_under_attack=ally_under_attack,
+        ally_tribute_requested=ally_tribute_requested,
         unit_gold_costs=unit_costs,
+        rules=rules,
+    )
+
+
+def evaluate_hand_dry_run(
+    pack: AIPackV2,
+    bundle: Any,
+    rules: corpus_schema.LiveRuleset,
+    *,
+    gold: int,
+    idle_peasants: int = 14,
+    own_units: Sequence[Mapping[str, Any]] = (),
+    enemy_units: Sequence[Mapping[str, Any]] = (),
+    buildings: Mapping[int, int] | None = None,
+    goods: Mapping[int, int] | None = None,
+    unit_gold_costs: Mapping[int, int] | None = None,
+    n_enemies: int = 1,
+    has_ally: bool = False,
+    ally_under_attack: bool = False,
+    near_own_wooden: bool = True,
+    army_cap_override: int | None = None,
+) -> dict[str, Any]:
+    """Run real Hand recruitment, budget/chest gating, and tribute dry-run for a Mind bundle.
+
+    Uses live `army.choose_role_unit(...)`, real Mercenary Post / Barracks availability,
+    defence chest reserves, army cap scaling, and `team.tribute_surplus_share` gating so
+    creators see either the exact recruited unit + count OR the exact Hand refusal reason!
+    """
+    eff_costs = (
+        {int(k): int(v) for k, v in unit_gold_costs.items()}
+        if unit_gold_costs is not None
+        else {int(k): int(v) for k, v in rules.unit_gold_cost.items()}
+    )
+    live_fight = army.fight_for_rules(rules)
+    bmap = (
+        {int(k): int(v) for k, v in buildings.items()}
+        if buildings is not None
+        else {facts.POST_TYPE: 1, facts.GRANARY_TYPE: 1, facts.MARKET_TYPE: 1}
+    )
+    gmap = {int(k): int(v) for k, v in (goods or {}).items()}
+    has_merc_post = int(bmap.get(facts.POST_TYPE, 0)) >= 1
+    has_barracks = (
+        int(bmap.get(facts.BARRACKS_TYPE, 0)) >= 1 and int(bmap.get(facts.ARMOURY_TYPE, 0)) >= 1
+    )
+
+    mil_intent = bundle.military_intent
+    mil_action = str(mil_intent.action or "")
+    mil_params = dict(mil_intent.params)
+    team_intent = bundle.team_intent
+    team_action = str(team_intent.action or "")
+    team_params = dict(team_intent.params)
+    active_strategy = str(bundle.active_strategy or "")
+
+    primary_role = str(mil_params.get("primary_role") or "ranged_dps")
+    is_emergency = mil_action in ("defend_home", "emergency_home_defense")
+
+    standing_combat = sum(1 for u in own_units if int(u.get("type", 0)) != facts.LORD)
+    n_e = max(1, int(n_enemies))
+    excess_gold = max(0, int(gold) - 2000)
+    scaled_1v1 = min(220, 64 + min(136, excess_gold // 75))
+    army_cap = (
+        int(army_cap_override)
+        if army_cap_override is not None
+        else min(240, max(scaled_1v1, 60 * n_e))
+    )
+
+    # Mirror `Player._allocate_mind_force_plan` single-subtraction chest floor
+    net_deficit = max(0.0, float(mil_params.get("uncovered_threat_gold", 0.0) or 0.0))
+    cov = float(pack.military.defence_chest_coverage)
+    if active_strategy == "mil.turtle_then_strike":
+        cov *= 1.15
+    elif active_strategy == "mil.raid_race":
+        cov *= 0.90
+    if is_emergency:
+        chest_floor = int(army.GOLD_RESERVE)
+    elif standing_combat >= 6:
+        chest_floor = max(int(army.GOLD_RESERVE), int(round(cov * net_deficit)))
+    else:
+        raw_threat_chest = max(150.0, net_deficit)
+        chest_floor = max(
+            int(army.GOLD_RESERVE),
+            int(round(min(raw_threat_chest, cov * max(150.0, net_deficit)))),
+        )
+    if n_e >= 2 and standing_combat < min(120, 30 * n_e):
+        chest_floor = min(chest_floor, 1000)
+
+    # Tribute dry-run gating (matches `Player._maybe_send_tribute`)
+    tribute_share = float(pack.team.tribute_surplus_share)
+    mind_tribute = int(team_params.get("tribute_gold", 0) or 0)
+    tribute_refusal: str | None = None
+    dry_tribute_gold = 0
+    if not has_ally:
+        tribute_refusal = "no_ally"
+    elif tribute_share <= 0.0:
+        tribute_refusal = "tribute_disabled"
+    else:
+        t_reserve = (
+            max(300, chest_floor + 150)
+            if float(pack.team.ally_defense_priority) >= 1.2
+            else max(600, chest_floor + 400)
+        )
+        surplus = max(0, int(gold) - t_reserve)
+        if surplus < 100:
+            tribute_refusal = "insufficient_surplus"
+        elif ally_under_attack or mind_tribute >= 100:
+            share_cap = int(round(surplus * tribute_share))
+            base_amt = max(250, mind_tribute) if mind_tribute > 0 else min(250, max(100, share_cap))
+            amt = min(max(base_amt, mind_tribute), surplus)
+            if amt >= 100:
+                dry_tribute_gold = int(amt)
+            else:
+                tribute_refusal = "below_minimum_tribute"
+        else:
+            tribute_refusal = "ally_not_in_need"
+
+    # Enemy unit kind aggregation for matchup selection
+    enemy_kinds: dict[int, int] = {}
+    for u in enemy_units:
+        ut = int(u.get("type", 0))
+        if ut and ut != facts.LORD:
+            enemy_kinds[ut] = enemy_kinds.get(ut, 0) + 1
+    own_kinds: dict[int, int] = {}
+    for u in own_units:
+        ut = int(u.get("type", 0))
+        if ut and ut != facts.LORD:
+            own_kinds[ut] = own_kinds.get(ut, 0) + 1
+
+    avail_gold = max(0, int(gold) - chest_floor)
+
+    def _result(
+        *,
+        status: str,
+        unit_type: int | None = None,
+        source: str | None = None,
+        count: int = 0,
+        unit_cost: int | None = None,
+        refusal_reason: str | None = None,
+    ) -> dict[str, Any]:
+        return {
+            "status": status,
+            "unit_type": unit_type,
+            "unit_name": _UNIT_SHORT_NAMES.get(unit_type, f"u{unit_type}")
+            if unit_type is not None
+            else None,
+            "source": source,
+            "count": int(count),
+            "unit_gold_cost": unit_cost,
+            "total_gold_cost": int(count * (unit_cost or 0)),
+            "refusal_reason": refusal_reason,
+            "chest_floor_gold": int(chest_floor),
+            "available_gold": int(avail_gold),
+            "army_cap": int(army_cap),
+            "standing_combat": int(standing_combat),
+            "tribute_action": "send_tribute" if dry_tribute_gold > 0 else team_action,
+            "tribute_gold": int(dry_tribute_gold),
+            "tribute_refusal_reason": tribute_refusal,
+        }
+
+    # Gate 1: Recruiting buildings available
+    if not has_merc_post and not has_barracks:
+        return _result(status="refused", refusal_reason="no_merc_post")
+    # Gate 2: Campfire peasants
+    if int(idle_peasants) < 1:
+        return _result(status="refused", refusal_reason="no_peasants")
+    # Gate 3: Army cap headroom
+    headroom = max(0, army_cap - standing_combat)
+    if headroom < 1:
+        return _result(status="refused", refusal_reason="army_cap_reached")
+
+    # Gate 4: Defence chest posture check
+    min_unit_price = min((int(p) for p in eff_costs.values() if p and p > 0), default=80)
+    can_mass = (mil_action != "build_defence_chest") or (
+        standing_combat >= 6 and (net_deficit <= 0.0 or int(gold) >= (chest_floor + min_unit_price))
+    )
+    if not (is_emergency or can_mass):
+        return _result(status="refused", refusal_reason="defence_chest_reserve")
+
+    # Gate 5: Role -> concrete live-rules unit via `army.choose_role_unit`
+    eff_role = primary_role
+    if is_emergency:
+        sw_p = eff_costs.get(facts.ARAB_SWORDSMAN, 80)
+        eff_role = "heavy_melee" if (int(gold) - int(army.GOLD_RESERVE)) >= sw_p else "ranged_dps"
+    elif eff_role == "siege_breach":
+        eff_role = "ranged_dps"
+
+    chosen = army.choose_role_unit(
+        eff_role,
+        enemy_kinds=enemy_kinds,
+        has_merc_post=has_merc_post,
+        has_barracks=has_barracks,
+        buildings=bmap,
+        goods=gmap,
+        gold=max(200, int(gold)),
+        idle_peasants=int(idle_peasants),
+        beside=own_kinds,
+        rules=rules,
+        fight=live_fight,
+        prices=eff_costs,
+        near_own_wooden=near_own_wooden,
+    )
+    if chosen is None:
+        return _result(
+            status="refused",
+            refusal_reason="no_merc_post" if not has_merc_post else "no_trainable_unit",
+        )
+    unit_type, source = int(chosen[0]), str(chosen[1])
+    unit_cost = int(eff_costs.get(unit_type, army.ALL_RECRUIT_PRICE.get(unit_type, 80)))
+    if unit_cost > 0 and avail_gold < unit_cost:
+        return _result(
+            status="refused",
+            unit_type=unit_type,
+            source=source,
+            unit_cost=unit_cost,
+            refusal_reason="defence_chest_reserve",
+        )
+    affordable_cnt = int(idle_peasants) if unit_cost <= 0 else avail_gold // unit_cost
+    count = min(int(idle_peasants), affordable_cnt, int(army.WAVE), headroom)
+    if count < 1:
+        return _result(
+            status="refused",
+            unit_type=unit_type,
+            source=source,
+            unit_cost=unit_cost,
+            refusal_reason="defence_chest_reserve",
+        )
+    return _result(
+        status="recruit",
+        unit_type=unit_type,
+        source=source,
+        count=count,
+        unit_cost=unit_cost,
+        refusal_reason=None,
     )
 
 
@@ -1176,6 +1527,126 @@ def simulate_pack_switches(
                 ),
             },
         ),
+        (
+            "2v2_ally_crisis",
+            {
+                "ticks": (dwell + 200, dwell + 600),
+                "gold": 1800,
+                "wood": 150,
+                "food": 120,
+                "own_team": 1,
+                "own_units": _own_army(10, facts.SWORDSMAN, 14000),
+                "allies": [
+                    {
+                        "slot": 2,
+                        "team": 1,
+                        "keep": (180, 100),
+                        "lord_hp": 75000,
+                        "units": [
+                            {
+                                "nr": 210 + i,
+                                "owner": 2,
+                                "type": facts.ARCHER,
+                                "x": 182 + i,
+                                "y": 100,
+                                "health": 4000,
+                            }
+                            for i in range(2)
+                        ],
+                    }
+                ],
+                "enemies": [
+                    {"slot": 3, "team": 2, "keep": (300, 120), "lord_hp": 150000},
+                    {"slot": 4, "team": 2, "keep": (300, 280), "lord_hp": 150000},
+                ],
+                "enemy_units": [
+                    {
+                        "nr": 240 + i,
+                        "owner": 3,
+                        "type": facts.SWORDSMAN,
+                        "x": 186 + (i % 4),
+                        "y": 102 + (i // 4),
+                        "health": 15000,
+                    }
+                    for i in range(10)
+                ]
+                + [
+                    {
+                        "nr": 260 + i,
+                        "owner": 4,
+                        "type": facts.ARCHER,
+                        "x": 295 + (i % 4),
+                        "y": 278 + (i // 4),
+                        "health": 5000,
+                    }
+                    for i in range(8)
+                ],
+                "enemy_buildings": {},
+                "own_lord_hp": 150000,
+            },
+        ),
+        (
+            "ffa_weak_neighbor",
+            {
+                "ticks": (dwell + 200, dwell + 600),
+                "gold": 1500,
+                "wood": 140,
+                "food": 120,
+                "own_team": 0,
+                "own_units": _own_army(14, facts.SWORDSMAN, 18000)
+                + [
+                    {
+                        "nr": 30 + i,
+                        "owner": 1,
+                        "type": facts.ARCHER,
+                        "x": 110 + (i % 6),
+                        "y": 106,
+                        "health": 5000,
+                    }
+                    for i in range(12)
+                ],
+                "enemies": [
+                    {"slot": 2, "team": 0, "keep": (200, 120), "lord_hp": 150000},
+                    {"slot": 3, "team": 0, "keep": (310, 120), "lord_hp": 150000},
+                    {"slot": 4, "team": 0, "keep": (310, 300), "lord_hp": 150000},
+                ],
+                "enemy_units": [
+                    {
+                        "nr": 300 + i,
+                        "owner": 2,
+                        "type": facts.ARCHER,
+                        "x": 202 + i,
+                        "y": 120,
+                        "health": 5000,
+                    }
+                    for i in range(5)
+                ]
+                + [
+                    {
+                        "nr": 320 + i,
+                        "owner": 3,
+                        "type": facts.SWORDSMAN,
+                        "x": 312 + (i % 6),
+                        "y": 120 + (i // 6),
+                        "health": 18000,
+                    }
+                    for i in range(60)
+                ]
+                + [
+                    {
+                        "nr": 420 + i,
+                        "owner": 4,
+                        "type": facts.SWORDSMAN,
+                        "x": 312 + (i % 6),
+                        "y": 300 + (i // 6),
+                        "health": 18000,
+                    }
+                    for i in range(60)
+                ],
+                "enemy_buildings": {},
+                "own_lord_hp": 150000,
+            },
+        ),
     ]
 
     cfg = EngineBridgeConfig(
@@ -1198,9 +1669,11 @@ def simulate_pack_switches(
         steps = spec["phases"] if "phases" in spec else tuple((t, spec) for t in spec["ticks"])
         final_gold = 0
         final_ctx: DecisionContext | None = None
+        final_step_spec: dict[str, Any] = {}
         for t, step_spec in steps:
             step_gold = eff_start_gold if eff_start_gold is not None else int(step_spec["gold"])
             final_gold = step_gold
+            final_step_spec = step_spec
             sv = _make_switch_sv(
                 tick=t,
                 gold=step_gold,
@@ -1211,6 +1684,11 @@ def simulate_pack_switches(
                 enemy_buildings=step_spec["enemy_buildings"],
                 own_lord_hp=step_spec["own_lord_hp"],
                 fairness=pack.fairness_profile,
+                own_team=int(step_spec.get("own_team", 1)),
+                allies=step_spec.get("allies", ()),
+                enemies=step_spec.get("enemies"),
+                own_buildings=step_spec.get("own_buildings"),
+                idle_peasants=int(step_spec.get("idle_peasants", 14)),
             )
             ctx = _build_scenario_context(
                 pack,
@@ -1233,6 +1711,7 @@ def simulate_pack_switches(
         mil_params = dict(bundle.military_intent.params)
         eco_params = dict(bundle.economy_intent.params)
         castle_params = dict(bundle.castle_intent.params)
+        team_params = dict(bundle.team_intent.params)
         primary_role = str(mil_params.get("primary_role") or "")
         role_unit = _ROLE_PRIMARY_UNIT.get(primary_role, facts.ARAB_ARCHER)
         role_unit_cost = int(eff_costs.get(role_unit, 60))
@@ -1250,6 +1729,22 @@ def simulate_pack_switches(
                 else mil_params.get("defence_chest_gold", 0.0)
             )
         )
+        hand_dry = evaluate_hand_dry_run(
+            pack,
+            bundle,
+            rules,
+            gold=final_gold,
+            idle_peasants=int(final_step_spec.get("idle_peasants", 14)),
+            own_units=final_step_spec.get("own_units", ()),
+            enemy_units=final_step_spec.get("enemy_units", ()),
+            buildings=final_step_spec.get("own_buildings"),
+            unit_gold_costs=eff_costs,
+            n_enemies=len(final_step_spec["enemies"])
+            if final_step_spec.get("enemies") is not None
+            else 1,
+            has_ally=bool(final_step_spec.get("allies")),
+            ally_under_attack=bool(final_ctx.ally_under_attack),
+        )
         results.append(
             {
                 "scenario": label,
@@ -1262,6 +1757,10 @@ def simulate_pack_switches(
                 "economy_action": bundle.economy_intent.action,
                 "military_action": bundle.military_intent.action,
                 "castle_action": bundle.castle_intent.action,
+                "team_action": bundle.team_intent.action,
+                "tribute_gold": int(team_params.get("tribute_gold", 0) or 0),
+                "commit_attack": bool(mil_params.get("commit_attack", False)),
+                "target_slot": mil_params.get("target_slot"),
                 "primary_role": primary_role,
                 "primary_unit_cost": role_unit_cost,
                 "affordable_primary_units": affordable_primary,
@@ -1275,6 +1774,7 @@ def simulate_pack_switches(
                 "enclose_allowed": bool(castle_params.get("enclose_allowed", False)),
                 "margin": hyst_gate.inputs.get("margin") if hyst_gate is not None else 0.0,
                 "strategy_scores": dict(bundle.portfolio_intent.params.get("strategy_scores", {})),
+                "hand_dry_run": hand_dry,
             }
         )
 
@@ -1601,6 +2101,7 @@ def diff_packs(
         "economy_action",
         "military_action",
         "castle_action",
+        "team_action",
         "primary_role",
     )
     by_balance: dict[str, Any] = {}
@@ -1718,11 +2219,13 @@ def _print_diff_report(diff_rep: Mapping[str, Any]) -> None:
             print("  (identical decisions across all scenarios)")
 
     v_cnt = diff_rep["behavioral_diffs"]["vanilla"]["divergent_count"]
+    v_tot = diff_rep["behavioral_diffs"]["vanilla"]["scenario_count"]
     a_cnt = diff_rep["behavioral_diffs"]["ascension"]["divergent_count"]
+    a_tot = diff_rep["behavioral_diffs"]["ascension"]["scenario_count"]
     print(
         f"\nSummary: {diff_rep['total_parameter_deltas']} parameter deltas, "
-        f"{diff_rep['behavioral_divergence_count']}/16 behavioral scenario differences "
-        f"(Vanilla: {v_cnt}/8, Ascension: {a_cnt}/8)."
+        f"{diff_rep['behavioral_divergence_count']}/{v_tot + a_tot} behavioral scenario differences "
+        f"(Vanilla: {v_cnt}/{v_tot}, Ascension: {a_cnt}/{a_tot})."
     )
 
 
@@ -1833,6 +2336,19 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     return 0
 
 
+def _fmt_hand_dry_run(hd: Mapping[str, Any] | None) -> str:
+    if not isinstance(hd, Mapping):
+        return "-"
+    if hd.get("status") == "recruit":
+        base = f"+{hd.get('count', 0)}x{hd.get('unit_name') or hd.get('unit_type')}"
+    else:
+        base = f"refuse:{hd.get('refusal_reason') or 'blocked'}"
+    trib = int(hd.get("tribute_gold", 0) or 0)
+    if trib > 0:
+        base += f" trib={trib}g"
+    return base
+
+
 def _print_single_switch_report(report: Mapping[str, Any]) -> None:
     gold_tag = f", start_gold={report['start_gold']}" if "start_gold" in report else ""
     print(
@@ -1841,16 +2357,17 @@ def _print_single_switch_report(report: Mapping[str, Any]) -> None:
     )
     print(
         f"{'Scenario':<21} {'Active Ace':<18} {'Strategy':<22} "
-        f"{'Economy':<24} {'Military':<26} {'Castle':<20} {'PB(m)':>5} {'Margin':>7}"
+        f"{'Economy':<24} {'Military':<26} {'Castle':<20} {'Hand Dry-Run':<28} {'PB(m)':>5} {'Margin':>7}"
     )
-    print("-" * 149)
+    print("-" * 178)
     for row in report["scenarios"]:
         print(
             f"{row['scenario']:<21} {row['active_ace']:<18} {row['active_strategy']:<22} "
             f"{row['economy_action']:<24} {row['military_action']:<26} {row['castle_action']:<20} "
+            f"{_fmt_hand_dry_run(row.get('hand_dry_run')):<28} "
             f"{float(row['candidate_eco_payback_months']):>5.1f} {float(row['margin']):>7.3f}"
         )
-    print("-" * 149)
+    print("-" * 178)
     print(
         f"Distinct aces reached: {len(report['distinct_aces_activated'])}/"
         f"{len(report['defined_aces'])} ({', '.join(report['distinct_aces_activated'])})"
@@ -1868,13 +2385,14 @@ def _print_both_balances_report(comp: Mapping[str, Any]) -> None:
         print(f"\n[{bal_name.upper()}]")
         print(
             f"{'Scenario':<21} {'Active Ace':<18} {'Economy':<24} {'Military':<26} "
-            f"{'Castle':<20} {'PB(m)':>5} {'Chest':>7} {'Margin':>7}"
+            f"{'Castle':<20} {'Hand Dry-Run':<28} {'PB(m)':>5} {'Chest':>7} {'Margin':>7}"
         )
-        print("-" * 135)
+        print("-" * 164)
         for row in rep["scenarios"]:
             print(
                 f"{row['scenario']:<21} {row['active_ace']:<18} {row['economy_action']:<24} "
                 f"{row['military_action']:<26} {row['castle_action']:<20} "
+                f"{_fmt_hand_dry_run(row.get('hand_dry_run')):<28} "
                 f"{float(row['candidate_eco_payback_months']):>5.1f} "
                 f"{float(row['defence_chest_gold']):>7.1f} "
                 f"{float(row['margin']):>7.3f}"

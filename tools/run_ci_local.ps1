@@ -146,7 +146,11 @@ print(f"relocations.json OK ({len(m['files'])} entries verified against HEAD)")
                             tests/test_wave12_ssot_authoring.py `
                             tests/test_wave12_mind_combat_eco_perf.py `
                             tests/test_wave12_league_eye_native.py `
-                            tests/test_wave12_runtime_integration_and_contracts.py
+                            tests/test_wave12_runtime_integration_and_contracts.py `
+                            tests/test_wave13_league_ssot_toolkit.py `
+                            tests/test_wave13_bridge_eye_kern.py `
+                            tests/test_wave13_strategy_perf_garrison.py `
+                            tests/test_wave13_runtime_and_creator.py
                     }
                 } else {
                     Invoke-Step "pytest FULL suite native-required (Python $pyVer)" {
@@ -265,7 +269,11 @@ for py in $pyList; do
       tests/test_wave12_ssot_authoring.py \
       tests/test_wave12_mind_combat_eco_perf.py \
       tests/test_wave12_league_eye_native.py \
-      tests/test_wave12_runtime_integration_and_contracts.py
+      tests/test_wave12_runtime_integration_and_contracts.py \
+      tests/test_wave13_league_ssot_toolkit.py \
+      tests/test_wave13_bridge_eye_kern.py \
+      tests/test_wave13_strategy_perf_garrison.py \
+      tests/test_wave13_runtime_and_creator.py
   elif [ "$sparseFlag" = "1" ]; then
     `$UV run --python "`$py" pytest -p no:cacheprovider -q --durations=15 --tb=short -k "not test_relocation_manifest_preserves_research_and_removes_old_paths"
   else

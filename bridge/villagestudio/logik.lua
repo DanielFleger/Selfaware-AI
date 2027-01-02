@@ -252,6 +252,219 @@ local function tick()
   return core.readInteger(TICKZAEHLER) or 0
 end
 
+local ANGRIFF_DISPATCH = {
+  wallAttackBit = 0x100,
+  wallDecorBits = 0x200 | 0x800 | 0x10000 | 0x400000,
+  rangedWallSiege = { [39] = true, [40] = true, [41] = true },
+  seq = 0,
+  max = 256,
+  byRef = {},
+  ring = {},
+  pos = 0,
+}
+
+function ANGRIFF_DISPATCH.sanitizeRef(raw)
+  if raw == nil then return nil end
+  local s = tostring(raw):gsub("%s+", "_")
+  if s == "" then return nil end
+  return s
+end
+
+function ANGRIFF_DISPATCH.assignRef(a, cmdId)
+  local raw = a.ref
+  if raw == nil then raw = a.order_id end
+  if raw == nil then raw = a.auftrags_id end
+  if raw == nil then raw = a.token end
+  local explicit = (raw ~= nil)
+  if raw == nil then raw = cmdId end
+  local ref = ANGRIFF_DISPATCH.sanitizeRef(raw)
+  if ref == nil then
+    ANGRIFF_DISPATCH.seq = ANGRIFF_DISPATCH.seq + 1
+    ref = "q" .. tostring(ANGRIFF_DISPATCH.seq)
+  end
+  a._ref = ref
+  a._explicitRef = explicit
+  return ref
+end
+
+function ANGRIFF_DISPATCH.intVal(v, fallback)
+  local n = tonumber(v)
+  if n == nil or n ~= n or n == math.huge or n == -math.huge then
+    return fallback
+  end
+  return math.floor(n)
+end
+
+function ANGRIFF_DISPATCH.format(rec)
+  local iv = ANGRIFF_DISPATCH.intVal
+  return string.format(
+    "DISPATCH_RESULT ref=%s status=%s reason=%s art=%d target=%d uid=%d tile=%d x=%d y=%d adjusted=%s tribe=%d commands=%d tick=%d",
+    tostring(rec.ref or ""),
+    tostring(rec.status or "unknown"),
+    tostring(rec.reason or "unknown"),
+    iv(rec.art, 0),
+    iv(rec.target, 0),
+    iv(rec.uid, 0),
+    iv(rec.tile, -1),
+    iv(rec.x, -1),
+    iv(rec.y, -1),
+    rec.adjusted and "true" or "false",
+    iv(rec.tribe, 0),
+    iv(rec.commands, 0),
+    iv(rec.tick, 0)
+  )
+end
+
+function ANGRIFF_DISPATCH.store(rec)
+  local ref = rec.ref
+  if ref == nil or ref == "" then return end
+  if ANGRIFF_DISPATCH.byRef[ref] == nil then
+    ANGRIFF_DISPATCH.pos = (ANGRIFF_DISPATCH.pos % ANGRIFF_DISPATCH.max) + 1
+    local evicted = ANGRIFF_DISPATCH.ring[ANGRIFF_DISPATCH.pos]
+    if evicted ~= nil then ANGRIFF_DISPATCH.byRef[evicted] = nil end
+    ANGRIFF_DISPATCH.ring[ANGRIFF_DISPATCH.pos] = ref
+  end
+  ANGRIFF_DISPATCH.byRef[ref] = rec
+end
+
+function ANGRIFF_DISPATCH.record(a, player, status, reason, info, emitLog)
+  local ref = (type(a) == "table" and a._ref) or nil
+  if ref == nil then
+    if type(a) == "table" then
+      ref = ANGRIFF_DISPATCH.assignRef(a, nil)
+    else
+      ANGRIFF_DISPATCH.seq = ANGRIFF_DISPATCH.seq + 1
+      ref = "q" .. tostring(ANGRIFF_DISPATCH.seq)
+    end
+  end
+  info = info or {}
+  local rec = {
+    ref = ref,
+    player = tonumber(player) or (type(a) == "table" and tonumber(a._als)) or nil,
+    status = status,
+    reason = reason or "unknown",
+    art = tonumber(info.art) or 0,
+    target = tonumber(info.target) or 0,
+    uid = tonumber(info.uid) or 0,
+    tile = (info.tile ~= nil) and tonumber(info.tile) or -1,
+    x = (info.x ~= nil) and tonumber(info.x) or -1,
+    y = (info.y ~= nil) and tonumber(info.y) or -1,
+    adjusted = info.adjusted == true,
+    tribe = tonumber(info.tribe) or 0,
+    commands = tonumber(info.commands) or 0,
+    tick = (info.tick ~= nil) and tonumber(info.tick) or tick(),
+  }
+  ANGRIFF_DISPATCH.store(rec)
+  if emitLog then
+    log(INFO, ANGRIFF_DISPATCH.format(rec))
+  end
+  return rec
+end
+
+function ANGRIFF_DISPATCH.readExpected(a)
+  local rawUid = a.ziel_uid
+  if rawUid == nil then rawUid = a.ziel_kennung end
+  if rawUid == nil then rawUid = a.kennung end
+  if rawUid == nil then rawUid = a.target_uid end
+  if rawUid == nil then rawUid = a.uid end
+  local rawKind = a.ziel_art
+  if rawKind == nil then rawKind = a.target_kind end
+  if rawKind == nil then rawKind = a.target_type end
+  local expUid = (rawUid ~= nil) and tonumber(rawUid) or a._enqueuedUid
+  local expKind = (rawKind ~= nil) and tonumber(rawKind) or a._enqueuedKind
+  return expUid, expKind, (rawUid ~= nil or rawKind ~= nil)
+end
+
+function ANGRIFF_DISPATCH.snapshotAtEnqueue(a)
+  local rawUid = a.ziel_uid
+  if rawUid == nil then rawUid = a.ziel_kennung end
+  if rawUid == nil then rawUid = a.kennung end
+  if rawUid == nil then rawUid = a.target_uid end
+  if rawUid == nil then rawUid = a.uid end
+  local rawKind = a.ziel_art
+  if rawKind == nil then rawKind = a.target_kind end
+  if rawKind == nil then rawKind = a.target_type end
+  if a.zelt ~= nil or a.gebaeude ~= nil then
+    local bNr = tonumber(a.zelt ~= nil and a.zelt or a.gebaeude)
+    if bNr ~= nil and bNr == math.floor(bNr) and bNr >= 1 and bNr <= MAX_BUILDING_ID then
+      local b = GEBAEUDE + bNr * G_SCHRITT
+      local st = core.readSmallInteger(b + G_ZUSTAND) or 0
+      local uid = core.readInteger(b + 0xEC) or 0
+      local kind = core.readSmallInteger(b + G_TYP) or 0
+      if st ~= 0 and st ~= 3 then
+        a._enqueuedActive = true
+        if rawUid == nil and uid > 0 then a._enqueuedUid = uid end
+        if rawKind == nil and kind > 0 then a._enqueuedKind = kind end
+      end
+    end
+  elseif a.besetzen ~= nil or a.ziel ~= nil then
+    local eNr = tonumber(a.besetzen ~= nil and a.besetzen or a.ziel)
+    if eNr ~= nil and eNr == math.floor(eNr) and eNr >= 1 and eNr <= MAX_UNIT_ID then
+      local eu = 0x0138854C + eNr * 1168
+      local st = core.readSmallInteger(eu + 0x8C) or 0
+      local dying = core.readSmallInteger(eu + 672) or 0
+      local uid = core.readInteger(eu + 0x98) or 0
+      local kind = core.readSmallInteger(eu + 0x8E) or 0
+      if st ~= 0 and dying == 0 then
+        a._enqueuedActive = true
+        if rawUid == nil and uid > 0 then a._enqueuedUid = uid end
+        if rawKind == nil and kind > 0 then a._enqueuedKind = kind end
+      end
+    end
+  end
+end
+
+function ANGRIFF_DISPATCH.verifyTargetIdentity(liveUid, liveKind, expUid, expKind)
+  if expUid ~= nil and liveUid ~= expUid then
+    if liveUid == 0 then
+      return false, "target_gone"
+    end
+    if expKind ~= nil and liveKind ~= expKind then
+      return false, "target_replaced"
+    end
+    return false, "uid_mismatch"
+  end
+  if expKind ~= nil and liveKind ~= expKind then
+    return false, "target_replaced"
+  end
+  return true, "ok"
+end
+
+function ANGRIFF_DISPATCH.tileToXY(k)
+  if type(k) ~= "number" or k ~= math.floor(k) or k < 0 or k >= KACHELGRENZE then
+    return nil, nil
+  end
+  local lo, hi = 0, 399
+  while lo <= hi do
+    local mid = (lo + hi) // 2
+    local start = core.readInteger(0x023372F8 + mid * 12 + 4) or 0
+    local ende = (mid < 399) and (core.readInteger(0x023372F8 + (mid + 1) * 12 + 4) or KACHELGRENZE) or KACHELGRENZE
+    if k < start then
+      hi = mid - 1
+    elseif k >= ende then
+      lo = mid + 1
+    else
+      local x0 = core.readInteger(0x023372F8 + mid * 12) or 0
+      local tx = x0 + (k - start)
+      if tx >= x0 and aufKarte(tx, mid) then
+        return tx, mid
+      end
+      return nil, nil
+    end
+  end
+  return nil, nil
+end
+
+function ANGRIFF_DISPATCH.dropQueue(reason, t)
+  for _, item in ipairs(angriffSchlange) do
+    if not item._rallyExtend and item._ref ~= nil then
+      ANGRIFF_DISPATCH.record(item, item._als, "superseded", reason, { commands = 0, tick = t }, item._explicitRef)
+    end
+  end
+  angriffSchlange = {}
+  angriffWarten = nil
+end
+
 local function gebaeudeAnzahl()
   local n = core.readInteger(GEBAEUDE + 8)
   if n == nil or n < 2 or n > (MAX_BUILDING_ID + 1) then return nil, n end
@@ -3115,10 +3328,11 @@ local function einzelbefehl(cmd)
       local t = tick()
       if schlangeTakt ~= nil and t < schlangeTakt then
         log(INFO, string.format("ANGRIFF-Schlange: neue Partie (Tick %d nach %d) - %d alte Befehle verworfen", t, schlangeTakt, #angriffSchlange))
-        angriffSchlange = {}
-        angriffWarten = nil
+        ANGRIFF_DISPATCH.dropQueue("new_match", t)
       end
       schlangeTakt = t
+      ANGRIFF_DISPATCH.assignRef(a, cmd.id)
+      ANGRIFF_DISPATCH.snapshotAtEnqueue(a)
       local function angriffArt(x)
         if x._rallyExtend then return "rally_extend"
         elseif type(x.lauf) == "table" then
@@ -3155,6 +3369,9 @@ local function einzelbefehl(cmd)
           elseif not a.vorrang and altArt == "halt" and artA ~= "halt" then
             -- preserve explicit halt barrier unless preempted by vorrang
           else
+            if not alt._rallyExtend and alt._ref ~= nil then
+              ANGRIFF_DISPATCH.record(alt, alt._als, "superseded", "replaced", { commands = 0, tick = t }, alt._explicitRef)
+            end
             table.remove(angriffSchlange, i)
             ersetzt = ersetzt + 1
           end
@@ -3168,10 +3385,13 @@ local function einzelbefehl(cmd)
       else
         table.insert(angriffSchlange, a)
       end
-      log(INFO, string.format("ANGRIFF eingereiht Tick %d: %d Einheiten, Schlange %d%s", t, #(a.einheiten or {}),
-        #angriffSchlange, a.vorrang and " (VORRANG)" or ""))
+      ANGRIFF_DISPATCH.record(a, a._als, "queued", "pending", { commands = 0, tick = t }, false)
+      local refSuffix = a._explicitRef and (" ref=" .. a._ref) or ""
+      log(INFO, string.format("ANGRIFF eingereiht Tick %d: %d Einheiten, Schlange %d%s%s", t, #(a.einheiten or {}),
+        #angriffSchlange, a.vorrang and " (VORRANG)" or "", refSuffix))
       return true
     end
+    if a._ref == nil then ANGRIFF_DISPATCH.assignRef(a, cmd.id) end
     local ich = core.readInteger(0x01A275DC) or -1
     if laufDirekt and not a.wieKlick and type(a.lauf) == "table" and heimPlatz ~= nil and ich ~= heimPlatz then
       _setDest = _setDest or core.exposeCode(ADR_SETDEST, 5, 1)
@@ -3186,8 +3406,15 @@ local function einzelbefehl(cmd)
           if ok and r ~= 0 and r ~= false then gut = gut + 1 end
         end
       end
+      local nowT = tick()
+      local dStatus = (gut > 0) and "dispatched" or "rejected"
+      local dReason = (gut > 0) and "ok" or ((n == 0) and "no_valid_units" or "command_failed")
+      ANGRIFF_DISPATCH.record(a, ich, dStatus, dReason, {
+        art = 17, target = 0, uid = 0, tile = -1, x = lx, y = ly,
+        adjusted = false, tribe = 0, commands = gut, tick = nowT,
+      }, a._explicitRef)
       log(INFO, string.format("ANGRIFF Tick %d: %d Einheiten von Spieler %d laufen direkt nach (%d,%d), %d angenommen",
-        tick(), n, ich, lx, ly, gut))
+        nowT, n, ich, lx, ly, gut))
       return true
     end
     local BITS = 0x01387F38 + 116
@@ -3285,20 +3512,80 @@ local function einzelbefehl(cmd)
     end
     if gruppe then angriffReserve.vergeben[gruppe] = true end
     if n == 0 or gruppe == nil then
+      local reason = (n == 0) and "no_valid_units" or "no_free_tribe"
+      ANGRIFF_DISPATCH.record(a, ich, "rejected", reason, { commands = 0, tick = curT }, true)
       log(INFO, string.format("ANGRIFF abgelehnt: %d eigene Einheiten, Gruppe %s", n, tostring(gruppe)))
       auswahlZurueck()
       return true
     end
     local art, zielNr, zielUid = 31, 0, 0
+    local wallTile, wallX, wallY, wallAdjusted = -1, -1, -1, false
+    local expUid, expKind, hasExplicitTargetCheck = ANGRIFF_DISPATCH.readExpected(a)
     if a.ziel then
-      art, zielNr = 4, tonumber(a.ziel)
-      zielUid = core.readInteger(0x0138854C + zielNr * 1168 + 0x98) or 0
+      local eNr = tonumber(a.ziel)
+      if eNr == nil or eNr ~= math.floor(eNr) or eNr < 1 or eNr > MAX_UNIT_ID then
+        ANGRIFF_DISPATCH.record(a, ich, "rejected", "target_gone", { art = 4, target = tonumber(a.ziel) or 0, commands = 0, tick = curT }, true)
+        log(INFO, string.format("ANGRIFF abgelehnt: Ziel-Einheit %s ausserhalb 1..%d", tostring(a.ziel), MAX_UNIT_ID))
+        angriffReserve.vergeben[gruppe] = nil
+        auswahlZurueck()
+        return true
+      end
+      local eu = 0x0138854C + eNr * 1168
+      local eZustand = core.readSmallInteger(eu + 0x8C) or 0
+      local eStirbt = core.readSmallInteger(eu + 672) or 0
+      local liveUid = core.readInteger(eu + 0x98) or 0
+      local liveKind = core.readSmallInteger(eu + 0x8E) or 0
+      if (hasExplicitTargetCheck or a._enqueuedActive) and (eZustand == 0 or eStirbt ~= 0) then
+        ANGRIFF_DISPATCH.record(a, ich, "rejected", "target_gone", { art = 4, target = eNr, uid = liveUid, commands = 0, tick = curT }, true)
+        log(INFO, string.format("ANGRIFF abgelehnt: Ziel-Einheit %d nicht mehr aktiv (Zustand %d, stirbt %d)", eNr, eZustand, eStirbt))
+        angriffReserve.vergeben[gruppe] = nil
+        auswahlZurueck()
+        return true
+      end
+      local idOk, idReason = ANGRIFF_DISPATCH.verifyTargetIdentity(liveUid, liveKind, expUid, expKind)
+      if not idOk then
+        ANGRIFF_DISPATCH.record(a, ich, "rejected", idReason, { art = 4, target = eNr, uid = liveUid, commands = 0, tick = curT }, true)
+        log(INFO, string.format("ANGRIFF abgelehnt: Ziel-Einheit %d Identitaet (%s: live uid %d typ %d, erwartet uid %s typ %s)",
+          eNr, idReason, liveUid, liveKind, tostring(expUid), tostring(expKind)))
+        angriffReserve.vergeben[gruppe] = nil
+        auswahlZurueck()
+        return true
+      end
+      art, zielNr, zielUid = 4, eNr, liveUid
     elseif a.gebaeude then
-      art, zielNr = 9, tonumber(a.gebaeude)
-      zielUid = core.readInteger(GEBAEUDE + zielNr * G_SCHRITT + 0xEC) or 0
+      local bNr = tonumber(a.gebaeude)
+      if bNr == nil or bNr ~= math.floor(bNr) or bNr < 1 or bNr > MAX_BUILDING_ID then
+        ANGRIFF_DISPATCH.record(a, ich, "rejected", "target_gone", { art = 9, target = tonumber(a.gebaeude) or 0, commands = 0, tick = curT }, true)
+        log(INFO, string.format("ANGRIFF abgelehnt: Ziel-Gebaeude %s ausserhalb 1..%d", tostring(a.gebaeude), MAX_BUILDING_ID))
+        angriffReserve.vergeben[gruppe] = nil
+        auswahlZurueck()
+        return true
+      end
+      local b = GEBAEUDE + bNr * G_SCHRITT
+      local bZustand = core.readSmallInteger(b + G_ZUSTAND) or 0
+      local liveUid = core.readInteger(b + 0xEC) or 0
+      local liveKind = core.readSmallInteger(b + G_TYP) or 0
+      if bZustand == 3 or ((hasExplicitTargetCheck or a._enqueuedActive) and bZustand == 0) then
+        ANGRIFF_DISPATCH.record(a, ich, "rejected", "target_gone", { art = 9, target = bNr, uid = liveUid, commands = 0, tick = curT }, true)
+        log(INFO, string.format("ANGRIFF abgelehnt: Ziel-Gebaeude %d ungueltig/zerstoert (Zustand %d, uid %d)", bNr, bZustand, liveUid))
+        angriffReserve.vergeben[gruppe] = nil
+        auswahlZurueck()
+        return true
+      end
+      local idOk, idReason = ANGRIFF_DISPATCH.verifyTargetIdentity(liveUid, liveKind, expUid, expKind)
+      if not idOk then
+        ANGRIFF_DISPATCH.record(a, ich, "rejected", idReason, { art = 9, target = bNr, uid = liveUid, commands = 0, tick = curT }, true)
+        log(INFO, string.format("ANGRIFF abgelehnt: Ziel-Gebaeude %d Identitaet (%s: live uid %d typ %d, erwartet uid %s typ %s)",
+          bNr, idReason, liveUid, liveKind, tostring(expUid), tostring(expKind)))
+        angriffReserve.vergeben[gruppe] = nil
+        auswahlZurueck()
+        return true
+      end
+      art, zielNr, zielUid = 9, bNr, liveUid
     elseif a.zelt then
       local bNr = tonumber(a.zelt)
       if bNr == nil or bNr ~= math.floor(bNr) or bNr < 1 or bNr > MAX_BUILDING_ID then
+        ANGRIFF_DISPATCH.record(a, ich, "rejected", "target_gone", { art = 15, target = tonumber(a.zelt) or 0, commands = 0, tick = curT }, true)
         log(INFO, string.format("ANGRIFF abgelehnt: Zelt-Gebaeude %s ausserhalb 1..%d", tostring(a.zelt), MAX_BUILDING_ID))
         angriffReserve.vergeben[gruppe] = nil
         auswahlZurueck()
@@ -3307,18 +3594,38 @@ local function einzelbefehl(cmd)
       local b = GEBAEUDE + bNr * G_SCHRITT
       local bZustand = core.readSmallInteger(b + G_ZUSTAND) or 0
       local bBesitzer = core.readSmallInteger(b + G_BESITZER) or -1
-      if bZustand == 0 or bZustand == 3 or bBesitzer ~= ich then
+      local liveUid = core.readInteger(b + 0xEC) or 0
+      local liveKind = core.readSmallInteger(b + G_TYP) or 0
+      if bZustand == 0 or bZustand == 3 then
+        ANGRIFF_DISPATCH.record(a, ich, "rejected", "target_gone", { art = 15, target = bNr, uid = liveUid, commands = 0, tick = curT }, true)
         log(INFO, string.format("ANGRIFF abgelehnt: Zelt-Gebaeude %d ungueltig/fremd (Zustand %d, Besitzer %d, ich %d)",
           bNr, bZustand, bBesitzer, ich))
         angriffReserve.vergeben[gruppe] = nil
         auswahlZurueck()
         return true
       end
-      art, zielNr = 15, bNr
-      zielUid = core.readInteger(b + 0xEC) or 0
+      local idOk, idReason = ANGRIFF_DISPATCH.verifyTargetIdentity(liveUid, liveKind, expUid, expKind)
+      if not idOk then
+        ANGRIFF_DISPATCH.record(a, ich, "rejected", idReason, { art = 15, target = bNr, uid = liveUid, commands = 0, tick = curT }, true)
+        log(INFO, string.format("ANGRIFF abgelehnt: Zelt-Gebaeude %d Identitaet (%s: live uid %d typ %d, erwartet uid %s typ %s)",
+          bNr, idReason, liveUid, liveKind, tostring(expUid), tostring(expKind)))
+        angriffReserve.vergeben[gruppe] = nil
+        auswahlZurueck()
+        return true
+      end
+      if bBesitzer ~= ich then
+        ANGRIFF_DISPATCH.record(a, ich, "rejected", "wrong_owner", { art = 15, target = bNr, uid = liveUid, commands = 0, tick = curT }, true)
+        log(INFO, string.format("ANGRIFF abgelehnt: Zelt-Gebaeude %d ungueltig/fremd (Zustand %d, Besitzer %d, ich %d)",
+          bNr, bZustand, bBesitzer, ich))
+        angriffReserve.vergeben[gruppe] = nil
+        auswahlZurueck()
+        return true
+      end
+      art, zielNr, zielUid = 15, bNr, liveUid
     elseif a.besetzen then
       local eNr = tonumber(a.besetzen)
       if eNr == nil or eNr ~= math.floor(eNr) or eNr < 1 or eNr > MAX_UNIT_ID then
+        ANGRIFF_DISPATCH.record(a, ich, "rejected", "target_gone", { art = 16, target = tonumber(a.besetzen) or 0, commands = 0, tick = curT }, true)
         log(INFO, string.format("ANGRIFF abgelehnt: Besetzen-Einheit %s ausserhalb 1..%d", tostring(a.besetzen), MAX_UNIT_ID))
         angriffReserve.vergeben[gruppe] = nil
         auswahlZurueck()
@@ -3328,15 +3635,34 @@ local function einzelbefehl(cmd)
       local eZustand = core.readSmallInteger(eu + 0x8C) or 0
       local eStirbt = core.readSmallInteger(eu + 672) or 0
       local eBesitzer = core.readSmallInteger(eu + 0x96) or -1
-      if eZustand == 0 or eStirbt ~= 0 or eBesitzer ~= ich then
+      local liveUid = core.readInteger(eu + 0x98) or 0
+      local liveKind = core.readSmallInteger(eu + 0x8E) or 0
+      if eZustand == 0 or eStirbt ~= 0 then
+        ANGRIFF_DISPATCH.record(a, ich, "rejected", "target_gone", { art = 16, target = eNr, uid = liveUid, commands = 0, tick = curT }, true)
         log(INFO, string.format("ANGRIFF abgelehnt: Besetzen-Einheit %d ungueltig/fremd/sterbend (Zustand %d, stirbt %d, Besitzer %d, ich %d)",
           eNr, eZustand, eStirbt, eBesitzer, ich))
         angriffReserve.vergeben[gruppe] = nil
         auswahlZurueck()
         return true
       end
-      art, zielNr = 16, eNr
-      zielUid = core.readInteger(eu + 0x98) or 0
+      local idOk, idReason = ANGRIFF_DISPATCH.verifyTargetIdentity(liveUid, liveKind, expUid, expKind)
+      if not idOk then
+        ANGRIFF_DISPATCH.record(a, ich, "rejected", idReason, { art = 16, target = eNr, uid = liveUid, commands = 0, tick = curT }, true)
+        log(INFO, string.format("ANGRIFF abgelehnt: Besetzen-Einheit %d Identitaet (%s: live uid %d typ %d, erwartet uid %s typ %s)",
+          eNr, idReason, liveUid, liveKind, tostring(expUid), tostring(expKind)))
+        angriffReserve.vergeben[gruppe] = nil
+        auswahlZurueck()
+        return true
+      end
+      if eBesitzer ~= ich then
+        ANGRIFF_DISPATCH.record(a, ich, "rejected", "wrong_owner", { art = 16, target = eNr, uid = liveUid, commands = 0, tick = curT }, true)
+        log(INFO, string.format("ANGRIFF abgelehnt: Besetzen-Einheit %d ungueltig/fremd/sterbend (Zustand %d, stirbt %d, Besitzer %d, ich %d)",
+          eNr, eZustand, eStirbt, eBesitzer, ich))
+        angriffReserve.vergeben[gruppe] = nil
+        auswahlZurueck()
+        return true
+      end
+      art, zielNr, zielUid = 16, eNr, liveUid
     elseif type(a.graben) == "table" then
 
 
@@ -3345,103 +3671,232 @@ local function einzelbefehl(cmd)
     elseif type(a.zuschuetten) == "table" then
       art, zielNr, zielUid = 7, tonumber(a.zuschuetten[1]) or 0, tonumber(a.zuschuetten[2]) or 0
     elseif type(a.mauer) == "table" then
-
-
-
-
-
-
-
-
-
-
-      local lx, ly = tonumber(a.mauer[1]) or 0, tonumber(a.mauer[2]) or 0
-      local besitzer0, r = (tonumber(a.mauer[3]) or 0) - 1, tonumber(a.mauer[4]) or 30
+      local m = a.mauer
+      local rawTile = m.tile
+      local rawX = (m.x ~= nil) and m.x or m[1]
+      local rawY = (m.y ~= nil) and m.y or m[2]
+      local rawOwner = m.owner
+      if rawOwner == nil then rawOwner = m.besitzer end
+      if rawOwner == nil then rawOwner = m[3] end
+      local rawRadius = m.radius
+      if rawRadius == nil then rawRadius = m.r end
+      if rawRadius == nil then rawRadius = m[4] end
+      local hasExplicitRadius = (rawRadius ~= nil) and ((tonumber(rawRadius) or 0) > 0)
+      local exactMode
+      if m.exact ~= nil then
+        exactMode = (m.exact == true)
+      elseif a.exact ~= nil then
+        exactMode = (a.exact == true)
+      elseif rawTile ~= nil then
+        exactMode = true
+      else
+        exactMode = not hasExplicitRadius
+      end
+      local r = exactMode and 0 or math.max(0, math.floor(tonumber(rawRadius) or 0))
+      local ownerNum = tonumber(rawOwner)
+      local besitzer0 = (ownerNum ~= nil and ownerNum == math.floor(ownerNum) and ownerNum >= 1 and ownerNum <= 8)
+        and (ownerNum - 1) or -1
       local u0 = 0x0138854C + gewaehlt[1] * 1168
       local ux, uy = (core.readSmallInteger(u0 + 0xB6) or 0) // 8, (core.readSmallInteger(u0 + 0xB8) or 0) // 8
       local function feldM(x, y)
-        if y < 0 or y >= 400 then return nil end
+        if y == nil or x == nil or y < 0 or y >= 400 then return nil end
         local x0, start = core.readInteger(0x023372F8 + y * 12) or 0, core.readInteger(0x023372F8 + y * 12 + 4) or 0
-        local ende = y < 399 and (core.readInteger(0x023372F8 + (y + 1) * 12 + 4) or 80400) or 80400
+        local ende = y < 399 and (core.readInteger(0x023372F8 + (y + 1) * 12 + 4) or KACHELGRENZE) or KACHELGRENZE
         local k = start + x - x0
-        if x < x0 or k >= ende then return nil end
+        if x < x0 or k >= ende or k < 0 or k >= KACHELGRENZE then return nil end
         return k
       end
       local function gebiet(x, y)
         local k = feldM(x, y)
         return k and (core.readSmallInteger(0x01DF70D8 + k * 2) or 0) or 0
       end
-
-
-      local zaehl, meinGebiet, meinZahl = {}, 0, 0
-      for _, nr in ipairs(gewaehlt) do
-        local ue = 0x0138854C + nr * 1168
-        local ex, ey = (core.readSmallInteger(ue + 0xB6) or 0) // 8, (core.readSmallInteger(ue + 0xB8) or 0) // 8
-        local g = gebiet(ex, ey)
-        if g == 0 then
-          for dy = -1, 1 do
-            for dx = -1, 1 do
-              if g == 0 then g = gebiet(ex + dx, ey + dy) end
-            end
+      local lx, ly, reqK = nil, nil, nil
+      if rawTile ~= nil then
+        local tk = tonumber(rawTile)
+        local tx, ty = nil, nil
+        if tk ~= nil then
+          tx, ty = ANGRIFF_DISPATCH.tileToXY(tk)
+        end
+        if tx == nil then
+          ANGRIFF_DISPATCH.record(a, ich, "rejected", "missing_wall", {
+            art = 23, tile = tonumber(rawTile) or -1, x = tonumber(rawX) or -1, y = tonumber(rawY) or -1,
+            commands = 0, tick = curT,
+          }, true)
+          log(INFO, string.format("ANGRIFF abgelehnt: Mauerkachel %s ungueltig (missing_wall)", tostring(rawTile)))
+          angriffReserve.vergeben[gruppe] = nil
+          auswahlZurueck()
+          return true
+        end
+        if rawX ~= nil and rawY ~= nil then
+          local rx, ry = tonumber(rawX), tonumber(rawY)
+          if rx ~= tx or ry ~= ty then
+            ANGRIFF_DISPATCH.record(a, ich, "rejected", "missing_wall", {
+              art = 23, tile = tk, x = tx, y = ty, commands = 0, tick = curT,
+            }, true)
+            log(INFO, string.format("ANGRIFF abgelehnt: Mauerkachel %d (%d,%d) passt nicht zu (%s,%s)",
+              tk, tx, ty, tostring(rawX), tostring(rawY)))
+            angriffReserve.vergeben[gruppe] = nil
+            auswahlZurueck()
+            return true
           end
         end
-        if g ~= 0 then
-          zaehl[g] = (zaehl[g] or 0) + 1
-          if zaehl[g] > meinZahl then meinGebiet, meinZahl = g, zaehl[g] end
+        lx, ly, reqK = tx, ty, tk
+      else
+        lx, ly = tonumber(rawX), tonumber(rawY)
+        if lx == nil or ly == nil or lx ~= math.floor(lx) or ly ~= math.floor(ly) then
+          ANGRIFF_DISPATCH.record(a, ich, "rejected", "missing_wall", { art = 23, commands = 0, tick = curT }, true)
+          log(INFO, string.format("ANGRIFF abgelehnt: ungueltige Mauerkoordinaten (%s,%s)", tostring(rawX), tostring(rawY)))
+          angriffReserve.vergeben[gruppe] = nil
+          auswahlZurueck()
+          return true
+        end
+        reqK = feldM(lx, ly)
+      end
+      local allRangedArtillery = (#gewaehlt > 0)
+      for _, nr in ipairs(gewaehlt) do
+        local ut = core.readSmallInteger(0x0138854C + nr * 1168 + 0x8E) or 0
+        if not ANGRIFF_DISPATCH.rangedWallSiege[ut] then
+          allRangedArtillery = false
+          break
         end
       end
-
-
-
-
-
-      local raus = 0
-      for i = #gewaehlt, 1, -1 do
-        local nr = gewaehlt[i]
-        local ue = 0x0138854C + nr * 1168
-        if gebiet((core.readSmallInteger(ue + 0xB6) or 0) // 8, (core.readSmallInteger(ue + 0xB8) or 0) // 8) ~= meinGebiet then
-          local wAddr = BITS + (nr // 32) * 4
-          core.writeInteger(wAddr, ((core.readInteger(wAddr) or 0) & ~(1 << (nr % 32))) & 0xFFFFFFFF)
-          table.remove(gewaehlt, i)
-          raus = raus + 1
-        end
-      end
-      n = #gewaehlt
-      if n == 0 then
-        log(INFO, string.format("ANGRIFF abgelehnt: keine der Einheiten steht im Gebiet %d (Mauerbefehl)", meinGebiet))
-        auswahlZurueck()
-        return true
-      end
-      local MB = 0x100 | 0x200 | 0x800 | 0x10000 | 0x400000
-      local beste, besteWert, zahl = nil, nil, 0
-      for y = ly - r, ly + r do
-        for x = lx - r, lx + r do
-          local k = feldM(x, y)
-          if k and ((core.readInteger(0x01BF8368 + k * 4) or 0) & MB) ~= 0
-              and (core.readByte(0x01D5A058 + k) or 255) == besitzer0
-              and (core.readByte(0x01D32C38 + k) or 0) > (core.readByte(0x01D46648 + k) or 0) then
-            zahl = zahl + 1
-            local frei = false
+      local meinGebiet, raus = 0, 0
+      if not allRangedArtillery then
+        local zaehl, meinZahl = {}, 0
+        for _, nr in ipairs(gewaehlt) do
+          local ue = 0x0138854C + nr * 1168
+          local ex, ey = (core.readSmallInteger(ue + 0xB6) or 0) // 8, (core.readSmallInteger(ue + 0xB8) or 0) // 8
+          local g = gebiet(ex, ey)
+          if g == 0 then
             for dy = -1, 1 do
               for dx = -1, 1 do
-                if (dx ~= 0 or dy ~= 0) and meinGebiet ~= 0 and gebiet(x + dx, y + dy) == meinGebiet then frei = true end
+                if g == 0 then g = gebiet(ex + dx, ey + dy) end
               end
             end
-            if frei then
-              local w = math.max(math.abs(x - lx), math.abs(y - ly)) * 1000 + math.max(math.abs(x - ux), math.abs(y - uy))
-              if besteWert == nil or w < besteWert then beste, besteWert = { x, y, k }, w end
+          end
+          if g ~= 0 then
+            zaehl[g] = (zaehl[g] or 0) + 1
+            if zaehl[g] > meinZahl then meinGebiet, meinZahl = g, zaehl[g] end
+          end
+        end
+        for i = #gewaehlt, 1, -1 do
+          local nr = gewaehlt[i]
+          local ue = 0x0138854C + nr * 1168
+          if gebiet((core.readSmallInteger(ue + 0xB6) or 0) // 8, (core.readSmallInteger(ue + 0xB8) or 0) // 8) ~= meinGebiet then
+            local wAddr = BITS + (nr // 32) * 4
+            core.writeInteger(wAddr, ((core.readInteger(wAddr) or 0) & ~(1 << (nr % 32))) & 0xFFFFFFFF)
+            table.remove(gewaehlt, i)
+            raus = raus + 1
+          end
+        end
+        n = #gewaehlt
+        if n == 0 or meinGebiet == 0 then
+          ANGRIFF_DISPATCH.record(a, ich, "rejected", "unreachable_wall", {
+            art = 23, tile = reqK or -1, x = lx, y = ly, commands = 0, tick = curT,
+          }, true)
+          log(INFO, string.format("ANGRIFF abgelehnt: keine der Einheiten steht im Gebiet %d (Mauerbefehl)", meinGebiet))
+          angriffReserve.vergeben[gruppe] = nil
+          auswahlZurueck()
+          return true
+        end
+      end
+      local function pruefeMauerKachel(k, x, y)
+        if k == nil or k < 0 or k >= KACHELGRENZE then
+          return false, "missing_wall"
+        end
+        local lg = core.readInteger(0x01BF8368 + k * 4) or 0
+        if (lg & ANGRIFF_DISPATCH.wallAttackBit) == 0 then
+          if (lg & ANGRIFF_DISPATCH.wallDecorBits) ~= 0 then
+            return false, "unsupported_wall_mask"
+          end
+          return false, "missing_wall"
+        end
+        local h = core.readByte(0x01D32C38 + k) or 0
+        local gh = core.readByte(0x01D46648 + k) or 0
+        if h <= gh then
+          return false, "missing_wall"
+        end
+        local rawOw = core.readByte(0x01D5A058 + k)
+        local tileOwner0 = (rawOw ~= nil and rawOw ~= 255) and (rawOw & 7) or -1
+        if tileOwner0 < 0 then
+          return false, "wrong_owner_wall"
+        end
+        if besitzer0 >= 0 and tileOwner0 ~= besitzer0 then
+          return false, "wrong_owner_wall"
+        end
+        local tileOwnerSeat = tileOwner0 + 1
+        if tileOwnerSeat == ich or istVerbuendeter(ich, tileOwnerSeat) then
+          return false, "wrong_owner_wall"
+        end
+        if not allRangedArtillery then
+          local frei = false
+          for dy = -1, 1 do
+            for dx = -1, 1 do
+              if (dx ~= 0 or dy ~= 0) and meinGebiet ~= 0 and gebiet(x + dx, y + dy) == meinGebiet then
+                frei = true
+                break
+              end
+            end
+            if frei then break end
+          end
+          if not frei then
+            return false, "unreachable_wall"
+          end
+        end
+        return true, "ok"
+      end
+      local beste, besteWert, zahl = nil, nil, 0
+      local failReason = "missing_wall"
+      if exactMode then
+        local okW, rsn = pruefeMauerKachel(reqK, lx, ly)
+        if okW then
+          beste, zahl = { lx, ly, reqK }, 1
+        else
+          failReason = rsn
+        end
+      else
+        local sawUnreachable, sawWrongOwner, sawUnsupported = false, false, false
+        for y = ly - r, ly + r do
+          for x = lx - r, lx + r do
+            local k = feldM(x, y)
+            if k ~= nil then
+              local okW, rsn = pruefeMauerKachel(k, x, y)
+              if okW then
+                zahl = zahl + 1
+                local w = math.max(math.abs(x - lx), math.abs(y - ly)) * 1000 + math.max(math.abs(x - ux), math.abs(y - uy))
+                if besteWert == nil or w < besteWert then beste, besteWert = { x, y, k }, w end
+              elseif rsn == "unreachable_wall" then
+                zahl = zahl + 1
+                sawUnreachable = true
+              elseif rsn == "wrong_owner_wall" then
+                sawWrongOwner = true
+              elseif rsn == "unsupported_wall_mask" then
+                sawUnsupported = true
+              end
             end
           end
+        end
+        if beste == nil then
+          if sawUnreachable then failReason = "unreachable_wall"
+          elseif sawWrongOwner then failReason = "wrong_owner_wall"
+          elseif sawUnsupported then failReason = "unsupported_wall_mask"
+          else failReason = "missing_wall" end
         end
       end
       if beste == nil then
-        log(INFO, string.format("ANGRIFF abgelehnt: keine erreichbare Mauer von Spieler %d bis %d Felder um (%d,%d) - %d Mauerkacheln, Gebiet der Einheit %d",
-          besitzer0 + 1, r, lx, ly, zahl, meinGebiet))
+        ANGRIFF_DISPATCH.record(a, ich, "rejected", failReason, {
+          art = 23, tile = reqK or -1, x = lx, y = ly, adjusted = false, commands = 0, tick = curT,
+        }, true)
+        log(INFO, string.format("ANGRIFF abgelehnt: Mauer (%s) Spieler %d Radius %d um (%d,%d) - %d Mauerkacheln, Gebiet %d",
+          failReason, besitzer0 + 1, r, lx, ly, zahl, meinGebiet))
+        angriffReserve.vergeben[gruppe] = nil
         auswahlZurueck()
         return true
       end
-      log(INFO, string.format("MAUER Tick %d: Kachel (%d,%d) Feld %d Hoehe %d gewaehlt - %d Mauerkacheln von Spieler %d bis %d Felder um den Lord (%d,%d); Gebiet %d, %d Einheiten, %d ausserhalb abgewaehlt",
-        tick(), beste[1], beste[2], beste[3], core.readByte(0x01D32C38 + beste[3]) or -1, zahl, besitzer0 + 1, r, lx, ly, meinGebiet, n, raus))
+      wallTile, wallX, wallY = beste[3], beste[1], beste[2]
+      wallAdjusted = (beste[1] ~= lx or beste[2] ~= ly)
+      log(INFO, string.format("MAUER Tick %d: Kachel (%d,%d) Feld %d Hoehe %d gewaehlt - %d Mauerkacheln von Spieler %d bis %d Felder um (%d,%d); Gebiet %d, %d Einheiten, %d ausserhalb abgewaehlt",
+        curT, beste[1], beste[2], beste[3], core.readByte(0x01D32C38 + beste[3]) or -1, zahl, besitzer0 + 1, r, lx, ly, meinGebiet, n, raus))
       art, zielNr, zielUid = 23, beste[3], 0
     end
     local ok1 = befehlAbsetzen(16, { gruppe })
@@ -3453,6 +3908,7 @@ local function einzelbefehl(cmd)
     else
       ok2 = befehlAbsetzen(36, { gruppe, art, zielNr, zielUid, 0 })
     end
+    local emitted = (ok1 and 1 or 0) + (ok2 and 1 or 0)
     local gewuenschteHaltung = nil
     if a.haltung ~= nil then
       local st = type(a.haltung) == "number" and a.haltung or STANCE_NAMES[tostring(a.haltung):lower()]
@@ -3467,12 +3923,50 @@ local function einzelbefehl(cmd)
       end
     end
     if gewuenschteHaltung ~= nil then
-      befehlAbsetzen(70, { gruppe, gewuenschteHaltung })
+      if befehlAbsetzen(70, { gruppe, gewuenschteHaltung }) then
+        emitted = emitted + 1
+      end
     end
-    angriffWarten = { gruppe = gruppe, einheiten = gewaehlt, tick = tick(), _als = ich }
+    local dStatus = (ok1 and ok2) and "dispatched" or "rejected"
+    local dReason = (ok1 and ok2) and "ok" or "command_failed"
+    ANGRIFF_DISPATCH.record(a, ich, dStatus, dReason, {
+      art = art, target = zielNr, uid = zielUid,
+      tile = wallTile, x = wallX, y = wallY, adjusted = wallAdjusted,
+      tribe = gruppe, commands = emitted, tick = curT,
+    }, true)
+    angriffWarten = { gruppe = gruppe, einheiten = gewaehlt, tick = curT, _als = ich }
     log(INFO, string.format("ANGRIFF Tick %d: %d Einheiten, Gruppe %d, Art %d, Ziel %d (uid %d) - Auswahl=%s Befehl=%s%s",
-      tick(), n, gruppe, art, zielNr, zielUid, tostring(ok1), tostring(ok2),
+      curT, n, gruppe, art, zielNr, zielUid, tostring(ok1), tostring(ok2),
       gewuenschteHaltung ~= nil and (" Haltung=" .. tostring(gewuenschteHaltung)) or ""))
+    return true
+  end
+
+  if cmd.dispatchStatus ~= nil then
+    local q = cmd.dispatchStatus
+    local ich = tonumber(cmd.player) or core.readInteger(SLOT_ICH) or 1
+    local refs = {}
+    if type(q) == "table" then
+      if type(q.refs) == "table" then
+        for _, r in ipairs(q.refs) do refs[#refs + 1] = ANGRIFF_DISPATCH.sanitizeRef(r) end
+      elseif q.ref ~= nil then
+        refs[1] = ANGRIFF_DISPATCH.sanitizeRef(q.ref)
+      end
+    else
+      refs[1] = ANGRIFF_DISPATCH.sanitizeRef(q)
+    end
+    local nowT = tick()
+    for _, ref in ipairs(refs) do
+      local rec = ANGRIFF_DISPATCH.byRef[ref]
+      if rec ~= nil and (rec.player == nil or rec.player == ich) then
+        log(INFO, ANGRIFF_DISPATCH.format(rec))
+      else
+        log(INFO, ANGRIFF_DISPATCH.format({
+          ref = ref, status = "unknown", reason = "not_found",
+          art = 0, target = 0, uid = 0, tile = -1, x = -1, y = -1,
+          adjusted = false, tribe = 0, commands = 0, tick = nowT,
+        }))
+      end
+    end
     return true
   end
 
@@ -5614,8 +6108,7 @@ local function angriffSchlangeTick()
   local t = tick()
   if schlangeTakt ~= nil and t < schlangeTakt then
     log(INFO, string.format("ANGRIFF-Schlange: neue Partie (Tick %d nach %d) - %d alte Befehle verworfen", t, schlangeTakt, #angriffSchlange))
-    angriffSchlange = {}
-    angriffWarten = nil
+    ANGRIFF_DISPATCH.dropQueue("new_match", t)
     schlangeTakt = nil
     return
   end

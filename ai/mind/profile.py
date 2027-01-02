@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import os
 import re
 from collections.abc import Mapping, Sequence
@@ -352,11 +353,26 @@ class AIPackV2:
 
 
 def _is_int(v: Any) -> bool:
-    return isinstance(v, int) and not isinstance(v, bool)
+    """Match JSON Schema `"type": "integer"` (RFC 8259): accept ints and finite integral
+    floats such as `300.0`, while rejecting booleans, fractional floats (`300.5`), and NaN/Inf."""
+    if isinstance(v, bool):
+        return False
+    if isinstance(v, int):
+        return True
+    if isinstance(v, float):
+        return math.isfinite(v) and v.is_integer()
+    return False
 
 
 def _is_num(v: Any) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool)
+    """Match JSON Schema `"type": "number"`: accept finite ints/floats, reject bool and NaN/Inf."""
+    if isinstance(v, bool):
+        return False
+    if isinstance(v, int):
+        return True
+    if isinstance(v, float):
+        return math.isfinite(v)
+    return False
 
 
 def _check_object_keys(
@@ -418,8 +434,9 @@ def validate_pack(raw: Mapping[str, Any]) -> AIPackV2:
     if not _check_object_keys(raw, "root", _ROOT_REQUIRED, _ROOT_ALLOWED, errors):
         raise PackValidationError(errors)
 
-    if raw.get("schema_version") != 2 or isinstance(raw.get("schema_version"), bool):
-        errors.append(f"schema_version must equal 2, got {raw.get('schema_version')!r}")
+    sv = raw.get("schema_version")
+    if not _is_int(sv) or int(sv) != 2:
+        errors.append(f"schema_version must equal 2, got {sv!r}")
 
     pack_id = raw.get("id")
     if not isinstance(pack_id, str) or not _ID_RE.match(pack_id):

@@ -588,10 +588,18 @@ def test_wave12d_assault_lord_finish_lock_small_raid_immunity_and_enemy_walls(us
         "blocked": [],
     }
 
-    # Verify enemy wall extraction from visible buildings (types 72/73, never traps 67/68!)
+    # Verify enemy wall extraction strictly from terrain wall layer (`roads.ways.WALL`),
+    # NEVER classifying keep doors (71/72/73, OpenSHC BuildingType.hpp:87-89) or traps (67/68) as walls!
+    from ai.brain import ways
+
+    road_map = ways.Ways()
+    road_map.logic[ways.cell((251, 190))] = ways.WALL
+    road_map.logic[ways.cell((251, 191))] = ways.WALL
+    road_map._rev = 1
+    p.roads.map = road_map
     raw_buildings = [
-        {"nr": 501, "owner": 3, "type": 72, "x": 250, "y": 190, "health": 1000},
-        {"nr": 502, "owner": 3, "type": 73, "x": 250, "y": 191, "health": 1000},
+        {"nr": 501, "owner": 3, "type": 72, "x": 250, "y": 190, "health": 1000},  # keep door
+        {"nr": 502, "owner": 3, "type": 73, "x": 250, "y": 191, "health": 1000},  # keep door
         {
             "nr": 503,
             "owner": 3,
@@ -602,8 +610,10 @@ def test_wave12d_assault_lord_finish_lock_small_raid_immunity_and_enemy_walls(us
         },  # trap MUST NOT leak
     ]
     p._extract_enemy_walls(picture, listed=raw_buildings)
-    assert (250, 190) in picture["enemy_wall_tiles"][3]
-    assert (250, 191) in picture["enemy_wall_tiles"][3]
+    assert (251, 190) in picture["enemy_wall_tiles"][3]
+    assert (251, 191) in picture["enemy_wall_tiles"][3]
+    assert (250, 190) not in picture["enemy_wall_tiles"][3]
+    assert (250, 191) not in picture["enemy_wall_tiles"][3]
     assert (248, 190) not in picture["enemy_wall_tiles"][3]
 
     # Evaluate Mind context & decision end-to-end
@@ -1704,26 +1714,36 @@ def test_opus_b4_hand_on_dispatches_attack_ground_for_dummy_and_real_hands():
     p_dummy.hand_on(2000, [wall_order], {301: (220, 200), 302: (215, 204)})
     assert dh.orders == [([301, 302], "attack_ground", (265, 200))]
 
-    # 2. Real `hands.Hands` path -> sends bridge `angriff` with `mauer: [wx, wy, place, 6]`
+    # 2. Real `hands.Hands` path -> sends correlated bridge `angriff` with exact `mauer` payload + `ref`
     sent_wire: list[list[dict]] = []
 
     def _fake_send(cmds):
         sent_wire.append(list(cmds))
-        return ["ANGRIFF eingereiht Tick 2000: 2 Einheiten, Schlange 1"]
+        out = ["ANGRIFF eingereiht Tick 2000: 2 Einheiten, Schlange 1"]
+        for cmd in cmds:
+            ref = (cmd.get("angriff") or {}).get("ref")
+            if ref:
+                out.append(
+                    f"DISPATCH_RESULT ref={ref} status=dispatched reason=ok art=23 commands=2 tick=2000"
+                )
+        return out
 
     p_real, _ = _make_player(slot=1)
     p_real.hands = hands.Hands(_fake_send, 1)
     p_real.hand_on(2000, [wall_order], {301: (220, 200), 302: (215, 204)})
     assert len(sent_wire) == 1
-    assert sent_wire[0] == [
-        {
-            "player": 1,
-            "angriff": {
-                "einheiten": [301, 302],
-                "mauer": [265, 200, 3, 6],
-            },
-        }
-    ]
+    assert len(sent_wire[0]) == 1
+    wire_cmd = sent_wire[0][0]
+    assert wire_cmd["player"] == 1
+    assert wire_cmd["angriff"]["einheiten"] == [301, 302]
+    assert wire_cmd["angriff"]["mauer"] == {
+        "x": 265,
+        "y": 200,
+        "owner": 3,
+        "exact": True,
+        "radius": 0,
+    }
+    assert wire_cmd["angriff"].get("ref")
 
 
 # ---------------------------------------------------------------------------
@@ -1817,8 +1837,14 @@ def test_opus_n1_attack_ground_and_move_written_to_real_journal_and_booked(tmp_p
         out = []
         for idx, cmd in enumerate(cmds, 1):
             if "angriff" in cmd:
-                cnt = len(cmd["angriff"].get("einheiten") or ())
+                ang = cmd["angriff"]
+                cnt = len(ang.get("einheiten") or ())
                 out.append(f"ANGRIFF eingereiht Tick 2000: {cnt} Einheiten, Schlange {idx}")
+                ref = ang.get("ref")
+                if ref:
+                    out.append(
+                        f"DISPATCH_RESULT ref={ref} status=dispatched reason=ok art=23 commands={cnt} tick=2000"
+                    )
         return out or ["OK"]
 
     p_real, _ = _make_player(slot=1)

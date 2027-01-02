@@ -69,13 +69,36 @@ TEMPO_TRACK_KEYS: tuple[str, ...] = (
     "ally_support",
 )
 
+TRACK_SPECS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("units", UNIT_TRACK_KEYS),
+    ("economy_chains", ECO_TRACK_KEYS),
+    ("fortification", FORT_TRACK_KEYS),
+    ("tempo_posture", TEMPO_TRACK_KEYS),
+)
+
+
+def _coerce_nonneg_finite(x: Any, *, context: str) -> float:
+    if isinstance(x, bool) or not isinstance(x, (int, float)):
+        raise ValueError(f"{context} must be a finite non-negative number, got {type(x).__name__}")
+    fv = float(x)
+    if not math.isfinite(fv):
+        raise ValueError(f"{context} must be finite, got {x!r}")
+    if fv < 0.0:
+        raise ValueError(f"{context} must be non-negative, got {fv!r}")
+    return fv
+
 
 def normalize_distribution(
     counts: Sequence[float], *, add_none_slot: bool = True
 ) -> tuple[float, ...]:
-    """Normalize non-negative counts into a probability distribution."""
-    vals = [max(0.0, float(x)) for x in counts]
+    """Normalize finite non-negative counts into a probability distribution.
+
+    Raises `ValueError` on booleans, non-numeric values, non-finite (`NaN`/`Inf`), or negative counts.
+    """
+    vals = [_coerce_nonneg_finite(x, context="distribution count") for x in counts]
     total = sum(vals)
+    if not math.isfinite(total):
+        raise ValueError("Distribution counts overflowed to non-finite total")
     if total <= 1e-12:
         if add_none_slot:
             return tuple([0.0] * len(vals) + [1.0])
@@ -96,12 +119,31 @@ def shannon_entropy_bits(p: Sequence[float]) -> float:
     return max(0.0, h)
 
 
+def _validate_prob_vector(p: Sequence[float], *, name: str) -> list[float]:
+    if isinstance(p, (str, bytes, bytearray)) or not isinstance(p, Sequence):
+        raise ValueError(f"{name} must be a numeric sequence")
+    if len(p) == 0:
+        raise ValueError(f"{name} must be non-empty")
+    vals = [_coerce_nonneg_finite(x, context=name) for x in p]
+    total = sum(vals)
+    if not math.isfinite(total) or total <= 1e-12:
+        raise ValueError(f"{name} must have positive finite mass, got total={total!r}")
+    if abs(total - 1.0) > 1e-3:
+        raise ValueError(f"{name} must sum to 1.0 (+-1e-3), got {total:.6f}")
+    return vals
+
+
 def jsd_pair_bits(p: Sequence[float], q: Sequence[float]) -> float:
-    """Pairwise Jensen-Shannon Divergence in bits in [0.0, 1.0]."""
-    if len(p) != len(q):
-        raise ValueError(f"Distribution lengths must match: {len(p)} vs {len(q)}")
+    """Pairwise Jensen-Shannon Divergence in bits in [0.0, 1.0].
+
+    Rejects empty, mismatched, negative, non-finite, zero-mass, or unnormalized vectors.
+    """
+    pv = _validate_prob_vector(p, name="p")
+    qv = _validate_prob_vector(q, name="q")
+    if len(pv) != len(qv):
+        raise ValueError(f"Distribution lengths must match: {len(pv)} vs {len(qv)}")
     d = 0.0
-    for pi, qi in zip(p, q, strict=True):
+    for pi, qi in zip(pv, qv, strict=True):
         mi = 0.5 * (pi + qi)
         if mi <= 1e-12:
             continue
@@ -162,6 +204,104 @@ class StrategyFingerprint:
 
 
 @dataclass(frozen=True)
+class FingerprintValidationResult:
+    """Structured result of strict `StrategyFingerprint` validation."""
+
+    valid: bool
+    reasons: tuple[str, ...]
+    observed_track_masses: Mapping[str, float]
+    total_observed_mass: float
+
+    def __bool__(self) -> bool:
+        return self.valid
+
+
+def validate_fingerprint(
+    fp: Any,
+    *,
+    require_all_tracks: bool = True,
+) -> FingerprintValidationResult:
+    """Strictly validate that `fp` is a non-empty, finite, non-negative, normalized
+    `StrategyFingerprint` backed by positive observed behavioral mass (never all-zeros
+    or all-none-slot empty evidence)."""
+    if not isinstance(fp, StrategyFingerprint):
+        return FingerprintValidationResult(
+            valid=False,
+            reasons=(f"not_strategy_fingerprint:{type(fp).__name__}",),
+            observed_track_masses=MappingProxyType({}),
+            total_observed_mass=0.0,
+        )
+
+    reasons: list[str] = []
+    obs_masses: dict[str, float] = {}
+    for track_name, track_keys in TRACK_SPECS:
+        vec = getattr(fp, track_name, None)
+        if isinstance(vec, (str, bytes, bytearray)) or not isinstance(vec, Sequence):
+            reasons.append(f"invalid_track_type:{track_name}")
+            obs_masses[track_name] = 0.0
+            continue
+        n_keys = len(track_keys)
+        if len(vec) == 0:
+            reasons.append(f"empty_track:{track_name}")
+            obs_masses[track_name] = 0.0
+            continue
+        if len(vec) not in (n_keys, n_keys + 1):
+            reasons.append(f"invalid_track_length:{track_name}({len(vec)})")
+            obs_masses[track_name] = 0.0
+            continue
+
+        floats: list[float] = []
+        track_bad = False
+        for elem in vec:
+            if isinstance(elem, bool) or not isinstance(elem, (int, float)):
+                reasons.append(f"invalid_value_type:{track_name}")
+                track_bad = True
+                break
+            fv = float(elem)
+            if not math.isfinite(fv):
+                reasons.append(f"non_finite_value:{track_name}")
+                track_bad = True
+                break
+            if fv < 0.0:
+                reasons.append(f"negative_value:{track_name}")
+                track_bad = True
+                break
+            floats.append(fv)
+
+        if track_bad:
+            obs_masses[track_name] = 0.0
+            continue
+
+        total = sum(floats)
+        if not math.isfinite(total) or total <= 1e-12:
+            reasons.append(f"zero_mass_track:{track_name}")
+            obs_masses[track_name] = 0.0
+            continue
+        if abs(total - 1.0) > 1e-3:
+            reasons.append(f"unnormalized_track:{track_name}({total:.6f})")
+            obs_masses[track_name] = 0.0
+            continue
+
+        # Observed mass excludes the trailing synthetic `none` slot (index `n_keys`).
+        obs_mass = sum(floats[:n_keys])
+        obs_masses[track_name] = round(obs_mass, 6)
+        if obs_mass <= 1e-12 and require_all_tracks:
+            reasons.append(f"empty_evidence_track:{track_name}")
+
+    total_obs = round(sum(obs_masses.values()), 6)
+    if total_obs <= 1e-12:
+        reasons.append("empty_fingerprint_no_evidence")
+
+    dedup = tuple(dict.fromkeys(reasons))
+    return FingerprintValidationResult(
+        valid=(len(dedup) == 0),
+        reasons=dedup,
+        observed_track_masses=MappingProxyType(obs_masses),
+        total_observed_mass=total_obs,
+    )
+
+
+@dataclass(frozen=True)
 class JsdBreakdown:
     composite: float
     units: float
@@ -171,7 +311,17 @@ class JsdBreakdown:
 
 
 def composite_jsd(a: StrategyFingerprint, b: StrategyFingerprint) -> JsdBreakdown:
-    """Weighted 4-track composite Jensen-Shannon Divergence in bits."""
+    """Weighted 4-track composite Jensen-Shannon Divergence in bits.
+
+    Rejects empty, zero-evidence, negative, non-finite, or unnormalized fingerprints with
+    `ValueError` so an empty fingerprint NEVER scores JSD `1.0` against a populated peer.
+    """
+    va = validate_fingerprint(a)
+    if not va.valid:
+        raise ValueError(f"Invalid StrategyFingerprint 'a': {', '.join(va.reasons)}")
+    vb = validate_fingerprint(b)
+    if not vb.valid:
+        raise ValueError(f"Invalid StrategyFingerprint 'b': {', '.join(vb.reasons)}")
     u = jsd_pair_bits(a.units, b.units)
     e = jsd_pair_bits(a.economy_chains, b.economy_chains)
     f = jsd_pair_bits(a.fortification, b.fortification)
@@ -228,8 +378,15 @@ def multi_fingerprint_entropy_bits(fps: Sequence[StrategyFingerprint]) -> float:
 def jsd_matrix(
     named_fps: Mapping[str, StrategyFingerprint],
 ) -> dict[str, dict[str, JsdBreakdown]]:
-    """Compute full pairwise JSD breakdown matrix across named personalities."""
+    """Compute full pairwise JSD breakdown matrix across named personalities.
+
+    Validates every entry up front so invalid/empty fingerprints always raise `ValueError`.
+    """
     names = sorted(named_fps.keys())
+    for name in names:
+        vres = validate_fingerprint(named_fps[name])
+        if not vres.valid:
+            raise ValueError(f"Invalid StrategyFingerprint for '{name}': {', '.join(vres.reasons)}")
     matrix: dict[str, dict[str, JsdBreakdown]] = {n: {} for n in names}
     for a in names:
         for b in names:
@@ -251,7 +408,7 @@ class InterCloneDecision:
     penalty: float
     min_jsd: float
     closest_personality: str | None
-    status: str  # "OK" | "SOFT_WARN" | "HARD_REJECT"
+    status: str  # "OK" | "SOFT_WARN" | "HARD_REJECT" | "INVALID_FINGERPRINT"
 
 
 def evaluate_inter_clone_gate(
@@ -261,11 +418,19 @@ def evaluate_inter_clone_gate(
     hard_threshold: float = INTER_JSD_HARD,
     soft_threshold: float = INTER_JSD_SOFT,
 ) -> InterCloneDecision:
-    """Evaluate inter-personality anti-clone gate (`HARD = 0.14`, `SOFT = 0.22`)."""
+    """Evaluate inter-personality anti-clone gate (`HARD = 0.14`, `SOFT = 0.22`).
+
+    Fails closed (`rejected=True`, `status='INVALID_FINGERPRINT'`) if `candidate_fp` or any
+    compared elite fingerprint is empty, zero-mass, negative, non-finite, or unnormalized.
+    """
+    if not validate_fingerprint(candidate_fp).valid:
+        return InterCloneDecision(True, 1.0, 0.0, None, "INVALID_FINGERPRINT")
     min_jsd = float("inf")
     closest: str | None = None
     for other_id, elites in other_personality_elites.items():
         for fp in elites:
+            if not validate_fingerprint(fp).valid:
+                return InterCloneDecision(True, 1.0, 0.0, other_id, "INVALID_FINGERPRINT")
             d = composite_jsd(candidate_fp, fp).composite
             if d < min_jsd:
                 min_jsd = d

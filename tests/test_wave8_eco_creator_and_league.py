@@ -455,8 +455,8 @@ def test_creator_slot_flag_collision_guard_and_both_balances(tmp_path, capsys):
     assert creator.main(["simulate-switches", str(pack_path), "--both-balances", "--json"]) == 0
     comp = json.loads(capsys.readouterr().out)
     assert set(comp["balances"].keys()) == {"vanilla", "ascension"}
-    assert len(comp["balances"]["vanilla"]["scenarios"]) == 8
-    assert len(comp["balances"]["ascension"]["scenarios"]) == 8
+    assert len(comp["balances"]["vanilla"]["scenarios"]) == 10
+    assert len(comp["balances"]["ascension"]["scenarios"]) == 10
     assert isinstance(comp["divergent_scenarios"], list)
     assert isinstance(comp["military_divergent_scenarios"], list)
     assert comp["military_divergent_scenarios"], (

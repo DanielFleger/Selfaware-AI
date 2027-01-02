@@ -186,7 +186,7 @@ _ALL_SEEN_LEVEL = bytes((len(SEEN),)) * CELLS  # level=4 -> SURELY[4] == 1.0 (Se
 _REV_BIT_TRANS = tuple(
     bytes((1 << ((d + 4) & 7)) if (b >> d) & 1 else 0 for b in range(256)) for d in range(8)
 )
-_HOME_TREES_MAX = 8
+_HOME_TREES_MAX = 16
 _HOME_PY_SEEN_MAX = 64  # LRU cap for Scene._home_py_seen reverse-routing counters
 
 
@@ -358,8 +358,6 @@ class Lines:
         self.feet = array("i", bytes(4 * CELLS))  # and how high somebody stands on it
         self.fans = OrderedDict()  # reach -> fan(reach), LRU-bounded by FANS_MAX
         # (cell, reach) -> the cells that a shooter there has a free line to; those needed last stand last
-        self._terrain_gen = 0
-        self._view_gen = {}  # (cell, reach) -> terrain generation when self.views[view] was computed
         self.views = {}
         self.old = set()  # the views from before a house came or went within their reach
         self.aims = {}  # one of her places -> Aim
@@ -437,8 +435,6 @@ class Lines:
             if (high, stand) != (self.top[cell], self.feet[cell]):
                 self.top[cell], self.feet[cell] = high, stand
                 new.append(cell)
-        if new:
-            self._terrain_gen += 1
         if new and (self.views or self.free or self.aims):
             across, down = [cell % WIDE for cell in new], [cell // WIDE for cell in new]
             low, high = (min(across), min(down)), (max(across), max(down))
@@ -501,7 +497,6 @@ class Lines:
                 self.fans.move_to_end(reach)
             swept = self._sweep(fan_table, cell, reach)
             self.views[view] = swept if isinstance(swept, array) else array("i", swept)
-            self._view_gen[view] = self._terrain_gen
             self.old.discard(view)
             self.split.pop(view, None)
         return self.views[view]
@@ -547,7 +542,6 @@ class Lines:
         if excess > 0:
             for view in list(self.views)[:excess]:
                 arr = self.views.pop(view)
-                self._view_gen.pop(view, None)
                 self.old.discard(view)
                 self.split.pop(view, None)
                 self._view_sets.pop(id(arr), None)
@@ -689,7 +683,8 @@ class _WhoSnapshot:
         "_overrides",
         "_lines",
         "_dense",
-        "_sparse_reads",
+        "_cell_cache",
+        "_def_index",
     )
 
     def __init__(self, entries, deferred, shot_mask, link_nz, overrides, lines=None, dense=None):
@@ -700,7 +695,20 @@ class _WhoSnapshot:
         self._overrides = overrides  # dict copy
         self._lines = lines
         self._dense = dense
-        self._sparse_reads = 0
+        self._cell_cache = {}
+        self._def_index = None
+
+    def _deferred_grid(self):
+        if self._def_index is None:
+            grid = {}
+            max_r = 0
+            for bit, s_cell, reach in self._deferred:
+                sy, sx = divmod(s_cell, WIDE)
+                if reach > max_r:
+                    max_r = reach
+                grid.setdefault((sx >> 6, sy >> 6), []).append((1 << bit, sx, sy, reach * reach))
+            self._def_index = ((max_r + 63) >> 6, grid)
+        return self._def_index
 
     def _materialize(self):
         dense = [0] * CELLS
@@ -740,11 +748,11 @@ class _WhoSnapshot:
             return self._overrides[cell]
         if self._dense is not None:
             return self._dense[cell]
+        cached = self._cell_cache.get(cell)
+        if cached is not None:
+            return cached
         if self._shot_mask[cell] == 0:
             return 0
-        self._sparse_reads += 1
-        if self._sparse_reads > 64:
-            return self._materialize()[cell]
         mask = 0
         lines = self._lines
         for bit, cells in self._entries:
@@ -755,13 +763,20 @@ class _WhoSnapshot:
                 mask |= 1 << bit
         if self._deferred and (self._link_nz is None or self._link_nz[cell]):
             ty, tx = divmod(cell, WIDE)
-            for bit, s_cell, reach in self._deferred:
-                sy, sx = divmod(s_cell, WIDE)
-                dx = tx - sx
-                dy = ty - sy
-                d2 = dx * dx + dy * dy
-                if 0 < d2 <= reach * reach:
-                    mask |= 1 << bit
+            gx, gy = tx >> 6, ty >> 6
+            span, grid = self._deferred_grid()
+            for bx in range(gx - span, gx + span + 1):
+                for by in range(gy - span, gy + span + 1):
+                    bucket = grid.get((bx, by))
+                    if bucket is None:
+                        continue
+                    for mark, sx, sy, r2 in bucket:
+                        dx = tx - sx
+                        dy = ty - sy
+                        d2 = dx * dx + dy * dy
+                        if 0 < d2 <= r2:
+                            mask |= mark
+        self._cell_cache[cell] = mask
         return mask
 
     def __iter__(self):
@@ -781,20 +796,34 @@ class _AimWho:
     object identity (`after.who is first.who`), indexing, iteration, and manual item overrides.
     """
 
-    __slots__ = ("_aim", "_dense", "_overrides", "_sparse_reads", "_local_sets")
+    __slots__ = ("_aim", "_dense", "_overrides", "_cell_cache", "_def_index", "_local_sets")
 
     def __init__(self, aim):
         self._aim = aim
         self._dense = None
         self._overrides = {}
-        self._sparse_reads = 0
+        self._cell_cache = {}
+        self._def_index = None
         self._local_sets = {}
 
     def _invalidate(self):
         self._dense = None
         self._overrides.clear()
-        self._sparse_reads = 0
+        self._cell_cache.clear()
+        self._def_index = None
         self._local_sets.clear()
+
+    def _deferred_grid(self):
+        if self._def_index is None:
+            grid = {}
+            max_r = 0
+            for bit, s_cell, reach, _kind, _t10 in self._aim._deferred.values():
+                sy, sx = divmod(s_cell, WIDE)
+                if reach > max_r:
+                    max_r = reach
+                grid.setdefault((sx >> 6, sy >> 6), []).append((1 << bit, sx, sy, reach * reach))
+            self._def_index = ((max_r + 63) >> 6, grid)
+        return self._def_index
 
     def _cell_set(self, cells):
         lines = self._aim._lines
@@ -867,11 +896,11 @@ class _AimWho:
             return self._overrides[cell]
         if self._dense is not None:
             return self._dense[cell]
+        cached = self._cell_cache.get(cell)
+        if cached is not None:
+            return cached
         if not self._aim._has_shot_at(cell):
             return 0
-        self._sparse_reads += 1
-        if self._sparse_reads > 64:
-            return self._materialize()[cell]
         mask = 0
         for entry in self._aim.bits.values():
             if entry[1] is not None and cell in self._cell_set(entry[1]):
@@ -880,20 +909,29 @@ class _AimWho:
             link_nz = self._aim._link_nz()
             if link_nz is None or link_nz[cell]:
                 ty, tx = divmod(cell, WIDE)
-                for bit, s_cell, reach, _kind, _t10 in self._aim._deferred.values():
-                    sy, sx = divmod(s_cell, WIDE)
-                    dx = tx - sx
-                    dy = ty - sy
-                    d2 = dx * dx + dy * dy
-                    if 0 < d2 <= reach * reach:
-                        mask |= 1 << bit
+                gx, gy = tx >> 6, ty >> 6
+                span, grid = self._deferred_grid()
+                for bx in range(gx - span, gx + span + 1):
+                    for by in range(gy - span, gy + span + 1):
+                        bucket = grid.get((bx, by))
+                        if bucket is None:
+                            continue
+                        for mark, sx, sy, r2 in bucket:
+                            dx = tx - sx
+                            dy = ty - sy
+                            d2 = dx * dx + dy * dy
+                            if 0 < d2 <= r2:
+                                mask |= mark
+        self._cell_cache[cell] = mask
         return mask
 
     def __setitem__(self, cell, value):
         self._overrides[cell] = value
+        self._cell_cache.pop(cell, None)
         if self._dense is not None:
             self._dense[cell] = value
         self._aim._who_mutated = True
+        self._aim._rev += 1
 
     def __iter__(self):
         if self._dense is not None:
@@ -928,7 +966,7 @@ class Aim:
         self._def_pos_tenths = True
         self._def_link_id = None
         # Per-seat observer-isolated view readiness & retained immutable snapshots
-        # (view -> (cells, terrain_gen)); prevents cross-seat warming & post-laid() contamination
+        # (view -> cells); prevents cross-seat warming & post-laid() contamination
         self._seen_views = OrderedDict()
         self._stale_views = set()
         self._takes_exact = True
@@ -940,8 +978,8 @@ class Aim:
     def _link_nz(self):
         return self._lines.link_nz() if self._lines is not None else None
 
-    def _mark_seen(self, view, cells, terrain_gen=0):
-        self._seen_views[view] = (cells, terrain_gen)
+    def _mark_seen(self, view, cells):
+        self._seen_views[view] = cells
         self._seen_views.move_to_end(view)
         self._stale_views.discard(view)
 
@@ -1373,6 +1411,7 @@ class Scene:
             {},
             {0: (0.0, 0)},
         )  # tile -> marks(); marks -> what fire() needs of them
+        self._shooter_rates = None
         self.heat = heat(self.map)
         self.beside = {}  # house number -> sides()
         self.exact = {}  # tile -> exactly()
@@ -1454,7 +1493,7 @@ class Scene:
                 if new_left > 0:
                     new_left -= 1
                     cells = lines.view(*view)
-                    aim._mark_seen(view, cells, lines._terrain_gen)
+                    aim._mark_seen(view, cells)
                 else:
                     # Conservative unblocked open-range disk until promoted on a subsequent look
                     self.shooters.append((nr, cell, kind))
@@ -1463,13 +1502,13 @@ class Scene:
             elif (not seat_known or view in stale_views) and stood == cell and left > 0:
                 left -= 1
                 cells = lines.view(*view)
-                aim._mark_seen(view, cells, lines._terrain_gen)
+                aim._mark_seen(view, cells)
             elif not seat_known:
                 view = seat_before  # he walks: where he stops she looks
-                cells = seen_views[view][0]
+                cells = seen_views[view]
                 seen_views.move_to_end(view)
             else:
-                cells = seen_views[view][0]
+                cells = seen_views[view]
                 seen_views.move_to_end(view)
             aim.last[nr] = cell, view
             self.shooters.append((nr, cell, kind))
@@ -1478,6 +1517,14 @@ class Scene:
         aim._trim_seen(exact_views)
         lines.keep(exact_views, place=self._place)
         aim.set(now, deferred=deferred)
+
+    def _who_overridden(self):
+        """True when explicit shooter-mask overrides or a replaced `self.who` diverge from `self.aim._takes_tenths`."""
+        return bool(
+            self.aim._who_mutated
+            or self.who is not self.aim.who
+            or getattr(self.who, "_overrides", None)
+        )
 
     def harm(self, tile):
         """The health a man on this tile loses in a tick, or all of them who stand around it."""
@@ -1489,7 +1536,7 @@ class Scene:
             aim = self.aim
             if aim._takes_snap != TAKES:
                 aim._sync_takes()
-            if aim._takes_exact and not aim._who_mutated:
+            if aim._takes_exact and not self._who_overridden():
                 hits = SURELY[seen] * (aim._takes_tenths[cell] / 10.0)
             else:
                 hits = SURELY[seen] * self.hits(self.who[cell])
@@ -1514,14 +1561,14 @@ class Scene:
     def shot(self, tile):
         """Whether a shooter of theirs has a free line to it."""
         cell = ways.cell(tile)
-        if not self.aim._who_mutated:
+        if not self._who_overridden():
             return self.aim._has_shot_at(cell)
         return bool(self.who[cell])
 
     def covered(self, tile):
         """Whether an assassin can wait there: nobody sees him, and no shooter has a free line to him."""
         cell = ways.cell(tile)
-        if not self.aim._who_mutated:
+        if not self._who_overridden():
             return not self.level[cell] and not self.aim._has_shot_at(cell)
         return not self.level[cell] and not self.who[cell]
 
@@ -1607,21 +1654,40 @@ class Scene:
         """The health so many men lose in a tick, all of them together, whom the shooters with these marks() see, each man at least
         one of them: every shooter takes the nearest he sees, and where there are more shooters than men some aim at the
         same one (volley.alone)."""
-        if marks not in self.taken:
-            takes, number, left = 0.0, 0, marks
-            for _, _, kind in self.shooters:
-                own = left & (1 << len(FAR)) - 1
-                if own:
-                    near = (own & -own).bit_length() - 1
-                    r = self.reach[kind]
-                    takes, number = (
-                        takes + volley.rate(kind, min(FAR[near], r), max_range=r),
-                        number + 1,
+        entry = self.taken.get(marks)
+        if entry is None:
+            w = len(FAR)
+            rates = self._shooter_rates
+            if rates is None or len(rates) != len(self.shooters):
+                reach = self.reach
+                rates = tuple(
+                    tuple(
+                        volley.rate(kind, min(FAR[n], reach[kind]), max_range=reach[kind])
+                        for n in range(w)
                     )
-                left >>= len(FAR)
-            self.taken[marks] = takes, number
-        takes, number = self.taken[marks]
-        return takes * max(1.0, number / men) ** -volley.FEWER
+                    for _, _, kind in self.shooters
+                )
+                self._shooter_rates = rates
+            n_rates = len(rates)
+            mask_w = (1 << w) - 1
+            takes, number, left = 0.0, 0, marks
+            while left:
+                low = left & -left
+                at = (low.bit_length() - 1) // w
+                if at >= n_rates:
+                    break
+                shift = at * w
+                own = (left >> shift) & mask_w
+                near = (own & -own).bit_length() - 1
+                takes += rates[at][near]
+                number += 1
+                left ^= own << shift
+            entry = (takes, number)
+            self.taken[marks] = entry
+        takes, number = entry
+        if number <= men:
+            return takes
+        return takes * (number / men) ** -volley.FEWER
 
     def shoot(self, marks):
         """The shooters with these marks(), as tree() wants those who are `drawn`."""
@@ -1730,7 +1796,8 @@ class Scene:
         level, who, fights, hits, others = self.level, self.who, self.fights, self.hits, ~drawn
         heat = self.heat
         self.aim._sync_takes()
-        use_fast_tt = self.aim._takes_exact and not self.aim._who_mutated
+        who_overridden = self._who_overridden()
+        use_fast_tt = self.aim._takes_exact and not who_overridden
         if use_fast_tt:
             tt = self.aim._takes_tenths
             if drawn:
@@ -1820,7 +1887,7 @@ class Scene:
             _native is not None
             and _native.enabled()
             and self.aim._takes_exact
-            and not self.aim._who_mutated
+            and not who_overridden
         ):
             drawn_shooters = None
             native_ok = True
@@ -2036,7 +2103,7 @@ class Scene:
                 is_far = self._far_off(cell)
                 unshot = (
                     not self.aim._has_shot_at(cell)
-                    if not self.aim._who_mutated
+                    if not self._who_overridden()
                     else not self.who[cell]
                 )
                 if unshot and cost <= near:
@@ -2162,7 +2229,7 @@ class Scene:
             tree = grow(rev_link, {}, step, shut=shut, begun=begun)
         else:
             who, hits, fights, heat_map = self.who, self.hits, self.fights, self.heat
-            if self.aim._takes_exact and not self.aim._who_mutated:
+            if self.aim._takes_exact and not self._who_overridden():
                 tt = self.aim._takes_tenths
 
                 def step(cell):
@@ -2236,7 +2303,24 @@ class Scene:
         if mode is None or not math.isfinite(price) or price < 0.0:
             return self._home_astar(start, goal, first, last, price, harm or self._harm)
         self.aim._sync_takes()
-        use_native = bool(_native is not None and _native.enabled() and self.aim._takes_exact)
+        who_overridden = self._who_overridden()
+        if self.who is not self.aim.who:
+            # Caller replaced `scene.who` with an external mutable sequence: bypass shared reverse
+            # tree cache and native `_takes_tenths` so arbitrary external mutations are always exact.
+            return self._home_astar(
+                start,
+                goal,
+                first,
+                last,
+                price,
+                self._harm if mode == "assassin" else harm,
+            )
+        use_native = bool(
+            _native is not None
+            and _native.enabled()
+            and self.aim._takes_exact
+            and not who_overridden
+        )
         price_f = float(price)
         if not use_native:
             py_key = (last, price_f, mode)
@@ -2354,7 +2438,7 @@ class SeenByAll:
         aim = scene.aim
         if aim._takes_snap != TAKES:
             aim._sync_takes()
-        if aim._takes_exact and not aim._who_mutated:
+        if aim._takes_exact and not scene._who_overridden():
             shots_val = aim._takes_tenths[cell] / 10.0
         else:
             shots_val = scene.hits(scene.who[cell])
@@ -2458,6 +2542,14 @@ class Plain:
                 if running > 1e-12 and link_nz[c]:
                     falls[c] += running
                     safe[c] = 0
+        # Reconcile any explicit shooter-mask overrides on `scene.who` into `falls` & `safe`
+        who_overrides = getattr(scene.who, "_overrides", None)
+        if who_overrides:
+            for c in who_overrides:
+                if 0 <= c < CELLS:
+                    rate_sum = sum(rate for _, rate in self.shots(c).values())
+                    falls[c] = rate_sum
+                    safe[c] = 0 if rate_sum > 0.0 else 1
         merged = {}
         for entry in near:
             if len(entry) == 3:

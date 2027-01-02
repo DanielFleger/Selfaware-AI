@@ -834,6 +834,7 @@ function M.tick()
         old_f:close()
         if raw and #raw >= 2 and raw:sub(1, 1) == "{" and raw:sub(-1) == "}" then
           prior_bytes = raw
+          lastGoodBytes = raw
         end
       elseif old_code == DENIED then
         reset_dedup()
@@ -851,6 +852,7 @@ function M.tick()
         existing_prev:close()
         if raw_prev and #raw_prev >= 2 and raw_prev:sub(1, 1) == "{" and raw_prev:sub(-1) == "}" then
           restore_bytes = raw_prev
+          lastGoodBytes = raw_prev
         end
       end
     end

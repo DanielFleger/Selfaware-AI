@@ -34,6 +34,7 @@ import importlib.util
 import math
 import os
 import sys
+from collections.abc import Mapping
 
 # ---------------------------------------------------------------------------
 # Singleton sibling / facts loading (compatible with package & _loader imports)
@@ -109,6 +110,48 @@ TOWER_SQUARE_MAPPER = 113  # M_MAPPER_TOWER4 (`BT_TOWER4`, 6x6, height 192, immu
 CRITICAL_LORD_HP_RATIO = 0.35
 BASE_LORD_SAFETY_RATIO = 0.50
 MAX_LORD_SAFETY_RATIO = 0.85
+
+# OpenSHC `DAT_UnitPropertiesDefinedData::ABLE_TO_CLIMB_TOWERS[80]` (`setDestinationForUnit.cpp:26`
+# & `shc-lexicon/data/research/shc_wiki/units.json`): exact unit types with `ABLE_TO_CLIMB_TOWERS == 0`
+# that CANNOT climb walls, stairs, gatehouses, or towers (mounted cavalry, laddermen, and siege engines).
+NON_CLIMBABLE_TYPES: frozenset[int] = frozenset(
+    {
+        facts.KNIGHT,  # 28: UT_E_KNIGHT
+        facts.LADDERMAN,  # 29: UT_E_LADDER
+        facts.CATAPULT,  # 39: UT_S_CATAPULT
+        facts.TREBUCHET,  # 40: UT_S_TREBUCHET
+        facts.MANGONEL,  # 41: UT_S_MANGONEL
+        facts.SIEGE_TOWER,  # 58: UT_S_TOWER
+        facts.BATTERING_RAM,  # 59: UT_S_BATTERINGRAM
+        facts.BALLISTA,  # 61: UT_S_BALLISTA
+        facts.HORSE_ARCHER,  # 74: UT_A_HARCHER
+        facts.FIRE_BALLISTA,  # 77: UT_S_FBALLISTA
+    }
+)
+CLIMBABLE_RANGED_TYPES: frozenset[int] = frozenset(
+    u for u in facts.RANGED_UNITS if u not in NON_CLIMBABLE_TYPES
+)
+CLIMBABLE_MELEE_TYPES: frozenset[int] = frozenset(
+    u for u in facts.MELEE_UNITS if u not in NON_CLIMBABLE_TYPES
+)
+
+
+def can_climb_fortifications(unit_type: int) -> bool:
+    """True iff `unit_type` can climb towers, gatehouses, and walls per OpenSHC `ABLE_TO_CLIMB_TOWERS[80]`.
+
+    Grounded in `OpenSHC/src/OpenSHC/Map/Units/UnitsState/setDestinationForUnit.cpp:26`:
+    Horse Archers (`74`), Knights (`28`), Laddermen (`29`), and siege engines (`39, 40, 41, 58, 59, 61, 77`)
+    all have `ABLE_TO_CLIMB_TOWERS == 0` and must NEVER be assigned to towers or walls.
+    """
+    if isinstance(unit_type, bool):
+        return False
+    try:
+        ut = int(unit_type)
+    except (TypeError, ValueError):
+        return False
+    if ut < 0 or ut >= 80:
+        return False
+    return ut not in NON_CLIMBABLE_TYPES
 
 
 # ---------------------------------------------------------------------------
@@ -904,18 +947,29 @@ def plan_garrison_assignments(
     min_gate_guards: int | None = None,
     per_tower_cap: int = 8,
     assassin_threat: bool | None = None,
+    *,
+    unit_kinds: Mapping[int, int] | None = None,
+    wall_tiles: set[tuple[int, int]] | frozenset[tuple[int, int]] | None = None,
+    stair_anchors: set[tuple[int, int]] | frozenset[tuple[int, int]] | None = None,
+    crenellated: set[tuple[int, int]] | frozenset[tuple[int, int]] = frozenset(),
+    climbable_walls: set[tuple[int, int]] | frozenset[tuple[int, int]] | None = None,
 ) -> list[GarrisonOrder]:
     """Assign stand-ground garrison defenders (`GCT_UNIT_STANCE = 70`, `USE_STAND_GROUND = 0`).
 
     Priority order:
     1. **Anti-Assassin Gatehouse Guard**: every own gatehouse receives at least `min_gate_guards`
-       melee defenders (falling back to ranged if no melee available) stationed directly on the
-       gatehouse tile with `USE_STAND_GROUND = 0`, preventing silent capture and opening in
-       `updateGateDrawBridgeOpenCloseLogic.cpp:31-294`.
+       climbable melee defenders (falling back to climbable ranged if no melee available) stationed
+       directly on the gatehouse tile with `USE_STAND_GROUND = 0`, preventing silent capture and
+       opening in `updateGateDrawBridgeOpenCloseLogic.cpp:31-294`.
     2. **Climbable Towers**: highest elevation & forward threat-facing attached towers receive
-       ranged defenders (`attached` must be True if specified; unattached towers are skipped!).
-    3. **Climbable Walls**: remaining ranged units split across wall positions facing `threat_origin`.
-    4. **Keep Roof**: any remaining ranged defenders stand ground on `keep_tile`.
+       climbable foot ranged defenders (`attached` must be True if specified; unattached towers are
+       skipped!). Non-climbing units (`HORSE_ARCHER = 74`, `KNIGHT = 28`, siege engines) are
+       strictly excluded whenever `unit_kinds` is provided (`setDestinationForUnit.cpp:26`).
+    3. **Climbable Walls**: remaining climbable ranged units split across reachable wall positions
+       facing `threat_origin`. When wall connectivity data (`climbable_walls`, `wall_tiles`, or
+       `stair_anchors`) is provided, wall slots are filtered through `connected_climbable_walls`
+       so shooters are never posted to unreachable isolated wall tiles!
+    4. **Keep Roof**: any remaining climbable ranged defenders stand ground on `keep_tile`.
 
     `assassin_threat` must reflect observed enemy assassin pressure (or explicit caller intent);
     `enemy_lords` is accepted for call-site compatibility and is NOT consulted against computer-AI
@@ -924,8 +978,20 @@ def plan_garrison_assignments(
     used as the order destination; otherwise `"tile"` is preserved for backwards compatibility.
     """
     orders: list[GarrisonOrder] = []
-    free_melee = list(melee_units)
-    free_ranged = list(ranged_units)
+    if unit_kinds is not None:
+        free_melee = [
+            uid
+            for uid in melee_units
+            if uid not in unit_kinds or can_climb_fortifications(unit_kinds[uid])
+        ]
+        free_ranged = [
+            uid
+            for uid in ranged_units
+            if uid not in unit_kinds or can_climb_fortifications(unit_kinds[uid])
+        ]
+    else:
+        free_melee = list(melee_units)
+        free_ranged = list(ranged_units)
 
     has_assassin_threat = bool(assassin_threat)
     gate_quota = (
@@ -989,24 +1055,52 @@ def plan_garrison_assignments(
                 )
             )
 
-    # 3. Climbable Walls
+    # 3. Climbable Walls (filter through connected_climbable_walls when connectivity data is given)
     if free_ranged and wall_positions:
-        sorted_walls = sorted(wall_positions, key=lambda p: (chessboard(p, threat_origin), p))
-        per_spot = max(1, math.ceil(len(free_ranged) / len(sorted_walls)))
-        for spot in sorted_walls:
-            if not free_ranged:
-                break
-            chunk = free_ranged[:per_spot]
-            free_ranged = free_ranged[per_spot:]
-            orders.append(
-                GarrisonOrder(
-                    unit_ids=tuple(chunk),
-                    destination=tuple(spot),
-                    role="wall_garrison",
-                    building_id=None,
-                    stance=facts.USE_STAND_GROUND,
-                )
+        eligible_walls = [tuple(p) for p in wall_positions]
+        if climbable_walls is not None:
+            reachable_set = frozenset(tuple(p) for p in climbable_walls)
+            eligible_walls = [p for p in eligible_walls if p in reachable_set]
+        elif wall_tiles is not None or stair_anchors is not None:
+            gate_tiles_set: set[tuple[int, int]] = set()
+            for gate in gatehouses:
+                if "tile" in gate:
+                    gtype = int(gate.get("type", facts.GATEHOUSE_SMALL_TYPE))
+                    gate_tiles_set.update(building_footprint(tuple(gate["tile"]), gtype))
+            base_walls = (
+                frozenset(tuple(p) for p in wall_tiles)
+                if wall_tiles is not None
+                else frozenset(eligible_walls)
             )
+            anchors = (
+                frozenset(tuple(p) for p in stair_anchors)
+                if stair_anchors is not None
+                else frozenset()
+            )
+            reachable_set = connected_climbable_walls(
+                base_walls,
+                gate_tiles_set,
+                anchors,
+                frozenset(tuple(p) for p in crenellated),
+            )
+            eligible_walls = [p for p in eligible_walls if p in reachable_set]
+        if eligible_walls:
+            sorted_walls = sorted(eligible_walls, key=lambda p: (chessboard(p, threat_origin), p))
+            per_spot = max(1, math.ceil(len(free_ranged) / len(sorted_walls)))
+            for spot in sorted_walls:
+                if not free_ranged:
+                    break
+                chunk = free_ranged[:per_spot]
+                free_ranged = free_ranged[per_spot:]
+                orders.append(
+                    GarrisonOrder(
+                        unit_ids=tuple(chunk),
+                        destination=tuple(spot),
+                        role="wall_garrison",
+                        building_id=None,
+                        stance=facts.USE_STAND_GROUND,
+                    )
+                )
 
     # 4. Keep Roof fallback
     if free_ranged:

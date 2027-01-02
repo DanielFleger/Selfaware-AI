@@ -858,19 +858,36 @@ class RatingCI:
     n_blocks: int
 
 
-def _filter_complete_blocks(
+def filter_complete_blocks(
     outcomes: Sequence[MatchOutcome],
     *,
     mode_filter: str | None = None,
     require_complete_blocks: bool = True,
 ) -> tuple[dict[str, list[MatchOutcome]], int]:
-    """Group outcomes by `block_id` and exclude incomplete/tainted swap blocks.
+    """Group outcomes by `block_id` and exclude incomplete, unhealthy, duplicate, or mixed-mode blocks.
 
-    Any block containing a crash, hang, or invalid match is strictly excluded (both the
-    unhealthy match AND its surviving corner-swap partners). When `require_complete_blocks`
-    is True, blocks with fewer matches than the mode's paired swap / Latin square size are
-    also excluded.
+    Fail-closed invariants shared by `paired_block_bootstrap_ci` and `report.py`:
+    - Duplicate `match_id`s are detected across ALL `outcomes` BEFORE `mode_filter` and taint
+      every `block_id` containing any copy of a duplicated `match_id`.
+    - Mixed-mode `block_id`s (containing > 1 distinct `mode`) are detected BEFORE `mode_filter`
+      and strictly excluded.
+    - Any block containing a crash, hang, invalid, or unverified match is strictly excluded
+      (both the unhealthy match AND its surviving corner-swap partners).
+    - When `require_complete_blocks` is True, every surviving block must match its mode's exact
+      `EXPECTED_BLOCK_SIZE` (2 for `1v1`/`2v2`, 4 for `ffa4`).
     """
+    by_mid: dict[str, list[MatchOutcome]] = defaultdict(list)
+    modes_by_block: dict[str, set[str]] = defaultdict(set)
+    for o in outcomes:
+        by_mid[o.match_id].append(o)
+        modes_by_block[o.block_id].add(o.mode)
+
+    tainted_blocks: set[str] = {bid for bid, mset in modes_by_block.items() if len(mset) != 1}
+    for grp in by_mid.values():
+        if len(grp) > 1:
+            for dup_o in grp:
+                tainted_blocks.add(dup_o.block_id)
+
     raw_by_block: dict[str, list[MatchOutcome]] = defaultdict(list)
     for o in outcomes:
         if mode_filter is not None and o.mode != mode_filter:
@@ -880,17 +897,23 @@ def _filter_complete_blocks(
     complete: dict[str, list[MatchOutcome]] = {}
     excluded = 0
     for bid, items in raw_by_block.items():
+        if bid in tainted_blocks:
+            excluded += 1
+            continue
         if not all(o.is_scoreable for o in items):
             excluded += 1
             continue
         if require_complete_blocks:
             mode = items[0].mode
             expected = EXPECTED_BLOCK_SIZE.get(mode, 2)
-            if len(items) < expected:
+            if len(items) != expected:
                 excluded += 1
                 continue
         complete[bid] = items
     return complete, excluded
+
+
+_filter_complete_blocks = filter_complete_blocks
 
 
 def paired_block_bootstrap_ci(
@@ -2331,6 +2354,22 @@ def filter_complete_parent_blocks_detailed(
         split_filter=split_filter,
     )
 
+    # Scan duplicate match_ids and mixed-mode parent blocks BEFORE `mode_filter` so
+    # per-mode filtering can never unmask a duplicate- or mixed-mode-tainted parent block.
+    all_by_mid: dict[str, list[MatchOutcome]] = defaultdict(list)
+    modes_by_parent: dict[str, set[str]] = defaultdict(set)
+    for o in outcomes:
+        if split_filter is not None and o.split != split_filter:
+            continue
+        all_by_mid[o.match_id].append(o)
+        modes_by_parent[o.effective_parent_block_id].add(o.mode)
+
+    tainted_pids: set[str] = {pid for pid, mset in modes_by_parent.items() if len(mset) != 1}
+    for group in all_by_mid.values():
+        if len(group) > 1:
+            for dup_o in group:
+                tainted_pids.add(dup_o.effective_parent_block_id)
+
     by_mid: dict[str, list[MatchOutcome]] = defaultdict(list)
     for o in outcomes:
         if mode_filter is not None and o.mode != mode_filter:
@@ -2339,7 +2378,6 @@ def filter_complete_parent_blocks_detailed(
             continue
         by_mid[o.match_id].append(o)
 
-    tainted_pids: set[str] = set()
     by_parent: dict[str, list[MatchOutcome]] = defaultdict(list)
     for group in by_mid.values():
         if len(group) > 1:
