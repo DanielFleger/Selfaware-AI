@@ -651,3 +651,73 @@ def test_replay_death_keeps_the_final_pose_until_the_recorded_fade(tmp_path, gam
     assert [row[1] for row in poses[:5]] == [[625, 0], [632, 0], [648, 0], [648, 16], [0, 0]]
     assert all(row[2][1] == 0 for row in poses)  # despawning alive does not play the fall
     assert actual["preserved"] and actual["turnedTile"] == actual["expected"]
+
+
+@node
+def test_replayed_horse_archers_use_the_owners_colour_on_the_overlay(tmp_path, game):
+    replay_js = json.dumps(str(ROOT / "ai" / "eye" / "replay.js"))
+    catalogue = json.dumps(str(ROOT / "ai" / "catalog" / "looks.json"))
+    ask = """(() => {
+      const {replaysOf} = require(%s), looks = JSON.parse(fs.readFileSync(%s));
+      const {Replay} = replaysOf(Sight, AT);
+      const replay = new Replay(sight.tables, looks, answers[0]);
+      const idle = '74|1|0||0', moving = '74|101|1||0', melee = '74|106|0||0', death = '74|113|0||0';
+      const means = {[idle]: {body: 'stands'}, [moving]: {body: 'walks'}, [melee]: {body: 'fights'}, [death]: {body: 'dies'}};
+      const archer = (nr, uid, owner, state) => ({nr, uid, owner, kind: 74, x: 200, y: 200, is: means[state],
+        life: {uid, born: 1, ticks: [1], tiles: [80200], did: [[1, state]]}});
+      const units = [archer(4, 17, 3, idle), archer(5, 23, 3, moving), archer(8, 39, 2, idle),
+        archer(6, 25, 3, melee), archer(7, 29, 3, death)];
+      replay.at(1, {units, houses: [], plants: [], means});
+      return units.map(({nr}) => {
+        const layers = [];
+        replay.person(nr, 0, 0, 8, 0, {people: true}, (gm, frame, colour) => layers.push([gm, colour]), () => {});
+        return layers;
+      });
+    })()""" % (replay_js, catalogue)
+    assert run(tmp_path, [answer(game)], ask) == [
+        [[199, 1], [194, 4]],
+        [[199, 6], [194, 4]],
+        [[199, 0], [194, 3]],
+        [[199, 5], [194, 4]],
+        [[199, 7], [194, 4]],
+    ]
+
+
+@node
+def test_replayed_tower_uses_each_tiles_standing_height_in_all_four_views(tmp_path, game):
+    replay_js = json.dumps(str(ROOT / "ai" / "eye" / "replay.js"))
+    catalogue = json.dumps(str(ROOT / "ai" / "catalog" / "looks.json"))
+    ask = """(() => {
+      const {replaysOf} = require(%s), looks = JSON.parse(fs.readFileSync(%s));
+      const {Replay} = replaysOf(Sight, AT);
+      const replay = new Replay(sight.tables, looks, answers[0]);
+      const kind = 77, tiles = looks.houses[kind][0][5];
+      const foot = tiles.find(tile => tile[8] & 0x400), roof = tiles.find(tile => tile[8] & 0x10000000);
+      const camp = '1|8|0||0', repeat = '1|8|0||1';
+      const units = [
+        {nr: 1, uid: 11, kind: 70, owner: 3, x: 200 + foot[0], y: 200 + foot[1]},
+        {nr: 2, uid: 12, kind: 70, owner: 3, x: 200 + roof[0], y: 200 + roof[1]},
+        {nr: 3, uid: 13, kind: 74, owner: 3, x: 200 + roof[0], y: 200 + roof[1]},
+        {nr: 4, uid: 14, kind: 1, owner: 3, x: 195, y: 200, did: [[1, camp], [6, repeat]]},
+        {nr: 5, uid: 15, kind: 1, owner: 3, x: 195, y: 200, did: [[1, camp]], draw: [5, 8, 92, 0, 0, 0, 0, 156]},
+      ].map(({did, ...u}) => ({...u, is: {body: 'stands'}, life: {uid: u.uid, born: 1, ticks: [1], tiles: [u.x + 400 * u.y], did: did || []}}));
+      const houses = [{nr: 1, uid: 20, owner: 3, kind, x: 200, y: 200, wide: 6, deep: 6, health: 100, most: 100}];
+      const its = {units, houses, plants: [], means: {}, fighters: [70, 74]};
+      const U = AT.unit;
+      const shown = (t, rotation) => {
+        replay.at(t, its, rotation);
+        const v = replay.units.view;
+        return units.map(u => {
+          const at = (u.nr - 1) * replay.units.size;
+          return [v.getInt16(at + U.buildingHeight, true), v.getInt32(at + U.gfxNumber, true),
+            v.getInt32(at + U.tile, true) === replay.worldOn(u.x, u.y)];
+        });
+      };
+      return {poses: [0, 1, 2, 3].map(r => shown(8, r)), early: shown(1, 0)[3]};
+    })()""" % (replay_js, catalogue)
+    actual = run(tmp_path, [answer(game)], ask)
+    for rotation, poses in enumerate(actual["poses"]):
+        assert [row[0] for row in poses] == [2, 192, 0, 0, 92]
+        assert all(row[2] for row in poses)
+        assert poses[4][1] == 153 + (3 + rotation) % 4
+    assert actual["poses"][0][3] == actual["early"]

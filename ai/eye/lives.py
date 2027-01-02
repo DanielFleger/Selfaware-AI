@@ -47,6 +47,7 @@ LINE = {
     "d": "[[number, loss, how, uid, place, kind, aimed at, how many can have been it, whether that is sure]] of the units that have lost "
     "health since the line before: who hurt them (harm.py Harm)",
     "s": "[[number, key, aim, load]] of the units that do something else or do it somewhere else",
+    "V": "[[number, terrain, building height, graphics offset, submerged, draw order, hidden, campfire frame or 0]] when appearance changes",
     "g": "[number, killer, number, killer ...] of the units that are gone; the killer by uid, 0 where the game names nobody",
     "N": "[[number, uid, owner, kind, tile, width, depth, full health, direction]] of the buildings that are new",
     "S": "[[number, how it fares, health, staff, ware, stock, inn visually active if known]] of the buildings where one of these has changed",
@@ -76,6 +77,7 @@ UNIT = (
 )
 UNIT += ("dying", "requestedDestinationX", "requestedDestinationY", "resourceToDeposit")
 UNIT += ("attackedUnitID", "aiUnitBehaviourType", "workplaceBuildingTilePosition")
+UNIT += ("terrainOrClimbHeight", "loweredViewHeightOffset", "buildingHeight", "offsetGraphicsHeight", "negativeHeight", "renderBatchMode", "isHidden", "gfxNumber")
 BUILDING = ("uid", "owner", "buildingType", "x", "y", "maxHealth", "currentHealth")
 BUILDING += ("currentEmployeeCount", "currentStoredResourceType", "currentNumberOfResource")
 BUILDING += ("buildingTypeBasedEmployeeCount", "fireDuration", "sleeping", "hasAccessToKeep", "buildingVariation", "buildingIsVisuallyActive")
@@ -191,10 +193,13 @@ class Lives:
 
     def _units(self, scene, line, players):
         causes, seen, now = reasons.Causes(scene), self._seen, {}
-        new, turned, moved, healths, hurt, does = [], [], [], [], [], []
+        new, turned, moved, healths, hurt, does, drawing = [], [], [], [], [], [], []
         for nr, *row in scene.units.rows(UNIT):
             uid, owner, kind, _, x, y, health, most, state, moves, dying, to_x, to_y = row[:13]
-            load, foe, band, tree = row[13:]
+            load, foe, band, tree = row[13:17]
+            terrain, lowered, raised, offset, submerged, batch, hidden, picture = row[17:]
+            # UpdatePeasant uses several animation substates within WAITING_AT_CAMPFIRE (type 1, state 8).
+            draw = (terrain + lowered, raised, offset, submerged, batch, hidden, picture if kind == 1 and state == 8 else 0)
             walks = moves in scenes.WALKING
             # whether anybody tells what her fighters are there for at all is a part of it: without that he is nobody's, not free
             order = scene.tasks[owner].get(nr) if owner in scene.tasks else reasons.UNTOLD
@@ -205,7 +210,9 @@ class Lives:
             sign = (state, walks, to, load, foe, band, order, tree)
             tile, being = spot(x, y), (owner, kind, most)
             was = seen.get(nr)
-            now[nr] = uid, tile, health, sign, being
+            now[nr] = uid, tile, health, sign, being, draw
+            if was is None or was[0] != uid or draw != was[5]:
+                drawing.append([nr, *draw])
             if (dying or health <= 0) and nr not in self._struck:
                 self._struck[nr] = self._striker(scene, nr)
             if was is None or was[0] != uid:
@@ -235,7 +242,7 @@ class Lives:
             if nr not in now or now[nr][0] != was[0]:
                 gone += nr, self._struck.pop(nr, 0)
         self._seen = now
-        self._put(line, n=new, k=turned, m=moved, h=healths, d=hurt, s=does, g=gone)
+        self._put(line, n=new, k=turned, m=moved, h=healths, d=hurt, s=does, g=gone, V=drawing)
 
     def _striker(self, scene, nr):
         """The uid of the unit that struck or shot this one last; 0 where the game names nobody, as with fire."""

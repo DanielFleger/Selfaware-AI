@@ -236,7 +236,7 @@ function read(line) {
   const remember = (part, nr, life) => { const m = b.was[part]; m.has(nr) ? m.get(nr).push(life) : m.set(nr, [life]); };
   pairs(line.g, (nr, killer) => { const l = b.here.get(nr); l.gone = t; l.killer = killer; b.here.delete(nr); });
   for (const [nr, uid, owner, kind, tile, health, most] of line.n || []) {
-    const l = {nr, uid, been: [[t, owner, kind, most]], born: t, gone: null, killer: 0, ticks: [t], tiles: [tile], ht: [t], hs: [health], did: [], harms: []};
+    const l = {nr, uid, been: [[t, owner, kind, most]], born: t, gone: null, killer: 0, ticks: [t], tiles: [tile], ht: [t], hs: [health], did: [], drawn: [], harms: []};
     b.here.set(nr, l); b.units.set(uid, l); remember('u', nr, l);
   }
   for (const [nr, ...being] of line.k || []) b.here.get(nr).been.push([t, ...being]);
@@ -244,6 +244,7 @@ function read(line) {
   pairs(line.h, (nr, health) => { const l = b.here.get(nr); l.ht.push(t); l.hs.push(health); });
   for (const [nr, loss, how, who, owner, kind, aimed, many, sure] of line.d || []) b.here.get(nr).harms.push({from: before, t, loss, how, who, owner, kind, aimed, many, sure});
   for (const [nr, key, aim, load] of line.s || []) b.here.get(nr).did.push([t, key, aim, load]);
+  for (const pose of line.V || []) b.here.get(pose[0]).drawn.push([t, pose]);
   const things = (part, now, all, gone, fresh, fares) => {
     for (const nr of gone || []) { now.get(nr).gone = t; now.delete(nr); }
     for (const [nr, uid, ...what] of fresh || []) { const l = {nr, uid, what, born: t, gone: null, fared: [], harms: []}; now.set(nr, l); all.set(uid, l); remember(part, nr, l); }
@@ -428,7 +429,7 @@ function moment(t) {
     if (!there(l, t)) continue;
     const at = upTo(l.ticks, t), [x, y] = tileOf(l.tiles[at]), d = upTo(l.did, t, first), did = l.did[d];
     const from = at > 0 ? tileOf(l.tiles[at - 1]) : null, [, owner, kind, most] = was(l, t);
-    units.push({nr: l.nr, uid: l.uid, owner, kind, x, y, health: l.hs[Math.max(0, upTo(l.ht, t))], most, is: did ? book.means[did[1]] : NOTHING, aim: did ? did[2] : 0, load: did ? did[3] : 0, since: did ? did[0] : l.born, turn: from ? [Math.sign(x - from[0]), Math.sign(y - from[1])] : null, life: l});
+    units.push({nr: l.nr, uid: l.uid, owner, kind, x, y, health: l.hs[Math.max(0, upTo(l.ht, t))], most, is: did ? book.means[did[1]] : NOTHING, aim: did ? did[2] : 0, draw: l.drawn?.[upTo(l.drawn, t, first)]?.[1], load: did ? did[3] : 0, since: did ? did[0] : l.born, turn: from ? [Math.sign(x - from[0]), Math.sign(y - from[1])] : null, life: l});
   }
   for (const l of book.houses.values()) if (there(l, t)) { const [owner, kind, tile, wide, deep, most, variation] = l.what, [x, y] = tileOf(tile), f = l.fared[upTo(l.fared, t, first)]; houses.push({nr: l.nr, uid: l.uid, owner, kind, x, y, wide, deep, most, variation, fares: f[1], health: f[2], staff: f[3], ware: f[4], stock: f[5], active: f[6], life: l}); }
   for (const l of book.trees.values()) if (there(l, t)) { const [kind, tile] = l.what, [x, y] = tileOf(tile), f = l.fared[upTo(l.fared, t, first)]; plants.push({nr: l.nr, uid: l.uid, kind, x, y, fares: f[1], logs: f[2], stage: f[3], palette: f[4], life: l}); }
@@ -471,7 +472,7 @@ const seen = () => held && looks !== 'flat' ? 'low' : looks;  // as in the game:
 const vegetationVisible = () => trees && seen() === 'whole';
 const how = () => ({...moving, flat: looks === 'flat', low: seen() === 'low', green: vegetationVisible(), shown});
 const painted = () => drawn && !!screen && !!sight && sight.ready;
-const fromLives = () => !!look && !look.save && (still || !live);
+const fromLives = () => !!look && (look.save ? cameraRotation !== 0 : still || !live || cameraRotation !== 0);
 // puts the view for this moment on the screen
 function lookAt() {
   if (!drawn || !screen || !look || book.first === null) { sight = null; return; }
@@ -482,7 +483,7 @@ function lookAt() {
     }
     return;
   }
-  sight = replay && replay.map === look.map && replay.book === book ? replay : null;
+  sight = replay && replay.map === (look.map || look.save) && replay.book === book ? replay : null;
   if (!replays) return;
   if (!sight) { takeMap(); return; }
   if (replay.shows === tick && replay.rotation === cameraRotation) return;
@@ -497,7 +498,7 @@ function aimTile(aim, t) {
 let fetching = null, missing = '';
 const mapPackets = new Map();
 async function takeMap() {
-  const name = look.map, its = book;
+  const name = look.map || look.save, its = book;
   if (!name || fetching === its || missing === name) return;
   fetching = its;
   try {
@@ -505,7 +506,11 @@ async function takeMap() {
       if (!r.ok) throw new Error(r.status);
       return r.arrayBuffer();
     }));
-    const packet = await mapPackets.get(name);
+    const packet = await mapPackets.get(name).catch(error => {
+      mapPackets.delete(name);
+      if (look?.save && savedPictures) return savedPictures.slice(0);
+      throw error;
+    });
     if (book !== its) return;
     replay = new replays.Replay(tables, catalogue, packet);
     replay.map = name; replay.book = its;
@@ -544,10 +549,7 @@ function drawPictures(dense) {
   const on = painted(), game = $('game'); game.hidden = !on;
   let note = '';
   if (drawn && !on) {
-    if (screen && cameraRotation && !fromLives()) {
-      note = langText('Spielstände und das laufende Spiel drehen sich in der Kartenansicht. Die Spielgrafik erscheint wieder bei der Ausgangsdrehung.',
-        'Savegames and live games rotate in the map view. The game graphics return at the original angle.');
-    } else if (screen && !replays && (fromLives() || look?.save && tick !== book.first)) {
+    if (screen && !replays && (fromLives() || look?.save && tick !== book.first)) {
       note = langText('Dieser lokale Dienst liefert Spielgrafik für den gespeicherten Takt. Der Partienviewer zeigt auch die Wiedergabe.',
         'This local service supplies game graphics for the saved tick. The match viewer also displays playback.');
     } else {
@@ -1208,6 +1210,7 @@ function foretell(ahead) {
   for (const [nr, ...way] of ahead || []) {
     const l = book.here.get(nr); if (!l) continue;
     for (let i = 0; i < way.length; i += 2) { l.ticks.push(way[i]); l.tiles.push(way[i + 1]); }
+    if (way.length && l.drawn.length) l.drawn.push([way[0], null]);
     const end = way[way.length - 2], before = l.did[l.did.length - 1]; if (!before) continue;
     const [kind, state] = before[1].split('|'), key = kind + '|' + state + '|0||0|arrived';
     book.means[key] = {...book.means[before[1]], does: 'ist am Ziel seines Weges, weiter reicht die Vorausschau nicht', body: 'stands', why: null, then: [], by: [], waits: null};
@@ -1461,7 +1464,7 @@ const hold = on => { if (held === on) return; held = on; pressed(); draw(); };
 addEventListener('keydown', e => {
   const key = e.key.toLowerCase();
   if ((key === 'x' || key === 'c') && !e.ctrlKey && !e.altKey && !e.metaKey
-      && !/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && look && book.first !== null) {
+      && (!/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.type === 'range') && look && book.first !== null) {
     e.preventDefault();
     if (!e.repeat) turnCamera(key === 'x' ? -1 : 1);
     return;

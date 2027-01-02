@@ -32,6 +32,8 @@ ORGANISMS, BUILT = 0x00B47E14, 0x005B7974  # source: DAT_OrganismDefinedData and
 LOOPS = {16: (16, 8), 21: (16, 8), 14: (7, 16), 18: (18, 8), 24: (24, 8), 8: (8, 16), 9: (8, 8), 12: (12, 8), 17: (16, 1)}
 TURN = "u.facingDirectionMapOrientationCorrected"
 PILE, INN, GROUND_TILES = 10, 22, 80400
+# BuildingType.hpp: the ordinary square buildings whose graphic banks follow the view's angle.
+NORMAL_HOUSES = {1, 11, 12, 13, 14, 16, 17, 18, 24}
 UNIT = ("unitType", "state", "gfxNumber", "facingDirectionMapOrientationCorrected", "animationSheetFrameOffset", "loopAnimationType", "logicalState", "isHidden")  # fmt: skip
 UNIT += ("resourceToDeposit", "spriteID", "overlaySpriteID", "graphicSize", "overlayImageID", "imageID2", "calculatedOwnerPlayerIndex", "owner", "fixedRng")
 UNIT += ("overlayImageYOffset", "imageID2YOffset_OR_trailImageID", "gfxYOffset", "renderBatchMode", "spriteOriginX", "spriteOriginY")
@@ -90,10 +92,10 @@ def reckoned(term):
     return [[one - min(turns) for one in turns], min(turns), value(0, 1) - value(0, 0)]
 
 
-def rows(text, tables):
-    """{walk: [[kind of loop, first picture]], still: [[pictures, ticks for each, first, directions, step]]} of what is done in one state."""
-    walk, still, names, first, every, fresh = [], [], [], None, 1, False
-    for its in re.finditer(r"u\.(gfxNumber|animationFrame|animationSheetFrameOffset|loopAnimationType|animationSpeed) ?= ?([^=;][^;]*);", text):
+def rows(text, tables, *, layered=False):
+    """The walking loop and the frame rows for one state, with a separate overlay row when needed."""
+    walk, still, overlay, names, first, every, fresh = [], [], [], [], None, 1, False
+    for its in re.finditer(r"u\.(gfxNumber|overlayImageID|animationFrame|animationSheetFrameOffset|loopAnimationType|animationSpeed) ?= ?([^=;][^;]*);", text):
         what, term = its[1], its[2].strip()
         if what == "animationSpeed":
             every = int(term) + 1 if term.isdigit() else every
@@ -105,11 +107,12 @@ def rows(text, tables):
         elif what == "animationFrame" and (row := re.search(r"T\.(\w+)", term)):
             names = [row[1]] if fresh else [*names, row[1]]
             fresh = False
-        elif what == "gfxNumber" and (its := reckoned(term)):
+        elif (what == "gfxNumber" or layered and what == "overlayImageID") and (its := reckoned(term)):
             frames = [[one for one in tables[name][: next((n for n, one in enumerate(tables[name]) if one <= 0), None)]] for name in dict.fromkeys(names)] if its[2] else [[0]]
-            still += [[row, every if its[2] else 1, its[1], its[0], its[2]] for row in frames if row]
+            pictures = still if what == "gfxNumber" else overlay
+            pictures.extend([row, every if its[2] else 1, its[1], its[0], its[2]] for row in frames if row)
             fresh = True
-    return {"walk": walk, "still": still}
+    return {"walk": walk, "still": still, **({"overlay": overlay} if overlay else {})}
 
 
 def code(source, exe):
@@ -133,12 +136,13 @@ def code(source, exe):
         if death:
             names = [name for name in states if name.startswith(("US_DEATH_", "US_STONE_DEATH_"))]
             blocks.append((names, text[death.end() : closed(text, death.end()) - 1]))
+        layered = os.path.basename(path) == "UpdateHorseArcher.cpp"
         for names, part in blocks:
-            found = rows(part, tables)
+            found = rows(part, tables, layered=layered)
             for name in names:
                 if name.split("::")[-1] in states:
                     for what, those in found.items():
-                        its[states[name.split("::")[-1]]][what] += those
+                        its[states[name.split("::")[-1]]].setdefault(what, []).extend(those)
     functions = struct.unpack("<80I", exe.read(PROPERTIES + 0x14, 320))
     return {kind: does[at] for kind, at in enumerate(functions) if at in does}, states
 
@@ -250,6 +254,7 @@ def houses(whole, its, head, picture):
         ground = beside.most_common(1)[0][0] if beside else 0
         found.append({
             "kind": kind, "turn": turn, "ware": ware, "stock": stock, "busy": bool(active if kind == INN else staff), "sleeps": bool(sleeps or fire), "hurt": health < most,
+            "lowered": bool(field("building", whole, here, "useOffsetGraphics")),
             "record": b"".join(whole[here + a : here + a + many] for a, many in DRAWN).hex(),
             "tiles": [[a, b, *(picture(its[name][n]) if name in NUMBERS else its[name][n] for name in TILE), its["height"][n] - ground] for (a, b), n in mine.items()],
         })  # fmt: skip
@@ -359,6 +364,12 @@ def people(seen, told, states):
             for name, other, high in (("over", "overlayImageID", "overlayImageYOffset"), ("third", "imageID2", "imageID2YOffset_OR_trailImageID")):
                 its2 = Counter((one[other] - one["gfxNumber"], one[high]) for one in those if one["graphicSize"] >= (2 if name == "over" else 3) and one["graphicSize"] != (4 if name == "over" else 0) and one[other] > 0)
                 look |= {name: list(its2.most_common(1)[0][0])} if its2 else {}
+            if "over" not in look and rule.get("overlay"):
+                overlay = max(rule["overlay"], key=lambda row: len(set(row[0])))
+                if look.get("still") == [overlay]:
+                    look["over"] = [0, 0]
+                else:
+                    look["overlay"] = overlay
             if look:
                 its["states"][state] = look
         for what in ("walk", "still"):  # for a state nobody has told of
@@ -390,6 +401,23 @@ def edges(seen):
     return {what: {mask: of[one, mask].most_common(1)[0][0] for one, mask in sorted(of) if one == what} for what in high}
 
 
+def north_tiles(one):
+    """Parts of an ordinary square building as the normal camera arranges and numbers them."""
+    tiles, turn = one["tiles"], one["turn"]
+    if one["kind"] not in NORMAL_HOUSES or not (camera := footprint_camera(tiles)):
+        return tiles
+    edge = int(len(tiles) ** 0.5) - 1
+    if min(tile[0] for tile in tiles) != 0 or min(tile[1] for tile in tiles) != 0:
+        return tiles
+    # updateBuildingGraphicsLayer moves between banks by width squared for each direction.
+    skip = (turn - (turn - camera) % 8) * len(tiles) if 0 <= turn < 8 else 0
+    north = []
+    for x, y, picture, *rest in tiles:
+        a, b = ((x, y), (y, edge - x), (edge - x, edge - y), (edge - y, x))[camera // 2]
+        north.append([a, b, picture + skip, *rest])
+    return sorted(north, key=lambda tile: (tile[1], tile[0]))
+
+
 def samples(seen):
     """{kind: [[turn, ware, stock, at work, record, tiles]]}: one of each sort, whole rather than hurt, and the commonest turn first."""
     of = defaultdict(list)
@@ -400,11 +428,11 @@ def samples(seen):
         size = Counter(len(one["tiles"]) for one in those).most_common(1)[0][0]
         turns = Counter(one["turn"] for one in those)
         keep = {}
-        for one in sorted(those, key=lambda one: (one["camera"] != 0, one["hurt"], one["sleeps"], abs(len(one["tiles"]) - size))):
+        for one in sorted(those, key=lambda one: (one["kind"] == 24 and (one.get("lowered", False) or any(t[6] == 255 for t in one["tiles"])), one["camera"] != 0, one["hurt"], one["sleeps"], abs(len(one["tiles"]) - size))):
             key = (one["turn"], one["ware"], one["stock"]) if kind == PILE else (one["turn"], one["busy"])
             keep.setdefault(key, one)
         keep = sorted(keep.values(), key=lambda one: (-turns[one["turn"]], not one["busy"]))
-        found[kind] = [[one["turn"], one["ware"], one["stock"], int(one["busy"]), one["record"], one["tiles"]] for one in keep]
+        found[kind] = [[one["turn"], one["ware"], one["stock"], int(one["busy"]), one["record"], north_tiles(one)] for one in keep]
     return found
 
 
