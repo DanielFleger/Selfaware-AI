@@ -3376,7 +3376,7 @@ local function einzelbefehl(cmd)
 
     local outL = {
       sfmt("tick %d", tick()),
-      "nr besitzer typ x y leben zustand zielart zieleinheit zieluid zielgebaeude ziel zielx ziely laufx laufy auswahlvon auswahlmarke gruppe gruppenuid ladung arbeitsplatz erreichbar nahziel nahangreifer munition uid",
+      "nr besitzer typ x y leben zustand zielart zieleinheit zieluid zielgebaeude ziel zielx ziely laufx laufy auswahlvon auswahlmarke gruppe gruppenuid ladung arbeitsplatz erreichbar nahziel nahangreifer",
     }
     local n, maxN = 0, einheitObergrenze(readInt(0x01387F38) or 0)
     for i = 1, maxN do
@@ -3394,9 +3394,7 @@ local function einzelbefehl(cmd)
             if a > 0 then erreichbarE = areaErreichbar(a) end
           end
         end
-        local munE = (besE == ich) and (readWord(u + 0x362) or 0) or -1
-        local uidE = (besE == ich) and (readInt(u + 0x98) or -1) or -1
-        outL[#outL + 1] = sfmt("%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d",
+        outL[#outL + 1] = sfmt("%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d",
           i, besE, typ, ux, uy,
           readInt(u + 968) or -1, readWord(u + 704) or -1, readWord(u + 924) or -1,
           readWord(u + 926) or -1, readInt(u + 928) or -1, readWord(u + 822) or -1,
@@ -3405,7 +3403,7 @@ local function einzelbefehl(cmd)
           readWord(u + 178) or -1, readWord(u + 180) or -1,
           readWord(u + 728) or -1, readInt(u + 740) or -1,
           readWord(u + 904) or -1, readWord(u + 824) or -1, erreichbarE,
-          readWord(u + 830) or -1, readWord(u + 942) or -1, munE, uidE)
+          readWord(u + 830) or -1, readWord(u + 942) or -1)
       end
     end
     if not schreibeDateiAtomar(abzugPfad("lagebild.txt", cmd.player), outL) then return false end
