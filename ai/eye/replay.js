@@ -13,7 +13,8 @@ const replaysOf = (Sight, AT) => {
   const DRAWN = [[0x0, 8], [0xc, 4], [0x1c, 12], [0x34, 20], [0x60, 44], [0x9e, 36], [0x102, 2], [0x118, 4], [0x292, 6]];
   const PILE = 10, INN = 22, GATES = [45, 46], BRIDGE = 49, APPLE = 15, UNDER_GATE = -90;  // source: BuildingType.hpp; the last from 48 people in gates of 35 saved games
   const WALLS = {7: 'wall', 17: 'wall', 18: 'wall', 16: 'crenel'}, MOAT = 4, PLANNED = 15;  // what a tile looks like. source: ai/eye/scene.py LOOKS
-  const FULL = 98, PLAN = 0x4000, GRASS = 0x8000;  // how high a whole wall is, in the saved games; source of the others: Logic1.hpp
+  const PLAN = 0x4000, GRASS = 0x8000;  // # source: Logic1.hpp
+  const HIDDEN = 255, BEFORE = [1, 2, 3, 4, 5, 6, 7, 8].map(k => [k, k]);  // the tiles that may hide one: straight before it on the screen. # source: updateLogicAndMiscDisplayLayers 0x004F70F0
   // 100 ms between normal sway images at the documented 40 ticks/s game speed.
   const SWAY_TICKS = 4;
   // source: UpdateAppleTree, apple tree stage boundaries and sprite banks (checked against the local saves).
@@ -204,10 +205,6 @@ const replaysOf = (Sight, AT) => {
       };
       this.base = Object.fromEntries(Object.entries(this.worldBase).map(([name, layer]) => [name, turned(layer)]));
       this.random = turned(this.worldRandom); this.organism = turned(this.worldOrganism);
-      if (rotation) {
-        // 255 means the tile was hidden by a slope in the packet's original camera direction.
-        for (let n = 0; n < TILES; n++) if (this.base.sideRows[n] === 255) this.base.sideRows[n] = 0;
-      }
     }
     number_(one) { return one >= PLACE ? this.first[Math.floor(one / PLACE)] + one % PLACE : one; }
     lay(n, tile) { LAYERS.forEach((name, k) => { this[name][n] = name === 'gfx' || name === 'side' || name === 'wallSide' ? this.number_(tile[k]) : tile[k]; }); }
@@ -257,7 +254,29 @@ const replaysOf = (Sight, AT) => {
         this.lively.push(stands.lively);
         for (const [n, tile, shift, high] of stands.tiles) if (tiles.has(n)) { this.lay(n, tile); this.gfx[n] += shift; this.site[n] = h.nr; if (high !== null) this.height[n] = high; }
       }
+      for (const n of this.flanked(tiles)) tiles.add(n);
       for (const n of tiles) this.touch(n);
+    }
+    // How much of the side of a tile is free, and which tiles are hidden whole behind something high. That follows from the heights before it alone,
+    // never from the place a building's sample was taken from. Gives the others that changed with `tiles`. source: updateLogicAndMiscDisplayLayers 0x004F70F0
+    flanked(tiles) {
+      const near = new Set(tiles), others = [], {height, sideRows, misc} = this;
+      if (tiles.size < TILES / 2) for (const n of tiles) {
+        const x = this.xs[n], y = this.ys[n];
+        for (const [a, b] of [[1, 0], [0, 1], ...BEFORE]) { const behind = this.on(x - a, y - b); if (behind >= 0) near.add(behind); }
+      }
+      const high = (x, y) => { const n = this.on(x, y); return n < 0 ? 0 : height[n]; };
+      for (const n of near) {
+        const x = this.xs[n], y = this.ys[n], own = height[n]; let rows = BEFORE.some(([a, b], k) => own <= high(x + a, y + b) - 16 * (k + 1)) ? HIDDEN : 0, half = 0;
+        if (own && !rows) {
+          const left = high(x, y + 1), right = high(x + 1, y); rows = Math.max(0, own - Math.min(250, left, right, high(x + 1, y + 1)));
+          if (rows) half = (left >= own ? 1 : 0) | (right >= own ? 2 : 0);
+        }
+        const seen = own && rows !== HIDDEN ? misc[n] & ~3 | half : misc[n];
+        if (!tiles.has(n) && (rows !== sideRows[n] || seen !== misc[n])) others.push(n);
+        sideRows[n] = rows; misc[n] = seen;
+      }
+      return others;
     }
     // An older book has no beer activity flag. A staffed inn alone does not establish one.
     working(h) { return h.active ?? (h.kind !== INN && h.staff > 0 && h.fares !== 'asleep'); }
@@ -279,7 +298,7 @@ const replaysOf = (Sight, AT) => {
       const x = this.xs[n], y = this.ys[n], [worldX, worldY] = worldPoint(x, y), kind = looks(x, y), high = height[worldY * SIZE + worldX];
       if (kind === MOAT) put(walls.moat, mask(x, y, k => k === MOAT));
       else if (kind === PLANNED) this.logic[n] |= PLAN;
-      else if (WALLS[kind]) { put(walls[WALLS[kind]], mask(x, y, k => WALLS[k])); this.sideRows[n] = Math.max(0, this.sideRows[n] + high - (WALLS[kind] === 'crenel' ? FULL + 8 : FULL)); }
+      else if (WALLS[kind]) { put(walls[WALLS[kind]], mask(x, y, k => WALLS[k])); }
       this.height[n] = high;
     }
     // puts a building's record in its place and tells how it lies there: {lively, tiles: [[tile, what it looks like, by how much its picture differs, height or null]]}

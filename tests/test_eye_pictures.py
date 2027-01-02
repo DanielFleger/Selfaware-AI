@@ -717,6 +717,33 @@ def test_replayed_horse_archers_use_the_owners_colour_on_the_overlay(tmp_path, g
 
 
 @node
+def test_a_replayed_house_hides_no_tile_of_its_own_and_a_wall_hides_what_lies_behind_it(tmp_path, game):
+    replay_js = json.dumps(str(ROOT / "ai" / "eye" / "replay.js"))
+    catalogue = json.dumps(str(ROOT / "ai" / "catalog" / "looks.json"))
+    ask = """(() => {
+      const {replaysOf} = require(%s), looks = JSON.parse(fs.readFileSync(%s));
+      const {Replay} = replaysOf(Sight, AT);
+      const replay = new Replay(sight.tables, looks, answers[0]);
+      const ground = new Uint8Array(160000).fill(1), height = new Uint8Array(160000).fill(8);
+      const houses = [{nr: 1, uid: 20, owner: 3, kind: 1, x: 200, y: 200, wide: 4, deep: 4, health: 100, most: 100}];
+      const its = {units: [], houses, plants: [], book: {units: new Map()}};
+      const rows = () => { const all = []; for (let y = 200; y < 204; y++) for (let x = 200; x < 204; x++) all.push(replay.sideRows[replay.tile(x, y)]); return all; };
+      const shown = [0, 1, 2, 3].map(turn => { replay.at(1, {...its, earth: {ground, height, version: 1}}, turn); return rows(); });
+      replay.at(1, {...its, earth: {ground, height, version: 1}}, 0);
+      const wall = 204 * 400 + 204; ground[wall] = 7; height[wall] = 98;
+      replay.at(2, {...its, earth: {ground, height, version: 2}}, 0);
+      const behind = rows(), side = replay.sideRows[replay.tile(204, 204)];
+      ground[wall] = 1; height[wall] = 8;
+      replay.at(3, {...its, earth: {ground, height, version: 3}}, 0);
+      return {samples: looks.houses[1].map(one => Math.max(...one[5].map(tile => tile[6]))), shown, behind, side, after: rows()};
+    })()""" % (replay_js, catalogue)
+    its = run(tmp_path, [answer(game)], ask)
+    assert max(its["samples"]) == 255  # the samples were taken where something stood before them: that must not come along
+    assert its["shown"] == [[0] * 16] * 4 and its["after"] == [0] * 16
+    assert its["side"] == 90  # # source: made up for this test, a wall of 98 on ground of 8
+    assert [n for n, rows in enumerate(its["behind"]) if rows == 255] == [0, 5, 10, 15]  # straight behind the wall on the screen
+
+
 def test_replayed_tower_uses_each_tiles_standing_height_in_all_four_views(tmp_path, game):
     replay_js = json.dumps(str(ROOT / "ai" / "eye" / "replay.js"))
     catalogue = json.dumps(str(ROOT / "ai" / "catalog" / "looks.json"))
