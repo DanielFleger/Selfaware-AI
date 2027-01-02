@@ -158,6 +158,23 @@ loaded automatically through [ai/_native.py](ai/_native.py):
   and indexes estate tiles spatially so large late-game armies do not stall the
   decision loop.
 
+### Live game rules and balance-mod support
+
+- SamurAI reads active game rules directly from the running match—building
+  costs, market prices, unit health, weapon ranges, damage tables, taxes, and
+  production rates—grounded in Stronghold Crusader 1.41 rules verified against
+  the OpenSHC engine source ([ai/corpus/](ai/corpus/),
+  [docs/shc_corpus/](docs/shc_corpus/), and [tools/shc_kb.py](tools/shc_kb.py)).
+- This lets the bot adapt automatically to both Vanilla 1.41 (Steam and clean
+  installs alike) and UCP3 balance mods such as Ascension without hardcoding
+  mod-specific values.
+- Saved yield estimates and match memories are separated by each ruleset's live
+  balance fingerprint so Vanilla installs share learned experience cleanly
+  while modded games never mix with Vanilla memories.
+- Economy, opening, and battle decisions account for worker travel distances,
+  live weapon ranges, siege damage rules, and same-tick resource reservations
+  across different balances and starting golds.
+
 The new `BotRuntime` currently operates on recorded observations. The current
 live bot is `selfaware.runtime.live.erstes_spiel`; its policies and external
 game requirements are preserved. Launch existing modules with `uv run selfaware
