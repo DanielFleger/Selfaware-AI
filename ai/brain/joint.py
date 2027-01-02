@@ -196,15 +196,19 @@ def late(walks, men, begin, pace):
     return found
 
 
-def plan(aims, reckons, s, have, out, alone):
+def plan(aims, reckons, s, have, out, alone, kept=None, anew=None):
     """What this place does (aims.Plan): `alone`, the best it can do by itself, or its part of a storm of all her places. `out`:
-    {enemy: aims.Others}, who is on the way to him or at him already."""
+    {enemy: aims.Others}, who is on the way to him or at him already. `kept` {enemy: storms()}: what she found last, for all but those in
+    `anew` (aims.Aims.choose)."""
+    kept = {} if kept is None else kept
     (leads, told), best = said(s), (0.0, None)
     for enemy in s["enemies"]:
         if enemy not in s["keeps"] or not (leads or enemy == told):
             continue
         others = out.get(enemy, aims.NOBODY)
-        for rate, aim in storms(aims, reckons, s, enemy, have, others.men):
+        if anew is None or enemy in anew or enemy not in kept:
+            kept[enemy] = storms(aims, reckons, s, enemy, have, others.men)
+        for rate, aim in kept[enemy]:
             best = max(best, (rate * (1 - others.gone), aim), key=lambda one: one[0])
     rate, aim = best
     homes = [*(s.get("homes") or {}).values()]

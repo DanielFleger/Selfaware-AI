@@ -1981,3 +1981,13 @@ def test_the_course_of_a_storm_is_the_one_she_reckons_with_and_names_what_takes_
     assert all(part > 0 for part in course[-1][3:]), "shots, flames, oil, the lord and his fighters"
     assert sum(course[-1][3:]) >= lost, "a blow takes no more than a man has left"
     assert castle.played(men, 1.2, 0.5) == (left, ticks, lost)
+
+
+def test_more_gold_is_of_use_as_far_as_men_and_houses_can_take_it():
+    means = {"gold": 40000, "income": 0.0, "fire": 0, "arrivals": 50.0, "wants": 0}
+    men = aims.PAYS_BACK / 50 * aims.DEAREST
+    assert aims.of_use(means) == pytest.approx(math.exp(1 - 40000 / men))
+    assert aims.of_use(means | {"gold": men / 2}) == 1.0 == aims.of_use(means | {"arrivals": None}) == aims.of_use({})
+    # more at her fire, more to build: more of it is of use. More that comes in: less
+    assert aims.of_use(means | {"fire": 20}) > aims.of_use(means) < aims.of_use(means | {"wants": 5000})
+    assert aims.of_use(means | {"income": 1.0}) < aims.of_use(means)

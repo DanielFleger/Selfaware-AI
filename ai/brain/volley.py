@@ -47,9 +47,21 @@ def rate(kind, far):
 def alone(sees, men):
     """The health so many men who stand together lose in a tick, all of them, when there is nobody else to shoot at. `sees`: {shooter:
     (his kind, how many tiles he is away)} of those with a free line to them."""
-    if not sees or not men:
+    return spread(whole(sees), men)
+
+
+def whole(sees):
+    """(what these shooters take in a tick when each aims at another man, how many they are): for spread(), which is asked with many
+    numbers of men about the same shooters."""
+    return sum(rate(*one) for one in sees.values()), len(sees)
+
+
+def spread(shooters, men):
+    """alone() for shooters whole() has summed up."""
+    health, number = shooters
+    if not number or not men:
         return 0.0
-    return sum(rate(*one) for one in sees.values()) * max(1.0, len(sees) / men) ** -FEWER
+    return health * max(1.0, number / men) ** -FEWER
 
 
 def shared(groups):

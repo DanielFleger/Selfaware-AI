@@ -84,6 +84,9 @@ def test_the_men_are_shared_out_evenly_and_the_nearest_go():
     again = lookout.share(tiles, sorted(at), {**at, 3: (229, 200)}, shared)
     assert again == shared
     assert lookout.share([], [1, 2], at, {}) == {}
+    # and no more at one place than it takes
+    few = lookout.share(tiles, sorted(at), at, {}, 1)
+    assert sorted(few.values()) == sorted(tiles)
 
 
 def seen(tick, *farms, men=4):
@@ -131,3 +134,14 @@ def test_the_numbers_are_those_of_the_modules_they_come_from():
     assert army.battle.fight(two, one, army.FIGHT) == (two, {})
     assert army.battle.fight(one, one, army.FIGHT) == ({}, {})
     assert os.path.exists(army.lookout.__file__)
+
+
+def test_however_many_wait_no_more_than_a_pair_stands_at_one_door():
+    # match 20261230T215724Z: 33 of them at three doors, 12 at that of her granary
+    watch, farms = lookout.Lookouts(), (farm(1, -30), farm(2, 30))
+    men = list(range(1, 21))
+    crowd = dict(seen(1000, *farms), positions=dict.fromkeys(men, HOME))
+    told = watch.told(crowd, men)
+    assert (
+        sorted(list(told.values()).count(tile) for tile in set(told.values())) == [lookout.PAIR] * 2
+    )

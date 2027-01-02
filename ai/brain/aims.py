@@ -61,6 +61,7 @@ storm = _beside("storm")
 units = _beside("units")
 wave = _beside("wave")
 ways = _beside("ways")
+FIRE_THROWER = 76  # source: shc-lexicon units.json, UT_A_FIRETHROWER
 ASSASSIN, LORD, FULL, GOLD = assassin.ASSASSIN, assassin.LORD, assassin.FULL, assassin.GOLD
 FIGHT = assassin.FIGHT
 # who beats an assassin man against man: he has the health for more of his blows than the assassin for theirs
@@ -117,6 +118,9 @@ SOLDIER = {kind: units.price(kind) for kind, unit in units.UNITS.items() if unit
 # What she has paid for a man has to come back within so many ticks, as for a house of hers. source: ai/brain/economy.py -
 # PAYBACK_MONTHS game months
 PAYS_BACK = 9600
+HELD = 25 / 39.9  # source: belege/2026-12-30_partie-saladin1/storm_treffer.txt (30.12.2026) - 61 storms at a lord: so many lords
+# fell of those she had reckoned with. One number for all chances: below a half 6 fell of 5.5, up to 0.9 6 of 13.4, above 13 of 21.0
+DEAREST = units.price(75)  # source: ai/catalog/units.json - an Arabian swordsman, the dearest of those her post raises
 # What a computer lord feels of the houses that fall: by that part of what they were worth he has fewer soldiers later. source:
 # belege/2026-12-26_raubzug/haeuser_und_besatzung_spaet.txt (27.12.2026), 22 matches against a Wolf and a Saladin whom nobody had stormed yet:
 # for 100 gold of houses 0.28 soldiers fewer (give or take 0.24) at ticks 8,000 and 10,000 and 0.34 (0.22) after that, and none fewer at
@@ -347,6 +351,22 @@ def presses(s, enemy):
     return min(1.0, his / whole) if whole > 0 else 0.0
 
 
+def of_use(means):
+    """What part of more gold is of any use to her, for the gold her host brings (host.py): gold becomes men and houses, and a man takes a peasant, too. What she has and earns in
+    the time a house pays for itself (PAYS_BACK) is held against what the peasants who come until then cost as swordsmen (DEAREST), with
+    what her castle has a use for. With 40,000 gold at the start and a peasant every 50 ticks she can spend a third of it. What a man brings at
+    work is not taken down by it (strike.Strikes._works): it is people she lacks then, and where gold lies idle the price of a workplace
+    counts for nothing instead (run.py, idle_gold)."""
+    has = means.get("gold", 0) + means.get("wants", 0) + means.get("income", 0.0) * PAYS_BACK
+    if not means.get("arrivals") or has <= 0:
+        return 1.0  # nobody comes: she cannot tell, and people at work bring them
+    spends = (means.get("fire", 0) + PAYS_BACK / means["arrivals"]) * DEAREST + means.get("wants", 0)
+    # what is more than that lies there until later, and a piece of gold she has now doubles in PAYS_BACK: so much less is it worth to
+    # have more of it by then. Until the evening of 30.12.2026 it was spends / has, and with 34,000 gold in her chest at tick 15,000 of
+    # a castle played through, work still brought more than any fighter: she raised none (burg_spielen.py)
+    return min(1.0, math.exp(1.0 - has / spends)) if spends > 0 else 0.0
+
+
 def felt(s, enemy):
     """What part of the worth of a house this enemy feels when it falls (FELT): whoever keeps as many soldiers as his gold buys, a human
     player or a SamurAI, all of it."""
@@ -488,6 +508,7 @@ class Aims:
         self.looks = {}
         self.bare = {}  # enemy -> until when no wave at his houses is thought worth it from afar: on the spot none was
         self.meetings = {}  # enemy -> the tile on which all of hers gather who go at his lord (meeting)
+        self.spots = []  # the tiles meeting() has looked at last: [(tile, the way in from there, what it costs)]
         # enemy -> the health her own men have taken off his lord. It does not come back: in the game's code only a power of
         # Crusader Extreme gives health back (0x004A36B0, called at 0x00459E40), and in 34 records no wounded soldier got
         # better (belege/2026-12-26_raubzug/wer_heilt.txt). So a storm that fails helps the next one
@@ -503,6 +524,7 @@ class Aims:
         self.offered = []  # all of them, of every number of men
         self.looked_at = []  # the best of each kind at each enemy when she chose last, the best one first (choose)
         self.under_way = []  # and what those who were out already did to a lord then: how likely he falls to them (Aim)
+        self.kept = {}  # enemy -> (the tick, his offers, what was under way against him) as last reckoned (choose)
 
     @staticmethod
     def pace(s, start):
@@ -695,6 +717,7 @@ class Aims:
         trees = [most, *(self._from(scene, at) for at in starts[1:] if most.cost(at) is not None)]
         beside = [tile for tile in scene.strikes_at(lord) if trees[0].cost(tile) is not None]
         end = min(beside, key=lambda tile: (trees[0].cost(tile), tile), default=None)
+        self.spots = []
         for tile in gatherings(scene, trees, lord, end, men, away):
             if any(apart(tile, other) <= MOVED for other in tried):
                 continue
@@ -703,6 +726,7 @@ class Aims:
             if entry:
                 walk = max(tree.cost(tile) for tree in trees)
                 costs = men * walk + scene.costs(entry, HURRY * men, men)
+                self.spots.append((tile, entry, costs))
                 if costs < least - men * SAME * assassin.PACE * HURRY:
                     least, best = costs, tile
             if len(tried) == TRIES:
@@ -815,7 +839,14 @@ class Aims:
         what his shooters take off which groups on it): the same for every number of men and every tick she reckons with."""
 
         def look():
-            each = [(scene.sees(tile), scene.shows(tile), scene.burns(tile)) for tile in entry]
+            each = [
+                (
+                    {nr: shot for nr, shot in scene.sees(tile).items() if shot[0] != FIRE_THROWER},
+                    scene.shows(tile),
+                    scene.area_fire(tile),
+                )
+                for tile in entry
+            ]
             return *(list(part) for part in zip(*each, strict=True)), {}
 
         return self.once(scene, ("entry", *entry), look)
@@ -1062,20 +1093,26 @@ class Aims:
         found = [aim for aim in found if aim.gold > 0]
         return found
 
-    def choose(self, s, have, out=None):
+    def choose(self, s, have, out=None, anew=None):
         """The Plan for her men at home: which aim, or which two at once, bring most for a tick. `out`: {enemy: Others}, who is
         out against him already. Those who are there now may set off for one of them, while the others wait for more; and who
-        waits for more men for a storm may go at his houses until then (meanwhile)."""
+        waits for more men for a storm may go at his houses until then (meanwhile).
+        `anew`: the enemies who are reckoned anew, None for all of them. Of the others she goes by what she found last (`kept`): with
+        three of them and 150 of his soldiers one plan took as long as the game needs for a thousand ticks, and meanwhile nobody of
+        hers got an order (belege/2026-12-30_partie-nizar4, blick_messen.py)."""
         out, spades = (
             out or {},
             len(s.get("spades", ())),
         )  # her slaves at home whom no raid waits for
-        self.under_way = []
-        found = {
-            enemy: self.offers(s, enemy, s["home"], have, out.get(enemy, NOBODY))
-            for enemy in s["enemies"]
-            if enemy in s["keeps"]
-        }
+        stand = [enemy for enemy in s["enemies"] if enemy in s["keeps"]]
+        for enemy in stand:
+            if anew is None or enemy in anew or enemy not in self.kept:
+                self.under_way = []
+                his = self.offers(s, enemy, s["home"], have, out.get(enemy, NOBODY))
+                self.kept[enemy] = s["tick"], his, self.under_way
+        self.kept = {enemy: self.kept[enemy] for enemy in stand}
+        self.under_way = [aim for _, _, under in self.kept.values() for aim in under]
+        found = {enemy: his for enemy, (_, his, _) in self.kept.items()}
         kinds = {}
         for aim in (aim for aims in found.values() for aim in aims):
             if aim.rate > getattr(kinds.get((aim.enemy, aim.what)), "rate", 0.0):

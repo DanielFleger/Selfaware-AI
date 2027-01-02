@@ -87,7 +87,7 @@ def seen(path, group):
     files = dict(record.snapshot_files(path))
     for part, up_to in record.way(group, group[-1]):
         for snapshot in record.each(files[part["number"]]) if part["number"] in files else ():
-            if up_to is None or snapshot["tick"] <= up_to:
+            if snapshot.get("kind", "snapshot") == "snapshot" and (up_to is None or snapshot["tick"] <= up_to):
                 yield snapshot
 
 

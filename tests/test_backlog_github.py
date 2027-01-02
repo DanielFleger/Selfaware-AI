@@ -1,6 +1,9 @@
 """Backlog = GitHub-Issues (Daniel 15.11.2026 19:49/19:53). Kein Test spricht mit GitHub: GH wird durch eine Attrappe ersetzt."""
 
+import json
 import os
+import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -61,12 +64,99 @@ def test_neu_verlangt_eine_bekannte_kategorie_und_setzt_beide_etiketten(gh):
     assert daten["labels"] == ["Kampf", "Kampf: Lord"] and "`src/x.py`" in daten["body"]
 
 
-def test_gebaut_schliesst_als_erledigt_und_nimmt_den_arbeitsstand_weg(gh):
-    i = BL.stand("B-184", "gebaut", notiz="fertig", commit="abc1234")
+@pytest.fixture
+def abnahme(monkeypatch, tmp_path):
+    soll = Path(workspace.ROOT, "docs/backlog/abnahme/420.json").read_text(encoding="utf-8")
+    blob = "a" * 40  # source: künstlicher Git-Blob für diese Tests
+    commit = "b" * 40  # source: künstlicher Commit für diese Tests
+
+    def git(*args):
+        if args == ("rev-parse", "--verify", "refs/heads/main:docs/backlog/abnahme/7.json"):
+            return blob
+        if args == ("cat-file", "blob", blob):
+            return soll
+        if args == ("rev-parse", "--verify", "--end-of-options", commit[:7] + "^{commit}"):
+            return commit
+        raise subprocess.CalledProcessError(1, ["git", *args])
+
+    monkeypatch.setattr(BL, "git", git)
+    ergebnis = {
+        etappe: {
+            punkt: {
+                "status": "bestanden",
+                "befund": "Soll wurde beobachtet.",
+                "beleg": f"Probe/{etappe}/{punkt}",
+                **({"messwert": regel["minimum"]} if "minimum" in regel else {}),
+            }
+            for punkt, regel in punkte.items()
+        }
+        for etappe, punkte in json.loads(soll)["etappen"].items()
+    }
+    datei = tmp_path / "nachweise.json"
+    daten = {"issue": 7, "soll_blob": blob, "commit": commit, "etappen": ergebnis}
+    datei.write_text(json.dumps(daten), encoding="utf-8")
+    return commit[:7], datei, daten
+
+
+def test_gebaut_schliesst_als_erledigt_und_nimmt_den_arbeitsstand_weg(gh, abnahme):
+    commit, datei, _ = abnahme
+    i = BL.stand("B-184", "gebaut", notiz="fertig", commit=commit, acceptance_path=datei)
     kommentar = [d for m, p, d in gh.aufrufe if p.endswith("/comments")][0]["body"]
-    assert "abc1234" in kommentar and "gebaut" in kommentar
+    assert commit in kommentar and "Abnahme zum Soll" in kommentar and "gebaut" in kommentar
     assert i["state"] == "closed" and gh.aufrufe[-1][2]["state_reason"] == "completed"
     assert i["labels"] == ["Kampf"], "in Arbeit / zurückgestellt fallen beim Schliessen weg"
+
+
+@pytest.mark.parametrize(
+    ("fall", "grund"),
+    [
+        ("sieg", "verteidigung_und_ausmarsch: verfehlt"),
+        ("schenke", "bier_beliebtheit: Messwert muss mindestens 8 sein"),
+        ("verluste", "vermiedene_verluste: Messwert muss mindestens 90 sein"),
+        ("keine_etappe", "grundlage/einheitenstatus: Urteil fehlt"),
+        ("kein_beleg", "vollstaendige_ketten: Befund oder Beleg fehlt"),
+        ("anderes_soll", "Soll-Blob"),
+        ("anderer_commit", "geprüfter Commit"),
+        ("keine_datei", "--abnahme"),
+    ],
+)
+def test_gebaut_blockiert_vor_jeder_github_schreiboperation(gh, abnahme, fall, grund):
+    commit, datei, daten = abnahme
+    etappen = daten["etappen"]
+    if fall == "sieg":
+        etappen["dynamischer_einsatz"]["verteidigung_und_ausmarsch"]["status"] = "verfehlt"
+    elif fall == "schenke":
+        etappen["wirtschaft"]["bier_beliebtheit"]["messwert"] = 1
+    elif fall == "verluste":
+        etappen["dynamischer_einsatz"]["vermiedene_verluste"]["messwert"] = 89
+    elif fall == "keine_etappe":
+        etappen.pop("grundlage")
+    elif fall == "kein_beleg":
+        etappen["wirtschaft"]["vollstaendige_ketten"].pop("beleg")
+    elif fall == "anderes_soll":
+        daten["soll_blob"] = "veraltete Fassung"
+    elif fall == "anderer_commit":
+        daten["commit"] = "anderer Commit"
+    datei.write_text(json.dumps(daten), encoding="utf-8")
+    with pytest.raises(SystemExit, match=grund):
+        BL.stand(
+            "#7",
+            "gebaut",
+            notiz="Die Partie wurde gewonnen.",
+            commit=commit,
+            acceptance_path=None if fall == "keine_datei" else datei,
+        )
+    assert [methode for methode, _, _ in gh.aufrufe] == ["GET"]
+
+
+def test_gebaut_ohne_registriertes_soll_bleibt_offen(gh, monkeypatch):
+    def fehlt(*args):
+        raise subprocess.CalledProcessError(1, ["git", *args])
+
+    monkeypatch.setattr(BL, "git", fehlt)
+    with pytest.raises(SystemExit, match="kein Soll in main"):
+        BL.stand("#7", "gebaut")
+    assert [methode for methode, _, _ in gh.aufrufe] == ["GET"]
 
 
 def test_in_arbeit_oeffnet_und_tauscht_das_etikett(gh):

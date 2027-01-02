@@ -822,6 +822,42 @@ UNITS = {
 BUILDINGS = {"columns": ["number", "owner", "type", "x", "y"], "rows": [[1, 1, 41, 336, 186]]}
 
 
+INTENT = {
+    "units": [71, 72],
+    "mode": "strike",
+    "because": {"reason": "strike_covers", "place": 1},
+    "goal": {"to": [5, 5]},
+    "then": [{"building": 45}, {"to": [1, 1]}],
+    "way": [[1, 1], [5, 5]],
+    "costs": 0,
+    "ticks": 64,
+}  # source: made up for this test
+
+
+def test_what_her_fighters_are_at_and_the_ways_she_looked_at_stand_beside_the_record(tmp_path):
+    j = journal(tmp_path)
+    j.enter(VIEW, PLACES)
+    j.note("intent", tick=200, **INTENT)
+    way = {"goal": {"building": 45}, "way": [[1, 1], [5, 5]], "falls": 0.5, "ticks": 64, "chance": None, "counts": 12.5}
+    j.note("ways", tick=200, units=[71, 72], place=1, best=0, ways=[way])
+    j.note("intent", tick=210, units=[71], idle=True)
+    j.close()
+    (path,) = tmp_path.rglob("match_*.snapshots-1.jsonl.gz")
+    assert [line["kind"] for line in record.each(str(path))] == ["intent", "ways", "intent"]
+    ((main, lines),) = [(one, record.read(str(one))) for one in tmp_path.rglob("match_*.jsonl.gz") if one != path]
+    assert not [line for line in lines if line["kind"] in ("intent", "ways")]
+    told = list(record.beside(str(main), lines, "intent", "ways"))
+    assert [(line["kind"], line["tick"]) for line in told] == [("intent", 200), ("ways", 200), ("intent", 210)]
+    assert told[0]["then"] == INTENT["then"] and told[1]["ways"] == [way]
+
+
+def test_what_her_fighters_are_at_without_a_reason_is_refused(tmp_path):
+    j = journal(tmp_path)
+    j.enter(VIEW, PLACES)
+    with pytest.raises(ValueError, match="without a reason"):
+        j.note("intent", tick=200, **dict(INTENT, because={"place": 1}))
+
+
 def test_a_snapshot_goes_into_the_record_with_both_tables_and_reads_back(tmp_path):
     r = record.Record(str(tmp_path / "m.jsonl.gz"))
     r.line("snapshot", tick=1000, all_knowing=True, units=UNITS, buildings=BUILDINGS)

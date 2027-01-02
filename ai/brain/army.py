@@ -93,8 +93,10 @@ def _beside(name):
 
 
 battle = _beside("battle")
+book = _beside("book")
 escort = _beside("escort")
 riders = _beside("riders")
+host = _beside("host")
 guard = _beside("guard")
 lookout = _beside("lookout")
 raid = _beside("raid")
@@ -109,7 +111,7 @@ POST_TYPE = 8  # source: VillageStudio/lib/gebaeude.json, "laufzeit" of BT_MERCE
 ARAB_ARCHER, ARAB_SWORDSMAN, SLAVE = 70, 75, 71  # source: altbestand 2, the unit table
 ASSASSIN = strike.ASSASSIN
 PRICE = {
-    kind: units.price(kind) for kind in (ARAB_ARCHER, ARAB_SWORDSMAN, SLAVE, ASSASSIN, riders.RIDER)
+    kind: units.price(kind) for kind in (ARAB_ARCHER, ARAB_SWORDSMAN, SLAVE, ASSASSIN, riders.RIDER, *host.RAISED)
 }  # whom she raises at the mercenary post (units.py)
 LORD = 55  # source: src/selfaware/execution/lordschutz.py, type 55
 LORD_AT_HOME = 10  # source: ai/brain/situation.py LORD_AT_HOME - tiles from his keep: farther off a lord has left it
@@ -202,6 +204,7 @@ REASONS = (
     "unseen_at_home",  # somebody whom nobody sees tears her buildings down: assassins (_hunt)
     "ally_threatened",  # on the way to an ally with more enemies at his keep than he has fighters there
     "threat_at_ally",  # arrived there: at the enemy
+    *host.REASONS,  # her men who go at his castle on foot, all together: explained there
     *strike.REASONS,  # her assassins and the slaves who go with them: explained there
 )
 AIM = {
@@ -229,6 +232,7 @@ PURPOSES = (
     "escort",  # archers who go along with her assassins, beyond the guard (escort.py)
     "raid",  # slaves who light the buildings of an enemy's economy that nobody guards
     "harry",  # mounted archers who shoot an enemy's workers and ride off (riders.py)
+    "host",  # men who grow in number until they beat all an enemy has, then go there on foot (host.py)
     "moat",  # slaves who dig the moat of her ring (mason.py)
     "tower",  # archers for the towers of her castle (bastion.py)
     "defence",  # melee units: as many fighters as her strongest enemy has
@@ -447,6 +451,15 @@ def needs(s):
     late = harry and mounted < harry[1] and not harry[2]
     if harry and mounted < harry[1] and harry[2]:
         need("harry", riders.RIDER, harry[1], harry[1] - mounted, harry[0])
+    marches = s.get("host")  # Council.wants_host
+
+    def grows():
+        enemy, lacks, _, _ = marches
+        for kind, missing, size in lacks:
+            need("host", kind, size, missing, enemy)
+
+    if marches and marches[2]:
+        grows()
     if short:
         enemy, men, what = strikes
         need("strike", ASSASSIN, men, men - ready, enemy, what=what)
@@ -459,6 +472,8 @@ def needs(s):
         along()
     if late:
         need("harry", riders.RIDER, harry[1], harry[1] - mounted, harry[0])
+    if marches and not marches[2]:
+        grows()
     # an archer for each place on her towers, beside those around her keep: whoever else is needed comes first
     posts = s.get("tower_posts", 0)
     if posts and archers < AROUND + posts:
@@ -597,21 +612,34 @@ def at_hand(s, fire, open_jobs):
     return fire if alarm else fire - open_jobs
 
 
+def can_wait(s, need):
+    """Whether work in her castle brings more than these men (`s["strike_first"]`, for the host the last of `s["host"]`)."""
+    if need["purpose"] == "host":
+        return not s["host"][3]
+    return need["purpose"] in ("strike", "escort") and not s.get("strike_first")
+
+
 def kept_from(s, need):
     """The gold these men may not have: what her castle has a use for now (`s["castle_gold"]`), when they are for a strike and it brings
     more there (`s["strike_first"]`, strike.Strikes.first)."""
-    waits = need["purpose"] in ("strike", "escort") and not s.get("strike_first")
+    waits = can_wait(s, need)
     return GOLD_RESERVE + (s.get("castle_gold", 0) if waits else 0)
 
 
 def may_take(s, need):
     """How many of the peasants at her fire she can have for this need: those no work waits for (at_hand). For a strike
     `s["strike_peasants"]` and for the ring around her keep `s["ring_peasants"]`: who reckoned these men counted what it costs that
-    they come before the workplaces that are open."""
+    they come before the workplaces that are open. While work brings more than the strike (`s["strike_first"]`), those her castle would
+    build a workplace for stay at the fire, too (`s["builds_for"]`): kept_from holds back gold alone, and with gold for everything that held
+    nobody. In match 20261230T215724Z work was worth 0.015 gold a tick and the strike 0.003 from tick 935 on, and still everybody who came
+    became an assassin; her builder never saw a free peasant and built no workplace from tick 1,202 to 4,910."""
     key = "strike_peasants" if need["purpose"] == "strike" else need.get("ring") and "ring_peasants"
     if need["purpose"] == "strike" and s.get(key) == 0:
         return 0  # a workplace is to be built for each of them
-    return max(s["idle_peasants"], s.get(key, s["idle_peasants"]))
+    most = max(s["idle_peasants"], s.get(key, s["idle_peasants"]))
+    if can_wait(s, need):
+        most = max(0, most - s.get("builds_for", 0))
+    return most
 
 
 def to_disband(s, needs, crew, fire):
@@ -713,8 +741,8 @@ def hunted(s):
 
 
 # the parts of her army that can be switched off for a match that is to show something else (ai/run.py --without), by the name they have
-# in Council._part: her assassins and who goes with them, her slaves at an enemy's houses, her mounted archers at his workers
-SWITCHES = ("strike", "raid", "riders")
+# in Council._part: her assassins and who goes with them, her slaves at an enemy's houses, her mounted archers at his workers, her host
+SWITCHES = ("strike", "raid", "riders", "host")
 
 
 class Council:
@@ -751,6 +779,7 @@ class Council:
         self.sally = None  # the tile her shooters have gone out to (_sally)
         self.escort = escort.Escort()  # her shooters who go along with a strike
         self.riders = riders.Riders()  # her mounted archers
+        self.host = host.Host()  # her men who go at a castle on foot, all together
         self.lookouts = lookout.Lookouts()  # her assassins at home: where each of them waits
         self.scouts = lookout.Lookouts(1)  # and her slaves without a raid
         self.ring = {}  # shooter at home -> his tile in the ring around her keep (_ring)
@@ -764,6 +793,8 @@ class Council:
         # man of hers who is led home around what would hit him -> (the tile he was sent to, the tiles of his way, those on which he turns) (_lead_home)
         self.led = {}
         self.lord_out = False  # whether her lord has been sent down from his keep (_lord)
+        self.book = book.Book(FIGHT["pace"], ASSASSIN)  # what each of them is at and why, by which way (book.py)
+        self.weighed = []  # the ways home she looked at at this picture (book.Weighed)
         self.trouble = []  # what went wrong in a part of her army at this picture: [(which part, what)] (_part)
 
     def _part(self, name, decide, s):
@@ -785,6 +816,7 @@ class Council:
     def decide(self, s):
         """The new orders for this picture. Without the list of units she changes nothing and forgets nothing."""
         self.strikes.told()
+        self.book.told()
         if s["blind"] or s["home"] is None:
             return []
         melee, ranged, raiders = (s["army"][part] for part in ("melee", "ranged", "raiders"))
@@ -798,7 +830,7 @@ class Council:
         self.pictures += 1
         self._bury(melee)
         self._weed(s)
-        self.trouble = []
+        self.trouble, everyone = [], [nr for nr in mine if nr in s["positions"]]
         s = dict(s, posted=self.afield())
         # whether everybody is needed at her keep: her strikes wait for that, and for no less (strike.py, _set_off)
         self._beside_lord(s)
@@ -810,9 +842,13 @@ class Council:
             melee = [nr for nr in melee if nr not in out]
             s = dict(s, army=dict(s["army"], melee=melee))
         # whoever stands on a tower stays there, whoever comes: he shoots from above, and down there he would be one of few
-        self.aloft = self._man(s, ranged)
+        self.aloft = self._man(s, [nr for nr in ranged if nr not in self.host.out])
         ranged = [nr for nr in ranged if nr not in self.aloft]
         s = dict(s, army=dict(s["army"], ranged=ranged))
+        marching = self._part("host", self._march, s)
+        if self.host.out:
+            melee, ranged = ([nr for nr in part if nr not in self.host.out] for part in (melee, ranged))
+            s = dict(s, army=dict(s["army"], melee=melee, ranged=ranged))
         plan = self._tasks(s)
         used = {nr for units, _order in plan for nr in units}
         for tile, men in self._pairs(self.aloft):
@@ -849,7 +885,7 @@ class Council:
         on_keep = [nr for nr in on_keep if nr not in self.ring]
         plan.append((on_keep, self._order(s, "guard", "guard", s["home"], "guard_home", s["me"])))
         digging = self._part("moat", self._dig, s)
-        plan += striking + self._part("raid", self._raid, self.without_diggers(s)) + digging
+        plan += marching + striking + self._part("raid", self._raid, self.without_diggers(s)) + digging
         self.playing = {order["mode"] for units, order in plan if units} or {"guard"}
         self.mode = min(self.playing, key=RANK.index)
         orders, everybody, self.tasks = [], s, {}
@@ -859,7 +895,8 @@ class Council:
             idle = [*s["idle"], lord["nr"]] if lord.get("idle") else s["idle"]
             tiles = {**s["positions"], lord["nr"]: (lord["x"], lord["y"])}
             s = dict(s, positions=tiles, idle=idle)
-        for units, order in self._sent_out(s, plan) + hers:
+        whole = self._sent_out(s, plan) + hers
+        for units, order in whole:
             aim = (order["verb"], order[AIM[order["verb"]]])
             self.tasks.update(dict.fromkeys(units, (order["because"]["reason"], *aim)))
             new = [nr for nr in units if self.given.get(nr) != aim or self._stalled(s, nr, aim)]
@@ -875,6 +912,7 @@ class Council:
             orders.append(dict(order, units=new))
         news = {nr for order in orders for nr in order["units"]}
         self._part("way home", lambda seen: self._lead_home(seen, news), everybody)
+        self._part("book", lambda seen: self.book.look(self, seen, whole, everyone), s)
         return orders
 
     def _lord(self, s, plan):
@@ -932,8 +970,8 @@ class Council:
         it: her slaves went straight back from every raid. And the game finds a way around the fires once, when it hears the
         order: of the men sent home from a fallen lord some walked into ground that had caught fire since, and two stood at blows
         in it for 250 ticks (belege/2026-12-30_partie-umkehren, im_feuer_wer.txt). `news`: who has got a new order at this look."""
-        known, self.led, scene = self.led, {}, s.get("scene")
-        busy = self.strikes.out | set(self.raids.goals) | set(self.escort.out) | self.riders.out
+        known, self.led, self.weighed, scene = self.led, {}, [], s.get("scene")
+        busy = self.strikes.out | set(self.raids.goals) | set(self.escort.out) | self.riders.out | self.host.out
         for nr, (verb, goal) in self.given.items():
             here = s["positions"].get(nr)
             if verb not in ("guard", "move") or nr in busy or here is None:
@@ -942,15 +980,19 @@ class Council:
                 continue
             way = known[nr] if nr in known and known[nr][0] == goal else None
             if scene is not None:
-                way = self._way_home(scene(), s["kinds"].get(nr), tuple(here), goal, nr, way, nr in news)
+                looked = []
+                way = self._way_home(scene(), s["kinds"].get(nr), tuple(here), goal, nr, way, nr in news, looked)
+                if looked:
+                    self.weighed.append(book.Weighed([nr], s["me"], looked, 0 if way else 1))
             if way:
                 self.led[nr] = way
         return []
 
     @staticmethod
-    def _way_home(scene, kind, here, goal, nr, way, new):
+    def _way_home(scene, kind, here, goal, nr, way, new, looked):
         """(`goal`, the tiles of his way there, those on which he turns) for this man, None when he needs nobody to lead him. `way`: the
-        one he is led on already. He keeps it until it burns somewhere ahead of him."""
+        one he is led on already. He keeps it until it burns somewhere ahead of him. `looked`: a list that gets this way and the game's
+        own one, when the two were held against each other."""
         if way:
             near = min(range(len(way[1])), key=lambda n: distance(way[1][n], here))
             if not any(map(scene.burns, way[1][near:])):
@@ -964,6 +1006,10 @@ class Council:
             return None
         if not (way or fire or danger.harm(here)):
             game = scene.way(kind, here, tuple(goal))
+            pace, full, to = FIGHT["pace"][kind], FIGHT["health"][kind], (book.TO, tuple(goal))
+            for those in (tiles, game.tiles) if game else (tiles,):
+                harm, ticks = pace * sum(map(danger.harm, those[1:])), pace * (len(those) - 1)
+                looked.append(book.Way(to, those, harm / full, ticks, None, -harm - strike.PRICE * ticks))
             if not any(map(danger.harm, game.tiles if game else tiles)):
                 return None
         turns = weave.corners(danger, tiles, 1 if nr % 2 else -1)
@@ -1770,7 +1816,7 @@ class Council:
         home_kinds -= collections.Counter(
             s["kinds"].get(nr) for nr in units if distance(s["positions"][nr], s["home"]) <= HOME_RADIUS
         )
-        return not battle.outmatched_at_home(dict(s, home_kinds=home_kinds), (), FIGHT)
+        return not battle.outmatched_at_home(dict(s, home_kinds=home_kinds), units, FIGHT)
 
     def _ride(self, s, men):
         """Her mounted archers at an enemy's workers: [(they, their order)] (riders.py)."""
@@ -1792,6 +1838,38 @@ class Council:
         plan = strikes.plan(s)
         fights = strikes._fights(s, plan) if plan and plan.men else 0.0
         return enemy, number, each / price > fights / PRICE[ASSASSIN]
+
+    def _elsewhere(self):
+        """Her men who are at something the host does not take them from."""
+        held = {nr for outing in self.outings for nr in outing["units"]} | set((self.hunt or {}).get("units", ()))
+        return held | self.strikes.out | set(self.escort.out) | self.riders.out | self.by_lord
+
+    def _march(self, s):
+        """Her host at a castle: [(they, their order)] (host.py). It comes home when her keep would not hold without it."""
+        busy = self._elsewhere()
+        men = [nr for part in ("melee", "ranged") for nr in s["army"][part] if nr not in busy]
+        needed = self._needed(s) and not (self.host.out and self._holds(s, self.host.out))
+        told = self.host.decide(s, men, lambda units: self._holds(s, units), needed)
+        return [
+            (units, self._order(s, "strike", verb, aim, reason, enemy))
+            for units, verb, aim, reason, enemy in told
+        ]
+
+    def wants_host(self, s, coming):
+        """(enemy, [(kind, how many are missing, how many she wants)], whether they come before the assassins who are missing, whether they
+        bring more than work), None when nobody is missing. `coming`: {kind: how many} on their way to her post."""
+        busy, strikes = self._elsewhere(), self.strikes
+        have = collections.Counter(s["kinds"].get(nr) for part in ("melee", "ranged") for nr in s["army"][part] if nr not in busy)
+        have.update(coming)
+        plan = self.host.wants(dict(s, gathers=beside(s["home"])), have, lambda enemy, then: strikes.aims.growth(s, enemy, then), lambda enemy: strike.aims.prize(s, enemy) * strike.aims.presses(s, enemy), strike.aims.of_use(s.get("means") or {}), strike.aims.HELD)
+        lacks = self.host.missing(have) if plan else []
+        if not lacks:
+            return None
+        means = s.get("means") or {}
+        each = plan.each(have, means, means.get("stands") or 0.0)
+        theirs = strikes.plan(s)
+        fights = strikes._fights(s, theirs) if theirs and theirs.men else 0.0
+        return plan.enemy, lacks, each > fights, each > strikes._works(s, PRICE[lacks[0][0]])
 
     def without_diggers(self, s):
         """The picture without her slaves at a moat, hers or an enemy's, and those who go at an enemy at home: they are not there

@@ -64,14 +64,18 @@ def places(houses, doors, home, number, lately=(), old=(), others=()):
     return found
 
 
-def share(tiles, men, positions, before):
-    """{man: where he waits}: as many men at each tile as at the others, one more at those that cover most. Who waits at one of them
-    already stays there, the others go to the nearest."""
+def share(tiles, men, positions, before, most=None):
+    """{man: where he waits}: as many men at each tile as at the others, one more at those that cover most, and `most` at one tile. Who
+    waits at one of them already stays there, the others go to the nearest. Who is left over is in it no more: he waits with those who
+    guard her keep. In match 20261230T215724Z 12 of her assassins stood in the door of her granary, 11 and 10 at two more doors, up to
+    3,722 ticks (belege/2026-12-30_partie-saladin1, warten_daheim.txt)."""
     if not tiles:
         return {}
     room = {
         tile: len(men) // len(tiles) + (n < len(men) % len(tiles)) for n, tile in enumerate(tiles)
     }
+    if most is not None:
+        room = {tile: min(most, number) for tile, number in room.items()}
     found = {}
     for nr in men:
         tile = before.get(nr)
@@ -114,5 +118,5 @@ class Lookouts:
             self.looked, self.asked = tick, asked
             lately = s.get("struck_lately") or ()
             self.tiles = places(houses, doors, s["home"], asked[0], lately, self.tiles, others)
-        self.at = share(self.tiles, men, s["positions"], self.at)
+        self.at = share(self.tiles, men, s["positions"], self.at, self.size)
         return self.at

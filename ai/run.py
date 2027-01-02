@@ -12,7 +12,7 @@ schon selbstaendig spiele und ich kann gegen sie spielen".
                                          match in which nobody sits on the human's place
     py -3.11 ai/run.py --aside 1         nobody goes at place 1 and nobody defends it - for a match its human only looks
                                          on at
-    py -3.11 ai/run.py --without strike,raid,riders   she attacks nobody and recruits nobody for it; she builds, trades and
+    py -3.11 ai/run.py --without strike,raid,riders,host   she attacks nobody and recruits nobody for it; she builds, trades and
                                          defends herself as always - for a match that is to show her economy
     py -3.11 ai/run.py --instance NAME   another game than the base game (a name from VillageStudio/lib/instanzen.json)
 
@@ -64,6 +64,7 @@ engines.
 """
 
 import atexit
+import collections
 import contextlib
 import ctypes
 import datetime
@@ -145,6 +146,7 @@ shops = load("samurai_shops", "ai", "brain", "shops.py")
 watch = situation.watch
 record = load("samurai_record", "ai", "record", "record.py")
 taught = load("samurai_memory", "ai", "record", "memory.py")
+track = load("samurai_track", "ai", "record", "track.py")
 
 MATCHES = os.path.join(
     REPO, "data", "research", "matches"
@@ -162,7 +164,10 @@ PARTS = {
     "raid": "Raubzug",
     "moat": "Graben",
     "way home": "Heimweg",
+    "riders": "Ritt der berittenen Bogenschützen",
+    "host": "Heer",
     "lord": "Lord",
+    "book": "Auftragsbuch",
 }
 LORD_LINES = {
     "lord_fights": (
@@ -363,9 +368,9 @@ WARES = {
     works.BOWS: ("Bögen", "Bögen"),
     works.SPEARS: ("Lanzen", "Lanzen"),
     works.HOPS: ("Hopfen", "Hopfen"),
+    works.PITCH: ("Pech", "Pech"),
     works.WHEAT: ("Getreide", "Getreide"),
     works.FLOUR: ("Mehl", "Mehl"),
-    works.PITCH: ("Pech", "Pech"),
     works.CROSSBOWS: ("Armbrüste", "Armbrüsten"),
 }  # her lines name them in German: "5 Äpfel", "an Äpfeln"
 HOUSES = {  # what she calls an enemy's house in her lines; the numbers are the game's building types (ai/brain/raid.py)
@@ -410,6 +415,7 @@ RECRUITS = {  # her lines name them in German; the numbers are the game's unit t
     army.SLAVE: "Sklaven",
     army.ASSASSIN: "Meuchelmörder",
     army.riders.RIDER: "berittene Bogenschützen",
+    72: "Schleuderer",
 }
 FOES = {  # what one enemy fighter is called in her lines
     22: "Bogenschütze",
@@ -438,6 +444,12 @@ FOES = {  # what one enemy fighter is called in her lines
     77: "Feuerballiste",
 }
 LORD_HEALTH = army.FIGHT["health"][army.LORD]
+HOST_LINES = {  # source: ai/brain/host.py REASONS
+    "host_gathers": "Takt %d: Ihr Heer (%s) zieht gemeinsam gegen Platz %d los und sammelt sich dort außer Schussweite.",
+    "host_fights": "Takt %d: Ihr Heer (%s) greift die Kämpfer von Platz %d an.",
+    "host_storms": "Takt %d: Ihr Heer (%s) geht zu Fuß auf den Lord von Platz %d los.",
+    "host_razes": "Takt %d: Ihr Heer (%s) reißt bei Platz %d ab, was außerhalb der Mauern steht.",
+}
 # So much at most does a house that does not burn lose from one look to the next without a blow: a fire stands beside it. source:
 # DD-Berichte/SAI/belege/2026-12-26_raubzug/schaden_an_haeusern.txt - 1,090 such looks in the matches of 26. and 27.12.2026
 HEAT = 8
@@ -453,6 +465,7 @@ SWITCH_TEXT = {  # the parts of her army --without switches off (army.SWITCHES)
     "strike": "Angriffe der Meuchelmörder",
     "raid": "Überfälle der Sklaven",
     "riders": "berittene Bogenschützen",
+    "host": "das Heer, das zu Fuß angreift",
 }
 PURPOSE_TEXT = {  # what a purpose is called in her lines (ai/record/record.py PURPOSES)
     "defence": "Abwehr gegen Platz %d (sein Heer auf dem Weg zu ihr oder seine Brandstifter an ihren Gebäuden)",
@@ -460,6 +473,7 @@ PURPOSE_TEXT = {  # what a purpose is called in her lines (ai/record/record.py P
     "escort": "Schützen, die beim Angriff auf Gebäude von Platz %d mitgehen",
     "raid": "Raubzug gegen Platz %d",
     "harry": "berittene Bogenschützen gegen die Arbeiter von Platz %d",
+    "host": "das Heer gegen Platz %d, das zu Fuß angreift",
     "moat": "einen Graben an ihrer Burg ausheben",
     "tower": "Bogenschützen für die Türme an ihrem Graben",
     "strike": "Schlag gegen Platz %d",
@@ -491,6 +505,11 @@ LOG = os.path.join(LOGS or os.path.expanduser("~/Documents/DD-Berichte/SAI"), LO
 COMMAND_LOG = LOG.replace("_lauf.txt", "_befehle.txt")
 
 
+def rounded(value, digits=None):
+    """For the record: None stays None."""
+    return None if value is None else round(value, digits)
+
+
 def building_table():
     """{code name: {"mapper", "b", "laufzeit", ...}} from VillageStudio's building table."""
     path = os.path.join(os.path.dirname(REPO), "VillageStudio", "lib", "gebaeude.json")
@@ -510,6 +529,7 @@ class Player:
     `since` is the second, by this computer's clock, from which she has been watching: a match that began later she has
     seen from its start (the game marks a match with the second it was started, the view's "seed").
     `snapshot_ticks` is how many ticks lie between two lists of every unit and building in the record; None: no list.
+    `tail` gives what the eye has written down since the last time of what everybody on the map did (track.Tail), for the record.
     `release` takes back the order her starter gave the eye in the game (which seat to keep hers); she calls it when
     she finds that she cannot play in this game.
     `slot` is the place she is to play and `how` the way it came to her: "told" (Daniel named it) or "shown" (the game
@@ -533,6 +553,7 @@ class Player:
         journal=None,
         since=None,
         snapshot_ticks=None,
+        tail=None,
         release=None,
         how="told",
         lock=None,
@@ -580,7 +601,7 @@ class Player:
         self.experience, self.game_key = experience, game_key
         # what she is told a worker of each chain brings before she has a month end of her own: ware -> gold
         self.told_worth = dict(known or {})
-        self.snapshot_ticks = snapshot_ticks
+        self.snapshot_ticks, self.tail = snapshot_ticks, tail
         self.release = release or (lambda: None)
         self.lock = lock or (lambda tick, units, place: None)
         self.names = names or {}
@@ -674,6 +695,7 @@ class Player:
         self.barren, self.shut, self.chest_seen = {}, {}, 0
         self.peasant_for = "work"  # what the next peasant is for (weighed)
         self.inn_pays, self.next_code = None, None  # the same for her next inns alone, and what her next building is
+        self.next_work = 0.0  # the gold a month one more peasant would bring at the workplace she would build for him (next_job)
         self.next_pays = None  # within how many ticks the gold of her next building comes back, whoever has it now (held_up)
         self.back = None  # within how many ticks her castle would bring back the gold her fighters hold back (held_up)
         # the parts of her stockpile in the list of this view (None without it); whether a ware she wanted to
@@ -709,7 +731,10 @@ class Player:
         self.no_close_ring = False  # there is no room for one around her keep alone
         self.castle_gold = 0  # what her castle has a use for now (castle_wants)
         self.next_worth = 0.0  # what a peasant would bring in a tick at the next workplace, while gold lies idle (worth_of_next)
+        self.builds_for = 0  # so many more peasants at her fire would get a workplace built (build_with)
         self.strike_first = False  # whether the men of a strike come before that (strike.Strikes.first)
+        self.host_first = False  # and those of her host (army.Council.wants_host)
+        self.host_seen = None  # her host as it was out at her last look (host_out)
         self.ring_stone = mason.SMALL_STONE  # what her ring still takes, before it is planned what it took elsewhere
         self.ring_tick, self.ring_work, self.raid_size = None, None, 0
         self.disbanded = set()  # the slaves who become peasants again, until the eye shows them as such
@@ -779,6 +804,7 @@ class Player:
         # (gold, wood) of the best workplace beside a hut at this view's choice; the month in which she gave up a hut whose man
         # has not been seen at her fire yet; (the wood it was reckoned for, what each hut of hers adds to it) (hut_losses)
         self.elsewhere, self.thinned, self.lost = None, None, (None, ())
+        self.next_brings = 0.0  # the gold a month the next man she gives work brings (choice)
         self.said_for = {}  # what a line was last said for, by the kind of line (once_for)
         self.castles = {}  # place -> the tile of its keep, asked of the game once per match
         # of this view, from the list of every building: the tile in front of every door, every building's footprint,
@@ -789,6 +815,7 @@ class Player:
         # building) -; what her council played first of all at her last view; the tick of her last line about her guard
         self.council = army.Council(self.learnt, self.without)
         self.said_of, self.top, self.guard_said = {}, None, None
+        self.unplaced = set()  # who of hers is in no part of her plan, as she has said it (book_out)
         self.lord_line = None  # what she said last about her own lord (lord_goes)
         self.mustered = (
             0  # the recruits she asked for at this view: their peasants are no workplace's
@@ -859,6 +886,15 @@ class Player:
         if self.journal is not None:
             self.journal.note(kind, tick=tick, **fields)
 
+    def write_track(self):
+        """Beside the record: what the eye has written down since the last time of what everybody on the map did (ai/eye/eye.lua, track).
+        It holds what no player sees; nothing of it is for her play. An eye without a track may have left a file of an earlier game."""
+        if self.journal is None or self.tail is None or "track_failed" not in self.last:
+            return
+        text = self.tail.since(self.last.get("seed"))
+        if text:
+            self.note("track", self.last["tick"], text=text)
+
     def places(self, view):
         """The places that hold a keep, as the record's header names them."""
         held = set()
@@ -888,6 +924,7 @@ class Player:
     def leave(self):
         """The game left the match she was in (a menu, a load, the end) - or her place is no longer hers to play."""
         if self.last is not None and not self.outside:
+            self.write_track()
             self.note("event", self.last["tick"], name="match_left")
         self.outside = True
         self.unclaim()
@@ -912,6 +949,8 @@ class Player:
     def closing(self):
         """The game has ended: the last line of the record of the match she was in, and the end of its snapshots."""
         if self.last is not None:
+            if not self.outside:
+                self.write_track()
             self.note("event", self.last["tick"], name="game_closed")
         if self.journal is not None:
             self.journal.close()
@@ -942,9 +981,9 @@ class Player:
         self.last = view
         self.met[view.get("seed")] = view["tick"]
         if view.get("dodge_failed"):
-            self.once(
-                "Takt %d: Das Ausweichen vor Pfeilen im Spiel bricht mit einem Fehler ab." % view["tick"]
-            )
+            self.once("Das Ausweichen vor Pfeilen im Spiel bricht mit einem Fehler ab.")
+        if view.get("track_failed"):
+            self.once("Die Spur aller Einheiten im Spiel bricht mit einem Fehler ab.")
         if self.leaving:
             self.let_go(view)
         if self.stopped or self.watching:
@@ -1046,7 +1085,7 @@ class Player:
         return {"tick": taken, "units": units, "buildings": buildings, "flames": flames}
 
     def snapshot(self, seen):
-        """Beside the record: the lists she has just had, when a snapshot is due. They hold what no player sees."""
+        """Beside the record: the lists she has just had, when a snapshot is due, and the track up to here. They hold what no player sees."""
         if seen and seen["due"]:
             self.note(
                 "snapshot",
@@ -1055,6 +1094,7 @@ class Player:
                 units=seen["units"],
                 buildings=seen["buildings"],
             )
+            self.write_track()
 
     def came_in(self, view):
         """True when this view is her first of a match - or of the match as a load left it."""
@@ -1817,10 +1857,12 @@ class Player:
             "arrivals": army.ticks_per_peasant(picture["popularity"]),
             "back": self.back,
             "pays": self.next_pays,
+            # what one more peasant would bring at a workplace she has yet to put up; while gold lies idle its price counts for nothing
+            "next": max(self.next_work / economy.MONTH_TICKS, self.next_worth),
+            "head": economy.tax_gold(picture["tax_level"], 1) / economy.MONTH_TICKS,
             "wants": self.castle_gold,
             # while gold lies idle a strike takes none from her castle: then his lord counts for the time her own reckoning names
             "stands": 0.0 if self.idle else mason.stands(view["tick"]),
-            "grows": self.next_worth,
         }
 
     def goods_worth(self, goods):
@@ -3784,6 +3826,7 @@ class Player:
         if "strike" not in off:
             self.weighed(tick, strikes.weighs(latest))
         reckoned["strike_first"], reckoned["castle_gold"] = self.strike_first, self.castle_gold
+        reckoned["builds_for"] = self.builds_for
         # who is to work has to find a workplace yet: as long as one can be built for him no strike takes him
         reckoned["strike_peasants"] = fire if self.strike_first else 0 if self.next_worth else free
         reckoned["ring_peasants"] = fire
@@ -3792,6 +3835,8 @@ class Player:
         if "riders" not in off:
             mounted = reckoned["units"].get(army.riders.RIDER, 0)
             reckoned["harry"] = self.council.wants_riders(latest, mounted)
+        grows = None if "host" in off else self.council.wants_host(latest, self.coming)
+        reckoned["host"], self.host_first = grows, bool(grows and grows[2] and grows[3])
         rested = self.council.without_diggers(latest)
         reckoned["raiders_waiting"] = self.council.raids.waits(rested)
         reckoned["diggers"] = len(self.council.diggers)
@@ -3991,6 +4036,8 @@ class Player:
             self.fronts[self.slot] = self.council.strikes.front(picture)
         self.strikes_out(tick, picture)
         self.raids_out(tick)
+        self.host_out(tick, picture)
+        self.book_out(tick, picture)
         # what her fighters no longer do she has no word about any more: the next raid or threat is said again
         self.said_of = {m: at for m, at in self.said_of.items() if m in self.council.playing}
         back_on_guard = self.council.mode == "guard" and self.top != "guard"
@@ -4031,6 +4078,47 @@ class Player:
                     % tick
                 )
             self.gates_open[number] = tick
+
+    def book_out(self, tick, picture):
+        """What each of her fighters is at from now on and why, by which way, and what ways she has looked at for them (ai/brain/book.py):
+        into the file beside the record. Of those who are in no part of her plan she says so, once for each of them."""
+        book = self.council.book
+        for units, intent, way, costs, ticks in book.changes:
+            self.note(
+                "intent",
+                tick,
+                units=units,
+                mode=intent.mode,
+                because={"reason": intent.reason, "place": intent.place},
+                goal=dict([intent.goal]),
+                then=[dict([goal]) for goal in intent.then],
+                way=way,
+                costs=rounded(costs),
+                ticks=rounded(ticks),
+            )
+        for units, place, ways, best in book.weighed:
+            looked = [
+                {
+                    "goal": dict([one.goal]),
+                    "way": army.book.turns(one.tiles),
+                    "falls": rounded(one.falls, 2),
+                    "ticks": rounded(one.ticks),
+                    "chance": rounded(one.chance, 2),
+                    "counts": rounded(one.counts, 3),
+                }
+                for one in ways
+            ]
+            self.note("ways", tick, units=units, place=place, best=best, ways=looked)
+        new = [nr for nr in book.idle if nr not in self.unplaced]
+        self.unplaced = set(book.idle)
+        if new:
+            self.note("intent", tick, units=new, idle=True)
+            kinds = collections.Counter(picture["kinds"].get(nr) for nr in new)
+            names = ", ".join(
+                "%d %s" % (n, RECRUITS.get(kind) or FOES.get(kind, "andere"))
+                for kind, n in sorted(kinds.items(), key=str)
+            )
+            self.say("Takt %d: Diese Einheiten haben keinen Auftrag und keinen Grund: %s." % (tick, names))
 
     def press_on(self, tick):
         """Until her next look her quick hand keeps those going who are out for something (hands.Press): it learns here who that is
@@ -4138,6 +4226,39 @@ class Player:
             killed=[killed["workers"], killed["soldiers"]],
             book=self.books_of(takings),
         )
+
+    def of_host(self, picture):
+        """Who is out with her host, in words."""
+        out = collections.Counter(picture["kinds"].get(nr) for nr in self.council.host.out)
+        return ", ".join("%d %s" % (n, RECRUITS.get(kind, "Kämpfer")) for kind, n in out.most_common())
+
+    def host_out(self, tick, picture):
+        """Into the record when her host sets out and when it is over, with what she had reckoned."""
+        band, before = self.council.host.band, self.host_seen
+        if band is before:
+            return
+        self.host_seen = band
+        if before:
+            left = len(before.living)
+            self.said_for.pop("host", None)
+            self.say(
+                "Takt %d: Ihr Heer gegen Platz %d ist wieder frei: %d von %d leben noch."
+                % (tick, before.enemy, left, before.sent)
+            )
+            self.note("event", tick, name="host_home", against=before.enemy, sent=before.sent, lost=before.sent - left)
+        if band:
+            men = collections.Counter(picture["kinds"].get(nr) for nr in band.men)
+            self.note(
+                "event",
+                tick,
+                name="host_sent",
+                against=band.enemy,
+                men=[[kind, n] for kind, n in sorted(men.items())],
+                gather=list(band.station or ()),
+                gold=round(band.plan.gain),
+                lord=round(band.plan.lord),
+                ticks=round(band.plan.work),
+            )
 
     def rides(self, tick):
         """Once a month what her mounted archers have come to, when that has changed."""
@@ -4541,6 +4662,10 @@ class Player:
                     "Takt %d: %d Schützen gehen mit gegen Platz %d: Sie schießen seine Schützen neben den Gebäuden ab, bevor "
                     "ihre Meuchelmörder dort hineingehen." % (tick, len(self.council.escort.out), because["place"])
                 )
+            return
+        if because["reason"] in HOST_LINES:
+            if self.once_for("host", (because["reason"], because["place"])):
+                self.say(HOST_LINES[because["reason"]] % (tick, self.of_host(picture), because["place"]))
             return
         if because["reason"] == "harries":
             spot = self.council.riders.plan and self.council.riders.plan.spot
@@ -5335,22 +5460,25 @@ class Player:
                     bare[ware], clear[ware] = place, best
             offers[ware] = {"code": code, "wood": self.price[code]["wood"], "new": new}
         worths = {ware: self.value(ware) for ware in works.CHAINS}
-        # the price of a workshop is gold and has to come back: what is left of its worth beside that counts against
-        # the others
-        share = {ware: self.price_of(code) / DURABLE_MONTHS for code, ware in WORKSHOPS.items()}
-        if self.idle:
-            share = dict.fromkeys(share, 0.0)
-        for ware in share:
-            if worths[ware] is not None and ware in offers:
+        # what a building costs has to come back, whichever it is: every chain counts with what is left of its worth beside that,
+        # a head of the crew. Until 30.12.2026 only a workshop's price was taken off, and beside an iron mine, a farm and a hut that
+        # seemed to cost nothing none was ever built (belege/2026-12-30_partie-saladin1/burg_spielen.py)
+        share = {ware: self.a_months_share(offer["code"]) for ware, offer in offers.items()}
+        for code, ware in WORKSHOPS.items():
+            share[ware] = self.a_months_share(code)
+        for ware in offers:
+            if worths[ware] is not None:
                 worths[ware] -= share[ware]
-        self.elsewhere = max(
-            (
-                (worths[ware], offer["wood"])
-                for ware, offer in offers.items()
-                if ware != works.WOOD and worths[ware] is not None
-            ),
-            default=None,
-        )
+        known = {ware: worths[ware] for ware in offers if worths[ware] is not None}
+        best = max((ware for ware in known if ware != works.WOOD), key=known.get, default=None)
+        self.elsewhere = None
+        if best is not None:
+            # with the wood of its building still in it: whoever reckons with this takes that off for himself (moves_on)
+            wood = offers[best]["wood"]
+            back = 0.0 if self.idle else wood * self.wood_price() / works.WORKS.get(offers[best]["code"], {}).get("crew", 1)
+            self.elsewhere = known[best] + back / DURABLE_MONTHS, wood
+        # what her next man at work brings, whatever he works at: nothing when no workplace is left that is worth its price
+        self.next_brings = max(0.0, max(known.values(), default=0.0))
         hungry = self.hungry(picture)
         # one new chain a game month: its first workplace takes a peasant and wood that bring nothing yet
         trial = self.trial_month != picture["tick"] // economy.MONTH_TICKS
@@ -5391,6 +5519,13 @@ class Player:
         and she looks for places farther off, as many as there are (lay_out). In probe 1 of 31.12.2026 she had 40000 gold from the
         first month on and never less; with all farm land in use 230 of her 460 people cut wood for 0.4 gold a month each."""
         return self.gold_to_spare(picture) >= DURABLE_MONTHS * COMERS * PER_HEAD
+
+    def a_months_share(self, code):
+        """What a game month of a building costs for each of its crew, its price spread over DURABLE_MONTHS. Nothing while gold lies idle
+        (idle_gold): then the price is no reason against it."""
+        if self.idle:
+            return 0.0
+        return self.price_of(code) / works.WORKS.get(code, {}).get("crew", 1) / DURABLE_MONTHS
 
     def wood_price(self):
         """What a piece of wood costs her at the market."""
@@ -5778,8 +5913,10 @@ class Player:
             return None
         have, gold = s["have"], self.gold_to_spare(picture)
         standing = have.get(inn, 0)
-        worths = [self.value(ware) for ware in works.CHAINS]
-        best = max((worth for worth in worths if worth is not None), default=0)
+        # what the next man she gives work brings, not the best chain she knows: its places are taken long before that. Until
+        # 30.12.2026 an innkeeper cost her the 10 gold of an apple farm beside the granary while the next man felled trees for
+        # one, and her first inn stood at tick 14,700 to 24,800 (belege/2026-12-30_partie-saladin1)
+        best = self.next_brings
         barrel = (self.buying or {}).get(works.ALE) or 0
         # an innkeeper costs her what he would bring elsewhere - nothing while peasants sit at her fire whom no
         # workplace waits for (the sixth checker's T7: the best chain's number made good inns look poor then)
@@ -6118,6 +6255,8 @@ class Player:
         Until enough peasants are there for them that gold may work (pays_back). `chest`: the same for what lies ready for her defence: until an army can be here."""
         strike = ["escort", "strike"] if men and self.strike_first else []
         wanted = self.price_of_men("raid", *strike)
+        if men and self.host_first:
+            wanted += self.price_of_men("host")
         # of her riders those for whom a peasant is there: the gold of the others works until one is
         riding = army.PRICE[army.riders.RIDER] * picture.get("idle_peasants", 0)
         wanted += min(self.price_of_men("harry"), riding)
@@ -6535,12 +6674,29 @@ class Player:
             dict(picture, wood=plenty, gold=gold), dict(s, wood=plenty), tick, picture["wood"]
         )
         inn = self.inn_pays if self.inns_due and economy.INN not in self.no_place else None
+        self.next_work = self.next_job(dict(picture, wood=plenty, gold=gold), dict(s, wood=plenty))
         self.inns_due, self.inn_pays, self.well_at, self.elsewhere = before
         lacks = code is not None and (self.cost[code] > picture["wood"] or self.price[code]["gold"])
         self.next_code = code if lacks else None
         earns = self.earns(code, chosen, picture) if lacks else 0
         own = economy.MONTH_TICKS * self.price_of(code) / earns if earns > 0 else None
         self.next_pays = min((ticks for ticks in (own, inn) if ticks is not None), default=None)
+
+    def next_job(self, picture, s):
+        """The gold a month one more peasant would bring at the workplace she would build for him, less what that costs her a month; 0 when
+        there is none. For a chain she has no number for: what the best one she knows brings.
+        A peasant counted for work only while a workplace was empty: with all of them staffed it said 0.000, and with gold for any
+        number of men everybody who came was raised. In the two matches with 40,000 gold of 30.12.2026 she built 10 huts and
+        raised 210 and 297 assassins, with common gold 102 and 124 huts and 58 and 124 assassins
+        (belege/2026-12-30_partie-nizar4)."""
+        chosen = self.choice(picture, dict(s, peasants=s["open_jobs"] + 1))
+        if chosen is None:
+            return 0.0
+        code, crew = chosen[0], works.WORKS.get(chosen[0], {}).get("crew", 1)
+        brings = self.earns(code, chosen, picture) / crew
+        if not brings and self.elsewhere:
+            brings = max(0.0, self.elsewhere[0])
+        return max(0.0, brings - self.a_months_share(code))
 
     def pot(self, code, picture):
         """The one of POTS the gold for the wood this building lacks comes from: the first that holds it."""
@@ -6765,6 +6921,7 @@ class Player:
         self.back = self.held_up(picture, s, tick)
         self.castle_gold = self.castle_wants(picture, s, tick)
         self.next_worth = self.worth_of_next(picture, s, tick)
+        self.builds_for = 1 if self.next_work > 0 else 0
         go, searches = [], 0  # [(order, her numbers at that moment, the spot, the choice)]
         try:
             while searches < SEARCHES:
@@ -6784,6 +6941,8 @@ class Player:
                     # not worth buying for, or no wood to be had: what her own wood allows
                     code, chosen, begins = self.wish(picture, s, tick)
                 if code is None:
+                    if s["peasants"] > s["open_jobs"]:
+                        self.builds_for = 0  # somebody is free, and there is nothing to build for him: he may go with a strike
                     break
                 found = self.placed(tick, code, s, chosen, begins)
                 if found is None:
@@ -7698,6 +7857,7 @@ def main(argv):
             journal=journals[-1],
             since=since,
             snapshot_ticks=getattr(limits, "SNAPSHOT_TICKS", None),
+            tail=track.Tail(os.path.join(bridge, "track.txt")),
             release=lambda: gives_up(place),
             how=how,
             lock=lord_lock,

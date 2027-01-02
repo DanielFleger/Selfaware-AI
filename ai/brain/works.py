@@ -46,7 +46,11 @@ FOOD = (
     MEAT,
     FRUIT,
 )  # source: the same file - the four kinds of food a granary holds
+PITCH = 7  # source: shc-lexicon goods.json, "rt" - she builds no rig and no ditch for it. What she starts with is for sale: in
+# probe 2 of 31.12.2026 the 20 hops, 25 wheat and 48 pitch a deathmatch starts with (shc-lexicon game_rules.json, start_goods) still
+# lay in six parts of her stockpile at tick 91294; the market pays 840 gold for them
 NAMES = {
+    PITCH: "pitch",
     WOOD: "wood",
     HOPS: "hops",
     STONE: "stone",
@@ -129,14 +133,6 @@ CHAINS = {
     SPEARS: (POLETURNER,),
 }  # the ware a chain ends in -> its workplaces, from the source to the last workshop
 BOUGHT = (BREAD, ALE)  # source: the owner's order of 30.12.2026 (issue #413) - apples are the one food she grows, and the ale of her inns she buys: she builds no workplace for these
-PITCH = 7  # source: shc-lexicon goods.json, "rt" - she builds no rig and no ditch for it
-NAMES[PITCH] = "pitch"
-UNUSED = (
-    PITCH,
-    *sorted({WORKS[code]["makes"] for ware in BOUGHT for code in CHAINS[ware][:-1]}),
-)  # what none of her workplaces takes: pitch, and what is worked up only in the chains she does not build. A deathmatch starts with 20
-# hops, 25 wheat and 48 pitch (shc-lexicon game_rules.json, start_goods). In probe 2 of 31.12.2026 all of it still lay in six parts of her
-# stockpile at tick 91294; the market pays 840 gold for it
 FROM_THE_MAP = (
     STONE,
     IRON,
@@ -322,7 +318,11 @@ def _best(offers, worths, trying=(), wood=None, trial=True, dearest=None):
     going = [ware for ware in unknown if ware in trying]
     fresh = [ware for ware in unknown if ware not in trying]
     best = max(known, key=lambda ware: (worths[ware], -ware), default=None)
-    trials = going or (fresh if trial or best is None else [])
+    # what lies in the map's ground does not wait for its month: in match 20261230T215724Z she had 10,000 gold and neither a quarry nor
+    # a mine at tick 4,910
+    trials = going or (
+        fresh if trial or best is None else [ware for ware in fresh if ware in FROM_THE_MAP]
+    )
     if trials:
         price = dearest or {}
         unfed = all(worths.get(ware) is None for ware in FOOD)

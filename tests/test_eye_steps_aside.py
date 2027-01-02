@@ -22,6 +22,7 @@ UNITS, UNIT_SIZE, UNITS_STATE = named("UNITS"), named("UNIT_SIZE"), named("UNITS
 ENTITIES, ENTITY_SIZE, ENTITY_COUNT = named("ENTITIES"), named("ENTITY_SIZE"), named("ENTITY_COUNT")
 ROWS, LOGIC, LINKS = named("ROWS"), named("LOGIC"), named("LINKS")
 WIDE = 400  # source: ai/brain/ways.py SIZE; here every row has as many tiles
+PAGE = 4096  # source: made up for this test - the memory is kept in pieces of so many bytes, because the eye reads whole lists of records
 HERS, MATE, HIS = 2, 3, 5  # source: made up for this test - any three of the game's eight places
 ASSASSIN, ARCHER, ARROW, FIRE = 73, 22, 1, 9  # source: UnitType.hpp, EntityType.hpp
 WALKS, STANDS, FIGHTS, OPEN, WALL = (
@@ -31,6 +32,8 @@ WALKS, STANDS, FIGHTS, OPEN, WALL = (
     0xFF,
     256,
 )  # source: processUnitMove, saveUnitStateBeforeInterruption (0x00533F90); Logic1.hpp; all eight links
+
+EMPTY = bytes(PAGE)
 
 
 class Game:
@@ -60,7 +63,7 @@ class Game:
 
     def put(self, at, form, *values):
         for n, byte in enumerate(struct.pack(form, *values)):
-            self.pages[at + n] = byte
+            self.pages.setdefault((at + n) // PAGE, bytearray(PAGE))[(at + n) % PAGE] = byte
 
     def write(self, at, value):
         if at == named("NO_CLIMBING") and value:
@@ -70,7 +73,9 @@ class Game:
     def read(self, at, length):
         if at - LINKS in range(WIDE * WIDE) and length == 1:
             return bytes([self.links])
-        return bytes(self.pages.get(at + n, 0) for n in range(length))
+        first, last = at // PAGE, (at + length - 1) // PAGE
+        whole = b"".join(self.pages.get(page, EMPTY) for page in range(first, last + 1))
+        return bytes(whole[at - first * PAGE :][:length])
 
     def text(self):
         return next(self.folder.rglob("eye*.json")).read_text(encoding="utf-8")

@@ -665,6 +665,33 @@ def test_where_a_flame_is_it_takes_a_hundred_a_tick_but_not_on_a_wall():
     assert scene(lit(hut, {1}, what=behind)).burns((198, 201)) == 0
 
 
+def test_a_fire_thrower_prices_each_person_at_risk_and_the_route_can_go_around():
+    thrower = 76  # source: shc-lexicon units.json, UT_A_FIRETHROWER
+    heat = 50  # source: shc-lexicon spread_rules.json, fire thrower damage per tick
+    post, through, out = (200, 200), (209, 200), (212, 200)  # source: synthetic meadow
+    now = scene(land(), [post], kind=thrower)
+    assert now.burns(through) == 0
+    assert now.area_fire(through) == heat and now.area_fire(out) == 0
+    assert not now.safe(through)
+    assert now.costs([out, through], 0, men=4) == cover.PACE * heat * 4
+    start, goal = (188, 206), (212, 206)  # source: synthetic meadow
+    route = now.tree(start, 5, men=4).way(goal)
+    assert route[0] == start and route[-1] == goal
+    assert all(now.area_fire(tile) == 0 for tile in route)
+    archer = scene(land(), [post])
+    assert archer.area_fire(through) == 0 and archer.harm(through) > 0
+    covered = scene(land({1: (HOVEL, (202, 199))}), [post], kind=thrower)
+    assert covered.area_fire((207, 200)) == 0  # source: behind the test house
+
+
+def test_a_storm_treats_the_fire_thrower_as_ground_fire():
+    target = (209, 200)  # source: synthetic meadow
+    now = scene(land(), [MIDDLE], kind=76)  # source: shc-lexicon units.json
+    shooters, visible, fire, _ = load("aims").Aims().seen(now, [target])
+    assert shooters == [{}] and visible == [True]
+    assert fire == [50]  # source: shc-lexicon spread_rules.json
+
+
 def test_her_men_go_around_the_flames():
     lines = lit({1: (HOVEL, (200, 200))}, {1})
     now, start, goal = scene(lines), (190, 201), (212, 201)

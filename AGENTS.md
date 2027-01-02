@@ -4,6 +4,10 @@ Nach jeder echten Partie: Mitschrift (mit START-BEFEHL-Zeile), neu angelegte Kar
 Lageprotokoll (unter 50 MB) und geaenderte Umgebung committen und pushen.
 Einzelheiten: README.md, Abschnitt "Pflicht nach jeder Partie" (Daniel 17.10.2026).
 
+## Acceptance and evidence
+
+Use the shared [acceptance rule](docs/ABNAHME.md) before implementing or verifying a task, and read the existing acceptance record after a handoff. Report failed and unverified requirements before successes.
+
 ## Development and agent handoff
 
 Read `docs/HANDOFF.md`, `docs/ARCHITECTURE.md` and `docs/BACKLOG.md` before new

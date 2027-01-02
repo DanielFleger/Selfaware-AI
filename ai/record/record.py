@@ -19,6 +19,15 @@ A line has a "kind":
   snapshot  every unit and every building of the map at one tick, as two tables with English column names
             (ai/record/tables.py). It is marked "all_knowing": it holds what no player sees - the other castles'
             stores, every unit's target (Daniel 04.11.2026: she may use only what a human can see).
+  track     what everybody on the map did since the line before, tick by tick, as the eye in the game wrote it down: "text"
+            (ai/eye/eye.lua lists its lines, ai/record/track.py puts the match together again). As all-knowing as a snapshot
+  intent    what some of her fighters are at from this tick on (ai/brain/book.py): the way she plays with them and why, their "goal",
+            what comes after it ("then"), the "way" there - its turns or its stations - and what she reckons with on it: the health it
+            "costs" one of them and the "ticks" he walks. Everybody is in one of these lines until the next one that names him.
+            "idle": these are in no part of her plan and have no reason to be where they are
+  ways      the ways she looked at for some of them at this tick, each with its "goal", how many of them it "falls", in how many
+            "ticks" it is done, with what "chance", and the number by which she held them against each other ("counts"); "best":
+            which of them that was
 
 Snapshots do not stand in the record itself but in files of their own next to it (snapshot_path): she takes one at
 every tick she sees (Daniel 24.12.2026: "jeden takt, später wenn man merkt dass es keinen mehrgewinn bietet auch
@@ -79,7 +88,8 @@ ENDING = ".jsonl.gz"  # of a record's file name
 LEVEL = 6
 SNAPSHOTS = ".snapshots-%d.jsonl.gz"  # of a file with snapshots: the record's name with this ending and the part's number
 
-KINDS = ("header", "event", "decision", "outcome", "order", "month", "snapshot")
+KINDS = ("header", "event", "decision", "outcome", "order", "month", "snapshot", "track", "intent", "ways")
+BESIDE = ("snapshot", "track", "intent", "ways")  # these stand in the file of the snapshots, not in the record itself
 EVENTS = (
     "place_taking",  # she writes the human entry of a computer place
     "place_taken",  # the eye shows the place as hers
@@ -145,6 +155,9 @@ EVENTS = (
     # houses they felled, [building type, number] each, together "worth" so much gold; "killed": [workers, soldiers] who fell beside
     # them. "book": what counts of that for the next man, for each enemy [place, gold they took, gold they lost, ticks they were there]
     "riders",  # what her mounted archers have come to: "killed" [workers, soldiers], "lost" of them, and the "book" as for her strikes
+    "host_sent",  # her host sets out "against" a place, "men" [type, number] each, to the tile "gather": it brings "gold", "lord" of it for his
+    # lord, in "ticks" as she reckons it (ai/brain/host.py)
+    "host_home",  # her host "against" a place comes home or finds nothing more: of its "sent" men it has "lost" so many
     "halted",  # these "units" were in the middle of something when she had another order for them: she stopped them first, and it took so
     # many "ticks" until they stood (ai/hands/hands.py, Hands.halt)
     "pressed",  # her quick hand (ai/hands/hands.py, Press): since her last look these "units" were held up on their way and heard
@@ -232,6 +245,7 @@ PURPOSES = (  # what a recruit, a building or an order for her castle is for (Da
     "lord_guard",  # recruits: swordsmen beside her lord, so that the assassins the place "against" can have are too few
     "escort",  # recruits: archers who go along with her assassins and shoot his down (ai/brain/escort.py)
     "harry",  # recruits: mounted archers who shoot the workers of the place "against" and ride off (ai/brain/riders.py)
+    "host",  # recruits: men who go at the castle of the place "against" on foot, all together (ai/brain/host.py)
     "raid",  # recruits: slaves who go in squads and light the houses of the place "against" (ai/brain/raid.py)
     "strike",  # recruits: assassins who go together at the lord or the houses of the place "against" (ai/brain/strike.py), and
     # slaves who open his castle for them (ai/brain/sappers.py)
@@ -276,6 +290,10 @@ REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS,
     "unseen_at_home",
     "ally_threatened",
     "threat_at_ally",
+    "host_gathers",
+    "host_fights",
+    "host_storms",
+    "host_razes",
     "strike_gathers",
     "strike_guards",
     "strike_hunts",
@@ -328,20 +346,24 @@ WORDS = frozenset(
     stockpile granary quarter fields lost goals ticks sent lit spread fall believed gather razed blocks armoury
     huts seconds questions waited fighters parts lists books ground recruits workshops defences market
     aim choices chance luck health gate line moat climbs lane runs now later wave hunt elsewhere comes men does small
-    weighs work houses lord killed book takes""".split()
+    weighs work houses lord killed book takes
+    text goal then way ways falls counts best idle""".split()
 )
 TEXTS = frozenset(
     """kind language match time_utc written_by commit instance folder name version map wanted answer result
-    how columns verb mode reason purpose chain why aim does""".split()
+    how columns verb mode reason purpose chain why aim does text""".split()
 )  # the only fields that may hold text; every other field holds numbers, lists or further fields
 FIELDS = {  # what a line of each kind may carry beside its kind
     "header": "format language match time_utc written_by commit game map seed seat tick places".split(),
-    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall believed gather razed blocks armoury huts places seconds questions waited fighters parts aim chance choices luck health gate line moat climbs times lane now later wave hunt elsewhere comes men does small weighs killed book".split(),
+    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall believed gather razed blocks armoury huts places seconds questions waited fighters parts aim chance choices luck health gate line moat climbs times lane now later wave hunt elsewhere comes men does small weighs killed book lord".split(),
     "decision": "tick wanted purpose because around place answer".split(),
     "outcome": "tick order_tick wanted place unit_type number ware result".split(),
     "order": "tick verb mode purpose units around to target building unit_type number level ware because answer aim runs".split(),
     "month": "tick index made people worth".split(),
     "snapshot": "tick all_knowing units buildings".split(),
+    "track": "tick text".split(),
+    "intent": "tick units mode because goal then way costs ticks idle".split(),
+    "ways": "tick units place ways best".split(),
 }
 CODE_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")  # a name of the game's own code, like BT_GRANARY
 HER_EXTENSION = "Selfaware-AI"
@@ -403,6 +425,8 @@ def check(line):
     # bfehle und alle ausgaben"): what she decides to build names it, and so does every order - an order to her
     # fighters by its reason
     reasoned = "reason" in (line.get("because") or {})
+    if kind == "intent" and not reasoned and line.get("idle") is not True:
+        raise ValueError("what her fighters are at is not written down without a reason")
     if (kind == "decision" or (kind == "order" and not reasoned)) and "purpose" not in line:
         raise ValueError("a record's %s without a purpose is not written down" % kind)
     if "aim" in line and line["aim"] not in AIMS:
@@ -491,8 +515,8 @@ class Stream:
     def __init__(self, path):
         self.path, self.file, self.begun = path, None, False
 
-    def line(self, **fields):
-        line = dict(kind="snapshot", **fields)
+    def line(self, kind="snapshot", **fields):
+        line = dict(kind=kind, **fields)
         check(line)
         if self.file is None:
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
@@ -709,16 +733,26 @@ def coming_back(lines, tick, loaded=False, seen_to=None):
     return (parent["number"] if parent else None), memory, went_back
 
 
-def snapshots(path, lines):
-    """The snapshots of the match as it stands now, in order, one after the other (they are not held in memory):
-    `lines` are the lines of the record at `path`."""
+def beside(path, lines, *kinds, whole=False):
+    """The lines of these kinds that stand beside the record at `path` (BESIDE), of the match as it stands now, in order and one after the
+    other (they are not held in memory): `lines` are the lines of the record itself. `whole`: a part that was left for a loaded game comes
+    whole and not only up to the tick of the load."""
     files = dict(snapshot_files(path))
     for part, up_to in standing(lines):
-        if part["number"] not in files:
-            continue
-        for snapshot in each(files[part["number"]]):
-            if up_to is None or snapshot["tick"] <= up_to:
-                yield snapshot
+        for line in each(files[part["number"]]) if part["number"] in files else ():
+            if line.get("kind", "snapshot") in kinds and (whole or up_to is None or line["tick"] <= up_to):
+                yield line
+
+
+def snapshots(path, lines):
+    """The snapshots of the match as it stands now (beside)."""
+    return beside(path, lines, "snapshot")
+
+
+def tracks(path, lines):
+    """The pieces of the track of the match as it stands now, for track.Track: it begins anew at the tick of a load and drops what was later
+    by itself."""
+    return (line["text"] for line in beside(path, lines, "track", whole=True))
 
 
 def her_place(lines):
@@ -825,8 +859,8 @@ class Journal:
         if self.record is None:
             return
         try:
-            if kind == "snapshot":
-                self.stream.line(**fields)
+            if kind in BESIDE:
+                self.stream.line(kind, **fields)
             else:
                 self.record.line(kind, **fields)
         except OSError as error:

@@ -1244,6 +1244,11 @@ eyeI18n = (() => {
     "Schlägt zu, wenn der Gegner Neues baut.": "Attacks when the enemy builds again.",
     "Schüttet dann den Graben zu.": "Fills in the moat next.",
     "Macht weiter, bis der Weg frei ist.": "Continues until the route is clear.",
+    "Dort trifft sie kein Schütze, und von dort geht das ganze Heer gemeinsam los.": "No shooter reaches them there, and the whole army sets off from there together.",
+    "Dieser Gegner steht dem Heer im Weg.": "This enemy stands in the army's way.",
+    "Nimmt den nächsten Gegner.": "Takes on the next enemy.",
+    "Zu Fuß führt ein Weg zum Lord, und das Heer schlägt alle, die dort stehen.": "There is a way to the lord on foot, and the army beats everyone who stands there.",
+    "Ohne dieses Gebäude wächst der Gegner langsamer nach.": "Without this building the enemy grows back more slowly.",
   };
   const scenarioPlayers = {
     Mensch: "Human",

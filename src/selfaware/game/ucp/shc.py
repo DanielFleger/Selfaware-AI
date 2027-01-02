@@ -68,6 +68,29 @@ SPIELART, VORTEIL = (
     0x01A24A4C,
 )  # GameSynchronyState 0x0191D768 +0x106E3C / +0x1072E4: 1 Normal .. 3 Deathmatch; Regler 1..5
 TEAMS = 0x01A275B5  # Team-Byte je Spieler (Index = Spielernummer)
+START_GOLD = {  # source: Stronghold Crusader.exe, table at 0x616680
+    1: (
+        (8000, 2000),
+        (4000, 2000),
+        (2000, 2000),
+        (2000, 4000),
+        (2000, 8000),
+    ),  # source: Stronghold Crusader.exe, table at 0x616680
+    2: (
+        (8000, 2000),
+        (4000, 2000),
+        (2000, 2000),
+        (2000, 4000),
+        (2000, 8000),
+    ),  # source: the same table
+    3: (
+        (40000, 3000),
+        (20000, 7000),
+        (10000, 10000),
+        (7000, 20000),
+        (3000, 40000),
+    ),  # source: the same table
+}
 MAUS_X, MAUS_Y = 0xF2C9C0, 0xF2C9C4
 TREFFER_DX, TREFFER_DY = 583, 19  # Trefferpunkt = Schild + Rand + (583, 19)
 LEER = 0xF6
@@ -1032,6 +1055,13 @@ def lobby_ready():
             raise Fehler("die Lobby wird gerade verlassen, sie nimmt keine Knoepfe an")
 
 
+def startgold(art, gold):
+    """What each player starts with, in words: the slider's step says nothing about it. On 30.12.2026 a match meant for 40,000 gold was
+    started with 10,000, because the step was carried over from earlier ones."""
+    human, computer = START_GOLD[int(art)][int(gold) - 1]
+    return "Mensch %d, Computer %d" % (human, computer)
+
+
 def aufstellen(karte, kis, teams="", plaetze="", art="1", gold="3", _wieder=False):
     """Lobby wie ein Mensch aufstellen: Hauptmenue -> Eigenes Gefecht, Karte, KIs, Teams, Schilder. Startet NICHT (das macht
     starten mit Daniels Freigabe). Prueft am Ende Karte, Belegung und Teams aus dem Speicher. Seit 23.12.2026 ohne eigene
@@ -1176,12 +1206,13 @@ def aufstellen(karte, kis, teams="", plaetze="", art="1", gold="3", _wieder=Fals
         if falsch:
             raise Fehler("Schilder stehen nicht wie verlangt (Spieler: soll, ist): %s" % falsch)
     return (
-        "Lobby steht in %.1f s: Karte '%s', Spielart %s, Gold-Regler %s, KIs %s, Teams %s, Schilder %s (Zuege %s) - Start nur mit Daniels Freigabe: shc starten"
+        "Lobby steht in %.1f s: Karte '%s', Spielart %s, Gold-Regler %s (Startgold: %s), KIs %s, Teams %s, Schilder %s (Zuege %s) - Start nur mit Daniels Freigabe: shc starten"
         % (
             time.time() - t0,
             namen[n],
             art,
             gold,
+            startgold(art, gold),
             ki,
             lb["teams"][1 : 2 + len(ki)],
             lb["belegung"],

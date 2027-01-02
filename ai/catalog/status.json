@@ -178,7 +178,11 @@
   "strike_leaves": { "word": "retreats", "why": "Für einen allein lohnt sich hier nichts mehr.", "then": "Wartet außer Sicht auf die anderen." },
   "strike_holds": { "word": "waits", "why": "Kein weiterer Angriff lohnt sich gerade.", "then": "Schlägt zu, wenn der Gegner Neues baut." },
   "strike_sappers": { "word": "gathers", "why": "Am Graben wartet er auf die Angreifer.", "then": "Schüttet dann den Graben zu." },
-  "strike_fills": { "word": "fills", "why": "Die Angreifer dahinter kommen sonst nicht hinüber.", "then": "Macht weiter, bis der Weg frei ist." }
+  "strike_fills": { "word": "fills", "why": "Die Angreifer dahinter kommen sonst nicht hinüber.", "then": "Macht weiter, bis der Weg frei ist." },
+  "host_gathers": { "word": "gathers", "why": "Dort trifft sie kein Schütze, und von dort geht das ganze Heer gemeinsam los.", "then": "Geht mit allen zusammen hinein." },
+  "host_fights": { "word": "attacks", "why": "Dieser Gegner steht dem Heer im Weg.", "then": "Nimmt den nächsten Gegner." },
+  "host_storms": { "word": "attacks", "why": "Zu Fuß führt ein Weg zum Lord, und das Heer schlägt alle, die dort stehen.", "then": "Danach ist dieser Gegner aus dem Spiel." },
+  "host_razes": { "word": "raids", "why": "Ohne dieses Gebäude wächst der Gegner langsamer nach.", "then": "Nimmt das nächste Gebäude." }
  },
  "bands": {
   "1": { "why": "Burgbesatzung des Computergegners: steht dort, wo der Bauplan der Burg Soldaten vorsieht.", "by": "assignUnitToATribe", "at": "0x004D2660" },

@@ -256,6 +256,7 @@ def test_stone_iron_weapons_and_ale_are_for_sale_to_the_last_piece_beyond_what_s
         w.SPEARS: 7,
         w.ALE: 0,
     }
+    castle["buildings"].update(dict.fromkeys(economy.WORKED_UP.values(), 1))
     assert economy.surplus(dict(castle, goods=goods), COST) == [
         (w.STONE, 12, 0),
         (w.IRON, 5, 0),
@@ -291,7 +292,8 @@ def test_what_none_of_her_workplaces_takes_is_for_sale():
     worked_up = {w.WORKS[code].get("from") for chain in w.CHAINS.values() for code in chain} - {
         None
     }
-    assert worked_up <= set(w.UNUSED), "while she builds none of the chains that take them"
+    for ware in worked_up - set(economy.WORKED_UP):
+        assert ware in economy.SOLD_WHOLE or ware == w.WOOD, "nothing lies there for a workplace she has not got"
 
 
 # --- one reckoning for rations, ale and tax (25.12.2026, backlog #375) -------------------------------------------
@@ -519,3 +521,15 @@ def test_no_rations_are_open_whatever_her_books_say_her_farms_brought():
     level, tax, gold, by = economy.household(s, True, APPLE, made=-5)
     assert level == 0
     assert economy.inns_that_pay(s, 0, True, APPLE, 5.0, 20.0, made=-5) >= 0
+
+
+def test_what_nobody_works_up_and_the_pitch_of_her_start_are_for_sale():
+    # match 20261230T215724Z: 20 hops, 25 wheat and 48 pitch lay in her stockpile the whole match
+    w = economy.works
+    castle = {"buildings": {26: 1}, "population": 10, "wood": 0, "food": 0}
+    goods = {w.HOPS: 20, w.WHEAT: 25, w.FLOUR: 5, w.PITCH: 48}
+    sold = {ware for ware, _stock, _kept in economy.surplus(dict(castle, goods=goods), COST)}
+    assert sold == set(goods)
+    for ware, taker in economy.WORKED_UP.items():
+        works_it = dict(castle, buildings={26: 1, taker: 1}, goods=goods)
+        assert {one for one, *_rest in economy.surplus(works_it, COST)} == set(goods) - {ware}

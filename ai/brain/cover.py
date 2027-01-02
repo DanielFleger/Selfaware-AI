@@ -49,12 +49,27 @@ CELLS, WIDE = ways.CELLS, ways.WIDE
 STEPS = [tuple(off for off, _ in look) for look in ways.LOOK]
 
 # How far a shooter shoots and what he takes off a man in his line in a tick. source: shc-lexicon unit_ranges.json, base game
-REACH = {22: 54, 23: 54, 70: 54, 74: 54, 72: 22, 76: 11}
-TAKES = {22: 2.1, 70: 3.0, 72: 8.4, 23: 2.8, 74: 3.5, 76: 37.0}
+FIRE_THROWER = 76  # source: shc-lexicon units.json, UT_A_FIRETHROWER
+THROW_REACH = 11  # source: shc-lexicon unit_ranges.json, base game
+THROWN_HEAT = 50  # source: shc-lexicon spread_rules.json, health per tick on a lit tile
+REACH = {
+    22: 54,
+    23: 54,
+    70: 54,
+    74: 54,
+    72: 22,
+    FIRE_THROWER: THROW_REACH,
+}  # source: shc-lexicon unit_ranges.json
+TAKES = {
+    22: 2.1,
+    70: 3.0,
+    72: 8.4,
+    23: 2.8,
+    74: 3.5,
+}  # source: feuer_je_ziel_fit.txt and volley.HARDER
 # source: belege/2026-12-26_raubzug/sicht_auswerten.txt for archers (22) and slingers (72): the best fit over all troops
-# of seven matches. The Arab archer (70) and the crossbowman (23) are so many times that, volley.HARDER. No horse archer and no
-# fire thrower was among them: these are the archers' number times what they take against an archer when they shoot all the
-# time (sight_terrain_rules.json) - a guess, not measured
+# of seven matches. The Arab archer (70) and the crossbowman (23) are so many times that, volley.HARDER.
+# The horse archer's rate is an estimate based on sight_terrain_rules.json. Fire throwers are handled separately.
 FAR = tuple(most for most, _ in volley.RATES[volley.ARCHER])  # the stretches of Scene.marks
 
 # The game's line of sight. source: arrowShootingRelated 0x00404A10, computeLineOfSightDistance 0x00402E20, returnSomeHeight
@@ -400,7 +415,9 @@ class Aim:
         takes = self.takes.get(who)
         if takes is None:
             takes = self.takes[who] = sum(
-                TAKES[kind] for bit, _, kind in self.bits.values() if who >> bit & 1
+                TAKES[kind]
+                for bit, _, kind in self.bits.values()
+                if kind in TAKES and who >> bit & 1
             )
         return takes
 
@@ -457,6 +474,14 @@ class Scene:
         for tile in lords:
             self._fight(tile, LORD_STRIKES, LORDS_REACH)
         self._aim(hostile, kinds, around)
+        self.area_heat = self.heat.copy()
+        self.area_legs = {}
+        for nr, shooter, kind in self.shooters:
+            if kind != FIRE_THROWER:
+                continue
+            for cell in self.aim.bits[nr][1]:
+                if self._reaches(shooter, cell, kind) and not self.map.logic[cell] & FIREPROOF:
+                    self.area_heat[cell] = max(self.area_heat.get(cell, 0), THROWN_HEAT)
 
     def _see(self, eyes):
         eyes = {divmod(ways.cell(tile), WIDE) for tile in eyes if ways.on_map(tile)}
@@ -511,7 +536,7 @@ class Scene:
 
     def _harm(self, cell):
         hits = SURELY[self.level[cell]] * self.hits(self.who[cell])
-        return hits + self.fights.get(cell, 0.0) + self.heat.get(cell, 0.0)
+        return hits + self.fights.get(cell, 0.0) + self.area_heat.get(cell, 0.0)
 
     def strikes_at(self, tile):
         """The tiles from which a man strikes somebody who stands on this one."""
@@ -558,14 +583,15 @@ class Scene:
         man, and there the quick view errs at more tiles than elsewhere."""
         if tile not in self.exact:
             cell = ways.cell(tile)
-            level, hits = self.level[cell], 0.0
+            level, hits, flames = self.level[cell], 0.0, self.heat.get(cell, 0.0)
             if level:
-                hits = SURELY[level] * sum(
-                    TAKES[kind]
-                    for _, shooter, kind in self.shooters
-                    if self._reaches(shooter, cell, kind) and self.lines.open(shooter, cell)
-                )
-            self.exact[tile] = hits + self.fights.get(cell, 0.0) + self.heat.get(cell, 0.0)
+                for _, shooter, kind in self.shooters:
+                    if not self._reaches(shooter, cell, kind) or not self.lines.open(shooter, cell):
+                        continue
+                    if kind == FIRE_THROWER and not self.map.logic[cell] & FIREPROOF:
+                        flames = max(flames, THROWN_HEAT)
+                    hits += TAKES.get(kind, 0.0)
+            self.exact[tile] = SURELY[level] * hits + self.fights.get(cell, 0.0) + flames
         return self.exact[tile]
 
     def burns(self, tile):
@@ -575,6 +601,30 @@ class Scene:
     def takes_fire(self, tile):
         """Whether a flame on this tile would harm somebody there."""
         return ways.on_map(tile) and not self.map.logic[ways.cell(tile)] & FIREPROOF
+
+    def area_fire(self, tile):
+        """Per-person planning cost from fire or a visible thrower able to ignite this tile.
+
+        The thrower is charged at the rate on an ignited tile. This is a conservative exposure cost,
+        not a prediction of the time or position of the next impact.
+        """
+        return self.area_heat.get(ways.cell(tile), 0.0)
+
+    def area_cost(self, start, goal, *, attack=False):
+        """Per-person area-fire exposure for the actual move or attack leg, cached for this view."""
+        start, goal = tuple(start), tuple(goal)
+        key = start, goal, attack
+        if key not in self.area_legs:
+            way = self.led(start, goal) if attack else self.way(ASSASSIN, start, goal)
+            self.area_legs[key] = (
+                sum(
+                    self.area_fire(tile) * (until - since)
+                    for tile, since, until in zip(way.tiles, way.when, way.when[1:], strict=False)
+                )
+                if way is not None
+                else math.inf
+            )
+        return self.area_legs[key]
 
     def fire_near(self, tile, far):
         """Whether something burns no farther than so many tiles from this one."""
@@ -711,7 +761,7 @@ class Scene:
         `drawn`: the shooters, as bits, who have somebody else to shoot at: of what these take only the `share` counts.
         `climbs`: over walls, too. The game leads her men so only when no way on foot leads to whom they attack."""
         level, who, fights, hits, others = self.level, self.who, self.fights, self.hits, ~drawn
-        heat = self.heat
+        heat = self.area_heat
 
         def tick(cell):
             harm, seen = fights.get(cell, 0.0), level[cell]
@@ -832,7 +882,7 @@ class Scene:
             cost, cell = heappop(line)
             if cost > most or (far is not None and cost > near):
                 break
-            if not self.level[cell]:
+            if not self.level[cell] and cell not in self.area_heat:
                 if not self.who[cell] and cost <= near:
                     if not waits or self._far_off(cell):
                         return way_to(cell, before)
@@ -856,7 +906,7 @@ class Scene:
     def safe(self, tile):
         """Whether her men can wait there for the others: every shooter has something before him (covered), or every shooter is FAR_OFF.
         Who fights hand to hand and sees them is no reason to go back: the last tile of a way keeps clear of those (aims.py)."""
-        return self.covered(tile) or self._far_off(ways.cell(tile))
+        return not self.area_fire(tile) and (self.covered(tile) or self._far_off(ways.cell(tile)))
 
     def _far_off(self, cell):
         """Whether no shooter is nearer than FAR_OFF tiles."""
@@ -922,7 +972,7 @@ class Scene:
     def costs(self, tiles, price, men=1):
         """What a way costs from its first tile on, by tree()'s reckoning."""
         cells = [ways.cell(tile) for tile in tiles[1:]]
-        others = (men - 1) * sum(self.heat.get(cell, 0.0) for cell in cells) if self.heat else 0.0
+        others = (men - 1) * sum(self.area_heat.get(cell, 0.0) for cell in cells)
         return PACE * (sum(price + self._harm(cell) for cell in cells) + others)
 
     def stations(self, tiles, price, stage=math.inf, men=1):
@@ -957,7 +1007,11 @@ class SeenByAll:
     def at(self, cell):
         """The health he loses in a tick on this cell: every shooter counts who has a free line to it."""
         scene = self.scene
-        return scene.hits(scene.who[cell]) + scene.fights.get(cell, 0.0) + scene.heat.get(cell, 0.0)
+        return (
+            scene.hits(scene.who[cell])
+            + scene.fights.get(cell, 0.0)
+            + scene.area_heat.get(cell, 0.0)
+        )
 
 
 def heat(ground):
@@ -1111,7 +1165,16 @@ def flood(link, start, free, cost, step):
 
 
 def grow(
-    link, starts, step, goals=(), most=math.inf, shut=None, spare=0.0, begun=None, over=None, far=math.inf
+    link,
+    starts,
+    step,
+    goals=(),
+    most=math.inf,
+    shut=None,
+    spare=0.0,
+    begun=None,
+    over=None,
+    far=math.inf,
 ):
     """The cheapest ways from `starts` {cell: what it costs to be there}: a Tree. `link`: the steps allowed on each cell;
     `step`: a function, cell -> what a step onto it costs. `goals`: groups of tiles; the search ends when one tile of each
