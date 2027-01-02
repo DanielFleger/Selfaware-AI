@@ -36,6 +36,8 @@ UNIT_COLUMNS = {  # abzug/lagebild.txt
     "erreichbar": "reachable",  # 1/0 for a foreign unit: can the asking place's units walk there; -1: not looked at
     "nahziel": "melee_target",
     "nahangreifer": "melee_attackers",  # how many attack it right now
+    "munition": "stone_ammo",  # the stones an engine of the asking place has left; -1 for a foreign unit (Unit + 0x362)
+    "uid": "uid",  # the number the unit was born with (Unit + 0x98): its slot goes to another one when it has fallen
 }
 BUILDING_COLUMNS = {  # abzug/gebaeude.txt
     "nr": "number",  # the building's slot in the game's list

@@ -108,7 +108,7 @@ def read(folder, scene, before=None):
     raw = scenes._whole(file, b"PIC1")
     if file is not None:
         file.close()
-    return raw if of(scene, raw) else None
+    return raw if of(scene, raw) and scenes.complete(raw) else None
 
 
 def answer(scene, pictures, have):

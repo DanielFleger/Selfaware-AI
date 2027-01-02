@@ -18,9 +18,10 @@ spec.loader.exec_module(tables)
 
 UNIT_HEAD = (
     "nr besitzer typ x y leben zustand zielart zieleinheit zieluid zielgebaeude ziel zielx ziely laufx laufy "
-    "auswahlvon auswahlmarke gruppe gruppenuid ladung arbeitsplatz erreichbar nahziel nahangreifer"
+    "auswahlvon auswahlmarke gruppe gruppenuid ladung arbeitsplatz erreichbar nahziel nahangreifer munition uid"
 )
-UNIT_ROW = "1 0 47 85 135 20000 205 3 0 0 0 0 0 0 85 135 0 0 1 2130 0 0 -1 0 0"
+UNIT_ROW = "1 0 47 85 135 20000 205 3 0 0 0 0 0 0 85 135 0 0 1 2130 0 0 -1 0 0 -1 77"
+BRIDGE = PATH.parents[2] / "bridge" / "villagestudio" / "logik.lua"
 BUILDING_HEAD = "nr besitzer typ x y leben uid erreichbar vorrat grenze verbund ware feuer ex ey"
 BUILDING_ROWS = (
     "1 1 41 336 186 0 3826 1 0 0 0 0 0 339 193",
@@ -50,6 +51,18 @@ def test_the_building_table_has_no_tick_line_and_comes_back_the_same_way():
 )
 def test_every_column_the_bridge_writes_today_has_an_english_name(head, columns):
     assert set(head.split()) == set(columns)
+
+
+@pytest.mark.parametrize("head", [UNIT_HEAD, BUILDING_HEAD])
+def test_these_are_the_columns_of_the_bridge_in_this_repository(head):
+    """A column the bridge has and the list has not costs her every list, and with it every order to her fighters."""
+    assert '"%s"' % head in BRIDGE.read_text(encoding="utf-8", errors="replace")
+
+
+def test_the_table_of_an_older_bridge_without_the_last_two_columns_is_read_as_well():
+    head, row = (" ".join(text.split()[:-2]) for text in (UNIT_HEAD, UNIT_ROW))
+    _, units = tables.table("tick 1\n%s\n%s\n" % (head, row), tables.UNIT_COLUMNS)
+    assert units["columns"][-1] == "melee_attackers" and len(units["rows"][0]) == 25
 
 
 @pytest.mark.parametrize("columns", [tables.UNIT_COLUMNS, tables.BUILDING_COLUMNS])

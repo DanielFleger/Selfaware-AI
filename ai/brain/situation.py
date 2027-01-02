@@ -55,7 +55,9 @@ RAIDERS = (
 # lord): in a host they only die - all six of each place were gone 2400 ticks after the march of team probe 9
 ASSASSIN = 73  # source: the same table
 ASSASSIN_SEEN = 20  # source: ai/catalog/tactics.json mil.assassin_blind_path - an assassin is seen only within 20
-# tiles of an enemy soldier, or while he fights (fairness F9: she sees of them what the screen shows)
+# tiles of an enemy soldier, or while he fights (fairness F9: she sees of them what the screen shows). The screen shows him to all
+# whose soldiers or whose allies' soldiers are that near: the game asks for the nearest enemy of HIS (shc-lexicon
+# sight_terrain_rules.json, "assassin")
 
 RANGE = {
     22: 54,
@@ -163,11 +165,13 @@ def is_threat(unit, keeps):
 
 def shows(unit, soldiers):
     """Whether she sees an enemy unit. Anybody sees every unit of the map - but an assassin only within ASSASSIN_SEEN
-    tiles of one of her soldiers (that he also shows while he fights she does not use: she does not read what a
-    unit does)."""
+    tiles of one of these soldiers, hers and her allies' (that he also shows while he fights she does not use: she does not
+    read what a unit does). In a straight line, as the scene reckons it (ai/eye/scene.py, Known): the game takes the longer side and
+    0.4 times the square of the shorter one by the longer, which is never more. By the longer side alone one 20 tiles off both ways was
+    seen, and for the game he is 28 away."""
     if unit["type"] != ASSASSIN:
         return True
-    return any(distance(spot(unit), tile) <= ASSASSIN_SEEN for tile in soldiers)
+    return any(math.dist(spot(unit), tile) <= ASSASSIN_SEEN for tile in soldiers)
 
 
 RECRUIT_TICKS = 24  # source: measured 25.12.2026 (BEFEHLE.md section 18: her views lay 20 to 120 ticks apart in team
@@ -262,7 +266,10 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
     beaten = [place for place in enemies if seen and place in lords and place not in living]
     mine = [u for u in seen if u["owner"] == me]
     own = [u for u in units or () if u["owner"] == me]  # with what units_seen() added for her own
-    soldiers = [spot(u) for u in mine if u["type"] in MELEE + RANGED + (LORD,)]
+    friends = {me, *allies}
+    soldiers = [
+        spot(u) for u in seen if u["owner"] in friends and u["type"] in MELEE + RANGED + (LORD,)
+    ]
     hostile = [
         u for u in seen if u["owner"] in enemies and is_threat(u, keeps) and shows(u, soldiers)
     ]
@@ -395,8 +402,13 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
         "tax_level": her["tax_level"],
         "rations": her["rations"],
         "idle_peasants": her_units.get(PEASANT, 0),
-        # where somebody stands, whoever he is: there the game builds nothing
-        "stood": {spot(u) for u in seen if u["type"] != CHICKEN},
+        # where somebody stands whom she sees, whoever he is: there the game builds nothing. That it does not build where a hidden
+        # assassin stands either she learns by trying, as everybody does
+        "stood": {
+            spot(u)
+            for u in seen
+            if u["type"] != CHICKEN and (u["owner"] in friends or shows(u, soldiers))
+        },
         "buildings": owned(view["buildings"], me),
         "units": her_units,  # her own, type -> number; there also when she is blind
         "army": {

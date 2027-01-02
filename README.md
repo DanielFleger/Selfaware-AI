@@ -54,9 +54,9 @@ include safety checks that protect matches without changing AI strategy:
   same unit or building before the game executes them, keep wall targets exact
   instead of silently shifting to another wall, and drop refused orders cleanly
   so units are not left stuck waiting.
-- **No hidden enemy assassins leaking into counts.** Enemy assassins outside
-  normal soldier sight range are excluded from enemy people counts as well as
-  combat threat lists.
+- **No hidden enemy assassins leaking into counts.** Enemy assassins whom no
+  soldier of hers and no soldier of an ally is near enough to see are left out
+  of everything her brain gets: people, threats, and the tiles somebody stands on.
 - **No out-of-bounds scans or stale history across matches.** Both the live
   reader and the Rust game library stay strictly within the game's real unit and
   building tables and clear saved per-unit history whenever a match restarts or

@@ -3097,7 +3097,8 @@ local function einzelbefehl(cmd)
           end
         end
         local munE = (besE == ich) and (readWord(u + 0x362) or 0) or -1
-        local uidE = (besE == ich) and (readInt(u + 0x98) or -1) or -1
+        -- everybody's: an order at somebody names him by it (ziel_uid), for the game gives his number to the next one
+        local uidE = readInt(u + 0x98) or -1
         outL[#outL + 1] = sfmt("%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d",
           i, besE, typ, ux, uy,
           readInt(u + 968) or -1, readWord(u + 704) or -1, readWord(u + 924) or -1,

@@ -227,16 +227,26 @@ def _readers(fields, size):
     return reader
 
 
+def complete(raw):
+    """Whether an eye.land or eye.pics is there to its end: every piece its beginning names, and behind them its number once more."""
+    _, number, _, pieces, *_ = HEAD.unpack_from(raw)
+    at = HEAD.size + 4 * pieces
+    if len(raw) < at:
+        return False
+    end = at + sum(struct.unpack_from("<%dI" % pieces, raw, HEAD.size))
+    return len(raw) == end + END.size and END.unpack_from(raw, end)[0] == number
+
+
 class Land:
     """The layers of the map. A tile is (x, y), as everywhere in SamurAI; `at` gives its place in the layers."""
 
     def __init__(self, raw):
         magic, self.number, self.tick, pieces, self.born, *_ = HEAD.unpack_from(raw)
         self.raw = raw  # as it came, for the page's view with the game's pictures (pictures.py)
+        if magic != b"LND1" or not complete(raw):
+            raise ValueError("eye.land")
         sizes = struct.unpack_from("<%dI" % pieces, raw, HEAD.size)
         at = HEAD.size + 4 * pieces
-        if magic != b"LND1" or len(raw) != at + sum(sizes) + END.size:
-            raise ValueError("eye.land")
         for name, size in zip(LAYERS, sizes, strict=True):
             layer = array(FORMS.get(name, "B"))
             layer.frombytes(raw[at : at + size])
@@ -993,7 +1003,10 @@ def read(folder, before=None):
             file.close()
         if raw is None:
             return None
-        scene.land = Land(raw)
+        try:
+            scene.land = Land(raw)
+        except ValueError:  # half of one
+            return None
         if (scene.land.born, scene.land.number) != of:  # the map belongs to a later tick already
             return None
     # orders of another match, or of a tick that has not come yet (a loaded game), are none of this scene

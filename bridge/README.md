@@ -41,6 +41,14 @@ low-level invariants verified against OpenSHC:
     alive/non-demolished state, ownership, entity UID (`ziel_uid` /
     `ziel_kennung` / `kennung`), and unit/building kind (`ziel_art`), with
     enqueue-time snapshot fallback when a caller omits explicit identity fields.
+  - Attacks on units (`art = 4`, `ziel`) and every repetition by her quick hand
+    (`hands.Press`) name their goal by UID and kind as well. Both come from the
+    list she decided from: `lagebild.txt` holds the `uid` of every unit, as the
+    Rust kernel's copy of that table does. A slot that was reused between her
+    look and the order is refused. At her next look `Player.know` takes the goal
+    away from everybody who was sent at such a slot.
+  - Orders at several buildings are all queued before the first result is
+    awaited, so that the men set off together.
   - Every correlated `angriff` command carries a unique `ref`, records
     per-seat dispatch state (`queued`, `dispatched`, `rejected`, `superseded`),
     and emits structured `DISPATCH_RESULT` lines queryable via
@@ -51,6 +59,11 @@ low-level invariants verified against OpenSHC:
   - Keeps fast single-handle updates and `write`/`written` bookends while
     validating writes and performing atomic `.tmp`/`.prev` rollback on
     corruption or partial writes.
+  - Gives every write attempt a number of its own, also one that fails:
+    `eye.all` goes out before `eye.json` with the same number, and the viewer
+    would leave out a second view of a number it has read.
+  - Makes no scene, no picture and no fixed page out of half an `eye.all`,
+    `eye.land`, `eye.pics` or `eye.json`.
   - Handles restricted environments where `os.rename = nil` by tracking dirty
     write state (`outDirty`) and in-memory `lastGoodBytes` rollback recovery
     until a clean write succeeds.

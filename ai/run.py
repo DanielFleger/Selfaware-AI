@@ -754,6 +754,8 @@ class Player:
         self.ring_tick, self.ring_work, self.raid_size = None, None, 0
         self._building_meta = {}
         self._last_dispatch_outcomes = []
+        # {("unit" or "building", number): (uid, kind)}: who carries which number in her last list, and who did when she saw it last
+        self.who, self.met_as = {}, {}
         self.disbanded = set()  # the slaves who become peasants again, until the eye shows them as such
         self.gates_open = {}  # {number of a gate of hers: the tick she last held it open for those who go out (ai/brain/gate.py)}
         self.water = None  # the moat around her granary (ditch.Ditch)
@@ -1684,6 +1686,7 @@ class Player:
                 self.field_most[place] = dict(kinds)
         picture["field_most"] = self.field_most
         if units:
+            self.know(seen)
             self.lock(tick, units, self.slot)
             self.see_fall(picture, units)
         if seen and isinstance(seen.get("buildings"), dict):
@@ -1739,6 +1742,33 @@ class Player:
         picture["fills"], picture["spades"] = self.fills, self.council.spades(picture)
         self.survey(view, picture, seen)
         return picture
+
+    def know(self, seen):
+        """Who carries which number in the lists of this look: every order at somebody and every goal of her quick hand name him by it
+        (hands.named). The game gives the number of one who has fallen to the next one. Whoever was sent at such a number has no goal
+        any more, and a new man of hers with the number of a fallen one has heard nothing yet: the council forgets what it has told
+        them, and tells them anew at this very look."""
+        now = {}
+        for what, listed in (("unit", seen["units"]), ("building", seen["buildings"])):
+            columns = listed["columns"]
+            if "uid" in columns:  # an older bridge does not write it for the units
+                at = [columns.index(name) for name in ("number", "uid", "type")]
+                for row in listed["rows"]:
+                    number, uid, kind = (row[i] for i in at)
+                    if uid > 0:
+                        now[what, number] = uid, kind
+        others = {one for one, his in now.items() if self.met_as.get(one, his) != his}
+        self.who = self.hands.who = now
+        self.met_as.update(now)  # who is gone stays in it: his number may come back at a later look only
+        if others:
+            self.council.forget(
+                [
+                    nr
+                    for nr, (verb, aim) in self.council.given.items()
+                    if ("unit", nr) in others
+                    or (WHAT.get(verb) in ("unit", "building") and (WHAT[verb], aim) in others)
+                ]
+            )
 
     def _update_building_meta(self, listed):
         """Record live building UID, type, and owner per slot from the snapshot building table."""
@@ -4139,7 +4169,7 @@ class Player:
         self.press.send_out(
             self.slot,
             {
-                nr: hands.Goal(WHAT[verb], aim, past, to)
+                nr: hands.Goal(WHAT[verb], aim, past, to, self.who.get((WHAT[verb], aim)))
                 for nr, (verb, aim, past, to) in self.council.goals().items()
             },
         )
@@ -5053,6 +5083,9 @@ class Player:
                     for idx in wall_indices:
                         answers[idx] = hands.Told("not_stamped")
         if bldg_indices:
+            # all of them are in the bridge's queue before she asks what became of the first: men who are to be at their houses together
+            # hear it together (hands.order)
+            sent = {}
             for idx in bldg_indices:
                 order, _what, aim, _first = go[idx]
                 meta_b = building_meta.get(int(aim)) or {}
@@ -5069,7 +5102,20 @@ class Player:
                         ab_kw["target_uid"] = int(b_uid)
                     if b_kind is not None and _accepts_kwarg(fn_ab, "target_kind"):
                         ab_kw["target_kind"] = int(b_kind)
-                    res = fn_ab(order["units"], int(aim), **ab_kw)
+                    if _accepts_kwarg(fn_ab, "correlate"):
+                        ab_kw["correlate"] = False
+                    sent[idx] = fn_ab(order["units"], int(aim), **ab_kw)
+                except hands.NoAnswer:
+                    for j in range(len(go)):
+                        if answers[j] is None:
+                            self.council.forget(go[j][0]["units"])
+                    raise
+                except hands.NotStamped:
+                    answers[idx] = hands.Told("not_stamped")
+            for idx, res in sent.items():
+                try:
+                    if isinstance(res, hands.DispatchOutcome) and res.status == "queued":
+                        res = self.hands.await_dispatch(res.ref)
                 except hands.NoAnswer:
                     for j in range(len(go)):
                         if answers[j] is None:

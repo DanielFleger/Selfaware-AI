@@ -220,6 +220,8 @@ TO_A_TILE = ("walk", "run", "first")  # the orders that lead to a tile
 # it lets the unit walk as ever. source: logik.lua, "wieKlick"
 AS_A_CLICK = "wieKlick"
 AT_UNITS = ("unit", "storm", "lord")  # and those at a unit
+# The orders whose goal stands in the list her brain decides from, so that she can say who it is (named)
+WITH_A_NAME = (*AT_UNITS, "building", "man")
 # The word with which her own lord may go at another one: she has reckoned that he surely wins (army.Council._lord). source:
 # selfaware.execution.lordschutz, LORD_MAY
 OWN_LORD = "eigenerLord"
@@ -341,6 +343,14 @@ def parse_dispatch_results(lines) -> list[DispatchOutcome]:
             )
         )
     return results
+
+
+def named(who):
+    """The words that tell the bridge whom an order is meant for. `who`: (uid, kind) as the list showed him when her brain decided, None
+    when it did not show that. The game gives the number of somebody who has fallen, or of a house that is gone, to the next one, and
+    an order with the number alone goes at that one: the bridge then only knows who carries it when the order comes in. Where these
+    words do not fit any more it gives the game nothing and says so (logik.lua, DISPATCH_RESULT)."""
+    return {"ziel_uid": who[0], "ziel_art": who[1]} if who else {}
 
 
 def in_parts(units):
@@ -673,6 +683,8 @@ class Hands:
         self.tick = None  # the tick at which the game took her last order, as far as the bridge named one (stamped)
         self.stopped = None  # (the men she stopped before their last orders, how many ticks that took), None when nobody
         self.logs = {}  # tree -> the logs left in it, from the last list of all trees (tree_list)
+        # {("unit" or "building", number): (uid, kind)} of the list her brain decides from; her starter puts a new one there at every look
+        self.who = {}
 
     def ask(self, command, word):
         """Send one command and return the answer; NoAnswer when no line of the answer holds `word`."""
@@ -1407,8 +1419,10 @@ class Hands:
                 kept.append({"halten": {"nr": list(units), "x": aim[0], "y": aim[1]}})
                 continue
             to, value = AIMS[what], aim if what in (*AT_UNITS, *BY_NUMBER) else list(aim)
+            kind = "building" if what == "building" else "unit"
+            words = named(self.who.get((kind, aim))) if what in WITH_A_NAME else {}
             for part in in_parts(units) if what in AT_UNITS else [list(units)]:
-                go.append({"player": self.slot, "angriff": {"einheiten": part, to: value}})
+                go.append({"player": self.slot, "angriff": {"einheiten": part, to: value, **words}})
                 if what == "first":
                     go[-1]["angriff"][AS_A_CLICK] = True
                 if what == "lord":
@@ -1486,12 +1500,13 @@ class Goal(typing.NamedTuple):
     """Whom or what a man of hers has been sent at: `what` - "unit" or "building" -, its number, and `past` - whether he leaves
     an enemy who still stands for it. Without that he goes on only when the one he fights has fallen. `to`: the tile where it is,
     for a man who runs there and has not heard yet that he is to strike (RALLIES): he hears it AT_HIM tiles before it, or as
-    soon as somebody holds him up."""
+    soon as somebody holds him up. `who`: (uid, kind) of the goal as her brain saw it, None when it does not know them (named)."""
 
     what: str
     number: int
     past: bool
     to: tuple | None = None
+    who: tuple | None = None
 
 
 class Levy(typing.NamedTuple):
@@ -1665,7 +1680,7 @@ class Press:
         self.held, go = {}, []
         for (place, goal), units in groups.items():
             for part in in_parts(units) if goal.what == "unit" else [units]:
-                order = {"einheiten": part, AIMS[goal.what]: goal.number}
+                order = {"einheiten": part, AIMS[goal.what]: goal.number, **named(goal.who)}
                 go.append({"player": place, "angriff": order})
         for nr, (_place, goal) in men.items():
             at = UNITS + nr * UNIT_SIZE

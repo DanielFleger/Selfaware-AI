@@ -287,7 +287,9 @@ def test_the_rounds_of_a_record_come_under_the_names_the_reckoning_uses(data):
         and by_number[2]["typ"] == LORD
         and by_number[2]["leben"] == 100000
     )
-    assert set(by_number[1]) == set(OLD_UNITS.split()) and (buildings, intents) == ({}, {})
+    # two columns more than the recordings before the bridge of 02.01.2027
+    names = {*OLD_UNITS.split(), "munition", "uid"}
+    assert set(by_number[1]) == names and (buildings, intents) == ({}, {})
 
 
 def test_the_rating_of_a_record_is_reckoned_again_when_its_snapshots_have_grown(data):
