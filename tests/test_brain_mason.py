@@ -319,11 +319,16 @@ def test_only_what_her_stone_pays_for_is_ordered_and_the_gate_first():
     assert him.orders(work, POOR) == [] and not him.begun
     first = him.orders(work, {STONE: ring.GATE_STONE, WOOD: 0})
     assert [part.kind for part in first] == ["gate"] and him.begun
+    # A drawbridge must wait until the gate is actually standing in the world (absent from work.lay)
+    # so a blocked gate placement can never leave a standalone floating drawbridge behind.
     wooden = him.orders(work, {STONE: ring.GATE_STONE, WOOD: ring.BRIDGE_WOOD})
-    assert [part.kind for part in wooden] == ["gate", "bridge"]
+    assert [part.kind for part in wooden] == ["gate"]
     # a bridge is worth nothing before its gate
     assert him.orders(work, {STONE: ring.GATE_STONE - 1, WOOD: ring.BRIDGE_WOOD}) == []
-    assert him.orders(work, RICH) == work.lay
+    assert him.orders(work, RICH) == [part for part in work.lay if part.kind != "bridge"]
+    # Once the gate is built (no longer pending in work.lay), the drawbridge is ordered cleanly.
+    after_gate = work._replace(lay=[part for part in work.lay if part.kind != "gate"])
+    assert any(part.kind == "bridge" for part in him.orders(after_gate, RICH))
 
 
 def test_a_part_the_game_does_not_take_is_ordered_tile_by_tile_and_then_its_tile_is_left_out():

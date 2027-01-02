@@ -658,8 +658,8 @@ class Mason:
             key = part.kind, part.start, part.end
             if near(part.start) or near(part.end):
                 continue
-            if part.kind == "bridge" and any(p.kind == "gate" and p not in paid for p in work.lay):
-                continue  # there is no bridge without the gate behind it
+            if part.kind == "bridge" and any(p.kind == "gate" for p in work.lay):
+                continue  # wait until the gate is actually standing before ordering its bridge
             times = self.ordered.get(key, 0)
             wanted[key] = times + 1
             if times < REFUSED or part.kind in ("gate", "bridge"):
