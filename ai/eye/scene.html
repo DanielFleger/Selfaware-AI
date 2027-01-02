@@ -236,7 +236,7 @@ function read(line) {
   const remember = (part, nr, life) => { const m = b.was[part]; m.has(nr) ? m.get(nr).push(life) : m.set(nr, [life]); };
   pairs(line.g, (nr, killer) => { const l = b.here.get(nr); l.gone = t; l.killer = killer; b.here.delete(nr); });
   for (const [nr, uid, owner, kind, tile, health, most] of line.n || []) {
-    const l = {nr, uid, been: [[t, owner, kind, most]], born: t, gone: null, killer: 0, ticks: [t], tiles: [tile], ht: [t], hs: [health], did: [], harms: [], hands: []};
+    const l = {nr, uid, been: [[t, owner, kind, most]], born: t, gone: null, killer: 0, ticks: [t], tiles: [tile], ht: [t], hs: [health], did: [], drawn: [], harms: [], hands: []};
     b.here.set(nr, l); b.units.set(uid, l); remember('u', nr, l);
   }
   for (const [nr, ...being] of line.k || []) b.here.get(nr).been.push([t, ...being]);
@@ -244,6 +244,7 @@ function read(line) {
   pairs(line.h, (nr, health) => { const l = b.here.get(nr); l.ht.push(t); l.hs.push(health); });
   for (const [nr, loss, how, who, owner, kind, aimed, many, sure] of line.d || []) b.here.get(nr).harms.push({from: before, t, loss, how, who, owner, kind, aimed, many, sure});
   for (const [nr, key, aim, load] of line.s || []) b.here.get(nr).did.push([t, key, aim, load]);
+  for (const pose of line.V || []) b.here.get(pose[0]).drawn.push([t, pose]);
   const things = (part, now, all, gone, fresh, fares) => {
     for (const nr of gone || []) { now.get(nr).gone = t; now.delete(nr); }
     for (const [nr, uid, ...what] of fresh || []) { const l = {nr, uid, what, born: t, gone: null, fared: [], harms: []}; now.set(nr, l); all.set(uid, l); remember(part, nr, l); }
@@ -254,19 +255,27 @@ function read(line) {
   things('t', b.grown, b.trees, line.X, line.T, line.U);
   for (const [place, other] of Object.entries(line.p || {})) { const p = b.players[place] = b.players[place] || {}; for (const [name, much] of Object.entries(other)) (p[name] = p[name] || []).push([t, much]); }
   for (const [place, mind] of Object.entries(line.M || {})) (b.minds[place] = b.minds[place] || []).push([t, mind]);
-  for (const [nr, status, reason, verb, orderTick, adjusted] of line.R || []) { const l = b.here.get(nr); if (l) l.hands.push([t, status, reason, verb, orderTick, !!adjusted]); }
+  for (const [nr, status, reason, verb, orderTick, adjusted, hUid] of line.R || []) { const l = b.here.get(nr); if (l && (hUid == null || l.uid === hUid)) l.hands.push([t, status, reason, verb, orderTick, !!adjusted]); }
 }
 const mindAt = (place, t) => { const list = book.minds[place]; if (!list || !list.length) return null; const i = upTo(list, t, first); return i >= 0 ? list[i][1] : null; };
 const handAt = (l, t) => { if (!l || !l.hands || !l.hands.length) return null; const i = upTo(l.hands, t, first); if (i < 0) return null; const [seenTick, status, reason, verb, orderTick, adjusted] = l.hands[i]; return {seen_tick: seenTick, status, reason, verb, tick: orderTick, adjusted}; };
 const HAND_BAD = new Set(['refused', 'rejected', 'no_way', 'not_stamped', 'superseded']);
+const NEUTRAL_POLICY_GATES = new Set(['team.has_allies', 'portfolio.home_crisis_preemption', 'portfolio.dwell', 'portfolio.hysteresis', 'economy.relocate_stockpile', 'economy.retool_fletchers', 'castle.target_phase', 'team.joint_strike', 'team.tribute_surplus']);
+const isNeutralPolicy = g => NEUTRAL_POLICY_GATES.has(g.gate) || /^allies=\[\s*\]$|^preempted=False\b|\bno allies\b|\bno crisis\b|^no_allies$|^no_crisis$/i.test(String(g.reason || '').trim());
 const handStatusText = status => ({queued: tr('eingereiht'), dispatched: tr('ausgeführt'), refused: tr('verworfen'), rejected: tr('verworfen'), no_way: tr('kein Weg'), not_stamped: tr('nicht gestempelt'), superseded: tr('ersetzt')})[status] || status;
 function formatHand(h) {
   const parts = [handStatusText(h.status)];
-  if (h.verb) parts.push(h.verb);
-  if (h.reason) parts.push(h.reason);
+  if (h.verb) parts.push(eyeI18n?.handVerb ? eyeI18n.handVerb(h.verb) : h.verb);
+  if (h.reason) parts.push(eyeI18n?.handReason ? eyeI18n.handReason(h.reason) : h.reason);
   if (h.adjusted) parts.push(tr('angepasst'));
   if (h.tick) parts.push(tickName(h.tick));
   return parts.join(' · ');
+}
+function formatPolicyEntry(g) {
+  const gateText = eyeI18n?.mindGate ? eyeI18n.mindGate(g.gate) : g.gate;
+  const reasonText = g.reason ? (eyeI18n?.mindReason ? eyeI18n.mindReason(g.reason) : g.reason) : '';
+  if (!reasonText || reasonText.toLowerCase() === gateText.toLowerCase()) return gateText;
+  return gateText + ' (' + reasonText + ')';
 }
 // the last entry at or before a tick
 const upTo = (list, t, of) => { let a = 0, z = list.length; while (a < z) { const m = a + z >> 1; (of ? of(list[m]) : list[m]) <= t ? a = m + 1 : z = m; } return a - 1; };
@@ -442,7 +451,7 @@ function moment(t) {
     if (!there(l, t)) continue;
     const at = upTo(l.ticks, t), [x, y] = tileOf(l.tiles[at]), d = upTo(l.did, t, first), did = l.did[d];
     const from = at > 0 ? tileOf(l.tiles[at - 1]) : null, [, owner, kind, most] = was(l, t);
-    units.push({nr: l.nr, uid: l.uid, owner, kind, x, y, health: l.hs[Math.max(0, upTo(l.ht, t))], most, is: did ? book.means[did[1]] : NOTHING, aim: did ? did[2] : 0, load: did ? did[3] : 0, since: did ? did[0] : l.born, turn: from ? [Math.sign(x - from[0]), Math.sign(y - from[1])] : null, life: l});
+    units.push({nr: l.nr, uid: l.uid, owner, kind, x, y, health: l.hs[Math.max(0, upTo(l.ht, t))], most, is: did ? book.means[did[1]] : NOTHING, aim: did ? did[2] : 0, draw: l.drawn?.[upTo(l.drawn, t, first)]?.[1], load: did ? did[3] : 0, since: did ? did[0] : l.born, turn: from ? [Math.sign(x - from[0]), Math.sign(y - from[1])] : null, life: l});
   }
   for (const l of book.houses.values()) if (there(l, t)) { const [owner, kind, tile, wide, deep, most, variation] = l.what, [x, y] = tileOf(tile), f = l.fared[upTo(l.fared, t, first)]; houses.push({nr: l.nr, uid: l.uid, owner, kind, x, y, wide, deep, most, variation, fares: f[1], health: f[2], staff: f[3], ware: f[4], stock: f[5], active: f[6], life: l}); }
   for (const l of book.trees.values()) if (there(l, t)) { const [kind, tile] = l.what, [x, y] = tileOf(tile), f = l.fared[upTo(l.fared, t, first)]; plants.push({nr: l.nr, uid: l.uid, kind, x, y, fares: f[1], logs: f[2], stage: f[3], palette: f[4], life: l}); }
@@ -485,7 +494,7 @@ const seen = () => held && looks !== 'flat' ? 'low' : looks;  // as in the game:
 const vegetationVisible = () => trees && seen() === 'whole';
 const how = () => ({...moving, flat: looks === 'flat', low: seen() === 'low', green: vegetationVisible(), shown});
 const painted = () => drawn && !!screen && !!sight && sight.ready;
-const fromLives = () => !!look && !look.save && (still || !live);
+const fromLives = () => !!look && (look.save ? cameraRotation !== 0 : still || !live || cameraRotation !== 0);
 // puts the view for this moment on the screen
 function lookAt() {
   if (!drawn || !screen || !look || book.first === null) { sight = null; return; }
@@ -496,7 +505,7 @@ function lookAt() {
     }
     return;
   }
-  sight = replay && replay.map === look.map && replay.book === book ? replay : null;
+  sight = replay && replay.map === (look.map || look.save) && replay.book === book ? replay : null;
   if (!replays) return;
   if (!sight) { takeMap(); return; }
   if (replay.shows === tick && replay.rotation === cameraRotation) return;
@@ -511,7 +520,7 @@ function aimTile(aim, t) {
 let fetching = null, missing = '';
 const mapPackets = new Map();
 async function takeMap() {
-  const name = look.map, its = book;
+  const name = look.map || look.save, its = book;
   if (!name || fetching === its || missing === name) return;
   fetching = its;
   try {
@@ -519,7 +528,11 @@ async function takeMap() {
       if (!r.ok) throw new Error(r.status);
       return r.arrayBuffer();
     }));
-    const packet = await mapPackets.get(name);
+    const packet = await mapPackets.get(name).catch(error => {
+      mapPackets.delete(name);
+      if (look?.save && savedPictures) return savedPictures.slice(0);
+      throw error;
+    });
     if (book !== its) return;
     replay = new replays.Replay(tables, catalogue, packet);
     replay.map = name; replay.book = its;
@@ -558,10 +571,7 @@ function drawPictures(dense) {
   const on = painted(), game = $('game'); game.hidden = !on;
   let note = '';
   if (drawn && !on) {
-    if (screen && cameraRotation && !fromLives()) {
-      note = langText('Spielstände und das laufende Spiel drehen sich in der Kartenansicht. Die Spielgrafik erscheint wieder bei der Ausgangsdrehung.',
-        'Savegames and live games rotate in the map view. The game graphics return at the original angle.');
-    } else if (screen && !replays && (fromLives() || look?.save && tick !== book.first)) {
+    if (screen && !replays && (fromLives() || look?.save && tick !== book.first)) {
       note = langText('Dieser lokale Dienst liefert Spielgrafik für den gespeicherten Takt. Der Partienviewer zeigt auch die Wiedergabe.',
         'This local service supplies game graphics for the saved tick. The match viewer also displays playback.');
     } else {
@@ -1050,12 +1060,17 @@ function drawPick(force) {
     const cause = byWhom(m.by); if (cause) said.append(rowsOf('Ausgelöst von', cause));
     if (hand) said.append(rowsOf('Hand-Ausführung', el('span', formatHand(hand), HAND_BAD.has(hand.status) ? 'lost' : '')));
     if (mind) {
-      const head = [mind.strategy, mind.ace, mind.fairness].filter(Boolean).join(' · ');
+      const head = [mind.strategy, mind.ace, mind.fairness].filter(Boolean).map(v => eyeI18n?.mindToken ? eyeI18n.mindToken(v) : v).join(' · ');
       if (head) said.append(rowsOf('Mind-Strategie', head));
-      const intents = mind.intents ? Object.entries(mind.intents).map(([k, v]) => k + ': ' + v).join(' · ') : '';
+      const intents = mind.intents ? Object.entries(mind.intents).map(([k, v]) => (eyeI18n?.mindDomain ? eyeI18n.mindDomain(k) : k) + ': ' + (eyeI18n?.mindIntent ? eyeI18n.mindIntent(v) : v)).join(' · ') : '';
       if (intents) said.append(rowsOf('Mind-Absichten', intents));
       if (mind.blocked_gates && mind.blocked_gates.length) {
-        said.append(rowsOf('Blockierte Tore', el('span', mind.blocked_gates.map(g => g.gate + (g.reason ? ' (' + g.reason + ')' : '')).join(' · '), 'lost')));
+        const box = el('span');
+        mind.blocked_gates.forEach((g, idx) => {
+          if (idx) box.append(' · ');
+          box.append(el('span', formatPolicyEntry(g), isNeutralPolicy(g) ? 'soft' : ''));
+        });
+        said.append(rowsOf('Warum nicht', box));
       }
     }
     said.append(rowsOf('Seit', tr('{tick} ({n} Takte)', {tick: tickName(one.since), n: number(tick - one.since)})));
@@ -1248,6 +1263,7 @@ function foretell(ahead) {
   for (const [nr, ...way] of ahead || []) {
     const l = book.here.get(nr); if (!l) continue;
     for (let i = 0; i < way.length; i += 2) { l.ticks.push(way[i]); l.tiles.push(way[i + 1]); }
+    if (way.length && l.drawn.length) l.drawn.push([way[0], null]);
     const end = way[way.length - 2], before = l.did[l.did.length - 1]; if (!before) continue;
     const [kind, state] = before[1].split('|'), key = kind + '|' + state + '|0||0|arrived';
     book.means[key] = {...book.means[before[1]], does: 'ist am Ziel seines Weges, weiter reicht die Vorausschau nicht', body: 'stands', why: null, then: [], by: [], waits: null};
@@ -1501,7 +1517,7 @@ const hold = on => { if (held === on) return; held = on; pressed(); draw(); };
 addEventListener('keydown', e => {
   const key = e.key.toLowerCase();
   if ((key === 'x' || key === 'c') && !e.ctrlKey && !e.altKey && !e.metaKey
-      && !/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && look && book.first !== null) {
+      && (!/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.type === 'range') && look && book.first !== null) {
     e.preventDefault();
     if (!e.repeat) turnCamera(key === 'x' ? -1 : 1);
     return;

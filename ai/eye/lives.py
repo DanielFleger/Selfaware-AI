@@ -47,6 +47,7 @@ LINE = {
     "d": "[[number, loss, how, uid, place, kind, aimed at, how many can have been it, whether that is sure]] of the units that have lost "
     "health since the line before: who hurt them (harm.py Harm)",
     "s": "[[number, key, aim, load]] of the units that do something else or do it somewhere else",
+    "V": "[[number, terrain, building height, graphics offset, submerged, draw order, hidden, campfire frame or 0]] when appearance changes",
     "g": "[number, killer, number, killer ...] of the units that are gone; the killer by uid, 0 where the game names nobody",
     "N": "[[number, uid, owner, kind, tile, width, depth, full health, direction]] of the buildings that are new",
     "S": "[[number, how it fares, health, staff, ware, stock, inn visually active if known]] of the buildings where one of these has changed",
@@ -62,7 +63,7 @@ LINE = {
     "c": "the clock outside the game, seconds since 1970, where it is another second",
     "o": "how many ticks nobody has seen before this line, where it is more than one",
     "M": "{place: mind summary} of the seats whose declarative mind intent or blocked gates changed",
-    "R": "[[number, status, reason, verb, tick, adjusted]] of the units whose hand dispatch or refusal outcome changed",
+    "R": "[[number, status, reason, verb, tick, adjusted, uid]] of the units whose hand dispatch or refusal outcome changed",
 }
 UNIT = (
     "uid",
@@ -78,6 +79,16 @@ UNIT = (
 )
 UNIT += ("dying", "requestedDestinationX", "requestedDestinationY", "resourceToDeposit")
 UNIT += ("attackedUnitID", "aiUnitBehaviourType", "workplaceBuildingTilePosition")
+UNIT += (
+    "terrainOrClimbHeight",
+    "loweredViewHeightOffset",
+    "buildingHeight",
+    "offsetGraphicsHeight",
+    "negativeHeight",
+    "renderBatchMode",
+    "isHidden",
+    "gfxNumber",
+)
 BUILDING = ("uid", "owner", "buildingType", "x", "y", "maxHealth", "currentHealth")
 BUILDING += ("currentEmployeeCount", "currentStoredResourceType", "currentNumberOfResource")
 BUILDING += (
@@ -228,13 +239,24 @@ class Lives:
 
     def _units(self, scene, line, players):
         causes, seen, now = reasons.Causes(scene), self._seen, {}
-        new, turned, moved, healths, hurt, does = [], [], [], [], [], []
+        new, turned, moved, healths, hurt, does, drawing = [], [], [], [], [], [], []
         for nr, *row in scene.units.rows(UNIT):
             uid, owner, kind, _, x, y, health, most, state, moves, dying, to_x, to_y = row[:13]
-            load, foe, band, tree = row[13:]
+            load, foe, band, tree = row[13:17]
+            terrain, lowered, raised, offset, submerged, batch, hidden, picture = row[17:]
+            # UpdatePeasant uses several animation substates within WAITING_AT_CAMPFIRE (type 1, state 8).
+            draw = (
+                terrain + lowered,
+                raised,
+                offset,
+                submerged,
+                batch,
+                hidden,
+                picture if kind == 1 and state == 8 else 0,
+            )
             walks = moves in scenes.WALKING
             # whether anybody tells what her fighters are there for at all is a part of it: without that he is nobody's, not free
-            order = scene.tasks[owner].get(nr) if owner in scene.tasks else reasons.UNTOLD
+            order = scene._order_for(nr, owner) if owner in scene.tasks else reasons.UNTOLD
             # what he does is looked into only when one of these is another one than before: that is what costs time
             to = (to_x, to_y) if walks else None
             if walks and kind in scenes.STROLLS:
@@ -242,7 +264,9 @@ class Lives:
             sign = (state, walks, to, load, foe, band, order, tree)
             tile, being = spot(x, y), (owner, kind, most)
             was = seen.get(nr)
-            now[nr] = uid, tile, health, sign, being
+            now[nr] = uid, tile, health, sign, being, draw
+            if was is None or was[0] != uid or draw != was[5]:
+                drawing.append([nr, *draw])
             if (dying or health <= 0) and nr not in self._struck:
                 self._struck[nr] = self._striker(scene, nr)
             if was is None or was[0] != uid:
@@ -272,7 +296,7 @@ class Lives:
             if nr not in now or now[nr][0] != was[0]:
                 gone += nr, self._struck.pop(nr, 0)
         self._seen = now
-        self._put(line, n=new, k=turned, m=moved, h=healths, d=hurt, s=does, g=gone)
+        self._put(line, n=new, k=turned, m=moved, h=healths, d=hurt, s=does, g=gone, V=drawing)
 
     def _striker(self, scene, nr):
         """The uid of the unit that struck or shot this one last; 0 where the game names nobody, as with fire."""
@@ -349,12 +373,11 @@ class Lives:
             if info and self._mind_seen.get(place) != info:
                 changed_mind[str(place)] = info
                 self._mind_seen[place] = info
-        hand_map = getattr(scene, "hand", {})
         hand_rows = []
         active_uids = {}
         for nr, uid, owner in scene.units.rows(("uid", "owner")):
             active_uids[nr] = uid
-            info = hand_map.get(owner, {}).get(nr)
+            info = scene._hand_for(nr, owner)
             if not info:
                 continue
             sig = (
@@ -365,7 +388,7 @@ class Lives:
                 int(bool(info.get("adjusted", False))),
             )
             if self._hand_seen.get(nr) != (uid, sig):
-                hand_rows.append([nr, *sig])
+                hand_rows.append([nr, *sig, int(uid)])
                 self._hand_seen[nr] = (uid, sig)
         for nr in list(self._hand_seen):
             if active_uids.get(nr) != self._hand_seen[nr][0]:
@@ -446,9 +469,12 @@ class Lives:
             self.players.setdefault(int(place), []).append((tick, other))
         for place, mind_info in line.get("M", {}).items():
             self.minds.setdefault(int(place), []).append((tick, mind_info))
-        for nr, status, reason, verb, order_tick, adjusted in line.get("R", ()):
-            if nr in self.here:
-                self.here[nr].hands.append((tick, status, reason, verb, order_tick, bool(adjusted)))
+        for row in line.get("R", ()):
+            nr, status, reason, verb, order_tick, adjusted = row[:6]
+            h_uid = row[6] if len(row) > 6 else None
+            life = self.here.get(nr)
+            if life is not None and (h_uid is None or life.uid == h_uid):
+                life.hands.append((tick, status, reason, verb, order_tick, bool(adjusted)))
         if self.write:
             self.write(json.dumps(line, separators=(",", ":"), ensure_ascii=False))
 

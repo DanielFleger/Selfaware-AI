@@ -14,17 +14,47 @@ import os
 import sys
 import zlib
 from bisect import bisect_right
+from collections.abc import Mapping
 
 try:
     from ai.eye import lives as lived
 except ImportError:  # started by its path
     import lives as lived
 
-FULL = 15000  # source: ai/catalog/fight.json, health of an assassin (73)
+FULL = 15000  # Vanilla 1.41 fallback health of an assassin (73); overridden by live rules when provided
 ASSASSIN, LORD = 73, 55  # source: UnitType.hpp
 BY = ("shots", "fire", "oil", "lord", "blows")  # in the order of storm.Storm.course
 SHOTS = ("arrow", "bolt", "stone", "engine")  # source: harm.py
 ROWS = 16  # so many lines are printed of one storm; own choice, every look is in found["rows"]
+
+
+def assassin_hp(rules=None, one=None):
+    """Live assassin HP for converting health losses into men (12,500 on Ascension, 15,000 on Vanilla).
+
+    Resolution order:
+    1. Explicit `rules` (`rules.unit_hp[ASSASSIN]` or `rules.unit_health[ASSASSIN]`)
+    2. Storm event's recorded `unit_hp` (written by `ai/run.py:foretold_out` from live `self.rules`)
+    3. Vanilla fallback (`FULL = 15_000`)
+    """
+    if rules is not None:
+        for attr in ("unit_hp", "unit_health"):
+            table = getattr(rules, attr, None)
+            if isinstance(table, Mapping):
+                hp = table.get(ASSASSIN) or table.get(str(ASSASSIN))
+                if hp is not None and int(hp) > 0:
+                    return int(hp)
+        if isinstance(rules, Mapping):
+            for key in ("unit_hp", "unit_health"):
+                table = rules.get(key)
+                if isinstance(table, Mapping):
+                    hp = table.get(ASSASSIN) or table.get(str(ASSASSIN))
+                    if hp is not None and int(hp) > 0:
+                        return int(hp)
+    if isinstance(one, Mapping):
+        recorded = one.get("unit_hp")
+        if recorded is not None and int(recorded) > 0:
+            return int(recorded)
+    return FULL
 
 
 def lines(path):
@@ -76,11 +106,16 @@ def harmed(lives, units, since, until):
     return [taken[name] for name in BY]
 
 
-def storms(record, seen, lives=None):
-    """[{"tick", "chance", "rows", "looks", "ends"}] of every storm she foretold: `rows` [(ticks since it began, foretold, came)], each of
+def storms(record, seen, lives=None, *, rules=None):
+    """[{"tick", "chance", "rows", "looks", "ends", "unit_hp"}] of every storm she foretold: `rows` [(ticks since it began, foretold, came)], each of
     the two [how many live, what his lord has left, then BY in health], the last five of `came` None without `lives`."""
     found = []
+    record_hp = None
     for line in record:
+        if record_hp is None and isinstance(line, Mapping):
+            hdr_hp = assassin_hp(rules=line.get("rules"), one=line)
+            if hdr_hp != FULL or line.get("unit_hp") is not None:
+                record_hp = hdr_hp
         if line.get("name") == "storm_looked" and found and line["tick"] > found[-1]["tick"]:
             found[-1]["looks"].append(
                 {k: line[k] for k in ("tick", "men", "chance", "fall", "ticks", "health")}
@@ -92,15 +127,18 @@ def storms(record, seen, lives=None):
         ):
             found[-1]["ends"] = line["tick"], line["name"]
         if line.get("name") == "storm_foretold":
-            found.append(
-                {
-                    **{
-                        k: line[k]
-                        for k in ("tick", "units", "lord", "chance", "fall", "ticks", "course")
-                    },
-                    "looks": [],
-                }
-            )
+            entry = {
+                **{
+                    k: line[k]
+                    for k in ("tick", "units", "lord", "chance", "fall", "ticks", "course")
+                },
+                "looks": [],
+            }
+            hp_val = assassin_hp(rules=rules, one=line if line.get("unit_hp") else None)
+            if rules is None and line.get("unit_hp") is None and record_hp is not None:
+                hp_val = record_hp
+            entry["unit_hp"] = hp_val
+            found.append(entry)
     for one in found:
         start, units, course = one["tick"], set(one["units"]), one["course"]
         before = [state for tick, state in seen if tick <= start]
@@ -120,8 +158,9 @@ def storms(record, seen, lives=None):
     return found
 
 
-def told(one):
+def told(one, *, rules=None):
     """A storm in lines for Daniel."""
+    hp = assassin_hp(rules=rules, one=one)
     men = len(one["units"])
     yield (
         "Sturm ab Takt %d mit %d Mann. Vorhersage: er fällt in %d von 100 Fällen, %d fallen, es dauert %d Takte."
@@ -151,8 +190,8 @@ def told(one):
     for since, should, came in (rows[i] for i in picks):
         pairs = []
         for parts in ((2,), (3, 4), (5,), (6,)):
-            is_ = "?" if came[2] is None else "%.0f" % (sum(came[i] for i in parts) / FULL)
-            pairs.append("%.0f/%s" % (sum(should[i] for i in parts) / FULL, is_))
+            is_ = "?" if came[2] is None else "%.0f" % (sum(came[i] for i in parts) / hp)
+            pairs.append("%.0f/%s" % (sum(should[i] for i in parts) / hp, is_))
         yield "%6d | %7d / %-7d | %9d / %-9d | %s" % (
             *(since, should[0], came[0], 100 * max(0, should[1]) / full, 100 * came[1] / full),
             "  ".join(pairs),

@@ -210,27 +210,35 @@ def test_who_sits_on_a_place_is_told_as_the_game_counts(game):
 def test_the_starter_puts_the_tasks_where_the_scene_reads_them(game, monkeypatch):
     run = load("run_for_the_tasks", "ai", "run.py")
     show, seed = run.task_file(str(game.folder)), game.look().seed
-    home = ("guard_home", "move", (101, 200))
-    show(world.HERS, seed, 100, {5: home})
-    his = game.look().unit(5)
-    assert his["task"] == "guards" and his["order"] == ("guard_home", "move", [101, 200])
-    path = game.folder / "tasks2.json"
-    before = path.read_bytes()
-    show(world.HERS, seed, 101, {5: home})  # nothing has changed: the file stays as it is
-    assert path.read_bytes() == before
-    with monkeypatch.context() as held:  # somebody has the file open just then
-        held.setattr(run.os, "replace", lambda *_: (_ for _ in ()).throw(PermissionError()))
-        show(world.HERS, seed, 102, {5: ("strike_lord", "attack", 6)})
-    assert game.look().unit(5)["task"] == "guards"
-    show(world.HERS, seed, 103, {5: ("strike_lord", "attack", 6)})
-    assert game.look().unit(5)["task"] == "attacks"
-    # an earlier moment was loaded and her orders are the same: they hold for it, too
-    game.tick = 50
-    assert game.look().unit(5)["order"] is None
-    show(world.HERS, seed, 50, {5: ("strike_lord", "attack", 6)})
-    assert game.look().unit(5)["task"] == "attacks"
-    show.forget(world.HERS)  # she plays there no longer: nobody knows what they are there for
-    assert not path.exists() and game.look().unit(5)["order"] is None
+    try:
+        home = ("guard_home", "move", (101, 200))
+        show(world.HERS, seed, 100, {5: home})
+        show.flush()
+        his = game.look().unit(5)
+        assert his["task"] == "guards" and his["order"] == ("guard_home", "move", [101, 200])
+        path = game.folder / "tasks2.json"
+        before = path.read_bytes()
+        show(world.HERS, seed, 101, {5: home})  # nothing has changed: the file stays as it is
+        show.flush()
+        assert path.read_bytes() == before
+        with monkeypatch.context() as held:  # somebody has the file open just then
+            held.setattr(run.os, "replace", lambda *_: (_ for _ in ()).throw(PermissionError()))
+            show(world.HERS, seed, 102, {5: ("strike_lord", "attack", 6)})
+            show.flush()
+        assert game.look().unit(5)["task"] == "guards"
+        show(world.HERS, seed, 103, {5: ("strike_lord", "attack", 6)})
+        show.flush()
+        assert game.look().unit(5)["task"] == "attacks"
+        # an earlier moment was loaded and her orders are the same: they hold for it, too
+        game.tick = 50
+        assert game.look().unit(5)["order"] is None
+        show(world.HERS, seed, 50, {5: ("strike_lord", "attack", 6)})
+        show.flush()
+        assert game.look().unit(5)["task"] == "attacks"
+        show.forget(world.HERS)  # she plays there no longer: nobody knows what they are there for
+        assert not path.exists() and game.look().unit(5)["order"] is None
+    finally:
+        show.close()
 
 
 def test_the_next_man_with_a_fallen_mans_number_has_none_of_his_orders(game):

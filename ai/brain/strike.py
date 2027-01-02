@@ -605,6 +605,8 @@ class Press:
         self.turn = None  # and why the last time: "walled", "seen" or "costs"
         self.door = None  # what leads them over his walls when the order to attack him does not: Strikes._door()
         self.chance = reckoned[1]  # how likely he falls, as it stands at this look
+        self.costs = reckoned[2]  # expected losses (men) as of the latest look
+        self.lasts = reckoned[3]  # expected remaining duration (ticks) as of the latest look
         self.luck = None  # so many times the losses she had reckoned did it cost, once it is over
         self.why = None  # why they left it before it was over, when that is not what it costs: "moved" or "stuck"
 
@@ -697,6 +699,8 @@ class Strikes:
         self.thoughts = []  # what she weighed at this picture before a castle: (enemy, Thought)
         # what became of storms at this picture: (enemy, "begins", "breaks_off", "wins" or "fails", units, their Press)
         self.storms = []
+        # what she makes of running storms at this picture: (enemy, Press, units, course or None), for ai/eye/foretold.py
+        self.foretold = []
         # since the start of the match: assassins who set off, who fell, the houses they felled by kind, and the lords
         self.tally = {"sent": 0, "lost": 0, "razed": {}, "lords": 0}
         self.takings = takings.Takings()  # and what those bring who are at an enemy
@@ -1202,7 +1206,7 @@ class Strikes:
         """What happened at the picture before has been said. Also when she decides nothing at this one: at every view without the
         list of units the end of a storm was said and learnt once more (the thirteenth checker, 27.12.2026)."""
         self.sent, self.waves, self.hunts, self.storms, self.thoughts = [], [], [], [], []
-        self.freed, self.lanes = [], []
+        self.freed, self.lanes, self.foretold = [], [], []
 
     def decide(self, s):
         """[(units, verb, what or where, reason, enemy)] for everybody who is on a strike."""
@@ -3016,7 +3020,7 @@ class Strikes:
                 return None
         castle = self.aims.castle(s, squad.enemy, press.entry, tick, pace=pace)
         brings = self.aims.expect(castle, troop, press.worth)
-        press.chance = brings[1]
+        press.chance, press.costs, press.lasts = brings[1], brings[2], brings[3]
         if not press.runs and seen and not late:
             come = len(there) + sum(at >= -THERE for at, _ in theirs)
             if come < march.TOGETHER * (len(waits) + len(theirs)) and tick >= press.again:
@@ -3047,9 +3051,14 @@ class Strikes:
                 self._guards(s, squad.enemy),
             )
             return self._break_off(s, squad, stands=(castle, troop))
+        if press.runs:
+            self.foretold.append((squad.enemy, press, list(squad.units), None))
         if not press.runs:
             press.runs = True
             press.castle, press.men = castle, troop
+            middle = len(aims.HIDDEN) // 2
+            course = castle.course(troop, self.aims.luck[middle], aims.HIDDEN[middle])
+            self.foretold.append((squad.enemy, press, list(squad.units), course))
             press.hers = len(squad.units)
             press.until = tick + 2 * brings[3] + STUCK
             # who has the longest way in sets off first, so that all of them come to him at once

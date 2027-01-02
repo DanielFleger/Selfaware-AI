@@ -1098,7 +1098,13 @@ class Hands:
         if uid is not None:
             payload["uid"] = int(uid)
         order = {"player": self.slot, "gate": payload}
-        return "abgesetzt=true" in self.stamped(self.ask(order, "GATE"))
+        lines = self.ask(order, "GATE")
+        text = self.stamped(lines)
+        parsed = parse_dispatch_results(lines)
+        if parsed:
+            self.last_dispatch = parsed[-1]
+            return bool(parsed[-1].ok) and int(parsed[-1].commands) > 0
+        return "abgesetzt=true" in text
 
     def drawbridge(self, building, state, uid=None):
         """Raise or lower an own drawbridge via `GCT_UNKNOWN_37 = 37` (logik.lua `cmd.drawbridge`).

@@ -37,8 +37,8 @@ IRON, STONE = 0x80000, 0x20000  # source: Logic1.hpp L_IRON, L_BOULDERS
 class Game:
     """The game's memory in pages, and the eye that looks at it."""
 
-    def __init__(self, folder):
-        self.pages, self.folder = {}, folder / "ucp" / "villagestudio"
+    def __init__(self, folder, *, auto_wish=True):
+        self.pages, self.folder, self.auto_wish = {}, folder / "ucp" / "villagestudio", auto_wish
         self.folder.mkdir(parents=True)
         self.lua = lupa.LuaRuntime(unpack_returned_tuples=True, encoding=None)
         core = self.lua.eval(b"{}")
@@ -78,7 +78,7 @@ class Game:
 
     def unit(self, nr, kind, owner, tile, health=(100, 100), state=1, **more):
         at, (x, y) = UNITS + nr * 0x490, tile
-        self.put(UNIT_COUNT, "<i", max(nr, struct.unpack("<i", self.read(UNIT_COUNT, 4))[0]))
+        self.put(UNIT_COUNT, "<i", max(nr + 1, struct.unpack("<i", self.read(UNIT_COUNT, 4))[0]))
         self.put(at + 0x8C, "<HH", 2, kind)
         self.put(at + 0x96, "<Hi", owner, 1000 + nr)
         self.put(at + 0xC4, "<hh", x, y)
@@ -112,7 +112,7 @@ class Game:
     def building(self, nr, kind, owner, corner, side=3, entry=None, workers=(), places=0, **more):
         at, (x, y) = BUILDINGS + nr * 0x32C, corner
         many = struct.unpack("<i", self.read(BUILDING_COUNT, 4))[0]
-        self.put(BUILDING_COUNT, "<i", max(nr, many))
+        self.put(BUILDING_COUNT, "<i", max(nr + 1, many))
         self.put(at + 0xD0, "<hh", 2, kind)
         self.put(at + 0xD6, "<hi", owner, 5000 + nr)
         self.put(at + 0xEE, "<hh", x, y)
@@ -143,6 +143,8 @@ class Game:
 
     def look(self, before=None):
         """One tick of the game, and what is read of it."""
+        if self.auto_wish and not (self.folder / "eye.wish").exists():
+            (self.folder / "eye.wish").write_text("scene", encoding="ascii")
         self.put(TICK, "<i", self.tick)
         self.tick += 1
         self.eye[b"tick"]()

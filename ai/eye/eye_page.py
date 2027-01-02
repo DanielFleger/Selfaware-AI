@@ -27,6 +27,7 @@ Instance: SHC_INSTANZ (default vanilla here), the list in VillageStudio/lib/inst
 (SHC_LEXICON_PATH, default ../shc-lexicon): units.json and buildings_spec.json.
 """
 
+import atexit
 import base64
 import collections
 import contextlib
@@ -699,6 +700,26 @@ class Newest:
         self.scribe = lives.Scribe(folder, who)
         self.trouble = None  # what went wrong at the last view; the page shows it
         self.pictures = None  # eye.pics as it was read last
+        self._leased_wish = False  # whether this live viewer created eye.wish for scene observation
+
+    def _ensure_scene_lease(self):
+        """Request zero-overhead scene capture from eye.lua via eye.wish while this live viewer is active."""
+        wish_path = os.path.join(os.path.dirname(self.src), "eye.wish")
+        if os.path.exists(wish_path):
+            return
+        with contextlib.suppress(OSError):
+            with open(wish_path, "w", encoding="ascii", newline="") as file:
+                file.write("scene")
+            self._leased_wish = True
+
+    def release_lease(self):
+        """Release the viewer lease on shutdown so gameplay returns to zero bulk capture overhead."""
+        if not self._leased_wish:
+            return
+        self._leased_wish = False
+        wish_path = os.path.join(os.path.dirname(self.src), "eye.wish")
+        with contextlib.suppress(OSError):
+            os.remove(wish_path)
 
     def hold(self, scene, pictures):
         """Shows this one moment: a saved game."""
@@ -716,6 +737,7 @@ class Newest:
 
     def look(self):
         """Takes the newest view, if there is another one than the last."""
+        self._ensure_scene_lease()
         scene = scenes.read(os.path.dirname(self.src), self.scene)
         if scene is None or (
             self.scene is not None
@@ -816,6 +838,7 @@ def serve(src, unit_names, building_names, lords, save=None, recordings_only=Fal
         whole, land, drawn = pictures.saved.views(pictures.saved.Memory(save, game_folder()))
         newest.hold(scenes.Scene(whole, scenes.Land(land)), drawn)
     elif not recordings_only:
+        atexit.register(newest.release_lease)
         seen = k32.FindFirstChangeNotificationW(folder, False, FILE_NOTIFY)
         if seen in (None, BAD_HANDLE):
             sys.exit("the eye's folder is missing: %s" % folder)

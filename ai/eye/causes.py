@@ -127,7 +127,7 @@ class Causes:
     def aim(self, nr):
         """What he goes to or works at."""
         get, owner = self.scene.units.get, self.scene.units.get(nr, "owner")
-        order = self.scene.tasks.get(owner, {}).get(nr)
+        order = self.scene._order_for(nr, owner)
         if order and len(order) > 2:
             _, verb, aim = order
             if verb in STRIKES:
@@ -151,7 +151,7 @@ class Causes:
         """The reason of his order in SamurAI's brain, FREE for a fighter of hers without one, None for everybody else."""
         if owner not in self.scene.tasks or scenes.GROUP.get(kind) not in scenes.SENT:
             return None
-        order = self.scene.tasks[owner].get(nr)
+        order = self.scene._order_for(nr, owner)
         return order[0] if order else FREE
 
     def unit(self, nr):
@@ -166,7 +166,7 @@ class Causes:
         mind_info = self.scene.mind.get(owner)
         if mind_info:
             out["mind"] = mind_info
-        hand_info = self.scene.hand.get(owner, {}).get(nr)
+        hand_info = self.scene._hand_for(nr, owner)
         if hand_info:
             out["hand"] = hand_info
         return out

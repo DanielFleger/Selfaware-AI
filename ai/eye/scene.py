@@ -377,6 +377,10 @@ class Scene:
         self.land = land
         # {place: {unit: (reason, verb, where or whom)}} - the orders of the SamurAIs that play here
         self.tasks = tasks or {}
+        # {place: {unit: (uid, epoch)}} and {place: epoch} for strict UID/epoch identity matching
+        self.task_meta = {}
+        self.hand_meta = {}
+        self.task_epoch = {}
         # {place: mind summary} and {place: {unit: hand dispatch/refusal outcome}} from tasks<place>.json
         self.mind = mind or {}
         self.hand = hand or {}
@@ -394,6 +398,60 @@ class Scene:
             return "walks" if movement in WALKING else "stands"
         return word
 
+    def _order_for(self, nr, owner):
+        """Return the task tuple for `(owner, nr)` ONLY when its explicit `(uid, epoch)` matches this unit."""
+        order = self.tasks.get(owner, {}).get(nr)
+        if order is None:
+            return None
+        meta = self.task_meta.get(owner, {}).get(nr)
+        if meta is not None:
+            exp_uid, exp_epoch = meta
+            if exp_uid is not None:
+                if (
+                    not 1 <= nr <= self.units.many
+                    or self.units.get(nr, "logicalState") in GONE_UNIT
+                    or exp_uid <= 0
+                    or self.units.get(nr, "uid") != exp_uid
+                ):
+                    return None
+            seat_epoch = self.task_epoch.get(owner)
+            if seat_epoch is not None and exp_epoch is not None and exp_epoch != seat_epoch:
+                return None
+        return order
+
+    def _hand_for(self, nr, owner):
+        """Return the Hand outcome for `(owner, nr)` ONLY when BOTH explicit `uid` and `epoch` match this unit."""
+        info = self.hand.get(owner, {}).get(nr)
+        if not isinstance(info, dict):
+            return None
+        if not 1 <= nr <= self.units.many or self.units.get(nr, "logicalState") in GONE_UNIT:
+            return None
+        meta = self.hand_meta.get(owner, {}).get(nr)
+        exp_uid = info.get("uid")
+        if exp_uid is None and meta is not None:
+            exp_uid = meta[0]
+        if exp_uid is None:
+            return None
+        try:
+            exp_uid_i = int(exp_uid)
+        except (TypeError, ValueError):
+            return None
+        if exp_uid_i <= 0 or self.units.get(nr, "uid") != exp_uid_i:
+            return None
+        exp_epoch = info.get("epoch")
+        if exp_epoch is None and meta is not None:
+            exp_epoch = meta[1]
+        seat_epoch = self.task_epoch.get(owner)
+        if seat_epoch is not None:
+            if exp_epoch is None:
+                return None
+            try:
+                if int(exp_epoch) != int(seat_epoch):
+                    return None
+            except (TypeError, ValueError):
+                return None
+        return info
+
     def task(self, nr, kind, owner, state, body):
         """The word for what a fighter is there for, None where nobody has said it."""
         by_state = state_of(kind, state)[1].get("task")
@@ -401,7 +459,7 @@ class Scene:
             return by_state
         if owner not in self.tasks or GROUP.get(kind) not in SENT:
             return None
-        order = self.tasks[owner].get(nr)
+        order = self._order_for(nr, owner)
         return task_word(order[0] if order else "free", body == "walks")
 
     def way(self, nr):
@@ -508,7 +566,7 @@ class Scene:
             "body": body,
             "work": told["work"] if group == "worker" else None,
             "task": self.task(nr, kind, r["owner"], state, body),
-            "order": self.tasks.get(r["owner"], {}).get(nr),
+            "order": self._order_for(nr, r["owner"]),
             "state": state,
             "state_name": name,
             "does": told["de"],
@@ -943,6 +1001,13 @@ def _whole(file, magic):
 
 
 _TASKS = {}  # path of a file of orders -> (its time and size, what stands in it)
+_LEGACY_SLOT_BINDINGS = {}  # (path, seed) -> {nr: (order_tuple, bound_uid)} across file rewrites
+
+
+def _parse_optional_int(value):
+    if value is None or isinstance(value, bool):
+        return None
+    return int(value)
 
 
 def read_tasks(folder):
@@ -965,31 +1030,66 @@ def read_tasks(folder):
             except (OSError, ValueError):
                 continue
             try:
-                units = {int(nr): tuple(why) for nr, why in data["units"].items()}
-                if not all(len(why) == 3 and isinstance(why[0], str) for why in units.values()):
-                    continue
+                file_epoch = _parse_optional_int(data.get("epoch"))
+                units = {}
+                unit_meta = {}
+                for nr_k, raw_why in data["units"].items():
+                    nr_i = int(nr_k)
+                    if isinstance(raw_why, dict):
+                        raw_order = raw_why.get("order")
+                        if (
+                            not isinstance(raw_order, (list, tuple))
+                            or len(raw_order) != 3
+                            or not isinstance(raw_order[0], str)
+                        ):
+                            raise ValueError("bad structured unit order")
+                        u_uid = _parse_optional_int(raw_why.get("uid"))
+                        u_epoch = _parse_optional_int(raw_why.get("epoch"))
+                        if u_epoch is None:
+                            u_epoch = file_epoch
+                        units[nr_i] = tuple(raw_order)
+                        unit_meta[nr_i] = (u_uid if u_uid is not None else 0, u_epoch)
+                    elif (
+                        isinstance(raw_why, (list, tuple))
+                        and len(raw_why) == 3
+                        and isinstance(raw_why[0], str)
+                    ):
+                        units[nr_i] = tuple(raw_why)
+                        unit_meta[nr_i] = (None, file_epoch)
+                    else:
+                        raise ValueError("bad unit order")
                 raw_mind = data.get("mind")
                 mind = dict(raw_mind) if isinstance(raw_mind, dict) else None
                 raw_hand = data.get("hand")
                 hand = {}
+                hand_meta = {}
                 if isinstance(raw_hand, dict):
                     for nr_k, info in raw_hand.items():
                         if isinstance(info, dict):
                             try:
-                                hand[int(nr_k)] = dict(info)
+                                nr_i = int(nr_k)
+                                h_uid = _parse_optional_int(info.get("uid"))
+                                h_epoch = _parse_optional_int(info.get("epoch"))
+                                if h_epoch is None:
+                                    h_epoch = file_epoch
+                                hand[nr_i] = dict(info)
+                                hand_meta[nr_i] = (h_uid, h_epoch)
                             except (TypeError, ValueError):
                                 continue
                 _TASKS[entry.path] = (
                     sign,
                     dict(
                         data,
+                        path=entry.path,
                         units=units,
+                        unit_meta=unit_meta,
                         seed=data["seed"],
                         tick=int(data["tick"]),
+                        epoch=file_epoch,
                         mind=mind,
                         hand=hand,
+                        hand_meta=hand_meta,
                         men={},
-                        hand_men={},
                     ),
                 )
             except (
@@ -1036,44 +1136,108 @@ def read(folder, before=None):
         for place, told in read_tasks(folder).items()
         if told["seed"] == scene.seed and told["tick"] <= scene.tick
     }
-    scene.tasks = {place: orders_of(scene, told) for place, told in valid.items()}
-    scene.mind = {place: told["mind"] for place, told in valid.items() if told.get("mind")}
-    scene.hand = {
-        place: outcomes for place, told in valid.items() if (outcomes := hand_of(scene, told))
+    scene.task_epoch = {
+        place: told["epoch"] for place, told in valid.items() if told.get("epoch") is not None
     }
+    scene.tasks = {}
+    scene.task_meta = {}
+    for place, told in valid.items():
+        matched_orders, matched_meta = orders_of_with_meta(scene, told)
+        scene.tasks[place] = matched_orders
+        if matched_meta:
+            scene.task_meta[place] = matched_meta
+    scene.mind = {place: told["mind"] for place, told in valid.items() if told.get("mind")}
+    scene.hand = {}
+    scene.hand_meta = {}
+    for place, told in valid.items():
+        outcomes, hmeta = hand_of_with_meta(scene, told)
+        if outcomes:
+            scene.hand[place] = outcomes
+            scene.hand_meta[place] = hmeta
     return scene
+
+
+def _order_key(why):
+    """Hashable representation of an order tuple for legacy slot-binding continuity."""
+    reason, verb, aim = why
+    return (reason, verb, tuple(aim) if isinstance(aim, list) else aim)
+
+
+def orders_of_with_meta(scene, told):
+    """Match tasks to live units strictly by explicit `(uid, epoch)` when present, never letting a recycled slot inherit an old order."""
+    unit_meta = told.get("unit_meta") or {}
+    file_epoch = told.get("epoch")
+    men = told.setdefault("men", {})
+    legacy_key = (told.get("path"), told.get("seed"))
+    legacy_bound = (
+        _LEGACY_SLOT_BINDINGS.setdefault(legacy_key, {}) if legacy_key[0] is not None else {}
+    )
+    get = scene.units.get
+    matched = {}
+    matched_meta = {}
+    for nr, why in told["units"].items():
+        if not 1 <= nr <= scene.units.many or get(nr, "logicalState") in GONE_UNIT:
+            continue
+        live_uid = get(nr, "uid")
+        meta = unit_meta.get(nr)
+        exp_uid = meta[0] if meta is not None else None
+        exp_epoch = meta[1] if meta is not None else file_epoch
+        if exp_uid is not None:
+            # Modern explicit UID-bound entry: NEVER infer identity from whichever unit occupies the slot!
+            if exp_uid <= 0 or live_uid != exp_uid:
+                continue
+            if file_epoch is not None and (exp_epoch is None or exp_epoch != file_epoch):
+                continue
+            matched[nr] = why
+            matched_meta[nr] = (exp_uid, exp_epoch)
+        else:
+            # Legacy 3-tuple file (no per-unit UID): preserve previous binding for unchanged order across rewrites.
+            okey = _order_key(why)
+            if nr not in men:
+                prev = legacy_bound.get(nr)
+                if prev is not None and prev[0] == okey:
+                    men[nr] = prev[1]
+                else:
+                    men[nr] = live_uid
+                    legacy_bound[nr] = (okey, live_uid)
+            if men[nr] == live_uid:
+                matched[nr] = why
+                matched_meta[nr] = (live_uid, exp_epoch)
+    return matched, matched_meta
 
 
 def orders_of(scene, told):
     """The orders for the men they were given to: when one of them falls, the next one with his number has none of them."""
-    men, uid = told["men"], scene.units.get
-    for nr in told["units"]:
-        if 1 <= nr <= scene.units.many:
-            men.setdefault(nr, uid(nr, "uid"))
-    return {
-        nr: why
-        for nr, why in told["units"].items()
-        if 1 <= nr <= scene.units.many and men[nr] == uid(nr, "uid")
-    }
+    return orders_of_with_meta(scene, told)[0]
+
+
+def hand_of_with_meta(scene, told):
+    """The Hand outcomes for the men they were given to: strictly requires explicit matching `(uid, epoch)` — NEVER infers from slot."""
+    raw_hand = told.get("hand") or {}
+    if not raw_hand:
+        return {}, {}
+    hand_meta = told.get("hand_meta") or {}
+    file_epoch = told.get("epoch")
+    get = scene.units.get
+    matched = {}
+    matched_meta = {}
+    for nr, info in raw_hand.items():
+        if not 1 <= nr <= scene.units.many or get(nr, "logicalState") in GONE_UNIT:
+            continue
+        meta = hand_meta.get(nr)
+        exp_uid = meta[0] if meta is not None else _parse_optional_int(info.get("uid"))
+        exp_epoch = meta[1] if meta is not None else _parse_optional_int(info.get("epoch"))
+        if exp_uid is None or exp_uid <= 0:
+            continue
+        if get(nr, "uid") != exp_uid:
+            continue
+        if file_epoch is not None and (exp_epoch is None or exp_epoch != file_epoch):
+            continue
+        matched[nr] = info
+        matched_meta[nr] = (exp_uid, exp_epoch)
+    return matched, matched_meta
 
 
 def hand_of(scene, told):
-    """The Hand outcomes for the men they were given to: UID-reuse isolated so a new unit on the same slot never inherits them."""
-    raw_hand = told.get("hand") or {}
-    if not raw_hand:
-        return {}
-    men = told.setdefault("hand_men", {})
-    order_men = told.get("men") or {}
-    get = scene.units.get
-    for nr in raw_hand:
-        if 1 <= nr <= scene.units.many and get(nr, "logicalState") not in GONE_UNIT:
-            if nr not in men:
-                men[nr] = order_men[nr] if nr in order_men else get(nr, "uid")
-    return {
-        nr: info
-        for nr, info in raw_hand.items()
-        if 1 <= nr <= scene.units.many
-        and get(nr, "logicalState") not in GONE_UNIT
-        and nr in men
-        and men[nr] == get(nr, "uid")
-    }
+    """The Hand outcomes for the men they were given to: strictly UID- and epoch-isolated."""
+    return hand_of_with_meta(scene, told)[0]

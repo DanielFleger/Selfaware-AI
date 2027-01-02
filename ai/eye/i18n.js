@@ -277,7 +277,7 @@ eyeI18n = (() => {
     "Hand-Rückmeldungen": "Hand dispatch history",
     "Mind-Strategie": "Mind strategy",
     "Mind-Absichten": "Mind intents",
-    "Blockierte Tore": "Blocked gates",
+    "Warum nicht": "Why not",
     "eingereiht": "queued",
     "ausgeführt": "dispatched",
     "verworfen": "refused",
@@ -1273,6 +1273,186 @@ eyeI18n = (() => {
     Marschall: "Marshal",
     Abt: "Abbot",
   };
+  const mindDomains = {
+    portfolio: ["Fokus", "Focus"],
+    economy: ["Wirtschaft", "Economy"],
+    military: ["Militär", "Military"],
+    castle: ["Burg", "Castle"],
+    team: ["Team", "Team"],
+  };
+  const mindRoles = {
+    ranged_dps: ["Fernkämpfer", "ranged troops"],
+    stealth_strike: ["Meuchelmörder", "assassins"],
+    fire_raider: ["Brandstifter", "fire raiders"],
+    mobile_skirmish: ["Berittene Schützen", "horse archers"],
+    heavy_melee: ["Schwere Nahkämpfer", "heavy melee"],
+    siege_breach: ["Belagerung", "siege units"],
+  };
+  const mindActions = {
+    hold_and_build: ["Halten und aufbauen", "Hold and build"],
+    hold_and_prepare: ["Warten und rüsten", "Hold and prepare"],
+    launch_strike: ["Angriff starten", "Launch strike"],
+    focused_strike: ["Gezielter Angriff", "Focused strike"],
+    multi_front_strike: ["Mehrfronten-Angriff", "Multi-front strike"],
+    build_defence_chest: ["Verteidigungsrücklage aufbauen", "Build defence reserve"],
+    recruit_and_mass: ["Truppen sammeln", "Recruit and mass"],
+    emergency_home_defense: ["Notfall-Heimverteidigung", "Emergency home defence"],
+    defend_home: ["Burg verteidigen", "Defend castle"],
+    buildup: ["Aufbau", "Build-up"],
+    solo_no_ally: ["Allein (keine Verbündeten)", "Solo (no allies)"],
+    coordinate_passive: ["Abwartend im Team", "Passive team coordination"],
+    keep_active: ["Aktiv halten", "Keep active"],
+    hold_ace: ["Plan halten", "Keep plan"],
+    switch_ace: ["Plan wechseln", "Switch plan"],
+    preempt_home_crisis: ["Heimkrise abfangen", "Home crisis response"],
+    consolidate_treasury: ["Schatzkammer stärken", "Consolidate treasury"],
+    build_granary_ring: ["Kornspeicher-Ring bauen", "Build granary ring"],
+  };
+  const mindGates = {
+    "military.risk_quantile": ["Siegeschance", "Win odds"],
+    risk_quantile_commit: ["Siegeschance", "Win odds"],
+    "military.defence_chest": ["Verteidigungsrücklage", "Defence reserve"],
+    defence_chest_reserve: ["Verteidigungsrücklage", "Defence reserve"],
+    defence_chest_met: ["Verteidigungsrücklage", "Defence reserve"],
+    "military.deployment_readiness": ["Einsatzbereitschaft", "Deployment readiness"],
+    "military.spare_peasant_raid_floor": ["Freie Bauern für Überfälle", "Spare peasants for raids"],
+    "military.lord_sortie": ["Lord-Ausfall", "Lord sortie"],
+    "economy.food_reserve": ["Nahrungsreserve", "Food reserve"],
+    "economy.wood_reserve": ["Holzreserve", "Wood reserve"],
+    "economy.pop_buffer": ["Beliebtheitspuffer", "Popularity buffer"],
+    "economy.fear_factor": ["Angstfaktor", "Fear factor"],
+    "economy.payback_horizon": ["Amortisationszeit", "Payback horizon"],
+    "economy.relocate_stockpile": ["Vorratslager verlegen", "Relocate stockpile"],
+    "economy.retool_fletchers": ["Bogenmacher umrüsten", "Retool fletchers"],
+    "portfolio.home_crisis_preemption": ["Keine Heimkrise", "No home crisis"],
+    "portfolio.dwell": ["Haltezeit läuft noch", "Minimum hold period"],
+    "portfolio.hysteresis": ["Wechselabstand zu klein", "Switch margin too small"],
+    "castle.target_phase": ["Burgausbau-Stufe", "Castle build phase"],
+    "castle.enclose_perimeter": ["Burgring-Umfang", "Castle perimeter"],
+    "team.has_allies": ["Keine Verbündeten", "No allies"],
+    "team.joint_strike": ["Gemeinsamer Angriff", "Joint strike"],
+    "team.tribute_surplus": ["Tribut-Überschuss", "Tribute surplus"],
+  };
+  const mindStrategies = {
+    "mil.turtle_then_strike": ["Einigeln, dann zuschlagen", "Turtle then strike"],
+    "mil.early_rush": ["Früher Vorstoß", "Early rush"],
+    "mil.raid_and_harass": ["Störangriffe und Raubzüge", "Raid and harass"],
+    "mil.siege_breach": ["Belagerungsdurchbruch", "Siege breach"],
+    fair_human_strict: ["Streng fair", "Strict fair"],
+    fair_vs_shc_ai: ["Fair gegen KI", "Fair vs AI"],
+    samurai_daniel_legacy: ["SamurAI-Standard", "SamurAI standard"],
+    godmode_dev: ["Entwicklermodus", "Developer mode"],
+  };
+  const handVerbs = {
+    move: ["laufen", "move"],
+    attack: ["angreifen", "attack"],
+    attack_building: ["Gebäude angreifen", "attack building"],
+    attack_ground: ["Mauer angreifen", "attack wall"],
+    burn: ["anzünden", "burn"],
+    raze: ["abreißen", "raze"],
+    dig: ["graben", "dig"],
+    fill: ["zuschütten", "fill moat"],
+    guard: ["bewachen", "guard"],
+    open_gate: ["Tor öffnen", "open gate"],
+    close_gate: ["Tor schließen", "close gate"],
+  };
+  const handReasons = {
+    uid_mismatch: ["Ziel gewechselt", "target changed"],
+    target_gone: ["Ziel nicht mehr da", "target gone"],
+    target_replaced: ["Ziel ersetzt", "target replaced"],
+    no_walkable_tile: ["kein begehbares Feld", "no walkable tile"],
+    lord_lock: ["Lord-Schutz aktiv", "lord protection active"],
+    unreachable_wall: ["Mauer nicht erreichbar", "wall unreachable"],
+    missing_wall: ["keine Mauer am Ziel", "no wall at target"],
+    command_failed: ["Befehl fehlgeschlagen", "command failed"],
+    not_stamped: ["ohne Spieler-Stempel", "not stamped"],
+    rejected: ["abgelehnt", "rejected"],
+    invalid_gate: ["ungültiges Tor", "invalid gate"],
+    defence_chest_reserve: ["Goldrücklage für Abwehr noch nicht voll", "defence gold reserve not yet full"],
+    lcb_below_launch_floor: ["sichere Siegeschance unter Startschwelle", "safe win odds below launch threshold"],
+    lcb_ok: ["Siegeschance ausreichend", "win odds sufficient"],
+    chest_funded: ["Rücklage gedeckt", "reserve funded"],
+    no_allies: ["keine Verbündeten", "no allies"],
+    no_crisis: ["keine Krise", "no crisis"],
+  };
+  const pickLang = pair => pair[english() ? 1 : 0];
+  const humanizeCode = code => String(code || '').replace(/^[a-z]+\./, '').replace(/[_:]+/g, ' ').trim();
+  const formatRole = role => Object.hasOwn(mindRoles, role) ? pickLang(mindRoles[role]) : humanizeCode(role);
+  function formatMindDomain(domain) {
+    return Object.hasOwn(mindDomains, domain) ? pickLang(mindDomains[domain]) : humanizeCode(domain);
+  }
+  function formatMindToken(token) {
+    if (!token) return '';
+    if (Object.hasOwn(mindStrategies, token)) return pickLang(mindStrategies[token]);
+    return humanizeCode(token);
+  }
+  function formatMindIntent(action) {
+    if (!action) return '';
+    const textVal = String(action).trim();
+    if (Object.hasOwn(mindActions, textVal)) return pickLang(mindActions[textVal]);
+    const idx = textVal.indexOf(':');
+    if (idx > 0) {
+      const head = textVal.slice(0, idx), arg = textVal.slice(idx + 1);
+      if (head.startsWith('fallback_')) {
+        return (english() ? 'Fallback plan' : 'Ausweichplan') + ' (' + formatRole(arg) + ')';
+      }
+      const headLabel = Object.hasOwn(mindActions, head) ? pickLang(mindActions[head]) : humanizeCode(head);
+      const argLabel = Object.hasOwn(mindRoles, arg) ? formatRole(arg) : formatMindToken(arg);
+      return headLabel + ' (' + argLabel + ')';
+    }
+    return humanizeCode(textVal);
+  }
+  function formatMindGate(gate) {
+    if (!gate) return '';
+    const key = String(gate).trim();
+    return Object.hasOwn(mindGates, key) ? pickLang(mindGates[key]) : humanizeCode(key);
+  }
+  function formatMindReason(reason) {
+    if (!reason) return '';
+    const raw = String(reason).trim();
+    if (Object.hasOwn(handReasons, raw)) return pickLang(handReasons[raw]);
+    const lcb = raw.match(/\blcb=([0-9]+(?:\.[0-9]+)?)/);
+    if (lcb) {
+      const pct = Math.round(parseFloat(lcb[1]) * 100);
+      return english() ? `safe win odds ${pct}% too low` : `sichere Siegeschance ${pct} % zu niedrig`;
+    }
+    if (/^allies=\[\s*\]$/i.test(raw) || /\bno allies\b/i.test(raw)) {
+      return english() ? 'no allies' : 'keine Verbündeten';
+    }
+    if (/^preempted=False\b/i.test(raw) || /\bno crisis\b/i.test(raw)) {
+      return english() ? 'no crisis' : 'keine Krise';
+    }
+    if (/^flag=False\b/i.test(raw)) {
+      return english() ? 'disabled' : 'deaktiviert';
+    }
+    const goldVs = raw.match(/gold=([0-9.]+)\s+vs\s+reserve=([0-9.]+)/i);
+    if (goldVs) {
+      return english()
+        ? `${Math.round(parseFloat(goldVs[1]))} of ${Math.round(parseFloat(goldVs[2]))} gold reserved`
+        : `${Math.round(parseFloat(goldVs[1]))} von ${Math.round(parseFloat(goldVs[2]))} Gold Rücklage`;
+    }
+    const foodVs = raw.match(/food=([0-9.]+)\s+vs\s+reserve=([0-9.]+)/i);
+    if (foodVs) {
+      return english()
+        ? `food ${Math.round(parseFloat(foodVs[1]))} below reserve ${Math.round(parseFloat(foodVs[2]))}`
+        : `Nahrung ${Math.round(parseFloat(foodVs[1]))} unter Reserve ${Math.round(parseFloat(foodVs[2]))}`;
+    }
+    const woodVs = raw.match(/wood=([0-9.]+)\s+vs\s+required=([0-9.]+)/i);
+    if (woodVs) {
+      return english()
+        ? `wood ${Math.round(parseFloat(woodVs[1]))} below ${Math.round(parseFloat(woodVs[2]))}`
+        : `Holz ${Math.round(parseFloat(woodVs[1]))} unter ${Math.round(parseFloat(woodVs[2]))}`;
+    }
+    const dwell = raw.match(/elapsed=(\d+)\s+vs\s+min_dwell=(\d+)/i);
+    if (dwell) {
+      return english()
+        ? `${dwell[1]} of ${dwell[2]} ticks held`
+        : `${dwell[1]} von ${dwell[2]} Takten gehalten`;
+    }
+    return humanizeCode(raw);
+  }
+  const formatHandVerb = verb => Object.hasOwn(handVerbs, verb) ? pickLang(handVerbs[verb]) : humanizeCode(verb);
+  const formatHandReason = reason => formatMindReason(reason);
   const displayName = (part, kind) => (part === 'units' ? units : buildings)[kind];
   const storageKey = 'samurai-eyes-language';
   let selected = 'de';
@@ -1353,6 +1533,13 @@ eyeI18n = (() => {
       try { localStorage.setItem(storageKey, selected); } catch { /* The current page still uses the selected language. */ }
     },
     text, why, player, translateMore,
+    mindDomain: formatMindDomain,
+    mindToken: formatMindToken,
+    mindIntent: formatMindIntent,
+    mindGate: formatMindGate,
+    mindReason: formatMindReason,
+    handVerb: formatHandVerb,
+    handReason: formatHandReason,
     name: (part, kind) => english() ? displayName(part, kind) : undefined,
     staticCopy(tr) {
       document.documentElement.lang = selected;

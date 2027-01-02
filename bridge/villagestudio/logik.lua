@@ -4232,12 +4232,30 @@ local function einzelbefehl(cmd)
     local btyp = core.readSmallInteger(b + G_TYP) or 0
     local besitzer = core.readSmallInteger(b + G_BESITZER) or -1
     if zustand == 0 or zustand == 3 or besitzer ~= ich or not GATE_BUILDING_TYPES[btyp] then
-      log(WARNING, string.format("GATE Nr %d abgelehnt: Typ %d, Besitzer %d, ich %d, Zustand %d",
+      ANGRIFF_DISPATCH.record(g, ich, "rejected", "invalid_gate", {
+        art = 45, target = nr, uid = 0, commands = 0, tick = tick(),
+      }, true)
+      log(WARNING, string.format("GATE Nr %d abgelehnt: Typ %d, Besitzer %d, ich %d, Zustand %d - abgesetzt=false",
         nr, btyp, besitzer, ich, zustand))
       return false
     end
-    local uid = tonumber(g.uid) or (core.readInteger(b + 0xEC) or 0)
+    local liveUid = core.readInteger(b + 0xEC) or 0
+    if g.uid ~= nil then
+      local expUid = tonumber(g.uid)
+      if expUid == nil or liveUid ~= expUid then
+        ANGRIFF_DISPATCH.record(g, ich, "rejected", "uid_mismatch", {
+          art = 45, target = nr, uid = liveUid, commands = 0, tick = tick(),
+        }, true)
+        log(WARNING, string.format("GATE Tick %d: Nr %d abgelehnt: uid_mismatch (erwartet %s, live %d) - abgesetzt=false",
+          tick(), nr, tostring(g.uid), liveUid))
+        return false
+      end
+    end
+    local uid = liveUid
     local ok, err = befehlAbsetzen(45, { nr, st, uid })
+    ANGRIFF_DISPATCH.record(g, ich, ok and "dispatched" or "rejected", ok and "ok" or "command_failed", {
+      art = 45, target = nr, uid = uid, commands = ok and 1 or 0, tick = tick(),
+    }, true)
     log(INFO, string.format("GATE Tick %d: Nr %d (uid %d) Zustand %d - abgesetzt=%s%s",
       tick(), nr, uid, st, tostring(ok), ok and "" or (" - " .. tostring(err))))
     return true

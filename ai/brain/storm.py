@@ -177,7 +177,15 @@ class Storm:
             self.known[key] = self._played(men, fear, share)
         return self.known[key]
 
-    def _played(self, men, fear, share):
+    def course(self, men, fear=1.0, share=0.0):
+        """How played() gets to what it tells, step for step: [(ticks since it began, how many of them live, what is left of the lord's
+        health, the health his shooters have taken off them by then, the same for flames, oil, the lord and his fighters)]."""
+        watch = []
+        left, ticks, _ = self._played(men, fear, share, watch)
+        last = watch[-1] if watch else (0, len(men), self.goal, 0.0, 0.0, 0.0, 0.0, 0.0)
+        return [*watch, (ticks, last[1], left, *last[3:])] if left <= 0 else watch
+
+    def _played(self, men, fear, share, watch=None):
         """What played() tells. She asks it some thousand times in a match, so nobody is moved step by step here: all who walk keep the
         same pace, and where one of them is follows from one number that holds as long as he walks - his own less TILE for
         every tile he is ahead of the step that is played. In the order of these numbers whoever is farther in stands first."""
@@ -195,6 +203,7 @@ class Storm:
             man - at[man] * TILE for man in alive if at[man] < end
         )  # the numbers of those who walk
         held = {}  # who has to beat somebody on the way: man -> [until which step, his number]
+        by, marks = [0.0] * 5, []  # for course(): shots, fire, oil, lord, melee
         for step in range(int(LONGEST // pace)):
             if not (there or walks or held):
                 return goal, step * pace, lost
@@ -203,13 +212,21 @@ class Storm:
                 return 0.0, step * pace, lost
             row = sorted(walks + [number for _, number in held.values()]) if held else walks
             taken = self._shot(there, row, step, fear)
+            if watch is not None:
+                marks = [0.0, sum(taken.values())]
             if self.burns:
                 on_it = [(number % TILE, step - number // TILE) for number in row]
                 for man, here in sorted(on_it + [(man, end) for man in there]):
                     if here >= 0 and self.burns[here]:
                         taken[man] = taken.get(man, 0.0) + self.burns[here] * fear
+            if watch is not None:
+                after_fire = sum(taken.values())
+                # fire, oil (0.0 until boiling-oil pots are modeled)
+                marks.extend((after_fire, after_fire))
             if there:
                 taken[there[0]] = taken.get(there[0], 0.0) + back
+            if watch is not None:
+                marks.append(sum(taken.values()))
             if after:
                 waits[:0] = sorted(one[1:] for one in after if one[0] <= step)
                 after = [one for one in after if one[0] > step]
@@ -234,6 +251,12 @@ class Storm:
                 fights = [one for one in fights if one[0] > step and left[one[1]] > 0]
                 for _, man, takes, _ in fights:
                     taken[man] = taken.get(man, 0.0) + takes * fear
+            if watch is not None:
+                marks.append(sum(taken.values()))
+                by = [
+                    had + now - before
+                    for had, before, now in zip(by, marks, marks[1:], strict=False)
+                ]
             fallen = {}  # who may have had some of them at him -> the step of the way he has come to
             for man, health in taken.items():
                 has = left[man]
@@ -249,6 +272,8 @@ class Storm:
                     there.remove(man)
                 else:
                     walks.remove(next(number for number in walks if number % TILE == man))
+            if watch is not None:
+                watch.append((step * pace, len(there) + len(walks) + len(held), goal, *by))
             if fallen and fights and (there or walks or held):
                 numbers = walks + [number for _, number in held.values()]
                 others = [end] * len(there) + [step - number // TILE for number in numbers]

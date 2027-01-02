@@ -29,6 +29,11 @@ const replaysOf = (Sight, AT) => {
   const GROWN = [[5, 0], [3, 25], [2, 50], [0, 75]], FALLS = [101, 109], LIES = 112, WITHERED = 146;
   const upTo = (list, t, of = one => one) => { let a = 0, z = list.length; while (a < z) { const m = a + z >> 1; of(list[m]) <= t ? a = m + 1 : z = m; } return a - 1; };
   const first = one => one[0], turnOf = (dx, dy) => TURN.findIndex(([x, y]) => x === Math.sign(dx) && y === Math.sign(dy));
+  const NORTH_HOUSES = new Set([1, 11, 12, 13, 14, 16, 17, 18, 24]);  // the ordinary square buildings in looks.north_tiles
+  const ROOF = 0x10000000, BUILDING = 0x400, WALL = 0x100, STAIRS = 0x800;  // Logic1.hpp
+  const MOUNTED = new Set([28, 43, 74]);  // UnitType.hpp: knight, merchant horse and horse archer
+  const PEASANT = 1, CAMPFIRE = 8;  // UnitType.hpp and UnitState_Peasant.hpp (WAITING_AT_CAMPFIRE)
+  const HORSE_ARCHER = 74;  // source: UnitType.hpp, UT_A_HARCHER
   const FIGHTS = new Set(['fights', 'shoots', 'works', 'breaks', 'digs', 'fills', 'loads', 'climbs']);
   // UnitState.hpp and UpdateLord/UpdateSpearman: the last pose remains while the game fades it over 32 updates.
   const DISAPPEAR = 110, FIRST_DEATH = 111, LAST_DEATH = 116, CORPSE = 117, FADE_TICKS = 32;
@@ -39,10 +44,14 @@ const replaysOf = (Sight, AT) => {
     while (d > 0 && stateOf(did[d - 1]) === state) d--;
     return d;
   };
+  const stillPicture = ([frames, every, from, turns, step], turn, elapsed, once) => {
+    const frame = Math.floor(elapsed / every);
+    return from + turns[turn] + frames[once ? Math.min(frames.length - 1, frame) : frame % frames.length] * step;
+  };
   const fallPicture = (look, turn, elapsed) => {
-    const [frames, every, from, turns, step] = look.still[0], frame = Math.floor(elapsed / every);
-    if (frame >= frames.length && look.end !== undefined) return look.end;
-    return from + turns[turn] + frames[Math.min(frames.length - 1, frame)] * step;
+    const row = look.still[0], [frames, every] = row;
+    if (elapsed >= frames.length * every && look.end !== undefined) return look.end;
+    return stillPicture(row, turn, elapsed, true);
   };
 
   // what both have in common: where somebody is between two tiles, which picture he shows, and the trees in the wind
@@ -83,8 +92,7 @@ const replaysOf = (Sight, AT) => {
       if (!rows) return walk ? walk[1] + (walk[0] === 17 ? turn * 16 : turn) : 0;
       const shows = one => new Set(one[0]).size;
       if (look.once || FIGHTS.has(body)) { const most = rows.filter(one => shows(one) > 2); if (most.length) rows = most; }
-      const [frames, every, from, turns, next] = rows[u.uid % rows.length], step = Math.floor((t - since) / every);
-      return from + turns[turn] + (look.once ? frames[Math.min(frames.length - 1, step)] : frames[step % frames.length]) * next;
+      return stillPicture(rows[u.uid % rows.length], turn, t - since, look.once);
     }
 
     // Replay sway is tied to the selected tick. A saved snapshot keeps its actual pose.
@@ -152,6 +160,10 @@ const replaysOf = (Sight, AT) => {
       };
       this.base = Object.fromEntries(Object.entries(this.worldBase).map(([name, layer]) => [name, turned(layer)]));
       this.random = turned(this.worldRandom); this.organism = turned(this.worldOrganism);
+      if (rotation) {
+        // 255 means the tile was hidden by a slope in the packet's original camera direction.
+        for (let n = 0; n < TILES; n++) if (this.base.sideRows[n] === 255) this.base.sideRows[n] = 0;
+      }
     }
     number_(one) { return one >= PLACE ? this.first[Math.floor(one / PLACE)] + one % PLACE : one; }
     lay(n, tile) { LAYERS.forEach((name, k) => { this[name][n] = name === 'gfx' || name === 'side' || name === 'wallSide' ? this.number_(tile[k]) : tile[k]; }); }
@@ -205,11 +217,14 @@ const replaysOf = (Sight, AT) => {
       else if ((this.rotation & 1) && (turn === 80 || turn === 81)) turn = turn === 80 ? 81 : 80;
       else if ((this.rotation & 2) && (turn === 0 || turn === 15)) turn = turn === 0 ? 15 : 0;
       // An older book has no beer activity flag. A staffed inn alone does not establish one.
-      const working = h.kind === INN ? h.active : h.staff > 0 && h.fares !== 'asleep';
+      const working = h.active ?? (h.kind !== INN && h.staff > 0 && h.fares !== 'asleep');
       const busy = working ? 1 : 0, most = all[0][0];
       // the sample that is most like it: turned the same way, the same ware, as many of it, at work or not
       const far = one => (one[0] === (turn ?? most) ? 0 : 1000) + (one[1] === h.ware ? 0 : h.kind === PILE ? 500 : 1) + (h.kind === PILE ? Math.abs(one[2] - h.stock) : 0) + (one[3] === busy ? 0 : 100);
-      const [, , , , record, tiles] = all.reduce((best, one) => far(one) < far(best) ? one : best);
+      const [templateTurn, , , , record, tiles] = all.reduce((best, one) => far(one) < far(best) ? one : best);
+      // Ordinary directional building sheets use a bank of width² parts for each facing. Variation 8 has its own fixed bank.
+      const shift = NORTH_HOUSES.has(h.kind) && templateTurn < 8
+        ? (((templateTurn - 2 * this.rotation) & 7) - templateTurn) * tiles.length : 0;
       const corner = this.viewPoint(h.x, h.y), opposite = this.viewPoint(h.x + h.wide - 1, h.y + h.deep - 1);
       const x = Math.min(corner[0], opposite[0]), y = Math.min(corner[1], opposite[1]);
       let p = 0; for (const [from, many] of DRAWN) for (let i = 0; i < many; i++, p += 2) v.setUint8(at + from + i, parseInt(record.slice(p, p + 2), 16));
@@ -227,7 +242,10 @@ const replaysOf = (Sight, AT) => {
       }
       for (const tile of tiles) {
         const [a, b] = tile, n = this.on(x + a, y + b); if (n < 0) continue;
-        this.lay(n, tile.slice(2)); this.site[n] = h.nr; if (!its.earth) this.height[n] = Math.max(0, Math.min(255, ground + platform + tile[10] - templateLevel));
+        this.lay(n, tile.slice(2));
+        if (shift) this.gfx[n] += shift;
+        this.site[n] = h.nr;
+        if (!its.earth) this.height[n] = Math.max(0, Math.min(255, ground + platform + tile[10] - templateLevel));
       }
       const flag = this.looks.waves.indexOf(v.getInt32(at + B.overlayImageID, true));
       this.lively.push([h.nr, flag, busy ? this.looks.moves[h.kind] : null]);
@@ -288,12 +306,24 @@ const replaysOf = (Sight, AT) => {
       const blend = state === DISAPPEAR ? Math.min(FADE_TICKS, t - did[start][0]) : 0;
       return {p: pose?.still ? fallPicture(pose, turn, settled ? Infinity : t - did[start][0]) : null, blend, look: pose};
     }
+    // Older books have no unit height. Use the tile's walkable flag, not the height of the whole building.
+    standingOn(u, n, house, moves, fighters) {
+      const flags = this.logic[n];
+      if (flags & STAIRS) return 12;
+      if (house && GATES.includes(house.kind)) {
+        return MOUNTED.has(u.kind) || moves || !fighters?.includes(u.kind) || house.owner !== u.owner ? UNDER_GATE : 40;
+      }
+      if (flags & BUILDING) return 2;
+      if (flags & ROOF && house && !MOUNTED.has(u.kind)) return this.looks.roofs[house.kind] || 0;
+      if (flags & WALL && !house) return 4;
+      return 0;
+    }
     people(t, its) {
       const {units, means} = its, v = this.room('units', 'unit', Math.max(0, ...units.map(u => u.nr))), U = AT.unit, houses = new Map(its.houses.map(h => [h.nr, h]));
       for (const u of units) {
         const P = this.looks.people[u.kind], n = this.worldOn(u.x, u.y); if (!P || !P.gm || n < 0) continue;
         const l = u.life, d = Math.max(0, upTo(l.did, t, first)), did = l.did[d], state = stateOf(did);
-        if (P.hidden.includes(state)) continue;
+        if (u.draw ? u.draw[6] : P.hidden.includes(state)) continue;
         const look = P.states[state] || {}, body = u.is.body, where = this.place(l, t, means), moves = body === 'walks' || body === 'climbs'; let turn = where.turn;
         const aim = !moves && FIGHTS.has(body) && u.aim ? its.where(u.aim, t) : null;
         if (aim && (aim[0] !== u.x || aim[1] !== u.y)) turn = Math.round(Math.atan2(aim[0] - u.x, u.y - aim[1]) / Math.PI * 4 + 8) % 8;
@@ -303,18 +333,37 @@ const replaysOf = (Sight, AT) => {
         turn = this.viewTurn(turn);
         const death = this.deathPose(P, u, d, state, turn, t);
         if (death?.blend === FADE_TICKS) continue;
-        const p = death?.p ?? this.picture(P, look, {u, turn, body, moves, went: where.went, since: did ? did[0] : l.born, t}); if (p <= 0) continue;
+        const since = did ? l.did[phaseStart(l.did, d)][0] : l.born;
+        let p = death?.p ?? this.picture(P, look, {u, turn, body, moves, went: where.went, since, t});
+        if (u.kind === PEASANT && state === CAMPFIRE && !moves) {
+          const captured = u.draw?.[7];
+          // Campfire substates are absent from old books. Keep a seated or standing pose for the whole wait.
+          p = captured ? captured - 1 - ((captured - 1) & 3) + ((captured - 1 + this.rotation) & 3) + 1
+            : (u.nr & 1 ? 173 : 129) + (turn >> 1);  // UpdatePeasant: last pictures of sit down and stand up
+        }
+        if (p <= 0) continue;
         const at = (u.nr - 1) * this.units.size, h = (name, value) => v.setInt16(at + U[name], value, true), i = (name, value) => v.setInt32(at + U[name], value, true);
         const [dx, dy] = !death && where.off ? TURN[this.viewTurn(where.turn)] : [0, 0];
         if (death?.blend) v.setInt8(at + U.disappearFadeAlphaCountdown, death.blend);
-        const colour = {owner: u.owner, some8: u.uid & 7, some9: u.uid % 9, none: 0}[P.colour];
+        // UpdateHorseArcher: the main sprite varies with the unit slot. The overlay displays the player's colour.
+        const horseArcher = u.kind === HORSE_ARCHER;
+        const colour = horseArcher ? u.nr & 7 : {owner: u.owner, some8: u.uid & 7, some9: u.uid % 9, none: 0}[P.colour];
         h('logicalState', 2); i('tile', n); i('uid', u.uid); h('unitType', u.kind); h('owner', u.owner); h('state', +state); i('gfxNumber', p); h('spriteID', P.gm); h('overlaySpriteID', P.over); h('graphicSize', P.size);
-        i('calculatedOwnerPlayerIndex', colour); h('displayColorPlayerID', colour); h('facingDirectionMapOrientationCorrected', turn); h('spriteOriginX', P.origin[0]); h('spriteOriginY', P.origin[1]);
+        i('calculatedOwnerPlayerIndex', colour); h('displayColorPlayerID', horseArcher ? u.owner : colour); h('facingDirectionMapOrientationCorrected', turn); h('spriteOriginX', P.origin[0]); h('spriteOriginY', P.origin[1]);
         h('orientationRelatedPositionX', Math.round(14 + (dx - dy) * 16 * where.off)); h('orientationRelatedPositionY', Math.round(8 + (dx + dy) * 8 * where.off));  // source: all standing ones of the saved games have 14 and 8
-        const house = houses.get(this.site[n]), gate = house && GATES.includes(house.kind);
-        v.setUint8(at + U.loweredViewHeightOffset, this.height[n]); h('buildingHeight', !house ? 0 : gate && !its.fighters.includes(u.kind) ? UNDER_GATE : this.looks.roofs[house.kind] || 0);
+        const house = houses.get(this.site[n]);
+        // Replay tiles inherit batching flags from the map packet. Ground units must be drawn before the buildings in front of them.
+        const rise = u.draw?.[2] ?? this.standingOn(u, n, house, moves, its.fighters), batch = u.draw?.[5] ?? 0;
+        if (u.draw) {
+          const [, terrain, , offset, submerged] = u.draw;
+          h('terrainOrClimbHeight', terrain); h('offsetGraphicsHeight', offset);
+          v.setInt8(at + U.negativeHeight, submerged);
+        } else v.setUint8(at + U.loweredViewHeightOffset, this.height[n]);
+        h('buildingHeight', rise);
+        i('renderBatchMode', batch || (rise <= 2 ? -1 : 0));
         const layers = death?.look ?? look;
         if (layers.over) { i('overlayImageID', p + layers.over[0]); h('overlayImageYOffset', layers.over[1]); }
+        else if (layers.overlay) i('overlayImageID', stillPicture(layers.overlay, turn, t - since, layers.once));
         if (layers.third) { i('imageID2', p + layers.third[0]); h('imageID2YOffset_OR_trailImageID', layers.third[1]); }
       }
     }

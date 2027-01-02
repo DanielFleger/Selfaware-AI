@@ -353,3 +353,18 @@ def test_sea_moat_plan_and_the_sorts_of_walls_are_told_apart(game, bits, number)
     land = game.look().land
     assert land.looks[land.at(105, 205)] == number
     assert land.rolled(land.looks)[SPOT(105, 205)] == number and land.rolled(land.looks)[0] == 0
+
+
+def test_a_recording_keeps_the_campfire_pose_and_the_actual_floor(game):
+    game.unit(5, 1, world.HERS, (111, 200))
+    state(game, 5, "WAITING_AT_CAMPFIRE")
+    field(game, 5, "gfxNumber", 156)
+    field(game, 5, "terrainOrClimbHeight", 8)
+    lives = lifes.Lives()
+    assert [row for row in lives.take(game.look())["V"] if row[0] == 5] == [
+        [5, 8, 0, 0, 0, 0, 0, 156]
+    ]
+    assert "V" not in lives.take(game.look())
+    field(game, 5, "buildingHeight", 92)
+    field(game, 5, "gfxNumber", 157)
+    assert lives.take(game.look())["V"] == [[5, 8, 92, 0, 0, 0, 0, 157]]

@@ -263,6 +263,13 @@ local GOODS12_FMT = "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"
 
 local function int(a) return core.readInteger(a) or 0 end
 
+local function safe_clock()
+  if type(os) ~= "table" or os.clock == nil then return nil end
+  local ok, val = pcall(os.clock)
+  if ok and type(val) == "number" then return val end
+  return nil
+end
+
 local function reset_dedup()
   lastTick, lastView, lastGameOver, lastSeed = -1, -1, -1, nil
   mapCacheValid = false
@@ -746,16 +753,15 @@ local function keep_seats(t, view)
     return
   end
   -- Zero-syscall fast path: skip probing seats.txt when seat memory is unchanged within both tick and wall-clock windows
-  local clockFn = type(os) == "table" and os.clock or nil
-  local nowClock = clockFn and clockFn() or 0
-  local wallDue = clockFn ~= nil and (seatProbeClock < 0 or nowClock < seatProbeClock or (nowClock - seatProbeClock) >= SEAT_PROBE_SECONDS)
+  local nowClock = safe_clock()
+  local wallDue = nowClock ~= nil and (seatProbeClock < 0 or nowClock < seatProbeClock or (nowClock - seatProbeClock) >= SEAT_PROBE_SECONDS)
   if not entered and seatProbed and not changed and not wallDue and t >= seatProbeTick and (t - seatProbeTick) < SEAT_PROBE_EVERY then
     hers = prevHers
     return
   end
   seatProbed = true
   seatProbeTick = t
-  seatProbeClock = nowClock
+  if nowClock ~= nil then seatProbeClock = nowClock end
   local text = order() or ""
   local named_by_her = hers
   for place, kind in text:gmatch("([%*%d]+):([%*%d]+)") do
@@ -1042,24 +1048,59 @@ local tell_everything = (function()
     end
   end
 
-  -- Whether somebody wants the pictures of this view: "born number", up to which view of which start of the game.
-  local function wished(number)
+  -- Active viewer observation lease in ucp/villagestudio/eye.wish:
+  --   absent / empty / "off" -> false, false (ZERO bulk memory reads & ZERO binary file writes)
+  --   "scene"                -> true,  false (unbounded live viewer scene lease)
+  --   "scene <last>"         -> number <= last, false
+  --   "scene <born> <last>"  -> of == born and number <= last, false
+  --   "<born> <last>"        -> true,  (of == born and number <= last) (pictures.wish format)
+  local function lease_state(number)
     local f = io.open(WISH, "r")
-    if not f then return false end
-    local text = f:read(40)
+    if not f then return false, false end
+    local text = f:read(64)
     f:close()
-    local of, last = (text or ""):match("^(%d+) (%d+)$")
-    return of ~= nil and tonumber(of) == born and number <= tonumber(last)
+    text = (text or ""):match("^%s*(.-)%s*$")
+    if text == "" or text == "off" or text == "0" or text == "none" then
+      return false, false
+    end
+    local sb, sl = text:match("^scene%s+(%d+)%s+(%d+)$")
+    if sb ~= nil then
+      return tonumber(sb) == born and number <= tonumber(sl), false
+    end
+    local s_only = text:match("^scene%s+(%d+)$")
+    if s_only ~= nil then
+      return number <= tonumber(s_only), false
+    end
+    if text == "scene" then
+      return true, false
+    end
+    local of, last = text:match("^(%d+)%s+(%d+)$")
+    if of ~= nil then
+      return true, tonumber(of) == born and number <= tonumber(last)
+    end
+    return false, false
   end
 
-  local function everything(tick, view, number)
+  local function close_binary_handles()
+    if all_file then
+      pcall(all_file.close, all_file)
+      all_file = nil
+    end
+    for _, its in ipairs({ land_of, pics_of }) do
+      if its.file then pcall(its.file.close, its.file) end
+      its.file, its.held = nil, {}
+    end
+  end
+
+  local function everything(tick, view, number, want_pics)
     local units, buildings, trees, things, pictures = 0, 0, 0, 0, 0
     if view == MATCH then
-      units = math.max(0, math.min(int(UNITS_STATE), MAX_UNIT_ID))  -- source: UnitsState.hpp units[2500], place 0 is never used
-      buildings = math.max(0, math.min(int(BUILDING_COUNT), MAX_BUILDING_ID))  -- source: BuildingsState.hpp buildings[2000]
+      -- OpenSHC strictly exclusive upper bounds (< maxUnitCount / < maxBuildingsCount), matching eye.json & welt.rs
+      units = unit_scan_upper(int(UNITS_STATE))
+      buildings = building_scan_upper(int(BUILDING_COUNT))
       trees = math.max(0, math.min(int(TREE_COUNT) - 1, 1999))
       pieces(land_of, tick)
-      if wished(number) then
+      if want_pics then
         things = math.max(0, math.min(int(ENTITY_COUNT) - 1, MOST_FLYING))  -- source: EntityState.hpp entityArray[3000], the last used place + 1
         pieces(pics_of, tick)
         pictures = pics_of.number
@@ -1079,21 +1120,23 @@ local tell_everything = (function()
   end
 
   return function(tick, view, number)
-    local clock = type(os) == "table" and os.clock or nil
-    local wt0 = clock and clock() or 0
-    if not pcall(everything, tick, view, number) then
-      whole.failed = whole.failed + 1
-      for _, f in pairs({ all_file, land_of.file, pics_of.file }) do
-        if f then pcall(f.close, f) end
-      end
-      all_file = nil
-      for _, its in ipairs({ land_of, pics_of }) do its.file, its.held = nil, {} end
+    local ok_lease, want_scene, want_pics = pcall(lease_state, number)
+    if not ok_lease or not want_scene then
+      close_binary_handles()
+      return false
     end
-    if clock then
-      local us = mfloor((clock() - wt0) * 1000000)
+    local wt0 = safe_clock()
+    if not pcall(everything, tick, view, number, want_pics) then
+      whole.failed = whole.failed + 1
+      close_binary_handles()
+    end
+    local wt1 = safe_clock()
+    if wt0 ~= nil and wt1 ~= nil then
+      local us = mfloor((wt1 - wt0) * 1000000)
       if us < 0 then us = 0 end
       whole.n, whole.last, whole.max, whole.sum = whole.n + 1, us, math.max(whole.max, us), whole.sum + us
     end
+    return true
   end
 end)()
 
@@ -1222,13 +1265,17 @@ local function write_in_place(encoded)
   lastGoodBytes = encoded
   outDirty = false
   if remove_fn then pcall(remove_fn, PREV) end
+  return true
+end
+
+local function ring_bell()
+  local rename_fn = type(os) == "table" and type(os.rename) == "function" and os.rename or nil
   if rename_fn then
     local called, renamed = pcall(rename_fn, wakeAsleep, wakeAwake)
     if called and renamed then
       wakeAsleep, wakeAwake = wakeAwake, wakeAsleep
     end
   end
-  return true
 end
 
 function M.tick()
@@ -1245,45 +1292,53 @@ function M.tick()
   -- (checkSkirmishGameDefeat can flip gameOver 0 -> 1 at unchanged tick and view), and whenever
   -- the match seed changes (e.g. a new match starting at identical tick/view/game_over)
   if t == lastTick and view == lastView and gameOver == lastGameOver and seed == lastSeed then return end
-  -- Reset per-match latency stats whenever match seed changes or tick rewinds so cost.max
-  -- reflects the current match rather than keeping an old spike across subsequent matches.
+  -- Reset per-match latency stats (both cost and whole) whenever match seed changes or tick rewinds
+  -- so latency peaks reflect the current match rather than keeping an old spike across matches.
   if costSeed ~= nil and (seed ~= costSeed or t < costLastTick) then
     cost.n, cost.last, cost.max, cost.sum, cost.read = 0, 0, 0, 0, 0
+    whole.n, whole.last, whole.max, whole.sum, whole.failed = 0, 0, 0, 0, 0
     costSeed, costLastTick = seed, t
   elseif costSeed == nil then
     costSeed, costLastTick = seed, t
   end
-  local clock = type(os) == "table" and os.clock or nil
-  local t0 = clock and clock() or 0
-  local nextWrite = writeSeq + 1
+  local t0 = safe_clock()
+  -- Reserve a strictly monotonic sequence number BEFORE publishing so an EACCES retry on a later
+  -- tick (e.g. tick 90 -> tick 91) NEVER reuses the same sequence number across different ticks.
+  writeSeq = writeSeq + 1
+  local nextWrite = writeSeq
   local ok, body = pcall(snapshot_body, t, view, gameOver, seed)
   if not ok then return end
-  local t1 = clock and clock() or 0
-  local wholeDelta = 0
-  if get_bulk_reader() ~= nil then
-    tell_everything(t, view, nextWrite)  -- before eye.json, whose bell wakes who waits for both; it has a cost of its own
-    if clock then wholeDelta = clock() - t1 end
-  end
+  local t1 = safe_clock()
   local encoded = sfmt(
     ENVELOPE_HEAD_FMT,
     nextWrite, cost.n, cost.last, cost.max, cost.sum, cost.read,
     whole.n, whole.last, whole.max, whole.sum, whole.failed
   ) .. body .. nextWrite .. "}"
   local called, written = pcall(write_in_place, encoded)
-  -- a view that could not be written is NOT counted as written, and neither is the one before it: the next call writes,
-  -- whatever tick and screen it finds - also when that is the first call of the next match at the same tick
+  -- A view whose eye.json write failed is NOT published to eye.all and does NOT advance dedup:
+  -- eye.all never leaps ahead of eye.json, and the next call retries with a fresh sequence number.
   if not (called and written) then
     if outFile then pcall(outFile.close, outFile) end
     outFile = nil
     reset_dedup()
     return
   end
-  writeSeq = nextWrite
+  local wholeDelta = 0
+  if get_bulk_reader() ~= nil then
+    local wt0 = safe_clock()
+    tell_everything(t, view, nextWrite)
+    local wt1 = safe_clock()
+    if wt0 ~= nil and wt1 ~= nil then
+      wholeDelta = wt1 - wt0
+    end
+  end
+  pcall(ring_bell)
   lastTick, lastView, lastGameOver, lastSeed = t, view, gameOver, seed
   costSeed, costLastTick = seed, t
-  if clock then  -- cost of this write in microseconds, shown with the next one
-    local us = mfloor((clock() - t0 - wholeDelta) * 1000000)
-    local rd = mfloor((t1 - t0) * 1000000)
+  local t2 = safe_clock()
+  if t0 ~= nil and t2 ~= nil then  -- cost of this write in microseconds, shown with the next one
+    local us = mfloor((t2 - t0 - wholeDelta) * 1000000)
+    local rd = (t1 ~= nil) and mfloor((t1 - t0) * 1000000) or 0
     if us < 0 then us = 0 end
     if rd < 0 then rd = 0 end
     cost.n = cost.n + 1; cost.last = us; cost.sum = cost.sum + us; cost.read = cost.read + rd

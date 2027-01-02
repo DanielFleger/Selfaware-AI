@@ -2270,6 +2270,7 @@ class Council:
         self.given = {}  # unit -> (verb, where or whom) of its last order
         # unit -> (what it is there for at this picture (REASONS), the verb, where or whom), also when it has nothing new to hear
         self.tasks = {}
+        self.task_uids = {}  # unit -> originating live UID when self.tasks[unit] was assigned
         self.stood = {}  # unit -> the tile it stood at when it last got an order
         # unit -> [at which picture it last got one, the tile the game took for it, how many times it was the same as before]
         self.told = {}
@@ -2377,6 +2378,7 @@ class Council:
         self.playing = {"guard"}
         self.given.clear()
         self.tasks.clear()
+        self.task_uids.clear()
         self.stood.clear()
         self.told.clear()
         self.pictures = 0
@@ -2799,6 +2801,7 @@ class Council:
         for nr in reused:
             self.given.pop(nr, None)
             self.tasks.pop(nr, None)
+            self.task_uids.pop(nr, None)
             self.stood.pop(nr, None)
             self.told.pop(nr, None)
             self.led.pop(nr, None)
@@ -2936,7 +2939,8 @@ class Council:
         plan += striking + raiding + digging
         self.playing = {order["mode"] for units, order in plan if units} or {"guard"}
         self.mode = min(self.playing, key=RANK.index)
-        orders, everybody, self.tasks = [], s, {}
+        orders, everybody, self.tasks, self.task_uids = [], s, {}, {}
+        unit_uids_now = s.get("unit_uids") or {}
         hers = self._part("lord", lambda seen: self._lord(seen, plan), s)
         if hers:
             lord = s["lord_unit"]
@@ -2950,6 +2954,10 @@ class Council:
             aim = (order["verb"], order[AIM[order["verb"]]])
             reason = order["because"]["reason"]
             self.tasks.update(dict.fromkeys(units, (reason, *aim)))
+            for nr in units:
+                live_uid = unit_uids_now.get(nr)
+                if live_uid is not None and int(live_uid) > 0:
+                    self.task_uids[nr] = int(live_uid)
             new = [nr for nr in units if self.given.get(nr) != aim or self._stalled(s, nr, aim)]
             if not new:
                 continue

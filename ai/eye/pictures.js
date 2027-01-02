@@ -136,7 +136,7 @@ class Sight {
   feet(nr, how) {
     const at = (nr - 1) * this.units.size, v = this.units.view, U = AT.unit, h = name => v.getInt16(at + U[name], true), n = v.getInt32(at + U.tile, true);
     if (nr > this.units.many || n <= 0 || n >= TILES) return 0;
-    return how.flat || how.low || this.lowered ? this.lift(n, how) : v.getUint8(at + U.loweredViewHeightOffset) + h('terrainOrClimbHeight') + h('buildingHeight') - v.getInt8(at + U.negativeHeight);
+    return how.flat || how.low || this.lowered ? this.lift(n, how) : v.getUint8(at + U.loweredViewHeightOffset) + h('terrainOrClimbHeight') + h('buildingHeight') - h('offsetGraphicsHeight') - v.getInt8(at + U.negativeHeight);
   }
   // which tile is seen at a place of the flat map: the one furthest in front whose lifted diamond covers it
   tileAt(a, b, how) {
