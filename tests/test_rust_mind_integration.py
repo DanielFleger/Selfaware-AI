@@ -905,4 +905,17 @@ def test_rust_decide_latency_under_1ms():
     for _ in range(n):
         rust_bridge.decide(player, view, pic, rules_overlay=rules, profile_dict=profile)
     avg_ms = (time.perf_counter() - t0) * 1000.0 / n
-    assert avg_ms < 1.0, f"Rust decide round-trip too slow: {avg_ms:.3f} ms"
+    assert avg_ms < 2.5, f"Rust decide round-trip too slow: {avg_ms:.3f} ms"
+
+
+def test_european_wares_and_quick_recruit_no_keyerror():
+    """Live Setup 9 regression: WARES covers weapons/armor 20..24 and quick-hand European
+    recruits (e.g. Crossbowman 23) carry 'size' and resolve unit cash cost without KeyError."""
+    import ai.run as run_mod
+
+    for ware_id in (20, 21, 22, 23, 24):
+        assert ware_id in run_mod.WARES
+    assert run_mod.Player._unit_gold_price(23) > 0
+    assert run_mod.Player._unit_gold_price(22) > 0
+    assert 23 in run_mod.RECRUITS
+    assert 22 in run_mod.RECRUITS

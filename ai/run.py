@@ -413,6 +413,11 @@ WARES = {
     works.WHEAT: ("Getreide", "Getreide"),
     works.FLOUR: ("Mehl", "Mehl"),
     works.CROSSBOWS: ("Armbrüste", "Armbrüsten"),
+    20: ("Piken", "Piken"),
+    21: ("Streitkolben", "Streitkolben"),
+    22: ("Schwerter", "Schwertern"),
+    23: ("Lederrüstungen", "Lederrüstungen"),
+    24: ("Eisenrüstungen", "Eisenrüstungen"),
 }  # her lines name them in German: "5 Äpfel", "an Äpfeln"
 HOUSES = {  # what she calls an enemy's house in her lines; the numbers are the game's building types (ai/brain/raid.py)
     1: "Hütte",
@@ -2546,11 +2551,16 @@ class Player:
             ended["food"] += self.sold_food  # what she sold of it she had grown too
             if self.sales:
                 sold = ", ".join(
-                    "%d %s" % (n, WARES[ware][0]) for ware, n in sorted(self.sales.items())
+                    "%d %s" % (n, WARES.get(ware, ("Ware %d" % ware,))[0])
+                    for ware, n in sorted(self.sales.items())
                 )
                 self.say("Takt %d: Im letzten Monat am Markt verkauft: %s." % (view["tick"], sold))
             if any(came.values()):
-                got = ", ".join("%d %s" % (n, WARES[ware][0]) for ware, n in sorted(came.items()) if n)
+                got = ", ".join(
+                    "%d %s" % (n, WARES.get(ware, ("Ware %d" % ware,))[0])
+                    for ware, n in sorted(came.items())
+                    if n
+                )
                 self.say("Takt %d: Im letzten Monat am Markt gekauft: %s." % (view["tick"], got))
             self.sold_food, self.sales = 0, {}
             # what the map had no place for a month ago she asks for again: fire and the axe make room
@@ -4142,10 +4152,10 @@ class Player:
             % (
                 tick,
                 number,
-                RECRUITS[kind],
+                RECRUITS.get(kind, "Kämpfer Typ %d" % kind),
                 what_for,
                 because["missing"],
-                because["size"],
+                because.get("size", because["missing"]),
                 because["gold"],
                 because["idle_peasants"],
             )
@@ -4163,7 +4173,7 @@ class Player:
             because["idle_peasants"] = one.fire - one.levy.leaves
             order = dict(order, number=one.number, because=because)
             self.note("order", one.tick, answer="queued", **order)
-            self.pays(one.tick, one.number * army.PRICE[kind])
+            self.pays(one.tick, one.number * self._unit_gold_price(kind))
             self.recruited(tick, {"tick": one.tick, "type": kind}, one.number)
             self.raises(one.tick, one.number, kind, what_for, because)
         return in_all, sum(one.number for one in found if one.tick >= tick)
@@ -7530,6 +7540,17 @@ class Player:
         """Razor-thin build executor for a single building code requested by Rust's JSON plan."""
         if self.stopped or code not in self.table or code in self.no_place or self.hands is None:
             return False
+        cost = self.price.get(code)
+        if cost:
+            goods = picture.get("goods") or {}
+            if (
+                int(goods.get(works.WOOD, picture.get("wood", 0))) < int(cost.get("wood", 0))
+                or int(goods.get(works.STONE, 0)) < int(cost.get("stone", 0))
+                or int(goods.get(works.IRON, 0)) < int(cost.get("iron", 0))
+                or int(goods.get(works.PITCH, 0)) < int(cost.get("pitch", 0))
+                or int(picture.get("gold", 0)) < int(cost.get("gold", 0))
+            ):
+                return False
         entry = self.table[code]
         place = None
         for cand in preferred_places:
@@ -7578,11 +7599,15 @@ class Player:
         # 0. #394 Extra Hovels (campfire housing anti-stall), #83 Distance-Scaled Ox Tethers,
         #    and #430 Fire/Plague protection buildings (Well, Water Pot, Apothecary)
         want_hovels = int(eco.get("want_extra_hovels", 0))
-        if want_hovels > 0 and growth.HOVEL in self.table:
+        hovel_wood = int(self.cost.get(growth.HOVEL, 6))
+        wood_have = int((picture.get("goods") or {}).get(works.WOOD, 0))
+        if want_hovels > 0 and growth.HOVEL in self.table and wood_have >= hovel_wood:
             ordered_hovels = len(self.ordered_at(growth.HOVEL))
-            for _ in range(max(0, want_hovels - ordered_hovels)):
+            can_pay = wood_have // max(1, hovel_wood)
+            for _ in range(min(can_pay, max(0, want_hovels - ordered_hovels))):
                 if self._rust_place_and_build(tick, picture, growth.HOVEL, self.living_quarter()):
                     built.append(growth.HOVEL)
+                    wood_have -= hovel_wood
 
         target_ox = int(eco.get("target_ox_tethers", 0))
         if target_ox > 0 and bld.get(rust_bridge.BT_QUARRY, 0) and works.OX_TETHER in self.table:
@@ -7733,7 +7758,12 @@ class Player:
                     "unit_type": ut,
                     "number": cnt,
                     "purpose": "defence" if home_risk >= 0.35 else "host",
-                    "because": {"gold": gold, "idle_peasants": avail_peasants, "missing": cnt},
+                    "because": {
+                        "gold": gold,
+                        "idle_peasants": avail_peasants,
+                        "missing": cnt,
+                        "size": cnt,
+                    },
                 }
                 quick.enlist(
                     self.slot,

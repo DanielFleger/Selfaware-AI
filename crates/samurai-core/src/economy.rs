@@ -916,21 +916,22 @@ pub fn plan_economy(
     };
 
     // 10. #394 Campfire Housing & Free-Peasant Anti-Stall Fix:
-    //     Never stall with idle gold while free_peasants stays at 1-2 behind tight housing!
+    //     Never stall with idle gold while free_peasants stays at 1-2 behind tight housing,
+    //     and never overbuild Hovels when housing already has >= 16 empty beds (OpenSHC
+    //     immigration depends on popularity and stops only when housing <= population).
     let hovel_cost = rules.building_gold_equivalent(BT_HOVEL).max(1.0);
     let housing_headroom = snap.housing.saturating_sub(snap.population);
+    let tight_housing =
+        housing_headroom < 8 || (snap.free_peasants < 4 && housing_headroom < 16);
     let want_extra_hovels = if (snap.gold as f64) > hovel_cost * 4.0
         && snap.popularity >= 50.0
-        && (snap.free_peasants < 4 || housing_headroom < 6)
+        && tight_housing
     {
-        let headroom_gap = 6u32.saturating_sub(housing_headroom);
-        let base_hovels = if headroom_gap > 0 {
-            headroom_gap.div_ceil(8).saturating_add(1)
-        } else {
-            1
-        };
+        let target_headroom = if snap.free_peasants < 4 { 16u32 } else { 8u32 };
+        let headroom_gap = target_headroom.saturating_sub(housing_headroom);
+        let base_hovels = headroom_gap.div_ceil(8).max(1);
         let wealth_cap = ((snap.gold as f64) / (hovel_cost * 4.0)).floor() as u32;
-        base_hovels.min(wealth_cap).clamp(1, 3)
+        base_hovels.min(wealth_cap).clamp(1, 2)
     } else {
         0
     };
@@ -1394,10 +1395,21 @@ mod tests {
         }
 
         // Plenty of free peasants & headroom -> 0 extra hovels
-        let mut healthy = stalled;
+        let mut healthy = stalled.clone();
         healthy.free_peasants = 10;
         healthy.housing = 72;
         assert_eq!(plan_economy(&healthy, &van, &profile).want_extra_hovels, 0);
+
+        // Low free_peasants BUT plenty of housing headroom (>= 16) -> 0 extra hovels (never spam!)
+        let mut overhoused = stalled;
+        overhoused.free_peasants = 1;
+        overhoused.population = 53;
+        overhoused.housing = 120;
+        assert_eq!(
+            plan_economy(&overhoused, &van, &profile).want_extra_hovels,
+            0,
+            "must never overbuild hovels when housing already has >= 16 empty beds"
+        );
     }
 
     #[test]
