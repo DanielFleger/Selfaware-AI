@@ -1788,10 +1788,12 @@ class Player:
                 # her huts she takes away herself when their trees are gone
                 struck = 0 if house.kind == self.types[growth.HUT] else blows.blows_for(house)
                 rest = 0
+            if struck <= 0 or rest > HEAT or (now or house).burns:
+                continue
             seen = any(
                 army.distance(at, house.corner) <= army.CLASH for at in picture["hostile"].values()
             )
-            if struck > 0 and rest <= HEAT and not (now or house).burns and not seen:
+            if not seen:
                 found.append((tick, house.corner, struck / rounds))
         self.houses_were = hers, tick
         self.struck_at += [(tick, tile) for _tick, tile, _struck in found]
@@ -4352,7 +4354,23 @@ class Player:
             melee,
             shooters,
         )
-        wanted = self.council.strikes.offer(picture)
+        strikes_obj = self.council.strikes
+        planned_cached = getattr(strikes_obj, "planned", None)
+        memo_cached = getattr(strikes_obj, "_plan_memo", None)
+        offer_fn = getattr(strikes_obj, "offer", None)
+        is_custom_offer = (
+            offer_fn is not None
+            and getattr(offer_fn, "__func__", None) is not army.strike.Strikes.offer
+        )
+        wanted = None
+        if is_custom_offer:
+            wanted = offer_fn(picture)
+        elif planned_cached is not None and planned_cached[2] is not None:
+            plan_c = strikes_obj._small(picture, planned_cached[2])
+            wanted = (plan_c.more.enemy, plan_c.men, plan_c.more.what) if plan_c.men else None
+        elif memo_cached is not None and memo_cached[2] is not None:
+            plan_c = strikes_obj._small(picture, memo_cached[2], offered=memo_cached[3])
+            wanted = (plan_c.more.enemy, plan_c.men, plan_c.more.what) if plan_c.men else None
         if wanted is None:
             return line
         enemy, men, what = wanted

@@ -63,3 +63,48 @@ def test_the_quick_sum_is_the_same_as_measuring_every_distance():
         for y in range(40):
             covered = [w for cx, cy, r, w in circles if (cx - x) ** 2 + (cy - y) ** 2 <= r**2]
             assert rows[y][x] == sum(covered)
+
+
+def test_select_emplacement_target_isolation_and_in_range_blocked_fallback():
+    """Missing explicit target_slot returns None instead of borrowing another seat, and fallback never returns zero-target tiles."""
+    assert (
+        emplacement.select_emplacement(
+            39,
+            (100, 200),
+            target_slot=3,
+            enemy_keeps={4: (250, 200)},
+        )
+        is None
+    )
+
+    ram_keep = (250, 200)
+    all_in_range_blocked = {
+        (250 + dx, 200 + dy)
+        for dx in range(-5, 6)
+        for dy in range(-5, 6)
+        if dx * dx + dy * dy <= 25
+    }
+    assert (
+        emplacement.select_emplacement(
+            59,
+            (100, 200),
+            target_slot=4,
+            target_keep=ram_keep,
+            enemy_keeps={4: ram_keep},
+            blocked=all_in_range_blocked,
+            places=[(100, 200)],
+        )
+        is None
+    )
+
+    seed_blocked = {(250 + dx, 200 + dy) for dx in range(-4, 5) for dy in range(-4, 5) if dx <= 0}
+    choice = emplacement.select_emplacement(
+        59,
+        (100, 200),
+        target_slot=4,
+        target_keep=ram_keep,
+        enemy_keeps={4: ram_keep},
+        blocked=seed_blocked,
+        places=[],
+    )
+    assert choice is None or (choice.place not in seed_blocked and len(choice.in_range_targets) > 0)

@@ -12,6 +12,7 @@ build/
 *.egg-info/
 .coverage
 htmlcov/
+crates/samurai-core/target/
 configs/local.toml
 audit/results.json
 audit/lint.json

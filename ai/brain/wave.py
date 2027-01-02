@@ -29,6 +29,24 @@ AFTER = 300
 STRETCH = 320
 
 
+def _rle_nonzero(line):
+    """Run-length encode non-zero segments of `line` as `[(start, end, val), ...]`."""
+    runs = []
+    n = len(line)
+    i = 0
+    while i < n:
+        v = line[i]
+        if v:
+            j = i + 1
+            while j < n and line[j] == v:
+                j += 1
+            runs.append((i, j, v))
+            i = j
+        else:
+            i += 1
+    return runs
+
+
 class Fire:
     """The shooters who have somebody in their line, as cover.Scene.marks tells of them, for each step from now on, and how many
     men they see then."""
@@ -38,6 +56,8 @@ class Fire:
             hits  # (marks, men) -> the health so many men lose to them in a tick (cover.Scene.fire)
         )
         self.marks, self.men = [], []
+        self._base = None
+        self._runs = None
         for line in lines:
             self.add(line)
 
@@ -50,20 +70,68 @@ class Fire:
             if who:
                 marks[at] |= who
                 men[at] += 1
+        self._base = None
+        self._runs = None
+
+    def _fire_runs(self):
+        runs = self._runs
+        if runs is None:
+            marks, men, hits = self.marks, self.men, self.hits
+            n = len(marks)
+            runs = []
+            i = 0
+            while i < n:
+                w = marks[i]
+                m = men[i]
+                j = i + 1
+                while j < n and marks[j] == w and men[j] == m:
+                    j += 1
+                runs.append((i, j, w, m, hits(w, m) if w else 0.0))
+                i = j
+            self._runs = runs
+        return runs
+
+    def more_runs(self, line_runs):
+        """Fast exact equivalent of `more(line)` using pre-encoded non-zero runs of `line`."""
+        hits = self.hits
+        n_marks = len(self.marks)
+        if not n_marks:
+            return sum((e - s) * hits(who, 1) for s, e, who in line_runs) * STEP
+        fruns = self._fire_runs()
+        nf = len(fruns)
+        fi = 0
+        more = 0.0
+        for s, e, who in line_runs:
+            pos = s
+            while pos < e and pos < n_marks:
+                while fi < nf and fruns[fi][1] <= pos:
+                    fi += 1
+                if fi >= nf:
+                    break
+                _fs, fe, was, others, base_val = fruns[fi]
+                end = fe if fe < e else e
+                if was:
+                    more += (end - pos) * (hits(was | who, others + 1) - base_val)
+                else:
+                    more += (end - pos) * hits(who, 1)
+                pos = end
+            if pos < e:
+                more += (e - pos) * hits(who, 1)
+        return more * STEP
 
     def more(self, line):
         """The health all of them lose more with this man among them."""
-        hits, marks, men, more = self.hits, self.marks, self.men, 0.0
-        for at, who in enumerate(line):
-            if who:
-                was, others = (marks[at], men[at]) if at < len(marks) else (0, 0)
-                more += hits(was | who, others + 1) - (hits(was, others) if was else 0.0)
-        return more * STEP
+        return self.more_runs(_rle_nonzero(line))
 
     def steps(self):
         """The health all of them lose in each step."""
-        steps = zip(self.marks, self.men, strict=True)
-        return [self.hits(who, men) * STEP if who else 0.0 for who, men in steps]
+        base = self._base
+        if base is None:
+            base = []
+            for fs, fe, _w, _m, bval in self._fire_runs():
+                base.extend([bval] * (fe - fs))
+            self._base = base
+        return [val * STEP for val in base]
 
 
 class Offer:
@@ -156,9 +224,11 @@ def plan(offers, men, health, hits, steps, gold, least=2):
     for far in sorted({math.ceil(offer.far[0] / STRETCH) for offer in offers.values()}):
         near = {nr: offer for nr, offer in offers.items() if offer.far[0] <= far * STRETCH}
         for count, (brings, lost) in _waves(near, men, health, hits, steps, gold, least):
-            if brings > 0 and brings / lasts(near, count, steps) > most:
+            if brings > 0:
                 ticks = lasts(near, count, steps)
-                best, most = (count, brings, lost, ticks), brings / ticks
+                rate = brings / ticks
+                if rate > most:
+                    best, most = (count, brings, lost, ticks), rate
     return best
 
 
@@ -169,6 +239,7 @@ def _waves(offers, men, health, hits, steps, gold, least):
     lead = max(len(way) for offer in offers.values() for way, _ in offer.sides)
     count, fire = {}, Fire(hits)
     alone = {nr: offer.lines(1, lead, steps)[0] for nr, offer in offers.items()}
+    alone_runs = {nr: _rle_nonzero(line) for nr, line in alone.items()}
     gains = {}
 
     def help_gain(nr, n):
@@ -176,6 +247,7 @@ def _waves(offers, men, health, hits, steps, gold, least):
         # lines stay the same as other buildings join the wave. Recheck
         # the best with the actual shared fire below.
         if (nr, n) not in gains:
+
             def value(k):
                 return played(offers, {nr: k}, lead, steps, hits, health * k / men, gold)[0]
 
@@ -186,8 +258,8 @@ def _waves(offers, men, health, hits, steps, gold, least):
         gone = max((offers[nr].same for nr in count), default=0)
         new = max(
             (
-                (offers[nr].worth - min(offers[nr].same, gone) - gold * fire.more(line), nr)
-                for nr, line in alone.items()
+                (offers[nr].worth - min(offers[nr].same, gone) - gold * fire.more_runs(runs), nr)
+                for nr, runs in alone_runs.items()
                 if nr not in count
             ),
             default=None,

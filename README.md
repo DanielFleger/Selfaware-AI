@@ -137,6 +137,27 @@ include safety checks that protect matches without changing AI strategy:
 For the low-level bridge protocol, wall-flag checks, and memory-layout details,
 see [bridge/README.md](bridge/README.md).
 
+### Optional Rust map speedup
+
+Heavy map, line-of-sight, pathing, breach, and castle-ring calculations can run
+in an optional native Rust helper library ([crates/samurai-core](crates/samurai-core/Cargo.toml))
+loaded automatically through [ai/_native.py](ai/_native.py):
+
+- **Drop-in speed with automatic pure-Python fallback.** When the native library
+  is compiled (`cargo build --release --locked --manifest-path crates/samurai-core/Cargo.toml`),
+  the brain uses it automatically to keep late-game planning fast. If it is not
+  built—or when `SAMURAI_DISABLE_NATIVE=1` is set—every routine falls back
+  transparently to an equivalent pure-Python implementation.
+- **Verified exact parity.** [tests/test_rust_native_equivalence.py](tests/test_rust_native_equivalence.py)
+  checks that the native Rust kernels and pure-Python fallbacks return the same
+  routes, cover costs, reachability sets, breach paths, and ring floods, and
+  `tools/run_ci_local.ps1` verifies both native and fallback modes.
+- **Smoother late-game planning.** Alongside the Rust kernels, the brain caches
+  per-observation aim and strike plans cleanly (including side-effect-free
+  read-only previews), bounds per-step line-of-sight and retreat routing work,
+  and indexes estate tiles spatially so large late-game armies do not stall the
+  decision loop.
+
 The new `BotRuntime` currently operates on recorded observations. The current
 live bot is `selfaware.runtime.live.erstes_spiel`; its policies and external
 game requirements are preserved. Launch existing modules with `uv run selfaware
