@@ -856,6 +856,9 @@ def every_kind_of_order():
     # and her assassins at his lord, where all of them have gathered
     council, seen = storming()
     yield from council.decide(seen)
+    yield from council.decide(
+        dict(seen, tick=seen["tick"] + 40)
+    )  # some had a step to go to their own tile
     # and at one of his soldiers who stands far from him
     yield from hunting()
     # her slaves at the moat of her ring

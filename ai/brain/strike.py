@@ -439,6 +439,7 @@ class Press:
         self.went = set()  # every one of hers who has gone at him in it, whoever came later, too
         self.runs = False  # whether they have left it
         self.until = math.inf  # when nobody has come to him by then they do not get at him
+        self.arrives = None  # the tick at which all of them are to come to him, once it runs (Strikes._last_one)
         # the way from where they gathered as she has planned it - on that they walk, up to the first wall -, the number of its last
         # tile out of sight, and the ticks all of it takes
         self.way, self.last, self.ticks = entry, 0, 0.0
@@ -1576,7 +1577,8 @@ class Strikes:
             near = len(way) == 1 and apart(here, way[0]) <= self.ahead
             if near and stations and self._fire_shortcut(s, here, way[0], stations[0]):
                 near = False
-            if start is None or s["tick"] < start or not near:
+            # the look nearest to his turn is his turn: waiting for the one after it made him late by up to a whole look
+            if start is None or s["tick"] + self.gap / 2 < start or not near:
                 return "move", way[0], "strike_waits" if near else "strike_covers"
             way = self.path[nr] = stations
             del self.entry[nr]
@@ -2768,25 +2770,109 @@ class Strikes:
             self.foretold.append((squad.enemy, press, list(squad.units), course))
             press.hers = len(squad.units)
             press.until = tick + 2 * brings[3] + STUCK
-            # who has the longest way in sets off first, so that all of them come to him at once
-            longest = max((self.entry[nr][1] for nr in waits), default=0)
+            # who takes longest sets off first, so that all of them come to him at once
+            press.arrives = tick + self._last_one(s, squad, waits, there, castle, troop, late)
             for nr in waits:
-                self.entry[nr][2] = tick + (longest - self.entry[nr][1]) * pace
+                self.entry[nr][2] = press.arrives - self.entry[nr][1] * self._own_pace(s, press, nr)
+            press.until = max(press.until, press.arrives + STUCK)
         elif beside:
             press.until = tick + STUCK
         elif tick > press.until:
             self.avoided["lord", unit], press.why = tick + AVOIDED, "stuck"
             return self._break_off(s, squad)
+        ways_out = {}
         for nr in squad.units:
             if nr in self.entry and self.entry[nr][2] is not None and scene.marks(positions[nr]):
-                self.entry[nr][2] = tick  # nobody waits for his turn under fire
+                self._under_fire(s, scene, press, nr, ways_out)
             if self.goal.get(nr, ("out",))[0] != "lord" and nr not in self.detours:
                 # he has come later, was at one of his fighters or houses when they began, or waited for a wave
                 near = min(apart(positions[nr], tile) for tile in press.entry) <= CLOSE
                 there = [] if near else through(squad.tree, tuple(positions[nr]), press.way)
                 stations = self._in(scene, there, len(squad.units)) if there else []
                 self._send(nr, ("lord", unit), stations, there)
+                self._in_time(s, scene, press, nr, stations, len(there))
         return None
+
+    def _own_pace(self, s, press, nr):
+        """The ticks this one needs for a tile of the way in: over a wall he is told to attack, and then he walks (_step)."""
+        return PACE if press.over else self._pace(s, [nr])
+
+    def _still_to_go(self, s, nr):
+        """How many tiles it still is to the tile on which he waits for the others. Until his turn comes he walks onto it, so these
+        count for who is nearly there, too: without them one of 13 came 48 ticks after the others (zufallsstuerme.py)."""
+        here, waits = tuple(s["positions"][nr]), tuple(self.path[nr][-1])
+        way = self.there.get(nr) or [waits]
+        if apart(here, way[-1]) <= max(1, apart(waits, way[-1])):  # where they are drawn up, several beside the last tile of the way
+            return apart(here, waits)
+        at = min(range(len(way)), key=lambda n: (apart(way[n], here), -n))
+        return apart(way[at], here) + len(way) - 1 - at
+
+    def _last_one(self, s, squad, waits, there, castle, troop, at_once=False):
+        """In how many ticks the last one comes to his lord for whom the others wait. Everybody counts with all of his way, also with what
+        is left of it to his last tile out of sight, and with his own pace. For who is not on that tile yet (`there`: who is) the others
+        wait as far as his lord falls sooner so, and not at all when they have waited long enough or those of another place of
+        hers go in (`at_once`). Until 02.01.2027 only the way from that tile on counted, and as soon as one was seen all of them went: in
+        match 20270102T155848Z (tick 9,512) two near him were, the others were still 9 to 33 tiles from where they
+        should wait, and came one after the other over 741 ticks."""
+        press, takes, late = squad.storm, {}, {}
+        paces = {nr: self._own_pace(s, press, nr) for nr in waits}
+        for nr in waits:
+            rest = self._still_to_go(s, nr)
+            takes[nr] = (rest + self.entry[nr][1]) * paces[nr]
+            if nr not in there:
+                late[nr] = rest * paces[nr]
+        drawn = max((takes[nr] for nr in waits if nr not in late), default=0)
+        behind = sorted(nr for nr in late if takes[nr] > drawn)
+        if drawn and (at_once or not behind):
+            return drawn
+        if not drawn:
+            drawn = min(takes.values())
+        at = {nr: n for n, nr in enumerate(squad.units)}
+        best = None
+        for wait in sorted({0, *(takes[nr] - drawn for nr in behind)}):
+            # the others stand still for so long, and who is behind comes nearer meanwhile
+            then = list(troop)
+            for nr in behind:
+                steps, left = troop[at[nr]]
+                then[at[nr]] = min(0, steps + wait / paces[nr]) if steps < 0 else steps, left
+            brings = self.aims.expect(castle, then, press.worth)
+            over = self._over(s, squad.enemy, brings, then, wait, dear=True)
+            if best is None or over < best[0]:
+                best = over, wait
+        return drawn + best[1]
+
+    def _under_fire(self, s, scene, press, nr, ways_out):
+        """He is shot at while he waits for his turn: he goes out of it when he is there in time, and comes to the lord when he would have
+        come. Where he finds no way out he stays as long as he lives until then. Only who would fall before that goes in now. Until
+        02.01.2027 everybody under fire went in at once: in a match of that day two who stood 13 and 16 tiles from a lord did so 450
+        ticks before the others and fell before these had set off (match 20270102T155848Z, tick 9,512 to 9,989). `ways_out`: {tile: the way
+        out of the fire from there}, for all of them at this look."""
+        tick, here, (_, tiles, start) = s["tick"], tuple(s["positions"][nr]), self.entry[nr]
+        waits = tuple(self.path[nr][-1])
+        if start <= tick or (here != waits and not scene.marks(waits)):  # he goes in already, or is on his way out of it
+            return
+        if here not in ways_out:
+            ways_out[here] = scene.out(here, PRICE)
+        way, pace = ways_out[here], self._own_pace(s, press, nr)
+        aside = len(way) - 1
+        further = press.far.cost(tuple(way[-1])) if aside else None
+        if further is not None and tick + aside * pace <= start + (tiles - further) * pace:
+            self.entry[nr][1:] = further, start + (tiles - further) * pace
+            self.path[nr], self.there[nr] = scene.stations(way, PRICE) or [way[-1]], way
+        elif scene.harm(here) * (start - tick) >= s.get("health", {}).get(nr, FULL):
+            self.entry[nr][2] = tick
+
+    def _in_time(self, s, scene, press, nr, stations, tiles):
+        """Who joins a storm that is under way waits where he stands until he comes to his lord with the others, not before them."""
+        here = tuple(s["positions"][nr])
+        straight = press.far.cost(here)  # `tiles` goes back to where the two ways part, but he walks straight to him
+        tiles = tiles if straight is None else straight
+        if press.arrives is None or not tiles:
+            return
+        start = press.arrives - tiles * self._own_pace(s, press, nr)
+        if start > s["tick"] and not scene.marks(here):
+            self.entry[nr] = [list(stations) or [press.entry[-1]], tiles, start]
+            self.path[nr] = [here]
 
     def _lure(self, s, squad, scene, lord):
         """They go on to where his guards see them (LURES), before the first wall on their way, and draw them out there: up on his keep these stand

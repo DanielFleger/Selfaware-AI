@@ -5488,6 +5488,13 @@ def test_before_they_set_off_she_weighs_every_entrance_to_his_castle():
 def test_who_is_behind_the_new_wall_already_goes_on():
     strikes, men, press = on_their_way(gaps(210))
     inside = sorted(men)[:4]
+    storm(
+        strikes,
+        men,
+        lambda _o: not set(inside) & set(strikes.entry),
+        tick=storm.tick,
+        ground=gaps(210),
+    )
     men.update(dict.fromkeys(inside, press.entry[-6]))
     how, now = turns(strikes, men, gaps(250))
     assert how == "turns" and not any(nr in strikes.entry for nr in inside)
@@ -5783,13 +5790,278 @@ def test_all_sides_come_to_the_lord_at_once():
     strikes._press(at_him(men, tick=tick), squad)
     assert squad.storm.runs and strikes.entry[101][2] == tick
     assert {strikes.entry[nr][2] for nr in (201, 202)} == {tick + nearer * strike.PACE}
-    # but nobody waits for his turn under fire
-    x, y = men[201]
-    archers = {600 + n: (ARCHER, (x + n, y + strike.THERE)) for n in range(8)}
-    s = picture(men, foes=BESIDE_HIM | archers, enemy_lords={HIS: HIS_LORD}, tick=tick + 1)
-    assert s["scene"]().marks(men[201])
+
+
+def shot_at(men, nr):
+    """Archers of his who see this one."""
+    x, y = men[nr]
+    return {600 + n: (ARCHER, (x + n, y + strike.THERE)) for n in range(8)}
+
+
+def they_run():
+    """(Her strikes, the squad, where each stands, the tick) as all of them go in, 201 and 202 a little nearer to him."""
+    strikes, squad, _press = storm_from_two_sides()
+    men = {nr: tuple(strikes.path[nr][-1]) for nr in squad.units}
+    for nr in (201, 202):
+        strikes.entry[nr][1] = strikes.entry[101][1] - strike.THERE
+    tick = LATE + strike.PACE
+    strikes._press(at_him(men, tick=tick), squad)
+    assert squad.storm.runs
+    return strikes, squad, men, tick
+
+
+def under_fire(men, tick):
+    """One look later somebody shoots at 201."""
+    foes = BESIDE_HIM | shot_at(men, 201)
+    s = picture(men, foes=foes, enemy_lords={HIS: HIS_LORD}, tick=tick + 1)
+    scene = s["scene"]()
+    assert scene.marks(men[201])
+    return s, scene
+
+
+def test_who_is_shot_at_while_he_waits_for_his_turn_does_not_go_in_alone():
+    """In match 20270102T155848Z two who stood 13 and 16 tiles from a lord were told to go in as soon as an arrow came, and fell before
+    the others had set off."""
+    strikes, squad, men, tick = they_run()
+    strikes.entry[201][2] += 2000
+    arrives = strikes.entry[201][2] + strikes.entry[201][1] * strike.PACE
+    s, scene = under_fire(men, tick)
     strikes._press(s, squad)
-    assert strikes.entry[201][2] == tick + 1
+    _, tiles, start = strikes.entry[201]
+    aside = tuple(strikes.path[201][-1])
+    assert aside != men[201] and not scene.marks(aside), "he goes out of it"
+    assert start > tick + 1 and start + tiles * strike.PACE == pytest.approx(arrives), (
+        "and still comes with them"
+    )
+    assert strikes._step(s, 201, squad)[0] == "move"
+    # on his way there he is not reckoned with a second time
+    before, on_his_way = list(strikes.entry[201]), tuple(strikes.there[201][1])
+    assert scene.marks(on_his_way)
+    strikes._under_fire(s | {"positions": men | {201: on_his_way}}, scene, squad.storm, 201, {})
+    assert strikes.entry[201] == before
+
+
+def test_where_he_goes_out_of_the_fire_is_shot_at_too_then_he_goes_on_to_another_tile():
+    strikes, squad, men, tick = they_run()
+    strikes.entry[201][2] += 2000
+    arrives = strikes.entry[201][2] + strikes.entry[201][1] * strike.PACE
+    s, scene = under_fire(men, tick)
+    strikes._press(s, squad)
+    first, on_his_way = tuple(strikes.path[201][-1]), tuple(strikes.there[201][1])
+    now = men | {201: on_his_way}
+    foes = (
+        BESIDE_HIM
+        | shot_at(men, 201)
+        | {n + 50: one for n, one in shot_at(now | {201: first}, 201).items()}
+    )
+    s = picture(now, foes=foes, enemy_lords={HIS: HIS_LORD}, tick=tick + 2)
+    scene = s["scene"]()
+    assert scene.marks(first) and scene.marks(on_his_way)
+    strikes._under_fire(s, scene, squad.storm, 201, {})
+    _, tiles, start = strikes.entry[201]
+    there = tuple(strikes.path[201][-1])
+    assert there != first and not scene.marks(there)
+    assert tiles == squad.storm.far.cost(there), (
+        "his way in is reckoned from there anew, not added to the old one"
+    )
+    assert start + tiles * strike.PACE == pytest.approx(arrives)
+
+
+def test_who_would_come_too_late_by_stepping_out_of_the_fire_does_not():
+    strikes, squad, men, tick = they_run()
+    s, scene = under_fire(men, tick)
+    way = scene.out(men[201], strike.PRICE)
+    further = squad.storm.far.cost(tuple(way[-1]))
+    for spare, goes in ((-1, False), (0, True)):
+        strikes.entry[201][1] = further
+        start = strikes.entry[201][2] = tick + 1 + (len(way) - 1) * strike.PACE + spare
+        strikes.path[201] = [men[201]]
+        strikes._under_fire(s, scene, squad.storm, 201, {})
+        assert (strikes.path[201][-1] != men[201]) == goes
+        assert strikes.entry[201][2] == start
+
+
+def test_who_finds_no_way_out_of_the_fire_stays_unless_he_would_fall(monkeypatch):
+    strikes, squad, men, tick = they_run()
+    s, scene = under_fire(men, tick)
+    monkeypatch.setattr(type(scene), "out", lambda *a, **k: [men[201]])
+    waits = strikes.entry[201][2] - (tick + 1)
+    for harm, goes in ((0.5 * strike.FULL / waits, False), (2 * strike.FULL / waits, True)):
+        monkeypatch.setattr(type(scene), "harm", lambda *a, harm=harm, **k: harm)
+        start = strikes.entry[201][2]
+        strikes._under_fire(s, scene, squad.storm, 201, {})
+        assert strikes.entry[201][2] == (tick + 1 if goes else start)
+
+
+def still_behind(behind, many=8, guards=0, at_once=False, unsent=()):
+    """(in how many ticks the last one comes for whom the others wait, in how many those who are there come, in how many he who is behind
+    does): 16 stand on their last tile, `many` are still so many tiles before it. By her real reckoning."""
+    men = ring(16, OUT) | ring(many, OUT, first=301)
+    foes = BESIDE_HIM | {
+        700 + n: (SWORDSMAN, (LORD_AT[0] + n % 5, LORD_AT[1] + 1 + n // 5)) for n in range(guards)
+    }
+    strikes, squad, _ = waiting(men)
+    s = picture(
+        men, foes=foes, enemy_lords={HIS: HIS_LORD}, houses=[], means=SHE_RAISES, unsent=set(unsent)
+    )
+    scene = s["scene"]()
+    press = strikes._storm(
+        s, squad, scene, OUT, (KEEP, strike.FIELD_ROUND), HIS_LORD, LORD_AT, sorted(men)
+    )
+    strikes._go_at_him(s, squad, scene, press, sorted(men), how="goes on")
+    there = [nr for nr in men if nr < 300]
+    s["positions"].update((nr, tuple(strikes.path[nr][-1])) for nr in there)
+    for nr in set(men) - set(there):
+        (x, y), way = strikes.path[nr][-1], list(range(behind, -1, -1))
+        strikes.there[nr] = [(x - n, y) for n in way]
+        s["positions"][nr] = (x - behind, y)
+    far, reach = scene.to_go(press.entry[-1], climbs=False), set(scene.strikes_at(LORD_AT))
+    troop = [
+        (strikes._gone(press.entry, far, s["positions"][nr], reach), strike.FULL)
+        for nr in squad.units
+    ]
+    castle = strikes.aims.castle(s, HIS, press.entry, s["tick"])
+    last = strikes._last_one(s, squad, squad.units, there, castle, troop, at_once)
+    drawn = max(strikes.entry[nr][1] for nr in there) * strike.PACE
+    his = max(strikes.entry[nr][1] for nr in set(men) - set(there))
+    return last, drawn, (his + behind) * strike.PACE
+
+
+SHE_RAISES = dict(
+    gold=0, income=0.5, jobs=0.0, arrivals=50, wants=1000, stands=8000, open=0, idle=0, fire=2
+)
+
+
+def test_the_others_wait_for_who_is_still_on_his_way_when_they_need_him_and_not_else():
+    """Until 02.01.2027 only the way from his last tile on counted: who was not there yet came after all the others."""
+    last, drawn, his = still_behind(8, many=24, guards=10)
+    assert last == his > drawn, "they need him, and he is near"
+    last, drawn, his = still_behind(8, many=1)
+    assert last == drawn < his, "without him his lord falls as soon"
+    last, drawn, _his = still_behind(8, many=24, guards=10, at_once=True)
+    assert last == drawn, "those of her other place go in already"
+
+
+def test_who_runs_is_not_waited_for_as_if_he_walked():
+    last, _drawn, walks = still_behind(8, many=24, guards=10)
+    runs, _drawn, _walks = still_behind(8, many=24, guards=10, unsent=range(301, 325))
+    assert last == walks and runs == pytest.approx(walks / strike.PACE * assassin.RUN)
+
+
+def test_a_storm_that_waits_for_its_last_one_is_given_the_time_for_it(monkeypatch):
+    strikes, squad, _press = storm_from_two_sides()
+    men = {nr: tuple(strikes.path[nr][-1]) for nr in squad.units}
+    monkeypatch.setattr(strikes, "_last_one", lambda *a: 90000)
+    tick = LATE + strike.PACE
+    strikes._press(at_him(men, tick=tick), squad)
+    assert squad.storm.runs and squad.storm.until == tick + 90000 + strike.STUCK
+
+
+@pytest.mark.parametrize("late", [True, False])
+def test_she_waits_for_nobody_once_they_have_waited_long_enough(monkeypatch, late):
+    strikes, squad, _press = storm_from_two_sides()
+    men = {nr: tuple(strikes.path[nr][-1]) for nr in squad.units}
+    asked, tick = [], LATE + strike.PACE
+    monkeypatch.setattr(strikes, "_last_one", lambda *a: asked.append(a[-1]) or 500)
+    squad.limit = tick if late else tick + 1
+    strikes._press(at_him(men, tick=tick), squad)
+    assert [bool(one) for one in asked] == [late]
+
+
+def test_while_the_others_wait_who_is_behind_comes_nearer_and_nobody_else(monkeypatch):
+    """What she weighs for each wait: the same men, those who are there where they are, the others nearer by what they go meanwhile."""
+    asked, real = [], strike.aims.Aims.expect
+    monkeypatch.setattr(
+        strike.aims.Aims,
+        "expect",
+        lambda self, castle, men, worth, **how: (
+            asked.append(list(men)) or real(self, castle, men, worth, **how)
+        ),
+    )
+    still_behind(8, many=3, guards=10)
+    now = [men for men in asked if min(men)[0] < -2][-1]
+    later = [men for men in asked if min(men)[0] >= -2][-1]
+    far = [
+        n for n, (at, _) in enumerate(now) if at < -2
+    ]  # a few are drawn up just behind the last tile
+    assert len(now) == len(later) == 19 and len(far) == 3
+    assert [n for n, (a, b) in enumerate(zip(now, later, strict=True)) if a != b] == far
+    assert all(later[n] == (pytest.approx(0, abs=1), strike.FULL) for n in far), (
+        "with the wait for the last of them they are there"
+    )
+
+
+def test_who_is_told_to_attack_over_a_wall_walks_though_he_has_never_been_sent(monkeypatch):
+    strikes = strike.Strikes()
+    s = {"unsent": {1}}
+    assert strikes._own_pace(s, types.SimpleNamespace(over=False), 1) == assassin.RUN
+    assert strikes._own_pace(s, types.SimpleNamespace(over=True), 1) == strike.PACE
+
+
+def test_what_is_left_of_his_way_goes_around_what_stands_in_it():
+    strikes = strike.Strikes()
+    strikes.path[1], strikes.there[1] = [(20, 10)], along((10, 10), (10, 30), (20, 30), (20, 10))
+    for here, left in (((10, 10), 50), ((10, 29), 31), ((20, 15), 5), ((20, 10), 0), ((8, 10), 50)):
+        assert strikes._still_to_go({"positions": {1: here}}, 1) == left
+
+
+@pytest.mark.parametrize("step", [16, 48])
+def test_runners_and_walkers_from_two_sides_come_to_him_together(step):
+    """Each has his own pace, and every start falls on a look: nobody comes earlier or later than that explains."""
+    strikes, squad, _press = storm_from_two_sides()
+    strikes.gap = step
+    men = {nr: tuple(strikes.path[nr][-1]) for nr in squad.units}
+    fresh, comes = {201, 103}, {}
+    s = at_him(men, tick=LATE + strike.PACE, unsent=fresh)
+    strikes._press(s, squad)
+    assert squad.storm.runs and squad.storm.until >= squad.storm.arrives + strike.STUCK
+    ways = {nr: entry[1] for nr, entry in strikes.entry.items()}
+    for tick in range(LATE + strike.PACE, LATE + 3000, step):
+        for nr in sorted(strikes.entry):
+            strikes._step(at_him(men, tick=tick, unsent=fresh), nr, squad)
+            if nr not in strikes.entry:
+                comes[nr] = tick + ways[nr] * (assassin.RUN if nr in fresh else strike.PACE)
+    assert set(comes) == set(men)
+    assert all(abs(when - squad.storm.arrives) <= step / 2 for when in comes.values())
+
+
+def test_who_joins_a_storm_later_comes_with_the_others_not_before_them():
+    strikes, squad, men, tick = they_run()
+    press, near = squad.storm, 102
+    strikes._free([near])
+    strikes.goal[near] = ("house", 3)
+    press.arrives = tick + 2000
+    strikes._press(at_him(men, tick=tick + 1), squad)
+    assert strikes.goal[near] == ("lord", HIS_LORD)
+    _, tiles, start = strikes.entry[near]
+    assert start > tick + 1 and start + tiles * strike.PACE == pytest.approx(press.arrives)
+    assert strikes._step(at_him(men, tick=tick + 1), near, squad)[:2] == ("move", men[near])
+    # and from beside the way, where he walks straight to him and not back to where the two ways part
+    for here in ((237, 190), (242, 185), (227, 200)):
+        late = at_him(men | {near: here}, tick=tick + 2)
+        strikes._in_time(late, late["scene"](), press, near, [press.entry[-1]], 99)
+        _, tiles, start = strikes.entry[near]
+        assert tiles == press.far.cost(here) < 30 and start + tiles * strike.PACE == pytest.approx(
+            press.arrives
+        )
+
+
+def test_who_joins_a_storm_later_and_is_shot_at_does_not_stand_there_for_it():
+    strikes, squad, men, tick = they_run()
+    s, scene = under_fire(men, tick)
+    del strikes.entry[201]
+    squad.storm.arrives = tick + 2000
+    strikes._in_time(s, scene, squad.storm, 201, [], 20)
+    assert 201 not in strikes.entry
+
+
+@pytest.mark.parametrize(("before", "goes"), [(19, True), (21, False)])
+def test_the_look_nearest_to_his_turn_is_his_turn(before, goes):
+    strikes, squad, men, tick = they_run()
+    strikes.gap = 40
+    strikes.entry[201][2] = tick + before
+    strikes._step(at_him(men, tick=tick), 201, squad)
+    assert (201 not in strikes.entry) == goes
 
 
 def test_who_has_time_until_the_others_are_there_goes_on_with_his_house():
