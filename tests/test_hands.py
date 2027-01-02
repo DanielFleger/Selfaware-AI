@@ -996,8 +996,29 @@ def test_a_build_is_taken_refused_unanswered_or_without_her_stamp():
 
     assert hands.Hands(taken, 2).build(HUT, (339, 200)) is True
     assert sent[-1] == [
-        {"player": 2, "baue": {"mapper": 51, "x": 339, "y": 200, "groesse": 3, "richtung": 0}}
+        {"player": 2, "baue": {"mapper": 51, "x": 339, "y": 200, "groesse": 3, "richtung": 15}}
     ]
+    for mapper, expected in (
+        (51, 15),
+        (54, 15),
+        (112, 15),
+        (114, 15),
+        (50, 8),
+        (75, 8),
+        (76, 8),
+        (82, 8),
+        (83, 8),
+        (84, 8),
+        (85, 8),
+        (144, 0x51),
+        (145, 0x50),
+        (140, 0),
+        (141, 2),
+        (142, 4),
+        (143, 6),
+    ):
+        hands.Hands(taken, 2).build({"mapper": mapper, "b": 4}, (200, 200))
+        assert sent[-1][0]["baue"]["richtung"] == expected, f"mapper {mapper} expected {expected}"
     assert (
         hands.Hands(lambda c: [QUEUED.replace("=true", "=false")], 2).build(HUT, (339, 200))
         is False

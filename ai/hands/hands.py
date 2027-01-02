@@ -23,9 +23,18 @@ Her units (measured 24.12.2026 in vanilla, DD-Berichte/SAI/belege/2026-12-24_tea
 The functions that read the bridge's lines are plain text work and are tested without the game (tests/test_hands.py).
 """
 
+import os
 import re
+import sys
 import threading
 import typing
+
+_SRC_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "src"
+)
+if os.path.isdir(_SRC_DIR) and _SRC_DIR not in sys.path:
+    sys.path.insert(0, _SRC_DIR)
+from selfaware.game.ucp.drehwert import drehwert as _drehwert  # noqa: E402
 
 # A computer place becomes hers by TWO writes: its human entry to 1 and its AI type to 0. The computer player the lobby
 # put there (currentAI) stays named. What each field does, measured in vanilla on 24.12.2026:
@@ -785,7 +794,7 @@ class Hands:
                     "x": place[0],
                     "y": place[1],
                     "groesse": building["b"],
-                    "richtung": 0,
+                    "richtung": _drehwert(building["mapper"], building.get("richtung")),
                 },
             }
             for building, place in sites
@@ -884,7 +893,12 @@ class Hands:
                 x, y = part.start
                 side = LARGE_TOWERS.get(part.mapper, GATE_SIDE)
                 build = {"mapper": part.mapper, "x": x, "y": y, "groesse": side}
-                orders.append({"player": self.slot, "baue": dict(build, richtung=part.turn)})
+                orders.append(
+                    {
+                        "player": self.slot,
+                        "baue": dict(build, richtung=_drehwert(part.mapper, part.turn)),
+                    }
+                )
             else:
                 values = [*part.start, *part.end, part.mapper, part.tiles]
                 wall = {"nr": WALL_ORDER, "werte": values}

@@ -57,7 +57,7 @@ def test_a_tent_is_an_ordinary_build_three_tiles_wide():
     assert battery(sent).set_tent(TREBUCHET, (120, 87))
     [command] = sent
     assert command["player"] == 2
-    assert command["baue"] == {"mapper": 191, "x": 120, "y": 87, "groesse": 3, "richtung": 0}
+    assert command["baue"] == {"mapper": 191, "x": 120, "y": 87, "groesse": 3, "richtung": 15}
 
 
 def test_a_tent_the_game_does_not_take_is_no_tent():
