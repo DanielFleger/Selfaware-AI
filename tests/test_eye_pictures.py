@@ -744,6 +744,24 @@ def test_a_replayed_house_hides_no_tile_of_its_own_and_a_wall_hides_what_lies_be
     assert [n for n, rows in enumerate(its["behind"]) if rows == 255] == [0, 5, 10, 15]  # straight behind the wall on the screen
 
 
+def test_the_hovels_of_a_player_go_round_through_their_looks_as_he_builds_them(tmp_path, game):
+    replay_js = json.dumps(str(ROOT / "ai" / "eye" / "replay.js"))
+    catalogue = json.dumps(str(ROOT / "ai" / "catalog" / "looks.json"))
+    ask = """(() => {
+      const {replaysOf} = require(%s), looks = JSON.parse(fs.readFileSync(%s));
+      const {Replay} = replaysOf(Sight, AT);
+      const replay = new Replay(sight.tables, looks, answers[0]);
+      // who built what, in this order: the second one of player 3 is gone by now
+      const all = [[11, 3, 1], [12, 4, 1], [13, 3, 1], [14, 3, 3], [15, 3, 1]];
+      const book = {units: new Map(), houses: new Map(all.map(([uid, owner, kind]) => [uid, {uid, what: [owner, kind]}]))};
+      const houses = [11, 12, 15].map((uid, i) => ({nr: i + 1, uid, owner: uid === 12 ? 4 : 3, kind: 1, x: 190 + 6 * i, y: 200, wide: 4, deep: 4, health: 100, most: 100}));
+      replay.at(1, {units: [], houses, plants: [], book});
+      const first = Math.min(...[0, 1, 2, 3].flatMap(a => [0, 1, 2, 3].map(b => replay.gfx[replay.tile(190 + a, 200 + b)])));
+      return houses.map(h => Math.min(...[0, 1, 2, 3].flatMap(a => [0, 1, 2, 3].map(b => replay.gfx[replay.tile(h.x + a, 200 + b)]))) - first);
+    })()""" % (replay_js, catalogue)
+    assert run(tmp_path, [answer(game)], ask) == [0, 0, 32]  # two looks further, each of 16 pieces
+
+
 def test_replayed_tower_uses_each_tiles_standing_height_in_all_four_views(tmp_path, game):
     replay_js = json.dumps(str(ROOT / "ai" / "eye" / "replay.js"))
     catalogue = json.dumps(str(ROOT / "ai" / "catalog" / "looks.json"))

@@ -15,6 +15,8 @@ const replaysOf = (Sight, AT) => {
   const WALLS = {7: 'wall', 17: 'wall', 18: 'wall', 16: 'crenel'}, MOAT = 4, PLANNED = 15;  // what a tile looks like. source: ai/eye/scene.py LOOKS
   const PLAN = 0x4000, GRASS = 0x8000;  // # source: Logic1.hpp
   const HIDDEN = 255, BEFORE = [1, 2, 3, 4, 5, 6, 7, 8].map(k => [k, k]);  // the tiles that may hide one: straight before it on the screen. # source: updateLogicAndMiscDisplayLayers 0x004F70F0
+  // the hovels of a player go round through these looks in the order he builds them. # source: placeWorkshopOrHovel 0x00506BD0; the pictures from 541 hovels of 35 saved games
+  const HOVEL = 1, HOVELS = [70764, 70780, 70796, 70812, 71191, 71207, 71223];  // # source: the line above
   // 100 ms between normal sway images at the documented 40 ticks/s game speed.
   const SWAY_TICKS = 4;
   // source: UpdateAppleTree, apple tree stage boundaries and sprite banks (checked against the local saves).
@@ -313,8 +315,8 @@ const replaysOf = (Sight, AT) => {
       const far = one => (one[0] === (turn ?? most) ? 0 : 1000) + (one[1] === h.ware ? 0 : h.kind === PILE ? 500 : 1) + (h.kind === PILE ? Math.abs(one[2] - h.stock) : 0) + (one[3] === busy ? 0 : 100);
       const [templateTurn, , , , record, tiles] = all.reduce((best, one) => far(one) < far(best) ? one : best);
       // Ordinary directional building sheets use a bank of width² parts for each facing. Variation 8 has its own fixed bank.
-      const shift = NORTH_HOUSES.has(h.kind) && templateTurn < 8
-        ? (((templateTurn - 2 * this.rotation) & 7) - templateTurn) * tiles.length : 0;
+      const shift = h.kind === HOVEL ? this.number_(HOVELS[this.roundOf(h, its.book)]) - Math.min(...tiles.map(tile => this.number_(tile[2])))
+        : NORTH_HOUSES.has(h.kind) && templateTurn < 8 ? (((templateTurn - 2 * this.rotation) & 7) - templateTurn) * tiles.length : 0;
       const corner = this.viewPoint(h.x, h.y), opposite = this.viewPoint(h.x + h.wide - 1, h.y + h.deep - 1);
       const x = Math.min(corner[0], opposite[0]), y = Math.min(corner[1], opposite[1]);
       let p = 0; for (const [from, many] of DRAWN) for (let i = 0; i < many; i++, p += 2) v.setUint8(at + from + i, parseInt(record.slice(p, p + 2), 16));
@@ -336,6 +338,15 @@ const replaysOf = (Sight, AT) => {
       }
       const flag = this.looks.waves.indexOf(v.getInt32(at + B.overlayImageID, true));
       return {lively: [h.nr, flag, busy ? this.looks.moves[h.kind] : null], tiles: lies};
+    }
+    // which of the looks a hovel has: how many his owner built before it, those that are gone among them
+    roundOf(h, book) {
+      const all = book?.houses; if (!all) return 0;
+      if (this.rounds?.all !== all || this.rounds.many !== all.size) {
+        const built = new Map(), of = new Map(); this.rounds = {all, many: all.size, of};
+        for (const l of [...all.values()].filter(l => l.what[1] === HOVEL).sort((a, b) => a.uid - b.uid)) { const before = built.get(l.what[0]) || 0; of.set(l.uid, before % HOVELS.length); built.set(l.what[0], before + 1); }
+      }
+      return this.rounds.of.get(h.uid) || 0;
     }
     // which way a gate leads: where the people who went through it came out; and a drawbridge lies before its gate
     turnOf(h, its) {
