@@ -657,6 +657,36 @@ def test_replay_death_keeps_the_final_pose_until_the_recorded_fade(tmp_path, gam
 
 
 @node
+def test_a_recruit_fades_away_as_a_peasant_and_comes_back_as_a_fighter(tmp_path, game):
+    replay_js = json.dumps(str(ROOT / "ai" / "eye" / "replay.js"))
+    catalogue = json.dumps(str(ROOT / "ai" / "catalog" / "looks.json"))
+    ask = """(() => {
+      const {replaysOf} = require(%s), looks = JSON.parse(fs.readFileSync(%s));
+      const {Replay} = replaysOf(Sight, AT);
+      const replay = new Replay(sight.tables, looks, answers[0]);
+      const means = {'1|8|0||0': {body: 'stands'}, '1|109|0||0': {body: 'decides'}, '1|0|0||0': {body: 'decides'}, '73|0|0||0': {body: 'decides'}, '73|1|0||0': {body: 'stands'}, '73|105|1||0': {body: 'walks'}, '73|105|0||0': {body: 'stands'}};
+      // the first assassin of a real match: at the fire, fading, one tick without a trade, an assassin who comes, then on his way
+      const life = {uid: 9, born: 300, ticks: [300, 480, 496], tiles: [80200, 80201, 80202], been: [[300, 2, 1, 2500], [442, 2, 73, 15000]],
+        did: [[302, '1|8|0||0'], [409, '1|109|0||0'], [441, '1|0|0||0'], [442, '73|0|0||0'], [475, '73|105|1||0'], [510, '73|105|0||0'], [511, '73|0|0||0'], [512, '73|105|1||0'], [513, '73|105|0||0']]};
+      const view = () => replay.units.view, U = AT.unit;
+      const take = t => {
+        const kind = t < 442 ? 1 : 73, did = life.did.filter(([since]) => since <= t).pop();
+        replay.at(t, {units: [{nr: 1, uid: 9, kind, owner: 2, x: 200, y: 200, is: means[did[1]], life}], houses: [], plants: [], means, where: () => null});
+        return [view().getInt32(U.gfxNumber, true) > 0, view().getInt8(U.disappearFadeAlphaCountdown)];
+      };
+      const poses = [510, 511, 512, 513].map(t => { take(t); return view().getInt32(U.gfxNumber, true); });
+      return {seen: [408, 419, 440, 441, 442, 452, 473, 474, 480].map(take), same: new Set(poses).size};
+    })()""" % (replay_js, catalogue)
+    actual = run(tmp_path, [answer(game)], ask)
+    assert actual["seen"] == [
+        *([True, 0], [True, 10], [True, 31]),
+        *([False, 0], [False, 0]),  # one tick without a trade, and the first as an assassin: nobody
+        *([True, 22], [True, 1], [True, 0], [True, 0]),
+    ]
+    assert actual["same"] == 1  # thinking for a tick, or a step that is none: he keeps his pose
+
+
+@node
 def test_replayed_horse_archers_use_the_owners_colour_on_the_overlay(tmp_path, game):
     replay_js = json.dumps(str(ROOT / "ai" / "eye" / "replay.js"))
     catalogue = json.dumps(str(ROOT / "ai" / "catalog" / "looks.json"))

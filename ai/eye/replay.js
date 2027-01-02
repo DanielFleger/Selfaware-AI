@@ -37,6 +37,7 @@ const replaysOf = (Sight, AT) => {
   const FIGHTS = new Set(['fights', 'shoots', 'works', 'breaks', 'digs', 'fills', 'loads', 'climbs']);
   // UnitState.hpp and UpdateLord/UpdateSpearman: the last pose remains while the game fades it over 32 updates.
   const DISAPPEAR = 110, FIRST_DEATH = 111, LAST_DEATH = 116, CORPSE = 117, FADE_TICKS = 32;
+  const FADES = 109, AT_A_DOOR = 24;  // # source: UnitState.hpp US_FADE_IN_OR_OUT; in three matches a door took 15 to 19 ticks, a new trade or a siege tent 30 to 36
   const falling = state => state >= FIRST_DEATH && state <= LAST_DEATH;
   const states = new Map();  // what a key of the lives says about the state
   const stateOf = did => { if (!did) return 0; let state = states.get(did[1]); if (state === undefined) states.set(did[1], state = +(did[1].split('|')[1] ?? 0)); return state; };
@@ -47,6 +48,7 @@ const replaysOf = (Sight, AT) => {
     for (let i = began.length; i <= d; i++) began.push(i && stateOf(did[i]) === stateOf(did[i - 1]) ? began[i - 1] : i);
     return began[d];
   };
+  const kindOf = did => did[1].slice(0, did[1].indexOf('|'));
   const stillPicture = ([frames, every, from, turns, step], turn, elapsed, once) => {
     const frame = Math.floor(elapsed / every);
     return from + turns[turn] + frames[once ? Math.min(frames.length - 1, frame) : frame % frames.length] * step;
@@ -59,7 +61,7 @@ const replaysOf = (Sight, AT) => {
 
   // what both have in common: where somebody is between two tiles, which picture he shows, and the trees in the wind
   class Acted extends Sight {
-    constructor(tables, looks) { super(tables); this.looks = looks; this.stays = new Map(); this.swaying = []; this.treeClock = null; }
+    constructor(tables, looks) { super(tables); this.looks = looks; this.stays = new Map(); this.kept = new WeakMap(); this.swaying = []; this.treeClock = null; }
     on(x, y) { return y >= 0 && y < SIZE && x >= this.rows[3 * y] && x < this.rows[3 * y] + (y < 200 ? 2 * y + 2 : 2 * (400 - y)) ? this.tile(x, y) : -1; }
     // how long he takes for a tile just there: the middle of the steps around it, for some of them have a rest in them
     pace(l, i) {
@@ -76,9 +78,47 @@ const replaysOf = (Sight, AT) => {
       if (goes >= 0 && out > 0 && t >= next - out) { const p = (t - next + out) / out; return {turn: goes, off: p / 2, went: i + p / 2}; }
       return {turn: came, off: 0, went: i};
     }
+    // Who only thinks for a moment or does what has no pictures of its own keeps those of what he did before: the number of the doing he is drawn
+    // by. source: updateUnits, the picture is only reckoned anew from what a state sets
+    drawnBy(l, d) {
+      let own = this.kept.get(l.did); if (!own) this.kept.set(l.did, own = []);
+      for (let i = own.length; i <= d; i++) {
+        const did = l.did[i], state = stateOf(did), had = state && (this.looks.people[kindOf(did)]?.states[state] || falling(state) || state === CORPSE || state === DISAPPEAR);
+        own.push(had || !i || kindOf(l.did[i - 1]) !== kindOf(did) ? i : own[i - 1]);
+      }
+      return own[d];
+    }
+    // since when he has been at it: thinking in between does not count
+    since(l, d) {
+      for (let s = phaseStart(l.did, d); ; s = phaseStart(l.did, s)) {
+        if (!s || stateOf(l.did[s - 1])) return l.did[s][0];
+        const before = phaseStart(l.did, s - 1) - 1;
+        if (before < 0 || stateOf(l.did[before]) !== stateOf(l.did[d]) || kindOf(l.did[before]) !== kindOf(l.did[d])) return l.did[s][0];
+        s = before;
+      }
+    }
+    // whether he is inside something at his d-th doing: where he is never to be seen, or after he has faded away and shows nothing new
+    inside(l, d) {
+      const P = this.looks.people[kindOf(l.did[d])], state = stateOf(l.did[d]); if (!P || P.hidden.includes(state)) return true;
+      const s = phaseStart(l.did, d); if (state && P.states[state] || !s || stateOf(l.did[s - 1]) !== FADES) return false;
+      return kindOf(l.did[d]) === kindOf(l.did[s - 1]) && !this.comes(l, phaseStart(l.did, s - 1));
+    }
+    comes(l, s) { return !s || this.inside(l, s - 1); }
+    // How far he has faded away, 0 to FADE_TICKS. source: UpdateAssassin and UpdatePeasant, US_FADE_IN_OR_OUT (one a tick, at a door two) and
+    // isDisappearingUnk: with his new trade he comes back as he went
+    faded(l, d, t) {
+      const state = stateOf(l.did[d]), s = phaseStart(l.did, d);
+      if (state === FADES) {
+        let next = d + 1; while (next < l.did.length && stateOf(l.did[next]) === FADES) next++;
+        const since = l.did[s][0], long = (l.did[next]?.[0] ?? l.gone ?? Infinity) - since, gone = Math.min(FADE_TICKS - 1, (t - since) * (long < AT_A_DOOR ? 2 : 1));
+        return Math.floor(this.comes(l, s) ? FADE_TICKS - gone : gone);
+      }
+      if (state || !s || stateOf(l.did[s - 1]) !== FADES) return 0;
+      const turned = l.been[upTo(l.been, t, first)][0]; return Math.max(0, Math.floor(FADE_TICKS - (turned > l.did[s - 1][0] ? t - turned : 0)));
+    }
     // his stay on the i-th of his tiles: since T, until `next`; the first `into` ticks he still comes, the last `out` ticks he goes already
     stay(l, i, means) {
-      const T = l.ticks[i], next = l.ticks[i + 1], walks = d => { const m = d >= 0 && means[l.did[d][1]]; return !!m && (m.body === 'walks' || m.body === 'climbs'); };
+      const T = l.ticks[i], next = l.ticks[i + 1], walks = d => { const m = d >= 0 && means[l.did[this.drawnBy(l, d)][1]]; return !!m && (m.body === 'walks' || m.body === 'climbs'); };
       const step = (a, b) => { if (a === undefined || b === undefined) return -1; const dx = b % SIZE - a % SIZE, dy = Math.floor(b / SIZE) - Math.floor(a / SIZE); return Math.abs(dx) > 1 || Math.abs(dy) > 1 ? -1 : turnOf(dx, dy); };
       const came = step(l.tiles[i - 1], l.tiles[i]), goes = step(l.tiles[i], l.tiles[i + 1]), half = this.pace(l, i) / 2;
       let stops = Infinity, starts = T; const d = upTo(l.did, T, first), end = next ?? Infinity;
@@ -90,9 +130,10 @@ const replaysOf = (Sight, AT) => {
     }
     picture(P, look, {u, turn, body, moves, went, since, t}) {
       const walk = (look.wares && look.wares[u.load]) || look.walk || P.walk;
-      if (moves && walk) { const [many, next] = LOOPS[walk[0]] || LOOPS[16]; return walk[1] + (walk[0] === 17 ? turn * 16 : turn) + Math.round(went * STEPS) % many * next; }
       let rows = look.still || (look.walk ? null : P.still);
-      if (!rows) return walk ? walk[1] + (walk[0] === 17 ? turn * 16 : turn) : 0;
+      // who stands in a state that only has steps keeps the one he stopped with. source: updateUnits, loopFrame16 only goes on with processUnitMove
+      if (walk && (moves || !rows)) { const [many, next] = LOOPS[walk[0]] || LOOPS[16]; return walk[1] + (walk[0] === 17 ? turn * 16 : turn) + Math.round(went * STEPS) % many * next; }
+      if (!rows) return 0;
       const shows = one => new Set(one[0]).size;
       if (look.once || FIGHTS.has(body)) { const most = rows.filter(one => shows(one) > 2); if (most.length) rows = most; }
       return stillPicture(rows[u.uid % rows.length], turn, t - since, look.once);
@@ -350,9 +391,12 @@ const replaysOf = (Sight, AT) => {
       for (const u of units) {
         const P = this.looks.people[u.kind], n = this.worldOn(u.x, u.y); if (!P || !P.gm || n < 0) continue;
         const l = u.life, d = Math.max(0, upTo(l.did, t, first)), did = l.did[d], state = stateOf(did);
-        if (u.draw ? u.draw[6] : P.hidden.includes(state)) continue;
-        const look = P.states[state] || {}, body = u.is.body, where = this.place(l, t, means), moves = body === 'walks' || body === 'climbs'; let turn = where.turn;
-        const aim = !moves && FIGHTS.has(body) && u.aim ? its.where(u.aim, t) : null;
+        const faded = did ? this.faded(l, d, t) : 0; if (faded >= FADE_TICKS) continue;
+        if (u.draw ? u.draw[6] : did && !faded && this.inside(l, d)) continue;
+        // a new one who has shown nothing yet stands there as if he was about to walk
+        const k = did ? this.drawnBy(l, d) : d, by = l.did[k], look = P.states[stateOf(by)] || (by && P.walk ? {walk: P.walk} : {}), body = by ? (means[by[1]] || u.is).body : u.is.body, until = k < d ? l.did[k + 1][0] : t;
+        const where = this.place(l, t, means), moves = body === 'walks' || body === 'climbs'; let turn = where.turn;
+        const aim = !moves && FIGHTS.has(body) && by && by[2] ? its.where(by[2], t) : null;
         if (aim && (aim[0] !== u.x || aim[1] !== u.y)) turn = Math.round(Math.atan2(aim[0] - u.x, u.y - aim[1]) / Math.PI * 4 + 8) % 8;
         if (look.faces !== undefined && !moves) turn = look.faces;
         if (turn < 0) for (let k = upTo(l.ticks, t); k > 0 && turn < 0; k--) turn = turnOf(l.tiles[k] % SIZE - l.tiles[k - 1] % SIZE, Math.floor(l.tiles[k] / SIZE) - Math.floor(l.tiles[k - 1] / SIZE));
@@ -360,8 +404,8 @@ const replaysOf = (Sight, AT) => {
         turn = this.viewTurn(turn);
         const death = this.deathPose(P, u, d, state, turn, t);
         if (death?.blend === FADE_TICKS) continue;
-        const since = did ? l.did[phaseStart(l.did, d)][0] : l.born;
-        let p = death?.p ?? this.picture(P, look, {u, turn, body, moves, went: where.went, since, t});
+        const since = by ? this.since(l, k) : l.born;
+        let p = death?.p ?? this.picture(P, look, {u, turn, body, moves, went: where.went, since, t: until});
         if (u.kind === PEASANT && state === CAMPFIRE && !moves) {
           const captured = u.draw?.[7];
           // Campfire substates are absent from old books. Keep a seated or standing pose for the whole wait.
@@ -371,7 +415,7 @@ const replaysOf = (Sight, AT) => {
         if (p <= 0) continue;
         const at = (u.nr - 1) * this.units.size, h = (name, value) => v.setInt16(at + U[name], value, true), i = (name, value) => v.setInt32(at + U[name], value, true);
         const [dx, dy] = !death && where.off ? TURN[this.viewTurn(where.turn)] : [0, 0];
-        if (death?.blend) v.setInt8(at + U.disappearFadeAlphaCountdown, death.blend);
+        if (death?.blend || faded) v.setInt8(at + U.disappearFadeAlphaCountdown, death?.blend || faded);
         // UpdateHorseArcher: the main sprite varies with the unit slot. The overlay displays the player's colour.
         const horseArcher = u.kind === HORSE_ARCHER;
         const colour = horseArcher ? u.nr & 7 : {owner: u.owner, some8: u.uid & 7, some9: u.uid % 9, none: 0}[P.colour];
@@ -390,7 +434,7 @@ const replaysOf = (Sight, AT) => {
         i('renderBatchMode', batch || (rise <= 2 ? -1 : 0));
         const layers = death?.look ?? look;
         if (layers.over) { i('overlayImageID', p + layers.over[0]); h('overlayImageYOffset', layers.over[1]); }
-        else if (layers.overlay) i('overlayImageID', stillPicture(layers.overlay, turn, t - since, layers.once));
+        else if (layers.overlay) i('overlayImageID', stillPicture(layers.overlay, turn, until - since, layers.once));
         if (layers.third) { i('imageID2', p + layers.third[0]); h('imageID2YOffset_OR_trailImageID', layers.third[1]); }
       }
     }
