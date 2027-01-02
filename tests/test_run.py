@@ -1458,6 +1458,9 @@ def starter_run(
 
     monkeypatch.setattr(run, "load", load)
     monkeypatch.setattr(run, "say", happened["said"].append)
+    monkeypatch.setattr(
+        run, "start_recorder", lambda base: happened.setdefault("recorders", []).append("one")
+    )
     monkeypatch.setattr(run, "only_one", lambda name: "lock handle")
     monkeypatch.setattr(run, "building_table", lambda: TABLE)
     monkeypatch.setattr(run.Eye, "look", lambda self: next(reads) or (None, None))
@@ -1477,6 +1480,7 @@ def starter_run(
     monkeypatch.setattr(shc, "start", lambda: begun() or "Spiel gestartet, Hauptmenue")
     monkeypatch.setattr(shc, "empty_command_file", count("emptied"))
     happened["code"] = run.main(list(argv))
+    assert len(happened.get("recorders", ())) <= 1  # one for the whole time, however many matches
     return happened
 
 
@@ -2488,6 +2492,7 @@ def test_she_gives_the_eye_her_order_before_the_game_is_started_and_takes_it_bac
         ("released", ["the held file"]),
     ]
     assert happened["started"] == 1
+    assert happened["recorders"] == ["one"]  # the one who writes the matches down comes with her
 
 
 def test_her_order_is_also_taken_back_when_she_ends_another_way(monkeypatch, tmp_path):

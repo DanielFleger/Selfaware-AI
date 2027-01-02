@@ -49,6 +49,10 @@ def pushed(monkeypatch, tmp_path, views):
             self.FindNextChangeNotification = self.Call(lambda: True)
             self.FindCloseChangeNotification = self.Call(lambda: True)
             self.WaitForSingleObject = self.Call(self.wait)
+            self.WaitForMultipleObjects = self.Call(lambda: 0)
+            self.CreateMutexW = self.Call(lambda: "the lock of who writes the match down")
+            self.ReleaseMutex = self.CloseHandle = self.Call(lambda: True)
+            self.OpenProcess = self.Call(lambda: "a process")
 
         @staticmethod
         def wait():

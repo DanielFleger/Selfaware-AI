@@ -470,8 +470,9 @@ class Lives:
 class Scribe:
     """Follows the matches: takes every new scene, writes the lines of each match into a file of its own, and keeps them for the page."""
 
-    def __init__(self, folder=None, who=None):
+    def __init__(self, folder=None, who=None, may=None):
         self.who = who or (lambda player: None)  # the name of a player of eye.json
+        self.may = may or (lambda: True)  # asked at the beginning of a match: whether it is this one's to write
         self.folder, self.file, self.path, self.match = folder, None, None, None
         # number: which match this is, since the scribe was started
         self.lives, self.lines, self.number = Lives(), [], 0
@@ -483,17 +484,20 @@ class Scribe:
         if scene.view != scenes.MATCH:
             return False
         # another match, or the same one from an earlier moment on (a saved game was loaded)
-        match = scene.born, scene.seed
-        if match != self.match or (self.lives.last is not None and scene.tick < self.lives.last):
+        if self.begins(scene):
             self.close()
-            self.match, self.lines, self.number = match, [], self.number + 1
+            self.match, self.lines, self.number = (scene.born, scene.seed), [], self.number + 1
             self.lives = Lives(self._line, time.time)
             self._open(scene, view)
         return self.lives.take(scene, view) is not None
 
+    def begins(self, scene):
+        """Whether this scene is the first of another match, or of the same one from an earlier moment on."""
+        return (scene.born, scene.seed) != self.match or (self.lives.last is not None and scene.tick < self.lives.last)
+
     def _open(self, scene, view):
         self.trouble = None
-        if self.folder is None:
+        if self.folder is None or not self.may():
             return
         os.makedirs(self.folder, exist_ok=True)
         name = "lives_%s_%d" % (scene.seed, scene.tick)

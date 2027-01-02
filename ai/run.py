@@ -73,6 +73,7 @@ import io
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -7485,6 +7486,55 @@ def task_file(folder):
     return show
 
 
+class Recorder:
+    """The program that writes every match down, tick by tick, for the viewer (ai/eye/eye_page.py, record). It is another process, so
+    that it takes nothing from her own time, and it ends with this one."""
+
+    def __init__(self, base):
+        name = re.sub(r"[^a-z0-9]+", "-", os.path.basename(os.path.normpath(base)).lower())
+        self.log = os.path.join(os.path.dirname(COMMAND_LOG), "SAI_aufzeichner_%s.txt" % name)
+        self.process, self.failed, self.told = None, None, set()
+        words = [sys.executable, "-X", "utf8", os.path.join(HERE, "eye", "eye_page.py"), "--record"]
+        try:
+            with io.open(self.log, "w", encoding="utf-8") as out:
+                self.process = subprocess.Popen(
+                    [*words, str(os.getpid())],
+                    stdin=subprocess.DEVNULL,
+                    stdout=out,
+                    stderr=out,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+        except OSError as error:
+            self.failed = str(error)
+
+    def trouble(self, view):
+        """What keeps this match from being recorded whole, as a line for the window; each is told once, else None."""
+        if self.failed is None and self.process.poll() is not None:
+            try:
+                with io.open(self.log, encoding="utf-8", errors="replace") as file:
+                    last = [line.strip() for line in file if line.strip()][-1:]
+            except OSError:
+                last = []
+            self.failed = last[0] if last else "Ende mit %s" % self.process.returncode
+        if self.failed is not None:
+            what = "Ich kann die Partien nicht aufzeichnen (%s). Spielen kann ich trotzdem." % self.failed
+        elif "ring" not in view:
+            what = (
+                "Das Spiel lief schon und hat noch das alte Auge: Diese Partie wird nur lückenhaft aufgezeichnet. Nach einem "
+                "Neustart des Spiels durch mich geht es vollständig."
+            )
+        else:
+            return None
+        if what in self.told:
+            return None
+        self.told.add(what)
+        return what
+
+
+def start_recorder(base):
+    return Recorder(base)
+
+
 def refresh_eye(bridge):
     """Put the repo's eye.lua next to the bridge if the one there differs. True when it was replaced. The game loads the
     file once, so this helps only before the game starts."""
@@ -7794,6 +7844,7 @@ def main(argv):
             say(shc.start() + ".")
         except shc.Fehler as error:
             say("Das Spiel ist nicht bis ins Hauptmenü gekommen: %s" % error)
+    recorder = start_recorder(base)
     names = building_names(say)
 
     lists = Rewritten()
@@ -7927,6 +7978,8 @@ def main(argv):
         if view is None or mark(view, written) == seen:
             continue
         seen = mark(view, written)
+        if recorder and (missing := recorder.trouble(view)):
+            say(missing)
         try:
             player.step(view)
             trouble = None

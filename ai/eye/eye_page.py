@@ -71,6 +71,9 @@ FILE_NOTIFY = 0x01 | 0x08 | 0x10  # source: WinNT.h FILE_NOTIFY_CHANGE_FILE_NAME
 DAY_TICKS = 50  # source: shc-lexicon popularity_rules.json calendar day_ticks (one game day)
 HERS = 16  # source: ai/run.py HER_COMPUTER - current_ai of the computer player whose seat SamurAI has in the lobby
 BAD_HANDLE = ctypes.c_void_p(-1).value  # source: WinBase.h INVALID_HANDLE_VALUE
+SYNCHRONIZE = 0x00100000  # source: WinNT.h SYNCHRONIZE
+ABANDONED = 0x80  # source: WinBase.h WAIT_ABANDONED_0
+WAIT_FAILED = 0xFFFFFFFF  # source: WinBase.h, the number of an error and no time.  # time: Daniel 02.01.2027: "Ja, eintragen (Empfohlen)"
 
 # goods 1..24 in game order: the game's own German names, cr.tex group 2 entries 1-24 (read 21.12.2026)
 GOODS = ["Baumstämme", "Holz", "Hopfen", "Steine", "Tierhäute", "Eisen", "Pech", "Pech", "Getreide", "Brot", "Käse", "Fleisch",
@@ -452,11 +455,16 @@ class Once:
 
 class Newest:
     """The newest whole scene, read once for everybody who asks, and the lives of everybody up to it. `follow` runs in a thread of its
-    own and takes every view as soon as the eye has written it, whether a page is open or not."""
+    own and fetches every view as soon as the eye has written it, whether a page is open or not; a second thread writes them down behind
+    it. So a moment in which the writing takes longer costs no view: the eye goes on and writes over what nobody has fetched."""
 
-    def __init__(self, src, folder=None, who=None):
+    def __init__(self, src, folder=None, who=None, may=None):
         self.src, self.scene, self.data, self.new = src, None, None, threading.Condition()
-        self.scribe = lives.Scribe(folder, who)
+        self.scribe = lives.Scribe(folder, who, may)
+        self.ring = scenes.Ring(os.path.dirname(src))  # the eye's files
+        # which view was fetched last. Of those that lie there already only the newest is shown: they are of before, mostly of the last match
+        self.at = (self.ring.there()[-2:-1] or [None])[0]
+        self.raws, self.come, self.over = collections.deque(), threading.Condition(), False  # fetched, but not written down yet
         self.trouble = None  # what went wrong at the last view; the page shows it
         self.pictures = None  # eye.pics as it was read last
 
@@ -474,31 +482,70 @@ class Newest:
             self.pictures = pictures.read(folder, scene, self.pictures)
         return scene, self.pictures
 
+    def fetch(self):
+        raws, at = scenes.fetched(self.ring, self.at)
+        with self.come:
+            self.at = at
+            self.raws.extend(raws)
+            self.come.notify_all()
+
+    def write(self, ends=False):
+        """Takes every view that was fetched. What the players own stands in eye.json, and that holds the newest tick only."""
+        for scene in scenes.made(self.ring, self.raws, self.scene, ends):
+            data = read_eye(self.src) if not self.raws or self.scribe.begins(scene) else None
+            with self.new:
+                self.scene, self.data = scene, data or self.data
+                self.scribe.take(scene, data)
+                self.new.notify_all()
+
     def look(self):
-        """Takes the newest view, if there is another one than the last."""
-        scene = scenes.read(os.path.dirname(self.src), self.scene)
-        if scene is None or (self.scene is not None and (scene.born, scene.number) == (self.scene.born, self.scene.number)):
-            return
-        data = read_eye(self.src)
-        with self.new:
-            self.scene, self.data = scene, data or self.data
-            self.scribe.take(scene, data)
-            self.new.notify_all()
+        """Takes every view there is after the last one."""
+        self.fetch()
+        self.write()
+
+    def _tried(self, step):
+        """One bad view must not end it: nobody would write the rest of the match down."""
+        try:
+            step()
+        except Exception as error:
+            text = "%s: %s" % (type(error).__name__, error)
+            if text != self.trouble:
+                traceback.print_exc()
+            self.trouble = text
+            with self.new:
+                self.new.notify_all()
+            return False
+        return True
+
+    def _write_on(self):
+        seen = None
+        while True:
+            with self.come:
+                self.come.wait_for(lambda: self.over or self.at != seen)
+                seen, over = self.at, self.over
+            if self._tried(self.write):
+                with self.new:
+                    self.trouble = None
+                    self.new.notify_all()
+            if over:
+                while self.raws:  # one that goes wrong is out of the way: the rest still counts
+                    self._tried(lambda: self.write(ends=True))
+                return
 
     def follow(self, change, wait):
-        """`wait` sleeps until something in the eye's folder is another than before."""
+        """`wait` sleeps until something in the eye's folder is another than before. It is true when that was the end: then the last views
+        are taken, and it is over."""
+        writer, over = threading.Thread(target=self._write_on, daemon=True), False
+        writer.start()
         while True:
-            try:
-                self.look()
-                self.trouble = None
-            except Exception as error:  # one bad view must not end it: nobody would write the rest of the match down
-                text = "%s: %s" % (type(error).__name__, error)
-                if text != self.trouble:
-                    traceback.print_exc()
-                self.trouble = text
-                with self.new:
-                    self.new.notify_all()
-            wait(change)
+            self._tried(self.fetch)
+            if over:
+                break
+            over = wait(change)
+        with self.come:
+            self.over = True
+            self.come.notify_all()
+        writer.join()
 
     def after(self, number):
         """The scene and its eye.json as soon as the scene is another one than the page has, with the number and the lines of the match
@@ -540,16 +587,71 @@ def read_eye(src):
     return data if data.get("write") == data.get("written") else None
 
 
-def serve(src, unit_names, building_names, lords, save=None, recordings_only=False):
-    """Show the running game, a saved snapshot, or only the local recording library."""
+def windows():
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     k32.FindFirstChangeNotificationW.restype = wintypes.HANDLE
     k32.FindFirstChangeNotificationW.argtypes = [wintypes.LPCWSTR, wintypes.BOOL, wintypes.DWORD]
     k32.FindNextChangeNotification.argtypes = [wintypes.HANDLE]
     k32.FindCloseChangeNotification.argtypes = [wintypes.HANDLE]
     k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
-    folder = os.path.dirname(src)
-    newest = Newest(src, None if save or recordings_only else LIVES, lambda player: player_name(player, lords))
+    k32.WaitForMultipleObjects.argtypes = [wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE), wintypes.BOOL, wintypes.DWORD]
+    k32.CreateMutexW.restype = wintypes.HANDLE
+    k32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+    k32.ReleaseMutex.argtypes = [wintypes.HANDLE]
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    return k32
+
+
+def pen(k32, folder):
+    """The lock of the one who writes the matches of this game down: two would write every match twice. It belongs to the thread that
+    has waited for it, and Windows gives it on when that one ends."""
+    name = "SamurAI recorder " + re.sub(r"[^a-z0-9]+", "_", os.path.abspath(folder).lower())
+    return k32.CreateMutexW(None, False, name)
+
+
+def first_of(k32, *handles):
+    """Sleeps until one of them is there, and tells which. A lock whose owner has died counts like a free one."""
+    of = (wintypes.HANDLE * len(handles))(*handles)
+    woke = k32.WaitForMultipleObjects(len(handles), of, False, INFINITE)
+    if woke == WAIT_FAILED:
+        raise ctypes.WinError(ctypes.get_last_error())
+    return woke - ABANDONED if woke >= ABANDONED else woke
+
+
+def record(src, lords, owner):
+    """Writes every match down for as long as the program with the number `owner` runs: SamurAI's starter (ai/run.py). Nobody has to
+    have a page open for it."""
+    k32, folder = windows(), os.path.dirname(src)
+    his = k32.OpenProcess(SYNCHRONIZE, False, owner)
+    if not his:
+        return 1
+    lock = pen(k32, folder)
+    if first_of(k32, his, lock) == 0:
+        return 0  # somebody else has written for the whole time
+    change = k32.FindFirstChangeNotificationW(folder, False, FILE_NOTIFY)
+    if change in (None, BAD_HANDLE):
+        print("the eye's folder is missing: %s" % folder, flush=True)
+        return 1
+    newest = Newest(src, LIVES, lambda player: player_name(player, lords))
+    newest.at = (newest.ring.there()[-1:] or [None])[0]  # what lies there is of before she came: no match to write down
+    print("recording %s into %s" % (folder, LIVES), flush=True)
+    newest.follow(change, lambda change: first_of(k32, his, change) == 0 or not k32.FindNextChangeNotification(change))
+    newest.scribe.close()
+    if newest.scribe.packing:
+        newest.scribe.packing.join()
+    k32.ReleaseMutex(lock)
+    return 0
+
+
+def serve(src, unit_names, building_names, lords, save=None, recordings_only=False):
+    """Show the running game, a saved snapshot, or only the local recording library."""
+    k32, folder = windows(), os.path.dirname(src)
+    # at the beginning of every match: where SamurAI's recorder writes it down (record), the page only shows it
+    lock = pen(k32, folder)
+    newest = Newest(src, None if save or recordings_only else LIVES, lambda player: player_name(player, lords),
+                    lambda: k32.WaitForSingleObject(lock, 0) in (0, ABANDONED))
     files, kept, changing = Once(lambda: pictures.Files(game_folder())), shelf.Shelf(LIVES), threading.Lock()
     folders = [maps_beside(src), os.path.join(os.path.expanduser("~"), "Documents", "Stronghold Crusader", "Maps")]  # the game's own maps and the player's
 
@@ -761,6 +863,8 @@ def main(argv):
     if "--recordings" in argv:
         serve(src, unit_names, building_names, lords, recordings_only=True)
         return
+    if "--record" in argv:
+        return record(src, lords, int(argv[argv.index("--record") + 1]))
     if "--serve" in argv:
         serve(src, unit_names, building_names, lords)
         return
@@ -781,4 +885,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    sys.exit(main(sys.argv[1:]))

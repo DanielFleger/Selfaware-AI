@@ -301,12 +301,16 @@ def test_the_file_stays_open_and_is_opened_anew_when_another_one_lies_there(game
     """Opening it after every tick is what costs the time; a file that has been put in its place must be seen all the same."""
     game.unit(1, ARCHER, HERS, (100, 200))
     first = game.look()
-    game.unit(1, ARCHER, HERS, (101, 200))
-    second = game.look(first)
-    assert second.file is first.file and second.unit(1)["tile"] == (101, 200)
+    place = first.number % scenes.RING
+    its = first.ring.files[place]
+    for _ in range(scenes.RING):  # once round: the same file again
+        game.unit(1, ARCHER, HERS, (101, 200))
+        second = game.look(first)
+    assert second.number == first.number + scenes.RING
+    assert second.ring.files[place] is its and second.unit(1)["tile"] == (101, 200)
     monkeypatch.setattr(scenes.os.path, "samestat", lambda *_: False)
     third = game.look(second)
-    assert third.file is not second.file and second.file.closed
+    assert third.ring.files[place] is not its and its.closed
     assert third.number == second.number + 1
 
 
@@ -326,7 +330,7 @@ def test_outside_a_match_nobody_is_there(game):
 def test_what_is_not_whole_is_not_taken(game, hurt, monkeypatch):
     game.unit(1, ARCHER, HERS, (100, 200))
     assert game.look() is not None
-    path = game.folder / "eye.all"
+    path = game.folder / "eye.all1"  # the first view of the game
     raw = path.read_bytes()
     if hurt == "being written":
         path.write_bytes(raw[:4] + struct.pack("<I", 0) + raw[8:])
@@ -336,20 +340,21 @@ def test_what_is_not_whole_is_not_taken(game, hurt, monkeypatch):
         real, reads = open, []
 
         def slow(name, *args, **more):
-            """A file whose first bytes are others when they are read again."""
+            """A file whose first bytes are others when they are read again: looked up first, then read whole, then once more."""
             file = real(name, *args, **more)
-            if not str(name).endswith("eye.all"):
+            if not str(name).endswith("eye.all1"):
                 return file
 
             class Slow:
                 __enter__, __exit__ = lambda self: self, lambda self, *_: file.close()
                 seek = staticmethod(file.seek)
+                fileno, closed = staticmethod(file.fileno), False
 
                 @staticmethod
                 def read(*size):
                     reads.append(size)
                     piece = file.read(*size)
-                    return piece if len(reads) == 1 else piece[:4] + b"\x63\0\0\0" + piece[8:]
+                    return piece if len(reads) <= 2 else piece[:4] + b"\x63\0\0\0" + piece[8:]
 
             return Slow()
 
@@ -361,7 +366,7 @@ def test_the_number_is_zero_as_long_as_the_eye_writes(game):
     """What stands in the file at each moment the eye pushes it out: closed, still closed, open."""
     game.unit(1, ARCHER, HERS, (100, 200))
     game.look()
-    path, seen = game.folder / "eye.all", []
+    path, seen = game.folder / "eye.all1", []
     game.lua.globals()[b"look"] = lambda: seen.append(
         struct.unpack_from("<I", path.read_bytes(), 4)[0]
     )
@@ -369,7 +374,7 @@ def test_the_number_is_zero_as_long_as_the_eye_writes(game):
       local real = io.open
       io.open = function(path, mode)
         local file = real(path, mode)
-        if not file or not path:find("eye.all", 1, true) then return file end
+        if not file or not path:find("eye.all1", 1, true) then return file end
         local own = {}
         function own:setvbuf(...) return file:setvbuf(...) end
         function own:seek(...) return file:seek(...) end

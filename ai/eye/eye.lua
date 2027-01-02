@@ -34,6 +34,7 @@ local TICK        = 0x0117CADC  -- # source: logik.lua TICKZAEHLER
 local OUT         = "ucp/villagestudio/eye.json"
 local TRACK       = "ucp/villagestudio/track.txt"  -- what everybody on the map did, tick by tick (track); for the record only
 local WAKE        = "ucp/villagestudio/eye.wake"  -- an empty file, eye.wake0 or eye.wake1 in turn
+local RING      = 32            -- how many files eye.all has (everything), eye.json says it too.  # source: measured 02.01.2027 with the biggest saved match (981 units): no tick of 1,700 missing at twice the game's pace
 local ROOM        = 1 << 16     -- # source: bytes, more than any view: the last one of the match of 30.12.2026 (392 unit places, 259 building places) has 3,644
 local MAP_NAME    = 0x01A22F9C  -- # source: symbols.json DAT_MapName (GameSynchronyState.mapName, char[1000]); read "The Valley" 21.12.2026
 local VIEW        = 0x01FE7D1C  -- # source: logik.lua "GameCore liegt bei 0x01FE7D10 ... +0x0C currentMenuViewType"; the bridge's state answer reads the same address
@@ -1264,6 +1265,9 @@ end  -- of the track
 --             last building place, size of a building's record, number of the map in eye.land, when the eye was loaded, last tree place,
 --             size of a tree's record, last place of a thing, size of a thing's record, number of the pictures in eye.pics), the records
 --             from place 1 on, and the number of the view once more. Outside a match there are no records in it.
+--             Since 02.01.2027 one view does not lie on top of the last: they go round through RING files, eye.all, eye.all1, eye.all2 ...,
+--             each into the one of its number (scene.py, following). The game does several ticks in one go, and who reads is not
+--             woken between them: of all but the last nothing was left, and nobody could write them down.
 --   eye.land  whenever a tile of the map has changed: 16 numbers (magic, number of the map, tick, how many pieces, when the eye was loaded),
 --             the size of each piece, the pieces, and the number once more.
 --   eye.pics  the same for what the game draws: which picture each tile shows, and what it takes to put it on the screen. Only while
@@ -1313,7 +1317,7 @@ local DRAWN = {                 -- the pieces of eye.pics. The layers: source: T
 }
 local HEAD = "<c4" .. ("I4"):rep(15)
 local MASK = 0xFFFFFFFF  -- a number of four bytes, whether the bridge hands it over with a sign or without
-local all_file = nil
+local all_files = {}  -- the number of a file in the ring -> the file
 local land_of = { path = LAND, magic = "LND1", pieces = PIECES, number = 0, held = {} }
 local pics_of = { path = PICS, magic = "PIC1", pieces = DRAWN, number = 0, held = {} }
 local born = (type(os) == "table" and os.time and os.time() or 0) & MASK  -- when this game loaded the eye: the numbers begin anew with every start of the game
@@ -1376,7 +1380,9 @@ local function everything(tick, view, number)
       pics_of.held = {}
     end
   end
-  all_file = all_file or open_over(ALL)
+  local place = number % RING
+  local all_file = all_files[place] or open_over(place == 0 and ALL or ALL .. place)
+  all_files[place] = all_file
   local head = { "EYE1", tick & MASK, view & MASK, int(SEED) & MASK, units, UNIT_SIZE, buildings, BUILDING_SIZE, land_of.number,
     born, trees, TREE_SIZE, things, ENTITY_SIZE, pictures }
   if not write_over(all_file, number, head, units > 0 and core.readString(UNITS + UNIT_SIZE, units * UNIT_SIZE) or "",
@@ -1392,8 +1398,9 @@ function tell_everything(tick, view, number)
   local t0 = clock and clock() or 0
   if not pcall(everything, tick, view, number) then
     whole.failed = whole.failed + 1
-    for _, f in pairs({ all_file, land_of.file, pics_of.file }) do pcall(f.close, f) end
-    all_file = nil
+    for _, f in pairs(all_files) do pcall(f.close, f) end
+    for _, f in pairs({ land_of.file, pics_of.file }) do pcall(f.close, f) end
+    all_files = {}
     for _, its in ipairs({ land_of, pics_of }) do its.file, its.held = nil, {} end
   end
   if clock then
@@ -1423,9 +1430,9 @@ local function write(text)
     os.remove(awake)
   end
   number = number + 1
-  text = ('{"write":%d,"cost":{"n":%d,"last":%d,"max":%d,"sum":%d,"read":%d,"reflex":%d,"track":%d},'
+  text = ('{"write":%d,"ring":%d,"cost":{"n":%d,"last":%d,"max":%d,"sum":%d,"read":%d,"reflex":%d,"track":%d},'
     .. '"whole":{"n":%d,"last":%d,"max":%d,"sum":%d,"failed":%d},%s,"written":%d}')
-    :format(number, cost.n, cost.last, cost.max, cost.sum, cost.read, cost.reflex or 0, cost.track or 0, whole.n, whole.last, whole.max,
+    :format(number, RING, cost.n, cost.last, cost.max, cost.sum, cost.read, cost.reflex or 0, cost.track or 0, whole.n, whole.last, whole.max,
       whole.sum, whole.failed, text, number)
   longest = math.max(longest, #text)
   if not (file:seek("set", 0) and file:write(text, (" "):rep(longest - #text)) and file:flush()) then return false end

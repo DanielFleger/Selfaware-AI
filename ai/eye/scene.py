@@ -21,6 +21,7 @@ Fair play (docs/FAIRNESS.md): the scene knows everything, for the page and for m
 given what `known_to` leaves over.
 """
 
+import collections
 import json
 import math
 import os
@@ -374,7 +375,8 @@ class Scene:
         self.land = land
         # {place: {unit: (reason, verb, where or whom)}} - the orders of the SamurAIs that play here
         self.tasks = tasks or {}
-        self.file = None  # the open file this was read from (read)
+        self.ring = None  # the open files this was read from (read)
+        self.land_is_gone = False  # (_placed)
 
     # ---- units
 
@@ -969,39 +971,162 @@ def read_tasks(folder):
     return found
 
 
+RING = 32  # source: ai/eye/eye.lua RING, the same number
+
+
+class Ring:
+    """The files the eye goes round through, view after view: eye.all, eye.all1, eye.all2 ... They stay open."""
+
+    def __init__(self, folder):
+        self.folder, self.files = folder, {}
+
+    def _file(self, place):
+        path = os.path.join(self.folder, "eye.all" + (str(place) if place else ""))
+        self.files[place] = _open(path, self.files.get(place))
+        return self.files[place]
+
+    def raw(self, number, born=None):
+        """The view of this number, or None when it is not there: not yet, just being written, or written over already. An eye from before
+        the ring, which a game that was running already still has, writes them all into the first file."""
+        for place in {number % RING, 0}:
+            raw = _whole(self._file(place), b"EYE1")
+            if raw is not None:
+                head = HEAD.unpack_from(raw)
+                if head[1] == number and born in (None, head[BORN]):
+                    return raw
+        return None
+
+    def there(self):
+        """[(when the game loaded the eye, number of the view)] of all that lie there, the oldest first. Those of an earlier start of
+        the game are among them until they are written over."""
+        found = []
+        for place in range(RING):
+            file = self._file(place)
+            if file is None:
+                continue
+            try:
+                file.seek(0)
+                head = file.read(HEAD.size)
+            except OSError:
+                continue
+            if len(head) == HEAD.size and head[:4] == b"EYE1":
+                its = HEAD.unpack(head)
+                if its[1]:
+                    found.append((its[BORN], its[1]))
+        return sorted(found)
+
+
+BORN = 10  # source: ai/eye/eye.lua, the head of eye.all: when the game loaded the eye
+
+
 def read(folder, before=None):
     """The newest whole scene in the bridge's folder, or None while there is none. `before`: the scene read last; its map
     is taken over when no tile has changed since."""
-    file = _open(os.path.join(folder, "eye.all"), before and before.file)
-    raw = _whole(file, b"EYE1")
-    if raw is None:
-        return None
+    ring = before.ring if before is not None and before.ring else Ring(folder)
+    there = ring.there()
+    scene = _scene(ring, ring.raw(there[-1][1])) if there else None
+    return scene and _placed(scene, before)
+
+
+def fetched(ring, last=None):
+    """(the views after `last` as the eye wrote them, which one is the last now). `last` is (when the game loaded the eye, number); without
+    one, all that are still there of this start of the game. This is quick, and what is fetched cannot be written over any more."""
+    raws = []
+    while True:
+        raw = ring.raw(last[1] + 1, last[0]) if last else None
+        if raw is None:
+            # the next one is missing: written over, or the game was started anew. On with the oldest that is there
+            there = ring.there()
+            later = [one for one in there if one[0] == there[-1][0] and (last is None or one > last)]
+            if not later:
+                return raws, last
+            born, number = later[0]
+            raw = ring.raw(number, born)
+            if raw is None:
+                if number == ring.there()[0][1]:
+                    return raws, last  # broken off for good, or still being written: with the next view
+                continue  # written over in between: the ring is looked at once more
+            # The files were looked at one after the other. The one before it can have been in the making then; now it is done, for the eye
+            # writes them in their order
+            while (last is None or last[0] != born or number > last[1] + 1) and (one := ring.raw(number - 1, born)):
+                number, raw = number - 1, one
+        last = HEAD.unpack_from(raw)[BORN], HEAD.unpack_from(raw)[1]
+        raws.append(raw)
+
+
+def made(ring, raws, before=None, ends=False):
+    """The scenes of these views in their order; each is taken out of `raws` (a deque) as it comes. One whose map is just being written is
+    put back: it is asked for once more with the next view. Not for ever: once more wait than the ring has files, or when it all `ends`, the
+    map from before does as well. Without one it is a view nobody has seen."""
+    while raws:
+        hurry, raw = ends or len(raws) > RING, raws.popleft()  # first out: one that goes wrong does not come again
+        scene = _scene(ring, raw)
+        if scene is None:  # broken off by the game: the next one may be whole
+            continue
+        placed = _placed(scene, before, later_map=True)
+        if placed is None and (hurry or scene.land_is_gone):
+            placed = _placed(scene, before, later_map=True, any_map=True)
+            if placed is None:
+                continue
+        if placed is None:
+            raws.appendleft(raw)
+            return
+        yield scene
+        before = scene
+
+
+def following(folder, before=None):
+    """Every scene the eye has written after `before`, in their order."""
+    ring = before.ring if before is not None and before.ring else Ring(folder)
+    raws, _ = fetched(ring, (before.born, before.number) if before is not None else None)
+    yield from made(ring, collections.deque(raws), before)
+
+
+def _scene(ring, raw):
     try:
-        scene = Scene(raw)
+        scene = Scene(raw) if raw is not None else None
     except ValueError:
         return None
-    scene.file = file
+    if scene is not None:
+        scene.ring = ring
+    return scene
+
+
+def _placed(scene, before, later_map=False, any_map=False):
+    """The scene with its map and its orders. None when its map is not to be had: it is just being written, or there is a later one
+    already. `later_map`: that one is taken, too. It is one of the next few ticks, and better than no scene. `any_map`: so is the one
+    from before. `land_is_gone`: the game was started anew, its map will not come any more."""
+    ring = scene.ring
     if scene.view != MATCH:
         return scene
-    of = scene.born, scene.land_number  # the numbers begin anew with every start of the game
-    if before is not None and before.land and (before.land.born, before.land.number) == of:
+
+    def fits(land):
+        same = land.born == scene.born  # the numbers begin anew with every start of the game
+        return same and (land.number == scene.land_number or later_map and land.number > scene.land_number)
+
+    if before is not None and before.land and fits(before.land):
         scene.land = before.land
     else:
-        file = _open(os.path.join(folder, "eye.land"))
-        raw = _whole(file, b"LND1")
+        file = _open(os.path.join(ring.folder, "eye.land"))
+        land = _whole(file, b"LND1")
         if file is not None:
             file.close()
-        if raw is None:
-            return None
-        scene.land = Land(raw)
-        if (scene.land.born, scene.land.number) != of:  # the map belongs to a later tick already
-            return None
+        land = Land(land) if land is not None else None
+        scene.land_is_gone = land is not None and land.born > scene.born
+        if land is None or not fits(land):
+            if not (any_map and before is not None and before.land and before.land.born == scene.born):
+                return None
+            land = before.land
+        scene.land = land
     # orders of another match, or of a tick that has not come yet (a loaded game), are none of this scene
-    scene.tasks = {
-        place: orders_of(scene, told)
-        for place, told in read_tasks(folder).items()
-        if told["seed"] == scene.seed and told["tick"] <= scene.tick
-    }
+    known = before.tasks if before is not None and (before.born, before.seed) == (scene.born, scene.seed) else {}
+    for place, told in read_tasks(ring.folder).items():
+        if told["seed"] != scene.seed:
+            continue
+        if told["tick"] <= scene.tick:
+            scene.tasks[place] = orders_of(scene, told)
+        elif later_map and place in known:  # one of several ticks: what was asked of them before still holds
+            scene.tasks[place] = known[place]
     return scene
 
 

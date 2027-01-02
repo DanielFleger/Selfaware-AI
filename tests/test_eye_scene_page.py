@@ -301,7 +301,10 @@ def test_the_page_goes_on_after_a_view_that_goes_wrong(game, monkeypatch):
     looks = []
 
     def wait(_):
-        looks.append(newest.trouble)
+        goes_wrong = len(looks) % 2 == 0  # the first and the third view
+        with newest.new:  # another thread writes it down
+            newest.new.wait_for(lambda: (newest.trouble is not None) == goes_wrong)
+            looks.append(newest.trouble)
         if len(looks) == 3:
             raise SystemExit
         game.look()
