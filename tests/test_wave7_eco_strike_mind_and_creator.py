@@ -430,6 +430,7 @@ def test_woodcutter_collapse_recovery_liquidates_buys_wood_blocks_troops_and_reb
             p.types[growth.APPLE_FARM]: 2,
         },
         "enemies": [1],
+        "keeps": {1: (80, 80), 2: (180, 180)},
         "units": {facts.HORSE_ARCHER: 8},
         "hostile": {},
         "threats": {},
@@ -538,7 +539,7 @@ def _strike_picture(men, *, tick=20000, foes=(), means=None, **more):
         "enemy_lords": {4: 900},
         "defence_kinds": {4: his},
         "field_kinds": {},
-        "houses": {},
+        "houses": {1: strike.raid.House(1, 4, facts.POST_TYPE, (254, 200))},
         "unreachable": {},
         "means": means,
     }
@@ -909,6 +910,7 @@ def test_zero_hut_collapse_preempts_real_next_of_opening_hovel_and_never_builds_
         "food": 30,
         "population": pop,
         "housing": 48,
+        "rations": 2,
         "goods": {works.WOOD: 5, works.FRUIT: 30},
         "buildings": {
             economy.MARKET_TYPE: 1,
@@ -1008,6 +1010,7 @@ def test_woodcutter_collapse_stone_survival_fallback_and_fresh_spare_in_supply()
             p.types[growth.APPLE_FARM]: 2,
         },
         "enemies": [1],
+        "keeps": {1: (80, 80), 2: (180, 180)},
     }
     p.trade({"tick": 11600}, pic_stone_only)
     assert sold == [works.STONE], "must fall back to selling siege stone when no other goods exist"

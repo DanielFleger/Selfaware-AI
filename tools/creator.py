@@ -669,7 +669,6 @@ def _balance_ruleset(balance: str) -> corpus_schema.LiveRuleset:
         return dataclasses.replace(
             base,
             name="ascension_120_offline_fallback",
-            is_modded=True,
             unit_gold_cost=MappingProxyType(unit_costs),
             resource_buy=MappingProxyType(res_buy),
             resource_sell=MappingProxyType(res_sell),

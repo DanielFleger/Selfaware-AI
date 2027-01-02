@@ -658,7 +658,7 @@ def test_plain_tree_and_branches_zero_diffs_and_valid_routes(world_300, monkeypa
 
 
 def test_shooter_float_order_counterexample_and_takes_mutation(monkeypatch):
-    """Astra P1 #5 & Opus P1 #1: (22, 23, 70) vs (22, 70, 23) + TAKES mutation safety."""
+    """Shooter damage order-independence: (22, 23, 70) vs (22, 70, 23) + TAKES mutation safety."""
     road = ways.Ways()
     rows = [" ".join(["ff:0:1:8000:8:0"] * 25) for _ in range(25)]
     road.read("\n".join(["tick 1 x0=190 y0=190 x1=214 y1=214", *rows]) + "\n")
@@ -697,7 +697,7 @@ def test_shooter_float_order_counterexample_and_takes_mutation(monkeypatch):
         assert aim._takes_exact is False and aim._takes_tenths[c0] == 0
         assert aim.hits(aim.who[c0]) == 2.15
 
-        # Astra P1 #1: Mutate TAKES between TWO non-tenth values (2.15 -> 2.25) -> cache MUST refresh!
+        # Mutate TAKES between two non-tenth values (2.15 -> 2.25) -> cache MUST refresh!
         cover.TAKES[ARCHER] = 2.25
         assert aim.hits(aim.who[c0]) == 2.25
         aim.set({1: (view_arr, ARCHER)})
@@ -994,7 +994,7 @@ def test_breach_cheapest_zero_diffs_single_multi_and_fire(monkeypatch):
 
 
 def test_breach_price_zero_diamond_and_wet_vs_dry_detour_parity(monkeypatch):
-    """Astra & Opus P1 #2: price=0.0 four-node diamond AND price=0.3 wet shortcut vs dry detour."""
+    """Breach tie-break parity: price=0.0 four-node diamond AND price=0.3 wet shortcut vs dry detour."""
 
     def _make_breach_obj(link, start, wet, doors):
         obj = breach.Breach.__new__(breach.Breach)
@@ -1057,7 +1057,7 @@ def test_breach_price_zero_diamond_and_wet_vs_dry_detour_parity(monkeypatch):
 
 
 def test_pool_gc_stress_no_deadlock_and_copy_no_double_recycle(world_300):
-    """P0 #3: GC threshold=1 stress (zero deadlock), shallow/deep copy safety, and view ergonomics."""
+    """Buffer pool safety: GC threshold=1 stress (zero deadlock), shallow/deep copy safety, and view ergonomics."""
     road, lines, hostile, kinds, lords, around, _ = world_300
     sc = cover.Scene(lines, hostile, kinds, lords, around, team={2})
     goal = (239, 174)
@@ -1149,7 +1149,7 @@ def test_pool_gc_stress_no_deadlock_and_copy_no_double_recycle(world_300):
 
 
 def test_python_bridge_buffer_validation_and_negative_most(world_300, monkeypatch):
-    """P0 #4: undersized/wrong-type buffers fall back cleanly; negative `most` settles 0 cells."""
+    """FFI input validation: undersized/wrong-type buffers fall back cleanly; negative `most` settles 0 cells."""
     road, lines, hostile, kinds, lords, around, _ = world_300
     sc = cover.Scene(lines, hostile, kinds, lords, around, team={2})
 
@@ -1218,7 +1218,7 @@ def test_python_bridge_buffer_validation_and_negative_most(world_300, monkeypatc
         assert _native.breach_cheapest(road.link, wrong_falls, 1, [], [], [2], 0.3) == (False, [])
         assert _native.breach_cheapest(short_link, None, 1, [], [], [2], 0.3) == (False, [])
 
-        # Astra P0 #1: read-only memoryview inputs succeed with zero TypeError & zero copy!
+        # Read-only memoryview inputs succeed with zero TypeError & zero copy!
         ro_link_mv = memoryview(bytes(road.link))
         ro_res = _native.ways_reachable(
             ro_link_mv, None, ways.cell((110, 200)), [ways.cell((150, 200))]
@@ -1267,7 +1267,7 @@ def test_python_bridge_buffer_validation_and_negative_most(world_300, monkeypatc
         finally:
             pins.release()
 
-        # Astra P0 #2: +inf / -inf price or pace and negative/non-finite falls rejected cleanly!
+        # Non-finite (+inf / -inf) price or pace and negative/non-finite falls rejected cleanly!
         neg_falls = array("d", [0.0] * _native.CELLS)
         neg_falls[ways.cell((111, 200))] = -1.5
         assert (
@@ -1385,7 +1385,7 @@ def test_multithreaded_concurrent_native_safety(world_300):
     assert results == [0, 1, 2, 3]
 
 
-# --- 11. Interleaved A/B timing benchmark (Wave-1, Wave-2 Python, Rust Round-Trip, Raw Kernel) ---
+# --- 11. Interleaved A/B timing benchmark (Baseline Py, Optimized Py, Rust Round-Trip, Raw Kernel) ---
 
 
 def _bench_interleaved(fn_w1, fn_py, fn_nat, fn_raw, reps: int = 5, *, warmup: bool = True):
@@ -2049,8 +2049,8 @@ def run_ab_benchmarks(reps: int = 5, world=None, *, warmup: bool = False):
 
 def format_benchmark_table(rows, info_rows=()) -> str:
     hdr = (
-        f"{'Benchmark':36s} | {'Wave-1':>8s} | {'Wave-2':>8s} | {'Rust RT':>8s} | "
-        f"{'Raw Kern':>8s} | {'RT vs W2':>14s} | {'RT vs W1':>14s} | {'Raw vs W2':>14s}"
+        f"{'Benchmark':36s} | {'Base Py':>8s} | {'Opt Py':>8s} | {'Rust RT':>8s} | "
+        f"{'Raw Kern':>8s} | {'RT vs Opt':>14s} | {'RT vs Base':>14s} | {'Raw vs Opt':>14s}"
     )
     sep = "-" * len(hdr)
     lines = [hdr, sep]
@@ -2083,14 +2083,14 @@ def format_benchmark_table(rows, info_rows=()) -> str:
         )
     lines.append(sep)
     if w1_count:
-        w1_label = f"TOTAL ({w1_count}-path W1 measured)"
+        w1_label = f"TOTAL ({w1_count}-path baseline measured)"
         lines.append(
             f"{w1_label:36s} | {w1_tot_w1:6.2f}ms | {w1_tot_py:6.2f}ms | {w1_tot_nat:6.3f}ms | "
             f"{w1_tot_raw:6.3f}ms | {(1.0 - w1_tot_nat / w1_tot_py) * 100:5.1f}% ({w1_tot_py / w1_tot_nat:5.1f}x) | "
             f"{(1.0 - w1_tot_nat / w1_tot_w1) * 100:5.1f}% ({w1_tot_w1 / w1_tot_nat:5.1f}x) | "
             f"{(1.0 - w1_tot_raw / w1_tot_py) * 100:5.1f}% ({w1_tot_py / w1_tot_raw:5.1f}x)"
         )
-    w2_label = f"TOTAL ({len(rows)}-path W2 all)"
+    w2_label = f"TOTAL ({len(rows)}-path optimized all)"
     lines.append(
         f"{w2_label:36s} | {'   --   ':>8s} | {tot_py:6.2f}ms | {tot_nat:6.3f}ms | "
         f"{tot_raw:6.3f}ms | {(1.0 - tot_nat / tot_py) * 100:5.1f}% ({tot_py / tot_nat:5.1f}x) | "
@@ -2136,9 +2136,9 @@ def test_ab_benchmark_achieves_ge_97pct_aggregate_speedup(world_300):
     tot_nat = sum(nat for _, _, _, nat, _ in rows)
     tot_raw = sum(raw for _, _, _, _, raw in rows)
     floor = 0.97 if strict else 0.90
-    assert (1.0 - tot_nat_w1 / tot_w1) >= floor, f"6-path RT vs W1 < {floor:.0%}:\n{table}"
-    assert (1.0 - tot_nat / tot_py) >= floor, f"10-path RT vs W2 < {floor:.0%}:\n{table}"
-    assert (1.0 - tot_raw / tot_py) >= floor, f"10-path Raw vs W2 < {floor:.0%}:\n{table}"
+    assert (1.0 - tot_nat_w1 / tot_w1) >= floor, f"6-path RT vs Base Py < {floor:.0%}:\n{table}"
+    assert (1.0 - tot_nat / tot_py) >= floor, f"10-path RT vs Opt Py < {floor:.0%}:\n{table}"
+    assert (1.0 - tot_raw / tot_py) >= floor, f"10-path Raw vs Opt Py < {floor:.0%}:\n{table}"
 
 
 if __name__ == "__main__":

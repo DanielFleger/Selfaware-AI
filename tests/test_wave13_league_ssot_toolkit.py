@@ -363,6 +363,39 @@ def test_p01_competitive_promotion_288_game_fixture_binds_candidate_and_rejects_
     )
     assert clone["promoted"] is False
     assert clone["diversity_ok"] is False
+
+    # 6. Mixed / truncated track length (`candidate.units[:-1]`, 6 elements vs canonical 7) ->
+    #    MUST fail closed with structured rejection (`promoted=False`, zero uncaught `ValueError`)!
+    truncated_cand = StrategyFingerprint(
+        units=fp_cand.units[:-1],
+        economy_chains=fp_cand.economy_chains,
+        fortification=fp_cand.fortification,
+        tempo_posture=fp_cand.tempo_posture,
+    )
+    vres_trunc = validate_fingerprint(truncated_cand)
+    assert vres_trunc.valid is False
+    assert any(r.startswith("invalid_track_length:units") for r in vres_trunc.reasons)
+    gate_trunc = evaluate_inter_clone_gate(truncated_cand, {"Other": [fp_other]})
+    assert gate_trunc.rejected is True and gate_trunc.status == "INVALID_FINGERPRINT"
+    with pytest.raises(ValueError, match="invalid_track_length"):
+        composite_jsd(truncated_cand, fp_other)
+
+    mixed_promo = evaluate_competitive_promotion(
+        candidate_id="Cand",
+        incumbent_id="Inc",
+        holdout_outcomes=panel,
+        champion_fingerprints={"Cand": truncated_cand, "Other": fp_other},
+        min_parent_blocks=40,
+        min_blocks_per_cell=2,
+        n_resamples=40,
+        seed=42,
+        expected_schedule=sched,
+    )
+    assert mixed_promo["promoted"] is False
+    assert mixed_promo["competitive_promoted"] is False
+    assert mixed_promo["diversity_ok"] is False
+    assert mixed_promo["candidate_fingerprint_ok"] is False
+    assert any("invalid_track_length" in r for r in mixed_promo["rejection_reasons"])
     assert clone["candidate_min_peer_jsd"] == 0.0
 
 

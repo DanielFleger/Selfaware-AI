@@ -10,7 +10,7 @@ import os
 import struct
 import sys
 from dataclasses import replace
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
 
 import pytest
 
@@ -2572,6 +2572,12 @@ def test_barracks_stone_reserve_campfire_unblock_leather_topup_and_strike_crossb
     p.depot_at = (51, 168)
     p.order_ticks = 200
     p.paid = []
+    p.mason = SimpleNamespace(begun=False)
+    p.no_close_ring = False
+    p.ring_stone = 0
+    p.settled = False
+    p.wood_used = []
+    p.tree_logs = {}
 
     sold_wares = []
     bought_wares = []
@@ -2608,6 +2614,7 @@ def test_barracks_stone_reserve_campfire_unblock_leather_topup_and_strike_crossb
         "goods": {works.STONE: 15, works.WOOD: 30, works.FRUIT: 30},
         "buildings": {economy.MARKET_TYPE: 1},
         "enemies": [2, 3, 4],
+        "keeps": {1: (63, 192), 2: (260, 192), 3: (260, 100), 4: (63, 100)},
         "approaching": {},
         "units": {},
         "army": {"melee": [], "ranged": [], "raiders": []},

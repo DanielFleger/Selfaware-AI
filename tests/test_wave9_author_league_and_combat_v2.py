@@ -451,7 +451,7 @@ def test_creator_simulate_switches_gold_tiers_and_all(tmp_path, capsys):
         assert rc == 0
         rep = json.loads(capsys.readouterr().out)
         assert rep["start_gold"] == g
-        assert len(rep["scenarios"]) == 8
+        assert len(rep["scenarios"]) == 10
         assert all(row["gold"] == g for row in rep["scenarios"])
         assert all("economy_action" in row for row in rep["scenarios"])
         neutral = next(r for r in rep["scenarios"] if r["scenario"] == "neutral")

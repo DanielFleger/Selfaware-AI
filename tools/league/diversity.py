@@ -245,8 +245,8 @@ def validate_fingerprint(
             reasons.append(f"empty_track:{track_name}")
             obs_masses[track_name] = 0.0
             continue
-        if len(vec) not in (n_keys, n_keys + 1):
-            reasons.append(f"invalid_track_length:{track_name}({len(vec)})")
+        if len(vec) != n_keys + 1:
+            reasons.append(f"invalid_track_length:{track_name}({len(vec)}!={n_keys + 1})")
             obs_masses[track_name] = 0.0
             continue
 
@@ -322,6 +322,13 @@ def composite_jsd(a: StrategyFingerprint, b: StrategyFingerprint) -> JsdBreakdow
     vb = validate_fingerprint(b)
     if not vb.valid:
         raise ValueError(f"Invalid StrategyFingerprint 'b': {', '.join(vb.reasons)}")
+    for track_name, _keys in TRACK_SPECS:
+        va_vec = getattr(a, track_name)
+        vb_vec = getattr(b, track_name)
+        if len(va_vec) != len(vb_vec):
+            raise ValueError(
+                f"Mismatched track length for '{track_name}': {len(va_vec)} vs {len(vb_vec)}"
+            )
     u = jsd_pair_bits(a.units, b.units)
     e = jsd_pair_bits(a.economy_chains, b.economy_chains)
     f = jsd_pair_bits(a.fortification, b.fortification)
@@ -431,7 +438,10 @@ def evaluate_inter_clone_gate(
         for fp in elites:
             if not validate_fingerprint(fp).valid:
                 return InterCloneDecision(True, 1.0, 0.0, other_id, "INVALID_FINGERPRINT")
-            d = composite_jsd(candidate_fp, fp).composite
+            try:
+                d = composite_jsd(candidate_fp, fp).composite
+            except ValueError:
+                return InterCloneDecision(True, 1.0, 0.0, other_id, "INVALID_FINGERPRINT")
             if d < min_jsd:
                 min_jsd = d
                 closest = other_id

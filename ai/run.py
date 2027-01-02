@@ -7937,7 +7937,7 @@ class Player:
         )
         crew = len(free_diggers) + max(0, waiting_raiders - pending_raid_reserve)
         # everybody at her fire can dig; what that costs in work left undone stands against it (aims.work_lost)
-        more = int(picture["means"]["fire"])
+        more = int((picture.get("means") or {}).get("fire", 0))
         slave_price = self._unit_gold_price(army.SLAVE)
         if slave_price is None:
             slave_price = army.PRICE[army.SLAVE]
@@ -10032,7 +10032,10 @@ class Player:
 
     def close_ring(self, picture):
         """Whether her ring goes around her keep alone, as long as nothing of it is laid."""
-        return not self.no_close_ring and any(e in picture["keeps"] for e in picture["enemies"])
+        keeps = picture.get("keeps") or {}
+        return not getattr(self, "no_close_ring", False) and any(
+            e in keeps for e in (picture.get("enemies") or ())
+        )
 
     @staticmethod
     def ring_prices(table):
@@ -10646,7 +10649,8 @@ class Player:
         # Independent stone reservations SUM cleanly via `ResourceLedger` instead of taking `max()`,
         # eliminating multi-subsystem stone overselling (ring + siege reload + barracks + bastion + blacksmith).
         ring_stone = math.ceil(self.ring_work.keep[mason.STONE]) if self.ring_work else 0
-        if not self.mason.begun and self.close_ring(picture):
+        mason_obj = getattr(self, "mason", None)
+        if mason_obj is not None and not mason_obj.begun and self.close_ring(picture):
             # the stone of her start is there for the ring around her keep: she sold it for 7 and would have to buy it for 14
             ring_stone = max(ring_stone, self.ring_stone)
         granary_stone = int(self.keep.get(works.STONE, 0))
@@ -16384,27 +16388,33 @@ class Player:
         def _use_wall_dispatch(what):
             return what == "attack_ground" and (has_attack_wall or real_hands)
 
-        def _use_building_dispatch(order, what):
+        def _use_building_dispatch(order, what, aim):
             if what != "building" or not has_attack_building:
                 return False
+            try:
+                aim_id = int(aim)
+            except (TypeError, ValueError):
+                aim_id = None
             return (
                 order.get("verb") == "attack_building"
                 or order.get("target_uid") is not None
                 or order.get("target_kind") is not None
+                or real_hands
+                or (aim_id is not None and aim_id in building_meta)
             )
 
         std_indices = [
             idx
-            for idx, (order, what, _aim, _first) in enumerate(go)
-            if not _use_wall_dispatch(what) and not _use_building_dispatch(order, what)
+            for idx, (order, what, aim, _first) in enumerate(go)
+            if not _use_wall_dispatch(what) and not _use_building_dispatch(order, what, aim)
         ]
         wall_indices = [
             idx for idx, (_order, what, _aim, _first) in enumerate(go) if _use_wall_dispatch(what)
         ]
         bldg_indices = [
             idx
-            for idx, (order, what, _aim, _first) in enumerate(go)
-            if _use_building_dispatch(order, what)
+            for idx, (order, what, aim, _first) in enumerate(go)
+            if _use_building_dispatch(order, what, aim)
         ]
         answers = [None] * len(go)
         outcomes = {}
@@ -18631,7 +18641,7 @@ class Player:
         """How many lots of food she buys now: one when her granary stands empty, and else none - her farms feed her people, and a cushion
         lies there (economy.food_kept). Until 30.12.2026 she also bought ahead while they brought less than her people ate: 6 of the
         16 purchases in 36 recorded matches. None while she has settled on no rations."""
-        level = picture["rations"] if self.rations is None else self.rations
+        level = picture.get("rations", economy.NORMAL) if self.rations is None else self.rations
         if level <= 0:
             return 0
         if self.food_short > 0 and not getattr(self, "settled", False) and level > economy.NORMAL:

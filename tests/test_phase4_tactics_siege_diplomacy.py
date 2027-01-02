@@ -3879,6 +3879,7 @@ def test_wave2_bastion_real_journal_notstamped_fairness_and_runtime_fixes(tmp_pa
         "goods": {works_mod.WOOD: 20, works_mod.BREAD: 48},
         "buildings": {facts.MARKET_TYPE: 1},
         "enemies": [1],
+        "keeps": {1: (80, 80), 2: (180, 180)},
         "hostile": {},
         "threats": {},
         "army": {"melee": [], "ranged": [], "raiders": [], "assassins": []},
@@ -5122,6 +5123,7 @@ def test_wave4_priority3_live_siege_production_pipeline_end_to_end(tmp_path):
             p_tr.types[run.growth.APPLE_FARM]: 2,
         },
         "enemies": [1],
+        "keeps": {1: (80, 80), 2: (180, 180)},
         "hostile": {},
         "threats": {},
         "army": {"melee": [], "ranged": [], "raiders": [], "assassins": []},
@@ -5389,14 +5391,15 @@ def test_wave5_tower_ballista_occupancy_blocks_duplicate_mounts_across_ticks():
         )
     assert len(siege_tent_calls) == 1
 
-    # 4. Also verify UT_S_MANGONEL (41) marks tower occupied, while enemy/far ballistas do NOT!
+    # 4. Also verify UT_S_MANGONEL (41) inside the tower footprint [195..199, 180..184] marks tower
+    #    occupied, while an adjacent/outside mangonel (192, 182) and enemy/far ballistas do NOT!
     assert (
         p._tower_has_mounted_engine(
             {"id": 21, "tile": (195, 180), "type": facts.TOWER_SQUARE_TYPE},
             {
                 "units": {
                     "columns": ["number", "owner", "type", "x", "y"],
-                    "rows": [[402, 2, facts.MANGONEL, 192, 182]],
+                    "rows": [[402, 2, facts.MANGONEL, 197, 182]],
                 }
             },
         )
@@ -5409,6 +5412,7 @@ def test_wave5_tower_ballista_occupancy_blocks_duplicate_mounts_across_ticks():
                 "units": {
                     "columns": ["number", "owner", "type", "x", "y"],
                     "rows": [
+                        [402, 2, facts.MANGONEL, 192, 182],  # outside tower footprint (x < 195)
                         [403, 1, facts.BALLISTA, 195, 180],  # enemy ballista
                         [404, 2, facts.BALLISTA, 215, 215],  # far own ballista
                     ],

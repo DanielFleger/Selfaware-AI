@@ -402,7 +402,7 @@ def test_known_places_reused_in_block_place_and_across_stock_up_to_build():
         **stand_in.LATER,
     }
     spare = run.army.GOLD_RESERVE + 60
-    guard = stand_in.archers(run.army.GUARD_SIZE)
+    guard = stand_in.archers(stand_in.ARCHERS_HOME)
     p2.step(stand_in.scene(3, world2, guard, wood=2, gold=spare, **idle))
     assert bridge2.buys() == [W.WOOD] and p2._keep_known is True
     searches_after_stock_up = len(bridge2.searches())

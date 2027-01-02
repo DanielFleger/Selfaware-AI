@@ -684,7 +684,11 @@ def _evaluate_champion_diversity_gate(
     if jsd_violations:
         return False, 0.0, 0.0, jsd_violations, fp_errors
 
-    mat = jsd_matrix(champion_fingerprints)
+    try:
+        mat = jsd_matrix(champion_fingerprints)
+    except ValueError as exc:
+        jsd_violations.append(f"invalid_fingerprint_jsd ({exc})")
+        return False, 0.0, 0.0, jsd_violations, fp_errors
     candidate_min_peer_jsd = 1.0
     for peer in peers:
         d = mat[candidate_id][peer].composite

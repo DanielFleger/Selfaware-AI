@@ -38,6 +38,7 @@ she waits for more men he gets more, too: who thinks that he stands still waits 
 Nothing here talks to the game. strike.py asks here and leads them, run.py says it."""
 
 import importlib.util
+import inspect
 import math
 import os
 import sys
@@ -1086,7 +1087,8 @@ class Aims:
 
     def _memo_snapshot_key(self, s):
         """Compact per-observation snapshot key ensuring zero stale reuse across ticks or state changes."""
-        scene = s["scene"]()
+        scene_fn = s.get("scene")
+        scene = scene_fn() if callable(scene_fn) else None
         road = getattr(scene, "map", None)
         road_sig = (
             (getattr(road, "_uid", id(road)), getattr(road, "_rev", 0))
@@ -1187,6 +1189,24 @@ class Aims:
             seen_lord_sig,
         )
 
+    def _call_offers(self, s, enemy, start, have, others, *, read_only=False):
+        """Call `self.offers(...)`, passing `read_only=True` only when requested and supported."""
+        if not read_only:
+            return self.offers(s, enemy, start, have, others)
+        fn = self.offers
+        if getattr(fn, "__func__", None) is Aims.offers:
+            return fn(s, enemy, start, have, others, read_only=True)
+        try:
+            params = inspect.signature(fn).parameters
+            accepts_ro = "read_only" in params or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+            )
+        except (TypeError, ValueError):
+            accepts_ro = False
+        if accepts_ro:
+            return fn(s, enemy, start, have, others, read_only=True)
+        return fn(s, enemy, start, have, others)
+
     def offers(self, s, enemy, start, have, others=NOBODY, *, read_only=False):
         """Everything there is to have at one enemy (Aim), for so many men who stand at `start`. `others`: who is out against him
         already. With his lord his houses are gone, too: they count as far as the others do not bring him down first.
@@ -1195,13 +1215,15 @@ class Aims:
         cache_key = (snap_key, enemy, tuple(start), int(have), others)
         cached = self._offers_cache.get(cache_key)
         if cached is not None:
-            res_tuple, uw_entry, tried_snap = cached
-            if not read_only:
+            res_tuple, uw_entry, tried_snap, committed = cached
+            if read_only:
+                return list(res_tuple)
+            if committed:
                 if uw_entry is not None:
                     self.under_way.append(uw_entry)
                 if tried_snap is not None and tuple(start) == tuple(s["home"]):
                     self.tried[enemy] = list(tried_snap)
-            return list(res_tuple)
+                return list(res_tuple)
 
         saved_state = None
         if read_only:
@@ -1269,7 +1291,7 @@ class Aims:
             ) = saved_state
         elif len(self.under_way) > uw_before and uw_entry is None:
             uw_entry = self.under_way[-1]
-        self._offers_cache[cache_key] = (tuple(result), uw_entry, tried_snap)
+        self._offers_cache[cache_key] = (tuple(result), uw_entry, tried_snap, not read_only)
         return result
 
     def choose(self, s, have, out=None, *, read_only=False):
@@ -1286,14 +1308,16 @@ class Aims:
         cache_key = (snap_key, tuple(s["home"]), int(have), out_key)
         cached = self._choose_cache.get(cache_key)
         if cached is not None:
-            plan_val, offered_t, looked_at_t, under_way_t, tried_t = cached
-            if not read_only:
+            plan_val, offered_t, looked_at_t, under_way_t, tried_t, committed = cached
+            if read_only:
+                return plan_val
+            if committed:
                 self.offered = list(offered_t)
                 self.looked_at = list(looked_at_t)
                 self.under_way = list(under_way_t)
                 for enemy_k, t_list in tried_t:
                     self.tried[enemy_k] = list(t_list)
-            return plan_val
+                return plan_val
 
         saved_state = None
         if read_only:
@@ -1312,7 +1336,9 @@ class Aims:
 
         self.under_way = []
         found = {
-            enemy: self.offers(s, enemy, s["home"], have, out.get(enemy, NOBODY))
+            enemy: self._call_offers(
+                s, enemy, s["home"], have, out.get(enemy, NOBODY), read_only=read_only
+            )
             for enemy in s["enemies"]
             if enemy in s["keeps"]
         }
@@ -1379,7 +1405,14 @@ class Aims:
                 self.over,
                 self._ways_rev,
             ) = saved_state
-        self._choose_cache[cache_key] = (plan_val, offered_t, looked_at_t, under_way_t, tried_t)
+        self._choose_cache[cache_key] = (
+            plan_val,
+            offered_t,
+            looked_at_t,
+            under_way_t,
+            tried_t,
+            not read_only,
+        )
         return plan_val
 
     @staticmethod

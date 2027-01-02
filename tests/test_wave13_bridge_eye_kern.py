@@ -790,3 +790,126 @@ def test_p11a_eye_recovers_from_existing_prev_when_out_pretruncated_and_rename_n
     mod.tick()
     snap = json.loads(out_path.read_text(encoding="utf-8"))
     assert snap["tick"] == 105 and snap["view"] == MATCH
+
+
+# ---------------------------------------------------------------------------
+# 4. End-to-End Runtime `hand_on` (`verb="raze"`) UID Verification in Real Lua
+# ---------------------------------------------------------------------------
+
+
+def _make_runtime_player_with_hands(hands_obj, *, slot: int = 2):
+    from ai import run
+
+    notes: list[dict[str, Any]] = []
+    p = run.Player(
+        lambda _c: [],
+        run.building_table(),
+        lambda _f: "",
+        lambda _m: None,
+        slot=slot,
+    )
+    p.slot = slot
+    p.hands = hands_obj
+    p.note = lambda kind, tick, **kw: notes.append({"kind": kind, "tick": tick, **kw})
+    p.say = lambda *_a, **_kw: None
+    p.once = lambda *_a, **_kw: None
+    p._seat_telemetry = {"dispatches": 0}
+    return p, notes
+
+
+def test_p0_raze_hand_on_rejects_uid_change_before_hand_on_and_after_enqueue(tmp_path, monkeypatch):
+    """End-to-end real Lua/Lupa + `Hands` + `Player.hand_on` verification for `verb='raze'`
+    without `target_uid` on the order dict (relying on `self._building_meta`):
+      - Case A: Building #55 UID changes 901 -> 902 BEFORE `hand_on`.
+      - Case B: Building #55 UID changes 901 -> 902 AFTER enqueue while sitting in `angriffSchlange`
+        before Lua executes on `everyTick`.
+    In both cases: 0 engine commands emitted, `answer == 'refused'`, `reason == 'uid_mismatch'`,
+    dispatch telemetry NOT incremented, and `council.forget([15])` drops the assignment."""
+    raze_order = {
+        "verb": "raze",
+        "mode": "strike",
+        "units": [15],
+        "building": 55,
+        "because": {"reason": "campaign_assault", "place": 3},
+    }
+
+    # --- Case A: UID changed 901 -> 902 BEFORE hand_on ---
+    mem_a: dict[int, int] = {
+        TICK: 800,
+        PAUSE: 0,
+        SLOT_ICH: 2,
+        UNITS_STATE: 200,
+    }
+    _put_unit(mem_a, 15, owner=2, kind=39, uid=4015, x=190, y=290)  # Catapult #15
+    _put_building(mem_a, 55, owner=3, kind=45, uid=901, state=2)  # Enemy Gatehouse #55
+    bridge_a = _BridgeHarness(tmp_path / "case_a", monkeypatch, mem_a)
+    h_a = hands.Hands(bridge_a.send, 2)
+    p_a, notes_a = _make_runtime_player_with_hands(h_a, slot=2)
+    p_a._building_meta = {55: {"uid": 901, "type": 45, "owner": 3}}
+    p_a.council.given[15] = ("raze", 55)
+
+    # Replace building #55 UID 901 -> 902 BEFORE hand_on
+    _put_building(mem_a, 55, owner=3, kind=45, uid=902, state=2)
+    p_a.hand_on(800, [dict(raze_order)], {15: (190, 290)})
+
+    assert bridge_a.queued_engine_cmds == []
+    order_notes_a = [n for n in notes_a if n["kind"] == "order"]
+    assert len(order_notes_a) == 1 and order_notes_a[0]["answer"] == "refused"
+    assert p_a._seat_telemetry["dispatches"] == 0
+    assert 15 not in p_a.council.given
+    assert p_a._last_dispatch_outcomes[-1]["reason"] == "uid_mismatch"
+    assert p_a._last_dispatch_outcomes[-1]["commands"] == 0
+
+    # --- Case B: UID changed 901 -> 902 AFTER enqueue while in angriffSchlange ---
+    mem_b: dict[int, int] = {
+        TICK: 850,
+        PAUSE: 0,
+        SLOT_ICH: 2,
+        UNITS_STATE: 200,
+    }
+    _put_unit(mem_b, 15, owner=2, kind=39, uid=4015, x=190, y=290)
+    _put_building(mem_b, 55, owner=3, kind=45, uid=901, state=2)
+    bridge_b = _BridgeHarness(tmp_path / "case_b", monkeypatch, mem_b)
+    bridge_b.auto_tick_on_poll = False
+    mutated_after_enqueue = [False]
+
+    def send_mutate_after_enqueue(cmds: list[dict[str, Any]]) -> list[str]:
+        if all("dispatchStatus" in c for c in cmds):
+            # Step Lua so angriffSchlange executes AFTER the post-enqueue UID mutation!
+            bridge_b.step_tick()
+            return bridge_b.send(cmds)
+        lines = bridge_b.send(cmds)
+        if any("angriff" in c for c in cmds) and not mutated_after_enqueue[0]:
+            # Enqueue succeeded while UID was still 901; now swap UID -> 902 before Lua runs!
+            _put_building(mem_b, 55, owner=3, kind=45, uid=902, state=2)
+            mutated_after_enqueue[0] = True
+        return lines
+
+    h_b = hands.Hands(send_mutate_after_enqueue, 2)
+    p_b, notes_b = _make_runtime_player_with_hands(h_b, slot=2)
+    p_b._building_meta = {55: {"uid": 901, "type": 45, "owner": 3}}
+    p_b.council.given[15] = ("raze", 55)
+
+    p_b.hand_on(850, [dict(raze_order)], {15: (190, 290)})
+
+    assert mutated_after_enqueue[0] is True
+    assert bridge_b.queued_engine_cmds == []
+    order_notes_b = [n for n in notes_b if n["kind"] == "order"]
+    assert len(order_notes_b) == 1 and order_notes_b[0]["answer"] == "refused"
+    assert p_b._seat_telemetry["dispatches"] == 0
+    assert 15 not in p_b.council.given
+    assert p_b._last_dispatch_outcomes[-1]["reason"] == "uid_mismatch"
+    assert p_b._last_dispatch_outcomes[-1]["commands"] == 0
+
+    # --- Positive control: matching live UID 901 dispatches cleanly ---
+    _put_building(mem_b, 55, owner=3, kind=45, uid=901, state=2)
+    bridge_b.auto_tick_on_poll = True
+    p_ok, notes_ok = _make_runtime_player_with_hands(hands.Hands(bridge_b.send, 2), slot=2)
+    p_ok._building_meta = {55: {"uid": 901, "type": 45, "owner": 3}}
+    p_ok.council.given[15] = ("raze", 55)
+    p_ok.hand_on(860, [dict(raze_order)], {15: (190, 290)})
+
+    assert [nr for nr, _ in bridge_b.queued_engine_cmds] == [16, 36, 70]
+    assert [n for n in notes_ok if n["kind"] == "order"][0]["answer"] == "queued"
+    assert p_ok._seat_telemetry["dispatches"] == 1
+    assert 15 in p_ok.council.given
