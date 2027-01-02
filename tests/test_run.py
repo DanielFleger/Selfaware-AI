@@ -6050,11 +6050,11 @@ def test_while_a_workplace_pays_only_one_archer_goes_up_each_of_her_towers(
 
 
 def test_only_with_a_bridge_that_knows_the_order_do_slaves_open_a_castle(tmp_path):
-    assert not run.fills_moats(str(tmp_path)), "no bridge there"
+    assert not run.knows(str(tmp_path), run.hands.fills_moats), "no bridge there"
     (tmp_path / "logik.lua").write_text("-- a.graben", encoding="utf-8")
-    assert not run.fills_moats(str(tmp_path))
+    assert not run.knows(str(tmp_path), run.hands.fills_moats)
     (tmp_path / "logik.lua").write_text('type(a.zuschuetten) == "table"', encoding="utf-8")
-    assert run.fills_moats(str(tmp_path))
+    assert run.knows(str(tmp_path), run.hands.fills_moats)
     for fills in (False, True):
         p, said, notes, bridge, world, locked = seated(fills=fills)
         seen = []
@@ -9748,3 +9748,27 @@ def test_she_plays_on_while_somebody_has_clicked_on_a_building(screen, plays):
     assert p.last["tick"] == 100 and not p.outside
     p.step(view(150, screen=screen))
     assert (p.last["tick"] == 150, p.outside) == (plays, not plays)
+
+
+@pytest.mark.parametrize("works", [True, False])
+def test_as_a_storm_begins_the_match_is_saved_so_that_it_can_be_played_again(monkeypatch, works):
+    p, said, notes, *_ = seated(saves=True)
+    names = []
+    monkeypatch.setattr(p.hands, "save", lambda name: names.append(name) or works)
+    p.storms_out(
+        169298, [(1, "begins", list(range(16)), a_storm()), (3, "begins", [20], a_storm())]
+    )
+    (name,) = names
+    assert name.startswith("SAI ") and name.endswith(" P2 Sturm T169298") and len(name) <= 32
+    (note,) = [event for event in notes.of("event") if "saved" in event["name"]]
+    assert (note["name"], note["tick"]) == ("saved" if works else "not_saved", 169298)
+    assert ("gesichert: „%s“" % name in said[0]) == works and len(said) == 3
+    for how in ("lures", "breaks_off"):
+        p.storms_out(900, [(1, how, [1, 2], a_storm(why="stuck"))])
+    assert len(names) == 1, "only as one begins"
+
+
+def test_a_bridge_that_cannot_save_is_not_asked():
+    p, said, notes, bridge, *_ = seated()
+    p.storms_out(900, [(1, "begins", list(range(16)), a_storm())])
+    assert bridge.sent == [] and len(said) == 1

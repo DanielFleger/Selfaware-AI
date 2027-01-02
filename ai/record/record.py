@@ -158,6 +158,8 @@ EVENTS = (
     "host_sent",  # her host sets out "against" a place, "men" [type, number] each, to the tile "gather": it brings "gold", "lord" of it for his
     # lord, in "ticks" as she reckons it (ai/brain/host.py)
     "host_home",  # her host "against" a place comes home or finds nothing more: of its "sent" men it has "lost" so many
+    "saved",  # a saved game was made as a storm of hers began (ai/run.py, save_before)
+    "not_saved",  # she asked for one, and the game made none
     "halted",  # these "units" were in the middle of something when she had another order for them: she stopped them first, and it took so
     # many "ticks" until they stood (ai/hands/hands.py, Hands.halt)
     "pressed",  # her quick hand (ai/hands/hands.py, Press): since her last look these "units" were held up on their way and heard

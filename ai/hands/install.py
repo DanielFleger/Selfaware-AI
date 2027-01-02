@@ -1,5 +1,5 @@
-"""Put the orders she needs and a game's bridge (logik.lua) does not know into it, once: to fill in a moat, all for siege engines, and
-a recruit's first walk as the game's own move command. Let it forget the orders of long ago, and answer many questions in one line.
+"""Put the orders she needs and a game's bridge (logik.lua) does not know into it, once: to fill in a moat, all for siege engines, a
+recruit's first walk as the game's own move command, and to save the match. Let it forget the orders of long ago, and answer many questions in one line.
 
     py -3.11 ai/hands/install.py            instance from SHC_INSTANZ, default vanilla
 
@@ -142,6 +142,36 @@ local function einzelbefehl(cmd)"""
 )
 
 
+# To save the match under a name, as the button of the save dialog does it (0x004950B0), without the dialog, its voice and its text field:
+# whoever plays notices nothing but the moment the game needs for it. Only in a match, and in none over the network - there all
+# players save together.
+SAVES = "  if cmd.sichern ~= nil then"
+BEFORE_SAVES = "  if cmd.dialogJa ~= nil then"  # the branch before which ours goes
+SAVE = (
+    SAVES + "  -- SamurAI (ai/hands/install.py): save the match, without the dialog",
+    "    local name = tostring(cmd.sichern):match(\"^[%w%.%- ]+$\")",
+    "    local view, mode = core.readInteger(0x01FE7D1C), core.readInteger(0x0191DD80)",
+    "    local ok, err = false, \"keine Partie am eigenen Rechner\"",
+    "    if not name or #name > 32 then  -- source: the text field of the save dialog takes 32 signs",
+    "      err = \"kein Name\"",
+    "    elseif (view == 14 or view == 16) and (mode == 0 or mode == 99) then  -- source: eye.lua MATCHES, ALONE",
+    "      local file = name .. \".sav\"",
+    "      file = file .. (\"\\0\"):rep(4 - #file % 4)",
+    "      local at = core.allocate(#file)",
+    "      for n = 1, #file, 4 do core.writeInteger(at + n - 1, ((\"<i4\"):unpack(file, n))) end",
+    "      ok, err = pcall(function()",
+    "        -- source: OpenSHC ResourceManager::resolveResourceFileName(FRT_SAVES, file), FilePackager::writeMapOrSaveFile(sections)",
+    "        core.exposeCode(0x00478360, 3, 1)(0x011BF130, 1, at)",
+    "        core.exposeCode(0x00474480, 2, 1)(0x00F2B3D0, 0x00B92A58)",
+    "      end)",
+    "    end",
+    "    log(INFO, \"GESICHERT \" .. tostring(cmd.sichern) .. \": ok=\" .. tostring(ok) .. (ok and \"\" or \" - \" .. tostring(err)))",
+    "    return true",
+    "  end",
+    "",
+)
+
+
 def engine_order(word, kind, names):
     """The lines of the bridge for one of ENGINES."""
     return (
@@ -192,6 +222,16 @@ def with_click(bridge):
     return bridge.replace(DIRECT, CLICK)
 
 
+def with_save(bridge):
+    """The bridge's text with the order to save the match."""
+    if SAVES in bridge:
+        return bridge
+    if bridge.count(BEFORE_SAVES) != 1:
+        raise ValueError("this logik.lua has no dialog button as expected, nothing changed")
+    end = "\r\n" if "\r\n" in bridge else "\n"
+    return bridge.replace(BEFORE_SAVES, end.join(SAVE) + end + BEFORE_SAVES)
+
+
 def with_moat(bridge):
     """The bridge's text with the order to fill in a moat. A bridge that has it already comes back as it is."""
     return bridge if KNOWN in bridge else put(bridge, MOAT)
@@ -208,7 +248,7 @@ def put(bridge, lines):
 def main(path):
     with io.open(path, encoding="utf-8", errors="surrogateescape", newline="") as f:
         before = f.read()
-    after = in_one_line(forgetful(with_orders(before)))
+    after = with_save(in_one_line(forgetful(with_orders(before))))
     if after == before:
         return "the orders are already there"
     with io.open(path, "w", encoding="utf-8", errors="surrogateescape", newline="") as f:

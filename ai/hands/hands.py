@@ -336,6 +336,11 @@ def fills_moats(bridge):
     return "a.zuschuetten" in bridge
 
 
+def saves(bridge):
+    """Whether a game's bridge can save the match without the dialog ("sichern"; install.py), from the text of its logik.lua."""
+    return "cmd.sichern ~= nil" in bridge
+
+
 def clicks(bridge):
     """Whether a game's bridge knows the walk that goes as the game's own move command (AS_A_CLICK; install.py), from the text of its
     logik.lua. Without it no shooter she raises stays where she sends him."""
@@ -606,6 +611,10 @@ class Hands:
         if not any(word in line for line in lines):
             raise NoAnswer(word)
         return lines
+
+    def save(self, name):
+        """Save the match under this name; False when the game did not. It lies among the saved games of whoever plays."""
+        return any("GESICHERT %s: ok=true" % name in line for line in self.send([{"sichern": name}]))
 
     def write(self, commands):
         """Writes into the game in one command list, so that no tick lies between them; NoAnswer when the bridge did

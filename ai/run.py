@@ -541,6 +541,7 @@ class Player:
     `seat_kept` is False when her starter could not give the eye its order: then the eye would hand every computer
     place she takes back to its computer player at once, and she takes none.
     `fills`: the bridge of this game knows the order for slaves to fill in a moat (hands.fills_moats).
+    `saves`: it can save the match without the dialog (hands.saves).
     `ring_plans`: her starter has the plan of her ring worked out beside her looks (mason.aside)."""
 
     def __init__(
@@ -569,6 +570,7 @@ class Player:
         clock=time.perf_counter,
         aside=(),
         fills=False,
+        saves=False,
         ring_plans=mason.planned,
         without=(),
     ):
@@ -590,6 +592,7 @@ class Player:
         self.retool = retool
         # whether this game's bridge knows the order to fill in a moat (hands.fills_moats): only then slaves open a castle for her
         self.fills = fills
+        self.saves = saves  # whether she saves the match before each of her storms (save_before)
         self.ring_plans = ring_plans  # who works out the plan of her ring (mason.Mason, reckon)
         # place of hers -> {house its slaves go to light: how likely it is lit}: shared by all her places of a match,
         # so that what one of them goes at counts in what the others plan. A Player of its own has a board of its own
@@ -4483,9 +4486,23 @@ class Player:
                 course = [[round(one) for one in row] for row in course]
                 self.note("event", tick, name="storm_foretold", units=units, lord=press.lord, course=course, **told)
 
+    def save_before(self, tick):
+        """Save the match as a storm begins: so the same moment can be played again with another reckoning, as often as one likes.
+        What she had in mind is not in it: she begins anew with what stands on the map."""
+        if not self.saves:
+            return
+        name = "SAI %s P%d Sturm T%d" % (time.strftime("%m-%d %H.%M"), self.slot, tick)
+        saved = self.hands.save(name)
+        self.note("event", tick, name="saved" if saved else "not_saved")
+        self.say(
+            "Takt %d: %s" % (tick, "Spielstand vor dem Sturm gesichert: „%s“." % name if saved else "Der Spielstand vor dem Sturm ließ sich nicht sichern.")
+        )
+
     def storms_out(self, tick, storms):
         """What became of her storms on enemy lords at this picture. From one that was played to its end she learns: how its losses
         stood to those she had reckoned goes into the file of her experience, for this match and for the later ones."""
+        if any(how == "begins" for _enemy, how, _units, _press in storms):
+            self.save_before(tick)
         for enemy, how, units, press in storms:
             gold, chance, lost, ticks = press.reckoned
             men, left = len(press.went), len(units)
@@ -7598,11 +7615,11 @@ def game_trouble(bridge):
     return lines
 
 
-def fills_moats(bridge):
-    """Whether the bridge of this game knows the order for slaves to fill in a moat (hands.fills_moats)."""
+def knows(bridge, order):
+    """Whether the bridge of this game knows an order that not every one does (`order`: hands.fills_moats, hands.saves)."""
     try:
         with io.open(os.path.join(bridge, "logik.lua"), encoding="utf-8", errors="replace") as f:
-            return hands.fills_moats(f.read())
+            return order(f.read())
     except OSError:
         return False
 
@@ -7865,7 +7882,7 @@ def main(argv):
     table, game, head = building_table(), game_description(base), commit()
     game_key = "%s:%s" % (game.get("instance"), game.get("exe_bytes"))
     learnt = lessons(os.path.join(MATCHES, EXPERIENCE), game_key)  # one list for all her places
-    fills = fills_moats(bridge)
+    fills, saves = knows(bridge, hands.fills_moats), knows(bridge, hands.saves)
     if trouble := recruits_come_back(bridge):
         say(trouble)
 
@@ -7927,6 +7944,7 @@ def main(argv):
             retool=retools(SELECTION),
             aside=aside,
             fills=fills,
+            saves=saves,
             ring_plans=mason.aside,
             without=without,
         )

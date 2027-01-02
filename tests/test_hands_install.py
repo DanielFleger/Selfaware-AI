@@ -91,7 +91,11 @@ def test_the_file_keeps_its_line_ends_and_a_strange_bridge_is_left_alone(tmp_pat
     answers, _, loop = ANSWERS.partition("local function handleCommand")
     receipt = next(line for line in loop.split("\n") if "QUITTUNG" in line)
     remembers = REMEMBERS.replace("    told = ok\n  end\n", "    told = ok\n  end\n%s\n" % receipt)
-    path.write_bytes((answers + remembers + BRIDGE).replace("\n", "\r\n").encode())
+    path.write_bytes(
+        (answers + remembers + "  if cmd.dialogJa ~= nil then\n" + BRIDGE)
+        .replace("\n", "\r\n")
+        .encode()
+    )
     assert install.main(path) == "orders added"
     text = path.read_bytes()
     assert text.count(b"\n") == text.count(b"\r\n")
@@ -248,3 +252,87 @@ def test_the_one_line_is_put_in_once_and_a_bridge_that_answers_otherwise_is_left
     assert after != ANSWERS and install.in_one_line(after) == after
     with pytest.raises(ValueError):
         install.in_one_line(BRIDGE)
+
+
+# where the order to save goes in, and the game behind it, shortened from logik.lua
+BUTTONS = """local function einzelbefehl(cmd)
+  if cmd.dialogJa ~= nil then
+    return "button"
+  end
+  return false
+end
+
+return einzelbefehl
+"""
+
+
+def saving(view=14, mode=99, breaks=False):
+    """(the bridge's order, what it has called in the game, what it has told) on this screen in this kind of match."""
+    lua = pytest.importorskip("lupa").LuaRuntime(unpack_returned_tuples=True)
+    memory, called, told = {0x01FE7D1C: view, 0x0191DD80: mode}, [], []
+
+    def text(at):
+        raw = b"".join(
+            memory[n].to_bytes(4, "little", signed=True)
+            for n in range(at, at + 48, 4)
+            if n in memory
+        )
+        assert raw.endswith(b"\0")
+        return raw.rstrip(b"\0").decode()
+
+    def expose(at, many, how):
+        def call(*given):
+            assert (len(given), how) == (many, 1)
+            called.append((at, *given[:2], text(given[2])) if many == 3 else (at, *given))
+            if breaks:
+                raise RuntimeError("broken")
+
+        return call
+
+    core = lua.eval("{}")
+    core.readInteger, core.writeInteger = memory.get, memory.__setitem__
+    core.allocate, core.exposeCode = (lambda many: 0x5000), expose
+    lua.globals().core, lua.globals().INFO = core, 1
+    lua.globals().log = lambda _level, line: told.append(line)
+    return lua, lua.execute(install.with_save(BUTTONS)), called, told
+
+
+@pytest.mark.parametrize("name", ["SAI 01-02 16.58 P1 Sturm T169298", "a", "abc", "abcd"])
+@pytest.mark.parametrize("view", [14, 16])
+def test_the_match_is_saved_by_the_games_own_two_calls_and_without_the_dialog(name, view):
+    lua, order, called, told = saving(view)
+    assert order(lua.table(sichern=name)) is True
+    # source: OpenSHC - ResourceManager::resolveResourceFileName, FilePackager::writeMapOrSaveFile, MapDefinedData + 0x3289C
+    assert called == [
+        (0x00478360, 0x011BF130, 1, name + ".sav"),
+        (0x00474480, 0x00F2B3D0, 0x00B601BC + 0x3289C),
+    ]
+    assert told == ["GESICHERT %s: ok=true" % name]
+    assert hands.Hands(lambda commands: told, 2).save(name)
+    assert order(lua.table(dialogJa=True)) == "button" and order(lua.table()) is False
+
+
+@pytest.mark.parametrize(
+    ("name", "view", "mode"),
+    [("a", 41, 99), ("a", 14, 1), ("../a", 14, 99), ("a" * 33, 14, 99), ("", 14, 99)],
+)
+def test_outside_a_match_of_his_own_or_without_a_plain_name_nothing_is_saved(name, view, mode):
+    lua, order, called, told = saving(view, mode)
+    assert order(lua.table(sichern=name)) is True
+    assert called == [] and "ok=false" in told[0]
+    assert not hands.Hands(lambda commands: told, 2).save(name)
+
+
+def test_a_save_that_breaks_off_is_told():
+    lua, order, _called, told = saving(breaks=True)
+    order(lua.table(sichern="a"))
+    assert told[0].startswith("GESICHERT a: ok=false") and "broken" in told[0]
+
+
+def test_the_order_to_save_is_put_in_once():
+    after = install.with_save(BUTTONS)
+    assert hands.saves(after) and not hands.saves(BUTTONS) and install.with_save(after) == after
+    windows = install.with_save(BUTTONS.replace("\n", "\r\n"))
+    assert windows.replace("\r\n", "\n") == after and windows.count("\r\n") == windows.count("\n")
+    with pytest.raises(ValueError, match="dialog button"):
+        install.with_save("return 1")
